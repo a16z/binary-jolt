@@ -48,7 +48,8 @@ def Column.PubAgrees (p p' : P) : {ℓ : Bool} → Column P Field n ℓ → Prop
 
 /-- A column reads the public data only through its table and the tables only at the fields it
 reads. -/
-theorem Column.poly_congr {S : Field → Prop} {p p' : P} {tab tab' : Field → Fin (2 ^ n) → F128}
+theorem Column.poly_congr {S : Field → Prop} {p p' : P}
+    {tab tab' : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128}
     (htab : ∀ f, S f → tab f = tab' f) (c : Column P Field n ℓ) (hp : c.PubAgrees p p')
     (hc : c.ReadsWithin S) : c.poly p tab = c.poly p' tab' := by
   cases c with
@@ -63,7 +64,7 @@ theorem Column.poly_congr {S : Field → Prop} {p p' : P} {tab tab' : Field → 
 /-- **A member's gap reads the public data through its target, coefficients and public columns,
 and the tables only at the fields its columns read.** -/
 theorem MemberProducts.gap_congr (M : MemberProducts P Draw Field n ℓ) (τ : Fin n → Draw)
-    {p p' : P} {S : Field → Prop} {tab tab' : Field → Fin (2 ^ n) → F128}
+    {p p' : P} {S : Field → Prop} {tab tab' : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128}
     (htab : ∀ f, S f → tab f = tab' f) (htarget : M.target p = M.target p')
     (hpub : ∀ t ∈ M.terms, t.coef p = t.coef p' ∧ ∀ c ∈ t.factors, c.PubAgrees p p')
     (hreads : ∀ t ∈ M.terms, ∀ c ∈ t.factors, c.ReadsWithin S) :

@@ -64,19 +64,19 @@ section Cube
 variable {P Field D : Type} {n : ℕ}
 
 /-- **The sum over the cube of a product of columns.** -/
-def cubeProd {ℓ : Bool} (p : P) (tab : Field → Fin (2 ^ n) → F128)
+def cubeProd {ℓ : Bool} (p : P) (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128)
     (fs : List (Column P Field n ℓ)) : F128 :=
   ∑ y : Fin (n + ℓ.toNat) → Fin 2, eval (![0, 1] ∘ y) (fs.map (Column.poly p tab)).prod
 
 theorem sumPoly_constTerm {ℓ : Bool} (a : P → F128) (fs : List (Column P Field n ℓ)) (p : P)
-    (tab : Field → Fin (2 ^ n) → F128) (τ : Fin n → D) :
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) (τ : Fin n → D) :
     (constTerm (D := D) a false fs).sumPoly p tab τ = C (a p * cubeProd p tab fs) := by
   simp only [ProductTerm.sumPoly, constTerm, Bool.cond_false, one_mul, cubeProd, map_mul,
     map_sum]
 
 theorem sumPoly_drawTerm {ℓ : Bool} (a : P → MvPolynomial D F128)
     (ha : ∀ p, (a p).totalDegree ≤ 1) (fs : List (Column P Field n ℓ)) (p : P)
-    (tab : Field → Fin (2 ^ n) → F128) (τ : Fin n → D) :
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) (τ : Fin n → D) :
     (drawTerm a ha false fs).sumPoly p tab τ = a p * C (cubeProd p tab fs) := by
   simp only [ProductTerm.sumPoly, drawTerm, Bool.cond_false, one_mul, cubeProd, map_sum]
 
@@ -89,36 +89,36 @@ variable {Field : Type} {n cyc base : ℕ}
 /-- **The columns of `PortAccess` on head path `h`**: the pushed weight, the tile, the cycle
 chunks at `r₄` and the heads. -/
 def accessColumns (Sh : Shape Field cyc base)
-    (h : (Fin (2 ^ 1) → Field) × (Fin Sh.rest → Field)) :
+    (h : Field × (Fin Sh.rest → Field)) :
     List (Column (Publics n cyc base) Field n true) :=
   [.pubLane (·.pushed), .pub (·.tile)] ++ reads Sh.cycleRead ++ .readLane h.1 :: reads h.2
 
 /-- **The columns of `PortWrite` on increment form `w` and head path `h`**: the tile, the
 increment, the cycle chunks `cycle` (at `r₅` or `r₄`) and the heads. -/
 def writeColumns (Sh : Shape Field cyc base) (cycle : Fin Sh.d → Field)
-    (w : Fin (2 ^ 1) → Field) (h : (Fin (2 ^ 1) → Field) × (Fin Sh.rest → Field)) :
+    (w : Field) (h : Field × (Fin Sh.rest → Field)) :
     List (Column (Publics n cyc base) Field n true) :=
   [.pub (·.tile), .readLane w] ++ reads cycle ++ .readLane h.1 :: reads h.2
 
 /-- **The `PortAccess` sum before the fold**: `Σ_π Σ_g ω_π tile Φ_{r₄} H_π`. -/
 def accessSum (Sh : Shape Field cyc base) (p : Publics n cyc base)
-    (tab : Field → Fin (2 ^ n) → F128) : F128 :=
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) : F128 :=
   (Sh.paths.map fun h => cubeProd p tab (accessColumns Sh h)).sum
 
 /-- **The `PortWrite` sum at the cycle chunks `cycle`**: `Σ_w Σ_π Σ_g tile W Φ H_π`. -/
 def writeSum (Sh : Shape Field cyc base) (cycle : Fin Sh.d → Field) (p : Publics n cyc base)
-    (tab : Field → Fin (2 ^ n) → F128) : F128 :=
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) : F128 :=
   (Sh.words.map fun w => (Sh.paths.map fun h => cubeProd p tab (writeColumns Sh cycle w h)).sum).sum
 
 theorem accessColumns_withPorts (Sh : Shape Field cyc base) (h) (q : Publics n cyc base)
-    (φ a w g : F128) (tab : Field → Fin (2 ^ n) → F128) :
+    (φ a w g : F128) (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) :
     (accessColumns Sh h).map (Column.poly (q.withPorts φ a w g) tab) =
       (accessColumns Sh h).map (Column.poly q tab) := by
   simp only [accessColumns, reads, List.map_append, List.map_cons, List.map_nil, List.map_map,
     Function.comp_def, Column.poly, Publics.withPorts]
 
 theorem writeColumns_withPorts (Sh : Shape Field cyc base) (cycle : Fin Sh.d → Field) (w h)
-    (q : Publics n cyc base) (φ a w' g : F128) (tab : Field → Fin (2 ^ n) → F128) :
+    (q : Publics n cyc base) (φ a w' g : F128) (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) :
     (writeColumns Sh cycle w h).map (Column.poly (q.withPorts φ a w' g) tab) =
       (writeColumns Sh cycle w h).map (Column.poly q tab) := by
   simp only [writeColumns, reads, List.map_append, List.map_cons, List.map_nil, List.map_map,
@@ -126,12 +126,12 @@ theorem writeColumns_withPorts (Sh : Shape Field cyc base) (cycle : Fin Sh.d →
 
 /-- The port sums read no port value. -/
 theorem accessSum_withPorts (Sh : Shape Field cyc base) (q : Publics n cyc base)
-    (φ a w g : F128) (tab : Field → Fin (2 ^ n) → F128) :
+    (φ a w g : F128) (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) :
     accessSum Sh (q.withPorts φ a w g) tab = accessSum Sh q tab := by
   simp only [accessSum, cubeProd, accessColumns_withPorts]
 
 theorem writeSum_withPorts (Sh : Shape Field cyc base) (cycle : Fin Sh.d → Field)
-    (q : Publics n cyc base) (φ a w g : F128) (tab : Field → Fin (2 ^ n) → F128) :
+    (q : Publics n cyc base) (φ a w g : F128) (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) :
     writeSum Sh cycle (q.withPorts φ a w g) tab = writeSum Sh cycle q tab := by
   simp only [writeSum, cubeProd, writeColumns_withPorts]
 
@@ -145,7 +145,7 @@ variable {occ : ZicclsmOccupancy} {counts : DrawCounts} {Field : Type}
 theorem portAccess_terms (s : OccupiedSlot occ)
     (Sh : Shape Field (counts.cycle s.1) (counts.base s.1))
     (p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (tab : Field → Fin (2 ^ occ.dim s.1) → F128)
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
     (τ : Fin (occ.dim s.1) → DrawIndex occ counts) :
     ((relation s Sh .portAccess).terms.map (·.sumPoly p tab τ)).sum =
       C (p.fold * accessSum Sh p tab) := by
@@ -162,9 +162,9 @@ theorem portAccess_terms (s : OccupiedSlot occ)
 private theorem portWrite_paths (s : OccupiedSlot occ)
     (Sh : Shape Field (counts.cycle s.1) (counts.base s.1))
     (p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (tab : Field → Fin (2 ^ occ.dim s.1) → F128)
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
     (τ : Fin (occ.dim s.1) → DrawIndex occ counts)
-    (w : Fin (2 ^ 1) → Field) (hs : List ((Fin (2 ^ 1) → Field) × (Fin Sh.rest → Field))) :
+    (w : Field) (hs : List (Field × (Fin Sh.rest → Field))) :
     ((hs.flatMap fun h => constTerm (D := DrawIndex occ counts) (fun _ => 1) false
         (writeColumns Sh Sh.cycleValue w h) ::
       cond (guards counts s) [drawTerm (fun _ => muPoly s) (fun _ => totalDegree_muPoly_le s)
@@ -189,7 +189,7 @@ the second only for a protected family. -/
 theorem portWrite_terms (s : OccupiedSlot occ)
     (Sh : Shape Field (counts.cycle s.1) (counts.base s.1))
     (p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (tab : Field → Fin (2 ^ occ.dim s.1) → F128)
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
     (τ : Fin (occ.dim s.1) → DrawIndex occ counts) :
     ((relation s Sh .portWrite).terms.map (·.sumPoly p tab τ)).sum =
       C (writeSum Sh Sh.cycleValue p tab) +
@@ -245,7 +245,7 @@ variable (plan : ZicclsmPortPlan occ H)
     Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (G : Geometry occ counts)
   (tableAt : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
-    Fin (2 ^ occ.dim s.1) → F128)
+    Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
 
 /-- **The `PortAccess` sum of family `s`** at router data `r`, points `q` and committed data `d`,
 before the fold. -/
@@ -319,7 +319,7 @@ omit plan in
 /-- `PortAccess` of family `s` holds when its target is the fold times its access sum. -/
 theorem zicclsmAccess_gap (s : OccupiedSlot occ)
     (P : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (tab : G.Field s → Fin (2 ^ occ.dim s.1) → F128)
+    (tab : G.Field s → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
     (τ : Fin (occ.dim s.1) → DrawIndex occ counts)
     (h : P.access = P.fold * accessSum (G.shape s) P tab) :
     (G.products (zicclsmAccessMember s)).gap P tab τ = 0 := by
@@ -331,7 +331,7 @@ omit plan in
 a protected family, at `r₄`. -/
 theorem zicclsmWrite_gap (s : {s : OccupiedSlot occ // s.1 = true})
     (P : Publics (occ.dim s.1.1) (counts.cycle s.1.1) (counts.base s.1.1))
-    (tab : G.Field s.1 → Fin (2 ^ occ.dim s.1.1) → F128)
+    (tab : G.Field s.1 → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1.1) → F128)
     (τ : Fin (occ.dim s.1.1) → DrawIndex occ counts)
     (hw : P.written = writeSum (G.shape s.1) (G.shape s.1).cycleValue P tab)
     (hg : guards counts s.1 = true →

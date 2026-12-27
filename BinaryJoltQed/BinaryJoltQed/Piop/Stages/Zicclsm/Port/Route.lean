@@ -64,11 +64,11 @@ variable {P D Field : Type} {n : ℕ} {ℓ : Bool}
 /-- **A term reads the same at two public data** `p` and `p'`: its coefficient and its columns
 are the same at both. -/
 def ProductTerm.SameAt (t : ProductTerm P D Field n ℓ) (p p' : P) : Prop :=
-  t.coef p = t.coef p' ∧ ∀ tab : Field → Fin (2 ^ n) → F128,
+  t.coef p = t.coef p' ∧ ∀ tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128,
     t.factors.map (Column.poly p tab) = t.factors.map (Column.poly p' tab)
 
 theorem ProductTerm.SameAt.sumPoly_eq {t : ProductTerm P D Field n ℓ} {p p' : P}
-    (h : t.SameAt p p') (tab : Field → Fin (2 ^ n) → F128) (τ : Fin n → D) :
+    (h : t.SameAt p p') (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) (τ : Fin n → D) :
     t.sumPoly p tab τ = t.sumPoly p' tab τ := by
   unfold ProductTerm.sumPoly
   rw [h.1, h.2 tab]
@@ -76,21 +76,22 @@ theorem ProductTerm.SameAt.sumPoly_eq {t : ProductTerm P D Field n ℓ} {p p' : 
 /-- Two public data with the same target and terms give the same gap. -/
 theorem MemberProducts.gap_eq_of_sameAt {M : MemberProducts P D Field n ℓ} {p p' : P}
     (target : M.target p = M.target p') (h : ∀ t ∈ M.terms, t.SameAt p p')
-    (tab : Field → Fin (2 ^ n) → F128) (τ : Fin n → D) :
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) (τ : Fin n → D) :
     M.gap p tab τ = M.gap p' tab τ := by
   unfold MemberProducts.gap
   rw [target, List.map_congr_left fun t ht => (h t ht).sumPoly_eq tab τ]
 
 /-- Two public data with the same terms and both gaps zero have the same target. -/
 theorem MemberProducts.target_eq_of_gap {M : MemberProducts P D Field n ℓ} {p p' : P}
-    (h : ∀ t ∈ M.terms, t.SameAt p p') {tab : Field → Fin (2 ^ n) → F128} {τ : Fin n → D}
+    (h : ∀ t ∈ M.terms, t.SameAt p p') {tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128}
+    {τ : Fin n → D}
     (g : M.gap p tab τ = 0) (g' : M.gap p' tab τ = 0) : M.target p = M.target p' := by
   unfold MemberProducts.gap at g g'
   rw [List.map_congr_left fun t ht => (h t ht).sumPoly_eq tab τ] at g
   exact (sub_eq_zero.mp g).trans (sub_eq_zero.mp g').symm
 
 theorem map_poly_reads {k : ℕ} (f : Fin k → Field) (p p' : P)
-    (tab : Field → Fin (2 ^ n) → F128) :
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) :
     (reads (P := P) (n := n) (ℓ := ℓ) f).map (Column.poly p tab) =
       (reads f).map (Column.poly p' tab) := by
   simp only [reads, List.map_map, Function.comp_def, Column.poly]
@@ -162,7 +163,7 @@ the same with the four values replaced. -/
 theorem gap_withPorts_of_router (G : Geometry occ counts) (m : Member occ)
     (hA : m.1.2 ≠ .portAccess) (hW : m.1.2 ≠ .portWrite)
     (q : Publics (occ.dim m.1.1) (counts.cycle m.1.1) (counts.base m.1.1)) (φ a w g : F128)
-    (tab : G.Field m.slot → Fin (2 ^ occ.dim m.1.1) → F128) :
+    (tab : G.Field m.slot → Fin (2 ^ 1) → Fin (2 ^ occ.dim m.1.1) → F128) :
     (G.products m).gap (q.withPorts φ a w g) tab (tauIdx m.slot) =
       (G.products m).gap q tab (tauIdx m.slot) := by
   have target : (G.products m).target q = (G.products m).target (q.withPorts φ a w g) := by
@@ -295,7 +296,7 @@ theorem zicclsmPortInputOf_values_iff (router : PortIn)
 
 variable (G : Geometry occ counts)
   (table : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
-    Fin (2 ^ occ.dim s.1) → F128)
+    Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
 
 /-- **The claims of the port members that read no port value**: the gap of every member other
 than `PortAccess` and `PortWrite` vanishes at the router data `p` and the port points `q`. -/
@@ -534,27 +535,30 @@ section Endpoints
 
 variable (view : TableView admitted O) (G : Geometry occ counts)
   (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s →
-    Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) → Fin (256 * 2 ^ view.logCommittedSheets) →
-    F128)
+    Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) →
+    Fin (256 * 2 ^ view.logCommittedSheets) → F128)
 
-/-- **The table of each endpoint field at the port points `q`**, a linear read of the committed
-cells whose weights read the points: record `k` of field `f` of family `s` is
-`Σ_{j, z} ω_{s,f,q}(k, j, z) cells(j, z)`. The cycle reads at `r₄` and `r₅` weigh the cycle
-pointer's chunks with equality kernels at the batch points
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). -/
+/-- **The table of each endpoint field at the port points `q`**, on lane and records, a linear
+read of the committed cells whose weights read the points: entry `(i, k)` of field `f` of family
+`s` is `Σ_{j, z} ω_{s,f,q}(i, k, j, z) cells(j, z)`. A field on the records only uses its lane-zero
+row. The cycle reads at `r₄` and `r₅` weigh the cycle pointer's chunks with equality kernels at
+the batch points (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). -/
 def zicclsmPortTable (q : ZicclsmPortPoints admitted) (s : OccupiedSlot occ) (f : G.Field s)
-    (d : O.Data) : Fin (2 ^ occ.dim s.1) → F128 :=
-  fun k => ∑ j, ∑ z, cellsOf q s f k j z * view.cells d j z
+    (d : O.Data) : Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128 :=
+  fun i k => ∑ j, ∑ z, cellsOf q s f i k j z * view.cells d j z
 
 /-- **The endpoint claims as tensor claims**, in the order `order`: the endpoint value of field
 `f` of family `s` is the committed cells read with the weights `ω_{s,f,q}` at the endpoints'
-port points `q`, read at the family's record point. These are the port claims that
-`reduce.cycles` reduces after the store increment claims.
+port points `q`, read at the family's record point and, for a field on lane and records, at its
+lane coordinate, so that a lane-scoped field is one lane-weighted claim
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:297-299`). These are the port
+claims that `reduce.cycles` reduces after the store increment claims.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` (lines 111-117) -/
 def zicclsmEndpointClaims {ports : ℕ} (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s)
     (e : Endpoints (ZicclsmPortPoints admitted) G.Field) (i : Fin ports) : TensorClaim view :=
-  ⟨fun j z => mleAt (recordPoint e.point (order i).1.1) fun k =>
-    cellsOf e.key (order i).1 (order i).2 k j z, e.values (order i).1 (order i).2⟩
+  ⟨fun j z => endpointRead (G.lane (order i).1 (order i).2) (lanePoint e.point (order i).1.1)
+    (recordPoint e.point (order i).1.1) fun l k => cellsOf e.key (order i).1 (order i).2 l k j z,
+    e.values (order i).1 (order i).2⟩
 
 /-- The multilinear extension of a linear read of the cells is the read with the extended
 weights. -/
@@ -566,22 +570,33 @@ theorem mleAt_sum_cells {m T Z : ℕ} (r : Fin m → F128)
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun _ _ => Finset.sum_comm
 
+/-- The endpoint read of a linear read of the cells, by either scope, is the read with the
+weights read the same way. -/
+theorem endpointRead_sum_cells {m T Z : ℕ} (lane : Bool) (x : Fin 1 → F128) (y : Fin m → F128)
+    (ω : Fin (2 ^ 1) → Fin (2 ^ m) → Fin T → Fin Z → F128) (c : Fin T → Fin Z → F128) :
+    endpointRead lane x y (fun i k => ∑ j, ∑ z, ω i k j z * c j z) =
+      ∑ j, ∑ z, endpointRead lane x y (fun i k => ω i k j z) * c j z := by
+  cases lane
+  · exact mleAt_sum_cells y (ω 0) c
+  · exact twoPartValue_sum_cells x y ω c
+
 /-- **The endpoint claims are the tensor claims `zicclsmEndpointClaims`**: every endpoint value
-is its field's table at the endpoints' port points, read at the record point, exactly when every
+is its field's table at the endpoints' port points, read by the field's scope, exactly when every
 tensor claim holds. -/
 theorem zicclsmEndpointsHold_iff {ports : ℕ}
     (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s)
     (e : Endpoints (ZicclsmPortPoints admitted) G.Field) (d : O.Data) :
-    (∀ s f, e.values s f =
-        mleAt (recordPoint e.point s.1) (zicclsmPortTable view G cellsOf e.key s f d)) ↔
+    (∀ s f, e.values s f = endpointRead (G.lane s f) (lanePoint e.point s.1)
+        (recordPoint e.point s.1) (zicclsmPortTable view G cellsOf e.key s f d)) ↔
       ∀ i, (zicclsmEndpointClaims view G cellsOf order e i).value = ∑ j, ∑ k,
         (zicclsmEndpointClaims view G cellsOf order e i).weight j k * view.cells d j k := by
   have key (σ : (s : OccupiedSlot occ) × G.Field s) :
-      e.values σ.1 σ.2 = mleAt (recordPoint e.point σ.1.1)
-        (zicclsmPortTable view G cellsOf e.key σ.1 σ.2 d) ↔
-      e.values σ.1 σ.2 = ∑ j, ∑ k, mleAt (recordPoint e.point σ.1.1)
-        (fun k' => cellsOf e.key σ.1 σ.2 k' j k) * view.cells d j k :=
-    iff_of_eq (congrArg (e.values σ.1 σ.2 = ·) (mleAt_sum_cells _ _ _))
+      e.values σ.1 σ.2 = endpointRead (G.lane σ.1 σ.2) (lanePoint e.point σ.1.1)
+        (recordPoint e.point σ.1.1) (zicclsmPortTable view G cellsOf e.key σ.1 σ.2 d) ↔
+      e.values σ.1 σ.2 = ∑ j, ∑ k, endpointRead (G.lane σ.1 σ.2) (lanePoint e.point σ.1.1)
+        (recordPoint e.point σ.1.1) (fun l k' => cellsOf e.key σ.1 σ.2 l k' j k) *
+          view.cells d j k :=
+    iff_of_eq (congrArg (e.values σ.1 σ.2 = ·) (endpointRead_sum_cells _ _ _ _ _))
   refine ⟨fun h i => (key (order i)).mp (h _ _), fun h s f => ?_⟩
   obtain ⟨i, hi⟩ := order.surjective ⟨s, f⟩
   have := (key (order i)).mpr (h i)

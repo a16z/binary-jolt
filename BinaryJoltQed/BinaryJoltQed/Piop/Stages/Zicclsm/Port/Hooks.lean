@@ -43,7 +43,7 @@ namespace StraddlePort
 section Congr
 
 variable {Field : Type} {n cyc base : ℕ} {Sh : Shape Field cyc base}
-  {p p' : Publics n cyc base} {tab tab' : Field → Fin (2 ^ n) → F128}
+  {p p' : Publics n cyc base} {tab tab' : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128}
 
 theorem accessSum_congr
     (hcols : ∀ h ∈ Sh.paths, (accessColumns Sh h).map (Column.poly p tab) =
@@ -62,7 +62,7 @@ theorem writeSum_congr {cycle cycle' : Fin Sh.d → Field}
 
 /-- The columns of `PortAccess` read the pushed weights, the tile, the cycle chunks and the
 heads. -/
-theorem accessColumns_map_congr (h : (Fin (2 ^ 1) → Field) × (Fin Sh.rest → Field))
+theorem accessColumns_map_congr (h : Field × (Fin Sh.rest → Field))
     (hpush : p.pushed = p'.pushed) (htile : p.tile = p'.tile)
     (hcyc : ∀ i, tab (Sh.cycleRead i) = tab' (Sh.cycleRead i))
     (h₁ : ∀ i, tab (h.1 i) = tab' (h.1 i)) (h₂ : ∀ i, tab (h.2 i) = tab' (h.2 i)) :
@@ -73,8 +73,8 @@ theorem accessColumns_map_congr (h : (Fin (2 ^ 1) → Field) × (Fin Sh.rest →
 
 /-- The columns of `PortWrite` read the tile, the increment form, the cycle chunks and the heads;
 chunks `cycle` and `cycle'` that read alike give the same columns. -/
-theorem writeColumns_map_congr {cycle cycle' : Fin Sh.d → Field} (w : Fin (2 ^ 1) → Field)
-    (h : (Fin (2 ^ 1) → Field) × (Fin Sh.rest → Field)) (htile : p.tile = p'.tile)
+theorem writeColumns_map_congr {cycle cycle' : Fin Sh.d → Field} (w : Field)
+    (h : Field × (Fin Sh.rest → Field)) (htile : p.tile = p'.tile)
     (hw : ∀ i, tab (w i) = tab' (w i)) (hcyc : ∀ i, tab (cycle i) = tab' (cycle' i))
     (h₁ : ∀ i, tab (h.1 i) = tab' (h.1 i)) (h₂ : ∀ i, tab (h.2 i) = tab' (h.2 i)) :
     (writeColumns Sh cycle w h).map (Column.poly p tab) =
@@ -97,7 +97,7 @@ variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {coun
     Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (G : Geometry occ counts)
   (tableAt : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
-    Fin (2 ^ occ.dim s.1) → F128)
+    Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
   (r₀ : PortIn) (q₀ : ZicclsmPortPoints admitted)
 
 /-- **The read and write tables of the memory stages as the port sums**: `RA_P[k, j]` of the
@@ -185,7 +185,7 @@ local notation "Pub" => zicclsmFixedPublics base tile pushW
 
 theorem zicclsmPortTable_congr_cells
     (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s →
-      Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) →
+      Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) →
       Fin (256 * 2 ^ view.logCommittedSheets) → F128)
     {q q' : ZicclsmPortPoints admitted} {s : OccupiedSlot occ} {f f' : G.Field s}
     (h : cellsOf q s f = cellsOf q' s f') (d : O.Data) :

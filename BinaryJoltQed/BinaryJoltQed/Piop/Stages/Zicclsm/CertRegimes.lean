@@ -49,7 +49,7 @@ variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {coun
     Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (G : Geometry occ counts)
   (table : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
-    Fin (2 ^ occ.dim s.1) → F128)
+    Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
 
 /-- **With no declared family the port products sum to the true port values**: there is no
 `PortAccess` or `PortWrite` member to check. -/
@@ -73,7 +73,7 @@ theorem straddleBoundsRead_of_any_eq_false (adm : ZicclsmAdmitted) {O : OracleBu
     (pub : (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
     (table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-      Fin (2 ^ adm.occupancy.dim s.1) → F128)
+      Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
     (view : TableView adm.layout O) (d : O.Data) (h : adm.occupancy.any = false) :
     StraddleBoundsRead adm G pub table view d := by
   intro family hs
