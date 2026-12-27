@@ -36,7 +36,7 @@ through the place of each position; that these are the weights Rust gives on the
 is not proved.
 Nor is it shown that `mRead` and the source words are what Rust opens. The Xbigint RAM endpoints
 are those of the gathers of
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:336-357` (`RegisteredBigint::register`).
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:338-359` (`RegisteredBigint::register`).
 
 ## Main definitions
 
@@ -347,8 +347,8 @@ the claims are in `exponentClaimsLanguage` of the joint sources, the claim part 
 language of `planReadFront_complete` and `planReadFront_round_by_round_sound`.
 
 The Xbigint endpoints are those of the RAM gathers and the advice opening
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:336-357`, `RegisteredBigint::register`,
-and `crates/binary-jolt-verifier/src/bitz/bigint/reads.rs:97-167`, `advice_claims_with_plan`).
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:338-359`, `RegisteredBigint::register`,
+and `crates/binary-jolt-verifier/src/bitz/bigint/reads.rs:99-171`, `advice_claims_with_plan`).
 The premise `mLeaves` is the M half of the conclusion, unfolded to the leaf claims: the content
 of this theorem is the Xbigint half. Rust checks the M leaf claims through the sparse prologue
 for the decoder pieces

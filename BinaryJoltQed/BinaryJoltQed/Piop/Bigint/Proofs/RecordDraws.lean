@@ -6,10 +6,10 @@ import BinaryJoltQed.Piop.Bigint.Defs.Records
 Rust's `RegisteredBigint::prepare` draws the whole `BigintRecord` phase as one vector. First come
 the $2n$ coefficients of the pushed weights, for $n$ classes: class $j$ reads the `Advice` push
 with coefficient $j$ and the `Imm` push with coefficient $n + j$
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:465-470`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:482`). Then each class, in class order,
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:467-472`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:484`). Then each class, in class order,
 draws its coverage coefficient $\beta$
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:498`), its certificate point $\tau$ and
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:500`), its certificate point $\tau$ and
 its mirror coefficients
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::prepare`).
 

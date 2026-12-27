@@ -21,7 +21,7 @@ use crate::{
         sparse::SparsePrologue,
     },
     commitment::{BitsCommitmentScheme, BitsGeometry},
-    domain::{clear, clear_ref, StageDomain},
+    domain::{clear_ref, StageDomain},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::{GrindBits, StreamPhases},
     proof::{
@@ -62,7 +62,7 @@ pub struct RouterSession<'a, 'wire, T, St, V = F128> {
     pub auxiliary: Option<AuxPending>,
     pub arithmetic_claims: Option<Vec<TensorClaim<V>>>,
     pub bigint_claims: Option<Vec<TensorClaim<V>>>,
-    pub bigint: Option<RegisteredBigint>,
+    pub bigint: Option<RegisteredBigint<V>>,
     pub coverage: Option<RegisteredCoverage<V>>,
     pub products: Vec<RegisteredProduct<V>>,
     pub keccak: Option<KeccakChain<'a, V>>,
@@ -162,24 +162,21 @@ pub(in crate::verifier) fn read_body<
         (None, None)
     };
     let (bigint, bigint_claims) = if families.has_bigint_records() {
-        let front = front.as_ref().ok_or(FrontError::Shape)?;
-        let normalized: &NormalizedLeaves = clear_ref(&front.normalized, "Xbigint endpoints")?;
+        let normalized = &front.as_ref().ok_or(FrontError::Shape)?.normalized;
         let placement = families.bigint_placement().ok_or(FrontError::Shape)?;
         let claims = advice_claims_with_plan(
+            &mut *domain,
             checked.bigint_layout().ok_or(FrontError::Shape)?,
             normalized,
             placement,
             checked.bigint_advice.as_deref(),
         )
         .map_err(FrontError::from)?;
-        let registered = phases.with(
-            &mut channel.stream,
-            &mut channel.transcript,
-            |t, vectors| {
-                RegisteredBigint::register(placement, &normalized.bigint_native, (t, vectors))
-            },
-        )?;
-        (Some(registered), Some(clear(claims, "Xbigint endpoints")?))
+        let endpoints = &normalized.bigint_native;
+        let registered = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
+            RegisteredBigint::register(&*domain, placement, endpoints, (t, v))
+        })?;
+        (Some(registered), Some(claims))
     } else {
         (None, None)
     };
@@ -233,8 +230,7 @@ pub(in crate::verifier) fn read_body<
         gathers.extend_from_slice(registered.gathers());
     }
     if let Some(registered) = &bigint {
-        let claims = registered.prefix_claims();
-        gathers.extend(clear::<_, Vec<_>>(claims, "router.slots gathers")?);
+        gathers.extend(registered.gathers().iter().map(OffsetGather::prefix_claim));
     }
     if let Some(hash) = &hash {
         gathers.extend(hash.iter().map(OffsetGather::prefix_claim));

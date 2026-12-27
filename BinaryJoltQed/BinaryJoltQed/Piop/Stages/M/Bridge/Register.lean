@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Stages.SheetFold
 After `spartan.outer`, the integer argument has left weighted claims on virtual record sources,
 its *endpoints*, and the front has derived its arithmetic claims. With reserved M ranks the
 verifier registers them in two draws
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:304-359`,
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:300-355`,
 `register_integer`; `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-134`,
 `RegisteredCoverage::register`):
 1. it draws the membership point $\tau \in \mathbb{F}^m$ with $m = \log$ of the reserved ranks
@@ -188,12 +188,12 @@ gathers whenever M has reserved ranks, even with zero live records: it tests the
 the live counts drop to zero (`RecordPlacement::pointer`,
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`). Without reserved ranks it draws
 nothing, rejects any endpoint (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:124-128`)
-and drops the gathers (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-358`).
+and drops the gathers (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:348-354`).
 Rust also checks public shape conditions that do not depend on the proof: the term budgets
 before the draws (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:94-111`) and the
 gather sources against the composition after them
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:343-351`).
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:304-359` (`register_integer`) -/
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:339-347`).
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:300-355` (`register_integer`) -/
 def registerIntegerStage (view : RegisterView O) (Arith : A → O.Data → Prop) :
     Stage O (RegisterInput view.endpointCount A)
       (RegisterOutput view.logRecords view.sourceCount view.endpointCount A) :=

@@ -38,7 +38,7 @@ In Rust the prologue is one phase: one grinding check priced by the largest loss
 then, for each reserved M block in opcode order, the comparison draws `τ, ξ, α, β`, the decoder
 coefficients and the sign-extension draws `τ, ξ`
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs:677-823`), then the auxiliary coefficients
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-409`). The decoder part of
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:376-405`). The decoder part of
 the loss is `1` (`SparseGeometry::new`, `sparse.rs:391`). Here the decoder draw is its own stage,
 `decoderDrawStage`, with error `1 / |F|`.
 

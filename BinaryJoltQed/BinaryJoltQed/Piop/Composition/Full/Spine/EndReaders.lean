@@ -326,7 +326,7 @@ draws, its class draws and $r_{\mathrm{bit}}$. Record `j` is class `j`, as Rust 
 
 Why the premises: each says a host list has the length the reduction expects.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the zip of records and
-classes), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:496` (the membership) -/
+classes), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:498` (the membership) -/
 def hostTerminal {s : Shape} (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)
     (hPoint : (e.records.get j).point.length = R.logRecords)
     (hValues : (e.records.get j).outputs.length = R.outputCount)

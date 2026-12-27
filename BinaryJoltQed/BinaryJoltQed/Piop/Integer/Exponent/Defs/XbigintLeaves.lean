@@ -148,8 +148,8 @@ def XbigintClassBits.chunkSum (bits : XbigintClassBits) (ordinal first width : â
 for its weight on the chunk's bits. A native endpoint claims its value for the sum over its
 word offsets of each offset's weight on that word. The registration then reads these words in
 RAM on the endpoint's side.
-`crates/binary-jolt-verifier/src/bitz/bigint/reads.rs:97` (`advice_claims_with_plan`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:343-357` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bigint/reads.rs:99` (`advice_claims_with_plan`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:345-359` (`RegisteredBigint::register`) -/
 def XbigintEndpoint.Holds (bits : XbigintClassBits) : XbigintEndpoint â†’ Prop
   | .advice ordinal firstBit width weight value =>
     value = bits.chunkSum ordinal firstBit width.width weight

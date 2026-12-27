@@ -9,7 +9,7 @@ coefficient of the increment read
 Rust always draws it when Xbigint has records: the cycle values decode the increment
 unconditionally (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:108`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:115`), `increment_claim` reads it through
-the one `Inc` read of `RamPost` (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:521-527`,
+the one `Inc` read of `RamPost` (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:523-529`,
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:171`), and `ReadPlan::column_claim` draws
 one scalar per read (`bitz/bridge/reads.rs::ReadPlan::column_claim`).
 
