@@ -20,7 +20,7 @@ open Interactive Interaction Hosted Verifier.Transcript Integer.Bridge Reduce.Po
 
 open scoped ENNReal NNReal
 open private nodeError_one phasePrice_of_mem from BinaryJoltQed.Piop.Ledger.Proofs.Statements
-open private occupied_eq port_draws from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
+open BinaryJoltQed.Piop.Composition (occupied_exponent_eq occupied_port_draws)
 open private hosted_degrees_eq from BinaryJoltQed.Piop.Ledger.Proofs.Ports
 
 private theorem scheduled_round_cost (bound : ℕ) (left : ℕ → ℕ) (n : ℕ)
@@ -102,7 +102,7 @@ private theorem mirror_draws (n : ℕ) :
 private theorem parameter_groups (s : Spec.Shape) :
     (ScheduleInputs.ofShape s).ports = parameterGroups
       ((occupiedFamilies (headerPorts s)).map (familyParameterGroups (headerPorts s))) := by
-  simp only [ScheduleInputs.ofShape, occupied_eq, List.map_map]
+  simp only [ScheduleInputs.ofShape, occupied_exponent_eq, List.map_map]
   refine congrArg parameterGroups (List.map_congr_left fun f _ => ?_)
   cases f <;> simp only [Function.comp_apply, straddleParameters, mirror_draws,
     familyParameterGroups, StraddleFamily.headerFamily] <;> rfl
@@ -125,7 +125,7 @@ theorem bytecode_draws (s : Spec.Shape) :
     bridgeCharge s (some ⟨.memoryBytecode,0,.draw (1 + active.toNat)⟩) = nodeError 1 := by
   intro g active
   let ports := (ScheduleInputs.ofShape s).ports
-  have h := port_draws s
+  have h := occupied_port_draws s
   change ([binaryDraw "memory.bytecode folding" 1] ++
     (if ports.isEmpty then [] else [groupDraw "reduce.ports parameters" ports]) ++
     [binaryDraw "memory.bytecode batching" 1]).length = 2 + active.toNat at h
@@ -184,7 +184,7 @@ in the first round of each two-word member. -/
 theorem planned_port_degrees (hr : 0 < s.logKRam.toNat) :
     (plannedPorts (headerPorts s)).map (fun m => List.ofFn m.degrees) =
       (occupiedStraddles s).flatMap fun f => straddleDegrees s f.1 f.2 := by
-  rw [occupied_eq, List.flatMap_map]
+  rw [occupied_exponent_eq, List.flatMap_map]
   simp only [plannedPorts, portShapes, claimShapes, portMemberClaims, List.map_flatMap]
   apply List.flatMap_congr
   intro family _

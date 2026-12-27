@@ -22,7 +22,7 @@ open Commitment (Closing closingSpec)
 open FinalGather (History)
 open private GroupedSlots.child_cases from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.Exchange
-open private run_applyBatch from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 
 namespace IntegerHost
 
@@ -149,7 +149,7 @@ private theorem cut_congr (active : ∀ u ∈ c.first.provider, u.gathers ≠ []
 end Reader
 
 -- The outer run chooses a tail by proof. The supplied prefix path lets
--- run_applyBatch identify that tail with the continuation's actual wire.
+-- run_applyBatch_tail identify that tail with the continuation's actual wire.
 private theorem append_step {X : Type} {s planned q : OracleProtocolSpec}
     (eq : s = planned) (batch : Script B B X s) (phases : PhaseMap s)
     (k : X → Batches B) (runs : ∀ x, (k x).Follows q)
@@ -164,7 +164,7 @@ private theorem append_step {X : Type} {s planned q : OracleProtocolSpec}
   intro slot later
   have bind : (Batches.step batch phases k).run _ h =
       batch.bind (fun x => (k x).run q (runs x)) :=
-    run_applyBatch (fun _ : Unit => batch) id phases (fun _ : Unit => k)
+    run_applyBatch_tail (fun _ : Unit => batch) id phases (fun _ : Unit => k)
       (fun _ => runs) (fun _ => h) () (Generic.Transcript.append s (fun _ => q) t rest)
   rewrite [bind]
   exact Choreo.eval_bind batch (fun x => (k x).run q (runs x)) d t rest

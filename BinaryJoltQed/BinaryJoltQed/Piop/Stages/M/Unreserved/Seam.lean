@@ -50,7 +50,9 @@ variable {admitted : Admitted} (native : NativeConfiguration admitted)
 /-- **The true `Advice` term is the extension of the `ADVICE` lane at `r₃`**:
 `∑_k [row k is ADVICE] R_router[k] = ∑_j eq(r₃, j) ∑_k [row k is ADVICE] Ra_bc[k, j]`, since the
 router weight is `eq(r₃, ·)` and the row and cycle sums swap. So `AdviceVanishes`, which
-`memory.bytecode` tests against the claim zero, is the side output claim of `router.cycles`. -/
+`memory.bytecode` tests against the claim zero, is the side output claim of `router.cycles`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:226-231` (the `Advice`
+term at `r₃`) -/
 theorem adviceVanishes_iff_eval (b : BytecodeInput admitted) (w : BitTable admitted) :
     AdviceVanishes native b w ↔
       MvPolynomial.eval b.r₃ (MLE' (unreservedAdviceCycle admitted native w)) = 0 := by
@@ -83,7 +85,9 @@ theorem unreservedAdviceTerm_iff (x : TailInput view shape) (y : ReadStageOutput
 /-! ## The seam -/
 
 /-- **The values that `router.cycles` sends with no M record**, as the value record of RV64I: the
-eight Variant words, then the other ten cells, by name. -/
+eight Variant words, then the other ten cells, by name.
+`crates/binary-jolt-verifier/src/proof/router_cycle.rs::RouterCycleValues` (lines 13-41), with
+`advice`, `inc`, `exit`, the port links and the straddle cells absent -/
 def unreservedSentValues (v : rv64imCycleConfig.Cell → F128) : Values where
   rs1 := v (.inl (.word 0))
   rs2 := v (.inl (.word 1))
@@ -106,14 +110,16 @@ def unreservedSentValues (v : rv64imCycleConfig.Cell → F128) : Values where
 
 variable {bitsOf : O.Data → BitTable admitted}
 
-/-- The `VariantBits` opening on the configured rows is the table read at `(x_{0:10}, r₃)`. -/
+/-- The `VariantBits` opening on the configured rows is the table read at `(x_{0:10}, r₃)`.
+No Rust counterpart: it unfolds the opening of `VariantBits` on the configured rows. -/
 private theorem rowOpenings_variantBits (w : Fin (2 ^ admitted.logT) → Fin 256 → F128)
     (x : Fin 17 → F128) (r : Fin admitted.logT → F128) :
     (BytecodeView.rowOpenings (L := admitted.layout) native.pub w x r).variantBits =
       twoPartValue (slice x 0 10) r (Tables.variantBits admitted.widths w) := by
   simp only [BytecodeView.rowOpenings, Admitted.layout_widths]
 
-/-- Two value records are equal when their 18 cells are. -/
+/-- Two value records are equal when their 18 cells are.
+No Rust counterpart: extensionality of the value record. -/
 private theorem values_ext {a b : Values} (h₁ : a.rs1 = b.rs1) (h₂ : a.rs2 = b.rs2)
     (h₃ : a.rdPre = b.rdPre) (h₄ : a.imm = b.imm) (h₅ : a.fallThroughPC = b.fallThroughPC)
     (h₆ : a.pcPlusImm = b.pcPlusImm) (h₇ : a.pc = b.pc) (h₈ : a.nextPC = b.nextPC)
@@ -128,7 +134,9 @@ private theorem values_ext {a b : Values} (h₁ : a.rs1 = b.rs1) (h₂ : a.rs2 =
   rfl
 
 /-- The sent `VariantBits` cell of the honest prover is the opening of the same name: the cell
-table read at `r₃` is `VariantBits(x_{0:10}, r₃)`. -/
+table read at `r₃` is `VariantBits(x_{0:10}, r₃)`.
+No Rust counterpart: it reads the honest `variant_bits` cell of
+`crates/binary-jolt-verifier/src/proof/router_cycle.rs::RouterCycleValues` (lines 13-41). -/
 private theorem sent_variantBits (d : O.Data) (x : Fin 17 → F128)
     (r : Fin admitted.logT → F128) :
     (unreservedSentValues
@@ -142,7 +150,8 @@ private theorem sent_variantBits (d : O.Data) (x : Fin 17 → F128)
 
 /-- **The sent cells are the cell tables at `r₃` iff their value record is the openings on the
 configured rows**: each cell table read at `r₃` is the opening of the same name at `(x, r₃)`, and
-the configuration has no count cell and no `Inc` cell. -/
+the configuration has no count cell and no `Inc` cell.
+`crates/binary-jolt-verifier/src/proof/router_cycle.rs::RouterCycleValues` (lines 13-41) -/
 theorem sent_eq_honest_iff (y : CycleRoutersOutput admitted.logT rv64imCycleConfig.Cell)
     (d : O.Data) :
     y.values = (unreservedCycleRouters admitted native bitsOf).honest d y.input.x y.r₃ ↔
@@ -199,7 +208,10 @@ theorem sent_eq_honest_iff (y : CycleRoutersOutput admitted.logT rv64imCycleConf
   · exact f.elim
   · exact absurd hk Bool.false_ne_true
 
-/-- The protected-write polynomial on the configured rows at `r` is `P(x_{0:6}, r)`. -/
+/-- The protected-write polynomial on the configured rows at `r` is `P(x_{0:6}, r)`.
+No Rust counterpart: it evaluates the side polynomial, whose claim `memory.read` folds in
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`, lines
+155-216). -/
 theorem eval_unreservedProtectedCyclePoly (x : Fin 17 → F128) (w : BitTable admitted)
     (r : Fin admitted.logT → F128) :
     MvPolynomial.eval r (unreservedProtectedCyclePoly admitted native x w) =
@@ -210,7 +222,8 @@ theorem eval_unreservedProtectedCyclePoly (x : Fin 17 → F128) (w : BitTable ad
 
 /-- **The output claims of `router.cycles` with no M record**: the sent cells are the cell tables
 at `(x, r₃)`, the restricted RAM and bytecode mirror claims and the `ADVICE` claim hold at `r₃`,
-the protected-write residual vanishes at `(x_{0:6}, r₃)`, and `PosMirrorAtCycle` holds. -/
+the protected-write residual vanishes at `(x_{0:6}, r₃)`, and `PosMirrorAtCycle` holds.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783` -/
 theorem unreservedPostCycles_post (y : CycleRoutersOutput admitted.logT rv64imCycleConfig.Cell)
     (d : O.Data) :
     (unreservedPostCycles admitted native bitsOf).Post y d ↔

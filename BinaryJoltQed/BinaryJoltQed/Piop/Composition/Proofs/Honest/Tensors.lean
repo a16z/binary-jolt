@@ -13,7 +13,7 @@ in interleaved words the writer also clears every unused upper bit.
 namespace BinaryJoltQed.Piop.Composition
 
 open Interactive Hosted Integer Integer.Records Integer.Bridge Verifier.Transcript
-open private record_rank from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (recordRanks_of_atRank)
 open private positive_wide from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Packing
 open private MachineProofs.packed_record MachineProofs.packed_advice from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
@@ -61,7 +61,7 @@ theorem Configured.LivePlan.reads_advice (matched : live.Matches read view) (dat
   intro rank _ op index atRank bit low
   let p := live.front.packing.placement
   rw [live.rank_record_eq] at atRank
-  obtain ⟨active, rfl⟩ := record_rank p atRank
+  obtain ⟨active, rfl⟩ := recordRanks_of_atRank p atRank
   have inside := live.rank_bound (live.rank_entry active)
   have limit : bit.val < 64 := bit.isLt
   rw [live.packed_source (read data) op index active,

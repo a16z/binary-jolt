@@ -50,10 +50,12 @@ namespace MemoryView
 
 variable (V : MemoryView)
 
-/-- `log_T`, the number of cycle bits. -/
+/-- `log_T`, the number of cycle bits. Rust bounds it by `LOG_T_MAX` in `TraceExponent::try_from`
+(`crates/binary-jolt-arith/src/trace_exponent.rs:45-54`). -/
 abbrev logT : ℕ := V.layout.logT
 
-/-- The chunk widths of the bytecode index and of the RAM address. -/
+/-- The chunk widths of the bytecode index and of the RAM address. Rust: `Layout::bytecode_ra` and
+`Layout::ram_ra` (`crates/binary-jolt-arith/src/layout.rs:670-680`). -/
 abbrev widths : Layout.ChunkWidths := V.layout.widths
 
 /-- `log_K_ram`, the sum of the RAM chunk widths.
@@ -64,18 +66,21 @@ abbrev logKRam : ℕ := V.layout.logKRam
 `crates/binary-jolt-arith/src/layout.rs::Layout::log_K_bytecode` (lines 652-656) -/
 abbrev logKBytecode : ℕ := V.layout.logKBytecode
 
-/-- A Boolean trace of `2^{log_T}` rows of 256 columns. -/
+/-- A Boolean trace of `2^{log_T}` rows of 256 columns. Rust: `SHEET_COLUMNS`
+(`crates/binary-jolt-arith/src/layout.rs:12-13`). -/
 abbrev BitTable : Type := V.layout.BitTable
 
 attribute [coe] MemoryView.layout
 
-/-- A memory view is read as its layout, so that the layout's dimensions apply to it. -/
+/-- A memory view is read as its layout, so that the layout's dimensions apply to it. No Rust
+counterpart: a coercion for the statements. -/
 instance : CoeOut MemoryView StageLayout := ⟨MemoryView.layout⟩
 
 end MemoryView
 
 /-- **The memory view of an admitted `RV64I_Zicclsm` proof**: its layout, public rows and
-protected words, with `log K_ram ≥ 5` from the admission check (`ZicclsmAdmitted.ramFive`). -/
+protected words, with `log K_ram ≥ 5` from the admission check (`ZicclsmAdmitted.ramFive`). No Rust
+counterpart: the part of the admitted statement that the memory stages read. -/
 abbrev ZicclsmAdmitted.memoryView (adm : ZicclsmAdmitted) : MemoryView :=
   ⟨adm.layout, adm.ramFive, adm.pub, adm.protectedWords⟩
 
@@ -86,11 +91,13 @@ namespace BinaryJoltQed.Verifier.Admitted
 open BinaryJoltQed.Piop.Stages
 
 /-- **The memory view of an admitted RV64I proof**: its layout, public rows and protected words,
-with `log K_ram ≥ 5` from the admitted exponent range (`Admitted.dims`). -/
+with `log K_ram ≥ 5` from the admitted exponent range (`Admitted.dims`). No Rust counterpart: the
+part of the admitted statement that the memory stages read. -/
 @[coe] abbrev memoryView (adm : Admitted) : MemoryView :=
   ⟨adm.layout, adm.dims.ram.1, adm.pub, adm.protectedWords⟩
 
-/-- An admitted RV64I proof is read as its memory view where a memory stage expects one. -/
+/-- An admitted RV64I proof is read as its memory view where a memory stage expects one. No Rust
+counterpart: a coercion for the statements. -/
 instance : CoeOut Admitted MemoryView := ⟨memoryView⟩
 
 end BinaryJoltQed.Verifier.Admitted

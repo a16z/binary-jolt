@@ -402,7 +402,7 @@ variable {adm} (view) in
 /-- **The claims of `reduce.cycles` that the stages before the tail leave**, at the cycle input
 `c`: the router claims, the added column claims, the store increment claims `delta` and the
 untested mirror identities, as `RouterCycleClaims`. The port claims are not among them:
-`memory.bytecode` leaves them. -/
+`memory.bytecode` leaves them. No Rust counterpart: a relation of the soundness proof. -/
 structure ZicclsmTailRouterClaims {shape : CycleBatchShape adm.layout} (c : CycleInput view shape)
     {n : ℕ} (delta : Fin n → TensorClaim view) (d : O.Data) : Prop where
   /-- `VariantBits(x_{s,0:10}, r₃)`. -/
@@ -448,7 +448,8 @@ variable (view)
 * the bytecode mirror claim at `r₃` and the claimed halt under mask 2;
 * with a family, the port claims of `memory.bytecode` that read no port value
   (`ZicclsmRouterPortClaims`), at every port point;
-* the claims of `reduce.cycles` that no stage of the tail leaves (`ZicclsmTailRouterClaims`). -/
+* the claims of `reduce.cycles` that no stage of the tail leaves (`ZicclsmTailRouterClaims`). No
+Rust counterpart: a relation of the soundness proof. -/
 structure ZicclsmTailInputHolds (x : ZicclsmTailInput view adm.occupancy PortIn) (d : O.Data) :
     Prop where
   /-- The claims of `memory.read` with ports. -/
@@ -492,7 +493,8 @@ local notation "bytecodeZ" =>
 
 variable (ports) in
 /-- **The messages and challenges of the mask-2 tail**: those of the five stages, in order, and
-the output line. -/
+the output line. Rust runs the memory stages in this order in `verify`
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-108`). -/
 abbrev zicclsmTailSpec : OracleProtocolSpec :=
   (memoryReadPortsStage H adm.occupancy.hasStore bitsOf).spec.append fun _ =>
     (memoryValuePortsStage adm.memoryView bitsOf H).spec.append fun _ =>
@@ -526,7 +528,8 @@ def zicclsmTail : Choreo.OracleScript (ZicclsmTailInput view adm.occupancy PortI
 
 /-- **The mask-2 tail as a stage**, from the claims before the tail (`ZicclsmTailInputHolds`) to
 nothing pending. Each challenge is charged by the stage that draws it, and the error bound is the
-sum of the five stage bounds. -/
+sum of the five stage bounds. Rust runs the memory stages in this order in `verify`
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-108`). -/
 def zicclsmTailStage : Stage O (ZicclsmTailInput view adm.occupancy PortIn) Unit where
   spec := zicclsmTailSpec adm view mirror G ports bitsOf H plan pubOf table oracle
   script := zicclsmTail adm view mirror G endpointClaims bitsOf H plan pubOf table oracle

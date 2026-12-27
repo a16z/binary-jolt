@@ -18,7 +18,7 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1
 open Interactive Protocol Verifier Verifier.Transcript Router.Cycles Integer.Bridge Reduce.Ports
 open Reduce.Cycles (TableView)
 open EvalContext (mleAt)
-open private cycle_sum selector_product from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (cycleProduct_boolean_sum configured_selector_product)
 open Integer.Bridge.AdapterProofs
 open private forall_append from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Adapter
 
@@ -98,7 +98,7 @@ theorem routers_input (linked : LinkedStatement plan.host.Statement plan.host.ph
   change (∑ v : Fin admitted.logT → Fin 2,
     (Router.Cycles.cycleProduct (FixedCycleCoordinates.initial admitted) col).eval
       (![0, 1] ∘ v)) = slots.claims.folds router
-  rw [cycle_sum, claim, plan.fold]
+  rw [cycleProduct_boolean_sum, claim, plan.fold]
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [Fin.prod_univ_five]
   let sel := selectors plan.program slots.claims.slotPoint (plan.trace data) router.toLane
@@ -106,7 +106,7 @@ theorem routers_input (linked : LinkedStatement plan.host.Statement plan.host.ph
     col 0 j * col 1 j * mleAt (fun i => slots.claims.slotPoint (router.toLane.selectSlot i))
       (fun a => Tables.select admitted.widths (fieldTable (plan.trace data))
         plan.program.pub router.toLane a j)
-  rw [selector_product plan.program]
+  rw [configured_selector_product plan.program]
   simp only [sel, mul_assoc]
 
 /-- No Keccak flags or bigint classes add a port link on this branch. The crossing links

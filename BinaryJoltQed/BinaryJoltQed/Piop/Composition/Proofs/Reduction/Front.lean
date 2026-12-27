@@ -18,7 +18,7 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1
 
 open Interactive Interaction PFunctor.FreeM Verifier.Transcript Integer Integer.Bridge Hosted
 open Integer.Records (SparseOutput sparseDraw sparseDrawProtocolSpec updateOutput)
-open private run_applyBatch from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 
 variable {bundle next : OracleBundle} {spec tail : OracleProtocolSpec}
 
@@ -40,7 +40,7 @@ theorem step_checks {Output : Type}
           Choreo.VerifierCheck.holds = true := by
   intro parts checked joined
   have bind : joined = first.bind (fun result => (rest result).run tail (runs result)) :=
-    run_applyBatch (fun _ : Unit => first) id phases (fun _ : Unit => rest)
+    run_applyBatch_tail (fun _ : Unit => first) id phases (fun _ : Unit => rest)
       (fun _ => runs) (fun _ => ⟨tail, rfl, runs⟩) () tr
   rw [bind]
   conv_lhs => rw [← Generic.Transcript.append_split spec (fun _ => tail) tr]

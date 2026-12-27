@@ -16,7 +16,7 @@ open Interactive Router Reduce.Ports Verifier.Transcript Integer.Bridge Protocol
 open EvalContext (mleAt slice eqAt)
 open private extend_eq extend_constant from BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
 open private initial_table from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Adapter
-open private bridge_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 open private zeroStatement from BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link
 open private shared_eq from BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link.Router
 
@@ -123,7 +123,7 @@ private theorem product_initial (f : Fin 5 → Fin (2 ^ a.logT) → F128) :
     mleAt point (f 0) * mleAt point (f 1) * mleAt point (f 2) * mleAt point (f 3) *
       mleAt point (f 4) := by
   simp only [Cycles.cycleProduct, Cycles.restrictedCycleTable, Cycles.FixedCycleCoordinates.initial,
-    CPoly.CMvPolynomial.eval_mul, initial_table, bridge_mle]
+    CPoly.CMvPolynomial.eval_mul, initial_table, bridge_weights_mleAt]
 
 theorem adjusted_eval
     (v : CycleValues advice (g.occupied .load) (g.occupied .store))

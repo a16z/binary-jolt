@@ -18,7 +18,7 @@ open Integer (multilinearAt)
 open EvalContext (mleAt slice)
 open Reduce.Cycles (TableView)
 open Router.Cycles (ConfiguredOracles)
-open private bridge_mle swap_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt mleAt_swap)
 open private mleAt_append from BinaryJoltQed.Piop.Router.Cycles.Proofs.Languages
 
 variable (frame : Spec.Epoch1.PlacedHeader) (admitted : Admitted)
@@ -129,7 +129,7 @@ private theorem column_answer {sheets cycles : ℕ} (hs : sheets = frame.placeme
     simp [slice, EvalContext.coord, i.isLt]
   change (multilinearAt high fun sheet => multilinearAt (slice r 0 frame.logT) fun cycle =>
     multilinearAt low fun column => Integer.Records.boolField (data sheet cycle column)) = _
-  simp only [bridge_mle, full]
+  simp only [bridge_weights_mleAt, full]
   conv => rhs; arg 1; rw [← split]
   rw [mleAt_append]
   have index (a : Fin (2 ^ 8)) (b : Fin (2 ^ frame.placement.logSheets))
@@ -144,8 +144,8 @@ private theorem column_answer {sheets cycles : ℕ} (hs : sheets = frame.placeme
     · change (a.val + 256 * b.val) % 256 = _
       omega
   simp_rw [index]
-  rw [swap_mle low high (fun a b => mleAt r fun j => if data b j a then 1 else 0)]
-  exact congrArg (mleAt high) (funext fun sheet => swap_mle r low (fun j a =>
+  rw [mleAt_swap low high (fun a b => mleAt r fun j => if data b j a then 1 else 0)]
+  exact congrArg (mleAt high) (funext fun sheet => mleAt_swap r low (fun j a =>
     Integer.Records.boolField (data sheet j a)))
 
 /-- The oracle query evaluates the same cells as the final cycle reduction. -/

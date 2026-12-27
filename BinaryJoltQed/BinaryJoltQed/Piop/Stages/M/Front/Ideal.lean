@@ -23,6 +23,7 @@ context carries the useful one.
 
 ## Main statements
 
+* `Rv64imContext.sampled_script`: sampled sources with the same endpoints run the same protocol.
 * `Rv64imContext.withInterval_integerFront`: intervals with the same endpoints run the same
   front with the same completeness error.
 * `Rv64imContext.published_integerFront`: the case of the ideal and published intervals.
@@ -95,21 +96,23 @@ theorem withInterval_spec {i : SamplingInterval} {work : SamplerWork}
   exact append_const_eq prefixSpec _
 
 /-- **Intervals with the same endpoints give the front the same verifier and honest prover**:
-Rust's sampler reads only the endpoints (`Composition.Configured.PrimePrice.endpoints_sampled`).
+at two sampled sources with the same endpoints and work meter, the front's protocol is the same,
+because Rust's sampler reads only the endpoints
+(`Composition.Configured.PrimePrice.endpoints_sampled`). The two fronts have the same messages
+and challenges without rewriting, since a sampled source's prime choice is one challenge of raw
+draws whatever its interval (`primeProtocolSpec_sampled`).
 `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:150-153` -/
-theorem withInterval_script {i : SamplingInterval} {work : SamplerWork}
-    (sampled : ctx.source = .sampled i work) (j : SamplingInterval) (low : i.low = j.low)
-    (high : i.high = j.high) :
-    HEq (ctx.withInterval sampled j high).integerFront.script ctx.integerFront.script := by
-  obtain ⟨front, rv64im, source, fits⟩ := ctx
-  dsimp only at sampled
-  subst sampled
-  have same := (endpoints_sampled front work low.symm high.symm).2
+theorem sampled_script {i j : SamplingInterval} (work : SamplerWork) (low : i.low = j.low)
+    (high : i.high = j.high) (fits_i : ctx.front.levels.AdmitsSource (.sampled i work))
+    (fits_j : ctx.front.levels.AdmitsSource (.sampled j work)) :
+    (ctx.withSource (.sampled j work) fits_j).integerFront.script =
+      (ctx.withSource (.sampled i work) fits_i).integerFront.script := by
+  have same := (endpoints_sampled ctx.front work low high).2
   simp only [integerFront]
   unfold integerFrontBlock
-  simp only [primeFieldPrefix, withInterval, withSource]
+  simp only [primeFieldPrefix, withSource]
   rw [same]
-  exact HEq.rfl
+  rfl
 
 /-- **Intervals with the same endpoints give the front the same completeness error**: Rust's
 sampler aborts on the same raw draws. -/
@@ -124,17 +127,19 @@ theorem withInterval_cErrBound {i : SamplingInterval} {work : SamplerWork}
   simp only [primeAbortProbability, (endpoints_sampled ctx.front work low.symm high.symm).1]
 
 /-- **Intervals with the same endpoints run the same front**: the two contexts have the same
-messages and challenges, the same verifier and honest prover, and the same completeness error,
-the probability that Rust's sampler aborts. Only the soundness price of the prime draw differs.
+messages and challenges, the same verifier and honest prover as the context with its source
+written as the interval `i` (which is `ctx` by `sampled`), and the same completeness error, the
+probability that Rust's sampler aborts. Only the soundness price of the prime draw differs.
 `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:150-153` -/
 theorem withInterval_integerFront {i : SamplingInterval} {work : SamplerWork}
     (sampled : ctx.source = .sampled i work) (j : SamplingInterval) (low : i.low = j.low)
-    (high : i.high = j.high) :
+    (high : i.high = j.high) (fits_i : ctx.front.levels.AdmitsSource (.sampled i work)) :
     (ctx.withInterval sampled j high).integerFront.spec = ctx.integerFront.spec ∧
-      HEq (ctx.withInterval sampled j high).integerFront.script ctx.integerFront.script ∧
+      (ctx.withInterval sampled j high).integerFront.script =
+        (ctx.withSource (.sampled i work) fits_i).integerFront.script ∧
       (ctx.withInterval sampled j high).integerFront.cErrBound =
         ctx.integerFront.cErrBound :=
-  ⟨ctx.withInterval_spec sampled j high, ctx.withInterval_script sampled j low high,
+  ⟨ctx.withInterval_spec sampled j high, ctx.sampled_script work low high fits_i _,
     ctx.withInterval_cErrBound sampled j low high⟩
 
 /-- **The context at the ideal interval moved to the published one**: the same front and work
@@ -146,16 +151,19 @@ def published (hCount : PublishedPrimeCountBound) {rank : Fin 12} {choice : Fin 
   ctx.withInterval ideal (publishedInterval hCount rank choice) rfl
 
 /-- **The front at the ideal interval runs the front at the published one**: the two contexts
-have the same messages and challenges, the same verifier and honest prover, and the same
-completeness error. The published context carries the useful soundness price, `1/P + 2^(-128)`
+have the same messages and challenges, the same verifier and honest prover as the context with
+its source written as the ideal interval (which is `ctx` by `ideal`), and the same completeness
+error. The published context carries the useful soundness price, `1/P + 2^(-128)`
 for the prime (`Rv64imContext.prefixErrorBound_le_planned`). -/
 theorem published_integerFront (hCount : PublishedPrimeCountBound) {rank : Fin 12}
     {choice : Fin 5} {work : SamplerWork}
-    (ideal : ctx.source = .sampled (idealInterval rank choice) work) :
+    (ideal : ctx.source = .sampled (idealInterval rank choice) work)
+    (fits : ctx.front.levels.AdmitsSource (.sampled (idealInterval rank choice) work)) :
     (ctx.published hCount ideal).integerFront.spec = ctx.integerFront.spec ∧
-      HEq (ctx.published hCount ideal).integerFront.script ctx.integerFront.script ∧
+      (ctx.published hCount ideal).integerFront.script =
+        (ctx.withSource (.sampled (idealInterval rank choice) work) fits).integerFront.script ∧
       (ctx.published hCount ideal).integerFront.cErrBound = ctx.integerFront.cErrBound :=
-  ctx.withInterval_integerFront ideal (publishedInterval hCount rank choice) rfl rfl
+  ctx.withInterval_integerFront ideal (publishedInterval hCount rank choice) rfl rfl fits
 
 end Rv64imContext
 

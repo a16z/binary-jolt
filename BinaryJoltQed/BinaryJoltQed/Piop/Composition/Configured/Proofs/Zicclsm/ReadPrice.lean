@@ -15,7 +15,7 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 open Interactive Interaction PFunctor FreeM Ledger Memory.Read Reduce.Ports Verifier.Transcript
 open scoped ENNReal NNReal
 open private nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
-open private occupied_eq from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
+open BinaryJoltQed.Piop.Composition (occupied_exponent_eq)
 open private countComparisons countReadMessages from
   BinaryJoltQed.Piop.Composition.Proofs.Position.Native
 
@@ -228,7 +228,7 @@ private theorem read_draw_costs (s : Spec.Shape) :
     rw [protect_loss _ _ _ (by simp), same]
     change _ = nodeError (extraProtectionLoss (plan (f :: fs)) a + 1)
     simp only [extraProtectionLoss, pos, ↓reduceIte]
-  simp only [ScheduleInputs.ofShape, occupied_eq]
+  simp only [ScheduleInputs.ofShape, occupied_exponent_eq]
   change (memoryReadDraws (BaseParameters.ofShape s)
     (straddleReads s ((occupiedFamilies g).map fun f => (f.headerFamily, g.recordBits f))) ++
     _).map _ = costs a (plan (occupiedFamilies g))

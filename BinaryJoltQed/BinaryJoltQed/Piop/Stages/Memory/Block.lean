@@ -119,13 +119,15 @@ def valueInputOfRead (y : ReadOutput admitted) : ValueInput admitted :=
 
 /-- **The claims before the block**, those of `memory.read`: the input claims `InputHolds` (the
 read claims and the protected-write residual at `(p, r₃)`, the output residual at `p`) and
-the mirror claim at `r₃` for the RAM chunks that Rust tests. -/
+the mirror claim at `r₃` for the RAM chunks that Rust tests. No Rust counterpart: a relation of the
+soundness proof. -/
 def ReadValueInputHolds (x : ReadInput admitted) (bits : BitTable admitted) : Prop :=
   InputHolds x bits ∧ RamMirrorRestricted admitted x.r₃ bits
 
 /-- **The claims of `memory.read` that `memory.value` does not read**: `rs1Ra`, `rs2Ra`, `rdWa`
 are the openings at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)` (`trueValues`), and the mirror
-residuals vanish at `r₃` and the slices of `a_ram` (`RamMirrorPending`). -/
+residuals vanish at `r₃` and the slices of `a_ram` (`RamMirrorPending`). No Rust counterpart: a
+relation of the soundness proof. -/
 def UntouchedReadClaims (y : ReadStageOutput admitted)
     (bits : BitTable admitted) : Prop :=
   let v := trueValues bits y.openings.p y.openings.γp y.openings.aRam y.openings.r₄
@@ -135,7 +137,8 @@ def UntouchedReadClaims (y : ReadStageOutput admitted)
 
 variable (admitted) in
 /-- **The output of the block**: the output of `memory.read`, whose value claims
-`memory.value` has reduced, and the output of `memory.value`. -/
+`memory.value` has reduced, and the output of `memory.value`. No Rust counterpart: the pair of the
+two stages' outputs. -/
 structure MemoryReadValueOutput where
   /-- The point `(a_ram, r₄)`, `p`, `γ_p`, the sent values and `r₃` of `memory.read`. -/
   read : ReadStageOutput admitted
@@ -143,7 +146,8 @@ structure MemoryReadValueOutput where
   value : ValueOutput admitted
 
 /-- **The claims after the block**: the openings of `memory.value` at `(a_ram, p, r₅)`, and the
-claims of `memory.read` that `memory.value` does not read. -/
+claims of `memory.read` that `memory.value` does not read. No Rust counterpart: a relation of the
+soundness proof. -/
 def MemoryReadValueOutput.Holds (z : MemoryReadValueOutput admitted)
     (bits : BitTable admitted) : Prop :=
   (z.value, bits) ∈ valueOutputLanguage admitted ∧ UntouchedReadClaims z.read bits
@@ -184,13 +188,15 @@ theorem memoryReadStage_post_iff (y : ReadStageOutput admitted) (d : O.Data) :
 variable (admitted)
 
 /-- **The messages and challenges of the block**: those of `memory.read`, then those of
-`memory.value`. -/
+`memory.value`. Rust runs `memory.read`, then `memory.value` on its output
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-100`). -/
 abbrev memoryReadValueSpec : OracleProtocolSpec :=
   (memoryReadStage admitted bitsOf).spec.append fun _ =>
     (memoryValueStage admitted bitsOf).specThenOutput
 
 /-- **The block**: `memory.read`, then `memory.value` on the input built from its output; the
-output is both outputs. -/
+output is both outputs. Rust runs `memory.read`, then `memory.value` on its output
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-100`). -/
 def memoryReadValue : Choreo.OracleScript (ReadInput admitted) O (MemoryReadValueOutput admitted)
     O (memoryReadValueSpec admitted bitsOf) Unit Unit :=
   protocol
@@ -211,7 +217,8 @@ theorem memoryReadValue_eq_bind (x : ReadInput admitted) :
   rfl
 
 /-- **The transcript of the block**: the transcript `trRead` of `memory.read` (`readTranscript`),
-then the transcript `trValue` of `memory.value` (`memoryValueTranscript`). -/
+then the transcript `trValue` of `memory.value` (`memoryValueTranscript`). Rust:
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-100`. -/
 def memoryReadValueTranscript
     (trRead : OracleTranscript (memoryReadStage admitted bitsOf).spec)
     (trValue : OracleTranscript (memoryValueStage admitted bitsOf).spec) :
@@ -237,7 +244,7 @@ theorem eval_memoryReadValue (x : ReadInput admitted) (d : O.Data)
 
 /-- **The block as a stage**, from the claims before the block to the claims after it, both
 about the bit table `bitsOf d` of the committed data `d`. Each challenge is charged by the stage
-that draws it. -/
+that draws it. Rust: `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-100`. -/
 def memoryReadValueStage : Stage O (ReadInput admitted) (MemoryReadValueOutput admitted) where
   spec := memoryReadValueSpec admitted bitsOf
   script := memoryReadValue admitted bitsOf

@@ -20,6 +20,8 @@ gather polynomial, read at $r_{\mathrm{bit}}$, is the cycle sum of its source
 * `M.CycleSources.holds_iff`: the input claim of the gather member, per source.
 * `M.CycleSources.holds_of_slots`: the output claim of prefix `router.slots` gives it.
 * `M.rv64imRouterCyclesStage_cert`: the stage is certified.
+* `M.eval_rv64imRouterCycles`: the verifier's checks, with the gather terminal
+  $\sum_j w_j\,\alpha_j\,S_j(r_3)$ written out.
 * `M.rv64imRouterCyclesStage_errBound`: its error is $(5t + 1)/|F|$.
 
 ## References
@@ -81,6 +83,52 @@ theorem rv64imRouterCyclesStage_cert (hN : N.MemberFacts)
     (hR : T.gather.ReadsNative N native (cyclesGatherInput bitOf)) :
     (rv64imRouterCyclesStage N S T native bitOf).Cert :=
   CycleGather.stageOn_cert S hN hR _
+
+/-- **The verifier's checks of `router.cycles` for RV64IM with registered M gathers**, when no
+native member is deferred. With `β` the batch coefficients, $r$ the batch point decoded from the
+combined claim and $v'$ its final value, the verifier makes the round checks and then the terminal
+check
+$$v' = s_0(r) \sum_m \beta_m\,s_m(r_0)\,t_m(r_0)
+  + s_1(r)\,\beta_M \sum_j w_j\,\alpha_j\,S_j(r_3),$$
+where the first sum is the native routers' terminal, $w_j$ are the sent pushed weights, and
+$S_j(r_3)$ is source $j$ (`CycleSources.sourceAt`) at the word-bit point of the native input, read
+from the native cells in the routers' sent values and from the sent column reads; $s_0$, $s_1$
+are the blocks' idle factors. The side family adds no check.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (lines 592-686)
+and `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177` -/
+theorem eval_rv64imRouterCycles (hN : N.deferred = none) (x : NIn × RouterCyclesInput Γ n)
+    (d : O.Data) (β : (rv64imRouterCyclesBatch N T native bitOf).Member → F128)
+    (rounds : OracleTranscript (rv64imRouterCyclesBatch N T native bitOf).roundsSpec)
+    (sent : (rv64imRouterCyclesBatch N T native bitOf).SentOut) :
+    ((rv64imRouterCyclesStage N S T native bitOf).script x).eval d
+        ((rv64imRouterCyclesBatch N T native bitOf).transcript β rounds sent) =
+      let B := rv64imRouterCyclesBatch N T native bitOf
+      let G := rv64imRouterCyclesGroup N T native bitOf
+      let claim := B.combinedClaim x β
+      let tr := B.decode claim rounds
+      let r := B.point tr
+      let y := cyclesGatherInput bitOf x
+      (B.roundChecks claim tr ++
+          [⟨"terminal", decide (B.finalValue claim tr =
+            (MemberWindow.last _ (le_max_left _ t)).idleScale r *
+                ∑ m, β (.inl m) * (N.window m).idleScale (G.nativePoint r) *
+                  N.term x.1 (G.nativePoints x.1 r) sent.1 m +
+              (MemberWindow.last _ (le_max_right N.rounds _)).idleScale r *
+                (β (.inr ()) * ∑ j, sent.2.1 j *
+                  (y.pending.alphas j * T.sourceAt y (native sent.1) sent.2.2 j)))⟩],
+        B.makeOutput x (B.points x r) β sent none, d) := by
+  have hosted (m) (r : Fin (rv64imRouterCyclesGroup N T native bitOf).rounds → F128) :
+      ((rv64imRouterCyclesGroup N T native bitOf).window m).idleScale r = 1 :=
+    MemberWindow.idleScale_full r
+  have single (f : (rv64imRouterCyclesGroup N T native bitOf).Member → F128) :
+      ∑ k, f k = f () :=
+    Finset.sum_singleton f ()
+  refine (eval_hostExtendOn N (rv64imRouterCyclesGroup N T native bitOf) hN rfl x d β rounds
+    sent).trans ?_
+  simp only [hosted, single, mul_one]
+  refine Prod.ext ?_ rfl
+  exact congrArg (fun b : Bool => (_ : List Choreo.VerifierCheck) ++ [⟨"terminal", b⟩])
+    (decide_eq_decide.mpr Iff.rfl)
 
 /-- **The error of `router.cycles` for RV64IM with registered M gathers** is $(5t + 1)/|F|$ when
 the native batch has $t$ rounds of degree five: $1/|F|$ at the batch coefficients and $5/|F|$ at

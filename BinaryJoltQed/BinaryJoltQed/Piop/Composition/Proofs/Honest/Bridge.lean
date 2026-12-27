@@ -15,7 +15,8 @@ namespace BinaryJoltQed.Piop.Composition
 open Interactive Integer Integer.Records Integer.Bridge Verifier.Transcript
 open private pointerLayout pointerRects packedSpan written from
   BinaryJoltQed.Piop.Integer.Records.Proofs.Committed
-open private rank_lookup record_rank rank_none from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records
+  (atRank_eq_canonical_get recordRanks_of_atRank atRank_eq_none_iff)
 open private HonestPlacement.entry_eq HonestPlacement.selected from
   BinaryJoltQed.Piop.Integer.Proofs.Placement
 open private MachineProofs.packed_record from BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
@@ -123,7 +124,7 @@ private theorem live_pointer (execution : HonestPlacement live.front.stage.plan)
   have lookup : p.atRank rank = some (op, i) := by
     rw [Records.RecordPlacement.atRank, counts, canonicalTiles_eq_recordTiles _ bound]
     exact atRank
-  obtain ⟨hi, placed⟩ := record_rank p lookup
+  obtain ⟨hi, placed⟩ := recordRanks_of_atRank p lookup
   have length : (execution.integer.filter fun r => r.op = op).length = p.counts op := fits.1 op
   have found := List.getElem?_eq_getElem (hi.trans_eq length.symm)
   have member := (List.mem_filter.mp (List.mem_of_getElem? found)).1
@@ -192,8 +193,8 @@ private theorem unused_pointer (input : HonestProverInput inst (read data))
   let p := live.front.packing.placement
   rw [view.live_eq, matched.commitment.counts] at unused
   have absent : inst.integerRanks[rank]? = none := by
-    have miss := (rank_none p rank).mpr unused
-    rw [rank_lookup] at miss
+    have miss := (atRank_eq_none_iff p rank).mpr unused
+    rw [atRank_eq_canonical_get] at miss
     rw [Spec.Instance.integerRanks, Admission.shared_tiles]
     exact miss
   obtain ⟨table, straddles, integer, _, placed⟩ := input.table.encoding

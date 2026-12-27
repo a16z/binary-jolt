@@ -29,9 +29,9 @@ open private occupied_gathers from BinaryJoltQed.Piop.Composition.Proofs.Reducti
 open private bound_projection virtual_type from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
 open private Native.noPortGroups from BinaryJoltQed.Piop.Composition.Defs.Reduction.Native
-open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 open private increment_columns from BinaryJoltQed.Piop.Composition.Proofs.Honest.Columns
-open private sum_table from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
+open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
 
 variable {a : Admitted} {o : ConfiguredOracles a} {view : TableView a o.bundle}
     {p : Placement view}
@@ -141,7 +141,7 @@ section Openings
 private theorem cycle_value {k : ℕ} (x : Fin k → F128) (r : Fin a.logT → F128)
     (f : Fin (2 ^ k) → Fin (2 ^ a.logT) → F128) :
     Memory.Read.twoPartValue x r f = Router.Cycles.tableAt a f x r :=
-  (sum_table x r f).symm
+  (sum_row_extensions_tableAt x r f).symm
 
 variable (plan : Native o p) (y : CycleResult plan.host plan.source.links p)
     (d : o.bundle.Data)
@@ -170,7 +170,7 @@ private theorem base_opening
   unfold CanonicalClaimsHold at canonical
   simp only [CycleSource.nativeInput, unpack] at canonical
   have point : (y.reads plan.program).toInput.p = slice (plan.source.slotPoint y) 0 6 :=
-    low_bits (plan.source.slotPoint y)
+    slot_low_bits_slice (plan.source.slotPoint y)
   have h₁ := read.rs1
   have h₂ := read.rs2
   have h₃ := read.rdPre

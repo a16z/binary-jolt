@@ -27,7 +27,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Integer.Bridge.MachineProofs
 
 open Interactive Interaction OracleComp Verifier.Transcript Records Protocol Protocol.Tables
-open private rank_none rank_record from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (atRank_eq_none_iff atRank_recordRanks)
 open private position_hot from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Admission
 open private column_bit from BinaryJoltQed.Piop.Integer.Records.Proofs.NativeTransfer
 open private live_eq words recordBit_eq position_eq advice_iff from
@@ -326,14 +326,14 @@ theorem live_record_of_reading (op : MOpcode) (i : ℕ) (live : i < plan.layout.
   have localBound : i < p.counts op := live.trans_eq (packing.live op).symm
   let rank := Fin.ofNat (2 ^ view.logRecords) (p.recordRanks op i).1
   have active : (p.recordRanks op i).1 < view.live := by
-    rw [reads.2.1, ← not_le, ← rank_none, rank_record p op i localBound]
+    rw [reads.2.1, ← not_le, ← atRank_eq_none_iff, atRank_recordRanks p op i localBound]
     simp
   have rankValue : rank.val = (p.recordRanks op i).1 :=
     Nat.mod_eq_of_lt (active.trans_le view.live_le)
   have lookup : view.registration.placement.recordAt rank = some (op, i) := by
     unfold Bridge.RecordPlacement.recordAt
     rw [view.registration.placement.admitted.2.2.2, same.counts, rankValue]
-    exact rank_record p op i localBound
+    exact atRank_recordRanks p op i localBound
   let cycle := p.pointer sheets op i
   let t := Fin.cast (congrArg (2 ^ ·) same.traceLength.symm) cycle
   have points : PointsTo view data rank t := by

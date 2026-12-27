@@ -18,7 +18,7 @@ open BinaryJoltQed.Protocol (boolTable wordOf laneParts)
 open BinaryJoltQed.Protocol.Layout (ChunkWidths)
 open BinaryJoltQed.Protocol.Tables (PublicRows logKRam logKBytecode)
 
-open private lower_of_base_instruction from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers)
 
 /-- The shared pre-state fixes both increments, including the source of a store. -/
 theorem delta_eq_of_agrees {K : ℕ} {cfg : Configuration} {σ : State K} {row : BytecodeRow}
@@ -73,7 +73,7 @@ theorem odd_of_record {K : ℕ} {cfg : Configuration} (hap : cfg.ap = false)
         contradiction
       · rfl
     have hi : i.inM = false := by cases i <;> first | rfl | contradiction
-    rw [(lower_of_base_instruction _ _ _ _ hi).1] at lower
+    rw [(base_instruction_lowers _ _ _ _ hi).1] at lower
     cases lower
     have dec := (Configured.laneWords_relation _ _ _ _ _ ob.pos).mp lane
     rw [Configured.records_eq_nil_of_base_access ⟨hz, hap⟩ _ _ i access dec checked] at mem
@@ -121,7 +121,7 @@ theorem lowered_fields {cfg : Configuration} {low pc : Word} {i : Instr} {row : 
       row.mode = (if row.variant = some .ADVICE then modeOfCode row.imm else none) := by
   cases isM : i.inM with
   | false =>
-    obtain ⟨base, mode⟩ := lower_of_base_instruction cfg low pc i isM
+    obtain ⟨base, mode⟩ := base_instruction_lowers cfg low pc i isM
     rw [base] at lower
     cases lower
     have ordinary := rowOf_ne_advice_of_base low pc i isM

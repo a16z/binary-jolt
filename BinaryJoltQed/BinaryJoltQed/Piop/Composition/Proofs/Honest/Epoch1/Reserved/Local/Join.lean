@@ -15,7 +15,7 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedCompleteness.LocalJoin
 open Interactive Protocol Verifier Verifier.Transcript Router.Cycles Integer.Bridge Reduce.Ports
 open Router.Slots.Virtual CrossingRegistration CrossingRegistration.IntegerHost
 open EvalContext (mleAt)
-open private cycle_sum selector_product from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (cycleProduct_boolean_sum configured_selector_product)
 open Integer.Bridge.AdapterProofs
 open private forall_append from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Adapter
 open private Native.honest_parts Native.trace_fits Native.ram_fits Native.prefix_sum from
@@ -146,7 +146,7 @@ private theorem routers
   change (∑ v : Fin b.logT → Fin 2,
     (Router.Cycles.cycleProduct (FixedCycleCoordinates.initial b.admitted) col).eval
       (![0, 1] ∘ v)) = slots.claims.folds router
-  rw [cycle_sum, claim, fold]
+  rw [cycleProduct_boolean_sum, claim, fold]
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [Fin.prod_univ_five]
   let sel := selectors b.bytecode slots.claims.slotPoint (b.trace data) router.toLane
@@ -154,7 +154,7 @@ private theorem routers
     col 0 j * col 1 j * mleAt (fun i => slots.claims.slotPoint (router.toLane.selectSlot i))
       (fun a => Tables.select b.admitted.widths (fieldTable (b.trace data))
         b.bytecode.pub router.toLane a j)
-  rw [selector_product b.bytecode]
+  rw [configured_selector_product b.bytecode]
   simp only [sel, mul_assoc]
 
 /-- The checked input uses the crossing keys of the reconstructed history and

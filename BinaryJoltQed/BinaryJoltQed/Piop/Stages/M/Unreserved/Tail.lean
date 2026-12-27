@@ -125,7 +125,9 @@ def unreservedTailInputOf (mirror : MirrorSet admitted.widths)
 
 /-- **The cycle record of `reduce.cycles` with no M record**, as `cycleRecordOf` for RV64I, with
 the address claim, the address point and the folds of the configured `memory.bytecode` output
-`b`: the folds `h_e` carry the `Advice` coefficient in the router fold (`configuredFold`). -/
+`b`: the folds `h_e` carry the `Advice` coefficient in the router fold (`configuredFold`).
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-101`, with the bytecode cells of
+`memory.bytecode` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-114`) -/
 def unreservedCycleRecordOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (b : ConfiguredBytecodeOutput admitted Unit) :
     CycleRecord admitted where
@@ -149,13 +151,17 @@ def unreservedCycleRecordOf (x : TailInput view shape) (y : ReadStageOutput admi
       (#v[.router, .read, .value, .entry, .next] : Vector BytecodeGroup 5)[i]
 
 /-- **The input of `reduce.cycles` with no M record**: the cycle record, and the added column
-claims and tensor claims of the tail input. -/
+claims and tensor claims of the tail input.
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-101`; no integer column claim is added
+(`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-99`) -/
 def unreservedCycleInputOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (b : ConfiguredBytecodeOutput admitted Unit) :
     CycleInput view shape :=
   ⟨unreservedCycleRecordOf native x y z b, x.added, x.family⟩
 
-/-- The configured input of `memory.bytecode` with a zero `Advice` claim. -/
+/-- The configured input of `memory.bytecode` with a zero `Advice` claim.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-114`,
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:226-231` -/
 abbrev unreservedBytecodeInputOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) : ConfiguredBytecodeInput admitted Unit :=
   ⟨bytecodeInputOf x y z, fun _ => 0⟩
@@ -172,7 +178,10 @@ the claims of `TailInputHolds` with these changes:
 * the terms of `memory.bytecode` that no stage of the tail leaves are read on the configured
   rows and include the `Advice` term, whose claimed value is zero: its true value
   `∑_k [row k is ADVICE] R_router[k]` vanishes (`AdviceVanishes`);
-* the claimed halt is read on the configured rows. -/
+* the claimed halt is read on the configured rows.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-54`,
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-101` -/
 structure UnreservedTailHolds (x : TailInput view shape) (d : O.Data) : Prop where
   /-- The claims of `memory.read`. -/
   read : InputHolds (readInputOf x) (bitsOf d) native.pub ∧
@@ -194,7 +203,9 @@ structure UnreservedTailHolds (x : TailInput view shape) (d : O.Data) : Prop whe
 variable (oracle : TraceOracle view)
 
 /-- **The messages and challenges of the tail with no M record**: those of the five stages, in
-order, and the output line. -/
+order, and the output line.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 abbrev unreservedTailSpec : OracleProtocolSpec :=
   (memoryReadStage admitted bitsOf native.pub).spec.append fun _ =>
     (memoryValueStage admitted bitsOf native.pub).spec.append fun _ =>
@@ -204,7 +215,9 @@ abbrev unreservedTailSpec : OracleProtocolSpec :=
 
 /-- **The tail with no M record**: `memory.read` and `memory.value` on the configured rows, the
 configured `memory.bytecode` with a zero `Advice` claim, `reduce.cycles` and `open.columns`, each
-on the input built from the tail input and the earlier outputs. -/
+on the input built from the tail input and the earlier outputs.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 def unreservedTail : Choreo.OracleScript (TailInput view shape) O Unit O
     (unreservedTailSpec native view shape bitsOf oracle) Unit Unit :=
   protocol
@@ -218,7 +231,9 @@ def unreservedTail : Choreo.OracleScript (TailInput view shape) O Unit O
     run u, oracles o ← fun _ => (columnOpeningStage view shape oracle).script c
     output u, oracles o
 
-/-- **The block is five `run` lines and the output line**, by definition. -/
+/-- **The block is five `run` lines and the output line**, by definition.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 theorem unreservedTail_eq_bind (x : TailInput view shape) :
     unreservedTail native view shape bitsOf oracle x =
       ((memoryReadStage admitted bitsOf native.pub).script (readInputOf x)).bind fun y =>
@@ -232,7 +247,9 @@ theorem unreservedTail_eq_bind (x : TailInput view shape) :
 
 /-- **The tail with no M record as a stage**, from the claims before the tail
 (`UnreservedTailHolds`) to nothing pending. Each challenge is charged by the stage that draws it,
-and the error bound is the sum of the five stage bounds. -/
+and the error bound is the sum of the five stage bounds.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 def unreservedTailStage : Stage O (TailInput view shape) Unit where
   spec := unreservedTailSpec native view shape bitsOf oracle
   script := unreservedTail native view shape bitsOf oracle
@@ -252,7 +269,8 @@ def unreservedTailStage : Stage O (TailInput view shape) Unit where
 
 /-- **`memory.bytecode` with no M record passes on its configured input**: on every transcript
 the output record `b.input` is the input it was given with a zero `Advice` claim. The halt check
-embeds the input, the draw passes it on, and the batch builds the output from it. -/
+embeds the input, the draw passes it on, and the batch builds the output from it.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-114` -/
 theorem configuredBytecodeEmpty_keeps :
     (configuredBytecodeEmpty native bitsOf).Keeps
       (fun x => (⟨x, fun _ => 0⟩ : ConfiguredBytecodeInput admitted Unit)) fun b => b.input :=
@@ -267,7 +285,8 @@ variable {view shape}
 
 /-- **The router claims of `reduce.cycles` do not depend on the memory stages**: they read the
 slot point, `r₃`, the router claims, the added column and tensor claims of the tail input, and
-the untested mirror identities, which read only `x_s` and `r₃` (`untestedMirror_transport`). -/
+the untested mirror identities, which read only `x_s` and `r₃` (`untestedMirror_transport`).
+No Rust counterpart: a framing fact of the proof. -/
 theorem unreservedRouterCycleClaims_transport {x : TailInput view shape} {d : O.Data}
     {y y' : ReadStageOutput admitted} {z z' : ValueOutput admitted}
     {b b' : ConfiguredBytecodeOutput admitted Unit}
@@ -293,7 +312,8 @@ theorem unreservedRouterCycleClaims_transport {x : TailInput view shape} {d : O.
   · simpa only [pr, ca] using h.added
   · simpa only [cf] using h.family
 
-/-- A sum over the five groups. -/
+/-- A sum over the five groups.
+No Rust counterpart: a sum over the five bytecode groups. -/
 private theorem group_sum {M : Type} [AddCommMonoid M] (g : BytecodeGroup → M) :
     ∑ e, g e = g .router + g .read + g .value + g .entry + g .next := by
   show ∑ e ∈ {.router, .read, .value, .entry, .next}, g e = _
@@ -301,7 +321,8 @@ private theorem group_sum {M : Type} [AddCommMonoid M] (g : BytecodeGroup → M)
 
 /-- **The address sum of `reduce.cycles` is the configured true address claim**, when the output
 of `memory.bytecode` keeps its input and `Bits₀` is the bit table `bits` read as field elements,
-as `bytecodeAddressSum_mCycleInputOf` with a record reduction. -/
+as `bytecodeAddressSum_mCycleInputOf` with a record reduction.
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-101` -/
 theorem bytecodeAddressSum_unreservedCycleInputOf {x : TailInput view shape}
     {y : ReadStageOutput admitted} {z : ValueOutput admitted}
     {b : ConfiguredBytecodeOutput admitted Unit} {d : O.Data} {bits : BitTable admitted}
@@ -334,7 +355,8 @@ variable (view shape) in
 each**: the router claims (`RouterCycleClaims`, the tensor claims among them), the address claim
 and bytecode mirror claim of `memory.bytecode`, `RamRa` at `(a_ram, r₄)` and the RAM mirror claim
 of `memory.read`, and `RamRa`, `Inc` at `r₅` of `memory.value`, as `CycleClaimsOfMemory` for
-RV64I with the memory stages on the configured rows. -/
+RV64I with the memory stages on the configured rows.
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-101` -/
 structure UnreservedCycleClaims (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (b : ConfiguredBytecodeOutput admitted Unit) (d : O.Data)
     (bits : BitTable admitted) : Prop where
@@ -357,7 +379,8 @@ structure UnreservedCycleClaims (x : TailInput view shape) (y : ReadStageOutput 
 
 /-- **The input claims of `reduce.cycles` with no M record are the claims that the earlier stages
 leave**, in both directions, when `memory.bytecode` keeps its input and the two readings of the
-committed data agree, as `cycleInputClaims_iff` for RV64I. -/
+committed data agree, as `cycleInputClaims_iff` for RV64I.
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-101` -/
 theorem unreservedCycleInputClaims_iff {x : TailInput view shape} {y : ReadStageOutput admitted}
     {z : ValueOutput admitted} {b : ConfiguredBytecodeOutput admitted Unit} {d : O.Data}
     {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)

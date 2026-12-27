@@ -358,7 +358,7 @@ open Openings
 open PathBudget (atNode)
 open private CrossingRegistration.same_schedule from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterCycles
-open private run_applyBatch from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 open private Router.Slots.Checked.rejected from
   BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 /-- Split a ledger at an evaluated batch, allowing a change of oracle bundle.
@@ -389,7 +389,7 @@ theorem checked_split_at_batch {C : OracleBundle} {X : Type} {a b wire : OracleP
     subst wire
     have bind : (Batches.step batch phases rest).run _ h =
         batch.bind (fun x => (rest x).run b (runs x)) :=
-      run_applyBatch (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
+      run_applyBatch_tail (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
         (fun _ => runs) (fun _ => h) () tr
     rw [bind, prices]
     exact CrossingRegistration.rbrTree_change_sampler (u := @Choreo.HasUniformChallenges.append a

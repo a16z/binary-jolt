@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.M.Front.Cert
+import BinaryJoltQed.Piop.Stages.M.Front.FieldChecks
 
 /-!
 # What the verifier computes in the RV64IM integer front
@@ -113,33 +114,66 @@ def integerFrontTranscript (trPrefix : OracleTranscript ctx.primeFieldPrefix.spe
     Generic.Transcript.append _ (fun _ => _) ⟨payload, ⟨⟩⟩ trChecks
 
 /-- **The verifier of the integer front, check by check.** On the trace data `d`, the input
-claims `x` and the transcript with parts `trPrefix`, `payload` and `trChecks`
-(`integerFrontTranscript`), the verifier
+claims `x`, the raw draws `raw` of the prime, the prover's words `messages` and the verifier's draws
+`draws` of the PIOP over `𝔽_q`, the payload `payload` and the transcript `trChecks` of the exponent
+checks (`integerFrontTranscript`), the verifier checks, in order,
 
-* runs the prime choice and the PIOP over `𝔽_q` on the record bits of `d` (`Integer.bitzFront`),
-  with their checks, which end in the pending query `(q, r, u)`
-  (`crates/binary-jolt-verifier/src/bitz/front.rs:379`, `front.rs:437`);
-* receives the payload and checks nothing (`front.rs:439`);
-* checks `"positive modulus"`: `0 < q` (`front.rs:441-447`);
-* runs the exponent argument at `(q, r, u)` on the record bits and the payload
-  (`IntegerStage.bindRecordLeaves`: the terminal partials and their checks, the column point, the
-  nonterminal roots, the slot point, the product layers, the leaf values and the leaf check, the
-  combination coefficients and the source splits), which ends in the split (`front.rs:440`,
-  `front.rs::verify_exponent`).
+* the checks of the prime choice, which fixes `q` (`PrimeSource.choose`;
+  `crates/binary-jolt-verifier/src/bitz/front.rs:379`);
+* the checks of the PIOP over `𝔽_q` on the record bits of `d` (`eval_modularFront`;
+  `front.rs:437`, `crates/binary-jolt-verifier/src/bitz/piop/verify.rs::run`): the canonical
+  words of each record round; the canonical claim words `v` and the outer check
+  `recordClaim = ∑ e, η_e (v_{e,left} v_{e,right} - v_{e,output})`; the canonical words of each
+  bit round; the canonical value word `u` and the inner check `bitClaim = W̃(r) · u`;
+* nothing on the payload (`front.rs:439`);
+* `"positive modulus"`: `0 < q` (`front.rs:441-447`);
+* the checks of the exponent argument at the bit query `(q, r, u)` on the record bits and the
+  payload (`IntegerStage.bindRecordLeaves`: the terminal partials and their checks, the column
+  point, the nonterminal roots, the slot point, the product layers, the leaf values and the leaf
+  check, the combination coefficients and the source splits), which ends in the split
+  (`front.rs:440`, `front.rs::verify_exponent`).
 
 It outputs `x` beside the split, on `d` beside the payload. -/
-theorem eval_integerFront (x : ctx.front.Stage) (d : ctx.Bundle.Data)
-    (trPrefix : OracleTranscript ctx.primeFieldPrefix.spec) (payload : ctx.front.levels.Payload)
-    (trChecks : OracleTranscript ctx.exponentChecks.spec) :
-    (ctx.integerFront.script x).eval d (ctx.integerFrontTranscript trPrefix payload trChecks) =
-      let piop := (bitzFront ctx.front.plan.system ctx.source ()).eval (ctx.front.bits d) trPrefix
+theorem eval_integerFront (x : ctx.front.Stage) (d : ctx.Bundle.Data) (raw : RawDraws)
+    (messages : FrontMessages ctx.front.plan.system) (draws : FrontDraws ctx.front.plan.system)
+    (payload : ctx.front.levels.Payload) (trChecks : OracleTranscript ctx.exponentChecks.spec) :
+    (ctx.integerFront.script x).eval d (ctx.integerFrontTranscript
+      (bitzFrontTranscript ctx.front.plan.system ctx.source raw messages draws) payload trChecks) =
+      let q := (ctx.source.choose raw).2
+      let η := (initialRecordState ctx.front.plan.system q draws.joint).equationWeight
+      let ρ : Fin ctx.front.plan.system.logRecords → ZMod q := fun j =>
+        decodeWide q (draws.recordRounds j)
+      let v := fun e side => decodeWordOrZero q (messages.claims e side)
+      let claimWeight := fun f => decodeWide q (draws.weights f)
+      let r : Fin ctx.front.plan.system.logBits → ZMod q := fun j =>
+        decodeWide q (draws.bitRounds j)
+      let u := decodeWordOrZero q messages.value
       let argument := (IntegerStage.bindRecordLeaves ctx.front.plan.system ctx.front.levels
-        ctx.front.catalogue.binding piop.2.1).eval
+        ctx.front.catalogue.binding ⟨q, r, u⟩).eval
           ((ctx.front.projection.par ctx.front.levels.tableProjection).f (d, payload)) trChecks
-      (piop.1 ++ ⟨"positive modulus", decide (0 < piop.2.1.prime)⟩ :: argument.1,
+      ((ctx.source.choose raw).1 ++
+        (List.ofFn (fun j => (⟨"canonical record round words",
+            decide ((decodeWord q (messages.recordRounds j).1).isSome ∧
+              (decodeWord q (messages.recordRounds j).2).isSome)⟩ : Choreo.VerifierCheck)) ++
+          ⟨"canonical claim words",
+            decide (∀ e side, (decodeWord q (messages.claims e side)).isSome)⟩ ::
+          ⟨"outer check", decide (messages.recordClaim q draws =
+            ∑ e, η e * (v e .left * v e .right - v e .output))⟩ ::
+          (List.ofFn (fun j => (⟨"canonical bit round words",
+            decide ((decodeWord q (messages.bitRounds j).1).isSome ∧
+              (decodeWord q (messages.bitRounds j).2).isSome)⟩ : Choreo.VerifierCheck)) ++
+          [⟨"canonical value word", decide (decodeWord q messages.value).isSome⟩,
+            ⟨"inner check", decide (messages.bitClaim q draws =
+              multilinearAt r (ctx.front.plan.system.queryWeight q ρ claimWeight) * u)⟩])) ++
+        ⟨"positive modulus", decide (0 < q)⟩ :: argument.1,
         (x, argument.2.1), (d, payload)) := by
+  have piop := ctx.eval_primeFieldPrefix x d
+    (bitzFrontTranscript ctx.front.plan.system ctx.source raw messages draws)
+  rw [eval_bitzFront] at piop
+  dsimp only at piop
+  rw [eval_modularFront] at piop
   rw [integerFront_eq_bind]
-  exact eval_ostage_run_of (ctx.eval_primeFieldPrefix x d trPrefix)
+  exact eval_ostage_run_of piop
     (eval_ostage_run_of (ctx.eval_auxCommit _ d payload) (ctx.eval_exponentChecks _ _ trChecks))
 
 end Rv64imContext

@@ -37,6 +37,13 @@ The errors add up by `Stage.Cert.sum_errThen_le`, one step per `run` line, and
 * `eval_output_of`: the checks `c`, the output `y` and the data `d` of the last `run` line and
   the `output` line, when the stage evaluates to `(c, y, d)`.
 * `Stage.eval_seq_keeps`: the checks of two stages in sequence when the first keeps the data.
+
+## Implementation notes
+
+A script evaluated on the committed data `d` and a transcript gives the triple of the verifier's
+checks, the output claims and the output data. In the statements below `.1` reads the checks,
+`.2.1` the output claims and `.2.2` the data, as in `Choreo.eval`. `eval_run_of` and
+`eval_output_of` avoid these reads by naming the triple `(c, y, d)` in a premise.
 -/
 
 noncomputable section

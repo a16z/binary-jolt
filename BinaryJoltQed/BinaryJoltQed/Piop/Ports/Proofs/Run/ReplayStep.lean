@@ -25,8 +25,7 @@ open BinaryJoltQed.Run.Sound (pcAt nextPc_eq regVal_eq_regAt setWidth_ofNat_reg
 open BinaryJoltQed.Rv64i hiding ofBool
 open BinaryJoltQed.Rv64i.StraddleRecord (recordsAt)
 open BinaryJoltQed.Verifier.Transcript (F128)
-open private discardAligned from
-  BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer
+open BinaryJoltQed.Piop.Composition.Configured (aligned_discard_zero)
 
 /-- When Zicclsm is disabled, even a pair of matching records is impossible. Any member
 would force odd parity, whereas the crossing selector is zero. -/
@@ -82,7 +81,7 @@ private theorem replayRegisters {low : Word}
       B widths pub) (fun _ => rfl) lanes (fun lower pos lane dest store => ?_) i t.val t.isLt.le
     cases hz : cfg.zicclsm with
     | true => exact rdWriteValue_eq_zero_of_lowered ⟨hz, ordinary⟩ lower pos lane dest store
-    | false => exact discardAligned ⟨hz, ordinary⟩ lower pos lane dest store
+    | false => exact aligned_discard_zero ⟨hz, ordinary⟩ lower pos lane dest store
   by_cases hr : r = 0
   · subst r
     simp only [zero j, wordOf_zero]
@@ -92,7 +91,7 @@ private theorem replayRegisters {low : Word}
 
 /-- The native RAM read uses the committed scan before this cycle. The successor PC is
 the next fetch, or the public final row when there is no next cycle. -/
-private theorem replayObligations
+theorem native_replay_obligations
     (inst : ValidInstance cfg logT widths pub w.lowestAddress prog)
     (ordinary : cfg.ap = false) (hot : Machine.Run.Hot widths B)
     (last : ∃ f, pub.finalRow = some f ∧ pub.valid f = true)
@@ -163,7 +162,7 @@ private theorem replayStep
       some (stateAt B widths pub rows cfg (j.val + 1)) := by
   obtain ⟨i, hf, lower, _⟩ := (replayFetch inst hot lanes j).2
   rw [← replayPc cfg rows entry _ j.isLt.le] at hf lower
-  have ob := replayObligations (w := w) inst ordinary hot last lanes straddling deltas j
+  have ob := native_replay_obligations (w := w) inst ordinary hot last lanes straddling deltas j
   have lane := (Lane.holds_witness_iff _).mp (lanes j)
   have machine := checkedStep ordinary flag inst.programAligned hf lower ob lane (integer j) checked
   rw [machine, stateAt, dite_eq_left j.isLt]
