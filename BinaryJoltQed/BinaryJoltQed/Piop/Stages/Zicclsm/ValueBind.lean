@@ -48,7 +48,14 @@ $\alpha G_j$ for every gather $G_j$
   output with the claims before it and each declared family's values by name.
 * `straddleValueBindStage`: the stage with that output, and `valueBindOutputAcc` its output
   claims.
+* `straddleValueBindTranscript`, `straddleValueBindChecks`: the stage's transcript from each
+  declared family's values, and its checks.
 * `ZicclsmOccupancy.valGather`: the error numerator $\sum_P (m_P + 7 + \mathrm{slot})$.
+
+## Main statements
+
+* `eval_familyStage`, `eval_straddleValueBind`: the verifier's checks of one family and of the
+  stage, in transcript order.
 
 ## Implementation notes
 
@@ -324,6 +331,134 @@ of each declared family; its output claims are `(valueBindOutputAcc A TL TS occ)
 def straddleValueBindStage (occ : ZicclsmOccupancy) : Stage O X (ValueBindOutput X occ) :=
   (straddleValueBindNested A TL TS occ).seq (passStage (valueBindOutputAcc A TL TS occ).Holds)
     ValueBindOutput.ofNested
+
+/-! ## The verifier's checks -/
+
+/-- The check on a family's fields: they sum to zero
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-195`). -/
+def ValueDraws.check (f : ValueDraws n e) : Choreo.VerifierCheck :=
+  ⟨"straddle value", decide (∑ i, f.fields i = 0)⟩
+
+/-- **The transcript of one family**: the point the verifier draws, the fields the prover sends
+and the coefficients the verifier draws, in this order. -/
+def familyTranscript (f : ValueDraws n e) : OracleTranscript (familyStage A T).spec :=
+  (pointStage A T).seqTranscript ((fieldsStage A T).seq (gatherStage A T) id)
+    ⟨f.point, ⟨⟩⟩ ((fieldsStage A T).seqTranscript (gatherStage A T) ⟨f.fields, ⟨⟩⟩
+      ⟨f.coeffs, ⟨⟩⟩)
+
+/-- **The verifier's checks of one family**: it draws the point $z_P$, receives the fields and
+checks that they sum to zero, and draws the coefficients; it outputs the input claims with the
+point, the fields and the coefficients, and keeps the committed data. -/
+theorem eval_familyStage (x : X) (d : O.Data) (f : ValueDraws n e) :
+    ((familyStage A T).script x).eval d (familyTranscript A T f) =
+      ([f.check], ⟨⟨⟨x, f.point⟩, f.fields⟩, f.coeffs⟩, d) := by
+  have point :
+      ((pointStage A T).script x).eval d ⟨f.point, ⟨⟩⟩ = ([], ⟨x, f.point⟩, d) := rfl
+  have fields : ((fieldsStage A T).script ⟨x, f.point⟩).eval d ⟨f.fields, ⟨⟩⟩ =
+      ([f.check], ⟨⟨x, f.point⟩, f.fields⟩, d) := rfl
+  have gather :
+      ((gatherStage A T).script ⟨⟨x, f.point⟩, f.fields⟩).eval d ⟨f.coeffs, ⟨⟩⟩ =
+      ([], ⟨⟨⟨x, f.point⟩, f.fields⟩, f.coeffs⟩, d) := rfl
+  refine (Stage.eval_seq _ _ id x d _ _).trans ?_
+  erw [point]
+  dsimp only [id]
+  erw [Stage.eval_seq, fields]
+  dsimp only [id]
+  erw [gather]
+  rfl
+
+/-- **The transcript of the value bind**: the transcript of each declared family, loads first. -/
+def straddleValueBindTranscript : (occ : ZicclsmOccupancy) →
+    IfDeclared (fun m => ValueDraws (m + 6) 0) occ.load →
+    IfDeclared (fun m => ValueDraws (m + 7) 1) occ.store →
+    OracleTranscript (straddleValueBindStage A TL TS occ).spec
+  | ⟨none, none⟩, _, _ =>
+    Stage.seqTranscript (straddleValueBindNested A TL TS ⟨none, none⟩)
+      (passStage (valueBindOutputAcc A TL TS _).Holds) (input := ValueBindOutput.ofNested)
+      ⟨⟩ ⟨⟩
+  | ⟨some mL, none⟩, load, _ =>
+    Stage.seqTranscript (straddleValueBindNested A TL TS ⟨some mL, none⟩)
+      (passStage (valueBindOutputAcc A TL TS _).Holds) (input := ValueBindOutput.ofNested)
+      (familyTranscript A (TL mL) load) ⟨⟩
+  | ⟨none, some mS⟩, _, store =>
+    Stage.seqTranscript (straddleValueBindNested A TL TS ⟨none, some mS⟩)
+      (passStage (valueBindOutputAcc A TL TS _).Holds) (input := ValueBindOutput.ofNested)
+      (familyTranscript A (TS mS) store) ⟨⟩
+  | ⟨some mL, some mS⟩, load, store =>
+    Stage.seqTranscript (straddleValueBindNested A TL TS ⟨some mL, some mS⟩)
+      (passStage (valueBindOutputAcc A TL TS _).Holds) (input := ValueBindOutput.ofNested)
+      (((familyStage A (TL mL)).beside (ValueHolds (TS mS))).seqTranscript
+        (familyStage (gatherAcc A (TL mL)) (TS mS)) (input := id)
+        (familyTranscript A (TL mL) load) (familyTranscript (gatherAcc A (TL mL)) (TS mS) store))
+      ⟨⟩
+
+/-- **The checks of the value bind**: one check that the fields sum to zero per declared family,
+loads first. -/
+def straddleValueBindChecks (occ : ZicclsmOccupancy)
+    (load : IfDeclared (fun m => ValueDraws (m + 6) 0) occ.load)
+    (store : IfDeclared (fun m => ValueDraws (m + 7) 1) occ.store) : List Choreo.VerifierCheck :=
+  IfDeclared.elim [] (fun _ f => [f.check]) occ.load load ++
+    IfDeclared.elim [] (fun _ f => [f.check]) occ.store store
+
+/-- **The verifier's checks of the straddle value bind**, in transcript order. For each declared
+family, loads first, the verifier draws the point $z_P$, receives the fields $v_i$ and checks
+$\sum_i v_i = 0$ (`"straddle value"`), then draws the coefficients
+$(\lambda_P, \mathrm{lo}_P, \mathrm{hi}_P)$. It outputs the input claims `x` and each declared
+family's point, fields and coefficients as read off the transcript, and keeps the committed data.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:242-262` -/
+theorem eval_straddleValueBind (occ : ZicclsmOccupancy) (x : X) (d : O.Data)
+    (load : IfDeclared (fun m => ValueDraws (m + 6) 0) occ.load)
+    (store : IfDeclared (fun m => ValueDraws (m + 7) 1) occ.store) :
+    ((straddleValueBindStage A TL TS occ).script x).eval d
+        (straddleValueBindTranscript A TL TS occ load store) =
+      (straddleValueBindChecks occ load store, ⟨x, load, store⟩, d) := by
+  rcases occ with ⟨_ | mL, _ | mS⟩
+  · exact (Stage.eval_seq (straddleValueBindNested A TL TS ⟨none, none⟩)
+      (passStage (valueBindOutputAcc A TL TS ⟨none, none⟩).Holds) ValueBindOutput.ofNested x d
+      ⟨⟩ ⟨⟩).trans rfl
+  · have family : ((straddleValueBindNested A TL TS ⟨none, some mS⟩).script x).eval d
+        (familyTranscript A (TS mS) store) = _ := eval_familyStage A (TS mS) x d store
+    refine (Stage.eval_seq (straddleValueBindNested A TL TS ⟨none, some mS⟩)
+      (passStage (valueBindOutputAcc A TL TS ⟨none, some mS⟩).Holds) ValueBindOutput.ofNested
+      x d
+      (familyTranscript A (TS mS) store) ⟨⟩).trans ?_
+    dsimp only
+    rw [family]
+    rfl
+  · have family : ((straddleValueBindNested A TL TS ⟨some mL, none⟩).script x).eval d
+        (familyTranscript A (TL mL) load) = _ := eval_familyStage A (TL mL) x d load
+    refine (Stage.eval_seq (straddleValueBindNested A TL TS ⟨some mL, none⟩)
+      (passStage (valueBindOutputAcc A TL TS ⟨some mL, none⟩).Holds) ValueBindOutput.ofNested
+      x d
+      (familyTranscript A (TL mL) load) ⟨⟩).trans ?_
+    dsimp only
+    rw [family]
+    rfl
+  · change ValueDraws (mL + 6) 0 at load
+    change ValueDraws (mS + 7) 1 at store
+    have first : (((familyStage A (TL mL)).beside (ValueHolds (TS mS))).script x).eval d
+        (familyTranscript A (TL mL) load) = _ := eval_familyStage A (TL mL) x d load
+    have both : ((straddleValueBindNested A TL TS ⟨some mL, some mS⟩).script x).eval d
+        (((familyStage A (TL mL)).beside (ValueHolds (TS mS))).seqTranscript
+          (familyStage (gatherAcc A (TL mL)) (TS mS)) (input := id)
+          (familyTranscript A (TL mL) load)
+          (familyTranscript (gatherAcc A (TL mL)) (TS mS) store)) = _ :=
+      Stage.eval_seq ((familyStage A (TL mL)).beside (ValueHolds (TS mS)))
+        (familyStage (gatherAcc A (TL mL)) (TS mS)) id x d (familyTranscript A (TL mL) load)
+        (familyTranscript (gatherAcc A (TL mL)) (TS mS) store)
+    refine (Stage.eval_seq (straddleValueBindNested A TL TS ⟨some mL, some mS⟩)
+      (passStage (valueBindOutputAcc A TL TS ⟨some mL, some mS⟩).Holds) ValueBindOutput.ofNested
+      x d (((familyStage A (TL mL)).beside (ValueHolds (TS mS))).seqTranscript
+          (familyStage (gatherAcc A (TL mL)) (TS mS)) (input := id)
+          (familyTranscript A (TL mL) load)
+          (familyTranscript (gatherAcc A (TL mL)) (TS mS) store)) ⟨⟩).trans ?_
+    dsimp only
+    rw [both]
+    dsimp only
+    rw [first]
+    dsimp only [id]
+    rw [eval_familyStage]
+    rfl
 
 end BinaryJoltQed.Piop.Stages.Zicclsm
 
