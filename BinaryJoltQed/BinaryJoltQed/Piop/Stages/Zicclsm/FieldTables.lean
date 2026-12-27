@@ -57,6 +57,8 @@ and `straddle.rs::backwards` (lines 50-78) the bits each output bit reads.
 * `valueHolds_load_iff`, `valueHolds_store_iff`, `straddleValuesHold_iff`: the tables' value
   identity is the records' value identity.
 * `storeDelta_tensor`, `storeDeltaClaim_holds`: the increment field is a true tensor claim.
+* `SizedTable.cellValue_eq_ite_cellSet`, `TableAgreesZicclsm.cellValue_eq`: on committed cells
+  that are bits, a table cell's value is its set indicator.
 -/
 
 noncomputable section
@@ -106,7 +108,40 @@ theorem cellValue_eq_sum (d : O.Data) (cell : Option (ℕ × ℕ)) :
     simp only [Option.elim_some, ← Fintype.sum_prod_type', Prod.mk.eta, Option.some.injEq,
       ite_mul, one_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
 
+/-- A field element that is 0 or 1 is the indicator of being 1. -/
+private theorem bit_eq_ite_decide {x : F128} (h : x = 0 ∨ x = 1) :
+    x = if decide (x = 1) then 1 else 0 := by
+  rcases h with rfl | rfl
+  · exact (ite_eq_right fun h => zero_ne_one (of_decide_eq_true h)).symm
+  · exact (ite_eq_left (decide_eq_true rfl)).symm
+
+/-- **On committed cells that are bits, a table cell's value is its set indicator**: when every
+committed cell of `d` is 0 or 1, the committed field element of each table cell (`cellValue`) is
+1 exactly when the cell is set (`cellSet`), and 0 otherwise. A cell with no committed cell is 0
+and clear. This lets the bit decoding of the straddle records (`cellSet`, read through
+`recordCell`) stand in for the field values the PIOP reads (`cellValue`). -/
+theorem cellValue_eq_ite_cellSet {d : O.Data}
+    (bits : ∀ j z, view.cells d j z = 0 ∨ view.cells d j z = 1) (cell : Option (ℕ × ℕ)) :
+    view.cellValue d cell = if view.cellSet d cell then 1 else 0 := by
+  rcases cell with _ | ⟨column, row⟩
+  · simp only [cellValue, cellIndex, cellSet, Option.elim_none, Bool.false_eq_true, ↓reduceIte]
+  · by_cases h : column < 256 ∧ row / 2 ^ logT < 2 ^ view.logCommittedSheets
+    · simp only [cellValue, cellIndex, cellSet, dite_eq_left h, Option.elim_some]
+      exact bit_eq_ite_decide (bits _ _)
+    · simp only [cellValue, cellIndex, cellSet, dite_eq_right h, Option.elim_none,
+        Bool.false_eq_true, ↓reduceIte]
+
 end SizedTable
+
+/-- **Under the layout hypothesis, a table cell's committed value is its set indicator**: on
+committed data where every cell is a bit (`TableAgreesZicclsm`), `cellValue` is 1 on the set
+cells and 0 on the others, in particular on the cells of the straddle records
+(`SizedTable.cellValue_eq_ite_cellSet`). -/
+theorem TableAgreesZicclsm.cellValue_eq {adm : ZicclsmAdmitted} {O : OracleBundle}
+    {view : TableView adm.layout O} {bitsOf : O.Data → adm.layout.BitTable}
+    (agrees : TableAgreesZicclsm view bitsOf) (d : O.Data) (cell : Option (ℕ × ℕ)) :
+    view.cellValue d cell = if view.cellSet d cell then 1 else 0 :=
+  view.cellValue_eq_ite_cellSet (agrees.2.2 d).2 cell
 
 namespace Zicclsm
 

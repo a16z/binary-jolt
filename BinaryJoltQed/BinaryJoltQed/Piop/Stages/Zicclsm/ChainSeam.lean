@@ -27,8 +27,10 @@ the front chain, in either form.
 * `ZicclsmFrontParams.slotSide`: the side family of `router.slots`, the data side family.
 * `zicclsmSlotsCarried`, `zicclsmSlotsCarriedPlain`: the claims of `router.slots` that
   `router.cycles` does not read, with and without a family.
-* `zicclsmCyclesInput`, `zicclsmCyclesStage`: the input and the stage of `router.cycles` in
-  either form.
+* `Stage.comap`: a stage on an input read through a map.
+* `ZicclsmCyclesOutput`: the output claims of `router.cycles` in either form, with the fields
+  that a straddle family adds (`ZicclsmCyclesStraddle`).
+* `zicclsmCyclesStage`: `router.cycles` in either form, on the output of `router.slots`.
 * `ZicclsmChainOut`, `zicclsmChainSide`, `zicclsmChainPost`: the output of the chain, the claims
   beside it and its output claims.
 
@@ -171,42 +173,113 @@ theorem slotsToCyclesZicclsm_iff (gather : ZicclsmGatherTablesRead view bitsOf G
 
 /-! ## `router.cycles` in either form -/
 
+section Comap
+
+variable {In In' Out : Type}
+
+/-- **The stage `s` on an input read through `f`**: the verifier runs `s` on `f x`. The input
+claims at `x` are those of `s` at `f x`; the messages, challenges, output claims and errors are
+those of `s`. -/
+def Stage.comap (s : Stage O In Out) (f : In' → In) : Stage O In' Out where
+  spec := s.spec
+  script x := s.script (f x)
+  Pre x := s.Pre (f x)
+  Post := s.Post
+  err := s.err
+  errBound := s.errBound
+
+/-- **`s.comap f` is certified when `s` is**: each of its runs is a run of `s` at `f x`. -/
+theorem Stage.Cert.comap {s : Stage O In Out} (c : s.Cert) (f : In' → In) : (s.comap f).Cert :=
+  Stage.Cert.of_inputs (fun x => c.keeps (f x)) (fun _ _ pre => c.completeAt pre)
+    (fun x d => c.soundAt (f x) d) c.bound
+
+end Comap
+
 variable (adm) in
-/-- **The input of `router.cycles` in the form `straddle`**: with a family the slots output and
-the pending cycle claim, the trace share `residual + c_mem` (`ZicclsmSlotsOutput.cycleInput`),
-with none `r₁`, `x` and the five folds (`ZicclsmSlotsOutput.cyclesInput`). -/
-def zicclsmCyclesInput : (straddle : Bool) →
-    ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle →
-      cond straddle (ZicclsmCycleInput (ZicclsmSlotsOut adm)) (CycleRoutersInput adm.layout.logT)
-  | true, y => y.cycleInput
-  | false, y => y.cyclesInput
+/-- **What a straddle family adds to the output of `router.cycles`**: the output of the hosted
+gather and straddle members and the bind coefficients $\beta_P$.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:674-689` (the outputs, points and straddle
+draws that `read_cycles` returns) -/
+structure ZicclsmCyclesStraddle where
+  /-- The output of the hosted members: the link draws and claims, passed on, the cycle point
+  $r_3$ and the sent cells (code, address, record and trace weights). -/
+  hosted : StraddleCyclesOut (ZicclsmSlotsOut adm) adm.occupancy adm.layout.logT
+  /-- The bind coefficients $\beta_P$, one per declared family. -/
+  bind : StraddleBindDraws adm.occupancy
 
-/-- The output of `router.cycles` in the form `straddle`. -/
-abbrev ZicclsmCyclesOut (straddle : Bool) : Type :=
-  cond straddle
-    (WithValue (CycleRoutersOutput adm.layout.logT (zicclsmCycleRouters adm view bitsOf).Cell ×
+variable (adm) in
+/-- What a straddle family adds to the output of `router.cycles`: the hosted output and the bind
+coefficients with a family (`straddle = true`), nothing with none. -/
+abbrev ZicclsmCyclesPending : Bool → Type
+  | true => ZicclsmCyclesStraddle adm
+  | false => Unit
+
+/-- **The output claims of `router.cycles` for `RV64I_Zicclsm`** in the form `straddle`: the
+output claims of the cycle routers (their point, from $r_3$, and their sent cells), and with a
+straddle family the hosted members' output and the bind coefficients. `memory.read` reads $r_3$
+from it (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:43-50`). -/
+structure ZicclsmCyclesOutput (straddle : Bool) where
+  /-- The output claims of the cycle routers. -/
+  routers : CycleRoutersOutput adm.layout.logT (zicclsmCycleRouters adm view bitsOf).Cell
+  /-- With a straddle family, the hosted members' output and the bind coefficients
+  (`ZicclsmCyclesStraddle`); nothing without one. -/
+  family : ZicclsmCyclesPending adm straddle
+
+variable {view bitsOf} in
+/-- The output of the hosted batch and the bind as an output of `router.cycles` with a family. -/
+def ZicclsmCyclesOutput.ofDeclared
+    (w : WithValue (CycleRoutersOutput adm.layout.logT (zicclsmCycleRouters adm view bitsOf).Cell ×
       StraddleCyclesOut (ZicclsmSlotsOut adm) adm.occupancy adm.layout.logT)
-      (StraddleBindDraws adm.occupancy))
-    (CycleRoutersOutput adm.layout.logT (zicclsmCycleRouters adm view bitsOf).Cell)
+      (StraddleBindDraws adm.occupancy)) :
+    ZicclsmCyclesOutput view bitsOf true :=
+  ⟨w.claims.1, ⟨w.claims.2, w.value⟩⟩
 
-/-- **`router.cycles` in the form `straddle`**: with a family the hosted batch with the link draw
-and the gather member (`zicclsmCyclesDeclared`), with none the cycle routers with their side
-families on `r₁`, `x` and the folds. -/
+variable {view bitsOf} in
+/-- An output of `router.cycles` with a family as the output of the hosted batch and the bind. -/
+def ZicclsmCyclesOutput.toDeclared (o : ZicclsmCyclesOutput view bitsOf true) :
+    WithValue (CycleRoutersOutput adm.layout.logT (zicclsmCycleRouters adm view bitsOf).Cell ×
+      StraddleCyclesOut (ZicclsmSlotsOut adm) adm.occupancy adm.layout.logT)
+      (StraddleBindDraws adm.occupancy) :=
+  ⟨(o.routers, o.family.hosted), o.family.bind⟩
+
+/-- **`router.cycles` with no declared family**: the cycle routers with their side families, on
+`r₁`, `x` and the five folds of the slots output. -/
+abbrev zicclsmCyclesPlain :
+    Stage O (CycleRoutersInput adm.layout.logT)
+      (CycleRoutersOutput adm.layout.logT (zicclsmCycleRouters adm view bitsOf).Cell) :=
+  (zicclsmCycleBatch adm view bitsOf).stageWithSide (p.cycleSides view bitsOf)
+
+/-- **`router.cycles` in the form `straddle`**, on the output of `router.slots`: with a family
+the hosted batch with the link draw and the gather member (`zicclsmCyclesDeclared`) on the slots
+output with the pending cycle claim `residual + c_mem` (`ZicclsmSlotsOutput.cycleInput`), with
+none the cycle routers with their side families (`zicclsmCyclesPlain`) on `r₁`, `x` and the five
+folds (`ZicclsmSlotsOutput.cyclesInput`). Either form outputs a `ZicclsmCyclesOutput`; its input
+claims are those of the underlying stage, and its output claims are those of the underlying stage
+at the same output. -/
 def zicclsmCyclesStage : (straddle : Bool) →
-    Stage O (cond straddle (ZicclsmCycleInput (ZicclsmSlotsOut adm))
-      (CycleRoutersInput adm.layout.logT)) (ZicclsmCyclesOut view bitsOf straddle)
-  | true => zicclsmCyclesDeclared p view bitsOf
-  | false => (zicclsmCycleBatch adm view bitsOf).stageWithSide (p.cycleSides view bitsOf)
+    Stage O (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle)
+      (ZicclsmCyclesOutput view bitsOf straddle)
+  | true => ((zicclsmCyclesDeclared p view bitsOf).comap ZicclsmSlotsOutput.cycleInput).mapOut
+      ZicclsmCyclesOutput.ofDeclared
+      ((zicclsmCyclesDeclared p view bitsOf).comap ZicclsmSlotsOutput.cycleInput).Pre
+      fun o d => (zicclsmCyclesDeclared p view bitsOf).Post o.toDeclared d
+  | false => ((zicclsmCyclesPlain p view bitsOf).comap ZicclsmSlotsOutput.cyclesInput).mapOut
+      (fun r => ⟨r, ()⟩)
+      ((zicclsmCyclesPlain p view bitsOf).comap ZicclsmSlotsOutput.cyclesInput).Pre
+      fun o d => (zicclsmCyclesPlain p view bitsOf).Post o.routers d
 
 /-- `router.cycles` is certified in either form. -/
 theorem zicclsmCyclesStage_cert (straddle : Bool) :
     (zicclsmCyclesStage p view bitsOf straddle).Cert := by
   cases straddle
-  · exact (zicclsmCycleBatch adm view bitsOf).stageWithSide_cert
-      (zicclsmCycleBatch_memberFacts adm view bitsOf) _
-  · exact routerCyclesZicclsmStage_cert _ _
-      ((zicclsmCycleBatch_memberFacts adm view bitsOf).comap _)
-      (zicclsmLinkTables_readsNative view bitsOf)
+  · have c : (zicclsmCyclesPlain p view bitsOf).Cert :=
+      (zicclsmCycleBatch adm view bitsOf).stageWithSide_cert
+        (zicclsmCycleBatch_memberFacts adm view bitsOf) _
+    exact (c.comap _).mapOut (fun _ _ => Iff.rfl) fun _ _ => Iff.rfl
+  · have c : (zicclsmCyclesDeclared p view bitsOf).Cert :=
+      routerCyclesZicclsmStage_cert _ _ ((zicclsmCycleBatch_memberFacts adm view bitsOf).comap _)
+        (zicclsmLinkTables_readsNative view bitsOf)
+    exact (c.comap _).mapOut (fun _ _ => Iff.rfl) fun _ _ => Iff.rfl
 
 /-- **The error of `router.cycles`** is `(5t + M + 3)/|F|` with a family and `(5t + 1)/|F|`
 without one. -/
@@ -220,30 +293,46 @@ theorem zicclsmCyclesStage_errBound (straddle : Bool) :
   · exact routerCyclesZicclsmStage_errBound _ _ rfl fun _ => rfl
 
 open Interactive OracleComp in
-/-- **The verifier's checks of `router.cycles` with no declared family**, in transcript order. On
-the coefficients `β`, the rounds and the sent cells, let `r` be the point of the rounds decoded
+/-- **The verifier's checks of `router.cycles` with no declared family**, in transcript order, on
+the slots output `y`, whose `r₁`, `x` and five folds form the input `c`. On the coefficients `β`,
+the rounds and the sent cells, let `r` be the point of the rounds decoded
 from the combined claim `∑_m β_m v_m` and `v'` the final value. The verifier makes the round
 checks, then the terminal check
 $$v' = \sum_\rho \beta_\rho\, \iota_\rho(r)\, t_\rho(r),$$
 over the cycle routers `ρ`, where `ι_ρ` scales a router whose rounds start late and `t_ρ` is its
-term at the sent cells. It outputs the routers' claims at the points of `r` and keeps the
-committed data. No member defers, so the terminal check always tests the sum. -/
-theorem eval_zicclsmCyclesPlain (x : CycleRoutersInput adm.layout.logT) (d : O.Data)
+term at the sent cells. It outputs the routers' claims at the points of `r`, with nothing for a
+straddle family, and keeps the committed data. No member defers, so the terminal check always
+tests the sum. `read_cycles` runs the cycle batch through the stage engine
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:674-679`), which draws `β` and decodes the
+rounds from the combined claim (`crates/binary-jolt-verifier/src/stages/engine.rs:723-737`),
+reads the sent cells at the points of `r` (`engine.rs:740-742`) and checks the final value against
+the weighted terms (`engine.rs:745-796`; with no deferring member, line 795). -/
+theorem eval_zicclsmCyclesPlain
+    (y : ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) false) (d : O.Data)
     (β : (zicclsmCycleBatch adm view bitsOf).Member → F128)
     (rounds : OracleTranscript (zicclsmCycleBatch adm view bitsOf).roundsSpec)
     (sent : (zicclsmCycleBatch adm view bitsOf).SentOut) :
-    ((zicclsmCyclesStage p view bitsOf false).script x).eval d
-        ((zicclsmCycleBatch adm view bitsOf).transcript β rounds sent) =
+    ((zicclsmCyclesStage p view bitsOf false).script y).eval d
+        (Generic.Transcript.append _ (fun _ => _)
+          ((zicclsmCycleBatch adm view bitsOf).transcript β rounds sent) ⟨⟩) =
       let B := zicclsmCycleBatch adm view bitsOf
-      let claim := B.combinedClaim x β
+      let c := y.cyclesInput
+      let claim := B.combinedClaim c β
       let tr := B.decode claim rounds
       let r := B.point tr
       (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
-          ∑ m, β m * (B.window m).idleScale r * B.term x (B.points x r) sent m)⟩],
-        B.makeOutput x (B.points x r) β sent none, d) := by
-  refine ((zicclsmCycleBatch adm view bitsOf).eval_stage x d β rounds sent).trans ?_
+          ∑ m, β m * (B.window m).idleScale r * B.term c (B.points c r) sent m)⟩],
+        ⟨B.makeOutput c (B.points c r) β sent none, ()⟩, d) := by
+  have h := (zicclsmCycleBatch adm view bitsOf).eval_stage y.cyclesInput d β rounds sent
   have hD : (zicclsmCycleBatch adm view bitsOf).deferred = none := rfl
-  simp only [hD, reduceCtorEq, ↓reduceIte, ne_eq, not_true_eq_false, false_or, Option.map_none]
+  simp only [hD, reduceCtorEq, ↓reduceIte, ne_eq, not_true_eq_false, false_or,
+    Option.map_none] at h
+  refine (Stage.eval_mapOut ((zicclsmCyclesPlain p view bitsOf).comap
+    ZicclsmSlotsOutput.cyclesInput) (fun r => ZicclsmCyclesOutput.mk (straddle := false) r ())
+    ((zicclsmCyclesPlain p view bitsOf).comap ZicclsmSlotsOutput.cyclesInput).Pre
+    (fun o d => (zicclsmCyclesPlain p view bitsOf).Post o.routers d) y d
+    ((zicclsmCycleBatch adm view bitsOf).transcript β rounds sent)).trans ?_
+  exact congrArg (fun r => (r.1, ZicclsmCyclesOutput.mk (straddle := false) r.2.1 (), r.2.2)) h
 
 /-! ## The output of the chain -/
 
@@ -256,7 +345,7 @@ structure ZicclsmChainOut (straddle : Bool) where
   /-- The output claims of `router.slots`. -/
   slots : ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle
   /-- The output claims of `router.cycles`. -/
-  cycles : ZicclsmCyclesOut view bitsOf straddle
+  cycles : ZicclsmCyclesOutput view bitsOf straddle
   /-- The store family's draws, for the store increment claim (`zicclsmStoreIncrementClaim`). -/
   storeIncrement : ZicclsmStoreDraws adm
 
@@ -304,8 +393,7 @@ theorem soundAt_slotsCycles (straddle : Bool)
     (y : SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm)) (inc : ZicclsmStoreDraws adm)
     (d : O.Data) :
     SoundAt (((p.slotsForm view bitsOf G deg straddle).script y).bind fun s =>
-        ((zicclsmCyclesStage p view bitsOf straddle).script
-          (zicclsmCyclesInput adm straddle s)).bind fun w =>
+        ((zicclsmCyclesStage p view bitsOf straddle).script s).bind fun w =>
         outputLine (ZicclsmChainOut.mk s w inc))
       d ((p.slotsForm view bitsOf G deg straddle).Pre y d ∧
         zicclsmChainSide adm view bitsOf straddle d ∧
@@ -342,8 +430,7 @@ theorem completeAt_slotsCycles (straddle : Bool)
     (side : zicclsmChainSide adm view bitsOf straddle d)
     (increment : zicclsmStoreIncrementClaim adm view bitsOf inc d) :
     CompleteAt (((p.slotsForm view bitsOf G deg straddle).script y).bind fun s =>
-        ((zicclsmCyclesStage p view bitsOf straddle).script
-          (zicclsmCyclesInput adm straddle s)).bind fun w =>
+        ((zicclsmCyclesStage p view bitsOf straddle).script s).bind fun w =>
         outputLine (ZicclsmChainOut.mk s w inc))
       d fun z e => e = d ∧ zicclsmChainPost p view bitsOf G straddle z d := by
   have cS :=
