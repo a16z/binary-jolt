@@ -24,8 +24,11 @@ open private adviceSupport adviceEvaluation from BinaryJoltQed.Piop.Integer.Proo
 variable {shape : Spec.Shape} {inst : Spec.Instance shape} (live : Configured.LivePlan inst)
   {bundle : OracleBundle} {view : BridgeView bundle} {read : bundle.Data → Witness shape}
 
-/-- The packed record's advice is unchanged by truncation and virtualization. -/
-private theorem packed_source (sheets : live.front.packing.placement.Witness) (op : MOpcode) (i : ℕ)
+/-- The advice word that the arithmetic front reads from a live record is the word the writer
+packed into the committed sheets: truncation to the record's class width and virtualization of
+the committed record leave every advice bit unchanged. -/
+theorem Configured.LivePlan.packed_source (sheets : live.front.packing.placement.Witness)
+    (op : MOpcode) (i : ℕ)
     (active : i < live.front.packing.placement.counts op) (bit : Fin (2 ^ wordBits)) :
     MSource.read (live.front.stage.plan.recordsOf sheets op i) bit (.word .advice) =
       boolField ((live.front.packing.placement.advice sheets op i).getLsbD bit.val) := by
@@ -62,7 +65,7 @@ theorem Configured.LivePlan.reads_advice (matched : live.Matches read view) (dat
   obtain ⟨active, rfl⟩ := record_rank p atRank
   have inside := live.rank_bound (live.rank_entry active)
   have limit : bit.val < 64 := bit.isLt
-  rw [packed_source live (read data) op index active,
+  rw [live.packed_source (read data) op index active,
     advice_cell p (read data) op index bit.val low]
   dsimp only [MPlacement.adviceCell]
   rw [live.in_word]
