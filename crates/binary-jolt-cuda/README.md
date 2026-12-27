@@ -20,11 +20,11 @@ and opening a device reports that no device exists.
 cargo build --locked --release -p binary-jolt-cuda --features cuda
 ```
 
-By default the build compiles kernel images for `sm_89`, `sm_100` and `sm_120`, plus PTX for
-`compute_100` and `compute_120`, which also covers `sm_121`. To build fewer images, set
-`BINARY_JOLT_CUDA_ARCHS` to a comma-separated subset of `sm_89`, `sm_100` and `sm_120`, for
-example `BINARY_JOLT_CUDA_ARCHS=sm_120`. The backend refuses a GPU whose compute capability has
-no image in the build.
+By default the build compiles kernel images for `sm_120` plus `compute_120` PTX, which covers
+RTX 5090, RTX PRO 6000, and `sm_121`. To run on another GPU architecture (such as `sm_100` on
+B200 or `sm_89`), select the matching architecture at build time by setting `BINARY_JOLT_CUDA_ARCHS`
+to a comma-separated subset of `sm_89`, `sm_100`, and `sm_120`, for example
+`BINARY_JOLT_CUDA_ARCHS=sm_100,sm_120`.
 
 ## Supported configurations
 

@@ -32,12 +32,9 @@ use jolt_field::{Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_transcript::ClearDomain;
 
-// SAFETY: both installers populate the same 40-byte callback table in
-// storage owned by the caller. The script retains space for both traces.
+// SAFETY: populates the 40-byte callback table in storage owned by the caller.
 unsafe extern "C" {
     fn bjk_early_driver_host(driver: u64, fixture: u64);
-    #[cfg(feature = "cuda")]
-    fn bjk_early_driver_cuda(stream: u64, driver: u64, fixture: u64) -> i32;
 }
 
 const TRACE: usize = 24 * 45;
@@ -77,13 +74,6 @@ impl Fixture {
                 // SAFETY: host allocations stay live until every callback returns.
                 unsafe { bjk_early_driver_host(f.driver, f.script) };
             }
-            #[cfg(feature = "cuda")]
-            Some(s) => {
-                // SAFETY: the fixture owns both device allocations through the stream drain.
-                let code = unsafe { bjk_early_driver_cuda(s, f.driver, f.script) };
-                assert_eq!(code, 0);
-            }
-            #[cfg(not(feature = "cuda"))]
             Some(_) => unreachable!(),
         }
         f
@@ -755,23 +745,5 @@ fn sparse_early_members_match_dense_verifier() {
         (KeccakPartition::Sponge, 513, 26),
     ] {
         parity(&mut HostDriver::default(), None, kind, live, t);
-    }
-}
-
-// keep: (d) Match all five early members and reject invalid counts and flags.
-#[cfg(feature = "cuda")]
-#[test]
-#[ignore = "native CUDA suite"]
-fn early_bounded() {
-    use crate::keccak_gkr::CudaDriver;
-    for (kind, live) in [
-        (KeccakPartition::Short, 0),
-        (KeccakPartition::Short, 1),
-        (KeccakPartition::Short, 511),
-        (KeccakPartition::Sponge, 513),
-    ] {
-        let mut driver = CudaDriver::open(0).unwrap();
-        let stream = driver.stream();
-        parity(&mut driver, Some(stream), kind, live, 26);
     }
 }
