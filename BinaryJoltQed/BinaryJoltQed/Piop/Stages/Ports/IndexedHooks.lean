@@ -37,6 +37,8 @@ can name these tables. Hooks that ignore `(r, p)` give the claims of `memoryRead
   port input, the hooks of one input, and the input of `readPortsBatch` at those hooks.
 * `readPortsIndexedBatch`, `readPortsIndexedMirror`, `readPortsIndexedDraw`,
   `memoryReadPortsIndexedStage`: the batch, its mirror side family, the draw and the stage.
+* `memoryReadPortsIndexed`, `memoryReadPortsIndexed_eq_script`: the stage as a block in `protocol`
+  notation, which is the script of the stage by `rfl`.
 * `readPortsIndexedTranscript`: the transcript of the stage, in transcript order.
 
 ## Main statements
@@ -55,6 +57,7 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
 open BinaryJoltQed.Verifier.Transcript (F128)
+open scoped Interactive.Choreo.ProtocolNotation
 
 /-- **Port hooks indexed by the port input and the bit point**: the accessors and writers as in
 `PortMemoryHooks`, with the read-address table of each accessor a function of the port input `r`
@@ -253,6 +256,25 @@ theorem memoryReadPortsIndexedStage_pre_indexed (G : PortMemoryHooks O mem.logKR
 
 /-! ## The verifier's checks -/
 
+/-- **The block of `memory.read` with indexed hooks**: the joint draw of `(τ, γ, q, γ_p, γ_mem)`,
+then the indexed batch, whose checks at each input are those of `readPortsBatch` at the hooks
+`H.atInput x`.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
+def memoryReadPortsIndexed : Choreo.OracleScript (ReadPortsIndexedInput mem PortIn H.readsVirtually)
+    O (ReadPortsIndexedOutput mem PortIn hasStore H.accessors (cond hasStore H.writers 0)) O
+    (memoryReadPortsIndexedStage H hasStore bitsOf).spec Unit Unit :=
+  protocol
+    input x
+    run drawn ← fun _ => (readPortsIndexedDraw H hasStore bitsOf).script x
+    run y, oracles o ← fun _ => (readPortsIndexedBatch H hasStore bitsOf).stage.script drawn
+    output y, oracles o
+
+/-- **The block is the script of the stage**, by definition. -/
+theorem memoryReadPortsIndexed_eq_script :
+    memoryReadPortsIndexed H hasStore bitsOf =
+      (memoryReadPortsIndexedStage H hasStore bitsOf).script :=
+  rfl
+
 /-- **The transcript of `memory.read` with indexed hooks**, in transcript order: the draws
 `(τ, γ, q, γ_p, γ_mem)`, the batching coefficients `β`, the rounds and the sent values.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 395-422) -/
@@ -275,7 +297,7 @@ theorem eval_memoryReadPortsIndexed (x : ReadPortsIndexedInput mem PortIn H.read
     (d : O.Data) (draws : ReadPortsDraws mem H.readsVirtually hasStore) (β : ReadMember → F128)
     (rounds : OracleTranscript (readPortsIndexedBatch H hasStore bitsOf).roundsSpec)
     (sent : ReadPortsValues H.accessors (cond hasStore H.writers 0)) :
-    ((memoryReadPortsIndexedStage H hasStore bitsOf).script x).eval d
+    (memoryReadPortsIndexed H hasStore bitsOf x).eval d
         (readPortsIndexedTranscript H hasStore bitsOf draws β rounds sent) =
       let B := readPortsBatch (H.atInput x) hasStore bitsOf
       let σ := readPortsCombinedClaim (H.atInput x) hasStore x.toReadPortsInput draws β
@@ -295,6 +317,7 @@ theorem eval_memoryReadPortsIndexed (x : ReadPortsIndexedInput mem PortIn H.read
       RamMirrorRestricted mem x'.claims.base.r₃ (bitsOf d))
     (ε := ((mem.logKRam + hasStore.toNat : ℕ) / Fintype.card F128))).symm.trans
     (eval_memoryReadPorts (H.atInput x) hasStore bitsOf x.toReadPortsInput d draws β rounds sent)
+  rw [memoryReadPortsIndexed_eq_script]
   dsimp -zeta only [memoryReadPortsIndexedStage, readPortsIndexedDraw,
     readPortsIndexedTranscript]
   refine (eval_drawStage_seq (readPortsIndexedBatch H hasStore bitsOf) _ x d draws β rounds
