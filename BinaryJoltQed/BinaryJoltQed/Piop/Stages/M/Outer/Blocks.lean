@@ -2,7 +2,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Outer.Draws
 
 /-!
-# The sparse blocks of the RV64IM front and the hosted `spartan.outer`
+# The sparse blocks of the RV64IM front and the draws of `spartan.outer`
 
 The sparse checks of `spartan.outer` read the same records as the integer front: for each block of
 the M layout, the live records that the front decodes and virtualizes from the committed witness,
@@ -25,14 +25,11 @@ within a block, the comparison, the decoder and the sign extension that the opco
   `Rv64imContext.sparseSteps`: the draws of the sparse prologue
   as a list, without `γ`; `Rv64imContext.sparsePrologue` and `Rv64imContext.auxDraw` run them
   and then `γ`.
-* `Rv64imContext.outerStage`: the hosted `spartan.outer` on the data after the front, at the
-  configured public rows and the RV64IM lane routes.
 
 ## Main statements
 
 * `signBit_lt_of_signExtension`: the sign bit of a class lies in the 64-bit word.
 * `Rv64imContext.blockRecords_eq_sparse`: the records are those of the sparse sources.
-* `Rv64imContext.outerStage_cert`: the stage is certified.
 -/
 
 noncomputable section
@@ -170,25 +167,6 @@ abbrev auxDraw (Carry : WithValue ctx.FrontOutput (SparseDraws (ctx.sparseSteps 
         (Fin ctx.front.levels.nonterminalCount → F128)) :=
   auxDrawStage ctx.front.levels (fun y => ctx.frontAuxClaims y.claims) Prod.snd Carry
 
-variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable admitted)
-  (bytecode : Memory.Bytecode.NativeConfiguration admitted) (routes : Protocol.Routes.Context)
-  (Rest : ctx.FrontOutput → ctx.front.extended.Data → Prop)
-
-/-- **The hosted `spartan.outer` of RV64IM** on the data after the front, with the steps of
-`outerSteps`. Its lane witness is routed from the bit table and the configured public rows
-`bytecode.pub` by the RV64IM lane route tensor at the layout context `routes`
-(`rv64imRouteTensors`), as Rust routes it for the RV64IM configuration
-(`crates/binary-jolt-verifier/src/preprocessing.rs::route_tensors`, lines 371-378). -/
-abbrev outerStage :=
-  hostedOuterStage bitsOf bytecode.pub (rv64imRouteTensors routes) (ctx.outerSteps inputOf).get
-    Rest
-
-/-- **The hosted `spartan.outer` of RV64IM is certified**, from the claims before the prologue's
-draws and the vanishing lane residual to the native output claims at `(ρ₁, r₁)`, the endpoint
-claims of the hosted groups and the zero claims of the sign extensions, with the carried claims
-`Rest` on both sides (`hostedOuterStage_cert`). -/
-theorem outerStage_cert : (ctx.outerStage inputOf bitsOf bytecode routes Rest).Cert :=
-  hostedOuterStage_cert bitsOf _ _ _ Rest
 
 end Rv64imContext
 

@@ -17,7 +17,7 @@ On RV64IM with a reserved M table the verifier runs `spartan.outer` in three par
    with the hosted members, in Rust's order: the comparison and decoder members of the blocks,
    then the auxiliary member (`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241`).
    Rust then hosts one product member per field-family record table (`outer.rs:232-239`); the
-   stage models a configuration with no such table, as `hostedOuterStage` does.
+   stage models a configuration with no such table.
 
 The input of the third part (`HostedOuterInput`) is the front's claims `x` with the draws of the
 first two parts. Its input claims are the lane residual's vanishing, the hosted members' input

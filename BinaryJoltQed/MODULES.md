@@ -2374,9 +2374,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Front/Selected.lean`](BinaryJoltQed/Piop/Stages/M/Front/Selected.lean) | The RV64IM integer front at a plan the planner selected | hand-written |
 | [`Piop/Stages/M/Outer/AuxHost.lean`](BinaryJoltQed/Piop/Stages/M/Outer/AuxHost.lean) | The auxiliary member of `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Outer/AuxOpening.lean`](BinaryJoltQed/Piop/Stages/M/Outer/AuxOpening.lean) | The auxiliary opening | hand-written |
-| [`Piop/Stages/M/Outer/Batch.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Batch.lean) | The hosted batch of `spartan.outer` on RV64IM | hand-written |
-| [`Piop/Stages/M/Outer/Blocks.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Blocks.lean) | The sparse blocks of the RV64IM front and the hosted `spartan.outer` | hand-written |
-| [`Piop/Stages/M/Outer/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Cert.lean) | The certificate of the hosted `spartan.outer` of RV64IM | hand-written |
+| [`Piop/Stages/M/Outer/Batch.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Batch.lean) | Hosted groups for the batch of `spartan.outer` on RV64IM | hand-written |
+| [`Piop/Stages/M/Outer/Blocks.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Blocks.lean) | The sparse blocks of the RV64IM front and the draws of `spartan.outer` | hand-written |
+| [`Piop/Stages/M/Outer/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Cert.lean) | The draws of the prologue and of `τ` in `spartan.outer` of RV64IM | hand-written |
 | [`Piop/Stages/M/Outer/Comparison.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Comparison.lean) | Sparse comparison and sign-extension draws of `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Outer/ComparisonCert.lean`](BinaryJoltQed/Piop/Stages/M/Outer/ComparisonCert.lean) | Certificates of the sparse comparison and sign-extension draws | hand-written |
 | [`Piop/Stages/M/Outer/Decoder.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Decoder.lean) | The sparse decoder member of `spartan.outer` | hand-written |
@@ -2384,9 +2384,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Outer/Draws.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Draws.lean) | The draws of the sparse prologue of `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Outer/Handoff.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Handoff.lean) | The decoder handoff from the integer front to `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Outer/Hosted.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Hosted.lean) | The hosted `spartan.outer` of RV64IM, after its draws | hand-written |
-| [`Piop/Stages/M/Outer/HostedRv64im.lean`](BinaryJoltQed/Piop/Stages/M/Outer/HostedRv64im.lean) | The hosted `spartan.outer` of RV64IM after its draws, and the old composite | hand-written |
-| [`Piop/Stages/M/Outer/Prologue.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Prologue.lean) | The prologue of `spartan.outer` as draws in sequence | hand-written |
+| [`Piop/Stages/M/Outer/HostedRv64im.lean`](BinaryJoltQed/Piop/Stages/M/Outer/HostedRv64im.lean) | The hosted `spartan.outer` of RV64IM after its draws | hand-written |
+| [`Piop/Stages/M/Outer/Prologue.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Prologue.lean) | One draw of the prologue of `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Outer/Sparse.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Sparse.lean) | The sparse prologue of `spartan.outer` as a list of draws | hand-written |
+| [`Piop/Stages/M/Outer/WithPrologue.lean`](BinaryJoltQed/Piop/Stages/M/Outer/WithPrologue.lean) | `spartan.outer` of RV64IM with its prologue inside one stage | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeCert.lean) | The configured `memory.bytecode` is certified | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeDefs.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeDefs.lean) | The configured bytecode stage `memory.bytecode` | hand-written |
 | [`Piop/Stages/M/Tail/PointerFamily.lean`](BinaryJoltQed/Piop/Stages/M/Tail/PointerFamily.lean) | The tensor claims of `reduce.cycles` under RV64IM | hand-written |
