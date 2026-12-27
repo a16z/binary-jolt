@@ -113,6 +113,23 @@ the eighteen RV64I cells (`RouterBaseCell`).
 def baseCell (z : CyclesNativeOut view) (k : RouterBaseCell) : F128 :=
   z.values (Sum.inl (Sum.inl k))
 
+/-- **The claims of `router.cycles` that the tail tests**: the carried claims
+(`M.CyclesCarried`) without the claim that the native and gather cycle points agree, that is the
+output claims of `router.cycles` without that claim (`rv64imRouterCyclesStage`), once the
+gather's weights and column reads are made true. The tail reads the native cells, the mirror side
+and the gather's record claim; it does not test the agreement, which Rust's router check
+rejects (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`). -/
+def CyclesTailClaims (z : CyclesOut view) (d : O.Data) : Prop :=
+  (rv64imRouterCyclesStage (rv64imCycleBatch view.admitted view.bytecode view.trace)
+    (rv64imMirrorSide view.admitted view.bytecode view.trace) (bridgeCycleSources view)
+    (fun v e => v (BridgeGatherCell.routerCell e)) fun c => EvalContext.slice c.x 0 6).Post
+      (withTrueGather view z d) d
+
+/-- **The carried claims are the tail's claims with the agreement of the cycle points.** -/
+theorem cyclesCarried_of_tailClaims {z : CyclesOut view} {d : O.Data}
+    (tail : CyclesTailClaims view z d) (same : z.1.r₃ = z.2.r₃) : CyclesCarried view z d :=
+  ⟨tail.1, tail.2, same⟩
+
 variable (certificate : PointerCertificateView view)
 
 /-- **A true record input claim makes the M checks' record claim true**, the converse of
@@ -272,20 +289,25 @@ section Cycles
 
 variable (sheets : tview.logCommittedSheets = view.pointer.committedSheetsLog)
 
-/-- **The tail's input claims give back the claims of `router.cycles` that the M checks carry**,
-at `reservedTailInput`: on true input claims of the tail and the trace facts, the carried claims
-of `router.cycles` (`M.CyclesCarried`: the native cells, the mirror side and the gather's cells)
-and the `Advice(r₃)` cell are true. This is unproved here. `memory.read`, `memory.bytecode` and
-`reduce.cycles` read the native cells and the `Advice` term of `memory.bytecode` reads the advice
-cell (`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). The folded column claim, which
-this premise carried before, is proved (`foldedReads_reservedTailInput`). -/
+/-- **The tail's input claims give back the claims of `router.cycles` that the tail tests**, at
+`reservedTailInput`: on true input claims of the tail and the trace facts, the claims of
+`router.cycles` that the tail tests (`M.CyclesTailClaims`: the native cells, the mirror side and
+the gather's cells) and the `Advice(r₃)` cell are true. This is unproved here. `memory.read`,
+`memory.bytecode` and `reduce.cycles` read the native cells and the `Advice` term of
+`memory.bytecode` reads the advice cell
+(`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). The agreement of the two cycle
+points is not part of it: the verifier checks it (`cyclePointCheck`). The record claim and the
+folded column claim are proved (`tailChecksCycles_reservedTailInput`). -/
 def TailGivesRouterClaims : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
       (M.pointerFamily view certificate tview sheets size) view.trace aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others w) e →
-    M.ReservedTraceFacts view certificate e → ctx.ReservedPointsAgree view certificate advice w →
-    (ctx.reservedRecordView view certificate advice).Keep (M.CyclesCarried view)
-      (ctx.middleCycles view certificate advice w) e
+    M.ReservedTraceFacts view certificate e →
+    M.CyclesTailClaims view (ctx.middleCycles view certificate advice w) e ∧
+      (ctx.reservedRecordView view certificate advice).advice
+          (ctx.middleCycles view certificate advice w) =
+        (ctx.reservedRecordView view certificate advice).trueAdvice
+          (ctx.middleCycles view certificate advice w) e
 
 /-- **The added column claim at `slot` is the M checks' folded column claim**: the column claim
 that the M checks hand `reduce.cycles`, built from the read coefficients and the sent column
@@ -337,7 +359,8 @@ theorem tailChecksCycles_reservedTailInput
     (folded : ctx.AddedIsFolded view certificate advice tview shape added slot) :
     ctx.TailChecksCycles view certificate advice tview shape otherCount sheets size aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others) :=
-  fun w e tail facts same => ⟨router w e tail facts same,
+  fun w e tail facts same =>
+    ⟨⟨M.cyclesCarried_of_tailClaims view (router w e tail facts).1 same, (router w e tail facts).2⟩,
     M.recordClaim_eq_recordTotal view certificate advice w.2 e tail.record,
     ctx.foldedReads_reservedTailInput view certificate advice tview shape otherCount added others
       size aux sheets agree slot folded w e tail same⟩
