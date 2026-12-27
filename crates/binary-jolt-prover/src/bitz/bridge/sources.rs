@@ -21,7 +21,6 @@ use jolt_field::{One, Zero};
 use jolt_poly::PointRef;
 use jolt_poly::TensorEqTable;
 use jolt_verifier::VerifierError;
-#[cfg(test)]
 use rayon::prelude::*;
 use std::{collections::HashMap, ops::Range, sync::Arc};
 
@@ -34,7 +33,7 @@ const MIN_PARALLEL_RECORDS: usize = 1 << 10;
 mod columns;
 pub(crate) mod projection;
 pub use columns::{ColumnValues, CycleColumnSpec, Fetched, NativeAffine, NativeKind, NativeRead};
-use projection::cycle::{EndpointPlan, RankRead, Weights};
+use projection::cycle::{EndpointPlan, FactoredRead, Weights};
 
 /// One native source's value at every cycle: the 64-bit word, or `0`/`1` for
 /// a scalar source, whose value is the same at every word-bit vertex.
@@ -114,7 +113,12 @@ pub(crate) struct Pointers {
 impl Pointers {
     /// Validates the cycle map without allocating a trace-sized index.
     pub fn sparse(cycles: Vec<usize>, trace: usize) -> Result<Self, VerifierError> {
-        if cycles.iter().any(|&cycle| cycle >= trace) {
+        let outside = if cycles.len() > 4096 {
+            cycles.par_iter().any(|&cycle| cycle >= trace)
+        } else {
+            cycles.iter().any(|&cycle| cycle >= trace)
+        };
+        if outside {
             return Err(failure("a record points outside the trace"));
         }
         Ok(Self {
@@ -200,6 +204,15 @@ impl Pointers {
         })
     }
 
+    #[cfg(not(target_os = "zkvm"))]
+    fn factored_read(&self, factored: FactoredRead) -> PushedRead {
+        PushedRead {
+            cycles: Arc::clone(&self.cycles),
+            spans: Vec::new(),
+            factored: Some(factored),
+        }
+    }
+
     /// `W(t) = Σ_{i live, σ_i = t} weight(i)` at every cycle.
     #[cfg(test)]
     pub fn push(&self, weight: &[F128]) -> Vec<F128> {
@@ -229,7 +242,7 @@ impl Pointers {
 pub struct PushedRead {
     cycles: Arc<Vec<usize>>,
     spans: Vec<WeightSpan>,
-    factored: Option<RankRead>,
+    factored: Option<FactoredRead>,
 }
 
 struct WeightSpan {
@@ -273,7 +286,7 @@ impl PushedRead {
         let spans = self
             .factored
             .as_ref()
-            .and_then(RankRead::cached_spans)
+            .and_then(FactoredRead::cached_spans)
             .unwrap_or(&self.spans);
         spans.capacity() * size_of::<WeightSpan>()
             + spans
@@ -356,6 +369,9 @@ impl<'a> GatherBatch<'a> {
         let mut groups: Vec<(_, Vec<_>)> = Vec::new();
         let mut by_pairs = HashMap::new();
         let mut reflected = vec![None; self.columns.len()];
+        let mut fetched_groups: Vec<(_, Vec<_>)> = Vec::new();
+        let mut by_witness = HashMap::new();
+        let mut fetched = vec![None; self.columns.len()];
         for (slot, column) in self.columns.iter().enumerate() {
             if let Some((pairs, field)) = column.values.reflected() {
                 let group = *by_pairs.entry(Arc::as_ptr(pairs)).or_insert_with(|| {
@@ -364,6 +380,19 @@ impl<'a> GatherBatch<'a> {
                 });
                 groups[group].1.push((slot, field));
                 reflected[slot] = Some(group);
+            } else if column.values.len() >= self.pointers.trace {
+                if let Some((field, witness)) = column
+                    .values
+                    .fetched()
+                    .filter(|(_, witness)| witness.bits.has_replayed_words())
+                {
+                    let group = *by_witness.entry(Arc::as_ptr(witness)).or_insert_with(|| {
+                        fetched_groups.push((witness, Vec::new()));
+                        fetched_groups.len() - 1
+                    });
+                    fetched_groups[group].1.push((slot, field.row_field()));
+                    fetched[slot] = Some(group);
+                }
             }
         }
         self.plan.gather_columns(|source, range, tile| {
@@ -377,6 +406,14 @@ impl<'a> GatherBatch<'a> {
             if let Some(group) = reflected[source] {
                 let (pairs, fields) = &groups[group];
                 tile.project(fields, range, cycles.iter().map(|&cycle| pairs.row(cycle)));
+            } else if let Some(group) = fetched[source].filter(|&g| fetched_groups[g].1.len() >= 2)
+            {
+                let (witness, fields) = &fetched_groups[group];
+                tile.prepare_fields(fields, range.clone());
+                let base = range.start - tile.start();
+                ColumnValues::gather_fetched_into(witness, cycles, |i, row| {
+                    tile.write_row(fields, base + i, row);
+                });
             } else {
                 column.gather(cycles, tile.column(source, range));
             }

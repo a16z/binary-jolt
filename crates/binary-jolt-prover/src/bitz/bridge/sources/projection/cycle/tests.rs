@@ -898,3 +898,125 @@ fn folded_support_splits_only_at_cancellation() {
     assert_eq!(indices(0), indices(2));
     assert_ne!(indices(0), indices(1));
 }
+
+// keep: (c) lazy compiled gathers match eager weights across supports, endpoints, and device spans
+#[test]
+fn lazy_compiled_gathers_match_eager_weights() {
+    use binary_jolt_verifier::bitz::bridge::claims::SourceId;
+    let mut omegas = weights();
+    omegas.push(omegas[0].clone());
+    let r_bit = std::array::from_fn::<_, WORD_BITS, _>(|i| element(i as u128 + 71));
+    let ids = [
+        SourceId::Rs1Value,
+        SourceId::Rs2Value,
+        SourceId::RdOut,
+        SourceId::RdPreValue,
+        SourceId::Branch,
+        SourceId::Rs1Value,
+    ];
+    let gathers: Vec<_> = ids
+        .iter()
+        .zip(omegas)
+        .map(|(&source, omega)| SourceGather {
+            source,
+            omega,
+            value: F128::zero(),
+        })
+        .collect();
+    let refs: Vec<_> = gathers.iter().map(|g| &g.omega).collect();
+    let eager = Weights::new(&refs, 3, &r_bit).unwrap();
+    let mut wire = SourceIndex::default();
+    for (i, g) in gathers.iter().enumerate() {
+        let _ = wire.intern(g.source, i).unwrap();
+    }
+    let pointers = Pointers::sparse(vec![6, 2, 6, 7, 0], 8).unwrap();
+    let scales = [
+        Some(CycleScale {
+            source: 0,
+            alpha: element(97),
+        }),
+        Some(CycleScale {
+            source: 1,
+            alpha: element(98),
+        }),
+        Some(CycleScale {
+            source: 1,
+            alpha: F128::zero(),
+        }),
+        Some(CycleScale {
+            source: 0,
+            alpha: element(100),
+        }),
+        Some(CycleScale {
+            source: 2,
+            alpha: element(101),
+        }),
+        Some(CycleScale {
+            source: 0,
+            alpha: element(97),
+        }),
+    ];
+    let lazy =
+        Weights::for_gathers(SharedPoints::Membership, &gathers, &wire, 5, 3, &r_bit).unwrap();
+    let (eager_reads, eager_supports) = eager.push(&pointers, &[], &scales, 3).unwrap();
+    let (lazy_reads, lazy_supports) = lazy.push(&pointers, &[], &scales, 3).unwrap();
+    for read in &lazy_reads {
+        assert!(read.spans.is_empty());
+        assert!(read.factored.as_ref().unwrap().device.get().is_none());
+    }
+    for (a, b) in eager_supports.iter().zip(&lazy_supports) {
+        assert_eq!(a.flatten(), b.flatten());
+    }
+    let eq = TensorEqTable::new(&PointRef::low_to_high(&[
+        element(11),
+        element(12),
+        element(13),
+    ]));
+    let plan = EndpointPlan::new(&pointers, gathers.len());
+    let eager_end = plan.evaluate(&eager_reads, &eq).unwrap();
+    let lazy_end = plan.evaluate(&lazy_reads, &eq).unwrap();
+    assert_eq!(eager_end.reads, lazy_end.reads);
+    assert_eq!(eager_end.coverage, lazy_end.coverage);
+    for (a, b) in eager_reads.iter().zip(&lazy_reads) {
+        let sa: Vec<_> = a.spans().map(|(s, w)| (s, w.to_vec())).collect();
+        let sb: Vec<_> = b.spans().map(|(s, w)| (s, w.to_vec())).collect();
+        assert_eq!(sa, sb);
+    }
+}
+
+// keep: (c) multi-tile cycle order and streaming gather match sorting across >2 tiles and ties
+#[test]
+fn multi_tile_kway_merge_and_streaming_gather_match_sort() {
+    let cycles = vec![1, 4, 9, 12, 0, 4, 7, 15, 2, 4, 8, 9, 0, 3, 9, 14];
+    let tile_ranges = [0..4, 4..8, 8..12, 12..16];
+    let tiles: Vec<_> = tile_ranges
+        .iter()
+        .enumerate()
+        .map(|(i, r)| DyadicTile {
+            class_id: MOpcode::ALL[i],
+            global_start: r.start as u64,
+            local_start: 0,
+            log_size: 2,
+        })
+        .collect();
+    let sorted = CycleOrder::new(&cycles).unwrap();
+    let merged = CycleOrder::from_tiles(&cycles, &tiles).unwrap();
+    let weight = |rank: usize| element(rank as u128 + 1);
+    let expected = sorted
+        .view(std::slice::from_ref(&(0..cycles.len())))
+        .unwrap()
+        .gather(1, |r, s| s[0] += weight(r));
+    let actual_order = merged
+        .view(std::slice::from_ref(&(0..cycles.len())))
+        .unwrap()
+        .gather(1, |r, s| s[0] += weight(r));
+    let streamed = gather_sorted_tiles(&cycles, &tile_ranges, |r, s| s[0] += weight(r)).unwrap();
+    assert_eq!(actual_order[0].flatten(), expected[0].flatten());
+    assert_eq!(streamed.flatten(), expected[0].flatten());
+    let unsorted = vec![4, 1, 9, 12];
+    assert!(
+        gather_sorted_tiles(&unsorted, std::slice::from_ref(&(0..4)), |r, s| s[0] +=
+            weight(r))
+        .is_none()
+    );
+}

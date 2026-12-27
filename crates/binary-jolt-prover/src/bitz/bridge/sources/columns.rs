@@ -1,7 +1,7 @@
 use crate::bitz::bridge::native::ReflectedPairs;
 use crate::plane::{BinaryJoltWitness, CycleReader, DigitWord, WitnessTrace};
 use crate::public_tables::{advice_imm, fetched_advice, fetched_branch, fetched_imm};
-use binary_jolt_arith::{BitsRow, Chunk, ROW_WORDS, SHEET_COLUMNS};
+use binary_jolt_arith::{BitsRow, BytecodeRow, Chunk, ROW_WORDS, SHEET_COLUMNS};
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_kernels::source::trace::TraceView;
 use binary_jolt_verifier::bitz::bridge::claims::{AffineSource, SourceId};
@@ -90,6 +90,16 @@ pub enum Fetched {
     Branch,
     Advice,
     Imm,
+}
+
+impl Fetched {
+    pub(super) const fn row_field(self) -> usize {
+        match self {
+            Self::Advice => 0,
+            Self::Imm => 1,
+            Self::Branch => 2,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -386,6 +396,35 @@ impl NativeColumn {
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the witness replay rejects an invalid fetch at every cycle"
+)]
+fn fetched_row<D: DigitWord>(
+    witness: &BinaryJoltWitness,
+    reader: &CycleReader<'_, D>,
+    rows: &[BytecodeRow],
+    cycle: usize,
+) -> [u64; 3] {
+    let row = reader
+        .bytecode_index(cycle)
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| rows.get(index))
+        .filter(|row| row.variant.is_some());
+    match row {
+        Some(row) => {
+            let [advice, imm] = advice_imm(row);
+            let branch = u64::from(row.variant.is_some_and(|v| v.branch().is_some()));
+            [advice, imm, branch]
+        }
+        None => [
+            fetched_advice(witness.view(), cycle).expect("validated bytecode fetch"),
+            fetched_imm(witness.view(), cycle).expect("validated bytecode fetch"),
+            fetched_branch(witness.view(), cycle).expect("validated bytecode fetch"),
+        ],
+    }
+}
+
 /// A bridge column without expanding sparse entries or native projections.
 pub enum CycleColumnSpec<'a> {
     Dense(&'a [u64]),
@@ -596,6 +635,28 @@ impl ColumnValues {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    pub(super) fn gather_fetched_into(
+        witness: &BinaryJoltWitness,
+        cycles: &[usize],
+        mut emit: impl FnMut(usize, [u64; 3]),
+    ) {
+        let rows = witness.bytecode().rows();
+        match &witness.trace {
+            WitnessTrace::Narrow(w) => {
+                let reader = CycleReader::new(witness.view(), &w.trace);
+                for (i, &cycle) in cycles.iter().enumerate() {
+                    emit(i, fetched_row(witness, &reader, rows, cycle));
+                }
+            }
+            WitnessTrace::Wide(w) => {
+                let reader = CycleReader::new(witness.view(), &w.trace);
+                for (i, &cycle) in cycles.iter().enumerate() {
+                    emit(i, fetched_row(witness, &reader, rows, cycle));
+                }
+            }
+        }
     }
 
     pub(super) fn gather(&self, cycles: &[usize], outputs: &mut [u64]) {

@@ -331,3 +331,70 @@ fn word_map_split_matches_gathered_bits() {
         .unwrap();
     assert_eq!(split, [expected]);
 }
+
+// keep: (c) shared-source word jobs and nibble crossover match individual bit projections
+#[test]
+fn shared_source_word_jobs_match_individual_projections() {
+    let word = |i: usize| (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x55aa_00ff;
+    for live in [32usize, 128] {
+        let log = live.ilog2() as usize;
+        let point: Vec<_> = (0..log).map(|i| F128::from_raw(i as u128 + 5)).collect();
+        let make = |seed: u128, coeff: F128| {
+            let bits = std::array::from_fn(|b| F128::from_raw(seed + b as u128));
+            Omega::tensors(vec![OmegaTensor::word_window(0, point.clone(), &bits)
+                .unwrap()
+                .scaled(coeff)])
+            .unwrap()
+        };
+        let omegas = [
+            make(10, F128::one()),
+            make(90, F128::from_raw(17)),
+            make(170, F128::one()),
+        ];
+        let requests: Vec<_> = omegas
+            .iter()
+            .map(|omega| Request {
+                source: 0,
+                shape: SourceShape::Word,
+                omega,
+            })
+            .collect();
+        let combined = Projection::new(live, &requests).unwrap();
+        let fill = |_: usize, range: Range<usize>, out: &mut [u64]| {
+            for (dst, v) in out.iter_mut().zip(range.map(word)) {
+                *dst = v;
+            }
+            Ok::<_, VerifierError>(())
+        };
+        let gathered = combined.gather(fill).unwrap();
+        let split = combined
+            .split(|range, cols| {
+                cols[0].clear();
+                cols[0].extend(range.map(word));
+                Ok::<_, VerifierError>(())
+            })
+            .unwrap();
+        for (i, omega) in omegas.iter().enumerate() {
+            let single = Projection::new(
+                live,
+                &[Request {
+                    source: 0,
+                    shape: SourceShape::Word,
+                    omega,
+                }],
+            )
+            .unwrap();
+            assert_eq!(gathered[i], single.gather(fill).unwrap()[0]);
+            assert_eq!(
+                split[i],
+                single
+                    .split(|range, cols| {
+                        cols[0].clear();
+                        cols[0].extend(range.map(word));
+                        Ok::<_, VerifierError>(())
+                    })
+                    .unwrap()[0]
+            );
+        }
+    }
+}

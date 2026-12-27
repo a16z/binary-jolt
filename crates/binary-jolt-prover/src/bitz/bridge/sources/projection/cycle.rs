@@ -1,12 +1,16 @@
 mod order;
 mod ranks;
 
+#[cfg(not(target_os = "zkvm"))]
+use self::ranks::RankWindow;
 use self::ranks::{RankGroup, ScaledRanks, SharedRanks};
 
+#[cfg(not(target_os = "zkvm"))]
+pub(in crate::bitz::bridge) use self::order::gather_sorted_tiles;
 use self::order::CycleOrder;
 #[cfg(test)]
 use self::order::CycleView;
-use super::EqPoints;
+use super::{EqPoints, OwnedEqPoints};
 use crate::bitz::bridge::failure;
 use crate::bitz::bridge::sources::{Pointers, PushedRead, WeightSpan};
 use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
@@ -19,6 +23,8 @@ use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, WORD_BITS}
 #[cfg(not(target_os = "zkvm"))]
 use binary_jolt_verifier::points::equality_table;
 use jolt_field::{One, Zero, F128};
+#[cfg(not(target_os = "zkvm"))]
+use jolt_poly::PointRef;
 use jolt_poly::TensorEqTable;
 use jolt_utils::unsafe_allocate_zero_vec;
 use jolt_verifier::VerifierError;
@@ -79,16 +85,313 @@ pub(crate) struct CycleScale {
     pub(crate) alpha: F128,
 }
 
-pub(in crate::bitz::bridge::sources) struct RankRead {
-    ranks: Arc<SharedRanks>,
-    slot: usize,
+#[derive(Clone)]
+enum OwnedCoefficients {
+    Rank(F128),
+    Folded(Arc<Vec<F128>>),
+}
+
+impl OwnedCoefficients {
+    #[inline]
+    fn at(&self, local: usize) -> F128 {
+        match self {
+            Self::Rank(c) => *c,
+            Self::Folded(low) => low[local & (low.len() - 1)],
+        }
+    }
+}
+
+struct CompiledTerm {
+    gather: usize,
+    coefficients: OwnedCoefficients,
+}
+
+struct CompiledWindow {
+    point: usize,
+    shift: usize,
+    base: usize,
+    terms: Vec<CompiledTerm>,
+}
+
+struct CompiledWeights {
+    points: OwnedEqPoints,
+    bounds: Vec<usize>,
+    seg_offsets: Vec<usize>,
+    seg_windows: Vec<usize>,
+    windows: Vec<CompiledWindow>,
+    supports: Vec<Vec<Range<usize>>>,
+}
+
+#[inline]
+fn segment_index(bounds: &[usize], record: usize) -> Option<usize> {
+    let &last = bounds.last()?;
+    if bounds.len() < 2 || record < bounds[0] || record >= last {
+        return None;
+    }
+    if bounds.len() == 2 {
+        return Some(0);
+    }
+    Some(bounds.partition_point(|&b| b <= record) - 1)
+}
+
+impl CompiledWeights {
+    fn materialize_gather(&self, gather: usize) -> Vec<WeightSpan> {
+        let support = &self.supports[gather];
+        if support.is_empty() {
+            return Vec::new();
+        }
+        let mut win_terms: Vec<(usize, usize, usize, Vec<OwnedCoefficients>)> = Vec::new();
+        let mut win_map = vec![None; self.windows.len()];
+        for (win_idx, win) in self.windows.iter().enumerate() {
+            let coeffs: Vec<_> = win
+                .terms
+                .iter()
+                .filter(|term| term.gather == gather)
+                .map(|term| term.coefficients.clone())
+                .collect();
+            if !coeffs.is_empty() {
+                win_map[win_idx] = Some(win_terms.len());
+                win_terms.push((win.point, win.shift, win.base, coeffs));
+            }
+        }
+        let num_segs = self.bounds.len().saturating_sub(1);
+        let mut seg_offsets = Vec::with_capacity(num_segs + 1);
+        let mut seg_windows = Vec::new();
+        seg_offsets.push(0);
+        for seg in 0..num_segs {
+            let s = self.seg_offsets[seg];
+            let e = self.seg_offsets[seg + 1];
+            for &win_idx in &self.seg_windows[s..e] {
+                if let Some(mapped) = win_map[win_idx] {
+                    seg_windows.push(mapped);
+                }
+            }
+            seg_offsets.push(seg_windows.len());
+        }
+        let eval = |record: usize| -> F128 {
+            let Some(seg) = segment_index(&self.bounds, record) else {
+                return F128::zero();
+            };
+            let mut sum = F128::zero();
+            for &idx in &seg_windows[seg_offsets[seg]..seg_offsets[seg + 1]] {
+                let (point, shift, base, coeffs) = &win_terms[idx];
+                let local = record - *base;
+                let w = self.points.weight(*point, local >> *shift);
+                for coeff in coeffs {
+                    sum += coeff.at(local) * w;
+                }
+            }
+            sum
+        };
+        support
+            .iter()
+            .map(|range| {
+                let weights = if range.len() >= 4 * TILE_RECORDS {
+                    (range.start..range.end)
+                        .into_par_iter()
+                        .with_min_len(TILE_RECORDS)
+                        .map(eval)
+                        .collect()
+                } else {
+                    (range.start..range.end).map(eval).collect()
+                };
+                WeightSpan {
+                    start: range.start,
+                    weights,
+                }
+            })
+            .collect()
+    }
+}
+
+enum ScaledCoefficients {
+    Rank(F128),
+    Folded(Vec<F128>),
+}
+
+impl ScaledCoefficients {
+    #[inline]
+    fn at(&self, local: usize) -> F128 {
+        match self {
+            Self::Rank(c) => *c,
+            Self::Folded(low) => low[local & (low.len() - 1)],
+        }
+    }
+}
+
+struct ScaledWindow {
+    point: usize,
+    shift: usize,
+    base: usize,
+    terms: Vec<(usize, ScaledCoefficients)>,
+}
+
+struct ScaledCompiled<'a> {
+    points: &'a OwnedEqPoints,
+    bounds: &'a [usize],
+    seg_offsets: Vec<usize>,
+    seg_windows: Vec<usize>,
+    windows: Vec<ScaledWindow>,
+}
+
+impl<'a> ScaledCompiled<'a> {
+    fn new(
+        compiled: &'a CompiledWeights,
+        scales: &[Option<CycleScale>],
+        outputs: &[Option<usize>],
+    ) -> Option<Self> {
+        let mut windows = Vec::new();
+        let mut win_map = vec![None; compiled.windows.len()];
+        for (win_idx, win) in compiled.windows.iter().enumerate() {
+            let mut terms: Vec<(usize, ScaledCoefficients)> = Vec::new();
+            for term in &win.terms {
+                let Some(scale) = scales[term.gather].as_ref() else {
+                    continue;
+                };
+                let Some(column) = outputs[scale.source] else {
+                    continue;
+                };
+                if scale.alpha.is_zero() {
+                    continue;
+                }
+                match &term.coefficients {
+                    OwnedCoefficients::Rank(c) => {
+                        let scaled = scale.alpha * *c;
+                        if scaled.is_zero() {
+                            continue;
+                        }
+                        if let Some((_, ScaledCoefficients::Rank(existing))) = terms
+                            .iter_mut()
+                            .find(|(col, kind)| *col == column && matches!(kind, ScaledCoefficients::Rank(_)))
+                        {
+                            *existing += scaled;
+                        } else {
+                            terms.push((column, ScaledCoefficients::Rank(scaled)));
+                        }
+                    }
+                    OwnedCoefficients::Folded(low) => {
+                        if let Some((_, ScaledCoefficients::Folded(existing))) = terms.iter_mut().find(
+                            |(col, kind)| {
+                                *col == column
+                                    && matches!(kind, ScaledCoefficients::Folded(v) if v.len() == low.len())
+                            },
+                        ) {
+                            for (dst, &src) in existing.iter_mut().zip(low.iter()) {
+                                *dst += scale.alpha * src;
+                            }
+                        } else {
+                            let scaled = low.iter().map(|&v| scale.alpha * v).collect();
+                            terms.push((column, ScaledCoefficients::Folded(scaled)));
+                        }
+                    }
+                }
+            }
+            if !terms.is_empty() {
+                win_map[win_idx] = Some(windows.len());
+                windows.push(ScaledWindow {
+                    point: win.point,
+                    shift: win.shift,
+                    base: win.base,
+                    terms,
+                });
+            }
+        }
+        if windows.is_empty() {
+            return None;
+        }
+        let num_segs = compiled.bounds.len().saturating_sub(1);
+        let mut seg_offsets = Vec::with_capacity(num_segs + 1);
+        let mut seg_windows = Vec::new();
+        seg_offsets.push(0);
+        for seg in 0..num_segs {
+            let s = compiled.seg_offsets[seg];
+            let e = compiled.seg_offsets[seg + 1];
+            for &win_idx in &compiled.seg_windows[s..e] {
+                if let Some(mapped) = win_map[win_idx] {
+                    seg_windows.push(mapped);
+                }
+            }
+            seg_offsets.push(seg_windows.len());
+        }
+        Some(Self {
+            points: &compiled.points,
+            bounds: &compiled.bounds,
+            seg_offsets,
+            seg_windows,
+            windows,
+        })
+    }
+
+    #[inline]
+    fn accumulate(&self, record: usize, sums: &mut [F128]) {
+        let Some(seg) = segment_index(self.bounds, record) else {
+            return;
+        };
+        let s = self.seg_offsets[seg];
+        let e = self.seg_offsets[seg + 1];
+        for &idx in &self.seg_windows[s..e] {
+            let win = &self.windows[idx];
+            let local = record - win.base;
+            let w = self.points.weight(win.point, local >> win.shift);
+            for (column, coeffs) in &win.terms {
+                sums[*column] += coeffs.at(local) * w;
+            }
+        }
+    }
+}
+
+enum FactoredKind {
+    Rank {
+        ranks: Arc<SharedRanks>,
+        slot: usize,
+    },
+    Compiled {
+        weights: Arc<CompiledWeights>,
+        gather: usize,
+    },
+}
+
+pub(in crate::bitz::bridge::sources) struct FactoredRead {
+    kind: FactoredKind,
     device: OnceLock<Vec<WeightSpan>>,
 }
 
-impl RankRead {
-    fn weight(&self, record: usize) -> F128 {
-        let window = self.ranks.window(record);
-        window.coefficients[self.slot] * window.rank.evaluate_index(record - window.start)
+impl FactoredRead {
+    fn rank(ranks: Arc<SharedRanks>, slot: usize) -> Self {
+        Self {
+            kind: FactoredKind::Rank { ranks, slot },
+            device: OnceLock::new(),
+        }
+    }
+
+    fn compiled(weights: Arc<CompiledWeights>, gather: usize) -> Self {
+        Self {
+            kind: FactoredKind::Compiled { weights, gather },
+            device: OnceLock::new(),
+        }
+    }
+
+    fn rank_ref(&self) -> Option<(&SharedRanks, usize)> {
+        match &self.kind {
+            FactoredKind::Rank { ranks, slot } => Some((ranks, *slot)),
+            FactoredKind::Compiled { .. } => None,
+        }
+    }
+
+    fn compiled_ref(&self) -> Option<(&CompiledWeights, usize)> {
+        match &self.kind {
+            FactoredKind::Compiled { weights, gather } => Some((weights, *gather)),
+            FactoredKind::Rank { .. } => None,
+        }
+    }
+
+    fn extend_support(&self, out: &mut Vec<Range<usize>>) {
+        match &self.kind {
+            FactoredKind::Rank { ranks, .. } => out.push(0..ranks.live),
+            FactoredKind::Compiled { weights, gather } => {
+                out.extend(weights.supports[*gather].iter().cloned());
+            }
+        }
     }
 
     pub(in crate::bitz::bridge::sources) fn cached_spans(&self) -> Option<&Vec<WeightSpan>> {
@@ -97,12 +400,100 @@ impl RankRead {
 
     // The existing device descriptor consumes explicit host slices.
     pub(in crate::bitz::bridge::sources) fn device_spans(&self) -> &[WeightSpan] {
-        self.device.get_or_init(|| {
-            vec![WeightSpan {
-                start: 0,
-                weights: (0..self.ranks.live).map(|i| self.weight(i)).collect(),
-            }]
+        self.device.get_or_init(|| match &self.kind {
+            FactoredKind::Rank { ranks, slot } => {
+                let eval = |record: usize| {
+                    let window = ranks.window(record);
+                    window.coefficients[*slot] * window.rank.evaluate_index(record - window.start)
+                };
+                let weights = if ranks.live >= 4 * TILE_RECORDS {
+                    (0..ranks.live)
+                        .into_par_iter()
+                        .with_min_len(TILE_RECORDS)
+                        .map(eval)
+                        .collect()
+                } else {
+                    (0..ranks.live).map(eval).collect()
+                };
+                vec![WeightSpan { start: 0, weights }]
+            }
+            FactoredKind::Compiled { weights, gather } => weights.materialize_gather(*gather),
         })
+    }
+}
+
+#[cfg(not(target_os = "zkvm"))]
+pub(in crate::bitz::bridge) struct StraddleTileWeights {
+    ranks: Arc<SharedRanks>,
+    ranges: Vec<Range<usize>>,
+}
+
+#[cfg(not(target_os = "zkvm"))]
+impl StraddleTileWeights {
+    pub(in crate::bitz::bridge) fn new(
+        omega: &Omega,
+        m: usize,
+        r_bit: &[F128],
+        live: usize,
+    ) -> Result<Self, VerifierError> {
+        if r_bit.len() != WORD_BITS {
+            return Err(failure("word bit point length mismatch"));
+        }
+        let bits = equality_table(r_bit).map_err(|e| failure(e.to_string()))?;
+        let mut rank = 0;
+        let mut windows = Vec::with_capacity(omega.term_count());
+        let mut ranges = Vec::with_capacity(omega.term_count());
+        for tensor in omega.table_tensors() {
+            if tensor.start() != rank
+                || tensor.low_log() != 0
+                || tensor.table().len() != bits.len()
+                || !tensor.fits(m)
+            {
+                return Err(failure("straddle tile shape mismatch"));
+            }
+            let scale = tensor.coefficient
+                * tensor
+                    .table()
+                    .iter()
+                    .zip(&bits)
+                    .map(|(&a, &b)| a * b)
+                    .sum::<F128>();
+            let table = TensorEqTable::new(&PointRef::low_to_high(tensor.point()));
+            let end = rank
+                .checked_add(table.len())
+                .ok_or_else(|| failure("straddle tile overflow"))?;
+            if end > live {
+                return Err(failure("straddle tile leaves live records"));
+            }
+            windows.push(RankWindow {
+                start: rank,
+                rank: table,
+                coefficients: vec![scale],
+            });
+            ranges.push(rank..end);
+            rank = end;
+        }
+        if rank != live {
+            return Err(failure("straddle tiles disagree with live count"));
+        }
+        Ok(Self {
+            ranks: Arc::new(SharedRanks::from_tiles(live, windows)),
+            ranges,
+        })
+    }
+
+    pub(in crate::bitz::bridge) fn ranges(&self) -> &[Range<usize>] {
+        &self.ranges
+    }
+
+    #[inline]
+    pub(in crate::bitz::bridge) fn weight(&self, record: usize) -> F128 {
+        let window = self.ranks.window(record);
+        window.coefficients[0] * window.rank.evaluate_index(record - window.start)
+    }
+
+    pub(in crate::bitz::bridge) fn into_read(self, pointers: &Pointers) -> PushedRead {
+        pointers.factored_read(FactoredRead::rank(self.ranks, 0))
     }
 }
 
@@ -276,6 +667,7 @@ pub(crate) struct Weights<'a> {
     uses: Vec<PointUse<'a>>,
     ranks: Vec<RankGroup>,
     rank_slots: Vec<Option<(usize, usize)>>,
+    factor_all: bool,
     gathers: usize,
     records: usize,
     r_bit: Vec<F128>,
@@ -301,7 +693,7 @@ impl<'a> Weights<'a> {
         log_records: usize,
         r_bit: &[F128],
     ) -> Result<Self, VerifierError> {
-        Self::compile(omegas, log_records, r_bit, Vec::new())
+        Self::compile(omegas, log_records, r_bit, Vec::new(), false)
     }
 
     pub(in crate::bitz::bridge) fn for_gathers(
@@ -314,7 +706,7 @@ impl<'a> Weights<'a> {
     ) -> Result<Self, VerifierError> {
         let omegas = gathers.iter().map(|g| &g.omega).collect::<Vec<_>>();
         let ranks = ranks::groups(shared, gathers, wire, live, r_bit)?;
-        Self::compile(&omegas, log_records, r_bit, ranks)
+        Self::compile(&omegas, log_records, r_bit, ranks, true)
     }
 
     fn compile(
@@ -322,6 +714,7 @@ impl<'a> Weights<'a> {
         log_records: usize,
         r_bit: &[F128],
         ranks: Vec<RankGroup>,
+        factor_all: bool,
     ) -> Result<Self, VerifierError> {
         let records = u32::try_from(log_records)
             .ok()
@@ -340,6 +733,7 @@ impl<'a> Weights<'a> {
             points: EqPoints::new(),
             ranks,
             rank_slots,
+            factor_all,
             uses: Vec::new(),
             gathers: omegas.len(),
             records,
@@ -556,6 +950,80 @@ impl<'a> Weights<'a> {
         bytes
     }
 
+    fn build_compiled(&self, live: usize) -> Result<Option<Arc<CompiledWeights>>, VerifierError> {
+        if self.uses.is_empty() {
+            return Ok(None);
+        }
+        let mut bounds = Vec::new();
+        for usage in &self.uses {
+            for window in &usage.windows {
+                if window.records.start < live {
+                    bounds.push(window.records.start);
+                    bounds.push(window.records.end.min(live));
+                }
+            }
+        }
+        bounds.sort_unstable();
+        bounds.dedup();
+        let num_segs = bounds.len().saturating_sub(1);
+        let mut seg_lists = vec![Vec::new(); num_segs];
+        let mut windows = Vec::new();
+        for usage in &self.uses {
+            for group in usage.windows.chunk_by(|a, b| a.records == b.records) {
+                let records = &group[0].records;
+                if records.start >= live {
+                    continue;
+                }
+                let mut terms = Vec::with_capacity(group.len());
+                for window in group {
+                    let coefficients = match &window.coefficients {
+                        Coefficients::Rank(c) => OwnedCoefficients::Rank(*c),
+                        Coefficients::Tensor { tensor, folded } => match folded {
+                            Some(values) => OwnedCoefficients::Folded(Arc::clone(values)),
+                            None => {
+                                OwnedCoefficients::Folded(Arc::new(tensor.fold_bits(&self.r_bit)?))
+                            }
+                        },
+                    };
+                    terms.push(CompiledTerm {
+                        gather: window.gather,
+                        coefficients,
+                    });
+                }
+                let win_idx = windows.len();
+                windows.push(CompiledWindow {
+                    point: usage.point,
+                    shift: usage.shift,
+                    base: records.start,
+                    terms,
+                });
+                let seg_lo = bounds.partition_point(|&b| b < records.start);
+                let seg_hi = bounds.partition_point(|&b| b < records.end.min(live));
+                for list in &mut seg_lists[seg_lo..seg_hi] {
+                    list.push(win_idx);
+                }
+            }
+        }
+        let mut seg_offsets = Vec::with_capacity(num_segs + 1);
+        let mut seg_windows = Vec::new();
+        seg_offsets.push(0);
+        for list in seg_lists {
+            seg_windows.extend(list);
+            seg_offsets.push(seg_windows.len());
+        }
+        let supports = (0..self.gathers)
+            .map(|gather| self.support(gather, live))
+            .collect();
+        Ok(Some(Arc::new(CompiledWeights {
+            points: self.points.to_owned_points(),
+            bounds,
+            seg_offsets,
+            seg_windows,
+            windows,
+            supports,
+        })))
+    }
+
     /// Returns each gather's record weights and each source's sparse cycle support.
     pub(in crate::bitz::bridge) fn push(
         &self,
@@ -575,26 +1043,43 @@ impl<'a> Weights<'a> {
             return Err(failure("integer cycle gather output shape mismatch"));
         }
         let storage = tracing::info_span!("bitz.bridge.cycle_weight_storage").entered();
+        let compiled = if self.factor_all {
+            self.build_compiled(pointers.live())?
+        } else {
+            None
+        };
         let mut pushed = (0..self.gathers)
-            .map(|gather| PushedRead {
-                cycles: Arc::clone(&pointers.cycles),
-                factored: self.rank_slots[gather].map(|(group, slot)| RankRead {
-                    ranks: Arc::clone(&self.ranks[group].1),
-                    slot,
-                    device: OnceLock::new(),
-                }),
-                spans: self
-                    .support(gather, pointers.live())
-                    .into_iter()
-                    .map(|range| {
-                        let mut weights = unsafe_allocate_zero_vec(range.len());
-                        advise_large_buffer(&mut weights);
-                        WeightSpan {
-                            start: range.start,
-                            weights,
-                        }
-                    })
-                    .collect(),
+            .map(|gather| {
+                if let Some((group, slot)) = self.rank_slots[gather] {
+                    PushedRead {
+                        cycles: Arc::clone(&pointers.cycles),
+                        factored: Some(FactoredRead::rank(Arc::clone(&self.ranks[group].1), slot)),
+                        spans: Vec::new(),
+                    }
+                } else if let Some(compiled) = &compiled {
+                    PushedRead {
+                        cycles: Arc::clone(&pointers.cycles),
+                        factored: Some(FactoredRead::compiled(Arc::clone(compiled), gather)),
+                        spans: Vec::new(),
+                    }
+                } else {
+                    PushedRead {
+                        cycles: Arc::clone(&pointers.cycles),
+                        factored: None,
+                        spans: self
+                            .support(gather, pointers.live())
+                            .into_iter()
+                            .map(|range| {
+                                let mut weights = unsafe_allocate_zero_vec(range.len());
+                                advise_large_buffer(&mut weights);
+                                WeightSpan {
+                                    start: range.start,
+                                    weights,
+                                }
+                            })
+                            .collect(),
+                    }
+                }
             })
             .collect::<Vec<_>>();
         drop(storage);
@@ -608,17 +1093,14 @@ impl<'a> Weights<'a> {
         }
         let mut groups: Vec<(Vec<Range<usize>>, Vec<usize>)> = Vec::new();
         for (source, terms) in sourced.iter().enumerate() {
-            let support = merge_ranges(
-                terms
-                    .iter()
-                    .flat_map(|(_, read)| {
-                        read.spans
-                            .iter()
-                            .map(WeightSpan::range)
-                            .chain(read.factored.as_ref().map(|m| 0..m.ranks.live))
-                    })
-                    .collect(),
-            );
+            let mut ranges = Vec::new();
+            for (_, read) in terms {
+                ranges.extend(read.spans.iter().map(WeightSpan::range));
+                if let Some(factored) = &read.factored {
+                    factored.extend_support(&mut ranges);
+                }
+            }
+            let support = merge_ranges(ranges);
             if support.is_empty() {
                 continue;
             }
@@ -652,13 +1134,20 @@ impl<'a> Weights<'a> {
                     .iter()
                     .filter_map(|rank| ScaledRanks::new(rank, scales, &outputs))
                     .collect::<Vec<_>>();
+                let scaled_compiled = compiled
+                    .as_deref()
+                    .and_then(|compiled| ScaledCompiled::new(compiled, scales, &outputs));
+                #[cfg(test)]
+                let visit_count =
+                    spans.len() + ranks.len() + usize::from(scaled_compiled.is_some());
                 let columns = view.gather(group.len(), |record, sums| {
                     #[cfg(test)]
-                    let _ = self
-                        .visits
-                        .fetch_add(spans.len() + ranks.len(), Ordering::Relaxed);
+                    let _ = self.visits.fetch_add(visit_count, Ordering::Relaxed);
                     for point in &ranks {
                         point.accumulate(record, sums);
+                    }
+                    if let Some(compiled) = &scaled_compiled {
+                        compiled.accumulate(record, sums);
                     }
                     for &(column, alpha, read) in &spans {
                         if let Some(weight) = read.span_weight(record) {
@@ -697,6 +1186,9 @@ impl<'a> Weights<'a> {
             .flat_map(|read| &read.spans)
             .map(|span| span.weights.len())
             .sum::<usize>();
+        if fields == 0 {
+            return Ok(());
+        }
         let inline = fields <= INLINE_FIELDS;
         let ranges = record_ranges(reads, live);
         let mut cursors = reads
@@ -789,13 +1281,26 @@ impl PushedRead {
 /// Splits the live prefix wherever the active set of reads changes.
 fn record_ranges(reads: &[PushedRead], live: usize) -> impl Iterator<Item = Range<usize>> {
     let mut points = vec![0, live];
+    let mut seen_compiled: Vec<*const CompiledWeights> = Vec::new();
     for read in reads.iter().filter_map(|read| read.factored.as_ref()) {
-        points.extend(read.ranks.windows.iter().map(|window| window.start));
+        match &read.kind {
+            FactoredKind::Rank { ranks, .. } => {
+                points.extend(ranks.windows.iter().map(|window| window.start));
+            }
+            FactoredKind::Compiled { weights, .. } => {
+                let ptr = Arc::as_ptr(weights);
+                if !seen_compiled.contains(&ptr) {
+                    seen_compiled.push(ptr);
+                    points.extend(weights.bounds.iter().copied());
+                }
+            }
+        }
     }
     for span in reads.iter().flat_map(|read| &read.spans) {
         let range = span.range();
         points.extend([range.start, range.end]);
     }
+    points.retain(|&p| p <= live);
     points.sort_unstable();
     points.dedup();
     points
@@ -906,6 +1411,22 @@ impl EndpointPlan {
             return Err(failure("integer endpoint read class mismatch"));
         }
         let ranked = ranks::reads_by_point(reads);
+        let mut compiled_groups: Vec<(&CompiledWeights, Vec<(usize, usize)>)> = Vec::new();
+        for (i, read) in reads.iter().enumerate() {
+            let Some((weights, gather)) =
+                read.factored.as_ref().and_then(FactoredRead::compiled_ref)
+            else {
+                continue;
+            };
+            if let Some((_, terms)) = compiled_groups
+                .iter_mut()
+                .find(|(w, _)| std::ptr::eq(*w, weights))
+            {
+                terms.push((i, gather));
+            } else {
+                compiled_groups.push((weights, vec![(i, gather)]));
+            }
+        }
         let range_records = records_per_job(self.cycles.len());
         let tasks = record_ranges(reads, self.cycles.len())
             .flat_map(|range| {
@@ -926,6 +1447,34 @@ impl EndpointPlan {
                         })
                     })
                     .collect::<Vec<_>>();
+                let active_compiled = compiled_groups
+                    .iter()
+                    .filter_map(|(weights, group_terms)| {
+                        let seg = segment_index(&weights.bounds, range.start)?;
+                        let s = weights.seg_offsets[seg];
+                        let e = weights.seg_offsets[seg + 1];
+                        let wins: Vec<_> = weights.seg_windows[s..e]
+                            .iter()
+                            .filter_map(|&win_idx| {
+                                let win = &weights.windows[win_idx];
+                                let terms: Vec<_> = win
+                                    .terms
+                                    .iter()
+                                    .flat_map(|term| {
+                                        group_terms
+                                            .iter()
+                                            .filter(move |&&(_, gather)| gather == term.gather)
+                                            .map(move |&(read_idx, _)| {
+                                                (read_idx, &term.coefficients)
+                                            })
+                                    })
+                                    .collect();
+                                (!terms.is_empty()).then_some((win, terms))
+                            })
+                            .collect();
+                        (!wins.is_empty()).then_some((&weights.points, wins))
+                    })
+                    .collect::<Vec<_>>();
                 let mut sums = vec![F128::zero(); reads.len() + 1];
                 let mut contractions = ranked
                     .iter()
@@ -934,11 +1483,18 @@ impl EndpointPlan {
                 for (record, &cycle) in self.cycles[range.clone()].iter().enumerate() {
                     let weight = equality.evaluate_index(cycle);
                     sums[reads.len()] += weight;
+                    let global = range.start + record;
                     for (window, _, contraction) in &mut contractions {
-                        *contraction += weight
-                            * window
-                                .rank
-                                .evaluate_index(range.start + record - window.start);
+                        *contraction += weight * window.rank.evaluate_index(global - window.start);
+                    }
+                    for (points, wins) in &active_compiled {
+                        for (win, terms) in wins {
+                            let local = global - win.base;
+                            let w = points.weight(win.point, local >> win.shift) * weight;
+                            for &(read_idx, coeffs) in terms {
+                                sums[read_idx] += coeffs.at(local) * w;
+                            }
+                        }
                     }
                     for &(read, weights) in &active {
                         sums[read] += weights[record] * weight;

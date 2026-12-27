@@ -22,6 +22,15 @@ pub(super) struct SharedRanks {
 }
 
 impl SharedRanks {
+    #[cfg(not(target_os = "zkvm"))]
+    pub(super) fn from_tiles(live: usize, windows: Vec<RankWindow>) -> Self {
+        Self {
+            live,
+            windows,
+            prefix: false,
+        }
+    }
+
     fn window_index(&self, record: usize) -> usize {
         let end = if self.prefix {
             // The highest bit where record < live selects its prefix window.
@@ -178,17 +187,14 @@ type RankedReads<'a> = (&'a SharedRanks, Vec<(usize, usize)>);
 pub(super) fn reads_by_point(reads: &[PushedRead]) -> Vec<RankedReads<'_>> {
     let mut groups = Vec::<RankedReads<'_>>::new();
     for (i, read) in reads.iter().enumerate() {
-        let Some(rank) = &read.factored else {
+        let Some((ranks, slot)) = read.factored.as_ref().and_then(|f| f.rank_ref()) else {
             continue;
         };
-        let item = (i, rank.slot);
-        if let Some((_, terms)) = groups
-            .iter_mut()
-            .find(|(r, _)| std::ptr::eq(*r, rank.ranks.as_ref()))
-        {
+        let item = (i, slot);
+        if let Some((_, terms)) = groups.iter_mut().find(|(r, _)| std::ptr::eq(*r, ranks)) {
             terms.push(item);
         } else {
-            groups.push((&rank.ranks, vec![item]));
+            groups.push((ranks, vec![item]));
         }
     }
     groups
