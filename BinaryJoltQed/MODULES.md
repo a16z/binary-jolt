@@ -2352,6 +2352,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
 | [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |
+| [`Piop/Stages/M/Bridge/SeamEval.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SeamEval.lean) | The verifier's checks of M registration, then `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/M/Bridge/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Slots.lean) | `router.slots` in prefix mode for RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode for RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/SparseClaims.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SparseClaims.lean) | The registered claims that the endpoint compiler builds from the hosted output | hand-written |
