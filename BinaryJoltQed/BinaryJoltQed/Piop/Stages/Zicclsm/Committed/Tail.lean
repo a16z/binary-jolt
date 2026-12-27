@@ -47,6 +47,20 @@ protocol
 with `A` the admitted Zicclsm instance on the layout of `admitted` (`ZicclsmAdmitted.onLayout`)
 and `cm` its committed metadata. The scripts read no bytecode row and no image word.
 
+## Wiring
+
+The lines take their inputs as in the public mask-2 tail (its module docstring lists them), with
+these differences:
+
+* `memory.image`, `zicclsmImageInputOf y`: from `memory.read`, the points `a_ram` and `p`.
+* `memory.value`, `zicclsmValueViewOfImage y v`: from `memory.read`, the openings and points of
+  `valueInputOfRead`; beside them `ι = RamInitialInput(a_ram, p) + v`, with the image value `v`
+  of `memory.image`.
+* `reduce.cycles`, `zicclsmCommittedCycleInputOf x y z b`: as `zicclsmCycleInputOf`, but the
+  five folds are those the verifier computed in `memory.bytecode` from the sent static columns.
+* the static openings (`staticOpeningsStage`): the face claims of `memory.bytecode`
+  (`b.1.opening`) and of `memory.image` (`v.opening`).
+
 The claims before the tail (`ZicclsmCommittedTailInputHolds`) are those of the public mask-2
 tail with the membership term `κ` left out: in committed `memory.bytecode` `κ` reads the halt
 table of the static rows, and on the honest key its claim is the claimed halt, which stays
