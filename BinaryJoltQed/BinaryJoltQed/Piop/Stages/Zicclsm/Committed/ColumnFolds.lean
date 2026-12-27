@@ -154,7 +154,7 @@ theorem finalRow_committedMeta :
 /-- **`eq(f, ·)` of the rows is `eq(f, ·)` of the metadata.** -/
 theorem eqFinalAt_committedMeta (a : Fin adm.layout.logKBytecode → F128) :
     ZicclsmBytecode.eqFinalAt a = eqFinalMeta adm.committedMeta a := by
-  rw [ZicclsmBytecode.eqFinalAt, finalRow_committedMeta adm]
+  simp only [ZicclsmBytecode.eqFinalAt, BytecodeView.eqFinal, finalRow_committedMeta adm]
   rfl
 
 end ZicclsmAdmitted
@@ -162,6 +162,30 @@ end ZicclsmAdmitted
 /-! ### The folds from the true columns -/
 
 variable {adm : ZicclsmAdmitted}
+
+/-- The mask-2 fold `h_e`, written as its sum over the terms. -/
+private theorem fold_eq_sum (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
+    (a : Fin adm.layout.logKBytecode → F128) (e : BytecodeGroup) :
+    ZicclsmBytecode.fold x γ a e =
+      ∑ t, if ZicclsmBytecode.group t = some e then γ t * mleAt a (ZicclsmBytecode.row x t)
+        else 0 :=
+  rfl
+
+private theorem group_inl (t : BytecodeTerm) :
+    ZicclsmBytecode.group (adm := adm) (.inl t) = BytecodeTerm.group t :=
+  rfl
+
+private theorem group_inr (q : Fin adm.occupancy.any.toNat) :
+    ZicclsmBytecode.group (adm := adm) (.inr q) = some .router :=
+  rfl
+
+private theorem row_inl (x : ZicclsmBytecodeInput adm) (t : BytecodeTerm) :
+    ZicclsmBytecode.row x (.inl t) = ZicclsmBytecode.nativeRow x t :=
+  rfl
+
+private theorem row_inr (x : ZicclsmBytecodeInput adm) (q : Fin adm.occupancy.any.toNat) :
+    ZicclsmBytecode.row x (.inr q) = ZicclsmBytecode.straddleCode :=
+  rfl
 
 /-- **On the honest key the folds from the true columns are the public mask-2 folds**: when the
 static table encodes the admitted mask-2 rows (`StaticEncodesZicclsm`), the folds that the
@@ -248,8 +272,7 @@ theorem foldsFromColumnsZicclsm_eq_fold {O : Interactive.OracleBundle}
       (adm.statement.program.pcBase.toBitVec + 4#64) =
         mleAt aBc (ZicclsmBytecode.nativeRow x .fallThroughPC) := by
     rw [← adm.pub_pcBase, Exec.pcLift_eq]
-    simp only [ZicclsmBytecode.nativeRow, lift, Tables.PublicRows.ft, Tables.PublicRows.pc,
-      ft_add, ofBool]
+    simp only [ZicclsmBytecode.nativeRow, ft_add, ofBool]
     rfl
   have hVar (q : Fin (2 ^ 6)) : SheetReading.Configured.variant zicclsmConfiguration
       (fun y => mleAt aBc fun k => row k y) q =
@@ -273,8 +296,8 @@ theorem foldsFromColumnsZicclsm_eq_fold {O : Interactive.OracleBundle}
   have hEntry : _ = mleAt aBc (ZicclsmBytecode.nativeRow x .entry) := hPc
   have hNext : _ = mleAt aBc (ZicclsmBytecode.nativeRow x .next) := hPc
   rw [hc]
-  cases e <;> rw [ZicclsmBytecode.fold, Fintype.sum_sum_type, sum_bytecodeTerm] <;>
-    simp only [ZicclsmBytecode.group, ZicclsmBytecode.row, Sum.elim_inl, Sum.elim_inr,
+  cases e <;> rw [fold_eq_sum, Fintype.sum_sum_type, sum_bytecodeTerm] <;>
+    simp only [group_inl, group_inr, row_inl, row_inr,
       BytecodeTerm.group, Option.some.injEq, reduceCtorEq, ↓reduceIte, add_zero,
       zero_add, Finset.sum_const_zero] <;> dsimp only [foldsFromColumnsZicclsm]
   case router =>
