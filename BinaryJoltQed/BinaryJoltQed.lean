@@ -2376,6 +2376,7 @@ import BinaryJoltQed.Piop.Stages.OracleStage
 import BinaryJoltQed.Piop.Stages.OracleStageSeq
 import BinaryJoltQed.Piop.Stages.Ports.Bounds
 import BinaryJoltQed.Piop.Stages.Ports.Degrees
+import BinaryJoltQed.Piop.Stages.Ports.LaneEndpoint
 import BinaryJoltQed.Piop.Stages.Ports.Memory
 import BinaryJoltQed.Piop.Stages.Ports.Products
 import BinaryJoltQed.Piop.Stages.Ports.Read
