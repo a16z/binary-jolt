@@ -1368,6 +1368,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Endpoint
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Erasure
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Host
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Machine
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Position
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Replay
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Certificate
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.CertificateLinear
@@ -1395,6 +1396,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SoundnessTree
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Coverage
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.VertexReads
 import BinaryJoltQed.Piop.Integer.Bridge.ReplayStatements
 import BinaryJoltQed.Piop.Integer.Bridge.Statements
 import BinaryJoltQed.Piop.Integer.ConfiguredStatements

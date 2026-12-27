@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.VertexReads
 import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Bridge
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReduction
 
@@ -105,52 +106,10 @@ end Draws
 
 section CubeSum
 
-variable {n : ℕ}
-
-/-- The live mask evaluates to the live mass. -/
-private theorem eval_liveMask_eq (p : Fin n → F128) (live : ℕ) :
-    eval p (liveMask n live) = liveMass p live := by
-  simp only [liveMask, map_sum, eval_cubeWeightPolynomial, liveMass]
-
-/-- At a Boolean vertex the live mask is the live-record indicator. -/
-private theorem liveMask_at_vertex (i : Fin (2 ^ n)) {live : ℕ} (h : live ≤ 2 ^ n) :
-    eval (bitVertex i) (liveMask n live) = if i.val < live then 1 else 0 := by
-  rw [eval_liveMask_eq, liveMass_eq_sum _ h]
-  have hvertex := eval_tableExtension_vertex (fun j : Fin (2 ^ n) =>
-    if j.val < live then 1 else 0) i
-  simpa only [eval_tableExtension, multilinearAt, mul_ite, mul_one, mul_zero] using hvertex
-
 variable
   (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
   (bits : Fin wordBits → F128) (cycles : Fin view.logT → F128)
   (draws : Fin (pointerDrawCount view certificate) → F128) (d : O.Data)
-
-/-- Mirror coefficients never enter a direct digit read. -/
-private theorem digit_read_mirror_free (mirror : Fin certificate.mirrorCount → F128)
-    (u : Fin certificate.digitCount) (record : Fin (2 ^ view.logRecords)) :
-    certificate.readTable d cycles mirror (certificate.digit u) record =
-      certificate.readTable d cycles 0 (certificate.digit u) record := by
-  have hne : certificate.digit u ≠ Fin.last certificate.mirrorCount := by
-    intro heq
-    have h := congrArg Fin.val heq
-    simp only [PointerCertificateView.digit_eq, Fin.val_castAdd, Fin.val_last,
-      PointerCertificateView.mirrorCount] at h
-    omega
-  simp only [PointerCertificateView.readTable_eq, PointerCertificateView.readConstant_eq,
-    PointerCertificateView.readWeight_eq, PointerCertificateView.valueWeight_eq, ite_eq_right hne]
-
-/-- At a record vertex the summand is the weighted digit product plus the weighted residual. -/
-private theorem eval_recordSummand_vertex (i : Fin (2 ^ view.logRecords)) :
-    eval (bitVertex i) (recordSummand view certificate weights bits cycles draws d) =
-      (recordWeightTable weights bits (gatherCoefficients draws) i +
-        coverageCoefficient draws * (if i.val < view.live then 1 else 0)) *
-          digitProduct certificate d cycles i +
-      cubeWeight (certificatePoint draws) i *
-        pointerResidual certificate d cycles (mirrorCoefficients draws) i := by
-  simp only [recordSummand, pointerResidual, PointerCertificateView.residual_eq, map_add, map_mul,
-    map_prod, map_one, map_sum, aeval_X, aeval_C, algebraMap_eq, eval_C, eval_X, Option.elim,
-    eval_tableExtension_vertex, liveMask_at_vertex _ view.live_le, digitProduct,
-    digit_read_mirror_free view certificate cycles d (mirrorCoefficients draws)]
 
 /-- **The cube sum of the record summand**: the record input claim
 $\sum_j c_j \sum_i \Omega_j(i, r_{\mathrm{bit}}) \prod_u D_u(i) + \beta \sum_{i < \mathit{live}}

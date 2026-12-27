@@ -102,9 +102,11 @@ def RouterSlotsOutput.cyclesInput (z : RouterSlotsOutput admitted) :
 
 /-! ## The fold as a cycle sum -/
 
-/-- A two-part table that is a cycle sum of a product of a low table and a high table reads at
-`(u, v)` as the cycle sum of the product of their readings. -/
-private theorem twoPartValue_cycleSum {m n T : ℕ} (u : Fin m → F128) (v : Fin n → F128)
+/-- **A cycle sum of products reads as a cycle sum of readings**: a two-part table
+`T[s, h] = ∑_j E(j) · S[s, j] · G[h, j]` reads at `(u, v)` as
+`∑_j E(j) · S(u, j) · G(v, j)`, the cycle sum of the weighted product of the readings of the low
+table at `u` and the high table at `v`. -/
+theorem twoPartValue_weightedSum {m n T : ℕ} (u : Fin m → F128) (v : Fin n → F128)
     (E : Fin T → F128) (S : Fin (2 ^ m) → Fin T → F128) (G : Fin (2 ^ n) → Fin T → F128) :
     twoPartValue u v (fun s h => ∑ j, E j * (S s j * G h j)) =
       ∑ j, E j * mleAt u (fun s => S s j) * mleAt v (fun h => G h j) := by
@@ -130,7 +132,7 @@ theorem slotFold_eq_sum (ρ : LaneRouter) :
     slotFold admitted w r₁ x ρ = ∑ j, eqFactor r₁ j * sourceFactor w x ρ j *
       atAddress (Tables.select admitted.widths (fieldTable w) admitted.pub ρ)
         (fun i => x (ρ.selectSlot i)) j :=
-  twoPartValue_cycleSum _ _ _ _ _
+  twoPartValue_weightedSum _ _ _ _ _
 
 /-! ## The selector factors -/
 
@@ -228,11 +230,6 @@ theorem summand_eq_routerFactors (c : RouterCyclesInput admitted) (ρ : LaneRout
 
 /-! ## The seam -/
 
-/-- The folds with value `v ρ` have the fold `v ρ` at router `ρ`. -/
-private theorem RouterSlotsFolds.get_ofFn_apply (v : LaneRouter → F128) (ρ : LaneRouter) :
-    (RouterSlotsFolds.ofFn v).get ρ = v ρ := by
-  cases ρ <;> rfl
-
 /-- **The fold claims of `router.cycles` are the output claims of `router.slots`**: at the input
 `z.cyclesInput`, each claimed fold is the cycle sum of the product of its member's factors exactly
 when each sent fold is the fold `Fold_ρ(x)` of its router (`routerSlotsStage_post`). -/
@@ -246,7 +243,7 @@ theorem routerFoldsHold_iff_post (z : RouterSlotsOutput admitted) :
       z.cyclesInput.fold ρ = ∑ j, ((routerFactors z.cyclesInput w ρ).map fun f => f j).prod ↔
         z.folds.get ρ = (slotTrueFolds admitted w z.r₁ z.x).get ρ := by
     rw [show z.cyclesInput.fold ρ = z.folds.get ρ by cases ρ <;> rfl, slotTrueFolds,
-      RouterSlotsFolds.get_ofFn_apply, sum]
+      RouterSlotsFolds.get_ofFn, sum]
   refine ⟨fun h => RouterSlotsFolds.ext ((each .variant).mp h.variant) ((each .shift).mp h.shift)
     ((each .memory).mp h.memory) ((each .compare).mp h.compare) ((each .branch).mp h.branch),
     fun post => ?_⟩

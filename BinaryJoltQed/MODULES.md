@@ -1396,6 +1396,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Bridge/Erasure.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Erasure.lean) | Erasing empty challenges in coverage registration | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Bridge/Host.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Host.lean) | The joint bytecode batch and its late port draws | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Bridge/Machine.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Machine.lean) | From the integer placement to the configured machine | hand-written |
+| [`Piop/Integer/Bridge/Proofs/Bridge/Position.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Position.lean) | The position words of the bridge at the word-bit point | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Bridge/Replay.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Replay.lean) | Replay of the configured bridge | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Certificate.lean) | The M table's pointer certificate | hand-written |
 | [`Piop/Integer/Bridge/Proofs/CertificateLinear.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CertificateLinear.lean) | The M certificate residual is linear in the mirror coefficients | hand-written |
@@ -1423,6 +1424,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Statements.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Statements.lean) | Proofs of the statements about the BitZ bridge | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Statements/Coverage.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Statements/Coverage.lean) | Statements about the epoch-1 output of coverage registration | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Statements/Join.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Statements/Join.lean) | Statements about M's part of the epoch-1 cycle join | hand-written |
+| [`Piop/Integer/Bridge/Proofs/VertexReads.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/VertexReads.lean) | The record member at a record vertex | hand-written |
 | [`Piop/Integer/Bridge/ReplayStatements.lean`](BinaryJoltQed/Piop/Integer/Bridge/ReplayStatements.lean) | Agreement of the bridge verifier and its interactive protocols | hand-written |
 | [`Piop/Integer/Bridge/Statements.lean`](BinaryJoltQed/Piop/Integer/Bridge/Statements.lean) | Statements about the BitZ bridge | hand-written |
 | [`Piop/Integer/ConfiguredStatements.lean`](BinaryJoltQed/Piop/Integer/ConfiguredStatements.lean) | The configured integer argument and the machine | hand-written |
