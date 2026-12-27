@@ -28,8 +28,7 @@ open Commitment (reader)
 open PublicRows (Row rows_append rows_nodes roundNodes roundRows)
 open BinaryDraws (price prefixPrice)
 open Memory.Bytecode.HostComposition (errors)
-open private CrossingRegistration.columnCount from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (addedColumnCount)
 open private PublicLedger.crossing_present from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PublicLedger
 open private PublicRows.linear PublicRows.round_count from
@@ -37,7 +36,7 @@ open private PublicRows.linear PublicRows.round_count from
 open private cycle_host_rounds cycle_degree_schedule from
   BinaryJoltQed.Piop.Reduce.Cycles.Proofs.PathError
 open private nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
-open private BinaryDraws.charge from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1.BinaryDraws (prefixCharge)
 open private BadCycle.split_price from BinaryJoltQed.Piop.Composition.Proofs.Reduction.BadCycle
 open private CrossingRegistration.scheduled_draws from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.LedgerPrefix
@@ -55,10 +54,10 @@ def tensors : ℕ := crossingClaimCount (.ofPlaced i.frame)
 abbrev view := Original.table i.frame (reader i).admitted
 
 /-- The shape used at the last bind, after the packet lengths are transported. -/
-def batch := reductionShape (reader i).admitted (CrossingRegistration.columnCount i.frame)
+def batch := reductionShape (reader i).admitted (addedColumnCount i.frame)
   (tensors i)
 
-def moves := (TailShape.windows i).reduction (CrossingRegistration.columnCount i.frame)
+def moves := (TailShape.windows i).reduction (addedColumnCount i.frame)
   (tensors i)
 
 theorem reduction_spec : (moves i).spec = reduceCyclesProtocolSpec (view i) (batch i) := rfl
@@ -477,7 +476,7 @@ theorem replay_length (off : s.placement.integer = none) :
 
 theorem receiver_count : Count (moves i).spec (localRows i u).length := by
   rw [local_length]
-  have h := (TailShape.windows i).count_reduction (CrossingRegistration.columnCount i.frame)
+  have h := (TailShape.windows i).count_reduction (addedColumnCount i.frame)
     (tensors i)
   rw [(TailShape.windowDimensions i).1] at h
   exact h
@@ -513,14 +512,14 @@ private theorem host_price (shape : NativeShape) (ss : List MemberShape) (n t d 
     (time : hostRounds shape ss = t) (degree : ∀ j, degreeSchedule shape ss j = d) :
     price (s := hostProtocolSpec shape ss) (rest n t d) = hostRbrError shape ss := by
   let rs := rest n t d
-  let f := BinaryDraws.charge rs rs.length
+  let f := prefixCharge rs rs.length
   have first : f 0 = nodeError 1 := by
-    unfold f BinaryDraws.charge
+    unfold f prefixCharge
     rw [List.take_length]
     rfl
   have later (j : ℕ) (hj : j < hostRounds shape ss) : f (1 + j) = nodeError d := by
     rw [time] at hj
-    unfold f BinaryDraws.charge
+    unfold f prefixCharge
     rw [List.take_length, Nat.one_add]
     simp only [rs, rest, List.getElem?_cons_succ, round_entry d hj, Option.map_some,
       Option.getD_some]
@@ -545,12 +544,12 @@ private theorem coefficient_price (sh : BatchShape a) (n : ℕ) (later : List Ro
       fun _ => (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
   funext c
   rcases c with ⟨⟨⟩ | ⟨⟨⟩, child⟩, _⟩
-  · simp only [price, prefixPrice, BinaryDraws.charge, List.take_length]
+  · simp only [price, prefixPrice, prefixCharge, List.take_length]
     exact nodeError_one
   · exact child.elim
 
 /-- The actual product costs one inverse cardinality. Appending arbitrary
-rows cannot alter this charge or any of the hosted charges. -/
+rows cannot alter this prefixCharge or any of the hosted charges. -/
 theorem reduction_price (off : s.placement.integer = none) (later : List Row) :
     price (s := (moves i).spec) (localRows i u ++ later) =
       reduceCyclesRoundError (view i) (batch i) := by
@@ -568,7 +567,7 @@ theorem reduction_price (off : s.placement.integer = none) (later : List Row) :
     funext c
     obtain ⟨row, found, _⟩ := full.price_at c
     have lt := (List.getElem?_eq_some_iff.mp found).choose
-    simp only [price, prefixPrice, BinaryDraws.charge, List.take_length,
+    simp only [price, prefixPrice, prefixCharge, List.take_length,
       List.getElem?_append_left lt]
   have paid := draws.price_done
   rw [hosted_price i u off] at paid

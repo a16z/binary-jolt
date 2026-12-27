@@ -20,8 +20,8 @@ open Reduce.Ports (PortGeometry occupiedFamilies)
 open private CrossingRegistration.IntegerHost.counted_m
   CrossingRegistration.IntegerHost.scalar_gathers from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReservedCharges
-open private CrossingRegistration.single_provider CrossingRegistration.slot_projection
-  CrossingRegistration.occupied_exit from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (crossingOnly_single_provider occupied_memory_exit prefixOf_slot_projection)
 open private CrossingRegistration.field_at from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.TransportedMemory
 open private CrossingRegistration.Placed.entry_sample from
@@ -57,7 +57,7 @@ private theorem field (g : PortGeometry) {e : ExitShape}
     (present : occupiedFamilies g ≠ []) :
     (slotTarget g fields).getD 0 = routedSum parts .memory := by
   subst e
-  have single := (CrossingRegistration.occupied_exit g present).2
+  have single := (occupied_memory_exit g present).2
   unfold slotTarget
   revert fields
   rw [single]
@@ -77,7 +77,7 @@ private theorem scale {a : Admitted} {o : ConfiguredOracles a} (host : JoinHost 
   have providers := (Join.split_providers reg v.pending v.portExit split).trans order
   have parts := Join.split_parts reg v.pending v.portExit split
   have size : reg.scalar.toList.length = 1 :=
-    CrossingRegistration.single_provider a.logT reg.load reg.store reg.load_kind reg.store_kind present
+    crossingOnly_single_provider a.logT reg.load reg.store reg.load_kind reg.store_kind present
   rw [JoinHost.scalarAlpha, ite_eq_right (fun h => present (List.isEmpty_iff.mp h))]
   generalize host.joined stmt = xs at providers parts ⊢
   cases xs with
@@ -145,7 +145,7 @@ private theorem reads (d : B.Data) :
   have sent : v.port = honestPortFields b.logT h.registered.gathers h.exit
       v.alpha v.prefixPoint d :=
     ((Native.honest_parts (exit := h.exit) (routing p) h.registered.gathers stmt d honest).2 v pre).2.2
-  have projection := (CrossingRegistration.slot_projection _ _ _ pre).2
+  have projection := (prefixOf_slot_projection _ _ _ pre).2
   have slots : h.native.batch.outputSlotPoint (h.nativeOut y.after.output) =
       v.claims.slotPoint :=
     congrArg (fun z : Router.Slots.Output ⟨b.logT⟩ => z.claims.slotPoint) projection

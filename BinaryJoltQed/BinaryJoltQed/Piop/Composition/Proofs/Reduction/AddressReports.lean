@@ -32,8 +32,8 @@ open private Memory.Bytecode.configured_halt folds_at from
   BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
 open private family_index from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OriginalFinishChecked
 open private jointWire bytecode_read from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PortTransport
-open private finishMoves finish_follows from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeFinishMoves nativeFinish_follows)
 
 variable {a : Admitted}
 
@@ -468,9 +468,9 @@ theorem checked_address_reports (off : f.placement.integer.isSome = false)
     let data := r.2.2
     let tail := s.finish y c out.address integer out.ports.draws out.ports.point
       out.ports.fields (.original access)
-    let moves := finishMoves (oracles := o) s.native p
+    let moves := nativeFinishMoves (oracles := o) s.native p
     let runs : tail.Follows moves.spec :=
-      finish_follows (source := s) (absent := off) (access := access) (cycle := y)
+      nativeFinish_follows (source := s) (absent := off) (access := access) (cycle := y)
         c out integer
     @Checked o.bundle .empty Unit moves.spec ⟨moves.uniform⟩ (tail.run moves.spec runs) data
       (AddressReduction (s.nativeInput y c out.address)

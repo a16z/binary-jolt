@@ -26,8 +26,7 @@ open Memory.Bytecode.HostComposition (errors)
 open Reduce.Cycles (TableView)
 open private Integer.Bridge.JoinHost.runWith_sound from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
-open private CrossingRegistration.checked_contract from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (keyBatch_checked_contract)
 open private Router.Cycles.core_polynomials Router.Cycles.afterLinks from
   BinaryJoltQed.Piop.Router.Cycles.Proofs.Configured
 open private forall_append from
@@ -139,7 +138,7 @@ private theorem tested (source : CycleSource host p) (stmt : host.Statement)
       (LivePost source) (cycleWeightError source linkError) := by
   have sound := Integer.Bridge.JoinHost.runWith_sound host source.checkedBatch linkError
     (draw_input source.checkedBatch.toNativeConfiguration linkError terminal
-      (CrossingRegistration.checked_contract source) test project bound)
+      (keyBatch_checked_contract source) test project bound)
   let claims := configuredOutputLanguage source.checkedBatch.toNativeConfiguration none
   have batch : Checked (host.runWith source.checkedBatch stmt) d
       (∀ w, test stmt d w)

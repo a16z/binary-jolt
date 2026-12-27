@@ -24,12 +24,10 @@ open Reduce.Cycles (TableView sheetZero)
 open PathBudget (atNode)
 open private CrossingRegistration.NativeSlotReturn.nil_values from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
-open private CrossingRegistration.read_input from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (configuredClaims_input_holds)
 open private BadCycle.carry from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.BadCycle
-open private CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (carry_checked_batch)
 
 /-- The empty plan has no endpoints to compare. Every occupied plan tests
 the port vector together with the seven native values. -/
@@ -48,7 +46,7 @@ private theorem first_read (c : Read.ReadConfig) (B : OracleBundle)
   by_cases empty : rp = []
   · refine Checked.weaken (EpochReadChecked.checked_read c B bits rp hooks r target d carry) ?_ ?_
     · rintro ⟨input, _⟩
-      have reads := CrossingRegistration.read_input c B bits r target rp.toPortPlan hooks d input
+      have reads := configuredClaims_input_holds c B bits r target rp.toPortPlan hooks d input
       exact .inl ⟨empty, reads.rs1, reads.rs2, reads.rdPre, reads.ramRead, reads.portReads⟩
     · rintro u e ⟨point, same, values, _⟩
       refine ⟨same, CrossingRegistration.NativeSlotReturn.nil_values c B bits rp.toPortPlan
@@ -207,7 +205,7 @@ private theorem checked_based {q wire : OracleProtocolSpec} [uq : Choreo.HasUnif
       have cost := (rdraws.prepend um.uniform w (vs.map Prod.snd ++ ns)).2
       rw [readPrice] at cost
       exact cost)
-    (CrossingRegistration.carry_checked first K) ?_)
+    (carry_checked_batch first K) ?_)
     (fun h => h.2 h.1) (fun _ _ ok => ok)
   intro tr rd _
   have kept : rd.2.2 = d := BadCycle.read_data c o.bundle src.trace rp hooks
@@ -480,7 +478,7 @@ theorem checked_suffix (c : PointerCertificateView v)
   refine Checked.weaken (checked_split_at_batch (b := mem.spec) (prepareSharedRecords v c x reads.length input)
     (recordPhaseId v c reads.length) rest runsMem runs d _ later
     (fun w => preparation_price_split c reads.length mem.uniform w later)
-    (CrossingRegistration.carry_checked (record_preparation_checked m c y.after d) K) ?_)
+    (carry_checked_batch (record_preparation_checked m c y.after d) K) ?_)
     (fun h => h.2 h.1) (fun _ _ ok => ok)
   rintro ⟨contribution, draws, ⟨⟩⟩ result _
   let prep := result.2.1.2

@@ -22,9 +22,8 @@ open Router.Slots.Virtual (VirtualOutput RoutedGather virtualOutput honestPortFi
 open VirtualOperands (ExitShape)
 open BinaryJoltQed.Piop.Composition (cycleProduct_boolean_sum configured_selector_product)
 open private crossing_shape from BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeJoin
-open private CrossingRegistration.virtual_projection CrossingRegistration.virtual_type
-  CrossingRegistration.prefix_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (slotPrefix_keeps_data virtualOutput_type_eq virtual_output_projection)
 open Integer.Bridge.AdapterProofs
 open private forall_append from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Adapter
 
@@ -174,7 +173,7 @@ private theorem bound_split {exit : ExitShape} (same : plan.host.exit = exit)
     crossing_shape admitted.logT plan.load plan.store plan.loadKind plan.storeKind
   have success := Join.ofOutput_isSome plan.registered v count providers (Or.inl (owner present))
   obtain ⟨joined, hj⟩ := Option.isSome_iff_exists.mp success
-  have pending := (CrossingRegistration.virtual_projection plan.registered.gathers
+  have pending := (virtual_output_projection plan.registered.gathers
     present pack v).2
   change plan.registered.ofOutput v = some (plan.registered.joinedOf
     (domain := ⟨admitted.logT⟩) (exit := plan.host.exit) (cast pack v))
@@ -204,7 +203,7 @@ theorem output_of_sums {exit : ExitShape} (shape : plan.host.exit = exit)
   subst exit
   have folds := plan.reported_folds linked data native
   rw [same] at folds
-  have slot := (CrossingRegistration.virtual_projection plan.registered.gathers present pack v).1
+  have slot := (virtual_output_projection plan.registered.gathers present pack v).1
   change (Join.slotOutput (domain := ⟨admitted.logT⟩) (exit := plan.host.exit)
     plan.registered.gathers (cast pack v), data) ∈ Router.Slots.outputLanguage plan.source.routing
     at folds
@@ -228,7 +227,7 @@ theorem evaluated_output_of_sums {exit : ExitShape} (shape : plan.host.exit = ex
     (data : oracles.bundle.Data) (tr : OracleTranscript (prefixProtocolSpec exit))
     (linked : LinkedStatement plan.host.Statement plan.host.phase) :
     let pack : VirtualOutput ⟨admitted.logT⟩ exit = plan.Statement :=
-      CrossingRegistration.virtual_type (domain := ⟨admitted.logT⟩) shape present
+      virtualOutput_type_eq (domain := ⟨admitted.logT⟩) shape present
     let lanes := ![z 3, z 4]
     let mix := prefixProtocol (slotsNative plan.source.routing input lanes) admitted.logT gs exit
       (prefixClaims input lanes gs)
@@ -253,7 +252,7 @@ theorem evaluated_output_of_sums {exit : ExitShape} (shape : plan.host.exit = ex
     have script : mix = prefixProtocol (slotsNative plan.source.routing input lanes)
         admitted.logT gs exit (prefixClaims input lanes gs) := rfl
     rw [← evaluated, script]
-    exact CrossingRegistration.prefix_data (slotsNative plan.source.routing input lanes)
+    exact slotPrefix_keeps_data (slotsNative plan.source.routing input lanes)
       admitted.logT gs exit (prefixClaims input lanes gs) data tr
   clear_value run
   have count : v.count = plan.registered.gathers.length := congrArg List.length gathers.symm

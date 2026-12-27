@@ -22,8 +22,7 @@ open Integer.Bridge (JoinHost)
 open Router.Slots (Checked Errors)
 open Reduce.Cycles (CanonicalClaimsHold)
 open Memory.Bytecode.HostComposition (errors)
-open private CrossingRegistration.memoryMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeMemoryMoves)
 
 variable {a : Admitted} {f : Spec.Epoch1.PlacedHeader}
     {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
@@ -77,7 +76,7 @@ theorem withoutInteger_eq :
 /-- The read followed by this child fits the existing no-integer memory window. -/
 theorem withoutInteger_follows :
     (withoutInteger s off (Original.access f a) y).Follows
-      (CrossingRegistration.memoryMoves (oracles := Original.oracles f a ht) s.native
+      (nativeMemoryMoves (oracles := Original.oracles f a ht) s.native
         (Original.placement f a ht hr hw)).spec := by
   rw [withoutInteger_eq s y off]
   exact ⟨(schedule s).spec, rfl, follows s y off⟩

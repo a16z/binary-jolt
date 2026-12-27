@@ -27,7 +27,7 @@ namespace IntegerHost
 open private planned registered_plan integerMoves from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerSchedule
 open private joinedCore from BinaryJoltQed.Piop.Composition.Proofs.Reduction.EnclosingInteger
-open private postMoves from BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cyclePostMoves)
 open private CoverageJoin.bind_eval CoverageJoin.host_configuration from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CoverageJoin
 
@@ -273,7 +273,7 @@ def plannedMoves (a : Admitted) (frame : Spec.Epoch1.PlacedHeader)
   let w := planned frame reservation layout
   let fs := families frame
   let cycles := (joinedCore a.logT fs 5 (w.sources + w.reads + fs.crossingCount)).followedBy
-    ((postMoves fs).followedBy .done)
+    ((cyclePostMoves fs).followedBy .done)
   let tail := cycles.followedBy (integerMoves a frame reservation layout levels)
   letI : Choreo.HasUniformChallenges tail.spec := ⟨tail.uniform⟩
   (Moves.batch (coverageProtocolSpec w.logRecords w.endpoints)).followedBy

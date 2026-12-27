@@ -115,14 +115,12 @@ open ResumeCycles (memoryTail)
 open OpeningRows (memoryRows)
 open BinaryDraws (price)
 open ActualGather
-open private CrossingRegistration.bound_projection CrossingRegistration.virtual_type from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (bound_slot_projection virtualOutput_type_eq)
 open private CrossingRegistration.occupied_gathers from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
-open private CrossingRegistration.checked_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 
 /-- The load-only cycle return first tests the key links with the corrected
 memory member. Neither read separation nor slot fold truth is assumed. -/
@@ -158,10 +156,10 @@ private theorem load_match (chunks : ChunksHold i D.2)
   have same : plan.host.exit = exitOf (placement i) :=
     congrArg Join.Families.exitShape plan.families
   have present := CrossingRegistration.occupied_gathers plan occ
-  let pack := CrossingRegistration.virtual_type (domain := ⟨(reader i).admitted.logT⟩) same present
+  let pack := virtualOutput_type_eq (domain := ⟨(reader i).admitted.logT⟩) same present
   have point : (plan.input stmt).slotPoint = v.claims.slotPoint :=
     congrArg Router.Cycles.Input.slotPoint
-      (CrossingRegistration.bound_projection plan.binding same present pack v).1
+      (bound_slot_projection plan.binding same present pack v).1
   obtain ⟨scale, fixed⟩ := fixed_scale plan
   obtain ⟨members, terminal⟩ := corrected_routers plan scale
   let cells (s : plan.Statement) (x : Fin (reader i).admitted.logT → F128) (d : i.frame.Sheets) :=
@@ -179,12 +177,12 @@ private theorem load_match (chunks : ChunksHold i D.2)
         (Protocol.EvalContext.slice (plan.input l.statement).slotPoint 0 6) x)) stmt D.2
   have prices := native_staged_prices plan rows plan rfl access
   let rest := withoutInteger plan.source plan.absent access
-  refine Checked.weaken (CrossingRegistration.checked_step (q := (memoryTail i).spec)
+  refine Checked.weaken (checked_schedule_step (q := (memoryTail i).spec)
     (schedule := (localTail i).spec) (plan.source.run stmt) plan.source.checkedPhases
     rest prices.1 (prices.2.1 stmt) D.2 (price rows) (NoM.tailPrice plan rows)
     prices.2.2.2 first ?_) ?_ (fun _ _ yes => yes)
   · intro body run _
-    have kept : run.2.2 = D.2 := CrossingRegistration.cycle_data plan.source stmt D.2 body
+    have kept : run.2.2 = D.2 := cycle_run_keeps_data plan.source stmt D.2 body
     clear_value run
     have paid : price (s := (memoryTail i).spec) rows = MemoryCarry.cost plan :=
       TailBudget.memory_price i aux off route xs

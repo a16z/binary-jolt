@@ -37,7 +37,7 @@ open VCVio.Algorithms.Keccak (sha3Digest256)
 open private Constraints.Run.Epoch1.baseSailInit from
   BinaryJoltQed.Piop.Ports.Proofs.Run.MachineStart
 open private readBoth from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterRegistration
-open private tailMoves from BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeTailMoves)
 open private slotSpec suffixSpec suffix_runs passed cycleCut accounted from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterCycles
 
@@ -136,7 +136,7 @@ theorem unreserved_replay (registration : Full.Epoch1.Registration)
         let build := (outer_registration (oracles := oracles) placed reader hn inside absent
           pointer).choose
         let schedule := uniform_schedule (oracles := oracles) placed reader hn inside absent pointer
-        let tail := (tailMoves (oracles := oracles) reader placed).spec
+        let tail := (nativeTailMoves (oracles := oracles) reader placed).spec
         let plan := fun samples : Selections f =>
           ({ program := reader
              configuration := hn

@@ -47,8 +47,7 @@ open private CrossingRegistration.IntegerHost.planned CrossingRegistration.Integ
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerSchedule
 open private CrossingRegistration.IntegerHost.joinedCore from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.EnclosingInteger
-open private CrossingRegistration.postMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cyclePostMoves)
 
 variable {s : Shape} {i j : Instance s}
 
@@ -151,7 +150,7 @@ private def chain (x y : OracleProtocolSpec) : OracleProtocolSpec :=
 private def cycles (w : RecordWindows) (t : ℕ) (fs : Router.Cycles.Join.Families) : Moves :=
   (CrossingRegistration.IntegerHost.joinedCore t fs 5
     (w.sources + w.reads + fs.crossingCount)).followedBy
-    ((CrossingRegistration.postMoves fs).followedBy .done)
+    ((cyclePostMoves fs).followedBy .done)
 
 /-- Coverage precedes the exchange. Its successful branches share the cycle and
 memory suffix, while a stopped branch retains its original endpoint. -/

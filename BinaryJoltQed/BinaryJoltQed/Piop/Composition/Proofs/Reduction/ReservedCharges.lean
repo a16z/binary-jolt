@@ -26,7 +26,7 @@ open private Native.bind_last Native.only_terminal Native.paid_events from
 open private CycleSource.batch_rejection from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.BatchRejection
 open private path_card from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PricesPrefix
-open private linear_rows from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1 (cycleRows_plainLinear)
 open private two_steps from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RegisteredCharges
 
 variable {bundle : OracleBundle}
@@ -157,7 +157,7 @@ private theorem weight_count (n : ℕ) :
   cases n with
   | zero => rfl
   | succ n =>
-    simp [← cycleRows_nodes, linear_rows .straddleWeights (Nat.succ_pos n)]
+    simp [← cycleRows_nodes, cycleRows_plainLinear .straddleWeights (Nat.succ_pos n)]
 
 /-- One batching draw and one draw per round. Occupied crossings share a link
 draw and, only on success, a weight draw. -/

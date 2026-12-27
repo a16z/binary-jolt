@@ -60,7 +60,7 @@ open Router.Slots.Virtual (Weights RoutedGather VirtualOutput)
 open Ledger.Full (FullShape)
 open scoped ENNReal
 
-open private prefix_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (slotPrefix_keeps_data)
 
 /-- **Rows that charge each of 17 draws two losses charge each slot round two losses or more.** -/
 theorem nodeError_two_le_of_errors {rows : List Ledger.Full.Event}
@@ -122,7 +122,8 @@ theorem prefixRounds_keeps (routing : Router.Slots.NativeRouting ⟨d.view.logT�
     (tr : Generic.Transcript oracleRoles (slotRoundsSpec exit)) :
     ((prefixRounds routing inputOf exit gathersOf toPre y sigma lambdas lanes mix).eval data
       tr).2.2 = data := by
-  have keeps := prefix_data (Router.Slots.slotsNative routing (inputOf y) lanes) d.view.logT
+  have keeps := slotPrefix_keeps_data (Router.Slots.slotsNative routing
+      (inputOf y) lanes) d.view.logT
     (gathersOf y sigma lambdas) exit
     (Router.Slots.Virtual.prefixClaims (inputOf y) lanes (gathersOf y sigma lambdas)) data
     (⟨mix, tr⟩ : Generic.Transcript oracleRoles (Router.Slots.Virtual.prefixProtocolSpec exit))

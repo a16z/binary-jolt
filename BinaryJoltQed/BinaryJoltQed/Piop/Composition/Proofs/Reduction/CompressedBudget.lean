@@ -36,8 +36,7 @@ open BinaryDraws (price)
 open BudgetSlots (along)
 open SheetExtraction (withSheetsError)
 open private FitCycles.selection from BinaryJoltQed.Piop.Composition.Proofs.Reduction.FitCycles
-open private CrossingRegistration.router_specs from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (native_router_specs)
 
 local notation "replay" => AdmittedShape.replay
 
@@ -106,7 +105,7 @@ theorem staged (off : s.placement.integer = none)
         (TailBudget.memoryErrors i off route xs) := by
   intro p e
   have first : (FitCycles.block i).spec = p.source.checkedSpec :=
-    (CrossingRegistration.router_specs p).2.symm
+    (native_router_specs p).2.symm
   rw [← TailBudget.memory_price i a off route xs]
   exact p.source.staged_weight_errors (FitCycles.dimensions i a p) (q := (memoryTail i).spec)
     first (price (OpeningRows.memoryRows i a)) e

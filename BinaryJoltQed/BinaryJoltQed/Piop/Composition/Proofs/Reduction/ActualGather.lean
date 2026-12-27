@@ -19,8 +19,8 @@ noncomputable section
 
 namespace BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
 
-open private prefix_data eval_retain from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (eval_bind_done_retain slotPrefix_keeps_data)
 
 namespace ActualGather
 
@@ -259,12 +259,12 @@ private theorem retain_draw {A V : Type}
   let m := mix (triple z) (lanes z)
   let out := report (triple z) (lanes z)
   have one : run = ((m.eval data tr).1, out (m.eval data tr).2.1, data) :=
-    eval_retain m out data tr (kept tr)
+    eval_bind_done_retain m out data tr (kept tr)
   have two : joint.eval data ⟨z, Generic.Transcript.append (prefixProtocolSpec e)
       (fun _ => OracleProtocolSpec.done) tr ⟨⟩⟩ =
       ((m.eval data tr).1, (z, out (m.eval data tr).2.1), data) := by
     rw [hj]
-    exact eval_retain m (fun x => (z, out x)) data tr (kept tr)
+    exact eval_bind_done_retain m (fun x => (z, out x)) data tr (kept tr)
   rw [one, two]
   exact ⟨rfl, rfl, post _⟩
 
@@ -280,7 +280,7 @@ theorem slot_eval (data : B.Data) (z : Five) (t : OracleTranscript (Unread (exit
     (fun c l => prefixProtocol (slotsNative u.routing u.input l) a.logT (gs c) (exitOf p)
       (prefixClaims u.input l (gs c)))
     (fun c l => virtualOutput (exit := exitOf p) u.input l (gs c)) data z t
-    (prefix_data _ _ _ _ _ data)
+    (slotPrefix_keeps_data _ _ _ _ _ data)
     (fun v => v.claims.laneCoefficients = lanes z ∧ v.count = (gs (triple z)).length)
     (fun _ => ⟨rfl, rfl⟩) (u.slots (u.sample (triple z))) u.grouped rfl rfl
 

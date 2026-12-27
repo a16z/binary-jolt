@@ -27,14 +27,16 @@ open Memory.Read.Epoch1
 open Constraints.Run.Epoch1 (scanWord scanRead)
 open ActualGather (Result exitOf)
 open ActualGather.NoM (selected)
-open private reader_mem scan_matches ram_sum slot_projection slot_alpha occupied_exit exit_fields from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (crossing_ram_sum honest_exit_fields occupied_memory_exit portRamVal_scanWord
+    prefixOf_slot_projection readerFamily_mem scalarAlpha_slot)
 open private field_at from BinaryJoltQed.Piop.Composition.Proofs.Reduction.TransportedMemory
 open private Placed.entry_sample from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
-open private virtual_type virtual_projection bound_projection from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (bound_slot_projection virtualOutput_type_eq virtual_output_projection)
 open private occupied_gathers from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
-open private cycle_wire read_input from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (configuredClaims_input_holds cycle_run_linked_statement)
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
 
@@ -89,7 +91,7 @@ private theorem target_of_virtual
       r.cycle < 2 ^ a.logT ∧ r.InRam (2 ^ a.logKRam) := by
     intro i
     let f := readerFamily g i
-    have fm : f ∈ occupiedFamilies g := reader_mem g i
+    have fm : f ∈ occupiedFamilies g := readerFamily_mem g i
     have occ : g.occupied f = true := (List.mem_filter.mp fm).2
     change ∀ r ∈ plan.source.records f d, r.cycle < 2 ^ a.logT ∧ r.InRam (2 ^ a.logKRam)
     rw [plan.source.records_eq, ← p.trace, ← p.ram]
@@ -99,7 +101,7 @@ private theorem target_of_virtual
   let value := virtualTarget ram x (List.ofFn fun i => reads i d)
   have correct := virtualReadsHold_recordHooks (config := readConfig plan.program)
     (oracle := o.bundle) (readPlan g) reads writes (plan.trace d) d ram x
-    (scan_matches plan d s rfl hot)
+    (portRamVal_scanWord plan d s rfl hot)
     (fun i r hr => (bounds i r hr).1) (fun i r hr => (bounds i r hr).2)
     (fun _ => value) (fun _ => rfl)
   exact (virt index).trans (correct index).symm
@@ -128,8 +130,8 @@ private theorem ports_at_split
   have pre : Join.prefixOf plan.host.registered.gathers
       (plan.host.slots y.after.output.linked.statement) = some v := by
     rw [wire]
-    exact (virtual_projection plan.registered.gathers (occupied_gathers plan occ) pack v).2
-  have projection := (slot_projection _ _ _ pre).2
+    exact (virtual_output_projection plan.registered.gathers (occupied_gathers plan occ) pack v).2
+  have projection := (prefixOf_slot_projection _ _ _ pre).2
   have present : plan.host.registered.crossings ≠ [] := by
     have order : plan.host.registered.crossings.map (·.family) = occupiedFamilies g := plan.layout.1
     intro empty
@@ -143,7 +145,7 @@ private theorem ports_at_split
   have virt := (foldedReadsHold_iff_virtualReadsHold (readPlan g)
     (readHooks (geometry := g) plan.program s) (plan.trace d) d (y.reads plan.program).toInput.p
     (fun _ => (slotTarget g y.fields).getD 0)).mp folded
-  obtain ⟨positive, single⟩ := occupied_exit _ occ
+  obtain ⟨positive, single⟩ := occupied_memory_exit _ occ
   have slots : plan.host.native.batch.outputSlotPoint (plan.host.nativeOut y.after.output) =
       v.claims.slotPoint :=
     congrArg (fun s : Router.Slots.Output ⟨a.logT⟩ => s.claims.slotPoint) projection
@@ -154,16 +156,16 @@ private theorem ports_at_split
   have bit : (y.reads plan.program).toInput.p = v.prefixPoint :=
     congrArg (fun r : Fin 17 → F128 => fun b : Fin 6 => r (Router.Slots.bitSlot b)) slots
   rw [bit] at virt
-  have scale := slot_alpha plan _ v present actual
+  have scale := scalarAlpha_slot plan _ v present actual
   have shape : plan.host.exit = memoryExitShape (portGeometry p.frame) :=
     (congrArg Join.Families.exitShape y.families).trans (cycleFamilies_exit _ _)
-  refine exit_fields _ single shape y.fields v.port ?_
+  refine honest_exit_fields _ single shape y.fields v.port ?_
     (gatherParts a.logT plan.host.registered.gathers v.alpha v.prefixPoint d) ?_
   · intro i
     dsimp only [CycleResult.fields, Function.comp_apply]
     rewrite [field_at, pre]
     rfl
-  · rw [ram_sum plan y d registered _ _ point scale]
+  · rw [crossing_ram_sum plan y d registered _ _ point scale]
     exact target_of_virtual plan y d hot ranks v.prefixPoint ⟨0, positive⟩ _ virt
 
 end Target
@@ -206,9 +208,9 @@ theorem ports_of_folded :
       rfl
   have same : plan.host.exit = exitOf p := congrArg Join.Families.exitShape plan.families
   have present := occupied_gathers plan occ
-  let pack := virtual_type (domain := ⟨a.logT⟩) same present
-  obtain ⟨wire, pass⟩ := cycle_wire plan.source stmt d tr passed
-  obtain ⟨_, split, parts⟩ := bound_projection plan.binding same present pack v
+  let pack := virtualOutput_type_eq (domain := ⟨a.logT⟩) same present
+  obtain ⟨wire, pass⟩ := cycle_run_linked_statement plan.source stmt d tr passed
+  obtain ⟨_, split, parts⟩ := bound_slot_projection plan.binding same present pack v
   have existsSplit : (plan.host.registered.ofOutput v).isSome := split.symm.trans pass
   obtain ⟨pairs, hx⟩ := Option.isSome_iff_exists.mp existsSplit
   have joined : plan.host.joined stmt = pairs := parts.trans (by rw [hx]; rfl)
@@ -254,7 +256,8 @@ theorem ram_and_ports (cycles : BadCycle.Valid p d)
   have hot : ∀ j, ∀ c ∈ Protocol.Layout.bytecodeChunks a.widths ++ Protocol.Layout.ramChunks a.widths,
       Protocol.Tables.OneHot (plan.trace d j) c.1 c.2 :=
     fun j c hc => allHot j c (List.mem_append_left _ hc)
-  have read := read_input (readConfig plan.program) o.bundle plan.source.trace input target rp
+  have read := configuredClaims_input_holds
+      (readConfig plan.program) o.bundle plan.source.trace input target rp
     hooks d truth
   have ranks := MaskedStores.ranksDecode plan.source d cycles bases
   exact ⟨ram_read plan y d hot read.ramRead,

@@ -34,8 +34,8 @@ open private nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
 open private IntegerHost.planned IntegerHost.registered_plan from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerSchedule
 
-open private squeeze_rows linear_rows cycleRows_append from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1
+  (cycleRows_append cycleRows_plainLinear cycleRows_priced_draw)
 
 namespace AdmittedShape
 
@@ -769,10 +769,10 @@ theorem coverage_price {p : Spec.IntegerPlacement} {b : Spec.BitzPlan}
         [(bridge.endpointCount + 2, ⟨.draw .gather 0, .binary 1⟩)] := by
     simp only [rows, events, coverageInputs, hr, Option.toList_some,
       List.flatMap_cons, List.flatMap_nil, List.append_nil, cycleRows_append]
-    rw [linear_rows .gather (by omega : 0 < bridge.endpointCount + 2)]
+    rw [cycleRows_plainLinear .gather (by omega : 0 < bridge.endpointCount + 2)]
     by_cases zero : bridge.logRecords = 0
     · simp only [zero]; rfl
-    · rw [squeeze_rows .membership (.phase 1) (group (.point bridge.logRecords) 0) rfl
+    · rw [cycleRows_priced_draw .membership (.phase 1) (group (.point bridge.logRecords) 0) rfl
         (group_coordinates (.point bridge.logRecords) 0) (Nat.pos_of_ne_zero zero)]
       simp [group, GroupKind.len, zero, phaseLoss, GroupKind.loss, relationBit]
   refine ⟨?_, row, ?_⟩

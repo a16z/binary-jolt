@@ -25,9 +25,8 @@ open Configured.LinkProof (adjust)
 open private MemberFields.ram_history from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Fields
 open BinaryJoltQed.Piop.Composition (slot_low_bits_slice bridge_weights_mleAt)
-open private CrossingRegistration.cycle_value CrossingRegistration.cycle_wire
-  CrossingRegistration.empty_ports from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (cycle_run_linked_statement portLinkCells_subsingleton twoPartValue_eq_tableAt)
 open private IntegerHost.noGroups from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerHost
 open private MemberLive.native_fields from
@@ -98,22 +97,22 @@ theorem corrected_base_opening
   rw [point] at h₁ h₂ h₃ h₄
   rw [MemberFields.ram_history src d ((Crossings.fromRouter y.after).sources src.records) rfl] at h₄
   apply (Verifier.Stages.Router.Cycles.Values.mk.injEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
-  refine ⟨h₁.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
-    h₂.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
-    h₃.trans (CrossingRegistration.cycle_value (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    h₄.trans (congrArg₂ (· - ·) (CrossingRegistration.cycle_value (a := a) _ _ _)
-      (congrArg (_ * ·) (CrossingRegistration.cycle_value (a := a) _ _ _))),
+  refine ⟨h₁.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+    h₂.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+    h₃.trans (twoPartValue_eq_tableAt (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    h₄.trans (congrArg₂ (· - ·) (twoPartValue_eq_tableAt (a := a) _ _ _)
+      (congrArg (_ * ·) (twoPartValue_eq_tableAt (a := a) _ _ _))),
     ?_, ?_, ?_, canonical.2.2.2.2.2.2.1⟩
   · exact congrArg (fun c => c.imm) bc.1
   · exact congrArg (fun c => c.fallThroughPC) bc.1
   · exact congrArg (fun c => c.pcPlusImm) bc.1
   · exact congrArg (fun c => c.pc) bc.1
   · exact congrArg (fun c => c.nextPC) bc.1
-  · exact canonical.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · exact congrArg (fun c => c.variant) bc.1
   · exact congrArg (fun c => c.shiftKind) bc.1
-  · exact canonical.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact canonical.2.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
+  · exact canonical.2.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · exact congrArg (fun c => c.accessKind) bc.1
   · exact congrArg (fun c => c.keyKind) bc.1
   · exact congrArg (fun c => c.branch) bc.1
@@ -303,7 +302,7 @@ theorem corrected_post (c : PointerCertificateView b) (d : B.Data)
     have opened := MemberLive.native_fields (adv := (families p.frame).advice)
       out.nativeOpening val base adv counts.1 counts.2 inc
     obtain ⟨flags, classes, owns⟩ := IntegerHost.noGroups p.frame
-    have ports := CrossingRegistration.empty_ports flags classes owns out.portOpening
+    have ports := portLinkCells_subsingleton flags classes owns out.portOpening
       (h.ports.openingAt out.linked out.point d)
     exact ⟨opened, ports, opened, ports⟩
   · intro _
@@ -358,7 +357,7 @@ theorem resume (c : PointerCertificateView b) (access : FrontAccess front)
     first ?_) (fun keys => (mismatch keys).elim) (fun _ _ ok => ok)
   intro tr out passed
   have same : out.2.2 = d := CrossingRegistration.cycle_run_keeps_data src.checked stmt d tr
-  have wire := (CrossingRegistration.cycle_wire src.checked stmt d tr passed).1
+  have wire := (cycle_run_linked_statement src.checked stmt d tr passed).1
   rw [same]
   exact next tr wire
 
