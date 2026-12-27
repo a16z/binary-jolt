@@ -1,3 +1,4 @@
+import BinaryJoltQed.Constraints.Run.Proofs.ExtractedRegisters
 import BinaryJoltQed.Piop.Composition.Configured.Defs.Families
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Links
 import BinaryJoltQed.Piop.Composition.Proofs.Machine
@@ -457,86 +458,6 @@ private theorem discardAligned {cfg : Configuration} (lines : cfg.BaseLines)
     | store => simp at notStore
     | _ => contradiction
 
-section Registers
-
-open Run.Sound (regAt regAt_succ regAt_zero regVal_eq_regAt)
-variable {T : ℕ} {w : Layout.ChunkWidths} {pub : PublicRows (logKRam w) (logKBytecode w)}
-  {cfg : Configuration} {low : Word} {rs : List StraddleRecord}
-  {B : Fin T → Fin 256 → Bool}
-
-/-- The register scan starts at zero. Each write to x0 is gated off or has zero result. -/
-private theorem zeroRegister (ordinary : cfg.ap = false) (hot : Machine.Run.Hot w B)
-    (selected : Selected cfg low w B pub)
-    (lanes : ∀ j, Lane.Holds (Constraints.Run.laneWitness rs B w pub cfg low j))
-    (b : Fin 64) (n : ℕ) (hn : n ≤ T) :
-    regAt w (boolTable B) pub 0 b n = 0 := by
-  induction n with
-  | zero => exact regAt_zero ..
-  | succ n ih =>
-    have lt : n < T := hn
-    let j : Fin T := ⟨n, lt⟩
-    obtain ⟨k, i, row, addr, lower, stored⟩ := selected j
-    obtain ⟨_, read⟩ := bytecodeRowSelected_bytecodeIndex (R := ZMod 2) w B j
-      (fun c hc => hot j c (by simp [Layout.constraintChunks, hc]))
-    have fetch (f : Fin (2 ^ logKBytecode w) → ZMod 2) :
-        Tables.fetch w (boolTable B) f j = f k := (read f).trans (congrArg f (Fin.ext addr))
-    have rd (u : Fin 32) : Tables.rdWa w (boolTable B) pub u j =
-        if u.val = row.rd.toNat then 1 else 0 := by
-      rw [Tables.rdWa, fetch, stored.rd]
-      simp [ofBool]
-    rw [regAt_succ _ _ _ _ _ _ lt, rd]
-    by_cases dest : (0 : Fin 32).val = row.rd.toNat
-    · rw [ite_eq_left dest, one_mul]
-      cases store : stores row with
-      | true =>
-        have gate : Tables.store w (boolTable B) pub j = 1 := by
-          rw [Tables.store, fetch, stored.store, store_digit, store]
-          rfl
-        rw [gate, CharTwo.add_self_eq_zero, zero_mul, add_zero, ih lt.le]
-      | false =>
-        have lane := (Lane.holds_witness_iff _).mp (lanes j)
-        rw [laneRow_of_storesRow _ _ _ _ _ _ _ _ _ lower stored fetch] at lane
-        have value : (Constraints.Run.laneBase rs B w pub j).rdWriteValue = 0 := by
-          have zero := ((Run.regOf_eq stored.rd_lt 0).mp dest).symm
-          cases hz : cfg.zicclsm with
-          | true =>
-            exact rdWriteValue_eq_zero_of_lowered ⟨hz, ordinary⟩ lower (laneParts_pos_lt B w j)
-              lane zero store
-          | false => exact discardAligned ⟨hz, ordinary⟩ lower (laneParts_pos_lt B w j) lane zero store
-        have bits := congrArg (fun x : Word => x.getLsbD b) value
-        change (wordOf (fun t => Tables.rdPre w (boolTable B) pub t j +
-          (1 + Tables.store w (boolTable B) pub j) * Tables.incTable (boolTable B) t j)).getLsbD b =
-            (0 : Word).getLsbD b at bits
-        have pre : Tables.rdPre w (boolTable B) pub b j = regAt w (boolTable B) pub 0 b n := by
-          simp only [Tables.rdPre, rd, ← dest, ← Fin.ext_iff]
-          simp [regVal_eq_regAt, j]
-        rw [Run.Sound.getLsbD_wordOf, pre] at bits
-        exact (by decide : ∀ x : ZMod 2, decide (x = 1) = false → x = 0) _
-          (bits.trans (by simp [BitVec.getLsbD]))
-    · rw [ite_eq_right dest, zero_mul, zero_mul, add_zero, ih lt.le]
-
-end Registers
-
-/-- The native register selectors read one register each at every selected instruction. -/
-private theorem registerReads {T : ℕ} {w : Layout.ChunkWidths} {pub : PublicRows (logKRam w) (logKBytecode w)}
-    {cfg : Configuration} {low : Word} {B : Fin T → Fin 256 → Bool}
-    (hot : Machine.Run.Hot w B) (selected : Selected cfg low w B pub) :
-    RegisterReads w (boolTable B) pub := by
-  rw [registerReads_iff_oneHot]
-  intro j
-  obtain ⟨k, _, row, addr, _, stored⟩ := selected j
-  obtain ⟨_, fetch⟩ := bytecodeRowSelected_bytecodeIndex (R := ZMod 2) w B j
-    (fun c hc => hot j c (by simp [Layout.constraintChunks, hc]))
-  have read (f : Fin (2 ^ logKBytecode w) → ZMod 2) :
-      Tables.fetch w (boolTable B) f j = f k := (fetch f).trans (congrArg f (Fin.ext addr))
-  refine ⟨⟨_, stored.rs1_lt⟩, ⟨_, stored.rs2_lt⟩, ⟨_, stored.rd_lt⟩, ?_, ?_, ?_⟩ <;> intro u
-  · rw [Tables.rs1Ra, read, stored.rs1]
-    simp [Fin.ext_iff, ofBool]
-  · rw [Tables.rs2Ra, read, stored.rs2]
-    simp [Fin.ext_iff, ofBool]
-  · rw [Tables.rdWa, read, stored.rd]
-    simp [Fin.ext_iff, ofBool]
-
 /-- At an M cycle there are no RAM records and the arithmetic result gives the write. -/
 private theorem integerStep {K : ℕ} {cfg : Configuration} {prog : Program} {w : Window K}
     {σ : State K} {i : Instr} {row : BytecodeRow} {base : BaseWords} {parts : SourceParts}
@@ -579,71 +500,6 @@ private theorem integerStep {K : ℕ} {cfg : Configuration} {prog : Program} {w 
   obtain ⟨_, next⟩ := Option.isSome_iff_exists.mp listed
   rw [post_pc]
   exact ⟨(aligned _ _ next).1, listed⟩
-
-/-- Register history is independent of RAM increments, including increments from crossing stores. -/
-private theorem registerHistory {logT : ℕ} {cfg : Configuration} {widths : Layout.ChunkWidths}
-    {B : Fin (2 ^ logT) → Fin 256 → Bool} {records : List StraddleRecord}
-    {pub : PublicRows (logKRam widths) (logKBytecode widths)}
-    (reads : RegisterReads widths (boolTable B) pub)
-    (zero : ∀ j i, Tables.regVal widths (boolTable B) pub 0 i j = 0)
-    (storeAt : ∀ j, Tables.store widths (boolTable B) pub j =
-      ofBool (stores (Constraints.Run.laneRow cfg B widths pub j)))
-    (n : ℕ) (bound : n ≤ 2 ^ logT) :
-    ∀ r : Fin 32, r ≠ 0 → (stateAt cfg widths B records pub n).read (BitVec.ofNat 5 r.val) =
-      wordOf (fun i => regAt widths (boolTable B) pub r i n) := by
-  induction n with
-  | zero =>
-    intro r _
-    simp only [regAt_zero, wordOf_zero, stateAt, State.read, Run.initialState, ite_self]
-  | succ n ih =>
-    have lt : n < 2 ^ logT := bound
-    let j : Fin (2 ^ logT) := ⟨n, lt⟩
-    let σ := stateAt cfg widths B records pub n
-    let row := Constraints.Run.laneRow cfg B widths pub j
-    let parts := laneParts B widths j
-    let base := Run.stateBase σ row parts (pcAt widths B pub (j.val + 1))
-    have idx := Protocol.laneParts_ramIndex_lt B widths j
-    have native : stateAt cfg widths B records pub (n + 1) =
-        stepWithRecords σ row base parts records n := by
-      rw [stateAt, dite_eq_left lt]
-      unfold base
-      rw [← nextPc_eq]
-      rfl
-    obtain ⟨_, _, rd, h₁, h₂, h₃, _⟩ := reads j
-    have dest : row.rd = BitVec.ofNat 8 rd.val :=
-      (Protocol.laneRow_registers B widths pub j _ _ _ h₁ h₂ h₃).2.2
-    have store := storeAt j
-    have read (r : Fin 32) :
-        σ.read (BitVec.ofNat 5 r.val) = wordOf fun i => regAt widths (boolTable B) pub r i n := by
-      by_cases hr : r = 0
-      · subst r
-        have zero (i : Fin 64) : regAt widths (boolTable B) pub 0 i n = 0 :=
-          (regVal_eq_regAt widths (boolTable B) pub 0 i j).symm.trans (zero j i)
-        simp [zero, wordOf_zero]
-      · exact ih lt.le r hr
-    have postEq : Run.postTotal σ row base parts = post σ row base parts idx := by
-      rw [Run.postTotal, dite_eq_left idx]
-    rw [native]
-    intro r hr
-    change (Run.postTotal σ row base parts).read _ = _
-    have update (i : Fin 64) : regAt widths (boolTable B) pub r i (n + 1) =
-        regAt widths (boolTable B) pub r i n +
-          (if r = rd then 1 else 0) * (1 + ofBool (stores row)) *
-            Protocol.Tables.incTable (boolTable B) i j := by
-      rw [regAt_succ _ _ _ _ _ _ lt, h₃, store]
-    rw [postEq, post_read, ite_eq_right (fun e => hr (ofNat_reg_eq_zero e)), dest,
-      setWidth_ofNat_reg]
-    simp only [update]
-    by_cases e : r = rd
-    · subst r
-      rw [ite_eq_left rfl]
-      change σ.read (row.rd.setWidth 5) ^^^ (if stores row then 0 else parts.inc) = _
-      rw [dest, setWidth_ofNat_reg, read, wordOf_add]
-      cases hs : stores row <;>
-        simp [ofBool, CharTwo.add_self_eq_zero, wordOf_zero, Run.Sound.incWord (widths := widths),
-          parts]
-    · rw [ite_eq_right (fun eq => e (ofNat_reg_inj eq)), read]
-      simp [e]
 
 /-- The record history changes only the RAM read word of a lane. -/
 private theorem laneBase_nextPc {T : ℕ} (records : List StraddleRecord)
@@ -703,13 +559,21 @@ private theorem stepAtM (base : BaseIdentities inst sheets) (records : StraddleI
   cases boolBits_eq_of_embed (b₁ := B) ei
   obtain ⟨_, _, es, checked⟩ := records
   cases boolBits_eq_of_embed (b₁ := B) es
-  have reads := registerReads hot selected
+  have reads := Constraints.Run.Epoch1.registerReads_of_fetch hot selected
   have zero (t : Fin (2 ^ shape.logT)) (i : Fin 64) :
       Tables.regVal widths (boolTable B) pub 0 i t = 0 := by
     rw [regVal_eq_regAt]
-    exact zeroRegister ordinary hot selected lanes i t.val t.isLt.le
-  have history := registerHistory (records := rs) reads zero
-    (fun t => (fetchedAt inst sheets base t).choose_spec.2.2) j.val j.isLt.le
+    refine Constraints.Run.Epoch1.regAt_zero_of_discard hot selected
+      (Constraints.Run.laneBase rs B widths pub) (fun _ => rfl) lanes
+      (fun lower pos lane dest store => ?_) i t.val t.isLt.le
+    cases hz : cfg.zicclsm with
+    | true => exact rdWriteValue_eq_zero_of_lowered ⟨hz, ordinary⟩ lower pos lane dest store
+    | false => exact discardAligned ⟨hz, ordinary⟩ lower pos lane dest store
+  have history (r : Fin 32) (hr : r ≠ 0) : σ.read (BitVec.ofNat 5 r.val) =
+      wordOf (fun i => regAt widths (boolTable B) pub r i j.val) :=
+    (congrFun (Constraints.Run.Epoch1.stateAt_read (rows := []) rs j.val) _).trans
+      (Constraints.Run.Epoch1.extracted_read reads zero
+        (fun t => (fetchedAt inst sheets base t).choose_spec.2.2) j.val j.isLt.le r hr)
   obtain ⟨i, hf, lower, store⟩ := fetchedAt inst sheets base j
   rw [← extractedPc inst sheets base _ j.isLt.le] at hf lower
   unfold cycleFamily extractedTrace Constraints.Run.extract traceBits at family
