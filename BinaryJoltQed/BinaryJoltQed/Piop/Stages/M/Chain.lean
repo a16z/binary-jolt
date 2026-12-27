@@ -1,0 +1,184 @@
+import BinaryJoltQed.Piop.Stages.M.Front.Cert
+import BinaryJoltQed.Piop.Stages.M.Bridge.HostedSeam
+import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Reserved
+
+/-!
+# The middle of the reserved RV64IM verifier
+
+With reserved M ranks the verifier runs the integer front, then the hosted `spartan.outer`,
+M registration, `router.slots` in prefix mode, `router.cycles` and the M checks after it, then
+the tail (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:151-160` for the front,
+lines 217-219 for registration after the outer stage). This file states the two seams that meet
+the front and the M checks, and composes the middle stage.
+
+**The front's output claims pass beside the outer stage.** Registration reads only the front's
+native endpoints (`stream.rs:327-338`, `register_integer`); the advice claims built from the
+front's leaves (`front::advice_claims`, line 336) go to `reduce.cycles` in the tail
+(`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). So the hosted stage's input claims
+do not give back the front's output claims: a false advice claim of the front survives
+`spartan.outer` and the bridge, and only `reduce.cycles` tests it. The hosted stage therefore
+carries the front's output claims in its claims `Rest` (`Rv64imContext.frontCarry`), and the tail
+must give them back.
+
+**The trace facts pass beside the whole middle.** The M checks need, for completeness, facts of
+an honest trace that no stage tests: the pointer identities, one-hot pointer digits and the
+coverage identity at every cycle (`M.ReservedTraceFacts`). They ride in the same carried claims.
+
+**The router's claims pass into the M checks.** The M checks after `router.cycles` read the
+cycle point $r_3$, the gather's output and the `Advice(r₃)` cell; they keep the output claims of
+`router.cycles` in their own carried claims, so the M checks' input claims give back those of
+`router.cycles`, and the hosted claims that the M checks do not read pass beside them
+(`Stage.seqCarry`).
+
+## Main definitions
+
+* `M.ReservedTraceFacts`: the facts of an honest trace that the M checks need.
+* `M.AdviceCellTrue`: the `Advice(r₃)` output claim of `router.cycles` is the advice selector's
+  extension.
+* `Rv64imContext.frontCarry`: the front's output claims and the trace facts.
+* `Rv64imContext.FrontReadiesOuter`: the front's output claims give the hosted stage's input claims.
+* `Rv64imContext.reservedMiddle`: the hosted `spartan.outer`, the bridge and the M checks.
+
+## Main statements
+
+* `Rv64imContext.reservedMiddle_cert`: the middle is certified under `M.AdviceCellTrue`.
+* `Rv64imContext.reservedMiddle_errBound`: its error is the hosted stage's, the bridge's and the
+  M checks'.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive
+open BinaryJoltQed.Protocol
+open BinaryJoltQed.Verifier.Transcript (F128)
+open Integer (multilinearAt)
+open Integer.Bridge (BridgeView PointerCertificateView PointerIdentities liveCountTable)
+open scoped ENNReal
+
+namespace M
+
+variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertificateView view)
+
+/-- **The facts of an honest trace that the M checks need**: the pointer identities hold, the
+pointer digits of the live records are one-hot with zero padding, and at every cycle the live
+count plus the other families' count is the advice selector. No stage tests them; they make the
+M checks' input claims true (`M.bridgeRecordView_coveragePre`). Rust checks the coverage identity
+at $r_3$ (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280`, `check_coverage`)
+and draws the pointer certificate from these digits (lines 159-170, `prepare`).
+`Integer.Bridge.pointerIdentities_holds` proves the identities from the trace outside this
+layer. -/
+structure ReservedTraceFacts (d : O.Data) : Prop where
+  /-- The pointer certificate identities. -/
+  identities : PointerIdentities view certificate d
+  /-- The live pointer digits are one-hot, with zero padding. -/
+  hot : view.pointer.OneHot view.live d
+  /-- The coverage identity at every cycle. -/
+  coverage : ∀ cycle, liveCountTable view d cycle + view.otherCountTable d cycle =
+    view.adviceTable d cycle
+
+/-- The native output claims of `router.cycles` for RV64IM. -/
+abbrev CyclesNativeOut : Type :=
+  CycleRoutersOutput view.admitted.logT
+    (rv64imCycleRouters view.admitted view.bytecode view.trace).Cell
+
+/-- The output claims of `router.cycles` for RV64IM: the native claims and the gather's. -/
+abbrev CyclesOut : Type := CyclesNativeOut view × (bridgeCycleSources view).gather.Out
+
+/-- **The `Advice(r₃)` claim of `router.cycles` is the advice selector's extension**: on the
+output claims of `router.cycles`, the native cell `advice z` is the advice selector
+`view.adviceTable` at the cycle point $r_3$. This is unproved here. The native batch sends the
+cell as the fetched `ADVICE` row indicator (`rv64imAdviceTable`), the table that
+`BridgeView.adviceTable` fetches; Rust reads the one wire value for both
+(`crates/binary-jolt-verifier/src/claims/router_cycle.rs:72-76`). -/
+def AdviceCellTrue (advice : CyclesNativeOut view → F128) : Prop :=
+  ∀ z d, (rv64imCyclesConcreteStage view).Post z d →
+    advice z.1 = multilinearAt z.2.r₃ (view.adviceTable d)
+
+end M
+
+namespace Rv64imContext
+
+variable (ctx : Rv64imContext) (view : BridgeView ctx.front.extended)
+  (certificate : PointerCertificateView view)
+
+/-- The output claims of the integer front: the carried claims beside the leaf split. -/
+abbrev FrontOut : Type := ctx.front.Stage × ctx.front.Split
+
+/-- **The claims that the hosted stage carries for the front**: the front's output claims, which
+`reduce.cycles` tests in the tail, and the trace facts. -/
+def frontCarry (y : ctx.FrontOut) (e : ctx.front.extended.Data) : Prop :=
+  ctx.bitzFrontOStage.Post y e ∧ M.ReservedTraceFacts view certificate e
+
+variable {n : ℕ} (routes : Routes.Context)
+  (steps : Fin n → DrawStep ctx.front.extended ctx.FrontOut)
+  (endpointsOf : ctx.FrontOut → Fin view.registration.endpointCount → F128)
+
+/-- **The front's output claims give the hosted stage's input claims**: every hosted step's
+claim before its draw (the comparisons pass, the decoder pieces and the auxiliary claims are
+true), the lane residual vanishes at the RV64IM rows and routes, the bridge's claims hold at the
+front's endpoint values `endpointsOf y`, and the trace facts hold. This is unproved here: the
+steps are a parameter, and the front's normalized claims are the decoder pieces, the auxiliary
+claims and the native endpoints that Rust passes on
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:217-219`, and lines 327-338 in
+`register_integer`). Completeness alone uses it. -/
+def FrontReadiesOuter : Prop :=
+  ∀ y e, ctx.bitzFrontOStage.Post y e →
+    (∀ i, (steps i).Before y e) ∧
+      OuterResidualVanishes (view.trace e) view.bytecode.pub (rv64imRouteTensors routes) ∧
+      M.BridgeCarry view (endpointsOf y) e ∧ M.ReservedTraceFacts view certificate e
+
+variable (advice : M.CyclesNativeOut view → F128)
+
+/-- The record view of the M checks on the bridge, at the RV64IM cycle gather. -/
+abbrev reservedRecordView :=
+  M.bridgeRecordView view certificate (M.bridgeCycleSources view) advice
+
+/-- **The middle of the reserved RV64IM verifier**: the hosted `spartan.outer` carrying the
+front's claims, then the bridge, then the M checks after `router.cycles` on the router's output.
+The M checks carry the output claims of `router.cycles`, and the hosted claims that the bridge
+leaves pass beside them.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:217-219` -/
+def reservedMiddle :=
+  (M.hostedOuterThenBridge view routes steps endpointsOf (ctx.frontCarry view certificate)).seqCarry
+    (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
+      (M.rv64imCyclesConcreteStage view).Post) Prod.snd
+    fun y e => M.hostedBridgeKept view steps endpointsOf (ctx.frontCarry view certificate) y.1 e
+
+/-- The carried front claims and trace facts in the hosted claims that the bridge leaves. -/
+theorem frontCarry_of_kept {y : M.HostedOuterOutput view steps} {e : ctx.front.extended.Data}
+    (kept : M.hostedBridgeKept view steps endpointsOf (ctx.frontCarry view certificate) y e) :
+    ctx.frontCarry view certificate y.2.1.1 e :=
+  kept.2.2.2.2
+
+/-- **The middle is certified** under `M.AdviceCellTrue`. The output claims of `router.cycles`,
+the carried trace facts and the advice cell give the M checks' input claims
+(`M.bridgeRecordView_coveragePre`); the M checks' input claims carry the router's output claims
+back. -/
+theorem reservedMiddle_cert (adviceTrue : M.AdviceCellTrue view advice) :
+    (ctx.reservedMiddle view certificate routes steps endpointsOf advice).Cert := by
+  refine (M.hostedOuterThenBridge_cert view routes steps endpointsOf _).seqCarry
+    (M.RecordView.postCyclesMStage_cert _ _) (fun y e post => ⟨?_, post.1⟩)
+    fun y e pre kept => ⟨kept, pre.1.1⟩
+  have facts := (ctx.frontCarry_of_kept view certificate steps endpointsOf post.1).2
+  exact M.bridgeRecordView_coveragePre _ view certificate _ advice _ y.2 e post.2
+    ⟨post.2, adviceTrue y.2 e post.2⟩ facts.identities facts.hot facts.coverage
+
+/-- **The error of the middle**: the hosted `spartan.outer`'s, the bridge's (registration,
+prefix `router.slots`, `router.cycles`) and the M checks' $(m + 2 + [r > 0])/|F|$. -/
+theorem reservedMiddle_errBound :
+    (ctx.reservedMiddle view certificate routes steps endpointsOf advice).errBound =
+      (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes) steps
+          (M.hostedBridgeRest view endpointsOf (ctx.frontCarry view certificate))).errBound +
+        (M.registerThenCycles view routes (M.bridgeTrueValues view routes)).errBound +
+        ((view.logRecords + 2 +
+          if (M.bridgeCycleSources view).readCount = 0 then 0 else 1 : ℕ) : ℝ≥0∞) /
+          Fintype.card F128 := by
+  change _ + _ + (M.postCyclesMStage (ctx.reservedRecordView view certificate advice) _).errBound =
+    _
+  rw [M.bridgeRecordView_errBound]
+
+end Rv64imContext
+
+end BinaryJoltQed.Piop.Stages
