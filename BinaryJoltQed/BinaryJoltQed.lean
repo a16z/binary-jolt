@@ -2376,6 +2376,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Bytecode
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.ColumnFolds
+import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Halt
 import BinaryJoltQed.Piop.Stages.Zicclsm.Cycles
 import BinaryJoltQed.Piop.Stages.Zicclsm.CyclesCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Encoding

@@ -37,7 +37,7 @@ line 1122; `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:177-210`).
 ## Main definitions
 
 * `ZicclsmCommittedChecks`, `ZicclsmAdmitted.committedMeta`: the admission checks of a committed
-  mask-2 program that public admission does not record, and its committed metadata.
+  mask-2 program at the layout's exponents, and its committed metadata.
 * `StaticEncodesZicclsm`: the static table is the honest key of the mask-2 rows.
 * `ZicclsmCommittedBytecode.InputHolds`, `ZicclsmCommittedBytecode.SumHolds`: the claims.
 * `foldsFromColumnsZicclsm`: the folds from the sent columns.
@@ -69,11 +69,12 @@ open scoped ENNReal
 
 /-! ## The committed metadata -/
 
-/-- **The admission checks of a committed mask-2 program** that `ZicclsmAdmitted` does not
-record: the final PC passes `check_final_pc`, which gives the final row `f` from the metadata
-alone, and the image region ends inside RAM. Rust runs both checks on the key's metadata
+/-- **The admission checks of a committed mask-2 program** at the layout's exponents: the final
+PC passes `check_final_pc`, which gives the final row `f` from the metadata alone, and the image
+region ends inside RAM. Rust runs both checks on the key's metadata
 (`crates/binary-jolt-verifier/src/statement.rs::check_final_pc`, lines 553-585, and the
-`ImageOutsideRam` rejection at line 115). -/
+`ImageOutsideRam` rejection at line 115); `ZicclsmAdmitted.committedChecks` gives them from the
+admitted instance. -/
 structure ZicclsmCommittedChecks (adm : ZicclsmAdmitted) : Prop where
   /-- The final PC is 4-aligned, at or above `pc_base`, and its row lies below `2^b`. -/
   finalChecked : Verifier.FinalPcChecked adm.statement.program.pcBase adm.layout.logKBytecode
@@ -82,10 +83,20 @@ structure ZicclsmCommittedChecks (adm : ZicclsmAdmitted) : Prop where
   imageInRam : adm.statement.program.imageStart + 2 ^ adm.statement.program.logImageWords ≤
     2 ^ adm.layout.logKRam
 
+/-- **Mask-2 admission runs both committed checks**: the admitted final-PC and image checks
+(`ZicclsmAdmitted.finalChecked`, `ZicclsmAdmitted.imageInRam`), read at the layout's exponents,
+which are the program's `log_K_bytecode` and the header's `log_K_ram`. -/
+theorem ZicclsmAdmitted.committedChecks (adm : ZicclsmAdmitted) : ZicclsmCommittedChecks adm where
+  finalChecked := by
+    rw [adm.logKBytecode_eq]
+    exact adm.finalChecked
+  imageInRam := by
+    rw [adm.logKRam_eq]
+    exact adm.imageInRam
+
 /-- **The committed metadata of a mask-2 program**: the fields the committed stages read, from
 the statement, the header and the trusted program, with the mask-2 widths. -/
-def ZicclsmAdmitted.committedMeta (adm : ZicclsmAdmitted) (chk : ZicclsmCommittedChecks adm) :
-    CommittedMeta where
+def ZicclsmAdmitted.committedMeta (adm : ZicclsmAdmitted) : CommittedMeta where
   logT := adm.layout.logT
   widths := adm.widths
   lowestAddress := adm.lowestAddress
@@ -95,15 +106,15 @@ def ZicclsmAdmitted.committedMeta (adm : ZicclsmAdmitted) (chk : ZicclsmCommitte
   imageStart := adm.statement.program.imageStart
   logImageWords := adm.statement.program.logImageWords
   imageGeTwo := two_le_logImageWords adm.statement.program
-  imageInRam := chk.imageInRam
-  finalChecked := chk.finalChecked
+  imageInRam := adm.committedChecks.imageInRam
+  finalChecked := adm.committedChecks.finalChecked
   panic := adm.statement.panic
   io := adm.io
   inputs := adm.statement.inputs
   outputs := adm.statement.outputs
   protectedWords := adm.protectedWords
 
-variable (adm : ZicclsmAdmitted) (chk : ZicclsmCommittedChecks adm)
+variable (adm : ZicclsmAdmitted)
 
 /-- **The static table is the honest key of the mask-2 rows.** Row `k` of the bytecode face is
 the packed mask-2 sheet row `k` (`Configured.packedSheet` at `zicclsmConfiguration`), and column
@@ -112,7 +123,7 @@ the packed mask-2 sheet row `k` (`Configured.packedSheet` at `zicclsmConfigurati
 configuration's codec encodes (`crates/binary-jolt-prover/src/key.rs:464-484`,
 `fill_static_rows`; `crates/binary-jolt-arith/src/codec.rs::Codec::for_configuration`). -/
 structure StaticEncodesZicclsm {O : OracleBundle}
-    (staticOf : O.Data → StaticTable (adm.committedMeta chk).shape) : Prop where
+    (staticOf : O.Data → StaticTable adm.committedMeta.shape) : Prop where
   /-- The bytecode face is the packed mask-2 sheet of the admitted rows. -/
   bytecode : ∀ d k c, (staticOf d).bytecode k c =
     Configured.packedSheet zicclsmConfiguration adm.lowestAddress.toBitVec adm.pub k c
@@ -128,18 +139,18 @@ namespace ZicclsmCommittedBytecode
 
 open ZicclsmBytecode (group row readTable claimed)
 
-variable {adm} {chk}
+variable {adm}
 
 /-- **The halt table of the static rows**: `H(T_k)` on bytecode row `k`, the membership table of
 a committed program. -/
-def haltRow (tbl : StaticTable (adm.committedMeta chk).shape)
+def haltRow (tbl : StaticTable adm.committedMeta.shape)
     (k : Fin (2 ^ adm.layout.logKBytecode)) : F128 :=
   committedHaltTerm adm.statement.panic fun c => ofBool (tbl.bytecode k c)
 
 /-- **The witness table of each term**: the weighted bytecode table of its group, and the halt
 table for the membership term. -/
 def table (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
-    (tbl : StaticTable (adm.committedMeta chk).shape) (t : ZicclsmBytecodeTerm adm) :
+    (tbl : StaticTable adm.committedMeta.shape) (t : ZicclsmBytecodeTerm adm) :
     Fin (2 ^ adm.layout.logKBytecode) → F128 :=
   match group t with
   | some e => readTable x bits e
@@ -147,25 +158,25 @@ def table (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
 
 /-- **The true value of term `t`**, `∑_k ρ_t(k) A_t(k)`; for `κ` it is `H(T_f)`. -/
 def trueValue (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
-    (tbl : StaticTable (adm.committedMeta chk).shape) (t : ZicclsmBytecodeTerm adm) : F128 :=
+    (tbl : StaticTable adm.committedMeta.shape) (t : ZicclsmBytecodeTerm adm) : F128 :=
   ∑ k, row x t k * table x bits tbl t k
 
 /-- **The input claims hold** for the witness `bits` and the static table `tbl`: every term's
 claimed value is its true value. The claims other than `κ` are those of the public mask-2 stage;
 the claim of `κ` is `H(T_f) = 1`. -/
 def InputHolds (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
-    (tbl : StaticTable (adm.committedMeta chk).shape) : Prop :=
+    (tbl : StaticTable adm.committedMeta.shape) : Prop :=
   ∀ t, claimed x t = trueValue x bits tbl t
 
 /-- **The polynomial of the batch**, `g = ∑_t γ_t ρ̃_t Ã_t` with the halt table for `κ`. -/
 def summand (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
-    (bits : adm.layout.BitTable) (tbl : StaticTable (adm.committedMeta chk).shape) :
+    (bits : adm.layout.BitTable) (tbl : StaticTable adm.committedMeta.shape) :
     MvPolynomial (Fin adm.layout.logKBytecode) F128 :=
   ∑ t, C (γ t) * onePartProd [row x t, table x bits tbl t]
 
 /-- **The claim after the draw**: the combined claim is the sum of `g` over the rows. -/
 def SumHolds (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
-    (bits : adm.layout.BitTable) (tbl : StaticTable (adm.committedMeta chk).shape) : Prop :=
+    (bits : adm.layout.BitTable) (tbl : StaticTable adm.committedMeta.shape) : Prop :=
   ZicclsmBytecode.inputClaim x γ = Hosted.cubeSum (summand x γ bits tbl)
 
 /-- **The address claim with given folds** `∑_e h_e R̃_e(a)`. -/
@@ -258,14 +269,14 @@ structure ZicclsmCommittedOutput where
   /-- The folds `h_e` from the sent columns. -/
   folds : BytecodeGroup → F128
   /-- The face claim of the bytecode face at `a_bc`. -/
-  opening : StaticFaceClaim (adm.committedMeta chk).shape .bytecode
+  opening : StaticFaceClaim adm.committedMeta.shape .bytecode
 
-variable {adm} {chk}
+variable {adm}
 
 /-- **The true output claims of the batch**: `z_bc` is the true address claim at `a_bc` and the
 sent columns are the bytecode face's columns at `a_bc`. -/
 def ZicclsmCommittedBytecode.BatchPost (y : ZicclsmCommittedBatchOut adm)
-    (bits : adm.layout.BitTable) (tbl : StaticTable (adm.committedMeta chk).shape) : Prop :=
+    (bits : adm.layout.BitTable) (tbl : StaticTable adm.committedMeta.shape) : Prop :=
   y.zBc = ZicclsmBytecode.trueAddressClaim y.input y.γ y.aBc bits ∧
     y.columns = staticFaceColumns tbl .bytecode y.aBc
 
@@ -274,15 +285,15 @@ variable {O : OracleBundle}
 /-- **The true output claims of committed mask-2 `memory.bytecode`**: `z_bc` is the address claim
 with the output folds, the face claim holds and the bytecode mirror residuals vanish at `a_bc`. -/
 def ZicclsmCommittedBytecode.Post (bitsOf : O.Data → adm.layout.BitTable)
-    (staticOf : O.Data → StaticTable (adm.committedMeta chk).shape)
-    (y : ZicclsmCommittedOutput adm chk) (d : O.Data) : Prop :=
+    (staticOf : O.Data → StaticTable adm.committedMeta.shape)
+    (y : ZicclsmCommittedOutput adm) (d : O.Data) : Prop :=
   y.zBc = addressClaimWithFolds y.input y.aBc y.folds (bitsOf d) ∧ y.opening.Holds staticOf d ∧
     BytecodeMirrorPending adm.layout y.input.r₃ y.aBc (bitsOf d)
 
 /-! ## The pieces of the stage -/
 
-variable (adm) (chk) (bitsOf : O.Data → adm.layout.BitTable)
-  (staticOf : O.Data → StaticTable (adm.committedMeta chk).shape) {PortIn : Type}
+variable (adm) (bitsOf : O.Data → adm.layout.BitTable)
+  (staticOf : O.Data → StaticTable adm.committedMeta.shape) {PortIn : Type}
 
 /-- **The draw of `γ`**, the 17 native coefficients and, with a declared family, `ĉ`: from the
 input claims to the claim after the draw; the mirror claim and the port claims `PortPre` do not
@@ -320,8 +331,8 @@ def zicclsmCommittedBatch {Out : Type} (mk : ZicclsmCommittedBatchOut adm → Ou
   SentOut := F128 × (Fin 256 → F128)
   points _ r := r
   claim x _ := ZicclsmBytecode.inputClaim x.claims.1 x.value
-  term x a s _ := s.1 + x.value (.inl .kappa) * eqFinalMeta (adm.committedMeta chk) a *
-    committedHaltTerm (adm.committedMeta chk).panic s.2
+  term x a s _ := s.1 + x.value (.inl .kappa) * eqFinalMeta adm.committedMeta a *
+    committedHaltTerm adm.committedMeta.panic s.2
   makeOutput x a _ s _ := mk ⟨x.claims.1, x.value, a, s.1, s.2⟩
   summand x d _ := ZicclsmCommittedBytecode.summand x.claims.1 x.value (bitsOf d) (staticOf d)
   honestSent x a d := (ZicclsmBytecode.trueAddressClaim x.claims.1 x.value a (bitsOf d),
@@ -333,7 +344,7 @@ def zicclsmCommittedBatch {Out : Type} (mk : ZicclsmCommittedBatchOut adm → Ou
 mask-2 stage. -/
 def zicclsmCommittedMirror {Out : Type} (mk : ZicclsmCommittedBatchOut adm → Out)
     (fst : Out → ZicclsmCommittedBatchOut adm) (fst_mk : ∀ y, fst (mk y) = y) :
-    (zicclsmCommittedBatch adm chk bitsOf staticOf (PortIn := PortIn) mk fst).Side
+    (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn) mk fst).Side
       {c // c ∈ bytecodeMirrorChunks adm.layout} where
   poly x d := bytecodeMirrorPoly adm.layout x.claims.1.r₃ (bitsOf d)
   degree_le _ _ := degreeOf_bytecodeMirrorPoly_le adm.layout _ _
@@ -345,7 +356,7 @@ def zicclsmCommittedMirror {Out : Type} (mk : ZicclsmCommittedBatchOut adm → O
 /-- **The output of the draw of `ρ_col`**: the folds from the sent columns and the face claim of
 the sent columns at `ρ_col`. -/
 def zicclsmColumnOutput (y : ZicclsmCommittedBatchOut adm) (ρ : Fin 8 → F128) :
-    ZicclsmCommittedOutput adm chk :=
+    ZicclsmCommittedOutput adm :=
   ⟨y.input, y.γ, y.aBc, y.zBc, foldsFromColumnsZicclsm y.input y.γ y.aBc y.columns,
     staticFaceClaimOf ⟨y.aBc, y.columns⟩ ρ⟩
 
@@ -360,8 +371,8 @@ It checks nothing.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1112-1133),
 which draws `ρ_col` at line 1122 -/
 def zicclsmStaticColDrawStage {E : Type} (EPost : E → O.Data → Prop) :
-    Stage O (ZicclsmCommittedBatchOut adm × E) (ZicclsmCommittedOutput adm chk × E) :=
-  drawMapStage (Fin 8 → F128) (fun y ρ => (zicclsmColumnOutput adm chk y.1 ρ, y.2))
+    Stage O (ZicclsmCommittedBatchOut adm × E) (ZicclsmCommittedOutput adm × E) :=
+  drawMapStage (Fin 8 → F128) (fun y ρ => (zicclsmColumnOutput adm y.1 ρ, y.2))
     (fun y d => (ZicclsmCommittedBytecode.BatchPost y.1 (bitsOf d) (staticOf d) ∧ EPost y.2 d) ∧
       BytecodeMirrorPending adm.layout y.1.input.r₃ y.1.aBc (bitsOf d))
     (fun y d => ZicclsmCommittedBytecode.Post bitsOf staticOf y.1 d ∧ EPost y.2 d)
@@ -374,13 +385,13 @@ construction on the mask-2 rows. The verifier draws the 17 coefficients, runs th
 with its mirror side and draws `ρ_col`; it reports no endpoint values. -/
 def memoryBytecodeZicclsmCommittedPlainStage (Field : OccupiedSlot adm.occupancy → Type) :
     Stage O (ZicclsmBytecodeInput adm × PortIn)
-      (ZicclsmCommittedOutput adm chk × Endpoints Field) :=
-  (zicclsmCommittedDraw adm chk bitsOf staticOf fun _ _ => True).seq
-    (((zicclsmCommittedBatch adm chk bitsOf staticOf
+      (ZicclsmCommittedOutput adm × Endpoints Field) :=
+  (zicclsmCommittedDraw adm bitsOf staticOf fun _ _ => True).seq
+    (((zicclsmCommittedBatch adm bitsOf staticOf
         (fun y => (y, ZicclsmBytecode.noEndpoints)) Prod.fst).stageWithSide
-      (zicclsmCommittedMirror adm chk bitsOf staticOf
+      (zicclsmCommittedMirror adm bitsOf staticOf
         (fun y => (y, ZicclsmBytecode.noEndpoints)) Prod.fst fun _ => rfl)).seq
-      (zicclsmStaticColDrawStage adm chk bitsOf staticOf fun _ _ => True) id) id
+      (zicclsmStaticColDrawStage adm bitsOf staticOf fun _ _ => True) id) id
 
 /-! ## With a straddle family -/
 
@@ -407,7 +418,7 @@ def zicclsmCommittedHostedBatch :
     Batch O (ZicclsmBytecodeState adm PortIn ×
         WithValue (ZicclsmBytecodeState adm PortIn) (PortsDraw adm.occupancy counts))
       (ZicclsmCommittedBatchOut adm × Endpoints G.Field) :=
-  hostExtend (zicclsmCommittedBatch adm chk bitsOf staticOf id id)
+  hostExtend (zicclsmCommittedBatch adm bitsOf staticOf id id)
     (straddlePortGroup (zicclsmPortModel adm G pubOf table))
 
 /-- **Committed `memory.bytecode` under mask 2 with a straddle family**:
@@ -422,12 +433,12 @@ def zicclsmCommittedHostedBatch :
 The output claims are those of `ZicclsmCommittedBytecode.Post` and the endpoint claims. -/
 def memoryBytecodeZicclsmCommittedHostedStage :
     Stage O (ZicclsmBytecodeInput adm × PortIn)
-      (ZicclsmCommittedOutput adm chk × Endpoints G.Field) :=
-  (zicclsmCommittedDraw adm chk bitsOf staticOf (PortGapsVanish adm G pubOf table)).seq
-    ((zicclsmCommittedPortsDraw adm chk bitsOf staticOf G pubOf table).seq
-      (((zicclsmCommittedHostedBatch adm chk bitsOf staticOf G pubOf table).stageWithSide
-          (hostExtendSide (zicclsmCommittedMirror adm chk bitsOf staticOf id id fun _ => rfl))).seq
-        (zicclsmStaticColDrawStage adm chk bitsOf staticOf
+      (ZicclsmCommittedOutput adm × Endpoints G.Field) :=
+  (zicclsmCommittedDraw adm bitsOf staticOf (PortGapsVanish adm G pubOf table)).seq
+    ((zicclsmCommittedPortsDraw adm bitsOf staticOf G pubOf table).seq
+      (((zicclsmCommittedHostedBatch adm bitsOf staticOf G pubOf table).stageWithSide
+          (hostExtendSide (zicclsmCommittedMirror adm bitsOf staticOf id id fun _ => rfl))).seq
+        (zicclsmStaticColDrawStage adm bitsOf staticOf
           (straddlePortGroup (zicclsmPortModel adm G pubOf table)).Post) id)
       fun w => (w.claims, w)) id
 
@@ -435,23 +446,23 @@ def memoryBytecodeZicclsmCommittedHostedStage :
 stage, with one the stage that hosts the port members. -/
 def memoryBytecodeZicclsmCommittedStage :
     Stage O (ZicclsmBytecodeInput adm × PortIn)
-      (ZicclsmCommittedOutput adm chk × Endpoints G.Field) :=
-  if adm.occupancy.any then memoryBytecodeZicclsmCommittedHostedStage adm chk bitsOf staticOf G
+      (ZicclsmCommittedOutput adm × Endpoints G.Field) :=
+  if adm.occupancy.any then memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G
     pubOf table
-  else memoryBytecodeZicclsmCommittedPlainStage adm chk bitsOf staticOf G.Field
+  else memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf G.Field
 
 /-- **With no straddle family the stage is the plain stage**: the draw of the 17 coefficients,
 the committed batch and the draw of `ρ_col`, the committed RV64I construction on the mask-2
 rows. -/
 theorem memoryBytecodeZicclsmCommittedStage_of_any_eq_false (h : adm.occupancy.any = false) :
-    memoryBytecodeZicclsmCommittedStage adm chk bitsOf staticOf G pubOf table =
-      memoryBytecodeZicclsmCommittedPlainStage adm chk bitsOf staticOf G.Field := by
+    memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G pubOf table =
+      memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf G.Field := by
   simp only [memoryBytecodeZicclsmCommittedStage, h, Bool.false_eq_true, ite_false]
 
 /-- **With a straddle family the stage hosts the port members.** -/
 theorem memoryBytecodeZicclsmCommittedStage_of_any (h : adm.occupancy.any = true) :
-    memoryBytecodeZicclsmCommittedStage adm chk bitsOf staticOf G pubOf table =
-      memoryBytecodeZicclsmCommittedHostedStage adm chk bitsOf staticOf G pubOf table := by
+    memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G pubOf table =
+      memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G pubOf table := by
   simp only [memoryBytecodeZicclsmCommittedStage, h, ite_true]
 
 end BinaryJoltQed.Piop.Stages

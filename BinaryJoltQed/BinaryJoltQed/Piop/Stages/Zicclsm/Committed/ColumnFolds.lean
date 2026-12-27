@@ -142,36 +142,34 @@ theorem pub_final : adm.pub.final = adm.header.finalPc.toBitVec := by
   rw [adm.pub_eq]
   rfl
 
-variable {adm} (chk : ZicclsmCommittedChecks adm)
-
 /-- **The final row of the admitted rows is the final row of the metadata**: the final PC
-passed `check_final_pc` (`ZicclsmCommittedChecks.finalChecked`). -/
+passed `check_final_pc` (`ZicclsmAdmitted.finalChecked`). -/
 theorem finalRow_committedMeta :
-    adm.pub.finalRow = some (adm.committedMeta chk).finalRow := by
-  have h := chk.finalChecked
+    adm.pub.finalRow = some adm.committedMeta.finalRow := by
+  have h := adm.committedChecks.finalChecked
   rw [adm.pub_eq]
   unfold Tables.PublicRows.finalRow
   exact dite_eq_left h
 
 /-- **`eq(f, ·)` of the rows is `eq(f, ·)` of the metadata.** -/
 theorem eqFinalAt_committedMeta (a : Fin adm.layout.logKBytecode → F128) :
-    ZicclsmBytecode.eqFinalAt a = eqFinalMeta (adm.committedMeta chk) a := by
-  rw [ZicclsmBytecode.eqFinalAt, finalRow_committedMeta chk]
+    ZicclsmBytecode.eqFinalAt a = eqFinalMeta adm.committedMeta a := by
+  rw [ZicclsmBytecode.eqFinalAt, finalRow_committedMeta adm]
   rfl
 
 end ZicclsmAdmitted
 
 /-! ### The folds from the true columns -/
 
-variable {adm : ZicclsmAdmitted} {chk : ZicclsmCommittedChecks adm}
+variable {adm : ZicclsmAdmitted}
 
 /-- **On the honest key the folds from the true columns are the public mask-2 folds**: when the
 static table encodes the admitted mask-2 rows (`StaticEncodesZicclsm`), the folds that the
 verifier computes from the bytecode face's columns at `a_bc` are `ZicclsmBytecode.fold x γ a_bc`,
 straddle code term included. -/
 theorem foldsFromColumnsZicclsm_eq_fold {O : Interactive.OracleBundle}
-    {staticOf : O.Data → StaticTable (adm.committedMeta chk).shape}
-    (encodes : StaticEncodesZicclsm adm chk staticOf) (x : ZicclsmBytecodeInput adm)
+    {staticOf : O.Data → StaticTable adm.committedMeta.shape}
+    (encodes : StaticEncodesZicclsm adm staticOf) (x : ZicclsmBytecodeInput adm)
     (γ : ZicclsmBytecodeTerm adm → F128) (aBc : Fin adm.layout.logKBytecode → F128)
     (d : O.Data) (e : BytecodeGroup) :
     foldsFromColumnsZicclsm x γ aBc (staticFaceColumns (staticOf d) .bytecode aBc) e =

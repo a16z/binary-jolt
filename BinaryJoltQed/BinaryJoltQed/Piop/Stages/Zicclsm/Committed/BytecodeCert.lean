@@ -51,7 +51,7 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 open scoped ENNReal
 
-variable {adm : ZicclsmAdmitted} {chk : ZicclsmCommittedChecks adm}
+variable {adm : ZicclsmAdmitted}
 
 namespace ZicclsmCommittedBytecode
 
@@ -59,7 +59,7 @@ open ZicclsmBytecode (group row readTable claimed)
 
 /-- **The polynomial of the batch sums over the rows to the combined true values**. -/
 theorem cubeSum_summand (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
-    (bits : adm.layout.BitTable) (tbl : StaticTable (adm.committedMeta chk).shape) :
+    (bits : adm.layout.BitTable) (tbl : StaticTable adm.committedMeta.shape) :
     Hosted.cubeSum (summand x γ bits tbl) = ∑ t, γ t * trueValue x bits tbl t := by
   simp only [summand, Hosted.cubeSum, map_sum, map_mul, MvPolynomial.eval_C]
   rw [Finset.sum_comm]
@@ -81,8 +81,8 @@ private theorem group_eq_none {t : ZicclsmBytecodeTerm adm} :
 /-- The extension of `eq(f, ·)` at `a` is `eq(f, a)`, with `f` the final row of the metadata. -/
 private theorem mleAt_eqFinal (a : Fin adm.layout.logKBytecode → F128) :
     mleAt a (fun k => ZicclsmBytecode.eqFinalAt (adm := adm) (bits k)) =
-      eqFinalMeta (adm.committedMeta chk) a := by
-  rw [← ZicclsmAdmitted.eqFinalAt_committedMeta chk]
+      eqFinalMeta adm.committedMeta a := by
+  rw [← adm.eqFinalAt_committedMeta]
   unfold ZicclsmBytecode.eqFinalAt
   split
   · exact mleAt_eq a _
@@ -90,10 +90,10 @@ private theorem mleAt_eqFinal (a : Fin adm.layout.logKBytecode → F128) :
 
 /-- **The halt table at `a` is the halt term of the face's columns at `a`**: the halt term is
 linear in the columns. -/
-theorem mleAt_haltRow (tbl : StaticTable (adm.committedMeta chk).shape)
+theorem mleAt_haltRow (tbl : StaticTable adm.committedMeta.shape)
     (a : Fin adm.layout.logKBytecode → F128) :
     mleAt a (haltRow tbl) =
-      committedHaltTerm (adm.committedMeta chk).panic (staticFaceColumns tbl .bytecode a) := by
+      committedHaltTerm adm.committedMeta.panic (staticFaceColumns tbl .bytecode a) := by
   unfold haltRow committedHaltTerm
   simp only [mleAt_add, mleAt_sum, mleAt_mul_const]
   rfl
@@ -101,12 +101,12 @@ theorem mleAt_haltRow (tbl : StaticTable (adm.committedMeta chk).shape)
 /-- **Term `t` at the address point, split by group**, with the halt table for `κ`. -/
 private theorem term_split (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
     (a : Fin adm.layout.logKBytecode → F128) (bits : adm.layout.BitTable)
-    (tbl : StaticTable (adm.committedMeta chk).shape) (t : ZicclsmBytecodeTerm adm) :
+    (tbl : StaticTable adm.committedMeta.shape) (t : ZicclsmBytecodeTerm adm) :
     γ t * (mleAt a (row x t) * mleAt a (table x bits tbl t)) =
       (∑ e, if group t = some e then
           γ t * mleAt a (row x t) * mleAt a (readTable x bits e) else 0) +
-      if t = .inl .kappa then γ (.inl .kappa) * eqFinalMeta (adm.committedMeta chk) a *
-        committedHaltTerm (adm.committedMeta chk).panic (staticFaceColumns tbl .bytecode a)
+      if t = .inl .kappa then γ (.inl .kappa) * eqFinalMeta adm.committedMeta a *
+        committedHaltTerm adm.committedMeta.panic (staticFaceColumns tbl .bytecode a)
       else 0 := by
   cases h : group t with
   | some e =>
@@ -116,17 +116,17 @@ private theorem term_split (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeT
   | none =>
     obtain rfl := group_eq_none.mp h
     simp only [h, reduceCtorEq, ite_false, Finset.sum_const_zero, ite_true, zero_add, table, row,
-      Sum.elim_inl, ZicclsmBytecode.nativeRow, mleAt_eqFinal (chk := chk), mleAt_haltRow,
+      Sum.elim_inl, ZicclsmBytecode.nativeRow, mleAt_eqFinal, mleAt_haltRow,
       mul_assoc]
 
 /-- The honest sent values give the member its value at the batch point as its term. -/
 theorem term_honest (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
     (a : Fin adm.layout.logKBytecode → F128) (bits : adm.layout.BitTable)
-    (tbl : StaticTable (adm.committedMeta chk).shape) :
+    (tbl : StaticTable adm.committedMeta.shape) :
     eval a (summand x γ bits tbl) =
       ZicclsmBytecode.trueAddressClaim x γ a bits + γ (.inl .kappa) *
-        eqFinalMeta (adm.committedMeta chk) a *
-        committedHaltTerm (adm.committedMeta chk).panic (staticFaceColumns tbl .bytecode a) := by
+        eqFinalMeta adm.committedMeta a *
+        committedHaltTerm adm.committedMeta.panic (staticFaceColumns tbl .bytecode a) := by
   simp only [summand, map_sum, map_mul, MvPolynomial.eval_C, eval_onePartProd,
     List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
     term_split x γ a bits tbl, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ,
@@ -138,7 +138,7 @@ theorem term_honest (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm
 `1 / |F|`: the gap `∑_t γ_t (c_t − trueValue t)` is affine in `γ`, and `γ = 1_t` shows it is not
 identically zero. -/
 theorem draw_bound (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
-    (tbl : StaticTable (adm.committedMeta chk).shape) (bad : ¬ InputHolds x bits tbl) :
+    (tbl : StaticTable adm.committedMeta.shape) (bad : ¬ InputHolds x bits tbl) :
     Pr{let γ ← $ᵗ (ZicclsmBytecodeTerm adm → F128)}[SumHolds x γ bits tbl] ≤
       (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
   let gap := fun γ : ZicclsmBytecodeTerm adm → F128 =>
@@ -158,14 +158,14 @@ end ZicclsmCommittedBytecode
 
 open ZicclsmCommittedBytecode (cubeSum_summand draw_bound)
 
-variable (adm) (chk) {O : OracleBundle} (bitsOf : O.Data → adm.layout.BitTable)
-  (staticOf : O.Data → StaticTable (adm.committedMeta chk).shape) {PortIn : Type}
+variable (adm) {O : OracleBundle} (bitsOf : O.Data → adm.layout.BitTable)
+  (staticOf : O.Data → StaticTable adm.committedMeta.shape) {PortIn : Type}
 
 /-- **The member of the committed mask-2 batch satisfies `MemberFacts`.** Its output claim fixes
 both sent values, `z_bc` and the columns, so a compensating pair `(z_bc', c')` fails it. -/
 theorem zicclsmCommittedBatch_memberFacts {Out : Type} (mk : ZicclsmCommittedBatchOut adm → Out)
     (fst : Out → ZicclsmCommittedBatchOut adm) (fst_mk : ∀ y, fst (mk y) = y) :
-    (zicclsmCommittedBatch adm chk bitsOf staticOf (PortIn := PortIn) mk fst).MemberFacts :=
+    (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn) mk fst).MemberFacts :=
   .ofHonest _ rfl (fun _ _ => ⟨fun h _ => h, fun h => h ()⟩)
     (fun _ _ _ _ _ _ => by
       simp only [zicclsmCommittedBatch, fst_mk, ZicclsmCommittedBytecode.BatchPost]
@@ -178,7 +178,7 @@ theorem zicclsmCommittedBatch_memberFacts {Out : Type} (mk : ZicclsmCommittedBat
 /-- **The draw of `γ` is certified** with error `1 / |F|`; the mirror claim and the port claims
 do not depend on the draw. -/
 theorem zicclsmCommittedDraw_cert (PortPre : PortIn → O.Data → Prop) :
-    (zicclsmCommittedDraw adm chk bitsOf staticOf PortPre).Cert := by
+    (zicclsmCommittedDraw adm bitsOf staticOf PortPre).Cert := by
   refine drawStage_cert (fun x d γ ⟨⟨h, mirror⟩, port⟩ => ⟨port, ?_, mirror⟩) fun x d bad => ?_
   · rw [ZicclsmCommittedBytecode.SumHolds, cubeSum_summand]
     exact Finset.sum_congr rfl fun t _ => congrArg (γ t * ·) (h t)
@@ -194,7 +194,7 @@ theorem zicclsmCommittedDraw_cert (PortPre : PortIn → O.Data → Prop) :
 that of the face's true columns. -/
 private theorem holds_faceClaim (y : ZicclsmCommittedBatchOut adm) (d : O.Data)
     (ρ : Fin 8 → F128) :
-    (zicclsmColumnOutput adm chk y ρ).opening.Holds staticOf d ↔ ∀ i,
+    (zicclsmColumnOutput adm y ρ).opening.Holds staticOf d ↔ ∀ i,
       halve (n := 7) (ρ 7) y.columns i =
         halve (n := 7) (ρ 7) (staticFaceColumns (staticOf d) .bytecode y.aBc) i := by
   simp only [zicclsmColumnOutput, StaticFaceClaim.Holds, staticFaceClaimOf,
@@ -205,7 +205,7 @@ variable {staticOf}
 
 /-- **With the true columns the output folds are the true folds**, so the address claim with
 them is the true address claim. -/
-theorem addressClaimWithFolds_zicclsmTrueColumns (encodes : StaticEncodesZicclsm adm chk staticOf)
+theorem addressClaimWithFolds_zicclsmTrueColumns (encodes : StaticEncodesZicclsm adm staticOf)
     (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm → F128)
     (a : Fin adm.layout.logKBytecode → F128) (d : O.Data) :
     ZicclsmCommittedBytecode.addressClaimWithFolds x a
@@ -220,16 +220,16 @@ endpoint claims `EPost`. From true batch claims the output claims hold at every 
 false ones: a false mirror claim or endpoint claim is never made true; false columns give a true
 face claim with probability at most `1 / |F|`; with true columns a false `z_bc` is not the address
 claim with the true folds. -/
-theorem zicclsmStaticColDrawStage_cert (encodes : StaticEncodesZicclsm adm chk staticOf)
+theorem zicclsmStaticColDrawStage_cert (encodes : StaticEncodesZicclsm adm staticOf)
     {E : Type} (EPost : E → O.Data → Prop) :
-    (zicclsmStaticColDrawStage adm chk bitsOf staticOf EPost).Cert := by
+    (zicclsmStaticColDrawStage adm bitsOf staticOf EPost).Cert := by
   refine drawMapStage_cert (fun y d ρ ⟨⟨⟨hz, hc⟩, he⟩, mirror⟩ => ⟨⟨?_, ?_, mirror⟩, he⟩)
     fun y d bad => ?_
   · change y.1.zBc = ZicclsmCommittedBytecode.addressClaimWithFolds y.1.input y.1.aBc
       (foldsFromColumnsZicclsm _ _ _ _) _
-    rw [hc, addressClaimWithFolds_zicclsmTrueColumns adm chk bitsOf encodes]
+    rw [hc, addressClaimWithFolds_zicclsmTrueColumns adm bitsOf encodes]
     exact hz
-  · exact (holds_faceClaim adm chk staticOf y.1 d ρ).mpr fun i => by rw [hc]
+  · exact (holds_faceClaim adm staticOf y.1 d ρ).mpr fun i => by rw [hc]
   refine prob_le_of_not_imp
     (A := ZicclsmCommittedBytecode.BatchPost y.1 (bitsOf d) (staticOf d))
     (B := EPost y.2 d ∧ BytecodeMirrorPending adm.layout y.1.input.r₃ y.1.aBc (bitsOf d))
@@ -238,26 +238,26 @@ theorem zicclsmStaticColDrawStage_cert (encodes : StaticEncodesZicclsm adm chk s
   · refine (prEvent_eq_zero_of_forall_not _ _ fun ρ h => npost ⟨?_, hc⟩).trans_le bot_le
     have hz : y.1.zBc = ZicclsmCommittedBytecode.addressClaimWithFolds y.1.input y.1.aBc
         (foldsFromColumnsZicclsm _ _ _ _) _ := h.1.1
-    rwa [hc, addressClaimWithFolds_zicclsmTrueColumns adm chk bitsOf encodes] at hz
+    rwa [hc, addressClaimWithFolds_zicclsmTrueColumns adm bitsOf encodes] at hz
   · have key := prob_halve_eq_le (V := Fin 8 → F128) (n := 7) (fun v => v 7)
       (fun a b t => by simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul])
       (fun v => ⟨fun _ => v, rfl⟩) hc
     exact (prEvent_mono _ _ _ fun ρ h =>
-      (holds_faceClaim adm chk staticOf y.1 d ρ).mp h.1.2.1).trans key
+      (holds_faceClaim adm staticOf y.1 d ρ).mp h.1.2.1).trans key
 
 /-! ## The stage -/
 
 /-- **The plain stage is certified** on the honest key: the draw of `γ`, the committed batch with
 its mirror side, then the draw of `ρ_col`. -/
 theorem memoryBytecodeZicclsmCommittedPlainStage_cert
-    (encodes : StaticEncodesZicclsm adm chk staticOf) (Field : OccupiedSlot adm.occupancy → Type) :
-    (memoryBytecodeZicclsmCommittedPlainStage adm chk bitsOf staticOf (PortIn := PortIn)
+    (encodes : StaticEncodesZicclsm adm staticOf) (Field : OccupiedSlot adm.occupancy → Type) :
+    (memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf (PortIn := PortIn)
       Field).Cert :=
-  Stage.Cert.seq (input := id) (zicclsmCommittedDraw_cert adm chk bitsOf staticOf _)
+  Stage.Cert.seq (input := id) (zicclsmCommittedDraw_cert adm bitsOf staticOf _)
     (Stage.Cert.seq (input := id)
-      ((zicclsmCommittedBatch adm chk bitsOf staticOf _ Prod.fst).stageWithSide_cert
-        (zicclsmCommittedBatch_memberFacts adm chk bitsOf staticOf _ Prod.fst fun _ => rfl) _)
-      (zicclsmStaticColDrawStage_cert adm chk bitsOf encodes _)
+      ((zicclsmCommittedBatch adm bitsOf staticOf _ Prod.fst).stageWithSide_cert
+        (zicclsmCommittedBatch_memberFacts adm bitsOf staticOf _ Prod.fst fun _ => rfl) _)
+      (zicclsmStaticColDrawStage_cert adm bitsOf encodes _)
       fun _ _ => (and_congr_left' (iff_of_eq (and_true _))).symm)
     fun y d => (iff_of_eq (true_and _)).trans (and_congr Iff.rfl
       (bytecodeMirrorPoly_eq_zero_iff adm.layout y.claims.1.r₃ (bitsOf d)).symm)
@@ -271,33 +271,33 @@ variable {counts : DrawCounts} (G : Geometry adm.occupancy counts)
 /-- **The port draw beside the committed address claims is certified** at the error of the port
 draw: the draw passes the address claims on (`drawStage_keeps`). -/
 theorem zicclsmCommittedPortsDraw_cert :
-    (zicclsmCommittedPortsDraw adm chk bitsOf staticOf G pubOf table).Cert :=
+    (zicclsmCommittedPortsDraw adm bitsOf staticOf G pubOf table).Cert :=
   Stage.Cert.besideKept (portsDrawStage_cert _) (drawStage_keeps id) _
 
 /-- **The hosted stage is certified** on the honest key: the draw of `γ`, the port draw, the
 committed batch with the port members and the mirror side, then the draw of `ρ_col` beside the
 endpoint claims. -/
 theorem memoryBytecodeZicclsmCommittedHostedStage_cert
-    (encodes : StaticEncodesZicclsm adm chk staticOf) :
-    (memoryBytecodeZicclsmCommittedHostedStage adm chk bitsOf staticOf G pubOf table).Cert := by
-  have batch : ((zicclsmCommittedHostedBatch adm chk bitsOf staticOf G pubOf table).stageWithSide
-      (hostExtendSide (zicclsmCommittedMirror adm chk bitsOf staticOf id id fun _ => rfl))).Cert :=
+    (encodes : StaticEncodesZicclsm adm staticOf) :
+    (memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G pubOf table).Cert := by
+  have batch : ((zicclsmCommittedHostedBatch adm bitsOf staticOf G pubOf table).stageWithSide
+      (hostExtendSide (zicclsmCommittedMirror adm bitsOf staticOf id id fun _ => rfl))).Cert :=
     hostExtend_stageWithSide_cert
-      (zicclsmCommittedBatch_memberFacts adm chk bitsOf staticOf (PortIn := PortIn) id id
+      (zicclsmCommittedBatch_memberFacts adm bitsOf staticOf (PortIn := PortIn) id id
         fun _ => rfl)
       (straddlePortGroup_memberFacts _) (.inl rfl) _
-  have tail : ((zicclsmCommittedPortsDraw adm chk bitsOf staticOf G pubOf table).seq
-      (((zicclsmCommittedHostedBatch adm chk bitsOf staticOf G pubOf table).stageWithSide
-          (hostExtendSide (zicclsmCommittedMirror adm chk bitsOf staticOf id id fun _ => rfl))).seq
-        (zicclsmStaticColDrawStage adm chk bitsOf staticOf
+  have tail : ((zicclsmCommittedPortsDraw adm bitsOf staticOf G pubOf table).seq
+      (((zicclsmCommittedHostedBatch adm bitsOf staticOf G pubOf table).stageWithSide
+          (hostExtendSide (zicclsmCommittedMirror adm bitsOf staticOf id id fun _ => rfl))).seq
+        (zicclsmStaticColDrawStage adm bitsOf staticOf
           (straddlePortGroup (zicclsmPortModel adm G pubOf table)).Post) id)
       fun w => (w.claims, w)).Cert := by
-    refine Stage.Cert.seq (zicclsmCommittedPortsDraw_cert adm chk bitsOf G pubOf table)
-      (Stage.Cert.seq batch (zicclsmStaticColDrawStage_cert adm chk bitsOf encodes _)
+    refine Stage.Cert.seq (zicclsmCommittedPortsDraw_cert adm bitsOf G pubOf table)
+      (Stage.Cert.seq batch (zicclsmStaticColDrawStage_cert adm bitsOf encodes _)
         fun _ _ => Iff.rfl) fun y d => ?_
     have side : (∀ c, (hostExtendSide
         (G := straddlePortGroup (zicclsmPortModel adm G pubOf table))
-        (zicclsmCommittedMirror adm chk bitsOf staticOf id id fun _ => rfl)).poly
+        (zicclsmCommittedMirror adm bitsOf staticOf id id fun _ => rfl)).poly
           (y.claims, y) d c = 0) ↔
         BytecodeMirrorRestricted adm.layout y.claims.claims.1.r₃ (bitsOf d) :=
       (forall_congr' fun _ => (MvPolynomial.rename_injective _
@@ -305,7 +305,7 @@ theorem memoryBytecodeZicclsmCommittedHostedStage_cert
         (bytecodeMirrorPoly_eq_zero_iff adm.layout _ _)
     exact ⟨fun ⟨members, sum, mirror⟩ => ⟨⟨sum, members⟩, side.2 mirror⟩,
       fun ⟨⟨sum, members⟩, mirror⟩ => ⟨members, sum, side.1 mirror⟩⟩
-  exact Stage.Cert.seq (zicclsmCommittedDraw_cert adm chk bitsOf staticOf _) tail
+  exact Stage.Cert.seq (zicclsmCommittedDraw_cert adm bitsOf staticOf _) tail
     fun _ _ => Iff.rfl
 
 /-- **Committed `memory.bytecode` for `RV64I_Zicclsm` is certified** on the honest key: with no
@@ -313,12 +313,12 @@ straddle family it is the plain stage, and with one the hosted stage. From false
 accepting run ends with true output claims only through a bad draw of `γ`, a bad port draw, a bad
 challenge of the batch or a bad `ρ_col`. -/
 theorem memoryBytecodeZicclsmCommittedStage_cert
-    (encodes : StaticEncodesZicclsm adm chk staticOf) :
-    (memoryBytecodeZicclsmCommittedStage adm chk bitsOf staticOf G pubOf table).Cert := by
+    (encodes : StaticEncodesZicclsm adm staticOf) :
+    (memoryBytecodeZicclsmCommittedStage adm bitsOf staticOf G pubOf table).Cert := by
   unfold memoryBytecodeZicclsmCommittedStage
   split
-  · exact memoryBytecodeZicclsmCommittedHostedStage_cert adm chk bitsOf G pubOf table encodes
-  · exact memoryBytecodeZicclsmCommittedPlainStage_cert adm chk bitsOf encodes G.Field
+  · exact memoryBytecodeZicclsmCommittedHostedStage_cert adm bitsOf G pubOf table encodes
+  · exact memoryBytecodeZicclsmCommittedPlainStage_cert adm bitsOf encodes G.Field
 
 /-! ## The errors -/
 
@@ -329,12 +329,12 @@ variable (staticOf)
 `ρ_col`. -/
 theorem memoryBytecodeZicclsmCommittedPlainStage_errBound
     (Field : OccupiedSlot adm.occupancy → Type) :
-    (memoryBytecodeZicclsmCommittedPlainStage adm chk bitsOf staticOf (PortIn := PortIn)
+    (memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf (PortIn := PortIn)
       Field).errBound = (2 * adm.layout.logKBytecode + 3 : ℝ≥0∞) / Fintype.card F128 := by
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  have degree (j) : (zicclsmCommittedBatch adm chk bitsOf staticOf (PortIn := PortIn)
+  have degree (j) : (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn)
       (fun y => (y, ZicclsmBytecode.noEndpoints (Field := Field))) Prod.fst).degree j = 2 := rfl
-  have rounds : (zicclsmCommittedBatch adm chk bitsOf staticOf (PortIn := PortIn)
+  have rounds : (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn)
       (fun y => (y, ZicclsmBytecode.noEndpoints (Field := Field))) Prod.fst).rounds =
       adm.layout.logKBytecode := rfl
   simp only [memoryBytecodeZicclsmCommittedPlainStage, zicclsmCommittedDraw,
@@ -351,7 +351,7 @@ theorem memoryBytecodeZicclsmCommittedPlainStage_errBound_eq
     (bitsOf₀ : O.Data → BitTable admitted)
     (staticOf₀ : O.Data → StaticTable admitted.committedMeta.shape)
     (h : admitted.logKBytecode = adm.layout.logKBytecode) :
-    (memoryBytecodeZicclsmCommittedPlainStage adm chk bitsOf staticOf (PortIn := PortIn)
+    (memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf (PortIn := PortIn)
       Field).errBound = (memoryBytecodeCommittedStage admitted bitsOf₀ staticOf₀).errBound := by
   rw [memoryBytecodeZicclsmCommittedPlainStage_errBound, memoryBytecodeCommittedStage_errBound, h]
 
@@ -362,17 +362,17 @@ batch with the port members (`hostExtend_straddlePortGroup_errBound_le` under
 `Geometry.degreeBounds`) and `1 / |F|` for the draw of `ρ_col`. -/
 theorem memoryBytecodeZicclsmCommittedHostedStage_errBound_le {d e : ℕ}
     (hd : ∀ s, (G.shape s).d ≤ d) (he : ∀ s, (G.shape s).rest + 1 ≤ e) :
-    (memoryBytecodeZicclsmCommittedHostedStage adm chk bitsOf staticOf G pubOf table).errBound ≤
+    (memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G pubOf table).errBound ≤
       ((adm.occupancy.M + 4 + 2 * max adm.layout.logKBytecode (adm.occupancy.M + 1) +
         adm.occupancy.M * (d + e) : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
   have deg : (zicclsmPortModel adm G pubOf table).DegreeBounds d e :=
     Geometry.degreeBounds _ _ _ hd he
   have batch := hostExtend_straddlePortGroup_errBound_le (zicclsmPortModel adm G pubOf table)
-    (zicclsmCommittedBatch adm chk bitsOf staticOf (PortIn := PortIn) id id) (fun _ => le_rfl) deg
-  rw [show (zicclsmCommittedBatch adm chk bitsOf staticOf (PortIn := PortIn) id id).rounds =
+    (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn) id id) (fun _ => le_rfl) deg
+  rw [show (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn) id id).rounds =
     adm.layout.logKBytecode from rfl] at batch
   change (Fintype.card F128 : ℝ≥0∞)⁻¹ + (((adm.occupancy.M + 1 : ℕ) : ℝ≥0∞) /
-    Fintype.card F128 + ((zicclsmCommittedHostedBatch adm chk bitsOf staticOf G pubOf
+    Fintype.card F128 + ((zicclsmCommittedHostedBatch adm bitsOf staticOf G pubOf
       table).errBound + (Fintype.card F128 : ℝ≥0∞)⁻¹)) ≤ _
   refine (add_le_add le_rfl (add_le_add le_rfl (add_le_add batch le_rfl))).trans (le_of_eq ?_)
   simp only [div_eq_mul_inv]
