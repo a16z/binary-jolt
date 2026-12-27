@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.BaseWords
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CarryReads
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FrontClaims
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Halting
 
@@ -25,9 +26,11 @@ records leave room for their successor. The front does not check the base words;
 with the port member `PortBounds`. Since the front chain is certified, its true input claims give
 some true output claims (`Stage.Cert.exists_post`), the seam turns them into the tail's input
 claims, and the `PortBounds` gap among those gives the bound (`zicclsmBaseWords_of_frontPre`).
-That step needs the census tiles, one-hot digits from the `OneHot` members
-(`ZicclsmOneHotMembersRead`, unproved) and the bounds carries reading the committed top cells
-(`BoundsCarriesReadTopCells`). The protection
+The stage is stated at the tiles that the verifier computes from the census
+(`zicclsmCensusTile`). The step needs one-hot digits from the `OneHot` members
+(`ZicclsmOneHotMembersRead`, unproved) and the bounds carries reading the committed top cells,
+which follows from the carry reads of the chunk weights (`ZicclsmBoundsCarryReads`,
+`boundsCarriesReadTopCells_of_carryReads`). The protection
 claims need no unprotected word: at each cycle the key link leaves a RAM word with no record
 increment (`ZicclsmAdmitted.exists_increment_eq_zero`). The one-hot digits of `ZicclsmPre` are
 not needed: the reconstruction reads only decoded values, and the front's fit of the record
@@ -72,7 +75,6 @@ variable {O : OracleBundle} (adm : ZicclsmAdmitted)
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (base : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (tile : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
   (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
     Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ adm.layout.logKRam) → F128) (r₀ : PortIn)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
@@ -104,7 +106,7 @@ local notation "claimsZ" =>
     order
 
 /-- The public data of the port members, with fixed tiles and pushed-weight tables. -/
-local notation "pubZ" => zicclsmFixedPublics base tile pushW
+local notation "pubZ" => zicclsmFixedPublics base (zicclsmCensusTile adm) pushW
 
 /-- The mask-2 tail of `rv64iZicclsmStage`. -/
 local notation "tailZ" => zicclsmTailStage adm view.toSizedTable mirror G claimsZ bitsOf
@@ -113,7 +115,7 @@ local notation "tailZ" => zicclsmTailStage adm view.toSizedTable mirror G claims
 
 /-- The `RV64I_Zicclsm` PIOP at the parameters of this section. -/
 local notation "stageZ" => rv64iZicclsmStage adm (pZ) view bitsOf mirror H G plan K ν
-  base tile pushW r₀ order oracle tailOf
+  base (zicclsmCensusTile adm) pushW r₀ order oracle tailOf
 
 /-- **The tail's `PortBounds` member bounds the base words at every true front input.** Let the
 front chain feed the tail (`FrontFeedsTail`), let the claimed halt hold, and let the input claims
@@ -124,13 +126,14 @@ family, those claims state the gaps of the port members other than `PortAccess` 
 at every port point, `PortBounds` among them. With the tiles that the verifier computes from the
 census (`zicclsmCensusTile`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::selects`), one-hot
-digits from the `OneHot` members (`ZicclsmOneHotMembersRead`) and the bounds carries reading the
-top cells (`BoundsCarriesReadTopCells`), the successor of every live record's base word is a RAM
+digits from the `OneHot` members (`ZicclsmOneHotMembersRead`) and the carry reads of the chunk
+weights (`ZicclsmBoundsCarryReads`), which make the bounds carries read the top cells
+(`boundsCarriesReadTopCells_of_carryReads`), the successor of every live record's base word is a RAM
 word (`ZicclsmAdmitted.straddleBase_succ_lt_of_routerGaps`). -/
-theorem zicclsmBaseWords_of_frontPre (htile : tile = zicclsmCensusTile adm)
+theorem zicclsmBaseWords_of_frontPre
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm)
     (oneHot : ZicclsmOneHotMembersRead adm (pubZ) G (drawnZ) view.toSizedTable)
-    (carries : ∀ q d, BoundsCarriesReadTopCells adm G (tableZ q) view.toSizedTable d)
+    (carries : ZicclsmBoundsCarryReads adm view.toSizedTable G K ν)
     (halts : zicclsmHalts adm) {x : SpartanOuterInput} {d : O.Data} (pre : (frontZ).Pre x d)
     (family : Family) (m : ℕ) (hm : adm.occupancy.records family = some m)
     (g : ℕ) (hg : g < (adm.census family).live) :
@@ -140,12 +143,11 @@ theorem zicclsmBaseWords_of_frontPre (htile : tile = zicclsmCensusTile adm)
   obtain ⟨y, post⟩ := (frontChainZicclsm_cert_cells (p := pZ) (view := view.toSizedTable)
     (bitsOf := bitsOf)).exists_post pre
   have claims := ZicclsmTailInputHolds.ports ((seam y d).mp ⟨post, halts⟩) hany default
-  subst htile
   refine adm.straddleBase_succ_lt_of_routerGaps (oneHot _ _ _ claims) (fun m ha hw => ?_)
     (straddleBoundsRead_of_tiles
       (portTilesLive_fixedPublics (admitted := adm.memoryView) adm base pushW
         (tailOf y).ports default)
-      (carries default d)) family m hm g hg
+      (boundsCarriesReadTopCells_of_carryReads carries default d)) family m hm g hg
   have gap := claims m ha hw
   rw [zicclsmPortDrawnTables_C] at gap
   exact (G.gapDrawn_ofTable (tableZ) default m _ d).symm.trans gap
@@ -166,15 +168,15 @@ each is still one:
 * `writes`: the front's port tables are the decoded store increments
   (`ZicclsmPortWritesDecoded`); the tail checks the port writes only through the `PortWrite`
   member at the drawn points, not at every word, bit and cycle;
-* `htile`: the tile of each family is the indicator of its live records, as the verifier computes
-  it from the census
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::selects`); the
-  composition leaves the tiles a parameter;
 * `oneHot`: the `OneHot` members make the digits one-hot (`ZicclsmOneHotMembersRead`), a step
   that is not proved;
-* `carries`: the bounds carries read the committed top cells (`BoundsCarriesReadTopCells`), a
-  fact about the geometry `G` and the chunk reads `K`, `ν`, which the composition leaves as
-  parameters.
+* `carries`: the bounds carries are the top-value reads of the base digits, as weights of their
+  committed chunks (`ZicclsmBoundsCarryReads`), a fact about the geometry `G` and the chunk reads
+  `K`, `ν`, which the composition leaves as parameters; it no longer refers to the port points
+  or the committed data.
+
+The tiles are those the verifier computes from the census (`zicclsmCensusTile`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::selects`).
 
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
@@ -182,20 +184,19 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
     (agrees : LayoutTableAgrees view.toSizedTable bitsOf)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm)
     (writes : ZicclsmPortWritesDecoded (pZ) view.toSizedTable)
-    (htile : tile = zicclsmCensusTile adm)
     (oneHot : ZicclsmOneHotMembersRead adm (pubZ) G (drawnZ) view.toSizedTable)
-    (carries : ∀ q d, BoundsCarriesReadTopCells adm G (tableZ q) view.toSizedTable d) :
+    (carries : ZicclsmBoundsCarryReads adm view.toSizedTable G K ν) :
     (Choreo.oracleVerifier (stageZ).script).rbrSoundness {_z | ∃ n, HaltingSailRun i n} Set.univ
         (stageZ).err ∧
       ∀ path, ∑ c ∈ challengeNodesOn oracleRoles (stageZ).spec path, (stageZ).err c ≤
         (stageZ).errBound := by
-  have cert := rv64iZicclsm_cert adm (pZ) view bitsOf mirror H G plan K ν base tile
-    pushW r₀ order oracle tailOf agrees seam
+  have cert := rv64iZicclsm_cert adm (pZ) view bitsOf mirror H G plan K ν base
+    (zicclsmCensusTile adm) pushW r₀ order oracle tailOf agrees seam
   refine ⟨SoundAt.sound fun x d => (cert.soundAt x d).weaken (fun pre => ?_)
     (fun _ _ _ => trivial), cert.bound⟩
   obtain ⟨front₀, halts⟩ := pre
   have baseWords := zicclsmBaseWords_of_frontPre adm HF view bitsOf mirror H G plan K ν base
-    tile pushW r₀ order oracle tailOf htile seam oneHot carries halts front₀
+    pushW r₀ order oracle tailOf seam oneHot carries halts front₀
   obtain ⟨⟨residual, values, side⟩, chainSide⟩ := front₀
   obtain ⟨chunks, links⟩ := zicclsmChainSide_parts adm view.toSizedTable bitsOf chainSide
   have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := view.toSizedTable)
