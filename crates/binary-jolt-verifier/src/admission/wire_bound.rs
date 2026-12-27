@@ -275,6 +275,19 @@ impl BackendWireBound {
         )
     }
 
+    /// The bound of a private trace schedule, whose opening
+    /// [`OpeningWireBound::for_schedule`] counts with its mask claims and base
+    /// close.
+    pub fn private(schedule: &Schedule) -> Result<Self, WireBoundError> {
+        if !schedule.masked() {
+            return Err(WireBoundError::OpeningEncoding);
+        }
+        Self::assemble(
+            schedule.commit_samples(),
+            OpeningWireBound::for_schedule(schedule)?,
+        )
+    }
+
     /// The bound of the committed opening `context` selects
     /// ([`Selection::committed`]).
     pub fn committed(

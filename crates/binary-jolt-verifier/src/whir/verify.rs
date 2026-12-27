@@ -2,6 +2,7 @@
 
 pub use self::body::{close::PrivateClaim, Evidence};
 use self::body::{Entry, OpeningBody, Walk};
+pub use self::private::PrivateTrace;
 use super::claim_batch::ClaimBatch;
 use super::field::{OpeningElement, OpeningField};
 use super::{
@@ -1001,6 +1002,7 @@ fn fold_multilinear(
 mod body;
 mod equations;
 mod join;
+mod private;
 mod snapshot;
 
 #[cfg(test)]

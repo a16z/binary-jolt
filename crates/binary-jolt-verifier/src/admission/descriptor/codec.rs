@@ -30,7 +30,9 @@ impl RegistrationDescriptor {
 }
 
 impl DescriptorFields {
-    pub(super) fn encode(&self) -> Vec<u8> {
+    /// Canonical little-endian bytes, including those of a row only the
+    /// experimental policy routes.
+    pub fn encode(&self) -> Vec<u8> {
         let fields = self;
         let mut out = Vec::with_capacity(
             PREFIX_BYTES + SUFFIX_BYTES + RECORD_DOMAIN_BYTES * fields.record_domains.len(),

@@ -823,7 +823,6 @@ impl Schedule {
     /// A private trace opening from the admitted zero-knowledge records: their levels and
     /// closing difficulties under the checks of every generated schedule, level 0's lanes
     /// carrying `carry` fields, and the `[entry, base]` difficulties.
-    #[cfg(any(test, feature = "test-utils"))]
     pub(crate) fn private_trace<'a>(
         mu: usize,
         rows: impl ExactSizeIterator<Item = (LevelKind, &'a LevelParameters)> + Clone,

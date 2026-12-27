@@ -12,7 +12,6 @@ mod production;
 mod route;
 mod soundness;
 pub use soundness::{Certificate, RecordBound, SOUNDNESS_CERTIFICATE};
-#[cfg(any(test, feature = "test-utils"))]
 mod component_map;
 pub mod rows;
 mod versions;

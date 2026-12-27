@@ -10,7 +10,7 @@ use crate::whir::{
     join::{CommittedOpeningProof, EntranceProof, JoinContext, JoinProof},
     join_schedule::Selection,
     merkle::Leaves,
-    params::{Level, OpeningSite, ParameterSet},
+    params::{Level, ParameterSet},
     wire::{WhirLevelMessage, WhirLevelProof},
 };
 use binary_jolt_arith::Configuration;
@@ -288,8 +288,10 @@ pub(crate) fn maximal_opening(schedule: &Schedule, parameters: ParameterSet) -> 
 
 // keep: (e) rejects oversized or truncated public openings and counts a
 // private level's mask claim and entry nonce
+#[cfg(feature = "test-utils")]
 #[test]
 fn backend_wire_bound_matches_maximal_encodings_from_real_codec() {
+    use crate::whir::params::OpeningSite;
     let levels = [(5, 7, 8), (3, 4, 7)].map(|(k, c, d)| (k, c, d, Queries::Count(4), None));
     let private = Schedule::from_levels(BitsGeometry { log_rows: 11 }, &levels)
         .and_then(|schedule| schedule.with_johnson_level(0)?.with_johnson_level(1))
