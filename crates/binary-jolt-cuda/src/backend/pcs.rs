@@ -9,6 +9,7 @@ use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
+use binary_jolt_prover::continuation::PrecomputedExpandInput;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, CompactIngressInputs, CycleReader, DigitWord};
 use binary_jolt_prover::prover::{
@@ -30,6 +31,7 @@ use crate::device::whir::{
     self, FoldedAuxiliaryOracle, FoldedWhirError, RecordRows, RecordRowsLease, RowsClaim,
     WhirWorkspace,
 };
+use crate::device::expand::{ExpandLayout, Prebuilt};
 use crate::device::{expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, OpError};
 #[cfg(all(test, feature = "cuda"))]
 use crate::device::{CpuWords, GpuError};
@@ -171,6 +173,18 @@ impl CudaSession<'_> {
         compact: Option<CompactIngressInputs<'_>>,
         rects: &[Rect],
     ) -> Result<TraceRows<'a, CudaResidentRows>, BinaryJoltProverError> {
+        self.stage_ingress_compact_with(rows, compact, rects, None)
+            .map(|(rows, _)| rows)
+    }
+
+    fn stage_ingress_compact_with<'a>(
+        &self,
+        rows: TraceRows<'a, CudaResidentRows>,
+        compact: Option<CompactIngressInputs<'_>>,
+        rects: &[Rect],
+        d2d_expand: Option<(&ExpandLayout, &Arc<PrecomputedExpandInput>)>,
+    ) -> Result<(TraceRows<'a, CudaResidentRows>, Option<[DeviceTable<u64>; 4]>), BinaryJoltProverError>
+    {
         let workspace = self.context.whir_workspace();
         let host = match rows {
             TraceRows::Host(host) => host,
@@ -178,7 +192,7 @@ impl CudaSession<'_> {
                 if !resident.matches(workspace, host) {
                     return Err(device(FoldedWhirError::Binding));
                 }
-                return Ok(TraceRows::Resident { host, resident });
+                return Ok((TraceRows::Resident { host, resident }, None));
             }
         };
         // A second proof may not displace rows that a live proof has yet to
@@ -195,7 +209,7 @@ impl CudaSession<'_> {
             return Err(self.fail_device_stage("ingress"));
         };
         #[cfg(feature = "cuda")]
-        let compact_claimed = {
+        let (compact_claimed, d2d_tables) = {
             let staged = self
                 .staged_ingress
                 .lock()
@@ -214,6 +228,7 @@ impl CudaSession<'_> {
                     inputs,
                     rects,
                     staged,
+                    d2d_expand,
                 )
                 .map_err(device),
                 None if staged.is_some() => self
@@ -230,12 +245,15 @@ impl CudaSession<'_> {
                     gate.cancel();
                 }
             }
-            result?
+            match result? {
+                Some(res) => (Some(res.claimed), res.expand_tables),
+                None => (None, None),
+            }
         };
         #[cfg(not(feature = "cuda"))]
-        let compact_claimed = {
-            let _ = (compact, rects);
-            None
+        let (compact_claimed, d2d_tables) = {
+            let _ = (compact, rects, d2d_expand);
+            (None, None)
         };
         let claimed = match compact_claimed {
             Some(claimed) => claimed,
@@ -243,14 +261,17 @@ impl CudaSession<'_> {
                 .map_err(device)?,
         };
         self.record(0);
-        Ok(TraceRows::Resident {
-            host,
-            resident: CudaResidentRows {
-                proof: None,
-                claimed,
-                host: Arc::clone(host),
+        Ok((
+            TraceRows::Resident {
+                host,
+                resident: CudaResidentRows {
+                    proof: None,
+                    claimed,
+                    host: Arc::clone(host),
+                },
             },
-        })
+            d2d_tables,
+        ))
     }
 
     pub(super) fn ingress_and_commit_compact_stream<
@@ -287,9 +308,10 @@ impl CudaSession<'_> {
                     && (!self.shape.has_bitz_layouts()
                         || (self.is_strict() && checked.families().has_integer_records()))
             });
-        let staged = self
+        let d2d_expand = stage_layout.zip(prepared.as_ref().and_then(Prebuilt::precomputed));
+        let (staged, mut d2d_tables) = self
             .checked_ingress(checked, || {
-                self.stage_ingress_compact(TraceRows::Host(rows), compact, rects)
+                self.stage_ingress_compact_with(TraceRows::Host(rows), compact, rects, d2d_expand)
             })
             .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
         let mut built = None;
@@ -305,7 +327,12 @@ impl CudaSession<'_> {
         let committed = if let Some(layout) = stage_layout {
             let mut stage_during_commit = || {
                 if let Some(mut prebuilt) = collect() {
-                    prebuilt.stage_on(&self.context, layout, stream);
+                    let attached = d2d_tables.take().is_some_and(|tables| {
+                        prebuilt.attach_d2d_staged(&self.context, layout, stream, tables)
+                    });
+                    if !attached {
+                        prebuilt.stage_on(&self.context, layout, stream);
+                    }
                     built = Some(prebuilt);
                 }
             };
@@ -317,8 +344,10 @@ impl CudaSession<'_> {
                 Some(&mut stage_during_commit),
             )
         } else {
+            drop(d2d_tables.take());
             self.commit_trace_with(commit, staged, transcript, execution, None)
         };
+        drop(d2d_tables);
         let built = built.or_else(collect);
         let mut committed = committed?;
         if let (CudaOracle::Device(device), Some(input)) = (&mut committed.1, built) {

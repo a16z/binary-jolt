@@ -425,6 +425,10 @@ impl ExpandLayout {
         self.staged_at_commit
     }
 
+    pub(crate) fn input_tables(&self) -> [TableId<u64>; INPUTS] {
+        self.inputs
+    }
+
     /// The bytes of every expansion table.
     #[cfg(any(test, feature = "test-utils"))]
     pub(crate) fn bytes(&self) -> u64 {

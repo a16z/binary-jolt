@@ -157,6 +157,50 @@ pub(super) fn upload_inputs(
 }
 
 impl Prebuilt {
+    pub(crate) fn precomputed(&self) -> Option<&Arc<PrecomputedExpandInput>> {
+        self.input.precomputed()
+    }
+
+    /// Attaches `[checkpoints, explicit, tape, patches]` already D2D-copied into
+    /// `layout.inputs[1..5]` during staged ingress, and binds cached `statics`
+    /// on `layout.inputs[0]` without host-to-device transfers after chunk 0.
+    pub(crate) fn attach_d2d_staged(
+        &mut self,
+        ctx: &ProofContext,
+        layout: &ExpandLayout,
+        stream: &Arc<StreamInputs>,
+        d2d_tables: [DeviceTable<u64>; 4],
+    ) -> bool {
+        if self.staged.is_some() || !layout.can_stage_at_commit() {
+            return false;
+        }
+        let plan = &ctx.device().plan;
+        if layout
+            .launch(plan, 0, self.geometry.clone(), &self.input)
+            .is_none()
+        {
+            return false;
+        }
+        let Ok(statics) = stream
+            .statics
+            .get(ctx, layout.inputs[0], &self.input.statics, |id| {
+                let upload = PinnedUpload::<u64>::new(ctx, self.input.statics.len())?;
+                upload.upload(id, &self.input.statics)
+            })
+        else {
+            return false;
+        };
+        let mut tables = Vec::with_capacity(INPUTS);
+        tables.push(statics);
+        tables.extend(d2d_tables);
+        self.staged = Some(StagedExpand {
+            ctx: ctx.clone(),
+            inputs: layout.inputs,
+            tables,
+        });
+        true
+    }
+
     /// Stages prebuilt expansion inputs onto `device.copy` during the WHIR
     /// commit window. Any mismatch or refusal leaves `self.staged` empty so
     /// `expand` performs its normal upload path without altering commit errors.

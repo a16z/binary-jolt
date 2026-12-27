@@ -477,6 +477,13 @@ impl ExpandInput {
         }
     }
 
+    pub(crate) fn precomputed(&self) -> Option<&Arc<PrecomputedExpandInput>> {
+        match &self.payload {
+            ExpandPayload::Precomputed(pre) => Some(pre),
+            ExpandPayload::Owned { .. } => None,
+        }
+    }
+
     pub(crate) fn checkpoints(&self) -> &[u64] {
         match &self.payload {
             ExpandPayload::Owned { checkpoints, .. } => checkpoints,

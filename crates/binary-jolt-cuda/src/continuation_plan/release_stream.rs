@@ -13,7 +13,7 @@ use std::{
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::Configuration;
 #[cfg(feature = "cuda")]
-use binary_jolt_prover::continuation::CompactIngressSource;
+use binary_jolt_prover::continuation::{CompactIngressSource, PrecomputedExpandInput};
 use binary_jolt_prover::{continuation::AssembledChunk, prover::ProverPreprocessing};
 use binary_jolt_verifier::{
     admission::{
@@ -449,7 +449,12 @@ impl IngressStagingSlot {
         state.pending.take()
     }
 
-    fn spawn_if_matching(&self, cut: &WorkingCut, source: CompactIngressSource) {
+    fn spawn_if_matching(
+        &self,
+        cut: &WorkingCut,
+        source: CompactIngressSource,
+        expand: Option<Arc<PrecomputedExpandInput>>,
+    ) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if state.pending.is_some() {
             return;
@@ -473,8 +478,13 @@ impl IngressStagingSlot {
             gate: Arc::clone(&active.gate),
             prior_expand: active.prior_expand.clone(),
         };
-        state.pending =
-            whir::spawn_staged_ingress(target, source, rects, cut.compiled.arena.upload_bytes());
+        state.pending = whir::spawn_staged_ingress(
+            target,
+            source,
+            expand,
+            rects,
+            cut.compiled.arena.upload_bytes(),
+        );
     }
 }
 
@@ -697,7 +707,8 @@ impl ReleaseStream<'_> {
                 return;
             }
             if let Some(source) = chunk.compact_ingress_source() {
-                self.staging.spawn_if_matching(cut, source);
+                self.staging
+                    .spawn_if_matching(cut, source, chunk.precomputed_expand_input().cloned());
             }
         }
         #[cfg(not(feature = "cuda"))]
