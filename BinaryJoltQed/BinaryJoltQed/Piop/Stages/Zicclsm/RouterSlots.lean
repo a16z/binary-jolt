@@ -200,13 +200,17 @@ family the pending claims at the word-bit point `x_{0:6}`: the trace share `resi
 for `router.cycles` and the exit field `c_mem`, the RAM target of `memory.read`.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::output` (lines 247-265) -/
 structure ZicclsmSlotsOutput (logT : ℕ) (Γ : Type) (straddle : Bool) where
-  /-- The input claims, passed on. -/
+  /-- The input claims of `router.slots`, passed on; `router.cycles` reads the cycle point `r₁`
+  from them. -/
   input : SlotsPrefixInput logT Γ
-  /-- The slot point `x`, low first. -/
+  /-- The slot point `x`, low first, drawn in the rounds of `router.slots`; its first six
+  coordinates are the word-bit point. -/
   x : Fin 17 → F128
-  /-- The sent folds. -/
+  /-- The claimed folds `Fold_ρ(x)`, one per router, which `router.cycles` takes as its input
+  claims. -/
   folds : RouterSlotsFolds
-  /-- With a straddle family, the pending claims. -/
+  /-- With a straddle family, the claims pending at the word-bit point (`ZicclsmPending`);
+  nothing without one. -/
   pending : ZicclsmSlotsPending straddle
 
 /-- The word-bit point `r_bit = x_{0:6}`: the first six coordinates of the slot point. -/
