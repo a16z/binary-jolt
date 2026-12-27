@@ -74,16 +74,16 @@ theorem cubeSum_summand (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm
 private theorem group_eq_none {t : ZicclsmBytecodeTerm adm} :
     group t = none ↔ t = .inl .kappa := by
   rcases t with t | t
-  · cases t <;> simp only [group, Sum.elim_inl, BytecodeTerm.group, reduceCtorEq, Sum.inl.injEq,
-      iff_self]
-  · simp only [group, Sum.elim_inr, reduceCtorEq]
+  · cases t <;> simp only [ZicclsmBytecode.group_inl, BytecodeTerm.group, reduceCtorEq,
+      Sum.inl.injEq, iff_self]
+  · simp only [ZicclsmBytecode.group_inr, reduceCtorEq]
 
 /-- The extension of `eq(f, ·)` at `a` is `eq(f, a)`, with `f` the final row of the metadata. -/
 private theorem mleAt_eqFinal (a : Fin adm.layout.logKBytecode → F128) :
     mleAt a (fun k => ZicclsmBytecode.eqFinalAt (adm := adm) (bits k)) =
       eqFinalMeta adm.committedMeta a := by
   rw [← adm.eqFinalAt_committedMeta]
-  unfold ZicclsmBytecode.eqFinalAt
+  unfold ZicclsmBytecode.eqFinalAt BytecodeView.eqFinal
   split
   · exact mleAt_eq a _
   · exact mleAt_const a 0
@@ -115,8 +115,8 @@ private theorem term_split (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeT
       ne, ite_false, add_zero, mul_assoc]
   | none =>
     obtain rfl := group_eq_none.mp h
-    simp only [h, reduceCtorEq, ite_false, Finset.sum_const_zero, ite_true, zero_add, table, row,
-      Sum.elim_inl, ZicclsmBytecode.nativeRow, mleAt_eqFinal, mleAt_haltRow,
+    simp only [h, reduceCtorEq, ite_false, Finset.sum_const_zero, ite_true, zero_add, table,
+      ZicclsmBytecode.row_inl, ZicclsmBytecode.nativeRow_kappa, mleAt_eqFinal, mleAt_haltRow,
       mul_assoc]
 
 /-- The honest sent values give the member its value at the batch point as its term. -/
@@ -130,9 +130,15 @@ theorem term_honest (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecodeTerm adm
   simp only [summand, map_sum, map_mul, MvPolynomial.eval_C, eval_onePartProd,
     List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one,
     term_split x γ a bits tbl, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ,
-    ite_true, ZicclsmBytecode.trueAddressClaim, ZicclsmBytecode.fold, Finset.sum_mul, ite_mul,
-    zero_mul]
+    ite_true, ZicclsmBytecode.trueAddressClaim_eq_sum, ZicclsmBytecode.fold_eq_sum,
+    Finset.sum_mul, ite_mul, zero_mul]
   exact congrArg (· + _) Finset.sum_comm
+
+/-- The combined input claim, written as its sum over the terms. -/
+private theorem inputClaim_eq_sum (x : ZicclsmBytecodeInput adm)
+    (γ : ZicclsmBytecodeTerm adm → F128) :
+    ZicclsmBytecode.inputClaim x γ = ∑ t, γ t * claimed x t :=
+  rfl
 
 /-- One false input claim makes the claim after the draw true with probability at most
 `1 / |F|`: the gap `∑_t γ_t (c_t − trueValue t)` is affine in `γ`, and `γ = 1_t` shows it is not
@@ -148,7 +154,7 @@ theorem draw_bound (x : ZicclsmBytecodeInput adm) (bits : adm.layout.BitTable)
       Finset.mem_univ, ite_true]
   refine (prEvent_mono _ _ _ fun γ (h : SumHolds x γ bits tbl) => (?_ : gap γ = 0)).trans
     (prob_affine_zero gap (fun u v s => ?_) fun zero => bad fun t => ?_)
-  · rw [SumHolds, cubeSum_summand, ZicclsmBytecode.inputClaim] at h
+  · rw [SumHolds, cubeSum_summand, inputClaim_eq_sum] at h
     simp only [gap, mul_sub, Finset.sum_sub_distrib, h, sub_self]
   · simp only [gap, Pi.add_apply, Pi.smul_apply, Pi.zero_apply, smul_eq_mul, zero_mul,
       Finset.sum_const_zero, sub_zero, add_mul, Finset.sum_add_distrib, Finset.mul_sum, mul_assoc]
@@ -180,7 +186,8 @@ do not depend on the draw. -/
 theorem zicclsmCommittedDraw_cert (PortPre : PortIn → O.Data → Prop) :
     (zicclsmCommittedDraw adm bitsOf staticOf PortPre).Cert := by
   refine drawStage_cert (fun x d γ ⟨⟨h, mirror⟩, port⟩ => ⟨port, ?_, mirror⟩) fun x d bad => ?_
-  · rw [ZicclsmCommittedBytecode.SumHolds, cubeSum_summand]
+  · rw [ZicclsmCommittedBytecode.SumHolds, cubeSum_summand,
+      ZicclsmCommittedBytecode.inputClaim_eq_sum]
     exact Finset.sum_congr rfl fun t _ => congrArg (γ t * ·) (h t)
   refine prob_le_of_not_imp
     (A := ZicclsmCommittedBytecode.InputHolds x.1 (bitsOf d) (staticOf d))

@@ -152,12 +152,12 @@ theorem zicclsmTrueValue_eq_native (x : ZicclsmBytecodeInput (adm.onLayout admit
     (bits : BitTable admitted) {t : BytecodeTerm} {e : BytecodeGroup} (he : t.group = some e)
     (hrow : ZicclsmBytecode.nativeRow x t = termRow (x.native adm hL) t) :
     ZicclsmBytecode.trueValue x bits (.inl t) = termTrueValue (x.native adm hL) bits t := by
-  unfold ZicclsmBytecode.trueValue BytecodeView.trueValue termTrueValue
-  refine Finset.sum_congr rfl fun k _ => ?_
-  have hk := congrFun hrow k
-  simp only [ZicclsmBytecode.nativeRow] at hk
-  simp only [BytecodeView.row, BytecodeView.table, BytecodeView.group, Sum.elim_inl, he, hk,
-    termTable]
+  unfold termTrueValue
+  refine (ZicclsmBytecode.trueValue_eq_sum x bits _).trans (Finset.sum_congr rfl fun k _ => ?_)
+  refine congrArg₂ (· * ·) (congrFun hrow k)
+    (congrFun ((ZicclsmBytecode.table_eq x bits _).trans ?_) k)
+  unfold termTable
+  rw [ZicclsmBytecode.group_inl, he]
   rfl
 
 variable {adm hL} (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
@@ -275,38 +275,39 @@ theorem zicclsmRow_congr (hx : x₁.x = x₂.x) :
     ZicclsmBytecode.row x₁ t = ZicclsmBytecode.row x₂ t := by
   rcases t with t | i
   · cases t <;> first | exact absurd rfl h₁ | exact absurd rfl h₂ |
-      simp only [ZicclsmBytecode.row, BytecodeView.row, Sum.elim_inl, BytecodeView.nativeRow,
+      simp only [ZicclsmBytecode.row_inl, ZicclsmBytecode.nativeRow, BytecodeView.nativeRow,
         ZicclsmBytecodeInput.points, hx]
-  · simp only [ZicclsmBytecode.row, BytecodeView.row, Sum.elim_inr]
+  · simp only [ZicclsmBytecode.row_inr]
 
 /-- The table of a term outside the read and value groups reads only `r₃`. -/
 theorem zicclsmTable_congr (hr : x₁.r₃ = x₂.r₃) (bits : A.layout.BitTable) :
     ZicclsmBytecode.table x₁ bits t = ZicclsmBytecode.table x₂ bits t := by
-  unfold ZicclsmBytecode.table BytecodeView.table
-  cases hg : BytecodeView.group t with
+  rw [ZicclsmBytecode.table_eq, ZicclsmBytecode.table_eq]
+  cases hg : ZicclsmBytecode.group t with
   | none => rfl
   | some e =>
     cases e with
     | router =>
-      simp only [BytecodeView.readTable, ZicclsmBytecodeInput.points, bytecodeCycleWeight_router,
-        hr]
+      show ZicclsmBytecode.readTable x₁ bits .router = ZicclsmBytecode.readTable x₂ bits .router
+      simp only [ZicclsmBytecode.readTable, BytecodeView.readTable, ZicclsmBytecodeInput.points,
+        bytecodeCycleWeight_router, hr]
     | read => exact absurd hg h₁
     | value => exact absurd hg h₂
     | entry =>
-      simp only [BytecodeView.readTable, bytecodeCycleWeight_entry]
+      show ZicclsmBytecode.readTable x₁ bits .entry = ZicclsmBytecode.readTable x₂ bits .entry
+      simp only [ZicclsmBytecode.readTable, BytecodeView.readTable, bytecodeCycleWeight_entry]
     | next =>
-      simp only [BytecodeView.readTable, ZicclsmBytecodeInput.points, bytecodeCycleWeight_next,
-        hr]
+      show ZicclsmBytecode.readTable x₁ bits .next = ZicclsmBytecode.readTable x₂ bits .next
+      simp only [ZicclsmBytecode.readTable, BytecodeView.readTable, ZicclsmBytecodeInput.points,
+        bytecodeCycleWeight_next, hr]
 
 /-- The true value of a term outside the read and value groups reads only the slot point and
 `r₃`. -/
 theorem zicclsmTrueValue_congr (hx : x₁.x = x₂.x) (hr : x₁.r₃ = x₂.r₃)
     (bits : A.layout.BitTable) :
     ZicclsmBytecode.trueValue x₁ bits t = ZicclsmBytecode.trueValue x₂ bits t := by
-  unfold ZicclsmBytecode.trueValue BytecodeView.trueValue
-  exact Finset.sum_congr rfl fun k _ => congrArg₂ (· * ·)
-    (congrFun (zicclsmRow_congr x₁ x₂ h₁ h₂ hx) k)
-    (congrFun (zicclsmTable_congr x₁ x₂ h₁ h₂ hr bits) k)
+  rw [ZicclsmBytecode.trueValue_eq_sum, ZicclsmBytecode.trueValue_eq_sum,
+    zicclsmRow_congr x₁ x₂ h₁ h₂ hx, zicclsmTable_congr x₁ x₂ h₁ h₂ hr]
 
 end Congr
 
@@ -417,10 +418,11 @@ theorem zicclsmTrueAddressClaim_eq {x : ZicclsmTailInput view adm.occupancy Port
     rw [sum_bytecodeGroup]
     simp only [bytecodeWeight, pr₃, pr₄, pr₅, Tables.bytecodeCycleWeight]
     rfl
-  unfold ZicclsmBytecode.trueAddressClaim BytecodeView.trueAddressClaim
+  refine (ZicclsmBytecode.trueAddressClaim_eq_sum _ _ _ _).trans ?_
   rw [bytecodeAddressSum, agrees, pb]
-  simp only [weight, ZicclsmBytecode.fold, BytecodeView.readTable, Tables.bytecodeWeighted, mleAt,
-    Finset.sum_mul, Finset.mul_sum, mul_assoc]
+  simp only [weight, ZicclsmBytecode.readTable, BytecodeView.readTable,
+    ZicclsmBytecodeInput.points, Tables.bytecodeWeighted, mleAt, Finset.sum_mul,
+    Finset.mul_sum, mul_assoc]
   exact Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
     (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => mul_left_comm _ _ _))
 
