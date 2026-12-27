@@ -265,8 +265,8 @@ theorem GatherPolys.eval_step_trace (P : GatherPolys A) (F : FamilyCells O n e T
     (y : Gathered X n e) (d : O.Data) (p : Fin 6 → F128) :
     MvPolynomial.eval p ((P.step F).trace y d) =
       MvPolynomial.eval p (P.trace y.claims.claims.claims d) +
-        ∑ k, mleAt p (fun b => y.value 0 * cellWeight y.claims.claims.value (F.cell 0 d) b k) *
-          mleAt p fun b => F.source 0 d b k := by
+        ∑ k, mleAt p (fun b => y.value 0 * cellWeight y.claims.claims.value (F.traceCell d) b k) *
+          mleAt p fun b => F.traceSource d b k := by
   rw [← eval_cellGather]
   exact map_add _ _ _
 
@@ -278,8 +278,8 @@ theorem GatherPolys.eval_step_ram (P : GatherPolys A) (F : FamilyCells O n e T)
     MvPolynomial.eval p ((P.step F).ram y d) =
       MvPolynomial.eval p (P.ram y.claims.claims.claims d) +
         ∑ l : Fin 2, ∑ k, mleAt p (fun b =>
-            y.value l.succ * cellWeight y.claims.claims.value (F.cell l.succ d) b k) *
-          mleAt p fun b => F.source l.succ d b k := by
+            y.value l.succ * cellWeight y.claims.claims.value (F.ramCell l d) b k) *
+          mleAt p fun b => F.ramSource d b k := by
   rw [Fin.sum_univ_two, ← eval_cellGather, ← eval_cellGather]
   change MvPolynomial.eval p (_ + (_ + _)) = _
   rw [map_add, map_add]

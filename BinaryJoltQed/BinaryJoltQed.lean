@@ -2382,6 +2382,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.CyclesCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Encoding
 import BinaryJoltQed.Piop.Stages.Zicclsm.FieldTables
 import BinaryJoltQed.Piop.Stages.Zicclsm.Front
+import BinaryJoltQed.Piop.Stages.Zicclsm.FrontCells
 import BinaryJoltQed.Piop.Stages.Zicclsm.Gathers
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLinkBound

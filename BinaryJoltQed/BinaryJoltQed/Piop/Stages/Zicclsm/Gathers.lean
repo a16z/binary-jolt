@@ -122,40 +122,66 @@ namespace Zicclsm
 
 variable {X : Type} {e : ℕ}
 
-/-- **The cells of a straddle family's gathered field tables**: for each of the three gathered
-fields (trace, old word at `A`, old word at `A + 1`), a cell map from the points of the family's
-cube to a word bit and a source index in `K`, and the source it reads. Each field table is the
-pull-back of its source.
+/-- **The cells of a straddle family's gathered field tables**: the trace field reads a trace
+source by word bit and an index in `KT` (the cycle), and the two old-word fields read one RAM
+source by word bit and an index in `KR` (the word and the cycle), each through its own cell map
+from the points of the family's cube. Each field table is the pull-back of its source.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 144-150) and
 `straddle.rs:234-240` (the RAM gathers on `SourceId::RamPre`) -/
 structure FamilyCells (O : OracleBundle) (n e : ℕ)
     (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128) where
-  /-- The source index after the word bit. -/
-  K : Type
-  /-- The source indices are finite. -/
-  [fintype : Fintype K]
-  /-- The source indices have decidable equality. -/
-  [decEq : DecidableEq K]
-  /-- The cell of each point of the cube, for each gathered field. -/
-  cell : Fin 3 → O.Data → Fin (2 ^ n) → Option (Fin (2 ^ 6) × K)
-  /-- The source of each gathered field, by word bit and source index. -/
-  source : Fin 3 → O.Data → Fin (2 ^ 6) → K → F128
-  /-- Each gathered field table is the pull-back of its source. -/
-  pulls : ∀ i d x, T d (Fin.castAdd e i) x = (cell i d x).elim 0 fun p => source i d p.1 p.2
+  /-- The index of the trace source after the word bit. -/
+  KT : Type
+  /-- The trace source indices are finite. -/
+  [fintypeT : Fintype KT]
+  /-- The trace source indices have decidable equality. -/
+  [decEqT : DecidableEq KT]
+  /-- The index of the RAM source after the word bit. -/
+  KR : Type
+  /-- The RAM source indices are finite. -/
+  [fintypeR : Fintype KR]
+  /-- The RAM source indices have decidable equality. -/
+  [decEqR : DecidableEq KR]
+  /-- The cell of each point of the cube in the trace source. -/
+  traceCell : O.Data → Fin (2 ^ n) → Option (Fin (2 ^ 6) × KT)
+  /-- The trace source, by word bit and index. -/
+  traceSource : O.Data → Fin (2 ^ 6) → KT → F128
+  /-- The cell of each point of the cube in the RAM source, for the old words at `A` and
+  `A + 1`. -/
+  ramCell : Fin 2 → O.Data → Fin (2 ^ n) → Option (Fin (2 ^ 6) × KR)
+  /-- The RAM source, by word bit and index. -/
+  ramSource : O.Data → Fin (2 ^ 6) → KR → F128
+  /-- The trace field table is the pull-back of the trace source. -/
+  pulls_trace : ∀ d x,
+    T d (Fin.castAdd e 0) x = (traceCell d x).elim 0 fun p => traceSource d p.1 p.2
+  /-- Each old-word field table is the pull-back of the RAM source. -/
+  pulls_ram : ∀ l d x,
+    T d (Fin.castAdd e l.succ) x = (ramCell l d x).elim 0 fun p => ramSource d p.1 p.2
 
-attribute [instance] FamilyCells.fintype FamilyCells.decEq
+attribute [instance] FamilyCells.fintypeT FamilyCells.decEqT FamilyCells.fintypeR
+  FamilyCells.decEqR
 
 variable {T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128}
 
-/-- **A gathered field's gather sums to its coefficient times its reading at the point.** -/
-theorem FamilyCells.cubeSum_gather (F : FamilyCells O n e T) (i : Fin 3) (c : F128)
-    (z : Fin n → F128) (d : O.Data) :
-    Hosted.cubeSum (cellGather c z (F.cell i d) (F.source i d)) =
-      c * mleAt z (T d (Fin.castAdd e i)) := by
+/-- **The trace field's gather sums to its coefficient times its reading at the point.** -/
+theorem FamilyCells.cubeSum_trace (F : FamilyCells O n e T) (c : F128) (z : Fin n → F128)
+    (d : O.Data) :
+    Hosted.cubeSum (cellGather c z (F.traceCell d) (F.traceSource d)) =
+      c * mleAt z (T d (Fin.castAdd e 0)) := by
   rw [cubeSum_cellGather]
   congr 2
   funext x
-  exact (F.pulls i d x).symm
+  exact (F.pulls_trace d x).symm
+
+/-- **An old-word field's gather sums to its coefficient times its reading at the point.** -/
+theorem FamilyCells.cubeSum_ram (F : FamilyCells O n e T) (l : Fin 2) (c : F128)
+    (z : Fin n → F128) (d : O.Data) :
+    Hosted.cubeSum (cellGather c z (F.ramCell l d) (F.ramSource d)) =
+      c * mleAt z (T d (Fin.castAdd e l.succ)) := by
+  rw [cubeSum_cellGather]
+  congr 2
+  funext x
+  exact (F.pulls_ram l d x).symm
 
 /-- **The gather polynomials of claims with a gather sum**: the trace gathers' polynomial `G_T`
 and the RAM gathers' polynomial `G_R` in the six word-bit variables, of degree at most two in
@@ -187,19 +213,19 @@ family's point `z_P`. -/
 def GatherPolys.step {A : GatherAcc O X} (P : GatherPolys A) (F : FamilyCells O n e T) :
     GatherPolys (gatherAcc A T) where
   trace y d := P.trace y.claims.claims.claims d +
-    cellGather (y.value 0) y.claims.claims.value (F.cell 0 d) (F.source 0 d)
+    cellGather (y.value 0) y.claims.claims.value (F.traceCell d) (F.traceSource d)
   ram y d := P.ram y.claims.claims.claims d +
-    (cellGather (y.value 1) y.claims.claims.value (F.cell 1 d) (F.source 1 d) +
-      cellGather (y.value 2) y.claims.claims.value (F.cell 2 d) (F.source 2 d))
+    (cellGather (y.value 1) y.claims.claims.value (F.ramCell 0 d) (F.ramSource d) +
+      cellGather (y.value 2) y.claims.claims.value (F.ramCell 1 d) (F.ramSource d))
   trace_le y d j := (MvPolynomial.degreeOf_add_le j _ _).trans
     (max_le (P.trace_le _ d j) (degreeOf_cellGather_le _ _ _ _ j))
   ram_le y d j := (MvPolynomial.degreeOf_add_le j _ _).trans
     (max_le (P.ram_le _ d j) ((MvPolynomial.degreeOf_add_le j _ _).trans
       (max_le (degreeOf_cellGather_le _ _ _ _ j) (degreeOf_cellGather_le _ _ _ _ j))))
   sums y d := by
-    rw [add_add_add_comm, cubeSum_add, P.sums, cubeSum_add, cubeSum_add, F.cubeSum_gather,
-      F.cubeSum_gather, F.cubeSum_gather]
-    simp only [gatherAcc, Fin.sum_univ_three]
+    rw [add_add_add_comm, cubeSum_add, P.sums, cubeSum_add, cubeSum_add, F.cubeSum_trace,
+      F.cubeSum_ram, F.cubeSum_ram]
+    simp only [gatherAcc, Fin.sum_univ_three, Fin.succ_zero_eq_one, Fin.succ_one_eq_two]
     ring
 
 variable (TL : (m : ℕ) → O.Data → Fin (3 + 0) → Fin (2 ^ (m + 6)) → F128)
