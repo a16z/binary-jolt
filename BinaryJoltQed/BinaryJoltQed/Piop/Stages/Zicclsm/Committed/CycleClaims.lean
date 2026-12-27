@@ -49,8 +49,9 @@ open StraddlePort
 variable {admitted : Admitted} {O : OracleBundle}
   {view : TableView admitted O} {adm : ZicclsmAdmitted} {hL : adm.layout = admitted.layout}
   {PortIn : Type} (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
-  {G : Geometry adm.occupancy counts} {ports : ℕ} {K : Type}
-  (endpointClaims : Endpoints K G.Field → Fin ports → TensorClaim view)
+  {G : Geometry adm.occupancy counts} {ports : ℕ}
+  (endpointClaims : Endpoints (ZicclsmPortPoints admitted) G.Field → Fin ports →
+    TensorClaim view)
   {hs : Bool} {a w wa : ℕ}
 
 /-- The cycle input of `reduce.cycles` in the committed tail. -/
@@ -69,7 +70,8 @@ is `∑_e h_e R̃_e(a_bc)` with the folds `h_e` of `b`, since `R_e[q] = ∑_j E_
 `W_bc(j) = ∑_e h_e E_e(j)`. It holds for any folds, in particular those of false columns. -/
 theorem zicclsmCommittedAddressSum_eq {x : ZicclsmTailInput view adm.occupancy PortIn}
     {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
-    {b : ZicclsmCommittedOutput (adm.onLayout admitted hL) × Endpoints K G.Field} {d : O.Data}
+    {b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
+      Endpoints (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
     {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
     (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
     bytecodeAddressSum view (zicclsmCycleShape adm.occupancy admitted mirror ports)
@@ -85,7 +87,8 @@ theorem zicclsmCommittedAddressSum_eq {x : ZicclsmTailInput view adm.occupancy P
     simp only [bytecodeWeight, pr₃, pr₄, pr₅, Tables.bytecodeCycleWeight]
     rfl
   rw [bytecodeAddressSum, agrees, pb, keep]
-  simp only [ZicclsmCommittedBytecode.addressClaimWithFolds, weight, ZicclsmBytecode.readTable, BytecodeView.readTable,
+  simp only [ZicclsmCommittedBytecode.addressClaimWithFolds, weight, ZicclsmBytecode.readTable,
+    BytecodeView.readTable,
     ZicclsmBytecodeInput.points, Tables.bytecodeWeighted, mleAt, Finset.sum_mul,
     Finset.mul_sum, mul_assoc]
   exact Eq.symm (Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
@@ -98,7 +101,8 @@ with a family the port claims of `memory.bytecode`, its address and bytecode mir
 of `memory.value`. -/
 structure ZicclsmCommittedCycleClaimsOfMemory (x : ZicclsmTailInput view adm.occupancy PortIn)
     (y : ReadPortsOutput admitted hs a w) (z : ValuePortsOutput admitted wa)
-    (b : ZicclsmCommittedOutput (adm.onLayout admitted hL) × Endpoints K G.Field) (d : O.Data)
+    (b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
+      Endpoints (ZicclsmPortPoints admitted) G.Field) (d : O.Data)
     (bits : BitTable admitted) : Prop where
   /-- The claims of `reduce.cycles` that no stage of the tail leaves. -/
   router : ZicclsmTailRouterClaims view (cinZ x y z b)
@@ -128,7 +132,8 @@ readings of the committed data agree. The family claims split into the store inc
 the tail input and the port claims of `memory.bytecode` (`forall_zicclsmFamily_iff`). -/
 theorem zicclsmCommittedCycleInputClaims_iff {x : ZicclsmTailInput view adm.occupancy PortIn}
     {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
-    {b : ZicclsmCommittedOutput (adm.onLayout admitted hL) × Endpoints K G.Field} {d : O.Data}
+    {b : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
+      Endpoints (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
     {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
     (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
     CycleInputClaims view (zicclsmCycleShape adm.occupancy admitted mirror ports)
@@ -208,7 +213,8 @@ theorem zicclsmCommittedTailRouterClaims_transport {x : ZicclsmTailInput view ad
     {d : O.Data} {hs' : Bool} {a' w' wa' : ℕ} {y : ReadPortsOutput admitted hs a w}
     {y' : ReadPortsOutput admitted hs' a' w'} {z : ValuePortsOutput admitted wa}
     {z' : ValuePortsOutput admitted wa'}
-    {b b' : ZicclsmCommittedOutput (adm.onLayout admitted hL) × Endpoints K G.Field}
+    {b b' : ZicclsmCommittedOutput (adm.onLayout admitted hL) ×
+      Endpoints (ZicclsmPortPoints admitted) G.Field}
     (h : ZicclsmTailRouterClaims view (cinZ x y z b)
       x.delta d) :
     ZicclsmTailRouterClaims view (cinZ x y' z' b')

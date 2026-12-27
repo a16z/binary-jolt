@@ -2475,7 +2475,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Committed/CycleClaims.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/CycleClaims.lean) | The input claims of `reduce.cycles` in the committed `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/Halt.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/Halt.lean) | The halt term of committed mask-2 `memory.bytecode` | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/Tail.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/Tail.lean) | The `RV64I_Zicclsm` tail of a committed program | hand-written |
-| [`Piop/Stages/Zicclsm/Committed/TailCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/TailCert.lean) | Toward the certificate of the committed `RV64I_Zicclsm` tail | hand-written |
+| [`Piop/Stages/Zicclsm/Committed/TailCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/TailCert.lean) | The certificate of the committed `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/CycleRouters.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CycleRouters.lean) | The cycle routers of `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/CycleSides.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CycleSides.lean) | The side families of `router.cycles` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Cycles.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Cycles.lean) | `router.cycles` for `RV64I_Zicclsm` with a declared straddle family | hand-written |
