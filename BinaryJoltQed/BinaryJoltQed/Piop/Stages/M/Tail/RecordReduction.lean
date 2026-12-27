@@ -175,8 +175,7 @@ def mRecordReductionDegree : ℕ :=
 
 /-- **The verifier's terminal** at the record point `ρ` from the sent reads `v`:
 `(Ω̃_c(ρ, r_bit) + β prefixMass(ρ)) ∏_u v_{digit u} + eq(τ, ρ) res(v, prefixMass(ρ))`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction::terminal`
-(lines 347-368) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:347-368` -/
 def mRecordTerminal (x : MRecordInput view certificate) (ρ : Fin view.logRecords → F128)
     (v : Fin certificate.readCount → F128) : F128 :=
   (multilinearAt ρ (recordWeightTable weights x.bitPoint (gatherCoefficients x.draws)) +
