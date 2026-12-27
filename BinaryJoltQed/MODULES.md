@@ -2489,6 +2489,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/RouterSlotsCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlotsCert.lean) | The certificate of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Rows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Rows.lean) | The decoded rows of the straddle tables | hand-written |
 | [`Piop/Stages/Zicclsm/RowsHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RowsHonest.lean) | Decoding inverts the honest straddle writer | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/Counts.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Counts.lean) | The record counts of the input claims are those of the rebuilt records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Deltas.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Deltas.lean) | The committed increments from the value identity | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Entries.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Entries.lean) | The Zicclsm input claims on the reconstructed straddle records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
@@ -2523,6 +2524,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Straddle/Proofs/KeyLink/Terms.lean`](BinaryJoltQed/Piop/Straddle/Proofs/KeyLink/Terms.lean) | The key terms as epoch-5 link terms | hand-written |
 | [`Piop/Straddle/Proofs/KeyLink/Tiles.lean`](BinaryJoltQed/Piop/Straddle/Proofs/KeyLink/Tiles.lean) | The record side of the key link by tiles | hand-written |
 | [`Piop/Straddle/Proofs/Link.lean`](BinaryJoltQed/Piop/Straddle/Proofs/Link.lean) | Proofs about the link draws, the straddle link and the hosted link members | hand-written |
+| [`Piop/Straddle/Proofs/LoadResidual.lean`](BinaryJoltQed/Piop/Straddle/Proofs/LoadResidual.lean) | The load residual on the bits it reads | hand-written |
 | [`Piop/Straddle/Proofs/Projection.lean`](BinaryJoltQed/Piop/Straddle/Proofs/Projection.lean) | Facts about the committed projection of crossing records | hand-written |
 | [`Piop/Straddle/Proofs/Protection.lean`](BinaryJoltQed/Piop/Straddle/Proofs/Protection.lean) | Proofs about the protection phase | hand-written |
 | [`Piop/Straddle/Proofs/Read.lean`](BinaryJoltQed/Piop/Straddle/Proofs/Read.lean) | Proofs about the comparisons and the port-aware read check | hand-written |
