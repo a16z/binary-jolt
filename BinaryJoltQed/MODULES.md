@@ -2411,6 +2411,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Committed/ColumnFolds.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/ColumnFolds.lean) | The mask-2 folds from the bytecode columns are the true folds | hand-written |
 | [`Piop/Stages/Zicclsm/Encoding.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Encoding.lean) | The mask-2 encoding of the statement's rows | hand-written |
 | [`Piop/Stages/Zicclsm/FieldTables.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FieldTables.lean) | The field tables of the straddle value bind | hand-written |
+| [`Piop/Stages/Zicclsm/Front.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Front.lean) | The front of the `RV64I_Zicclsm` verifier: `spartan.outer`, the value bind, `router.slots` | hand-written |
+| [`Piop/Stages/Zicclsm/Gathers.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Gathers.lean) | The straddle gathers of `router.slots` from the value bind's tables | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLink.lean) | The epoch-1 straddle key link | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLinkBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLinkBound.lean) | The straddle key link against random draws | hand-written |
 | [`Piop/Stages/Zicclsm/Occupancy.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Occupancy.lean) | Straddle occupancy of a Zicclsm proof | hand-written |

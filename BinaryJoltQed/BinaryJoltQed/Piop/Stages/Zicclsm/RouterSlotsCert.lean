@@ -28,7 +28,8 @@ residual, and `portOverlapValue_eq_zero_of_slot` for the overlap of the weighted
 * `routerSlotsZicclsmStage_of_any_eq_false`, `zicclsmSlotsNative_fold_of_any_eq_false`: with no
   family the stage is the ordinary batch, over the configured folds with no records.
 * `ZicclsmSlotGathers.holds_of_sumsTo`: the value bind's true gather sum gives the gathers'
-  input claim, given that the gathers' polynomial sums to it.
+  input claim, given that the gathers' polynomial sums to it, as the gathers built from the
+  field tables' cells do (`Zicclsm/Gathers.lean`).
 -/
 
 noncomputable section
@@ -138,10 +139,11 @@ theorem pendingHolds_honest (g : Γ) (rh : Fin 6 → F128) (rt : Fin 11 → F128
   rw [poly, map_add, mul_add, add_assoc, CharTwo.add_self_eq_zero, add_zero]
 
 /-- **The value bind's gather sum is the cube sum of `G`**: the gathers' polynomial sums over the
-cube to the true gather sum `actual` of the value bind. Unproved here: it is the definition of
-the trace and RAM gathers by their gather weights on the committed data, which the prover forms
-in `crates/binary-jolt-prover/src/stages/hosted.rs:624-643` and the verifier binds in
-`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:221-240`. -/
+cube to the true gather sum `actual` of the value bind. It is the definition of the trace and
+RAM gathers by their gather weights on the committed data, which the prover forms in
+`crates/binary-jolt-prover/src/stages/hosted.rs:624-643` and the verifier binds in
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:221-240`; for the gathers built from
+the cells of the field tables it holds by construction (`Zicclsm.GatherPolys.sumsTo`). -/
 def SumsTo (actual : Γ → O.Data → F128) : Prop :=
   ∀ g d, Hosted.cubeSum (G.poly g d) = actual g d
 
