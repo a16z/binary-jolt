@@ -1,10 +1,11 @@
 //! The prover of a ZK proof's prime-field residual, in the order of the
 //! verifier's residual check: four masked rounds over the 16 cells, then the
-//! endpoints `(a, d)` in the clear, each a `stage-send` after the block tag.
+//! endpoints `(a, d)` in the clear, each a `stage-send` after the block tag,
+//! and the batch grind and draw of `theta`.
 
 use binary_jolt_integer::{ProofPrime, Residue};
 use binary_jolt_verifier::bitz::piop::{
-    PiopError, Support, FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS,
+    PiopError, Support, BATCH_LOSS, FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS,
 };
 use binary_jolt_verifier::transcript::{absorb_send, absorb_tag};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
@@ -74,7 +75,12 @@ where
     transcript.values("integer.piop.endpoints", &wire);
     absorb_send(transcript.inner, &wire);
     match &transcript.masks {
-        Some(masks) if masks.used + 2 == masks.pads.len() => Ok(()),
-        _ => Err(ProverError::Pads.into()),
+        Some(masks) if masks.used + 2 == masks.pads.len() => {}
+        _ => return Err(ProverError::Pads.into()),
     }
+    let bits = Support::Field.bits(fq, BATCH_LOSS);
+    let _ = transcript.grind(bits.map_err(ProverError::from)?)?;
+    // The pad block of the exponent circuit, not yet proved, takes `theta`.
+    let _theta = transcript.challenge(fq, Support::Field)?;
+    Ok(())
 }

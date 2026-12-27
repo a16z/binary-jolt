@@ -23,7 +23,7 @@ protocol
     (zicclsmFrontInput v)
   run w, oracles o ← fun _ => (zicclsmCyclesStage p view bitsOf adm.occupancy.any).script
     (zicclsmCyclesInput adm adm.occupancy.any s)
-  output (zicclsmChainPair view bitsOf adm.occupancy.any s w), oracles o
+  output (ZicclsmChainOut.mk s w v.store), oracles o
 ```
 
 Here `start` is the value bind's start (`zicclsmValueBindStart`), `TL`, `TS` the load and store
@@ -40,9 +40,11 @@ with the gather member, with none the ordinary batch and the cycle routers.
 | `router.slots` | `v`: `ρ₁`, `r₁`, `values` of `v.claims`, the summed gather claim |
 | `router.cycles` | `s`: `r₁`, `x`, the five folds; with a family all of `s`, `residual + c_mem` |
 
-The chain outputs `(s, w)`. The four lines are `Stage.Cert.bindScope` steps
-(`frontChainZicclsm_cert`); the frame of each line holds the claims that later lines read: the
-value identities, the data side claims and the claims beside the front (`zicclsmChainSide`).
+The chain outputs `s`, `w` and the store family's draws `v.store` (the field `storeIncrement` of
+`ZicclsmChainOut`), and its output claims include the store increment claim on those draws. The
+four lines are `Stage.Cert.bindScope` steps (`frontChainZicclsm_cert`); the frame of each line
+holds the claims that later lines read: the value identities, the data side claims and the claims
+beside the front (`zicclsmChainSide`).
 
 ## Main definitions
 
@@ -106,8 +108,7 @@ local notation "bindZ" => Zicclsm.straddleValueBindStage (zicclsmValueBindStart 
 /-- `router.slots` with the gathers of the cells and the front's side family. -/
 local notation "slotsZ" => routerSlotsZicclsmStage adm view bitsOf
   (Zicclsm.GatherPolys.slotGathers (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap))
-  (p.slotSide view bitsOf (zicclsmStoreIncrementClaim adm view bitsOf))
-  (degreeOf_carrySide_le _ (p.dataSide view bitsOf) (p.degreeOf_dataSide_le view bitsOf))
+  (p.slotSide view bitsOf) fun _ => p.degreeOf_dataSide_le view bitsOf
 
 /-- `router.cycles` in the form of the admitted instance. -/
 local notation "cyclesZ" => zicclsmCyclesStage p view bitsOf adm.occupancy.any
@@ -135,13 +136,13 @@ def frontChainZicclsm : Stage O SpartanOuterInput (ZicclsmChainOut view bitsOf a
       run v ← fun _ => (bindZ).script y
       run s ← fun _ => (slotsZ).script (zicclsmFrontInput v)
       run w, oracles o ← fun _ => (cyclesZ).script (zicclsmCyclesInput adm adm.occupancy.any s)
-      output (zicclsmChainPair view bitsOf adm.occupancy.any s w), oracles o
+      output (ZicclsmChainOut.mk s w v.store), oracles o
   Pre x d := ((outerZ).Pre x d ∧
       Zicclsm.StraddleValuesHold (Zicclsm.loadValueTables adm view bitsOf)
         (Zicclsm.storeValueTables adm view bitsOf) adm.occupancy d ∧
       ∀ i, p.dataSide view bitsOf d i = 0) ∧
     zicclsmChainSide adm view bitsOf adm.occupancy.any d
-  Post := zicclsmChainPost p view bitsOf (zicclsmStoreIncrementClaim adm view bitsOf)
+  Post := zicclsmChainPost p view bitsOf
     (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap).slotGathers adm.occupancy.any
   err := (outerZ).errThen <| (bindZ).errThen <| (slotsZ).errThen (cyclesZ).errThenOutput
   errBound := (outerZ).errBound + (bindZ).errBound + (slotsZ).errBound + (cyclesZ).errBound
@@ -154,7 +155,7 @@ theorem frontChainZicclsm_eq_bind (x : SpartanOuterInput) :
       ((bindZ).script y).bind fun v =>
       ((slotsZ).script (zicclsmFrontInput v)).bind fun s =>
       ((cyclesZ).script (zicclsmCyclesInput adm adm.occupancy.any s)).bind fun w =>
-      outputLine (zicclsmChainPair view bitsOf adm.occupancy.any s w) :=
+      outputLine (ZicclsmChainOut.mk s w v.store) :=
   rfl
 
 /-- **The front chain of the `RV64I_Zicclsm` verifier is certified** when, with a declared
@@ -162,25 +163,20 @@ family, the gather tables of `router.cycles` are the value bind's (`ZicclsmGathe
 which holds at the cells of the admitted instance (`frontChainZicclsm_cert_cells`). The proof
 runs the block one line at a time (`Stage.Cert.bindScope`, `Stage.Cert.bindComplete`) with the
 seams `zicclsmFront_valueBind_pre` and `zicclsmFront_slots_pre`; the last two lines are
-`soundAt_slotsCycles` and `completeAt_slotsCycles`. With no family the carried claim, the store
-increment claim, holds everywhere (`Zicclsm.valueBindDeltaHolds_of_store_eq_none`). -/
+`soundAt_slotsCycles` and `completeAt_slotsCycles`. The store increment claim on the value
+bind's output `v` passes beside the last two lines, which output `v.store`. -/
 theorem frontChainZicclsm_cert
     (gather : adm.occupancy.any = true →
       ZicclsmGatherTablesRead view bitsOf
         (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap).slotGathers) :
     (frontChainZicclsm p view bitsOf loadCellMap storeCellMap).Cert := by
-  have quiet : adm.occupancy.any = false → ∀ g d, zicclsmStoreIncrementClaim adm view bitsOf g d :=
-    fun h => Zicclsm.valueBindDeltaHolds_of_store_eq_none _
-      (adm.records_eq_none_of_any_eq_false h).2
   have cO := spartanOuterZicclsmStage_cert adm view bitsOf
   have cV := Zicclsm.straddleValueBindStage_cert (zicclsmValueBindStart adm view bitsOf)
     (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
     adm.occupancy
   have cS := routerSlotsZicclsmStage_cert adm view bitsOf
     (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap).slotGathers
-    (p.slotSide view bitsOf (zicclsmStoreIncrementClaim adm view bitsOf))
-    (degreeOf_carrySide_le (zicclsmStoreIncrementClaim adm view bitsOf) (p.dataSide view bitsOf)
-      (p.degreeOf_dataSide_le view bitsOf))
+    (p.slotSide view bitsOf) fun _ => p.degreeOf_dataSide_le view bitsOf
   have cC := zicclsmCyclesStage_cert p view bitsOf adm.occupancy.any
   have hV := zicclsmFront_valueBind_pre adm view bitsOf
   have hS := zicclsmFront_slots_pre (p.dataSide view bitsOf) adm view bitsOf loadCellMap
@@ -193,15 +189,16 @@ theorem frontChainZicclsm_cert
   · obtain ⟨⟨outer, values, data⟩, side⟩ := pre
     refine cO.bindComplete outer fun y h₁ => cV.bindComplete ((hV y d).mpr ⟨h₁, values⟩)
       fun v h₂ => ?_
-    exact completeAt_slotsCycles p view bitsOf _ _ _ adm.occupancy.any gather quiet
-      ((hS v d).mp ⟨h₂, data⟩) side
+    exact completeAt_slotsCycles p view bitsOf _ _ adm.occupancy.any gather
+      ((hS v d).mp ⟨h₂, data⟩).1 side ((hS v d).mp ⟨h₂, data⟩).2
   · refine cO.bindScope (frame := _ ∧ _ ∧ zicclsmChainSide adm view bitsOf adm.occupancy.any d)
       (fun ⟨outer, values, data, side⟩ => ⟨⟨outer, values, data⟩, side⟩) fun y => ?_
     refine cV.bindScope (frame := (∀ i, p.dataSide view bitsOf d i = 0) ∧
       zicclsmChainSide adm view bitsOf adm.occupancy.any d)
       (fun ⟨h, rest⟩ => ⟨((hV y d).mp h).1, ((hV y d).mp h).2, rest⟩) fun v => ?_
-    exact (soundAt_slotsCycles p view bitsOf _ _ _ adm.occupancy.any gather quiet _ d).weaken
-      (fun ⟨h, side⟩ => ⟨((hS v d).mpr h).1, ((hS v d).mpr h).2, side⟩) fun _ _ h => h
+    exact (soundAt_slotsCycles p view bitsOf _ _ adm.occupancy.any gather _ v.store d).weaken
+      (fun ⟨h, side, inc⟩ => ⟨((hS v d).mpr ⟨h, inc⟩).1, ((hS v d).mpr ⟨h, inc⟩).2, side⟩)
+      fun _ _ h => h
   · exact (cO.sum_errThen_le (cV.sum_errThen_le (cS.sum_errThen_le cC.sum_errThenOutput_le))
       path).trans_eq (by simp only [frontChainZicclsm, add_assoc])
 
@@ -226,14 +223,14 @@ theorem eval_frontChainZicclsm_slotsCycles (d : O.Data)
     (trSlots : OracleTranscript (slotsZ).spec) (trCycles : OracleTranscript (cyclesZ).spec) :
     (((slotsZ).script (zicclsmFrontInput v)).bind fun s =>
         ((cyclesZ).script (zicclsmCyclesInput adm adm.occupancy.any s)).bind fun w =>
-          outputLine (zicclsmChainPair view bitsOf adm.occupancy.any s w)).eval d
+          outputLine (ZicclsmChainOut.mk s w v.store)).eval d
         (Generic.Transcript.append _ (fun _ => _) trSlots
           (Generic.Transcript.append _ (fun _ => _) trCycles ⟨⟩)) =
       let slots := ((slotsZ).script (zicclsmFrontInput v)).eval d trSlots
       let cycles := ((cyclesZ).script
         (zicclsmCyclesInput adm adm.occupancy.any slots.2.1)).eval d trCycles
       (slots.1 ++ cycles.1,
-        zicclsmChainPair view bitsOf adm.occupancy.any slots.2.1 cycles.2.1, d) := by
+        ZicclsmChainOut.mk slots.2.1 cycles.2.1 v.store, d) := by
   erw [Stage.Cert.eval_bind (routerSlotsZicclsmStage_cert adm view bitsOf _ _ _),
     Stage.Cert.eval_bind (zicclsmCyclesStage_cert p view bitsOf _)]
   exact Prod.ext (congrArg (_ ++ ·) (List.append_nil _)) rfl
@@ -293,7 +290,7 @@ theorem eval_frontChainZicclsm (x : SpartanOuterInput) (d : O.Data)
           [⟨"terminal", decide (B.finalValue 0 tr =
             β () * (eq τ r * (sent.az * sent.bz + sent.cz)))⟩]) ++
         (Zicclsm.straddleValueBindChecks adm.occupancy load store ++ (slots.1 ++ cycles.1)),
-        zicclsmChainPair view bitsOf adm.occupancy.any slots.2.1 cycles.2.1, d) := by
+        ZicclsmChainOut.mk slots.2.1 cycles.2.1 store, d) := by
   rw [frontChainZicclsm_eq_bind]
   unfold frontChainZicclsmTranscript
   exact eval_run_of

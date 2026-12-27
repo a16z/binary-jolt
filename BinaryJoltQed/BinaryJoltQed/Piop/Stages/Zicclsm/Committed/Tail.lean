@@ -92,8 +92,8 @@ committed RV64I tail's error at the same image size
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` runs `memory.read`
   (lines 42-54), `memory.image` for a committed program (lines 55-60), `memory.value` with the
   image output (lines 81-104) and `memory.bytecode` (lines 106-240).
-* `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 156-198) opens the trace
-  claim together with the static face claims of `request` (lines 271-284).
+* `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 165-207) opens the trace
+  claim together with the static face claims of `request` (lines 280-293).
 -/
 
 noncomputable section
