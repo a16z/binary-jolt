@@ -113,7 +113,7 @@ variable {O : OracleBundle} (A : ZicclsmAdmitted) (bitsOf : O.Data → A.layout.
   [Inhabited K] (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot A.occupancy) →
     Publics (A.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : K → (s : OccupiedSlot A.occupancy) → G.Field s → O.Data →
+  (table : K → (s : OccupiedSlot A.occupancy) → G.Field s → O.Data → Fin (2 ^ 1) →
     Fin (2 ^ A.occupancy.dim s.1) → F128)
 
 /-- **The error of the mask-2 `memory.bytecode` is at most `613 / |F|`** when
@@ -159,9 +159,9 @@ variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm 
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
   (H : PortMemoryHooks O admitted.logKRam admitted.logT) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) (plan : ZicclsmPortPlan adm.occupancy H) {PortIn : Type}
-  {ports : ℕ} (C : ZicclsmChunkReads G admitted.logT)
-  (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) →
-    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
+  {ports : ℕ} (K : ZicclsmChunkKeys G admitted.logT)
+  (ν : (s : OccupiedSlot adm.occupancy) → K.Key s → (w : ℕ) → Fin (2 ^ 1) →
+    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (base : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
@@ -180,7 +180,7 @@ stages. It excludes the soundness error of the WHIR opening. -/
 theorem rv64iZicclsmStage_errBound_le
     (cycleChunks : ∀ s, (G.shape s).d ≤ 8) (baseChunks : ∀ s, (G.shape s).rest + 1 ≤ 8)
     (sheets : view.logCommittedSheets ≤ 32) :
-    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile pushW r₀
+    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
         order oracle tailOf).errBound ≤ 2 ^ 11 / 2 ^ 128 := by
   have ht : adm.layout.logT ≤ 32 := by
     rw [hL]
@@ -201,9 +201,9 @@ theorem rv64iZicclsmStage_errBound_le
 theorem rv64iZicclsmStage_errBound_lt_one
     (cycleChunks : ∀ s, (G.shape s).d ≤ 8) (baseChunks : ∀ s, (G.shape s).rest + 1 ≤ 8)
     (sheets : view.logCommittedSheets ≤ 32) :
-    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile pushW r₀
+    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
         order oracle tailOf).errBound < 1 :=
-  (rv64iZicclsmStage_errBound_le adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile
+  (rv64iZicclsmStage_errBound_le adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile
     pushW r₀ order oracle tailOf cycleChunks baseChunks sheets).trans_lt
     (two_pow_div_fieldCard_lt_one (by norm_num))
 

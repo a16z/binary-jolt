@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Rv64i.Cert
-import BinaryJoltQed.Piop.Stages.Zicclsm.Port.InputCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Twins
 import BinaryJoltQed.Piop.Stages.Zicclsm.Seam
 import BinaryJoltQed.Piop.Stages.Zicclsm.TraceGather
 
@@ -44,7 +44,8 @@ Front and tail share one set of parameters, fixed here as section variables:
   side family is `ZicclsmFrontParams.dataSide`;
 * the geometry `G` of the port members, the routing `plan` of the port tables `H`, the public
   data `zicclsmFixedPublics base tile pushW` with fixed tiles and pushed-weight tables, the field
-  tables `zicclsmChunkCells view G C ω`, which read `a_ram`, `r₄` and `r₅` through equality
+  tables `zicclsmChunkCells view G K (zicclsmKeyedWeights K ν)` with the weights `ν` of each
+  committed chunk `K` (`ZicclsmChunkKeys`), which read `a_ram`, `r₄` and `r₅` through equality
   kernels as Rust's pushed weights and cycle chunks do
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`), the router data
   `r₀` and the order of the port claims; the tail's read and write tables are the port sums
@@ -103,16 +104,17 @@ variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm 
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
   (H : PortMemoryHooks O admitted.logKRam admitted.logT) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) (plan : ZicclsmPortPlan adm.occupancy H) {PortIn : Type}
-  {ports : ℕ} (C : ZicclsmChunkReads G admitted.logT)
-  (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
-    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
+  {ports : ℕ} (K : ZicclsmChunkKeys G admitted.logT)
+  (ν : (s : OccupiedSlot adm.occupancy) → K.Key s → (w : ℕ) → Fin (2 ^ 1) →
+    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ admitted.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (base : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (tile : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
   (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
     Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128) (r₀ : PortIn)
-  (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s) (oracle : TraceOracle view)
+  (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
+  (oracle : TraceOracle view)
   (tailOf : ZicclsmChainOut viewF bitsOfF adm.occupancy.any →
     ZicclsmTailInput view adm.occupancy PortIn)
 
@@ -125,7 +127,8 @@ local notation "frontCertZ" =>
   frontChainZicclsm_cert_withGathers (p := p) (view := viewF) (bitsOf := bitsOfF)
 
 /-- The field tables of the port members. -/
-local notation "cellsZ" => zicclsmChunkCells view G C ω
+local notation "cellsZ" =>
+  zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν)
 
 /-- The field tables of the port members at the port points. -/
 local notation "tableZ" => zicclsmPortTable view G cellsZ
@@ -136,7 +139,8 @@ local notation "pubZ" => zicclsmFixedPublics base tile pushW
 /-- The mask-2 tail at the equality-kernel port tables, with the read and write tables of the
 memory stages read off the port sums. -/
 local notation "tailZ" => zicclsmTailStage view adm hL mirror G
-  (zicclsmEndpointClaims view G cellsZ order) bitsOf (zicclsmSumHooks plan pubZ G tableZ r₀ default)
+  (zicclsmEndpointClaims view G cellsZ order) bitsOf
+  (zicclsmSumHooks plan pubZ G tableZ r₀ default)
   (plan.onSums pubZ G tableZ r₀ default) pubZ tableZ oracle
 
 /-- **The claimed halt under mask 2**: the final row of the public program is the halt that the
@@ -160,7 +164,7 @@ abbrev rv64iZicclsmSpec : OracleProtocolSpec :=
 /-- **The `RV64I_Zicclsm` PIOP as a block**: the front chain on the empty input, then the tail on
 the input `tailOf w` built from the front chain's output `w`. -/
 def rv64iZicclsm : Choreo.OracleScript SpartanOuterInput O Unit O
-    (rv64iZicclsmSpec adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile pushW r₀
+    (rv64iZicclsmSpec adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
       order oracle) Unit Unit :=
   protocol
     input x
@@ -170,9 +174,9 @@ def rv64iZicclsm : Choreo.OracleScript SpartanOuterInput O Unit O
 
 /-- **The block is the script of `rv64iZicclsmStage`**, by definition. -/
 theorem rv64iZicclsm_eq_script :
-    rv64iZicclsm adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile pushW r₀ order
+    rv64iZicclsm adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀ order
         oracle tailOf =
-      (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile pushW r₀
+      (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
         order oracle tailOf).script :=
   rfl
 
@@ -181,7 +185,7 @@ then those of the tail on `tailOf` of the front chain's output. The front chain 
 data, so the tail runs on the data the block was given. -/
 theorem eval_rv64iZicclsm (x : SpartanOuterInput) (d : O.Data)
     (trF : OracleTranscript (frontZ).spec) (trT : OracleTranscript (tailZ).spec) :
-    (rv64iZicclsm adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile pushW r₀ order
+    (rv64iZicclsm adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀ order
         oracle tailOf x).eval d ((frontZ).seqTranscript (tailZ) (input := tailOf) trF trT) =
       ((((frontZ).script x).eval d trF).1 ++
           (((tailZ).script (tailOf (((frontZ).script x).eval d trF).2.1)).eval d trT).1,
@@ -196,47 +200,48 @@ terms of the tail (`zicclsmTailStage_errBound`): `(4a + 3t + 1 + [store]) / |F|`
 `(2 + t D) / |F|` for `reduce.cycles`, and for `open.columns` `(2 + 2 n) / |F|` when the family
 defers and `(s + 1) / |F|` otherwise. It excludes the soundness error of the WHIR opening. -/
 theorem rv64iZicclsmStage_errBound :
-    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile pushW r₀
+    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
         order oracle tailOf).errBound =
       ((9 * adm.layout.logT + 62 + adm.occupancy.valGather +
           cond adm.occupancy.any (adm.occupancy.M + 2) 0 : ℕ) : ℝ≥0∞) / Fintype.card F128 +
         (tailZ).errBound := by
-  rw [show (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile
+  rw [show (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile
       pushW r₀ order oracle tailOf).errBound = (frontZ).errBound + (tailZ).errBound from rfl,
     frontChainZicclsm_errBound]
 
 /-- **The `RV64I_Zicclsm` PIOP is certified**, with the error `rv64iZicclsmStage_errBound`, when
 the front chain feeds the tail at `tailOf` under the claimed halt (`FrontFeedsTail`). The other
-hypotheses are those of the tail (`zicclsmTail_cert_sumHooks`): the trace view and the bit table
-read the same committed data, the public rows of the mask-2 layout are the admitted ones, a store
-family is protected, and the cycle chunks at `r₄` and at `r₅` read one committed chunk
-(`ZicclsmChunkTwins`). The front chain is certified with no premise
+hypotheses are those of the tail (`zicclsmTail_cert_keyed`): the trace view and the bit table
+read the same committed data, and the public rows of the mask-2 layout are the admitted ones.
+The weights of each port field are those of the committed chunk it opens
+(`zicclsmKeyedWeights`), as Rust builds a chunk's functional from its descriptor whatever the
+point (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`), so the cycle
+chunks at `r₄` and at `r₅` read one committed chunk by construction. The remaining hypothesis
+of the tail is that a store family is protected. The front chain is certified with no premise
 (`frontChainZicclsm_cert_withGathers`). -/
 theorem rv64iZicclsm_cert (agrees : TableAgrees view bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
-    (twins : ZicclsmChunkTwins view G C ω)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm hL) :
-    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base tile pushW r₀
+    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
       order oracle tailOf).Cert :=
   seam.cert (frontCertZ)
-    (zicclsmTail_cert_sumHooks H bitsOf adm G view hL mirror order plan oracle C ω base tile pushW
-      r₀ agrees hpub protects twins)
+    (zicclsmTail_cert_keyed H bitsOf adm G view hL mirror order plan oracle K ν base
+      tile pushW r₀ agrees hpub protects)
 
 /-- **The `RV64I_Zicclsm` PIOP is certified at the mirror set Rust tests** (`rustMirrorSet`):
 `rv64iZicclsm_cert` at that set, with the same premises. -/
 theorem rv64iZicclsm_cert_rust (agrees : TableAgrees view bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
-    (twins : ZicclsmChunkTwins view G C ω)
     (seam : FrontFeedsTail (frontZ)
       (zicclsmTailStage view adm hL (rustMirrorSet admitted.widths) G
         (zicclsmEndpointClaims view G cellsZ order) bitsOf
         (zicclsmSumHooks plan pubZ G tableZ r₀ default) (plan.onSums pubZ G tableZ r₀ default)
         pubZ tableZ oracle) tailOf fun _ => zicclsmHalts adm hL) :
     (rv64iZicclsmStage adm p viewF bitsOfF view hL (rustMirrorSet admitted.widths) bitsOf H G plan
-      C ω base tile pushW r₀ order oracle tailOf).Cert :=
-  rv64iZicclsm_cert adm p viewF bitsOfF view hL _ bitsOf H G plan C ω base tile pushW r₀ order
-    oracle tailOf agrees hpub protects twins seam
+      K ν base tile pushW r₀ order oracle tailOf).Cert :=
+  rv64iZicclsm_cert adm p viewF bitsOfF view hL _ bitsOf H G plan K ν base tile pushW r₀ order
+    oracle tailOf agrees hpub protects seam
 
 end BinaryJoltQed.Piop.Stages

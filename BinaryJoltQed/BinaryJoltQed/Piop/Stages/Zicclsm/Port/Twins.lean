@@ -44,7 +44,15 @@ variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {coun
 /-- **The chunk reads with the committed chunk of each field**: beside the batch point and the
 coordinates of each field (`ZicclsmChunkReads`), the committed one-hot chunk it opens. The cycle
 chunk `i` read at `r_4` and read at `r_5` open the same committed chunk, and fields that open
-one chunk read the same digits of the cycle index. -/
+one chunk read the same digits of the cycle index.
+
+Rust's chunk descriptors give the instance whose committed chunks of a family are its cycle
+chunks and its other committed reads: the cycle field `i` at `r_4`, at `r_5` and at the link
+point has key `Functional::Cycle { point, chunk := i }`, whose functional and group index come
+from the descriptor `cycle.chunks()[i]` alone
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`), and every other
+field is its own key; a mirrored straddle read of chunk `i` is a different linear functional
+(`LinearKind::Plain { mirrored }`, the same lines), so it is a different key. -/
 structure ZicclsmChunkKeys (G : Geometry occ counts) (logT : ℕ)
     extends ZicclsmChunkReads G logT where
   /-- The committed chunks of each slot. -/
@@ -152,8 +160,8 @@ theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
       (zicclsmPortTable view G
         (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) oracle).Cert :=
   zicclsmTail_cert_sumHooks H bitsOf adm G view hL mirror order plan oracle
-    K.toZicclsmChunkReads (zicclsmKeyedWeights K ν) base tile pushW r₀ agrees hpub protects
-    (zicclsmChunkKeys_twins view G K ν)
+    K.toZicclsmChunkReads (zicclsmKeyedWeights K ν) base tile pushW r₀ agrees hpub
+    protects (zicclsmChunkKeys_twins view G K ν)
 
 end Cert
 
