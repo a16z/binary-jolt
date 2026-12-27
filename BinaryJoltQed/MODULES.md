@@ -2389,6 +2389,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Outer/Sparse.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Sparse.lean) | The sparse prologue of `spartan.outer` as a list of draws | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeCert.lean) | The configured `memory.bytecode` is certified | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeDefs.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeDefs.lean) | The configured bytecode stage `memory.bytecode` | hand-written |
+| [`Piop/Stages/M/Tail/Checks.lean`](BinaryJoltQed/Piop/Stages/M/Tail/Checks.lean) | The verifier's checks on the RV64IM tail | hand-written |
 | [`Piop/Stages/M/Tail/PointerFamily.lean`](BinaryJoltQed/Piop/Stages/M/Tail/PointerFamily.lean) | The tensor claims of `reduce.cycles` under RV64IM | hand-written |
 | [`Piop/Stages/M/Tail/RecordReduction.lean`](BinaryJoltQed/Piop/Stages/M/Tail/RecordReduction.lean) | The M record reduction hosted in `memory.bytecode` | hand-written |
 | [`Piop/Stages/M/Tail/RecordReductionCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/RecordReductionCert.lean) | `memory.bytecode` with the M record reduction is certified | hand-written |

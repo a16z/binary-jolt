@@ -57,8 +57,8 @@ private theorem masked_claim {layout : ConfiguredLayout} (p : MPlacement layout)
   · simp only [low, ↓reduceIte, MEndpoint.onTiles]
   · simp only [low, ↓reduceIte]
 
-/-- The physical advice claim reads each live advice bit at its cell, the identity
-`Integer.sum_addressedWeight_mul` that the stage model shares. -/
+/-- The physical advice claim reads each live advice bit at its cell, by the identity
+`Integer.sum_addressedWeight_mul`. -/
 private theorem tensorAt_adviceClaim {layout : ConfiguredLayout} (p : MPlacement layout)
     {admitted : Verifier.Admitted} (table : Reduce.Cycles.TableView admitted bundle)
     (d : bundle.Data) (claim : MEndpoint) :
