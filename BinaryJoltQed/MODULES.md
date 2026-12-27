@@ -2463,6 +2463,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Sail/Registration.lean`](BinaryJoltQed/Piop/Stages/Sail/Registration.lean) | The key reader's, the header's and the registration checks of committed RV64I admission | hand-written |
 | [`Piop/Stages/Sail/Widths.lean`](BinaryJoltQed/Piop/Stages/Sail/Widths.lean) | Chunk widths of a plain RV64I instance | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
+| [`Piop/Stages/ScopeBlock.lean`](BinaryJoltQed/Piop/Stages/ScopeBlock.lean) | The data and the checks along a block of stages | hand-written |
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |
 | [`Piop/Stages/SheetFold.lean`](BinaryJoltQed/Piop/Stages/SheetFold.lean) | The sheet fold of the direct opening | hand-written |
 | [`Piop/Stages/SheetFoldCert.lean`](BinaryJoltQed/Piop/Stages/SheetFoldCert.lean) | The sheet fold is certified | hand-written |

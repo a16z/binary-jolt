@@ -2437,6 +2437,7 @@ import BinaryJoltQed.Piop.Stages.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Sail.Registration
 import BinaryJoltQed.Piop.Stages.Sail.Widths
 import BinaryJoltQed.Piop.Stages.Scope
+import BinaryJoltQed.Piop.Stages.ScopeBlock
 import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.SheetFold
 import BinaryJoltQed.Piop.Stages.SheetFoldCert
