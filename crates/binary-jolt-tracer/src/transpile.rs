@@ -586,37 +586,34 @@ impl TranspiledProgram {
         let (decoded, memory_init, program_end, entry, has_tohost, source) = build_decoded()?;
         let generate = started.elapsed();
         let persist_to = capture.as_ref().and_then(|build| build.persist_to);
-        let (directory, library_path, compile) = match binary {
-            Some(bytes) => {
-                let dir = create_temp_dir(&std::env::temp_dir(), "jolt-transpile")?;
-                let path = dir.0.join("guest.so");
-                fs::write(&path, bytes)?;
-                (Some(dir), path, Duration::ZERO)
+        let (directory, library_path, compile) = if let Some(bytes) = binary {
+            let dir = create_temp_dir(&std::env::temp_dir(), "jolt-transpile")?;
+            let path = dir.0.join("guest.so");
+            fs::write(&path, bytes)?;
+            (Some(dir), path, Duration::ZERO)
+        } else {
+            let parent = persist_to
+                .and_then(|dest| dest.parent())
+                .filter(|p| !p.as_os_str().is_empty())
+                .map_or_else(std::env::temp_dir, PathBuf::from);
+            let dir = create_temp_dir(&parent, ".jolt-transpile")?;
+            let built = dir.0.join("guest.so");
+            let started = Instant::now();
+            let optimization = capture
+                .as_ref()
+                .map_or(Optimization::O3, |build| build.optimization);
+            let hot_regions = capture.as_ref().map_or(&[][..], |build| build.hot_regions);
+            let native_tuning = capture.as_ref().is_none_or(|build| build.native_tuning);
+            if let Some(source) = source {
+                source.compile(&built, optimization, hot_regions, native_tuning, is_segment)?;
             }
-            None => {
-                let parent = persist_to
-                    .and_then(|dest| dest.parent())
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .map_or_else(std::env::temp_dir, PathBuf::from);
-                let dir = create_temp_dir(&parent, ".jolt-transpile")?;
-                let built = dir.0.join("guest.so");
-                let started = Instant::now();
-                let optimization = capture
-                    .as_ref()
-                    .map_or(Optimization::O3, |build| build.optimization);
-                let hot_regions = capture.as_ref().map_or(&[][..], |build| build.hot_regions);
-                let native_tuning = capture.as_ref().is_none_or(|build| build.native_tuning);
-                if let Some(source) = source {
-                    source.compile(&built, optimization, hot_regions, native_tuning, is_segment)?;
-                }
-                let compile = started.elapsed();
-                if let Some(dest) = persist_to {
-                    let persisted = persist_library(&built, dest)?;
-                    drop(dir);
-                    (None, persisted, compile)
-                } else {
-                    (Some(dir), built, compile)
-                }
+            let compile = started.elapsed();
+            if let Some(dest) = persist_to {
+                let persisted = persist_library(&built, dest)?;
+                drop(dir);
+                (None, persisted, compile)
+            } else {
+                (Some(dir), built, compile)
             }
         };
         let started = Instant::now();
