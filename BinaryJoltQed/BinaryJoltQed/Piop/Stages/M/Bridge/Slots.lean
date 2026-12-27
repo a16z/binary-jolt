@@ -76,8 +76,9 @@ Its output gives `router.cycles` the pending cycle claim `(r_bit, α, ρ)` (`rv6
 * **The gathers are one summed claim.** Rust adds `α g_j` for every gather with one `α`
   (`crates/binary-jolt-verifier/src/stages/engine/prefix.rs:107-110`), so the stage can only
   check `∑_j g_j = ∑_j ∑_b G_j(b)`, not each gather. The input claims of the stage are therefore
-  this sum (`SlotsGathers.claim`); the registration's output claims (`RegisterView.GathersHold`)
-  give it but do not follow from it.
+  this sum (`SlotsGathers.claim`), and M registration outputs exactly this summed claim
+  (`RegisterView.GatherSumHolds`), which true gathers (`RegisterView.GathersHold`) give but which
+  does not give them back.
 * **The residual.** For RV64IM the trace share of the residual is the residual itself
   (`crates/binary-jolt-verifier/src/verifier/lanes.rs::PrefixContinuation::traced`, lines
   127-141, with no memory field and no increment), and the pending claim carries `α` once per
