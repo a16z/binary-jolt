@@ -59,13 +59,11 @@ use binary_jolt_verifier::transcript::PreparedTranscript;
 #[cfg(any(test, feature = "cuda"))]
 use super::{interpolate, NODES};
 #[cfg(feature = "cuda")]
-use super::{Args, FactorPlan, TABLES};
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
-use super::{MemberShape, Program};
+use super::{Args, FactorPlan, MemberShape, Program, TABLES};
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::bitz::leaves::BoundPiece;
 #[cfg(feature = "cuda")]
 use crate::device::schedule::ram::batch::Projection;
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
-use binary_jolt_verifier::bitz::leaves::BoundPiece;
 #[cfg(feature = "cuda")]
 use std::ffi::c_void;
 #[cfg(feature = "cuda")]
