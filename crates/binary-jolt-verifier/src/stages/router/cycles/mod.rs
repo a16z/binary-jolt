@@ -1,5 +1,5 @@
 //! Batch `router.cycles` binds all five router cycle relations at one cycle point.
-//! Coverage needs no member: `verify::check_advice_coverage` checks it at `r_3`.
+//! Coverage needs no member: `ports::check_port_advice_coverage` checks it at `r_3`.
 
 pub mod ports;
 pub mod router_cycle;

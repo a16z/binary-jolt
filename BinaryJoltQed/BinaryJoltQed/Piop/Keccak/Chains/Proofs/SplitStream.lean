@@ -115,7 +115,7 @@ The error is `mergedChainsError`. With both streams present it is `mergedAligned
 two reversed layer lists. Each merged tick charges the product point and the two coefficients on
 one node.
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`),
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:366` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`) -/
 theorem mergedChains_keccak_round_by_round_sound :
     (Choreo.oracleVerifier
         (mergedChains (some first) (some (keccakSplitStream params hcorrect)))).rbrSoundnessUsing

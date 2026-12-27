@@ -77,7 +77,7 @@ and checks it before it draws `τ`
 (`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer`, line 75;
 `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::phase`, lines 64-75). It also reads a
 grinding nonce with each round message and checks it before the round challenge
-(`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 166-184). This
+(`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`, lines 162-184). This
 model omits these grinding nonces. No prover message falls between `τ` and `β`: the nonce of `τ`
 comes before `τ`, and the round nonces come after `β`
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 726 and 735). The batch's claim
@@ -91,7 +91,7 @@ auxiliary member and one product member per product family with records
 auxiliary members come from the integer front, which exists only for a configuration with M or
 Xbigint. The commitment stream builds the integer front
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:137-163`) and passes it to
-`outer_stream` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:199`). RV64I has no
+`outer_stream` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:200`). RV64I has no
 integer front and no family records, so the batch has the lane member alone, here the single element
 of `Unit`. Rust appends `az`, `bz`, `cz` to the transcript after the terminal check
 (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, line 799); no challenge falls between

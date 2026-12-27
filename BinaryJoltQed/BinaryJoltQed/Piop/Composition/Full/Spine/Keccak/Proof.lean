@@ -10,7 +10,7 @@ others as hypotheses, each named after its field.
 
 * `sources_agree` holds with no premise: Xkeccak gives `router.cycles` no provider
   (`KeccakParts.slots_cycleProviders`). Its RAM gathers are read by `router.slots` only
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:194`, `register_ram`).
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:195`, `register_ram`).
 * `premise` is `True`: Xkeccak assumes nothing on committed data.
 * `sound`, `honest`, `prices`, `encodes` and `advice` are hypotheses of `KeccakParts.proofOf`.
 

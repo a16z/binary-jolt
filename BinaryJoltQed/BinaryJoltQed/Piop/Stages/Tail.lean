@@ -97,7 +97,7 @@ certificate assumes only `TableAgrees`.
   `memory::stream::verify` (line 143), and then calls `openings::verify_stream` (line 97).
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` runs `memory.read`
   (lines 42-54), `memory.value` (81-104) and `memory.bytecode` (`upstream_cells` at line 113,
-  `verify` at line 207).
+  `verify` at line 208).
 * `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, which
   `openings::verify_stream` calls, runs `reduce.cycles` (lines 93-101) and then `open.columns`
   (lines 119-143, the deferred and the direct branch).
@@ -124,7 +124,7 @@ variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
 stages of the tail. They are read by
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280),
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 121-139) and
+(lines 124-146) and
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 (lines 171-279). -/
 structure TailInput where
@@ -173,7 +173,7 @@ and the output `z` of `memory.value`: the slot point and `r₃` of `x`, the addr
 and `r₄` of `y`, `r₅` of `z`; the fetched claims of `router.cycles` from `x`, `rs1Ra`, `rs2Ra`,
 `rdWa` at `r₄` from `y`, and `rdWa`, `store` at `r₅` from `z`.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-(lines 121-139) -/
+(lines 124-146) -/
 def bytecodeInputOf (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) : BytecodeInput admitted where
   x := x.x

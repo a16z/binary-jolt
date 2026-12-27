@@ -35,7 +35,7 @@ use crate::{
         plan::{Level, Levels},
         tensor::CoefficientTensor,
     },
-    domain::StageDomain,
+    domain::{PrimeDomain, StageDomain},
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::GrindBits,
     points::{equality_table, PointsError},
@@ -85,6 +85,8 @@ pub enum BitzError {
         error: Box<ProofDecodeError>,
     },
     #[error(transparent)]
+    Domain(Box<BinaryJoltVerifierError>),
+    #[error(transparent)]
     Transcript(#[from] VerificationError),
     #[error(transparent)]
     Payload(#[from] PayloadError),
@@ -95,6 +97,10 @@ pub enum BitzError {
 }
 
 impl BitzError {
+    pub(in crate::bitz) fn domain(error: BinaryJoltVerifierError) -> Self {
+        Self::Domain(Box::new(error))
+    }
+
     pub(super) fn wire(error: BinaryJoltVerifierError) -> Self {
         if let BinaryJoltVerifierError::Wire { at, error } = error {
             Self::Wire {
@@ -116,17 +122,17 @@ fn difficulty(bits: u32) -> Result<Option<GrindBits>, BitzError> {
 }
 
 /// Everything the verifier knows before the BitZ phase: the proof prime, the
-/// first level's coefficient tensor `a (x) c`, the target u and the planned
-/// level chain.
+/// first level's coefficient tensor `a (x) c`, the target u as a value of the
+/// prime domain, and the planned level chain.
 #[derive(Clone, Copy, Debug)]
-pub struct PublicInput<'a, 'q> {
+pub struct PublicInput<'a, 'q, U = Residue<'q>> {
     pub prime: ProofPrime<'q>,
     pub tensor: &'a CoefficientTensor<'q>,
-    pub target: Residue<'q>,
+    pub target: U,
     pub levels: &'a Levels,
 }
 
-impl<'q> PublicInput<'_, 'q> {
+impl<'q, U> PublicInput<'_, 'q, U> {
     /// Checks the instance shape and returns every level's tensor.
     pub fn level_tensors(&self) -> Result<Vec<CoefficientTensor<'q>>, BitzError> {
         if !self.levels.admits_modulus(self.prime.modulus().value()) {
@@ -148,11 +154,12 @@ impl<'q> PublicInput<'_, 'q> {
     }
 
     /// `sum_j c_j (T_j mod q) = u` in Fq at the terminal level.
-    pub fn check_target(
+    pub fn check_target<P: PrimeDomain<'q, Value = U>>(
         &self,
         terminal: Level,
         tensor: &CoefficientTensor<'q>,
         partials: &[u128],
+        prime: &mut P,
     ) -> Result<(), BitzError> {
         if partials.len() != terminal.columns() {
             return Err(BitzError::Partials {
@@ -172,30 +179,30 @@ impl<'q> PublicInput<'_, 'q> {
             .prime
             .sum_of_products(&columns, &reduced)
             .map_err(|_| BitzError::Target)?;
-        if sum == self.target {
-            Ok(())
-        } else {
-            Err(BitzError::Target)
-        }
+        prime
+            .check_constant(&self.target, sum)
+            .map_err(|_| BitzError::Target)
     }
 
     /// How each level's row bases are evaluated; `g^(-q)` is one
     /// exponentiation shared by every later level.
     pub fn row_sources(&self) -> Vec<RowSource> {
-        self.row_source_iter().collect()
+        row_source_iter(&self.prime, self.levels.len()).collect()
     }
+}
 
-    pub(super) fn row_source_iter(&self) -> impl ExactSizeIterator<Item = RowSource> {
-        let count = self.levels.len();
-        let inverse_q = (count > 1).then(|| inverse_q_power(self.prime.modulus().value()));
-        (0..count).map(move |level| {
-            if let (true, Some(inverse_q)) = (level > 0, inverse_q) {
-                RowSource::Doubling { inverse_q }
-            } else {
-                RowSource::Direct
-            }
-        })
-    }
+pub(super) fn row_source_iter(
+    prime: &ProofPrime<'_>,
+    count: usize,
+) -> impl ExactSizeIterator<Item = RowSource> {
+    let inverse_q = (count > 1).then(|| inverse_q_power(prime.modulus().value()));
+    (0..count).map(move |level| {
+        if let (true, Some(inverse_q)) = (level > 0, inverse_q) {
+            RowSource::Doubling { inverse_q }
+        } else {
+            RowSource::Direct
+        }
+    })
 }
 
 /// Binds the disclosed terminal partials, after the caller's
@@ -219,9 +226,9 @@ pub fn terminal_root(column_weights: &[F128], partials: &[u128]) -> F128 {
 }
 
 /// The checked bottom-layer point and endpoint values used to form bit equations.
-pub(super) struct OpenedLeaves<'q> {
+pub(super) struct OpenedLeaves<'q, V = F128> {
     pub(super) point: Vec<F128>,
-    pub(super) values: Vec<F128>,
+    pub(super) values: Vec<V>,
     pub(super) tensors: Vec<CoefficientTensor<'q>>,
 }
 
@@ -250,7 +257,7 @@ impl<'q> OpenedLeaves<'q> {
             .as_slice()
             .iter()
             .zip(&self.tensors)
-            .zip(input.row_source_iter())
+            .zip(row_source_iter(&input.prime, input.levels.len()))
             .map(|((level, tensor), source)| {
                 RowBases::new(&input.prime, tensor, usize::from(level.r()), source)
             })
@@ -279,8 +286,10 @@ pub fn verify_joint_chains<T: FieldTranscript<F128>>(
 ) -> Result<(Vec<BitClaim>, Claims), BitzError> {
     let batch = Batch::new(input.levels);
     let mut reader = Stream::new(bitz_proof, 0);
-    let (root, tensors) = open_root(input, partials, (&mut reader, &mut ClearDomain), transcript)?
-        .ok_or(BitzError::AbsentFamily)?;
+    let tensors =
+        check_instance(input, partials, &mut ClearDomain)?.ok_or(BitzError::AbsentFamily)?;
+    let reads = (&mut reader, &mut ClearDomain);
+    let root = open_root(input.levels, partials, reads, transcript)?;
     let (mut adapter, claim) =
         verify_head(transcript, statement, keccak_proof, plan.ticked_keccak())?;
     let (leaf, claim) = gkr::verify_chains(
@@ -307,14 +316,15 @@ pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
     transcript: &mut T,
 ) -> Result<Option<OpenedLeaves<'q>>, BitzError> {
     let mut reader = Stream::new(proof, 0);
-    let reads = (&mut reader, &mut ClearDomain);
-    let Some((root, tensors)) = open_root(input, partials, reads, transcript)? else {
+    let Some(tensors) = check_instance(input, partials, &mut ClearDomain)? else {
         return if proof.is_empty() {
             Ok(None)
         } else {
             Err(BitzError::AbsentFamily)
         };
     };
+    let reads = (&mut reader, &mut ClearDomain);
+    let root = open_root(input.levels, partials, reads, transcript)?;
     let batch = Batch::new(input.levels);
     let leaf = verify_forest(batch, root, (&mut reader, &mut ClearDomain), transcript)?;
     let opened = bind_leaves(
@@ -330,12 +340,13 @@ pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
     Ok(Some(opened))
 }
 
-pub(super) fn open_root<'q, T: FieldTranscript<F128>>(
-    input: &PublicInput<'_, 'q>,
+/// Every level's tensor after the instance and target checks; none for an
+/// absent family, which must come with no partials.
+pub(super) fn check_instance<'q, P: PrimeDomain<'q>>(
+    input: &PublicInput<'_, 'q, P::Value>,
     partials: &[u128],
-    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
-    transcript: &mut T,
-) -> Result<Option<(ForestClaim, Vec<CoefficientTensor<'q>>)>, BitzError> {
+    prime: &mut P,
+) -> Result<Option<Vec<CoefficientTensor<'q>>>, BitzError> {
     let Some(terminal) = input.levels.terminal() else {
         return if partials.is_empty() {
             Ok(None)
@@ -345,9 +356,19 @@ pub(super) fn open_root<'q, T: FieldTranscript<F128>>(
     };
     let tensors = input.level_tensors()?;
     let terminal_tensor = tensors.last().ok_or(BitzError::PointShape)?;
-    input.check_target(terminal, terminal_tensor, partials)?;
+    input.check_target(terminal, terminal_tensor, partials, prime)?;
+    Ok(Some(tensors))
+}
+
+pub(super) fn open_root<T: FieldTranscript<F128>, D: StageDomain>(
+    levels: &Levels,
+    partials: &[u128],
+    (reader, domain): (&mut Stream<'_>, &mut D),
+    transcript: &mut T,
+) -> Result<ForestClaim<D::Value>, BitzError> {
+    let terminal = levels.terminal().ok_or(BitzError::PointShape)?;
     bind_terminal_partials(transcript, partials)?;
-    let batch = Batch::new(input.levels);
+    let batch = Batch::new(levels);
     let columns = draw_point(
         batch.column_log(),
         batch.root_grind_bits::<T>()?,
@@ -359,6 +380,8 @@ pub(super) fn open_root<'q, T: FieldTranscript<F128>>(
         .map_err(BitzError::wire)?;
     ExponentSend::Roots.receive(domain, asserted_roots.len());
     batch.bind_roots(transcript, &asserted_roots)?;
+    let roots = domain.coefficients(&asserted_roots);
+    let roots = roots.map_err(BitzError::domain)?;
     let terminal_columns = columns
         .get(..usize::from(terminal.column_log()))
         .ok_or(BitzError::PointShape)?;
@@ -369,28 +392,32 @@ pub(super) fn open_root<'q, T: FieldTranscript<F128>>(
         reader,
         transcript,
     )?;
-    let value = batch.root_claim(&slot_point, &asserted_roots, terminal_root)?;
+    let value = batch.root_claim(&*domain, &slot_point, &roots, terminal_root)?;
     let mut point = columns;
     point.extend(slot_point);
-    Ok(Some((ForestClaim { point, value }, tensors)))
+    Ok(ForestClaim { point, value })
 }
 
-pub(super) fn bind_leaves<'q, T: FieldTranscript<F128>>(
+pub(super) fn bind_leaves<'q, T: FieldTranscript<F128>, D: StageDomain>(
     batch: Batch<'_>,
-    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
-    leaf: ForestClaim,
+    (reader, domain): (&mut Stream<'_>, &mut D),
+    leaf: ForestClaim<D::Value>,
     tensors: Vec<CoefficientTensor<'q>>,
     transcript: &mut T,
-) -> Result<OpenedLeaves<'q>, BitzError> {
+) -> Result<OpenedLeaves<'q, D::Value>, BitzError> {
     let leaves = reader
         .vector(batch.forest_count())
         .map_err(BitzError::wire)?;
     ExponentSend::Leaves.receive(domain, leaves.len());
     batch.bind_leaves(transcript, &leaves)?;
-    batch.check_leaf_claim(&leaf.point, &leaves, leaf.value)?;
+    let values = domain
+        .private_vector(leaves)
+        .map_err(BitzError::domain)?
+        .values;
+    batch.check_leaf_claim(domain, &leaf.point, &values, leaf.value)?;
     Ok(OpenedLeaves {
         point: leaf.point,
-        values: leaves,
+        values,
         tensors,
     })
 }

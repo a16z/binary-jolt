@@ -53,7 +53,7 @@ constants (`endpoint.rs::endpoint_values_for_verifier`).
   `stages/reduce/cycles/family/terminal/evaluate.rs:64`). Here $w_i(r)$ is the weight of claim
   $i$ at the cycle point $r$, read from the deferred segment reads. The claims' values are the
   sent values plus constants, the same as the materialized claims' values. Rust's tests compare
-  the two forms (`stages/reduce/ports/batch/tests.rs:568` and `tests.rs:823`).
+  the two forms (`stages/reduce/ports/batch/tests.rs:612-615` and `tests.rs:820-823`).
 
 So a deferred end changes how the cycle reduction evaluates a tensor claim's weight, not which
 claims it proves. In the Lean model the tensor claims are the input `family` of

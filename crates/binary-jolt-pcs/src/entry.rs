@@ -69,7 +69,7 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
         }
     }
     let mask = lanes.mask().claim(message)?;
-    absorb_claim(transcript, mask)?;
+    absorb_claim(transcript, mask);
     let nonce = grind(transcript, schedule.batch_grind_bits(i))?;
     if let Some(previous) = previous {
         add_queries(weight, &previous, positions, draw_element(transcript)?)?;

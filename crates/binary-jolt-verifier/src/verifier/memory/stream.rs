@@ -1,7 +1,7 @@
 //! Each batch checks its terminal before binding its output cells.
 use super::{
-    advice, continuation, memory_bytecode, memory_image, memory_read, memory_value, AdvisedRam,
-    LateInputs, Memory, TensorClaim, VerifiedRead,
+    advice, continuation, memory_bytecode, memory_image, memory_prefix, memory_read, memory_value,
+    AdvisedRam, LateInputs, Memory, TensorClaim, VerifiedRead,
 };
 use crate::stages::memory::read::verify::ReadInputs;
 use crate::{
@@ -31,7 +31,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
     router: &mut RouterSession<'_, '_, T, S::VerifierState, D::Value>,
     cycles: &CycleSession<D::Value>,
     domain: &mut D,
-) -> Read<(Memory<D::Value>, Option<Vec<TensorClaim>>)> {
+) -> Read<(Memory<D::Value>, Option<Vec<TensorClaim<D::Value>>>)> {
     let channel = &mut router.channel;
     let r_bit = router
         .slots
@@ -60,13 +60,13 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
         .map_err(|error| in_batch(error, "memory.image"))?;
     let address = read.a_ram().map_err(|_| ProofDecodeError::ProofShape)?;
     record!(read_points(&read, address));
-    let advice_eval = binding
-        .filter(|_| router.genesis.is_some())
-        .map(|advice| {
-            let region = advice.identity.region();
-            advice::reduction::verify_stream(&region, address, r_bit, channel, domain)
-        })
-        .transpose()?;
+    let region = (binding.filter(|_| router.genesis.is_some())).map(|a| a.identity.region());
+    let advice_eval = match &region {
+        Some(region) => Some(advice::reduction::verify_stream(
+            region, address, r_bit, channel, domain,
+        )?),
+        None => None,
+    };
     let requests =
         continuation::requests_with(checked, address, r_bit, &mut channel.transcript, |input| {
             let sent = channel.stream.vector(256)?;
@@ -203,6 +203,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
                     claims: &claims,
                     points: &points,
                     straddle,
+                    endpoint: endpoint.as_ref(),
                 };
                 let (output, spans, endpoints) = memory_bytecode::verify::verify(
                     checked,
@@ -222,8 +223,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
                 let mut sent = ends.zip(spans);
                 let mut integer = Vec::new();
                 for (record, (end, span)) in cycles.integer.iter().zip(sent.by_ref()) {
-                    let span = clear_all(span, "M record reduction")?;
-                    integer.extend(record.verifier_claims(&end.point, &span)?);
+                    integer.extend(record.verifier_claims(&*domain, &end.point, &span)?);
                 }
                 let mut binary = Vec::new();
                 for (product, (end, span)) in products.iter().zip(sent.by_ref()) {
@@ -262,6 +262,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
             ports,
             advice_eval,
             endpoint,
+            prefix: memory_prefix::host(checked, region),
         },
         router.coverage.as_ref().map(|_| integer),
     ))

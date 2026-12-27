@@ -10,7 +10,7 @@ hypothesis. This file derives that field from the product's segment
 
 The segment is needed only where Zbc is on. The verifier registers a binary product only for a
 product endpoint in the proof
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:223-230`). So where
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:224-231`). So where
 Zbc is off no segment runs, and no lift to the whole verifier can hold. There the identities hold
 vacuously, and a true claim has a certificate at every error (`Router.Slots.Checked.of_holds`).
 

@@ -6,7 +6,6 @@ use super::*;
 use crate::whir::{
     code::Domain,
     fold::LeafFold,
-    join::validate_opening_shape,
     lanes::LaneDimensions,
     mask::{absorb_claim, draw_nonzero, level_claim, MaskWeight},
     merkle::{DigestLanes, HintScratch, LeafView, MerkleScratch, SiblingView},
@@ -45,7 +44,7 @@ impl Entry {
         mask: Option<MaskSite>,
     ) -> Result<Self, WhirError> {
         if let Some(site) = &mask {
-            absorb_claim(transcript, site.claim)?;
+            absorb_claim(transcript, site.claim);
             check_site(transcript, site.bits, site.nonce, WhirPhase::Batch, 0, 0)?;
         }
         let gamma = if state.samples.is_empty() {
@@ -70,9 +69,16 @@ pub(super) struct OpeningBody<'a, 'wire> {
     proof: Evidence<'a, 'wire>,
 }
 
-enum Evidence<'a, 'wire> {
+/// An opening's proof in one of its three forms.
+pub enum Evidence<'a, 'wire> {
+    /// The messages in transcript order, read from the caller's stream: the
+    /// opening reads exactly its own fields, and the caller checks where the
+    /// section ends.
     Stream(&'a mut Stream<'wire>),
+    /// A decoded proof, whose counts are checked before any draw.
     Owned(&'a WhirOpeningProof),
+    /// The network bytes, with a count before each level's leaves and
+    /// digests, and nothing after the opening.
     Borrowed(&'a [u8]),
 }
 
@@ -87,7 +93,6 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         input: &'a mut Stream<'wire>,
     ) -> Result<Self, WhirError> {
-        state.check_clear_opening(schedule)?;
         let first = schedule.validate_geometry(state.geometry)?;
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
@@ -102,18 +107,8 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         })
     }
 
+    /// A private schedule's sampled paths are bounded here, before any draw.
     pub(super) fn new(
-        schedule: &'a Schedule,
-        state: &'a WhirVerifierState,
-        proof: &'a WhirOpeningProof,
-    ) -> Result<Self, WhirError> {
-        state.check_clear_opening(schedule)?;
-        Self::owned(schedule, state, proof)
-    }
-
-    /// [`Self::new`] of a clear or a private schedule. A private schedule's
-    /// sampled paths are bounded here, before any draw.
-    pub(super) fn owned(
         schedule: &'a Schedule,
         state: &'a WhirVerifierState,
         proof: &'a WhirOpeningProof,
@@ -131,11 +126,7 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
                 }
             })?;
         state.context.validate_parameters(proof.parameters)?;
-        if schedule.masked() {
-            validate_opening_shape(proof, schedule)?;
-        } else {
-            proof.validate(schedule)?;
-        }
+        proof.check_shape(schedule)?;
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
             schedule.commit_samples(),
@@ -154,7 +145,6 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         bytes: &'a [u8],
     ) -> Result<Self, WhirError> {
-        state.check_clear_opening(schedule)?;
         WhirOpeningProof::first_pass(bytes, schedule).ok_or(WhirError::JoinFormatMismatch)?;
         Self::borrowed_checked(schedule, state, bytes)
     }
@@ -164,7 +154,6 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         state: &'a WhirVerifierState,
         bytes: &'a [u8],
     ) -> Result<Self, WhirError> {
-        state.check_clear_opening(schedule)?;
         let first = schedule.validate_geometry(state.geometry)?;
         WhirCommitment::check_length(
             WhirPart::CommitSamples,
@@ -202,6 +191,13 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
         &mut self,
         transcript: &mut T,
     ) -> Result<Entry, WhirError> {
+        let mask = self.mask_site()?;
+        Entry::draw(self.state, transcript, mask)
+    }
+
+    /// Reads and checks level 0's mask claim and entry nonce when the lanes
+    /// are private.
+    pub(super) fn mask_site(&mut self) -> Result<Option<MaskSite>, WhirError> {
         let (masked, bits) = (self.schedule.masked(), self.schedule.entry_grind_bits());
         let (claim, nonce) = match &mut self.proof {
             Evidence::Owned(proof) => proof
@@ -217,8 +213,8 @@ impl<'a, 'wire> OpeningBody<'a, 'wire> {
             }
             Evidence::Stream(_) | Evidence::Borrowed(_) => (None, None),
         };
-        let mask = level_claim(masked, 0, claim)?.map(|claim| MaskSite { claim, bits, nonce });
-        Entry::draw(self.state, transcript, mask)
+        let mask = level_claim(masked, 0, claim)?;
+        Ok(mask.map(|claim| MaskSite { claim, bits, nonce }))
     }
 
     /// Walks every level from the first fold of level 0, then checks
@@ -386,7 +382,7 @@ impl Walk {
         };
         let mask = level_claim(schedule.masked(), i, mask)?;
         if let Some(claim) = mask {
-            absorb_claim(transcript, claim)?;
+            absorb_claim(transcript, claim);
         }
         check_site(
             transcript,

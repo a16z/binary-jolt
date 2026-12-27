@@ -292,7 +292,12 @@ fn randomized_split_certificate_terminals() {
             }
             fused.extend(
                 certificate
-                    .claims_with(&rho, &vec![F128::zero(); certificate.read_count()], true)
+                    .claims_with(
+                        &ClearDomain,
+                        &rho,
+                        &vec![F128::zero(); certificate.read_count()],
+                        true,
+                    )
                     .unwrap(),
             );
             claims.extend(

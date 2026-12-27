@@ -8,6 +8,8 @@ pub mod memory;
 #[rustfmt::skip]
 pub mod reduce;
 
+#[cfg(test)]
+pub(crate) mod counted;
 pub mod engine;
 pub mod hosted;
 pub mod link;

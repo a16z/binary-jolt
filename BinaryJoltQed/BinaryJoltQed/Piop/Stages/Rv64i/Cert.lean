@@ -129,7 +129,7 @@ run (`haltCheckStage_cert`). On this shape the family does not defer, so `open.c
 direct path: `1 / |F|` at each of the `s` sheet challenges and at `ρ_col`. Rust allows at most
 two trace sheets (`s ≤ 1`: `MAX_LOG_SHEETS` at `crates/binary-jolt-arith/src/layout.rs:31`,
 checked at `layout.rs:575`). On plain RV64I Rust builds the layout with
-`Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:590-614`), whose
+`Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:587-611`), whose
 chunk counts fit in one sheet (`chunk_counts`, `layout.rs:94-133`), so there `s = 0` and the `s`
 term is 0. The theorem keeps `s` general.
 
@@ -143,10 +143,10 @@ These caveats bound what this certificate says.
   `2^b` rows, no wrap), which completeness for Rust also needs; admission gives its PC range part
   (`Admitted.pcRange`). The model runs Rust's halt check `check_public_halt` where Rust runs it,
   right before the draw of `γ`. It tests the row at the final PC of the proof header
-  (`crates/binary-jolt-verifier/src/statement.rs:976-985`, `halt_pc`), which is fixed before the
+  (`crates/binary-jolt-verifier/src/statement.rs:965-967`, `final_pc`), which is fixed before the
   stages begin, so it reads no message and no challenge of the stages. The model assumes
   `FinalRowHalts`, the condition under which it passes (`haltCheck_iff`;
-  `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:18-23`). So soundness and completeness
+  `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:19-24`). So soundness and completeness
   both carry over for the halt check.
 * **The commitment opening stays outside the model.** `open.columns` runs every draw that Rust
   makes up to the trace claim (the sheet challenges `π` and `ρ_col`,
@@ -230,7 +230,7 @@ These caveats bound what this certificate says.
   `reduce.cycles` at lines 92-107; on plain RV64I no family defers, so the sheet fold and the
   draw of the column point at lines 129-143 follow).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-  (lines 313-337): the public halt check, which `draw_host_challenges` (lines 342-352) runs right
+  (lines 325-349): the public halt check, which `draw_host_challenges` (lines 354-363) runs right
   before the draw of `γ`.
 * `crates/binary-jolt-verifier/src/verifier/sheet_fold.rs::SheetFold::fold` (lines 38-53): the
   sheet fold of the direct opening.

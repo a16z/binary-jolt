@@ -26,7 +26,7 @@ use binary_jolt_verifier::{
     transcript::{absorb, bind_derived_clear_hook, BinaryJoltTranscript, Fields128},
 };
 use jolt_field::F128;
-use jolt_transcript::{FieldTranscript, PrivateChannel, Transcript};
+use jolt_transcript::{ClearDomain, FieldTranscript, PrivateChannel, Transcript};
 
 use crate::backend::bitz::{device_error, BitzError};
 
@@ -253,7 +253,7 @@ pub(super) fn forest_head(
     let col_log = usize::from(terminal.left().column_log());
     let col_weights = eq_table(columns.get(..col_log).ok_or(BitzError::Shape)?, None);
     let t_root = terminal_root(&col_weights, partials);
-    let claim = batch.root_claim(&slot_point, roots, t_root)?;
+    let claim = batch.root_claim(&ClearDomain, &slot_point, roots, t_root)?;
     let mut point = columns;
     point.extend(slot_point);
     Ok((component, point, claim))
@@ -348,7 +348,7 @@ pub(super) fn forest_tail(
     } else {
         writer.values(leaves);
     }
-    batch.check_leaf_claim(point, leaves, claim)?;
+    batch.check_leaf_claim(&mut ClearDomain, point, leaves, claim)?;
     batch.bind_leaves(transcript, leaves)?;
     let exponent = writer.finish();
     let claims = front

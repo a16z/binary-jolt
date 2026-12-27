@@ -62,7 +62,7 @@ which is not used to verify the opening.
 The stage is general in the number `s` of trace sheet bits. Rust's layout check caps `s` at one
 (`MAX_LOG_SHEETS`, `crates/binary-jolt-arith/src/layout.rs:31`; the check at
 `crates/binary-jolt-arith/src/layout.rs:571-579`). On plain RV64I the verifier builds its layout
-with `Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:590-614`),
+with `Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:587-611`),
 whose chunk counts must fit in one sheet (`chunk_counts`,
 `crates/binary-jolt-arith/src/layout.rs:94-133`), so there `s = 0` and the fold draws nothing.
 `Admitted.admissible` (`Protocol.Layout.Admissible`) states the same one-sheet condition on the

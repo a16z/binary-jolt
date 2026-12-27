@@ -25,7 +25,7 @@ M-only reductions prove, so the content of that theorem is the Xbigint half. Rus
 leaves in steps this file does not model: the decoder pieces go through the sparse prologue
 (`crates/binary-jolt-verifier/src/bitz/leaves.rs::BoundLeaves::normalize`, which calls
 `split_decoder`), and the native gathers and the advice opening take the endpoints of
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:262-346` (`normalize_endpoints`). The M classes
+`crates/binary-jolt-verifier/src/bitz/leaves.rs:270-354` (`normalize_endpoints`). The M classes
 here are the classes of the M-only layout built with the plan's widen mask, which are those of
 `jointMClasses` (`planReadMSources_classes_eq_jointMClasses`), the Lean transcription of Rust's
 loop over the joint layout
@@ -354,7 +354,7 @@ of this theorem is the Xbigint half. Rust checks the M leaf claims through the s
 for the decoder pieces
 (`crates/binary-jolt-verifier/src/bitz/leaves.rs::BoundLeaves::normalize`) and through the
 native gathers and the advice opening on the endpoints
-of `crates/binary-jolt-verifier/src/bitz/leaves.rs:262-346` (`normalize_endpoints`); this theorem
+of `crates/binary-jolt-verifier/src/bitz/leaves.rs:270-354` (`normalize_endpoints`); this theorem
 derives them from none of these. Nor does it show that `mRead` and the source words are what
 Rust opens. -/
 theorem planSourceJoint_claims_of_endpoints

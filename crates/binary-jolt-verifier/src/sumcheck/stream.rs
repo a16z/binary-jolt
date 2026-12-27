@@ -54,27 +54,23 @@ impl<'a, S: Source<'a>, T: FieldTranscript<F128>> Channel<'a, S, T> {
         claimed_sum: D::Value,
         domain: &mut D,
     ) -> Read<(Vec<F128>, D::Value)> {
-        self.reduce_framed_in(
-            stage,
-            Encoding::ScheduledRound,
-            degrees,
-            claimed_sum,
-            domain,
-        )
+        self.reduce_framed_in(stage, false, degrees, claimed_sum, domain)
     }
 
     /// Reads rounds that bind as scheduled rounds, or as `New(stage-send, V)`
-    /// when `encoding` is [`Encoding::Vector`].
-    pub fn reduce_framed_in<D: StageDomain>(
+    /// when `vector` holds.
+    pub(crate) fn reduce_framed_in<D: StageDomain>(
         &mut self,
         stage: &str,
-        encoding: Encoding,
+        vector: bool,
         degrees: &DegreeSchedule,
         claimed_sum: D::Value,
         domain: &mut D,
     ) -> Read<(Vec<F128>, D::Value)> {
         let mut state = Reduction::new(degrees.num_rounds(), claimed_sum)?;
-        state.encoding = encoding;
+        if vector {
+            state.encoding = Encoding::Vector;
+        }
         self.reduce_window(stage, &mut state, degrees.degrees(), domain)?;
         Ok((state.point, state.claim))
     }

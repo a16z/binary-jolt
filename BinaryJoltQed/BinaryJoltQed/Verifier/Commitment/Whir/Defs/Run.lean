@@ -237,10 +237,10 @@ structure Source (m : Type → Type) where
   `crates/binary-jolt-verifier/src/whir/verify/body/ordered.rs::Messages::record` -/
   round : (i j : Nat) → (affine : Bool) → (bits : Nat) → m (Round × Option UInt32)
   /-- The message of level `i`.
-  `crates/binary-jolt-verifier/src/whir/verify/body/ordered.rs::Messages::complete` -/
+  `crates/binary-jolt-verifier/src/whir/verify/body/ordered.rs::Messages::level` -/
   message : (i : Nat) → (level : Level) → m LevelMessage
   /-- The position nonce of level `i`.
-  `crates/binary-jolt-verifier/src/whir/verify/body/ordered.rs::Messages::complete` -/
+  `crates/binary-jolt-verifier/src/whir/verify/body/ordered.rs::Messages::queries` -/
   positionNonce : (i : Nat) → (level : Level) → m (Option UInt32)
   /-- The leaves and siblings of level `i` at `positions`.
   `crates/binary-jolt-verifier/src/whir/verify/body/ordered.rs::Messages::hints` -/
@@ -285,7 +285,7 @@ def foldLevel (i : Nat) (level : Level) (walk : Walk) : m Walk :=
 position nonce, draws the positions, reads the leaves and siblings, authenticates them and folds
 them. A level before the last defers its batch to the next level and moves to the next root. The
 last level checks the final code.
-`crates/binary-jolt-verifier/src/whir/verify/body/ordered.rs::Messages::complete`,
+`crates/binary-jolt-verifier/src/whir/verify/body/close.rs::Private::complete`,
 `crates/binary-jolt-verifier/src/whir/verify/body.rs::Walk::complete`,
 `crates/binary-jolt-verifier/src/whir/verify/body.rs::Walk::defer` -/
 def completeLevel (suite : HashSuite) (i : Nat) (level : Level) (walk : Walk) : m Walk := do

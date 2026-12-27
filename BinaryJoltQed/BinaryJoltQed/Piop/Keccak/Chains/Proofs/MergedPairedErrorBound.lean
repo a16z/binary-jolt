@@ -22,7 +22,7 @@ bounds are the same, since a merged tick costs at most what `tick` costs (`Merge
 * `widenedMergedTick_pathError_le_rounds`: one merged tick with a Keccak split layer moved to a
   larger bundle.
 
-The shared tick is `Tick::verify` in `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:341`.
+The shared tick is `Tick::verify` in `crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322`.
 It draws the product point and then `alpha_b` and `alpha_k` at lines 366 and 367, with no message
 between. The chains end together, as `Chains::ticks` at
 `crates/binary-jolt-verifier/src/chains.rs:64` aligns them.
@@ -142,7 +142,7 @@ with split opening `w` costs what a Keccak layer with Rust's parameters costs:
 * at most `K` rounds, each of degree at most `3`.
 
 Then the merged tick costs at most `pairedTickRoundsBound K opening closing R D`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
 theorem mergedTick_pathError_le_pairedTickRoundsBound (u : Layer O X) (v : Layer O Y)
     (w : SplitOpening O Y v.Claim) {opening closing : ℝ≥0∞} {R D K : ℕ}
@@ -196,7 +196,7 @@ and Rust's parameters.** The partner stream `first` has layers whose costs are b
 Then along every execution the chain's errors sum to at most `pairedChainBound`. This is the bound
 of `keccakPaired_pathError_le`. Each merged tick charges the product point and the two
 coefficients on one node.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:64` (`Chains::ticks`) -/
 theorem keccakMergedPaired_pathError_le (hparams : params = ghashParams)
     (first : LayerStream (keccakTables shape F128) X) {alone opening closing : ℝ≥0∞} {R D : ℕ}
@@ -253,7 +253,7 @@ is the bound of `widenedTick_pathError_le_rounds`. The split layer `k` moves alo
 partner layer `u` on `J` has opening and closing costs at most `opening` and `closing`, at most
 `R` rounds and degrees at most `D`. Moving a split layer keeps its costs, so the bound is that of
 `mergedTick_pathError_le_pairedTickRoundsBound`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
 `crates/binary-jolt-verifier/src/chains.rs:134` (`Tick::shared_degrees`) -/
 theorem widenedMergedTick_pathError_le_rounds (hparams : params = ghashParams) {J : OracleBundle}
     (route : OracleMap J (keccakTables shape F128)) (u : Layer J X) {opening closing : ℝ≥0∞}

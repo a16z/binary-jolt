@@ -706,6 +706,13 @@ For example, in `x y z + a b = t`, send only the padded value of `h = x y`.
 Record `x y = h` and `h z + a b = t`. A chain of `d` hidden digits with a
 public weight needs `max(d − 2, 0)` intermediate sends at a terminal equality.
 
+The M record terminal in `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction::terminal`
+visits the terms of the binary record terminal: the equality factor, live
+mask and masked weight are public columns, followed by the `OneHot_P` terms
+and then `weight·Π_u D_u`. The sent digits are private, but the terminal
+takes no additional private factor for the mask because S4 makes the live
+mask a capacity prefix.
+
 Three cases fix the traversal and the endpoint encoding.
 
 - For the port terminals, the factored expression of

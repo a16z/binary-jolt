@@ -8,6 +8,7 @@ use jolt_field::{Zero, F128};
 use crate::domain::StageDomain;
 use crate::points::{equality_table, PointsError};
 use crate::statement::check_final_pc;
+use std::iter::repeat;
 
 // The coefficient bits are disjoint so equality to one at a Boolean index
 // enforces each part of the predicate without a separate random challenge.
@@ -123,8 +124,8 @@ impl HaltSuccessor {
 /// packs that PC and `H(k)` packs the halt combination of row `k`. A table
 /// built without rows, as for a committed program, has no `H`.
 pub struct HaltTables {
-    entries: Vec<[F128; 3]>,
-    halt: bool,
+    entries: Vec<[F128; 2]>,
+    halt: Option<Vec<F128>>,
 }
 
 impl HaltTables {
@@ -141,29 +142,36 @@ impl HaltTables {
                 actual: log_K_bytecode,
             });
         }
-        let mut entries = Vec::new();
-        (entries.try_reserve_exact(1 << log_K_bytecode)).map_err(|_| PointsError::Allocation {
+        let allocation = |_| PointsError::Allocation {
             variables: log_K_bytecode,
-        })?;
+        };
+        let mut entries = Vec::new();
+        (entries.try_reserve_exact(1 << log_K_bytecode)).map_err(allocation)?;
         let word = |value: u64| F128::from_raw(u128::from(value));
         for index in 0..1_usize << log_K_bytecode {
             let slot = (grid.pc_at(index as u64)).filter(|&pc| {
                 check_final_pc(grid, log_K_bytecode, pc).is_ok_and(|valid| valid == index)
             });
-            let row = rows.and_then(|rows| rows.get(index));
-            let halt = row.map_or(0, |row| HaltSuccessor::packed(configuration, panic, row));
-            entries.push([u64::from(slot.is_some()), slot.unwrap_or(0), halt].map(word));
+            entries.push([u64::from(slot.is_some()), slot.unwrap_or(0)].map(word));
         }
+        let packed = |row| HaltSuccessor::packed(configuration, panic, row);
+        let halt = rows.map(|rows| {
+            let mut halt = Vec::new();
+            (halt.try_reserve_exact(entries.len())).map_err(allocation)?;
+            halt.extend((0..entries.len()).map(|index| word(rows.get(index).map_or(0, packed))));
+            Ok::<_, PointsError>(halt)
+        });
         Ok(Self {
             entries,
-            halt: rows.is_some(),
+            halt: halt.transpose()?,
         })
     }
 
     /// `λV(k) + μW(k) + νH(k)` at every index, with `H` zero when absent.
     pub fn weighted(&self, [lambda, mu, nu]: [F128; 3]) -> Vec<F128> {
-        (self.entries.iter())
-            .map(|&[v, w, h]| lambda * v + mu * w + nu * h)
+        let halt = (self.halt.iter().flatten().copied()).chain(repeat(F128::zero()));
+        (self.entries.iter().zip(halt))
+            .map(|(&[v, w], h)| lambda * v + mu * w + nu * h)
             .collect()
     }
 
@@ -178,11 +186,12 @@ impl HaltTables {
             });
         }
         let eq = equality_table(r)?;
-        let [v, w, h] = (eq.iter().zip(&self.entries))
-            .fold([F128::zero(); 3], |[v, w, h], (&e, &[a, b, c])| {
-                [v + e * a, w + e * b, h + e * c]
+        let [v, w] = (eq.iter().zip(&self.entries))
+            .fold([F128::zero(); 2], |[v, w], (&e, &[a, b])| {
+                [v + e * a, w + e * b]
             });
-        Ok(([v, w], self.halt.then_some(h)))
+        let dot = |halt: &[F128]| (eq.iter().zip(halt)).fold(F128::zero(), |s, (&e, &h)| s + e * h);
+        Ok(([v, w], self.halt.as_deref().map(dot)))
     }
 }
 
@@ -205,7 +214,7 @@ pub fn endpoint_target<D: StageDomain>(
 )]
 mod tests {
     use super::*;
-    use crate::claims::bytecode_read::BytecodeReadAddressSymbolic;
+    use crate::claims::bytecode_read::{BytecodeReadAddressSymbolic, FinalRow};
     use binary_jolt_arith::{Codec, Layout, INSTRUCTION_BYTES};
     use binary_jolt_isa::decode_instruction;
     use jolt_field::{CanonicalEncoding, One, Zero, F128};
@@ -230,7 +239,7 @@ mod tests {
             let (bytecode, encoded, log_K) = fixture(configuration, 11, &words);
             for panic in [false, true] {
                 let mut relation = BytecodeReadAddressSymbolic::new((log_K, configuration));
-                relation.halt = Some(panic);
+                relation.final_row = FinalRow::Halt(panic);
                 for (index, row) in bytecode.rows().iter().enumerate() {
                     let expected = index == usize::from(panic);
                     let bit = |lane: usize| {

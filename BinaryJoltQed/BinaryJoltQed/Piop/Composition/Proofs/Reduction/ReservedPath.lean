@@ -109,7 +109,7 @@ on success when present. The continuation checks its first message against
 the output of the evaluated cycle batch.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::read_coverage`,
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::check_advice_coverage` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
 theorem reserved_path {placed : Placement (committedTable bridge)}
     (front : IntegerLayout placed) (fit : BridgeShape placed)
     (pointer : ℕ → ℕ) (route : Straddle.Family → ℕ → ℕ)
