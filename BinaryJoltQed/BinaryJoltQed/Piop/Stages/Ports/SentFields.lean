@@ -42,6 +42,7 @@ tables.
 * `laneConst`, `Geometry.LaneTables`, `Geometry.LaneTables.affine`: constants on the lane vertices,
   their interpolation at the lane coordinate, and the affine tables.
 * `Geometry.modelLane`: the port model with sent fields and lane constants.
+* `Grouping.id`: one sent field per logical read.
 
 ## Main statements
 
@@ -54,6 +55,9 @@ tables.
 * `endpointRead_laneConst`: a field's linear read plus its interpolated constant is the read of
   its affine table; with `MemberProducts.value_congr` this is the honest terminal of
   `Geometry.modelLane`.
+* `Geometry.modelLane_id_term`, `Geometry.modelLane_id_summand`: with one field per read and
+  constants equal on both lanes, `Geometry.modelLane` has the terminals and polynomials of
+  `Geometry.model`.
 -/
 
 noncomputable section
@@ -372,6 +376,48 @@ def modelLane (E : Grouping G) (key : In → K)
       ((G.model key pub T.affine).term_honest x d r m)
   eval_gap := (G.model key pub T.affine).eval_gap
   gap_degree := (G.model key pub T.affine).gap_degree
+
+end Geometry
+
+
+/-- **Every logical read its own sent field**, the grouping of `Geometry.model`. -/
+def Grouping.id (G : Geometry occ counts) : Grouping G where
+  Sent := G.Field
+  send _ f := f
+  first _ φ := φ
+  send_first _ _ := rfl
+  lane_first _ _ := rfl
+
+namespace Geometry
+
+variable {G : Geometry occ counts} {O : OracleBundle} {K In : Type}
+
+theorem DrawnTables.toLane_aliased (T : G.DrawnTables O K) : T.toLane.Aliased (Grouping.id G) :=
+  fun _ _ _ _ => rfl
+
+/-- **`Geometry.model` is `Geometry.modelLane` with one field per read and constants equal on both
+lanes**: the terminals agree. -/
+theorem modelLane_id_term (key : In → K)
+    (pub : In → (s : OccupiedSlot occ) →
+      Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
+    (T : G.DrawnTables O K) (x : WithValue In (PortsDraw occ counts)) (r : Fin (occ.M + 1) → F128)
+    (sent : (s : OccupiedSlot occ) → G.Field s → F128) (m : Member occ) :
+    (G.modelLane (Grouping.id G) key pub T.toLane T.toLane_aliased).term x r sent m =
+      (G.model key pub T).term x r sent m := by
+  simp only [Geometry.modelLane, Geometry.model, Grouping.id, DrawnTables.toLane, laneConst_const]
+
+/-- **With one field per read and constants equal on both lanes, `Geometry.modelLane` has the
+polynomials of `Geometry.model`**, and so its claims' sums. -/
+theorem modelLane_id_summand (key : In → K)
+    (pub : In → (s : OccupiedSlot occ) →
+      Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
+    (T : G.DrawnTables O K) (x : WithValue In (PortsDraw occ counts)) (d : O.Data)
+    (m : Member occ) :
+    (G.modelLane (Grouping.id G) key pub T.toLane T.toLane_aliased).summand x d m =
+      (G.model key pub T).summand x d m := by
+  simp only [Geometry.modelLane, Geometry.model, LaneTables.affine, DrawnTables.toLane, map_add,
+    map_zero, add_zero]
+  rfl
 
 end Geometry
 
