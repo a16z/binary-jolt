@@ -282,10 +282,50 @@ variable {view occ PortIn}
 /-! ## The input of each stage -/
 
 /-- **The input of `memory.read` with ports**: the bit point `p = x_{s,0:6}`, `r₃`, the four read
-claims and the virtual read `c_mem`.
+claims and, when a family reads virtually, the virtual read `c_mem`.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280) -/
-def zicclsmReadInputOf (x : ZicclsmTailInput view occ PortIn) : ReadPortsInput admitted :=
-  ⟨⟨slice x.x 0 6, x.r₃, x.rs1Value, x.rs2Value, x.rdPreValue, x.ramReadValue⟩, x.cMem⟩
+def zicclsmReadInputOf {virtual : Bool} (x : ZicclsmTailInput view occ PortIn) :
+    ReadPortsInput admitted virtual :=
+  ⟨⟨slice x.x 0 6, x.r₃, x.rs1Value, x.rs2Value, x.rdPreValue, x.ramReadValue⟩, fun _ => x.cMem⟩
+
+/-- **A family reads virtually exactly when one is declared**: the plan gives each declared
+family one accessor, so `memory.read` takes `c_mem` and draws `γ_mem` exactly when
+`occ.any`. -/
+theorem zicclsmReadsVirtually_eq_any {a t : ℕ} {H : PortMemoryHooks O a t}
+    (plan : ZicclsmPortPlan occ H) : H.readsVirtually = occ.any := by
+  have card : H.accessors = Fintype.card (OccupiedSlot occ) :=
+    (Fintype.card_fin _).symm.trans (Fintype.card_congr plan.accessor).symm
+  rw [PortMemoryHooks.readsVirtually, card]
+  cases any : occ.any with
+  | false =>
+    have : IsEmpty (OccupiedSlot occ) := by
+      rw [(occ.any_eq_false_iff).mp any]
+      exact ⟨fun ⟨s, hs⟩ => by cases s <;> exact absurd hs (by decide)⟩
+    exact decide_eq_false (not_not.mpr Fintype.card_eq_zero)
+  | true =>
+    have : Nonempty (OccupiedSlot occ) := by
+      rcases occ with ⟨_ | _, _ | _⟩
+      · exact absurd any (by decide)
+      all_goals first | exact ⟨⟨false, rfl⟩⟩ | exact ⟨⟨true, rfl⟩⟩
+    exact decide_eq_true Fintype.card_ne_zero
+
+/-- **With no family `memory.read` draws exactly `(τ, γ, γ_p)`**: there is no writer address and
+no fold `γ_mem`, as Rust's `RamProtection::draw` draws only `γ_p` on an empty port plan
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`), after `τ` and `γ`. -/
+theorem zicclsmReadDraws_of_any_eq_false {H : PortMemoryHooks O admitted.logKRam admitted.logT}
+    (plan : ZicclsmPortPlan occ H) (h : occ.any = false) :
+    Nonempty (ReadPortsDraws admitted H.readsVirtually occ.hasStore ≃
+      (Fin admitted.logKRam → F128) × (Fin 3 → F128) × F128) := by
+  have store : occ.hasStore = false := by
+    rw [(occ.any_eq_false_iff).mp h]
+    rfl
+  rw [zicclsmReadsVirtually_eq_any plan, h, store]
+  exact ⟨(ReadPortsDraws.equiv admitted false false).symm.trans
+    { toFun := fun d => (d.1, d.2.1, d.2.2.2.1)
+      invFun := fun d => (d.1, d.2.1, fun i => i.elim0, d.2.2, fun i => i.elim0)
+      left_inv := fun _ => Prod.ext rfl (Prod.ext rfl (Prod.ext (funext fun i => i.elim0)
+        (Prod.ext rfl (funext fun i => i.elim0))))
+      right_inv := fun _ => rfl }⟩
 
 variable (adm : ZicclsmAdmitted) (hL : adm.layout = admitted.layout)
 

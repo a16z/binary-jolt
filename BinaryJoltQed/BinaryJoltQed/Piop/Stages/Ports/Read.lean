@@ -14,7 +14,7 @@ writes, and the final RAM is `RamFinal⁺ = portRamFinal`. Over `memoryReadStage
   `c_mem = Σ_P Σ_{k,j} RA_P[k, j] RamVal⁺(k, p, j)` (`readVirtualRead`), and the claim that the port
   reads miss the native protected stores at the bit point, `E(p) = 0` (`readOverlap`);
 * the draw also takes the writer address `q ∈ Fᵃ`, only with a store family, and the virtual-read
-  fold `γ_mem`. The joint draw is `(τ, γ, q, γ_p, γ_mem)`;
+  fold `γ_mem`, only with a virtual reader. The joint draw is `(τ, γ, q, γ_p, γ_mem)`;
 * the RAM member's claim is `ramRead + γ_mem c_mem` and its polynomial gains the port reads
   `γ_mem Σ_P RA_P[k, j] · RamVal⁺_{γ_p}[k, p, j]` and, with a store family, the protected port
   writes `γ_p eq(q, k) eq(r₃, j) C[k] WA[k, p, j]`, with `WA = Σ_P WA_P`;
@@ -39,14 +39,13 @@ family of `memoryReadStage`. The registers member is unchanged.
 
 ## Scope
 
-The stage always draws the memory fold `γ_mem` (`ReadPortsDraws`) and always takes the virtual
-read `c_mem`. Rust does so only for a nonempty port plan: with an empty plan it draws only the
-protection challenge and no address point or fold
-(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`; the nonempty branch is
-lines 196-208). Run with no family, this stage therefore has a different challenge sequence and
-different input claims from Rust's; an equality of error bounds does not make the two protocols
-equal. Selecting the native read stage for an empty plan, or making the fold and its input claim
-conditional, is open.
+The draws follow Rust's `RamProtection::draw`
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-209`): the writer address `q`
+only with a store family, and the fold `γ_mem` and the virtual read `c_mem` only when a family
+reads virtually (`PortMemoryHooks.readsVirtually`). Without a port family the draws are those of
+`memoryReadStage` (`zicclsmReadDraws_of_any_eq_false`). The read-address hooks of the ports do not
+yet depend on the stage's input: `Ports/IndexedHooks.lean` states the indexed form, and using it
+in `readPortsBatch` is open.
 
 ## Main definitions
 
@@ -70,10 +69,12 @@ The occupancy is the hooks `H` (the accessors and the writers) and `hasStore`, w
 whether `q` is drawn and the writes are sent and checked. The straddle plan has one accessor per
 occupied family, since a straddling store also reads its old words
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::old_word`,
-lines 107-110), and one writer, the store family, exactly when `hasStore`. The model always draws
-`γ_mem`: Rust draws it whenever a family reads virtually, which every straddle family does. The
-writer address `q` has `cond hasStore a 0` coordinates, so without a store family it is the
-empty point and the draw has the distribution of `(τ, γ, γ_p, γ_mem)`.
+lines 107-110), and one writer, the store family, exactly when `hasStore`. The model draws
+`γ_mem`, and the input carries `c_mem`, exactly when some family reads virtually
+(`PortMemoryHooks.readsVirtually`, an accessor exists), which every straddle family does. The
+writer address `q` has `cond hasStore a 0` coordinates and the fold `cond virtual 1 0`, so
+without a store family the draw has the distribution of `(τ, γ, γ_p, γ_mem)` and without any
+family that of `(τ, γ, γ_p)`, as in Rust.
 
 ## References
 
@@ -168,16 +169,29 @@ end Tables
 
 /-! ## The claims -/
 
+/-- **Some port family reads its old words virtually**: there is an accessor. Exactly then
+`router.slots` sends the virtual read `c_mem` and `memory.read` draws the fold `γ_mem`.
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`
+(lines 356-378) accepts `c_mem` exactly when a family reads virtually, and
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`
+(lines 190-209) draws the fold only when `c_mem` was read. -/
+def PortMemoryHooks.readsVirtually {a t : ℕ} (H : PortMemoryHooks O a t) : Bool :=
+  decide (H.accessors ≠ 0)
+
 variable (admitted) in
-/-- **The input claims of `memory.read` with ports**: those of `memoryReadStage` and the virtual
-read `c_mem` of `router.slots`.
+/-- **The input claims of `memory.read` with ports**: those of `memoryReadStage` and, when a
+family reads virtually (`virtual`), the virtual read `c_mem` of `router.slots`.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`
 (lines 356-378) -/
-structure ReadPortsInput where
+structure ReadPortsInput (virtual : Bool) where
   /-- The input claims of `memoryReadStage`. -/
   base : ReadInput admitted
-  /-- The claimed virtual read `c_mem`. -/
-  cMem : F128
+  /-- The claimed virtual read `c_mem`, one value with a virtual reader and none without. -/
+  virtualRead : Fin (cond virtual 1 0) → F128
+
+/-- **The claimed virtual read** `c_mem`, zero when no family reads virtually. -/
+def ReadPortsInput.cMem {virtual : Bool} (x : ReadPortsInput admitted virtual) : F128 :=
+  ∑ i, x.virtualRead i
 
 section Claims
 
@@ -186,8 +200,8 @@ variable (H : PortMemoryHooks O admitted.logKRam admitted.logT) (hasStore : Bool
 /-- **The input claims hold**: the register reads as in `InputHolds`, the native read with the
 port writes, the virtual read, the overlap, the protection claim and the output residual with
 the port writes. -/
-structure PortInputHolds (x : ReadPortsInput admitted) (bits : BitTable admitted) (d : O.Data) :
-    Prop where
+structure PortInputHolds (x : ReadPortsInput admitted H.readsVirtually) (bits : BitTable admitted)
+    (d : O.Data) : Prop where
   /-- `rs1 = Rs1(p, r₃)`. -/
   rs1 : x.base.rs1Value =
     twoPartValue x.base.p x.base.r₃ (Tables.rs1 admitted.widths (fieldTable bits) admitted.pub)
@@ -210,8 +224,11 @@ structure PortInputHolds (x : ReadPortsInput admitted) (bits : BitTable admitted
 
 variable (admitted) in
 /-- **The draws before the batch**, in transcript order: `τ`, `γ`, the writer address `q` (with
-`a` coordinates with a store family, none without), `γ_p` and the virtual-read fold `γ_mem`. -/
-structure ReadPortsDraws (hasStore : Bool) where
+`a` coordinates with a store family, none without), `γ_p` and the virtual-read fold `γ_mem`
+(one value with a virtual reader, none without). Without a port family the draws are
+`(τ, γ, γ_p)`, as Rust draws only `γ_p` in `RamProtection::draw` on an empty plan
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`). -/
+structure ReadPortsDraws (virtual hasStore : Bool) where
   /-- The output-check point `τ`. -/
   τ : Fin admitted.logKRam → F128
   /-- The register coefficients `γ₀, γ₁, γ₂`. -/
@@ -220,28 +237,34 @@ structure ReadPortsDraws (hasStore : Bool) where
   q : Fin (cond hasStore admitted.logKRam 0) → F128
   /-- The protection coefficient `γ_p`. -/
   γp : F128
-  /-- The virtual-read fold `γ_mem`. -/
-  γmem : F128
+  /-- The virtual-read fold `γ_mem`, drawn only with a virtual reader. -/
+  fold : Fin (cond virtual 1 0) → F128
+
+/-- **The virtual-read fold** `γ_mem`, zero when it is not drawn. -/
+def ReadPortsDraws.γmem {virtual hasStore : Bool} (d : ReadPortsDraws admitted virtual hasStore) :
+    F128 :=
+  ∑ i, d.fold i
 
 variable (admitted) in
 /-- The draws are the tuple `(τ, γ, q, γ_p, γ_mem)`. -/
-def ReadPortsDraws.equiv :
+def ReadPortsDraws.equiv (virtual : Bool) :
     (Fin admitted.logKRam → F128) × (Fin 3 → F128) ×
-        (Fin (cond hasStore admitted.logKRam 0) → F128) × F128 × F128 ≃
-      ReadPortsDraws admitted hasStore where
+        (Fin (cond hasStore admitted.logKRam 0) → F128) × F128 × (Fin (cond virtual 1 0) → F128) ≃
+      ReadPortsDraws admitted virtual hasStore where
   toFun d := ⟨d.1, d.2.1, d.2.2.1, d.2.2.2.1, d.2.2.2.2⟩
-  invFun d := (d.τ, d.γ, d.q, d.γp, d.γmem)
+  invFun d := (d.τ, d.γ, d.q, d.γp, d.fold)
   left_inv _ := rfl
   right_inv _ := rfl
 
 /-- The verifier draws the tuple uniformly. -/
-instance : SampleableType (ReadPortsDraws admitted hasStore) :=
-  .ofEquiv (ReadPortsDraws.equiv admitted hasStore)
+instance {virtual : Bool} : SampleableType (ReadPortsDraws admitted virtual hasStore) :=
+  .ofEquiv (ReadPortsDraws.equiv admitted hasStore virtual)
 
 /-- **The claims after the draws**: the registers claim as in `ReadSumsHold`, the RAM claim
 `ramRead + γ_mem c_mem = RamRead⁺(p, r₃) + γ_p B + γ_mem (V(p) + γ_p E(p))` and the output
 residual with the port writes at `τ`. -/
-structure PortSumsHold (x : WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore))
+structure PortSumsHold (x : WithValue (ReadPortsInput admitted H.readsVirtually)
+      (ReadPortsDraws admitted H.readsVirtually hasStore))
     (bits : BitTable admitted) (d : O.Data) : Prop where
   /-- `γ₀ rs1 + γ₁ rs2 + γ₂ rdPre = γ₀ Rs1(p, r₃) + γ₁ Rs2(p, r₃) + γ₂ RdPre(p, r₃)`. -/
   registers : x.value.γ 0 * x.claims.base.rs1Value + x.value.γ 1 * x.claims.base.rs2Value +
@@ -384,7 +407,8 @@ variable (H : PortMemoryHooks O admitted.logKRam admitted.logT) (hasStore : Bool
 are products of three extensions as in `ReadMember.summand`; the RAM member is the native
 product plus the port reads plus, with a store family, the protected writes. -/
 def readPortsSummand
-    (x : WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore))
+    (x : WithValue (ReadPortsInput admitted H.readsVirtually)
+      (ReadPortsDraws admitted H.readsVirtually hasStore))
     (bits : BitTable admitted) (d : O.Data) :
     (m : ReadMember) → MvPolynomial (Fin (ReadMember.window admitted m).len) F128
   | .registers =>
@@ -409,7 +433,8 @@ port_wa[w]`, the last summand only with a store family.
 `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
 (lines 117-146) -/
 def readPortsBatch :
-    Batch O (WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore))
+    Batch O (WithValue (ReadPortsInput admitted H.readsVirtually)
+      (ReadPortsDraws admitted H.readsVirtually hasStore))
       (ReadPortsOutput admitted hasStore H.accessors (cond hasStore H.writers 0)) where
   Member := ReadMember
   rounds := admitted.logKRam + admitted.logT
@@ -463,9 +488,10 @@ def readPortsMirror :
 /-- **The joint draw of `(τ, γ, q, γ_p, γ_mem)`**, from the input claims `PortInputHolds` to the
 claims after the draws `PortSumsHold`, with the mirror claim beside them. Its error is `a / |F|`
 without a store family and `(a + 1) / |F|` with one. -/
-def readPortsDraw : Stage O (ReadPortsInput admitted)
-    (WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore)) :=
-  drawStage (ReadPortsDraws admitted hasStore)
+def readPortsDraw : Stage O (ReadPortsInput admitted H.readsVirtually)
+    (WithValue (ReadPortsInput admitted H.readsVirtually)
+      (ReadPortsDraws admitted H.readsVirtually hasStore)) :=
+  drawStage (ReadPortsDraws admitted H.readsVirtually hasStore)
     (fun x d => PortInputHolds H hasStore x (bitsOf d) d ∧
       RamMirrorRestricted admitted x.base.r₃ (bitsOf d))
     (fun x d => PortSumsHold H hasStore x (bitsOf d) d ∧
@@ -477,13 +503,13 @@ def readPortsDraw : Stage O (ReadPortsInput admitted)
 `β`, runs the `a + t` rounds of degree three from
 `β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M (ramRead + γ_mem c_mem)`, reads the native values,
 `port_ra` and `port_wa`, and checks the final value against the terms of `readPortsBatch`. -/
-def memoryReadPortsStage : Stage O (ReadPortsInput admitted)
+def memoryReadPortsStage : Stage O (ReadPortsInput admitted H.readsVirtually)
     (ReadPortsOutput admitted hasStore H.accessors (cond hasStore H.writers 0)) :=
   (readPortsDraw H hasStore bitsOf).seq ((readPortsBatch H hasStore bitsOf).stageWithSide
     (readPortsMirror H hasStore bitsOf)) id
 
 /-- **The input claims**: `PortInputHolds` and the mirror claim `RamMirrorRestricted`. -/
-theorem memoryReadPortsStage_pre (x : ReadPortsInput admitted) (d : O.Data) :
+theorem memoryReadPortsStage_pre (x : ReadPortsInput admitted H.readsVirtually) (d : O.Data) :
     (memoryReadPortsStage H hasStore bitsOf).Pre x d ↔
       PortInputHolds H hasStore x (bitsOf d) d ∧
         RamMirrorRestricted admitted x.base.r₃ (bitsOf d) :=
@@ -502,7 +528,9 @@ theorem memoryReadPortsStage_post
   Iff.rfl
 
 /-- **The error of `memory.read` with ports** is `(4a + 3t + 1 + [store]) / |F|`: the joint draw
-`(a + [store]) / |F|`, `β` `1 / |F|` and `3 / |F|` at each of the `a + t` rounds. -/
+`(a + [store]) / |F|`, `β` `1 / |F|` and `3 / |F|` at each of the `a + t` rounds. The fold
+`γ_mem` adds no term: without a virtual reader it is not drawn, and with one it raises the RAM
+check to degree two, below the output check's `a` at `τ`. -/
 theorem memoryReadPortsStage_errBound : (memoryReadPortsStage H hasStore bitsOf).errBound =
     (4 * admitted.logKRam + 3 * admitted.logT + 1 + hasStore.toNat : ℝ≥0∞) /
       Fintype.card F128 := by
