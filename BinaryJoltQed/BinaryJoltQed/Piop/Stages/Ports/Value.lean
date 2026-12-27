@@ -315,8 +315,8 @@ theorem eval_memoryValuePortsAt {I : Type} (view : I → ValueInput mem × F128)
     ((memoryValuePortsStageAt mem bitsOf H view).script z).eval d
         (memoryValuePortsTranscriptAt mem bitsOf H view γ β rounds
           ⟨rdWa, store, inc, ramRa⟩ wa) =
-      let x := (view z).1
-      let ι := (view z).2
+      let x := valueViewClaims view z
+      let ι := valueViewInitial view z
       let γ_v := γ 0
       let γ_f := γ 1
       let claim := β .registers * x.registersVal +

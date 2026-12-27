@@ -52,6 +52,8 @@ claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 * `RegisterIdentity`, `RamValueIdentity`, `RamFinalIdentity`, `valueInputLanguage`,
   `valueOutputLanguage`: the claims before and after the stage.
 * `ValueMember`: the members, `registers` and `ram`.
+* `valueViewClaims`, `valueViewInitial`: the claims of `memory.read` and the initial memory `ι`
+  that a view reads.
 * `valueClaim`, `valuePolynomial`: each member's input claim and its polynomial in the cycle
   variables, a sum of products of multilinear extensions of cycle tables.
 * `valueBatch`: the batch; `valueDraw`: the draw of `(γ_v, γ_f)` before it.
@@ -372,6 +374,19 @@ instance : Fintype ValueMember :=
 theorem ValueMember.sum_univ (f : ValueMember → F128) : ∑ m, f m = f .registers + f .ram :=
   Finset.sum_pair (by decide)
 
+/-- **The claims of `memory.read` that a view reads at `z`**: the value claims `registersVal`,
+`ramVal`, `ramFinal`, the points `a_ram`, `p`, `r₄` and the draw `γ_p` that `memory.value` starts
+from. No Rust counterpart: a view pairs these claims with an initial memory, and this names the
+first part. -/
+abbrev valueViewClaims {I : Type} (view : I → ValueInput mem × F128) (z : I) : ValueInput mem :=
+  (view z).1
+
+/-- **The initial memory that a view reads at `z`**, the value `ι` at `(a_ram, p)` that Rust adds
+to both RAM claims (`RamInitialInput + RamInitialImage` for a public program; see
+`initialMemoryAt`). No Rust counterpart: this names the second part of the view. -/
+abbrev valueViewInitial {I : Type} (view : I → ValueInput mem × F128) (z : I) : F128 :=
+  (view z).2
+
 /-- **The input claim of each member**, from the claims of `memory.read` beside an initial memory
 `ι` (`view`) and `(γ_v, γ_f)`: `RegistersVal` for the registers, and
 `γ_v (RamVal + ι) + γ_f (RamFinal + ι)` for the RAM. Rust adds `RamInitialInput + RamInitialImage`
@@ -379,10 +394,10 @@ to both RAM claims, which is `M̃₀(a_ram, p)` (`initialMemoryAt`) for a public
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::inputs` (lines 449-514) -/
 def valueClaimAt {I : Type} (view : I → ValueInput mem × F128)
     (x : WithValue I (Fin 2 → F128)) : ValueMember → F128
-  | .registers => (view x.claims).1.registersVal
+  | .registers => (valueViewClaims view x.claims).registersVal
   | .ram =>
-    x.value 0 * ((view x.claims).1.ramVal + (view x.claims).2) +
-      x.value 1 * ((view x.claims).1.ramFinal + (view x.claims).2)
+    x.value 0 * ((valueViewClaims view x.claims).ramVal + valueViewInitial view x.claims) +
+      x.value 1 * ((valueViewClaims view x.claims).ramFinal + valueViewInitial view x.claims)
 
 /-- **The input claim of each member** at the public initial memory `ι = M̃₀(a_ram, p)`. Rust:
 `RamValEvaluationSymbolic::input_expression`
@@ -641,7 +656,8 @@ def memoryValueTranscript (γ : Fin 2 → F128) (β : ValueMember → F128)
   memoryValueTranscriptAt mem bitsOf initialView γ β rounds values
 
 /-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryValueStageAt`). The view
-gives the claims `x` of `memory.read` and the initial memory `ι` at `z`. On the draws
+gives the claims `x` of `memory.read` (`valueViewClaims`) and the initial memory `ι`
+(`valueViewInitial`) at `z`. On the draws
 `γ = (γ_v, γ_f)` and `β`, the rounds and the sent values `rdWa, store, inc, ramRa`:
 
 * the round checks of the `t` rounds `gᵢ`, `rᵢ`, with each coefficient of `X` recovered from its
@@ -667,8 +683,8 @@ theorem eval_memoryValueAt {I : Type} (view : I → ValueInput mem × F128) (z :
     (rdWa store inc ramRa : F128) :
     ((memoryValueStageAt mem bitsOf view).script z).eval d
         (memoryValueTranscriptAt mem bitsOf view γ β rounds ⟨rdWa, store, inc, ramRa⟩) =
-      let x := (view z).1
-      let ι := (view z).2
+      let x := valueViewClaims view z
+      let ι := valueViewInitial view z
       let γ_v := γ 0
       let γ_f := γ 1
       let claim := β .registers * x.registersVal +

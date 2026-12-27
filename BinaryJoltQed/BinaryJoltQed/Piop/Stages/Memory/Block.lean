@@ -62,6 +62,8 @@ covers the configuration without them.
   block, the claims that pass `memory.value`, and the output with its claims.
 * `memoryReadValue`, `memoryReadValueTranscript`, `memoryReadValueStage`: the block, its
   transcript and the block as a stage.
+* `evalChecks`, `evalOutput`, `evalData`: the checks, the output claims and the data of an
+  evaluated script.
 
 ## Main statements
 
@@ -152,6 +154,23 @@ def MemoryReadValueOutput.Holds (z : MemoryReadValueOutput admitted)
     (bits : BitTable admitted) : Prop :=
   (z.value, bits) ∈ valueOutputLanguage admitted ∧ UntouchedReadClaims z.read bits
 
+/-- **The checks of an evaluated script**: the verifier checks, in transcript order, that
+`Choreo.eval` returns beside the output claims and the data. No Rust counterpart: a name for a
+part of the evaluation. -/
+abbrev evalChecks {S D : Type} (result : List Choreo.VerifierCheck × S × D) :
+    List Choreo.VerifierCheck :=
+  result.1
+
+/-- **The output claims of an evaluated script**, which the next stage starts from. No Rust
+counterpart: a name for a part of the evaluation. -/
+abbrev evalOutput {S D : Type} (result : List Choreo.VerifierCheck × S × D) : S :=
+  result.2.1
+
+/-- **The data after an evaluated script**, the committed oracles it hands on. No Rust
+counterpart: a name for a part of the evaluation. -/
+abbrev evalData {S D : Type} (result : List Choreo.VerifierCheck × S × D) : D :=
+  result.2.2
+
 /-! ## The bridge between the two stages -/
 
 /-- **The input claims of `memory.value` are the value claims of `memory.read`**: at the
@@ -241,8 +260,9 @@ theorem eval_memoryReadValue (x : ReadInput admitted) (d : O.Data)
     (memoryReadValue admitted bitsOf x).eval d
         (memoryReadValueTranscript admitted bitsOf trRead trValue) =
       let read := (memoryRead admitted bitsOf x).eval d trRead
-      let value := (memoryValue admitted bitsOf (valueInputOfRead read.2.1.openings)).eval d trValue
-      (read.1 ++ value.1, ⟨read.2.1, value.2.1⟩, d) := by
+      let value :=
+        (memoryValue admitted bitsOf (valueInputOfRead (evalOutput read).openings)).eval d trValue
+      (evalChecks read ++ evalChecks value, ⟨evalOutput read, evalOutput value⟩, d) := by
   rw [memoryReadValue_eq_bind, memoryRead_eq_script, memoryValue_eq_script]
   exact eval_runThenRun (memoryReadStage_cert admitted bitsOf)
     (memoryValueStage_cert admitted bitsOf) (fun y => valueInputOfRead y.openings)
@@ -288,7 +308,7 @@ theorem completeAt_memoryReadValue {x : ReadInput admitted} {d : O.Data}
 /-- **The block keeps the committed data**: each stage keeps it, and so does the output line. -/
 private theorem memoryReadValue_keeps (x : ReadInput admitted) (d : O.Data)
     (tr : OracleTranscript (memoryReadValueSpec admitted bitsOf)) :
-    ((memoryReadValue admitted bitsOf x).eval d tr).2.2 = d := by
+    evalData ((memoryReadValue admitted bitsOf x).eval d tr) = d := by
   rw [memoryReadValue_eq_bind]
   exact eval_bind_keeps ((memoryReadStage_cert admitted bitsOf).keeps x d)
     (fun _ => eval_bind_keeps ((memoryValueStage_cert admitted bitsOf).keeps _ d) fun _ _ => rfl) tr
