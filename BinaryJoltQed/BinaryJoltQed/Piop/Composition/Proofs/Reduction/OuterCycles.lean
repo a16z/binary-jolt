@@ -21,7 +21,7 @@ open Interactive Interaction PFunctor FreeM Verifier Verifier.Transcript
 open Integer.Bridge Hosted Router.Cycles Ledger Ledger.Epoch1
 open Reduce.Cycles (TableView)
 open Choreo (VerifierCheck)
-open private run_applyBatch from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 open private CycleSource.batch_rejection from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.BatchRejection
 open private readBoth from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterRegistration
@@ -59,7 +59,7 @@ private theorem step_list {bundle : OracleBundle} {X : Type} {s t : OracleProtoc
       q.1 ++ (((rest q.2.1).run t (runs q.2.1)).eval q.2.2 parts.2).1 := by
   intro parts q joined
   have bind : joined = batch.bind (fun x => (rest x).run t (runs x)) :=
-    run_applyBatch (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
+    run_applyBatch_tail (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
       (fun _ => runs) (fun _ => ⟨t, rfl, runs⟩) () tr
   rw [bind]
   conv_lhs => rw [← Generic.Transcript.append_split s (fun _ => t) tr]

@@ -15,28 +15,43 @@ protocol
   run y ← fun _ => (spartanOuterStage admitted bitsOf).script x₀
   run s ← fun _ => (routerSlotsDeferredStage admitted bitsOf).script y
   run w ← fun _ => (routerCyclesDeferredStage admitted bitsOf).script s.cyclesInput
-  run m ← fun _ => (memoryReadImageValueStage admitted bitsOf staticOf).script
+  run r ← fun _ => (memoryReadStage admitted bitsOf).script
     (readInputOf (tailInputOf (view := view) mirror w))
+  run v ← fun _ => memoryImage admitted.committedMeta staticOf (imageInputOfRead r.openings)
+  run z ← fun _ => (memoryValueStageAt admitted bitsOf id).script (valueViewOfImage r.openings v)
   run b ← fun _ => (memoryBytecodeCommittedStage admitted bitsOf staticOf).script
-    (bytecodeInputOf (tailInputOf (view := view) mirror w) m.read m.value)
+    (bytecodeInputOf (tailInputOf (view := view) mirror w) r z)
   run c ← fun _ => (cycleReductionStage view (plainRv64iShape mirror)).script
-    (committedCycleInputOf (tailInputOf mirror w) m.read m.value b)
+    (committedCycleInputOf (tailInputOf mirror w) r z b)
   run _ ← fun _ => (columnOpeningStage view (plainRv64iShape mirror) traceOracle).script c
-  run u, oracles o ← fun _ => (staticOpeningsStage staticOracle).script
-    (b.opening, m.image.opening)
+  run u, oracles o ← fun _ => (staticOpeningsStage staticOracle).script (b.opening, v.opening)
   output u, oracles o
 ```
 
 Here `plainRv64iShape mirror` is the cycle batch shape of plain RV64I (no added column claim, no
-family), as in the public block `rv64i` (`Rv64i/Cert.lean`). The line `m` is the memory block
-`memory.read`, `memory.image`, `memory.value` (`memoryReadImageValue`): the carried claim of
-`memory.image` depends on the output of `memory.read`, and the soundness of the three stages is
-proved for them together (`memoryReadImageValue_cert`), so the block keeps them on one line; its
-output `m` holds the three outputs `m.read`, `m.image`, `m.value`, and `eval_rv64iCommitted`
-states the checks of each of the three. The first three lines are the front chain (`frontChain`),
-and the last five are the committed tail `rv64iCommittedTail` at `tailInputOf mirror w` by
-definition (`rv64iCommitted_eq_tail`). The block ends with an `output` line for the reason given
-in `Rv64i/Cert.lean`.
+family), as in the public block `rv64i` (`Rv64i/Cert.lean`). The lines are:
+
+1. `spartan.outer` reduces the R1CS claim to `az`, `bz`, `cz` at `r = (ρ₁, r₁)`;
+2. `router.slots` reduces them to the slot point `x` and the five folds `f_ρ`;
+3. `router.cycles` reduces the folds to the 18 values at the cycle point `r₃`;
+4. `memory.read` reduces the register and RAM read claims to `(a_ram, r₄)` at `p = x_{0:6}`;
+5. `memory.image` receives the image value `v = RamInitialImage(a_ram, p)` and reduces it to a
+   face claim of the image face, checked at the end;
+6. `memory.value` reduces the value claims of `memory.read` at the initial memory
+   `ι = RamInitialInput(a_ram, p) + v` to `r₅`;
+7. committed `memory.bytecode` reduces the bytecode terms to `a_bc`, with the prover-sent static
+   columns `c_bc` in place of the program rows, and computes the folds `h_e` from them;
+8. `reduce.cycles` reduces the remaining cycle claims, with these folds, to the column values at
+   `r₆`;
+9. `open.columns` checks the column values against the trace oracle;
+10. the static openings check the face claims of `memory.bytecode` and `memory.image` against
+   the static commitment.
+
+The carried claim of `memory.image` depends on the output `r` of `memory.read`: the soundness
+proof picks it at line 5 (`memoryImage_bindScope`). The first three lines are the front chain
+(`frontChain`), and the last seven are the committed tail `rv64iCommittedTail` at
+`tailInputOf mirror w` by definition (`rv64iCommitted_eq_tail`). The block ends with an `output`
+line for the reason given in `Rv64i/Cert.lean`.
 
 ## The data passed between lines
 
@@ -51,15 +66,15 @@ takes from each earlier output.
 | `router.slots`              | `y`: ρ₁, r₁, az, bz, cz                                        |
 | `router.cycles`             | `s`: r₁, x, the five folds f_ρ                                 |
 | `memory.read`               | `w`: p, r₃, the read values rs1, rs2, rdPre, ramRead           |
-| `memory.image`              | `m.read`: a_ram, p                                             |
-| `memory.value`              | `m.read`: registersVal, ramVal, ramFinal, a_ram, p, r₄, γ_p;   |
-|                             | `m.image`: the image value v, in `ι = RamInitialInput + v`     |
-| `memory.bytecode` committed | `w`: x, r₃, fetched; `m.read`: a_ram, r₄, rs1Ra, rs2Ra, rdWa;  |
-|                             | `m.value`: r₅, rdWa, store                                     |
-| `reduce.cycles`             | `w`: x, r₃, router; `m.read`: a_ram, r₄, ramRa;                |
-|                             | `m.value`: r₅, ramRa, inc; `b`: a_bc, z_bc, the folds h_e      |
+| `memory.image`              | `r`: a_ram, p                                                  |
+| `memory.value`              | `r`: registersVal, ramVal, ramFinal, a_ram, p, r₄, γ_p;        |
+|                             | `v`: the image value v, in `ι = RamInitialInput + v`           |
+| `memory.bytecode` committed | `w`: x, r₃, fetched; `r`: a_ram, r₄, rs1Ra, rs2Ra, rdWa;       |
+|                             | `z`: r₅, rdWa, store                                           |
+| `reduce.cycles`             | `w`: x, r₃, router; `r`: a_ram, r₄, ramRa;                     |
+|                             | `z`: r₅, ramRa, inc; `b`: a_bc, z_bc, the folds h_e            |
 | `open.columns`              | `c`: r₆, the column values C, the family endpoint (absent)     |
-| static openings             | `b`: the bytecode face claim; `m.image`: the image face claim  |
+| static openings             | `b`: the bytecode face claim; `v`: the image face claim        |
 
 ## The verifier's checks
 
@@ -113,14 +128,15 @@ with `FinalRowHalts` are exactly the claims before the committed tail.
 The error is the sum of the stage errors (`rv64iCommittedStage_errBound`),
 
 ```
-((4t + 25) + 36 + (5t + 1) + (4a + 2m + 7t + 5) + (2b + 3) + (2 + t D) + (s + 1)) / |F|
+((4t + 25) + 36 + (5t + 1) + (4a + 3t + 1) + (2m + 2) + (4t + 2) + (2b + 3) + (2 + t D)
+    + (s + 1)) / |F|
   = (4a + 2b + 2m + (16 + D) t + s + 73) / |F|
 ```
 
-for `a = log K_ram`, `b = log K_bc`, `m` the log of the number of image words, `t = log T`,
-`s = log P_T` and the cycle degree `D`. Against the public mode, `memory.image` adds `2m + 2`,
-committed `memory.bytecode` adds one for the draw of `ρ_col` of the bytecode face, and the static
-openings draw nothing.
+with one term for each of the first nine lines, in order, for `a = log K_ram`, `b = log K_bc`,
+`m` the log of the number of image words, `t = log T`, `s = log P_T` and the cycle degree `D`.
+Against the public mode, `memory.image` adds `2m + 2`, committed `memory.bytecode` adds one for
+the draw of `ρ_col` of the bytecode face, and the static openings draw nothing.
 
 ## Caveats
 
@@ -141,7 +157,7 @@ These caveats bound what the certificate `rv64iCommitted_cert` says.
   (the trace view and the bit table read the same committed data) is a hypothesis, and
   `open.columns` and the static openings check their claims against ideal oracles (`TraceOracle`,
   `StaticFaceOracle`). Rust opens the trace claim and the two face claims in one WHIR call
-  (`crates/binary-jolt-verifier/src/verifier/openings.rs:190-197`), whose soundness error
+  (`crates/binary-jolt-verifier/src/verifier/openings.rs:199-206`), whose soundness error
   is not in `rv64iCommittedStage_errBound`.
 * **The segment is single.** `memory.image` runs only for a committed program whose role has no
   input (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:55`), and the committed halt
@@ -184,7 +200,7 @@ These caveats bound what the certificate `rv64iCommitted_cert` says.
 * `committedTailInputHolds_iff`: the claims before the committed tail are those before the
   public tail.
 * `rv64iCommitted_eq_script`, `rv64iCommitted_eq_bind`, `rv64iCommitted_eq_tail`: the block is the
-  script of the stage, eight `run` lines and the output line, and its last five lines are the
+  script of the stage, ten `run` lines and the output line, and its last seven lines are the
   committed tail. The verifier's checks as formulas are `eval_rv64iCommitted`
   (`Rv64i/CommittedChecks.lean`).
 * `rv64iCommittedStage_pre`, `rv64iCommittedStage_post`, `rv64iCommittedStage_errBound`: the
@@ -201,7 +217,7 @@ The seam does not take `StaticEncodes`: the claims before the committed tail con
 block itself, not a `Stage.seq` of the front chain and the committed tail, for the reason given
 in `Rv64i/Cert.lean`: the messages and challenges of the sequence associate differently, and the
 two scripts would have different types. Soundness and completeness run the first three lines with
-the steps of `Scope.lean` and reuse the proofs of the committed tail for the last five.
+the steps of `Scope.lean` and reuse the proofs of the committed tail for the last seven.
 
 ## References
 
@@ -311,20 +327,22 @@ variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
   (staticOf : O.Data → StaticTable admitted.committedMeta.shape) (traceOracle : TraceOracle view)
   (staticOracle : StaticFaceOracle staticOf)
 
-/-- **The messages and challenges of the committed RV64I PIOP**: those of the eight `run` lines,
+/-- **The messages and challenges of the committed RV64I PIOP**: those of the ten `run` lines,
 in transcript order, and the empty output line. -/
 abbrev rv64iCommittedSpec : OracleProtocolSpec :=
   (spartanOuterStage admitted bitsOf).spec.append fun _ =>
   (routerSlotsDeferredStage admitted bitsOf).spec.append fun _ =>
   (routerCyclesDeferredStage admitted bitsOf).spec.append fun _ =>
-  (memoryReadImageValueStage admitted bitsOf staticOf).spec.append fun _ =>
+  (memoryReadStage admitted bitsOf).spec.append fun _ =>
+  (memoryImageBase admitted.committedMeta staticOf).spec.append fun _ =>
+  (memoryValueStageAt admitted bitsOf id).spec.append fun _ =>
   (memoryBytecodeCommittedStage admitted bitsOf staticOf).spec.append fun _ =>
   (cycleReductionStage view (plainRv64iShape mirror)).spec.append fun _ =>
   (columnOpeningStage view (plainRv64iShape mirror) traceOracle).spec.append fun _ =>
   (staticOpeningsStage staticOracle).specThenOutput
 
-/-- **The committed RV64I PIOP as a block**: the stages in transcript order, each on the input
-built from the earlier outputs (module docstring, "The data passed between lines"). -/
+/-- **The committed RV64I PIOP as a block**: the ten stages in transcript order, each on the
+input built from the earlier outputs (module docstring, "The data passed between lines"). -/
 def rv64iCommitted : Choreo.OracleScript SpartanOuterInput O Unit O
     (rv64iCommittedSpec admitted view mirror bitsOf staticOf traceOracle staticOracle) Unit Unit :=
   protocol
@@ -332,15 +350,16 @@ def rv64iCommitted : Choreo.OracleScript SpartanOuterInput O Unit O
     run y ← fun _ => (spartanOuterStage admitted bitsOf).script x₀
     run s ← fun _ => (routerSlotsDeferredStage admitted bitsOf).script y
     run w ← fun _ => (routerCyclesDeferredStage admitted bitsOf).script s.cyclesInput
-    run m ← fun _ => (memoryReadImageValueStage admitted bitsOf staticOf).script
+    run r ← fun _ => (memoryReadStage admitted bitsOf).script
       (readInputOf (tailInputOf (view := view) mirror w))
+    run v ← fun _ => memoryImage admitted.committedMeta staticOf (imageInputOfRead r.openings)
+    run z ← fun _ => (memoryValueStageAt admitted bitsOf id).script (valueViewOfImage r.openings v)
     run b ← fun _ => (memoryBytecodeCommittedStage admitted bitsOf staticOf).script
-      (bytecodeInputOf (tailInputOf (view := view) mirror w) m.read m.value)
+      (bytecodeInputOf (tailInputOf (view := view) mirror w) r z)
     run c ← fun _ => (cycleReductionStage view (plainRv64iShape mirror)).script
-      (committedCycleInputOf (tailInputOf mirror w) m.read m.value b)
+      (committedCycleInputOf (tailInputOf mirror w) r z b)
     run _ ← fun _ => (columnOpeningStage view (plainRv64iShape mirror) traceOracle).script c
-    run u, oracles o ← fun _ => (staticOpeningsStage staticOracle).script
-      (b.opening, m.image.opening)
+    run u, oracles o ← fun _ => (staticOpeningsStage staticOracle).script (b.opening, v.opening)
     output u, oracles o
 
 /-- **The committed RV64I PIOP**, the block `rv64iCommitted` as a stage. Its input claims are
@@ -356,7 +375,9 @@ def rv64iCommittedStage : Stage O SpartanOuterInput Unit where
   err := (spartanOuterStage admitted bitsOf).errThen <|
     (routerSlotsDeferredStage admitted bitsOf).errThen <|
     (routerCyclesDeferredStage admitted bitsOf).errThen <|
-    (memoryReadImageValueStage admitted bitsOf staticOf).errThen <|
+    (memoryReadStage admitted bitsOf).errThen <|
+    (memoryImageBase admitted.committedMeta staticOf).errThen <|
+    (memoryValueStageAt admitted bitsOf id).errThen <|
     (memoryBytecodeCommittedStage admitted bitsOf staticOf).errThen <|
     (cycleReductionStage view (plainRv64iShape mirror)).errThen <|
     (columnOpeningStage view (plainRv64iShape mirror) traceOracle).errThen
@@ -364,7 +385,9 @@ def rv64iCommittedStage : Stage O SpartanOuterInput Unit where
   errBound := (spartanOuterStage admitted bitsOf).errBound +
     (routerSlotsDeferredStage admitted bitsOf).errBound +
     (routerCyclesDeferredStage admitted bitsOf).errBound +
-    (memoryReadImageValueStage admitted bitsOf staticOf).errBound +
+    (memoryReadStage admitted bitsOf).errBound +
+    (memoryImageBase admitted.committedMeta staticOf).errBound +
+    (memoryValueStageAt admitted bitsOf id).errBound +
     (memoryBytecodeCommittedStage admitted bitsOf staticOf).errBound +
     (cycleReductionStage view (plainRv64iShape mirror)).errBound +
     (columnOpeningStage view (plainRv64iShape mirror) traceOracle).errBound +
@@ -376,25 +399,27 @@ theorem rv64iCommitted_eq_script :
       (rv64iCommittedStage admitted view mirror bitsOf staticOf traceOracle staticOracle).script :=
   rfl
 
-/-- **The block is eight `run` lines and the output line**, by definition: each stage's script
+/-- **The block is ten `run` lines and the output line**, by definition: each stage's script
 followed by the rest of the block at its output. -/
 theorem rv64iCommitted_eq_bind (x₀ : SpartanOuterInput) :
     rv64iCommitted admitted view mirror bitsOf staticOf traceOracle staticOracle x₀ =
       ((spartanOuterStage admitted bitsOf).script x₀).bind fun y =>
       ((routerSlotsDeferredStage admitted bitsOf).script y).bind fun s =>
       ((routerCyclesDeferredStage admitted bitsOf).script s.cyclesInput).bind fun w =>
-      ((memoryReadImageValueStage admitted bitsOf staticOf).script
-        (readInputOf (tailInputOf (view := view) mirror w))).bind fun m =>
+      ((memoryReadStage admitted bitsOf).script
+        (readInputOf (tailInputOf (view := view) mirror w))).bind fun r =>
+      (memoryImage admitted.committedMeta staticOf (imageInputOfRead r.openings)).bind fun v =>
+      ((memoryValueStageAt admitted bitsOf id).script (valueViewOfImage r.openings v)).bind fun z =>
       ((memoryBytecodeCommittedStage admitted bitsOf staticOf).script
-        (bytecodeInputOf (tailInputOf (view := view) mirror w) m.read m.value)).bind fun b =>
+        (bytecodeInputOf (tailInputOf (view := view) mirror w) r z)).bind fun b =>
       ((cycleReductionStage view (plainRv64iShape mirror)).script
-        (committedCycleInputOf (tailInputOf mirror w) m.read m.value b)).bind fun c =>
+        (committedCycleInputOf (tailInputOf mirror w) r z b)).bind fun c =>
       ((columnOpeningStage view (plainRv64iShape mirror) traceOracle).script c).bind fun _ =>
-      ((staticOpeningsStage staticOracle).script (b.opening, m.image.opening)).bind fun u =>
+      ((staticOpeningsStage staticOracle).script (b.opening, v.opening)).bind fun u =>
       outputLine u :=
   rfl
 
-/-- **The last five lines are the committed tail** at the input `tailInputOf mirror w` built
+/-- **The last seven lines are the committed tail** at the input `tailInputOf mirror w` built
 from the output `w` of `router.cycles`, by definition. The soundness and completeness proofs
 reuse those of the tail for these lines. -/
 theorem rv64iCommitted_eq_tail (x₀ : SpartanOuterInput) :
@@ -407,9 +432,9 @@ theorem rv64iCommitted_eq_tail (x₀ : SpartanOuterInput) :
   rfl
 
 /-- **The transcript of the committed RV64I PIOP**: the transcripts of `spartan.outer`,
-`router.slots`, `router.cycles`, of `memory.read`, `memory.image` and `memory.value` (the memory
-block), of committed `memory.bytecode`, `reduce.cycles`, `open.columns` and the static
-openings, in order, and the empty transcript of the output line. -/
+`router.slots`, `router.cycles`, `memory.read`, `memory.image`, `memory.value`, committed
+`memory.bytecode`, `reduce.cycles`, `open.columns` and the static openings, in order, and the
+empty transcript of the output line. -/
 def rv64iCommittedTranscript
     (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
     (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)
@@ -427,8 +452,9 @@ def rv64iCommittedTranscript
   Generic.Transcript.append _ (fun _ => _) trOuter <|
   Generic.Transcript.append _ (fun _ => _) trSlots <|
   Generic.Transcript.append _ (fun _ => _) trCycles <|
-  Generic.Transcript.append _ (fun _ => _)
-    (memoryReadImageValueTranscript admitted bitsOf staticOf trRead trImage trValue) <|
+  Generic.Transcript.append _ (fun _ => _) trRead <|
+  Generic.Transcript.append _ (fun _ => _) trImage <|
+  Generic.Transcript.append _ (fun _ => _) trValue <|
   Generic.Transcript.append _ (fun _ => _) trBytecode <|
   Generic.Transcript.append _ (fun _ => _) trReduce <|
   Generic.Transcript.append _ (fun _ => _) trOpen <|
@@ -480,7 +506,7 @@ theorem rv64iCommittedStage_errBound :
 /-- **The committed RV64I PIOP is complete**: from its input claims, every honest run accepts and
 keeps the committed data. The first three lines run as in the public mode (`completeAt_rv64i`).
 The output claims of `router.cycles` with `FinalRowHalts` are the claims before the committed
-tail (`routerCyclesDeferred_post_iff_committedTailPre`), and the last five lines are the
+tail (`routerCyclesDeferred_post_iff_committedTailPre`), and the last seven lines are the
 committed tail at `tailInputOf mirror w` (`rv64iCommitted_eq_tail`,
 `completeAt_rv64iCommittedTail`). -/
 theorem completeAt_rv64iCommitted (agrees : TableAgrees view bitsOf)
@@ -508,7 +534,7 @@ bad challenge of one of its stages. The first three lines carry the same frames 
 mode (`soundAt_rv64i`): the four claims of `router.slots` at `x`, the one-hot claim of the tested
 address chunks and `FinalRowHalts`. After `router.cycles`, its output claims with
 `FinalRowHalts` are the claims before the committed tail
-(`routerCyclesDeferred_post_iff_committedTailPre`), and the last five lines are the committed
+(`routerCyclesDeferred_post_iff_committedTailPre`), and the last seven lines are the committed
 tail (`soundAt_rv64iCommittedTail`). -/
 theorem soundAt_rv64iCommitted (agrees : TableAgrees view bitsOf)
     (encodes : StaticEncodes admitted staticOf) (x₀ : SpartanOuterInput) (d : O.Data) :
@@ -540,7 +566,7 @@ when the trace view and the bit table read the same committed data (`TableAgrees
 table is the honest key of the admitted program (`StaticEncodes`). Trusted key generation gives
 `StaticEncodes`, not a check of the verifier (module docstring, "Caveats"). The proof runs the
 block one line at a time: soundness by `soundAt_rv64iCommitted`, completeness by
-`completeAt_rv64iCommitted`, and the last five lines by the certificate of the committed tail
+`completeAt_rv64iCommitted`, and the last seven lines by the certificate of the committed tail
 (`rv64iCommittedTail_cert`). -/
 theorem rv64iCommitted_cert (agrees : TableAgrees view bitsOf)
     (encodes : StaticEncodes admitted staticOf) :

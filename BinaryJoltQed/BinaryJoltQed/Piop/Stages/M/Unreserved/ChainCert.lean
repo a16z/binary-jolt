@@ -69,7 +69,7 @@ bit table `bitsOf d` and the configured program.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 structure UnreservedChainPre (d : O.Data) : Prop where
   /-- The lane residual vanishes at every row and cycle, on the configured rows and the RV64IM
   routes. -/
@@ -93,7 +93,7 @@ bound.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 def unreservedChainStage : Stage O SpartanOuterInput Unit where
   spec := unreservedChainSpec admitted native bitsOf ctx view mirror oracle
   script := unreservedChain admitted native bitsOf ctx view mirror oracle
@@ -115,7 +115,7 @@ and keeps the committed data.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem completeAt_unreservedChain (agrees : TableAgrees view bitsOf)
     {x : SpartanOuterInput} {d : O.Data} (pre : UnreservedChainPre admitted native bitsOf ctx d) :
     CompleteAt (unreservedChain admitted native bitsOf ctx view mirror oracle x) d
@@ -147,7 +147,7 @@ at the kept slot point.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem soundAt_unreservedChain (agrees : TableAgrees view bitsOf)
     (x : SpartanOuterInput) (d : O.Data) :
     SoundAt (unreservedChain admitted native bitsOf ctx view mirror oracle x) d
@@ -161,7 +161,8 @@ theorem soundAt_unreservedChain (agrees : TableAgrees view bitsOf)
       ConfiguredFinalRowHalts native)
     (fun ⟨residual, slots, ⟨address, noAdvice⟩, halts⟩ =>
       ⟨residual, slots,
-        (chunksOneHot_iff_pos_and_address admitted (bitsOf d)).mpr ⟨slots.2.2.2, address⟩,
+        (chunksOneHot_iff_pos_and_address admitted (bitsOf d)).mpr
+          ⟨slots.posChunksOneHot, address⟩,
         noAdvice, halts⟩) fun v => ?_
   refine (unreservedSlotsStage_cert admitted native bitsOf ctx).bindScope
     (frame := (AddressChunksOneHot admitted (bitsOf d) ∧
@@ -196,7 +197,7 @@ trace view and the bit table read the same committed data (`TableAgrees`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem unreservedChainStage_cert (agrees : TableAgrees view bitsOf) :
     (unreservedChainStage admitted native bitsOf ctx view mirror oracle).Cert :=
   Stage.Cert.of_inputs
@@ -252,7 +253,7 @@ opening of its tail.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`,
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`,
 `crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem unreservedChainStage_errBound :
     (unreservedChainStage admitted native bitsOf ctx view mirror oracle).errBound =
       (4 * admitted.logKRam + 2 * admitted.logKBytecode +

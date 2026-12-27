@@ -426,7 +426,7 @@ open CrossingRegistration (LiveRanks LivePost Route)
 open private CrossingRegistration.ram_history CrossingRegistration.cycle_value
   CrossingRegistration.shared_opening CrossingRegistration.native_claims from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
-open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 
 variable {a : Admitted} {o : ConfiguredOracles a} {view : TableView a o.bundle}
     {p : Placement view} {f : Spec.Epoch1.PlacedHeader}
@@ -589,7 +589,7 @@ private theorem base_opening
   unfold CanonicalClaimsHold at canonical
   simp only [CycleSource.nativeInput, unpack] at canonical
   have point : (y.reads plan.program).toInput.p = slice (plan.source.slotPoint y) 0 6 :=
-    low_bits (plan.source.slotPoint y)
+    slot_low_bits_slice (plan.source.slotPoint y)
   have h₁ := read.rs1
   have h₂ := read.rs2
   have h₃ := read.rdPre

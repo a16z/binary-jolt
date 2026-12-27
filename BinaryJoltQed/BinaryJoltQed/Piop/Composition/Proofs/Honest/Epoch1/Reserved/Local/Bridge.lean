@@ -17,7 +17,8 @@ open Interactive Integer Integer.Records Integer.Bridge Verifier.Transcript Rv64
 open private matched_digits trace_reads outside_pointer from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Bridge
 open private pointerRects packedSpan from BinaryJoltQed.Piop.Integer.Records.Proofs.Committed
-open private rank_lookup record_rank rank_none from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records
+  (atRank_eq_canonical_get recordRanks_of_atRank atRank_eq_none_iff)
 open private HonestPlacement.entry_eq from BinaryJoltQed.Piop.Integer.Proofs.Placement
 open private MachineProofs.packed_record from BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
 open private pointer_of_points from BinaryJoltQed.Piop.Composition.Proofs.Honest.Packed
@@ -73,10 +74,10 @@ private theorem live_pointer (rank : ℕ)
   let plan := packedPlan u.packing
   have census : p.counts = plan.layout.counts := funext fun op => u.live op
   have present : p.atRank rank ≠ none := by
-    rw [ne_eq, rank_none, census]
+    rw [ne_eq, atRank_eq_none_iff, census]
     exact not_le.mpr active
   obtain ⟨⟨op, i⟩, lookup⟩ := Option.ne_none_iff_exists'.mp present
-  obtain ⟨hi, index⟩ := record_rank p lookup
+  obtain ⟨hi, index⟩ := recordRanks_of_atRank p lookup
   have atRank : plan.rankRecord rank = some (op, i) := by
     rw [Records.RecordPlacement.atRank, census, canonicalTiles_eq_recordTiles plan.layout.counts bound] at lookup
     exact lookup
@@ -108,8 +109,8 @@ private theorem unused_pointer (rank : ℕ)
     u.packing.placement.PointsTo w rank ⟨0, Nat.two_pow_pos _⟩ := by
   let p := u.packing.placement
   have absent : u.frame.integerRanks[rank]? = none := by
-    have miss := (rank_none p rank).mpr unused
-    rw [rank_lookup] at miss
+    have miss := (atRank_eq_none_iff p rank).mpr unused
+    rw [atRank_eq_canonical_get] at miss
     rw [Spec.Epoch1.PlacedHeader.integerRanks, Admission.shared_tiles, ← LocalPacking.counts u]
     exact miss
   intro digit value lo hi

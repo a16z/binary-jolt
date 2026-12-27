@@ -16,7 +16,9 @@ This module states, in that model, which claims registration tests: endpoint cla
 registration slots, each true at its own weight (`ClaimsHoldAt`), and the registered claims of
 the front followed by the sparse ones (`appendClaims`), which are true exactly when both groups
 are (`claimsTrue_appendClaims`). `SparseClaimsAgree` is the form of the endpoint compiler's
-contract in which the sparse weights follow the hosted output; it is unproved here.
+contract in which the sparse weights follow the hosted output. Over an arbitrary map it is false
+(a claim with weight zero and value one is never true); `M/Bridge/SparseClaims.lean` proves it
+for the compiler's map from one fact per step (`M.sparseClaimsAgree_of_steps`).
 
 ## Main definitions
 
@@ -114,8 +116,9 @@ every hosted group and the unhosted claim of every step (the zero claim of each 
 hold exactly when the sparse claims `sparseOf y`, with the weights the endpoint compiler builds
 from the hosted output `y`, are true at their registration slots, and the claims `Left y` that
 registration does not read hold. It replaces `SparseEndpointsAgree`, whose weights are fixed by
-the view before any draw. This is unproved here; it is a fact of the endpoint compiler
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs:830-857`, `register`). -/
+the view before any draw. It is false for most maps `sparseOf`; for the endpoint compiler's map
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:830-857`, `register`),
+`M.sparseClaimsAgree_of_steps` derives it from the compiler's contract for each step. -/
 def SparseClaimsAgree : Prop :=
   ∀ y d, ((∀ i, (steps i).group.Post (y.2.2.get i) d) ∧
       ∀ i, (steps i).Unhosted y.2.1.1 (y.2.1.2 i) d) ↔

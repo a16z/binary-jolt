@@ -23,8 +23,7 @@ open private IntegerHost.opening IntegerHost.noGroups from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerHost
 open private CrossingRegistration.empty_ports from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
-open private bridge_mle from
-  BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 
 /-- Agreement on the conditional Advice cell completes equality of native cells. -/
 private theorem native_fields {adv l s : Bool} (x y : NativeCells adv l s false)
@@ -96,7 +95,8 @@ theorem live (c : PointerCertificateView b) (d : B.Data)
     rw [trace] at base inc
     have adv : (h.cells out).advice = val.cells.advice := by
       funext yes
-      rw [JoinHost.advice, CycleValues.adviceValue, dite_eq_left yes, bridge_mle, y.same] at advice
+      rw [JoinHost.advice, CycleValues.adviceValue, dite_eq_left yes, bridge_weights_mleAt, y.same]
+          at advice
       exact advice
     have opened := native_fields (adv := (families p.frame).advice)
       out.nativeOpening val base adv counts.1 counts.2 inc

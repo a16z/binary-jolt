@@ -53,7 +53,8 @@ section Generic
 
 variable {O : OracleBundle} {logT : ℕ} {Γ ι : Type}
 
-/-- The checks of the ordinary `router.slots` over any native data `N`. -/
+/-- The checks of the ordinary `router.slots` over any native data `N`.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223) -/
 private theorem eval_ordinarySlots (N : SlotsNative O logT)
     (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
     (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) (y : SlotsPrefixInput logT Γ)
@@ -81,7 +82,8 @@ private theorem eval_ordinarySlots (N : SlotsNative O logT)
   rfl
 
 /-- The checks of a batch of cycle routers with a side family, followed by the coverage check
-with no M coverage. -/
+with no M coverage.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783` -/
 private theorem eval_routersAbsent (R : CycleRouters O logT) (S : R.batch.Side ι)
     (Rest : CycleRoutersOutput logT R.Cell → O.Data → Prop) (c : CycleRoutersInput logT)
     (d : O.Data) (β : LaneRouter → F128) (rounds : OracleTranscript R.batch.roundsSpec)
@@ -117,7 +119,8 @@ variable (admitted : Admitted) {O : OracleBundle} (native : NativeConfiguration 
 /-! ## `router.slots` -/
 
 /-- **The transcript of `router.slots` with no M record**: the lane coefficients `c`, the
-batching coefficient `β`, the 17 rounds and the five folds. -/
+batching coefficient `β`, the 17 rounds and the five folds.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223) -/
 def unreservedSlotsTranscript (c : Fin 2 → F128) (β : Unit → F128)
     (rounds : OracleTranscript
       (zicclsmSlotsBatch (Γ := Unit) (unreservedSlotsNative admitted native bitsOf ctx)).roundsSpec)
@@ -155,7 +158,8 @@ theorem eval_unreservedSlots (y : SlotsPrefixInput admitted.logT Unit) (d : O.Da
 /-! ## `router.cycles` and the coverage check -/
 
 /-- **The transcript of `router.cycles` and the coverage check with no M record**: the batching
-coefficients `β_ρ`, the rounds and the sent cells; the check sends and draws nothing. -/
+coefficients `β_ρ`, the rounds and the sent cells; the check sends and draws nothing.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783` -/
 def unreservedPostCyclesTranscript (β : LaneRouter → F128)
     (rounds : OracleTranscript (unreservedCycleBatch admitted native bitsOf).roundsSpec)
     (v : (unreservedCycleRouters admitted native bitsOf).Cell → F128) :

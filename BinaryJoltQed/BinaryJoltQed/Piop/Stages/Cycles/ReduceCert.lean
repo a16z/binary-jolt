@@ -9,7 +9,18 @@ import BinaryJoltQed.Piop.Stages.Cycles.Tables
 This file proves that `cycleReductionStage` is perfectly complete and round-by-round sound,
 from the input claims `CycleInputClaims` to the output claims `CycleOutputClaims`, with the
 error `(2 + logT · D) / |F|` of `cycleReductionStage_errBound`, and with no hypothesis beyond the
-input claims.
+input claims. The stage is the draw of `θ` (`cycleDraw`), then the batch of the cycle members
+(`cycleBatch`); the certificate is `Stage.Cert.seq` of the certificates of the two.
+
+## Main statements
+
+* `cubeSum_bytecode`, `cubeSum_ram`, `cubeSum_bits`, `cubeSum_mirror`, `cubeSum_family`: the sums
+  of the members' polynomials over the cycles.
+* `cycleDraw_cert`, `cycleBatch_memberFacts`: the draw is certified, and the members satisfy the
+  member facts.
+* `cycleReductionStage_cert`: `reduce.cycles` is certified.
+
+## Implementation notes
 
 **The draw of `θ`.** Each member's polynomial sums over the cycles to a value that the table
 identities of `Cycles/Tables.lean` express through the tables of the input claims
@@ -28,14 +39,6 @@ column values `C = Trace(r₆, ·)` each member's term is its polynomial at `r�
 when the table does not grow, since the trace columns are then all the committed columns; and
 the deferred family's weighted value is `β_F` times its value at `r₆`, which the endpoint claim
 states.
-
-## Main statements
-
-* `cubeSum_bytecode`, `cubeSum_ram`, `cubeSum_bits`, `cubeSum_mirror`, `cubeSum_family`: the sums
-  of the members' polynomials over the cycles.
-* `cycleDraw_cert`, `cycleBatch_memberFacts`: the draw is certified, and the members satisfy the
-  member facts.
-* `cycleReductionStage_cert`: `reduce.cycles` is certified.
 -/
 
 noncomputable section
@@ -240,7 +243,10 @@ private theorem input_of_residual (x : CycleInput view shape) (d : O.Data)
 
 /-- **The draw of `θ` is certified** with error `1 / |F|`: true input claims give the claims
 after the draw at every `θ`, and from false input claims the residuals, which are affine in `θ`
-and not all zero, vanish together with probability at most `1 / |F|`. -/
+and not all zero, vanish together with probability at most `1 / |F|`. Rust draws the
+coefficients of the bits reduction, of the RAM product and of the mirror one after another
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/mod.rs::draw_challenges`, lines 97-114),
+and `γ_F` with the family member (`cycleDraw`); the model draws `θ` as one uniform challenge. -/
 theorem cycleDraw_cert : (cycleDraw view shape).Cert := by
   refine drawStage_cert (fun x d θ pre => sums_of_input view shape x d θ pre) fun x d bad => ?_
   rw [← SampleableType.prEvent_uniformSample_equiv (CycleCoefficients.equiv shape)]

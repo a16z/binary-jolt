@@ -13,10 +13,12 @@ is not enough: for one load record that reads bit 0 of word 0 at cycle 0, the pu
 
 `IndexedPortHooks` therefore indexes each `RA_P` by the port input `r` and the bit point `p`.
 At a fixed `(r, p)` it gives the hooks `PortMemoryHooks` that `memory.read` with ports reads
-(`IndexedPortHooks.toMemoryHooks`); the accessor and writer counts do not depend on `(r, p)`, so
-neither do the draws and the sent values. `ReadPortsIndexedInput` is the input of `memory.read`
-with the port input beside it, and `IndexedInputHolds` its input claims at the hooks of its own
-`(r, p)`.
+(`IndexedPortHooks.toMemoryHooks`). The accessor and writer counts do not depend on `(r, p)`, so
+neither does the shape of the messages: the types of the draws and the number and types of the
+sent values. The honest values do depend on `(r, p)`: the prover sends the openings of
+`RA_P(r, p)` (`readHonestRa` at the hooks `H.atInput x`). `ReadPortsIndexedInput` is the input
+of `memory.read` with the port input beside it, and `IndexedInputHolds` its input claims at the
+hooks of its own `(r, p)`.
 
 `memoryReadPortsIndexedStage` is `memory.read` with these hooks. At each input `x` its batch is
 `readPortsBatch` at the hooks `H.atInput x = H.toMemoryHooks x.ports x.base.p`, so the verifier
@@ -35,6 +37,8 @@ can name these tables. Hooks that ignore `(r, p)` give the claims of `memoryRead
   port input, the hooks of one input, and the input of `readPortsBatch` at those hooks.
 * `readPortsIndexedBatch`, `readPortsIndexedMirror`, `readPortsIndexedDraw`,
   `memoryReadPortsIndexedStage`: the batch, its mirror side family, the draw and the stage.
+* `memoryReadPortsIndexed`, `memoryReadPortsIndexed_eq_script`: the stage as a block in `protocol`
+  notation, which is the script of the stage by `rfl`.
 * `readPortsIndexedTranscript`: the transcript of the stage, in transcript order.
 
 ## Main statements
@@ -53,6 +57,7 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
 open BinaryJoltQed.Verifier.Transcript (F128)
+open scoped Interactive.Choreo.ProtocolNotation
 
 /-- **Port hooks indexed by the port input and the bit point**: the accessors and writers as in
 `PortMemoryHooks`, with the read-address table of each accessor a function of the port input `r`
@@ -71,17 +76,22 @@ structure IndexedPortHooks (PortIn : Type) (O : OracleBundle) (a t : ℕ) where
 variable {PortIn : Type} {O : OracleBundle} {a t : ℕ}
 
 /-- **The hooks at one port input and bit point**, the hooks that `memory.read` with ports reads
-when its input carries `r` and `p`. -/
+when its input carries `r` and `p`. No Rust counterpart: the specialisation that lets
+`memoryReadPortsStage` be reused. -/
 def IndexedPortHooks.toMemoryHooks (H : IndexedPortHooks PortIn O a t) (r : PortIn)
     (p : Fin 6 → F128) : PortMemoryHooks O a t :=
   ⟨H.accessors, H.writers, H.portRa r p, H.portWa⟩
 
-/-- **Hooks that ignore the port input and the bit point.** -/
+/-- **Hooks that ignore the port input and the bit point.** No Rust counterpart: hooks used by
+`memoryReadPortsIndexedStage_pre_indexed`. -/
 def PortMemoryHooks.indexed (H : PortMemoryHooks O a t) (PortIn : Type) :
     IndexedPortHooks PortIn O a t :=
   ⟨H.accessors, H.writers, fun _ _ => H.portRa, H.portWa⟩
 
-/-- **Some family reads virtually**: there is an accessor, at every `(r, p)`. -/
+/-- **Some family reads virtually**: there is an accessor, at every `(r, p)`. Rust:
+`RamPortPlan::accessors` (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:193-196`) and
+`RamPortFamily::reads_virtually`
+(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:216-223`). -/
 def IndexedPortHooks.readsVirtually (H : IndexedPortHooks PortIn O a t) : Bool :=
   decide (H.accessors ≠ 0)
 
@@ -97,7 +107,9 @@ theorem IndexedPortHooks.readsVirtually_toMemoryHooks (H : IndexedPortHooks Port
 
 variable (mem : MemoryView) in
 /-- **The input of `memory.read` with ports and the port input**: the input claims
-`ReadPortsInput` and the port input `r` at which the read-address tables are bound. -/
+`ReadPortsInput` and the port input `r` at which the read-address tables are bound. Rust binds the
+straddle trace weight at the earlier bit point `r_bit`
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs:199-201`). -/
 structure ReadPortsIndexedInput (PortIn : Type) (virtual : Bool) extends
     ReadPortsInput mem virtual where
   /-- The port input. -/
@@ -106,7 +118,8 @@ structure ReadPortsIndexedInput (PortIn : Type) (virtual : Bool) extends
 variable {mem : MemoryView}
 
 /-- **The input claims at the input's own port input and bit point**: `PortInputHolds` for the
-hooks at `(x.ports, x.base.p)`. -/
+hooks at `(x.ports, x.base.p)`. No Rust counterpart: the input relation of the stage at the input's
+own hooks. -/
 def IndexedInputHolds (H : IndexedPortHooks PortIn O mem.logKRam mem.logT)
     (hasStore : Bool) (x : ReadPortsIndexedInput mem PortIn H.readsVirtually)
     (bits : mem.BitTable) (d : O.Data) : Prop :=
@@ -117,7 +130,8 @@ def IndexedInputHolds (H : IndexedPortHooks PortIn O mem.logKRam mem.logT)
 variable (mem) in
 /-- **The output claims of `memory.read` with indexed hooks**: those of `memory.read` with ports
 and the port input `r` of the stage's input, at which the true `port_ra` are the openings of the
-read-address tables. -/
+read-address tables. Rust: `RamReadCheckingOutputClaims`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:25-37`). -/
 structure ReadPortsIndexedOutput (PortIn : Type) (hasStore : Bool) (accessors writers : ℕ)
     extends ReadPortsOutput mem hasStore accessors writers where
   /-- The port input of the stage's input. -/
@@ -129,13 +143,13 @@ variable (H : IndexedPortHooks PortIn O mem.logKRam mem.logT) (hasStore : Bool)
   (bitsOf : O.Data → mem.BitTable)
 
 /-- **The hooks of one input**: `H` at the input's port input and bit point `(x.ports, x.base.p)`.
--/
+No Rust counterpart: notation for the hooks of one input. -/
 abbrev IndexedPortHooks.atInput (x : ReadPortsIndexedInput mem PortIn H.readsVirtually) :
     PortMemoryHooks O mem.logKRam mem.logT :=
   H.toMemoryHooks x.ports x.base.p
 
 /-- **The claims after the draws at the hooks of the input**: the input without its port input,
-with the draws. -/
+with the draws. No Rust counterpart: the projection that lets `readPortsBatch` be reused. -/
 def readPortsDrawnInput (x : WithValue (ReadPortsIndexedInput mem PortIn H.readsVirtually)
       (ReadPortsDraws mem H.readsVirtually hasStore)) :
     WithValue (ReadPortsInput mem (H.atInput x.claims).readsVirtually)
@@ -144,8 +158,10 @@ def readPortsDrawnInput (x : WithValue (ReadPortsIndexedInput mem PortIn H.reads
 
 /-- **The memory read batch with indexed hooks**: at each input `x` it is `readPortsBatch` at the
 hooks `H.atInput x` of that input, so the RAM member reads the port reads
-`γ_mem Σ_P RA_P(r, p)[k, j] · RamVal⁺[k, p, j]` at the input's port input `r` and bit point `p`.
-The rounds, the degrees, the windows and the sent values do not depend on `(r, p)`; the output
+`γ_mem Σ_P RA_P(r, p)[k, j] · RamVal⁺_{γ_p}[k, p, j]` at the input's port input `r` and bit point
+`p`, with the protected state `RamVal⁺_{γ_p} = RamVal⁺ + γ_p C[k] Store[j] Inc[p, j]`
+(`readPortProtected`). The rounds, the degrees, the windows and the number and types of the sent
+values do not depend on `(r, p)`; the honest sent values and the summand do. The output
 carries `r`, so that the output claims name the tables at which `port_ra` is true.
 `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
 (`port_output`, lines 72-89) -/
@@ -249,6 +265,25 @@ theorem memoryReadPortsIndexedStage_pre_indexed (G : PortMemoryHooks O mem.logKR
 
 /-! ## The verifier's checks -/
 
+/-- **The block of `memory.read` with indexed hooks**: the joint draw of `(τ, γ, q, γ_p, γ_mem)`,
+then the indexed batch, whose checks at each input are those of `readPortsBatch` at the hooks
+`H.atInput x`.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
+def memoryReadPortsIndexed : Choreo.OracleScript (ReadPortsIndexedInput mem PortIn H.readsVirtually)
+    O (ReadPortsIndexedOutput mem PortIn hasStore H.accessors (cond hasStore H.writers 0)) O
+    (memoryReadPortsIndexedStage H hasStore bitsOf).spec Unit Unit :=
+  protocol
+    input x
+    run drawn ← fun _ => (readPortsIndexedDraw H hasStore bitsOf).script x
+    run y, oracles o ← fun _ => (readPortsIndexedBatch H hasStore bitsOf).stage.script drawn
+    output y, oracles o
+
+/-- **The block is the script of the stage**, by definition. -/
+theorem memoryReadPortsIndexed_eq_script :
+    memoryReadPortsIndexed H hasStore bitsOf =
+      (memoryReadPortsIndexedStage H hasStore bitsOf).script :=
+  rfl
+
 /-- **The transcript of `memory.read` with indexed hooks**, in transcript order: the draws
 `(τ, γ, q, γ_p, γ_mem)`, the batching coefficients `β`, the rounds and the sent values.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 395-422) -/
@@ -271,7 +306,7 @@ theorem eval_memoryReadPortsIndexed (x : ReadPortsIndexedInput mem PortIn H.read
     (d : O.Data) (draws : ReadPortsDraws mem H.readsVirtually hasStore) (β : ReadMember → F128)
     (rounds : OracleTranscript (readPortsIndexedBatch H hasStore bitsOf).roundsSpec)
     (sent : ReadPortsValues H.accessors (cond hasStore H.writers 0)) :
-    ((memoryReadPortsIndexedStage H hasStore bitsOf).script x).eval d
+    (memoryReadPortsIndexed H hasStore bitsOf x).eval d
         (readPortsIndexedTranscript H hasStore bitsOf draws β rounds sent) =
       let B := readPortsBatch (H.atInput x) hasStore bitsOf
       let σ := readPortsCombinedClaim (H.atInput x) hasStore x.toReadPortsInput draws β
@@ -291,6 +326,7 @@ theorem eval_memoryReadPortsIndexed (x : ReadPortsIndexedInput mem PortIn H.read
       RamMirrorRestricted mem x'.claims.base.r₃ (bitsOf d))
     (ε := ((mem.logKRam + hasStore.toNat : ℕ) / Fintype.card F128))).symm.trans
     (eval_memoryReadPorts (H.atInput x) hasStore bitsOf x.toReadPortsInput d draws β rounds sent)
+  rw [memoryReadPortsIndexed_eq_script]
   dsimp -zeta only [memoryReadPortsIndexedStage, readPortsIndexedDraw,
     readPortsIndexedTranscript]
   refine (eval_drawStage_seq (readPortsIndexedBatch H hasStore bitsOf) _ x d draws β rounds

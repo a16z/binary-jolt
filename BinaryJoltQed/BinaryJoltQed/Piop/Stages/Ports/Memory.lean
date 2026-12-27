@@ -138,7 +138,8 @@ def portRamVal (H : PortMemoryHooks O a t) (ramVal : Fin (2 ^ a) → Fin 64 → 
     ∑ earlier : Fin (2 ^ t), (if earlier < cycle then 1 else 0) * H.portWrites d k bit earlier
 
 /-- **The final RAM with the port writes**: the native final state `ramFinal` plus every port
-write. -/
+write. Rust adds `WA_P` to the final term of `RamValEvaluationSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:300-309`). -/
 def portRamFinal (H : PortMemoryHooks O a t) (ramFinal : Fin (2 ^ a) → Fin 64 → F128)
     (d : O.Data) (k : Fin (2 ^ a)) (bit : Fin 64) : F128 :=
   ramFinal k bit + ∑ cycle, H.portWrites d k bit cycle
@@ -150,7 +151,8 @@ variable (H : PortMemoryHooks O a t) (native : Fin 64 → Fin (2 ^ t) → F128)
 
 /-- **The combined protection table at word `k`**: the native protected-write residual
 `native[b, j]` plus `C(k)` times the port write, where `mask = C` is the indicator of the
-protected words. -/
+protected words. Rust: the protected writes of `RamReadCheckingSymbolic::port_output`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:72-89`). -/
 def combinedProtectionTable (k : Fin (2 ^ a)) (bit : Fin 64) (cycle : Fin (2 ^ t)) : F128 :=
   native bit cycle + mask k * H.portWrites d k bit cycle
 
@@ -227,12 +229,14 @@ variable (H : PortMemoryHooks O a t) (mask : Fin (2 ^ a) → F128) (store : Fin 
 
 /-- **The overlap of the port reads with the native protected stores** at bit `b` and cycle `j`:
 `(Σ_P Σ_k RA_P[k, j] C(k)) Store(j) Inc[b, j]`. It vanishes on the cube when no accessor reads a
-protected word at a cycle whose native store changes it. -/
+protected word at a cycle whose native store changes it. No Rust counterpart: the table whose
+vanishing the RAM claim needs (`readOverlap`). -/
 def portOverlapResidual (bit : Fin 64) (cycle : Fin (2 ^ t)) : F128 :=
   (∑ i, ∑ k, H.portRa i d k cycle * mask k) * store cycle * inc bit cycle
 
 /-- **The overlap at the bit point `p`**: the sum over the cycles `j` of the overlap read at
-`(p, j)`, the coefficient of `γ_p γ_mem` in the RAM read claim. -/
+`(p, j)`, the coefficient of `γ_p γ_mem` in the RAM read claim. No Rust counterpart: the coefficient
+that the proof of the RAM claim isolates (`sum_portRa_mul_protected`). -/
 def portOverlapValue (p : Fin 6 → F128) : F128 :=
   ∑ cycle, mleAt p fun bit => portOverlapResidual H mask store inc d bit cycle
 

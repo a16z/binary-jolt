@@ -108,7 +108,7 @@ theorem fold_eval (π : Fin s → F128) (ρ : Fin 8 → F128) (values : Fin (2 ^
       rw [← Fin.cons_comp_rev, Fin.cons_self_tail]
     rw [fold, ih, rev, Fin.append_snoc, mle_high]
 
-open private swap_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (mleAt_swap)
 
 variable {admitted : Admitted} {O : OracleBundle} {view : TableView admitted O}
   {shape : BatchShape admitted} {access : ColumnAccess view}
@@ -126,7 +126,7 @@ private theorem row_split (data : O.Data) (cycle : Fin admitted.logT → F128)
     rowValues view data (Fin.append cycle sheet) i =
       mleAt sheet fun j => committedValuesAt view cycle data
         (committedColumn view (Tables.concat i j)) := by
-  rw [rowValues, mleAt_append, swap_mle]
+  rw [rowValues, mleAt_append, mleAt_swap]
   apply congrArg (mleAt sheet)
   funext j
   apply congrArg (mleAt cycle)

@@ -13,7 +13,7 @@ namespace BinaryJoltQed.Piop.Composition.MachineProof
 open Spec Rv64i Bytecode Constraints.Run
 open Rv64i.Configured StraddleRecord
 open private access_obligations from BinaryJoltQed.Cycle.Straddle.Complete
-open private cycleRelation_m_iff lower_of_base_instruction from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (m_row_cycleRelation_iff base_instruction_lowers)
 
 variable {K : ℕ} {cfg : Configuration} {prog : Program} {w : Window K}
   {σ τ : State K} {i : Instr} {bc : BytecodeRow} {base : BaseWords} {parts : SourceParts}
@@ -177,7 +177,7 @@ theorem mul_cycle_produced (hK : 0 < K) (j : ℕ)
         change 0 = p.ramIndex.toNat
         unfold p recordWrittenParts
         split <;> rfl
-      · apply (cycleRelation_m_iff _ _ _ _ _ _ _ _ _ _ pos).mpr
+      · apply (m_row_cycleRelation_iff _ _ _ _ _ _ _ _ _ _ pos).mpr
         exact ⟨rfl, fun zero => by simp [base, shiftBase, zero]⟩
       · by_cases zero : rd = 0#5 <;>
           simp [IntegerRecord, base, shiftBase, read_next, read_write, zero, result]
@@ -191,7 +191,7 @@ theorem ordinary_cycle_produced (noAp : cfg.ap = false) (hK : 0 < K) (j : ℕ)
     CycleProduced cfg prog w hK σ τ i (rowOf w.lowestAddress σ.pc i) j := by
   let row := rowOf w.lowestAddress σ.pc i
   let base := honestBase σ τ row hK
-  obtain ⟨lowered, mode⟩ := lower_of_base_instruction cfg w.lowestAddress σ.pc i ordinary
+  obtain ⟨lowered, mode⟩ := base_instruction_lowers cfg w.lowestAddress σ.pc i ordinary
   have width := access_width_eq_none_of_lower_of_no_access lowered noAccess
   have noM : activeMOp i = none := by cases i <;> first | rfl | contradiction
   have computed : cycleWords hK w σ τ i row =
@@ -235,7 +235,7 @@ theorem cycle_produced (lines : cfg.ZicclsmLines) (hK : 0 < K) (j : ℕ)
   cases mul : i.inM with
   | true => exact mul_cycle_produced hK j mul lowered executed listed
   | false =>
-    rw [(lower_of_base_instruction _ _ _ _ mul).1] at lowered
+    rw [(base_instruction_lowers _ _ _ _ mul).1] at lowered
     cases lowered
     cases access : i.isAccess with
     | false => exact ordinary_cycle_produced lines.2 hK j mul access fetch hs
@@ -376,54 +376,5 @@ variable {shape : Shape} (inst : Instance shape)
 /-- The native table before the prover fills the spare columns of sheet zero. -/
 def nativeTable (steps : ℕ) (j : Fin (2 ^ shape.logT)) : Fin 256 → Bool :=
   ((honestCycle inst steps j.val).map CycleWitness.native).getD (fun _ => false)
-
-/-- The row and the two lists computed in cycle order encode the entire padded run. -/
-theorem orderedEncoding (mask : shape.configuration.mask = 3) (steps : ℕ)
-    (aligned : inst.source.Aligned)
-    {haltState final : State (2 ^ Protocol.Tables.logKRam inst.admitted.widths)}
-    (reached : run inst.source (machineWindow inst) steps (Run.initialState (publicRows inst)) =
-      some haltState)
-    (halt : inst.source haltState.pc = some (Run.haltInstr inst.statement.panic))
-    (prem : HonestPremises (logT := shape.logT) shape.configuration inst.admitted.widths
-      (publicRows inst) inst.source (machineWindow inst) inst.statement.panic final) :
-    HonestEncoding shape.configuration Integer.encodeIntegerFields inst.admitted.widths
-      (publicRows inst) inst.source (machineWindow inst) (Run.initialState (publicRows inst))
-      (2 ^ shape.logT) (nativeTable inst steps) (honestStraddleRecords inst steps)
-      (honestIntegerRecords inst steps) := by
-  let ports := fun n => (honestCycle inst steps n).bind CycleWitness.straddle
-  let integers := fun n => (honestCycle inst steps n).bind CycleWitness.integer
-  refine ⟨?_, collected_pointer_lt StraddleRecord.cycle ports _,
-    collected_pointer_lt MRecord.cycle integers _⟩
-  intro j state before
-  obtain ⟨next, after⟩ := Run.run_prefix _ _ _ _ prem.runs j.isLt
-  have hs := Run.run_step _ _ _ _ _ before after
-  obtain ⟨_, instr, fetch, executed, _⟩ := (step_eq_some_iff ..).mp hs
-  obtain ⟨_, row, _, lowered, _⟩ := prem.rows _ _ fetch
-  have lines := lines_of_three mask
-  obtain ⟨b, raw, rs, made, ob, lane, integer, checks⟩ :=
-    cycle_produced lines (Nat.two_pow_pos _) j.val fetch hs lowered
-  let p := recordWrittenParts j.val instr b raw
-  let index := (state.pc - (publicRows inst).pcBase).toNat / 4
-  have cycle : honestCycle inst steps j.val = some
-      ⟨Run.committedRow inst.admitted.widths index p, integerAt j.val instr b,
-        straddleAt shape.configuration j.val state row b p⟩ := by
-    simp only [honestCycle, run_clipped_at_halt aligned reached halt, before, Option.bind_eq_bind,
-      Option.bind_some, fetch, hs, lowered, made]
-    rfl
-  refine ⟨instr, row, b, p, fetch, lowered, ob, lane, integer, ?_, ?_, ?_⟩
-  · rw [nativeTable, cycle]
-    rfl
-  · have localRead := collected_filter_pointer MRecord.cycle integers j
-    change mRecordsAt (honestIntegerRecords inst steps) j.val =
-      (((honestCycle inst steps j.val).bind CycleWitness.integer).map Subtype.val).toList at localRead
-    rw [cycle] at localRead
-    simp only [localRead, Option.bind_some, p, recordWrittenParts, integerAt]
-    cases activeMOp instr <;> simp [IntegerFields.writeTo]
-  · apply straddle_record_produced lines lowered ob lane executed checks
-    have localRead := collected_filter_pointer StraddleRecord.cycle ports j
-    change recordsAt (honestStraddleRecords inst steps) j.val =
-      (((honestCycle inst steps j.val).bind CycleWitness.straddle).map Subtype.val).toList at localRead
-    rw [cycle] at localRead
-    exact localRead
 
 end BinaryJoltQed.Piop.Composition.MachineProof

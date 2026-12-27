@@ -82,7 +82,7 @@ theorem readPortProtected_eq (bits : mem.BitTable) (d : O.Data) (γp : F128) :
 /-- **The claims of `memory.read` with ports that `memory.value` does not read**: those of
 `memory.read` (`rs1Ra`, `rs2Ra`, `rdWa` and `ramRa` are the true openings
 `MemoryView.trueValues`, and the RAM mirror claim holds), and the sent `port_ra` and `port_wa`,
-which are their true values. -/
+which are their true values. No Rust counterpart: a relation of the soundness proof. -/
 def UntouchedReadPortsClaims
     (y : ReadPortsOutput mem hasStore H.accessors (cond hasStore H.writers 0))
     (d : O.Data) : Prop :=
@@ -422,7 +422,7 @@ theorem zicclsmTrueAddressClaim_eq {x : ZicclsmTailInput view adm.occupancy Port
 `CycleClaimsOfMemory`: the claims that no stage of the tail leaves (`ZicclsmTailRouterClaims`),
 with a family the port claims of `memory.bytecode`, its address and bytecode mirror claims,
 `RamRa` at `(a_ram, r₄)` and the RAM mirror claim of `memory.read`, and `RamRa`, `Inc` at `r₅` of
-`memory.value`. -/
+`memory.value`. No Rust counterpart: a relation of the soundness proof. -/
 structure ZicclsmCycleClaimsOfMemory (x : ZicclsmTailInput view adm.occupancy PortIn)
     (y : ReadPortsOutput adm.memoryView hs a w) (z : ValuePortsOutput adm.memoryView wa)
     (b : ZicclsmBytecodeOutput adm ×

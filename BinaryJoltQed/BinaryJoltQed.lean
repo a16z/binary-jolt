@@ -2276,6 +2276,7 @@ import BinaryJoltQed.Piop.Stages.Batch
 import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.BatchSide
 import BinaryJoltQed.Piop.Stages.Beside
+import BinaryJoltQed.Piop.Stages.Cert.Output
 import BinaryJoltQed.Piop.Stages.ColFold
 import BinaryJoltQed.Piop.Stages.ColFoldCert
 import BinaryJoltQed.Piop.Stages.Configured.Bytecode
@@ -2328,8 +2329,10 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.OuterSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
+import BinaryJoltQed.Piop.Stages.M.Bridge.SeamEval
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
+import BinaryJoltQed.Piop.Stages.M.Bridge.SparseClaims
 import BinaryJoltQed.Piop.Stages.M.Chain.Advice
 import BinaryJoltQed.Piop.Stages.M.Chain.Columns
 import BinaryJoltQed.Piop.Stages.M.Chain.Hosted
@@ -2379,6 +2382,7 @@ import BinaryJoltQed.Piop.Stages.M.Unreserved.Chain
 import BinaryJoltQed.Piop.Stages.M.Unreserved.ChainCert
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Checks
 import BinaryJoltQed.Piop.Stages.M.Unreserved.FrontChecks
+import BinaryJoltQed.Piop.Stages.M.Unreserved.Messages
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Middle
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Path
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Seam
@@ -2546,7 +2550,9 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlotsCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Aligned
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.BaseWords
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Capacity
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CarryReads
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CensusCount
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Cert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Constraints
@@ -2560,6 +2566,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FrontClaims
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Halting
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.KeyLink
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.OneHotDigits
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Represented

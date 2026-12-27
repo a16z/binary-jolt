@@ -19,7 +19,7 @@ open Integer.Bridge (boundedPolynomial)
 open Spec.Epoch1 (Shape Instance)
 open Commitment (Bundle reader)
 open CrossingRegistration
-open private outer_factor_eval from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (outerFactor_eval_point)
 open private extend_eq from BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
 open private eval_vertex from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Host
 open private IndexedOuter.batch IndexedOuter.reindex from
@@ -56,7 +56,7 @@ theorem routed_terms_agree : NativeTermsAgree (routedPart (bundle := B) table ta
     rw [← CompPoly.CMlPolynomialEval.eval_ofFn_eq_MvPolynomial_MLE',
       Router.Cycles.eval_table_eq_mleAt, extend_eq]
   simp only [routedPart, cubic (B := B) table tau d]
-  simp [outer_factor_eval, routedResidual, equality]
+  simp [outerFactor_eval_point, routedResidual, equality]
 
 private theorem zero_sum (d : B.Data)
     (lanes : ∀ row cycle, Tables.laneResidual Encoding.theta (table d) row cycle = 0)

@@ -14,7 +14,7 @@ any.
 
 ## Main definitions
 
-* `M.UnreservedTailLaterClaims`: the claims before the tail that `memory.read` does not read.
+* `M.UnreservedClaimsPastRead`: the claims before the tail that `memory.read` does not read.
 
 ## Main statements
 
@@ -47,7 +47,8 @@ variable {admitted : Admitted} {O : OracleBundle} (native : NativeConfiguration 
 /-- **The terms of `memory.bytecode` outside the read and value groups do not depend on the memory
 stages**: their claimed and true values read only the slot point, `r₃`, the fetched claims and
 the zero `Advice` claim, so a term that holds at the input built from one pair of outputs holds
-at the input built from any other. -/
+at the input built from any other.
+No Rust counterpart: a framing fact of the proof. -/
 theorem unreservedTerm_transport {x : TailInput view shape} {bits : BitTable admitted}
     {y y' : ReadStageOutput admitted} {z z' : ValueOutput admitted} (s : BytecodeTerm ⊕ Unit)
     (h₁ : configuredGroup s ≠ some .read) (h₂ : configuredGroup s ≠ some .value)
@@ -65,23 +66,31 @@ theorem unreservedTerm_transport {x : TailInput view shape} {bits : BitTable adm
   exact configuredTrueValue_congr (rv64imAdvice native) (unreservedBytecodeInputOf x y z)
     (unreservedBytecodeInputOf x y' z') h₁ h₂ rfl rfl bits
 
-/-- **The claims before the tail that `memory.read` does not read**: the terms of
-`memory.bytecode` that no stage of the tail leaves, the bytecode mirror claim at `r₃`, the
-claimed halt and the claims of `reduce.cycles` that no stage of the tail leaves, as in
-`M.UnreservedTailHolds`. -/
-def UnreservedTailLaterClaims (x : TailInput view shape) (d : O.Data) : Prop :=
-  (∀ y z s, configuredGroup s ≠ some .read → configuredGroup s ≠ some .value →
-      configuredClaimedValue native (unreservedBytecodeInputOf x y z) s =
-        configuredTrueValue native (rv64imAdvice native) (unreservedBytecodeInputOf x y z)
-          (bitsOf d) s) ∧
-    BytecodeMirrorRestricted admitted x.r₃ (bitsOf d) ∧ ConfiguredFinalRowHalts native ∧
-    ∀ y z b, RouterCycleClaims view shape (unreservedCycleInputOf native x y z b) d
+/-- **The claims before the tail that `memory.read` does not read**, which the soundness proof
+carries past `memory.read` and `memory.value`: the fields of `M.UnreservedTailHolds` other than
+the claims of `memory.read`.
+No Rust counterpart: the frame that the soundness proof carries past `memory.read`
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-54`). -/
+structure UnreservedClaimsPastRead (x : TailInput view shape) (d : O.Data) : Prop where
+  /-- The terms of `memory.bytecode` that `memory.read` and `memory.value` do not leave. -/
+  bytecode : ∀ y z s, configuredGroup s ≠ some .read → configuredGroup s ≠ some .value →
+    configuredClaimedValue native (unreservedBytecodeInputOf x y z) s =
+      configuredTrueValue native (rv64imAdvice native) (unreservedBytecodeInputOf x y z)
+        (bitsOf d) s
+  /-- The bytecode mirror claim at `r₃`. -/
+  bytecodeMirror : BytecodeMirrorRestricted admitted x.r₃ (bitsOf d)
+  /-- The final row of the configured rows is the claimed halt. -/
+  halts : ConfiguredFinalRowHalts native
+  /-- The claims of `reduce.cycles` that no stage of the tail leaves. -/
+  cycles : ∀ y z b, RouterCycleClaims view shape (unreservedCycleInputOf native x y z b) d
 
 /-- **The tail with no M record is complete**: from the claims before the tail, every honest run
 accepts and keeps the committed data. Each stage runs on true input claims: those of
 `memory.bytecode` are the terms of the tail input and the openings of the memory stages on the
 configured rows, and those of `reduce.cycles` are the claims that the earlier stages leave
-(`M.unreservedCycleInputClaims_iff`). -/
+(`M.unreservedCycleInputClaims_iff`).
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem completeAt_unreservedTail (agrees : TableAgrees view bitsOf) {x : TailInput view shape}
     {d : O.Data} (pre : UnreservedTailHolds native view shape bitsOf x d) :
     CompleteAt (unreservedTail native view shape bitsOf oracle x) d fun _ e => e = d ∧ True := by
@@ -137,7 +146,9 @@ theorem completeAt_unreservedTail (agrees : TableAgrees view bitsOf) {x : TailIn
 through a bad challenge of one of its five stages. Each claim before the tail is carried past the
 `run` lines until the stage that tests it, and the claims that range over the outputs of the
 memory stages are rebuilt from their instance at the actual outputs
-(`M.unreservedTerm_transport`, `M.unreservedRouterCycleClaims_transport`). -/
+(`M.unreservedTerm_transport`, `M.unreservedRouterCycleClaims_transport`).
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem soundAt_unreservedTail (agrees : TableAgrees view bitsOf) (x : TailInput view shape)
     (d : O.Data) :
     SoundAt (unreservedTail native view shape bitsOf oracle x) d
@@ -146,13 +157,15 @@ theorem soundAt_unreservedTail (agrees : TableAgrees view bitsOf) (x : TailInput
   rw [unreservedTail_eq_bind]
   refine (memoryReadStage_cert admitted bitsOf native.pub).bindScopeKeeps
     (memoryReadStage_keeps_rows native.pub bitsOf)
-    (frame := UnreservedTailLaterClaims native bitsOf x d)
-    (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩) fun y keep₁ => ?_
+    (frame := UnreservedClaimsPastRead native bitsOf x d)
+    (fun ⟨read, rest⟩ => ⟨read, rest.bytecode, rest.bytecodeMirror, rest.halts, rest.cycles⟩)
+    fun y keep₁ => ?_
   refine (memoryValueStage_cert admitted bitsOf native.pub).bindScopeKeeps
     (memoryValueStage_keeps_rows native.pub bitsOf)
     (frame := UntouchedReadClaimsAt native.pub y (bitsOf d) ∧
-      UnreservedTailLaterClaims native bitsOf x d)
-    (fun h => ⟨(memoryReadStage_post_iff_rows native.pub bitsOf y d).mpr ⟨h.1, h.2.1⟩, h.2.2⟩)
+      UnreservedClaimsPastRead native bitsOf x d)
+    (fun ⟨value, untouched, rest⟩ =>
+      ⟨(memoryReadStage_post_iff_rows native.pub bitsOf y d).mpr ⟨value, untouched⟩, rest⟩)
     fun z keep₂ => ?_
   have hA : z.aRam = y.openings.aRam := congrArg Prod.fst keep₂
   have hp : z.p = slice x.x 0 6 := (congrArg Prod.snd keep₂).trans (congrArg Prod.fst keep₁)
@@ -203,7 +216,9 @@ theorem soundAt_unreservedTail (agrees : TableAgrees view bitsOf) (x : TailInput
 /-- **The certificate of the tail with no M record**, from the claims before the tail
 (`M.UnreservedTailHolds`) to nothing pending, with the sum of the five stage errors as its error
 bound (`M.unreservedTailStage_errBound`). It holds when the trace view and the bit table read the
-same committed data (`TableAgrees`), and under no other hypothesis. -/
+same committed data (`TableAgrees`), and under no other hypothesis.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem unreservedTailStage_cert (agrees : TableAgrees view bitsOf) :
     (unreservedTailStage native view shape bitsOf oracle).Cert :=
   Stage.Cert.of_inputs
@@ -230,7 +245,9 @@ theorem unreservedTailStage_cert (agrees : TableAgrees view bitsOf) :
 for `memory.bytecode` (the `Advice` coefficient is part of the one linear draw),
 `(2 + t D) / |F|` for `reduce.cycles` and, for `open.columns`, `(2 + 2 n) / |F|` when the family
 defers and `(s + 1) / |F|` otherwise, with `a = log K_ram`, `t = log T`, `b = log K_bc`, the
-cycle degree `D`, the `n` rounds of the deferred opening and `s = log P_T`. -/
+cycle degree `D`, the `n` rounds of the deferred opening and `s = log P_T`.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 theorem unreservedTailStage_errBound :
     (unreservedTailStage native view shape bitsOf oracle).errBound =
       (4 * admitted.logKRam + 3 * admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 +

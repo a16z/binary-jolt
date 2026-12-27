@@ -557,8 +557,6 @@ struct Occupied {
     pre: ProverPreprocessing<WhirBits>,
     statement: Statement,
     witness: BinaryJoltWitness,
-    #[cfg(not(feature = "cuda"))]
-    facts: Vec<CycleFacts>,
     cpu_proof: Vec<u8>,
     plan: StrictReleaseStreamPlan,
 }
@@ -712,14 +710,12 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
         pre,
         statement,
         witness,
-        #[cfg(not(feature = "cuda"))]
-        facts: out.trace.facts,
         cpu_proof,
         plan,
     }
 }
 
-// keep: (a) the advised mask-63 front must match CPU proof bytes and the transcript in both suites
+// keep: (a) the advised mask-63 plan layout, staging gate, and CPU reference must hold in both suites
 #[cfg(not(feature = "cuda"))]
 #[test]
 fn strict_release_mask63_advised_end_to_end_both_suites() {
@@ -969,7 +965,7 @@ fn node_gkr_reuses_arena() {
     assert_eq!(HOST_ARENA_ALLOCATIONS.get() - before, 1);
 }
 
-// keep: (b) stage_host_bigint_replay_tables packs nonzero flavour indices into call headers and preserves z_link parity across cuts
+// keep: (b) stage_host_bigint_views packs nonzero flavour indices into call headers and preserves z_link parity across cuts
 #[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
 #[test]
 fn strict_release_nonzero_flavour_multicut_headers_and_z_link() {
@@ -1108,8 +1104,9 @@ fn strict_release_nonzero_flavour_multicut_headers_and_z_link() {
         );
         let proof_scope = ProofScope::fixture().unwrap();
         assert!(session
-            .stage_resident_replay_bigint_for_test(&checked, proof_scope, family_witness)
-            .unwrap());
+            .stage_host_bigint_views(&checked, proof_scope, family_witness)
+            .unwrap()
+            .is_some());
         let promoted = session
             .promote_strict_bigint_resident(&checked, proof_scope, family_witness)
             .unwrap()

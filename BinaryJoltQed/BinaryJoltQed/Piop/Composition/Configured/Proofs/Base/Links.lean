@@ -23,7 +23,7 @@ variable {shape : Spec.Shape} {inst : Spec.Instance shape} {bundle : OracleBundl
 
 open Protocol CPoly
 open EvalContext (mleAt)
-open private cycle_sum selector_product from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (cycleProduct_boolean_sum configured_selector_product)
 open private Straddle.initial_link_claim from BinaryJoltQed.Piop.Straddle.Proofs.Link
 open private input_of_honest_targets from BinaryJoltQed.Piop.Composition.Proofs.Honest.Slots
 
@@ -49,7 +49,7 @@ private theorem configured_folds
     (Cycles.cycleProduct (Cycles.FixedCycleCoordinates.initial admitted)
       (factors native trace records input load index data)).eval (![0, 1] ∘ v)) =
     slots.claims.folds (Cycles.memberCatalogueRouter index)
-  rw [cycle_sum, folds]
+  rw [cycleProduct_boolean_sum, folds]
   unfold Slots.MachineTables.foldAt
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [Fin.prod_univ_five]
@@ -59,7 +59,7 @@ private theorem configured_folds
   change col 0 j * col 1 j * selected 0 j * selected 1 j * selected 2 j =
     col 0 j * col 1 j * mleAt (fun i => slots.claims.slotPoint (router.toLane.selectSlot i))
       (fun a => Tables.select admitted.widths (fieldTable (trace data)) native.pub router.toLane a j)
-  rw [selector_product native]
+  rw [configured_selector_product native]
   simp only [selected, mul_assoc]
 
 /-- The slot folds supply the five native claims. The family identities supply the appended

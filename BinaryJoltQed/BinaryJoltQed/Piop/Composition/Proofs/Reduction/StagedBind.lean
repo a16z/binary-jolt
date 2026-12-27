@@ -30,7 +30,7 @@ open CrossingWeight (Separate Combined after_checked after_facts after_error)
 open Memory.Bytecode.HostComposition (errors)
 open private Router.Slots.Checked.treeOf Router.Slots.Checked.rejected from
   BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
-open private run_applyBatch from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 open private same_schedule from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterCycles
 open private batch_data cycle_data from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
@@ -93,7 +93,7 @@ private theorem checked_step {B : OracleBundle} {X : Type} {p q schedule : Oracl
     subst schedule
     have bind : (Batches.step batch phases rest).run _ h =
         batch.bind (fun x => (rest x).run q (runs x)) :=
-      run_applyBatch (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
+      run_applyBatch_tail (fun _ : Unit => batch) id phases (fun _ : Unit => rest)
         (fun _ => runs) (fun _ => h) () tr
     have price : cost = errors err later := prices rfl
     rw [bind, price]

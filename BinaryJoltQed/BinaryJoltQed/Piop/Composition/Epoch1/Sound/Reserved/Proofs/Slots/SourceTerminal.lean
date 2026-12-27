@@ -25,8 +25,7 @@ open private Native.scalar_term Native.joined_part Native.scalar_only Native.loa
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ProviderAgreement
 open private Placed.entry_sample from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
-open private bridge_mle from
-  BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 open private extend_constant from
   BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
 

@@ -17,7 +17,7 @@ open private gridLength from BinaryJoltQed.Spec.Proofs.Segments
 open private crossingFlag from BinaryJoltQed.Spec.Proofs.Straddle
 
 /-- In a rectangular enumeration the column varies faster than the row. -/
-private theorem grid_entry {α β γ : Type} (rows : List α) (cols : List β) (f : α → β → γ)
+theorem flatMap_grid_getElem {α β γ : Type} (rows : List α) (cols : List β) (f : α → β → γ)
     {i j : ℕ} {x : α} {y : β} (row : rows[i]? = some x) (col : cols[j]? = some y) :
     (rows.flatMap fun a => cols.map (f a))[j + cols.length * i]? = some (f x y) := by
   induction rows generalizing i with
@@ -81,7 +81,7 @@ private theorem pointer_read (bits : ℕ) (cell : ℕ → PointerIndicator → R
   · rw [blocks, List.getElem?_map, segment, Option.map_some]
   · unfold grid
     rw [gridLength, List.length_range, Nat.mul_comm]
-  · exact grid_entry (List.range capacity) names cell (List.getElem?_range bound) entry
+  · exact flatMap_grid_getElem (List.range capacity) names cell (List.getElem?_range bound) entry
 
 /-- A bit of either word uses its offset in the shared rectangle. -/
 private theorem word_read (n : ℕ) (cell : ℕ → ℕ → RecordCell) (bound : slot < capacity)
@@ -91,7 +91,7 @@ private theorem word_read (n : ℕ) (cell : ℕ → ℕ → RecordCell) (bound :
   refine reads 0 i (width := n) (names :=
     (List.range capacity).flatMap fun s => (List.range n).map (cell s)) inside rfl ?_ ?_
   · rw [gridLength, List.length_range, List.length_range, Nat.mul_comm]
-  · simpa only [List.length_range] using grid_entry (List.range capacity) (List.range n)
+  · simpa only [List.length_range] using flatMap_grid_getElem (List.range capacity) (List.range n)
       cell (List.getElem?_range bound) (List.getElem?_range inside)
 
 /-- The logical cube has a single span, regardless of the physical reservation. -/
@@ -107,7 +107,7 @@ private theorem cube_span (m : ℕ) :
 
 /-- On the logical record cube every block builder sees the single span of all `2 ^ m` slots,
 so building the blocks span by span is the same as applying each builder to the whole cube. -/
-private theorem cube_blocks (xs : List (List ℕ → List RecordCell)) (m : ℕ) :
+theorem cube_record_blocks (xs : List (List ℕ → List RecordCell)) (m : ℕ) :
     (xs.flatMap fun f => (recordSpans (List.range (2 ^ m))).map f) =
       xs.map (· (List.range (2 ^ m))) := by
   rw [cube_span]
@@ -132,7 +132,7 @@ private theorem family_reads (family : StraddleFamily) (t a m : ℕ) (bound : sl
       ((Spec.straddleIndicators a (RecordCell.base family.headerFamily)).map (· slots)) := by
   intro first cycles bases slots
   have port : family.headerFamily.port = family := by cases family <;> rfl
-  simp only [Spec.straddleCells, cube_blocks, List.map_append, List.map_singleton,
+  simp only [Spec.straddleCells, cube_record_blocks, List.map_append, List.map_singleton,
     port, List.map_map, Function.comp_def] at reads
   obtain ⟨beforeBase, baseRead⟩ := split_blocks reads
   obtain ⟨beforeCycle, cycleRead⟩ := split_blocks beforeBase

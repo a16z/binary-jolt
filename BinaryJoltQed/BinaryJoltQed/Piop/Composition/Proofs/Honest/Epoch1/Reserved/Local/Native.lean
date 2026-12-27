@@ -18,9 +18,9 @@ open Reduce.Cycles (TableView pointOf foldOf CanonicalClaimsHold sheetZero)
 open CrossingRegistration
 open Spec.Epoch1 (Shape Instance)
 open Commitment (reader Bundle Committed)
-open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 open private folds_at from BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
-open private sum_table from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
+open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
 variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle}
     {p : Placement v} {host : JoinHost a o} (source : CycleSource host p)
     (y : CycleResult host source.links p) (d : o.bundle.Data)
@@ -59,7 +59,8 @@ private theorem native_claims (four :
     ((Crossings.fromRouter y.after).sources s.records)
   have same : cfg.trace d = fieldTable (source.trace d) :=
     RecordValueChecked.same_trace s y d binary
-  have bit : r.p = slice (s.slotPoint y) 0 6 := memory.point.trans (low_bits (s.slotPoint y))
+  have bit : r.p = slice (s.slotPoint y) 0 6 := memory.point.trans (slot_low_bits_slice (s.slotPoint
+      y))
   have values : m.value.values = Value.nativeValuesAt cfg r.aRam r.p m.value.r₅ d :=
     memory.openings.1
   have folds : foldOf (source.nativeInput y m out.address) = fun group =>
@@ -86,15 +87,16 @@ private theorem native_claims (four :
     change mleAt m.value.r₅ (Value.ramAddressTable cfg d r.aRam) = _
     unfold Value.ramAddressTable
     rw [same]
-    exact sum_table r.aRam m.value.r₅ (Tables.ramRa a.widths (fieldTable (source.trace d)))
-  · exact four.1.trans (sum_table _ _ _)
-  · exact four.2.1.trans (sum_table _ _ _)
-  · exact four.2.2.1.trans (sum_table _ _ _)
+    exact sum_row_extensions_tableAt r.aRam m.value.r₅ (Tables.ramRa a.widths (fieldTable
+        (source.trace d)))
+  · exact four.1.trans (sum_row_extensions_tableAt _ _ _)
+  · exact four.2.1.trans (sum_row_extensions_tableAt _ _ _)
+  · exact four.2.2.1.trans (sum_row_extensions_tableAt _ _ _)
   · rw [values]
     change mleAt m.value.r₅ (Value.incrementTable cfg d r.p) = _
     unfold Value.incrementTable
     rw [same, bit]
-    exact sum_table (slice (s.slotPoint y) 0 6) m.value.r₅
+    exact sum_row_extensions_tableAt (slice (s.slotPoint y) 0 6) m.value.r₅
       (Tables.incTable (fieldTable (source.trace d)))
 
 /-- The sheet-zero identity and one-hot equations also settle every certified

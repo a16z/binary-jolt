@@ -36,9 +36,10 @@ the values that the native routers send (`RouterCycleValues`). Here the gather m
 that reads the native batch (`HostedGroupOn`): its terminal reads the native values through
 `native : N.SentOut → G.Native`, so the prover sends each such value once. That the native values
 are true at the gather's point is the premise `CycleGather.ReadsNative`, which the native output
-claims give. A gather whose `Native` is `Unit` reads nothing from the native routers and receives
-its own copy of each native cell among its `Words`; the RV64IM gather is still of that form (see
-`M/Bridge/Cycles.lean`).
+claims give. The RV64IM gather (`M.CycleSources.gather` in `M/Bridge/Cycles.lean`) takes
+`Native` to be the native cell values it reads, as Rust reads them from `RouterCycleValues`
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:165-175`), and `Words` to be its own
+column reads in plan order, which the prover sends separately.
 
 ## References
 
