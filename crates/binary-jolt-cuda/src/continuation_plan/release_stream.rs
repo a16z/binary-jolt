@@ -6,7 +6,7 @@
 use std::{
     error::Error,
     mem, slice,
-    sync::{Arc, Mutex, PoisonError, Weak},
+    sync::{Arc, Mutex, PoisonError},
 };
 
 #[cfg(feature = "cuda")]
@@ -14,9 +14,7 @@ use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::Configuration;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::continuation::CompactIngressSource;
-use binary_jolt_prover::{
-    continuation::AssembledChunk, plane::BinaryJoltWitness, prover::ProverPreprocessing,
-};
+use binary_jolt_prover::{continuation::AssembledChunk, prover::ProverPreprocessing};
 use binary_jolt_verifier::{
     admission::{
         descriptor::{rows, DescriptorDigest},
@@ -41,8 +39,8 @@ use crate::device::{
 use crate::{
     capability::{strict_release_configuration_capability, RELEASE_CONFIGURATION},
     device::{
-        device_free_bytes, whir, ArenaPlan, DeviceHandles, EarlyPrebuildSlot, ExpandCapacity,
-        StreamArtifacts, StreamInputs, ALIGN, DEVICE_BYTES,
+        device_free_bytes, whir, ArenaPlan, DeviceHandles, ExpandCapacity, StreamArtifacts,
+        StreamInputs, ALIGN, DEVICE_BYTES,
     },
     fits, virtual_operand_capability, CapabilityMiss, ContinuationPlanError, CudaBackend,
     CudaSession, GpuError, Refusal, Shape,
@@ -569,23 +567,24 @@ pub struct WorkingCut {
     compiled: Arc<CompiledCut>,
     oracle_bytes: u64,
     inputs: Option<Arc<StreamInputs>>,
-    early: Weak<Mutex<Option<EarlyPrebuildSlot>>>,
 }
 
 impl WorkingCut {
-    /// Prepare compact replay inputs while the preceding cut owns the device.
-    pub fn prepare_expansion(&self, witness: &BinaryJoltWitness) {
-        if self.index == 0 {
+    /// Install single-pass replay inputs emitted during `trace.expand`.
+    pub fn prepare_expansion(&self, chunk: &AssembledChunk) {
+        let (Some(inputs), Some(layout), Some(pre)) = (
+            &self.inputs,
+            self.compiled.shape.expand_layout(),
+            chunk.precomputed_expand_input(),
+        ) else {
             return;
-        }
-        if let (Some(inputs), Some(layout)) = (&self.inputs, self.compiled.shape.expand_layout()) {
-            if let Some(early) = self.early.upgrade() {
-                if EarlyPrebuildSlot::adopt(&early, self.index, inputs, witness) {
-                    return;
-                }
-            }
-            inputs.start_prebuild(layout, witness, self.index);
-        }
+        };
+        let _ = inputs.install_precomputed(
+            layout,
+            self.compiled.arena.upload_bytes(),
+            chunk.witness(),
+            Arc::clone(pre),
+        );
     }
 }
 
@@ -679,21 +678,13 @@ impl ReleaseStream<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .plan_working(preprocessing, log_t, index, role, cut, oracle_bytes)?;
         let inputs = self.oracles.working_inputs(&compiled.shape);
-        let early = self.oracles.early_prebuild_slot();
-        if index > 0 {
-            if let (Some(inputs), Some(layout)) = (&inputs, compiled.shape.expand_layout()) {
-                if let Some(slot) = early.upgrade() {
-                    EarlyPrebuildSlot::register(&slot, index, inputs, layout);
-                }
-            }
-        }
+        let _ = self.oracles.early_prebuild_slot();
         Ok(WorkingCut {
             index,
             role,
             compiled,
             oracle_bytes,
             inputs,
-            early,
         })
     }
 

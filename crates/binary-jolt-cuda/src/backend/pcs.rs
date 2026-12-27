@@ -4,7 +4,6 @@ use std::error::Error as StdError;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::ptr;
 use std::sync::{Arc, PoisonError};
-use std::thread::{scope, Builder};
 
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::BitsRow;
@@ -23,7 +22,6 @@ use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::F128;
 
-use super::proving::spawn_prebuild;
 use super::{device, CudaOracle, CudaResidentRows, CudaSession, DeviceOracle};
 use crate::device::telemetry::Stage;
 #[cfg(feature = "cuda")]
@@ -271,7 +269,7 @@ impl CudaSession<'_> {
             rows,
             compact,
             rects,
-            reader,
+            mut reader,
         } = input;
         let Some(stream) = self.stream.as_ref() else {
             let staged = self
@@ -279,14 +277,8 @@ impl CudaSession<'_> {
                 .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
             return self.commit_trace_with(commit, staged, transcript, execution, None);
         };
-        let mut pending = stream.take_pending(rows);
-        if let Some(job) = pending.as_ref() {
-            job.boost();
-        }
-        stream.set_host_quiet(false);
         let mut prepared = stream.take_prepared(rows);
         let upload_bytes = self.context.device().plan.upload_bytes();
-        let prebuild = self.shape.expand_layout().zip(reader);
         let stage_layout = self
             .shape
             .expand_layout_for(checked.families())
@@ -295,63 +287,39 @@ impl CudaSession<'_> {
                     && (!self.shape.has_bitz_layouts()
                         || (self.is_strict() && checked.families().has_integer_records()))
             });
-        let (committed, built) = scope(|threads| {
-            let mut worker = None;
-            let staged = self.checked_ingress(checked, || {
-                worker = prebuild.and_then(|(layout, reader)| {
-                    if upload_bytes == 0 || prepared.is_some() || pending.is_some() {
-                        return None;
-                    }
-                    let dispatch = tracing::dispatcher::get_default(Clone::clone);
-                    let build = move || {
-                        tracing::dispatcher::with_default(&dispatch, || {
-                            let span = tracing::info_span!("continuation.expand.prebuild.overlap");
-                            let _entered = span.enter();
-                            stream.build_input(layout, upload_bytes, rows, &reader)
-                        })
-                    };
-                    spawn_prebuild(|| Builder::new().spawn_scoped(threads, build))
-                });
+        let staged = self
+            .checked_ingress(checked, || {
                 self.stage_ingress_compact(TraceRows::Host(rows), compact, rects)
-            });
-            let mut built = None;
-            let mut collect = || {
-                prepared.take().or_else(|| {
-                    if let Some(job) = pending.take() {
-                        let _wait = tracing::info_span!("cuda.expand.producer_join").entered();
-                        job.finish().ok().flatten()
-                    } else {
-                        worker.take().and_then(|worker| {
-                            let _wait = tracing::info_span!("cuda.expand.prebuild_join").entered();
-                            worker.join().ok().flatten()
-                        })
-                    }
-                })
+            })
+            .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
+        let mut built = None;
+        let mut collect = || {
+            prepared.take().or_else(|| {
+                if upload_bytes == 0 {
+                    return None;
+                }
+                let (layout, reader) = self.shape.expand_layout().zip(reader.take())?;
+                stream.build_input(layout, upload_bytes, rows, &reader)
+            })
+        };
+        let committed = if let Some(layout) = stage_layout {
+            let mut stage_during_commit = || {
+                if let Some(mut prebuilt) = collect() {
+                    prebuilt.stage_on(&self.context, layout, stream);
+                    built = Some(prebuilt);
+                }
             };
-            let committed = staged
-                .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))
-                .and_then(|staged| {
-                    if let Some(layout) = stage_layout {
-                        let mut stage_during_commit = || {
-                            if let Some(mut prebuilt) = collect() {
-                                prebuilt.stage_on(&self.context, layout, stream);
-                                built = Some(prebuilt);
-                            }
-                        };
-                        self.commit_trace_with(
-                            commit,
-                            staged,
-                            transcript,
-                            execution,
-                            Some(&mut stage_during_commit),
-                        )
-                    } else {
-                        self.commit_trace_with(commit, staged, transcript, execution, None)
-                    }
-                });
-            let built = built.or_else(collect);
-            (committed, built)
-        });
+            self.commit_trace_with(
+                commit,
+                staged,
+                transcript,
+                execution,
+                Some(&mut stage_during_commit),
+            )
+        } else {
+            self.commit_trace_with(commit, staged, transcript, execution, None)
+        };
+        let built = built.or_else(collect);
         let mut committed = committed?;
         if let (CudaOracle::Device(device), Some(input)) = (&mut committed.1, built) {
             device.oracle.prebuilt = Some(stream.bind_prebuilt(input));

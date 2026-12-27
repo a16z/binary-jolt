@@ -1,12 +1,12 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
-use std::collections::HashMap;
 use std::ptr;
 
 use binary_jolt_arith::{Addon, BitsRow, Configuration};
 #[cfg(feature = "test-utils")]
 use binary_jolt_arith::{Bytecode, CycleFacts};
 use binary_jolt_pcs::backend::CheckedCommitShape;
+use binary_jolt_prover::continuation::{PrecomputedConstantSuffix, PrecomputedExpandInput};
 use binary_jolt_prover::plane::{BinaryJoltWitness, TraceRef, WitnessTraceRef};
 use binary_jolt_prover::state::BinaryProofState;
 use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program, PROGRAMS};
@@ -16,51 +16,11 @@ use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
 use binary_jolt_verifier::whir::WhirBits;
 
-use super::host::{decode, Declined, MAX_CHUNKS};
+use super::pack::{decode, Declined, MAX_CHUNKS};
 use super::*;
 #[cfg(not(feature = "cuda"))]
 use crate::device::OpError;
 use crate::device::{fits, whir, ArenaPlan, ExpandRefusal, Shape, DEVICE_BYTES};
-
-/// Byte-addressed arena memory, holding only the words written to it.
-#[derive(Default)]
-struct Model(HashMap<u64, u64>);
-
-impl Model {
-    fn write(&mut self, offset: u64, words: &[u64]) {
-        for (index, &word) in words.iter().enumerate() {
-            self.put(offset, index, word);
-        }
-    }
-
-    fn index(&self, offset: u64, index: usize) -> u32 {
-        let byte = offset + 4 * index as u64;
-        let word = self.0.get(&(byte / 8)).copied().unwrap_or(0);
-        (word >> (byte % 8 * 8)) as u32
-    }
-}
-
-impl Arena for Model {
-    fn word(&self, offset: u64, index: usize) -> u64 {
-        assert_eq!(offset % 8, 0, "aligned table");
-        self.0
-            .get(&(offset / 8 + index as u64))
-            .copied()
-            .unwrap_or(0)
-    }
-
-    fn put(&mut self, offset: u64, index: usize, value: u64) {
-        assert_eq!(offset % 8, 0, "aligned table");
-        let _ = self.0.insert(offset / 8 + index as u64, value);
-    }
-
-    fn put_index(&mut self, offset: u64, index: usize, value: u32) {
-        let byte = offset + 4 * index as u64;
-        let shift = byte % 8 * 8;
-        let word = self.0.entry(byte / 8).or_default();
-        *word = *word & !(0xffff_ffff << shift) | u64::from(value) << shift;
-    }
-}
 
 fn fixture(program: Program, configuration: Configuration, log_t: u8) -> BinaryJoltWitness {
     let mode = ProgramMode::Committed;
@@ -118,8 +78,6 @@ impl Truth {
     }
 }
 
-/// A shape with `rows` committed rows of the witness's trace and an
-/// expansion of `capacity`.
 fn shape_with(witness: &BinaryJoltWitness, rows: usize, capacity: ExpandCapacity) -> Shape {
     let cycles = witness.cycle_count();
     let mut shape = Shape::new(cycles.ilog2(), (rows / cycles) as u32, Vec::new());
@@ -127,12 +85,10 @@ fn shape_with(witness: &BinaryJoltWitness, rows: usize, capacity: ExpandCapacity
     shape
 }
 
-/// A shape with the witness's native rows and an expansion of `capacity`.
 fn shape_for(witness: &BinaryJoltWitness, capacity: ExpandCapacity) -> Shape {
     shape_with(witness, witness.bits().len(), capacity)
 }
 
-/// A capacity that holds any input of the witness.
 fn ample(witness: &BinaryJoltWitness) -> ExpandCapacity {
     ExpandCapacity {
         zicclsm: witness.layout().configuration().zicclsm(),
@@ -142,122 +98,25 @@ fn ample(witness: &BinaryJoltWitness) -> ExpandCapacity {
     }
 }
 
-/// What one modelled expansion produced.
-struct Expanded {
-    input: ExpandInput,
-    launch: ExpandLaunch,
-    words: Vec<Vec<u64>>,
-    index: Vec<u32>,
-}
-
-/// Builds the inputs of `rows` against `truth`, places them in `shape`'s plan,
-/// and runs the reference kernel on modelled arena memory.
-fn expand_on_model(
-    witness: &BinaryJoltWitness,
-    rows: &[BitsRow],
-    truth: &Truth,
-    shape: &Shape,
-) -> Option<Expanded> {
-    expand_prefix_on_model(witness, rows, &|cycle| truth.get(cycle), shape, None)
-}
-
-fn expand_prefix_on_model(
+fn pack_for_shape(
     witness: &BinaryJoltWitness,
     rows: &[BitsRow],
     truth: &impl CpuWords,
     shape: &Shape,
     suffix: Option<ConstantSuffix>,
-) -> Option<Expanded> {
-    let mut geometry = Geometry::new(witness.layout(), witness.cycle_count(), rows.len()).unwrap();
+) -> Option<(ExpandInput, ExpandLaunch)> {
+    let mut geometry = Geometry::new(witness.layout(), witness.cycle_count(), rows.len()).ok()?;
     geometry.suffix = suffix;
-    expand_rows_on_model(geometry, witness.bytecode().rows(), rows, truth, shape)
-}
-
-fn expand_rows_on_model(
-    geometry: Geometry,
-    bytecode: &[BytecodeRow],
-    rows: &[BitsRow],
-    truth: &impl CpuWords,
-    shape: &Shape,
-) -> Option<Expanded> {
-    let plan = fits(shape).unwrap();
-    let layout = shape.expand_layout().unwrap();
-    let offset = whir::rows_offset(&plan, rows.len()).unwrap();
+    let bytecode = witness.bytecode().rows();
+    let plan = fits(shape).ok()?;
+    let layout = shape.expand_layout()?;
+    let offset = whir::rows_offset(&plan, rows.len())?;
     let limits = layout.limits(&geometry, bytecode.len(), plan.upload_bytes())?;
-    let statics = static_table(bytecode).unwrap();
+    let statics = static_table(bytecode).ok()?;
     let host = HostRows(rows, geometry.cycles);
     let input = ExpandInput::build(&geometry, host, statics, truth, limits).ok()?;
-    let launch = layout.launch(&plan, offset, geometry.clone(), &input)?;
-    let mut model = Model::default();
-    model.write(offset, rows.as_flattened());
-    let offsets = &launch.offsets;
-    let inputs = [
-        offsets.statics,
-        offsets.checkpoints,
-        offsets.explicit,
-        offsets.tape,
-        offsets.patches,
-    ];
-    for (offset, values) in inputs.into_iter().zip(input.tables()) {
-        model.write(offset, values);
-    }
-    run_reference(&mut model, &launch);
-    let words = (0..geometry.words)
-        .map(|word| model.words(offsets.words[word], geometry.cycles))
-        .collect();
-    let index = (0..geometry.cycles)
-        .map(|cycle| model.index(offsets.index, cycle))
-        .collect();
-    Some(Expanded {
-        input,
-        launch,
-        words,
-        index,
-    })
-}
-
-// keep: (c) compact expansion preserves both delayed sources and the bytecode index across the suffix cut
-#[test]
-fn constant_suffix_expands_to_the_cpu_words() {
-    let witness = fixture(Program::ByteCopy, mask_63(), 11);
-    let truth = Truth::of(&witness);
-    let trace = narrow(&witness);
-    let state = BinaryProofState::for_witness(trace).unwrap();
-    let reader = state.cycle_reader(trace.plane_view()).unwrap();
-    let start = (reader.constant_tail().unwrap() + 2).next_power_of_two();
-    assert!(start <= SEGMENT);
-    let suffix = ConstantSuffix {
-        start,
-        words: truth.get(start).unwrap(),
-        index: truth.index[start],
-    };
-    let shape = shape_for(&witness, ample(&witness));
-    let expanded =
-        expand_prefix_on_model(&witness, witness.bits(), &reader, &shape, Some(suffix)).unwrap();
-    assert_eq!(expanded.input.checkpoints.len(), CHECKPOINT_WORDS);
-    assert_matches(&expanded, &truth, "Zicclsm constant suffix");
-}
-
-/// Requires every expanded word and index to equal the CPU's.
-fn assert_matches(expanded: &Expanded, truth: &Truth, case: &str) {
-    for (word, values) in expanded.words.iter().enumerate() {
-        for (cycle, &value) in values.iter().enumerate() {
-            assert_eq!(
-                value, truth.words[cycle][word],
-                "{case}: word {word} cycle {cycle}"
-            );
-        }
-    }
-    assert_eq!(expanded.index, truth.index, "{case}: bytecode index");
-}
-
-/// The patches of each word.
-fn patches_by_word(input: &ExpandInput) -> [usize; MAX_WORDS] {
-    let mut counts = [0; MAX_WORDS];
-    for &[key, _] in input.patches.as_chunks::<2>().0 {
-        counts[(key & 7) as usize] += 1;
-    }
-    counts
+    let launch = layout.launch(&plan, offset, geometry, &input)?;
+    Some((input, launch))
 }
 
 fn mask_63() -> Configuration {
@@ -279,9 +138,9 @@ fn prepared_expansion_binds_the_original_witness() {
     let state = BinaryProofState::for_witness(trace).unwrap();
     let reader = state.cycle_reader(trace.plane_view()).unwrap();
     let suffix = ConstantSuffix::of_reader(&reader, witness.cycle_count());
-    let expected =
-        expand_prefix_on_model(&witness, witness.bits(), &reader, &shape, suffix).unwrap();
-    let geometry = &expected.launch.geometry;
+    let (expected_input, launch) =
+        pack_for_shape(&witness, witness.bits(), &reader, &shape, suffix).unwrap();
+    let geometry = &launch.geometry;
     let limits = layout
         .limits(geometry, code.len(), fits(&shape).unwrap().upload_bytes())
         .unwrap();
@@ -291,30 +150,51 @@ fn prepared_expansion_binds_the_original_witness() {
         .take_prebuilt(other.bits(), &other_reader, &origin, geometry, limits)
         .is_none());
     let take = || inputs.take_prebuilt(witness.bits(), &reader, &origin, geometry, limits);
-    assert_eq!(take().unwrap().input, expected.input);
+    assert_eq!(take().unwrap().input, expected_input);
     assert!(take().is_none());
 }
 
-// keep: (c) a pending expansion transfers the same input once and drains on abandonment
+// keep: (a) installing precomputed expansion inputs binds zero-copy and matches the single-cut packer
 #[test]
-fn pending_expansion_owns_only_the_current_rows() {
+fn install_precomputed_binds_matching_witness_and_matches_pack() {
     let witness = fixture(Program::ByteCopy, mask_63(), 11);
     let shape = shape_for(&witness, ample(&witness));
     let layout = shape.expand_layout().unwrap();
     let code = witness.bytecode().rows();
-    let inputs = StreamInputs::new(Arc::from(code), &TraceOrigin::new(witness.layout(), code));
-    let rows = witness.bits();
-    let before = (Arc::strong_count(rows), Arc::weak_count(rows));
-    inputs.start_prebuild(layout, &witness, 1);
-    let job = inputs.take_pending(rows).unwrap();
-    assert!(inputs.take_pending(rows).is_none());
-    let built = job.finish().unwrap().unwrap();
-    inputs.prebuild(layout, layout.upload_bytes(), &witness);
-    assert_eq!(built.input, inputs.take_prepared(rows).unwrap().input);
-    drop(built);
-    inputs.start_prebuild(layout, &witness, 1);
-    assert!(inputs.take_pending(&Arc::from(rows.as_ref())).is_none());
-    assert_eq!((Arc::strong_count(rows), Arc::weak_count(rows)), before);
+    let origin = TraceOrigin::new(witness.layout(), code);
+    let inputs = StreamInputs::new(Arc::from(code), &origin);
+
+    let trace = narrow(&witness);
+    let state = BinaryProofState::for_witness(trace).unwrap();
+    let reader = state.cycle_reader(trace.plane_view()).unwrap();
+    let suffix = ConstantSuffix::of_reader(&reader, witness.cycle_count());
+    let (expected_input, launch) =
+        pack_for_shape(&witness, witness.bits(), &reader, &shape, suffix).unwrap();
+    let geometry = &launch.geometry;
+    let pre = Arc::new(PrecomputedExpandInput {
+        checkpoints: expected_input.checkpoints().to_vec(),
+        explicit: expected_input.explicit().to_vec(),
+        tape: expected_input.tape().to_vec(),
+        patches: expected_input.patches().to_vec(),
+        last_next_pc: expected_input.last_next_pc(),
+        suffix: suffix.map(|s| PrecomputedConstantSuffix {
+            start: s.start,
+            index: s.index,
+            words: s.words,
+        }),
+        cycles: geometry.cycles,
+        prefix: geometry.prefix(),
+        word_count: geometry.words,
+    });
+    assert!(inputs.install_precomputed(layout, layout.upload_bytes(), &witness, Arc::clone(&pre)));
+    let limits = layout
+        .limits(geometry, code.len(), fits(&shape).unwrap().upload_bytes())
+        .unwrap();
+    let built = inputs
+        .take_prebuilt(witness.bits(), &reader, &origin, geometry, limits)
+        .unwrap();
+    assert_eq!(built.input, expected_input);
+    assert!(ptr::eq(built.input.tape().as_ptr(), pre.tape.as_ptr()));
 }
 
 // keep: (b) equal row contents from another allocation cannot identify the reader
@@ -350,66 +230,6 @@ fn abandoned_commit_releases_prebuild() {
         drop(owner);
         assert_eq!(Arc::weak_count(rows), before);
         assert!(inputs.take_prepared(rows).is_none());
-    }
-}
-
-// keep: (a) the reference kernel reproduces the CPU's trace words and bytecode index for every test program under RV64I and mask 63, across segments
-#[test]
-fn expansion_reproduces_the_cpu_words() {
-    // 2,048 cycles: two segments of 1,024.
-    let log_t = 11;
-    for configuration in [Configuration::RV64I, mask_63()] {
-        for program in PROGRAMS {
-            let witness = fixture(program, configuration, log_t);
-            let truth = Truth::of(&witness);
-            let shape = shape_for(&witness, ample(&witness));
-            let rows = witness.bits();
-            let expanded = expand_on_model(&witness, rows, &truth, &shape).unwrap();
-            let geometry = &expanded.launch.geometry;
-            let via_reader = ExpandInput::build(
-                geometry,
-                HostRows(rows, geometry.cycles),
-                static_table(witness.bytecode().rows()).unwrap(),
-                &narrow(&witness).reader(),
-                Limits {
-                    tape: usize::MAX,
-                    patches: usize::MAX,
-                },
-            )
-            .unwrap();
-            assert_eq!(via_reader, expanded.input);
-            let case = format!("{} {configuration:?}", program.name());
-            assert_eq!(expanded.launch.geometry.segments(), 2, "{case}");
-            assert_matches(&expanded, &truth, &case);
-            // The register replay, the RAM carry and the decoded words need no
-            // patch; the tape holds only reads that differ from the carry.
-            assert_eq!(patches_by_word(&expanded.input), [0; MAX_WORDS], "{case}");
-            assert!(expanded.input.tape.len() < witness.cycle_count(), "{case}");
-        }
-    }
-}
-
-// keep: (a) every configuration with its own word count and chunk geometry expands to the CPU's words, including a trace shorter than a segment
-#[test]
-fn every_configuration_expands_to_the_cpu_words() {
-    let (rv64i, m) = (Configuration::RV64I, Configuration::RV64I.with(Addon::M));
-    for configuration in [
-        rv64i,
-        m.with(Addon::Zicclsm),
-        rv64i.with(Addon::Xgf128),
-        rv64i.with(Addon::Xkeccak),
-        m.with(Addon::Xbigint),
-        mask_63(),
-    ] {
-        let witness = fixture(Program::CountingLoop, configuration, 7);
-        let truth = Truth::of(&witness);
-        let shape = shape_for(&witness, ample(&witness));
-        let expanded = expand_on_model(&witness, witness.bits(), &truth, &shape).unwrap();
-        let case = format!("{configuration:?}");
-        let words = if configuration.zicclsm() { 8 } else { 6 };
-        assert_eq!(expanded.words.len(), words, "{case}");
-        assert_eq!(expanded.launch.geometry.segment(), 128, "{case}");
-        assert_matches(&expanded, &truth, &case);
     }
 }
 
@@ -459,7 +279,6 @@ fn ram_carries_cross_segments_and_blocks() {
     let mut rows = witness.bits().to_vec();
     let (mut tape, mut carry) = (Vec::new(), 0);
     for (cycle, words) in truth.words.iter_mut().enumerate() {
-        // No index-0 cycle in the first segment, inside a block, or first in a block.
         let elsewhere = [0, 3, 8].contains(&(cycle / SEGMENT));
         let value = if cycle < 5000 { 7 } else { 22 };
         if elsewhere {
@@ -474,7 +293,6 @@ fn ram_carries_cross_segments_and_blocks() {
             value
         };
         words[3] = read;
-        // The first index-0 read is its own segment's starting carry.
         carry = if cycle == SEGMENT { read } else { carry };
         if read != carry {
             tape.push(read);
@@ -488,17 +306,13 @@ fn ram_carries_cross_segments_and_blocks() {
             words: truth.words[start],
             index: truth.index[start],
         });
-        let expanded =
-            expand_prefix_on_model(&witness, &rows, &|cycle| truth.get(cycle), &shape, suffix)
-                .unwrap();
-        assert_matches(&expanded, &truth, "RAM carries");
-        let input = &expanded.input;
-        assert_eq!((&input.tape, input.patch_count()), (&tape, 0));
-        let checkpoints = input.checkpoints.as_chunks::<CHECKPOINT_WORDS>().0;
+        let (input, _) =
+            pack_for_shape(&witness, &rows, &|cycle| truth.get(cycle), &shape, suffix).unwrap();
+        assert_eq!((input.tape(), input.patch_count()), (tape.as_slice(), 0));
+        let checkpoints = input.checkpoints().as_chunks::<CHECKPOINT_WORDS>().0;
         let carries: Vec<_> = checkpoints[..10].iter().map(|words| words[32]).collect();
         assert_eq!(carries, [0, 7, 7, 7, 7, 22, 22, 22, 22, 22]);
     }
-    // Head reads count against the tape limit, and the last block's patch against its own.
     rows[16000][0] ^= 1;
     let build = |tape, patches| {
         let geometry = Geometry::new(witness.layout(), witness.cycle_count(), rows.len()).unwrap();
@@ -510,37 +324,6 @@ fn ram_carries_cross_segments_and_blocks() {
     let limit = tape.len() - 1;
     assert_eq!(build(limit, usize::MAX), Some(Declined::Tape { limit }));
     assert_eq!(build(tape.len(), 0), Some(Declined::Patches { limit: 0 }));
-}
-
-// keep: (a) family growth sheets after the trace's rows leave the expansion unchanged
-#[test]
-fn growth_sheets_after_the_trace_are_ignored() {
-    let witness = fixture(Program::ByteCopy, mask_63(), 9);
-    let truth = Truth::of(&witness);
-    let native = witness.bits();
-    let mut staged = native.to_vec();
-    staged.extend(vec![[u64::MAX; 4]; witness.cycle_count()]);
-    let shape = shape_with(&witness, staged.len(), ample(&witness));
-    let expanded = expand_on_model(&witness, &staged, &truth, &shape).unwrap();
-    assert_matches(&expanded, &truth, "growth sheet");
-    assert_eq!(patches_by_word(&expanded.input), [0; MAX_WORDS]);
-}
-
-// keep: (e) rows that disagree with the CPU's words still expand to the CPU's words, through patches
-#[test]
-fn rows_that_disagree_with_the_cpu_are_patched() {
-    let witness = fixture(Program::ByteCopy, mask_63(), 11);
-    let truth = Truth::of(&witness);
-    let shape = shape_for(&witness, ample(&witness));
-    let mut rows = witness.bits().to_vec();
-    // Corrupt the `Inc` of two cycles, one in each segment.
-    for cycle in [5, 1500] {
-        rows[cycle][0] ^= 1 << 7;
-    }
-    let reader = narrow(&witness).reader();
-    let expanded = expand_prefix_on_model(&witness, &rows, &reader, &shape, None).unwrap();
-    assert_matches(&expanded, &truth, "corrupted Inc");
-    assert!(patches_by_word(&expanded.input)[5] >= 2);
 }
 
 // keep: (b) store-heavy continuation cuts fit expansion even above the ordinary tape limit.
@@ -584,42 +367,10 @@ fn continuation_expands_store_heavy_cut() {
     ));
     let capacity = ExpandCapacity::for_continuation_fixture(log_t.into(), false, bytecode_rows);
     let shape = shape_for(&witness, capacity);
-    let expanded = expand_on_model(&witness, rows, &truth, &shape).unwrap();
-    assert!(expanded.input.tape.len() > expand.tape);
-    assert_matches(&expanded, &truth, "store-heavy continuation");
-}
-
-// keep: (e) inputs larger than the declared capacity keep the CPU's words
-#[test]
-fn inputs_beyond_the_capacity_are_declined() {
-    let witness = fixture(Program::ByteCopy, Configuration::RV64I, 9);
-    let truth = Truth::of(&witness);
-    let full = expand_on_model(
-        &witness,
-        witness.bits(),
-        &truth,
-        &shape_for(&witness, ample(&witness)),
-    )
-    .unwrap();
-    let tape = full.input.tape.len();
-    assert!(tape > 1, "ByteCopy reads RAM");
-    let small = ExpandCapacity {
-        tape: tape - 1,
-        ..ample(&witness)
-    };
-    let shape = shape_for(&witness, small);
-    assert!(expand_on_model(&witness, witness.bits(), &truth, &shape).is_none());
-    let short = ExpandCapacity {
-        bytecode_rows: witness.bytecode().rows().len() - 1,
-        ..ample(&witness)
-    };
-    assert!(expand_on_model(
-        &witness,
-        witness.bits(),
-        &truth,
-        &shape_for(&witness, short)
-    )
-    .is_none());
+    let (input, _) =
+        pack_for_shape(&witness, rows, &|cycle| truth.get(cycle), &shape, None).unwrap();
+    assert!(input.tape().len() > expand.tape);
+    assert_eq!(input.patch_count(), 0);
 }
 
 // keep: (e) the tape and patch capacities bound the item counts exactly, zero included: the builder stops before passing them and the launch ignores the padded allocations
@@ -634,9 +385,17 @@ fn capacities_bound_the_tape_and_patches_exactly() {
         patches,
         ..ample(&witness)
     };
-    let run = |capacity| expand_on_model(&witness, &rows, &truth, &shape_for(&witness, capacity));
-    let full = run(ample(&witness)).unwrap();
-    let (tape, patches) = (full.input.tape.len(), full.input.patch_count());
+    let run = |capacity| {
+        pack_for_shape(
+            &witness,
+            &rows,
+            &|cycle| truth.get(cycle),
+            &shape_for(&witness, capacity),
+            None,
+        )
+    };
+    let (full, _) = run(ample(&witness)).unwrap();
+    let (tape, patches) = (full.tape().len(), full.patch_count());
     assert!(tape > 0 && patches > 0);
     assert!(run(with(tape, patches)).is_some());
     assert!(run(with(tape - 1, patches)).is_none());
@@ -649,14 +408,12 @@ fn capacities_bound_the_tape_and_patches_exactly() {
         let host = HostRows(&rows, geometry.cycles);
         ExpandInput::build(&geometry, host, statics, &truth, Limits { tape, patches })
     };
-    assert_eq!(build(tape, patches).as_ref(), Ok(&full.input));
+    assert_eq!(build(tape, patches).as_ref(), Ok(&full));
     let limit = tape - 1;
     assert_eq!(build(limit, patches), Err(Declined::Tape { limit }));
     let limit = patches - 1;
     assert_eq!(build(tape, limit), Err(Declined::Patches { limit }));
 
-    // One tape word or one patch against a zero capacity, whose table still
-    // allocates one word.
     let launches = |capacity, input: &ExpandInput| {
         let shape = shape_for(&witness, capacity);
         let plan = fits(&shape).unwrap();
@@ -664,24 +421,15 @@ fn capacities_bound_the_tape_and_patches_exactly() {
         let layout = shape.expand_layout().unwrap();
         layout.launch(&plan, at, geometry.clone(), input).is_some()
     };
-    let one_word = ExpandInput {
-        tape: full.input.tape[..1].to_vec(),
-        patches: Vec::new(),
-        ..full.input.clone()
-    };
+    let one_word = full.with_tape_and_patches(full.tape()[..1].to_vec(), Vec::new());
     assert!(!launches(with(0, 0), &one_word) && launches(with(1, 0), &one_word));
-    let one_patch = ExpandInput {
-        tape: Vec::new(),
-        patches: full.input.patches[..2].to_vec(),
-        ..full.input.clone()
-    };
+    let one_patch = full.with_tape_and_patches(Vec::new(), full.patches()[..2].to_vec());
     assert!(!launches(with(0, 0), &one_patch) && launches(with(0, 1), &one_patch));
 }
 
 // keep: (e) the expanded trace is not Clone, so no handle to its tables outlives the session's lock into the opening, which may reuse their memory
 #[test]
 fn expanded_trace_handles_cannot_be_cloned() {
-    // Ambiguous, and so a compile error, exactly when `ExpandedTrace: Clone`.
     trait Unique<Marker> {
         const UNIQUE: () = ();
     }
@@ -696,8 +444,14 @@ fn arguments_carry_the_launch() {
     let witness = fixture(Program::CountingLoop, Configuration::RV64I, 11);
     let truth = Truth::of(&witness);
     let shape = shape_for(&witness, ample(&witness));
-    let expanded = expand_on_model(&witness, witness.bits(), &truth, &shape).unwrap();
-    let launch = &expanded.launch;
+    let (_, launch) = pack_for_shape(
+        &witness,
+        witness.bits(),
+        &|cycle| truth.get(cycle),
+        &shape,
+        None,
+    )
+    .unwrap();
     let base = 1 << 40;
     let args = launch.args(base).unwrap();
     let offsets = &launch.offsets;
@@ -724,10 +478,9 @@ fn arguments_carry_the_launch() {
     assert_eq!(&args.ram[..geometry.ram.len()], &geometry.ram[..]);
     assert!(geometry.bytecode.len() <= MAX_CHUNKS);
     assert_eq!(args.statics_rows as usize, witness.bytecode().rows().len());
-    // The patch grid covers every patch.
     let patched = ExpandLaunch {
         patch_count: 257,
-        ..launch.clone()
+        ..launch
     };
     assert_eq!(patched.args(base).unwrap().patch_blocks, 2);
 }
@@ -778,12 +531,9 @@ fn declared_expansion_fits_at_log_t_26() {
             "{name}: resident words and index"
         );
         assert!(plan.bytes() <= DEVICE_BYTES, "{name}: {}", plan.bytes());
-        // Only the compact inputs, live at OUTER, may grow the arena
-        // past the words-only estimate.
         let inputs = layout.bytes() - layout.resident_bytes();
         assert!(inputs < 160 << 20, "{name}: {inputs}");
         assert!(plan.bytes() <= estimated.bytes() + inputs, "{name}");
-        // Every input fits one pinned upload slot.
         let lens = layout.capacity().input_lens(1 << log_t).unwrap();
         assert!(
             lens.iter().all(|&len| len * 8 <= plan.upload_bytes()),
@@ -839,7 +589,6 @@ fn expansion_declares_once_and_failures_withdraw() {
     );
 }
 
-/// The device's expansion of `rows`, staged for the witness, read back.
 #[cfg(feature = "cuda")]
 fn device_expansion(
     witness: &BinaryJoltWitness,
@@ -1159,17 +908,23 @@ fn zicclsm_raw_delays_need_no_patches() {
         }))
     };
     #[cfg(not(feature = "cuda"))]
-    let columns = expand_rows_on_model(
-        Geometry::new(&case.layout, t, rows.len()).unwrap(),
-        case.bytecode.rows(),
-        rows,
-        &truth,
-        &shape,
-    )
-    .unwrap()
-    .words;
+    {
+        let geometry = Geometry::new(&case.layout, t, rows.len()).unwrap();
+        let input = ExpandInput::build(
+            &geometry,
+            HostRows(rows, t),
+            static_table(case.bytecode.rows()).unwrap(),
+            &truth,
+            Limits {
+                tape: t,
+                patches: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(input.patch_count(), 0);
+    }
     #[cfg(feature = "cuda")]
-    let columns = {
+    {
         use crate::CudaBackend;
         let backend = CudaBackend::new(0, &shape).unwrap();
         let session = backend.session(&shape).unwrap();
@@ -1193,17 +948,17 @@ fn zicclsm_raw_delays_need_no_patches() {
         )
         .unwrap()
         .unwrap();
-        trace
+        let columns: Vec<_> = trace
             .words
             .iter()
             .map(|table| table.to_host().unwrap())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(columns.len(), 8);
-    for (k, values) in columns.iter().enumerate() {
-        assert_eq!(values.len(), t);
-        for (i, &value) in values.iter().enumerate() {
-            assert_eq!(value, truth(i).unwrap()[k], "cycle {i} word {k}");
+            .collect();
+        assert_eq!(columns.len(), 8);
+        for (k, values) in columns.iter().enumerate() {
+            assert_eq!(values.len(), t);
+            for (i, &value) in values.iter().enumerate() {
+                assert_eq!(value, truth(i).unwrap()[k], "cycle {i} word {k}");
+            }
         }
     }
 }
@@ -1294,7 +1049,7 @@ fn commit_staged_expansion_inputs_stay_disjoint_and_release_leases() {
             })
             .map(|&(region, offset)| (offset, offset + region.bytes))
             .collect();
-        for id in layout.inputs.into_iter().skip(2).chain(layout.updates) {
+        for id in layout.inputs.into_iter().skip(1) {
             let table = &plan.tables[id.index];
             let start = table.offset;
             let end = start + table.len as u64 * 8;

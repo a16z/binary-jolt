@@ -115,9 +115,6 @@ pub trait ContinuationSnapshots: Sync {
     /// Lets the producer start host trace prebuild as soon as trace expansion completes.
     fn on_trace_expanded(&self, _index: usize, _witness: &BinaryJoltWitness) {}
 
-    /// Lets the producer prepare host trace inputs while the preceding chunk seals.
-    fn prebuild_expansion(&self, _index: usize, _witness: &BinaryJoltWitness) {}
-
     /// Commits the canonical snapshot of a dense RAM image. `used_words` is
     /// the extent through its last nonzero word.
     fn commit(

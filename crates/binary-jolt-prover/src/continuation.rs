@@ -941,14 +941,6 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
             }
             None => WitnessAdmission::admit(self.preprocessing, statement, witness, pool)?,
         };
-        let witness = if let Some(snapshots) = self.snapshots.filter(|_| index > 0) {
-            self.run_in_expansion_pool(|| {
-                snapshots.prebuild_expansion(index, &witness);
-                witness
-            })
-        } else {
-            witness
-        };
         Ok((witness, Some(admission)))
     }
 }

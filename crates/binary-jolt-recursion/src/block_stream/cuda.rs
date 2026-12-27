@@ -224,7 +224,7 @@ impl CutPlanner for Streaming<'_> {
     const BUFFERED_CUTS: usize = 1;
 
     fn prepare(&self, plan: &WorkingCut, chunk: &AssembledChunk) {
-        plan.prepare_expansion(chunk.witness());
+        plan.prepare_expansion(chunk);
         self.session.prepare_ingress(plan, chunk);
     }
 

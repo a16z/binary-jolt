@@ -1,26 +1,23 @@
 use binary_jolt_arith::{BitsRow, BytecodeRow, Layout};
-use binary_jolt_prover::plane::{
-    BinaryJoltWitness, CycleReader, DigitWord, InitialRam, WitnessReader,
-};
+use binary_jolt_prover::continuation::PrecomputedExpandInput;
+#[cfg(test)]
+use binary_jolt_prover::plane::WitnessReader;
+use binary_jolt_prover::plane::{BinaryJoltWitness, CycleReader, DigitWord, InitialRam};
 use binary_jolt_verifier::{HashSuite, SuiteHasher};
 use rayon::prelude::*;
-use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::any::Any;
 use std::cmp::Reverse;
 #[cfg(test)]
 use std::error::Error;
 use std::mem::{self, size_of};
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
-use std::thread::{Builder, JoinHandle};
 
 use jolt_field::F128;
 
-use super::host::PrebuildRunner;
 use super::{
     static_table, ConstantSuffix, CpuWords, ExpandInput, ExpandLayout, ExpandScratch, Geometry,
-    HostRows, Limits, TraceOrigin, CHECKPOINT_WORDS, INPUTS,
+    HostRows, Limits, TraceOrigin, BASE_WORDS, CHECKPOINT_WORDS, INPUTS, MAX_WORDS,
 };
 use crate::device::schedule::ram::{InputError, RamInitial};
 use crate::device::table::{bytes_of, DeviceCopy};
@@ -47,7 +44,6 @@ pub(crate) struct ReadPortScratch {
 pub(crate) struct HostScratch {
     expand: Mutex<ExpandScratch>,
     read_ports: Mutex<ReadPortScratch>,
-    host_quiet: AtomicBool,
 }
 
 fn retain_vec<T>(slot: &mut Vec<T>, mut candidate: Vec<T>, max_cap: usize) {
@@ -95,14 +91,6 @@ impl HostScratch {
         retain_vec(&mut slot.records, scratch.records, MAX_SCRATCH_READ_RECORDS);
         retain_vec(&mut slot.deltas, scratch.deltas, MAX_SCRATCH_READ_DELTAS);
     }
-
-    pub(crate) fn set_host_quiet(&self, quiet: bool) {
-        self.host_quiet.store(quiet, Ordering::Release);
-    }
-
-    pub(crate) fn is_host_quiet(&self) -> bool {
-        self.host_quiet.load(Ordering::Acquire)
-    }
 }
 
 /// Only the host encoding of the bytecode can move between working arenas.
@@ -112,20 +100,11 @@ pub(crate) struct ProgramStatics {
     words: Arc<Mutex<Option<Vec<u64>>>>,
 }
 
-#[derive(Debug, Default)]
-pub(super) struct Checkpoints {
-    pub(super) generation: u64,
-    pub(super) words: Vec<u64>,
-}
-
 #[derive(Debug)]
 pub(super) struct StagedExpand {
     pub(super) ctx: ProofContext,
     pub(super) inputs: [TableId<u64>; INPUTS],
-    pub(super) updates: Option<TableId<u64>>,
     pub(super) tables: Vec<DeviceTable<u64>>,
-    pub(super) checkpoint_updates: u64,
-    pub(super) checkpoint_generation: u64,
 }
 
 #[derive(Debug)]
@@ -139,28 +118,20 @@ pub(crate) struct Prebuilt {
     pub(super) staged: Option<StagedExpand>,
 }
 
-pub(super) struct UploadedInputs {
-    pub(super) tables: Vec<DeviceTable<u64>>,
-    pub(super) checkpoint_updates: u64,
-}
-
 pub(super) fn upload_inputs(
     ctx: &ProofContext,
     layout: &ExpandLayout,
     input: &ExpandInput,
     stream: Option<&Arc<StreamInputs>>,
-    previous: Option<&[u64]>,
     hit: bool,
-) -> Result<UploadedInputs, GpuError> {
+) -> Result<Vec<DeviceTable<u64>>, GpuError> {
     let values = input.tables();
     let largest = values.iter().map(|values| values.len()).max().unwrap_or(0);
     let _span = tracing::info_span!("cuda.trace.expand.upload", prebuilt = hit).entered();
     let upload = PinnedUpload::<u64>::new(ctx, largest)?;
-    // Submit the largest DMA while the host stages the next table.
     let mut tables = layout.inputs.into_iter().zip(values);
-    let mut inputs = Vec::with_capacity(INPUTS + 1);
-    let mut checkpoint_updates = 0;
-    if let (Some(cache), Some(previous), Some(updates)) = (stream, previous, layout.updates) {
+    let mut inputs = Vec::with_capacity(INPUTS);
+    if let Some(cache) = stream {
         inputs.push(
             cache
                 .statics
@@ -168,19 +139,7 @@ pub(super) fn upload_inputs(
                     upload.upload(id, &input.statics)
                 })?,
         );
-        let id = layout.inputs[1];
-        if previous.is_empty() {
-            inputs.push(upload.upload(id, &input.checkpoints)?);
-        } else {
-            inputs.push(ctx.reserve(id, input.checkpoints.len())?);
-            if previous != input.checkpoints.as_slice() {
-                let changes = changes(previous, &input.checkpoints)?;
-                let delta = upload.upload(updates, &changes)?;
-                checkpoint_updates = delta.device().addr() as u64;
-                inputs.push(delta);
-            }
-        }
-        let _ = tables.nth(1);
+        let _ = tables.next();
     }
     let mut tables = tables.collect::<Vec<_>>();
     tables.sort_unstable_by_key(|(_, values)| Reverse(values.len()));
@@ -194,10 +153,7 @@ pub(super) fn upload_inputs(
         }
         Ok::<_, GpuError>(())
     })?;
-    Ok(UploadedInputs {
-        tables: inputs,
-        checkpoint_updates,
-    })
+    Ok(inputs)
 }
 
 impl Prebuilt {
@@ -230,27 +186,13 @@ impl Prebuilt {
         if largest.saturating_mul(size_of::<u64>()) > plan.upload_bytes() {
             return;
         }
-        let checkpoints = stream
-            .checkpoints
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let Ok(uploaded) = upload_inputs(
-            ctx,
-            layout,
-            &self.input,
-            Some(stream),
-            Some(&checkpoints.words),
-            true,
-        ) else {
+        let Ok(tables) = upload_inputs(ctx, layout, &self.input, Some(stream), true) else {
             return;
         };
         self.staged = Some(StagedExpand {
             ctx: ctx.clone(),
             inputs: layout.inputs,
-            updates: layout.updates,
-            tables: uploaded.tables,
-            checkpoint_updates: uploaded.checkpoint_updates,
-            checkpoint_generation: checkpoints.generation,
+            tables,
         });
     }
 }
@@ -259,9 +201,7 @@ impl Prebuilt {
 #[derive(Debug, Default)]
 pub(crate) struct StreamInputs {
     pub(super) statics: StaticTable<u64>,
-    pub(super) checkpoints: Mutex<Checkpoints>,
     pub(super) prebuilt: Mutex<Option<Prebuilt>>,
-    pending: Mutex<Option<PendingPrebuild>>,
     pub(super) committed: Mutex<Weak<Mutex<Option<Prebuilt>>>>,
     fields: Mutex<Vec<StaticFields>>,
     ram_initial: Mutex<Option<CachedRamInitial>>,
@@ -273,239 +213,14 @@ pub(crate) struct StreamInputs {
     single_cut: bool,
 }
 
-const PENDING_PREBUILD_PANIC: &str = "expansion prebuild worker panicked";
-
-#[derive(Debug)]
-pub(crate) struct PendingPrebuild {
-    backing: Weak<[BitsRow]>,
-    boost: Arc<AtomicBool>,
-    worker: Option<JoinHandle<Option<Prebuilt>>>,
-}
-
-impl PendingPrebuild {
-    pub(crate) fn boost(&self) {
-        self.boost.store(true, Ordering::Release);
-    }
-
-    pub(super) fn bind_backing(&mut self, backing: Weak<[BitsRow]>) {
-        self.backing = backing;
-    }
-
-    pub(crate) fn finish(mut self) -> Result<Option<Prebuilt>, &'static str> {
-        self.boost();
-        let Some(worker) = self.worker.take() else {
-            return Ok(None);
-        };
-        worker
-            .join()
-            .map(|built| {
-                built.map(|mut prebuilt| {
-                    prebuilt.backing = self.backing.clone();
-                    prebuilt
-                })
-            })
-            .map_err(|_| PENDING_PREBUILD_PANIC)
-    }
-}
-
-impl Drop for PendingPrebuild {
-    fn drop(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            self.boost.store(true, Ordering::Release);
-            let _ = worker.join();
-        }
-    }
-}
-
-const QUIET_PREBUILD_THREADS: usize = 4;
-const BOOST_PREBUILD_THREADS: usize = 10;
-
-static PREBUILD_QUIET_POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
-static PREBUILD_BOOST_POOL: OnceLock<Option<ThreadPool>> = OnceLock::new();
-
-fn prebuild_quiet_threads(total_threads: usize) -> usize {
-    total_threads.clamp(1, QUIET_PREBUILD_THREADS)
-}
-
-fn prebuild_boost_threads(total_threads: usize) -> usize {
-    let min_threads = total_threads.clamp(1, QUIET_PREBUILD_THREADS);
-    (total_threads * 5 / 8).clamp(min_threads, BOOST_PREBUILD_THREADS)
-}
-
-fn build_prebuild_pool(threads: usize, prefix: &'static str) -> Option<ThreadPool> {
-    ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .thread_name(move |idx| format!("{prefix}-{idx}"))
-        .build()
-        .ok()
-}
-
-fn prebuild_quiet_pool() -> Option<&'static ThreadPool> {
-    PREBUILD_QUIET_POOL
-        .get_or_init(|| {
-            let threads = prebuild_quiet_threads(rayon::current_num_threads());
-            build_prebuild_pool(threads, "bj-expand-prebuild")
-        })
-        .as_ref()
-}
-
-fn prebuild_boost_pool() -> Option<&'static ThreadPool> {
-    PREBUILD_BOOST_POOL
-        .get_or_init(|| {
-            let threads = prebuild_boost_threads(rayon::current_num_threads());
-            build_prebuild_pool(threads, "bj-expand-boost")
-        })
-        .as_ref()
-}
-
-struct AdaptivePrebuildRunner<'a> {
-    quiet: Option<&'a ThreadPool>,
-    boost_pool: Option<&'a ThreadPool>,
-    boost: &'a AtomicBool,
-    scratch: &'a HostScratch,
-}
-
-impl PrebuildRunner for AdaptivePrebuildRunner<'_> {
-    fn run<R: Send>(&self, work: impl FnOnce() -> R + Send) -> R {
-        let boosted = if self.boost.load(Ordering::Acquire) {
-            true
-        } else if self.scratch.is_host_quiet() {
-            self.boost.store(true, Ordering::Release);
-            true
-        } else {
-            false
-        };
-        let pool = if boosted {
-            self.boost_pool.or(self.quiet)
-        } else {
-            self.quiet
-        };
-        if let Some(pool) = pool {
-            pool.install(work)
-        } else {
-            work()
-        }
-    }
-}
-
 impl StreamInputs {
-    pub(crate) fn set_host_quiet(&self, quiet: bool) {
-        self.scratch.set_host_quiet(quiet);
-    }
-
-    pub(crate) fn start_prebuild(
-        &self,
-        layout: &ExpandLayout,
-        witness: &BinaryJoltWitness,
-        chunk: usize,
-    ) {
-        // The worker must not own the session that joins it on cancellation.
-        let inputs = Self {
-            source: Arc::clone(&self.source),
-            bytecode: self.bytecode,
-            expansion: Arc::clone(&self.expansion),
-            scratch: Arc::clone(&self.scratch),
-            ..Self::default()
-        };
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        let owned = witness.clone();
-        let plan = layout.clone();
-        let boost = Arc::new(AtomicBool::new(self.scratch.is_host_quiet()));
-        let worker_boost = Arc::clone(&boost);
-        let build = move || {
-            // Initialize on this OS thread (outside any caller expansion pool)
-            // so `rayon::current_num_threads()` sees the global pool size.
-            let runner = AdaptivePrebuildRunner {
-                quiet: prebuild_quiet_pool(),
-                boost_pool: prebuild_boost_pool(),
-                boost: &worker_boost,
-                scratch: &inputs.scratch,
-            };
-            tracing::dispatcher::with_default(&dispatch, || {
-                let _span = tracing::info_span!("continuation.cut.prepare", chunk).entered();
-                inputs.prebuild_with(&plan, plan.upload_bytes(), &owned, &runner);
-                inputs.take_prepared(owned.bits())
-            })
-        };
-        let Ok(worker) = Builder::new().spawn(build) else {
-            return self.prebuild(layout, layout.upload_bytes(), witness);
-        };
-        let previous = self
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .replace(PendingPrebuild {
-                backing: Arc::downgrade(witness.bits()),
-                boost,
-                worker: Some(worker),
-            });
-        drop(previous);
-    }
-
-    pub(crate) fn take_pending(&self, rows: &Arc<[BitsRow]>) -> Option<PendingPrebuild> {
-        let job = self
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()?;
-        if job.backing.ptr_eq(&Arc::downgrade(rows)) {
-            Some(job)
-        } else {
-            drop(job);
-            None
-        }
-    }
+    pub(crate) fn set_host_quiet(&self, _: bool) {}
 
     pub(crate) fn take_prepared(&self, rows: &Arc<[BitsRow]>) -> Option<Prebuilt> {
         self.prebuilt
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take_if(|built| built.backing.ptr_eq(&Arc::downgrade(rows)))
-    }
-
-    pub(super) fn install_pending(&self, job: PendingPrebuild) {
-        let previous = self
-            .pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .replace(job);
-        drop(previous);
-    }
-
-    pub(super) fn start_pending_with<T: PrebuildTask>(
-        &self,
-        chunk: usize,
-        task: T,
-    ) -> Option<PendingPrebuild> {
-        // The worker must not own the session that joins it on cancellation.
-        let inputs = Self {
-            source: Arc::clone(&self.source),
-            bytecode: self.bytecode,
-            expansion: Arc::clone(&self.expansion),
-            scratch: Arc::clone(&self.scratch),
-            ..Self::default()
-        };
-        let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        let boost = Arc::new(AtomicBool::new(self.scratch.is_host_quiet()));
-        let worker_boost = Arc::clone(&boost);
-        let build = move || {
-            let runner = AdaptivePrebuildRunner {
-                quiet: prebuild_quiet_pool(),
-                boost_pool: prebuild_boost_pool(),
-                boost: &worker_boost,
-                scratch: &inputs.scratch,
-            };
-            tracing::dispatcher::with_default(&dispatch, || {
-                let _span = tracing::info_span!("continuation.cut.prepare", chunk).entered();
-                task.run(&inputs, &runner)
-            })
-        };
-        let worker = Builder::new().spawn(build).ok()?;
-        Some(PendingPrebuild {
-            backing: unbound_backing(),
-            boost,
-            worker: Some(worker),
-        })
     }
 
     pub(crate) fn bind_prebuilt(&self, built: Prebuilt) -> Arc<Mutex<Option<Prebuilt>>> {
@@ -518,6 +233,70 @@ impl StreamInputs {
         slot
     }
 
+    /// Installs single-pass expansion inputs emitted during `trace.expand`
+    /// without re-replaying the chunk on CPU.
+    pub(crate) fn install_precomputed(
+        &self,
+        layout: &ExpandLayout,
+        upload_bytes: usize,
+        witness: &BinaryJoltWitness,
+        pre: Arc<PrecomputedExpandInput>,
+    ) -> bool {
+        let rows = witness.bits();
+        let bytecode = witness.bytecode().rows();
+        let Ok(origin) = self.origin(witness.layout(), bytecode) else {
+            return false;
+        };
+        let Ok(mut geometry) =
+            Geometry::new(witness.layout(), witness.cycle_count(), rows.len())
+        else {
+            return false;
+        };
+        let expected_words = if witness.layout().configuration().zicclsm() {
+            MAX_WORDS
+        } else {
+            BASE_WORDS
+        };
+        if pre.cycles != geometry.cycles || pre.word_count != expected_words {
+            return false;
+        }
+        geometry.suffix = pre.suffix.map(ConstantSuffix::from).filter(|suffix| {
+            suffix.start.is_power_of_two()
+                && suffix.start < geometry.cycles
+                && (suffix.index as usize) < bytecode.len()
+        });
+        if geometry.prefix() != pre.prefix
+            || pre.checkpoints.len() != geometry.segments() * CHECKPOINT_WORDS
+            || pre.explicit.len() != pre.prefix.div_ceil(64)
+        {
+            return false;
+        }
+        let Some(limits) = layout.limits(&geometry, bytecode.len(), upload_bytes) else {
+            return false;
+        };
+        if pre.tape.len() > limits.tape || pre.patch_count() > limits.patches {
+            return false;
+        }
+        let Ok(statics) = self
+            .take_statics()
+            .map_or_else(|| static_table(bytecode), Ok)
+        else {
+            return false;
+        };
+        let input = ExpandInput::from_precomputed(statics, pre);
+        *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = Some(Prebuilt {
+            backing: Arc::downgrade(rows),
+            native: rows.len(),
+            origin,
+            geometry,
+            limits,
+            input,
+            staged: None,
+        });
+        true
+    }
+
+    #[cfg(test)]
     pub(crate) fn prebuild(
         &self,
         layout: &ExpandLayout,
@@ -532,48 +311,12 @@ impl StreamInputs {
         *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = built;
     }
 
-    fn prebuild_with(
-        &self,
-        layout: &ExpandLayout,
-        upload_bytes: usize,
-        witness: &BinaryJoltWitness,
-        runner: &impl PrebuildRunner,
-    ) {
-        let rows = witness.bits();
-        let built = match witness.reader() {
-            WitnessReader::Narrow(reader) => {
-                self.build_input_with(layout, upload_bytes, rows, &reader, runner)
-            }
-            WitnessReader::Wide(reader) => {
-                self.build_input_with(layout, upload_bytes, rows, &reader, runner)
-            }
-        };
-        *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = built;
-    }
-
     pub(crate) fn build_input<D: DigitWord>(
         &self,
         layout: &ExpandLayout,
         upload_bytes: usize,
         backing: &Arc<[BitsRow]>,
         reader: &CycleReader<'_, D>,
-    ) -> Option<Prebuilt> {
-        struct Direct;
-        impl PrebuildRunner for Direct {
-            fn run<R: Send>(&self, work: impl FnOnce() -> R + Send) -> R {
-                work()
-            }
-        }
-        self.build_input_with(layout, upload_bytes, backing, reader, &Direct)
-    }
-
-    fn build_input_with<D: DigitWord>(
-        &self,
-        layout: &ExpandLayout,
-        upload_bytes: usize,
-        backing: &Arc<[BitsRow]>,
-        reader: &CycleReader<'_, D>,
-        runner: &impl PrebuildRunner,
     ) -> Option<Prebuilt> {
         let view = reader.common();
         let rows = view.bits().ok()?;
@@ -591,10 +334,8 @@ impl StreamInputs {
             .ok()?;
         let host = HostRows(rows, geometry.cycles);
         let scratch = self.take_expand_scratch();
-        let input = ExpandInput::build_reusing_with(
-            &geometry, host, statics, reader, limits, scratch, runner,
-        )
-        .ok()?;
+        let input =
+            ExpandInput::build_reusing(&geometry, host, statics, reader, limits, scratch).ok()?;
         Some(Prebuilt {
             backing: Arc::downgrade(backing),
             native: rows.len(),
@@ -652,14 +393,6 @@ impl StreamInputs {
             drop(built.staged.take_if(|staged| staged.ctx.same_context(ctx)));
         }
     }
-}
-
-pub(super) fn unbound_backing() -> Weak<[BitsRow]> {
-    Weak::<[BitsRow; 0]>::new()
-}
-
-pub(super) trait PrebuildTask: Send + 'static {
-    fn run(self, inputs: &StreamInputs, runner: &impl PrebuildRunner) -> Option<Prebuilt>;
 }
 
 #[derive(Debug)]
@@ -1066,28 +799,6 @@ impl<T: Clone> StaticTable<T> {
     }
 }
 
-// Register zero never changes. Each segment has a 33-bit change mask and
-// a 31-bit offset into the packed values. Even a dense update fits 34 words.
-pub(super) fn changes(previous: &[u64], current: &[u64]) -> Result<Vec<u64>, OpError> {
-    const BITS: usize = CHECKPOINT_WORDS - 1;
-    let mut packed = vec![0; current.len() / CHECKPOINT_WORDS];
-    for (segment, row) in current.as_chunks::<CHECKPOINT_WORDS>().0.iter().enumerate() {
-        let offset = packed.len() as u64;
-        if offset > u64::MAX >> BITS {
-            return Err(OpError::Address);
-        }
-        let mut header = offset << BITS;
-        for (index, &value) in row.iter().enumerate().skip(1) {
-            if previous.get(segment * CHECKPOINT_WORDS + index) != Some(&value) {
-                header |= 1 << (index - 1);
-                packed.push(value);
-            }
-        }
-        packed[segment] = header;
-    }
-    Ok(packed)
-}
-
 // keep: (b) a second cut can borrow a static table while the first lease remains live.
 #[cfg(not(feature = "cuda"))]
 #[test]
@@ -1186,77 +897,4 @@ fn ram_initial_cache_hits_misses_and_rejects_foreign_context() -> Result<(), Box
     assert_eq!(miss.table().len(), 1);
     assert!(emulation::calls().unwrap_or(0) > before_miss);
     Ok(())
-}
-
-// keep: (c) replay changes include register resets, carry and tape offsets across prefix changes.
-#[test]
-fn packed_checkpoints_reconstruct_each_cut() -> Result<(), OpError> {
-    let mut previous = vec![0; CHECKPOINT_WORDS * 2];
-    for count in [2, 1, 3] {
-        let mut current = previous.clone();
-        current.resize(count * CHECKPOINT_WORDS, 0);
-        current[31] ^= 7;
-        current[32] ^= 0xb;
-        current[count * CHECKPOINT_WORDS - 1] ^= 5;
-        let packed = changes(&previous, &current)?;
-        assert!(packed.len() <= current.len());
-        previous.resize(current.len(), u64::MAX);
-        for (index, row) in previous
-            .as_chunks_mut::<CHECKPOINT_WORDS>()
-            .0
-            .iter_mut()
-            .enumerate()
-        {
-            let header = packed[index];
-            row[0] = 0;
-            for (bit, word) in row[1..].iter_mut().enumerate() {
-                let flag = 1_u64 << bit;
-                if header & flag != 0 {
-                    let rank = (header & (flag - 1)).count_ones() as usize;
-                    *word = packed[(header >> 33) as usize + rank];
-                }
-            }
-        }
-        assert_eq!(previous, current);
-    }
-    Ok(())
-}
-
-// keep: (c) adaptive prebuild runner widens on host_quiet and latches across subsequent resets.
-#[test]
-fn adaptive_prebuild_runner_widens_and_latches_boost() -> Result<(), Box<dyn Error>> {
-    let quiet = ThreadPoolBuilder::new().num_threads(1).build()?;
-    let boost_pool = ThreadPoolBuilder::new().num_threads(2).build()?;
-    let scratch = HostScratch::default();
-    let boost = AtomicBool::new(false);
-    let runner = AdaptivePrebuildRunner {
-        quiet: Some(&quiet),
-        boost_pool: Some(&boost_pool),
-        boost: &boost,
-        scratch: &scratch,
-    };
-    assert_eq!(runner.run(rayon::current_num_threads), 1);
-    scratch.set_host_quiet(true);
-    assert_eq!(runner.run(rayon::current_num_threads), 2);
-    scratch.set_host_quiet(false);
-    assert_eq!(runner.run(rayon::current_num_threads), 2);
-    Ok(())
-}
-
-// keep: (b) prebuild pools size deterministically from explicit thread count
-#[cfg(test)]
-#[test]
-fn prebuild_pool_sizes_from_explicit_thread_count_only() {
-    assert_eq!(prebuild_quiet_threads(0), 1);
-    assert_eq!(prebuild_quiet_threads(1), 1);
-    assert_eq!(prebuild_quiet_threads(2), 2);
-    assert_eq!(prebuild_quiet_threads(4), 4);
-    assert_eq!(prebuild_quiet_threads(32), 4);
-    assert_eq!(prebuild_boost_threads(0), 1);
-    assert_eq!(prebuild_boost_threads(1), 1);
-    assert_eq!(prebuild_boost_threads(2), 2);
-    assert_eq!(prebuild_boost_threads(4), 4);
-    assert_eq!(prebuild_boost_threads(8), 5);
-    assert_eq!(prebuild_boost_threads(16), 10);
-    assert_eq!(prebuild_boost_threads(32), 10);
 }
