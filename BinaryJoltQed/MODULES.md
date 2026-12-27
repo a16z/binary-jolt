@@ -2326,6 +2326,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
 | [`Piop/Stages/Examples/LongHostedGroup.lean`](BinaryJoltQed/Piop/Stages/Examples/LongHostedGroup.lean) | Example: a batch hosting a longer group with a member of no variables | hand-written |
+| [`Piop/Stages/Examples/OracleBlock.lean`](BinaryJoltQed/Piop/Stages/Examples/OracleBlock.lean) | Example: a flat block of two oracle stages and a stage | hand-written |
 | [`Piop/Stages/Examples/PrefixBatchExits.lean`](BinaryJoltQed/Piop/Stages/Examples/PrefixBatchExits.lean) | Example: prefix batches with an exit of one field and of two fields | hand-written |
 | [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
 | [`Piop/Stages/Examples/TwoHostedGroups.lean`](BinaryJoltQed/Piop/Stages/Examples/TwoHostedGroups.lean) | Example: a deferred hosted member, a side family of a group, and two groups in turn | hand-written |
