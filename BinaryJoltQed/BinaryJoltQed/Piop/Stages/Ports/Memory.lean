@@ -75,8 +75,10 @@ cycle 0 and zero elsewhere, and one writer that writes `c ∉ {0, 1}` at bit 0 a
 bit point `p = 0` and `r₃ = (1 + c)⁻¹` the combined residual is `1 + r₃ + c r₃ = 0` (the field has
 characteristic two), but the native residual is `1 + r₃ ≠ 0`. The split therefore needs the cube
 and the disjointness of the write cycles (`WriteCyclesDisjoint`). In the instance whose only
-writing port family is the straddle store family, the native constraints would give it: a cycle
-that a store record names is a straddling store, whose native increment `Inc` is zero.
+writing port family is the straddle store family, it would follow from two facts: a cycle that a
+store record names is a straddling store cycle, and the native constraints make the native
+increment `Inc` of a straddling store zero. The first fact, which ties committed records to
+cycles, is not proved here (see `WriteCyclesDisjoint`).
 
 ## References
 

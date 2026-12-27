@@ -61,8 +61,8 @@ full weight, the weight Rust writes to its endpoint (`engine.rs::verify`, lines 
 * `hostExtend_coords_inl`, `hostExtend_coords_inr`: a native variable is bound in the round of its
   native window plus the native offset `N − n`, a hosted one in its group round plus `N − n_h`.
 * `hostExtend_point_inr`, `hostExtend_idleScale_inr`: a hosted member's point and idle factor over
-  all rounds, for a tail-aligned group the point and the weight of Rust's endpoint of a deferred
-  member.
+  all rounds. For a tail-aligned group they are the point and the idle factor of Rust's endpoint
+  of a deferred member; Rust's weight is that factor times the member's coefficient.
 * `paddedDegree_paddedDegree`: padding twice is padding once, so two groups hosted in turn give
   the merged schedule of one.
 
@@ -274,9 +274,11 @@ def toBatch : Batch O In Out where
 /-- **A group of Rust's shape**: every member's window is the suffix of the group's rounds, so
 that its variable `k` is bound in round `rounds − len + k`, and the group has the most rounds of a
 member. Rust places each hosted member's window at the High end of the group
-(`crates/binary-jolt-verifier/src/stages/hosted.rs:99-110`). The points and weights of
-`hostExtend_point_inr` and `hostExtend_idleScale_inr` are Rust's endpoint point and weight for
-such a group; the certificates do not need this predicate. -/
+(`crates/binary-jolt-verifier/src/stages/hosted.rs:99-110`). For such a group,
+`hostExtend_point_inr` gives Rust's endpoint point and `hostExtend_idleScale_inr` its idle factor,
+which Rust multiplies by the member's coefficient to get the weight
+(`crates/binary-jolt-verifier/src/stages/engine.rs:748-753`). The certificates do not need this
+predicate. -/
 structure TailAligned : Prop where
   /-- Each member binds its variable `k` in round `rounds − len + k`. -/
   suffix : ∀ m k, ((G.window m).coords k).val + (G.window m).len = G.rounds + k.val
