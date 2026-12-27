@@ -51,7 +51,7 @@ use super::compact::{
     CompactPushedPrebankArgs, CompactSenderEndpointArgs, CompactSplitEqDesc, PortHeaderKind,
     PortSourceDesc, COMPACT_FLAG_SKIP_SAMPLE_ONE, COMPACT_MAX_CHUNKS, COMPACT_MAX_CHUNK_RADIX,
     COMPACT_MAX_FUSED_MEMBERS, COMPACT_MAX_LANE_BITS, COMPACT_MAX_PORTS, COMPACT_MAX_RECORD_BITS,
-    COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_WORD_LUT_FIELDS,
+    COMPACT_NONE, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_WORD_LUT_FIELDS,
 };
 use super::launch::round_blocks;
 use super::lower::{CompactPortFamilyImage, RankLayout};
@@ -353,6 +353,7 @@ impl PortProjectionCapacities {
             .saturating_add(witness_cols + pushed_cols)
             .saturating_add(meta_words::<CompactFoldJob>() * max_cols)
             .saturating_add(meta_words::<CompactSplitEqDesc>() * members)
+            .saturating_add(meta_words::<CompactFoldJob>() * (2 * members + 2))
             .saturating_add(meta_words::<CompactEndpointField>() * fields)
             .saturating_add(meta_words::<CompactMemberProg>() * rounds * members)
             .saturating_add(dag_op_words);
@@ -417,6 +418,11 @@ impl PortProjectionCapacities {
                 meta_words::<CompactSplitEqDesc>(),
             )
             || !fits(
+                image.eq_expand_jobs_at,
+                image.eq_expand_job_count,
+                meta_words::<CompactFoldJob>(),
+            )
+            || !fits(
                 image.fields_at,
                 image.num_fields,
                 meta_words::<CompactEndpointField>(),
@@ -439,7 +445,10 @@ impl PortProjectionCapacities {
             || bb.pushed_stride != self.bank_b_pushed_stride
             || w > self.witness_cols
             || p > self.pushed_cols
-            || image.pub_tables.len() > self.pub_tables
+            || image.pub_tables.len() > image.pub_tables_total_len
+            || (image.pub_tables.len() < image.pub_tables_total_len
+                && image.eq_expand_job_count == 0)
+            || image.pub_tables_total_len > self.pub_tables
             || image.fold_state.len() > self.fold_state
             || image.meta.len() > self.meta
             || ba.fields > self.bank_a
@@ -512,6 +521,7 @@ pub struct PortProjectionPlan {
     fold_state: TableId<F128>,
     meta: TableId<F128>,
     bound_source: Mutex<Option<PortSourceBinding>>,
+    sender_fields: [Option<Vec<Vec<Functional>>>; 2],
 }
 
 impl PortProjectionPlan {
@@ -543,6 +553,10 @@ impl PortProjectionPlan {
         let log_t = shape.log_t() as usize;
         let port_words = derive_port_words(&geometry.family.lowering)?;
         let caps = Self::capacities(geometry, group, log_t)?;
+        let sender_fields = [
+            compile_family_fields(&geometry.family, false).ok(),
+            compile_family_fields(&geometry.family, true).ok(),
+        ];
         let live = RangeInclusive::new(stage, stage);
         shape.declaring(|shape| {
             Ok(Self {
@@ -558,6 +572,7 @@ impl PortProjectionPlan {
                 port_words,
                 caps,
                 bound_source: Mutex::new(None),
+                sender_fields,
             })
         })
     }
@@ -878,11 +893,12 @@ impl ProjectionPlan for PortProjectionPlan {
             .clone()
             .ok_or_else(|| device_err("port projection requires a bound device source"))?;
         let resolved = self.resolve_source(sources, &binding)?;
-        let image = CompactPortFamilyImage::lower(
+        let image = CompactPortFamilyImage::lower_with_fields(
             members,
             &self.group,
             &self.geometry.family,
             resolved.live,
+            Some(&self.sender_fields),
         )
         .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
 
@@ -902,14 +918,48 @@ impl ProjectionPlan for PortProjectionPlan {
             .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
 
         let to_err = |e: GpuError| BinaryJoltProverError::Device(Box::new(e));
-        let pub_tables = DeviceTable::from_host(ctx, self.pub_tables, &image.pub_tables)
-            .map_err(to_err)?
-            .into_read_only();
+        let fault_ordered = fault.ordered_fields();
         let fold_state =
             DeviceTable::from_host(ctx, self.fold_state, &image.fold_state).map_err(to_err)?;
         let meta = DeviceTable::from_host(ctx, self.meta, &image.meta)
             .map_err(to_err)?
             .into_read_only();
+        let pub_tables = if image.pub_tables.len() < image.pub_tables_total_len {
+            let table = ctx
+                .reserve(self.pub_tables, image.pub_tables_total_len)
+                .map_err(to_err)?;
+            ctx.write_host(&table, &image.pub_tables).map_err(to_err)?;
+            let expand_args = CompactDictFoldArgs {
+                pub_tables: ptr::null(),
+                meta: meta.device(),
+                fold_state: table.device_mut(),
+                challenge: ptr::null(),
+                fault: fault_ordered.device_mut().cast::<u32>(),
+                lane_bits: 0,
+                record_bits: 0,
+                round: COMPACT_NONE,
+                fold_jobs_at: image.eq_expand_jobs_at,
+                fold_job_count: image.eq_expand_job_count,
+                split_eq_at: 0,
+                split_eq_count: 0,
+                has_tile: 0,
+            };
+            ctx.launch_leases(
+                "bjg_compact_port_dict_fold",
+                [&table.lease, &meta.lease, &fault_ordered.lease].into_iter(),
+                |stream| {
+                    // SAFETY: `table`, `meta`, and `fault_ordered` are leased on `stream`,
+                    // and `check_image` verified `eq_expand_jobs` and `pub_tables_total_len`.
+                    unsafe { launch_compact_port_dict_fold(&expand_args, stream) }
+                },
+            )
+            .map_err(to_err)?;
+            table.into_read_only()
+        } else {
+            DeviceTable::from_host(ctx, self.pub_tables, &image.pub_tables)
+                .map_err(to_err)?
+                .into_read_only()
+        };
         let bank_a = ctx.reserve(self.bank_a, self.caps.bank_a).map_err(to_err)?;
         let bank_b = ctx.reserve(self.bank_b, self.caps.bank_b).map_err(to_err)?;
 
@@ -923,7 +973,7 @@ impl ProjectionPlan for PortProjectionPlan {
             ),
             source_template: resolved.desc,
             interpolation: interpolation.clone(),
-            fault_ordered: fault.ordered_fields(),
+            fault_ordered,
             headers_ordered: resolved.headers_ordered,
             words_ordered: resolved.words_ordered,
             prefix: resolved.prefix,
