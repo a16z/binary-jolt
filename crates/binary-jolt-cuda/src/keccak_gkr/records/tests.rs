@@ -40,11 +40,6 @@ use binary_jolt_verifier::stages::{
 use binary_jolt_verifier::{statement::FamilyDescriptor, HashSuite};
 use jolt_transcript::{ClearDomain, ProverState};
 
-#[cfg(feature = "cuda")]
-mod device;
-#[cfg(feature = "cuda")]
-pub(crate) mod large;
-
 const BASE: u64 = 0x8000_0000;
 const FIXTURE_LOG_T: usize = 12;
 // SAFETY: the host codec takes and returns only fixed-width integers.

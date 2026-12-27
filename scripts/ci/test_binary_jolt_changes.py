@@ -41,8 +41,8 @@ class BinaryJoltChangesTests(unittest.TestCase):
     def test_mixed_changes(self):
         paths = b"scripts/ci/check_docs_book.py\0.github/workflows/binary-jolt-qed.yml\0"
         self.assertEqual(list(changes.code_paths(paths)), [])
-        self.assertFalse(changes.is_cuda("scripts/cuda_inventory/README.md"))
-        self.assertTrue(changes.is_cuda("scripts/cuda_inventory/trace-expansion.json"))
+        self.assertFalse(changes.is_cuda("scripts/binary-jolt-cuda-notes.md"))
+        self.assertTrue(changes.is_cuda("scripts/binary-jolt-cuda-native.sh"))
         for path in ("crates/x/lib.rs", "BinaryJoltQed/scripts/citations/items/src/main.rs",
                      "scripts/ci/new.py", "ci/epoch-stale.json", ".config/nextest.toml"):
             self.assertEqual(list(changes.code_paths(paths + path.encode())), [path.encode()])
