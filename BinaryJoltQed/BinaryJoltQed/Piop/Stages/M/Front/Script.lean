@@ -168,8 +168,8 @@ verifier checks, in order,
   `"sum"` check per round and the `"layer product"` check that the claim folded through the
   rounds is the product of the four children, where layer `0` starts at the root claim at the
   column and slot points and layer `k + 1` at the child point of layer `k`, with the claim
-  `∑_h eq(s, h) V_h` at its selector `s` (`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs`,
-  `verify_layer`); the
+  `∑_h eq(s, h) V_h` at its selector `s`
+  (`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:261-279`); the
   `"leaf claim"` at the final point `ρ`; and the `"split sum"` of the decoded split at the
   combination coefficients `α`.
 
