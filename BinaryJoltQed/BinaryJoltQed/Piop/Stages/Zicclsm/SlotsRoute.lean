@@ -20,7 +20,7 @@ Mask 2 changes the route algebra in three places, and nothing else.
   (`crates/binary-jolt-verifier/src/public/routes.rs:136-146`, `word_bits`;
   `crates/binary-jolt-verifier/src/public/routes/source_list.rs:119-147`, `source_words_for`) and
   keeps the slot layout for every occupancy
-  (`crates/binary-jolt-verifier/src/public/routes.rs:115-122`, `SLOTS`). The other four routers
+  (`crates/binary-jolt-verifier/src/public/routes.rs:115-121`, `SLOTS`). The other four routers
   keep their RV64I slots: their source lists do not depend on the flag, and every selector
   factor has the same width in every configuration (six `Variant` bits and four `AccessKind`
   bits for the 14 access kinds of mask 2).
