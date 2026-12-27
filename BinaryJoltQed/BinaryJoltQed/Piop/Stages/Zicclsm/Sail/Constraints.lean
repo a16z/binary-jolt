@@ -57,7 +57,6 @@ open BinaryJoltQed.Piop.Reduce.Ports (StraddlePair)
 open BinaryJoltQed.Piop.Straddle (Family)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open Interactive (OracleBundle)
-open private record_family from BinaryJoltQed.Machine.Run.Proofs.Witness
 
 /-! ## The routed witness on the rebuilt records -/
 
@@ -174,7 +173,8 @@ theorem zicclsmCrossingLoadsAdmitted {rows : StraddleRows}
   obtain ⟨record, mem⟩ := List.exists_mem_of_ne_nil
     (StraddleRecord.recordsAt (adm.straddleRecords bits rows) j.val)
     (by intro e; simp [e] at parity)
-  have family := record_family zicclsmConfiguration_lines ((holds j).agrees record mem)
+  have family := Machine.Run.straddleRecord_family_of_agrees zicclsmConfiguration_lines
+    ((holds j).agrees record mem)
   have store := adm.straddleRecords_isStore bits rows absent (List.mem_filter.mp mem).1
   by_contra bad
   rw [Bool.not_eq_true] at bad

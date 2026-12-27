@@ -20,7 +20,6 @@ open Rv64i (Instr Word StraddleRecord StraddleObligations)
 open Bytecode (Configuration BytecodeRow BaseWords SourceParts stores)
 open Tables (logKRam logKBytecode PublicRows ofBool)
 open Rv64i (rowOf)
-open private record_family from BinaryJoltQed.Machine.Run.Proofs.Witness
 open private integerRecord_iff_eval from BinaryJoltQed.Piop.Integer.Proofs.Configured.Trace
 open private memory from BinaryJoltQed.Machine.Run.Proofs.Complete
 open private discard_result from BinaryJoltQed.Constraints.Run.Proofs.Registers
@@ -305,7 +304,7 @@ private theorem loadsAdmitted (lines : shape.configuration.ZicclsmLines)
   obtain ⟨r, mem, ptr⟩ := recordOfOdd StraddleRecord.cycle
     (xs := inst.decodeStraddle sheets) (j := j.val) parity
   have agree := (checked j).agrees r (List.mem_filter.mpr ⟨mem, beq_iff_eq.mpr ptr⟩)
-  have family := record_family lines agree
+  have family := Machine.Run.straddleRecord_family_of_agrees lines agree
   by_contra bad
   rw [ite_eq_right bad] at family
   have hit : r ∈ (inst.decodeStraddle sheets).filter (fun x => x.family = .load) :=

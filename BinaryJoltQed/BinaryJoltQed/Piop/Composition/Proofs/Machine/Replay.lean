@@ -18,7 +18,6 @@ open Tables (logKRam logKBytecode PublicRows ofBool)
 open Machine.Run
 open private Checked Checked.mk Checked.lines Checked.lane Checked.checked
   Checked.fetch Checked.history Checked.obligations from BinaryJoltQed.Machine.Run.Proofs.Sound
-open private record_family from BinaryJoltQed.Machine.Run.Proofs.Witness
 open private classRepresentative from BinaryJoltQed.Spec.Proofs.RunHeader
 
 variable {shape : Shape} (inst : Instance shape)
@@ -221,7 +220,8 @@ private theorem coverage
       obtain ⟨r, mem, ptr⟩ := recordOfOdd StraddleRecord.cycle
         (xs := inst.decodeStraddle sheets) (j := j.val) parity
       have agree := (Checked.checked h j).agrees r (List.mem_filter.mpr ⟨mem, beq_iff_eq.mpr ptr⟩)
-      have family := (record_family (Checked.lines h) agree).trans (Option.some.inj hit)
+      have family :=
+        (straddleRecord_family_of_agrees (Checked.lines h) agree).trans (Option.some.inj hit)
       exact ⟨r, List.mem_filter.mpr ⟨mem, decide_eq_true family⟩, ptr⟩
     · contradiction
 
