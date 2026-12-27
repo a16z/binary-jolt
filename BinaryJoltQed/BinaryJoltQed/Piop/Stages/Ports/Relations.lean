@@ -7,13 +7,48 @@ import BinaryJoltQed.Piop.Stages.Ports.StraddleGroupCert
 The eight relations of a straddle family as sums of column products, from Rust's member plans,
 and the `StraddlePortModel` they build. A family has `d` cycle chunks and `e = rest + 1` base
 chunks; the base's chunk zero is the one whose bits hold the lane bit, so of a head path only its
-chunk-zero head depends on the lane (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs`,
-lines 123-131). Counting the columns of the products gives `StraddlePortModel.DegreeBounds`
+chunk-zero head depends on the lane
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:123-131`). Counting the columns of the products gives `StraddlePortModel.DegreeBounds`
 for the concrete model (`Geometry.degreeBounds`).
 
-The model reads every committed column as an endpoint field. Rust builds some reads as linear
-functionals of the fields (`batch/carrier.rs:188-250`), among them the unused-pointer read `G`,
-whose coefficients are drawn; the model takes `G` as a field, so its gap omits that dependence.
+## Affine reads
+
+The model reads every committed column as an endpoint field with no constant. Rust reads each
+column as an affine functional: the prover sends the linear part $s_f$ of each endpoint field,
+and the terminal uses $s_f + \kappa_f$ with a constant $\kappa_f$ per field
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:199-209`). A digit read of
+an affine pointer layout moves its zero digit's coefficient into $\kappa_f$
+(`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit`, lines 54-76); these
+constants depend only on earlier points. The exception is each pointer's unused-pointer read
+$G$: its weights, and its constant on a layout that is not affine, are the padding coefficients
+$\beta''_u$ of the port draw (`MirrorCoefficients::split`, lines 266-290;
+`AuxRead::add_padding`, lines 124-159; the certificate's reads, lines 511-515). Rust sends one
+value for $G$, so its committed table is an affine polynomial in the draw. The model takes $G$
+as a field whose table does not depend on the draw, so the gaps of `OneHot` and `PortOneHot`
+omit the $\beta''$ terms.
+
+A faithful model keeps `eval_gap` and the degree bounds in four steps.
+
+1. *Tables in the draw.* Each field's table entry, and its constant $\kappa_f$, is a
+   polynomial in the port draw of total degree at most one. A column's polynomial at a draw $c$
+   is the multilinear extension of the table evaluated at $c$, plus the constant at $c$. It stays
+   multilinear in the record variables, so `Column.degreeOf_poly_le` and
+   `Geometry.degreeBounds` hold as they are.
+2. *Cube sums in the draw.* `ProductTerm.sumPoly` evaluates each column at a cube point as a
+   polynomial in the draw, since a multilinear extension at a Boolean point is the table entry,
+   in place of the constant `C (eval y (∏ columns))`. `eval_gap` follows as now.
+3. *A degree budget per term.* A term's contribution to the gap has total degree at most the
+   coefficient's degree, plus $m_P$ with $\mathrm{eq}(\tau_P, g)$, plus the number of columns
+   that depend on the draw. Asking that the coefficient's degree plus that number be at most one
+   keeps `gap_degree` at $m_P + 1$ and the error of the draw at $(M + 1)/|F|$. The eight
+   relations meet it: $G$ enters only terms with coefficient one and no other drawn column.
+4. *Endpoint claims at the draw.* The output claims read the tables at the drawn parameters:
+   `Endpoints` carries the draw, and `honestSent` and `EndpointsHold` evaluate the tables there,
+   so the bits reduction opens a claim on $G$ whose functional depends on $\beta''$.
+
+Step 4 changes `StraddlePortModel.table`, `Endpoints`, `honestSent` and `EndpointsHold`, which
+the code that composes this group reads, and the four steps exceed the size of one change, so
+they are left for a change of their own.
 
 ## Main definitions
 
