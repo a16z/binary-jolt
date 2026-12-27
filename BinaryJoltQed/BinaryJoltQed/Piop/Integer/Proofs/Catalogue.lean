@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Integer.Defs.Catalogue
-import BinaryJoltQed.Piop.Ports.Proofs.Id
+import BinaryJoltQed.Spec.Defs.PortIdFacts
 
 /-!
 # Properties of the class catalogue

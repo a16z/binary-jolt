@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Interface.TracedBigintRun
 import BinaryJoltQed.Piop.Composition.Full.Defs.Typing
-import BinaryJoltQed.Piop.Ports.Proofs.Id
+import BinaryJoltQed.Spec.Defs.PortIdFacts
 import BinaryJoltQed.InstructionSet.Preservation
 import BinaryJoltQed.InstructionSet.Sets.BigintLaws
 import BinaryJoltQed.InstructionSet.Sets.KeccakLaws

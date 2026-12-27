@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Memory.Read.Defs.Epoch1.Protocol
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Spec.Defs.PortId
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Family
 
 /-!
