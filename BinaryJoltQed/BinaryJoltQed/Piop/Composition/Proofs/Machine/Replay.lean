@@ -276,7 +276,7 @@ theorem replaySound (mask : shape.configuration.mask = 3)
   obtain ⟨_, _, integer, _, _, _, protect, _⟩ := identities
   obtain ⟨low, flag⟩ := windowFields inst
   rw [← low] at sound
-  obtain ⟨trace, last⟩ := extract_trace mask flag sound
+  obtain ⟨trace, last⟩ := extract_trace (lines_of_three mask) flag sound
   have kept := extract_keeps trace sound protect
   obtain ⟨bound, states, execution, final⟩ := firstPrefix inst sheets trace last kept
   obtain ⟨ints, ports⟩ := coverage inst sheets h integer trace
