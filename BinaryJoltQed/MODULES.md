@@ -2329,6 +2329,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/CoverageCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CoverageCert.lean) | The certificates of the M checks after `router.cycles` | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles.lean) | `router.cycles` for RV64IM with registered M gathers | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles/Concrete.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Concrete.lean) | `router.cycles` for RV64IM at its native batch and the bridge's sources | hand-written |
+| [`Piop/Stages/M/Bridge/Cycles/Facts.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Facts.lean) | The route algebra of the RV64IM prefix `router.slots` | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles/Link.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Link.lean) | From prefix `router.slots` to `router.cycles` for RV64IM, and the bridge's cells | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles/Routers.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Routers.lean) | The cycle routers of RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CyclesCert.lean) | Certificate of `router.cycles` for RV64IM with registered M gathers | hand-written |
