@@ -2324,6 +2324,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Link
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Routers
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles
 import BinaryJoltQed.Piop.Stages.M.Bridge.CyclesCert
+import BinaryJoltQed.Piop.Stages.M.Bridge.FixedWeights
 import BinaryJoltQed.Piop.Stages.M.Bridge.HostedSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.OuterSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
