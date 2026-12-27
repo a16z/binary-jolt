@@ -2439,6 +2439,7 @@ import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Piop.Stages.Rv64i.Cert
 import BinaryJoltQed.Piop.Stages.Rv64i.Checks
 import BinaryJoltQed.Piop.Stages.Rv64i.CommittedCert
+import BinaryJoltQed.Piop.Stages.Rv64i.CommittedChecks
 import BinaryJoltQed.Piop.Stages.Rv64i.SailCert
 import BinaryJoltQed.Piop.Stages.Sail.Admit
 import BinaryJoltQed.Piop.Stages.Sail.BaseStart
