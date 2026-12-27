@@ -9,13 +9,26 @@ use jolt_field::F128;
 use super::Shape;
 use crate::backend::{CyclesLayout, RouterLayouts, SlotsLayout};
 use crate::device::schedule::router_cycles::bridge::{
-    BridgeProjectionCapacity, BridgeProjectionLayout, CompactBridgeLayout,
+    BridgeProjectionCapacity, CompactBridgeLayout,
 };
 use crate::device::schedule::router_cycles::HostedCyclesCapacity;
 use crate::device::schedule::router_slots::CrossingUploadLayout;
 use crate::device::schedule::ScheduleError;
 
-const MAX_DENSE_BRIDGE_PROJECTION_BYTES: usize = 256 << 20;
+const MAX_COMPACT_BRIDGE_PROJECTION_BYTES: usize = 256 << 20;
+
+fn compact_projection_bytes(cap: BridgeProjectionCapacity) -> Option<usize> {
+    let cycles_fields = cap.live_records.div_ceil(4);
+    let meta_fields = cap
+        .gathers
+        .checked_add(cap.sources)?
+        .checked_add(cap.terms.checked_mul(2)?)?
+        .checked_add(cap.tables)?
+        .checked_add(cap.points)?;
+    cycles_fields
+        .checked_add(meta_fields)?
+        .checked_mul(size_of::<F128>())
+}
 
 /// The exit fields after `c_native` of the slot shape's exit (`c_mem`, then
 /// one delta per ported Xbigint class and Keccak partition).
@@ -145,37 +158,6 @@ impl Shape {
         Ok(())
     }
 
-    /// Declares device tables for the L2 mapped gather projection kernel
-    /// (`MappedGatherDirectory::launch_project_device`).
-    #[expect(clippy::too_many_arguments, reason = "explicit arena capacities")]
-    pub fn router_bridge_projection(
-        &mut self,
-        gather_count: usize,
-        source_count: usize,
-        term_count: usize,
-        table_len: usize,
-        points_len: usize,
-        live_records: usize,
-        cycles: usize,
-    ) -> Result<(), ScheduleError> {
-        if self.routers.bridge_projection.is_some() {
-            return Err(ScheduleError::Declared("router.bridge.projection"));
-        }
-        self.routers.bridge_projection = Some(self.declaring(|shape| {
-            BridgeProjectionLayout::declare(
-                shape,
-                gather_count,
-                source_count,
-                term_count,
-                table_len,
-                points_len,
-                live_records,
-                cycles,
-            )
-        })?);
-        Ok(())
-    }
-
     /// Declares device tables for the L2 52-byte compact R0 -> R1 -> R2 bridge
     /// (`launch_compact_r1_device` / `launch_compact_r2_device`).
     pub fn router_bridge_compact(
@@ -191,10 +173,10 @@ impl Shape {
         Ok(())
     }
 
-    /// Declares compact L2 bridge tables and, when its dense cycle-length
-    /// outputs fit within `MAX_DENSE_BRIDGE_PROJECTION_BYTES`, also declares
-    /// dense [`BridgeProjectionLayout`] tables; larger traces (e.g. `log_T = 26`)
-    /// use `HostedCyclesProgram`'s sparse device weights to stay inside 31 GiB VRAM.
+    /// Declares compact L2 bridge tables and validates that the compact hosted
+    /// cycle projection metadata and cycle map fit inside
+    /// `MAX_COMPACT_BRIDGE_PROJECTION_BYTES` (no dense cycle-length projection
+    /// tables are allocated).
     pub(super) fn declare_router_bridge_if_fits(
         &mut self,
         prefix_members: usize,
@@ -206,22 +188,12 @@ impl Shape {
         let cycles = 1_usize
             .checked_shl(self.log_t())
             .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
-        if let Some(cap) = projection.filter(|cap| {
-            cap.gathers
-                .saturating_add(cap.sources)
-                .saturating_mul(cycles)
-                .saturating_mul(size_of::<F128>())
-                <= MAX_DENSE_BRIDGE_PROJECTION_BYTES
-        }) {
-            self.router_bridge_projection(
-                cap.gathers,
-                cap.sources,
-                cap.terms,
-                cap.tables,
-                cap.points,
-                cap.live_records,
-                cycles,
-            )?;
+        if let Some(cap) = projection {
+            let bytes = compact_projection_bytes(cap)
+                .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
+            if bytes > MAX_COMPACT_BRIDGE_PROJECTION_BYTES {
+                return Err(ScheduleError::at(0, Failure::TableShape));
+            }
         }
         let tile_cycles = cycles.clamp(4, 512);
         self.router_bridge_compact(tile_cycles, 256)?;

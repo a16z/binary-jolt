@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use binary_jolt_arith::straddle::Family;
 use binary_jolt_arith::{Bytecode, BytecodeRow, Layout};
 use binary_jolt_kernels::router::{
-    cycle::RouterRoundPlan,
+    cycle::{RouterRoundPlan, SparseCycleColumn},
     lift::{lift_plan_dimensions, LiftPlan},
     shape::RouterShape,
 };
@@ -24,8 +24,8 @@ use binary_jolt_prover::plane::DigitWord;
 use binary_jolt_prover::prover::CpuKernels;
 use binary_jolt_prover::recorder::{ClaimRecorder, Step};
 use binary_jolt_prover::stages::hosted::device::{
-    AttachedLinkSpec, CycleLinkSpec, CycleTermsSpec, DeviceMemberTerminal, HostedDeviceSpec,
-    NativeCyclesSpec, ResidentJoinPosition,
+    AttachedLinkSpec, CycleLinkSpec, CycleProjectionSpec, CycleTermsSpec, DeviceMemberTerminal,
+    HostedDeviceSpec, NativeCyclesSpec, ResidentJoinPosition,
 };
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::router::cycles::{
@@ -763,6 +763,12 @@ fn schedule(
     .map_err(error)
 }
 
+type CycleProjections<'a> = (
+    &'a [Option<CycleProjectionSpec<'a>>],
+    &'a [(usize, &'a SparseCycleColumn)],
+);
+
+#[cfg(test)]
 fn admit_hosted_program<'a>(
     spec: NativeCyclesSpec<'a>,
     terms: Option<CycleTermsSpec<'a>>,
@@ -771,13 +777,31 @@ fn admit_hosted_program<'a>(
     target: Option<&(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
     projected: Option<&ProjectedCycleWeights>,
 ) -> Result<Option<HostedCyclesProgram<'a>>, ScheduleError> {
+    admit_hosted_program_with_projections(spec, terms, None, log_t, rows, target, projected)
+}
+
+fn admit_hosted_program_with_projections<'a>(
+    spec: NativeCyclesSpec<'a>,
+    terms: Option<CycleTermsSpec<'a>>,
+    projections: Option<CycleProjections<'a>>,
+    log_t: usize,
+    rows: &'a [BytecodeRow],
+    target: Option<&(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
+    projected: Option<&ProjectedCycleWeights>,
+) -> Result<Option<HostedCyclesProgram<'a>>, ScheduleError> {
     let terms = terms.ok_or_else(shape_error)?;
-    let program =
-        match HostedCyclesProgram::compile_with_projected(spec, terms, log_t, rows, projected) {
-            Ok(program) => program,
-            Err(ScheduleError::Unsupported { .. }) => return Ok(None),
-            Err(error) => return Err(error),
-        };
+    let program = match HostedCyclesProgram::compile_with_projected(
+        spec,
+        terms,
+        log_t,
+        rows,
+        projected,
+        projections,
+    ) {
+        Ok(program) => program,
+        Err(ScheduleError::Unsupported { .. }) => return Ok(None),
+        Err(error) => return Err(error),
+    };
     Ok(target
         .is_some_and(|(capacity, arena)| {
             capacity.resident_wire_fields == 0
@@ -934,6 +958,26 @@ impl CyclesLayout {
         Ok(out)
     }
 
+    #[cfg(test)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "test compatibility wrapper for hosted_programs_with_projections"
+    )]
+    fn hosted_programs<'a>(
+        &'a self,
+        members: &'a [Box<dyn HostedProver>],
+        terms: Option<CycleTermsSpec<'a>>,
+        links: Option<&'a CycleLinkSpec<'a>>,
+        log_t: usize,
+        projected: Option<&ProjectedCycleWeights>,
+        families: &FamilyDescriptor,
+        port_links: &PortLinks,
+    ) -> Result<Option<Vec<AdmittedCycleMember<'a>>>, ScheduleError> {
+        self.hosted_programs_with_projections(
+            members, terms, None, links, log_t, projected, families, port_links,
+        )
+    }
+
     /// The programs of the batch's hosted `members`, or `None` when one of
     /// them must run on the CPU. Resident bigint cycle and port-link
     /// descriptors never select CPU fallback.
@@ -941,10 +985,11 @@ impl CyclesLayout {
         clippy::too_many_arguments,
         reason = "validates hosted cycle specs against family descriptors, port links, and projected weights"
     )]
-    fn hosted_programs<'a>(
+    fn hosted_programs_with_projections<'a>(
         &'a self,
         members: &'a [Box<dyn HostedProver>],
         terms: Option<CycleTermsSpec<'a>>,
+        projections: Option<CycleProjections<'a>>,
         links: Option<&'a CycleLinkSpec<'a>>,
         log_t: usize,
         projected: Option<&ProjectedCycleWeights>,
@@ -1021,6 +1066,7 @@ impl CyclesLayout {
                         log_t,
                         self.program.rows(),
                         projected,
+                        projections,
                     )?;
                     let hosted_before = match position {
                         ResidentJoinPosition::BeforeResident => program.wire_fields(),
@@ -1088,9 +1134,10 @@ impl CyclesLayout {
                         && member.degrees().len() == log_t
                         && member.degrees().iter().all(|degree| *degree <= DEGREE) =>
                 {
-                    match admit_hosted_program(
+                    match admit_hosted_program_with_projections(
                         spec,
                         terms,
+                        projections,
                         log_t,
                         self.program.rows(),
                         target,
