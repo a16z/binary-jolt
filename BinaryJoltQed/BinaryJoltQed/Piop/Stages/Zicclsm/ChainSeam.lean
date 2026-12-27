@@ -38,6 +38,7 @@ the front chain, in either form.
   `router.slots` are the input claims of `router.cycles` with the carried claims, without and
   with a declared family.
 * `zicclsmCyclesStage_cert`, `zicclsmCyclesStage_errBound`: `router.cycles` in either form.
+* `eval_zicclsmCyclesPlain`: the checks of `router.cycles` with no declared family.
 * `soundAt_slotsCycles`, `completeAt_slotsCycles`: the last two lines of the chain, sound and
   complete.
 
@@ -217,6 +218,32 @@ theorem zicclsmCyclesStage_errBound (straddle : Bool) :
   · exact zicclsmCyclesPlainConcrete_errBound adm view bitsOf (fun _ => p.H) (fun _ => p.native)
       p.mask
   · exact routerCyclesZicclsmStage_errBound _ _ rfl fun _ => rfl
+
+open Interactive OracleComp in
+/-- **The verifier's checks of `router.cycles` with no declared family**, in transcript order. On
+the coefficients `β`, the rounds and the sent cells, let `r` be the point of the rounds decoded
+from the combined claim `∑_m β_m v_m` and `v'` the final value. The verifier makes the round
+checks, then the terminal check
+$$v' = \sum_\rho \beta_\rho\, \iota_\rho(r)\, t_\rho(r),$$
+over the cycle routers `ρ`, where `ι_ρ` scales a router whose rounds start late and `t_ρ` is its
+term at the sent cells. It outputs the routers' claims at the points of `r` and keeps the
+committed data. No member defers, so the terminal check always tests the sum. -/
+theorem eval_zicclsmCyclesPlain (x : CycleRoutersInput adm.layout.logT) (d : O.Data)
+    (β : (zicclsmCycleBatch adm view bitsOf).Member → F128)
+    (rounds : OracleTranscript (zicclsmCycleBatch adm view bitsOf).roundsSpec)
+    (sent : (zicclsmCycleBatch adm view bitsOf).SentOut) :
+    ((zicclsmCyclesStage p view bitsOf false).script x).eval d
+        ((zicclsmCycleBatch adm view bitsOf).transcript β rounds sent) =
+      let B := zicclsmCycleBatch adm view bitsOf
+      let claim := B.combinedClaim x β
+      let tr := B.decode claim rounds
+      let r := B.point tr
+      (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
+          ∑ m, β m * (B.window m).idleScale r * B.term x (B.points x r) sent m)⟩],
+        B.makeOutput x (B.points x r) β sent none, d) := by
+  refine ((zicclsmCycleBatch adm view bitsOf).eval_stage x d β rounds sent).trans ?_
+  have hD : (zicclsmCycleBatch adm view bitsOf).deferred = none := rfl
+  simp only [hD, reduceCtorEq, ↓reduceIte, ne_eq, not_true_eq_false, false_or, Option.map_none]
 
 /-! ## The output of the chain -/
 

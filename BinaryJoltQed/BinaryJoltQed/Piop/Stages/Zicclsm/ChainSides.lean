@@ -47,6 +47,8 @@ that it vanishes at the stage's point. This file fixes those tables and the stag
 * `ZicclsmFrontParams.sides_zero_iff`: the input side claims of `router.cycles` are the
   protection and rank claims.
 * `eval_zicclsmCycles`: the checks of the hosted batch of `router.cycles` at the admitted tables.
+* `eval_zicclsmCyclesDeclared`: the checks of `router.cycles` with a declared family, with the
+  link and bind draws.
 
 ## Implementation notes
 
@@ -353,5 +355,56 @@ theorem eval_zicclsmCycles (x : ZicclsmSlotsOut adm × StraddleLinkSent (Zicclsm
           native + (β (.inr none) * (B.window (.inr none)).idleScale r * gather + link))⟩],
         B.makeOutput x (B.points x r) β sent none, d) :=
   eval_straddleCycles _ _ rfl x d β rounds sent
+
+open Interactive OracleComp in
+/-- **The verifier's checks of `router.cycles` with a declared family**, at the mask-2 routers:
+`eval_routerCyclesZicclsm` with the gathered word read from the routers' cells. The verifier draws
+the link coefficients and record points (`link`) and reads the link claims $z_P$ (`z`), with no
+check; it runs the hosted batch on $y = (x_{\mathrm{native}}, ((x, \mathrm{link}), z))$, whose
+round checks come first and whose terminal check is
+$$v' = \sum_\rho \beta_\rho \iota_\rho(r)\, t_\rho(r, s_0)
+  + \beta_G \iota_G(r) \sum_P w_P\, \alpha\,(\mathrm{RdPre}(r_3) + [P = L]\,\mathrm{Inc}(r_3))
+  + \sum_P \beta_P \iota_P(r)\, W_P (\alpha_{K,P} C + \alpha_{A,P} A);$$
+then it draws the bind coefficients $\beta_P$ (`bind`), with no check. It outputs the hosted
+batch's output claims at the points of `r` with the bind coefficients. -/
+theorem eval_zicclsmCyclesDeclared (x : ZicclsmCycleInput (ZicclsmSlotsOut adm)) (d : O.Data)
+    (link : StraddleLinkDraws adm.occupancy) (z : OccupiedSlot adm.occupancy → F128)
+    (β : (hostExtendOn ((zicclsmCycleBatch adm view bitsOf).comap
+      fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+      (straddleCycleGroup _ (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm))).Member →
+      F128)
+    (rounds : OracleTranscript (hostExtendOn ((zicclsmCycleBatch adm view bitsOf).comap
+      fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+      (straddleCycleGroup _ (zicclsmLinkTables adm view bitsOf)
+        (zicclsmNativeWord adm))).roundsSpec)
+    (sent : ((zicclsmCycleConfig adm.occupancy).Cell → F128) × StraddleCells adm.occupancy)
+    (bind : StraddleBindDraws adm.occupancy) :
+    ((zicclsmCyclesDeclared p view bitsOf).script x).eval d
+        (routerCyclesZicclsmTranscript _
+          ((p.cycleSides view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+          (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm) link z β rounds sent
+          bind) =
+      let N := (zicclsmCycleBatch adm view bitsOf).comap
+        fun y : ZicclsmSlotsOut adm => y.cyclesInput
+      let y : ZicclsmSlotsOut adm × StraddleLinkSent (ZicclsmSlotsOut adm) adm.occupancy :=
+        (x.native, ⟨⟨x, link⟩, z⟩)
+      let B := hostExtendOn N
+        (straddleCycleGroup N (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm))
+      let claim := B.combinedClaim y β
+      let tr := B.decode claim rounds
+      let r := B.point tr
+      let c := sent.2
+      let native := ∑ m, β (.inl m) * (B.window (.inl m)).idleScale r *
+        N.term x.native
+          (N.points x.native ((MemberWindow.last _ (le_max_left _ adm.layout.logT)).point r))
+          sent.1 m
+      let gather := ∑ P, c.gatherWeight P *
+        (x.native.alpha * (sent.1 (.inl (.word 2)) + zicclsmIncCell adm sent.1 P.1))
+      let keys := ∑ P, β (.inr (some P)) * (B.window (.inr (some P))).idleScale r *
+        (c.linkWeight P * (y.2.coeffs P).combine c.code c.address)
+      (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
+          native + (β (.inr none) * (B.window (.inr none)).idleScale r * gather + keys))⟩],
+        ⟨B.makeOutput y (B.points y r) β sent none, bind⟩, d) :=
+  eval_routerCyclesZicclsm _ _ rfl x d link z β rounds sent bind
 
 end BinaryJoltQed.Piop.Stages
