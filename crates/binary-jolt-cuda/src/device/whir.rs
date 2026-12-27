@@ -356,10 +356,6 @@ impl ClaimedRows {
         self.rows
     }
 
-    pub(crate) fn generation(&self) -> u64 {
-        self.claim.generation
-    }
-
     pub(crate) fn belongs_to(&self, workspace: &Arc<WhirWorkspace>) -> bool {
         self.claim.holds(workspace)
     }

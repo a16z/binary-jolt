@@ -7,12 +7,16 @@ use std::ffi::c_void;
 use std::mem::size_of;
 
 use binary_jolt_prover::continuation::worker_authorization_digest as prover_worker_authorization_digest;
+#[cfg(test)]
 use binary_jolt_verifier::advice::{AdviceError, AdviceIdentity, AdviceRegion};
+#[cfg(test)]
 use binary_jolt_verifier::continuation::Role;
-use binary_jolt_verifier::snapshot::{
-    SnapshotContext, SnapshotError, SnapshotIdentity, SnapshotRequest,
-};
+use binary_jolt_verifier::snapshot::{SnapshotContext, SnapshotRequest};
+#[cfg(test)]
+use binary_jolt_verifier::snapshot::{SnapshotError, SnapshotIdentity};
+#[cfg(test)]
 use binary_jolt_verifier::whir::params::Schedule;
+#[cfg(test)]
 use binary_jolt_verifier::whir::wire::WhirCommitment;
 use jolt_field::F128;
 use thiserror::Error;
@@ -21,6 +25,7 @@ use thiserror::Error;
 use crate::device::budget::MAX_CHECKPOINTS_PER_CUT;
 use crate::device::budget::WORKER_AUTH_BYTES;
 use crate::device::ffi::{bjg_c2_pack_advice, bjg_c2_pack_snapshot};
+#[cfg(test)]
 use crate::device::schedule::joint_abi::{PlanBinding, ProofGeneration};
 use crate::device::{DeviceTable, GpuError, ProofContext};
 
@@ -30,6 +35,7 @@ pub const C2_PACK_FAILURE_BIT: u32 = 1 << 5;
 pub const C2_ADVICE_PACK_FAILURE_BIT: u32 = 1 << 6;
 #[cfg(all(test, feature = "test-utils"))]
 pub const PRODUCTION_MAX_SEGMENT_ROWS: u64 = 1_024;
+#[cfg(test)]
 pub const MAX_IDENTITY_COPY_NODES: usize = 2;
 
 #[cfg(all(test, feature = "test-utils"))]
@@ -138,10 +144,7 @@ extern "C" {
 }
 
 /// Logical validation traffic `B = 592t + S_write + S_read + B_other`.
-#[cfg_attr(
-    any(not(test), not(feature = "test-utils")),
-    expect(dead_code, reason = "consumed by C2/I1b validation traffic accounting")
-)]
+#[cfg(all(test, feature = "test-utils"))]
 pub const fn validation_traffic_bytes(
     checkpoints: u64,
     summary_stride_bytes: u64,
@@ -166,14 +169,18 @@ pub const fn validation_traffic_bytes(
 pub enum C2Error {
     #[error("C2 checkpoint validation rejected: {reason}")]
     Validation { reason: &'static str },
+    #[cfg(test)]
     #[error("C2 identity transfer invalid: {reason}")]
     Identity { reason: &'static str },
+    #[cfg(test)]
     #[error("C2 Stage B binding mismatch: {reason}")]
     Binding { reason: &'static str },
     #[error("C2 worker authorization digest or adjacency mismatch")]
     Authorization,
+    #[cfg(test)]
     #[error(transparent)]
     Advice(#[from] AdviceError),
+    #[cfg(test)]
     #[error(transparent)]
     Snapshot(#[from] SnapshotError),
     #[error(transparent)]
@@ -271,6 +278,7 @@ pub fn run_pack_advice_host(args: &AdvicePackArgs) {
 /// (`device/whir.rs` root download at `tree.end() - 32` and, for Johnson
 /// schedules, commit-sample download at `answers`) with zero duplicate Stage B
 /// readback.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IdentityTransferResult {
     pub advice: Option<AdviceIdentity>,
@@ -281,11 +289,8 @@ pub struct IdentityTransferResult {
     pub waits: usize,
 }
 
+#[cfg(test)]
 impl IdentityTransferResult {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "constructed by C2/I3 Stage B completion")
-    )]
     pub fn from_committed(
         role: Role,
         advice: Option<AdviceIdentity>,
@@ -347,6 +352,7 @@ impl IdentityTransferResult {
 /// Binds source generation and complete resident identities (region/n, root,
 /// and commit samples) alongside plan and proof generation so stale sources or
 /// mismatched roots/samples are rejected.
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageBBinding {
     pub plan: PlanBinding,
@@ -356,6 +362,7 @@ pub struct StageBBinding {
     pub expected_outgoing_snapshot: Option<SnapshotIdentity>,
 }
 
+#[cfg(test)]
 impl StageBBinding {
     pub fn verify_completion(
         &self,

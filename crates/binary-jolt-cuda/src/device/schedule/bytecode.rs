@@ -13,7 +13,6 @@
 //! when `j` is odd and `b` when it is even, so no round writes a table of the
 //! full address domain.
 
-pub(crate) const NATIVE_COLUMNS: usize = 12;
 mod host;
 mod host_public;
 pub(crate) mod hosted;

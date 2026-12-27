@@ -105,6 +105,7 @@ impl ContinuationSlots {
     }
 
     /// Total aligned device bytes for one snapshot or advice slot of `shape`.
+    #[cfg(test)]
     pub(crate) fn slot_bytes(shape: &CheckedCommitShape) -> Result<u64, FoldedWhirError> {
         let layout = Self::placement(shape)?;
         let rows = align_up(layout.regions.rows.bytes).ok_or(FoldedWhirError::Geometry)?;

@@ -299,9 +299,8 @@ impl MScatterPlan {
             .map_err(|_| PackError::LaunchGeometry)?;
         let mut spans = [0u64; M_CLASSES];
         let mut catalog_map = 0u64;
-        for kind in 0..M_CLASSES {
-            spans[kind] =
-                (u64::from(self.first_ordinals[kind]) << 32) | u64::from(self.counts[kind]);
+        for (kind, span) in spans.iter_mut().enumerate() {
+            *span = (u64::from(self.first_ordinals[kind]) << 32) | u64::from(self.counts[kind]);
             catalog_map |= u64::from(self.catalog_slots[kind]) << (4 * kind);
         }
         let lanes = self.active_rows.div_ceil(M_TILE).max(1) as u64;
@@ -356,6 +355,7 @@ impl MScatterPlan {
                         unsafe_code,
                         reason = "all tables belong to ctx, are verified disjoint, and are ordered on stream"
                     )]
+                    // SAFETY: all tables belong to `ctx`, are verified disjoint, and are ordered on `stream`.
                     let code = unsafe {
                         binary_jolt_m_records_launch((&raw const *launch).cast::<c_void>(), stream)
                     };
@@ -390,6 +390,7 @@ impl MScatterPlan {
                     unsafe_code,
                     reason = "emulated arena tables back every verified-disjoint pointer in launch"
                 )]
+                // SAFETY: emulated arena tables back every verified-disjoint pointer in `launch`.
                 unsafe {
                     binary_jolt_m_records_host(&raw const *launch);
                 }

@@ -673,6 +673,7 @@ impl ReplayTargets<'_> {
     }
     /// Writable handle to this reservation's shared failure latch (word 0 of
     /// `receipt.fault`) so Stage A kernels and the replay receipt share one claim.
+    #[cfg(test)]
     pub(crate) fn failure_latch(&self) -> DeviceTable<u32> {
         self.receipt.fault.clone()
     }

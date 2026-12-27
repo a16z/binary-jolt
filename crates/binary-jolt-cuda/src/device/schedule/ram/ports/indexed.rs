@@ -308,10 +308,6 @@ pub struct IndexedHistory {
 }
 
 impl IndexedHistory {
-    pub(crate) fn replay_receipt(&self) -> Receipt {
-        self.retained.receipt.reader()
-    }
-
     pub fn invocation(&self) -> u64 {
         self.retained.receipt.invocation()
     }

@@ -392,6 +392,7 @@ impl XIngressPlan {
                     unsafe_code,
                     reason = "all input/scratch/output tables belong to ctx, are verified disjoint, and are ordered on stream"
                 )]
+                // SAFETY: all input, scratch, and output tables belong to `ctx`, are verified disjoint, and are ordered on `stream`.
                 let code = unsafe {
                     binary_jolt_x_pack_replay_launch(
                         (&raw const pack_args).cast::<c_void>(),
@@ -405,6 +406,7 @@ impl XIngressPlan {
                     unsafe_code,
                     reason = "events was populated on stream by pack_replay_launch"
                 )]
+                // SAFETY: `events` was populated on `stream` by `binary_jolt_x_pack_replay_launch` and all tables are verified disjoint.
                 unsafe {
                     binary_jolt_x_ingress_launch((&raw const launch).cast::<c_void>(), stream)
                 }
@@ -431,6 +433,7 @@ impl XIngressPlan {
                 unsafe_code,
                 reason = "emulated arena tables back every verified-disjoint pointer in pack_args and launch"
             )]
+            // SAFETY: emulated arena tables back every verified-disjoint pointer in `pack_args` and `launch`.
             unsafe {
                 binary_jolt_x_pack_replay_host(&raw const pack_args);
                 binary_jolt_x_ingress_host(&raw const launch);
