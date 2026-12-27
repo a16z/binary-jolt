@@ -311,14 +311,14 @@ fn pending_expansion_owns_only_the_current_rows() {
     let inputs = StreamInputs::new(Arc::from(code), &TraceOrigin::new(witness.layout(), code));
     let rows = witness.bits();
     let before = (Arc::strong_count(rows), Arc::weak_count(rows));
-    inputs.start_prebuild(layout, &witness, 1, false);
+    inputs.start_prebuild(layout, &witness, 1);
     let job = inputs.take_pending(rows).unwrap();
     assert!(inputs.take_pending(rows).is_none());
     let built = job.finish().unwrap().unwrap();
     inputs.prebuild(layout, layout.upload_bytes(), &witness);
     assert_eq!(built.input, inputs.take_prepared(rows).unwrap().input);
     drop(built);
-    inputs.start_prebuild(layout, &witness, 1, false);
+    inputs.start_prebuild(layout, &witness, 1);
     assert!(inputs.take_pending(&Arc::from(rows.as_ref())).is_none());
     assert_eq!((Arc::strong_count(rows), Arc::weak_count(rows)), before);
 }
