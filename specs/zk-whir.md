@@ -637,6 +637,9 @@ Hash the tuple under the component's admitted suite with the tag from
 The tree tag is a fixed prefix of eleven 64-bit words: `Tag(leaf)` padded
 to 32 bytes, the 16-byte nonce and the five words of `W`.
 Require the original identity, nonce, role, level and position on replay.
+The verifier binds a private trace commitment on the masked schedule of its
+admitted row and exponent, which it builds once, and takes one tree tag per
+level from the zero-knowledge layer, which builds each tag from the session nonce.
 Use no salts (unreviewed outside analysis, P9). Separate leaf inputs from
 node inputs. Retain ordered left and right child hashing. A path
 authenticates the entire tuple.

@@ -2,6 +2,7 @@
 
 pub use self::body::{close::PrivateClaim, Evidence};
 use self::body::{Entry, OpeningBody, Walk};
+pub use self::private::PrivateTrace;
 use super::claim_batch::ClaimBatch;
 use super::field::{OpeningElement, OpeningField};
 use super::{
@@ -217,8 +218,7 @@ impl BitsCommitmentScheme for WhirBits {
             let schedule = TraceContext::for_opening(geometry, parameters, trace_opening)
                 .map_err(|_| ProofDecodeError::Scheme)?
                 .into_schedule();
-            let bound = BackendWireBound::for_public_schedule(&schedule, parameters)
-                .map_err(AdmissionError::from)?;
+            let bound = BackendWireBound::for_schedule(&schedule).map_err(AdmissionError::from)?;
             bound
                 .opening
                 .check_encoding(opening, &schedule)
@@ -1001,6 +1001,7 @@ fn fold_multilinear(
 mod body;
 mod equations;
 mod join;
+mod private;
 mod snapshot;
 
 #[cfg(test)]
