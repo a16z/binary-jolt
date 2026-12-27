@@ -161,8 +161,9 @@ theorem frontChainZicclsm_eq_bind (x : SpartanOuterInput) :
 family, the gather tables of `router.cycles` are the value bind's (`ZicclsmGatherTablesRead`),
 which holds at the cells of the admitted instance (`frontChainZicclsm_cert_cells`). The proof
 runs the block one line at a time (`Stage.Cert.bindScope`, `Stage.Cert.bindComplete`) with the
-seams `zicclsmFront_valueBind_pre` and `zicclsmFront_slots_pre`; the last two lines are
-`soundAt_slotsCycles` and `completeAt_slotsCycles`. The store increment claim on the value
+seams `zicclsmFront_valueBind_pre` and `zicclsmFront_slots_pre`; the last two lines with the
+output line are the seam stage `zicclsmSlotsCyclesStage`, certified by
+`zicclsmSlotsCyclesStage_cert`. The store increment claim on the value
 bind's output `v` passes beside the last two lines, which output `v.store`. -/
 theorem frontChainZicclsm_cert
     (gather : adm.occupancy.any = true →
@@ -177,6 +178,9 @@ theorem frontChainZicclsm_cert
     (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap).slotGathers
     (p.slotSide view bitsOf) fun _ => p.degreeOf_dataSide_le view bitsOf
   have cC := zicclsmCyclesStage_cert p view bitsOf adm.occupancy.any
+  have cT := zicclsmSlotsCyclesStage_cert p view bitsOf
+    (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap).slotGathers
+    (fun _ => p.degreeOf_dataSide_le view bitsOf) adm.occupancy.any gather
   have hV := zicclsmFront_valueBind_pre adm view bitsOf
   have hS := zicclsmFront_slots_pre (p.dataSide view bitsOf) adm view bitsOf loadCellMap
       storeCellMap
@@ -188,14 +192,14 @@ theorem frontChainZicclsm_cert
   · obtain ⟨⟨outer, values, data⟩, side⟩ := pre
     refine cO.bindComplete outer fun y h₁ => cV.bindComplete ((hV y d).mpr ⟨h₁, values⟩)
       fun v h₂ => ?_
-    exact completeAt_slotsCycles p view bitsOf _ _ adm.occupancy.any gather
-      ((hS v d).mp ⟨h₂, data⟩).1 side ((hS v d).mp ⟨h₂, data⟩).2
+    exact (cT.completeAt (x := ⟨zicclsmFrontInput v, v.store⟩)
+      ⟨((hS v d).mp ⟨h₂, data⟩).1, side, ((hS v d).mp ⟨h₂, data⟩).2⟩ :)
   · refine cO.bindScope (frame := _ ∧ _ ∧ zicclsmChainSide adm view bitsOf adm.occupancy.any d)
       (fun ⟨outer, values, data, side⟩ => ⟨⟨outer, values, data⟩, side⟩) fun y => ?_
     refine cV.bindScope (frame := (∀ i, p.dataSide view bitsOf d i = 0) ∧
       zicclsmChainSide adm view bitsOf adm.occupancy.any d)
       (fun ⟨h, rest⟩ => ⟨((hV y d).mp h).1, ((hV y d).mp h).2, rest⟩) fun v => ?_
-    exact (soundAt_slotsCycles p view bitsOf _ _ adm.occupancy.any gather _ v.store d).weaken
+    exact (cT.soundAt ⟨zicclsmFrontInput v, v.store⟩ d).weaken
       (fun ⟨h, side, inc⟩ => ⟨((hS v d).mpr ⟨h, inc⟩).1, ((hS v d).mpr ⟨h, inc⟩).2, side⟩)
       fun _ _ h => h
   · exact (cO.sum_errThen_le (cV.sum_errThen_le (cS.sum_errThen_le cC.sum_errThenOutput_le))
