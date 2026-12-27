@@ -146,6 +146,8 @@ def prologueFrom : (m : ℕ) → m ≤ n → Stage O (PrologueState steps) (Prol
       (prologueCarry steps Rest ⟨n - (m + 1), by omega⟩)).seq
       (prologueFrom m (Nat.le_of_succ_le h)) (prologueWrite steps ⟨n - (m + 1), by omega⟩)
 
+/-- **The claims before step `i`** are the claim before its draw beside the claims that the
+draw carries (`prologueCarry`). -/
 theorem prologueHolds_iff (i : Fin n) (s : PrologueState steps) (d : O.Data) :
     prologueHolds steps Rest i.val s d ↔
       (steps i).Before s.1 d ∧ prologueCarry steps Rest i s d := by
@@ -155,6 +157,8 @@ theorem prologueHolds_iff (i : Fin n) (s : PrologueState steps) (d : O.Data) :
   · exact b j hj
   · exact (Fin.ext hj : i = j) ▸ bi
 
+/-- **The claims after step `i`**, once its challenge is in its slot, are the claim after its
+draw at that challenge beside the claims that the draw carried. -/
 theorem prologueHolds_write (i : Fin n) (y : WithValue (PrologueState steps) (steps i).D)
     (d : O.Data) :
     prologueHolds steps Rest (i.val + 1) (prologueWrite steps i y) d ↔
@@ -174,12 +178,14 @@ theorem prologueHolds_write (i : Fin n) (y : WithValue (PrologueState steps) (st
       rw [same]
       exact ai
 
+/-- **The input claims of the last `m` steps** are the claims after the first `n − m` steps. -/
 theorem prologueFrom_pre : ∀ (m : ℕ) (h : m ≤ n) s d,
     (prologueFrom steps Rest m h).Pre s d ↔ prologueHolds steps Rest (n - m) s d
   | 0, _, _, _ => Iff.rfl
   | m + 1, _, s, d => ((steps _).pre _ _ s d).trans
     (prologueHolds_iff steps Rest ⟨n - (m + 1), by omega⟩ s d).symm
 
+/-- **The output claims of the last `m` steps** are the claims after all `n` steps. -/
 theorem prologueFrom_post : ∀ (m : ℕ) (h : m ≤ n) s d,
     (prologueFrom steps Rest m h).Post s d ↔ prologueHolds steps Rest n s d
   | 0, _, _, _ => Iff.rfl
@@ -202,6 +208,7 @@ theorem prologueFrom_cert : ∀ (m : ℕ) (h : m ≤ n), (prologueFrom steps Res
 def stepLoss (i : ℕ) : ℝ≥0∞ :=
   if h : i < n then (steps ⟨i, h⟩).loss else 0
 
+/-- **The error of the last `m` steps** is the sum of their errors. -/
 theorem prologueFrom_errBound_Ico : ∀ (m : ℕ) (h : m ≤ n),
     (prologueFrom steps Rest m h).errBound = ∑ i ∈ Finset.Ico (n - m) n, stepLoss steps i
   | 0, _ => by rw [Nat.sub_zero, Finset.Ico_self, Finset.sum_empty]; rfl
