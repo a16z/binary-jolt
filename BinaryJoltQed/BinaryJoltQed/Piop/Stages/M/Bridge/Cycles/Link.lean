@@ -28,7 +28,9 @@ routers, and the pending cycle claim $(r_{\mathrm{bit}}, \alpha, c)$ for its gat
    `crates/binary-jolt-verifier/src/proof/router_cycle.rs::RouterCycleValues`, lines 13-42):
    `Rs1`, `Rs2`, `RdPre` and `Imm` are the Variant words $D_0, \dots, D_3$ at
    $x_{0:6} = r_{\mathrm{bit}}$, `RamPre` is the Memory cell `RamRead`, `Branch` and `SB` are the
-   Branch cells, and `Advice` is the wire cell (`bridgeCell_eq_router`).
+   Branch cells, and `Advice` is the wire cell (`bridgeCell_eq_router`);
+4. models `ReadPlan::new` as a list (`bridgeReadPlan`) and proves that read `i` of the gather
+   member, indexed by `finSigmaFinEquiv`, is entry `i` of the plan (`bridgeReadPlan_get`).
 
 ## The side families
 
@@ -50,6 +52,7 @@ cells and column reads.
 * `SlotsPrefixOutput.rv64imCyclesInput`: the input of `router.cycles` from the prefix output.
 * `M.registerThenCycles`: registration, prefix `router.slots`, then `router.cycles`.
 * `M.NoStraddleRecords`: the bridge decodes no straddle record (a premise of the cell link).
+* `M.bridgeReadPlan`: the read plan of a list of sources.
 
 ## Main statements
 
@@ -59,6 +62,7 @@ cells and column reads.
 * `M.registerThenCycles_cert`, `M.registerThenCycles_errBound`.
 * `M.bridgeCell_eq_router`, `M.bridgeGatherWords_eq_router`: the gather's cells are the router
   cells.
+* `M.bridgeReadPlan_get`: read `i` of the gather member is entry `i` of the read plan.
 -/
 
 noncomputable section
@@ -315,6 +319,52 @@ theorem bridgeGatherWords_eq_router
         (y.rv64imCyclesInput (n := view.sourceCount)).2 r d).1 =
       fun e => (bridgeCycleRouters view).honest d y.x r e.routerCell :=
   funext fun e => bridgeCell_eq_router view _ d y.x y.bitPoint_eq_slice none r e
+
+/-! ## The read plan -/
+
+private theorem getElem?_append_length {α : Type} (l₁ l₂ : List α) (m : ℕ) :
+    (l₁ ++ l₂)[l₁.length + m]? = l₂[m]? := by
+  rw [List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+
+/-- Entry $\sum_{i<j} |L_i| + k$ of the concatenation of the lists $L_0, \dots, L_{n-1}$ is
+entry `k` of $L_j$. -/
+theorem getElem_flatten_ofFn {α : Type} {n : ℕ} (f : Fin n → List α) (j : Fin n)
+    (k : Fin (f j).length) :
+    (List.ofFn f).flatten[∑ i : Fin j, (f (Fin.castLE j.2.le i)).length + k]? =
+      some (f j)[k] := by
+  induction n with
+  | zero => exact j.elim0
+  | succ n ih =>
+    rw [List.ofFn_succ, List.flatten_cons]
+    obtain ⟨j, hj⟩ := j
+    cases j with
+    | zero =>
+      rw [Fin.sum_univ_zero, zero_add]
+      exact (List.getElem?_append_left (k.isLt : (k : ℕ) < (f 0).length)).trans
+        (List.getElem?_eq_getElem k.isLt)
+    | succ j =>
+      rw [Fin.sum_univ_succ, add_assoc]
+      exact (getElem?_append_length _ _ _).trans
+        (ih (fun i => f i.succ) ⟨j, Nat.lt_of_succ_lt_succ hj⟩ k)
+
+/-- **The read plan of a list of sources**: the reads of each source in `SourceId::reads` order,
+the sources in list order.
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::new` (lines 89-102) -/
+def bridgeReadPlan (sources : List Integer.Bridge.SourceId) : List Integer.Bridge.BridgeRead :=
+  (sources.map Integer.Bridge.SourceId.reads).flatten
+
+/-- **Read `i` of the gather member is entry `i` of the read plan** of the registered sources in
+registration order (`BridgeView.composition`): the index `finSigmaFinEquiv ⟨j, k⟩` that
+`M.bridgeCycleSources` gives read `k` of source `j` is its place in `ReadPlan::new`. -/
+theorem bridgeReadPlan_get (i : Fin (∑ j, (view.registration.source j).reads.length)) :
+    (bridgeReadPlan view.composition)[(i : ℕ)]? =
+      some (localRead (view.registration.source ((gatherReadIndex view).symm i).1)
+        ((gatherReadIndex view).symm i).2) := by
+  obtain ⟨σ, rfl⟩ := (gatherReadIndex view).surjective i
+  rw [Equiv.symm_apply_apply, bridgeReadPlan, BridgeView.composition, List.map_ofFn,
+    finSigmaFinEquiv_apply]
+  refine (getElem_flatten_ofFn (fun j => (view.registration.source j).reads) σ.1 σ.2).trans ?_
+  exact congrArg some (List.getD_eq_getElem _ _ σ.2.isLt).symm
 
 end M
 

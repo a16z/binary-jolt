@@ -36,8 +36,9 @@ input claim of the gather member (`bridgeCycleSources_holds`).
 Read `i` of the plan is read `k` of source `j` for `finSigmaFinEquiv ⟨j, k⟩ = i`, the order of
 `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::new` (lines 89-102): the reads
 of each source in registration order, each source's reads in `SourceId::reads` order (lines
-37-77). The cells are the bridge's native tables (`BridgeView.nativeSource`) at the word-bit
-point; this module does not identify them with the router outputs at $r_3$.
+37-77); `M.bridgeReadPlan_get` in `Cycles/Link.lean` proves it. The cells are the bridge's native
+tables (`BridgeView.nativeSource`) at the word-bit point; `M.bridgeCell_eq_router` in the same
+file identifies them with the router outputs at $r_3$.
 
 ## References
 
@@ -131,8 +132,9 @@ def gatherReadTable (d : O.Data) (p : Fin wordBits → F128) :
 abbrev localRead (s : SourceId) (k : ℕ) : BridgeRead := s.reads.getD k .increment
 
 /-- The plan index of read `k` of source `j`, in registration order. -/
-abbrev gatherReadIndex : (Σ j : Fin view.sourceCount, Fin (view.registration.source j).reads.length)
-    ≃ Fin (∑ j, (view.registration.source j).reads.length) :=
+abbrev gatherReadIndex :
+    (Σ j : Fin view.sourceCount, Fin (view.registration.source j).reads.length) ≃
+      Fin (∑ j, (view.registration.source j).reads.length) :=
   finSigmaFinEquiv
 
 /-- A table on the cycles as a function on the naturals, zero past the last cycle. -/
