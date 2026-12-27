@@ -81,10 +81,6 @@ pub struct Program {
 }
 
 impl Program {
-    pub(super) fn drivers(&self) -> &[Driver] {
-        &self.drivers
-    }
-
     pub(crate) fn compile(
         bits: usize,
         log_t: usize,

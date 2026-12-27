@@ -85,8 +85,7 @@ use crate::device::schedule::hosted_records::ports::{
     CompactPortFamilyImage, PortProjectionPlan, PortSourceBinding,
 };
 use crate::device::schedule::ram::ports::history::HistoryIdentity;
-use crate::device::schedule::ram::ports::indexed::FamilyHistory;
-use crate::device::schedule::ram::ports::Prefix;
+use crate::device::schedule::ram::ports::{FamilyHistory, Prefix};
 #[cfg(feature = "cuda")]
 use crate::device::Device;
 use crate::device::{DeviceTable, DeviceTelemetry, GpuError, OpError, ProofContext, Shape};

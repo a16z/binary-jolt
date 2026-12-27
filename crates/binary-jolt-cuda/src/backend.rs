@@ -96,7 +96,6 @@ use crate::device::schedule::bigint::{
 };
 use crate::device::schedule::ram::ports::{
     history::HistoryIdentity, CompactPortIdentity, CompactPortIngress, CompactPortLease,
-    IndexedHistory,
 };
 use crate::device::schedule::router_cycles::bridge::{
     BridgeError, CompactR1Tables, CompactR2Tables, MappedGatherDirectory, ProjectedCycleWeights,
@@ -570,42 +569,6 @@ impl CudaSession<'_> {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = Some(maps);
         }
-    }
-
-    /// Validates the replay's `IndexedHistory` against `(expected, invocation, records, trace)`
-    /// via [`CrossingMaps::from_history`] and publishes the crossing bitmaps when
-    /// `invocation` matches the independent pre-scatter reservation for `expected.proof`.
-    pub fn publish_history_crossings(
-        &self,
-        expected: HistoryIdentity,
-        invocation: u64,
-        records: [Option<(usize, usize)>; 2],
-        history: &IndexedHistory,
-        trace: &ExpandedTrace,
-    ) -> Result<(), ScheduleError> {
-        if self.reserved_replay_invocation(expected.proof) != Some(invocation) {
-            return Err(ScheduleError::at(0, Failure::TableShape));
-        }
-        let maps = CrossingMaps::from_history(
-            self.context(),
-            expected,
-            invocation,
-            records,
-            history,
-            trace,
-        )?;
-        let reserved = self
-            .replay_invocation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if *reserved != Some((expected.proof, invocation)) {
-            return Err(ScheduleError::at(0, Failure::TableShape));
-        }
-        *self
-            .crossings
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(maps);
-        Ok(())
     }
 
     pub(crate) fn crossing_maps_for(&self, proof: ProofScope) -> Option<(CrossingMaps, u64)> {

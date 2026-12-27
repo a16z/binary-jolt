@@ -639,9 +639,6 @@ where
         false
     };
     let Some(layout) = layout.filter(|_| device) else {
-        if device && ports.is_some_and(|p| p.is_indexed(kernels.session().proof_scope()).is_err()) {
-            return Err(device_error(shape_error()));
-        }
         drop(admit_span);
         return Err(session.fail_device_stage(BATCH));
     };

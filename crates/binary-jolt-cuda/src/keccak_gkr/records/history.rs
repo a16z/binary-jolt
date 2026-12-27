@@ -3,7 +3,6 @@ use std::rc::Rc;
 
 use super::{Identity, KeccakGkrError, Plan, Source, BAD};
 pub use crate::device::schedule::ram::ports::history::HistoryIdentity;
-use crate::device::schedule::ram::ports::history::KeccakHistory;
 use crate::device::DeviceTable;
 
 #[derive(Clone)]
@@ -28,7 +27,6 @@ struct Leases {
     invocation: DeviceTable<u64>,
     failure: DeviceTable<u32>,
     _completion: DeviceTable<u64>,
-    _families: [Option<KeccakHistory>; 2],
 }
 
 impl Plan {

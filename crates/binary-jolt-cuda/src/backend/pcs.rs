@@ -587,13 +587,12 @@ impl CudaSession<'_> {
         if expanded.is_some() {
             let existing = self.reserved_replay_invocation(scope);
             self.clear_proof_router_state();
-            // Preserve a Z2 ReplayTargets::invocation() reservation already
-            // saved before scatter; otherwise draw from Z2's single monotonic
-            // replay invocation counter before any outer/router stage runs.
+            // Preserve an invocation reservation already saved before scatter;
+            // otherwise draw from the monotonic port invocation counter before
+            // any outer/router stage runs.
             let invocation = match existing {
                 Some(invocation) => invocation,
-                None => crate::device::schedule::ram::ports::indexed::replay::next_invocation()
-                    .map_err(device)?,
+                None => crate::device::schedule::ram::ports::next_invocation().map_err(device)?,
             };
             self.reserve_replay_invocation(scope, invocation);
         }

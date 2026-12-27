@@ -87,36 +87,10 @@ BJK_LOCAL void close_members(const Batch& b) {
   }
 }
 
-BJK_LOCAL void write_member(const Batch& b, unsigned m, const F128* weight, F128* out) {
-  const Part& p = b.parts[0];
-  if (weight) {
-    const unsigned d = p.plan.degrees[m];
-    F128 c[degree+1];
-    coefficients(b,p,m,c);
-    for (unsigned j=0; j<=d; ++j)
-      out[j] = f128_mul(*weight,c[j == 0 ? 0 : (j == d ? 1 : j+1)]);
-  } else {
-    if (!finish(p)) *b.status = mismatch;
-    for (unsigned j=0; j<p.plan.columns; ++j) out[j] = p.result->wire[j];
-  }
-}
-
-BJK_LOCAL void reply(const Batch& b, unsigned m, unsigned k,
-                     const F128* previous, const F128* weight, F128* out) {
-  if (k && !weight) publish(b,b.parts[0].plan.offset+k-1,*previous);
-  sync();
-  if (!tid()) write_member(b,m,weight,out);
-  if (!weight) {
-    sync();
-    tables(b.parts[0]);
-  }
-}
-
 #ifdef __CUDACC__
 namespace cg = cooperative_groups;
 
-template<bool KeepDraws>
-BJK_LOCAL void shares_body(const Batch& b) {
+__global__ void shares(const __grid_constant__ Batch b) {
   const unsigned id = blockIdx.x * width()+tid(), stride = gridDim.x * width();
   const auto grid = cg::this_grid();
   if (!id) begin(b);
@@ -124,7 +98,7 @@ BJK_LOCAL void shares_body(const Batch& b) {
   if (*b.status) return;
   for (unsigned i=0; i<b.count; ++i) {
     const auto& p = b.parts[i];
-    setup(p,id,stride,KeepDraws);
+    setup(p,id,stride);
     grid.sync();
     F128 sum = zero();
     bool ok = true;
@@ -135,20 +109,8 @@ BJK_LOCAL void shares_body(const Batch& b) {
   }
 }
 
-__global__ void shares(const __grid_constant__ Batch b) { shares_body<false>(b); }
-
-__global__ void shares_preloaded(const __grid_constant__ Batch b) { shares_body<true>(b); }
-
 __global__ void prepare(const __grid_constant__ Batch b) {
   if (!block_failed(b.status)) open_members(b);
-}
-
-__global__ void prepare_tables(const __grid_constant__ Batch b) {
-  if (block_failed(b.status)) return;
-  for (unsigned i=0; i<b.count; ++i) {
-    tables(b.parts[i]);
-    sync();
-  }
 }
 
 // Z can call this operation inside its own cooperative grid. Each active
@@ -211,19 +173,6 @@ __global__ void endpoints(const __grid_constant__ Batch b) {
   if (!block_failed(b.status)) close_members(b);
 }
 
-#ifdef BJK_TEST_UTILS
-__global__ void finish_joint(const __grid_constant__ Batch b) {
-  if (*b.status) return;
-  for (unsigned i=0; i<b.count; ++i)
-    if (!finish(b.parts[i])) *b.status = mismatch;
-}
-
-extern "C" int bjk_early_finish_cuda(uint64_t stream, const Batch* batch) {
-  finish_joint<<<1,1,0,reinterpret_cast<cudaStream_t>(stream)>>>(*batch);
-  return int(cudaGetLastError());
-}
-#endif
-
 template<class K>
 inline cudaError_t blocks(K kernel, int& n) {
   int device, sms, per;
@@ -233,61 +182,6 @@ inline cudaError_t blocks(K kernel, int& n) {
   if (e) return e;
   n = sms * per;
   return n ? cudaSuccess : cudaErrorLaunchOutOfResources;
-}
-
-// The scheduler visits the five members in order. The first one folds all
-// columns. GroupFlags finishes the partition and resets it for joint replay.
-__global__ void project_round(const __grid_constant__ Batch b, unsigned k, const F128* previous) {
-  const unsigned t = b.parts[0].plan.offset + k;
-  if (k && !blockIdx.x) publish(b,t-1,*previous);
-  cg::this_grid().sync();
-  round_samples(b,t);
-}
-
-__global__ void project_reply(const __grid_constant__ Batch b, unsigned m, unsigned k,
-                              const F128* previous, const F128* weight, F128* out) {
-  reply(b,m,k,previous,weight,out);
-}
-
-extern "C" int bjk_early_member_cuda(uint64_t stream, const Batch* batch, unsigned m, unsigned k,
-                                     const F128* previous, const F128* weight, F128* out) {
-  const auto s = reinterpret_cast<cudaStream_t>(stream);
-  auto b = *batch;
-  if (!m && weight) {
-    int n;
-    auto e = blocks(project_round,n);
-    if (e) return int(e);
-    void* args[] = {&b,&k,&previous};
-    e = cudaLaunchCooperativeKernel(reinterpret_cast<void*>(project_round),n,128,args,0,s);
-    if (e) return int(e);
-  }
-  project_reply<<<1,weight ? 1 : 128,0,s>>>(b,m,k,previous,weight,out);
-  return int(cudaGetLastError());
-}
-
-extern "C" int bjk_early_addresses_cuda(uint64_t stream, const Batch* batch) {
-  int n;
-  auto e = blocks(shares,n);
-  if (e) return int(e);
-  auto b = *batch;
-  void* args[] = {&b};
-  return int(cudaLaunchCooperativeKernel(reinterpret_cast<void*>(shares),n,128,args,0,
-                                         reinterpret_cast<cudaStream_t>(stream)));
-}
-
-extern "C" int bjk_early_prepare_cuda(uint64_t stream, const Batch* batch) {
-  int address_grid;
-  auto e = blocks(shares_preloaded,address_grid);
-  if (!e) e = cudaGetLastError();
-  if (e) return int(e);
-  auto b = *batch;
-  const auto s = reinterpret_cast<cudaStream_t>(stream);
-  void* args[] = {&b};
-  e = cudaLaunchCooperativeKernel(
-      reinterpret_cast<void*>(shares_preloaded),address_grid,128,args,0,s);
-  if (e) return int(e);
-  prepare_tables<<<1,128,0,s>>>(b);
-  return int(cudaGetLastError());
 }
 
 extern "C" int bjk_early_cuda(uint64_t stream, const Batch* batch) {
@@ -310,62 +204,6 @@ extern "C" int bjk_early_cuda(uint64_t stream, const Batch* batch) {
 }
 
 #else
-inline void prepare_shares(const Batch* batch, bool preloaded) {
-  const Batch& b = *batch;
-  begin(b);
-  if (*b.status) return;
-  for (unsigned i=0; i<b.count; ++i) {
-    const auto& p = b.parts[i];
-    setup(p,0,1,preloaded);
-    for (unsigned j=0; j<p.input->live; ++j)
-      if (!address(p,j,p.result->address)) { *b.status = malformed; return; }
-    if (preloaded) tables(p);
-  }
-}
-
-extern "C" void bjk_early_prepare_host(const Batch* batch) { prepare_shares(batch,true); }
-extern "C" void bjk_early_addresses_host(const Batch* batch) { prepare_shares(batch,false); }
-
-extern "C" void bjk_early_round_samples_host(const Batch* batch, unsigned t) {
-  const Batch& b = *batch;
-  if (*b.status) return;
-  for (unsigned i=0; i<b.count; ++i) {
-    const auto& p = b.parts[i];
-    const unsigned k = t - p.plan.offset;
-    if (k >= p.plan.records) continue;
-    Samples sum{};
-    for (unsigned j=0; j<rows(p.input->live,k+1); ++j) pair(p,k,j,sum);
-    for (unsigned m=0; m<members; ++m)
-      for (unsigned j=0; j<=p.plan.degrees[m]; ++j)
-        scratch(p).samples[m][j] = sum.value[j*members+m];
-    complete_samples(p);
-  }
-}
-
-extern "C" int bjk_early_member_host(uint64_t, const Batch* batch, unsigned m, unsigned k,
-                                     const F128* previous, const F128* weight, F128* out) {
-  const Batch& b = *batch;
-  const unsigned t = b.parts[0].plan.offset+k;
-  if (!m && weight) {
-    if (k) publish(b,t-1,*previous);
-    bjk_early_round_samples_host(batch,t);
-  }
-  reply(b,m,k,previous,weight,out);
-  return 0;
-}
-
-extern "C" void bjk_early_publish_host(const Batch* batch, unsigned t, uint64_t lo, uint64_t hi) {
-  const Batch& b = *batch;
-  if (!*b.status) publish(b, t, F128{lo, hi});
-}
-
-extern "C" void bjk_early_finish_host(const Batch* batch) {
-  const Batch& b = *batch;
-  if (*b.status) return;
-  for (unsigned i=0; i<b.count; ++i)
-    if (!finish(b.parts[i])) *b.status = mismatch;
-}
-
 extern "C" void bjk_early_host(const Batch* batch) {
   const Batch& b = *batch;
   begin(b);
