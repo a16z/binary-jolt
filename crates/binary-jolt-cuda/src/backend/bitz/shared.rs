@@ -24,19 +24,15 @@ pub(in crate::backend) struct Shared<'a, 'k> {
     pub(super) receipt: &'a mut Option<Completed>,
 }
 
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "read by the CUDA strict release tracker")
-)]
-pub(in crate::backend) struct Completed(usize);
+pub(in crate::backend) struct Completed {
+    #[cfg(feature = "cuda")]
+    layers: usize,
+}
 
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "read by the CUDA strict release tracker")
-)]
+#[cfg(feature = "cuda")]
 impl Completed {
     pub(in crate::backend) fn layers(self) -> usize {
-        self.0
+        self.layers
     }
 }
 
@@ -173,7 +169,10 @@ impl ProverBackend for Kernels<'_> {
             .device
             .fold_inputs(pack)
             .map_err(|_| ProveError::Device)?;
-        *self.completion = Some(Completed(self.layers));
+        *self.completion = Some(Completed {
+            #[cfg(feature = "cuda")]
+            layers: self.layers,
+        });
         Ok(inputs)
     }
 }

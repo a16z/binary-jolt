@@ -12,11 +12,15 @@ use crate::device::ffi::SUCCESS;
 use crate::device::schedule::outer::Region;
 #[cfg(feature = "cuda")]
 use binary_jolt_arith::BitLinearMap;
+#[cfg(feature = "cuda")]
 use binary_jolt_arith::Configuration;
+#[cfg(feature = "cuda")]
 use binary_jolt_kernels::memory::MemoryTrace;
 #[cfg(feature = "cuda")]
 use binary_jolt_kernels::ram::{RamCore, RamOptions};
+#[cfg(feature = "cuda")]
 use binary_jolt_kernels::source::{CycleSource, PrepareRequest, ValidatedTrace};
+#[cfg(feature = "cuda")]
 use binary_jolt_kernels::synth::{SynthProfile, SyntheticTrace};
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::{run_host, OpSink, ProducerInputs, RoundMessage, Values};
@@ -297,7 +301,9 @@ fn dirty_scratch() -> Vec<F128> {
 /// A RAM trace: the synthetic trace's bytecode and registers, with chosen
 /// word addresses and store flags.
 struct Trace {
+    #[cfg(feature = "cuda")]
     base: SyntheticTrace,
+    #[cfg(feature = "cuda")]
     widths: Vec<usize>,
     addresses: Vec<usize>,
     stores: Vec<bool>,
@@ -307,6 +313,7 @@ impl Trace {
     /// `2^log_t` cycles over `bits` address bits: address 0 and the top
     /// address recur, a third of the cycles store.
     fn new(bits: usize, log_t: usize, seed: u64) -> Self {
+        #[cfg(feature = "cuda")]
         let base = SyntheticTrace::new(SynthProfile::Local, log_t.max(1), 64, 7103).unwrap();
         let mask = (1u64 << bits) - 1;
         let addresses = (0..1u64 << log_t)
@@ -319,16 +326,23 @@ impl Trace {
         let stores = (0..1u64 << log_t)
             .map(|j| word(!seed << 40 | j).is_multiple_of(3))
             .collect();
+        #[cfg(feature = "cuda")]
         let mut widths = vec![4; bits.div_ceil(4)];
-        *widths.last_mut().unwrap() = (bits - 1) % 4 + 1;
+        #[cfg(feature = "cuda")]
+        {
+            *widths.last_mut().unwrap() = (bits - 1) % 4 + 1;
+        }
         Self {
+            #[cfg(feature = "cuda")]
             base,
+            #[cfg(feature = "cuda")]
             widths,
             addresses,
             stores,
         }
     }
 
+    #[cfg(feature = "cuda")]
     fn memory(self: &Arc<Self>) -> Arc<MemoryTrace> {
         let request = PrepareRequest {
             present: vec![(0..self.widths.len()).collect(), vec![8, 9, 10]],
@@ -342,6 +356,7 @@ impl Trace {
     }
 }
 
+#[cfg(feature = "cuda")]
 impl CycleSource for Trace {
     fn cycles(&self) -> usize {
         self.addresses.len()
@@ -413,18 +428,17 @@ impl CycleSource for Trace {
 
 /// A RAM statement: the trace, its increments, initial words, lift weights,
 /// cycle point and protected ranges with their challenge.
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "CUDA parity tests read memory, ranges, and gamma")
-)]
 struct Fixture {
     trace: Arc<Trace>,
+    #[cfg(feature = "cuda")]
     memory: Arc<MemoryTrace>,
     inc: Vec<F128>,
     initial: Vec<(u64, u64)>,
     weights: [F128; 64],
     r_cycle: Vec<F128>,
+    #[cfg(feature = "cuda")]
     ranges: Vec<Range<u64>>,
+    #[cfg(feature = "cuda")]
     gamma: F128,
     bits: usize,
     log_t: usize,
@@ -432,7 +446,10 @@ struct Fixture {
 
 impl Fixture {
     fn new(bits: usize, log_t: usize, protected: bool, seed: u64) -> Self {
+        #[cfg(not(feature = "cuda"))]
+        let _ = protected;
         let trace = Arc::new(Trace::new(bits, log_t, seed));
+        #[cfg(feature = "cuda")]
         let memory = trace.memory();
         let inc = (0..1u64 << log_t)
             .map(|j| {
@@ -449,6 +466,7 @@ impl Fixture {
             .map(|k| (k, word(seed << 24 | k)))
             .collect();
         initial.dedup_by_key(|pair| pair.0);
+        #[cfg(feature = "cuda")]
         let ranges = match (protected, bits) {
             (false, _) => Vec::new(),
             (true, 1) => vec![Range { start: 1, end: 2 }],
@@ -456,12 +474,15 @@ impl Fixture {
         };
         Self {
             trace,
+            #[cfg(feature = "cuda")]
             memory,
             inc,
             initial,
             weights: std::array::from_fn(|b| field(seed << 8 | b as u64)),
             r_cycle: (0..log_t as u64).map(|k| field(seed << 20 | k)).collect(),
+            #[cfg(feature = "cuda")]
             ranges,
+            #[cfg(feature = "cuda")]
             gamma: field(seed ^ 0xA5),
             bits,
             log_t,

@@ -8,10 +8,6 @@ use crate::device::{DeviceTable, ProofContext, Shape, TableId};
 use super::workspace::{equality_offset, root_equality_split, Geometry, LeafStripes};
 use super::BitzTreeError;
 
-#[cfg_attr(
-    all(test, feature = "test-utils", not(feature = "cuda")),
-    expect(dead_code, reason = "writer_basis is called by CUDA writer")
-)]
 mod placed;
 
 #[cfg(feature = "cuda")]

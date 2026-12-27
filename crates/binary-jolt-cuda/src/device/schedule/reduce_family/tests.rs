@@ -167,10 +167,7 @@ pub(in crate::device::schedule) struct Case {
     pub(in crate::device::schedule) rows: Vec<BitsRow>,
     member: FamilyMember,
     schedule: Schedule,
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(dead_code, reason = "CUDA tests run schedule with values")
-    )]
+    #[cfg(feature = "cuda")]
     values: Values,
 }
 
@@ -271,13 +268,18 @@ fn batch(log_t: usize, rows: Vec<BitsRow>, member: FamilyMember) -> Case {
         },
     )
     .unwrap();
+    #[cfg(feature = "cuda")]
     let mut slots = vec![None; schedule.slot_counts().0 as usize];
-    slots[schedule.batch_claim().unwrap().inputs.start as usize] = Some(member.input_claim());
+    #[cfg(feature = "cuda")]
+    {
+        slots[schedule.batch_claim().unwrap().inputs.start as usize] = Some(member.input_claim());
+    }
     Case {
         log_t,
         rows,
         member,
         schedule,
+        #[cfg(feature = "cuda")]
         values: Values::new(slots, Vec::new()),
     }
 }

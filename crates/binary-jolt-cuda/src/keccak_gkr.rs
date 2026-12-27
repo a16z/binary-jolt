@@ -16,10 +16,6 @@ mod layer;
 mod receipt;
 #[expect(unsafe_code, reason = "record producer and ordered device handoffs")]
 pub mod records;
-#[cfg_attr(
-    all(test, not(feature = "cuda")),
-    expect(dead_code, reason = "CUDA resident graph drives lease transitions")
-)]
 #[expect(
     unsafe_code,
     reason = "resident graph FFI and exclusive arena ownership"
@@ -29,6 +25,9 @@ pub mod resident;
 pub mod split;
 #[cfg(all(test, feature = "test-utils"))]
 mod tests;
+
+#[cfg(not(feature = "cuda"))]
+use std::convert::Infallible;
 
 #[cfg(feature = "cuda")]
 use binary_jolt_arith::records::KeccakRecord;
@@ -43,18 +42,19 @@ use early::Error;
 use input::partition_counts;
 #[cfg(feature = "cuda")]
 use input::Lanes;
+use launch::Extent;
 #[cfg(feature = "cuda")]
-use launch::WitnessLaunch;
 use launch::{
-    Address, BuildLaunch, Driver, EqLaunch, Extent, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
-    ProductsLaunch, SkipLaunch, WalkLaunch,
+    Address, BuildLaunch, Driver, EqLaunch, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
+    ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
 };
-use layer::{
-    bytes_field, constants, embed_tables, field_bytes, nibble_table, power_table, Skips, BITS,
-    POINTS, PRODUCT_BITS, SKIP,
-};
+use layer::{bytes_field, embed_tables, PRODUCT_BITS, SKIP};
+#[cfg(feature = "cuda")]
+use layer::{constants, field_bytes, nibble_table, power_table, Skips, BITS, POINTS};
 
-use crate::device::keccak::{Buffers, Groups, BLOCK, BLOCK_WORDS, FIELD_BYTES, LANES};
+use crate::device::keccak::{Buffers, Groups, BLOCK, LANES};
+#[cfg(feature = "cuda")]
+use crate::device::keccak::{BLOCK_WORDS, FIELD_BYTES};
 const MAX_ARENA_BYTES: usize = 31 << 30;
 
 /// A failed device call, or a backend call the GKR driver does not make.
@@ -123,6 +123,7 @@ struct Geometry {
 }
 
 impl Geometry {
+    #[cfg(feature = "cuda")]
     fn blocks(&self) -> usize {
         self.shape.n() / BLOCK
     }
@@ -132,17 +133,20 @@ impl Geometry {
     }
 
     /// Logical row count before coalescing repeated padding in each segment.
+    #[cfg(feature = "cuda")]
     fn table_rows(&self) -> usize {
         2 * self.blocks() * self.segments()
     }
 
     /// Offset of `eq(point[k..])` among the layer's suffix tables, `k` in `SKIP..=y_vars`.
+    #[cfg(feature = "cuda")]
     fn suffix(&self, k: usize) -> usize {
         (1 << (self.y_vars - SKIP + 1)) - (1 << (self.y_vars - k + 1))
     }
 }
 
 /// The table rounds after the skip rounds: `rows` live rows in `rows[current]`.
+#[cfg(feature = "cuda")]
 #[derive(Clone, Copy)]
 struct Table {
     bound: usize,
@@ -152,6 +156,7 @@ struct Table {
     sums_ready: bool,
 }
 
+#[cfg(feature = "cuda")]
 enum Stage {
     Products,
     Skip {
@@ -162,6 +167,7 @@ enum Stage {
     Table(Table),
 }
 
+#[cfg(feature = "cuda")]
 struct Layer {
     step: usize,
     point: Vec<F128>,
@@ -176,18 +182,27 @@ struct Layer {
 /// pair its host state with partly overwritten buffers. A failed in-place walk can also
 /// invalidate the witness. In that case the caller must construct a new backend.
 pub struct KeccakGkrBackend {
+    #[cfg(feature = "cuda")]
     driver: Box<dyn Driver>,
+    #[cfg(feature = "cuda")]
     geometry: Geometry,
+    #[cfg(feature = "cuda")]
     buffers: Buffers,
+    #[cfg(feature = "cuda")]
     ones: u32,
+    #[cfg(feature = "cuda")]
     layer: Option<Layer>,
+    #[cfg(feature = "cuda")]
     position: Option<u32>,
+    #[cfg(not(feature = "cuda"))]
+    _uninhabited: Infallible,
 }
 
 fn u32_of(value: usize) -> Result<u32, KeccakGkrError> {
     u32::try_from(value).map_err(|_| KeccakGkrError::Size(value))
 }
 
+#[cfg(feature = "cuda")]
 fn check_length(what: &'static str, expected: usize, actual: usize) -> Result<(), KeccakGkrError> {
     if expected == actual {
         Ok(())
@@ -200,22 +215,20 @@ fn check_length(what: &'static str, expected: usize, actual: usize) -> Result<()
     }
 }
 
+#[cfg(feature = "cuda")]
 impl KeccakGkrBackend {
     /// Seeds the segment boundaries on CUDA device `device` and allocates every layer buffer.
     ///
     /// # Errors
     /// Rejects invalid partition sizes, an oversized arena, or a failed device operation.
-    #[cfg(feature = "cuda")]
     pub fn cuda(device: i32, inputs: KeccakGkrInputs<'_>) -> Result<Self, KeccakGkrError> {
         Self::new(Box::new(CudaDriver::open(device)?), inputs)
     }
 
-    #[cfg(feature = "cuda")]
     fn new(driver: Box<dyn Driver>, inputs: KeccakGkrInputs<'_>) -> Result<Self, KeccakGkrError> {
         Self::seed(driver, inputs, None)
     }
 
-    #[cfg(feature = "cuda")]
     fn seed(
         mut driver: Box<dyn Driver>,
         inputs: KeccakGkrInputs<'_>,
@@ -467,6 +480,7 @@ impl KeccakGkrBackend {
     }
 }
 
+#[cfg(feature = "cuda")]
 impl ProverBackend for KeccakGkrBackend {
     type Error = KeccakGkrError;
 
@@ -623,5 +637,47 @@ impl ProverBackend for KeccakGkrBackend {
             out,
         }))?;
         self.opening(16 * 64)
+    }
+}
+
+#[cfg(not(feature = "cuda"))]
+impl ProverBackend for KeccakGkrBackend {
+    type Error = KeccakGkrError;
+
+    fn shape(&self) -> Shape {
+        match self._uninhabited {}
+    }
+
+    fn middle_words(&mut self, _: &[F128]) -> Result<Vec<F128>, Self::Error> {
+        match self._uninhabited {}
+    }
+
+    fn products(
+        &mut self,
+        _: usize,
+        _: &[F128],
+        _: &[F128],
+    ) -> Result<[F128; PRODUCT_BITS], Self::Error> {
+        match self._uninhabited {}
+    }
+
+    fn prepare_layer(&mut self, _: usize, _: LayerChallenge) -> Result<(), Self::Error> {
+        match self._uninhabited {}
+    }
+
+    fn round(&mut self, _: &[F128]) -> Result<RoundEvaluations, Self::Error> {
+        match self._uninhabited {}
+    }
+
+    fn bind(&mut self, _: F128) -> Result<(), Self::Error> {
+        match self._uninhabited {}
+    }
+
+    fn finish_layer(&mut self) -> Result<Vec<F128>, Self::Error> {
+        match self._uninhabited {}
+    }
+
+    fn fold_inputs(&mut self, _: &[F128]) -> Result<Vec<F128>, Self::Error> {
+        match self._uninhabited {}
     }
 }

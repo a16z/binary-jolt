@@ -1,13 +1,19 @@
 //! Host-side layer arithmetic: the small tables each layer uploads and the four pack rounds
 //! that run on the 81 skip sums.
 
+#[cfg(feature = "cuda")]
 use binary_jolt_keccak::RoundEvaluations;
-use jolt_field::{One, Zero, F128};
+use jolt_field::F128;
+#[cfg(feature = "cuda")]
+use jolt_field::{One, Zero};
 
-pub(super) use crate::device::keccak::{BITS, POINTS, SKIP};
+pub(super) use crate::device::keccak::SKIP;
+#[cfg(feature = "cuda")]
+pub(super) use crate::device::keccak::{BITS, POINTS};
 pub(super) const PRODUCT_BITS: usize = 47;
 
 /// `eq(r, x)` for every `x`, low coordinate first.
+#[cfg(feature = "cuda")]
 pub(super) fn eq_table(r: &[F128]) -> Vec<F128> {
     let mut out = vec![F128::zero(); 1 << r.len()];
     out[0] = F128::one();
@@ -22,6 +28,7 @@ pub(super) fn eq_table(r: &[F128]) -> Vec<F128> {
 }
 
 /// The position `k` columns along from `j`, in the same row and slice.
+#[cfg(feature = "cuda")]
 pub(super) fn along(j: usize, k: usize) -> usize {
     let (lane, z) = (j / 64, j % 64);
     64 * ((lane % 5 + k) % 5 + 5 * (lane / 5)) + z
@@ -41,6 +48,7 @@ pub(super) fn embed_tables(units: [u32; 16]) -> (Vec<u32>, u32) {
 }
 
 /// Byte subset sums of `values`: entry `256 * b + v` sums `values[8 * b + t]` over bits `t` of `v`.
+#[cfg(feature = "cuda")]
 fn byte_subsets(values: &[F128], width: usize) -> Vec<F128> {
     let groups = values.len().div_ceil(width);
     (0..groups << width)
@@ -55,6 +63,7 @@ fn byte_subsets(values: &[F128], width: usize) -> Vec<F128> {
 }
 
 /// Byte subset sums of `s^k` for `k < 48`, to evaluate a product polynomial at `s`.
+#[cfg(feature = "cuda")]
 pub(super) fn power_table(s: F128) -> Vec<F128> {
     let powers: Vec<F128> = std::iter::successors(Some(F128::one()), |&p| Some(p * s))
         .take(48)
@@ -63,6 +72,7 @@ pub(super) fn power_table(s: F128) -> Vec<F128> {
 }
 
 /// Nibble subset sums of `eq(rhos, q) * mu[i]` over bit `16 * q + i` of half a block.
+#[cfg(feature = "cuda")]
 pub(super) fn nibble_table(rhos: &[F128], mu: &[F128; 16]) -> Vec<F128> {
     let weights: Vec<F128> = eq_table(rhos)
         .iter()
@@ -72,6 +82,7 @@ pub(super) fn nibble_table(rhos: &[F128], mu: &[F128; 16]) -> Vec<F128> {
 }
 
 /// `kappa * (w_j + w_{j+2})`, the linear coefficient of `T_{j+2}` in the layer summand.
+#[cfg(feature = "cuda")]
 pub(super) fn constants(weights: &[F128], kappa: F128) -> Vec<F128> {
     (0..BITS)
         .map(|j| kappa * (weights[j] + weights[along(j, 2)]))
@@ -79,13 +90,16 @@ pub(super) fn constants(weights: &[F128], kappa: F128) -> Vec<F128> {
 }
 
 /// The pattern index of a binary assignment among `{0, 1, infinity}^n`.
+#[cfg(feature = "cuda")]
 fn ternary(b: usize) -> usize {
     (0..SKIP).fold(0, |acc, k| acc + (b >> k & 1) * 3usize.pow(k as u32))
 }
 
 /// The summand on `{0, 1, infinity}` per unbound pack variable, summed over the groups.
+#[cfg(feature = "cuda")]
 pub(super) struct Skips(pub(super) Vec<F128>);
 
+#[cfg(feature = "cuda")]
 impl Skips {
     /// The current variable's quadratic, the later skip variables weighted by `later`.
     pub(super) fn round(&self, later: &[F128]) -> RoundEvaluations {
@@ -110,6 +124,7 @@ impl Skips {
     }
 }
 
+#[cfg(feature = "cuda")]
 pub(super) fn field_bytes(values: &[F128]) -> Vec<u8> {
     values
         .iter()

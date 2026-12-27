@@ -11,10 +11,6 @@ pub(crate) mod record_check;
 pub mod reduce_family;
 pub mod reduce_natives;
 pub mod registers;
-#[cfg_attr(
-    all(test, not(feature = "cuda")),
-    expect(dead_code, reason = "CUDA launchers read Launch and compile_resident")
-)]
 pub mod router_cycles;
 pub mod router_slots;
 mod submit;
