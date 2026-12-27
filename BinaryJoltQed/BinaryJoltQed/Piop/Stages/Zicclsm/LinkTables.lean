@@ -73,15 +73,14 @@ theorem cycleTable_ofCycles {t : ℕ} (f : Fin (2 ^ t) → F128) : cycleTable t 
 
 section Family
 
-variable {X : Type} {n e : ℕ} {T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128}
-  (F : FamilyCells O n e T)
+variable {n e : ℕ} {T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128} (F : FamilyCells O n e T)
 
 /-- **The pushed trace weight of a family at source index `k`**: the gather weight
 $\omega(\cdot, k)$ of the value point $z_P$, times the trace coefficient $\lambda_P$, read at the
 bit point `r` (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::draw`,
 lines 153-175). -/
-def traceGatherWeight (y : Gathered X n e) (d : O.Data) (r : Fin 6 → F128) (k : F.KT) : F128 :=
-  mleAt r fun b => y.value 0 * cellWeight y.claims.claims.value (F.traceCell d) b k
+def traceGatherWeight (f : ValueDraws n e) (d : O.Data) (r : Fin 6 → F128) (k : F.KT) : F128 :=
+  mleAt r fun b => f.coeffs 0 * cellWeight f.point (F.traceCell d) b k
 
 /-- **The trace source of a family at source index `k`**, read at the bit point `r`
 (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source`, lines 144-150). -/
@@ -96,26 +95,21 @@ variable (adm : ZicclsmAdmitted) (view : TableView adm.layout O)
 /-- **The pushed trace weight of slot `s` after the value bind**, on the cycles: that of the load
 family for slot `false` and of the store family for slot `true`, with the draws of that family,
 and zero when the slot is not declared. -/
-def valueBindTraceWeight : (load store : Option ℕ) → Bool → ValueBindOut X load store →
+def valueBindTraceWeight (occ : ZicclsmOccupancy) : Bool → ValueBindOutput X occ →
     O.Data → (Fin 6 → F128) → Fin (2 ^ adm.layout.logT) → F128
-  | none, none, _, _, _, _ => 0
-  | some m, none, false, y, d, r => traceGatherWeight (loadCells adm view bitsOf m) y d r
-  | some _, none, true, _, _, _ => 0
-  | none, some _, false, _, _, _ => 0
-  | none, some m, true, y, d, r => traceGatherWeight (storeCells adm view bitsOf m) y d r
-  | some m, some _, false, y, d, r =>
-    traceGatherWeight (loadCells adm view bitsOf m)
-      (show Gathered (Gathered X (m + 6) 0) _ 1 from y).claims.claims.claims d r
-  | some _, some m, true, y, d, r => traceGatherWeight (storeCells adm view bitsOf m) y d r
+  | false, y, d, r =>
+    IfDeclared.elim 0 (fun m f => traceGatherWeight (loadCells adm view bitsOf m) f d r)
+      occ.load y.load
+  | true, y, d, r =>
+    IfDeclared.elim 0 (fun m f => traceGatherWeight (storeCells adm view bitsOf m) f d r)
+      occ.store y.store
 
 /-- **The trace source of slot `s`**, on the cycles at the bit point: `RdOut` for the load family
 and `RdPreValue` for the store family, zero when the slot is not declared. -/
-def valueBindTraceWord : (load store : Option ℕ) → Bool → O.Data → (Fin 6 → F128) →
+def valueBindTraceWord (occ : ZicclsmOccupancy) : Bool → O.Data → (Fin 6 → F128) →
     Fin (2 ^ adm.layout.logT) → F128
-  | some m, _, false, d, r => traceGatherWord (loadCells adm view bitsOf m) d r
-  | none, _, false, _, _ => 0
-  | _, some m, true, d, r => traceGatherWord (storeCells adm view bitsOf m) d r
-  | _, none, true, _, _ => 0
+  | false, d, r => occ.load.elim 0 fun m => traceGatherWord (loadCells adm view bitsOf m) d r
+  | true, d, r => occ.store.elim 0 fun m => traceGatherWord (storeCells adm view bitsOf m) d r
 
 end Zicclsm
 
@@ -131,8 +125,7 @@ coefficients that the value bind drew and the bit point of `router.slots`
 proof's pushed weight). -/
 def zicclsmGatherWeight (s : OccupiedSlot adm.occupancy) (y : ZicclsmSlotsOut adm)
     (d : O.Data) : ℕ → F128 :=
-  ofCycles (valueBindTraceWeight adm view bitsOf adm.occupancy.load adm.occupancy.store s.1
-    y.input.gathers d y.bitPoint)
+  ofCycles (valueBindTraceWeight adm view bitsOf adm.occupancy s.1 y.input.gathers d y.bitPoint)
 
 /-- **The gather word of `router.cycles`** for a declared slot, at a slots output `y`:
 $V_P(j) = \alpha\, S_P(\cdot, j)^\sim(r_{\mathrm{bit}})$, the gathers' coefficient times the
@@ -142,7 +135,7 @@ family's trace source at the bit point
 def zicclsmGatherWord (s : OccupiedSlot adm.occupancy) (y : ZicclsmSlotsOut adm)
     (d : O.Data) : ℕ → F128 :=
   ofCycles fun j => y.alpha *
-    valueBindTraceWord adm view bitsOf adm.occupancy.load adm.occupancy.store s.1 d y.bitPoint j
+    valueBindTraceWord adm view bitsOf adm.occupancy s.1 d y.bitPoint j
 
 /-- **The kind code $C(j)$ of cycle `j`** under mask 2: the code of the access kind of the row
 that cycle `j` fetches, zero for a row without RAM access and past the last cycle
@@ -272,10 +265,10 @@ theorem zicclsmNativeWord_honest (y : ZicclsmSlotsOut adm) (d : O.Data)
   | false =>
     obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (show adm.occupancy.load.isSome = true from hb)
     have hL : adm.occupancy.hasLoad = true := hb
-    have hw : valueBindTraceWord adm view bitsOf adm.occupancy.load adm.occupancy.store false d
-        y.bitPoint = traceGatherWord (loadCells adm view bitsOf m) d y.bitPoint := by
-      rw [hm]
-      cases adm.occupancy.store <;> rfl
+    have hw : valueBindTraceWord adm view bitsOf adm.occupancy false d y.bitPoint =
+        traceGatherWord (loadCells adm view bitsOf m) d y.bitPoint := by
+      rw [valueBindTraceWord, hm]
+      rfl
     rw [hw, zicclsmIncCell, dite_eq_left hL, ← mleAt_add]
     refine congrArg (mleAt r) (funext fun j => ?_)
     change _ = mleAt y.bitPoint (fun b : Fin (2 ^ 6) => straddleSource adm bitsOf d .load j b)
@@ -283,10 +276,10 @@ theorem zicclsmNativeWord_honest (y : ZicclsmSlotsOut adm) (d : O.Data)
     rfl
   | true =>
     obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (show adm.occupancy.store.isSome = true from hb)
-    have hw : valueBindTraceWord adm view bitsOf adm.occupancy.load adm.occupancy.store true d
-        y.bitPoint = traceGatherWord (storeCells adm view bitsOf m) d y.bitPoint := by
-      rw [hm]
-      cases adm.occupancy.load <;> rfl
+    have hw : valueBindTraceWord adm view bitsOf adm.occupancy true d y.bitPoint =
+        traceGatherWord (storeCells adm view bitsOf m) d y.bitPoint := by
+      rw [valueBindTraceWord, hm]
+      rfl
     rw [hw, zicclsmIncCell, add_zero]
     refine congrArg (mleAt r) (funext fun j => ?_)
     change _ = mleAt y.bitPoint (fun b : Fin (2 ^ 6) => straddleSource adm bitsOf d .store j b)
