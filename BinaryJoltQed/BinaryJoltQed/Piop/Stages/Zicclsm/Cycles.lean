@@ -441,8 +441,9 @@ def straddleBindDrawStage :
 3. the native batch hosted with the gather and straddle members (`straddleCyclesStage`);
 4. the bind draw of $\beta_P$ (`straddleBindDrawStage`).
 
-With no declared family the stage is the native batch with its side families,
-`N.stageWithSide S`, as in RV64I. -/
+The front chain runs this stage only with a declared family; with none it runs the native batch
+with its side families instead (`zicclsmCyclesStage`). Its checks are those of the hosted batch
+(`eval_routerCyclesZicclsm`). -/
 def routerCyclesZicclsmStage :
     Stage O (ZicclsmCycleInput NIn)
       (WithValue (NOut × StraddleCyclesOut NIn occ t) (StraddleBindDraws occ)) :=

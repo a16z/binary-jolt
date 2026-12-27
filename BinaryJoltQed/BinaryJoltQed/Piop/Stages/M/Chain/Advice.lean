@@ -12,14 +12,9 @@ advice selector, so the wire cell is the advice selector's extension at the nati
 (`M.adviceWire_eq`).
 
 `M.AdviceCellTrue` asks for the same equality at the gather's cycle point, which the M checks
-read. The output claims of `router.cycles` do not tie the two points together: the native batch
-and the gather member each claim their own values at their own point. In every run both are the
-point of the one hosted batch, but the stage's output claims do not record it. So
-`M.AdviceCellTrue` at the wire cell is the statement that the two points agree on the advice
-selector's extension, and it stays a premise. Rust checks that the gather's point is the native
-branch's point (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`); with that check as
-the premise `M.CyclePointsAgree`, the wire cell satisfies `M.AdviceCellTrue`
-(`M.adviceCellTrue_of_pointsAgree`).
+read. The output claims of `router.cycles` record that the two points are the same, as Rust
+checks (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`), so the wire cell satisfies
+`M.AdviceCellTrue` (`M.adviceCellTrue_adviceWire`).
 
 ## Main definitions
 
@@ -30,7 +25,8 @@ the premise `M.CyclePointsAgree`, the wire cell satisfies `M.AdviceCellTrue`
 
 * `M.adviceWire_eq`: on true output claims of `router.cycles`, the wire cell is the advice
   selector's extension at the native cycle point.
-* `M.adviceCellTrue_of_pointsAgree`: when the two points agree, the wire cell satisfies
+* `M.cyclePointsAgree`: the two points agree.
+* `M.adviceCellTrue_of_pointsAgree`, `M.adviceCellTrue_adviceWire`: the wire cell satisfies
   `M.AdviceCellTrue`.
 -/
 
@@ -61,18 +57,26 @@ theorem adviceWire_eq {z : CyclesOut view} {d : O.Data}
   exact congrFun post.1.1 (Sum.inr ())
 
 /-- **The native and gather cycle points of `router.cycles` agree**: on its output claims, the
-cycle point of the native batch is the cycle point of the gather member. This is unproved here:
-the output claims of `router.cycles` in this model do not record it. Rust gives it by a check
-after the batch: it rejects a proof whose gather endpoint point is not the native branch's point
+cycle point of the native batch is the cycle point of the gather member. Rust rejects a proof
+whose gather endpoint point is not the native branch's point
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`, `cycle_batch`). -/
 def CyclePointsAgree : Prop :=
   ∀ z d, (rv64imCyclesConcreteStage view).Post z d → z.1.r₃ = z.2.r₃
+
+/-- **The cycle points agree**: the output claims of `router.cycles` record it
+(`rv64imCyclesConcreteStage_pointsAgree`). -/
+theorem cyclePointsAgree : CyclePointsAgree view := fun _ _ post =>
+  rv64imCyclesConcreteStage_pointsAgree view post
 
 /-- **The `Advice(r₃)` cell is the advice selector when the cycle points agree**: with
 `CyclePointsAgree`, the wire cell `adviceWire` satisfies `AdviceCellTrue`. -/
 theorem adviceCellTrue_of_pointsAgree (same : CyclePointsAgree view) :
     AdviceCellTrue view (adviceWire view) := fun z d post =>
   (adviceWire_eq view post).trans (congrArg (multilinearAt · (view.adviceTable d)) (same z d post))
+
+/-- **The `Advice(r₃)` wire cell is the advice selector at the gather's cycle point.** -/
+theorem adviceCellTrue_adviceWire : AdviceCellTrue view (adviceWire view) :=
+  adviceCellTrue_of_pointsAgree view (cyclePointsAgree view)
 
 end M
 
