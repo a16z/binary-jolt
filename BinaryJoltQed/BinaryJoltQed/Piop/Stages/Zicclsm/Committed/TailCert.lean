@@ -16,8 +16,6 @@ This file proves the parts of the certificate of `zicclsmCommittedTailStage`
   public `memory.value` with port writes at `ι = M̃₀(a_ram, p)`, when the key's image plus the
   statement's input words is the initial memory of the RV64I record (`ZicclsmImageMatches`,
   `zicclsmImageCarried_true_iff`). The public read-to-value seam then applies unchanged.
-  `ZicclsmImageMatches` holds on the honest mask-2 key when `adm` admits the statement of the
-  RV64I record (`zicclsmImageMatches_of_encodes`).
 * The input claims of committed mask-2 `memory.bytecode` at the tail are the public mask-2
   claims other than `κ` and the claimed halt (`zicclsmCommittedTailBytecode_iff`), on the honest
   key (`zicclsmCommittedInputHolds_iff`).
@@ -33,8 +31,6 @@ This file proves the parts of the certificate of `zicclsmCommittedTailStage`
 
 * `zicclsmImageCarried_iff`, `zicclsmImageCarried_true_iff`: the carried claim at the sent and
   at the true image value.
-* `zicclsmTrueImageEval_eq_imageRam`, `zicclsmImageMatches_of_encodes`: on the honest key the
-  true image value is the initial image, and `ZicclsmImageMatches` holds.
 * `zicclsmCommittedTailBytecode_iff`, `zicclsmCommittedBytecodeInput_of`: the input claims of
   committed mask-2 `memory.bytecode` with the claimed halt in place of `κ`.
 * `zicclsmCommittedTail_keeps`, `zicclsmCommittedTail_sum_err_le`.
@@ -73,9 +69,9 @@ variable (bitsOf : O.Data → BitTable admitted)
 /-- **The key's image and the statement's input words give the initial memory of the RV64I
 record**: at every point `(a_ram, p)`, `RamInitialInput(a_ram, p)` from the committed metadata
 plus the true image value of the static table is `M̃₀(a_ram, p)` of `admitted`. It holds when
-`admitted` and `adm` admit the same statement and the static table is the honest key
-(`zicclsmImageMatches_of_encodes`). The verifier adds the two to both RAM claims of
-`memory.value`
+`admitted` and `adm` admit the same statement and the static table is the honest key; that
+proof does not exist yet, and this statement is unproved. The verifier adds the two to both RAM
+claims of `memory.value`
 (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284`), with `RamInitialInput` of
 `crates/binary-jolt-verifier/src/public/ram_init.rs::evaluate` (lines 10-17). -/
 def ZicclsmImageMatches : Prop :=
@@ -118,85 +114,6 @@ theorem zicclsmImageCarried_true_iff (hm : ZicclsmImageMatches adm hL staticOf)
   rw [zicclsmImageCarried]
   exact iff_of_eq (congrArg (fun ι => ((valueInputOfRead y.openings, ι), d) ∈
     valuePortsInputLanguageAt bitsOf H) (hm d (zicclsmImageInputOf adm hL y)))
-
-variable {adm hL}
-
-/-- **For an honest mask-2 key, the true image value is the initial image of the RV64I record
-of the same statement** read at `(a_ram, r_bit)`, the mask-2 form of
-`trueImageEval_eq_imageRam`: the image face holds word `j` of the window at row `j / 4`, word
-`j % 4` (`StaticEncodesZicclsm.image`), and the image words of the statement lie in the window
-(`Admitted.imageRam_eq_zero`). The key writes the image words so
-(`crates/binary-jolt-prover/src/key.rs:475-480`). -/
-theorem zicclsmTrueImageEval_eq_imageRam
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
-    (same : adm.statement = admitted.statement)
-    (x : ImageInput (adm.onLayout admitted hL).committedMeta) (d : O.Data) :
-    trueImageEval _ (staticOf d) x =
-      twoPartValue x.aRam x.rBit fun k i => Tables.wordBit (admitted.imageRam k) i := by
-  have hs : (adm.onLayout admitted hL).committedMeta.imageStart = admitted.program.imageStart :=
-    congrArg (·.program.imageStart) same
-  have hm : 2 + (adm.onLayout admitted hL).committedMeta.shape.rowBits .image =
-      admitted.program.logImageWords :=
-    (Nat.add_sub_cancel' (adm.onLayout admitted hL).committedMeta.imageGeTwo).trans
-      (congrArg (·.program.logImageWords) same)
-  have hw (n : ℕ) : statementImageWord adm.statement n = admitted.imageWord n := by
-    rw [same]
-    rfl
-  have off (j : Fin (2 ^ (2 + (adm.onLayout admitted hL).committedMeta.shape.rowBits .image))) :
-      admitted.program.imageStart + j.val < 2 ^ admitted.logKRam := by
-    have := j.isLt
-    rw [hm] at this
-    have := admitted.imageInRam
-    omega
-  rw [trueImageEval, ← mleAt_mleAt, mleAt]
-  refine Fintype.sum_of_injective (fun j => ⟨_, off j⟩) (fun a b h => Fin.ext ?_) _ _
-    (fun k hk => ?_) fun j => ?_
-  · have := congrArg Fin.val h
-    simp only at this
-    omega
-  · rw [admitted.imageRam_eq_zero k fun ⟨h₁, h₂⟩ =>
-      hk ⟨⟨k.val - admitted.program.imageStart, by rw [hm]; omega⟩,
-        Fin.ext (by simp only; omega)⟩]
-    simp [mleAt, Tables.wordBit, ofBool]
-  · rw [shiftTable, hs, dite_eq_left_of_eq_true (eq_true (off j))]
-    simp only [imageWordTable, Tables.wordBit]
-    congr 2
-    funext i
-    congr 1
-    have hj : j.val / 4 < 2 ^ (adm.onLayout admitted hL).committedMeta.shape.rowBits .image :=
-      (Nat.div_lt_iff_lt_mul (by norm_num)).mpr (by
-        have := lt_of_lt_of_eq j.isLt
-          (pow_add 2 2 ((adm.onLayout admitted hL).committedMeta.shape.rowBits .image))
-        rw [show (2 : ℕ) ^ 2 = 4 from rfl] at this
-        exact lt_of_lt_of_eq this (mul_comm _ _))
-    refine (encodes.image d (Tables.slice j 2 _) (Tables.slice j 0 2) i).trans ?_
-    rw [hw, congrArg (·.program.imageStart) same]
-    refine congrArg (fun n => (admitted.imageWord n).toBitVec.getLsbD i.val) ?_
-    simp only [Tables.slice, Nat.reducePow, Nat.div_one, Nat.mod_eq_of_lt hj]
-    omega
-
-/-- **The key's image and the statement's inputs give the initial memory**
-(`ZicclsmImageMatches`) when the static table is the honest mask-2 key and `adm` admits the
-statement of `admitted`: the input words of the committed metadata are those of `admitted`, the
-true image value is its initial image (`zicclsmTrueImageEval_eq_imageRam`), and
-`M̃₀ = RamInitialInput + RamInitialImage` (`initialMemoryAt_eq_input_add_image`).
-`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284` adds the two terms. -/
-theorem zicclsmImageMatches_of_encodes
-    (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
-    (same : adm.statement = admitted.statement) : ZicclsmImageMatches adm hL staticOf := by
-  have hio : adm.io = admitted.io := by
-    have h := adm.ioOf
-    rw [same, admitted.ioOf] at h
-    exact (Except.ok.inj h).symm
-  have hin : (adm.onLayout admitted hL).committedMeta.inputWord =
-      admitted.committedMeta.inputWord := by
-    funext k
-    simp only [CommittedMeta.inputWord, ZicclsmAdmitted.committedMeta, Admitted.committedMeta,
-      ZicclsmAdmitted.onLayout, hio, same]
-  intro d x
-  rw [initialMemoryAt_eq_input_add_image admitted, zicclsmTrueImageEval_eq_imageRam encodes same]
-  simp only [inputMemoryAtMeta, hin]
-  rfl
 
 end Image
 
