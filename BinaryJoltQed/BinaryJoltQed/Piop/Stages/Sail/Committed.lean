@@ -182,7 +182,7 @@ cycle degree `D` (`rv64iCommittedStage_errBound`).
 
 The bound leaves out the soundness error of the WHIR opening of the trace and static faces
 (module docstring).
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 86-99) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) -/
 theorem rv64iCommittedStage_haltingSailRun_sound {s : Shape} {hcfg : s.configuration = .rv64i}
     {i : Instance s} {adm : Admitted} (m : AdmittedMatchesInstance hcfg i adm)
     {O : OracleBundle} (view : TableView adm O) (mirror : MirrorSet adm.widths)

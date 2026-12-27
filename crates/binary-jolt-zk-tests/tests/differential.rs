@@ -436,9 +436,9 @@ fn under_suite(
 // places, between its private trace commitment and its residual, and reaches
 // the openings. The verifier refuses a flipped root byte, a cut inside the
 // second answer at that answer, a cut final residual byte at its piece, and a
-// proof above the front's ceiling by its length before it plans the front. The
-// planned front reads the stages to the residual and refuses a header of
-// another trace exponent.
+// proof above the front's ceiling by its length, before `verify` plans the
+// front and before the planned front reads the frame. The planned front reads
+// the stages to the residual and refuses a header of another trace exponent.
 #[test]
 fn kind_8_front_reads_back_to_the_openings() {
     let backend = BinaryJoltBackend::optimized();
@@ -492,10 +492,11 @@ fn kind_8_front_reads_back_to_the_openings() {
         stages.retain(|(label, _)| !hidden_only.contains(label));
         assert_eq!(stages, clear_stages);
         let refusal = |bytes: &[u8]| verify(bytes, &context, verifier).unwrap_err();
-        let wire = |bytes: &[u8]| match refusal(bytes) {
+        let unwire = |error: EntryError| match error {
             EntryError::Verifier(BinaryJoltVerifierError::Wire { at, error }) => (at, error),
             error => panic!("{error:?}"),
         };
+        let wire = |bytes: &[u8]| unwire(refusal(bytes));
         assert!(matches!(refusal(&hidden), EntryError::Unscheduled));
         let header = binary_jolt_zk_verifier::inspect(&hidden, &context).unwrap();
         let body = header.body_offset;
@@ -517,6 +518,8 @@ fn kind_8_front_reads_back_to_the_openings() {
         let ceiling = front.ceiling(body).unwrap() as usize;
         assert!(hidden.len() <= ceiling && ceiling < long.len());
         let plan = front.plan().unwrap();
+        let recorded = front.record(&plan, &long, &context).map(drop).unwrap_err();
+        assert_eq!(unwire(recorded), (0, ProofDecodeError::Length));
         assert_eq!(front.record(&plan, &hidden, &context).unwrap().2, residual);
         let mut wider = hidden.clone();
         wider[41] = 2;

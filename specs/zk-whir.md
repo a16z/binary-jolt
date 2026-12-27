@@ -244,10 +244,11 @@ the pads it does not use. The trace carry is
 `ceil(W/128) + 738 + 25 log_T + 70 + 129`, which is 1,437, 1,487 and 1,537
 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 116 shapes up to
-`n_bc = 14`). The two-instruction program of the front's carry test uses
-35 residual cells at `log_T = 1`. At the maximum, the 92 endpoint checks and
-92 definitions alone need `k ≥ 8` residual rounds and so at least 39 cells,
-which `R = 70` covers.
+`n_bc = 14`). The `(n_bc, log_K_ram) = (2, 5)` case of the front's
+one-instruction carry test uses 35 residual cells at `log_T = 1`; its
+fixture caps differ from the full experimental mask. At the maximum, the
+92 endpoint checks and 92 definitions alone need `k ≥ 8` residual rounds
+and so at least 39 cells, which `R = 70` covers.
 The 4,830 full-profile pads are the scaled `log_T = 26` census count plus
 that allowance (4,760 + 70), reused as a proxy at every size. The census
 inputs are in [S2, Send inventory](zk-pads-and-residual.md#send-inventory).

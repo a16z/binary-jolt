@@ -5,7 +5,7 @@
 )]
 
 use super::instance::Inputs;
-use super::{inspect, open, session_id, AdvisedHeader, Context, EntryError, Frame, Header};
+use super::{inspect, session, session_id, AdvisedHeader, Context, EntryError, Frame, Header};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::{
     Addon, Bytecode, BytecodeRow, Configuration, Layout, Variant, INSTRUCTION_BYTES,
@@ -449,7 +449,7 @@ fn each_field_and_bound_has_its_own_rejection() {
     }
     with_context(&advised, &Knobs::default(), |context| {
         assert_eq!(
-            failure(open(&base, context)),
+            failure(session(&base, context)),
             of(AdvisedExecutionError::Binding)
         );
         let header = inspect(&base, context).unwrap();
@@ -457,7 +457,7 @@ fn each_field_and_bound_has_its_own_rejection() {
         let (advice, set) = inputs.advice.unwrap();
         let mut bytes = base.clone();
         bytes[58..90].copy_from_slice(&inputs.common_digest(advice, set).unwrap());
-        assert!(open(&bytes, context).is_ok());
+        assert!(session(&bytes, context).is_ok());
         let header = inspect(&bytes, context).unwrap();
         let instance = Inputs::single(context, &header).instance();
         let instance = instance.unwrap().into_bytes();
@@ -485,13 +485,13 @@ fn bare_rv64i_opens_its_session() {
     bytes.truncate(60);
     bytes.resize(64, 0);
     with_context(&row, &Knobs::default(), |context| {
-        assert!(open(&bytes, context).is_ok());
+        assert!(session(&bytes, context).is_ok());
         let header = inspect(&bytes, context).unwrap();
         let instance = Inputs::single(context, &header).instance().unwrap();
         let r_v = [row.digest().0.to_vec(), words(&[0])].concat();
         assert!(instance.into_bytes().ends_with(&r_v));
         bytes[42] = row.fields().sizes.ram_bits.trailing_zeros() as u8;
-        let small = open(&bytes, context);
+        let small = session(&bytes, context);
         assert_eq!(failure(small), of(BinaryJoltVerifierError::IoRangeTooLarge));
         (bytes[42], bytes[43]) = (LOG_K_RAM, 1);
         let count = inspect(&bytes[..44], context);

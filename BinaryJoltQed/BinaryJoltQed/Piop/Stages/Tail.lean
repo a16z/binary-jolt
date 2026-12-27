@@ -92,9 +92,9 @@ certificate assumes only `TableAgrees`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 86-99) calls
-  `verify_stages` (line 97), which runs `router.cycles` (line 135) and then
-  `memory::stream::verify` (line 140), and then calls `openings::verify_stream` (line 98).
+* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) calls
+  `verify_stages` (line 98), which runs `router.cycles` (lines 136-137) and then
+  `memory::stream::verify` (line 141), and then calls `openings::verify_stream` (line 99).
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` runs `memory.read`
   (lines 42-54), `memory.value` (81-104) and `memory.bytecode` (`upstream_cells` at line 113,
   `verify` at line 208).

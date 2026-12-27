@@ -653,7 +653,7 @@ The theorem is stated at this witness `adm`, not at every context with metadata 
 generalize it one would need that the committed script depends on the context only through
 `committedMeta`, and also a way to carry `StaticEncodes` to the honest program: two contexts with
 equal `committedMeta` can hold different rows and images, and `StaticEncodes` reads them.
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 86-99) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) -/
 theorem rv64iCommittedStage_haltingSailRun_sound_of_committedAdmit {i : Instance s}
     {key : CommittedKey} {cm : CommittedMeta} (honest : HonestKey hcfg i key)
     (passed : committedAdmitOfInstance hcfg i key = .ok cm) :

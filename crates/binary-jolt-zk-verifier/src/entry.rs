@@ -381,29 +381,36 @@ pub fn session<'a>(
     context: &Context<'_>,
 ) -> Result<(Header<'a>, Session), EntryError> {
     let header = inspect(bytes, context)?;
-    let instance = Inputs::single(context, &header).instance()?;
-    let session = Session::zk(header.sessions.execution, instance);
+    let session = execution(&header, context)?;
     Ok((header, session))
 }
 
-fn open<'a>(
-    bytes: &'a [u8],
-    context: &Context<'_>,
-) -> Result<(Header<'a>, BinaryJoltVerifierTranscript<'static>), EntryError> {
-    let (header, session) = session(bytes, context)?;
-    Ok((header, SessionTranscript::from_session(&session)))
+fn execution(header: &Header<'_>, context: &Context<'_>) -> Result<Session, EntryError> {
+    let instance = Inputs::single(context, header).instance()?;
+    Ok(Session::zk(header.sessions.execution, instance))
 }
 
-/// [`inspect`]s the header and opens the execution session, binds the private
-/// trace commitment, verifies the binary residual against the rows that the
-/// stages record, then refuses: no reader checks the openings yet.
-/// `preprocessing` is the one `context` came from.
+/// Checks `context` against `preprocessing`, the one it came from, [`inspect`]s
+/// the header, checks the length against the front's ceiling before it plans
+/// the front, records the stages and verifies the binary residual against
+/// their rows, then refuses: no reader checks the openings yet.
 pub fn verify(
     bytes: &[u8],
     context: &Context<'_>,
     preprocessing: &VerifierPreprocessing<ZkBits>,
 ) -> Result<Infallible, EntryError> {
-    let (recorded, mut transcript, at) = record(bytes, context, preprocessing)?;
+    if preprocessing.program().binding_digest() != context.program {
+        return Err(DomainError::Context("program").into());
+    }
+    let row = context.row.digest();
+    preprocessing.admission().resolve_row(&row).map(drop)?;
+    let header = inspect(bytes, context)?;
+    let shape = (header.log_T, header.log_K_ram);
+    let reservations = header.reservations.clone();
+    let front = Front::new(preprocessing, context.statement, shape, reservations)?;
+    check_length(bytes.len(), front.ceiling(header.body_offset)?)?;
+    let plan = front.plan()?;
+    let (recorded, mut transcript, at) = front.record_header(&plan, bytes, context, header)?;
     let grinds = Grinds::of(recorded.shape())?;
     let rest = bytes.get(at..).unwrap_or_default();
     let len = ResidualProof::len(recorded.shape(), &grinds);
@@ -411,23 +418,6 @@ pub fn verify(
     let proof = ResidualProof::read(segment, at, &recorded, &grinds)?;
     let _opening = residual::verify(&recorded, &proof, &grinds, &mut transcript)?;
     Err(EntryError::Unscheduled)
-}
-
-/// The rows that the stages of `bytes` record against the plan of the shape
-/// its header declares, after the private trace commitment binds, with the
-/// transcript through the last draw before the openings and the offset of
-/// the first byte after the stages, where the residual starts. It checks the
-/// length against the front's ceiling before it counts the plan.
-fn record(
-    bytes: &[u8],
-    context: &Context<'_>,
-    preprocessing: &VerifierPreprocessing<ZkBits>,
-) -> Result<(Recorded, BinaryJoltVerifierTranscript<'static>, usize), EntryError> {
-    let header = inspect(bytes, context)?;
-    let shape = (header.log_T, header.log_K_ram);
-    let front = Front::new(preprocessing, context.statement, shape, header.reservations)?;
-    check_length(bytes.len(), front.ceiling(header.body_offset)?)?;
-    front.record(&front.plan()?, bytes, context)
 }
 
 /// The admitted front of a kind-8 bare Single at one shape: its program, row,
@@ -497,19 +487,30 @@ impl<'s> Front<'s> {
         Ok(counting.finish().map_err(ResidualError::from)?)
     }
 
-    /// [`record`] against `plan`, this front's plan, for a proof whose header
-    /// and `context` declare this front's program, row, statement and shape.
+    /// The rows that the stages of `bytes` record against `plan`, this front's
+    /// plan, the transcript through the last draw before the openings and the
+    /// residual's offset, for a proof within [`Self::ceiling`] whose header and
+    /// `context` declare this front's program, row, statement and shape.
     pub fn record(
         &self,
         plan: &Plan,
         bytes: &[u8],
         context: &Context<'_>,
     ) -> Result<(Recorded, BinaryJoltVerifierTranscript<'static>, usize), EntryError> {
+        self.record_header(plan, bytes, context, inspect(bytes, context)?)
+    }
+
+    fn record_header(
+        &self,
+        plan: &Plan,
+        bytes: &[u8],
+        context: &Context<'_>,
+        header: Header<'_>,
+    ) -> Result<(Recorded, BinaryJoltVerifierTranscript<'static>, usize), EntryError> {
         let checked = &self.checked;
         if self.row.digest() != context.row.digest() || self.program != context.program {
             return Err(DomainError::Context("registration").into());
         }
-        let (header, transcript) = open(bytes, context)?;
         let records = checked.records().map_err(BinaryJoltVerifierError::from)?;
         let shape = (checked.trace_exponent(), checked.log_K_ram());
         if (header.log_T, usize::from(header.log_K_ram)) != shape
@@ -518,6 +519,8 @@ impl<'s> Front<'s> {
         {
             return Err(DomainError::Context("shape").into());
         }
+        check_length(bytes.len(), self.ceiling(header.body_offset)?)?;
+        let transcript = SessionTranscript::from_session(&execution(&header, context)?);
         let set = u8::try_from(self.row.fields().parameter_set);
         let frame = Frame {
             component_set: set.map_err(|_| invalid(DomainError::Context("parameter set")))?,
@@ -529,8 +532,9 @@ impl<'s> Front<'s> {
         let field = |a: &[u8; FIELD_BYTES]| F128::from_raw(u128::from_le_bytes(*a));
         let trace = (*root, answers.iter().map(field).collect());
         let at = bytes.len() - stages.len();
+        let stages = (stages.get(..self.stage_allowance).unwrap_or(stages), at);
         let mut rows = Recording::new(plan).map_err(ResidualError::from)?;
-        let read = self.read(header.nonce, trace, (stages, at), transcript, &mut rows)?;
+        let read = self.read(header.nonce, trace, stages, transcript, &mut rows)?;
         let residual = ResidualProof::len(plan.shape(), &Grinds::of(plan.shape())?);
         let total = self.total(header.body_offset, read.1, residual)?;
         check_length(bytes.len(), total)?;

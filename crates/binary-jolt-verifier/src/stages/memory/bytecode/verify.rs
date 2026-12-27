@@ -388,7 +388,9 @@ fn endpoint_event<S: BitsCommitmentScheme>(
 }
 
 /// The width `64 + n` of a zero-knowledge row's endpoint vector.
-pub fn endpoint_width<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<usize> {
+pub(super) fn endpoint_width<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+) -> Read<usize> {
     Ok(64 + checked.bytecode_view()?.log_K())
 }
 
