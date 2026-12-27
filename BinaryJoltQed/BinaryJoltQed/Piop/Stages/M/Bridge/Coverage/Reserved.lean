@@ -20,6 +20,12 @@ may be zero. The certificate `M.RecordView.postCyclesMStage_cert` and the trace 
 file states what changes when the live prefix is empty: the honest prover sends the contribution
 zero, and the coverage identity at every cycle says that the advice selector is zero.
 
+The three coverage cases have separate errors, each in closed form, with $m$ the record dimension
+and $r$ the number of column reads: $(m + 2 + [r > 0])/|F|$ for a reserved table, whatever its
+live count (`M.bridgeRecordView_errBound`); $[r > 0]/|F|$ for a configuration with M and no
+reserved rank (`M.EmptyView.emptyPostCyclesMStage_errBound`); zero without M coverage
+(`M.absentPostCyclesStage_errBound`).
+
 ## Main statements
 
 * `M.bridgeRecordView_trueCount_eq_zero`: with no live record the true contribution is zero.
@@ -27,6 +33,8 @@ zero, and the coverage identity at every cycle says that the advice selector is 
   advice selector zero.
 * `M.reservedEmpty_coveragePre`: with no live record, a zero advice selector and the pointer
   identities give the input claims of the pointer checks.
+* `M.bridgeRecordView_errBound`: the error of the pointer checks on the bridge is
+  $(m + 2 + [r > 0])/|F|$ for every live count, zero included.
 -/
 
 noncomputable section
@@ -37,6 +45,7 @@ open Interactive
 open BinaryJoltQed.Verifier.Transcript (F128)
 open Integer (multilinearAt)
 open Integer.Bridge (BridgeView PointerCertificateView PointerIdentities liveCountTable)
+open scoped ENNReal
 
 namespace M
 
@@ -83,6 +92,16 @@ theorem reservedEmpty_coveragePre (post : (rv64imRouterCyclesStage N S T).Post z
   rw [zero cycle]
   simp only [liveCountTable, empty, Nat.not_lt_zero, ite_false, Finset.sum_const_zero,
     BridgeView.otherCountTable, add_zero]
+
+/-- **The error of the pointer checks on the bridge** is $(m + 2 + [r > 0])/|F|$, with $m$ the
+record dimension and $r$ the number of column reads, for every live count: the live count enters
+neither the draws nor their error.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-780` -/
+theorem bridgeRecordView_errBound :
+    (postCyclesMStage (bridgeRecordView view certificate T advice) Rest).errBound =
+      ((view.logRecords + 2 + if T.readCount = 0 then 0 else 1 : ℕ) : ℝ≥0∞) /
+        Fintype.card F128 :=
+  RecordView.postCyclesMStage_errBound _ Rest
 
 end M
 
