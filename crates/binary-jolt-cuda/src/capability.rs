@@ -109,56 +109,9 @@ pub fn virtual_operand_capability(families: &FamilyDescriptor) -> Result<(), Cap
 
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "a failed fixture fails the test")]
-pub(crate) mod tests {
+mod tests {
     use super::CapabilityMiss;
-    use crate::{CudaError, CudaSession, DeviceWork, StageTelemetry};
     use binary_jolt_arith::{Addon, Configuration};
-    use binary_jolt_prover::plane::BinaryJoltWitness;
-    use binary_jolt_prover::prover::ProverPreprocessing;
-    use binary_jolt_verifier::statement::Statement;
-    use binary_jolt_verifier::whir::WhirBits;
-
-    pub(crate) fn assert_ingress_refused(
-        session: &CudaSession<'_>,
-        preprocessing: &ProverPreprocessing<WhirBits>,
-        statement: &Statement,
-        witness: &BinaryJoltWitness,
-        expected: CapabilityMiss,
-    ) {
-        use binary_jolt_prover::backend::BinaryJoltBackend;
-        use binary_jolt_prover::optimized::source::SourcePreparation;
-        use binary_jolt_prover::prover::prove_admitted_in;
-        use binary_jolt_verifier::whir::params::ParameterSet;
-        use std::error::Error as StdError;
-        use std::iter;
-
-        let refused = prove_admitted_in(
-            preprocessing,
-            statement,
-            witness,
-            None,
-            &BinaryJoltBackend::optimized(),
-            session,
-            &ParameterSet::default(),
-            SourcePreparation::Cpu,
-            |_| {},
-        );
-        let error = refused.err();
-        let cause = error.as_ref().and_then(|err| {
-            iter::successors(Some(err as &dyn StdError), |&e| e.source()).find_map(|e| {
-                e.downcast_ref::<CapabilityMiss>()
-                    .or_else(|| match e.downcast_ref::<CudaError>() {
-                        Some(CudaError::Capability(miss)) => Some(miss),
-                        _ => None,
-                    })
-            })
-        });
-        assert_eq!(cause, Some(&expected), "{error:?}");
-        assert_eq!(session.device_work(), DeviceWork::default());
-        assert_eq!(session.stage_telemetry(), StageTelemetry::default());
-        assert_eq!(session.expansions(), 0);
-        assert_eq!(session.resident_outer_runs(), 0);
-    }
 
     // keep: (a) Only occupied virtual operands block strict device setup.
     #[test]

@@ -247,9 +247,10 @@ fn declared_batches_replace_estimates_and_retain_t26_codeword() {
     shape.memory_bytecode(layout.log_K_bytecode()).unwrap();
     let hosting = Hosting::for_staged_descriptor(&families).unwrap();
     let (_, _, ports) = families.staged_ports().unwrap();
-    shape
+    assert!(shape
         .hosted_bytecode_for_descriptor(&families, &hosting, &ports)
-        .unwrap();
+        .unwrap()
+        .is_none());
     shape.reduce_cycles(layout, None).unwrap();
 
     let plan = fits(&shape).unwrap();
