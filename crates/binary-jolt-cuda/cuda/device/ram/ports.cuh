@@ -82,18 +82,6 @@ inline bool valid_port_counts(const FlatBuild& a) {
          (1ull << a.log_t) + a.words + a.writes <= UINT32_MAX;
 }
 
-// Even when all family streams are empty the directory has one sentinel,
-// and the lift and failure word are inputs to the native RAM scan.
-inline bool valid_indexed_build(const PortBuild& a) {
-  return valid_port_counts(a) && a.log_t <= 26 && a.address_bits <= 25 &&
-         a.indexed.families.valid(a.rules_count, 1u << a.log_t) &&
-         a.indexed.families.groups == a.count && !a.events && !a.raw_count && a.indexed.bit &&
-         a.indexed.bases && a.cycles && a.lift && a.trace && a.inc && a.rd_pre && a.rules &&
-         bool(a.indexed.local) == bool(a.count) && bool(a.records) == bool(a.count) &&
-         (!a.count || (a.occurrences && a.blocks && a.seen)) &&
-         (!a.writes || (a.writers && a.deltas));
-}
-
 struct PortPrefix {
   uint32_t words, writes, loads, stores, writer_groups;
 

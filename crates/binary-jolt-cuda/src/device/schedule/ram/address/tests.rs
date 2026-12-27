@@ -223,20 +223,42 @@ fn history<const LOG_T: usize, const BITS: usize>(
         Ok(read)
     };
     let submit = |read: &FoldedAddress<'_>,
-                  kind,
+                  round: usize,
                   prior,
                   receipt: &DeviceTable<F128>,
                   extra: &[&DeviceTable<F128>],
                   mut raw: RawHistory|
      -> Result<(), ScheduleError> {
         let leases = Leases(read.inputs().collect());
+        let occupied = read.tables.ports.is_some();
+        let can_pack4 = read.plan.blocks() >= 3;
+        let DeviceRound::Scan {
+            phase_start,
+            phase_width,
+            bit,
+            pack_bits,
+            recent,
+            ..
+        } = device_round(round, BITS, LOG_T, occupied, can_pack4).ok_or_else(table_shape)?
+        else {
+            return Err(table_shape());
+        };
         let mut scan = read
-            .scan(&leases, prior, kind, receipt.device_mut())
+            .address_scan(
+                &leases,
+                prior,
+                phase_start,
+                phase_width,
+                bit,
+                (pack_bits - 1) as u32,
+                recent,
+                receipt.device_mut(),
+            )
             .map_err(|e| ScheduleError::at(7, e))?;
-        raw.native_old = scan.raw.native_old;
-        raw.native_inc = scan.raw.native_inc;
-        raw.status = scan.raw.status;
-        scan.raw = raw;
+        raw.native_old = scan.scan.raw.native_old;
+        raw.native_inc = scan.scan.raw.native_inc;
+        raw.status = scan.scan.raw.status;
+        scan.scan.raw = raw;
         let inputs = leases
             .0
             .into_iter()
@@ -254,12 +276,18 @@ fn history<const LOG_T: usize, const BITS: usize>(
         let point: [F128; BITS] = std::array::from_fn(|i| F128::from_raw((i + 3) as u128));
         let draws = DeviceTable::from_host(&ctx, point_id?, &point)?;
         let launch = |round| {
-            let kind = RamRound::of(round, BITS, LOG_T).ok_or_else(table_shape)?;
             let mut prior = [ptr::null(); MAX_POINT_BITS];
             for (k, slot) in prior.iter_mut().take(round).enumerate() {
                 *slot = draws.device().wrapping_byte_add(16 * k);
             }
-            submit(&read, kind, prior, &fault, &[&draws], RawHistory::default())
+            submit(
+                &read,
+                round,
+                prior,
+                &fault,
+                &[&draws],
+                RawHistory::default(),
+            )
         };
         let controls = &read.work[Work::Controls as usize];
         let poison = vec![F128::from_raw(u128::MAX); controls.len()];
@@ -272,15 +300,18 @@ fn history<const LOG_T: usize, const BITS: usize>(
             assert_eq!(&controls.to_host()?[..expected.len()], expected);
             if round == 0 {
                 assert_eq!(&cells.to_host()?[..2], &[ONE, F128::from_raw(2)]);
-                launch(2)?;
-                assert_eq!(cells.to_host()?[0], (ONE + point[0]) * (ONE + point[1]));
+                launch(3)?;
+                assert_eq!(
+                    cells.to_host()?[0],
+                    (ONE + point[0]) * (ONE + point[1]) * (ONE + point[2])
+                );
             }
         }
         for j in [31, 32, 511, 512, 4095, 4096, t - 1] {
             ctx.write_host(&fault, &[ZERO])?;
             ctx.write_host_at(&old_table, j, &[old[j] ^ (1 << 63)])?;
             launch(0)?;
-            launch(2)?;
+            launch(3)?;
             assert_eq!(cells.to_host()?[0], ONE);
             assert_eq!(fault.to_host()?[0].to_raw(), (4 << 64) | 8, "cycle {j}");
             ctx.write_host_at(&old_table, j, &[old[j]])?;
@@ -324,7 +355,6 @@ fn history<const LOG_T: usize, const BITS: usize>(
     let addr = |t: &DeviceTable<F128>| t.device().addr() as u64;
     let [head, keys, _] = inputs.each_ref().map(addr);
     let [dir, occ, wr] = [&cycles, &occurrences, &writers].map(addr);
-    let kind = RamRound::with_ports(0, BITS, LOG_T).ok_or_else(table_shape)?;
     let cells = read.work[Work::Checkpoints as usize].clone();
     let flags = ledger.ordered_fields();
     let launch = |index, data: &DeviceTable<F128>, receipt| {
@@ -333,7 +363,7 @@ fn history<const LOG_T: usize, const BITS: usize>(
         let prior = [ptr::null(); MAX_POINT_BITS];
         submit(
             &read,
-            kind,
+            0,
             prior,
             receipt,
             &[&flags, &inputs[0], &inputs[1], data],
@@ -374,54 +404,59 @@ fn history<const LOG_T: usize, const BITS: usize>(
     Ok(())
 }
 
-// keep: (c) fast occupied schedule must cover every address bit with valid pack/bind geometry.
+// keep: (c) unified address schedule must cover every bit width for both occupied and native modes.
 #[test]
-fn fast_address_schedule_covers_all_bit_widths() -> Result<(), ScheduleError> {
-    for address_bits in 1..=30 {
-        for can_pack4 in [false, true] {
-            let mut scans = 0usize;
-            let mut cursor_end = 0usize;
-            let mut expected_cached: &[u32] = &[];
-            for round in 0..address_bits {
-                let kind = device_round(round, address_bits, 10, true, true, can_pack4)
-                    .ok_or_else(table_shape)?;
-                match kind {
-                    DeviceRound::Scan {
-                        phase_start,
-                        phase_width,
-                        bit,
-                        pack_bits,
-                        recent,
-                    } => {
-                        assert_eq!(phase_start + bit, round);
-                        assert!(recent <= CHECKPOINT_BINDS && recent <= bit);
-                        assert!((1..=4).contains(&pack_bits));
-                        assert!(bit + pack_bits <= phase_width);
-                        if pack_bits == 4 {
-                            assert!(can_pack4 && phase_width - bit == 4 && bit <= 6);
+fn address_schedule_covers_all_bit_widths() -> Result<(), ScheduleError> {
+    for address_bits in 1..=31 {
+        for occupied in [false, true] {
+            let occ_bit = if occupied { 8u32 } else { 0u32 };
+            for can_pack4 in [false, true] {
+                let mut scans = 0usize;
+                let mut cursor_end = 0usize;
+                let mut expected_cached: &[u32] = &[];
+                for round in 0..address_bits {
+                    let kind = device_round(round, address_bits, 10, occupied, can_pack4)
+                        .ok_or_else(table_shape)?;
+                    match kind {
+                        DeviceRound::Scan {
+                            phase_start,
+                            phase_width,
+                            bit,
+                            pack_bits,
+                            recent,
+                            mode,
+                        } => {
+                            assert_eq!(phase_start + bit, round);
+                            assert!(recent <= CHECKPOINT_BINDS && recent <= bit);
+                            assert!((1..=4).contains(&pack_bits));
+                            assert!(bit + pack_bits <= phase_width);
+                            assert_eq!(mode, occ_bit | (pack_bits - 1) as u32);
+                            if pack_bits == 4 {
+                                assert!(can_pack4 && phase_width - bit == 4 && bit <= 6);
+                            }
+                            scans += 1;
+                            cursor_end = round + pack_bits;
+                            expected_cached = match pack_bits {
+                                4 => &[6, 5, 4],
+                                3 => &[5, 4],
+                                2 => &[4],
+                                _ => &[],
+                            };
                         }
-                        scans += 1;
-                        cursor_end = round + pack_bits;
-                        expected_cached = match pack_bits {
-                            4 => &[9, 7, 5],
-                            3 => &[7, 5],
-                            2 => &[5],
-                            _ => &[],
-                        };
-                    }
-                    DeviceRound::Cached { mode } => {
-                        assert!(round < cursor_end);
-                        let (&want, rest) =
-                            expected_cached.split_first().ok_or_else(table_shape)?;
-                        assert_eq!(mode, want);
-                        expected_cached = rest;
+                        DeviceRound::Cached { mode } => {
+                            assert!(round < cursor_end);
+                            let (&want, rest) =
+                                expected_cached.split_first().ok_or_else(table_shape)?;
+                            assert_eq!(mode, occ_bit | want);
+                            expected_cached = rest;
+                        }
                     }
                 }
-            }
-            assert_eq!(expected_cached, []);
-            assert_eq!(cursor_end, address_bits);
-            if address_bits == 25 && can_pack4 {
-                assert_eq!(scans, 8);
+                assert!(expected_cached.is_empty());
+                assert_eq!(cursor_end, address_bits);
+                if address_bits == 25 && can_pack4 {
+                    assert_eq!(scans, 8);
+                }
             }
         }
     }

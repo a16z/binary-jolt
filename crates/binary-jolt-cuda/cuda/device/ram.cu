@@ -482,228 +482,26 @@ __device__ __forceinline__ F128 pair_weight(const F128Mul& mul, const RamPairArg
   return mul(args.eq[args.lo_offset + low], args.eq[args.hi_offset + (i >> args.lo_bits)]);
 }
 
-// Coalesced decoding rounds: output pairs stream linearly across the grid;
-// cycle chunks walk 512 (`kDecode`) or 1024 (`kDecodeBind`) cycles per step at
-// 100% warp utilization using `v_start`-cancellation before the CTA prefix scan.
-__device__ void decode_pairs(const RamPairArgs& args, const F128Mul& mul, F128 r, PairSums& sums) {
-  const RamSource& s = args.source;
-  if (s.kind != kCycle) {
-    __shared__ F128 sw[64];
-    if (threadIdx.x < 64) sw[threadIdx.x] = s.weights[threadIdx.x];
-    __syncthreads();
-    for (uint64_t i = global_thread(); i < args.pairs; i += grid_stride()) {
-      F128 x[2], y[2];
-      if (args.mode == kDecode) {
-        output_pair(s, sw, i, x, y);
-      } else {
-        F128 u[2], v[2];
-        output_pair(s, sw, 2 * i, x, y);
-        output_pair(s, sw, 2 * i + 1, u, v);
-#pragma unroll
-        for (int col = 0; col < 2; ++col) {
-          x[col] = bind(mul, x[col], y[col], r);
-          y[col] = bind(mul, u[col], v[col], r);
-        }
-      }
-      if (args.write != 0) {
-#pragma unroll
-        for (int col = 0; col < 2; ++col) {
-          args.a[col][2 * i] = x[col];
-          args.a[col][2 * i + 1] = y[col];
-        }
-      }
-      sums.add_pair(mul, pair_weight(mul, args, i), x, y);
-    }
-    return;
+__device__ __forceinline__ void decode_cycle_word(const RamSource& s, const F128Mul& mul,
+                                                  F128 w_zero, F128 pw, bool has_pw,
+                                                  uint64_t port_lo, uint64_t port_hi, uint64_t k,
+                                                  uint64_t w, bool reuse_ra, F128 prev_ra, F128& ra,
+                                                  F128& pw_term, F128& delta, F128*& pgroup) {
+  ra = reuse_ra ? prev_ra
+                : point_weight_cached(mul, s.weights, s.point_lo, s.point_bits, w & ~kStore,
+                                      w_zero);
+  pw_term = F128{0, 0};
+  delta = F128{0, 0};
+  if ((w & kStore) != 0) {
+    const F128 inc = s.extra[k];
+    delta = mul(ra, inc);
+    if (has_pw) pw_term = mul(pw, inc);
   }
-
-  __shared__ uint64_t s_ports[2];
-  const uint64_t chunks = (s.entries + kChunk - 1) / kChunk;
-  const F128 pw = args.scratch[kState + kPw];
-  const bool has_pw = (pw.lo | pw.hi) != 0;
-  const bool failed = s.ports.failed();
-  const F128 w_zero =
-      failed ? F128{0, 0} : mul(s.weights[0], s.weights[uint64_t(1) << s.point_lo]);
-  for (uint64_t c = blockIdx.x; c < chunks; c += gridDim.x) {
-    const uint64_t chunk_start = c * kChunk;
-    const uint64_t chunk_end = chunk_start + kChunk < s.entries ? chunk_start + kChunk : s.entries;
-    uint64_t port_lo = 0, port_hi = 0;
-    if (s.ports.count && !failed) {
-      if (threadIdx.x == 0) {
-        const uint64_t lo = port_lower_bound(s.ports, chunk_start, 0, s.ports.count);
-        s_ports[0] = lo;
-        s_ports[1] = port_lower_bound(s.ports, chunk_end, lo, s.ports.count);
-      }
-      __syncthreads();
-      port_lo = s_ports[0];
-      port_hi = s_ports[1];
-    }
-    auto decode_one = [&](uint64_t k, uint64_t w, F128& ra, F128& pw_term, F128& delta,
-                          F128*& pgroup) {
-      const bool is_store = (w & kStore) != 0;
-      ra = point_weight_cached(mul, s.weights, s.point_lo, s.point_bits, w & ~kStore, w_zero);
-      pw_term = F128{0, 0};
-      delta = F128{0, 0};
-      if (is_store) {
-        const F128 inc = s.extra[k];
-        delta = mul(ra, inc);
-        if (has_pw) pw_term = mul(pw, inc);
-      }
-      pgroup = nullptr;
-      if (port_lo < port_hi) {
-        pgroup = port_group_range(s.ports, k, port_lo, port_hi);
-        if (pgroup) delta = add(delta, pgroup[1]);
-      }
-    };
-    auto decode_second = [&](uint64_t k, uint64_t prev_w, uint64_t w, F128 prev_ra, F128& ra,
-                             F128& pw_term, F128& delta, F128*& pgroup) {
-      if ((prev_w & ~kStore) == (w & ~kStore)) {
-        ra = prev_ra;
-        pw_term = F128{0, 0};
-        delta = F128{0, 0};
-        if ((w & kStore) != 0) {
-          const F128 inc = s.extra[k];
-          delta = mul(ra, inc);
-          if (has_pw) pw_term = mul(pw, inc);
-        }
-        pgroup = nullptr;
-        if (port_lo < port_hi) {
-          pgroup = port_group_range(s.ports, k, port_lo, port_hi);
-          if (pgroup) delta = add(delta, pgroup[1]);
-        }
-      } else {
-        decode_one(k, w, ra, pw_term, delta, pgroup);
-      }
-    };
-    F128 running = s.chunks[c];
-    if (args.mode == kDecode) {
-      const uint64_t pair_start = chunk_start >> 1, pair_end = chunk_end >> 1;
-      for (uint64_t p_base = pair_start; p_base < pair_end; p_base += kBlockThreads) {
-        const uint64_t i = p_base + threadIdx.x;
-        const bool active = i < pair_end;
-        F128 ra0{}, ra1{}, pw0{}, pw1{}, d0{}, d1{}, pair_delta{};
-        F128 *pg0 = nullptr, *pg1 = nullptr;
-        if (active && !failed) {
-          const F128 tw = s.words[i];
-          decode_one(2 * i, tw.lo, ra0, pw0, d0, pg0);
-          decode_second(2 * i + 1, tw.lo, tw.hi, ra0, ra1, pw1, d1, pg1);
-          pair_delta = add(d0, d1);
-        }
-        F128 step_total;
-        const F128 before = block_exclusive_total(pair_delta, step_total);
-        const F128 v_start = add(running, before);
-        running = add(running, step_total);
-        if (active) {
-          const F128 val0 = add(v_start, pw0);
-          const F128 val1 = add(v_start, add(d0, pw1));
-          if (pg0) {
-            pg0[3] = val0;
-            pg0[4] = val1;
-          }
-          if (pg1) {
-            pg1[3] = val0;
-            pg1[4] = val1;
-          }
-          if (args.write != 0) {
-            args.a[0][2 * i] = ra0;
-            args.a[0][2 * i + 1] = ra1;
-            args.a[1][2 * i] = val0;
-            args.a[1][2 * i + 1] = val1;
-          }
-          const F128 x[2] = {ra0, val0};
-          const F128 y[2] = {ra1, val1};
-          sums.add_pair(mul, pair_weight(mul, args, i), x, y);
-        }
-      }
-    } else {
-      const uint64_t quad_start = chunk_start >> 2, quad_end = chunk_end >> 2;
-      for (uint64_t q_base = quad_start; q_base < quad_end; q_base += kBlockThreads) {
-        const uint64_t i = q_base + threadIdx.x;
-        const bool active = i < quad_end;
-        F128 x_ra{}, y_ra{}, x_val_rel{}, y_val_rel{}, quad_delta{};
-        if (active && !failed) {
-          const F128 tw0 = s.words[2 * i], tw1 = s.words[2 * i + 1];
-          F128 ra0, ra1, pw0, pw1, d0, d1;
-          F128 *pg0, *pg1;
-          decode_one(4 * i, tw0.lo, ra0, pw0, d0, pg0);
-          decode_second(4 * i + 1, tw0.lo, tw0.hi, ra0, ra1, pw1, d1, pg1);
-          x_ra = (tw0.lo & ~kStore) == (tw0.hi & ~kStore) ? ra0 : bind(mul, ra0, ra1, r);
-          const F128 d0_pw = add(d0, add(pw0, pw1));
-          x_val_rel = (d0_pw.lo | d0_pw.hi) != 0 ? add(pw0, mul(r, d0_pw)) : pw0;
-          const F128 d01 = add(d0, d1);
-
-          F128 ra2, ra3, pw2, pw3, d2, d3;
-          decode_one(4 * i + 2, tw1.lo, ra2, pw2, d2, pg0);
-          decode_second(4 * i + 3, tw1.lo, tw1.hi, ra2, ra3, pw3, d3, pg1);
-          y_ra = (tw1.lo & ~kStore) == (tw1.hi & ~kStore) ? ra2 : bind(mul, ra2, ra3, r);
-          const F128 d2_pw = add(d2, add(pw2, pw3));
-          const F128 y_local = (d2_pw.lo | d2_pw.hi) != 0 ? add(pw2, mul(r, d2_pw)) : pw2;
-          y_val_rel = add(d01, y_local);
-          quad_delta = add(d01, add(d2, d3));
-        }
-        F128 step_total;
-        const F128 before = block_exclusive_total(quad_delta, step_total);
-        const F128 v_start = add(running, before);
-        running = add(running, step_total);
-        if (active) {
-          const F128 x[2] = {x_ra, add(v_start, x_val_rel)};
-          const F128 y[2] = {y_ra, add(v_start, y_val_rel)};
-          if (args.write != 0) {
-            args.a[0][2 * i] = x[0];
-            args.a[0][2 * i + 1] = y[0];
-            args.a[1][2 * i] = x[1];
-            args.a[1][2 * i + 1] = y[1];
-          }
-          sums.add_pair(mul, pair_weight(mul, args, i), x, y);
-        }
-      }
-    }
+  pgroup = nullptr;
+  if (port_lo < port_hi) {
+    pgroup = port_group_range(s.ports, k, port_lo, port_hi);
+    if (pgroup) delta = add(delta, pgroup[1]);
   }
-}
-
-__device__ void pair_terms(const RamPairArgs& args, const F128Mul& mul, F128 r, F128 (&v)[3]) {
-  PairSums sums;
-  if (args.mode == kFused) {
-    if (args.pairs >= 32 && (args.pairs & 31) == 0) {
-      const unsigned lane = threadIdx.x & 31;
-      const uint64_t warp_id = (uint64_t(blockIdx.x) * blockDim.x + threadIdx.x) >> 5;
-      const uint64_t total_warps = (uint64_t(gridDim.x) * blockDim.x) >> 5;
-      const uint64_t pair_offset = ((lane & 1) ? 16u : 0u) + (lane >> 1);
-      for (uint64_t pair_base = warp_id * 32; pair_base < args.pairs;
-           pair_base += total_warps * 32) {
-        const uint64_t elem_base = 4 * pair_base;
-        const uint64_t out_base = 2 * pair_base;
-        F128 x[2], y[2];
-#pragma unroll
-        for (int col = 0; col < 2; ++col) {
-          const F128 b0 = bind_half_32(mul, args.a[col], elem_base, r, lane);
-          const F128 b1 = bind_half_32(mul, args.a[col], elem_base + 64, r, lane);
-          args.b[col][out_base + lane] = b0;
-          args.b[col][out_base + 32 + lane] = b1;
-          pair_32(b0, b1, lane, x[col], y[col]);
-        }
-        sums.add_pair(mul, pair_weight(mul, args, pair_base + pair_offset), x, y);
-      }
-    } else {
-      for (uint64_t i = global_thread(); i < args.pairs; i += grid_stride()) {
-        F128 x[2], y[2];
-#pragma unroll
-        for (int col = 0; col < 2; ++col) {
-          const F128* from = args.a[col] + 4 * i;
-          x[col] = bind(mul, from[0], from[1], r);
-          y[col] = bind(mul, from[2], from[3], r);
-          args.b[col][2 * i] = x[col];
-          args.b[col][2 * i + 1] = y[col];
-        }
-        sums.add_pair(mul, pair_weight(mul, args, i), x, y);
-      }
-    }
-  } else {
-    decode_pairs(args, mul, r, sums);
-  }
-  v[0] = sums.zero.reduce();
-  v[1] = sums.lead.reduce();
-  v[2] = sums.one.reduce();
 }
 
 __device__ void pair_wire(const F128Mul& mul, const F128 (&v)[3], F128 s, F128 tau, F128* out) {
@@ -832,23 +630,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       port_lo = s_ports[0];
       port_hi = s_ports[1];
     }
-    auto decode_one = [&](uint64_t k, uint64_t w, F128& ra, F128& pw_term, F128& delta,
-                          F128*& pgroup) {
-      const bool is_store = (w & kStore) != 0;
-      ra = point_weight_cached(mul, s.weights, s.point_lo, s.point_bits, w & ~kStore, w_zero);
-      pw_term = F128{0, 0};
-      delta = F128{0, 0};
-      if (is_store) {
-        const F128 inc = s.extra[k];
-        delta = mul(ra, inc);
-        if (has_pw) pw_term = mul(pw, inc);
-      }
-      pgroup = nullptr;
-      if (port_lo < port_hi) {
-        pgroup = port_group_range(s.ports, k, port_lo, port_hi);
-        if (pgroup) delta = add(delta, pgroup[1]);
-      }
-    };
     F128 running = s.chunks[c];
     const uint64_t pair_start = chunk_start >> 1, pair_end = chunk_end >> 1;
     for (uint64_t p_base = pair_start; p_base < pair_end; p_base += kBlockThreads) {
@@ -863,21 +644,10 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
           ra0 = ra1 = w_zero;
           idle_pair = true;
         } else {
-          decode_one(2 * i, tw.lo, ra0, pw0, d0, pg0);
-          if ((tw.lo & ~kStore) == (tw.hi & ~kStore)) {
-            ra1 = ra0;
-            if ((tw.hi & kStore) != 0) {
-              const F128 inc = s.extra[2 * i + 1];
-              d1 = mul(ra1, inc);
-              if (has_pw) pw1 = mul(pw, inc);
-            }
-            if (port_lo < port_hi) {
-              pg1 = port_group_range(s.ports, 2 * i + 1, port_lo, port_hi);
-              if (pg1) d1 = add(d1, pg1[1]);
-            }
-          } else {
-            decode_one(2 * i + 1, tw.hi, ra1, pw1, d1, pg1);
-          }
+          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 2 * i, tw.lo, false,
+                            F128{0, 0}, ra0, pw0, d0, pg0);
+          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 2 * i + 1, tw.hi,
+                            (tw.lo & ~kStore) == (tw.hi & ~kStore), ra0, ra1, pw1, d1, pg1);
           pair_delta = add(d0, d1);
           idle_pair = (tw.lo | tw.hi) == 0 && !pg0 && !pg1;
         }
@@ -951,38 +721,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       port_lo = s_ports[0];
       port_hi = s_ports[1];
     }
-    auto decode_one = [&](uint64_t k, uint64_t w, F128& ra, F128& pw_term, F128& delta) {
-      const bool is_store = (w & kStore) != 0;
-      ra = point_weight_cached(mul, s.weights, s.point_lo, s.point_bits, w & ~kStore, w_zero);
-      pw_term = F128{0, 0};
-      delta = F128{0, 0};
-      if (is_store) {
-        const F128 inc = s.extra[k];
-        delta = mul(ra, inc);
-        if (has_pw) pw_term = mul(pw, inc);
-      }
-      if (port_lo < port_hi) {
-        if (F128* pg = port_group_range(s.ports, k, port_lo, port_hi)) delta = add(delta, pg[1]);
-      }
-    };
-    auto decode_second = [&](uint64_t k, uint64_t prev_w, uint64_t w, F128 prev_ra, F128& ra,
-                             F128& pw_term, F128& delta) {
-      if ((prev_w & ~kStore) == (w & ~kStore)) {
-        ra = prev_ra;
-        pw_term = F128{0, 0};
-        delta = F128{0, 0};
-        if ((w & kStore) != 0) {
-          const F128 inc = s.extra[k];
-          delta = mul(ra, inc);
-          if (has_pw) pw_term = mul(pw, inc);
-        }
-        if (port_lo < port_hi) {
-          if (F128* pg = port_group_range(s.ports, k, port_lo, port_hi)) delta = add(delta, pg[1]);
-        }
-      } else {
-        decode_one(k, w, ra, pw_term, delta);
-      }
-    };
     F128 running = s.chunks[c];
     const uint64_t quad_start = chunk_start >> 2, quad_end = chunk_end >> 2;
     for (uint64_t q_base = quad_start; q_base < quad_end; q_base += kBlockThreads) {
@@ -996,17 +734,21 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
           x_ra = y_ra = w_zero;
           idle_quad = true;
         } else {
-          F128 ra0, ra1, pw0, pw1, d0, d1;
-          decode_one(4 * i, tw0.lo, ra0, pw0, d0);
-          decode_second(4 * i + 1, tw0.lo, tw0.hi, ra0, ra1, pw1, d1);
+          F128 ra0, ra1, pw0, pw1, d0, d1, *pg_unused;
+          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 4 * i, tw0.lo, false,
+                            F128{0, 0}, ra0, pw0, d0, pg_unused);
+          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 4 * i + 1, tw0.hi,
+                            (tw0.lo & ~kStore) == (tw0.hi & ~kStore), ra0, ra1, pw1, d1, pg_unused);
           x_ra = (tw0.lo & ~kStore) == (tw0.hi & ~kStore) ? ra0 : bind(mul, ra0, ra1, r);
           const F128 d0_pw = add(d0, add(pw0, pw1));
           x_val_rel = (d0_pw.lo | d0_pw.hi) != 0 ? add(pw0, mul(r, d0_pw)) : pw0;
           const F128 d01 = add(d0, d1);
 
           F128 ra2, ra3, pw2, pw3, d2, d3;
-          decode_one(4 * i + 2, tw1.lo, ra2, pw2, d2);
-          decode_second(4 * i + 3, tw1.lo, tw1.hi, ra2, ra3, pw3, d3);
+          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 4 * i + 2, tw1.lo, false,
+                            F128{0, 0}, ra2, pw2, d2, pg_unused);
+          decode_cycle_word(s, mul, w_zero, pw, has_pw, port_lo, port_hi, 4 * i + 3, tw1.hi,
+                            (tw1.lo & ~kStore) == (tw1.hi & ~kStore), ra2, ra3, pw3, d3, pg_unused);
           y_ra = (tw1.lo & ~kStore) == (tw1.hi & ~kStore) ? ra2 : bind(mul, ra2, ra3, r);
           const F128 d2_pw = add(d2, add(pw2, pw3));
           const F128 y_local = (d2_pw.lo | d2_pw.hi) != 0 ? add(pw2, mul(r, d2_pw)) : pw2;
@@ -1773,73 +1515,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   value_finish(args, mul, alpha, beta, sums);
 }
 
-// Cooperative value round helper used by `ram/providers.cuh`.
-__device__ void value_terms(const RamValueArgs& args, const F128Mul& mul, F128 r, F128 alpha,
-                            F128 beta, F128 (&sums)[5]) {
-  const ValueConsts vc = make_value_consts(args, mul, alpha, beta);
-  const bool write = args.mode == kFused || args.write != 0;
-  const F128 w_zero = mul(args.weights[0], args.weights[uint64_t(1) << args.point_lo]);
-  for (uint64_t i = global_thread(); i < args.pairs; i += grid_stride()) {
-    F128 zero[3], one[3];
-    if (args.mode == kDecode) {
-      const F128 pair = args.trace[i];
-      const uint64_t x_word = pair.lo, y_word = pair.hi;
-      const bool xs = (x_word & kStore) != 0, ys = (y_word & kStore) != 0;
-      const uint64_t a0 = x_word & ~kStore, a1 = y_word & ~kStore;
-      if (!write && !xs && !ys) {
-        if (((a0 | a1) >> args.point_bits) != 0) __trap();
-        continue;
-      }
-      zero[0] = point_weight_cached(mul, args.weights, args.point_lo, args.point_bits, a0, w_zero);
-      one[0] = a0 == a1
-                   ? zero[0]
-                   : point_weight_cached(mul, args.weights, args.point_lo, args.point_bits, a1,
-                                         w_zero);
-      zero[1] = F128{xs ? 1u : 0u, 0};
-      one[1] = F128{ys ? 1u : 0u, 0};
-      zero[2] = args.inc[2 * i];
-      one[2] = args.inc[2 * i + 1];
-      if (write) {
-#pragma unroll
-        for (int c = 0; c < 3; ++c) {
-          args.a[c][2 * i] = zero[c];
-          args.a[c][2 * i + 1] = one[c];
-        }
-      }
-      if (!xs && !ys) continue;
-    } else if (args.mode == kDecodeBind) {
-      const F128 p0 = args.trace[2 * i], p1 = args.trace[2 * i + 1];
-      zero[0] = bind_ra_pair(args, mul, p0.lo, p0.hi, r, w_zero);
-      one[0] = bind_ra_pair(args, mul, p1.lo, p1.hi, r, w_zero);
-      zero[1] = bind_store_pair(p0.lo, p0.hi, r);
-      one[1] = bind_store_pair(p1.lo, p1.hi, r);
-      zero[2] = bind(mul, args.inc[4 * i], args.inc[4 * i + 1], r);
-      one[2] = bind(mul, args.inc[4 * i + 2], args.inc[4 * i + 3], r);
-      if (write) {
-#pragma unroll
-        for (int c = 0; c < 3; ++c) {
-          args.a[c][2 * i] = zero[c];
-          args.a[c][2 * i + 1] = one[c];
-        }
-      }
-      if ((zero[1].lo | zero[1].hi | one[1].lo | one[1].hi) == 0) continue;
-    } else {
-#pragma unroll
-      for (int c = 0; c < 3; ++c) {
-        const F128* from = args.a[c] + 4 * i;
-        zero[c] = bind(mul, from[0], from[1], r);
-        one[c] = bind(mul, from[2], from[3], r);
-        args.b[c][2 * i] = zero[c];
-        args.b[c][2 * i + 1] = one[c];
-      }
-      if ((zero[1].lo | zero[1].hi | one[1].lo | one[1].hi) == 0) continue;
-    }
-    F128 su[3];
-    quadratic(mul, zero[1], one[1], zero[2], one[2], su);
-    value_quartic_su(args, vc, mul, i, zero[0], one[0], su, sums);
-  }
-}
-
 unsigned chunk_grid(uint64_t entries) {
   const uint64_t chunks = (entries + kChunk - 1) / kChunk;
   return unsigned(chunks == 0 ? 1 : (chunks < kMaxBlocks ? chunks : kMaxBlocks));
@@ -1851,8 +1526,6 @@ unsigned chunk_grid(uint64_t entries) {
 #include "ram/prefix.cuh"
 #include "ram/weights.cuh"
 #include "ram/rounds.cuh"
-#include "ram/joint.cuh"
-#include "ram/providers.cuh"
 
 }  // namespace bjg
 
@@ -1953,9 +1626,14 @@ __device__ void port_address_wire(const F128Mul& mul, F128* m, F128 prefix, F128
   wire::stage(out, message, 3);
 }
 
+// Mode encoding: bit 3 = occupied (degree 3 + port writes), low 3 bits `sub`:
+//   0..3: 1/2/3/4-bit scan (3/9/27/81 moments + 4 port-write slots if occupied)
+//   4..6: cached contraction from 9 / 27 / 81 moments (+ 4 port-write slots if occupied).
 __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul mul) {
+  const bool occupied = (args.mode & 8u) != 0;
+  const unsigned sub = args.mode & 7u;
   if (args.status->lo) {
-    if (threadIdx.x < (args.mode >= 3 ? 4u : 3u)) args.out[threadIdx.x] = {};
+    if (threadIdx.x < (occupied ? 4u : 3u)) args.out[threadIdx.x] = {};
     return;
   }
   __shared__ F128 warp_sums[kWarps][32];
@@ -1965,36 +1643,29 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
   const unsigned slot = tid & 31;
   const unsigned warp = tid >> 5;
   const unsigned nwarps = blockDim.x >> 5;
-  const unsigned width = args.mode == 8 ? 85
-                       : args.mode == 6 ? 31
-                       : args.mode == 4 ? 13
-                       : args.mode == 3 ? 7
-                       : (args.mode == 5 || args.mode == 7 || args.mode == 9) ? 4
-                       : args.mode == 1 ? 8
-                       : args.mode == 0 ? 2 : 0;
+  const unsigned base_slots = sub == 3 ? 81u : sub == 2 ? 27u : sub == 1 ? 9u : sub == 0 ? 3u : 0u;
+  const unsigned width = base_slots + (occupied ? 4u : 0u);
   if (width != 0) {
     if (args.grid == 0) {
-      if (tid < width) s_moments[tid] = {};
+      for (unsigned s = tid; s < width; s += blockDim.x) s_moments[s] = {};
       __syncthreads();
-    } else if (args.mode == 8) {
-      // Stride-96 partials from 4-bit packed scan (81 moments + 4 port-write moments).
-      for (unsigned base = 0; base < 85; base += 32) {
+    } else if (sub == 3) {
+      for (unsigned base = 0; base < width; base += 32) {
         const unsigned s = base + slot;
         F128 sum = {};
-        if (s < 85) {
+        if (s < width) {
           for (unsigned i = warp; i < args.grid; i += nwarps)
             sum = add(sum, args.partials[96 * uint64_t(i) + s]);
         }
         warp_sums[warp][slot] = sum;
         __syncthreads();
-        if (tid < 32 && base + tid < 85) {
+        if (tid < 32 && base + tid < width) {
           F128 total = {};
           for (unsigned w = 0; w < nwarps; ++w) total = add(total, warp_sums[w][tid]);
           s_moments[base + tid] = total;
         }
         __syncthreads();
       }
-      if (tid < 81) args.state[1 + tid] = s_moments[tid];
     } else {
       F128 sum = {};
       if (slot < width) {
@@ -2009,12 +1680,10 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
         s_moments[tid] = total;
       }
       __syncthreads();
-      if (args.mode == 6 && tid < 27) args.state[1 + tid] = s_moments[tid];
-      if (args.mode == 4 && tid < 9) args.state[1 + tid] = s_moments[tid];
-      if (args.mode == 1 && tid < 8) args.state[tid] = s_moments[tid];
     }
+    if (sub >= 1 && sub <= 3 && tid < base_slots) args.state[1 + tid] = s_moments[tid];
   }
-  if (args.mode == 9) {
+  if (sub == 6) {
     const F128 r = *args.previous;
     const F128 sq = mul(r, r);
     if (tid < 27) s_contract[tid] = wire::contract_trit(args.state + 1, 3 * tid, r, sq, mul);
@@ -2022,78 +1691,58 @@ __global__ void ram_address_message_kernel(RamAddressMessageArgs args, F128Mul m
     if (tid < 27) args.state[1 + tid] = s_contract[tid];
   }
   if (tid != 0) return;
+
+  F128 m[7] = {};
+  if (sub == 0) {
+    for (unsigned i = 0; i < 3; ++i) m[i] = s_moments[i];
+  } else if (sub == 1) {
+    wire::first_port_bit(s_moments, m);
+  } else if (sub == 2) {
+    wire::first_port_bit_3(s_moments, m);
+  } else if (sub == 3) {
+    wire::first_port_bit_4(s_moments, m);
+  } else if (sub == 6) {
+    wire::first_port_bit_3(s_contract, m);
+  } else if (sub == 5) {
+    wire::contract_port_bit_3(args.state + 1, *args.previous, mul, s_contract);
+    for (unsigned i = 0; i < 9; ++i) args.state[1 + i] = s_contract[i];
+    wire::first_port_bit(s_contract, m);
+  } else {
+    wire::second_port_bit(args.state + 1, *args.previous, mul, m);
+  }
+
   const F128 coefficient = *args.coefficient;
-  if (args.mode >= 3) {
+  if (occupied) {
+    for (unsigned i = 0; i < 4; ++i) m[3 + i] = s_moments[base_slots + i];
     F128 prefix{1, 0};
     if (args.q && args.round != 0) {
       const F128 factor = add(F128{1, 0}, add(args.q[args.round - 1], *args.previous));
       prefix = mul(args.state[0], factor);
     }
     args.state[0] = prefix;
-    F128 port_moments[7];
-    if (args.mode == 3) {
-      for (unsigned i = 0; i < 7; ++i) port_moments[i] = s_moments[i];
-    } else if (args.mode == 4) {
-      wire::first_port_bit(s_moments, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[9 + i];
-    } else if (args.mode == 6) {
-      wire::first_port_bit_3(s_moments, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[27 + i];
-    } else if (args.mode == 8) {
-      wire::first_port_bit_4(s_moments, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[81 + i];
-    } else if (args.mode == 9) {
-      wire::first_port_bit_3(s_contract, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[i];
-    } else if (args.mode == 7) {
-      wire::contract_port_bit_3(args.state + 1, *args.previous, mul, s_contract);
-      for (unsigned i = 0; i < 9; ++i) args.state[1 + i] = s_contract[i];
-      wire::first_port_bit(s_contract, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[i];
-    } else {
-      wire::second_port_bit(args.state + 1, *args.previous, mul, port_moments);
-      for (unsigned i = 0; i < 4; ++i) port_moments[3 + i] = s_moments[i];
-    }
     F128 message[4];
-    port_address_wire(mul, port_moments, prefix, message);
+    port_address_wire(mul, m, prefix, message);
     for (unsigned i = 0; i < 4; ++i) args.out[i] = mul(coefficient, message[i]);
     return;
   }
-  F128 claim = mul(coefficient, F128{args.initial_claim[0], args.initial_claim[1]});
-  if (args.previous != nullptr) {
-    const F128 r = *args.previous;
-    claim = wire::bind(mul, args.state + 8, 2, r);
-  }
-  F128 low = s_moments[0], cross = s_moments[1];
-  if (args.mode == 1) {
-    low = add(s_moments[0], s_moments[2]);
-    cross = add(s_moments[3], s_moments[4]);
-  } else if (args.mode == 2) {
-    const F128 r = *args.previous;
-    const F128 sq = mul(r, r);
-    const F128* m = args.state;
-    low = add(m[0], add(mul(r, m[3]), mul(sq, add(add(m[0], m[1]), m[3]))));
-    cross = add(m[5], add(mul(r, m[7]), mul(sq, add(add(m[5], m[6]), m[7]))));
-  }
-  low = mul(coefficient, low);
-  cross = mul(coefficient, cross);
-  const F128 leading = add(claim, cross);
-  args.out[0] = args.state[8] = low;
-  args.out[1] = args.state[9] = leading;
-  args.out[2] = args.state[10] = cross;
+
+  const F128 claim = args.previous != nullptr
+                         ? wire::bind(mul, args.state + 82, 2, *args.previous)
+                         : mul(coefficient, F128{args.initial_claim[0], args.initial_claim[1]});
+  const F128 low = mul(coefficient, m[0]);
+  const F128 cross = mul(coefficient, m[1]);
+  args.out[0] = args.state[82] = low;
+  args.out[1] = args.state[83] = add(claim, cross);
+  args.out[2] = args.state[84] = cross;
 }
 
 }  // namespace bjg
 
 extern "C" int bjg_ram_address_message(const RamAddressMessageArgs* args, void* stream) {
-  const unsigned threads =
-      (args->mode == 2 ||
-       ((args->mode == 5 || args->mode == 7 || args->mode == 9) && args->grid == 0))
-          ? 32
-          : kBlockThreads;
+  const unsigned threads = ((args->mode & 7u) >= 4u && args->grid == 0) ? 32 : kBlockThreads;
   ram_address_message_kernel<<<1, threads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return cudaGetLastError();
 }
 
-#include "ram/resident.cuh"
+#include "../ram/scan.cuh"
 #include "ram/address.cuh"

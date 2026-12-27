@@ -9,8 +9,7 @@ use jolt_field::F128;
 
 pub(crate) use super::allocation::PROTECTED_RANGES as MAX_RANGES;
 use super::allocation::{
-    equality_entries, RadixSort, RamAllocationPlan, RamArgs, RamPortArgs, RamPortCounts,
-    CHECKPOINT_BINDS,
+    equality_entries, RamAllocationPlan, RamArgs, RamPortArgs, RamPortCounts, CHECKPOINT_BINDS,
 };
 use super::batch::Projection;
 use super::ports::{AddressPorts, RawHistory};
@@ -23,7 +22,9 @@ use crate::device::{DeviceTable, ExpandedTrace, ProofContext, Shape, TableId};
 use crate::CudaError;
 
 pub(super) const PARTIAL_STRIDE: usize = 32;
-const MESSAGE_FIELDS: usize = 1 + 81;
+// Slot 0 holds q_prefix, slots 1..82 hold up to 81 packed moments, and slots
+// 82..85 hold the degree-2 claim state when ports are absent.
+const MESSAGE_FIELDS: usize = 1 + 81 + 3;
 const TABLES: usize = 13;
 
 enum DeviceRound {
@@ -33,30 +34,23 @@ enum DeviceRound {
         bit: usize,
         pack_bits: usize,
         recent: usize,
+        mode: u32,
     },
     Cached {
         mode: u32,
     },
 }
 
-/// Number of address bits packed into one occupied scan when `rem` bits remain in the phase.
-fn occupied_step_width(rem: usize, fast: bool, can_pack4: bool) -> usize {
-    if fast {
-        if rem == 4 && can_pack4 {
-            4
-        } else if rem >= 7 || matches!(rem, 3 | 5 | 6) {
-            3
-        } else if rem >= 2 {
-            2
-        } else {
-            1
-        }
+/// Number of address bits packed into one scan when `rem` bits remain in the phase.
+fn step_width(rem: usize, can_pack4: bool) -> usize {
+    if rem == 4 && can_pack4 {
+        4
+    } else if rem >= 7 || matches!(rem, 3 | 5 | 6) {
+        3
+    } else if rem >= 2 {
+        2
     } else {
-        match rem {
-            3 | 5 | 6 => 3,
-            2 | 4 | 7.. => 2,
-            _ => 1,
-        }
+        1
     }
 }
 
@@ -65,37 +59,8 @@ fn device_round(
     address_bits: usize,
     log_t: usize,
     occupied: bool,
-    fast: bool,
     can_pack4: bool,
 ) -> Option<DeviceRound> {
-    if !occupied {
-        return match RamRound::of(round, address_bits, log_t)? {
-            RamRound::Address {
-                phase_start,
-                phase_width,
-                bit,
-                packed,
-            } => {
-                let recent = if matches!(
-                    RamRound::of(round.wrapping_sub(1), address_bits, log_t),
-                    Some(RamRound::CachedAddress)
-                ) {
-                    2
-                } else {
-                    usize::from(bit != 0)
-                };
-                Some(DeviceRound::Scan {
-                    phase_start,
-                    phase_width,
-                    bit,
-                    pack_bits: 1 + usize::from(packed),
-                    recent,
-                })
-            }
-            RamRound::CachedAddress => Some(DeviceRound::Cached { mode: 2 }),
-            RamRound::Materialise | RamRound::Cycle => None,
-        };
-    }
     let RamRound::Address {
         phase_start,
         phase_width,
@@ -105,9 +70,10 @@ fn device_round(
     else {
         return None;
     };
+    let occ_bit = if occupied { 8u32 } else { 0u32 };
     let (mut cursor, mut prev_width) = (0, 0);
     while cursor < phase_width {
-        let width = occupied_step_width(phase_width - cursor, fast, can_pack4);
+        let width = step_width(phase_width - cursor, can_pack4);
         if bit < cursor + width {
             return Some(if bit == cursor {
                 DeviceRound::Scan {
@@ -116,15 +82,18 @@ fn device_round(
                     bit,
                     pack_bits: width,
                     recent: prev_width,
+                    mode: occ_bit | (width - 1) as u32,
                 }
             } else {
                 let offset = bit - cursor;
-                let mode = match (width, offset) {
-                    (4, 1) => 9,
-                    (4, 2) | (3, 1) => 7,
-                    _ => 5,
+                let sub = match (width, offset) {
+                    (4, 1) => 6,
+                    (4, 2) | (3, 1) => 5,
+                    _ => 4,
                 };
-                DeviceRound::Cached { mode }
+                DeviceRound::Cached {
+                    mode: occ_bit | sub,
+                }
             });
         }
         prev_width = width;
@@ -494,13 +463,9 @@ impl FoldedAddress<'_> {
         let address_bits = self.plan.address_bits();
         let log_t = self.tables.trace.log_t();
         let occupied = self.tables.ports.is_some();
-        let fast = occupied
-            && address_bits <= 30
-            && self.native.is_none()
-            && self.tables.compact_weights.is_some();
-        let can_pack4 = fast && self.plan.blocks() >= 3;
+        let can_pack4 = self.plan.blocks() >= 3;
         let degree = if occupied { 3 } else { 2 };
-        let kind = device_round(round, address_bits, log_t, occupied, fast, can_pack4)
+        let kind = device_round(round, address_bits, log_t, occupied, can_pack4)
             .ok_or(Failure::TableShape)?;
         if address_draws.len() != address_bits
             || address_draws.first().copied() != Some(1)
@@ -534,7 +499,7 @@ impl FoldedAddress<'_> {
             ],
             status,
             grid: self.plan.blocks().min(MAX_BLOCKS) as u32,
-            mode: 2,
+            mode: 0,
             q: ptr::null(),
             round: round as u32,
             pad: 0,
@@ -546,20 +511,13 @@ impl FoldedAddress<'_> {
                 bit,
                 pack_bits,
                 recent,
+                mode,
             } => {
-                message.mode = match (occupied, pack_bits) {
-                    (false, 1) => 0,
-                    (false, 2) => 1,
-                    (true, 1) => 3,
-                    (true, 2) => 4,
-                    (true, 3) => 6,
-                    (true, 4) => 8,
-                    _ => return Err(Failure::TableShape),
-                };
+                message.mode = mode;
                 if pack_bits == 4 {
                     message.grid = (32 * message.grid) / 96;
                 }
-                let scan = self.scan_step(
+                let address_scan = self.address_scan(
                     step,
                     draws,
                     phase_start,
@@ -569,38 +527,10 @@ impl FoldedAddress<'_> {
                     recent,
                     status,
                 )?;
-                message.q = ptr::without_provenance(scan.args.ports.q as usize);
-                let status = if fast {
-                    let (buf_w0, buf_w1, buf_inc, cap_w0, cap_w1, cap_inc) =
-                        if let Some([w0, w1, inc]) = self.tables.phase_scratch {
-                            (
-                                step.input(w0)?.cast_mut(),
-                                step.input(w1)?.cast_mut(),
-                                step.input(inc)?.cast_mut(),
-                                w0.len() as u64,
-                                w1.len() as u64,
-                                inc.len() as u64,
-                            )
-                        } else {
-                            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)
-                        };
-                    let fast_scan = FastScan {
-                        scan,
-                        buf_w0,
-                        buf_w1,
-                        buf_inc,
-                        cap_w0,
-                        cap_w1,
-                        cap_inc,
-                    };
-                    // SAFETY: the layout bounds the work and scratch tables and the
-                    // batch lends the leased source tables and bound draws.
-                    unsafe { fast_scan.enqueue(stream) }
-                } else {
-                    // SAFETY: the layout bounds these work tables and the batch lends the
-                    // leased source tables and bound draws for this graph step.
-                    unsafe { scan.enqueue(stream) }
-                };
+                message.q = ptr::without_provenance(address_scan.scan.args.ports.q as usize);
+                // SAFETY: the layout bounds the work and scratch tables and the
+                // batch lends the leased source tables and bound draws.
+                let status = unsafe { address_scan.enqueue(stream) };
                 if status != SUCCESS {
                     return Ok((status, degree));
                 }
@@ -616,23 +546,42 @@ impl FoldedAddress<'_> {
                         self.plan.blocks(),
                     )?;
                     if message.grid != 0 {
-                        let direct = RamRound::with_ports(round, address_bits, log_t)
-                            .ok_or(Failure::TableShape)?;
-                        let mut scan = self.scan(step, draws, direct, status)?;
-                        scan.args.x[7] = 0;
-                        scan.args.x[9] = message.grid;
-                        scan.controls.recent = 0;
+                        let RamRound::Address {
+                            phase_start,
+                            phase_width,
+                            bit,
+                            ..
+                        } = RamRound::with_ports(round, address_bits, log_t)
+                            .ok_or(Failure::TableShape)?
+                        else {
+                            return Err(Failure::TableShape);
+                        };
+                        let mut address_scan = self.address_scan(
+                            step,
+                            draws,
+                            phase_start,
+                            phase_width,
+                            bit,
+                            0,
+                            0,
+                            status,
+                        )?;
+                        address_scan.scan.args.x[9] = message.grid;
                         // SAFETY: controls and port writers borrow the same stream-ordered leases.
-                        let status = unsafe { build_controls(&scan.controls, stream) };
+                        let status = unsafe { build_controls(&address_scan.scan.controls, stream) };
                         if status != SUCCESS {
                             return Ok((status, degree));
                         }
                         // SAFETY: cached_writes bounds the grid by the leased partials.
-                        let status = unsafe { scan_launch(&scan, ScanKernel::PortWrites, stream) };
+                        let status = unsafe {
+                            address_launch(&address_scan, AddressKernel::PortWrites, stream)
+                        };
                         if status != SUCCESS {
                             return Ok((status, degree));
                         }
                     }
+                } else {
+                    message.grid = 0;
                 }
                 // SAFETY: the preceding packed scan owns the cached sums in this workspace.
                 unsafe { emit(&message, stream) }
@@ -642,43 +591,53 @@ impl FoldedAddress<'_> {
         Ok((result, degree))
     }
 
-    fn scan<'s>(
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors the packed scan geometry and leased draws"
+    )]
+    fn address_scan<'s>(
         &'s self,
         step: &impl Slots<&'s DeviceTable<F128>>,
         draws: [*const c_void; MAX_POINT_BITS],
-        kind: RamRound,
+        phase_start: usize,
+        phase_width: usize,
+        bit: usize,
+        pack_mode: u32,
+        recent: usize,
         status: Handle,
-    ) -> Result<Scan, Failure> {
-        let RamRound::Address {
-            phase_start,
-            phase_width,
-            bit,
-            packed,
-        } = kind
-        else {
-            return Err(Failure::TableShape);
-        };
-        let address_bits = self.plan.address_bits();
-        let log_t = self.tables.trace.log_t();
-        let round = phase_start + bit;
-        let recent = if matches!(
-            RamRound::of(round.wrapping_sub(1), address_bits, log_t),
-            Some(RamRound::CachedAddress)
-        ) {
-            2
-        } else {
-            usize::from(bit != 0)
-        };
-        self.scan_step(
+    ) -> Result<AddressScan, Failure> {
+        let scan = self.scan_step(
             step,
             draws,
             phase_start,
             phase_width,
             bit,
-            u32::from(packed),
+            pack_mode,
             recent,
             status,
-        )
+        )?;
+        let (buf_w0, buf_w1, buf_inc, cap_w0, cap_w1, cap_inc) =
+            if let Some([w0, w1, inc]) = self.tables.phase_scratch {
+                (
+                    step.input(w0)?.cast_mut(),
+                    step.input(w1)?.cast_mut(),
+                    step.input(inc)?.cast_mut(),
+                    w0.len() as u64,
+                    w1.len() as u64,
+                    inc.len() as u64,
+                )
+            } else {
+                (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)
+            };
+        Ok(AddressScan {
+            scan,
+            buf_w0,
+            buf_w1,
+            buf_inc,
+            cap_w0,
+            cap_w1,
+            cap_inc,
+        })
     }
 
     #[expect(
@@ -846,7 +805,7 @@ struct Scan {
 }
 
 #[repr(C)]
-struct FastScan {
+struct AddressScan {
     scan: Scan,
     buf_w0: Handle,
     buf_w1: Handle,
@@ -857,23 +816,23 @@ struct FastScan {
 }
 
 const _: () = assert!(
-    size_of::<Scan>() == 1848 && size_of::<FastScan>() == 1896 && size_of::<MessageArgs>() == 88
+    size_of::<Scan>() == 1848 && size_of::<AddressScan>() == 1896 && size_of::<MessageArgs>() == 88
 );
 
-impl FastScan {
+impl AddressScan {
     /// # Safety
     /// All pointers must hold the declared capacities through stream completion.
     unsafe fn enqueue(self, stream: Handle) -> Status {
         // SAFETY: each descriptor references the caller's stream-ordered leases.
         unsafe {
             if self.scan.controls.round == 0 {
-                let status = fast_launch(&self, FastKernel::EntriesSort, stream);
+                let status = address_launch(&self, AddressKernel::EntriesSort, stream);
                 if status != SUCCESS {
                     return status;
                 }
             }
             if self.scan.controls.new_phase != 0 {
-                let status = fast_launch(&self, FastKernel::PreparePhase, stream);
+                let status = address_launch(&self, AddressKernel::PreparePhase, stream);
                 if status != SUCCESS {
                     return status;
                 }
@@ -882,119 +841,31 @@ impl FastScan {
             if status != SUCCESS {
                 return status;
             }
-            fast_launch(&self, FastKernel::Scan, stream)
+            address_launch(&self, AddressKernel::Scan, stream)
         }
-    }
-}
-
-impl Scan {
-    /// # Safety
-    /// All pointers must hold the declared capacities through stream completion.
-    unsafe fn enqueue(mut self, stream: Handle) -> Status {
-        // SAFETY: each descriptor references the caller's stream-ordered leases.
-        unsafe {
-            if self.controls.round == 0 {
-                let status = scan_launch(&self, ScanKernel::Entries, stream);
-                if status != SUCCESS {
-                    return status;
-                }
-            }
-            if self.controls.new_phase != 0 {
-                let status = self.prepare_phase(stream);
-                if status != SUCCESS {
-                    return status;
-                }
-            } else {
-                // Direct-record radix passes leave sorted records in `p[1]` when
-                // `passes > 0` (or `p[0]` when `passes == 0` and occupied).
-                let end = self.controls.phase + self.args.x[1];
-                let passes = RadixSort::new(self.args.x[24], end).passes();
-                self.args.x[30] = passes;
-                if !passes.is_multiple_of(2) {
-                    self.args.p.swap(1, 2);
-                }
-            }
-            let status = build_controls(&self.controls, stream);
-            if status != SUCCESS {
-                return status;
-            }
-            scan_launch(&self, ScanKernel::Scan, stream)
-        }
-    }
-
-    /// # Safety
-    /// All pointers must hold the declared capacities through stream completion.
-    unsafe fn prepare_phase(&mut self, stream: Handle) -> Status {
-        let end = self.controls.phase + self.args.x[1];
-        let passes = RadixSort::new(self.args.x[24], end).steps();
-        self.args.x[30] = passes.len() as u32;
-        for (pass, (shift, width)) in passes.enumerate() {
-            self.args.x[4] = shift;
-            self.args.x[28] = width;
-            self.args.x[29] = pass as u32;
-            for kind in [ScanKernel::Counts, ScanKernel::Prefix, ScanKernel::Scatter] {
-                // SAFETY: the scaled histogram fits the checkpoint table, and
-                // both rank banks hold all trace entries.
-                let status = unsafe { scan_launch(self, kind, stream) };
-                if status != SUCCESS {
-                    return status;
-                }
-            }
-            self.args.p.swap(1, 2);
-        }
-        for kind in [
-            ScanKernel::Blocks,
-            ScanKernel::Deltas,
-            ScanKernel::Checkpoints,
-        ] {
-            // SAFETY: the geometry bounds every phase's checkpoints and descriptors.
-            let status = unsafe { scan_launch(self, kind, stream) };
-            if status != SUCCESS {
-                return status;
-            }
-        }
-        SUCCESS
     }
 }
 
 #[derive(Clone, Copy)]
 #[repr(u32)]
-enum ScanKernel {
-    Entries = 0,
-    Counts = 1,
-    Prefix = 2,
-    Scatter = 3,
-    Blocks = 4,
-    Deltas = 5,
-    Checkpoints = 6,
-    Scan = 7,
-    PortWrites = 11,
-}
-
-#[derive(Clone, Copy)]
-#[repr(u32)]
-enum FastKernel {
+enum AddressKernel {
     EntriesSort = 0,
     PreparePhase = 1,
     Scan = 2,
+    PortWrites = 3,
 }
 
 #[cfg(feature = "cuda")]
 mod launches {
-    use super::{ControlArgs, FastKernel, FastScan, Handle, MessageArgs, Scan, ScanKernel, Status};
+    use super::{AddressKernel, AddressScan, ControlArgs, Handle, MessageArgs, Status};
     use crate::device::telemetry;
 
     mod raw {
-        use super::{ControlArgs, FastScan, Handle, MessageArgs, Scan, Status};
+        use super::{AddressScan, ControlArgs, Handle, MessageArgs, Status};
 
         extern "C" {
-            pub(super) fn bjg_ram_address_stage(
-                args: *const Scan,
-                kind: u32,
-                stream: Handle,
-            ) -> Status;
-            pub(super) fn bjg_ram_address_fast(
-                args: *const FastScan,
+            pub(super) fn bjg_ram_address(
+                args: *const AddressScan,
                 kind: u32,
                 stream: Handle,
             ) -> Status;
@@ -1015,15 +886,14 @@ mod launches {
         unsafe { raw::bjg_ram_address_controls(args, stream) }
     }
 
-    pub(super) unsafe fn scan_launch(args: &Scan, kind: ScanKernel, stream: Handle) -> Status {
+    pub(super) unsafe fn address_launch(
+        args: &AddressScan,
+        kind: AddressKernel,
+        stream: Handle,
+    ) -> Status {
+        telemetry::called("bjg_ram_address");
         // SAFETY: the caller holds the stream-ordered leases.
-        unsafe { raw::bjg_ram_address_stage(args, kind as u32, stream) }
-    }
-
-    pub(super) unsafe fn fast_launch(args: &FastScan, kind: FastKernel, stream: Handle) -> Status {
-        telemetry::called("bjg_ram_address_fast");
-        // SAFETY: the caller holds the stream-ordered leases.
-        unsafe { raw::bjg_ram_address_fast(args, kind as u32, stream) }
+        unsafe { raw::bjg_ram_address(args, kind as u32, stream) }
     }
 
     pub(super) unsafe fn emit(args: &MessageArgs, stream: Handle) -> Status {
@@ -1035,19 +905,14 @@ mod launches {
 
 #[cfg(not(feature = "cuda"))]
 mod launches {
-    use super::{ControlArgs, FastKernel, FastScan, Handle, MessageArgs, Scan, ScanKernel, Status};
+    use super::{AddressKernel, AddressScan, ControlArgs, Handle, MessageArgs, Status};
     use crate::device::ffi::ERROR_NO_DEVICE;
 
     pub(super) unsafe fn build_controls(_: &ControlArgs, _: Handle) -> Status {
         ERROR_NO_DEVICE
     }
 
-    pub(super) unsafe fn scan_launch(_: &Scan, kind: ScanKernel, _: Handle) -> Status {
-        let _ = kind as u32;
-        ERROR_NO_DEVICE
-    }
-
-    pub(super) unsafe fn fast_launch(_: &FastScan, kind: FastKernel, _: Handle) -> Status {
+    pub(super) unsafe fn address_launch(_: &AddressScan, kind: AddressKernel, _: Handle) -> Status {
         let _ = kind as u32;
         ERROR_NO_DEVICE
     }
@@ -1057,7 +922,7 @@ mod launches {
     }
 }
 
-use launches::{build_controls, emit, fast_launch, scan_launch};
+use launches::{address_launch, build_controls, emit};
 
 // keep: (c) reads and zero-delta writers can cross a radix chunk together
 #[test]
@@ -1141,32 +1006,43 @@ fn occupied_address_scan_uses_live_chunks() -> Result<(), ScheduleError> {
     Ok(())
 }
 
-// keep: (c) every radix pass must fit the checkpoint bank, including T26/R31.
+// keep: (c) every MSD sort buffer must fit the checkpoint and block banks, including T26/R31.
 #[test]
-fn radix_passes_fit_checkpoints() -> Result<(), CudaError> {
-    use super::allocation::{ADDRESS_BITS, BLOCK_ENTRIES, PHASE_BITS, PHASE_CELLS};
+fn msd_passes_fit_checkpoints() -> Result<(), CudaError> {
+    use super::allocation::{ADDRESS_BITS, BLOCK_ENTRIES, PHASE_CELLS};
     for bits in 1..=ADDRESS_BITS {
         for log in [1, 12, 13, 26, 31] {
             let plan = RamAllocationPlan::with_ports(1 << log, bits, 0, RamPortCounts::default())?;
             assert_eq!(plan.checkpoint_entries(), plan.blocks() * PHASE_CELLS);
             assert!(plan.checkpoint_entries() > plan.groups());
-            for phase in (0..bits).step_by(PHASE_BITS) {
-                let end = (phase + PHASE_BITS).min(bits) as u32;
-                let sort = RadixSort::new(bits as u32, end);
-                let mut next = end;
-                for (shift, width) in sort.steps() {
-                    assert_eq!(next, shift);
-                    assert!(width <= 10);
-                    assert!(
-                        (1 << width) * (plan.cycles().div_ceil(BLOCK_ENTRIES) + 1)
-                            <= 4 * plan.checkpoint_entries()
-                    );
-                    next += width;
-                }
-                assert_eq!(next, bits as u32);
-                if bits <= 20 {
-                    assert_eq!(sort.passes(), u32::from(end < bits as u32));
-                }
+            let chunks = plan.cycles().div_ceil(BLOCK_ENTRIES);
+            let ckpt_u32 = 4 * plan.checkpoint_entries();
+            let top_shift = if bits == 31 {
+                21
+            } else if bits > 20 {
+                20
+            } else if bits > 10 {
+                10
+            } else {
+                0
+            };
+            let top_buckets = if top_shift == 0 {
+                1
+            } else {
+                1usize << (bits - top_shift)
+            };
+            // Pass 1 histograms + counts/stores + bucket bases + optional tail bounds.
+            let pass1_u32 = 2 * (chunks + 1) + top_buckets * chunks + 3 * (top_buckets + 1);
+            assert!(pass1_u32 <= ckpt_u32);
+            if bits > 20 {
+                let p2_top = if bits == 31 { 2048 } else { top_buckets };
+                let max_m = chunks + p2_top;
+                let groups = p2_top * 1024;
+                let pass2_u32 = 1024 * max_m + groups + 2 * (groups + 1);
+                assert!(pass2_u32 <= ckpt_u32);
+                let plan_u64 =
+                    chunks + 2 * (top_buckets + 1) + if bits == 31 { 2 * (p2_top + 1) } else { 0 };
+                assert!(plan_u64 <= 3 * plan.blocks());
             }
         }
     }
