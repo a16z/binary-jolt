@@ -57,7 +57,7 @@ pub use base_packets::{
     NativeBaseBinary, NativeBaseBoundary, NativeBaseCheckpoint, NativeBaseCutCursor,
     NativeBaseExecution, NativeBasePacket, NativeBasePlan, NativeBasePreload, NativeBaseProgram,
     NativeBaseSecondWord, NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram,
-    PreparedSegmentKey,
+    PrebuiltScoutArtifact, PrebuiltScoutManifest,
 };
 use compile::{
     create_temp_dir, persist_library, CaptureAbi, CaptureBuild, Library, PrebuiltBinary,
@@ -675,12 +675,9 @@ impl TranspiledProgram {
                     }
                     let compile = started.elapsed();
                     if let Some(dest) = persist_to {
-                        if let Ok(persisted) = persist_library(&built, dest) {
-                            drop(dir);
-                            (None, persisted, compile)
-                        } else {
-                            (Some(dir), built, compile)
-                        }
+                        let persisted = persist_library(&built, dest)?;
+                        drop(dir);
+                        (None, persisted, compile)
                     } else {
                         (Some(dir), built, compile)
                     }

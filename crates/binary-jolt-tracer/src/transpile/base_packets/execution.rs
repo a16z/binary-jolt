@@ -19,7 +19,7 @@ mod inline_calls;
 use inline_calls::InlineCalls;
 mod segment;
 pub use segment::{
-    NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram, PreparedSegmentKey,
+    NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram, PrebuiltScoutArtifact,
 };
 
 #[repr(C)]
