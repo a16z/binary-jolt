@@ -278,7 +278,7 @@ stages (`M.UnreservedTailMessages`): those of `memory.read` (`m.read`), `memory.
 (`m.value`), the configured `memory.bytecode` (`m.bytecode`), `reduce.cycles` (`m.reduce`) and
 `open.columns` (`m.opening`), in order.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
-`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs:100-133` -/
 def UnreservedTailMessages.transcript
     (m : UnreservedTailMessages admitted native bitsOf view mirror) :
     OracleTranscript (unreservedTailSpec native view (plainRv64iShape mirror) bitsOf oracle) :=
@@ -323,11 +323,11 @@ round checks of its decoded rounds come first (they pass on every transcript), t
    rows, draws `γ_s` for the 17 native terms and the `Advice` term and `β`, runs the rounds from
    `β c_in` on the input `bc` with a zero `Advice` claim to `a_bc`, receives `z_bc` and checks
    `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))` over the configured variant lanes.
-4. `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/openings.rs:92-101`): it draws `θ`
+4. `reduce.cycles` (`crates/binary-jolt-verifier/src/verifier/openings.rs:100-109`): it draws `θ`
    and `β_m`, runs the rounds from `∑_m β_m claim_m` on the input `cyc`, whose folds `h_e` carry
    the `Advice` coefficient in the router fold, to `r₆`, receives the column values `C` and checks
    `v' = ∑_m β_m term_m(r₆, C)`: no member defers on this shape.
-5. `open.columns` (`openings.rs:129-142`, the path with no deferred family): it checks that no
+5. `open.columns` (`openings.rs:137-150`, the path with no deferred family): it checks that no
    family endpoint is present, which holds on this shape, draws `π` and `ρ`, and checks against
    the oracle of the packed trace rows that the partials at `ρ_7` of the packed rows at
    `r₆ ‖ rev π` are those of the columns `C` folded with `π`. The fold indexes the columns of the

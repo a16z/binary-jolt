@@ -2327,8 +2327,10 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.OuterSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
+import BinaryJoltQed.Piop.Stages.M.Bridge.SeamEval
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
+import BinaryJoltQed.Piop.Stages.M.Bridge.SparseClaims
 import BinaryJoltQed.Piop.Stages.M.Chain.Advice
 import BinaryJoltQed.Piop.Stages.M.Chain.Columns
 import BinaryJoltQed.Piop.Stages.M.Chain.Hosted
@@ -2562,6 +2564,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FrontClaims
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Halting
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.KeyLink
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.OneHotDigits
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Represented

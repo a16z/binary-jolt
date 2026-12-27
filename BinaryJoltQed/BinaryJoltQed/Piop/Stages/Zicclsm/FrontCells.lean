@@ -248,9 +248,7 @@ variable {O : OracleBundle} {ι : Type} (dataSide : O.Data → ι → MvPolynomi
 /-- **The front of the `RV64I_Zicclsm` verifier at the cells of the admitted instance**: the
 gathers of `router.slots` read the trace source by cycle and the RAM source by word and cycle
 (`Zicclsm.loadCells`, `Zicclsm.storeCells`). -/
-def outerToSlotsZicclsmCells :
-    Stage O SpartanOuterInput
-      (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) adm.occupancy.any) :=
+def outerToSlotsZicclsmCells : Stage O SpartanOuterInput (ZicclsmFrontOutput adm) :=
   outerToSlotsZicclsm dataSide adm view bitsOf (Zicclsm.loadCells adm view bitsOf)
     (Zicclsm.storeCells adm view bitsOf) deg
 
