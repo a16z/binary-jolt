@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.HostedBatch
+import BinaryJoltQed.Piop.Stages.Ports.Products
 import BinaryJoltQed.Piop.Stages.TableEval
 import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
 
@@ -29,8 +30,10 @@ capacity one has $m_P = 0$: its record-only members have no rounds and its lane 
 
 All members of a family end at one record point $g^*$, the last $m_P$ coordinates of the batch
 point, and the family sends the values of its endpoint fields there once, whichever members
-read them (`batch/carrier.rs::FamilyEnd::at`, lines 75-100; `PortEndpoint`, lines 38-46). The
-output claims are these values at $g^*$: the endpoint claims that the bits reduction opens.
+read them (`batch/carrier.rs::FamilyEnd::at`, lines 75-100; `PortEndpoint`, lines 38-46). A
+field on lane and records is read at the family's lane coordinate too, round $M - m_P$ of the
+batch point (`lanePoint`), and sends one lane-weighted value. The output claims are these
+values: the endpoint claims that the bits reduction opens.
 
 Each member's claim and polynomial depend on the drawn parameters. Each member's *gap*, its
 claim minus the sum of its polynomial over the cube, is then a polynomial in the parameters,
@@ -53,7 +56,7 @@ its gap, with the identities between them.
 * `StraddlePortModel.roundDegree`: the merged degree of a round of the group.
 * `portsDrawStage`: the draw of the port parameters.
 * `straddlePortGroup`: the hosted group of the port members, with the endpoint claims as output.
-* `StraddlePort.Endpoints.claim`: the endpoint claim of one field.
+* `StraddlePort.lanePoint`: the lane coordinate of a family at the group's point.
 -/
 
 noncomputable section
@@ -251,11 +254,11 @@ structure Endpoints (K : Type) (Field : OccupiedSlot occ → Type) where
   /-- The sent value of each endpoint field. -/
   values : (s : OccupiedSlot occ) → Field s → F128
 
-/-- **The endpoint claim of one field**: the field's committed table, read at the family's
-record point, is the sent value. The bits reduction opens these claims. -/
-def Endpoints.claim {K : Type} {Field : OccupiedSlot occ → Type} (y : Endpoints K Field)
-    (s : OccupiedSlot occ) (f : Field s) : EvalClaim (occ.dim s.1) :=
-  ⟨recordPoint y.point s.1, y.values s f⟩
+/-- **The lane coordinate of slot `s`** at the group's point `r`: round $M - m_P$, where every
+member of the family on lane and records binds its lane variable, since every member is
+tail-aligned. -/
+def lanePoint (r : Fin (occ.M + 1) → F128) (s : Bool) : Fin 1 → F128 :=
+  fun _ => r ⟨occ.M - occ.dim s, by omega⟩
 
 end StraddlePort
 
@@ -282,9 +285,13 @@ structure StraddlePortModel (occ : ZicclsmOccupancy) (counts : DrawCounts) (O : 
   Key : Type
   /-- The earlier points of an input. -/
   key : In → Key
-  /-- The table of each field on the family's records at the earlier points: an affine read of
-  the committed cells whose weights read the points. -/
-  table : Key → (s : OccupiedSlot occ) → Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128
+  /-- Whether each field is read on lane and records, else on the records only. -/
+  lane : (s : OccupiedSlot occ) → Field s → Bool
+  /-- The table of each field on the family's lane and records at the earlier points: an affine
+  read of the committed cells whose weights read the points. A field on the records only uses
+  its lane-zero row. -/
+  table : Key → (s : OccupiedSlot occ) → Field s → O.Data → Fin (2 ^ 1) →
+    Fin (2 ^ occ.dim s.1) → F128
   /-- The degree bound of each variable of each member, Rust's `MemberPlan::degrees_for`. -/
   degree : (m : Member occ) → Fin m.len → ℕ
   /-- Every degree bound is at least one. -/
@@ -305,7 +312,8 @@ structure StraddlePortModel (occ : ZicclsmOccupancy) (counts : DrawCounts) (O : 
   /-- The endpoint values of the committed tables give each member its polynomial's value at its
   point as its terminal. -/
   term_honest : ∀ x d r m,
-    term x r (fun s f => mleAt (recordPoint r s.1) (table (key x.1) s f d)) m =
+    term x r (fun s f => endpointRead (lane s f) (lanePoint r s.1) (recordPoint r s.1)
+      (table (key x.1) s f d)) m =
       MvPolynomial.eval (m.window.point r) (summand x d m)
   /-- The gap at a draw is the member's claim minus the sum of its polynomial. -/
   eval_gap : ∀ x d c m,
@@ -326,15 +334,15 @@ def MembersHold (x : WithValue In (PortsDraw occ counts)) (d : O.Data) : Prop :=
   ∀ m, P.claim x m = Hosted.cubeSum (P.summand x d m)
 
 /-- **The honest endpoint values**: each field's table at the earlier points `k`, read at its
-family's record point. -/
+family's record point and, for a field on lane and records, at the lane coordinate. -/
 def honestSent (k : P.Key) (r : Fin (occ.M + 1) → F128) (d : O.Data) :
     (s : OccupiedSlot occ) → P.Field s → F128 :=
-  fun s f => mleAt (recordPoint r s.1) (P.table k s f d)
+  fun s f => endpointRead (P.lane s f) (lanePoint r s.1) (recordPoint r s.1) (P.table k s f d)
 
 /-- **The endpoint claims hold**: every sent field value is its table at the output's earlier
-points, read at the record point. -/
+points, read at the record point and, on lane and records, at the lane coordinate. -/
 def EndpointsHold (y : Endpoints P.Key P.Field) (d : O.Data) : Prop :=
-  ∀ s f, y.values s f = mleAt (recordPoint y.point s.1) (P.table y.key s f d)
+  ∀ s f, y.values s f = P.honestSent y.key y.point d s f
 
 /-- **The degree of round `j` of the group**: the largest degree bound of a member variable bound
 in round `j`, and `1`, the degree of an idle factor, when none is. Rust's

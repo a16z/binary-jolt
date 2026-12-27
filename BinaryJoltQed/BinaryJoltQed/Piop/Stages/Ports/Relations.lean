@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Ports.Products
+import BinaryJoltQed.Piop.Stages.Ports.LaneEndpoint
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroupCert
 
 /-!
@@ -133,10 +133,12 @@ structure Shape (Field : Type) (cyc base : ℕ) where
   basePairs : List (Fin base × Field × Field)
   /-- The base's unused-pointer read, when the base pads. -/
   basePadding : Option Field
-  /-- The head paths: the chunk-zero head per lane, then the other chunks' heads. -/
-  paths : List ((Fin (2 ^ 1) → Field) × (Fin rest → Field))
-  /-- The increment forms of a store, one field per lane. -/
-  words : List (Fin (2 ^ 1) → Field)
+  /-- The head paths: the chunk-zero head, one field on lane and records, then the other chunks'
+  heads (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:198-212`). -/
+  paths : List (Field × (Fin rest → Field))
+  /-- The increment forms of a store, each one field on lane and records
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:515-534`). -/
+  words : List Field
   /-- The carry products of the bounds, at most one carry per chunk. -/
   carries : List ((k : Fin (rest + 2)) × (Fin k → Field))
 
@@ -274,6 +276,12 @@ structure Geometry (occ : ZicclsmOccupancy) (counts : DrawCounts) where
   [fieldDecEq : ∀ s, DecidableEq (Field s)]
   /-- The shape of each family. -/
   shape : (s : OccupiedSlot occ) → Shape (Field s) (counts.cycle s.1) (counts.base s.1)
+  /-- Whether each field is read on lane and records: the chunk-zero heads and the increment
+  forms, Rust's `(ColumnScope::Record, lanes)`
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:398-431`). -/
+  lane : (s : OccupiedSlot occ) → Field s → Bool
+  /-- Every relation reads each field by its scope. -/
+  reads_scoped : ∀ (s : OccupiedSlot occ) (r : Relation), (relation s (shape s) r).Scoped (lane s)
 
 attribute [instance] Geometry.fieldFintype Geometry.fieldDecEq
 
@@ -308,11 +316,13 @@ of the memory stages, which `key` takes from the input
 def model (key : In → K)
     (pub : In → (s : OccupiedSlot occ) →
       Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (table : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128) :
+    (table : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ 1) →
+      Fin (2 ^ occ.dim s.1) → F128) :
     StraddlePortModel occ counts O In where
   Field := G.Field
   Key := K
   key := key
+  lane := G.lane
   table := table
   degree m k := (G.products m).deg k
   degree_pos m k := (G.products m).one_le_deg k
@@ -326,8 +336,11 @@ def model (key : In → K)
   degree_le _ _ m k := (G.products m).degreeOf_poly_le _ _ _ _ k
   term_honest x d r m :=
     (congrArg (fun q => (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2
-      (fun f => mleAt q (table (key x.1) m.slot f d)) (m.window.point r))
-      (recordPoint_eq m r)).trans ((G.products m).value_honest _ _ _ _ _)
+      (fun f => endpointRead (G.lane m.slot f) (lanePoint r m.1.1) q (table (key x.1) m.slot f d))
+      (m.window.point r)) (recordPoint_eq m r)).trans
+      ((G.products m).value_honest _ _ _ (G.lane m.slot) _ _ _ (G.reads_scoped m.slot m.1.2)
+        fun h => funext fun k => (Member.point_lane m h r _ (by
+          simp only [Fin.val_cast, laneCube, Fin.val_castAdd]; omega)).symm)
   eval_gap _ _ c m := (G.products m).eval_gap _ _ _ c
   gap_degree _ _ m := (G.products m).totalDegree_gap_le _ _ _
 

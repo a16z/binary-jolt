@@ -80,12 +80,12 @@ def boundsDraw (g : ℕ) (x : DrawIndex occ counts) : F128 :=
 `g`. -/
 theorem cubeSum_bounds_term {Field P : Type} (s : OccupiedSlot occ)
     (tile : P → Fin (2 ^ occ.dim s.1) → F128) (p : P)
-    (tab : Field → Fin (2 ^ occ.dim s.1) → F128) (g : Fin (2 ^ occ.dim s.1)) {k : ℕ}
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128) (g : Fin (2 ^ occ.dim s.1)) {k : ℕ}
     (f : Fin k → Field) :
     Hosted.cubeSum ((drawTerm (ℓ := false) (D := DrawIndex occ counts) (fun _ => X (etaIdx s))
         (fun _ => (totalDegree_X _).le) true (.pub tile :: reads f)).poly p tab (tauIdx s)
         (boundsDraw g.val)) =
-      tile p g * (List.ofFn fun i => tab (f i) g).prod := by
+      tile p g * (List.ofFn fun i => tab (f i) 0 g).prod := by
   have hτ : (fun i => boundsDraw (occ := occ) (counts := counts) g.val (tauIdx s i)) = bits g :=
     rfl
   have hη : eval (boundsDraw (occ := occ) (counts := counts) g.val) (X (etaIdx s)) = 1 := by
@@ -113,7 +113,7 @@ theorem relation_portBounds_target {Field : Type} (s : OccupiedSlot occ)
 theorem cubeSum_eq_zero_of_gap {Field : Type} {s : OccupiedSlot occ}
     {G : Shape Field (counts.cycle s.1) (counts.base s.1)}
     {p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1)}
-    {tab : Field → Fin (2 ^ occ.dim s.1) → F128}
+    {tab : Field → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128}
     (h : (relation s G .portBounds).gap p tab (tauIdx s) = 0) (c : DrawIndex occ counts → F128) :
     Hosted.cubeSum ((relation s G .portBounds).poly p tab (tauIdx s) c) = 0 := by
   have e := congrArg (eval c) h
@@ -124,7 +124,7 @@ theorem cubeSum_eq_zero_of_gap {Field : Type} {s : OccupiedSlot occ}
 theorem cubeSum_portBounds_poly {Field : Type} (s : OccupiedSlot occ)
     (G : Shape Field (counts.cycle s.1) (counts.base s.1))
     (p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (tab : Field → Fin (2 ^ occ.dim s.1) → F128) (c : DrawIndex occ counts → F128) :
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128) (c : DrawIndex occ counts → F128) :
     Hosted.cubeSum ((relation s G .portBounds).poly p tab (tauIdx s) c) =
       (G.carries.map fun q => Hosted.cubeSum ((drawTerm (ℓ := false) (fun _ => X (etaIdx s))
         (fun _ => (totalDegree_X _).le) true (.pub Publics.tile :: reads q.2)).poly p tab
@@ -139,9 +139,9 @@ zero. -/
 theorem bounds_eq_zero_of_gap {Field : Type} (s : OccupiedSlot occ)
     (G : Shape Field (counts.cycle s.1) (counts.base s.1))
     (p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (tab : Field → Fin (2 ^ occ.dim s.1) → F128)
+    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
     (h : (relation s G .portBounds).gap p tab (tauIdx s) = 0) (g : Fin (2 ^ occ.dim s.1)) :
-    (G.carries.map fun q => p.tile g * (List.ofFn fun i => tab (q.2 i) g).prod).sum = 0 := by
+    (G.carries.map fun q => p.tile g * (List.ofFn fun i => tab (q.2 i) 0 g).prod).sum = 0 := by
   refine Eq.trans ?_ ((cubeSum_portBounds_poly s G p tab (boundsDraw g.val)).symm.trans
     (cubeSum_eq_zero_of_gap h _))
   refine congrArg List.sum (List.map_congr_left fun q _ => ?_)
