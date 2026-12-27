@@ -67,9 +67,10 @@ The model omits these Rust checks:
   (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`); the stream reader
   supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:687-690`),
   since it checked the record block when it read it;
-* after the registration binding, the bound on the proof's byte length
-  (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:616-617`), which reads the
-  proof bytes.
+* after the registration binding, the comparison of the proof's total byte length with a budget
+  derived from the checked geometry
+  (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:616-617`), since the model
+  does not carry the encoded length of the proof.
 
 `StaticEncodes` is a premise about the static table at the stage. The equivalence
 `admitChecks_committedMeta` is with the Lean model `Verifier.admitChecks`, error for error; it
