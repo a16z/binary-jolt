@@ -78,7 +78,7 @@ with the last gather's three coefficients and then `c_0` and `α` as a second li
 
 * `zicclsmSlots_check`: the mask-2 slot masks and the widths they hold.
 * `slotIdleOf_zicclsm`: the idle factor is Rust's product over the idle slots.
-* `zicclsmSlotRoutingIdentity`, `zicclsmSlotWeightMultilinear`, `zicclsmSlotFoldMultilinear`: the
+* `zicclsmSlotRouting`, `zicclsmSlotWeight_mle`, `zicclsmSlotFold_mle`: the
   three facts hold for every admitted instance.
 * `zicclsmRouterFold_of_any_eq_false`, `zicclsmSlotRouting_of_any_eq_false`: with no straddle
   family the folds and the identity are those of the configured witness with no records and the
@@ -232,12 +232,12 @@ def ZicclsmSlotFoldMultilinear : Prop :=
 /-- **The mask-2 route weight is multilinear in the slot point**: the slot map of each router is
 injective, so `W_ρ` is a sum of equality weights `eq(s, x)` at distinct slots, and its multilinear
 extension from the cube is itself. -/
-theorem zicclsmSlotWeightMultilinear : ZicclsmSlotWeightMultilinear adm :=
+theorem zicclsmSlotWeight_mle : ZicclsmSlotWeightMultilinear adm :=
   fun _ _ x ρ => mleAt_slotWeightOf (zicclsmSlotMap_injective ρ) _ x
 
 /-- **The mask-2 fold is multilinear in the slot point**: `Fold_ρ` reads each source word at an
 injective slot, so its multilinear extension from the cube is itself. -/
-theorem zicclsmSlotFoldMultilinear : ZicclsmSlotFoldMultilinear adm :=
+theorem zicclsmSlotFold_mle : ZicclsmSlotFoldMultilinear adm :=
   fun _ _ _ x ρ => mleAt_slotFoldOf (zicclsmSlotMap_injective ρ) _ x
 
 /-- The mask-2 routed witness is the routed witness of the mask-2 routes, sources and
@@ -251,7 +251,7 @@ theorem zicclsmLaneWitness_eq_routedWitnessOf (w : adm.layout.BitTable)
 /-- **The mask-2 slot-routing identity holds**: the mask-2 routed witness is the routed witness
 of the mask-2 routes, so the identity is the generic one (`slotRouting_of_routes`) at the mask-2
 slot map. The honest prover's claim of the mask-2 slot sum-check is therefore true. -/
-theorem zicclsmSlotRoutingIdentity : ZicclsmSlotRoutingIdentity adm := by
+theorem zicclsmSlotRouting : ZicclsmSlotRoutingIdentity adm := by
   intro w R ρ₁ r₁ c
   rw [zicclsmLaneWitness_eq_routedWitnessOf]
   exact slotRouting_of_routes zicclsmSourceSlot _ _ _ zicclsmSlotMap_injective ρ₁ r₁ c

@@ -36,8 +36,11 @@ Rust tests it only inside `memory.read`.
 * `routerSlotsZicclsmStage_cert`: `router.slots` at mask 2 is certified for every occupancy and
   every side family of degree at most two, with no premise.
 * `routerSlotsZicclsmStage_errBound`: its error is `36 / |F|` for every occupancy.
-* `routerSlotsZicclsmStage_of_any_eq_false`, `zicclsmSlotsNative_fold_of_any_eq_false`: with no
-  family the stage is the ordinary batch, over the configured folds with no records.
+* `routerSlotsZicclsmStage_eq_form`, `zicclsmSlotsForm_false`, `zicclsmSlotsForm_true`: the stage
+  is the form of the admitted occupancy, the ordinary batch with no family and the prefix stage
+  with one.
+* `zicclsmSlotsNative_fold_of_any_eq_false`: with no family the folds are the configured folds
+  with no records.
 * `ZicclsmSlotGathers.holds_of_sumsTo`: the value bind's true gather sum gives the gathers'
   input claim, given that the gathers' polynomial sums to it, as the gathers built from the
   field tables' cells do (`Zicclsm/Gathers.lean`).
@@ -163,9 +166,9 @@ variable (adm : ZicclsmAdmitted) (view : TableView adm.layout O)
 /-- **The mask-2 native data satisfies the route algebra**: the mask-2 slot-routing identity
 and the multilinearity of the mask-2 route weight and fold (`Zicclsm/SlotsRoute.lean`). -/
 theorem zicclsmSlotsNative_facts : (zicclsmSlotsNative adm view bitsOf).Facts where
-  routing d ρ₁ r₁ c := zicclsmSlotRoutingIdentity adm (bitsOf d) _ ρ₁ r₁ c
-  weight_mle ρ₁ c x ρ := zicclsmSlotWeightMultilinear adm ρ₁ c x ρ
-  fold_mle d r₁ x ρ := zicclsmSlotFoldMultilinear adm (bitsOf d) _ r₁ x ρ
+  routing d ρ₁ r₁ c := zicclsmSlotRouting adm (bitsOf d) _ ρ₁ r₁ c
+  weight_mle ρ₁ c x ρ := zicclsmSlotWeight_mle adm ρ₁ c x ρ
+  fold_mle d r₁ x ρ := zicclsmSlotFold_mle adm (bitsOf d) _ r₁ x ρ
 
 /-- **`router.slots` for `RV64I_Zicclsm` is certified**, for every occupancy and every side family
 of degree at most two in each slot variable, with no premise. From true outer values (and, with a
@@ -186,16 +189,30 @@ theorem routerSlotsZicclsmStage_errBound (G : ZicclsmSlotGathers O Γ)
       (36 : ℝ≥0∞) / Fintype.card F128 :=
   zicclsmSlotsForm_errBound _ _ G side degree_le
 
-/-- **With no straddle family the stage is the ordinary batch** over the mask-2 routes; the two
-have the same type once `adm.occupancy.any = false`. -/
-theorem routerSlotsZicclsmStage_of_any_eq_false (h : adm.occupancy.any = false)
-    (G : ZicclsmSlotGathers O Γ)
+/-- **The stage is `router.slots` in the form of the admitted occupancy**: the prefix stage when
+a straddle family is declared, the ordinary batch otherwise. -/
+theorem routerSlotsZicclsmStage_eq_form (G : ZicclsmSlotGathers O Γ)
     (side : SlotsPrefixInput adm.layout.logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
     (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
-    HEq (routerSlotsZicclsmStage adm view bitsOf G side degree_le)
-      (routerSlotsOrdinaryStage (zicclsmSlotsNative adm view bitsOf) side degree_le) := by
-  unfold routerSlotsZicclsmStage
-  rw [h]
+    routerSlotsZicclsmStage adm view bitsOf G side degree_le =
+      zicclsmSlotsForm adm.occupancy.any (zicclsmSlotsNative adm view bitsOf) G side degree_le :=
+  rfl
+
+/-- **With no straddle family `router.slots` is the ordinary batch** over the native data `N`,
+carrying the side family. -/
+theorem zicclsmSlotsForm_false (N : SlotsNative O logT) (G : ZicclsmSlotGathers O Γ)
+    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
+    (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
+    zicclsmSlotsForm false N G side degree_le = routerSlotsOrdinaryStage N side degree_le :=
+  rfl
+
+/-- **With a straddle family `router.slots` is the prefix stage** at the straddle gathers over the
+native data `N`, carrying the side family. -/
+theorem zicclsmSlotsForm_true (N : SlotsNative O logT) (G : ZicclsmSlotGathers O Γ)
+    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
+    (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
+    zicclsmSlotsForm true N G side degree_le =
+      prefixRouterSlotsSideStage N G.toSlotsGathers side degree_le :=
   rfl
 
 /-- **With no straddle family the mask-2 folds are the configured folds with no records**, read
