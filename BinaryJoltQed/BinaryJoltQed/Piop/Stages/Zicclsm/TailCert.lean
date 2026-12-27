@@ -263,7 +263,7 @@ theorem eval_zicclsmTail_checks (x : ZicclsmTailInput view adm.occupancy PortIn)
     (C : Fin view.traceColumns → F128)
     (trOpen : OracleTranscript (columnOpeningStage view shapeZ oracle).spec) :
     (zicclsmTail view adm hL mirror G claimsZ bitsOf H plan pubOf tableZ oracle x).eval d
-        (zicclsmTailTranscript H bitsOf adm G pubOf view hL mirror cellsOf plan oracle
+        (zicclsmTailTranscript H bitsOf adm G pubOf view hL mirror wOf κ wOf_le κ_le plan oracle
           (readPortsTranscript H adm.occupancy.hasStore bitsOf draws βR roundsR sent)
           (memoryValuePortsTranscriptAt admitted bitsOf H initialView γ βV roundsV
             ⟨rdWa, store, inc, ramRa⟩ wa)
