@@ -30,36 +30,8 @@ open Interactive Interaction OracleComp Hosted Records Verifier.Transcript
 
 variable {logBits : ℕ} (levels : ExponentSchedule logBits)
 
-/-- Each interval ends at the start of the next table. -/
-private theorem offset_succ (i : ℕ) :
-    tableOffset levels (i + 1) = tableOffset levels i + 2 ^ levels.logBits (i + 1) := by
-  simp [tableOffset, List.range_succ]
-
-/-- Later intervals start beyond all earlier ones. -/
-private theorem offset_mono : Monotone (tableOffset levels) := by
-  apply monotone_nat_of_le_succ
-  intro i
-  rw [offset_succ]
-  exact Nat.le_add_right _ _
-
-/-- Each step at least halves the table, leaving room for another copy of the last one. -/
-private theorem prefix_bound (n : ℕ) (positive : 0 < n) (live : n ≤ levels.nonterminalCount) :
-    tableOffset levels n + 2 ^ levels.logBits n ≤ 2 ^ (levels.logBits 1 + 1) := by
-  induction n with
-  | zero => omega
-  | succ i ih =>
-    rw [offset_succ]
-    by_cases first : i = 0
-    · simp [first, tableOffset, pow_succ, Nat.mul_two]
-    have smaller : levels.logBits (i + 1) + 1 ≤ levels.logBits i := by
-      have bounds := levels.nonterminal_admitted i live
-      unfold nonterminalRowLogMin at bounds
-      simp only [ExponentSchedule.logBits, chainLogBits, partialRowLog]
-      omega
-    have half := Nat.pow_le_pow_right (by decide : 0 < 2) smaller
-    rw [pow_succ, Nat.mul_two] at half
-    have prev := ih (by omega) (by omega)
-    omega
+open StageProof (tableOffset_succ tableOffset_mono tableOffset_prefix_le packTables_eq_true_iff
+  tableOffset_add_le_payloadSize tablesOf_packTables)
 
 /-- The tables fit the priced capacity and the physical commitment. -/
 theorem physical_capacity : PhysicalCapacity := by
@@ -70,66 +42,22 @@ theorem physical_capacity : PhysicalCapacity := by
   refine ⟨dimension, ?_, ?_⟩
   · unfold Planner.auxiliaryLog
     split
-    · exact le_trans (Nat.le_add_right _ _) (prefix_bound levels _ live le_rfl)
-    · rw [show levels.nonterminalCount = 1 by omega, offset_succ]
+    · exact le_trans (Nat.le_add_right _ _) (tableOffset_prefix_le levels _ live le_rfl)
+    · rw [show levels.nonterminalCount = 1 by omega, tableOffset_succ]
       simp [tableOffset]
   · rw [ExponentSchedule.payloadSize, ite_eq_right live.ne', dimension]
     exact Nat.pow_le_pow_right (by decide) (le_max_right _ _)
 
-/-- A true bit in the honest payload comes from a live interval. -/
-private theorem honest_bit (tables : levels.AuxiliaryTables) (pos : Fin levels.payloadSize) :
-    levels.packTables tables pos = true ↔
-      ∃ (level : Fin levels.nonterminalCount) (i : Fin (2 ^ levels.logBits (level.val + 1))),
-        pos.val = tableOffset levels level + i.val ∧ tables level i = true := by
-  simp only [ExponentSchedule.packTables, List.any_eq_true, List.mem_finRange, true_and,
-    Bool.and_eq_true, decide_eq_true_eq, boundedBits]
-  refine exists_congr fun level => ?_
-  constructor
-  · rintro ⟨start, bit⟩
-    split at bit
-    · rename_i bound
-      exact ⟨⟨_, bound⟩, (Nat.add_sub_of_le start).symm, bit⟩
-    · contradiction
-  · rintro ⟨i, eq, bit⟩
-    simpa [eq, i.isLt] using bit
-
-/-- The physical payload contains the whole interval of each live table. -/
-private theorem table_fits (level : Fin levels.nonterminalCount) :
-    tableOffset levels level + 2 ^ levels.logBits (level.val + 1) ≤ levels.payloadSize := by
-  rw [← offset_succ]
-  have capacity := physical_capacity levels (Nat.zero_lt_of_lt level.isLt)
-  exact (offset_mono levels level.isLt).trans (capacity.2.1.trans capacity.2.2)
-
 /-- Projection recovers every honest table. -/
 theorem payload_projects : PayloadProjects := by
   intro logBits levels tables
-  constructor
-  · funext level i
-    have bound := Nat.add_lt_add_left i.isLt (tableOffset levels level)
-    simp only [ExponentSchedule.tablesOf, ExponentSchedule.payloadBit,
-      dite_eq_left (bound.trans_le (table_fits levels level))]
-    rw [Bool.eq_iff_iff, honest_bit]
-    constructor
-    · rintro ⟨other, j, eq, bit⟩
-      dsimp at eq
-      have same : level = other := by
-        rcases lt_trichotomy level.val other.val with lt | eq | gt
-        · have sep := offset_mono levels (show level.val + 1 ≤ other.val from lt)
-          rw [offset_succ] at sep
-          omega
-        · exact Fin.ext eq
-        · have sep := offset_mono levels (show other.val + 1 ≤ level.val from gt)
-          rw [offset_succ] at sep
-          omega
-      subst other
-      exact (show j = i from Fin.ext (Nat.add_left_cancel eq).symm) ▸ bit
-    · exact fun bit => ⟨level, i, rfl, bit⟩
-  · intro pos tail
-    rw [← Bool.not_eq_true, honest_bit]
-    rintro ⟨level, i, eq, _⟩
-    have sep := offset_mono levels (show level.val + 1 ≤ _ from level.isLt)
-    rw [offset_succ] at sep
-    omega
+  refine ⟨tablesOf_packTables levels tables, ?_⟩
+  intro pos tail
+  rw [← Bool.not_eq_true, packTables_eq_true_iff]
+  rintro ⟨level, i, eq, _⟩
+  have sep := tableOffset_mono levels (show level.val + 1 ≤ _ from level.isLt)
+  rw [tableOffset_succ] at sep
+  omega
 
 /-- A low-first index splits the equality weight at the boundary between two fields. -/
 private theorem weight_split {R : Type} [CommRing R] {n lo hi : ℕ}
@@ -389,7 +317,7 @@ private theorem packed_sum (payload : levels.Payload) (level : Fin levels.nonter
       packedWeight levels level claim s * packedAuxiliary levels payload s) =
       ∑ i, claim.weight i * bitValue (levels.tablesOf payload level i) := by
   let place := fun i : Fin (2 ^ levels.logBits (level.val + 1)) => tableOffset levels level + i.val
-  have fits := table_fits levels level
+  have fits := tableOffset_add_le_payloadSize levels level
   rw [ExponentSchedule.payloadSize, ite_eq_right (Nat.ne_of_gt (Nat.zero_lt_of_lt level.isLt))]
     at fits
   have subset : Finset.univ.image place ⊆ Finset.range (2 ^ levels.payloadVariables) := by

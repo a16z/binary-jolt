@@ -31,35 +31,6 @@ open Interactive
 
 /-! ### Live ranks -/
 
-/-- Reading the set bits from high to low enumerates consecutive intervals. -/
-private theorem dyadic_ranges (n : ℕ) :
-    (dyadicExponents n).flatMap (fun j =>
-      (List.range (2 ^ j)).map (dyadicStart n j + ·)) = List.range n := by
-  let cut := fun k : ℕ => n / 2 ^ k * 2 ^ k
-  have cover (k : ℕ) :
-      List.range (cut k) ++
-        (((List.range k).filter n.testBit).reverse.flatMap fun j =>
-          (List.range (2 ^ j)).map (dyadicStart n j + ·)) = List.range n := by
-    induction k with
-    | zero => simp [cut]
-    | succ k ih =>
-      have step : cut k = cut (k + 1) + n / 2 ^ k % 2 * 2 ^ k := by
-        unfold cut
-        rw [pow_succ, ← Nat.div_div_eq_div_mul, mul_comm (2 ^ k) 2, ← mul_assoc,
-          ← add_mul, Nat.div_add_mod' (n / 2 ^ k) 2]
-      rw [List.range_succ, List.filter_append, List.reverse_append, List.flatMap_append,
-        ← List.append_assoc]
-      by_cases h : n / 2 ^ k % 2 = 1
-      · rw [h, one_mul] at step
-        rw [step, List.range_add] at ih
-        simpa [Nat.testBit_eq_decide_div_mod_eq, h, dyadicStart, cut] using ih
-      · have hz : n / 2 ^ k % 2 = 0 := by omega
-        rw [hz, zero_mul, add_zero] at step
-        rw [step] at ih
-        simpa [Nat.testBit_eq_decide_div_mod_eq, h] using ih
-  simpa [cut, Nat.div_eq_of_lt (Nat.lt_log2_self (n := n)), dyadicExponents] using
-    cover (n.log2 + 1)
-
 /-- The local records of a tile do not depend on its global offset. -/
 private def tileRecords (tile : SharedTile) : List (MOpcode × ℕ) :=
   (List.range (2 ^ tile.logSize)).map fun i => (tile.opcode, tile.localStart + i)
@@ -84,7 +55,7 @@ private theorem records_perm (counts : MOpcode → ℕ) :
   rw [List.flatMap_map]
   exact List.Perm.of_eq (by
     simpa [List.map_flatMap, List.map_map, Function.comp_def, tileRecords] using
-      congrArg (List.map (Prod.mk op)) (dyadic_ranges (counts op)))
+      congrArg (List.map (Prod.mk op)) (LayoutProof.flatMap_dyadicExponents_eq_range (counts op)))
 
 /-- Each opcode and live local index occurs exactly once in the packed list. -/
 private theorem records_nodup (counts : MOpcode → ℕ) :
