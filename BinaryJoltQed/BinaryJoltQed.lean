@@ -2298,6 +2298,7 @@ import BinaryJoltQed.Piop.Stages.Examples.CyclesThenOpenings
 import BinaryJoltQed.Piop.Stages.Examples.DrawThenSumcheck
 import BinaryJoltQed.Piop.Stages.Examples.EvalThenEval
 import BinaryJoltQed.Piop.Stages.Examples.LongHostedGroup
+import BinaryJoltQed.Piop.Stages.Examples.OracleBlock
 import BinaryJoltQed.Piop.Stages.Examples.PrefixBatchExits
 import BinaryJoltQed.Piop.Stages.Examples.SumcheckThenCycles
 import BinaryJoltQed.Piop.Stages.Examples.TwoHostedGroups
@@ -2384,6 +2385,7 @@ import BinaryJoltQed.Piop.Stages.Memory.Value
 import BinaryJoltQed.Piop.Stages.Memory.ValueCert
 import BinaryJoltQed.Piop.Stages.Openings
 import BinaryJoltQed.Piop.Stages.OpeningsCert
+import BinaryJoltQed.Piop.Stages.Oracle.Scope
 import BinaryJoltQed.Piop.Stages.OracleStage
 import BinaryJoltQed.Piop.Stages.OracleStageSeq
 import BinaryJoltQed.Piop.Stages.Ports.BaseMirror
