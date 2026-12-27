@@ -2469,6 +2469,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/BaseBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/BaseBound.lean) | The base word of a straddle record is not the last RAM word | hand-written |
 | [`Piop/Stages/Zicclsm/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Bytecode.lean) | `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/BytecodeCert.lean) | Certificate of `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
+| [`Piop/Stages/Zicclsm/Cert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Cert.lean) | The certificate of the `RV64I_Zicclsm` PIOP | hand-written |
 | [`Piop/Stages/Zicclsm/CertRegimes.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CertRegimes.lean) | The open premises of the `RV64I_Zicclsm` certificate with no straddle family | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/Bytecode.lean) | `memory.bytecode` for a committed `RV64I_Zicclsm` program | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/BytecodeCert.lean) | Certificate of committed `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
@@ -2521,6 +2522,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/FitsCapacity.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/FitsCapacity.lean) | A mask-2 Sail run fits every record capacity | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/InstanceLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/InstanceLink.lean) | The admitted context of a mask-2 public instance | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
+| [`Piop/Stages/Zicclsm/Seam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Seam.lean) | The seam from the `RV64I_Zicclsm` front chain to the `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/SeamCarry.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SeamCarry.lean) | Two stages in sequence that output both outputs | hand-written |
 | [`Piop/Stages/Zicclsm/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SlotsRoute.lean) | The route algebra of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/StraddleQuiet.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/StraddleQuiet.lean) | The overlap and the write cycles of the straddle ports on the cube | hand-written |

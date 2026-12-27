@@ -2437,6 +2437,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.AdmittedHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.BaseBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.Bytecode
 import BinaryJoltQed.Piop.Stages.Zicclsm.BytecodeCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Cert
 import BinaryJoltQed.Piop.Stages.Zicclsm.CertRegimes
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Bytecode
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.BytecodeCert
@@ -2489,6 +2490,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Equations
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FitsCapacity
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
+import BinaryJoltQed.Piop.Stages.Zicclsm.Seam
 import BinaryJoltQed.Piop.Stages.Zicclsm.SeamCarry
 import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsRoute
 import BinaryJoltQed.Piop.Stages.Zicclsm.StraddleQuiet
