@@ -1,7 +1,7 @@
 import BinaryJoltQed.Piop.Stages.Sail.CommittedAdmit
 
 /-!
-# The key reader's and the registration checks of committed RV64I admission
+# The key reader's, the header's and the registration checks of committed RV64I admission
 
 When it reads the program key at preprocessing, the committed verifier checks the key against
 the registration it selected (`ProgramKey::from_bytes_descriptor`,
@@ -12,7 +12,12 @@ in `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:
 the execution header's admission calls
 (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:695-703`,
 `crates/binary-jolt-verifier/src/statement/registration/native.rs:113-122`) before
-`check_header_geometry`. This file models both and adds them to `committedAdmit`.
+`check_header_geometry`. Before them, the header reader checks the registration digest that the
+proof header carries, the trace exponent and the RAM exponent
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:526-551`); after
+`check_header_geometry`, it binds the registration by checking the compiled family geometry
+against the row (`crates/binary-jolt-verifier/src/statement/registration/native.rs:131-138`).
+This file models all of them and adds them to `committedAdmit`.
 
 ## The row
 
@@ -29,7 +34,8 @@ untrusted advice capacity (`WithinCommittedRow`).
 
 The model covers a single execution with no continuation block, on the stream path, which
 supplies the record entries
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:687-690`) so that Rust skips the family exponent and record checks
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:687-690`) so that Rust skips
+the family exponent and record checks
 (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`). On that path the following
 checks pass by construction, and the model does not repeat them: `check_header_continuation`
 (`crates/binary-jolt-verifier/src/statement/registration.rs:369-407`) returns at once without a
@@ -38,7 +44,15 @@ row and the scheme (`crates/binary-jolt-verifier/src/admission/descriptor/domain
 parameter set is the row's own, since the native path passes none
 (`crates/binary-jolt-verifier/src/statement/registration.rs:552`); the role is Single;
 `log_K_bytecode` fits a byte and equals the dimension built from it; the joint continuation
-budget does not apply to native records.
+budget does not apply to native records. The record block of an RV64I header is empty, so
+`RegisteredHeaderLayout::declared` and `admit_declarations` pass once the trace checks of
+`RegistrationRow.checkProofHeader` pass.
+
+After the binding, the header reader checks the parameter set that the binding recorded against
+the row's (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:609-611`), which
+holds since both are the row's, and bounds the proof's byte length
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:616-617`), which reads the
+proof bytes and is not modelled here.
 
 ## The static key
 
@@ -70,18 +84,22 @@ to it. No verifier check gives either part.
 
 * `RegistrationRow`, `rv64iCommittedRow`: the size limits and statement caps of a row, and the
   committed RV64I row.
+* `RegistrationRow.checkProofHeader`: the proof header's checks before `admit_geometry`.
 * `RegistrationRow.admitGeometry`: the registration checks, in Rust's order.
+* `CompiledGeometry`, `RegistrationRow.checkCompiledGeometry`,
+  `CommittedMeta.compiledGeometry`: the registration binding on the compiled geometry of an
+  admitted committed RV64I header.
 * `KeyEnvelope`, `KeyEnvelope.read`: the key as the key reader parses it, without the static
   key bytes, and the key reader's checks on it.
-* `committedAdmitRegistered`: the key reader's checks, the registration checks, then the
-  admission checks of `committedAdmit`.
+* `committedAdmitRegistered`: the key reader's checks, the header's checks, the registration
+  checks, the admission checks of `committedAdmit`, then the registration binding.
 
 ## Main statements
 
 * `committedAdmit_of_committedAdmitRegistered`: a passing registered check is a passing
   `committedAdmit` with the same metadata.
-* `committedAdmitRegistered_eq_ok_iff`: within the row's limits, on a key that names the selected
-  registration and has no pad index, the two accept the same inputs.
+* `committedAdmitRegistered_eq_ok_iff`: within the row's limits, on a key and a header that name
+  the selected registration and a key with no pad index, the two accept the same inputs.
 * `rv64iCommittedStage_haltingSailRun_sound_of_committedAdmitRegistered`: the soundness of the
   committed RV64I PIOP at a passing registered check.
 -/
@@ -89,8 +107,9 @@ to it. No verifier check gives either part.
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction
+open BinaryJoltQed.Exec (WidthsChecked)
 open BinaryJoltQed.Verifier (Admitted AdmissionError)
-open BinaryJoltQed.Verifier.Decode (Header fixtureTraceMax logTMax)
+open BinaryJoltQed.Verifier.Decode (Header RamExponentAdmitted fixtureTraceMax logTMax)
 open BinaryJoltQed.Verifier.Transcript (F128 rv64iProfileWord)
 open BinaryJoltQed.Spec.Epoch1 (HaltingSailRun Instance Shape)
 open scoped ENNReal
@@ -134,6 +153,22 @@ structure RegistrationRow where
   publicIoWordsMax : ℕ
   /-- `advice_bytes_max`. -/
   adviceBytesMax : ℕ
+  /-- `committed_row_bits`, the range of the commitment's row exponent. -/
+  committedRows : ExponentMask
+  /-- `native_sheets_max` of the native policy
+  (`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs:159-164`). -/
+  nativeSheetsMax : ℕ
+  /-- `digit_count_max`: the most read-address digits of one address. -/
+  digitCountMax : ℕ
+  /-- `digit_width_max`: the most bits of one read-address digit. -/
+  digitWidthMax : ℕ
+  /-- The row's compilation caps (`ResourceCaps`,
+  `crates/binary-jolt-verifier/src/admission/descriptor/mod.rs:166-171`): tiles. -/
+  tilesMax : ℕ
+  /-- Expanded coefficients. -/
+  coefficientEntriesMax : ℕ
+  /-- Pointer read entries. -/
+  pointerReadEntriesMax : ℕ
 
 /-- **The committed RV64I row** (`fixture_fields(RV64I, 2, _)`,
 `crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:132-143`). The trace exponent runs
@@ -143,7 +178,15 @@ exponent from `min_log_ram = 5`
 (`crates/binary-jolt-verifier/src/continuation.rs:18`), `b` to 28, `m` from 2 to 26 and the
 static rows from 2 to 29 (`crates/binary-jolt-verifier/src/commitment.rs:63-66`). The caps are
 `MAX_PUBLIC_IO_WORDS = 2^22` (`crates/binary-jolt-verifier/src/admission/bounds.rs:28`) and
-`8 << MAX_LOG_WORDS = 2^25` advice bytes (`crates/binary-jolt-verifier/src/advice/mod.rs:39`). -/
+`8 << MAX_LOG_WORDS = 2^25` advice bytes (`crates/binary-jolt-verifier/src/advice/mod.rs:39`).
+The committed row exponent runs to `MAX_LOG_ROWS = 32`
+(`crates/binary-jolt-arith/src/family/segments.rs:19`). The native policy is the implementation
+limit (`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs:173-203`): `2^(32 - 1)`
+native sheets, `MAX_CHUNKS = 12` digits of at most `MAX_EXECUTION_CHUNK_BITS = 6` bits
+(`crates/binary-jolt-arith/src/layout.rs:44`, `crates/binary-jolt-arith/src/layout.rs:50`). The
+compilation caps are the global ones
+(`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:263-267`,
+`crates/binary-jolt-verifier/src/admission/bounds.rs:25-27`). -/
 def rv64iCommittedRow : RegistrationRow where
   trace := ⟨1, 28⟩
   ram := ⟨5, 31⟩
@@ -153,6 +196,13 @@ def rv64iCommittedRow : RegistrationRow where
   committedMode := true
   publicIoWordsMax := 2 ^ 22
   adviceBytesMax := 2 ^ 25
+  committedRows := ⟨1, 32⟩
+  nativeSheetsMax := 2 ^ 31
+  digitCountMax := 12
+  digitWidthMax := 6
+  tilesMax := 2 ^ 16
+  coefficientEntriesMax := 2 ^ 24
+  pointerReadEntriesMax := 2 ^ 20
 
 /-- **The rejections of the registration checks**: the `DomainError` values
 (`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::DomainError`) that the modelled
@@ -182,6 +232,33 @@ inductive RegistrationError where
   | untrustedAdvice
   /-- `Context("key registration")`: the key names another registration than the selected one. -/
   | keyRegistration
+  /-- `Geometry`: the sheet count overflows, or the compilation bound passes a global cap. -/
+  | geometry
+  /-- `NativeGeometry`: the sheets or the read-address digits pass the native policy. -/
+  | nativeGeometry
+  /-- `Dimension("committed rows")`. -/
+  | committedRowsDimension
+  /-- `Resource("tiles")`. -/
+  | tiles
+  /-- `Resource("expanded coefficients")`. -/
+  | coefficientEntries
+  /-- `Resource("pointer reads")`. -/
+  | pointerReadEntries
+
+/-- **The rejections of the proof header's checks**: the `ProofDecodeError` values that
+`Prefix::check` and `read_ram_exponent` raise
+(`crates/binary-jolt-verifier/src/admission/descriptor/admission/identity.rs:37-50`,
+`crates/binary-jolt-verifier/src/proof.rs:328-360`). -/
+inductive HeaderError where
+  /-- `Context("header registration")`: the header names another registration than the selected
+  one. -/
+  | registration
+  /-- `TraceExponentTooLarge`: the trace byte exceeds `LOG_T_MAX = 31`. -/
+  | traceExponentTooLarge
+  /-- `Dimensions`: a zero trace exponent, or a RAM exponent outside `5..=32`. -/
+  | dimensions
+  /-- `Dimension("trace")`: the row's trace mask does not contain the trace exponent. -/
+  | traceDimension
 
 /-! ## The checks -/
 
@@ -257,6 +334,8 @@ def RegistrationRow.validateStatementCaps (row : RegistrationRow) (dev : Committ
 inductive RegisteredAdmitError where
   /-- A key check fails. -/
   | key (e : CommittedKeyError)
+  /-- A check of the proof header fails. -/
+  | header (e : HeaderError)
   /-- A registration check fails. -/
   | registration (e : RegistrationError)
   /-- `check_cycles` or an admission check fails. -/
@@ -272,6 +351,105 @@ def RegistrationRow.admitGeometry (row : RegistrationRow) (key : CommittedKey)
   (checkSingleCycles h).mapError fun e => .admission (.admission e)
   (row.validateContext key h).mapError .registration
   (row.validateStatementCaps dev).mapError .registration
+
+/-- **The proof header's checks before `admit_geometry`**, in Rust's order: the registration
+digest that the header carries (`check_row_digest`,
+`crates/binary-jolt-verifier/src/admission/descriptor/admission/identity.rs:37-50`), the decoding
+of the trace byte as a `TraceExponent`, at most `LOG_T_MAX = 31`
+(`crates/binary-jolt-arith/src/trace_exponent.rs:45-54`), `check_trace_exponent` against the
+selected row (`crates/binary-jolt-verifier/src/proof.rs:328-351`), and the RAM byte
+(`read_ram_exponent`, `crates/binary-jolt-verifier/src/proof.rs:353-364`). `digest` is the
+header's registration digest and `expected` the selected row's.
+
+Rust then reads the record block, whose entries must name families of the configuration
+(`crates/binary-jolt-verifier/src/proof/execution_header.rs:109-127`). RV64I enables no family
+(`RecordType::enabled_in`, `crates/binary-jolt-arith/src/family/capacity/entries.rs:102-107`), so
+the block of a decoded RV64I header is empty, which `Header` records by having no record field.
+On an empty block `RegisteredHeaderLayout::declared`
+(`crates/binary-jolt-verifier/src/proof/execution_header.rs:129-150`) cannot fail, and
+`admit_declarations` (`crates/binary-jolt-verifier/src/proof/execution_header.rs:322-338`)
+repeats the trace checks above and then checks no record. -/
+def RegistrationRow.checkProofHeader (row : RegistrationRow) (expected digest : Vector UInt8 32)
+    (h : Header) : Except HeaderError Unit :=
+  if digest ≠ expected then .error .registration
+  else if logTMax < h.logT.toNat then .error .traceExponentTooLarge
+  else if h.logT.toNat = 0 then .error .dimensions
+  else if ¬row.trace.Contains h.logT.toNat then .error .traceDimension
+  else if ¬RamExponentAdmitted h.logKRam.toNat then .error .dimensions
+  else .ok ()
+
+/-- **The compiled family geometry that the registration binding reads**
+(`check_compiled_geometry`,
+`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:386-418`):
+the sheet exponent of the layout, the read-address digit widths of the bytecode and of the RAM,
+the commitment's row exponent, and the staged compilation bound
+(`CompilationBound::staged`, `crates/binary-jolt-verifier/src/admission/bounds.rs:147-185`). -/
+structure CompiledGeometry where
+  /-- `layout.log_sheets()`. -/
+  logSheets : ℕ
+  /-- The digit widths of `layout.bytecode_ra()`. -/
+  bytecodeDigits : List ℕ
+  /-- The digit widths of `layout.ram_ra()`. -/
+  ramDigits : List ℕ
+  /-- `placement.log_rows()`. -/
+  logRows : ℕ
+  /-- The tiles of the bound: the placed rectangles. -/
+  tiles : ℕ
+  /-- The expanded coefficients of the bound. -/
+  coefficientEntries : ℕ
+  /-- The pointer read entries of the bound. -/
+  pointerReadEntries : ℕ
+
+/-- The digits of one address fit the native policy: at most `digit_count_max` of them, each of
+at most `digit_width_max` bits. -/
+def RegistrationRow.DigitsFit (row : RegistrationRow) (ds : List ℕ) : Prop :=
+  ds.length ≤ row.digitCountMax ∧ ∀ d ∈ ds, d ≤ row.digitWidthMax
+
+instance (row : RegistrationRow) (ds : List ℕ) : Decidable (row.DigitsFit ds) :=
+  inferInstanceAs (Decidable (_ ∧ _))
+
+/-- **The registration binding** of a native header after `check_header_geometry`
+(`crates/binary-jolt-verifier/src/statement/registration/native.rs:131-138`,
+`FamilyDescriptor::bind_registration`,
+`crates/binary-jolt-verifier/src/statement/registration.rs:83-92`), which runs
+`check_compiled_geometry`
+(`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:386-418`) in this order: the
+sheet count `2^logSheets` must fit a `u64` and the native sheet cap, the bytecode and then the
+RAM digits must fit the native policy, the row's committed row mask must contain the row
+exponent, the staged bound must fit the global caps
+(`crates/binary-jolt-verifier/src/admission/bounds.rs:174-183`), and then the row's caps
+(`validate_resources`, `crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:362-384`).
+-/
+def RegistrationRow.checkCompiledGeometry (row : RegistrationRow) (g : CompiledGeometry) :
+    Except RegistrationError Unit :=
+  if 64 ≤ g.logSheets then .error .geometry
+  else if row.nativeSheetsMax < 2 ^ g.logSheets then .error .nativeGeometry
+  else if ¬(row.DigitsFit g.bytecodeDigits ∧ row.DigitsFit g.ramDigits) then .error .nativeGeometry
+  else if ¬row.committedRows.Contains g.logRows then .error .committedRowsDimension
+  else if 2 ^ 16 < g.tiles ∨ 2 ^ 24 < g.coefficientEntries ∨ 2 ^ 20 < g.pointerReadEntries then
+    .error .geometry
+  else if row.tilesMax < g.tiles then .error .tiles
+  else if row.coefficientEntriesMax < g.coefficientEntries then .error .coefficientEntries
+  else if row.pointerReadEntriesMax < g.pointerReadEntries then .error .pointerReadEntries
+  else .ok ()
+
+/-- **The compiled geometry of an admitted committed RV64I header.** The layout occupies one
+sheet (`Layout.Admissible`, which `Verifier.admitLayout` checks), so its sheet exponent is 0
+(`crates/binary-jolt-arith/src/layout.rs:748-752`). The digits are the chunk widths. With no
+record, the placement places no segment (`Placement::new` on no exponent,
+`crates/binary-jolt-arith/src/family/segments.rs:355-357`): its row exponent is
+`log T + log_sheets = log T` (`crates/binary-jolt-arith/src/family/segments.rs:246-258`) and it
+has no rectangle, hence no tile. The bound counts `k^3` coefficients for each digit of `k` bits,
+and RV64I has no integer pointer, binary family or Keccak port, which would add pointer reads
+(`crates/binary-jolt-verifier/src/admission/bounds.rs:147-173`). -/
+def CommittedMeta.compiledGeometry (cm : CommittedMeta) : CompiledGeometry where
+  logSheets := 0
+  bytecodeDigits := cm.widths.bytecode
+  ramDigits := cm.widths.ram
+  logRows := cm.logT
+  tiles := 0
+  coefficientEntries := ((cm.widths.bytecode ++ cm.widths.ram).map (· ^ 3)).sum
+  pointerReadEntries := 0
 
 /-! ## The key reader -/
 
@@ -324,17 +502,28 @@ def KeyEnvelope.read (expected : Vector UInt8 32) (env : KeyEnvelope) :
   (rv64iCommittedRow.validateMetadata env.key).mapError .registration
   pure hm
 
-/-- **Committed admission with the key reader's and the registration checks**, in Rust's order:
-the key reader's checks on the key words, which Rust runs when it reads the key at preprocessing
-(`KeyEnvelope.read`), then the registration checks of the committed RV64I row, then the admission
-checks of `committedAdmitChecks`, which include the advice check
-(`crates/binary-jolt-verifier/src/statement/registration/native.rs:113-130`). `expected` is the
-digest of the registration the verifier selected. -/
+/-- **Committed admission with the key reader's, the header's and the registration checks**, in
+Rust's order: the key reader's checks on the key words, which Rust runs when it reads the key at
+preprocessing (`KeyEnvelope.read`); the checks of the proof header that carries the registration
+digest `digest` (`RegistrationRow.checkProofHeader`); the registration checks of the committed
+RV64I row; the admission checks of `committedAdmitChecks`, which include the advice check
+(`crates/binary-jolt-verifier/src/statement/registration/native.rs:113-130`); and the
+registration binding on the compiled geometry
+(`crates/binary-jolt-verifier/src/statement/registration/native.rs:131-138`). `expected` is the
+digest of the registration the verifier selected.
+
+Rust binds the registration after `check_finish` and before `memory.read`, where it checks the
+advice regions and the protected words, which `committedAdmitChecks` checks at its end. The two
+orders reject the same inputs and differ only in the error when both checks fail. -/
 def committedAdmitRegistered (expected : Vector UInt8 32) (env : KeyEnvelope)
-    (dev : CommittedDevice) (h : Header) : Except RegisteredAdmitError CommittedMeta := do
+    (dev : CommittedDevice) (digest : Vector UInt8 32) (h : Header) :
+    Except RegisteredAdmitError CommittedMeta := do
   let ⟨hm⟩ ← env.read expected
+  (rv64iCommittedRow.checkProofHeader expected digest h).mapError .header
   rv64iCommittedRow.admitGeometry env.key dev h
-  (committedAdmitChecks env.key hm dev h).mapError .admission
+  let cm ← (committedAdmitChecks env.key hm dev h).mapError .admission
+  (rv64iCommittedRow.checkCompiledGeometry cm.compiledGeometry).mapError .registration
+  pure cm
 
 /-! ## Agreement with `committedAdmit` -/
 
@@ -356,13 +545,14 @@ theorem KeyEnvelope.validate_of_read {expected : Vector UInt8 32} {env : KeyEnve
   exact hv
 
 /-- **A passing registered check passes `committedAdmit`** with the same metadata: the key
-reader's and the registration checks only add rejections. -/
-theorem committedAdmit_of_committedAdmitRegistered {expected : Vector UInt8 32}
+reader's, the header's and the registration checks only add rejections. -/
+theorem committedAdmit_of_committedAdmitRegistered {expected digest : Vector UInt8 32}
     {env : KeyEnvelope} {dev : CommittedDevice} {h : Header} {cm : CommittedMeta}
-    (passed : committedAdmitRegistered expected env dev h = .ok cm) :
+    (passed : committedAdmitRegistered expected env dev digest h = .ok cm) :
     committedAdmit env.key dev h = .ok cm := by
   simp only [committedAdmitRegistered, bind_eq_ok, mapError_eq_ok] at passed
-  obtain ⟨⟨hm⟩, hr, -, -, hc⟩ := passed
+  obtain ⟨⟨hm⟩, hr, -, -, -, -, cm', hc, -, -, hp⟩ := passed
+  cases hp
   simp only [committedAdmit, bind_eq_ok, mapError_eq_ok]
   exact ⟨⟨hm⟩, KeyEnvelope.validate_of_read hr, hc⟩
 
@@ -388,12 +578,14 @@ theorem CommittedKey.validate_bounds {key : CommittedKey} {x : PLift (2 ≤ key.
   exact ⟨not_not.mp c₁, by omega, by omega, by omega, Nat.le_of_not_lt c₆⟩
 
 /-- The bounds a passing admission check gives: `1 ≤ log T ≤ 28`, `log K_ram ≥ 5`,
-`m ≤ log K_ram` since the image region ends by `2^(log K_ram)` words, and no untrusted advice. -/
+`m ≤ log K_ram` since the image region ends by `2^(log K_ram)` words, no untrusted advice, chunk
+widths that pass Rust's width checks, and the header's trace exponent. -/
 theorem committedAdmitChecks_bounds {key : CommittedKey} {hm : 2 ≤ key.logImageWords}
     {dev : CommittedDevice} {h : Header} {cm : CommittedMeta}
     (passed : committedAdmitChecks key hm dev h = .ok cm) :
     1 ≤ h.logT.toNat ∧ h.logT.toNat ≤ 28 ∧ 5 ≤ h.logKRam.toNat ∧
-      key.logImageWords ≤ h.logKRam.toNat ∧ dev.untrustedAdviceLen = 0 := by
+      key.logImageWords ≤ h.logKRam.toNat ∧ dev.untrustedAdviceLen = 0 ∧
+      WidthsChecked cm.widths ∧ cm.logT = h.logT.toNat := by
   unfold committedAdmitChecks at passed
   simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at passed
   by_cases c₀ : h.logT.toNat = 0
@@ -433,8 +625,22 @@ theorem committedAdmitChecks_bounds {key : CommittedKey} {hm : 2 ≤ key.logImag
   split at passed
   · cases passed
   rename_i him
+  split at passed
+  · cases passed
+  generalize Verifier.checkFinalPc _ _ _ = fin at passed
+  cases fin with
+  | error => cases passed
+  | ok fin =>
+  obtain ⟨fin⟩ := fin
+  dsimp only [except_mapError_ok] at passed
+  split at passed
+  · cases passed
+  · cases passed
+  split at passed
+  · cases passed
+  cases passed
   refine ⟨by omega, Nat.le_of_not_lt c₂, hw.2.1.2.2.1 ▸ hw.1.ram.1, ?_,
-    (committedAdviceCheck_eq_ok ha).2⟩
+    (committedAdviceCheck_eq_ok ha).2, hw.2.1.1, rfl⟩
   exact (Nat.pow_le_pow_iff_right (by decide)).mp
     ((Nat.le_add_left _ _).trans (Nat.le_of_not_lt him))
 
@@ -480,41 +686,96 @@ theorem rv64iCommittedRow_admitGeometry {key : CommittedKey} {dev : CommittedDev
     c₇, c₈, c₉, c₁₀, not_true_eq_false, ↓reduceIte, Except.mapError, bind, Except.bind, pure,
     Except.pure]
 
-/-- **Within the row's limits, committed admission with the key reader's and the registration
-checks accepts exactly the inputs `committedAdmit` accepts**, with the same metadata, on a key that
-names the selected registration and carries no pad index. The statement holds for every key, in
-particular for the honest key of an instance (`HonestKey`). Each premise is needed: a header with
-RAM exponent 32 that `committedAdmit` accepts fails the row's RAM mask (`Dimension("RAM")`), and
-`committedAdmit` reads neither the registration digest nor the pad index. -/
-theorem committedAdmitRegistered_eq_ok_iff {expected : Vector UInt8 32} {env : KeyEnvelope}
+/-- **The proof header's checks pass** on a header that names the selected registration, with
+`1 ≤ log T ≤ 28` and `5 ≤ log K_ram ≤ 31`. -/
+theorem rv64iCommittedRow_checkProofHeader {expected digest : Vector UInt8 32} {h : Header}
+    (hd : digest = expected) (ht : 1 ≤ h.logT.toNat ∧ h.logT.toNat ≤ 28)
+    (hr : 5 ≤ h.logKRam.toNat ∧ h.logKRam.toNat ≤ 31) :
+    rv64iCommittedRow.checkProofHeader expected digest h = .ok () := by
+  have c₁ : ¬logTMax < h.logT.toNat := Nat.not_lt.mpr (ht.2.trans (by decide))
+  have c₂ : ¬h.logT.toNat = 0 := by omega
+  have c₃ : rv64iCommittedRow.trace.Contains h.logT.toNat := ht
+  have c₄ : RamExponentAdmitted h.logKRam.toNat := ⟨hr.1, hr.2.trans (by decide)⟩
+  simp only [RegistrationRow.checkProofHeader, hd, ne_eq, not_true_eq_false, c₁, c₂, c₃, c₄,
+    ↓reduceIte]
+
+/-- Each digit of at most 6 bits adds at most `6^3` coefficients. -/
+private theorem sum_cubes_le : ∀ ds : List ℕ, (∀ d ∈ ds, d ≤ 6) →
+    (ds.map (· ^ 3)).sum ≤ 216 * ds.length
+  | [], _ => by simp
+  | d :: ds, h => by
+    have hd : d ^ 3 ≤ 216 := Nat.pow_le_pow_left (h d (by simp)) 3
+    have := sum_cubes_le ds fun x hx => h x (by simp [hx])
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    omega
+
+/-- **The registration binding passes on an admitted committed RV64I header**: its widths pass
+Rust's width checks and `1 ≤ log T ≤ 28`. -/
+theorem rv64iCommittedRow_checkCompiledGeometry {cm : CommittedMeta}
+    (hw : WidthsChecked cm.widths) (ht : 1 ≤ cm.logT ∧ cm.logT ≤ 28) :
+    rv64iCommittedRow.checkCompiledGeometry cm.compiledGeometry = .ok () := by
+  obtain ⟨⟨-, hb, hbw⟩, ⟨-, hr, hrw⟩⟩ := hw
+  have c₃ : rv64iCommittedRow.DigitsFit cm.widths.bytecode ∧
+      rv64iCommittedRow.DigitsFit cm.widths.ram :=
+    ⟨⟨hb, fun d hd => (hbw d hd).2⟩, ⟨hr, fun d hd => (hrw d hd).2⟩⟩
+  have c₄ : rv64iCommittedRow.committedRows.Contains cm.logT := ⟨ht.1, ht.2.trans (by decide)⟩
+  have hs := sum_cubes_le (cm.widths.bytecode ++ cm.widths.ram) fun d hd => by
+    rcases List.mem_append.mp hd with hd | hd
+    exacts [(hbw d hd).2, (hrw d hd).2]
+  rw [List.length_append] at hs
+  have hS : ((cm.widths.bytecode ++ cm.widths.ram).map (· ^ 3)).sum ≤ 2 ^ 24 :=
+    (hs.trans (Nat.mul_le_mul_left 216 (Nat.add_le_add hb hr))).trans (by decide)
+  unfold RegistrationRow.checkCompiledGeometry CommittedMeta.compiledGeometry
+  dsimp only
+  rw [ite_eq_right (show ¬64 ≤ 0 by decide),
+    ite_eq_right (show ¬rv64iCommittedRow.nativeSheetsMax < 2 ^ 0 by decide),
+    ite_eq_right (show ¬¬(rv64iCommittedRow.DigitsFit cm.widths.bytecode ∧
+      rv64iCommittedRow.DigitsFit cm.widths.ram) from not_not.mpr c₃),
+    ite_eq_right (show ¬¬rv64iCommittedRow.committedRows.Contains cm.logT from not_not.mpr c₄),
+    ite_eq_right (show ¬(2 ^ 16 < 0 ∨ 2 ^ 24 < _ ∨ 2 ^ 20 < 0) from
+      not_or.mpr ⟨by decide, not_or.mpr ⟨Nat.not_lt.mpr hS, by decide⟩⟩),
+    ite_eq_right (show ¬rv64iCommittedRow.tilesMax < 0 by decide),
+    ite_eq_right (show ¬rv64iCommittedRow.coefficientEntriesMax < _ from Nat.not_lt.mpr hS),
+    ite_eq_right (show ¬rv64iCommittedRow.pointerReadEntriesMax < 0 by decide)]
+
+/-- **Within the row's limits, committed admission with the key reader's, the header's and the
+registration checks accepts exactly the inputs `committedAdmit` accepts**, with the same
+metadata, on a key and a header that name the selected registration and a key that carries no
+pad index. The statement holds for every key, in particular for the honest key of an instance
+(`HonestKey`). Each premise is needed: a header with RAM exponent 32 that `committedAdmit`
+accepts fails the row's RAM mask (`Dimension("RAM")`), and `committedAdmit` reads neither
+registration digest nor the pad index. -/
+theorem committedAdmitRegistered_eq_ok_iff {expected digest : Vector UInt8 32} {env : KeyEnvelope}
     {dev : CommittedDevice} {h : Header} {cm : CommittedMeta} (lim : WithinCommittedRow dev h)
-    (hd : env.descriptor = expected) (hpad : env.padIndex = none) :
-    committedAdmitRegistered expected env dev h = .ok cm ↔
+    (hd : env.descriptor = expected) (hpad : env.padIndex = none) (hh : digest = expected) :
+    committedAdmitRegistered expected env dev digest h = .ok cm ↔
       committedAdmit env.key dev h = .ok cm := by
   refine ⟨committedAdmit_of_committedAdmitRegistered, fun passed => ?_⟩
   simp only [committedAdmit, bind_eq_ok, mapError_eq_ok] at passed
   obtain ⟨⟨hm⟩, hv, hc⟩ := passed
   obtain ⟨hp, hb₁, hb₂, hm₂, hx⟩ := CommittedKey.validate_bounds hv
-  obtain ⟨ht₁, ht₂, hr, hi, hu⟩ := committedAdmitChecks_bounds hc
+  obtain ⟨ht₁, ht₂, hr, hi, hu, hw, hT⟩ := committedAdmitChecks_bounds hc
   have hreg : env.checkRegistration expected = .ok () := ite_eq_left_of_eq_true _ _ (eq_true hd)
   have hpd : env.checkPadding = .ok () := ite_eq_left_of_eq_true _ _ (eq_true hpad)
   have hread : env.read expected = .ok ⟨hm⟩ := by
     simp only [KeyEnvelope.read, hreg, hv, hpd, rv64iCommittedRow_validateMetadata hp ⟨hb₁, hb₂⟩
       ⟨hm, hm₂⟩, except_mapError_ok, bind, Except.bind, pure, Except.pure]
   simp only [committedAdmitRegistered, bind_eq_ok, mapError_eq_ok]
-  exact ⟨⟨hm⟩, hread, (), rv64iCommittedRow_admitGeometry hp ⟨hb₁, hb₂⟩ ⟨hm, hm₂⟩ hx ⟨ht₁, ht₂⟩ hr
-    hi hu lim, hc⟩
+  exact ⟨⟨hm⟩, hread, (), rv64iCommittedRow_checkProofHeader hh ⟨ht₁, ht₂⟩ ⟨hr, lim.ram⟩, (),
+    rv64iCommittedRow_admitGeometry hp ⟨hb₁, hb₂⟩ ⟨hm, hm₂⟩ hx ⟨ht₁, ht₂⟩ hr hi hu lim, cm, hc, (),
+    rv64iCommittedRow_checkCompiledGeometry hw (hT ▸ ⟨ht₁, ht₂⟩), rfl⟩
 
 /-! ## Soundness at committed admission with its registration checks -/
 
 variable {s : Shape} (hcfg : s.configuration = .rv64i)
 
-/-- **Committed admission with its key reader's and registration checks at an instance**: the
-check on a key envelope and the selected registration's digest, with the device of the instance's
-statement and the header of the instance's exponents and final PC. -/
+/-- **Committed admission with its key reader's, header's and registration checks at an
+instance**: the check on a key envelope, the selected registration's digest and the header's
+registration digest `digest`, with the device of the instance's statement and the header of the
+instance's exponents and final PC. -/
 def committedAdmitRegisteredOfInstance (i : Instance s) (expected : Vector UInt8 32)
-    (env : KeyEnvelope) : Except RegisteredAdmitError CommittedMeta :=
-  committedAdmitRegistered expected env (CommittedDevice.ofInstance i)
+    (env : KeyEnvelope) (digest : Vector UInt8 32) : Except RegisteredAdmitError CommittedMeta :=
+  committedAdmitRegistered expected env (CommittedDevice.ofInstance i) digest
     (admittedOfInstance hcfg i).header
 
 /-- **The committed RV64I PIOP is sound at the public-admission context**, from committed
@@ -529,9 +790,9 @@ with the error bound of
 `rv64iCommittedStage_haltingSailRun_sound_of_committedAdmit`, from which this follows by
 `committedAdmit_of_committedAdmitRegistered`. -/
 theorem rv64iCommittedStage_haltingSailRun_sound_of_committedAdmitRegistered {i : Instance s}
-    {expected : Vector UInt8 32} {env : KeyEnvelope} {cm : CommittedMeta}
+    {expected digest : Vector UInt8 32} {env : KeyEnvelope} {cm : CommittedMeta}
     (honest : HonestKey hcfg i env.key)
-    (passed : committedAdmitRegisteredOfInstance hcfg i expected env = .ok cm) :
+    (passed : committedAdmitRegisteredOfInstance hcfg i expected env digest = .ok cm) :
     ∃ adm : Admitted, Verifier.admit (rv64iStatement hcfg i.base.statement)
         (admittedOfInstance hcfg i).header = .ok adm ∧ adm.committedMeta = cm ∧
       ∀ {O : OracleBundle} (view : TableView adm O) (mirror : MirrorSet adm.widths)

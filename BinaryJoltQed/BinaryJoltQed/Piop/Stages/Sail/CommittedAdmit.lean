@@ -17,24 +17,31 @@ link from committed admission to the matching honest RV64I admission context.
 ## Scope
 
 The model is a projection onto decoded RV64I key metadata and single-execution devices.
-`committedAdmit` starts after the key reader's checks and the registration checks of
-`admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which
-Rust runs before `check_header_geometry`
-(`crates/binary-jolt-verifier/src/statement/registration/native.rs:113-130`).
-`Piop/Stages/Sail/Registration.lean` models both for the committed RV64I row and defines
+`committedAdmit` starts after the key reader's checks, the proof header's checks and the
+registration checks of `admit_geometry`
+(`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which Rust runs before
+`check_header_geometry`
+(`crates/binary-jolt-verifier/src/statement/registration/native.rs:113-130`),
+and it ends before the registration binding that Rust runs after it
+(`crates/binary-jolt-verifier/src/statement/registration/native.rs:131-138`).
+`Piop/Stages/Sail/Registration.lean` models all of them for the committed RV64I row and defines
 `committedAdmitRegistered`, which adds them to this check in Rust's order. The key reader's
 checks it models are the registration digest
 (`crates/binary-jolt-verifier/src/key/staged.rs:58-69`), the continuation padding
 (`crates/binary-jolt-verifier/src/key.rs:477-493`) and the descriptor compatibility of the
-metadata (`crates/binary-jolt-verifier/src/key.rs:494`). The registration checks are
-`Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:184-191`),
+metadata (`crates/binary-jolt-verifier/src/key.rs:494`). The header's checks are the
+registration digest the header carries, the trace exponent and the RAM exponent
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:526-551`). The registration
+checks are `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:184-191`),
 `validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:173-205`)
 and `validate_statement_caps`
 (`crates/binary-jolt-verifier/src/admission/descriptor/production.rs:95-132`) of
 `validate_registration_header`
-(`crates/binary-jolt-verifier/src/statement/registration.rs:521-617`). Within the row's limits
-the two checks accept the same inputs; outside them they differ, for example at a RAM exponent of
-32, which `Verifier.admitLayout` admits and the row rejects
+(`crates/binary-jolt-verifier/src/statement/registration.rs:521-617`). The binding is
+`check_compiled_geometry` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:386-418`)
+on the compiled geometry of the admitted layout. Within the row's limits the two checks accept the
+same inputs; outside them they differ, for example at a RAM exponent of 32, which
+`Verifier.admitLayout` admits and the row rejects
 (`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:48`).
 
 The model covers only the trace range of the standard rows. Rust checks the trace exponent
@@ -55,11 +62,9 @@ The model omits these Rust checks:
   (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`); the stream reader
   supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:687-690`),
   since it checked the record block when it read it;
-* after `check_header_geometry`, the binding of the registration
-  (`crates/binary-jolt-verifier/src/statement/registration/native.rs:131-138`), which checks the
-  compiled family geometry against the row's native policy, its committed-row mask and its
-  resource limits (`check_compiled_geometry`,
-  `crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:390-418`).
+* after the registration binding, the bound on the proof's byte length
+  (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:616-617`), which reads the
+  proof bytes.
 
 `StaticEncodes` is a premise about the static table at the stage. The equivalence
 `admitChecks_committedMeta` is with the Lean model `Verifier.admitChecks`, error for error; it
@@ -428,10 +433,10 @@ inductive CommittedAdmitError where
 key words (`crates/binary-jolt-verifier/src/key.rs:453-473`), then the admission checks on the
 key's metadata, the device and the header. It omits the key reader's registration, padding and
 descriptor checks (`crates/binary-jolt-verifier/src/key/staged.rs:58-69`,
-`crates/binary-jolt-verifier/src/key.rs:477-494`) and the registration checks of `admit_geometry`
-(`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which
-`committedAdmitRegistered` adds, and it assumes that the static key decodes and its commitment
-verifies (`crates/binary-jolt-verifier/src/key.rs:495`,
+`crates/binary-jolt-verifier/src/key.rs:477-494`), the proof header's checks, the registration
+checks of `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`)
+and the registration binding, which `committedAdmitRegistered` adds, and it assumes that the
+static key decodes and its commitment verifies (`crates/binary-jolt-verifier/src/key.rs:495`,
 `crates/binary-jolt-verifier/src/key.rs:363-374`). -/
 def committedAdmit (key : CommittedKey) (dev : CommittedDevice) (h : Header) :
     Except CommittedAdmitError CommittedMeta := do
