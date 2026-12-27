@@ -1,0 +1,217 @@
+import BinaryJoltQed.Piop.Stages.M.Chain
+import BinaryJoltQed.Piop.Stages.M.Outer.Handoff
+
+/-!
+# The hosted steps of the reserved RV64IM verifier
+
+With reserved M ranks, `spartan.outer` runs the sparse prologue before its batch: for each class
+block of the M layout, one per reserved opcode, the comparison draw when the class compares, the
+decoder draw for `REM` and `REMW`, the sign-extension draw when the class sign-extends, and then
+the draw of the auxiliary coefficients
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:761-814`;
+`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241` for the hosted members). These are
+the steps `Rv64imContext.outerSteps` at the decoder pieces read from the front's split
+(`Rv64imContext.decoderInput`); this file names them `Rv64imContext.hostedSteps` and proves that
+the front's output claims ready the hosted stage at them.
+
+**The front alone does not ready the hosted stage.** The hosted stage's input claims include the
+vanishing lane residual of the whole trace, the comparison and sign-extension facts of the M
+records, the membership and one-hot claims of the bridge, and the trace facts of the M checks. The
+front's output claims say nothing about them: the front reads only the M records and the
+auxiliary payload. A trace whose M records are honest and whose one non-M row breaks an RV64I
+constraint satisfies the front's output claims and has a nonzero lane residual. These are facts
+of an honest trace, which the stages test for soundness but which completeness must assume. They
+enter the chain as completeness claims about the trace data (`Rv64imContext.HonestTrace`,
+carried by `OStage.besideHonest`), and do not change the soundness claims.
+
+The bridge also reads the front's endpoint values. That they are true on the front's true output
+is a fact of the map from the front's normalized claims to the registration's endpoints
+(`Rv64imContext.FrontEndpointsTrue`).
+
+## Main definitions
+
+* `OStage.besideHonest`: an oracle stage with a claim about the data added for completeness only.
+* `Rv64imContext.hostedSteps`: the steps of the sparse prologue and the auxiliary draw.
+* `Rv64imContext.ClassRecordsHonest`: the M records pass the comparisons and are sign-extended.
+* `Rv64imContext.HostedTraceFacts`, `Rv64imContext.HonestTrace`: the facts of an honest trace
+  that the hosted stage and the M checks need.
+* `Rv64imContext.FrontEndpointsTrue`: the front's endpoint values are true on its true output.
+
+## Main statements
+
+* `OStage.Cert.besideHonest`: a certified stage stays certified.
+* `Rv64imContext.outerStep_before`: the front's output claims and the class facts give the claim
+  before every hosted step.
+* `Rv64imContext.hostedOuter_pre_of_front`: they give the hosted stage's input claims.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive
+open BinaryJoltQed.Protocol
+open BinaryJoltQed.Verifier.Transcript (F128)
+open BinaryJoltQed.Piop.Integer.Records (Block)
+open Integer.Bridge (BridgeView PointerCertificateView)
+
+section Honest
+
+variable {O₁ O₂ : OracleBundle} {In Out : Type}
+
+/-- **An oracle stage beside a completeness claim about its input data**: the stage `s`, with the
+claim `Inv` of the input data added to its completeness input claims and the same claim of `keep`
+of the output data added to its completeness output claims. The soundness claims are those of
+`s`: `Inv` describes an honest prover's data and is not tested. -/
+def OStage.besideHonest (s : OStage O₁ O₂ In Out) (Inv : O₁.Data → Prop) :
+    OStage O₁ O₂ In Out where
+  spec := s.spec
+  script := s.script
+  keep := s.keep
+  Pre := s.Pre
+  Post := s.Post
+  CompletePre x d := s.CompletePre x d ∧ Inv d
+  CompletePost y e := s.CompletePost y e ∧ Inv (s.keep e)
+  err := s.err
+  errBound := s.errBound
+  cErrBound := s.cErrBound
+
+/-- **A certified oracle stage stays certified beside a completeness claim**: every run extends
+the input data, which `keep` recovers, so a true claim stays true. -/
+theorem OStage.Cert.besideHonest {s : OStage O₁ O₂ In Out} (c : s.Cert)
+    (Inv : O₁.Data → Prop) :
+    (s.besideHonest Inv).Cert where
+  keeps := c.keeps
+  complete x d pre := (c.complete x d pre.1).mono le_rfl fun _ _ h =>
+    ⟨h.1, h.2, h.1 ▸ pre.2⟩
+  sound := c.sound
+  bound := c.bound
+
+end Honest
+
+namespace Rv64imContext
+
+variable (ctx : Rv64imContext)
+
+/-- **The hosted steps of RV64IM**: the prologue's draws over the class blocks of the M layout,
+with the decoder pieces read from the front's split, then the auxiliary draw.
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:761-814`,
+`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241` -/
+abbrev hostedSteps :
+    Fin (ctx.outerSteps ctx.decoderInput).length → DrawStep ctx.front.extended ctx.FrontOut :=
+  (ctx.outerSteps ctx.decoderInput).get
+
+/-- **The M records pass the comparisons and are sign-extended**: for every class block, the
+records pass the comparison of the class, when it has one, and the destination words are
+sign-extended, when the class sign-extends. These are the claims before the comparison and
+sign-extension draws (`sparse.rs:738-768` and `802-814` in
+`crates/binary-jolt-verifier/src/bitz/`), which an honest trace satisfies. -/
+def ClassRecordsHonest (e : ctx.front.extended.Data) : Prop :=
+  ∀ block ∈ ctx.front.plan.layout.classBlocks,
+    (∀ c (h : block.opcode.integerClass.comparison = some c),
+      (⟨block.opcode, c, h, block.logCapacity, block.records, ctx.blockRecords block⟩ :
+        M.ComparisonBlock ctx.front.extended).Passes e) ∧
+    (∀ s (h : block.opcode.integerClass.signExtension = some s),
+      (⟨block.opcode, s, h, signBit_lt_of_signExtension _ h, block.logCapacity,
+        ctx.blockRecords block⟩ : M.SignExtBlock ctx.front.extended).Extended e)
+
+variable {ctx}
+
+/-- **The claim before each step of a class block holds** on the front's true output and records
+that pass the class facts: the comparison and sign-extension claims are the class facts, and the
+decoder pieces hold by the decoder handoff (`decoderStep_before`). -/
+theorem blockStep_before {y : ctx.FrontOut} {e : ctx.front.extended.Data}
+    (post : ctx.bitzFrontOStage.Post y e) (honest : ctx.ClassRecordsHonest e) {block : Block}
+    (hb : block ∈ ctx.front.plan.layout.classBlocks)
+    {s : DrawStep ctx.front.extended ctx.FrontOut}
+    (hs : s ∈ ctx.blockSteps ctx.decoderInput block) : s.Before y e := by
+  unfold blockSteps at hs
+  rcases List.mem_append.mp hs with hs | hs
+  · rcases List.mem_append.mp hs with hs | hs
+    · split at hs
+      · rename_i c h
+        rw [List.mem_singleton] at hs
+        subst hs
+        exact (honest block hb).1 c h
+      · exact absurd hs List.not_mem_nil
+    · exact ctx.decoderStep_before (y := (y, e)) post hb hs
+  · split at hs
+    · rename_i bit h
+      rw [List.mem_singleton] at hs
+      subst hs
+      exact (honest block hb).2 bit h
+    · exact absurd hs List.not_mem_nil
+
+/-- **The claim before every hosted step holds** on the front's true output and records that pass
+the class facts; the auxiliary claims are among the front's output claims
+(`auxClaimsHold_of_output`). -/
+theorem outerStep_before {y : ctx.FrontOut} {e : ctx.front.extended.Data}
+    (post : ctx.bitzFrontOStage.Post y e) (honest : ctx.ClassRecordsHonest e)
+    {s : DrawStep ctx.front.extended ctx.FrontOut} (hs : s ∈ ctx.outerSteps ctx.decoderInput) :
+    s.Before y e := by
+  unfold outerSteps at hs
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨block, hb, hs⟩ := List.mem_flatMap.mp hs
+    exact blockStep_before post honest hb hs
+  · rw [List.mem_singleton] at hs
+    subst hs
+    exact ctx.auxClaimsHold_of_output post
+
+/-- The claim before the hosted step `i` holds (`outerStep_before`). -/
+theorem hostedStep_before {y : ctx.FrontOut} {e : ctx.front.extended.Data}
+    (post : ctx.bitzFrontOStage.Post y e) (honest : ctx.ClassRecordsHonest e)
+    (i : Fin (ctx.outerSteps ctx.decoderInput).length) : (ctx.hostedSteps i).Before y e :=
+  outerStep_before post honest (List.get_mem _ i)
+
+variable (ctx) (view : BridgeView ctx.front.extended) (certificate : PointerCertificateView view)
+  (routes : Routes.Context)
+
+/-- **The facts of an honest trace that the hosted stage and the M checks need**: the class facts
+of the M records, the vanishing lane residual at the RV64IM rows and routes, the membership and
+one-hot claims that the bridge reads, and the trace facts of the M checks. -/
+structure HostedTraceFacts (e : ctx.front.extended.Data) : Prop where
+  /-- The records pass the comparisons and are sign-extended. -/
+  classes : ctx.ClassRecordsHonest e
+  /-- The lane residual vanishes. -/
+  residual : OuterResidualVanishes (view.trace e) view.bytecode.pub (rv64imRouteTensors routes)
+  /-- The records are class members. -/
+  membership : (M.RegisterView.ofBridge view).MembershipHolds e
+  /-- Every chunk of the committed witness is one-hot. -/
+  oneHot : ChunksOneHot view.admitted.widths (fieldTable (view.trace e))
+  /-- The trace facts of the M checks. -/
+  reserved : M.ReservedTraceFacts view certificate e
+
+/-- **The trace data is honest**: every data after the front that extends `d` has the facts of an
+honest trace. Completeness assumes it at the start of the chain; no stage reads it. When the
+bridge reads only the trace and not the auxiliary payload, it is a claim about `d` alone. -/
+def HonestTrace (d : ctx.Bundle.Data) : Prop :=
+  ∀ e, ctx.bitzFrontOStage.keep e = d → ctx.HostedTraceFacts view certificate routes e
+
+variable (endpointsOf : ctx.FrontOut → Fin view.registration.endpointCount → F128)
+
+/-- **The front's endpoint values are true on its true output**: the endpoint values
+`endpointsOf y` that registration reads are true whenever the front's output claims hold. This is
+unproved here. Rust registers the front's normalized native leaves as the endpoints of the M
+coverage (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:333-338`), and the
+front's output claims are those leaves' claims on the record bits. -/
+def FrontEndpointsTrue : Prop :=
+  ∀ y e, ctx.bitzFrontOStage.Post y e →
+    (M.RegisterView.ofBridge view).EndpointsHold (endpointsOf y) e
+
+/-- **The front's true output and an honest trace give the hosted stage's input claims**: the
+claim before every hosted step, the vanishing lane residual, the bridge's carried claims and the
+front's carried claims. Without the honest trace the front's output claims do not give them: the
+lane residual reads trace rows that the front does not read. -/
+theorem hostedOuter_pre_of_front (endpoints : ctx.FrontEndpointsTrue view endpointsOf)
+    {y : ctx.FrontOut} {e : ctx.front.extended.Data} (post : ctx.bitzFrontOStage.Post y e)
+    (facts : ctx.HostedTraceFacts view certificate routes e) :
+    (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes) ctx.hostedSteps
+        (M.hostedBridgeRest view endpointsOf (ctx.frontCarry view certificate))).Pre
+      (prologueStart ctx.hostedSteps y) e :=
+  (hostedOuterStage_pre _ _ _ ctx.hostedSteps _ y e).mpr
+    ⟨hostedStep_before post facts.classes, facts.residual,
+      ⟨endpoints y e post, facts.membership, facts.oneHot⟩, post, facts.reserved⟩
+
+end Rv64imContext
+
+end BinaryJoltQed.Piop.Stages

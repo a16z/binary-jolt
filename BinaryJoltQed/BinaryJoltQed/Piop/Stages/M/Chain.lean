@@ -36,7 +36,6 @@ cycle point $r_3$, the gather's output and the `Advice(r₃)` cell; they keep th
 * `M.AdviceCellTrue`: the `Advice(r₃)` output claim of `router.cycles` is the advice selector's
   extension.
 * `Rv64imContext.frontCarry`: the front's output claims and the trace facts.
-* `Rv64imContext.FrontReadiesOuter`: the front's output claims give the hosted stage's input claims.
 * `Rv64imContext.reservedMiddle`: the hosted `spartan.outer`, the bridge and the M checks.
 
 ## Main statements
@@ -114,20 +113,6 @@ def frontCarry (y : ctx.FrontOut) (e : ctx.front.extended.Data) : Prop :=
 variable {n : ℕ} (routes : Routes.Context)
   (steps : Fin n → DrawStep ctx.front.extended ctx.FrontOut)
   (endpointsOf : ctx.FrontOut → Fin view.registration.endpointCount → F128)
-
-/-- **The front's output claims give the hosted stage's input claims**: every hosted step's
-claim before its draw (the comparisons pass, the decoder pieces and the auxiliary claims are
-true), the lane residual vanishes at the RV64IM rows and routes, the bridge's claims hold at the
-front's endpoint values `endpointsOf y`, and the trace facts hold. This is unproved here: the
-steps are a parameter, and the front's normalized claims are the decoder pieces, the auxiliary
-claims and the native endpoints that Rust passes on
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:217-219`, and lines 327-338 in
-`register_integer`). Completeness alone uses it. -/
-def FrontReadiesOuter : Prop :=
-  ∀ y e, ctx.bitzFrontOStage.Post y e →
-    (∀ i, (steps i).Before y e) ∧
-      OuterResidualVanishes (view.trace e) view.bytecode.pub (rv64imRouteTensors routes) ∧
-      M.BridgeCarry view (endpointsOf y) e ∧ M.ReservedTraceFacts view certificate e
 
 variable (advice : M.CyclesNativeOut view → F128)
 
