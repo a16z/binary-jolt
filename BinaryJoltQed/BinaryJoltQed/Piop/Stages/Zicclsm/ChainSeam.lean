@@ -7,9 +7,10 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.ChainSides
 the cycle point `r₁` of `spartan.outer`, and with a straddle family the pending cycle claim
 `residual + c_mem`. `memory.read` reads both outputs: `c_mem` from `router.slots` and `r₃` from
 `router.cycles`. So the front chain outputs both outputs and carries the claims of
-`router.slots` that `router.cycles` does not read: `c_mem = α G_R(r_bit)`, the store increment
-claim of the value bind, the entry and output claims at `x`, and with no family the rank side
-claims at `x`.
+`router.slots` that `router.cycles` does not read: `c_mem = α G_R(r_bit)`, the entry and output
+claims at `x`, and with no family the rank side claims at `x`. It also outputs the store family's
+draws of the value bind as the field `storeIncrement`, with the store increment claim on them,
+which `reduce.cycles` reads.
 
 This file states the seam between the two stages and certifies them as the last two lines of
 the front chain, in either form.
@@ -23,14 +24,13 @@ the front chain, in either form.
 
 ## Main definitions
 
-* `ZicclsmFrontParams.slotSide`: the side family of `router.slots`, the store increment claim
-  of the value bind beside the data side family.
+* `ZicclsmFrontParams.slotSide`: the side family of `router.slots`, the data side family.
 * `zicclsmSlotsCarried`, `zicclsmSlotsCarriedPlain`: the claims of `router.slots` that
   `router.cycles` does not read, with and without a family.
 * `zicclsmCyclesInput`, `zicclsmCyclesStage`: the input and the stage of `router.cycles` in
   either form.
-* `ZicclsmChainOut`, `zicclsmChainPair`, `zicclsmChainSide`, `zicclsmChainPost`: the output of
-  the chain, the claims beside it and its output claims.
+* `ZicclsmChainOut`, `zicclsmChainSide`, `zicclsmChainPost`: the output of the chain, the claims
+  beside it and its output claims.
 
 ## Main statements
 
@@ -65,30 +65,27 @@ variable {O : OracleBundle} {adm : ZicclsmAdmitted} (p : ZicclsmFrontParams adm 
 
 /-! ## The seam -/
 
-variable (Delta : ZicclsmFrontOut adm → O.Data → Prop)
-  (G : ZicclsmSlotGathers O (ZicclsmFrontOut adm))
+variable (G : ZicclsmSlotGathers O (ZicclsmFrontOut adm))
 
-/-- **The side family of `router.slots` in the front chain**: the carried claim `Delta` of the value
-bind (the store increment claim) as a constant polynomial, beside the data side family of the
-chain (protection, rank agreement, entry and outputs), whose claims `router.slots` reduces to the
-slot point `x`. -/
+/-- **The side family of `router.slots` in the front chain**: the data side family of the chain
+(protection, rank agreement, entry and outputs), whose claims `router.slots` reduces to the slot
+point `x`. It does not read the input claims of `router.slots`. -/
 abbrev ZicclsmFrontParams.slotSide :
-    SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm) → O.Data → Option p.DataIndex →
+    SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm) → O.Data → p.DataIndex →
       MvPolynomial (Fin 17) F128 :=
-  carrySide Delta (p.dataSide view bitsOf)
+  fun _ => p.dataSide view bitsOf
 
-/-- **The front's side output claims at `x`**: the carried claim, the protection side claims, the
-rank side claims, and the entry and output claims at `x`. -/
+/-- **The front's side output claims at `x`**: the protection side claims, the rank side claims,
+and the entry and output claims at `x`. -/
 theorem ZicclsmFrontParams.slotSide_post_iff
     (y : SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm)) (d : O.Data)
     (x : Fin 17 → F128) :
-    (∀ i, MvPolynomial.eval x (p.slotSide view bitsOf Delta y d i) = 0) ↔ Delta y.gathers d ∧
+    (∀ i, MvPolynomial.eval x (p.slotSide view bitsOf y d i) = 0) ↔
       (∀ i, MvPolynomial.eval x (p.protectionSide d i) = 0) ∧
         (∀ i, MvPolynomial.eval x ((zicclsmLinkBits adm view bitsOf).rankSide d i) = 0) ∧
           p.IoSideAt bitsOf x d :=
-  (carrySide_post_iff Delta (p.dataSide view bitsOf) y d x).trans (and_congr Iff.rfl
-    (Sum.forall.trans (and_congr Iff.rfl
-      (Sum.forall.trans (and_congr Iff.rfl (p.ioSide_eval_iff bitsOf x d))))))
+  Sum.forall.trans (and_congr Iff.rfl
+    (Sum.forall.trans (and_congr Iff.rfl (p.ioSide_eval_iff bitsOf x d))))
 
 /-- The fold claims of `router.cycles` at the input from a slots output are the slots fold
 claims. -/
@@ -103,8 +100,7 @@ def ZicclsmRankSideAt (x : Fin 17 → F128) (d : O.Data) : Prop :=
   ∀ i, MvPolynomial.eval x ((zicclsmLinkBits adm view bitsOf).rankSide d i) = 0
 
 /-- **The claims of `router.slots` that `router.cycles` does not read, with no family**: the
-rank side claims and the entry and output claims at `x`. With no family the value bind carries
-no claim. -/
+rank side claims and the entry and output claims at `x`. -/
 def zicclsmSlotsCarriedPlain (y : ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) false)
     (d : O.Data) : Prop :=
   ZicclsmRankSideAt view bitsOf y.x d ∧ p.IoSideAt bitsOf y.x d
@@ -112,34 +108,32 @@ def zicclsmSlotsCarriedPlain (y : ZicclsmSlotsOutput adm.layout.logT (ZicclsmFro
 /-- **The seam from `router.slots` to `router.cycles` with no declared family**: the output
 claims of `router.slots` and the one-hot claim are the input claims of `router.cycles` at the
 mapped input, together with the claims that `router.cycles` does not read
-(`zicclsmSlotsCarriedPlain`), when the carried claim `Delta` holds everywhere, as it does with
-no store family. -/
-theorem slotsToCyclesZicclsmPlain_iff (quiet : ∀ g d, Delta g d)
+(`zicclsmSlotsCarriedPlain`). -/
+theorem slotsToCyclesZicclsmPlain_iff
     (y : ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) false) (d : O.Data) :
-    ZicclsmSlotsOutput.Holds (zicclsmSlotsNative adm view bitsOf) G (p.slotSide view bitsOf Delta) y
-        d ∧ ZicclsmChunksOneHot adm bitsOf d ↔
+    ZicclsmSlotsOutput.Holds (zicclsmSlotsNative adm view bitsOf) G (p.slotSide view bitsOf) y d ∧
+        ZicclsmChunksOneHot adm bitsOf d ↔
       ((zicclsmCycleBatch adm view bitsOf).stageWithSide (p.cycleSides view bitsOf)).Pre
           y.cyclesInput d ∧ zicclsmSlotsCarriedPlain p view bitsOf y d := by
   have hf := foldsHold_iff_slots view bitsOf y.input.r₁ y.x y.folds d
   have hs := p.sides_zero_iff view bitsOf y.cyclesInput d
-  have hside := p.slotSide_post_iff view bitsOf Delta y.input d y.x
+  have hside := p.slotSide_post_iff view bitsOf y.input d y.x
   constructor
   · rintro ⟨⟨folds, side, -⟩, mirrors⟩
-    obtain ⟨-, data, ranks, io⟩ := hside.mp side
+    obtain ⟨data, ranks, io⟩ := hside.mp side
     exact ⟨⟨hf.mpr folds, hs.mpr ⟨mirrors, data⟩⟩, ranks, io⟩
   · rintro ⟨⟨folds, sides⟩, ranks, io⟩
     obtain ⟨mirrors, data⟩ := hs.mp sides
-    exact ⟨⟨hf.mp folds, hside.mpr ⟨quiet _ d, data, ranks, io⟩, trivial⟩, mirrors⟩
+    exact ⟨⟨hf.mp folds, hside.mpr ⟨data, ranks, io⟩, trivial⟩, mirrors⟩
 
 /-- **The claims of `router.slots` that `router.cycles` does not read, with a family**: the exit
-field `c_mem = α G_R(r_bit)`, which `memory.read` reads, the carried claim `Delta` of the value
-bind (in the front, the store increment claim), the entry and output claims at `x`, and that
-every declared family's record table fits the trace, a claim on the committed data that passes
-on. -/
+field `c_mem = α G_R(r_bit)`, which `memory.read` reads, the entry and output claims at `x`, and
+that every declared family's record table fits the trace, a claim on the committed data that
+passes on. -/
 def zicclsmSlotsCarried (y : ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) true)
     (d : O.Data) : Prop :=
   y.pending.memory = y.pending.alpha * MvPolynomial.eval y.bitPoint (G.ram y.input.gathers d) ∧
-    Delta y.input.gathers d ∧ p.IoSideAt bitsOf y.x d ∧ ZicclsmLinksValid adm view bitsOf d
+    p.IoSideAt bitsOf y.x d ∧ ZicclsmLinksValid adm view bitsOf d
 
 /-- **The seam from `router.slots` to `router.cycles` with a declared family**: when the gather
 tables are the value bind's (`ZicclsmGatherTablesRead`), the output claims of `router.slots`, the
@@ -151,13 +145,13 @@ among the claims the equivalence fails: `router.cycles` claims the agreement onl
 family, while the rank side family checks every family. -/
 theorem slotsToCyclesZicclsm_iff (gather : ZicclsmGatherTablesRead view bitsOf G)
     (y : ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) true) (d : O.Data) :
-    ZicclsmSlotsOutput.Holds (zicclsmSlotsNative adm view bitsOf) G (p.slotSide view bitsOf Delta)
+    ZicclsmSlotsOutput.Holds (zicclsmSlotsNative adm view bitsOf) G (p.slotSide view bitsOf)
         y d ∧ (ZicclsmChunksOneHot adm bitsOf d ∧ ZicclsmLinksValid adm view bitsOf d) ↔
       (zicclsmCyclesDeclared p view bitsOf).Pre y.cycleInput d ∧
-        zicclsmSlotsCarried p view bitsOf Delta G y d := by
+        zicclsmSlotsCarried p view bitsOf G y d := by
   have hf := foldsHold_iff_slots view bitsOf y.input.r₁ y.x y.folds d
   have hs := p.sides_zero_iff view bitsOf y.cyclesInput d
-  have hside := p.slotSide_post_iff view bitsOf Delta y.input d y.x
+  have hside := p.slotSide_post_iff view bitsOf y.input d y.x
   have hr := (zicclsmLinkBits adm view bitsOf).rankSide_eval_iff y.toPrefix d
   have hg : (zicclsmLinkTables adm view bitsOf).GatherHolds y.toPrefix d y.pending.trace ↔
       y.pending.trace =
@@ -166,12 +160,12 @@ theorem slotsToCyclesZicclsm_iff (gather : ZicclsmGatherTablesRead view bitsOf G
     exact Iff.of_eq (congrArg (y.pending.trace = ·) (gather y.toPrefix d))
   constructor
   · rintro ⟨⟨folds, side, trace, memory⟩, mirrors, valid⟩
-    obtain ⟨acc, data, ranks, io⟩ := hside.mp side
+    obtain ⟨data, ranks, io⟩ := hside.mp side
     exact ⟨⟨⟨⟨hf.mpr folds, hs.mpr ⟨mirrors, data⟩⟩, hg.mpr trace⟩,
-      fun s _ => hr.mp ranks s⟩, memory, acc, io, valid⟩
-  · rintro ⟨⟨⟨⟨folds, sides⟩, trace⟩, ranks⟩, memory, acc, io, valid⟩
+      fun s _ => hr.mp ranks s⟩, memory, io, valid⟩
+  · rintro ⟨⟨⟨⟨folds, sides⟩, trace⟩, ranks⟩, memory, io, valid⟩
     obtain ⟨mirrors, data⟩ := hs.mp sides
-    exact ⟨⟨hf.mp folds, hside.mpr ⟨acc, data, hr.mpr fun s => ranks s (valid s), io⟩,
+    exact ⟨⟨hf.mp folds, hside.mpr ⟨data, hr.mpr fun s => ranks s (valid s), io⟩,
       hg.mp trace, memory⟩, mirrors, valid⟩
 
 /-! ## `router.cycles` in either form -/
@@ -226,18 +220,18 @@ theorem zicclsmCyclesStage_errBound (straddle : Bool) :
 
 /-! ## The output of the chain -/
 
-/-- **The output of the front chain** in the form `straddle`: the output of `router.slots` and
-that of `router.cycles`. -/
-abbrev ZicclsmChainOut (straddle : Bool) : Type :=
-  ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle ×
-    ZicclsmCyclesOut view bitsOf straddle
-
-/-- The chain's output from the outputs of `router.slots` and `router.cycles`. -/
-def zicclsmChainPair : (straddle : Bool) →
-    ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle →
-      ZicclsmCyclesOut view bitsOf straddle → ZicclsmChainOut view bitsOf straddle
-  | true, s, w => (s, w)
-  | false, s, w => (s, w)
+/-- **The output of the front chain** in the form `straddle`: the outputs of `router.slots` and of
+`router.cycles`, which `memory.read` both reads
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:43-50`), and the store family's draws
+of the value bind, for the store increment claim, which `reduce.cycles` reads from the straddle
+registrations (`crates/binary-jolt-verifier/src/verifier/reduce.rs:48`). -/
+structure ZicclsmChainOut (straddle : Bool) where
+  /-- The output claims of `router.slots`. -/
+  slots : ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle
+  /-- The output claims of `router.cycles`. -/
+  cycles : ZicclsmCyclesOut view bitsOf straddle
+  /-- The store family's draws, for the store increment claim (`zicclsmStoreIncrementClaim`). -/
+  storeIncrement : ZicclsmStoreDraws adm
 
 variable (adm) in
 /-- **The claims about the committed data that pass beside the front**: every address chunk is
@@ -249,74 +243,82 @@ def zicclsmChainSide : (straddle : Bool) → O.Data → Prop
 
 /-- **The output claims of the front chain** in the form `straddle`: the claims of
 `router.slots` that `router.cycles` does not read (`zicclsmSlotsCarried`,
-`zicclsmSlotsCarriedPlain`) and the output claims of `router.cycles`. -/
+`zicclsmSlotsCarriedPlain`), the output claims of `router.cycles`, and the store increment claim
+on the field `storeIncrement`. -/
 def zicclsmChainPost :
     (straddle : Bool) → ZicclsmChainOut view bitsOf straddle → O.Data → Prop
-  | true, w, d => zicclsmSlotsCarried p view bitsOf Delta G w.1 d ∧
-      (zicclsmCyclesStage p view bitsOf true).Post w.2 d
-  | false, w, d => zicclsmSlotsCarriedPlain p view bitsOf w.1 d ∧
-      (zicclsmCyclesStage p view bitsOf false).Post w.2 d
+  | true, w, d => zicclsmSlotsCarried p view bitsOf G w.slots d ∧
+      (zicclsmCyclesStage p view bitsOf true).Post w.cycles d ∧
+      zicclsmStoreIncrementClaim adm view bitsOf w.storeIncrement d
+  | false, w, d => zicclsmSlotsCarriedPlain p view bitsOf w.slots d ∧
+      (zicclsmCyclesStage p view bitsOf false).Post w.cycles d ∧
+      zicclsmStoreIncrementClaim adm view bitsOf w.storeIncrement d
 
 /-! ## The last two lines -/
 
-variable (deg : ∀ y d i j, (p.slotSide view bitsOf Delta y d i).degreeOf j ≤ 2)
+variable (deg : ∀ y d i j, (p.slotSide view bitsOf y d i).degreeOf j ≤ 2)
 
 /-- **`router.slots` in the form `straddle`** with the front's side family (`slotSide`). -/
 abbrev ZicclsmFrontParams.slotsForm (straddle : Bool) :
     Stage O (SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm))
       (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle) :=
-  routerSlotsZicclsmForm (zicclsmSlotsNative adm view bitsOf) G (p.slotSide view bitsOf Delta) deg
+  routerSlotsZicclsmForm (zicclsmSlotsNative adm view bitsOf) G (p.slotSide view bitsOf) deg
     straddle
 
 /-- **The `router.slots` and `router.cycles` lines with the `output` line are sound** from the
-input claims of `router.slots` and the claims beside the front, when, with a family, the gather
-tables are the value bind's and, with none, the carried claim `Delta` holds everywhere. The slots
+input claims of `router.slots`, the claims beside the front and the store increment claim on the
+store family's draws `inc`, when, with a family, the gather tables are the value bind's. The slots
 claims and the claims beside give the input claims of `router.cycles` and the carried claims
-(`slotsToCyclesZicclsm_iff`, `slotsToCyclesZicclsmPlain_iff`); a false carried claim stays
-false, since `router.cycles` keeps the data. -/
+(`slotsToCyclesZicclsm_iff`, `slotsToCyclesZicclsmPlain_iff`); a false carried claim or a false
+store increment claim stays false, since `router.cycles` keeps the data and the output line
+outputs `inc` unchanged. -/
 theorem soundAt_slotsCycles (straddle : Bool)
     (gather : straddle = true → ZicclsmGatherTablesRead view bitsOf G)
-    (quiet : straddle = false → ∀ g d, Delta g d)
-    (y : SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm)) (d : O.Data) :
-    SoundAt (((p.slotsForm view bitsOf Delta G deg straddle).script y).bind fun s =>
+    (y : SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm)) (inc : ZicclsmStoreDraws adm)
+    (d : O.Data) :
+    SoundAt (((p.slotsForm view bitsOf G deg straddle).script y).bind fun s =>
         ((zicclsmCyclesStage p view bitsOf straddle).script
           (zicclsmCyclesInput adm straddle s)).bind fun w =>
-        outputLine (zicclsmChainPair view bitsOf straddle s w))
-      d ((p.slotsForm view bitsOf Delta G deg straddle).Pre y d ∧
-        zicclsmChainSide adm view bitsOf straddle d)
-      (zicclsmChainPost p view bitsOf Delta G straddle)
-      ((p.slotsForm view bitsOf Delta G deg straddle).errThen
+        outputLine (ZicclsmChainOut.mk s w inc))
+      d ((p.slotsForm view bitsOf G deg straddle).Pre y d ∧
+        zicclsmChainSide adm view bitsOf straddle d ∧
+          zicclsmStoreIncrementClaim adm view bitsOf inc d)
+      (zicclsmChainPost p view bitsOf G straddle)
+      ((p.slotsForm view bitsOf G deg straddle).errThen
         (zicclsmCyclesStage p view bitsOf straddle).errThenOutput) := by
   have cS :=
     routerSlotsZicclsmForm_cert straddle _ (zicclsmSlotsNative_facts adm view bitsOf) G _ deg
-  refine cS.bindScope (frame := zicclsmChainSide adm view bitsOf straddle d) id fun s => ?_
+  refine cS.bindScope (frame := zicclsmChainSide adm view bitsOf straddle d ∧
+    zicclsmStoreIncrementClaim adm view bitsOf inc d) id fun s => ?_
   have post := Iff.of_eq (congrFun (congrFun
     (routerSlotsZicclsmForm_post straddle (zicclsmSlotsNative adm view bitsOf) G _ deg) s) d)
   have cC := zicclsmCyclesStage_cert p view bitsOf straddle
   cases straddle
-  · have link := slotsToCyclesZicclsmPlain_iff p view bitsOf Delta G (quiet rfl) s d
-    exact cC.bindScope (frame := zicclsmSlotsCarriedPlain p view bitsOf s d)
-      (fun h => ⟨post.mpr (link.mpr h).1, (link.mpr h).2⟩) fun _ =>
-        soundAt_output fun h => ⟨h.2, h.1⟩
-  · have link := slotsToCyclesZicclsm_iff p view bitsOf Delta G (gather rfl) s d
-    exact cC.bindScope (frame := zicclsmSlotsCarried p view bitsOf Delta G s d)
-      (fun h => ⟨post.mpr (link.mpr h).1, (link.mpr h).2⟩) fun _ =>
-        soundAt_output fun h => ⟨h.2, h.1⟩
+  · have link := slotsToCyclesZicclsmPlain_iff p view bitsOf G s d
+    exact cC.bindScope (frame := zicclsmSlotsCarriedPlain p view bitsOf s d ∧
+      zicclsmStoreIncrementClaim adm view bitsOf inc d)
+      (fun ⟨c, carried, i⟩ => ⟨post.mpr (link.mpr ⟨c, carried⟩).1, (link.mpr ⟨c, carried⟩).2, i⟩)
+      fun _ => soundAt_output fun h => ⟨h.2.1, h.1, h.2.2⟩
+  · have link := slotsToCyclesZicclsm_iff p view bitsOf G (gather rfl) s d
+    exact cC.bindScope (frame := zicclsmSlotsCarried p view bitsOf G s d ∧
+      zicclsmStoreIncrementClaim adm view bitsOf inc d)
+      (fun ⟨c, carried, i⟩ => ⟨post.mpr (link.mpr ⟨c, carried⟩).1, (link.mpr ⟨c, carried⟩).2, i⟩)
+      fun _ => soundAt_output fun h => ⟨h.2.1, h.1, h.2.2⟩
 
 /-- **The `router.slots` and `router.cycles` lines with the `output` line are complete** from
-the input claims of `router.slots` and the claims beside the front, under the premises of
-`soundAt_slotsCycles`. -/
+the input claims of `router.slots`, the claims beside the front and the store increment claim on
+`inc`, under the premise of `soundAt_slotsCycles`. -/
 theorem completeAt_slotsCycles (straddle : Bool)
     (gather : straddle = true → ZicclsmGatherTablesRead view bitsOf G)
-    (quiet : straddle = false → ∀ g d, Delta g d)
-    {y : SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm)} {d : O.Data}
-    (pre : (p.slotsForm view bitsOf Delta G deg straddle).Pre y d)
-    (side : zicclsmChainSide adm view bitsOf straddle d) :
-    CompleteAt (((p.slotsForm view bitsOf Delta G deg straddle).script y).bind fun s =>
+    {y : SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm)} {inc : ZicclsmStoreDraws adm}
+    {d : O.Data} (pre : (p.slotsForm view bitsOf G deg straddle).Pre y d)
+    (side : zicclsmChainSide adm view bitsOf straddle d)
+    (increment : zicclsmStoreIncrementClaim adm view bitsOf inc d) :
+    CompleteAt (((p.slotsForm view bitsOf G deg straddle).script y).bind fun s =>
         ((zicclsmCyclesStage p view bitsOf straddle).script
           (zicclsmCyclesInput adm straddle s)).bind fun w =>
-        outputLine (zicclsmChainPair view bitsOf straddle s w))
-      d fun z e => e = d ∧ zicclsmChainPost p view bitsOf Delta G straddle z d := by
+        outputLine (ZicclsmChainOut.mk s w inc))
+      d fun z e => e = d ∧ zicclsmChainPost p view bitsOf G straddle z d := by
   have cS :=
     routerSlotsZicclsmForm_cert straddle _ (zicclsmSlotsNative_facts adm view bitsOf) G _ deg
   refine cS.bindComplete pre fun s h => ?_
@@ -324,11 +326,10 @@ theorem completeAt_slotsCycles (straddle : Bool)
     (routerSlotsZicclsmForm_post straddle (zicclsmSlotsNative adm view bitsOf) G _ deg) s) d)
   have cC := zicclsmCyclesStage_cert p view bitsOf straddle
   cases straddle
-  · have link := (slotsToCyclesZicclsmPlain_iff p view bitsOf Delta G (quiet rfl) s d).mp
+  · have link := (slotsToCyclesZicclsmPlain_iff p view bitsOf G s d).mp ⟨post.mp h, side⟩
+    exact cC.bindComplete link.1 fun w hw => completeAt_output ⟨rfl, link.2, hw, increment⟩
+  · have link := (slotsToCyclesZicclsm_iff p view bitsOf G (gather rfl) s d).mp
       ⟨post.mp h, side⟩
-    exact cC.bindComplete link.1 fun w hw => completeAt_output ⟨rfl, link.2, hw⟩
-  · have link := (slotsToCyclesZicclsm_iff p view bitsOf Delta G (gather rfl) s d).mp
-      ⟨post.mp h, side⟩
-    exact cC.bindComplete link.1 fun w hw => completeAt_output ⟨rfl, link.2, hw⟩
+    exact cC.bindComplete link.1 fun w hw => completeAt_output ⟨rfl, link.2, hw, increment⟩
 
 end BinaryJoltQed.Piop.Stages
