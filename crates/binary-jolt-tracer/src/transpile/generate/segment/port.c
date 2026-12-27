@@ -1,12 +1,3 @@
-static inline void segment_port_mark_dirty(SegmentLog *log, uint64_t page) {
-    const uint64_t mask = UINT64_C(1) << (page & 63);
-    uint64_t *bits = log->dirty_bits + (page >> 6);
-    if (__builtin_expect(!(*bits & mask), 0)) {
-        *bits |= mask;
-        *log->dirty_pages++ = page;
-    }
-}
-
 int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
                       const uint64_t *bases, unsigned call) {
     BaseLog *base = mem->log;
@@ -32,12 +23,6 @@ int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
             __builtin_memcpy(log->tape, input.words, input.len * sizeof(uint64_t));
             log->tape += input.len;
             continue;
-        }
-        const uint64_t page_words = SCOUT_PAGE_BYTES / sizeof(uint64_t);
-        const uint64_t first_page = first_word / page_words;
-        const uint64_t last_page = last_word / page_words;
-        for (uint64_t page = first_page; page <= last_page; ++page) {
-            segment_port_mark_dirty(log, page);
         }
         uint64_t *tape = log->tape;
         Undo *undo = log->undo;

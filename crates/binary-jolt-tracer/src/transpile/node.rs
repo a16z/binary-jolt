@@ -195,6 +195,14 @@ impl NodeLog {
         })
     }
 
+    pub(super) const fn ram_end(&self) -> u64 {
+        self.ram_end
+    }
+
+    pub(super) const fn store_floor(&self) -> u64 {
+        self.store_floor
+    }
+
     pub(super) fn loan_ram(&mut self, cpu: &mut SourceCpu) {
         self.ram = cpu.ram.data.native_flat_parts_tracked().0;
     }
@@ -541,6 +549,9 @@ impl TranspiledProgram {
                     return Err(TranspileError::RowLimit(request.max_source_rows));
                 }
                 NativeStop::Budget => {}
+                NativeStop::Tail => {
+                    return Err(TranspileError::TraceLog("unexpected native tail exit"));
+                }
                 NativeStop::Call => {
                     let pc = cpu.read_pc();
                     let index = program

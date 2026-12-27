@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fmt::Write,
 };
 
@@ -29,7 +29,8 @@ const TEXT_SLOT_BYTES: u64 = Stride::FULL.bytes();
 const TEXT_ALIGN_MASK: u64 = TEXT_SLOT_BYTES - 1;
 const EXECUTION_REGION_SHIFT: u32 = 10;
 pub(super) const BASE_REGION_SHIFT: u32 = 8;
-pub(super) const SEGMENT_REGION_SHIFT: u32 = 10;
+pub(super) const SEGMENT_REGION_SHIFT: u32 = 9;
+pub(crate) const SEGMENT_MAX_BB_LEN: usize = 16;
 const BASE_MEMORY: &str = include_str!("generate/base_memory.c");
 
 pub(super) struct Source {
@@ -54,6 +55,7 @@ struct ExecutionRegion<'a> {
     table: &'a InstructionTable,
     capture: Option<CaptureAbi<'a>>,
     segment: Option<&'a SegmentCodegen>,
+    block_targets: Option<&'a HashSet<u64>>,
 }
 
 impl ExecutionRegion<'_> {
@@ -199,6 +201,29 @@ _Static_assert(sizeof(Mem)=={memory_bytes},"native memory ABI");
         } else {
             EXECUTION_REGION_SHIFT
         };
+        let block_targets = if segment.is_some() {
+            let mut targets = HashSet::new();
+            let _ = targets.insert(entry);
+            for (_, instruction) in emitted() {
+                let source = instruction.source_instruction();
+                if matches!(
+                    source.kind(),
+                    Kind::BEQ
+                        | Kind::BNE
+                        | Kind::BLT
+                        | Kind::BGE
+                        | Kind::BLTU
+                        | Kind::BGEU
+                        | Kind::JAL
+                ) {
+                    let imm = source.row().operands.imm as u64;
+                    let _ = targets.insert(instruction.address().wrapping_add(imm));
+                }
+            }
+            Some(targets)
+        } else {
+            None
+        };
         let mut regions = BTreeMap::<u64, Vec<_>>::new();
         for (index, instruction) in emitted() {
             let id = instruction.address() >> shift;
@@ -231,6 +256,7 @@ _Static_assert(sizeof(Mem)=={memory_bytes},"native memory ABI");
                     table,
                     capture,
                     segment: segment.as_ref(),
+                    block_targets: block_targets.as_ref(),
                 }),
             )?;
             if !base {
@@ -379,6 +405,98 @@ fn write_functions<'a>(
             }
         }
     }
+    let mut seg_has_loads = false;
+    let mut seg_has_stores = false;
+    let mut seg_has_ports = false;
+    let mut seg_has_counts = false;
+    let mut seg_blocks: Vec<(usize, usize)> = Vec::new();
+    let mut seg_block_starts: HashMap<u64, usize> = HashMap::new();
+    if let Some(seg) = segment {
+        let is_standalone = |inst: &Instruction| -> bool {
+            let source = inst.source_instruction();
+            let kind = source.kind();
+            if matches!(kind, Kind::JoltSuccess | Kind::EBREAK | Kind::ECALL) {
+                return true;
+            }
+            if region.is_some_and(|r| r.native_call(inst)) {
+                return source
+                    .row()
+                    .inline
+                    .and_then(BinaryMultiply::from_key)
+                    .is_none();
+            }
+            let load = matches!(
+                kind,
+                Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
+            );
+            let store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
+            !load
+                && !store
+                && branch_condition(kind).is_none()
+                && instruction_expr(
+                    kind,
+                    inst.address(),
+                    source.row().operands.imm as u64,
+                    "UINT64_C(0)",
+                )
+                .is_none()
+                && kind != Kind::FENCE
+        };
+        let ends_block = |inst: &Instruction| -> bool {
+            let kind = inst.source_instruction().kind();
+            branch_condition(kind).is_some() || matches!(kind, Kind::JAL | Kind::JALR)
+        };
+        for &(_, instruction) in &ordinary {
+            let source = instruction.source_instruction();
+            let kind = source.kind();
+            if seg.domain(instruction.address()).is_some() {
+                seg_has_counts = true;
+            }
+            if region.is_some_and(|r| r.native_call(instruction)) {
+                if source.row().inline.and_then(PortCall::from_key).is_some() {
+                    seg_has_ports = true;
+                }
+            } else if matches!(
+                kind,
+                Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
+            ) {
+                seg_has_loads = true;
+            } else if matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD) {
+                seg_has_stores = true;
+            }
+        }
+        let targets = region.and_then(|r| r.block_targets);
+        let mut pos = 0;
+        while pos < ordinary.len() {
+            let start = pos;
+            let (start_idx, start_inst) = ordinary[start];
+            let _ = seg_block_starts.insert(start_inst.address(), start_idx);
+            if is_standalone(start_inst) || ends_block(start_inst) {
+                pos += 1;
+            } else {
+                pos += 1;
+                while pos < ordinary.len() && pos - start < SEGMENT_MAX_BB_LEN {
+                    let prev_pc = ordinary[pos - 1].1.address();
+                    let (_, next_inst) = ordinary[pos];
+                    let next_pc = next_inst.address();
+                    if next_pc != prev_pc.wrapping_add(INSTRUCTION_BYTES)
+                        || is_standalone(next_inst)
+                        || targets.is_some_and(|t| t.contains(&next_pc))
+                    {
+                        break;
+                    }
+                    pos += 1;
+                    if ends_block(next_inst) {
+                        break;
+                    }
+                }
+            }
+            seg_blocks.push((start, pos));
+        }
+    }
+    let seg_has_mem = seg_has_loads || seg_has_stores || seg_has_ports;
+    let seg_has_undo = seg_has_stores || seg_has_ports;
+    let seg_has_segment = seg_has_mem || seg_has_counts;
     let halts: Vec<_> = ordinary
         .iter()
         .filter(|(_, instruction)| {
@@ -474,29 +592,21 @@ fn write_functions<'a>(
             output.push_str("uint64_t *x=s->x;\n");
         }
         if segment.is_some() {
-            output.push_str(
-                "BaseLog *const base=(BaseLog*)(void*)out;\
-                 BaseMemory base_mem={base,ctx,memory};\
-                 NodeLog *const node=&base->common;\
-                 SegmentLog *const segment=base->segment;\
-                 Census *const census=segment->census;\
-                 uint64_t *ram=node->ram;\
-                 const uint64_t ram_end=node->ram_end;\
-                 const uint64_t store_lo=node->store_floor>BASE_RAM_START?node->store_floor:BASE_RAM_START;\
-                 const uint64_t ram_span=ram_end>BASE_RAM_START?ram_end-BASE_RAM_START:0;\
-                 const uint64_t store_span=ram_end>store_lo?ram_end-store_lo:0;\
-                 const uint64_t ram_word_bias=(BASE_RAM_START-base->lowest)>>3;\
-                 const uint64_t *const tape_start=segment->tape_start;\
-                 uint64_t *tape=segment->tape;\
-                 Undo *undo=segment->undo;\
-                 uint64_t *dirty_pages=segment->dirty_pages;\
-                 uint64_t *const dirty_bits=segment->dirty_bits;\
-                 uint64_t *const counts=segment->counts;\
-                 uint64_t fast_min_idx=UINT64_MAX,fast_max_idx=0,last_dirty_page=UINT64_MAX;\
-                 uint64_t rem=budget;\
-                 (void)ram_span;(void)store_span;(void)store_lo;(void)tape_start;\
-                 (void)dirty_bits;(void)counts;(void)last_dirty_page;\n",
-            );
+            output.push_str("BaseLog *const base=(BaseLog*)(void*)out; uint64_t rem=budget;\n");
+            if seg_has_segment {
+                output.push_str("SegmentLog *const segment=base->segment;\n");
+            }
+            if seg_has_mem {
+                output.push_str(
+                    "NodeLog *const node=&base->common;\
+                     BaseMemory base_mem={base,ctx,memory};\
+                     uint64_t *ram=node->ram;\
+                     uint64_t *tape=segment->tape;\n",
+                );
+            }
+            if seg_has_undo {
+                output.push_str("Undo *undo=segment->undo;\n");
+            }
         } else if base.is_some() {
             output.push_str("BaseLog*base=(BaseLog*)(void*)out;BaseMemory base_mem={base,ctx,memory};uint32_t*indices=base->next_index;\n");
         } else if capture.is_some() {
@@ -542,13 +652,28 @@ fn write_functions<'a>(
         output.push_str("default: RETURN(1);}}");
 
         output.push_str(" switch(ip) {\n");
-        for (index, instruction) in &ordinary {
-            writeln!(
-                output,
-                "case {}: goto i{index};",
-                literal(instruction.address())
-            )
-            .unwrap();
+        if segment.is_some() {
+            for &(start, end) in &seg_blocks {
+                let (start_idx, start_inst) = ordinary[start];
+                writeln!(
+                    output,
+                    "case {}: goto i{start_idx};",
+                    literal(start_inst.address())
+                )
+                .unwrap();
+                for &(_, mid_inst) in &ordinary[start + 1..end] {
+                    writeln!(output, "case {}: RETURN(7);", literal(mid_inst.address())).unwrap();
+                }
+            }
+        } else {
+            for (index, instruction) in &ordinary {
+                writeln!(
+                    output,
+                    "case {}: goto i{index};",
+                    literal(instruction.address())
+                )
+                .unwrap();
+            }
         }
         output.push_str("default: break; }\n");
         for &(start, end, first) in &nops {
@@ -587,65 +712,274 @@ fn write_functions<'a>(
             }
         }
         output.push_str("RETURN(2);\n");
-        for &(index, instruction) in &ordinary {
-            let source = instruction.source_instruction();
-            let kind = source.kind();
-            let o = source.row().operands;
-            let pc = instruction.address();
-            let pc_lit = literal(pc);
-            let imm = literal(o.imm as u64);
-            if matches!(kind, Kind::JoltSuccess | Kind::EBREAK) {
-                writeln!(output, "i{index}: ip={pc_lit}; RETURN(0);").unwrap();
-                continue;
-            }
-            if let Some(segment) = segment {
-                let fallthrough = pc.wrapping_add(INSTRUCTION_BYTES);
-                let fallthrough_lit = literal(fallthrough);
-                let target = pc.wrapping_add(o.imm as u64);
-                let seg_edge = |dest: u64| -> String {
-                    if let Some(next_idx) = labels.get(&dest) {
-                        format!("goto i{next_idx};")
-                    } else if region.is_some_and(|region| (dest >> region.shift) != region.id) {
-                        format!("ip={};RETURN(5);", literal(dest))
-                    } else {
-                        format!("ip={};goto dispatch;", literal(dest))
+        if let Some(segment) = segment {
+            let seg_edge = |dest: u64| -> String {
+                if let Some(next_idx) = seg_block_starts.get(&dest) {
+                    format!("goto i{next_idx};")
+                } else if region.is_some_and(|region| (dest >> region.shift) != region.id) {
+                    format!("ip={};RETURN(5);", literal(dest))
+                } else {
+                    format!("ip={};goto dispatch;", literal(dest))
+                }
+            };
+            for &(start, end) in &seg_blocks {
+                let block_len = end - start;
+                let (start_idx, start_inst) = ordinary[start];
+                let start_pc_lit = literal(start_inst.address());
+                if block_len == 1
+                    && matches!(
+                        start_inst.source_instruction().kind(),
+                        Kind::JoltSuccess | Kind::EBREAK
+                    )
+                {
+                    writeln!(output, "i{start_idx}: ip={start_pc_lit}; RETURN(0);").unwrap();
+                    continue;
+                }
+                if block_len == 1 {
+                    writeln!(
+                        output,
+                        "i{start_idx}: if(__builtin_expect(rem==0,0)){{ip={start_pc_lit};RETURN(1);}}"
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(
+                        output,
+                        "i{start_idx}: if(__builtin_expect(rem<{block_len},0)){{ip={start_pc_lit};RETURN(rem?7:1);}}"
+                    )
+                    .unwrap();
+                }
+                for (j, &(index, instruction)) in ordinary[start..end].iter().enumerate() {
+                    let is_last = j + 1 == block_len;
+                    let source = instruction.source_instruction();
+                    let kind = source.kind();
+                    let o = source.row().operands;
+                    let pc = instruction.address();
+                    let pc_lit = literal(pc);
+                    let imm = literal(o.imm as u64);
+                    let fallthrough = pc.wrapping_add(INSTRUCTION_BYTES);
+                    let fallthrough_lit = literal(fallthrough);
+                    let target = pc.wrapping_add(o.imm as u64);
+                    if region.is_some_and(|region| region.native_call(instruction)) {
+                        if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key)
+                        {
+                            segment.binary(output, binary, pc, o)?;
+                            if is_last {
+                                writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough))
+                                    .unwrap();
+                            }
+                        } else if let Some(call) = source.row().inline.and_then(PortCall::from_key)
+                        {
+                            let call_field = match call {
+                                PortCall::Keccak(flavour) => {
+                                    format!("keccak[{}]", flavour as usize)
+                                }
+                                PortCall::Bigint(_) => "bigint".to_owned(),
+                            };
+                            writeln!(
+                                output,
+                                "{{const uint64_t bases[3]={{r10,r11,r12}};\
+                                 segment->tape=tape;segment->undo=undo;\
+                                 const int port_rc=jolt_segment_port(&base_mem,{pc_lit},base->source_row+(budget-rem),bases,{});\
+                                 ram=node->ram;tape=segment->tape;undo=segment->undo;\
+                                 if(__builtin_expect(port_rc!=0,0)){{ip={pc_lit};RETURN(4);}}\
+                                 ++segment->calls->{call_field};}}",
+                                call.advice_code(),
+                            )
+                            .unwrap();
+                            segment.count(output, pc);
+                            writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough)).unwrap();
+                        } else {
+                            writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                        }
+                        continue;
                     }
-                };
-                writeln!(
-                    output,
-                    "i{index}: if(__builtin_expect(rem==0,0)){{ip={pc_lit};RETURN(1);}}"
-                )
-                .unwrap();
-                if region.is_some_and(|region| region.native_call(instruction)) {
-                    if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key) {
-                        segment.binary(output, binary, pc, o, &seg_edge(fallthrough))?;
-                    } else if let Some(call) = source.row().inline.and_then(PortCall::from_key) {
-                        let call_field = match call {
-                            PortCall::Keccak(flavour) => format!("keccak[{}]", flavour as usize),
-                            PortCall::Bigint(_) => "bigint".to_owned(),
-                        };
+                    if kind == Kind::ECALL {
+                        writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                        continue;
+                    }
+                    let load = matches!(
+                        kind,
+                        Kind::LB
+                            | Kind::LBU
+                            | Kind::LH
+                            | Kind::LHU
+                            | Kind::LW
+                            | Kind::LWU
+                            | Kind::LD
+                    );
+                    let store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
+                    let condition = branch_condition(kind);
+                    let expr = instruction_expr(kind, pc, o.imm as u64, &imm);
+                    if expr.is_none()
+                        && !load
+                        && !store
+                        && condition.is_none()
+                        && kind != Kind::FENCE
+                    {
+                        writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                        continue;
+                    }
+                    if let Some(rs1) = o.rs1 {
+                        writeln!(output, "a={};", register(rs1)).unwrap();
+                    }
+                    if let Some(rs2) = o.rs2 {
+                        writeln!(output, "b={};", register(rs2)).unwrap();
+                    }
+                    let repeats = instruction
+                        .try_jolt_instruction_row()
+                        .is_ok_and(|row| row.self_jump_repeats());
+                    if load {
+                        let size = width(kind);
+                        let signed = u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW));
+                        let site = index as u64
+                            | (u64::from(size.trailing_zeros()) << 32)
+                            | (u64::from(signed) << 34);
                         writeln!(
                             output,
-                            "{{const uint64_t bases[3]={{r10,r11,r12}};\
-                             segment->tape=tape;segment->undo=undo;segment->dirty_pages=dirty_pages;\
-                             const int port_rc=jolt_segment_port(&base_mem,{pc_lit},base->source_row+(budget-rem),bases,{});\
-                             ram=node->ram;tape=segment->tape;undo=segment->undo;dirty_pages=segment->dirty_pages;\
-                             if(__builtin_expect(port_rc!=0,0)){{ip={pc_lit};RETURN(4);}}\
-                             ++segment->calls->{call_field};}}",
-                            call.advice_code(),
+                            "SEGMENT_LOAD({size},{signed},{},a,{imm},{pc_lit},{},{j});",
+                            literal(site),
+                            literal(segment.access_metadata(pc, kind, o.rd.unwrap_or(0))),
                         )
                         .unwrap();
+                        if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                            writeln!(output, "{}=m.loaded;", register(rd)).unwrap();
+                        }
+                        if is_last {
+                            writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough)).unwrap();
+                        }
+                    } else if store {
+                        let size = width(kind);
+                        let site =
+                            index as u64 | (u64::from(size.trailing_zeros()) << 32) | (1_u64 << 35);
+                        writeln!(
+                            output,
+                            "SEGMENT_STORE({size},{},a,b,{imm},{pc_lit},{},{j});",
+                            literal(site),
+                            literal(segment.access_metadata(pc, kind, 0)),
+                        )
+                        .unwrap();
+                        if is_last {
+                            writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough)).unwrap();
+                        }
+                    } else if let Some(condition) = condition {
+                        if repeats && target == pc {
+                            if j > 0 {
+                                writeln!(
+                                    output,
+                                    "if({condition}){{rem-={j};ip={pc_lit};RETURN(6);}}"
+                                )
+                                .unwrap();
+                            } else {
+                                writeln!(output, "if({condition}){{ip={pc_lit};RETURN(6);}}")
+                                    .unwrap();
+                            }
+                            segment.count(output, pc);
+                            writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough)).unwrap();
+                        } else {
+                            segment.count(output, pc);
+                            writeln!(
+                                output,
+                                "rem-={block_len};if({condition}){{{}}}{}",
+                                seg_edge(target),
+                                seg_edge(fallthrough),
+                            )
+                            .unwrap();
+                        }
+                    } else if kind == Kind::JAL {
+                        if repeats && target == pc {
+                            if j > 0 {
+                                writeln!(output, "rem-={j};ip={pc_lit};RETURN(6);").unwrap();
+                            } else {
+                                writeln!(output, "ip={pc_lit};RETURN(6);").unwrap();
+                            }
+                        } else {
+                            if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                                writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
+                            }
+                            segment.count(output, pc);
+                            writeln!(output, "rem-={block_len};{}", seg_edge(target)).unwrap();
+                        }
+                    } else if kind == Kind::JALR {
+                        writeln!(output, "next=(a+{imm})&~UINT64_C(1);").unwrap();
+                        if repeats {
+                            if j > 0 {
+                                writeln!(
+                                    output,
+                                    "if(next=={pc_lit}){{rem-={j};ip={pc_lit};RETURN(6);}}"
+                                )
+                                .unwrap();
+                            } else {
+                                writeln!(output, "if(next=={pc_lit}){{ip={pc_lit};RETURN(6);}}")
+                                    .unwrap();
+                            }
+                        }
+                        if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                            writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
+                        }
                         segment.count(output, pc);
-                        writeln!(output, "{}", seg_edge(fallthrough)).unwrap();
+                        writeln!(output, "rem-={block_len};ip=next;goto dispatch;").unwrap();
                     } else {
-                        writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                        if let Some(expr) = expr {
+                            if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                                writeln!(output, "{}=(uint64_t)({expr});", register(rd)).unwrap();
+                            }
+                        }
+                        segment.count(output, pc);
+                        if is_last {
+                            writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough)).unwrap();
+                        }
                     }
+                }
+            }
+        } else {
+            for &(index, instruction) in &ordinary {
+                let source = instruction.source_instruction();
+                let kind = source.kind();
+                let o = source.row().operands;
+                let pc = instruction.address();
+                let pc_lit = literal(pc);
+                let imm = literal(o.imm as u64);
+                if matches!(kind, Kind::JoltSuccess | Kind::EBREAK) {
+                    writeln!(output, "i{index}: ip={pc_lit}; RETURN(0);").unwrap();
+                    continue;
+                }
+                let tick = if base.is_some() {
+                    "if(__builtin_expect(count==budget,0))RETURN(1);"
+                } else {
+                    "TICK();"
+                };
+                writeln!(output, "i{index}: {tick} pc={pc_lit}; ip=pc;").unwrap();
+                if region.is_some_and(|region| region.native_call(instruction)) {
+                    if base.is_some_and(|plan| plan.is_fixture())
+                        && source.row().inline.and_then(MemoryCall::from_key).is_some()
+                    {
+                        writeln!(
+                            output,
+                            "\n\
+                         if(base->capture){{\n\
+                         if(budget-count<1)RETURN(4);\n\
+                         CallSite call={{pc,base->source_row+count,{{r10,r11,r12}},indices}};\n\
+                         if(base->capture->call(ctx,base->capture,base,&call))RETURN(4);\n\
+                         indices=call.indices;\n\
+                         count+=1;ip=pc+{INSTRUCTION_BYTES};goto dispatch;}}\n"
+                        )
+                        .unwrap();
+                    }
+                    output.push_str("RETURN(4);\n");
                     continue;
                 }
                 if kind == Kind::ECALL {
-                    writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                    output.push_str("RETURN(3);\n");
                     continue;
                 }
+                writeln!(
+                    output,
+                    "a={};b={};d={};next=pc+{INSTRUCTION_BYTES};",
+                    o.rs1.map_or("0".into(), register),
+                    o.rs2.map_or("0".into(), register),
+                    o.rd.map_or("0".into(), register)
+                )
+                .unwrap();
                 let load = matches!(
                     kind,
                     Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
@@ -654,263 +988,140 @@ fn write_functions<'a>(
                 let condition = branch_condition(kind);
                 let expr = instruction_expr(kind, pc, o.imm as u64, &imm);
                 if expr.is_none() && !load && !store && condition.is_none() && kind != Kind::FENCE {
-                    writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
-                    continue;
+                    return Err(SourceTraceError::UnsupportedInstruction { pc, kind }.into());
                 }
-                if let Some(rs1) = o.rs1 {
-                    writeln!(output, "a={};", register(rs1)).unwrap();
-                }
-                if let Some(rs2) = o.rs2 {
-                    writeln!(output, "b={};", register(rs2)).unwrap();
-                }
-                let repeats = instruction
-                    .try_jolt_instruction_row()
-                    .is_ok_and(|row| row.self_jump_repeats());
                 if load || store {
-                    let size = width(kind);
-                    let signed = u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW));
-                    let site = index as u64
-                        | (u64::from(size.trailing_zeros()) << 32)
-                        | (u64::from(signed) << 34)
-                        | (u64::from(store) << 35);
-                    let store_val = if store { "b" } else { "UINT64_C(0)" };
-                    writeln!(
-                        output,
-                        "SEGMENT_ACCESS({size},{signed},{},{},a,{store_val},{imm},{pc_lit},{});",
-                        u8::from(store),
-                        literal(site),
-                        literal(segment.access_metadata(pc, kind, o.rd.unwrap_or(0))),
-                    )
-                    .unwrap();
-                    if load {
-                        if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
-                            writeln!(output, "{}=m.loaded;", register(rd)).unwrap();
-                        }
-                    }
-                    writeln!(output, "--rem;\n{}", seg_edge(fallthrough)).unwrap();
-                } else if let Some(condition) = condition {
-                    if repeats && target == pc {
-                        writeln!(output, "if({condition}){{ip={pc_lit};RETURN(6);}}").unwrap();
-                        segment.count(output, pc);
-                        writeln!(output, "{}", seg_edge(fallthrough)).unwrap();
-                    } else {
-                        segment.count(output, pc);
-                        writeln!(
+                    if let (true, Some(straddles)) = (trace_log, straddles) {
+                        expanded_access(
                             output,
-                            "if({condition}){{{}}}{}",
-                            seg_edge(target),
-                            seg_edge(fallthrough),
-                        )
-                        .unwrap();
-                    }
-                } else if kind == Kind::JAL {
-                    if repeats && target == pc {
-                        writeln!(output, "ip={pc_lit};RETURN(6);").unwrap();
-                    } else {
-                        if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
-                            writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
-                        }
-                        segment.count(output, pc);
-                        writeln!(output, "{}", seg_edge(target)).unwrap();
-                    }
-                } else if kind == Kind::JALR {
-                    writeln!(output, "next=(a+{imm})&~UINT64_C(1);").unwrap();
-                    if repeats {
-                        writeln!(output, "if(next=={pc_lit}){{ip={pc_lit};RETURN(6);}}").unwrap();
-                    }
-                    if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
-                        writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
-                    }
-                    segment.count(output, pc);
-                    output.push_str("ip=next;goto dispatch;\n");
-                } else {
-                    if let Some(expr) = expr {
-                        if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
-                            writeln!(output, "{}=(uint64_t)({expr});", register(rd)).unwrap();
-                        }
-                    }
-                    segment.count(output, pc);
-                    writeln!(output, "{}", seg_edge(fallthrough)).unwrap();
-                }
-                continue;
-            }
-            let tick = if base.is_some() {
-                "if(__builtin_expect(count==budget,0))RETURN(1);"
-            } else {
-                "TICK();"
-            };
-            writeln!(output, "i{index}: {tick} pc={pc_lit}; ip=pc;").unwrap();
-            if region.is_some_and(|region| region.native_call(instruction)) {
-                if base.is_some_and(|plan| plan.is_fixture())
-                    && source.row().inline.and_then(MemoryCall::from_key).is_some()
-                {
-                    writeln!(
-                        output,
-                        "\n\
-                         if(base->capture){{\n\
-                         if(budget-count<1)RETURN(4);\n\
-                         CallSite call={{pc,base->source_row+count,{{r10,r11,r12}},indices}};\n\
-                         if(base->capture->call(ctx,base->capture,base,&call))RETURN(4);\n\
-                         indices=call.indices;\n\
-                         count+=1;ip=pc+{INSTRUCTION_BYTES};goto dispatch;}}\n"
-                    )
-                    .unwrap();
-                }
-                output.push_str("RETURN(4);\n");
-                continue;
-            }
-            if kind == Kind::ECALL {
-                output.push_str("RETURN(3);\n");
-                continue;
-            }
-            writeln!(
-                output,
-                "a={};b={};d={};next=pc+{INSTRUCTION_BYTES};",
-                o.rs1.map_or("0".into(), register),
-                o.rs2.map_or("0".into(), register),
-                o.rd.map_or("0".into(), register)
-            )
-            .unwrap();
-            let load = matches!(
-                kind,
-                Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
-            );
-            let store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
-            let condition = branch_condition(kind);
-            let expr = instruction_expr(kind, pc, o.imm as u64, &imm);
-            if expr.is_none() && !load && !store && condition.is_none() && kind != Kind::FENCE {
-                return Err(SourceTraceError::UnsupportedInstruction { pc, kind }.into());
-            }
-            if load || store {
-                if let (true, Some(straddles)) = (trace_log, straddles) {
-                    expanded_access(
-                        output,
-                        straddles,
-                        index,
-                        kind,
-                        store,
-                        if store { 0 } else { o.rd.unwrap_or(0) },
-                        &imm,
-                        text,
-                    );
-                } else if trace_log {
-                    let miss = format!("{{m=(Mem){{0}};if(memory(ctx,{index},a,b,&m))RETURN(4);}}");
-                    word_access(output, kind, store, &imm, text, &miss);
-                } else if base.is_some() {
-                    let size = width(kind);
-                    let signed = matches!(kind, Kind::LB | Kind::LH | Kind::LW);
-                    let site = index as u64
-                        | (u64::from(size.trailing_zeros()) << 32)
-                        | (u64::from(signed) << 34)
-                        | (u64::from(store) << 35);
-                    writeln!(
+                            straddles,
+                            index,
+                            kind,
+                            store,
+                            if store { 0 } else { o.rd.unwrap_or(0) },
+                            &imm,
+                            text,
+                        );
+                    } else if trace_log {
+                        let miss =
+                            format!("{{m=(Mem){{0}};if(memory(ctx,{index},a,b,&m))RETURN(4);}}");
+                        word_access(output, kind, store, &imm, text, &miss);
+                    } else if base.is_some() {
+                        let size = width(kind);
+                        let signed = matches!(kind, Kind::LB | Kind::LH | Kind::LW);
+                        let site = index as u64
+                            | (u64::from(size.trailing_zeros()) << 32)
+                            | (u64::from(signed) << 34)
+                            | (u64::from(store) << 35);
+                        writeln!(
                         output,
                         "if(BASE_ACCESS(&base_mem,{},a,b,{imm},count,{},&m.loaded))RETURN(BASE_ACCESS_ERROR);",
                         literal(site),
                         literal(pc.wrapping_add(INSTRUCTION_BYTES)),
                     )
                     .unwrap();
-                } else if capture.is_some() {
-                    node_access(output, index, kind, store, &imm);
-                } else {
+                    } else if capture.is_some() {
+                        node_access(output, index, kind, store, &imm);
+                    } else {
+                        writeln!(
+                            output,
+                            "m=(Mem){{0}};if(memory(ctx,{index},a,b,&m))RETURN(4);"
+                        )
+                        .unwrap();
+                    }
+                }
+                if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                    if load {
+                        writeln!(output, "{}=m.loaded;", register(rd)).unwrap();
+                    }
+                    if let Some(expr) = expr {
+                        writeln!(output, "{}=(uint64_t)({expr});", register(rd)).unwrap();
+                    }
+                }
+                if let Some(condition) = condition {
+                    writeln!(output, "if({condition})next=pc+{imm};").unwrap();
+                }
+                if kind == Kind::JAL {
+                    writeln!(output, "next=pc+{imm};").unwrap();
+                }
+                if kind == Kind::JALR {
+                    writeln!(output, "next=(a+{imm})&~UINT64_C(1);").unwrap();
+                }
+                if base.is_none() {
+                    writeln!(output, "{}=0;", register(0)).unwrap();
+                }
+                if record {
+                    let tags = u8::from(o.rs1.is_some())
+                        | (u8::from(o.rs2.is_some()) << 1)
+                        | (u8::from(o.rd.is_some()) << 2)
+                        | if load {
+                            8
+                        } else if store {
+                            16
+                        } else {
+                            0
+                        };
+                    let mem = if load || store {
+                        ".address=m.address,.pre=m.pre,.post=m.post,"
+                    } else {
+                        ""
+                    };
+                    writeln!(output,"out[count]=(Row){{.pc=pc,.next_pc=next,.a=a,.b=b,.old=d,.result={},{} .index={index},.rs1={},.rs2={},.rd={},.tags={tags}}};",o.rd.map_or("0".into(),register),mem,o.rs1.unwrap_or(0),o.rs2.unwrap_or(0),o.rd.unwrap_or(0)).unwrap();
+                }
+                if let Some(CaptureAbi::Node(bytecode)) = capture {
+                    if let Some(opcode) = bytecode
+                        .index_of_pc(pc)
+                        .and_then(|index| bytecode.rows().get(index))
+                        .and_then(|row| row.mode)
+                        .and_then(MOpcode::from_mode)
+                    {
+                        writeln!(output, "node->m_counts[{}]++;", opcode as usize).unwrap();
+                    }
+                }
+                if capture.is_some() && base.is_none() && (load || store) {
+                    output.push_str("if(words)*words++=m.pre;\n");
+                }
+                if let Some(bytecode) = base {
+                    let index = bytecode
+                        .index_of_pc(pc)
+                        .and_then(|index| u32::try_from(index).ok())
+                        .unwrap_or(u32::MAX);
+                    writeln!(output, "TRACE_INDEX({index}U);").unwrap();
+                }
+                if base.is_none() {
+                    output.push_str("count++;");
+                }
+                output.push_str("ip=next;\n");
+                if instruction
+                    .try_jolt_instruction_row()
+                    .is_ok_and(|row| row.self_jump_repeats())
+                {
+                    output.push_str("if(next==pc)RETURN(6);\n");
+                }
+                // Direct successors become native edges. Dynamic JALR targets use
+                // the one checked dispatch, preserving missing-word fetch errors.
+                let target = pc.wrapping_add(o.imm as u64);
+                let edge = |target| {
+                    labels.get(&target).map_or_else(
+                        || "goto dispatch;".to_owned(),
+                        |index| format!("goto i{index};"),
+                    )
+                };
+                if kind == Kind::JALR {
+                    output.push_str("goto dispatch;\n");
+                } else if kind == Kind::JAL {
+                    writeln!(output, "{}", edge(target)).unwrap();
+                } else if let Some(condition) = condition {
                     writeln!(
                         output,
-                        "m=(Mem){{0}};if(memory(ctx,{index},a,b,&m))RETURN(4);"
+                        "if({condition}){{{}}}{}",
+                        edge(target),
+                        edge(pc.wrapping_add(INSTRUCTION_BYTES))
                     )
                     .unwrap();
-                }
-            }
-            if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
-                if load {
-                    writeln!(output, "{}=m.loaded;", register(rd)).unwrap();
-                }
-                if let Some(expr) = expr {
-                    writeln!(output, "{}=(uint64_t)({expr});", register(rd)).unwrap();
-                }
-            }
-            if let Some(condition) = condition {
-                writeln!(output, "if({condition})next=pc+{imm};").unwrap();
-            }
-            if kind == Kind::JAL {
-                writeln!(output, "next=pc+{imm};").unwrap();
-            }
-            if kind == Kind::JALR {
-                writeln!(output, "next=(a+{imm})&~UINT64_C(1);").unwrap();
-            }
-            if base.is_none() {
-                writeln!(output, "{}=0;", register(0)).unwrap();
-            }
-            if record {
-                let tags = u8::from(o.rs1.is_some())
-                    | (u8::from(o.rs2.is_some()) << 1)
-                    | (u8::from(o.rd.is_some()) << 2)
-                    | if load {
-                        8
-                    } else if store {
-                        16
-                    } else {
-                        0
-                    };
-                let mem = if load || store {
-                    ".address=m.address,.pre=m.pre,.post=m.post,"
                 } else {
-                    ""
-                };
-                writeln!(output,"out[count]=(Row){{.pc=pc,.next_pc=next,.a=a,.b=b,.old=d,.result={},{} .index={index},.rs1={},.rs2={},.rd={},.tags={tags}}};",o.rd.map_or("0".into(),register),mem,o.rs1.unwrap_or(0),o.rs2.unwrap_or(0),o.rd.unwrap_or(0)).unwrap();
-            }
-            if let Some(CaptureAbi::Node(bytecode)) = capture {
-                if let Some(opcode) = bytecode
-                    .index_of_pc(pc)
-                    .and_then(|index| bytecode.rows().get(index))
-                    .and_then(|row| row.mode)
-                    .and_then(MOpcode::from_mode)
-                {
-                    writeln!(output, "node->m_counts[{}]++;", opcode as usize).unwrap();
+                    writeln!(output, "{}", edge(pc.wrapping_add(INSTRUCTION_BYTES))).unwrap();
                 }
-            }
-            if capture.is_some() && base.is_none() && (load || store) {
-                output.push_str("if(words)*words++=m.pre;\n");
-            }
-            if let Some(bytecode) = base {
-                let index = bytecode
-                    .index_of_pc(pc)
-                    .and_then(|index| u32::try_from(index).ok())
-                    .unwrap_or(u32::MAX);
-                writeln!(output, "TRACE_INDEX({index}U);").unwrap();
-            }
-            if base.is_none() {
-                output.push_str("count++;");
-            }
-            output.push_str("ip=next;\n");
-            if instruction
-                .try_jolt_instruction_row()
-                .is_ok_and(|row| row.self_jump_repeats())
-            {
-                output.push_str("if(next==pc)RETURN(6);\n");
-            }
-            // Direct successors become native edges. Dynamic JALR targets use
-            // the one checked dispatch, preserving missing-word fetch errors.
-            let target = pc.wrapping_add(o.imm as u64);
-            let edge = |target| {
-                labels.get(&target).map_or_else(
-                    || "goto dispatch;".to_owned(),
-                    |index| format!("goto i{index};"),
-                )
-            };
-            if kind == Kind::JALR {
-                output.push_str("goto dispatch;\n");
-            } else if kind == Kind::JAL {
-                writeln!(output, "{}", edge(target)).unwrap();
-            } else if let Some(condition) = condition {
-                writeln!(
-                    output,
-                    "if({condition}){{{}}}{}",
-                    edge(target),
-                    edge(pc.wrapping_add(INSTRUCTION_BYTES))
-                )
-                .unwrap();
-            } else {
-                writeln!(output, "{}", edge(pc.wrapping_add(INSTRUCTION_BYTES))).unwrap();
             }
         }
         if expanded_log {
@@ -951,17 +1162,13 @@ fn write_functions<'a>(
             output.push_str("node->next=words;node->ram=ram;node->min_address=min_address;node->max_address=max_address;");
         }
         if segment.is_some() {
-            output.push_str(
-                "segment->tape=tape;segment->undo=undo;segment->dirty_pages=dirty_pages;\
-                 if(fast_min_idx<=fast_max_idx){\
-                 const uint64_t lo=BASE_RAM_START+(fast_min_idx<<3);\
-                 const uint64_t hi=BASE_RAM_START+(fast_max_idx<<3);\
-                 const uint64_t hi_word=fast_max_idx+ram_word_bias;\
-                 if(lo<node->min_address)node->min_address=lo;\
-                 if(hi>node->max_address)node->max_address=hi;\
-                 if(hi_word>census->highest_word)census->highest_word=hi_word;}\
-                 count=budget-rem;base->source_row+=count;",
-            );
+            if seg_has_mem {
+                output.push_str("segment->tape=tape;");
+            }
+            if seg_has_undo {
+                output.push_str("segment->undo=undo;");
+            }
+            output.push_str("count=budget-rem;base->source_row+=count;");
         } else if base.is_some() {
             output.push_str("base->source_row+=count;base->next_index=indices;");
         }

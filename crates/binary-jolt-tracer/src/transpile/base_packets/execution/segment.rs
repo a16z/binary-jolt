@@ -7,16 +7,16 @@ use std::{
     sync::Arc,
 };
 
-use binary_jolt_arith::Bytecode;
+use binary_jolt_arith::{family::capacity::RecordType, Bytecode};
 use binary_jolt_isa::{DecodeMode, PortCall, PortWords, SourceExecutionError, SourceTraceError};
-use common::protected_words::ProtectedWords;
+use common::{constants::RAM_START_ADDRESS, protected_words::ProtectedWords};
 use jolt_program::execution::TraceInputs;
 
 use super::NativeBaseLog;
 use crate::{
     segment::{
         CallCounts, Census, DirtyPages, PortRecord, RecordDomains, Scout, SegmentData,
-        SegmentError, SegmentUndo, TerminalEffect, SEGMENT_ROWS,
+        SegmentError, SegmentUndo, TerminalEffect,
     },
     source_trace::{ram::RamWords, SourceCpu, SourceExecution},
     transpile::{
@@ -29,6 +29,7 @@ use crate::{
             segment_key,
         },
         compile::compile_flags,
+        generate::SEGMENT_MAX_BB_LEN,
         loaded::checked_device,
         CaptureAbi, CaptureBuild, CompileTimings, Context, NativeBasePlan, NativeOutput,
         NativeStop, Optimization, TranspileError, TranspiledProgram,
@@ -37,6 +38,13 @@ use crate::{
 };
 
 const MAX_PORT_WORDS: usize = 25;
+
+pub(crate) enum NativeOutcome {
+    Finished,
+    Budget,
+    Tail(usize),
+    Error(SourceTraceError),
+}
 
 #[derive(Clone, Copy)]
 pub enum NativeSegmentOptimization {
@@ -83,6 +91,8 @@ pub struct NativeSegmentProgram {
     lowest: u64,
     domains: usize,
     words_per_row: usize,
+    starts: Arc<[Option<u8>]>,
+    straddles: [u8; RecordType::STRADDLE_CLASSES],
 }
 
 impl NativeSegmentProgram {
@@ -321,6 +331,12 @@ impl NativeSegmentProgram {
                 .filter_map(|(index, _)| port_width(index))
                 .fold(2, usize::max),
         };
+        let mut starts = vec![None; native.program.instructions.len()];
+        for &(pc, domain) in domains.starts() {
+            if let Some(index) = native.program.table.lookup(pc) {
+                starts[index as usize] = domain;
+            }
+        }
         Self {
             timings,
             program: program.clone(),
@@ -328,7 +344,19 @@ impl NativeSegmentProgram {
             lowest: plan.lowest_address(),
             domains: domains.count(),
             words_per_row,
+            starts: Arc::from(starts),
+            straddles: domains.straddles(),
         }
+    }
+
+    pub(crate) const MAX_BB_LEN: usize = SEGMENT_MAX_BB_LEN;
+
+    pub(crate) fn starts(&self) -> &[Option<u8>] {
+        &self.starts
+    }
+
+    pub(crate) const fn straddles(&self) -> [u8; RecordType::STRADDLE_CLASSES] {
+        self.straddles
     }
 
     pub const fn timings(&self) -> CompileTimings {
@@ -378,21 +406,33 @@ impl NativeSegmentProgram {
 
 #[repr(C)]
 struct SegmentLog {
+    ram_words: u64,
+    ram_span: u64,
+    obs_min_idx: u64,
+    obs_span_idx: u64,
+    store_lo: u64,
+    store_words: u64,
+    store_span: u64,
+    tape_start: *const u64,
+    store_bias: u64,
+    store_word_bias: u64,
+    ram_word_bias: u64,
+    counts: *mut u64,
     tape: *mut u64,
     undo: *mut SegmentUndo,
+    census: *mut Census,
+    calls: *mut CallCounts,
     ports: *mut PortRecord,
     post: *mut u64,
     dirty_pages: *mut u64,
     dirty_bits: *mut u64,
-    counts: *mut u64,
-    census: *mut Census,
-    calls: *mut CallCounts,
     post_origin: u64,
-    tape_start: *const u64,
     post_start: *const u64,
     port: SegmentPortFn,
     scratch: *mut [PortWords; 3],
 }
+
+const _: () = assert!(std::mem::size_of::<SegmentLog>() == 192);
 
 type SegmentPortFn = unsafe extern "C" fn(
     *mut c_void,
@@ -434,32 +474,53 @@ impl NativeSegmentProgram {
         scratch: &mut [PortWords; 3],
         calls: &mut CallCounts,
         terminal: &mut Option<(TerminalEffect, bool)>,
-    ) -> Result<Result<bool, SourceTraceError>, SegmentError> {
+        budget: usize,
+    ) -> Result<NativeOutcome, SegmentError> {
         // The low half of a GF pair may extend the budget by one row.
-        const MAX_ROWS: usize = SEGMENT_ROWS + 1;
-        let words = MAX_ROWS * self.words_per_row;
+        let max_rows = budget + 1;
+        let words = max_rows * self.words_per_row;
+        let write_words = max_rows * MAX_PORT_WORDS;
         reserve(&mut data.tape, words)?;
-        reserve(&mut data.ports, MAX_ROWS)?;
-        reserve(&mut data.post_words, words)?;
-        reserve(undo, words)?;
-        let pages = words.min(dirty.bits.len() * 64 - dirty.pages.len());
+        reserve(&mut data.ports, max_rows)?;
+        reserve(&mut data.post_words, write_words)?;
+        reserve(undo, write_words)?;
+        let pages = write_words.min(dirty.bits.len() * 64 - dirty.pages.len());
         reserve(&mut dirty.pages, pages)?;
         let mut base = NativeBaseLog::new(&mut execution.cpu, &execution.program.table)?;
         base.source_row = execution.dimensions.trace_length;
         let first_row = base.source_row;
         let post = spare(&mut data.post_words);
+        let ram_end = base.common.ram_end();
+        let ram_span = ram_end.saturating_sub(RAM_START_ADDRESS);
+        let store_lo = base
+            .common
+            .store_floor()
+            .max(RAM_START_ADDRESS)
+            .saturating_add(7)
+            & !7;
+        let store_span = ram_end.saturating_sub(store_lo);
         let mut log = SegmentLog {
+            ram_words: ram_span >> 3,
+            ram_span,
+            obs_min_idx: u64::MAX,
+            obs_span_idx: 0,
+            store_lo,
+            store_words: store_span >> 3,
+            store_span,
+            tape_start: data.tape.as_ptr(),
+            store_bias: store_lo.saturating_sub(RAM_START_ADDRESS) >> 3,
+            store_word_bias: store_lo.saturating_sub(self.lowest) >> 3,
+            ram_word_bias: RAM_START_ADDRESS.saturating_sub(self.lowest) >> 3,
+            counts: data.record_counts[census.record_start as usize..].as_mut_ptr(),
             tape: spare(&mut data.tape),
             undo: spare(undo),
+            census,
+            calls,
             ports: spare(&mut data.ports),
             post,
             dirty_pages: spare(&mut dirty.pages),
             dirty_bits: dirty.bits.as_mut_ptr(),
-            counts: data.record_counts[census.record_start as usize..].as_mut_ptr(),
-            census,
-            calls,
             post_origin: data.post_words.len() as u64,
-            tape_start: data.tape.as_ptr(),
             post_start: post,
             port: segment_port,
             scratch,
@@ -470,7 +531,7 @@ impl NativeSegmentProgram {
             &mut execution.cpu,
             &mut execution.dimensions,
             NativeOutput::Segment(&mut base, terminal),
-            SEGMENT_ROWS,
+            budget,
         );
         // SAFETY: each row appends at most the decoded port width or two
         // scalar words. Each dirty page needs a write and is appended once.
@@ -481,13 +542,17 @@ impl NativeSegmentProgram {
             extend(&mut data.post_words, log.post);
             extend(&mut dirty.pages, log.dirty_pages);
         }
-        census.rows = (execution.dimensions.trace_length - first_row) as u64;
+        let ran = execution.dimensions.trace_length - first_row;
+        census.rows += ran as u64;
         base.common
             .finish_ram(&mut execution.cpu, &mut execution.dimensions);
         match stop {
-            Ok(NativeStop::Finished) => Ok(Ok(false)),
-            Ok(NativeStop::Budget) => Ok(Ok(true)),
-            Err(TranspileError::Trace(SourceExecutionError::Source(error))) => Ok(Err(error)),
+            Ok(NativeStop::Finished) => Ok(NativeOutcome::Finished),
+            Ok(NativeStop::Budget) => Ok(NativeOutcome::Budget),
+            Ok(NativeStop::Tail) => Ok(NativeOutcome::Tail(ran)),
+            Err(TranspileError::Trace(SourceExecutionError::Source(error))) => {
+                Ok(NativeOutcome::Error(error))
+            }
             Err(error) => Err(error.into()),
             Ok(NativeStop::Call) => {
                 Err(TranspileError::TraceLog("unexpected native scout exit").into())

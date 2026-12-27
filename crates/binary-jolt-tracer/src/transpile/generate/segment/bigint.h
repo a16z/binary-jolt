@@ -143,10 +143,8 @@ static int64_t segment_divsteps_62_var(int64_t eta, uint64_t f0, uint64_t g0,
         int limit = eta < 1 ? 2 : (int)eta + 1;
         if (limit > 6) limit = 6;
         if (limit > i) limit = i;
-        const uint64_t mask = (UINT64_C(1) << limit) - 1;
-        uint64_t w = (g * inv256[(f >> 1) & 127]) & mask;
-        const uint64_t half = UINT64_C(1) << (limit - 1);
-        if (w >= half) w -= mask + 1;
+        const unsigned shift = 64 - (unsigned)limit;
+        const uint64_t w = (uint64_t)((int64_t)((g * inv256[(f >> 1) & 127]) << shift) >> shift);
         g += w * f;
         q += w * u;
         r += w * v;

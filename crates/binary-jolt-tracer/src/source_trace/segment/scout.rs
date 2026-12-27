@@ -5,7 +5,7 @@ use std::{
 };
 
 #[cfg(feature = "transpile-experimental")]
-use crate::transpile::{NativeSegmentProgram, TranspiledProgram};
+use crate::transpile::{NativeOutcome, NativeSegmentProgram, TranspiledProgram};
 use crate::BinaryJoltProgram;
 use binary_jolt_arith::{family::capacity::RecordType, Bytecode};
 use binary_jolt_isa::{DecodeMode, PortCall, PortWords, SourceTraceError};
@@ -709,21 +709,90 @@ impl Scout {
             .ok_or(SegmentError::Geometry)?;
         #[cfg(feature = "transpile-experimental")]
         if matches!(self.engine, Engine::Native(_)) {
-            return self.advance_with(|scout, segment, _| {
-                let state = &mut scout.capture;
-                let Engine::Native(kernel) = &scout.engine else {
-                    return Err(SegmentError::Geometry);
-                };
-                kernel.run(
-                    &mut scout.execution,
-                    &mut scout.data,
-                    &mut state.undo,
-                    &mut state.dirty,
-                    &mut segment.census,
-                    &mut scout.scratch,
-                    &mut scout.call_counts,
-                    &mut state.terminal,
-                )
+            return self.advance_with(|scout, segment, checkpoint| {
+                let mut remaining = SEGMENT_ROWS;
+                loop {
+                    let outcome = {
+                        let Engine::Native(kernel) = &scout.engine else {
+                            return Err(SegmentError::Geometry);
+                        };
+                        kernel.run(
+                            &mut scout.execution,
+                            &mut scout.data,
+                            &mut scout.capture.undo,
+                            &mut scout.capture.dirty,
+                            &mut segment.census,
+                            &mut scout.scratch,
+                            &mut scout.call_counts,
+                            &mut scout.capture.terminal,
+                            remaining,
+                        )?
+                    };
+                    match outcome {
+                        NativeOutcome::Finished => return Ok(Ok(false)),
+                        NativeOutcome::Budget => return Ok(Ok(true)),
+                        NativeOutcome::Error(error) => return Ok(Err(error)),
+                        NativeOutcome::Tail(ran) => {
+                            remaining = remaining.saturating_sub(ran);
+                            if remaining == 0 {
+                                return Ok(Ok(true));
+                            }
+                            let step = if remaining < NativeSegmentProgram::MAX_BB_LEN {
+                                remaining
+                            } else {
+                                1
+                            };
+                            let first_count = segment.census.record_start as usize;
+                            let before_rows = segment.census.rows;
+                            let (starts, straddles) = match &scout.engine {
+                                Engine::Native(kernel) => (kernel.starts(), kernel.straddles()),
+                                Engine::Interpreter { .. } => return Err(SegmentError::Geometry),
+                            };
+                            let more = scout.execution.program.run_steps_mode::<false, ScoutMemory<
+                                '_,
+                                ScoutState,
+                                _,
+                                _,
+                                false,
+                            >>(
+                                &mut scout.execution.cpu,
+                                &mut scout.execution.dimensions,
+                                |_, _| {},
+                                None,
+                                Some(step),
+                                |_| {},
+                                &mut ScoutMemory {
+                                    tape: &mut scout.data.tape,
+                                    ports: &mut scout.data.ports,
+                                    post_words: &mut scout.data.post_words,
+                                    census: &mut segment.census,
+                                    counts: &mut scout.data.record_counts[first_count..],
+                                    starts,
+                                    straddles,
+                                    lowest_address: scout.lowest_address,
+                                    capture: &mut scout.capture,
+                                    first_row: checkpoint.row,
+                                    first_word: checkpoint.tape_cursor - scout.data.tape_origin,
+                                    domain: None,
+                                    call: None,
+                                    port_extent: 0,
+                                    trigger: |_, _| false,
+                                    observe: |_| {},
+                                    call_counts: &mut scout.call_counts,
+                                },
+                                &mut scout.scratch,
+                            );
+                            let stepped = (segment.census.rows - before_rows) as usize;
+                            remaining = remaining.saturating_sub(stepped);
+                            match more {
+                                Ok(false) => return Ok(Ok(false)),
+                                Err(error) => return Ok(Err(error)),
+                                Ok(true) if remaining == 0 => return Ok(Ok(true)),
+                                Ok(true) => {}
+                            }
+                        }
+                    }
+                }
             });
         }
         self.advance::<false, _, _>(|_, _| false, |_| {})

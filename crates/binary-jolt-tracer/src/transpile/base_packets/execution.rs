@@ -18,6 +18,7 @@ use crate::source_trace::{ram::AccessWidth, InstructionTable, SourceCpu, SourceE
 mod inline_calls;
 use inline_calls::InlineCalls;
 mod segment;
+pub(crate) use segment::NativeOutcome;
 pub use segment::{
     NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram, PrebuiltScoutArtifact,
 };
@@ -337,6 +338,9 @@ impl<'p, 'a> NativeBaseExecution<'p, 'a> {
                     return Err(TranspileError::RowLimit(self.max_source_rows));
                 }
                 NativeStop::Budget => break false,
+                NativeStop::Tail => {
+                    return Err(TranspileError::TraceLog("unexpected native tail exit"));
+                }
                 NativeStop::Call => {}
             }
             let rows = 1;

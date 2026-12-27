@@ -22,7 +22,7 @@ use super::{
 };
 
 const REGIONS_PER_UNIT: usize = 64;
-const SEGMENT_REGIONS_PER_UNIT: usize = 16;
+const SEGMENT_REGIONS_PER_UNIT: usize = 32;
 const COMPILER_WORKING_DIR: &str = "/";
 pub(super) const SEGMENT_COMPILER: &str = "clang";
 const RTLD_NOW: c_int = 2;

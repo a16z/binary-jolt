@@ -111,6 +111,7 @@ impl TranspiledProgram {
         match status {
             1 => Ok(NativeStop::Budget),
             4 => Ok(NativeStop::Call),
+            7 => Ok(NativeStop::Tail),
             2 => Err(SourceTraceError::PcOutsideProgram { pc: state.pc }.into()),
             6 => Err(SourceTraceError::EndedWithoutHalt { pc: state.pc }.into()),
             _ => {
