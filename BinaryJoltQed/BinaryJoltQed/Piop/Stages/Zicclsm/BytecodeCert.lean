@@ -28,6 +28,8 @@ when one is. The halt check, the draw bound and the address batch are those of
   error of the RV64I stage (`memoryBytecodeZicclsmPlainStage_errBound_eq`).
 * `memoryBytecodeZicclsmHostedStage_errBound_le`: with a family, the error is at most
   `(M + 3 + 2 max(b, M + 1) + M (d + e)) / |F|`.
+* `eval_memoryBytecodeZicclsmPlain`: with no family, the verifier's checks are the mask-2 halt
+  check, the round checks and `v' = β (z_bc + γ_κ eq(f, a_bc) Σ_y col_y(a_bc))`.
 
 ## References
 
@@ -231,5 +233,100 @@ theorem memoryBytecodeZicclsmHostedStage_errBound_le {d e : ℕ}
   simp only [div_eq_mul_inv]
   push_cast
   ring
+
+/-! ## The verifier's checks -/
+
+/-- The address batch of the stage with no family, which reports no endpoint values. -/
+abbrev zicclsmPlainBatch (K : Type) [Inhabited K] (Field : OccupiedSlot adm.occupancy → Type) :
+    Batch O (ZicclsmBytecodeState adm PortIn)
+      (ZicclsmBytecodeOutput adm × Endpoints counts K Field) :=
+  zicclsmBytecodeBatch adm bitsOf (fun y => (y, ZicclsmBytecode.noEndpoints)) Prod.fst
+
+/-- **The transcript of the stage with no family**: the halt check sends and draws nothing, then
+`γ`, `β`, the `b` rounds and `z_bc`. -/
+def zicclsmPlainTranscript (K : Type) [Inhabited K] (Field : OccupiedSlot adm.occupancy → Type)
+    (γ : ZicclsmBytecodeTerm adm → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (zicclsmPlainBatch adm bitsOf (PortIn := PortIn) (counts := counts) K
+      Field).roundsSpec)
+    (z : F128) :
+    OracleTranscript (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn)
+      (counts := counts) K Field).spec :=
+  (zicclsmHaltCheckStage adm bitsOf fun _ _ => True).seqTranscript (input := id)
+    ((zicclsmBytecodeDraw adm bitsOf fun _ _ => True).seq
+      ((zicclsmPlainBatch adm bitsOf K Field).stageWithSide
+        (zicclsmBytecodeMirror adm bitsOf (fun y => (y, ZicclsmBytecode.noEndpoints)) Prod.fst
+          fun _ => rfl)) id)
+    ⟨⟩ ((zicclsmBytecodeDraw adm bitsOf fun _ _ => True).seqTranscript (input := id)
+      (zicclsmPlainBatch adm bitsOf K Field).stage ⟨γ, ⟨⟩⟩
+      ((zicclsmPlainBatch adm bitsOf K Field).transcript β rounds z))
+
+/-- The checks of the address reduction with no family: `eval_memoryBytecodeZicclsmPlain`
+without the halt check. -/
+private theorem eval_zicclsmPlainAddress (K : Type) [Inhabited K]
+    (Field : OccupiedSlot adm.occupancy → Type) (x : ZicclsmBytecodeInput adm × PortIn)
+    (d : O.Data) (γ : ZicclsmBytecodeTerm adm → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (zicclsmPlainBatch adm bitsOf (PortIn := PortIn) (counts := counts) K
+      Field).roundsSpec)
+    (z : F128) :
+    (((zicclsmBytecodeDraw adm bitsOf fun _ _ => True).seq
+        ((zicclsmPlainBatch adm bitsOf K Field).stageWithSide
+          (zicclsmBytecodeMirror adm bitsOf (fun y => (y, ZicclsmBytecode.noEndpoints)) Prod.fst
+            fun _ => rfl)) id).script x).eval d
+        ((zicclsmBytecodeDraw adm bitsOf fun _ _ => True).seqTranscript (input := id)
+          (zicclsmPlainBatch adm bitsOf K Field).stage ⟨γ, ⟨⟩⟩
+          ((zicclsmPlainBatch adm bitsOf K Field).transcript β rounds z)) =
+      let B := zicclsmPlainBatch adm bitsOf (PortIn := PortIn) (counts := counts) K Field
+      let σ := β () * ZicclsmBytecode.inputClaim x.1 γ
+      let tr := B.decode σ rounds
+      let a : Fin adm.layout.logKBytecode → F128 := B.point tr
+      (B.roundChecks σ tr ++
+          [⟨"terminal", decide (B.finalValue σ tr = β () * (z + γ (.inl .kappa) *
+            ZicclsmBytecode.eqFinalAt a * ZicclsmBytecode.variantColumnSum a))⟩],
+        (⟨x.1, γ, a, z⟩, ZicclsmBytecode.noEndpoints), d) := by
+  refine (eval_drawStage_seq (zicclsmPlainBatch adm bitsOf K Field) id x d γ β rounds z).trans ?_
+  have one (f : (zicclsmPlainBatch adm bitsOf (PortIn := PortIn) (counts := counts) K
+      Field).Member → F128) : ∑ m, f m = f () :=
+    Fintype.sum_unique (ι := Unit) f
+  simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, one,
+    show (zicclsmPlainBatch adm bitsOf (PortIn := PortIn) (counts := counts) K Field).deferred =
+      none from rfl, ne_eq, not_true_eq_false, false_or, Option.map_none]
+  erw [BatchSpec.expected_of_full _ (fun _ => rfl) rfl, one]
+  rfl
+
+/-- **The verifier's checks with no family**, in transcript order: the mask-2 halt check
+`"public halt"`, then the round checks of the `b` rounds from `σ = β · c_in` (each coefficient of
+`X` recovered from its target), which give `a_bc` and `v'`, then
+
+`"terminal"`: `v' = β · (z_bc + γ_κ · eq(f, a_bc) · Σ_y col_y(a_bc))`,
+
+with `f` the final row and `col_y` the variant columns of the mask-2 rows. It outputs `z_bc` at
+`a_bc` with `γ` and no endpoint values. The round checks pass on every transcript, so the halt
+check and the terminal check are the tests. This is `eval_memoryBytecode` on the mask-2 rows.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
+(lines 325-349) and `native_terminal` (lines 1039-1055), with the term of
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
+(lines 487-511) -/
+theorem eval_memoryBytecodeZicclsmPlain (K : Type) [Inhabited K]
+    (Field : OccupiedSlot adm.occupancy → Type) (x : ZicclsmBytecodeInput adm × PortIn)
+    (d : O.Data) (γ : ZicclsmBytecodeTerm adm → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (zicclsmPlainBatch adm bitsOf (PortIn := PortIn) (counts := counts) K
+      Field).roundsSpec)
+    (z : F128) :
+    ((memoryBytecodeZicclsmPlainStage adm bitsOf K Field).script x).eval d
+        (zicclsmPlainTranscript adm bitsOf K Field γ β rounds z) =
+      let B := zicclsmPlainBatch adm bitsOf (PortIn := PortIn) (counts := counts) K Field
+      let σ := β () * ZicclsmBytecode.inputClaim x.1 γ
+      let tr := B.decode σ rounds
+      let a : Fin adm.layout.logKBytecode → F128 := B.point tr
+      (⟨"public halt", zicclsmHaltCheck adm⟩ :: (B.roundChecks σ tr ++
+          [⟨"terminal", decide (B.finalValue σ tr = β () * (z + γ (.inl .kappa) *
+            ZicclsmBytecode.eqFinalAt a * ZicclsmBytecode.variantColumnSum a))⟩]),
+        (⟨x.1, γ, a, z⟩, ZicclsmBytecode.noEndpoints), d) := by
+  dsimp -zeta only [memoryBytecodeZicclsmPlainStage, zicclsmPlainTranscript]
+  refine (Stage.eval_seq (zicclsmHaltCheckStage adm bitsOf fun _ _ => True) _ id x d ⟨⟩ _).trans
+    ?_
+  exact congrArg (fun r : List Choreo.VerifierCheck × _ × O.Data =>
+    (⟨"public halt", zicclsmHaltCheck adm⟩ :: r.1, r.2.1, r.2.2))
+    (eval_zicclsmPlainAddress adm bitsOf K Field x d γ β rounds z)
 
 end BinaryJoltQed.Piop.Stages
