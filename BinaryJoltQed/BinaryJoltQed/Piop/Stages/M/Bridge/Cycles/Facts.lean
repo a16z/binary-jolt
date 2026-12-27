@@ -9,8 +9,8 @@ The certificate of M registration, prefix `router.slots` and `router.cycles`
 (`M.registerThenCycles_cert`) takes the facts of the prefix's native data as a premise: the
 slot-routing identity (the paper's `eq:piop-2a`) at the true lane values, and the
 multilinearity of the route weight and of the fold in the slot point. This file proves them for
-the RV64IM data of a bridge view, so the composed certificate holds with no premise
-(`M.registerThenCycles_routed_cert`).
+the RV64IM data of a bridge view, so the composed certificate holds with only the no-straddle
+premise, which the configured plan gives (`M.registerThenCycles_routed_cert`).
 
 The fold of the prefix is the cube sum of the RV64IM cycle router's member
 (`M.bridgeCycleFold`). It is the general fold `slotFoldOf` of the route algebra of
@@ -41,7 +41,7 @@ over the lane route tensors of the layout
 * `M.rv64imSelect_mle`: a selector table at the selector slots is the product of its cells.
 * `M.bridgeCycleFold_eq_slotFoldOf`: the cycle routers' fold is the general fold.
 * `M.bridgeSlotsNative_facts`: the facts of the RV64IM native data.
-* `M.registerThenCycles_routed_cert`: the composed certificate with no premise.
+* `M.registerThenCycles_routed_cert`: the composed certificate with the no-straddle premise.
 -/
 
 noncomputable section
@@ -201,11 +201,13 @@ theorem bridgeSlotsNative_facts : (bridgeSlotsNative view ctx (bridgeTrueValues 
     exact mleAt_slotFoldOf (routerSlotMap_injective ρ) _ x
 
 /-- **M registration, prefix `router.slots` and `router.cycles` in sequence are certified** on a
-bridge view under the one-hot claim, with no premise, at the true lane values of the RV64IM
-routed witness. -/
-theorem registerThenCycles_routed_cert :
+bridge view under the one-hot claim, at the true lane values of the RV64IM routed witness, when
+the bridge decodes no straddle record. That premise holds on the configured plan: the plan builds
+the view with the straddle records that an admitted instance decodes, and an instance without
+Zicclsm decodes none (`M.noStraddleRecords_of_rv64im`). -/
+theorem registerThenCycles_routed_cert (none : ∀ d, NoStraddleRecords view d) :
     (registerThenCycles view ctx (bridgeTrueValues view ctx)).Cert :=
-  registerThenCycles_cert view ctx _ (bridgeSlotsNative_facts view ctx)
+  registerThenCycles_cert view ctx _ (bridgeSlotsNative_facts view ctx) none
 
 end M
 

@@ -286,10 +286,10 @@ def cyclesRecordView {NOut : Type} {Γ : Type} {t : ℕ} (T : CycleSources O Γ 
   logRecords := logRecords
   mirrors := mirrors
   pushed z := z.2.weights
-  reads z := z.2.words.2
+  reads z := z.2.words
   advice z := advice z.1
   truePushed z d := T.gather.honestWeights z.2.state z.2.r₃ d
-  trueReads z d := (T.gather.honestWords z.2.state z.2.r₃ d).2
+  trueReads z d := T.gather.honestWords z.2.state z.2.r₃ d
   trueAdvice := trueAdvice
   trueCount := trueCount
   residual := residual

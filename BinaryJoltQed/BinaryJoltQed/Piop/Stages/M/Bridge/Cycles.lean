@@ -38,24 +38,27 @@ routers with the `Advice(r_3)` cell, and the mirrors.
 * `M.CycleSources`: the weight tables, the native cell and read tables, and the affine form of each
   source.
 * `M.CycleSources.gather`: the M terms as a gather (`CycleGather`).
+* `M.RouterCyclesInput.atBit`, `M.cyclesGatherInput`: the gather's input at the native word-bit
+  point.
 * `M.rv64imRouterCyclesStage`: the native batch hosted with the M gather member.
 
 `M/Bridge/CyclesCert.lean` certifies the stage and computes its error.
 
-## Scope
+## What the verifier checks
 
-The gather member still receives its own copy of the native cells it reads: its `Native` is
-`Unit` (see `Configured/Cycle/Gather.lean`). Rust sends no second copy: it reads them,
-`Advice(r_3)` among them, from the native router's cells
-(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`). The honest prover's copy
-equals the native values, but the model does not force a dishonest prover's copy to equal them,
-so the hosted terminal and Rust's differ as verifier messages. Reading the native cells needs
-the cell tables over the native input claims: the cells of `CycleSources` are the bridge's
-sources at $r_{\mathrm{bit}}$, which agree with the router cells only at
-$x_{0:6} = r_{\mathrm{bit}}$ and with no straddle record (`M.bridgeCell_eq_router`).
+The gather member reads the native cells it needs, `Advice(r_3)` among them, from the values that
+the native routers send (`native`), as Rust reads them from `RouterCycleValues`
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`): the prover sends each cell
+once. Its word-bit point is $x_{0:6}$ of the native slot point (`bitOf`, `cyclesGatherInput`), as
+in Rust (`crates/binary-jolt-verifier/src/verifier/lanes.rs:617`), whose `router.slots` rejects a
+prefix that ends anywhere else
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:236-240`). The cell tables of
+`CycleSources` must therefore be the router's tables at that point (`CycleGather.ReadsNative`).
 
 The column reads are sent cells in Rust too; the output claims say that they are the true column
-values at $r_3$, which `reduce.cycles` authenticates.
+values at $r_3$, which `reduce.cycles` authenticates. The model does not yet record Rust's check
+that the gather's endpoint is the native branch point
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`).
 
 ## References
 
@@ -143,32 +146,50 @@ theorem mleAt_source (y : RouterCyclesInput Γ n) (d : O.Data) (r : Fin t → F1
   simp only [mleAt_const_mul, sourceAt]
 
 /-- **The M terms as a gather**: term $j$ has weight $W_j$ and word $\alpha_j S_j$; the
-terminal reads $S_j(r_3)$ from the sent native cells and column reads.
+terminal reads $S_j(r_3)$ from the native cells, which it takes from the native routers' sent
+values, and from the sent column reads.
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-177) -/
 def gather : CycleGather O (RouterCyclesInput Γ n) t where
   Term := Fin n
-  Native := Unit
-  Words := (T.Cell → F128) × (Fin T.readCount → F128)
+  Native := T.Cell → F128
+  Words := Fin T.readCount → F128
   weight := T.weight
   word y d j τ :=
     y.pending.alphas j * T.sourceAt y (fun e => T.cell y d e τ) (fun i => T.read y d i τ) j
-  wordAt y _ v j := y.pending.alphas j * T.sourceAt y v.1 v.2 j
-  honestNative _ _ _ := ()
-  honestWords y r d :=
-    (fun e => mleAt r (cycleTable t (T.cell y d e)), fun i => mleAt r (cycleTable t (T.read y d i)))
+  wordAt y c v j := y.pending.alphas j * T.sourceAt y c v j
+  honestNative y r d e := mleAt r (cycleTable t (T.cell y d e))
+  honestWords y r d i := mleAt r (cycleTable t (T.read y d i))
   wordAt_honest y r d j := (T.mleAt_source y d r j _).symm
 
 end CycleSources
 
+/-- **The gather's input at the native word-bit point** `p`: the registration's claims and the
+pending cycle claim, with its word-bit point replaced by `p`. Rust computes the source values at
+`r_bit`, the first six coordinates of the native slot point `x`
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:617`); `router.slots` has already checked
+that its prefix ends at that point
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:236-240`). -/
+def RouterCyclesInput.atBit {Γ : Type} {n : ℕ} (y : RouterCyclesInput Γ n)
+    (p : Fin Integer.Bridge.wordBits → F128) : RouterCyclesInput Γ n :=
+  ⟨y.registered, ⟨p, y.pending.alphas, y.pending.residual⟩⟩
+
+/-- **The gather's input from the pair of native and hosted input claims**: the hosted claims at
+the word-bit point `bitOf` of the native claims. -/
+def cyclesGatherInput {NIn Γ : Type} {n : ℕ} (bitOf : NIn → Fin Integer.Bridge.wordBits → F128)
+    (x : NIn × RouterCyclesInput Γ n) : RouterCyclesInput Γ n :=
+  x.2.atBit (bitOf x.1)
+
 /-- **`router.cycles` for RV64IM with registered M gathers**: the native batch, which sends
 `Advice(r_3)`, hosted with the M gather member, whose input claim is the residual of the
-pending cycle claim.
+pending cycle claim. The terminal reads the native cells `native s₀` from the routers' sent
+values `s₀`, and the source coefficients at the word-bit point `bitOf` of the native input.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
 (lines 592-686) -/
 def rv64imRouterCyclesStage {O : OracleBundle} {NIn NOut : Type} (N : Batch O NIn NOut)
-    {ι : Type} (S : N.Side ι) {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n) :
+    {ι : Type} (S : N.Side ι) {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n)
+    (native : N.SentOut → T.Cell → F128) (bitOf : NIn → Fin Integer.Bridge.wordBits → F128) :
     Stage O (NIn × RouterCyclesInput Γ n) (NOut × T.gather.Out) :=
-  T.gather.stageOn N S (fun _ => ()) Prod.snd fun y => y.pending.residual
+  T.gather.stageOn N S native (cyclesGatherInput bitOf) fun y => y.pending.residual
 
 end M
 

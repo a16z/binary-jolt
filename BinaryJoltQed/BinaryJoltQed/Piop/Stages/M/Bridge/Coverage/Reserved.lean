@@ -53,6 +53,7 @@ variable {O : OracleBundle} {NIn NOut Γ : Type} {n : ℕ}
 
 variable {N : Batch O NIn NOut} {ι : Type} (S : N.Side ι) (view : BridgeView O)
   (certificate : PointerCertificateView view) (T : CycleSources O Γ view.logT n)
+  {native : N.SentOut → T.Cell → F128} {bitOf : NIn → Fin Integer.Bridge.wordBits → F128}
   (advice : NOut → F128) (Rest : NOut × T.gather.Out → O.Data → Prop)
   (z : NOut × T.gather.Out) (d : O.Data)
 
@@ -82,7 +83,8 @@ every digit at zero (`OneHot 0`: no record is live) and the coverage identity at
 the input claims of `M.postCyclesMStage` on `M.bridgeRecordView`. This is
 `M.bridgeRecordView_coveragePre` at live count zero; the coverage identity there reduces to
 $\mathrm{Advice} \equiv 0$ (`M.adviceTable_eq_zero_of_live_eq_zero`). -/
-theorem reservedEmpty_coveragePre (post : (rv64imRouterCyclesStage N S T).Post z d)
+theorem reservedEmpty_coveragePre
+    (post : (rv64imRouterCyclesStage N S T native bitOf).Post z d)
     (keep : (bridgeRecordView view certificate T advice).Keep Rest z d)
     (identities : PointerIdentities view certificate d) (empty : view.live = 0)
     (hot : view.pointer.OneHot 0 d) (zero : ∀ cycle, view.adviceTable d cycle = 0) :

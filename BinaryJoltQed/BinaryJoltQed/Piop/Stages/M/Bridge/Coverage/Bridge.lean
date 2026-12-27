@@ -93,6 +93,7 @@ def CycleSources.PushesRecords (view : BridgeView O) (T : CycleSources O Γ view
 
 variable {N : Batch O NIn NOut} {ι : Type} (S : N.Side ι) (view : BridgeView O)
   (certificate : PointerCertificateView view) (T : CycleSources O Γ view.logT n)
+  {native : N.SentOut → T.Cell → F128} {bitOf : NIn → Fin Integer.Bridge.wordBits → F128}
   (advice : NOut → F128) (Rest : NOut × T.gather.Out → O.Data → Prop)
   (z : NOut × T.gather.Out) (d : O.Data)
 
@@ -105,7 +106,8 @@ private theorem multilinearAt_otherCountTable (p : Fin view.logT → F128) :
 claims of `M.rv64imRouterCyclesStage`, they are the carried claims, the M certificate identities
 at $r_3$, and the coverage identity
 $\sum_{i < \mathit{live}} \prod_u D_u(i)(r_3) = \mathrm{Advice}(r_3)$. -/
-theorem bridgeRecordView_coveragePre_iff (post : (rv64imRouterCyclesStage N S T).Post z d) :
+theorem bridgeRecordView_coveragePre_iff
+    (post : (rv64imRouterCyclesStage N S T native bitOf).Post z d) :
     (bridgeRecordView view certificate T advice).CoveragePre Rest z d ↔
       (bridgeRecordView view certificate T advice).Keep Rest z d ∧
         PointerCertified certificate d z.2.r₃ ∧
@@ -121,7 +123,8 @@ theorem bridgeRecordView_coveragePre_iff (post : (rv64imRouterCyclesStage N S T)
 /-- **The trace facts give the input claims of the M checks** on the output of `router.cycles`:
 one-hot digits with zero padding and the coverage identity at every cycle, with the carried
 claims and the pointer identities. -/
-theorem bridgeRecordView_coveragePre (post : (rv64imRouterCyclesStage N S T).Post z d)
+theorem bridgeRecordView_coveragePre
+    (post : (rv64imRouterCyclesStage N S T native bitOf).Post z d)
     (keep : (bridgeRecordView view certificate T advice).Keep Rest z d)
     (identities : PointerIdentities view certificate d) (hot : view.pointer.OneHot view.live d)
     (coverage : ∀ cycle, liveCountTable view d cycle + view.otherCountTable d cycle =

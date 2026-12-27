@@ -47,11 +47,9 @@ cells and column reads.
 
 ## Main definitions
 
-* `BridgeGatherCell.routerCell`: the RV64IM router cell of each native cell of the bridge.
 * `M.bridgeCycleFold`, `M.bridgeSlotsNative`: the cycle routers' fold, as the prefix's fold.
 * `SlotsPrefixOutput.rv64imCyclesInput`: the input of `router.cycles` from the prefix output.
 * `M.registerThenCycles`: registration, prefix `router.slots`, then `router.cycles`.
-* `M.NoStraddleRecords`: the bridge decodes no straddle record (a premise of the cell link).
 * `M.bridgeReadPlan`: the read plan of a list of sources.
 
 ## Main statements
@@ -60,7 +58,7 @@ cells and column reads.
 * `M.rv64imCyclesConcreteStage_pre_iff`: the input claims of `router.cycles` are the output
   claims of registration and prefix `router.slots`, and the one-hot claim.
 * `M.registerThenCycles_cert`, `M.registerThenCycles_errBound`.
-* `M.bridgeCell_eq_router`, `M.bridgeGatherWords_eq_router`: the gather's cells are the router
+* `M.bridgeCell_eq_router`, `M.bridgeGatherNative_eq_router`: the gather's cells are the router
   cells.
 * `M.bridgeReadPlan_get`: read `i` of the gather member is entry `i` of the read plan.
 -/
@@ -75,21 +73,6 @@ open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
 open BinaryJoltQed.Protocol.Tables (LaneRouter)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal
-
-/-- **The RV64IM router cell of each native cell of the bridge**: `Rs1`, `Rs2`, `RdPre` and
-`Imm` are the Variant words $D_0, \dots, D_3$, `RamPre` the Memory cell `RamRead`, `Branch` and
-`SB` the Branch cells, `Advice` the wire cell.
-`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs:387-410` (the cells of
-`RouterCycleValues`) -/
-def BridgeGatherCell.routerCell : BridgeGatherCell → rv64imCycleConfig.Cell ⊕ Unit
-  | .rs1 => .inl (.inl (.word 0))
-  | .rs2 => .inl (.inl (.word 1))
-  | .rdPre => .inl (.inl (.word 2))
-  | .imm => .inl (.inl (.word 3))
-  | .advice => .inr ()
-  | .ramPre => .inl (.inl .ramRead)
-  | .branch => .inl (.inl .branch)
-  | .shouldBranch => .inl (.inl .shouldBranch)
 
 /-- The word-bit point of a prefix output is the slice $x_{0:6}$ of its slot point. -/
 theorem SlotsPrefixOutput.bitPoint_eq_slice {logT : ℕ} {Γ Extra : Type}
@@ -108,6 +91,14 @@ def SlotsPrefixOutput.rv64imCyclesInput {logT n : ℕ} {Γ : Type}
     (y : SlotsPrefixOutput logT Γ Unit) : CycleRoutersInput logT × M.RouterCyclesInput Γ n :=
   (⟨y.input.r₁, y.x, y.folds.get⟩, ⟨y.input.gathers, M.rv64imPending y⟩)
 
+/-- **The gather's input at $x_{0:6}$ is the prefix's pending claim**: the prefix already ends at
+the word-bit point $x_{0:6}$ (`SlotsPrefixOutput.bitPoint_eq_slice`). -/
+theorem SlotsPrefixOutput.rv64imCyclesInput_atBit {logT n : ℕ} {Γ : Type}
+    (y : SlotsPrefixOutput logT Γ Unit) :
+    (y.rv64imCyclesInput (n := n)).2.atBit (slice y.x 0 6) = (y.rv64imCyclesInput (n := n)).2 := by
+  rw [← y.bitPoint_eq_slice]
+  rfl
+
 namespace M
 
 open Integer (cubeWeight)
@@ -122,14 +113,15 @@ variable {O : OracleBundle} (view : BridgeView O)
 gather member's term `j`. -/
 theorem bridgeCycleSources_eval
     (y : RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
-      view.registration.endpointCount) view.sourceCount) (d : O.Data) (j : Fin view.sourceCount) :
+      view.registration.endpointCount) view.sourceCount) (d : O.Data)
+    (none : NoStraddleRecords view d) (j : Fin view.sourceCount) :
     MvPolynomial.eval y.pending.bitPoint (prefixGatherSummand view (gatherWeight
         view.registration view.live y.registered.membershipPoint y.registered.coefficients) j d) =
       ∑ τ, cycleTable view.logT ((bridgeCycleSources view).weight y d j) τ *
         cycleTable view.logT (fun τ => (bridgeCycleSources view).sourceAt y
           (fun e => (bridgeCycleSources view).cell y d e τ)
           (fun i => (bridgeCycleSources view).read y d i τ) j) τ := by
-  rw [bridgeCycleSources_source, prefixGatherSummand, map_sum]
+  rw [bridgeCycleSources_source view y d none, prefixGatherSummand, map_sum]
   refine Finset.sum_congr rfl fun τ _ => ?_
   rw [map_mul, Integer.Bridge.eval_tableExtension, Integer.Bridge.eval_tableExtension]
   show _ = cycleTable view.logT (onCycles _) τ * _
@@ -138,22 +130,19 @@ theorem bridgeCycleSources_eval
 
 /-- **The gather's input claim is the prefix output claim**: the residual is the cycle sum of
 the M terms exactly when it is $\sum_j \alpha_j G_j(r_{\mathrm{bit}})$ for the bridge's gather
-polynomials. -/
+polynomials, when the bridge decodes no straddle record. -/
 theorem bridgeCycleSources_holds_iff
     (y : RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
-      view.registration.endpointCount) view.sourceCount) (d : O.Data) :
+      view.registration.endpointCount) view.sourceCount) (d : O.Data)
+    (none : NoStraddleRecords view d) :
     (bridgeCycleSources view).gather.Holds y d y.pending.residual ↔
       y.pending.residual = ∑ j, y.pending.alphas j * MvPolynomial.eval y.pending.bitPoint
         (prefixGatherSummand view (gatherWeight view.registration view.live
           y.registered.membershipPoint y.registered.coefficients) j d) :=
   ((bridgeCycleSources view).holds_iff y d _).trans (Eq.congr_right
-    (Finset.sum_congr rfl fun j _ => by rw [bridgeCycleSources_eval]))
+    (Finset.sum_congr rfl fun j _ => by rw [bridgeCycleSources_eval view y d none]))
 
 /-! ## The native folds -/
-
-/-- The RV64IM cycle routers on the bridge's trace and configured rows. -/
-abbrev bridgeCycleRouters : CycleRouters O view.logT :=
-  rv64imCycleRouters view.admitted view.bytecode view.trace
 
 /-- **The fold of router `ρ`** at the cycle point `r₁` and the slot point `x`: the cube sum
 $\sum_j \mathrm{eq}(r_1, j)\,\mathrm{Source}_\rho(x, j) \prod_\ell \mathrm{Select}_{\rho,\ell}(x,
@@ -199,31 +188,37 @@ def registerThenCycles :=
     fun d => ChunksOneHot view.admitted.widths (fieldTable (view.trace d))
 
 /-- **The input claims of `router.cycles` are the output claims of the prefix and the one-hot
-claim**: the native fold claims are the prefix's claims on the sent folds; the gather's input
-claim is the prefix's output claim on the residual (`M.rv64imSlotsGathers_post_iff`); the mirror
-side claim is that every chunk is one-hot. -/
+claim**: the native fold claims are the prefix's claims on the sent folds; with no straddle
+record, the gather's input claim is the prefix's output claim on the residual
+(`M.rv64imSlotsGathers_post_iff`); the mirror side claim is that every chunk is one-hot. -/
 theorem rv64imCyclesConcreteStage_pre_iff
     (y : SlotsPrefixOutput view.logT (CoverageOutput view.logRecords view.sourceCount
-      view.registration.endpointCount) Unit) (d : O.Data) :
+      view.registration.endpointCount) Unit) (d : O.Data) (none : NoStraddleRecords view d) :
     (rv64imCyclesConcreteStage view).Pre y.rv64imCyclesInput d ↔
       (registerThenSlots view (bridgeSlotsNative view ctx trueValues)).Post y d ∧
         ChunksOneHot view.admitted.widths (fieldTable (view.trace d)) := by
   refine and_congr (and_congr (bridgeFoldsHold_iff view d _ _ _) ?_) ?_
-  · exact (bridgeCycleSources_holds_iff view _ d).trans
+  · show (bridgeCycleSources view).gather.Holds
+        ((y.rv64imCyclesInput (n := view.sourceCount)).2.atBit (slice y.x 0 6)) d
+        y.residual ↔ _
+    rw [SlotsPrefixOutput.rv64imCyclesInput_atBit]
+    exact (bridgeCycleSources_holds_iff view _ d none).trans
       (rv64imSlotsGathers_post_iff (bridgeGather view) (bridgeGather_le view) y d).symm
   · refine (forall_congr' fun i => ?_).trans (cycleMirrorCoeff_eq_zero_iff (view.trace d))
     exact (MvPolynomial.rename_injective _ (MemberWindow.last _ _).injective).eq_iff'
       (map_zero _)
 
 /-- **M registration, prefix `router.slots` and `router.cycles` in sequence are certified** on a
-bridge view under the one-hot claim, from the route algebra of the prefix's native data alone,
-the one premise of `registerThenSlots_cert`. -/
-theorem registerThenCycles_cert (h : (bridgeSlotsNative view ctx trueValues).Facts) :
+bridge view under the one-hot claim, from the route algebra of the prefix's native data (the
+premise of `registerThenSlots_cert`) and the absence of straddle records, which holds for a view
+that an admitted instance without Zicclsm decodes (`M.noStraddleRecords_of_rv64im`). -/
+theorem registerThenCycles_cert (h : (bridgeSlotsNative view ctx trueValues).Facts)
+    (none : ∀ d, NoStraddleRecords view d) :
     (registerThenCycles view ctx trueValues).Cert :=
   (registerThenSlots_cert view _ h).seq_assuming (rv64imRouterCyclesConcrete_cert view)
     (fun y d post oneHot =>
-      (rv64imCyclesConcreteStage_pre_iff view ctx trueValues y d).mpr ⟨post, oneHot⟩)
-    fun y d => (rv64imCyclesConcreteStage_pre_iff view ctx trueValues y d).mp
+      (rv64imCyclesConcreteStage_pre_iff view ctx trueValues y d (none d)).mpr ⟨post, oneHot⟩)
+    fun y d => (rv64imCyclesConcreteStage_pre_iff view ctx trueValues y d (none d)).mp
 
 /-- **The error of M registration, prefix `router.slots` and `router.cycles`** is the sum of the
 three: $m/q + 1/q$ for registration, $36/q$ for the prefix and $(5t + 1)/q$ for `router.cycles`,
@@ -238,81 +233,41 @@ theorem registerThenCycles_errBound :
 
 /-! ## The cells -/
 
-/-- **The bridge decodes no straddle record** from the committed data `d`. Unproved here: it
-holds for RV64IM, whose `router.cycles` has no straddle family
-(`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::members`, lines
-138-147) and no native increment cell (`CyclesShape::native_reads`, lines 166-172, where the
-increment is present only with Zicclsm); the bridge view does not record it, and the stage that
-decodes the straddle records of the commitment supplies it. With a straddle record the bridge's
-`RamPre` adds the record increments to the native read, which the RV64IM `RamRead` cell does
-not. -/
-def NoStraddleRecords (d : O.Data) : Prop :=
-  view.straddles d = []
-
-/-- A table read at the word-bit point is its extension in the word bits. -/
-private theorem atBitPoint_mleAt {t : ℕ} (p : Fin wordBits → F128)
-    (T : Fin (2 ^ wordBits) → Fin (2 ^ t) → F128) (τ : Fin (2 ^ t)) :
-    atBitPoint p T τ = mleAt p (fun a => T a τ) := by
-  simp only [atBitPoint, mleAt, Integer.Bridge.eq_bits_cubeWeight]
-
-private theorem atBitPoint_const {t : ℕ} (p : Fin wordBits → F128) (g : Fin (2 ^ t) → F128)
-    (τ : Fin (2 ^ t)) : atBitPoint p (fun _ => g) τ = g τ := by
-  rw [atBitPoint, ← Finset.sum_mul, Integer.Bridge.sum_cubeWeight, one_mul]
-
-/-- With no straddle record, the RAM read word is the native one. -/
-private theorem ramRead_nil {T : ℕ} (widths : Layout.ChunkWidths)
-    (bits : Fin T → Fin 256 → F128)
-    (pub : Tables.PublicRows (Tables.logKRam widths) (Tables.logKBytecode widths)) :
-    Constraints.Run.ramRead widths bits [] pub = Tables.ramRead widths bits pub := by
-  funext i j
-  simp [Constraints.Run.ramRead, Constraints.Run.ramVal, Constraints.Run.recordIncrement,
-    Rv64i.StraddleRecord.recordsAt, Tables.ramRead]
-
 /-- **Each native cell table of the bridge is its router cell's table**: at the word-bit point
-$x_{0:6}$, the bridge's source of the cell is the RV64IM router table of `e.routerCell` at `x`,
-on every cycle. -/
+$x_{0:6}$ and with no straddle record, the bridge's source of the cell is the RV64IM router table
+of `e.routerCell` at `x`, on every cycle. -/
 theorem bridgeCellTable_eq (d : O.Data) (x : Fin 17 → F128) (none : NoStraddleRecords view d)
     (e : BridgeGatherCell) :
     atBitPoint (slice x 0 6) (view.nativeSource e.source d) =
       (bridgeCycleRouters view).table d x e.routerCell := by
-  funext τ
-  cases e with
-  | rs1 | rs2 | rdPre | imm => exact atBitPoint_mleAt _ _ τ
-  | advice | branch | shouldBranch => exact atBitPoint_const _ _ τ
-  | ramPre =>
-    show atBitPoint _ (fun bit cycle => Constraints.Run.ramRead view.admitted.widths
-      (fieldTable (view.trace d)) (view.straddles d) view.bytecode.pub bit cycle) τ = _
-    rw [none, ramRead_nil]
-    exact atBitPoint_mleAt _ _ τ
+  rw [atBitPoint_nativeSource view d _ none, bridgeCycleRouters_table]
 
 /-- **The gather's native cells are the router cells at $r_3$**: when the word-bit point of the
-pending claim is $x_{0:6}$ and the bridge decodes no straddle record, the extension at any cycle
-point `r` of each native cell table of the gather member is the RV64IM router's true cell
-`e.routerCell` at `(x, r)`, the value that `SourceId::native_value` reads.
+pending claim is $x_{0:6}$, the extension at any cycle point `r` of each native cell table of the
+gather member is the RV64IM router's true cell `e.routerCell` at `(x, r)`, the value that
+`SourceId::native_value` reads.
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` (lines 314-334) -/
 theorem bridgeCell_eq_router
     (y : RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
       view.registration.endpointCount) view.sourceCount) (d : O.Data) (x : Fin 17 → F128)
-    (hx : y.pending.bitPoint = slice x 0 6) (none : NoStraddleRecords view d)
-    (r : Fin view.logT → F128) (e : BridgeGatherCell) :
+    (hx : y.pending.bitPoint = slice x 0 6) (r : Fin view.logT → F128) (e : BridgeGatherCell) :
     mleAt r (cycleTable view.logT ((bridgeCycleSources view).cell y d e)) =
       (bridgeCycleRouters view).honest d x r e.routerCell := by
   change mleAt r (cycleTable view.logT
-    (onCycles (atBitPoint y.pending.bitPoint (view.nativeSource e.source d)))) = _
-  rw [cycleTable_onCycles, hx, bridgeCellTable_eq view d x none e]
+    (onCycles (bridgeRouterCell view d y.pending.bitPoint e))) = _
+  rw [cycleTable_onCycles, hx, ← bridgeCycleRouters_table]
   rfl
 
-/-- **The cells of the gather's terminal are the router cells**: on the input that the prefix
-output gives (`SlotsPrefixOutput.rv64imCyclesInput`), the true native cells of the gather member
-at `r` are the RV64IM router's true cells at `(x, r)`. -/
-theorem bridgeGatherWords_eq_router
+/-- **The true native values of the gather's terminal are the router cells**: on the input that
+the prefix output gives (`SlotsPrefixOutput.rv64imCyclesInput`), the true native cells of the
+gather member at `r` are the RV64IM router's true cells at `(x, r)`. -/
+theorem bridgeGatherNative_eq_router
     (y : SlotsPrefixOutput view.logT (CoverageOutput view.logRecords view.sourceCount
-      view.registration.endpointCount) Unit) (d : O.Data) (none : NoStraddleRecords view d)
-    (r : Fin view.logT → F128) :
-    ((bridgeCycleSources view).gather.honestWords
-        (y.rv64imCyclesInput (n := view.sourceCount)).2 r d).1 =
+      view.registration.endpointCount) Unit) (d : O.Data) (r : Fin view.logT → F128) :
+    (bridgeCycleSources view).gather.honestNative
+        (y.rv64imCyclesInput (n := view.sourceCount)).2 r d =
       fun e => (bridgeCycleRouters view).honest d y.x r e.routerCell :=
-  funext fun e => bridgeCell_eq_router view _ d y.x y.bitPoint_eq_slice none r e
+  funext fun e => bridgeCell_eq_router view _ d y.x y.bitPoint_eq_slice r e
 
 /-! ## The read plan -/
 
