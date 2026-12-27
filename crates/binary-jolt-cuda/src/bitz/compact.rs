@@ -3,7 +3,7 @@
 mod layout;
 mod records;
 pub(crate) use layout::CompactLayout;
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 pub(crate) use records::CompactClassInput;
 pub(crate) use records::{
     BigintPayloadLayout, CompactError, CompactSource, FoldedRecordLayout, PayloadLayout,

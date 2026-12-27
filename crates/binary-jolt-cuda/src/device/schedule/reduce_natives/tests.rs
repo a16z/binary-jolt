@@ -5,8 +5,7 @@ use std::cell::Cell;
 use super::*;
 use crate::device::schedule::compile::Step as Lowered;
 #[cfg(feature = "cuda")]
-use binary_jolt_arith::Addon;
-use binary_jolt_arith::Configuration;
+use binary_jolt_arith::{Addon, Configuration};
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::backend::BinaryJoltBackend;
 #[cfg(feature = "cuda")]

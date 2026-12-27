@@ -5,7 +5,7 @@ mod program;
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::{Key, MOpcode, Record, RecordWord};
 use binary_jolt_prover::bitz::front::PlacedGeometry;

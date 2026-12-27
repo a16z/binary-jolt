@@ -33,9 +33,9 @@ use jolt_poly::UnivariatePoly;
 #[cfg(feature = "cuda")]
 use jolt_sumcheck::ProveRounds;
 #[cfg(feature = "cuda")]
-use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
+use jolt_transcript::ProverState;
+use jolt_transcript::{protocol_tag, TAG_BYTES};
 
-#[cfg(feature = "cuda")]
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"folded ram member");
 const ZERO: F128 = F128::from_raw(0);
 
@@ -106,6 +106,7 @@ fn schedule_with(member: Member, degree: usize, terminals: &[usize], prefix: boo
 }
 
 /// The values of `schedule` with input claim `claim`.
+#[cfg(feature = "cuda")]
 fn values(schedule: &Schedule, claim: F128) -> Values {
     let mut fields = vec![None; schedule.slot_counts().0 as usize];
     fields[0] = Some(claim);
@@ -113,6 +114,7 @@ fn values(schedule: &Schedule, claim: F128) -> Values {
 }
 
 /// The draws the schedule of `member` makes before its first round.
+#[cfg(feature = "cuda")]
 fn prefix_draws(member: Member) -> Vec<F128> {
     let prefix = schedule(member, true);
     let run = run_host(
@@ -125,8 +127,10 @@ fn prefix_draws(member: Member) -> Vec<F128> {
     run.records.squeezed
 }
 
+#[cfg(feature = "cuda")]
 struct Unused;
 
+#[cfg(feature = "cuda")]
 impl OpSink for Unused {
     fn round_message(&mut self, _: u32, _: ProducerInputs<'_>) -> Result<RoundMessage, Failure> {
         Err(Failure::Sink)
@@ -409,6 +413,10 @@ impl CycleSource for Trace {
 
 /// A RAM statement: the trace, its increments, initial words, lift weights,
 /// cycle point and protected ranges with their challenge.
+#[cfg_attr(
+    not(feature = "cuda"),
+    expect(dead_code, reason = "CUDA parity tests read memory, ranges, and gamma")
+)]
 struct Fixture {
     trace: Arc<Trace>,
     memory: Arc<MemoryTrace>,

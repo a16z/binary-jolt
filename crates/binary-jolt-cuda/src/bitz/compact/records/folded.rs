@@ -5,8 +5,6 @@ use thiserror::Error;
 mod witness;
 use self::witness::NativeLayout;
 use super::binding::PlacedLayout;
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use super::{binding::Descriptors, CompactSource};
 use crate::bitz::aux_reduce::records_projection::RecordProjectionError;
 use crate::device::{DeviceTable, GpuError, PlanError, ProofContext, Shape};
 

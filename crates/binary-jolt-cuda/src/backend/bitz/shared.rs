@@ -5,14 +5,19 @@ use crate::backend::{device, CudaSession};
 use crate::keccak_gkr::KeccakGkrBackend;
 use binary_jolt_keccak::{LayerChallenge, ProveError, ProverBackend, RoundEvaluations, Shape};
 use binary_jolt_prover::error::BinaryJoltProverError;
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::prover::bigint::SharedKeccakDriver;
+#[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::Output;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::grinding::VectorProver;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::F128;
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 use std::error::Error;
 
+#[cfg(feature = "cuda")]
 pub(in crate::backend) struct Shared<'a, 'k> {
     pub(super) session: &'a CudaSession<'a>,
     pub(super) driver: &'a mut (dyn SharedKeccakDriver + 'k),
@@ -27,6 +32,7 @@ impl Completed {
     }
 }
 
+#[cfg(feature = "cuda")]
 impl Shared<'_, '_> {
     pub(super) fn prove(
         self,
@@ -71,28 +77,36 @@ impl<'a> Kernels<'a> {
         point: &[F128],
         completion: &'a mut Option<Completed>,
     ) -> Result<(Self, Vec<[F128; 25]>), BinaryJoltProverError> {
-        let ctx = &session.context;
-        let arena = session
-            .shape
-            .keccak
-            .map(|(id, bytes)| ctx.reserve(id, bytes))
-            .transpose()
-            .map_err(device)?;
-        if arena.is_some() {
-            // Earlier users of the same range may have queued copies.
-            ctx.sync().map_err(device)?;
-        }
-        let (device, lanes) =
-            KeccakGkrBackend::shared(ctx.device().ordinal, shape, inputs, point, arena)
+        #[cfg(feature = "cuda")]
+        {
+            let ctx = &session.context;
+            let arena = session
+                .shape
+                .keccak
+                .map(|(id, bytes)| ctx.reserve(id, bytes))
+                .transpose()
                 .map_err(device)?;
-        Ok((
-            Self {
-                device,
-                layers: 0,
-                completion,
-            },
-            lanes,
-        ))
+            if arena.is_some() {
+                // Earlier users of the same range may have queued copies.
+                ctx.sync().map_err(device)?;
+            }
+            let (device, lanes) =
+                KeccakGkrBackend::shared(ctx.device().ordinal, shape, inputs, point, arena)
+                    .map_err(device)?;
+            Ok((
+                Self {
+                    device,
+                    layers: 0,
+                    completion,
+                },
+                lanes,
+            ))
+        }
+        #[cfg(not(feature = "cuda"))]
+        {
+            let _ = (session, shape, inputs, point, completion);
+            Err(device(BitzError::ScheduleReceipt))
+        }
     }
 }
 
@@ -157,7 +171,7 @@ impl ProverBackend for Kernels<'_> {
 }
 
 // keep: (e) An input fold without the device layer endpoints cannot certify shared ticks.
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 #[ignore = "requires CUDA"]
 #[test]
 fn strict_keccak_rejects_premature_fold() -> Result<(), Box<dyn Error>> {

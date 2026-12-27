@@ -6,7 +6,7 @@ use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::bitz::piop::BigintRows;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::{BitzInput, ProvingBackend};
-use binary_jolt_prover::prover::{ProverPreprocessing, WitnessAdmission};
+use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_prover::test_programs::{asm, Program};
 use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
