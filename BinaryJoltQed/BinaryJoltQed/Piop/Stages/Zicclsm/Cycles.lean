@@ -125,8 +125,9 @@ structure StraddleCycleTables (O : OracleBundle) (NIn : Type) (occ : ZicclsmOccu
   recordCode : OccupiedSlot occ → O.Data → ℕ → F128
   /-- The record-side lifted address $a_g$ of each rank at the bit point. -/
   recordAddress : OccupiedSlot occ → NIn → O.Data → ℕ → F128
-  /-- The trace weight $W^{tr}_P(j)$ of the value check, pushed to the cycles. -/
-  gatherWeight : OccupiedSlot occ → O.Data → ℕ → F128
+  /-- The trace weight $W^{tr}_P(j)$ of the value check, pushed to the cycles. It reads the native
+  input, which carries the value bind's draws and the bit point. -/
+  gatherWeight : OccupiedSlot occ → NIn → O.Data → ℕ → F128
   /-- The trace word $V_P(j)$ that the value check gathers, at the bit point. -/
   gatherWord : OccupiedSlot occ → NIn → O.Data → ℕ → F128
 
@@ -168,7 +169,8 @@ def keyTable (x : NIn) (d : O.Data) (α : KeyCoefficients F128) : Fin (2 ^ t) �
 
 /-- **The pending cycle claim is true**: it is $\sum_P \sum_j W^{tr}_P(j)\,V_P(j)$. -/
 def GatherHolds (x : NIn) (d : O.Data) (pending : F128) : Prop :=
-  pending = ∑ s, ∑ j, cycleTable t (D.gatherWeight s d) j * cycleTable t (D.gatherWord s x d) j
+  pending = ∑ s, ∑ j,
+    cycleTable t (D.gatherWeight s x d) j * cycleTable t (D.gatherWord s x d) j
 
 end StraddleCycleTables
 
@@ -255,7 +257,7 @@ terminal reads $V_P(r_3)$ from the sent copy of the word (`StraddleCells.gatherW
 def StraddleCycleTables.gather : CycleGather O (StraddleLinkSent NIn occ) t where
   Term := OccupiedSlot occ
   Words := OccupiedSlot occ → F128
-  weight _ d s := D.gatherWeight s d
+  weight y d s := D.gatherWeight s y.native d
   word y d s := D.gatherWord s y.native d
   wordAt _ v s := v s
   honestWords y r d s := mleAt r (cycleTable t (D.gatherWord s y.native d))
@@ -323,7 +325,7 @@ def StraddleCycleTables.honestCells (y : StraddleLinkSent NIn occ) (r : Fin t �
   code := mleAt r (cycleTable t (D.code d))
   address := mleAt r (cycleTable t (D.address y.native d))
   linkWeight s := mleAt r (D.linkWeight s d (y.point s))
-  gatherWeight s := mleAt r (cycleTable t (D.gatherWeight s d))
+  gatherWeight s := mleAt r (cycleTable t (D.gatherWeight s y.native d))
   gatherWord s := mleAt r (cycleTable t (D.gatherWord s y.native d))
 
 /-- **The gather member and the straddle members** as a hosted group over the $t$ cycle rounds,
@@ -379,7 +381,7 @@ def StraddleCycleTables.BoundHolds
       ∀ s, o.cells.gatherWord s = mleAt r (cycleTable t (D.gatherWord s o.state.native d))) ∧
     ∀ s, o.cells.linkWeight s + w.value s * o.cells.gatherWeight s =
       mleAt r fun j => D.linkWeight s d (o.state.point s) j +
-        w.value s * cycleTable t (D.gatherWeight s d) j
+        w.value s * cycleTable t (D.gatherWeight s o.state.native d) j
 
 /-- **The bind** (`Straddles::bind`): the verifier draws $\beta_P$ for each family and keeps
 $W_P(r_3) + \beta_P W^{tr}_P(r_3)$ in place of the two weights. A false weight survives with
