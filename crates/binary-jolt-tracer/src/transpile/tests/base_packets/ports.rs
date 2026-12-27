@@ -573,10 +573,12 @@ fn native_segment_bigint_all_slots_match_interpreter() {
     )
     .unwrap();
 
+    let lowest = registered.bytecode.lowest_address();
+    let base_word = (base - lowest) / 8;
     let mut image = registered.image.clone();
     for (idx, operand) in cases.iter().enumerate() {
         for (lane, &word) in operand.iter().enumerate() {
-            image.push((base + (idx as u64) * 96 + (lane as u64) * 8, word));
+            image.push((base_word + (idx as u64) * 12 + lane as u64, word));
         }
     }
     let mut native_scout = native.start_with_ram(inputs.clone(), Some(&image)).unwrap();
@@ -606,7 +608,7 @@ fn native_segment_bigint_all_slots_match_interpreter() {
     let mut zero_image = registered.image.clone();
     let p0 = BigintFlavour::from_slot(0, true).unwrap().modulus();
     for (lane, &word) in p0.iter().enumerate() {
-        zero_image.push((base + (lane as u64) * 8, word));
+        zero_image.push((base_word + lane as u64, word));
     }
     let mut n_zero = native
         .start_with_ram(inputs.clone(), Some(&zero_image))
