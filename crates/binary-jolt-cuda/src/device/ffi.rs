@@ -124,6 +124,7 @@ cuda_api! {
     "cudaSetDevice" => fn cuda_set_device(device: c_int) => Call::Select;
     "cudaDeviceGetAttribute" => fn cuda_device_get_attribute(value: *mut c_int, attr: c_int, device: c_int);
     "cudaDeviceGetStreamPriorityRange" => fn cuda_device_get_stream_priority_range(least: *mut c_int, greatest: *mut c_int);
+    "cudaMemGetInfo" => fn cuda_mem_get_info(free: *mut usize, total: *mut usize);
     "cudaMalloc" => fn cuda_malloc(pointer: *mut Handle, bytes: usize) => Call::Allocate(pointer, bytes);
     "cudaFree" => fn cuda_free(pointer: Handle) => Call::Free(pointer);
     "cudaStreamCreateWithFlags" => fn cuda_stream_create_with_flags(stream: *mut Handle, flags: c_uint) => Call::Stream(stream);
