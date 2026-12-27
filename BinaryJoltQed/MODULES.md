@@ -1406,6 +1406,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Hosted/Members.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Members.lean) | Matching the reports of a sparse block | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Registration.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Registration.lean) | Registering the actual output of the hosted sparse checks | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Weights.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Weights.lean) | Matching the weights of the sparse reports | hand-written |
+| [`Piop/Integer/Bridge/Proofs/LiveReads.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/LiveReads.lean) | Registered claims read the bridge's live records | hand-written |
 | [`Piop/Integer/Bridge/Proofs/MirrorWindow.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/MirrorWindow.lean) | Polynomial windows of a scheduled Sum-check | hand-written |
 | [`Piop/Integer/Bridge/Proofs/PointerRelation.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerRelation.lean) | The affine pointer certificate characterizes one-hot pointers | hand-written |
 | [`Piop/Integer/Bridge/Proofs/PointerSoundness.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerSoundness.lean) | Soundness of the affine pointer certificate at one cycle point | hand-written |
