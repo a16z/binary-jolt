@@ -277,7 +277,8 @@ as `bytecodeAddressSum_mCycleInputOf` with a record reduction. -/
 theorem bytecodeAddressSum_unreservedCycleInputOf {x : TailInput view shape}
     {y : ReadStageOutput admitted} {z : ValueOutput admitted}
     {b : ConfiguredBytecodeOutput admitted Unit} {d : O.Data} {bits : BitTable admitted}
-    (hbits : tableBits view d = fieldTable bits) (keep : b.input = unreservedBytecodeInputOf x y z) :
+    (hbits : tableBits view d = fieldTable bits)
+    (keep : b.input = unreservedBytecodeInputOf x y z) :
     bytecodeAddressSum view shape (unreservedCycleInputOf native x y z b) d =
       configuredTrueAddressClaim native (rv64imAdvice native) b.input b.γ b.aBc bits := by
   obtain ⟨input, γ, aBc, zBc⟩ := b
@@ -344,8 +345,9 @@ theorem unreservedCycleInputClaims_iff {x : TailInput view shape} {y : ReadStage
   have ramRead : tableAt (pointOf (unreservedCycleInputOf native x y z b).base.aRam)
       (pointOf (unreservedCycleInputOf native x y z b).base.r₄)
         (Tables.ramRa admitted.widths (tableBits view d)) =
-      twoPartValue y.openings.aRam y.openings.r₄ (Tables.ramRa admitted.widths (fieldTable bits)) :=
-    by rw [pa, pr₄, agrees]; rfl
+      twoPartValue y.openings.aRam y.openings.r₄
+        (Tables.ramRa admitted.widths (fieldTable bits)) := by
+    rw [pa, pr₄, agrees]; rfl
   have ramVal : tableAt (pointOf (unreservedCycleInputOf native x y z b).base.aRam)
       (pointOf (unreservedCycleInputOf native x y z b).base.r₅)
         (Tables.ramRa admitted.widths (tableBits view d)) =

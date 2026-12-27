@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Path
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Routers
+import BinaryJoltQed.Protocol.Bytecode.Configured
 
 /-!
 # `router.cycles` and the checks after it when RV64IM reserves no M record
@@ -10,13 +11,16 @@ With no reserved M rank `router.cycles` hosts no M gather and sends no `Advice(r
 checks the advice coverage with $\mathrm{count}_M = 0$ and nothing else
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-787`). This file builds that piece: the
 RV64IM cycle routers on the configured rows without the `Advice` wire cell, with the mirror side
-family, followed by `M.absentPostCyclesStage` at the zero residual, which has no port flag and no
-`Advice(r₃)` to add. `M/Unreserved/Path.lean` traces the whole verifier.
+family and the `ADVICE` side family, followed by `M.absentPostCyclesStage` at the zero residual,
+which has no port flag and no `Advice(r₃)` to add. `M/Unreserved/Path.lean` traces the whole
+verifier.
 
 ## Main definitions
 
 * `M.unreservedCycleRouters`, `M.unreservedCycleBatch`, `M.unreservedMirrorSide`: the RV64IM
   routers without the `Advice` cell, their batch and its mirror side family.
+* `M.unreservedAdviceCycle`, `M.unreservedAdviceSide`: the `ADVICE` lane of each cycle, and the
+  side family that binds its extension at `r₃`.
 * `M.unreservedCyclesStage`: `router.cycles` with no gather.
 * `M.unreservedPostCycles`: `router.cycles`, then the advice coverage check with
   $\mathrm{count}_M = 0$.
@@ -36,7 +40,8 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive (OracleBundle)
 open BinaryJoltQed.Protocol
-open BinaryJoltQed.Piop.Memory.Bytecode (NativeConfiguration)
+open BinaryJoltQed.Piop.Memory.Bytecode (NativeConfiguration adviceRowTable)
+open MvPolynomial (MLE MLE' MLE_degreeOf)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
@@ -72,12 +77,32 @@ def unreservedMirrorSide :
   post y d := ChunkMirrorsRestricted admitted y.r₃ (bitsOf d)
   post_iff _ d r _ _ _ := (forall_eval_cycleMirrorCoeff_iff (bitsOf d) r).symm
 
-/-- **`router.cycles` for RV64IM with no M record**: the native batch with the mirror side and no
-hosted member, since the cycle shape registers no M read.
+/-- **The `ADVICE` lane of cycle `j`**: `∑_k [row k is ADVICE] Ra_bc[k, j]`, which is 1 when the
+cycle fetches an `ADVICE` row of the configured program and 0 otherwise. -/
+def unreservedAdviceCycle (bits : BitTable admitted) (j : Fin (2 ^ admitted.logT)) : F128 :=
+  ∑ k, adviceRowTable native k * Tables.bcRa admitted.widths (fieldTable bits) k j
+
+/-- **The `ADVICE` side family**: the side claim is that the extension of the `ADVICE` lane is the
+zero polynomial, that is, no cycle fetches an `ADVICE` row, and the side output claim is that the
+extension vanishes at `r₃`. With no M record `memory.bytecode` tests the `Advice` term against the
+claim zero, a claim at `r₃` (`M.AdviceVanishes`); this family charges its Schwartz-Zippel error
+to `router.cycles`, where `r₃` is drawn, at no extra error since the lane is multilinear. -/
+def unreservedAdviceSide : (unreservedCycleBatch admitted native bitsOf).Side Unit where
+  poly _ d _ := MLE' (unreservedAdviceCycle admitted native (bitsOf d))
+  degree_le _ d _ k := by
+    show (MLE' _).degreeOf k ≤ 5
+    unfold MLE'
+    exact (MLE_degreeOf _ k).trans (by omega)
+  post y d := MvPolynomial.eval y.r₃ (MLE' (unreservedAdviceCycle admitted native (bitsOf d))) = 0
+  post_iff _ _ _ _ _ _ := ⟨fun h _ => h, fun h => h ()⟩
+
+/-- **`router.cycles` for RV64IM with no M record**: the native batch with the mirror and
+`ADVICE` side families and no hosted member, since the cycle shape registers no M read.
 `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs:265-273` -/
 def unreservedCyclesStage :=
   (unreservedCycleBatch admitted native bitsOf).stageWithSide
-    (unreservedMirrorSide admitted native bitsOf)
+    ((unreservedMirrorSide admitted native bitsOf).prod
+      (unreservedAdviceSide admitted native bitsOf))
 
 /-- **`router.cycles` with no M record is certified.** -/
 theorem unreservedCyclesStage_cert : (unreservedCyclesStage admitted native bitsOf).Cert :=
