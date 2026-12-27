@@ -569,9 +569,7 @@ theorem rv64i_cert (agrees : TableAgrees view bitsOf) :
   refine Stage.Cert.of_inputs (fun x d tr => ?_)
     (fun _ _ pre => completeAt_rv64i admitted view mirror bitsOf oracle agrees pre)
     (soundAt_rv64i admitted view mirror bitsOf oracle agrees) fun path => ?_
-  · rw [show (rv64iStage admitted view mirror bitsOf oracle).script x =
-      rv64i admitted view mirror bitsOf oracle x from rfl, rv64i_eq_bind]
-    exact (spartanOuterStage_cert admitted bitsOf).keeps_bind
+  · exact (spartanOuterStage_cert admitted bitsOf).keeps_bind
       (fun _ => (routerSlotsDeferredStage_cert admitted bitsOf).keeps_bind
         fun _ => (routerCyclesDeferredStage_cert admitted bitsOf).keeps_bind
           fun w => tail.keeps (tailInputOf mirror w) d) tr
