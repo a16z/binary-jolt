@@ -29,7 +29,7 @@ open BinaryJoltQed.Spec.Epoch1 (classCount classType classType_straddlePair
   classCount_crossing_eq_zero straddleClassOf straddlePairOf straddleType_classType)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open private lower_of_base_instruction from BinaryJoltQed.Cycle.M
-open private replayFetch replayObligations replayPc from
+open private replayObligations from
   BinaryJoltQed.Piop.Ports.Proofs.Run.ReplayStep
 open private pairOf_fetch crossingCountOf from BinaryJoltQed.Spec.Proofs.Counts.Epoch1
 
@@ -200,7 +200,7 @@ private theorem liftedCount {shape : Shape} (inst : Instance shape)
       apply Run.Sound.bitHom_injective (F := F)
       rw [← Protocol.Tables.pc_map, ← mapped, Protocol.Tables.map_wordBit, entry]
     obtain ⟨i, fetch, lower, _⟩ :=
-      (replayFetch (w := machineWindow inst) admitted hot lanes t).2
+      (replayFetch admitted hot lanes t).2
     rw [← replayPc shape.configuration rows first _ t.isLt.le] at fetch lower
     have rep := reps j.castSucc
     unfold extract at rep

@@ -32,6 +32,8 @@ import BinaryJoltQed.Constraints.Run.Proofs.Columns
 import BinaryJoltQed.Constraints.Run.Proofs.ControlRow
 import BinaryJoltQed.Constraints.Run.Proofs.Counts
 import BinaryJoltQed.Constraints.Run.Proofs.Crossing
+import BinaryJoltQed.Constraints.Run.Proofs.ExtractedRegisters
+import BinaryJoltQed.Constraints.Run.Proofs.Fetch
 import BinaryJoltQed.Constraints.Run.Proofs.Memory
 import BinaryJoltQed.Constraints.Run.Proofs.MemoryBlock
 import BinaryJoltQed.Constraints.Run.Proofs.MemorySelect
@@ -1972,11 +1974,11 @@ import BinaryJoltQed.Piop.Openings.Defs
 import BinaryJoltQed.Piop.Openings.Proofs.Security
 import BinaryJoltQed.Piop.Openings.Proofs.SheetFold
 import BinaryJoltQed.Piop.Openings.Statements
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Piop.PortRam.History
+import BinaryJoltQed.Piop.PortRam.Memory
+import BinaryJoltQed.Piop.PortRam.Records
+import BinaryJoltQed.Piop.PortRam.Write
 import BinaryJoltQed.Piop.Ports.Defs.KeccakStep
-import BinaryJoltQed.Piop.Ports.Defs.Memory
-import BinaryJoltQed.Piop.Ports.Defs.Records
-import BinaryJoltQed.Piop.Ports.History
 import BinaryJoltQed.Piop.Ports.Proofs.History
 import BinaryJoltQed.Piop.Ports.Proofs.Id
 import BinaryJoltQed.Piop.Ports.Proofs.KeccakStep
@@ -2019,7 +2021,6 @@ import BinaryJoltQed.Piop.Ports.Proofs.Run.UnreservedAdvice
 import BinaryJoltQed.Piop.Ports.Proofs.VirtualRead
 import BinaryJoltQed.Piop.Ports.Proofs.Write
 import BinaryJoltQed.Piop.Ports.VirtualRead
-import BinaryJoltQed.Piop.Ports.Write
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Family
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Interface
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Languages
@@ -2520,6 +2521,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Equations
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FitsCapacity
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
 import BinaryJoltQed.Piop.Stages.Zicclsm.Seam
 import BinaryJoltQed.Piop.Stages.Zicclsm.SeamCarry
 import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsRoute

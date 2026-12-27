@@ -2000,11 +2000,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Openings/Proofs/Security.lean`](BinaryJoltQed/Piop/Openings/Proofs/Security.lean) | Security of the ideal, configured and auxiliary openings | hand-written |
 | [`Piop/Openings/Proofs/SheetFold.lean`](BinaryJoltQed/Piop/Openings/Proofs/SheetFold.lean) | Direct openings at the reversed sheet point | hand-written |
 | [`Piop/Openings/Statements.lean`](BinaryJoltQed/Piop/Openings/Statements.lean) | Statements about the ideal opening | hand-written |
-| [`Piop/Ports/Defs/Id.lean`](BinaryJoltQed/Piop/Ports/Defs/Id.lean) | The RAM port families | hand-written |
+| [`Piop/PortRam/History.lean`](BinaryJoltQed/Piop/PortRam/History.lean) | The RAM history from authenticated increments | hand-written |
+| [`Piop/PortRam/Memory.lean`](BinaryJoltQed/Piop/PortRam/Memory.lean) | The memory identities of port records | hand-written |
+| [`Piop/PortRam/Records.lean`](BinaryJoltQed/Piop/PortRam/Records.lean) | Port records | hand-written |
+| [`Piop/PortRam/Write.lean`](BinaryJoltQed/Piop/PortRam/Write.lean) | Epoch-1 port records and their writes | hand-written |
 | [`Piop/Ports/Defs/KeccakStep.lean`](BinaryJoltQed/Piop/Ports/Defs/KeccakStep.lean) | A Keccak port record of one permutation call | hand-written |
-| [`Piop/Ports/Defs/Memory.lean`](BinaryJoltQed/Piop/Ports/Defs/Memory.lean) | The memory identities of port records | hand-written |
-| [`Piop/Ports/Defs/Records.lean`](BinaryJoltQed/Piop/Ports/Defs/Records.lean) | Port records | hand-written |
-| [`Piop/Ports/History.lean`](BinaryJoltQed/Piop/Ports/History.lean) | The RAM history from authenticated increments | hand-written |
 | [`Piop/Ports/Proofs/History.lean`](BinaryJoltQed/Piop/Ports/Proofs/History.lean) | The RAM history: strict-prefix identities | hand-written |
 | [`Piop/Ports/Proofs/Id.lean`](BinaryJoltQed/Piop/Ports/Proofs/Id.lean) | Facts about the port families | hand-written |
 | [`Piop/Ports/Proofs/KeccakStep.lean`](BinaryJoltQed/Piop/Ports/Proofs/KeccakStep.lean) | A matching Keccak record fixes the RAM write of its call | hand-written |
@@ -2047,7 +2047,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Ports/Proofs/VirtualRead.lean`](BinaryJoltQed/Piop/Ports/Proofs/VirtualRead.lean) | Virtual port reads: one read and one increment sum | hand-written |
 | [`Piop/Ports/Proofs/Write.lean`](BinaryJoltQed/Piop/Ports/Proofs/Write.lean) | Epoch-1 port records: the committed increments | hand-written |
 | [`Piop/Ports/VirtualRead.lean`](BinaryJoltQed/Piop/Ports/VirtualRead.lean) | Virtual port reads | hand-written |
-| [`Piop/Ports/Write.lean`](BinaryJoltQed/Piop/Ports/Write.lean) | Epoch-1 port records and their writes | hand-written |
 | [`Piop/Reduce/Cycles/Defs/Family.lean`](BinaryJoltQed/Piop/Reduce/Cycles/Defs/Family.lean) | The joint family member of the final cycle reduction | hand-written |
 | [`Piop/Reduce/Cycles/Defs/Interface.lean`](BinaryJoltQed/Piop/Reduce/Cycles/Defs/Interface.lean) | The interface of the final cycle reduction | hand-written |
 | [`Piop/Reduce/Cycles/Defs/Languages.lean`](BinaryJoltQed/Piop/Reduce/Cycles/Defs/Languages.lean) | The input and output languages of the final cycle reduction | hand-written |
@@ -2537,7 +2536,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/RouterSlotsCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlotsCert.lean) | The certificate of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Rows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Rows.lean) | The decoded rows of the straddle tables | hand-written |
 | [`Piop/Stages/Zicclsm/RowsHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RowsHonest.lean) | Decoding inverts the honest straddle writer | hand-written |
-| [`Piop/Stages/Zicclsm/Sail/Aligned.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Aligned.lean) | Record capacity from the replay, with the admitted alignment | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/Aligned.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Aligned.lean) | Record capacity of a Sail run on the extracted states | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/CensusCount.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/CensusCount.lean) | Counting the steps of a crossing class against its public tile | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Constraints.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Constraints.lean) | The whole-run constraint entries of a mask-2 proof | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Counts.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Counts.lean) | The record counts of the input claims are those of the rebuilt records | hand-written |
@@ -2548,6 +2547,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/FitsCapacity.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/FitsCapacity.lean) | A mask-2 Sail run fits every record capacity | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/InstanceLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/InstanceLink.lean) | The admitted context of a mask-2 public instance | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/Replay.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Replay.lean) | The Sail replay of the mask-2 rows | hand-written |
 | [`Piop/Stages/Zicclsm/Seam.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Seam.lean) | The seam from the `RV64I_Zicclsm` front chain to the `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/SeamCarry.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SeamCarry.lean) | Two stages in sequence that output both outputs | hand-written |
 | [`Piop/Stages/Zicclsm/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SlotsRoute.lean) | The route algebra of `router.slots` for `RV64I_Zicclsm` | hand-written |
@@ -2802,6 +2802,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Constraints/Run/Proofs/ControlRow.lean`](BinaryJoltQed/Constraints/Run/Proofs/ControlRow.lean) | A vanishing control row clears its control column | hand-written |
 | [`Constraints/Run/Proofs/Counts.lean`](BinaryJoltQed/Constraints/Run/Proofs/Counts.lean) | Used and spare columns | hand-written |
 | [`Constraints/Run/Proofs/Crossing.lean`](BinaryJoltQed/Constraints/Run/Proofs/Crossing.lean) | The packed lane equation clears the crossing control bit | hand-written |
+| [`Constraints/Run/Proofs/ExtractedRegisters.lean`](BinaryJoltQed/Constraints/Run/Proofs/ExtractedRegisters.lean) | The registers of an extracted cycle | hand-written |
+| [`Constraints/Run/Proofs/Fetch.lean`](BinaryJoltQed/Constraints/Run/Proofs/Fetch.lean) | The fetch and the PC of an extracted cycle | hand-written |
 | [`Constraints/Run/Proofs/Memory.lean`](BinaryJoltQed/Constraints/Run/Proofs/Memory.lean) | The two passes of the memory router | hand-written |
 | [`Constraints/Run/Proofs/MemoryBlock.lean`](BinaryJoltQed/Constraints/Run/Proofs/MemoryBlock.lean) | Memory forms and their wires | hand-written |
 | [`Constraints/Run/Proofs/MemorySelect.lean`](BinaryJoltQed/Constraints/Run/Proofs/MemorySelect.lean) | Selection of a memory access | hand-written |
