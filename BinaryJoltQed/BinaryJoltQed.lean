@@ -2392,6 +2392,7 @@ import BinaryJoltQed.Piop.Stages.TailClaims
 import BinaryJoltQed.Piop.Stages.Window
 import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
 import BinaryJoltQed.Piop.Stages.Zicclsm.AdmittedHonest
+import BinaryJoltQed.Piop.Stages.Zicclsm.BaseBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.Bytecode
 import BinaryJoltQed.Piop.Stages.Zicclsm.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Bytecode
