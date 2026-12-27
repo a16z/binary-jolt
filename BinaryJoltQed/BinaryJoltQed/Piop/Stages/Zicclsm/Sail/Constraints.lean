@@ -1,7 +1,7 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Equations
 import BinaryJoltQed.Piop.Stages.Zicclsm.LaneQuiet
 import BinaryJoltQed.Constraints.Run.Proofs.Statements
-import BinaryJoltQed.Machine.Run.Proofs.Witness
+import BinaryJoltQed.Piop.Stages.Zicclsm.RoutedColumns
 import BinaryJoltQed.Run.Statements.Common
 
 /-!
@@ -20,8 +20,8 @@ the rebuilt straddle records (`ZicclsmAdmitted.straddleRecords`).
 * **Lane rows.** The record parity of the straddle records entry cancels the crossing term, and
   the vanishing lane residual of the input claims then gives the lane relation on
   `Constraints.Run.laneBase`, with the record-aware RAM read.
-* **Crossing loads.** Without the load family every rebuilt record is a store, so the parity
-  leaves no crossing load (`zicclsmCrossingLoadsAdmitted`).
+* **Crossing loads.** Without the load family no cycle fetches a crossing load
+  (`crossingLoadsAdmitted_of_zicclsmPre`).
 * **The other entries** come from the native input claims, from one-hot chunks and a stored
   fetched row, or hold for every table.
 
@@ -34,7 +34,6 @@ the rebuilt straddle records (`ZicclsmAdmitted.straddleRecords`).
 
 * `zicclsmLaneWitness_readingOf`: the mask-2 routed witness is the configured routed witness of
   the rebuilt records.
-* `zicclsmCrossingLoadsAdmitted`: without the load family no cycle fetches a crossing load.
 * `zicclsmPre_constraintEquations`: the whole-run constraint entries of a mask-2 proof.
 
 ## References
@@ -104,23 +103,6 @@ theorem zicclsmLaneWitness_readingOf
   rw [adm.zicclsmSource_readingOf bits rows deltas]
   rfl
 
-/-- **Without the load family every rebuilt record is a store**: a crossing row of an absent
-family does not exist, and every class of the store family is a store. -/
-theorem straddleRecords_isStore (absent : adm.occupancy.hasLoad = false) {record : StraddleRecord}
-    (mem : record ∈ adm.straddleRecords bits rows) : record.kind.isStore = true := by
-  obtain ⟨row, hrow, found⟩ := List.mem_filterMap.mp mem
-  obtain ⟨-, pair, -⟩ := Crossing.reconstruct_fields bits adm.widths adm.pub _ found
-  rcases List.mem_append.mp hrow with live | live
-  · obtain ⟨m, hm, -⟩ := adm.familyLive_mem live
-    simp only [ZicclsmOccupancy.records] at hm
-    simp [ZicclsmOccupancy.hasLoad, hm] at absent
-  · obtain ⟨m, -, g, h, x, -, rfl⟩ := adm.familyLive_mem live
-    have kind : record.kind = (Family.store.pair h).kind := congrArg StraddlePair.kind pair
-    have store : ∀ h : Fin Family.store.flagCount, (Family.store.pair h).kind.isStore = true := by
-      decide
-    rw [kind]
-    exact store h
-
 end ZicclsmAdmitted
 
 /-! ## Routing and lane rows -/
@@ -152,33 +134,6 @@ def ZicclsmRegisterZero : Prop :=
     Tables.regVal adm.widths (bitsField bits) adm.pub 0 i j = 0
 
 variable {adm} {bits}
-
-/-- **Without the load family no cycle fetches a crossing load**, once the rebuilt records satisfy
-the straddle records entry: a crossing cycle has an odd number of records, each agrees with the
-cycle's access kind, and every rebuilt record is a store. Rust skips the Memory forms of crossing
-loads in that case (`crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::memory`).
--/
-theorem zicclsmCrossingLoadsAdmitted {rows : StraddleRows}
-    (checked : Constraints.Run.StraddleRecordsHold zicclsmConfiguration adm.widths (bitsField bits)
-      (adm.straddleRecords bits rows) adm.pub) :
-    Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration adm.occupancy.hasLoad bits
-      adm.widths adm.pub := by
-  intro absent j crossing
-  obtain ⟨-, B, embed, holds⟩ := checked
-  cases boolBits_eq_of_embed (R := F128) (b₁ := bits) embed
-  have parity : (StraddleRecord.recordsAt (adm.straddleRecords bits rows) j.val).length % 2 =
-      (Constraints.Run.crossingBit zicclsmConfiguration bits adm.widths adm.pub j).toNat :=
-    (holds j).parity
-  rw [crossing] at parity
-  obtain ⟨record, mem⟩ := List.exists_mem_of_ne_nil
-    (StraddleRecord.recordsAt (adm.straddleRecords bits rows) j.val)
-    (by intro e; simp [e] at parity)
-  have family := Machine.Run.straddleRecord_family_of_agrees zicclsmConfiguration_lines
-    ((holds j).agrees record mem)
-  have store := adm.straddleRecords_isStore bits rows absent (List.mem_filter.mp mem).1
-  by_contra bad
-  rw [Bool.not_eq_true] at bad
-  simp [bad, Rv64i.StraddleRecord.family, store] at family
 
 /-- **The canonical mask-2 tensor gives the routing identity** on any record list: on an
 admissible layout with one-hot chunks, a stored fetched row at every cycle and no crossing load
@@ -307,7 +262,7 @@ theorem zicclsmPre_constraintEquations (pre : ZicclsmPre adm view bitsOf d)
   have deltas := deltasMatch_of_valueHolds adm view bitsOf d pre value
   have checked := zicclsmPre_straddleRecordsHold view bitsOf d pre value quiet
   have routing := zicclsmRoutedWitnessIdentity admissible hot stored
-    (zicclsmCrossingLoadsAdmitted checked)
+    (crossingLoadsAdmitted_of_zicclsmPre view bitsOf d pre)
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d))
   have residual := pre.1.1
   rw [adm.zicclsmLaneWitness_readingOf (bitsOf d) _ deltas] at residual
