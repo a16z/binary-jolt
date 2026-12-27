@@ -2325,6 +2325,8 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
+import BinaryJoltQed.Piop.Stages.M.Chain
+import BinaryJoltQed.Piop.Stages.M.ChainCert
 import BinaryJoltQed.Piop.Stages.M.Front.Cert
 import BinaryJoltQed.Piop.Stages.M.Front.Context
 import BinaryJoltQed.Piop.Stages.M.Front.ErrorBound
