@@ -119,7 +119,7 @@ instance : Fintype Relation :=
 /-- Whether the relation spans the lane cube, as Rust's `finish(relation, lanes)` sets it
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:135`;
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:155`, `:213`, `:282`, `:355`). -/
-def Relation.lanes : Relation → Bool
+abbrev Relation.lanes : Relation → Bool
   | .linkWeights | .portAccess | .portWrite => true
   | .linkCount | .linkTable | .oneHot | .portBounds | .portOneHot => false
 

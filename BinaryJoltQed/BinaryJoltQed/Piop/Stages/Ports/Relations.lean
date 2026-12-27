@@ -8,8 +8,8 @@ The eight relations of a straddle family as sums of column products, from Rust's
 and the `StraddlePortModel` they build. A family has `d` cycle chunks and `e = rest + 1` base
 chunks; the base's chunk zero is the one whose bits hold the lane bit, so of a head path only its
 chunk-zero head depends on the lane (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs`,
-lines 123-131). Reading the degrees off the products gives `StraddlePortModel.DegreeBounds`
-with no premise.
+lines 123-131). Counting the columns of the products gives `StraddlePortModel.DegreeBounds`
+for the concrete model (`Geometry.degreeBounds`).
 
 The model reads every committed column as an endpoint field. Rust builds some reads as linear
 functionals of the fields (`batch/carrier.rs:188-250`), among them the unused-pointer read `G`,
@@ -21,11 +21,6 @@ whose coefficients are drawn; the model takes `G` as a field, so its gap omits t
 * `relation`: the products of each relation.
 * `Geometry.model`: the concrete `StraddlePortModel`.
 
-## Main statements
-
-* `Geometry.degreeBounds`: the lane variable has degree at most two and every variable at most
-  $2 + d + e$.
-* `Geometry.degreeSum`: the merged degrees of the port group hosted beside a batch of degree two.
 -/
 
 noncomputable section
