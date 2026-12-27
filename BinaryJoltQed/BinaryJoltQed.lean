@@ -372,8 +372,6 @@ import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.EncodingReplay
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Extraction
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Links
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Native
-import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Packing
-import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.PackingRows
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Products
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Residuals
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Router
@@ -2439,6 +2437,7 @@ import BinaryJoltQed.Piop.Stages.Router.TailSeam
 import BinaryJoltQed.Piop.Stages.Router.ToCycles
 import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Piop.Stages.Rv64i.Cert
+import BinaryJoltQed.Piop.Stages.Rv64i.Checks
 import BinaryJoltQed.Piop.Stages.Rv64i.CommittedCert
 import BinaryJoltQed.Piop.Stages.Rv64i.SailCert
 import BinaryJoltQed.Piop.Stages.Sail.Admit

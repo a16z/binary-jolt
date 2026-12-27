@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Cube
 import BinaryJoltQed.Piop.Integer.Proofs.Multilinear
 import BinaryJoltQed.Piop.KeyLink.Agreement
 import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage
+import BinaryJoltQed.Piop.Stages.SheetFoldCert
 
 /-!
 # The certificates of the M checks after `router.cycles`
@@ -21,8 +22,11 @@ $1/|F|$. The read coefficients test a linear form when there is a read.
 * `pointerCertDrawStage_cert`, `pointerCertDrawStage_errBound`: the pointer certificate draws are
   certified with error $(m + 2)/|F|$.
 * `readPlanClaimStage_cert`: the read coefficients are certified with error $[r > 0]/|F|$.
-* `postCyclesMStage_cert`, `postCyclesMStage_errBound`: the M checks after `router.cycles` are
-  certified with error $(m + 2 + [r > 0])/|F|$.
+* `mChecksStage_cert`, `mChecksStage_errBound`: the M checks after `router.cycles` are certified
+  with error $(m + 2 + [r > 0])/|F|$.
+* `mChecksStage_keeps`: they pass on their input claims.
+* `eval_mChecks`: the verifier's one check, $\mathrm{count}_M + \mathrm{Advice}(r_3) = 0$.
+* `postCyclesMStage_cert`, `postCyclesMStage_errBound`: the same beside carried claims.
 * `cyclesRecordView_holds`: the gather member's output claims make the pushed weights and the
   column reads of `cyclesRecordView` true.
 -/
@@ -142,26 +146,26 @@ theorem gap_eq_sum (y : Counted I) (c : Fin (n + 1) → F128) (d : O.Data) :
 /-- **The coverage check is certified** with error zero: a true contribution passes it from the
 coverage identity, and a passed check with a true contribution and a true
 $\mathrm{Advice}(r_3)$ gives the coverage identity. -/
-theorem mCoverageCheckStage_cert : (mCoverageCheckStage V Rest).Cert := by
+theorem mCoverageCheckStage_cert : (mCoverageCheckStage V).Cert := by
   refine Stage.Cert.of_inputs (fun _ _ _ => rfl) (fun x d pre => ?_) (fun x d => ?_)
     fun _ => Finset.sum_const_zero.le
-  · have hcheck : V.trueCount x d + V.advice x = 0 := by rw [pre.1.2]; exact pre.2.2.2.2
+  · have hcheck : V.trueCount x d + V.advice x = 0 := by rw [pre.advice]; exact pre.covered
     exact CompleteAt.send (v := V.trueCount x) (completeAt_finish_check (decide_eq_true hcheck)
-      ⟨rfl, pre.1, pre.2.1, pre.2.2.1, pre.2.2.2.1, rfl⟩)
+      ⟨rfl, pre.advice, pre.reads, pre.pushed, pre.certified, rfl⟩)
   · refine SoundAt.message fun v => soundAt_done fun accept post => ?_
     have hcheck : v + V.advice x = 0 := of_decide_eq_true (accept _ (List.mem_singleton.mpr rfl))
-    change V.CountedPost Rest ⟨x, v⟩ d at post
-    obtain ⟨keep, reads, pushed, cert, count⟩ := post
-    refine ⟨keep, reads, pushed, cert, ?_⟩
+    change V.CountedPost ⟨x, v⟩ d at post
+    obtain ⟨advice, reads, pushed, cert, count⟩ := post
+    refine ⟨advice, reads, pushed, cert, ?_⟩
     change V.trueCount x d + V.trueAdvice x d = 0
-    rw [← count, ← keep.2]
+    rw [← count, ← advice]
     exact hcheck
 
 /-- **The draw of $(c, \beta)$ is certified** with error $1/|F|$. -/
-theorem combineDrawStage_cert : (combineDrawStage V Rest).Cert := by
+theorem combineDrawStage_cert : (combineDrawStage V).Cert := by
   refine drawStage_cert (fun y d c pre => ⟨pre.1, pre.2.1, fun τ μ => ?_⟩) fun y d bad => ?_
   · rw [V.gap_eq_zero pre.2.2.1 pre.2.2.2.2, V.mirrorSum_eq_zero pre.2.2.2.1]
-  by_cases keep : V.Keep Rest y.claims d ∧ V.ReadsHold y.claims d
+  by_cases keep : V.AdviceHolds y.claims d ∧ V.ReadsHold y.claims d
   · by_cases true : V.PushedHold y.claims d ∧ y.value = V.trueCount y.claims d
     · have hcert : ¬ V.Certified y.claims d := fun cert =>
         bad ⟨keep.1, keep.2, true.1, cert, true.2⟩
@@ -186,9 +190,9 @@ theorem combineDrawStage_cert : (combineDrawStage V Rest).Cert := by
 
 /-- **The draw of $\tau$ is certified** with error $m/|F|$: a discrepancy that differs from the
 residual sum somewhere is a difference of two tables' multilinear extensions. -/
-theorem pointDrawStage_cert : (pointDrawStage V Rest).Cert := by
+theorem pointDrawStage_cert : (pointDrawStage V).Cert := by
   refine drawStage_cert (fun y d τ pre => ⟨pre.1, pre.2.1, pre.2.2 τ⟩) fun y d bad => ?_
-  by_cases keep : V.Keep Rest y.claims.claims d ∧ V.ReadsHold y.claims.claims d
+  by_cases keep : V.AdviceHolds y.claims.claims d ∧ V.ReadsHold y.claims.claims d
   · obtain ⟨τ₀, μ₀, hne⟩ : ∃ τ μ, V.gap y d ≠ V.mirrorSum y.claims.claims d τ μ := by
       by_contra h
       exact bad ⟨keep.1, keep.2, fun τ μ => not_not.mp fun hm => h ⟨τ, μ, hm⟩⟩
@@ -214,10 +218,10 @@ theorem mirrorSum_affine (x : I) (d : O.Data)
 /-- **The draw of $\mu$ is certified** with error $1/|F|$, since the residual is affine in the
 mirror coefficients: a discrepancy that differs from the residual sum somewhere differs from a
 nonconstant affine form, or from a constant. -/
-theorem mirrorDrawStage_cert : (mirrorDrawStage V Rest).Cert := by
+theorem mirrorDrawStage_cert : (mirrorDrawStage V).Cert := by
   refine drawStage_cert (fun z d μ pre => ⟨pre.1, pre.2.1, ?_⟩) fun z d bad => ?_
   · exact (V.recordClaim_eq_iff _ d).mpr (pre.2.2 μ)
-  by_cases keep : V.Keep Rest z.claims.claims.claims d ∧ V.ReadsHold z.claims.claims.claims d
+  by_cases keep : V.AdviceHolds z.claims.claims.claims d ∧ V.ReadsHold z.claims.claims.claims d
   · obtain ⟨μ₀, hne⟩ : ∃ μ, V.gap z.claims d ≠ V.mirrorSum z.claims.claims.claims d z.value μ := by
       by_contra h
       exact bad ⟨keep.1, keep.2, fun μ => not_not.mp fun hm => h ⟨μ, hm⟩⟩
@@ -237,16 +241,16 @@ theorem mirrorDrawStage_cert : (mirrorDrawStage V Rest).Cert := by
       bot_le
 
 /-- **The pointer certificate draws are certified.** -/
-theorem pointerCertDrawStage_cert : (pointerCertDrawStage V Rest).Cert :=
-  ((V.combineDrawStage_cert Rest).seq (V.pointDrawStage_cert Rest) fun _ _ => Iff.rfl).seq
-    (V.mirrorDrawStage_cert Rest) fun _ _ => Iff.rfl
+theorem pointerCertDrawStage_cert : (pointerCertDrawStage V).Cert :=
+  (V.combineDrawStage_cert.seq V.pointDrawStage_cert fun _ _ => Iff.rfl).seq
+    V.mirrorDrawStage_cert fun _ _ => Iff.rfl
 
 /-- **The error of the pointer certificate draws** is $(m + 2)/|F|$: $1/|F|$ for the linear form
 in $(c, \beta)$, $m/|F|$ for $\tau$ and $1/|F|$ for $\mu$. Rust's grinding prices the phase at
 $(m + 3)/|F|$, one per linear group with $c$ and $\beta$ apart
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::pointer_groups`, lines 54-67). -/
 theorem pointerCertDrawStage_errBound :
-    (pointerCertDrawStage V Rest).errBound =
+    (pointerCertDrawStage V).errBound =
       ((V.logRecords + 2 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
   change (Fintype.card F128 : ℝ≥0∞)⁻¹ + (V.logRecords : ℝ≥0∞) / Fintype.card F128 +
     (Fintype.card F128 : ℝ≥0∞)⁻¹ = _
@@ -257,9 +261,11 @@ theorem pointerCertDrawStage_errBound :
 
 /-- **The read coefficients are certified** with error $[r > 0]/|F|$: false reads survive the
 uniform coefficients with probability at most $1/|F|$, and without reads there is none. -/
-theorem readPlanClaimStage_cert : (readPlanClaimStage V Rest).Cert := by
-  refine drawStage_cert (fun w d γ pre => ⟨pre.1, pre.2.2, by rw [pre.2.1]⟩) fun w d bad => ?_
-  by_cases keep : V.Keep Rest w.claims.claims.claims.claims d ∧ V.recordClaim w = V.recordTotal w d
+theorem readPlanClaimStage_cert : (readPlanClaimStage V).Cert := by
+  refine drawMapStage_cert (fun w d γ pre => ⟨pre.1, pre.2.2, Finset.sum_congr rfl fun k _ =>
+    congrArg (γ k * ·) (congrFun pre.2.1 k)⟩) fun w d bad => ?_
+  by_cases keep :
+      V.AdviceHolds w.claims.claims.claims.claims d ∧ V.recordClaim w = V.recordTotal w d
   · have hreads : ¬ V.ReadsHold w.claims.claims.claims.claims d := fun h => bad ⟨keep.1, h, keep.2⟩
     have hr : r ≠ 0 := by
       rintro rfl
@@ -269,22 +275,22 @@ theorem readPlanClaimStage_cert : (readPlanClaimStage V Rest).Cert := by
     rw [one_div] at hprob
     refine (prEvent_mono _ _ _ fun γ post => ?_).trans hprob.le
     simp only [independentGenerator, dotProduct, Pi.sub_apply, mul_sub, Finset.sum_sub_distrib]
-    exact sub_eq_zero.mpr post.2.2
-  · exact (prEvent_eq_zero_of_forall_not _ _ fun γ post => keep ⟨post.1, post.2.1⟩).trans_le
+    exact sub_eq_zero.mpr post.reads
+  · exact (prEvent_eq_zero_of_forall_not _ _ fun γ post => keep ⟨post.advice, post.record⟩).trans_le
       bot_le
 
 /-- **The M checks after `router.cycles` are certified.** -/
-theorem postCyclesMStage_cert : (postCyclesMStage V Rest).Cert :=
-  ((V.mCoverageCheckStage_cert Rest).seq (V.pointerCertDrawStage_cert Rest)
-    fun _ _ => Iff.rfl).seq (V.readPlanClaimStage_cert Rest) fun _ _ => Iff.rfl
+theorem mChecksStage_cert : (mChecksStage V).Cert :=
+  (V.mCoverageCheckStage_cert.seq V.pointerCertDrawStage_cert fun _ _ => Iff.rfl).seq
+    V.readPlanClaimStage_cert fun _ _ => Iff.rfl
 
 /-- **The error of the M checks after `router.cycles`** is $(m + 2 + [r > 0])/|F|$: zero for the
 coverage check, $(m + 2)/|F|$ for the pointer certificate draws, $[r > 0]/|F|$ for the read
 coefficients. -/
-theorem postCyclesMStage_errBound :
-    (postCyclesMStage V Rest).errBound =
+theorem mChecksStage_errBound :
+    (mChecksStage V).errBound =
       ((V.logRecords + 2 + if r = 0 then 0 else 1 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  change 0 + (pointerCertDrawStage V Rest).errBound + readPlanError r = _
+  change 0 + (pointerCertDrawStage V).errBound + readPlanError r = _
   rw [pointerCertDrawStage_errBound, zero_add, readPlanError]
   split_ifs
   · rw [add_zero, Nat.add_zero]
@@ -292,6 +298,71 @@ theorem postCyclesMStage_errBound :
     congr 1
     push_cast
     ring
+
+/-- The coverage check makes its one check and outputs the contribution beside the input. -/
+private lemma eval_mCoverageCheck (x : I) (d : O.Data) (count : F128) :
+    ((mCoverageCheckStage V).script x).eval d ⟨count, ⟨⟩⟩ =
+      ([⟨"advice coverage", decide (count + V.advice x = 0)⟩], ⟨x, count⟩, d) :=
+  rfl
+
+/-- **The checks of the M checks after `router.cycles`.** On the input claims `x`, the sent
+coverage contribution $\mathrm{count}_M$ = `count` and the drawn coefficients $(c, \beta)$, point
+$\tau$, mirror coefficients $\mu$ and read coefficients $\gamma$, the verifier makes one check,
+$$\mathrm{count}_M + \mathrm{Advice}(r_3) = 0,$$
+and outputs all of them beside `x`; it keeps the committed data. The record claim and the folded
+column claim are not checked here: `memory.bytecode` and `reduce.cycles` reduce them.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage` (lines 262-280) and
+`RegisteredCoverage::prepare` (lines 159-191);
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` (lines 137-169) -/
+theorem eval_mChecks (x : I) (d : O.Data) (count : F128) (combine : Fin (n + 1) → F128)
+    (τ : Fin V.logRecords → F128) (μ : Fin V.mirrors → F128) (γ : Fin r → F128) :
+    ((mChecksStage V).script x).eval d (mChecksTranscript V count combine τ μ γ) =
+      ([⟨"advice coverage", decide (count + V.advice x = 0)⟩],
+        ⟨x, count, combine, τ, μ, γ⟩, d) := by
+  erw [Stage.eval_seq, Stage.eval_seq, V.eval_mCoverageCheck]
+  rfl
+
+/-- The coverage check passes on its input claims. -/
+private lemma mCoverageCheckStage_keeps :
+    (mCoverageCheckStage V).Keeps id fun y : Counted I => y.claims := by
+  rintro x d ⟨v, ⟨⟩⟩
+  rfl
+
+/-- The pointer certificate draws pass on the input claims of the coverage check. -/
+private lemma pointerCertDrawStage_keeps :
+    (pointerCertDrawStage V).Keeps (fun y : Counted I => y.claims)
+      fun w => w.claims.claims.claims.claims :=
+  Stage.Keeps.seq (input := id)
+    (Stage.Keeps.seq (input := id) (drawStage_keeps fun y : Counted I => y.claims)
+      (drawStage_keeps fun y : Combined I n => y.claims.claims) fun _ => rfl)
+    (drawStage_keeps fun z : V.Pointed => z.claims.claims.claims) fun _ => rfl
+
+/-- The draw of the read coefficients passes on the input claims of the coverage check. -/
+private lemma readPlanClaimStage_keeps :
+    (readPlanClaimStage V).Keeps (fun w => w.claims.claims.claims.claims) MChecksOutput.claims := by
+  rintro w d ⟨γ, ⟨⟩⟩
+  rfl
+
+/-- **The M checks pass on their input claims**: the output's `claims` field is the input. -/
+theorem mChecksStage_keeps : (mChecksStage V).Keeps id MChecksOutput.claims :=
+  ((V.mCoverageCheckStage_keeps.seq V.pointerCertDrawStage_keeps fun _ => rfl).seq
+    V.readPlanClaimStage_keeps) fun _ => rfl
+
+/-- **The M checks with carried claims are certified**: `mChecksStage_cert` beside the claims
+`Rest`, which the stage passes on (`mChecksStage_keeps`). -/
+theorem postCyclesMStage_cert : (postCyclesMStage V Rest).Cert :=
+  (V.mChecksStage_cert.besideKept V.mChecksStage_keeps Rest).mapOut
+    (fun _ _ => ⟨fun h => ⟨⟨h.1.2, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩, h.1.1⟩,
+      fun h => ⟨⟨h.2, h.1.advice⟩, h.1.reads, h.1.pushed, h.1.certified, h.1.covered⟩⟩)
+    fun _ _ => ⟨fun h => ⟨⟨h.2, h.1.advice⟩, h.1.record, h.1.reads⟩,
+      fun h => ⟨⟨h.1.2, h.2.1, h.2.2⟩, h.1.1⟩⟩
+
+/-- **The error of the M checks with carried claims** is that of `mChecksStage`,
+$(m + 2 + [r > 0])/|F|$. -/
+theorem postCyclesMStage_errBound :
+    (postCyclesMStage V Rest).errBound =
+      ((V.logRecords + 2 + if r = 0 then 0 else 1 : ℕ) : ℝ≥0∞) / Fintype.card F128 :=
+  V.mChecksStage_errBound
 
 end RecordView
 

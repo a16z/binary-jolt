@@ -399,8 +399,6 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Composition/Configured/Proofs/Base/Extraction.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Extraction.lean) | Base steps and replay for the configured machine | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Links.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Links.lean) | Checking the five router claims and the crossing records at the same cycle point | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Native.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Native.lean) | Native checks and port projections for the configured batches | hand-written |
-| [`Piop/Composition/Configured/Proofs/Base/Packing.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Packing.lean) | Honest integer claims for a configured plan | hand-written |
-| [`Piop/Composition/Configured/Proofs/Base/PackingRows.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/PackingRows.lean) | Reading the configured integer placement | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Products.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Products.lean) | Native products at the configured Memory width | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Residuals.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Residuals.lean) | Base checks through the shared router draws | hand-written |
 | [`Piop/Composition/Configured/Proofs/Base/Router.lean`](BinaryJoltQed/Piop/Composition/Configured/Proofs/Base/Router.lean) | The cycle host with a live gather | hand-written |
@@ -2403,7 +2401,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Unreserved/ChainCert.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/ChainCert.lean) | The certificate of the RV64IM verifier when it reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Middle.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Middle.lean) | `router.cycles` and the checks after it when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Path.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Path.lean) | What the verifier runs when RV64IM reserves no M record | hand-written |
-| [`Piop/Stages/M/Unreserved/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Seam.lean) | Pieces of the seam from `router.cycles` to the tail when RV64IM reserves no M record | hand-written |
+| [`Piop/Stages/M/Unreserved/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Seam.lean) | The seam from `router.cycles` to the tail when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Sides.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Sides.lean) | The side claims of `router.slots` on the configured rows | hand-written |
 | [`Piop/Stages/M/Unreserved/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Slots.lean) | `router.slots` when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Tail.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Tail.lean) | The tail when RV64IM reserves no M record | hand-written |
@@ -2465,6 +2463,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Router/ToCycles.lean`](BinaryJoltQed/Piop/Stages/Router/ToCycles.lean) | From the output claims of `router.slots` to the input claims of `router.cycles` | hand-written |
 | [`Piop/Stages/Router/ToTail.lean`](BinaryJoltQed/Piop/Stages/Router/ToTail.lean) | From the output claims of `router.cycles` to the input claims of the tail | hand-written |
 | [`Piop/Stages/Rv64i/Cert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/Cert.lean) | The plain RV64I PIOP as one block | hand-written |
+| [`Piop/Stages/Rv64i/Checks.lean`](BinaryJoltQed/Piop/Stages/Rv64i/Checks.lean) | The verifier's checks of the plain RV64I PIOP as formulas | hand-written |
 | [`Piop/Stages/Rv64i/CommittedCert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/CommittedCert.lean) | The certificate of the committed RV64I PIOP | hand-written |
 | [`Piop/Stages/Rv64i/SailCert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/SailCert.lean) | From the input claims of the plain RV64I PIOP to the ideal trace | hand-written |
 | [`Piop/Stages/Sail/Admit.lean`](BinaryJoltQed/Piop/Stages/Sail/Admit.lean) | Verifier admission of a plain RV64I public instance | hand-written |
