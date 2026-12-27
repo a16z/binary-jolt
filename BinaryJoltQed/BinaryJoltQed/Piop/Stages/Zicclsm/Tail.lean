@@ -4,7 +4,7 @@ import BinaryJoltQed.Piop.Stages.Ports.Value
 import BinaryJoltQed.Piop.Stages.Tail
 import BinaryJoltQed.Piop.Stages.Zicclsm.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.FieldTables
-import BinaryJoltQed.Piop.Stages.Zicclsm.PortRoute
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
 
 /-!
 # The `RV64I_Zicclsm` tail: five stages in one block

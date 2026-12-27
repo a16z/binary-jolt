@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Zicclsm.PortRoute
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
 
 /-!
 # The port sums at the port input

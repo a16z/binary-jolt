@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.BaseBound
-import BinaryJoltQed.Piop.Stages.Zicclsm.PortRoute
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
 
 /-!
 # The open premises of the `RV64I_Zicclsm` certificate with no straddle family
@@ -45,10 +45,11 @@ section Empty
 variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {counts : DrawCounts}
   {PortIn : Type} {H : PortMemoryHooks O admitted.logKRam admitted.logT}
   (plan : ZicclsmPortPlan occ H)
-  (pubOf : PortIn → (s : OccupiedSlot occ) →
+  (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot occ) →
     Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (G : Geometry occ counts)
-  (table : (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128)
+  (table : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
+    Fin (2 ^ occ.dim s.1) → F128)
 
 /-- **With no declared family the port products sum to the true port values**: there is no
 `PortAccess` or `PortWrite` member to check. -/
@@ -58,8 +59,9 @@ theorem zicclsmPortSumsHold_of_any_eq_false (h : occ.any = false) :
 
 /-- **With no declared family the port members that read no port value hold**: there is no
 port member. -/
-theorem zicclsmRouterPortClaims_of_any_eq_false (h : occ.any = false) (p : PortIn) (d : O.Data) :
-    ZicclsmRouterPortClaims pubOf G table p d :=
+theorem zicclsmRouterPortClaims_of_any_eq_false (h : occ.any = false) (p : PortIn)
+    (q : ZicclsmPortPoints admitted) (d : O.Data) :
+    ZicclsmRouterPortClaims pubOf G table p q d :=
   fun m => (isEmpty_member_of_any_eq_false h).elim m
 
 end Empty
