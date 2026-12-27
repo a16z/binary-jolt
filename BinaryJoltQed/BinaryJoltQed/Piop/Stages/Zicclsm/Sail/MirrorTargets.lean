@@ -21,6 +21,17 @@ digit's chunk coordinates are distinct coordinates of $a_{\mathrm{ram}}$, every 
 digit's width is reached, and the two give `ZicclsmBaseMirrorReads`
 (`zicclsmBaseMirrorReads_of_targets`).
 
+## What targets at the address point change in the tail
+
+`ZicclsmBaseOneHotRead` reads the port claims at every port point, which the tail's input claims
+state through the modelling premise that the members other than `PortAccess` and `PortWrite` read
+no port point (`ZicclsmRouterReadsNoPoints`). With base targets that read $a_{\mathrm{ram}}$, that
+premise fails for `PortOneHot`: at data with a base digit that is not one-hot, the gap vanishes at
+the zeros of the digit's mirror residual and not elsewhere. The claims at every port point then
+come at a cost: the stage's error bound must charge the probability that a nonzero base residual
+vanishes at the drawn $a_{\mathrm{ram}}$, at most $2/|F|$ for each round of `memory.read` that
+fixes one of the digit's coordinates (`Binary.card_mirrorHolds_le`).
+
 ## Main definitions
 
 * `ZicclsmBaseTargetsAtAram`: the public base targets are the mirror targets at the chunk
