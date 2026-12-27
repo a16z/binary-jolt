@@ -12,9 +12,11 @@ from the public program become one address claim `z_bc` at a bytecode address po
 terms, their row functions and their weighted bytecode tables are those of the RV64I stage, read
 on the mask-2 rows. Three things change.
 
-* **The halt check** reads the halt variant's selector under mask 2, whose dense variant list
-  puts `SUCCESS` and `EBREAK` at other positions than RV64I does (`zicclsmHaltCheck`,
-  `Constraints.Run.FinalRowHalts` at `zicclsmConfiguration`).
+* **The halt check** reads the halt variant's selector under the mask-2 configuration
+  (`zicclsmHaltCheck`, `Constraints.Run.FinalRowHalts` at `zicclsmConfiguration`). The selectors
+  of `SUCCESS` and `EBREAK` are those of RV64I: a dense selector position depends only on whether
+  the configuration has `ADVICE` (`crates/binary-jolt-arith/src/configuration.rs:122-129`), and
+  mask 2 does not.
 * **The straddle code term.** When a straddle family is declared, `router.cycles` leaves the
   claim `Code(r₃)`, the kind code of the access of the instruction fetched at each cycle, weighted
   by `eq(r₃, ·)`. The stage reduces it as one more term of the router group, under an 18th
