@@ -2308,10 +2308,12 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.CoverageCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Cells
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Concrete
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Facts
+import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Header
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Link
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Routers
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles
 import BinaryJoltQed.Piop.Stages.M.Bridge.CyclesCert
+import BinaryJoltQed.Piop.Stages.M.Bridge.OuterSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Seam

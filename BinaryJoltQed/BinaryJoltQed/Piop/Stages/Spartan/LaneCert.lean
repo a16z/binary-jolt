@@ -87,6 +87,19 @@ private theorem lane_twoPart_ne_zero {m n : ℕ} {R : Fin (2 ^ m) → Fin (2 ^ n
       Equiv.apply_symm_apply] using zero (finFunctionFinEquiv
         (Fin.append (finFunctionFinEquiv.symm i) (finFunctionFinEquiv.symm j)))
 
+/-- **A lane residual that does not vanish reads zero at a uniform `τ`** with probability at most
+`(6 + t) / |F|` (`prob_mleAt_eq_zero_le`): the bound of the draw of `τ`, for a draw beside other
+claims. -/
+theorem prob_laneSumcheckClaim_le (Z : Fin 448 → Fin (2 ^ t) → F128)
+    (bad : ¬ LaneResidualVanishes Z) :
+    Pr{let τ ← $ᵗ (Fin (6 + t) → F128)}[LaneSumcheckClaim τ Z] ≤
+      ((6 + t : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
+  have bad' : ¬ ∀ (i : Fin (2 ^ 6)) (j : Fin (2 ^ t)),
+      Tables.laneResidual Encoding.theta Z i j = 0 := bad
+  have bound := prob_mleAt_eq_zero_le _ (lane_twoPart_ne_zero bad')
+  simp only [← lane_twoPartValue_eq_mleAt] at bound
+  exact bound
+
 variable (t)
 variable {O : OracleBundle} (laneOf : O.Data → Fin 448 → Fin (2 ^ t) → F128)
 
