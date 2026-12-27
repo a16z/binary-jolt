@@ -104,11 +104,15 @@ theorem zicclsmTail_cert (agrees : TableAgrees view bitsOf)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (cube : ZicclsmPortHooksOnCube plan pubOf G (zicclsmPortTable view G cellsOf))
     (multi : ZicclsmPortSumsMultilinear pubOf G (zicclsmPortTable view G cellsOf))
-    (routerFixed : ZicclsmRouterReadsNoPoints pubOf G (zicclsmPortTable view G cellsOf)) :
-    (zicclsmTailStage view adm hL mirror G (zicclsmEndpointClaims view G cellsOf order) bitsOf H
-      plan pubOf (zicclsmPortTable view G cellsOf) oracle).Cert :=
-  zicclsmTail_cert_of_sums H bitsOf adm G pubOf view hL mirror cellsOf order plan oracle agrees
-    hpub protects (zicclsmPortSumsHold_of plan pubOf G _ cube multi) routerFixed
+    (routerFixed : ZicclsmRouterReadsNoPoints pubOf G (zicclsmPortConstTables view G cellsOf)) :
+    (zicclsmTailStage view adm hL mirror G
+      (zicclsmDrawnEndpointClaims view G (zicclsmConstWeights view G cellsOf) order) bitsOf H
+      plan pubOf (zicclsmPortConstTables view G cellsOf) oracle).Cert := by
+  have sums : ZicclsmPortSumsHold plan pubOf G (zicclsmPortConstTables view G cellsOf) := by
+    rw [zicclsmPortDrawnTables_C]
+    exact zicclsmPortSumsHold_of plan pubOf G _ cube multi
+  exact zicclsmTail_cert_of_sums H bitsOf adm G pubOf view hL mirror _ _ _ _ order plan oracle
+    agrees hpub protects sums routerFixed
 
 /-- **The certificate of the `RV64I_Zicclsm` tail with equality-kernel port tables**: the pushed
 weights read `a_ram` through the tables `pushW` (`zicclsmChunkPublics`) and each field reads the
@@ -133,11 +137,12 @@ theorem zicclsmTail_cert_chunks (C : ZicclsmChunkReads G admitted.logT)
     (cube : ZicclsmPortHooksOnCube plan (zicclsmChunkPublics base pushW) G
       (zicclsmPortTable view G (zicclsmChunkCells view G C ω)))
     (routerFixed : ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
-      (zicclsmPortTable view G (zicclsmChunkCells view G C ω))) :
+      (zicclsmPortConstTables view G (zicclsmChunkCells view G C ω))) :
     (zicclsmTailStage view adm hL mirror G
-      (zicclsmEndpointClaims view G (zicclsmChunkCells view G C ω) order) bitsOf H plan
-      (zicclsmChunkPublics base pushW) (zicclsmPortTable view G (zicclsmChunkCells view G C ω))
-      oracle).Cert :=
+      (zicclsmDrawnEndpointClaims view G
+        (zicclsmConstWeights view G (zicclsmChunkCells view G C ω)) order) bitsOf H plan
+      (zicclsmChunkPublics base pushW)
+      (zicclsmPortConstTables view G (zicclsmChunkCells view G C ω)) oracle).Cert :=
   zicclsmTail_cert H bitsOf adm G _ view hL mirror _ order plan oracle agrees hpub protects cube
     (zicclsmPortSumsMultilinear_chunks view G C ω base pushW) routerFixed
 
@@ -168,16 +173,21 @@ theorem zicclsmTail_cert_sumHooks (C : ZicclsmChunkReads G admitted.logT)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (twins : ZicclsmChunkTwins view G C ω) :
     (zicclsmTailStage view adm hL mirror G
-      (zicclsmEndpointClaims view G (zicclsmChunkCells view G C ω) order) bitsOf
+      (zicclsmDrawnEndpointClaims view G
+        (zicclsmConstWeights view G (zicclsmChunkCells view G C ω)) order) bitsOf
       (zicclsmSumHooks plan (zicclsmFixedPublics base tile pushW) G
         (zicclsmPortTable view G (zicclsmChunkCells view G C ω)) r₀ default)
       (plan.onSums (zicclsmFixedPublics base tile pushW) G
         (zicclsmPortTable view G (zicclsmChunkCells view G C ω)) r₀ default)
       (zicclsmFixedPublics base tile pushW)
-      (zicclsmPortTable view G (zicclsmChunkCells view G C ω)) oracle).Cert :=
-  zicclsmTail_cert_chunks _ bitsOf adm G view hL mirror order _ oracle C ω _ _ agrees hpub
+      (zicclsmPortConstTables view G (zicclsmChunkCells view G C ω)) oracle).Cert := by
+  have routerFixed : ZicclsmRouterReadsNoPoints (zicclsmFixedPublics base tile pushW) G
+      (zicclsmPortConstTables view G (zicclsmChunkCells view G C ω)) := by
+    rw [zicclsmPortDrawnTables_C]
+    exact zicclsmRouterReadsNoPoints_chunks view G C ω _ _
+  exact zicclsmTail_cert_chunks _ bitsOf adm G view hL mirror order _ oracle C ω _ _ agrees hpub
     protects (zicclsmPortHooksOnCube_chunks view G C ω base tile pushW plan r₀ twins)
-    (zicclsmRouterReadsNoPoints_chunks view G C ω _ _)
+    routerFixed
 
 end Cert
 

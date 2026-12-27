@@ -439,8 +439,7 @@ variable (bitsOf : O.Data → BitTable admitted)
   (plan : ZicclsmPortPlan adm.occupancy H)
   (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
-    O.Data → Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
+  (table : G.DrawnTables O (ZicclsmPortPoints admitted))
 
 variable (view)
 
@@ -635,7 +634,7 @@ theorem zicclsmTailStage_errBound_le (h : adm.occupancy.any = true) {d e : ℕ}
       (In := ZicclsmBytecodeState (adm.onLayout admitted hL)
         (ZicclsmPortInput PortIn admitted H adm.occupancy.hasStore))
       (fun x => x.claims.2.points) (fun x => pubZ x.claims.2)
-      (Geometry.DrawnTables.ofTable G table) hd he)
+      table hd he)
   rw [zicclsmTailStage_errBound, deferred]
   exact add_le_add (add_le_add (add_le_add le_rfl ((congrArg Stage.errBound
     (memoryBytecodeZicclsmStage_of_any (adm.onLayout admitted hL) bitsOf G

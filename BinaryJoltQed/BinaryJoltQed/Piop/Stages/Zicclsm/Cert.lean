@@ -152,15 +152,23 @@ local notation "cellsZ" =>
 /-- The field tables of the port members at the port points. -/
 local notation "tableZ" => zicclsmPortTable view.toSizedTable G cellsZ
 
+/-- The field tables at the port points as tables in the port draw, with weights that do not
+read the draw. -/
+local notation "drawnZ" => zicclsmPortConstTables view.toSizedTable G cellsZ
+
+/-- The port claims of `reduce.cycles`, with the weights at the port draw. -/
+local notation "claimsZ" =>
+  zicclsmDrawnEndpointClaims view.toSizedTable G (zicclsmConstWeights view.toSizedTable G cellsZ)
+    order
+
 /-- The public data of the port members, with fixed tiles and pushed-weight tables. -/
 local notation "pubZ" => zicclsmFixedPublics base tile pushW
 
 /-- The mask-2 tail at the equality-kernel port tables, with the read and write tables of the
 memory stages read off the port sums. -/
-local notation "tailZ" => zicclsmTailStage view.toSizedTable adm hL mirror G
-  (zicclsmEndpointClaims view.toSizedTable G cellsZ order) bitsOf
+local notation "tailZ" => zicclsmTailStage view.toSizedTable adm hL mirror G claimsZ bitsOf
   (zicclsmSumHooks plan pubZ G tableZ r₀ default)
-  (plan.onSums pubZ G tableZ r₀ default) pubZ tableZ oracle
+  (plan.onSums pubZ G tableZ r₀ default) pubZ drawnZ oracle
 
 /-- **The claimed halt under mask 2**: the final row of the public program is the halt that the
 statement's panic bit claims. `memory.bytecode` tests it
@@ -253,9 +261,9 @@ theorem rv64iZicclsm_cert_rust (agrees : TableAgrees view.toSizedTable bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (seam : FrontFeedsTail (frontZ)
       (zicclsmTailStage view.toSizedTable adm hL (rustMirrorSet admitted.widths) G
-        (zicclsmEndpointClaims view.toSizedTable G cellsZ order) bitsOf
+        claimsZ bitsOf
         (zicclsmSumHooks plan pubZ G tableZ r₀ default) (plan.onSums pubZ G tableZ r₀ default)
-        pubZ tableZ oracle) tailOf fun _ => zicclsmHalts adm hL) :
+        pubZ drawnZ oracle) tailOf fun _ => zicclsmHalts adm hL) :
     (rv64iZicclsmStage adm p viewF bitsOfF view hL (rustMirrorSet admitted.widths) bitsOf H G plan
       K ν base tile pushW r₀ order oracle tailOf).Cert :=
   rv64iZicclsm_cert adm p viewF bitsOfF view hL _ bitsOf H G plan K ν base tile pushW r₀ order

@@ -227,8 +227,7 @@ variable (adm : ZicclsmAdmitted) (bits : O.Data → adm.layout.BitTable) {PortIn
   (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
+  (table : G.DrawnTables O K)
 
 /-- **The input claims of the mask-2 `memory.bytecode`**, with and without a family: the input
 claims of the address batch, the bytecode mirror claim at `r₃`, with a family the port claims,

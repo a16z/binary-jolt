@@ -104,8 +104,8 @@ theorem ZicclsmAdmitted.straddleTablesValid_of_censusTiles {G : Geometry adm.occ
       O.Data → Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128}
     (hone : StraddleDigitsOneHot adm view d)
     (hgap : adm.occupancy.any = true → PortGapsVanish adm G ZicclsmPortInput.points
-      (zicclsmPortPublics plan (zicclsmFixedPublics base (zicclsmCensusTile adm) pushW)) table
-      x d)
+      (zicclsmPortPublics plan (zicclsmFixedPublics base (zicclsmCensusTile adm) pushW))
+      (Geometry.DrawnTables.ofTable G table) x d)
     (hcarry : BoundsCarriesReadTopCells adm G (table x.points) view d) :
     StraddleTablesValid adm (adm.straddleRowsOf view d) :=
   ZicclsmAdmitted.straddleTablesValid_of_zicclsm hone hgap

@@ -124,8 +124,10 @@ pushed weight (`relation_pushed_agrees`) and only quiet fields
 (`ZicclsmChunkReads.router_quiet`). -/
 theorem zicclsmRouterReadsNoPoints_chunks :
     ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
-      (zicclsmPortTable view G (zicclsmChunkCells view G C ω)) := by
+      (Geometry.DrawnTables.ofTable G
+        (zicclsmPortTable view G (zicclsmChunkCells view G C ω))) := by
   intro r q q' d hq m h₁ h₂
+  refine (G.gapDrawn_ofTable _ q' m _ d).trans ?_
   have key (q₁ : ZicclsmPortPoints admitted) :
       (G.products m).gap (zicclsmChunkPublics base pushW r q₁ m.slot)
           (fun f => zicclsmPortTable view G (zicclsmChunkCells view G C ω) q₁ m.slot f d)
@@ -139,6 +141,6 @@ theorem zicclsmRouterReadsNoPoints_chunks :
       (fun f hf => zicclsmChunkTable_quiet view G C ω hf q₁ default d) h.1 h.2
       (C.router_quiet m h₁ h₂)
   rw [key q', ← key q]
-  exact hq m h₁ h₂
+  exact (G.gapDrawn_ofTable _ q m _ d).symm.trans (hq m h₁ h₂)
 
 end BinaryJoltQed.Piop.Stages

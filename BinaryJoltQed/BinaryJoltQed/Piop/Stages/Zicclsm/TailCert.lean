@@ -4,6 +4,7 @@ import BinaryJoltQed.Piop.Stages.OpeningsCert
 import BinaryJoltQed.Piop.Stages.Ports.ReadCert
 import BinaryJoltQed.Piop.Stages.TailCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.BytecodeCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Drawn
 import BinaryJoltQed.Piop.Stages.Zicclsm.TailSeams
 
 /-!
@@ -85,8 +86,7 @@ variable (adm : ZicclsmAdmitted) (bits : O.Data → adm.layout.BitTable) {PortIn
   (keyOf : PortIn → K)
   (pubB : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (tableB : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
+  (tableB : G.DrawnTables O K)
 
 /-- **The mask-2 `memory.bytecode` passes on its input record**: the halt check passes its input
 on, the draws of `γ` and of the port parameters keep it beside the drawn values, and the address
@@ -117,9 +117,13 @@ variable (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot ad
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (view : TableView admitted O) (hL : adm.layout = admitted.layout)
   (mirror : MirrorSet admitted.widths) {ports : ℕ}
-  (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
+  (wOf : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
     Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
-    Fin (256 * 2 ^ view.logCommittedSheets) → F128)
+    Fin (256 * 2 ^ view.logCommittedSheets) → MvPolynomial (DrawIndex adm.occupancy counts) F128)
+  (κ : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
+    MvPolynomial (DrawIndex adm.occupancy counts) F128)
+  (wOf_le : ∀ q s f i k j z, (wOf q s f i k j z).totalDegree ≤ (G.drawn s f).toNat)
+  (κ_le : ∀ q s f, (κ q s f).totalDegree ≤ (G.drawn s f).toNat)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
   (plan : ZicclsmPortPlan adm.occupancy H) (oracle : TraceOracle view)
 
@@ -129,14 +133,15 @@ local notation "shapeZ" => zicclsmCycleShape adm.occupancy admitted mirror ports
 /-- The public data of the port members, with the port values of the memory stages. -/
 local notation "pubZ" => zicclsmPortPublics (hasStore := adm.occupancy.hasStore) plan pubOf
 
-/-- The field tables at the port points, read from the committed cells. -/
-local notation "tableZ" => zicclsmPortTable view G cellsOf
+/-- The field tables at the port points: linear reads of the committed cells with weights and
+constants that are polynomials in the port draw. -/
+local notation "tableZ" => zicclsmPortDrawnTables view G wOf κ wOf_le κ_le
 
 /-- The port points of a port input, at which the field tables are read. -/
 local notation "keyZ" => ZicclsmPortInput.points
 
 /-- The port claims of `reduce.cycles`. -/
-local notation "claimsZ" => zicclsmEndpointClaims view G cellsOf order
+local notation "claimsZ" => zicclsmDrawnEndpointClaims view G wOf order
 
 /-- **The mask-2 tail as nested binds**, one per stage. -/
 theorem zicclsmTail_eq_bind (x : ZicclsmTailInput view adm.occupancy PortIn) :
@@ -188,7 +193,8 @@ theorem eval_zicclsmTail (x : ZicclsmTailInput view adm.occupancy PortIn) (d : O
     (trCycles : OracleTranscript (cycleReductionStage view shapeZ).spec)
     (trOpen : OracleTranscript (columnOpeningStage view shapeZ oracle).spec) :
     (zicclsmTail view adm hL mirror G claimsZ bitsOf H plan pubOf tableZ oracle x).eval d
-        (zicclsmTailTranscript H bitsOf adm G pubOf view hL mirror cellsOf plan oracle trRead
+        (zicclsmTailTranscript H bitsOf adm G pubOf view hL mirror wOf κ wOf_le κ_le plan oracle
+          trRead
           trValue trBytecode trCycles trOpen) =
       let read := ((memoryReadPortsStage H adm.occupancy.hasStore bitsOf).script
         (zicclsmReadInputOf x)).eval d trRead
@@ -300,7 +306,8 @@ theorem completeAt_zicclsmTail (agrees : TableAgrees view bitsOf)
     exact h
   have cycles := (zicclsmCycleInputClaims_iff mirror claimsZ (agrees d) keep₃).mpr
     ⟨pre.cycles y z b,
-      fun any => (zicclsmEndpointsHold_iff view G cellsOf order b.2 d).mp (endpoints any),
+      fun any => (zicclsmDrawnEndpointsHold_iff view G wOf κ wOf_le κ_le order b.2 d).mp
+        (endpoints any),
       address, pending', ramRa, ramPending', congrArg ValueValues.ramRa hz,
       congrArg ValueValues.inc hz⟩
   refine (cycleReductionStage_cert view shapeZ).bindComplete cycles fun c post₄ => ?_
@@ -328,12 +335,12 @@ theorem soundAt_zicclsmTail (agrees : TableAgrees view bitsOf)
   rw [zicclsmTail_eq_bind]
   refine (memoryReadPortsStage_cert H adm.occupancy.hasStore bitsOf).bindScopeKeeps
     (memoryReadPortsStage_keeps H adm.occupancy.hasStore bitsOf)
-    (frame := ZicclsmTailLaterClaims bitsOf adm G pubOf view hL mirror cellsOf order x d)
+    (frame := ZicclsmTailLaterClaims bitsOf adm G pubOf view hL mirror wOf κ wOf_le κ_le order x d)
     (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩) fun y keep₁ => ?_
   refine (memoryValuePortsStage_cert admitted bitsOf H).bindScopeKeeps
     (memoryValuePortsStageAt_keeps H bitsOf initialView)
     (frame := UntouchedReadPortsClaims H adm.occupancy.hasStore bitsOf y d ∧
-      ZicclsmTailLaterClaims bitsOf adm G pubOf view hL mirror cellsOf order x d)
+      ZicclsmTailLaterClaims bitsOf adm G pubOf view hL mirror wOf κ wOf_le κ_le order x d)
     (fun h => ⟨(memoryReadPortsStage_post_iff H adm.occupancy.hasStore bitsOf y d).mpr
       ⟨h.1, h.2.1⟩, h.2.2⟩)
     fun z keep₂ => ?_
@@ -391,7 +398,8 @@ theorem soundAt_zicclsmTail (agrees : TableAgrees view bitsOf)
       exact parts.ramMirror
     exact ⟨(memoryBytecodeZicclsmStage_post (adm.onLayout admitted hL) bitsOf G keyZ pubZ tableZ b.1
         b.2 d).mpr ⟨⟨parts.address, fun any =>
-          (zicclsmEndpointsHold_iff view G cellsOf order b.2 d).mpr (parts.endpoints any)⟩,
+          (zicclsmDrawnEndpointsHold_iff view G wOf κ wOf_le κ_le order b.2 d).mpr
+            (parts.endpoints any)⟩,
           pending⟩,
       ⟨parts.ramRaRead, ramMirror⟩, ⟨parts.ramRaVal, parts.inc⟩,
       fun _ _ _ => zicclsmTailRouterClaims_transport mirror claimsZ parts.router⟩
@@ -424,9 +432,10 @@ theorem zicclsmTail_cert_of_sums (agrees : TableAgrees view bitsOf)
             fun _ => eval_bind_keeps ((cycleReductionStage_cert view shapeZ).keeps _ d)
               fun _ => eval_bind_keeps ((columnOpeningStage_cert view shapeZ oracle).keeps _ d)
                 fun _ _ => rfl) tr)
-    (fun _ _ pre => completeAt_zicclsmTail H bitsOf adm G pubOf view hL mirror cellsOf order plan
-      oracle agrees hpub protects sums pre)
-    (soundAt_zicclsmTail H bitsOf adm G pubOf view hL mirror cellsOf order plan oracle agrees
+    (fun _ _ pre => completeAt_zicclsmTail H bitsOf adm G pubOf view hL mirror wOf κ wOf_le κ_le
+      order plan oracle agrees hpub protects sums pre)
+    (soundAt_zicclsmTail H bitsOf adm G pubOf view hL mirror wOf κ wOf_le κ_le order plan oracle
+      agrees
       hpub protects sums routerFixed)
     fun path => ((memoryReadPortsStage_cert H adm.occupancy.hasStore bitsOf).sum_errThen_le
       ((memoryValuePortsStage_cert admitted bitsOf H).sum_errThen_le
