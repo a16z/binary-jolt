@@ -181,14 +181,17 @@ def gatherCombineStage (view : RegisterView O) (Arith : A → O.Data → Prop) :
 
 /-- **M registration with reserved M ranks**: the membership draw, then the gather draw. From
 true endpoints, class membership and true arithmetic claims it outputs one gather per source
-with a true summed claim, and the arithmetic claims; its error is $m/q + 1/q$. When the
-reservation is nonempty but the table has no records, Rust drops the gathers after this stage
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-358`); without reserved
-ranks it draws nothing and rejects any endpoint
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:124-128`). Rust also checks public
-shape conditions that do not depend on the proof: the term budgets before the draws
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:94-111`) and the gather sources
-against the composition after them
+with a true summed claim, and the arithmetic claims; its error is $m/q + 1/q$. Rust keeps the
+gathers whenever M has reserved ranks, even with zero live records: it tests the record pointer
+(`FamilyDescriptor::has_integer_records`,
+`crates/binary-jolt-verifier/src/statement/integer.rs:21-26`), which the placement keeps when
+the live counts drop to zero (`RecordPlacement::pointer`,
+`crates/binary-jolt-arith/src/integer/placement.rs:368-371`). Without reserved ranks it draws
+nothing, rejects any endpoint (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:124-128`)
+and drops the gathers (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-358`).
+Rust also checks public shape conditions that do not depend on the proof: the term budgets
+before the draws (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:94-111`) and the
+gather sources against the composition after them
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:343-351`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:304-359` (`register_integer`) -/
 def registerIntegerStage (view : RegisterView O) (Arith : A → O.Data → Prop) :

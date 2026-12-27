@@ -24,6 +24,26 @@ sheet and not only on sheet 0.
 * `Rv64imContext.PrimePremise`: a fixed prime is at least `2 ^ logBound`.
 * `committedColumn`: column `c` of sheet `s` among the committed columns.
 * `ConfiguredTableAgrees`: the committed cells are the bits of the front's witness.
+
+## Implementation notes
+
+The certificates of the front hold for every source that `fits` admits. Their bounds are useful
+only for the sources the planner selects, and two links to the planner are still open.
+
+* **The sampled soundness bound needs the published prime counts.** `prefixErrorBound` charges
+  $k/P_{\mathrm{lower}}$ with the lower bound $P_{\mathrm{lower}}$ that the interval stores on its
+  prime count. `Composition.sampledSource` takes its interval from `Composition.idealInterval`,
+  which stores only $P_{\mathrm{lower}} = 1$. A full-width class has `logBound = 128`, so $k \ge 1$
+  and the prime share is at least $1 + 2^{-128}$: the bound says nothing. Rust prices the
+  sampled branch with the published floors (`prime_count_floor`,
+  `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:297-303`). A useful bound needs the
+  interval with the published counts (`PublishedPrimeCountBound`).
+* **The sampled completeness error needs an affordable plan.** On the sampled branch `fits`
+  checks only the ceiling of the interval. Nothing requires the work meter to come from an
+  admitted plan that the sampler can afford: a meter with no allowance and a positive charge for
+  the first raw draw aborts with probability one, and then the completeness error
+  `primeAbortProbability` is 1. A bound below one needs the planner's affordability hypotheses,
+  as in `primeSchedule_abort_le`.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
@@ -38,8 +58,9 @@ front to the record bits. The configuration has M and no misaligned access, so i
 planner selects: a published Proth prime or a sampled one
 (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource`). The planner chooses it so
 that every prime it can give leaves room for the row sums of every exponent level (`fits`);
-the verifier checks the same bound, `q < 2^(128 - r_max)`, before it reads the exponent proof
-(`crates/binary-jolt-verifier/src/bitz/exponent/mod.rs::check_instance`). -/
+the verifier checks the same bound, `q < 2^(128 - r_max)`, in
+`crates/binary-jolt-verifier/src/bitz/exponent/mod.rs::check_instance`, which it calls after it
+reads the terminal partials (`crates/binary-jolt-verifier/src/bitz/front.rs:469-476`). -/
 structure Rv64imContext where
   /-- The configured layout, schedule and oracle access of the front. -/
   front : IntegerStage
