@@ -1,4 +1,6 @@
-import BinaryJoltQed.Piop.Composition.Proofs.Honest.Coverage
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Bridge
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.FlagWeights
+import BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
 import BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Packing
 
 /-!

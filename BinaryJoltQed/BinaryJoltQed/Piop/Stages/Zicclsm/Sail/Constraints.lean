@@ -10,8 +10,8 @@ import BinaryJoltQed.Run.Statements.Common
 # The whole-run constraint entries of a mask-2 proof
 
 The Sail lift of a configured proof consumes the ideal entries `Constraints.Run.ConstraintEquations`
-on a record list. This file proves them for a mask-2 proof from its input claims `ZicclsmPre`, on
-the rebuilt straddle records (`ZicclsmAdmitted.straddleRecords`).
+on a record list. This file proves them for a mask-2 proof from its input claims
+`ZicclsmDecodedPre`, on the rebuilt straddle records (`ZicclsmAdmitted.straddleRecords`).
 
 * **Routed witness.** The input claims route the lane witness through the reading of the decoded
   rows (`ZicclsmAdmitted.readingOf`). Its counts are the family counts of the rebuilt records
@@ -23,13 +23,13 @@ the rebuilt straddle records (`ZicclsmAdmitted.straddleRecords`).
   the vanishing lane residual of the input claims then gives the lane relation on
   `Constraints.Run.laneBase`, with the record-aware RAM read.
 * **Crossing loads.** Without the load family no cycle fetches a crossing load
-  (`crossingLoadsAdmitted_of_zicclsmPre`).
+  (`crossingLoadsAdmitted_of_link`, with the key link of the input claims).
 * **Fetched rows.** Row 1 of the residual makes every fetched row valid, so it stores a bytecode
   row (`zicclsmRowsStored_of_residual`); the admission makes it the lowering of a source
   instruction (`zicclsmRowsLowered`), and the lane relation then keeps `x0` at zero
   (`zicclsmRegisterZero_of_lanes`).
-* **No family.** With no declared family there is no record, and row 4 of the residual clears the
-  crossing bit of every cycle (`zicclsmQuietWithoutFamilies_of_residual`).
+* **No family.** With no declared family there is no record, and with one-hot chunks row 4 of the
+  residual clears the crossing bit of every cycle (`zicclsmQuietWithoutFamilies_of_residual`).
 * **The other entries** come from the native input claims, from one-hot chunks and a stored
   fetched row, or hold for every table.
 
@@ -365,11 +365,11 @@ variable {adm : ZicclsmAdmitted} {O : OracleBundle} (view : TableView adm.layout
 
 /-- **The input claims give the whole-run constraint entries of a mask-2 proof**, on the rebuilt
 straddle records and the 0/1 embedding of the bit table, at every terminal point `r₆` with the
-true column evaluations as the claimed row. Besides `ZicclsmPre` the only premise is the value
-bind's identity: the admission supplies the admissible layout and the lowering of every valid
+true column evaluations as the claimed row. Besides `ZicclsmDecodedPre` the only premise is the
+value bind's identity: the admission supplies the admissible layout and the lowering of every valid
 public row (`zicclsmRowsLowered`).
 `crates/binary-jolt-verifier/src/claims/router_cycle.rs::RouterCycleVariantSymbolic` -/
-theorem zicclsmPre_constraintEquations (pre : ZicclsmPre adm view bitsOf d)
+theorem zicclsmPre_constraintEquations (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d)
     (r₆ : Fin adm.layout.logT → F128) :
     Constraints.Run.ConstraintEquations zicclsmConfiguration adm.widths (bitsField (bitsOf d))
@@ -384,7 +384,7 @@ theorem zicclsmPre_constraintEquations (pre : ZicclsmPre adm view bitsOf d)
   have checked := zicclsmPre_straddleRecordsHold view bitsOf d pre value
     (zicclsmQuietWithoutFamilies_of_residual hot residual)
   have routing := zicclsmRoutedWitnessIdentity hot stored
-    (crossingLoadsAdmitted_of_zicclsmPre view bitsOf d pre)
+    (crossingLoadsAdmitted_of_link pre.1 pre.2.2.1)
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d))
   have lanes := zicclsmLaneRowsHold_of_identity routing checked residual
   have reads := zicclsmRegisterReads hot stored

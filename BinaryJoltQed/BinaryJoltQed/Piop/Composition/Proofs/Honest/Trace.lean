@@ -79,7 +79,7 @@ theorem HonestProverInput.padded (input : HonestProverInput inst sheets) :
   exact padded bound protectedRows sail
 
 /-- The writer truncates each opcode's advice before writing any bit above its width. -/
-private theorem upper_advice_bit (inst : Instance shape) (straddles : List StraddleRecord)
+theorem upper_advice_bit (inst : Instance shape) (straddles : List StraddleRecord)
     (integer : List MRecord) {op : MOp} {rank index bit : ℕ}
     (entry : inst.integerRanks[rank]? = some (op, index)) (high : MOp.width op ≤ bit) :
     inst.recordBit straddles integer (.advice rank bit) = false := by
@@ -246,64 +246,6 @@ theorem HonestProverInput.projected (input : HonestProverInput inst sheets) :
   exact ⟨table, integer, decoded_encoding encoding projection.straddle,
     fun j c used => projection.native j c (used.trans_le native)⟩
 
-/-- The configured equations and protected writes hold on the actual committed sheet zero. -/
-theorem HonestProverInput.equations (input : HonestProverInput inst sheets)
-    (mask : shape.configuration.mask = 3) :
-    let bits := traceBits (shape := shape) sheets
-    let records := inst.decodeStraddle sheets
-    let widths := inst.admitted.widths
-    (∀ point : Fin shape.logT → F128,
-      Constraints.Run.ConstraintEquations shape.configuration widths bits records
-        (publicRows inst) inst.base.lowestAddress.toBitVec (routes inst) inst.statement.panic
-        point (Run.columnRow bits point)) ∧
-    Constraints.Run.ProtectionHolds widths bits records (publicRows inst)
-      inst.base.protectedWords := by
-  obtain ⟨_, _, capacities, state, premises, keeps⟩ := input.padded
-  obtain ⟨table, integer, encoding, agree⟩ := input.projected
-  have realize : RoutesRealize shape.configuration inst.admitted.widths (publicRows inst)
-      (machineWindow inst).lowestAddress (routes inst) := by
-    rw [machineWindow_low]
-    exact (Router.Slots.canonical_routes_realize_witness _ _ _ _
-      inst.admitted.validRegistration.1 _).2
-  have absent : (routes inst).straddleLoad = false →
-      crossingCount inst.source (machineWindow inst) (Run.initialState (publicRows inst))
-        (2 ^ shape.logT) .load = 0 := by
-    intro empty
-    change decide (0 < inst.header.familySlots .load) = false at empty
-    exact Nat.eq_zero_of_le_zero ((capacities .load).trans (Nat.le_of_not_gt
-      (of_decide_eq_false empty)))
-  obtain ⟨arg, encoder, _⟩ := Integer.integerArgument_exists
-  rw [← encoder] at encoding
-  obtain ⟨checks, _, _, protection⟩ :=
-    (Machine.Run.configured_honest_complete F128 _ mask _ _ _ _ _ _ _ arg _
-      premises realize absent).2 table _ integer encoding
-  constructor
-  · intro point
-    have equations := agree.equations (checks point)
-    rw [machineWindow_low] at equations
-    exact equations
-  · obtain ⟨stores, records⟩ := protection _ keeps
-    have reads := agree.reads F128
-    refine ⟨?_, records⟩
-    unfold ProtectedStoresKeep Tables.store traceBits
-    rw [reads.ramEq, reads.incEq, reads.fetchEq]
-    exact stores
-
-/-- Record parity cancels the crossing correction before the three outer factors are formed. -/
-theorem HonestProverInput.lanes (input : HonestProverInput inst sheets)
-    (mask : shape.configuration.mask = 3) :
-    ∀ row cycle, Tables.laneResidual Encoding.theta
-      (Constraints.Run.routedWitness inst.admitted.widths (traceBits (shape := shape) sheets)
-        (inst.decodeStraddle sheets) (publicRows inst) (routes inst)) row cycle = 0 := by
-  have checks := (input.equations mask).1 0
-  obtain ⟨table, embed, lanes⟩ := checks.laneRows
-  obtain ⟨other, embed', routed⟩ := routedWitnessMatches_of_identity F128 _ _ _ _ _ _ _
-    checks.routedWitness checks.straddleRecords
-  cases embedded_unique embed embed'
-  intro row cycle
-  exact (laneResidual_eq_residual _ _ cycle (fun c hc => routed c hc cycle) row).trans
-    (lanes cycle row)
-
 /-- The port occupancy bit agrees with the load selector used in the native routes. -/
 theorem load_occupied (inst : Instance shape) :
     (Reduce.Ports.PortGeometry.ofAdmitted inst.admitted).occupied .load =
@@ -312,41 +254,6 @@ theorem load_occupied (inst : Instance shape) :
   rw [(acceptedFields inst).1]
   change (inst.header.familySlots .load != 0) = _
   cases inst.header.familySlots .load <;> simp
-
-open private Machine.Run.honest_records from BinaryJoltQed.Machine.Run.Proofs.Replay
-
-/-- A cycle with a straddle record has no nonzero native RAM increment. -/
-theorem HonestProverInput.disjoint (input : HonestProverInput inst sheets)
-    (mask : shape.configuration.mask = 3) (j : Fin (2 ^ shape.logT))
-    (r : StraddleRecord) (member : r ∈ inst.decodeStraddle sheets) (atCycle : r.cycle = j.val)
-    (bit : Fin 64) :
-    Tables.store inst.admitted.widths (traceBits (shape := shape) sheets) (publicRows inst) j *
-      Tables.incTable (traceBits (shape := shape) sheets) bit j = 0 := by
-  obtain ⟨_, _, _, state, premises, _⟩ := input.padded
-  obtain ⟨table, integer, encoding, agree⟩ := input.projected
-  obtain ⟨σ, before⟩ := Run.run_prefix _ _ _ _ premises.runs j.isLt.le
-  obtain ⟨τ, after⟩ := Run.run_prefix _ _ _ _ premises.runs j.isLt
-  obtain ⟨i, bc, base, parts, fetch, lower, ob, lane, _, row, _, ports⟩ :=
-    encoding.cycles j σ before
-  obtain ⟨_, _, fetched, executed, _⟩ :=
-    (step_eq_some_iff ..).mp (Run.run_step _ _ _ _ _ before after)
-  cases Option.some.inj (fetched.symm.trans fetch)
-  have exclusive := (Machine.Run.honest_records (lines_of_three mask) lower ob lane executed ports).2
-  have present : r ∈ recordsAt (inst.decodeStraddle sheets) j.val :=
-    List.mem_filter.mpr ⟨member, beq_iff_eq.mpr atCycle⟩
-  obtain ⟨_, k, stored, read⟩ := encoded_fetch premises fetch lower ob row
-  have reads := agree.reads F128
-  unfold traceBits
-  rw [Tables.store, reads.fetchEq, reads.incEq]
-  let bits := fun j c => (Tables.ofBool (table j c) : F128)
-  change Tables.store inst.admitted.widths bits (publicRows inst) j * Tables.incTable bits bit j = 0
-  unfold bits
-  rw [Tables.embed_eq_mapTable, Tables.store_map, Tables.incTable_map, Tables.store, read,
-    stored.store, store_digit, read_inc row]
-  rcases exclusive with empty | load | idle
-  · simp [empty] at present
-  · simp [load, Tables.ofBool]
-  · simp [idle, Tables.wordBit, Tables.ofBool]
 
 /-- The native checks used by the routers, memory batches and column reduction. -/
 structure NativeChecks (t : ℕ) (widths : Layout.ChunkWidths)
@@ -370,32 +277,6 @@ structure NativeChecks (t : ℕ) (widths : Layout.ChunkWidths)
   disjoint : ∀ j : Fin (2 ^ t), ∀ r ∈ records, r.cycle = j.val → ∀ bit,
     let bits := fun j c => (Tables.ofBool (table j c) : F128)
     Tables.store widths bits pub j * Tables.incTable bits bit j = 0
-
-/-- Both routers see the same native checks after reindexing the trace and public rows. -/
-theorem HonestProverInput.nativeChecks (input : HonestProverInput inst sheets)
-    (mask : shape.configuration.mask = 3) {admitted : Verifier.Admitted}
-    {native : Memory.Bytecode.NativeConfiguration admitted} (rows : NativeRows inst native)
-    (table : BitTable admitted) (same : HEq table (sheets ⟨0, Nat.two_pow_pos _⟩)) :
-    NativeChecks admitted.logT admitted.widths native.pub native.configuration
-      admitted.lowestAddress.toBitVec admitted.protectedWords admitted.statement.panic
-      ((Reduce.Ports.PortGeometry.ofAdmitted inst.admitted).occupied .load) table
-      (inst.decodeStraddle sheets) := by
-  obtain ⟨time, widths, cfg, pub, low, protectedWords, panic⟩ := rows
-  have reindex (t : ℕ) (w : Layout.ChunkWidths)
-      (p : Tables.PublicRows (Tables.logKRam w) (Tables.logKBytecode w))
-      (trace : Fin (2 ^ t) → Fin 256 → Bool) (ht : t = shape.logT)
-      (hw : w = inst.admitted.widths) (hp : HEq p (publicRows inst))
-      (hh : HEq trace (sheets ⟨0, Nat.two_pow_pos _⟩)) :
-      NativeChecks t w p shape.configuration inst.base.lowestAddress.toBitVec
-        inst.base.protectedWords inst.statement.panic (decide (0 < inst.header.familySlots .load))
-        trace (inst.decodeStraddle sheets) := by
-    subst t w
-    obtain rfl := eq_of_heq hp
-    obtain rfl := eq_of_heq hh
-    exact ⟨input.lanes mask, (input.equations mask).1, (input.equations mask).2,
-      input.disjoint mask⟩
-  rw [cfg, low, protectedWords, panic, load_occupied]
-  exact reindex _ _ _ _ time widths (pub.trans (cast_heq _ _).symm) same
 
 /-- Reading the first sheet with the admitted cycle index changes only its type. -/
 theorem original_trace {t : ℕ} (time : t = shape.logT) (sheets : Witness shape) :

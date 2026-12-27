@@ -33,7 +33,7 @@ private theorem reported_read_values (config : ReadConfig) (bits : bundle.Data �
     exact reported.values
 
 /-- The read argument selects exactly the register coordinates of the bytecode context. -/
-private theorem registerPoint_eq_slice (config : ReadConfig) (address : Fin config.logKRam → F128) :
+theorem registerPoint_eq_slice (config : ReadConfig) (address : Fin config.logKRam → F128) :
     Read.registerPoint (config := config) address =
       EvalContext.slice address (config.logKRam - 5) 5 := by
   funext i

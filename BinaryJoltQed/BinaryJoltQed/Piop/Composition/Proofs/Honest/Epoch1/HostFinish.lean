@@ -207,7 +207,6 @@ open Constraints.Run (NativeAgree ConstraintEquations laneRow)
 open Protocol.Layout (ChunkWidths)
 open Protocol.Tables (PublicRows logKRam logKBytecode ofBool)
 open private Constraints.Run.pair_mem from BinaryJoltQed.Spec.Proofs.Counts.Classes
-open private Configured.adviceAt from BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer
 
 variable {shape : Shape} (off : shape.placement.integer = none)
     (i : Instance shape) (d : (Bundle shape).Data)

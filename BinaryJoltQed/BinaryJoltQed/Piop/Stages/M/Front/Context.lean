@@ -29,7 +29,7 @@ sheet and not only on sheet 0.
 
 ## Implementation notes
 
-The certificate `Rv64imContext.bitzFrontOStage_cert` holds for every sampled source that `fits`
+The certificate `Rv64imContext.integerFront_cert` holds for every sampled source that `fits`
 admits and for every fixed source that `fits` admits and that satisfies
 `Rv64imContext.PrimePremise`: `fits` bounds the prime from above, and `PrimePremise` bounds a
 fixed prime from below. It charges that source's errors: the prime share `primeShare` with the
@@ -42,7 +42,7 @@ certificate to that source, beside the generic statement.
   admitted plan (`Rv64imContext.PlannedSource`: the fixed prime when
   `D < ⌊log₂ q₀⌋`, otherwise `Integer.publishedInterval` of the plan's choice)
   needs no `PrimePremise`, and its prime share is at most `1/P + 2^(-128)`, with `P` the published
-  floor (`prime_count_floor`, `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:297-303`). At a
+  floor (`prime_count_floor`, `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:293-299`). At a
   full-width class (`D = 128`) the share equals `1/P + 2^(-128)`, which is below one. The generic
   bound at `Composition.idealInterval`, which stores only `P = 1`, is at least `1 + 2^(-128)` and
   says nothing; the sampler reads only the interval's endpoints, so both intervals give the same

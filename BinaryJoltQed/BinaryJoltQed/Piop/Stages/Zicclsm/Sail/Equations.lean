@@ -8,14 +8,14 @@ The whole-run entries `Constraints.Run.ConstraintEquations` ask that the straddl
 (`Constraints.Run.StraddleRecordsHold`): every record names a trace cycle, and at every cycle the
 records naming it have odd count exactly when the access crosses a word and each agrees with the
 cycle (`Rv64i.StraddleObligations`). This file proves that entry for the rebuilt records of a
-mask-2 proof (`ZicclsmAdmitted.straddleRecords`) from the input claims `ZicclsmPre` and the value
-bind's identity `Zicclsm.StraddleValueHolds`.
+mask-2 proof (`ZicclsmAdmitted.straddleRecords`) from the input claims `ZicclsmDecodedPre` and the
+value bind's identity `Zicclsm.StraddleValueHolds`.
 
 * **Parity.** The coverage identity makes the count odd exactly at crossings
   (`ZicclsmAdmitted.straddleRecords_parity`). The input claims state coverage only when some
   family is declared. With no declared family there is no record, and the parity asks that no
-  cycle crosses a word: `ZicclsmQuietWithoutFamilies`, which the vanishing lane residual gives
-  (`zicclsmQuietWithoutFamilies_of_residual`, in `Sail/Constraints.lean`).
+  cycle crosses a word: `ZicclsmQuietWithoutFamilies`, which the vanishing lane residual and the
+  one-hot chunks give (`zicclsmQuietWithoutFamilies_of_residual`, in `Sail/Constraints.lean`).
 * **Agreement.** The key link fixes a record's kind, base word and offset to the cycle's. The
   decoded tables put both words inside RAM. The rebuilt old words are the committed history before
   the cycle (`Crossing.reconstruct_agrees_history`), which under `Crossing.DeltasMatch` is the
@@ -36,8 +36,10 @@ bind's identity `Zicclsm.StraddleValueHolds`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`: the
-  record link of kind, address and value.
+* `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:156-171`
+  (`StraddleValues::pairs`): the record link binds the kind code and the address; the value bind
+  checks the values separately
+  (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`).
 * `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 144-150): the
   load source is `RdPre + Inc`.
 -/
@@ -105,7 +107,7 @@ variable (adm : ZicclsmAdmitted) {O : OracleBundle} (view : TableView adm.layout
 identity: the residual of the rank is the load equation of the rebuilt record, whose old words
 are what the identity reads, and its trace word is the value the cycle writes.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/words.rs::result_word` -/
-theorem loadRow_result (pre : ZicclsmPre adm view bitsOf d)
+theorem loadRow_result (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) {m g x : ℕ}
     {h : Fin Family.load.flagCount} (hm : adm.occupancy.records .load = some m)
     (hu : (adm.census .load).unrank g = some (h, x)) {record : StraddleRecord}
@@ -118,7 +120,7 @@ theorem loadRow_result (pre : ZicclsmPre adm view bitsOf d)
         (laneParts (bitsOf d) adm.widths ⟨_, hc⟩).inc := by
   have hg : g < (adm.census .load).live :=
     ((adm.census .load).unrank_isSome_iff g).mp (by rw [hu]; rfl)
-  obtain ⟨-, hbase, -⟩ := pre.2.1.1 .load m hm g hg
+  obtain ⟨-, hbase, -⟩ := pre.2.1 .load m hm g hg
   obtain ⟨fcycle, fpair, fbase⟩ := Crossing.reconstruct_fields _ _ _ _ hrec
   obtain ⟨low, high, -⟩ := Crossing.reconstruct_agrees_history (bitsOf d) adm.widths
     adm.pub _ (zicclsmNativePre_oneHot adm (bitsOf d) pre.1) _ record hrec ⟨_, hc⟩ fcycle
@@ -157,8 +159,12 @@ variable (adm : ZicclsmAdmitted)
 straddle family, the configured crossing bit of every cycle is clear. The input claims state the
 coverage identity only when some family is declared (`ZicclsmStraddlePre`). With no family the
 Variant router still adds the crossing bit, with zero record counts, to control bit 3 of the lane
-residual, which then forces the bit to zero: `zicclsmQuietWithoutFamilies_of_residual` (in
-`Sail/Constraints.lean`) proves this from the first conjunct of `ZicclsmNativePre`.
+residual, which then forces the bit to zero. So quietness follows from two facts:
+the vanishing routed residual (the first conjunct of `ZicclsmNativePre`) and the one-hot
+constraint chunks, which `zicclsmNativePre_oneHot` (in `Sail/Entries.lean`) extracts from the
+input claims. The one-hot chunks fix the fetched row and make every routed column a bit, so the
+crossing bit alone is control bit 3 (`zicclsmQuietWithoutFamilies_of_residual`, in
+`Sail/Constraints.lean`; `ZicclsmAdmitted.quiet_of_pre`, in `Sail/Capacity.lean`, combines them).
 `crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect` -/
 def ZicclsmQuietWithoutFamilies (bits : adm.layout.BitTable) : Prop :=
   adm.occupancy.any = false → ∀ j : Fin (2 ^ adm.layout.logT),
@@ -189,7 +195,7 @@ access, both its words inside RAM, its old words equal to the record-aware RAM b
 store's source equal to the cycle's `RdPreValue` and a load's result equal to the value the cycle
 writes.
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
-theorem straddleRecords_agree (pre : ZicclsmPre adm view bitsOf d)
+theorem straddleRecords_agree (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) (j : Fin (2 ^ adm.layout.logT))
     (record : StraddleRecord)
     (mem : record ∈ StraddleRecord.recordsAt
@@ -209,7 +215,7 @@ theorem straddleRecords_agree (pre : ZicclsmPre adm view bitsOf d)
   obtain ⟨m, hm, g, h, x, hu, rfl⟩ := adm.familyLive_mem live
   have hg : g < (adm.census family).live :=
     ((adm.census family).unrank_isSome_iff g).mp (by rw [hu]; rfl)
-  obtain ⟨hc, hbase, -⟩ := pre.2.1.1 family m hm g hg
+  obtain ⟨hc, hbase, -⟩ := pre.2.1 family m hm g hg
   obtain ⟨fcycle, fpair, fbase⟩ := Crossing.reconstruct_fields _ _ _ _ hrec
   obtain rfl : j = ⟨_, hc⟩ := Fin.ext ((beq_iff_eq.mp atCycle).symm.trans fcycle)
   have pairAt : Zicclsm.tablePair (adm.table family (adm.straddleRowsOf view d family)) g =
@@ -217,7 +223,7 @@ theorem straddleRecords_agree (pre : ZicclsmPre adm view bitsOf d)
     change ((adm.census family).unrank g).map (fun p => family.pair p.1) = _
     rw [hu]
     rfl
-  obtain ⟨kind, ramIndex, offset⟩ := pre.2.1.2.1 family m hm g _ pairAt hc
+  obtain ⟨kind, ramIndex, offset⟩ := pre.2.2.1 family m hm g _ pairAt hc
   obtain ⟨low, high, source⟩ := Crossing.reconstruct_agrees_history (bitsOf d) adm.widths
     adm.pub _ (zicclsmNativePre_oneHot adm (bitsOf d) pre.1) _ record hrec ⟨_, hc⟩ fcycle
   have history := Crossing.ramVal_eq_of_deltasMatch (bitsOf d) adm.widths adm.pub _
@@ -247,14 +253,14 @@ cycle. The premises are the input claims, the value bind's identity, and
 `ZicclsmQuietWithoutFamilies` for a proof with no declared family.
 `crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect`,
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
-theorem zicclsmPre_straddleRecordsHold (pre : ZicclsmPre adm view bitsOf d)
+theorem zicclsmPre_straddleRecordsHold (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d)
     (quiet : ZicclsmQuietWithoutFamilies adm (bitsOf d)) :
     Constraints.Run.StraddleRecordsHold zicclsmConfiguration adm.widths (bitsField (bitsOf d))
       (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub := by
-  refine ⟨adm.straddleRecords_cycle_lt (bitsOf d) _ pre.2.1.1, bitsOf d, fun _ _ => rfl,
+  refine ⟨adm.straddleRecords_cycle_lt (bitsOf d) _ pre.2.1, bitsOf d, fun _ _ => rfl,
     fun j => ⟨?_, straddleRecords_agree view bitsOf d pre value j⟩⟩
   exact adm.straddleRecords_parity (bitsOf d) _
-    (straddleCoverageHolds_of_quiet pre.2.1 quiet) j
+    (straddleCoverageHolds_of_quiet pre.2 quiet) j
 
 end BinaryJoltQed.Piop.Stages

@@ -29,7 +29,7 @@ premise.
 ## Main statements
 
 * `Rv64imContext.SelectedSource.affordable`: such a source is affordable.
-* `Rv64imContext.bitzFrontOStage_cErrBound_lt_one_of_covers`: the front's completeness error is
+* `Rv64imContext.integerFront_cErrBound_lt_one_of_covers`: the front's completeness error is
   at most `0.2555`, so below one.
 -/
 
@@ -65,7 +65,7 @@ Besides the plan and cursor of `PlannedSource`, the M record counts `counts` sum
 (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`). The front's fixed-prime
 test `D < ⌊log₂ q₀⌋` holds exactly when the plan's prime is fixed: Rust's
 planner makes the same test on the same defect bound
-(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:289-296`). Without this field the front
+(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:285-292`). Without this field the front
 could sample while the plan's prime is fixed, and the reservation of a fixed plan is bounded
 only by the budget. -/
 structure SelectedSource (hProth : ProthPrimesPrime) (hCount : PublishedPrimeCountBound)
@@ -100,14 +100,22 @@ end SelectedSource
 /-- **The integer front at a selected plan is complete with error at most `0.2555`**, so below
 one, given that selected plans leave room for one sampler attempt
 (`SelectedPlansAffordable`). -/
+theorem integerFront_cErrBound_lt_one_of_covers {hProth : ProthPrimesPrime}
+    {hCount : PublishedPrimeCountBound} (covers : SelectedPlansAffordable)
+    (selected : ctx.SelectedSource hProth hCount) :
+    ctx.integerFront.cErrBound ≤ 2555 / 10000 ∧ ctx.integerFront.cErrBound < 1 :=
+  ⟨ctx.integerFront_cErrBound_le_planned selected.toPlannedSource
+      (selected.affordable covers),
+    ctx.integerFront_cErrBound_lt_one_planned selected.toPlannedSource
+      (selected.affordable covers)⟩
+
+/-- `integerFront_cErrBound_lt_one_of_covers` under the name that the integer development still
+uses. -/
 theorem bitzFrontOStage_cErrBound_lt_one_of_covers {hProth : ProthPrimesPrime}
     {hCount : PublishedPrimeCountBound} (covers : SelectedPlansAffordable)
     (selected : ctx.SelectedSource hProth hCount) :
-    ctx.bitzFrontOStage.cErrBound ≤ 2555 / 10000 ∧ ctx.bitzFrontOStage.cErrBound < 1 :=
-  ⟨ctx.bitzFrontOStage_cErrBound_le_planned selected.toPlannedSource
-      (selected.affordable covers),
-    ctx.bitzFrontOStage_cErrBound_lt_one_planned selected.toPlannedSource
-      (selected.affordable covers)⟩
+    ctx.integerFront.cErrBound ≤ 2555 / 10000 ∧ ctx.integerFront.cErrBound < 1 :=
+  ctx.integerFront_cErrBound_lt_one_of_covers covers selected
 
 end Rv64imContext
 

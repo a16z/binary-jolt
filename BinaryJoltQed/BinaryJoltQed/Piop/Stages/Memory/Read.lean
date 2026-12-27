@@ -233,7 +233,9 @@ structure InputHolds (x : ReadInput mem) (bits : mem.BitTable)
   outputs : ∀ k, mem.outputResidual bits x.p k rows = 0
 
 variable (mem) in
-/-- **The register point** `a_reg`: the top five coordinates of `a_ram`, `a ≥ 5` by admission. -/
+/-- **The register point** `a_reg`: the top five coordinates of `a_ram`, `a ≥ 5` by admission.
+The register member reads the top five address coordinates
+(`crates/binary-jolt-verifier/src/stages/memory/read/mod.rs:24`). -/
 abbrev MemoryView.registerPoint (aRam : Fin mem.logKRam → F128) : Fin 5 → F128 :=
   fun i => aRam (Fin.cast (Nat.sub_add_cancel mem.ramFive)
     (Fin.natAdd (mem.logKRam - 5) i))
@@ -262,7 +264,11 @@ def MemoryView.trueValues (bits : mem.BitTable) (p : Fin 6 → F128) (γp : F128
 
 variable (mem) in
 /-- **The true output claims**: the sent values are the true openings at their points
-(`trueValues`). -/
+(`trueValues`). The RAM openings:
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingOutputClaims` (lines
+25-34); the output is assembled in
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::output` (lines
+237-245). -/
 def readOutputLanguage
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     Set (ReadOutput mem × mem.BitTable) :=
@@ -272,9 +278,13 @@ variable (mem)
 
 section Batch
 
-/-- **The challenges drawn before the batch**, in transcript order. -/
+/-- **The challenges drawn before the batch**, in transcript order. `upstream_batch` draws `τ`
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:345-352`), `finish_read` draws `γ`
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:131-133`) and
+`RamProtection::draw` draws `γ_p`
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:189-191`). -/
 structure ReadDraws where
-  /-- The output-check point `τ`, drawn in `from_upstream`. -/
+  /-- The output-check point `τ`, drawn in `upstream_batch`. -/
   τ : Fin mem.logKRam → F128
   /-- The coefficients `γ₀, γ₁, γ₂` of the reads of `rs1`, `rs2` and `rd`, drawn in
   `finish_read`. -/
@@ -294,7 +304,9 @@ def ReadDraws.equiv :
 instance : SampleableType (ReadDraws mem) :=
   .ofEquiv (ReadDraws.equiv mem)
 
-/-- **The batch point** `(a_ram, r₄)`. -/
+/-- **The batch point** `(a_ram, r₄)`. The batch places the RAM address before the cycles
+(`crates/binary-jolt-verifier/src/stages/memory/read/mod.rs::MemoryReadBatchSumchecks`, lines
+24-31). -/
 structure ReadPoint where
   /-- The address point `a_ram`, the first `a` round challenges. -/
   aRam : Fin mem.logKRam → F128
@@ -302,14 +314,18 @@ structure ReadPoint where
   r₄ : Fin mem.logT → F128
 
 /-- **The output claims of the stage**: the openings and the cycle point `r₃` of the input claims,
-at which the mirror claim sets the cycle variables. -/
+at which the mirror claim sets the cycle variables.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::output` (lines
+237-245) -/
 structure ReadStageOutput where
   /-- The bit point, the batch point, `γ_p` and the sent values. -/
   openings : ReadOutput mem
   /-- The cycle point `r₃`. -/
   r₃ : Fin mem.logT → F128
 
-/-- **The three members of the batch**, in the order of the Rust batch. -/
+/-- **The three members of the batch**, in the order of the Rust batch.
+`crates/binary-jolt-verifier/src/stages/memory/read/mod.rs::MemoryReadBatchSumchecks` (lines
+27-31) -/
 inductive ReadMember
   /-- Registers read checking. -/
   | registers
@@ -493,7 +509,10 @@ def readBatch (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub)
 /-- **The mirror claim as a side family of the batch**, one polynomial per RAM chunk that Rust
 tests (`ramMirrorPoly`): the input claim is `RamMirrorRestricted` at `r₃`, the output claim is
 `RamMirrorPending` at `r₃` and `a_ram`. The degree is at most two in each address round and zero
-in each cycle round (`degreeOf_ramMirrorPoly_le`), within the batch's degree three. -/
+in each cycle round (`degreeOf_ramMirrorPoly_le`), within the batch's degree three. The mirror
+test of a RAM chunk reads the slice of `a_ram`
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs:20-24`,
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs:66-74`). -/
 def readMirror (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     (readBatch mem bitsOf rows).Side {c // c ∈ ramMirrorChunks mem} where
   poly x d := ramMirrorPoly mem x.claims.r₃ (bitsOf d)
@@ -540,7 +559,10 @@ draws `ReadSumsHold`, with the mirror claim `RamMirrorRestricted` beside them, w
 does not touch. The prover sends nothing and the verifier checks nothing. From false input
 claims the draw makes the claims after the draws true with probability at most `a / |F|`: one
 false claim suffices, and it passes with probability at most `1 / |F|` through `γ` (registers),
-`1 / |F|` through `γ_p` (RAM) or `a / |F|` through `τ` (output), and `a ≥ 5`. -/
+`1 / |F|` through `γ_p` (RAM) or `a / |F|` through `τ` (output), and `a ≥ 5`.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:345-352` (`τ`),
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:131-133` (`γ`) and
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:189-191` (`γ_p`) -/
 def readDraw (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     Stage O (ReadInput mem) (WithValue (ReadInput mem) (ReadDraws mem)) :=
   drawStage (ReadDraws mem)
@@ -570,7 +592,8 @@ and the idle factors `s_R`, `s_O` of the module docstring:
 6. It outputs the claims that the sent values are the openings at their points, and `r₃`.
 
 The mirror claim adds no message and no check. `memoryReadStage_pre` and `memoryReadStage_post`
-state the input and output claims; the error is `memoryReadStage_errBound`. -/
+state the input and output claims; the error is `memoryReadStage_errBound`.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
 def memoryReadStage
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     Stage O (ReadInput mem) (ReadStageOutput mem) :=
@@ -614,7 +637,8 @@ theorem MemoryView.memoryReadStage_errBound
   push_cast [div_eq_mul_inv]
   ring
 
-/-- **The block of `memory.read`**: the draw of `(τ, γ, γ_p)`, then the batch. -/
+/-- **The block of `memory.read`**: the draw of `(τ, γ, γ_p)`, then the batch.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
 def memoryRead : Choreo.OracleScript (ReadInput mem) O
     (ReadStageOutput mem) O
     (memoryReadStage mem bitsOf).spec Unit Unit :=
@@ -630,7 +654,9 @@ theorem memoryRead_eq_script :
   rfl
 
 /-- **The transcript of `memory.read`**, in transcript order: the draws `τ`, `γ`, `γ_p`, the
-batching coefficients `β`, the rounds and the sent values. -/
+batching coefficients `β`, the rounds and the sent values.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 395-422):
+the draws in `upstream_batch` and `finish_read`, then the batch in `engine::verify`. -/
 def readTranscript (τ : Fin mem.logKRam → F128) (γ : Fin 3 → F128)
     (γp : F128) (β : ReadMember → F128)
     (rounds : OracleTranscript (readBatch mem bitsOf).roundsSpec)

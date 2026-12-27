@@ -16,9 +16,9 @@ bits (`crates/binary-jolt-verifier/src/bitz/front.rs:379-387`):
 * the PIOP over `𝔽_q`, `integer_query_stream` (`front.rs:437`): the joint draw of the
   zero-check point and the equation weights, the record rounds of degree two, the claimed
   residues, the claim weights, the bit rounds of degree two and the final bit value
-  (`crates/binary-jolt-verifier/src/bitz/piop/verify.rs:138`, `verify_stream`).
+  (`crates/binary-jolt-verifier/src/bitz/piop/verify.rs:147`, `verify_stream`).
 
-`bitzPrefixOStage` is this script (`Integer.IntegerStage.modularPrefix`) as an oracle stage on
+`primeFieldPrefix` is this script (`Integer.IntegerStage.modularPrefix`) as an oracle stage on
 the committed data of the front. It keeps the data, and an honest run fails only when the prime
 sampler aborts, with probability `primeAbortProbability`. Its soundness error is the prime's
 share and the atoms of the PIOP over `𝔽_q` (`Rv64imContext.prefixErrorBound`).
@@ -26,12 +26,12 @@ share and the atoms of the PIOP over `𝔽_q` (`Rv64imContext.prefixErrorBound`)
 ## Main definitions
 
 * `Rv64imContext.prefixErrorBound`: the total soundness error of the prefix along any run.
-* `Rv64imContext.bitzPrefixOStage`: the prefix as an oracle stage.
+* `Rv64imContext.primeFieldPrefix`: the prefix as an oracle stage.
 
 ## Main statements
 
 * `CompleteErrAt.of_keeps`: completeness carries the fact that the run keeps the data.
-* `Rv64imContext.bitzPrefixOStage_cert`: the prefix is certified under `PrimePremise`.
+* `Rv64imContext.primeFieldPrefix_cert`: the prefix is certified under `PrimePremise`.
 -/
 
 noncomputable section
@@ -87,7 +87,7 @@ is that the carried claims hold and the integer equations hold on the record bit
 true, with a positive modulus that fits every exponent level (`IntegerStage.queryLanguage`). An
 honest run fails only when the sampler aborts.
 `crates/binary-jolt-verifier/src/bitz/front.rs:379-387` -/
-def bitzPrefixOStage :
+def primeFieldPrefix :
     OStage ctx.Bundle ctx.Bundle ctx.front.Stage (ctx.front.Stage × BitQuery ctx.front.plan.system)
     where
   spec := bitzFrontProtocolSpec ctx.source ctx.front.plan.system
@@ -113,7 +113,7 @@ with a true query except when the prime sampler aborts (`Integer.prefix_complete
 input claims an accepting run ends with a true query only through a bad challenge, charged by
 `bitzFrontRoundError` (`Integer.prefix_round_by_round_sound`); without `PrimePremise` a fixed
 prime may divide a nonzero residual, and this fails. -/
-theorem bitzPrefixOStage_cert (prime : ctx.PrimePremise) : ctx.bitzPrefixOStage.Cert where
+theorem primeFieldPrefix_cert (prime : ctx.PrimePremise) : ctx.primeFieldPrefix.Cert where
   keeps x d tr := congrArg (fun r => r.2.2) (StageProof.prefix_eval ctx.front d ctx.source x tr).1
   complete x d pre := CompleteErrAt.of_keeps (keep := id)
     (fun tr => congrArg (fun r => r.2.2) (StageProof.prefix_eval ctx.front d ctx.source x tr).1)

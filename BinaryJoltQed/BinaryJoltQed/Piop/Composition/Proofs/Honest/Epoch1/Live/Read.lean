@@ -223,7 +223,6 @@ open private Reduce.Ports.Epoch1.live_length from
   BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Memory
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
-open private read_residuals from BinaryJoltQed.Piop.Composition.Proofs.Honest.ReadInput
 
 variable {a : Admitted} {o : ConfiguredOracles a} {view : Reduce.Cycles.TableView a o.bundle}
     {p : Placement view} (plan : Native o p) (y : CycleResult plan.host plan.source.links p)

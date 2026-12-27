@@ -26,7 +26,6 @@ open Constraints.Run (ConstraintEquations NativeAgree crossingBit crossingCount
 open Constraints.Run.Epoch1 (HonestEncoding selectedRowsOfFrame)
 open Protocol.Layout (ChunkWidths)
 open Protocol.Tables (PublicRows logKRam logKBytecode ofBool)
-open private Configured.adviceAt from BinaryJoltQed.Piop.Composition.Configured.Proofs.Integer
 
 variable {s : Shape} (i : Instance s) (d : (Bundle s).Data)
 
