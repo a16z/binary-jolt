@@ -125,10 +125,10 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
     int _miss; \
     if ((W) == 8) { \
         const uint64_t _soff = _ea - segment->store_lo; \
-        const uint64_t _srot = (_soff >> 3) | (_soff << 61); \
-        _miss = (_srot >= segment->store_words); \
-        _idx = _srot + segment->store_bias; \
-        _word = _srot + segment->store_word_bias; \
+        const uint64_t _sidx = (_soff >> 3) | (_soff << 61); \
+        _miss = (_sidx >= segment->store_words); \
+        _idx = _sidx + segment->store_bias; \
+        _word = _sidx + segment->store_word_bias; \
     } else { \
         const int _bad = ((W) == 1) ? 0 \
             : BASE_MISALIGNED ? ((_ea & 7) > (8 - (W))) \
