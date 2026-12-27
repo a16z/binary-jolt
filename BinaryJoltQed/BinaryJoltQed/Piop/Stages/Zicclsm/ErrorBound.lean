@@ -133,8 +133,9 @@ theorem memoryBytecodeZicclsmStage_errBound_le (hb : A.layout.logKBytecode ≤ 2
   · rw [memoryBytecodeZicclsmStage_of_any A bitsOf G keyOf pubOf table h]
     refine (memoryBytecodeZicclsmHostedStage_errBound_le A bitsOf G keyOf pubOf table
       (G.degreeBounds (fun x : ZicclsmBytecodeState A PortIn => keyOf x.claims.2)
-        (fun x : ZicclsmBytecodeState A PortIn => pubOf x.claims.2) table G.cycle_chunks_le
-        G.base_chunks_le)).trans (natCast_div_fieldCard_mono ?_)
+        (fun x : ZicclsmBytecodeState A PortIn => pubOf x.claims.2)
+        (Geometry.DrawnTables.ofTable G table) G.cycle_chunks_le G.base_chunks_le)).trans
+      (natCast_div_fieldCard_mono ?_)
     have hM := A.M_le
     have hMd : A.occupancy.M * (8 + 8) ≤ 32 * 16 := Nat.mul_le_mul hM le_rfl
     omega

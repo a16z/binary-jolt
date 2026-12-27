@@ -166,11 +166,11 @@ theorem roundDegree_le_of_bounds {d e : ℕ} (h : P.DegreeBounds d e) (j : Fin (
   · exact (h.record m k).trans (Nat.add_assoc _ _ _).le
 
 /-- **The output claims are the endpoint claims**: every endpoint field's table at the output's
-earlier points, read at its family's record point and, on lane and records, at the lane
-coordinate, is the sent value. -/
-theorem endpointsHold_iff (y : Endpoints P.Key P.Field) (d : O.Data) :
+earlier points and port draw, read at its family's record point and, on lane and records, at the
+lane coordinate, is the sent value. -/
+theorem endpointsHold_iff (y : Endpoints counts P.Key P.Field) (d : O.Data) :
     P.EndpointsHold y d ↔ ∀ s f, y.values s f = endpointRead (P.lane s f)
-      (lanePoint y.point s.1) (recordPoint y.point s.1) (P.table y.key s f d) :=
+      (lanePoint y.point s.1) (recordPoint y.point s.1) (P.table y.key y.draw s f d) :=
   Iff.rfl
 
 end StraddlePortModel

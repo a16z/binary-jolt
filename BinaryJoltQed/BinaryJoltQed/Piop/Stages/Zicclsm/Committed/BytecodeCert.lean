@@ -257,10 +257,10 @@ theorem zicclsmStaticColDrawStage_cert (encodes : StaticEncodesZicclsm adm stati
 /-- **The plain stage is certified** on the honest key: the draw of `γ`, the committed batch with
 its mirror side, then the draw of `ρ_col`. -/
 theorem memoryBytecodeZicclsmCommittedPlainStage_cert
-    (encodes : StaticEncodesZicclsm adm staticOf) (K : Type) [Inhabited K]
+    (encodes : StaticEncodesZicclsm adm staticOf) {counts : DrawCounts} (K : Type) [Inhabited K]
     (Field : OccupiedSlot adm.occupancy → Type) :
-    (memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf (PortIn := PortIn) K
-      Field).Cert :=
+    (memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf (PortIn := PortIn)
+      (counts := counts) K Field).Cert :=
   Stage.Cert.seq (input := id) (zicclsmCommittedDraw_cert adm bitsOf staticOf _)
     (Stage.Cert.seq (input := id)
       ((zicclsmCommittedBatch adm bitsOf staticOf _ Prod.fst).stageWithSide_cert
@@ -314,8 +314,9 @@ theorem memoryBytecodeZicclsmCommittedHostedStage_cert
         (bytecodeMirrorPoly_eq_zero_iff adm.layout _ _)
     exact ⟨fun ⟨members, sum, mirror⟩ => ⟨⟨sum, members⟩, side.2 mirror⟩,
       fun ⟨⟨sum, members⟩, mirror⟩ => ⟨members, sum, side.1 mirror⟩⟩
-  exact Stage.Cert.seq (zicclsmCommittedDraw_cert adm bitsOf staticOf _) tail
-    fun _ _ => Iff.rfl
+  exact Stage.Cert.seq (zicclsmCommittedDraw_cert adm bitsOf staticOf _) tail fun y d =>
+    and_congr (portGapsVanish_iff (adm := adm) (G := G) (keyOf := keyOf) (pubOf := pubOf)
+      (table := table) ..) Iff.rfl
 
 /-- **Committed `memory.bytecode` for `RV64I_Zicclsm` is certified** on the honest key: with no
 straddle family it is the plain stage, and with one the hosted stage. From false input claims an
@@ -336,16 +337,19 @@ variable (staticOf)
 /-- **The error of the plain stage** is `(2b + 3) / |F|`: `1 / |F|` for the draw of `γ`,
 `(2b + 1) / |F|` for the batch of `b` rounds of degree two and `1 / |F|` for the draw of
 `ρ_col`. -/
-theorem memoryBytecodeZicclsmCommittedPlainStage_errBound (K : Type) [Inhabited K]
-    (Field : OccupiedSlot adm.occupancy → Type) :
-    (memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf (PortIn := PortIn) K
-      Field).errBound = (2 * adm.layout.logKBytecode + 3 : ℝ≥0∞) / Fintype.card F128 := by
+theorem memoryBytecodeZicclsmCommittedPlainStage_errBound {counts : DrawCounts} (K : Type)
+    [Inhabited K] (Field : OccupiedSlot adm.occupancy → Type) :
+    (memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf (PortIn := PortIn)
+      (counts := counts) K Field).errBound =
+      (2 * adm.layout.logKBytecode + 3 : ℝ≥0∞) / Fintype.card F128 := by
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
   have degree (j) : (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn)
-      (fun y => (y, ZicclsmBytecode.noEndpoints (K := K) (Field := Field))) Prod.fst).degree j =
+      (fun y => (y, ZicclsmBytecode.noEndpoints (counts := counts) (K := K) (Field := Field)))
+        Prod.fst).degree j =
       2 := rfl
   have rounds : (zicclsmCommittedBatch adm bitsOf staticOf (PortIn := PortIn)
-      (fun y => (y, ZicclsmBytecode.noEndpoints (K := K) (Field := Field))) Prod.fst).rounds =
+      (fun y => (y, ZicclsmBytecode.noEndpoints (counts := counts) (K := K) (Field := Field)))
+        Prod.fst).rounds =
       adm.layout.logKBytecode := rfl
   simp only [memoryBytecodeZicclsmCommittedPlainStage, zicclsmCommittedDraw,
     zicclsmStaticColDrawStage, drawMapStage, Stage.seq, drawStage, Batch.stageWithSide,
@@ -356,13 +360,15 @@ theorem memoryBytecodeZicclsmCommittedPlainStage_errBound (K : Type) [Inhabited 
 
 /-- **With no family the error is that of the committed RV64I stage** at the same bytecode
 size. -/
-theorem memoryBytecodeZicclsmCommittedPlainStage_errBound_eq (K : Type) [Inhabited K]
+theorem memoryBytecodeZicclsmCommittedPlainStage_errBound_eq {counts : DrawCounts} (K : Type)
+    [Inhabited K]
     (Field : OccupiedSlot adm.occupancy → Type) (admitted : Verifier.Admitted)
     (bitsOf₀ : O.Data → BitTable admitted)
     (staticOf₀ : O.Data → StaticTable admitted.committedMeta.shape)
     (h : admitted.logKBytecode = adm.layout.logKBytecode) :
-    (memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf (PortIn := PortIn) K
-      Field).errBound = (memoryBytecodeCommittedStage admitted bitsOf₀ staticOf₀).errBound := by
+    (memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf (PortIn := PortIn)
+      (counts := counts) K Field).errBound =
+      (memoryBytecodeCommittedStage admitted bitsOf₀ staticOf₀).errBound := by
   rw [memoryBytecodeZicclsmCommittedPlainStage_errBound, memoryBytecodeCommittedStage_errBound, h]
 
 /-- **The error of the hosted stage** is at most `(M + 4 + 2 max(b, M + 1) + M (d + e)) / |F|`

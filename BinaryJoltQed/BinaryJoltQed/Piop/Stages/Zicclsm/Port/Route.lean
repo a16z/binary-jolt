@@ -578,7 +578,8 @@ lane coordinate, so that a lane-scoped field is one lane-weighted claim
 claims that `reduce.cycles` reduces after the store increment claims.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` (lines 111-117) -/
 def zicclsmEndpointClaims {ports : ℕ} (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s)
-    (e : Endpoints (ZicclsmPortPoints admitted) G.Field) (i : Fin ports) : TensorClaim view :=
+    (e : Endpoints counts (ZicclsmPortPoints admitted) G.Field) (i : Fin ports) :
+    TensorClaim view :=
   ⟨fun j z => endpointRead (G.lane (order i).1 (order i).2) (lanePoint e.point (order i).1.1)
     (recordPoint e.point (order i).1.1) fun l k => cellsOf e.key (order i).1 (order i).2 l k j z,
     e.values (order i).1 (order i).2⟩
@@ -608,7 +609,7 @@ is its field's table at the endpoints' port points, read by the field's scope, e
 tensor claim holds. -/
 theorem zicclsmEndpointsHold_iff {ports : ℕ}
     (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s)
-    (e : Endpoints (ZicclsmPortPoints admitted) G.Field) (d : O.Data) :
+    (e : Endpoints counts (ZicclsmPortPoints admitted) G.Field) (d : O.Data) :
     (∀ s f, e.values s f = endpointRead (G.lane s f) (lanePoint e.point s.1)
         (recordPoint e.point s.1) (zicclsmPortTable view G cellsOf e.key s f d)) ↔
       ∀ i, (zicclsmEndpointClaims view G cellsOf order e i).value = ∑ j, ∑ k,

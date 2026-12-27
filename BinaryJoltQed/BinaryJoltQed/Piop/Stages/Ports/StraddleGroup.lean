@@ -238,17 +238,21 @@ grinding nonce for the whole phase.
 abbrev PortsDraw (counts : DrawCounts) : Type :=
   DrawIndex occ counts → F128
 
-/-- **The output of the port group**: the earlier points that the endpoint fields read, the
-group's batch point and the value of every endpoint field of every declared family. Rust's
-`PortEndpoint` holds the same values with the record point $g^*$, which `recordPoint` reads off
-the batch point; each value is an affine read of the committed cells whose weights depend on the
-earlier points (the address point and the batch points of the memory stages), so the claim it
-gives needs them.
+/-- **The output of the port group**: the earlier points and the port draw that the endpoint
+fields read, the group's batch point and the value of every endpoint field of every declared
+family. Rust's `PortEndpoint` holds the same values with the record point $g^*$, which
+`recordPoint` reads off the batch point; each value is a linear read of the committed cells whose
+weights depend on the earlier points (the address point and the batch points of the memory
+stages) and, for an unused-pointer read, on the padding coefficients of the port draw
+(`crates/binary-jolt-verifier/src/stages/link/pointer.rs:511-529`), so the claim it gives needs
+both.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::PortEndpoint`
 (lines 38-46) -/
-structure Endpoints (K : Type) (Field : OccupiedSlot occ → Type) where
+structure Endpoints (counts : DrawCounts) (K : Type) (Field : OccupiedSlot occ → Type) where
   /-- The earlier points that the endpoint fields read. -/
   key : K
+  /-- The port draw. -/
+  draw : PortsDraw occ counts
   /-- The batch point of the group. -/
   point : Fin (occ.M + 1) → F128
   /-- The sent value of each endpoint field. -/
@@ -287,11 +291,12 @@ structure StraddlePortModel (occ : ZicclsmOccupancy) (counts : DrawCounts) (O : 
   key : In → Key
   /-- Whether each field is read on lane and records, else on the records only. -/
   lane : (s : OccupiedSlot occ) → Field s → Bool
-  /-- The table of each field on the family's lane and records at the earlier points: an affine
-  read of the committed cells whose weights read the points. A field on the records only uses
-  its lane-zero row. -/
-  table : Key → (s : OccupiedSlot occ) → Field s → O.Data → Fin (2 ^ 1) →
-    Fin (2 ^ occ.dim s.1) → F128
+  /-- The table of each field on the family's lane and records at the earlier points and the
+  port draw: a linear read of the committed cells whose weights read the points and the draw, the
+  part of the field's value that the prover sends. A field on the records only uses its
+  lane-zero row. -/
+  table : Key → PortsDraw occ counts → (s : OccupiedSlot occ) → Field s → O.Data →
+    Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128
   /-- The degree bound of each variable of each member, Rust's `MemberPlan::degrees_for`. -/
   degree : (m : Member occ) → Fin m.len → ℕ
   /-- Every degree bound is at least one. -/
@@ -313,7 +318,7 @@ structure StraddlePortModel (occ : ZicclsmOccupancy) (counts : DrawCounts) (O : 
   point as its terminal. -/
   term_honest : ∀ x d r m,
     term x r (fun s f => endpointRead (lane s f) (lanePoint r s.1) (recordPoint r s.1)
-      (table (key x.1) s f d)) m =
+      (table (key x.1) x.2 s f d)) m =
       MvPolynomial.eval (m.window.point r) (summand x d m)
   /-- The gap at a draw is the member's claim minus the sum of its polynomial. -/
   eval_gap : ∀ x d c m,
@@ -333,16 +338,18 @@ cube. -/
 def MembersHold (x : WithValue In (PortsDraw occ counts)) (d : O.Data) : Prop :=
   ∀ m, P.claim x m = Hosted.cubeSum (P.summand x d m)
 
-/-- **The honest endpoint values**: each field's table at the earlier points `k`, read at its
-family's record point and, for a field on lane and records, at the lane coordinate. -/
-def honestSent (k : P.Key) (r : Fin (occ.M + 1) → F128) (d : O.Data) :
-    (s : OccupiedSlot occ) → P.Field s → F128 :=
-  fun s f => endpointRead (P.lane s f) (lanePoint r s.1) (recordPoint r s.1) (P.table k s f d)
+/-- **The honest endpoint values**: each field's table at the earlier points `k` and the port
+draw `c`, read at its family's record point and, for a field on lane and records, at the lane
+coordinate. -/
+def honestSent (k : P.Key) (c : PortsDraw occ counts) (r : Fin (occ.M + 1) → F128)
+    (d : O.Data) : (s : OccupiedSlot occ) → P.Field s → F128 :=
+  fun s f => endpointRead (P.lane s f) (lanePoint r s.1) (recordPoint r s.1) (P.table k c s f d)
 
 /-- **The endpoint claims hold**: every sent field value is its table at the output's earlier
-points, read at the record point and, on lane and records, at the lane coordinate. -/
-def EndpointsHold (y : Endpoints P.Key P.Field) (d : O.Data) : Prop :=
-  ∀ s f, y.values s f = P.honestSent y.key y.point d s f
+points and port draw, read at the record point and, on lane and records, at the lane
+coordinate. -/
+def EndpointsHold (y : Endpoints counts P.Key P.Field) (d : O.Data) : Prop :=
+  ∀ s f, y.values s f = P.honestSent y.key y.draw y.point d s f
 
 /-- **The degree of round `j` of the group**: the largest degree bound of a member variable bound
 in round `j`, and `1`, the degree of an idle factor, when none is. Rust's
@@ -375,7 +382,7 @@ claims at the batch point.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members`
 (lines 428-489), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:196` -/
 def straddlePortGroup (P : StraddlePortModel occ counts O In) :
-    HostedGroup O (WithValue In (PortsDraw occ counts)) (Endpoints P.Key P.Field) where
+    HostedGroup O (WithValue In (PortsDraw occ counts)) (Endpoints counts P.Key P.Field) where
   Member := Member occ
   rounds := occ.M + 1
   window := Member.window
@@ -385,9 +392,9 @@ def straddlePortGroup (P : StraddlePortModel occ counts O In) :
   SentOut := (s : OccupiedSlot occ) → P.Field s → F128
   claim := P.claim
   term := P.term
-  makeOutput x r _ sent _ := ⟨P.key x.1, r, sent⟩
+  makeOutput x r _ sent _ := ⟨P.key x.1, x.2, r, sent⟩
   summand := P.summand
-  honestSent x r d := P.honestSent (P.key x.1) r d
+  honestSent x r d := P.honestSent (P.key x.1) x.2 r d
   Pre := P.MembersHold
   Post := P.EndpointsHold
 
