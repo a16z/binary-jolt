@@ -32,6 +32,7 @@ native store and the record updates.
 * `ZicclsmAdmitted.familyLive`, `ZicclsmAdmitted.crossingRows`: the live rows of the declared
   families.
 * `ZicclsmAdmitted.straddleRecords`: the reconstructed records of those rows.
+* `ZicclsmRunEntries`: the four whole-run entries that the input claims give.
 
 ## Main statements
 
@@ -40,13 +41,15 @@ native store and the record updates.
 * `ZicclsmAdmitted.readingOf_increment_eq_records`: under `DeltasMatch` it is the record update.
 * `zicclsmNativePre_outputsAgree`, `zicclsmNativePre_protectionHolds`,
   `zicclsmNativePre_ramAccess`: three whole-run entries from the native input claims.
+* `ZicclsmAdmitted.straddleRecords_cycle_lt`: every reconstructed record names a trace cycle.
+* `zicclsmPre_runEntries`: `ZicclsmPre` and `DeltasMatch` give `ZicclsmRunEntries`.
 
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/words.rs::delta_words`
   (lines 49-59): lane $\ell$ of $\Delta$ is the increment of word $A + \ell$.
-* `crates/binary-jolt-verifier/src/claims/val_evaluation.rs` (lines 300-310): the value check
-  adds the port write shares to the native increment.
+* `crates/binary-jolt-verifier/src/claims/val_evaluation.rs:300-310`: the value check adds the
+  port write shares to the native increment.
 -/
 
 noncomputable section
@@ -204,6 +207,34 @@ theorem readingOf_increment_eq_records
   exact Crossing.increment_eq_of_deltasMatch bits adm.widths adm.pub _
     (adm.crossingRows_straddle rows) deltas k i j
 
+/-- A crossing row is the row of a live rank of a declared family. -/
+private theorem familyLive_rank {rows : StraddleRows} {family : Family}
+    {row : StraddlePair × Projected} (mem : row ∈ adm.familyLive rows family) :
+    ∃ m, adm.occupancy.records family = some m ∧
+      ∃ g < (adm.census family).live, row.2 = rows family g := by
+  unfold familyLive at mem
+  split at mem
+  · rename_i declared
+    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp declared
+    obtain ⟨g, hg, atRank⟩ := List.mem_filterMap.mp mem
+    obtain ⟨⟨h, _⟩, -, rfl⟩ := Option.map_eq_some_iff.mp atRank
+    exact ⟨m, hm, g, List.mem_range.mp hg, rfl⟩
+  · simp at mem
+
+/-- **Every reconstructed record names a cycle of the trace**, when the decoded tables are in
+range: a record keeps its row's cycle, and a live row of a declared family names a trace cycle.
+`crates/binary-jolt-arith/src/straddle/geometry.rs::Segment` -/
+theorem straddleRecords_cycle_lt (valid : StraddleTablesValid adm rows) :
+    ∀ record ∈ adm.straddleRecords bits rows, record.cycle < 2 ^ adm.layout.logT := by
+  intro record mem
+  obtain ⟨row, hrow, found⟩ := List.mem_filterMap.mp mem
+  rw [(Crossing.reconstruct_fields bits adm.widths adm.pub _ found).1]
+  obtain ⟨family, live⟩ : ∃ family, row ∈ adm.familyLive rows family :=
+    (List.mem_append.mp hrow).elim (fun h => ⟨.load, h⟩) (fun h => ⟨.store, h⟩)
+  obtain ⟨m, hm, g, hg, e⟩ := adm.familyLive_rank live
+  rw [e]
+  exact (valid family m hm g hg).1
+
 end ZicclsmAdmitted
 
 /-! ## Three whole-run entries from the native input claims -/
@@ -268,5 +299,49 @@ theorem zicclsmNativePre_ramAccess {R : StraddleReading adm.layout}
     split_ifs <;> ring
 
 end Native
+
+/-! ## The entries of the Zicclsm input claims -/
+
+section Pre
+
+variable (adm : ZicclsmAdmitted) {O : Interactive.OracleBundle} (view : TableView adm.layout O)
+  (bitsOf : O.Data → adm.layout.BitTable) (d : O.Data)
+
+/-- **The whole-run entries that the Zicclsm input claims give** on the reconstructed records of
+the decoded rows (`ZicclsmAdmitted.straddleRecords`), with the 0/1 embedding of the bit table:
+every record names a trace cycle (the first conjunct of `Constraints.Run.StraddleRecordsHold`),
+the RAM access entry, the output entry and the protection entry of
+`Constraints.Run.ConstraintEquations` and `Constraints.Run.ProtectionPremises`, each with the
+record updates. -/
+structure ZicclsmRunEntries : Prop where
+  /-- Every reconstructed record names a cycle of the trace. -/
+  recordCycles : ∀ record ∈ adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d),
+    record.cycle < 2 ^ adm.layout.logT
+  /-- Batch `router.cycles`: the RAM access with record updates. -/
+  ramAccess : Constraints.Run.RamAccess adm.widths (bitsField (bitsOf d))
+    (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub
+  /-- Batch `memory.read`: the final RAM with record updates agrees with the outputs. -/
+  outputs : Constraints.Run.OutputsAgree adm.widths (bitsField (bitsOf d))
+    (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub
+  /-- Batch `memory.read`: no store and no record changes a protected word. -/
+  protection : Constraints.Run.ProtectionHolds adm.widths (bitsField (bitsOf d))
+    (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub adm.protectedWords
+
+/-- **The Zicclsm input claims give four whole-run entries** on the reconstructed records, when
+every committed store $\Delta$ of a crossing row is the increment of its reconstructed record
+(`Crossing.DeltasMatch`). The value bind's identity `Zicclsm.StraddleValueHolds` is what
+establishes `DeltasMatch`; that implication is not proved here, so it is a hypothesis.
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
+(lines 178-195) -/
+theorem zicclsmPre_runEntries (pre : ZicclsmPre adm view bitsOf d)
+    (deltas : Crossing.DeltasMatch (bitsOf d) adm.widths adm.pub
+      (adm.crossingRows (adm.straddleRowsOf view d))) :
+    ZicclsmRunEntries adm view bitsOf d where
+  recordCycles := adm.straddleRecords_cycle_lt (bitsOf d) _ pre.2.1.1
+  ramAccess := zicclsmNativePre_ramAccess adm (bitsOf d) pre.1 _
+  outputs := zicclsmNativePre_outputsAgree adm (bitsOf d) _ pre.1 deltas
+  protection := zicclsmNativePre_protectionHolds adm (bitsOf d) _ pre.1 deltas
+
+end Pre
 
 end BinaryJoltQed.Piop.Stages
