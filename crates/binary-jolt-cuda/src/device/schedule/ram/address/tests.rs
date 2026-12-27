@@ -452,7 +452,8 @@ fn address_schedule_covers_all_bit_widths() -> Result<(), ScheduleError> {
                         }
                     }
                 }
-                assert!(expected_cached.is_empty());
+                let empty: &[u32] = &[];
+                assert_eq!(expected_cached, empty);
                 assert_eq!(cursor_end, address_bits);
                 if address_bits == 25 && can_pack4 {
                     assert_eq!(scans, 8);
