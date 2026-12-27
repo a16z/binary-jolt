@@ -83,14 +83,22 @@ local notation "cellsZ" =>
 /-- The field tables of the port members at the port points. -/
 local notation "tableZ" => zicclsmPortTable view.toSizedTable G cellsZ
 
+/-- The field tables at the port points as tables in the port draw, with weights that do not
+read the draw. -/
+local notation "drawnZ" => zicclsmPortConstTables view.toSizedTable G cellsZ
+
+/-- The port claims of `reduce.cycles`, with the weights at the port draw. -/
+local notation "claimsZ" =>
+  zicclsmDrawnEndpointClaims view.toSizedTable G (zicclsmConstWeights view.toSizedTable G cellsZ)
+    order
+
 /-- The public data of the port members, with fixed tiles and pushed-weight tables. -/
 local notation "pubZ" => zicclsmFixedPublics base tile pushW
 
 /-- The mask-2 tail of `rv64iZicclsmStage`. -/
-local notation "tailZ" => zicclsmTailStage view.toSizedTable adm hL mirror G
-  (zicclsmEndpointClaims view.toSizedTable G cellsZ order) bitsOf
+local notation "tailZ" => zicclsmTailStage view.toSizedTable adm hL mirror G claimsZ bitsOf
   (zicclsmSumHooks plan pubZ G tableZ r₀ default)
-  (plan.onSums pubZ G tableZ r₀ default) pubZ tableZ oracle
+  (plan.onSums pubZ G tableZ r₀ default) pubZ drawnZ oracle
 
 /-- The `RV64I_Zicclsm` PIOP at the parameters of this section. -/
 local notation "stageZ" => rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν
