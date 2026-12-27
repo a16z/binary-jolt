@@ -254,4 +254,69 @@ theorem straddleCyclesQuiet_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsO
     (lanes : ZicclsmLaneRowsHold adm (bitsOf d)) : StraddleCyclesQuiet adm (bitsOf d) :=
   straddleCyclesQuiet_of_lanes pre.1.2.2.2.2.1 lanes
 
+/-! ## No overlap and disjoint write cycles -/
+
+/-- **No overlap on the cube under the input claims of the Zicclsm PIOP**:
+`portOverlapResidual_eq_zero_of_pre` with the straddling-cycle premise discharged by
+`straddleCyclesQuiet_of_pre`. What remains is that every port read falls on a record's cycle
+(`PortReadsAtRecords`) and the lane relation as Boolean words (`ZicclsmLaneRowsHold`). -/
+theorem portOverlapResidual_eq_zero_of_lanes (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (reads : PortReadsAtRecords adm view H d) (lanes : ZicclsmLaneRowsHold adm (bitsOf d)) :
+    ∀ bit cycle, portOverlapResidual H (Tables.protectedMask adm.protectedWords)
+      (Tables.store adm.widths (bitsField (bitsOf d)) adm.pub)
+      (Tables.incTable (bitsField (bitsOf d))) d bit cycle = 0 :=
+  portOverlapResidual_eq_zero_of_pre view H bitsOf d pre reads
+    (straddleCyclesQuiet_of_pre view bitsOf d pre lanes)
+
+/-- **The overlap `E(p)` is zero at every bit point** under the input claims of the Zicclsm
+PIOP, `PortReadsAtRecords` and `ZicclsmLaneRowsHold`: the coefficient of `γ_p γ_mem` that
+`memory.read` tests (`port_output`,
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:72-90`). -/
+theorem portOverlapValue_eq_zero_of_lanes (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (reads : PortReadsAtRecords adm view H d) (lanes : ZicclsmLaneRowsHold adm (bitsOf d))
+    (p : Fin 6 → F128) :
+    portOverlapValue H (Tables.protectedMask adm.protectedWords)
+      (Tables.store adm.widths (bitsField (bitsOf d)) adm.pub)
+      (Tables.incTable (bitsField (bitsOf d))) d p = 0 :=
+  portOverlapValue_eq_zero_of_pre view H bitsOf d pre reads
+    (straddleCyclesQuiet_of_pre view bitsOf d pre lanes) p
+
+/-- **Native and port writes fall on disjoint cycles under the input claims of the Zicclsm
+PIOP**: `writeCyclesDisjoint_of_pre` with the straddling-cycle premise discharged. What remains
+is that every port write falls on a store record's cycle (`PortWritesAtStores`) and
+`ZicclsmLaneRowsHold`. -/
+theorem writeCyclesDisjoint_of_lanes (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (writes : PortWritesAtStores adm view H d) (lanes : ZicclsmLaneRowsHold adm (bitsOf d)) :
+    WriteCyclesDisjoint H (zicclsmProtectedResidual adm (bitsOf d)) d :=
+  writeCyclesDisjoint_of_pre view H bitsOf d pre writes
+    (straddleCyclesQuiet_of_pre view bitsOf d pre lanes)
+
+/-- **The combined protection residual splits on the cube under the input claims of the Zicclsm
+PIOP**: `combinedProtection_splits_of_pre` with the straddling-cycle premise discharged. -/
+theorem combinedProtection_splits_of_lanes (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (writes : PortWritesAtStores adm view H d) (lanes : ZicclsmLaneRowsHold adm (bitsOf d)) :
+    (∀ k (bit : Fin 64) (cycle : Fin (2 ^ adm.layout.logT)),
+        combinedProtectionResidual H (zicclsmProtectedResidual adm (bitsOf d))
+          (Tables.protectedMask adm.protectedWords) d (bits bit) (bits cycle) k = 0) ↔
+      (∀ bit cycle, zicclsmProtectedResidual adm (bitsOf d) bit cycle = 0) ∧
+        ∀ k bit cycle, Tables.protectedMask adm.protectedWords k * H.portWrites d k bit cycle = 0 :=
+  combinedProtection_splits_of_pre view H bitsOf d pre writes
+    (straddleCyclesQuiet_of_pre view bitsOf d pre lanes)
+
+/-- **The protection side claim of `router.cycles` under the input claims of the Zicclsm
+PIOP**: `zicclsmProtectionSide_zero_of_pre` with the straddling-cycle premise discharged. What
+remains is `PortWritesAtStores`, `ZicclsmLaneRowsHold` and the port writes vanishing at the
+protected words. -/
+theorem zicclsmProtectionSide_zero_of_lanes
+    (HC : CycleRoutersInput adm.layout.logT → PortMemoryHooks O adm.layout.logKRam adm.layout.logT)
+    (c : CycleRoutersInput adm.layout.logT) (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (writes : PortWritesAtStores adm view (HC c) d) (lanes : ZicclsmLaneRowsHold adm (bitsOf d))
+    (noPorts : ∀ k bit cycle,
+      Tables.protectedMask adm.protectedWords k * (HC c).portWrites d k bit cycle = 0) :
+    ∀ k, (zicclsmProtectionSide adm view bitsOf HC
+      (fun _ d => zicclsmProtectedResidual adm (bitsOf d))
+      (Tables.protectedMask adm.protectedWords)).poly c d k = 0 :=
+  zicclsmProtectionSide_zero_of_pre view bitsOf HC c d pre writes
+    (straddleCyclesQuiet_of_pre view bitsOf d pre lanes) noPorts
+
 end BinaryJoltQed.Piop.Stages
