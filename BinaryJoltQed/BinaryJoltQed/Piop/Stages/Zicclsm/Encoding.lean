@@ -1,20 +1,22 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
 
 /-!
-# The mask-2 encoding of the statement's rows
+# Masks 0 and 2 on the same rows
 
-The admitted program (`Verifier.TrustedProgram`) records that its packed rows are encoded under
+An RV64I program (`Verifier.TrustedProgram`) records that its packed rows are encoded under
 mask 0 (`TrustedProgram.encoded`). The mask-2 tables read the same rows almost the same way: the
 variants, shift, key, branch and store digits, the access test and the target test agree for
 every variant, and the access digit agrees for every variant but the three destination-zero loads
 `LOAD2_X0`, `LOAD4_X0` and `LOAD8_X0`. Mask 0 gives those three lines no access kind; mask 2 gives
 them their own kinds, because a discarded misaligned load still reads two words.
 
-So the mask-2 encoding of the public rows does not follow from the statement alone. The smallest
-counterexample is a program whose one valid row is `ld x0, 0(x1)`, lowered to `LOAD8_X0`: it is
-encoded under mask 0, with no access-kind bit set, and mask 2 requires the bit of `LOAD8_X0`.
-What does follow is that, given the mask-0 encoding, the mask-2 encoding holds exactly when no
-valid row selects one of the three (`rowsEncoded_zicclsm_iff`).
+So a mask-0 statement cannot stand for a mask-2 program. The smallest counterexample is a program
+whose one valid row is `ld x0, 0(x1)`, lowered to `LOAD8_X0`: it is encoded under mask 0, with no
+access-kind bit set, and mask 2 requires the bit of `LOAD8_X0`. Given the mask-0 encoding, the
+mask-2 encoding holds exactly when no valid row selects one of the three
+(`rowsEncoded_zicclsm_iff`). The admitted Zicclsm instance therefore carries a mask-2 configured
+statement (`ZicclsmAdmitted.statement`), whose rows are encoded under mask 2 directly
+(`ZicclsmAdmitted.encoded`).
 
 ## Main definitions
 
@@ -24,8 +26,6 @@ valid row selects one of the three (`rowsEncoded_zicclsm_iff`).
 
 * `rowsEncoded_zicclsm_iff`: under the mask-0 encoding, the mask-2 encoding holds iff no valid
   row selects a wide destination-zero load.
-* `statementPublicRows_encoded_iff`: the same for the public rows of a statement.
-* `ZicclsmAdmitted.noWideZeroLoads`: an admitted instance has no such row.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
@@ -33,7 +33,6 @@ namespace BinaryJoltQed.Piop.Stages
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Bytecode (Configuration Variant)
 open BinaryJoltQed.Protocol.Tables (PublicRows)
-open BinaryJoltQed.Verifier (PublicIo Statement)
 
 /-- **A destination-zero load of two, four or eight bytes.** Rust's mask-2 lines give it the
 access kind of its width, and the mask-0 lines give it none.
@@ -128,28 +127,5 @@ theorem rowsEncoded_zicclsm_iff (h : Configured.RowsEncoded .rv64i lowestAddress
         exact (lineReads_zicclsm v).2.2.2.2.2
       rw [ht]
       exact h.target k q hk hq
-
-/-- **The public rows of a statement are encoded under mask 2 exactly when no valid row selects a
-wide destination-zero load**: the statement's program is encoded under mask 0
-(`TrustedProgram.encoded`), and the public rows read its rows. -/
-theorem statementPublicRows_encoded_iff (statement : Statement) (io : PublicIo)
-    (finalPc : UInt64) (a : ℕ) :
-    Configured.RowsEncoded zicclsmConfiguration statement.program.lowestAddress.toBitVec
-        (statementPublicRows statement io finalPc a statement.program.logKBytecode) ↔
-      NoWideZeroLoads (statementPublicRows statement io finalPc a statement.program.logKBytecode) :=
-  have h := statement.program.encoded
-  rowsEncoded_zicclsm_iff ⟨h.invalid, h.kinds, h.registers, h.target, h.window⟩
-
-/-- **An admitted Zicclsm instance has no wide destination-zero load**: its rows are encoded
-under mask 2 and are the statement's, which are encoded under mask 0. -/
-theorem ZicclsmAdmitted.noWideZeroLoads (adm : ZicclsmAdmitted) : NoWideZeroLoads adm.pub := by
-  have key : ∀ b' (e : b' = adm.statement.program.logKBytecode)
-      (pub : PublicRows adm.layout.logKRam b'),
-      pub = statementPublicRows adm.statement adm.io adm.header.finalPc _ b' →
-      Configured.RowsEncoded zicclsmConfiguration adm.lowestAddress.toBitVec pub →
-      NoWideZeroLoads pub := by
-    rintro _ rfl pub rfl hz
-    exact (statementPublicRows_encoded_iff _ _ _ _).mp hz
-  exact key _ adm.logKBytecode_eq adm.pub adm.pub_eq adm.encoded
 
 end BinaryJoltQed.Piop.Stages

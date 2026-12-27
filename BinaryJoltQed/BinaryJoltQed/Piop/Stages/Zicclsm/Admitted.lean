@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Stages.Cycles.Reduce
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
+import BinaryJoltQed.Spec.Defs.Program
 
 /-!
 # The admitted Zicclsm instance and its input claims
@@ -37,9 +38,11 @@ error.
 ## Main definitions
 
 * `zicclsmConfiguration`: the configuration of mask 2.
-* `statementPublicRows`: the public rows of a statement, as `Verifier.Admitted.pubAt` builds them.
-* `ZicclsmAdmitted`: the admitted instance; it coerces to its `StageLayout`, and its public rows
-  are those of its statement (`ZicclsmAdmitted.pub_eq`).
+* `statementPublicRows`: the public rows of a configured statement, as `Spec.BaseAdmitted.pub`
+  builds them.
+* `ZicclsmAdmitted`: the admitted instance; it coerces to its `StageLayout`, its statement is a
+  mask-2 configured statement, and its public rows are those of its statement
+  (`ZicclsmAdmitted.pub_eq`).
 * `ZicclsmAdmitted.straddleRowsOf`, `StraddleDigitsOneHot`: the decoded straddle rows of the
   committed data and the one-hot condition on their digits.
 * `StraddleReading`, `ZicclsmAdmitted.readingOf`: the record counts and increments that the
@@ -50,6 +53,9 @@ error.
 
 ## Main results
 
+* `ZicclsmAdmitted.encoded`, `ZicclsmAdmitted.sourceRows`: the public rows are encoded under
+  mask 2, and every valid one is the mask-2 lowering of a source instruction.
+* `ZicclsmAdmitted.records_le`: the record dimension of every family is at most 32.
 * `ZicclsmAdmitted.readingOf_of_any_eq_false`: with no family the reading is zero.
 * `zicclsmPre_iff_of_any_eq_false`: with no family `ZicclsmPre` is `ConfiguredPre` with no
   records and the routes of an absent load family.
@@ -82,7 +88,7 @@ abbrev zicclsmConfiguration : Configuration :=
 
 section PublicRows
 
-variable (statement : Statement) (io : PublicIo)
+variable {cfg : Configuration} (statement : Spec.ConfiguredStatement cfg) (io : PublicIo)
 
 /-- The image word of the statement's program at RAM word `k`, zero off the image. -/
 def statementImageWord (k : ℕ) : UInt64 :=
@@ -103,10 +109,10 @@ def statementOutputWord (k : ℕ) : UInt64 :=
     wordLE statement.outputs (k - io.outputIndex)
   else 0
 
-/-- **The public rows of a statement**: the program's packed rows with the final PC, the initial
-RAM image XOR the inputs, the I/O mask and the I/O words. This is `Verifier.Admitted.pubAt` read
-from the statement, the final PC and the I/O indices alone
-(`Verifier.Admitted.pub_eq_statementPublicRows`).
+/-- **The public rows of a configured statement**: the program's packed rows with the final PC,
+the initial RAM image XOR the inputs, the I/O mask and the I/O words. This is
+`Spec.BaseAdmitted.pub` read from the statement, the final PC and the I/O indices alone, at any
+exponents.
 `crates/binary-jolt-verifier/src/public/bytecode.rs::packed_columns` (lines 33-83) -/
 def statementPublicRows (finalPc : UInt64) (a b : ℕ) : PublicRows a b :=
   { (statement.program.rows.withRam statement.program.pcBase #[] default
@@ -119,19 +125,19 @@ def statementPublicRows (finalPc : UInt64) (a b : ℕ) : PublicRows a b :=
         statementInputWord statement io k.val
       else statementOutputWord statement io k.val).toBitVec }
 
-/-- The mask-0 admitted public rows are the public rows of the admitted statement. -/
-theorem _root_.BinaryJoltQed.Verifier.Admitted.pub_eq_statementPublicRows
-    (adm : Verifier.Admitted) :
-    adm.pub = statementPublicRows adm.statement adm.io adm.header.finalPc _ _ :=
-  rfl
-
 end PublicRows
 
 /-! ## The admitted instance -/
 
-/-- **The admitted Zicclsm instance**: the statement and header, the layout, the public rows,
-the protected words, the straddle occupancy, the public shape of each declared record table, the
-placement of its rectangles, and the admission checks of the image region and the final PC.
+/-- **The admitted Zicclsm instance**: the mask-2 statement and the header, the layout, the
+public rows, the protected words, the straddle occupancy, the public shape of each declared
+record table, the placement of its rectangles, and the admission checks of the RAM base, the
+layout, the record tables, the image region and the final PC.
+
+The statement is a `Spec.ConfiguredStatement` of mask 2, so its rows are encoded and lowered
+under mask 2 (`ZicclsmAdmitted.encoded`, `ZicclsmAdmitted.sourceRows`): a load into `x0` of two,
+four or eight bytes lowers to its own access kind, as in Rust
+(`crates/binary-jolt-arith/src/bytecode/row.rs:212-216`).
 
 The layout has one trace sheet: Rust skips every layout with more
 (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:748-750`), and its widths come
@@ -140,8 +146,8 @@ rank count of a family are public: the statement declares each class's capacity
 (`crates/binary-jolt-verifier/src/statement/straddle.rs::FamilyDescriptor::straddle_table`, lines
 36-48, and `crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable`). -/
 structure ZicclsmAdmitted where
-  /-- The admitted statement. -/
-  statement : Statement
+  /-- The admitted statement, with its program encoded and lowered under mask 2. -/
+  statement : Spec.ConfiguredStatement zicclsmConfiguration
   /-- The admitted header. -/
   header : Header
   /-- The trace exponent and the chunk widths. -/
@@ -156,9 +162,14 @@ structure ZicclsmAdmitted where
   /-- The public rows of the program, with its RAM and I/O data.
   `crates/binary-jolt-verifier/src/public/bytecode.rs::packed_columns` (lines 33-83) -/
   pub : PublicRows layout.logKRam layout.logKBytecode
-  /-- The rows are encoded under mask 2. -/
-  encoded : Configured.RowsEncoded zicclsmConfiguration
-    statement.program.lowestAddress.toBitVec pub
+  /-- The lowest RAM address is a multiple of 8: `Layout::check` rejects it otherwise
+  (`crates/binary-jolt-arith/src/layout.rs:471-473`). -/
+  ramAligned : statement.program.lowestAddress.toNat % 8 = 0
+  /-- The read-address chunks fit one sheet: Rust skips every candidate layout with
+  `log_sheets() ≠ 0` (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:748-750`),
+  and `log_sheets` is zero exactly when the used columns fit one sheet
+  (`crates/binary-jolt-arith/src/layout.rs:570-574`). -/
+  admissible : Layout.Admissible layout.widths
   /-- The protected RAM word intervals $[s, e)$ that `memory.read` weights. -/
   protectedWords : List (ℕ × ℕ)
   /-- `protectedWords` is the result of `ProtectedWords::new`. -/
@@ -175,6 +186,12 @@ structure ZicclsmAdmitted where
   `crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable::log_records` -/
   ranks_le : ∀ family m, occupancy.records family = some m →
     (census family).live ≤ ranks family ∧ ranks family ≤ 2 ^ m
+  /-- The record dimension of a declared table is $m = \lceil \log_2 R \rceil$, the bit width
+  of $R - 1$ (`crates/binary-jolt-arith/src/family/capacity/table.rs:76-78`). -/
+  records_clog : ∀ family m, occupancy.records family = some m → m = Nat.clog 2 (ranks family)
+  /-- The rank count of a declared table fits 32 bits: the descriptor builds a family's table from
+  its capacity with `u32::try_from` (`crates/binary-jolt-verifier/src/statement/straddle.rs:47`). -/
+  ranks_lt : ∀ family m, occupancy.records family = some m → ranks family < 2 ^ 32
   /-- The placement of the families' rectangles. -/
   placement : ZicclsmPlacement
   /-- An absent family has no rectangle (`placed_straddles`, lines 117-122). -/
@@ -219,7 +236,53 @@ def table (family : Family) (rows : ℕ → Projected) : Table family :=
 def recordTables (rows : StraddleRows) : List Piop.VirtualOperands.RecordTable :=
   adm.occupancy.occupied.map fun family => Zicclsm.tableRecords (adm.table family (rows family))
 
+/-- **The public rows are encoded under mask 2**: they read the rows of the configured program,
+which are encoded under mask 2 (`Spec.ConfiguredProgram.encoded`). -/
+theorem encoded :
+    Configured.RowsEncoded zicclsmConfiguration adm.lowestAddress.toBitVec adm.pub := by
+  have key : ∀ b (_ : b = adm.statement.program.logKBytecode)
+      (pub : PublicRows adm.layout.logKRam b),
+      pub = statementPublicRows adm.statement adm.io adm.header.finalPc _ b →
+      Configured.RowsEncoded zicclsmConfiguration adm.lowestAddress.toBitVec pub := by
+    rintro _ rfl pub rfl
+    have h := adm.statement.program.encoded
+    exact ⟨h.invalid, h.kinds, h.registers, h.target, h.window⟩
+  exact key _ adm.logKBytecode_eq adm.pub adm.pub_eq
+
+/-- **Every valid public row is the mask-2 lowering of a source instruction**: the public rows
+read the rows of the configured program, which lists only such rows
+(`Spec.ConfiguredProgram.source`). Rust builds the program's rows by lowering its source
+instructions (`crates/binary-jolt-arith/src/bytecode/row.rs:212-216` for the destination-zero
+variants). -/
+theorem sourceRows :
+    Spec.ConfiguredSourceRows zicclsmConfiguration adm.lowestAddress.toBitVec adm.pub := by
+  have key : ∀ b (_ : b = adm.statement.program.logKBytecode)
+      (pub : PublicRows adm.layout.logKRam b),
+      pub = statementPublicRows adm.statement adm.io adm.header.finalPc _ b →
+      Spec.ConfiguredSourceRows zicclsmConfiguration adm.lowestAddress.toBitVec pub := by
+    rintro _ rfl pub rfl k hv
+    obtain ⟨i, row, he, hl, hs⟩ := adm.statement.program.source k hv
+    exact ⟨i, row, he, hl, ⟨hs.valid, hs.variant, hs.shiftKind, hs.accessKind, hs.keyKind,
+      hs.branch, hs.store, hs.rs1_lt, hs.rs2_lt, hs.rd_lt, hs.rs1, hs.rs2, hs.rd, hs.imm,
+      hs.pcImm⟩⟩
+  exact key _ adm.logKBytecode_eq adm.pub adm.pub_eq
+
+/-- **The record dimension of every family is at most 32**: a declared table has
+$m = \lceil \log_2 R \rceil$ with $R < 2^{32}$, and an absent one reads dimension 0. -/
+theorem records_le (family : Family) : (adm.occupancy.records family).getD 0 ≤ 32 := by
+  cases h : adm.occupancy.records family with
+  | none => exact Nat.zero_le _
+  | some m =>
+    rw [Option.getD_some, adm.records_clog family m h]
+    exact Nat.clog_le_of_le_pow (adm.ranks_lt family m h).le
+
 end ZicclsmAdmitted
+
+/-- `m ≥ 2` for a configured program: `log_image_words` is at least `MIN_LOG_IMAGE_WORDS`
+(`logImageWordsOf`). -/
+theorem two_le_configuredLogImageWords {cfg : Configuration} (p : Spec.ConfiguredProgram cfg) :
+    2 ≤ p.logImageWords :=
+  le_max_right _ _
 
 /-! ## The reading of the records -/
 

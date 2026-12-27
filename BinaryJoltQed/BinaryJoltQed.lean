@@ -2492,6 +2492,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlots
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlotsCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Aligned
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CensusCount
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Counts
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CrossingRows

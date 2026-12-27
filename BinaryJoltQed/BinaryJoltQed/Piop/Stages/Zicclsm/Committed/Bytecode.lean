@@ -105,7 +105,7 @@ def ZicclsmAdmitted.committedMeta (adm : ZicclsmAdmitted) : CommittedMeta where
   finalPc := adm.header.finalPc
   imageStart := adm.statement.program.imageStart
   logImageWords := adm.statement.program.logImageWords
-  imageGeTwo := two_le_logImageWords adm.statement.program
+  imageGeTwo := two_le_configuredLogImageWords adm.statement.program
   imageInRam := adm.committedChecks.imageInRam
   finalChecked := adm.committedChecks.finalChecked
   panic := adm.statement.panic
