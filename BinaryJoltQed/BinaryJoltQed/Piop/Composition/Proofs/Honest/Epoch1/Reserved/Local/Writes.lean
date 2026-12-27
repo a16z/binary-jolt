@@ -17,7 +17,7 @@ open CrossingRegistration CrossingRegistration.IntegerHost
 open CoveredCycles
 open Reduce.Cycles (TableView)
 open Memory.Read (ConfiguredInputHolds PortReadsDisjoint FoldedReadsHold twoPartValue)
-open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 open private MachineTail.table_value from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.MachineTail
 open private placed_trace from
@@ -94,7 +94,8 @@ private theorem values (d : B.Data) :
     r.ramReadValue = twoPartValue r.p r.r₃
       (Constraints.Run.Epoch1.ramRead b.admitted.widths bits (Placed.rows p d) pub) := by
   intro h source y honest r bits pub
-  have point : r.p = EvalContext.slice (source.slotPoint y) 0 6 := low_bits (source.slotPoint y)
+  have point : r.p = EvalContext.slice (source.slotPoint y) 0 6 := slot_low_bits_slice
+      (source.slotPoint y)
   have cell (t : Fin 64 → Fin (2 ^ b.logT) → F128) :
       twoPartValue r.p r.r₃ t =
         tableAt b.admitted t (EvalContext.slice (source.slotPoint y) 0 6) r.r₃ := by

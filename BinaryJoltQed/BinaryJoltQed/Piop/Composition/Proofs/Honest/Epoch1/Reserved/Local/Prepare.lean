@@ -21,7 +21,7 @@ open private CrossingRegistration.IntegerHost.noGroups from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerHost
 open private CrossingRegistration.no_classes from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PreparedReads
-open private bridge_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 
 variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)}
 
@@ -99,7 +99,7 @@ private theorem trace_input (stmt : Result front π ρ cov xs) (d : B.Data)
       change (families p.frame).advice = true
       simp [families, cycleFamilies, Join.Families.advice, present]
     rw [JoinHost.advice, JoinHost.cells, output.1.1, CycleValues.adviceValue,
-      dite_eq_left advice, bridge_mle]
+      dite_eq_left advice, bridge_weights_mleAt]
     rfl
   · have flags : portFlagsOf h.phase = 0 := (CrossingRegistration.IntegerHost.noGroups p.frame).1
     have zero : (∑ j, h.ports.flagCount y.after.output.portOpening j) = 0 := by

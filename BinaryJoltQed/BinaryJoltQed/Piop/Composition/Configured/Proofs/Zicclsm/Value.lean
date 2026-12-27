@@ -17,8 +17,8 @@ open Interactive Interaction PFunctor FreeM Protocol EvalContext Reduce.Cycles M
 open Reduce.Ports Ledger Verifier.Transcript
 open scoped ENNReal NNReal
 
-open private sum_table from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
-open private value_points low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
+open BinaryJoltQed.Piop.Composition (value_read_points slot_low_bits_slice)
 open private nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
 
 variable {s : Spec.Shape} {B : OracleBundle} {a : Verifier.Admitted}
@@ -119,12 +119,13 @@ theorem value_native (same : (valueTables native placement).trace d = fieldTable
     rw [same]
     exact st
   · unfold Value.incrementTable
-    rw [same, low_bits]
-    exact canonical.2.2.2.2.2.2.2.trans (sum_table (slice claims.router.slot 0 6) claims.value.r₅
+    rw [same, slot_low_bits_slice]
+    exact canonical.2.2.2.2.2.2.2.trans (sum_row_extensions_tableAt (slice claims.router.slot 0 6)
+        claims.value.r₅
       (Tables.incTable (fieldTable bits))).symm
   · unfold Value.ramAddressTable
     rw [same]
-    exact canonical.2.2.1.trans (sum_table claims.reads.aRam claims.value.r₅
+    exact canonical.2.2.1.trans (sum_row_extensions_tableAt claims.reads.aRam claims.value.r₅
       (Tables.ramRa a.widths (fieldTable bits))).symm
 
 def AddressValues (native : Bytecode.NativeConfiguration a) (bits : BitTable a)
@@ -150,11 +151,14 @@ theorem read_addresses (bc : Bytecode.ConfiguredClaimsHold a native occ (claims.
   rw [← reg_eq native placement]
   let x := Value.registerPoint (valueTables native placement) claims.reads.aRam
   exact ⟨(congrArg (fun c => c.rs1Ra) bc.1).trans
-      (sum_table x claims.reads.r₄ (Tables.rs1Ra a.widths (fieldTable bits) native.pub)),
+      (sum_row_extensions_tableAt x claims.reads.r₄ (Tables.rs1Ra a.widths (fieldTable bits)
+          native.pub)),
     (congrArg (fun c => c.rs2Ra) bc.1).trans
-      (sum_table x claims.reads.r₄ (Tables.rs2Ra a.widths (fieldTable bits) native.pub)),
+      (sum_row_extensions_tableAt x claims.reads.r₄ (Tables.rs2Ra a.widths (fieldTable bits)
+          native.pub)),
     (congrArg (fun c => c.rdWaRead) bc.1).trans
-      (sum_table x claims.reads.r₄ (Tables.rdWa a.widths (fieldTable bits) native.pub)),
+      (sum_row_extensions_tableAt x claims.reads.r₄ (Tables.rdWa a.widths (fieldTable bits)
+          native.pub)),
     canonical.2.1⟩
 
 theorem read_values (same : (valueTables native placement).trace d = fieldTable bits)
@@ -173,7 +177,7 @@ theorem read_values (same : (valueTables native placement).trace d = fieldTable 
     rfl
   have opened := (Value.inputLanguage_iff_portValueClaims _ _ _).mp values
   have hp : (Value.projectInput (valueView native placement router) r).p = r.p := point.symm
-  obtain ⟨ha, hr⟩ := value_points native placement router r
+  obtain ⟨ha, hr⟩ := value_read_points native placement router r
   rw [Value.ValueInput.aReg, ha, hr, hp, reg_eq] at opened
   obtain ⟨reg, ram, finalVal⟩ := opened
   unfold Read.portTrueValues Read.trueValues

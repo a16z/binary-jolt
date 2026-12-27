@@ -9,7 +9,7 @@ separate upper segment. The slot then selects one of its dyadic rectangles.
 
 namespace BinaryJoltQed.Piop.Integer.Records
 
-open private mem_records placed_index from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (mem_canonical_records placed_record_index)
 open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords records_perm)
 
 /-- The list for the upper segment discards the narrow records from the shared order. -/
@@ -57,7 +57,7 @@ private theorem wide_index (tiles : List SharedTile) (start : ℕ) (t : SharedTi
         ↓reduceIte, List.filter_nil, List.map_nil, List.sum_nil, zero_add, wide]
       rw [List.getElem?_append_left (by simpa [tileRecords] using hj)]
       simp [tileRecords, List.getElem?_range hj]
-    · have later := (placed_index _ _ t mem j hj).1
+    · have later := (placed_record_index _ _ t mem j hj).1
       have lt : start < t.offset := by have := Nat.two_pow_pos head.logSize; omega
       specialize ih _ mem
       by_cases keep : head.opcode.width = 64
@@ -80,7 +80,7 @@ theorem upper_lookup (p : RecordPlacement) (ha : p.Admitted) :
   dsimp only [RecordPlacement.recordRanks]
   split
   · rename_i miss
-    obtain ⟨t, ht, hit⟩ := List.mem_flatMap.mp ((mem_records _ _ _).mpr hi)
+    obtain ⟨t, ht, hit⟩ := List.mem_flatMap.mp ((mem_canonical_records _ _ _).mpr hi)
     obtain ⟨j, hj, heq⟩ := List.mem_map.mp hit
     simp only [Prod.mk.injEq] at heq
     have bound := List.mem_range.mp hj

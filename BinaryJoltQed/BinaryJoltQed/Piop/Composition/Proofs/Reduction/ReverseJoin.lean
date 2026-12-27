@@ -20,7 +20,7 @@ open Router.Slots (Checked Errors slotsNative)
 open Router.Slots.Virtual (VirtualOutput RoutedGather virtualOutput honestPortFields
   prefixProtocol prefixProtocolSpec prefixClaims)
 open VirtualOperands (ExitShape)
-open private cycle_sum selector_product from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (cycleProduct_boolean_sum configured_selector_product)
 open private crossing_shape from BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeJoin
 open private CrossingRegistration.virtual_projection CrossingRegistration.virtual_type
   CrossingRegistration.prefix_data from
@@ -93,7 +93,7 @@ theorem cycle_fold (slots : Router.Slots.Output ⟨admitted.logT⟩) (index : Fi
         (memberCatalogueRouter index) := by
   let router := memberCatalogueRouter index
   let col := p.factors native (Join.cycleInput admitted slots) index data
-  rw [cycle_sum, p.fold native]
+  rw [cycleProduct_boolean_sum, p.fold native]
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [Fin.prod_univ_five]
   let sel := selectors native slots.claims.slotPoint (p.sheetTrace data) router.toLane
@@ -101,7 +101,7 @@ theorem cycle_fold (slots : Router.Slots.Output ⟨admitted.logT⟩) (index : Fi
     col 0 j * col 1 j * mleAt (fun i => slots.claims.slotPoint (router.toLane.selectSlot i))
       (fun a => Tables.select admitted.widths (fieldTable (p.sheetTrace data))
         native.pub router.toLane a j)
-  rw [selector_product native]
+  rw [configured_selector_product native]
   simp only [sel, mul_assoc]
 
 open CPoly in

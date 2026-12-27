@@ -14,8 +14,7 @@ cells after the straddle rectangles on arbitrary sheets.
 namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Integer Integer.Records Spec Protocol
-open private rank_lookup record_rank from
-  BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (atRank_eq_canonical_get recordRanks_of_atRank)
 open private records_eq pointer_blocks from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Widths
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Digits
@@ -27,7 +26,7 @@ variable {shape : Spec.Shape} {inst : Instance shape} (live : LivePlan inst)
 `crates/binary-jolt-arith/src/family/dyadic_tiles.rs::DyadicTiledTable::from_counts` -/
 theorem LivePlan.rank_lookup_eq (rank : ℕ) :
     live.front.packing.placement.atRank rank = inst.integerRanks[rank]? := by
-  rw [rank_lookup, records_eq live]
+  rw [atRank_eq_canonical_get, records_eq live]
 
 /-- Rank and class-local index are inverse on the live prefix.
 `crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::with_live_counts` -/
@@ -37,7 +36,7 @@ theorem LivePlan.rank_entry_iff {rank index : ℕ} {op : MOpcode} :
       (live.front.packing.placement.recordRanks op index).1 = rank := by
   constructor
   · rw [← live.rank_lookup_eq]
-    exact record_rank _
+    exact recordRanks_of_atRank _
   · rintro ⟨active, rfl⟩
     exact live.rank_entry active
 

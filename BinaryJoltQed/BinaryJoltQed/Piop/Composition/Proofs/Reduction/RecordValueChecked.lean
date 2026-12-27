@@ -27,8 +27,8 @@ open Integer.Bridge (JoinHost)
 open Memory.Bytecode.HostComposition (errors)
 open private CrossingRegistration.checked_step from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private swap_mle low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
-open private sum_table from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
+open BinaryJoltQed.Piop.Composition (mleAt_swap slot_low_bits_slice)
+open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
 
 section Record
 
@@ -119,10 +119,10 @@ private theorem write_order {m n : ℕ} (x : Fin m → F128) (b : Fin 6 → F128
     (t : Fin n → F128) (f : Fin (2 ^ m) → Fin 64 → Fin (2 ^ n) → F128) :
     (mleAt t fun j => mleAt x fun k => mleAt b fun i => f k i j) =
       Read.threePartValue x b t f := by
-  rw [swap_mle t x (fun j k => mleAt b fun i => f k i j)]
+  rw [mleAt_swap t x (fun j k => mleAt b fun i => f k i j)]
   have inner (k : Fin (2 ^ m)) :
       (mleAt t fun j => mleAt b fun i => f k i j) = mleAt b fun i => mleAt t (f k i) :=
-    swap_mle t b (fun j i => f k i j)
+    mleAt_swap t b (fun j i => f k i j)
   simp only [inner]
   simp only [mleAt, Read.threePartValue, Finset.mul_sum, mul_assoc]
 
@@ -385,14 +385,14 @@ theorem native_of_reductions
     rw [same]
     exact st
   · have bit : (y.reads source.native).toInput.p = slice (source.slotPoint y) 0 6 :=
-      low_bits (source.slotPoint y)
+      slot_low_bits_slice (source.slotPoint y)
     unfold Value.incrementTable
     rw [same, bit]
-    exact inc.trans (sum_table (slice (source.slotPoint y) 0 6) claims.value.r₅
+    exact inc.trans (sum_row_extensions_tableAt (slice (source.slotPoint y) 0 6) claims.value.r₅
       (Tables.incTable (fieldTable (source.trace d)))).symm
   · unfold Value.ramAddressTable
     rw [same]
-    exact ram.trans (sum_table r.aRam claims.value.r₅
+    exact ram.trans (sum_row_extensions_tableAt r.aRam claims.value.r₅
       (Tables.ramRa a.widths (fieldTable (source.trace d)))).symm
 
 /-- The same reductions supply the four address entries of the read report at
@@ -416,11 +416,14 @@ theorem addresses_of_reductions
   dsimp only
   rw [← register_point (portGeometry p.frame) source.native view src]
   exact ⟨(congrArg (fun c => c.rs1Ra) bc.1).trans
-      (sum_table x r.r₄ (Tables.rs1Ra a.widths (fieldTable (source.trace d)) source.native.pub)),
+      (sum_row_extensions_tableAt x r.r₄ (Tables.rs1Ra a.widths (fieldTable (source.trace d))
+          source.native.pub)),
     (congrArg (fun c => c.rs2Ra) bc.1).trans
-      (sum_table x r.r₄ (Tables.rs2Ra a.widths (fieldTable (source.trace d)) source.native.pub)),
+      (sum_row_extensions_tableAt x r.r₄ (Tables.rs2Ra a.widths (fieldTable (source.trace d))
+          source.native.pub)),
     (congrArg (fun c => c.rdWaRead) bc.1).trans
-      (sum_table x r.r₄ (Tables.rdWa a.widths (fieldTable (source.trace d)) source.native.pub)),
+      (sum_row_extensions_tableAt x r.r₄ (Tables.rdWa a.widths (fieldTable (source.trace d))
+          source.native.pub)),
     ram⟩
 
 /-- The writer endpoint as seen by the port reduction, before combining it

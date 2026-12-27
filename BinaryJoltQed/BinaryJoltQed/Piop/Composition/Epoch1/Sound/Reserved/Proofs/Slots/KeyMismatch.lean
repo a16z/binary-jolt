@@ -24,8 +24,7 @@ open Reduce.Cycles (TableView CanonicalClaimsHold sheetZero pointOf AddedColumnC
 open Configured.LinkProof (adjust)
 open private MemberFields.ram_history from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Reserved.Proofs.Slots.Member.Fields
-open private low_bits bridge_mle from
-  BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice bridge_weights_mleAt)
 open private CrossingRegistration.cycle_value CrossingRegistration.cycle_wire
   CrossingRegistration.empty_ports from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
@@ -83,7 +82,7 @@ theorem corrected_base_opening
   unfold CanonicalClaimsHold at canonical
   simp only [CycleSource.nativeInput, unpack] at canonical
   have point : (y.reads src.native).toInput.p = slice (src.slotPoint y) 0 6 :=
-    low_bits (src.slotPoint y)
+    slot_low_bits_slice (src.slotPoint y)
   let c := readConfig src.native
   let claims := (y.reads src.native).toInput
   have h₁ : claims.rs1Value = Memory.Read.twoPartValue claims.p claims.r₃
@@ -298,7 +297,8 @@ theorem corrected_post (c : PointerCertificateView b) (d : B.Data)
       (h.native.view out.linked.statement) out.point d
     have adv : (h.cells out).advice = val.cells.advice := by
       funext yes
-      rw [JoinHost.advice, CycleValues.adviceValue, dite_eq_left yes, bridge_mle, y.same] at advice
+      rw [JoinHost.advice, CycleValues.adviceValue, dite_eq_left yes, bridge_weights_mleAt, y.same]
+          at advice
       exact advice
     have opened := MemberLive.native_fields (adv := (families p.frame).advice)
       out.nativeOpening val base adv counts.1 counts.2 inc

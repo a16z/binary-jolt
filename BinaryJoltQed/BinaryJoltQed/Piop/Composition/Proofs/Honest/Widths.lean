@@ -16,7 +16,7 @@ namespace BinaryJoltQed.Piop.Composition
 open Integer Integer.Records Spec
 open Integer.Records.Admission
 open private shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
-open private rank_lookup records_length from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (atRank_eq_canonical_get canonical_records_length)
 open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 
 /-- An entry of a filtered range has as many earlier retained indices as its position. -/
@@ -134,7 +134,7 @@ private theorem upper_indices (width : live.physical.sharedWidth = 32) :
   obtain ⟨⟨other, index⟩, hit, eq⟩ := Option.map_eq_some_iff.mp entry
   change other = op at eq
   subst other
-  rw [records_eq live, ← rank_lookup] at hit
+  rw [records_eq live, ← atRank_eq_canonical_get] at hit
   simp only [Function.comp_def, keep, live.rank_record_eq, hit, Option.any_some, width]
   cases op <;> rfl
 

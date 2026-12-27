@@ -22,8 +22,7 @@ open BinaryJoltQed.Verifier.Sumcheck (CompressedRound)
 
 attribute [local instance] fieldComparison lawfulFieldComparison
 
-open private draw_prefix recordBasis recordBasis_degree
-  from BinaryJoltQed.Piop.Straddle.Proofs.Link
+open BinaryJoltQed.Piop.Straddle (drawF_replay_prefix recordEqBasis recordEqBasis_degree)
 open private initial_entry sum_read_cube folded_claim
   from BinaryJoltQed.Piop.Straddle.Proofs.Protection
 
@@ -107,14 +106,14 @@ private def flattenComparison (m : ℕ) :
 private def comparisonWeight (g : Fin (2 ^ m)) (lane : Fin 2) :
     MvPolynomial (Fin (m + 1) ⊕ Unit) F128 :=
   X (.inr ()) * (if lane = 0 then 1 + X (.inl 0) else X (.inl 0)) *
-    recordBasis (fun i => .inl i.succ) g
+    recordEqBasis (fun i => .inl i.succ) g
 
 /-- Neither lane uses more than one copy of any challenge coordinate. -/
 private theorem comparisonWeight_degree (g : Fin (2 ^ m)) (lane : Fin 2) :
     (comparisonWeight g lane).totalDegree ≤ m + 2 := by
   rw [Nat.add_comm m 2]
   unfold comparisonWeight
-  refine (totalDegree_mul _ _).trans (Nat.add_le_add ?_ (recordBasis_degree _ _))
+  refine (totalDegree_mul _ _).trans (Nat.add_le_add ?_ (recordEqBasis_degree _ _))
   refine (totalDegree_mul _ _).trans ?_
   rw [totalDegree_X]
   split
@@ -126,7 +125,7 @@ private theorem eval_comparisonWeight (g : Fin (2 ^ m)) (lane : Fin 2) (v : Comp
     MvPolynomial.eval (flattenComparison m v) (comparisonWeight g lane) =
       (ComparisonDraw.mk v.1 v.2).weight lane g := by
   unfold comparisonWeight ComparisonDraw.weight laneWeight
-  split <;> simp only [map_mul, map_add, map_one, eval_X, recordBasis, map_prod, eval_C] <;> rfl
+  split <;> simp only [map_mul, map_add, map_one, eval_X, recordEqBasis, map_prod, eval_C] <;> rfl
 
 /-- The history side minus the record side, with the witness fixed before the challenge. -/
 private def comparisonError (s : ComparisonStatement shape m) :
@@ -231,7 +230,7 @@ theorem comparison_replay_refines : ComparisonReplayRefines := by
   obtain ⟨coeff, tail, hCoeff, hEnd⟩ := runReplay_bind_ok hRest
   cases hEnd
   refine ⟨?_, rfl, fun _ h => (nomatch h), rfl, ?_, ?_⟩
-  · rw [draw_prefix hPoint, ofFn_getElem_eq_toList]
+  · rw [drawF_replay_prefix hPoint, ofFn_getElem_eq_toList]
     cases rest <;> simp [challenge, FS.runReplay, drawFits, maxChallengeBytes] at hCoeff
     obtain ⟨rfl, rfl⟩ := hCoeff
     rfl

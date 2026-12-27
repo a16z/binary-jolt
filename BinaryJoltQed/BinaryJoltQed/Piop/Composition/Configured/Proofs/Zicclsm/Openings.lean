@@ -15,8 +15,8 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Interactive Protocol EvalContext Reduce.Ports Reduce.Cycles Memory Verifier.Transcript
 open Integer.Bridge
-open private sum_table from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
-open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 open private increment_columns from BinaryJoltQed.Piop.Composition.Proofs.Honest.Columns
 open private writes_eq lift_decode from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Placement.Agreement
@@ -63,7 +63,7 @@ def readSource (n : Bytecode.NativeConfiguration a) (r : RouterClaims a g) :
 private theorem at_cycle {k : ℕ} (x : Fin k → F128) (r : Fin a.logT → F128)
     (f : Fin (2 ^ k) → Fin (2 ^ a.logT) → F128) :
     Read.twoPartValue x r f = Router.Cycles.tableAt a f x r :=
-  (sum_table x r f).symm
+  (sum_row_extensions_tableAt x r f).symm
 
 structure OtherOpenings (n : Bytecode.NativeConfiguration a) (b : BitTable a)
     (r : RouterClaims a g) : Prop where
@@ -107,7 +107,7 @@ theorem Reduced.other {out : Bytecode.ConfiguredOutput a native occ}
     have h₂ := congrFun reg 1
     have h₃ := congrFun reg 2
     simp only [Read.registerClaims, Read.registerValues, readSource, Read.ReadSources.toInput,
-      low_bits, Matrix.cons_val_zero, Matrix.cons_val_one] at h₁ h₂ h₃
+      slot_low_bits_slice, Matrix.cons_val_zero, Matrix.cons_val_one] at h₁ h₂ h₃
     apply (Verifier.Stages.Router.Cycles.Values.mk.injEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
     refine ⟨h₁.trans (at_cycle (a := a) _ _ _), h₂.trans (at_cycle (a := a) _ _ _),
       h₃.trans (at_cycle (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl,
@@ -170,13 +170,14 @@ theorem memory_facts {records : List Rv64i.StraddleRecord} {trace : B.Data → B
     fun _ => rest.shared⟩
   · intro decode req
     have eq := (checked.2.2 req).1
-    simp only [readSource, Read.ReadSources.toInput, low_bits, history decode] at eq
+    simp only [readSource, Read.ReadSources.toInput, slot_low_bits_slice, history decode] at eq
     have he := eq.trans (at_cycle (a := a) _ _ _)
     refine base.trans ?_
     rw [he]
     rfl
   · intro decode
-    simp only [Corrected, readSource, Read.ReadSources.toInput, low_bits, history decode] at corrected
+    simp only [Corrected, readSource, Read.ReadSources.toInput, slot_low_bits_slice, history decode]
+        at corrected
     refine base.trans ?_
     refine congrArg (fun y => { nativeValues native records router.slot router.cycle (trace d)
       with ramRead := y }) (corrected.trans ?_)
