@@ -34,7 +34,8 @@ output bit to the trace bit and the old-pair bit it reads.
 
 * `Zicclsm.forwardPart_zero_eq`, `Zicclsm.forwardPart_succ_eq`: each part reads one bit.
 * `outerToSlotsZicclsmCells_cert`, `outerToSlotsZicclsmCells_errBound`: the front at the cells of
-  the admitted instance is certified with the error `(4t + 61 + valGather) / |F|`, under the
+  the admitted instance is certified with the error `(4t + 61 + valueBindNumerator) / |F|`, under
+  the
   degree premise `deg` on the data side family.
 -/
 
@@ -253,14 +254,15 @@ def outerToSlotsZicclsmCells :
   outerToSlotsZicclsm dataSide adm view bitsOf (Zicclsm.loadCells adm view bitsOf)
     (Zicclsm.storeCells adm view bitsOf) deg
 
-/-- **The error of the front at the cells** is `(4t + 61 + valGather) / |F|`. -/
+/-- **The error of the front at the cells** is `(4t + 61 + valueBindNumerator) / |F|`. -/
 theorem outerToSlotsZicclsmCells_errBound :
     (outerToSlotsZicclsmCells dataSide adm view bitsOf deg).errBound =
-      (4 * adm.layout.logT + 61 + adm.occupancy.valGather : ℝ≥0∞) / Fintype.card F128 :=
+      (4 * adm.layout.logT + 61 + adm.occupancy.valueBindNumerator : ℝ≥0∞) / Fintype.card F128 :=
   outerToSlotsZicclsm_errBound dataSide adm view bitsOf _ _ deg
 
 /-- **The front of the `RV64I_Zicclsm` verifier at the cells of the admitted instance is
-certified**, with the error `(4t + 61 + valGather) / |F|`, for every occupancy and every data side
+certified**, with the error `(4t + 61 + valueBindNumerator) / |F|`, for every occupancy and every
+data side
 family `dataSide`, under the premise `deg` that each data side polynomial has degree at most two
 in each slot variable; the slot sum-check error depends on it. The cell maps are fixed, so no
 other premise remains. -/

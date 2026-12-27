@@ -26,7 +26,8 @@ protocol
   output (zicclsmChainPair view bitsOf adm.occupancy.any s w), oracles o
 ```
 
-Here `start` is the value bind's start (`zicclsmFrontStart`), `TL`, `TS` the load and store value
+Here `start` is the value bind's start (`zicclsmValueBindStart`), `TL`, `TS` the load and store
+value
 tables, `G` the gathers of the field tables' cells (`zicclsmFrontPolys`) and `side` the front's
 side family (`ZicclsmFrontParams.slotSide`). `router.slots` and `router.cycles` take the form of
 the admitted instance: with a family (`adm.occupancy.any`) the prefix stage and the hosted batch
@@ -58,7 +59,8 @@ value identities, the data side claims and the claims beside the front (`zicclsm
   the value bind's (`ZicclsmGatherTablesRead`); `frontChainZicclsm_cert_of_any_eq_false`: with
   no family it is certified with no premise.
 * `frontChainZicclsm_errBound`, `frontChainZicclsm_errBound_lt_one`: the error is
-  `(9t + 62 + valGather)/|F|` plus `(M + 2)/|F|` with a family, and below one for the admitted
+  `(9t + 62 + valueBindNumerator)/|F|` plus `(M + 2)/|F|` with a family, and below one for the
+  admitted
   instance.
 
 ## Implementation notes
@@ -88,22 +90,24 @@ variable {O : OracleBundle} {adm : ZicclsmAdmitted} (p : ZicclsmFrontParams adm 
 /-! ## The front chain -/
 
 variable
-  (CL : (m : ℕ) → Zicclsm.FamilyCells O (m + 6) 0 (Zicclsm.loadValueTables adm view bitsOf m))
-  (CS : (m : ℕ) → Zicclsm.FamilyCells O (m + 7) 1 (Zicclsm.storeValueTables adm view bitsOf m))
+  (loadCellMap :
+    (m : ℕ) → Zicclsm.FamilyCells O (m + 6) 0 (Zicclsm.loadValueTables adm view bitsOf m))
+  (storeCellMap :
+    (m : ℕ) → Zicclsm.FamilyCells O (m + 7) 1 (Zicclsm.storeValueTables adm view bitsOf m))
 
 /-- `spartan.outer` of the mask-2 verifier. -/
 local notation "outerZ" => spartanOuterZicclsmStage adm view bitsOf
 
 /-- The value bind of the admitted instance's declared families. -/
-local notation "bindZ" => Zicclsm.straddleValueBindStage (zicclsmFrontStart adm view bitsOf)
+local notation "bindZ" => Zicclsm.straddleValueBindStage (zicclsmValueBindStart adm view bitsOf)
   (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
   adm.occupancy
 
 /-- `router.slots` with the gathers of the cells and the front's side family. -/
 local notation "slotsZ" => routerSlotsZicclsmStage adm view bitsOf
-  (Zicclsm.GatherPolys.slotGathers (zicclsmFrontPolys adm view bitsOf CL CS))
-  (p.slotSide view bitsOf (zicclsmFrontDelta adm view bitsOf))
-  (degreeOf_frontSide_le _ (p.dataSide view bitsOf) (p.degreeOf_dataSide_le view bitsOf))
+  (Zicclsm.GatherPolys.slotGathers (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap))
+  (p.slotSide view bitsOf (zicclsmStoreIncrementClaim adm view bitsOf))
+  (degreeOf_carrySide_le _ (p.dataSide view bitsOf) (p.degreeOf_dataSide_le view bitsOf))
 
 /-- `router.cycles` in the form of the admitted instance. -/
 local notation "cyclesZ" => zicclsmCyclesStage p view bitsOf adm.occupancy.any
@@ -123,7 +127,7 @@ output claims of `router.cycles` (`zicclsmChainPost`). Each challenge is charged
 that draws it, and the error bound is the sum of the four stage bounds. -/
 def frontChainZicclsm : Stage O SpartanOuterInput (ZicclsmChainOut view bitsOf adm.occupancy.any)
     where
-  spec := frontChainZicclsmSpec p view bitsOf CL CS
+  spec := frontChainZicclsmSpec p view bitsOf loadCellMap storeCellMap
   script :=
     protocol
       input x
@@ -137,15 +141,15 @@ def frontChainZicclsm : Stage O SpartanOuterInput (ZicclsmChainOut view bitsOf a
         (Zicclsm.storeValueTables adm view bitsOf) adm.occupancy d ∧
       ∀ i, p.dataSide view bitsOf d i = 0) ∧
     zicclsmChainSide adm view bitsOf adm.occupancy.any d
-  Post := zicclsmChainPost p view bitsOf (zicclsmFrontDelta adm view bitsOf)
-    (zicclsmFrontPolys adm view bitsOf CL CS).slotGathers adm.occupancy.any
+  Post := zicclsmChainPost p view bitsOf (zicclsmStoreIncrementClaim adm view bitsOf)
+    (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap).slotGathers adm.occupancy.any
   err := (outerZ).errThen <| (bindZ).errThen <| (slotsZ).errThen (cyclesZ).errThenOutput
   errBound := (outerZ).errBound + (bindZ).errBound + (slotsZ).errBound + (cyclesZ).errBound
 
 /-- **The front chain is four `run` lines and the output line**, by definition: each stage's
 script followed by the rest of the block at its output. -/
 theorem frontChainZicclsm_eq_bind (x : SpartanOuterInput) :
-    (frontChainZicclsm p view bitsOf CL CS).script x =
+    (frontChainZicclsm p view bitsOf loadCellMap storeCellMap).script x =
       ((outerZ).script x).bind fun y =>
       ((bindZ).script y).bind fun v =>
       ((slotsZ).script (zicclsmFrontInput v)).bind fun s =>
@@ -163,23 +167,24 @@ increment claim, holds everywhere (`Zicclsm.valueBindDeltaHolds_of_store_eq_none
 theorem frontChainZicclsm_cert
     (gather : adm.occupancy.any = true →
       ZicclsmGatherTablesRead view bitsOf
-        (zicclsmFrontPolys adm view bitsOf CL CS).slotGathers) :
-    (frontChainZicclsm p view bitsOf CL CS).Cert := by
-  have quiet : adm.occupancy.any = false → ∀ g d, zicclsmFrontDelta adm view bitsOf g d :=
+        (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap).slotGathers) :
+    (frontChainZicclsm p view bitsOf loadCellMap storeCellMap).Cert := by
+  have quiet : adm.occupancy.any = false → ∀ g d, zicclsmStoreIncrementClaim adm view bitsOf g d :=
     fun h => Zicclsm.valueBindDeltaHolds_of_store_eq_none _
       (adm.records_eq_none_of_any_eq_false h).2
   have cO := spartanOuterZicclsmStage_cert adm view bitsOf
-  have cV := Zicclsm.straddleValueBindStage_cert (zicclsmFrontStart adm view bitsOf)
+  have cV := Zicclsm.straddleValueBindStage_cert (zicclsmValueBindStart adm view bitsOf)
     (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
     adm.occupancy
   have cS := routerSlotsZicclsmStage_cert adm view bitsOf
-    (zicclsmFrontPolys adm view bitsOf CL CS).slotGathers
-    (p.slotSide view bitsOf (zicclsmFrontDelta adm view bitsOf))
-    (degreeOf_frontSide_le (zicclsmFrontDelta adm view bitsOf) (p.dataSide view bitsOf)
+    (zicclsmFrontPolys adm view bitsOf loadCellMap storeCellMap).slotGathers
+    (p.slotSide view bitsOf (zicclsmStoreIncrementClaim adm view bitsOf))
+    (degreeOf_carrySide_le (zicclsmStoreIncrementClaim adm view bitsOf) (p.dataSide view bitsOf)
       (p.degreeOf_dataSide_le view bitsOf))
   have cC := zicclsmCyclesStage_cert p view bitsOf adm.occupancy.any
   have hV := zicclsmFront_valueBind_pre adm view bitsOf
-  have hS := zicclsmFront_slots_pre (p.dataSide view bitsOf) adm view bitsOf CL CS
+  have hS := zicclsmFront_slots_pre (p.dataSide view bitsOf) adm view bitsOf loadCellMap
+      storeCellMap
     (p.degreeOf_dataSide_le view bitsOf)
   refine Stage.Cert.of_inputs (fun x d tr => ?_) (fun x d pre => ?_) (fun x d => ?_)
     fun path => ?_
@@ -206,7 +211,7 @@ empty transcript of the output line. -/
 def frontChainZicclsmTranscript (trOuter : OracleTranscript (outerZ).spec)
     (trBind : OracleTranscript (bindZ).spec) (trSlots : OracleTranscript (slotsZ).spec)
     (trCycles : OracleTranscript (cyclesZ).spec) :
-    OracleTranscript (frontChainZicclsmSpec p view bitsOf CL CS) :=
+    OracleTranscript (frontChainZicclsmSpec p view bitsOf loadCellMap storeCellMap) :=
   Generic.Transcript.append _ (fun _ => _) trOuter <|
   Generic.Transcript.append _ (fun _ => _) trBind <|
   Generic.Transcript.append _ (fun _ => _) trSlots <|
@@ -263,11 +268,11 @@ theorem eval_frontChainZicclsm (x : SpartanOuterInput) (d : O.Data)
     (load : Zicclsm.IfDeclared (fun m => Zicclsm.ValueDraws (m + 6) 0) adm.occupancy.load)
     (store : Zicclsm.IfDeclared (fun m => Zicclsm.ValueDraws (m + 7) 1) adm.occupancy.store)
     (trSlots : OracleTranscript (slotsZ).spec) (trCycles : OracleTranscript (cyclesZ).spec) :
-    ((frontChainZicclsm p view bitsOf CL CS).script x).eval d
-        (frontChainZicclsmTranscript p view bitsOf CL CS
+    ((frontChainZicclsm p view bitsOf loadCellMap storeCellMap).script x).eval d
+        (frontChainZicclsmTranscript p view bitsOf loadCellMap storeCellMap
           (laneOuterTranscript adm.layout.logT (zicclsmOuterWitness adm view bitsOf)
             τ β rounds sent)
-          (Zicclsm.straddleValueBindTranscript (zicclsmFrontStart adm view bitsOf)
+          (Zicclsm.straddleValueBindTranscript (zicclsmValueBindStart adm view bitsOf)
             (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
             adm.occupancy load store)
           trSlots trCycles) =
@@ -294,24 +299,27 @@ theorem eval_frontChainZicclsm (x : SpartanOuterInput) (d : O.Data)
   exact eval_run_of
     (eval_laneOuter adm.layout.logT (zicclsmOuterWitness adm view bitsOf) x d τ β rounds sent)
     (eval_run_of (Zicclsm.eval_straddleValueBind _ _ _ adm.occupancy _ d load store)
-      (eval_frontChainZicclsm_slotsCycles p view bitsOf CL CS d _ trSlots trCycles))
+      (eval_frontChainZicclsm_slotsCycles p view bitsOf loadCellMap storeCellMap d _ trSlots
+          trCycles))
 
 /-- **The front chain with no declared family is certified**, with no premise. -/
 theorem frontChainZicclsm_cert_of_any_eq_false (h : adm.occupancy.any = false) :
-    (frontChainZicclsm p view bitsOf CL CS).Cert :=
-  frontChainZicclsm_cert p view bitsOf CL CS fun t => absurd (h.symm.trans t) Bool.false_ne_true
+    (frontChainZicclsm p view bitsOf loadCellMap storeCellMap).Cert :=
+  frontChainZicclsm_cert p view bitsOf loadCellMap storeCellMap fun t => absurd (h.symm.trans t)
+      Bool.false_ne_true
 
-/-- **The error of the front chain** is `(9t + 64 + M + valGather)/|F|` with a declared family
-and `(9t + 62 + valGather)/|F|` without one: `(4t + 25)/|F|` for `spartan.outer`,
-`valGather/|F|` for the value bind, `36/|F|` for `router.slots` and `(5t + M + 3)/|F|` or
+/-- **The error of the front chain** is `(9t + 64 + M + valueBindNumerator)/|F|` with a declared
+family
+and `(9t + 62 + valueBindNumerator)/|F|` without one: `(4t + 25)/|F|` for `spartan.outer`,
+`valueBindNumerator/|F|` for the value bind, `36/|F|` for `router.slots` and `(5t + M + 3)/|F|` or
 `(5t + 1)/|F|` for `router.cycles`. For the admitted instance the numerator is at most $2^{12}$,
 so the error is at most $2^{12}/2^{128}$ (`frontChainZicclsm_errBound_le`). -/
 theorem frontChainZicclsm_errBound :
-    (frontChainZicclsm p view bitsOf CL CS).errBound =
-      ((9 * adm.layout.logT + 62 + adm.occupancy.valGather +
+    (frontChainZicclsm p view bitsOf loadCellMap storeCellMap).errBound =
+      ((9 * adm.layout.logT + 62 + adm.occupancy.valueBindNumerator +
         cond adm.occupancy.any (adm.occupancy.M + 2) 0 : ℕ) : ℝ≥0∞) /
         Fintype.card F128 := by
-  rw [show (frontChainZicclsm p view bitsOf CL CS).errBound = (outerZ).errBound +
+  rw [show (frontChainZicclsm p view bitsOf loadCellMap storeCellMap).errBound = (outerZ).errBound +
       (bindZ).errBound + (slotsZ).errBound + (cyclesZ).errBound from rfl,
     spartanOuterZicclsmStage_errBound, Zicclsm.straddleValueBindStage_errBound,
     routerSlotsZicclsmStage_errBound, zicclsmCyclesStage_errBound, ENNReal.div_add_div_same,
@@ -338,17 +346,18 @@ theorem two_pow_div_fieldCard_lt_one {k : ℕ} (hk : k < 128) :
 
 /-- **The value bind's numerator is at most 79** for the admitted instance: every record
 dimension is at most 32 (`ZicclsmAdmitted.records_le`). -/
-theorem ZicclsmAdmitted.valGather_le (adm : ZicclsmAdmitted) : adm.occupancy.valGather ≤ 79 :=
-  adm.occupancy.valGather_le_of_records_le adm.records_le
+theorem ZicclsmAdmitted.valueBindNumerator_le (adm : ZicclsmAdmitted) :
+  adm.occupancy.valueBindNumerator ≤ 79 :=
+  adm.occupancy.valueBindNumerator_le_of_records_le adm.records_le
 
 variable (adm) in
 /-- The numerator of the front's error is at most $2^{12}$: with $\log T \le 255$
-(`ZicclsmAdmitted.logT_lt`), `valGather` at most 79 and $M \le 32$ it is at most 2470. -/
+(`ZicclsmAdmitted.logT_lt`), `valueBindNumerator` at most 79 and $M \le 32$ it is at most 2470. -/
 theorem frontChainZicclsm_numerator_le :
-    9 * adm.layout.logT + 62 + adm.occupancy.valGather +
+    9 * adm.layout.logT + 62 + adm.occupancy.valueBindNumerator +
       cond adm.occupancy.any (adm.occupancy.M + 2) 0 ≤ 2 ^ 12 := by
   have ht := adm.logT_lt
-  have hv := adm.valGather_le
+  have hv := adm.valueBindNumerator_le
   have hM := adm.M_le
   cases adm.occupancy.any <;> simp only [Bool.cond_true, Bool.cond_false] <;> omega
 
@@ -357,15 +366,15 @@ numerator of `frontChainZicclsm_errBound` is at most $2^{12}$
 (`frontChainZicclsm_numerator_le`). The bound $2^{11}$ fails: at $\log T = 255$ with both
 families of dimension 32 the numerator is 2470. -/
 theorem frontChainZicclsm_errBound_le :
-    (frontChainZicclsm p view bitsOf CL CS).errBound ≤ 2 ^ 12 / 2 ^ 128 := by
+    (frontChainZicclsm p view bitsOf loadCellMap storeCellMap).errBound ≤ 2 ^ 12 / 2 ^ 128 := by
   rw [frontChainZicclsm_errBound]
   exact natCast_div_fieldCard_le (frontChainZicclsm_numerator_le adm)
 
 /-- **The front chain's error is below one** for every admitted instance
 (`frontChainZicclsm_errBound_le`). -/
 theorem frontChainZicclsm_errBound_lt_one :
-    (frontChainZicclsm p view bitsOf CL CS).errBound < 1 :=
-  (frontChainZicclsm_errBound_le p view bitsOf CL CS).trans_lt
+    (frontChainZicclsm p view bitsOf loadCellMap storeCellMap).errBound < 1 :=
+  (frontChainZicclsm_errBound_le p view bitsOf loadCellMap storeCellMap).trans_lt
     (two_pow_div_fieldCard_lt_one (by norm_num))
 
 end BinaryJoltQed.Piop.Stages

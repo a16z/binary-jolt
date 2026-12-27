@@ -88,7 +88,7 @@ def SumsTo (actual : Γ → O.Data → F128) : Prop :=
 
 /-- **A true gather sum of the value bind gives the gathers' input claim**, when the gathers'
 summed claim is the value bind's claimed sum and the gathers' polynomial sums to its true sum. -/
-theorem holds_of_sumsTo (A : Zicclsm.GatherAcc O Γ) (claim : G.claim = A.claimed)
+theorem holds_of_sumsTo (A : Zicclsm.GatherSumClaims O Γ) (claim : G.claim = A.claimed)
     (sums : G.SumsTo A.actual) {g : Γ} {d : O.Data} (h : A.Holds g d) : G.Holds g d := by
   rw [Holds, claim, sums]
   exact h.1

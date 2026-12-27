@@ -97,7 +97,7 @@ open scoped ENNReal
 /-! ## The straddle gathers and the output claims -/
 
 /-- **The straddle gathers of `router.slots`**, read from input claims of type `Γ`: the summed
-claim `v_G` that the value bind leaves (`Zicclsm.GatherAcc.claimed`), and the trace gathers'
+claim `v_G` that the value bind leaves (`Zicclsm.GatherSumClaims.claimed`), and the trace gathers'
 polynomial `G_T` and the RAM gathers' polynomial `G_R` in the six word-bit variables, each of
 degree at most two in each (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::GATHER_DEGREES`,
 line 37). The value bind adds `λ_P v₀` to the trace gather and `lo_P v₁ + hi_P v₂` to the RAM
