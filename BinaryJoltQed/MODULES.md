@@ -2506,6 +2506,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/Deltas.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Deltas.lean) | The committed increments from the value identity | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Entries.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Entries.lean) | The Zicclsm input claims on the reconstructed straddle records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/FitsCapacity.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/FitsCapacity.lean) | A mask-2 Sail run fits every record capacity | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/InstanceLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/InstanceLink.lean) | The admitted context of a mask-2 public instance | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
 | [`Piop/Stages/Zicclsm/SeamCarry.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SeamCarry.lean) | Two stages in sequence that output both outputs | hand-written |
 | [`Piop/Stages/Zicclsm/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SlotsRoute.lean) | The route algebra of `router.slots` for `RV64I_Zicclsm` | hand-written |

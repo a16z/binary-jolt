@@ -2473,6 +2473,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CensusCount
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Deltas
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Entries
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FitsCapacity
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.SeamCarry
 import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsRoute
