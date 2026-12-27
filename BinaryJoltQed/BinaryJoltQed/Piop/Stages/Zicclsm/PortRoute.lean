@@ -37,6 +37,8 @@ lines 111-117).
 
 * `zicclsmPortClaims_iff`: the port claims of `memory.bytecode` hold exactly when the router
   claims hold and the port values are the true ones.
+* `zicclsmPortInputOf_values_iff`: the port values are the true ones exactly when the port
+  openings of `memory.read` and `memory.value` are.
 * `zicclsmEndpointsHold_iff`: the endpoint claims are the tensor claims `zicclsmEndpointClaims`.
 -/
 
@@ -268,6 +270,22 @@ def zicclsmPortInputOf (router : PortIn)
     (z : ValuePortsOutput admitted H.writers) : ZicclsmPortInput PortIn admitted H hasStore :=
   ⟨router, ⟨y.openings.aRam, y.openings.p, y.openings.r₄, z.native.r₅, y.γmem⟩,
     ⟨y.portRa, y.portWa, z.portWa⟩⟩
+
+/-- **The port values of the memory stages are the true ones** exactly when `memory.read` sends
+the true `port_ra` and `port_wa` and `memory.value` the true port writes, when `memory.value`
+outputs the address point and bit point of `memory.read`. -/
+theorem zicclsmPortInputOf_values_iff (router : PortIn)
+    (y : ReadPortsOutput admitted hasStore H.accessors (cond hasStore H.writers 0))
+    (z : ValuePortsOutput admitted H.writers) (d : O.Data)
+    (hA : z.native.aRam = y.openings.aRam) (hp : z.native.p = y.openings.p) :
+    (zicclsmPortInputOf router y z).values =
+        zicclsmHonestPortValues H d hasStore (zicclsmPortInputOf router y z).points ↔
+      (y.portRa = readHonestRa H d y.γmem y.openings.aRam y.openings.r₄ ∧
+        y.portWa = readHonestWa H d y.openings.p y.openings.aRam y.openings.r₄ hasStore) ∧
+        z.portWa = portWriteOpenings H d z.native.aRam z.native.p z.native.r₅ := by
+  rw [hA, hp]
+  exact ⟨fun h => ⟨⟨congrArg ZicclsmPortValues.access h, congrArg ZicclsmPortValues.guarded h⟩,
+    congrArg ZicclsmPortValues.written h⟩, fun ⟨⟨a, g⟩, w⟩ => ZicclsmPortValues.ext a g w⟩
 
 variable (G : Geometry occ counts)
   (table : (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128)
