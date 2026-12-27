@@ -1022,29 +1022,31 @@ mod tests {
     // keep: (a) preallocating rotating snapshot slots allocates all three upfront and none on later cuts
     #[test]
     fn preallocate_fills_rotating_pool_once() -> Result<(), Box<dyn Error>> {
+        use std::cell::Cell;
+
         let mut single = StreamSlots::new(Role::Single, 8)?;
-        let mut single_allocs = 0;
+        let single_allocs = Cell::new(0usize);
         single.preallocate(|shape| {
-            single_allocs += 1;
+            single_allocs.set(single_allocs.get() + 1);
             Device::backed(shape).map_err(GpuError::from)
         })?;
-        assert_eq!(single_allocs, 0);
+        assert_eq!(single_allocs.get(), 0);
 
         let mut pool = StreamSlots::new(Role::First, 8)?;
-        let mut allocs = 0;
-        let mut alloc = |shape: &Shape| {
-            allocs += 1;
+        let allocs = Cell::new(0usize);
+        let alloc = |shape: &Shape| {
+            allocs.set(allocs.get() + 1);
             Device::backed(shape).map_err(GpuError::from)
         };
-        pool.preallocate(&mut alloc)?;
-        assert_eq!(allocs, 3);
-        pool.preallocate(&mut alloc)?;
-        assert_eq!(allocs, 3);
+        pool.preallocate(alloc)?;
+        assert_eq!(allocs.get(), 3);
+        pool.preallocate(alloc)?;
+        assert_eq!(allocs.get(), 3);
         let commit = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 6 })?;
-        let s0 = pool.reserve(commit.clone(), &mut alloc)?;
-        let s1 = pool.reserve(commit.clone(), &mut alloc)?;
-        let s2 = pool.reserve(commit, &mut alloc)?;
-        assert_eq!(allocs, 3);
+        let s0 = pool.reserve(commit.clone(), alloc)?;
+        let s1 = pool.reserve(commit.clone(), alloc)?;
+        let s2 = pool.reserve(commit, alloc)?;
+        assert_eq!(allocs.get(), 3);
         drop((s0, s1, s2));
         Ok(())
     }
