@@ -461,11 +461,11 @@ def rust : Stage → String
   | bigintRecords =>
     "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :747"
   | productReads =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :760"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :761"
   | coverage =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :772, :784"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :773, :785"
   | pointerCertificate =>
-    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :776"
+    "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :777"
   | memoryRead => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :45"
   | memoryImage => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :57"
   | adviceReduction => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :67"
@@ -477,7 +477,7 @@ def rust : Stage → String
     "crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs::" ++
       "prepare_ports_stream, :205"
   | memoryBytecode => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :179"
-  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :252"
+  | keccakFinish => "crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify, :251"
   | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :93"
   | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :120"
   | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :130"

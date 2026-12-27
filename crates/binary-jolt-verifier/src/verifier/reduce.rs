@@ -1,6 +1,6 @@
 use super::{memory::Memory, CycleSession, RouterSession};
 use crate::commitment::BitsCommitmentScheme;
-use crate::domain::{clear, StageDomain};
+use crate::domain::StageDomain;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::stages::{
     link::keccak::framework::KeccakChain,
@@ -71,7 +71,7 @@ pub(super) fn in_batch(
     }
 }
 
-/// The family claims. All but the Xbigint prefix are domain values.
+/// The family claims as domain values.
 #[expect(
     clippy::type_complexity,
     clippy::too_many_arguments,
@@ -83,7 +83,7 @@ fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
     arithmetic_claims: Option<Vec<TensorClaim<D::Value>>>,
     binary_claims: Option<Vec<TensorClaim<D::Value>>>,
     keccak_chain: Option<KeccakChain<'_, D::Value>>,
-    bigint: Option<Vec<TensorClaim>>,
+    bigint: Option<Vec<TensorClaim<D::Value>>>,
     port_endpoints: Option<(Vec<PortEndpoint<D::Value>>, Vec<TensorClaim<D::Value>>)>,
     domain: &D,
 ) -> Result<Option<FamilyClaims<D::Value>>, BinaryJoltVerifierError> {
@@ -117,9 +117,6 @@ fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
             claims.get_or_insert_default().extend_straddles(straddles);
             Ok::<_, BinaryJoltVerifierError>(ports)
         })
-        .transpose()?;
-    let bigint = bigint
-        .map(|bigint| clear(bigint, "Xbigint claims"))
         .transpose()?;
     let (keccak, bigint) = match ports.as_mut() {
         Some(ports) => ports.join(keccak, bigint)?,

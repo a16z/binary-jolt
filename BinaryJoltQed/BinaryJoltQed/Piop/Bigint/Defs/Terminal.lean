@@ -16,9 +16,9 @@ At the final point $\rho$ the verifier computes $w(\rho) \prod_u D_u + \mathrm{e
 
 Rust items and their Lean names:
 
-* `BigintRecordCheck::expected_final_claim`, `bigint_terminal`: `terminal`, `terminalClaim`.
+* `BigintRecordReduction::terminal`, `bigint_terminal`: `terminal`, `terminalClaim`.
 * `prefix_mass`, `weighted_prefix_mass`: `liveMass`, `weightedPrefixMass`.
-* `BigintRecordCheck`, `planned_degrees`: `member`, `shape`.
+* `BigintRecordReduction`, `planned_degrees`: `member`, `shape`.
 * `RegisteredBigint::prepare`: `inputClaim`.
 * `BigintCycleValues::class_counts`: `classCounts`.
 
@@ -83,7 +83,7 @@ def weightTable (draws : ClassDraws R) (membership : List (MembershipTensor R.lo
 
 /-- **The expected final claim of the record member**, as Rust computes it from the opened
 values at $\rho$.
-`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::terminal` -/
 def terminal (cycle : Fin R.logT → F128) (draws : ClassDraws R)
     (membership : List (MembershipTensor R.logRecords)) (point : Fin R.logRecords → F128)
     (values : Fin R.outputCount → F128) : F128 :=
@@ -111,7 +111,7 @@ def degree : ℕ := max (R.digitCount + 1) 3
 
 /-- **The shape of the record member**: $m$ rounds of degree $\max(d + 1, 3)$, one output per
 digit plus the combined output, and no deferral.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::degrees` -/
 def shape : MemberShape where
   windowLength := R.logRecords
   degrees := fun _ => R.degree
@@ -128,7 +128,7 @@ def honestValues (data : O.Data) (cycle : Fin R.logT → F128) (mirror : Fin R.m
     fun index => R.honestDigit data cycle mirror point index
 
 /-- **The record member of `memory.bytecode`** for one class. Its terminal is `terminal`.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::terminal` -/
 def member (cycle : Fin R.logT → F128) (draws : ClassDraws R)
     (membership : List (MembershipTensor R.logRecords)) : HostedMember O R.shape where
   summand data := boundedPolynomial R.degree (R.summand cycle draws membership data)

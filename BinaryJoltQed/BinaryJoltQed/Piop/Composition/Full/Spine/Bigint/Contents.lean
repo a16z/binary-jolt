@@ -20,10 +20,10 @@ the position where Rust runs it (`Full/Proofs/Bigint/StageChain.lean` lists the 
 2. **`router.slots` and `router.cycles`**: the four Xbigint gathers and their one provider, the
    cycle member, at the registration's draws (`BigintGathers.registrations`,
    `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:236`,
-   `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:431`).
+   `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:406`).
 3. **After `router.cycles`**: the record phase and the increment read
    (`BigintParts.recordsExchange`,
-   `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:743-751`).
+   `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:743-752`).
 4. **`memory.bytecode` and `reduce.cycles`**: the record members and their tensor claims.
 
 The registration and the record phase run only where the Xbigint family has records
