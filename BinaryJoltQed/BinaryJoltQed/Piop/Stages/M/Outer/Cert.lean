@@ -53,6 +53,7 @@ claims are the hosted members' input claims, which the batch reduces to their en
 
 ## Main statements
 
+* `eval_outerTau`: the verifier of the draw of `τ` outputs `τ` and checks nothing.
 * `hostedOuterStage_cert`, `hostedOuterOStage_cert`: the stage is certified.
 * `hostedOuterStage_pre`, `hostedOuterStage_post`: its input and output claims.
 * `hostedOuterStage_errBound`: its error, the sum of the prologue's errors, `(6 + t) / |F|` and
@@ -149,12 +150,15 @@ section Aux
 variable {logBits : ℕ} (levels : ExponentSchedule logBits) (claims : X → AuxClaims levels)
   (payloadOf : O.Data → levels.Payload)
 
+/-- **The input claims of the draw of `γ`**: the auxiliary claims hold beside `Carry`. -/
 theorem auxDrawStage_pre {S : Type} (cl : S → AuxClaims levels) (Carry : S → O.Data → Prop)
     (s : S) (d : O.Data) : (auxDrawStage levels cl payloadOf Carry).Pre s d ↔
       AuxClaimsHold levels (cl s) (payloadOf d) ∧ Carry s d := by
   unfold auxDrawStage
   split <;> exact Iff.rfl
 
+/-- **The output claims of the draw of `γ`**: the combined claim at `γ` is true beside `Carry`.
+-/
 theorem auxDrawStage_post {S : Type} (cl : S → AuxClaims levels) (Carry : S → O.Data → Prop)
     (y : WithValue S (Fin levels.nonterminalCount → F128)) (d : O.Data) :
     (auxDrawStage levels cl payloadOf Carry).Post y d ↔
@@ -213,6 +217,9 @@ def outerTauStage {S : Type} (Carry : S → O.Data → Prop) :
     (fun y d => OuterSumcheckClaim y.value (bitsOf d) rows route ∧ Carry y.claims d)
     (((6 + admitted.logT : ℕ) : ℝ≥0∞) / Fintype.card F128)
 
+/-- **The draw of `τ` is certified**: a vanishing residual gives a zero Sum-check claim at every
+`τ`, and a nonzero residual sums to zero at a uniform `τ` with probability at most
+`(6 + t) / |F|` (`prob_outerSumcheckClaim_le`); a false `Carry` stays false. -/
 theorem outerTauStage_cert {S : Type} (Carry : S → O.Data → Prop) :
     (outerTauStage bitsOf rows route Carry).Cert := by
   refine drawStage_cert (fun x d τ h => ⟨?_, h.2⟩) fun x d bad => ?_
@@ -224,6 +231,14 @@ theorem outerTauStage_cert {S : Type} (Carry : S → O.Data → Prop) :
     · exact (prEvent_mono _ _ _ fun _ h => h.1).trans
         (prob_outerSumcheckClaim_le (bitsOf d) fun h => bad ⟨h, carry⟩)
     · exact (prEvent_mono _ _ (fun _ => False) fun _ h => carry h.2).trans (by simp)
+
+/-- **The verifier of the draw of `τ`**: it draws `τ ∈ F^{6 + t}`, checks nothing, and outputs
+the claims with `τ`; the committed data does not change.
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` -/
+theorem eval_outerTau {S : Type} (Carry : S → O.Data → Prop) (x : S) (d : O.Data)
+    (τ : Fin (6 + admitted.logT) → F128) :
+    ((outerTauStage bitsOf rows route Carry).script x).eval d ⟨τ, ⟨⟩⟩ = ([], ⟨x, τ⟩, d) :=
+  rfl
 
 /-! ## The stage -/
 
@@ -264,6 +279,8 @@ def hostedOuterStage :
       (hostedOuterKept bitsOf rows route steps Rest)
       fun y => (⟨⟨⟩, y.value⟩, y.claims)) id
 
+/-- The claims after the prologue with `outerRest` are the vanishing residual beside the claims
+after the prologue with `Rest`. -/
 theorem prologueHolds_outerRest (s : PrologueState steps) (d : O.Data) :
     prologueHolds steps (outerRest bitsOf rows route Rest) n s d ↔
       OuterResidualVanishes (bitsOf d) rows route ∧ prologueHolds steps Rest n s d :=
@@ -343,6 +360,7 @@ abbrev hostedOuterOStage :
       (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=
   OStage.ofStage (hostedOuterStage bitsOf rows route steps Rest)
 
+/-- **The hosted `spartan.outer` as an oracle stage is certified.** -/
 theorem hostedOuterOStage_cert : (hostedOuterOStage bitsOf rows route steps Rest).Cert :=
   (hostedOuterStage_cert bitsOf rows route steps Rest).toOStage
 

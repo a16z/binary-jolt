@@ -82,17 +82,15 @@ theorem withInterval_spec {i : SamplingInterval} {work : SamplerWork}
     show bitzFrontProtocolSpec (.sampled j work) ctx.front.plan.system =
       bitzFrontProtocolSpec ctx.source ctx.front.plan.system
     rw [sampled, bitzFrontProtocolSpec, bitzFrontProtocolSpec, primeProtocolSpec_sampled j i work]
-  have auxSpec : (ctx.withInterval sampled j high).auxCommitOStage.spec =
-      ctx.auxCommitOStage.spec := by
-    show OracleProtocolSpec.oracle _ ctx.front.levels.payloadInterface OracleProtocolSpec.done =
-      OracleProtocolSpec.oracle _ ctx.front.levels.payloadInterface OracleProtocolSpec.done
+  have auxSpec : (ctx.withInterval sampled j high).auxSendOStage.spec =
+      ctx.auxSendOStage.spec :=
     rfl
   have exponentSpec : (ctx.withInterval sampled j high).exponentOStage.spec =
       ctx.exponentOStage.spec := by
     show logicalArgumentProtocolSpec ctx.front.levels ctx.front.sources =
       logicalArgumentProtocolSpec ctx.front.levels ctx.front.sources
     rfl
-  simp only [bitzFrontOStage, OStage.seq, exponentSpec]
+  simp only [bitzFrontOStage, bitzFrontSentOStage, OStage.seq, exponentSpec]
   rw [append_const_eq auxSpec]
   exact append_const_eq prefixSpec _
 
@@ -107,7 +105,8 @@ theorem withInterval_script {i : SamplingInterval} {work : SamplerWork}
   dsimp only at sampled
   subst sampled
   have same := (endpoints_sampled front work low.symm high.symm).2
-  simp only [bitzFrontOStage, OStage.seq, bitzPrefixOStage, withInterval, withSource]
+  simp only [bitzFrontOStage, bitzFrontSentOStage, OStage.seq, bitzPrefixOStage, withInterval,
+    withSource]
   rw [same]
   exact HEq.rfl
 

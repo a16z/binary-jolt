@@ -5,8 +5,8 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.PrimeAbort
 /-!
 # The RV64IM integer front at the planner's prime source
 
-The certificate `Rv64imContext.bitzFrontOStage_cert` holds for every prime source that fits the
-exponent levels, and its errors are those of that source. This file specializes it to the source
+The certificate `Rv64imContext.bitzFrontSentOStage_cert` holds for every prime source that fits
+the exponent levels, and its errors are those of that source. This file specializes it to the source
 that Rust's planner chooses for an admitted plan
 (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:278-303`, `PrimeSource::choose_by`): the
 published fixed prime when $D < \lfloor \log_2 q_0 \rfloor$, and otherwise a uniform draw from
@@ -29,7 +29,7 @@ completeness error is at most $0.2555$.
 * `primeShare_published_full`: at a full-width class ($D = 128$) the prime's share is exactly
   `publishedPrimeShare`.
 * `publishedPrimeShare_lt_one`: that share is below one.
-* `Rv64imContext.bitzFrontOStage_cert_planned`: the front is certified at the planner's source.
+* `Rv64imContext.bitzFrontSentOStage_cert_planned`: the front is certified at the planner's source.
 * `Rv64imContext.prefixErrorBound_le_planned`: its prime share is at most `publishedPrimeShare`.
 * `Rv64imContext.bitzFrontOStage_cErrBound_le_planned`,
   `Rv64imContext.bitzFrontOStage_cErrBound_lt_one_planned`: its completeness error is at most
@@ -205,10 +205,16 @@ end PlannedSource
 
 /-- **The integer front is certified at the planner's source**, with no premise on the prime:
 the planner's fixed prime is above the residual bound (`PlannedSource.primePremise`). -/
+theorem bitzFrontSentOStage_cert_planned {hProth : ProthPrimesPrime}
+    {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount) :
+    ctx.bitzFrontSentOStage.Cert :=
+  ctx.bitzFrontSentOStage_cert planned.primePremise
+
+/-- `bitzFrontSentOStage_cert_planned` for `bitzFrontOStage`. -/
 theorem bitzFrontOStage_cert_planned {hProth : ProthPrimesPrime}
     {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount) :
     ctx.bitzFrontOStage.Cert :=
-  ctx.bitzFrontOStage_cert planned.primePremise
+  ctx.bitzFrontSentOStage_cert_planned planned
 
 /-- **The prefix's soundness error at the planner's source** is at most the published prime share
 $1/P + 2^{-128}$ (below one, `publishedPrimeShare_lt_one`) plus the draws of the PIOP over

@@ -68,6 +68,8 @@ def decoderPartIndex : DecoderPart → Fin 2
   | .quotient => 0
   | .gap => 1
 
+/-- The piece at the index of a part is that part: the quotient is piece `0`, the gap piece `1`.
+-/
 theorem decoderPart_index (part : DecoderPart) : decoderPart (decoderPartIndex part) = part := by
   cases part <;> rfl
 
