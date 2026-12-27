@@ -2410,8 +2410,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Memory/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ValueCert.lean) | `memory.value` is certified | hand-written |
 | [`Piop/Stages/Openings.lean`](BinaryJoltQed/Piop/Stages/Openings.lean) | The column opening `open.columns` | hand-written |
 | [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
+| [`Piop/Stages/Oracle/Scope.lean`](BinaryJoltQed/Piop/Stages/Oracle/Scope.lean) | The scope of a block of oracle stages | hand-written |
 | [`Piop/Stages/OracleStage.lean`](BinaryJoltQed/Piop/Stages/OracleStage.lean) | Stages that commit an oracle and may fail an honest run | hand-written |
-| [`Piop/Stages/OracleStageScope.lean`](BinaryJoltQed/Piop/Stages/OracleStageScope.lean) | The scope of a block of oracle stages | hand-written |
 | [`Piop/Stages/OracleStageSeq.lean`](BinaryJoltQed/Piop/Stages/OracleStageSeq.lean) | Oracle stages in sequence | hand-written |
 | [`Piop/Stages/Ports/Bounds.lean`](BinaryJoltQed/Piop/Stages/Ports/Bounds.lean) | What the bounds member of a straddle port says per record | hand-written |
 | [`Piop/Stages/Ports/Degrees.lean`](BinaryJoltQed/Piop/Stages/Ports/Degrees.lean) | The degree bounds of the straddle port relations | hand-written |
