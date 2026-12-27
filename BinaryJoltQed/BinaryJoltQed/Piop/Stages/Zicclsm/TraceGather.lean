@@ -190,7 +190,7 @@ def zicclsmGatherWord (s : OccupiedSlot adm.occupancy) (y : ZicclsmSlotsOut adm)
   ofCycles fun j => y.alpha *
     valueBindTraceWord adm view bitsOf adm.occupancy.load adm.occupancy.store s.1 d y.bitPoint j
 
-variable {adm} {a : ℕ} (p : ZicclsmFrontParams adm O a)
+variable {adm} (p : ZicclsmFrontParams adm O)
 
 /-- **The gather tables read from the value bind are the value bind's**: when the gather tables
 of `D` are `zicclsmGatherWeight` and `zicclsmGatherWord`, the cycle sum that the gather member of
@@ -220,7 +220,7 @@ theorem ZicclsmFrontParams.gatherTablesRead_of_eq
 /-- **The front parameters with the gather tables read from the value bind**: `D` keeps its
 record and address tables and takes `zicclsmGatherWeight` and `zicclsmGatherWord` as its gather
 tables. -/
-def ZicclsmFrontParams.withGathers : ZicclsmFrontParams adm O a :=
+def ZicclsmFrontParams.withGathers : ZicclsmFrontParams adm O :=
   { p with
     D := { p.D with
       gatherWeight := zicclsmGatherWeight adm view bitsOf

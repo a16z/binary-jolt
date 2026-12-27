@@ -95,7 +95,7 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
-variable {O : OracleBundle} (adm : ZicclsmAdmitted) {a : ℕ} (p : ZicclsmFrontParams adm O a)
+variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm O)
   (viewF : TableView adm.layout O) (bitsOfF : O.Data → adm.layout.BitTable)
   {admitted : Admitted} (view : TableView admitted O) (hL : adm.layout = admitted.layout)
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
