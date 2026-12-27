@@ -83,7 +83,9 @@ structure CommittedRecord where
   accesses : List PortAccess
 
 /-- **The increment of a committed record at RAM word `k`**: the XOR of the increments of its
-ports at `k`. -/
+ports at `k`.
+`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::increment_forms`
+(lines 122-135) -/
 def CommittedRecord.writeAt (record : CommittedRecord) (k : Nat) : Word :=
   record.accesses.foldl (fun sum access => sum ^^^ access.writeAt k) 0
 

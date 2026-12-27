@@ -122,7 +122,9 @@ structure PortMemoryHooks (O : OracleBundle) (a t : ℕ) where
 
 variable {O : OracleBundle} {a t : ℕ}
 
-/-- **The summed port write** `Σ_P WA_P[k, b, j]` to bit `b` of word `k` at cycle `j`. -/
+/-- **The summed port write** `Σ_P WA_P[k, b, j]` to bit `b` of word `k` at cycle `j`. The
+protected port writes enter the read check summed over the writers
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:79-82`). -/
 def PortMemoryHooks.portWrites (H : PortMemoryHooks O a t) (d : O.Data) (k : Fin (2 ^ a))
     (bit : Fin 64) (cycle : Fin (2 ^ t)) : F128 :=
   ∑ w, H.portWa w d k bit cycle

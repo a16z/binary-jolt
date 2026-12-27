@@ -371,7 +371,8 @@ input built from the tail input `x` and the outputs `y`, `z`, `b` of the memory 
 bit table `bits`: the claims that no stage of the tail leaves (`RouterCycleClaims`), the address
 claim and bytecode mirror claim of `memory.bytecode` (`BytecodePost`, `BytecodeMirrorPending`),
 `RamRa` at `(a_ram, r₄)` and the RAM mirror claim of `memory.read`, and `RamRa`, `Inc` at `r₅` of
-`memory.value`. -/
+`memory.value`. `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
+(lines 171-279) -/
 structure CycleClaimsOfMemory (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (b : BytecodeOutput admitted) (d : O.Data)
     (bits : BitTable admitted) : Prop where
