@@ -5,10 +5,10 @@ import BinaryJoltQed.Piop.Stages.BatchCert
 /-!
 # Certificates of the sparse comparison and sign-extension draws
 
-A failing record makes the comparison claim, as a function of the draws $\tau, \xi, \alpha, \beta$,
-a nonzero polynomial: multilinear in $\tau$ and $\xi$ and linear in $(\alpha, \beta)$, of total
-degree at most $m + 7$. A destination word that is not sign-extended makes the sign-extension
-claim a nonzero multilinear polynomial in $\tau, \xi$, of total degree at most $m + 6$. The
+A failing record makes the comparison claim, as a function of the draws `τ, ξ, α, β`,
+a nonzero polynomial: multilinear in `τ` and `ξ` and linear in `(α, β)`, of total
+degree at most `m + 7`. A destination word that is not sign-extended makes the sign-extension
+claim a nonzero multilinear polynomial in `τ, ξ`, of total degree at most `m + 6`. The
 Schwartz–Zippel lemma bounds the draws at which they vanish. These are Rust's losses
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs:400` and line 423). A block's draws are the
 records layer's draws of one block at offset zero, so both bounds are the records layer's tests
@@ -65,7 +65,7 @@ private theorem member_eq (d : O.Data) (c : block.Draws) :
 
 /-- **The comparison claim is the records layer's comparison test** of one block at offset zero:
 records that pass give the claim at every draw, and a failing record fixes a nonzero polynomial
-of total degree at most $m + 7$ that vanishes wherever the claim holds. -/
+of total degree at most `m + 7` that vanishes wherever the claim holds. -/
 theorem claim_test (d : O.Data) :
     Test (block.logCapacity + 7) (block.Passes d) (block.ClaimHolds d) :=
   (Integer.Records.DrawProof.comparison_test (n := block.logCapacity + 8) (start := 0)
@@ -76,9 +76,9 @@ end ComparisonBlock
 
 variable {O : OracleBundle} {In : Type}
 
-/-- **The comparison draw is certified** with error $(m + 7)/q$. From records that pass the
+/-- **The comparison draw is certified** with error `(m + 7)/|F|`. From records that pass the
 comparison, the claim holds at every draw. From a failing record it holds at a uniform draw with
-probability at most $(m + 7)/q$; false carried claims stay false. -/
+probability at most `(m + 7)/|F|`; false carried claims stay false. -/
 theorem comparisonDrawStage_cert (block : ComparisonBlock O) (Carry : In → O.Data → Prop) :
     (comparisonDrawStage block Carry).Cert := by
   refine drawStage_cert (fun _ d c pre => ?_) fun x d bad => ?_
@@ -102,7 +102,7 @@ private theorem claim_eq (d : O.Data) (c : block.Draws) :
   rw [claim, hτ, hξ]
 
 /-- **The sign-extension claim is the records layer's sign-extension test** of one block at
-offset zero, with total degree at most $m + 6$. -/
+offset zero, with total degree at most `m + 6`. -/
 theorem claim_test (d : O.Data) :
     Test (block.logCapacity + 6) (block.Extended d) (fun c => block.claim d c = 0) :=
   (Integer.Records.DrawProof.sign_test (n := block.logCapacity + 6) (start := 0)
@@ -111,9 +111,9 @@ theorem claim_test (d : O.Data) :
 
 end SignExtBlock
 
-/-- **The sign-extension draw is certified** with error $(m + 6)/q$. When every destination word
+/-- **The sign-extension draw is certified** with error `(m + 6)/|F|`. When every destination word
 is sign-extended, the zero claim on `RdOut` holds at every draw. Otherwise it holds at a uniform
-draw with probability at most $(m + 6)/q$; false carried claims stay false. -/
+draw with probability at most `(m + 6)/|F|`; false carried claims stay false. -/
 theorem signExtDrawStage_cert (block : SignExtBlock O) (Carry : In → O.Data → Prop) :
     (signExtDrawStage block Carry).Cert := by
   refine drawStage_cert (fun _ d c pre => ?_) fun x d bad => ?_
@@ -124,11 +124,14 @@ namespace ComparisonBlock
 
 variable (block : ComparisonBlock O)
 
+/-- **The comparison polynomial evaluates to the member's summand** at every point `x`. -/
 theorem eval_summandPoly (d : O.Data) (c : block.Draws)
     (x : Fin (12 + block.logCapacity) → F128) :
     eval x (block.summandPoly d c) = (block.member d c).summand x :=
   (Classical.choose_spec (block.summand_bounded d c)).2 x
 
+/-- **The comparison polynomial has the comparison degrees** in every variable `k`: 3, 2 and 5 in
+the bit, position and record variables (`comparisonDegree`). -/
 theorem degreeOf_summandPoly (d : O.Data) (c : block.Draws) (k : Fin (12 + block.logCapacity)) :
     (block.summandPoly d c).degreeOf k ≤ comparisonDegree block.logCapacity k :=
   (Classical.choose_spec (block.summand_bounded d c)).1 k
@@ -153,8 +156,8 @@ theorem comparisonMemberFacts : block.comparisonGroup.MemberFacts := by
       (block.xi c) (block.alpha c) (block.beta c) block.live r).trans
         (block.eval_summandPoly d c r).symm
 
-/-- **The prover sends 7 or 8 endpoint values**: $L, R, R_k, D_0, D_1, K, z$, and the divisor
-sign $s_B$ for a signed target.
+/-- **The prover sends 7 or 8 endpoint values**: `L, R, R_k, D_0, D_1, K, z`, and the divisor
+sign `s_B` for a signed target.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:53-60` (`EndpointValues`) -/
 theorem endpointCount_cases : block.endpointCount = 7 ∨ block.endpointCount = 8 := by
   unfold endpointCount

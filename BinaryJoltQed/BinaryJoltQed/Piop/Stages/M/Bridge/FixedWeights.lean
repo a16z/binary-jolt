@@ -86,7 +86,7 @@ namespace Rv64imContext
 
 variable {ctx : Rv64imContext} {view : BridgeView ctx.front.extended} {frontCount sparseCount : ℕ}
   {split : frontCount + sparseCount = view.registration.endpointCount}
-  {endpointsOf : ctx.FrontOut → Fin frontCount → F128}
+  {endpointsOf : ctx.FrontOutput → Fin frontCount → F128}
 
 /-- **The front endpoint premise makes the native claims depend only on the registered reads**:
 if the front's native claims at `y` hold on the record bits of `e`, and `e'` has the same
@@ -94,7 +94,7 @@ registered reads at the front's slots, then they hold on the record bits of `e'`
 claims are claims at points the front drew while the reads use the view's fixed weights, so the
 premise fails when the weights do not follow the transcript. -/
 theorem FrontEndpointsAgree.native_of_sameReads
-    (agree : ctx.FrontEndpointsAgree view split endpointsOf) {y : ctx.FrontOut}
+    (agree : ctx.FrontEndpointsAgree view split endpointsOf) {y : ctx.FrontOutput}
     {e e' : ctx.front.extended.Data}
     (hold : ∀ claim ∈ (ctx.front.claims y.2).normalized.native,
       claim.Holds (ctx.front.bits e.1))

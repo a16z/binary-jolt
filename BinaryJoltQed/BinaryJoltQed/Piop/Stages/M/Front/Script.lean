@@ -8,12 +8,12 @@ auxiliary commitment and the exponent checks (`M/Front/Cert.lean`). This file st
 verifier of each stage computes on a transcript, and that the three together are the live front
 of the integer development.
 
-* The prefix (`eval_bitzPrefix`) runs the prime choice and the PIOP over $\mathbb{F}_q$ on the
+* The prefix (`eval_bitzPrefix`) runs the prime choice and the PIOP over `𝔽_q` on the
   record bits of the committed data, returns their checks, keeps the carried claims beside the
-  pending query $(q, r, u)$, and leaves the data unchanged.
+  pending query `(q, r, u)`, and leaves the data unchanged.
 * The commitment (`eval_auxSend`) checks nothing, passes the claims on unchanged, and puts the
   committed payload beside the data.
-* The exponent checks (`eval_bitzExponent`) check that $q > 0$, then run the exponent forest and
+* The exponent checks (`eval_bitzExponent`) check that `q > 0`, then run the exponent forest and
   the leaf split on the record bits and the payload, and return the split beside the carried
   claims.
 
@@ -37,16 +37,16 @@ variable (ctx : Rv64imContext)
 
 /-- **The front's script is the live front of the integer development**,
 `IntegerStage.bitzFront` at the planner's prime source: the prime choice and the PIOP over
-$\mathbb{F}_q$, the auxiliary commitment, then the exponent checks.
+`𝔽_q`, the auxiliary commitment, then the exponent checks.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem bitzFrontSentOStage_script :
     ctx.bitzFrontSentOStage.script = ctx.front.bitzFront ctx.source :=
   rfl
 
 /-- **The verifier of the prime-field prefix.** On the trace data `d` and a transcript `tr`, the
-prefix runs the prime choice and the PIOP over $\mathbb{F}_q$ (`Integer.bitzFront`) on the record
+prefix runs the prime choice and the PIOP over `𝔽_q` (`Integer.bitzFront`) on the record
 bits of `d`, with their checks, and outputs the carried claims `x` beside the pending query
-$(q, r, u)$ that the PIOP returns. The committed data does not change.
+`(q, r, u)` that the PIOP returns. The committed data does not change.
 `crates/binary-jolt-verifier/src/bitz/front.rs:379`, `front.rs:437` -/
 theorem eval_bitzPrefix (x : ctx.front.Stage) (d : ctx.Bundle.Data)
     (tr : OracleTranscript ctx.bitzPrefixOStage.spec) :
@@ -64,7 +64,7 @@ theorem eval_auxSend (x : ctx.front.Stage × BitQuery ctx.front.plan.system)
   rfl
 
 /-- **The verifier of the exponent checks.** On the extended data `e` and a transcript `tr`, the
-verifier checks that the modulus $q$ of the pending query is positive, then runs the exponent
+verifier checks that the modulus `q` of the pending query is positive, then runs the exponent
 argument (`IntegerStage.bindRecordLeaves`: the terminal partials, the column point, the nonterminal
 roots, the slot point, the product layers, the leaf values, the combination coefficients and the
 source splits) on the record bits and the payload of `e`, and outputs the carried claims beside

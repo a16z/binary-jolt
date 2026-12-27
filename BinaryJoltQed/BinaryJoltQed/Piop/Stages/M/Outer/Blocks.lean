@@ -21,7 +21,8 @@ within a block, the comparison, the decoder and the sign extension that the opco
 * `Rv64imContext.blockRecords`: the records of a block, from the front's witness.
 * `Rv64imContext.blockDecoderSteps`: the decoder steps of a block.
 * `Rv64imContext.blockSteps`, `Rv64imContext.outerSteps`: the steps of the prologue.
-* `Rv64imContext.blockSparseDraws`, `Rv64imContext.sparseSteps`: the draws of the sparse prologue
+* `Rv64imContext.blockDecoderDraws`, `Rv64imContext.blockSparseDraws`,
+  `Rv64imContext.sparseSteps`: the draws of the sparse prologue
   as a list, without `γ`; `Rv64imContext.sparsePrologue` and `Rv64imContext.auxDraw` run them
   and then `γ`.
 * `Rv64imContext.outerStage`: the hosted `spartan.outer` on the data after the front, at the
@@ -81,10 +82,6 @@ theorem blockRecords_eq_sparse {shape : SparseShape} {k : ℕ} {block : Block}
   unfold SparseSources.records
   rw [h]
   rfl
-
-/-- The claims after the front: the carried claims and the leaf split. -/
-abbrev FrontOutput : Type :=
-  ctx.front.Stage × ctx.front.Split
 
 variable (inputOf : Block → ctx.front.Split → DecoderInput)
 

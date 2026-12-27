@@ -31,6 +31,7 @@ are not claims of this stage: they pass beside it in the block that runs it.
 
 * `HostedOuterInput`, `hostedOuterInputOf`, `HostedOuterOutput`: the stage's input and output.
 * `hostedOuterGroup`, `spartanOuterHostedBatch`: the hosted members and the merged batch.
+* `HostedOuterPre`, `HostedOuterPost`: the stage's input and output claims.
 * `spartanOuterHostedStage`, `spartanOuterHostedTranscript`: the stage and its transcript.
 
 ## Main statements
@@ -98,6 +99,8 @@ def hostedOuterGroup :
     (auxHostGroup levels (fun i : HostedOuterInput steps levels => claims i.claims) payloadOf
       HostedOuterInput.auxDraws)).toGroup).comap fun i => (i, i)
 
+/-- **The hosted members of `spartan.outer` satisfy the member facts and defer nothing**: the
+sparse group and the auxiliary member do, and so does their tail-aligned extension. -/
 theorem hostedOuterGroup_facts : (hostedOuterGroup steps levels claims payloadOf).MemberFacts ∧
     (hostedOuterGroup steps levels claims payloadOf).deferred = none := by
   obtain ⟨facts, none⟩ := sparseGroup_facts steps
@@ -141,9 +144,19 @@ def HostedOuterPost (y : HostedOuterOutput steps levels admitted) (d : O.Data) :
     SparseEndpoints steps y.sparseEndpoints d ∧
     ∀ m, y.auxEndpoint.partials m = auxPartial levels (payloadOf d) y.auxEndpoint.point
 
-/-- **The hosted `spartan.outer` of RV64IM.** The verifier draws `τ ∈ F^{6+t}`, then runs the
-batch of the native member with the hosted members, and outputs the native claims, the sparse
-endpoints and the auxiliary point and partials.
+/-- **The hosted `spartan.outer` of RV64IM, after its draws.** The verifier draws `τ ∈ F^{6+t}`
+and then one batching coefficient `β_m` per member. The members are the native claim
+`∑_{i,j} eq(τ, (i, j)) (A B′ + C″)[i, j] = 0` and the hosted members: the comparison and decoder
+members of the blocks at the sparse draws, then the auxiliary member at `γ`. The prover sends
+the round polynomials `gᵢ` of the batched Sum-check over `N = max (6 + t) n_h` rounds, then at the
+batch point the native values `az, bz, cz` and the members' endpoint values. The verifier checks
+`gᵢ(0) + gᵢ(1)` against each round's target and the terminal check
+(`eval_spartanOuterHosted`).
+
+The input claim (`HostedOuterPre`) is the vanishing of the lane residual, the hosted members'
+input claims at the sparse draws and the combined auxiliary claim at `γ`; the output claim
+(`HostedOuterPost`) is that the native values are those of `A, B′, C″` at `(ρ₁, r₁)` and the
+sparse endpoint values and auxiliary partials are the honest ones at their points.
 `crates/binary-jolt-verifier/src/verifier/outer.rs:126-136`,
 `crates/binary-jolt-verifier/src/verifier/outer.rs:222-241` -/
 def spartanOuterHostedStage :

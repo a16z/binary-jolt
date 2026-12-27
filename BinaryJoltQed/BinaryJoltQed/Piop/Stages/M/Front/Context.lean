@@ -8,8 +8,8 @@ On RV64IM with a reserved M table the verifier runs the integer front right afte
 trace commitment and before `spartan.outer`
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149`, which calls
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_prepared_stream`). The front proves the
-integer equations of the M records modulo a prime $q$, reduces them to one query on the logical
-record bits, and checks that query over $\mathbb{F}_{2^{128}}$ through the exponent forest.
+integer equations of the M records modulo a prime `q`, reduces them to one query on the logical
+record bits, and checks that query over `𝔽_{2^128}` through the exponent forest.
 
 `Rv64imContext` collects what the front needs from admission: the configured layout and its
 schedule (`Integer.IntegerStage`), the prime source the planner selects, and the fact that the
@@ -24,6 +24,8 @@ sheet and not only on sheet 0.
 * `Rv64imContext.PrimePremise`: a fixed prime is at least `2 ^ logBound`.
 * `committedColumn`: column `c` of sheet `s` among the committed columns.
 * `ConfiguredTableAgrees`: the committed cells are the bits of the front's witness.
+* `Rv64imContext.Bundle`, `Rv64imContext.View`: the committed oracles at the start of the front,
+  and a committed table of the front's trace length read from them.
 
 ## Implementation notes
 
@@ -38,16 +40,16 @@ certificate to that source, beside the generic statement.
 
 * **Soundness at the published interval.** A context whose source is the one Rust chooses for an
   admitted plan (`Rv64imContext.PlannedSource`: the fixed prime when
-  $D < \lfloor \log_2 q_0 \rfloor$, otherwise `Integer.publishedInterval` of the plan's choice)
-  needs no `PrimePremise`, and its prime share is at most $1/P + 2^{-128}$, with $P$ the published
+  `D < ⌊log₂ q₀⌋`, otherwise `Integer.publishedInterval` of the plan's choice)
+  needs no `PrimePremise`, and its prime share is at most `1/P + 2^(-128)`, with `P` the published
   floor (`prime_count_floor`, `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:297-303`). At a
-  full-width class ($D = 128$) the share equals $1/P + 2^{-128}$, which is below one. The generic
-  bound at `Composition.idealInterval`, which stores only $P = 1$, is at least $1 + 2^{-128}$ and
+  full-width class (`D = 128`) the share equals `1/P + 2^(-128)`, which is below one. The generic
+  bound at `Composition.idealInterval`, which stores only `P = 1`, is at least `1 + 2^(-128)` and
   says nothing; the sampler reads only the interval's endpoints, so both intervals give the same
   script, but a context must carry the published interval to get the useful bound.
 * **Completeness for an affordable plan.** If a sampled plan's reservation leaves room for one
   sampler attempt (`PlannedSource.Affordable`, that is `Integer.AllowanceCovers`), the
-  completeness error is at most $0.2555$ (`Integer.primeSchedule_abort_le_at`). Without it a meter
+  completeness error is at most `0.2555` (`Integer.primeSchedule_abort_le_at`). Without it a meter
   with no allowance aborts with probability one. Rust does not check this condition; it is proved
   above this layer for selected plans over admitted capacities
   (`Integer.admittedSelectedPlanAllowanceCovers`), which a stage module cannot import.
@@ -90,8 +92,8 @@ variable (ctx : Rv64imContext)
 
 /-- **The fixed-prime branch is sound only above the residual bound.** A fixed Proth prime must be
 at least `2 ^ logBound`, the bound on every residual of the integer equations over Boolean
-records, so that a nonzero residual stays nonzero modulo $q$. Without it the prefix is not sound:
-a residual equal to $q$ vanishes modulo $q$. A sampled prime needs nothing here; its error is
+records, so that a nonzero residual stays nonzero modulo `q`. Without it the prefix is not sound:
+a residual equal to `q` vanishes modulo `q`. A sampled prime needs nothing here; its error is
 charged at the prime draw. The planner picks a fixed prime only when the bound is below
 `127 - r_max` (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource`). -/
 def PrimePremise : Prop :=

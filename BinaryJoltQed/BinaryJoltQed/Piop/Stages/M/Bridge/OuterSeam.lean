@@ -29,7 +29,10 @@ that holds before the stage holds after it and a false one stays false.
 ## Main definitions
 
 * `Batch.carry`: a batch read through a map of its input claims that also outputs them.
-* `laneOuterBeside`: `spartan.outer` over a lane witness beside carried claims.
+* `laneOuterDrawBeside`, `laneOuterBatchBeside`, `laneOuterBeside`: the draw of `τ`, the outer
+  batch, and `spartan.outer` over a lane witness, each beside carried claims.
+* `M.BridgeCarry`, `M.bridgeInput`: the endpoint claims that pass beside `spartan.outer`, and the
+  input claims of registration.
 * `M.outerThenBridge`: `spartan.outer` over the RV64IM routed witness, then the bridge.
 
 ## Main statements
@@ -96,6 +99,9 @@ def laneOuterDrawBeside : Stage O K (WithValue K (Fin (6 + t) → F128)) :=
     (fun y d => LaneSumcheckClaim y.value (laneOf d) ∧ Carry y.claims d)
     (((6 + t : ℕ) : ℝ≥0∞) / Fintype.card F128)
 
+/-- **The draw of `τ` beside carried claims is certified**: a vanishing lane residual gives a zero
+Sum-check claim at every `τ`, a nonzero one sums to zero at a uniform `τ` with probability at most
+`(6 + t) / |F|`, and a false `Carry` stays false. -/
 theorem laneOuterDrawBeside_cert : (laneOuterDrawBeside t laneOf Carry).Cert := by
   refine drawStage_cert (fun x d τ h => ⟨?_, h.2⟩) fun x d bad => ?_
   · change twoPartValue _ _ _ = 0

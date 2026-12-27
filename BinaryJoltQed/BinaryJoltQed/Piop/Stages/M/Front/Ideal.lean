@@ -5,8 +5,8 @@ import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Endpoints
 # The integer front at the ideal interval runs the published one
 
 The composition states the planner's sampled source over `Composition.idealInterval`, which
-stores the prime-count floor $P = 1$. With that floor the front's prime share is at least
-$1 + 2^{-128}$, so its soundness error says nothing. Rust prices the draw with the published
+stores the prime-count floor `P = 1`. With that floor the front's prime share is at least
+`1 + 2^(-128)`, so its soundness error says nothing. Rust prices the draw with the published
 floor of `Integer.publishedInterval`
 (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:297-303`), and both intervals have the same
 endpoints. Rust's sampler reads only the endpoints
@@ -50,7 +50,7 @@ def withSource (source : PrimeSource) (fits : ctx.front.levels.AdmitsSource sour
   fits := fits
 
 /-- **The same front with the sampled interval replaced** by an interval `j` that ends at the same
-$H$, so that it fits the exponent levels as well. The work meter stays. -/
+`H`, so that it fits the exponent levels as well. The work meter stays. -/
 def withInterval {i : SamplingInterval} {work : SamplerWork}
     (sampled : ctx.source = .sampled i work) (j : SamplingInterval) (high : i.high = j.high) :
     Rv64imContext :=
@@ -146,7 +146,7 @@ def published (hCount : PublishedPrimeCountBound) {rank : Fin 12} {choice : Fin 
 
 /-- **The front at the ideal interval runs the front at the published one**: the two contexts
 have the same messages and challenges, the same verifier and honest prover, and the same
-completeness error. The published context carries the useful soundness price, $1/P + 2^{-128}$
+completeness error. The published context carries the useful soundness price, `1/P + 2^(-128)`
 for the prime (`Rv64imContext.prefixErrorBound_le_planned`). -/
 theorem published_bitzFrontOStage (hCount : PublishedPrimeCountBound) {rank : Fin 12}
     {choice : Fin 5} {work : SamplerWork}

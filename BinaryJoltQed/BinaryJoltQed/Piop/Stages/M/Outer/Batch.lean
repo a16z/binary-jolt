@@ -96,6 +96,8 @@ def HostedGroup.comap (G : HostedGroup O In Out) (f : In' → In) : HostedGroup 
   Pre x := G.Pre (f x)
   Post := G.Post
 
+/-- **A hosted group read through a map keeps its member facts**: every fact holds at the input
+`f x` because it held at every input. -/
 theorem HostedGroup.MemberFacts.comap {G : HostedGroup O In Out} (h : G.MemberFacts)
     (f : In' → In) : (G.comap f).MemberFacts where
   degree_le x := h.degree_le (f x)
@@ -125,6 +127,7 @@ def Batch.comap (B : Batch O In Out) (f : In' → In) : Batch O In' Out where
   Pre x := B.Pre (f x)
   Post := B.Post
 
+/-- **A batch read through a map keeps its member facts**, input by input. -/
 theorem Batch.MemberFacts.comap {B : Batch O In Out} (h : B.MemberFacts) (f : In' → In) :
     (B.comap f).MemberFacts where
   degree_le x := h.degree_le (f x)
@@ -153,6 +156,8 @@ def HostedGroup.empty : HostedGroup O In Unit where
   Pre _ _ := True
   Post _ _ := True
 
+/-- **The group with no member satisfies the member facts**: there is no member to check, and its
+input and output claims are `True`. -/
 theorem HostedGroup.empty_memberFacts : (HostedGroup.empty (O := O) (In := In)).MemberFacts where
   degree_le _ _ m := m.elim
   claim_of_pre _ _ _ m := m.elim
@@ -179,6 +184,8 @@ def HostedGroup.keepInput (G : HostedGroup O In Out) : HostedGroup O In (In × O
   Pre := G.Pre
   Post y := G.Post y.2
 
+/-- **A group that passes its input to its output keeps its member facts**: the members, their
+claims and their degrees are those of the group. -/
 theorem HostedGroup.MemberFacts.keepInput {G : HostedGroup O In Out} (h : G.MemberFacts) :
     G.keepInput.MemberFacts where
   degree_le := h.degree_le
@@ -248,6 +255,8 @@ def prologueGroup : HostedGroup O (PrologueState steps)
     (PrologueState steps × JoinOut n fun i => (steps i).Out) :=
   (HostedGroup.join n fun i => (steps i).group.comap fun s => (s.1, s.2 i)).keepInput
 
+/-- **The hosted groups of the prologue satisfy the member facts and defer nothing**: each step's
+group does, read at its own challenge, and a join of such groups does. -/
 theorem prologueGroup_memberFacts :
     (prologueGroup steps).MemberFacts ∧ (prologueGroup steps).deferred = none :=
   let h := HostedGroup.join_memberFacts n

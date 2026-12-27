@@ -165,6 +165,8 @@ theorem sparseFrom_post : ∀ (steps : List (SparseDraw O X)) {S : Type} (f : S 
   | [], _, _, _, _, _ => Iff.rfl
   | _ :: _, _, _, _, _, _ => Iff.rfl
 
+/-- **The sparse draws in sequence are certified**: each draw is certified, and the claim after
+one draw, beside the claims before the later draws, is the input claim of the rest. -/
 theorem sparseFrom_cert : ∀ (steps : List (SparseDraw O X)) {S : Type} (f : S → X)
     (Carry : S → O.Data → Prop), (sparseFrom steps f Carry).Cert
   | [], _, _, Carry => (passStage_cert Carry).mapOut (fun _ _ => ⟨And.right, fun h => ⟨trivial, h⟩⟩)
@@ -177,6 +179,7 @@ theorem sparseFrom_cert : ∀ (steps : List (SparseDraw O X)) {S : Type} (f : S 
         f y.claims) (fun y d => t.After (f y.claims) y.value d ∧ Carry y.claims d) z d).trans
         ⟨fun ⟨a, b, c⟩ => ⟨⟨b, a⟩, c⟩, fun ⟨⟨b, a⟩, c⟩ => ⟨a, b, c⟩⟩
 
+/-- **The error of the sparse draws in sequence** is the sum of the draws' errors. -/
 theorem sparseFrom_errBound : ∀ (steps : List (SparseDraw O X)) {S : Type} (f : S → X)
     (Carry : S → O.Data → Prop), (sparseFrom steps f Carry).errBound = (steps.map (·.loss)).sum
   | [], _, _, _ => rfl
@@ -184,6 +187,8 @@ theorem sparseFrom_errBound : ∀ (steps : List (SparseDraw O X)) {S : Type} (f 
     rw [List.map_cons, List.sum_cons, ← sparseFrom_errBound ts]
     rfl
 
+/-- **The verifier of the sparse draws**: on the draws `c` it checks nothing, outputs the claims
+`s` beside `c`, and keeps the committed data. -/
 theorem eval_sparseFrom : ∀ (steps : List (SparseDraw O X)) {S : Type} (f : S → X)
     (Carry : S → O.Data → Prop) (s : S) (d : O.Data) (c : SparseDraws steps),
     ((sparseFrom steps f Carry).script s).eval d (sparseFromTranscript steps f Carry c) =
