@@ -2330,10 +2330,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Layout.lean`](BinaryJoltQed/Piop/Stages/Layout.lean) | The layout numbers of the trace stages | hand-written |
 | [`Piop/Stages/M/Bridge/ClaimEndpoints.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/ClaimEndpoints.lean) | Registered endpoint claims from the front and the hosted `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage.lean) | The M checks after `router.cycles` | hand-written |
-| [`Piop/Stages/M/Bridge/Coverage/Absent.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Absent.lean) | The checks after `router.cycles` with no M coverage | hand-written |
+| [`Piop/Stages/M/Bridge/Coverage/Absent.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Absent.lean) | The checks after `router.cycles` without kept M coverage | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Bridge.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Bridge.lean) | The M checks after `router.cycles` on the bridge | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Concrete.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Concrete.lean) | The RV64IM cycle gather pushes the registered gather weights | hand-written |
-| [`Piop/Stages/M/Bridge/Coverage/Empty.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Empty.lean) | The M checks after `router.cycles` for an unreserved M table | hand-written |
+| [`Piop/Stages/M/Bridge/Coverage/Empty.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Empty.lean) | The M checks after `router.cycles` for a kept coverage with no pointer | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Record.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Record.lean) | From the M checks after `router.cycles` to the M record reduction | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/RecordPointer.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/RecordPointer.lean) | The pointer tensor claims of the M record reduction | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Reserved.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Reserved.lean) | A reserved M table with no live record | hand-written |
