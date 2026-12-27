@@ -25,34 +25,54 @@ protocol
   output u, oracles o
 ```
 
+## The data passed between lines
+
+Each line names the earlier output it reads, through a named builder: `unreservedSlotsInputOf`
+builds the input of `router.slots`, `s.cyclesInput` that of `router.cycles`, and
+`unreservedTailInputOf mirror c` that of the tail. Here `x` is the slot point and "the cells"
+are the eighteen RV64I cells that `router.cycles` sends.
+
+| line                       | reads from earlier outputs                                    |
+|----------------------------|---------------------------------------------------------------|
+| `spartan.outer`            | nothing                                                       |
+| `router.slots`             | `v`: ρ₁, r₁, az, bz, cz                                       |
+| `router.cycles`, coverage  | `s`: r₁, x, the five folds f_ρ                                |
+| the tail                   | `c`: x, r₃, the cells                                         |
+
+## The verifier's checks
+
 The verifier's checks are those of the stages in this order (`M.eval_unreservedChain`). Each line
 sends, draws and checks what the line of the same name of plain RV64I does (`Rv64i/Cert.lean`),
-on the configured rows `native.pub` in place of the admitted RV64I rows:
+on the configured rows `native.pub` in place of the admitted RV64I rows. Each stage first makes
+the round checks of its decoded rounds, which pass on every transcript, then:
 
 * `spartan.outer` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`): the
-  verifier draws `τ ∈ F^{6+t}` and `β`, runs `6 + t` rounds of degree three to `(ρ₁, r₁)`,
-  receives `az`, `bz`, `cz` and checks them against `β · eq(τ, (ρ₁, r₁)) · (az · bz + cz)`. The
-  lane relation reads the RV64IM routes (`rv64imRouteTensors`).
+  verifier draws `τ ∈ F^{6+t}` and `β`, runs `6 + t` rounds of degree three to `(ρ₁, r₁)` and the
+  value `v'`, receives `az`, `bz`, `cz` and checks `v' = β · eq(τ, (ρ₁, r₁)) · (az · bz + cz)`
+  (`eval_spartanOuter`). The lane relation reads the RV64IM routes (`rv64imRouteTensors`).
 * `router.slots` (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`): the
   shape has no gather, so the verifier runs the ordinary batch: it draws the router coefficients
-  and `β`, runs 17 rounds of degree two to the slot point `x` and receives the five folds. The
-  batch carries the claims `EntryPc`, `OutputsAgree`, `ProtectedStoresKeep` and the one-hot claim
-  of the position chunks to `x` (`M/Unreserved/Sides.lean`).
+  and `β`, runs 17 rounds of degree two to the slot point `x`, receives the five folds `f_ρ` and
+  checks `v' = β ∑_ρ W_ρ(x) · f_ρ` (`Batch.eval_stage`). The batch carries the claims `EntryPc`,
+  `OutputsAgree`, `ProtectedStoresKeep` and the one-hot claim of the position chunks to `x`
+  (`M/Unreserved/Sides.lean`).
 * `router.cycles` and the check after it
   (`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`): the verifier draws `β_ρ`, runs
-  `t` rounds of degree five to the cycle point `r₃` and receives the eighteen RV64I cells, with
-  no `Advice` cell and no gather. Its side families carry the one-hot claim, the absence of
-  `ADVICE` rows, the protected-write claim and the position mirror claim to `r₃`
-  (`M/Unreserved/Middle.lean`). The advice coverage check then runs with $\mathrm{count}_M = 0$:
-  it reads nothing and draws nothing.
+  `t` rounds of degree five to the cycle point `r₃`, receives the cells `v`, with no `Advice`
+  cell and no gather, and checks `v' = eq(r₁, r₃) · ∑_ρ β_ρ Source_ρ(v) ∏_ℓ v(Select_{ρ,ℓ})`
+  (`Batch.eval_stage`). Its side families carry the one-hot claim of the tested address chunks,
+  the absence of `ADVICE` rows, the protected-write claim and the position mirror claim to `r₃`
+  (`M/Unreserved/Middle.lean`). The advice coverage check then checks
+  $0 + \mathrm{advice} = 0$ with $\mathrm{count}_M = 0$ and $\mathrm{advice} = 0$
+  (`eval_checkStage`): it reads nothing, draws nothing and passes on every transcript.
 * the tail (`M/Unreserved/Tail.lean`): `memory.read`, `memory.value`, the configured
   `memory.bytecode` with a zero `Advice` claim, `reduce.cycles` and `open.columns`, at the tail
-  input `M.unreservedTailInputOf mirror c` built from the cells of `router.cycles`.
+  input `w = M.unreservedTailInputOf mirror c`, with the checks listed in that file.
 
 The file also proves the two seams between the stages before the tail: the values that
 `spartan.outer` claims are those that `router.slots` reads, and the folds that `router.slots`
 sends are those that `router.cycles` reads. The seam into the tail is
-`M.UnreservedCyclesFeedTail` (`ChainCert.lean`).
+`M.unreservedCyclesFeedTail_iff` (`Seam.lean`).
 
 ## Main definitions
 
@@ -212,10 +232,15 @@ def unreservedChainTranscript
       Generic.Transcript.append _ (fun _ => _) trCycles <|
         Generic.Transcript.append _ (fun _ => _) trTail ⟨⟩
 
-/-- **The verifier's checks with no M record**, in transcript order: those of `spartan.outer`,
-of `router.slots` on the input built from its output, of `router.cycles` and the advice coverage
-check on the input built from that, and of the tail on the input built from the output of
-`router.cycles`. The block outputs nothing and keeps the committed data. -/
+/-- **The verifier's checks with no M record as the stages' check lists**, one `run` line at a
+time in transcript order, each stage on the input built from the earlier output: the round checks
+and the terminal check of `spartan.outer` (`v' = β · eq(τ, (ρ₁, r₁)) · (az · bz + cz)`), of
+`router.slots` (`v' = β ∑_ρ W_ρ(x) · f_ρ`) and of `router.cycles`
+(`v' = eq(r₁, r₃) · ∑_ρ β_ρ Source_ρ(v) ∏_ℓ v(Select_{ρ,ℓ})`), then the advice coverage check
+`0 + 0 = 0`; then, at the tail input `w`, the checks of `memory.read`, `memory.value`, the
+configured `memory.bytecode` (after its halt check), `reduce.cycles` and `open.columns`. The
+block outputs nothing and keeps the committed data. Each stage's list is written out by the
+lemma that the module docstring cites for it. -/
 theorem eval_unreservedChain (x : SpartanOuterInput) (d : O.Data)
     (trOuter : OracleTranscript
       (spartanOuterStage admitted bitsOf native.pub (rv64imRouteTensors ctx)).spec)
@@ -233,8 +258,9 @@ theorem eval_unreservedChain (x : SpartanOuterInput) (d : O.Data)
         (unreservedSlotsInputOf admitted outer.2.1)).eval d trSlots
       let cycles := ((unreservedPostCycles admitted native bitsOf).script
         slots.2.1.cyclesInput).eval d trCycles
+      let w := unreservedTailInputOf (view := view) mirror cycles.2.1
       let tail := ((unreservedTailStage native view (plainRv64iShape mirror) bitsOf
-        oracle).script (unreservedTailInputOf mirror cycles.2.1)).eval d trTail
+        oracle).script w).eval d trTail
       (outer.1 ++ (slots.1 ++ (cycles.1 ++ tail.1)), (), d) := by
   rw [unreservedChain_eq_bind, unreservedChainTranscript,
     eval_stage_bind (spartanOuterStage_cert admitted bitsOf native.pub (rv64imRouteTensors ctx)),
