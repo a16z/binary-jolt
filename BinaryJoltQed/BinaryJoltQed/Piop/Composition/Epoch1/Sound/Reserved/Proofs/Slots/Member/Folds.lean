@@ -28,10 +28,8 @@ open private IntegerHost.routers IntegerHost.factors from
 open BinaryJoltQed.Piop.Composition (cycleProduct_boolean_sum configured_selector_product)
 open private Native.trace_fits Native.ram_fits from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeJoin
-open private CrossingRegistration.virtual_projection from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
-open private CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (virtual_output_projection)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (carry_checked_batch)
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
@@ -170,7 +168,7 @@ theorem checked_output
     subst data
     let gs := CoveredCycles.gathers front pointer route cov xs
     have folds := reported_folds p gs linked d trace native
-    have slot := (CrossingRegistration.virtual_projection gs
+    have slot := (virtual_output_projection gs
       (CoveredCycles.registration front pointer route cov xs).1 pack v).1
     change (Join.slotOutput (domain := ⟨b.logT⟩) (exit := (families p.frame).exitShape)
       gs (linked.statement : h.Statement), d) ∈ Router.Slots.outputLanguage
@@ -185,7 +183,7 @@ theorem checked_output
       split (fits front pointer route cov xs) fields).mp
         (joint (CoveredCycles.joined_size front fit pointer route cov xs).1)
   have cert := MemberCycle.joined_checked src stmt d loss terminal state project
-  exact (CrossingRegistration.carry_checked cert ports).weaken
+  exact (carry_checked_batch cert ports).weaken
     (fun valid => valid.1 rfl rfl valid.2) (fun _ _ valid => valid)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.MemberFolds

@@ -35,7 +35,7 @@ open Protocol.Tables (OneHot ofBool)
 open Bytecode (Configuration BytecodeRow BaseWords SourceParts stores straddles)
 open Rv64i (Word Instr Program store_access_width)
 open Spec.Epoch1 (PlacedHeader familyKind)
-open private reader_mem from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (readerFamily_mem)
 open private Native.digits_bound from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Native
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
@@ -204,7 +204,7 @@ theorem portReadsDisjoint_of_keys (plan : Native o p)
   rw [readTable_toPortPlan (readPlan g), mul_assoc, hooks_virtualRead]
   let f := readerFamily g accessor
   let t := (plan.tables d f).table
-  have mem : f ∈ occupiedFamilies g := reader_mem g accessor
+  have mem : f ∈ occupiedFamilies g := readerFamily_mem g accessor
   have lines : plan.program.configuration.ZicclsmLines := by
     refine ⟨?_, Router.Slots.Routing.no_expansion _ plan.scope⟩
     rw [plan.configuration]

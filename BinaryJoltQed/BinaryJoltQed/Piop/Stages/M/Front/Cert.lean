@@ -46,12 +46,6 @@ forward to the exponent checks; soundness asks nothing of the payload.
 * `Rv64imContext.integerFront_errBound`, `Rv64imContext.integerFront_cErrBound`:
   its soundness error is that of the prefix and of the exponent checks, and its completeness error
   is the probability that the prime sampler aborts.
-
-## Implementation notes
-
-`bitzFrontOStage`, `bitzFrontOStage_errBound` and `bitzFrontOStage_cErrBound` are `integerFront`
-and two of its theorems under the names that the composed RV64IM chain still uses; they go once
-the chain uses the new names.
 -/
 
 noncomputable section
@@ -196,21 +190,6 @@ theorem integerFront_cErrBound :
     ctx.integerFront.cErrBound = primeAbortProbability ctx.source := by
   change primeAbortProbability ctx.source + (0 + 0) = _
   rw [add_zero, add_zero]
-
-/-- The integer front `integerFront` under the name that the composed RV64IM chain still uses. -/
-abbrev bitzFrontOStage :
-    OStage ctx.Bundle ctx.front.extended ctx.front.Stage (ctx.front.Stage × ctx.front.Split) :=
-  ctx.integerFront
-
-/-- `integerFront_errBound` under the name that the composed RV64IM chain still uses. -/
-theorem bitzFrontOStage_errBound :
-    ctx.bitzFrontOStage.errBound = ctx.prefixErrorBound + ctx.exponentErrorBound :=
-  ctx.integerFront_errBound
-
-/-- `integerFront_cErrBound` under the name that the composed RV64IM chain still uses. -/
-theorem bitzFrontOStage_cErrBound :
-    ctx.bitzFrontOStage.cErrBound = primeAbortProbability ctx.source :=
-  ctx.integerFront_cErrBound
 
 end Rv64imContext
 

@@ -60,8 +60,7 @@ end BadCycle
 
 namespace CrossingRegistration
 
-open private cycleMoves memoryMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeCycleMoves nativeMemoryMoves)
 
 /-- For invalid committed cycle indicators use the failure tree in place of
 the ordinary cycle tree. The row list starts at memory read. Only the price
@@ -78,9 +77,9 @@ theorem bad_cycle_staged_original
         BytecodeFinish.combinedErrors plan.source) :
     let access := Original.access f a
     let rest := withoutInteger plan.source plan.absent access
-    let suffix := memoryMoves (oracles := Original.oracles f a ht) plan.program
+    let suffix := nativeMemoryMoves (oracles := Original.oracles f a ht) plan.program
       (Original.placement f a ht hr hw)
-    let tail := (cycleMoves a.logT (families f)).followedBy suffix
+    let tail := (nativeCycleMoves a.logT (families f)).followedBy suffix
     let prices := native_staged_prices plan rows plan rfl access
     letI : Choreo.HasUniformChallenges tail.spec := ⟨tail.uniform⟩
     Checked ((plan.source.staged stmt rest).run tail.spec (prices.2.1 stmt)) d False

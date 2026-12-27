@@ -96,7 +96,8 @@ theorem completeAt_unreservedTail (agrees : TableAgrees view bitsOf) {x : TailIn
     CompleteAt (unreservedTail native view shape bitsOf oracle x) d fun _ e => e = d ∧ True := by
   rw [unreservedTail_eq_bind]
   refine (memoryReadStage_cert admitted bitsOf native.pub).bindCompleteKeeps
-    (memoryReadStage_keeps_rows native.pub bitsOf) pre.read fun y post₁ keep₁ => ?_
+    (memoryReadStage_keeps_rows native.pub bitsOf) ⟨pre.read, pre.ramMirror⟩
+    fun y post₁ keep₁ => ?_
   obtain ⟨value, ⟨rs1, rs2, rd, ramRa⟩, ramPending⟩ :=
     (memoryReadStage_post_iff_rows native.pub bitsOf y d).mp post₁
   refine (memoryValueStage_cert admitted bitsOf native.pub).bindCompleteKeeps
@@ -158,7 +159,8 @@ theorem soundAt_unreservedTail (agrees : TableAgrees view bitsOf) (x : TailInput
   refine (memoryReadStage_cert admitted bitsOf native.pub).bindScopeKeeps
     (memoryReadStage_keeps_rows native.pub bitsOf)
     (frame := UnreservedClaimsPastRead native bitsOf x d)
-    (fun ⟨read, rest⟩ => ⟨read, rest.bytecode, rest.bytecodeMirror, rest.halts, rest.cycles⟩)
+    (fun ⟨⟨read, ramMirror⟩, rest⟩ =>
+      ⟨read, ramMirror, rest.bytecode, rest.bytecodeMirror, rest.halts, rest.cycles⟩)
     fun y keep₁ => ?_
   refine (memoryValueStage_cert admitted bitsOf native.pub).bindScopeKeeps
     (memoryValueStage_keeps_rows native.pub bitsOf)

@@ -128,8 +128,8 @@ section Exit
 open Router.Cycles
 open Router.Slots.Virtual
 open VirtualOperands (ExitShape routedSum)
-open private CrossingRegistration.lane_eval CrossingRegistration.parts_sum from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (bitPolynomial_lane_eval crossing_parts_sum)
 open private CrossingRegistration.paired from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RegisteredCharges
 open private CrossingRegistration.field_at from
@@ -153,8 +153,8 @@ private theorem idle_pair {B : OracleBundle} (logT : ℕ) (data : B.Data)
   have fits : c.table.live ≤ 2 ^ c.table.logRecords := c.valid.1.trans c.valid.2
   rw [pair]
   unfold poly
-  rewrite [CrossingRegistration.lane_eval _ _ _ _ _ fits,
-    CrossingRegistration.lane_eval _ _ _ _ _ fits, idle]
+  rewrite [bitPolynomial_lane_eval _ _ _ _ _ fits,
+    bitPolynomial_lane_eval _ _ _ _ _ fits, idle]
   simp
 
 include y in
@@ -164,7 +164,7 @@ private theorem idle_sum (idle : ∀ f, (p.frame.census f).live = 0)
   have pairs : plan.host.registered.gathers = plan.host.registered.crossings.flatMap
       (fun c => [c.gather, c.ram]) :=
     CrossingRegistration.paired a.logT plan.load plan.store plan.loadKind plan.storeKind
-  rw [pairs, CrossingRegistration.parts_sum, ← (plan.host.crossingInputs_order y.after).1,
+  rw [pairs, crossing_parts_sum, ← (plan.host.crossingInputs_order y.after).1,
     List.map_map]
   refine List.sum_eq_zero fun z hz => ?_
   obtain ⟨c, mem, rfl⟩ := List.mem_map.mp hz

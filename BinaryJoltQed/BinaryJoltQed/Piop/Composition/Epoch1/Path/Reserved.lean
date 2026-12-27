@@ -517,12 +517,10 @@ private theorem suffix_fit (i : Instance s) (a : Auxiliary) (w : RecordWindows)
     ((MemoryBudget.prepend_memory i a tail.uniform value.uniform memory.uniform _).1 paidTail)
 
 open Integer.Bridge Router.Cycles
-open private configured_prices cycleRows_append from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1 (configured_cycle_prices cycleRows_append)
 open private IntegerHost.joinedCore from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.EnclosingInteger
-open private CrossingRegistration.postMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cyclePostMoves)
 
 private theorem cycles_draws (i : Instance s) (a : Auxiliary) (w : RecordWindows)
     (present : (replay i a).reserved = some (bridgeOf w)) :
@@ -544,7 +542,7 @@ private theorem cycles_draws (i : Instance s) (a : Auxiliary) (w : RecordWindows
         (5 + 1 + (straddleFamilies fs.load.isSome fs.store.isSome).length) X)
       (cycleRows (cycleBatchEvents r)) := by
     rw [← members, ← (reader i).time]
-    exact configured_prices r X
+    exact configured_cycle_prices r X
   have weights : BinaryDraws (drawSpec fs.crossingCount)
       (cycleRows (plainLinear .straddleWeights r.crossings.length)) := by
     rw [crosses]
@@ -554,7 +552,7 @@ private theorem cycles_draws (i : Instance s) (a : Auxiliary) (w : RecordWindows
   rw [checkedCycleEvents, cycleRows_append]
   refine BinaryDraws.append (s := (IntegerHost.joinedCore (reader i).admitted.logT fs 5
     (w.sources + w.reads + fs.crossingCount)).spec)
-    (t := ((CrossingRegistration.postMoves fs).followedBy .done).spec) ?_ post
+    (t := ((cyclePostMoves fs).followedBy .done).spec) ?_ post
   rw [← List.append_nil (cycleRows (cycleBatchEvents _))]
   exact (core _).append BinaryDraws.done
 

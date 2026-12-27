@@ -202,8 +202,7 @@ open private Integer.Bridge.CycleProofs.configured_tree from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.CycleResidual
 open private Integer.Bridge.MJoin.failed_identity Integer.Bridge.JoinHost.runWith_sound from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
-open private CrossingRegistration.checked_contract from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (keyBatch_checked_contract)
 
 variable {p : Placement (committedTable v)}
 
@@ -231,7 +230,7 @@ private theorem batch_identities (m : MJoin v) (s : CycleSource m.toJoinHost p)
   obtain ⟨q, hd, ne, kill⟩ := Integer.Bridge.MJoin.failed_identity m c d bad
   constructor
   refine (Integer.Bridge.CycleProofs.configured_tree b.toNativeConfiguration stmt d loss
-    (CrossingRegistration.checked_contract s) q hd ne).weaken (fun hn => hn) ?_
+    (keyBatch_checked_contract s) q hd ne).weaken (fun hn => hn) ?_
   intro tr ha
   rw [Choreo.oracleVerifier_validAcceptance_iff] at ha
   intro result same
@@ -277,8 +276,7 @@ open Hosted Reduce.Cycles
 open private CrossingRegistration.no_classes from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PreparedReads
 open private Native.zero_flags from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CycleCharges
-open private CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (carry_checked_batch)
 
 /-- There are no port flag, class or product counts on the reserved wire. -/
 private theorem other_counts (m : MJoin v) (s : IntegerSource m p)
@@ -349,7 +347,7 @@ theorem sampled_identities_checked (m : MJoin v) (s : IntegerSource m p)
         m.toJoinHost.advice after.output = multilinearAt x (v.adviceTable d))
       (sharedRecordRbrError v c reads.length) := by
   intro x reads input
-  exact (CrossingRegistration.carry_checked (record_preparation_checked m c after d)
+  exact (carry_checked_batch (record_preparation_checked m c after d)
     (m.toJoinHost.advice after.output = multilinearAt x (v.adviceTable d))).weaken
     (fun h => sampled_identities m c after d h.1 h.2 (other_counts m s after d))
     (fun _ _ h => h)
@@ -543,7 +541,7 @@ private theorem reduction_checked (i : ConfiguredInput view sh) (d : B.Data)
   let _ : Choreo.HasUniformChallenges q := uq
   have sound := reduceCycles_round_by_round_sound view sh
   rw [Choreo.rbrSoundness_iff_uniformDraw] at sound
-  have first := CrossingRegistration.carry_checked
+  have first := carry_checked_batch
     (Checked.of_sound (s := reduceCycles view sh) (a := i) (d := d)
       (state := InputClaimsHold view sh i d)
       (post := fun out data => (out, data) ∈ outputLanguage view sh)

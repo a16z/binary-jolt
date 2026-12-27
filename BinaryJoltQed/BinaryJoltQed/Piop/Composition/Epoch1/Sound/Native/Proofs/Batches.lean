@@ -37,8 +37,7 @@ open private BytecodeFinish.rows from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.BytecodeFinish
 open private RecordValueChecked.unpack from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.RecordValueChecked
-open private CrossingRegistration.checked_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_schedule_step)
 open private BadCycle.carry from BinaryJoltQed.Piop.Composition.Proofs.Reduction.BadCycle
 open private CycleSlice.run_checked from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CycleSlice
@@ -49,8 +48,7 @@ open private Router.Slots.eval_restrictSlots Router.Slots.bitSlot_injective from
 open private Router.Slots.native_tracks from BinaryJoltQed.Piop.Router.Slots.Proofs.Carry
 open private NativeSlotReturn.checked_align from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
-open private CrossingRegistration.cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 
 variable {a : Admitted}
 
@@ -195,7 +193,7 @@ private theorem memory_checks
   have first := EpochReadChecked.checked_restriction (readConfig s.native) (Original.bundle f)
     s.trace (readPlan g) hooks reads.toInput target d
     ((Configured.mirror_carry (s.trace d) x t).and (.const fixed))
-  refine CrossingRegistration.checked_step (q := q) (schedule := (MemoryCarry.moves p).spec)
+  refine checked_schedule_step (q := q) (schedule := (MemoryCarry.moves p).spec)
     read (PhaseMap.hosted .memoryRead 3) after runs h d
     (mid := fun u _ => atRead u) (err := readCost)
     (errors valueCost lastCost) (MemoryCarry.cost p) (fun _ => rfl) first ?_
@@ -205,7 +203,7 @@ private theorem memory_checks
   let r := Read.ConfiguredOutput.native plan rd.2.1
   have carry := RecordValueChecked.checked_carry g s.native (Original.table f a)
     sources reads r rd.2.2 (atRead rd.2.1)
-  refine CrossingRegistration.checked_step (q := tail.spec) (schedule := q)
+  refine checked_schedule_step (q := tail.spec) (schedule := q)
     (value rd.2.1) (PhaseMap.hosted .memoryValue 2)
     (fun v => BytecodeFinish.batches s z (claim rd.2.1 v) off)
     (fun v => BytecodeFinish.follows s z (claim rd.2.1 v) off)
@@ -302,7 +300,7 @@ theorem resume_check (xs : Selections i.frame) (out : ResumeCycles.Result off i 
   let rest := withoutInteger p.source p.absent (Original.access i.frame (reader i).admitted)
   have first := cycle_batch_restricts p.source stmt d
     (Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups) q deg
-  refine CrossingRegistration.checked_step (q := (MemoryCarry.moves p).spec) (schedule := tail.spec)
+  refine checked_schedule_step (q := (MemoryCarry.moves p).spec) (schedule := tail.spec)
     (p.source.run stmt) p.source.checkedPhases rest (MemoryCarry.follows p)
     (ResumeCycles.follows off i route xs out) d
     (err := cycleWeightError p.source
@@ -310,7 +308,7 @@ theorem resume_check (xs : Selections i.frame) (out : ResumeCycles.Result off i 
     (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
     (fun _ => CompressedBudget.staged i aux off route xs) first ?_
   intro tr r _
-  have kept : r.2.2 = d := CrossingRegistration.cycle_data p.source stmt d tr
+  have kept : r.2.2 = d := cycle_run_keeps_data p.source stmt d tr
   rw [kept]
   refine Checked.weaken (memory_checks d p r.2.1 (MemoryCarry.follows p r.2.1)) ?_
     (fun _ _ ok => ok)

@@ -25,8 +25,7 @@ open Router.Slots (Checked Errors)
 open Router.Cycles (ConfiguredOracles)
 open Integer.Bridge (JoinHost)
 open Memory.Bytecode.HostComposition (errors)
-open private CrossingRegistration.checked_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_schedule_step)
 open BinaryJoltQed.Piop.Composition (mleAt_swap slot_low_bits_slice)
 open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
 
@@ -69,7 +68,7 @@ theorem value_step (C : Prop) {q : OracleProtocolSpec} [Choreo.HasUniformChallen
     ∀ h : batch.Follows schedule, Checked (batch.run schedule h) d C (fun _ _ => True)
       (errors (Value.valueEvaluationRoundError cfg.logT cfg.portCount) later) := by
   intro batch schedule h
-  exact CrossingRegistration.checked_step (Value.recordProtocol cfg v r)
+  exact checked_schedule_step (Value.recordProtocol cfg v r)
     (PhaseMap.hosted .memoryValue 2) (fun u => rest u.2) (fun u => runs u.2) h d
     (mid := fun u _ => mid u.2) (err := Value.valueEvaluationRoundError cfg.logT cfg.portCount)
     later _ (fun _ => rfl) first next

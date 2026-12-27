@@ -141,8 +141,8 @@ end CycleSource
 
 namespace CrossingRegistration
 
-open private cycleMoves memoryMoves router_specs memory_follows_all from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeCycleMoves nativeMemoryMoves nativeMemory_follows native_router_specs)
 
 /-- Fix the schedule and both price tables before varying the selected crossing
 samples or the slot return. Any native plan for this placement and program can
@@ -154,8 +154,8 @@ must still use that assignment on the unread transcript.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`,
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` -/
 theorem native_staged_prices (base : Native o placed) (rows : List (ℕ × Ledger.Epoch1.Node)) :
-    let cycles := cycleMoves a.logT (families placed.frame)
-    let suffix := memoryMoves base.program placed
+    let cycles := nativeCycleMoves a.logT (families placed.frame)
+    let suffix := nativeMemoryMoves base.program placed
     let tail := (cycles.followedBy suffix).spec
     let sh := base.cycleProjection
     let later : Errors suffix.spec := price rows
@@ -172,12 +172,12 @@ theorem native_staged_prices (base : Native o placed) (rows : List (ℕ × Ledge
   intro cycles suffix tail sh later cost plan same access rest
   have runs : ∀ y, (rest y).Follows suffix.spec := by
     intro y
-    change (rest y).Follows (memoryMoves base.program placed).spec
+    change (rest y).Follows (nativeMemoryMoves base.program placed).spec
     rw [← same]
-    exact memory_follows_all plan.source plan.absent access y
+    exact nativeMemory_follows plan.source plan.absent access y
   have spec : tail = FreeM.append plan.source.checkedSpec (fun _ => suffix.spec) :=
     congrArg (fun s : OracleProtocolSpec => FreeM.append s fun _ => suffix.spec)
-      (router_specs plan).2.symm
+      (native_router_specs plan).2.symm
   have projection : plan.cycleProjection = base.cycleProjection := by
     unfold Native.cycleProjection
     rw [same]

@@ -30,8 +30,7 @@ open Reduce.Ports.Epoch1 (Geometry crossingShapes)
 open PathBudget (atNode)
 open Verifier.Stages.Reduce.Cycles (degree)
 open Memory.Bytecode (configuredHaltCheck entryResidualAt)
-open private CrossingRegistration.cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 local notation "rows" => PublicRows.rows
@@ -96,7 +95,7 @@ theorem router_join_step (m : MJoin v) (source : IntegerSource m p)
     (fun w => PathBudget.atNode_prepend_binary uq.uniform w (source.checked.run_prices dims) ns)
     first ?_
   intro tr _ _
-  rw [CrossingRegistration.cycle_data source.checked stmt d tr]
+  rw [cycle_run_keeps_data source.checked stmt d tr]
   exact (last _).weaken (vanish _) (fun _ _ h => h)
 
 include frame admitted in

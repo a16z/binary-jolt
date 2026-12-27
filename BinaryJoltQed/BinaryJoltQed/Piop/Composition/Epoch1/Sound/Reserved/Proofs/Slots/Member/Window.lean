@@ -31,8 +31,7 @@ open PathBudget (atNode)
 open Verifier.Stages.Reduce.Cycles (degree)
 open Router.Slots.Virtual (VirtualOutput)
 open ActualGather (Decoded Triple)
-open private CrossingRegistration.cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
 local notation "rows" => PublicRows.rows
@@ -186,7 +185,7 @@ theorem callback_recovers_output (pointer : ℕ → ℕ) (route : Straddle.Famil
       (fun w => PathBudget.atNode_prepend_binary q.uniform w (src.checked.run_prices dims) _)
       first ?_) False.elim (fun _ _ ok => ok)
     intro tr out _
-    have same : out.2.2 = d := CrossingRegistration.cycle_data src.checked stmt d tr
+    have same : out.2.2 = d := cycle_run_keeps_data src.checked stmt d tr
     rw [same]
     refine priced i a front fit frame admitted m src out.2.1 c access d _ (wire := q.spec)
       (runs out.2.1) ?_
@@ -254,7 +253,7 @@ theorem callback_recovers_output (pointer : ℕ → ℕ) (route : Straddle.Famil
       (fun w => PathBudget.atNode_prepend_binary q.uniform w (src.checked.run_prices dims) _)
       first ?_) False.elim (fun _ _ ok => ok)
     intro tr out _
-    have same : out.2.2 = d := CrossingRegistration.cycle_data src.checked stmt d tr
+    have same : out.2.2 = d := cycle_run_keeps_data src.checked stmt d tr
     rw [same]
     refine priced i a front fit frame admitted m src out.2.1 c access d _ (wire := q.spec)
       (runs out.2.1) ?_

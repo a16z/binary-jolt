@@ -24,8 +24,7 @@ open Integer.Bridge Hosted
 open Choreo (VerifierCheck)
 open Straddle (Family)
 open Spec.Epoch1 (PlacedHeader)
-open private postMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cyclePostMoves)
 open private Aligned paired_step aligned_finish unprefix from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PairedInteger
 open private mProducts from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
@@ -87,7 +86,7 @@ private def reservedCycles (bridge : BridgeView B) (frame : PlacedHeader) (count
   let fs := families frame
   let outputs := bridge.sourceCount + (Integer.Bridge.readPlan bridge).length + fs.crossingCount
   (joinedCore bridge.admitted.logT fs count outputs).followedBy
-    ((postMoves fs).followedBy .done)
+    ((cyclePostMoves fs).followedBy .done)
 
 private def enclosingMoves (front : IntegerLayout p) (count : ℕ) : Moves :=
   (reservedSlots p.frame).followedBy ((reservedCycles b p.frame count).followedBy
@@ -174,7 +173,7 @@ private theorem prefix_specs (front : IntegerLayout p) (pointer : ℕ → ℕ)
       exact congrArg₂ Nat.add (noGroups p.frame).1 (noGroups p.frame).2.1
     have core := key_spec host source.links yes noPorts
     rw [count] at core
-    have post : host.afterBatchSpec = (postMoves host.families).spec := rfl
+    have post : host.afterBatchSpec = (cyclePostMoves host.families).spec := rfl
     exact congrArg₂ (fun batch after : OracleProtocolSpec =>
       FreeM.append batch fun _ => FreeM.append after fun _ => OracleProtocolSpec.done) core post
 

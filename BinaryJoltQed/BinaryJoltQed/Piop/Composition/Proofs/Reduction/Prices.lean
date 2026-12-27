@@ -52,13 +52,14 @@ theorem append (first : BinaryDraws s xs) (later : BinaryDraws t ys) :
   | scalar _ ih => exact .scalar ih
   | vector pos _ ih => exact .vector pos ih
 
-private def charge (rows : List (ℕ × Ledger.Epoch1.Node)) (k i : ℕ) : ℝ≥0∞ :=
+/-- The price of the `i`-th draw among the first `k` ledger rows, zero past them. -/
+def prefixCharge (rows : List (ℕ × Ledger.Epoch1.Node)) (k i : ℕ) : ℝ≥0∞ :=
   (((rows.take k)[i]?).map fun row => row.2.price.error).getD 0
 
 /-- The price at a challenge's position, zero if the verifier stopped earlier. -/
 def prefixPrice (rows : List (ℕ × Ledger.Epoch1.Node)) (k : ℕ)
     (c : ChallengeNode oracleRoles s) : ℝ≥0∞ :=
-  charge rows k (PhaseMap.localIndex c)
+  prefixCharge rows k (PhaseMap.localIndex c)
 
 /-- On every ArkLib path, the first `k` challenges cost exactly the first `k`
 ledger entries. This also covers a full path when `k` exceeds the number of draws. -/
@@ -71,19 +72,19 @@ theorem prefix_error (h : BinaryDraws s xs) (path : Path s) (k : ℕ) :
     obtain ⟨x, path⟩ := path
     rw [sum_challengeNodesOn_sender rfl]
     change (∑ c ∈ challengeNodesOn oracleRoles (rest x) path,
-      charge rows k (0 + PhaseMap.localIndex c)) = _
+      prefixCharge rows k (0 + PhaseMap.localIndex c)) = _
     simp only [Nat.zero_add]
     exact ih x path k
   | @scalar rest row rows _ ih | @vector rest row rows _ _ _ ih =>
     cases k with
-    | zero => simp [prefixPrice, charge]
+    | zero => simp [prefixPrice, prefixCharge]
     | succ k =>
       obtain ⟨⟨⟩, path⟩ := path
       rw [sum_challengeNodesOn_receiver rfl, List.take_succ_cons, List.map_cons, List.sum_cons]
       change row.price.error + (∑ c ∈ challengeNodesOn oracleRoles rest path,
-        charge ((_, row) :: rows) (k + 1) (1 + PhaseMap.localIndex c)) =
+        prefixCharge ((_, row) :: rows) (k + 1) (1 + PhaseMap.localIndex c)) =
           row.price.error + ((rows.take k).map fun r => r.2.price.error).sum
-      simp only [charge, Nat.one_add, List.take_succ_cons, List.getElem?_cons_succ]
+      simp only [prefixCharge, Nat.one_add, List.take_succ_cons, List.getElem?_cons_succ]
       exact congrArg (row.price.error + ·) (ih path k)
 
 private theorem rounds (n : ℕ) (nodes : List Ledger.Epoch1.Node) (size : nodes.length = n) :
@@ -116,7 +117,8 @@ theorem cycleRows_nodes (events : List Event) :
     (cycleRows events).map Prod.snd = events.flatMap Event.nodes := by
   simp [cycleRows, List.map_flatMap, Function.comp_def]
 
-private theorem cycleRows_append (a b : List Event) :
+/-- The cycle rows of concatenated events are the concatenated cycle rows. -/
+theorem cycleRows_append (a b : List Event) :
     cycleRows (a ++ b) = cycleRows a ++ cycleRows b := by
   simp only [cycleRows, List.flatMap_append]
 
@@ -139,17 +141,19 @@ theorem checkedCycleEvents_prefix (shape : ReplayShape) :
   simp only [checkedCycleEvents, cycleBatchEvents, List.append_assoc]
   exact ⟨_, rfl⟩
 
-private theorem squeeze_rows (site : Site) (guard : Guard) (groups : List ChallengeGroup)
+/-- A priced draw of positive width contributes one ledger row, which carries its whole vector. -/
+theorem cycleRows_priced_draw (site : Site) (guard : Guard) (groups : List ChallengeGroup)
     (priced : guard.priced = true) {n : ℕ} (width : coordinates groups = n) (pos : 0 < n) :
     cycleRows (draw site guard [groups]) =
       [(n, ⟨.draw site 0, .binary (phaseLoss groups)⟩)] := by
   simp [cycleRows, draw, fieldDraw, width, pos.ne', Event.nodes, Squeeze.nodes,
     priced, Squeeze.coordinates, Squeeze.groups, Field.price]
 
-private theorem linear_rows (site : Site) {n : ℕ} (pos : 0 < n) :
+/-- A plain linear draw of positive width contributes one ledger row. -/
+theorem cycleRows_plainLinear (site : Site) {n : ℕ} (pos : 0 < n) :
     cycleRows (plainLinear site n) =
       [(n, ⟨.draw site 0, .binary (phaseLoss (group (.linear n) 0))⟩)] :=
-  squeeze_rows site .plain _ rfl (group_coordinates (.linear n) 0) pos
+  cycleRows_priced_draw site .plain _ rfl (group_coordinates (.linear n) 0) pos
 
 /-- Zero crossings skip the draw. Two crossings require two coefficients but
 only one ledger entry.
@@ -159,13 +163,16 @@ theorem crossing_prices (n : ℕ) :
   cases n with
   | zero => exact .done
   | succ n =>
-    rw [linear_rows _ (Nat.succ_pos n)]
+    rw [cycleRows_plainLinear _ (Nat.succ_pos n)]
     exact .vector (Nat.succ_pos n) .done
 
-private def cycleWindow (shape : ReplayShape) : Window :=
+/-- The sumcheck window of the cycle batch: `logT` binary rounds over the five routers and the cycle
+members. -/
+def cycleSumcheckWindow (shape : ReplayShape) : Window :=
   ⟨.cycles, .binary, shape.logT, 5, shape.cycleMembers, [], []⟩
 
-private theorem cycle_window_size (shape : ReplayShape) :
+/-- The cycle window has exactly `logT` hosted rounds. -/
+theorem cycleWindow_degrees_length (shape : ReplayShape) :
     (hostedDegrees shape.logT 5 shape.cycleMembers).length = shape.logT := by
   have longest (n : ℕ) :
       (List.replicate n (List.replicate shape.logT 2)).foldr
@@ -175,13 +182,14 @@ private theorem cycle_window_size (shape : ReplayShape) :
     | succ n ih => rw [List.replicate_succ, List.foldr_cons, ih, List.length_replicate, max_self]
   simp only [hostedDegrees, List.length_ofFn, ReplayShape.cycleMembers, longest]
 
-private theorem cycle_rounds (shape : ReplayShape) :
+/-- The cycle sumcheck draws one scalar per round, each priced by its ledger row. -/
+theorem cycle_sumcheck_prices (shape : ReplayShape) :
     BinaryDraws (quinticCodec.sumcheckProtocolSpec shape.logT)
-      (cycleRows (sumcheck (cycleWindow shape))) := by
-  have size := cycle_window_size shape
-  have len : (cycleWindow shape).nodes.length = shape.logT := by
+      (cycleRows (sumcheck (cycleSumcheckWindow shape))) := by
+  have size := cycleWindow_degrees_length shape
+  have len : (cycleSumcheckWindow shape).nodes.length = shape.logT := by
     simp only [Window.nodes, List.length_map, List.length_zipIdx, Window.degrees,
-      cycleWindow, size]
+      cycleSumcheckWindow, size]
   unfold sumcheck
   split
   · rename_i empty
@@ -195,44 +203,51 @@ private theorem cycle_rounds (shape : ReplayShape) :
 private theorem core_prices (shape : ReplayShape) (Opening : Type) :
     BinaryDraws (configuredCoreSpec shape.logT (5 + shape.cycleMembers.length) Opening)
       (cycleRows (plainLinear (.batching .cycles) (5 + shape.cycleMembers.length)) ++
-        cycleRows (sumcheck (cycleWindow shape))) := by
+        cycleRows (sumcheck (cycleSumcheckWindow shape))) := by
   have positive : 0 < 5 + shape.cycleMembers.length := Nat.add_pos_left (by decide) _
   have terminal : BinaryDraws (OracleProtocolSpec.message Opening fun _ =>
       OracleProtocolSpec.done) [] := .message fun _ => .done
-  have tail := (cycle_rounds shape).append terminal
+  have tail := (cycle_sumcheck_prices shape).append terminal
   rw [List.append_nil] at tail
-  rw [linear_rows _ positive]
+  rw [cycleRows_plainLinear _ positive]
   exact .vector positive tail
 
-private def ledgerLinks (shape : ReplayShape) : Join.CrossingLinks :=
+/-- The crossing links a replay shape fixes: no port links, only the load and store crossings. -/
+def replayCrossingLinks (shape : ReplayShape) : Join.CrossingLinks :=
   ⟨[], 0, 0, shape.load, shape.store⟩
 
-private theorem link_width (shape : ReplayShape) :
-    coordinates shape.linkGroups = (ledgerLinks shape).drawCount := by
+/-- The link challenge groups of a replay shape have as many coordinates as its crossing links draw.
+-/
+theorem linkGroups_drawCount (shape : ReplayShape) :
+    coordinates shape.linkGroups = (replayCrossingLinks shape).drawCount := by
   have empty : coordinates [] = 0 := rfl
   cases hl : shape.load <;> cases hs : shape.store <;>
     simp [ReplayShape.linkGroups, ReplayShape.crossings, hl, hs, coords_append,
-      group_coordinates, GroupKind.len, ledgerLinks, Join.CrossingLinks.drawCount,
+      group_coordinates, GroupKind.len, replayCrossingLinks, Join.CrossingLinks.drawCount,
       Join.crossingDraws, empty, Nat.add_assoc]
 
-private theorem link_positive (shape : ReplayShape)
-    (present : (ledgerLinks shape).present = true) : 0 < (ledgerLinks shape).drawCount := by
+/-- Present crossing links draw at least one coordinate. -/
+theorem replayLinks_drawCount_pos (shape : ReplayShape)
+    (present : (replayCrossingLinks shape).present = true) : 0 <
+        (replayCrossingLinks shape).drawCount := by
   cases hl : shape.load <;> cases hs : shape.store <;>
-    simp [ledgerLinks, Join.CrossingLinks.present, Join.CrossingLinks.drawCount,
+    simp [replayCrossingLinks, Join.CrossingLinks.present, Join.CrossingLinks.drawCount,
       Join.crossingDraws, hl, hs] at present ⊢
 
-private theorem no_link_rows (shape : ReplayShape)
-    (absent : ¬ (ledgerLinks shape).present = true) :
+/-- Without crossing links, the link draw adds no ledger row. -/
+theorem cycleRows_absent_links (shape : ReplayShape)
+    (absent : ¬ (replayCrossingLinks shape).present = true) :
     cycleRows (draw .link (.phase 1) [shape.linkGroups]) = [] := by
   have empty : shape.linkGroups = [] := by
     cases hl : shape.load <;> cases hs : shape.store <;>
-      simp [ledgerLinks, Join.CrossingLinks.present, hl, hs,
+      simp [replayCrossingLinks, Join.CrossingLinks.present, hl, hs,
         ReplayShape.linkGroups, ReplayShape.crossings] at absent ⊢
   rw [empty]
   rfl
 
-private theorem configured_prices (shape : ReplayShape) (Opening : Type) :
-    BinaryDraws (configuredProtocolSpec shape.logT (ledgerLinks shape).phase
+/-- The configured cycle batch is priced by the cycle rows of `cycleBatchEvents`. -/
+theorem configured_cycle_prices (shape : ReplayShape) (Opening : Type) :
+    BinaryDraws (configuredProtocolSpec shape.logT (replayCrossingLinks shape).phase
       (5 + shape.cycleMembers.length) Opening) (cycleRows (cycleBatchEvents shape)) := by
   have inputs : cycleRows (if shape.crossings.isEmpty then [] else [.absorb .cycleInputs]) =
       [] := by
@@ -243,16 +258,18 @@ private theorem configured_prices (shape : ReplayShape) (Opening : Type) :
   unfold Join.CrossingLinks.phase
   split
   · rename_i present
-    have pos := link_positive shape present
+    have pos := replayLinks_drawCount_pos shape present
     let phase : LinkPhase :=
-      ⟨(ledgerLinks shape).drawCount, false, false, 0, 0, shape.load.isSome, shape.store.isSome⟩
+      ⟨(replayCrossingLinks shape).drawCount, false, false, 0, 0, shape.load.isSome,
+          shape.store.isSome⟩
     have link : BinaryDraws (linkPhaseSpec phase)
         (cycleRows (draw .link (.phase 1) [shape.linkGroups])) := by
-      rw [squeeze_rows .link (.phase 1) shape.linkGroups rfl (link_width shape) pos]
+      rw [cycleRows_priced_draw .link (.phase 1) shape.linkGroups rfl
+          (linkGroups_drawCount shape) pos]
       exact .vector pos (.message fun _ => .done)
     exact link.append (core_prices shape Opening)
   · rename_i absent
-    rw [no_link_rows shape absent, List.nil_append, configuredProtocolSpec]
+    rw [cycleRows_absent_links shape absent, List.nil_append, configuredProtocolSpec]
     exact core_prices shape Opening
 
 variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}
@@ -283,22 +300,24 @@ namespace CycleSource
 variable (source : CycleSource host placement) (dims : CycleDimensions host shape)
 
 include dims in
-private theorem crossing_count :
+/-- Under the cycle dimensions, the host has one crossing per crossing of the replay shape. -/
+theorem crossingCount_eq_shape :
     host.families.crossingCount = shape.crossings.length := by
   rw [Join.Families.crossingCount, dims.load, dims.store, ReplayShape.crossings]
   cases shape.load <;> cases shape.store <;> rfl
 
 include source dims in
-private theorem links_eq : host.families.links = ledgerLinks shape := by
+/-- Under the cycle dimensions, the host's crossing links are those the replay shape fixes. -/
+theorem families_links_eq : host.families.links = replayCrossingLinks shape := by
   have flags : host.families.flags = [] := congrArg Join.Families.flags source.families
   have classes : host.families.classes = [] := congrArg Join.Families.classes source.families
-  simp [Join.Families.links, Join.Families.portGroups, ledgerLinks, dims.load, dims.store,
+  simp [Join.Families.links, Join.Families.portGroups, replayCrossingLinks, dims.load, dims.store,
     flags, classes]
 
 include source dims in
 private theorem port_count_zero : host.ports.count = 0 := by
   rw [host.ports.count_eq, portFlagsOf, portClassesOf, Join.Families.phase,
-    source.links_eq dims, Join.CrossingLinks.phase]
+    source.families_links_eq dims, Join.CrossingLinks.phase]
   split <;> rfl
 
 include source dims in
@@ -324,7 +343,7 @@ by exactly one key member for each occupied family.
 theorem key_count (dims : CycleDimensions host shape) :
     (keyBatch host source.links).batch.count = 5 + shape.cycleMembers.length := by
   have families : (straddleFamilies host.load host.store).length = shape.crossings.length := by
-    rw [← crossing_count dims, Join.Families.crossingCount]
+    rw [← crossingCount_eq_shape dims, Join.Families.crossingCount]
     unfold JoinHost.load JoinHost.store
     cases host.families.load <;> cases host.families.store <;> rfl
   rw [ReplayShape.cycleMembers, List.length_replicate, ← source.joins_pending dims]
@@ -349,9 +368,9 @@ theorem batch_prices (dims : CycleDimensions host shape) :
   have core : BinaryDraws (configuredProtocolSpec admitted.logT host.phase batch.count
       batch.Opening) (cycleRows (cycleBatchEvents shape)) := by
     have count : batch.count = 5 + shape.cycleMembers.length := source.key_count dims
-    have phase : host.phase = (ledgerLinks shape).phase :=
-      congrArg Join.CrossingLinks.phase (source.links_eq dims)
-    have h := configured_prices shape batch.Opening
+    have phase : host.phase = (replayCrossingLinks shape).phase :=
+      congrArg Join.CrossingLinks.phase (source.families_links_eq dims)
+    have h := configured_cycle_prices shape batch.Opening
     rw [← count, ← dims.cycles, ← phase] at h
     exact h
   have h := core.append BinaryDraws.done
@@ -365,7 +384,7 @@ theorem post_prices :
     BinaryDraws host.afterBatchSpec
       (cycleRows (plainLinear .straddleWeights shape.crossings.length)) := by
   rw [JoinHost.afterBatchSpec, source.afterBatch_shape.1, source.afterBatch_shape.2,
-    crossing_count dims]
+    crossingCount_eq_shape dims]
   have h := (crossing_prices shape.crossings.length).append BinaryDraws.done
   rw [List.append_nil] at h
   exact h

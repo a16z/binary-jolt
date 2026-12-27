@@ -32,10 +32,8 @@ open Router.Slots (Checked restrictSlots bitSlot)
 open Reduce.Ports (occupiedFamilies)
 open PathBudget (atNode)
 open Composition.Configured.BaseResiduals (AtPoint)
-open private CrossingRegistration.cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
-open private CrossingRegistration.read_input from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (configuredClaims_input_holds)
 open private CrossingObligations.MemoryProof.same_writes
   CrossingObligations.MemoryProof.record_writes from
   BinaryJoltQed.Piop.Composition.Epoch1.Sound.Crossing.Proofs.Memory
@@ -80,7 +78,7 @@ theorem cycle_step (m : MJoin v) (source : IntegerSource m p)
       source.checked.checkedPhases (withInteger m source c front access) runs run d _ ns prices
       first ?_
     intro tr _ _
-    rw [CrossingRegistration.cycle_data source.checked stmt d tr]
+    rw [cycle_run_keeps_data source.checked stmt d tr]
     exact (last valid _).weaken (fun h => h) (fun _ _ h => h)
   · have first := CycleFailure.bad_cycle_run source.checked dims stmt d valid
     rw [source.checked.cycle_weight_error_eq dims] at first
@@ -88,7 +86,7 @@ theorem cycle_step (m : MJoin v) (source : IntegerSource m p)
       source.checked.checkedPhases (withInteger m source c front access) runs run d _ ns prices
       (first.weaken False.elim (fun _ _ h => h)) ?_
     intro tr _ _
-    rw [CrossingRegistration.cycle_data source.checked stmt d tr]
+    rw [cycle_run_keeps_data source.checked stmt d tr]
     exact late _
 
 /-- **The memory batches test a memory polynomial at the router points.** Assume valid cycle
@@ -147,7 +145,7 @@ theorem suffix_vanishes (i : Spec.Epoch1.Instance s') (a : AdmittedShape.Auxilia
     let actual := readHooks (geometry := g) v.bytecode sources
     let reads := (y.reads v.bytecode).toInput
     let target := slotTarget g y.fields
-    have input := CrossingRegistration.read_input (readConfig v.bytecode) B src.checked.trace
+    have input := configuredClaims_input_holds (readConfig v.bytecode) B src.checked.trace
       reads target ports actual d truth
     have carried := ((Memory.Read.configuredInputHolds_iff_carried (readConfig v.bytecode) B
       src.checked.trace ports actual reads (fun _ => target.getD 0) d).mp input).2

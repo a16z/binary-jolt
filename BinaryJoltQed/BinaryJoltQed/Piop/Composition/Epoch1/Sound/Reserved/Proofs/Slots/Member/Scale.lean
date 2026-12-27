@@ -18,8 +18,7 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.MemberScale
 open Interactive Verifier Verifier.Transcript Router.Cycles Integer.Bridge
 open CrossingRegistration CrossingRegistration.IntegerHost
 open Router.Slots.Virtual (VirtualOutput)
-open private CrossingRegistration.bound_projection from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (bound_slot_projection)
 
 variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)}
     (front : IntegerLayout p) (fit : BridgeShape p) (pointer : ℕ → ℕ)
@@ -39,7 +38,7 @@ theorem projected
   intro host stmt passed
   let bind := CrossingRegistration.binding (oracles := cycleOracles b) (fromM front pointer cov)
     (Placed.fixed p b.bytecode route) xs (IntegerHost.parts front pointer route cov xs)
-  obtain ⟨input, check, parts⟩ := CrossingRegistration.bound_projection bind rfl
+  obtain ⟨input, check, parts⟩ := bound_slot_projection bind rfl
     (CoveredCycles.registration front pointer route cov xs).1 pack v
   have yes : (host.registered.ofOutput v).isSome := check.symm.trans passed
   obtain ⟨pairs, hp⟩ := Option.isSome_iff_exists.mp yes

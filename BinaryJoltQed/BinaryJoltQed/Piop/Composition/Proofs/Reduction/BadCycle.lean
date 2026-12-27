@@ -188,16 +188,14 @@ theorem read_data (c : ReadConfig) (B : OracleBundle) (bits : B.Data → ReadBit
 
 end Read
 
-open private CrossingRegistration.bytecodeMoves CrossingRegistration.finishMoves
-  CrossingRegistration.finish_follows CrossingRegistration.memoryMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
-open private CrossingRegistration.checked_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeBytecodeMoves nativeFinishMoves nativeFinish_follows nativeMemoryMoves)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_schedule_step)
 
 /-- The schedule that remains after the read and value batches. -/
 def remaining (s : CycleSource host p) : Moves :=
-  (CrossingRegistration.bytecodeMoves s.native p.frame).followedBy
-    (CrossingRegistration.finishMoves s.native p)
+  (nativeBytecodeMoves s.native p.frame).followedBy
+    (nativeFinishMoves s.native p)
 
 variable (s : CycleSource host p) (absent : p.frame.placement.integer.isSome = false)
     (access : Openings.ColumnAccess v) (y : CycleResult host s.links p)
@@ -215,7 +213,7 @@ private theorem after_follows (claims : MemoryClaims (geometry := portGeometry p
     (afterMemory s absent access y claims).Follows (remaining s).spec := by
   unfold afterMemory remaining
   refine Batches.follows_step rfl fun output => ?_
-  exact CrossingRegistration.finish_follows (source := s) (absent := absent) (access := access)
+  exact nativeFinish_follows (source := s) (absent := absent) (access := access)
     (cycle := y) claims output
     (fun present => False.elim (Bool.false_ne_true (absent.symm.trans present)))
 
@@ -258,7 +256,7 @@ theorem memory_checked (d : o.bundle.Data)
       (Memory.Read.writerCount (readPlan (portGeometry p.frame)).toPortPlan)))
     (cost : Errors (remaining s).spec)
     (next : AtMemory s absent access y d cost) :
-    let suffix := CrossingRegistration.memoryMoves s.native p
+    let suffix := nativeMemoryMoves s.native p
     ∀ h : (withoutInteger s absent access y).Follows suffix.spec,
     letI : Choreo.HasUniformChallenges suffix.spec := ⟨suffix.uniform⟩
     Checked ((withoutInteger s absent access y).run suffix.spec h) d
@@ -289,14 +287,14 @@ theorem memory_checked (d : o.bundle.Data)
     (Memory.Read.writerCount plan)) fun _ => tail.spec
   have runs : ∀ r, (rest r).Follows q := fun r =>
     ⟨tail.spec, rfl, fun z => after_follows s absent access y (claim r z)⟩
-  refine CrossingRegistration.checked_step (q := q) (schedule := suffix.spec)
+  refine checked_schedule_step (q := q) (schedule := suffix.spec)
     read (PhaseMap.hosted .memoryRead 3) rest runs h d
     (err := readCost) (errors valueCost cost) (errors readCost (errors valueCost cost))
     (fun _ => rfl) (carry read d (LateFor s y d) readCost) ?_
   intro trRead rd readOk
   have kept : rd.2.2 = d := read_data (readConfig s.native) o.bundle s.trace
     (readPlan g) hooks (reads.toInput, target) d trRead
-  refine CrossingRegistration.checked_step (q := tail.spec) (schedule := q)
+  refine checked_schedule_step (q := tail.spec) (schedule := q)
     (value rd.2.1) (PhaseMap.hosted .memoryValue 2)
     (fun z => afterMemory s absent access y (claim rd.2.1 z))
     (fun z => after_follows s absent access y (claim rd.2.1 z))
@@ -327,7 +325,7 @@ theorem memory_checked (d : o.bundle.Data)
 section Prices
 
 open BinaryDraws (indexed prefixPrice)
-open private BinaryDraws.charge from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1.BinaryDraws (prefixCharge)
 open private countReadTail countVector from
   BinaryJoltQed.Piop.Composition.Proofs.Position.Native
 
@@ -372,11 +370,11 @@ private theorem split_price {first : OracleProtocolSpec} {n : ℕ}
     (count : Count first n) (t : OracleProtocolSpec) (rows : List (ℕ × Ledger.Epoch1.Node)) :
     price (s := first.append fun _ => t) rows =
       errors (price (s := first) rows) (price (s := t) (rows.drop n)) := by
-  have eq := indexed_count count t (BinaryDraws.charge rows rows.length)
-  have shift : indexed t (fun i => BinaryDraws.charge rows rows.length (n + i)) =
+  have eq := indexed_count count t (prefixCharge rows rows.length)
+  have shift : indexed t (fun i => prefixCharge rows rows.length (n + i)) =
       price (s := t) (rows.drop n) := by
     funext c
-    simp only [indexed, price, prefixPrice, BinaryDraws.charge, List.take_length,
+    simp only [indexed, price, prefixPrice, prefixCharge, List.take_length,
       List.getElem?_drop]
   rw [shift] at eq
   exact eq
@@ -406,7 +404,7 @@ theorem memory_price (rows : List (ℕ × Ledger.Epoch1.Node)) :
     let val := Memory.Value.valueEvaluationProtocolSpec a.logT
       (Memory.Read.writerCount plan.toPortPlan)
     let later := rows.drop (3 + (a.logKRam + a.logT))
-    price (s := (CrossingRegistration.memoryMoves s.native p).spec) rows =
+    price (s := (nativeMemoryMoves s.native p).spec) rows =
       errors (price (s := rd) rows) (errors (price (s := val) later)
         (price (s := (remaining s).spec) (later.drop (2 + a.logT)))) := by
   intro plan rd val later
@@ -422,11 +420,10 @@ end BadCycle
 
 namespace CrossingRegistration
 
-open private cycleMoves memoryMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
-open private checked_step cycle_coverage from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private cycle_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeCycleMoves nativeMemoryMoves)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (checked_cycle_coverage checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 
 /-- Alternative to the ordinary staged tree when the original cycle indicators
 fail. The choice depends only on the committed datum. The same single cycle
@@ -440,8 +437,8 @@ theorem bad_cycle_staged (plan : Native o p) (stmt : plan.host.Statement)
     let later := rows.drop (3 + (a.logKRam + a.logT))
     let cost := price (s := (BadCycle.remaining plan.source).spec) (later.drop (2 + a.logT))
     let rest := withoutInteger plan.source plan.absent access
-    let suffix := memoryMoves plan.program p
-    let tail := (cycleMoves a.logT (families p.frame)).followedBy suffix
+    let suffix := nativeMemoryMoves plan.program p
+    let tail := (nativeCycleMoves a.logT (families p.frame)).followedBy suffix
     let prices := native_staged_prices plan rows plan rfl access
     (∀ tr : OracleTranscript plan.source.checkedSpec,
       let r := (plan.source.run stmt).eval d tr
@@ -458,16 +455,16 @@ theorem bad_cycle_staged (plan : Native o p) (stmt : plan.host.Statement)
   intro later cost rest suffix tail prices next
   let _ : Choreo.HasUniformChallenges suffix.spec := ⟨suffix.uniform⟩
   let _ : Choreo.HasUniformChallenges tail.spec := ⟨tail.uniform⟩
-  refine checked_step (q := suffix.spec) (schedule := tail.spec)
+  refine checked_schedule_step (q := suffix.spec) (schedule := tail.spec)
     (plan.source.run stmt) plan.source.checkedPhases rest prices.1 (prices.2.1 stmt) d
     (mid := LateFor plan.source)
     (err := cycleWeightError plan.source (nodeError (phaseLoss plan.cycleProjection.linkGroups)))
     (price rows) (price (cycleRows (checkedCycleEvents plan.cycleProjection) ++ rows))
     prices.2.2.2 (plan.bad_cycle_run stmt d bad) ?_
   intro tr r ok
-  have kept : r.2.2 = d := by with_reducible exact cycle_data plan.source stmt d tr
+  have kept : r.2.2 = d := by with_reducible exact cycle_run_keeps_data plan.source stmt d tr
   have none : plan.host.registered.integer = none := rfl
-  have cov := cycle_coverage plan.source stmt d tr ok none
+  have cov := checked_cycle_coverage plan.source stmt d tr ok none
   have prefixRam := plan.host.crossingPrefix_ram r.2.1.after
   have continuation := by with_reducible exact next tr ok kept cov prefixRam
   have split : price (s := suffix.spec) rows =

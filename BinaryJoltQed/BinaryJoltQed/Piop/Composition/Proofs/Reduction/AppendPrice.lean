@@ -24,7 +24,7 @@ open Reduce.Cycles (TableView)
 
 namespace BinaryDraws
 
-open private charge from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1.BinaryDraws (prefixCharge)
 
 variable {s t : OracleProtocolSpec} {xs : List (ℕ × Ledger.Epoch1.Node)}
 
@@ -72,21 +72,22 @@ theorem prefixPrice_append (first : BinaryDraws s xs) (t : OracleProtocolSpec)
     (ys : List (ℕ × Ledger.Epoch1.Node)) (k : ℕ) :
     prefixPrice (s := s.append fun _ => t) (xs ++ ys) k =
       errors (prefixPrice (s := s) xs k) (prefixPrice (s := t) ys (k - xs.length)) := by
-  have left : indexed s (charge (xs ++ ys) k) = prefixPrice xs k := by
+  have left : indexed s (prefixCharge (xs ++ ys) k) = prefixPrice xs k := by
     funext c
     obtain ⟨pos, row, found, _⟩ := first.sample_at c
     have bound : PhaseMap.localIndex c < xs.length := by
       rw [pos]
       exact (List.getElem?_eq_some_iff.mp found).choose
-    simp only [indexed, prefixPrice, charge, List.getElem?_take, List.getElem?_append_left bound]
-  have right : indexed t (fun i => charge (xs ++ ys) k (xs.length + i)) =
+    simp only [indexed, prefixPrice, prefixCharge, List.getElem?_take,
+        List.getElem?_append_left bound]
+  have right : indexed t (fun i => prefixCharge (xs ++ ys) k (xs.length + i)) =
       prefixPrice ys (k - xs.length) := by
     funext c
     have cut : xs.length + PhaseMap.localIndex c < k ↔
         PhaseMap.localIndex c < k - xs.length := by omega
-    simp only [indexed, prefixPrice, charge, List.getElem?_take, cut,
+    simp only [indexed, prefixPrice, prefixCharge, List.getElem?_take, cut,
       List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
-  exact (first.indexed_append t (charge (xs ++ ys) k)).trans
+  exact (first.indexed_append t (prefixCharge (xs ++ ys) k)).trans
     (congrArg₂ (errors (p := s) (q := t)) left right)
 
 /-- Full price at the node, using all rows. -/
@@ -103,7 +104,7 @@ theorem price_append (first : BinaryDraws s xs) (t : OracleProtocolSpec)
   rw [List.length_append, Nat.add_sub_cancel_left] at eq
   have full : prefixPrice (s := s) xs (xs.length + ys.length) = price xs := by
     funext c
-    simp only [price, prefixPrice, charge, List.take_of_length_le (Nat.le_add_right _ _),
+    simp only [price, prefixPrice, prefixCharge, List.take_of_length_le (Nat.le_add_right _ _),
       List.take_length]
   rw [full, ← List.length_append] at eq
   exact eq
@@ -131,7 +132,7 @@ theorem price_at (draws : BinaryDraws s xs) (c : ChallengeNode oracleRoles s) :
       price xs c = row.2.price.error := by
   obtain ⟨pos, row, found, sample⟩ := draws.sample_at c
   refine ⟨row, pos.symm ▸ found, sample, ?_⟩
-  simp only [price, prefixPrice, charge, List.take_length, pos, found, Option.map_some,
+  simp only [price, prefixPrice, prefixCharge, List.take_length, pos, found, Option.map_some,
     Option.getD_some]
 
 /-- A one-row schedule charges the row once at the vector, regardless of width. -/
@@ -148,14 +149,15 @@ open BinaryDraws (price)
 open private Configured.LinkProof.degrees from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link.Price
 open private linear_loss nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
-open private cycleRows_append cycleWindow cycle_window_size ledgerLinks link_positive
-  no_link_rows link_width squeeze_rows linear_rows configured_prices cycle_rounds from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1
+  (configured_cycle_prices cycleRows_absent_links cycleRows_append cycleRows_plainLinear
+    cycleRows_priced_draw cycleSumcheckWindow cycleWindow_degrees_length cycle_sumcheck_prices
+    linkGroups_drawCount replayCrossingLinks replayLinks_drawCount_pos)
 
 /-- The hosted degree at each cycle index is five. Each added quadratic
 member has the same window and there are no prefix overrides. -/
 private theorem cycle_round_entry (shape : ReplayShape) (i : ℕ) (hi : i < shape.logT) :
-    (cycleRows (sumcheck (cycleWindow shape)))[i]? =
+    (cycleRows (sumcheck (cycleSumcheckWindow shape)))[i]? =
       some (1, ⟨.round .cycles i, .binary 5⟩) := by
   have degrees : hostedDegrees shape.logT 5 shape.cycleMembers =
       List.replicate shape.logT 5 :=
@@ -163,15 +165,15 @@ private theorem cycle_round_entry (shape : ReplayShape) (i : ℕ) (hi : i < shap
   have inside : i < (List.replicate shape.logT 5).length := by
     rw [List.length_replicate]
     exact hi
-  have degree : (cycleWindow shape).degrees[i]? = some 5 := by
-    simp only [Window.degrees, cycleWindow, List.getD_nil, Nat.max_zero]
+  have degree : (cycleSumcheckWindow shape).degrees[i]? = some 5 := by
+    simp only [Window.degrees, cycleSumcheckWindow, List.getD_nil, Nat.max_zero]
     rw [List.zipIdx_map_fst, degrees, List.getElem?_eq_getElem inside, List.getElem_replicate]
   unfold sumcheck
   split
   · rename_i empty
     have zero := List.length_eq_zero_iff.mpr (List.isEmpty_iff.mp empty)
     change (hostedDegrees shape.logT 5 shape.cycleMembers).length = 0 at zero
-    rw [cycle_window_size] at zero
+    rw [cycleWindow_degrees_length] at zero
     omega
   · simp only [cycleRows, List.flatMap_cons, List.flatMap_nil, List.append_nil, Event.nodes,
       Window.nodes, List.getElem?_map, List.getElem?_zipIdx, degree, Option.map_some,
@@ -181,12 +183,12 @@ private theorem cycle_round_entry (shape : ReplayShape) (i : ℕ) (hi : i < shap
 private theorem rounds_price (shape : ReplayShape) (Opening : Type) :
     errors (q := OracleProtocolSpec.message Opening fun _ => OracleProtocolSpec.done)
       (quinticCodec.sumcheckRbrError shape.logT) (fun _ => 0) =
-        price (cycleRows (sumcheck (cycleWindow shape))) := by
+        price (cycleRows (sumcheck (cycleSumcheckWindow shape))) := by
   funext c
   obtain ⟨hi, cost⟩ := Configured.LinkProof.codec_cost quinticCodec shape.logT Opening c
   have terminal : BinaryDraws (OracleProtocolSpec.message Opening fun _ =>
       OracleProtocolSpec.done) [] := .message fun _ => .done
-  have draws := (cycle_rounds shape).append terminal
+  have draws := (cycle_sumcheck_prices shape).append terminal
   rw [List.append_nil] at draws
   obtain ⟨row, found, _, paid⟩ := draws.price_at c
   rw [cycle_round_entry shape _ hi] at found
@@ -197,7 +199,7 @@ open Sumcheck in
 private theorem core_price (shape : ReplayShape) (Opening : Type) :
     configuredCoreRoundError shape.logT (5 + shape.cycleMembers.length) Opening =
       price (cycleRows (plainLinear (.batching .cycles) (5 + shape.cycleMembers.length)) ++
-        cycleRows (sumcheck (cycleWindow shape))) := by
+        cycleRows (sumcheck (cycleSumcheckWindow shape))) := by
   let n := 5 + shape.cycleMembers.length
   have pos : 0 < n := Nat.add_pos_left (by decide : 0 < 5) _
   let coeff := Batching.combineClaimsProtocolSpec (Fin n → F128)
@@ -206,19 +208,19 @@ private theorem core_price (shape : ReplayShape) (Opening : Type) :
   let rows := cycleRows (plainLinear (.batching .cycles) n)
   have first : BinaryDraws coeff rows := by
     unfold rows
-    rw [linear_rows _ pos]
+    rw [cycleRows_plainLinear _ pos]
     exact .vector pos .done
   have coeffPrice : price (s := coeff) rows = (fun _ => (Fintype.card F128 : ℝ≥0∞)⁻¹) := by
     unfold rows at first ⊢
-    rw [linear_rows _ pos, linear_loss pos.ne'] at first ⊢
+    rw [cycleRows_plainLinear _ pos, linear_loss pos.ne'] at first ⊢
     exact first.price_singleton.trans (funext fun _ => nodeError_one)
-  have joined := first.price_append tail (cycleRows (sumcheck (cycleWindow shape)))
+  have joined := first.price_append tail (cycleRows (sumcheck (cycleSumcheckWindow shape)))
   rw [coeffPrice, ← rounds_price shape Opening] at joined
   exact joined.symm
 
 private theorem configured_price (shape : ReplayShape) (Opening : Type) :
     configuredRoundError shape.logT (nodeError (phaseLoss shape.linkGroups))
-      (ledgerLinks shape).phase (5 + shape.cycleMembers.length) Opening =
+      (replayCrossingLinks shape).phase (5 + shape.cycleMembers.length) Opening =
         price (cycleRows (cycleBatchEvents shape)) := by
   have inputs : cycleRows (if shape.crossings.isEmpty then [] else [.absorb .cycleInputs]) =
       [] := by
@@ -227,33 +229,36 @@ private theorem configured_price (shape : ReplayShape) (Opening : Type) :
   simp only [cycleBatchEvents, cycleRows_append, inputs, terminal, List.append_nil,
     List.append_assoc]
   unfold Join.CrossingLinks.phase
-  by_cases present : (ledgerLinks shape).present = true
+  by_cases present : (replayCrossingLinks shape).present = true
   · rw [ite_eq_left present]
-    have pos := link_positive shape present
+    have pos := replayLinks_drawCount_pos shape present
     let phase : LinkPhase :=
-      ⟨(ledgerLinks shape).drawCount, false, false, 0, 0, shape.load.isSome, shape.store.isSome⟩
+      ⟨(replayCrossingLinks shape).drawCount, false, false, 0, 0, shape.load.isSome,
+          shape.store.isSome⟩
     let linkRows := cycleRows (draw .link (.phase 1) [shape.linkGroups])
     have link : BinaryDraws (linkPhaseSpec phase) linkRows := by
       unfold linkRows
-      rw [squeeze_rows .link (.phase 1) shape.linkGroups rfl (link_width shape) pos]
+      rw [cycleRows_priced_draw .link (.phase 1) shape.linkGroups rfl
+          (linkGroups_drawCount shape) pos]
       exact .vector pos (.message fun _ => .done)
     have linkPrice : price (s := linkPhaseSpec phase) linkRows =
         (fun _ => nodeError (phaseLoss shape.linkGroups)) := by
       unfold linkRows at link ⊢
-      rw [squeeze_rows .link (.phase 1) shape.linkGroups rfl (link_width shape) pos] at link ⊢
+      rw [cycleRows_priced_draw .link (.phase 1) shape.linkGroups rfl
+          (linkGroups_drawCount shape) pos] at link ⊢
       exact link.price_singleton
     have joined := link.price_append
       (configuredCoreSpec shape.logT (5 + shape.cycleMembers.length) Opening)
       (cycleRows (plainLinear (.batching .cycles) (5 + shape.cycleMembers.length)) ++
-        cycleRows (sumcheck (cycleWindow shape)))
+        cycleRows (sumcheck (cycleSumcheckWindow shape)))
     rw [linkPrice, ← core_price shape Opening] at joined
     exact joined.symm
-  · rw [ite_eq_right present, no_link_rows shape present, List.nil_append]
+  · rw [ite_eq_right present, cycleRows_absent_links shape present, List.nil_append]
     exact core_price shape Opening
 
 namespace CycleSource
 
-open private links_eq crossing_count from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1.CycleSource (crossingCount_eq_shape families_links_eq)
 
 variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}
     {host : JoinHost admitted oracles} {view : TableView admitted oracles.bundle}
@@ -268,9 +273,9 @@ theorem batch_price (dims : CycleDimensions host shape) :
       price (cycleRows (cycleBatchEvents shape)) := by
   let batch := (keyBatch host source.links).batch
   have count : batch.count = 5 + shape.cycleMembers.length := source.key_count dims
-  have phase : host.phase = (ledgerLinks shape).phase :=
-    congrArg Join.CrossingLinks.phase (links_eq source dims)
-  have draws := configured_prices shape batch.Opening
+  have phase : host.phase = (replayCrossingLinks shape).phase :=
+    congrArg Join.CrossingLinks.phase (families_links_eq source dims)
+  have draws := configured_cycle_prices shape batch.Opening
   have cost := configured_price shape batch.Opening
   rw [← count, ← dims.cycles, ← phase] at draws cost
   have joined := draws.price_done
@@ -283,7 +288,7 @@ to `done` and every successor case to a single vector followed by `done`. -/
 theorem post_spec (dims : CycleDimensions host shape) :
     host.afterBatchSpec = drawSpec shape.crossings.length := by
   rw [JoinHost.afterBatchSpec, source.afterBatch_shape.1, source.afterBatch_shape.2,
-    crossing_count dims]
+    crossingCount_eq_shape dims]
   cases shape.crossings.length <;> rfl
 
 include source in
@@ -303,10 +308,10 @@ theorem post_node (dims : CycleDimensions host shape)
     by_contra bad
     rw [Nat.eq_zero_of_not_pos bad] at bound
     exact Nat.not_lt_zero _ bound
-  have rows := linear_rows .straddleWeights pos
+  have rows := cycleRows_plainLinear .straddleWeights pos
   rw [linear_loss pos.ne'] at rows
   rw [rows] at draws bound
-  rw [crossing_count dims, rows]
+  rw [crossingCount_eq_shape dims, rows]
   exact ⟨pos, Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ bound), rfl,
     congrFun draws.price_singleton c⟩
 
