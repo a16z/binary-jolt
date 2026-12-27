@@ -755,7 +755,6 @@ BJC_CP_INLINE bool eval_lane_table_pair(const F128* table_base, uint32_t ls, uin
 
 // Evaluates a witness or pushed column at record `g` after all `lane_bits` lane variables are
 // bound (used on record rounds k = 0, 1 and in `port_materialize_fold2`).
-template <bool PreDecoded = false>
 BJC_CP_INLINE F128 eval_bound_record_col(const PortSourceDesc& s, const CompactColDesc& col,
                                          const F128* pub_tables, const uint32_t* meta,
                                          const F128* fold_state, const F128* word_lut, uint32_t g,
@@ -786,15 +785,11 @@ BJC_CP_UNROLL1
     return rank_weight(col, meta, pub_tables, g, bad, zero);
   }
   DecodedRecord rec{};
-  if constexpr (PreDecoded) {
+  if (cached_rec != nullptr) {
     rec = *cached_rec;
-  } else {
-    if (cached_rec != nullptr) {
-      rec = *cached_rec;
-    } else if (!decode_record(s, g, &rec)) {
-      *bad = true;
-      return {0, 0};
-    }
+  } else if (!decode_record(s, g, &rec)) {
+    *bad = true;
+    return {0, 0};
   }
   if (col.kind == kFactorDictPtr) {
     const uint32_t ptr_kind = (col.lane_window >> 16) & 0xffu;
@@ -1684,7 +1679,7 @@ struct DirectColSampler {
 
 // Executes one member's post-order bytecode program at `(pair, sample)`.
 // `SlotFile` provides `F128 get(uint32_t idx)` and `void set(uint32_t idx, F128 v)`.
-template <typename SlotFile, typename ColSampler, bool FuseChains = false>
+template <typename SlotFile, typename ColSampler>
 BJC_CP_INLINE F128 eval_member_program_with(const CompactFamilyRoundArgs& a,
                                             const CompactMemberProg& prog, const F128* word_lut,
                                             uint64_t pair, uint32_t sample,
@@ -1737,28 +1732,6 @@ BJC_CP_INLINE F128 eval_member_program_with(const CompactFamilyRoundArgs& a,
         cur = ((lhs.lo | lhs.hi) == 0ull || (col_val.lo | col_val.hi) == 0ull)
                   ? F128{0, 0}
                   : f128_mul(lhs, col_val, zero);
-      }
-      if constexpr (FuseChains) {
-        while (pc + 1u < prog.num_ops) {
-          const uint32_t nw0 = cp_ldg32(a.meta + prog.ops_at + 2u * (pc + 1u));
-          const uint32_t nop = nw0 & 0xffu;
-          if (nop != kOpMulCol && nop != kOpAddCol) break;
-          const uint32_t ndst = (nw0 >> 8) & 0xffu;
-          const uint32_t nsrc_a = (nw0 >> 16) & 0xffu;
-          if (ndst != dst || nsrc_a != dst) break;
-          ++pc;
-          const uint32_t nimm = cp_ldg32(a.meta + prog.ops_at + 2u * pc + 1u);
-          const F128 nval =
-              col_sampler.eval(a, nimm, word_lut, pair, sample, pair_recs, bad, zero);
-          if (*bad) return {0, 0};
-          if (nop == kOpAddCol) {
-            cur = f128_add(cur, nval);
-          } else {
-            cur = ((cur.lo | cur.hi) == 0ull || (nval.lo | nval.hi) == 0ull)
-                      ? F128{0, 0}
-                      : f128_mul(cur, nval, zero);
-          }
-        }
       }
       slots.set(dst, cur);
       continue;

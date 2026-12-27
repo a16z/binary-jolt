@@ -1,11 +1,11 @@
 //! Lowers `HostedDeviceSpec::PortCarrier` (`SymbolicPortSpec`) families into the
 //! compact factored device representation for `cuda/device/hosted_records/compact_ports.{cu,cuh}`.
 
-pub(super) mod image;
+mod image;
 pub mod schedule;
 
+pub(super) use image::RankLayout;
 pub use image::{CompactPortFamilyImage, CompactPortMemberImage, CompactRoundMembers};
-pub(super) use image::{PortLoweringCache, RankLayout};
 pub use schedule::{schedule_member_dag, ScheduledMemberDag};
 
 use jolt_field::F128;

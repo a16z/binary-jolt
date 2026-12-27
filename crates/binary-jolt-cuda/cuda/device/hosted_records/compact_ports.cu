@@ -405,7 +405,7 @@ __device__ __forceinline__ void device_latch(uint32_t* fault) {
 
 // 1. `port_dict_fold`: binds one lane round (eq_lane + foldable ConstLane/DictPtr/MultiPtr jobs),
 //    binds one record round (Tile + SplitEq prefix), or when `round == kCompactNone` expands
-//    SplitEq suffix pyramids and JointTile eq tables in place inside `pub_tables` (`fold_state`).
+//    SplitEq suffix pyramids in place inside `pub_tables` (`fold_state`).
 __global__ void __launch_bounds__(kBlockThreads)
     port_dict_fold_kernel(CompactDictFoldArgs a, uint64_t zero) {
   if (device_faulted(a.fault)) return;
@@ -420,55 +420,27 @@ __global__ void __launch_bounds__(kBlockThreads)
     const uint32_t dst_off = w[1];
     const uint32_t n = w[2];
     const uint32_t flags = w[3];
-    if (n > 16u || (flags & ~1u) != 0u) {
+    if (n > 16u || flags != 1u) {
       if (threadIdx.x == 0u) device_latch(a.fault);
       return;
     }
     const unsigned tid = threadIdx.x;
-    if ((flags & 1u) != 0u) {
-      const uint32_t base_off = (1u << (n + 1u)) - 2u;
-      if (tid == 0u) a.fold_state[dst_off + base_off] = {1, 0};
-      __syncthreads();
-      for (uint32_t step = 0u; step < n; ++step) {
-        const uint32_t k = n - 1u - step;
-        const bjc::F128 uk = a.fold_state[u_off + k];
-        const uint32_t parent_len = 1u << step;
-        const uint32_t parent_off = (1u << (n + 1u)) - (1u << (step + 1u));
-        const uint32_t level_off = (1u << (n + 1u)) - (1u << (step + 2u));
-        for (uint32_t i = tid; i < parent_len; i += blockDim.x) {
-          const bjc::F128 p = a.fold_state[dst_off + parent_off + i];
-          const bjc::F128 hi = bjc::f128_mul(p, uk, zero);
-          a.fold_state[dst_off + level_off + 2u * i] = bjc::f128_add(p, hi);
-          a.fold_state[dst_off + level_off + 2u * i + 1u] = hi;
-        }
-        __syncthreads();
+    const uint32_t base_off = (1u << (n + 1u)) - 2u;
+    if (tid == 0u) a.fold_state[dst_off + base_off] = {1, 0};
+    __syncthreads();
+    for (uint32_t step = 0u; step < n; ++step) {
+      const uint32_t k = n - 1u - step;
+      const bjc::F128 uk = a.fold_state[u_off + k];
+      const uint32_t parent_len = 1u << step;
+      const uint32_t parent_off = (1u << (n + 1u)) - (1u << (step + 1u));
+      const uint32_t level_off = (1u << (n + 1u)) - (1u << (step + 2u));
+      for (uint32_t i = tid; i < parent_len; i += blockDim.x) {
+        const bjc::F128 p = a.fold_state[dst_off + parent_off + i];
+        const bjc::F128 hi = bjc::f128_mul(p, uk, zero);
+        a.fold_state[dst_off + level_off + 2u * i] = bjc::f128_add(p, hi);
+        a.fold_state[dst_off + level_off + 2u * i + 1u] = hi;
       }
-      return;
-    }
-    __shared__ bjc::F128 s_lo[256], s_hi[256];
-    const uint32_t lo_bits = (n <= 8u) ? n : 8u;
-    const uint32_t hi_bits = n - lo_bits;
-    auto expand_half = [&](bjc::F128* buf, uint32_t off, uint32_t bits) {
-      if (tid == 0u) buf[0] = {1, 0};
       __syncthreads();
-      for (uint32_t b = 0u; b < bits; ++b) {
-        const uint32_t half = 1u << b;
-        const bjc::F128 ub = a.fold_state[off + b];
-        if (tid < half) {
-          const bjc::F128 p = buf[tid];
-          const bjc::F128 hi = bjc::f128_mul(p, ub, zero);
-          buf[tid] = bjc::f128_add(p, hi);
-          buf[tid + half] = hi;
-        }
-        __syncthreads();
-      }
-    };
-    expand_half(s_lo, u_off, lo_bits);
-    if (hi_bits != 0u) expand_half(s_hi, u_off + lo_bits, hi_bits);
-    const uint32_t total = 1u << n;
-    for (uint32_t idx = tid; idx < total; idx += blockDim.x) {
-      a.fold_state[dst_off + idx] =
-          (hi_bits == 0u) ? s_lo[idx] : bjc::f128_mul(s_lo[idx & 255u], s_hi[idx >> 8], zero);
     }
     return;
   }
@@ -1550,9 +1522,9 @@ __device__ __noinline__ uint32_t fill_lane_sub_tile(RoundStaticStorage<true>* sh
   const uint8_t st_byte = shared->warp_state[warp];
   const uint32_t sub = st_byte & 0x1fu;
   if (sub >= shared->loop.extra1) {
+    __syncwarp();
     if (s == 0u) {
       shared->warp_base[warp] += shared->loop.step0;
-      shared->warp_state[warp] = 0u;
     }
     __syncwarp();
     return 2u;
@@ -1730,6 +1702,7 @@ __device__ __noinline__ uint32_t fill_record_tile(Storage* shared) {
   const bool warp_has_bad =
       any_col_bad || (triples && pass != 0u && ((shared->warp_state[w] & 2u) != 0u));
   if constexpr (triples) {
+    __syncwarp();
     if (s == 0u) {
       shared->warp_state[w] =
           static_cast<uint8_t>((shared->warp_state[w] & 1u) | (warp_has_bad ? 2u : 0u));
@@ -1882,6 +1855,7 @@ __device__ __forceinline__ TileLaneState tile_lane_state(const Storage* shared, 
 
 template <typename Tile, typename Storage>
 __device__ __forceinline__ void advance_warp(Storage* shared) {
+  __syncwarp();
   if ((threadIdx.x % kWarpSize) == 0u) {
     const unsigned w = threadIdx.x / kWarpSize;
     if constexpr (Tile::is_lane) {
@@ -2014,55 +1988,11 @@ __device__ __noinline__ bool eval_tile_fallback(Storage* shared) {
     dead_mask = __ballot_sync(0xffffffffu, st.dead);
   }
   bool bad = false;
-  if constexpr (pass_pairs > output_pairs) {
-    static_assert(pass_pairs == 16u && Tile::samples == 4u);
-    const uint32_t ad_mask = (active_mask & 0xffffu) | (dead_mask << 16);
-#pragma unroll 1
-    for (uint32_t mi = 0u; mi < shared->args.num_members && !bad; ++mi) {
-      const uint32_t live16 =
-          (ad_mask & 0xffffu) & ~((((shared->dead_zero_mask >> mi) & 1u) != 0u) ? (ad_mask >> 16)
-                                                                                 : 0u);
-      if (live16 == 0u) continue;
-#pragma unroll 1
-      for (uint32_t iter = 0u; iter < pass_pairs * Tile::samples && !bad; ++iter) {
-        const uint32_t src_slot = iter & (pass_pairs - 1u);
-        const uint32_t cur_live =
-            (ad_mask & 0xffffu) & ~((((shared->dead_zero_mask >> mi) & 1u) != 0u) ? (ad_mask >> 16)
-                                                                                   : 0u);
-        if (((cur_live >> src_slot) & 1u) == 0u) continue;
-        const CompactMemberProg prog =
-            load_member_prog(shared->args.meta, shared->args.members_at, mi);
-        const uint32_t ssample = iter / pass_pairs;
-        if (ssample >= compact_eval_width(prog.width, (shared->layout.flags & kLayoutSkipOne) != 0u)) {
-          break;
-        }
-        const uint64_t spair = tile_lane_state<Tile>(shared, src_slot, src_slot).pair;
-        const unsigned rec_slot = src_slot >> shared->layout.lane_shift;
-        const uint32_t srec_off =
-            uint32_t(shared->layout.recs_off) +
-            ((threadIdx.x / kWarpSize) * Tile::pairs + rec_slot) * Tile::records *
-                uint32_t(sizeof(DecodedRecord));
-        const uint32_t sx =
-            compact_eval_x(ssample, (shared->layout.flags & kLayoutSkipOne) != 0u);
-        WarpSlotFile slots{};
-        const WarpFallbackSampler<Tile::banked_zero, IsRecord> sampler{
-            srec_off | uint32_t((shared->layout.flags & kLayoutWordLut) != 0u)};
-        const bjc::F128 v =
-            eval_member_program_with<WarpSlotFile, WarpFallbackSampler<Tile::banked_zero, IsRecord>,
-                                     false>(shared->args, prog, nullptr, spair, sx, nullptr, slots,
-                                            sampler, &bad, shared->zero);
-        if (bad) break;
-        if ((threadIdx.x % kWarpSize) == 0u) {
-          accumulate_warp_sample<Tile>(shared->args, shared->layout.acc_off, mi, iter / pass_pairs,
-                                       v);
-        }
-      }
-    }
-    advance_warp<Tile>(shared);
-    return bad;
-  }
+  constexpr unsigned samples_per_pass = kWarpSize / pass_pairs;
+  constexpr unsigned sample_passes =
+      (pass_pairs > output_pairs) ? (Tile::samples / samples_per_pass) : 1u;
 
-  auto run_warp = [&](uint32_t mi, uint32_t mask) {
+  auto run_warp = [&](uint32_t mi, uint32_t mask, uint32_t sample_base) {
     while (mask != 0u && !bad) {
       const unsigned src = static_cast<unsigned>(__ffs(static_cast<int>(mask)) - 1);
       mask &= mask - 1u;
@@ -2073,7 +2003,7 @@ __device__ __noinline__ bool eval_tile_fallback(Storage* shared) {
           const unsigned first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
           return src_slot ? (first + src - Tile::primary) : src;
         } else {
-          return src / pass_pairs;
+          return sample_base + (src / pass_pairs);
         }
       }();
       const uint64_t spair = tile_lane_state<Tile>(shared, src, src_slot).pair;
@@ -2093,9 +2023,8 @@ __device__ __noinline__ bool eval_tile_fallback(Storage* shared) {
       const WarpFallbackSampler<Tile::banked_zero, IsRecord> sampler{
           srec_off | uint32_t((shared->layout.flags & kLayoutWordLut) != 0u)};
       const bjc::F128 v =
-          eval_member_program_with<WarpSlotFile, WarpFallbackSampler<Tile::banked_zero, IsRecord>,
-                                   false>(shared->args, prog, nullptr, spair, sx, nullptr, slots,
-                                          sampler, &bad, shared->zero);
+          eval_member_program_with<WarpSlotFile, WarpFallbackSampler<Tile::banked_zero, IsRecord>>(
+              shared->args, prog, nullptr, spair, sx, nullptr, slots, sampler, &bad, shared->zero);
       if (bad) break;
       if ((threadIdx.x % kWarpSize) == 0u) {
         accumulate_warp_sample<Tile>(shared->args, shared->layout.acc_off, mi, ssample, v);
@@ -2104,10 +2033,10 @@ __device__ __noinline__ bool eval_tile_fallback(Storage* shared) {
   };
 
   for (uint32_t mi = 0u; mi < shared->args.num_members && !bad; ++mi) {
-    const bool dead_zero = ((shared->dead_zero_mask >> mi) & 1u) != 0u;
-    const uint32_t live_mask = active_mask & ~(dead_zero ? dead_mask : 0u);
-    if (live_mask == 0u) continue;
     if constexpr (triples) {
+      const bool dead_zero = ((shared->dead_zero_mask >> mi) & 1u) != 0u;
+      const uint32_t live_mask = active_mask & ~(dead_zero ? dead_mask : 0u);
+      if (live_mask == 0u) continue;
       const unsigned l_s = threadIdx.x % kWarpSize;
       const uint32_t width = compact_eval_width(
           load_member_prog(shared->args.meta, shared->args.members_at, mi).width,
@@ -2115,13 +2044,19 @@ __device__ __noinline__ bool eval_tile_fallback(Storage* shared) {
       const unsigned first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
       const unsigned eval_slot = unsigned(l_s >= Rec32Triples::primary);
       const unsigned x = eval_slot ? first + l_s - Tile::primary : l_s;
-      run_warp(mi, live_mask & __ballot_sync(0xffffffffu, x < width));
+      run_warp(mi, live_mask & __ballot_sync(0xffffffffu, x < width), 0u);
     } else {
-      const uint32_t width = compact_eval_width(
-          load_member_prog(shared->args.meta, shared->args.members_at, mi).width,
-          (shared->layout.flags & kLayoutSkipOne) != 0u);
-      const unsigned l_sample = (threadIdx.x % kWarpSize) / pass_pairs;
-      run_warp(mi, live_mask & __ballot_sync(0xffffffffu, l_sample < width));
+      for (unsigned sp = 0u; sp < sample_passes && !bad; ++sp) {
+        const bool dead_zero = ((shared->dead_zero_mask >> mi) & 1u) != 0u;
+        const uint32_t live_mask = active_mask & ~(dead_zero ? dead_mask : 0u);
+        if (live_mask == 0u) break;
+        const uint32_t sample_base = sp * samples_per_pass;
+        const uint32_t width = compact_eval_width(
+            load_member_prog(shared->args.meta, shared->args.members_at, mi).width,
+            (shared->layout.flags & kLayoutSkipOne) != 0u);
+        const unsigned l_sample = sample_base + (threadIdx.x % kWarpSize) / pass_pairs;
+        run_warp(mi, live_mask & __ballot_sync(0xffffffffu, l_sample < width), sample_base);
+      }
     }
   }
   advance_warp<Tile>(shared);
@@ -2196,7 +2131,7 @@ __device__ __noinline__ bool init_round_block(Storage* storage) {
   }
   __syncthreads();
 
-  if (shared.status_bad != 0u || a.pairs == 0ull) {
+  if (__syncthreads_or(shared.status_bad != 0u || a.pairs == 0ull) != 0) {
     zero_partials(a);
     return false;
   }

@@ -54,7 +54,7 @@ use super::compact::{
     COMPACT_NONE, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_WORD_LUT_FIELDS,
 };
 use super::launch::round_blocks;
-use super::lower::{CompactPortFamilyImage, PortLoweringCache, RankLayout};
+use super::lower::{CompactPortFamilyImage, RankLayout};
 use super::{
     check_family_degrees, launch_port_reply, PortReplyArgs, COMPACT_PORT_MAX_BLOCKS,
     PORT_MAX_DEGREE, PORT_STRIDE,
@@ -651,9 +651,14 @@ impl HostMirrorSession {
     ) -> Result<Self, BinaryJoltProverError> {
         use super::interpolation_table;
 
-        let image =
-            CompactPortFamilyImage::lower(members, &plan.group, &plan.geometry.family, source.live)
-                .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
+        let mut image = CompactPortFamilyImage::lower_with_fields(
+            members,
+            &plan.group,
+            &plan.geometry.family,
+            source.live,
+            Some(&plan.sender_fields),
+        )
+        .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
         let headers = match source.header_kind {
             PortHeaderKind::Call4 => source.headers_u32.as_ref().map_or(0, |h| h.len() / 4),
             PortHeaderKind::Key64 => source.keys_u64.as_ref().map_or(0, Vec::len),
@@ -677,6 +682,42 @@ impl HostMirrorSession {
             .caps
             .check_image(plan.geometry.family.records, &image)
             .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
+        if image.pub_tables.len() < image.pub_tables_total_len {
+            use binary_jolt_kernels::round::eq::eq_table;
+
+            let jobs_at = image.eq_expand_jobs_at as usize;
+            let meta_word = |idx: usize| -> Result<u32, BinaryJoltProverError> {
+                let raw = image
+                    .meta
+                    .get(idx / 4)
+                    .ok_or_else(|| device_err("host mirror eq job offset out of bounds"))?
+                    .to_raw();
+                Ok((raw >> ((idx % 4) * 32)) as u32)
+            };
+            image
+                .pub_tables
+                .reserve(image.pub_tables_total_len - image.pub_tables.len());
+            for j in 0..image.eq_expand_job_count as usize {
+                let u_off = meta_word(jobs_at + j * 4)? as usize;
+                let dst_off = meta_word(jobs_at + j * 4 + 1)? as usize;
+                let n = meta_word(jobs_at + j * 4 + 2)? as usize;
+                let flags = meta_word(jobs_at + j * 4 + 3)?;
+                if flags != 1
+                    || dst_off != image.pub_tables.len()
+                    || u_off
+                        .checked_add(n)
+                        .is_none_or(|e| e > image.pub_tables.len())
+                {
+                    return Err(device_err("host mirror malformed eq expansion job"));
+                }
+                let coords = image.pub_tables[u_off..u_off + n].to_vec();
+                for k in 0..=n {
+                    image
+                        .pub_tables
+                        .extend_from_slice(&eq_table(&coords[k..], None));
+                }
+            }
+        }
         let fold_state = image.fold_state.clone();
         let interpolation =
             interpolation_table().map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
@@ -905,7 +946,7 @@ pub struct PortProjectionPlan {
     fold_state: TableId<F128>,
     meta: TableId<F128>,
     bound_source: Mutex<Option<PortSourceBinding>>,
-    lowering_cache: Mutex<PortLoweringCache>,
+    sender_fields: [Option<Vec<Vec<Functional>>>; 2],
 }
 
 impl PortProjectionPlan {
@@ -937,6 +978,10 @@ impl PortProjectionPlan {
         let log_t = shape.log_t() as usize;
         let port_words = derive_port_words(&geometry.family.lowering)?;
         let caps = Self::capacities(geometry, group, log_t)?;
+        let sender_fields = [
+            compile_family_fields(&geometry.family, false).ok(),
+            compile_family_fields(&geometry.family, true).ok(),
+        ];
         let live = RangeInclusive::new(stage, stage);
         shape.declaring(|shape| {
             Ok(Self {
@@ -952,7 +997,7 @@ impl PortProjectionPlan {
                 port_words,
                 caps,
                 bound_source: Mutex::new(None),
-                lowering_cache: Mutex::new(PortLoweringCache::default()),
+                sender_fields,
             })
         })
     }
@@ -1287,20 +1332,13 @@ impl ProjectionPlan for PortProjectionPlan {
             .clone()
             .ok_or_else(|| device_err("port projection requires a bound device source"))?;
         let resolved = self.resolve_source(sources, &binding)?;
-        let image = {
-            let mut cache = self
-                .lowering_cache
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            CompactPortFamilyImage::lower_with_cache(
-                members,
-                &self.group,
-                &self.geometry.family,
-                resolved.live,
-                Some(&mut cache),
-                cfg!(feature = "cuda"),
-            )
-        }
+        let image = CompactPortFamilyImage::lower_with_fields(
+            members,
+            &self.group,
+            &self.geometry.family,
+            resolved.live,
+            Some(&self.sender_fields),
+        )
         .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))?;
 
         if image.num_pushed_cols > 0

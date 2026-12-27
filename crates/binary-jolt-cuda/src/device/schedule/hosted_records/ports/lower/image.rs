@@ -28,10 +28,7 @@ use super::super::compact::{
     COMPACT_VARY_COLS_SHIFT, COMPACT_WORD_LUT_FIELDS, COMPACT_WORD_NIBBLES,
 };
 use super::super::{HostedRecordError, PORT_MAX_DEGREE, PORT_STRIDE};
-use super::schedule::{
-    schedule_member_dag, schedule_member_dag_with_template, MemberScheduleTemplate,
-    ScheduledMemberDag, TableScheduleTag,
-};
+use super::schedule::{schedule_member_dag, ScheduledMemberDag};
 use super::{lane_point, offset, Meta};
 use crate::device::schedule::bytecode::projection::Group;
 
@@ -68,11 +65,6 @@ impl RankLayout {
 
 type RankWindow = [u32; 4];
 
-enum JointTileTarget {
-    SharedSplitEq(usize),
-    OwnPoint(u32),
-}
-
 fn rank_column(
     factor: &SymbolicPortFactor,
     send: &PortSendSpec<'_>,
@@ -81,7 +73,7 @@ fn rank_column(
     find_split_eq: impl Fn(&[F128]) -> Option<usize>,
     meta: &mut Meta,
     public: &mut Vec<F128>,
-) -> Result<(CompactColDesc, Option<JointTileTarget>), HostedRecordError> {
+) -> Result<(CompactColDesc, Option<usize>), HostedRecordError> {
     let invalid = || HostedRecordError::Shape("invalid scalar port weight");
     let kind = send.family.lowering.straddle_family().ok_or_else(invalid)?;
     let m = send.family.records;
@@ -98,13 +90,24 @@ fn rank_column(
             return Err(invalid());
         }
         let half = m / 2;
-        let target = if let Some(split_id) = find_split_eq(record_point) {
-            JointTileTarget::SharedSplitEq(split_id)
-        } else {
-            let u_off = offset(public.len())?;
-            public.extend_from_slice(record_point);
-            JointTileTarget::OwnPoint(u_off)
-        };
+        if m == 0 {
+            let unit_off = offset(public.len())?;
+            public.push(F128::one());
+            return Ok((
+                CompactColDesc {
+                    kind: CompactFactorClass::RankWeight as u32,
+                    lane_window: 0,
+                    bank_col,
+                    data_offset: unit_off,
+                    aux1: unit_off,
+                    aux2: 1,
+                    aux3: offset(live)?,
+                    reserved: 0,
+                },
+                None,
+            ));
+        }
+        let split_id = find_split_eq(record_point).ok_or_else(invalid)?;
         return Ok((
             CompactColDesc {
                 kind: CompactFactorClass::RankWeight as u32,
@@ -116,7 +119,7 @@ fn rank_column(
                 aux3: offset(live)?,
                 reserved: 0,
             },
-            Some(target),
+            Some(split_id),
         ));
     }
     let data_offset = meta.at()?;
@@ -246,61 +249,6 @@ pub struct CompactPortFamilyImage {
     pub replay: Option<PortReplaySpec>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum DagNodeKey {
-    Column(usize),
-    Product2(usize, usize),
-    Product(Vec<usize>),
-    Sum(Vec<usize>),
-}
-
-impl DagNodeKey {
-    fn from_slice(nodes: &[RecordProductNode]) -> Vec<Self> {
-        nodes
-            .iter()
-            .map(|node| match node {
-                RecordProductNode::Column(c) => Self::Column(*c),
-                RecordProductNode::Product2(a, b) => Self::Product2(*a, *b),
-                RecordProductNode::Product(ch) => Self::Product(ch.clone()),
-                RecordProductNode::Sum(ch) => Self::Sum(ch.clone()),
-            })
-            .collect()
-    }
-
-    fn matches_slice(keys: &[Self], nodes: &[RecordProductNode]) -> bool {
-        keys.len() == nodes.len()
-            && keys.iter().zip(nodes).all(|(k, n)| match (k, n) {
-                (Self::Column(a), RecordProductNode::Column(b)) => a == b,
-                (Self::Product2(a0, a1), RecordProductNode::Product2(b0, b1)) => {
-                    a0 == b0 && a1 == b1
-                }
-                (Self::Product(a), RecordProductNode::Product(b))
-                | (Self::Sum(a), RecordProductNode::Sum(b)) => a == b,
-                _ => false,
-            })
-    }
-}
-
-#[derive(Clone, Debug)]
-struct MemberLoweringCache {
-    offset: usize,
-    degrees: Vec<usize>,
-    term_zero_mask: Vec<bool>,
-    round_widths: Vec<u32>,
-    template: MemberScheduleTemplate,
-}
-
-/// Cross-cut cache of shape-invariant sender field layouts and member DAG schedules
-/// for one fixed `PortFamily`.
-#[derive(Clone, Debug, Default)]
-pub struct PortLoweringCache {
-    sender_fields: [Option<Vec<Vec<Functional>>>; 2],
-    nodes: Vec<DagNodeKey>,
-    col_tags: Vec<TableScheduleTag>,
-    col_varies: Vec<u64>,
-    members: Vec<MemberLoweringCache>,
-}
-
 const _: () = assert!(COMPACT_WORD_NIBBLES * COMPACT_NIBBLE_PATTERNS == COMPACT_WORD_LUT_FIELDS);
 
 fn build_nibble_lut(r_bit: &[F128]) -> Result<Vec<F128>, HostedRecordError> {
@@ -322,49 +270,6 @@ fn build_nibble_lut(r_bit: &[F128]) -> Result<Vec<F128>, HostedRecordError> {
         }
     }
     Ok(lut)
-}
-
-pub(crate) fn fill_suffix_pyramid(coords: &[F128], out: &mut Vec<F128>) {
-    let n = coords.len();
-    let total = (1usize << (n + 1)) - 1;
-    let start = out.len();
-    out.resize(start + total, ZERO);
-    let buf = &mut out[start..start + total];
-    buf[total - 1] = F128::one();
-    for step in 0..n {
-        let k = n - 1 - step;
-        let uk = coords[k];
-        let parent_len = 1usize << step;
-        let parent_off = (1usize << (n + 1)) - (1usize << (step + 1));
-        let level_off = (1usize << (n + 1)) - (1usize << (step + 2));
-        let (left, right) = buf.split_at_mut(parent_off);
-        let dst = &mut left[level_off..level_off + 2 * parent_len];
-        let src = &right[..parent_len];
-        for (i, &p) in src.iter().enumerate() {
-            let hi = p * uk;
-            dst[2 * i] = p + hi;
-            dst[2 * i + 1] = hi;
-        }
-    }
-}
-
-pub(crate) fn fill_eq_table(coords: &[F128], out: &mut Vec<F128>) {
-    let n = coords.len();
-    let total = 1usize << n;
-    let start = out.len();
-    out.resize(start + total, ZERO);
-    let buf = &mut out[start..start + total];
-    buf[0] = F128::one();
-    for (b, &ub) in coords.iter().enumerate() {
-        let half = 1usize << b;
-        let (lo, hi) = buf.split_at_mut(half);
-        for (l, h) in lo.iter_mut().zip(&mut hi[..half]) {
-            let p = *l;
-            let prod = p * ub;
-            *l = p + prod;
-            *h = prod;
-        }
-    }
 }
 
 fn table_varies_mask(table: &SymbolicPortTable, nu: usize, m: usize) -> u64 {
@@ -553,28 +458,17 @@ fn lower_sender_fields(
     lanes_bits: usize,
     base_cols: usize,
     pub_tables: &mut Vec<F128>,
-    cache: Option<&mut PortLoweringCache>,
+    cached_fields: Option<&[Vec<Functional>]>,
 ) -> Result<Vec<CompactEndpointField>, HostedRecordError> {
     let family = send.family;
     let lane_count = 1usize
         .checked_shl(lanes_bits as u32)
         .ok_or(HostedRecordError::Shape("lane count overflow"))?;
-    let linked_idx = usize::from(send.points.r_3.is_some());
     let mut compiled_lanes: Vec<Option<PortReads>> = (0..lane_count).map(|_| None).collect();
 
     let owned_fields;
-    let field_groups: &[Vec<Functional>] = if let Some(c) = cache {
-        if c.sender_fields[linked_idx].is_none() {
-            let zero_lane = vec![ZERO; lanes_bits];
-            let reads = PortReads::compile(family, send.points, &zero_lane, Some(send.mirror))
-                .map_err(|_| HostedRecordError::Shape("failed to compile verifier PortReads"))?;
-            let fields = family.fields(&reads).map_err(|_| {
-                HostedRecordError::Shape("failed to derive verifier PortFamily::fields")
-            })?;
-            compiled_lanes[0] = Some(reads);
-            c.sender_fields[linked_idx] = Some(fields);
-        }
-        c.sender_fields[linked_idx].as_deref().unwrap_or(&[])
+    let field_groups: &[Vec<Functional>] = if let Some(fields) = cached_fields {
+        fields
     } else {
         let zero_lane = vec![ZERO; lanes_bits];
         let reads = PortReads::compile(family, send.points, &zero_lane, Some(send.mirror))
@@ -690,19 +584,17 @@ impl CompactPortFamilyImage {
         expected_family: &PortFamily,
         live: usize,
     ) -> Result<Self, HostedRecordError> {
-        Self::lower_with_cache(queued, group, expected_family, live, None, false)
+        Self::lower_with_fields(queued, group, expected_family, live, None)
     }
 
-    /// Lowers queued `PortCarrier` members, reusing shape-invariant sender layouts and DAG
-    /// schedules from `cache` and optionally leaving `SplitEq`/`JointTile` eq tables for device
-    /// expansion when `defer_eq_tables` is true.
-    pub fn lower_with_cache(
+    /// Lowers queued `PortCarrier` members, reusing precomputed immutable family field groups
+    /// when supplied by `PortProjectionPlan`.
+    pub(crate) fn lower_with_fields(
         queued: &[Box<dyn HostedProver>],
         group: &Group,
         expected_family: &PortFamily,
         live: usize,
-        cache: Option<&mut PortLoweringCache>,
-        defer_eq_tables: bool,
+        sender_fields: Option<&[Option<Vec<Vec<Functional>>>; 2]>,
     ) -> Result<Self, HostedRecordError> {
         let invalid = || HostedRecordError::Shape("compact port family lowering mismatch");
         if queued.is_empty()
@@ -759,15 +651,16 @@ impl CompactPortFamilyImage {
         }
         let send = send_spec.ok_or_else(invalid)?;
         let initial_claims: Vec<F128> = queued.iter().map(|m| m.input_claim()).collect();
-        Self::lower_symbolic_with_cache(
+        let cached_fields = sender_fields
+            .and_then(|slots| slots[usize::from(send.points.r_3.is_some())].as_deref());
+        Self::lower_symbolic_inner(
             &specs,
             &send,
             &group.degrees,
             &initial_claims,
             group.fields,
             live,
-            cache,
-            defer_eq_tables,
+            cached_fields,
         )
     }
 
@@ -780,7 +673,7 @@ impl CompactPortFamilyImage {
         expected_fields: usize,
         live: usize,
     ) -> Result<Self, HostedRecordError> {
-        Self::lower_symbolic_with_cache(
+        Self::lower_symbolic_inner(
             specs,
             send,
             degrees,
@@ -788,23 +681,17 @@ impl CompactPortFamilyImage {
             expected_fields,
             live,
             None,
-            false,
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "internal lowering entry with optional cross-cut cache"
-    )]
-    pub fn lower_symbolic_with_cache(
+    fn lower_symbolic_inner(
         specs: &[SymbolicPortSpec<'_>],
         send: &PortSendSpec<'_>,
         degrees: &[Vec<usize>],
         initial_claims: &[F128],
         expected_fields: usize,
         live: usize,
-        mut cache: Option<&mut PortLoweringCache>,
-        defer_eq_tables: bool,
+        cached_fields: Option<&[Vec<Functional>]>,
     ) -> Result<Self, HostedRecordError> {
         let invalid = || HostedRecordError::Shape("invalid symbolic port specification");
         if specs.is_empty()
@@ -930,7 +817,7 @@ impl CompactPortFamilyImage {
         let mut has_tile = false;
         let mut joint = false;
         let mut trace = false;
-        let mut joint_target: Option<(usize, JointTileTarget)> = None;
+        let mut joint_split_id: Option<(usize, usize)> = None;
         let scalar = send.family.lowering.straddle_family();
         let mut col_varies: Vec<u64> = Vec::with_capacity(base_cols);
 
@@ -1052,7 +939,7 @@ impl CompactPortFamilyImage {
                     {
                         return Err(invalid());
                     }
-                    let (desc, target) = rank_column(
+                    let (desc, split_id) = rank_column(
                         &table.factor,
                         send,
                         live,
@@ -1061,8 +948,8 @@ impl CompactPortFamilyImage {
                         &mut meta,
                         &mut pub_tables,
                     )?;
-                    if let Some(target) = target {
-                        joint_target = Some((col_idx, target));
+                    if let Some(split_id) = split_id {
+                        joint_split_id = Some((col_idx, split_id));
                     }
                     witness_cols.push(offset(col_idx)?);
                     *seen = true;
@@ -1314,7 +1201,7 @@ impl CompactPortFamilyImage {
             nu,
             base_cols,
             &mut pub_tables,
-            cache.as_deref_mut(),
+            cached_fields,
         )?;
         if endpoint_fields.len() != expected_fields {
             return Err(HostedRecordError::Shape(
@@ -1322,162 +1209,28 @@ impl CompactPortFamilyImage {
             ));
         }
 
-        // 6. Check per-round degrees and compile or replay register-bounded bytecode per member.
+        // 6. Check per-round degrees and compile register-bounded bytecode per member.
         let mut members = Vec::with_capacity(specs.len());
         let mut peak_slots = 0usize;
         let mut total_products = 0usize;
-        if let Some(cache) = cache {
-            let col_tags: Vec<TableScheduleTag> =
-                first.tables.iter().map(TableScheduleTag::of).collect();
-            let family_hit = cache.members.len() == specs.len()
-                && cache.col_tags == col_tags
-                && cache.col_varies == col_varies
-                && DagNodeKey::matches_slice(&cache.nodes, first.nodes);
-            if !family_hit {
-                cache.nodes = DagNodeKey::from_slice(first.nodes);
-                cache.col_tags = col_tags;
-                cache.col_varies.clone_from(&col_varies);
-                cache.members.clear();
-                cache.members.reserve(specs.len());
-            }
-            for (mi, (sym, deg)) in specs.iter().zip(degrees).enumerate() {
-                let (round_widths, schedule) = if family_hit {
-                    let cached = &cache.members[mi];
-                    if cached.offset == sym.offset && cached.degrees == *deg {
-                        if let Some(schedule) =
-                            cached
-                                .template
-                                .try_emit(sym.terms, &mut meta, &mut pub_tables)?
-                        {
-                            let zeros_match = cached.term_zero_mask.len() == sym.terms.len()
-                                && cached
-                                    .term_zero_mask
-                                    .iter()
-                                    .zip(sym.terms)
-                                    .all(|(&z, &(c, _))| z == c.is_zero());
-                            let round_widths = if zeros_match {
-                                cached.round_widths.clone()
-                            } else {
-                                check_symbolic_dag_degrees(
-                                    sym.nodes,
-                                    sym.terms,
-                                    &col_varies,
-                                    sym.offset,
-                                    deg,
-                                )?
-                            };
-                            (round_widths, schedule)
-                        } else {
-                            let round_widths = check_symbolic_dag_degrees(
-                                sym.nodes,
-                                sym.terms,
-                                &col_varies,
-                                sym.offset,
-                                deg,
-                            )?;
-                            let (schedule, template) = schedule_member_dag_with_template(
-                                sym.nodes,
-                                sym.terms,
-                                sym.tables,
-                                &mut meta,
-                                &mut pub_tables,
-                            )?;
-                            cache.members[mi] = MemberLoweringCache {
-                                offset: sym.offset,
-                                degrees: deg.clone(),
-                                term_zero_mask: sym
-                                    .terms
-                                    .iter()
-                                    .map(|&(c, _)| c.is_zero())
-                                    .collect(),
-                                round_widths: round_widths.clone(),
-                                template,
-                            };
-                            (round_widths, schedule)
-                        }
-                    } else {
-                        let round_widths = check_symbolic_dag_degrees(
-                            sym.nodes,
-                            sym.terms,
-                            &col_varies,
-                            sym.offset,
-                            deg,
-                        )?;
-                        let (schedule, template) = schedule_member_dag_with_template(
-                            sym.nodes,
-                            sym.terms,
-                            sym.tables,
-                            &mut meta,
-                            &mut pub_tables,
-                        )?;
-                        cache.members[mi] = MemberLoweringCache {
-                            offset: sym.offset,
-                            degrees: deg.clone(),
-                            term_zero_mask: sym.terms.iter().map(|&(c, _)| c.is_zero()).collect(),
-                            round_widths: round_widths.clone(),
-                            template,
-                        };
-                        (round_widths, schedule)
-                    }
-                } else {
-                    let round_widths = check_symbolic_dag_degrees(
-                        sym.nodes,
-                        sym.terms,
-                        &col_varies,
-                        sym.offset,
-                        deg,
-                    )?;
-                    let (schedule, template) = schedule_member_dag_with_template(
-                        sym.nodes,
-                        sym.terms,
-                        sym.tables,
-                        &mut meta,
-                        &mut pub_tables,
-                    )?;
-                    cache.members.push(MemberLoweringCache {
-                        offset: sym.offset,
-                        degrees: deg.clone(),
-                        term_zero_mask: sym.terms.iter().map(|&(c, _)| c.is_zero()).collect(),
-                        round_widths: round_widths.clone(),
-                        template,
-                    });
-                    (round_widths, schedule)
-                };
-                peak_slots = peak_slots.max(schedule.peak_slots);
-                total_products = total_products.saturating_add(schedule.product_count);
-                members.push(CompactPortMemberImage {
-                    offset: sym.offset,
-                    rounds: deg.len(),
-                    degrees: deg.clone(),
-                    round_widths,
-                    schedule,
-                });
-            }
-        } else {
-            for (sym, deg) in specs.iter().zip(degrees) {
-                let round_widths =
-                    check_symbolic_dag_degrees(sym.nodes, sym.terms, &col_varies, sym.offset, deg)?;
-                let schedule = schedule_member_dag(
-                    sym.nodes,
-                    sym.terms,
-                    sym.tables,
-                    &mut meta,
-                    &mut pub_tables,
-                )?;
-                peak_slots = peak_slots.max(schedule.peak_slots);
-                total_products = total_products.saturating_add(schedule.product_count);
-                members.push(CompactPortMemberImage {
-                    offset: sym.offset,
-                    rounds: deg.len(),
-                    degrees: deg.clone(),
-                    round_widths,
-                    schedule,
-                });
-            }
+        for (sym, deg) in specs.iter().zip(degrees) {
+            let round_widths =
+                check_symbolic_dag_degrees(sym.nodes, sym.terms, &col_varies, sym.offset, deg)?;
+            let schedule =
+                schedule_member_dag(sym.nodes, sym.terms, sym.tables, &mut meta, &mut pub_tables)?;
+            peak_slots = peak_slots.max(schedule.peak_slots);
+            total_products = total_products.saturating_add(schedule.product_count);
+            members.push(CompactPortMemberImage {
+                offset: sym.offset,
+                rounds: deg.len(),
+                degrees: deg.clone(),
+                round_widths,
+                schedule,
+            });
         }
 
-        // 7. Allocate SplitEq suffix pyramids and unshared JointTile eq tables in the tail of
-        //    `pub_tables` so CUDA uploads only the small host prefix and expands the tail on GPU.
+        // 7. Reserve SplitEq suffix pyramids in the tail of `pub_tables` for GPU expansion;
+        //    positive-width JointTile columns reuse their matching SplitEq pyramid bases.
         let mut tail_cursor = pub_tables.len();
         let mut eq_expand_jobs: Vec<[u32; 4]> = Vec::new();
         let half = m / 2;
@@ -1507,45 +1260,10 @@ impl CompactPortFamilyImage {
                 col.aux2 = entry.hi_pyr_offset;
             }
         }
-        if let Some((col_idx, target)) = joint_target {
-            let (lo_off, hi_off) = match target {
-                JointTileTarget::SharedSplitEq(split_id) => {
-                    let entry = split_eqs.get(split_id).ok_or_else(invalid)?;
-                    (entry.lo_pyr_offset, entry.hi_pyr_offset)
-                }
-                JointTileTarget::OwnPoint(u_off) => {
-                    let lo_off = offset(tail_cursor)?;
-                    tail_cursor = tail_cursor
-                        .checked_add(1usize << half)
-                        .ok_or_else(invalid)?;
-                    eq_expand_jobs.push([u_off, lo_off, half as u32, 0]);
-                    let hi_off = offset(tail_cursor)?;
-                    tail_cursor = tail_cursor
-                        .checked_add(1usize << hi_bits)
-                        .ok_or_else(invalid)?;
-                    eq_expand_jobs.push([u_off + half as u32, hi_off, hi_bits as u32, 0]);
-                    (lo_off, hi_off)
-                }
-            };
-            cols[col_idx].data_offset = lo_off;
-            cols[col_idx].aux1 = hi_off;
-        }
-        if !defer_eq_tables && !eq_expand_jobs.is_empty() {
-            pub_tables.reserve(tail_cursor - pub_tables.len());
-            for &[u_off, _dst_off, n, flags] in &eq_expand_jobs {
-                let n_usize = n as usize;
-                if n_usize > 16 {
-                    return Err(invalid());
-                }
-                let mut coords = [ZERO; 16];
-                coords[..n_usize]
-                    .copy_from_slice(&pub_tables[u_off as usize..u_off as usize + n_usize]);
-                if flags == 1 {
-                    fill_suffix_pyramid(&coords[..n_usize], &mut pub_tables);
-                } else {
-                    fill_eq_table(&coords[..n_usize], &mut pub_tables);
-                }
-            }
+        if let Some((col_idx, split_id)) = joint_split_id {
+            let entry = split_eqs.get(split_id).ok_or_else(invalid)?;
+            cols[col_idx].data_offset = entry.lo_pyr_offset;
+            cols[col_idx].aux1 = entry.hi_pyr_offset;
         }
         let mut pub_tables_total_len = tail_cursor;
         if pub_tables_total_len == 0 {

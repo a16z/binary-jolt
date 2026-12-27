@@ -47,389 +47,6 @@ impl ScheduledMemberDag {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FactorTag {
-    ConstOne,
-    Flag(usize),
-    Word,
-    SplitEq,
-    ConstLane { has_zero: bool },
-    Other,
-}
-
-/// Structural properties of one `SymbolicPortTable` inspected by the DAG scheduler.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct TableScheduleTag {
-    factor: FactorTag,
-    head_port_shift: Option<(usize, usize)>,
-    is_head: bool,
-}
-
-impl TableScheduleTag {
-    pub(super) fn of(table: &SymbolicPortTable) -> Self {
-        let factor = match &table.factor {
-            SymbolicPortFactor::ConstOne => FactorTag::ConstOne,
-            SymbolicPortFactor::Flag { flavour } => FactorTag::Flag(*flavour),
-            SymbolicPortFactor::Word { .. } => FactorTag::Word,
-            SymbolicPortFactor::SplitEq { .. } => FactorTag::SplitEq,
-            SymbolicPortFactor::ConstLane { values } => FactorTag::ConstLane {
-                has_zero: values.iter().any(Zero::is_zero),
-            },
-            _ => FactorTag::Other,
-        };
-        let is_head = matches!(
-            table.column,
-            Some(PortColumn::Read(Functional::Head { .. }))
-        );
-        let head_port_shift = match (table.column, &table.factor) {
-            (
-                Some(PortColumn::Read(Functional::Head { port, .. })),
-                SymbolicPortFactor::DictPtr { pointer, shift, .. },
-            ) if *pointer == Pointer::Base(port) => Some((port, *shift)),
-            _ => None,
-        };
-        Self {
-            factor,
-            head_port_shift,
-            is_head,
-        }
-    }
-}
-
-const COEFF_ZERO: u32 = 0;
-const COEFF_ONE: u32 = 1;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CoeffExpr {
-    Zero,
-    One,
-    Term(u32),
-    Add(u32, u32),
-    Mul(u32, u32),
-    Inv(u32),
-}
-
-#[derive(Clone, Copy, Debug)]
-struct SymCoeff {
-    val: F128,
-    expr: u32,
-}
-
-impl SymCoeff {
-    const ZERO: Self = Self {
-        val: F128::from_raw(0),
-        expr: COEFF_ZERO,
-    };
-    const ONE: Self = Self {
-        val: F128::from_raw(1),
-        expr: COEFF_ONE,
-    };
-}
-
-#[derive(Clone, Debug)]
-struct CoeffArena {
-    exprs: Vec<CoeffExpr>,
-}
-
-impl CoeffArena {
-    fn for_terms(num_terms: usize) -> Self {
-        let mut exprs = Vec::with_capacity(num_terms + 16);
-        exprs.push(CoeffExpr::Zero);
-        exprs.push(CoeffExpr::One);
-        for i in 0..num_terms {
-            exprs.push(CoeffExpr::Term(i as u32));
-        }
-        Self { exprs }
-    }
-
-    fn term(idx: usize, val: F128) -> SymCoeff {
-        SymCoeff {
-            val,
-            expr: (idx + 2) as u32,
-        }
-    }
-
-    fn add(&mut self, a: SymCoeff, b: SymCoeff) -> SymCoeff {
-        let val = a.val + b.val;
-        let expr = if a.expr == COEFF_ZERO {
-            b.expr
-        } else if b.expr == COEFF_ZERO {
-            a.expr
-        } else if a.expr == b.expr {
-            COEFF_ZERO
-        } else {
-            let id = self.exprs.len() as u32;
-            self.exprs.push(CoeffExpr::Add(a.expr, b.expr));
-            id
-        };
-        SymCoeff { val, expr }
-    }
-
-    fn mul(&mut self, a: SymCoeff, b: SymCoeff) -> SymCoeff {
-        let val = a.val * b.val;
-        let expr = if a.expr == COEFF_ZERO || b.expr == COEFF_ZERO {
-            COEFF_ZERO
-        } else if a.expr == COEFF_ONE {
-            b.expr
-        } else if b.expr == COEFF_ONE {
-            a.expr
-        } else {
-            let id = self.exprs.len() as u32;
-            self.exprs.push(CoeffExpr::Mul(a.expr, b.expr));
-            id
-        };
-        SymCoeff { val, expr }
-    }
-
-    fn inv(&mut self, a: SymCoeff) -> Option<SymCoeff> {
-        let val = a.val.inverse()?;
-        let expr = if a.expr == COEFF_ONE {
-            COEFF_ONE
-        } else {
-            let id = self.exprs.len() as u32;
-            self.exprs.push(CoeffExpr::Inv(a.expr));
-            id
-        };
-        Some(SymCoeff { val, expr })
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-struct CoeffGuards {
-    eq: Vec<(u32, u32)>,
-    nonzero: Vec<u32>,
-}
-
-impl CoeffGuards {
-    fn require_eq(&mut self, a: u32, b: u32) {
-        if a == b {
-            return;
-        }
-        let pair = if a < b { (a, b) } else { (b, a) };
-        if !self.eq.contains(&pair) {
-            self.eq.push(pair);
-        }
-    }
-
-    fn require_nonzero(&mut self, a: u32) {
-        if a != COEFF_ONE && !self.nonzero.contains(&a) {
-            self.nonzero.push(a);
-        }
-    }
-
-    fn extend(&mut self, other: &Self) {
-        for &(a, b) in &other.eq {
-            self.require_eq(a, b);
-        }
-        for &a in &other.nonzero {
-            self.require_nonzero(a);
-        }
-    }
-
-    fn check(&self, vals: &[F128]) -> bool {
-        self.nonzero.iter().all(|&a| !vals[a as usize].is_zero())
-            && self
-                .eq
-                .iter()
-                .all(|&(a, b)| vals[a as usize] == vals[b as usize])
-    }
-}
-
-fn eval_coeff_exprs(exprs: &[CoeffExpr], terms: &[(F128, usize)]) -> Option<Vec<F128>> {
-    let mut vals: Vec<F128> = Vec::with_capacity(exprs.len());
-    for &expr in exprs {
-        let v = match expr {
-            CoeffExpr::Zero => F128::zero(),
-            CoeffExpr::One => F128::one(),
-            CoeffExpr::Term(idx) => terms.get(idx as usize)?.0,
-            CoeffExpr::Add(a, b) => vals[a as usize] + vals[b as usize],
-            CoeffExpr::Mul(a, b) => vals[a as usize] * vals[b as usize],
-            CoeffExpr::Inv(a) => vals[a as usize].inverse()?,
-        };
-        vals.push(v);
-    }
-    Some(vals)
-}
-
-fn compact_template_arena(
-    arena: &CoeffArena,
-    const_exprs: &[u32],
-    guards: &CoeffGuards,
-) -> (Vec<CoeffExpr>, Vec<u32>, CoeffGuards) {
-    let mut keep = vec![false; arena.exprs.len()];
-    for &e in const_exprs {
-        keep[e as usize] = true;
-    }
-    for &(a, b) in &guards.eq {
-        keep[a as usize] = true;
-        keep[b as usize] = true;
-    }
-    for &e in &guards.nonzero {
-        keep[e as usize] = true;
-    }
-    for i in (0..arena.exprs.len()).rev() {
-        if !keep[i] {
-            continue;
-        }
-        match arena.exprs[i] {
-            CoeffExpr::Zero | CoeffExpr::One | CoeffExpr::Term(_) => {}
-            CoeffExpr::Add(a, b) | CoeffExpr::Mul(a, b) => {
-                keep[a as usize] = true;
-                keep[b as usize] = true;
-            }
-            CoeffExpr::Inv(a) => {
-                keep[a as usize] = true;
-            }
-        }
-    }
-    let mut remap = vec![0u32; arena.exprs.len()];
-    let mut exprs = Vec::new();
-    for (i, &expr) in arena.exprs.iter().enumerate() {
-        if !keep[i] {
-            continue;
-        }
-        remap[i] = exprs.len() as u32;
-        let remapped = match expr {
-            CoeffExpr::Zero | CoeffExpr::One | CoeffExpr::Term(_) => expr,
-            CoeffExpr::Add(a, b) => CoeffExpr::Add(remap[a as usize], remap[b as usize]),
-            CoeffExpr::Mul(a, b) => CoeffExpr::Mul(remap[a as usize], remap[b as usize]),
-            CoeffExpr::Inv(a) => CoeffExpr::Inv(remap[a as usize]),
-        };
-        exprs.push(remapped);
-    }
-    let mapped_consts = const_exprs.iter().map(|&e| remap[e as usize]).collect();
-    let mapped_guards = CoeffGuards {
-        eq: guards
-            .eq
-            .iter()
-            .map(|&(a, b)| (remap[a as usize], remap[b as usize]))
-            .collect(),
-        nonzero: guards.nonzero.iter().map(|&a| remap[a as usize]).collect(),
-    };
-    (exprs, mapped_consts, mapped_guards)
-}
-
-#[derive(Clone, Debug)]
-enum MemberScheduleKind {
-    Empty,
-    GroupFlags {
-        eq_word: u32,
-        flag_cols: Vec<u32>,
-        row_terms: Vec<usize>,
-        eq_pairs: Vec<(usize, usize)>,
-        product_count: usize,
-    },
-    Bytecode {
-        ops: Vec<CompactOp>,
-        const_exprs: Vec<u32>,
-        arena: Vec<CoeffExpr>,
-        guards: CoeffGuards,
-        result_slot: usize,
-        peak_slots: usize,
-        product_count: usize,
-    },
-}
-
-/// Cached shape-invariant schedule for one member, replayed across cuts with fresh coefficients.
-#[derive(Clone, Debug)]
-pub(in super::super) struct MemberScheduleTemplate {
-    term_nodes: Vec<usize>,
-    kind: MemberScheduleKind,
-}
-
-impl MemberScheduleTemplate {
-    pub(in super::super) fn try_emit(
-        &self,
-        terms: &[(F128, usize)],
-        meta: &mut Meta,
-        pub_tables: &mut Vec<F128>,
-    ) -> Result<Option<ScheduledMemberDag>, HostedRecordError> {
-        if terms.len() != self.term_nodes.len()
-            || !terms
-                .iter()
-                .zip(&self.term_nodes)
-                .all(|(&(_, n), &tn)| n == tn)
-        {
-            return Ok(None);
-        }
-        match &self.kind {
-            MemberScheduleKind::Empty => {
-                if !terms.iter().all(|&(c, _)| c.is_zero()) {
-                    return Ok(None);
-                }
-                Ok(Some(ScheduledMemberDag {
-                    ops_at: meta.at()?,
-                    num_ops: 0,
-                    result_slot: 0,
-                    peak_slots: 0,
-                    product_count: 0,
-                }))
-            }
-            MemberScheduleKind::GroupFlags {
-                eq_word,
-                flag_cols,
-                row_terms,
-                eq_pairs,
-                product_count,
-            } => {
-                if !eq_pairs.iter().all(|&(a, b)| terms[a].0 == terms[b].0) {
-                    return Ok(None);
-                }
-                let coeffs_off = offset(pub_tables.len())?;
-                for &term_idx in row_terms {
-                    pub_tables.push(terms[term_idx].0);
-                }
-                let payload_at = meta.at()?;
-                meta.extend([*eq_word, coeffs_off]);
-                meta.extend(flag_cols.iter().copied());
-                let ops_at = meta.at()?;
-                let op = CompactOp::encode(
-                    CompactOpcode::GroupFlagsPrefix,
-                    0,
-                    0,
-                    flag_cols.len() as u8,
-                    payload_at,
-                );
-                meta.extend(op.to_words());
-                Ok(Some(ScheduledMemberDag {
-                    ops_at,
-                    num_ops: 1,
-                    result_slot: 0,
-                    peak_slots: 1,
-                    product_count: *product_count,
-                }))
-            }
-            MemberScheduleKind::Bytecode {
-                ops,
-                const_exprs,
-                arena,
-                guards,
-                result_slot,
-                peak_slots,
-                product_count,
-            } => {
-                let Some(vals) = eval_coeff_exprs(arena, terms) else {
-                    return Ok(None);
-                };
-                if !guards.check(&vals) {
-                    return Ok(None);
-                }
-                let consts: Vec<F128> = const_exprs.iter().map(|&e| vals[e as usize]).collect();
-                let scheduled = append_program_ops(
-                    ops,
-                    &consts,
-                    *result_slot,
-                    *peak_slots,
-                    *product_count,
-                    meta,
-                    pub_tables,
-                )?;
-                Ok(Some(scheduled))
-            }
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SlotState {
     Free,
     Temp,
@@ -482,16 +99,16 @@ fn try_match_group_flags(
     tables: &[SymbolicPortTable],
     meta: &mut Meta,
     pub_tables: &mut Vec<F128>,
-) -> Result<Option<(ScheduledMemberDag, MemberScheduleTemplate)>, HostedRecordError> {
+) -> Result<Option<ScheduledMemberDag>, HostedRecordError> {
     if terms.is_empty() {
         return Ok(None);
     }
     let mut eq_col: Option<Option<usize>> = None;
     let mut flag_by_flavour: BTreeMap<usize, usize> = BTreeMap::new();
-    let mut pairs: Vec<(usize, usize, F128, usize)> = Vec::with_capacity(terms.len());
+    let mut pairs: Vec<(usize, usize, F128)> = Vec::with_capacity(terms.len());
     let mut leaves = Vec::with_capacity(4);
 
-    for (term_idx, &(coeff, node_idx)) in terms.iter().enumerate() {
+    for &(coeff, node_idx) in terms {
         leaves.clear();
         if flatten_product_cols(nodes, tables, node_idx, &mut leaves).is_none() {
             return Ok(None);
@@ -537,7 +154,7 @@ fn try_match_group_flags(
             let _ = flag_by_flavour.insert(f1, c1);
         }
         let (lo, hi) = if f0 < f1 { (f0, f1) } else { (f1, f0) };
-        pairs.push((hi, lo, coeff, term_idx));
+        pairs.push((hi, lo, coeff));
     }
 
     let count = flag_by_flavour.len();
@@ -554,18 +171,17 @@ fn try_match_group_flags(
     }
 
     let mut seen = BTreeSet::new();
-    let mut row_coeffs: Vec<Option<(F128, usize)>> = vec![None; count - 1];
-    let mut eq_pairs: Vec<(usize, usize)> = Vec::new();
-    for (hi_f, lo_f, coeff, term_idx) in pairs {
+    let mut row_coeffs: Vec<Option<F128>> = vec![None; count - 1];
+    for (hi_f, lo_f, coeff) in pairs {
         let i = pos_by_flavour[&hi_f];
         let j = pos_by_flavour[&lo_f];
         if j >= i || !seen.insert((i, j)) {
             return Ok(None);
         }
         match row_coeffs[i - 1] {
-            None => row_coeffs[i - 1] = Some((coeff, term_idx)),
-            Some((prev, _)) if prev != coeff => return Ok(None),
-            Some((_, rep_idx)) => eq_pairs.push((rep_idx, term_idx)),
+            None => row_coeffs[i - 1] = Some(coeff),
+            Some(prev) if prev != coeff => return Ok(None),
+            Some(_) => {}
         }
     }
     if seen.len() != count * (count - 1) / 2 {
@@ -573,23 +189,18 @@ fn try_match_group_flags(
     }
 
     let coeffs_off = offset(pub_tables.len())?;
-    let mut row_terms = Vec::with_capacity(count - 1);
-    for entry in row_coeffs {
-        let (c, idx) = entry.ok_or(HostedRecordError::Shape("missing group flag row coeff"))?;
-        pub_tables.push(c);
-        row_terms.push(idx);
+    for c in row_coeffs {
+        pub_tables.push(c.unwrap_or_else(F128::zero));
     }
     let eq_word = match eq_col.flatten() {
         Some(col) => offset(col)?,
         None => COMPACT_NONE,
     };
-    let mut flag_cols = Vec::with_capacity(ordered_flags.len());
-    for &(_, col) in &ordered_flags {
-        flag_cols.push(offset(col)?);
-    }
     let payload_at = meta.at()?;
     meta.extend([eq_word, coeffs_off]);
-    meta.extend(flag_cols.iter().copied());
+    for &(_, col) in &ordered_flags {
+        meta.extend([offset(col)?]);
+    }
     let ops_at = meta.at()?;
     let op = CompactOp::encode(
         CompactOpcode::GroupFlagsPrefix,
@@ -600,24 +211,13 @@ fn try_match_group_flags(
     );
     meta.extend(op.to_words());
     let product_count = 2 * (count - 1) + usize::from(eq_word != COMPACT_NONE);
-    let scheduled = ScheduledMemberDag {
+    Ok(Some(ScheduledMemberDag {
         ops_at,
         num_ops: 1,
         result_slot: 0,
         peak_slots: 1,
         product_count,
-    };
-    let template = MemberScheduleTemplate {
-        term_nodes: terms.iter().map(|&(_, n)| n).collect(),
-        kind: MemberScheduleKind::GroupFlags {
-            eq_word,
-            flag_cols,
-            row_terms,
-            eq_pairs,
-            product_count,
-        },
-    };
-    Ok(Some((scheduled, template)))
+    }))
 }
 
 #[derive(Clone, Debug)]
@@ -626,8 +226,6 @@ struct SimState {
     node_slot: BTreeMap<usize, usize>,
     ops: Vec<CompactOp>,
     consts: Vec<F128>,
-    const_exprs: Vec<u32>,
-    guards: CoeffGuards,
     live_count: usize,
     peak_slots: usize,
     peak_pinned: Vec<usize>,
@@ -642,8 +240,6 @@ impl SimState {
             node_slot: BTreeMap::new(),
             ops: Vec::new(),
             consts: Vec::new(),
-            const_exprs: Vec::new(),
-            guards: CoeffGuards::default(),
             live_count: 0,
             peak_slots: 0,
             peak_pinned: Vec::new(),
@@ -702,14 +298,12 @@ impl SimState {
         }
     }
 
-    fn push_const(&mut self, value: SymCoeff) -> u32 {
-        if let Some(pos) = self.consts.iter().position(|&c| c == value.val) {
-            self.guards.require_eq(self.const_exprs[pos], value.expr);
+    fn push_const(&mut self, value: F128) -> u32 {
+        if let Some(pos) = self.consts.iter().position(|&c| c == value) {
             return pos as u32;
         }
         let idx = self.consts.len() as u32;
-        self.consts.push(value.val);
-        self.const_exprs.push(value.expr);
+        self.consts.push(value);
         idx
     }
 
@@ -736,7 +330,7 @@ impl SimState {
 /// Counts dynamic uses of every node given which compound nodes are pinned.
 fn compute_uses(
     nodes: &[RecordProductNode],
-    active_terms: &[(SymCoeff, usize)],
+    active_terms: &[(F128, usize)],
     pin: &[bool],
 ) -> Result<Vec<usize>, HostedRecordError> {
     let mut uses = vec![0usize; nodes.len()];
@@ -951,7 +545,7 @@ fn eval_node(
             usize::from(computed.slot)
         } else {
             let dst = sim.alloc_slot(SlotState::Temp);
-            let one_off = sim.push_const(SymCoeff::ONE);
+            let one_off = sim.push_const(F128::one());
             sim.emit(
                 CompactOpcode::MulConst,
                 dst,
@@ -1130,7 +724,7 @@ fn eval_sum_list(
     if compounds.is_empty() {
         let dst = sim.alloc_slot(SlotState::Temp);
         let Some((&first_col, rest_cols)) = cols.split_first() else {
-            let zero_off = sim.push_const(SymCoeff::ZERO);
+            let zero_off = sim.push_const(F128::zero());
             sim.emit(CompactOpcode::LoadConst, dst, 0, 0, zero_off);
             return EvalResult {
                 slot: dst as u8,
@@ -1235,63 +829,9 @@ fn eval_sum_list(
 struct Program {
     ops: Vec<CompactOp>,
     consts: Vec<F128>,
-    const_exprs: Vec<u32>,
-    guards: CoeffGuards,
     product_count: usize,
     peak_slots: usize,
     result_slot: usize,
-}
-
-fn append_program_ops(
-    ops: &[CompactOp],
-    consts: &[F128],
-    result_slot: usize,
-    peak_slots: usize,
-    product_count: usize,
-    meta: &mut Meta,
-    pub_tables: &mut Vec<F128>,
-) -> Result<ScheduledMemberDag, HostedRecordError> {
-    if ops.is_empty() {
-        return Ok(ScheduledMemberDag {
-            ops_at: meta.at()?,
-            num_ops: 0,
-            result_slot: 0,
-            peak_slots: 0,
-            product_count: 0,
-        });
-    }
-    if result_slot >= peak_slots || peak_slots > COMPACT_MAX_SLOTS {
-        return Err(HostedRecordError::Shape(
-            "port member result slot outside live slots",
-        ));
-    }
-
-    let const_base = offset(pub_tables.len())?;
-    pub_tables.extend_from_slice(consts);
-
-    let ops_at = meta.at()?;
-    let num_ops = offset(ops.len())?;
-    for &raw_op in ops {
-        let mut op = raw_op;
-        let code = op.word0 & 0xff;
-        if code == CompactOpcode::LoadConst as u32
-            || code == CompactOpcode::MulConst as u32
-            || code == CompactOpcode::FmaConst as u32
-        {
-            op.word1 = const_base
-                .checked_add(op.word1)
-                .ok_or(HostedRecordError::Shape("port metadata offset exceeds u32"))?;
-        }
-        meta.extend(op.to_words());
-    }
-
-    Ok(ScheduledMemberDag {
-        ops_at,
-        num_ops,
-        result_slot: result_slot as u8,
-        peak_slots,
-        product_count,
-    })
 }
 
 impl Program {
@@ -1307,45 +847,57 @@ impl Program {
             && (self.product_count < other.product_count || self.ops.len() < other.ops.len())
     }
 
-    fn append_with_template(
-        mut self,
-        arena: &CoeffArena,
-        term_nodes: Vec<usize>,
-        extra_guards: &CoeffGuards,
+    fn append(
+        self,
         meta: &mut Meta,
         pub_tables: &mut Vec<F128>,
-    ) -> Result<(ScheduledMemberDag, MemberScheduleTemplate), HostedRecordError> {
-        self.guards.extend(extra_guards);
-        let scheduled = append_program_ops(
-            &self.ops,
-            &self.consts,
-            self.result_slot,
-            self.peak_slots,
-            self.product_count,
-            meta,
-            pub_tables,
-        )?;
-        let (compact_arena, const_exprs, guards) =
-            compact_template_arena(arena, &self.const_exprs, &self.guards);
-        let template = MemberScheduleTemplate {
-            term_nodes,
-            kind: MemberScheduleKind::Bytecode {
-                ops: self.ops,
-                const_exprs,
-                arena: compact_arena,
-                guards,
-                result_slot: self.result_slot,
-                peak_slots: self.peak_slots,
-                product_count: self.product_count,
-            },
-        };
-        Ok((scheduled, template))
+    ) -> Result<ScheduledMemberDag, HostedRecordError> {
+        if self.ops.is_empty() {
+            return Ok(ScheduledMemberDag {
+                ops_at: meta.at()?,
+                num_ops: 0,
+                result_slot: 0,
+                peak_slots: 0,
+                product_count: 0,
+            });
+        }
+        if self.result_slot >= self.peak_slots || self.peak_slots > COMPACT_MAX_SLOTS {
+            return Err(HostedRecordError::Shape(
+                "port member result slot outside live slots",
+            ));
+        }
+
+        let const_base = offset(pub_tables.len())?;
+        pub_tables.extend_from_slice(&self.consts);
+
+        let ops_at = meta.at()?;
+        let num_ops = offset(self.ops.len())?;
+        for mut op in self.ops {
+            let code = op.word0 & 0xff;
+            if code == CompactOpcode::LoadConst as u32
+                || code == CompactOpcode::MulConst as u32
+                || code == CompactOpcode::FmaConst as u32
+            {
+                op.word1 = const_base
+                    .checked_add(op.word1)
+                    .ok_or(HostedRecordError::Shape("port metadata offset exceeds u32"))?;
+            }
+            meta.extend(op.to_words());
+        }
+
+        Ok(ScheduledMemberDag {
+            ops_at,
+            num_ops,
+            result_slot: self.result_slot as u8,
+            peak_slots: self.peak_slots,
+            product_count: self.product_count,
+        })
     }
 }
 
 fn simulate(
     nodes: &[RecordProductNode],
-    active_terms: &[(SymCoeff, usize)],
+    active_terms: &[(F128, usize)],
     tables: &[SymbolicPortTable],
     pin: &[bool],
 ) -> Result<(SimState, usize), HostedRecordError> {
@@ -1358,8 +910,7 @@ fn simulate(
         if is_const_one(nodes, tables, node_idx) {
             if let Some(acc) = acc_slot {
                 let tmp = sim.alloc_slot(SlotState::Temp);
-                if coeff.val == F128::one() {
-                    sim.guards.require_eq(coeff.expr, COEFF_ONE);
+                if coeff == F128::one() {
                     sim.emit(CompactOpcode::LoadOne, tmp, 0, 0, 0);
                 } else {
                     let c_off = sim.push_const(coeff);
@@ -1369,8 +920,7 @@ fn simulate(
                 sim.free_temp(tmp);
             } else {
                 let dst = sim.alloc_slot(SlotState::Temp);
-                if coeff.val == F128::one() {
-                    sim.guards.require_eq(coeff.expr, COEFF_ONE);
+                if coeff == F128::one() {
                     sim.emit(CompactOpcode::LoadOne, dst, 0, 0, 0);
                 } else {
                     let c_off = sim.push_const(coeff);
@@ -1382,8 +932,7 @@ fn simulate(
         }
 
         if let (Some(acc), RecordProductNode::Column(col)) = (acc_slot, &nodes[node_idx]) {
-            if coeff.val == F128::one() {
-                sim.guards.require_eq(coeff.expr, COEFF_ONE);
+            if coeff == F128::one() {
                 sim.emit(CompactOpcode::AddCol, acc, acc, 0, *col as u32);
                 continue;
             }
@@ -1391,8 +940,7 @@ fn simulate(
 
         let res = eval_node(&mut sim, nodes, tables, pin, &uses, &su, node_idx);
         if let Some(acc) = acc_slot {
-            if coeff.val == F128::one() {
-                sim.guards.require_eq(coeff.expr, COEFF_ONE);
+            if coeff == F128::one() {
                 sim.emit(CompactOpcode::Add, acc, acc, usize::from(res.slot), 0);
             } else {
                 let c_off = sim.push_const(coeff);
@@ -1405,14 +953,13 @@ fn simulate(
                 );
             }
             sim.release(res);
-        } else if coeff.val == F128::one() {
-            sim.guards.require_eq(coeff.expr, COEFF_ONE);
+        } else if coeff == F128::one() {
             if res.owned {
                 acc_slot = Some(usize::from(res.slot));
             } else {
                 // Borrowed pinned slot cannot be clobbered by subsequent terms.
                 let dst = sim.alloc_slot(SlotState::Temp);
-                let c_off = sim.push_const(SymCoeff::ONE);
+                let c_off = sim.push_const(F128::one());
                 sim.emit(
                     CompactOpcode::MulConst,
                     dst,
@@ -1453,8 +1000,6 @@ impl SimState {
         Program {
             ops: self.ops,
             consts: self.consts,
-            const_exprs: self.const_exprs,
-            guards: self.guards,
             product_count: self.product_count,
             peak_slots: self.peak_slots,
             result_slot,
@@ -1469,7 +1014,7 @@ enum ExprNode {
     ConstOne,
     Col(usize),
     Product(Vec<usize>),
-    Sum(Vec<(SymCoeff, usize)>),
+    Sum(Vec<(F128, usize)>),
     CarryDfa(CarryLayers),
 }
 
@@ -1479,20 +1024,18 @@ struct ExprDag {
     nodes: Vec<ExprNode>,
     col_map: BTreeMap<usize, usize>,
     one_id: Option<usize>,
-    memo: BTreeMap<NormPoly, (usize, Vec<u32>)>,
-    guards: CoeffGuards,
+    memo: BTreeMap<NormPoly, usize>,
     base_cols: usize,
     dfas: Vec<CarryLayers>,
 }
 
 impl ExprDag {
-    fn new(base_cols: usize, dfas: Vec<CarryLayers>, guards: CoeffGuards) -> Self {
+    fn new(base_cols: usize, dfas: Vec<CarryLayers>) -> Self {
         Self {
             nodes: Vec::new(),
             col_map: BTreeMap::new(),
             one_id: None,
             memo: BTreeMap::new(),
-            guards,
             base_cols,
             dfas,
         }
@@ -1543,11 +1086,10 @@ impl ExprDag {
         }
     }
 
-    fn make_sum(&mut self, sum_terms: Vec<(SymCoeff, usize)>) -> usize {
-        let mut items: Vec<(SymCoeff, Vec<usize>)> = Vec::with_capacity(sum_terms.len());
+    fn make_sum(&mut self, sum_terms: Vec<(F128, usize)>) -> usize {
+        let mut items: Vec<(F128, Vec<usize>)> = Vec::with_capacity(sum_terms.len());
         for (coeff, nid) in sum_terms {
-            if coeff.val.is_zero() {
-                self.guards.require_eq(coeff.expr, COEFF_ZERO);
+            if coeff.is_zero() {
                 continue;
             }
             match &self.nodes[nid] {
@@ -1590,24 +1132,21 @@ impl ExprDag {
                     without_f.push((coeff, factors));
                 }
             }
-            let sub_terms: Vec<(SymCoeff, usize)> = with_f
+            let sub_terms: Vec<(F128, usize)> = with_f
                 .into_iter()
                 .map(|(c, fl)| (c, self.make_prod(&fl)))
                 .collect();
             let sub_id = self.make_sum(sub_terms);
-            without_f.push((SymCoeff::ONE, vec![fid, sub_id]));
+            without_f.push((F128::one(), vec![fid, sub_id]));
             items = without_f;
         }
-        let final_terms: Vec<(SymCoeff, usize)> = items
+        let final_terms: Vec<(F128, usize)> = items
             .into_iter()
             .map(|(c, fl)| (c, self.make_prod(&fl)))
             .collect();
         match final_terms.as_slice() {
             [] => self.one(),
-            &[(c, only)] if c.val == F128::one() => {
-                self.guards.require_eq(c.expr, COEFF_ONE);
-                only
-            }
+            &[(c, only)] if c == F128::one() => only,
             _ => {
                 let id = self.nodes.len();
                 self.nodes.push(ExprNode::Sum(final_terms));
@@ -1616,77 +1155,54 @@ impl ExprDag {
         }
     }
 
-    fn factor(
-        &mut self,
-        arena: &mut CoeffArena,
-        terms: Vec<(Vec<usize>, SymCoeff)>,
-    ) -> Option<(SymCoeff, usize)> {
-        let mut combined: BTreeMap<Vec<usize>, SymCoeff> = BTreeMap::new();
+    fn factor(&mut self, terms: Vec<(Vec<usize>, F128)>) -> Option<(F128, usize)> {
+        let mut combined: BTreeMap<Vec<usize>, F128> = BTreeMap::new();
         for (cols, coeff) in terms {
-            if coeff.val.is_zero() {
-                self.guards.require_eq(coeff.expr, COEFF_ZERO);
+            if coeff.is_zero() {
                 continue;
             }
-            let entry = combined.entry(cols).or_insert(SymCoeff::ZERO);
-            *entry = arena.add(*entry, coeff);
+            let entry = combined.entry(cols).or_insert_with(F128::zero);
+            *entry += coeff;
         }
-        let mut poly: Vec<(Vec<usize>, SymCoeff)> = Vec::with_capacity(combined.len());
-        for (cols, c) in combined {
-            if c.val.is_zero() {
-                self.guards.require_eq(c.expr, COEFF_ZERO);
-            } else {
-                poly.push((cols, c));
-            }
-        }
+        let poly: Vec<(Vec<usize>, F128)> =
+            combined.into_iter().filter(|(_, c)| !c.is_zero()).collect();
         if poly.is_empty() {
-            return Some((SymCoeff::ZERO, self.one()));
+            return Some((F128::zero(), self.one()));
         }
         let scale = pick_factor_scale(&poly);
-        let inv = if scale.val == F128::one() {
-            self.guards.require_eq(scale.expr, COEFF_ONE);
-            SymCoeff::ONE
+        let inv = if scale == F128::one() {
+            scale
         } else {
-            self.guards.require_nonzero(scale.expr);
-            arena.inv(scale)?
+            scale.inverse()?
         };
-        let norm_syms: Vec<(Vec<usize>, SymCoeff)> = poly
+        let norm: NormPoly = poly
             .iter()
-            .map(|(cols, c)| (cols.clone(), arena.mul(*c, inv)))
+            .map(|(cols, c)| (cols.clone(), (*c * inv).to_raw()))
             .collect();
-        let norm: NormPoly = norm_syms
-            .iter()
-            .map(|(cols, c)| (cols.clone(), c.val.to_raw()))
-            .collect();
-        let norm_exprs: Vec<u32> = norm_syms.iter().map(|(_, c)| c.expr).collect();
-        if let Some((cached, cached_exprs)) = self.memo.get(&norm) {
-            let cached = *cached;
-            for (&ne, &ce) in norm_exprs.iter().zip(cached_exprs.clone().iter()) {
-                self.guards.require_eq(ne, ce);
-            }
+        if let Some(&cached) = self.memo.get(&norm) {
             return Some((scale, cached));
         }
         if norm.len() == 1 {
             let ids: Vec<usize> = norm[0].0.iter().map(|&c| self.col(c)).collect();
             let nid = self.make_prod(&ids);
-            let _ = self.memo.insert(norm, (nid, norm_exprs));
+            let _ = self.memo.insert(norm, nid);
             return Some((scale, nid));
         }
 
         let common = multiset_intersection(&norm);
         if !common.is_empty() {
-            let rest: Vec<(Vec<usize>, SymCoeff)> = norm_syms
+            let rest: Vec<(Vec<usize>, F128)> = norm
                 .iter()
-                .map(|(cols, c)| (multiset_difference(cols, &common), *c))
+                .map(|(cols, raw)| (multiset_difference(cols, &common), F128::from_raw(*raw)))
                 .collect();
-            let (s_r, id_r) = self.factor(arena, rest)?;
+            let (s_r, id_r) = self.factor(rest)?;
             let mut ids: Vec<usize> = common.iter().map(|&c| self.col(c)).collect();
             ids.push(id_r);
             let nid = self.make_prod(&ids);
-            if s_r.val == F128::one() {
-                self.guards.require_eq(s_r.expr, COEFF_ONE);
-                let _ = self.memo.insert(norm, (nid, norm_exprs));
+            if s_r == F128::one() {
+                let _ = self.memo.insert(norm, nid);
             }
-            return Some((arena.mul(scale, s_r), nid));
+            return Some((scale * s_r, nid));
         }
 
         let mut freq: BTreeMap<usize, usize> = BTreeMap::new();
@@ -1720,61 +1236,63 @@ impl ExprDag {
         let nid = if let Some((pivot, _)) = best {
             let mut with_x = Vec::new();
             let mut without_x = Vec::new();
-            for (cols, c) in &norm_syms {
+            for (cols, raw) in &norm {
+                let c = F128::from_raw(*raw);
                 if let Some(pos) = cols.iter().position(|&x| x == pivot) {
                     let mut rem = Vec::with_capacity(cols.len() - 1);
                     rem.extend_from_slice(&cols[..pos]);
                     rem.extend_from_slice(&cols[pos + 1..]);
-                    with_x.push((rem, *c));
+                    with_x.push((rem, c));
                 } else {
-                    without_x.push((cols.clone(), *c));
+                    without_x.push((cols.clone(), c));
                 }
             }
-            let (s_w, id_w) = self.factor(arena, with_x)?;
+            let (s_w, id_w) = self.factor(with_x)?;
             let pivot_id = self.col(pivot);
             let p_w = self.make_prod(&[pivot_id, id_w]);
-            let (s_o, id_o) = self.factor(arena, without_x)?;
+            let (s_o, id_o) = self.factor(without_x)?;
             let mut sum_terms = vec![(s_w, p_w)];
             if let ExprNode::Sum(other) = &self.nodes[id_o] {
                 for &(c2, id2) in other {
-                    sum_terms.push((arena.mul(s_o, c2), id2));
+                    sum_terms.push((s_o * c2, id2));
                 }
             } else {
                 sum_terms.push((s_o, id_o));
             }
             self.make_sum(sum_terms)
         } else {
-            let sum_terms: Vec<(SymCoeff, usize)> = norm_syms
+            let sum_terms: Vec<(F128, usize)> = norm
                 .iter()
-                .map(|(cols, c)| {
-                    let ids: Vec<usize> = cols.iter().map(|&col| self.col(col)).collect();
-                    (*c, self.make_prod(&ids))
+                .map(|(cols, raw)| {
+                    let ids: Vec<usize> = cols.iter().map(|&c| self.col(c)).collect();
+                    (F128::from_raw(*raw), self.make_prod(&ids))
                 })
                 .collect();
             self.make_sum(sum_terms)
         };
-        let _ = self.memo.insert(norm, (nid, norm_exprs));
+        let _ = self.memo.insert(norm, nid);
         Some((scale, nid))
     }
 }
 
-fn pick_factor_scale(poly: &[(Vec<usize>, SymCoeff)]) -> SymCoeff {
+fn pick_factor_scale(poly: &[(Vec<usize>, F128)]) -> F128 {
     if poly.len() == 1 {
         return poly[0].1;
     }
     // Prefer unit scale so terms with coefficient 1 stay Add/AddCol without ratio constants.
-    if let Some(&(_, one)) = poly.iter().find(|&&(_, c)| c.val == F128::one()) {
-        return one;
+    if poly.iter().any(|&(_, c)| c == F128::one()) {
+        return F128::one();
     }
-    let mut counts: BTreeMap<u128, (usize, usize, SymCoeff)> = BTreeMap::new();
+    let mut counts: BTreeMap<u128, (usize, usize)> = BTreeMap::new();
     for (idx, &(_, c)) in poly.iter().enumerate() {
-        let entry = counts.entry(c.val.to_raw()).or_insert((0, idx, c));
+        let entry = counts.entry(c.to_raw()).or_insert((0, idx));
         entry.0 += 1;
     }
-    counts
+    let best_raw = counts
         .into_iter()
-        .max_by(|&(_, (ca, ia, _)), &(_, (cb, ib, _))| ca.cmp(&cb).then_with(|| ib.cmp(&ia)))
-        .map_or_else(|| poly[0].1, |(_, (_, _, c))| c)
+        .max_by(|&(_, (ca, ia)), &(_, (cb, ib))| ca.cmp(&cb).then_with(|| ib.cmp(&ia)))
+        .map_or_else(|| poly[0].1.to_raw(), |(raw, _)| raw);
+    F128::from_raw(best_raw)
 }
 
 fn head_port_and_shift(tables: &[SymbolicPortTable], col: usize) -> Option<(usize, usize)> {
@@ -1880,27 +1398,21 @@ fn build_carry_dfa(
 }
 
 fn extract_carry_dfas(
-    arena: &mut CoeffArena,
-    guards: &mut CoeffGuards,
-    monomials: Vec<(Vec<usize>, SymCoeff)>,
+    monomials: Vec<(Vec<usize>, F128)>,
     tables: &[SymbolicPortTable],
-) -> (Vec<(Vec<usize>, SymCoeff)>, Vec<CarryLayers>) {
-    let mut combined: BTreeMap<Vec<usize>, SymCoeff> = BTreeMap::new();
+) -> (Vec<(Vec<usize>, F128)>, Vec<CarryLayers>) {
+    let mut combined: BTreeMap<Vec<usize>, F128> = BTreeMap::new();
     for (cols, coeff) in monomials {
-        if coeff.val.is_zero() {
-            guards.require_eq(coeff.expr, COEFF_ZERO);
+        if coeff.is_zero() {
             continue;
         }
-        let entry = combined.entry(cols).or_insert(SymCoeff::ZERO);
-        *entry = arena.add(*entry, coeff);
+        let entry = combined.entry(cols).or_insert_with(F128::zero);
+        *entry += coeff;
     }
-    type CarryGroupKey = (usize, Vec<usize>, u128);
-    type CarryGroupVal = (SymCoeff, Vec<Vec<usize>>);
-    let mut groups: BTreeMap<CarryGroupKey, CarryGroupVal> = BTreeMap::new();
-    let mut out: Vec<(Vec<usize>, SymCoeff)> = Vec::new();
+    let mut groups: BTreeMap<(usize, Vec<usize>, u128), Vec<Vec<usize>>> = BTreeMap::new();
+    let mut out: Vec<(Vec<usize>, F128)> = Vec::new();
     for (cols, coeff) in combined {
-        if coeff.val.is_zero() {
-            guards.require_eq(coeff.expr, COEFF_ZERO);
+        if coeff.is_zero() {
             continue;
         }
         let mut head_port: Option<usize> = None;
@@ -1921,11 +1433,10 @@ fn extract_carry_dfas(
         }
         if let Some(port) = head_port {
             if !mixed_ports && head_cols.len() >= 2 {
-                let entry = groups
-                    .entry((port, prefix_cols, coeff.val.to_raw()))
-                    .or_insert_with(|| (coeff, Vec::new()));
-                guards.require_eq(entry.0.expr, coeff.expr);
-                entry.1.push(head_cols);
+                groups
+                    .entry((port, prefix_cols, coeff.to_raw()))
+                    .or_default()
+                    .push(head_cols);
                 continue;
             }
         }
@@ -1935,7 +1446,8 @@ fn extract_carry_dfas(
     let mut dfas: Vec<CarryLayers> = Vec::new();
     let mut dfa_map: BTreeMap<CarryLayers, usize> = BTreeMap::new();
     let base_cols = tables.len();
-    for ((port, prefix, _), (coeff, head_paths)) in groups {
+    for ((port, prefix, raw), head_paths) in groups {
+        let coeff = F128::from_raw(raw);
         if let Some(layers) = build_carry_dfa(&head_paths, tables, port) {
             let dfa_idx = if let Some(&idx) = dfa_map.get(&layers) {
                 idx
@@ -2116,16 +1628,13 @@ fn matching_intersection_len(poly: &NormPoly, col: usize) -> usize {
 }
 
 fn expand_monomials(
-    arena: &mut CoeffArena,
-    guards: &mut CoeffGuards,
     nodes: &[RecordProductNode],
     tables: &[SymbolicPortTable],
     idx: usize,
-    coeff: SymCoeff,
-    out: &mut Vec<(Vec<usize>, SymCoeff)>,
+    coeff: F128,
+    out: &mut Vec<(Vec<usize>, F128)>,
 ) -> bool {
-    if coeff.val.is_zero() {
-        guards.require_eq(coeff.expr, COEFF_ZERO);
+    if coeff.is_zero() {
         return true;
     }
     let Some(node) = nodes.get(idx) else {
@@ -2146,34 +1655,32 @@ fn expand_monomials(
         }
         RecordProductNode::Sum(children) => {
             for &ch in children {
-                if !expand_monomials(arena, guards, nodes, tables, ch, coeff, out) {
+                if !expand_monomials(nodes, tables, ch, coeff, out) {
                     return false;
                 }
             }
             true
         }
         RecordProductNode::Product2(a, b) => {
-            expand_product_monomials(arena, guards, nodes, tables, &[*a, *b], coeff, out)
+            expand_product_monomials(nodes, tables, &[*a, *b], coeff, out)
         }
         RecordProductNode::Product(children) => {
-            expand_product_monomials(arena, guards, nodes, tables, children, coeff, out)
+            expand_product_monomials(nodes, tables, children, coeff, out)
         }
     }
 }
 
 fn expand_product_monomials(
-    arena: &mut CoeffArena,
-    guards: &mut CoeffGuards,
     nodes: &[RecordProductNode],
     tables: &[SymbolicPortTable],
     children: &[usize],
-    coeff: SymCoeff,
-    out: &mut Vec<(Vec<usize>, SymCoeff)>,
+    coeff: F128,
+    out: &mut Vec<(Vec<usize>, F128)>,
 ) -> bool {
-    let mut current: Vec<(Vec<usize>, SymCoeff)> = vec![(Vec::new(), coeff)];
+    let mut current: Vec<(Vec<usize>, F128)> = vec![(Vec::new(), coeff)];
     for &ch in children {
         let mut sub = Vec::new();
-        if !expand_monomials(arena, guards, nodes, tables, ch, SymCoeff::ONE, &mut sub) {
+        if !expand_monomials(nodes, tables, ch, F128::one(), &mut sub) {
             return false;
         }
         let size = current.len().saturating_mul(sub.len());
@@ -2187,7 +1694,7 @@ fn expand_product_monomials(
                 merged.extend_from_slice(f1);
                 merged.extend_from_slice(f2);
                 merged.sort_unstable();
-                next.push((merged, arena.mul(*c1, *c2)));
+                next.push((merged, *c1 * *c2));
             }
         }
         current = next;
@@ -2413,8 +1920,7 @@ fn eval_expr_node(
                 match (&dag.nodes[ch], acc_slot) {
                     (ExprNode::ConstOne, Some(acc)) => {
                         let tmp = sim.alloc_slot(SlotState::Temp);
-                        if coeff.val == F128::one() {
-                            sim.guards.require_eq(coeff.expr, COEFF_ONE);
+                        if coeff == F128::one() {
                             sim.emit(CompactOpcode::LoadOne, tmp, 0, 0, 0);
                         } else {
                             let c_off = sim.push_const(coeff);
@@ -2425,8 +1931,7 @@ fn eval_expr_node(
                     }
                     (ExprNode::ConstOne, None) => {
                         let dst = sim.alloc_slot(SlotState::Temp);
-                        if coeff.val == F128::one() {
-                            sim.guards.require_eq(coeff.expr, COEFF_ONE);
+                        if coeff == F128::one() {
                             sim.emit(CompactOpcode::LoadOne, dst, 0, 0, 0);
                         } else {
                             let c_off = sim.push_const(coeff);
@@ -2434,15 +1939,13 @@ fn eval_expr_node(
                         }
                         acc_slot = Some(dst);
                     }
-                    (ExprNode::Col(col), Some(acc)) if coeff.val == F128::one() => {
-                        sim.guards.require_eq(coeff.expr, COEFF_ONE);
+                    (ExprNode::Col(col), Some(acc)) if coeff == F128::one() => {
                         sim.emit(CompactOpcode::AddCol, acc, acc, 0, *col as u32);
                     }
                     _ => {
                         let res = eval_expr_node(sim, dag, pin, uses, su, ch);
                         if let Some(acc) = acc_slot {
-                            if coeff.val == F128::one() {
-                                sim.guards.require_eq(coeff.expr, COEFF_ONE);
+                            if coeff == F128::one() {
                                 sim.emit(CompactOpcode::Add, acc, acc, usize::from(res.slot), 0);
                             } else {
                                 let c_off = sim.push_const(coeff);
@@ -2455,13 +1958,12 @@ fn eval_expr_node(
                                 );
                             }
                             sim.release(res);
-                        } else if coeff.val == F128::one() {
-                            sim.guards.require_eq(coeff.expr, COEFF_ONE);
+                        } else if coeff == F128::one() {
                             if res.owned {
                                 acc_slot = Some(usize::from(res.slot));
                             } else {
                                 let dst = sim.alloc_slot(SlotState::Temp);
-                                let c_off = sim.push_const(SymCoeff::ONE);
+                                let c_off = sim.push_const(F128::one());
                                 sim.emit(
                                     CompactOpcode::MulConst,
                                     dst,
@@ -2512,7 +2014,7 @@ fn eval_expr_node(
             usize::from(computed.slot)
         } else {
             let dst = sim.alloc_slot(SlotState::Temp);
-            let one_off = sim.push_const(SymCoeff::ONE);
+            let one_off = sim.push_const(F128::one());
             sim.emit(
                 CompactOpcode::MulConst,
                 dst,
@@ -2539,37 +2041,24 @@ fn eval_expr_node(
 }
 
 fn factor_program_with_limit(
-    arena: &mut CoeffArena,
     nodes: &[RecordProductNode],
-    active_terms: &[(SymCoeff, usize)],
+    active_terms: &[(F128, usize)],
     tables: &[SymbolicPortTable],
     max_slots: usize,
 ) -> Option<Program> {
-    let mut guards = CoeffGuards::default();
     let mut monomials = Vec::with_capacity(active_terms.len());
     for &(coeff, root) in active_terms {
-        if !expand_monomials(
-            arena,
-            &mut guards,
-            nodes,
-            tables,
-            root,
-            coeff,
-            &mut monomials,
-        ) {
+        if !expand_monomials(nodes, tables, root, coeff, &mut monomials) {
             return None;
         }
     }
-    let (reduced, dfas) = extract_carry_dfas(arena, &mut guards, monomials, tables);
-    let mut dag = ExprDag::new(tables.len(), dfas, guards);
-    let (scale, root) = dag.factor(arena, reduced)?;
-    if scale.val.is_zero() {
-        dag.guards.require_eq(scale.expr, COEFF_ZERO);
+    let (reduced, dfas) = extract_carry_dfas(monomials, tables);
+    let mut dag = ExprDag::new(tables.len(), dfas);
+    let (scale, root) = dag.factor(reduced)?;
+    if scale.is_zero() {
         return Some(Program {
             ops: Vec::new(),
             consts: Vec::new(),
-            const_exprs: Vec::new(),
-            guards: dag.guards,
             product_count: 0,
             peak_slots: 0,
             result_slot: 0,
@@ -2586,7 +2075,7 @@ fn factor_program_with_limit(
         let uses = expr_uses(&dag, root, &pin);
         let su = expr_su(&dag, &pin);
         let mut sim = SimState::new();
-        let res = if matches!(dag.nodes[root], ExprNode::ConstOne) && scale.val != F128::one() {
+        let res = if matches!(dag.nodes[root], ExprNode::ConstOne) && scale != F128::one() {
             let dst = sim.alloc_slot(SlotState::Temp);
             let c_off = sim.push_const(scale);
             sim.emit(CompactOpcode::LoadConst, dst, 0, 0, c_off);
@@ -2597,7 +2086,7 @@ fn factor_program_with_limit(
             }
         } else {
             let mut r = eval_expr_node(&mut sim, &dag, &pin, &uses, &su, root);
-            if scale.val != F128::one() {
+            if scale != F128::one() {
                 let c_off = sim.push_const(scale);
                 if r.owned {
                     let dst = usize::from(r.slot);
@@ -2612,13 +2101,10 @@ fn factor_program_with_limit(
                         pinned_node: None,
                     };
                 }
-            } else {
-                sim.guards.require_eq(scale.expr, COEFF_ONE);
             }
             r
         };
         if sim.peak_slots <= max_slots {
-            sim.guards.extend(&dag.guards);
             return Some(sim.finish(usize::from(res.slot)));
         }
         let victim = sim
@@ -2632,16 +2118,14 @@ fn factor_program_with_limit(
 }
 
 fn best_program_with_limit(
-    arena: &mut CoeffArena,
     nodes: &[RecordProductNode],
-    active_terms: &[(SymCoeff, usize)],
+    active_terms: &[(F128, usize)],
     tables: &[SymbolicPortTable],
     max_slots: usize,
     max_consts: usize,
 ) -> Result<Program, HostedRecordError> {
     let plain = bounded_program_with_limit(nodes, active_terms, tables, max_slots)?;
     Ok(pick_factored_or_plain(
-        arena,
         plain,
         nodes,
         active_terms,
@@ -2652,10 +2136,9 @@ fn best_program_with_limit(
 }
 
 fn pick_factored_or_plain(
-    arena: &mut CoeffArena,
     plain: Program,
     nodes: &[RecordProductNode],
-    active_terms: &[(SymCoeff, usize)],
+    active_terms: &[(F128, usize)],
     tables: &[SymbolicPortTable],
     max_slots: usize,
     max_consts: usize,
@@ -2667,8 +2150,7 @@ fn pick_factored_or_plain(
     // A gated group reserves one extra slot for the outer accumulator.
     let reserved = COMPACT_MAX_SLOTS - max_slots;
     let hot_limit = max_slots.min(COMPACT_HOT_SLOTS.saturating_sub(reserved));
-    if let Some(factored) = factor_program_with_limit(arena, nodes, active_terms, tables, hot_limit)
-    {
+    if let Some(factored) = factor_program_with_limit(nodes, active_terms, tables, hot_limit) {
         if factored.improves_on(&plain, hot_limit, max_consts) {
             return factored;
         }
@@ -2678,22 +2160,20 @@ fn pick_factored_or_plain(
 
 struct FactoredDag {
     nodes: Vec<RecordProductNode>,
-    terms: Vec<(SymCoeff, usize)>,
-    guards: CoeffGuards,
+    terms: Vec<(F128, usize)>,
 }
 
 // Factor c * P * (f0 + ... + fn) only for identical coefficients and remaining
 // factors. Folded flags need not be Boolean or mutually exclusive.
 fn build_factored_flag_dag(
     nodes: &[RecordProductNode],
-    terms: &[(SymCoeff, usize)],
+    terms: &[(F128, usize)],
     tables: &[SymbolicPortTable],
 ) -> Option<FactoredDag> {
     if terms.len() < 2 {
         return None;
     }
-    let mut guards = CoeffGuards::default();
-    let mut groups = BTreeMap::<(u128, Vec<usize>), (SymCoeff, Vec<usize>)>::new();
+    let mut groups = BTreeMap::<(u128, Vec<usize>), Vec<usize>>::new();
     for &(coeff, root) in terms {
         let mut cols = Vec::new();
         flatten_product_cols(nodes, tables, root, &mut cols)?;
@@ -2702,11 +2182,7 @@ fn build_factored_flag_dag(
             .position(|&c| matches!(tables[c].factor, SymbolicPortFactor::Flag { .. }))?;
         let flag = cols.swap_remove(at);
         cols.sort_unstable();
-        let entry = groups
-            .entry((coeff.val.to_raw(), cols))
-            .or_insert_with(|| (coeff, Vec::new()));
-        guards.require_eq(entry.0.expr, coeff.expr);
-        entry.1.push(flag);
+        groups.entry((coeff.to_raw(), cols)).or_default().push(flag);
     }
     if groups.len() == terms.len() {
         return None;
@@ -2715,7 +2191,7 @@ fn build_factored_flag_dag(
     let mut dag: Vec<_> = (0..tables.len()).map(RecordProductNode::Column).collect();
     let mut sums = BTreeMap::new();
     let mut factored = Vec::with_capacity(groups.len());
-    for ((_, mut cols), (coeff, mut flags)) in groups {
+    for ((raw, mut cols), mut flags) in groups {
         flags.sort_unstable();
         let selector = if flags.len() == 1 {
             flags[0]
@@ -2727,7 +2203,7 @@ fn build_factored_flag_dag(
             })
         };
         cols.push(selector);
-        factored.push((coeff, dag.len()));
+        factored.push((F128::from_raw(raw), dag.len()));
         dag.push(RecordProductNode::Product(cols));
     }
     // At most one pinned slot per sum, one running product and the accumulator.
@@ -2737,7 +2213,6 @@ fn build_factored_flag_dag(
     Some(FactoredDag {
         nodes: dag,
         terms: factored,
-        guards,
     })
 }
 
@@ -2798,7 +2273,7 @@ fn compute_node_gates(
     Ok(gates)
 }
 
-fn common_gates(terms: &[(SymCoeff, usize)], gates: &[BTreeSet<Gate>]) -> Vec<usize> {
+fn common_gates(terms: &[(F128, usize)], gates: &[BTreeSet<Gate>]) -> Vec<usize> {
     gates[terms[0].1]
         .iter()
         .copied()
@@ -2873,9 +2348,8 @@ fn remap_op(
 }
 
 fn schedule_gated(
-    arena: &mut CoeffArena,
     nodes: &[RecordProductNode],
-    active_terms: &[(SymCoeff, usize)],
+    active_terms: &[(F128, usize)],
     tables: &[SymbolicPortTable],
     base: &Program,
     max_consts: usize,
@@ -2884,8 +2358,8 @@ fn schedule_gated(
         return Ok(None);
     }
     let node_gates = compute_node_gates(nodes, tables)?;
-    let mut ungated: Vec<(SymCoeff, usize)> = Vec::new();
-    let mut groups: BTreeMap<Gate, Vec<(SymCoeff, usize)>> = BTreeMap::new();
+    let mut ungated: Vec<(F128, usize)> = Vec::new();
+    let mut groups: BTreeMap<Gate, Vec<(F128, usize)>> = BTreeMap::new();
     for &(coeff, root) in active_terms {
         match node_gates[root].first().copied() {
             Some(key) => groups.entry(key).or_default().push((coeff, root)),
@@ -2912,8 +2386,6 @@ fn schedule_gated(
         return Ok(Some(Program {
             ops,
             consts: base.consts.clone(),
-            const_exprs: base.const_exprs.clone(),
-            guards: base.guards.clone(),
             product_count: base.product_count,
             peak_slots: base.peak_slots.max(base.result_slot + 1),
             result_slot: base.result_slot,
@@ -2921,18 +2393,16 @@ fn schedule_gated(
     }
 
     let mut surviving: Vec<(Vec<usize>, Program)> = Vec::new();
-    let mut dropped_guards = CoeffGuards::default();
     for (_, group_terms) in groups {
         let common = common_gates(&group_terms, &node_gates);
         match best_program_with_limit(
-            arena,
             nodes,
             &group_terms,
             tables,
             COMPACT_MAX_SLOTS - 1,
             max_consts,
         ) {
-            Ok(prog) if prog.ops.is_empty() => dropped_guards.extend(&prog.guards),
+            Ok(prog) if prog.ops.is_empty() => {}
             Ok(prog) if prog.product_count >= SKIP_MIN_PRODUCTS => {
                 surviving.push((common, prog));
             }
@@ -2948,30 +2418,20 @@ fn schedule_gated(
         Program {
             ops: vec![CompactOp::encode(CompactOpcode::Add, 0, 0, 0, 0)],
             consts: Vec::new(),
-            const_exprs: Vec::new(),
-            guards: dropped_guards,
             product_count: 0,
             peak_slots: 1,
             result_slot: 0,
         }
     } else {
-        let Ok(mut program) = best_program_with_limit(
-            arena,
-            nodes,
-            &ungated,
-            tables,
-            COMPACT_MAX_SLOTS,
-            max_consts,
-        ) else {
+        let Ok(program) =
+            best_program_with_limit(nodes, &ungated, tables, COMPACT_MAX_SLOTS, max_consts)
+        else {
             return Ok(None);
         };
-        program.guards.extend(&dropped_guards);
         if program.ops.is_empty() {
             Program {
                 ops: vec![CompactOp::encode(CompactOpcode::Add, 0, 0, 0, 0)],
                 consts: Vec::new(),
-                const_exprs: Vec::new(),
-                guards: program.guards,
                 product_count: 0,
                 peak_slots: 1,
                 result_slot: 0,
@@ -2986,16 +2446,13 @@ fn schedule_gated(
         if !emit_gates(&mut combined.ops, &common, group_prog.ops.len() + 1) {
             return Ok(None);
         }
-        combined.guards.extend(&group_prog.guards);
         let mut const_map = Vec::with_capacity(group_prog.consts.len());
-        for (c, expr) in group_prog.consts.into_iter().zip(group_prog.const_exprs) {
+        for c in group_prog.consts {
             let mapped = if let Some(pos) = combined.consts.iter().position(|&x| x == c) {
-                combined.guards.require_eq(combined.const_exprs[pos], expr);
                 offset(pos)?
             } else {
                 let idx = offset(combined.consts.len())?;
                 combined.consts.push(c);
-                combined.const_exprs.push(expr);
                 idx
             };
             const_map.push(mapped);
@@ -3030,7 +2487,7 @@ fn schedule_gated(
 
 fn bounded_program_with_limit(
     nodes: &[RecordProductNode],
-    active_terms: &[(SymCoeff, usize)],
+    active_terms: &[(F128, usize)],
     tables: &[SymbolicPortTable],
     max_slots: usize,
 ) -> Result<Program, HostedRecordError> {
@@ -3067,51 +2524,36 @@ fn bounded_program_with_limit(
 
 /// Compiles one member's `RecordProductNode` DAG and ungrouped terms into register-bounded
 /// `CompactOp` bytecode (`peak_slots <= COMPACT_MAX_SLOTS`), appending constants to
-/// `pub_tables` and instructions to `meta`, and returns a reusable template for later cuts.
-pub(in super::super) fn schedule_member_dag_with_template(
+/// `pub_tables` and instructions to `meta`.
+pub fn schedule_member_dag(
     nodes: &[RecordProductNode],
     terms: &[(F128, usize)],
     tables: &[SymbolicPortTable],
     meta: &mut Meta,
     pub_tables: &mut Vec<F128>,
-) -> Result<(ScheduledMemberDag, MemberScheduleTemplate), HostedRecordError> {
+) -> Result<ScheduledMemberDag, HostedRecordError> {
     if let Some(matched) = try_match_group_flags(nodes, terms, tables, meta, pub_tables)? {
         return Ok(matched);
     }
 
-    let term_nodes: Vec<usize> = terms.iter().map(|&(_, n)| n).collect();
-    let mut arena = CoeffArena::for_terms(terms.len());
-    let mut base_guards = CoeffGuards::default();
-    let mut active_terms: Vec<(SymCoeff, usize)> = Vec::with_capacity(terms.len());
-    for (idx, &(c, node)) in terms.iter().enumerate() {
-        let sym = CoeffArena::term(idx, c);
-        if c.is_zero() {
-            base_guards.require_eq(sym.expr, COEFF_ZERO);
-        } else {
-            active_terms.push((sym, node));
-        }
-    }
+    let active_terms: Vec<(F128, usize)> = terms
+        .iter()
+        .copied()
+        .filter(|(c, _)| !c.is_zero())
+        .collect();
     if active_terms.is_empty() {
-        let scheduled = ScheduledMemberDag {
+        return Ok(ScheduledMemberDag {
             ops_at: meta.at()?,
             num_ops: 0,
             result_slot: 0,
             peak_slots: 0,
             product_count: 0,
-        };
-        return Ok((
-            scheduled,
-            MemberScheduleTemplate {
-                term_nodes,
-                kind: MemberScheduleKind::Empty,
-            },
-        ));
+        });
     }
 
     let plain = bounded_program_with_limit(nodes, &active_terms, tables, COMPACT_MAX_SLOTS)?;
     let max_consts = plain.consts.len().max(active_terms.len());
     let best_plain = pick_factored_or_plain(
-        &mut arena,
         plain,
         nodes,
         &active_terms,
@@ -3121,8 +2563,7 @@ pub(in super::super) fn schedule_member_dag_with_template(
     );
     if let Some(dag) = build_factored_flag_dag(nodes, &active_terms, tables) {
         let (dn, dt) = (&dag.nodes, &dag.terms);
-        let folded =
-            best_program_with_limit(&mut arena, dn, dt, tables, COMPACT_MAX_SLOTS, max_consts)?;
+        let folded = best_program_with_limit(dn, dt, tables, COMPACT_MAX_SLOTS, max_consts)?;
         let hot_ok =
             folded.peak_slots <= COMPACT_HOT_SLOTS || best_plain.peak_slots > COMPACT_HOT_SLOTS;
         if hot_ok
@@ -3130,35 +2571,12 @@ pub(in super::super) fn schedule_member_dag_with_template(
             && folded.ops.len() <= best_plain.ops.len()
             && folded.consts.len() <= max_consts
         {
-            base_guards.extend(&dag.guards);
-            return schedule_gated(
-                &mut arena, &dag.nodes, &dag.terms, tables, &folded, max_consts,
-            )?
-            .unwrap_or(folded)
-            .append_with_template(&arena, term_nodes, &base_guards, meta, pub_tables);
+            return schedule_gated(&dag.nodes, &dag.terms, tables, &folded, max_consts)?
+                .unwrap_or(folded)
+                .append(meta, pub_tables);
         }
     }
-    schedule_gated(
-        &mut arena,
-        nodes,
-        &active_terms,
-        tables,
-        &best_plain,
-        max_consts,
-    )?
-    .unwrap_or(best_plain)
-    .append_with_template(&arena, term_nodes, &base_guards, meta, pub_tables)
-}
-
-/// Compiles one member's `RecordProductNode` DAG and ungrouped terms into register-bounded
-/// `CompactOp` bytecode (`peak_slots <= COMPACT_MAX_SLOTS`), appending constants to
-/// `pub_tables` and instructions to `meta`.
-pub fn schedule_member_dag(
-    nodes: &[RecordProductNode],
-    terms: &[(F128, usize)],
-    tables: &[SymbolicPortTable],
-    meta: &mut Meta,
-    pub_tables: &mut Vec<F128>,
-) -> Result<ScheduledMemberDag, HostedRecordError> {
-    schedule_member_dag_with_template(nodes, terms, tables, meta, pub_tables).map(|(s, _)| s)
+    schedule_gated(nodes, &active_terms, tables, &best_plain, max_consts)?
+        .unwrap_or(best_plain)
+        .append(meta, pub_tables)
 }
