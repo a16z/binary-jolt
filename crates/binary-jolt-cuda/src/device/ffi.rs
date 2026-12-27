@@ -170,8 +170,11 @@ cuda_api! {
     "bjg_outer_rows" => fn bjg_outer_rows(args: *const RowArgs, stream: Handle);
     "bjg_outer_decode" => fn bjg_outer_decode(args: *const DecodeArgs, stream: Handle);
     "binary_jolt_launch_image" => fn bjg_image(stream: Handle, args: *const ImageArgs);
+    #[cfg(feature = "cuda")]
     "binary_jolt_m_records_launch" => fn binary_jolt_m_records_launch(args: *const c_void, stream: Handle);
+    #[cfg(feature = "cuda")]
     "binary_jolt_x_pack_replay_launch" => fn binary_jolt_x_pack_replay_launch(args: *const c_void, stream: Handle);
+    #[cfg(feature = "cuda")]
     "binary_jolt_x_ingress_launch" => fn binary_jolt_x_ingress_launch(args: *const c_void, stream: Handle);
 }
 
