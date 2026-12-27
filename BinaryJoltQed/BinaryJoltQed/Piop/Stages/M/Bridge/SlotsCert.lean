@@ -40,7 +40,6 @@ variable {O : OracleBundle} {logT : ℕ}
 
 namespace M
 
-open Integer.Bridge (CoverageOutput)
 
 /-- **The route algebra of RV64IM** at the layout context `ctx`, for the fold `fold` and the
 lane values `trueValues`, which the stage takes as parameters. It assumes two facts. First, the
@@ -83,7 +82,7 @@ theorem rv64imPrefixRouterSlotsStage_cert (ctx : Routes.Context)
     (fold : O.Data → (Fin logT → F128) → (Fin 17 → F128) → LaneRouter → F128)
     (trueValues : O.Data → (Fin 6 → F128) → (Fin logT → F128) → SpartanOuterValues)
     (routes : Rv64imSlotsRoutes ctx fold trueValues)
-    (gather : CoverageOutput logRecords sourceCount endpointCount → Fin sourceCount → O.Data →
+    (gather : RegisteredGathers logRecords sourceCount endpointCount → Fin sourceCount → O.Data →
       MvPolynomial (Fin 6) F128)
     (gather_le : ∀ g j d i, (gather g j d).degreeOf i ≤ 2) :
     (prefixRouterSlotsStage (rv64imSlotsNative ctx fold trueValues)
@@ -104,7 +103,7 @@ private theorem eval_drawStage_seq {In Mid Out C : Type} [SampleableType C]
   exact Prod.ext (List.nil_append _) rfl
 
 variable (N : SlotsNative O logT)
-  (gather : CoverageOutput logRecords sourceCount endpointCount → Fin sourceCount → O.Data →
+  (gather : RegisteredGathers logRecords sourceCount endpointCount → Fin sourceCount → O.Data →
     MvPolynomial (Fin 6) F128)
   (gather_le : ∀ g j d i, (gather g j d).degreeOf i ≤ 2)
 
@@ -139,7 +138,7 @@ $v_{\mathrm{head}} - c_{\mathrm{native}}$.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223)
 and `crates/binary-jolt-verifier/src/sumcheck/stream.rs:93-120` -/
 theorem eval_rv64imPrefixRouterSlots
-    (y : SlotsPrefixInput logT (CoverageOutput logRecords sourceCount endpointCount))
+    (y : SlotsPrefixInput logT (RegisteredGathers logRecords sourceCount endpointCount))
     (d : O.Data) (c coeffs : Fin 2 → F128)
     (head : OracleTranscript
       (slotsPrefixBatch N (rv64imSlotsGathers gather gather_le)).headSpec)
@@ -153,7 +152,7 @@ theorem eval_rv64imPrefixRouterSlots
         (rv64imSlotsGathers gather gather_le)
       let claim := coeffs 0 * (c 0 * y.values.az + c 1 * y.values.bz + y.values.cz +
         Encoding.theta ^ 4 * eq y.ρ₁ (bits (1 : Fin (2 ^ 6)))) +
-          coeffs 1 * ∑ j, y.gathers.gatherValues j
+          coeffs 1 * ∑ j, y.gathers.coverage.gatherValues j
       let hr := decodeRounds (Finset.univ.sup B.headDeg) (degreeLeft B.headDeg) B.exit claim head
       let rh := Sumcheck.sumcheckChallenges F128 (Finset.univ.sup B.headDeg) B.exit hr
       let vHead := Sumcheck.sumcheckTarget F128 (Finset.univ.sup B.headDeg) B.exit claim hr

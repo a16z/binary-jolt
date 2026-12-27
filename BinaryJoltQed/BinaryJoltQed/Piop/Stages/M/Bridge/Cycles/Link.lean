@@ -15,7 +15,8 @@ routers, and the pending cycle claim $(r_{\mathrm{bit}}, \alpha, c)$ for its gat
    (`SlotsPrefixOutput.rv64imCyclesInput`) and proves that the input claims of `router.cycles`
    are the output claims of M registration, then prefix `router.slots`, and the one-hot claim
    (`rv64imCyclesConcreteStage_pre_iff`). The gather's input claim is the output claim of the
-   prefix on the residual through `M.rv64imSlotsGathers_post_iff`. The fold of the prefix's
+   prefix on the residual through `M.rv64imSlotsGathers_post_iff`, with the gather weights of
+   the registered claims (`RegisteredGathers.weights`) in both stages. The fold of the prefix's
    native data is the cube sum of the cycle router's member (`bridgeCycleFold`), so the claims
    of the prefix on the sent folds are the fold claims of `router.cycles`;
 2. certifies registration, prefix `router.slots` and `router.cycles` in sequence under the
@@ -102,8 +103,7 @@ theorem SlotsPrefixOutput.rv64imCyclesInput_atBit {logT n : ℕ} {Γ : Type}
 namespace M
 
 open Integer (cubeWeight)
-open Integer.Bridge (BridgeView CoverageOutput atBitPoint prefixGatherSummand gatherWeight
-  wordBits)
+open Integer.Bridge (BridgeView atBitPoint prefixGatherSummand wordBits)
 
 variable {O : OracleBundle} (view : BridgeView O)
 
@@ -112,11 +112,11 @@ variable {O : OracleBundle} (view : BridgeView O)
 /-- The prefix gather polynomial of source `j` at the word-bit point is the cycle sum of the
 gather member's term `j`. -/
 theorem bridgeCycleSources_eval
-    (y : RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
+    (y : RouterCyclesInput (RegisteredGathers view.logRecords view.sourceCount
       view.registration.endpointCount) view.sourceCount) (d : O.Data)
     (none : NoStraddleRecords view d) (j : Fin view.sourceCount) :
-    MvPolynomial.eval y.pending.bitPoint (prefixGatherSummand view (gatherWeight
-        view.registration view.live y.registered.membershipPoint y.registered.coefficients) j d) =
+    MvPolynomial.eval y.pending.bitPoint
+        (prefixGatherSummand view (y.registered.weights view) j d) =
       ∑ τ, cycleTable view.logT ((bridgeCycleSources view).weight y d j) τ *
         cycleTable view.logT (fun τ => (bridgeCycleSources view).sourceAt y
           (fun e => (bridgeCycleSources view).cell y d e τ)
@@ -132,13 +132,12 @@ theorem bridgeCycleSources_eval
 the M terms exactly when it is $\sum_j \alpha_j G_j(r_{\mathrm{bit}})$ for the bridge's gather
 polynomials, when the bridge decodes no straddle record. -/
 theorem bridgeCycleSources_holds_iff
-    (y : RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
+    (y : RouterCyclesInput (RegisteredGathers view.logRecords view.sourceCount
       view.registration.endpointCount) view.sourceCount) (d : O.Data)
     (none : NoStraddleRecords view d) :
     (bridgeCycleSources view).gather.Holds y d y.pending.residual ↔
       y.pending.residual = ∑ j, y.pending.alphas j * MvPolynomial.eval y.pending.bitPoint
-        (prefixGatherSummand view (gatherWeight view.registration view.live
-          y.registered.membershipPoint y.registered.coefficients) j d) :=
+        (prefixGatherSummand view (y.registered.weights view) j d) :=
   ((bridgeCycleSources view).holds_iff y d _).trans (Eq.congr_right
     (Finset.sum_congr rfl fun j _ => by rw [bridgeCycleSources_eval view y d none]))
 
@@ -179,9 +178,16 @@ variable (ctx : Routes.Context)
   (trueValues : O.Data → (Fin 6 → F128) → (Fin view.logT → F128) → SpartanOuterValues)
 
 /-- **M registration, prefix `router.slots`, then `router.cycles`**, on a bridge view, with the
-claim that every chunk of the committed witness is one-hot added to the input claims: the cycle
-stage reads `r₁`, `x`, the folds and the pending cycle claim of the prefix
-(`SlotsPrefixOutput.rv64imCyclesInput`). -/
+claim that every chunk of the committed witness is one-hot added to the input claims.
+Registration reads the endpoint claims, each with its weight and value, and the outer claims; it
+sends nothing, draws the membership point $\tau$ and the gather coefficients $c$, and checks
+nothing. The prefix `router.slots` and `router.cycles` then run as
+`eval_rv64imPrefixRouterSlots` and `eval_rv64imCycles` state: the cycle stage reads `r₁`, `x`,
+the folds and the pending cycle claim of the prefix (`SlotsPrefixOutput.rv64imCyclesInput`).
+Both later stages read the gather weights from the registered claims that registration passes
+on (`RegisteredGathers.weights`), as Rust's gathers carry the weights of the registered claims
+(`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`, `combine_gathers`;
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`). -/
 def registerThenCycles :=
   ((registerThenSlots view (bridgeSlotsNative view ctx trueValues)).seq
     (rv64imCyclesConcreteStage view) SlotsPrefixOutput.rv64imCyclesInput).assuming
@@ -192,7 +198,7 @@ claim**: the native fold claims are the prefix's claims on the sent folds; with 
 record, the gather's input claim is the prefix's output claim on the residual
 (`M.rv64imSlotsGathers_post_iff`); the mirror side claim is that every chunk is one-hot. -/
 theorem rv64imCyclesConcreteStage_pre_iff
-    (y : SlotsPrefixOutput view.logT (CoverageOutput view.logRecords view.sourceCount
+    (y : SlotsPrefixOutput view.logT (RegisteredGathers view.logRecords view.sourceCount
       view.registration.endpointCount) Unit) (d : O.Data) (none : NoStraddleRecords view d) :
     (rv64imCyclesConcreteStage view).Pre y.rv64imCyclesInput d ↔
       (registerThenSlots view (bridgeSlotsNative view ctx trueValues)).Post y d ∧
@@ -248,7 +254,7 @@ gather member is the RV64IM router's true cell `e.routerCell` at `(x, r)`, the v
 `SourceId::native_value` reads.
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs::SourceId::native_value` (lines 314-334) -/
 theorem bridgeCell_eq_router
-    (y : RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
+    (y : RouterCyclesInput (RegisteredGathers view.logRecords view.sourceCount
       view.registration.endpointCount) view.sourceCount) (d : O.Data) (x : Fin 17 → F128)
     (hx : y.pending.bitPoint = slice x 0 6) (r : Fin view.logT → F128) (e : BridgeGatherCell) :
     mleAt r (cycleTable view.logT ((bridgeCycleSources view).cell y d e)) =
@@ -262,7 +268,7 @@ theorem bridgeCell_eq_router
 the prefix output gives (`SlotsPrefixOutput.rv64imCyclesInput`), the true native cells of the
 gather member at `r` are the RV64IM router's true cells at `(x, r)`. -/
 theorem bridgeGatherNative_eq_router
-    (y : SlotsPrefixOutput view.logT (CoverageOutput view.logRecords view.sourceCount
+    (y : SlotsPrefixOutput view.logT (RegisteredGathers view.logRecords view.sourceCount
       view.registration.endpointCount) Unit) (d : O.Data) (r : Fin view.logT → F128) :
     (bridgeCycleSources view).gather.honestNative
         (y.rv64imCyclesInput (n := view.sourceCount)).2 r d =

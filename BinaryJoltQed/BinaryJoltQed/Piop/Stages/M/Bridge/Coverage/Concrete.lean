@@ -38,8 +38,8 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive
 open BinaryJoltQed.Verifier.Transcript (F128)
-open Integer.Bridge (BridgeView PointerCertificateView CoverageOutput DigitsMatchPointer
-  WeightsOnLive gatherWeight gatherWeight_onLive wordBits)
+open Integer.Bridge (BridgeView PointerCertificateView DigitsMatchPointer WeightsOnLive
+  gatherWeight_onLive wordBits)
 
 namespace M
 
@@ -47,13 +47,14 @@ variable {O : OracleBundle} (view : BridgeView O)
 
 /-- **The registered gather weights** on an input $y$ of the M gather member:
 $\Omega_j = \sum_{e \to j} c_e\,\omega_e$ over the registered claims of source $j$, at the
-membership point $\tau$ and the gather coefficients $c$ of $y$'s registration.
+membership point $\tau$ and the gather coefficients $c$ of $y$'s registration, with the
+endpoint weights read from its registered claims (`RegisteredGathers.weights`).
 `crates/binary-jolt-verifier/src/bitz/bridge/verify.rs::combine_gathers` -/
 def registeredGatherWeights (y : RouterCyclesInput
-      (CoverageOutput view.logRecords view.sourceCount view.registration.endpointCount)
+      (RegisteredGathers view.logRecords view.sourceCount view.registration.endpointCount)
       view.sourceCount) :
     Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128 :=
-  gatherWeight view.registration view.live y.registered.membershipPoint y.registered.coefficients
+  y.registered.weights view
 
 /-- **The RV64IM cycle gather pushes the registered gather weights**: on every input of the
 gather member, the weight table of source $j$ on the cycles is the bridge's pushed weight table
@@ -68,10 +69,10 @@ weights, which lie on the record tiles, and the membership weights, which are bu
 records only.
 `crates/binary-jolt-verifier/src/bitz/bridge/classes.rs::membership_weights` -/
 theorem registeredGatherWeights_onLive (y : RouterCyclesInput
-      (CoverageOutput view.logRecords view.sourceCount view.registration.endpointCount)
+      (RegisteredGathers view.logRecords view.sourceCount view.registration.endpointCount)
       view.sourceCount) (j : Fin view.sourceCount) :
     WeightsOnLive view.live (registeredGatherWeights view y j) :=
-  gatherWeight_onLive view _ _ j
+  gatherWeight_onLive (bridgeWithClaims view y.registered.input) _ _ j
 
 variable (certificate : PointerCertificateView view) {NOut : Type} (advice : NOut → F128)
 

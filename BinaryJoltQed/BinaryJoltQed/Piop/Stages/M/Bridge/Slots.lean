@@ -74,7 +74,7 @@ variable {O : OracleBundle} {logT : ℕ}
 
 namespace M
 
-open Integer.Bridge (CoverageOutput PendingCycleClaim)
+open Integer.Bridge (PendingCycleClaim)
 
 /-- **The native data of RV64IM** at the layout context `ctx`: the RV64IM lane routes, with the
 fold and the true lane values of the committed RV64IM table. -/
@@ -88,18 +88,18 @@ variable {logRecords sourceCount endpointCount : ℕ}
 
 /-- **The M gathers**: one per registered source, with the gather values of the registration
 (`Registered.coverage`), the prefix gather polynomials `G_j` (for the bridge,
-`Integer.Bridge.prefixGatherSummand` at the gather weights of the registration), and no exit
-field after `c_native`. The output claim is the pending cycle claim: the residual is
-$\sum_j \alpha\,G_j(r_{\mathrm{bit}})$.
+`Integer.Bridge.prefixGatherSummand` at the gather weights of the registered claims,
+`RegisteredGathers.weights`), and no exit field after `c_native`. The output claim is the
+pending cycle claim: the residual is $\sum_j \alpha\,G_j(r_{\mathrm{bit}})$.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:206-208` (the gathers of the
 registration), `crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::SlotsShape::exit`
 (lines 107-114) -/
 def rv64imSlotsGathers
-    (gather : CoverageOutput logRecords sourceCount endpointCount → Fin sourceCount → O.Data →
+    (gather : RegisteredGathers logRecords sourceCount endpointCount → Fin sourceCount → O.Data →
       MvPolynomial (Fin 6) F128)
     (gather_le : ∀ g j d i, (gather g j d).degreeOf i ≤ 2) :
-    SlotsGathers O (CoverageOutput logRecords sourceCount endpointCount) where
-  claim g := ∑ j, g.gatherValues j
+    SlotsGathers O (RegisteredGathers logRecords sourceCount endpointCount) where
+  claim g := ∑ j, g.coverage.gatherValues j
   poly g d := ∑ j, gather g j d
   degree_le g d i := (MvPolynomial.degreeOf_sum_le i _ _).trans
     (Finset.sup_le fun j _ => gather_le g j d i)
@@ -118,10 +118,10 @@ def rv64imPending {Γ : Type} (y : SlotsPrefixOutput logT Γ Unit) : PendingCycl
 /-- **The RV64IM output claim on the residual is the pending cycle claim**: the residual is
 $\sum_j \alpha_j\,G_j(r_{\mathrm{bit}})$ at the pending claim's point and coefficients. -/
 theorem rv64imSlotsGathers_post_iff
-    (gather : CoverageOutput logRecords sourceCount endpointCount → Fin sourceCount → O.Data →
+    (gather : RegisteredGathers logRecords sourceCount endpointCount → Fin sourceCount → O.Data →
       MvPolynomial (Fin 6) F128)
     (gather_le : ∀ g j d i, (gather g j d).degreeOf i ≤ 2)
-    (y : SlotsPrefixOutput logT (CoverageOutput logRecords sourceCount endpointCount) Unit)
+    (y : SlotsPrefixOutput logT (RegisteredGathers logRecords sourceCount endpointCount) Unit)
     (d : O.Data) :
     (rv64imSlotsGathers gather gather_le).Post y.input.gathers y.bitPoint y.alpha y.extra
         y.residual d ↔

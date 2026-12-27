@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Position
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Routers
 import BinaryJoltQed.Piop.Stages.M.Bridge.CyclesCert
+import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 
 /-!
 # `router.cycles` for RV64IM at its native batch and the bridge's sources
@@ -96,8 +97,8 @@ def BridgeGatherCell.source : BridgeGatherCell → Integer.Bridge.SourceId
 namespace M
 
 open Integer (cubeWeight)
-open Integer.Bridge (BridgeView SourceId BridgeRead CoverageOutput gatherWeight atBitPoint
-  pushedWeightTable prefixGatherSummand wordBits binaryPosition_eq oneHotPosition_eq)
+open Integer.Bridge (BridgeView SourceId BridgeRead atBitPoint pushedWeightTable
+  prefixGatherSummand wordBits binaryPosition_eq oneHotPosition_eq)
 
 /-! ## The sources -/
 
@@ -254,13 +255,13 @@ native cells and the column reads at the word-bit point of the pending claim, an
 form of `SourceId::native_value`.
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-177) -/
 def bridgeCycleSources :
-    CycleSources O (CoverageOutput view.logRecords view.sourceCount view.registration.endpointCount)
+    CycleSources O
+      (RegisteredGathers view.logRecords view.sourceCount view.registration.endpointCount)
       view.logT view.sourceCount where
   Cell := BridgeGatherCell
   readCount := ∑ j, (view.registration.source j).reads.length
   weight y d j := onCycles (atBitPoint y.pending.bitPoint (pushedWeightTable view
-    (gatherWeight view.registration view.live y.registered.membershipPoint
-      y.registered.coefficients j) d))
+    (y.registered.weights view j) d))
   cell y d e := onCycles (bridgeRouterCell view d y.pending.bitPoint e)
   read y d i := onCycles (gatherReadTable view d y.pending.bitPoint
     (localRead (view.registration.source ((gatherReadIndex view).symm i).1)
@@ -352,7 +353,7 @@ point, when the bridge decodes no straddle record: the affine form `sourceAt`, o
 cells and the reads at each cycle, is
 $\tau \mapsto \sum_b \mathrm{eq}(r_{\mathrm{bit}}, b)\,S_j(b, \tau)$. -/
 theorem bridgeCycleSources_source
-    (y : RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
+    (y : RouterCyclesInput (RegisteredGathers view.logRecords view.sourceCount
       view.registration.endpointCount) view.sourceCount) (d : O.Data)
     (none : NoStraddleRecords view d) (j : Fin view.sourceCount) :
     cycleTable view.logT (fun τ => (bridgeCycleSources view).sourceAt y
@@ -376,12 +377,11 @@ pending claim is $\sum_j \alpha_j G_j(r_{\mathrm{bit}})$ for the bridge's gather
 $G_j$ at the registered gather weights (`M.rv64imSlotsGathers_post_iff`) and the bridge
 decodes no straddle record, the residual is the cycle sum of the M terms. -/
 theorem bridgeCycleSources_holds
-    (y : RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
+    (y : RouterCyclesInput (RegisteredGathers view.logRecords view.sourceCount
       view.registration.endpointCount) view.sourceCount) (d : O.Data)
     (none : NoStraddleRecords view d)
     (post : y.pending.residual = ∑ j, y.pending.alphas j * MvPolynomial.eval y.pending.bitPoint
-      (prefixGatherSummand view (gatherWeight view.registration view.live
-        y.registered.membershipPoint y.registered.coefficients) j d)) :
+      (prefixGatherSummand view (y.registered.weights view) j d)) :
     (bridgeCycleSources view).gather.Holds y d y.pending.residual := by
   refine (bridgeCycleSources view).holds_of_slots _ (fun j => ?_) post
   rw [bridgeCycleSources_source view y d none, prefixGatherSummand, map_sum]
@@ -485,7 +485,7 @@ claims are the routers' cells and the gather's weights and reads, both at the on
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (lines 592-686)
 and `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177` -/
 theorem eval_rv64imCycles (x : CycleRoutersInput view.admitted.logT ×
-      RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
+      RouterCyclesInput (RegisteredGathers view.logRecords view.sourceCount
         view.registration.endpointCount) view.sourceCount)
     (d : O.Data) (β : (rv64imCyclesBatch view).Member → F128)
     (rounds : OracleTranscript (rv64imCyclesBatch view).roundsSpec)
