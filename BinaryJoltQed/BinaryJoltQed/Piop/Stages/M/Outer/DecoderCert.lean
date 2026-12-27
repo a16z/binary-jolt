@@ -36,24 +36,6 @@ open BinaryJoltQed.Piop.Integer.Records (decoderMember decoderProjection decoder
 open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal
 
-/-- **The sum over the cube of a polynomial is the records layer's sum of its values**, when the
-polynomial takes the values of `f` at every point: both sum over the `2 ^ n` vertices, read low
-bit first. -/
-private theorem cubeSum_eq_records {n : ℕ} (p : MvPolynomial (Fin n) F128)
-    (f : (Fin n → F128) → F128) (h : ∀ x, eval x p = f x) :
-    Hosted.cubeSum p = Records.cubeSum f := by
-  unfold Hosted.cubeSum Records.cubeSum
-  rw [← finFunctionFinEquiv.sum_comp]
-  refine Finset.sum_congr rfl fun v _ => ?_
-  rw [h]
-  congr 1
-  funext j
-  have digit := Exec.bits_finFunctionFinEquiv (F := F128) v j
-  change (![0, 1] : Fin 2 → F128) (v j) = (bits (finFunctionFinEquiv v) : Fin n → F128) j
-  rw [digit]
-  generalize v j = b
-  fin_cases b <;> simp
-
 variable {O : OracleBundle} (B : DecoderBlock O)
 
 namespace DecoderBlock
@@ -77,7 +59,7 @@ gap bits below it (`Records.SparseProof.decoder_sum`). -/
 theorem cubeSum_poly (x : WithValue DecoderInput (Fin 2 → F128)) (d : O.Data) :
     Hosted.cubeSum (B.poly x d) = ((B.pieces x).map fun p =>
       p.2.1 * decoderProjection B.op B.logCapacity (B.records d) p.1).sum := by
-  rw [cubeSum_eq_records _ _ (B.eval_poly x d)]
+  rw [← Records.SparseProof.host_cube, funext (B.eval_poly x d)]
   refine Records.SparseProof.decoder_sum B.op B.rem B.logCapacity (B.records d) (B.pieces x)
     fun p hp => ?_
   obtain ⟨j, -, rfl⟩ := List.mem_map.mp hp
