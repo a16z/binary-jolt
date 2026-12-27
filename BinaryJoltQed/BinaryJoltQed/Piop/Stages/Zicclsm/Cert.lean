@@ -13,14 +13,13 @@ Its script is the block `rv64iZicclsm` (`rv64iZicclsm_eq_script`):
 ```
 protocol
   input x
-  run w ← fun _ => (frontChainZicclsm p' viewF bitsOfF CL CS).script x
+  run w ← fun _ => (frontChainZicclsm p viewF bitsOfF CL CS).script x
   run u, oracles o ← fun _ => (zicclsmTailStage view adm hL mirror G claims bitsOf H plan pub
     table oracle).script (tailOf w)
   output u, oracles o
 ```
 
-with `p'` the front parameters with the gather tables read from the value bind
-(`ZicclsmFrontParams.withGathers`) and `CL`, `CS` the cells of the admitted instance. The front
+with `p` the front parameters and `CL`, `CS` the cells of the admitted instance. The front
 chain runs `spartan.outer`, the value bind
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:230-250`), `router.slots` and
 `router.cycles`; the tail runs
@@ -37,10 +36,10 @@ Front and tail share one set of parameters, fixed here as section variables:
   (`hL`); Rust builds the layout once
   (`crates/binary-jolt-arith/src/layout.rs::Layout::with_read_address_counts`);
 * `p : ZicclsmFrontParams`: the port tables `H` of the straddle families, the native protected-write
-  residual `native`, the protected words `mask` and the tables `D` of the hosted members of
-  `router.cycles`; the front chain takes its gather tables from the value bind
-  (`ZicclsmFrontParams.withGathers`, as
-  `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` builds them), and its data
+  residual `native` and the protected words `mask`; the tables of the hosted members of
+  `router.cycles` are read from the admitted instance (`zicclsmLinkTables`), their gather tables
+  from the value bind (as
+  `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` builds them), and the data
   side family is `ZicclsmFrontParams.dataSide`;
 * the committed table `view`, with at most $2^{32}$ rows (`ZicclsmCommittedTable`);
 * the geometry `G` of the port members, which protects a store family and has at most 8 cycle
@@ -138,13 +137,13 @@ variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm 
   (tailOf : ZicclsmChainOut viewF bitsOfF adm.occupancy.any →
     ZicclsmTailInput view.toSizedTable adm.occupancy PortIn)
 
-/-- The front chain with the gather tables read from the value bind. -/
-local notation "frontZ" => frontChainZicclsm (p.withGathers viewF bitsOfF) viewF bitsOfF
+/-- The front chain at the cells of the admitted instance. -/
+local notation "frontZ" => frontChainZicclsm p viewF bitsOfF
   (Zicclsm.loadCells adm viewF bitsOfF) (Zicclsm.storeCells adm viewF bitsOfF)
 
 /-- The certificate of the front chain. -/
 local notation "frontCertZ" =>
-  frontChainZicclsm_cert_withGathers (p := p) (view := viewF) (bitsOf := bitsOfF)
+  frontChainZicclsm_cert_cells (p := p) (view := viewF) (bitsOf := bitsOfF)
 
 /-- The field tables of the port members. -/
 local notation "cellsZ" =>
@@ -238,7 +237,7 @@ The weights of each port field are those of the committed chunk it opens
 point (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`), so the cycle
 chunks at `r₄` and at `r₅` read one committed chunk by construction; a store family is protected
 by the geometry (`Geometry.store_protects`). The front chain is certified with no premise
-(`frontChainZicclsm_cert_withGathers`). -/
+(`frontChainZicclsm_cert_cells`). -/
 theorem rv64iZicclsm_cert (agrees : TableAgrees view.toSizedTable bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm hL) :
