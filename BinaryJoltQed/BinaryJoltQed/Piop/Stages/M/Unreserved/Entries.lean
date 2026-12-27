@@ -2,6 +2,7 @@ import BinaryJoltQed.Piop.Stages.M.Unreserved.Sail
 import BinaryJoltQed.Constraints.Run.Defs.Equations
 import BinaryJoltQed.Protocol.Constraints.Lemmas
 import BinaryJoltQed.Run.Sound.Transfer
+import BinaryJoltQed.Piop.Integer.Records.Proofs.Fetch
 
 /-!
 # Whole-run entries of the RV64IM verifier with no M record
@@ -16,7 +17,9 @@ the empty record list settles, from the input claims of the chain (`M.Unreserved
   parity asks for an even number of records naming each cycle, and the crossing bit is clear;
 * the RAM access entry holds on one-hot chunks for any record list (`M.ramAccess_of_hot`);
 * with no record, the outputs entry is the output claim of `router.slots`
-  (`M.unreservedPre_outputsAgree`).
+  (`M.unreservedPre_outputsAgree`);
+* no cycle fetches an `ADVICE` row, so no fetched row has a mode and the integer records hold
+  (`M.unreservedPre_integerRecordsHold`).
 
 ## Why the configured extractor does not apply
 
@@ -30,8 +33,8 @@ import.
 ## Main statements
 
 * `M.rv64imConfiguration_not_zicclsmLines`: RV64IM does not have the Zicclsm lines.
-* `M.straddleRecordsHold_nil`, `M.ramAccess_of_hot`, `M.unreservedPre_outputsAgree`: three
-  whole-run entries with no record.
+* `M.straddleRecordsHold_nil`, `M.ramAccess_of_hot`, `M.unreservedPre_outputsAgree`,
+  `M.unreservedPre_integerRecordsHold`: four whole-run entries with no record.
 -/
 
 noncomputable section
@@ -43,6 +46,7 @@ open BinaryJoltQed.Rv64i (StraddleRecord)
 open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open Interactive (OracleBundle)
+open private Integer.Records.rowVariant_eq from BinaryJoltQed.Piop.Integer.Records.Proofs.Fetch
 
 namespace M
 
@@ -121,6 +125,56 @@ theorem unreservedPre_outputsAgree (pre : UnreservedChainPre admitted native bit
       Rv64i.StraddleRecord.recordsAt]
   rw [none]
   exact pre.slots.outputsAgree k i
+
+/-- **No cycle fetches an `ADVICE` row**: on one-hot bytecode chunks the `ADVICE` lane of cycle
+`j` is the `ADVICE` indicator of the fetched row, and the decoded variant of that row is the
+variant of the cycle's row (`Constraints.Run.laneRow`), so a zero lane excludes `ADVICE`.
+`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeConsumer::row_value` -/
+theorem unreservedPre_notAdvice (pre : UnreservedChainPre admitted native bitsOf ctx d)
+    (j : Fin (2 ^ admitted.logT)) :
+    (Constraints.Run.laneRow native.configuration (bitsOf d) admitted.widths native.pub j).variant
+      ≠ some .ADVICE := by
+  intro hit
+  obtain ⟨bound, fetch⟩ := bytecodeRowSelected_bytecodeIndex (R := F128) admitted.widths
+    (bitsOf d) j (fun c hc => unreservedPre_hot pre j c (by simp [Layout.constraintChunks, hc]))
+  let row : Fin (2 ^ admitted.logKBytecode) := ⟨_, bound⟩
+  have fetchBit (column : Fin (2 ^ admitted.logKBytecode) → ZMod 2) :
+      Tables.fetch admitted.widths (boolTable (bitsOf d)) column j = column row := by
+    apply (Tables.bitHom : ZMod 2 →+* F128).injective
+    rw [← Tables.fetch_map, ← Tables.embed_eq_mapTable]
+    exact fetch _
+  have flags : (fun q => decide (Tables.variant admitted.widths (boolTable (bitsOf d))
+      native.pub q j = 1)) = native.pub.variant row := by
+    funext q
+    rw [Tables.variant, fetchBit]
+    cases native.pub.variant row q <;> decide
+  have same : Memory.Bytecode.rowVariant native row =
+      (Constraints.Run.laneRow native.configuration (bitsOf d) admitted.widths native.pub
+        j).variant := by
+    rw [Integer.Records.rowVariant_eq]
+    simp only [Constraints.Run.laneRow, Protocol.selected, flags, Protocol.Configured.variantAt]
+  have lane : unreservedAdviceCycle admitted native (bitsOf d) j =
+      Memory.Bytecode.adviceRowTable native row := by
+    unfold unreservedAdviceCycle
+    simp only [mul_comm (Memory.Bytecode.adviceRowTable native _)]
+    exact fetch _
+  have zero := (pre.noAdvice j).symm.trans lane
+  simp [Memory.Bytecode.adviceRowTable, same, hit, Tables.ofBool] at zero
+
+/-- **The integer records hold with no `ADVICE` fetch**: a row owes an integer record only when it
+is an `ADVICE` row with a mode, and no cycle fetches an `ADVICE` row
+(`M.unreservedPre_notAdvice`).
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-783` -/
+theorem unreservedPre_integerRecordsHold (pre : UnreservedChainPre admitted native bitsOf ctx d)
+    (records : List StraddleRecord) :
+    Constraints.Run.IntegerRecordsHold native.configuration admitted.widths (bitsField (bitsOf d))
+      records native.pub := by
+  refine ⟨bitsOf d, fun _ _ => rfl, fun j => ?_⟩
+  let row := Constraints.Run.laneRow native.configuration (bitsOf d) admitted.widths native.pub j
+  have mode : row.mode =
+      if row.variant = some .ADVICE then Constraints.Run.modeOfCode row.imm else none := rfl
+  rw [Rv64i.Configured.IntegerRecord, mode, ite_eq_right (unreservedPre_notAdvice pre j)]
+  trivial
 
 end M
 
