@@ -2341,6 +2341,7 @@ import BinaryJoltQed.Piop.Stages.M.Front.Cert
 import BinaryJoltQed.Piop.Stages.M.Front.Context
 import BinaryJoltQed.Piop.Stages.M.Front.ErrorBound
 import BinaryJoltQed.Piop.Stages.M.Front.Exponent
+import BinaryJoltQed.Piop.Stages.M.Front.FieldChecks
 import BinaryJoltQed.Piop.Stages.M.Front.Ideal
 import BinaryJoltQed.Piop.Stages.M.Front.Prefix
 import BinaryJoltQed.Piop.Stages.M.Front.Published

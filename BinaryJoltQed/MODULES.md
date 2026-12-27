@@ -2367,6 +2367,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Front/Context.lean`](BinaryJoltQed/Piop/Stages/M/Front/Context.lean) | The public context of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/M/Front/ErrorBound.lean) | The soundness error of the exponent checks in closed form | hand-written |
 | [`Piop/Stages/M/Front/Exponent.lean`](BinaryJoltQed/Piop/Stages/M/Front/Exponent.lean) | The auxiliary commitment and the exponent checks of the RV64IM integer front | hand-written |
+| [`Piop/Stages/M/Front/FieldChecks.lean`](BinaryJoltQed/Piop/Stages/M/Front/FieldChecks.lean) | The checks of the PIOP over `𝔽_q`, as formulas | hand-written |
 | [`Piop/Stages/M/Front/Ideal.lean`](BinaryJoltQed/Piop/Stages/M/Front/Ideal.lean) | The integer front at the ideal interval runs the published one | hand-written |
 | [`Piop/Stages/M/Front/Prefix.lean`](BinaryJoltQed/Piop/Stages/M/Front/Prefix.lean) | The prime-field prefix of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/Published.lean`](BinaryJoltQed/Piop/Stages/M/Front/Published.lean) | The RV64IM integer front at the planner's prime source | hand-written |
