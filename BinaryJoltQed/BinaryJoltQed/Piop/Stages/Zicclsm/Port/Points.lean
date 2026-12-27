@@ -95,6 +95,15 @@ theorem cubeProd_within {ℓ : Bool} (β : Column P Field n ℓ → Fin N → �
 
 end Columns
 
+/-- **Every endpoint field the column reads satisfies `S`.** Public columns read no field. -/
+def Column.ReadsWithin {P Field : Type} {n : ℕ} (S : Field → Prop) :
+    {ℓ : Bool} → Column P Field n ℓ → Prop
+  | _, .mask _ => True
+  | _, .pub _ => True
+  | _, .pubLane _ => True
+  | _, .read f => S f
+  | _, .readLane f => ∀ i, S (f i)
+
 end StraddlePort
 
 namespace DegreeWithin
@@ -189,6 +198,29 @@ structure ZicclsmChunkReads (G : Geometry occ counts) (logT : ℕ) where
   written_once : ∀ s, ∀ w ∈ (G.shape s).words, ∀ h ∈ (G.shape s).paths, ∀ i,
     ((writeColumns (n := occ.dim s.1) (G.shape s) (G.shape s).cycleValue w h).map fun c =>
       columnUses (chunkUses (side s) (coord s) .value) 0 c i).sum ≤ 1
+  /-- The cycle chunks of `PortAccess` and of the `μ` terms of `PortWrite` read `r_4`
+  (`CyclePoint::Read`, `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:149-151`
+  and `members.rs:193-196`). -/
+  cycleRead_side : ∀ s i, side s ((G.shape s).cycleRead i) = .read
+  /-- The cycle chunks of the main terms of `PortWrite` read `r_5` (`CyclePoint::Value`,
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:193-196`). -/
+  cycleValue_side : ∀ s i, side s ((G.shape s).cycleValue i) = .value
+  /-- The heads read no batch point: a head term puts the cycle point only on its cycle chunks
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs:538-555`). -/
+  heads_quiet : ∀ s, ∀ h ∈ (G.shape s).paths, (∀ i, side s (h.1 i) = .quiet) ∧
+    ∀ i, side s (h.2 i) = .quiet
+  /-- The increment forms read no batch point: `PortWrite`'s `word` column is a record read
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:190-196`). -/
+  words_quiet : ∀ s, ∀ w ∈ (G.shape s).words, ∀ i, side s (w i) = .quiet
+  /-- The link, one-hot, table and bounds members read only fields that read no batch point:
+  the link members read the cycle chunks at the link point `u`, the mirrors, the padding and
+  the base read (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:51-127`),
+  `PortBounds` reads the carries
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:236-281`) and `PortOneHot`
+  the head or direct chunks, their mirrors and the padding
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:296-354`). -/
+  router_quiet : ∀ m : Member occ, m.1.2 ≠ .portAccess → m.1.2 ≠ .portWrite →
+    ∀ t ∈ (G.products m).terms, ∀ c ∈ t.factors, c.ReadsWithin fun f => side m.slot f = .quiet
 
 /-! ## The tables and the public data -/
 
