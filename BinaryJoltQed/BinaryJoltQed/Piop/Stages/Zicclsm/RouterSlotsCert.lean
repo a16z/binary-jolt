@@ -21,12 +21,21 @@ The side families on the word bits give the claims that later stages read at the
 residual. No side family carries the overlap of the port reads with the native protected stores:
 Rust tests it only inside `memory.read`.
 
+## Main definitions
+
+* `ZicclsmSlotGathers.SumsTo`: the gathers' polynomial sums over the word-bit cube to the value
+  bind's gather sum.
+
 ## Main statements
 
 * `zicclsmSlotsBatch_memberFacts`, `routerSlotsOrdinaryStage_cert` and its error: the ordinary
   form.
 * `zicclsmSlotsForm_cert`, `zicclsmSlotsForm_errBound`: either form.
-* `zicclsmSlotsNative_facts`, `routerSlotsZicclsmStage_cert`, `routerSlotsZicclsmStage_errBound`.
+* `zicclsmSlotsNative_facts`: the mask-2 native data satisfies the route algebra (the slot-routing
+  identity and the multilinearity of the weight and the fold).
+* `routerSlotsZicclsmStage_cert`: `router.slots` at mask 2 is certified for every occupancy and
+  every side family of degree at most two, with no premise.
+* `routerSlotsZicclsmStage_errBound`: its error is `36 / |F|` for every occupancy.
 * `routerSlotsZicclsmStage_of_any_eq_false`, `zicclsmSlotsNative_fold_of_any_eq_false`: with no
   family the stage is the ordinary batch, over the configured folds with no records.
 * `ZicclsmSlotGathers.holds_of_sumsTo`: the value bind's true gather sum gives the gathers'
@@ -206,7 +215,8 @@ theorem zicclsmSlotsNative_fold_of_any_eq_false (h : adm.occupancy.any = false) 
 
 variable {adm view bitsOf}
 
-/-- A side family of word-bit tables has degree at most one in each slot variable. -/
+/-- A side family of word-bit tables has degree at most two in each slot variable, the degree
+that `router.slots` admits: a word-bit table is multilinear, so its degree is at most one. -/
 theorem degreeOf_bitSlotSide_le (table : SlotsPrefixInput logT Γ → O.Data → ι → Fin (2 ^ 6) → F128)
     (y : SlotsPrefixInput logT Γ) (d : O.Data) (i : ι) (j : Fin 17) :
     (bitSlotSide table y d i).degreeOf j ≤ 2 :=

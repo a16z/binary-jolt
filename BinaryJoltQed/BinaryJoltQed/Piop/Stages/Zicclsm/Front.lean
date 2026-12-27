@@ -97,9 +97,10 @@ variable {X : Type} (TL : (m : ℕ) → O.Data → Fin (3 + 0) → Fin (2 ^ (m +
 /-- With no declared store family the increment claim holds. -/
 theorem valueBindDeltaHolds_of_store_eq_none {occ : ZicclsmOccupancy} (h : occ.store = none)
     (y : ValueBindOutput X occ) (d : O.Data) : ValueBindDeltaHolds TS y d := by
-  rcases occ with ⟨_, _ | _⟩
-  · trivial
-  · cases h
+  obtain ⟨load, store⟩ := occ
+  dsimp only at h
+  subst h
+  trivial
 
 /-- **The claims after the value bind, split**: the summed gather claim, the claims before the
 value bind apart from their gather sum, and the store increment claim. -/

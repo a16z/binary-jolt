@@ -27,8 +27,8 @@ straddle part holds vacuously and the native part is the configured precondition
 Every record dimension is at most 32 (`ZicclsmAdmitted.records_le`, so `ZicclsmAdmitted.M_le`):
 the dimension of a declared table is $m = \lceil \log_2 R \rceil$ (`records_clog`) and its rank
 count $R$ fits 32 bits (`ranks_lt`). The trace exponent is a byte (`ZicclsmAdmitted.logT_lt`).
-These bounds keep the front's error below one: at most $2^{12} / 2^{128}$
-(`frontChainZicclsm_errBound_le`, `frontChainZicclsm_errBound_lt_one`).
+The front chain of `Zicclsm/FrontChain.lean` uses these bounds to keep its error at most
+$2^{12} / 2^{128}$, below one.
 
 ## Main definitions
 
@@ -46,7 +46,7 @@ These bounds keep the front's error below one: at most $2^{12} / 2^{128}$
 * `TableAgreesZicclsm`: the trace view and the bit table read the same committed data, and the
   placed rectangles hold bits.
 
-## Main results
+## Main statements
 
 * `ZicclsmAdmitted.encoded`, `ZicclsmAdmitted.sourceRows`: the public rows are encoded under
   mask 2, and every valid one is the mask-2 lowering of a source instruction.
@@ -220,6 +220,7 @@ namespace ZicclsmAdmitted
 
 variable (adm : ZicclsmAdmitted)
 
+/-- The admitted instance is read as its layout wherever a stage takes a `StageLayout`. -/
 instance : CoeOut ZicclsmAdmitted StageLayout := ⟨layout⟩
 
 /-- The lowest RAM byte address. -/
@@ -289,8 +290,8 @@ theorem logT_lt : adm.layout.logT < 256 := by
 
 end ZicclsmAdmitted
 
-/-- `m ≥ 2` for a configured program: `log_image_words` is at least `MIN_LOG_IMAGE_WORDS`
-(`logImageWordsOf`). -/
+/-- The log image word count of a configured program is at least two: `log_image_words` is at
+least `MIN_LOG_IMAGE_WORDS` (`logImageWordsOf`). -/
 theorem two_le_configuredLogImageWords {cfg : Configuration} (p : Spec.ConfiguredProgram cfg) :
     2 ≤ p.logImageWords :=
   le_max_right _ _

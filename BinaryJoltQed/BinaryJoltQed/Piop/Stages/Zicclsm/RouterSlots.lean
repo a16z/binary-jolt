@@ -50,6 +50,11 @@ reads with the native protected stores: Rust checks it in no stage before `memor
 * `zicclsmSlotsNative`, `routerSlotsZicclsmStage`: the mask-2 stage.
 * `bitSlotSide`, `protectionSlotTable`: a side family on the word bits.
 
+## Main statements
+
+* `ZicclsmSlotGathers.degreeOf_poly_le`: the gathers' polynomial has degree at most two in each
+  word-bit variable, the degree of a head round.
+
 ## References
 
 Paths under `crates/binary-jolt-verifier/src/`:

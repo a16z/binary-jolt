@@ -71,13 +71,15 @@ with the last gather's three coefficients and then `c_0` and `α` as a second li
 
 * `zicclsmSourceSlot`, `zicclsmSlotMap`, `zicclsmIdleSlots`: the mask-2 slots.
 * `zicclsmSlotWeight`, `zicclsmSlotFold`, with their cube tables: `W_ρ` and `Fold_ρ` under mask 2.
-* `ZicclsmSlotRoutingIdentity`, `ZicclsmSlotWeightMultilinear`, `ZicclsmSlotFoldMultilinear`.
+* `ZicclsmSlotRoutingIdentity`, `ZicclsmSlotWeightMultilinear`, `ZicclsmSlotFoldMultilinear`: the
+  three facts of the route algebra, as statements.
 
 ## Main statements
 
 * `zicclsmSlots_check`: the mask-2 slot masks and the widths they hold.
 * `slotIdleOf_zicclsm`: the idle factor is Rust's product over the idle slots.
-* `zicclsmSlotRoutingIdentity`, `zicclsmSlotWeightMultilinear`, `zicclsmSlotFoldMultilinear`.
+* `zicclsmSlotRoutingIdentity`, `zicclsmSlotWeightMultilinear`, `zicclsmSlotFoldMultilinear`: the
+  three facts hold for every admitted instance.
 * `zicclsmRouterFold_of_any_eq_false`, `zicclsmSlotRouting_of_any_eq_false`: with no straddle
   family the folds and the identity are those of the configured witness with no records and the
   routes of an absent load family.
@@ -227,9 +229,14 @@ def ZicclsmSlotFoldMultilinear : Prop :=
     (x : Fin 17 → F128) (ρ : LaneRouter),
     mleAt x (zicclsmSlotFoldTable adm w R r₁ ρ) = zicclsmSlotFold adm w R r₁ x ρ
 
+/-- **The mask-2 route weight is multilinear in the slot point**: the slot map of each router is
+injective, so `W_ρ` is a sum of equality weights `eq(s, x)` at distinct slots, and its multilinear
+extension from the cube is itself. -/
 theorem zicclsmSlotWeightMultilinear : ZicclsmSlotWeightMultilinear adm :=
   fun _ _ x ρ => mleAt_slotWeightOf (zicclsmSlotMap_injective ρ) _ x
 
+/-- **The mask-2 fold is multilinear in the slot point**: `Fold_ρ` reads each source word at an
+injective slot, so its multilinear extension from the cube is itself. -/
 theorem zicclsmSlotFoldMultilinear : ZicclsmSlotFoldMultilinear adm :=
   fun _ _ _ x ρ => mleAt_slotFoldOf (zicclsmSlotMap_injective ρ) _ x
 
@@ -241,6 +248,9 @@ theorem zicclsmLaneWitness_eq_routedWitnessOf (w : adm.layout.BitTable)
       (zicclsmSource adm w R) (fun ρ => Tables.select adm.widths (bitsField w) adm.pub ρ) :=
   rfl
 
+/-- **The mask-2 slot-routing identity holds**: the mask-2 routed witness is the routed witness
+of the mask-2 routes, so the identity is the generic one (`slotRouting_of_routes`) at the mask-2
+slot map. The honest prover's claim of the mask-2 slot sum-check is therefore true. -/
 theorem zicclsmSlotRoutingIdentity : ZicclsmSlotRoutingIdentity adm := by
   intro w R ρ₁ r₁ c
   rw [zicclsmLaneWitness_eq_routedWitnessOf]
