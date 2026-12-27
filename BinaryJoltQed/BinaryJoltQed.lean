@@ -2525,6 +2525,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Outer
 import BinaryJoltQed.Piop.Stages.Zicclsm.OuterCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Placement
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.CarryKeys
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.CarryTopCells
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Decoded
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Degree
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Drawn
