@@ -23,11 +23,11 @@ partials pass to the separate auxiliary opening (`AuxOpening.lean`).
 
 With a one-level exponent schedule there is no nonterminal level, the front commits no payload,
 and Rust draws no coefficient and hosts no member
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:418-430`). The draw is then the
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:414-426`). The draw is then the
 empty stage, and the group has no member and no round.
 
-In Rust the sparse prologue draws first (`SparsePrologue::verify_in`, `stream.rs:385-392`) and
-the coefficients `γ` after it, on the same transcript (`stream.rs:403`); the two draws are
+In Rust the sparse prologue draws first (`SparsePrologue::verify_in`, `stream.rs:402-409`) and
+the coefficients `γ` after it, on the same transcript (`stream.rs:419`); the two draws are
 separate, and each is a stage here. The hosted members follow the order sparse, auxiliary, then
 products (`crates/binary-jolt-verifier/src/verifier/outer.rs:221-240`).
 
@@ -197,7 +197,7 @@ def auxSkipDraw : Stage O In (WithValue In (Fin levels.nonterminalCount → F128
 /-- **The draw of the auxiliary coefficients** `γ ∈ F^{L−1}`, one per nonterminal level, at error
 `1 / |F|`; the empty stage with one level.
 `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:167-190` (`AuxDraw::new`, the draw at
-line 185) and `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:418-430` -/
+line 185) and `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:414-426` -/
 def auxDrawStage : Stage O In (WithValue In (Fin levels.nonterminalCount → F128)) :=
   if levels.nonterminalCount = 0 then auxSkipDraw levels claims payloadOf Rest
   else drawStage (Fin levels.nonterminalCount → F128) (AuxDrawPre levels claims payloadOf Rest)

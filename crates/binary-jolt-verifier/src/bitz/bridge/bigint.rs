@@ -1,7 +1,7 @@
 //! Each bigint RAM claim shares one coefficient across its word offsets. Only call membership reaches cycles.
 
 use super::bigint_record::BigintRecordReduction;
-use super::claims::{PendingCycleClaim, SourceGather, SourceId};
+use super::claims::{PendingCycleClaim, SourceId};
 use super::classes::{membership_weights, MEMBERSHIP_SOURCES};
 use super::ports::prefix::{field_count, PortExit};
 use super::ports::{OffsetGather, OffsetWeight, PortGeometry, PortPrefix, PortProvider};
@@ -248,7 +248,7 @@ struct RamSizes {
 }
 
 impl RamSizes {
-    fn charge(&mut self, endpoint: &BigintNativeEndpoint) -> Result<(), VerifierError> {
+    fn charge<V>(&mut self, endpoint: &BigintNativeEndpoint<V>) -> Result<(), VerifierError> {
         let invalid = || failure("invalid bigint weight list or aggregate");
         let offsets = ram_offsets(self.flavour, endpoint.source).ok_or_else(invalid)?;
         let [pre, post] = &mut self.sources;
@@ -273,7 +273,7 @@ impl RamSizes {
         Ok(())
     }
 
-    fn reserve(&self, gather: &mut OffsetGather) -> Result<(), VerifierError> {
+    fn reserve<V>(&self, gather: &mut OffsetGather<V>) -> Result<(), VerifierError> {
         let provider = PortProvider::Bigint(usize::from(self.flavour.index()));
         let offsets = ram_offsets(self.flavour, gather.source)
             .ok_or_else(|| failure("unexpected bigint source"))?;
@@ -288,14 +288,15 @@ impl RamSizes {
     }
 }
 
-pub struct RegisteredBigint {
-    gathers: Vec<OffsetGather>,
+pub struct RegisteredBigint<V = F128> {
+    gathers: Vec<OffsetGather<V>>,
 }
 
-impl RegisteredBigint {
-    pub fn register<T: FieldTranscript<F128>>(
+impl<V: Clone> RegisteredBigint<V> {
+    pub fn register<D: StageDomain<Value = V>, T: FieldTranscript<F128>>(
+        domain: &D,
         placement: &BigintPlacement,
-        endpoints: &[BigintNativeEndpoint],
+        endpoints: &[BigintNativeEndpoint<V>],
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<Self, BinaryJoltVerifierError> {
         let taus = vectors.phase(transcript, PhaseSite::BigintRegistration, |draws| {
@@ -333,8 +334,9 @@ impl RegisteredBigint {
                 .ok_or_else(|| failure("unregistered bigint class"))?
                 .charge(endpoint)?;
         }
+        let empty = |source| OffsetGather::with_value(source, domain.constant(F128::default()));
         let mut gathers = Vec::with_capacity(4);
-        gathers.extend([SourceId::RamPre, SourceId::RamPost].map(OffsetGather::new));
+        gathers.extend([SourceId::RamPre, SourceId::RamPost].map(empty));
         for class in sizes.iter().flatten() {
             for gather in &mut gathers {
                 class.reserve(gather)?;
@@ -346,7 +348,7 @@ impl RegisteredBigint {
                 .find(|gather| gather.source == endpoint.source)
                 .ok_or_else(|| failure("unexpected bigint source"))?;
             let gamma = draw(transcript)?;
-            gather.value += gamma * endpoint.value;
+            gather.value = domain.add_scaled(&gather.value, &endpoint.value, gamma);
             for (offset, omega) in &endpoint.weights {
                 gather.add_registered_weight(
                     PortProvider::Bigint(endpoint.ordinal),
@@ -356,14 +358,14 @@ impl RegisteredBigint {
                 )?;
             }
         }
-        let mut members = MEMBERSHIP_SOURCES.map(OffsetGather::new);
+        let mut members = MEMBERSHIP_SOURCES.map(empty);
         for gather in &mut members {
             gather.weights.reserve_exact(membership.len());
         }
         for (ordinal, values, weights) in membership {
             for ((gather, value), omega) in members.iter_mut().zip(values).zip(weights) {
                 let gamma = draw(transcript)?;
-                gather.value += gamma * value;
+                gather.value = domain.add(&gather.value, &domain.constant(gamma * value));
                 gather.weights.push(OffsetWeight {
                     provider: PortProvider::Bigint(ordinal),
                     offset: 0,
@@ -375,12 +377,12 @@ impl RegisteredBigint {
         Ok(Self { gathers })
     }
 
-    pub fn port_prefix<'a, V: Clone>(
+    pub fn port_prefix<'a, W: Clone>(
         &'a self,
         placement: &BigintPlacement,
         pending: &'a PendingCycleClaim<impl Sized>,
-        deltas: &[V],
-    ) -> Result<Option<PortPrefix<'a, V>>, PortError> {
+        deltas: &[W],
+    ) -> Result<Option<PortPrefix<'a, W>>, PortError> {
         let shape = PortError::Geometry("port weights disagree with the bridge prefix");
         if self.gathers.len() != pending.alphas.len() {
             return Err(shape);
@@ -394,15 +396,8 @@ impl RegisteredBigint {
         )
     }
 
-    pub fn gathers(&self) -> &[OffsetGather] {
+    pub fn gathers(&self) -> &[OffsetGather<V>] {
         &self.gathers
-    }
-
-    pub(crate) fn prefix_claims(&self) -> Vec<SourceGather> {
-        self.gathers
-            .iter()
-            .map(OffsetGather::prefix_claim)
-            .collect()
     }
 
     /// One `(Σ pushed weights, α · source)` pair per gather.

@@ -2183,8 +2183,9 @@ impl ResidentBigintBridge for ResidentBridge {
                 session_weak,
             )));
         }
+        let endpoints = &leaves.bigint_native;
         let registered =
-            RegisteredBigint::register(placement, &leaves.bigint_native, (transcript, vectors))?;
+            RegisteredBigint::register(&ClearDomain, placement, endpoints, (transcript, vectors))?;
         if let Some(session) = &session {
             session
                 .record_gathers(registered.gathers())
