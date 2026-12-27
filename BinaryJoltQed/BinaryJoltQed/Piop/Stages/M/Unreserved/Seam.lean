@@ -103,10 +103,32 @@ private theorem rowOpenings_variantBits (w : Fin (2 ^ admitted.logT) → Fin 256
       twoPartValue (slice x 0 10) r (Tables.variantBits admitted.widths w) := by
   simp only [BytecodeView.rowOpenings, Admitted.layout_widths]
 
-private theorem values_eta (v : Values) :
-    v = ⟨v.rs1, v.rs2, v.rdPre, v.imm, v.fallThroughPC, v.pcPlusImm, v.pc, v.nextPC,
-      v.variantBits, v.variant, v.shiftKind, v.pos0, v.pos1, v.ramRead, v.accessKind,
-      v.keyKind, v.branch, v.shouldBranch⟩ := rfl
+/-- Two value records are equal when their 18 cells are. -/
+private theorem values_ext {a b : Values} (h₁ : a.rs1 = b.rs1) (h₂ : a.rs2 = b.rs2)
+    (h₃ : a.rdPre = b.rdPre) (h₄ : a.imm = b.imm) (h₅ : a.fallThroughPC = b.fallThroughPC)
+    (h₆ : a.pcPlusImm = b.pcPlusImm) (h₇ : a.pc = b.pc) (h₈ : a.nextPC = b.nextPC)
+    (h₉ : a.variantBits = b.variantBits) (h₁₀ : a.variant = b.variant)
+    (h₁₁ : a.shiftKind = b.shiftKind) (h₁₂ : a.pos0 = b.pos0) (h₁₃ : a.pos1 = b.pos1)
+    (h₁₄ : a.ramRead = b.ramRead) (h₁₅ : a.accessKind = b.accessKind)
+    (h₁₆ : a.keyKind = b.keyKind) (h₁₇ : a.branch = b.branch)
+    (h₁₈ : a.shouldBranch = b.shouldBranch) : a = b := by
+  cases a
+  cases b
+  subst_vars
+  rfl
+
+/-- The sent `VariantBits` cell of the honest prover is the opening of the same name: the cell
+table read at `r₃` is `VariantBits(x_{0:10}, r₃)`. -/
+private theorem sent_variantBits (d : O.Data) (x : Fin 17 → F128)
+    (r : Fin admitted.logT → F128) :
+    (unreservedSentValues
+        ((unreservedCycleRouters admitted native bitsOf).honest d x r)).variantBits =
+      (BytecodeView.rowOpenings (L := admitted.layout) native.pub (fieldTable (bitsOf d))
+        x r).variantBits := by
+  rw [rowOpenings_variantBits]
+  simp only [unreservedSentValues, CycleRouters.honest, unreservedCycleRouters,
+    CycleRouterConfig.routers, rv64imCellTable]
+  exact mleAt_mleAt_eq_twoPartValue _ _ _
 
 /-- **The sent cells are the cell tables at `r₃` iff their value record is the openings on the
 configured rows**: each cell table read at `r₃` is the opening of the same name at `(x, r₃)`, and
@@ -124,26 +146,26 @@ theorem sent_eq_honest_iff (y : CycleRoutersOutput admitted.logT rv64imCycleConf
     let w := fieldTable (bitsOf d)
     let x := y.input.x
     let r := y.r₃
-    simp only [unreservedSentValues, BytecodeView.rowOpenings, Admitted.layout_widths,
-      Values.mk.injEq]
-    exact ⟨mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.rs1 admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.rs2 admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.rdPre admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.imm admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.ft admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.pcImm admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.pc admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.nextPC admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 0 10) (Tables.variantBits admitted.widths w),
-      mleAt_mleAt_eq_twoPartValue r (slice x 10 6) (Tables.variant admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 12 3) (Tables.shiftKind admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 6 3) (Tables.posTable w 0),
-      mleAt_mleAt_eq_twoPartValue r (slice x 9 3) (Tables.posTable w 1),
-      mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.ramRead admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 11 4)
-        (Tables.accessKind admitted.widths w native.pub),
-      mleAt_mleAt_eq_twoPartValue r (slice x 14 3) (Tables.keyKind admitted.widths w native.pub),
-      rfl, rfl⟩
+    exact values_ext
+      (mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.rs1 admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.rs2 admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.rdPre admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.imm admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.ft admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.pcImm admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.pc admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.nextPC admitted.widths w native.pub))
+      (sent_variantBits native d x r)
+      (mleAt_mleAt_eq_twoPartValue r (slice x 10 6) (Tables.variant admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 12 3)
+        (Tables.shiftKind admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 6 3) (Tables.posTable w 0))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 9 3) (Tables.posTable w 1))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 0 6) (Tables.ramRead admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 11 4)
+        (Tables.accessKind admitted.widths w native.pub))
+      (mleAt_mleAt_eq_twoPartValue r (slice x 14 3) (Tables.keyKind admitted.widths w native.pub))
+      rfl rfl
   refine ⟨fun h => h ▸ hh, fun h => funext fun k => ?_⟩
   rw [← hh] at h
   rcases k with k | f | ⟨_, hk⟩
@@ -271,14 +293,9 @@ theorem unreservedCyclesFeedTail_iff (agree : TableAgrees view bitsOf)
     rw [pr, agree d] at shouldBranch
     refine ⟨⟨?_, ⟨⟨ram, bc⟩, adv⟩, (eval_unreservedProtectedCyclePoly native _ _ _).trans prot,
       fun δ => ?_⟩, entry, outputs, halts⟩
-    · let R := BytecodeView.rowOpenings (L := admitted.layout) native.pub (fieldTable (bitsOf d))
-        y.input.x y.r₃
-      refine Eq.trans ?_ (values_eta R).symm
-      simp only [unreservedSentValues, Values.mk.injEq]
-      exact ⟨rs1, rs2, rdPre, f.imm, f.fallThroughPC, f.pcPlusImm, f.pc, f.nextPC,
-        variantBits.trans (rowOpenings_variantBits native _ _ _).symm,
-        f.variant, f.shiftKind, pos₀, pos₁, ramRead, f.accessKind, f.keyKind, f.branch,
-        shouldBranch⟩
+    · exact values_ext rs1 rs2 rdPre f.imm f.fallThroughPC f.pcPlusImm f.pc f.nextPC
+        (variantBits.trans (rowOpenings_variantBits native _ _ _).symm)
+        f.variant f.shiftKind pos₀ pos₁ ramRead f.accessKind f.keyKind f.branch shouldBranch
     · obtain ⟨k, hk⟩ := exists_mirrorIndex_positionChunk mirror δ
       obtain ⟨n₁, n₂⟩ := positionChunk_untested (admitted := admitted) δ
       exact (mirrorSum_positionChunk_iff bitsOf agree _ (px r z b) (pr r z b) d k δ hk).1
