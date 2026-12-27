@@ -23,6 +23,10 @@ probability at most `2 / |F|` (`prob_quad_zero`), at most `a / |F|` since `a ≥
 `B = Σ_k eq(q, k) R[k]` reads the combined protection residual at the writer address `q`, and
 `prob_protect_quad_zero` bounds the residual by `(a + 1) / |F|`.
 
+With read hooks indexed by the port input and the bit point (`memoryReadPortsIndexedStage`), the
+batch at each input is `readPortsBatch` at that input's hooks, so its member facts are those of
+`readPortsBatch` there, and the draw's completeness and bound are the ones above at those hooks.
+
 ## Main statements
 
 * `prob_protect_quad_zero`: the degree-two bound with the writer address.
@@ -32,6 +36,8 @@ probability at most `2 / |F|` (`prob_quad_zero`), at most `a / |F|` since `a ≥
   `memoryReadPortsStage_errBound_noStore`: with no accessor, no writer and no store family the
   stage has the input claims (with `c_mem = 0`), the output claims and the error of
   `memoryReadStage`.
+* `readPortsIndexedBatch_memberFacts`, `readPortsIndexedDraw_cert`,
+  `memoryReadPortsIndexedStage_cert`: the same with indexed read hooks.
 -/
 
 noncomputable section
