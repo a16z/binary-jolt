@@ -458,8 +458,7 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         .all(|(k, m)| MaskWeight::new(k, m, 8, false).is_none()));
 }
 
-// keep: (e) an admitted private row opens end to end through the stream form within its
-// bound, with one tag per level and the claim formed from η, and refuses a tampered stream
+// keep: (e) an admitted private row opens through the stream within its bound and refuses a tamper
 #[test]
 fn an_admitted_private_row_opens_through_the_stream() {
     let row = rows::fixture(Configuration::RV64I, 1).unwrap();
@@ -487,23 +486,20 @@ fn an_admitted_private_row_opens_through_the_stream() {
     let proof = open_private(committed, later, packing, &mut prover).unwrap();
     let mut ordered = Vec::new();
     proof.write_ordered(&mut ordered, &schedule).unwrap();
-    let bound = BackendWireBound::private(&schedule).unwrap().opening;
-    assert!(ordered.len() as u64 <= bound.bytes);
+    assert!(ordered.len() as u64 <= BackendWireBound::private(&schedule).unwrap().opening.bytes);
     let claim = |eta| PrivateClaim {
         sigma: (w + eta) * value,
         carried: &weight[2 << log_rows..],
         main: move |q: &[F128]| Ok((w + eta) * eq_index(q, 0).unwrap()),
     };
     let verify = |bytes: &[u8]| {
-        let (mut verifier, copy) = (initial.fork(), schedule.clone());
-        let (suite, tags) = (row.hash_suite(), tags.clone());
-        let trace = PrivateTrace::commit(suite, copy, tags, &commitment, &mut verifier);
+        let (mut verifier, copy, tags) = (initial.fork(), schedule.clone(), tags.clone());
+        let trace = PrivateTrace::commit(row.hash_suite(), copy, tags, &commitment, &mut verifier);
         let mut stream = Stream::new(bytes, 0);
         let opened = trace.unwrap().open(&mut stream, claim, &mut verifier);
         opened.is_ok() && stream.finish().is_ok()
     };
     assert!(verify(&ordered));
-    let middle = ordered.len() / 2;
-    ordered[middle] ^= 1;
+    *ordered.last_mut().unwrap() ^= 1;
     assert!(!verify(&ordered));
 }
