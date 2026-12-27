@@ -42,7 +42,10 @@ Front and tail share one set of parameters, fixed here as section variables:
   (`ZicclsmFrontParams.withGathers`, as
   `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` builds them), and its data
   side family is `ZicclsmFrontParams.dataSide`;
-* the geometry `G` of the port members, the routing `plan` of the port tables `H`, the public
+* the committed table `view`, with at most $2^{32}$ rows (`ZicclsmCommittedTable`);
+* the geometry `G` of the port members, which protects a store family and has at most 8 cycle
+  and 8 base chunks per family (`Geometry.store_protects`, `Geometry.cycle_chunks_le`,
+  `Geometry.base_chunks_le`), the routing `plan` of the port tables `H`, the public
   data `zicclsmFixedPublics base tile pushW` with fixed tiles and pushed-weight tables, the field
   tables `zicclsmChunkCells view G K (zicclsmKeyedWeights K ν)` with the weights `ν` of each
   committed chunk `K` (`ZicclsmChunkKeys`), which read `a_ram`, `r₄` and `r₅` through equality
@@ -76,6 +79,7 @@ apply here too).
 
 ## Main definitions
 
+* `ZicclsmCommittedTable`: the table view with Rust's bound on its rows.
 * `zicclsmHalts`: the final row is the halt that the statement's panic bit claims.
 * `rv64iZicclsmStage`, `rv64iZicclsm`, `rv64iZicclsmSpec`: the stage, its block and its spec.
 
@@ -98,9 +102,25 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
+/-- **The committed table of an `RV64I_Zicclsm` proof**: the table view with Rust's bound on its
+rows, $\log T + \log P_C \le 32$ (`MAX_LOG_ROWS`,
+`crates/binary-jolt-arith/src/family/segments.rs:18-19`). The verifier rejects a placement whose
+trace already passes the bound (`segments.rs:384-389`) and adds a committed sheet for the family
+segments only while $\log T + \log P_C$ is below 32 (`segments.rs:414-428`). -/
+structure ZicclsmCommittedTable (admitted : Admitted) (O : OracleBundle)
+    extends TableView admitted O where
+  /-- The committed table has at most $2^{32}$ rows. -/
+  rows_le : admitted.logT + logCommittedSheets ≤ 32
+
+/-- The committed table has at most $2^{32}$ sheets. -/
+theorem ZicclsmCommittedTable.sheets_le {admitted : Admitted} {O : OracleBundle}
+    (view : ZicclsmCommittedTable admitted O) : view.logCommittedSheets ≤ 32 :=
+  (Nat.le_add_left _ _).trans view.rows_le
+
 variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm O)
   (viewF : TableView adm.layout O) (bitsOfF : O.Data → adm.layout.BitTable)
-  {admitted : Admitted} (view : TableView admitted O) (hL : adm.layout = admitted.layout)
+  {admitted : Admitted} (view : ZicclsmCommittedTable admitted O)
+  (hL : adm.layout = admitted.layout)
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
   (H : PortMemoryHooks O admitted.logKRam admitted.logT) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) (plan : ZicclsmPortPlan adm.occupancy H) {PortIn : Type}
@@ -114,9 +134,9 @@ variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm 
   (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
     Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128) (r₀ : PortIn)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
-  (oracle : TraceOracle view)
+  (oracle : TraceOracle view.toSizedTable)
   (tailOf : ZicclsmChainOut viewF bitsOfF adm.occupancy.any →
-    ZicclsmTailInput view adm.occupancy PortIn)
+    ZicclsmTailInput view.toSizedTable adm.occupancy PortIn)
 
 /-- The front chain with the gather tables read from the value bind. -/
 local notation "frontZ" => frontChainZicclsm (p.withGathers viewF bitsOfF) viewF bitsOfF
@@ -128,18 +148,18 @@ local notation "frontCertZ" =>
 
 /-- The field tables of the port members. -/
 local notation "cellsZ" =>
-  zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν)
+  zicclsmChunkCells view.toSizedTable G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν)
 
 /-- The field tables of the port members at the port points. -/
-local notation "tableZ" => zicclsmPortTable view G cellsZ
+local notation "tableZ" => zicclsmPortTable view.toSizedTable G cellsZ
 
 /-- The public data of the port members, with fixed tiles and pushed-weight tables. -/
 local notation "pubZ" => zicclsmFixedPublics base tile pushW
 
 /-- The mask-2 tail at the equality-kernel port tables, with the read and write tables of the
 memory stages read off the port sums. -/
-local notation "tailZ" => zicclsmTailStage view adm hL mirror G
-  (zicclsmEndpointClaims view G cellsZ order) bitsOf
+local notation "tailZ" => zicclsmTailStage view.toSizedTable adm hL mirror G
+  (zicclsmEndpointClaims view.toSizedTable G cellsZ order) bitsOf
   (zicclsmSumHooks plan pubZ G tableZ r₀ default)
   (plan.onSums pubZ G tableZ r₀ default) pubZ tableZ oracle
 
@@ -219,22 +239,22 @@ point (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`
 chunks at `r₄` and at `r₅` read one committed chunk by construction; a store family is protected
 by the geometry (`Geometry.store_protects`). The front chain is certified with no premise
 (`frontChainZicclsm_cert_withGathers`). -/
-theorem rv64iZicclsm_cert (agrees : TableAgrees view bitsOf)
+theorem rv64iZicclsm_cert (agrees : TableAgrees view.toSizedTable bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm hL) :
     (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
       order oracle tailOf).Cert :=
   seam.cert (frontCertZ)
-    (zicclsmTail_cert_keyed H bitsOf adm G view hL mirror order plan oracle K ν base
+    (zicclsmTail_cert_keyed H bitsOf adm G view.toSizedTable hL mirror order plan oracle K ν base
       tile pushW r₀ agrees hpub)
 
 /-- **The `RV64I_Zicclsm` PIOP is certified at the mirror set Rust tests** (`rustMirrorSet`):
 `rv64iZicclsm_cert` at that set, with the same premises. -/
-theorem rv64iZicclsm_cert_rust (agrees : TableAgrees view bitsOf)
+theorem rv64iZicclsm_cert_rust (agrees : TableAgrees view.toSizedTable bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (seam : FrontFeedsTail (frontZ)
-      (zicclsmTailStage view adm hL (rustMirrorSet admitted.widths) G
-        (zicclsmEndpointClaims view G cellsZ order) bitsOf
+      (zicclsmTailStage view.toSizedTable adm hL (rustMirrorSet admitted.widths) G
+        (zicclsmEndpointClaims view.toSizedTable G cellsZ order) bitsOf
         (zicclsmSumHooks plan pubZ G tableZ r₀ default) (plan.onSums pubZ G tableZ r₀ default)
         pubZ tableZ oracle) tailOf fun _ => zicclsmHalts adm hL) :
     (rv64iZicclsmStage adm p viewF bitsOfF view hL (rustMirrorSet admitted.widths) bitsOf H G plan
