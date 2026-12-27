@@ -61,9 +61,9 @@ use super::{interpolate, NODES};
 #[cfg(feature = "cuda")]
 use super::{Args, FactorPlan, MemberShape, Program, TABLES};
 #[cfg(feature = "cuda")]
-use binary_jolt_verifier::bitz::leaves::BoundPiece;
-#[cfg(feature = "cuda")]
 use crate::device::schedule::ram::batch::Projection;
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::bitz::leaves::BoundPiece;
 #[cfg(feature = "cuda")]
 use std::ffi::c_void;
 #[cfg(feature = "cuda")]
