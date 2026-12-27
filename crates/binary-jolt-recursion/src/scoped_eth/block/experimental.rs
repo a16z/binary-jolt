@@ -51,10 +51,6 @@ use super::{
 };
 
 mod bundle;
-#[cfg(feature = "node-row-profile")]
-mod profiles;
-#[cfg(feature = "node-row-profile")]
-pub use profiles::{profile_leaves, profile_node, LeafProfile};
 
 #[path = "../node/rss.rs"]
 mod rss;

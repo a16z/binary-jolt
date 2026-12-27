@@ -45,33 +45,13 @@ impl CensusGuestBuilder {
         }
     }
 
-    #[cfg(feature = "node-row-profile")]
-    pub(crate) fn build_profile(&self) -> PipelineResult<GuestImage> {
-        let (image, _) = self.build_node("node,node-experimental,node-row-profile", None)?;
-        Ok(image)
-    }
-
-    /// Compile the Node with this continuation horizon and check its build record.
-    pub fn build_capped(&self, cap: u32) -> PipelineResult<GuestImage> {
-        let (image, _) = self.build_capped_with_record(cap)?;
-        Ok(image)
-    }
-
     /// Compile the Node for `cap` and write a verified prebuilt guest directory at `dir`.
     pub fn write_dir(&self, dir: &Path, cap: u32) -> PipelineResult<NodeGuestManifest> {
-        let (image, build_record) = self.build_capped_with_record(cap)?;
+        let (image, build_record) = self.build_node(cap)?;
         PrebuiltGuest::write_dir(dir, &image, &build_record, cap)
     }
 
-    fn build_capped_with_record(&self, cap: u32) -> PipelineResult<(GuestImage, Vec<u8>)> {
-        self.build_node("node-experimental", Some(cap))
-    }
-
-    fn build_node(
-        &self,
-        features: &str,
-        cap: Option<u32>,
-    ) -> PipelineResult<(GuestImage, Vec<u8>)> {
+    fn build_node(&self, cap: u32) -> PipelineResult<(GuestImage, Vec<u8>)> {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let census = repo.join("crates/binary-jolt-keccak/rv-census");
         fs::create_dir_all(&self.target)?;
@@ -85,16 +65,13 @@ impl CensusGuestBuilder {
         let _ = command.env_remove("CARGO_PROFILE_RELEASE_DEBUG");
         let _ = command.env_remove("BINARY_JOLT_RECURSION_TEST_OOM");
         let _ = command.env_remove("CARGO_PROFILE_RELEASE_OPT_LEVEL");
-        let _ = command.env_remove(CAP_ENV);
-        if let Some(cap) = cap {
-            let _ = command.env(CAP_ENV, cap.to_string());
-        }
+        let _ = command.env(CAP_ENV, cap.to_string());
         let binary = "node-rv-verifier-guest";
         if !command
             .args([
                 "--no-default-features",
                 "--features",
-                features,
+                "node-experimental",
                 "--bin",
                 binary,
             ])
@@ -107,10 +84,8 @@ impl CensusGuestBuilder {
         let inventory = repo.join("crates/binary-jolt-trace/tests/gf128/inventory-runtime.py");
         let bytes = fs::read(&elf)?;
         let build_record = fs::read(elf.with_added_extension("build.json"))?;
-        if let Some(expected) = cap {
-            let record = serde_json::from_slice(&build_record)?;
-            check_cap(&record, &bytes, expected)?;
-        }
+        let record = serde_json::from_slice(&build_record)?;
+        check_cap(&record, &bytes, cap)?;
         let traps = self.inventory(&elf, &bytes, &inventory)?;
         Ok((GuestImage { elf: bytes, traps }, build_record))
     }

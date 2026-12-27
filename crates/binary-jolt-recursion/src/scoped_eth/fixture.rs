@@ -715,8 +715,7 @@ mod tests {
         let inputs = directory.path().join("inputs.json");
         let spec = json!({
             "elf": "absent", "elf_sha256": "",
-            "advice": "absent", "advice_sha256": "", "node_target": "",
-            "node_build_runner": "", "llvm_objdump": "",
+            "advice": "absent", "advice_sha256": "", "node_guest": "absent",
             "single_advice": "absent", "single_advice_sha256": "",
             "single_expected_output": [], "single_halt_pc": 0,
             "plan": {

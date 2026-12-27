@@ -15,12 +15,8 @@ use binary_jolt_prover::{
     plane::BinaryJoltWitness,
     prover::{advice_identity, prove_with_untrusted_advice, ProverPreprocessing},
 };
-use binary_jolt_recursion::{
-    guest::CensusGuestBuilder,
-    scoped_eth::{
-        base_row, block, prove_base, sha256, CheckedRoles, PinError, ProvedBase, Role, Roles,
-        RootPin,
-    },
+use binary_jolt_recursion::scoped_eth::{
+    base_row, block, prove_base, sha256, CheckedRoles, PinError, ProvedBase, Role, Roles, RootPin,
 };
 use binary_jolt_trace::{adapt_with_keccak_records, Execution};
 use binary_jolt_tracer::{BinaryJoltProgram, SourceTracerBackend};
@@ -617,21 +613,7 @@ fn scoped_xbigint_two_chunk_root_verifies() {
     let root = directory.path();
     let write = |name, bytes: &[u8]| write_hashed(root, name, bytes);
     let (elf, halt_pc) = xbigint_elf();
-    let node_guest = if let Some(dir) = env::var_os("BINARY_JOLT_NODE_GUEST_DIR") {
-        PathBuf::from(dir)
-    } else {
-        let target = env::var_os("CARGO_TARGET_DIR")
-            .map_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")), PathBuf::from)
-            .join("scratch/scoped-xbigint-node");
-        let builder = CensusGuestBuilder {
-            target,
-            build_runner: "/usr/bin/env".into(),
-            llvm_objdump: CensusGuestBuilder::default_llvm_objdump().unwrap(),
-        };
-        let guest_dir = root.join("node-guest");
-        let _ = builder.write_dir(&guest_dir, 256).unwrap();
-        guest_dir
-    };
+    let node_guest = PathBuf::from(env::var_os("BINARY_JOLT_NODE_GUEST_DIR").unwrap());
     let memory = XBIGINT_MEMORY;
     let inputs = json!({
         "plan": {
