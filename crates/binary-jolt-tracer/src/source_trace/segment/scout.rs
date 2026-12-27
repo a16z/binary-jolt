@@ -18,7 +18,6 @@ use rayon::prelude::{
     IndexedParallelIterator, IntoParallelIterator, ParallelIterator, ParallelSlice,
     ParallelSliceMut,
 };
-use tracing::trace_span;
 
 use super::super::{
     port_scratch, DecodedInstruction, ScoutInput, SourceExecution, SourceProgram,
@@ -1075,6 +1074,22 @@ impl<C> Scout<C> {
             .try_reserve(record_counts.saturating_sub(data.record_counts.len()));
     }
 
+    /// Installs a recycled empty slab onto the scout when its current slab is empty,
+    /// preserving `tape_origin` and reusing already-faulted pages.
+    pub fn install_recycled_slab(&mut self, mut spare: SegmentData) {
+        if !self.data.tape.is_empty()
+            || !self.data.checkpoints.is_empty()
+            || !self.data.ports.is_empty()
+            || !self.data.post_words.is_empty()
+            || !self.data.record_counts.is_empty()
+        {
+            return;
+        }
+        spare.clear_retaining_capacity();
+        spare.tape_origin = self.data.tape_origin;
+        self.data = spare;
+    }
+
     fn replace_slab(&mut self) -> SegmentData {
         self.replace_slab_with(None)
     }
@@ -1168,7 +1183,6 @@ impl<C> Scout<C> {
         if self.halted {
             return Ok(None);
         }
-        let _span = trace_span!("trace.scout").entered();
         let checkpoint = self
             .data
             .checkpoints

@@ -145,14 +145,28 @@ impl DynamicRam {
     }
 
     pub(super) fn apply_delta(&mut self, added: &[i64; 65]) -> bool {
-        let mut next = self.nonzero;
-        for (count, &delta) in next.iter_mut().zip(added).skip(usize::from(self.floor) + 1) {
-            let Some(total) = count.checked_add(delta).filter(|&n| n >= 0) else {
-                return false;
-            };
-            *count = total;
+        let start = usize::from(self.floor) + 1;
+        let Some((nonzero, deltas)) = self.nonzero.get_mut(start..).zip(added.get(start..)) else {
+            return true;
+        };
+        let mut failed_at = None;
+        for (i, (count, &delta)) in nonzero.iter_mut().zip(deltas).enumerate() {
+            if delta == 0 {
+                continue;
+            }
+            if let Some(total) = count.checked_add(delta).filter(|&n| n >= 0) {
+                *count = total;
+            } else {
+                failed_at = Some(i);
+                break;
+            }
         }
-        self.nonzero = next;
+        if let Some(i) = failed_at {
+            for (prev, &prev_delta) in nonzero.iter_mut().zip(deltas).take(i) {
+                *prev -= prev_delta;
+            }
+            return false;
+        }
         true
     }
 
