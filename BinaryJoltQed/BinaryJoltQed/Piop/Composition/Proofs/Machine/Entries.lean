@@ -3,6 +3,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Configured
 import BinaryJoltQed.Piop.Router.Slots.Proofs.Configured
 import BinaryJoltQed.Machine.Run.Proofs.Statements
 import BinaryJoltQed.Protocol.Constraints.Encoding
+import BinaryJoltQed.Constraints.Run.Proofs.Selection
 
 /-!
 # Configured entries of the committed sheets
@@ -135,33 +136,6 @@ private theorem integerEntries (checks : IntegerIdentities inst sheets) :
     exact result
   · rw [Rv64i.Configured.IntegerRecord, mode, ite_eq_right active]
     trivial
-
-/-- Invalid public rows erase every selector and leave the control residual at row one. -/
-private theorem validSelection {T : ℕ} {w : Layout.ChunkWidths}
-    {pub : PublicRows (logKRam w) (logKBytecode w)} {cfg : Configuration}
-    {low : Word} (encoded : Protocol.Configured.RowsEncoded cfg low pub)
-    (B : Fin T → Fin 256 → Bool) (rs : List StraddleRecord) (rt : ConfiguredRoutes cfg)
-    (j : Fin T) (k : Fin (2 ^ logKBytecode w))
-    (read : ∀ f : Fin (2 ^ logKBytecode w) → F128,
-      Tables.fetch w (fun t c => ofBool (B t c)) f j = f k)
-    (zero : Tables.laneResidual Encoding.theta
-      (routedWitness w (fun t c => ofBool (B t c)) rs pub rt) 1 j = 0) :
-    pub.valid k = true := by
-  cases hv : pub.valid k with
-  | true => rfl
-  | false =>
-    obtain ⟨v, s, m, c, b, _⟩ := encoded.invalid k hv
-    have sel (r : Tables.LaneRouter) (h : Fin (2 ^ r.selectBits)) :
-        Tables.select w (fun t y => (ofBool (B t y) : F128)) pub r h j = 0 := by
-      have no : (ofBool false : F128) = 0 := rfl
-      cases r <;> simp only [Tables.select, Tables.variant, Tables.shiftKind, Tables.accessKind,
-        Tables.keyKind, Tables.branch, read, s, m, c, b, no, mul_zero, zero_mul]
-      exact (congrArg ofBool (v h)).trans no
-    have invalid : Tables.laneResidual Encoding.theta
-        (routedWitness w (fun t y => ofBool (B t y)) rs pub rt) 1 j = Encoding.theta ^ 4 := by
-      simp [Tables.laneResidual, Tables.laneA, Tables.laneB, Tables.laneC, Tables.laneSmallC,
-        Lane.controlResidualColumn, Lane.rightKeyBitColumn, routedWitness, sel]
-    exact False.elim (pow_ne_zero 4 (by decide : Encoding.theta ≠ 0) (invalid.symm.trans zero))
 
 /-- Parity removes the extra crossing bit before testing the lane relation. -/
 theorem residualsIff {T : ℕ} {cfg : Configuration} {w : Layout.ChunkWidths}

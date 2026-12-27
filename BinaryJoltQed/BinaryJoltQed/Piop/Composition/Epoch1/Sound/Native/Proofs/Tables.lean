@@ -34,7 +34,6 @@ section Crossing
 
 open Constraints.Run Protocol
 open Protocol.Tables (PublicRows logKRam logKBytecode ofBool)
-open private MachineProof.validSelection from BinaryJoltQed.Piop.Composition.Proofs.Machine.Entries
 
 /-- When both histories are empty the two routers read the same counts and RAM words. -/
 private theorem empty_witness {t : ℕ} (w : Layout.ChunkWidths) (B : Fin t → Fin 256 → F128)
@@ -73,7 +72,7 @@ private theorem crossing_clear {t : ℕ} {w : Layout.ChunkWidths}
   have hot : Machine.Run.Hot w B := hot_of_embed B w (fun _ _ => rfl) one
   obtain ⟨bound, read⟩ := bytecodeRowSelected_bytecodeIndex (R := F128) w B j
     (fun c hc => hot j c (by simp [Layout.constraintChunks, hc]))
-  have hv := MachineProof.validSelection valid.encoded B [] (laneRoute cfg w low occ)
+  have hv := Constraints.Run.validSelection valid.encoded B [] (laneRoute cfg w low occ)
     j ⟨_, bound⟩ read (lanes 1 j)
   obtain ⟨_, bc, _, _, stored⟩ := valid.lists _ hv
   have control := canonical_crossing_control cfg

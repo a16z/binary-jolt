@@ -14,7 +14,6 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 open Spec Protocol Verifier.Transcript MachineProof Constraints.Run Machine.Run
 open BinaryJoltQed.Rv64i hiding ofBool
 open BinaryJoltQed.Protocol.Tables (ofBool)
-open private validSelection from BinaryJoltQed.Piop.Composition.Proofs.Machine.Entries
 
 variable {shape : Shape} {inst : Instance shape} {sheets : Witness shape}
 

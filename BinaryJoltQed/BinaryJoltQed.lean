@@ -42,6 +42,7 @@ import BinaryJoltQed.Constraints.Run.Proofs.Registers
 import BinaryJoltQed.Constraints.Run.Proofs.Router
 import BinaryJoltQed.Constraints.Run.Proofs.Routes
 import BinaryJoltQed.Constraints.Run.Proofs.Scan
+import BinaryJoltQed.Constraints.Run.Proofs.Selection
 import BinaryJoltQed.Constraints.Run.Proofs.Statements.Epoch1
 import BinaryJoltQed.Constraints.Run.Proofs.Statements
 import BinaryJoltQed.Constraints.Run.Proofs.Static
