@@ -80,15 +80,15 @@ variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertific
 /-- **The facts of an honest trace that the M checks and the tail need**: the pointer
 identities hold, the pointer digits of the live records are one-hot with zero padding, at every
 cycle the live count plus the other families' count is the advice selector, no store changes a
-protected word, the final RAM agrees with the public outputs, and the final configured row is the
-claimed halt. No stage of the middle tests them; the first three make the M checks' input claims
-true (`M.bridgeRecordView_coveragePre`), and the last three give the claims of `memory.read` and
-`memory.bytecode` that no stage of the middle leaves. In RV64I the deferred side families of
-`router.slots` bind the protected-write and output claims (`DeferredSlotInvariants`); no output
-claim of the reserved RV64IM middle states them, so completeness takes them from the honest
-trace. Rust checks the coverage identity
-at $r_3$ (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280`, `check_coverage`)
-and draws the pointer certificate from these digits (lines 159-170, `prepare`).
+protected word, the final RAM agrees with the public outputs, the final configured row is the
+claimed halt, and the first cycle fetches the entry PC. No stage of the middle tests them; the
+first three make the M checks' input claims true (`M.bridgeRecordView_coveragePre`), and the last
+four give the claims of `memory.read` and `memory.bytecode` that no stage of the middle leaves.
+In RV64I the deferred side families of `router.slots` bind the protected-write, output and entry
+claims (`DeferredSlotInvariants`); no output claim of the reserved RV64IM middle states them, so
+completeness takes them from the honest trace. Rust checks the coverage identity at $r_3$
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280`, `check_coverage`) and draws the
+pointer certificate from these digits (lines 159-170, `prepare`).
 `Integer.Bridge.pointerIdentities_holds` proves the identities from the trace outside this
 layer. -/
 structure ReservedTraceFacts (d : O.Data) : Prop where
@@ -110,6 +110,11 @@ structure ReservedTraceFacts (d : O.Data) : Prop where
   /-- The final configured row is the halt that the statement's panic bit claims, the claim of
   the halt check of `memory.bytecode`. -/
   halts : ConfiguredFinalRowHalts view.bytecode
+  /-- The first cycle fetches the entry PC on the configured rows: $\mathrm{PC}[i, 0]$ is bit
+  $i$ of the entry PC, the claim of the entry term of `memory.bytecode` (`EntryPc` for RV64I,
+  which the deferred side family of `router.slots` binds there).
+  `crates/binary-jolt-verifier/src/claims/bytecode_read.rs:646-648` -/
+  entry : EntryPc view.admitted.widths (fieldTable (view.trace d)) view.bytecode.pub
 
 /-- The native output claims of `router.cycles` for RV64IM. -/
 abbrev CyclesNativeOut : Type :=
@@ -258,7 +263,8 @@ theorem reservedMiddle_cert (sparse : M.SparseEndpointsAgree view steps split sp
     fun y e pre kept => ⟨kept, (M.cyclesPost_iff_carried view certificate advice y.2 e).mpr
       ⟨pre.1.1, pre.2.2.1, pre.2.1⟩⟩
   have facts := (ctx.frontCarry_of_kept view certificate steps Left post.1).2
-  exact M.bridgeRecordView_coveragePre _ view certificate _ advice _ y.2 e post.2
+  exact M.bridgeRecordView_coveragePre _ view certificate _ advice _ y.2 e
+    (M.rv64imCyclesConcreteStage_post_routed view post.2)
     ⟨((M.cyclesPost_iff_carried view certificate advice y.2 e).mp post.2).1,
       adviceTrue y.2 e post.2⟩ facts.identities facts.hot facts.coverage
 

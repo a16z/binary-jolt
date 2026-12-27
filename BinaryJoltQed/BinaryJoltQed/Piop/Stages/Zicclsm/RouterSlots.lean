@@ -9,27 +9,21 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsRoute
 
 Stage 2 of the mask-2 verifier runs the slot-routing Sum-check over the mask-2 routes
 (`Zicclsm/SlotsRoute.lean`). Its form depends on whether a straddle family is declared
-(`ZicclsmOccupancy.any`). The verifier, with paths under `crates/binary-jolt-verifier/src/`,
+(`ZicclsmOccupancy.any`). The verifier
 
-1. draws the lane pair `c = (c_A, c_B)` (`bitz/bridge/slots/stream.rs:212`);
-2. draws the member coefficient `c_0` (`stages/engine.rs:726-728`), and with a family the
-   gathers' coefficient `α` right after it (`stages/engine/prefix.rs:107-110`);
+1. draws the lane pair `c = (c_A, c_B)`;
+2. draws the member coefficient `c_0`, and with a family the gathers' coefficient `α` right
+   after it;
 3. *with no family* runs the 17 rounds of degree two of the ordinary batch from
-   `c_0 (c_A az + c_B bz + cz + θ⁴ eq(ρ₁, 1))` (`stages/engine.rs:732-737`);
-   *with a family* adds `α g_j` for every gather (`stages/engine/prefix.rs:108-110`), runs six head
-   rounds of degree two (`sumcheck/stream.rs:89-93`), reads and absorbs the exit fields `c_native`
-   and `c_mem` (`sumcheck/stream.rs:103` and `sumcheck/stream.rs:111`, absorbed by
-   `ProofStream::private_scalar`, `proof/stream.rs:414-418`), sets the residual to the head claim
-   plus `c_native` (`sumcheck/stream.rs:104`) and runs the eleven tail rounds from `c_native`
-   (`sumcheck/stream.rs:119-120`);
-4. reads the five folds and checks `v' = c_0 ∑_ρ W_ρ(x) f_ρ` (`stages/engine.rs:741-743`).
+   `c_0 (c_A az + c_B bz + cz + θ⁴ eq(ρ₁, 1))`;
+   *with a family* adds `α g_j` for every gather, runs six head rounds of degree two, reads and
+   absorbs the exit fields `c_native` and `c_mem`, sets the residual to the head claim plus
+   `c_native` and runs the eleven tail rounds from `c_native`;
+4. reads the five folds and checks `v' = c_0 ∑_ρ W_ρ(x) f_ρ`.
 
-The exit shape with a straddle family is `ExitShape { memory: true, increments: 0 }`
-(`bitz/bridge/slots.rs::SlotsShape::exit`, lines 107-114), so the exit is `(c_native, c_mem)`.
-`router.cycles` reads the trace share `residual + c_mem` of the straddle trace gathers
-(`verifier/lanes.rs::PrefixContinuation::traced`, lines 124-141, with `PortExit::trace`,
-`bitz/bridge/ports/prefix.rs:77-82`), and `memory.read` reads `c_mem` as its virtual read target
-(`bitz/bridge/slots/stream.rs::output`, lines 248-265).
+With a straddle family the exit is `(c_native, c_mem)`. `router.cycles` reads the trace share
+`residual + c_mem` of the straddle trace gathers, and `memory.read` reads `c_mem` as its virtual
+read target.
 
 Both forms run over the native data `SlotsNative` of `Configured/Slots.lean`, at the mask-2
 route weight `zicclsmSlotWeight`, which reads two Memory word slots (slots 9 and 10). With a
@@ -41,8 +35,7 @@ A side family of polynomials in the 17 slot variables passes through both forms:
 say that each is zero, the output claims that each vanishes at `x`. The family that later
 stages read at the bit point `x_{0:6}` is a table on the 64 word bits (`bitSlotSide`): the
 combined protection residual (`protectionSlotTable`). No family carries the overlap of the port
-reads with the native protected stores: Rust checks it in no stage before `memory.read`
-(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, lines 192-223), and
+reads with the native protected stores: Rust checks it in no stage before `memory.read`, and
 `memory.read` tests its weighted sum as the coefficient of `γ_p γ_mem` in its RAM read equation.
 
 ## Main definitions
@@ -56,6 +49,25 @@ reads with the native protected stores: Rust checks it in no stage before `memor
   family; `zicclsmSlotsForm`: the stage in either form.
 * `zicclsmSlotsNative`, `routerSlotsZicclsmStage`: the mask-2 stage.
 * `bitSlotSide`, `protectionSlotTable`: a side family on the word bits.
+
+## References
+
+Paths under `crates/binary-jolt-verifier/src/`:
+
+* the lane pair: `bitz/bridge/slots/stream.rs:212`; the member coefficient:
+  `stages/engine.rs:726-728`; `α` and the gathers `α g_j`: `stages/engine/prefix.rs:107-110`;
+* the ordinary rounds: `stages/engine.rs:732-737`; the head rounds:
+  `sumcheck/stream.rs:89-93`; the exit fields: `sumcheck/stream.rs:103` and
+  `sumcheck/stream.rs:111`, absorbed by `ProofStream::private_scalar`
+  (`proof/stream.rs:414-418`); the residual: `sumcheck/stream.rs:104`; the tail rounds:
+  `sumcheck/stream.rs:119-120`; the terminal check: `stages/engine.rs:741-743`;
+* the exit shape `ExitShape { memory: true, increments: 0 }`:
+  `bitz/bridge/slots.rs::SlotsShape::exit` (lines 107-114); the trace share:
+  `verifier/lanes.rs::PrefixContinuation::traced` (lines 124-141) with `PortExit::trace`
+  (`bitz/bridge/ports/prefix.rs:77-82`); the virtual read target:
+  `bitz/bridge/slots/stream.rs::output` (lines 248-265);
+* no overlap check before `memory.read`:
+  `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223).
 
 ## Implementation notes
 

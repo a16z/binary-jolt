@@ -214,7 +214,7 @@ These caveats bound what the certificate says about Rust's verifier.
     `router.cycles` sends no exit cell;
   * `adv()` is false (`port.rs:49-51`), so there is no advice cell, and the advice-residual check
     of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:779-781`, through
-    `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-38`)
+    `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-34`)
     is the constant check `0 = 0`;
   * there is no keccak, port or product family: `keccak_link_geometry`
     (`crates/binary-jolt-verifier/src/statement/keccak.rs:111-129`) returns an empty list, and the

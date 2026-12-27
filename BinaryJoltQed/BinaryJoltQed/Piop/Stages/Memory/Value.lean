@@ -66,6 +66,7 @@ claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 
 * `memoryValueStage_errBound`, `memoryValueStageAt_errBound`: the error of the stage is
   `(4t + 2) / |F|`.
+* `memoryValueStage_pre`, `memoryValueStage_post`: the claims before and after the stage.
 * `memoryValue_eq_script`: the block is the script of the stage, by `rfl`.
 * `eval_memoryValue`, `eval_memoryValueAt`: the verifier's checks on a full transcript, in
   transcript order.
@@ -507,11 +508,43 @@ def memoryValueStageAt {I : Type} (view : I → ValueInput mem × F128)
     Stage O I (ValueOutput mem) :=
   (valueDrawAt mem bitsOf view rows).seq (valueBatchAt mem bitsOf view rows).stage id
 
-/-- **`memory.value` of a public program**, at the initial memory `ι = M̃₀(a_ram, p)`. -/
+/-- **`memory.value` of a public program**, at the initial memory `ι = M̃₀(a_ram, p)`, which
+the verifier computes from the public initial RAM. It is `memoryValueStageAt` with that `ι`
+(`initialView`), so the verifier makes the same steps:
+
+1. It draws the RAM coefficients `(γ_v, γ_f)`, then the batching coefficients `(β_reg, β_ram)`.
+2. The `t` rounds of degree four run from
+   `β_reg RegistersVal + β_ram (γ_v (RamVal + ι) + γ_f (RamFinal + ι))` to the point `r₅` and the
+   final value `v'`.
+3. The prover sends `rdWa, store, inc, ramRa`, and the verifier checks `v'` against them
+   (step 5 of `memoryValueStageAt`).
+
+The claims before are the three identities at `ι = M̃₀(a_ram, p)` (`memoryValueStage_pre`), and
+the claims after say that the sent values are the openings at `r₅` (`memoryValueStage_post`). The
+error is `(4t + 2) / |F|` (`MemoryView.memoryValueStage_errBound`). -/
 def memoryValueStage
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     Stage O (ValueInput mem) (ValueOutput mem) :=
   memoryValueStageAt mem bitsOf (initialView · rows) rows
+
+/-- **The claims before `memory.value`** of a public program: the register identity, the RAM
+value identity and the final RAM identity, at `ι = M̃₀(a_ram, p)`. -/
+theorem MemoryView.memoryValueStage_pre
+    (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub)
+    (x : ValueInput mem) (d : O.Data) :
+    (memoryValueStage mem bitsOf rows).Pre x d ↔
+      RegisterIdentity x (bitsOf d) rows ∧ RamValueIdentity x (bitsOf d) rows ∧
+        RamFinalIdentity x (bitsOf d) rows :=
+  Iff.rfl
+
+/-- **The claims after `memory.value`**: the four sent values are the openings of the bit table
+at `(a_ram, p, r₅)`. -/
+theorem MemoryView.memoryValueStage_post
+    (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub)
+    (y : ValueOutput mem) (d : O.Data) :
+    (memoryValueStage mem bitsOf rows).Post y d ↔
+      y.values = mem.valueOpenings (bitsOf d) y.aRam y.p y.r₅ rows :=
+  Iff.rfl
 
 /-- **The error of `memory.value`** is `(4t + 2) / |F|`: `1 / |F|` at `(γ_v, γ_f)`
 (`valueDrawAt`), `1 / |F|` at `β` and `4 / |F|` at each of the `t` rounds of degree four. -/

@@ -48,19 +48,36 @@ family the rank side claims at `x`, which then have no index.
   whose `memory.bytecode` reads the entry term and whose `memory.read` reads the output claim at
   the bit point `x_{0:6}`.
 
+## Main definitions
+
+* `ZicclsmFrontParams`: the data side tables of the front, with the side families of
+  `router.slots` (`ZicclsmFrontParams.dataSide`) and of `router.cycles`
+  (`ZicclsmFrontParams.cycleSides`).
+* `zicclsmCyclesDeclared`: `router.cycles` with a declared family, at the tables of the admitted
+  instance.
+* `zicclsmSlotsCarried`, `zicclsmSlotsCarriedPlain`: the claims of `router.slots` that
+  `router.cycles` does not read, carried past it.
+* `zicclsmCyclesCarry`, `ZicclsmChainOut`: `router.cycles` after the front, and the chain's output.
+* `frontChainZicclsm`: the front chain.
+
 ## Main statements
 
-* `slotsToCyclesZicclsmPlain_iff`, `slotsToCyclesZicclsm_iff`: the seam, without and with a
-  declared family.
-* `frontChainZicclsm_cert`, `frontChainZicclsm_errBound`.
+* `slotsToCyclesZicclsmPlain_iff`, `slotsToCyclesZicclsm_iff`: the output claims of
+  `router.slots` are the input claims of `router.cycles` with the carried claims, without and with
+  a declared family.
+* `eval_zicclsmCycles`: the checks of the hosted batch of `router.cycles` at the tables of the
+  admitted instance.
+* `frontChainZicclsm_cert`: the chain is certified when the gather tables of `router.cycles` are
+  the value bind's (`ZicclsmGatherTablesRead`).
+* `frontChainZicclsm_errBound`, `frontChainZicclsm_errBound_lt_one`: its error, and that it is
+  below one for the admitted instance.
 
 ## Implementation notes
 
-As stated with the native input `CycleRoutersInput` of the cycle routers, the gather seam is false:
-that input does not carry `α`, so the gather claim of `router.cycles` cannot depend on it. The
-claim of `router.slots` it must match is `residual + c_mem = α G_T(r_bit)`, which changes with `α`
-whenever `G_T(r_bit) ≠ 0`. Here the native batch reads the slots output through
-`SlotsPrefixOutput.cyclesInput` (`Batch.comap`).
+The gather claim of `router.cycles` must match the claim of `router.slots`,
+`residual + c_mem = α G_T(r_bit)`, which depends on `α`. The native input of the cycle routers
+(`CycleRoutersInput`) does not carry `α`, so with a family the hosted batch reads the whole slots
+output through `SlotsPrefixOutput.cyclesInput` (`Batch.comap`).
 -/
 
 noncomputable section
@@ -288,8 +305,23 @@ theorem ZicclsmFrontParams.sides_zero_iff (c : CycleRoutersInput adm.layout.logT
         simp only [ZicclsmFrontParams.protectionSide, eval_bitSlotPoly, Prod.forall]
         exact Iff.rfl)))
 
+/-- **The routers' sent cells give the gathered words of the admitted instance**: through the
+slots output, the routers read `RdPre` and `Inc` at the slot point, and `zicclsmNativeWord` of
+their true cells is the gather word of `zicclsmLinkTables` at $r_3$
+(`zicclsmNativeWord_honest`). -/
+theorem zicclsmLinkTables_readsNative :
+    (zicclsmLinkTables adm view bitsOf).ReadsNative
+      ((zicclsmCycleBatch adm view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+      (zicclsmNativeWord adm) where
+  honest y d _ _ := funext fun s => zicclsmNativeWord_honest adm view bitsOf y d _ s
+  post y d _ _ s₀ _ post := by
+    change s₀ = _ at post
+    rw [post]
+    exact funext fun s => zicclsmNativeWord_honest adm view bitsOf y d _ s
+
 /-- **`router.cycles` with a declared family**, its native batch and side families reading the
-slots output. -/
+slots output, and its gather terminal reading the routers' `RdPre` and `Inc` cells
+(`zicclsmNativeWord`). -/
 def zicclsmCyclesDeclared :
     Stage O (ZicclsmCycleInput (ZicclsmSlotsOut adm))
       (WithValue (CycleRoutersOutput adm.layout.logT (zicclsmCycleRouters adm view bitsOf).Cell ×
@@ -298,14 +330,66 @@ def zicclsmCyclesDeclared :
   routerCyclesZicclsmStage
     ((zicclsmCycleBatch adm view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
     ((p.cycleSides view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
-    (zicclsmLinkTables adm view bitsOf)
+    (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm)
+
+open Interactive OracleComp in
+/-- **The verifier's checks of the hosted batch of `router.cycles` with a declared family**, at
+the mask-2 routers: `eval_straddleCycles` with the gathered word read from the routers' cells.
+The terminal check is
+$$v' = \sum_\rho \beta_\rho \iota_\rho(r)\, t_\rho(r, s_0)
+  + \beta_G \iota_G(r) \sum_P w_P\, \alpha\,(\mathrm{RdPre}(r_3) + [P = L]\,\mathrm{Inc}(r_3))
+  + \sum_P \beta_P \iota_P(r)\, W_P (\alpha_{K,P} C + \alpha_{A,P} A),$$
+where $\mathrm{RdPre}(r_3)$ and $\mathrm{Inc}(r_3)$ are the routers' sent cells and $\alpha$ is the
+gathers' coefficient of `router.slots`; the load family $L$ reads `RdOut`, the store family
+`RdPreValue` (`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:316,328-334`). -/
+theorem eval_zicclsmCycles (x : ZicclsmSlotsOut adm × StraddleLinkSent (ZicclsmSlotsOut adm)
+      adm.occupancy) (d : O.Data)
+    (β : (hostExtendOn ((zicclsmCycleBatch adm view bitsOf).comap
+      fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+      (straddleCycleGroup _ (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm))).Member →
+      F128)
+    (rounds : OracleTranscript (hostExtendOn ((zicclsmCycleBatch adm view bitsOf).comap
+      fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+      (straddleCycleGroup _ (zicclsmLinkTables adm view bitsOf)
+        (zicclsmNativeWord adm))).roundsSpec)
+    (sent : ((zicclsmCycleConfig adm.occupancy).Cell → F128) × StraddleCells adm.occupancy) :
+    ((straddleCyclesStage ((zicclsmCycleBatch adm view bitsOf).comap
+        fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+        ((p.cycleSides view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+        (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm)).script x).eval d
+        ((hostExtendOn ((zicclsmCycleBatch adm view bitsOf).comap
+          fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+          (straddleCycleGroup _ (zicclsmLinkTables adm view bitsOf)
+            (zicclsmNativeWord adm))).transcript β rounds sent) =
+      let N := (zicclsmCycleBatch adm view bitsOf).comap
+        fun y : ZicclsmSlotsOut adm => y.cyclesInput
+      let B := hostExtendOn N
+        (straddleCycleGroup N (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm))
+      let claim := B.combinedClaim x β
+      let tr := B.decode claim rounds
+      let r := B.point tr
+      let c := sent.2
+      let native := ∑ m, β (.inl m) * (B.window (.inl m)).idleScale r *
+        N.term x.1 (N.points x.1 ((MemberWindow.last _ (le_max_left _ adm.layout.logT)).point r))
+          sent.1 m
+      let gather := ∑ P, c.gatherWeight P *
+        (x.1.alpha * (sent.1 (.inl (.word 2)) + zicclsmIncCell adm sent.1 P.1))
+      let link := ∑ P, β (.inr (some P)) * (B.window (.inr (some P))).idleScale r *
+        (c.linkWeight P * (x.2.coeffs P).combine c.code c.address)
+      (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
+          native + (β (.inr none) * (B.window (.inr none)).idleScale r * gather + link))⟩],
+        B.makeOutput x (B.points x r) β sent none, d) :=
+  eval_straddleCycles _ _ rfl x d β rounds sent
 
 /-! ## The seam -/
 
 variable (Delta : ZicclsmFrontOut adm → O.Data → Prop)
   (G : ZicclsmSlotGathers O (ZicclsmFrontOut adm))
 
-/-- The front's side family at the chain's data side. -/
+/-- **The side family of `router.slots` in the front chain**: the carried claim `Delta` of the value
+bind (the store increment claim) as a constant polynomial, beside the data side family of the
+chain (protection, rank agreement, entry and outputs), whose claims `router.slots` reduces to the
+slot point `x`. -/
 abbrev ZicclsmFrontParams.slotSide :
     SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm) → O.Data → Option p.DataIndex →
       MvPolynomial (Fin 17) F128 :=
@@ -460,7 +544,8 @@ theorem zicclsmCyclesCarry_cert (straddle : Bool)
         ⟨h, k⟩
       exact ⟨(post y d).mpr back.1, back.2⟩
   · refine (c.beside _).seqCarry (routerCyclesZicclsmStage_cert _ _
-      ((zicclsmCycleBatch_memberFacts adm view bitsOf).comap _)) (fun y d h => ?_)
+      ((zicclsmCycleBatch_memberFacts adm view bitsOf).comap _)
+      (zicclsmLinkTables_readsNative view bitsOf)) (fun y d h => ?_)
       fun y d h k => ?_
     · exact (slotsToCyclesZicclsm_iff p view bitsOf Delta G (gather rfl) y d).mp
         ⟨(post y d).mp h.1, h.2⟩

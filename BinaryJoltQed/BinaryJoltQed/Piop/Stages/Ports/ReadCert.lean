@@ -1,5 +1,5 @@
-import BinaryJoltQed.Piop.Stages.BatchCert
-import BinaryJoltQed.Piop.Stages.Ports.Read
+import BinaryJoltQed.Piop.Stages.Memory.ReadCert
+import BinaryJoltQed.Piop.Stages.Ports.IndexedHooks
 
 /-!
 # `memory.read` with port families is certified
@@ -23,6 +23,10 @@ probability at most `2 / |F|` (`prob_quad_zero`), at most `a / |F|` since `a ≥
 `B = Σ_k eq(q, k) R[k]` reads the combined protection residual at the writer address `q`, and
 `prob_protect_quad_zero` bounds the residual by `(a + 1) / |F|`.
 
+With read hooks indexed by the port input and the bit point (`memoryReadPortsIndexedStage`), the
+batch at each input is `readPortsBatch` at that input's hooks, so its member facts are those of
+`readPortsBatch` there, and the draw's completeness and bound are the ones above at those hooks.
+
 ## Main statements
 
 * `prob_protect_quad_zero`: the degree-two bound with the writer address.
@@ -32,6 +36,8 @@ probability at most `2 / |F|` (`prob_quad_zero`), at most `a / |F|` since `a ≥
   `memoryReadPortsStage_errBound_noStore`: with no accessor, no writer and no store family the
   stage has the input claims (with `c_mem = 0`), the output claims and the error of
   `memoryReadStage`.
+* `readPortsIndexedBatch_memberFacts`, `readPortsIndexedDraw_cert`,
+  `memoryReadPortsIndexedStage_cert`: the same with indexed read hooks.
 -/
 
 noncomputable section
@@ -46,30 +52,6 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal Matrix
 
 /-! ## Readings of products and sums -/
-
-/-- Summing selected states commutes with reading the bit and cycle parts. -/
-private theorem ports_read_sum {m n : ℕ} (p : Fin 6 → F128) (r : Fin n → F128)
-    (selector : Fin m → Fin (2 ^ n) → F128) (state : Fin m → Fin 64 → Fin (2 ^ n) → F128) :
-    ∑ k, ∑ j, eq r (bits j) * selector k j * mleAt p (fun i => state k i j) =
-      twoPartValue p r (fun i j => ∑ k, selector k j * state k i j) := by
-  simp only [mleAt, twoPartValue, Finset.mul_sum]
-  rw [Finset.sum_comm, Finset.sum_comm (f := fun i j =>
-    ∑ k, eq p (bits i) * eq r (bits j) * (selector k j * state k i j))]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [Finset.sum_comm]
-  exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun k _ => by ring
-
-/-- Three selectors of one state combine before the reading. -/
-private theorem ports_combined_reads {n : ℕ} (p : Fin 6 → F128) (r : Fin n → F128)
-    (weights : Fin 3 → F128) (first second third : Fin 32 → Fin (2 ^ n) → F128)
-    (state : Fin 32 → Fin 64 → Fin (2 ^ n) → F128) :
-    twoPartValue p r (fun i j => ∑ k,
-      (weights 0 * first k j + weights 1 * second k j + weights 2 * third k j) * state k i j) =
-      weights 0 * twoPartValue p r (fun i j => ∑ k, first k j * state k i j) +
-      weights 1 * twoPartValue p r (fun i j => ∑ k, second k j * state k i j) +
-      weights 2 * twoPartValue p r (fun i j => ∑ k, third k j * state k i j) := by
-  simp only [twoPartValue, add_mul, Finset.sum_add_distrib, mul_add, Finset.mul_sum, mul_assoc]
-  simp only [mul_left_comm]
 
 /-- A two-part reading is linear in the table. -/
 private theorem ports_twoPartValue_combo {m n : ℕ} (x : Fin m → F128) (y : Fin n → F128)
@@ -207,7 +189,7 @@ private theorem cubeSum_portNative (p : Fin 6 → F128) (r₃ : Fin mem.logT →
   refine (cubeSum_prod_MLE _).trans ((sum_twoPart fun k j =>
     ∏ i, readPortRamFactors H bits d p r₃ γp i k j).trans ?_)
   simp only [Fin.prod_univ_three]
-  refine (ports_read_sum p r₃ (fun k j => Tables.ramRa mem.widths (bitsField bits) k j)
+  refine (read_sum p r₃ (fun k j => Tables.ramRa mem.widths (bitsField bits) k j)
     (readPortProtected H bits d γp)).trans ?_
   simp only [twoPartValue, readPortProtected, readPortRamRead, MemoryView.protectedResidual,
     mul_add, Finset.sum_add_distrib, Finset.sum_mul, Finset.mul_sum]
@@ -296,12 +278,12 @@ private theorem cubeSum_portRegisters (p : Fin 6 → F128) (r₃ : Fin mem.logT 
   refine (cubeSum_prod_MLE _).trans ((sum_twoPart fun k j =>
     ∏ i, mem.registersFactors bits p r₃ γ i k j).trans ?_)
   simp only [Fin.prod_univ_three]
-  exact (ports_read_sum p r₃ (fun k j =>
+  exact (read_sum p r₃ (fun k j =>
       γ 0 * Tables.rs1Ra mem.widths table mem.pub k j +
         γ 1 * Tables.rs2Ra mem.widths table mem.pub k j +
         γ 2 * Tables.rdWa mem.widths table mem.pub k j)
       (Tables.regVal mem.widths table mem.pub)).trans
-    (ports_combined_reads p r₃ γ (Tables.rs1Ra mem.widths table mem.pub)
+    (combined_reads p r₃ γ (Tables.rs1Ra mem.widths table mem.pub)
       (Tables.rs2Ra mem.widths table mem.pub)
       (Tables.rdWa mem.widths table mem.pub)
       (Tables.regVal mem.widths table mem.pub))
@@ -682,6 +664,22 @@ private theorem readPortsDraw_bound (x : ReadPortsInput mem H.readsVirtually)
       (fun γ => γ ⬝ᵥ reads = γ ⬝ᵥ values)).le.trans
         (prob_dot_eq reads values registers)).trans small
 
+/-- True input claims give the claims after the draws at every draw: the register sums by
+linearity in `γ`, the RAM claim since the protection coefficient `B` and the overlap vanish, and
+the output check since its residual vanishes at every word. -/
+private theorem readPortsDraw_complete (x : ReadPortsInput mem H.readsVirtually)
+    (bits : mem.BitTable) (d : O.Data) (drawn : ReadPortsDraws mem H.readsVirtually hasStore)
+    (h : PortInputHolds H hasStore x bits d) : PortSumsHold H hasStore ⟨x, drawn⟩ bits d := by
+  refine ⟨?_, ?_, ?_⟩
+  · exact congrArg₂ (· + ·) (congrArg₂ (· + ·) (congrArg (_ * ·) h.rs1)
+      (congrArg (_ * ·) h.rs2)) (congrArg (_ * ·) h.rdPre)
+  · have zero := readProtectionValue_eq_zero H bits d x.base.p x.base.r₃ hasStore drawn.q
+      h.protection
+    dsimp only
+    linear_combination h.ramRead + drawn.γmem * h.cMem - drawn.γp * zero -
+      drawn.γmem * drawn.γp * h.overlap
+  · exact (congrArg (mleAt drawn.τ) (funext h.outputs)).trans (mleAt_const drawn.τ 0)
+
 /-- **The joint draw is certified beside any claim it does not touch**, with error
 `(a + [store]) / |F|`: for a claim `I` about the native input claims and the data, true input
 claims and `I` give the claims after the draws and `I` at every draw, and from false ones the
@@ -690,18 +688,11 @@ theorem readPortsDrawBeside_cert (I : ReadInput mem → O.Data → Prop) :
     (drawStage (ReadPortsDraws mem H.readsVirtually hasStore)
       (fun x d => PortInputHolds H hasStore x (bitsOf d) d ∧ I x.base d)
       (fun x d => PortSumsHold H hasStore x (bitsOf d) d ∧ I x.claims.base d)
-      ((mem.logKRam + hasStore.toNat : ℕ) / Fintype.card F128)).Cert := by
-  refine drawStage_cert (fun x d drawn ⟨h, inv⟩ => ⟨⟨?_, ?_, ?_⟩, inv⟩) fun x d bad => ?_
-  · exact congrArg₂ (· + ·) (congrArg₂ (· + ·) (congrArg (_ * ·) h.rs1)
-      (congrArg (_ * ·) h.rs2)) (congrArg (_ * ·) h.rdPre)
-  · have zero := readProtectionValue_eq_zero H (bitsOf d) d x.base.p x.base.r₃ hasStore drawn.q
-      h.protection
-    dsimp only
-    linear_combination h.ramRead + drawn.γmem * h.cMem - drawn.γp * zero -
-      drawn.γmem * drawn.γp * h.overlap
-  · exact (congrArg (mleAt drawn.τ) (funext h.outputs)).trans (mleAt_const drawn.τ 0)
-  exact prob_le_of_not_imp bad (fun _ h => h.2) fun h =>
-    (prEvent_mono _ _ _ fun _ h => h.1).trans (readPortsDraw_bound H hasStore x (bitsOf d) d h)
+      ((mem.logKRam + hasStore.toNat : ℕ) / Fintype.card F128)).Cert :=
+  drawStage_cert (fun x d drawn ⟨h, inv⟩ =>
+      ⟨readPortsDraw_complete H hasStore x (bitsOf d) d drawn h, inv⟩) fun x d bad =>
+    prob_le_of_not_imp bad (fun _ h => h.2) fun h =>
+      (prEvent_mono _ _ _ fun _ h => h.1).trans (readPortsDraw_bound H hasStore x (bitsOf d) d h)
 
 /-- **The joint draw is certified** with error `(a + [store]) / |F|`: true input claims give the
 claims after the draws at every draw, and false ones pass with probability at most that. -/
@@ -809,5 +800,51 @@ theorem memoryReadPortsStage_errBound_noStore :
   simp only [Bool.toNat_false, Nat.cast_zero, add_zero]
 
 end NoPorts
+
+/-! ## `memory.read` with indexed hooks -/
+
+section Indexed
+
+variable {mem : MemoryView} {O : OracleBundle} {PortIn : Type}
+  (H : IndexedPortHooks PortIn O mem.logKRam mem.logT) (hasStore : Bool)
+  (bitsOf : O.Data → mem.BitTable)
+
+/-- **The members of the indexed batch satisfy `MemberFacts`**: at each input they are the
+members of `readPortsBatch` at that input's hooks (`readPortsBatch_memberFacts`). -/
+theorem readPortsIndexedBatch_memberFacts :
+    (readPortsIndexedBatch H hasStore bitsOf).MemberFacts where
+  degree_le x := (readPortsBatch_memberFacts (H.atInput x.claims) hasStore bitsOf).degree_le
+    (readPortsDrawnInput H hasStore x)
+  claim_of_pre x := (readPortsBatch_memberFacts (H.atInput x.claims) hasStore bitsOf).claim_of_pre
+    (readPortsDrawnInput H hasStore x)
+  pre_of_claim x := (readPortsBatch_memberFacts (H.atInput x.claims) hasStore bitsOf).pre_of_claim
+    (readPortsDrawnInput H hasStore x)
+  honest_term x := (readPortsBatch_memberFacts (H.atInput x.claims) hasStore bitsOf).honest_term
+    (readPortsDrawnInput H hasStore x)
+  honest_post x := (readPortsBatch_memberFacts (H.atInput x.claims) hasStore bitsOf).honest_post
+    (readPortsDrawnInput H hasStore x)
+  term_of_post x := (readPortsBatch_memberFacts (H.atInput x.claims) hasStore bitsOf).term_of_post
+    (readPortsDrawnInput H hasStore x)
+  residual_of_post x :=
+    (readPortsBatch_memberFacts (H.atInput x.claims) hasStore bitsOf).residual_of_post
+      (readPortsDrawnInput H hasStore x)
+
+/-- **The joint draw with indexed hooks is certified** with error `(a + [store]) / |F|`: at each
+input it is the joint draw of `memory.read` with ports at that input's hooks. -/
+theorem readPortsIndexedDraw_cert : (readPortsIndexedDraw H hasStore bitsOf).Cert :=
+  drawStage_cert (fun x d drawn ⟨h, inv⟩ => ⟨readPortsDraw_complete (H.atInput x) hasStore
+      x.toReadPortsInput (bitsOf d) d drawn h, inv⟩) fun x d bad =>
+    prob_le_of_not_imp bad (fun _ h => h.2) fun h => (prEvent_mono _ _ _ fun _ h => h.1).trans
+      (readPortsDraw_bound (H.atInput x) hasStore x.toReadPortsInput (bitsOf d) d h)
+
+/-- **`memory.read` with indexed hooks is certified**, with the error of `memory.read` with
+ports (`memoryReadPortsIndexedStage_errBound`). -/
+theorem memoryReadPortsIndexedStage_cert : (memoryReadPortsIndexedStage H hasStore bitsOf).Cert :=
+  Stage.Cert.seq (input := id) (readPortsIndexedDraw_cert H hasStore bitsOf)
+    ((readPortsIndexedBatch H hasStore bitsOf).stageWithSide_cert
+      (readPortsIndexedBatch_memberFacts H hasStore bitsOf) _) fun y d =>
+    and_congr Iff.rfl (ramMirrorPoly_eq_zero_iff mem y.claims.base.r₃ (bitsOf d)).symm
+
+end Indexed
 
 end BinaryJoltQed.Piop.Stages

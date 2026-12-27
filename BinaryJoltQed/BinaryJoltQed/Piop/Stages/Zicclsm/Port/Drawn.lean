@@ -25,6 +25,7 @@ evaluated at the draw (`zicclsmDrawnEndpointsHold_iff`).
 ## Main definitions
 
 * `zicclsmPortDrawnTables`: the endpoint tables as polynomials in the port draw.
+* `zicclsmPortConstTables`: the endpoint tables with weights that do not read the draw.
 * `zicclsmDrawnEndpointClaims`: the endpoint claims as tensor claims with the drawn weights.
 
 ## Main statements
@@ -73,14 +74,30 @@ variable (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.
   Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) →
   Fin (256 * 2 ^ view.logCommittedSheets) → F128)
 
+/-- Weights that do not read the draw: the constants `cellsOf`. -/
+abbrev zicclsmConstWeights : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s →
+    Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) →
+    Fin (256 * 2 ^ view.logCommittedSheets) → MvPolynomial (DrawIndex occ counts) F128 :=
+  fun q s f i k j z => C (cellsOf q s f i k j z)
+
+theorem zicclsmConstWeights_le (q : ZicclsmPortPoints admitted) (s : OccupiedSlot occ)
+    (f : G.Field s) (i : Fin (2 ^ 1)) (k : Fin (2 ^ occ.dim s.1)) (j : Fin (2 ^ admitted.logT))
+    (z : Fin (256 * 2 ^ view.logCommittedSheets)) :
+    (zicclsmConstWeights view G cellsOf q s f i k j z).totalDegree ≤ (G.drawn s f).toNat :=
+  (totalDegree_C _).le.trans (Nat.zero_le _)
+
+/-- **The endpoint tables with weights that do not read the draw** and zero constants. -/
+abbrev zicclsmPortConstTables : G.DrawnTables O (ZicclsmPortPoints admitted) :=
+  zicclsmPortDrawnTables view G (zicclsmConstWeights view G cellsOf) (fun _ _ _ => 0)
+    (zicclsmConstWeights_le view G cellsOf) (fun _ _ _ => totalDegree_zero.le.trans (Nat.zero_le _))
+
 /-- **Tables that do not read the draw**: weights that are constants in the draw and zero
 constants give the tables `zicclsmPortTable` of `DrawnTables.ofTable`. -/
 theorem zicclsmPortDrawnTables_C :
-    zicclsmPortDrawnTables view G (fun q s f i k j z => C (cellsOf q s f i k j z))
-        (fun _ _ _ => 0) (fun _ _ _ _ _ _ _ => (totalDegree_C _).le.trans (Nat.zero_le _))
-        (fun _ _ _ => totalDegree_zero.le.trans (Nat.zero_le _)) =
+    zicclsmPortConstTables view G cellsOf =
       Geometry.DrawnTables.ofTable G (zicclsmPortTable view G cellsOf) := by
-  unfold zicclsmPortDrawnTables Geometry.DrawnTables.ofTable zicclsmPortTable
+  unfold zicclsmPortConstTables zicclsmPortDrawnTables zicclsmConstWeights
+    Geometry.DrawnTables.ofTable zicclsmPortTable
   congr
   funext q s f d i k
   simp only [map_sum, map_mul]

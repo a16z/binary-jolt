@@ -14,7 +14,7 @@ gather member and one straddle member per declared family $P$ (loads first). The
    point $u_P$ of $m_P$ coordinates (`PhaseSite::Link`, `linkDrawStage`);
 2. reads the link claim $z_P$ of each family (`linkSendStage`);
 3. runs the native batch hosted with the gather and straddle members over the $t = \log T$ cycle
-   rounds (`hostExtend`), the hosted members of degree two;
+   rounds (`hostExtendOn`), the hosted members of degree two;
 4. draws one coefficient $\beta_P$ per family, which scales the trace weight $W^{tr}_P(r_3)$
    into the record weight claim that `memory.bytecode` reduces (`straddleBindDrawStage`).
 
@@ -25,7 +25,12 @@ $j$'s access and $A(j)$ its lifted RAM address at the bit point $x_{0:6}$ of `ro
 record side, $z_P = \sum_{g < L} \mathrm{eq}(u_P, g)(\alpha_K c_g + \alpha_A a_g)$, passes on to
 `memory.bytecode`, whose port members reduce it. The gather member reduces the pending cycle
 claim of `router.slots`, $\sum_P \sum_j W^{tr}_P(j)\,V_P(j)$, with $W^{tr}_P$ the cycle push of
-the value-check weights of $P$ and $V_P$ the trace word that the value check gathers.
+the value-check weights of $P$ and $V_P$ the trace word that the value check gathers. Its terminal
+is $\sum_P w_P\,V_P(r_3)$, where $w_P$ is the sent weight and $V_P(r_3)$ is computed from the
+values that the native routers send (`word`), as Rust's `cycle_pairs` pairs each pushed weight
+with $\alpha$ times the source that `SourceId::native_value` reads from `RouterCycleValues`
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`). That these native values give
+the true $V_P(r_3)$ is the premise `StraddleCycleTables.ReadsNative`.
 
 The native batch and its side families are parameters here (`N`, `S`): under mask 2 they are the
 five routers with the record counts in the Variant sources and, with the load family only, the
@@ -41,7 +46,10 @@ families. The trace and record tables of the straddle members are the fields of
 * `linkDrawStage`, `linkSendStage`: the link draw and the link claims.
 * `StraddleCycleTables.gather`: the gather terms, one per family, as a `CycleGather`
   (`Configured/Cycle/Gather.lean`), whose member the M terms share under mask 3.
-* `straddleCycleGroup`: the gather member and the straddle members, as a hosted group.
+* `StraddleLinkSent.withNative`, `straddleLinkInput`: the link state read at the native input.
+* `StraddleCycleTables.ReadsNative`: the native values give the true gathered words.
+* `straddleCycleGroup`: the gather member and the straddle members, as a hosted group that reads
+  the native routers' sent values.
 * `straddleCyclesStage`: the native batch hosted with the group, with the record claims beside.
 * `straddleBindDrawStage`: the draw of $\beta_P$.
 * `routerCyclesZicclsmStage`: the four in sequence.
@@ -49,17 +57,6 @@ families. The trace and record tables of the straddle members are the fields of
 `Zicclsm/CyclesCert.lean` certifies the stage and computes its error.
 
 ## Scope
-
-The hosted group sends its own gathered word per family (`StraddleCells.gatherWord`), since a
-hosted member's term reads only the group's sent values (`hostExtend`). Rust sends no such word:
-it derives each source from the native router's cycle values, the planned column reads and the
-bit point, and pairs the pushed weight with `α` times that source
-(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 165-173). For the
-load family the source is `RdOut`, which Rust computes as `RdPre` plus the `Inc` read. The model's
-word is therefore an independent verifier message: the honest prover sends `α` times the source
-that Rust computes, but nothing here forces a dishonest prover's word to equal the native router's
-values and reads. Making the hosted terminal read the native outputs directly, or checking the
-duplicated value and proving that the two transcripts agree, is open.
 
 The key link is stated for a family whose record table fits: every live pointer names a cycle
 of the trace and the live count is at most $2^{m_P}$ (`StraddleCycleTables.LinkValid`). The
@@ -259,17 +256,18 @@ abbrev point (s : OccupiedSlot occ) : Fin (s.recordDim) → F128 :=
 
 end StraddleLinkSent
 
-/-- **The gather terms**: one per declared family, with weight $W^{tr}_P$ and word $V_P$; the
-terminal reads $V_P(r_3)$ from the sent copy of the word (`StraddleCells.gatherWord`). -/
+/-- **The gather terms**: one per declared family, with weight $W^{tr}_P$ and word $V_P$. The
+terminal reads $V_P(r_3)$ from the native values (`Native`, one word per family), which the
+hosted group computes from the native routers' sent values; the group sends no word of its own. -/
 def StraddleCycleTables.gather : CycleGather O (StraddleLinkSent NIn occ) t where
   Term := OccupiedSlot occ
-  Native := Unit
-  Words := OccupiedSlot occ → F128
+  Native := OccupiedSlot occ → F128
+  Words := Unit
   weight y d s := D.gatherWeight s y.native d
   word y d s := D.gatherWord s y.native d
-  wordAt _ _ v s := v s
-  honestNative _ _ _ := ()
-  honestWords y r d s := mleAt r (cycleTable t (D.gatherWord s y.native d))
+  wordAt _ u _ s := u s
+  honestNative y r d s := mleAt r (cycleTable t (D.gatherWord s y.native d))
+  honestWords _ _ _ := ()
   wordAt_honest _ _ _ _ := rfl
 
 /-- **The link claims are true**: $z_P$ is the trace side of the key link, as the sum over the
@@ -301,7 +299,8 @@ def linkSendStage :
 
 variable (occ) in
 /-- **The cells the hosted members send**: the shared kind code and address at $r_3$, and for
-each family its record weight, its trace weight and its gathered word at $r_3$.
+each family its record weight and its trace weight at $r_3$. The gathered word is not sent: the
+gather terminal computes it from the native routers' values.
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues`
 (lines 115-127) -/
 @[ext]
@@ -314,8 +313,6 @@ structure StraddleCells where
   linkWeight : OccupiedSlot occ → F128
   /-- $W^{tr}_P(r_3)$, the trace weight of the value check. -/
   gatherWeight : OccupiedSlot occ → F128
-  /-- $V_P(r_3)$, the gathered trace word. -/
-  gatherWord : OccupiedSlot occ → F128
 
 variable (NIn occ t) in
 /-- The output of the hosted members: the state of the link phase, the cycle point and the
@@ -335,17 +332,51 @@ def StraddleCycleTables.honestCells (y : StraddleLinkSent NIn occ) (r : Fin t �
   address := mleAt r (cycleTable t (D.address y.native d))
   linkWeight s := mleAt r (D.linkWeight s d (y.point s))
   gatherWeight s := mleAt r (cycleTable t (D.gatherWeight s y.native d))
-  gatherWord s := mleAt r (cycleTable t (D.gatherWord s y.native d))
+
+/-- **The link state at the native input `n`**: the state `y` with its native input replaced. -/
+def StraddleLinkSent.withNative (y : StraddleLinkSent NIn occ) (n : NIn) :
+    StraddleLinkSent NIn occ :=
+  ⟨⟨⟨n, y.claims.claims.pending⟩, y.claims.value⟩, y.value⟩
+
+/-- **The link state that the hosted group reads** from the pair of the native input and the link
+state: the link state at the native input. In the stage the native input is the state's own
+(`straddleCyclesStage` is entered at `(y.native, y)`), so this is the state itself. -/
+abbrev straddleLinkInput (x : NIn × StraddleLinkSent NIn occ) : StraddleLinkSent NIn occ :=
+  x.2.withNative x.1
+
+variable (word : NIn → N.SentOut → OccupiedSlot occ → F128)
+
+/-- **The native values give the true gathered words**: at the native routers' honest values, and
+at sent values whose native output claims are true, `word` gives for each family the true word
+$V_P(r_3)$ at the gather's point. The points are those of the merged batch point `r`: the native
+routers' points from its last `n` coordinates, the gather's point its last `t`. This is the
+`CycleGather.ReadsNative` of the straddle gather, with the native values read through the native
+input as well, since the word $V_P = \alpha S_P$ carries the gathers' coefficient $\alpha$. -/
+structure StraddleCycleTables.ReadsNative : Prop where
+  /-- The native routers' honest values give the true words. -/
+  honest : ∀ (x : NIn) d (r : Fin (max N.rounds t) → F128), N.Pre x d →
+    word x (N.honestSent x (N.points x ((MemberWindow.last _ (le_max_left _ t)).point r)) d) =
+      fun s => mleAt ((MemberWindow.last _ (le_max_right N.rounds _)).point r)
+        (cycleTable t (D.gatherWord s x d))
+  /-- True native output claims give the true words. -/
+  post : ∀ (x : NIn) d (r : Fin (max N.rounds t) → F128) β s₀ residual,
+    N.Post (N.makeOutput x (N.points x ((MemberWindow.last _ (le_max_left _ t)).point r)) β
+      s₀ residual) d →
+    word x s₀ = fun s => mleAt ((MemberWindow.last _ (le_max_right N.rounds _)).point r)
+      (cycleTable t (D.gatherWord s x d))
 
 /-- **The gather member and the straddle members** as a hosted group over the $t$ cycle rounds,
-all of degree two, none deferred. Member `none` is the gather, with claim the pending cycle
-claim and term $\sum_P W^{tr}_P(r_3) V_P(r_3)$; member `some P` is the straddle member of
-family $P$, with claim $z_P$ and term $W_P(r_3)(\alpha_K C(r_3) + \alpha_A A(r_3))$.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::pairs` (lines 268-305) and
+all of degree two, none deferred, reading the link state at the native input
+(`straddleLinkInput`). Member `none` is the gather, with claim the pending cycle claim and term
+$\sum_P w_P\,V_P(r_3)$, where $w_P$ is the sent trace weight and $V_P(r_3)$ is `word` of the
+native routers' sent values; member `some P` is the straddle member of family $P$, with claim
+$z_P$ and term $W_P(r_3)(\alpha_K C(r_3) + \alpha_A A(r_3))$ from the sent cells.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::pairs` (lines 268-305),
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177` and
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`
 (lines 142-173) -/
 def straddleCycleGroup :
-    HostedGroup O (StraddleLinkSent NIn occ) (StraddleCyclesOut NIn occ t) where
+    HostedGroupOn N (StraddleLinkSent NIn occ) (StraddleCyclesOut NIn occ t) where
   Member := Option (OccupiedSlot occ)
   rounds := t
   window _ := .full
@@ -353,31 +384,32 @@ def straddleCycleGroup :
   degree_pos _ := by omega
   deferred := none
   SentOut := StraddleCells occ
-  claim y
-    | none => y.claims.claims.pending
-    | some s => y.value s
-  term y _ c
-    | none => D.gather.term y () c.gatherWeight c.gatherWord
-    | some s => c.linkWeight s * (y.coeffs s).combine c.code c.address
-  makeOutput y r _ c _ := ⟨y, r, c⟩
-  summand y d
-    | none => D.gather.summand y d
-    | some s => onePartProd [D.linkWeight s d (y.point s), D.keyTable y.native d (y.coeffs s)]
-  honestSent y r d := D.honestCells y r d
-  Pre y d := D.GatherHolds y.native d y.claims.claims.pending ∧ D.LinkSumHolds y d
+  claim x
+    | none => x.2.claims.claims.pending
+    | some s => x.2.value s
+  term x _ s₀ c
+    | none => D.gather.term (straddleLinkInput x) (word x.1 s₀) c.gatherWeight ()
+    | some s => c.linkWeight s * (x.2.coeffs s).combine c.code c.address
+  makeOutput x r _ c _ := ⟨straddleLinkInput x, r, c⟩
+  summand x d
+    | none => D.gather.summand (straddleLinkInput x) d
+    | some s => onePartProd [D.linkWeight s d (x.2.point s), D.keyTable x.1 d (x.2.coeffs s)]
+  honestSent x r d := D.honestCells (straddleLinkInput x) r d
+  Pre x d := D.GatherHolds x.1 d x.2.claims.claims.pending ∧ D.LinkSumHolds (straddleLinkInput x) d
   Post o d := o.cells = D.honestCells o.state o.r₃ d
 
 /-- **The native routers hosted with the straddle group**, with the native side families moved
-to the native rounds and the record claims beside: the batch passes the link state on. -/
+to the native rounds and the record claims beside: the batch passes the link state at the native
+input on. -/
 def straddleCyclesStage :
     Stage O (NIn × StraddleLinkSent NIn occ) (NOut × StraddleCyclesOut NIn occ t) :=
-  ((hostExtend N (straddleCycleGroup D)).stageWithSide (hostExtendSide S)).besideKept
-    Prod.snd (fun o => o.2.state) D.RecordsHold
+  ((hostExtendOn N (straddleCycleGroup N D word)).stageWithSide (hostExtendOnSide S)).besideKept
+    straddleLinkInput (fun o => o.2.state) D.RecordsHold
 
 /-! ## The bind and the stage -/
 
 /-- **The claims after the bind**: the native output claims and side claims, the record claims,
-the code, address and gathered words at $r_3$, and for each family the bound weight
+the code and address at $r_3$, and for each family the bound weight
 $W_P(r_3) + \beta_P W^{tr}_P(r_3)$ of `memory.bytecode`. -/
 def StraddleCycleTables.BoundHolds
     (w : WithValue (NOut × StraddleCyclesOut NIn occ t) (StraddleBindDraws occ))
@@ -386,8 +418,7 @@ def StraddleCycleTables.BoundHolds
   let r := o.r₃
   ((N.Post w.claims.1 d ∧ S.post w.claims.1 d) ∧ D.RecordsHold o.state d) ∧
     (o.cells.code = mleAt r (cycleTable t (D.code d)) ∧
-      o.cells.address = mleAt r (cycleTable t (D.address o.state.native d)) ∧
-      ∀ s, o.cells.gatherWord s = mleAt r (cycleTable t (D.gatherWord s o.state.native d))) ∧
+      o.cells.address = mleAt r (cycleTable t (D.address o.state.native d))) ∧
     ∀ s, o.cells.linkWeight s + w.value s * o.cells.gatherWeight s =
       mleAt r fun j => D.linkWeight s d (o.state.point s) j +
         w.value s * cycleTable t (D.gatherWeight s o.state.native d) j
@@ -400,7 +431,7 @@ probability at most $1/|F|$.
 def straddleBindDrawStage :
     Stage O (NOut × StraddleCyclesOut NIn occ t)
       (WithValue (NOut × StraddleCyclesOut NIn occ t) (StraddleBindDraws occ)) :=
-  drawStage (StraddleBindDraws occ) (straddleCyclesStage N S D).Post (D.BoundHolds N S)
+  drawStage (StraddleBindDraws occ) (straddleCyclesStage N S D word).Post (D.BoundHolds N S)
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **`router.cycles` for `RV64I_Zicclsm` with a declared straddle family**:
@@ -410,13 +441,14 @@ def straddleBindDrawStage :
 3. the native batch hosted with the gather and straddle members (`straddleCyclesStage`);
 4. the bind draw of $\beta_P$ (`straddleBindDrawStage`).
 
-With no declared family the stage is the native batch with its side families,
-`N.stageWithSide S`, as in RV64I. -/
+The front chain runs this stage only with a declared family; with none it runs the native batch
+with its side families instead (`zicclsmCyclesCarry`). Its checks are those of the hosted batch
+(`eval_routerCyclesZicclsm`). -/
 def routerCyclesZicclsmStage :
     Stage O (ZicclsmCycleInput NIn)
       (WithValue (NOut × StraddleCyclesOut NIn occ t) (StraddleBindDraws occ)) :=
   (linkDrawStage N S D).seq ((linkSendStage N S D).seq
-    ((straddleCyclesStage N S D).seq (straddleBindDrawStage N S D) id)
+    ((straddleCyclesStage N S D word).seq (straddleBindDrawStage N S D word) id)
     fun y => (y.claims.claims.native, y)) id
 
 end BinaryJoltQed.Piop.Stages

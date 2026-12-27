@@ -23,17 +23,19 @@ express, so a certificate built on that stage does not cover the corresponding R
   (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit`, lines 54-76), added
   to the sent value in the terminal
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`). The model
-  takes the constants (`Geometry.DrawnTables.const`), and `zicclsmPortDrawnTables` builds them
-  from public constants per field, but the mask-2 stage still passes zero constants
-  (`Geometry.DrawnTables.ofTable`).
+  takes the constants (`Geometry.DrawnTables.const`), the mask-2 stage and the tail take any
+  drawn tables, and `zicclsmPortDrawnTables` builds them from constants per field. The chunk
+  model of the tail still passes zero constants (`zicclsmPortConstTables`).
 * *Draw-dependent padding.* Rust builds each pointer's unused-pointer read with the padding
   coefficients drawn in the same port draw (`pointer.rs:511-515`). The model's tables and
   constants may be affine in the draw (`Geometry.drawn`), the endpoint output carries the draw
   and the gap is `MemberProducts.gapDrawn`. `zicclsmPortDrawnTables` builds the endpoint tables
   with weights that are polynomials in the draw, and its endpoint claims are tensor claims with
-  the weights evaluated at the draw (`zicclsmDrawnEndpointsHold_iff`). The mask-2 stage still
-  passes tables that do not depend on the draw, so its `OneHot` and `PortOneHot` claims leave out
-  the $\beta''$ terms; this changes those claims, not only their representation.
+  the weights evaluated at the draw (`zicclsmDrawnEndpointsHold_iff`). The mask-2 stage's port
+  claims (`PortGapsVanish`) and the tail's route claims are the polynomial gaps of these tables,
+  so the claims of `OneHot` and `PortOneHot` include the $\beta''$ terms of $G$. The chunk model
+  of the tail still uses weights that do not read the draw (`zicclsmPortConstTables`): the
+  padding weights of Rust's chunks are not yet built.
 
 A lane-scoped field, such as the store increment, is one lane-weighted endpoint field read at
 the family's lane coordinate, as Rust sends it (`zicclsmEndpointClaims`;
@@ -65,10 +67,10 @@ for tables constant in the draw (`MemberProducts.gapDrawn_C`).
 `Geometry.model` reads the tables at the drawn parameters: `StraddlePortModel.table` takes the
 draw, `Endpoints` carries it so that `honestSent` and `EndpointsHold` evaluate the tables there,
 and the gap is `gapDrawn` of the affine tables, within the budget `Geometry.budget`. What is left
-is the concrete tables: the mask-2 stage still passes tables constant in the draw with zero
-constants, so its gaps of `OneHot` and `PortOneHot` omit the $\beta''$ terms; the table of $G$
-linear in $\beta''$ and the digit-zero constants come next, and then the bits reduction opens a
-claim on $G$ whose functional depends on $\beta''$.
+is the concrete tables: the mask-2 stage and the tail take drawn tables, but the chunk model
+passes weights constant in the draw with zero constants; the table of $G$ linear in $\beta''$
+and the digit-zero constants come next, and then the bits reduction opens a claim on $G$ whose
+functional depends on $\beta''$.
 
 ## Main definitions
 
@@ -401,6 +403,19 @@ theorem DrawnTables.totalDegree_affine_le (T : G.DrawnTables O K) (k : K) (s : O
     (f : G.Field s) (d : O.Data) (i : Fin (2 ^ 1)) (j : Fin (2 ^ occ.dim s.1)) :
     (T.affine k s f d i j).totalDegree ≤ (G.drawn s f).toNat :=
   (totalDegree_add _ _).trans (max_le (T.lin_le k s f d i j) (T.const_le k s f))
+
+variable (G) in
+/-- **Tables that do not read the draw give the plain gap**: for `DrawnTables.ofTable`, a
+member's gap in the draw is `MemberProducts.gap` of the tables. -/
+theorem gapDrawn_ofTable
+    (table : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ 1) →
+      Fin (2 ^ occ.dim s.1) → F128) (k : K) (m : Member occ)
+    (p : Publics (occ.dim m.1.1) (counts.cycle m.1.1) (counts.base m.1.1)) (d : O.Data) :
+    (G.products m).gapDrawn p ((DrawnTables.ofTable G table).affine k m.slot · d)
+        (tauIdx m.slot) = (G.products m).gap p (table k m.slot · d) (tauIdx m.slot) := by
+  change (G.products m).gapDrawn _ (fun f i j => C (table k m.slot f d i j) + 0) _ = _
+  simp only [add_zero]
+  exact MemberProducts.gapDrawn_C _ _ _ _
 
 variable {In : Type}
 

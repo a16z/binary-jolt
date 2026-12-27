@@ -23,17 +23,18 @@ lines 111-117).
 ## Scope
 
 The port model used here is the one of `Ports/Relations.lean`, with the differences from Rust
-listed in its scope: the endpoint tables are homogeneous reads of the cells, without the affine
-digit-zero constants or the padding read that takes the port draw
-(`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54-76` and `:511-515`), and the store
-increment is one field per lane read at the record point, where Rust opens one lane-weighted value
-at the sampled lane point
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:247-256`). The endpoint
-claims `zicclsmEndpointClaims` therefore do not cover those Rust openings. The drawn tables of
-`Zicclsm/Port/Drawn.lean` express the constants and the padding read, but the mask-2 stage does
-not use them yet. The router claims are
-carried across port points by the assumption `ZicclsmRouterReadsNoPoints`, which Rust's members
-do not satisfy as stated (see its docstring).
+listed in its scope. The route claims are stated over endpoint tables whose weights and constants
+are polynomials in the port draw (`Geometry.DrawnTables`), and the gaps are polynomials in the
+draw (`MemberProducts.gapDrawn`), so the claims of `OneHot` and `PortOneHot` include the padding
+coefficients $\beta''$ of the unused-pointer reads $G$
+(`crates/binary-jolt-verifier/src/stages/link/pointer.rs:124-159`). The tail certificates use the
+drawn tables of `Zicclsm/Port/Drawn.lean`; the equality-kernel tables of the chunk model enter
+with weights that do not read the draw (`zicclsmPortConstTables`), so the padding weights of
+Rust's chunks are not yet built. The store increment is one field per lane read at the record
+point, where Rust opens one lane-weighted value at the sampled lane point
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:247-256`). The router
+claims are carried across port points by the assumption `ZicclsmRouterReadsNoPoints`, which
+Rust's members do not satisfy as stated (see its docstring).
 
 ## Main definitions
 
@@ -79,39 +80,44 @@ section Same
 variable {P D Field : Type} {n : ℕ} {ℓ : Bool}
 
 /-- **A term reads the same at two public data** `p` and `p'`: its coefficient and its columns
-are the same at both. -/
+are the same at both, for every table whose entries are polynomials in the draw. -/
 def ProductTerm.SameAt (t : ProductTerm P D Field n ℓ) (p p' : P) : Prop :=
-  t.coef p = t.coef p' ∧ ∀ tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128,
-    t.factors.map (Column.poly p tab) = t.factors.map (Column.poly p' tab)
+  t.coef p = t.coef p' ∧ ∀ (x : Fin (n + ℓ.toNat) → F128)
+    (tabP : Field → Fin (2 ^ 1) → Fin (2 ^ n) → MvPolynomial D F128),
+    t.factors.map (Column.drawPoly p tabP x) = t.factors.map (Column.drawPoly p' tabP x)
 
-theorem ProductTerm.SameAt.sumPoly_eq {t : ProductTerm P D Field n ℓ} {p p' : P}
-    (h : t.SameAt p p') (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) (τ : Fin n → D) :
-    t.sumPoly p tab τ = t.sumPoly p' tab τ := by
-  unfold ProductTerm.sumPoly
-  rw [h.1, h.2 tab]
+theorem ProductTerm.SameAt.sumPolyDrawn_eq {t : ProductTerm P D Field n ℓ} {p p' : P}
+    (h : t.SameAt p p') (tabP : Field → Fin (2 ^ 1) → Fin (2 ^ n) → MvPolynomial D F128)
+    (τ : Fin n → D) : t.sumPolyDrawn p tabP τ = t.sumPolyDrawn p' tabP τ := by
+  unfold ProductTerm.sumPolyDrawn
+  rw [h.1]
+  exact congrArg (_ * ·) (Finset.sum_congr rfl fun y _ => by rw [h.2])
 
 /-- Two public data with the same target and terms give the same gap. -/
+theorem MemberProducts.gapDrawn_eq_of_sameAt {M : MemberProducts P D Field n ℓ} {p p' : P}
+    (target : M.target p = M.target p') (h : ∀ t ∈ M.terms, t.SameAt p p')
+    (tabP : Field → Fin (2 ^ 1) → Fin (2 ^ n) → MvPolynomial D F128) (τ : Fin n → D) :
+    M.gapDrawn p tabP τ = M.gapDrawn p' tabP τ := by
+  unfold MemberProducts.gapDrawn
+  rw [target, List.map_congr_left fun t ht => (h t ht).sumPolyDrawn_eq tabP τ]
+
+/-- Two public data with the same target and terms give the same gap, for tables that do not
+read the draw. -/
 theorem MemberProducts.gap_eq_of_sameAt {M : MemberProducts P D Field n ℓ} {p p' : P}
     (target : M.target p = M.target p') (h : ∀ t ∈ M.terms, t.SameAt p p')
     (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) (τ : Fin n → D) :
     M.gap p tab τ = M.gap p' tab τ := by
-  unfold MemberProducts.gap
-  rw [target, List.map_congr_left fun t ht => (h t ht).sumPoly_eq tab τ]
+  rw [← M.gapDrawn_C, ← M.gapDrawn_C]
+  exact M.gapDrawn_eq_of_sameAt target h _ τ
 
 /-- Two public data with the same terms and both gaps zero have the same target. -/
-theorem MemberProducts.target_eq_of_gap {M : MemberProducts P D Field n ℓ} {p p' : P}
-    (h : ∀ t ∈ M.terms, t.SameAt p p') {tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128}
-    {τ : Fin n → D}
-    (g : M.gap p tab τ = 0) (g' : M.gap p' tab τ = 0) : M.target p = M.target p' := by
-  unfold MemberProducts.gap at g g'
-  rw [List.map_congr_left fun t ht => (h t ht).sumPoly_eq tab τ] at g
+theorem MemberProducts.target_eq_of_gapDrawn {M : MemberProducts P D Field n ℓ} {p p' : P}
+    (h : ∀ t ∈ M.terms, t.SameAt p p')
+    {tabP : Field → Fin (2 ^ 1) → Fin (2 ^ n) → MvPolynomial D F128} {τ : Fin n → D}
+    (g : M.gapDrawn p tabP τ = 0) (g' : M.gapDrawn p' tabP τ = 0) : M.target p = M.target p' := by
+  unfold MemberProducts.gapDrawn at g g'
+  rw [List.map_congr_left fun t ht => (h t ht).sumPolyDrawn_eq tabP τ] at g
   exact (sub_eq_zero.mp g).trans (sub_eq_zero.mp g').symm
-
-theorem map_poly_reads {k : ℕ} (f : Fin k → Field) (p p' : P)
-    (tab : Field → Fin (2 ^ 1) → Fin (2 ^ n) → F128) :
-    (reads (P := P) (n := n) (ℓ := ℓ) f).map (Column.poly p tab) =
-      (reads f).map (Column.poly p' tab) := by
-  simp only [reads, List.map_map, Function.comp_def, Column.poly]
 
 end Same
 
@@ -125,12 +131,12 @@ abbrev Publics.withPorts (q : Publics n cyc base) (fold access written guarded :
 
 /-- Closes the column goal of `SameAt` for a term whose columns read no port value. -/
 local macro "same_cols" : tactic => `(tactic| simp only [constTerm, drawTerm, reads,
-  List.map_append, List.map_cons, List.map_nil, List.map_map, Function.comp_def, Column.poly,
+  List.map_append, List.map_cons, List.map_nil, List.map_map, Function.comp_def, Column.drawPoly,
   Publics.withPorts])
 
 /-- Closes `SameAt` for a term whose coefficient and columns read no port value. -/
 local macro "same_at" : tactic => `(tactic| exact ⟨by simp only [constTerm, drawTerm,
-  Publics.withPorts], fun _ => by same_cols⟩)
+  Publics.withPorts], fun _ _ => by same_cols⟩)
 
 variable {occ : ZicclsmOccupancy} {counts : DrawCounts} {Field : Type}
 
@@ -156,7 +162,7 @@ theorem relation_sameAt (s : OccupiedSlot occ)
     rcases ht with ⟨_, -, rfl⟩ | rfl | rfl | rfl <;> same_at
   · simp only [relation, List.mem_map] at ht
     obtain ⟨_, -, rfl⟩ := ht
-    refine ⟨?_, fun _ => ?_⟩
+    refine ⟨?_, fun _ _ => ?_⟩
     · show C q.fold = C φ
       rw [hfold rfl]
     · same_cols
@@ -180,15 +186,16 @@ the same with the four values replaced. -/
 theorem gap_withPorts_of_router (G : Geometry occ counts) (m : Member occ)
     (hA : m.1.2 ≠ .portAccess) (hW : m.1.2 ≠ .portWrite)
     (q : Publics (occ.dim m.1.1) (counts.cycle m.1.1) (counts.base m.1.1)) (φ a w g : F128)
-    (tab : G.Field m.slot → Fin (2 ^ 1) → Fin (2 ^ occ.dim m.1.1) → F128) :
-    (G.products m).gap (q.withPorts φ a w g) tab (tauIdx m.slot) =
-      (G.products m).gap q tab (tauIdx m.slot) := by
+    (tabP : G.Field m.slot → Fin (2 ^ 1) → Fin (2 ^ occ.dim m.1.1) →
+      MvPolynomial (DrawIndex occ counts) F128) :
+    (G.products m).gapDrawn (q.withPorts φ a w g) tabP (tauIdx m.slot) =
+      (G.products m).gapDrawn q tabP (tauIdx m.slot) := by
   have target : (G.products m).target q = (G.products m).target (q.withPorts φ a w g) := by
     unfold Geometry.products
     obtain ⟨⟨_, r⟩, _⟩ := m
     cases r <;> first | exact absurd rfl hA | exact absurd rfl hW | simp only [relation]
-  exact (MemberProducts.gap_eq_of_sameAt target (relation_sameAt m.slot (G.shape m.slot) m.1.2
-    q φ a w g fun h => absurd h hA) tab _).symm
+  exact (MemberProducts.gapDrawn_eq_of_sameAt target (relation_sameAt m.slot (G.shape m.slot)
+    m.1.2 q φ a w g fun h => absurd h hA) tabP _).symm
 
 end StraddlePort
 
@@ -311,15 +318,16 @@ theorem zicclsmPortInputOf_values_iff (router : PortIn)
   exact ⟨fun h => ⟨⟨congrArg ZicclsmPortValues.access h, congrArg ZicclsmPortValues.guarded h⟩,
     congrArg ZicclsmPortValues.written h⟩, fun ⟨⟨a, g⟩, w⟩ => ZicclsmPortValues.ext a g w⟩
 
-variable (G : Geometry occ counts)
-  (table : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
-    Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
+variable (G : Geometry occ counts) (table : G.DrawnTables O (ZicclsmPortPoints admitted))
 
 /-- **The claims of the port members that read no port value**: the gap of every member other
-than `PortAccess` and `PortWrite` vanishes at the router data `p` and the port points `q`. -/
+than `PortAccess` and `PortWrite`, a polynomial in the port draw, is zero at the router data `p`
+and the port points `q`. The tables are affine in the draw, so the claims of `OneHot` and
+`PortOneHot` include the padding coefficients $\beta''$ of the unused-pointer reads $G$
+(`crates/binary-jolt-verifier/src/stages/link/pointer.rs:124-159`). -/
 def ZicclsmRouterPortClaims (p : PortIn) (q : ZicclsmPortPoints admitted) (d : O.Data) : Prop :=
   ∀ m : Member occ, m.1.2 ≠ .portAccess → m.1.2 ≠ .portWrite →
-    (G.products m).gap (pubOf p q m.slot) (fun f => table q m.slot f d) (tauIdx m.slot) = 0
+    (G.products m).gapDrawn (pubOf p q m.slot) (table.affine q m.slot · d) (tauIdx m.slot) = 0
 
 /-- **The members that read no port value read no port point**: their claims at one port point
 `q` hold at every other port point `q'`. This is a modelling assumption, not a fact about Rust,
@@ -340,10 +348,10 @@ def ZicclsmRouterReadsNoPoints : Prop :=
     ZicclsmRouterPortClaims pubOf G table p q d → ZicclsmRouterPortClaims pubOf G table p q' d
 
 /-- **The products of `PortAccess` and `PortWrite` sum to the true port values**: at every
-router data, point and committed data, the gaps of the two port relations, with public data and
-tables at the points, vanish at the true port values. It states that the column products of
-`PortAccess` are `γ_mem RA_P(a_ram, r₄)` and those of `PortWrite` are
-`WA_P(a_ram, p, r₅) + μ WA_P(a_ram, p, r₄)` for the read and write tables of `PortMemoryHooks`;
+router data, point and committed data, the gaps of the two port relations, polynomials in the
+port draw with public data and tables at the points, are zero at the true port values. It
+states that the column products of `PortAccess` are `γ_mem RA_P(a_ram, r₄)` and those of
+`PortWrite` are `WA_P(a_ram, p, r₅) + μ WA_P(a_ram, p, r₄)` for the read and write tables of `PortMemoryHooks`;
 `zicclsmPortSumsHold_of` proves it from the port tables on the cube.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:131-356`,
 `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingOutputClaims`
@@ -351,9 +359,9 @@ tables at the points, vanish at the true port values. It states that the column 
 def ZicclsmPortSumsHold : Prop :=
   ∀ (p : PortIn) (q : ZicclsmPortPoints admitted) (d : O.Data) (m : Member occ),
     m.1.2 = .portAccess ∨ m.1.2 = .portWrite →
-    (G.products m).gap
+    (G.products m).gapDrawn
       (zicclsmPortPublics plan pubOf ⟨p, q, zicclsmHonestPortValues H d occ.hasStore q⟩ m.slot)
-      (fun f => table q m.slot f d) (tauIdx m.slot) = 0
+      (table.affine q m.slot · d) (tauIdx m.slot) = 0
 
 /-! ## The port values from the port claims -/
 
@@ -439,15 +447,15 @@ since the family is protected, its `port_wa`. -/
 theorem zicclsmPortValues_of_gaps (sums : ZicclsmPortSumsHold plan pubOf G table)
     (protects : occ.hasStore = true → counts.protects = true)
     (x : ZicclsmPortInput PortIn admitted H occ.hasStore) (d : O.Data)
-    (h : ∀ m : Member occ, (G.products m).gap (zicclsmPortPublics plan pubOf x m.slot)
-      (fun f => table x.points m.slot f d) (tauIdx m.slot) = 0) :
+    (h : ∀ m : Member occ, (G.products m).gapDrawn (zicclsmPortPublics plan pubOf x m.slot)
+      (table.affine x.points m.slot · d) (tauIdx m.slot) = 0) :
     x.values = zicclsmHonestPortValues H d occ.hasStore x.points := by
   obtain ⟨r, q, v⟩ := x
   have target (m : Member occ) (hm : m.1.2 = .portAccess ∨ m.1.2 = .portWrite) :
       (G.products m).target (zicclsmPortPublics plan pubOf ⟨r, q, v⟩ m.slot) =
         (G.products m).target (zicclsmPortPublics plan pubOf
           ⟨r, q, zicclsmHonestPortValues H d occ.hasStore q⟩ m.slot) :=
-    MemberProducts.target_eq_of_gap (relation_sameAt m.slot (G.shape m.slot) m.1.2
+    MemberProducts.target_eq_of_gapDrawn (relation_sameAt m.slot (G.shape m.slot) m.1.2
       (zicclsmPortPublics plan pubOf ⟨r, q, v⟩ m.slot) q.γmem
       ((zicclsmHonestPortValues H d occ.hasStore q).access (plan.accessor m.slot))
       (if h : m.slot.1 = true then
@@ -490,8 +498,8 @@ in both directions: forward, the router members read no port value
 theorem zicclsmPortGaps_iff (sums : ZicclsmPortSumsHold plan pubOf G table)
     (protects : occ.hasStore = true → counts.protects = true)
     (x : ZicclsmPortInput PortIn admitted H occ.hasStore) (d : O.Data) :
-    (∀ m : Member occ, (G.products m).gap (zicclsmPortPublics plan pubOf x m.slot)
-        (fun f => table x.points m.slot f d) (tauIdx m.slot) = 0) ↔
+    (∀ m : Member occ, (G.products m).gapDrawn (zicclsmPortPublics plan pubOf x m.slot)
+        (table.affine x.points m.slot · d) (tauIdx m.slot) = 0) ↔
       ZicclsmRouterPortClaims pubOf G table x.router x.points d ∧
         x.values = zicclsmHonestPortValues H d occ.hasStore x.points := by
   refine ⟨fun h => ⟨fun m hA hW => (gap_withPorts_of_router G m hA hW
@@ -541,8 +549,8 @@ are true. -/
 theorem zicclsmPortClaims_iff (sums : ZicclsmPortSumsHold plan pubOf G table)
     (protects : occ.hasStore = true → counts.protects = true)
     (x : ZicclsmPortInput PortIn admitted H occ.hasStore) (d : O.Data) :
-    (occ.any = true → ∀ m : Member occ, (G.products m).gap
-        (zicclsmPortPublics plan pubOf x m.slot) (fun f => table x.points m.slot f d)
+    (occ.any = true → ∀ m : Member occ, (G.products m).gapDrawn
+        (zicclsmPortPublics plan pubOf x m.slot) (table.affine x.points m.slot · d)
         (tauIdx m.slot) = 0) ↔
       (occ.any = true → ZicclsmRouterPortClaims pubOf G table x.router x.points d) ∧
         x.values = zicclsmHonestPortValues H d occ.hasStore x.points := by
