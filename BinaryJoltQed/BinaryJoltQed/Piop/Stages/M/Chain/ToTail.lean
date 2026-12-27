@@ -366,7 +366,7 @@ def OthersGiveAdvice : Prop :=
 committed table holds exactly when the claim on the record bits holds, because its cell weight puts
 the weight of each record bit on the committed cell that stores that bit. This is unproved here;
 `front::advice_claims` builds these tensor claims from the integer placement
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-354`), and
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:348-350`), and
 `Composition.Configured.LivePlan.advice_projection` proves the same fact for the configured
 placement. -/
 def AdviceTensorsRead
