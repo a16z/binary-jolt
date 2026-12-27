@@ -3,7 +3,25 @@ import BinaryJoltQed.Piop.Stages.Rv64i.Cert
 /-!
 # The verifier's checks of the plain RV64I PIOP as formulas
 
-(draft)
+`eval_rv64i` states what the verifier of the block `rv64i` (`Rv64i/Cert.lean`) checks on a full
+transcript, given by the challenges, rounds and messages of every stage: line by line, what each
+stage draws, what it receives and what it checks, in the paper's notation, as ArkLib's
+`eval_spartan` does for Spartan. A reader can check the block against the paper from this one
+statement, without unfolding an input builder.
+
+## Main statements
+
+* `eval_rv64i`: the verifier's checks of the plain RV64I PIOP, stage by stage, as formulas.
+* `eval_run_of`, `eval_output_of`: one `run` line, and the last line, when the stage's checks and
+  output are already written out.
+* `eval_cycleReduction_plain`: the checks of `reduce.cycles` on the plain shape, where no member
+  defers.
+
+## Implementation notes
+
+The proof nests one `eval_run_of` step per `run` line, each fed with that stage's `eval_` lemma,
+so no rewrite walks the checks of the earlier stages. The input builders of the block are then
+unfolded by `dsimp`, and the remaining differences are definitional (`congr`).
 -/
 
 noncomputable section
@@ -23,16 +41,20 @@ section Lines
 
 variable {O : OracleBundle} {In Out B : Type} {q : OracleProtocolSpec}
 
-/-- **A `run` line whose stage evaluates to `(c, y, d)`**: the checks `c`, then those of the rest
-`k` at `y`. This is `eval_stage_bind` with the stage's checks and output already written out. -/
+/-- **A `run` line whose stage evaluates to `(c, y, d)`, followed by a rest that evaluates to
+`(c', z)` at `y`**: the checks `c ++ c'` and the rest's output and data. This is
+`eval_stage_bind` with both evaluations already written out, so that a block's checks are proved
+by nesting one step per `run` line. -/
 theorem eval_run_of {s : Stage O In Out} {k : Out → Choreo .oracle (.base O) O Unit Unit B q}
-    {x : In} {d : O.Data} {tr₁ : OracleTranscript s.spec} {c} {y : Out}
-    (h : (s.script x).eval d tr₁ = (c, y, d)) (tr : OracleTranscript q) :
+    {x : In} {d : O.Data} {tr₁ : OracleTranscript s.spec} {tr : OracleTranscript q} {c c'}
+    {y : Out} {z} (h : (s.script x).eval d tr₁ = (c, y, d)) (hk : (k y).eval d tr = (c', z)) :
     ((s.script x).bind k).eval d (Generic.Transcript.append _ (fun _ => _) tr₁ tr) =
-      (c ++ ((k y).eval d tr).1, ((k y).eval d tr).2) := by
+      (c ++ c', z) := by
   erw [Choreo.eval_bind]
   dsimp only
   rw [h]
+  dsimp only
+  rw [hk]
 
 /-- **The last `run` line and the `output` line, when the stage evaluates to `(c, y, d)`**. -/
 theorem eval_output_of {s : Stage O In Out} {x : In} {d : O.Data} {tr₁ : OracleTranscript s.spec}
@@ -46,16 +68,6 @@ theorem eval_output_of {s : Stage O In Out} {x : In} {d : O.Data} {tr₁ : Oracl
 
 end Lines
 
-/-- A sum whose terms test `none = some m` is the sum of the other branches. -/
-theorem sum_ite_none {α M : Type} [Fintype α] [DecidableEq α] [AddCommMonoid M] (f : α → M) :
-    ∑ m, (if (none : Option α) = some m then 0 else f m) = ∑ m, f m :=
-  Finset.sum_congr rfl fun m _ => if_neg (Option.some_ne_none m).symm
-
-/-- `none ≠ none ∨ P` is decided as `P`. -/
-theorem decide_none_ne_or {α : Type} [DecidableEq α] (P : Prop) [Decidable P] :
-    decide ((none : Option α) ≠ none ∨ P) = decide P :=
-  decide_eq_decide.mpr ⟨fun h => h.resolve_left fun n => n rfl, Or.inr⟩
-
 variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
   (oracle : TraceOracle view)
@@ -64,8 +76,29 @@ variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
 theorem cycleDeferred_plainRv64iShape : cycleDeferred view (plainRv64iShape mirror) = none :=
   rfl
 
-/-- (draft) -/
-theorem eval_rv64i_formulas (x : SpartanOuterInput) (d : O.Data)
+/-- **The checks of `reduce.cycles` on the plain RV64I shape**: no member defers, so the terminal
+check is `v' = ∑_m β_m term_m(r₆, C)` and the output carries no family endpoint. -/
+theorem eval_cycleReduction_plain (x : CycleInput view (plainRv64iShape mirror)) (d : O.Data)
+    (θ : CycleCoefficients (plainRv64iShape mirror))
+    (β : CycleBatchMember (plainRv64iShape mirror).familyCount.isSome → F128)
+    (rounds : OracleTranscript (cycleBatch view (plainRv64iShape mirror)).roundsSpec)
+    (C : Fin view.traceColumns → F128) :
+    ((cycleReductionStage view (plainRv64iShape mirror)).script x).eval d
+        (cycleTranscript view (plainRv64iShape mirror) θ β rounds C) =
+      let B := cycleBatch view (plainRv64iShape mirror)
+      let σ := ∑ m, β m * m.claim x θ
+      let tr := B.decode σ rounds
+      let r₆ := B.point tr
+      (B.roundChecks σ tr ++
+          [⟨"terminal", decide (B.finalValue σ tr = ∑ m, β m * m.term x θ r₆ C)⟩],
+        ⟨r₆, C, none⟩, d) := by
+  refine (eval_cycleReduction view (plainRv64iShape mirror) x d θ β rounds C).trans ?_
+  dsimp only [cycleDeferred_plainRv64iShape, Option.map_none]
+  simp only [ne_eq, not_true_eq_false, false_or, reduceCtorEq, ↓reduceIte]
+
+/-- **The verifier's checks of the plain RV64I PIOP**, as formulas, stage by stage in the order
+the verifier runs them (`eval_rv64i_stages` with each stage's `eval_` lemma applied). -/
+theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
     (τOuter : Fin (6 + admitted.logT) → F128) (βOuter : Unit → F128)
     (roundsOuter : OracleTranscript (outerBatch admitted bitsOf).roundsSpec)
     (sentOuter : SpartanOuterValues)
@@ -144,12 +177,13 @@ theorem eval_rv64i_formulas (x : SpartanOuterInput) (d : O.Data)
       -- `memory.bytecode`: the fetched claims of `v`, `rs1Ra`, `rs2Ra`, `rdWa` at `r₄` and
       -- `rdWa`, `store` at `r₅`; rounds to the address point `a_bc`
       let bc : BytecodeInput admitted :=
-        { x := xs, aRam := aRam, r₃ := r₃, r₄ := r₄, r₅ := r₅
-          claims := { imm := v.imm, fallThroughPC := v.fallThroughPC, pcPlusImm := v.pcPlusImm,
-            pc := v.pc, nextPC := v.nextPC, variant := v.variant, shiftKind := v.shiftKind,
-            accessKind := v.accessKind, keyKind := v.keyKind, branch := v.branch,
-            rs1Ra := sentRead.rs1Ra, rs2Ra := sentRead.rs2Ra, rdWaRead := sentRead.rdWa,
-            rdWaWrite := rdWa, store := store } }
+        { x := xs, aRam := aRam, r₃ := r₃, r₄ := r₄, r₅ := r₅,
+          claims :=
+            { imm := v.imm, fallThroughPC := v.fallThroughPC, pcPlusImm := v.pcPlusImm,
+              pc := v.pc, nextPC := v.nextPC, variant := v.variant, shiftKind := v.shiftKind,
+              accessKind := v.accessKind, keyKind := v.keyKind, branch := v.branch,
+              rs1Ra := sentRead.rs1Ra, rs2Ra := sentRead.rs2Ra, rdWaRead := sentRead.rdWa,
+              rdWaWrite := rdWa, store := store } }
       let B_bc := bytecodeBatch admitted bitsOf
       let claim_bc := βBc () * inputClaim bc γBc
       let tr_bc := B_bc.decode claim_bc roundsBc
@@ -157,9 +191,10 @@ theorem eval_rv64i_formulas (x : SpartanOuterInput) (d : O.Data)
       let h := bytecodeFold bc γBc aBc
       -- `reduce.cycles`: rounds to `r₆`, then the column values `C`
       let cyc : CycleInput view (plainRv64iShape mirror) :=
-        ⟨{ claims := { addressClaim := zBc, ramRaRead := sentRead.ramRa, ramRaVal := ramRa,
-              variantBits := v.variantBits, posRa0 := v.pos0, posRa1 := v.pos1,
-              shouldBranch := v.shouldBranch, inc := inc }
+        ⟨{ claims :=
+              { addressClaim := zBc, ramRaRead := sentRead.ramRa, ramRaVal := ramRa,
+                variantBits := v.variantBits, posRa0 := v.pos0, posRa1 := v.pos1,
+                shouldBranch := v.shouldBranch, inc := inc },
             x := Vector.ofFn xs, r₃ := Vector.ofFn r₃, r₄ := Vector.ofFn r₄,
             r₅ := Vector.ofFn r₅, aRam := Vector.ofFn aRam, aBc := Vector.ofFn aBc,
             folds := #v[h .router, h .read, h .value, h .entry, h .next] },
@@ -232,20 +267,19 @@ theorem eval_rv64i_formulas (x : SpartanOuterInput) (d : O.Data)
       (bytecodeTranscript admitted bitsOf γBc βBc roundsBc zBc) = _ :=
     eval_memoryBytecode (admitted := admitted) (bitsOf := bitsOf) (x := y) (d := d) (γ := γBc)
       (β := βBc) (rounds := roundsBc) (z := zBc)
-  have reduce (y) : ((cycleReductionStage view (plainRv64iShape mirror)).script y).eval d
-      (cycleTranscript view (plainRv64iShape mirror) θ βReduce roundsReduce C) = _ :=
-    eval_cycleReduction (view := view) (shape := plainRv64iShape mirror) (x := y) (d := d) (θ := θ)
-      (β := βReduce) (rounds := roundsReduce) (C := C)
+  have reduce (y) := eval_cycleReduction_plain admitted view mirror y d θ βReduce roundsReduce C
   have opening (y) : ((columnOpeningStage view (plainRv64iShape mirror) oracle).script y).eval d
       (directOpeningTranscript view (plainRv64iShape mirror) oracle.bits π ρ) = _ :=
     eval_directOpening (view := view) (shape := plainRv64iShape mirror) (oracle := oracle.bits)
       (x := y) (d := d) (π := π) (ρ := ρ)
-  rw [rv64i_eq_bind, rv64iTranscript, eval_run_of outer, eval_run_of (slots _),
-    eval_run_of (cycles _), eval_run_of (read _), eval_run_of (value _),
-    eval_run_of (bytecode _), eval_run_of (reduce _), eval_output_of (opening _)]
+  rw [rv64i_eq_bind]
+  refine (eval_run_of outer (eval_run_of (slots _) (eval_run_of (cycles _)
+    (eval_run_of (read _) (eval_run_of (value _) (eval_run_of (bytecode _)
+      (eval_run_of (reduce _) (eval_output_of (opening _))))))))).trans ?_
   dsimp only [RouterSlotsOutput.cyclesInput, tailInputOf, readInputOf, valueInputOfRead,
     bytecodeInputOf, cycleInputOf, cycleRecordOf, sheetFoldStart, SheetFoldInput.start,
-    cycleDeferred_plainRv64iShape, Option.map_none', Option.isNone_none]
-  rw [sum_ite_none, decide_none_ne_or]
+    Option.isNone_none]
+  refine Prod.ext ?_ rfl
+  congr 24
 
 end BinaryJoltQed.Piop.Stages
