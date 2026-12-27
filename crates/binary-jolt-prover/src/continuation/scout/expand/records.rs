@@ -19,7 +19,10 @@ pub(super) struct SpareExpansion<D> {
     pub(super) precompile_records: Option<ExecutionRecords>,
 }
 
-pub(super) fn recycle_slab(mut slab: SegmentData, recycle: Option<&SyncSender<SegmentData>>) {
+pub(in crate::continuation::scout) fn recycle_slab(
+    mut slab: SegmentData,
+    recycle: Option<&SyncSender<SegmentData>>,
+) {
     if let Some(tx) = recycle {
         if slab.heap_bytes() <= MAX_RECYCLE_SLAB_BYTES {
             slab.clear_retaining_capacity();
