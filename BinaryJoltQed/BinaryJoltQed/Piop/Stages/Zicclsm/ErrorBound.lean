@@ -114,8 +114,7 @@ variable {O : OracleBundle} (A : ZicclsmAdmitted) (bitsOf : O.Data → A.layout.
   [Inhabited K] (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot A.occupancy) →
     Publics (A.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : K → (s : OccupiedSlot A.occupancy) → G.Field s → O.Data → Fin (2 ^ 1) →
-    Fin (2 ^ A.occupancy.dim s.1) → F128)
+  (table : G.DrawnTables O K)
 
 /-- **The error of the mask-2 `memory.bytecode` is at most `613 / |F|`** when
 $\log K_{\mathrm{bytecode}} \le 28$; every family of the port geometry has at most 8 cycle
@@ -134,7 +133,7 @@ theorem memoryBytecodeZicclsmStage_errBound_le (hb : A.layout.logKBytecode ≤ 2
     refine (memoryBytecodeZicclsmHostedStage_errBound_le A bitsOf G keyOf pubOf table
       (G.degreeBounds (fun x : ZicclsmBytecodeState A PortIn => keyOf x.claims.2)
         (fun x : ZicclsmBytecodeState A PortIn => pubOf x.claims.2)
-        (Geometry.DrawnTables.ofTable G table) G.cycle_chunks_le G.base_chunks_le)).trans
+        table G.cycle_chunks_le G.base_chunks_le)).trans
       (natCast_div_fieldCard_mono ?_)
     have hM := A.M_le
     have hMd : A.occupancy.M * (8 + 8) ≤ 32 * 16 := Nat.mul_le_mul hM le_rfl

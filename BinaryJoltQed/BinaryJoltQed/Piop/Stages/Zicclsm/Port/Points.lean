@@ -249,7 +249,15 @@ variable {PortIn : Type}
 
 /-- **The public data at the port points**: the pushed weights read the address point `a_ram`
 as the reading of the tables `pushW`; the rest reads no point
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:80-104`). -/
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:80-104`).
+
+This differs from Rust. Rust's pushed weight reads the prefix weights `Ω` of each lane, the bit
+point `r_bit`, and the lane and record coordinates of the member's point, not `a_ram`
+(`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:276-339`, passed on at
+`pipeline.rs:86-105`). `a_ram` enters `PortAccess` and `PortWrite` through the head read
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:206-212`), and `r_bit` enters
+the address lift (`reads.rs:179-196`) and `PortWrite`'s increment form through its word reads
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:515-531`). -/
 def zicclsmChunkPublics (r : PortIn) (q : ZicclsmPortPoints admitted) (s : OccupiedSlot occ) :
     Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1) :=
   { base r s with pushed := fun i k => mleAt q.aRam (pushW r s i k) }
