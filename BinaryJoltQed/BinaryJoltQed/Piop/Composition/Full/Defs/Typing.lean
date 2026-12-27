@@ -1,6 +1,6 @@
 import BinaryJoltQed.InstructionSet.Full.Union
 import BinaryJoltQed.Piop.Binary.Defs.Roles
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Spec.Defs.PortId
 import BinaryJoltQed.Spec.Full.Epoch1.Census
 
 /-!

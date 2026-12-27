@@ -2,7 +2,7 @@ import BinaryJoltQed.Piop.Hosted.Defs.Protocol
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Gather
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Tables
 import BinaryJoltQed.Piop.Memory.Read.Defs.Summand
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Spec.Defs.PortId
 import BinaryJoltQed.Piop.Router.Cycles.Defs.Native
 import BinaryJoltQed.Piop.Router.Slots.Defs.Virtual
 import BinaryJoltQed.Piop.Straddle.ValueCheck

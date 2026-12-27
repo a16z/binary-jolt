@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Integer.Exponent.Defs.XbigintSources
 import BinaryJoltQed.Piop.Integer.Proofs.Bigint.Layout.Unique
-import BinaryJoltQed.Piop.Ports.Proofs.Id
+import BinaryJoltQed.Spec.Defs.PortIdFacts
 
 /-!
 # Rust's Xbigint leaf layout of a plan

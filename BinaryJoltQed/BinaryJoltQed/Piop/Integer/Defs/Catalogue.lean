@@ -1,7 +1,7 @@
 import BinaryJoltQed.Piop.Bigint.Defs.Class
 import BinaryJoltQed.Piop.Integer.Defs.Version
 import BinaryJoltQed.Piop.Ledger.Defs.Full.Schedule
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Spec.Defs.PortId
 
 /-!
 # The class catalogue of the integer argument
@@ -16,7 +16,7 @@ This file adds no new class data. It reuses the existing definitions.
 * An M class is `MOpcode.integerClass` (`Piop/Integer/Records/Defs/Class.lean`).
 * An Xbigint class is the class relation of `Piop/Bigint/Defs/Class.lean`, with its number
   `Bigint.classId`.
-* The flavour order is the port catalogue's `Ports.bigintCall` (`Piop/Ports/Defs/Id.lean`).
+* The flavour order is the port catalogue's `Ports.bigintCall` (`Spec/Defs/PortId.lean`).
 * The ledger's `BigintRecords` (`Piop/Ledger/Defs/Full/Schedule.lean`) lists the occupied Xbigint
   classes in catalogue order. `LedgerFollowsCatalogue` states that order.
 
