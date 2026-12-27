@@ -216,24 +216,22 @@ read the same committed data, and the public rows of the mask-2 layout are the a
 The weights of each port field are those of the committed chunk it opens
 (`zicclsmKeyedWeights`), as Rust builds a chunk's functional from its descriptor whatever the
 point (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`), so the cycle
-chunks at `r₄` and at `r₅` read one committed chunk by construction. The remaining hypothesis
-of the tail is that a store family is protected. The front chain is certified with no premise
+chunks at `r₄` and at `r₅` read one committed chunk by construction; a store family is protected
+by the geometry (`Geometry.store_protects`). The front chain is certified with no premise
 (`frontChainZicclsm_cert_withGathers`). -/
 theorem rv64iZicclsm_cert (agrees : TableAgrees view bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
-    (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm hL) :
     (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
       order oracle tailOf).Cert :=
   seam.cert (frontCertZ)
     (zicclsmTail_cert_keyed H bitsOf adm G view hL mirror order plan oracle K ν base
-      tile pushW r₀ agrees hpub protects)
+      tile pushW r₀ agrees hpub)
 
 /-- **The `RV64I_Zicclsm` PIOP is certified at the mirror set Rust tests** (`rustMirrorSet`):
 `rv64iZicclsm_cert` at that set, with the same premises. -/
 theorem rv64iZicclsm_cert_rust (agrees : TableAgrees view bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
-    (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (seam : FrontFeedsTail (frontZ)
       (zicclsmTailStage view adm hL (rustMirrorSet admitted.widths) G
         (zicclsmEndpointClaims view G cellsZ order) bitsOf
@@ -242,6 +240,6 @@ theorem rv64iZicclsm_cert_rust (agrees : TableAgrees view bitsOf)
     (rv64iZicclsmStage adm p viewF bitsOfF view hL (rustMirrorSet admitted.widths) bitsOf H G plan
       K ν base tile pushW r₀ order oracle tailOf).Cert :=
   rv64iZicclsm_cert adm p viewF bitsOfF view hL _ bitsOf H G plan K ν base tile pushW r₀ order
-    oracle tailOf agrees hpub protects seam
+    oracle tailOf agrees hpub seam
 
 end BinaryJoltQed.Piop.Stages

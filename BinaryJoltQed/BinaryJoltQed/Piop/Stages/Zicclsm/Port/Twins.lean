@@ -132,9 +132,9 @@ variable (H : PortMemoryHooks O admitted.logKRam admitted.logT)
 (`zicclsmKeyedWeights`). The cycle chunks at `r_4` and at `r_5` then read one committed chunk by
 construction, as Rust's `Functional::Cycle { point, chunk }` do
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`). Beside the data,
-its hypotheses are the trace and bit tables reading the same committed data, the public rows of
-the admitted statement, and the protection of a store family
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-54`). -/
+its hypotheses are the trace and bit tables reading the same committed data and the public rows
+of the admitted statement; a store family is protected by the geometry
+(`Geometry.store_protects`). -/
 theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
     (ν : (s : OccupiedSlot adm.occupancy) → K.Key s → (w : ℕ) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ admitted.logT) →
@@ -145,8 +145,7 @@ theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
     (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128) (r₀ : PortIn)
     (agrees : TableAgrees view bitsOf)
-    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
-    (protects : adm.occupancy.hasStore = true → counts.protects = true) :
+    (hpub : (adm.onLayout admitted hL).pub = admitted.pub) :
     (zicclsmTailStage view adm hL mirror G
       (zicclsmEndpointClaims view G
         (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν)) order) bitsOf
@@ -161,7 +160,7 @@ theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
         (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) oracle).Cert :=
   zicclsmTail_cert_sumHooks H bitsOf adm G view hL mirror order plan oracle
     K.toZicclsmChunkReads (zicclsmKeyedWeights K ν) base tile pushW r₀ agrees hpub
-    protects (zicclsmChunkKeys_twins view G K ν)
+    G.store_protects (zicclsmChunkKeys_twins view G K ν)
 
 end Cert
 
