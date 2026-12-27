@@ -19,8 +19,8 @@ point (`routeSlotWeight_mle`).
   the value at `x` of the native polynomial, and from the gathers' record.
 
 The side family (`prefixRouterSlotsSideStage`, in `Configured/Slots.lean`) adds polynomials in
-all 17 rounds that the input claims say are zero; it is certified at the same error (`prefixRouterSlotsSideStage_cert`,
-`prefixRouterSlotsSideStage_errBound`).
+all 17 rounds that the input claims say are zero; it is certified at the same error
+(`prefixRouterSlotsSideStage_cert`, `prefixRouterSlotsSideStage_errBound`).
 
 At the RV64I routes the native facts are RV64I's proved route algebra
 (`rv64iSlotsNative_facts`), so there the stage is certified with no premise on the native data.
