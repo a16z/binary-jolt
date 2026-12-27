@@ -481,10 +481,10 @@ def rust : Stage → String
   | reduceCycles => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :101"
   | columnOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :128"
   | sheetFold => "crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages, :138"
-  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :197"
-  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :220"
-  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :243"
-  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :262"
+  | traceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :199"
+  | auxiliaryOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :222"
+  | adviceOpening => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :245"
+  | finish => "crates/binary-jolt-verifier/src/verifier/openings.rs::open, :264"
 
 /-- **When the stage runs.** Each case restates the condition of the constructor's docstring.
 The Rust guard is the branch condition around the line `Stage.rust` names, and it can lie

@@ -8,7 +8,7 @@
     reason = "protocol dimensions retain their mathematical names"
 )]
 
-use crate::opening::{self, Coordinates, OpeningError, TraceRead, PACKING_FIELDS};
+use crate::opening::{self, Coordinates, OpeningError, TraceRead};
 use crate::residual::{self, Grinds, ResidualError, ResidualProof};
 use crate::rows::{Counting, Plan, Recorded, Recording};
 use crate::scheme::{bind_trace, ZkBits};
@@ -396,7 +396,10 @@ fn execution(header: &Header<'_>, context: &Context<'_>) -> Result<Session, Entr
 
 /// Checks `context` against `preprocessing`, the one it came from, [`inspect`]s
 /// the header, checks the length against the front's ceiling before it plans
-/// the front, then verifies the body (see [`Front::record`]).
+/// the front, then verifies the body: records the stages, verifies the binary
+/// residual against their rows, then reads the opening section, runs the
+/// finalizer and the packing reduction and opens the private trace from the
+/// packing claim. The proof ends where the opening ends.
 pub fn verify(
     bytes: &[u8],
     context: &Context<'_>,
@@ -497,20 +500,6 @@ impl<'s> Front<'s> {
         Ok(self.record_header(plan, bytes, context, header)?.0)
     }
 
-    /// Verifies `bytes` against `plan`, this front's plan, after [`inspect`]:
-    /// records the stages, verifies the binary residual against their rows,
-    /// then reads the opening section, runs the finalizer and the packing
-    /// reduction and opens the private trace from the packing claim. The
-    /// proof ends where the opening ends.
-    pub fn record(
-        &self,
-        plan: &Plan,
-        bytes: &[u8],
-        context: &Context<'_>,
-    ) -> Result<(), EntryError> {
-        self.finish(plan, bytes, context, inspect(bytes, context)?)
-    }
-
     fn finish(
         &self,
         plan: &Plan,
@@ -536,21 +525,32 @@ impl<'s> Front<'s> {
             self.checked.trace_exponent().get().into(),
             context.metadata.geometry.log_K_bytecode(),
         );
-        let coordinates = Coordinates::new(&self.schedule, shape, row_point.len(), private)?;
+        let coordinates = Coordinates::new(&self.schedule, shape, private)?;
         let reads = [TraceRead {
             row_point: &row_point,
             column_point: &column_point,
         }];
-        let joint = opening::submit(&claims, &reads, coordinates, &mut transcript)?;
         let (start, main) = (at + len, coordinates.main());
         let opening = rest.get(len..).unwrap_or_default();
         with_stream(opening, start, |mut stream| -> Result<(), EntryError> {
+            let obligations = plan.obligations();
+            let joint = opening::submit(
+                claims,
+                obligations,
+                &reads,
+                coordinates,
+                &mut transcript,
+                |_: &_, bits| Ok::<_, EntryError>(stream.nonce(Some(bits))?.map(u64::from)),
+            )?;
             let u = stream.values()?;
+            let packing = joint.pack(u, &mut transcript, |_: &_, bits| {
+                Ok::<_, EntryError>(stream.nonce(Some(bits))?.map(u64::from))
+            })?;
             let [a] = stream.values()?;
-            let packing = joint.pack(u, |_| a, &mut transcript)?;
+            let packed = packing.bind(a, &mut transcript);
             let weights = OnceCell::new();
             let claim = |eta| {
-                let (sigma, w) = packing.claim(eta);
+                let (sigma, w) = packed.claim(eta);
                 let w = weights.get_or_init(|| w);
                 PrivateClaim {
                     sigma,
@@ -565,7 +565,7 @@ impl<'s> Front<'s> {
                 }
             };
             let opened = trace.open(&mut stream, claim, &mut transcript);
-            opened.map_err(|error| BinaryJoltVerifierError::Opening(Box::new(error)))?;
+            opened.map_err(WhirError::into_verifier)?;
             Ok(stream.finish()?)
         })
     }
@@ -616,8 +616,7 @@ impl<'s> Front<'s> {
 
     /// The bytes of a proof whose body starts at `body`, given those of its
     /// stages and its residual: the aligned header, the frame of `C(trace)`,
-    /// the stages, the residual, the packing fields `U || A` and the private
-    /// trace opening.
+    /// the stages, the residual and the opening section.
     fn total(&self, body: usize, stages: usize, residual: usize) -> Result<u64, EntryError> {
         let trace = BackendWireBound::private(&self.schedule).map_err(|_| length())?;
         let parts = [
@@ -626,7 +625,6 @@ impl<'s> Front<'s> {
             Some(trace.framed_commitment_bytes),
             u64::try_from(stages).ok(),
             u64::try_from(residual).ok(),
-            u64::try_from(PACKING_FIELDS * FIELD_BYTES).ok(),
             Some(trace.framed_opening_bytes),
         ];
         let sum = parts.into_iter().try_fold(0u64, |s, p| s.checked_add(p?));

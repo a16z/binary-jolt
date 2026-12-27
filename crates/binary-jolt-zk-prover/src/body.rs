@@ -7,12 +7,12 @@
     reason = "protocol dimensions retain their mathematical names"
 )]
 
-use crate::hiding::{Hiding, HidingError, RecordError};
+use crate::hiding::{take, Claims, Hiding, HidingError, RecordError};
 use crate::pads::{pads, PadError};
 use crate::residual::cells;
 use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
 use binary_jolt_pcs::commit::{commit_private_lanes, PrivateTree, ProverState};
-use binary_jolt_pcs::open::{open_private, FreshLevel};
+use binary_jolt_pcs::open::{open_private, packed_rows, FreshLevel};
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::driver::{BitsCommitmentDriver, Commitment, StaticKey};
 use binary_jolt_prover::commitment::PcsDispatchError;
@@ -26,25 +26,25 @@ use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescr
 use binary_jolt_verifier::advice::AdvicePolicy;
 use binary_jolt_verifier::commitment::{StaticGeometry, StaticWire};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
+use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{
     BinaryJoltTranscript, PreparedTranscript, SessionTranscript,
 };
 use binary_jolt_verifier::whir::error::WhirError;
-use binary_jolt_verifier::whir::field::pack;
 use binary_jolt_verifier::whir::lanes::LaneRows;
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::WhirBits;
+use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{Object, Profile, Role, CATALOGUE, F128};
 use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError, TraceRead};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
-    session, write_header, Context, EntryError, Front, Opening, ResidualError, ZkBits,
-    COMMITMENT_MARKER,
+    session, write_header, Context, EntryError, Front, ResidualError, ZkBits, COMMITMENT_MARKER,
 };
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// The prover side of [`ZkBits`]. A private trace commits only through
 /// [`prove`], which draws its lanes from the seed.
@@ -135,19 +135,20 @@ type MainRows = Arc<[[u64; 4]]>;
 
 /// A committed private trace and what its opening needs: level 0's main rows
 /// and carried fields, the later levels, the shape that places the private
-/// fields and the residual's claims, which the hiding sink sets.
+/// fields, the plan's obligations and the residual's claims, which the
+/// hiding sink sets.
 pub struct TraceState {
     state: ProverState,
     values: (MainRows, Vec<F128>),
     later: Vec<FreshLevel>,
     shape: (Schedule, (u32, usize), usize),
-    claims: Arc<OnceLock<Opening>>,
+    claims: (Vec<ObligationId>, Claims),
 }
 
 impl TraceState {
     /// Runs the finalizer and the packing reduction on the trace claim of
-    /// `request`, opens the trace from the packing claim, and sends `U || A`
-    /// and the opening (`specs/zk-whir.md`, "Opening event order").
+    /// `request`, opens the trace from the packing claim, and sends the
+    /// opening section (`specs/zk-whir.md`, "Opening event order").
     fn open<T: PreparedTranscript>(
         self,
         request: TraceOpeningRequest<'_, '_, ZkDriver>,
@@ -157,36 +158,50 @@ impl TraceState {
         let TraceOpeningRequest::Public(trace) = request else {
             return Err(BodyError::Layout);
         };
-        let opening = self.claims.get().ok_or(HidingError::Unconcluded)?;
+        let (obligations, claims) = self.claims;
         let (schedule, shape, private) = self.shape;
-        let at = Coordinates::new(&schedule, shape, trace.row_point.len(), private)?;
+        let at = Coordinates::new(&schedule, shape, private)?;
         let (main, carried) = self.values;
-        let packed = main
-            .iter()
-            .flat_map(|r| [pack(r[0], r[1]), pack(r[2], r[3])]);
-        let values: Vec<F128> = packed.chain(carried).collect();
+        let mut values = packed_rows(&main);
+        values.extend(carried);
         let reads = [TraceRead {
             row_point: trace.row_point,
             column_point: trace.column_point,
         }];
-        let joint = submit(opening, &reads, at, transcript)?;
+        let mut bytes = Vec::new();
+        let joint = submit(
+            take(&claims)?,
+            &obligations,
+            &reads,
+            at,
+            transcript,
+            grind(&mut bytes),
+        )?;
         let u = joint.messages(&values);
-        let mut a = F128::from_raw(0);
-        let response = |delta: &_| {
-            a = at.response(&values, delta);
-            a
-        };
-        let packing = joint.pack(u, response, transcript)?;
-        let claim = |eta| Ok(packing.claim(eta).1);
+        bytes.extend(u.iter().flat_map(|f| f.to_raw().to_le_bytes()));
+        let packing = joint.pack(u, transcript, grind(&mut bytes))?;
+        let a = at.response(&values, packing.delta());
+        bytes.extend(a.to_raw().to_le_bytes());
+        let packed = packing.bind(a, transcript);
+        let claim = |eta| Ok(packed.claim(eta).1);
         let proof = open_private(self.state, self.later, claim, transcript)?;
-        let mut bytes: Vec<u8> = u
-            .iter()
-            .chain([&a])
-            .flat_map(|f| f.to_raw().to_le_bytes())
-            .collect();
         proof.write_ordered(&mut bytes, &schedule)?;
         wire.send("opening", &bytes);
         Ok(())
+    }
+}
+
+/// Grinds a positive finalizer site on its transcript and appends the nonce
+/// to `bytes`.
+fn grind<T: PreparedTranscript>(
+    bytes: &mut Vec<u8>,
+) -> impl FnMut(&T, GrindBits) -> Result<Option<u64>, BodyError> + '_ {
+    |transcript, bits| {
+        let pow = transcript.prepare_pow();
+        let nonce = pow.and_then(|pow| pow.search(bits.get().into()));
+        let nonce = nonce.map_err(BinaryJoltVerifierError::from)?;
+        bytes.extend(nonce.into_iter().flat_map(u64::to_le_bytes));
+        Ok(nonce)
     }
 }
 
@@ -232,6 +247,7 @@ pub fn prove(
         |bytes: &[u8]| -> Result<Recorded, RecordError> { Ok(front.rows(&plan, bytes, &context)?) };
     let mut hiding = Hiding::new(record, &plan, (&pads, &cells));
     let private = (pads.len() + cells.len(), hiding.claims());
+    let obligations = plan.obligations().to_vec();
     let commit = |rows: &[[u64; 4]], transcript: &mut BinaryJoltTranscript| {
         let schedule = front.schedule().clone();
         let committed = commit_trace(
@@ -250,7 +266,7 @@ pub fn prove(
             values: (main, carry),
             later,
             shape: (schedule, (shape.0.get().into(), n_bc), private),
-            claims,
+            claims: (obligations, claims),
         };
         Ok((frame, state))
     };
@@ -265,7 +281,7 @@ pub fn prove(
         front,
         commit,
     )?;
-    let _claims = hiding.finish()?;
+    let _unopened = hiding.finish()?;
     Ok(proof)
 }
 

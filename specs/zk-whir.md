@@ -991,9 +991,16 @@ field.
 2. **Packing.** Bind the `U_k` vector in increasing index order and
    check `Tr(U_k)=0` for every `k`. Use one site for the `δ_k` vector
    in that order. Bind `A`, then use one site for `η`. Form the
-   packing claim. The schedule gives the padding, joint and
-   `δ` sites zero difficulty, so they carry no nonce; the `η` site is
-   the bridge grind.
+   packing claim. The `η` site is the bridge grind.
+
+   Every site of steps 1 and 2 takes the difficulty that the generated
+   schedule gives it, and a positive site carries one nonce immediately
+   before its draw. At `t = 1` the generated level-0 difficulties are 0
+   for the samples, 5 for the cell padding, 3 for the bit padding, 0 for
+   the joint weights, 1 for `δ`, 1 for `η` and 7 for the entry. The
+   opening section of that row therefore holds the cell-padding nonce,
+   the bit-padding nonce, `U`, the `δ` nonce, `A`, then the private
+   opening, which starts with the `η` nonce.
 3. **Entry.** Bind all current private `μ` claims in source order.
    Use one entry site for the entire group. At the initial entrance
    draw `γ` then nonzero `ε` separately for each private source in
@@ -1337,7 +1344,7 @@ encoding, tag rule, fold form, lane values, sample counts, grinding bits and
 neighbours) are complete and checked before any route, the experimental one
 included. **Resource fields** (retry caps, source maps, byte ceilings, expected
 bytes, work, memory and the error ledger) are complete and checked before the
-entry accepts a proof body under any policy, and before any release route.
+release entry accepts a proof body, and before any release route.
 Until the resource fields exist, the release entry refuses before it reads
 the body. The experimental route serves tests: there the entry reads and
 verifies the whole body

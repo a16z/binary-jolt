@@ -70,6 +70,11 @@ impl Plan {
         PadLayout::new(sends, self.definitions.len()).map_err(|_| RowError::Overflow)
     }
 
+    /// The stage obligations, in list order.
+    pub fn obligations(&self) -> &[ObligationId] {
+        &self.obligations
+    }
+
     /// The counts that size the residual segment before any proof value is
     /// decoded.
     pub fn shape(&self) -> Shape {

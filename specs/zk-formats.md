@@ -391,10 +391,14 @@ each denote a single hex byte.
    `C(trace)` with zero root and answers. Only the experimental admission
    reaches the body: its reader reads through the residual and the opening and
    requires the proof to end where the opening ends, and the release refusal
-   before the body stands. The opening section of a Single is `U_0 || … || U_127
-   || A` as raw fields, then the ordered private opening of the trace, and its
-   bound adds these 129 fields to the private opening's bound, which completes
-   the bound of the body.
+   before the body stands. The opening section of a Single holds, in S3's event
+   order, the nonce of each positive padding site, the nonce of a positive joint
+   site, `U_0 || … || U_127` as raw fields, the nonce of a positive `δ` site,
+   `A` as a raw field, then the ordered private opening of the trace, which starts
+   with the bridge (`η`) nonce. Each nonce sits immediately before its site's
+   draw. The section's bound adds one word for each positive finalizer site and
+   the 129 fields to the private opening's bound, which completes the bound of
+   the body.
 
 **Commitment framing.** `byte` is one checked unsigned octet. Each digest and
 root is 32 raw bytes. A nonce other than a grinding nonce is 16 raw bytes.
@@ -426,6 +430,9 @@ use the proof nonce without a second copy. Static uses no private nonce.
 Derive the width and ID from the checked component map before reading.
 Check the marker and planned ID before decoding answers. Reject a wrong marker as
 `ProofDecodeError::Scheme` and a wrong ID as `DomainError::Context("parameter set")`.
+After a complete marker and set byte, a frame that no schedule plans, such as an
+advised trace frame, fails with `DomainError::Context("advice frame")` before the ID
+check. Bytes too short for the marker and set fail with truncation first.
 Never apply the clear set-1 exception in
 `crates/binary-jolt-verifier/src/whir/wire.rs::WhirCommitment::encoded_parameters`.
 
@@ -602,8 +609,9 @@ list of requested outputs distinct from the eligible sources and tails.
 **Component map.** Before routing any ZK row, including under the experimental
 policy, publish the actual S7 component IDs with the generated ZK manifest, tables
 and admission projection, and the shape fields of each schedule record. Before the
-entry accepts a proof body for the row, under any policy, publish the resource fields
-too, as S3's two tiers require. Use [S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)
+release entry accepts a proof body for the row, publish the resource fields too, as
+S3's two tiers require. The experimental entry, which serves tests, reads and verifies
+the whole body without them. Use [S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)
 for the required records and [S3, BitZ and source selection](zk-whir.md#bitz-and-source-selection)
 for applicable sources. Index by admitted trace set, row, role, public
 geometry and scheduled commitment site, including source and level.
@@ -1552,10 +1560,10 @@ together can conceal drift.
 ### Open points
 
 - **S3, schedules and openings.** Keep the release entry refusing before the proof
-  body on every ZK row, and the experimental entry stopping before the openings,
-  until the generator publishes its component map and the checked shape and
-  resource fields of its records under
-  [Catalogue and certification](zk-whir.md#catalogue-and-certification).
+  body on every ZK row until the generator publishes its component map and the
+  checked shape and resource fields of its records under
+  [Catalogue and certification](zk-whir.md#catalogue-and-certification). The
+  experimental entry reads and verifies the whole body meanwhile.
   Compare measured bytes, permutations, work and memory against the recorded
   ceilings. Reproduce the selected fit, physical lifts and private fractions
   with the actual capacity tapes. Require owner approval of limits and any
