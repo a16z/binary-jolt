@@ -24,10 +24,10 @@ weight `slotWeightOf` (`routeSlotWeight_eq_slotWeightOf`), so the general identi
 
 The true lane values are those of the routed witness of the RV64IM lane route tensor
 (`M.bridgeTrueValues`): the routing identity holds at these values and at no others, since the
-claim `c_A az + c_B bz + cz + θ⁴ eq(ρ₁, 1)` changes with `cz` and the cube sum does not.
-Rust reduces this claim to the five router folds
-(`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::RouterShortLane`, lines 18-29)
-over the lane route tensors of the layout
+claim $c_A\,az + c_B\,bz + cz + \theta^4\,\mathrm{eq}(\rho_1, 1)$ changes with `cz` and the cube sum
+does not. Rust reduces this claim to the five router folds
+(`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs::RouterShortLane`, lines 18-29) over
+the lane route tensors of the layout
 (`crates/binary-jolt-verifier/src/preprocessing.rs::route_tensors`, lines 371-378).
 
 ## Main definitions
@@ -55,7 +55,7 @@ open BinaryJoltQed.Protocol.Tables (LaneRouter RouteTensor)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
 /-- **The route weight of a route tensor is the general route weight** of the RV64I slot
-geometry, with the coefficients `Route_ρ[c, s, h] w(c)`. -/
+geometry, with the coefficients $\mathrm{Route}_\rho[c, s, h]\,w(c)$. -/
 theorem routeSlotWeight_eq_slotWeightOf (R : RouteTensor) (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128)
     (x : Fin 17 → F128) (ρ : LaneRouter) :
     routeSlotWeight R ρ₁ c x ρ =
@@ -73,8 +73,8 @@ variable {t : ℕ} (widths : Layout.ChunkWidths) (bits : Fin (2 ^ t) → Fin 256
   (x : Fin 17 → F128) (j : Fin (2 ^ t))
 
 /-- **The selector table of router `ρ` at its selector slots is the product of its selector
-cells**: `Select_ρ(x_sel, j)` is the product of the RV64IM cell tables that the member of `ρ` in
-`router.cycles` lists, each read at its slice of `x`.
+cells**: $\mathrm{Select}_\rho(x_{\mathrm{sel}}, j)$ is the product of the RV64IM cell tables that
+the member of `ρ` in `router.cycles` lists, each read at its slice of `x`.
 `crates/binary-jolt-verifier/src/stages/router/cycles/router_cycle.rs::RouterCycleVariant`
 (`derive_opening_points`, lines 263-295) -/
 theorem rv64imSelect_mle (ρ : LaneRouter) :
@@ -117,14 +117,14 @@ end Select
 
 variable {O : OracleBundle} (view : BridgeView O)
 
-/-- **The RV64I sources on the RV64IM rows**: `Source_ρ[s, j]` of the bridge's trace on the
-configured public rows, the sources that the cycle routers read at the source slots. -/
+/-- **The RV64I sources on the RV64IM rows**: $\mathrm{Source}_\rho[s, j]$ of the bridge's trace on
+the configured public rows, the sources that the cycle routers read at the source slots. -/
 abbrev bridgeSource (d : O.Data) :
     (ρ : LaneRouter) → Fin (2 ^ ρ.sourceBits) → Fin (2 ^ view.logT) → F128 :=
   Tables.source view.admitted.widths (fieldTable (view.trace d)) view.bytecode.pub
 
-/-- **The RV64I selectors on the RV64IM rows**: `Select_ρ[h, j]` of the bridge's trace on the
-configured public rows. -/
+/-- **The RV64I selectors on the RV64IM rows**: $\mathrm{Select}_\rho[h, j]$ of the bridge's trace
+on the configured public rows. -/
 abbrev bridgeSelect (d : O.Data) :
     (ρ : LaneRouter) → Fin (2 ^ ρ.selectBits) → Fin (2 ^ view.logT) → F128 :=
   Tables.select view.admitted.widths (fieldTable (view.trace d)) view.bytecode.pub
@@ -143,8 +143,9 @@ private theorem bridgeFactors_prod (d : O.Data) (r₁ : Fin view.logT → F128) 
     Sum.elim_inl]
 
 /-- **The fold of the cycle routers is the general fold**: `bridgeCycleFold` at `(r₁, x)` is the
-extension of `Fold_ρ[s, h] = ∑_j eq(r₁, j) Source_ρ[s, j] Select_ρ[h, j]` read at the source
-slots, then the selector slots, of `x`. Rust opens the fold at `restriction_for(ρ, x)`
+extension of $\mathrm{Fold}_\rho[s, h] = \sum_j \mathrm{eq}(r_1, j)\,\mathrm{Source}_\rho[s,
+j]\,\mathrm{Select}_\rho[h, j]$ read at the source slots, then the selector slots, of `x`. Rust
+opens the fold at $\mathrm{restriction\_for}(\rho, x)$
 (`crates/binary-jolt-verifier/src/stages/router/slots/lane.rs:117-131`). -/
 theorem bridgeCycleFold_eq_slotFoldOf (d : O.Data) (r₁ : Fin view.logT → F128)
     (x : Fin 17 → F128) (ρ : LaneRouter) :
@@ -165,7 +166,7 @@ def bridgeLaneWitness (ctx : Routes.Context) (d : O.Data) :
     (rv64imRouteTensors ctx)
 
 /-- **The true lane values of RV64IM**: `A`, `B′` and `C″` of the RV64IM routed witness at
-`(ρ₁, r₁)`, what the honest prover sends from `spartan.outer`. -/
+$(\rho_1, r_1)$, what the honest prover sends from `spartan.outer`. -/
 def bridgeTrueValues (ctx : Routes.Context) (d : O.Data) (ρ₁ : Fin 6 → F128)
     (r₁ : Fin view.logT → F128) : SpartanOuterValues :=
   laneTrueValues (bridgeLaneWitness view ctx d) ρ₁ r₁

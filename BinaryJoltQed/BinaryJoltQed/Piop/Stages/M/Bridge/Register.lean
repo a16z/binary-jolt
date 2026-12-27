@@ -43,7 +43,10 @@ reads a view from the bridge's `BridgeView`.
   claims, the claim that `router.slots` in prefix mode checks.
 * `membershipDrawStage`, `gatherCombineStage`, `registerIntegerStage`: the stages, from an input
   holding the endpoint claims to `Registered`, the input with `CoverageOutput`.
-* `RegisterInput`: endpoint values with other claims beside them.
+* `bridgeWithClaims`: the bridge view whose registration reads the weights from the claims.
+* `RegisteredGathers`, `RegisteredGathers.weights`: the registered claims with the registration's
+  output, and the gather weights they fix.
+* `RegisterInput`: registered endpoint claims with other claims beside them.
 -/
 
 noncomputable section
@@ -195,6 +198,30 @@ structure Registered (I : Type) (logRecords sourceCount n : ℕ) where
   /-- The membership point, the coefficients and one gather value per source. -/
   coverage : CoverageOutput logRecords sourceCount n
 
+/-- **The bridge view at registered claims**: the registration reads each endpoint's weight and
+value from its claim (`RegisterView.withClaims`); the placement, the live records and the
+committed tables stay those of `bridge`. -/
+def bridgeWithClaims (bridge : BridgeView O)
+    (claims : Fin bridge.registration.endpointCount → RegisteredClaim) : BridgeView O :=
+  { bridge with registration := ((RegisterView.ofBridge bridge).withClaims claims).registration }
+
+/-- **The registered gathers**: the registered endpoint claims, whose weights fix the gather
+weights, and the registration's output on them. `router.slots` and `router.cycles` read the
+gather weights from both, as Rust's gathers carry the registered tensors
+(`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`, `combine_gathers`). -/
+abbrev RegisteredGathers (logRecords sourceCount n : ℕ) :=
+  Registered (Fin n → RegisteredClaim) logRecords sourceCount n
+
+/-- **The gather weights of registered gathers** on a bridge view: the gather weight $\Omega_j$
+of every source $j$, at the endpoint weights read from the registered claims and at the drawn
+membership point and coefficients.
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90` (`combine_gathers`) -/
+def RegisteredGathers.weights (view : BridgeView O)
+    (g : RegisteredGathers view.logRecords view.sourceCount view.registration.endpointCount) :
+    Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128 :=
+  gatherWeight ((RegisterView.ofBridge view).withClaims g.input).registration view.live
+    g.coverage.membershipPoint g.coverage.coefficients
+
 variable {I : Type}
 
 /-- **The membership draw.** The verifier draws $\tau \in \mathbb{F}^m$; the `Advice` and `Imm`
@@ -283,11 +310,11 @@ def registerIntegerTranscript (view : RegisterView O)
   (membershipDrawStage view claimsOf).seqTranscript (gatherCombineStage view claimsOf) ⟨τ, ⟨⟩⟩
     ⟨c, ⟨⟩⟩
 
-/-- The input of M registration on a bridge view with other claims beside it: the endpoint
-values and the claims passed through. -/
+/-- The input of M registration on a bridge view with other claims beside it: the registered
+endpoint claims, each with its weight and value, and the claims passed through. -/
 structure RegisterInput (n : ℕ) (A : Type) where
-  /-- The claimed endpoint values, in registration order. -/
-  endpoints : Fin n → F128
+  /-- The registered endpoint claims, in registration order. -/
+  claims : Fin n → RegisteredClaim
   /-- The claims passed through. -/
   arithmetic : A
 

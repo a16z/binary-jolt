@@ -2,7 +2,7 @@ import BinaryJoltQed.Piop.Stages.HostedBatchCert
 import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
 
 /-!
-# The hosted batch of `spartan.outer` on RV64IM
+# Hosted groups for the batch of `spartan.outer` on RV64IM
 
 On RV64IM with a reserved M table the batch of `spartan.outer` runs, beside the native member of
 `6 + t` rounds of degree three, the hosted members of the sparse checks and the auxiliary member,
@@ -19,10 +19,11 @@ member, and every block is tail-aligned: the native member starts at the native 
 (`log w + 6 + ℓ`) or the auxiliary member (`8 + aux_log_rows`) is longer than the native one
 (`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule`, lines 156-169).
 
-Here the hosted members are the groups of the prologue's steps (`DrawStep.group`), joined into one
-hosted group (`HostedGroup.join`); a sign extension contributes the empty group. `hostExtend`
-merges the join into the native batch, and `HostedGroup.keepInput` passes the prologue's claims
-and draws to the output, so that the claims the batch does not read pass through it.
+This file gives the ways to build such a hosted group from smaller ones: a batch read as a group
+(`Batch.toGroup`), a group read through a map of its input (`HostedGroup.comap`), the group with
+no member (`HostedGroup.empty`, the group of a sign extension), a group that also outputs its
+input (`HostedGroup.keepInput`), and `n` groups joined into one, tail-aligned
+(`HostedGroup.join`). `hostExtend` then merges the group into the native batch.
 
 ## Main definitions
 
@@ -30,15 +31,11 @@ and draws to the output, so that the claims the batch does not read pass through
   `HostedGroup.keepInput`: a batch read as a hosted group, a group or a batch read through a map
   of its input claims, the group with no member, and a group that outputs its input claims.
 * `JoinOut`, `HostedGroup.join`: `n` hosted groups as one, tail-aligned.
-* `prologueGroup`: the groups of the prologue's steps, joined.
-* `hostedOuterBatch`: the native batch extended by `prologueGroup`.
 
 ## Main statements
 
 * `HostedGroup.join_memberFacts`, `HostedGroup.join_pre`, `HostedGroup.join_post`: the join
   satisfies its member facts and defers nothing; its claims are those of every group.
-* `hostedOuterBatch_memberFacts`: the hosted batch satisfies its member facts.
-* `hostedOuterBatch_rounds`, `hostedOuterBatch_coords_native`: its rounds and the native offset.
 -/
 
 noncomputable section
@@ -246,69 +243,5 @@ theorem HostedGroup.join_post : ∀ (n : ℕ) {Out : Fin n → Type}
   | n + 1, _, G, y, d => by
     refine (and_congr Iff.rfl (HostedGroup.join_post n (fun i => G i.succ) y.2 d)).trans ?_
     exact (Fin.forall_fin_succ (P := fun i => (G i).Post (y.get i) d)).symm
-
-variable {X : Type} {n : ℕ} (steps : Fin n → DrawStep O X)
-
-/-- **The hosted groups of the prologue's steps**, joined, each reading the claims and its own
-challenge, and passing the prologue's claims and draws to the output. -/
-def prologueGroup : HostedGroup O (PrologueState steps)
-    (PrologueState steps × JoinOut n fun i => (steps i).Out) :=
-  (HostedGroup.join n fun i => (steps i).group.comap fun s => (s.1, s.2 i)).keepInput
-
-/-- **The hosted groups of the prologue satisfy the member facts and defer nothing**: each step's
-group does, read at its own challenge, and a join of such groups does. -/
-theorem prologueGroup_memberFacts :
-    (prologueGroup steps).MemberFacts ∧ (prologueGroup steps).deferred = none :=
-  let h := HostedGroup.join_memberFacts n
-    (fun i => (steps i).group.comap fun s : PrologueState steps => (s.1, s.2 i))
-    (fun i => (steps i).facts.comap _) fun i => (steps i).undeferred
-  ⟨h.1.keepInput, h.2⟩
-
-/-- **The input claims of the joined groups**: those of every step's group at its challenge. -/
-theorem prologueGroup_pre_iff (s : PrologueState steps) (d : O.Data) :
-    (prologueGroup steps).Pre s d ↔ ∀ i, (steps i).group.Pre (s.1, s.2 i) d :=
-  HostedGroup.join_pre n _ s d
-
-/-- **The input claims of the joined groups** hold once every step's claim after its draw does. -/
-theorem prologueGroup_pre {s : PrologueState steps} {d : O.Data}
-    (h : ∀ i, (steps i).After s.1 (s.2 i) d) : (prologueGroup steps).Pre s d :=
-  (HostedGroup.join_pre n _ s d).mpr fun i => (steps i).group_pre _ _ _ (h i)
-
-/-- **The output claims of the joined groups**: those of every step's group. -/
-theorem prologueGroup_post (y : PrologueState steps × JoinOut n fun i => (steps i).Out)
-    (d : O.Data) :
-    (prologueGroup steps).Post y d ↔ ∀ i, (steps i).group.Post (y.2.get i) d :=
-  HostedGroup.join_post n _ y.2 d
-
-variable {In₀ Out₀ : Type} (base : Batch O In₀ Out₀)
-
-/-- **The hosted batch of `spartan.outer`**: the native batch `base` extended by the joined
-groups of the prologue's steps. Its members are the native members, then the hosted members in
-the steps' order; it has `max n₀ n_h` rounds, with the native block at the tail
-(`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241` for the order of the hosted
-members, `crates/binary-jolt-verifier/src/stages/engine.rs:598-628` for the placement). -/
-def hostedOuterBatch : Batch O (In₀ × PrologueState steps)
-    (Out₀ × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=
-  hostExtend base (prologueGroup steps)
-
-/-- **The hosted batch satisfies its member facts** when the native batch does. -/
-theorem hostedOuterBatch_memberFacts (hB : base.MemberFacts) :
-    (hostedOuterBatch steps base).MemberFacts :=
-  hostExtend_memberFacts hB (prologueGroup_memberFacts steps).1
-    (.inr (prologueGroup_memberFacts steps).2)
-
-/-- **The rounds of the hosted batch**: the larger of the native rounds and the joined groups'. -/
-theorem hostedOuterBatch_rounds :
-    (hostedOuterBatch steps base).rounds = max base.rounds (prologueGroup steps).rounds :=
-  rfl
-
-/-- **The native offset**: variable `k` of a native member is bound in round `N − n₀ + c`, where
-`c` is its round in the native batch, `n₀` the native rounds and `N` the hosted batch's
-(`crates/binary-jolt-verifier/src/stages/hosted.rs::HostSchedule::native_offset`, lines
-160-163). -/
-theorem hostedOuterBatch_coords_native (m : base.Member) (k : Fin (base.window m).len) :
-    (((hostedOuterBatch steps base).window (.inl m)).coords k).val =
-      (hostedOuterBatch steps base).rounds - base.rounds + ((base.window m).coords k).val :=
-  hostExtend_coords_inl base (prologueGroup steps) m k
 
 end BinaryJoltQed.Piop.Stages

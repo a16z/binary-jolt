@@ -2341,6 +2341,7 @@ import BinaryJoltQed.Piop.Stages.M.Front.Cert
 import BinaryJoltQed.Piop.Stages.M.Front.Context
 import BinaryJoltQed.Piop.Stages.M.Front.ErrorBound
 import BinaryJoltQed.Piop.Stages.M.Front.Exponent
+import BinaryJoltQed.Piop.Stages.M.Front.FieldChecks
 import BinaryJoltQed.Piop.Stages.M.Front.Ideal
 import BinaryJoltQed.Piop.Stages.M.Front.Prefix
 import BinaryJoltQed.Piop.Stages.M.Front.Published
@@ -2361,8 +2362,10 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Hosted
 import BinaryJoltQed.Piop.Stages.M.Outer.HostedRv64im
 import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
 import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
+import BinaryJoltQed.Piop.Stages.M.Outer.WithPrologue
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
+import BinaryJoltQed.Piop.Stages.M.Tail.Checks
 import BinaryJoltQed.Piop.Stages.M.Tail.PointerFamily
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReduction
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReductionCert

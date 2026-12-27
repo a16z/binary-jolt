@@ -6,14 +6,23 @@ import BinaryJoltQed.Piop.Stages.Oracle.Scope
 # The certificate of the RV64IM integer front
 
 The integer front of RV64IM takes the claims before the prime choice to the normalized claims that
-`spartan.outer` and the later stages consume. It is one block of three oracle stages in transcript
-order (`crates/binary-jolt-verifier/src/bitz/front.rs:364-409`, `front.rs:437-447`):
+`spartan.outer` and the later stages consume. It is one `protocol` block of three oracle stages in
+transcript order (`crates/binary-jolt-verifier/src/bitz/front.rs:364-409`, `front.rs:437-447`):
 
 ```
-primeFieldPrefix    prime choice and PIOP over F_q       front.rs:379, front.rs:437
-auxCommit       auxiliary commitment                 front.rs:439
-exponentChecks      terminal partials, forest and split  front.rs:440-447, front.rs:456
+protocol
+  input x
+  run query ← fun _ => ctx.primeFieldPrefix.script x
+  run sent ← fun _ => ctx.auxCommit.script query
+  run fun _ => ctx.exponentChecks.script sent
 ```
+
+1. `primeFieldPrefix`: the verifier fixes the prime `q` (`front.rs:379`) and runs the PIOP over
+   `𝔽_q`, which ends in the pending query `(q, r, u)` on the logical record bits (`front.rs:437`).
+2. `auxCommit`: the prover commits the bits of every nonterminal partial sum of the exponent
+   forest at `r` (`front.rs:439`).
+3. `exponentChecks`: the verifier checks the terminal partials, the exponent forest and the split
+   of the leaves at the query, and outputs the leaf split (`front.rs:440-447`, `front.rs:456`).
 
 The front runs after the trace commitment and before `spartan.outer`
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149`), so the auxiliary
