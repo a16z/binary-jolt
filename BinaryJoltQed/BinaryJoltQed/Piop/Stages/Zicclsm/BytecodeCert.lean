@@ -34,6 +34,8 @@ when one is. The halt check, the draw bound and the address batch are those of
   check, the round checks from `σ = β_bc c_in + Σ_m β_m v_m` and the terminal check
   `v' = zicclsmHostedTerminalValue`, the native term and the port terminals, each times its idle
   factor.
+* `eval_memoryBytecodeZicclsmStage_of_any`, `eval_memoryBytecodeZicclsmStage_of_any_eq_false`:
+  the checks of the stage by occupancy, one lemma per branch.
 
 ## References
 
@@ -637,5 +639,76 @@ theorem eval_memoryBytecodeZicclsmHosted (x : ZicclsmBytecodeInput adm × PortIn
   exact congrArg (fun r : List Choreo.VerifierCheck × _ × O.Data =>
     (⟨"public halt", zicclsmHaltCheck adm⟩ :: r.1, r.2))
     (eval_zicclsmHostedAddress adm bitsOf G keyOf pubOf table x d γ c β rounds z e)
+
+/-! ## The checks of the stage by occupancy -/
+
+/-- **A transcript of a stage, read as a transcript of an equal stage**: along `h : S = S'`, a
+transcript of `S'` is one of `S`. The stage by occupancy is a branch of an `if`, so its messages
+are those of the branch that the occupancy picks. -/
+def Stage.castTranscript {In Out : Type} {S S' : Stage O In Out} (h : S = S')
+    (tr : OracleTranscript S'.spec) : OracleTranscript S.spec :=
+  h ▸ tr
+
+/-- **Equal stages make the same checks** on a transcript and its cast. -/
+theorem Stage.eval_castTranscript {In Out : Type} {S S' : Stage O In Out} (h : S = S') (x : In)
+    (d : O.Data) (tr : OracleTranscript S'.spec) :
+    (S.script x).eval d (Stage.castTranscript h tr) = (S'.script x).eval d tr := by
+  subst h
+  rfl
+
+/-- **The verifier's checks of `memory.bytecode` with a straddle family**
+(`adm.occupancy.any = true`): those of the stage that hosts the port members
+(`eval_memoryBytecodeZicclsmHosted`), the mask-2 halt check, the round checks from
+`σ = β_bc · c_in + Σ_m β_m · v_m` and the terminal check `v' = zicclsmHostedTerminalValue`.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179-240` -/
+theorem eval_memoryBytecodeZicclsmStage_of_any [Inhabited K] (h : adm.occupancy.any = true)
+    (x : ZicclsmBytecodeInput adm × PortIn) (d : O.Data) (γ : ZicclsmBytecodeTerm adm → F128)
+    (c : PortsDraw adm.occupancy counts)
+    (β : (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).Member → F128)
+    (rounds : OracleTranscript (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).roundsSpec)
+    (z : F128) (e : (s : OccupiedSlot adm.occupancy) → G.Field s → F128) :
+    ((memoryBytecodeZicclsmStage adm bitsOf G keyOf pubOf table).script x).eval d
+        (Stage.castTranscript (memoryBytecodeZicclsmStage_of_any adm bitsOf G keyOf pubOf table h)
+          (zicclsmHostedTranscript adm bitsOf G keyOf pubOf table γ c β rounds (z, e))) =
+      let B := zicclsmHostedBatch adm bitsOf G keyOf pubOf table
+      let σ := zicclsmHostedClaim adm bitsOf G keyOf pubOf table x γ c β
+      let tr := B.decode σ rounds
+      let r := B.point tr
+      (⟨"public halt", zicclsmHaltCheck adm⟩ :: (B.roundChecks σ tr ++
+          [⟨"terminal", decide (B.finalValue σ tr =
+            zicclsmHostedTerminalValue adm bitsOf G keyOf pubOf table x γ c β r z e)⟩]),
+        (⟨x.1, γ, (MemberWindow.last adm.layout.logKBytecode
+          (le_max_left _ (adm.occupancy.M + 1))).point r, z⟩,
+          ⟨keyOf x.2, c, (MemberWindow.last (adm.occupancy.M + 1)
+            (le_max_right adm.layout.logKBytecode _)).point r, e⟩), d) :=
+  (Stage.eval_castTranscript _ x d _).trans
+    (eval_memoryBytecodeZicclsmHosted adm bitsOf G keyOf pubOf table x d γ c β rounds z e)
+
+/-- **The verifier's checks of `memory.bytecode` with no straddle family**
+(`adm.occupancy.any = false`): those of the plain stage (`eval_memoryBytecodeZicclsmPlain`), the
+mask-2 halt check, the round checks from `σ = β · c_in` and the terminal check
+`v' = β · (z_bc + γ_κ · eq(f, a_bc) · Σ_y col_y(a_bc))`; it reports no endpoint values.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
+(lines 325-349) and `native_terminal` (lines 1039-1055) -/
+theorem eval_memoryBytecodeZicclsmStage_of_any_eq_false [Inhabited K]
+    (h : adm.occupancy.any = false) (x : ZicclsmBytecodeInput adm × PortIn) (d : O.Data)
+    (γ : ZicclsmBytecodeTerm adm → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (zicclsmPlainBatch adm bitsOf (PortIn := PortIn) (counts := counts) K
+      G.Field).roundsSpec)
+    (z : F128) :
+    ((memoryBytecodeZicclsmStage adm bitsOf G keyOf pubOf table).script x).eval d
+        (Stage.castTranscript
+          (memoryBytecodeZicclsmStage_of_any_eq_false adm bitsOf G keyOf pubOf table h)
+          (zicclsmPlainTranscript adm bitsOf K G.Field γ β rounds z)) =
+      let B := zicclsmPlainBatch adm bitsOf (PortIn := PortIn) (counts := counts) K G.Field
+      let σ := β () * ZicclsmBytecode.inputClaim x.1 γ
+      let tr := B.decode σ rounds
+      let a : Fin adm.layout.logKBytecode → F128 := B.point tr
+      (⟨"public halt", zicclsmHaltCheck adm⟩ :: (B.roundChecks σ tr ++
+          [⟨"terminal", decide (B.finalValue σ tr = β () * (z + γ (.inl .kappa) *
+            ZicclsmBytecode.eqFinalAt a * ZicclsmBytecode.variantColumnSum a))⟩]),
+        (⟨x.1, γ, a, z⟩, ZicclsmBytecode.noEndpoints), d) :=
+  (Stage.eval_castTranscript _ x d _).trans
+    (eval_memoryBytecodeZicclsmPlain adm bitsOf K G.Field x d γ β rounds z)
 
 end BinaryJoltQed.Piop.Stages
