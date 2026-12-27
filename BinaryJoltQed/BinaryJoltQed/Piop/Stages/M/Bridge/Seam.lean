@@ -131,7 +131,7 @@ def registerThenSlots (bridge : BridgeView O) (N : SlotsNative O logT) :
       (SlotsPrefixOutput logT
         (CoverageOutput bridge.logRecords bridge.sourceCount bridge.registration.endpointCount)
         Unit) :=
-  (registerIntegerStage (.ofBridge bridge) fun a d => a.values = N.trueValues d a.ρ₁ a.r₁).seq
+  (registerIntegerCarryStage (.ofBridge bridge) fun a d => a.values = N.trueValues d a.ρ₁ a.r₁).seq
     (prefixRouterSlotsStage N (rv64imSlotsGathers (bridgeGather bridge) (bridgeGather_le bridge)))
     fun z => ⟨z.arithmetic.ρ₁, z.arithmetic.r₁, z.arithmetic.values, z.coverage⟩
 
@@ -142,7 +142,7 @@ false input claims an accepting run ends with true output claims only through a 
 one of the two stages. -/
 theorem registerThenSlots_cert (bridge : BridgeView O) (N : SlotsNative O logT) (h : N.Facts) :
     (registerThenSlots bridge N).Cert :=
-  Stage.Cert.seq (registerIntegerStage_cert _ _) (prefixRouterSlotsStage_cert N h _)
+  Stage.Cert.seq (registerIntegerCarryStage_cert _ _) (prefixRouterSlotsStage_cert N h _)
     fun z d => by
       change (RegisterView.ofBridge bridge).GatherSumHolds z.coverage d ∧
           z.arithmetic.values = N.trueValues d z.arithmetic.ρ₁ z.arithmetic.r₁ ↔
@@ -158,8 +158,8 @@ theorem registerThenSlots_errBound (bridge : BridgeView O) (N : SlotsNative O lo
     (registerThenSlots bridge N).errBound =
       (bridge.logRecords : ℝ≥0∞) / Fintype.card F128 + (Fintype.card F128 : ℝ≥0∞)⁻¹ +
         (36 : ℝ≥0∞) / Fintype.card F128 := by
-  change (registerIntegerStage _ _).errBound + (prefixRouterSlotsStage _ _).errBound = _
-  rw [registerIntegerStage_errBound, prefixRouterSlotsStage_errBound]
+  change (registerIntegerCarryStage _ _).errBound + (prefixRouterSlotsStage _ _).errBound = _
+  rw [registerIntegerCarryStage_errBound, prefixRouterSlotsStage_errBound]
   rfl
 
 end BinaryJoltQed.Piop.Stages.M

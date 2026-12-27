@@ -48,7 +48,7 @@ theorem zicclsmSlotFold_eq_sum (ρ : LaneRouter) :
     zicclsmSlotFold adm w R r₁ x ρ = ∑ j, eq r₁ (bits j) * zicclsmSourceTable adm w R x ρ j *
       mleAt (fun i => x (ρ.selectSlot i))
         (fun h => Tables.select adm.widths (bitsField w) adm.pub ρ h j) :=
-  twoPartValue_weightedSum _ _ _ _ _
+  twoPartValue_sum_mul _ _ _ _ _
 
 /-- **Each mask-2 selector factor is the product of the member's selector cells**: Variant
 `Variant(x_{10:16}, ·)`, Shift `Pos₀ Pos₁ ShiftKind`, Memory `Pos₀ AccessKind`, Compare
