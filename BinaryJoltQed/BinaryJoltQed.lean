@@ -1572,6 +1572,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Refinement
 import BinaryJoltQed.Piop.Integer.Proofs.ReplayBytes
 import BinaryJoltQed.Piop.Integer.Proofs.Risk
 import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Bounds
+import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Endpoints
 import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Estimates
 import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Prefix
 import BinaryJoltQed.Piop.Integer.Proofs.Sampler.Run
@@ -1580,6 +1581,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.SamplerCursor
 import BinaryJoltQed.Piop.Integer.Proofs.SearchWork
 import BinaryJoltQed.Piop.Integer.Proofs.Security
 import BinaryJoltQed.Piop.Integer.Proofs.SelectedCovers
+import BinaryJoltQed.Piop.Integer.Proofs.SelectedFront
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Cycle
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Digits
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Draws
@@ -2314,9 +2316,11 @@ import BinaryJoltQed.Piop.Stages.M.Front.Cert
 import BinaryJoltQed.Piop.Stages.M.Front.Context
 import BinaryJoltQed.Piop.Stages.M.Front.ErrorBound
 import BinaryJoltQed.Piop.Stages.M.Front.Exponent
+import BinaryJoltQed.Piop.Stages.M.Front.Ideal
 import BinaryJoltQed.Piop.Stages.M.Front.Prefix
 import BinaryJoltQed.Piop.Stages.M.Front.Published
 import BinaryJoltQed.Piop.Stages.M.Front.Script
+import BinaryJoltQed.Piop.Stages.M.Front.Selected
 import BinaryJoltQed.Piop.Stages.M.Outer.AuxHost
 import BinaryJoltQed.Piop.Stages.M.Outer.AuxOpening
 import BinaryJoltQed.Piop.Stages.M.Outer.Batch

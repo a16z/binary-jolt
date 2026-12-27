@@ -1606,6 +1606,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Risk.lean`](BinaryJoltQed/Piop/Integer/Proofs/Risk.lean) | Exponential bounds for the remaining sampler work | hand-written |
 | [`Piop/Integer/Proofs/Sampler.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler.lean) | Proofs of the prime sampler and number-theory statements | hand-written |
 | [`Piop/Integer/Proofs/Sampler/Bounds.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Bounds.lean) | Conditional upper bounds for the sampler | hand-written |
+| [`Piop/Integer/Proofs/Sampler/Endpoints.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Endpoints.lean) | Rust's prime sampler reads only the endpoints of its interval | hand-written |
 | [`Piop/Integer/Proofs/Sampler/Estimates.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Estimates.lean) | Sampler event estimates | hand-written |
 | [`Piop/Integer/Proofs/Sampler/Prefix.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Prefix.lean) | The prime sampler depends only on the draws it reads | hand-written |
 | [`Piop/Integer/Proofs/Sampler/Run.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sampler/Run.lean) | Pathwise guarantees for the sampler | hand-written |
@@ -1613,6 +1614,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/SearchWork.lean`](BinaryJoltQed/Piop/Integer/Proofs/SearchWork.lean) | Work failure for the published prime sampler | hand-written |
 | [`Piop/Integer/Proofs/Security.lean`](BinaryJoltQed/Piop/Integer/Proofs/Security.lean) | Proofs of the security statements of the integer front | hand-written |
 | [`Piop/Integer/Proofs/SelectedCovers.lean`](BinaryJoltQed/Piop/Integer/Proofs/SelectedCovers.lean) | The room a selected plan leaves for the prime sampler | hand-written |
+| [`Piop/Integer/Proofs/SelectedFront.lean`](BinaryJoltQed/Piop/Integer/Proofs/SelectedFront.lean) | The integer front at a selected plan, with no premise on the plan | hand-written |
 | [`Piop/Integer/Proofs/Shared/Cycle.lean`](BinaryJoltQed/Piop/Integer/Proofs/Shared/Cycle.lean) | Proofs for coverage and pointer validity at the shared cycle draws | hand-written |
 | [`Piop/Integer/Proofs/Shared/Digits.lean`](BinaryJoltQed/Piop/Integer/Proofs/Shared/Digits.lean) | Coordinate restrictions and the mirror identity for pointer digits | hand-written |
 | [`Piop/Integer/Proofs/Shared/Draws.lean`](BinaryJoltQed/Piop/Integer/Proofs/Shared/Draws.lean) | Residual tests along the challenge path of a host batch | hand-written |
@@ -2347,9 +2349,11 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Front/Context.lean`](BinaryJoltQed/Piop/Stages/M/Front/Context.lean) | The public context of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/M/Front/ErrorBound.lean) | The soundness error of the exponent checks in closed form | hand-written |
 | [`Piop/Stages/M/Front/Exponent.lean`](BinaryJoltQed/Piop/Stages/M/Front/Exponent.lean) | The auxiliary commitment and the exponent checks of the RV64IM integer front | hand-written |
+| [`Piop/Stages/M/Front/Ideal.lean`](BinaryJoltQed/Piop/Stages/M/Front/Ideal.lean) | The integer front at the ideal interval runs the published one | hand-written |
 | [`Piop/Stages/M/Front/Prefix.lean`](BinaryJoltQed/Piop/Stages/M/Front/Prefix.lean) | The prime-field prefix of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/Published.lean`](BinaryJoltQed/Piop/Stages/M/Front/Published.lean) | The RV64IM integer front at the planner's prime source | hand-written |
 | [`Piop/Stages/M/Front/Script.lean`](BinaryJoltQed/Piop/Stages/M/Front/Script.lean) | The RV64IM integer front with the script of the integer development | hand-written |
+| [`Piop/Stages/M/Front/Selected.lean`](BinaryJoltQed/Piop/Stages/M/Front/Selected.lean) | The RV64IM integer front at a plan the planner selected | hand-written |
 | [`Piop/Stages/M/Outer/AuxHost.lean`](BinaryJoltQed/Piop/Stages/M/Outer/AuxHost.lean) | The auxiliary member of `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Outer/AuxOpening.lean`](BinaryJoltQed/Piop/Stages/M/Outer/AuxOpening.lean) | The auxiliary opening | hand-written |
 | [`Piop/Stages/M/Outer/Batch.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Batch.lean) | The hosted batch of `spartan.outer` on RV64IM | hand-written |
