@@ -104,17 +104,6 @@ pub(crate) struct IntegerBridgeCapacity {
 }
 
 impl IntegerBridgeCapacity {
-    pub(crate) fn new(
-        placement: &RecordPlacement,
-        integer: &PreparedInteger,
-    ) -> Result<Self, Box<dyn Error>> {
-        Self::plan(
-            Some((placement, integer)),
-            None,
-            HostedMembers::from_hosting(integer.hosting()),
-        )
-    }
-
     pub(crate) fn for_families(families: &FamilyDescriptor) -> Result<Self, Box<dyn Error>> {
         let mut capacity = Self::for_arithmetic(families)?;
         if !families.binary().is_empty() {

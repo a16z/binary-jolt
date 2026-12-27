@@ -1,5 +1,5 @@
 use binary_jolt_prover::recorder::{Steps, StreamRecorder};
-use binary_jolt_prover::stages::hosted::{HostedOutcome, HostedProver, HostedRecorder};
+use binary_jolt_prover::stages::hosted::{HostedProver, HostedRecorder};
 use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_transcript::LaneKeccak;
@@ -14,9 +14,6 @@ use jolt_sumcheck::{prove_batch, SequentialRounds, SumcheckError};
 use jolt_transcript::ProverState;
 
 use super::{DeviceOuterProof, OuterError};
-use crate::backend::front::setup::{
-    AuxOutcomeView, AuxProofRanges, FrontError, OutcomeViews, ReceiptId, SparseOutcomeView,
-};
 use crate::device::schedule::outer::{FoldedOuter, FoldedOuterRows, NativeRounds};
 use crate::device::{PlanError, ProofContext, Shape, TableId, OUTER};
 
@@ -53,7 +50,6 @@ impl Layout {
         plan: &Plan,
         transcript: &mut ProverState<LaneKeccak>,
         members: Vec<Box<dyn HostedProver>>,
-        used_resident: bool,
         out: &mut WireOutput,
     ) -> Result<DeviceOuterProof, OuterError> {
         let mut native = NativeRounds::new(
@@ -114,108 +110,7 @@ impl Layout {
                     points: outputs,
                 },
             ),
-            used_resident,
             outcomes,
-        })
-    }
-}
-
-/// Ordered outer hosted-member adapter for the resident front: queues sparse prologue
-/// members first and optional auxiliary reduction last, consumes decoder and
-/// record borrows at the final member read, and builds [`OutcomeViews`] for
-/// [`ResidentFront::finish_outer`](crate::backend::front::setup::ResidentFront::finish_outer).
-#[derive(Clone, Debug)]
-pub(crate) struct ResidentOuterAdapter {
-    prologue_members: usize,
-    expect_auxiliary: bool,
-    aux_proof_ranges: Option<AuxProofRanges>,
-    decoder_consumed: bool,
-    records_consumed: bool,
-}
-
-#[cfg_attr(
-    not(all(test, feature = "test-utils")),
-    expect(dead_code, reason = "I3 resident outer adapter is activated by I4")
-)]
-impl ResidentOuterAdapter {
-    pub(crate) fn new(
-        prologue_members: usize,
-        aux_proof_ranges: Option<AuxProofRanges>,
-    ) -> Result<Self, FrontError> {
-        let expect_auxiliary = aux_proof_ranges.is_some();
-        Ok(Self {
-            prologue_members,
-            expect_auxiliary,
-            aux_proof_ranges,
-            decoder_consumed: false,
-            records_consumed: false,
-        })
-    }
-
-    pub(crate) fn expected_total_members(&self) -> usize {
-        self.prologue_members + usize::from(self.expect_auxiliary)
-    }
-
-    /// Marks the decoder and record member borrows consumed at the last member read.
-    pub(crate) fn consume_borrows(&mut self) -> Result<(), FrontError> {
-        if self.decoder_consumed || self.records_consumed {
-            return Err(FrontError::AlreadyResolved);
-        }
-        self.decoder_consumed = true;
-        self.records_consumed = true;
-        Ok(())
-    }
-
-    /// Splits ordered outer hosted outcomes (`sparse[..prologue_members]` then
-    /// optional trailing `auxiliary`) into [`OutcomeViews`].
-    pub(crate) fn into_outcomes(
-        self,
-        outcomes: &[HostedOutcome],
-        outer_receipt: ReceiptId,
-    ) -> Result<OutcomeViews, FrontError> {
-        let pairs: Vec<(Vec<F128>, Vec<F128>)> = outcomes
-            .iter()
-            .map(|outcome| (outcome.point.clone(), outcome.output_claims.clone()))
-            .collect();
-        self.into_point_claims(&pairs, outer_receipt)
-    }
-
-    /// Splits ordered `(point, output_claims)` pairs from resident outer
-    /// execution (`sparse[..prologue_members]` then optional trailing
-    /// `auxiliary`) into [`OutcomeViews`] without constructing host
-    /// `Box<dyn HostedProver>` wrappers.
-    pub(crate) fn into_point_claims(
-        self,
-        outcomes: &[(Vec<F128>, Vec<F128>)],
-        outer_receipt: ReceiptId,
-    ) -> Result<OutcomeViews, FrontError> {
-        if outcomes.len() != self.expected_total_members() {
-            return Err(FrontError::OuterOutcomeCount);
-        }
-        let (sparse_slice, aux_slice) = outcomes.split_at(self.prologue_members);
-        let sparse = sparse_slice
-            .iter()
-            .map(|(point, output_claims)| SparseOutcomeView {
-                point: point.clone(),
-                output_claims: output_claims.clone(),
-            })
-            .collect();
-        let auxiliary = match (self.aux_proof_ranges, aux_slice) {
-            (None, []) => Vec::new(),
-            (Some(proof_ranges), [(point, output_claims)]) => vec![AuxOutcomeView {
-                point: point.clone(),
-                output_claims: output_claims.clone(),
-                proof_ranges,
-            }],
-            _ => return Err(FrontError::AuxStateMismatch),
-        };
-        Ok(OutcomeViews {
-            prologue_members: self.prologue_members,
-            sparse,
-            auxiliary,
-            outer_receipt,
-            decoder_consumed: self.decoder_consumed,
-            records_consumed: self.records_consumed,
         })
     }
 }

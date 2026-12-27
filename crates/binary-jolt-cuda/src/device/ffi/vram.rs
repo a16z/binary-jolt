@@ -1,4 +1,4 @@
-//! Boundary samples for the isolated gpu_stage_audit launcher.
+//! Device VRAM boundary sampling.
 use std::collections::BTreeMap;
 
 use crate::device::schedule::receipts::VramSummary;

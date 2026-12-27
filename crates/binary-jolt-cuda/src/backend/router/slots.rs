@@ -7,7 +7,7 @@ use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::routers::router_shapes;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
-use binary_jolt_prover::prover::{ClearSends, CpuBackend, CpuKernels, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuKernels};
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_prover::stages::hosted::device::{
     BridgeGatherSpec, DeviceCompletion, DeviceMemberTerminal, DevicePrefixExit, HostedDeviceSpec,
@@ -160,7 +160,7 @@ enum SlotsAdmission<'a> {
         members: Vec<MixedSlotMember<'a>>,
         exit_shares: usize,
     },
-    CpuFallback,
+    Unsupported,
 }
 
 fn admit_slots_members<'a>(
@@ -224,7 +224,7 @@ fn admit_slots_members<'a>(
     if gathers.len() == members.len() {
         Ok(SlotsAdmission::HostGathers(gathers))
     } else {
-        Ok(SlotsAdmission::CpuFallback)
+        Ok(SlotsAdmission::Unsupported)
     }
 }
 
@@ -317,16 +317,6 @@ impl SlotsLayout {
             native,
             prefix,
         })
-    }
-
-    pub(super) fn straddle_load(&self) -> bool {
-        self.straddle_load
-    }
-
-    pub(super) fn prefix_shares(&self) -> usize {
-        self.prefix
-            .as_ref()
-            .map_or(0, |job| job.plan().prefix_shares())
     }
 
     fn select(
@@ -425,24 +415,15 @@ impl CudaSession<'_> {
         transcript: &mut T,
         outer: &Outer,
         out: &mut WireOutput,
-        sends: &mut ClearSends,
+        _sends: &mut ClearSends,
     ) -> Result<Output, BinaryJoltProverError> {
         let _span = tracing::info_span!("rv64i.router.slots").entered();
         let routers = self.shape.router_layouts_for(checked.families());
-        if routers.slots.is_none()
-            && !self
-                .shape
-                .memory_layouts_for(checked.families())
-                .covers_hosted_ports(checked)
-        {
-            crate::capability::zicclsm_capability(checked.layout().configuration())
-                .map_err(crate::backend::device)?;
-        }
         let duplex = transcript
             .device_duplex()
             .map_err(|error| BinaryJoltProverError::Device(Box::new(error)))?;
         let proof = kernels.session().proof_scope();
-        let refuse_or_fallback =
+        let refuse_if_resident =
             |kernels: &mut CpuKernels<'_, D>,
              members: Option<Vec<Box<dyn HostedProver>>>|
              -> Result<Option<BinaryJoltProverError>, BinaryJoltProverError> {
@@ -468,22 +449,18 @@ impl CudaSession<'_> {
                 Ok(None)
             };
         let (Some(layout), Some(_)) = (routers.slots.as_ref(), duplex) else {
-            if let Some(error) = refuse_or_fallback(kernels, None)? {
+            if let Some(error) = refuse_if_resident(kernels, None)? {
                 return Err(error);
             }
-            self.allow_host(BATCH)?;
-            return CpuBackend
-                .router_slots_stream(checked, kernels, witness, transcript, outer, out, sends);
+            return Err(self.fail_device_stage(BATCH));
         };
         if layout.straddle_load != checked.families().has_straddle_load()
             || !self.admits_router_trace(proof, &layout.origin)?
         {
-            if let Some(error) = refuse_or_fallback(kernels, None)? {
+            if let Some(error) = refuse_if_resident(kernels, None)? {
                 return Err(error);
             }
-            self.allow_host(BATCH)?;
-            return CpuBackend
-                .router_slots_stream(checked, kernels, witness, transcript, outer, out, sends);
+            return Err(self.fail_device_stage(BATCH));
         }
         check_queued(kernels, &SlotsShape::new(checked)?)?;
         let members = kernels
@@ -532,7 +509,7 @@ impl CudaSession<'_> {
                             exit_shares,
                         )))
                     }
-                    SlotsAdmission::CpuFallback => Ok(None),
+                    SlotsAdmission::Unsupported => Ok(None),
                 })
         };
         let selected = match selected {
@@ -555,9 +532,7 @@ impl CudaSession<'_> {
                         op: "resident bigint prefix requires device router.slots",
                     }));
                 }
-                self.allow_host(BATCH)?;
-                return CpuBackend
-                    .router_slots_stream(checked, kernels, witness, transcript, outer, out, sends);
+                return Err(self.fail_device_stage(BATCH));
             }
         };
         let straddle_records = checked.families().straddle_records();
@@ -577,12 +552,10 @@ impl CudaSession<'_> {
                 Some((maps, invocation))
             } else {
                 drop(selected);
-                if let Some(error) = refuse_or_fallback(kernels, Some(members))? {
+                if let Some(error) = refuse_if_resident(kernels, Some(members))? {
                     return Err(error);
                 }
-                self.allow_host(BATCH)?;
-                return CpuBackend
-                    .router_slots_stream(checked, kernels, witness, transcript, outer, out, sends);
+                return Err(self.fail_device_stage(BATCH));
             }
         } else {
             None

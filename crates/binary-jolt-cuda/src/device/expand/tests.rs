@@ -26,7 +26,6 @@ use binary_jolt_verifier::whir::WhirBits;
 
 use super::host::{decode, Declined, MAX_CHUNKS};
 use super::*;
-use crate::continuation_plan::ExpansionCounts;
 use crate::device::{fits, whir, ArenaPlan, ExpandRefusal, Shape, DEVICE_BYTES};
 
 /// Byte-addressed arena memory, holding only the words written to it.
@@ -594,40 +593,6 @@ fn continuation_expands_store_heavy_cut() {
     let expanded = expand_on_model(&witness, rows, &truth, &shape).unwrap();
     assert!(expanded.input.tape.len() > expand.tape);
     assert_matches(&expanded, &truth, "store-heavy continuation");
-}
-
-// keep: (b) the scout's bounds hold at the expansion builder's tape and patch limits.
-#[test]
-fn native_rv64im_scout_expansion_bounds_cover_padding_seam() {
-    let configuration = Configuration::RV64I.with(Addon::M);
-    let witness = fixture(Program::ByteCopy, configuration, 10);
-    let mut truth = Truth::of(&witness);
-    let mut padding = truth.index.len() - 1;
-    while truth.index[padding - 1] == truth.index[padding] {
-        padding -= 1;
-    }
-    let families = FamilyDescriptor::new(witness.layout(), 10, &[], &[]).unwrap();
-    let bound = ExpansionCounts::native_rv64im_bound(&families, padding, false).unwrap();
-    // A padded continuation keeps the real NextPC in the last admitted row.
-    truth.words[padding - 1][4] ^= 1;
-    let capacity = ExpandCapacity {
-        tape: bound.tape_words,
-        patches: bound.patches,
-        ..ample(&witness)
-    };
-    let rows = witness.bits();
-    let shape = shape_for(&witness, capacity);
-    let expanded = expand_on_model(&witness, rows, &truth, &shape).unwrap();
-    assert_eq!(expanded.input.patch_count(), 1);
-    assert_matches(&expanded, &truth, "padded continuation boundary");
-    let insufficient = shape_for(
-        &witness,
-        ExpandCapacity {
-            patches: 0,
-            ..capacity
-        },
-    );
-    assert!(expand_on_model(&witness, rows, &truth, &insufficient).is_none());
 }
 
 // keep: (e) inputs larger than the declared capacity keep the CPU's words
@@ -1253,7 +1218,13 @@ fn commit_staged_expansion_inputs_stay_disjoint_and_release_leases() {
     )
     .unwrap()
     .with_hash_suite(preprocessing.hash_suite());
-    let shape = Shape::rv64i(&preprocessing, &families, &commit, ample(&witness), 64).unwrap();
+    let mut shape = Shape::new(
+        10,
+        u32::try_from(families.placement().committed_sheets()).unwrap(),
+        Vec::new(),
+    );
+    shape.commit(&commit).unwrap();
+    shape.expand(ample(&witness)).unwrap();
     let layout = shape.expand_layout().unwrap();
     assert!(layout.can_stage_at_commit());
 

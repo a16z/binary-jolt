@@ -6,7 +6,7 @@ use binary_jolt_arith::BitsRow;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::DigitWord;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
-use binary_jolt_prover::prover::{ClearSends, CpuBackend, CpuKernels, ProvingBackend};
+use binary_jolt_prover::prover::{ClearSends, CpuKernels, ProvingBackend};
 use binary_jolt_prover::state::{Host, ProofScope, PublishHosted, TakeHosted};
 use binary_jolt_transcript::schedule::{EndState, Failure, Output as WireOutput};
 use binary_jolt_transcript::LaneKeccak;
@@ -100,7 +100,7 @@ pub(super) fn prove_bytecode<S, T, D>(
         &mut ClearSends,
     ) -> Result<(), BinaryJoltProverError>,
     sends: &mut ClearSends,
-) -> Result<(Output, bool), BinaryJoltProverError>
+) -> Result<Output, BinaryJoltProverError>
 where
     S: BitsCommitmentScheme,
     T: PreparedTranscript,
@@ -116,7 +116,6 @@ where
     let hosting = checked.hosting().map_err(BinaryJoltVerifierError::from)?;
     let hosted = hosting.members(RoundBatch::Bytecode).next().is_some();
     let missing = || device(CapabilityMiss::Stage { stage: BATCH });
-    let requested = layout.is_some();
     let layout = {
         let _span = tracing::info_span!("cuda.memory.bytecode.match").entered();
         match layout.filter(|layout| layout.holds_geometry(checked.log_T(), bytecode.rows().len()))
@@ -134,19 +133,7 @@ where
         }
     };
     let Some(layout) = layout else {
-        let legacy_m = checked.families().has_integer_records()
-            && hosting.members(RoundBatch::Bytecode).count() == 1;
-        if records.is_some() || (requested && hosted && !legacy_m) {
-            return Err(missing());
-        }
-        session.allow_host(BATCH)?;
-        let _span = tracing::info_span!("cuda.memory.bytecode.cpu", hosted).entered();
-        if hosted {
-            tracing::warn!("CPU bytecode selected for a shape without hosted projections");
-        }
-        return CpuBackend
-            .memory_bytecode_stream(checked, kernels, (transcript, out), inputs, host, sends)
-            .map(|proof| (proof, false));
+        return Err(session.fail_device_stage(BATCH));
     };
     let (admitted, challenges) = {
         let _span = tracing::info_span!("cuda.memory.bytecode.admit").entered();
@@ -252,7 +239,7 @@ where
         &challenges,
         column_point,
     )?;
-    Ok((output, true))
+    Ok(output)
 }
 
 fn fold<S: BitsCommitmentScheme>(
