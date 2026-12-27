@@ -520,32 +520,29 @@ fn extract_direct_sender_consts(
         }
         _ => return None,
     };
-    match functional {
-        Functional::Head { port, .. } => {
-            let port_bits = family.port_lane_bits(port).min(lanes_bits);
-            if table.lane_start != 0 || table.lane_end < port_bits {
-                return None;
-            }
-            let mask = (1usize << port_bits) - 1;
-            if local_consts.len() <= mask {
-                return None;
-            }
-            if (0..=mask).all(|idx| local_consts[idx].is_zero()) {
-                return Some(Vec::new());
-            }
-            let mut out = Vec::with_capacity(lane_count);
-            for l in 0..lane_count {
-                out.push(local_consts[l & mask]);
-            }
-            Some(out)
+    if let Functional::Head { port, .. } = functional {
+        let port_bits = family.port_lane_bits(port).min(lanes_bits);
+        if table.lane_start != 0 || table.lane_end < port_bits {
+            return None;
         }
-        _ => {
-            let c = *local_consts.first()?;
-            if c.is_zero() {
-                Some(Vec::new())
-            } else {
-                Some(vec![c; lane_count])
-            }
+        let mask = (1usize << port_bits) - 1;
+        if local_consts.len() <= mask {
+            return None;
+        }
+        if (0..=mask).all(|idx| local_consts[idx].is_zero()) {
+            return Some(Vec::new());
+        }
+        let mut out = Vec::with_capacity(lane_count);
+        for l in 0..lane_count {
+            out.push(local_consts[l & mask]);
+        }
+        Some(out)
+    } else {
+        let c = *local_consts.first()?;
+        if c.is_zero() {
+            Some(Vec::new())
+        } else {
+            Some(vec![c; lane_count])
         }
     }
 }
@@ -566,32 +563,27 @@ fn lower_sender_fields(
     let mut compiled_lanes: Vec<Option<PortReads>> = (0..lane_count).map(|_| None).collect();
 
     let owned_fields;
-    let field_groups: &[Vec<Functional>] = match cache {
-        Some(c) => {
-            if c.sender_fields[linked_idx].is_none() {
-                let zero_lane = vec![ZERO; lanes_bits];
-                let reads = PortReads::compile(family, send.points, &zero_lane, Some(send.mirror))
-                    .map_err(|_| {
-                        HostedRecordError::Shape("failed to compile verifier PortReads")
-                    })?;
-                let fields = family.fields(&reads).map_err(|_| {
-                    HostedRecordError::Shape("failed to derive verifier PortFamily::fields")
-                })?;
-                compiled_lanes[0] = Some(reads);
-                c.sender_fields[linked_idx] = Some(fields);
-            }
-            c.sender_fields[linked_idx].as_deref().unwrap_or(&[])
-        }
-        None => {
+    let field_groups: &[Vec<Functional>] = if let Some(c) = cache {
+        if c.sender_fields[linked_idx].is_none() {
             let zero_lane = vec![ZERO; lanes_bits];
             let reads = PortReads::compile(family, send.points, &zero_lane, Some(send.mirror))
                 .map_err(|_| HostedRecordError::Shape("failed to compile verifier PortReads"))?;
-            owned_fields = family.fields(&reads).map_err(|_| {
+            let fields = family.fields(&reads).map_err(|_| {
                 HostedRecordError::Shape("failed to derive verifier PortFamily::fields")
             })?;
             compiled_lanes[0] = Some(reads);
-            &owned_fields
+            c.sender_fields[linked_idx] = Some(fields);
         }
+        c.sender_fields[linked_idx].as_deref().unwrap_or(&[])
+    } else {
+        let zero_lane = vec![ZERO; lanes_bits];
+        let reads = PortReads::compile(family, send.points, &zero_lane, Some(send.mirror))
+            .map_err(|_| HostedRecordError::Shape("failed to compile verifier PortReads"))?;
+        owned_fields = family.fields(&reads).map_err(|_| {
+            HostedRecordError::Shape("failed to derive verifier PortFamily::fields")
+        })?;
+        compiled_lanes[0] = Some(reads);
+        &owned_fields
     };
 
     let mut out = Vec::with_capacity(field_groups.len());
@@ -619,8 +611,8 @@ fn lower_sender_fields(
                     let active_lanes = 1usize << port_bits;
                     let mask = active_lanes - 1;
                     let mut local = Vec::with_capacity(active_lanes);
-                    for l in 0..active_lanes {
-                        if compiled_lanes[l].is_none() {
+                    for (l, lane_slot) in compiled_lanes.iter_mut().enumerate().take(active_lanes) {
+                        if lane_slot.is_none() {
                             let pt = lane_point(lanes_bits, l);
                             let compiled =
                                 PortReads::compile(family, send.points, &pt, Some(send.mirror))
@@ -629,9 +621,9 @@ fn lower_sender_fields(
                                             "failed to compile verifier PortReads",
                                         )
                                     })?;
-                            compiled_lanes[l] = Some(compiled);
+                            *lane_slot = Some(compiled);
                         }
-                        let reads = compiled_lanes[l]
+                        let reads = lane_slot
                             .as_ref()
                             .ok_or(HostedRecordError::Shape("missing compiled lane reads"))?;
                         let c = reads
@@ -1344,7 +1336,7 @@ impl CompactPortFamilyImage {
             if !family_hit {
                 cache.nodes = DagNodeKey::from_slice(first.nodes);
                 cache.col_tags = col_tags;
-                cache.col_varies = col_varies.clone();
+                cache.col_varies.clone_from(&col_varies);
                 cache.members.clear();
                 cache.members.reserve(specs.len());
             }

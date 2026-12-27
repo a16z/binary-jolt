@@ -1894,8 +1894,9 @@ fn extract_carry_dfas(
         let entry = combined.entry(cols).or_insert(SymCoeff::ZERO);
         *entry = arena.add(*entry, coeff);
     }
-    let mut groups: BTreeMap<(usize, Vec<usize>, u128), (SymCoeff, Vec<Vec<usize>>)> =
-        BTreeMap::new();
+    type CarryGroupKey = (usize, Vec<usize>, u128);
+    type CarryGroupVal = (SymCoeff, Vec<Vec<usize>>);
+    let mut groups: BTreeMap<CarryGroupKey, CarryGroupVal> = BTreeMap::new();
     let mut out: Vec<(Vec<usize>, SymCoeff)> = Vec::new();
     for (cols, coeff) in combined {
         if coeff.val.is_zero() {
