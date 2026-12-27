@@ -2332,6 +2332,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 import BinaryJoltQed.Piop.Stages.M.Chain.Advice
+import BinaryJoltQed.Piop.Stages.M.Chain.Columns
 import BinaryJoltQed.Piop.Stages.M.Chain.Hosted
 import BinaryJoltQed.Piop.Stages.M.Chain.TailAux
 import BinaryJoltQed.Piop.Stages.M.Chain.ToTail
