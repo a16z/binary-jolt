@@ -7,8 +7,8 @@ import BinaryJoltQed.Machine.Run.Proofs.Statements
 # The input claims of a mask-2 proof give a halting Sail run
 
 This file is the `RV64I_Zicclsm` counterpart of `rv64iPre_haltingSailRun_of_matches`: if a bit
-table satisfies the input claims `ZicclsmPre` of the Zicclsm PIOP and the value bind's identity
-`Zicclsm.StraddleValueHolds` at an admitted context that matches an epoch-1 instance, the
+table satisfies the input claims `ZicclsmDecodedPre` of the Zicclsm PIOP and the value bind's
+identity `Zicclsm.StraddleValueHolds` at an admitted context that matches an epoch-1 instance, the
 instance has a halting Sail run (`Spec.Epoch1.HaltingSailRun`).
 
 The proof feeds the configured Sail lift (`Machine.Run.configured_sail_extract_sound`, which
@@ -36,15 +36,15 @@ open Interactive (OracleBundle)
 
 /-- **The input claims of a mask-2 proof give a halting Sail run.** Let a mask-2 admitted context
 match an epoch-1 instance `i` (`ZicclsmAdmittedMatchesInstance`). If a bit table satisfies the
-input claims `ZicclsmPre` and the value bind's identity `Zicclsm.StraddleValueHolds`, then `i`
-has a halting Sail run: at most `2^logT` successful Sail steps from the instance's Sail start,
+input claims `ZicclsmDecodedPre` and the value bind's identity `Zicclsm.StraddleValueHolds`, then
+`i` has a halting Sail run: at most `2^logT` successful Sail steps from the instance's Sail start,
 admissible in the RAM window of `RV64I_Zicclsm`, that fit every record capacity, stop at the
 instance's final PC on the selected halt instruction, and end in a state that holds the public
 outputs (`Spec.Epoch1.PublicRun`).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 theorem zicclsmPre_haltingSailRun_of_matches {s : Shape} {i : Instance s} {adm : ZicclsmAdmitted}
     (m : ZicclsmAdmittedMatchesInstance i adm) {O : OracleBundle} {view : TableView adm.layout O}
-    {bitsOf : O.Data → adm.layout.BitTable} {d : O.Data} (pre : ZicclsmPre adm view bitsOf d)
+    {bitsOf : O.Data → adm.layout.BitTable} {d : O.Data} (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) : ∃ n, HaltingSailRun i n := by
   obtain ⟨-, admits, -, -, -⟩ := m.sourceFacts
   have sound := m.soundPremises

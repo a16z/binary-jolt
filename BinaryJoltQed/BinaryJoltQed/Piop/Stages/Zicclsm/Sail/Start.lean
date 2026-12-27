@@ -177,7 +177,7 @@ theorem sourceFacts :
   exact rows.admitted
 
 /-- **A matching context is a valid public instance** of configuration `RV64I_Zicclsm` over the
-instance's source program: the exponents and widths the base admitted, the encoded rows, the PC
+instance's source program: the exponents and the selected widths, the encoded rows, the PC
 range, the window and the program facts of `sourceFacts`. -/
 theorem validInstance :
     Constraints.Run.ValidInstance zicclsmConfiguration adm.layout.logT adm.widths adm.pub
@@ -185,10 +185,8 @@ theorem validInstance :
   obtain ⟨aligned, -, lists, rows, -⟩ := m.sourceFacts
   have range := (m.pub_transport fun _ _ pub => pub.PcRangeFits).mpr
     (BaseAdmitted.pcRangeFits i.base)
-  have layout := i.base.layout
-  rw [(admitBase_fields i.checked).2.1, ← m.logT, ← m.widths] at layout
-  exact ⟨layout.1, layout.2.1, adm.admissible, adm.encoded, range, adm.ramAligned, m.ramFits,
-    aligned, lists, rows⟩
+  exact ⟨m.widthsAdmitted.1, m.widthsAdmitted.2, adm.admissible, adm.encoded, range,
+    adm.ramAligned, m.ramFits, aligned, lists, rows⟩
 
 variable {bits : Fin (2 ^ adm.layout.logT) → Fin 256 → F128} {records : List StraddleRecord}
 

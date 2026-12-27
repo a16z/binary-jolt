@@ -42,7 +42,7 @@ native store and the record updates.
 * `zicclsmNativePre_outputsAgree`, `zicclsmNativePre_protectionHolds`,
   `zicclsmNativePre_ramAccess`: three whole-run entries from the native input claims.
 * `ZicclsmAdmitted.straddleRecords_cycle_lt`: every reconstructed record names a trace cycle.
-* `zicclsmPre_runEntries`: `ZicclsmPre` and `DeltasMatch` give `ZicclsmRunEntries`.
+* `zicclsmPre_runEntries`: `ZicclsmDecodedPre` and `DeltasMatch` give `ZicclsmRunEntries`.
 
 ## References
 
@@ -255,8 +255,10 @@ theorem zicclsmNativePre_outputsAgree
   simp only [adm.readingOf_increment_eq_records bits rows deltas] at outputs
   exact outputs
 
-/-- **No store and no record changes a protected word**: the protection conjunct of the native
-input claims on the reading of the crossing rows, under `DeltasMatch`.
+/-- **No store changes a protected word, and the records add nothing to one**: the protection
+conjunct of the native input claims on the reading of the crossing rows, under `DeltasMatch`.
+The record part bounds the summed increment of all records at each protected word and cycle, not
+each record: two records whose increments cancel pass, as in Rust's check.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::protect`
 (line 322) -/
 theorem zicclsmNativePre_protectionHolds
@@ -315,6 +317,17 @@ section Pre
 variable (adm : ZicclsmAdmitted) {O : Interactive.OracleBundle} (view : TableView adm.layout O)
   (bitsOf : O.Data → adm.layout.BitTable) (d : O.Data)
 
+/-- **The input claims that the Sail reconstruction reads**: the native claims and the straddle
+claims of `ZicclsmPre`, without its one-hot digit conjunct. The reconstruction reads only the
+decoded pointer values of the live records, and `StraddleTablesValid` bounds the decoded cycles
+directly. A digit that sets two indicators can decode to the value of a third (for width 2, the
+indicators of 1 and 2 against the indicator of 3), so the decoded values do not determine the
+digit cells; Rust checks the cells with the tail's `OneHot` member
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:77-90`). -/
+def ZicclsmDecodedPre : Prop :=
+  ZicclsmNativePre adm (bitsOf d) (adm.readingOf (adm.straddleRowsOf view d)) ∧
+    ZicclsmStraddlePre adm (bitsOf d) (adm.straddleRowsOf view d)
+
 /-- **The whole-run entries that the Zicclsm input claims give** on the reconstructed records of
 the decoded rows (`ZicclsmAdmitted.straddleRecords`), with the 0/1 embedding of the bit table:
 every record names a trace cycle (the first conjunct of `Constraints.Run.StraddleRecordsHold`),
@@ -331,7 +344,8 @@ structure ZicclsmRunEntries : Prop where
   /-- Batch `memory.read`: the final RAM with record updates agrees with the outputs. -/
   outputs : Constraints.Run.OutputsAgree adm.widths (bitsField (bitsOf d))
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub
-  /-- Batch `memory.read`: no store and no record changes a protected word. -/
+  /-- Batch `memory.read`: no store changes a protected word, and the summed record increment
+  at each protected word and cycle is zero. -/
   protection : Constraints.Run.ProtectionHolds adm.widths (bitsField (bitsOf d))
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub adm.protectedWords
 
@@ -341,11 +355,11 @@ every committed store $\Delta$ of a crossing row is the increment of its reconst
 establishes `DeltasMatch`; that implication is not proved here, so it is a hypothesis.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
 (lines 178-195) -/
-theorem zicclsmPre_runEntries (pre : ZicclsmPre adm view bitsOf d)
+theorem zicclsmPre_runEntries (pre : ZicclsmDecodedPre adm view bitsOf d)
     (deltas : Crossing.DeltasMatch (bitsOf d) adm.widths adm.pub
       (adm.crossingRows (adm.straddleRowsOf view d))) :
     ZicclsmRunEntries adm view bitsOf d where
-  recordCycles := adm.straddleRecords_cycle_lt (bitsOf d) _ pre.2.1.1
+  recordCycles := adm.straddleRecords_cycle_lt (bitsOf d) _ pre.2.1
   ramAccess := zicclsmNativePre_ramAccess adm (bitsOf d) pre.1 _
   outputs := zicclsmNativePre_outputsAgree adm (bitsOf d) _ pre.1 deltas
   protection := zicclsmNativePre_protectionHolds adm (bitsOf d) _ pre.1 deltas
