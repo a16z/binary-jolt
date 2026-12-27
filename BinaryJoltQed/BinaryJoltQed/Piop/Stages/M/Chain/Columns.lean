@@ -72,7 +72,7 @@ $\sum_k \gamma_k\,\mathrm{read}_k$ of the sent column reads.
 def foldedColumnClaim (z : CyclesOut view) (γ : Fin (bridgeCycleSources view).readCount → F128) :
     AddedColumnClaim tview.traceColumns where
   columnWeight y := ∑ k, γ k * columnReadWeight z.2.state.pending.bitPoint (planRead view k) y
-  value := ∑ k, γ k * z.2.words.2 k
+  value := ∑ k, γ k * z.2.words k
 
 /-- A sum over `Fin W` of a function of the index that vanishes from `m ≤ W` on is its sum over
 `Fin m`. -/
@@ -128,8 +128,8 @@ theorem foldedReads_of_added (agree : TableAgrees tview view.trace) (z : CyclesO
     (γ : Fin (bridgeCycleSources view).readCount → F128) (d : O.Data)
     (added : (foldedColumnClaim view tview z γ).value = ∑ j, eq z.2.r₃ (bits j) *
       ∑ y, (foldedColumnClaim view tview z γ).columnWeight y * tview.traceRow d j y) :
-    ∑ k, γ k * z.2.words.2 k =
-      ∑ k, γ k * ((bridgeCycleSources view).gather.honestWords z.2.state z.2.r₃ d).2 k := by
+    ∑ k, γ k * z.2.words k =
+      ∑ k, γ k * ((bridgeCycleSources view).gather.honestWords z.2.state z.2.r₃ d) k := by
   have inner (j : Fin (2 ^ view.logT)) :
       ∑ y, (foldedColumnClaim view tview z γ).columnWeight y * tview.traceRow d j y =
         ∑ k, γ k * gatherReadTable view d z.2.state.pending.bitPoint (planRead view k) j := by
