@@ -21,6 +21,14 @@ overflows the pointer, no path survives.
 * `StraddlePointer.headPaths_apply`: the same on a record with one-hot base digits.
 * `StraddlePointer.headPaths_apply_carry`: the same with the overflow test read from the carry
   top cells of the digits.
+
+## Implementation notes
+
+The carry-path statements hold for any digits $D_k < 2^{w_k}$, and the record forms follow from
+the decoding of one-hot digits. The overflow guard is needed: with one digit of one bit,
+$A = 1$ and $\ell = 1$, the only path asks the digit to pass no carry and reads zero, while
+$\mathrm{eq}(a, A + \ell)$ reads its index modulo $2$ and is $1 + a_0$. The pointer must also
+have a digit, since the empty sum over paths is zero and the empty equality weight is one.
 -/
 
 noncomputable section
