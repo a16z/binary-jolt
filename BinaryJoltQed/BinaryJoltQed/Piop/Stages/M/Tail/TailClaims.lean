@@ -57,7 +57,8 @@ openings (`trueValues`, `valueOpenings`). This is unproved here. In Rust these o
 claims on the committed trace that `memory.bytecode` alone reduces to the program's rows, and
 there is one set of rows
 (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:47-60`, the register selectors
-that `memory.bytecode` reads; `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`,
+that `memory.bytecode` reads;
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`,
 the rows it reads them on). The Lean read and value stages are those of RV64I and read the
 admitted rows, so the RV64IM tail needs the two readings to agree. -/
 def ReadRowsAgree (native : NativeConfiguration admitted) : Prop :=
@@ -132,19 +133,22 @@ theorem bytecodeAddressSum_mCycleInputOf
   obtain ⟨⟨input, γ, aBc, zBc⟩, r⟩ := b
   dsimp only at keep
   subst keep
-  have weight (j) : bytecodeWeight (mCycleInputOf family x y z (⟨_, γ, aBc, zBc⟩, r)) j =
+  have weight (j) : bytecodeWeight
+      (mCycleInputOf family x y z (⟨(mBytecodeInputOf x y z).1, γ, aBc, zBc⟩, r)) j =
       ∑ e, configuredFold bview.bytecode (rv64imAdvice bview.bytecode) (mBytecodeInputOf x y z).1
         γ aBc e * Tables.bytecodeCycleWeight x.r₃ y.openings.r₄ z.r₅ e j := by
     rw [group_sum]
     simp only [bytecodeWeight, mCycleInputOf, mCycleRecordOf, pointOf_ofFn,
       Tables.bytecodeCycleWeight]
     rfl
-  rw [bytecodeAddressSum, hbits]
+  rw [bytecodeAddressSum, hbits, show pointOf (mCycleInputOf family x y z
+    (⟨(mBytecodeInputOf x y z).1, γ, aBc, zBc⟩, r)).base.aBc = aBc from pointOf_ofFn _]
   simp only [weight, configuredTrueAddressClaim, BytecodeView.trueAddressClaim, configuredFold,
     BytecodeView.readTable, Tables.bytecodeWeighted, mleAt, Finset.sum_mul, Finset.mul_sum,
-    mul_assoc, mCycleInputOf, mCycleRecordOf, pointOf_ofFn]
-  exact Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
-    (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => mul_left_comm _ _ _))
+    mul_assoc]
+  symm
+  refine Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans ?_)
+  exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => mul_left_comm _ _ _
 
 /-- **The router claims of `reduce.cycles` do not depend on the memory stages**: they read the
 slot point, `r₃`, the router claims and the added column claims of the tail input, and the
@@ -213,7 +217,7 @@ theorem mCycleInputClaims_iff {x : MTailInput bview certificate view shape level
     {d : O.Data} {bits : BitTable bview.admitted} (agrees : tableBits view d = fieldTable bits)
     (keep : b.1.input = (mBytecodeInputOf x y z).1) :
     CycleInputClaims view shape (mCycleInputOf family x y z b) d ↔
-      MCycleClaimsOfMemory family view shape x y z b d bits := by
+      MCycleClaimsOfMemory view shape family x y z b d bits := by
   have pr₃ : pointOf (mCycleInputOf family x y z b).base.r₃ = x.r₃ := pointOf_ofFn _
   have pa : pointOf (mCycleInputOf family x y z b).base.aRam = y.openings.aRam := pointOf_ofFn _
   have pr₄ : pointOf (mCycleInputOf family x y z b).base.r₄ = y.openings.r₄ := pointOf_ofFn _

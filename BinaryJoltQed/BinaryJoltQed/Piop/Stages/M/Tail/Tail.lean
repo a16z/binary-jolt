@@ -23,6 +23,11 @@ the auxiliary oracle; it is empty when the exponent schedule has one level.
   from the tail input and the outputs before it.
 * `rv64imTailSpec`, `rv64imTail`: the block of six stages.
 * `rv64imTailErrBound`: the sum of the six stage errors.
+* `MTailInputHolds`: the claims before the tail, the pointer claims excluded.
+* `rv64imTailStage`, `rv64imTailOStage`: the block as a stage and as an oracle stage that commits
+  nothing.
+* `PointerTensorsHold`, `PointerTensorsDetermine`: the pointer claims hold when the record
+  reduction's reads are true, and only then (unproved premises about the bridge).
 
 ## Main statements
 
@@ -36,8 +41,8 @@ The tensor claims of `reduce.cycles` are assembled by a parameter `family` from 
 of the tail input (`MTailInput.others`) and the output of the record reduction, whose reads at
 the record point `ρ` become the pointer claims. Rust turns the reads into linear functionals on
 the committed cells (`RecordReduction::verifier_claims`); that these functionals hold when the
-reads are true is `PointerTensorsHold`, a fact about the bridge that the tail certificate takes
-as a premise.
+reads are true is `PointerTensorsHold`, and the converse is `PointerTensorsDetermine`: facts
+about the bridge that the tail certificate takes as premises.
 
 ## References
 
@@ -401,8 +406,8 @@ completeness error is zero (`rv64imTailOStage_cErrBound`): from true claims befo
 every honest run accepts. -/
 abbrev rv64imTailOStage :
     OStage O O (MTailInput bview certificate view shape levels otherCount) Unit :=
-  OStage.ofStage
-    (rv64imTailStage bview certificate view shape levels otherCount family weights bitsOf oracle aux)
+  OStage.ofStage (rv64imTailStage bview certificate view shape levels otherCount family weights
+    bitsOf oracle aux)
 
 /-- **The completeness error of the RV64IM tail is zero.** -/
 theorem rv64imTailOStage_cErrBound :

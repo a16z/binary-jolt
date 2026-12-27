@@ -18,6 +18,8 @@ replaced by the configured stage with the record reduction and the auxiliary ope
 
 ## Main statements
 
+* `configuredTrueValue_congr`: a configured term outside the read and value groups reads only
+  the slot point and `r₃`.
 * `configuredBytecodeWithM_keeps`: `memory.bytecode` outputs the configured input it was given.
 * `completeAt_rv64imTail`, `soundAt_rv64imTail`: the tail is complete and sound at each input.
 * `rv64imTailOStage_cert`: the tail is certified, with the soundness error `rv64imTailErrBound`
@@ -43,6 +45,46 @@ open BinaryJoltQed.Piop.Integer (ExponentSchedule)
 open BinaryJoltQed.Piop.Integer.Bridge
 open BinaryJoltQed.Verifier.Transcript (F128)
 
+section Congr
+
+variable {admitted : Verifier.Admitted} {native : Memory.Bytecode.NativeConfiguration admitted}
+  {A : Type}
+  (addedRow : A → Fin (2 ^ admitted.logKBytecode) → F128)
+  (x₁ x₂ : ConfiguredBytecodeInput admitted A) {s : BytecodeTerm ⊕ A}
+  (h₁ : configuredGroup s ≠ some .read) (h₂ : configuredGroup s ≠ some .value)
+include h₁ h₂
+
+/-- The row of a configured term outside the read and value groups reads only the slot point. -/
+theorem configuredRow_congr (hx : x₁.base.x = x₂.base.x) :
+    native.view.row addedRow x₁.base.points s = native.view.row addedRow x₂.base.points s := by
+  rcases s with t | a
+  · cases t <;> first | exact absurd rfl h₁ | exact absurd rfl h₂ |
+      simp only [BytecodeView.row, Sum.elim_inl, BytecodeView.nativeRow, BytecodeInput.points,
+        hx]
+  · simp only [BytecodeView.row, Sum.elim_inr]
+
+/-- The table of a configured term outside the read and value groups reads only `r₃`. -/
+theorem configuredTable_congr (hr : x₁.base.r₃ = x₂.base.r₃) (bits : BitTable admitted) :
+    native.view.table x₁.base.points bits s = native.view.table x₂.base.points bits s := by
+  rcases s with t | a
+  · cases t <;> first | exact absurd rfl h₁ | exact absurd rfl h₂ |
+      simp only [BytecodeView.table, BytecodeView.group, Sum.elim_inl, BytecodeTerm.group,
+        BytecodeView.readTable, BytecodeInput.points, bytecodeCycleWeight_router,
+        bytecodeCycleWeight_entry, bytecodeCycleWeight_next, hr]
+  · simp only [BytecodeView.table, BytecodeView.group, Sum.elim_inr, BytecodeView.readTable,
+      BytecodeInput.points, bytecodeCycleWeight_router, hr]
+
+/-- The true value of a configured term outside the read and value groups reads only the slot
+point and `r₃`. -/
+theorem configuredTrueValue_congr (hx : x₁.base.x = x₂.base.x) (hr : x₁.base.r₃ = x₂.base.r₃)
+    (bits : BitTable admitted) :
+    configuredTrueValue native addedRow x₁ bits s =
+      configuredTrueValue native addedRow x₂ bits s := by
+  unfold configuredTrueValue BytecodeView.trueValue
+  rw [configuredRow_congr addedRow x₁ x₂ h₁ h₂ hx, configuredTable_congr x₁ x₂ h₁ h₂ hr]
+
+end Congr
+
 variable {O : OracleBundle} (bview : BridgeView O) (certificate : PointerCertificateView bview)
   (weights : Fin bview.sourceCount → Fin (2 ^ bview.logRecords) → Fin (2 ^ wordBits) → F128)
   (bitsOf : O.Data → BitTable bview.admitted)
@@ -53,8 +95,12 @@ and the draw pass their input on, and the extended batch builds the native outpu
 theorem configuredBytecodeWithM_keeps :
     (configuredBytecodeWithM bview certificate weights bitsOf).Keeps Prod.fst
       fun b => b.1.input :=
-  Stage.Keeps.seq (g₁ := Prod.fst) (fun _ _ _ => rfl) (Stage.Keeps.seq (drawStage_keeps _)
-    (Batch.stageWithSide_keeps _ _ (f := fun w => w.1.claims) (g := fun b => b.1.input)
+  Stage.Keeps.seq (g₁ := Prod.fst) (fun _ _ _ => rfl) (Stage.Keeps.seq (drawStage_keeps Prod.fst)
+    (Batch.stageWithSide_keeps _ _
+      (f := fun w : WithValue (ConfiguredBytecodeInput bview.admitted Unit)
+        (BytecodeTerm ⊕ Unit → F128) × MRecordInput bview certificate => w.1.claims)
+      (g := fun b : ConfiguredBytecodeOutput bview.admitted Unit ×
+        MRecordOutput bview certificate => b.1.input)
       fun _ _ _ _ _ => rfl) fun _ => rfl) fun _ => rfl
 
 variable {logBits : ℕ} (levels : ExponentSchedule logBits)
@@ -91,18 +137,14 @@ theorem configuredTerm_transport
     configuredClaimedValue bview.bytecode (mBytecodeInputOf x y' z').1 s =
       configuredTrueValue bview.bytecode (rv64imAdvice bview.bytecode)
         (mBytecodeInputOf x y' z').1 bits s := by
-  rcases s with t | ⟨⟩
-  · cases t <;> first | exact absurd rfl h₁ | exact absurd rfl h₂ |
-      simpa only [configuredClaimedValue, configuredTrueValue, BytecodeView.claimed,
-        BytecodeView.trueValue, BytecodeView.row, BytecodeView.table, BytecodeView.group,
-        Sum.elim_inl, BytecodeTerm.group, BytecodeView.readTable, BytecodeView.nativeRow,
-        BytecodeView.nativeClaimed, bytecodeCycleWeight_router, bytecodeCycleWeight_entry,
-        bytecodeCycleWeight_next, mBytecodeInputOf, BytecodeInput.points,
-        ConfiguredBytecodeInput.toView] using h
-  · simpa only [configuredClaimedValue, configuredTrueValue, BytecodeView.claimed,
-      BytecodeView.trueValue, BytecodeView.row, BytecodeView.table, BytecodeView.group,
-      Sum.elim_inr, BytecodeView.readTable, bytecodeCycleWeight_router, mBytecodeInputOf,
-      BytecodeInput.points, ConfiguredBytecodeInput.toView] using h
+  have hc : configuredClaimedValue bview.bytecode (mBytecodeInputOf x y' z').1 s =
+      configuredClaimedValue bview.bytecode (mBytecodeInputOf x y z).1 s := by
+    rcases s with t | ⟨⟩
+    · cases t <;> first | exact absurd rfl h₁ | exact absurd rfl h₂ | rfl
+    · rfl
+  rw [hc, h]
+  exact configuredTrueValue_congr (rv64imAdvice bview.bytecode) (mBytecodeInputOf x y z).1
+    (mBytecodeInputOf x y' z').1 h₁ h₂ rfl rfl bits
 
 variable (aux : AuxClaimOracle levels O)
 
@@ -117,7 +159,8 @@ def MTailLaterClaims (x : MTailInput bview certificate view shape levels otherCo
         configuredTrueValue bview.bytecode (rv64imAdvice bview.bytecode)
           (mBytecodeInputOf x y z).1 (bitsOf d) s) ∧
     BytecodeMirrorRestricted bview.admitted x.r₃ (bitsOf d) ∧
-    ConfiguredFinalRowHalts bview.bytecode ∧ MRecordClaimHolds bview certificate weights x.record d ∧
+    ConfiguredFinalRowHalts bview.bytecode ∧
+    MRecordClaimHolds bview certificate weights x.record d ∧
     (∀ j, TensorClaimHolds view (x.others j) d) ∧
     (∀ y z b, MRouterCycleClaims view shape (mCycleInputOf family x y z b) d) ∧
     AuxOpeningHolds levels aux x.aux d
@@ -151,21 +194,27 @@ theorem completeAt_rv64imTail (agrees : TableAgrees view bitsOf)
     show y.openings.p = slice x.x 0 6 from congrArg Prod.fst keep₁] at hz
   have holds : ConfiguredInputHolds bview.bytecode (rv64imAdvice bview.bytecode)
       (mBytecodeInputOf x y z).1 (bitsOf d) := by
+    have inl {t : BytecodeTerm} (ht : t.group = some .read ∨ t.group = some .value) :=
+      configuredTrueValue_inl rows (mBytecodeInputOf x y z).1 (bitsOf d) ht
     rintro (t | ⟨⟩)
     · cases t
-      case rs1Ra => exact rs1.trans ((termTrueValue_rs1Ra _ _ y.openings.p y.openings.γp).symm.trans
-        (configuredTrueValue_inl rows _ _ (.inl rfl)).symm)
-      case rs2Ra => exact rs2.trans ((termTrueValue_rs2Ra _ _ y.openings.p y.openings.γp).symm.trans
-        (configuredTrueValue_inl rows _ _ (.inl rfl)).symm)
-      case rdWaRead => exact rd.trans
-        ((termTrueValue_rdWaRead _ _ y.openings.p y.openings.γp).symm.trans
-          (configuredTrueValue_inl rows _ _ (.inl rfl)).symm)
-      case rdWaWrite => exact (congrArg ValueValues.rdWa hz).trans
-        ((termTrueValue_rdWaWrite _ _ (slice x.x 0 6)).symm.trans
-          (configuredTrueValue_inl rows _ _ (.inr rfl)).symm)
-      case store => exact (congrArg ValueValues.store hz).trans
-        ((termTrueValue_store _ _ (slice x.x 0 6)).symm.trans
-          (configuredTrueValue_inl rows _ _ (.inr rfl)).symm)
+      case rs1Ra =>
+        exact rs1.trans ((termTrueValue_rs1Ra (mBytecodeInputOf x y z).1.base (bitsOf d)
+          y.openings.p y.openings.γp).symm.trans (inl (.inl rfl)).symm)
+      case rs2Ra =>
+        exact rs2.trans ((termTrueValue_rs2Ra (mBytecodeInputOf x y z).1.base (bitsOf d)
+          y.openings.p y.openings.γp).symm.trans (inl (.inl rfl)).symm)
+      case rdWaRead =>
+        exact rd.trans ((termTrueValue_rdWaRead (mBytecodeInputOf x y z).1.base (bitsOf d)
+          y.openings.p y.openings.γp).symm.trans (inl (.inl rfl)).symm)
+      case rdWaWrite =>
+        exact (congrArg ValueValues.rdWa hz).trans ((termTrueValue_rdWaWrite
+          (mBytecodeInputOf x y z).1.base (bitsOf d) (slice x.x 0 6)).symm.trans
+            (inl (.inr rfl)).symm)
+      case store =>
+        exact (congrArg ValueValues.store hz).trans ((termTrueValue_store
+          (mBytecodeInputOf x y z).1.base (bitsOf d) (slice x.x 0 6)).symm.trans
+            (inl (.inr rfl)).symm)
       all_goals exact pre.bytecode y z _ nofun nofun
     · exact pre.bytecode y z _ nofun nofun
   refine (configuredBytecodeWithM_cert bview certificate weights bitsOf).bindCompleteKeeps
@@ -204,12 +253,12 @@ theorem soundAt_rv64imTail (agrees : TableAgrees view bitsOf)
   rw [rv64imTail_eq_bind]
   refine (memoryReadStage_cert bview.admitted bitsOf).bindScopeKeeps
     (memoryReadStage_keeps bview.admitted bitsOf)
-    (frame := MTailLaterClaims weights bitsOf levels family aux x d)
+    (frame := MTailLaterClaims weights bitsOf family aux x d)
     (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
       h.2.2.2.2.2.2.2⟩) fun y keep₁ => ?_
   refine (memoryValueStage_cert bview.admitted bitsOf).bindScopeKeeps
     (memoryValueStage_keeps bview.admitted bitsOf)
-    (frame := UntouchedReadClaims y (bitsOf d) ∧ MTailLaterClaims weights bitsOf levels family aux x d)
+    (frame := UntouchedReadClaims y (bitsOf d) ∧ MTailLaterClaims weights bitsOf family aux x d)
     (fun h => ⟨(memoryReadStage_post_iff bitsOf y d).mpr ⟨h.1, h.2.1⟩, h.2.2⟩)
     fun z keep₂ => ?_
   have hA : z.aRam = y.openings.aRam := congrArg Prod.fst keep₂
@@ -228,16 +277,19 @@ theorem soundAt_rv64imTail (agrees : TableAgrees view bitsOf)
     (fun ⟨⟨⟨holds, restricted, record⟩, halts⟩, ⟨ramRa, ramPending⟩, ⟨ramVal, inc⟩, others,
       router, auxHolds⟩ => ?_)
     fun b keep₃ => ?_
-  · have rd := (holds (.inl .rdWaWrite)).trans ((configuredTrueValue_inl rows _ _ (.inr rfl)).trans
-      (termTrueValue_rdWaWrite _ _ (slice x.x 0 6)))
-    have st := (holds (.inl .store)).trans ((configuredTrueValue_inl rows _ _ (.inr rfl)).trans
-      (termTrueValue_store _ _ (slice x.x 0 6)))
-    refine ⟨?_, ⟨⟨(holds (.inl .rs1Ra)).trans ((configuredTrueValue_inl rows _ _ (.inl rfl)).trans
-        (termTrueValue_rs1Ra _ _ _ _)),
-      (holds (.inl .rs2Ra)).trans ((configuredTrueValue_inl rows _ _ (.inl rfl)).trans
-        (termTrueValue_rs2Ra _ _ _ _)),
-      (holds (.inl .rdWaRead)).trans ((configuredTrueValue_inl rows _ _ (.inl rfl)).trans
-        (termTrueValue_rdWaRead _ _ _ _)), ramRa⟩, ramPending⟩,
+  · have inl {t : BytecodeTerm} (ht : t.group = some .read ∨ t.group = some .value) :=
+      configuredTrueValue_inl rows (mBytecodeInputOf x y z).1 (bitsOf d) ht
+    have rd := (holds (.inl .rdWaWrite)).trans ((inl (.inr rfl)).trans
+      (termTrueValue_rdWaWrite (mBytecodeInputOf x y z).1.base (bitsOf d) (slice x.x 0 6)))
+    have st := (holds (.inl .store)).trans ((inl (.inr rfl)).trans
+      (termTrueValue_store (mBytecodeInputOf x y z).1.base (bitsOf d) (slice x.x 0 6)))
+    refine ⟨?_, ⟨⟨(holds (.inl .rs1Ra)).trans ((inl (.inl rfl)).trans
+        (termTrueValue_rs1Ra (mBytecodeInputOf x y z).1.base (bitsOf d) _ _)),
+      (holds (.inl .rs2Ra)).trans ((inl (.inl rfl)).trans
+        (termTrueValue_rs2Ra (mBytecodeInputOf x y z).1.base (bitsOf d) _ _)),
+      (holds (.inl .rdWaRead)).trans ((inl (.inl rfl)).trans
+        (termTrueValue_rdWaRead (mBytecodeInputOf x y z).1.base (bitsOf d) _ _)), ramRa⟩,
+        ramPending⟩,
       fun _ _ s h₁ h₂ => configuredTerm_transport s h₁ h₂ (holds s), restricted, halts, record,
       others, router, auxHolds⟩
     show z.values = valueOpenings (bitsOf d) z.aRam z.p z.r₅
@@ -261,8 +313,8 @@ theorem soundAt_rv64imTail (agrees : TableAgrees view bitsOf)
     (frame := AuxOpeningHolds levels aux x.aux d)
     (fun h => ⟨(columnOpeningStage_pre view shape oracle c d).mp h.1, h.2⟩) fun u => ?_
   refine (auxOpeningStage_cert levels aux).bindScope (frame := True)
-    (fun h => ⟨⟨columnOpeningStage_post_true view shape oracle u d, by
-      rw [← auxOpeningStage_pre levels aux]; exact h.1⟩, trivial⟩) fun w => ?_
+    (fun h => ⟨columnOpeningStage_post_true view shape oracle u d, by
+      rw [← auxOpeningStage_pre levels aux]; exact h.1⟩) fun w => ?_
   exact soundAt_output fun _ => ⟨auxOpeningStage_post_true levels aux w d, trivial⟩
 
 /-- **The certificate of the RV64IM tail**, as an oracle stage that commits nothing: from the
