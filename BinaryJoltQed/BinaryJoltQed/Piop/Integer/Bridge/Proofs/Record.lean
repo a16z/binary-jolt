@@ -19,13 +19,6 @@ variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertific
   (bits : Fin wordBits → F128) (cycles : Fin view.logT → F128)
   (draws : Fin (pointerDrawCount view certificate) → F128) (data : O.Data)
 
-/-- Mirror coefficients affect the padding read but never a direct digit read. -/
-private lemma direct_read (mirror : Fin certificate.mirrorCount → F128)
-    (u : Fin certificate.digitCount) (record : Fin (2 ^ view.logRecords)) :
-    certificate.readTable data cycles mirror (certificate.digit u) record =
-      certificate.readTable data cycles 0 (certificate.digit u) record :=
-  certificate.readTable_digit data cycles mirror u record
-
 /-- On certified records only the weighted digit product contributes to the sum. -/
 private lemma record_vertex (certified : PointerCertified certificate data cycles)
     (i : Fin (2 ^ view.logRecords)) :
