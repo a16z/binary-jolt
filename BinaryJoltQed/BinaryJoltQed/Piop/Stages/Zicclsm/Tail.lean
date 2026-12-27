@@ -223,8 +223,8 @@ variable {admitted : Admitted} (view : TableView admitted O) (occ : ZicclsmOccup
 
 /-- **The input of the mask-2 tail**: the points and claims that the stages before the tail
 leave for it. Over the RV64I tail input (`TailInput`) it adds the virtual read `c_mem` of
-`router.slots`, the code claim `Code(r₃)` of `router.cycles` when a family is declared, the port
-input of `memory.bytecode`, and the store increment claim of the straddle value bind when the
+`router.slots`, the code claim `Code(r₃)` of `router.cycles` when a family is declared, the
+router data of the port members of `memory.bytecode`, and the store increment claim of the straddle value bind when the
 store family is declared. The added column claims are `IncLink` when the load family is declared
 and the straddle address claim when a family is.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`
@@ -248,7 +248,8 @@ structure ZicclsmTailInput where
   fetched : Verifier.Stages.Memory.Bytecode.Claims
   /-- The code claim `Code(r₃)`, present when a family is declared. -/
   code : Fin occ.any.toNat → F128
-  /-- The port input of `memory.bytecode`. -/
+  /-- The router data of the port members of `memory.bytecode`; the port values come from
+  `memory.read` and `memory.value`. -/
   ports : PortIn
   /-- The claim `VariantBits(x_{s,0:10}, r₃)`. -/
   variantBits : F128
