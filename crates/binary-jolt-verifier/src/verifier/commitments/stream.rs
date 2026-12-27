@@ -61,7 +61,7 @@ pub struct RouterSession<'a, 'wire, T, St, V = F128> {
     pub genesis: Option<WhirVerifierState>,
     pub auxiliary: Option<AuxPending>,
     pub arithmetic_claims: Option<Vec<TensorClaim<V>>>,
-    pub bigint_claims: Option<Vec<TensorClaim>>,
+    pub bigint_claims: Option<Vec<TensorClaim<V>>>,
     pub bigint: Option<RegisteredBigint>,
     pub coverage: Option<RegisteredCoverage<V>>,
     pub products: Vec<RegisteredProduct<V>>,
@@ -179,7 +179,7 @@ pub(in crate::verifier) fn read_body<
                 RegisteredBigint::register(placement, &normalized.bigint_native, (t, vectors))
             },
         )?;
-        (Some(registered), Some(claims))
+        (Some(registered), Some(clear(claims, "Xbigint endpoints")?))
     } else {
         (None, None)
     };

@@ -83,7 +83,7 @@ The one premise, `digits`, says that the direct digit products of the live recor
 their pointer indicators at $r_3$; `Integer.Bridge.pointerIdentities_holds` proves it outside
 this layer.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare`
-(lines 159-221) -/
+(lines 159-219) -/
 theorem mRecordClaimHolds_of_bridgeCoverage
     {Rest : NOut × (bridgeCycleSources view).gather.Out → O.Data → Prop}
     (u : (bridgeRecordView view certificate (bridgeCycleSources view) advice).Folded)

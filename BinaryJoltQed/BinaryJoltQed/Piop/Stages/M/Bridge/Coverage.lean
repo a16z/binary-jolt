@@ -7,11 +7,11 @@ import BinaryJoltQed.Piop.Stages.Seq
 With reserved M ranks, the gather member of `router.cycles` leaves, at the cycle point $r_3$,
 one pushed weight $W_j(r_{\mathrm{bit}}, r_3)$ per registered source and the column reads of the
 read plan; the native routers leave $\mathrm{Advice}(r_3)$. The verifier then
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, lines 771-779)
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, lines 772-780)
 
 1. reads the M table's coverage contribution $\mathrm{count}_M$ and checks the advice coverage
    equation $\mathrm{count}_M + \mathrm{Advice}(r_3) = 0$ (`m.read_coverage`;
-   `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage`, lines 264-282).
+   `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage`, lines 262-280).
    Without port flags or Xbigint classes the residual of `advice_residual` is this sum
    (`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::advice_residual`,
    lines 142-152);
@@ -72,7 +72,7 @@ the input carries, their true values, the true coverage contribution
 $\overline{\mathrm{count}} = \sum_{i < \mathit{live}} \prod_u D_u(i)$ at $r_3$, and the pointer
 certificate's residual $\mathrm{res}_\mu(i)$ of each of the $2^m$ record slots at the mirror
 coefficients $\mu$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction` (lines 284-297) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction` (lines 282-295) -/
 structure RecordView (O : OracleBundle) (I : Type) (n r : ℕ) where
   /-- The number $m$ of record variables. -/
   logRecords : ℕ
@@ -214,7 +214,7 @@ $\mathrm{count}_M$, honestly the true count, and the verifier checks
 $\mathrm{count}_M + \mathrm{Advice}(r_3) = 0$ and outputs it beside the input claims. It draws
 nothing.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::read_coverage`
-(lines 136-156) and `check_coverage` (lines 264-282) -/
+(lines 136-156) and `check_coverage` (lines 262-280) -/
 def mCoverageCheckStage : Stage O I (Counted I) where
   spec := OracleProtocolSpec.message F128 fun _ => OracleProtocolSpec.done
   script :=
@@ -267,7 +267,7 @@ def readPlanClaimStage : Stage O V.Mirrored V.Folded :=
 /-- **The M checks after `router.cycles`**: the coverage check, the pointer certificate draws and
 the read coefficients.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
-(lines 771-779) -/
+(lines 772-780) -/
 def postCyclesMStage : Stage O I V.Folded :=
   ((mCoverageCheckStage V Rest).seq (pointerCertDrawStage V Rest) id).seq
     (readPlanClaimStage V Rest) id

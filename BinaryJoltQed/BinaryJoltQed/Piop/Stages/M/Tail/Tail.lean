@@ -187,7 +187,7 @@ def mCycleInputOf (x : MTailInput bview certificate view shape levels otherCount
 has true reads at its record point (`MRecordPointerClaims`), then every tensor claim that
 `family` builds from `r` and true other tensor claims is true of the committed table. This is
 unproved here; it is the link between the reads and Rust's linear functionals on the committed
-cells (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:370-377`,
+cells (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`,
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerCertificate::claims`), which
 the coverage stage of the bridge discharges. -/
 def PointerTensorsHold (holds : TensorClaim view → O.Data → Prop) : Prop :=

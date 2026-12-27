@@ -25,7 +25,7 @@ use crate::stages::router::cycles::ports::{check_port_advice_coverage, PortClass
 use crate::transcript::Fields128;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
-use jolt_field::{One, Zero, F128};
+use jolt_field::{Zero, F128};
 #[cfg(any(test, feature = "prover"))]
 use jolt_transcript::ClearDomain;
 use jolt_transcript::{ClaimDomain, FieldTranscript};
@@ -203,12 +203,10 @@ impl<V: Clone> RegisteredCoverage<V> {
         )?;
         let start = ProductReduction::PUBLIC;
         let mut terms = certificate.relation().terms(start, 1);
-        terms.push(ProductTerm {
-            coefficient: F128::one(),
-            factors: std::iter::once(2)
-                .chain(start..start + shape.digits().len())
-                .collect(),
-        });
+        // The terminal scales their sum by the common equality factor once.
+        for term in &mut terms {
+            term.factors.retain(|&column| column != 0);
+        }
         Ok(vec![RecordReduction {
             degrees: RecordReduction::planned_degrees(placement)?,
             shape,
@@ -283,8 +281,8 @@ pub fn check_coverage<D: StageDomain, T: FieldTranscript<F128>>(
 
 /// The canonical record relation plus MirrorCertificate in the same member.
 /// The first d certificate outputs are the record relation's primitive digits.
-/// Like the binary records', its terms read the public equality factor, live
-/// mask and masked weight, then the certificate outputs.
+/// Its stored terms keep the live mask as their only public factor; the
+/// terminal scales their sum once by the equality factor.
 #[derive(Clone, Debug)]
 pub struct RecordReduction<V = F128> {
     shape: RecordShape,
@@ -359,12 +357,12 @@ impl<V: Clone> RecordReduction<V> {
         if point.len() != tau.len() {
             return Err(failure("pointer certificate endpoint has the wrong dimension").into());
         }
-        let public = [
-            eq(tau, point).map_err(|error| failure(error.to_string()))?,
-            prefix_mass(point, self.shape.live())?,
-            weight,
-        ];
-        term_sum(&self.terms, &public, values, domain)
+        let equality = eq(tau, point).map_err(|error| failure(error.to_string()))?;
+        let public = [equality, prefix_mass(point, self.shape.live())?, weight];
+        let mut sum = term_sum(&self.terms, &public, values, domain)?.scale(domain, equality);
+        let digits = values.iter().take(self.shape.digits().len()).cloned();
+        sum.add_chain(domain, digits, weight)?;
+        Ok(sum)
     }
 
     pub(crate) fn verifier_claims<D: ClaimDomain<F128, Value = V>>(

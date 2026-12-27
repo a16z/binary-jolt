@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Empty
 When the M table has no reserved ranks, the verifier reads no coverage contribution, takes
 $\mathrm{count}_M = 0$ and checks $0 + \mathrm{Advice}(r_3) = 0$
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::read_coverage`,
-lines 136-156, and `check_coverage`, lines 264-282). The column reads that the M gather member
+lines 136-156, and `check_coverage`, lines 262-280). The column reads that the M gather member
 of `router.cycles` sent still go to `reduce.cycles`.
 
 `M.emptyCyclesView` reads the values of `M.EmptyView` from the output of
@@ -47,7 +47,7 @@ variable {O : OracleBundle} {NIn NOut Γ : Type} {t n : ℕ}
 /-- **The view of the empty-table checks on the output of `router.cycles`**: the column reads
 are the gather member's sent reads, $\mathrm{Advice}(r_3)$ is the native cell `advice`, and the
 true column reads are the gather member's honest reads at $r_3$.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:771-777` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-778` -/
 def emptyCyclesView (T : CycleSources O Γ t n) (advice : NOut → F128)
     (trueAdvice : NOut × T.gather.Out → O.Data → F128) :
     EmptyView O (NOut × T.gather.Out) T.readCount where
@@ -73,7 +73,7 @@ theorem emptyCyclesView_coveragePre (trueAdvice : NOut × T.gather.Out → O.Dat
 
 /-- **The view of the empty-table checks on the bridge**: the true $\mathrm{Advice}(r_3)$ is the
 extension of the bridge's advice selector at $r_3$.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage` (lines 264-282) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage` (lines 262-280) -/
 def emptyBridgeView (view : BridgeView O) (T : CycleSources O Γ view.logT n)
     (advice : NOut → F128) : EmptyView O (NOut × T.gather.Out) T.readCount :=
   emptyCyclesView T advice fun z d => multilinearAt z.2.r₃ (view.adviceTable d)

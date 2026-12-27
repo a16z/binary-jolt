@@ -299,7 +299,7 @@ digit products of the live records extend their pointer indicators; one-hot digi
 padding make the certificate identities hold at every cycle point; and the coverage identity at
 every cycle gives it at every cycle point with the live digit products.
 `crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:37` (`PointerRelation::new`) and
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage` (lines 264-282) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage` (lines 262-280) -/
 def PointerIdentities (certificate : PointerCertificateView view) (data : O.Data) : Prop :=
   (∀ point, DigitsMatchPointer certificate data point) ∧
     (view.pointer.OneHot view.live data → ∀ point, PointerCertified certificate data point) ∧

@@ -12,7 +12,7 @@ the residual is the M pointer certificate's residual at the cycle point $r_3$ of
 `router.cycles`, the true coverage contribution is the sum of the live records' direct digit
 products at $r_3$, and the true $\mathrm{Advice}(r_3)$ is the advice selector's extension at $r_3$
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare`,
-lines 159-191, and `check_coverage`, lines 264-282). The residual is linear in the mirror
+lines 159-191, and `check_coverage`, lines 262-280). The residual is linear in the mirror
 coefficients (`Integer.Bridge.pointerResidual_linear`), so the view carries its affine form and
 `M.postCyclesMStage_cert` applies with no premise.
 

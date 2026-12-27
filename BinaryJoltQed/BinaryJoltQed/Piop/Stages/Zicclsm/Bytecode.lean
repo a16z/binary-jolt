@@ -28,7 +28,7 @@ on the mask-2 rows. Three things change.
 * **The port members.** When a family is declared, the verifier draws the port parameters
   (`portsDrawStage`) after `γ` and hosts the port members of the declared families beside the
   address batch (`hostExtend` with `straddlePortGroup`): Rust fuses `reduce.ports` into
-  `memory.bytecode` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179-241`).
+  `memory.bytecode` (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179-240`).
 
 The halt check, the terms and their claims, the address batch and its mirror side are those of
 `Configured/Bytecode.lean` at the mask-2 view (`ZicclsmAdmitted.view`), with the straddle code
@@ -496,7 +496,7 @@ def zicclsmPortsDraw : Stage O (ZicclsmBytecodeState adm PortIn)
 
 /-- **The address batch with the port members**: the mask-2 address batch extended by the
 straddle port group, tail-aligned over `max(b, M + 1)` rounds.
-`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179-241` -/
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:179-240` -/
 def zicclsmHostedBatch :
     Batch O (ZicclsmBytecodeState adm PortIn ×
         WithValue (ZicclsmBytecodeState adm PortIn) (PortsDraw adm.occupancy counts))

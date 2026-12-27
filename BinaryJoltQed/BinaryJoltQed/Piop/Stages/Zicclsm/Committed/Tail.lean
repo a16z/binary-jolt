@@ -78,7 +78,7 @@ committed RV64I tail at the same image size (`zicclsmCommittedTailStage_errBound
 
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` runs `memory.read`
   (lines 42-54), `memory.image` for a committed program (lines 55-60), `memory.value` with the
-  image output (lines 81-104) and `memory.bytecode` (lines 106-241).
+  image output (lines 81-104) and `memory.bytecode` (lines 106-240).
 * `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 156-198) opens the trace
   claim together with the static face claims of `request` (lines 271-284).
 -/

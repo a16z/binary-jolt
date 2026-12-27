@@ -181,7 +181,7 @@ These caveats bound what this certificate says.
   * `ap()` is false (`crates/binary-jolt-arith/src/configuration/port.rs:43-46`), so
     `router.cycles` sends no exit cell;
   * `adv()` is false (`port.rs:49-51`), so there is no advice cell, and the advice-residual check
-    of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:782-784`, through
+    of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:783-785`, through
     `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19-36`)
     is the constant check `0 = 0`;
   * there is no keccak, port or product family: `keccak_link_geometry`

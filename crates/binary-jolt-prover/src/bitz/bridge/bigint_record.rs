@@ -125,6 +125,7 @@ mod tests {
     use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, WORD_BITS};
     use binary_jolt_verifier::points::eq_index;
     use jolt_field::{One, Zero};
+    use jolt_transcript::ClearDomain;
 
     // keep: (b) The masked membership and D,J must agree with the split committed cells.
     #[test]
@@ -228,8 +229,14 @@ mod tests {
             assert_eq!(
                 claim,
                 certificate
-                    .bigint_terminal(&point, &outputs, &membership, &bits, coverage)
+                    .bigint_terminal(
+                        &point,
+                        &outputs,
+                        (&membership, &bits, coverage),
+                        &mut ClearDomain
+                    )
                     .unwrap()
+                    .affine
             );
             for claim in certificate.bigint_claims(&point, &outputs).unwrap() {
                 assert_eq!(

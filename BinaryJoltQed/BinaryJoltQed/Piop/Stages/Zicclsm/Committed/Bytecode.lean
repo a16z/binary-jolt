@@ -31,8 +31,8 @@ of each straddling variant (`crates/binary-jolt-verifier/src/public/bytecode.rs:
 With a family the port draw and the port members are those of the public mask-2 stage
 (`zicclsmPortsDraw`, `straddlePortGroup`), hosted beside the committed batch; Rust fuses them in
 the same `memory_bytecode::verify::verify` call, before the column draw
-(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1112-1133`, column point at
-line 1122; `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:177-210`).
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1100-1121`, column point at
+line 1110; `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:177-210`).
 
 ## Main definitions
 
@@ -240,7 +240,7 @@ def foldsFromColumnsZicclsm (x : ZicclsmBytecodeInput adm) (γ : ZicclsmBytecode
 
 /-- **The output of the mask-2 committed batch**: the input record, `γ`, the address point
 `a_bc`, the address claim `z_bc` and the 256 sent columns.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:908-916` counts the columns
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:896-904` counts the columns
 that the batch sends. -/
 structure ZicclsmCommittedBatchOut where
   /-- The input record. -/
@@ -315,7 +315,7 @@ prover sends `z_bc` and the 256 columns `c`, and the term is `z_bc + γ_κ eq(f,
 `f` the final row of the metadata. The output record is `mk ⟨x, γ, a, z_bc, c⟩`, from which
 `fst` reads the batch output back.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::native_terminal`
-(lines 1051-1067) with
+(lines 1039-1055) with
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
 (lines 308-340) -/
 def zicclsmCommittedBatch {Out : Type} (mk : ZicclsmCommittedBatchOut adm → Out)
@@ -368,8 +368,8 @@ port endpoints, which it passes on.
    the sent columns at `ρ_col` (`staticFaceClaimOf`).
 
 It checks nothing.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1112-1133),
-which draws `ρ_col` at line 1122 -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (lines 1100-1121),
+which draws `ρ_col` at line 1110 -/
 def zicclsmStaticColDrawStage {E : Type} (EPost : E → O.Data → Prop) :
     Stage O (ZicclsmCommittedBatchOut adm × E) (ZicclsmCommittedOutput adm × E) :=
   drawMapStage (Fin 8 → F128) (fun y ρ => (zicclsmColumnOutput adm y.1 ρ, y.2))

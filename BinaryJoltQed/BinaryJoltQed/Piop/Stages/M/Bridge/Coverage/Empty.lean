@@ -6,12 +6,12 @@ import BinaryJoltQed.Piop.Stages.OpeningsCert
 
 When the M table has no reserved ranks, its placement has no pointer, and the checks after
 `router.cycles` shrink. The verifier
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:771-777`)
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-778`)
 1. reads no coverage contribution: `read_coverage` reads a vector of length zero and binds no
    event (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:136-156`). `check_coverage`
    takes $\mathrm{count}_M = 0$, checks the advice coverage equation
    $0 + \mathrm{Advice}(r_3) = 0$ and absorbs nothing
-   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:264-282`);
+   (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280`);
 2. draws no pointer certificate vector and returns no record reduction, so `memory.bytecode`
    hosts no M record member (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:172-174`);
 3. still draws one coefficient $\gamma_k$ per column read and hands
@@ -99,7 +99,7 @@ variable {O : OracleBundle} {I : Type} {r : ℕ} (V : EmptyView O I r)
 /-- **The coverage check of an empty M table.** The prover sends nothing; the verifier checks
 $0 + \mathrm{Advice}(r_3) = 0$ and passes the input claims on. It draws nothing.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::read_coverage`
-(lines 136-156) and `check_coverage` (lines 264-282) -/
+(lines 136-156) and `check_coverage` (lines 262-280) -/
 def emptyCoverageCheckStage : Stage O I I :=
   checkStage "advice coverage" (fun x => decide (0 + V.advice x = 0)) id (V.CoveragePre Rest)
     (V.CheckedPost Rest)
@@ -112,7 +112,7 @@ def emptyReadPlanStage : Stage O I (WithValue I (Fin r → F128)) :=
 
 /-- **The M checks after `router.cycles` for an empty M table**: the coverage check, then the
 read coefficients.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:771-777` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-778` -/
 def emptyPostCyclesMStage : Stage O I (WithValue I (Fin r → F128)) :=
   (emptyCoverageCheckStage V Rest).seq (emptyReadPlanStage V Rest) id
 

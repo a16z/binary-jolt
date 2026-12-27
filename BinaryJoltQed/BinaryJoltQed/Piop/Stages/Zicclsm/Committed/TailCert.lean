@@ -54,7 +54,7 @@ the parts that differ from the public tail are:
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-269) passes the
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-268) passes the
   output of `memory.image` to `memory.value` (lines 81-104).
 * `crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284`
   (`RamValEvaluationSymbolic::input_expression`): `RamInitialInput + RamInitialImage` is added to

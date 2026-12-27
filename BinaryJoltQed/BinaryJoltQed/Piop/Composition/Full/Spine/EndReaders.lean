@@ -308,8 +308,8 @@ def recordValues (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)
 
 How to read the arguments: `cycle` is $r_3$, `draws` the class draws of `router.cycles` and
 `membership` the class's membership tensors. `hostTerminal` reads them from the host records.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:332`
-(`BigintRecordCheck::expected_final_claim`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:281`
+(`BigintRecordReduction::terminal`),
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (`verifier_claims`) -/
 def terminal (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)
     (hPoint : (e.records.get j).point.length = R.logRecords)
@@ -326,7 +326,7 @@ draws, its class draws and $r_{\mathrm{bit}}$. Record `j` is class `j`, as Rust 
 
 Why the premises: each says a host list has the length the reduction expects.
 `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (the zip of records and
-classes), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:516` (the membership) -/
+classes), `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:495` (the membership) -/
 def hostTerminal {s : Shape} (j : Fin e.records.length) (R : Piop.Bigint.RecordReduction O)
     (hPoint : (e.records.get j).point.length = R.logRecords)
     (hValues : (e.records.get j).outputs.length = R.outputCount)

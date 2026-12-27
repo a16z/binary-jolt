@@ -1,7 +1,5 @@
 //! Each bigint RAM claim shares one coefficient across its word offsets. Only call membership reaches cycles.
 
-#[cfg(test)]
-use super::bigint_record::BigintRecordCheck;
 use super::bigint_record::BigintRecordReduction;
 use super::claims::{PendingCycleClaim, SourceGather, SourceId};
 use super::classes::{membership_weights, MEMBERSHIP_SOURCES};
@@ -133,29 +131,6 @@ impl BigintBridgeProof {
             bound.fields(BigintRecordReduction::planned_claim_count(class))?;
         }
         Ok(bound.bytes())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn record_members<'a>(
-        &'a self,
-        reductions: &'a [BigintRecordReduction],
-    ) -> Result<Vec<BigintRecordCheck<'a>>, VerifierError> {
-        self.records(reductions)?
-            .map(|(reduction, indicators)| reduction.member(indicators.to_vec()))
-            .collect()
-    }
-
-    #[cfg(test)]
-    fn records<'a>(
-        &'a self,
-        reductions: &'a [BigintRecordReduction],
-    ) -> Result<impl Iterator<Item = (&'a BigintRecordReduction, &'a [F128])>, VerifierError> {
-        if self.indicators.len() != reductions.len() {
-            return Err(failure("bigint record reduction count"));
-        }
-        Ok(reductions
-            .iter()
-            .zip(self.indicators.iter().map(Vec::as_slice)))
     }
 }
 
