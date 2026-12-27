@@ -85,7 +85,7 @@ selector of `haltVariant panic` (`SUCCESS` at selector 45 under RV64IM), has zer
 immediate bits, and its two source register indicators have equal XORs.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
 (lines 325-349), which passes `view.configuration()` to `HaltSuccessor::matches_encoded`
-(lines 339-343). -/
+(lines 337-342). -/
 def nativeHaltCheck : Bool :=
   match native.pub.finalRow with
   | none => false
