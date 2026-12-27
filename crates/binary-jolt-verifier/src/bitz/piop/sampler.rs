@@ -50,7 +50,7 @@ impl Support {
     }
 
     /// Proof-of-work bits for a draw of soundness loss `loss` on the support,
-    /// as the planner prices it ([`exact_q_grind`]).
+    /// as the planner prices it (`exact_q_grind`).
     pub fn bits(self, fq: &ProofPrime<'_>, loss: u64) -> Result<u32, PiopError> {
         let size = self.size(fq.modulus().value());
         let bits = size.and_then(|size| exact_q_grind(loss, size).ok());
