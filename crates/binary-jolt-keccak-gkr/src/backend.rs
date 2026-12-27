@@ -1,5 +1,6 @@
 //! Native prover kernels behind the host transcript schedule.
 
+use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::{
     run_host_segment, Error as ScheduleError, Failure, Op, OpSink, Output, ProducerInputs,
     Reduction, RoundMessage, RunRecords, Target, Values,
@@ -334,16 +335,19 @@ impl<B: ProverBackend> ProvingClaim<'_, B> {
         self.layer
     }
 
-    /// Borrow the common output for the other member of an interleaved layer.
-    pub fn wire(&mut self) -> Option<&mut Output> {
-        self.target.wire()
+    /// Borrow the common wire and sink for the other member of an interleaved layer.
+    pub fn stream(&mut self) -> Option<(&mut Output, &mut dyn Sends<F128>)> {
+        self.target.stream()
     }
 
     /// During the joint sumcheck, the recorder writes both members' rounds.
     /// The backend only evaluates and binds its polynomials during that interval.
-    pub fn joint_rounds<R>(&mut self, run: impl FnOnce(&mut Self, Option<&mut Output>) -> R) -> R {
+    pub fn joint_rounds<R>(
+        &mut self,
+        run: impl for<'s> FnOnce(&mut Self, Option<(&'s mut Output, &'s mut dyn Sends<F128>)>) -> R,
+    ) -> R {
         let mut target = std::mem::replace(&mut self.target, Box::new(()));
-        let result = run(self, target.wire());
+        let result = run(self, target.stream());
         self.target = target;
         result
     }

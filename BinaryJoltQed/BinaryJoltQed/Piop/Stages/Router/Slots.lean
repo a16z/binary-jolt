@@ -98,7 +98,7 @@ lines 62-68); here the batch point is `x`.
 The output record carries `r₁` on from `spartan.outer`, because the fold claims name it; Rust's
 `router.cycles` reads `r₁` from the output of `spartan.outer` itself
 (`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::from_upstream`, lines 106-120,
-through `batch`, line 184).
+through `batch`, line 173).
 
 ## References
 

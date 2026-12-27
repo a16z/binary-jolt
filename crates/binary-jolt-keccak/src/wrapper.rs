@@ -504,9 +504,13 @@ fn finish<T: FieldTranscript<F128>, V>(
 }
 
 #[cfg(feature = "test-utils")]
-impl<T: FieldTranscript<F128> + PublicTrialTranscript> Adapter<'_, T> {
+impl<T: FieldTranscript<F128> + PublicTrialTranscript, V: Clone> Adapter<'_, T, V> {
     /// Try a different saved scalar on a copy of the verifier's current transcript and cursors.
-    pub fn trial_middle_opening(&mut self, claim: &VerificationClaim<'_>) -> Result<(), Error> {
+    pub fn trial_middle_opening<D: Values<Value = V>>(
+        &mut self,
+        claim: &VerificationClaim<'_, V>,
+        domain: &mut D,
+    ) -> Result<(), Error> {
         let result = self.transcript.public_trial(|transcript| {
             let mut run = |mut input: Input<'_>| {
                 let input = match &mut input {
@@ -521,8 +525,8 @@ impl<T: FieldTranscript<F128> + PublicTrialTranscript> Adapter<'_, T> {
                     input,
                     error: self.error.clone(),
                 };
-                let changed = claim.committed() + F128::from_raw(1);
-                let result = claim.verify_tail_with_committed(&mut trial, changed);
+                let changed = domain.add(claim.committed(), &domain.constant(F128::from_raw(1)));
+                let result = claim.verify_tail_with_committed(&mut trial, domain, changed);
                 trial
                     .check_error()
                     .and(result.map(drop).map_err(Error::Verify))

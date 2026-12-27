@@ -4,6 +4,7 @@
 use binary_jolt_integer::Modulus;
 use binary_jolt_kernels::round::eq::eq_table;
 pub(super) use binary_jolt_prover::bitz::exponent::Messages as ForestWriter;
+use binary_jolt_prover::bitz::exponent::Stream;
 use binary_jolt_transcript::{event::ClearSends, schedule::Output};
 use binary_jolt_verifier::{
     bitz::{
@@ -336,20 +337,20 @@ pub(super) fn forest_tail(
     partials: Vec<u128>,
     front: Front,
     mut writer: ProofWriter,
-    output: Option<&mut Output>,
+    (output, sends): Stream<'_>,
 ) -> Result<(ArithmeticProof, BoundLeaves), BitzError> {
     let levels = &plan.schedule.levels;
     let batch = Batch::new(levels);
     let mut wire = Messages(messages);
     let leaves = wire.values(batch.forest_count())?;
-    if let Some(output) = output {
-        output.fields("bitz.leaves", leaves);
-        output.fields("bitz.splits", wire.0);
-    } else {
-        writer.values(leaves);
+    let wired = output.is_some();
+    let mut forest = ForestWriter::new(&mut writer, output, sends);
+    let sent = forest.send(ExponentSend::Leaves, leaves);
+    if wired {
+        let _ = forest.send(ExponentSend::Splits, wire.0);
     }
     batch.check_leaf_claim(&mut ClearDomain, point, leaves, claim)?;
-    batch.bind_leaves(transcript, leaves)?;
+    batch.bind_leaves(transcript, &sent)?;
     let exponent = writer.finish();
     let claims = front
         .modulus

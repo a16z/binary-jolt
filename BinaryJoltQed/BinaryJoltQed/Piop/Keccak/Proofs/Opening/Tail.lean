@@ -171,7 +171,7 @@ as a sum of products of two affine factors.
 The middle word is the middle table at the middle slot point. The slices are the bit slices of
 the boundary table at the input point. With one segment the middle messages are absent, and the
 prover sends zero there.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:553` (`ProvingClaim::prove_tail`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:559` (`ProvingClaim::prove_tail`) -/
 def honestTailProver (params : Params F) (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (claim : Claim shape F) (start : States) :
     TailProver shape F where
@@ -252,7 +252,7 @@ private theorem honest_middle [CharP F 2] (params : Params F) (output : OutputCl
 tail accept with true boundary openings. The last claim must hold on the segment starts. For
 more than one segment, the committed scalar must equal `middleValue` and the word tail must be
 defined. The field has characteristic two, as in `TailQuadratic.complete`.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:553` (`ProvingClaim::prove_tail`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:559` (`ProvingClaim::prove_tail`) -/
 theorem honestTailProver_complete [DecidableEq F] [CharP F 2] (params : Params F)
     (htail : 1 < shape.segments → params.WordTailDefined) (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (committed : F) (claim : Claim shape F) (start : States)

@@ -78,7 +78,7 @@ The committed scalar costs nothing. Each layer is `keccakLayer_sound` and the ta
 `keccakTail_sound`. They compose along the loop over the layers as `rbrSoundness_repeatUp`
 states. The layers and the tail carry the output side unchanged, so only the head bound depends
 on it.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255`, `verify` -/
 theorem keccakGkr_rbrSoundWith (hcorrect : params.rmfe.Correct) (htail : params.WordTailDefined)
     (outSide : OutputSide shape F) (rel : Set (OutputClaim shape F × (keccakTables shape F).Data))
     (hhead : ∀ output d, (output, d) ∉ rel →
@@ -127,7 +127,7 @@ theorem keccakGkr_rbrSoundWith (hcorrect : params.rmfe.Correct) (htail : params.
 /-- **Round-by-round soundness of the Keccak GKR.** From an output claim that is false on the
 tables, the verifier accepts true claims with the errors `keccakGkrRoundError` at its nodes.
 The head bound is `head_bound`, and the rest is `keccakGkr_rbrSoundWith` at the output table.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255`, `verify` -/
 theorem keccakGkr_rbrSound (hcorrect : params.rmfe.Correct) (htail : params.WordTailDefined) :
     (oracleVerifier (keccakGkr params shape)).rbrSoundnessUsing (inputLanguage params shape)
       (outputLanguage shape F) ⟨uniformDraw (keccakGkrProtocolSpec params shape)⟩

@@ -32,8 +32,8 @@ The pieces fit as follows.
 * `layer_round_bounds`, `layer_complete`, `layer_sound`: one layer.
 
 The prover is `ProvingClaim::prove_layer`
-(`crates/binary-jolt-keccak-gkr/src/backend.rs:398`). The verifier is `advance_layer`
-(`crates/binary-jolt-keccak-gkr/src/verify.rs:349`).
+(`crates/binary-jolt-keccak-gkr/src/backend.rs:404`). The verifier is `advance_layer`
+(`crates/binary-jolt-keccak-gkr/src/verify.rs:383`).
 -/
 
 namespace BinaryJoltQed.Piop.Keccak
@@ -193,7 +193,7 @@ end Transcript
 `positionCoeffs`) and the three linear parts of the round at the final point. The claim is
 `claim`, and `before` are the states before the round. Each message depends only on the
 challenges drawn before it.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 noncomputable def honestLayerProver (params : Params F) {shape : Shape} (claim : Claim shape F)
     (before : States) : LayerProver shape F params.rmfe.productBits :=
   let frame (s : F) : LayerFrame shape F := ⟨params.rmfe, before, s, claim.point, claim.weights⟩
@@ -203,7 +203,7 @@ noncomputable def honestLayerProver (params : Params F) {shape : Shape} (claim :
 /-- **The honest prover makes the layer accept against every challenge**, and the next claim
 holds on the states before the round. The premise `hholds` says the claim holds on the states
 after the round. The field has characteristic two and the packing is correct (`hcorrect`).
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 theorem honestLayerProver_complete [DecidableEq F] [CharP F 2] (params : Params F)
     (hcorrect : params.rmfe.Correct) {shape : Shape} (step : Fin shape.depth)
     (claim : Claim shape F) (before : States)
