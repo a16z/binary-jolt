@@ -230,15 +230,15 @@ theorem eval_rv64iZicclsm (x : SpartanOuterInput) (d : O.Data)
   Stage.eval_seq_keeps (frontCertZ) (tailZ) tailOf x d trF trT
 
 /-- **The error of the `RV64I_Zicclsm` PIOP**: the front chain's
-`(9t + 62 + valGather + [family] (M + 2)) / |F|` (`frontChainZicclsm_errBound`) plus the five
-terms of the tail (`zicclsmTailStage_errBound`): `(4a + 3t + 1 + [store]) / |F|` for
+`(9t + 62 + valueBindNumerator + [family] (M + 2)) / |F|` (`frontChainZicclsm_errBound`) plus the
+five terms of the tail (`zicclsmTailStage_errBound`): `(4a + 3t + 1 + [store]) / |F|` for
 `memory.read`, `(4t + 2) / |F|` for `memory.value`, the error of the mask-2 `memory.bytecode`,
 `(2 + t D) / |F|` for `reduce.cycles`, and for `open.columns` `(2 + 2 n) / |F|` when the family
 defers and `(s + 1) / |F|` otherwise. It excludes the soundness error of the WHIR opening. -/
 theorem rv64iZicclsmStage_errBound :
     (rv64iZicclsmStage adm p view bitsOf mirror H G plan K ν base tile pushW r₀
         order oracle tailOf).errBound =
-      ((9 * adm.layout.logT + 62 + adm.occupancy.valGather +
+      ((9 * adm.layout.logT + 62 + adm.occupancy.valueBindNumerator +
           cond adm.occupancy.any (adm.occupancy.M + 2) 0 : ℕ) : ℝ≥0∞) / Fintype.card F128 +
         (tailZ).errBound := by
   rw [show (rv64iZicclsmStage adm p view bitsOf mirror H G plan K ν base tile
