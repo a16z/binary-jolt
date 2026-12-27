@@ -2299,6 +2299,8 @@ import BinaryJoltQed.Piop.Stages.OpeningsCert
 import BinaryJoltQed.Piop.Stages.OracleStage
 import BinaryJoltQed.Piop.Stages.OracleStageSeq
 import BinaryJoltQed.Piop.Stages.Ports.Memory
+import BinaryJoltQed.Piop.Stages.Ports.Read
+import BinaryJoltQed.Piop.Stages.Ports.ReadCert
 import BinaryJoltQed.Piop.Stages.Ports.Records
 import BinaryJoltQed.Piop.Stages.PrefixBatch
 import BinaryJoltQed.Piop.Stages.PrefixBatchCert
