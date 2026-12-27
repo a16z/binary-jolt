@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Ports.Proofs.Run.SailReplay
 import BinaryJoltQed.Spec.Proofs.Straddle.Epoch1
-import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CensusCount
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CrossingRows
 
 /-!
 # Live crossing classes of the lifted Sail run
@@ -32,15 +32,6 @@ open private lower_of_base_instruction from BinaryJoltQed.Cycle.M
 open private replayFetch replayObligations replayPc from
   BinaryJoltQed.Piop.Ports.Proofs.Run.ReplayStep
 open private pairOf_fetch crossingCountOf from BinaryJoltQed.Spec.Proofs.Counts.Epoch1
-
-/-- Under Zicclsm the row and the source instruction select the same discard kind. -/
-private theorem loadKind {cfg : Configuration} (lines : cfg.ZicclsmLines)
-    (low pc : Word) (op : LoadOp) (rd a : Reg) (imm : BitVec 12) :
-    (rowOf low pc (.load op rd a imm)).accessKind cfg =
-      (Instr.load op rd a imm).accessKind := by
-  by_cases discard : rd = 0 <;> cases op <;>
-    simp only [Instr.accessKind, rowOf, BytecodeRow.accessKind, sourceRow, discard, ↓reduceIte,
-      Option.bind_some, Bytecode.Variant.lineFor_eq_withFlags cfg, lines.1, lines.2] <;> rfl
 
 /-- The odd bucket has a member. Agreement fixes both fields of that member's class.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::straddle_class` -/
