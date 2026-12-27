@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Outer.Cert
 
 /-!
@@ -20,7 +21,8 @@ within a block, the comparison, the decoder and the sign extension that the opco
 * `Rv64imContext.blockRecords`: the records of a block, from the front's witness.
 * `Rv64imContext.blockDecoderSteps`: the decoder steps of a block.
 * `Rv64imContext.blockSteps`, `Rv64imContext.outerSteps`: the steps of the prologue.
-* `Rv64imContext.outerStage`: the hosted `spartan.outer` on the data after the front.
+* `Rv64imContext.outerStage`: the hosted `spartan.outer` on the data after the front, at the
+  configured public rows and the RV64IM lane routes.
 
 ## Main statements
 
@@ -117,15 +119,20 @@ def outerSteps : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
     [auxStep ctx.front.levels ctx.frontAuxClaims Prod.snd]
 
 variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable admitted)
+  (bytecode : Memory.Bytecode.NativeConfiguration admitted) (routes : Protocol.Routes.Context)
   (Rest : ctx.FrontOutput → ctx.front.extended.Data → Prop)
 
 /-- **The hosted `spartan.outer` of RV64IM** on the data after the front, with the steps of
-`outerSteps`. -/
+`outerSteps`. Its lane witness is routed from the bit table and the configured public rows
+`bytecode.pub` by the RV64IM lane route tensor at the layout context `routes`
+(`rv64imRouteTensors`), as Rust routes it for the RV64IM configuration
+(`crates/binary-jolt-verifier/src/preprocessing.rs::route_tensors`, lines 371-378). -/
 abbrev outerStage :=
-  hostedOuterStage bitsOf (ctx.outerSteps inputOf).get Rest
+  hostedOuterStage bitsOf bytecode.pub (rv64imRouteTensors routes) (ctx.outerSteps inputOf).get
+    Rest
 
-theorem outerStage_cert : (ctx.outerStage inputOf bitsOf Rest).Cert :=
-  hostedOuterStage_cert bitsOf _ Rest
+theorem outerStage_cert : (ctx.outerStage inputOf bitsOf bytecode routes Rest).Cert :=
+  hostedOuterStage_cert bitsOf _ _ _ Rest
 
 end Rv64imContext
 
