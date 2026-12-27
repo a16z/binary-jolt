@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Integer.Bridge.Proofs.VertexReads
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SummandCube
 import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Bridge
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReduction
 
@@ -114,7 +114,7 @@ variable
 $\sum_j c_j \sum_i \Omega_j(i, r_{\mathrm{bit}}) \prod_u D_u(i) + \beta \sum_{i < \mathit{live}}
 \prod_u D_u(i)$ plus the residual sum $\sum_i \mathrm{eq}(\tau, i)\,\mathrm{res}_\mu(i)$, with
 every digit product read at the cycle point. No certified pointer is assumed: the residual sum
-is kept. -/
+is kept. The instance of `Integer.Bridge.cubeSum_recordSummand_eq_claim_add_residual`. -/
 theorem cubeSum_recordSummand :
     cubeSum (recordSummand view certificate weights bits cycles draws d) =
       recordInputClaim draws
@@ -122,12 +122,8 @@ theorem cubeSum_recordSummand :
           (∑ i : Fin (2 ^ view.logRecords),
             if i.val < view.live then digitProduct certificate d cycles i else 0) +
         multilinearAt (certificatePoint draws)
-          (pointerResidual certificate d cycles (mirrorCoefficients draws)) := by
-  rw [cubeSum_eq_sum, recordInputClaim]
-  simp only [eval_recordSummand_vertex, recordWeightTable, add_mul, Finset.sum_add_distrib,
-    Finset.sum_mul, Finset.mul_sum, mul_assoc, multilinearAt]
-  rw [Finset.sum_comm]
-  simp only [ite_mul, one_mul, zero_mul, mul_ite, mul_zero]
+          (pointerResidual certificate d cycles (mirrorCoefficients draws)) :=
+  cubeSum_recordSummand_eq_claim_add_residual view certificate weights bits cycles draws d
 
 end CubeSum
 
