@@ -1,6 +1,7 @@
 import BinaryJoltQed.Piop.Stages.M.Front.Cert
 import BinaryJoltQed.Piop.Stages.M.Bridge.HostedSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Reserved
+import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
 
 /-!
 # The middle of the reserved RV64IM verifier
@@ -76,10 +77,16 @@ namespace M
 
 variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertificateView view)
 
-/-- **The facts of an honest trace that the M checks need**: the pointer identities hold, the
-pointer digits of the live records are one-hot with zero padding, and at every cycle the live
-count plus the other families' count is the advice selector. No stage tests them; they make the
-M checks' input claims true (`M.bridgeRecordView_coveragePre`). Rust checks the coverage identity
+/-- **The facts of an honest trace that the M checks and the tail need**: the pointer
+identities hold, the pointer digits of the live records are one-hot with zero padding, at every
+cycle the live count plus the other families' count is the advice selector, no store changes a
+protected word, the final RAM agrees with the public outputs, and the final configured row is the
+claimed halt. No stage of the middle tests them; the first three make the M checks' input claims
+true (`M.bridgeRecordView_coveragePre`), and the last three give the claims of `memory.read` and
+`memory.bytecode` that no stage of the middle leaves. In RV64I the deferred side families of
+`router.slots` bind the protected-write and output claims (`DeferredSlotInvariants`); no output
+claim of the reserved RV64IM middle states them, so completeness takes them from the honest
+trace. Rust checks the coverage identity
 at $r_3$ (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280`, `check_coverage`)
 and draws the pointer certificate from these digits (lines 159-170, `prepare`).
 `Integer.Bridge.pointerIdentities_holds` proves the identities from the trace outside this
@@ -92,6 +99,17 @@ structure ReservedTraceFacts (d : O.Data) : Prop where
   /-- The coverage identity at every cycle. -/
   coverage : ∀ cycle, liveCountTable view d cycle + view.otherCountTable d cycle =
     view.adviceTable d cycle
+  /-- No store changes a protected word: the protected-write residual on the configured rows
+  extends to zero at every point, the claim `P(p, r₃) = 0` of `memory.read`
+  (`ProtectedStoresKeep` for RV64I). -/
+  protectedWrites : ∀ (p : Fin 6 → F128) (r : Fin view.admitted.logT → F128),
+    twoPartValue p r (protectedResidual (view.trace d) · · view.bytecode.pub) = 0
+  /-- The final RAM agrees with the public outputs under the I/O mask on the configured rows,
+  the claim `outputs` of `memory.read` at every bit point (`OutputsAgree` for RV64I). -/
+  outputs : ∀ (p : Fin 6 → F128) k, outputResidual (view.trace d) p k view.bytecode.pub = 0
+  /-- The final configured row is the halt that the statement's panic bit claims, the claim of
+  the halt check of `memory.bytecode`. -/
+  halts : ConfiguredFinalRowHalts view.bytecode
 
 /-- The native output claims of `router.cycles` for RV64IM. -/
 abbrev CyclesNativeOut : Type :=
