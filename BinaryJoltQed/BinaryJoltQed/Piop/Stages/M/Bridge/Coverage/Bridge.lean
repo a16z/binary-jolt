@@ -79,14 +79,17 @@ def bridgeRecordView (view : BridgeView O) (certificate : PointerCertificateView
       let ⟨b, hb⟩ := pointerResidual_linear certificate d z.2.r₃ i
       ⟨0, b, fun μ => (hb μ).trans (zero_add _).symm⟩
 
-/-- **The cycle gather pushes the bridge's record weights**: the weight table of source `j` is
-the bridge's pushed weight table $W_j(r_{\mathrm{bit}}, \cdot)$ of the gather weight
-$\Omega_j$.
+/-- **The cycle gather pushes the bridge's record weights**: on every input $y$ of the gather
+member, the weight table of source `j` is the bridge's pushed weight table
+$W_j(r_{\mathrm{bit}}, \cdot)$ of the gather weight $\Omega_j(y)$. The gather weights depend on
+$y$ because the registration draws them: $\Omega_j$ combines the endpoint and membership
+weights with the gather coefficients at the membership point $\tau$.
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-180) -/
 def CycleSources.PushesRecords (view : BridgeView O) (T : CycleSources O Γ view.logT n)
-    (gatherWeights : Fin n → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128) : Prop :=
+    (gatherWeights : RouterCyclesInput Γ n → Fin n →
+      Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128) : Prop :=
   ∀ y d j, cycleTable view.logT (T.weight y d j) =
-    atBitPoint y.pending.bitPoint (pushedWeightTable view (gatherWeights j) d)
+    atBitPoint y.pending.bitPoint (pushedWeightTable view (gatherWeights y j) d)
 
 variable {N : Batch O NIn NOut} {ι : Type} (S : N.Side ι) (view : BridgeView O)
   (certificate : PointerCertificateView view) (T : CycleSources O Γ view.logT n)
@@ -131,14 +134,15 @@ theorem bridgeRecordView_coveragePre (post : (rv64imRouterCyclesStage N S T).Pos
 
 /-- **The record and cycle pushed weights agree**: when the cycle gather pushes the bridge's
 record weights, each true pushed weight $W_j(r_{\mathrm{bit}}, r_3)$ is its record sum
-$\sum_i \Omega_j(i, r_{\mathrm{bit}}) \prod_u D_u(i)(r_3)$, the sum the record member reduces
+$\sum_i \Omega_j(i, r_{\mathrm{bit}}) \prod_u D_u(i)(r_3)$, with $\Omega_j$ the gather weight on
+the gather member's input, the sum the record member reduces
 (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:176-187`). -/
-theorem bridgeRecordView_truePushed
-    {gatherWeights : Fin n → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128}
+theorem bridgeRecordView_truePushed {gatherWeights : RouterCyclesInput Γ n → Fin n →
+      Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128}
     (push : T.PushesRecords view gatherWeights) (digits : DigitsMatchPointer certificate d z.2.r₃)
-    (live : ∀ j, WeightsOnLive view.live (gatherWeights j)) (j : Fin n) :
+    (live : ∀ j, WeightsOnLive view.live (gatherWeights z.2.state j)) (j : Fin n) :
     (bridgeRecordView view certificate T advice).truePushed z d j =
-      ∑ i, weightAtBit (gatherWeights j) z.2.state.pending.bitPoint i *
+      ∑ i, weightAtBit (gatherWeights z.2.state j) z.2.state.pending.bitPoint i *
         digitProduct certificate d z.2.r₃ i := by
   change mleAt z.2.r₃ (cycleTable view.logT (T.weight z.2.state d j)) = _
   rw [push, ← multilinearAt_eq_mleAt]

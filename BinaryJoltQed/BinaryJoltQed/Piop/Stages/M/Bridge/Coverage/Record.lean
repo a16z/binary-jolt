@@ -197,18 +197,21 @@ over the record cube, at the challenges $r_{\mathrm{bit}}, r_3, (c, \beta, \tau,
 hands to the record reduction.
 
 Premises: `push`, the cycle gather's weight tables are the bridge's pushed weight tables of the
-gather weights $\Omega_j$; `digits`, the direct digit products of the live records extend their
-pointer indicators at $r_3$ (`Integer.Bridge.pointerIdentities_holds` proves it outside this
-layer); `live`, each gather weight vanishes off the live records. -/
+gather weights $\Omega_j$, which may depend on the gather member's input; `digits`, the direct
+digit products of the live records extend their pointer indicators at $r_3$
+(`Integer.Bridge.pointerIdentities_holds` proves it outside this layer); `live`, each gather
+weight vanishes off the live records. -/
 theorem mRecordClaimHolds_of_coverage {Rest : NOut × T.gather.Out → O.Data → Prop}
-    {gatherWeights :
-      Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128}
+    {gatherWeights : RouterCyclesInput Γ view.sourceCount → Fin view.sourceCount →
+      Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128}
     (u : (bridgeRecordView view certificate T advice).Folded) (d : O.Data)
     (post : (postCyclesMStage (bridgeRecordView view certificate T advice) Rest).Post u d)
     (push : T.PushesRecords view gatherWeights)
     (digits : DigitsMatchPointer certificate d u.claims.claims.claims.claims.claims.2.r₃)
-    (live : ∀ j, WeightsOnLive view.live (gatherWeights j)) :
-    MRecordClaimHolds view certificate gatherWeights
+    (live : ∀ j, WeightsOnLive view.live
+      (gatherWeights u.claims.claims.claims.claims.claims.2.state j)) :
+    MRecordClaimHolds view certificate
+      (gatherWeights u.claims.claims.claims.claims.claims.2.state)
       (recordInputOfCoverage view certificate T advice u.claims) d := by
   have folded : (bridgeRecordView view certificate T advice).FoldedPost Rest u d := post
   unfold MRecordClaimHolds mRecordReductionSummand recordInputOfCoverage
