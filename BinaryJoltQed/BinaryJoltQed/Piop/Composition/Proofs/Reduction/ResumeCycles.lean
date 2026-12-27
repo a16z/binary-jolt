@@ -27,8 +27,8 @@ open private CycleSource.batch_checks CycleSource.run_checks from
 
 namespace CrossingRegistration
 
-open private cycleMoves memoryMoves router_specs memory_follows_all from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeCycleMoves nativeMemoryMoves nativeMemory_follows native_router_specs)
 
 namespace ResumeCycles
 
@@ -68,11 +68,11 @@ def routing (i : Instance s) :
 
 /-- The suffix uses the program of the same reader as the cycle host. -/
 abbrev memoryTail (i : Instance s) : Moves :=
-  memoryMoves (oracles := oracles i) (reader i).program (placement i)
+  nativeMemoryMoves (oracles := oracles i) (reader i).program (placement i)
 
 /-- One cycle batch and its memory, bytecode, reduction and opening continuation. -/
 def localTail (i : Instance s) : Moves :=
-  (cycleMoves (reader i).admitted.logT (families i.frame)).followedBy (memoryTail i)
+  (nativeCycleMoves (reader i).admitted.logT (families i.frame)).followedBy (memoryTail i)
 
 /-- The terminal child for a rejected registration, before any further draws. -/
 def stop (i : Instance s) : Script (Original.bundle i.frame) .empty Unit OracleProtocolSpec.done :=
@@ -162,13 +162,13 @@ theorem schedule :
     (localTail i).spec = FreeM.append (plan off i route xs).source.checkedSpec
       (fun _ => (memoryTail i).spec) :=
   congrArg (fun spec : OracleProtocolSpec => FreeM.append spec fun _ =>
-    (memoryTail i).spec) (router_specs (plan off i route xs)).2.symm
+    (memoryTail i).spec) (native_router_specs (plan off i route xs)).2.symm
 
 /-- No validity condition on the slot result or any intermediate report. -/
 theorem follows : (batches off i route xs out).Follows (localTail i).spec :=
   let p := plan off i route xs
   ⟨(memoryTail i).spec, schedule off i route xs,
-    memory_follows_all p.source p.absent (Original.access i.frame (reader i).admitted)⟩
+    nativeMemory_follows p.source p.absent (Original.access i.frame (reader i).admitted)⟩
 
 /-- Success callback for the exchange on the original sheets. -/
 def run : Script (Original.bundle i.frame) .empty Unit (localTail i).spec :=
@@ -227,12 +227,12 @@ theorem run_eval (d : i.frame.Sheets) (tr : OracleTranscript (localTail i).spec)
       (cast (congrArg (fun w => OracleTranscript w) (schedule off i route xs)) tr)
     let q := (p.source.run (statement off i route xs out)).eval d parts.1
     let last := ((withoutInteger p.source p.absent access q.2.1).run tail
-      (memory_follows_all p.source p.absent access q.2.1)).eval q.2.2 parts.2
+      (nativeMemory_follows p.source p.absent access q.2.1)).eval q.2.2 parts.2
     (run off i route xs out).eval d tr = (q.1 ++ last.1, last.2) := by
   intro p access tail
   exact staged_eval (wire := (localTail i).spec) (tail := tail) p.source p.absent access
     (statement off i route xs out) (schedule off i route xs)
-    (memory_follows_all p.source p.absent access) (follows off i route xs out)
+    (nativeMemory_follows p.source p.absent access) (follows off i route xs out)
     (run off i route xs out) rfl d tr
 
 private theorem checked_head {a : Admitted} {o : ConfiguredOracles a}

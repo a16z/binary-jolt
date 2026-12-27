@@ -77,7 +77,7 @@ abbrev UnreservedSideIndex : Type :=
 /-- **The four side polynomials on the configured rows**: the extensions of the entry table, of
 the output table at each RAM word and of the protected-write residual `P[i, j]` at each cycle in
 the bit slots `0` to `5`, and the mirror residual of each position chunk at each cycle in its
-digit slots (`posMirrorPoly`, which reads no public row).
+digit slots (`posMirrorPoly` of the chunk `δ` at the cycle `j`, which reads no public row).
 No Rust counterpart: Rust has no side family, and the batch adds no message for them
 (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, lines 192-223). -/
 def unreservedSidePoly (bits : BitTable admitted) :
@@ -85,7 +85,7 @@ def unreservedSidePoly (bits : BitTable admitted) :
   | .inl _ => bitSlotPoly (unreservedEntryTable native bits)
   | .inr (.inl k) => bitSlotPoly (unreservedOutputTable native bits k)
   | .inr (.inr (.inl j)) => bitSlotPoly fun i => protectedResidual bits i j native.pub
-  | .inr (.inr (.inr i)) => posMirrorPoly admitted bits i.1 i.2
+  | .inr (.inr (.inr (δ, j))) => posMirrorPoly admitted bits δ j
 
 /-- **Each side polynomial has degree at most two in each slot**, the degree of the slot batch:
 the bit-slot extensions are multilinear and the mirror residuals have degree two.
@@ -93,11 +93,11 @@ No Rust counterpart: a degree bound on the side polynomials. -/
 theorem degreeOf_unreservedSidePoly_le (bits : BitTable admitted)
     (i : UnreservedSideIndex admitted) (j : Fin 17) :
     (unreservedSidePoly native bits i).degreeOf j ≤ 2 := by
-  rcases i with _ | k | j' | i
+  rcases i with _ | k | j' | ⟨δ, c⟩
   · exact (degreeOf_bitSlotPoly_le _ j).trans one_le_two
   · exact (degreeOf_bitSlotPoly_le _ j).trans one_le_two
   · exact (degreeOf_bitSlotPoly_le _ j).trans one_le_two
-  · exact degreeOf_posMirrorPoly_le admitted bits i.1 i.2 j
+  · exact degreeOf_posMirrorPoly_le admitted bits δ c j
 
 /-- **The four claims of `router.slots` on the configured rows**: the first cycle fetches the
 entry PC, the final RAM agrees with the public outputs, no store changes a protected word, and
@@ -196,7 +196,7 @@ theorem eval_unreservedSidePoly_iff (x : Fin 17 → F128) (bits : BitTable admit
   · refine forall_congr' fun j => ?_
     show eval x (bitSlotPoly fun i => protectedResidual bits i j native.pub) = 0 ↔ _
     rw [eval_bitSlotPoly]
-  · exact (posMirrorAtSlot_iff_eval admitted x bits).symm
+  · exact Prod.forall.trans ((posMirrorAtSlot_iff_eval admitted x bits).trans Prod.forall).symm
 
 end M
 

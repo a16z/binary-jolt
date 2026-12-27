@@ -27,8 +27,7 @@ open Commitment (Bundle Committed reader)
 open CrossingRegistration CrossingRegistration.IntegerHost
 open private CrossingRegistration.native_gate CrossingRegistration.reservation_enabled from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
-open private CrossingRegistration.reader_mem from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (readerFamily_mem)
 open private LocalRows.projected LocalRows.transported from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Rows
 
@@ -189,7 +188,7 @@ private theorem separate {o : ConfiguredOracles a} {host : JoinHost a o}
   intro draws accessor k bit j
   rw [readTable_toPortPlan (readPlan g), mul_assoc, hook_share source y d accessor k j]
   let f := readerFamily g accessor
-  have lines := source_lines source scope (CrossingRegistration.reader_mem g accessor)
+  have lines := source_lines source scope (readerFamily_mem g accessor)
   refine mul_eq_zero_of_right _ (CrossingRegistration.share_separated _ _ k.val j.val _ ?_)
   intro r hr time
   change r ∈ (Placed.table p d f).live.map (fun e => Ports.Epoch1.ofCrossing e.1 e.2) at hr

@@ -21,8 +21,8 @@ open private key_data key_inj reportKeys from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.TransportedMemory
 open private AtMemory PortStatement OpeningsAtHost memoryWire jointWire Together from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PortTransport
-open private finishMoves finish_follows memoryMoves memory_follows_all from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeFinishMoves nativeFinish_follows nativeMemoryMoves nativeMemory_follows)
 
 variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle}
     {h : JoinHost a o}
@@ -138,9 +138,10 @@ private theorem resume_eq :
 private theorem finish_runs (c : AtMemory p s.native (sourcesAt s y))
     (out : OpeningsAtHost p s.native []) :
     (finishAt p s.native off access (carriedData s y off) (sourcesAt s y) c
-      (y.ports s.records (native := s.native) c) out).Follows (finishMoves s.native p).spec := by
+      (y.ports s.records (native := s.native) c) out).Follows
+          (nativeFinishMoves s.native p).spec := by
   rw [finish_at]
-  exact finish_follows (source := s) (absent := off) (access := access) (cycle := y)
+  exact nativeFinish_follows (source := s) (absent := off) (access := access) (cycle := y)
     c ⟨out.1, out.2.1, out.2.2⟩ (noClaims p off)
 
 end Specialize
@@ -159,8 +160,9 @@ private theorem finish_congr (p : Placement v) (prog : Memory.Bytecode.NativeCon
 -- Keep the memory, value and bytecode specs folded when changing the
 -- continuation. The placement fixes the schedule before any evaluation.
 private theorem wire_eq (p : Placement v) (prog : Memory.Bytecode.NativeConfiguration a) :
-    memoryWire p prog (FreeM.append (jointWire p prog []) fun _ => (finishMoves prog p).spec) =
-      (memoryMoves prog p).spec := rfl
+    memoryWire p prog (FreeM.append (jointWire p prog []) fun _ =>
+        (nativeFinishMoves prog p).spec) =
+      (nativeMemoryMoves prog p).spec := rfl
 
 private theorem concrete_runs {B : OracleBundle} {w w' : OracleProtocolSpec}
     {X : Type 1} (l r : X → Batches B) (x y : X) (L R : Batches B)
@@ -232,7 +234,7 @@ private theorem concrete_tail :
         (∀ c out, (k (sourcesAt s y) c (y.ports s.records (native := prog) c) out).Follows tail) →
         Together (memoryWire p prog (FreeM.append (jointWire p prog []) fun _ => tail))
           (resumeMemory s y k) (resumeMemory t z k)) →
-      Together (memoryMoves prog p).spec
+      Together (nativeMemoryMoves prog p).spec
         (withoutInteger s off access y) (withoutInteger t off access z) := by
   intro e l r moved left right s t y z same bind
   let suffix := finishAt p prog off access
@@ -240,7 +242,8 @@ private theorem concrete_tail :
     (fun prior => resumeMemory t z (suffix prior)) (carriedData s y off) (carriedData t z off)
     (withoutInteger s off access y) (withoutInteger t off access z)
     (wire_eq p prog) same (resume_eq s y off access) (resume_eq t z off access)
-    (bind (finishMoves prog p).spec (suffix (carriedData s y off)) (finish_runs s y off access))
+    (bind (nativeFinishMoves prog p).spec (suffix (carriedData s y off))
+        (finish_runs s y off access))
 
 private theorem concrete_finish :
     let e := noM (oracles := o) p off
@@ -299,7 +302,7 @@ private theorem tail_of_ports :
         ∃ (fl : L.Follows wire) (fr : R.Follows wire),
           ∀ (data : o.bundle.Data) (tr : OracleTranscript wire),
             ((L.run wire fl).eval data tr) = ((R.run wire fr).eval data tr)) →
-      Together (memoryMoves prog p).spec
+      Together (nativeMemoryMoves prog p).spec
         (withoutInteger s off access y) (withoutInteger t off access z) := by
   intro e l r moved left right s t y z same A A' mc run
   refine concrete_tail (o := o) p prog off xs ρ σ parts configuration access y z same ?_
@@ -328,7 +331,7 @@ theorem transported_withoutInteger :
     let t : CycleSource right p := ⟨moved.contract, prog, configuration, rfl, layout e r xs⟩
     let spec := fun host : JoinHost a o =>
       Router.Slots.Virtual.configuredProtocolSpec host.exit host.registered.gathers
-    let tail := (memoryMoves prog p).spec
+    let tail := (nativeMemoryMoves prog p).spec
     ∃ (fl : ∀ y, (withoutInteger s off access y).Follows tail)
       (fr : ∀ z, (withoutInteger t off access z).Follows tail)
       (es : spec left = spec right),
@@ -359,10 +362,11 @@ theorem transported_withoutInteger :
               let R := t.finish z c' b'.address (noClaims p off) b'.ports.draws b'.ports.point
                 b'.ports.fields (.original access)
               x.1 = x'.1 ∧ x.2.2 = x'.2.2 ∧ L = R ∧
-              L.Follows (finishMoves prog p).spec ∧ R.Follows (finishMoves prog p).spec := by
+              L.Follows (nativeFinishMoves prog p).spec ∧ R.Follows
+                  (nativeFinishMoves prog p).spec := by
   intro e l r moved left right s t spec tail
-  let fl : ∀ y, (withoutInteger s off access y).Follows tail := memory_follows_all s off access
-  let fr : ∀ z, (withoutInteger t off access z).Follows tail := memory_follows_all t off access
+  let fl : ∀ y, (withoutInteger s off access y).Follows tail := nativeMemory_follows s off access
+  let fr : ∀ z, (withoutInteger t off access z).Follows tail := nativeMemory_follows t off access
   obtain ⟨es, slots⟩ := transported_ports (o := o) p prog e xs ρ σ parts configuration
   refine ⟨fl, fr, es, ?_⟩
   intro i d ts
@@ -398,9 +402,9 @@ theorem transported_withoutInteger :
     with_reducible exact ⟨joint.1, joint.2.2.1,
       concrete_finish (o := o) p prog off xs ρ σ parts configuration access y z prior hz c
         point.1 b b' joint.2.2.2.1 joint.2.2.2.2.1 joint.2.2.2.2.2,
-      finish_follows (source := s) (absent := off) (access := access) (cycle := y)
+      nativeFinish_follows (source := s) (absent := off) (access := access) (cycle := y)
         c b (noClaims p off),
-      finish_follows (source := t) (absent := off) (access := access) (cycle := z)
+      nativeFinish_follows (source := t) (absent := off) (access := access) (cycle := z)
         c' b' (noClaims p off)⟩
 
 end Selected

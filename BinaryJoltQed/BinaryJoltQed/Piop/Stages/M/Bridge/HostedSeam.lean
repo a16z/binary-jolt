@@ -191,14 +191,6 @@ does not test, and `Rest`. -/
 def hostedBesideBridge (y : HostedOuterOutput view steps) (d : O.Data) : Prop :=
   Left y d ∧ Rest y.2.1.1 d
 
-/-- `hostedOuterCarried` under the name that the composed RV64IM chain still uses. -/
-abbrev hostedBridgeRest (x : X) (d : O.Data) : Prop :=
-  hostedOuterCarried view split frontOf Rest x d
-
-/-- `hostedBesideBridge` under the name that the composed RV64IM chain still uses. -/
-abbrev hostedBridgeKept (y : HostedOuterOutput view steps) (d : O.Data) : Prop :=
-  hostedBesideBridge view steps Rest Left y d
-
 /-- **The hosted `spartan.outer` of RV64IM, then M registration, prefix `router.slots` and
 `router.cycles`**: the hosted stage at the bridge's bit table, the configured public rows and the
 RV64IM lane routes, carrying the bridge's claims beside `Rest`; registration reads its native

@@ -94,6 +94,11 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
     /// that undoes per-element transformations keys them by this identity.
     fn receive(&mut self, _event: &EventId<'_>) {}
 
+    /// Registers the trace claim `Σ_c eq(column_point, c)·columns[c]` as the
+    /// next deferred opening claim, produced by the last event on the tape.
+    /// The clear verifier opens the claim itself.
+    fn oblige_trace(&mut self, _columns: &[Self::Value], _column_point: &[F128]) {}
+
     /// Notes a planned skip or absorb in tape order; it takes no read.
     fn step(&mut self, _event: &EventId<'_>, _action: Action) {}
 

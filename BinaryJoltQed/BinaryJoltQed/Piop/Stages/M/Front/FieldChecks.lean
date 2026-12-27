@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Integer.Defs.Replay
+import BinaryJoltQed.Piop.Integer.Proofs.ModularRounds
 
 /-!
 # The checks of the PIOP over `𝔽_q`, as formulas
@@ -74,109 +74,6 @@ def FrontMessages.bitClaim : ZMod prime :=
       (fun f => decodeWide prime (draws.weights f))
       (fun e side => decodeWordOrZero prime (messages.claims e side)))
 
-/-- The claim after the first `k` steps of an indexed left fold. -/
-private def foldUpTo {n : ℕ} {α : Type} (initial : α) (step : α → Fin n → α) (k : ℕ)
-    (hk : k ≤ n) : α :=
-  (List.ofFn (Fin.castLE hk)).foldl step initial
-
-private theorem foldUpTo_succ {n : ℕ} {α : Type} (initial : α) (step : α → Fin n → α)
-    (i : Fin n) :
-    foldUpTo initial step (i + 1) i.isLt = step (foldUpTo initial step i i.isLt.le) i := by
-  unfold foldUpTo
-  rw [List.ofFn_succ', List.concat_eq_append, List.foldl_append]
-  rfl
-
-private theorem snoc_castLE {n : ℕ} {α : Type} (f : Fin n → α) (i : Fin n) :
-    Fin.snoc (fun j : Fin i => f (j.castLE i.isLt.le)) (f i) =
-      fun j : Fin (i + 1) => f (j.castLE i.isLt) :=
-  Fin.snoc_init_self (α := fun _ => α) (fun j : Fin (i + 1) => f (j.castLE i.isLt))
-
-/-- A loop with one check per round evaluates along the given states, then runs its tail. -/
-private theorem eval_rounds {T : ℕ → Type} {B : OracleBundle} {O : Type}
-    {p : OracleProtocolSpec} {n : ℕ} (data : B.Data)
-    (states : (k : ℕ) → k ≤ n → T k) (checks : Fin n → VerifierCheck)
-    (body : (i : Fin n) → Choreo.OracleScript (T i) B (T (i + 1)) B p)
-    (trs : Fin n → OracleTranscript p)
-    (step : ∀ i : Fin n, (body i (states i i.isLt.le)).eval data (trs i) =
-      ([checks i], states (i + 1) i.isLt, data))
-    {q : OracleProtocolSpec} (tail : Choreo.OracleScript (T n) B O B q) (tr : OracleTranscript q) :
-    (Choreo.repeatUp (T := T) (B := fun _ => B) (W := fun _ => Unit)
-      (p := fun _ => p) n body tail (states 0 (Nat.zero_le _))).eval data
-        (repeatTranscript (fun _ => p) n trs tr) =
-      let result := (tail (states n le_rfl)).eval data tr
-      (List.ofFn checks ++ result.1, result.2) := by
-  induction n generalizing q with
-  | zero => rfl
-  | succ n ih =>
-    rw [Choreo.repeatUp_succ, repeatTranscript]
-    erw [ih (fun k hk => states k (Nat.le_succ_of_le hk)) (fun i => checks i.castSucc)
-        _ _ (fun i => step i.castSucc)]
-    dsimp only
-    erw [Choreo.eval_bind, step (Fin.last n)]
-    rw [List.ofFn_succ' checks, List.concat_eq_append, List.append_assoc]
-    rfl
-
-private theorem eval_drawJoint (data : (integerBitsOracle system).Data) (n : ℕ)
-    (joint : Fin n → WideDraw) :
-    (drawJointOn (integerBitsOracle system) n prime).eval data (jointTranscript n joint) =
-      ([], (prime, joint), data) := by
-  cases n with
-  | zero =>
-    rw [show joint = Fin.elim0 by funext i; exact Fin.elim0 i]
-    rfl
-  | succ => rfl
-
-/-- The verifier's record state after the first `k` record rounds. -/
-private def recordStateUpTo (k : ℕ) (hk : k ≤ system.logRecords) :
-    RecordRoundState system prime k :=
-  let start := initialRecordState system prime draws.joint
-  let step := fun claim (j : Fin system.logRecords) =>
-    let a := decodeWordOrZero prime (messages.recordRounds j).1
-    let b := decodeWordOrZero prime (messages.recordRounds j).2
-    let ρ := decodeWide prime (draws.recordRounds j)
-    claim - start.recordPoint j * (a + b) + a * ρ + b * ρ ^ 2
-  ⟨start.recordPoint, start.equationWeight, foldUpTo 0 step k hk,
-    fun j => decodeWide prime (draws.recordRounds (j.castLE hk))⟩
-
-/-- The verifier's bit state after the first `k` bit rounds. -/
-private def bitStateUpTo (k : ℕ) (hk : k ≤ system.logBits) : BitRoundState system prime k :=
-  let start := initialBitState system (fun j => decodeWide prime (draws.recordRounds j))
-    (fun e side => decodeWordOrZero prime (messages.claims e side)) draws.weights
-  let step := fun claim (j : Fin system.logBits) =>
-    let a := decodeWordOrZero prime (messages.bitRounds j).1
-    let b := decodeWordOrZero prime (messages.bitRounds j).2
-    let r := decodeWide prime (draws.bitRounds j)
-    a + (claim - 2 * a - b) * r + b * r ^ 2
-  ⟨start.recordPoint, start.claimWeight, foldUpTo start.claim step k hk,
-    fun j => decodeWide prime (draws.bitRounds (j.castLE hk))⟩
-
-private theorem recordRound_step (bits : (integerBitsOracle system).Data)
-    (i : Fin system.logRecords) :
-    (recordRound system prime i (recordStateUpTo prime messages draws i i.isLt.le)).eval bits
-      ⟨(messages.recordRounds i).1, (messages.recordRounds i).2, draws.recordRounds i, ⟨⟩⟩ =
-      ([⟨"canonical record round words",
-          decide ((decodeWord prime (messages.recordRounds i).1).isSome ∧
-            (decodeWord prime (messages.recordRounds i).2).isSome)⟩],
-        recordStateUpTo prime messages draws (i + 1) i.isLt, bits) := by
-  suffices nextRecordState system i (recordStateUpTo prime messages draws i i.isLt.le)
-      (messages.recordRounds i).1 (messages.recordRounds i).2 (draws.recordRounds i) =
-      recordStateUpTo prime messages draws (i + 1) i.isLt by rw [← this]; rfl
-  dsimp only [nextRecordState, recordStateUpTo]
-  rw [foldUpTo_succ, snoc_castLE (fun j => decodeWide prime (draws.recordRounds j)) i]
-
-private theorem bitRound_step (bits : (integerBitsOracle system).Data) (i : Fin system.logBits) :
-    (bitRound system prime i (bitStateUpTo prime messages draws i i.isLt.le)).eval bits
-      ⟨(messages.bitRounds i).1, (messages.bitRounds i).2, draws.bitRounds i, ⟨⟩⟩ =
-      ([⟨"canonical bit round words",
-          decide ((decodeWord prime (messages.bitRounds i).1).isSome ∧
-            (decodeWord prime (messages.bitRounds i).2).isSome)⟩],
-        bitStateUpTo prime messages draws (i + 1) i.isLt, bits) := by
-  suffices nextBitState system i (bitStateUpTo prime messages draws i i.isLt.le)
-      (messages.bitRounds i).1 (messages.bitRounds i).2 (draws.bitRounds i) =
-      bitStateUpTo prime messages draws (i + 1) i.isLt by rw [← this]; rfl
-  dsimp only [nextBitState, bitStateUpTo]
-  rw [foldUpTo_succ, snoc_castLE (fun j => decodeWide prime (draws.bitRounds j)) i]
-
 /-- **The verifier of the PIOP over `𝔽_q`, check by check.** On the committed bits and the
 transcript of the prover's words `messages` and the verifier's draws `draws` modulo `q`, the
 verifier checks, in order,
@@ -215,29 +112,21 @@ theorem eval_modularFront (bits : (integerBitsOracle system).Data) :
           ⟨"inner check", decide (messages.bitClaim prime draws =
             multilinearAt r (system.queryWeight prime ρ claimWeight) * u)⟩]),
         ⟨prime, r, u⟩, bits) := by
-  have recordStart : initialRecordState system prime draws.joint =
-      recordStateUpTo prime messages draws 0 (Nat.zero_le _) := by
-    unfold initialRecordState recordStateUpTo
-    congr 1
-    exact Subsingleton.elim _ _
-  have bitStart : initialBitState system
-      (recordStateUpTo prime messages draws _ le_rfl).challenges
-      (fun e side => decodeWordOrZero prime (messages.claims e side)) draws.weights =
-      bitStateUpTo prime messages draws 0 (Nat.zero_le _) := by
-    dsimp only [bitStateUpTo, initialBitState]
-    congr 1
-    exact Subsingleton.elim _ _
   dsimp only [modularFront, modularFrontOn, modularFrontTranscript]
-  erw [Choreo.eval_bind, eval_drawJoint]
+  erw [Choreo.eval_bind, eval_drawJointOn]
   dsimp only
-  erw [recordStart, eval_rounds (B := integerBitsOracle system) bits
-    (recordStateUpTo prime messages draws) _ (recordRound system prime) _
-    (recordRound_step prime messages draws bits)]
+  erw [← recordStateAfter_zero prime messages draws,
+    eval_repeatUp_along_one (B := integerBitsOracle system)
+    (p := fun _ => outerRoundProtocolSpec) bits
+    (recordStateAfter prime messages draws) _ (recordRound system prime) _
+    (eval_recordRound_after prime messages draws bits)]
   dsimp only [Choreo.withInputOracles]
   erw [Choreo.eval, Choreo.eval_check, Choreo.eval_check, Choreo.eval]
-  erw [bitStart, eval_rounds (B := integerBitsOracle system) bits
-    (bitStateUpTo prime messages draws) _ (bitRound system prime) _
-    (bitRound_step prime messages draws bits)]
+  erw [← bitStateAfter_zero prime messages draws,
+    eval_repeatUp_along_one (B := integerBitsOracle system)
+    (p := fun _ => innerRoundProtocolSpec) bits
+    (bitStateAfter prime messages draws) _ (bitRound system prime) _
+    (eval_bitRound_after prime messages draws bits)]
   rfl
 
 /-- **The verifier of the prime-field prefix, check by check.** The prime choice on the raw draws

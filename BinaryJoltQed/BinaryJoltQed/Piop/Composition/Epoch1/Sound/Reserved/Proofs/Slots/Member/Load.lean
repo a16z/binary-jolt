@@ -25,8 +25,7 @@ open Memory.Read (PortReadsDisjoint readFieldTable)
 open BinaryJoltQed.Records.PublicTiles (cubeWeight)
 open private Memory.Bytecode.selected_variant from
   BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
-open private CrossingRegistration.reader_mem from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (readerFamily_mem)
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
 
@@ -175,7 +174,7 @@ theorem disjoint (stmt : host.Statement) (d : o.bundle.Data)
   intro draws accessor k bit j
   rw [ReservedNative.MemorySeparation.readHooks_readTable g src.native s, mul_assoc]
   let f := readerFamily g accessor
-  have mem : f ∈ occupiedFamilies g := CrossingRegistration.reader_mem g accessor
+  have mem : f ∈ occupiedFamilies g := readerFamily_mem g accessor
   have load : f = .load := by
     have on := (List.mem_filter.mp mem).2
     cases h : f with

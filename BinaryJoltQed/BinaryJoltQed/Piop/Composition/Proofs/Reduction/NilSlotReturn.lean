@@ -31,8 +31,8 @@ open ResumeCycles (localTail)
 open GroupedSlots (absentSelections)
 open private MemoryCarry.Finish MemoryCarry.value_step from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
-open private checked_members checked_step carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (carry_checked_batch checked_key_members checked_schedule_step)
 open private live_cycle from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PaddedCycles
 open private Native.reported_folds from BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReverseJoin
 open private OuterSupport.projected from
@@ -41,7 +41,7 @@ open private EpochReadChecked.mapped from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.EpochReadChecked
 open private Configured.LinkProof.native_keeps from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link.Slots
-open private cycle_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 
 namespace NativeSlotReturn
 
@@ -136,10 +136,10 @@ theorem checked_memory (empty : occupiedFamilies (portGeometry f) = []) :
   let later := errors (Value.valueEvaluationRoundError a.logT (Read.writerCount ports))
     (BytecodeFinish.combinedErrors p.source)
   let recover := MemoryCarry.ReadTruth p y d → LivePost p.source y d
-  refine Checked.weaken (checked_step (q := q) (schedule := (MemoryCarry.moves p).spec)
+  refine Checked.weaken (checked_schedule_step (q := q) (schedule := (MemoryCarry.moves p).spec)
     read (PhaseMap.hosted .memoryRead 3) value runs h d
     (err := Read.configuredRoundError ports a.logKRam a.logT) later (MemoryCarry.cost p)
-    (fun _ => rfl) (carry_checked first recover) ?_) ?_ (fun _ _ ok => ok)
+    (fun _ => rfl) (carry_checked_batch first recover) ?_) ?_ (fun _ _ ok => ok)
   · intro tr rd passed
     have stable : rd.2.2 = d := EpochReadChecked.read_stable c (Original.bundle f)
       p.source.trace rp hooks reads.toInput target d tr
@@ -178,7 +178,7 @@ private theorem folds (stmt : p.host.Statement) (d : f.Sheets)
       p.source.checkedBatch.toNativeConfiguration none) :
     (Join.slotOutput (domain := ⟨a.logT⟩) (exit := p.host.exit)
       p.registered.gathers stmt, d) ∈ Router.Slots.outputLanguage p.source.routing := by
-  obtain ⟨linked, same, members, _⟩ := checked_members p.source stmt d input
+  obtain ⟨linked, same, members, _⟩ := checked_key_members p.source stmt d input
   have reported := Native.reported_folds p linked d members
   rw [same] at reported
   exact reported
@@ -203,13 +203,13 @@ private theorem staged (stmt : p.host.Statement) (d : f.Sheets)
     ⟨(MemoryCarry.moves p).uniform⟩
   let rest := withoutInteger p.source p.absent (Original.access f a)
   have cycle := live_cycle p.source stmt d linkError terminal links
-  refine Checked.weaken (checked_step (q := (MemoryCarry.moves p).spec) (schedule := q)
+  refine Checked.weaken (checked_schedule_step (q := (MemoryCarry.moves p).spec) (schedule := q)
     (p.source.run stmt) p.source.checkedPhases rest (MemoryCarry.follows p) runs d
     (mid := LivePost p.source) (err := cycleWeightError p.source linkError)
     (MemoryCarry.cost p) cost prices cycle ?_) (fun input => ⟨input, folds p stmt d input⟩)
       (fun _ _ ok => ok)
   intro tr r _passed
-  have kept : r.2.2 = d := cycle_data p.source stmt d tr
+  have kept : r.2.2 = d := cycle_run_keeps_data p.source stmt d tr
   rw [kept]
   exact Checked.weaken (checked_memory p r.2.1 d empty (MemoryCarry.follows p r.2.1))
     And.right (fun _ _ ok => ok)

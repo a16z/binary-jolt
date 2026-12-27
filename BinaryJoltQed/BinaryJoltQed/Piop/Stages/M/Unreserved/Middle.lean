@@ -84,7 +84,7 @@ polynomials. -/
 theorem addressMirror_post_iff_eval (bits : BitTable admitted) (r : Fin admitted.logT → F128) :
     RamMirrorRestricted admitted r bits ∧ BytecodeMirrorRestricted admitted r bits ↔
       ∀ i : AddressMirrorMonomial admitted,
-        MvPolynomial.eval r (cycleMirrorCoeff bits i.1) = 0 := by
+        MvPolynomial.eval r (cycleMirrorCoeff bits i.val) = 0 := by
   refine ⟨fun ⟨hr, hb⟩ i => ?_, fun h => ⟨fun c hc => ?_, fun c hc => ?_⟩⟩
   · rw [eval_cycleMirrorCoeff]
     rcases i.2 with hc | hc
@@ -107,9 +107,9 @@ chunks have one-bit digits, one-hot on every bit table (`chunksOneHot_iff_pos_an
 `crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706) -/
 def unreservedMirrorSide :
     (unreservedCycleBatch admitted native bitsOf).Side (AddressMirrorMonomial admitted) where
-  poly _ d i := cycleMirrorCoeff (bitsOf d) i.1
+  poly _ d i := cycleMirrorCoeff (bitsOf d) i.val
   degree_le _ d i k :=
-    (degreeOf_cycleMirrorCoeff_le (bitsOf d) i.1 k).trans (by show 1 ≤ 5; omega)
+    (degreeOf_cycleMirrorCoeff_le (bitsOf d) i.val k).trans (by show 1 ≤ 5; omega)
   post y d := RamMirrorRestricted admitted y.r₃ (bitsOf d) ∧
     BytecodeMirrorRestricted admitted y.r₃ (bitsOf d)
   post_iff _ d r _ _ _ := addressMirror_post_iff_eval admitted (bitsOf d) r

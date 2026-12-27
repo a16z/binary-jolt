@@ -34,10 +34,10 @@ open CrossingRegistration.ActualGather (Triple Result exitOf)
 open CrossingRegistration.ActualGather.NoM (outerSpec decoded selected occupied statement)
 open private CrossingRegistration.occupied_read from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
-open private CrossingRegistration.checked_step CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.memoryMoves CrossingRegistration.memory_follows_all from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (carry_checked_batch checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeMemoryMoves nativeMemory_follows)
 
 variable {a : Admitted} {f : Spec.Epoch1.PlacedHeader}
     {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
@@ -192,7 +192,7 @@ private theorem value_step {W O G : Prop}
     rw [point] at vector
     exact ⟨values, vector, fixed⟩
 
-abbrev moves := CrossingRegistration.memoryMoves (oracles := Original.oracles f a ht)
+abbrev moves := nativeMemoryMoves (oracles := Original.oracles f a ht)
   plan.program (Original.placement f a ht hr hw)
 
 def cost : Errors (moves plan).spec :=
@@ -203,7 +203,7 @@ def cost : Errors (moves plan).spec :=
 
 theorem follows :
     (withoutInteger plan.source plan.absent (Original.access f a) y).Follows (moves plan).spec :=
-  CrossingRegistration.memory_follows_all plan.source plan.absent (Original.access f a) y
+  nativeMemory_follows plan.source plan.absent (Original.access f a) y
 
 /-- This includes the schedule proof supplied by the staged cycle bind. -/
 def Protects (state : Prop) : Prop :=
@@ -261,10 +261,10 @@ theorem read_step {W O G : Prop}
   let K := O ∧ (ReadTruth plan y d → G)
   let later := errors (Value.valueEvaluationRoundError a.logT (Read.writerCount ports))
     (BytecodeFinish.combinedErrors plan.source)
-  refine Checked.weaken (CrossingRegistration.checked_step (q := q) (schedule := (moves plan).spec)
+  refine Checked.weaken (checked_schedule_step (q := q) (schedule := (moves plan).spec)
     read (PhaseMap.hosted .memoryRead 3) value runs h d
     (err := Read.configuredRoundError ports a.logKRam a.logT) later (cost plan)
-    (fun _ => rfl) (CrossingRegistration.carry_checked first K) ?_) ?_ (fun _ _ ok => ok)
+    (fun _ => rfl) (carry_checked_batch first K) ?_) ?_ (fun _ _ ok => ok)
   · intro tr rd passed
     have stable : rd.2.2 = d := EpochReadChecked.read_stable c (Original.bundle f)
       plan.source.trace rp hooks reads.toInput target d tr

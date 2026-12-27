@@ -18,6 +18,7 @@ The replay and its statements are in `Piop/Integer/Defs/StageReplay.lean` and
 * `sampler_replay_exhausted` covers a missing draw on either sampler exit.
 * `arithmeticFront_replay_refines` and `absentFront_replay_refines` cover positive and zero M capacity.
 * `fullLogicalFront_eval_agrees_ideal` compares the two logical fronts.
+* `eval_logicalLayer`: one product layer of the exponent argument, check by check.
 -/
 
 namespace BinaryJoltQed.Piop.Integer
@@ -202,18 +203,25 @@ private theorem eval_layer_rounds (B : OracleBundle) (data : B.Data) {n : ℕ}
 variable {system : IntegerSystem} {levels : ExponentSchedule system.logBits}
   {sources : LogicalSources system.logBits}
 
-/-- The interactive rounds compute the replay fold before checking the four children. -/
-private theorem eval_layer {prime : ℕ} (point : Fin system.logBits → ZMod prime)
+/-- **One product layer, check by check.** From the claim `state` at the parent point, the
+verifier runs one Sum-check round per parent variable on the prover's coefficients and the
+round challenges `r`; each round's `"sum"` check holds by construction, since the verifier
+recovers the omitted coefficient from the claim. It then checks that the folded claim is the
+product `∏_h V_h` of the four children (`"layer product"`), and moves to the claim
+`∑_h eq(s, h) V_h` at the child point of `r` and the selector `s`. No check is assumed to pass.
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs::verify_layer` -/
+theorem eval_logicalLayer {prime : ℕ} (point : Fin system.logBits → ZMod prime)
     (data : (logicalOracles system levels).Data) {layer : ℕ} (state : LayerState levels layer)
-    (messages : LayerMessages levels layer) (draws : LayerDraws levels layer)
-    (product : (List.finRange (levels.parentVars layer)).foldl (fun value round =>
-      nextLayerClaim value (state.point round) (messages.coefficients round) (draws.rounds round))
-        state.claim = ∏ child, messages.children child) :
+    (messages : LayerMessages levels layer) (draws : LayerDraws levels layer) :
     (IntegerStage.logicalLayer system levels point layer state).eval data
       (layerTranscript levels layer messages draws) =
       (List.replicate (levels.parentVars layer) (⟨"sum", true⟩ : VerifierCheck) ++
-        [⟨"layer product", true⟩], ⟨levels.childPoint layer draws.rounds draws.selector,
-        ∑ child : Fin 4, cubeWeight draws.selector child * messages.children child⟩, data) := by
+        [⟨"layer product", decide ((List.finRange (levels.parentVars layer)).foldl
+          (fun value round => nextLayerClaim value (state.point round)
+            (messages.coefficients round) (draws.rounds round)) state.claim =
+          ∏ child, messages.children child)⟩],
+        ⟨levels.childPoint layer draws.rounds draws.selector,
+          ∑ child : Fin 4, cubeWeight draws.selector child * messages.children child⟩, data) := by
   let B := logicalOracles system levels
   let initial := fun d : B.Data => layerProduct levels point (levels.logicalBits d.1 d.2) layer
   obtain ⟨final, evaluated, recorded⟩ := eval_layer_rounds B data (initial, [])
@@ -227,8 +235,22 @@ private theorem eval_layer {prime : ℕ} (point : Fin system.logBits → ZMod pr
   dsimp only [layerRounds]
   erw [Choreo.eval_mapStmt, evaluated]
   dsimp only [Choreo.withInputOracles]
-  erw [same, Choreo.eval, Choreo.eval_check, decide_eq_true product]
+  erw [same, Choreo.eval, Choreo.eval_check]
   rfl
+
+/-- An accepted layer makes only passing checks. -/
+private theorem eval_layer {prime : ℕ} (point : Fin system.logBits → ZMod prime)
+    (data : (logicalOracles system levels).Data) {layer : ℕ} (state : LayerState levels layer)
+    (messages : LayerMessages levels layer) (draws : LayerDraws levels layer)
+    (product : (List.finRange (levels.parentVars layer)).foldl (fun value round =>
+      nextLayerClaim value (state.point round) (messages.coefficients round) (draws.rounds round))
+        state.claim = ∏ child, messages.children child) :
+    (IntegerStage.logicalLayer system levels point layer state).eval data
+      (layerTranscript levels layer messages draws) =
+      (List.replicate (levels.parentVars layer) (⟨"sum", true⟩ : VerifierCheck) ++
+        [⟨"layer product", true⟩], ⟨levels.childPoint layer draws.rounds draws.selector,
+        ∑ child : Fin 4, cubeWeight draws.selector child * messages.children child⟩, data) := by
+  rw [eval_logicalLayer, decide_eq_true product]
 
 /-- Absorbing a message has no effect on the replay stream. -/
 private theorem replay_absorb {α : Type} (message : Msg) (next : Unit → FS ReplayFailure α)

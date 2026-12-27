@@ -3,10 +3,10 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlots
 /-!
 # The verifier's checks of `router.slots` for `RV64I_Zicclsm`
 
-`router.slots` of the mask-2 verifier has two forms (`zicclsmSlotsForm`), and this file states
-what the verifier checks in each, as formulas in transcript order. Both forms first draw the lane
-pair `c = (c_A, c_B)`, and both end with the terminal check `v' = c_0 ∑_ρ W_ρ(x) f_ρ` on the
-five sent folds `f_ρ` at the slot point `x`. The side family adds no check.
+`router.slots` of the mask-2 verifier has two forms (`routerSlotsZicclsmForm`), and this file
+states what the verifier checks in each, as formulas in transcript order. Both forms first draw
+the lane pair `c = (c_A, c_B)`, and both end with the terminal check `v' = c_0 ∑_ρ W_ρ(x) f_ρ` on
+the five sent folds `f_ρ` at the slot point `x`. The side family adds no check.
 
 * With no straddle family the verifier draws `c_0` and runs the 17 rounds of degree two from
   `c_0 (c_A az + c_B bz + cz + θ⁴ eq(ρ₁, 1))`, as in RV64I (`eval_routerSlots`).

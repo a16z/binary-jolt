@@ -261,8 +261,8 @@ section History
 
 open Memory.Read.Epoch1 (allWrites portWrites_recordHooks)
 open Ports.Epoch1 (portWrite CommittedRecord)
-open private CrossingRegistration.ignore_loads CrossingRegistration.writer_list from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (portWrite_ignore_loads writer_records_flatten)
 open private Reduce.Ports.Epoch1.live_length from
   BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Memory
 open private Memory.Read.Epoch1.charP_of_two from
@@ -284,7 +284,7 @@ private theorem increments {o : Router.Cycles.ConfiguredOracles a}
   intro g src k bit j
   have writers : allWrites (fun (_ : Fin (Read.writerCount (readPlan g).toPortPlan))
       data => src.records .store data) d = plan.source.records .store d := by
-    apply CrossingRegistration.writer_list g (plan.source.records .store d)
+    apply writer_records_flatten g (plan.source.records .store d)
     intro absent
     have noRanks : p.frame.ranks .store = 0 := by simpa [g, portGeometry] using absent
     have empty := p.frame.census_live_le_ranks .store
@@ -295,7 +295,7 @@ private theorem increments {o : Router.Cycles.ConfiguredOracles a}
   have writes (l w : ℕ) : portWrite ((plan.rows d).map crossingPort) l w =
       portWrite (plan.source.records .store d) l w := by
     rw [Native.rows, List.map_append]
-    refine CrossingRegistration.ignore_loads _ _ _ _ ?_
+    refine portWrite_ignore_loads _ _ _ _ ?_
     intro r hr
     obtain ⟨row, hm, rfl⟩ := List.mem_map.mp hr
     obtain ⟨rank, _, found⟩ := List.mem_filterMap.mp hm
@@ -371,12 +371,9 @@ end History
 
 open private NativeSlotReturn.finish from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
-open private CrossingRegistration.read_input from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
-open private CrossingRegistration.checked_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (configuredClaims_input_holds)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 open private FitCycles.selection from BinaryJoltQed.Piop.Composition.Proofs.Reduction.FitCycles
 
 section Read
@@ -430,7 +427,7 @@ private theorem at_point
     let actual := readHooks (geometry := g) p.program sources
     let reads := (y.reads p.program).toInput
     let target := slotTarget g y.fields
-    have input := CrossingRegistration.read_input (readConfig p.program) (Original.bundle f)
+    have input := configuredClaims_input_holds (readConfig p.program) (Original.bundle f)
       p.source.trace reads target ports actual d truth
     have carried := ((Read.configuredInputHolds_iff_carried (readConfig p.program)
       (Original.bundle f) p.source.trace ports actual reads (fun _ => target.getD 0) d).mp input).2
@@ -493,14 +490,14 @@ private theorem resume (xs : Selections i.frame)
   let rest := withoutInteger p.source p.absent (Original.access i.frame (reader i).admitted)
   let loss := Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups
   have first := NativeObligations.cycle_batch_restricts p.source stmt d.2 loss q deg
-  refine CrossingRegistration.checked_step (q := (MemoryCarry.moves p).spec) (schedule := tail.spec)
+  refine checked_schedule_step (q := (MemoryCarry.moves p).spec) (schedule := tail.spec)
     (p.source.run stmt) p.source.checkedPhases rest (MemoryCarry.follows p)
     (ResumeCycles.follows off i route xs out) d.2
     (err := cycleWeightError p.source (Ledger.nodeError loss))
     (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
     (fun _ => CompressedBudget.staged i aux off route xs) first ?_
   intro tr result _
-  have kept : result.2.2 = d.2 := CrossingRegistration.cycle_data p.source stmt d.2 tr
+  have kept : result.2.2 = d.2 := cycle_run_keeps_data p.source stmt d.2 tr
   rw [kept]
   let y := result.2.1
   by_cases bases : ∀ x, BasePoint i.frame ((ResumeCycles.placement i).bit d.2) x

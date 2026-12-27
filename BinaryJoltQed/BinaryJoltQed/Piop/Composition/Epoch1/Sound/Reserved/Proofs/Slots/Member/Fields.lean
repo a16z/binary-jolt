@@ -26,8 +26,8 @@ open BinaryJoltQed.Records.PublicTiles (cubeWeight)
 open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 open private increment_columns from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Columns
-open private CrossingRegistration.cycle_value CrossingRegistration.cast_shared from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (cast_shared_cells twoPartValue_eq_tableAt)
 open private Native.tagged_count Native.interpolate_count Native.cast_counts from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedCount
 
@@ -39,8 +39,8 @@ section History
 open Memory.Read.Epoch1
 open Ports.Epoch1 (portWrite CommittedRecord)
 open Constraints.Run.Epoch1 (crossingPort)
-open private CrossingRegistration.ignore_loads CrossingRegistration.writer_list from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (portWrite_ignore_loads writer_records_flatten)
 open private Reduce.Ports.Epoch1.live_length from
   BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Memory
 open private Memory.Read.Epoch1.charP_of_two from
@@ -57,7 +57,7 @@ private theorem ram_history (d : o.bundle.Data)
   have writers : allWrites (fun (_ : Fin (Memory.Read.writerCount (readPlan g).toPortPlan))
       data => s.records .store data) d = src.records .store d := by
     rw [same, allWrites]
-    apply CrossingRegistration.writer_list g (src.records .store d)
+    apply writer_records_flatten g (src.records .store d)
     intro absent
     have noRanks : p.frame.ranks .store = 0 := by
       simpa [g, portGeometry] using absent
@@ -70,7 +70,7 @@ private theorem ram_history (d : o.bundle.Data)
       portWrite ((src.rows d).map crossingPort) l w =
         portWrite (src.records .store d) l w := by
     rw [CycleSource.rows, List.map_append]
-    refine CrossingRegistration.ignore_loads _ _ _ _ ?_
+    refine portWrite_ignore_loads _ _ _ _ ?_
     intro r hr
     obtain ⟨row, hm, rfl⟩ := List.mem_map.mp hr
     obtain ⟨rank, _, found⟩ := List.mem_filterMap.mp hm
@@ -137,21 +137,21 @@ theorem base_opening
   rw [point] at h₁ h₂ h₃ h₄
   rw [ram_history src d ((Crossings.fromRouter y.after).sources src.records) rfl] at h₄
   apply (Verifier.Stages.Router.Cycles.Values.mk.injEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
-  refine ⟨h₁.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
-    h₂.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
-    h₃.trans (CrossingRegistration.cycle_value (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    h₄.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
+  refine ⟨h₁.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+    h₂.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+    h₃.trans (twoPartValue_eq_tableAt (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    h₄.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
     ?_, ?_, ?_, canonical.2.2.2.2.2.2.1⟩
   · exact congrArg (fun c => c.imm) bc.1
   · exact congrArg (fun c => c.fallThroughPC) bc.1
   · exact congrArg (fun c => c.pcPlusImm) bc.1
   · exact congrArg (fun c => c.pc) bc.1
   · exact congrArg (fun c => c.nextPC) bc.1
-  · exact canonical.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · exact congrArg (fun c => c.variant) bc.1
   · exact congrArg (fun c => c.shiftKind) bc.1
-  · exact canonical.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact canonical.2.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
+  · exact canonical.2.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · exact congrArg (fun c => c.accessKind) bc.1
   · exact congrArg (fun c => c.keyKind) bc.1
   · exact congrArg (fun c => c.branch) bc.1
@@ -238,7 +238,7 @@ private theorem project_shared (inc code address : F128)
       (k.crossing y.result).cells = (fun _ => ⟨code, address⟩) := by
   intro k out
   let fit := matchesGeometry_of_families host (geometry := .ofPlaced p.frame) y.families
-  exact CrossingRegistration.cast_shared fit.load fit.store (host.cells out) (k.crossing y.result)
+  exact cast_shared_cells fit.load fit.store (host.cells out) (k.crossing y.result)
     inc code address h.1 h.2.1 h.2.2
 
 /-- The reconstructed increment and key pair belong to the same cycle output. Both cells equal

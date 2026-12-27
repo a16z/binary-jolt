@@ -32,8 +32,7 @@ open private CrossingRegistration.occupied_read from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
 open private CrossingRegistration.NativeSlotReturn.nil_values from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
-open private CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (carry_checked_batch)
 
 variable {B : OracleBundle} {v : BridgeView B} {p : Placement (committedTable v)}
     {m : MJoin v} (s : IntegerSource m p) (y : CycleResult m.toJoinHost s.checked.links p)
@@ -235,7 +234,7 @@ theorem read_step (valid : BadCycle.Valid p d)
   · have present : rp ≠ [] := by
       intro empty
       exact occ (List.map_eq_nil_iff.mp empty)
-    have first := CrossingRegistration.carry_checked (CrossingRegistration.occupied_read c B
+    have first := carry_checked_batch (CrossingRegistration.occupied_read c B
       s.checked.trace rp hooks reads.toInput target d carry present (separated occ)) pending
     refine Checked.weaken (checked_split_at_batch (b := mid) read (PhaseMap.hosted .memoryRead 3)
       rest follows h d _ (vs.map Prod.snd ++ ns) prices first ?_) ?_ (fun _ _ ok => ok)
@@ -252,7 +251,7 @@ theorem read_step (valid : BadCycle.Valid p d)
       change (Epoch1.readPlan g).toPortPlan = []
       rw [Epoch1.readPlan, not_not.mp occ, List.map_nil]
       rfl
-    have first := CrossingRegistration.carry_checked (EpochReadChecked.checked_read c B
+    have first := carry_checked_batch (EpochReadChecked.checked_read c B
       s.checked.trace rp hooks reads.toInput target d carry) pending
     refine Checked.weaken (checked_split_at_batch (b := mid) read (PhaseMap.hosted .memoryRead 3)
       rest follows h d _ (vs.map Prod.snd ++ ns) prices first ?_) ?_ (fun _ _ ok => ok)
