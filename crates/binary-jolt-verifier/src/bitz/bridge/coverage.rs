@@ -281,8 +281,8 @@ pub fn check_coverage<D: StageDomain, T: FieldTranscript<F128>>(
 
 /// The canonical record relation plus MirrorCertificate in the same member.
 /// The first d certificate outputs are the record relation's primitive digits.
-/// Like the binary records', its terms read the public equality factor, live
-/// mask and masked weight, then the certificate outputs.
+/// Its stored terms keep the live mask as their only public factor; the
+/// terminal scales their sum once by the equality factor.
 #[derive(Clone, Debug)]
 pub struct RecordReduction<V = F128> {
     shape: RecordShape,
