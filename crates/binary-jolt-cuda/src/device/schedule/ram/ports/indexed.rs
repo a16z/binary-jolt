@@ -9,8 +9,6 @@ use super::{invalid, rules, DeviceTable, Handle, ProofContext, ScheduleError, Sh
 use super::{Layout, RamTrace, Status};
 #[cfg(not(feature = "cuda"))]
 use crate::device::ffi::unlinked;
-#[cfg(all(test, not(feature = "cuda")))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::{ExpandedTrace, MEMORY_VALUE};
 
 use binary_jolt_arith::straddle::Family;
