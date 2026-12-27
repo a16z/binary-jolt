@@ -23,7 +23,7 @@ open private OuterSupport.zero_sum from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.OuterSupport
 open private CrossingRegistration.draw_child from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ForwardResponses
-open private sparse_claims from BinaryJoltQed.Piop.Composition.Proofs.Honest.LiveOuter
+open BinaryJoltQed.Piop.Composition (stage_sparse_record_checks)
 
 /-- Projection to the front's bundle preserves the sparse sums and their terminal checks. -/
 private theorem joint_passes {B : OracleBundle} {front : CommittedFront}
@@ -72,7 +72,7 @@ joint batch accepts the honest messages and keeps the oracle data.
 
 The proof follows `Configured.LivePlan.outer_complete` in
 `Composition/Proofs/Honest/LiveOuter.lean`.
-The member claims come from the private epoch-5 lemma `sparse_claims` there. The native part
+The member claims come from the epoch-5 lemma `stage_sparse_record_checks` there. The native part
 is the routed lane check of `OuterSupport.batch_support`, now with members. `host_complete`
 then gives acceptance.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::outer_stream` -/
@@ -80,6 +80,7 @@ theorem arithmetic_passes : ArithmeticPasses := by
   intro B front queries setup earlier split draw data lanes valid checks
   let p := Prologue.ofSparse queries split draw
   exact joint_passes setup p data lanes
-    (sparse_claims front.stage split (queries.extend data) earlier valid checks p.draws)
+    (stage_sparse_record_checks front.stage split (queries.extend data) earlier valid checks
+      p.draws)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedCompleteness

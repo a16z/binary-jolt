@@ -18,7 +18,7 @@ open BinaryJoltQed.Piop.Integer.Records
   (atRank_recordRanks atRank_eq_canonical_get mem_canonical_records canonical_records_nodup)
 open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 open private wideRecords wide_index from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Ranks
-open private grid_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
+open BinaryJoltQed.Piop.Composition (flatMap_grid_getElem)
 open private rankLocation from BinaryJoltQed.Spec.Proofs.Integer
 
 /-- The indices of the advice bits in one row of the shared rectangle. -/
@@ -30,7 +30,7 @@ private theorem paired_column (cell : ℕ) (bound : cell < 64) :
     (wordOffsets 32 true)[cell]? = some (cell / 2 + cell % 2 * 32) := by
   have indices : [0, 1][cell % 2]? = some (cell % 2) := by
     rcases show cell % 2 = 0 ∨ cell % 2 = 1 by omega with h | h <;> rw [h] <;> rfl
-  have entry := grid_entry (List.range 32) [0, 1] (fun bit half => bit + half * 32)
+  have entry := flatMap_grid_getElem (List.range 32) [0, 1] (fun bit half => bit + half * 32)
     (List.getElem?_range (show cell / 2 < 32 by omega)) indices
   have rows (bit : ℕ) : [0, 1].map (fun half => bit + half * 32) = [bit, 32 + bit] := by
     simp [Nat.add_comm]
@@ -150,7 +150,7 @@ private theorem shared_entry (p : RecordPlacement) (time : ℕ) (layout : Intege
   have row := slice_entry (k := height) rows (List.getElem?_range hr)
     (by rw [show rows.length = p.ranks from List.length_range]; exact inside.1)
     (by rw [show rows.length = p.ranks from List.length_range]; exact inside.2.1)
-  have hit := grid_entry _ cols RecordCell.advice row column
+  have hit := flatMap_grid_getElem _ cols RecordCell.advice row column
   rw [show cols.length = 2 ^ p.wordLogStride from width, show rows.length = p.ranks from List.length_range,
     Nat.add_comm, Nat.mul_comm] at hit
   rw [show rows.length = p.ranks from List.length_range]
