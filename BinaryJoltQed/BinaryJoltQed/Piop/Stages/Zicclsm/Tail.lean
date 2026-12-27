@@ -133,6 +133,7 @@ def onLayout (adm : ZicclsmAdmitted) (L : StageLayout) (h : adm.layout = L) :
   layout := L
   logT_eq := h ▸ adm.logT_eq
   logKRam_eq := h ▸ adm.logKRam_eq
+  ramFive := h ▸ adm.ramFive
   logKBytecode_eq := h ▸ adm.logKBytecode_eq
   pub := statementPublicRows adm.statement adm.io adm.header.finalPc L.logKRam L.logKBytecode
   ramAligned := adm.ramAligned
@@ -157,7 +158,7 @@ def onLayout (adm : ZicclsmAdmitted) (L : StageLayout) (h : adm.layout = L) :
 theorem onLayout_eq (adm : ZicclsmAdmitted) (L : StageLayout) (h : adm.layout = L) :
     adm.onLayout L h = adm := by
   subst h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, pub_eq⟩ := adm
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, pub_eq⟩ := adm
   subst pub_eq
   rfl
 
