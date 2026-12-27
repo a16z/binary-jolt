@@ -123,6 +123,43 @@ impl From<BuiltChunk<Snapshot>> for ChunkWitness {
     }
 }
 
+/// Constant padding tail matching the device expansion suffix contract.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrecomputedConstantSuffix {
+    pub start: usize,
+    pub index: u32,
+    pub words: [u64; 8],
+}
+
+/// Compact device trace-expansion inputs emitted during `trace.expand`, ready
+/// for direct arena-tail DMA or pinned upload without a second CPU replay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrecomputedExpandInput {
+    pub checkpoints: Vec<u64>,
+    pub explicit: Vec<u64>,
+    pub tape: Vec<u64>,
+    pub patches: Vec<u64>,
+    pub last_next_pc: u64,
+    pub suffix: Option<PrecomputedConstantSuffix>,
+    pub cycles: usize,
+    pub prefix: usize,
+    pub word_count: usize,
+}
+
+impl PrecomputedExpandInput {
+    pub fn patch_count(&self) -> usize {
+        self.patches.len() / 2
+    }
+
+    pub fn raw_bytes(&self) -> u64 {
+        let words = self.checkpoints.len() as u64
+            + self.explicit.len() as u64
+            + self.tape.len() as u64
+            + self.patches.len() as u64;
+        words.saturating_mul(mem::size_of::<u64>() as u64)
+    }
+}
+
 /// Owned, `Send` source of an admitted chunk's committed rows and canonical
 /// compact native inputs for background ingress preparation.
 #[derive(Clone, Debug)]
@@ -165,6 +202,10 @@ impl AssembledChunk {
 
     pub fn witness(&self) -> &BinaryJoltWitness {
         &self.0.witness
+    }
+
+    pub fn precomputed_expand_input(&self) -> Option<&Arc<PrecomputedExpandInput>> {
+        None
     }
 
     /// Returns the admitted committed rows and canonical compact native inputs
