@@ -12,14 +12,15 @@ With no reserved M rank `router.cycles` hosts no M gather and sends no `Advice(r
 checks the advice coverage with $\mathrm{count}_M = 0$ and nothing else
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`). This file builds that piece: the
 RV64IM cycle routers on the configured rows without the `Advice` wire cell, with the mirror side
-family and the `ADVICE` side family, followed by `M.absentPostCyclesStage` at the zero residual,
-which has no port flag and no `Advice(r₃)` to add. `M/Unreserved/Path.lean` traces the whole
-verifier.
+family at the tested address chunks and the `ADVICE` side family, followed by
+`M.absentPostCyclesStage` at the zero residual, which has no port flag and no `Advice(r₃)` to
+add. `M/Unreserved/Path.lean` traces the whole verifier.
 
 ## Main definitions
 
 * `M.unreservedCycleRouters`, `M.unreservedCycleBatch`, `M.unreservedMirrorSide`: the RV64IM
-  routers without the `Advice` cell, their batch and its mirror side family.
+  routers without the `Advice` cell, their batch and its mirror side family at the tested RAM and
+  bytecode chunks.
 * `M.unreservedAdviceCycle`, `M.unreservedAdviceSide`: the `ADVICE` lane of each cycle, and the
   side family that binds its extension at `r₃`.
 * `M.unreservedProtectedCyclePoly`, `M.unreservedProtectedSide`, `M.unreservedPosMirrorSide`: the
@@ -71,16 +72,48 @@ abbrev unreservedCycleBatch :
       (CycleRoutersOutput admitted.logT (unreservedCycleRouters admitted native bitsOf).Cell) :=
   (unreservedCycleRouters admitted native bitsOf).batch
 
-/-- **The mirror side family of the batch with no M record**, the same family as
-`rv64imMirrorSide`: the side claim is that every chunk is one-hot, and the side output claim is
-`ChunkMirrorsRestricted` at `r₃`.
-`crates/binary-jolt-verifier/src/claims/chunk_mirror.rs::ChunkMirrorSymbolic` (lines 69-71) -/
+/-- The address mirror side polynomials vanish at `r` exactly when the restricted RAM and bytecode
+mirror claims hold at `r`: `h_{c,s}(r)` is the coefficient of `U^s` in `Q_c(r, ·)`
+(`eval_cycleMirrorCoeff`). -/
+theorem addressMirror_post_iff_eval (bits : BitTable admitted) (r : Fin admitted.logT → F128) :
+    RamMirrorRestricted admitted r bits ∧ BytecodeMirrorRestricted admitted r bits ↔
+      ∀ i : AddressMirrorMonomial admitted,
+        MvPolynomial.eval r (cycleMirrorCoeff bits i.1) = 0 := by
+  refine ⟨fun ⟨hr, hb⟩ i => ?_, fun h => ⟨fun c hc => ?_, fun c hc => ?_⟩⟩
+  · rw [eval_cycleMirrorCoeff]
+    rcases i.2 with hc | hc
+    · rw [hr _ hc]
+      rfl
+    · rw [hb _ hc]
+      rfl
+  · exact MvPolynomial.ext _ _ fun s =>
+      (eval_cycleMirrorCoeff bits ⟨c, s⟩ r).symm.trans (h ⟨⟨c, s⟩, .inl hc⟩)
+  · exact MvPolynomial.ext _ _ fun s =>
+      (eval_cycleMirrorCoeff bits ⟨c, s⟩ r).symm.trans (h ⟨⟨c, s⟩, .inr hc⟩)
+
+/-- **The mirror side family of the batch with no M record**, the address mirror side family of
+`routerCyclesDeferredStage`: the side claim is that the RAM and bytecode chunks that
+`reduce.cycles` tests at their address points are one-hot (`AddressChunksOneHot`), and the side
+output claim is that their batched mirror residuals vanish at `r₃`, the restricted mirror claims
+of `memory.read` and `memory.bytecode`. The position chunks are left to the position mirror side
+family, since `reduce.cycles` tests them only at the digit point sliced from `x`, and the other
+chunks have one-bit digits, one-hot on every bit table (`chunksOneHot_iff_pos_and_address`).
+`crates/binary-jolt-arith/src/layout.rs::Layout::certified_chunks` (lines 699-706) -/
 def unreservedMirrorSide :
-    (unreservedCycleBatch admitted native bitsOf).Side (MirrorMonomial admitted) where
-  poly _ d i := cycleMirrorCoeff (bitsOf d) i
-  degree_le _ d i k := (degreeOf_cycleMirrorCoeff_le (bitsOf d) i k).trans (by show 1 ≤ 5; omega)
-  post y d := ChunkMirrorsRestricted admitted y.r₃ (bitsOf d)
-  post_iff _ d r _ _ _ := (forall_eval_cycleMirrorCoeff_iff (bitsOf d) r).symm
+    (unreservedCycleBatch admitted native bitsOf).Side (AddressMirrorMonomial admitted) where
+  poly _ d i := cycleMirrorCoeff (bitsOf d) i.1
+  degree_le _ d i k :=
+    (degreeOf_cycleMirrorCoeff_le (bitsOf d) i.1 k).trans (by show 1 ≤ 5; omega)
+  post y d := RamMirrorRestricted admitted y.r₃ (bitsOf d) ∧
+    BytecodeMirrorRestricted admitted y.r₃ (bitsOf d)
+  post_iff _ d r _ _ _ := addressMirror_post_iff_eval admitted (bitsOf d) r
+
+/-- The address mirror side polynomials are zero exactly when the tested address chunks are
+one-hot. -/
+theorem unreservedMirrorSide_zero_iff (c : CycleRoutersInput admitted.logT) (d : O.Data) :
+    (∀ i, (unreservedMirrorSide admitted native bitsOf).poly c d i = 0) ↔
+      AddressChunksOneHot admitted (bitsOf d) :=
+  addressMirrorSide_zero_iff (bitsOf := bitsOf) ⟨c.r₁, c.x, 0, 0, 0, 0, 0⟩ d
 
 /-- **The `ADVICE` lane of cycle `j`**: `∑_k [row k is ADVICE] Ra_bc[k, j]`, which is 1 when the
 cycle fetches an `ADVICE` row of the configured program and 0 otherwise. -/
