@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Input
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Points
 import BinaryJoltQed.Piop.Stages.Zicclsm.TailCert
 
 /-!
@@ -96,6 +96,35 @@ theorem zicclsmTail_cert (agrees : TableAgrees view bitsOf)
       plan pubOf (zicclsmPortTable view G cellsOf) oracle).Cert :=
   zicclsmTail_cert_of_sums H bitsOf adm G pubOf view hL mirror cellsOf order plan oracle agrees
     hpub protects (zicclsmPortSumsHold_of plan pubOf G _ cube multi) routerFixed
+
+/-- **The certificate of the `RV64I_Zicclsm` tail with equality-kernel port tables**: the pushed
+weights read `a_ram` through the tables `pushW` (`zicclsmChunkPublics`) and each field reads the
+coordinates of `r_4` or `r_5` that `C` assigns it through an equality kernel
+(`zicclsmChunkCells`), as Rust's pushed weights and cycle chunks do
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). The multilinearity of
+the port sums then holds (`zicclsmPortSumsMultilinear_chunks`); `ZicclsmPortHooksOnCube` and
+`ZicclsmRouterReadsNoPoints` remain unproved premises. -/
+theorem zicclsmTail_cert_chunks (C : ZicclsmChunkReads G admitted.logT)
+    (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) →
+      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
+      Fin (256 * 2 ^ view.logCommittedSheets) → F128)
+    (base : PortIn → (s : OccupiedSlot adm.occupancy) →
+      Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
+    (pushW : PortIn → (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
+      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128)
+    (agrees : TableAgrees view bitsOf)
+    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
+    (protects : adm.occupancy.hasStore = true → counts.protects = true)
+    (cube : ZicclsmPortHooksOnCube plan (zicclsmChunkPublics base pushW) G
+      (zicclsmPortTable view G (zicclsmChunkCells view G C ω)))
+    (routerFixed : ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
+      (zicclsmPortTable view G (zicclsmChunkCells view G C ω))) :
+    (zicclsmTailStage view adm hL mirror G
+      (zicclsmEndpointClaims view G (zicclsmChunkCells view G C ω) order) bitsOf H plan
+      (zicclsmChunkPublics base pushW) (zicclsmPortTable view G (zicclsmChunkCells view G C ω))
+      oracle).Cert :=
+  zicclsmTail_cert H bitsOf adm G _ view hL mirror _ order plan oracle agrees hpub protects cube
+    (zicclsmPortSumsMultilinear_chunks view G C ω base pushW) routerFixed
 
 end Cert
 
