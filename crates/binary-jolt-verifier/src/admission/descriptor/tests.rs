@@ -922,7 +922,7 @@ fn only_the_experimental_policy_routes_the_scheduled_zk_row() {
     assert_eq!(RegistrationDescriptor::decode(&bytes), unrouted);
 }
 
-// keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct entry, batches and base included, and a row that does not admit the exponent or was not admitted has none
+// keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct bridge (η), entry, batches and base included, and a row that does not admit the exponent or was not admitted has none
 #[test]
 fn the_admitted_zk_row_reads_its_private_schedule() {
     use crate::grinding::GrindBits;
@@ -960,11 +960,12 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     );
     let batches = [1, 2].map(|level| schedule.batch_grind_bits(level));
     let sites = (
+        schedule.parameters().bridge_grind_bits,
         schedule.entry_grind_bits(),
         batches,
         schedule.base_grind_bits(),
     );
-    assert_eq!(sites, (bits(8), [bits(9), bits(7)], bits(6)));
+    assert_eq!(sites, (bits(1), bits(8), [bits(9), bits(7)], bits(6)));
     assert_eq!(
         schedule.parameters().closing_grind_bits.last(),
         Some(&bits(4))

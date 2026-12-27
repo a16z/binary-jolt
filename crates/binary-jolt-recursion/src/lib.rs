@@ -43,7 +43,8 @@ pub use block_stream::{
     DEFAULT_SCOUT_RETENTION_MAX_BYTES,
 };
 pub use ethblock_memory::ETHEREUM_BLOCK_MEMORY;
-use guest::{ChunkRequest, GuestBuilder, PrebuiltGuest};
+use guest::ChunkRequest;
+pub use guest::{NodeGuestManifest, PrebuiltGuest};
 #[cfg(feature = "cuda-plan")]
 pub use node::gpu::GpuNodeProver;
 pub use node::{
@@ -92,14 +93,6 @@ pub enum ChunkSource<'a> {
     Export(&'a Path),
 }
 
-pub enum NodeGuest<'a> {
-    Build(&'a mut dyn GuestBuilder),
-    Prepared {
-        chunk_count: u32,
-        node: PrebuiltGuest,
-    },
-}
-
 /// Observations borrow the exact proof bytes used by the pipeline.
 pub enum ProofEvent<'a> {
     Chunk {
@@ -142,7 +135,7 @@ pub fn prove_program(
     request: ProgramRequest<'_>,
     admission: &Admission,
     node_row: &RegistrationDescriptor,
-    guest: NodeGuest<'_>,
+    guest: PrebuiltGuest,
 ) -> PipelineResult<ProgramProof> {
     prove_program_with_node_prover(
         ChunkSource::Stream(request),
@@ -158,7 +151,7 @@ pub fn prove_program_with_node_prover(
     chunks: ChunkSource<'_>,
     admission: &Admission,
     node_row: &RegistrationDescriptor,
-    guest: NodeGuest<'_>,
+    guest: PrebuiltGuest,
     prover: impl NodeProver,
     observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<ProgramProof> {
@@ -178,7 +171,7 @@ pub fn prove_program_with_backends(
     chunk_backend: ChunkBackend,
     admission: &Admission,
     node_row: &RegistrationDescriptor,
-    guest: NodeGuest<'_>,
+    guest: PrebuiltGuest,
     prover: impl NodeProver,
     observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<ProgramProof> {

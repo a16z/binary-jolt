@@ -151,10 +151,10 @@ pub(super) fn covers(set: u8, suite: u16, trace_bits: u64) -> Result<bool, Compo
 impl RegistrationDescriptor {
     /// The private trace schedule that this admitted zero-knowledge row opens at trace
     /// exponent `log_T`, in the form the opening consumes: each level's geometry and query,
-    /// fold and batch difficulties, the closing difficulties, level 0's carry and entry
-    /// difficulty, and the base difficulty ([`Schedule::base_grind_bits`]). It leaves level
-    /// 0's padding, equation and packing difficulties, the fold witnesses and the resource
-    /// fields unread.
+    /// fold and batch difficulties, the closing difficulties, level 0's carry, its `η` (bridge)
+    /// and entry difficulties, and the base difficulty ([`Schedule::base_grind_bits`]). It
+    /// leaves level 0's padding, equation and `δ` difficulties, the fold witnesses and the
+    /// resource fields unread.
     pub fn private_trace_schedule(&self, log_T: u32) -> Result<Schedule, WhirError> {
         let fields = &self.fields;
         let set = u8::try_from(fields.parameter_set).ok();
@@ -200,10 +200,11 @@ impl RegistrationDescriptor {
             };
             levels.push((this.kind, level));
         }
-        let entry = record(0).and_then(|first| first.ge.last().copied());
+        // Level 0's entry sites end with `δ`, `η` and the entry; `η` is the opening's bridge.
+        let sites = record(0).and_then(|first| first.ge.last_chunk::<2>().copied());
         let last = row.levels.checked_sub(1).and_then(record);
         let base = last.and_then(|last| last.lanes?.base);
-        let (Some(entry), Some((base, _))) = (entry, base) else {
+        let (Some([bridge, entry]), Some((base, _))) = (sites, base) else {
             return Err(invalid(0));
         };
         Schedule::private_trace(
@@ -211,7 +212,7 @@ impl RegistrationDescriptor {
             levels.iter().map(|(kind, level)| (*kind, level)),
             row.closing_g,
             size(row.carry, 0)?,
-            [entry, base],
+            [bridge, entry, base],
         )
     }
 }

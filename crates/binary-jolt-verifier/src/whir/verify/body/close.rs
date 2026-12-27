@@ -15,13 +15,13 @@ use std::borrow::Borrow;
 /// Level `i` of `schedule`.
 #[derive(Clone, Copy)]
 pub(in crate::whir::verify) struct At<'a> {
-    pub(in crate::whir::verify) schedule: &'a Schedule,
-    pub(in crate::whir::verify) level: &'a Level,
-    pub(in crate::whir::verify) i: usize,
+    pub(super) schedule: &'a Schedule,
+    pub(super) level: &'a Level,
+    pub(super) i: usize,
 }
 
 /// A round's record and its nonce.
-pub(in crate::whir::verify) type Round = (RoundRecord, Option<u32>);
+pub(super) type Round = (RoundRecord, Option<u32>);
 
 /// The packing claim a private opening starts from (`specs/zk-whir.md`,
 /// "Affine opening at a private level"): its target `σ`, level 0's weights on
@@ -425,7 +425,7 @@ fn add_tail(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-utils"))]
 #[expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
