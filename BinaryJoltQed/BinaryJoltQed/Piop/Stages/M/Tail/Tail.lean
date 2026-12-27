@@ -333,8 +333,8 @@ abbrev rv64imTailSpec : OracleProtocolSpec :=
 
 /-- **The RV64IM tail**: `memory.read`, `memory.value`, `memory.bytecode` with the M record
 reduction, `reduce.cycles`, `open.columns` and the auxiliary opening, each on the input built
-from the tail input and the earlier outputs. The two memory stages read the public rows of
-`bview.admitted`, not those of the configured program (see the module's scope). -/
+from the tail input and the earlier outputs. The two memory stages read the configured public
+rows `bview.bytecode.pub`, as Rust does (see the module's scope). -/
 def rv64imTail : Choreo.OracleScript (MTailInput bview certificate view shape levels otherCount)
     O Unit O (rv64imTailSpec bview certificate view shape levels weights bitsOf oracle aux)
     Unit Unit :=

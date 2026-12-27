@@ -233,8 +233,9 @@ theorem completeAt_rv64imTail (agrees : TableAgrees view bitsOf)
 /-- **The RV64IM tail is sound**: from false claims before the tail, a run accepts only through a
 bad challenge of one of its stages. As for RV64I (`soundAt_rv64iTail`), each claim before the
 tail is carried past the `run` lines until the stage that tests it. The pointer claims are not
-carried: the tensor claims of `reduce.cycles` that fail while the fixed ones hold make a read of
-`memory.bytecode` false (`PointerTensorsHold`), an output claim of that stage. -/
+carried: if every tensor claim of `reduce.cycles` holds, so do the other tensor claims and the
+reads at the record point (`PointerTensorsDetermine`), so a false read of `memory.bytecode`
+makes a tensor claim false, which `reduce.cycles` tests. -/
 theorem soundAt_rv64imTail (agrees : TableAgrees view bitsOf)
     (determine : PointerTensorsDetermine family (TensorClaimHolds view))
     (x : MTailInput bview certificate view shape levels otherCount) (d : O.Data) :
