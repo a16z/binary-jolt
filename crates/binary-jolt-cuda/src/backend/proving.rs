@@ -841,7 +841,7 @@ impl ProvingBackend for CudaSession<'_> {
             || self.is_strict()
                 && checked.families().has_integer_records()
                 && self.shape.bitz_layouts_for(checked.families()).is_some();
-        let mut expanded = if early {
+        let expanded = if early {
             slot.take_if(|trace| trace.belongs_to_proof(kernels.session().proof_scope()))
         } else {
             drop(slot.take());
@@ -881,11 +881,8 @@ impl ProvingBackend for CudaSession<'_> {
                 )
             })
         })?;
-        if let Some(trace) = expanded.as_mut() {
-            trace.integer_records = None;
-            if !early {
-                self.record(4);
-            }
+        if expanded.is_some() && !early {
+            self.record(4);
         }
         *slot = expanded;
         Ok(proved)

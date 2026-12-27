@@ -3,7 +3,9 @@ use super::bitz::{
     finish_strict_bigint_slot, invalidate_strict_bigint_slot, BitzError, StrictBigintState,
 };
 use super::{device, scheme, CudaOracle, CudaResidentRows, CudaSession, History, ProofBinding};
-use crate::device::telemetry::{self, Execution, Observation, Producer, ProofExecution, Stage};
+use crate::device::telemetry::{
+    self, Execution, Observation, Outcome, Producer, ProofExecution, Stage,
+};
 use crate::device::whir::FoldedWhirError;
 use crate::{CapabilityMiss, DeviceTelemetry};
 use binary_jolt_prover::commitment::{BitsCommitmentProver, PcsDispatchError};

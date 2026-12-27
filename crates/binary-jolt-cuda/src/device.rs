@@ -58,8 +58,8 @@ pub(crate) use ffi::{
 };
 pub(crate) use ffi::{Handle, Status, SUCCESS};
 pub use ops::{add, bind, bind_round, eq, mul, round, split_eq, sum, Scalar};
+pub(crate) use plan::StaticInput;
 pub use plan::{ArenaPlan, PlanError, Region, TableId};
-pub(crate) use plan::{StaticInput, SCRATCH_PARTIALS};
 #[cfg(any(test, feature = "test-utils"))]
 use schedule::receipts::VramSummary;
 #[cfg(test)]

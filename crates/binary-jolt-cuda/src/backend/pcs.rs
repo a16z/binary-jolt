@@ -26,7 +26,7 @@ use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::F128;
 
 use super::proving::{spawn_prebuild, OverlapPrebuildGuard};
-use super::{device, CudaOracle, CudaResidentRows, CudaSession, DeviceOracle, ProofBinding};
+use super::{device, CudaOracle, CudaResidentRows, CudaSession, DeviceOracle};
 use crate::device::telemetry::Stage;
 #[cfg(feature = "cuda")]
 use crate::device::whir::PopulatedAuxiliaryRows;

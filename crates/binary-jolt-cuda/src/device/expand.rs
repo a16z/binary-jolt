@@ -61,7 +61,7 @@ use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
 use crate::device::schedule::router_slots::CrossingInput;
 use crate::device::table::DeviceTable;
 use crate::device::whir::{self, RowsClaim, WhirWorkspace};
-use crate::device::{OpError, Shape};
+use crate::device::Shape;
 
 /// Warps per block of `binary_jolt_expand`; each warp expands one segment.
 const EXPAND_WARPS: usize = 8;
@@ -642,7 +642,6 @@ pub struct ExpandedTrace {
     /// The committed rows and bytecode table the expansion read.
     rows: Option<TraceRows>,
     proof: Option<ProofScope>,
-    pub(crate) integer_records: Option<DeviceTable<F128>>,
     pub(crate) crossing_input: Mutex<Option<CrossingInput>>,
     constant_suffix: Option<ConstantSuffix>,
 }
@@ -775,7 +774,6 @@ impl ExpandedTrace {
             ram_trace: None,
             rows: None,
             proof: None,
-            integer_records: None,
             crossing_input: Mutex::default(),
             constant_suffix: None,
         }
@@ -794,7 +792,6 @@ impl ExpandLayout {
             ram_trace: None,
             rows: None,
             proof: None,
-            integer_records: None,
             crossing_input: Mutex::default(),
             constant_suffix: None,
         })
@@ -1006,8 +1003,6 @@ pub(crate) fn expand<T: CpuWords>(
             claim: source.claim,
         }),
         proof: None,
-        replay_classes: None,
-        integer_records: None,
         crossing_input: Mutex::default(),
         constant_suffix: launch.geometry.suffix,
     }))

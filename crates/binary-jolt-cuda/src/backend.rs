@@ -108,7 +108,7 @@ use crate::device::schedule::router_slots::{
     CrossingMaps, ResidentGatherPlan, ResidentPrefixTables,
 };
 use crate::device::schedule::ScheduleError;
-use crate::device::telemetry::{self, Observation, Phase, Producer, ProofExecution, Stage};
+use crate::device::telemetry::{self, Observation, Phase, ProofExecution, Stage};
 use crate::device::whir::{
     ClaimedRows, ExpansionSlot, FoldedWhirError, FoldedWhirOracle, RecordRows, RecordRowsLease,
 };
@@ -1635,7 +1635,8 @@ mod tests;
 
 #[cfg(test)]
 mod proof_tests {
-    use super::{observe_batch, telemetry, PlacedOuterAdmission, Producer, Stage};
+    use super::{observe_batch, telemetry, PlacedOuterAdmission, Stage};
+    use crate::device::telemetry::Producer;
     use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 
     // keep: (b) even a nested submission inside a witness producer counts only once.
