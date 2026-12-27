@@ -17,12 +17,13 @@ link from committed admission to the matching honest RV64I admission context.
 ## Scope
 
 The model is a projection onto decoded RV64I key metadata and single-execution devices.
-`committedAdmit` starts after the key reader's checks, the proof header's checks and the
-registration checks of `admit_geometry`
+`committedAdmit` runs the key-word checks of `CommittedKey.validate` itself, which Rust runs when
+it reads the key. It omits the surrounding checks: the key reader's registration, padding and
+descriptor checks, the proof header's checks and the registration checks of `admit_geometry`
 (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which Rust runs before
 `check_header_geometry`
 (`crates/binary-jolt-verifier/src/statement/registration/native.rs:113-130`),
-and it ends before the registration binding that Rust runs after it
+and the registration binding that Rust runs after it
 (`crates/binary-jolt-verifier/src/statement/registration/native.rs:131-138`).
 `Piop/Stages/Sail/Registration.lean` models all of them for the committed RV64I row and defines
 `committedAdmitRegistered`, which adds them to this check in Rust's order. The key reader's
@@ -39,10 +40,14 @@ and `validate_statement_caps`
 `validate_registration_header`
 (`crates/binary-jolt-verifier/src/statement/registration.rs:521-617`). The binding is
 `check_compiled_geometry` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:386-418`)
-on the compiled geometry of the admitted layout. Within the row's limits the two checks accept the
-same inputs; outside them they differ, for example at a RAM exponent of 32, which
-`Verifier.admitLayout` admits and the row rejects
-(`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:48`).
+on the compiled geometry of the admitted layout. The two checks accept the same inputs under four
+conditions (`committedAdmitRegistered_eq_ok_iff`): the device and header lie within the row's
+limits (`WithinCommittedRow`), the key names the selected registration
+(`env.descriptor = expected`), the key carries no pad index (`env.padIndex = none`), and the
+header names the selected registration (`digest = expected`). Without the first they differ, for
+example at a RAM exponent of 32, which `Verifier.admitLayout` admits and the row rejects
+(`crates/binary-jolt-verifier/src/admission/descriptor/rows.rs:48`); without any of the other
+three the registered check rejects inputs that `committedAdmit` accepts.
 
 The model covers only the trace range of the standard rows. Rust checks the trace exponent
 against the trace mask of the selected registration row (`check_trace_exponent`,
@@ -132,8 +137,12 @@ commitment is not part of this premise; `StaticEncodes` states it at the stage.
 * `CommittedKey`, `CommittedKey.ofProgram`: the key's inner digest and metadata words, and the
   honest key of a trusted program.
 * `CommittedDevice`: the device of a statement without the program, with its advice lengths.
-* `committedAdmit`: the committed admission checks after registration, from the key, the device
-  and the header.
+* `CommittedCheckError`, `committedAdviceCheck`: the rejections of the committed admission
+  checks, which add Rust's `AdviceNotEmpty` to `AdmissionError`, and the check that the device
+  carries no advice, with the helper lemmas `committedAdviceCheck_eq_ok` and
+  `committedAdviceCheck_ofStatement`.
+* `committedAdmit`: the key-word checks and the committed admission checks, from the key, the
+  device and the header, without the registration checks around them.
 * `HonestKey`: the key is the honest key of an RV64I instance's program.
 
 ## Main statements
@@ -141,7 +150,8 @@ commitment is not part of this premise; `StaticEncodes` states it at the stage.
 * `CommittedKey.ofProgram_validate`: the honest key passes the key checks.
 * `CommittedKey.ofProgram_outerDigest`: the honest key determines the outer program digest.
 * `admitChecks_committedMeta`: on the honest key, committed admission is the Lean model of public
-  admission followed by `Admitted.committedMeta`.
+  admission followed by `Admitted.committedMeta`, with each `AdmissionError` injected as
+  `CommittedCheckError.admission`.
 * `committedAdmit_admit`: a passing committed check on an instance's honest key gives the context
   public admission builds for the instance's program, with the check's metadata, and that
   context matches the instance.
@@ -429,15 +439,16 @@ inductive CommittedAdmitError where
   /-- An admission check fails. -/
   | admission (e : CommittedCheckError)
 
-/-- **Committed admission after registration**: the key checks that Rust runs when it reads the
-key words (`crates/binary-jolt-verifier/src/key.rs:453-473`), then the admission checks on the
-key's metadata, the device and the header. It omits the key reader's registration, padding and
+/-- **Committed admission without the registration checks**: the key checks that Rust runs when it
+reads the key words (`crates/binary-jolt-verifier/src/key.rs:453-473`), then the admission checks on
+the key's metadata, the device and the header. It omits the key reader's registration, padding and
 descriptor checks (`crates/binary-jolt-verifier/src/key/staged.rs:58-69`,
 `crates/binary-jolt-verifier/src/key.rs:477-494`), the proof header's checks, the registration
-checks of `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`)
-and the registration binding, which `committedAdmitRegistered` adds, and it assumes that the
-static key decodes and its commitment verifies (`crates/binary-jolt-verifier/src/key.rs:495`,
-`crates/binary-jolt-verifier/src/key.rs:363-374`). -/
+checks of `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`) and
+the registration binding, which `committedAdmitRegistered` adds, and it reads no static key bytes,
+so it models neither the decoding of the static key nor the replay of its commitment
+(`crates/binary-jolt-verifier/src/key.rs:495`, `crates/binary-jolt-verifier/src/key.rs:363-374`).
+-/
 def committedAdmit (key : CommittedKey) (dev : CommittedDevice) (h : Header) :
     Except CommittedAdmitError CommittedMeta := do
   let ⟨hm⟩ ← key.validate.mapError .key
@@ -465,13 +476,13 @@ theorem except_mapError_ok {ε ε' α : Type} (f : ε → ε') (a : α) :
   rfl
 
 /-- **On the honest key, committed admission is public admission.** The admission checks of the
-committed verifier on the key of a statement's program and the statement's device accept or
-reject as the Lean model `Verifier.admitChecks` does on the statement, with the same
-`AdmissionError`; on acceptance they return the committed metadata of the context
-`Verifier.admitChecks` builds. The statement's device carries no advice, so the advice check
-passes. Both sides start after the registration checks of `admit_geometry`
-(`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), so the equality says
-nothing about those checks or about Rust's error values. -/
+committed verifier on the key of a statement's program and the statement's device accept or reject
+as the Lean model `Verifier.admitChecks` does on the statement, with each `AdmissionError` injected
+as `CommittedCheckError.admission`; on acceptance they return the committed metadata of the context
+`Verifier.admitChecks` builds. The statement's device carries no advice, so the advice check passes.
+Both sides start after the registration checks of `admit_geometry`
+(`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), so the equality says nothing
+about those checks or about Rust's error values. -/
 theorem admitChecks_committedMeta (st : Statement) (hdr : Header) :
     ((admitChecks st hdr).map Admitted.committedMeta).mapError .admission =
       committedAdmitChecks (CommittedKey.ofProgram st.program) (two_le_logImageWords st.program)

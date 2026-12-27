@@ -6,8 +6,8 @@ import BinaryJoltQed.Piop.Stages.Sail.CommittedAdmit
 When it reads the program key at preprocessing, the committed verifier checks the key against
 the registration it selected (`ProgramKey::from_bytes_descriptor`,
 `crates/binary-jolt-verifier/src/key/staged.rs:58-69`). Before the admission checks that
-`committedAdmit` models, it checks the header and the statement against that registration row
-(`crates/binary-jolt-verifier/src/preprocessing.rs:207-211`). Rust runs these checks
+`committedAdmit` models, it checks the header and the statement against that registration row.
+Rust runs these checks
 in `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which
 the execution header's admission calls
 (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:695-703`,
@@ -32,6 +32,27 @@ untrusted advice capacity (`WithinCommittedRow`).
 
 ## Scope
 
+The model starts from the decoded fields of a valid bare `RegisteredNative` proof envelope and a
+decoded key. `expected` stands for a digest that the verifier resolved for the selected canonical
+row beforehand: Rust resolves the expected digest against the admitted descriptor
+(`Admission::resolve_row`,
+`crates/binary-jolt-verifier/src/admission/descriptor/admission.rs:132-141`) before it compares
+the key's digest with the row's (`crates/binary-jolt-verifier/src/key/staged.rs:64-67`), while
+the model accepts any common vector for `expected`, `env.descriptor` and `digest`. The model
+omits these checks:
+
+* the framing of the proof, its kind and its selection by the advice policy (`inspect`,
+  `crates/binary-jolt-verifier/src/format.rs:62-81`; `read_execution_kind`,
+  `crates/binary-jolt-verifier/src/proof/execution_header.rs:238-251`; run from
+  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:501`);
+* the decoding of each field and the truncation errors, and the record block, which the model
+  takes to be empty (`RegistrationRow.checkProofHeader`);
+* the zero fill that ends the header at a multiple of eight bytes (`padded`,
+  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:159-173`, run at
+  `crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:571`);
+* the recheck at preprocessing of the descriptor, the program metadata and the key's hash suite
+  against the row (`crates/binary-jolt-verifier/src/preprocessing.rs:83-98`).
+
 The model covers a single execution with no continuation block, on the stream path, which
 supplies the record entries
 (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:687-690`) so that Rust skips
@@ -50,35 +71,48 @@ budget does not apply to native records. The record block of an RV64I header is 
 
 After the binding, the header reader checks the parameter set that the binding recorded against
 the row's (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:609-611`), which
-holds since both are the row's, and bounds the proof's byte length
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:616-617`), which reads the
-proof bytes and is not modelled here.
+holds since both are the row's, and compares the proof's byte count with a budget derived from
+the checked geometry (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:616-617`),
+which the model omits since it does not hold the proof bytes.
 
 ## The static key
 
-The key reader also decodes the static key, a WHIR root and its commit-phase out-of-domain
-values (`crates/binary-jolt-verifier/src/whir/wire.rs:356-368`), and replays its commitment on a
-static transcript that binds the registration digest, the metadata words and the inner digest
-(`static_transcript_admitted`, `crates/binary-jolt-verifier/src/key/staged.rs:91-120`;
-`verify_static_commit`, `crates/binary-jolt-verifier/src/whir/verify.rs:362-378`). The model
-reads no static key bytes. The decoding checks only the byte length
-(`crates/binary-jolt-verifier/src/whir/wire.rs:194-206`), and the replay checks the schedule and
-the number of values against the static geometry, absorbs the root and draws the sample points
-(`crates/binary-jolt-verifier/src/whir/verify.rs:683-716`,
-`crates/binary-jolt-verifier/src/whir/wire.rs:155-168`); neither reads the static table.
+The key reader also decodes the static key and replays its commitment. The static key is a WHIR
+commitment under the static schedule (`Schedule::static_table`,
+`crates/binary-jolt-verifier/src/whir/params.rs:719-736`), whose only level is of kind `Static0`
+and so has no commit-phase out-of-domain samples (`commit_samples`,
+`crates/binary-jolt-verifier/src/whir/params.rs:1056-1070`). Its payload is therefore exactly the
+32-byte root: the decoder checks only the byte length
+(`crates/binary-jolt-verifier/src/whir/wire.rs:356-368`,
+`crates/binary-jolt-verifier/src/whir/wire.rs:194-206`). The replay starts a static transcript
+whose session binds the configuration, committed mode and the row's hash suite, and whose
+instance binds the envelope version, the registration digest, seven metadata words (profile, PC
+base, `b`, extent, lowest address, image start, `m`), the static row exponent `log_rows` in place
+of the eighth word (the entry PC is not bound), and the inner digest
+(`static_transcript_admitted`, `crates/binary-jolt-verifier/src/key/staged.rs:91-120`, words at
+`crates/binary-jolt-verifier/src/key/staged.rs:102-117`; `static_descriptor_session`,
+`crates/binary-jolt-verifier/src/transcript.rs:147-163`). It then checks the schedule and the
+sample count against the static geometry and absorbs the root, and draws no sample point
+(`verify_static_commit`, `crates/binary-jolt-verifier/src/whir/verify.rs:362-378`;
+`crates/binary-jolt-verifier/src/whir/verify.rs:683-716`). Neither step reads the static table.
+The model reads no static key bytes.
 
-A passing commitment check with the key digest that the transcript binds
-(`crates/binary-jolt-verifier/src/transcript.rs:126-127`) therefore does not determine the static
-table. The smallest counterexample: replace the root of an honest key by any other 32 bytes. The
-key still decodes and passes the replay, and its key digest changes, but the committed verifier
-compares that digest with nothing derived from the program, which it does not hold. The key
-digest binds the root and the values only under collision resistance of the digest hash, and the
-root binds a table only through the binding of the WHIR commitment, which the stages model with
-ideal oracles. In place of the two checks, `StaticEncodes` assumes that the table the static
-oracle answers from is the packed sheet of the admitted rows and image words, for every
-committed data: trusted key generation committed that table
-(`commit_static_rows`, `crates/binary-jolt-prover/src/key.rs:438-461`), and the commitment opens
-to it. No verifier check gives either part.
+The full key digest is a different value: a hash of a domain tag, the format epoch, the envelope
+version, the registration digest, the inner digest, all eight metadata words, the static key and
+any continuation extension (`crates/binary-jolt-verifier/src/key.rs:379-389`). The proof
+transcript binds this digest (`crates/binary-jolt-verifier/src/transcript.rs:126-127`).
+
+A passing replay therefore does not determine the static table. The smallest counterexample: replace
+the root of an honest key by any other 32 bytes. The key still decodes and passes the replay, which
+only absorbs the root. Under collision resistance of the digest hash its key digest changes, but the
+committed verifier compares that digest with nothing derived from the program, which it does not
+hold. The root binds a table only through the binding of the WHIR commitment, which the stages model
+with ideal oracles. `StaticEncodes` states, for every committed datum, that the bytecode face of the
+ideal static table is the packed sheet of the admitted rows and its image face holds the admitted
+image words; it does not mention a WHIR opening or how the key was generated. Its intended
+justification is trusted key generation, which commits that table (`commit_static_rows`,
+`crates/binary-jolt-prover/src/key.rs:438-461`), together with the binding of the commitment when
+the stage opens it. No verifier check gives either part.
 
 ## Main definitions
 
@@ -147,7 +181,8 @@ structure RegistrationRow where
   image : ExponentMask
   /-- `static_row_bits`, the range of the static row exponent. -/
   staticRows : ExponentMask
-  /-- Bit 2 of `program_modes`: the row admits committed programs. -/
+  /-- The bit of mask `0x02` of `program_modes` (bit 1, counting from 0): the row admits
+  committed programs. -/
   committedMode : Bool
   /-- `public_io_words_max`. -/
   publicIoWordsMax : ℕ
@@ -206,7 +241,9 @@ def rv64iCommittedRow : RegistrationRow where
 
 /-- **The rejections of the registration checks**: the `DomainError` values
 (`crates/binary-jolt-verifier/src/admission/descriptor/mod.rs::DomainError`) that the modelled
-checks raise. `AdmissionError` has no constructor for them. -/
+checks raise. The Lean model `AdmissionError` of public admission has no general wrapper for
+`DomainError`, so these get their own type, although `AdmissionError` has constructors for two
+trace checks (`traceExponentTooLarge`, `traceOutsideRegistration`). -/
 inductive RegistrationError where
   /-- `TraceExponentTooLarge`: `log T > LOG_T_MAX = 31`. -/
   | traceExponentTooLarge
@@ -245,10 +282,11 @@ inductive RegistrationError where
   /-- `Resource("pointer reads")`. -/
   | pointerReadEntries
 
-/-- **The rejections of the proof header's checks**: the `ProofDecodeError` values that
-`Prefix::check` and `read_ram_exponent` raise
+/-- **The rejections of the proof header's checks on its decoded fields**: the `ProofDecodeError`
+values that `Prefix::check` and `read_ram_exponent` raise on decoded values
 (`crates/binary-jolt-verifier/src/admission/descriptor/admission/identity.rs:37-50`,
-`crates/binary-jolt-verifier/src/proof.rs:328-360`). -/
+`crates/binary-jolt-verifier/src/proof.rs:328-360`). The framing, truncation and padding errors
+are outside the model (module docstring). -/
 inductive HeaderError where
   /-- `Context("header registration")`: the header names another registration than the selected
   one. -/
@@ -263,7 +301,9 @@ inductive HeaderError where
 /-! ## The checks -/
 
 /-- `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:184-191`) for a
-single execution: a proof needs at least two cycles. -/
+single execution, which `admit_geometry` runs first
+(`crates/binary-jolt-verifier/src/statement/registration.rs:463`): a proof needs at least two
+cycles. -/
 def checkSingleCycles (h : Header) : Except AdmissionError Unit :=
   if h.logT.toNat = 0 then .error .traceExponentZero else .ok ()
 
@@ -357,8 +397,10 @@ digest that the header carries (`check_row_digest`,
 `crates/binary-jolt-verifier/src/admission/descriptor/admission/identity.rs:37-50`), the decoding
 of the trace byte as a `TraceExponent`, at most `LOG_T_MAX = 31`
 (`crates/binary-jolt-arith/src/trace_exponent.rs:45-54`), `check_trace_exponent` against the
-selected row (`crates/binary-jolt-verifier/src/proof.rs:328-351`), and the RAM byte
-(`read_ram_exponent`, `crates/binary-jolt-verifier/src/proof.rs:353-364`). `digest` is the
+selected row (`crates/binary-jolt-verifier/src/proof.rs:328-351`), and the RAM byte, which the
+registered header reader reads first when it reads the header body
+(`crates/binary-jolt-verifier/src/proof/execution_header.rs:109-114`) with the range check of
+`read_ram_exponent` (`crates/binary-jolt-verifier/src/proof.rs:353-364`). `digest` is the
 header's registration digest and `expected` the selected row's.
 
 Rust then reads the record block, whose entries must name families of the configuration
@@ -417,7 +459,7 @@ instance (row : RegistrationRow) (ds : List ℕ) : Decidable (row.DigitsFit ds) 
 sheet count `2^logSheets` must fit a `u64` and the native sheet cap, the bytecode and then the
 RAM digits must fit the native policy, the row's committed row mask must contain the row
 exponent, the staged bound must fit the global caps
-(`crates/binary-jolt-verifier/src/admission/bounds.rs:174-183`), and then the row's caps
+(`crates/binary-jolt-verifier/src/admission/bounds.rs:173-183`), and then the row's caps
 (`validate_resources`, `crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:362-384`).
 -/
 def RegistrationRow.checkCompiledGeometry (row : RegistrationRow) (g : CompiledGeometry) :
@@ -434,21 +476,26 @@ def RegistrationRow.checkCompiledGeometry (row : RegistrationRow) (g : CompiledG
   else .ok ()
 
 /-- **The compiled geometry of an admitted committed RV64I header.** The layout occupies one
-sheet (`Layout.Admissible`, which `Verifier.admitLayout` checks), so its sheet exponent is 0
-(`crates/binary-jolt-arith/src/layout.rs:748-752`). The digits are the chunk widths. With no
-record, the placement places no segment (`Placement::new` on no exponent,
+sheet (`Layout.Admissible`, which `Verifier.admitLayout` checks): Rust chooses the chunk counts
+among placements within one sheet (`chunk_counts`,
+`crates/binary-jolt-arith/src/layout.rs:94-132`, called by the constructor at
+`crates/binary-jolt-arith/src/layout.rs:428-447`) and derives the sheet exponent from the used
+columns (`crates/binary-jolt-arith/src/layout.rs:565-574`), so it is 0. The digits are the chunk
+widths. With no record, the placement places no segment (`Placement::new` on no exponent,
 `crates/binary-jolt-arith/src/family/segments.rs:355-357`): its row exponent is
 `log T + log_sheets = log T` (`crates/binary-jolt-arith/src/family/segments.rs:246-258`) and it
-has no rectangle, hence no tile. The bound counts `k^3` coefficients for each digit of `k` bits,
-and RV64I has no integer pointer, binary family or Keccak port, which would add pointer reads
-(`crates/binary-jolt-verifier/src/admission/bounds.rs:147-173`). -/
+has no rectangle, hence no tile. The bound counts `2^k` coefficients for each digit of `k` bits
+(`cube`, `crates/binary-jolt-verifier/src/admission/bounds.rs:48-52`, summed over the bytecode
+and RAM digits at `crates/binary-jolt-verifier/src/admission/bounds.rs:153-157`), and RV64I has
+no integer pointer, binary family or Keccak port, which would add coefficients and pointer reads
+(`crates/binary-jolt-verifier/src/admission/bounds.rs:158-172`). -/
 def CommittedMeta.compiledGeometry (cm : CommittedMeta) : CompiledGeometry where
   logSheets := 0
   bytecodeDigits := cm.widths.bytecode
   ramDigits := cm.widths.ram
   logRows := cm.logT
   tiles := 0
-  coefficientEntries := ((cm.widths.bytecode ++ cm.widths.ram).map (· ^ 3)).sum
+  coefficientEntries := ((cm.widths.bytecode ++ cm.widths.ram).map (2 ^ ·)).sum
   pointerReadEntries := 0
 
 /-! ## The key reader -/
@@ -469,7 +516,8 @@ structure KeyEnvelope where
 
 /-- The registration check of `ProgramKey::from_bytes_descriptor`
 (`crates/binary-jolt-verifier/src/key/staged.rs:58-69`): the key names the registration that the
-verifier selected, whose digest is `expected`. -/
+verifier selected, whose digest is `expected`. Rust first resolves `expected` against the admitted
+descriptor (`crates/binary-jolt-verifier/src/key/staged.rs:65`); the model takes it as given. -/
 def KeyEnvelope.checkRegistration (expected : Vector UInt8 32) (env : KeyEnvelope) :
     Except RegistrationError Unit :=
   if env.descriptor = expected then .ok () else .error .keyRegistration
@@ -510,11 +558,17 @@ RV64I row; the admission checks of `committedAdmitChecks`, which include the adv
 (`crates/binary-jolt-verifier/src/statement/registration/native.rs:113-130`); and the
 registration binding on the compiled geometry
 (`crates/binary-jolt-verifier/src/statement/registration/native.rs:131-138`). `expected` is the
-digest of the registration the verifier selected.
+digest that the verifier resolved for the selected registration (module docstring); the model
+does not check where it comes from.
 
-Rust binds the registration after `check_finish` and before `memory.read`, where it checks the
-advice regions and the protected words, which `committedAdmitChecks` checks at its end. The two
-orders reject the same inputs and differ only in the error when both checks fail. -/
+The order differs from Rust's in one place: Rust binds the registration after `check_finish` and
+before `memory.read`, where it checks the advice regions and the protected words, while the model
+checks those regions and words at the end of `committedAdmitChecks`, before the binding. On this
+row the difference is invisible: once the layout and trace checks pass, the binding always
+succeeds (`rv64iCommittedRow_checkCompiledGeometry`), and the later advice-region and
+protected-word checks do not change the widths or the trace exponent that it reads. Both orders
+therefore return the same result and the same first error. On a row whose binding can fail after
+those checks, the two orders could report different errors. -/
 def committedAdmitRegistered (expected : Vector UInt8 32) (env : KeyEnvelope)
     (dev : CommittedDevice) (digest : Vector UInt8 32) (h : Header) :
     Except RegisteredAdmitError CommittedMeta := do
@@ -699,15 +753,14 @@ theorem rv64iCommittedRow_checkProofHeader {expected digest : Vector UInt8 32} {
   simp only [RegistrationRow.checkProofHeader, hd, ne_eq, not_true_eq_false, c₁, c₂, c₃, c₄,
     ↓reduceIte]
 
-/-- Each digit of at most 6 bits adds at most `6^3` coefficients. -/
-private theorem sum_cubes_le : ∀ ds : List ℕ, (∀ d ∈ ds, d ≤ 6) →
-    (ds.map (· ^ 3)).sum ≤ 216 * ds.length
-  | [], _ => by simp
-  | d :: ds, h => by
-    have hd : d ^ 3 ≤ 216 := Nat.pow_le_pow_left (h d (by simp)) 3
-    have := sum_cubes_le ds fun x hx => h x (by simp [hx])
-    simp only [List.map_cons, List.sum_cons, List.length_cons]
-    omega
+/-- Each digit of at most 6 bits adds at most `2^6` coefficients. -/
+private theorem sum_two_pow_le {ds : List ℕ} (h : ∀ d ∈ ds, d ≤ 6) :
+    (ds.map (2 ^ ·)).sum ≤ ds.length * 64 := by
+  refine (List.sum_le_length_nsmul _ 64 ?_).trans ?_
+  · intro x hx
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hx
+    exact Nat.pow_le_pow_right (by decide) (h d hd)
+  · rw [List.length_map, smul_eq_mul]
 
 /-- **The registration binding passes on an admitted committed RV64I header**: its widths pass
 Rust's width checks and `1 ≤ log T ≤ 28`. -/
@@ -719,12 +772,12 @@ theorem rv64iCommittedRow_checkCompiledGeometry {cm : CommittedMeta}
       rv64iCommittedRow.DigitsFit cm.widths.ram :=
     ⟨⟨hb, fun d hd => (hbw d hd).2⟩, ⟨hr, fun d hd => (hrw d hd).2⟩⟩
   have c₄ : rv64iCommittedRow.committedRows.Contains cm.logT := ⟨ht.1, ht.2.trans (by decide)⟩
-  have hs := sum_cubes_le (cm.widths.bytecode ++ cm.widths.ram) fun d hd => by
+  have hs := sum_two_pow_le (ds := cm.widths.bytecode ++ cm.widths.ram) fun d hd => by
     rcases List.mem_append.mp hd with hd | hd
     exacts [(hbw d hd).2, (hrw d hd).2]
   rw [List.length_append] at hs
-  have hS : ((cm.widths.bytecode ++ cm.widths.ram).map (· ^ 3)).sum ≤ 2 ^ 24 :=
-    (hs.trans (Nat.mul_le_mul_left 216 (Nat.add_le_add hb hr))).trans (by decide)
+  have hS : ((cm.widths.bytecode ++ cm.widths.ram).map (2 ^ ·)).sum ≤ 2 ^ 24 :=
+    (hs.trans (Nat.mul_le_mul_right 64 (Nat.add_le_add hb hr))).trans (by decide)
   unfold RegistrationRow.checkCompiledGeometry CommittedMeta.compiledGeometry
   dsimp only
   rw [ite_eq_right (show ¬64 ≤ 0 by decide),
