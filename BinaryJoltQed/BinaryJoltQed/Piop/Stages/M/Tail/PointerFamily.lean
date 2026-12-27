@@ -59,7 +59,8 @@ structure PointerCellsAgree : Prop where
   sheets : view.logCommittedSheets = bview.pointer.committedSheetsLog
   /-- Each committed cell of the view is the pointer layout's cell. -/
   cells : ∀ d (cycle : Fin (2 ^ bview.logT)) (column : Fin (256 * 2 ^ view.logCommittedSheets)),
-    view.cells d cycle column = M.pointerCell bview d cycle (Fin.cast (congrArg (256 * 2 ^ ·) sheets) column)
+    view.cells d cycle column =
+      M.pointerCell bview d cycle (Fin.cast (congrArg (256 * 2 ^ ·) sheets) column)
 
 variable {bview view}
 
@@ -98,7 +99,8 @@ $v_k + a_k$, the sent read plus its public constant.
 def pointerTensorClaim (sheets : view.logCommittedSheets = bview.pointer.committedSheetsLog)
     (r : MRecordOutput bview certificate) (k : Fin certificate.readCount) : TensorClaim view where
   weight cycle column := pointerReadWeight bview certificate r.input.cyclePoint
-    (mirrorCoefficients r.input.draws) r.point k cycle (Fin.cast (congrArg (256 * 2 ^ ·) sheets) column)
+    (mirrorCoefficients r.input.draws) r.point k cycle
+    (Fin.cast (congrArg (256 * 2 ^ ·) sheets) column)
   value := r.reads k +
     certificate.readConstant r.input.cyclePoint (mirrorCoefficients r.input.draws) k
 

@@ -27,7 +27,8 @@ the auxiliary oracle; it is empty when the exponent schedule has one level.
 * `rv64imTailStage`, `rv64imTailOStage`: the block as a stage and as an oracle stage that commits
   nothing.
 * `PointerTensorsHold`, `PointerTensorsDetermine`: the pointer claims hold when the record
-  reduction's reads are true, and only then (unproved premises about the bridge).
+  reduction's reads are true, and only then (`M/Tail/PointerFamily.lean` proves both for the
+  RV64IM tensor claims).
 
 ## Main statements
 
@@ -41,8 +42,9 @@ The tensor claims of `reduce.cycles` are assembled by a parameter `family` from 
 of the tail input (`MTailInput.others`) and the output of the record reduction, whose reads at
 the record point `ρ` become the pointer claims. Rust turns the reads into linear functionals on
 the committed cells (`RecordReduction::verifier_claims`); that these functionals hold when the
-reads are true is `PointerTensorsHold`, and the converse is `PointerTensorsDetermine`: facts
-about the bridge that the tail certificate takes as premises.
+reads are true is `PointerTensorsHold`, and the converse is `PointerTensorsDetermine`. The tail
+certificate takes them as premises for any `family`; `M.pointerFamily_hold` and
+`M.pointerFamily_determine` prove them for the family that Rust builds.
 
 ## References
 
@@ -185,11 +187,11 @@ def mCycleInputOf (x : MTailInput bview certificate view shape levels otherCount
 
 /-- **The pointer claims hold when the reads are true**: if the record reduction's output `r`
 has true reads at its record point (`MRecordPointerClaims`), then every tensor claim that
-`family` builds from `r` and true other tensor claims is true of the committed table. This is
-unproved here; it is the link between the reads and Rust's linear functionals on the committed
-cells (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:370-377`,
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerCertificate::claims`), which
-the coverage stage of the bridge discharges. -/
+`family` builds from `r` and true other tensor claims is true of the committed table. It links
+the reads to Rust's linear functionals on the committed cells
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:370-377`,
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerCertificate::claims`);
+`M.pointerFamily_hold` proves it for the family that Rust builds. -/
 def PointerTensorsHold (holds : TensorClaim view → O.Data → Prop) : Prop :=
   ∀ (others : Fin otherCount → TensorClaim view) (r : MRecordOutput bview certificate) d,
     (∀ j, holds (others j) d) → MRecordPointerClaims bview certificate r d →
@@ -201,10 +203,10 @@ tensor claim that `family` builds from the other tensor claims and the record re
 the record point (`MRecordPointerClaims`). Soundness needs it: `reduce.cycles` is the only stage
 that tests the reads, through the pointer claims. Without it the tail is unsound: a `family`
 that ignores `r` and returns claims that always hold (weight and value zero) satisfies
-`PointerTensorsHold`, and then a false `c_rec` passes with false reads. This is unproved here.
-Each read is the value of a pointer claim whose weight is the read's linear functional on the
-committed cells (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:370-377`), and the
-family keeps the other tensor claims; the coverage stage of the bridge discharges it. -/
+`PointerTensorsHold`, and then a false `c_rec` passes with false reads. Each read is the value
+of a pointer claim whose weight is the read's linear functional on the committed cells
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:370-377`), and the family keeps the
+other tensor claims; `M.pointerFamily_determine` proves it for the family that Rust builds. -/
 def PointerTensorsDetermine (holds : TensorClaim view → O.Data → Prop) : Prop :=
   ∀ (others : Fin otherCount → TensorClaim view) (r : MRecordOutput bview certificate) d,
     (∀ j, holds (family others r j) d) →
