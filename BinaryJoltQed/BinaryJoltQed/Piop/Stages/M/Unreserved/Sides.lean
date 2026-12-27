@@ -27,6 +27,7 @@ as polynomials in the 17 slot variables.
 ## Main statements
 
 * `M.degreeOf_unreservedSidePoly_le`: each side polynomial has degree at most two in each slot.
+* `M.unreservedSlotInvariants_iff`: the four claims as a conjunction.
 * `M.unreservedSidePoly_zero_iff`: the side polynomials are zero exactly when the four claims
   hold.
 * `M.eval_unreservedSidePoly_iff`: they vanish at `x` exactly when the four claims hold at `x`.
@@ -108,11 +109,31 @@ of `admitted.pub`.
 (lines 155-216),
 `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
 (lines 50-78) -/
-def UnreservedSlotInvariants (bits : BitTable admitted) : Prop :=
-  EntryPc admitted.widths (fieldTable bits) native.pub ∧
-    Protocol.OutputsAgree admitted.widths (fieldTable bits) native.pub ∧
-    ProtectedStoresKeep admitted.widths (fieldTable bits) native.pub admitted.protectedWords ∧
-    PosChunksOneHot admitted bits
+structure UnreservedSlotInvariants (bits : BitTable admitted) : Prop where
+  /-- The first cycle fetches the entry PC of the configured rows: `PC(entry, 0)` at cycle 0.
+  `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:66` -/
+  entryPc : EntryPc admitted.widths (fieldTable bits) native.pub
+  /-- The final RAM agrees with the public outputs of the configured rows on the output words.
+  `crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs::RamOutputCheck` -/
+  outputsAgree : Protocol.OutputsAgree admitted.widths (fieldTable bits) native.pub
+  /-- No store changes a protected word of the configured rows.
+  `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw` -/
+  protectedStoresKeep :
+    ProtectedStoresKeep admitted.widths (fieldTable bits) native.pub admitted.protectedWords
+  /-- Each of the two position chunks of every cycle is one-hot over its digits.
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared` -/
+  posChunksOneHot : PosChunksOneHot admitted bits
+
+/-- The four claims as a conjunction, in the order of the side families.
+No Rust counterpart: it reads the structure as the conjunction the side index splits into. -/
+theorem unreservedSlotInvariants_iff (bits : BitTable admitted) :
+    UnreservedSlotInvariants native bits ↔
+      EntryPc admitted.widths (fieldTable bits) native.pub ∧
+        Protocol.OutputsAgree admitted.widths (fieldTable bits) native.pub ∧
+        ProtectedStoresKeep admitted.widths (fieldTable bits) native.pub admitted.protectedWords ∧
+        PosChunksOneHot admitted bits :=
+  ⟨fun h => ⟨h.entryPc, h.outputsAgree, h.protectedStoresKeep, h.posChunksOneHot⟩,
+    fun ⟨e, o, p, c⟩ => ⟨e, o, p, c⟩⟩
 
 /-- **`EntryPc` on the configured rows read at `x`**: `lift(entry, p) = PC(p, 0)` at the bit
 point `p = x_{0:6}`.
@@ -148,7 +169,8 @@ over a field of characteristic two.
 No Rust counterpart: it relates the side polynomials to the four claims. -/
 theorem unreservedSidePoly_zero_iff (bits : BitTable admitted) :
     (∀ i, unreservedSidePoly native bits i = 0) ↔ UnreservedSlotInvariants native bits := by
-  refine forall_sideIndex.trans (and_congr ?_ (and_congr ?_ (and_congr ?_ ?_)))
+  refine forall_sideIndex.trans ((and_congr ?_ (and_congr ?_ (and_congr ?_ ?_))).trans
+    (unreservedSlotInvariants_iff native bits).symm)
   · refine (bitSlotPoly_eq_zero_iff _).trans (forall_congr' fun _ => ?_)
     exact CharTwo.add_eq_zero.trans eq_comm
   · exact forall_congr' fun _ => bitSlotPoly_eq_zero_iff _
