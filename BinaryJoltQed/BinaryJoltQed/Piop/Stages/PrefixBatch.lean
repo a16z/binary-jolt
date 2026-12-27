@@ -47,7 +47,13 @@ degree `degGath j`; the degree of tail round `k` is the native degree `degNat (e
 **The exit message.** Its type `SentExit` is a parameter, and `nativeClaim` reads `c_native` from
 it. `SentExit := F128` with `nativeClaim := id` is the exit of one field; `SentExit := F128 × F128`
 with `nativeClaim := Prod.fst` is the exit `(c_native, c_mem)` of a batch whose exit also carries
-a memory claim, which the output claims pass on. `Examples/PrefixBatchExits.lean` builds both.
+a memory claim, which the output claims pass on. The honest exit depends on both coefficients:
+`c_native` carries `β`, and Rust weights each gather's memory and increment shares by `α`
+(`crates/binary-jolt-prover/src/stages/hosted.rs:346-355` draws `α`, and the exit message is
+sent at `crates/binary-jolt-prover/src/stages/hosted.rs:624-643` with the fields of
+`crates/binary-jolt-prover/src/stages/hosted.rs:547-556`), so the honest `c_mem` is `α M(r_h)`
+for a memory polynomial `M`.
+`Examples/PrefixBatchExits.lean` builds both.
 
 ## Main definitions
 
@@ -297,8 +303,10 @@ structure PrefixBatch (O : OracleBundle) (In Out : Type) extends PrefixBatchSpec
   natSummand : In → O.Data → MvPolynomial (Fin (exit + tail)) F128
   /-- The gathers' polynomial `G` in the head rounds. -/
   gathSummand : In → O.Data → MvPolynomial (Fin exit) F128
-  /-- The honest exit message, from the input claims, the head point and `β`. -/
-  honestExit : In → (Fin exit → F128) → F128 → O.Data → SentExit
+  /-- The honest exit message, from the input claims, the head point, `β` and `α`: `c_native`
+  carries `β`, and the gathers' shares after it carry `α`
+  (`crates/binary-jolt-prover/src/stages/hosted.rs:624-643`). -/
+  honestExit : In → (Fin exit → F128) → F128 → F128 → O.Data → SentExit
   /-- The honest values after the tail, from the input claims and the batch point. -/
   honestOut : In → (Fin (exit + tail) → F128) → O.Data → SentOut
   /-- The input claims are true of the committed data. -/
@@ -417,7 +425,8 @@ def afterTail (x : In) (c : Fin 2 → F128) (h : EvalClaim B.exit) (ex : B.SentE
 and the tail Sum-check over `β N(r_h, ·)` reduces `c_native` to the tail claim. -/
 def afterHead (x : In) (c : Fin 2 → F128) (h : EvalClaim B.exit) :
     Choreo .oracle (.base O) O Unit Unit Out B.exitThenTailSpec :=
-  Choreo.send B.SentExit (fun _ d => pure ⟨B.honestExit x h.point (c 0) d, ()⟩) fun ex =>
+  Choreo.send B.SentExit (fun _ d => pure ⟨B.honestExit x h.point (c 0) (c 1) d, ()⟩)
+    fun ex =>
     (sumcheckWithSchedule (B.tailPoly x (c 0) h.point) B.tailDeg ⟨B.nativeClaim ex⟩).bind
       (B.afterTail x c h ex)
 

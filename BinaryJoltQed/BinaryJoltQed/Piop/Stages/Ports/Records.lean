@@ -10,8 +10,11 @@ written lanes. No record holds an old word: a port reads its words from RAM befo
 
 Lane `ℓ` of a writing port adds its increment `Δ(ℓ)` to RAM word `A + ℓ` at the record's cycle,
 and words add by XOR. The port write at word `k` and cycle `j` is the XOR of the increments at `k`
-of the records whose cycle is `j`. Summed over the writing families, this is the write table
-`WA[k, j]` that `memory.read` and `memory.value` open. The protection check of `memory.read`
+of the records whose cycle is `j`. Rust opens the write table `WA_P` of each writing family
+separately, and `memory.read` and `memory.value` use their sum `Σ_P WA_P[k, j]`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:79-85`,
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:300-310`), the port write summed over
+the writing families. The protection check of `memory.read`
 bounds that summed write at the protected words, so the property that the check gives is
 aggregate (`PortsKeepProtected`), not per record.
 
@@ -94,9 +97,10 @@ def portWrite (records : List CommittedRecord) (cycle k : Nat) : Word :=
 
 /-- **Protected port writes in aggregate**: at every cycle the summed port increment is zero at
 every protected word. The protection check of `memory.read` tests the sum of the write tables of
-all writing families at an address point drawn after the bit and cycle points, so equal
-increments at two protected words do not cancel; increments of two records at one word and one
-cycle may cancel, and this property allows it.
+all writing families at an address point `q` drawn after the bit and cycle points. As a
+polynomial identity in `q`, equal nonzero increments at two distinct protected words do not
+cancel, though a particular sampled `q` can make them cancel. Increments of two records at one
+word and one cycle may cancel, and this property allows it.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::protect`
 (lines 321-337) -/
 def PortsKeepProtected (isProtected : Nat → Prop) (records : List CommittedRecord) : Prop :=

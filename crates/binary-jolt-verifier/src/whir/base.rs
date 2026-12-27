@@ -108,7 +108,7 @@ pub fn project(
     Ok((projected.collect(), carry))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-utils"))]
 #[expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,

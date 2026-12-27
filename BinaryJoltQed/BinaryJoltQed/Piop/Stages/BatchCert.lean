@@ -27,6 +27,8 @@ Soundness has two bad events, one per kind of challenge, and the terminal check 
 
 * `completeAt_sumcheckWithSchedule`, `soundAt_sumcheckWithSchedule`: the Sum-check with a degree
   schedule is complete and sound.
+* `sum_scheduledRbrError_le`: the errors of a Sum-check with a degree schedule sum to at most
+  `∑_j deg_j / |F|` along every path.
 * `Batch.value_of_post`: the terminal check and true output claims give `v' = g(r)`.
 * `Batch.MemberFacts.ofHonest`: the member facts of a batch with no deferred member whose output
   claims say that the sent values are the honest ones, from the degrees and the honest terms.
@@ -83,6 +85,28 @@ theorem soundAt_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
       (bound := Finset.univ.sup degree) degree g A pos
       (fun j => Finset.le_sup (Finset.mem_univ j)) deg Hosted.decodedDegree)
     (a := c.value) start fun _ hp => hp) fun _ _ h => h
+
+/-! ## The errors of a scheduled Sum-check -/
+
+/-- **The errors of the Sum-check with a degree schedule** sum to at most `∑_j deg_j / |F|` along
+every path: round `j` charges `deg_j / |F|`. -/
+theorem sum_scheduledRbrError_le {n : ℕ} (degree : Fin n → ℕ)
+    (path : Path (Hosted.scheduledSumcheckProtocolSpec (Finset.univ.sup degree)
+      (degreeLeft degree) n)) :
+    ∑ c ∈ challengeNodesOn oracleRoles (Hosted.scheduledSumcheckProtocolSpec
+        (Finset.univ.sup degree) (degreeLeft degree) n) path,
+      Hosted.scheduledRbrError (Finset.univ.sup degree) (degreeLeft degree) n c ≤
+      ∑ j, (((degree j : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞) := by
+  refine (Choreo.sum_challengeNodesOn_repeatDownNodes_le n OracleProtocolSpec.done _ _
+    (fun k => (((Hosted.degreeLeftOf degree k : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞)) 0
+    (fun k => (Hosted.scheduledCodec (Finset.univ.sup degree)
+      (Hosted.degreeLeftOf degree k)).sum_challengeNodesOn_roundProtocolSpec_le _)
+    (fun tail => by rcases tail with ⟨⟩; simp) path).trans ?_
+  rw [add_zero]
+  refine le_of_eq (Fintype.sum_equiv Fin.revPerm _ _ fun k => ?_)
+  simp only [Hosted.degreeLeftOf, k.isLt, dite_true, Fin.revPerm_apply, Fin.rev]
+  congr 5
+  omega
 
 /-! ## The batch -/
 
@@ -301,16 +325,7 @@ theorem stage_cert (h : B.MemberFacts) : B.stage.Cert := by
     rw [sum_challengeNodesOn_receiver (h := rfl)]
     refine add_le_add le_rfl ((sum_challengeNodesOn_combineDraw _ _ _ _ path).le.trans ?_)
     rw [Finset.sum_const_zero, add_zero]
-    refine (Choreo.sum_challengeNodesOn_repeatDownNodes_le B.rounds OracleProtocolSpec.done _ _
-      (fun k => (((Hosted.degreeLeftOf B.degree k : ℝ≥0) / Fintype.card F128 : ℝ≥0) : ℝ≥0∞)) 0
-      (fun k => (Hosted.scheduledCodec B.degreeBound
-        (Hosted.degreeLeftOf B.degree k)).sum_challengeNodesOn_roundProtocolSpec_le _)
-      (fun tail => by rcases tail with ⟨⟩; simp) _).trans ?_
-    rw [add_zero]
-    refine le_of_eq (Fintype.sum_equiv Fin.revPerm _ _ fun k => ?_)
-    simp only [Hosted.degreeLeftOf, k.isLt, dite_true, Fin.revPerm_apply, Fin.rev]
-    congr 5
-    omega
+    exact sum_scheduledRbrError_le B.degree _
 
 end Batch
 

@@ -46,9 +46,13 @@ key derived locally or supplied by that pipeline
   `crates/binary-jolt-verifier/src/key.rs:401-403`) is the inner digest of the program text and
   image (`program_digest`, `crates/binary-jolt-verifier/src/program.rs:148-177`), which hashes none
   of the metadata words. The digest of an instance's public program is the outer digest, which
-  hashes that inner digest with the eight metadata words, the family entries and the continuation
-  tag (`PublicProgram::new`, `crates/binary-jolt-verifier/src/program.rs:227-241`;
-  `ConfiguredProgram.DigestMatches`, `Spec/Defs/Program.lean:143-144`). The public analogue
+  hashes that inner digest with the eight metadata words and the family entries
+  (`PublicProgram::new`, `crates/binary-jolt-verifier/src/program.rs:227-241`). The continuation
+  tag and the padding index are conditional metadata: Rust appends them only when the metadata
+  has a padding index (`crates/binary-jolt-verifier/src/key.rs:216-221`,
+  `crates/binary-jolt-verifier/src/program.rs:237-239`). The Lean digest
+  (`ConfiguredProgram.DigestMatches`, `Spec/Defs/Program.lean:135-144`) models the unpadded case,
+  which hashes neither. The public analogue
   `rv64iStage_haltingSailRun_sound_of_admit` takes `StatementMatchesInstance`, which equates the
   statement's rows and image with the instance's. For a committed program, that premise is a fact
   about the program that trusted key generation read, and the verifier cannot check it. A committed

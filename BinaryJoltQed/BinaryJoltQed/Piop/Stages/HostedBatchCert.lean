@@ -6,8 +6,8 @@ import BinaryJoltQed.Piop.Stages.HostedBatch
 This file proves that a native batch extended by a hosted group (`hostExtend`) is a certified
 stage when the native members and the group's members satisfy their member facts and at most one
 of the two blocks defers a member. Its error is the error of a batch over the merged schedule,
-`(1 + ∑_j deg_j) / |F|`, where `deg_j` is the larger of the two blocks' degrees in round `j` and
-`1` where a block is idle.
+`(1 + ∑_j deg_j) / |F|`, where `deg_j` is the larger of the two blocks' padded degrees in round
+`j`; a block contributes `1` to this maximum in a round before it starts.
 
 The member facts carry over block by block. A member's polynomial, window and point in the
 extended batch are those of its block, moved to the tail, and its idle factor over all `N` rounds

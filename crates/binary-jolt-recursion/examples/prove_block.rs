@@ -56,6 +56,7 @@ use std::{
     ffi::OsString,
     fs::{self, File},
     io::{BufWriter, Read, Result as IoResult, Write},
+    iter,
     path::{Path, PathBuf},
     thread::{self, Builder, ScopedJoinHandle},
     time::Instant,
@@ -83,10 +84,10 @@ use binary_jolt_recursion::{
 };
 use binary_jolt_recursion::{
     ethblock_memory::{expected_output_bytes, RESULT_BYTES},
-    guest::{CensusGuestBuilder, GuestImage},
+    guest::CensusGuestBuilder,
     pin_host_allocator, prove_program_with_backends, BlockChunkTiming, BlockChunkWire,
-    ChunkBackend, ChunkSource, CpuNodeProver, CutRefusal, NodeGuest, NodeProver, PipelineResult,
-    ProgramRequest, ProofEvent, ScoutRetentionOutcome, ETHEREUM_BLOCK_MEMORY,
+    ChunkBackend, ChunkSource, CpuNodeProver, CutRefusal, NodeProver, PipelineResult,
+    PrebuiltGuest, ProgramRequest, ProofEvent, ScoutRetentionOutcome, ETHEREUM_BLOCK_MEMORY,
 };
 #[cfg(any(feature = "cuda", test))]
 use binary_jolt_recursion::{ScoutRetention, DEFAULT_SCOUT_RETENTION_MAX_BYTES};
@@ -105,7 +106,7 @@ use binary_jolt_verifier::{advice::AdviceRegion, statement::TraceExponent};
 use clap::Parser;
 use cuts::{Inputs, Manifest};
 use events::Events;
-use options::{Args, Row};
+use options::{Args, BuildNodeGuestArgs, Row};
 use run_scope::policy_name;
 use serde_json::{json, Value};
 use tracing::{
@@ -140,6 +141,9 @@ fn main() -> PipelineResult<()> {
     if try_run_flat(&args, started)? {
         return Ok(());
     }
+    if try_build_node_guest(&args, started)? {
+        return Ok(());
+    }
     let args = Args::parse();
     if args.cuda {
         #[cfg(feature = "cuda")]
@@ -159,15 +163,61 @@ fn main() -> PipelineResult<()> {
     run_recursive(ChunkBackend::Cpu, args, CpuNodeProver)
 }
 
-fn build_recursive_guest(
-    guests: &CensusGuestBuilder,
+fn try_build_node_guest(args: &[OsString], started: Instant) -> PipelineResult<bool> {
+    if args.first().is_none_or(|arg| arg != "build-node-guest") {
+        return Ok(false);
+    }
+    let cli = BuildNodeGuestArgs::parse_from(
+        iter::once(OsString::from("prove_block build-node-guest"))
+            .chain(args.iter().skip(1).cloned()),
+    );
+    let temp_target;
+    let target = if let Some(path) = cli.target {
+        path
+    } else if let Some(dir) = env::var_os("CARGO_TARGET_DIR") {
+        PathBuf::from(dir).join("rv64im-node-guest")
+    } else {
+        temp_target = tempfile::tempdir()?;
+        temp_target.path().to_path_buf()
+    };
+    let llvm_objdump = if let Some(path) = cli.llvm_objdump {
+        path
+    } else {
+        CensusGuestBuilder::default_llvm_objdump()?
+    };
+    let builder = CensusGuestBuilder {
+        target,
+        build_runner: cli.build_runner,
+        llvm_objdump,
+    };
+    let manifest = builder.write_dir(&cli.output, cli.chunk_cap)?;
+    println!(
+        "{}",
+        json!({
+            "kind": "node_guest",
+            "output": cli.output,
+            "format_epoch": manifest.format_epoch,
+            "chunk_cap": manifest.chunk_cap,
+            "node_descriptor_digest": manifest.node_descriptor_digest,
+            "node_key_digest": manifest.node_key_digest,
+            "elf_sha256": manifest.elf_sha256,
+            "traps_sha256": manifest.traps_sha256,
+            "key_sha256": manifest.key_sha256,
+            "build_record_sha256": manifest.build_record_sha256,
+            "elapsed_seconds": started.elapsed().as_secs_f64(),
+        })
+    );
+    Ok(true)
+}
+
+fn load_recursive_guest(
+    directory: &Path,
     cap: u32,
     args: &Args,
     events: &Events,
     run: &mut Value,
-) -> PipelineResult<GuestImage> {
-    // Leave process slots for the build runner and trap inventory.
-    let image = guests.build_capped(cap)?;
+) -> PipelineResult<PrebuiltGuest> {
+    let guest = PrebuiltGuest::load_dir(directory, cap)?;
     #[cfg(feature = "cuda")]
     if args.cuda {
         pool::configure_cuda_pool()?;
@@ -176,7 +226,7 @@ fn build_recursive_guest(
         run["threads"] = json!(rayon::current_num_threads());
         events.write(run)?;
     }
-    Ok(image)
+    Ok(guest)
 }
 
 fn run_recursive(
@@ -184,10 +234,10 @@ fn run_recursive(
     args: Args,
     prover: impl NodeProver,
 ) -> PipelineResult<()> {
-    let (files, [target, build_runner, llvm_objdump, output]) = args
+    let (files, [output]) = args
         .paths
-        .split_last_chunk::<4>()
-        .ok_or("missing target, build runner, llvm-objdump or output directory")?;
+        .split_last_chunk::<1>()
+        .ok_or("missing output directory")?;
     fs::create_dir_all(output)?;
     let events = Events::new(args.events.as_ref().map(File::create).transpose()?);
     let scope = args.scope()?;
@@ -247,11 +297,6 @@ fn run_recursive(
             return Err("replay output must be separate from the control export".into());
         }
     }
-    let guests = CensusGuestBuilder {
-        target: target.clone(),
-        build_runner: build_runner.clone(),
-        llvm_objdump: llvm_objdump.clone(),
-    };
     let chunk_route = if args.export.is_some() {
         "export"
     } else {
@@ -278,6 +323,7 @@ fn run_recursive(
     });
     let profiler = SpanProfiler::install()?;
     let started = Instant::now();
+    let guest = load_recursive_guest(&args.node_guest, scope.chunk_cap, &args, &events, &mut run)?;
     let mut nodes = 0usize;
     let mut observed = Vec::new();
     let result = prove_program_with_backends(
@@ -285,9 +331,7 @@ fn run_recursive(
         chunk_backend,
         &scope.base,
         &scope.node,
-        NodeGuest::Build(&mut || {
-            build_recursive_guest(&guests, scope.chunk_cap, &args, &events, &mut run)
-        }),
+        guest,
         prover,
         |event| {
             match event {
@@ -2367,20 +2411,22 @@ mod tests {
 
     // keep: (b) guest setup failure precedes the thread report on either route
     #[test]
-    fn guest_build_precedes_thread_report() -> PipelineResult<()> {
-        let target = NamedTempFile::new()?;
-        let guests = CensusGuestBuilder {
-            target: target.path().to_owned(),
-            build_runner: PathBuf::new(),
-            llvm_objdump: PathBuf::new(),
-        };
-        let cli = ["prove_block", "--events", "log", "a", "b", "c", "d"];
+    fn guest_load_precedes_thread_report() -> PipelineResult<()> {
+        let missing = NamedTempFile::new()?;
+        let cli = [
+            "prove_block",
+            "--events",
+            "log",
+            "--node-guest",
+            "guests",
+            "out",
+        ];
         let mut args = Args::try_parse_from(cli)?;
         let events = Events::new(None);
         for cuda in [false, true] {
             args.cuda = cuda;
             let mut run = json!({});
-            assert!(build_recursive_guest(&guests, 2, &args, &events, &mut run).is_err());
+            assert!(load_recursive_guest(missing.path(), 2, &args, &events, &mut run).is_err());
             assert!(run.get("threads").is_none());
         }
         Ok(())
