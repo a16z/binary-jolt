@@ -3,7 +3,6 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::{BitsRow, MemoryFamily};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
@@ -16,7 +15,6 @@ use binary_jolt_prover::stages::memory::bytecode::queued_match;
 use binary_jolt_prover::state::{PortReplayState, ProofScope};
 use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
-use binary_jolt_verifier::grinding::RoundBatch;
 use binary_jolt_verifier::hosting::Hosting;
 use binary_jolt_verifier::proof::BatchProof;
 use binary_jolt_verifier::stages::engine::Decoded;
@@ -57,7 +55,7 @@ use peers::K2PeerPlan;
 pub(in crate::backend::memory) struct RecordBytecodeLayout {
     batch: Batch,
     schedule: RecordSchedule,
-    descriptor: Option<Box<FamilyDescriptor>>,
+    descriptor: Box<FamilyDescriptor>,
     groups: Vec<Planned>,
     scratch: Option<(TableId<F128>, usize)>,
     port_interpolation: Option<(TableId<F128>, Vec<F128>)>,
@@ -105,33 +103,11 @@ fn malformed() -> BinaryJoltProverError {
 }
 
 impl RecordBytecodeLayout {
-    // Placement-only callers have no statement until proving. Check the
-    // resulting schedule against the checked hosting before any device work.
-    pub(in crate::backend::memory) fn declare(
-        shape: &mut Shape,
-        placement: &RecordPlacement,
-        log_k: usize,
-    ) -> Result<Self, ScheduleError> {
-        let record = RecordLayout::declare(shape, placement, MEMORY_BYTECODE..=MEMORY_BYTECODE)?;
-        let degrees = vec![usize::from(record.degree()); record.rounds()];
-        let hosting = Hosting::from_integer_schedule(&[(RoundBatch::Bytecode, &degrees)], &[]);
-        let group = Group::sending(Family::IntegerM, vec![degrees], record.outputs());
-        Self::build(
-            shape,
-            log_k,
-            &hosting,
-            None,
-            vec![(group, Producer::Integer(record))],
-            #[cfg(any(feature = "cuda", feature = "test-utils"))]
-            None,
-        )
-    }
-
     fn build(
         shape: &mut Shape,
         log_k: usize,
         hosting: &Hosting,
-        descriptor: Option<Box<FamilyDescriptor>>,
+        descriptor: Box<FamilyDescriptor>,
         plans: Vec<(Group, Producer)>,
         #[cfg(any(feature = "cuda", feature = "test-utils"))] k2: Option<K2PeerPlan>,
     ) -> Result<Self, ScheduleError> {
@@ -216,7 +192,7 @@ impl RecordBytecodeLayout {
     ) -> bool {
         self.has_hosted_ports()
             && checked.ports_present()
-            && self.descriptor.as_deref() == Some(checked.families())
+            && self.descriptor.as_ref() == checked.families()
             && hosted_groups(checked)
                 .is_ok_and(|groups| self.groups.iter().map(|p| &p.group).eq(&groups))
     }
@@ -227,10 +203,7 @@ impl RecordBytecodeLayout {
         members: &[Box<dyn HostedProver>],
     ) -> Result<(), BinaryJoltProverError> {
         let groups = hosted_groups(checked).map_err(device)?;
-        if self
-            .descriptor
-            .as_deref()
-            .is_some_and(|d| d != checked.families())
+        if self.descriptor.as_ref() != checked.families()
             || !self.groups.iter().map(|p| &p.group).eq(&groups)
             || self.schedule.members().count() != members.len() + 1
             || !queued_match(&groups, members.iter().map(|m| m.bytecode_member()))
@@ -624,7 +597,7 @@ impl Shape {
                     shape,
                     log_k,
                     &hosting,
-                    Some(Box::new(descriptor.clone())),
+                    Box::new(descriptor.clone()),
                     plans,
                     #[cfg(any(feature = "cuda", feature = "test-utils"))]
                     None,
@@ -716,7 +689,7 @@ impl Shape {
                     shape,
                     log_k,
                     &hosting,
-                    Some(Box::new(descriptor.clone())),
+                    Box::new(descriptor.clone()),
                     plans,
                     #[cfg(any(feature = "cuda", feature = "test-utils"))]
                     None,
@@ -851,7 +824,7 @@ impl Shape {
                     shape,
                     log_k,
                     hosting,
-                    Some(Box::new(descriptor.clone())),
+                    Box::new(descriptor.clone()),
                     plans,
                     #[cfg(any(feature = "cuda", feature = "test-utils"))]
                     k2,

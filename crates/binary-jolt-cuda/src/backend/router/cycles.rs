@@ -1,5 +1,3 @@
-#[cfg(all(test, not(feature = "cuda")))]
-mod audit;
 mod prove;
 mod terminals;
 #[cfg(test)]
@@ -23,7 +21,7 @@ use binary_jolt_kernels::source::{layout::TraceLayout, trace::TraceShape, Source
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::routers::router_shapes;
 use binary_jolt_prover::plane::DigitWord;
-use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
+use binary_jolt_prover::prover::CpuKernels;
 use binary_jolt_prover::recorder::{ClaimRecorder, Step};
 use binary_jolt_prover::stages::hosted::device::{
     AttachedLinkSpec, CycleLinkSpec, CycleTermsSpec, DeviceMemberTerminal, HostedDeviceSpec,

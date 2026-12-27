@@ -646,7 +646,7 @@ impl JointBatch {
     pub(in crate::backend) fn prove(
         &self,
         ctx: &ProofContext,
-        (native, used_resident): (&FoldedOuter<'_, FoldedOuterRows<'_>>, bool),
+        native: &FoldedOuter<'_, FoldedOuterRows<'_>>,
         mut writer: Option<SparseWriter<'_>>,
         queued: Vec<Box<dyn HostedProver>>,
         batch: &SpartanLaneBatchSumchecks<F128>,
@@ -846,7 +846,6 @@ impl JointBatch {
                 },
             ),
             outcomes,
-            used_resident,
         })
     }
 }

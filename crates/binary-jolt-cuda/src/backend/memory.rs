@@ -15,7 +15,7 @@ pub(crate) use image::ImageLayout;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use binary_jolt_arith::{integer::placement::RecordPlacement, Layout, MemoryFamily};
+use binary_jolt_arith::{Layout, MemoryFamily};
 use binary_jolt_isa::PortCall;
 use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
@@ -76,55 +76,6 @@ pub(crate) struct MemoryLayouts {
 }
 
 impl MemoryLayouts {
-    #[cfg(all(test, not(feature = "cuda")))]
-    pub(super) fn check_record_batch<S: BitsCommitmentScheme, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        upstream: &MemoryBytecodeInputs<'_>,
-        before_host: &BinaryJoltTranscript,
-        session: &CudaSession<'_>,
-        resident: &CudaSession<'_>,
-    ) -> Result<(), BinaryJoltProverError> {
-        use crate::device::schedule::bytecode::projection::Sources;
-        let rows = upstream.witness.bytecode().rows().len();
-        use binary_jolt_prover::state::{Host, RestoreHosted, TakeHosted};
-        assert!(self
-            .bytecode
-            .as_ref()
-            .is_some_and(|layout| layout.holds_geometry(checked.log_T(), rows)));
-        assert!(self.covers_hosted_ports(checked));
-        let members = kernels
-            .apply_state(TakeHosted(Host::Bytecode))
-            .map_err(super::device)?;
-        let malformed = || super::device(composite::shape_error());
-        let layout = self.record_bytecode.as_ref().ok_or_else(malformed)?;
-        layout.validate(checked, &members)?;
-        let trace = session
-            .expanded
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let sources = Sources {
-            context: session.context(),
-            proof: kernels.session().proof_scope(),
-            trace: trace.as_ref().ok_or_else(malformed)?,
-            committed: None,
-            upstream,
-            before_host,
-            port_replay: kernels.session().port_replay(),
-            port_interpolation: None,
-            port_fault: None,
-            port_prefix: None,
-        };
-        let members = layout.check_occupied(checked, kernels, sources, members, resident)?;
-        kernels
-            .apply_state(&mut RestoreHosted {
-                batch: Host::Bytecode,
-                members,
-            })
-            .map_err(super::device)
-    }
-
     #[cfg(test)]
     pub(crate) fn has_pair_reads(&self) -> bool {
         self.read.as_ref().is_some_and(ReadLayout::has_pair_reads)
@@ -151,12 +102,6 @@ impl MemoryLayouts {
 
     pub(crate) fn declared_bytecode(&self) -> bool {
         self.bytecode.is_some()
-    }
-
-    pub(crate) fn declared_hosted_ports(&self) -> bool {
-        self.record_bytecode
-            .as_ref()
-            .is_some_and(RecordBytecodeLayout::has_hosted_ports)
     }
 
     pub(crate) fn covers_compact_port_read<S: BitsCommitmentScheme>(
@@ -240,23 +185,6 @@ impl Shape {
                 let stage = MEMORY_BYTECODE;
                 BytecodeLayout::declare_resident(shape, log_k, stage..=stage)
             },
-        )
-    }
-
-    pub(crate) fn declare_record_bytecode(
-        &mut self,
-        placement: &RecordPlacement,
-    ) -> Result<(), ScheduleError> {
-        let log_k = self
-            .memory_layouts()
-            .bytecode
-            .as_ref()
-            .map(BytecodeLayout::log_k)
-            .ok_or_else(composite::shape_error)?;
-        self.declare_memory(
-            "memory.bytecode:RecordCheck",
-            |slots| &mut slots.record_bytecode,
-            |shape| RecordBytecodeLayout::declare(shape, placement, log_k),
         )
     }
 
@@ -510,8 +438,6 @@ const BYTECODE: usize = 3;
 pub(crate) struct MemoryState {
     /// Runs on the device, in [`MemoryWork`] order.
     device: [AtomicUsize; 4],
-    /// Runs of the CPU batch, in [`MemoryWork`] order.
-    host: [AtomicUsize; 4],
     telemetry: Mutex<[DeviceTelemetry; 4]>,
     staged: Mutex<Option<Arc<StagedImage>>>,
 }
@@ -551,9 +477,10 @@ impl CudaSession<'_> {
         counts(&self.memory.device)
     }
 
-    /// How many times each memory batch ran its CPU stage.
+    /// How many times each memory batch ran its CPU stage. Always zero on the
+    /// strict device route.
     pub fn memory_fallbacks(&self) -> MemoryWork {
-        counts(&self.memory.host)
+        MemoryWork::default()
     }
 
     /// The telemetry each memory batch's override added so far.
@@ -573,11 +500,11 @@ impl CudaSession<'_> {
     }
 
     /// Runs `body`, adds its telemetry delta to memory batch `index`, and
-    /// counts a device run when it returns `(_, true)`, else a CPU run.
+    /// counts a device run when it succeeds.
     fn measure_memory<R>(
         &self,
         index: usize,
-        body: impl FnOnce() -> Result<(R, bool), BinaryJoltProverError>,
+        body: impl FnOnce() -> Result<R, BinaryJoltProverError>,
     ) -> Result<R, BinaryJoltProverError> {
         let stage = [Stage::Read, Stage::Image, Stage::Value, Stage::Bytecode][index];
         let before = DeviceTelemetry::local();
@@ -591,13 +518,8 @@ impl CudaSession<'_> {
                 .unwrap_or_else(PoisonError::into_inner);
             telemetry[index] = telemetry[index].plus(delta);
         }
-        let (value, device) = result?;
-        let counters = if device {
-            &self.memory.device
-        } else {
-            &self.memory.host
-        };
-        let _ = counters[index].fetch_add(1, Ordering::Relaxed);
+        let value = result?;
+        let _ = self.memory.device[index].fetch_add(1, Ordering::Relaxed);
         Ok(value)
     }
 
@@ -661,17 +583,15 @@ impl CudaSession<'_> {
         });
         let proved = self.measure_memory(IMAGE, || {
             self.bind_scope(kernels.session().proof_scope())?;
+            let _ = (witness, sends);
             prove_image(
                 layout,
                 staged.as_deref(),
                 checked,
-                kernels,
-                witness,
                 channels,
                 slots,
                 read,
-                sends,
-                || self.allow_host("memory.image"),
+                || self.fail_device_stage("memory.image"),
                 |layout, staged, offset| OnDevice::open(&self.context, layout, staged, offset),
             )
         });

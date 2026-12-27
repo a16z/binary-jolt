@@ -32,20 +32,10 @@ The CUDA prover does not yet cover every configuration. It proves the production
 and several smaller ones, and it refuses an unsupported configuration before doing any device
 work. The refusal names the missing capability.
 
-## Tests and examples
+## Tests
 
 The `conformance` and `bench` test targets need the `cuda` feature and a GPU:
 
 ```sh
 cargo nextest run --locked -p binary-jolt-cuda --features cuda,test-utils
 ```
-
-The `gpu_stage_audit` example plans the device memory for large proofs and times paired CPU and
-GPU proofs stage by stage. Its `--budget-only` mode needs no GPU:
-
-```sh
-cargo run --locked --release -p binary-jolt-cuda --example gpu_stage_audit \
-  --features test-utils -- --budget-only
-```
-
-The header of `examples/gpu_stage_audit/main.rs` lists its other modes.

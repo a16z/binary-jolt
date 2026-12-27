@@ -8,7 +8,7 @@ use super::projection::{
 };
 use super::*;
 use crate::device::fits;
-use crate::stage_audit_fixture::prepare_elf;
+use crate::test_fixture::prepare_elf;
 use binary_jolt_arith::{Addon, Bytecode};
 use binary_jolt_kernels::source::CycleSource;
 use binary_jolt_prover::backend::BinaryJoltBackend;
