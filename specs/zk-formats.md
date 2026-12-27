@@ -388,10 +388,13 @@ each denote a single hex byte.
    starts with `C(trace)` and follows the event schedule below.
    The first stage starts at the byte after the last answer of `C(trace)`, with no
    alignment gap. The prover plans the stages by replaying the front over a
-   `C(trace)` with zero root and answers. Until the openings land, only the
-   experimental admission reaches the body: its reader reads through the residual
-   and stops with `Unscheduled` before the first opening, the prover opens no
-   private level, and the release refusal before the body stands.
+   `C(trace)` with zero root and answers. Only the experimental admission
+   reaches the body: its reader reads through the residual and the opening and
+   requires the proof to end where the opening ends, and the release refusal
+   before the body stands. The opening section of a Single is `U_0 || … || U_127
+   || A` as raw fields, then the ordered private opening of the trace, and its
+   bound adds these 129 fields to the private opening's bound, which completes
+   the bound of the body.
 
 **Commitment framing.** `byte` is one checked unsigned octet. Each digest and
 root is 32 raw bytes. A nonce other than a grinding nonce is 16 raw bytes.
@@ -484,8 +487,7 @@ pair, route, parameter, resource and full-capacity checks. A mock opening can ex
 tests but cannot yield a verified execution. A ZK row reaches the experimental route
 once the shape fields of its schedule records are complete and checked. Until the
 resource fields are complete too, the release entry refuses before the proof body,
-and the experimental entry reads the body through the residual and stops before
-the openings
+and the experimental entry reads and verifies the whole body
 ([S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)).
 
 **Private halt.** Run M5-9 only under `DescriptorPolicy::experimental()`. Its
@@ -1001,6 +1003,9 @@ a nonce. Derived weights and powers consume no windows.
 | Root, overflow or answers | Applicable commitment table | Same table | - |
 | Sample points or matrix | - | - | F per point or matrix entry, including each rejected matrix |
 | Terminal overflow | Raw fields | Same raw fields | - |
+
+The public targets follow `Tag(opening)` as one message of raw fields in list
+order, which absorbs the same bytes as one absorb per target.
 
 For a rejected candidate consume the entire prescribed window group without
 another grind or intervening absorb. Abort at S3's limit. This covers sample

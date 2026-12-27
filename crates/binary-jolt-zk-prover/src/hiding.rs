@@ -15,6 +15,7 @@ use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::Opening;
 use std::borrow::Cow;
 use std::error::Error;
+use std::sync::{Arc, OnceLock};
 
 /// Why the stage rows of a proof's bytes could not be recorded.
 pub type RecordError = Box<dyn Error + Send + Sync>;
@@ -33,7 +34,7 @@ pub struct Hiding<'p, R> {
     padding: Padding<'p>,
     private: (&'p [F128], &'p [F128]),
     record: R,
-    opening: Option<Opening>,
+    opening: Arc<OnceLock<Opening>>,
 }
 
 impl<'p, R: FnMut(&[u8]) -> Result<Recorded, RecordError>> Hiding<'p, R> {
@@ -45,15 +46,20 @@ impl<'p, R: FnMut(&[u8]) -> Result<Recorded, RecordError>> Hiding<'p, R> {
             padding: Padding::new(plan, pads),
             private: (pads, cells),
             record,
-            opening: None,
+            opening: Arc::default(),
         }
+    }
+
+    /// The slot that holds the residual's claims once the residual ran.
+    pub fn claims(&self) -> Arc<OnceLock<Opening>> {
+        Arc::clone(&self.opening)
     }
 
     /// The claims on the pads and residual cells that the opening must prove,
     /// once every stage send followed the plan and the residual ran.
     pub fn finish(self) -> Result<Opening, HidingError> {
         self.padding.finish()?;
-        self.opening.ok_or(HidingError::Unconcluded)
+        self.opening.get().cloned().ok_or(HidingError::Unconcluded)
     }
 
     fn residual<T: PreparedTranscript>(
@@ -68,7 +74,9 @@ impl<'p, R: FnMut(&[u8]) -> Result<Recorded, RecordError>> Hiding<'p, R> {
         let grinds = Grinds::of(recorded.shape())?;
         let (proof, opening) = prove(&recorded, pads, cells, &grinds, transcript, sends)?;
         wire.send("binary-residual", &proof.to_bytes(&recorded, &grinds)?);
-        self.opening = Some(opening);
+        self.opening
+            .set(opening)
+            .map_err(|_| "the residual ran twice")?;
         Ok(())
     }
 }

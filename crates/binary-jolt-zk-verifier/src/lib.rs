@@ -1,7 +1,7 @@
 //! The Binary Jolt zero-knowledge verifier. It replays the stage verifier on
-//! values hidden by one-time pads and checks the proof that the recorded checks
-//! hold. It stops before the openings of the hiding commitment, which no reader
-//! checks yet. It depends on no prover crate, so it builds wherever
+//! values hidden by one-time pads, checks the proof that the recorded checks
+//! hold, and opens the hiding commitment of the trace on the claims that remain.
+//! It depends on no prover crate, so it builds wherever
 //! `binary-jolt-verifier` builds, including the zkVM guest.
 
 #![forbid(unsafe_code)]
@@ -25,6 +25,7 @@
 )]
 
 mod entry;
+pub mod opening;
 pub mod residual;
 pub mod rows;
 mod scheme;

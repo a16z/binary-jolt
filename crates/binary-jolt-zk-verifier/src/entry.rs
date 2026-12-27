@@ -1,14 +1,14 @@
 //! The checked entry of a zero-knowledge execution proof. It reads the kind-8
 //! header in wire order, checks each field against the trusted row and
 //! schedule as it reads it, derives the session identifiers, then reads the
-//! body through the residual and stops before the openings, which no reader
-//! checks yet.
+//! body: the stages, the residual and the opening of the private trace.
 
 #![expect(
     non_snake_case,
     reason = "protocol dimensions retain their mathematical names"
 )]
 
+use crate::opening::{self, Coordinates, OpeningError, TraceRead, PACKING_FIELDS};
 use crate::residual::{self, Grinds, ResidualError, ResidualProof};
 use crate::rows::{Counting, Plan, Recorded, Recording};
 use crate::scheme::{bind_trace, ZkBits};
@@ -41,11 +41,17 @@ use binary_jolt_verifier::{
         ShapeReplayTranscript,
     },
     verifier::{replay_bound_stages_in, TraceCommitment},
-    whir::params::Schedule,
+    whir::{
+        error::WhirError,
+        params::Schedule,
+        verify::{PrivateClaim, PrivateTrace},
+    },
 };
-use binary_jolt_zk_common::{domain, Profile, Role, CATALOGUE, F128, ZK_BACKEND};
+use binary_jolt_zk_common::{
+    domain, residual::eq_table, Profile, Role, CATALOGUE, F128, ZK_BACKEND,
+};
 use instance::Inputs;
-use std::convert::Infallible;
+use std::cell::OnceCell;
 use thiserror::Error;
 
 mod instance;
@@ -79,10 +85,8 @@ pub enum EntryError {
     Verifier(#[from] BinaryJoltVerifierError),
     #[error(transparent)]
     Residual(#[from] ResidualError),
-    /// The verifier stops before the openings, which no reader checks yet,
-    /// and on an advised row no schedule frames the advice commitment.
-    #[error("the zero-knowledge verifier stops before the openings or an unscheduled frame")]
-    Unscheduled,
+    #[error(transparent)]
+    Opening(#[from] OpeningError),
 }
 
 impl From<DomainError> for EntryError {
@@ -344,7 +348,7 @@ fn read_frame(bytes: &[u8], total: usize, frame: Option<Frame>) -> Result<Framed
     if *marker != COMMITMENT_MARKER {
         return Err(BinaryJoltVerifierError::from(ProofDecodeError::Scheme).into());
     }
-    let frame = frame.ok_or(EntryError::Unscheduled)?;
+    let frame = frame.ok_or(DomainError::Context("advice frame"))?;
     if *set != frame.component_set {
         return Err(DomainError::Context("parameter set").into());
     }
@@ -392,13 +396,12 @@ fn execution(header: &Header<'_>, context: &Context<'_>) -> Result<Session, Entr
 
 /// Checks `context` against `preprocessing`, the one it came from, [`inspect`]s
 /// the header, checks the length against the front's ceiling before it plans
-/// the front, records the stages and verifies the binary residual against
-/// their rows, then refuses: no reader checks the openings yet.
+/// the front, then verifies the body (see [`Front::record`]).
 pub fn verify(
     bytes: &[u8],
     context: &Context<'_>,
     preprocessing: &VerifierPreprocessing<ZkBits>,
-) -> Result<Infallible, EntryError> {
+) -> Result<(), EntryError> {
     if preprocessing.program().binding_digest() != context.program {
         return Err(DomainError::Context("program").into());
     }
@@ -410,14 +413,7 @@ pub fn verify(
     let front = Front::new(preprocessing, context.statement, shape, reservations)?;
     check_length(bytes.len(), front.ceiling(header.body_offset)?)?;
     let plan = front.plan()?;
-    let (recorded, mut transcript, at) = front.record_header(&plan, bytes, context, header)?;
-    let grinds = Grinds::of(recorded.shape())?;
-    let rest = bytes.get(at..).unwrap_or_default();
-    let len = ResidualProof::len(recorded.shape(), &grinds);
-    let segment = rest.get(..len).unwrap_or(rest);
-    let proof = ResidualProof::read(segment, at, &recorded, &grinds)?;
-    let _opening = residual::verify(&recorded, &proof, &grinds, &mut transcript)?;
-    Err(EntryError::Unscheduled)
+    front.finish(&plan, bytes, context, header)
 }
 
 /// The admitted front of a kind-8 bare Single at one shape: its program, row,
@@ -459,8 +455,9 @@ impl<'s> Front<'s> {
     }
 
     /// A ceiling on the length of a proof whose body starts at `body`, before
-    /// the plan is counted: the stages' allowance, and the residual of any
-    /// shape that fits the scheduled carry.
+    /// the plan is counted: the stages' allowance, the residual of any shape
+    /// that fits the scheduled carry, and the opening section, the last part
+    /// of the body.
     pub fn ceiling(&self, body: usize) -> Result<u64, EntryError> {
         let lanes = self.schedule.private_level(0).ok().flatten();
         let residual = lanes.and_then(|lanes| ResidualProof::ceiling(lanes.carry()));
@@ -488,25 +485,100 @@ impl<'s> Front<'s> {
     }
 
     /// The rows that the stages of `bytes` record against `plan`, this front's
-    /// plan, the transcript through the last draw before the openings and the
-    /// residual's offset, for a proof within [`Self::ceiling`] whose header and
-    /// `context` declare this front's program, row, statement and shape.
+    /// plan, for a proof within [`Self::ceiling`] whose header and `context`
+    /// declare this front's program, row, statement and shape.
+    pub fn rows(
+        &self,
+        plan: &Plan,
+        bytes: &[u8],
+        context: &Context<'_>,
+    ) -> Result<Recorded, EntryError> {
+        let header = inspect(bytes, context)?;
+        Ok(self.record_header(plan, bytes, context, header)?.0)
+    }
+
+    /// Verifies `bytes` against `plan`, this front's plan, after [`inspect`]:
+    /// records the stages, verifies the binary residual against their rows,
+    /// then reads the opening section, runs the finalizer and the packing
+    /// reduction and opens the private trace from the packing claim. The
+    /// proof ends where the opening ends.
     pub fn record(
         &self,
         plan: &Plan,
         bytes: &[u8],
         context: &Context<'_>,
-    ) -> Result<(Recorded, BinaryJoltVerifierTranscript<'static>, usize), EntryError> {
-        self.record_header(plan, bytes, context, inspect(bytes, context)?)
+    ) -> Result<(), EntryError> {
+        self.finish(plan, bytes, context, inspect(bytes, context)?)
     }
 
+    fn finish(
+        &self,
+        plan: &Plan,
+        bytes: &[u8],
+        context: &Context<'_>,
+        header: Header<'_>,
+    ) -> Result<(), EntryError> {
+        let (recorded, at, read) = self.record_header(plan, bytes, context, header)?;
+        let Read {
+            mut transcript,
+            trace,
+            points: [row_point, column_point],
+            ..
+        } = read;
+        let grinds = Grinds::of(recorded.shape())?;
+        let rest = bytes.get(at..).unwrap_or_default();
+        let len = ResidualProof::len(recorded.shape(), &grinds);
+        let segment = rest.get(..len).unwrap_or(rest);
+        let proof = ResidualProof::read(segment, at, &recorded, &grinds)?;
+        let claims = residual::verify(&recorded, &proof, &grinds, &mut transcript)?;
+        let private = recorded.relation().layout.num_pads + recorded.cells().count();
+        let shape = (
+            self.checked.trace_exponent().get().into(),
+            context.metadata.geometry.log_K_bytecode(),
+        );
+        let coordinates = Coordinates::new(&self.schedule, shape, row_point.len(), private)?;
+        let reads = [TraceRead {
+            row_point: &row_point,
+            column_point: &column_point,
+        }];
+        let joint = opening::submit(&claims, &reads, coordinates, &mut transcript)?;
+        let (start, main) = (at + len, coordinates.main());
+        let opening = rest.get(len..).unwrap_or_default();
+        with_stream(opening, start, |mut stream| -> Result<(), EntryError> {
+            let u = stream.values()?;
+            let [a] = stream.values()?;
+            let packing = joint.pack(u, |_| a, &mut transcript)?;
+            let weights = OnceCell::new();
+            let claim = |eta| {
+                let (sigma, w) = packing.claim(eta);
+                let w = weights.get_or_init(|| w);
+                PrivateClaim {
+                    sigma,
+                    carried: w.get(main..).unwrap_or_default(),
+                    main: move |q: &[F128]| {
+                        let eq = eq_table(q);
+                        if eq.len() != main {
+                            return Err(WhirError::ClosingIdentityMismatch);
+                        }
+                        Ok(eq.iter().zip(w).map(|(e, w)| *e * *w).sum())
+                    },
+                }
+            };
+            let opened = trace.open(&mut stream, claim, &mut transcript);
+            opened.map_err(|error| BinaryJoltVerifierError::Opening(Box::new(error)))?;
+            Ok(stream.finish()?)
+        })
+    }
+
+    /// The rows that the stages record against `plan`, the residual's offset
+    /// and the read stages.
     fn record_header(
         &self,
         plan: &Plan,
         bytes: &[u8],
         context: &Context<'_>,
         header: Header<'_>,
-    ) -> Result<(Recorded, BinaryJoltVerifierTranscript<'static>, usize), EntryError> {
+    ) -> Result<(Recorded, usize, Read<BinaryJoltVerifierTranscript<'static>>), EntryError> {
         let checked = &self.checked;
         if self.row.digest() != context.row.digest() || self.program != context.program {
             return Err(DomainError::Context("registration").into());
@@ -536,15 +608,16 @@ impl<'s> Front<'s> {
         let mut rows = Recording::new(plan).map_err(ResidualError::from)?;
         let read = self.read(header.nonce, trace, stages, transcript, &mut rows)?;
         let residual = ResidualProof::len(plan.shape(), &Grinds::of(plan.shape())?);
-        let total = self.total(header.body_offset, read.1, residual)?;
+        let total = self.total(header.body_offset, read.end, residual)?;
         check_length(bytes.len(), total)?;
         let recorded = rows.finish().map_err(ResidualError::from)?;
-        Ok((recorded, read.0, at + read.1))
+        Ok((recorded, at + read.end, read))
     }
 
     /// The bytes of a proof whose body starts at `body`, given those of its
     /// stages and its residual: the aligned header, the frame of `C(trace)`,
-    /// the stages, the residual and the private trace opening.
+    /// the stages, the residual, the packing fields `U || A` and the private
+    /// trace opening.
     fn total(&self, body: usize, stages: usize, residual: usize) -> Result<u64, EntryError> {
         let trace = BackendWireBound::private(&self.schedule).map_err(|_| length())?;
         let parts = [
@@ -553,6 +626,7 @@ impl<'s> Front<'s> {
             Some(trace.framed_commitment_bytes),
             u64::try_from(stages).ok(),
             u64::try_from(residual).ok(),
+            u64::try_from(PACKING_FIELDS * FIELD_BYTES).ok(),
             Some(trace.framed_opening_bytes),
         ];
         let sum = parts.into_iter().try_fold(0u64, |s, p| s.checked_add(p?));
@@ -560,8 +634,8 @@ impl<'s> Front<'s> {
     }
 
     /// Binds the private trace commitment, then reads the stages that start
-    /// at `at` over `domain`, through the last draw before the openings, and
-    /// returns the bytes of the stages.
+    /// at `at` over `domain`, through the last draw before the openings, with
+    /// `end` the bytes of the stages.
     fn read<T: SessionTranscript, D: StageDomain>(
         &self,
         nonce: &[u8; NONCE_BYTES],
@@ -569,18 +643,33 @@ impl<'s> Front<'s> {
         (stages, at): (&[u8], usize),
         mut transcript: T,
         domain: &mut D,
-    ) -> Result<(T, usize), EntryError> {
+    ) -> Result<Read<T>, EntryError> {
         let (row, schedule) = (self.row, self.schedule.clone());
         let state = bind_trace(row, schedule, nonce, commitment, &mut transcript)
             .map_err(|error| BinaryJoltVerifierError::CommitPhase(Box::new(error)))?;
         let trace = TraceCommitment::new(transcript, state);
         let checked = &self.checked;
-        let (transcript, stream) = with_stream(stages, at, |stream| {
-            replay_bound_stages_in(checked, trace, stream, domain)
-                .map(|(transcript, stream)| (transcript, stream.position()))
+        let read = with_stream(stages, at, |stream| {
+            let replayed = replay_bound_stages_in(checked, trace, stream, domain);
+            replayed.map(|r| Read {
+                end: r.stream.position() - at,
+                transcript: r.transcript,
+                trace: r.trace,
+                points: [r.row_point, r.column_point],
+            })
         })?;
-        Ok((transcript, stream - at))
+        Ok(read)
     }
+}
+
+/// The stages read by [`Front::read`]: the transcript after them, their
+/// bytes, the trace commitment's state and the trace claim's row and column
+/// points.
+struct Read<T> {
+    transcript: T,
+    end: usize,
+    trace: PrivateTrace,
+    points: [Vec<F128>; 2],
 }
 
 fn length() -> BinaryJoltVerifierError {

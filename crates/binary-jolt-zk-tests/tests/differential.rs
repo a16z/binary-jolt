@@ -62,6 +62,7 @@ use binary_jolt_zk_common::rows::Event;
 use binary_jolt_zk_common::{ClearSends, EventId, Role, Sends, F128};
 use binary_jolt_zk_prover::residual::{cells, intermediates};
 use binary_jolt_zk_prover::{pads, Hiding, RecordError, Seed, Streams, ZkDriver, BRIDGE_CELLS};
+use binary_jolt_zk_verifier::opening::{OpeningError, PACKING_FIELDS};
 use binary_jolt_zk_verifier::residual::{self, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
@@ -430,17 +431,19 @@ fn under_suite(
         .unwrap()
 }
 
-// keep: (e) a kind-8 public RV64I front under each hash suite, proved with
-// the ZK driver and read back through `verify`, lays out the clear proof's
-// stage items, with the endpoint and lookup items that only it sends in their
-// places, between its private trace commitment and its residual, and reaches
-// the openings. The verifier refuses a flipped root byte, a cut inside the
-// second answer at that answer, a cut final residual byte at its piece, and a
-// proof above the front's ceiling by its length, before `verify` plans the
-// front and before the planned front reads the frame. The planned front reads
-// the stages to the residual and refuses a header of another trace exponent.
+// keep: (e) a kind-8 public RV64I proof under each hash suite, proved with
+// the ZK driver, lays out the clear proof's stage items, with the endpoint and
+// lookup items that only it sends in their places, between its private trace
+// commitment and its residual, and verifies through `verify` and the planned
+// front. The verifier refuses a flipped root byte, a cut inside the second
+// answer at that answer, a cut final residual byte at its piece, a cut inside
+// the opening at its packing messages, a packing message of nonzero trace, a
+// flipped byte of the private opening, and a proof above the front's ceiling
+// by its length, before `verify` plans the front and before the planned front
+// reads the frame. The planned front refuses a header of another trace
+// exponent.
 #[test]
-fn kind_8_front_reads_back_to_the_openings() {
+fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     let backend = BinaryJoltBackend::optimized();
     let words = vec![asm::addi(5, 0, 1), asm::jolt_success()];
     let (statement, clear, witness, _) = program_words_fixture_with_facts(
@@ -481,6 +484,8 @@ fn kind_8_front_reads_back_to_the_openings() {
             .iter()
             .find(|item| item.label == "binary-residual");
         let residual = residual.unwrap().range.start;
+        let opening = hidden_items.iter().find(|item| item.label == "opening");
+        let opening = opening.unwrap().range.start;
         let mut stages = layout(hidden_items, "proof.front", residual);
         let hidden_only = ["endpoint", "memory.lookup"];
         let only = stages.iter().enumerate();
@@ -497,19 +502,32 @@ fn kind_8_front_reads_back_to_the_openings() {
             error => panic!("{error:?}"),
         };
         let wire = |bytes: &[u8]| unwire(refusal(bytes));
-        assert!(matches!(refusal(&hidden), EntryError::Unscheduled));
+        verify(&hidden, &context, verifier).unwrap();
         let header = binary_jolt_zk_verifier::inspect(&hidden, &context).unwrap();
         let body = header.body_offset;
-        let mut flipped = hidden.clone();
-        flipped[body + 2] ^= 1;
-        assert!(!matches!(refusal(&flipped), EntryError::Unscheduled));
+        let flipped = |at: usize, bit: usize| {
+            let mut flipped = hidden.clone();
+            flipped[at] ^= 1 << bit;
+            refusal(&flipped)
+        };
+        let _ = flipped(body + 2, 0);
+        let traced = (0..128).find(|&b| trace(F128::from_raw(1 << b)) == F128::from_raw(1));
+        let traced = traced.unwrap();
+        let untraced = flipped(opening + 16 + traced / 8, traced % 8);
+        assert!(matches!(
+            untraced,
+            EntryError::Opening(OpeningError::Trace(1))
+        ));
+        let _ = flipped(opening + PACKING_FIELDS * 16 + 40, 0);
         let second = body + 2 + 32 + 16;
         assert_eq!(
             wire(&hidden[..=second]),
             (second, ProofDecodeError::Truncated)
         );
-        let cut = wire(&hidden[..hidden.len() - 1]);
-        assert_eq!(cut, (hidden.len() - 48, ProofDecodeError::Truncated));
+        let cut = wire(&hidden[..opening - 1]);
+        assert_eq!(cut, (opening - 48, ProofDecodeError::Truncated));
+        let cut = wire(&hidden[..opening + 5]);
+        assert_eq!(cut, (opening, ProofDecodeError::Truncated));
         let mut long = hidden[..body].to_vec();
         long.resize(16 << 20, 0);
         assert_eq!(wire(&long), (0, ProofDecodeError::Length));
@@ -520,13 +538,19 @@ fn kind_8_front_reads_back_to_the_openings() {
         let plan = front.plan().unwrap();
         let recorded = front.record(&plan, &long, &context).map(drop).unwrap_err();
         assert_eq!(unwire(recorded), (0, ProofDecodeError::Length));
-        assert_eq!(front.record(&plan, &hidden, &context).unwrap().2, residual);
+        front.record(&plan, &hidden, &context).unwrap();
         let mut wider = hidden.clone();
         wider[41] = 2;
         let shape = EntryError::from(DomainError::Context("shape"));
         let refused = front.record(&plan, &wider, &context).map(drop).unwrap_err();
         assert_eq!(format!("{refused:?}"), format!("{shape:?}"));
     }
+}
+
+/// The absolute trace `x + x² + … + x^(2^127)`.
+fn trace(x: F128) -> F128 {
+    let squares = std::iter::successors(Some(x), |y| Some(*y * *y));
+    squares.take(128).fold(F128::from_raw(0), |s, y| s + y)
 }
 
 /// The index, label and length of each stage item that only a kind-8 front
