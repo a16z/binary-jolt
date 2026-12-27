@@ -147,21 +147,6 @@ private theorem replayObligations
       simp only [pcAt, lt, ↓reduceDIte]
       exact Option.isSome_iff_exists.mpr ⟨_, hf⟩
 
-/-- **The base register word of each cycle is the extracted register.** The `rs2` word of the
-lane witness of cycle `j` is the register of the extracted state of cycle `j` that the fetched row
-names in its `rs2` field; a load or store reads its base register there. This is the `rs2`
-obligation of the replay. -/
-theorem laneBase_rs2Value_eq
-    (inst : ValidInstance cfg logT widths pub w.lowestAddress prog)
-    (ordinary : cfg.ap = false) (hot : Machine.Run.Hot widths B)
-    (last : ∃ f, pub.finalRow = some f ∧ pub.valid f = true)
-    (lanes : ∀ j, Lane.Holds (laneWitness rows B widths pub cfg w.lowestAddress j))
-    (straddling : RowsStraddle rows) (deltas : DeltasMatch B widths pub rows)
-    (j : Fin (2 ^ logT)) :
-    (laneBase rows B widths pub j).rs2Value =
-      (stateAt B widths pub rows cfg j.val).read ((laneRow cfg B widths pub j).rs2.setWidth 5) :=
-  (replayObligations inst ordinary hot last lanes straddling deltas j).rs2
-
 /-- The native step and the XOR of all committed port writes yield the machine successor.
 `crates/binary-jolt-prover/src/plane/replay.rs::ReplayEffects::apply` -/
 private theorem replayStep

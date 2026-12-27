@@ -1,4 +1,4 @@
-import BinaryJoltQed.Constraints.Run.Proofs.Fetch
+import BinaryJoltQed.Constraints.Run.Proofs.ExtractedRegisters
 import BinaryJoltQed.Cycle.Access.Sound
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CrossingRows
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Entries
@@ -18,12 +18,11 @@ state $m$ are those of the machine state that the replay of the trace reaches be
 * **Lane.** The base words are the lane base words of cycle $m$, where the lane relation holds.
 * **Base register.** A load or store row reads its base register through its `rs2` field, so
   the base register that Sail reads is the extracted register named by `rs2`. That register is
-  the lane's `rs2` word (`ZicclsmAdmitted.BaseRegistersRead`).
+  the lane's `rs2` word (`Constraints.Run.Epoch1.laneBase_rs2Value_eq_read`).
 
 ## Main definitions
 
 * `ZicclsmAdmitted.StatesExtracted`: the Sail states carry the extracted PC and registers.
-* `ZicclsmAdmitted.BaseRegistersRead`: the `rs2` word of each cycle is the extracted register.
 
 ## Main statements
 
@@ -33,7 +32,8 @@ state $m$ are those of the machine state that the replay of the trace reaches be
 namespace BinaryJoltQed.Piop.Stages
 
 open BinaryJoltQed.Rv64i (Program)
-open Constraints.Run.Epoch1 (laneBase laneWitness replayFetch replayPc stateAt)
+open Constraints.Run.Epoch1 (laneBase laneBase_rs2Value_eq_read laneWitness replayFetch replayPc
+  stateAt)
 
 namespace ZicclsmAdmitted
 
@@ -50,24 +50,12 @@ def StatesExtracted {n : ℕ} (states : Fin (n + 1) → SailState) : Prop :=
     ∀ r, Spec.sailRegister (states step.castSucc) r = (stateAt bits adm.widths adm.pub
       (adm.crossingRows rows) zicclsmConfiguration step.val).read r
 
-/-- **The base register word of each cycle is the extracted register.** The `rs2` word of the
-lane base words of cycle $j$ is the register of the extracted state before cycle $j$ that the
-fetched row names in its `rs2` field.
-
-This is the `rs2` obligation of the replay. It is proved above the import wall,
-`Constraints.Run.Epoch1.laneBase_rs2Value_eq`, from the register history of the committed table
-and the crossing checks; its proof does not reach the stage layer yet. -/
-def BaseRegistersRead : Prop :=
-  ∀ j, (laneBase (adm.crossingRows rows) bits adm.widths adm.pub j).rs2Value =
-    (stateAt bits adm.widths adm.pub (adm.crossingRows rows) zicclsmConfiguration j.val).read
-      ((Constraints.Run.laneRow zicclsmConfiguration bits adm.widths adm.pub j).rs2.setWidth 5)
-
 variable {adm bits rows}
 
 /-- **A Sail run on the extracted states replays the rows of the trace.** On a valid instance
 with one-hot chunks, the lane relation at every cycle and the entry PC, a Sail run whose states
 carry the extracted PC and registers satisfies `SailStepsReplayRows`, with the lane base words
-of each cycle as its base words, provided the lane's `rs2` word is the extracted register. -/
+of each cycle as its base words. -/
 theorem sailStepsReplayRows {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT) {source : Program}
     {states : Fin (n + 1) → SailState}
     (inst : Constraints.Run.ValidInstance zicclsmConfiguration adm.layout.logT adm.widths
@@ -76,7 +64,7 @@ theorem sailStepsReplayRows {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT) {source :
     (lanes : ∀ j, Lane.Holds (laneWitness (adm.crossingRows rows) bits adm.widths adm.pub
       zicclsmConfiguration adm.lowestAddress.toBitVec j))
     (entry : Protocol.EntryPc adm.widths (Protocol.boolTable bits) adm.pub)
-    (reads : adm.BaseRegistersRead bits rows) (extracted : adm.StatesExtracted bits rows states) :
+    (extracted : adm.StatesExtracted bits rows states) :
     adm.SailStepsReplayRows bits hn source states := by
   intro step
   let j : Fin (2 ^ adm.layout.logT) := ⟨step.val, step.isLt.trans_le hn⟩
@@ -85,17 +73,18 @@ theorem sailStepsReplayRows {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT) {source :
   obtain ⟨hpc, hreg⟩ := extracted step
   refine ⟨_, i, laneBase (adm.crossingRows rows) bits adm.widths adm.pub j, hpc, hf, lower,
     (Lane.holds_witness_iff _).mp (lanes j), ?_⟩
+  have reg := laneBase_rs2Value_eq_read zicclsmConfiguration_lines inst hot lanes j
   cases i with
   | load op rd rs1 imm =>
     have hrow := (Option.some.inj lower).symm
     have hrs : (Constraints.Run.laneRow zicclsmConfiguration bits adm.widths adm.pub j).rs2.setWidth
         5 = rs1 := hrow ▸ Rv64i.rowOf_load_rs2 ..
-    exact (hreg rs1).trans (by rw [reads j, hrs])
+    exact (hreg rs1).trans (by rw [reg, hrs])
   | store op src rs1 imm =>
     have hrow := (Option.some.inj lower).symm
     have hrs : (Constraints.Run.laneRow zicclsmConfiguration bits adm.widths adm.pub j).rs2.setWidth
         5 = rs1 := hrow ▸ Rv64i.rowOf_store_rs2 ..
-    exact (hreg rs1).trans (by rw [reads j, hrs])
+    exact (hreg rs1).trans (by rw [reg, hrs])
   | _ => trivial
 
 end ZicclsmAdmitted

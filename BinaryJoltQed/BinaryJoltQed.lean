@@ -32,6 +32,7 @@ import BinaryJoltQed.Constraints.Run.Proofs.Columns
 import BinaryJoltQed.Constraints.Run.Proofs.ControlRow
 import BinaryJoltQed.Constraints.Run.Proofs.Counts
 import BinaryJoltQed.Constraints.Run.Proofs.Crossing
+import BinaryJoltQed.Constraints.Run.Proofs.ExtractedRegisters
 import BinaryJoltQed.Constraints.Run.Proofs.Fetch
 import BinaryJoltQed.Constraints.Run.Proofs.Memory
 import BinaryJoltQed.Constraints.Run.Proofs.MemoryBlock
