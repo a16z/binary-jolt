@@ -16,7 +16,7 @@ use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
 
 use crate::backend::{CudaSession, WireOutput};
-use crate::device::advice::{AdviceDeviceError, ResidentAdviceReduction};
+use crate::device::advice::AdviceDeviceError;
 use crate::device::whir::snapshot::FoldedContinuationOracle;
 use crate::device::DeviceTable;
 
@@ -104,63 +104,6 @@ impl CudaSession<'_> {
             commitment: bound,
             identity_bytes,
         })
-    }
-
-    /// Strict device-resident advice reduction with device-built factors,
-    /// squeezed column evaluation point, verifier masked terminal check, and
-    /// zero `CpuBackend` fallback.
-    #[cfg_attr(
-        any(not(test), feature = "cuda", not(feature = "test-utils")),
-        expect(dead_code, reason = "consumed by C2/I3 strict resident genesis path")
-    )]
-    pub(crate) fn reduce_resident_advice<T: PreparedTranscript>(
-        &self,
-        state: &AdviceCommitmentState,
-        generation: u64,
-        input: ResidentAdviceReduction<'_>,
-        transcript: &mut T,
-    ) -> Result<(AdviceReductionProof, ColumnsClaim), BinaryJoltProverError> {
-        let AdviceCommitmentState::Device(state) = state else {
-            return Err(device(AdviceDeviceError::Binding));
-        };
-        let advice = state
-            .downcast_ref::<ResidentAdvice>()
-            .filter(|advice| {
-                advice.region == input.region && advice.matches(self, Some(generation))
-            })
-            .ok_or_else(|| device(AdviceDeviceError::Binding))?;
-        let layout = self
-            .shape
-            .advice_layout()
-            .ok_or_else(|| device(AdviceDeviceError::Binding))?;
-        layout
-            .reduce_resident(&self.context, &advice.oracle, input, transcript)
-            .map_err(device)
-    }
-
-    /// Strict device-resident advice opening requiring matching active
-    /// generation and device context with zero `CpuBackend` fallback.
-    #[cfg_attr(
-        any(not(test), feature = "cuda", not(feature = "test-utils")),
-        expect(dead_code, reason = "consumed by C2/I3 strict resident genesis path")
-    )]
-    pub(crate) fn open_resident_advice<T: PreparedTranscript>(
-        &self,
-        state: AdviceCommitmentState,
-        generation: u64,
-        opening: &BitsOpening<'_>,
-        transcript: &mut T,
-    ) -> Result<WhirOpeningProof, BinaryJoltProverError> {
-        let AdviceCommitmentState::Device(state) = state else {
-            return Err(device(AdviceDeviceError::Binding));
-        };
-        let advice = state
-            .downcast::<ResidentAdvice>()
-            .map_err(|_| device(AdviceDeviceError::Binding))?;
-        if !advice.matches(self, Some(generation)) {
-            return Err(device(AdviceDeviceError::Binding));
-        }
-        advice.oracle.open(opening, transcript).map_err(device)
     }
 
     pub(in crate::backend) fn commit_session_advice<T: PreparedTranscript>(

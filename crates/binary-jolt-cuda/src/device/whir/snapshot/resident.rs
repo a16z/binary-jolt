@@ -24,13 +24,14 @@ use thiserror::Error;
 #[cfg(all(test, feature = "test-utils"))]
 use crate::device::budget::MAX_CHECKPOINTS_PER_CUT;
 use crate::device::budget::WORKER_AUTH_BYTES;
-use crate::device::ffi::{bjg_c2_pack_advice, bjg_c2_pack_snapshot};
+use crate::device::ffi::bjg_c2_pack_advice;
 #[cfg(test)]
 use crate::device::schedule::joint_abi::{PlanBinding, ProofGeneration};
 use crate::device::{DeviceTable, GpuError, ProofContext};
 
 #[cfg(all(test, feature = "test-utils"))]
 pub const C2_VALIDATE_FAILURE_BIT: u32 = 1 << 4;
+#[cfg(all(test, feature = "test-utils"))]
 pub const C2_PACK_FAILURE_BIT: u32 = 1 << 5;
 pub const C2_ADVICE_PACK_FAILURE_BIT: u32 = 1 << 6;
 #[cfg(all(test, feature = "test-utils"))]
@@ -109,6 +110,7 @@ pub struct ValidateArgs {
 #[cfg(all(test, feature = "test-utils"))]
 const _: () = assert!(size_of::<ValidateArgs>() == 160);
 
+#[cfg(all(test, feature = "test-utils"))]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct PackSnapshotArgs {
@@ -121,6 +123,7 @@ pub struct PackSnapshotArgs {
     pub expected_exponent: u32,
     pub failure_bit: u32,
 }
+#[cfg(all(test, feature = "test-utils"))]
 const _: () = assert!(size_of::<PackSnapshotArgs>() == 56);
 
 #[repr(C)]
@@ -185,33 +188,6 @@ pub enum C2Error {
     Snapshot(#[from] SnapshotError),
     #[error(transparent)]
     Gpu(#[from] GpuError),
-}
-
-/// Submits device outgoing snapshot packing and extent reduction (`cuda.c.pack`).
-pub fn submit_pack_snapshot<'a>(
-    ctx: &ProofContext,
-    args: &PackSnapshotArgs,
-    tables: impl Iterator<Item = &'a DeviceTable<F128>> + Clone,
-) -> Result<(), C2Error> {
-    if args.failure_bit == 0
-        || !(5..=31).contains(&args.expected_exponent)
-        || args.snapshot_words != 1_u64 << args.expected_exponent
-        || (cfg!(feature = "cuda")
-            && (args.packed_rows.is_null()
-                || args.out_used_words.is_null()
-                || args.failure_latch.is_null()
-                || (args.ram_words > 0 && args.final_ram.is_null())))
-    {
-        return Err(C2Error::Validation {
-            reason: "snapshot pack exponent, word count, failure mask, or device pointer invalid",
-        });
-    }
-    let _span = tracing::info_span!("cuda.c.pack").entered();
-    ctx.launch("cuda.c.pack", tables, |stream| {
-        // SAFETY: caller bound `final_ram`, `packed_rows`, `out_used_words`, and `failure_latch`.
-        unsafe { bjg_c2_pack_snapshot((&raw const *args).cast::<c_void>(), stream) }
-    })?;
-    Ok(())
 }
 
 /// Submits device genesis advice packing (`cuda.c.advice_pack`).

@@ -555,13 +555,6 @@ impl ReplayLayout {
     pub fn plan(&self) -> &ReplayPlan {
         &self.plan
     }
-    #[cfg_attr(
-        any(not(test), feature = "cuda", not(feature = "test-utils")),
-        expect(dead_code, reason = "consumed by Stage A failure-latch binding")
-    )]
-    pub(crate) fn fault_table(&self) -> TableId<u32> {
-        self.history.fault
-    }
     pub fn reserve(
         &self,
         ctx: &ProofContext,

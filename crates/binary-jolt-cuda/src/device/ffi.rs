@@ -156,8 +156,6 @@ cuda_api! {
     "bjg_round" => fn bjg_round(left: *const c_void, right: *const c_void, n: u64, bind: *const RoundBind, scratch: Handle, partials: u64, out: Handle, stream: Handle, compressed: bool, scale: *const c_void);
     "bjg_advice_round" => fn bjg_advice_round(args: *const AdviceRound, out: Handle, scratch: Handle, partials: u64, stream: Handle);
     "bjg_advice_first" => fn bjg_advice_first(first: *const c_void, out: Handle, stream: Handle);
-    "bjg_advice_factors" => fn bjg_advice_factors(args: *const AdviceFactorArgs, stream: Handle);
-    "bjg_c2_pack_snapshot" => fn bjg_c2_pack_snapshot(args: *const c_void, stream: Handle);
     "bjg_c2_pack_advice" => fn bjg_c2_pack_advice(args: *const c_void, stream: Handle);
     "bjg_schedule_round" => fn bjg_schedule_round(dense: *mut DenseTail, scratch: Handle, partials: u64, out: Handle, stream: Handle);
     "bjg_schedule" => fn bjg_schedule(ops: *const Command, begin: u32, end: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, dense: *const DenseTail, stream: Handle);
@@ -193,20 +191,6 @@ pub(crate) struct AdviceRound {
     pub low_bits: u32,
 }
 const _: () = assert!(size_of::<AdviceRound>() == 80);
-
-#[repr(C)]
-pub(crate) struct AdviceFactorArgs {
-    pub address: *const c_void,
-    pub bit: *const c_void,
-    pub out: Handle,
-    pub start_word: u64,
-    pub full_words: u64,
-    pub address_bits: u32,
-    pub low_bits: u32,
-    pub split: u32,
-    pub has_partial: u32,
-}
-const _: () = assert!(size_of::<AdviceFactorArgs>() == 56);
 
 /// `cudaMemcpy`, counting the bytes of an accepted copy in `telemetry`.
 ///
