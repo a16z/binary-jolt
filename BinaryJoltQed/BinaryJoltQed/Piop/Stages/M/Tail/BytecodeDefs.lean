@@ -24,8 +24,9 @@ stage is the RV64I stage of `Memory/Bytecode.lean` with three changes.
   532-540). Under RV64IM the one added term is the `Advice` consumer
   (`crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeConsumer::present`, lines
   67-88), with row value one exactly on `ADVICE` rows (`adviceRowTable`, `row_value`, lines
-  135-139). Its claim is `Advice(r₃)` from `router.cycles` when an advice family has a record, and
-  zero otherwise (`BytecodeConsumer::producer`, lines 92-97; `input_expression`, lines 657-664).
+  135-139). Its claim is `Advice(r₃)` from `router.cycles` when M has reserved ranks, even with
+  zero live records, and zero when no M rank is reserved (`BytecodeConsumer::producer`, lines
+  92-97; `input_expression`, lines 657-664; `OccupiedLinks::of_families`).
   The coefficient is drawn in both cases, so the stage draws 18 coefficients
   (`Configuration::bytecode_coefficients`,
   `crates/binary-jolt-arith/src/configuration.rs:194-196`).

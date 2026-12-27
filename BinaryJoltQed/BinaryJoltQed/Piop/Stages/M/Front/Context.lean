@@ -27,8 +27,11 @@ sheet and not only on sheet 0.
 
 ## Implementation notes
 
-The certificates of the front hold for every source that `fits` admits. Their bounds are useful
-only for the sources the planner selects, and two links to the planner are still open.
+The certificates of the front hold for every sampled source that `fits` admits and for every
+fixed source that `fits` admits and that satisfies `Rv64imContext.PrimePremise`: `fits` bounds
+the prime from above, and `PrimePremise` bounds a fixed prime from below. The planner's
+conditions are sufficient for useful bounds, not necessary, and two links to the planner are
+still open.
 
 * **The sampled soundness bound needs the published prime counts.** `prefixErrorBound` charges
   $k/P_{\mathrm{lower}}$ with the lower bound $P_{\mathrm{lower}}$ that the interval stores on its
