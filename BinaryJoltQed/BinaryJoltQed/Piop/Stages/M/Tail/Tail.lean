@@ -203,7 +203,7 @@ that tests the reads, through the pointer claims. Without it the tail is unsound
 that ignores `r` and returns claims that always hold (weight and value zero) satisfies
 `PointerTensorsHold`, and then a false `c_rec` passes with false reads. This is unproved here.
 Each read is the value of a pointer claim whose weight is the read's linear functional on the
-committed cells (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:370-377`), and the
+committed cells (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`), and the
 family keeps the other tensor claims; the coverage stage of the bridge discharges it. -/
 def PointerTensorsDetermine (holds : TensorClaim view → O.Data → Prop) : Prop :=
   ∀ (others : Fin otherCount → TensorClaim view) (r : MRecordOutput bview certificate) d,
