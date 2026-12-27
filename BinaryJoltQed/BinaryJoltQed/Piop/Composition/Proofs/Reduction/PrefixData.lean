@@ -25,7 +25,7 @@ open Integer Integer.Bridge
 open Integer.Records (SparsePlan sparseDraw sparseDrawProtocolSpec)
 open Straddle (Family)
 open private Integer.finish_eval from BinaryJoltQed.Piop.Integer.Proofs.Single
-open private cycle_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 
 namespace IntegerHost
 
@@ -254,7 +254,8 @@ theorem through_data (d : B.Data)
         slot.2.2 path.2.2 = (cycle.1 ++ last.1, last.2) := by
   intro xs c slot m i tail split cycle last
   have slots : slot.2.2 = d := (GroupedSlots.slots_eval p b.bytecode c xs d path.2.1).1
-  have kept : cycle.2.2 = d := (cycle_data i.checked slot.2.1 slot.2.2 split.1).trans slots
+  have kept : cycle.2.2 = d :=
+      (cycle_run_keeps_data i.checked slot.2.1 slot.2.2 split.1).trans slots
   have step := CoveredCycles.run_eval front fit pointer route cov cert access seed
     xs slot.2.1 slot.2.2 path.2.2
   exact ⟨slots, kept, step.trans (prepend_eq cycle.1 (congrArg (fun data =>

@@ -621,14 +621,13 @@ open BinaryDraws (price)
 open OpeningRows (memoryRows)
 open private CrossingRegistration.live_cycle ActualGather.NoM.resume_memory
   ActualGather.NoM.split_facts from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PaddedCycles
-open private CrossingRegistration.bound_projection CrossingRegistration.virtual_type
-  CrossingRegistration.staged_split from BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (bound_slot_projection staged_slot_split virtualOutput_type_eq)
 open private CrossingRegistration.occupied_gathers from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
-open private CrossingRegistration.checked_step CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.memoryMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (carry_checked_batch checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeMemoryMoves)
 open private Router.Slots.Checked.rejected from
   BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 open private Separation.memory from BinaryJoltQed.Piop.Composition.Epoch1.Sound.Separation
@@ -660,16 +659,16 @@ private theorem key_step {a : Admitted} {o : ConfiguredOracles a}
   by_cases ok : plan.host.registered.splits (plan.host.slots (NoM.statement plan occ v)) = true
   · have same : plan.host.exit = exitOf p := congrArg Join.Families.exitShape plan.families
     have present := CrossingRegistration.occupied_gathers plan occ
-    let pack := CrossingRegistration.virtual_type (domain := ⟨a.logT⟩) same present
+    let pack := virtualOutput_type_eq (domain := ⟨a.logT⟩) same present
     obtain ⟨split, alpha, _⟩ := ActualGather.NoM.split_facts plan occ same pack v d ok
     have point : (plan.input (NoM.statement plan occ v)).slotPoint = v.claims.slotPoint :=
       congrArg Router.Cycles.Input.slotPoint
-        (CrossingRegistration.bound_projection plan.binding same present pack v).1
+        (bound_slot_projection plan.binding same present pack v).1
     let ports := v.port = Router.Slots.Virtual.honestPortFields a.logT
       plan.host.registered.gathers (exitOf p) v.alpha v.prefixPoint d
-    have first := CrossingRegistration.carry_checked (CrossingRegistration.live_cycle
+    have first := carry_checked_batch (CrossingRegistration.live_cycle
       plan.source (NoM.statement plan occ v) d loss terminal links) (ports ∧ prior)
-    refine CrossingRegistration.checked_step (q := q) (schedule := schedule)
+    refine checked_schedule_step (q := q) (schedule := schedule)
       (plan.source.run (NoM.statement plan occ v)) plan.source.checkedPhases rest runs h d
       (mid := fun y data => prior ∧ LivePost plan.source y data ∧ ports)
       (err := cycleWeightError plan.source loss) later cost prices
@@ -680,7 +679,7 @@ private theorem key_step {a : Admitted} {o : ConfiguredOracles a}
     exact ActualGather.NoM.resume_memory plan.source (NoM.statement plan occ v) rfl d v.alpha
       alpha split rest runs later (fun y data => prior ∧ LivePost plan.source y data ∧ ports) next
   · exact ⟨Router.Slots.Checked.rejected fun tr success => ok
-      (CrossingRegistration.staged_split plan.source (NoM.statement plan occ v) rest h d tr
+      (staged_slot_split plan.source (NoM.statement plan occ v) rest h d tr
         success.1)⟩
 
 /-- Keep the key equations at the input of the checked cycle batch. The
@@ -701,7 +700,7 @@ private theorem selected_match {a : Admitted} {o : ConfiguredOracles a}
         ∀ draws, plan.source.KeyMatching stmt d draws)
       (fun _ _ => True) (NoM.tailPrice base rows) := by
   intro plan stmt
-  let suffix := CrossingRegistration.memoryMoves base.program p
+  let suffix := nativeMemoryMoves base.program p
   let _ : Choreo.HasUniformChallenges suffix.spec := ⟨suffix.uniform⟩
   let _ : Choreo.HasUniformChallenges (NoM.tail base).spec := ⟨(NoM.tail base).uniform⟩
   let rest := withoutInteger plan.source plan.absent access

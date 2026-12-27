@@ -18,7 +18,7 @@ open Interactive Interaction PFunctor Verifier Verifier.Transcript Router.Cycles
 open Choreo (VerifierCheck)
 open Reduce.Cycles (TableView)
 open private step_at from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PortTransport
-open private memoryMoves from BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeMemoryMoves)
 
 variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle}
 
@@ -210,7 +210,7 @@ theorem transported_withoutM :
     let t : CycleSource right p := ⟨moved.contract, prog, configuration, rfl, layout e r xs⟩
     let spec := fun host : JoinHost a o =>
       Router.Slots.Virtual.configuredProtocolSpec host.exit host.registered.gathers
-    let tail := (memoryMoves prog p).spec
+    let tail := (nativeMemoryMoves prog p).spec
     let wire := FreeM.append (spec left) fun _ => FreeM.append s.checkedSpec fun _ => tail
     let L := withoutM p off prog configuration access l xs parts
     let R := withoutM p off prog configuration access r xs moved

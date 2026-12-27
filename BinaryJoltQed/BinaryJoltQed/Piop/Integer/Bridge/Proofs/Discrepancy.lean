@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Certificate
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Record
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SummandCube
 
 /-!
 # Discrepancies in the joint record and read challenge
@@ -26,17 +27,6 @@ private def pushed (s : Fin v.sourceCount) : F128 :=
 /-- Coverage counts only the live records. -/
 private def count : F128 :=
   ∑ i : Fin (2 ^ v.logRecords), if i.val < v.live then digitProduct c data p i else 0
-
-/-- Exchange the record and source sums and interpolate the residuals at the drawn point. -/
-private lemma total :
-    cubeSum (recordSummand v c w b p d data) =
-      recordInputClaim d (pushed v c w b p data) (count v c p data) +
-      multilinearAt (certificatePoint d) (pointerResidual c data p (mirrorCoefficients d)) := by
-  rw [cubeSum_eq_sum, recordInputClaim]
-  simp only [eval_recordSummand_vertex, recordWeightTable, add_mul, Finset.sum_add_distrib,
-    Finset.sum_mul, pushed, count, Finset.mul_sum, mul_assoc, multilinearAt]
-  rw [Finset.sum_comm]
-  simp only [ite_mul, one_mul, zero_mul, mul_ite, mul_zero]
 
 /-- **A linear combination in a block of the shared challenge**: $\sum_i a_i X_{f(i)}$, where
 `f` picks the challenge coordinate of term `i`. The binary record reduction reuses it. -/
@@ -140,9 +130,10 @@ theorem preparation_discrepancy_bound : PreparationDiscrepancyBound := by
       exact sub_eq_zero.mp (show e j = 0 by simpa [ite_mul] using he.symm)
   · intro x
     dsimp only
-    rw [hr, hs, total]
+    rw [hr, hs, cubeSum_recordSummand_eq_claim_add_residual]
     constructor
-    · simp only [recordInputClaim, a, z, Pi.sub_apply, mul_sub, Finset.sum_sub_distrib]
+    · simp only [recordInputClaim, a, z, pushed, count, Pi.sub_apply, mul_sub,
+        Finset.sum_sub_distrib]
       abel
     · simp only [e, Pi.sub_apply, mul_sub, Finset.sum_sub_distrib, columnValue, Function.comp_apply]
 

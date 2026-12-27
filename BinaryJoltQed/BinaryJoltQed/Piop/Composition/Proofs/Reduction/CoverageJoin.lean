@@ -23,7 +23,7 @@ open Spec.Epoch1 (PlacedHeader)
 open Straddle (Family)
 open Choreo (VerifierCheck)
 open private readBoth from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterRegistration
-open private postMoves from BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cyclePostMoves)
 
 namespace IntegerHost
 
@@ -106,7 +106,7 @@ def registrationMoves (a : Admitted) (frame : PlacedHeader) (reservation : Spec.
     (layout : MLayout) (levels : ℕ) (w : RecordWindows) : Moves :=
   let fs := families frame
   let cycles := (joinedCore a.logT fs 5 (w.sources + w.reads + fs.crossingCount)).followedBy
-    ((postMoves fs).followedBy .done)
+    ((cyclePostMoves fs).followedBy .done)
   let tail := (reservedSlots frame).followedBy
     (cycles.followedBy (integerMoves a frame reservation layout levels))
   letI : Choreo.HasUniformChallenges tail.spec := ⟨tail.uniform⟩

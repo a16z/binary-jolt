@@ -32,10 +32,10 @@ open private Router.Slots.Checked.treeOf Router.Slots.Checked.rejected from
   BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 open private same_schedule from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterCycles
-open private batch_data cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
-open private checked_cycles virtual_projection from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (cycle_run_keeps_data runWith_keeps_data)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (checked_slot_cycles virtual_output_projection)
 open private Integer.Bridge.JoinHost.runWith_sound Integer.Bridge.JoinHost.Ensures
   Integer.Bridge.JoinHost.bind_ensures Integer.Bridge.JoinHost.afterBatch_result from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
@@ -65,7 +65,7 @@ theorem rbrTree_change_sampler {p : OracleProtocolSpec} {u v : Choreo.HasUniform
 
 /-- The schedule selected by the builder and the common continuation schedule
 agree along a transcript. With no transcript the accepting event is empty. -/
-private theorem checked_step {B : OracleBundle} {X : Type} {p q schedule : OracleProtocolSpec}
+theorem checked_schedule_step {B : OracleBundle} {X : Type} {p q schedule : OracleProtocolSpec}
     [up : Choreo.HasUniformChallenges p] [uq : Choreo.HasUniformChallenges q]
     [uniform : Choreo.HasUniformChallenges schedule]
     (batch : Script B B X p) (phases : PhaseMap p) (rest : X → Batches B)
@@ -106,7 +106,7 @@ variable {a : Admitted} {oracles : ConfiguredOracles a}
     {host : JoinHost a oracles}
 
 /-- Both key batch variants project the native points and link data. -/
-private theorem checked_contract (source : CycleSource host p) :
+theorem keyBatch_checked_contract (source : CycleSource host p) :
     source.checkedBatch.toNativeConfiguration.OutputContract := by
   unfold CycleSource.checkedBatch keyBatch
   cases host.registered.joins <;> intro linked point opening <;>
@@ -126,7 +126,7 @@ private theorem core_member {phase : Option LinkPhase} {S : Type}
     exact ⟨LinkedInput.mk stmt draws (native.linkClaimsAt stmt draws data), rfl, input.2 draws⟩
 
 /-- Drop the key and port members, retaining the joined sum when it was batched. -/
-private theorem checked_members (source : CycleSource host p)
+theorem checked_key_members (source : CycleSource host p)
     (stmt : host.Statement) (data : oracles.bundle.Data)
     (input : (stmt, data) ∈ configuredInputLanguage host.phase
       source.checkedBatch.toNativeConfiguration none) :
@@ -160,7 +160,7 @@ private theorem checked_members (source : CycleSource host p)
       (dropKeys host.portBatch members)), fun present => (absent present).elim⟩
 
 /-- If the batch omitted the join, the successful split has no parts. -/
-private theorem split_sum (host : JoinHost a oracles)
+theorem omitted_join_split_empty (host : JoinHost a oracles)
     (joined : Join.Joined oracles.bundle a.logT) (data : oracles.bundle.Data)
     (providers : joined.map Prod.fst = host.registered.joinProviders)
     (batched : host.registered.joins = true → Join.claimValue joined =
@@ -176,14 +176,14 @@ private theorem split_sum (host : JoinHost a oracles)
 
 /-- The final coverage check is available to the continuation even though the
 cycle soundness bound only needs the configured output and pending links. -/
-private theorem cycle_coverage (source : CycleSource host p) (stmt : host.Statement)
+theorem checked_cycle_coverage (source : CycleSource host p) (stmt : host.Statement)
     (data : oracles.bundle.Data) :
     Integer.Bridge.JoinHost.Ensures (source.run stmt) data fun cycle _ =>
       host.registered.integer = none →
         host.otherCounts cycle.after.output cycle.after.outcome = host.advice cycle.after.output := by
   unfold CycleSource.run
   refine Integer.Bridge.JoinHost.bind_ensures (first := host.runWith source.checkedBatch stmt)
-    (batch_data (host := host) source.checkedBatch stmt data) ?_
+    (runWith_keeps_data (host := host) source.checkedBatch stmt data) ?_
   intro checked tr
   obtain ⟨t, ⟨⟩, rfl⟩ : ∃ u v, Generic.Transcript.append host.afterBatchSpec
       (fun _ => OracleProtocolSpec.done) u v = tr :=
@@ -283,7 +283,7 @@ theorem cycle_weight_checked (source : CycleSource host p) (stmt : host.Statemen
   have sound := Integer.Bridge.JoinHost.runWith_sound host source.checkedBatch linkError
     (configured_round_by_round_sound a oracles host.Statement host.phase
       source.checkedBatch.toNativeConfiguration none linkError terminal
-      (checked_contract source) links)
+      (keyBatch_checked_contract source) links)
   let claims := configuredOutputLanguage source.checkedBatch.toNativeConfiguration none
   have batch : Checked (host.runWith source.checkedBatch stmt) data
       ((stmt, data) ∈ configuredInputLanguage host.phase source.checkedBatch.toNativeConfiguration none)
@@ -312,7 +312,7 @@ theorem cycle_weight_checked (source : CycleSource host p) (stmt : host.Statemen
   exact ⟨valid.1, valid.2, same, preserved, coverage, ram⟩
 
 /-- Carry a fixed obligation through a batch without charging its draws twice. -/
-private theorem carry_checked {B : OracleBundle} {X : Type} {s : OracleProtocolSpec}
+theorem carry_checked_batch {B : OracleBundle} {X : Type} {s : OracleProtocolSpec}
     [Choreo.HasUniformChallenges s] {batch : Script B B X s} {data : B.Data}
     {state : Prop} {mid : X → B.Data → Prop} {err : Errors s}
     (first : Checked batch data state mid err) (pending : Prop) :
@@ -371,34 +371,34 @@ theorem staged_weight_bind_checked (source : CycleSource host p) (binding : Slot
         (WeightPost source y data ∧ ports) (fun _ _ => True) later) →
     Checked ((source.staged stmt rest).run tail h) data target (fun _ _ => True) cost := by
   intro stmt ports target recover folds next
-  refine checked_cycles source binding same nonempty pack v data rest cost h ?_
+  refine checked_slot_cycles source binding same nonempty pack v data rest cost h ?_
   intro projection _ actual providers _
   have slot : Join.slotOutput host.registered.gathers (host.slots stmt) = v.toOutput := by
     dsimp only [stmt]
     rw [binding.keeps]
     subst exit
-    exact (virtual_projection host.registered.gathers nonempty pack v).1
-  have first := carry_checked
+    exact (virtual_output_projection host.registered.gathers nonempty pack v).1
+  have first := carry_checked_batch
     (cycle_weight_checked source stmt data linkError terminal links recover) ports
   have start : ((stmt, data) ∈ configuredInputLanguage host.phase
       source.checkedBatch.toNativeConfiguration none ∧ ports) → target := by
     rintro ⟨input, fields⟩
-    obtain ⟨linked, eq, native, joint⟩ := checked_members source stmt data input
+    obtain ⟨linked, eq, native, joint⟩ := checked_key_members source stmt data input
     refine ⟨folds linked eq projection slot native, ?_⟩
     have split : host.registered.ofOutput v = some (host.joined stmt) := actual
-    have sum := split_sum host (host.joined stmt) data providers joint
+    have sum := omitted_join_split_empty host (host.joined stmt) data providers joint
     have residual := Join.join_claim_iff (domain := ⟨a.logT⟩) (exit := exit)
       (joined := host.joined stmt) (fun x => CharTwo.add_self_eq_zero x)
       host.registered v data split fits fields
     exact residual.mp sum
-  refine checked_step (source.run stmt) source.checkedPhases rest runs h data
+  refine checked_schedule_step (source.run stmt) source.checkedPhases rest runs h data
     (mid := fun y d => WeightPost source y d ∧ ports)
     (err := cycleWeightError source linkError)
     later cost prices (first.weaken start (fun _ _ proof => proof)) ?_
   intro tr r ok
-  have kept : r.2.2 = data := cycle_data source stmt data tr
+  have kept : r.2.2 = data := cycle_run_keeps_data source stmt data tr
   rw [kept]
-  exact next tr ok kept (cycle_coverage source stmt data tr ok)
+  exact next tr ok kept (checked_cycle_coverage source stmt data tr ok)
     (host.crossingPrefix_ram r.2.1.after)
 
 end BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration

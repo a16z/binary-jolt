@@ -26,9 +26,27 @@ the port points (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:2
 digit whose residual vanishes at every point is one-hot
 (`oneHot_of_mirrorResidual_eval_eq_zero`), so the claims at every port point make the base
 digits one-hot once the member reads the residual of each base digit at coordinates that the port
-points range over (`ZicclsmBaseMirrorReads`). The cycle certificate of `OneHot` is read at the
-link point, which the router data fixes, so the claims give it at one point only; the base word
-bound needs only the base digits.
+points range over (`ZicclsmBaseMirrorReads`). The base word bound needs only the base digits.
+
+## The cycle digits
+
+The decoding of the port writes needs one-hot cycle digits: the `PortWrite` sum reads the cycle of
+each write through the record's cycle digits at $r_5 = j$, so a cycle digit with two set indicators
+writes at two cycles (`ZicclsmPortWritesDecodedFit`). Rust's `OneHot` member checks the mirror
+certificate of the cycle pointer (`crates/binary-jolt-verifier/src/stages/link/record.rs:310-328`),
+built at the point $r_3$ that ends the router's cycle rounds and batched over the records by the
+link draw $u_P$ (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs:145-169`). The
+tail's input claims quantify over the port points ($a_{\mathrm{ram}}$, $p$, $r_4$, $r_5$,
+$\gamma_{\mathrm{mem}}$) at one router data, and $r_3$ and $u_P$ are router data, so the claims give
+the cycle check at the drawn points only. One-hot cycle digits therefore cost soundness error that
+the stage's error bound (`rv64iZicclsmStage_errBound`) does not yet charge. A cycle digit that is
+not one-hot has a nonzero mirror residual of degree at most two in each coordinate, so it vanishes
+at the drawn $r_3$ with probability at most $2/|F|$ for each round of `router.cycles` that fixes one
+of the digit's coordinates (`Binary.card_mirrorHolds_le`); the batch over records adds the term of
+the link draw $u_P$, and the batch over digits with the mirror coefficients, drawn after $r_3$ with
+the port draws (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs:261-266`), adds
+$1/|F|$. The first terms belong to the rounds of `router.cycles` in the front chain's bound, the
+last to the port draw of `reduce.cycles`.
 
 ## Main definitions
 
@@ -180,7 +198,8 @@ theorem relation_portOneHot_target {Field : Type} (s : OccupiedSlot occ)
 
 variable {Field : Type} (s : OccupiedSlot occ)
   (p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (tab : Field → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128) (g : Fin (2 ^ occ.dim s.1)) (j : ℕ)
+  (tab : Field → Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128) (g : Fin (2 ^ occ.dim s.1))
+  (j : ℕ)
 
 /-- A base pair of draw index `k`, summed at `oneHotDraw g j`, is $A(g) \bar A(g)$ when
 `k = j` and zero otherwise. -/
@@ -303,7 +322,8 @@ are a draw index `j`, coordinates `coord q` of the port points, and the digit's 
 
 The model's fixed public data (`zicclsmFixedPublics`) take the base targets from the router data
 alone, while Rust computes them at $a_{\mathrm{ram}}$ (`pointer.rs:516`), so the third condition
-does not hold for them. -/
+does not hold for them. `zicclsmBaseMirrorReads_of_targets` splits the property into the public
+targets at $a_{\mathrm{ram}}$ and the base pairs reading the digits there. -/
 def ZicclsmBaseMirrorReads : Prop :=
   ∀ family (h : (adm.occupancy.records family).isSome = true),
     ∀ i < (straddleDigitWidths adm.layout.logKRam).length,
@@ -334,7 +354,8 @@ the port members that read no port value vanish at router data `p` and at every 
 digits of every live record are one-hot. `zicclsmBaseOneHotRead_of_mirrorReads` derives it from
 `ZicclsmBaseMirrorReads`. -/
 def ZicclsmBaseOneHotRead : Prop :=
-  ∀ p d, (∀ q, ZicclsmRouterPortClaims pubOf G table p q d) → StraddleBaseDigitsOneHot adm view d
+  ∀ p d, (∀ q, ZicclsmRouterPortClaims pubOf G table p q d) →
+    StraddleBaseDigitsOneHot adm view d
 
 variable {adm pubOf G table view}
 

@@ -21,8 +21,7 @@ open CrossingRegistration CrossingRegistration.IntegerHost
 open Reduce.Cycles (sheetZero AddedColumnClaim)
 open private IntegerHost.opening IntegerHost.noGroups from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerHost
-open private CrossingRegistration.empty_ports from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (portLinkCells_subsingleton)
 open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 
 /-- Agreement on the conditional Advice cell completes equality of native cells. -/
@@ -101,7 +100,7 @@ theorem live (c : PointerCertificateView b) (d : B.Data)
     have opened := native_fields (adv := (families p.frame).advice)
       out.nativeOpening val base adv counts.1 counts.2 inc
     obtain ⟨flags, classes, owns⟩ := IntegerHost.noGroups p.frame
-    have ports := CrossingRegistration.empty_ports flags classes owns out.portOpening
+    have ports := portLinkCells_subsingleton flags classes owns out.portOpening
       (h.ports.openingAt out.linked out.point d)
     exact ⟨opened, ports, opened, ports⟩
   · intro _

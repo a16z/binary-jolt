@@ -19,8 +19,9 @@ namespace BinaryJoltQed.Piop.Composition.Configured.PrimePrice
 
 open Interactive Interaction Integer Integer.Records Integer.Bridge Ledger
 open scoped ENNReal
-open private pinned split_shape layout_eq auxiliary_variables from
+open private layout_eq auxiliary_variables from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Base
+open BinaryJoltQed.Piop.Composition.Configured.LivePlan (pinned split_shape)
 open private acceptedPlan from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Packing
 
 variable {p : OracleProtocolSpec} {s : IntegerStage} {plan : Spec.BitzPlan}

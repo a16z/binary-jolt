@@ -213,129 +213,6 @@ end Residuals
 
 section
 
-open Interactive Integer Integer.Records Integer.Bridge Hosted Verifier.Transcript
-open private enough_reports leaf_kinds sparse_kinds endpoint_sizes from
-  BinaryJoltQed.Piop.Composition.Proofs.EndpointCounts
-open private plan_reads from BinaryJoltQed.Piop.Composition.Proofs.RecordWindows
-
-namespace LivePlan
-
-variable {shape : Spec.Shape} {inst : Spec.Instance shape} (live : LivePlan inst)
-
-/-- The configured front uses the capacity computed from the selected level chain. -/
-private theorem pinned : live.front.Pinned live.sparse := by
-  have capacity := (admitted_sparse inst _ live.admitted_plan).2.2.2.2.1
-  exact ⟨congrArg (fun root => (⟨live.sparse.layout, live.sparse.schedule, root⟩ : SparsePlan))
-    capacity.symm, rfl⟩
-
-/-- The split supplies weights and values at the decoder indices of the header. -/
-private theorem split_shape (split : live.front.stage.Split) :
-    live.front.stage.sparseShape split = live.sparse.shape :=
-  pinned_shape live.pinned split
-
-/-- No split or sparse draw changes the windows of the joint outer batch. -/
-private theorem member_windows (split : live.front.stage.Split)
-    (prologue : SparseOutput Unit (live.front.stage.sparseShape split).drawCount) :
-    (live.members split prologue).shapes = sparseWindows live.sparse.shape := by
-  let stage := live.front.stage
-  have represents := (sparseBatch_exists stage.extended (stage.sparseShape split)
-    (stage.sparseInput split) (stage.sourcesForSparse (stage.sparseShape split))
-    (stage.prologueOutput split prologue).2 (configured_routing stage split).1.valid).choose_spec
-  exact (represented_windows _ represents ⟨fun _ _ _ => false, fun _ => false⟩).trans
-    (congrArg sparseWindows (live.split_shape split))
-
-end LivePlan
-
-/-- Every split and outer report gives the native and advice counts computed
-from the header. No assumption about the reported values is needed. -/
-private theorem LivePlan.endpoint_counts {shape : Spec.Shape} {inst : Spec.Instance shape}
-    (live : LivePlan inst) (split : live.front.stage.Split)
-    (prologue : SparseOutput Unit (live.front.stage.sparseShape split).drawCount)
-    {nativeShape : NativeShape}
-    (result : HostOutput nativeShape (live.members split prologue).shapes) :
-    let stage := live.front.stage
-    let endpoints := stage.endpoints (nativeShape := nativeShape) split (stage.sparseShape split)
-      (stage.prologueOutput split prologue).2 (live.members split prologue) result
-    let windows := recordWindows shape live.integer live.sparse
-    endpoints.native.length = windows.endpoints ∧ endpoints.advice.length = windows.advice := by
-  intro stage endpoints windows
-  let reports := List.ofFn fun index => List.ofFn (result.2.2.2.1 index)
-  have enough : (sparseBlocks (stage.sparseShape split)).length ≤ reports.length := by
-    unfold reports
-    rw [List.length_ofFn, live.member_windows, live.split_shape]
-    exact enough_reports _
-  obtain ⟨leaves, front, listed⟩ := leaf_kinds stage (stage.originalWeight split) split.values.1
-  have members := sparse_kinds result.1 (stage.sparseShape split)
-    (stage.prologueOutput split prologue).2 reports enough
-  have same := congrArg₂ List.append listed
-    (members.trans (congrArg sparseKinds (live.split_shape split)))
-  unfold endpoints IntegerStage.endpoints
-  rw [front]
-  exact endpoint_sizes _ _ _ same
-
-variable {shape : Spec.Shape} {inst : Spec.Instance shape} {bundle : OracleBundle}
-
-namespace LivePlan
-
-variable (live : LivePlan inst)
-
-/-- Rounding the reservation up to a power of two preserves its record exponent.
-`crates/binary-jolt-arith/src/integer/advice.rs::AdviceLayout::ranks` -/
-private theorem height_eq :
-    Nat.clog 2 live.front.packing.placement.ranks = Nat.clog 2 live.integer.ranks := by
-  let placed := live.front.packing.placement
-  have total := census_sum placed (capacities := shape.placement.integerCapacity) rfl
-  obtain ⟨interleave, chunks, padded, _, selected⟩ :=
-    selected_parameters (Spec.shapeLayout inst).1
-      (Spec.capacityReserved inst (recovered_reserved inst _ live.admitted_plan))
-  have integer := Option.some.inj (live.placed.symm.trans selected)
-  change Nat.clog 2 placed.ranks = _
-  rw [Records.RecordPlacement.ranks, total, integer]
-  simp only [reservedLayout, Spec.adviceLayout]
-  split_ifs <;> simp only [Nat.clog_pow 2 _ (by decide)]
-
-/-- Registration updates the values of the claims. The prepared read order,
-coverage size, pointer widths and advice count fit every such update.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register` -/
-private theorem record_windows {read : bundle.Data → Witness shape} {view : BridgeView bundle}
-    (matched : live.Matches read view) (split : live.front.stage.Split)
-    (prologue : SparseOutput Unit (live.front.stage.sparseShape split).drawCount)
-    (result : HostOutput (outerShape view.logT) (live.members split prologue).shapes) :
-    let stage := live.front.stage
-    let endpoints := stage.endpoints (nativeShape := outerShape view.logT) split
-      (stage.sparseShape split) (stage.prologueOutput split prologue).2
-      (live.members split prologue) result
-    ∀ plan : CyclePlan view, List.ofFn plan.source = endpoints.sources →
-      ∀ order : EndpointOrder plan endpoints,
-        registeredWindows order.registeredView plan.reads endpoints =
-          recordWindows shape live.integer live.sparse := by
-  intro stage endpoints plan same order
-  have represents := (sparseBatch_exists stage.extended (stage.sparseShape split)
-    (stage.sparseInput split) (stage.sourcesForSparse (stage.sparseShape split))
-    (stage.prologueOutput split prologue).2 (configured_routing stage split).1.valid).choose_spec
-  have sources : endpoints.sources.map CycleSource.sourceId =
-      preparedComposition live.sparse.layout.capacities :=
-    stage.prepared_sources ⟨fun _ _ _ => false, fun _ => false⟩ split _ _ _ _
-      (outerShape view.logT) result rfl represents
-  have reads := plan_reads plan
-  rw [same, sources] at reads
-  have count := congrArg List.length (same ▸ sources :
-    (List.ofFn plan.source).map CycleSource.sourceId = preparedComposition live.sparse.layout.capacities)
-  rw [List.length_map, List.length_ofFn] at count
-  have height := view.registration.placement.height
-  rw [matched.commitment.ranks, live.height_eq] at height
-  obtain ⟨native, advice⟩ := live.endpoint_counts split prologue
-    (nativeShape := outerShape view.logT) result
-  unfold registeredWindows recordWindows
-  rw [RecordWindows.mk.injEq]
-  exact ⟨height, count, congrArg List.length reads, native, advice, matched.digits⟩
-
-end LivePlan
-
-end
-
-section
-
 open Interactive Interaction PFunctor FreeM Integer Integer.Records Ledger
 open private acceptedPlan from BinaryJoltQed.Piop.Integer.Records.Proofs.Selected.Packing
 open private sparseDraws_zero ideal_nontrivial round_ids modular_ids exponent_ledger exponent_spells
@@ -714,8 +591,7 @@ private theorem outer_names {read : bundle.Data → Witness shape} (view : Bridg
   extract_lets placement batch tables stage
   refine .step ((native.count_outer batch.shapes).hosted .spartanOuter) fun result => ?_
   extract_lets claims orderExists order endpoints
-  have records := live.record_windows matched split prologue result orderExists.choose
-    orderExists.choose_spec.1 order
+  have records := live.record_windows matched split prologue result orderExists.choose order
   rw [← records]
   exact live.registered_names order.registeredView placement _
     orderExists.choose.reads endpoints _ (opening view result) ram

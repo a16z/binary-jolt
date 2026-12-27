@@ -24,14 +24,10 @@ open Ledger Ledger.Epoch1
 open Router.Slots (Checked)
 open Router.Slots.Virtual (VirtualOutput honestPortFields)
 open PathBudget (atNode)
-open private CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
-open private CrossingRegistration.cycle_wire from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
-open private CrossingRegistration.staged_split from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (carry_checked_batch)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_linked_statement)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (staged_slot_split)
 open private Router.Slots.Checked.rejected from
   BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
 
@@ -90,7 +86,7 @@ theorem resume (c : PointerCertificateView b) (access : FrontAccess front)
   · obtain ⟨slot, split⟩ := MemberScale.projected front fit pointer route cov xs pack v ok
     have term := MemberSources.terminal front fit pointer route cov xs
       (MemberRouter.routers_terminal p _)
-    have first := CrossingRegistration.carry_checked
+    have first := carry_checked_batch
       (MemberFolds.checked_output front fit pointer route cov xs pack v d
         (MemberSources.trace_eq p d) (nodeError (phaseLoss r.linkGroups)) term split) prior
     rw [src.checked.cycle_weight_error_eq dims] at first
@@ -101,14 +97,14 @@ theorem resume (c : PointerCertificateView b) (access : FrontAccess front)
       (fun w => PathBudget.atNode_prepend_binary q.uniform w (src.checked.run_prices dims) ns)
       first ?_
     intro tr out passed
-    have same : out.2.2 = d := CrossingRegistration.cycle_data src.checked stmt d tr
+    have same : out.2.2 = d := cycle_run_keeps_data src.checked stmt d tr
     have wire : out.2.1.after.output.linked.statement = stmt :=
-      (CrossingRegistration.cycle_wire src.checked stmt d tr passed).1
+      (cycle_run_linked_statement src.checked stmt d tr passed).1
     rw [same]
     exact next tr passed wire slot split
       (MemberScale.ram_scale front fit pointer route cov xs v out.2.1.after (by rw [wire]; exact split))
   · exact ⟨Router.Slots.Checked.rejected fun tr success =>
-      ok (CrossingRegistration.staged_split src.checked stmt (withInteger m src c front access)
+      ok (staged_slot_split src.checked stmt (withInteger m src c front access)
         run d tr success.1)⟩
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.MemberResume

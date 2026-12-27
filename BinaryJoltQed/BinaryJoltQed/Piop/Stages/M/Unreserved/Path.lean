@@ -60,6 +60,26 @@ verifier runs in that case, and compares it with the plain RV64I verifier (`Rv64
    (`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`); the empty front leaves none.
    The auxiliary opening is absent, since the front committed no auxiliary oracle (step 1).
 
+## Every stage before the openings
+
+The block `M.unreservedChain` (`M/Unreserved/Chain.lean`) runs every stage that Rust runs before
+the openings when the census reserves no M record. Rust's `verify_body`
+(`crates/binary-jolt-verifier/src/verifier.rs:87-100`) reads the execution, which runs
+`spartan.outer` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185`), the
+integer registration whose coverage it then drops (`stream.rs:368-374`) and `router.slots`
+(`stream.rs:248`). `verify_stages` (`verifier.rs:136-144`) then runs `router.cycles` and the
+memory stages. In `router.cycles` no coverage is kept, so the verifier takes the branch that
+checks the advice coverage equation with a zero M count and returns no reduction
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-783`). The memory stream runs
+`memory.value` and `memory.bytecode`
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:81`, `stream.rs:106`), and
+`reduce.cycles` and the opening follow (`crates/binary-jolt-verifier/src/verifier/openings.rs:92`,
+`openings.rs:108`). These are the
+four `run` lines of the block, the tail holding the five stages from `memory.read`. The steps
+that read no message and draw nothing (steps 1 and 3, and the product, Xbigint, Keccak and
+straddle registrations, all empty here) have no `run` line. The opening of the trace commitment
+is the oracle of `open.columns`, so the soundness of the WHIR opening is not in the block.
+
 ## Comparison with RV64I
 
 The verifier is the RV64I stage sequence, `spartan.outer` to `open.columns`, with the checks

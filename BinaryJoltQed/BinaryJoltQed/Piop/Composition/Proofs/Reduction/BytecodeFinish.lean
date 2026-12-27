@@ -30,11 +30,9 @@ open Reduce.Ports (occupiedFamilies)
 open Reduce.Ports.Epoch1 (placedRows PortOutput)
 open PacketClaims (Added Canonical Delta)
 open CrossingRegistration (checked_finish_original placedFinishErrors)
-open private CrossingRegistration.checked_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.bytecodeMoves CrossingRegistration.finishMoves
-  CrossingRegistration.finish_follows from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeBytecodeMoves nativeFinishMoves nativeFinish_follows)
 open private Configured.digit_bc from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Digits
 open private Memory.Bytecode.folds_at from BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
@@ -150,12 +148,12 @@ def batches : Batches (Original.bundle f) :=
 
 /-- The final window depends on the reservation sizes, even for idle families. -/
 def lastWindow : Moves :=
-  CrossingRegistration.finishMoves (oracles := Original.oracles f a ht) s.native
+  nativeFinishMoves (oracles := Original.oracles f a ht) s.native
     (Original.placement f a ht hr hw)
 
 /-- The last two windows of the memory schedule. -/
 def schedule : Moves :=
-  (CrossingRegistration.bytecodeMoves s.native f).followedBy (lastWindow s)
+  (nativeBytecodeMoves s.native f).followedBy (lastWindow s)
 
 /-- The host prices cover the optional vector, the native and joint draws and
 the scheduled rounds. The final reduction and opening each occur once. -/
@@ -165,7 +163,7 @@ def combinedErrors : Errors (schedule s).spec :=
 
 private theorem finish_runs (out : s.BytecodeResult []) :
     (finishAt s y claims off out).Follows (lastWindow s).spec :=
-  CrossingRegistration.finish_follows (source := s) (absent := off)
+  nativeFinish_follows (source := s) (absent := off)
     (access := Original.access f a) (cycle := y) claims out
     (fun present => False.elim (Bool.false_ne_true (off.symm.trans present)))
 
@@ -217,7 +215,7 @@ theorem checked_bytecode_finish (d : f.Sheets) :
   let later := placedFinishErrors (o := Original.oracles f a ht) s.native
     (Original.placement f a ht hr hw)
   have first := CheckedPorts.checked_bytecode_with s y claims d (Retained s y claims)
-  refine CrossingRegistration.checked_step
+  refine checked_schedule_step
     (q := (lastWindow s).spec) (uq := ⟨(lastWindow s).uniform⟩)
     (schedule := (schedule s).spec) (uniform := ⟨(schedule s).uniform⟩)
     (s.bytecodeProtocol y claims [] ()) (PhaseMap.hosted .memoryBytecode (2 + occupied.toNat))

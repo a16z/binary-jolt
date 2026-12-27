@@ -110,14 +110,6 @@ theorem integerFront_cErrBound_lt_one_of_covers {hProth : ProthPrimesPrime}
     ctx.integerFront_cErrBound_lt_one_planned selected.toPlannedSource
       (selected.affordable covers)⟩
 
-/-- `integerFront_cErrBound_lt_one_of_covers` under the name that the integer development still
-uses. -/
-theorem bitzFrontOStage_cErrBound_lt_one_of_covers {hProth : ProthPrimesPrime}
-    {hCount : PublishedPrimeCountBound} (covers : SelectedPlansAffordable)
-    (selected : ctx.SelectedSource hProth hCount) :
-    ctx.integerFront.cErrBound ≤ 2555 / 10000 ∧ ctx.integerFront.cErrBound < 1 :=
-  ctx.integerFront_cErrBound_lt_one_of_covers covers selected
-
 end Rv64imContext
 
 end BinaryJoltQed.Piop.Stages

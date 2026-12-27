@@ -111,13 +111,12 @@ def nodes : List Ledger.Epoch1.Node :=
   (cycleRows (checkedCycleEvents (AdmittedShape.replay i aux))).map Prod.snd ++
     TailBudget.memoryNodes i aux
 
-open private CrossingRegistration.memoryMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeMemoryMoves)
 
 private theorem same_memory (a b : Memory.Bytecode.NativeConfiguration (reader i).admitted)
     (cfg : a.configuration = b.configuration) :
-    CrossingRegistration.memoryMoves (oracles := ResumeCycles.oracles i) a (placement i) =
-      CrossingRegistration.memoryMoves (oracles := ResumeCycles.oracles i) b (placement i) := by
+    nativeMemoryMoves (oracles := ResumeCycles.oracles i) a (placement i) =
+      nativeMemoryMoves (oracles := ResumeCycles.oracles i) b (placement i) := by
   cases a
   cases b
   cases cfg

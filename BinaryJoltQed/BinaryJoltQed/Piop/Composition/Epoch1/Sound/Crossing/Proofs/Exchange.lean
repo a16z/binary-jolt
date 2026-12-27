@@ -257,10 +257,8 @@ theorem packed_slot_point (frame : PlacedHeader) (gs : List (RoutedGather B)) (n
 end Slots
 
 open MvPolynomial
-open private CrossingRegistration.checked_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 
 private theorem exchange_poly (cap : HasCrossingCapacity i)
     (q : MvPolynomial (Fin 17 ⊕ Fin (reader i).admitted.logT) F128)
@@ -383,7 +381,7 @@ private theorem advice_memory {f : PlacedHeader}
       Batches.step read (PhaseMap.hosted .memoryRead 3) after := rfl
   rw [step]
   intro rest h
-  refine CrossingRegistration.checked_step (q := q) (schedule := (MemoryCarry.moves p).spec)
+  refine checked_schedule_step (q := q) (schedule := (MemoryCarry.moves p).spec)
     read (PhaseMap.hosted .memoryRead 3) after runs h d
     (mid := fun _ _ => S) (err := readCost)
     (errors valueCost lastCost) (MemoryCarry.cost p) (fun _ => rfl) Obligations.held ?_
@@ -391,7 +389,7 @@ private theorem advice_memory {f : PlacedHeader}
   have kept : rd.2.2 = d := EpochReadChecked.read_stable (readConfig s.native)
     (Original.bundle f) s.trace (readPlan g) hooks reads.toInput target d trRead
   let r := Read.ConfiguredOutput.native plan rd.2.1
-  refine CrossingRegistration.checked_step (q := tail.spec) (schedule := q)
+  refine checked_schedule_step (q := tail.spec) (schedule := q)
     (value rd.2.1) (PhaseMap.hosted .memoryValue 2)
     (fun v => BytecodeFinish.batches s z (claim rd.2.1 v) off)
     (fun v => BytecodeFinish.follows s z (claim rd.2.1 v) off)
@@ -451,7 +449,7 @@ private theorem checked_advice (cap : HasCrossingCapacity i) :
     let rest := withoutInteger p.source p.absent (Original.access i.frame r.admitted)
     have first := NativeObligations.cycle_batch_restricts p.source stmt d.2
       (Ledger.phaseLoss (AdmittedShape.replay i aux).linkGroups) q deg
-    refine CrossingRegistration.checked_step (q := (MemoryCarry.moves p).spec) (schedule := tail.spec)
+    refine checked_schedule_step (q := (MemoryCarry.moves p).spec) (schedule := tail.spec)
       (p.source.run stmt) p.source.checkedPhases rest (MemoryCarry.follows p)
       (ResumeCycles.follows off i route xs out) d.2
       (err := cycleWeightError p.source
@@ -459,7 +457,7 @@ private theorem checked_advice (cap : HasCrossingCapacity i) :
       (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
       (fun _ => CompressedBudget.staged i aux off route xs) first ?_
     refine fun body _ => ?_
-    have kept := CrossingRegistration.cycle_data p.source stmt d.2 body
+    have kept := cycle_run_keeps_data p.source stmt d.2 body
     generalize (p.source.run stmt).eval d.2 body = result at kept ⊢
     rw [kept]
     refine Checked.weaken (advice_memory p result.2.1 d.2 enabled (MemoryCarry.follows p result.2.1))
@@ -480,8 +478,7 @@ open Protocol.Tables (ofBool)
 open BinaryJoltQed.Records.PublicTiles (cubeWeight)
 open private Memory.Bytecode.selected_variant from
   BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
-open private CrossingRegistration.reader_mem from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (readerFamily_mem)
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
 open private MatchingLoss.trace_live MatchingLoss.atCycle from
@@ -643,7 +640,7 @@ private theorem load_separated (stmt : plan.Statement) (d : o.bundle.Data)
   refine records_disjoint (config := readConfig plan.program) (readPlan g) _ _ (plan.trace d) d
     fun accessor j bit r hr time => ?_
   let f := readerFamily g accessor
-  have occ : f ∈ occupiedFamilies g := CrossingRegistration.reader_mem g accessor
+  have occ : f ∈ occupiedFamilies g := readerFamily_mem g accessor
   have load : f = .load := by
     cases e : f with
     | load => rfl
@@ -791,8 +788,7 @@ private theorem load_of_separated (cap : HasCrossingCapacity i) (h : History i.f
     ResumeCycles.gathers_eq off i route xs] at out
   exact out
 
-open private CrossingRegistration.cycle_wire from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_linked_statement)
 open private Placed.entry_sample from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
 
 private theorem reject_bad_key (cap : HasCrossingCapacity i)
@@ -838,7 +834,7 @@ private theorem reject_bad_key (cap : HasCrossingCapacity i)
     rfl
   obtain ⟨coeff, fixed⟩ := fixed_correction p stmt D.2
   have cycle := adjusted_cycle p coeff (FitCycles.dimensions i aux p) route sources stmt D.2 bad
-  refine CrossingRegistration.checked_step (q := (MemoryCarry.moves p).spec)
+  refine checked_schedule_step (q := (MemoryCarry.moves p).spec)
     (schedule := (localTail i).spec) (p.source.run stmt) p.source.checkedPhases
     (withoutInteger p.source p.absent access) (MemoryCarry.follows p) (prices.2.1 stmt) D.2
     (err := cycleWeightError p.source
@@ -846,8 +842,8 @@ private theorem reject_bad_key (cap : HasCrossingCapacity i)
     (MemoryCarry.cost p) (CompressedBudget.cycleRate i aux)
     (fun _ => CompressedBudget.staged i aux off route xs) cycle ?_
   refine fun body passed => ?_
-  have kept := CrossingRegistration.cycle_data p.source stmt D.2 body
-  have wire := (CrossingRegistration.cycle_wire p.source stmt D.2 body passed).1
+  have kept := cycle_run_keeps_data p.source stmt D.2 body
+  have wire := (cycle_run_linked_statement p.source stmt D.2 body passed).1
   generalize (p.source.run stmt).eval D.2 body = result at kept wire ⊢
   rw [kept]
   exact adjusted_memory p result.2.1 D.2 occ (RunSlots.routeAt_agrees off i xs D.2)

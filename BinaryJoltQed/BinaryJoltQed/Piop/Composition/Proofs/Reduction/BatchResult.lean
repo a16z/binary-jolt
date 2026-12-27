@@ -19,8 +19,7 @@ open Integer.Bridge Router.Cycles
 open Reduce.Cycles (TableView)
 open private Integer.Bridge.JoinHost.checkedProtocol_keeps from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
-open private CrossingRegistration.batch_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (runWith_keeps_data)
 
 variable {a : Admitted} {oracles : ConfiguredOracles a}
     {host : JoinHost a oracles} {view : TableView a oracles.bundle} {p : Placement view}
@@ -137,7 +136,7 @@ theorem runWith_shape (stmt : host.Statement) (data : oracles.bundle.Data)
         k.batch.outputSlotPoint r = (host.native.view stmt).slotPoint ∧
         k.batch.outputCyclePoint r = point ∧ k.batch.outputLinks r = linked.links := by
   intro result k r out
-  have datum := CrossingRegistration.batch_data (host := host) source.checkedBatch stmt data tr
+  have datum := runWith_keeps_data (host := host) source.checkedBatch stmt data tr
   obtain ⟨linked, point, opening, same, eq⟩ :=
     batch_shape (host := host) source.checkedBatch stmt data tr
   have built : r = k.batch.output linked point opening := eq

@@ -22,14 +22,17 @@ carries both at `x` (`ZicclsmFrontParams.IoSideAt`): its data side family holds 
 `EntryPc` and the output tables with the port writes (`ZicclsmFrontParams.ioSide`), as the plain
 RV64I front holds `EntryAt` and `OutputsAt`.
 
-The iff still needs three things that the certificate's parameters do not yet fix.
+The iff needs one set of port tables: the front's output table adds the port writes of the
+front's port tables, the tail's output claim those of the tables read off the port sums
+(`zicclsmSumHooks`), and with a port write in one and not the other the two output claims differ.
+The soundness statement for halting Sail runs (`rv64iZicclsmStage_haltingSailRun_sound`) fixes the
+front's port tables to `zicclsmSumHooks`, as Rust's verifier has one `RA_P` and one `WA_P` per
+family (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). The iff still
+needs two things that the certificate's parameters do not yet fix.
 
 * **One bit table.** The front reads the committed data through one bit table and the tail
   through another. With unrelated tables the iff fails: take honest front data and a tail table
   whose final RAM differs at one I/O word.
-* **One set of port tables.** The front's output table adds the port writes of the front's port
-  tables, the tail's output claim those of the tables read off the port sums
-  (`zicclsmSumHooks`). With a port write in one and not the other the two output claims differ.
 * **The tail input.** The tail input carries the added column claims, the store increment claim,
   the code claim and the router data of the port members, which must be built from the output of
   `router.cycles` and the value bind's claims.

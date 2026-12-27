@@ -329,7 +329,7 @@ The certificate is over the abstract admission `adm` and the supplied table read
 table `bitsOf` is a parameter independent of the trace view `view`, and the statement holds for
 every such pair; the full verifier ties the two by `LayoutTableAgrees` (`rv64iZicclsm_cert`).
 Nor does it assume that the placement is the allocator's (`ZicclsmAdmitted.PlacementAllocated`),
-or that the committed cells of the placed rectangles are bits (`TableAgreesZicclsm`).
+or that every committed cell is a bit (`TableAgreesZicclsm`).
 
 The proof runs the block one line at a time (`Stage.Cert.bindScope`, `Stage.Cert.bindComplete`);
 the seams are exact (`zicclsmFront_valueBind_pre`, `zicclsmFront_slots_pre`). -/
