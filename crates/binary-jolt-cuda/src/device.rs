@@ -12,7 +12,6 @@ pub(crate) mod keccak;
 pub(crate) mod launch;
 pub mod ops;
 mod plan;
-pub mod replay;
 pub mod schedule;
 mod table;
 pub mod telemetry;
@@ -27,18 +26,14 @@ pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-pub use budget::{
-    advice_identity_bytes, advice_slot_bytes, check_rule49_fit, fits, fits_rule49,
-    role_external_ingress_bound, scheduled_identity_bytes, snapshot_identity_bytes,
-    snapshot_slot_bytes, ContinuationPlanError, ExpandRefusal, Refusal, Rule49Bounds, Rule49Fit,
-    Rv64iPlanError, Shape, StreamFitReceipt, StrictReleaseCapacities, ADVICE_SLOT_BYTES,
-    ARENA_RESERVE_BYTES, DEVICE_BYTES, FORECAST_PROXY_BYTES, MAX_CHECKPOINTS_PER_CUT,
-    MAX_SOURCE_COPY_NODES, RAM25_SNAPSHOT_SLOT_BYTES, SOURCE_EXTENSION_BYTES,
-    WARM_CONTROL_CAP_BYTES, WORKER_AUTH_BYTES, X_WARM_CONTROL_SHARE_BYTES,
-};
-pub(crate) use budget::{family_prefix_shares, fits_regenerating, StreamArtifacts, BITZ_FRONT};
 #[cfg(test)]
-pub(crate) use budget::{mixed, placed_reduce_program};
+pub(crate) use budget::placed_reduce_program;
+pub(crate) use budget::{family_prefix_shares, fits_regenerating, StreamArtifacts, BITZ_FRONT};
+pub use budget::{
+    fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
+    StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES, MAX_CHECKPOINTS_PER_CUT,
+    RAM25_SNAPSHOT_SLOT_BYTES, WORKER_AUTH_BYTES,
+};
 pub(crate) use budget::{
     MEMORY_BYTECODE, MEMORY_READ, MEMORY_VALUE, OUTER, ROUTER_CYCLES, ROUTER_SLOTS,
 };
@@ -55,10 +50,14 @@ pub(crate) use expand::{
 };
 pub use expand::{ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;
-pub(crate) use ffi::{Handle, Status};
+#[cfg(feature = "cuda")]
+pub(crate) use ffi::{
+    binary_jolt_m_records_launch, binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch,
+};
+pub(crate) use ffi::{Handle, Status, SUCCESS};
 pub use ops::{add, bind, bind_round, eq, mul, round, split_eq, sum, Scalar};
 pub use plan::{ArenaPlan, PlanError, Region, TableId};
-pub(crate) use plan::{StaticInput, ALIGN, SCRATCH_PARTIALS};
+pub(crate) use plan::{StaticInput, ALIGN};
 #[cfg(any(test, feature = "test-utils"))]
 use schedule::receipts::VramSummary;
 #[cfg(test)]
@@ -97,9 +96,9 @@ use ffi::{
     cuda_stream_destroy, DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR,
     DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT,
     ERROR_MEMORY_ALLOCATION, EVENT_DISABLE_TIMING, HOST_ALLOC_DEFAULT, STREAM_NON_BLOCKING,
-    SUCCESS,
 };
 use upload::UploadLock;
+use whir::static_rows::{plan_preserves_spans, AuthenticatedStatic};
 use whir::{AUX_CODEWORD, CODEWORD};
 
 #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
@@ -361,6 +360,7 @@ pub(crate) struct DeviceInner {
     #[cfg(feature = "cuda")]
     pub staging: IngressStaging,
     pub whir_transfer_bytes: usize,
+    pub(in crate::device) static_whir: Mutex<Option<AuthenticatedStatic>>,
 }
 
 #[derive(Debug, Default)]
@@ -839,6 +839,7 @@ impl Device {
         // SAFETY: select this device on the calling thread before touching allocations.
         setup("cudaSetDevice", unsafe { cuda_set_device(inner.ordinal) })?;
         if allow_grow && needed_arena > inner.arena_capacity {
+            inner.invalidate_static_whir();
             let _span =
                 tracing::info_span!("continuation.block.pre.arena_alloc", bytes = needed_arena)
                     .entered();
@@ -893,6 +894,7 @@ impl Device {
                 inner.upload_capacities[index] = needed;
             }
         }
+        inner.reconcile_static_whir(&plan);
         inner.plan = plan;
         inner.whir_transfer_bytes = whir_transfer;
         inner.upload_next = UploadLock::default();
@@ -981,6 +983,21 @@ impl DeviceInner {
             #[cfg(feature = "cuda")]
             staging: IngressStaging::default(),
             whir_transfer_bytes,
+            static_whir: Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn invalidate_static_whir(&self) {
+        *context::lock(&self.static_whir) = None;
+    }
+
+    pub(crate) fn reconcile_static_whir(&self, plan: &ArenaPlan) {
+        let mut slot = context::lock(&self.static_whir);
+        if slot
+            .as_ref()
+            .is_some_and(|entry| !plan_preserves_spans(plan, entry.spans))
+        {
+            *slot = None;
         }
     }
 
@@ -1092,12 +1109,14 @@ impl DeviceInner {
         #[cfg(all(test, not(feature = "cuda")))]
         if !self.host_arena.is_empty() {
             self.released = true;
+            self.invalidate_static_whir();
             return self.check_healthy();
         }
         if self.released {
             return self.check_healthy();
         }
         self.released = true;
+        self.invalidate_static_whir();
         let mut first_error = self.fault();
         let active = self.active.load(Ordering::Acquire);
         #[cfg(feature = "cuda")]
@@ -1221,8 +1240,8 @@ impl Drop for DeviceInner {
     }
 }
 
-/// `build.rs` emits sm_89, sm_100, and sm_120 cubins plus compute_100 and
-/// compute_120 PTX, so a device runs this build's kernels at 8.9, 10.x, or 12.x.
+/// `build.rs` emits `sm_120` cubins plus `compute_120` PTX, so setup accepts
+/// compute capability `12.0` only.
 fn check_capability(major: u32, minor: u32) -> Result<(), GpuError> {
     if crate::capability::supports_compiled_target(major, minor) {
         Ok(())
@@ -1293,13 +1312,21 @@ impl Device {
 mod capability_tests {
     use super::{check_capability, GpuError};
 
-    // keep: (a) only compute capabilities with a compiled kernel image pass setup
+    // keep: (a) only compute capability 12.0 passes setup
     #[test]
     fn capability_matches_compiled_targets() {
-        for (major, minor) in [(8, 9), (10, 0), (10, 1), (12, 0), (12, 1)] {
-            assert_eq!(check_capability(major, minor), Ok(()));
-        }
-        for (major, minor) in [(8, 6), (8, 7), (9, 0), (11, 0), (13, 0)] {
+        assert_eq!(check_capability(12, 0), Ok(()));
+        for (major, minor) in [
+            (8, 6),
+            (8, 9),
+            (9, 0),
+            (10, 0),
+            (10, 1),
+            (11, 0),
+            (12, 1),
+            (12, 2),
+            (13, 0),
+        ] {
             let refusal = Err(GpuError::Capability { major, minor });
             assert_eq!(check_capability(major, minor), refusal);
         }

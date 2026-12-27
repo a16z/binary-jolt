@@ -39,7 +39,7 @@ pub use layout::{
 pub(crate) use pads::prime_sends;
 pub use pads::IntegerPads;
 pub use query::{batched_claim, block_weight, block_weights};
-pub use residual::{FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS};
+pub use residual::{BATCH_LOSS, FREE_CELLS, RESIDUAL_LOSS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS};
 pub use sampler::{sample, Support, Window, WindowDraw};
 #[cfg(feature = "test-utils")]
 pub(crate) use verify::verify_clear_stream;
@@ -89,8 +89,8 @@ pub enum PiopError {
     ResidualSlots,
     #[error("the residual rounds were rejected")]
     ResidualSumcheck,
-    #[error("the residual's endpoints do not match its final round or terminal")]
-    ResidualCheck,
+    #[error("the batch draw's proof of work was rejected")]
+    BatchGrind,
     #[error("a ZK challenge rejected both of its windows")]
     ChallengeExhausted,
     #[error("the modulus is not below 2^b of the integer pads")]
