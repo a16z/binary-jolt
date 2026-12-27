@@ -2362,6 +2362,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Chain/Advice.lean`](BinaryJoltQed/Piop/Stages/M/Chain/Advice.lean) | The `Advice(r₃)` cell of `router.cycles` for RV64IM | hand-written |
 | [`Piop/Stages/M/Chain/Hosted.lean`](BinaryJoltQed/Piop/Stages/M/Chain/Hosted.lean) | The hosted steps of the reserved RV64IM verifier | hand-written |
 | [`Piop/Stages/M/Chain/TailAux.lean`](BinaryJoltQed/Piop/Stages/M/Chain/TailAux.lean) | The auxiliary claim that the reserved RV64IM middle passes to the tail | hand-written |
+| [`Piop/Stages/M/Chain/ToTail.lean`](BinaryJoltQed/Piop/Stages/M/Chain/ToTail.lean) | From the output of the reserved RV64IM middle to the input of the tail | hand-written |
 | [`Piop/Stages/M/ChainCert.lean`](BinaryJoltQed/Piop/Stages/M/ChainCert.lean) | The certificate of the reserved RV64IM verifier | hand-written |
 | [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/Context.lean`](BinaryJoltQed/Piop/Stages/M/Front/Context.lean) | The public context of the RV64IM integer front | hand-written |
