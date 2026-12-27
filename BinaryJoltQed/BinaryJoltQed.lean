@@ -1414,6 +1414,7 @@ import BinaryJoltQed.Piop.Integer.Defs.ProtocolSpec
 import BinaryJoltQed.Piop.Integer.Defs.Records
 import BinaryJoltQed.Piop.Integer.Defs.Replay
 import BinaryJoltQed.Piop.Integer.Defs.Routing
+import BinaryJoltQed.Piop.Integer.Defs.SampledArithmetic
 import BinaryJoltQed.Piop.Integer.Defs.SharedCycle
 import BinaryJoltQed.Piop.Integer.Defs.Single
 import BinaryJoltQed.Piop.Integer.Defs.Stage
@@ -2277,6 +2278,10 @@ import BinaryJoltQed.Piop.Stages.HostedBatch
 import BinaryJoltQed.Piop.Stages.HostedBatchCert
 import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Layout
+import BinaryJoltQed.Piop.Stages.M.Bridge.Register
+import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
+import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
+import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.BlockCommitted
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode.ColumnFolds
@@ -2422,6 +2427,7 @@ import BinaryJoltQed.Piop.VirtualOperands.Registration
 import BinaryJoltQed.Piop.VirtualOperands.Source
 import BinaryJoltQed.Piop.VirtualOperands.Weight
 import BinaryJoltQed.Piop.WitnessOracle
+import BinaryJoltQed.Protocol.Bytecode.Configured
 import BinaryJoltQed.Protocol.Bytecode
 import BinaryJoltQed.Protocol.BytecodeHost
 import BinaryJoltQed.Protocol.Catalogue.Batches
@@ -2541,6 +2547,8 @@ import BinaryJoltQed.Spec.Defs.Machine
 import BinaryJoltQed.Spec.Defs.Placement.Epoch1
 import BinaryJoltQed.Spec.Defs.Placement
 import BinaryJoltQed.Spec.Defs.Plan
+import BinaryJoltQed.Spec.Defs.PortId
+import BinaryJoltQed.Spec.Defs.PortIdFacts
 import BinaryJoltQed.Spec.Defs.Program.Metadata
 import BinaryJoltQed.Spec.Defs.Program
 import BinaryJoltQed.Spec.Defs.Relation.Epoch1
