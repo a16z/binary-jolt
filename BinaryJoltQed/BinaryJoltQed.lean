@@ -2358,6 +2358,7 @@ import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
 import BinaryJoltQed.Piop.Stages.M.Outer.Draws
 import BinaryJoltQed.Piop.Stages.M.Outer.Handoff
 import BinaryJoltQed.Piop.Stages.M.Outer.Hosted
+import BinaryJoltQed.Piop.Stages.M.Outer.HostedRv64im
 import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
 import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
