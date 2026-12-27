@@ -6,7 +6,7 @@ use binary_jolt_verifier::bitz::bridge::slots::SlotsShape;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use jolt_field::F128;
 
-use super::Shape;
+use super::{Shape, StreamArtifacts};
 use crate::backend::{CyclesLayout, RouterLayouts, SlotsLayout};
 use crate::device::schedule::router_cycles::bridge::{
     BridgeProjectionCapacity, BridgeProjectionLayout, CompactBridgeLayout,
@@ -66,6 +66,7 @@ impl Shape {
             prefix_pairs,
             prefix_shares,
             false,
+            None,
         )
     }
 
@@ -82,6 +83,28 @@ impl Shape {
         prefix_pairs: usize,
         prefix_shares: usize,
     ) -> Result<(), ScheduleError> {
+        self.router_slots_for_families_with_artifacts(
+            layout,
+            bytecode,
+            families,
+            prefix_members,
+            prefix_pairs,
+            prefix_shares,
+            None,
+        )
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "explicit slot layout capacities")]
+    pub(super) fn router_slots_for_families_with_artifacts(
+        &mut self,
+        layout: &Layout,
+        bytecode: &Bytecode,
+        families: &FamilyDescriptor,
+        prefix_members: usize,
+        prefix_pairs: usize,
+        prefix_shares: usize,
+        artifacts: Option<&mut StreamArtifacts>,
+    ) -> Result<(), ScheduleError> {
         self.declare_router_slots(
             layout,
             bytecode,
@@ -89,6 +112,7 @@ impl Shape {
             prefix_pairs,
             prefix_shares,
             families.has_straddle_load(),
+            artifacts,
         )?;
         if (layout.configuration().zicclsm()
             || families.straddle_records().iter().any(Option::is_some))
@@ -109,6 +133,7 @@ impl Shape {
         Ok(())
     }
 
+    #[expect(clippy::too_many_arguments, reason = "explicit slot layout capacities")]
     fn declare_router_slots(
         &mut self,
         layout: &Layout,
@@ -117,6 +142,7 @@ impl Shape {
         prefix_pairs: usize,
         prefix_shares: usize,
         straddle_load: bool,
+        artifacts: Option<&mut StreamArtifacts>,
     ) -> Result<(), ScheduleError> {
         if self.routers.slots.is_some() {
             return Err(ScheduleError::Declared("router.slots"));
@@ -130,6 +156,7 @@ impl Shape {
                 prefix_pairs,
                 prefix_shares,
                 straddle_load,
+                artifacts,
             )
         })?);
         Ok(())
@@ -148,13 +175,23 @@ impl Shape {
         families: &FamilyDescriptor,
         hosted: &[HostedCyclesCapacity],
     ) -> Result<(), ScheduleError> {
+        self.router_cycles_with_artifacts(layout, bytecode, families, hosted, None)
+    }
+
+    pub(super) fn router_cycles_with_artifacts(
+        &mut self,
+        layout: &Layout,
+        bytecode: &Bytecode,
+        families: &FamilyDescriptor,
+        hosted: &[HostedCyclesCapacity],
+        artifacts: Option<&mut StreamArtifacts>,
+    ) -> Result<(), ScheduleError> {
         if self.routers.cycles.is_some() {
             return Err(ScheduleError::Declared("router.cycles"));
         }
-        self.routers.cycles =
-            Some(self.declaring(|shape| {
-                CyclesLayout::declare(shape, layout, bytecode, families, hosted)
-            })?);
+        self.routers.cycles = Some(self.declaring(|shape| {
+            CyclesLayout::declare(shape, layout, bytecode, families, hosted, artifacts)
+        })?);
         Ok(())
     }
 

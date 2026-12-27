@@ -42,7 +42,7 @@ use self::hosted::HostedCycles;
 pub use self::image::{
     digit_words, ImageError, ImageShape, RouterCyclesImage, FACTORS, MAX_DIGITS, MAX_WORDS, SHAPES,
 };
-pub(crate) use self::image::{ImageArgs, ResidentProgram};
+pub(crate) use self::image::{ImageArgs, ProgramBytecode, ResidentProgram};
 use self::state::FIELDS;
 use super::compile::{Step, FIELDS as SCHEDULE_FIELDS};
 use super::outer::{equality, Region, Slots, Table};
@@ -1521,7 +1521,7 @@ impl RouterCyclesLayout {
                 RouterCyclesResident::new(
                     ctx,
                     trace,
-                    &program.selectors,
+                    &program.bytecode.selectors,
                     plan.log_t,
                     crossings.as_ref(),
                 )
