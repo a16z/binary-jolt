@@ -818,7 +818,9 @@ impl CrossingUploadLayout {
             _ => self.prepare_input(ram_ports)?,
         };
         let records = [0, 1].map(|i| declared[i].map(|exp| (exp, input.counts[i])));
-        let fault = DeviceTable::from_host(ctx, self.fault, &[0_u32])?.into_read_only();
+        let fault = ctx.reserve(self.fault, 1)?;
+        ctx.stage_table(&fault, &[0_u32])?;
+        let fault = fault.into_read_only();
         let mut masks: [Option<DeviceTable<u64>>; 2] = [None, None];
         for i in 0..2 {
             if records[i].is_some() {
@@ -1032,9 +1034,9 @@ impl CrossingMaps {
 }
 
 /// The device `router.slots` producer. Either its fold (see
-/// [`RouterSlots::with_fold`]) or the caller must write the folds into
-/// [`RouterSlotsTables::fold`], and the caller must upload [`route_weights`]
-/// into [`RouterSlotsTables::weight`], before round 0.
+/// [`RouterSlots::with_fold`]) writes [`RouterSlotsTables::fold`] and
+/// [`RouterSlotsTables::weight`] on round 0's stream, or the caller must
+/// upload both (using [`route_weights`] for the weights) before round 0.
 pub(crate) struct RouterSlots<'a> {
     core: SlotsCore<'a, &'a DeviceTable<F128>>,
     inputs: Vec<&'a DeviceTable<F128>>,
@@ -1084,6 +1086,7 @@ impl<'a> RouterSlots<'a> {
         if fields != Some(inputs.partials.len())
             || args.shards as usize != shards(args.cycles as usize)
             || args.partials != inputs.partials.device()
+            || args.program != inputs.program.device()
             || args.eq != inputs.eq.device()
             || args.output_weights != inputs.output_weights.device()
             || inputs.eq.len() < FoldProgram::equality_len(args.cycles as usize)
@@ -1583,22 +1586,22 @@ impl RouterSlotsProgram {
                 ctx.reserve(weight_half, half)?,
                 ctx.reserve(scratch, SCRATCH_FIELDS)?,
                 ctx.reserve(eq, FoldProgram::equality_len(cycles))?,
-                match &resident.rows.stream {
-                    Some(cache) => cache.fields(
+                if let Some(cache) = &resident.rows.stream {
+                    cache.fields(
                         ctx,
                         program,
                         fold_program.fields_len(),
                         fold_program.packed_fields(),
-                    )?,
-                    None => {
-                        let table = ctx.reserve(program, fold_program.fields_len())?;
-                        ctx.stage_table(&table, fold_program.packed_fields())?;
-                        table.into_read_only()
-                    }
+                    )?
+                } else {
+                    let table = ctx.reserve(program, fold_program.fields_len())?;
+                    ctx.stage_table(&table, fold_program.packed_fields())?;
+                    table.into_read_only()
                 },
             ];
             let output_weights =
-                DeviceTable::from_host(ctx, self.layout.output_weights, call.output_weights)?;
+                ctx.reserve(self.layout.output_weights, call.output_weights.len())?;
+            ctx.stage_table(&output_weights, call.output_weights)?;
             let partials = ctx.reserve(self.layout.partials, partial_fields)?;
             (prepared, tables, output_weights, partials, gathers)
         };
@@ -1784,12 +1787,9 @@ impl RouterSlotsLayout {
             let partials = shape.table::<F128>(partial_fields, ROUTER_SLOTS..=ROUTER_SLOTS)?;
             let output_weights =
                 shape.table::<F128>(plan.output_weights_len, ROUTER_SLOTS..=ROUTER_SLOTS)?;
-            let bytes = lens
-                .iter()
-                .try_fold(
-                    partial_fields.checked_add(plan.output_weights_len),
-                    |sum, &len| sum?.checked_add(len),
-                )
+            let bytes = partial_fields
+                .checked_add(plan.output_weights_len)
+                .and_then(|init| lens.iter().try_fold(init, |sum, &len| sum.checked_add(len)))
                 .and_then(|fields| fields.checked_mul(size_of::<F128>()))
                 .and_then(|bytes| u64::try_from(bytes).ok())
                 .ok_or(PlanError::Overflow)?;
