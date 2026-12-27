@@ -2378,6 +2378,7 @@ import BinaryJoltQed.Piop.Stages.M.Tail.TailClaims
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Chain
 import BinaryJoltQed.Piop.Stages.M.Unreserved.ChainCert
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Checks
+import BinaryJoltQed.Piop.Stages.M.Unreserved.Entries
 import BinaryJoltQed.Piop.Stages.M.Unreserved.FrontChecks
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Messages
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Middle
