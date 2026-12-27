@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.LaneRows
+import BinaryJoltQed.Constraints.Run.Proofs.Crossing
 import BinaryJoltQed.Constraints.Run.Proofs.Statements
 import BinaryJoltQed.Constraints.Run.Proofs.Stored
 
@@ -34,6 +35,10 @@ Only the cycle-`j` column of the routed witness is compared, so the records and 
   family.
 * `zicclsmCyclesStored_of_pre`: every cycle fetches a stored row under `ZicclsmPre`, since the
   vanishing residual selects a valid row and a valid encoded row stores a bytecode row.
+* `crossingBit_eq_counts`: the crossing bit at a cycle is the parity of the record counts.
+* `crossingLoadsAdmitted_of_zicclsmPre`: without the load family no cycle fetches a crossing
+  load, since a crossing cycle then carries a store record, whose kind the key link gives to the
+  fetched row.
 * `zicclsmRoutedColumns_of_pre`, `straddleCyclesQuiet_of_zicclsmPre`: the same under
   `ZicclsmPre`, with the stored rows and the crossing loads as premises.
 -/
@@ -334,6 +339,78 @@ theorem zicclsmCyclesStored_of_lanes {bits : adm.layout.BitTable}
     ((laneResidual_congr_cycle _ (zicclsmLaneWitness_cycle hl hs hD) 1).symm.trans (lanes 1 j))
   exact ⟨k, row, idx, storesRow_of_withInitialRam st⟩
 
+/-- **The crossing bit is the parity of the record counts**: under the hypotheses of
+`zicclsmCyclesStored_of_lanes`, if the load and store record counts at cycle `j` are the bits
+`bl` and `bs`, the configured crossing bit at `j` is `bl ^^ bs`. Bit 4 of the packed lane row 4
+is the routed column of control bit 3 (`Constraints.Run.packedCrossing`), which is the crossing
+bit plus both record counts (`Constraints.Run.canonical_crossing_control`). -/
+theorem crossingBit_eq_counts {bits : adm.layout.BitTable} {R : StraddleReading adm.layout}
+    (countBit : ∀ family j, ∃ b, R.count family j = ofBool b)
+    (incBit : ∀ k i j, ∃ b, R.increment k i j = ofBool b)
+    (chunks : ChunksOneHot adm.widths (bitsField bits))
+    (lanes : ∀ i j, Tables.laneResidual Encoding.theta (zicclsmLaneWitness adm bits R) i j = 0)
+    (j : Fin (2 ^ adm.layout.logT)) {bl bs : Bool}
+    (hl : R.count .load j = ofBool bl) (hs : R.count .store j = ofBool bs) :
+    Constraints.Run.crossingBit zicclsmConfiguration bits adm.widths adm.pub j = (bl ^^ bs) := by
+  obtain ⟨D, hD⟩ := cycleHistory_exists incBit j
+  obtain ⟨k, row, idx, st⟩ := zicclsmCyclesStored_of_lanes countBit incBit chunks lanes j
+  have witness := zicclsmLaneWitness_cycle (bits := bits) hl hs hD
+  have hot := Constraints.Run.hot_of_embed bits adm.widths (fun _ _ => rfl) chunks j
+  have control := Constraints.Run.canonical_crossing_control zicclsmConfiguration (by decide)
+    rfl F128 adm.widths (zicclsmCycleRows adm D) adm.lowestAddress.toBitVec
+    adm.occupancy.hasLoad _ bits (crossingParityRecords j.val bl bs) j hot
+    ⟨k, row, idx, storesRow_withInitialRam st⟩
+  have bit (c : Fin 448) : Tables.IsBit (zicclsmLaneWitness adm bits R c j) := by
+    rw [witness c]
+    unfold zicclsmRoutes
+    rw [Constraints.Run.Routing.witness_map bits adm.widths _ _ j _ zicclsmConfiguration _
+      Constraints.Run.recordIncrement_eq]
+    exact Tables.isBit_bitHom _
+  have zero := control.symm.trans
+    ((witness _).symm.trans (Constraints.Run.packedCrossing _ j bit (lanes 4 j)))
+  rw [crossingCorrection_cycle] at zero
+  generalize Constraints.Run.crossingBit zicclsmConfiguration bits adm.widths adm.pub j = cb
+    at zero ⊢
+  cases cb <;> cases bl <;> cases bs <;> first | rfl | simp [ofBool] at zero
+
+/-- Without the load family the load count of the decoded reading is zero. -/
+theorem readingOf_count_load (adm : ZicclsmAdmitted) (rows : StraddleRows)
+    (noLoad : adm.occupancy.hasLoad = false) (j : Fin (2 ^ adm.layout.logT)) :
+    (adm.readingOf rows).count .load j = 0 := by
+  have h : (adm.occupancy.records .load).isSome = false := noLoad
+  simp only [ZicclsmAdmitted.readingOf, h, Bool.false_eq_true, ↓reduceIte]
+
+/-- A store count of one at cycle `j` comes from a live record of the declared store family whose
+cycle is `j`. -/
+theorem readingOf_store_record (adm : ZicclsmAdmitted) (rows : StraddleRows)
+    {j : Fin (2 ^ adm.layout.logT)} (h : (adm.readingOf rows).count .store j = 1) :
+    ∃ m, adm.occupancy.records .store = some m ∧
+      ∃ g < (adm.census .store).live, (rows .store g).cycle = j.val := by
+  simp only [ZicclsmAdmitted.readingOf] at h
+  split_ifs at h with hs
+  · obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp hs
+    simp only [KeyLink.countTable, KeyLink.pushWeight, VirtualOperands.RecordTable.push] at h
+    obtain ⟨g, hg, ne⟩ := Finset.exists_ne_zero_of_sum_ne_zero (h ▸ one_ne_zero)
+    refine ⟨m, hm, g, Finset.mem_range.mp hg, ?_⟩
+    by_contra hc
+    exact ne (ite_eq_right hc)
+  · exact absurd h zero_ne_one
+
+/-- **Under Zicclsm the access kind fixes the store flag**: a row whose configured access kind is
+`k` is a store row exactly when `k` is a store kind.
+`crates/binary-jolt-arith/src/decode.rs::line` -/
+theorem isStore_eq_stores_of_accessKind {cfg : Bytecode.Configuration} {row : BytecodeRow}
+    {k : Bytecode.AccessKind} (lines : cfg.ZicclsmLines) (kind : row.accessKind cfg = some k) :
+    k.isStore = Bytecode.stores row := by
+  unfold Bytecode.BytecodeRow.accessKind at kind
+  unfold Bytecode.stores
+  cases hv : row.variant with
+  | none => simp [hv] at kind
+  | some v =>
+    simp only [hv, Option.bind_some, Bytecode.Variant.lineFor_eq_withFlags cfg,
+      lines.1, lines.2] at kind
+    cases v <;> cases kind <;> rfl
+
 variable {O : OracleBundle} (view : TableView adm.layout O)
   (bitsOf : O.Data → adm.layout.BitTable)
 
@@ -342,6 +419,44 @@ theorem zicclsmCyclesStored_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsO
     ZicclsmCyclesStored adm (bitsOf d) :=
   zicclsmCyclesStored_of_lanes (readingOf_count_bit adm _) (readingOf_increment_bit adm _)
     pre.1.2.2.2.2.1 pre.1.1
+
+/-- **Without the load family no cycle fetches a crossing load, under the input claims of the
+Zicclsm PIOP.** The load count is zero, so at a crossing cycle the store count is one
+(`crossingBit_eq_counts`): a live store record names the cycle, and the key link gives the
+fetched row the record's access kind (`StraddleKeyLinkHolds`), a store kind. Rust skips the
+Memory forms of crossing loads when the load family is absent
+(`crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane`, lines 461-474). -/
+theorem crossingLoadsAdmitted_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d) :
+    Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration adm.occupancy.hasLoad (bitsOf d)
+      adm.widths adm.pub := by
+  intro noLoad j cross
+  let rows := adm.straddleRowsOf view d
+  obtain ⟨bl, hl⟩ := readingOf_count_bit adm rows .load j
+  obtain ⟨bs, hs⟩ := readingOf_count_bit adm rows .store j
+  have parity := crossingBit_eq_counts (readingOf_count_bit adm _) (readingOf_increment_bit adm _)
+    pre.1.2.2.2.2.1 pre.1.1 j hl hs
+  have bl0 : bl = false := by
+    have h := (readingOf_count_load adm rows noLoad j).symm.trans hl
+    cases bl
+    · rfl
+    · simp [ofBool] at h
+  subst bl0
+  rw [cross, Bool.false_xor] at parity
+  rw [← parity] at hs
+  obtain ⟨m, hm, g, glive, gcyc⟩ := readingOf_store_record adm rows hs
+  obtain ⟨⟨h, i⟩, hu⟩ :=
+    Option.isSome_iff_exists.mp (((adm.census .store).unrank_isSome_iff g).mpr glive)
+  have hpair : Zicclsm.tablePair (adm.table .store (rows .store)) g =
+      some (Straddle.Family.store.pair h) := by
+    show ((adm.census .store).unrank g).map (fun p => Straddle.Family.store.pair p.1) = _
+    rw [hu]
+    rfl
+  have hj : (rows .store g).cycle < 2 ^ adm.layout.logT := by rw [gcyc]; exact j.isLt
+  obtain ⟨kind, -, -⟩ := pre.2.1.2.1 .store m hm g _ hpair hj
+  rw [show (⟨(rows .store g).cycle, hj⟩ : Fin (2 ^ adm.layout.logT)) = j from Fin.ext gcyc]
+    at kind
+  have store := store_pairs_store _ (List.mem_iff_get.mpr ⟨h, rfl⟩)
+  exact (isStore_eq_stores_of_accessKind zicclsmConfiguration_lines kind).symm.trans store
 
 /-- **The mask-2 routing identity under the input claims of the Zicclsm PIOP**, given that every
 cycle fetches a stored row (`ZicclsmCyclesStored`) and that without the load family no cycle
