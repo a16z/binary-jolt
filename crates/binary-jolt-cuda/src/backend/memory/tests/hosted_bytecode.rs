@@ -689,7 +689,8 @@ fn hosted_bytecode_ports_prepares_and_validates_straddle_proof() {
         let session = backend.session(&missing_read).unwrap();
         let err = session
             .ingress(&checked, TraceRows::Host(f.witness.bits()))
-            .unwrap_err();
+            .err()
+            .unwrap();
         assert_eq!(
             find_capability_miss(&err),
             Some(CapabilityMiss::HostedPortReadLayout),

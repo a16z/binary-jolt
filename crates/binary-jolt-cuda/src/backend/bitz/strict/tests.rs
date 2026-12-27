@@ -1623,7 +1623,6 @@ fn mixed_signed_div_with_two_x_defers_sparse_prologue() -> Result<(), Box<dyn Er
         &x_case.plan,
         x_case.source.as_ref(),
         Vec::new(),
-        true,
     )?;
     let x_backend = CudaBackend::backed(&x_shape)?;
     let x_session = x_backend.session(&x_shape)?;
