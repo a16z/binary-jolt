@@ -29,7 +29,7 @@ variable {F : Type} [Field F] [DecidableEq F]
 
 /-- **The output opening of a successful tail.** It is the word claim at the instance point and
 the head's lane point. Its word weights the claimed lanes by the lane point.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:495`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:497`, `verify_tail_inner` -/
 theorem verifyTail_output (params : Params F) {shape : Piop.Keccak.Shape}
     (output : OutputClaim shape F) (head : HeadChallenges shape F) (committed : F)
     (claim : Claim shape F) (messages : TailMessages shape F)
@@ -48,7 +48,7 @@ theorem verifyTail_output (params : Params F) {shape : Piop.Keccak.Shape}
 
 /-- **The middle opening of a successful tail.** It is a word claim at the instance point and
 some slot point.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:471`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:473`, `verify_tail_inner` -/
 theorem verifyTail_middle (params : Params F) {shape : Piop.Keccak.Shape}
     (output : OutputClaim shape F) (head : HeadChallenges shape F) (committed : F)
     (claim : Claim shape F) (messages : TailMessages shape F)

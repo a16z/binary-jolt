@@ -48,7 +48,7 @@ variable {shape : Shape}
 states at level `k + 1`, the states before the round. When the claim holds at level `k`, its
 messages make the layer verifier accept for every challenge, with a next claim that holds at
 level `k + 1` (`stepProver_spec`).
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 def stepProver (params : Params F128) (k : Fin shape.depth) (claim : Claim shape F128)
     (tables : KeccakTables) : LayerProver shape F128 params.rmfe.productBits :=
   honestLayerProver params claim (levelStates shape tables.start (k.val + 1))
@@ -66,7 +66,7 @@ explicit term with no choice. It is defined for every claim, true or false.
 `stepProduct_spec` states one direction only, under two premises. Suppose the packing is correct
 and the claim holds at level `k`. Then these coefficients pass the product check. At every
 product point they also give the first pack relation. Nothing is claimed for a false claim.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 def stepProduct (params : Params F128) (k : Fin shape.depth) (claim : Claim shape F128)
     (tables : KeccakTables) : Fin params.rmfe.productBits → F128 :=
   packedProduct params.rmfe claim (levelStates shape tables.start (k.val + 1))
@@ -76,7 +76,7 @@ def stepProduct (params : Params F128) (k : Fin shape.depth) (claim : Claim shap
 /-- **The lone form of layer `k`.** It is `keccakLayerWith` with the honest prover `stepProver`,
 which reads the claim of this layer alone. So it has the verifier of `keccakLayer`
 (`oracleVerifier_keccakLayerWith`); only the honest messages differ.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:381` (`advance_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:383` (`advance_layer`) -/
 def layerAlone (params : Params F128) (k : Fin shape.depth) :
     Step (keccakTables shape F128) (LayerState shape F128) (LayerState shape F128)
       (layerProtocolSpec params shape) :=
@@ -97,7 +97,7 @@ structure OpenedLayer (shape : Shape) where
 /-- **The opening of layer `k` in a shared tick.** The prover sends the product coefficients.
 The verifier checks their projection against the claim and draws `s` from `productPoints`. The
 Sum-check claim is the product polynomial at `s`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:506` (`VerificationClaim::layer_prologue`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:508` (`VerificationClaim::layer_prologue`) -/
 def layerOpening (params : Params F128) (k : Fin shape.depth) :
     Step (keccakTables shape F128) (LayerState shape F128) (OpenedLayer shape)
       (openLayerProtocolSpec params) :=
@@ -107,7 +107,7 @@ def layerOpening (params : Params F128) (k : Fin shape.depth) :
 
 /-- **The honest report of layer `k`**: the three linear parts of the round at the pack and
 position coordinates of the point.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:522` (`VerificationClaim::layer_terminals`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:524` (`VerificationClaim::layer_terminals`) -/
 def layerReport (params : Params F128) (k : ℕ) (opened : OpenedLayer shape)
     (point : Fin (shape.yVars + localVars) → F128) (tables : KeccakTables) : Fin 3 → F128 :=
   (stepFrame params k opened.state.claim tables opened.productPoint).values (tickPack point)
@@ -115,7 +115,8 @@ def layerReport (params : Params F128) (k : ℕ) (opened : OpenedLayer shape)
 
 /-- **The term of a report in a shared tick**: the equality polynomial of the claim's pack and
 segment point with the tick's pack coordinates, times the terminal expression `layerTerm`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:409` (`Tick::verify`, `keccak_term`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:444-448,451-453`
+(`Tick::verify`, `keccak_term`) -/
 def layerTick (params : Params F128) (opened : OpenedLayer shape)
     (point : Fin (shape.yVars + localVars) → F128) (terminals : Fin 3 → F128) : F128 :=
   eqPoints opened.state.claim.point (tickPack point) *
@@ -125,8 +126,8 @@ def layerTick (params : Params F128) (opened : OpenedLayer shape)
 /-- **The closing of layer `k` in a shared tick.** The verifier draws `β`. The next claim combines
 the reported terminal values with `β` at the tick's pack coordinates. The layer records its
 challenges `(s, pack, local, β)`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:420` (`set_pack_segment_point`),
-`crates/binary-jolt-keccak-gkr/src/verify.rs:553` (`VerificationClaim::layer_draw`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:422` (`set_pack_segment_point`),
+`crates/binary-jolt-keccak-gkr/src/verify.rs:557` (`VerificationClaim::layer_draw`) -/
 def layerClosing (params : Params F128) (k : Fin shape.depth) :
     Step (keccakTables shape F128)
       (OpenedLayer shape × (Fin (shape.yVars + localVars) → F128) × (Fin 3 → F128))
@@ -146,8 +147,8 @@ def layerClosing (params : Params F128) (k : Fin shape.depth) :
 `layerAlone` with the errors `layerRoundError`. The member form has `yVars + 11` rounds of degree
 three on `layerSummand`. The opening costs `(productBits - 1) / |S|` for `s`, the closing
 `2 / |F|` for `β`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
-`crates/binary-jolt-keccak-gkr/src/verify.rs:372` (`verify_layer`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-keccak-gkr/src/verify.rs:374` (`verify_layer`) -/
 def chainLayer (params : Params F128) [SampleableType params.productPoints]
     (k : Fin shape.depth) : Chains.Layer (keccakTables shape F128) (LayerState shape F128) where
   aloneSpec := layerProtocolSpec params shape

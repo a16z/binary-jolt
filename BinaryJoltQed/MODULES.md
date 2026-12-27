@@ -2437,6 +2437,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Sail/Entries.lean`](BinaryJoltQed/Piop/Stages/Sail/Entries.lean) | From the input claims of the plain RV64I PIOP to the ideal constraint entries | hand-written |
 | [`Piop/Stages/Sail/FitsCapacity.lean`](BinaryJoltQed/Piop/Stages/Sail/FitsCapacity.lean) | A plain RV64I run fits every record capacity | hand-written |
 | [`Piop/Stages/Sail/InstanceLink.lean`](BinaryJoltQed/Piop/Stages/Sail/InstanceLink.lean) | The admitted context of a plain RV64I public instance | hand-written |
+| [`Piop/Stages/Sail/Registration.lean`](BinaryJoltQed/Piop/Stages/Sail/Registration.lean) | The key reader's, the header's and the registration checks of committed RV64I admission | hand-written |
 | [`Piop/Stages/Sail/Widths.lean`](BinaryJoltQed/Piop/Stages/Sail/Widths.lean) | Chunk widths of a plain RV64I instance | hand-written |
 | [`Piop/Stages/Scope.lean`](BinaryJoltQed/Piop/Stages/Scope.lean) | The scope of a block, and the one-draw and one-send stages | hand-written |
 | [`Piop/Stages/Seq.lean`](BinaryJoltQed/Piop/Stages/Seq.lean) | Two stages in sequence | hand-written |

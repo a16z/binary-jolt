@@ -490,7 +490,7 @@ impl ProvingBackend for CudaSession<'_> {
         input: BitzInput<'_>,
         transcript: &mut T,
         wire: &mut WireOutput,
-        _sends: &mut Self::Sink,
+        sends: &mut Self::Sink,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
         let admitted = AdmittedArithmetic::from_checked(checked).map_err(device)?;
         let strict = self.is_strict();
@@ -510,6 +510,7 @@ impl ProvingBackend for CudaSession<'_> {
                 if adapter.has_shared_ticks() && session.has_strict_bigint() {
                     return adapter.with_shared_keccak(
                         transcript,
+                        sends,
                         |transcript, vectors, keccak| {
                             session.prove_strict_bigint_with_keccak(
                                 checked,

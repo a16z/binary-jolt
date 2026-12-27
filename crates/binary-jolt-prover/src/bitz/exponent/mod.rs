@@ -11,6 +11,8 @@ mod wire;
 #[cfg(not(target_os = "zkvm"))]
 pub(crate) use batch::prove_ticked;
 use binary_jolt_transcript::event::ClearSends;
+#[cfg(not(target_os = "zkvm"))]
+pub use wire::lent;
 pub use wire::{Messages, Stream};
 mod partials;
 mod store;
