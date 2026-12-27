@@ -27,10 +27,6 @@ pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-#[cfg(test)]
-pub(crate) use budget::mixed;
-#[cfg(test)]
-pub(crate) use budget::placed_reduce_program;
 pub use budget::{
     advice_identity_bytes, advice_slot_bytes, check_rule49_fit, fits, fits_rule49,
     role_external_ingress_bound, scheduled_identity_bytes, snapshot_identity_bytes,
@@ -41,6 +37,8 @@ pub use budget::{
     WARM_CONTROL_CAP_BYTES, WORKER_AUTH_BYTES, X_WARM_CONTROL_SHARE_BYTES,
 };
 pub(crate) use budget::{family_prefix_shares, fits_regenerating, StreamArtifacts, BITZ_FRONT};
+#[cfg(test)]
+pub(crate) use budget::{mixed, placed_reduce_program};
 pub(crate) use budget::{
     MEMORY_BYTECODE, MEMORY_READ, MEMORY_VALUE, OUTER, ROUTER_CYCLES, ROUTER_SLOTS,
 };
@@ -211,20 +209,7 @@ impl DeviceHandles {
                     "cudaEventCreateWithFlags",
                     cuda_event_create_with_flags(&raw mut slot.done, EVENT_DISABLE_TIMING),
                 )?;
-                let mut host = ptr::null_mut();
-                setup(
-                    "cudaHostAlloc",
-                    cuda_host_alloc(
-                        &raw mut host,
-                        PREALLOC_UPLOAD_SLAB_BYTES,
-                        HOST_ALLOC_DEFAULT,
-                    ),
-                )?;
-                if !host.is_null() {
-                    // SAFETY: the allocation above succeeded and nothing else can reach it yet.
-                    ptr::write_bytes(host.cast::<u8>(), 0, PREALLOC_UPLOAD_SLAB_BYTES);
-                }
-                slot.host = host;
+                slot.host = alloc_upload_slot(PREALLOC_UPLOAD_SLAB_BYTES)?;
                 handles.upload_bytes[index] = PREALLOC_UPLOAD_SLAB_BYTES;
             }
             #[cfg(feature = "cuda")]
@@ -263,23 +248,7 @@ impl DeviceHandles {
                         "cudaEventCreateWithFlags",
                         cuda_event_create_with_flags(&raw mut slot.done, EVENT_DISABLE_TIMING),
                     )?;
-                    let mut host = ptr::null_mut();
-                    setup(
-                        "cudaHostAlloc",
-                        cuda_host_alloc(
-                            &raw mut host,
-                            INGRESS_STAGING_SLOT_BYTES,
-                            HOST_ALLOC_DEFAULT,
-                        ),
-                    )?;
-                    if host.is_null() {
-                        return Err(GpuError::from_status(
-                            "cudaHostAlloc",
-                            ERROR_MEMORY_ALLOCATION,
-                        ));
-                    }
-                    ptr::write_bytes(host.cast::<u8>(), 0, INGRESS_STAGING_SLOT_BYTES);
-                    slot.host = host;
+                    slot.host = alloc_upload_slot(INGRESS_STAGING_SLOT_BYTES)?;
                 }
                 handles.staging.slot_bytes = INGRESS_STAGING_SLOT_BYTES;
             }
@@ -588,6 +557,52 @@ unsafe fn allocate_arena(
     setup("cudaMalloc", status).map(|()| requested)
 }
 
+unsafe fn alloc_upload_slot(bytes: usize) -> Result<Handle, GpuError> {
+    let mut host = ptr::null_mut();
+    // SAFETY: `host` is writable and zeroed before any caller borrows the slot.
+    unsafe {
+        setup(
+            "cudaHostAlloc",
+            cuda_host_alloc(&raw mut host, bytes, HOST_ALLOC_DEFAULT),
+        )?;
+        if host.is_null() {
+            return Err(GpuError::from_status(
+                "cudaHostAlloc",
+                ERROR_MEMORY_ALLOCATION,
+            ));
+        }
+        ptr::write_bytes(host.cast::<u8>(), 0, bytes);
+    }
+    Ok(host)
+}
+
+fn retry_regenerating<T>(
+    shape: &Shape,
+    preferred_bytes: Option<u64>,
+    result: Result<T, GpuError>,
+    retry: impl FnOnce(ArenaPlan) -> Result<T, GpuError>,
+) -> Result<T, GpuError> {
+    match result {
+        Err(GpuError::Device(fault))
+            if fault.call == "cudaMalloc" && fault.code == ERROR_MEMORY_ALLOCATION =>
+        {
+            let plan = tracing::info_span!("continuation.block.pre.arena_refit").in_scope(|| {
+                let preferred = preferred_bytes.or_else(|| fits(shape).ok().map(|p| p.bytes()))?;
+                fits_regenerating(shape)
+                    .ok()
+                    .filter(|plan| plan.bytes() < preferred)
+            });
+            let Some(plan) = plan else {
+                return Err(GpuError::Device(fault));
+            };
+            // SAFETY: clear this thread's failed allocation status before retrying.
+            let _ = unsafe { cuda_get_last_error() };
+            retry(plan)
+        }
+        other => other,
+    }
+}
+
 impl Device {
     /// Plans the shape and allocates the arena and transfer resources once.
     /// Refuses a device whose compute capability has no kernel image in this
@@ -602,23 +617,9 @@ impl Device {
             tracing::info_span!("continuation.block.pre.arena_fit")
                 .in_scope(|| fits(shape).map_err(GpuError::from))
         };
-        match Self::allocate(ordinal, plan, 0) {
-            Err(GpuError::Device(fault))
-                if fault.call == "cudaMalloc" && fault.code == ERROR_MEMORY_ALLOCATION =>
-            {
-                let retry = tracing::info_span!("continuation.block.pre.arena_refit")
-                    .in_scope(|| (fits(shape), fits_regenerating(shape)));
-                let plan = match retry {
-                    (Ok(preferred), Ok(plan)) if plan.bytes() < preferred.bytes() => plan,
-                    _ => return Err(GpuError::Device(fault)),
-                };
-                // SAFETY: clear this thread's failed allocation status before another
-                // attempt so the successful device's first launcher cannot report it.
-                let _ = unsafe { cuda_get_last_error() };
-                Self::with_plan(ordinal, plan)
-            }
-            result => result,
-        }
+        retry_regenerating(shape, None, Self::allocate(ordinal, plan), |plan| {
+            Self::allocate(ordinal, || Ok(plan))
+        })
     }
 
     /// Plans `shape` and allocates its arena while taking ownership of the
@@ -633,28 +634,16 @@ impl Device {
         plan: Option<ArenaPlan>,
         min_capacity: u64,
     ) -> Result<Self, GpuError> {
+        let preferred = plan.as_ref().map(ArenaPlan::bytes);
         let plan_fn = || match plan {
             Some(plan) => Ok(plan),
             None => tracing::info_span!("continuation.block.pre.arena_fit")
                 .in_scope(|| fits(shape).map_err(GpuError::from)),
         };
-        match Self::allocate_from_handles(&mut handles, plan_fn, min_capacity) {
-            Err(GpuError::Device(fault))
-                if fault.call == "cudaMalloc" && fault.code == ERROR_MEMORY_ALLOCATION =>
-            {
-                let retry = tracing::info_span!("continuation.block.pre.arena_refit")
-                    .in_scope(|| (fits(shape), fits_regenerating(shape)));
-                let plan = match retry {
-                    (Ok(preferred), Ok(plan)) if plan.bytes() < preferred.bytes() => plan,
-                    _ => return Err(GpuError::Device(fault)),
-                };
-                // SAFETY: clear this thread's failed allocation status before another
-                // attempt so the successful device's first launcher cannot report it.
-                let _ = unsafe { cuda_get_last_error() };
-                Self::allocate_from_handles(&mut handles, || Ok(plan), 0)
-            }
-            result => result,
-        }
+        let first = Self::allocate_from_handles(&mut handles, plan_fn, min_capacity);
+        retry_regenerating(shape, preferred, first, |plan| {
+            Self::allocate_from_handles(&mut handles, || Ok(plan), 0)
+        })
     }
 
     /// Consumes this device and verifies that no `ProofContext` or table still
@@ -670,10 +659,6 @@ impl Device {
             }
         };
         inner.release_resources()
-    }
-
-    fn with_plan(ordinal: usize, plan: ArenaPlan) -> Result<Self, GpuError> {
-        Self::allocate(ordinal, || Ok(plan), 0)
     }
 
     fn allocate_from_handles(
@@ -718,18 +703,8 @@ impl Device {
                 }
                 let _slot =
                     tracing::info_span!("continuation.block.pre.upload_slot", index).entered();
-                let mut host = ptr::null_mut();
-                // SAFETY: `host` is writable and owned by `device` on success.
-                unsafe {
-                    setup(
-                        "cudaHostAlloc",
-                        cuda_host_alloc(&raw mut host, needed, HOST_ALLOC_DEFAULT),
-                    )?;
-                    if !host.is_null() {
-                        ptr::write_bytes(host.cast::<u8>(), 0, needed);
-                    }
-                }
-                slot.host = host;
+                // SAFETY: device is selected and `slot` is owned exclusively.
+                slot.host = unsafe { alloc_upload_slot(needed)? };
                 device.upload_capacities[index] = needed;
             }
         }
@@ -741,7 +716,6 @@ impl Device {
     fn allocate(
         ordinal: usize,
         plan: impl FnOnce() -> Result<ArenaPlan, GpuError>,
-        min_capacity: u64,
     ) -> Result<Self, GpuError> {
         let ordinal = if cfg!(feature = "cuda") {
             c_int::try_from(ordinal).map_err(|_| OpError::Ordinal { ordinal })?
@@ -767,7 +741,7 @@ impl Device {
         // SAFETY: all out parameters are writable. The selected device owns
         // every successful allocation, including on partial setup failure.
         unsafe {
-            device.arena_capacity = allocate_arena(&mut device.arena, bytes, min_capacity)?;
+            device.arena_capacity = allocate_arena(&mut device.arena, bytes, 0)?;
             #[cfg(feature = "cuda")]
             {
                 device.arena_generation = 1;
@@ -801,15 +775,8 @@ impl Device {
                     "cudaEventCreateWithFlags",
                     cuda_event_create_with_flags(&raw mut slot.done, EVENT_DISABLE_TIMING),
                 )?;
-                let mut host = ptr::null_mut();
                 let bytes = needed_uploads[index];
-                setup(
-                    "cudaHostAlloc",
-                    cuda_host_alloc(&raw mut host, bytes, HOST_ALLOC_DEFAULT),
-                )?;
-                // SAFETY: the allocation above succeeded and nothing else can reach it yet.
-                ptr::write_bytes(host.cast::<u8>(), 0, bytes);
-                slot.host = host;
+                slot.host = alloc_upload_slot(bytes)?;
                 device.upload_capacities[index] = bytes;
             }
         }
@@ -818,64 +785,56 @@ impl Device {
         })
     }
 
+    fn idle_inner_mut(&mut self) -> Result<&mut DeviceInner, GpuError> {
+        self.inner.check_healthy()?;
+        let ordinal = self.inner.ordinal as usize;
+        if self.inner.active.load(Ordering::Acquire) {
+            return Err(GpuError::Busy { ordinal });
+        }
+        Arc::get_mut(&mut self.inner).ok_or(GpuError::Busy { ordinal })
+    }
+
     /// Rebinds this idle device to `shape`, keeping the existing CUDA streams,
     /// events, VRAM arena, and pinned upload buffers whenever `shape` fits in
     /// the already-allocated capacities. Grows a buffer by freeing the smaller
     /// allocation first so peak memory never holds both.
-    pub fn replan(self, shape: &Shape) -> Result<Self, GpuError> {
-        self.replan_with_plan(shape, None)
-    }
-
-    pub(crate) fn replan_with_plan(
-        mut self,
-        shape: &Shape,
-        plan: Option<ArenaPlan>,
-    ) -> Result<Self, GpuError> {
-        self.inner.check_healthy()?;
-        let ordinal = self.inner.ordinal;
-        if self.inner.active.load(Ordering::Acquire) {
-            return Err(GpuError::Busy {
-                ordinal: ordinal as usize,
-            });
-        }
-        let Some(inner) = Arc::get_mut(&mut self.inner) else {
-            return Err(GpuError::Busy {
-                ordinal: ordinal as usize,
-            });
-        };
-        let plan = match plan {
-            Some(plan) => plan,
-            None => tracing::info_span!("continuation.block.pre.arena_fit")
-                .in_scope(|| fits(shape).map_err(GpuError::from))?,
-        };
-        let preferred_bytes = plan.bytes();
-        match Self::replan_with(inner, plan) {
-            Err(GpuError::Device(fault))
-                if fault.call == "cudaMalloc" && fault.code == ERROR_MEMORY_ALLOCATION =>
-            {
-                let retry = tracing::info_span!("continuation.block.pre.arena_refit")
-                    .in_scope(|| fits_regenerating(shape));
-                let plan = match retry {
-                    Ok(plan) if plan.bytes() < preferred_bytes => plan,
-                    _ => return Err(GpuError::Device(fault)),
-                };
-                // SAFETY: clear this thread's failed allocation status before retrying.
-                let _ = unsafe { cuda_get_last_error() };
-                Self::replan_with(inner, plan)?;
-            }
-            Err(error) => return Err(error),
-            Ok(()) => {}
-        }
+    pub fn replan(mut self, shape: &Shape) -> Result<Self, GpuError> {
+        let inner = self.idle_inner_mut()?;
+        let plan = tracing::info_span!("continuation.block.pre.arena_fit")
+            .in_scope(|| fits(shape).map_err(GpuError::from))?;
+        let preferred = plan.bytes();
+        let first = Self::replan_with(inner, plan, true);
+        retry_regenerating(shape, Some(preferred), first, |plan| {
+            Self::replan_with(inner, plan, true)
+        })?;
         Ok(self)
     }
 
-    fn replan_with(inner: &mut DeviceInner, plan: ArenaPlan) -> Result<(), GpuError> {
+    /// Rebinds this idle streaming device to `plan` without freeing or growing
+    /// the installed VRAM arena. Uses `fits_regenerating(shape)` only when it
+    /// fits in place; otherwise refuses before touching CUDA.
+    pub(crate) fn replan_in_place(
+        &mut self,
+        shape: &Shape,
+        plan: ArenaPlan,
+    ) -> Result<(), GpuError> {
+        let inner = self.idle_inner_mut()?;
+        let capacity = u64::try_from(inner.arena_capacity).map_err(|_| OpError::Address)?;
+        let plan = select_in_place_plan(shape, plan, capacity)?;
+        Self::replan_with(inner, plan, false)
+    }
+
+    fn replan_with(
+        inner: &mut DeviceInner,
+        plan: ArenaPlan,
+        allow_grow: bool,
+    ) -> Result<(), GpuError> {
         let needed_arena = usize::try_from(plan.bytes()).map_err(|_| OpError::Address)?;
         let whir_transfer = whir_transfer_bytes(&plan);
         let needed_uploads = upload_slab_bytes(&plan, whir_transfer)?;
         // SAFETY: select this device on the calling thread before touching allocations.
         setup("cudaSetDevice", unsafe { cuda_set_device(inner.ordinal) })?;
-        if needed_arena > inner.arena_capacity {
+        if allow_grow && needed_arena > inner.arena_capacity {
             let _span =
                 tracing::info_span!("continuation.block.pre.arena_alloc", bytes = needed_arena)
                     .entered();
@@ -925,22 +884,8 @@ impl Device {
                         return Err(error);
                     }
                 }
-                let mut host = ptr::null_mut();
-                // SAFETY: `host` is writable and zeroed before any caller borrows the slot.
-                unsafe {
-                    setup(
-                        "cudaHostAlloc",
-                        cuda_host_alloc(&raw mut host, needed, HOST_ALLOC_DEFAULT),
-                    )?;
-                    if host.is_null() {
-                        return Err(GpuError::from_status(
-                            "cudaHostAlloc",
-                            ERROR_MEMORY_ALLOCATION,
-                        ));
-                    }
-                    ptr::write_bytes(host.cast::<u8>(), 0, needed);
-                }
-                slot.host = host;
+                // SAFETY: `inner` is uniquely owned and idle on the selected device.
+                slot.host = unsafe { alloc_upload_slot(needed)? };
                 inner.upload_capacities[index] = needed;
             }
         }
@@ -958,6 +903,24 @@ impl Device {
     pub fn begin(&self) -> Result<ProofContext, GpuError> {
         ProofContext::new(Arc::clone(&self.inner))
     }
+}
+
+pub(crate) fn select_in_place_plan(
+    shape: &Shape,
+    plan: ArenaPlan,
+    capacity: u64,
+) -> Result<ArenaPlan, GpuError> {
+    if plan.bytes() <= capacity {
+        return Ok(plan);
+    }
+    let retry = tracing::info_span!("continuation.block.pre.arena_refit")
+        .in_scope(|| fits_regenerating(shape));
+    let peak = match retry {
+        Ok(regen) if regen.bytes() <= capacity => return Ok(regen),
+        Ok(regen) => plan.bytes().min(regen.bytes()),
+        Err(_) => plan.bytes(),
+    };
+    Err(Refusal::Exceeds { peak, capacity }.into())
 }
 
 fn upload_slot_bytes(plan: &ArenaPlan) -> usize {
@@ -1299,6 +1262,30 @@ fn setup(call: &'static str, status: Status) -> Result<(), GpuError> {
 }
 
 #[cfg(test)]
+impl Device {
+    pub(crate) fn fixed_arena_for_test(plan: ArenaPlan, capacity: usize) -> Self {
+        use std::ffi::c_void;
+        use std::ptr::NonNull;
+
+        let mut inner = DeviceInner::empty(0, 0, plan);
+        inner.arena = NonNull::<c_void>::dangling().as_ptr();
+        inner.arena_capacity = capacity;
+        inner.released = true;
+        Self {
+            inner: Arc::new(inner),
+        }
+    }
+
+    pub(crate) fn arena_state_for_test(&self) -> (usize, usize, u64) {
+        (
+            self.inner.arena as usize,
+            self.inner.arena_capacity,
+            self.inner.plan.id,
+        )
+    }
+}
+
+#[cfg(test)]
 mod capability_tests {
     use super::{check_capability, GpuError};
 
@@ -1392,6 +1379,19 @@ mod tests {
         );
         assert!(replanned.plan().bytes() <= initial_cap as u64);
         let _ctx = replanned.begin().unwrap();
+
+        let (small_plan, large_plan) = (fits(&small).unwrap(), fits(&large).unwrap());
+        let mut device = Device::emulated(&large).unwrap();
+        device.replan_in_place(&small, small_plan.clone()).unwrap();
+        assert_eq!(device.plan(), &small_plan);
+
+        let mut device = Device::emulated(&small).unwrap();
+        super::ffi::emulation::enable();
+        assert!(matches!(
+            device.replan_in_place(&large, large_plan),
+            Err(GpuError::Budget(_))
+        ));
+        assert_eq!(super::ffi::emulation::calls(), Some(0));
     }
 
     // keep: (b) teardown withholds arena and slabs when unfenced and latches a typed fault

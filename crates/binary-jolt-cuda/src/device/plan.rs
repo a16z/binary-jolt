@@ -232,6 +232,11 @@ impl PlanBuilder {
         self.requests.len()
     }
 
+    pub(crate) fn matches_plan(&self, plan: &ArenaPlan) -> bool {
+        plan.id == self.plan
+            && plan.tables.len() == self.requests.len() + usize::from(plan.committed_rows.is_some())
+    }
+
     /// Withdraws every table declared after the first `len`.
     pub(crate) fn truncate(&mut self, len: usize) {
         self.requests.truncate(len);

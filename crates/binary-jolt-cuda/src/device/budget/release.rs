@@ -578,15 +578,13 @@ impl Shape {
         descriptor: Option<DescriptorDigest>,
         suite: HashSuite,
         configuration: Configuration,
-        mut artifacts: Option<&mut StreamArtifacts>,
+        artifacts: &mut StreamArtifacts,
     ) -> Result<(), Rv64iPlanError> {
         let working = matches!(self.storage, Storage::Working { .. });
         if cuts.is_empty() || (working && cuts.len() != 1) {
             return Err(Rv64iPlanError::Geometry);
         }
-        if let Some(cache) = artifacts.as_deref_mut() {
-            cache.bind_program(program);
-        }
+        artifacts.bind_program(program);
         self.variable_trace_rows = self.trace_log_rows.len() > 1;
         let _ = self
             .declare_memory_trace()
@@ -604,7 +602,7 @@ impl Shape {
                 let extents = WhirExtents::record_with_cache(
                     &whir::auxiliary_shape(source)?,
                     &mut self.whir_openings,
-                    artifacts.as_deref_mut(),
+                    Some(artifacts),
                 )?;
                 auxiliary = Some(auxiliary.map_or(extents, |current| current.max(extents)));
             }
@@ -634,7 +632,7 @@ impl Shape {
         for (index, families) in distinct.into_iter().enumerate() {
             self.tables.set_variant(Some(index));
             let (layouts, binding) =
-                self.declare_strict_release_cut(families, bytecode, artifacts.as_deref_mut())?;
+                self.declare_strict_release_cut(families, bytecode, artifacts)?;
             self.continuation_cuts.push(layouts);
             self.release
                 .as_mut()
@@ -650,7 +648,7 @@ impl Shape {
         &mut self,
         families: &FamilyDescriptor,
         bytecode: &Bytecode,
-        mut artifacts: Option<&mut StreamArtifacts>,
+        artifacts: &mut StreamArtifacts,
     ) -> Result<(ContinuationLayouts, StrictReleaseCutBinding), Rv64iPlanError> {
         let layout = families.layout();
         let prepared =
@@ -713,14 +711,14 @@ impl Shape {
             capacities.prefix_members,
             capacities.prefix_pairs,
             family_prefix_shares(families),
-            artifacts.as_deref_mut(),
+            Some(artifacts),
         )?;
         self.router_cycles_with_artifacts(
             layout,
             bytecode,
             families,
             &capacities.hosted_cycles,
-            artifacts,
+            Some(artifacts),
         )?;
         self.declare_router_bridge_if_fits(capacities.prefix_members, capacities.projection)?;
         self.reduce_cycles(layout, capacities.reduce_family)?;

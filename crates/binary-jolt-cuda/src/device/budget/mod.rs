@@ -63,7 +63,7 @@ use crate::backend::bitz::BitzLayouts;
 use crate::backend::{JointBatch, MemoryLayouts, OuterLayout, ReduceLayouts, RouterLayouts};
 use crate::device::advice::AdviceLayout;
 use crate::device::expand::ExpandLayout;
-use crate::device::plan::{PlanBuilder, PlanError, StaticInput, TableId};
+use crate::device::plan::{ArenaPlan, PlanBuilder, PlanError, StaticInput, TableId};
 use crate::device::table::DeviceCopy;
 use crate::device::whir::snapshot::ContinuationSlots;
 use crate::device::whir::{AuxiliaryWhir, OpeningPlan};
@@ -168,6 +168,10 @@ impl Shape {
     /// The shape's `log T`.
     pub fn log_t(&self) -> u32 {
         self.log_t
+    }
+
+    pub(crate) fn matches_plan(&self, plan: &ArenaPlan) -> bool {
+        self.tables.matches_plan(plan)
     }
 
     /// Runs `declare` on the shape and, when it fails, withdraws every table it

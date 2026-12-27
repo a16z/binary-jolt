@@ -188,10 +188,12 @@ impl CudaBackend {
         self.device.replan(shape).map(|device| Self { device })
     }
 
-    pub(crate) fn replan_with_plan(self, shape: &Shape, plan: ArenaPlan) -> Result<Self, GpuError> {
-        self.device
-            .replan_with_plan(shape, Some(plan))
-            .map(|device| Self { device })
+    pub(crate) fn replan_in_place(
+        &mut self,
+        shape: &Shape,
+        plan: ArenaPlan,
+    ) -> Result<(), GpuError> {
+        self.device.replan_in_place(shape, plan)
     }
 
     /// The arena size selected during device admission.
@@ -219,16 +221,17 @@ impl CudaBackend {
     /// Returns [`GpuError::Busy`] while an earlier session's context, or a
     /// clone of it or a table from it, is alive (see [`CudaSession`]).
     pub fn session<'a>(&'a self, shape: &'a Shape) -> Result<CudaSession<'a>, GpuError> {
-        self.session_with_oracles(shape, None, shape.stream_inputs().map(Arc::new))
+        self.session_with_oracles(shape, None, None, shape.stream_inputs().map(Arc::new))
     }
 
     pub(crate) fn session_with_oracles<'a>(
         &'a self,
         shape: &'a Shape,
+        cached_plan: Option<&ArenaPlan>,
         oracles: Option<&'a CudaSession<'a>>,
         stream: Option<Arc<StreamInputs>>,
     ) -> Result<CudaSession<'a>, GpuError> {
-        admit(self.device.plan(), shape)?;
+        admit(self.device.plan(), shape, cached_plan)?;
         let context = self.device.begin()?;
         let expanded = Arc::default();
         context.whir_workspace().guard_expansion(&expanded);
@@ -322,8 +325,19 @@ impl CudaSession<'_> {
     }
 }
 
-/// Matches the allocated arena against either placement of the same shape.
-fn admit(allocated: &ArenaPlan, shape: &Shape) -> Result<(), GpuError> {
+/// Matches the allocated arena against either placement of the same shape,
+/// skipping a second `fits` pass when a streaming cut's cached placement
+/// matches both the shape's table identity and the installed plan.
+fn admit(
+    allocated: &ArenaPlan,
+    shape: &Shape,
+    cached_plan: Option<&ArenaPlan>,
+) -> Result<(), GpuError> {
+    if let Some(plan) = cached_plan {
+        if shape.matches_plan(plan) && *allocated == *plan {
+            return Ok(());
+        }
+    }
     if fits(shape)? != *allocated
         && !crate::device::fits_regenerating(shape).is_ok_and(|plan| plan == *allocated)
     {

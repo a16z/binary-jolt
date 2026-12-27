@@ -48,20 +48,11 @@ use crate::{
     CudaSession, GpuError, Refusal, Shape,
 };
 
-/// Headroom kept below [`DEVICE_BYTES`] for the CUDA context, module images,
-/// streams, and captured graphs (~743 MiB measured peak on RTX 5090).
+// Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~743 MiB on 5090).
 const STREAM_WORKING_HEADROOM: u64 = 1 << 30;
-
-/// Free VRAM kept below live `cudaMemGetInfo` after snapshot slot allocation
-/// so graph instantiations and streams on smaller GPUs stay clear of OOM.
+// Free VRAM kept below live cudaMemGetInfo after snapshot pre-allocation.
 const STREAM_FREE_RESERVE: u64 = 512 << 20;
 
-/// Working arena capacity for the first cut of a streaming block.
-///
-/// Single-chunk streams allocate `plan_bytes` directly. Multi-chunk streams
-/// allocate up to the safe per-block envelope bounded by
-/// `DEVICE_BYTES - STREAM_WORKING_HEADROOM - oracle_bytes` and live free VRAM
-/// (capped at `2 * plan_bytes` so small traces stay compact).
 pub(crate) fn working_envelope_bytes(
     plan_bytes: u64,
     oracle_bytes: u64,
@@ -82,9 +73,7 @@ pub(crate) fn working_envelope_bytes(
         .max(plan_bytes)
 }
 
-/// Exact inputs that determine a compiled working-cut [`Shape`] and [`ArenaPlan`].
-/// Excludes `index`, `role`, and `snapshot`, which are checked per cut without
-/// altering the compiled working layout.
+// Excludes index, role, and snapshot, which are validated per cut without changing the working layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CutPlanKey {
     program: [u8; 32],
@@ -98,8 +87,6 @@ struct CutPlanKey {
     families: FamilyDescriptor,
 }
 
-/// Compiled working-cut layout shared across every cut in one block with an
-/// equal [`CutPlanKey`].
 #[derive(Debug)]
 pub(crate) struct CompiledCut {
     pub(crate) shape: Shape,
@@ -108,8 +95,6 @@ pub(crate) struct CompiledCut {
     rects: Vec<Rect>,
 }
 
-/// Per-block cache of compiled working cuts and program-scoped planning
-/// artifacts shared across distinct cut shapes in the same stream.
 #[derive(Debug, Default)]
 pub(crate) struct CutPlanCache {
     entries: Vec<(CutPlanKey, Arc<CompiledCut>)>,
@@ -324,7 +309,7 @@ impl StrictReleaseStreamPlan {
             Some(key.descriptor_digest()),
             verifier.hash_suite(),
             configuration,
-            Some(artifacts),
+            artifacts,
         )?;
         shape.expand(capacity)?;
         shape.memory_image(key.metadata().geometry.log_image_words())?;
@@ -647,13 +632,13 @@ impl ReleaseStream<'_> {
         first_error.map_or(Ok(()), Err)
     }
 
-    fn oracle_budget(&self, role: Role) -> Result<u64, Refusal> {
+    fn oracle_budget(&self, role: Role) -> Result<u64, GpuError> {
         let snapshots = self
             .oracles
             .stream_snapshot_budget(role, self.max_log_words)?;
         self.oracle_bytes
             .checked_add(snapshots)
-            .ok_or(Refusal::Overflow)
+            .ok_or_else(|| Refusal::Overflow.into())
     }
 
     fn checked_oracle_budget(&self, role: Role, cut: &AdvisedCut) -> Result<u64, Box<dyn Error>> {
@@ -668,15 +653,14 @@ impl ReleaseStream<'_> {
         self.oracle_budget(role).map_err(Into::into)
     }
 
-    /// Validates the cut's streaming limits and pre-allocates the stream's
-    /// rotating snapshot arenas up front so later chunks never allocate mid-block.
+    /// Validates the cut's streaming limits and installs the stream's rotating
+    /// snapshot arenas up front so later chunks never allocate mid-block.
     pub fn prepare_snapshot_slots(
         &self,
         role: Role,
         cut: &AdvisedCut,
     ) -> Result<(), Box<dyn Error>> {
         let _ = self.checked_oracle_budget(role, cut)?;
-        self.oracles.preallocate_snapshot_slots()?;
         Ok(())
     }
 
@@ -782,24 +766,22 @@ impl ReleaseStream<'_> {
             return Err(CapabilityMiss::Continuation.into());
         }
         let backend = match live {
-            LiveWorking::Parked(backend) => {
-                backend.replan_with_plan(&cut.compiled.shape, cut.compiled.arena.clone())
-            }
+            LiveWorking::Parked(mut backend) => backend
+                .replan_in_place(&cut.compiled.shape, cut.compiled.arena.clone())
+                .map(|()| backend),
             LiveWorking::Handles(handles) => {
-                self.oracles.preallocate_snapshot_slots().and_then(|()| {
-                    let envelope = working_envelope_bytes(
-                        cut.compiled.arena.bytes(),
-                        cut.oracle_bytes,
-                        cut.role.has_output(),
-                        device_free_bytes(0),
-                    );
-                    CudaBackend::from_handles_with_plan(
-                        handles,
-                        &cut.compiled.shape,
-                        cut.compiled.arena.clone(),
-                        envelope,
-                    )
-                })
+                let envelope = working_envelope_bytes(
+                    cut.compiled.arena.bytes(),
+                    cut.oracle_bytes,
+                    cut.role.has_output(),
+                    device_free_bytes(0),
+                );
+                CudaBackend::from_handles_with_plan(
+                    handles,
+                    &cut.compiled.shape,
+                    cut.compiled.arena.clone(),
+                    envelope,
+                )
             }
         }
         .inspect_err(|error| {
@@ -816,6 +798,7 @@ impl ReleaseStream<'_> {
         let run = (|| {
             let session = match backend.session_with_oracles(
                 &cut.compiled.shape,
+                Some(&cut.compiled.arena),
                 Some(&self.oracles),
                 cut.inputs,
             ) {
