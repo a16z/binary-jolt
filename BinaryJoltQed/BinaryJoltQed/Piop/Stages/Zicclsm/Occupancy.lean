@@ -131,6 +131,11 @@ theorem le_M {family : Family} {m : ℕ} (h : occ.records family = some m) : m �
   · exact le_max_left _ _
   · exact le_max_right _ _
 
+/-- **A bound on every family's record dimension bounds $M$**, an absent family reading 0. -/
+theorem M_le_of_records_le {n : ℕ} (h : ∀ family, (occ.records family).getD 0 ≤ n) :
+    occ.M ≤ n :=
+  max_le (h .load) (h .store)
+
 /-! ## The four occupancy regimes -/
 
 /-- The empty regime takes no straddle branch. -/
