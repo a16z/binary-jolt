@@ -2373,6 +2373,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.OuterCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.Tail
+import BinaryJoltQed.Piop.Stages.Zicclsm.TailCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBind
 import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBindCert
 import BinaryJoltQed.Piop.Straddle.BitMap
