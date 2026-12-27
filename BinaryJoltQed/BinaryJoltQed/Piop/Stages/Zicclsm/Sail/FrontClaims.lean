@@ -98,8 +98,8 @@ theorem entryPc_of_dataSide {d : O.Data} (side : ∀ i, p.dataSide view bitsOf d
   have h := (bitSlotPoly_eq_zero_iff _).mp (side (.inr (.inr (.inl ()))))
   exact fun i => (CharTwo.add_eq_zero.mp (h i)).symm
 
-/-- **The front's port tables are the increments of the decoded store records** (unproved
-premise): at every RAM word `k`, word bit `i` and cycle `j` the summed port write
+/-- **The front's port tables are the increments of the decoded store records at data `d`**:
+at every RAM word `k`, word bit `i` and cycle `j` the summed port write
 `Σ_P WA_P[k, i, j]` of the front's parameters is the record increment that the reading of the
 decoded rows adds to the RAM history. Rust adds the port writes of each writing family to the
 RAM history (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:210-214`,
@@ -108,16 +108,19 @@ RAM history (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:210-214`,
 records with the `PortWrite` member, whose target is `WA_P(a_ram, b, r_5) + μ WA_P(a_ram, b, r_4)
 + μ′ c_{Δ,P}` (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:98-105`, lines
 158-160). The drawn endpoint tables of the tail (`zicclsmPortConstTables`) read the tail's view
-and never `p.H`, so they do not give this premise. -/
-def ZicclsmPortWritesDecoded (p : ZicclsmFrontParams adm O) (view : TableView adm.layout O) :
-    Prop :=
-  ∀ d k i j, p.H.portWrites d k i j = (adm.readingOf (adm.straddleRowsOf view d)).increment k i j
+and never `p.H`, so they do not give it. The predicate is stated at one committed data: at
+ill-formed data (a base digit with two set indicators) the port sums need not decode to any
+record increment, and the soundness statement needs it only at data whose base digits are one-hot
+and whose base words fit (`ZicclsmPortWritesDecodedFit`). -/
+def ZicclsmPortWritesDecoded (p : ZicclsmFrontParams adm O) (view : TableView adm.layout O)
+    (d : O.Data) : Prop :=
+  ∀ k i j, p.H.portWrites d k i j = (adm.readingOf (adm.straddleRowsOf view d)).increment k i j
 
 /-- **The output terms of the data side family give the output check with the record
 increments**: `IoMask[k] (RamFinal[k, i] + Σ_j WA[k, i, j] + ValIo[k, i])` vanishes at every RAM
 word `k` and bit `i`, and the port writes are the record increments.
 `crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs:43-51` -/
-theorem outputs_of_dataSide (writes : ZicclsmPortWritesDecoded p view) {d : O.Data}
+theorem outputs_of_dataSide {d : O.Data} (writes : ZicclsmPortWritesDecoded p view d)
     (side : ∀ i, p.dataSide view bitsOf d i = 0) (k : Fin (2 ^ adm.layout.logKRam)) (i : Fin 64) :
     Tables.ioMask adm.widths adm.pub k *
       (Tables.ramFinal adm.widths (bitsField (bitsOf d)) adm.pub k i +
@@ -127,7 +130,7 @@ theorem outputs_of_dataSide (writes : ZicclsmPortWritesDecoded p view) {d : O.Da
     (side (.inr (.inr (.inr k)))) i
   have e : ∑ l, (adm.readingOf (adm.straddleRowsOf view d)).increment k i l =
       ∑ l, p.H.portWrites d k i l :=
-    Finset.sum_congr rfl fun l _ => (writes d k i l).symm
+    Finset.sum_congr rfl fun l _ => (writes k i l).symm
   rw [e]
   exact h
 
@@ -221,7 +224,7 @@ then at every word `C(k)` times the record increment vanishes. The weight `C(k)`
 isolate the residual, because every RAM word may be protected.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:320-330` -/
 theorem protection_of_dataSide (params : ZicclsmProtectionParams p bitsOf)
-    (writes : ZicclsmPortWritesDecoded p view) {d : O.Data}
+    {d : O.Data} (writes : ZicclsmPortWritesDecoded p view d)
     (link : StraddleKeyLinkHolds adm (bitsOf d) (adm.straddleRowsOf view d))
     (side : ∀ i, p.dataSide view bitsOf d i = 0) :
     ProtectedStoresKeep adm.widths (bitsField (bitsOf d)) adm.pub adm.protectedWords ∧
@@ -233,11 +236,11 @@ theorem protection_of_dataSide (params : ZicclsmProtectionParams p bitsOf)
   have native (i : Fin 64) (j : Fin (2 ^ adm.layout.logT)) : p.native d i j = 0 := by
     obtain ⟨k₀, h₀⟩ := adm.exists_increment_eq_zero link j
     have h := table k₀ i j
-    rw [writes d k₀ i j, h₀, mul_zero, add_zero] at h
+    rw [writes k₀ i j, h₀, mul_zero, add_zero] at h
     exact h
   refine ⟨fun i j => (params.native d i j).symm.trans (native i j), fun k i j => ?_⟩
   have h := table k i j
-  rw [native, zero_add, params.mask, writes d k i j] at h
+  rw [native, zero_add, params.mask, writes k i j] at h
   exact h
 
 /-- **The side claims of `router.cycles` give the one-hot chunks**: every mirror coefficient of
@@ -314,8 +317,8 @@ claim of the front reads that successor: a straddling cycle whose RAM index is `
 record with base word `K - 1`. The tail excludes it with the port member `PortBounds`
 (`ZicclsmAdmitted.straddleBase_succ_lt_of_routerGaps`). -/
 theorem zicclsmDecodedPre_of_frontClaims (fits : 2 ^ adm.layout.logKRam ≤ 2 ^ 61)
-    (writes : ZicclsmPortWritesDecoded p view) (params : ZicclsmProtectionParams p bitsOf)
-    {d : O.Data} (front : ZicclsmFrontClaims adm p view bitsOf d)
+    (params : ZicclsmProtectionParams p bitsOf) {d : O.Data}
+    (writes : ZicclsmPortWritesDecoded p view d) (front : ZicclsmFrontClaims adm p view bitsOf d)
     (baseWords : ∀ family m, adm.occupancy.records family = some m →
       ∀ g < (adm.census family).live,
         (adm.straddleRowsOf view d family g).baseWord + 1 < 2 ^ adm.layout.logKRam)

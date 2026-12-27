@@ -331,8 +331,8 @@ end Native
 
 namespace CrossingRegistration
 
-open private base_opening shared_opening native_claims read_input from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (configuredClaims_input_holds native_base_opening native_opening_claims shared_opening_agree)
 
 /-- Attach the original native and added openings to one set of memory claims.
 A single vector of member equations suffices. The read obligation concerns
@@ -365,11 +365,11 @@ theorem live_post_of_claims (plan : Native o p)
   have counts := plan.live_counts y d m z ranks members
   have rows : (fun j => sheetZero (view.traceRow d j)) = fieldTable (plan.trace d) :=
     RecordValueChecked.same_trace plan.source y d binary
-  obtain ⟨inc, shared⟩ := shared_opening plan y d m bc rows bridge added
+  obtain ⟨inc, shared⟩ := shared_opening_agree plan y d m bc rows bridge added
   intro read
-  have base := base_opening plan y d m read bc output canonical
+  have base := native_base_opening plan y d m read bc output canonical
   let out := (keyBatch plan.host plan.source.links).joinOutput y.result
-  have openings := native_claims plan d out base counts.1 counts.2 inc
+  have openings := native_opening_claims plan d out base counts.1 counts.2 inc
   refine ⟨⟨openings, ?_, shared, links.1, route, ranks⟩, links.2⟩
   intro _
   change (List.ofFn out.values).take 0 =
@@ -430,7 +430,8 @@ theorem live_post_of_returns
   refine live_post_of_claims plan y d m out.ports.draws (Original.binary f a d)
     route ranks point native.2.1.1 (allMembers out.ports.draws) out.address base
     (fun _ => none) columns ?_
-  exact (read_input (readConfig s.native) (Original.bundle f) s.trace reads.toInput target
+  exact (configuredClaims_input_holds (readConfig s.native)
+      (Original.bundle f) s.trace reads.toInput target
     rp hooks d input).toConfiguredReadsHold
 
 end CrossingRegistration

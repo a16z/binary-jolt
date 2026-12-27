@@ -26,8 +26,8 @@ open Reduce.Cycles (TableView CanonicalClaimsHold sheetZero pointOf AddedColumnC
 open Reduce.Ports (occupiedFamilies)
 open Reduce.Ports.Epoch1 (Draws kinds placedRows portProtocolSpec)
 open private occupied_gathers from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
-open private bound_projection virtual_type from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (bound_slot_projection virtualOutput_type_eq)
 open private Native.noPortGroups from BinaryJoltQed.Piop.Composition.Defs.Reduction.Native
 open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 open private increment_columns from BinaryJoltQed.Piop.Composition.Proofs.Honest.Columns
@@ -36,7 +36,9 @@ open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
 variable {a : Admitted} {o : ConfiguredOracles a} {view : TableView a o.bundle}
     {p : Placement view}
 
-private theorem cycle_wire {host : JoinHost a o} (s : CycleSource host p)
+/-- When every check of a cycle run passes, the linked statement it reports is the input statement
+and the host's slot split succeeds. -/
+theorem cycle_run_linked_statement {host : JoinHost a o} (s : CycleSource host p)
     (stmt : host.Statement) (d : o.bundle.Data) (tr : OracleTranscript s.checkedSpec)
     (passed : ∀ chk ∈ ((s.run stmt).eval d tr).1, chk.holds = true) :
     ((s.run stmt).eval d tr).2.1.after.output.linked.statement = stmt ∧
@@ -58,7 +60,9 @@ private theorem cycle_wire {host : JoinHost a o} (s : CycleSource host p)
   exact ⟨(congrArg (fun l : LinkedStatement host.Statement host.phase => l.statement) link).trans same,
     (s.runWith_pass stmt d u (fun chk hc => passed chk (List.mem_append_left _ hc))).1⟩
 
-private theorem read_input (c : Memory.Read.ReadConfig) (B : OracleBundle)
+/-- Membership of the configured read claims in the read input language gives the configured input
+relation, with an absent target read as zero. -/
+theorem configuredClaims_input_holds (c : Memory.Read.ReadConfig) (B : OracleBundle)
     (trace : B.Data → Memory.Read.ReadBits c) (r : Memory.Read.ReadInput c) (target : Option F128)
     (plan : Memory.Read.PortPlan) (hooks : Memory.Read.PortHooks c B plan) (d : B.Data)
     (h : (EpochReadChecked.configuredClaims c r target plan, d) ∈
@@ -80,14 +84,17 @@ section History
 open Memory.Read.Epoch1
 open Ports.Epoch1 (portWrite CommittedRecord)
 open Constraints.Run.Epoch1 (crossingPort)
-open private ignore_loads writer_list from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (portWrite_ignore_loads writer_records_flatten)
 open private Reduce.Ports.Epoch1.live_length from
   BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Memory
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
 
 -- This is an identity of field tables. It needs no exclusion between readers and writers.
-private theorem ram_history (plan : Native o p) (d : o.bundle.Data)
+/-- When the memory sources carry the plan's records, the port RAM read of the read stage equals the
+epoch-1 RAM read of the trace rows. -/
+theorem portRamRead_eq_epoch1 (plan : Native o p) (d : o.bundle.Data)
     (s : MemorySources o.bundle) (same : s.records = plan.source.records) :
     Memory.Read.portRamRead (readConfig plan.program)
       (readHooks (geometry := portGeometry p.frame) plan.program s) (plan.trace d) d =
@@ -97,7 +104,7 @@ private theorem ram_history (plan : Native o p) (d : o.bundle.Data)
   have writers : allWrites (fun (_ : Fin (Memory.Read.writerCount (readPlan g).toPortPlan))
       data => s.records .store data) d = plan.source.records .store d := by
     rw [same, allWrites]
-    apply writer_list g (plan.source.records .store d)
+    apply writer_records_flatten g (plan.source.records .store d)
     intro absent
     have noRanks : p.frame.ranks .store = 0 := by
       simpa [g, portGeometry] using absent
@@ -110,7 +117,7 @@ private theorem ram_history (plan : Native o p) (d : o.bundle.Data)
       portWrite ((plan.rows d).map crossingPort) l w =
         portWrite (plan.source.records .store d) l w := by
     rw [Native.rows, List.map_append]
-    refine ignore_loads _ _ _ _ ?_
+    refine portWrite_ignore_loads _ _ _ _ ?_
     intro r hr
     obtain ⟨row, hm, rfl⟩ := List.mem_map.mp hr
     obtain ⟨rank, _, found⟩ := List.mem_filterMap.mp hm
@@ -138,7 +145,8 @@ end History
 
 section Openings
 
-private theorem cycle_value {k : ℕ} (x : Fin k → F128) (r : Fin a.logT → F128)
+/-- The read stage's two-part value at a point is the cycle router's table evaluation there. -/
+theorem twoPartValue_eq_tableAt {k : ℕ} (x : Fin k → F128) (r : Fin a.logT → F128)
     (f : Fin (2 ^ k) → Fin (2 ^ a.logT) → F128) :
     Memory.Read.twoPartValue x r f = Router.Cycles.tableAt a f x r :=
   (sum_row_extensions_tableAt x r f).symm
@@ -148,7 +156,9 @@ variable (plan : Native o p) (y : CycleResult plan.host plan.source.links p)
     (m : MemoryClaims (geometry := portGeometry p.frame) plan.source.native view
       ((Crossings.fromRouter y.after).sources plan.source.records))
 
-private theorem base_opening
+/-- When the reads, bytecode claims and canonical claims hold, the base cells the host reports equal
+the base cells of the plan's honest opening. -/
+theorem native_base_opening
     (read : Memory.Read.ConfiguredReadsHold (readConfig plan.program) plan.trace
       (readHooks (geometry := portGeometry p.frame) plan.program
         ((Crossings.fromRouter y.after).sources plan.source.records))
@@ -176,18 +186,20 @@ private theorem base_opening
   have h₃ := read.rdPre
   have h₄ := read.ramRead
   rw [point] at h₁ h₂ h₃ h₄
-  rw [ram_history plan d ((Crossings.fromRouter y.after).sources plan.source.records) rfl] at h₄
+  rw [portRamRead_eq_epoch1 plan d
+      ((Crossings.fromRouter y.after).sources plan.source.records) rfl] at h₄
   apply (Verifier.Stages.Router.Cycles.Values.mk.injEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
-  refine ⟨h₁.trans (cycle_value (a := a) _ _ _), h₂.trans (cycle_value (a := a) _ _ _),
-    h₃.trans (cycle_value (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    h₄.trans (cycle_value (a := a) _ _ _),
+  refine ⟨h₁.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+      h₂.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+    h₃.trans (twoPartValue_eq_tableAt (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    h₄.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
     ?_, ?_, ?_, canonical.2.2.2.2.2.2.1⟩
   · exact congrArg (fun c => c.imm) bc.1
   · exact congrArg (fun c => c.fallThroughPC) bc.1
   · exact congrArg (fun c => c.pcPlusImm) bc.1
   · exact congrArg (fun c => c.pc) bc.1
   · exact congrArg (fun c => c.nextPC) bc.1
-  · exact canonical.2.2.2.1.trans (cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · have field := congrArg (fun c => c.variant) bc.1
     dsimp only [Memory.Bytecode.configuredOpeningsAt] at field
     rw [(factorPoint_eq_slice _).1] at field
@@ -196,8 +208,8 @@ private theorem base_opening
     dsimp only [Memory.Bytecode.configuredOpeningsAt] at field
     rw [(factorPoint_eq_slice _).2.1] at field
     exact field
-  · exact canonical.2.2.2.2.1.trans (cycle_value (a := a) _ _ _)
-  · exact canonical.2.2.2.2.2.1.trans (cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
+  · exact canonical.2.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · have field := congrArg (fun c => c.accessKind) bc.1
     dsimp only [Memory.Bytecode.configuredOpeningsAt] at field
     rw [(factorPoint_eq_slice _).2.2.1] at field
@@ -208,7 +220,9 @@ private theorem base_opening
     exact field
   · exact congrArg (fun c => c.branch) bc.1
 
-private theorem cast_shared {advice l s l' s' : Bool} (hl : l = l') (hs : s = s')
+/-- Transporting cycle values and straddle keys along equal load and store flags preserves constant
+increment, code and address cells. -/
+theorem cast_shared_cells {advice l s l' s' : Bool} (hl : l = l') (hs : s = s')
     (values : CycleValues advice l s) (keys : StraddleOpening l s)
     (inc code address : F128) :
     let v := cast (congrArg₂ (CycleValues advice) hl hs) values
@@ -270,7 +284,9 @@ private theorem shared_columns
       exact (address_linear a.widths x (plan.trace d j)).symm
 
 -- Align the two source functions before evaluating the shared polynomials.
-private theorem shared_tables (out : plan.host.Output) :
+/-- The crossing opening's cells are the straddle code and address tables evaluated at the cycle
+point. -/
+theorem crossing_opening_tables (out : plan.host.Output) :
     let r := plan.host.cyclePoint out
     let x := slice (plan.host.native.batch.outputSlotPoint (plan.host.nativeOut out)) 0 6
     let bits := fieldTable (plan.trace d)
@@ -300,17 +316,20 @@ private theorem project_shared (inc code address : F128)
       (k.crossing y.result).cells = (fun _ => ⟨code, address⟩) := by
   intro k out
   let fit := matchesGeometry_of_families plan.host (geometry := .ofPlaced p.frame) y.families
-  exact cast_shared fit.load fit.store (plan.host.cells out) (k.crossing y.result)
+  exact cast_shared_cells fit.load fit.store (plan.host.cells out) (k.crossing y.result)
     inc code address h.1 h.2.1 h.2.2
 
-private theorem increment_table (out : plan.host.Output) :
+/-- The honest opening's increment cells are the increment table evaluated at the cycle point. -/
+theorem opening_increment_table (out : plan.host.Output) :
     let r := plan.host.cyclePoint out
     let x := slice (plan.host.native.batch.outputSlotPoint (plan.host.nativeOut out)) 0 6
     (plan.opening (plan.input out.linked.statement) out.point d).cells.increment =
       (fun _ => Router.Cycles.tableAt a (Tables.incTable (fieldTable (plan.trace d))) x r) := by
   rfl
 
-private theorem shared_opening
+/-- When the bytecode and added-column claims hold, the reported increment and crossing cells equal
+those of the honest openings. -/
+theorem shared_opening_agree
     (bc : Memory.Bytecode.ConfiguredClaimsHold a plan.source.native (bytecodeOccupancy p.frame)
       (plan.source.bytecode y m) (plan.trace d))
     (rows : (fun j => sheetZero (view.traceRow d j)) = fieldTable (plan.trace d))
@@ -326,14 +345,16 @@ private theorem shared_opening
   have h := shared_columns plan y d m bc rows bridge added
   have reported := project_shared plan y _ _ _ h
   have same : y.after.output = out := y.same
-  exact ⟨reported.1.trans ((increment_table plan d y.after.output).symm.trans
+  exact ⟨reported.1.trans ((opening_increment_table plan d y.after.output).symm.trans
       (congrArg (fun u : plan.host.Output =>
         (plan.opening (plan.input u.linked.statement) u.point d).cells.increment) same)),
-    reported.2.trans ((shared_tables plan d y.after.output).symm.trans
+    reported.2.trans ((crossing_opening_tables plan d y.after.output).symm.trans
       (congrArg (fun u : plan.host.Output =>
         (plan.source.links.openingAt u.linked u.point d).cells) same))⟩
 
-private theorem native_fields {l s : Bool} (x y : NativeCells false l s false)
+/-- Two native cells without advice or exit agree when their base, load count, store count and
+increment agree. -/
+theorem nativeCells_ext {l s : Bool} (x y : NativeCells false l s false)
     (base : x.cells.base = y.cells.base)
     (load : x.cells.loadCount = y.cells.loadCount)
     (store : x.cells.storeCount = y.cells.storeCount)
@@ -342,7 +363,8 @@ private theorem native_fields {l s : Bool} (x y : NativeCells false l s false)
   refine ⟨(CycleValues.mk.injEq _ _ _ _ _ _ _ _ _ _).mpr
     ⟨base, ?_, load, store, inc⟩, ?_⟩ <;> funext h <;> cases h
 
-private theorem empty_ports {f c : ℕ} {flavours : Fin f → ℕ} {owned : Bool}
+/-- With no flavours, no classes and no owned increment, port link cells have a single value. -/
+theorem portLinkCells_subsingleton {f c : ℕ} {flavours : Fin f → ℕ} {owned : Bool}
     (hf : f = 0) (hc : c = 0) (ho : owned = false)
     (x y : PortLinkCells f flavours c owned) : x = y := by
   subst f
@@ -353,7 +375,9 @@ private theorem empty_ports {f c : ℕ} {flavours : Fin f → ℕ} {owned : Bool
   funext h
   cases h
 
-private theorem native_claims (out : plan.host.Output)
+/-- When the reported base, counts and increment agree with the honest opening, the output and data
+satisfy the host's opening claims. -/
+theorem native_opening_claims (out : plan.host.Output)
     (base : (plan.host.cells out).base =
       (plan.opening (plan.input out.linked.statement) out.point d).cells.base)
     (load : (plan.host.cells out).loadCount =
@@ -363,10 +387,10 @@ private theorem native_claims (out : plan.host.Output)
     (inc : (plan.host.cells out).increment =
       (plan.opening (plan.input out.linked.statement) out.point d).cells.increment) :
     (out, d) ∈ plan.host.openingClaims := by
-  have native := native_fields out.nativeOpening
+  have native := nativeCells_ext out.nativeOpening
     (plan.opening (plan.input out.linked.statement) out.point d) base load store inc
   obtain ⟨hf, hc, ho⟩ := Native.noPortGroups plan.load plan.store
-  have ports := empty_ports hf hc ho out.portOpening
+  have ports := portLinkCells_subsingleton hf hc ho out.portOpening
     (plan.host.ports.openingAt out.linked out.point d)
   exact ⟨native, ports, native, ports⟩
 
@@ -415,15 +439,16 @@ theorem weight_post_of_returns (plan : Native o p)
   rw [rows] at baseClaims
   obtain ⟨native, allMembers⟩ := (CheckedPorts.before_iff source y claims data).mp before
   have bc := native.2.1.1
-  have base := base_opening plan y data claims read bc output baseClaims
+  have base := native_base_opening plan y data claims read bc output baseClaims
   obtain ⟨bridge, columns⟩ := added
-  obtain ⟨inc, shared⟩ := shared_opening plan y data claims bc rows bridge columns
+  obtain ⟨inc, shared⟩ := shared_opening_agree plan y data claims bc rows bridge columns
   have links := source.links_of_members y data trRead trValue z dec (allMembers z)
   have counts := plan.counts_of_members y data claims z dec (by
     intro f on
     exact allMembers z f (List.mem_filter.mpr ⟨by cases f <;> simp, on⟩)
       .linkCount (by cases f <;> simp [kinds]))
-  have openings := native_claims plan data ((keyBatch plan.host source.links).joinOutput y.result)
+  have openings := native_opening_claims plan data
+      ((keyBatch plan.host source.links).joinOutput y.result)
     base counts.1 counts.2 inc
   refine ⟨⟨openings, ?_, shared, links.1, route, dec⟩, links.2⟩
   intro _
@@ -459,7 +484,7 @@ theorem occupied_slot_weights (base : Native o placed)
         layout := layout first src samples }
     let same : p.host.exit = (families placed.frame).exitShape :=
       congrArg Join.Families.exitShape p.families
-    let pack := virtual_type (domain := ⟨a.logT⟩) same (occupied_gathers p occupied)
+    let pack := virtualOutput_type_eq (domain := ⟨a.logT⟩) same (occupied_gathers p occupied)
     let stmt := p.binding.statement (cast pack v)
     let ports := v.port = honestPortFields a.logT p.host.registered.gathers
       (families placed.frame).exitShape v.alpha v.prefixPoint data
@@ -508,7 +533,8 @@ theorem occupied_slot_weights (base : Native o placed)
     canonical added
   have routeOK : Route source data :=
     CrossingWeight.route_of_registration source data first route samples rfl agree
-  have read := read_input (readConfig source.native) o.bundle source.trace reads.toInput target
+  have read := configuredClaims_input_holds
+      (readConfig source.native) o.bundle source.trace reads.toInput target
     rp hooks data input
   have post := weight_post_of_returns p y data trRead trValue out.ports.draws binary routeOK dec
   have readsHold := read.toConfiguredReadsHold
@@ -518,12 +544,12 @@ theorem occupied_slot_weights (base : Native o placed)
   refine ⟨by
     dsimp only [source]
     with_reducible exact post readsHold before ⟨_, canonical⟩ ⟨_, added⟩, ?_⟩
-  obtain ⟨wire, pass⟩ := cycle_wire source stmt data tr passed
+  obtain ⟨wire, pass⟩ := cycle_run_linked_statement source stmt data tr passed
   replace wire : y.after.output.linked.statement = stmt := by
     dsimp only [y, r]
     with_reducible exact wire
   have present := occupied_gathers p occupied
-  obtain ⟨_, split, parts⟩ := bound_projection p.binding same present pack v
+  obtain ⟨_, split, parts⟩ := bound_slot_projection p.binding same present pack v
   have existsSplit : (p.host.registered.ofOutput v).isSome := split.symm.trans pass
   obtain ⟨xs, hx⟩ := Option.isSome_iff_exists.mp existsSplit
   have hj : p.host.joined stmt = xs := parts.trans (by rw [hx]; rfl)

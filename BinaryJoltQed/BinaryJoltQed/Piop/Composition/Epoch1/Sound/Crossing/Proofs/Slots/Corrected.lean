@@ -372,8 +372,7 @@ open Memory.Bytecode.HostComposition (errors)
 open private Native.sound_of_matching from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PhaseSoundness
 open private CycleSource.input_of_targets from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Input
-open private CrossingRegistration.checked_contract from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (keyBatch_checked_contract)
 open private Integer.Bridge.JoinHost.runWith_sound from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 open private key_fields opening_iff from BinaryJoltQed.Piop.Composition.Proofs.Reduction.BatchResult
@@ -446,7 +445,7 @@ private theorem run_with (H : JoinHost a o) (src : CycleSource H p)
     exact ⟨(matchesAt l data targets).mpr ⟨prior, allDraws l.links.draws⟩, targets⟩
   have sound := Integer.Bridge.JoinHost.runWith_sound H src.checkedBatch loss
     (corrected_transfer old other claims loss terminal
-      (CrossingRegistration.checked_contract src) link)
+      (keyBatch_checked_contract src) link)
   refine Checked.of_sound sound ?_ (fun _ h => h)
   intro input draws
   obtain ⟨l, same, drawn, core⟩ := Native.core_at_draw alt stmt d input draws

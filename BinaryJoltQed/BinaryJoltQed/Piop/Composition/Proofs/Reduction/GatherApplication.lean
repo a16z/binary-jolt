@@ -17,11 +17,10 @@ noncomputable section
 
 namespace BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
 
-open private outer_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (outer_host_keeps_data)
 open private occupied_gathers from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
-open private virtual_type from BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
-open private cycleMoves memoryMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (virtualOutput_type_eq)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeCycleMoves nativeMemoryMoves)
 
 namespace ActualGather.NoM
 
@@ -135,7 +134,7 @@ theorem outer_certificate (i : Spec.Epoch1.Instance s) (aux : AdmittedShape.Auxi
     Checked u.grouped d (start (o := o) u d) (target (o := o) u)
       (FinalGather.charges f (exitOf placed)) := by
   intro d u
-  have kept : d = data := outer_data (B := o.bundle) (n := a.logT)
+  have kept : d = data := outer_host_keeps_data (B := o.bundle) (n := a.logT)
     (routedPart (bundle := o.bundle) (outerWitness (oracles := o) placed base.program)) data tr
   have atReturn : ∀ j < (placed.frame.census f).live,
       route f j = ((Placed.table placed d f).row j).cycle := by
@@ -152,7 +151,8 @@ theorem outer_certificate (i : Spec.Epoch1.Instance s) (aux : AdmittedShape.Auxi
 /-- The common tail has one checked cycle stage followed by the native memory,
 bytecode, reduction and opening stages. -/
 def tail (base : Native o placed) : Moves :=
-  (cycleMoves a.logT (families placed.frame)).followedBy (memoryMoves base.program placed)
+  (nativeCycleMoves a.logT (families placed.frame)).followedBy (nativeMemoryMoves base.program
+    placed)
 
 def tailPrice (base : Native o placed) (rows : List (ℕ × Ledger.Epoch1.Node)) :
     Errors (tail base).spec :=
@@ -163,7 +163,7 @@ of the virtual return are recomputed. -/
 def statement (p : Native o placed) (occ : occupiedFamilies (portGeometry placed.frame) ≠ [])
     (v : Result placed) : p.host.Statement :=
   let same : p.host.exit = exitOf placed := congrArg Join.Families.exitShape p.families
-  let pack := virtual_type (domain := ⟨a.logT⟩) same (occupied_gathers p occ)
+  let pack := virtualOutput_type_eq (domain := ⟨a.logT⟩) same (occupied_gathers p occ)
   p.binding.statement (cast pack v)
 
 def continuation (base : Native o placed) (rows : List (ℕ × Ledger.Epoch1.Node))
@@ -188,7 +188,7 @@ def Suffix (base : Native o placed) (rows : List (ℕ × Ledger.Epoch1.Node))
   let p := selected base route xs
   let stmt := statement p occ v
   let rest := withoutInteger p.source p.absent access
-  let suffix := memoryMoves base.program placed
+  let suffix := nativeMemoryMoves base.program placed
   let prices := native_staged_prices base rows p rfl access
   let ports := v.port = honestPortFields a.logT p.host.registered.gathers
     (exitOf placed) v.alpha v.prefixPoint data
@@ -208,7 +208,7 @@ private def atStatement (base : Native o placed) (rows : List (ℕ × Ledger.Epo
     (access : Openings.ColumnAccess view) (v : Result placed) (data : o.bundle.Data)
     (p : Native o placed) (same : p.program = base.program) (stmt : p.host.Statement) : Prop :=
   let rest := withoutInteger p.source p.absent access
-  let suffix := memoryMoves base.program placed
+  let suffix := nativeMemoryMoves base.program placed
   let prices := native_staged_prices base rows p same access
   let ports := v.port = honestPortFields a.logT p.host.registered.gathers
     (exitOf placed) v.alpha v.prefixPoint data
@@ -251,7 +251,7 @@ private theorem at_selection (base : Native o placed) (rows : List (ℕ × Ledge
         layout := layout first src xs }
     let same : p.host.exit = (families placed.frame).exitShape :=
       congrArg Join.Families.exitShape p.families
-    let pack := virtual_type (domain := ⟨a.logT⟩) same (occupied_gathers p occ)
+    let pack := virtualOutput_type_eq (domain := ⟨a.logT⟩) same (occupied_gathers p occ)
     let stmt := p.binding.statement (cast pack v)
     atStatement base rows access v data p rfl stmt := atPlan
   exact occupied_bind base rows occ route xs access v data supplied

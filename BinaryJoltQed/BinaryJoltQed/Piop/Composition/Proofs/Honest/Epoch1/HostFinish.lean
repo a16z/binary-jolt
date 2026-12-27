@@ -26,8 +26,8 @@ open Commitment (reader Bundle Committed)
 open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 open private folds_at from BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
 open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
-open private CrossingRegistration.shared_tables CrossingRegistration.increment_table from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (crossing_opening_tables opening_increment_table)
 
 section Native
 
@@ -195,10 +195,10 @@ theorem router_columns
     have same : y.after.output = out := y.same
     rw [← same]
     exact congrArg (fun u => (plan.host.values u).increment) native
-  have shared := keys.trans (CrossingRegistration.shared_tables plan d y.after.output)
+  have shared := keys.trans (crossing_opening_tables plan d y.after.output)
   simp only [Straddle.tableValue, Router.Cycles.eval_table_eq_mleAt] at shared
   have h := transport fit.load fit.store (plan.host.cells out) (k.crossing y.result)
-    _ _ _ (inc.trans (CrossingRegistration.increment_table plan d y.after.output)) shared
+    _ _ _ (inc.trans (opening_increment_table plan d y.after.output)) shared
   exact ⟨⟨h.1, h.2.1⟩, h.2.2⟩
 
 end Columns

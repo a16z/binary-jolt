@@ -32,15 +32,14 @@ open Memory.Bytecode.HostComposition (errors)
 open private PublicRows.linear PublicRows.native_rounds PublicRows.round_count
   PublicRows.exit_rows PublicRows.one_part from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PublicRows
-open private squeeze_rows from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1 (cycleRows_priced_draw)
 open private PathBudget.quadratic_rounds from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PrependBudget
 open private Configured.column_cost from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Reduction
 open private nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
 open private countVector from BinaryJoltQed.Piop.Composition.Proofs.Position.Native
-open private CrossingRegistration.columnCount CrossingRegistration.finishMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (addedColumnCount nativeFinishMoves)
 open private CrossingRegistration.last_moves from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OriginalFinishChecked
 
@@ -264,11 +263,11 @@ open CrossingRegistration.ResumeCycles (oracles placement)
 /-- Use the same equality of moves as the checked finish, including its
 conditional opening and the terminal return. -/
 theorem placed_price (off : s.placement.integer = none) :
-    price (s := (CrossingRegistration.finishMoves (oracles := oracles i)
+    price (s := (nativeFinishMoves (oracles := oracles i)
       (reader i).program (placement i)).spec) (finishRows i u) =
       placedFinishErrors (o := oracles i) (reader i).program (placement i) := by
   have eq := CrossingRegistration.last_moves (reader i).program (view i)
-    (portGeometry i.frame) (CrossingRegistration.columnCount i.frame) (ReductionRows.tensors i)
+    (portGeometry i.frame) (addedColumnCount i.frame) (ReductionRows.tensors i)
   exact transport eq (finishRows i u) (originalFinishErrors (view i) (batch i))
     (original_price i u off)
 
@@ -294,7 +293,8 @@ theorem combined_price :
 private theorem phase_length (site : Site) (gs : List ChallengeGroup)
     (pos : 0 < coordinates gs) :
     (rows (draw site (.phase 1) [gs])).length = 1 := by
-  rw [PublicRows.one_part site (.phase 1) gs rfl, squeeze_rows site (.phase 1) gs rfl rfl pos,
+  rw [PublicRows.one_part site (.phase 1) gs rfl,
+      cycleRows_priced_draw site (.phase 1) gs rfl rfl pos,
     List.length_singleton]
 
 private theorem read_length (r : ReplayShape) (empty : r.readMembers = []) (time : 0 < r.logT) :

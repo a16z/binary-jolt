@@ -47,8 +47,8 @@ error at most $2^{12} / 2^{128}$, below one.
 * `StraddleReading`, `ZicclsmAdmitted.readingOf`: the record counts and increments that the
   native relations read, from the decoded rows.
 * `ZicclsmNativePre`, `ZicclsmStraddlePre`, `ZicclsmPre`: the input claims.
-* `TableAgreesZicclsm`: the trace view and the bit table read the same committed data, and the
-  placed rectangles hold bits.
+* `TableAgreesZicclsm`: the trace view and the bit table read the same committed data, and every
+  committed cell is a bit.
 
 ## Main statements
 
@@ -641,18 +641,22 @@ theorem zicclsmRoutes_of_any_eq_false (h : adm.occupancy.any = false) :
   simp only [zicclsmRoutes, ZicclsmOccupancy.hasLoad, hl, Option.isSome_none]
 
 variable {adm} in
-/-- **The two readings of the committed data agree, and the placed rectangles hold bits**: the
-view has one trace sheet and the placement's committed sheets, sheet 0 of the view is the bit
-table `bitsOf d` read as field elements (`TableAgrees`), and every committed cell inside a placed
-rectangle of a family is 0 or 1. The committed cell of cycle `j` and column `z` is the table cell
-of in-sheet column `z mod 256` and row `⌊z / 256⌋ · T + j`. Rust's bit commitment makes every
-committed cell a bit (`crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`). -/
+/-- **The two readings of the committed data agree, and every committed cell is a bit**: the view
+has one trace sheet and the placement's committed sheets, sheet 0 of the view is the bit table
+`bitsOf d` read as field elements (`TableAgrees`), and every committed cell is 0 or 1, the cells
+of the straddle records among them. The committed cell of cycle `j` and column `z` is the table
+cell of in-sheet column `z mod 256` and row `⌊z / 256⌋ · T + j`. This is a statement about the
+commitment, not about a run, and it is not proved here: Rust commits a bit table of 256 columns
+and `2^{log_rows}` rows (`crates/binary-jolt-verifier/src/commitment.rs:29-34`;
+`crates/binary-jolt-arith/src/layout.rs:13-16`), which the bit commitment authenticates
+(`crates/binary-jolt-verifier/src/commitment.rs:400-402`), and the WHIR opening reads each opened
+symbol as 128 packed bits of the table
+(`crates/binary-jolt-verifier/src/whir/bridge.rs:55-58`). Asking only for the cells inside the
+placed rectangles would not do: the placement does not tie a record's cells to its rectangles. -/
 def TableAgreesZicclsm (view : TableView adm.layout O)
     (bitsOf : O.Data → adm.layout.BitTable) : Prop :=
   view.logTraceSheets = 0 ∧ view.logCommittedSheets = adm.placement.logCommittedSheets ∧
     ∀ d, tableBits view d = bitsField (bitsOf d) ∧
-      ∀ family, ∀ rect ∈ adm.placement.rects family, ∀ j z,
-        rect.Contains (z.val % 256) (z.val / 256 * 2 ^ adm.layout.logT + j.val) →
-          view.cells d j z = 0 ∨ view.cells d j z = 1
+      ∀ j z, view.cells d j z = 0 ∨ view.cells d j z = 1
 
 end BinaryJoltQed.Piop.Stages

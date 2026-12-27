@@ -27,13 +27,13 @@ open Router.Slots (Errors)
 open Memory.Bytecode.HostComposition (errors)
 open PathBudget (Fits atNode)
 open BinaryDraws (price)
-open private CrossingRegistration.cycleMoves CrossingRegistration.router_specs from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeCycleMoves native_router_specs)
 open private CrossingRegistration.decode_encode from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.CrossingRegistration
 open private PublicRows.one_part from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PublicRows
-open private cycleRows_append linear_rows squeeze_rows from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1
+  (cycleRows_append cycleRows_plainLinear cycleRows_priced_draw)
 open private Configured.LinkProof.degrees from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link.Price
 open private linear_loss from BinaryJoltQed.Piop.Ledger.Proofs.Statements
@@ -43,7 +43,7 @@ local notation "replay" => AdmittedShape.replay
 variable {s : Spec.Epoch1.Shape} (i : Spec.Epoch1.Instance s) (a : Auxiliary)
 
 /-- The fixed schedule before memory, including the post-batch weights. -/
-def block : Moves := CrossingRegistration.cycleMoves (reader i).admitted.logT (families i.frame)
+def block : Moves := nativeCycleMoves (reader i).admitted.logT (families i.frame)
 
 /-- The public-program suffix, including any deferred column opening. -/
 def memoryNodes (r : ReplayShape) : List Ledger.Epoch1.Node :=
@@ -98,7 +98,7 @@ private theorem link_rows (gs : List ChallengeGroup) :
   · rename_i empty
     simp [draw, fieldDraw, empty, cycleRows]
   · rename_i pos
-    exact squeeze_rows .link (.phase 1) gs rfl rfl (Nat.pos_of_ne_zero pos)
+    exact cycleRows_priced_draw .link (.phase 1) gs rfl rfl (Nat.pos_of_ne_zero pos)
 
 private theorem weight_rows (n : ℕ) :
     cycleRows (plainLinear .straddleWeights n) =
@@ -107,7 +107,7 @@ private theorem weight_rows (n : ℕ) :
   | zero => rfl
   | succ n =>
     have pos := Nat.succ_pos n
-    rw [linear_rows _ pos, linear_loss pos.ne', ite_eq_right pos.ne']
+    rw [cycleRows_plainLinear _ pos, linear_loss pos.ne', ite_eq_right pos.ne']
 
 private theorem round_rows (r : ReplayShape) :
     cycleRows (sumcheck ⟨.cycles, .binary, r.logT, 5, r.cycleMembers, [], []⟩) =
@@ -157,7 +157,7 @@ theorem ordered (off : s.placement.integer = none) :
     split <;> rfl
   have terminal : cycleRows (r.exit .cycles) = [] := rfl
   have pos : 0 < 5 + r.cycleMembers.length := Nat.add_pos_left (by decide) _
-  have batch := linear_rows (.batching .cycles) pos
+  have batch := cycleRows_plainLinear (.batching .cycles) pos
   rw [linear_loss pos.ne'] at batch
   have width : r.cycleMembers.length = (!r.crossings.isEmpty).toNat + k := by
     rw [ReplayShape.cycleMembers, List.length_replicate, pending]
@@ -220,7 +220,7 @@ theorem draws (off : s.placement.integer = none) :
   obtain ⟨lo⟩ := selection i.frame .load
   obtain ⟨st⟩ := selection i.frame .store
   let p := ResumeCycles.plan off i (fun _ _ => 0) ⟨lo, st⟩
-  have same : p.source.checkedSpec = (block i).spec := (CrossingRegistration.router_specs p).2
+  have same : p.source.checkedSpec = (block i).spec := (native_router_specs p).2
   rw [← same]
   exact p.source.run_prices (dimensions i a p)
 
@@ -260,7 +260,7 @@ theorem staged (off : s.placement.integer = none)
         (atNode (memoryTail i).uniform (memoryNodes (replay i a))) := by
   intro p cost e
   have first : (block i).spec = p.source.checkedSpec :=
-    (CrossingRegistration.router_specs p).2.symm
+    (native_router_specs p).2.symm
   refine (congrArg (fun err : Errors (localTail i).spec =>
     (e ▸ err : Errors (FreeM.append p.source.checkedSpec fun _ => (memoryTail i).spec)))
       (atNode_eq i a off)).trans ?_

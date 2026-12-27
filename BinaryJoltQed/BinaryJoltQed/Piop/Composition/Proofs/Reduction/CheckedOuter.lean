@@ -29,7 +29,7 @@ open private Integer.Bridge.JoinHost.checkedProtocol_keeps Integer.Bridge.JoinHo
   Integer.Bridge.JoinHost.productRounds_data from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 open private readBoth from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterRegistration
-open private tailMoves from BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeTailMoves)
 open private same_schedule slotSpec suffixSpec suffix_runs selected_lists passed cycleCut
   rejected stages pending_site at_cycle accounted restrict_charges from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterCycles
@@ -40,7 +40,8 @@ variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}
     {host : JoinHost admitted oracles} {view : TableView admitted oracles.bundle}
     {placed : Placement view}
 
-private theorem outer_data {B : OracleBundle} {n : ℕ}
+/-- The outer host protocol, after its challenge, returns its oracle data unchanged. -/
+theorem outer_host_keeps_data {B : OracleBundle} {n : ℕ}
     (part : (Fin (6 + n) → F128) → NativePart B (outerShape n)) (data : B.Data)
     (tr : OracleTranscript (OracleProtocolSpec.challenge (Fin (6 + n) → F128)
       (hostProtocolSpec (outerShape n) []))) :
@@ -77,7 +78,8 @@ private theorem checked_data {S : Type} {phase : Option LinkPhase}
     exact Configured.LinkProof.core_keeps (native.batch.withHosted admitted none)
       (native.batch.firstRouter admitted none) (LinkedInput.mk x draws targets) data body
 
-private theorem batch_data (batch : host.Batch) (x : host.Statement) (data : oracles.bundle.Data)
+/-- A checked join-host batch returns its oracle data unchanged. -/
+theorem runWith_keeps_data (batch : host.Batch) (x : host.Statement) (data : oracles.bundle.Data)
     (tr : OracleTranscript (host.runSpec batch)) :
     ((host.runWith batch x).eval data tr).2.2 = data := by
   unfold JoinHost.runWith
@@ -105,24 +107,19 @@ private theorem after_data (out : host.Output) (data : oracles.bundle.Data)
   intros
   rfl
 
-private theorem cycle_data (s : CycleSource host placed) (x : host.Statement)
+/-- A checked cycle batch returns its oracle data unchanged. -/
+theorem cycle_run_keeps_data (s : CycleSource host placed) (x : host.Statement)
     (data : oracles.bundle.Data) (tr : OracleTranscript s.checkedSpec) :
     ((s.run x).eval data tr).2.2 = data := by
   unfold CycleSource.run
   refine Integer.Bridge.JoinHost.bind_data (first := host.runWith s.checkedBatch x)
-    (batch_data (host := host) s.checkedBatch x data) ?_
+    (runWith_keeps_data (host := host) s.checkedBatch x data) ?_
   intro checked t
   let out := (keyBatch host s.links).toBatch.result checked
   refine Integer.Bridge.JoinHost.bind_data (first := host.afterBatch out)
     (after_data (host := host) out data) ?_
   intros
   rfl
-
-/-- A checked cycle batch returns its oracle data unchanged. -/
-theorem cycle_run_keeps_data (s : CycleSource host placed) (x : host.Statement)
-    (data : oracles.bundle.Data) (tr : OracleTranscript s.checkedSpec) :
-    ((s.run x).eval data tr).2.2 = data :=
-  cycle_data s x data tr
 
 end Data
 
@@ -161,7 +158,7 @@ theorem native_checks (f : PlacedHeader) (admitted : Admitted)
       noInteger pointer
     let schedule := uniform_schedule (oracles := oracles) placed program configuration scope
       noInteger pointer
-    let tail := (tailMoves (oracles := oracles) program placed).spec
+    let tail := (nativeTailMoves (oracles := oracles) program placed).spec
     let initial := fun samples : Selections f =>
       withoutM (oracles := oracles) placed noInteger program configuration access src samples
         (fixed.choose samples)
@@ -247,7 +244,7 @@ theorem native_checks (f : PlacedHeader) (admitted : Admitted)
       accounted p b.1 stop (if reached then paid else []) := by
   intro oracles placed access pointer src scope fixed schedule tail initial pre
     follows data tr outer parts o input response full
-  have origin : o.2.2 = data := outer_data (B := oracles.bundle) (n := admitted.logT)
+  have origin : o.2.2 = data := outer_host_keeps_data (B := oracles.bundle) (n := admitted.logT)
     (routedPart (bundle := oracles.bundle) (outerWitness (oracles := oracles) placed program))
     data parts.1
   have layout : full = o.1 ++
@@ -299,7 +296,7 @@ theorem native_checks (f : PlacedHeader) (admitted : Admitted)
       with_reducible exact ⟨taken, price, bound⟩
     have unchanged : y.2.2 = q.2.2 := by
       dsimp only [y]
-      with_reducible exact cycle_data p.source (p.binding.statement q.2.1) q.2.2 b.1
+      with_reducible exact cycle_run_keeps_data p.source (p.binding.statement q.2.1) q.2.2 b.1
     have original : y.2.2 = data := unchanged.trans (kept.trans origin)
     have trace := (congrArg p.source.trace original).trans
       (Original.trace_eq f admitted ht hr hw p.source data)

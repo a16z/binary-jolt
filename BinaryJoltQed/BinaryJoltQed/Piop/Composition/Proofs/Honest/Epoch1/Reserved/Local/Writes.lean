@@ -25,7 +25,8 @@ open private placed_trace from
 open Memory.Read.Epoch1
 open Ports.Epoch1 (portWrite CommittedRecord)
 open Constraints.Run.Epoch1 (crossingPort)
-open private CrossingRegistration.ignore_loads CrossingRegistration.writer_list from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (portWrite_ignore_loads writer_records_flatten)
 open private Reduce.Ports.Epoch1.live_length from
   BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Memory
 open private Memory.Read.Epoch1.charP_of_two from
@@ -42,7 +43,7 @@ private theorem increments {a : Admitted} {o : ConfiguredOracles a} {host : Join
   have writers : allWrites (fun (_ : Fin (Memory.Read.writerCount (readPlan g).toPortPlan))
       data => s.records .store data) d = source.records .store d := by
     rw [same, allWrites]
-    apply CrossingRegistration.writer_list g (source.records .store d)
+    apply writer_records_flatten g (source.records .store d)
     intro absent
     have noRanks : p.frame.ranks .store = 0 := by
       simpa [g, portGeometry] using absent
@@ -55,7 +56,7 @@ private theorem increments {a : Admitted} {o : ConfiguredOracles a} {host : Join
       portWrite ((Placed.rows p d).map crossingPort) l w =
         portWrite (source.records .store d) l w := by
     rw [Placed.rows, List.map_append]
-    refine CrossingRegistration.ignore_loads _ _ _ _ ?_
+    refine portWrite_ignore_loads _ _ _ _ ?_
     intro r hr
     obtain ⟨row, hm, rfl⟩ := List.mem_map.mp hr
     obtain ⟨rank, _, found⟩ := List.mem_filterMap.mp hm

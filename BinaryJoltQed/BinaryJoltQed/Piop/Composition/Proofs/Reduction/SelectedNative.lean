@@ -21,8 +21,7 @@ open Spec.Epoch1 (PlacedHeader)
 open Constraints.Run.Epoch1 (nativeReaderOfBase validRowsAtSelected)
 open private readBoth from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterRegistration
 open private paired from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RegisteredCharges
-open private tailMoves native_follows from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeTailMoves nativeTail_follows)
 
 /-- The checked base supplies the configured arrays and the selected frame supplies
 the partition, reservation flags and oracle dimensions. The same builder handles
@@ -50,7 +49,7 @@ theorem selected_native {cfg : BinaryJoltQed.Bytecode.Configuration}
       let inside : n.configuration.InScope = true :=
         (congrArg Bytecode.Configuration.InScope hn).trans scope
       let build := (outer_registration (oracles := o) placed n hn inside absent pointer).choose
-      let tail := tailMoves (oracles := o) n placed
+      let tail := nativeTailMoves (oracles := o) n placed
       let plan := fun samples : Selections f =>
         ({ program := n
            configuration := hn
@@ -136,7 +135,7 @@ theorem selected_native {cfg : BinaryJoltQed.Bytecode.Configuration}
   · have follows (samples : Selections f) (input : Router.Slots.Input ⟨a.logT⟩) :
         (suffix samples input).Follows tail.spec := by
       rw [runs samples input]
-      exact native_follows (plan samples) access input
+      exact nativeTail_follows (plan samples) access input
     refine ⟨follows, ?_⟩
     intro reduction pre outer data tr
     exact (registration.choose_spec.2 tail.spec data tr).2 access follows

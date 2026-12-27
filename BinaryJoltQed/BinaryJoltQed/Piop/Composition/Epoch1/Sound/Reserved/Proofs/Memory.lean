@@ -42,8 +42,7 @@ open private CrossingRegistration.jointWire CrossingRegistration.bytecode_read f
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PortTransport
 open private IntegerHost.finishMoves IntegerHost.integer_finish from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerSchedule
-open private CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (carry_checked_batch)
 
 variable {B : OracleBundle} {v : BridgeView B} {p : Placement (committedTable v)}
     (m : MJoin v) (s : IntegerSource m p) (y : CycleResult m.toJoinHost s.checked.links p)
@@ -173,7 +172,7 @@ theorem bytecode_preparation_checked {c : PointerCertificateView v}
       ∀ claim ∈ integerColumn m y.after prepared, Reduce.Cycles.termsSum (view.traceRow d)
         (Reduce.Cycles.addedClaimTerms (s.checked.nativeInput y claims out.address)
           ![claim] ![1]) = claim.value
-  have first := CrossingRegistration.carry_checked joint.2 (keep ∧ AdviceOpening front access d)
+  have first := carry_checked_batch joint.2 (keep ∧ AdviceOpening front access d)
   let occupied := !(occupiedFamilies (portGeometry p.frame)).isEmpty
   refine Checked.weaken (checked_split_at_batch (b := moves.spec)
     (s.checked.bytecodeProtocol y claims [r] ())
@@ -460,7 +459,7 @@ theorem memory_suffix_checked (c : PointerCertificateView v)
   let _ : Choreo.HasUniformChallenges (integerMemoryMoves m s c front access).spec :=
     ⟨(integerMemoryMoves m s c front access).uniform⟩
   refine memory_suffix_split m s y c front access d runs _
-    (CrossingRegistration.carry_checked (sampled_identities_checked m s c y.after d)
+    (carry_checked_batch (sampled_identities_checked m s c y.after d)
       (AdviceOpening front access d)) ?_
   intro prep
   refine memory_batches_carry m s y (q := (integerJointMoves m s c front access).spec) d _

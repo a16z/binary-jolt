@@ -28,8 +28,7 @@ open Straddle (TableKeyLinkAt linkCycleOf)
 open Rv64i (Program)
 open Spec.Epoch1 (PlacedHeader)
 open Reduce.Ports (occupiedFamilies)
-open private CrossingRegistration.checked_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_schedule_step)
 
 variable {a : Admitted} {frame : PlacedHeader} {time : frame.logT = a.logT}
     {ram : frame.logKRam = a.logKRam} {widths : frame.widths = a.widths}
@@ -137,7 +136,7 @@ theorem checked_read_bind (runs : ∀ m, (rest m).Follows q) {prog : Program}
   let valueCost := errors (Value.valueEvaluationRoundError a.logT (Read.writerCount ports)) later
   refine ⟨⟨tail, rfl, valueRuns⟩, ?_⟩
   intro h
-  refine Checked.weaken (CrossingRegistration.checked_step (q := tail) (schedule := schedule)
+  refine Checked.weaken (checked_schedule_step (q := tail) (schedule := schedule)
     read (PhaseMap.hosted .memoryRead 3) value valueRuns h d
     (err := readCost) valueCost (errors readCost valueCost) (fun _ => rfl) first ?_)
     ?_ (fun _ _ ok => ok)

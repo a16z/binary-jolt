@@ -423,9 +423,8 @@ open Interactive Interaction PFunctor FreeM Verifier Verifier.Transcript
 open Protocol EvalContext Router.Cycles Integer.Bridge
 open Reduce.Cycles (TableView CanonicalClaimsHold sheetZero pointOf)
 open CrossingRegistration (LiveRanks LivePost Route)
-open private CrossingRegistration.ram_history CrossingRegistration.cycle_value
-  CrossingRegistration.shared_opening CrossingRegistration.native_claims from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (native_opening_claims portRamRead_eq_epoch1 shared_opening_agree twoPartValue_eq_tableAt)
 open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 
 variable {a : Admitted} {o : ConfiguredOracles a} {view : TableView a o.bundle}
@@ -440,8 +439,7 @@ abbrev Truth (plan : Native o p) (y : CycleResult plan.host plan.source.links p)
   Reads (readConfig plan.program) o.bundle plan.trace (readHooks (geometry := g) plan.program src)
     d (y.reads plan.program).toInput (fun _ => (slotTarget g y.fields).getD 0)
 
-open private CrossingRegistration.reader_mem from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (readerFamily_mem)
 open private Reduce.Ports.Epoch1.live_length from
   BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Memory
 open private Memory.Read.overlap from BinaryJoltQed.Piop.Memory.Read.Proofs.Projection
@@ -489,7 +487,7 @@ private theorem empty_sources {O : OracleBundle} (g : Reduce.Ports.PortGeometry)
     (readHooks (geometry := g) native src) data r ?_
   intro i k j
   let family := readerFamily g i
-  exact empty_share (empty family (CrossingRegistration.reader_mem g i))
+  exact empty_share (empty family (readerFamily_mem g i))
     (src.reads family data).memoryWeight k.val j.val
 
 private theorem idle_overlap
@@ -595,24 +593,24 @@ private theorem base_opening
   have h₃ := read.rdPre
   have h₄ := read.ramRead
   rw [point] at h₁ h₂ h₃ h₄
-  rw [CrossingRegistration.ram_history plan d
+  rw [portRamRead_eq_epoch1 plan d
     ((Crossings.fromRouter y.after).sources plan.source.records) rfl] at h₄
   apply (Verifier.Stages.Router.Cycles.Values.mk.injEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
-  refine ⟨h₁.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
-    h₂.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
-    h₃.trans (CrossingRegistration.cycle_value (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    h₄.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
+  refine ⟨h₁.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+    h₂.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+    h₃.trans (twoPartValue_eq_tableAt (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    h₄.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
     ?_, ?_, ?_, canonical.2.2.2.2.2.2.1⟩
   · exact congrArg (fun c => c.imm) bc.1
   · exact congrArg (fun c => c.fallThroughPC) bc.1
   · exact congrArg (fun c => c.pcPlusImm) bc.1
   · exact congrArg (fun c => c.pc) bc.1
   · exact congrArg (fun c => c.nextPC) bc.1
-  · exact canonical.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · exact (congrArg (fun c => c.variant) bc.1).trans (opening_kinds _ _ _).1
   · exact (congrArg (fun c => c.shiftKind) bc.1).trans (opening_kinds _ _ _).2.1
-  · exact canonical.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact canonical.2.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
+  · exact canonical.2.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · exact (congrArg (fun c => c.accessKind) bc.1).trans (opening_kinds _ _ _).2.2.1
   · exact (congrArg (fun c => c.keyKind) bc.1).trans (opening_kinds _ _ _).2.2.2
   · exact congrArg (fun c => c.branch) bc.1
@@ -648,13 +646,13 @@ private theorem at_returns (W ports : Prop)
   have rows : (fun j => sheetZero ((Original.table f a).traceRow d j)) =
       fieldTable (plan.trace d) :=
     RecordValueChecked.same_trace plan.source y d (Original.binary f a d)
-  obtain ⟨inc, shared⟩ := CrossingRegistration.shared_opening plan y d m native.2.1.1 rows
+  obtain ⟨inc, shared⟩ := shared_opening_agree plan y d m native.2.1.1 rows
     (fun _ => none) columns
   have fields := canonical.1
   rw [rows] at fields
   have base := base_opening plan y d m read native.2.1.1 report.address fields
   let out := (keyBatch plan.host plan.source.links).joinOutput y.result
-  have openings := CrossingRegistration.native_claims plan d out base counts.1 counts.2 inc
+  have openings := native_opening_claims plan d out base counts.1 counts.2 inc
   refine ⟨⟨openings, ?_, shared, links.1, route, ranks⟩, links.2⟩
   intro _
   change (List.ofFn out.values).take 0 =
@@ -680,8 +678,8 @@ open CrossingRegistration.ActualGather.NoM (outerSpec occupied statement)
 open MemoryCarry (selection storePlan moves cost Protects)
 open private MemoryCarry.Finish MemoryCarry.value_step MemoryCarry.store_finish from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
-open private CrossingRegistration.checked_step CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (carry_checked_batch checked_schedule_step)
 open private Memory.Read.Epoch1.charP_of_two from
   BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Records
 
@@ -739,10 +737,10 @@ private theorem read_step {W G : Prop} (history : History f .store)
   let K := W ∧ (Truth plan y d → G)
   let later := errors (Value.valueEvaluationRoundError a.logT (Read.writerCount ports))
     (BytecodeFinish.combinedErrors plan.source)
-  refine Checked.weaken (CrossingRegistration.checked_step (q := q) (schedule := (moves plan).spec)
+  refine Checked.weaken (checked_schedule_step (q := q) (schedule := (moves plan).spec)
     read (PhaseMap.hosted .memoryRead 3) value runs h d
     (err := Read.configuredRoundError ports a.logKRam a.logT) later (cost plan)
-    (fun _ => rfl) (CrossingRegistration.carry_checked first K) ?_) ?_ (fun _ _ ok => ok)
+    (fun _ => rfl) (carry_checked_batch first K) ?_) ?_ (fun _ _ ok => ok)
   · intro tr rd passed
     have stable : rd.2.2 = d := EpochReadChecked.read_stable c (Original.bundle f)
       plan.source.trace rp hooks reads.toInput target d tr

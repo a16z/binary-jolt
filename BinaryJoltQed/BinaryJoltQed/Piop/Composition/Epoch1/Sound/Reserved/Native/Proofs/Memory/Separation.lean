@@ -33,7 +33,7 @@ open Protocol (laneParts)
 open Protocol.Tables (OneHot)
 open Rv64i (Program)
 open CrossingRegistration
-open private reader_mem from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (readerFamily_mem)
 open private CrossingRegistration.reservation_enabled CrossingRegistration.base_bound
   CrossingRegistration.native_gate from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReadSeparation
@@ -93,7 +93,7 @@ theorem reads_disjoint_of_keys (src : CycleSource host p)
   rw [readHooks_readTable g src.native s, mul_assoc]
   let f := readerFamily g accessor
   let t := (src.tables d f).table
-  have mem : f ∈ occupiedFamilies g := reader_mem g accessor
+  have mem : f ∈ occupiedFamilies g := readerFamily_mem g accessor
   have lines : src.native.configuration.ZicclsmLines := by
     refine ⟨?_, Router.Slots.Routing.no_expansion _ scope⟩
     rw [src.configuration]
