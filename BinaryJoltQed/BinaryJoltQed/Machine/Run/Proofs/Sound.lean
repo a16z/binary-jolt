@@ -5,14 +5,26 @@ import BinaryJoltQed.Machine.Run.Proofs.Traces
 # Configured extraction from the Boolean rows and the record-aware RAM scan
 
 The Boolean rows determine a machine trace whose protected words stay constant throughout
-the RAM scan.
+the RAM scan. Two cycle theorems turn a checked cycle into a machine step, one for each line set
+of a configuration: `Configured.cycle_sound_zicclsm` for the Zicclsm lines, with the straddle
+records folded into RAM (`extraction_step_eq`), and `Configured.cycle_sound_rv64im` for the base
+lines (`Configuration.BaseLines`: no Zicclsm, no aperture) with no record. The base lines cover
+RV64IM: an M instruction lowers to an `ADVICE` row whose integer record fixes the result, or to a
+`NOOP` row when its destination is `x0`. With no record the extraction step is the native update
+(`stepWithRecords_nil`), so the base lines need no counterpart of `extraction_step_eq`.
+
+## Main statements
+
+* `extract_trace`: the extracted states form a run, for the Zicclsm lines.
+* `extract_trace_baseLines`: the same for the base lines with no record.
+* `extract_keeps`: each protected word is constant along the extracted scan.
 -/
 
 namespace BinaryJoltQed.Machine.Run
 
 open BinaryJoltQed.Constraints.Run
 open BinaryJoltQed.Rv64i hiding ofBool
-open BinaryJoltQed.Bytecode (BytecodeRow Configuration stores)
+open BinaryJoltQed.Bytecode (BaseWords BytecodeRow Configuration SourceParts stores)
 open BinaryJoltQed.Protocol (boolTable wordOf laneParts)
 open BinaryJoltQed.Protocol.Layout (ChunkWidths constraintChunks)
 open BinaryJoltQed.Protocol.Tables (PublicRows logKRam logKBytecode ofBool bitHom mapTable)
@@ -25,13 +37,18 @@ variable {cfg : Configuration} {logT : ℕ} {widths : ChunkWidths}
   {pub : PublicRows (logKRam widths) (logKBytecode widths)} {w : Window (2 ^ logKRam widths)}
   {prog : Program} {panic : Bool}
 
+/-- **With no record, the extraction step is the native update**: no record names the cycle, so
+`stepWithRecords` XORs nothing into RAM and returns `Run.postTotal`. -/
+theorem stepWithRecords_nil {K : ℕ} (σ : State K) (row : BytecodeRow) (base : BaseWords)
+    (parts : SourceParts) (cycle : ℕ) :
+    stepWithRecords σ row base parts [] cycle = Run.postTotal σ row base parts := by
+  simp [stepWithRecords, recordDelta, StraddleRecord.recordsAt]
+
 /-- The fields needed for execution, transferred to the same Boolean table. -/
 private structure Checked (cfg : Configuration) (widths : ChunkWidths)
     (B : Fin (2 ^ logT) → Fin 256 → Bool) (records : List StraddleRecord)
     (pub : PublicRows (logKRam widths) (logKBytecode widths)) (w : Window (2 ^ logKRam widths))
     (prog : Program) (panic : Bool) : Prop where
-  lines : cfg.ZicclsmLines
-  misaligned : w.zicclsm = true
   aligned : prog.Aligned
   ramBound : logKRam widths ≤ 64
   hot : Hot widths B
@@ -219,7 +236,8 @@ private theorem obligations (j : Fin (2 ^ logT)) :
     · simp [pcAt, lt, h.halt]
 
 /-- The configured cycle theorem and the record fold identify the very same successor. -/
-private theorem step_eq (j : Fin (2 ^ logT)) :
+private theorem step_eq (lines : cfg.ZicclsmLines) (misaligned : w.zicclsm = true)
+    (j : Fin (2 ^ logT)) :
     step prog w (stateAt cfg widths B records pub j.val) =
       some (stateAt cfg widths B records pub (j.val + 1)) := by
   obtain ⟨i, hf, lower, _⟩ := h.fetch j
@@ -229,22 +247,43 @@ private theorem step_eq (j : Fin (2 ^ logT)) :
     rw [h.ram _ j.isLt.le]
     exact funext fun k => (scan_agrees_with_history B widths records pub h.hot).1 k j
   have checked := move_records (h.checked j) mem (next := laneBase records B widths pub j) rfl
-  have machine := Configured.cycle_sound_zicclsm cfg h.lines.2 prog h.aligned w h.misaligned
+  have machine := Configured.cycle_sound_zicclsm cfg lines.2 prog h.aligned w misaligned
     _ i hf _ lower _ _ ob (h.lane j) (h.integer j) records j.val checked
-  have eq := extraction_step_eq cfg h.lines.2 prog w _ i hf _ lower _ _ ob (h.lane j) records j.val checked
+  have eq := extraction_step_eq cfg lines.2 prog w _ i hf _ lower _ _ ob (h.lane j) records j.val
+    checked
   rw [machine, ← eq, stateAt, dite_eq_left j.isLt]
   simp only [cycleState, Run.Sound.stateBase_eq ob
     (wordOf fun b => Protocol.Tables.nextPC widths (boolTable B) pub b j) rfl rfl rfl]
+
+/-- With no record, the base-line cycle theorem identifies the native successor. An M
+instruction needs its integer record, which the entries supply for every row. -/
+private theorem step_eq_baseLines (lines : cfg.BaseLines) (nil : records = [])
+    (j : Fin (2 ^ logT)) :
+    step prog w (stateAt cfg widths B records pub j.val) =
+      some (stateAt cfg widths B records pub (j.val + 1)) := by
+  subst nil
+  obtain ⟨i, hf, lower, _⟩ := h.fetch j
+  rw [← (h.history _ j.isLt.le).1] at hf lower
+  have ob := h.obligations j
+  rw [Configured.cycle_sound_rv64im cfg lines prog h.aligned w _ i hf _ lower _ _ ob (h.lane j)
+    (h.integer j), stateAt, dite_eq_left j.isLt]
+  simp only [cycleState, stepWithRecords_nil, Run.Sound.stateBase_eq ob
+    (wordOf fun b => Protocol.Tables.nextPC widths (boolTable B) pub b j) rfl rfl rfl]
+  rw [Run.postTotal, dite_eq_left ob.ramIndex]
 
 end Checked
 
 variable {F : Type} [Field F] [CharP F 2] [DecidableEq F]
   {bits : Fin (2 ^ logT) → Fin 256 → F} {routes : ConfiguredRoutes cfg}
 
-/-- The common Boolean embedding supplies the execution invariant and the masked final RAM, for
-every configuration with the Zicclsm control flow and access lines (`ZicclsmLines`). -/
-theorem extract_trace (lines : cfg.ZicclsmLines) (flag : w.zicclsm = cfg.zicclsm)
-    (sound : SoundPremises cfg widths bits records pub w.lowestAddress routes panic prog) :
+/-- The common Boolean embedding supplies the execution invariant and the masked final RAM, given
+a cycle theorem that turns every checked cycle into a machine step. -/
+private theorem extract_trace_of_steps
+    (sound : SoundPremises cfg widths bits records pub w.lowestAddress routes panic prog)
+    (steps : Checked cfg widths (BinaryJoltQed.Run.boolOf bits) records pub w prog panic →
+      ∀ j : Fin (2 ^ logT),
+        step prog w (stateAt cfg widths (BinaryJoltQed.Run.boolOf bits) records pub j.val) =
+          some (stateAt cfg widths (BinaryJoltQed.Run.boolOf bits) records pub (j.val + 1))) :
     BinaryJoltQed.Run.TraceRuns prog w pub panic (extract cfg widths bits records pub) ∧
       (extract cfg widths bits records pub (Fin.last _)).pc = pub.final := by
   obtain ⟨_, _, eq⟩ := sound.constraints
@@ -267,8 +306,9 @@ theorem extract_trace (lines : cfg.ZicclsmLines) (flag : w.zicclsm = cfg.zicclsm
     · rw [← Protocol.Tables.rs2Ra_map, ← mapped, hb, Protocol.Tables.map_indicator]
     · rw [← Protocol.Tables.rdWa_map, ← mapped, hd, Protocol.Tables.map_indicator]
   have back : BinaryJoltQed.Run.boolOf bits = B := by rw [embedded, Run.Sound.boolOf_embed]
-  have h : Checked cfg widths B records pub w prog panic := by
-    refine ⟨lines, flag.trans lines.1, sound.aligned, by have := sound.dims.ram.2; omega,
+  subst back
+  have h : Checked cfg widths (BinaryJoltQed.Run.boolOf bits) records pub w prog panic := by
+    refine ⟨sound.aligned, by have := sound.dims.ram.2; omega,
       hot, sound.encoded, sound.lists, reads, ?_, ?_, eq.finalRow,
       fun j => (Lane.holds_witness_iff _).mp (lanes j), integer, checked, ?_⟩
     · intro j i
@@ -278,18 +318,19 @@ theorem extract_trace (lines : cfg.ZicclsmLines) (flag : w.zicclsm = cfg.zicclsm
       apply bitHom_injective (F := F)
       rw [← Protocol.Tables.pc_map, ← mapped, Protocol.Tables.map_wordBit, eq.entryPc]
     · intro n hn
-      have scan := scan_agrees_with_extract F cfg logT widths bits B records pub _ routes panic prog
+      have scan := scan_agrees_with_extract F cfg logT widths bits _ records pub _ routes panic prog
         sound embed ⟨n, Nat.lt_succ_of_le hn⟩
-      simpa only [extract, back] using scan
-  have last : (stateAt cfg widths B records pub (2 ^ logT)).pc = pub.final := by
+      simpa only [extract] using scan
+  have last : (stateAt cfg widths (BinaryJoltQed.Run.boolOf bits) records pub (2 ^ logT)).pc =
+      pub.final := by
     rw [(h.history _ le_rfl).1]
     simp [pcAt]
   unfold extract
-  rw [back]
-  refine ⟨⟨rfl, h.step_eq, ?_, ?_⟩, last⟩
+  refine ⟨⟨rfl, steps h, ?_, ?_⟩, last⟩
   · rw [Fin.val_last, last, h.halt]
   intro k hk
-  rw [Fin.val_last, h.ram _ le_rfl, ← Protocol.wordOf_wordBit (scanRam B widths records pub (2 ^ logT) k)]
+  rw [Fin.val_last, h.ram _ le_rfl, ← Protocol.wordOf_wordBit
+    (scanRam (BinaryJoltQed.Run.boolOf bits) widths records pub (2 ^ logT) k)]
   apply wordOf_eq_of_bits
   intro i
   apply bitHom_injective (F := F)
@@ -298,6 +339,32 @@ theorem extract_trace (lines : cfg.ZicclsmLines) (flag : w.zicclsm = cfg.zicclsm
   simp only [Protocol.Tables.map_wordBit]
   simpa [Protocol.Tables.ioMask, hk, Protocol.Tables.valIo, Protocol.Tables.ofBool,
     CharTwo.add_eq_zero] using out
+
+/-- **Configured extraction for the Zicclsm lines.** For every configuration with the Zicclsm
+control flow and access lines (`ZicclsmLines`) and a window that allows misaligned accesses
+exactly when the configuration has Zicclsm, the states that `extract` reads from a table that
+satisfies the premises of configured soundness form a run of `2^logT` machine steps from the
+initial state that ends on the selected halt with the public outputs, at the final PC. -/
+theorem extract_trace (lines : cfg.ZicclsmLines) (flag : w.zicclsm = cfg.zicclsm)
+    (sound : SoundPremises cfg widths bits records pub w.lowestAddress routes panic prog) :
+    BinaryJoltQed.Run.TraceRuns prog w pub panic (extract cfg widths bits records pub) ∧
+      (extract cfg widths bits records pub (Fin.last _)).pc = pub.final :=
+  extract_trace_of_steps sound fun h => h.step_eq lines (flag.trans lines.1)
+
+/-- **Configured extraction for the base lines.** For every configuration with the base lines
+(`Configuration.BaseLines`: no Zicclsm and no aperture, masks 0, 1, 4 and 5, which include RV64I
+and RV64IM) and no straddle record, the states that `extract` reads from a table that satisfies
+the premises of configured soundness form a run of `2^logT` machine steps in any window from the
+initial state that ends on the selected halt with the public outputs, at the final PC. Every
+fetched instruction may be an M instruction: the base-line cycle theorem
+(`Configured.cycle_sound_rv64im`) covers it through the integer record. The base lines check that
+every access is aligned, so the run does not depend on whether the window allows misaligned
+accesses. -/
+theorem extract_trace_baseLines (lines : cfg.BaseLines)
+    (sound : SoundPremises cfg widths bits [] pub w.lowestAddress routes panic prog) :
+    BinaryJoltQed.Run.TraceRuns prog w pub panic (extract cfg widths bits [] pub) ∧
+      (extract cfg widths bits [] pub (Fin.last _)).pc = pub.final :=
+  extract_trace_of_steps sound fun h => h.step_eq_baseLines lines rfl
 
 /-- Each protected word is constant along the extracted scan. -/
 theorem extract_keeps (trace : BinaryJoltQed.Run.TraceRuns prog w pub panic

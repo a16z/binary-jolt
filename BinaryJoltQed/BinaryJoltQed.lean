@@ -173,6 +173,7 @@ import BinaryJoltQed.Machine.Run.Defs
 import BinaryJoltQed.Machine.Run.Full.Defs
 import BinaryJoltQed.Machine.Run.Full.Embedding
 import BinaryJoltQed.Machine.Run.Full.Rv64imRun
+import BinaryJoltQed.Machine.Run.Proofs.BaseSail
 import BinaryJoltQed.Machine.Run.Proofs.Complete
 import BinaryJoltQed.Machine.Run.Proofs.History
 import BinaryJoltQed.Machine.Run.Proofs.Replay

@@ -2661,6 +2661,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Machine/Run/Full/Defs.lean`](BinaryJoltQed/Machine/Run/Full/Defs.lean) | Admissible runs of any instruction set | hand-written |
 | [`Machine/Run/Full/Embedding.lean`](BinaryJoltQed/Machine/Run/Full/Embedding.lean) | A set that renames `rv64im` has today's runs | hand-written |
 | [`Machine/Run/Full/Rv64imRun.lean`](BinaryJoltQed/Machine/Run/Full/Rv64imRun.lean) | At the base set `rv64im`, a run is today's Sail run | hand-written |
+| [`Machine/Run/Proofs/BaseSail.lean`](BinaryJoltQed/Machine/Run/Proofs/BaseSail.lean) | The Sail lift of configured soundness under the base lines | hand-written |
 | [`Machine/Run/Proofs/Complete.lean`](BinaryJoltQed/Machine/Run/Proofs/Complete.lean) | The configured entries on the replayed honest witness | hand-written |
 | [`Machine/Run/Proofs/History.lean`](BinaryJoltQed/Machine/Run/Proofs/History.lean) | Reading the configured RAM scan and its two protection equations | hand-written |
 | [`Machine/Run/Proofs/Replay.lean`](BinaryJoltQed/Machine/Run/Proofs/Replay.lean) | Replaying any honest encoding, including protected stores | hand-written |
