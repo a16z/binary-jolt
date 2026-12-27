@@ -61,7 +61,6 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive MvPolynomial
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
 namespace StraddlePort
@@ -227,7 +226,7 @@ open StraddlePort
 
 /-! ## The port sums at the port input -/
 
-variable {O : OracleBundle} {admitted : Admitted}
+variable {O : OracleBundle} {admitted : MemoryView}
 
 /-- The port points with the address point and `r₄` on the cube. -/
 def ZicclsmPortPoints.atRead (q : ZicclsmPortPoints admitted) (k : Fin (2 ^ admitted.logKRam))

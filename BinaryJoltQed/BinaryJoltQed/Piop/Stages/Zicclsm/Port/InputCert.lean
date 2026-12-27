@@ -40,11 +40,10 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
-variable {admitted : Admitted} {O : OracleBundle}
+variable {admitted : MemoryView} {O : OracleBundle}
 
 section Const
 
@@ -78,72 +77,85 @@ end Const
 
 section Cert
 
-variable (H : PortMemoryHooks O admitted.logKRam admitted.logT)
-  (bitsOf : O.Data → BitTable admitted) (adm : ZicclsmAdmitted) {PortIn : Type}
-  {counts : DrawCounts} (G : Geometry adm.occupancy counts)
-  (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) →
+variable (adm : ZicclsmAdmitted) {PortIn : Type} {counts : DrawCounts}
+  (G : Geometry adm.occupancy counts)
+  (H : PortMemoryHooks O adm.memoryView.logKRam adm.memoryView.logT)
+  (bitsOf : O.Data → adm.layout.BitTable)
+  (pubOf : PortIn → ZicclsmPortPoints adm.memoryView → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (view : TableView admitted O) (hL : adm.layout = admitted.layout)
-  (mirror : MirrorSet admitted.widths) {ports : ℕ}
-  (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
-    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
+  (view : TableView adm.memoryView O)
+  (mirror : MirrorSet adm.layout.widths) {ports : ℕ}
+  (cellsOf : ZicclsmPortPoints adm.memoryView → (s : OccupiedSlot adm.occupancy) → G.Field s →
+    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ adm.layout.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
   (plan : ZicclsmPortPlan adm.occupancy H) (oracle : TraceOracle view)
 
 /-- **The certificate of the `RV64I_Zicclsm` tail**, with the error bound
 `zicclsmTailStage_errBound`. The public data and field tables of the port members read the port
-points. Its hypotheses: the trace view and the bit table read the same committed data, the public
-rows of the mask-2 layout are those of the admitted statement, a store family is protected
+points. Its hypotheses: the trace view and the bit table read the same committed data, a store
+family is protected
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-54`), the port tables
 of the memory stages are the port sums on the cube (`ZicclsmPortHooksOnCube`), the port sums are
 multilinear in the port points (`ZicclsmPortSumsMultilinear`), and the members that read no port
 value read no port point (`ZicclsmRouterReadsNoPoints`). The last three are unproved. -/
-theorem zicclsmTail_cert (agrees : TableAgrees view bitsOf)
-    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
+theorem zicclsmTail_cert (agrees : LayoutTableAgrees view bitsOf)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (cube : ZicclsmPortHooksOnCube plan pubOf G (zicclsmPortTable view G cellsOf))
     (multi : ZicclsmPortSumsMultilinear pubOf G (zicclsmPortTable view G cellsOf))
     (routerFixed : ZicclsmRouterReadsNoPoints pubOf G (zicclsmPortConstTables view G cellsOf)) :
-    (zicclsmTailStage view adm hL mirror G
+    (zicclsmTailStage adm view mirror G
       (zicclsmDrawnEndpointClaims view G (zicclsmConstWeights view G cellsOf) order) bitsOf H
       plan pubOf (zicclsmPortConstTables view G cellsOf) oracle).Cert := by
   have sums : ZicclsmPortSumsHold plan pubOf G (zicclsmPortConstTables view G cellsOf) := by
     rw [zicclsmPortDrawnTables_C]
     exact zicclsmPortSumsHold_of plan pubOf G _ cube multi
-  exact zicclsmTail_cert_of_sums H bitsOf adm G pubOf view hL mirror _ _ _ _ order plan oracle
-    agrees hpub protects sums routerFixed
+  exact zicclsmTail_cert_of_sums adm G H bitsOf pubOf view mirror _ _ _ _ order plan oracle
+    agrees protects sums routerFixed
 
 /-- **The certificate of the `RV64I_Zicclsm` tail with equality-kernel port tables**: the pushed
 weights read `a_ram` through the tables `pushW` (`zicclsmChunkPublics`) and each field reads the
 coordinates of `r_4` or `r_5` that `C` assigns it through an equality kernel
-(`zicclsmChunkCells`), as Rust's pushed weights and cycle chunks do
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). The multilinearity of
-the port sums then holds (`zicclsmPortSumsMultilinear_chunks`). `ZicclsmRouterReadsNoPoints`
-holds for these tables as well (`zicclsmRouterReadsNoPoints_chunks`), and
-`zicclsmTail_cert_sumHooks` discharges `ZicclsmPortHooksOnCube` for memory tables read off the
-port sums. -/
-theorem zicclsmTail_cert_chunks (C : ZicclsmChunkReads G admitted.logT)
+(`zicclsmChunkCells`). The multilinearity of the port sums then holds
+(`zicclsmPortSumsMultilinear_chunks`). `ZicclsmRouterReadsNoPoints` holds for these tables as well
+(`zicclsmRouterReadsNoPoints_chunks`), and `zicclsmTail_cert_sumHooks` discharges
+`ZicclsmPortHooksOnCube` for memory tables read off the port sums.
+
+These tables are a simplified model of Rust's port tables
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`), not Rust's tables.
+They differ in four ways:
+* the pushed weights are fixed tables in `a_ram`, chosen independently of the prefix point, where
+  Rust evaluates the pushed weight `ω_{P,π}` at the endpoint
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/check.rs:12-15`);
+* heads and increment words read no batch point, where Rust reads its increment words at the
+  bit point (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:515-531`);
+* the affine constants of the straddle pointers are zero, where Rust requires affine straddle
+  pointers (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/geometry.rs:25-27`) and
+  adds the digit-zero coefficient to every digit weight
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:66-73`);
+* the padding weights do not read the port draw, where Rust builds the padding read from the
+  drawn mirror coefficients (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:510-511`).
+So the certificate holds for these tables, not for Rust's. -/
+theorem zicclsmTail_cert_chunks (C : ZicclsmChunkReads G adm.layout.logT)
     (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
-      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
+      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ adm.layout.logT) →
       Fin (256 * 2 ^ view.logCommittedSheets) → F128)
     (base : PortIn → (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
     (pushW : PortIn → (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
-      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128)
-    (agrees : TableAgrees view bitsOf)
-    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
+      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ adm.layout.logKRam) → F128)
+    (agrees : LayoutTableAgrees view bitsOf)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (cube : ZicclsmPortHooksOnCube plan (zicclsmChunkPublics base pushW) G
       (zicclsmPortTable view G (zicclsmChunkCells view G C ω)))
     (routerFixed : ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
       (zicclsmPortConstTables view G (zicclsmChunkCells view G C ω))) :
-    (zicclsmTailStage view adm hL mirror G
+    (zicclsmTailStage adm view mirror G
       (zicclsmDrawnEndpointClaims view G
         (zicclsmConstWeights view G (zicclsmChunkCells view G C ω)) order) bitsOf H plan
       (zicclsmChunkPublics base pushW)
       (zicclsmPortConstTables view G (zicclsmChunkCells view G C ω)) oracle).Cert :=
-  zicclsmTail_cert H bitsOf adm G _ view hL mirror _ order plan oracle agrees hpub protects cube
+  zicclsmTail_cert adm G H bitsOf _ view mirror _ order plan oracle agrees protects cube
     (zicclsmPortSumsMultilinear_chunks view G C ω base pushW) routerFixed
 
 /-- **The certificate of the `RV64I_Zicclsm` tail with equality-kernel port tables and the
@@ -151,28 +163,28 @@ memory tables read off the port sums**: the read table `RA_P` and the write tabl
 memory stages are the port sums on the cube (`zicclsmSumHooks`), as Rust's virtual `RA_P` and
 `WA_P` are (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`); the tiles
 and the pushed-weight tables are fixed (`zicclsmFixedPublics`); and each field reads the
-coordinates of `r_4` or `r_5` that `C` assigns it through an equality kernel. Beside the data,
-its hypotheses are the trace and bit tables reading the same committed data, the public rows of
-the admitted statement, the protection of a store family
+coordinates of `r_4` or `r_5` that `C` assigns it through an equality kernel. The tables differ
+from Rust's in the four ways that `zicclsmTail_cert_chunks` lists. Beside the data,
+its hypotheses are the trace and bit tables reading the same committed data, the protection of
+a store family
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-54`), and
 `ZicclsmChunkTwins`: the cycle chunks at `r_4` and at `r_5` read one committed chunk. Without
 it the cube agreement fails for these tables: a protected family with one head path, one
 increment form and one cycle chunk whose weights at `r_4` and at `r_5` differ has different
 `PortWrite` sums at `r_4 = j` and at `r_5 = j`, while `WA_P[k, b, j]` is one table. -/
-theorem zicclsmTail_cert_sumHooks (C : ZicclsmChunkReads G admitted.logT)
+theorem zicclsmTail_cert_sumHooks (C : ZicclsmChunkReads G adm.layout.logT)
     (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
-      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
+      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ adm.layout.logT) →
       Fin (256 * 2 ^ view.logCommittedSheets) → F128)
     (base : PortIn → (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
     (tile : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
     (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
-      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128) (r₀ : PortIn)
-    (agrees : TableAgrees view bitsOf)
-    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
+      Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ adm.layout.logKRam) → F128) (r₀ : PortIn)
+    (agrees : LayoutTableAgrees view bitsOf)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (twins : ZicclsmChunkTwins view G C ω) :
-    (zicclsmTailStage view adm hL mirror G
+    (zicclsmTailStage adm view mirror G
       (zicclsmDrawnEndpointClaims view G
         (zicclsmConstWeights view G (zicclsmChunkCells view G C ω)) order) bitsOf
       (zicclsmSumHooks plan (zicclsmFixedPublics base tile pushW) G
@@ -185,7 +197,7 @@ theorem zicclsmTail_cert_sumHooks (C : ZicclsmChunkReads G admitted.logT)
       (zicclsmPortConstTables view G (zicclsmChunkCells view G C ω)) := by
     rw [zicclsmPortDrawnTables_C]
     exact zicclsmRouterReadsNoPoints_chunks view G C ω _ _
-  exact zicclsmTail_cert_chunks _ bitsOf adm G view hL mirror order _ oracle C ω _ _ agrees hpub
+  exact zicclsmTail_cert_chunks adm G _ bitsOf view mirror order _ oracle C ω _ _ agrees
     protects (zicclsmPortHooksOnCube_chunks view G C ω base tile pushW plan r₀ twins)
     routerFixed
 
