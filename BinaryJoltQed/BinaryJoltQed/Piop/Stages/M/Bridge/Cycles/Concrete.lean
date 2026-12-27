@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Coverage
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Position
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Routers
 import BinaryJoltQed.Piop.Stages.M.Bridge.CyclesCert
@@ -82,7 +83,7 @@ namespace M
 
 open Integer (cubeWeight)
 open Integer.Bridge (BridgeView SourceId BridgeRead CoverageOutput gatherWeight atBitPoint
-  pushedWeightTable prefixGatherSummand wordBits)
+  pushedWeightTable prefixGatherSummand wordBits binaryPosition_eq oneHotPosition_eq)
 
 /-! ## The sources -/
 
@@ -168,60 +169,6 @@ def bridgeCycleSources :
 
 /-! ## The sources on the cycles -/
 
-section Position
-
-variable {n : ℕ} (bits : Fin n → Fin 256 → F128) (p : Fin wordBits → F128) (chunk : Fin 2)
-  (cycle : Fin n)
-
-private theorem pos_succ (entry : Fin 7) :
-    Tables.posTable bits chunk entry.succ cycle =
-      Tables.column bits cycle (Layout.posColumn chunk entry) := by
-  simp [Tables.posTable, Tables.restoredEntry, Layout.posColumn, Layout.posChunkStart,
-    ← Nat.add_assoc]
-
-private theorem pos_zero :
-    Tables.posTable bits chunk 0 cycle =
-      1 + ∑ entry : Fin 7, Tables.column bits cycle (Layout.posColumn chunk entry) := by
-  simp only [Tables.posTable, Tables.restoredEntry, Fin.val_zero, ite_true,
-    Finset.sum_Ico_eq_sum_range, Finset.sum_range]
-  congr 1
-
-/-- Only the three low bits carry the binary position word. -/
-private theorem binary_position :
-    (∑ bit : Fin (2 ^ wordBits), cubeWeight p bit * ∑ digit : Fin 8,
-      if digit.val.testBit bit then Tables.posTable bits chunk digit cycle else 0) =
-    ∑ entry : Fin 7, Tables.column bits cycle (Layout.posColumn chunk entry) *
-      ∑ bit : Fin 3, if (entry.val + 1).testBit bit then cubeWeight p bit else 0 := by
-  rw [show (2 : ℕ) ^ wordBits = 3 + 61 from rfl, Fin.sum_trunc (a := 3) (b := 61)]
-  · simp only [Fin.sum_univ_succ (n := 7), Fin.val_zero, Nat.zero_testBit, Bool.false_eq_true,
-      ite_false, zero_add, pos_succ, Fin.val_succ, Fin.val_castAdd, Finset.mul_sum]
-    rw [Finset.sum_comm]
-    refine Finset.sum_congr rfl fun entry _ => Finset.sum_congr rfl fun bit _ => ?_
-    split <;> simp [mul_comm]
-  · intro bit
-    suffices h : ∀ digit : Fin 8, digit.val.testBit (3 + bit.val) = false by simp [h]
-    intro digit
-    apply Nat.testBit_lt_two_pow
-    exact lt_of_lt_of_le (show digit.val < 2 ^ 3 from digit.isLt)
-      (Nat.pow_le_pow_right (by decide) (by simp))
-
-/-- The one-hot position word uses the restored zero entry and the seven stored columns. -/
-private theorem oneHot_position :
-    (∑ bit : Fin (2 ^ wordBits), cubeWeight p bit *
-      if h : bit.val < 8 then Tables.posTable bits chunk ⟨bit.val, h⟩ cycle else 0) =
-    cubeWeight p 0 + ∑ entry : Fin 7, Tables.column bits cycle (Layout.posColumn chunk entry) *
-      (cubeWeight p (entry.val + 1) + cubeWeight p 0) := by
-  rw [show (2 : ℕ) ^ wordBits = 8 + 56 from rfl, Fin.sum_trunc (a := 8) (b := 56)]
-  · simp only [Fin.val_castAdd, Fin.isLt, dite_true, Fin.eta]
-    rw [Fin.sum_univ_succ (n := 7)]
-    simp only [pos_zero, pos_succ, Fin.val_zero, Fin.val_succ, mul_add, mul_one, Finset.mul_sum,
-      Finset.sum_add_distrib]
-    simp only [mul_comm (cubeWeight p _) _, add_assoc, add_comm]
-  · intro bit
-    simp
-
-end Position
-
 private theorem cell_sum (o : Option BridgeGatherCell) (f : BridgeGatherCell → F128) :
     ∑ e, (if o = some e then (1 : F128) else 0) * f e = o.elim 0 f := by
   cases o <;> simp
@@ -266,7 +213,7 @@ theorem gatherSource_eq (d : O.Data) (p : Fin wordBits → F128) (s : SourceId)
       gatherReadTable view d p (localRead (.position chunk) k) τ) 7]
     simp only [hRead, gatherOffset, gatherCellOf, Option.elim, add_zero, gatherReadWeight]
     rw [show atBitPoint p (view.nativeSource (.position chunk) d) τ = _ from
-      binary_position (fieldTable (view.trace d)) p chunk τ, zero_add]
+      binaryPosition_eq (fieldTable (view.trace d)) chunk τ p, zero_add]
     exact Finset.sum_congr rfl fun _ _ => mul_comm _ _
   | positionOneHot chunk =>
     have hRead (e : Fin 7) : gatherReadTable view d p (localRead (.positionOneHot chunk) e) τ =
@@ -277,7 +224,7 @@ theorem gatherSource_eq (d : O.Data) (p : Fin wordBits → F128) (s : SourceId)
       gatherReadTable view d p (localRead (.positionOneHot chunk) k) τ) 7]
     simp only [hRead, gatherOffset, gatherCellOf, Option.elim, add_zero, gatherReadWeight]
     rw [show atBitPoint p (view.nativeSource (.positionOneHot chunk) d) τ = _ from
-      oneHot_position (fieldTable (view.trace d)) p chunk τ]
+      oneHotPosition_eq (fieldTable (view.trace d)) chunk τ p]
     exact congrArg (cubeWeight p 0 + ·) (Finset.sum_congr rfl fun _ _ => mul_comm _ _)
 
 /-- The reads of the plan with the coefficients of source `j` are the reads of `j`. -/
