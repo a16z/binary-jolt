@@ -27,10 +27,8 @@ opcodes, and a block whose class has no entry gets the zero piece, which is true
 
 The family is indexed by the class blocks of the layout, one per reserved opcode, which is what
 Rust visits (`IntegerLayout::m_blocks`,
-`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:611-615`). For a shared layout these are
-the layout's blocks (`blocks_eq_classBlocks`). A per-class layout may split a class into several
-spans, and the outer steps of `Rv64imContext.outerSteps` iterate those spans, so the corollary
-`decoderStep_before` covers a decoder step only when its block is a class block.
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:611-615`) and what
+`Rv64imContext.outerSteps` iterates, so `decoderStep_before` covers every decoder draw.
 
 ## Main definitions
 
@@ -44,7 +42,7 @@ spans, and the outer steps of `Rv64imContext.outerSteps` iterate those spans, so
 
 * `Rv64imContext.decoderHandoff_rv64im`: `DecoderHandoff` at the decoder class blocks.
 * `Rv64imContext.decoderInput_holds`: the front's output gives every class block's pieces.
-* `Rv64imContext.decoderStep_before`: the claim before a decoder draw of `outerStage` holds.
+* `Rv64imContext.decoderStep_before`: the claim before every decoder draw of `outerStage` holds.
 * `Rv64imContext.outerStage_decoder_cert`: `outerStage_cert` at `decoderInput`.
 -/
 
@@ -341,33 +339,31 @@ theorem decoderInput_holds (routing : ctx.DecoderRouting)
     (ctx.decoderInput b.1 y.1.2).Holds (ctx.decoderClassBlock b) y.2 :=
   decoderHandoff_holds (ctx.decoderHandoff_rv64im routing) hy b
 
-/-- **The claim before a decoder draw of `outerStage` holds** on a true front output, for the
-decoder step of a class block: the pieces that `decoderInput` reads hold on the block's records.
+/-- **The claim before every decoder draw of `outerStage` holds** on a true front output. The
+decoder draws of `outerStage` are the steps `blockDecoderSteps decoderInput block` of the class
+blocks `block` that `outerSteps` visits; before each, the pieces that `decoderInput` reads from
+the split hold on the block's records.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:771-787` -/
 theorem decoderStep_before (routing : ctx.DecoderRouting)
     {y : (ctx.front.Stage × ctx.front.Split) × ctx.front.extended.Data}
     (hy : y ∈ ctx.front.outputLanguage) {block : Block}
-    (hb : block ∈ ctx.front.plan.layout.classBlocks) (h : block.opcode.shape = .rem) :
-    (decoderStep (⟨block.opcode, h, block.logCapacity, ctx.blockRecords block⟩ :
-      DecoderBlock ctx.front.extended) fun x : ctx.FrontOutput => ctx.decoderInput block x.2).Before
-        y.1 y.2 :=
-  ctx.decoderInput_holds routing hy ⟨block, hb, h⟩
-
-/-- **A shared layout's blocks are its class blocks**, one per reserved opcode, so on a shared
-layout every decoder step of `outerSteps` is the step of a class block. -/
-theorem blocks_eq_classBlocks {logWidth : ℕ} {tiles : List Records.SharedTile}
-    (shared : ctx.front.plan.layout.placement = .shared logWidth tiles) :
-    ctx.front.plan.layout.blocks = ctx.front.plan.layout.classBlocks := by
-  have admitted := ctx.front.plan.admitted.2.2
-  rw [shared] at admitted
-  exact admitted.1
+    (hb : block ∈ ctx.front.plan.layout.classBlocks)
+    {s : DrawStep ctx.front.extended ctx.FrontOutput}
+    (hs : s ∈ ctx.blockDecoderSteps ctx.decoderInput block) : s.Before y.1 y.2 := by
+  unfold blockDecoderSteps at hs
+  split at hs
+  · rename_i h
+    rw [List.mem_singleton] at hs
+    subst hs
+    exact ctx.decoderInput_holds routing hy ⟨block, hb, h⟩
+  · exact absurd hs List.not_mem_nil
 
 variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable admitted)
   (Rest : ctx.FrontOutput → ctx.front.extended.Data → Prop)
 
 /-- **The hosted `spartan.outer` of RV64IM at the decoder pieces read from the split** is
-certified. With `decoderStep_before`, the claim before each decoder draw of a class block holds on
-every true front output under `DecoderRouting`, in place of the handoff premise. -/
+certified. With `decoderStep_before`, the claim before each decoder draw holds on every true front
+output under `DecoderRouting`, in place of the handoff premise. -/
 theorem outerStage_decoder_cert : (ctx.outerStage ctx.decoderInput bitsOf Rest).Cert :=
   ctx.outerStage_cert _ bitsOf Rest
 

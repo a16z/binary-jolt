@@ -10,14 +10,15 @@ and the public dummy record of the opcode past the live count
 family on the data after the front (the trace beside the auxiliary payload); it is the records
 of the sparse sources of the integer development (`blockRecords_eq_sparse`).
 
-The steps of the prologue visit the blocks of the layout in Rust's order and, within a block, the
-comparison, the decoder and the sign extension that the opcode's class has
+The steps of the prologue visit the class blocks of the layout, one per reserved opcode, and,
+within a block, the comparison, the decoder and the sign extension that the opcode's class has
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs:713-823`), then the auxiliary coefficients
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:398-410`).
 
 ## Main definitions
 
 * `Rv64imContext.blockRecords`: the records of a block, from the front's witness.
+* `Rv64imContext.blockDecoderSteps`: the decoder steps of a block.
 * `Rv64imContext.blockSteps`, `Rv64imContext.outerSteps`: the steps of the prologue.
 * `Rv64imContext.outerStage`: the hosted `spartan.outer` on the data after the front.
 
@@ -81,28 +82,38 @@ abbrev FrontOutput : Type :=
 
 variable (inputOf : Block → ctx.front.Split → DecoderInput)
 
+/-- **The decoder steps of one block**: the decoder draw for `REM` and `REMW`, with the pieces
+`inputOf block` of the leaf split, and none for another class.
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:771-800` -/
+def blockDecoderSteps (block : Block) : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
+  if h : block.opcode.shape = .rem then
+    [decoderStep (⟨block.opcode, h, block.logCapacity, ctx.blockRecords block⟩ : DecoderBlock _)
+      fun x => inputOf block x.2]
+  else []
+
 /-- **The steps of one block**, in Rust's order: the comparison draw when the opcode's class has
-a comparison, the decoder draw for `REM` and `REMW`, with the pieces `inputOf block` of the leaf
-split, and the sign-extension draw when the class sign-extends.
+a comparison, the decoder steps (`blockDecoderSteps`), and the sign-extension draw when the class
+sign-extends.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:713-823` -/
 def blockSteps (block : Block) : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
   (match h : block.opcode.integerClass.comparison with
     | some c => [comparisonStep (⟨block.opcode, c, h, block.logCapacity, block.records,
         ctx.blockRecords block⟩ : M.ComparisonBlock _)]
     | none => []) ++
-  (if h : block.opcode.shape = .rem then
-      [decoderStep (⟨block.opcode, h, block.logCapacity, ctx.blockRecords block⟩ : DecoderBlock _)
-        fun x => inputOf block x.2]
-    else []) ++
+  ctx.blockDecoderSteps inputOf block ++
   (match h : block.opcode.integerClass.signExtension with
     | some s => [signExtStep (⟨block.opcode, s, h, signBit_lt_of_signExtension _ h,
         block.logCapacity, ctx.blockRecords block⟩ : M.SignExtBlock _)]
     | none => [])
 
-/-- **The steps of the prologue**: those of every block of the M layout in its order, then the
-draw of the auxiliary coefficients on the front's auxiliary claims and the committed payload. -/
+/-- **The steps of the prologue**: those of every class block of the M layout, one per reserved
+opcode in opcode order, then the draw of the auxiliary coefficients on the front's auxiliary
+claims and the committed payload. Rust visits one block per reserved class, not the spans of a
+per-class layout (`IntegerLayout::m_blocks`,
+`crates/binary-jolt-verifier/src/bitz/piop/layout.rs:611-615`, used at
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:736`). -/
 def outerSteps : List (DrawStep ctx.front.extended ctx.FrontOutput) :=
-  ctx.front.plan.layout.blocks.flatMap (ctx.blockSteps inputOf) ++
+  ctx.front.plan.layout.classBlocks.flatMap (ctx.blockSteps inputOf) ++
     [auxStep ctx.front.levels ctx.frontAuxClaims Prod.snd]
 
 variable {admitted : Admitted} (bitsOf : ctx.front.extended.Data → BitTable admitted)
