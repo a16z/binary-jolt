@@ -470,13 +470,24 @@ pub(super) fn compiler_command(compiler: &str) -> Command {
     command
 }
 
+#[cfg(target_arch = "x86_64")]
+const PORTABLE_ARCH_FLAGS: &[&str] = &["-march=x86-64-v3", "-mpclmul"];
+#[cfg(not(target_arch = "x86_64"))]
+const PORTABLE_ARCH_FLAGS: &[&str] = &[];
+
 pub(super) fn compile_flags(
     level: Optimization,
     native_tuning: bool,
 ) -> impl Iterator<Item = &'static str> {
+    let portable = if native_tuning {
+        &[][..]
+    } else {
+        PORTABLE_ARCH_FLAGS
+    };
     level
         .flags()
         .filter(move |flag| native_tuning || !matches!(*flag, "-mcpu=native" | "-march=native"))
+        .chain(portable.iter().copied())
 }
 
 fn single_unit_command(

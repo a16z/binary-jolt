@@ -56,7 +56,7 @@ pub struct NativeSegmentOptions<'a> {
 impl Default for NativeSegmentOptions<'_> {
     fn default() -> Self {
         Self {
-            optimization: NativeSegmentOptimization::O1,
+            optimization: NativeSegmentOptimization::O2,
             native_tuning: cfg!(target_arch = "aarch64"),
             hot_pcs: &[],
         }
