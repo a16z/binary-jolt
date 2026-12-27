@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.TailClaims
 import BinaryJoltQed.Piop.Stages.M.Tail.Tail
 
@@ -8,10 +9,10 @@ As for RV64I (`Stages/TailClaims.lean`), each stage of the tail leaves claims th
 reads. Under RV64IM `memory.bytecode` reads the configured rows and outputs the record
 reduction's reads, so three facts change.
 
-* `memory.read` and `memory.value` state their register and store openings through the rows of
-  the admitted program, and `memory.bytecode` reads them through the configured rows. The two
-  agree when the configured register and store selectors are the admitted ones (`ReadRowsAgree`),
-  and then a configured read or value term is the RV64I term (`configuredTrueValue_inl`).
+* `memory.read` and `memory.value` run on the configured rows, the rows `memory.bytecode` reads,
+  so a configured read or value term is the opening that one of them leaves
+  (`configuredTrueValue_rs1Ra` and the four lemmas beside it). Rust has one set of rows, decoded
+  with the configured codec (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:47-60`).
 * The address claim of `reduce.cycles` is the true address claim of the configured stage, with
   the `Advice` term in the router fold (`bytecodeAddressSum_mCycleInputOf`).
 * The input claims of `reduce.cycles` are the claims that the earlier stages leave, the tensor
@@ -19,13 +20,18 @@ reduction's reads, so three facts change.
 
 ## Main definitions
 
-* `ReadRowsAgree`: the configured register and store selectors are those of the admitted rows.
+* `UntouchedReadClaimsAt`: the claims of `memory.read` that `memory.value` does not read, on
+  given rows.
 * `MCycleClaimsOfMemory`: the input claims of `reduce.cycles`, sorted by the stage that leaves
   each.
 
 ## Main statements
 
-* `configuredTrueValue_inl`: a configured read or value term is the RV64I term.
+* `memoryReadStage_post_iff_rows`, `memoryReadStage_keeps_rows`, `memoryValueStage_keeps_rows`:
+  the joins of the two memory stages on given rows.
+* `configuredTrueValue_rs1Ra`, `configuredTrueValue_rs2Ra`, `configuredTrueValue_rdWaRead`,
+  `configuredTrueValue_rdWaWrite`, `configuredTrueValue_store`: a configured read or value term
+  is the opening of a memory stage on the configured rows.
 * `bytecodeAddressSum_mCycleInputOf`: the address sum of `reduce.cycles` is the configured true
   address claim.
 * `mRouterCycleClaims_transport`: the router claims do not depend on the memory stages.
@@ -48,59 +54,120 @@ open BinaryJoltQed.Verifier.Transcript (F128)
 
 variable {admitted : Admitted}
 
+/-! ## The memory stages on the configured rows -/
+
+/-- **The claims of `memory.read` that `memory.value` does not read**, on the public rows `rows`:
+`rs1Ra`, `rs2Ra`, `rdWa` are the openings at `(a_reg, r₄)` and `ramRa` at `(a_ram, r₄)`
+(`trueValues` on `rows`), and the mirror residuals vanish at `r₃` and the slices of `a_ram`. It is
+`UntouchedReadClaims` with the register selectors read on `rows`. -/
+def UntouchedReadClaimsAt (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode)
+    (y : ReadStageOutput admitted) (bits : BitTable admitted) : Prop :=
+  let v := trueValues bits y.openings.p y.openings.γp y.openings.aRam y.openings.r₄ rows
+  (y.openings.values.rs1Ra = v.rs1Ra ∧ y.openings.values.rs2Ra = v.rs2Ra ∧
+    y.openings.values.rdWa = v.rdWa ∧ y.openings.values.ramRa = v.ramRa) ∧
+    RamMirrorPending admitted y.r₃ y.openings.aRam bits
+
+section Stages
+
+variable (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode)
+  {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
+
+/-- **The input claims of `memory.value` on `rows` are the value claims of `memory.read`**, as
+`mem_inputLanguage_valueInputOfRead` for the admitted rows. -/
+theorem mem_valueInputLanguage_rows (y : ReadOutput admitted) (bits : BitTable admitted) :
+    (valueInputOfRead y, bits) ∈ valueInputLanguage admitted rows ↔
+      let v := trueValues bits y.p y.γp y.aRam y.r₄ rows
+      y.values.registersVal = v.registersVal ∧ y.values.ramVal = v.ramVal ∧
+        y.values.ramFinal = v.ramFinal := by
+  refine (valueInputLanguage_iff _ bits rows).trans ?_
+  simp only [valueInputOfRead, trueValues, threePartValue, twoPartValue, mleAt, Finset.mul_sum,
+    mul_assoc]
+
+/-- **The output claims of `memory.read` on `rows` are the input claims of `memory.value` on
+`rows` and the claims it does not read**, as `memoryReadStage_post_iff` for the admitted rows. -/
+theorem memoryReadStage_post_iff_rows (y : ReadStageOutput admitted) (d : O.Data) :
+    (memoryReadStage admitted bitsOf rows).Post y d ↔
+      (memoryValueStage admitted bitsOf rows).Pre (valueInputOfRead y.openings) d ∧
+        UntouchedReadClaimsAt rows y (bitsOf d) := by
+  change (_ = _ ∧ _) ↔
+    (valueInputOfRead y.openings, bitsOf d) ∈ valueInputLanguage admitted rows ∧ _
+  rw [ReadValues.ext_iff, mem_valueInputLanguage_rows]
+  exact ⟨fun ⟨⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩, m⟩ => ⟨⟨h₄, h₆, h₇⟩, ⟨h₁, h₂, h₃, h₅⟩, m⟩,
+    fun ⟨⟨h₄, h₆, h₇⟩, ⟨h₁, h₂, h₃, h₅⟩, m⟩ => ⟨⟨h₁, h₂, h₃, h₄, h₅, h₆, h₇⟩, m⟩⟩
+
+/-- **`memory.read` on `rows` passes on `p` and `r₃`**, as `memoryReadStage_keeps`. -/
+theorem memoryReadStage_keeps_rows :
+    (memoryReadStage admitted bitsOf rows).Keeps (fun x => (x.p, x.r₃))
+      fun y => (y.openings.p, y.r₃) :=
+  Stage.Keeps.seq (drawStage_keeps _) ((readBatch admitted bitsOf rows).stageWithSide_keeps
+    (readMirror admitted bitsOf rows) (f := fun w => (w.claims.p, w.claims.r₃))
+    (g := fun y => (y.openings.p, y.r₃)) fun _ _ _ _ _ => rfl) fun _ => rfl
+
+/-- **`memory.value` on `rows` passes on `a_ram` and `p`**, as `memoryValueStage_keeps`. -/
+theorem memoryValueStage_keeps_rows :
+    (memoryValueStage admitted bitsOf rows).Keeps (fun x => (x.aRam, x.p))
+      fun z => (z.aRam, z.p) :=
+  Stage.Keeps.seq (drawStage_keeps _) (Batch.stage_keeps (valueBatch admitted bitsOf rows)
+    (f := fun w => (w.claims.aRam, w.claims.p)) (g := fun z => (z.aRam, z.p))
+    fun _ _ _ _ _ => rfl) fun _ => rfl
+
+end Stages
+
 /-! ## The read and value terms on the configured rows -/
 
-/-- **The configured register and store selectors are those of the admitted rows**: the
-selectors `Rs1Ra`, `Rs2Ra`, `RdWa` and `Store` of the configured rows `native.pub` are those of
-the admitted rows `admitted.pub`, through which `memory.read` and `memory.value` state their
-openings (`trueValues`, `valueOpenings`). This is unproved here. In Rust these openings are
-claims on the committed trace that `memory.bytecode` alone reduces to the program's rows, and
-there is one set of rows
-(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:47-60`, the register selectors
-that `memory.bytecode` reads;
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`,
-the rows it reads them on). The Lean read and value stages are those of RV64I and read the
-admitted rows, so the RV64IM tail needs the two readings to agree. -/
-def ReadRowsAgree (native : NativeConfiguration admitted) : Prop :=
-  native.pub.rs1Ra = admitted.pub.rs1Ra ∧ native.pub.rs2Ra = admitted.pub.rs2Ra ∧
-    native.pub.rdWa = admitted.pub.rdWa ∧ native.pub.store = admitted.pub.store
+section Terms
 
-/-- **A configured read or value term is the RV64I term**, when the register and store selectors
-agree: the true value of `Rs1Ra`, `Rs2Ra`, `RdWa` at `r₄` or `r₅`, or `Store` on the configured
-rows is its true value on the admitted rows. -/
-theorem configuredTrueValue_inl {native : NativeConfiguration admitted}
-    (agree : ReadRowsAgree native) (x : ConfiguredBytecodeInput admitted Unit)
-    (bits : BitTable admitted) {t : BytecodeTerm}
-    (ht : t.group = some .read ∨ t.group = some .value) :
-    configuredTrueValue native (rv64imAdvice native) x bits (.inl t) =
-      termTrueValue x.base bits t := by
-  obtain ⟨h₁, h₂, h₃, h₄⟩ := agree
-  cases t
-  case rs1Ra =>
-    show ∑ k, mleAt (registerPoint x.base.aRam) (fun u => Tables.ofBool (native.pub.rs1Ra k u)) *
-      bytecodeReadTable x.base bits .read k = _
-    rw [h₁]
-    rfl
-  case rs2Ra =>
-    show ∑ k, mleAt (registerPoint x.base.aRam) (fun u => Tables.ofBool (native.pub.rs2Ra k u)) *
-      bytecodeReadTable x.base bits .read k = _
-    rw [h₂]
-    rfl
-  case rdWaRead =>
-    show ∑ k, mleAt (registerPoint x.base.aRam) (fun u => Tables.ofBool (native.pub.rdWa k u)) *
-      bytecodeReadTable x.base bits .read k = _
-    rw [h₃]
-    rfl
-  case rdWaWrite =>
-    show ∑ k, mleAt (registerPoint x.base.aRam) (fun u => Tables.ofBool (native.pub.rdWa k u)) *
-      bytecodeReadTable x.base bits .value k = _
-    rw [h₃]
-    rfl
-  case store =>
-    show ∑ k, Tables.ofBool (native.pub.store k) * bytecodeReadTable x.base bits .value k = _
-    rw [h₄]
-    rfl
-  all_goals exact absurd ht (by decide)
+variable {native : NativeConfiguration admitted} (x : ConfiguredBytecodeInput admitted Unit)
+  (bits : BitTable admitted)
+
+/-- **The configured `Rs1Ra` term is the opening of `memory.read` on the configured rows**: at
+the register point of `a_ram` and `r₄`, `∑_k ρ_{rs1}(k) R_read[k]` is `Rs1Ra(a_reg, r₄)` read on
+`native.pub` (`trueValues`). Rust reads the register selectors of `memory.read` from the one set
+of configured rows (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:47-60`). -/
+theorem configuredTrueValue_rs1Ra (p : Fin 6 → F128) (γp : F128) :
+    configuredTrueValue native (rv64imAdvice native) x bits (.inl .rs1Ra) =
+      (trueValues bits p γp x.base.aRam x.base.r₄ native.pub).rs1Ra :=
+  sum_mle_mul_weighted (registerPoint x.base.aRam) x.base.r₄
+    (fun k u => Tables.ofBool (native.pub.rs1Ra k u))
+    (fun k j => Tables.bcRa admitted.widths (fieldTable bits) k j)
+
+/-- **The configured `Rs2Ra` term is the opening of `memory.read`**, as
+`configuredTrueValue_rs1Ra`. -/
+theorem configuredTrueValue_rs2Ra (p : Fin 6 → F128) (γp : F128) :
+    configuredTrueValue native (rv64imAdvice native) x bits (.inl .rs2Ra) =
+      (trueValues bits p γp x.base.aRam x.base.r₄ native.pub).rs2Ra :=
+  sum_mle_mul_weighted (registerPoint x.base.aRam) x.base.r₄
+    (fun k u => Tables.ofBool (native.pub.rs2Ra k u))
+    (fun k j => Tables.bcRa admitted.widths (fieldTable bits) k j)
+
+/-- **The configured `RdWa` term at `r₄` is the opening of `memory.read`**, as
+`configuredTrueValue_rs1Ra`. -/
+theorem configuredTrueValue_rdWaRead (p : Fin 6 → F128) (γp : F128) :
+    configuredTrueValue native (rv64imAdvice native) x bits (.inl .rdWaRead) =
+      (trueValues bits p γp x.base.aRam x.base.r₄ native.pub).rdWa :=
+  sum_mle_mul_weighted (registerPoint x.base.aRam) x.base.r₄
+    (fun k u => Tables.ofBool (native.pub.rdWa k u))
+    (fun k j => Tables.bcRa admitted.widths (fieldTable bits) k j)
+
+/-- **The configured `RdWa` term at `r₅` is the opening of `memory.value` on the configured
+rows** (`valueOpenings`). -/
+theorem configuredTrueValue_rdWaWrite (p : Fin 6 → F128) :
+    configuredTrueValue native (rv64imAdvice native) x bits (.inl .rdWaWrite) =
+      (valueOpenings bits x.base.aRam p x.base.r₅ native.pub).rdWa :=
+  (sum_mle_mul_weighted (registerPoint x.base.aRam) x.base.r₅
+    (fun k u => Tables.ofBool (native.pub.rdWa k u))
+    (fun k j => Tables.bcRa admitted.widths (fieldTable bits) k j)).trans
+    (mleAt_mleAt_eq_twoPartValue _ _ _).symm
+
+/-- **The configured `Store` term is the opening of `memory.value` on the configured rows**
+(`valueOpenings`). -/
+theorem configuredTrueValue_store (p : Fin 6 → F128) :
+    configuredTrueValue native (rv64imAdvice native) x bits (.inl .store) =
+      (valueOpenings bits x.base.aRam p x.base.r₅ native.pub).store :=
+  sum_mul_weighted x.base.r₅ (fun k => Tables.ofBool (native.pub.store k))
+    (fun k j => Tables.bcRa admitted.widths (fieldTable bits) k j)
+
+end Terms
 
 /-! ## The claims of `reduce.cycles` -/
 
@@ -203,9 +270,11 @@ structure MCycleClaimsOfMemory (x : MTailInput bview certificate view shape leve
   /-- The RAM mirror claim at `r₃` and `a_ram`, from `memory.read`. -/
   ramMirror : RamMirrorPending bview.admitted x.r₃ y.openings.aRam bits
   /-- `RamRa(a_ram, r₅)`, from `memory.value`. -/
-  ramRaVal : z.values.ramRa = (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.r₅).ramRa
+  ramRaVal : z.values.ramRa = (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.r₅
+      bview.bytecode.pub).ramRa
   /-- `Inc(p, r₅)`, from `memory.value`. -/
-  inc : z.values.inc = (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.r₅).inc
+  inc : z.values.inc = (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.r₅
+      bview.bytecode.pub).inc
 
 /-- **The input claims of `reduce.cycles` are the claims that the earlier stages leave**, in both
 directions, at the cycle input built from the outputs `y`, `z`, `b`, when `b` keeps its input
@@ -234,12 +303,14 @@ theorem mCycleInputClaims_iff {x : MTailInput bview certificate view shape level
   have ramVal : tableAt (pointOf (mCycleInputOf family x y z b).base.aRam)
       (pointOf (mCycleInputOf family x y z b).base.r₅)
         (Tables.ramRa bview.admitted.widths (tableBits view d)) =
-      (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.r₅).ramRa := by
+      (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.r₅
+        bview.bytecode.pub).ramRa := by
     rw [pa, pr₅, agrees]
     exact (mleAt_mleAt_eq_twoPartValue _ _ _).symm
   have inc : tableAt (slice (pointOf (mCycleInputOf family x y z b).base.x) 0 6)
       (pointOf (mCycleInputOf family x y z b).base.r₅) (Tables.incTable (tableBits view d)) =
-      (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.r₅).inc := by
+      (valueOpenings bits y.openings.aRam (slice x.x 0 6) z.r₅
+        bview.bytecode.pub).inc := by
     rw [px, pr₅, agrees]
     exact (mleAt_mleAt_eq_twoPartValue _ _ _).symm
   have address : (mCycleInputOf family x y z b).base.claims.addressClaim =

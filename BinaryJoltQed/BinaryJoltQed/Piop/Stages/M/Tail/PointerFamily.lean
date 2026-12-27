@@ -169,15 +169,14 @@ variable {logBits : ℕ} (levels : Integer.ExponentSchedule logBits) (otherCount
 /-- **The certificate of the RV64IM tail at the RV64IM tensor claims**: with the pointer claims
 of the record reduction and the other tensor claims as the tensor claims of `reduce.cycles`
 (`M.pointerFamily`), the tail certificate needs no premise about the pointer claims. Its
-premises: the trace view and the bit table read the same committed data (`TableAgrees`); the
-configured register and store selectors are those of the admitted rows (`ReadRowsAgree`); and
+premises: the trace view and the bit table read the same committed data (`TableAgrees`); and
 the table view and the pointer layout read the same cells (`PointerCellsAgree`). -/
 theorem rv64imTailOStage_cert_pointerFamily (agrees : TableAgrees view bitsOf)
-    (rows : ReadRowsAgree bview.bytecode) (cells : PointerCellsAgree bview view)
+    (cells : PointerCellsAgree bview view)
     (size : familySize shape = certificate.readCount + otherCount) :
     (rv64imTailOStage bview certificate view shape levels otherCount
       (pointerFamily bview certificate view cells.sheets size) weights bitsOf oracle aux).Cert :=
-  rv64imTailOStage_cert weights bitsOf _ aux oracle agrees rows (pointerFamily_hold cells size)
+  rv64imTailOStage_cert weights bitsOf _ aux oracle agrees (pointerFamily_hold cells size)
     (pointerFamily_determine cells size)
 
 end M
