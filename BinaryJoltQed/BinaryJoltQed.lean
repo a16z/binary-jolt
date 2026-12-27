@@ -29,6 +29,7 @@ import BinaryJoltQed.Constraints.Run.Defs.Tables.Epoch1
 import BinaryJoltQed.Constraints.Run.Defs.Tables
 import BinaryJoltQed.Constraints.Run.Proofs.Basic
 import BinaryJoltQed.Constraints.Run.Proofs.Columns
+import BinaryJoltQed.Constraints.Run.Proofs.ControlRow
 import BinaryJoltQed.Constraints.Run.Proofs.Counts
 import BinaryJoltQed.Constraints.Run.Proofs.Crossing
 import BinaryJoltQed.Constraints.Run.Proofs.Memory
@@ -50,6 +51,7 @@ import BinaryJoltQed.Constraints.Run.Proofs.Static
 import BinaryJoltQed.Constraints.Run.Proofs.Stored
 import BinaryJoltQed.Constraints.Run.Proofs.Variant
 import BinaryJoltQed.Constraints.Run.Proofs.VariantBlock
+import BinaryJoltQed.Constraints.Run.Proofs.ZeroRegister
 import BinaryJoltQed.Constraints.Run.Statements.Epoch1
 import BinaryJoltQed.Constraints.Run.Statements
 import BinaryJoltQed.Cycle.Access.Complete
@@ -2494,6 +2496,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Aligned
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CensusCount
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Constraints
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Counts
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CrossingRows
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Deltas

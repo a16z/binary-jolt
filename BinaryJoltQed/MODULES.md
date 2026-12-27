@@ -2524,6 +2524,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/RowsHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RowsHonest.lean) | Decoding inverts the honest straddle writer | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Aligned.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Aligned.lean) | Record capacity from the replay, with the admitted alignment | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/CensusCount.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/CensusCount.lean) | Counting the steps of a crossing class against its public tile | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/Constraints.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Constraints.lean) | The whole-run constraint entries of a mask-2 proof | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Counts.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Counts.lean) | The record counts of the input claims are those of the rebuilt records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/CrossingRows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/CrossingRows.lean) | The crossing steps of a mask-2 Sail run are crossing rows of the trace | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Deltas.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Deltas.lean) | The committed increments from the value identity | hand-written |
@@ -2783,6 +2784,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Constraints/Run/Defs/Tables/Epoch1.lean`](BinaryJoltQed/Constraints/Run/Defs/Tables/Epoch1.lean) | Configured whole runs: the epoch-1 RAM history and entries | hand-written |
 | [`Constraints/Run/Proofs/Basic.lean`](BinaryJoltQed/Constraints/Run/Proofs/Basic.lean) | Record agreement and parity | hand-written |
 | [`Constraints/Run/Proofs/Columns.lean`](BinaryJoltQed/Constraints/Run/Proofs/Columns.lean) | Lane columns and the crossing bit | hand-written |
+| [`Constraints/Run/Proofs/ControlRow.lean`](BinaryJoltQed/Constraints/Run/Proofs/ControlRow.lean) | A vanishing control row clears its control column | hand-written |
 | [`Constraints/Run/Proofs/Counts.lean`](BinaryJoltQed/Constraints/Run/Proofs/Counts.lean) | Used and spare columns | hand-written |
 | [`Constraints/Run/Proofs/Crossing.lean`](BinaryJoltQed/Constraints/Run/Proofs/Crossing.lean) | The packed lane equation clears the crossing control bit | hand-written |
 | [`Constraints/Run/Proofs/Memory.lean`](BinaryJoltQed/Constraints/Run/Proofs/Memory.lean) | The two passes of the memory router | hand-written |
@@ -2804,6 +2806,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Constraints/Run/Proofs/Stored.lean`](BinaryJoltQed/Constraints/Run/Proofs/Stored.lean) | The vanishing lane residual fetches a stored row | hand-written |
 | [`Constraints/Run/Proofs/Variant.lean`](BinaryJoltQed/Constraints/Run/Proofs/Variant.lean) | The selected variant and the crossing correction | hand-written |
 | [`Constraints/Run/Proofs/VariantBlock.lean`](BinaryJoltQed/Constraints/Run/Proofs/VariantBlock.lean) | Bounds on variant entries | hand-written |
+| [`Constraints/Run/Proofs/ZeroRegister.lean`](BinaryJoltQed/Constraints/Run/Proofs/ZeroRegister.lean) | Register `x0` stays zero under the Zicclsm lines | hand-written |
 | [`Constraints/Run/Statements.lean`](BinaryJoltQed/Constraints/Run/Statements.lean) | Configured whole runs: the statements | hand-written |
 | [`Constraints/Run/Statements/Epoch1.lean`](BinaryJoltQed/Constraints/Run/Statements/Epoch1.lean) | Epoch-1 constraint equations on crossing rows | hand-written |
 | [`InstructionSet/Clause.lean`](BinaryJoltQed/InstructionSet/Clause.lean) | Retiring through an execute clause | hand-written |
