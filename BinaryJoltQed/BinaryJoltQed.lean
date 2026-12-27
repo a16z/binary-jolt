@@ -2469,6 +2469,7 @@ import BinaryJoltQed.Piop.Straddle.KeyLink
 import BinaryJoltQed.Piop.Straddle.Projection
 import BinaryJoltQed.Piop.Straddle.Proofs.BitMap
 import BinaryJoltQed.Piop.Straddle.Proofs.Equations
+import BinaryJoltQed.Piop.Straddle.Proofs.Family
 import BinaryJoltQed.Piop.Straddle.Proofs.KeyLink.Agreement
 import BinaryJoltQed.Piop.Straddle.Proofs.KeyLink.Coverage
 import BinaryJoltQed.Piop.Straddle.Proofs.KeyLink.Push

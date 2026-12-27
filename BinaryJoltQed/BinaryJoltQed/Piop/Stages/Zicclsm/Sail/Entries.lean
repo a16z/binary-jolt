@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
-import BinaryJoltQed.Piop.Straddle.KeyLink
+import BinaryJoltQed.Piop.Straddle.Proofs.Family
 import BinaryJoltQed.Protocol.Constraints.Lemmas
 
 /-!

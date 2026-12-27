@@ -1,6 +1,7 @@
 import BinaryJoltQed.Piop.KeyLink.Defs
 import BinaryJoltQed.Piop.Straddle.Defs.Executable
 import BinaryJoltQed.Piop.Straddle.Defs.Records
+import BinaryJoltQed.Piop.Straddle.Proofs.Family
 import BinaryJoltQed.Piop.Straddle.Projection
 
 /-!
@@ -117,15 +118,6 @@ def keySource (cells : RouterCells) : LinkSource → F128
 /-! ## The key link of a decoded table -/
 
 variable {family : Family}
-
-/-- Every class of a family straddles. -/
-theorem Family.pair_straddles (family : Family) (h : Fin family.flagCount) :
-    straddles (family.pair h).kind.width (family.pair h).offset = true := by
-  have mem : family.pair h ∈ family.pairs := List.get_mem _ _
-  simp only [Family.pairs, List.mem_flatMap, List.mem_map, List.mem_filter] at mem
-  obtain ⟨_, _, _, ⟨_, hs⟩, same⟩ := mem
-  rw [← same]
-  exact hs
 
 /-- The class key $\alpha_K c_k + \alpha_A \mathrm{lift}_b(o)$ of class `h`.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs::StraddleReads::bind` -/

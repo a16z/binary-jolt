@@ -2502,6 +2502,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Straddle/Projection.lean`](BinaryJoltQed/Piop/Straddle/Projection.lean) | The committed projection of crossing records | hand-written |
 | [`Piop/Straddle/Proofs/BitMap.lean`](BinaryJoltQed/Piop/Straddle/Proofs/BitMap.lean) | The transpose of the crossing bit maps | hand-written |
 | [`Piop/Straddle/Proofs/Equations.lean`](BinaryJoltQed/Piop/Straddle/Proofs/Equations.lean) | The bit equations of crossing records | hand-written |
+| [`Piop/Straddle/Proofs/Family.lean`](BinaryJoltQed/Piop/Straddle/Proofs/Family.lean) | The flag catalogue of a family | hand-written |
 | [`Piop/Straddle/Proofs/KeyLink.lean`](BinaryJoltQed/Piop/Straddle/Proofs/KeyLink.lean) | Full agreement of a crossing table with the trace | hand-written |
 | [`Piop/Straddle/Proofs/KeyLink/Agreement.lean`](BinaryJoltQed/Piop/Straddle/Proofs/KeyLink/Agreement.lean) | The pair link | hand-written |
 | [`Piop/Straddle/Proofs/KeyLink/Coverage.lean`](BinaryJoltQed/Piop/Straddle/Proofs/KeyLink/Coverage.lean) | Class coverage | hand-written |
