@@ -3,6 +3,36 @@ use super::*;
 use crate::device::MEMORY_VALUE;
 use std::error::Error;
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "test trace creates an authentic proof scope"
+)]
+fn fixture_identity() -> HistoryIdentity {
+    use binary_jolt_prover::plane::WitnessTraceRef;
+    use binary_jolt_prover::state::BinaryProofState;
+    use binary_jolt_prover::test_programs::{program_fixture, Program};
+    use binary_jolt_verifier::HashSuite;
+
+    let (_, _, witness) = program_fixture(Program::CountingLoop, 6);
+    let proof = match witness.trace() {
+        WitnessTraceRef::Narrow(t) => BinaryProofState::for_witness(t).unwrap().proof_scope(),
+        WitnessTraceRef::Wide(t) => BinaryProofState::for_witness(t).unwrap().proof_scope(),
+    };
+    HistoryIdentity {
+        proof,
+        cut: 1,
+        generation: 1,
+        statement: [1; 32],
+        program: [2; 32],
+        descriptor: [3; 32],
+        suite: HashSuite::Sha3_256,
+        incoming: [4; 32],
+        lowest_address: 0,
+        address_bits: 8,
+        log_t: 9,
+    }
+}
+
 // keep: (e) A packed last field does not determine how many incoming words were admitted.
 #[test]
 fn incoming_extent_is_part_of_the_image() -> Result<(), Box<dyn Error>> {

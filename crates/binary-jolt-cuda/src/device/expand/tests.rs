@@ -28,6 +28,8 @@ use binary_jolt_verifier::whir::WhirBits;
 
 use super::host::{decode, Declined, MAX_CHUNKS};
 use super::*;
+#[cfg(not(feature = "cuda"))]
+use crate::device::OpError;
 use crate::device::{fits, whir, ArenaPlan, ExpandRefusal, Shape, DEVICE_BYTES};
 
 /// Byte-addressed arena memory, holding only the words written to it.
