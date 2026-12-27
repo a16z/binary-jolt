@@ -21,9 +21,9 @@ use binary_jolt_arith::{BitsRow, Configuration, Layout};
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::reduce::cycles::family::FamilyProver;
+use binary_jolt_transcript::schedule::{extract, BatchClaim, Channel, ClaimChannels};
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::{run_host, OpSink, ProducerInputs, RoundMessage};
-use binary_jolt_transcript::schedule::{extract, BatchClaim, Channel, ClaimChannels};
 use binary_jolt_transcript::sumcheck::BINARY_ROUND_ENCODING;
 #[cfg_attr(
     not(feature = "cuda"),

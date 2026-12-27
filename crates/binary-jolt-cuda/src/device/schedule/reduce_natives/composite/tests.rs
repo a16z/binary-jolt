@@ -3,9 +3,7 @@
 
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_prover::stages::hosted::HostedProver;
-use binary_jolt_transcript::schedule::{
-    extract, BatchClaim, Channel, ClaimChannels, ValueRange,
-};
+use binary_jolt_transcript::schedule::{extract, BatchClaim, Channel, ClaimChannels, ValueRange};
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::stages::hosted::HostSchedule;
 use jolt_sumcheck::{BatchMember, BatchPrelude, SumcheckRecorder};

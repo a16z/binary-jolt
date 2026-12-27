@@ -5,6 +5,10 @@ use binary_jolt_prover::stages::hosted::device::{SymbolicPortFactor, SymbolicPor
 use jolt_field::{One, Zero, F128};
 
 use super::super::lower::{schedule_member_dag, Meta, ScheduledMemberDag};
+use super::{
+    compact_partials_fields, CompactColDesc, CompactFactorClass, CompactFamilyRoundArgs,
+    PortHeaderKind, PortSourceDesc, COMPACT_NONE,
+};
 #[cfg(feature = "cuda")]
 use super::{
     launch_compact_port_sender_endpoint, CompactBankLayout, CompactEndpointField,
@@ -12,10 +16,6 @@ use super::{
     CompactPushedPrebankArgs, CompactSenderEndpointArgs, COMPACT_PORT_STRIDE,
     COMPACT_STATE_EQ_LANE_OFFSET, COMPACT_STATE_SPLIT_EQ_OFFSET, COMPACT_STATE_TILE_B_OFFSET,
     COMPACT_STATE_TILE_META_OFFSET,
-};
-use super::{
-    compact_partials_fields, CompactColDesc, CompactFactorClass, CompactFamilyRoundArgs,
-    PortHeaderKind, PortSourceDesc, COMPACT_NONE,
 };
 #[cfg(feature = "cuda")]
 use crate::device::{Device, DeviceTable, GpuError, Shape};
@@ -1268,4 +1268,3 @@ fn check_mixed_fold(record_bits: usize) -> Result<(), GpuError> {
     }
     Ok(())
 }
-

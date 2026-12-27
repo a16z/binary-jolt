@@ -8,9 +8,9 @@ use binary_jolt_arith::keccak::KeccakPartition;
 #[cfg(feature = "cuda")]
 use binary_jolt_arith::TraceExponent;
 use binary_jolt_arith::{Addon, Configuration};
+use binary_jolt_isa::BigintFlavour;
 #[cfg(feature = "cuda")]
 use binary_jolt_isa::PortCall;
-use binary_jolt_isa::BigintFlavour;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::bitz::bridge::{memory_words, PortedProvider};
 use binary_jolt_prover::commitment::transparent::TransparentBits;
@@ -37,11 +37,11 @@ use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::bitz::bigint::{BigintHeader, BigintPlacement};
-#[cfg(feature = "cuda")]
-use binary_jolt_verifier::bitz::bridge::bigint::{record_phase, BigintCycleValues};
 use binary_jolt_verifier::bitz::bridge::bigint::{
     log_class_records, registration_phase, RegisteredBigint,
 };
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::bitz::bridge::bigint::{record_phase, BigintCycleValues};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
 #[cfg(feature = "cuda")]
@@ -58,9 +58,9 @@ use binary_jolt_verifier::bitz::bridge::weights::active::port_lane;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::bridge::weights::TableBits;
 use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor};
+use binary_jolt_verifier::bitz::leaves::BigintNativeEndpoint;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
-use binary_jolt_verifier::bitz::leaves::BigintNativeEndpoint;
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::claims::router_cycle::ports::PortCells;
@@ -90,9 +90,9 @@ use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use binary_jolt_verifier::HashSuite;
 use common::constants::RAM_START_ADDRESS;
+use jolt_field::F128;
 #[cfg(feature = "cuda")]
 use jolt_field::{Field, One, Zero};
-use jolt_field::F128;
 #[cfg(feature = "cuda")]
 use jolt_poly::UnivariatePoly;
 #[cfg(feature = "cuda")]
@@ -118,12 +118,12 @@ use super::registration::{
 #[cfg(feature = "cuda")]
 use super::view::PortScheduleHandlesInput;
 use super::view::ResidentBigintPortView;
+use super::BigintScheduleError;
 #[cfg(feature = "cuda")]
 use super::{
     dispatch_kernel, launch_project_indicator, BigintPortLayout, BigintProjectIndicatorArgs,
     MixedSlotMember, PREFIX_BIT_SUMS_LEN,
 };
-use super::BigintScheduleError;
 #[cfg(feature = "cuda")]
 use crate::continuation_plan::bridge::IntegerBridgeCapacity;
 #[cfg(feature = "cuda")]

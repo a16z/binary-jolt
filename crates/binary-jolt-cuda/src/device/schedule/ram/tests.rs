@@ -10,9 +10,9 @@ use super::output::{output_member, pack_words};
 use super::*;
 use crate::device::ffi::SUCCESS;
 use crate::device::schedule::outer::Region;
-use binary_jolt_arith::Configuration;
 #[cfg(feature = "cuda")]
 use binary_jolt_arith::BitLinearMap;
+use binary_jolt_arith::Configuration;
 use binary_jolt_kernels::memory::MemoryTrace;
 #[cfg(feature = "cuda")]
 use binary_jolt_kernels::ram::{RamCore, RamOptions};

@@ -28,9 +28,11 @@ use binary_jolt_prover::prover::{
 use binary_jolt_prover::recorder::ClaimRecorder;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
-#[cfg(feature = "cuda")]
-use binary_jolt_transcript::schedule::{replay_stream, Output as Wire, ProducerInputs, Run, Values};
 use binary_jolt_transcript::schedule::{extract, Channel, ClaimChannels, Error};
+#[cfg(feature = "cuda")]
+use binary_jolt_transcript::schedule::{
+    replay_stream, Output as Wire, ProducerInputs, Run, Values,
+};
 use binary_jolt_transcript::LaneKeccak;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
@@ -459,7 +461,12 @@ mod device {
         let schedule = schedule(batch, challenges, claims);
         let inputs = natives(batch, claims, challenges);
         let (head, _) = batch
-            .begin_batch(claims, challenges, &mut ClaimRecorder::default(), &mut tape())
+            .begin_batch(
+                claims,
+                challenges,
+                &mut ClaimRecorder::default(),
+                &mut tape(),
+            )
             .unwrap();
         let input_claims: [F128; MEMBERS] = std::array::from_fn(|k| head.members[k].input_claim);
         let values = values(&schedule, input_claims);

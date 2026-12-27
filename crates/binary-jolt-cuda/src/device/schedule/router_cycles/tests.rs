@@ -7,18 +7,18 @@ use std::sync::Arc;
 
 #[cfg(feature = "cuda")]
 use binary_jolt_arith::{Addon, Configuration, CycleFacts, Layout as TraceGeometry};
+use binary_jolt_kernels::router::cycle::RouterRoundPlan;
 #[cfg(feature = "cuda")]
 use binary_jolt_kernels::router::cycle::{RouterCycleMember, RoutersCycleCore};
-use binary_jolt_kernels::router::cycle::RouterRoundPlan;
 use binary_jolt_kernels::router::lift::{lift_plan, source_lift_deferred, LiftPlan};
 use binary_jolt_kernels::router::shape::{synthetic_router_shapes, RouterShape};
 #[cfg(feature = "cuda")]
 use binary_jolt_kernels::source::layout::TraceLayout;
 #[cfg(feature = "cuda")]
 use binary_jolt_kernels::source::trace::TraceView;
+use binary_jolt_kernels::source::{CycleSource, ValidatedTrace};
 #[cfg(feature = "cuda")]
 use binary_jolt_kernels::source::{OptionalGroup, PrepareRequest};
-use binary_jolt_kernels::source::{CycleSource, ValidatedTrace};
 use binary_jolt_kernels::synth::{SynthProfile, SyntheticTrace};
 use binary_jolt_pcs::backend::CheckedCommitShape;
 #[cfg(feature = "cuda")]

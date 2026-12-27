@@ -14,7 +14,9 @@ use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
 use binary_jolt_verifier::bitz::bigint::BigintHeader;
 use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, TableBits};
-use binary_jolt_verifier::bitz::leaves::{AdviceEndpoint, AdviceKind, NormalizedLeaves, PieceClass};
+use binary_jolt_verifier::bitz::leaves::{
+    AdviceEndpoint, AdviceKind, NormalizedLeaves, PieceClass,
+};
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};

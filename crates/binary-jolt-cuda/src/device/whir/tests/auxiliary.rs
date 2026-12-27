@@ -2,9 +2,9 @@ use binary_jolt_verifier::bitz::{
     auxiliary::AuxSource,
     plan::{AuxRoot, BitzVersion, Levels},
 };
-use binary_jolt_verifier::hash_suite::SUB_PROTOCOL_SUITE;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::commitment::BitsWire;
+use binary_jolt_verifier::hash_suite::SUB_PROTOCOL_SUITE;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::{error::WhirError, merkle::Leaves};
 

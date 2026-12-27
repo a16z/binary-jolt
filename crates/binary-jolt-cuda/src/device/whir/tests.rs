@@ -19,14 +19,14 @@ use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsOpening};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
-#[cfg(feature = "cuda")]
-use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::transcript::recorded_fixture;
 #[cfg(feature = "cuda")]
+use binary_jolt_verifier::transcript::PreparedTranscript;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::error::WhirPhase;
-use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::params::Schedule;
+use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
 #[cfg(feature = "cuda")]
@@ -92,10 +92,7 @@ impl WhirStream for NoopStream {
     }
 
     fn launch(&self, launch: &ArenaLaunch) -> Result<(), GpuError> {
-        self.log
-            .lock()
-            .unwrap()
-            .push(Kind::Launch(launch.name()));
+        self.log.lock().unwrap().push(Kind::Launch(launch.name()));
         Ok(())
     }
 }

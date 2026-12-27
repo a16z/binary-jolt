@@ -13,12 +13,12 @@ use binary_jolt_kernels::round::{DenseProducts, ProductTerm as DenseTerm};
 use binary_jolt_prover::stages::hosted::device::{
     BigintRecordSpec, HostedDeviceSpec, KeccakLinkSpec,
 };
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::stages::hosted::{prove_standalone, HostedOutcome};
 use binary_jolt_prover::stages::hosted::HostedProver;
 #[cfg(feature = "cuda")]
-use binary_jolt_transcript::schedule::{EndState, Values};
+use binary_jolt_prover::stages::hosted::{prove_standalone, HostedOutcome};
 use binary_jolt_transcript::schedule::{BatchClaim, RoundEncoding, RoundMessage};
+#[cfg(feature = "cuda")]
+use binary_jolt_transcript::schedule::{EndState, Values};
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::link::record::{RecordCheck, RecordGeometry};
