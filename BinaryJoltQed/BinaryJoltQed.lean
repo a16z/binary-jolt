@@ -2315,6 +2315,8 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Decoder
 import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
+import BinaryJoltQed.Piop.Stages.M.Tail.RecordReduction
+import BinaryJoltQed.Piop.Stages.M.Tail.RecordReductionCert
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.BlockCommitted
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode.ColumnFolds
