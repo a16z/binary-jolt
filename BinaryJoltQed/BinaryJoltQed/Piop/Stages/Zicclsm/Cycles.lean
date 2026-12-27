@@ -57,7 +57,7 @@ one-hot claims on the pointer digits, which `memory.bytecode` binds, give that c
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links` (lines 192-224)
+* `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::draw_links` (lines 190-224)
   and `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleDraws`
   (`draw_groups`, lines 77-93; `push_groups`, lines 97-103): the link draws.
 * `crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::members`
@@ -81,11 +81,21 @@ open scoped ENNReal
 
 /-! ## The input and the tables -/
 
+/-- The record dimension $m_P$ of a declared family. -/
+def StraddlePort.OccupiedSlot.recordDim {occ : ZicclsmOccupancy} (s : OccupiedSlot occ) : ℕ :=
+  occ.dim s.1
+
+/-- The record dimension of a declared family is at most $M$. -/
+theorem StraddlePort.OccupiedSlot.recordDim_le_M {occ : ZicclsmOccupancy} (s : OccupiedSlot occ) :
+    s.recordDim ≤ occ.M :=
+  occ.dim_le_M _
+
+
 /-- **The input claims of `router.cycles` under mask 2**: the input of the native routers, which
 `router.slots` builds (the cycle point `r₁`, the slot point `x` and the five folds), and the
 pending cycle claim $\mathrm{residual} + c_{\mathrm{mem}}$ that the prefix of `router.slots`
 leaves for the gather member.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (lines 636-650:
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (lines 638-639:
 `Gather.claim` is `pending.claim()`) -/
 structure ZicclsmCycleInput (NIn : Type) where
   /-- The input of the native routers. -/
@@ -128,13 +138,13 @@ namespace StraddleCycleTables
 variable (D : StraddleCycleTables O NIn occ t)
 
 /-- The record table of a declared family, of record dimension $m_P$. -/
-def records (s : OccupiedSlot occ) (d : O.Data) : RecordTable :=
-  ⟨occ.dim s.1, D.live s d, D.pointer s d⟩
+abbrev records (s : OccupiedSlot occ) (d : O.Data) : RecordTable :=
+  ⟨s.recordDim, D.live s d, D.pointer s d⟩
 
 /-- **The record table fits the trace**: every live pointer names a cycle and the live count is
 at most $2^{m_P}$. -/
 def LinkValid (s : OccupiedSlot occ) (d : O.Data) : Prop :=
-  (∀ g < D.live s d, D.pointer s d g < 2 ^ t) ∧ D.live s d ≤ 2 ^ occ.dim s.1
+  (∀ g < D.live s d, D.pointer s d g < 2 ^ t) ∧ D.live s d ≤ 2 ^ s.recordDim
 
 /-- **Every live rank agrees with its cycle**: the kind code and lifted address of the cycle
 that rank $g$ names are the rank's. This is what the key link fixes. -/
@@ -144,12 +154,12 @@ def RanksAgree (x : NIn) (s : OccupiedSlot occ) (d : O.Data) : Prop :=
 
 /-- **The key link at the draw** `c` of family `s`: coefficients `c.1`, record point `c.2`. -/
 def LinkAt (x : NIn) (s : OccupiedSlot occ) (d : O.Data)
-    (c : (Fin 2 → F128) × (Fin (occ.dim s.1) → F128)) : Prop :=
+    (c : (Fin 2 → F128) × (Fin s.recordDim → F128)) : Prop :=
   KeyLinkAt t (D.records s d) (D.code d) (D.address x d) (D.recordCode s d)
     (D.recordAddress s x d) (KeyCoefficients.ofVector c.1) c.2
 
 /-- **The record weight** $W_P(j)$ at the record point `u`, pushed to the cycles. -/
-def linkWeight (s : OccupiedSlot occ) (d : O.Data) (u : Fin (occ.dim s.1) → F128) :
+def linkWeight (s : OccupiedSlot occ) (d : O.Data) (u : Fin (s.recordDim) → F128) :
     Fin (2 ^ t) → F128 :=
   cycleTable t (pushWeight (D.records s d) (cubeWeight u))
 
@@ -169,7 +179,7 @@ record point of $m_P$ coordinates. Rust draws them in one phase, a relation per 
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleDraws::draw_groups`
 (lines 77-93) -/
 def StraddleLinkDraws : Type :=
-  (s : OccupiedSlot occ) → (Fin 2 → F128) × (Fin (occ.dim s.1) → F128)
+  (s : OccupiedSlot occ) → (Fin 2 → F128) × (Fin s.recordDim → F128)
 
 instance : Fintype (StraddleLinkDraws occ) := by
   unfold StraddleLinkDraws
@@ -236,7 +246,7 @@ abbrev coeffs (s : OccupiedSlot occ) : KeyCoefficients F128 :=
   KeyCoefficients.ofVector (y.claims.value s).1
 
 /-- The record point of family `s`. -/
-abbrev point (s : OccupiedSlot occ) : Fin (occ.dim s.1) → F128 :=
+abbrev point (s : OccupiedSlot occ) : Fin (s.recordDim) → F128 :=
   (y.claims.value s).2
 
 end StraddleLinkSent
@@ -255,7 +265,7 @@ def StraddleCycleTables.RecordsHold (y : StraddleLinkSent NIn occ) (d : O.Data) 
 /-- **The link claims** $z_P$, one per declared family, which the prover sends as the scalar
 inputs of the straddle members. The honest $z_P$ is the trace side of the key link; the output
 claims say that it is, and that it is the record side for a fitting family.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::inputs` (lines 402-423) -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::Cycles::inputs` (lines 402-424) -/
 def linkSendStage :
     Stage O (WithValue (ZicclsmCycleInput NIn) (StraddleLinkDraws occ))
       (StraddleLinkSent NIn occ) :=
@@ -273,6 +283,7 @@ variable (occ) in
 each family its record weight, its trace weight and its gathered word at $r_3$.
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues`
 (lines 115-127) -/
+@[ext]
 structure StraddleCells where
   /-- $C(r_3)$. -/
   code : F128
