@@ -10,7 +10,7 @@ use crate::whir::{
     join::{CommittedOpeningProof, EntranceProof, JoinContext, JoinProof},
     join_schedule::Selection,
     merkle::Leaves,
-    params::{Level, ParameterSet},
+    params::{Level, OpeningSite, ParameterSet},
     wire::{WhirLevelMessage, WhirLevelProof},
 };
 use binary_jolt_arith::Configuration;
@@ -288,19 +288,18 @@ pub(crate) fn maximal_opening(schedule: &Schedule, parameters: ParameterSet) -> 
 
 // keep: (e) rejects oversized or truncated public openings and counts a
 // private level's mask claim and entry nonce
-#[cfg(feature = "test-utils")]
 #[test]
 fn backend_wire_bound_matches_maximal_encodings_from_real_codec() {
-    use crate::whir::params::OpeningSite;
+    #[cfg(feature = "test-utils")]
     let levels = [(5, 7, 8), (3, 4, 7)].map(|(k, c, d)| (k, c, d, Queries::Count(4), None));
+    #[cfg(feature = "test-utils")]
     let private = Schedule::from_levels(BitsGeometry { log_rows: 11 }, &levels)
         .and_then(|schedule| schedule.with_johnson_level(0)?.with_johnson_level(1))
         .and_then(|schedule| schedule.with_private_lanes(0))
         .unwrap()
         .with_entry_grind_bits(GrindBits::new(3))
         .with_base_grind_bits(GrindBits::new(2));
-    let first = ParameterSet::new(1).unwrap();
-    for (schedule, parameters) in [(1, 1), (22, 1), (22, 2), (22, 3), (22, 4), (22, 5), (22, 6)]
+    let cases = [(1, 1), (22, 1), (22, 2), (22, 3), (22, 4), (22, 5), (22, 6)]
         .into_iter()
         .chain((20..=27).map(|rows| (rows, 1)))
         .map(|(rows, id)| {
@@ -310,9 +309,10 @@ fn backend_wire_bound_matches_maximal_encodings_from_real_codec() {
                 Schedule::public_trace(geometry, parameters).unwrap(),
                 parameters,
             )
-        })
-        .chain([(private, first)])
-    {
+        });
+    #[cfg(feature = "test-utils")]
+    let cases = cases.chain([(private, ParameterSet::new(1).unwrap())]);
+    for (schedule, parameters) in cases {
         let opening = maximal_opening(&schedule, parameters);
         let mut encoded = Vec::new();
         opening.write_with_schedule(&mut encoded, Some(&schedule));

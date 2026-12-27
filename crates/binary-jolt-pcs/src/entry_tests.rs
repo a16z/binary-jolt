@@ -11,7 +11,7 @@ use crate::open::test_support::{packed_rows, Recorded, RecordedExt, Words};
 use crate::open::{open_private, FreshLevel};
 use crate::rounds::RoundState;
 use binary_jolt_arith::Configuration;
-use binary_jolt_verifier::admission::descriptor::{rows, DescriptorPolicy};
+use binary_jolt_verifier::admission::descriptor::{rows, DescriptorPolicy, RegistrationDescriptor};
 use binary_jolt_verifier::admission::wire_bound::BackendWireBound;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
@@ -458,13 +458,15 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         .all(|(k, m)| MaskWeight::new(k, m, 8, false).is_none()));
 }
 
-// keep: (e) an admitted private row opens through the stream within its bound and refuses a tamper
+// keep: (e) an admitted private row opens through the stream within its bound, its bridge
+// nonce first, and refuses a bad bridge word before packing and a tamper
 #[test]
 fn an_admitted_private_row_opens_through_the_stream() {
     let row = rows::fixture(Configuration::RV64I, 1).unwrap();
     let mut fields = row.fields().clone();
     (fields.commitment_backend, fields.parameter_set) = (3, 128);
-    let admitted = DescriptorPolicy::experimental().admit(&fields.encode());
+    let bytes = RegistrationDescriptor::from_fields_unchecked(fields).encode();
+    let admitted = DescriptorPolicy::experimental().admit(&bytes);
     let row = admitted.unwrap().descriptor().clone();
     let schedule = row.private_trace_schedule(1).unwrap();
     let (tags, log_rows) = (vec![TreeTag([0; 11]), TreeTag([1; 11])], 16);
@@ -486,11 +488,18 @@ fn an_admitted_private_row_opens_through_the_stream() {
     let proof = open_private(committed, later, packing, &mut prover).unwrap();
     let mut ordered = Vec::new();
     proof.write_ordered(&mut ordered, &schedule).unwrap();
-    assert!(ordered.len() as u64 <= BackendWireBound::private(&schedule).unwrap().opening.bytes);
-    let claim = |eta| PrivateClaim {
-        sigma: (w + eta) * value,
-        carried: &weight[2 << log_rows..],
-        main: move |q: &[F128]| Ok((w + eta) * eq_index(q, 0).unwrap()),
+    let bound = BackendWireBound::private(&schedule).unwrap();
+    assert!(ordered.len() as u64 <= bound.framed_opening_bytes);
+    let bridge = u64::from(proof.bridge_nonce.unwrap());
+    assert_eq!(ordered[..8], bridge.to_le_bytes());
+    let formed = Cell::new(0);
+    let claim = |eta| {
+        formed.set(formed.get() + 1);
+        PrivateClaim {
+            sigma: (w + eta) * value,
+            carried: &weight[2 << log_rows..],
+            main: move |q: &[F128]| Ok((w + eta) * eq_index(q, 0).unwrap()),
+        }
     };
     let verify = |bytes: &[u8]| {
         let (mut verifier, copy, tags) = (initial.fork(), schedule.clone(), tags.clone());
@@ -500,6 +509,9 @@ fn an_admitted_private_row_opens_through_the_stream() {
         opened.is_ok() && stream.finish().is_ok()
     };
     assert!(verify(&ordered));
+    let mut bridged = ordered.clone();
+    bridged[..8].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(!verify(&bridged) && formed.get() == 1);
     *ordered.last_mut().unwrap() ^= 1;
     assert!(!verify(&ordered));
 }

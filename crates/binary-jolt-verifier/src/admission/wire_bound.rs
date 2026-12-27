@@ -254,6 +254,15 @@ pub struct BackendWireBound {
     pub opening: OpeningWireBound,
 }
 
+/// The wire bytes of a private trace commitment and opening, with the same
+/// exclusions as [`BackendWireBound`]. It reports no Merkle or transcript work:
+/// private leaves hash their tag, position and mask beyond the clear count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrivateWireBound {
+    pub framed_commitment_bytes: u64,
+    pub framed_opening_bytes: u64,
+}
+
 impl BackendWireBound {
     /// The bound of the public trace schedule.
     pub fn public(
@@ -262,30 +271,28 @@ impl BackendWireBound {
     ) -> Result<Self, WireBoundError> {
         let schedule = Schedule::public_trace(geometry, parameters)
             .map_err(|_| WireBoundError::OpeningEncoding)?;
-        Self::for_public_schedule(&schedule, parameters)
+        Self::for_schedule(&schedule)
     }
 
-    pub(crate) fn for_public_schedule(
-        schedule: &Schedule,
-        _parameters: ParameterSet,
-    ) -> Result<Self, WireBoundError> {
+    pub(crate) fn for_schedule(schedule: &Schedule) -> Result<Self, WireBoundError> {
         Self::assemble(
             schedule.commit_samples(),
             OpeningWireBound::for_schedule(schedule)?,
         )
     }
 
-    /// The bound of a private trace schedule, whose opening
+    /// The wire bound of a private trace schedule, whose opening
     /// [`OpeningWireBound::for_schedule`] counts with its mask claims and base
     /// close.
-    pub fn private(schedule: &Schedule) -> Result<Self, WireBoundError> {
+    pub fn private(schedule: &Schedule) -> Result<PrivateWireBound, WireBoundError> {
         if !schedule.masked() {
             return Err(WireBoundError::OpeningEncoding);
         }
-        Self::assemble(
-            schedule.commit_samples(),
-            OpeningWireBound::for_schedule(schedule)?,
-        )
+        let bound = Self::for_schedule(schedule)?;
+        Ok(PrivateWireBound {
+            framed_commitment_bytes: bound.framed_commitment_bytes,
+            framed_opening_bytes: bound.framed_opening_bytes,
+        })
     }
 
     /// The bound of the committed opening `context` selects

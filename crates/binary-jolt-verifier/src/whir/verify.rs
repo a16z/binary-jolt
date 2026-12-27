@@ -218,8 +218,7 @@ impl BitsCommitmentScheme for WhirBits {
             let schedule = TraceContext::for_opening(geometry, parameters, trace_opening)
                 .map_err(|_| ProofDecodeError::Scheme)?
                 .into_schedule();
-            let bound = BackendWireBound::for_public_schedule(&schedule, parameters)
-                .map_err(AdmissionError::from)?;
+            let bound = BackendWireBound::for_schedule(&schedule).map_err(AdmissionError::from)?;
             bound
                 .opening
                 .check_encoding(opening, &schedule)

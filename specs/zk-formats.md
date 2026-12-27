@@ -382,9 +382,10 @@ each denote a single hex byte.
    the entire header length a multiple of eight. There is no earlier alignment gap.
    No live count, actual advice length or final PC appears. Check the geometry and
    proof bound before the body, then require exact consumption. The private trace
-   opening's bound is the clear opening's count with each level's mask claim, the
-   entry and base nonces and the base close added, so one count serves both. The body starts
-   with `C(trace)` and follows the event schedule below.
+   opening's bound uses the clear opening's counter: the base close's `D + 3` fields
+   replace the clear final vector, each level adds one mask claim, and each positive
+   site, the bridge, entry and base sites included, counts one word once. The body
+   starts with `C(trace)` and follows the event schedule below.
 
 **Commitment framing.** `byte` is one checked unsigned octet. Each digest and
 root is 32 raw bytes. A nonce other than a grinding nonce is 16 raw bytes.
