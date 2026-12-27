@@ -219,12 +219,12 @@ theorem eval_zicclsmTail (x : ZicclsmTailInput view adm.occupancy PortIn) (d : O
       let opening := ((columnOpeningStage view shapeZ oracle).script cycles.2.1).eval d trOpen
       (read.1 ++ (value.1 ++ (bytecode.1 ++ (cycles.1 ++ opening.1))), (), d) := by
   rw [zicclsmTail_eq_bind, zicclsmTailTranscript,
-    eval_stage_bind (memoryReadPortsStage_cert H adm.occupancy.hasStore bitsOf),
-    eval_stage_bind (memoryValuePortsStage_cert adm.memoryView bitsOf H),
-    eval_stage_bind (memoryBytecodeZicclsmStage_cert adm bitsOf G keyZ
+    Stage.Cert.eval_bind (memoryReadPortsStage_cert H adm.occupancy.hasStore bitsOf),
+    Stage.Cert.eval_bind (memoryValuePortsStage_cert adm.memoryView bitsOf H),
+    Stage.Cert.eval_bind (memoryBytecodeZicclsmStage_cert adm bitsOf G keyZ
       pubZ tableZ),
-    eval_stage_bind (cycleReductionStage_cert view shapeZ),
-    eval_stage_bind (columnOpeningStage_cert view shapeZ oracle)]
+    Stage.Cert.eval_bind (cycleReductionStage_cert view shapeZ),
+    Stage.Cert.eval_bind (columnOpeningStage_cert view shapeZ oracle)]
   exact Prod.ext (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·)
     (congrArg (_ ++ ·) (List.append_nil _))))) rfl
 

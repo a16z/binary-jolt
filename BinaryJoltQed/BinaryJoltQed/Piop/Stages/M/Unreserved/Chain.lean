@@ -263,10 +263,11 @@ theorem eval_unreservedChain (x : SpartanOuterInput) (d : O.Data)
         oracle).script w).eval d trTail
       (outer.1 ++ (slots.1 ++ (cycles.1 ++ tail.1)), (), d) := by
   rw [unreservedChain_eq_bind, unreservedChainTranscript,
-    eval_stage_bind (spartanOuterStage_cert admitted bitsOf native.pub (rv64imRouteTensors ctx)),
-    eval_stage_bind (unreservedSlotsStage_cert admitted native bitsOf ctx),
-    eval_stage_bind (unreservedPostCycles_cert admitted native bitsOf),
-    eval_stage_bind (unreservedTailStage_cert native bitsOf oracle agrees)]
+    Stage.Cert.eval_bind
+      (spartanOuterStage_cert admitted bitsOf native.pub (rv64imRouteTensors ctx)),
+    Stage.Cert.eval_bind (unreservedSlotsStage_cert admitted native bitsOf ctx),
+    Stage.Cert.eval_bind (unreservedPostCycles_cert admitted native bitsOf),
+    Stage.Cert.eval_bind (unreservedTailStage_cert native bitsOf oracle agrees)]
   refine Prod.ext ?_ (Prod.ext (Subsingleton.elim _ _) rfl)
   show _ ++ (_ ++ (_ ++ (_ ++ []))) = _
   rw [List.append_nil]

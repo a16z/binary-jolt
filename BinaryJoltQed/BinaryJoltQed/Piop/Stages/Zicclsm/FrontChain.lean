@@ -213,21 +213,6 @@ def frontChainZicclsmTranscript (trOuter : OracleTranscript (outerZ).spec)
   Generic.Transcript.append _ (fun _ => _) trCycles ⟨⟩
 
 open Interactive in
-/-- One `run` line whose stage evaluates to `(c, y, d)`, followed by a rest that evaluates to
-`(c', z)` at `y`: the checks `c ++ c'` and the rest's output and data. -/
-private theorem eval_run_of {In Out B : Type} {q : OracleProtocolSpec} {s : Stage O In Out}
-    {k : Out → Choreo .oracle (.base O) O Unit Unit B q} {x : In} {d : O.Data}
-    {tr₁ : OracleTranscript s.spec} {tr : OracleTranscript q} {c c'} {y : Out} {z}
-    (h : (s.script x).eval d tr₁ = (c, y, d)) (hk : (k y).eval d tr = (c', z)) :
-    ((s.script x).bind k).eval d (Generic.Transcript.append _ (fun _ => _) tr₁ tr) =
-      (c ++ c', z) := by
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [h]
-  dsimp only
-  rw [hk]
-
-open Interactive in
 /-- **The checks of the last two lines of the front chain**, `router.slots` and `router.cycles`,
 as the checks of the two stages in the form of the admitted instance, at the output of the value
 bind `v`. -/
@@ -244,8 +229,8 @@ theorem eval_frontChainZicclsm_slotsCycles (d : O.Data)
         (zicclsmCyclesInput adm adm.occupancy.any slots.2.1)).eval d trCycles
       (slots.1 ++ cycles.1,
         zicclsmChainPair view bitsOf adm.occupancy.any slots.2.1 cycles.2.1, d) := by
-  erw [eval_stage_bind (routerSlotsZicclsmStage_cert adm view bitsOf _ _ _),
-    eval_stage_bind (zicclsmCyclesStage_cert p view bitsOf _)]
+  erw [Stage.Cert.eval_bind (routerSlotsZicclsmStage_cert adm view bitsOf _ _ _),
+    Stage.Cert.eval_bind (zicclsmCyclesStage_cert p view bitsOf _)]
   exact Prod.ext (congrArg (_ ++ ·) (List.append_nil _)) rfl
 
 open Interactive in

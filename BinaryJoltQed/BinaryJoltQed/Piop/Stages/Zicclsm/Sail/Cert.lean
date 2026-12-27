@@ -24,9 +24,9 @@ proved here: it is the named premise `ZicclsmFrontGivesPre`.
 The statement inherits the caveats of `rv64iZicclsm_cert` (`Zicclsm/Cert.lean`): the seam from
 the front chain to the tail (`FrontFeedsTail`) is a premise, the deferred opening checks one
 scalar, the column weights are not proved equal to Rust's, and the soundness error of the WHIR
-opening is not in the bound. `TableAgrees`, that the trace view and the bit table read the same
-committed data, and `hpub`, that the public rows of the mask-2 layout are the admitted ones, are
-premises of the tail.
+opening is not in the bound. `LayoutTableAgrees`, that the trace view and the bit table read the
+same committed data, is a premise of the tail. The tail reads the public rows of the mask-2
+statement itself, so programs with `LOAD2_X0`, `LOAD4_X0` or `LOAD8_X0` rows are covered.
 
 ## Main definitions
 
@@ -45,36 +45,33 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction
 open BinaryJoltQed.Protocol
-open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open BinaryJoltQed.Spec.Epoch1 (HaltingSailRun Instance Shape)
 open StraddlePort
 open scoped ENNReal
 
 variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm O)
-  (viewF : TableView adm.layout O) (bitsOfF : O.Data → adm.layout.BitTable)
-  {admitted : Admitted} (view : ZicclsmCommittedTable admitted O)
-  (hL : adm.layout = admitted.layout)
-  (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
-  (H : PortMemoryHooks O admitted.logKRam admitted.logT) {counts : DrawCounts}
+  (view : ZicclsmCommittedTable adm.memoryView O) (bitsOf : O.Data → adm.layout.BitTable)
+  (mirror : MirrorSet adm.widths)
+  (H : PortMemoryHooks O adm.memoryView.logKRam adm.memoryView.logT) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) (plan : ZicclsmPortPlan adm.occupancy H) {PortIn : Type}
-  {ports : ℕ} (K : ZicclsmChunkKeys G admitted.logT)
+  {ports : ℕ} (K : ZicclsmChunkKeys G adm.layout.logT)
   (ν : (s : OccupiedSlot adm.occupancy) → K.Key s → (w : ℕ) → Fin (2 ^ 1) →
-    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ admitted.logT) →
+    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ adm.layout.logT) →
     Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (base : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
   (tile : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
   (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
-    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128) (r₀ : PortIn)
+    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ adm.layout.logKRam) → F128) (r₀ : PortIn)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
   (oracle : TraceOracle view.toSizedTable)
-  (tailOf : ZicclsmChainOut viewF bitsOfF adm.occupancy.any →
+  (tailOf : ZicclsmChainOut view.toSizedTable bitsOf adm.occupancy.any →
     ZicclsmTailInput view.toSizedTable adm.occupancy PortIn)
 
 /-- The front chain at the cells of the admitted instance. -/
-local notation "frontZ" => frontChainZicclsm p viewF bitsOfF
-  (Zicclsm.loadCells adm viewF bitsOfF) (Zicclsm.storeCells adm viewF bitsOfF)
+local notation "frontZ" => frontChainZicclsm p view.toSizedTable bitsOf
+  (Zicclsm.loadCells adm view.toSizedTable bitsOf) (Zicclsm.storeCells adm view.toSizedTable bitsOf)
 
 /-- The field tables of the port members. -/
 local notation "cellsZ" =>
@@ -96,12 +93,12 @@ local notation "claimsZ" =>
 local notation "pubZ" => zicclsmFixedPublics base tile pushW
 
 /-- The mask-2 tail of `rv64iZicclsmStage`. -/
-local notation "tailZ" => zicclsmTailStage view.toSizedTable adm hL mirror G claimsZ bitsOf
+local notation "tailZ" => zicclsmTailStage adm view.toSizedTable mirror G claimsZ bitsOf
   (zicclsmSumHooks plan pubZ G tableZ r₀ default)
   (plan.onSums pubZ G tableZ r₀ default) pubZ drawnZ oracle
 
 /-- The `RV64I_Zicclsm` PIOP at the parameters of this section. -/
-local notation "stageZ" => rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν
+local notation "stageZ" => rv64iZicclsmStage adm p view bitsOf mirror H G plan K ν
   base tile pushW r₀ order oracle tailOf
 
 /-- **The front's input claims give the input claims of the Zicclsm PIOP** (unproved premise):
@@ -116,38 +113,39 @@ the front's claims.
 def ZicclsmFrontGivesPre : Prop :=
   ∀ d,
     (∀ i j,
-      Tables.laneResidual Encoding.theta (zicclsmOuterWitness adm viewF bitsOfF d) i j = 0) →
-    Zicclsm.StraddleValueHolds adm viewF bitsOfF d → (∀ i, p.dataSide viewF bitsOfF d i = 0) →
-      zicclsmHalts adm hL → ZicclsmPre adm viewF bitsOfF d
+      Tables.laneResidual Encoding.theta (zicclsmOuterWitness adm view.toSizedTable bitsOf d) i j =
+        0) →
+    Zicclsm.StraddleValueHolds adm view.toSizedTable bitsOf d →
+    (∀ i, p.dataSide view.toSizedTable bitsOf d i = 0) →
+      zicclsmHalts adm → ZicclsmPre adm view.toSizedTable bitsOf d
 
 /-- **The `RV64I_Zicclsm` PIOP is sound for halting Sail runs.** Let a mask-2 admitted context
 match an epoch-1 instance `i` (`ZicclsmAdmittedMatchesInstance`), and take the premises of
 `rv64iZicclsm_cert`: the trace view and the bit table read the same committed data
-(`TableAgrees`), the public rows of the mask-2 layout are the admitted ones (`hpub`), and the
-front chain feeds the tail (`FrontFeedsTail`). Let the front's input claims give `ZicclsmPre`
-(`ZicclsmFrontGivesPre`). If `i` has no halting Sail run, some state function is false on the
-empty transcript, stays false under every prover message, makes the verifier reject from a false
-state, and turns from false to true at challenge `c` with probability at most `err c`; along
-every run of the verifier these errors sum to at most the stage's error bound
-(`rv64iZicclsmStage_errBound`).
+(`LayoutTableAgrees`) and the front chain feeds the tail (`FrontFeedsTail`). Let the front's input
+claims give `ZicclsmPre` (`ZicclsmFrontGivesPre`). If `i` has no halting Sail run, some state
+function is false on the empty transcript, stays false under every prover message, makes the
+verifier reject from a false state, and turns from false to true at challenge `c` with probability
+at most `err c`; along every run of the verifier these errors sum to at most the stage's error
+bound (`rv64iZicclsmStage_errBound`).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
-    (m : ZicclsmAdmittedMatchesInstance i adm) (agrees : TableAgrees view.toSizedTable bitsOf)
-    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
-    (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm hL)
-    (front : ZicclsmFrontGivesPre adm p viewF bitsOfF hL) :
+    (m : ZicclsmAdmittedMatchesInstance i adm)
+    (agrees : LayoutTableAgrees view.toSizedTable bitsOf)
+    (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm)
+    (front : ZicclsmFrontGivesPre adm p view bitsOf) :
     (Choreo.oracleVerifier (stageZ).script).rbrSoundness {_z | ∃ n, HaltingSailRun i n} Set.univ
         (stageZ).err ∧
       ∀ path, ∑ c ∈ challengeNodesOn oracleRoles (stageZ).spec path, (stageZ).err c ≤
         (stageZ).errBound := by
-  have cert := rv64iZicclsm_cert adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile
-    pushW r₀ order oracle tailOf agrees hpub seam
+  have cert := rv64iZicclsm_cert adm p view bitsOf mirror H G plan K ν base tile
+    pushW r₀ order oracle tailOf agrees seam
   refine ⟨SoundAt.sound fun x d => (cert.soundAt x d).weaken (fun pre => ?_)
     (fun _ _ _ => trivial), cert.bound⟩
   obtain ⟨front₀, halts⟩ := pre
   obtain ⟨⟨residual, values, side⟩, -⟩ := front₀
-  have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := viewF) (bitsOf := bitsOfF)
-    (d := d)).mp values
+  have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := view.toSizedTable)
+    (bitsOf := bitsOf) (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m (front d residual value side halts) value
 
 end BinaryJoltQed.Piop.Stages
