@@ -1,7 +1,7 @@
 //! The Binary Jolt zero-knowledge prover. It drives the existing prover stages
 //! with a seed, adds a one-time pad to every element it sends, commits the
-//! trace with the hiding commitment through `binary-jolt-pcs`, and proves the
-//! recorded checks on hidden values. It stops before the openings.
+//! trace with the hiding commitment through `binary-jolt-pcs`, proves the
+//! recorded checks on hidden values, then opens the private trace.
 
 #![forbid(unsafe_code)]
 
