@@ -27,14 +27,22 @@ input claim of the gather member (`bridgeCycleSources_holds`).
   its table at the word-bit point.
 * `M.NoStraddleRecords`: the bridge decodes no straddle record.
 * `M.bridgeCycleSources`: the sources of a bridge view.
+* `M.rv64imCyclesGroup`, `M.rv64imCyclesBatch`: the gather member and the merged batch.
+* `M.rv64imCyclesSide`: the mirrors, with the check that the routers and the gather read one
+  cycle point $r_3$.
 * `M.rv64imCyclesConcreteStage`: the stage at the RV64IM batch and the bridge's sources.
 
 ## Main statements
 
 * `M.atBitPoint_nativeSource`: with no straddle record, the bridge's cells are the router cells.
 * `M.bridgeCycleSources_readsNative`: the gather reads the true cells from the routers.
-* `M.bridgeCycleSources_source`: the affine form is the bridge's source on the cycles. (no straddle record)
+* `M.bridgeCycleSources_source`: with no straddle record, the affine form is the bridge's source
+  on the cycles.
 * `M.bridgeCycleSources_holds`: the prefix output claim gives the gather's input claim.
+* `M.rv64imCyclesConcreteStage_pointsAgree`: the routers' cycle point is the gather's.
+* `M.rv64imCyclesConcreteStage_post_routed`: the output claims give those of
+  `M.rv64imRouterCyclesStage`.
+* `M.eval_rv64imCycles`: the verifier's checks, the round checks and the terminal formula.
 * `M.rv64imRouterCyclesConcrete_cert`, `M.rv64imRouterCyclesConcrete_errBound`.
 
 ## Implementation notes
@@ -385,16 +393,54 @@ theorem bridgeCycleSources_holds
 
 /-! ## The stage -/
 
-/-- **`router.cycles` for RV64IM at its native batch and the bridge's sources**: the RV64IM
-routers with the `Advice(r_3)` cell on the bridge's trace and configured rows, the mirrors, and
-the gather member of the bridge's sources, whose terminal reads cell `e` from the routers' sent
-cell `e.routerCell` (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`) and whose
-word-bit point is $x_{0:6}$ of the native slot point
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:617`). -/
+/-- **The gather member of `router.cycles` for RV64IM** on the bridge's sources, hosted on the
+RV64IM routers: its terminal reads cell `e` from the routers' sent cell `e.routerCell`
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`), and its word-bit point is
+$x_{0:6}$ of the native slot point (`crates/binary-jolt-verifier/src/verifier/lanes.rs:617`). -/
+abbrev rv64imCyclesGroup :=
+  (bridgeCycleSources view).gather.groupOn (rv64imCycleBatch view.admitted view.bytecode view.trace)
+    (fun v e => v (BridgeGatherCell.routerCell e)) (cyclesGatherInput fun c => slice c.x 0 6)
+    fun y => y.pending.residual
+
+/-- **The merged batch of `router.cycles` for RV64IM**: the five routers with the `Advice(r_3)`
+cell and the gather member, over the $t$ cycle rounds. -/
+abbrev rv64imCyclesBatch :=
+  hostExtendOn (rv64imCycleBatch view.admitted view.bytecode view.trace) (rv64imCyclesGroup view)
+
+/-- **The side family of `router.cycles` for RV64IM**: the mirrors, with the check that the
+routers' cycle point $r_3$ is the gather's. Both are the last $t$ coordinates of the one batch
+point, so every output passes it. Rust checks it after the batch: it rejects a proof whose
+gather endpoint point is not the native branch's point
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-687`). -/
+abbrev rv64imCyclesSide :=
+  (hostExtendOnSide (G := rv64imCyclesGroup view)
+      (rv64imMirrorSide view.admitted view.bytecode view.trace)).withCheck
+    (fun z => z.1.r₃ = z.2.r₃) fun _ _ _ _ _ => rfl
+
+/-- **`router.cycles` for RV64IM at its native batch and the bridge's sources**: the merged
+batch `rv64imCyclesBatch` with the side family `rv64imCyclesSide`. Its input claims are the
+routers' fold claims, the mirrors' one-hot claim and the gather's residual claim. Its output
+claims are the routers' cells at $r_3$, the gather's weights and column reads at $r_3$, the
+mirrors at $r_3$, and that the routers and the gather read the same $r_3$. Without the last
+claim it is `rv64imRouterCyclesStage` at these parameters
+(`rv64imCyclesConcreteStage_post_routed`). The verifier's checks are `eval_rv64imCycles`. -/
 abbrev rv64imCyclesConcreteStage :=
-  rv64imRouterCyclesStage (rv64imCycleBatch view.admitted view.bytecode view.trace)
-    (rv64imMirrorSide view.admitted view.bytecode view.trace) (bridgeCycleSources view)
-    (fun v e => v (BridgeGatherCell.routerCell e)) fun c => slice c.x 0 6
+  (rv64imCyclesBatch view).stageWithSide (rv64imCyclesSide view)
+
+/-- **The output claims of `router.cycles` for RV64IM give those of the generic stage**: drop the
+check that the two cycle points agree. -/
+theorem rv64imCyclesConcreteStage_post_routed {z : _} {d : O.Data}
+    (post : (rv64imCyclesConcreteStage view).Post z d) :
+    (rv64imRouterCyclesStage (rv64imCycleBatch view.admitted view.bytecode view.trace)
+      (rv64imMirrorSide view.admitted view.bytecode view.trace) (bridgeCycleSources view)
+      (fun v e => v (BridgeGatherCell.routerCell e)) fun c => slice c.x 0 6).Post z d :=
+  ⟨post.1, post.2.1⟩
+
+/-- **The routers and the gather read one cycle point**: on the output claims of `router.cycles`
+for RV64IM, the routers' cycle point $r_3$ is the gather's. -/
+theorem rv64imCyclesConcreteStage_pointsAgree {z : _} {d : O.Data}
+    (post : (rv64imCyclesConcreteStage view).Post z d) : z.1.r₃ = z.2.r₃ :=
+  post.2.2
 
 /-- **The gather reads the true cells from the routers' sent values**: at the routers' honest
 cells, and at sent cells whose native output claim is true, cell `e.routerCell` at the slot point
@@ -421,15 +467,79 @@ theorem bridgeCycleSources_readsNative :
 /-- **`router.cycles` for RV64IM is certified** at its native batch and the bridge's sources,
 with no premise. -/
 theorem rv64imRouterCyclesConcrete_cert : (rv64imCyclesConcreteStage view).Cert :=
-  rv64imRouterCyclesStage_cert _ _ _ _ (rv64imCycleBatch_memberFacts _ _ _)
-    (bridgeCycleSources_readsNative view)
+  Batch.stageWithSide_cert (hostExtendOn_memberFacts (rv64imCycleBatch_memberFacts _ _ _)
+    ((bridgeCycleSources view).gather.groupOn_memberFacts (bridgeCycleSources_readsNative view) _)
+    (.inr rfl)) _
+
+/-- **The checks of `router.cycles` for RV64IM.** With `β` the coefficients of the five routers
+and the gather member, $g_i$, $r_i$ the $t$ rounds decoded from the combined claim
+$\sum_\rho \beta_\rho\,\mathrm{fold}_\rho + \beta_M c$, $r_3$ the cycle point, $v$ the routers'
+sent cells, $W_j$ the sent weights and $u$ the sent column reads, the verifier checks the rounds
+and then
+$$g_{t-1}(r_{t-1}) = \sum_\rho \beta_\rho\,\mathrm{eq}(r_1, r_3)\,\mathrm{src}_\rho(x, v)
+  \prod_\ell v(\mathrm{Sel}_{\rho,\ell})
+  + \beta_M \sum_j W_j\,\alpha_j\,S_j(v, u),$$
+the router terms (`CycleRouters.term`) and the gather's, where $S_j$ is source `j` at the
+word-bit point $x_{0:6}$, read from the routers' cells (`CycleSources.sourceAt`). Its output
+claims are the routers' cells and the gather's weights and reads, both at the one point $r_3$.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch` (lines 592-686)
+and `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177` -/
+theorem eval_rv64imCycles (x : CycleRoutersInput view.admitted.logT ×
+      RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
+        view.registration.endpointCount) view.sourceCount)
+    (d : O.Data) (β : (rv64imCyclesBatch view).Member → F128)
+    (rounds : OracleTranscript (rv64imCyclesBatch view).roundsSpec)
+    (sent : (rv64imCyclesBatch view).SentOut) :
+    ((rv64imCyclesConcreteStage view).script x).eval d
+        ((rv64imCyclesBatch view).transcript β rounds sent) =
+      let claim := (rv64imCyclesBatch view).combinedClaim x β
+      let tr := (rv64imCyclesBatch view).decode claim rounds
+      let r₃ := (rv64imCyclesGroup view).nativePoint ((rv64imCyclesBatch view).point tr)
+      let y := cyclesGatherInput (fun c => slice c.x 0 6) x
+      ((rv64imCyclesBatch view).roundChecks claim tr ++
+          [⟨"terminal", decide ((rv64imCyclesBatch view).finalValue claim tr =
+            ∑ ρ, β (.inl ρ) *
+                (rv64imCycleRouters view.admitted view.bytecode view.trace).term x.1 r₃ sent.1 ρ +
+              β (.inr ()) * ∑ j, sent.2.1 j * (y.pending.alphas j *
+                (bridgeCycleSources view).sourceAt y (fun e => sent.1 e.routerCell) sent.2.2 j))⟩],
+        (⟨x.1, r₃, sent.1⟩, ⟨y, r₃, sent.2.1, sent.2.2⟩), d) := by
+  have native (m)
+      (r : Fin (rv64imCycleBatch view.admitted view.bytecode view.trace).rounds → F128) :
+      ((rv64imCycleBatch view.admitted view.bytecode view.trace).window m).idleScale r = 1 :=
+    MemberWindow.idleScale_full r
+  have hosted (m) (r : Fin (rv64imCyclesGroup view).rounds → F128) :
+      ((rv64imCyclesGroup view).window m).idleScale r = 1 :=
+    MemberWindow.idleScale_full r
+  have block (n : ℕ) (h : n ≤ max view.admitted.logT view.logT)
+      (r : Fin (max view.admitted.logT view.logT) → F128) (hn : n = view.admitted.logT) :
+      (MemberWindow.last n h).idleScale r = 1 :=
+    Finset.prod_eq_one fun j hj => absurd (MemberWindow.mem_idle_last.mp hj) <| by
+      change ¬ (j : ℕ) < max view.admitted.logT view.admitted.logT - n
+      omega
+  have idle₀ (r : Fin (rv64imCyclesBatch view).rounds → F128) :
+      (MemberWindow.last _ (le_max_left _ (rv64imCyclesGroup view).rounds)).idleScale r = 1 :=
+    block _ _ r rfl
+  have idle₁ (r : Fin (rv64imCyclesBatch view).rounds → F128) :
+      (MemberWindow.last _ (le_max_right
+        (rv64imCycleBatch view.admitted view.bytecode view.trace).rounds _)).idleScale r = 1 :=
+    block _ _ r rfl
+  have single (f : (rv64imCyclesGroup view).Member → F128) : ∑ k, f k = f () :=
+    Finset.sum_singleton f ()
+  refine (eval_hostExtendOn _ _ rfl rfl x d β rounds sent).trans ?_
+  simp only [native, hosted, single, mul_one]
+  rw [idle₀, idle₁, one_mul, one_mul]
+  refine Prod.ext ?_ rfl
+  exact congrArg (fun b : Bool => (_ : List Choreo.VerifierCheck) ++ [⟨"terminal", b⟩])
+    (decide_eq_decide.mpr Iff.rfl)
 
 /-- **The error of `router.cycles` for RV64IM** at its native batch and the bridge's sources is
 $(5t + 1)/|F|$. -/
 theorem rv64imRouterCyclesConcrete_errBound :
     (rv64imCyclesConcreteStage view).errBound =
       ((5 * view.logT + 1 : ℕ) : ℝ≥0∞) / Fintype.card F128 :=
-  rv64imRouterCyclesStage_errBound _ _ _ _ rfl fun _ => rfl
+  rv64imRouterCyclesStage_errBound (rv64imMirrorSide view.admitted view.bytecode view.trace)
+    (bridgeCycleSources view) (fun v e => v (BridgeGatherCell.routerCell e))
+    (fun c => slice c.x 0 6) rfl fun _ => rfl
 
 end M
 
