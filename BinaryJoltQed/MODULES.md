@@ -2313,6 +2313,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Layout.lean`](BinaryJoltQed/Piop/Stages/Layout.lean) | The layout numbers of the trace stages | hand-written |
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
+| [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/M/Bridge/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Slots.lean) | `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
