@@ -29,10 +29,7 @@ use common::jolt_device::MemoryLayout;
 #[cfg(feature = "cuda-plan")]
 pub use block_stream::cuda::CudaChunkError;
 #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-pub use block_stream::{
-    arm_warm_teardown_watchdog, swallow_cleanup_panic, ReleaseStreamError, TeardownWatchdogGuard,
-    WarmBlockInput, WarmProgramRunner, WARM_FAULT_TEARDOWN_TIMEOUT_MS, WARM_TEARDOWN_TIMEOUT_MS,
-};
+pub use block_stream::ReleaseStreamError;
 pub use block_stream::{
     AdmittedBlockProgram, BlockChunkTiming, BlockChunkWire, BlockGuestLayoutError, ChunkCut,
     ChunkProfile, CutRefusal, ProgramRequest, RamPlan,

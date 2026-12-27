@@ -330,7 +330,8 @@ impl Run {
                 return Err(shape());
             }
         }
-        let registered = RegisteredBigint::register(placement, &leaves.bigint_native, transcript)?;
+        let registered =
+            RegisteredBigint::register(&ClearDomain, placement, &leaves.bigint_native, transcript)?;
         Ok(Self {
             registered,
             source,

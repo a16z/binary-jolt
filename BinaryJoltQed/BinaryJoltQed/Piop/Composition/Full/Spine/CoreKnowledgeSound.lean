@@ -55,7 +55,7 @@ Rust checks M in the integer front
 and its registration
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer`, and
 Zicclsm's crossing values
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:238-240`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:234-236`
 (`ValuePoint::draw`), all inside `read_body`
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`).
 

@@ -3,7 +3,7 @@
 use crate::bitz::bigint::BigintPlacement;
 use crate::bitz::bridge::bigint::BigintCycleValues;
 use crate::proof::RouterCycleValues;
-use crate::domain::{clear, clear_ref, StageDomain};
+use crate::domain::StageDomain;
 use crate::error::BinaryJoltVerifierError;
 use crate::stages::router::cycles::verify::{advice_mismatch, advice_residual};
 use jolt_field::F128;
@@ -15,8 +15,8 @@ pub type PortClasses<'a, V = F128> = Option<(&'a BigintPlacement, &'a BigintCycl
 /// `count_M + Σ_c count_c + count_Cl + count_Gf + Σ_P count_P = Advice(r_3)`
 /// over `domain`, failing with the advice mismatch passed through `wrap`, where `advice_residual` adds
 /// each `count_P` from `values.ports`. `Σ_c count_c` reads the bridge's
-/// coverage tail at its port-mode classes, which cross as `"class counts"`;
-/// the bridge's record reductions authenticate each `count_c`.
+/// coverage tail at its port-mode classes; the bridge's record reductions
+/// authenticate each `count_c`.
 pub fn check_port_advice_coverage<D: StageDomain>(
     domain: &mut D,
     (values, count_m): (&RouterCycleValues<D::Value>, D::Value),
@@ -24,11 +24,7 @@ pub fn check_port_advice_coverage<D: StageDomain>(
     wrap: impl FnOnce(BinaryJoltVerifierError) -> BinaryJoltVerifierError,
 ) -> Result<(), BinaryJoltVerifierError> {
     let count = match bigint {
-        Some((placement, cycle)) => {
-            let cycle: &BigintCycleValues = clear_ref(cycle, "class counts")?;
-            let classes = clear(cycle.class_counts(placement), "class counts")?;
-            domain.add(&count_m, &classes)
-        }
+        Some((placement, cycle)) => cycle.class_counts(&*domain, placement, count_m),
         None => count_m,
     };
     let residual = advice_residual(domain, values, count);

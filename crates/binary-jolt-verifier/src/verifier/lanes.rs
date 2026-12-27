@@ -161,7 +161,7 @@ impl<V: Clone + 'static> CycleSession<V> {
     pub(crate) fn port_prefix<'a, G>(
         &'a self,
         domain: &impl StageDomain<Value = V>,
-        bigint: Option<&'a RegisteredBigint>,
+        bigint: Option<&'a RegisteredBigint<V>>,
         hash: Option<&'a [OffsetGather<G>; 2]>,
         straddles: &'a Straddles<V>,
         deltas: &[V],
@@ -240,7 +240,7 @@ struct Gather<'s, V> {
         &'s ReadPlan,
     )>,
     products: Vec<(&'s RegisteredProduct<V>, &'s PendingCycleClaim<V>, ReadPlan)>,
-    bigint: Option<(&'s RegisteredBigint, &'s PendingCycleClaim<V>, usize)>,
+    bigint: Option<(&'s RegisteredBigint<V>, &'s PendingCycleClaim<V>, usize)>,
     scalar: (
         Option<&'s PendingCycleClaim<V>>,
         Vec<SourceGather<V>>,
@@ -248,7 +248,7 @@ struct Gather<'s, V> {
     ),
 }
 
-impl<V> Gather<'_, V> {
+impl<V: Clone> Gather<'_, V> {
     fn reads(&self, scalar: GatherReads) -> Option<Vec<usize>> {
         let integer = self
             .integer

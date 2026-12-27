@@ -2030,7 +2030,7 @@ impl ResidentBridgeRun {
                     Box::new(ResidentHostedMember {
                         spec: ResidentMemberSpec::Record(ResidentBigintRecordSpec {
                             ordinal: class.ordinal(),
-                            indicator_count: reduction.read_count(),
+                            indicator_count: reduction.read_count::<ClearDomain>(),
                             log_records: reduction.shape().log_records(),
                             live: reduction.shape().live(),
                         }),
@@ -2183,8 +2183,9 @@ impl ResidentBigintBridge for ResidentBridge {
                 session_weak,
             )));
         }
+        let endpoints = &leaves.bigint_native;
         let registered =
-            RegisteredBigint::register(placement, &leaves.bigint_native, (transcript, vectors))?;
+            RegisteredBigint::register(&ClearDomain, placement, endpoints, (transcript, vectors))?;
         if let Some(session) = &session {
             session
                 .record_gathers(registered.gathers())

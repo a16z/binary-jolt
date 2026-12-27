@@ -4,7 +4,7 @@
 
 use super::{failure, BigintCycleValues};
 use crate::bitz::bigint::{BigintClassPlacement, BigintPlacement};
-use jolt_field::F128;
+use crate::domain::StageDomain;
 use jolt_verifier::VerifierError;
 
 /// Advice and Imm both push to the call cycle.
@@ -15,14 +15,18 @@ pub fn pushed_offsets(class: &BigintClassPlacement) -> Result<usize, VerifierErr
         .ok_or_else(|| failure("bigint call requires port tiles"))
 }
 
-impl BigintCycleValues {
-    /// `Σ_c count_c` over the port-mode classes, the bridge's term of
-    /// the advice coverage equation in `check_port_advice_coverage`.
-    pub fn class_counts(&self, placement: &BigintPlacement) -> F128 {
+impl<V> BigintCycleValues<V> {
+    /// `count + Σ_c count_c` over the port-mode classes: the advice coverage
+    /// equation in `check_port_advice_coverage` passes its `count_M` as `count`.
+    pub fn class_counts<D: StageDomain<Value = V>>(
+        &self,
+        domain: &D,
+        placement: &BigintPlacement,
+        count: V,
+    ) -> V {
         (placement.classes().iter().zip(&self.coverage))
             .filter(|(class, _)| class.ports().is_some())
-            .map(|(_, &count)| count)
-            .sum()
+            .fold(count, |sum, (_, count)| domain.add(&sum, count))
     }
 }
 

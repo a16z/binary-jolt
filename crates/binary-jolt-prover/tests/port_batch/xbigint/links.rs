@@ -873,7 +873,8 @@ fn a_missing_class_coverage_rejects() {
     ])
     .unwrap();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
-    let registered = RegisteredBigint::register(placement, &[], (&mut t, &mut vectors)).unwrap();
+    let registered =
+        RegisteredBigint::register(&ClearDomain, placement, &[], (&mut t, &mut vectors)).unwrap();
     let cycle = BigintCycleValues {
         pushed: Vec::new(),
         inc: None,
