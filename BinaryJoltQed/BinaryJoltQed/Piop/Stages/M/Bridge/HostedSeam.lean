@@ -24,8 +24,9 @@ lane stage `laneOuterStage` that `M.outerThenBridge` uses; the link reuses
 The bridge also reads the front's endpoint values, the class membership of the records and the
 one-hot claim of the committed chunks (`M.BridgeCarry`). The hosted stage carries them in its
 claims `Rest` through the prologue and the batch (`M.hostedBridgeRest`). The claims of the
-hosted stage that the bridge does not read, the output claims of the hosted groups and the claims
-of the prologue, pass beside the bridge (`Stage.seqCarry`).
+hosted stage that the bridge does not read, the output claims of the hosted groups and the
+prologue's unhosted claims (the zero claims of the sign extensions and `Rest`), pass beside the
+bridge (`Stage.seqCarry`).
 
 ## Main definitions
 
@@ -92,12 +93,12 @@ def hostedBridgeInput
   bridgeInput view (y.1.toLane, ⟨endpointsOf y.2.1.1, 0⟩)
 
 /-- **The hosted claims that the bridge does not read**: the output claims of every hosted group
-and the claims of the prologue, which include the carried claims. -/
+and the prologue's unhosted claims, which include the carried claims. -/
 def hostedBridgeKept
     (y : HostedOuterOutput view steps)
     (d : O.Data) : Prop :=
   (∀ i, (steps i).group.Post (y.2.2.get i) d) ∧
-    prologueHolds steps (hostedBridgeRest view endpointsOf Rest) n y.2.1 d
+    prologueKept steps (hostedBridgeRest view endpointsOf Rest) y.2.1 d
 
 /-- **The hosted `spartan.outer` of RV64IM, then M registration, prefix `router.slots` and
 `router.cycles`**: the hosted stage at the bridge's bit table, the configured public rows and the
@@ -134,7 +135,7 @@ theorem hostedOuterThenBridge_cert :
   refine (hostedOuterStage_cert _ _ _ steps _).seqCarry (registerThenCycles_routed_cert view ctx)
     (fun y d post => ?_) fun y d pre kept => ?_
   · obtain ⟨⟨values, groups⟩, holds⟩ := (hostedOuterStage_post _ _ _ steps _ y d).mp post
-    obtain ⟨-, -, carry, -⟩ := id holds
+    obtain ⟨-, carry, -⟩ := id holds
     exact ⟨(bridge_pre_hostedBridgeInput view ctx steps endpointsOf y d).mpr ⟨values, carry⟩,
       groups, holds⟩
   · obtain ⟨groups, holds⟩ := kept

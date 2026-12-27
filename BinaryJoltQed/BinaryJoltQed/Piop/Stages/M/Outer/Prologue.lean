@@ -24,12 +24,15 @@ errors (`prologueFrom_errBound`).
 * `PrologueState`, `prologueHolds`, `prologueStart`: the claims beside the draws, the claims after
   `k` steps, and the state before the first step.
 * `prologueFrom`: the last `m` steps in sequence.
+* `prologueKept`: the claims after the draws that no hosted member reads.
 
 ## Main statements
 
 * `prologueFrom_cert`, `prologueFrom_pre`, `prologueFrom_post`: the steps in sequence are
   certified, from the claims before the first step to every claim after its draw.
 * `prologueFrom_errBound`: the error is the sum of the steps' errors.
+* `prologueHolds_iff_kept`: the claims after every draw are the hosted groups' input claims beside
+  `prologueKept`.
 -/
 
 noncomputable section
@@ -76,8 +79,16 @@ structure DrawStep (O : OracleBundle) (X : Type) where
   facts : group.MemberFacts
   /-- The group defers no member. -/
   undeferred : group.deferred = none
-  /-- The claim after the draw gives the group's input claim. -/
-  group_pre : ∀ x c d, After x c d → group.Pre (x, c) d
+  /-- The part of the claim after the draw that no hosted member reads: `True` when the group
+  reads the whole claim, the claim itself when no member hosts it. -/
+  Unhosted : X → D → O.Data → Prop
+  /-- The claim after the draw is the group's input claim beside its unhosted part. -/
+  after_iff : ∀ x c d, After x c d ↔ group.Pre (x, c) d ∧ Unhosted x c d
+
+/-- The claim after the draw gives the group's input claim. -/
+theorem DrawStep.group_pre {O : OracleBundle} {X : Type} (s : DrawStep O X) (x : X) (c : s.D)
+    (d : O.Data) (h : s.After x c d) : s.group.Pre (x, c) d :=
+  ((s.after_iff x c d).mp h).1
 
 variable {O : OracleBundle} {X : Type} {n : ℕ} (steps : Fin n → DrawStep O X)
   (Rest : X → O.Data → Prop)
@@ -96,6 +107,24 @@ challenge in its slot, the claim before the draw of each later step, and `Rest`.
 def prologueHolds (k : ℕ) (s : PrologueState steps) (d : O.Data) : Prop :=
   (∀ i : Fin n, i.val < k → (steps i).After s.1 (s.2 i) d) ∧
     (∀ i : Fin n, k ≤ i.val → (steps i).Before s.1 d) ∧ Rest s.1 d
+
+/-- **The claims after the prologue that no hosted member reads**: the unhosted part of each
+step's claim after its draw, at the challenge in its slot, and `Rest`. After the batch of
+`spartan.outer` these are the only claims of the prologue still to be discharged; the hosted
+groups reduce the rest to their output claims. -/
+def prologueKept (s : PrologueState steps) (d : O.Data) : Prop :=
+  (∀ i : Fin n, (steps i).Unhosted s.1 (s.2 i) d) ∧ Rest s.1 d
+
+/-- **The claims after every draw are the hosted groups' input claims beside the kept claims.**
+The claims after `n` steps hold exactly when every step's group has true input claims at its
+challenge and `prologueKept` holds. -/
+theorem prologueHolds_iff_kept (s : PrologueState steps) (d : O.Data) :
+    prologueHolds steps Rest n s d ↔
+      (∀ i, (steps i).group.Pre (s.1, s.2 i) d) ∧ prologueKept steps Rest s d := by
+  refine ⟨fun ⟨a, _, r⟩ => ⟨fun i => ((steps i).after_iff _ _ d |>.mp (a i i.isLt)).1,
+    fun i => ((steps i).after_iff _ _ d |>.mp (a i i.isLt)).2, r⟩, fun ⟨g, u, r⟩ =>
+    ⟨fun i _ => ((steps i).after_iff _ _ d).mpr ⟨g i, u i⟩,
+      fun i h => absurd i.isLt (Nat.not_lt.mpr h), r⟩⟩
 
 /-- **The claims beside the draw of step `i`**: those of `prologueHolds i` other than the claim
 before step `i`. -/
