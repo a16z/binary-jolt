@@ -31,13 +31,16 @@ does not follow from the front's claims and which check of Rust supplies it.
 
 * `ZicclsmFrontClaims`: the front's claims on committed data.
 * `ZicclsmPortWritesDecoded`: the front's port tables are the decoded store increments.
-* `ZicclsmProtectionParams`, `ZicclsmUnprotectedWord`: the front's protection tables are the
-  admitted ones, and some RAM word is unprotected (unproved).
+* `ZicclsmProtectionParams`: the front's protection tables are the admitted ones.
+* `ZicclsmFrontParams.ofAdmitted`: the front's parameters with the admitted protection tables.
+* `ZicclsmUnprotectedWord`: some RAM word is unprotected (unproved).
 * `ZicclsmFrontGaps`: the conjuncts of `ZicclsmPre` that the front does not check (unproved).
 
 ## Main statements
 
 * `zicclsmFrontClaims_of_pre`: the input claims of the front chain give `ZicclsmFrontClaims`.
+* `ZicclsmFrontParams.protectionParams_ofAdmitted`: `ofAdmitted` has the admitted protection
+  tables.
 * `protection_of_dataSide`: the protection terms give the protection claims.
 * `straddleCoverageHolds_of_front`: the residual and the one-hot chunks give coverage.
 * `zicclsmPre_of_frontClaims`: the front's claims, the claimed halt, the port and protection
@@ -121,13 +124,14 @@ theorem outputs_of_dataSide (writes : ZicclsmPortWritesDecoded p view) {d : O.Da
   rw [e]
   exact h
 
-/-- **The front's protection parameters are the admitted instance's** (unproved premise): the
+/-- **The front's protection parameters are the admitted instance's**: the
 protected-word table of the front is the mask $C$ of the admitted protected words, and its native
 table is the protected-write residual $(\sum_k \mathrm{RamRa}[k, j]\, C[k])\,\mathrm{Store}[j]\,
 \mathrm{Inc}[i, j]$ of the bit table. Rust weighs the protected writes by
 $\gamma\,\mathrm{eq}(q, a)\,\tilde C(a)$ over the admitted ranges
-(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:320-330`, `protect`); the front's
-parameters leave both tables free, so this fixes them, it checks nothing. -/
+(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:320-338`, `protect`). The front's
+parameters leave both tables free; `ZicclsmFrontParams.ofAdmitted` fixes them, and
+`ZicclsmFrontParams.protectionParams_ofAdmitted` proves this predicate for it. -/
 structure ZicclsmProtectionParams (p : ZicclsmFrontParams adm O)
     (bitsOf : O.Data → adm.layout.BitTable) : Prop where
   /-- The protected-word table is the mask of the admitted protected words. -/
@@ -138,6 +142,28 @@ structure ZicclsmProtectionParams (p : ZicclsmFrontParams adm O)
         Tables.protectedMask adm.protectedWords k) *
       Tables.store adm.widths (bitsField (bitsOf d)) adm.pub j *
         Tables.incTable (bitsField (bitsOf d)) i j
+
+variable (adm) in
+/-- **The front's parameters at an admitted instance**: the port tables `H`, the protected-write
+residual of the bit table `bits` as the native table, and the mask of the admitted protected
+words as the protected-word table. The verifier computes both protection tables from the
+admitted ranges (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:320-338`,
+`protect`), so only the port tables are free. -/
+def ZicclsmFrontParams.ofAdmitted (bits : O.Data → adm.layout.BitTable)
+    (H : PortMemoryHooks O adm.layout.logKRam adm.layout.logT) : ZicclsmFrontParams adm O where
+  H := H
+  native d i j := (∑ k, Tables.ramRa adm.widths (bitsField (bits d)) k j *
+      Tables.protectedMask adm.protectedWords k) *
+    Tables.store adm.widths (bitsField (bits d)) adm.pub j *
+      Tables.incTable (bitsField (bits d)) i j
+  mask := Tables.protectedMask adm.protectedWords
+
+variable (adm) in
+/-- The front's parameters at an admitted instance have the admitted protection tables. -/
+theorem ZicclsmFrontParams.protectionParams_ofAdmitted (bits : O.Data → adm.layout.BitTable)
+    (H : PortMemoryHooks O adm.layout.logKRam adm.layout.logT) :
+    ZicclsmProtectionParams (ZicclsmFrontParams.ofAdmitted adm bits H) bits :=
+  ⟨rfl, fun _ _ _ => rfl⟩
 
 variable (adm) in
 /-- **Some RAM word is not protected** (unproved premise). The protection side family weighs the

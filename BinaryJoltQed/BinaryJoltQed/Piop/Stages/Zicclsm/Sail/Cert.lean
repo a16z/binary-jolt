@@ -19,7 +19,7 @@ table, and `zicclsmHalts`. The value bind's identity is `Zicclsm.StraddleValueHo
 (`Zicclsm.straddleValuesHold_iff`). These claims give the input claims `ZicclsmPre`, which
 `zicclsmPre_haltingSailRun_of_matches` consumes (`zicclsmPre_of_frontClaims`), when the front's
 port tables are the decoded store increments (`ZicclsmPortWritesDecoded`), its protection tables
-are the admitted ones (`ZicclsmProtectionParams`), some RAM word is unprotected
+are the admitted ones (`ZicclsmFrontParams.ofAdmitted`), some RAM word is unprotected
 (`ZicclsmUnprotectedWord`), and under the unproved premises `ZicclsmFrontGaps`: the base words
 and the one-hot digits, which the front does not check.
 
@@ -50,8 +50,9 @@ open BinaryJoltQed.Spec.Epoch1 (HaltingSailRun Instance Shape)
 open StraddlePort
 open scoped ENNReal
 
-variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm O)
-  (viewF : TableView adm.layout O) (bitsOfF : O.Data → adm.layout.BitTable)
+variable {O : OracleBundle} (adm : ZicclsmAdmitted)
+  (HF : PortMemoryHooks O adm.layout.logKRam adm.layout.logT) (viewF : TableView adm.layout O)
+  (bitsOfF : O.Data → adm.layout.BitTable)
   {admitted : Admitted} (view : ZicclsmCommittedTable admitted O)
   (hL : adm.layout = admitted.layout)
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
@@ -71,8 +72,11 @@ variable {O : OracleBundle} (adm : ZicclsmAdmitted) (p : ZicclsmFrontParams adm 
   (tailOf : ZicclsmChainOut viewF bitsOfF adm.occupancy.any →
     ZicclsmTailInput view.toSizedTable adm.occupancy PortIn)
 
+/-- The front's parameters at the admitted instance, with port tables `HF`. -/
+local notation "pZ" => ZicclsmFrontParams.ofAdmitted adm bitsOfF HF
+
 /-- The front chain at the cells of the admitted instance. -/
-local notation "frontZ" => frontChainZicclsm p viewF bitsOfF
+local notation "frontZ" => frontChainZicclsm (pZ) viewF bitsOfF
   (Zicclsm.loadCells adm viewF bitsOfF) (Zicclsm.storeCells adm viewF bitsOfF)
 
 /-- The field tables of the port members. -/
@@ -100,16 +104,17 @@ local notation "tailZ" => zicclsmTailStage view.toSizedTable adm hL mirror G cla
   (plan.onSums pubZ G tableZ r₀ default) pubZ drawnZ oracle
 
 /-- The `RV64I_Zicclsm` PIOP at the parameters of this section. -/
-local notation "stageZ" => rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν
-  base tile pushW r₀ order oracle tailOf
+local notation "stageZ" =>
+  rv64iZicclsmStage adm (pZ) viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile pushW r₀
+    order oracle tailOf
 
 /-- **The `RV64I_Zicclsm` PIOP is sound for halting Sail runs.** Let a mask-2 admitted context
 match an epoch-1 instance `i` (`ZicclsmAdmittedMatchesInstance`), and take the premises of
 `rv64iZicclsm_cert`: the trace view and the bit table read the same committed data
 (`TableAgrees`), the public rows of the mask-2 layout are the admitted ones (`hpub`), and the
 front chain feeds the tail (`FrontFeedsTail`). Let the front's port tables be the decoded store
-increments (`ZicclsmPortWritesDecoded`), its protection tables the admitted ones
-(`ZicclsmProtectionParams`), let some RAM word be unprotected (`ZicclsmUnprotectedWord`), and
+increments (`ZicclsmPortWritesDecoded`), with the admitted protection tables
+(`ZicclsmFrontParams.ofAdmitted`), let some RAM word be unprotected (`ZicclsmUnprotectedWord`), and
 assume the conjuncts of `ZicclsmPre` that the front does not check (`ZicclsmFrontGaps`). If `i`
 has no halting Sail run, some state function is false on the empty transcript, stays false under
 every prover message, makes the verifier reject from a false state, and turns from false to true
@@ -120,14 +125,14 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
     (m : ZicclsmAdmittedMatchesInstance i adm) (agrees : TableAgrees view.toSizedTable bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm hL)
-    (writes : ZicclsmPortWritesDecoded p viewF) (params : ZicclsmProtectionParams p bitsOfF)
-    (free : ZicclsmUnprotectedWord adm) (gaps : ZicclsmFrontGaps adm p viewF bitsOfF) :
+    (writes : ZicclsmPortWritesDecoded (pZ) viewF) (free : ZicclsmUnprotectedWord adm)
+    (gaps : ZicclsmFrontGaps adm (pZ) viewF bitsOfF) :
     (Choreo.oracleVerifier (stageZ).script).rbrSoundness {_z | ∃ n, HaltingSailRun i n} Set.univ
         (stageZ).err ∧
       ∀ path, ∑ c ∈ challengeNodesOn oracleRoles (stageZ).spec path, (stageZ).err c ≤
         (stageZ).errBound := by
-  have cert := rv64iZicclsm_cert adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν base tile
-    pushW r₀ order oracle tailOf agrees hpub seam
+  have cert := rv64iZicclsm_cert adm (pZ) viewF bitsOfF view hL mirror bitsOf H G plan K ν base
+    tile pushW r₀ order oracle tailOf agrees hpub seam
   refine ⟨SoundAt.sound fun x d => (cert.soundAt x d).weaken (fun pre => ?_)
     (fun _ _ _ => trivial), cert.bound⟩
   obtain ⟨front₀, halts⟩ := pre
@@ -136,7 +141,8 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
   have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := viewF) (bitsOf := bitsOfF)
     (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m
-    (zicclsmPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes params free gaps
+    (zicclsmPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes
+      (ZicclsmFrontParams.protectionParams_ofAdmitted adm bitsOfF HF) free gaps
       ⟨residual, value, side, chunks, links⟩ halts) value
 
 end BinaryJoltQed.Piop.Stages
