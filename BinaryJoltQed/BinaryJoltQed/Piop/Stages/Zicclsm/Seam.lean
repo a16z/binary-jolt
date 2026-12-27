@@ -11,30 +11,28 @@ the tail tests itself (its halt), are exactly the tail's input claims at the tai
 from the front chain's output. `FrontFeedsTail` states this, and `FrontFeedsTail.cert` composes
 two certified stages along it.
 
-## The seam is not yet available for the mask-2 front chain
+## What the seam at the mask-2 front chain needs
 
 The tail's input claims contain two claims at the bit point `p = x_{0:6}` that `router.slots`
 draws: the output claim of `memory.read`, that `IoMask(k) (RamFinal⁺(k, p) + ValIo(k, p))`
 vanishes at every RAM word `k`, and the entry term of `memory.bytecode`. Rust's output check takes
 its six bit coordinates from `router.slots`
-(`crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs:43-51`). The plain RV64I
-front chain binds these claims at `x` through side families of `router.slots` (`EntryAt`,
-`OutputsAt` in `Router/Cycles/Deferred.lean`). The mask-2 front chain has as data side family only
-the combined protection table and the rank side family (`ZicclsmFrontParams.dataSide`), so none of
-its output claims mentions the final RAM or the entry PC.
+(`crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs:43-51`). The front chain
+carries both at `x` (`ZicclsmFrontParams.IoSideAt`): its data side family holds the table of
+`EntryPc` and the output tables with the port writes (`ZicclsmFrontParams.ioSide`), as the plain
+RV64I front holds `EntryAt` and `OutputsAt`.
 
-So the iff fails at the mask-2 front chain for every tail input map. The smallest counterexample
-has no declared family. Take committed data whose final RAM disagrees with the public outputs at
-one I/O word `k` and is honest otherwise. Take the front chain's output whose sent values are the
-true values at the drawn points. Every output claim of the front chain holds there. The output
-residual at `k` is a nonzero multilinear polynomial in `p`, so it is nonzero at all but a fraction
-`6 / |F|` of bit points, and the tail's input claim `outputs` fails at the image of every such
-output. Adding `OutputsAgree` as a claim about the data does not help: the backward direction
-would then have to derive the claim on the whole cube from its value at one point.
+The iff still needs three things that the certificate's parameters do not yet fix.
 
-The true form adds the two tables to the data side family of the front, as the plain RV64I front
-does. That family is a field of the front chain (`FrontChain.lean`), which this file does not
-change.
+* **One bit table.** The front reads the committed data through one bit table and the tail
+  through another. With unrelated tables the iff fails: take honest front data and a tail table
+  whose final RAM differs at one I/O word.
+* **One set of port tables.** The front's output table adds the port writes of the front's port
+  tables, the tail's output claim those of the tables read off the port sums
+  (`zicclsmSumHooks`). With a port write in one and not the other the two output claims differ.
+* **The tail input.** The tail input carries the added column claims, the store increment claim,
+  the code claim and the router data of the port members, which must be built from the output of
+  `router.cycles` and the value bind's claims.
 
 ## Main definitions
 
