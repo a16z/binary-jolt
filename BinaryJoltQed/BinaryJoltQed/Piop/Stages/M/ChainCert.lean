@@ -24,12 +24,18 @@ trace for completeness (`Rv64imContext.HonestTrace`) and the tail beside the tra
 `M.ReservedTraceFacts`, which no stage tests.
 
 **The seam into the tail is a premise.** The middle leaves the claims that the bridge and the
-M checks do not reduce: the front's output claims, among them the advice claims that
-`reduce.cycles` tests as tensor claims, the output claims of every hosted group, the claims of
-the prologue, the output claims of `router.cycles` and the folded claims of the M checks. The
-tail's input claims must give them back (`Rv64imContext.TailChecksMiddle`), and the middle's
-output claims must give the tail's (`Rv64imContext.MiddleReadiesTail`). Neither is proved here:
-both depend on the map `toTail` from the middle's output to the tail's input.
+M checks do not reduce: the front's advice claims, which `reduce.cycles` tests as tensor claims,
+and the earlier stages' carried claims (`Rv64imContext.frontTailClaims`), the output claims of
+every hosted group, the zero claims of the sign extensions, the output claims of `router.cycles`
+and the folded claims of the M checks. The tail's input claims must give them back
+(`Rv64imContext.TailChecksMiddle`), and the middle's output claims must give the tail's
+(`Rv64imContext.MiddleReadiesTail`). Neither is proved here: both depend on the map `toTail` from
+the middle's output to the tail's input. Rust does not pass the hosted groups' output claims and
+the sign-extension claims to the tail: it appends them to the front's native endpoints and
+registers them in the M coverage
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:324-331`), while here
+registration reads only the front's endpoint values, so they stay among the middle's output
+claims.
 
 ## Main definitions
 
@@ -92,10 +98,11 @@ def MiddleReadiesTail : Prop :=
 
 /-- **The tail's input claims give back the middle's output claims** at `toTail`, beside the
 trace facts: every claim that the middle leaves is one that the tail tests. This is unproved
-here; soundness uses it. The middle leaves the front's output claims, among them the advice
-claims that `reduce.cycles` tests as tensor claims
-(`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`), the hosted groups' output claims,
-the prologue's claims, the output claims of `router.cycles` and the M checks' folded claims. -/
+here; soundness uses it. The middle leaves the front's advice claims, which `reduce.cycles`
+tests as tensor claims (`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`), and the
+earlier stages' carried claims (`frontTailClaims`), the hosted groups' output claims, the zero
+claims of the sign extensions, the output claims of `router.cycles` and the M checks' folded
+claims. -/
 def TailChecksMiddle : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
       (M.pointerFamily view certificate tview sheets size) weights view.trace aux (toTail w) e →
@@ -116,15 +123,16 @@ def rv64imReservedOStage :=
 /-- **The reserved RV64IM verifier is certified**, at the hosted steps of RV64IM. Its premises
 are those of the pieces: the context's prime source is the one the planner chooses (`planned`,
 of the front; the planner's fixed prime is above the residual bound, so there is no premise on
-the prime), the front's endpoint values are true on its true output (`endpoints`, of the bridge),
+the prime), the front's endpoint values are its native claims (`agree`, of the bridge),
 the `Advice(r₃)` cell is the advice selector (`adviceTrue`, of the M checks), and the tail's
 `rows` and `cells`; and the seam into the tail, which is not proved (`ready` for completeness,
 `checks` for soundness). The seam from the front into the hosted stage is proved: for soundness
-the hosted stage carries the front's output claims, and for completeness the front's output and
+the hosted stage's input claims give back the front's output claims beside the claims it carries
+to the tail (`front_post_of_hostedOuter_pre`), and for completeness the front's output and
 the honest trace give the hosted stage's input claims (`hostedOuter_pre_of_front`). -/
 theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
     {hCount : Integer.PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount)
-    (endpoints : ctx.FrontEndpointsTrue view endpointsOf)
+    (agree : ctx.FrontEndpointsAgree view endpointsOf)
     (adviceTrue : M.AdviceCellTrue view advice) (rows : ReadRowsAgree view.bytecode)
     (cells : PointerCellsAgree view tview)
     (ready : ctx.MiddleReadiesTail view certificate routes endpointsOf advice tview shape
@@ -137,9 +145,10 @@ theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
       (ctx.HonestTrace view certificate routes)).seq
       (ctx.reservedMiddle_cert view certificate routes ctx.hostedSteps endpointsOf advice
         adviceTrue).toOStage
-      (fun y e post => ctx.hostedOuter_pre_of_front view certificate routes endpointsOf endpoints
+      (fun y e post => ctx.hostedOuter_pre_of_front view certificate routes endpointsOf agree
         post.1 (post.2 e rfl))
-      fun y e pre => ((hostedOuterStage_pre _ _ _ ctx.hostedSteps _ y e).mp pre).2.2.2.1).seq
+      fun y e pre => ctx.front_post_of_hostedOuter_pre view certificate routes endpointsOf agree
+        pre).seq
     ((M.rv64imTailOStage_cert_pointerFamily (weights := weights) (oracle := oracle) (aux := aux)
       (agrees := cells.tableAgrees) (rows := rows) (cells := cells) (size := size)).beside _)
     (fun w e post => ⟨ready w e post,

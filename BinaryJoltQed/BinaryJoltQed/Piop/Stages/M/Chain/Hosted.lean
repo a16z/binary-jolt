@@ -24,9 +24,11 @@ of an honest trace, which the stages test for soundness but which completeness m
 enter the chain as completeness claims about the trace data (`Rv64imContext.HonestTrace`,
 carried by `OStage.besideHonest`), and do not change the soundness claims.
 
-The bridge also reads the front's endpoint values. That they are true on the front's true output
-is a fact of the map from the front's normalized claims to the registration's endpoints
-(`Rv64imContext.FrontEndpointsTrue`).
+The bridge also reads the front's endpoint values. That they are the front's native claims is a
+fact of the map from the front's normalized claims to the registration's endpoints
+(`Rv64imContext.FrontEndpointsAgree`). With it, the hosted stage's input claims give back every
+output claim of the front except the advice claims and the earlier stages' carried claims, which
+the hosted stage carries to the tail (`Rv64imContext.frontTailClaims`).
 
 ## Main definitions
 
@@ -35,7 +37,7 @@ is a fact of the map from the front's normalized claims to the registration's en
 * `Rv64imContext.ClassRecordsHonest`: the M records pass the comparisons and are sign-extended.
 * `Rv64imContext.HostedTraceFacts`, `Rv64imContext.HonestTrace`: the facts of an honest trace
   that the hosted stage and the M checks need.
-* `Rv64imContext.FrontEndpointsTrue`: the front's endpoint values are true on its true output.
+* `Rv64imContext.FrontEndpointsAgree`: the front's endpoint values are its native claims.
 
 ## Main statements
 
@@ -43,6 +45,8 @@ is a fact of the map from the front's normalized claims to the registration's en
 * `Rv64imContext.outerStep_before`: the front's output claims and the class facts give the claim
   before every hosted step.
 * `Rv64imContext.hostedOuter_pre_of_front`: they give the hosted stage's input claims.
+* `Rv64imContext.front_post_of_hostedOuter_pre`: the hosted stage's input claims give back the
+  front's output claims.
 -/
 
 noncomputable section
@@ -189,20 +193,21 @@ def HonestTrace (d : ctx.Bundle.Data) : Prop :=
 
 variable (endpointsOf : ctx.FrontOut → Fin view.registration.endpointCount → F128)
 
-/-- **The front's endpoint values are true on its true output**: the endpoint values
-`endpointsOf y` that registration reads are true whenever the front's output claims hold. This is
-unproved here. Rust registers the front's normalized native leaves as the endpoints of the M
-coverage (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:333-338`), and the
-front's output claims are those leaves' claims on the record bits. -/
-def FrontEndpointsTrue : Prop :=
-  ∀ y e, ctx.bitzFrontOStage.Post y e →
-    (M.RegisterView.ofBridge view).EndpointsHold (endpointsOf y) e
+/-- **The front's endpoint values are its native claims**: the endpoint values `endpointsOf y`
+that registration reads are true exactly when the front's native claims on the record bits hold.
+This is unproved here; it is a fact of the map `endpointsOf`. Rust registers the front's
+normalized native leaves as the endpoints of the M coverage
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:335-342`). -/
+def FrontEndpointsAgree : Prop :=
+  ∀ y e,
+    (∀ claim ∈ (ctx.front.claims y.2).normalized.native, claim.Holds (ctx.front.bits e.1)) ↔
+      (M.RegisterView.ofBridge view).EndpointsHold (endpointsOf y) e
 
 /-- **The front's true output and an honest trace give the hosted stage's input claims**: the
 claim before every hosted step, the vanishing lane residual, the bridge's carried claims and the
 front's carried claims. Without the honest trace the front's output claims do not give them: the
 lane residual reads trace rows that the front does not read. -/
-theorem hostedOuter_pre_of_front (endpoints : ctx.FrontEndpointsTrue view endpointsOf)
+theorem hostedOuter_pre_of_front (agree : ctx.FrontEndpointsAgree view endpointsOf)
     {y : ctx.FrontOut} {e : ctx.front.extended.Data} (post : ctx.bitzFrontOStage.Post y e)
     (facts : ctx.HostedTraceFacts view certificate routes e) :
     (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes) ctx.hostedSteps
@@ -210,7 +215,34 @@ theorem hostedOuter_pre_of_front (endpoints : ctx.FrontEndpointsTrue view endpoi
       (prologueStart ctx.hostedSteps y) e :=
   (hostedOuterStage_pre _ _ _ ctx.hostedSteps _ y e).mpr
     ⟨hostedStep_before post facts.classes, facts.residual,
-      ⟨endpoints y e post, facts.membership, facts.oneHot⟩, post, facts.reserved⟩
+      ⟨(agree y e).mp post.2.2.1, facts.membership, facts.oneHot⟩,
+      ⟨post.1, post.2.2.2.1⟩, facts.reserved⟩
+
+/-- **The hosted stage's input claims give back the front's output claims**: the decoder pieces
+of every class block before its decoder draw give the front's decoder claims
+(`decoderHandoff_rv64im`), the endpoint values that registration reads give its native claims,
+the auxiliary claims before the auxiliary draw are its auxiliary claims, and the carried claims
+are the rest (`frontTailClaims`). -/
+theorem front_post_of_hostedOuter_pre (agree : ctx.FrontEndpointsAgree view endpointsOf)
+    {y : ctx.FrontOut} {e : ctx.front.extended.Data}
+    (pre : (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes)
+        ctx.hostedSteps
+        (M.hostedBridgeRest view endpointsOf (ctx.frontCarry view certificate))).Pre
+      (prologueStart ctx.hostedSteps y) e) :
+    ctx.bitzFrontOStage.Post y e := by
+  obtain ⟨before, -, ⟨endpoints, -, -⟩, ⟨carried, advice⟩, -⟩ :=
+    (hostedOuterStage_pre _ _ _ ctx.hostedSteps _ y e).mp pre
+  have step : ∀ s ∈ ctx.outerSteps ctx.decoderInput, s.Before y e := fun s hs => by
+    obtain ⟨i, rfl⟩ := List.get_of_mem hs
+    exact before i
+  refine ⟨carried, (ctx.decoderHandoff_rv64im y.2 e).mpr fun b =>
+      step (decoderStep (ctx.decoderClassBlock b) fun x => ctx.decoderInput b.1 x.2) ?_,
+    (agree y e).mpr endpoints, advice,
+    step _ (List.mem_append_right _ (List.mem_singleton_self _))⟩
+  refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨b.1, b.2.1, ?_⟩)
+  unfold blockSteps blockDecoderSteps
+  simp only [b.2.2, ↓reduceDIte]
+  exact List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _))
 
 end Rv64imContext
 
