@@ -187,7 +187,13 @@ theorem degreeOf_dataSide_le (d : O.Data) (i) (j : Fin 17) : (p.dataSide d i).de
 the trace gathers that `router.slots` leaves. Rust builds the gather member from the pending
 claim of the prefix and its weights
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:638-650`). This is a property of the choice
-of `D`, unproved here: no definition of `D` from the value bind's tables exists yet. -/
+of `D`, unproved here. Rust pairs each source's pushed weight with `α` times the source at
+`r_bit` (`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:152-177`), and the pushed weight
+`ω_P` is built from the value point that the value bind draws
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::draw`, lines 153-175).
+`StraddleCycleTables.gatherWeight` reads only the committed data, not the slots output, so no
+`D` of the current type carries Rust's weight: `D` can be built from the value bind's cells only
+once the gather weight reads the native input, as the link weight does. -/
 def GatherTablesRead (G : ZicclsmSlotGathers O (ZicclsmFrontOut adm)) : Prop :=
   ∀ (y : ZicclsmSlotsOut adm) d, ∑ s, ∑ j, cycleTable adm.layout.logT (p.D.gatherWeight s d) j *
       cycleTable adm.layout.logT (p.D.gatherWord s y d) j =

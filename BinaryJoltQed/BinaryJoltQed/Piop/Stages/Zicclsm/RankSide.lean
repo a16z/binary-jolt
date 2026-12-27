@@ -9,7 +9,7 @@ the cycle $\sigma_P(g)$ that it names: the same kind code, and the same lifted R
 bit point $r_{\mathrm{bit}} = x_{0:6}$ that `router.slots` draws (`StraddleCycleTables.RanksAgree`).
 Rust reads the lifted address at $r_{\mathrm{bit}}$ as a combination of committed address columns
 with the word-lift weights of $r_{\mathrm{bit}}$
-(`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:174-197`, `column_claims`),
+(`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:175-196`, `column_claims`),
 so the address is the multilinear extension of a word-bit table read at the bit point
 (`ZicclsmAddressBits`).
 
@@ -62,7 +62,7 @@ private theorem mleAt_sub_tables {n : ℕ} (x : Fin n → F128) (f g : Fin (2 ^ 
 /-- **The address tables of `router.cycles` are word-bit tables read at the bit point**: the
 lifted address $A(j)$ of cycle $j$ and the record address $a_g$ of rank $g$ are the multilinear
 extensions of word-bit tables, read at the bit point of the slots output
-(`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:174-197`). -/
+(`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:175-196`). -/
 structure ZicclsmAddressBits (D : StraddleCycleTables O (SlotsPrefixOutput t Γ F128) occ t) where
   /-- The address bits of cycle `j`. -/
   cycle : O.Data → ℕ → Fin (2 ^ 6) → F128
