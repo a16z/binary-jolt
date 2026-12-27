@@ -2491,6 +2491,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/PortInput.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/PortInput.lean) | The port sums at the port input | hand-written |
 | [`Piop/Stages/Zicclsm/PortInputCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/PortInputCert.lean) | The `RV64I_Zicclsm` tail certificate from the port tables on the cube | hand-written |
 | [`Piop/Stages/Zicclsm/PortRoute.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/PortRoute.lean) | The port values of the `RV64I_Zicclsm` tail | hand-written |
+| [`Piop/Stages/Zicclsm/RankSide.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RankSide.lean) | The agreement of ranks with cycles as a side family of `router.slots` | hand-written |
 | [`Piop/Stages/Zicclsm/RouteAlgebra.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouteAlgebra.lean) | The route algebra of `router.slots` for any slot geometry and routes | hand-written |
 | [`Piop/Stages/Zicclsm/RouterSlots.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlots.lean) | `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/RouterSlotsCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlotsCert.lean) | The certificate of `router.slots` for `RV64I_Zicclsm` | hand-written |
