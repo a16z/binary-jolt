@@ -117,8 +117,8 @@ end PublicRows
 /-! ## The admitted instance -/
 
 /-- **The admitted Zicclsm instance**: the statement and header, the layout, the public rows,
-the protected words, the straddle occupancy, the public shape of each declared record table and
-the placement of its rectangles.
+the protected words, the straddle occupancy, the public shape of each declared record table, the
+placement of its rectangles, and the admission checks of the image region and the final PC.
 
 The layout has one trace sheet: Rust skips every layout with more
 (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:748-750`), and its widths come
@@ -173,6 +173,16 @@ structure ZicclsmAdmitted where
   /-- The public rows are those of the statement, with the header's final PC. -/
   pub_eq : pub = statementPublicRows statement io header.finalPc layout.logKRam
     layout.logKBytecode
+  /-- `ImageOutsideRam` passed: the image region ends by $2^{\mathrm{log\_K\_ram}}$ words.
+  `crates/binary-jolt-verifier/src/statement.rs::Statement::check_memory` (lines 113-115) -/
+  imageInRam : statement.program.imageStart + 2 ^ statement.program.logImageWords ≤
+    2 ^ header.logKRam.toNat
+  /-- `check_final_pc` passed on the header's final PC: it is 4-aligned, at or above `pc_base`,
+  and its row lies below $2^{\mathrm{log\_K\_bytecode}}$. Admission runs it for every
+  configuration (`crates/binary-jolt-verifier/src/statement.rs:732-745`, in `check_finish`;
+  `crates/binary-jolt-verifier/src/statement.rs::check_final_pc`, lines 553-585). -/
+  finalChecked : Verifier.FinalPcChecked statement.program.pcBase statement.program.logKBytecode
+    header.finalPc
 
 namespace ZicclsmAdmitted
 
