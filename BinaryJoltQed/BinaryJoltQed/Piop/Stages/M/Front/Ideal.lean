@@ -90,7 +90,7 @@ theorem withInterval_spec {i : SamplingInterval} {work : SamplerWork}
     show logicalArgumentProtocolSpec ctx.front.levels ctx.front.sources =
       logicalArgumentProtocolSpec ctx.front.levels ctx.front.sources
     rfl
-  simp only [integerFront, OStage.seq, exponentSpec]
+  simp only [integerFront, integerFrontSpec, exponentSpec]
   rw [append_const_eq auxSpec]
   exact append_const_eq prefixSpec _
 
@@ -105,8 +105,9 @@ theorem withInterval_script {i : SamplingInterval} {work : SamplerWork}
   dsimp only at sampled
   subst sampled
   have same := (endpoints_sampled front work low.symm high.symm).2
-  simp only [integerFront, OStage.seq, primeFieldPrefix, withInterval,
-    withSource]
+  simp only [integerFront]
+  unfold integerFrontBlock
+  simp only [primeFieldPrefix, withInterval, withSource]
   rw [same]
   exact HEq.rfl
 
