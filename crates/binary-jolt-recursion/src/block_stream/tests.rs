@@ -1561,7 +1561,10 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
     );
 
     let tampered_dir = tempfile::tempdir()?;
-    let _ = fs::copy(&artifact.manifest_path, tampered_dir.path().join("manifest"))?;
+    let _ = fs::copy(
+        &artifact.manifest_path,
+        tampered_dir.path().join("manifest"),
+    )?;
     let mut bytes = fs::read(&artifact.object_path)?;
     if let Some(first) = bytes.first_mut() {
         *first ^= 0x01;
