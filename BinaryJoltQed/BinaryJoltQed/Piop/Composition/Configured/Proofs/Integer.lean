@@ -305,7 +305,7 @@ open MachineProof (Selected selectedRows adviceCode adviceRecord)
 open Run.Sound (regAt regAt_zero regAt_succ regVal_eq_regAt pcAt nextPc_eq
   post_read ofNat_reg_eq_zero ofNat_reg_inj setWidth_ofNat_reg wordOf_zero
   wordOf_add wordOf_mul wordOf_eq_of_bits bitHom_injective)
-open private integerEntries loadsAdmitted discard from
+open private integerEntries loadsAdmitted from
   BinaryJoltQed.Piop.Composition.Proofs.Machine.Entries
 open private integerBound from BinaryJoltQed.Piop.Composition.Proofs.Machine.Replay
 open private classRepresentative from BinaryJoltQed.Spec.Proofs.RunHeader
@@ -439,7 +439,8 @@ private theorem discardAligned {cfg : Configuration} (lines : cfg.BaseLines)
     have unchanged : extended.ZicclsmLines := by
       unfold extended
       cases cfg.m <;> exact ⟨rfl, rfl⟩
-    refine discard unchanged (i := i) (pc := pc) (low := low) lower pos ?_ dest notStore
+    refine rdWriteValue_eq_zero_of_lowered unchanged (i := i) (pc := pc) (low := low) lower pos ?_
+      dest notStore
     rw [Rv64i.Configured.lane_words_of_no_access unchanged.2 width]
     exact lane
   | true =>
@@ -498,7 +499,9 @@ private theorem zeroRegister (ordinary : cfg.ap = false) (hot : Machine.Run.Hot 
         have value : (Constraints.Run.laneBase rs B w pub j).rdWriteValue = 0 := by
           have zero := ((Run.regOf_eq stored.rd_lt 0).mp dest).symm
           cases hz : cfg.zicclsm with
-          | true => exact discard ⟨hz, ordinary⟩ lower (laneParts_pos_lt B w j) lane zero store
+          | true =>
+            exact rdWriteValue_eq_zero_of_lowered ⟨hz, ordinary⟩ lower (laneParts_pos_lt B w j)
+              lane zero store
           | false => exact discardAligned ⟨hz, ordinary⟩ lower (laneParts_pos_lt B w j) lane zero store
         have bits := congrArg (fun x : Word => x.getLsbD b) value
         change (wordOf (fun t => Tables.rdPre w (boolTable B) pub t j +

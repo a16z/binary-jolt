@@ -152,10 +152,6 @@ theorem residualsIff {T : ℕ} {cfg : Configuration} {w : Layout.ChunkWidths}
     cases embedded_unique embed other
     exact (laneResidual_eq_residual _ _ j (fun c hc => columns c hc j) i).trans (holds j i)
 
-
-/-- On a non-store row the decoded destination equation enforces a discarded write. -/
-private alias discard := Constraints.Run.rdWriteValue_eq_zero_of_lowered
-
 section Registers
 
 variable {T : ℕ} {w : Layout.ChunkWidths} {pub : PublicRows (logKRam w) (logKBytecode w)}
