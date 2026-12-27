@@ -10,7 +10,9 @@ use binary_jolt_arith::{Addon, Configuration, CycleFacts, Layout as TraceGeometr
 use binary_jolt_kernels::router::cycle::RouterRoundPlan;
 #[cfg(feature = "cuda")]
 use binary_jolt_kernels::router::cycle::{RouterCycleMember, RoutersCycleCore};
-use binary_jolt_kernels::router::lift::{lift_plan, source_lift_deferred, LiftPlan};
+#[cfg(feature = "cuda")]
+use binary_jolt_kernels::router::lift::source_lift_deferred;
+use binary_jolt_kernels::router::lift::{lift_plan, LiftPlan};
 use binary_jolt_kernels::router::shape::{synthetic_router_shapes, RouterShape};
 #[cfg(feature = "cuda")]
 use binary_jolt_kernels::source::layout::TraceLayout;
@@ -311,8 +313,6 @@ impl<S: CycleSource> Fixture<S> {
             }
             dense
         };
-        #[cfg(not(feature = "cuda"))]
-        let _ = &source_lift_deferred;
         Self {
             log_t,
             trace,

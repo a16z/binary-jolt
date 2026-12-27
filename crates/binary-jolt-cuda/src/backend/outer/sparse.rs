@@ -29,7 +29,7 @@ use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::SumcheckError;
 use program::{pack, raw_record, Program};
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 use std::error::Error;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
