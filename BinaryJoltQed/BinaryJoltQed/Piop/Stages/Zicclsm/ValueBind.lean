@@ -1,0 +1,223 @@
+import BinaryJoltQed.Piop.Stages.Beside
+import BinaryJoltQed.Piop.Stages.SheetFold
+import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
+
+/-!
+# The straddle value bind
+
+Between `spartan.outer` and `router.slots` the verifier binds the value of every misaligned
+access. Each declared straddle family $P$ (loads, slot $0$, then stores, slot $1$) has a value
+identity over a cube of $n_P = m_P + 6 + \mathrm{slot}$ coordinates, the $m_P$ record bits and
+the $6 + \mathrm{slot}$ bit-position bits: field tables $T_0, \dots, T_{2 + \mathrm{slot}}$
+(trace, low word, high word and, for a store, the committed increment) with
+$\sum_i T_i(g) = 0$ at every point $g$ of the cube. In characteristic two this says that each bit
+of the access agrees with the bit of the two RAM words it straddles.
+
+For each declared family in key order the verifier
+
+1. draws a point $z_P$ of $n_P$ coordinates (`PhaseSite::StraddleValue`);
+2. reads the $3 + \mathrm{slot}$ fields $v_i$, claimed to be $\tilde T_i(z_P)$, and checks
+   $\sum_i v_i = 0$;
+3. draws three coefficients $(\lambda_P, \mathrm{lo}_P, \mathrm{hi}_P)$
+   (`PhaseSite::StraddleGather`) and adds $\lambda_P v_0 + \mathrm{lo}_P v_1 + \mathrm{hi}_P v_2$
+   to the gather sum $G$.
+
+The output claims are that $G$ is the true gather sum and, for a store, that the increment field
+$v_3$ is $\tilde T_3(z_S)$. `router.slots` scales every gather by one coefficient $\alpha$, so it
+reads only $G$; the store's increment goes on to `reduce.cycles` as a tensor claim.
+
+Rust: `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:241-261` runs the families;
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-175` (`ValuePoint::draw`) draws
+$z_P$ as `records[m] ++ theta`, and `straddle.rs:177-254` (`ValuePoint::register`) checks the sum
+(lines 187-195), absorbs the fields (line 196), keeps the store increment as `delta_claim`
+(lines 199-208), draws $(\lambda, \mathrm{lo}, \mathrm{hi})$ (lines 221-224), adds $\lambda v_0$ to
+the trace gather (`MixedClaim::register_with`, `bitz/bridge/verify.rs:63`) and
+$\mathrm{lo}\, v_1 + \mathrm{hi}\, v_2$ to the RAM gather (lines 234-240). `router.slots` adds
+$\alpha G_j$ for every gather $G_j$
+(`crates/binary-jolt-verifier/src/stages/engine/prefix.rs:99-109`).
+
+## Main definitions
+
+* `GatherAcc`: claims that carry a claimed and a true gather sum beside other claims.
+* `ValueHolds`: the value identity of a family's field tables on the cube.
+* `pointStage`, `fieldsStage`, `gatherStage`, `familyStage`: the three steps of one family.
+* `gatherAcc`: the gather sum after one family.
+* `straddleValueBindStage`: the stage for a straddle occupancy, and `valueBindAcc` its output
+  claims.
+* `ZicclsmOccupancy.valGather`: the error numerator $\sum_P (m_P + 7 + \mathrm{slot})$.
+
+## Implementation notes
+
+The error of step 1 is $n_P / |F|$: a false identity is a nonzero table on the cube, whose
+multilinear reading vanishes at a uniform point with at most that probability. Rust charges
+`GroupKind::Point { len }` the loss `len` (`crates/binary-jolt-verifier/src/grinding/phase.rs:73`)
+with `len = m + 6 + slot`
+(`crates/binary-jolt-verifier/src/admission/descriptor/soundness.rs:101-106`). The error of
+step 3 is $1 / |F|$: the gather sum is affine in the three coefficients.
+
+The last family's gather phase in Rust also accounts for the lane pair and the two slot
+multipliers of `router.slots`: `PhaseSite::StraddleGather` of the closing family holds the groups
+`Linear { len: 3 + 2 }` and `Linear { len: 2 }`
+(`crates/binary-jolt-verifier/src/grinding/phase.rs:130-148`), and `gather_lambdas` consumes both
+groups but squeezes only $(\lambda, \mathrm{lo}, \mathrm{hi})$; the slot reader squeezes the lane
+pair and the two multipliers right after it
+(`crates/binary-jolt-verifier/src/grinding/vector.rs:249-264`). Here those draws belong to
+`router.slots`, which must therefore draw the lane pair and the two slot multipliers after this
+stage, after the gather coefficients of the last family.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages.Zicclsm
+
+open Interactive Interaction
+open BinaryJoltQed.Protocol.EvalContext (mleAt)
+open BinaryJoltQed.Verifier.Transcript (F128)
+open scoped BigOperators ENNReal Interactive.Choreo.ProtocolNotation
+
+variable {O : OracleBundle} {X : Type} {n e : ℕ}
+
+/-- **Claims with a gather sum**: claims `x` that carry a claimed gather sum `claimed x`, whose
+true value at the committed data `d` is `actual x d`, beside other claims `rest x d`. -/
+structure GatherAcc (O : OracleBundle) (X : Type) where
+  /-- The gather sum the verifier holds. -/
+  claimed : X → F128
+  /-- The true gather sum at the points and coefficients drawn so far. -/
+  actual : X → O.Data → F128
+  /-- The other claims. -/
+  rest : X → O.Data → Prop
+
+/-- The claims hold: the gather sum is true and so are the other claims. -/
+def GatherAcc.Holds (A : GatherAcc O X) (x : X) (d : O.Data) : Prop :=
+  A.claimed x = A.actual x d ∧ A.rest x d
+
+/-- The claims `Pre` with an empty gather sum. -/
+def GatherAcc.start (Pre : X → O.Data → Prop) : GatherAcc O X :=
+  ⟨fun _ => 0, fun _ _ => 0, Pre⟩
+
+/-- **The value identity** of a straddle family: its field tables `T d i` sum to zero at every
+point of the cube. -/
+def ValueHolds (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128) (d : O.Data) : Prop :=
+  ∀ g, ∑ i, T d i g = 0
+
+/-- The claims after the point draw: the claims before it and the point $z_P$. -/
+abbrev PointDrawn (X : Type) (n : ℕ) := WithValue X (Fin n → F128)
+
+/-- The claims after the fields are sent: the point and the $3 + e$ fields. -/
+abbrev FieldsSent (X : Type) (n e : ℕ) := WithValue (PointDrawn X n) (Fin (3 + e) → F128)
+
+/-- The claims after the gather draw: the fields and $(\lambda, \mathrm{lo}, \mathrm{hi})$. -/
+abbrev Gathered (X : Type) (n e : ℕ) := WithValue (FieldsSent X n e) (Fin 3 → F128)
+
+variable (A : GatherAcc O X) (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128)
+
+/-- **The point draw** of a family: the verifier draws $z_P$. From true claims and a true value
+identity, the fields' true readings at $z_P$ sum to zero; the draw charges $n / |F|$.
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-175` -/
+def pointStage : Stage O X (PointDrawn X n) :=
+  drawStage (Fin n → F128) (fun x d => A.Holds x d ∧ ValueHolds T d)
+    (fun y d => A.Holds y.claims d ∧ ∑ i, mleAt y.value (T d i) = 0)
+    ((n : ℝ≥0∞) / Fintype.card F128)
+
+/-- The claims after the fields are sent: the claims before the family hold and every field is
+the true reading of its table at the point. -/
+def FieldsTrue (y : FieldsSent X n e) (d : O.Data) : Prop :=
+  A.Holds y.claims.claims d ∧ ∀ i, y.value i = mleAt y.claims.value (T d i)
+
+/-- **The fields** of a family: the prover sends the $3 + e$ fields, the honest ones being the
+tables' readings at the point, and the verifier checks that they sum to zero.
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-196` -/
+def fieldsStage : Stage O (PointDrawn X n) (FieldsSent X n e) where
+  spec := OracleProtocolSpec.message (Fin (3 + e) → F128) fun _ => OracleProtocolSpec.done
+  script :=
+    protocol
+      input x, oracles o
+      prover sends v : Fin (3 + e) → F128 := fun i => mleAt x.value (T o i)
+      verifier checks "straddle value" : ∑ i, v i = 0
+      output ⟨x, v⟩, oracles o
+  Pre y d := A.Holds y.claims d ∧ ∑ i, mleAt y.value (T d i) = 0
+  Post := FieldsTrue A T
+  err _ := 0
+  errBound := 0
+
+/-- **The gather sum after a family**: the verifier adds
+$\lambda v_0 + \mathrm{lo}\, v_1 + \mathrm{hi}\, v_2$ to the gather sum, and the true sum adds the
+same combination of the true readings. The other claims gain that each field past the third (the
+store's increment) is the true reading. -/
+def gatherAcc : GatherAcc O (Gathered X n e) where
+  claimed y := A.claimed y.claims.claims.claims +
+    ∑ i : Fin 3, y.value i * y.claims.value (Fin.castAdd e i)
+  actual y d := A.actual y.claims.claims.claims d +
+    ∑ i : Fin 3, y.value i * mleAt y.claims.claims.value (T d (Fin.castAdd e i))
+  rest y d := A.rest y.claims.claims.claims d ∧
+    ∀ j : Fin e, y.claims.value (Fin.natAdd 3 j) =
+      mleAt y.claims.claims.value (T d (Fin.natAdd 3 j))
+
+/-- **The gather draw** of a family: the verifier draws $(\lambda, \mathrm{lo}, \mathrm{hi})$ and
+the fields fold into the gather sum; the draw charges $1 / |F|$.
+`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:221-240` -/
+def gatherStage : Stage O (FieldsSent X n e) (Gathered X n e) :=
+  drawStage (Fin 3 → F128) (FieldsTrue A T) (gatherAcc A T).Holds
+    (Fintype.card F128 : ℝ≥0∞)⁻¹
+
+/-- **One straddle family**: the point draw, the fields and the gather draw. -/
+def familyStage : Stage O X (Gathered X n e) :=
+  (pointStage A T).seq ((fieldsStage A T).seq (gatherStage A T) id) id
+
+/-- The claims after the value bind of the families `load` and `store`. -/
+def ValueBindOut (X : Type) : Option ℕ → Option ℕ → Type
+  | none, none => X
+  | some mL, none => Gathered X (mL + 6) 0
+  | none, some mS => Gathered X (mS + 7) 1
+  | some mL, some mS => Gathered (Gathered X (mL + 6) 0) (mS + 7) 1
+
+variable (TL : (m : ℕ) → O.Data → Fin (3 + 0) → Fin (2 ^ (m + 6)) → F128)
+  (TS : (m : ℕ) → O.Data → Fin (3 + 1) → Fin (2 ^ (m + 7)) → F128)
+
+/-- **The claims after the value bind**: the gather sum after each declared family, loads first.
+With no family they are the input claims. -/
+def valueBindAcc : (load store : Option ℕ) → GatherAcc O (ValueBindOut X load store)
+  | none, none => A
+  | some mL, none => gatherAcc A (TL mL)
+  | none, some mS => gatherAcc A (TS mS)
+  | some mL, some mS => gatherAcc (gatherAcc A (TL mL)) (TS mS)
+
+/-- The value bind of the families `load` and `store`; `straddleValueBindStage` reads them off
+the occupancy. With both families the store's value identity passes beside the load family. -/
+def valueBindStageAt : (load store : Option ℕ) → Stage O X (ValueBindOut X load store)
+  | none, none => passStage A.Holds
+  | some mL, none => familyStage A (TL mL)
+  | none, some mS => familyStage A (TS mS)
+  | some mL, some mS =>
+    ((familyStage A (TL mL)).beside (ValueHolds (TS mS))).seq
+      (familyStage (gatherAcc A (TL mL)) (TS mS)) id
+
+/-- **The straddle value bind**, stage 1.5, for the occupancy `occ`. The load tables `TL m` and
+the store tables `TS m` are the field tables of a family of record dimension `m`; the stage reads
+those of the declared families. Its input claims are `A.Holds` and the value identity of each
+declared family, and its output claims are `(valueBindAcc A TL TS occ.load occ.store).Holds`.
+With no declared family it is the empty stage.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:241-261` -/
+def straddleValueBindStage (occ : ZicclsmOccupancy) :
+    Stage O X (ValueBindOut X occ.load occ.store) :=
+  valueBindStageAt A TL TS occ.load occ.store
+
+/-- The value identity of every declared family. -/
+def StraddleValuesHold (occ : ZicclsmOccupancy) (d : O.Data) : Prop :=
+  (∀ m, occ.load = some m → ValueHolds (TL m) d) ∧
+    ∀ m, occ.store = some m → ValueHolds (TS m) d
+
+end BinaryJoltQed.Piop.Stages.Zicclsm
+
+namespace BinaryJoltQed.Piop.Stages.ZicclsmOccupancy
+
+/-- **The error numerator of the value bind**: $m_L + 7$ for a declared load family and
+$m_S + 8$ for a declared store family, the point draw's $m_P + 6 + \mathrm{slot}$ and one for the
+gather draw. Rust prices the point at its length
+(`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:203-210`) and the gather phase at one
+per relation (`bitz.rs:212-218`); the closing gather's second group belongs to `router.slots`
+here. -/
+def valGather (occ : ZicclsmOccupancy) : ℕ :=
+  (occ.load.map (· + 7)).getD 0 + (occ.store.map (· + 8)).getD 0
+
+end BinaryJoltQed.Piop.Stages.ZicclsmOccupancy
