@@ -23,8 +23,6 @@ claim survives the uniform coefficients with probability at most $1/q$.
 * `registerIntegerStage_keeps`: M registration passes on its input.
 * `eval_registerInteger`: M registration checks nothing and outputs the gathers of the endpoint
   claims and the membership claims.
-* `registerIntegerCarryStage_cert`, `registerIntegerCarryStage_errBound`: the same with the
-  front's arithmetic claims beside it.
 * `RegisterView.ofBridge_pre_iff`, `RegisterView.ofBridge_gathers_iff`: on a bridge view the
   input claims and the true gathers are the languages of `Integer.Bridge.coverageProtocol`.
 * `RegisterView.gatherSumHolds_of_gathersHold`: true gathers give the stage's summed claim.
@@ -40,7 +38,7 @@ open Integer.Bridge (virtualClaim gatherWeight gatherValue BridgeView coverageIn
   coverageOutputLanguage)
 open scoped ENNReal ProbabilityTheory
 
-variable {O : OracleBundle} {A : Type} (view : RegisterView O) (data : O.Data)
+variable {O : OracleBundle} (view : RegisterView O) (data : O.Data)
   (values : Fin view.endpointCount → F128) (point : Fin view.logRecords → F128)
 
 /-- The discrepancy of the summed gather claim is the coefficients' combination of all claim
@@ -158,41 +156,6 @@ theorem eval_registerInteger (x : I) (d : O.Data) (τ : Fin view.logRecords → 
       ([], ⟨x, τ, c, gatherValue (view.withClaims (claimsOf x)).registration view.live τ c
         (claimValues (claimsOf x))⟩, d) := by
   erw [Stage.eval_seq]
-  rfl
-
-variable (Arith : A → O.Data → Prop)
-
-/-- The membership draw beside the arithmetic claims is certified with error $m/q$, as
-`membershipDrawStage_cert`; false arithmetic claims stay false. -/
-theorem membershipDrawCarryStage_cert : (membershipDrawCarryStage view Arith).Cert := by
-  refine drawStage_cert (fun x d τ pre =>
-    ⟨view.claimsHold_of_endpoints_of_membership d x.endpoints τ pre.1 pre.2.1, pre.2.2⟩)
-    fun x d bad => ?_
-  by_cases arith : Arith x.arithmetic d
-  · refine (prEvent_mono _ _ _ fun τ h =>
-      (view.claimsHold_iff_claimError_eq_zero d x.endpoints τ).mp h.1).trans
-      (view.prob_claimError_eq_zero_le d x.endpoints fun h => bad ⟨h.1, h.2, arith⟩)
-  · exact (prEvent_mono _ _ (fun _ => False) fun _ h => arith h.2).trans (by simp)
-
-/-- The gather draw beside the arithmetic claims is certified with error $1/q$, as
-`gatherCombineStage_cert`; false arithmetic claims stay false. -/
-theorem gatherCombineCarryStage_cert : (gatherCombineCarryStage view Arith).Cert := by
-  refine drawMapStage_cert (fun y d c pre =>
-    ⟨gatherSumHolds_of_claims view d y.claims.endpoints y.value pre.1 c, pre.2⟩) fun y d bad => ?_
-  by_cases arith : Arith y.claims.arithmetic d
-  · refine (prEvent_mono _ _ _ fun c h => h.1).trans
-      (gatherSumHolds_prob_le view d y.claims.endpoints y.value fun h => bad ⟨h, arith⟩)
-  · exact (prEvent_mono _ _ (fun _ => False) fun _ h => arith h.2).trans (by simp)
-
-/-- **M registration beside the arithmetic claims is certified**, with the error of
-`registerIntegerStage_cert`. -/
-theorem registerIntegerCarryStage_cert : (registerIntegerCarryStage view Arith).Cert :=
-  (membershipDrawCarryStage_cert view Arith).seq (gatherCombineCarryStage_cert view Arith)
-    fun _ _ => Iff.rfl
-
-/-- **The error of M registration beside the arithmetic claims** is $m/q + 1/q$. -/
-theorem registerIntegerCarryStage_errBound : (registerIntegerCarryStage view Arith).errBound =
-    (view.logRecords : ℝ≥0∞) / Fintype.card F128 + (Fintype.card F128 : ℝ≥0∞)⁻¹ :=
   rfl
 
 /-- On a bridge view, true endpoints and class membership are the true inputs of

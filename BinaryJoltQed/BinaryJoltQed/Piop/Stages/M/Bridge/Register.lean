@@ -20,10 +20,9 @@ verifier registers them in two draws
    (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`, `combine_gathers`).
 The arithmetic claims (`crates/binary-jolt-verifier/src/bitz/front.rs:98`, `advice_claims`)
 are computed from the front's leaves before either draw, so `registerIntegerStage` does not read
-them; `registerIntegerCarryStage` passes them through both draws unchanged. Rust reads each
+them; a caller passes them in its input, which registration outputs unchanged. Rust reads each
 endpoint's weight from the claim it registers (`endpoint.claim.omega`), so `registerIntegerStage`
-takes the endpoint claims, each with its weight, as input; `registerIntegerCarryStage` still reads
-the weights of the view.
+takes the endpoint claims, each with its weight, as input.
 
 The stages read the registration through `RegisterView`, which holds only the public shape of the
 registration and the virtual sources. It does not carry `Verifier.Admitted`, whose row encoding
@@ -44,7 +43,7 @@ reads a view from the bridge's `BridgeView`.
   claims, the claim that `router.slots` in prefix mode checks.
 * `membershipDrawStage`, `gatherCombineStage`, `registerIntegerStage`: the stages, from an input
   holding the endpoint claims to `Registered`, the input with `CoverageOutput`.
-* `registerIntegerCarryStage`: the same draws with the front's arithmetic claims beside them.
+* `RegisterInput`: endpoint values with other claims beside them.
 -/
 
 noncomputable section
@@ -76,7 +75,7 @@ structure RegisterView (O : OracleBundle) where
   /-- The virtual source tables over the record slots. -/
   virtualSource : Fin sourceCount → O.Data → Fin (2 ^ logRecords) → Fin (2 ^ wordBits) → F128
 
-variable {O : OracleBundle} {A : Type}
+variable {O : OracleBundle}
 
 /-- The registration view of the bridge's view. -/
 def RegisterView.ofBridge (view : BridgeView O) : RegisterView O :=
@@ -284,59 +283,12 @@ def registerIntegerTranscript (view : RegisterView O)
   (membershipDrawStage view claimsOf).seqTranscript (gatherCombineStage view claimsOf) ⟨τ, ⟨⟩⟩
     ⟨c, ⟨⟩⟩
 
-/-! ## Registration with the front's arithmetic claims beside it -/
-
-/-- The input of M registration with the front's arithmetic claims beside it: the endpoint values
-and the arithmetic claims. -/
+/-- The input of M registration on a bridge view with other claims beside it: the endpoint
+values and the claims passed through. -/
 structure RegisterInput (n : ℕ) (A : Type) where
   /-- The claimed endpoint values, in registration order. -/
   endpoints : Fin n → F128
-  /-- The front's arithmetic claims, passed through. -/
+  /-- The claims passed through. -/
   arithmetic : A
-
-/-- The output of M registration with the front's arithmetic claims beside it: the output of
-`registerIntegerStage`, and the arithmetic claims passed through. -/
-structure RegisterOutput (logRecords sourceCount n : ℕ) (A : Type) where
-  /-- The membership point, the coefficients and one gather value per source. -/
-  coverage : CoverageOutput logRecords sourceCount n
-  /-- The front's arithmetic claims, unchanged. -/
-  arithmetic : A
-
-/-- The membership draw of `membershipDrawStage`, with the arithmetic claims `Arith` passed
-beside it. It is a part of `registerIntegerCarryStage`. -/
-def membershipDrawCarryStage (view : RegisterView O) (Arith : A → O.Data → Prop) :
-    Stage O (RegisterInput view.endpointCount A)
-      (WithValue (RegisterInput view.endpointCount A) (Fin view.logRecords → F128)) :=
-  drawStage (Fin view.logRecords → F128)
-    (fun x d => view.EndpointsHold x.endpoints d ∧ view.MembershipHolds d ∧ Arith x.arithmetic d)
-    (fun y d => view.ClaimsHold d y.claims.endpoints y.value ∧ Arith y.claims.arithmetic d)
-    ((view.logRecords : ℝ≥0∞) / (Fintype.card F128 : ℝ≥0∞))
-
-/-- The gathers at the view's endpoint weights, with the arithmetic claims passed beside them. -/
-def gatherNext (view : RegisterView O)
-    (y : WithValue (RegisterInput view.endpointCount A) (Fin view.logRecords → F128))
-    (c : Fin (view.endpointCount + 2) → F128) :
-    RegisterOutput view.logRecords view.sourceCount view.endpointCount A :=
-  ⟨⟨y.value, c, gatherValue view.registration view.live y.value c y.claims.endpoints⟩,
-    y.claims.arithmetic⟩
-
-/-- The gather draw of `gatherCombineStage`, with the arithmetic claims `Arith` passed beside
-it. It is a part of `registerIntegerCarryStage`. -/
-def gatherCombineCarryStage (view : RegisterView O) (Arith : A → O.Data → Prop) :
-    Stage O (WithValue (RegisterInput view.endpointCount A) (Fin view.logRecords → F128))
-      (RegisterOutput view.logRecords view.sourceCount view.endpointCount A) :=
-  drawMapStage (Fin (view.endpointCount + 2) → F128) (gatherNext view)
-    (fun y d => view.ClaimsHold d y.claims.endpoints y.value ∧ Arith y.claims.arithmetic d)
-    (fun z d => view.GatherSumHolds z.coverage d ∧ Arith z.arithmetic d)
-    (Fintype.card F128 : ℝ≥0∞)⁻¹
-
-/-- **M registration with the front's arithmetic claims beside it**: the two draws of
-`registerIntegerStage` on `x.endpoints`, with the arithmetic claims `x.arithmetic`, which the
-verifier computes before the draws, passed through unchanged and true when `Arith` holds. Its
-error is that of `registerIntegerStage`, $m/q + 1/q$. -/
-def registerIntegerCarryStage (view : RegisterView O) (Arith : A → O.Data → Prop) :
-    Stage O (RegisterInput view.endpointCount A)
-      (RegisterOutput view.logRecords view.sourceCount view.endpointCount A) :=
-  (membershipDrawCarryStage view Arith).seq (gatherCombineCarryStage view Arith) id
 
 end BinaryJoltQed.Piop.Stages.M
