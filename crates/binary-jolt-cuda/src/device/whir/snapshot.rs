@@ -16,7 +16,6 @@ use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
-use self::resident::{AdvicePackArgs, C2_ADVICE_PACK_FAILURE_BIT};
 use super::levels::OpeningPlan;
 use super::stream::WorkerWhirStream;
 use super::{
@@ -257,50 +256,6 @@ impl ContinuationRows {
             .upload(self.arena.rows.offset, words)
             .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?;
         PopulatedContinuationRows(self).commit_advice_on(model, transcript)
-    }
-
-    /// Packs device-staged framed genesis advice bytes directly into this
-    /// advice slot, masking any partial final word and clearing the unused tail.
-    pub(crate) fn pack_from_advice_bytes(
-        self,
-        framed_bytes: &DeviceTable<u64>,
-        byte_length: u64,
-        failure_latch: &DeviceTable<u32>,
-    ) -> Result<PopulatedContinuationRows, FoldedWhirError> {
-        let ctx = &self.rows.ctx;
-        if !ctx.same_context(&framed_bytes.ctx)
-            || !ctx.same_context(&failure_latch.ctx)
-            || failure_latch.is_read_only()
-            || failure_latch.is_empty()
-            || byte_length == 0
-            || (framed_bytes.len() as u64)
-                .checked_mul(8)
-                .is_none_or(|cap| cap < byte_length)
-        {
-            return Err(FoldedWhirError::Binding);
-        }
-        let padded_words = (self.rows.len() as u64)
-            .checked_mul(4)
-            .ok_or(FoldedWhirError::Geometry)?;
-        let args = AdvicePackArgs {
-            framed_bytes: framed_bytes.device().cast::<u8>(),
-            packed_rows: self.rows.device_mut().cast::<u64>(),
-            failure_latch: failure_latch.device_mut().cast::<u32>(),
-            byte_length,
-            padded_words,
-            failure_bit: C2_ADVICE_PACK_FAILURE_BIT,
-            pad: 0,
-        };
-        let ordered_framed = framed_bytes.ordered_fields();
-        let ordered_rows = self.rows.ordered_fields();
-        let ordered_latch = failure_latch.ordered_fields();
-        resident::submit_pack_advice(
-            ctx,
-            &args,
-            [&ordered_framed, &ordered_rows, &ordered_latch].into_iter(),
-        )
-        .map_err(|_| FoldedWhirError::Geometry)?;
-        Ok(PopulatedContinuationRows(self))
     }
 }
 

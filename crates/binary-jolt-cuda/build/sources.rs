@@ -42,10 +42,6 @@ pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
     ("device_bytecode", "cuda/device/bytecode.cu"),
     ("device_sumcheck", "cuda/device/sumcheck.cu"),
     ("device_advice", "cuda/device/advice.cu"),
-    (
-        "device_continuation",
-        "cuda/device/continuation/continuation.cu",
-    ),
     ("device_reduce_family", "cuda/device/reduce_family.cu"),
     ("device_reduce_natives", "cuda/device/reduce_natives.cu"),
     ("device_ram", "cuda/device/ram.cu"),
@@ -72,13 +68,8 @@ pub(super) const HOST_KERNEL_FILES: &[(&str, &str)] = &[
     ("bitz_certificate", "cuda/bitz/certificate_host.cpp"),
     ("round_recipes", "cuda/round/recipes_host.cpp"),
     ("keccak_gkr", "cuda/keccak_gkr/host.cpp"),
-    ("bitz_pack", "cuda/bitz/pack.cu"),
     ("outer_lookup", "cuda/outer/lookup_host.cpp"),
     ("router_bridge", "cuda/device/router_cycles/bridge_host.cpp"),
-    (
-        "device_continuation",
-        "cuda/device/continuation/continuation_host.cpp",
-    ),
     ("device_bigint_ports", "cuda/device/bigint/ports_host.cpp"),
     (
         "device_compact_ports",

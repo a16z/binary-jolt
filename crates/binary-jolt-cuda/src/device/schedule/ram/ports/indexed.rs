@@ -3,22 +3,15 @@
 pub mod overlay;
 pub mod replay;
 pub mod resident;
-pub mod source;
 use super::history::{HistoryIdentity, KeccakHistory, KeccakPartition};
-use super::{invalid, rules, DeviceTable, Handle, ProofContext, ScheduleError, Shape, TableId};
-use super::{Layout, RamTrace, Status};
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::unlinked;
-use crate::device::{ExpandedTrace, MEMORY_VALUE};
+use super::{invalid, DeviceTable, ScheduleError};
+use super::{Layout, RamTrace};
+use crate::device::ExpandedTrace;
 
 use binary_jolt_arith::straddle::Family;
-use binary_jolt_isa::PortCall;
 use binary_jolt_kernels::source::layout::TraceLayout;
-use binary_jolt_verifier::stages::memory::read::RamPortPlan;
-use binary_jolt_verifier::stages::reduce::ports::PortFamilies;
 use jolt_field::F128;
 use replay::{Receipt, ReplayPlan};
-use source::ReplayTrace;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -31,27 +24,8 @@ const MAX_RULES: usize = 128;
 #[repr(u32)]
 enum Kind {
     Load = 1,
-    Store,
-    Short,
-    Sponge,
-    Bigint,
-}
-
-impl Kind {
-    fn from_rule(rule: &[u32; 8]) -> Result<Self, ScheduleError> {
-        match rule[2] {
-            1 => Ok(Self::Load),
-            2 => Ok(Self::Store),
-            0 => match PortCall::from_advice_code(rule[0]).ok_or_else(invalid)? {
-                PortCall::Keccak(k) => Ok(match KeccakPartition::of(k) {
-                    KeccakPartition::Short => Self::Short,
-                    KeccakPartition::Sponge => Self::Sponge,
-                }),
-                PortCall::Bigint(_) => Ok(Self::Bigint),
-            },
-            _ => Err(invalid()),
-        }
-    }
+    Store = 2,
+    Bigint = 5,
 }
 
 /// Crossing keys are cycle | base<<32 | pair<<57. Payloads contain old0,
@@ -148,63 +122,6 @@ impl Extents {
 }
 
 #[derive(Debug)]
-pub struct HistoryLayout {
-    extent: Extents,
-    ordinals: Option<TableId<u8>>,
-    bases: TableId<u32>,
-    summaries: TableId<u32>,
-    presence: TableId<u64>,
-    masks: [Option<TableId<u64>>; 2],
-    initial: TableId<F128>,
-    final_words: TableId<F128>,
-    fault: TableId<u32>,
-    rules: TableId<F128>,
-    address: TableId<F128>,
-    bits: usize,
-    log_t: u32,
-}
-
-impl HistoryLayout {
-    pub fn declare(
-        shape: &mut Shape,
-        bits: usize,
-        groups: usize,
-        crossings: [bool; 2],
-        last_reader: u32,
-    ) -> Result<Self, ScheduleError> {
-        let log_t = shape.log_t();
-        let extent = Extents::new(log_t, groups)?;
-        if !(1..=25).contains(&bits) || last_reader < MEMORY_VALUE + 1 {
-            return Err(invalid());
-        }
-        let read = MEMORY_VALUE - 1;
-        let kept = 0..=last_reader;
-        let [load, store] = crossings.map(|present| {
-            present
-                .then(|| shape.table(extent.maps, kept.clone()))
-                .transpose()
-        });
-        Ok(Self {
-            extent,
-            ordinals: (extent.groups != 0)
-                .then(|| shape.table(extent.groups, 0..=read))
-                .transpose()?,
-            bases: shape.table(extent.tiles + 1, 0..=read)?,
-            summaries: shape.table(extent.summaries, 0..=0)?,
-            presence: shape.table(extent.maps, 0..=0)?,
-            masks: [load?, store?],
-            initial: shape.table(1 << (bits - 1), kept.clone())?,
-            final_words: shape.table(1 << (bits - 1), kept.clone())?,
-            fault: shape.table(1 + MAX_RULES, kept.clone())?,
-            rules: shape.table(2 * MAX_RULES, kept.clone())?,
-            address: shape.table(32, 0..=last_reader)?,
-            bits,
-            log_t,
-        })
-    }
-}
-
-#[derive(Debug)]
 struct Retained {
     identity: HistoryIdentity,
     receipt: Receipt,
@@ -240,10 +157,6 @@ impl IncomingImage {
         })
     }
 
-    fn fits(&self, ctx: &ProofContext, id: HistoryIdentity) -> bool {
-        self.words <= 1 << id.address_bits && ctx.same_context(&self.table.ctx)
-    }
-
     fn matches(&self, other: &Self) -> bool {
         self.words == other.words && self.table.lease.same_claim(&other.table.lease)
     }
@@ -258,20 +171,6 @@ struct ReplayColumns {
 }
 
 impl ReplayColumns {
-    fn capture(
-        index: &DeviceTable<u32>,
-        words: &[DeviceTable<u64>],
-    ) -> Result<Self, ScheduleError> {
-        let words: &[DeviceTable<u64>; TRACE_COLUMNS] = words.try_into().map_err(|_| invalid())?;
-        if words.iter().any(|word| word.len() != index.len()) {
-            return Err(invalid());
-        }
-        Ok(Self {
-            index: index.clone().into_read_only(),
-            words: words.each_ref().map(|w| w.clone().into_read_only()),
-        })
-    }
-
     fn native(&self) -> [&DeviceTable<u64>; 3] {
         [
             TraceLayout::ram_read_value(),
@@ -580,193 +479,6 @@ pub(super) struct Pack {
     bit: u64,
 }
 
-/// Replay supplies the packed incoming image with an explicit logical length.
-/// Zero extension stops at the admitted RAM extent, including a partial u128.
-struct HistoryInputs<'a> {
-    receipt: &'a Receipt,
-    pub identity: HistoryIdentity,
-    pub trace: ReplayTrace<'a>,
-    pub incoming: &'a IncomingImage,
-    directory: Directory,
-    plan: &'a Arc<ReplayPlan>,
-    order: Arc<[DeviceTable<F128>]>,
-}
-
-#[derive(Debug)]
-struct Directory {
-    streams: Streams,
-    leases: Vec<Option<FamilyTables>>,
-}
-
-#[repr(C)]
-struct Prepare {
-    streams: Streams,
-    incoming: u64,
-    trace: u64,
-    inc: u64,
-    rd_pre: u64,
-    old: u64,
-    initial: u64,
-    final_words: u64,
-    presence: u64,
-    masks: [u64; 2],
-    bases: u64,
-    local: u64,
-    summaries: u64,
-    cycles: u32,
-    entries: u32,
-    words: u32,
-    tiles: u32,
-    rules: u64,
-    expected: [u32; MAX_RULES],
-    completion: u64,
-    generation: u64,
-    invocation: u64,
-}
-
-const _: () = assert!(size_of::<Prepare>() == 1448);
-
-impl HistoryLayout {
-    fn prepare(
-        &self,
-        ctx: &ProofContext,
-        inputs: HistoryInputs<'_>,
-    ) -> Result<IndexedHistory, ScheduleError> {
-        let identity = inputs.identity;
-        identity.check()?;
-        let trace = inputs.trace.ram;
-        let cycles = 1usize << self.log_t;
-        let entries = 1usize << self.bits;
-        let e = self.extent;
-        if self.log_t != identity.log_t
-            || self.bits != identity.address_bits as usize
-            || trace.log_t() != self.log_t as usize
-            || trace.address_bits() != self.bits
-            || inputs.trace.index.len() != cycles
-            || !inputs.incoming.fits(ctx, identity)
-        {
-            return Err(invalid());
-        }
-        let recipes = inputs.plan.recipes();
-        if inputs.plan.dimensions() != (self.log_t, self.bits) {
-            return Err(invalid());
-        }
-        let directory = inputs.directory;
-        if inputs.plan.cycle_maps() != self.masks.map(|id| id.is_some())
-            || directory.streams.groups as usize != e.groups
-        {
-            return Err(invalid());
-        }
-        let columns = ReplayColumns::capture(inputs.trace.index, inputs.trace.words)?;
-        let [old, inc, rd] = columns.native();
-        let local = self
-            .ordinals
-            .map(|id| ctx.reserve(id, e.groups))
-            .transpose()?;
-        let bases = ctx.reserve(self.bases, e.tiles + 1)?;
-        let summaries = ctx.reserve(self.summaries, e.summaries)?;
-        let presence = ctx.reserve(self.presence, e.maps)?;
-        let [l, s] = self
-            .masks
-            .map(|id| id.map(|i| ctx.reserve(i, e.maps)).transpose());
-        let masks = [l?, s?];
-        let initial = ctx.reserve(self.initial, entries / 2)?;
-        let final_words = ctx.reserve(self.final_words, entries / 2)?;
-        if recipes.len() > MAX_RULES {
-            return Err(invalid());
-        }
-        let rules = ctx.reserve(self.rules, 2 * recipes.len())?;
-        let window = ctx.reserve(self.address, self.bits)?;
-        let args = Prepare {
-            completion: address(inputs.receipt.completion()),
-            invocation: inputs.receipt.invocation(),
-            generation: identity.generation,
-            expected: inputs.plan.expected(),
-            rules: address(&rules),
-            streams: directory.streams,
-            incoming: address(&inputs.incoming.table),
-            trace: address(trace.table()),
-            inc: address(inc),
-            rd_pre: address(rd),
-            old: address(old),
-            initial: address(&initial),
-            final_words: address(&final_words),
-            presence: address(&presence),
-            masks: masks.each_ref().map(|t| t.as_ref().map_or(0, address)),
-            bases: address(&bases),
-            local: local.as_ref().map_or(0, address),
-            summaries: address(&summaries),
-            cycles: cycles as u32,
-            entries: entries as u32,
-            words: inputs.incoming.words as u32,
-            tiles: e.tiles as u32,
-        };
-        let mut tables = vec![
-            inc.ordered_fields(),
-            rd.ordered_fields(),
-            old.ordered_fields(),
-            bases.ordered_fields(),
-            summaries.ordered_fields(),
-            presence.ordered_fields(),
-        ];
-        tables.extend(local.iter().map(DeviceTable::ordered_fields));
-        tables.extend(masks.iter().flatten().map(DeviceTable::ordered_fields));
-        let all = tables.iter().chain(inputs.order.iter()).chain([
-            &inputs.incoming.table,
-            trace.table(),
-            &initial,
-            &final_words,
-            &rules,
-        ]);
-        ctx.launch("bjg_ram_history", all, |stream| {
-            // SAFETY: the checked directory owns every live stream and the launch orders all output leases.
-            unsafe {
-                bjg_ram_history(
-                    &raw const args,
-                    recipes.as_ptr(),
-                    recipes.len() as u32,
-                    stream,
-                )
-            }
-        })?;
-        Ok(IndexedHistory {
-            columns,
-            streams: directory.streams,
-            claimed: AtomicBool::new(false),
-            retained: Arc::new(Retained {
-                identity,
-                receipt: inputs.receipt.reader(),
-                final_words: final_words.into_read_only(),
-                plan: Arc::clone(inputs.plan),
-                leases: directory.leases,
-                rules: rules.into_read_only(),
-                masks: masks.map(|t| t.map(DeviceTable::into_read_only)),
-            }),
-            trace: trace.table().clone().into_read_only(),
-            incoming: inputs.incoming.clone(),
-            order: inputs.order,
-            local: local.map(DeviceTable::into_read_only),
-            bases: bases.into_read_only(),
-            initial: initial.into_read_only(),
-            address: window,
-        })
-    }
-}
-
-#[cfg(feature = "cuda")]
-extern "C" {
-    fn bjg_ram_history(
-        args: *const Prepare,
-        recipes: *const [u32; 8],
-        count: u32,
-        stream: Handle,
-    ) -> Status;
-}
-#[cfg(not(feature = "cuda"))]
-unsafe fn bjg_ram_history(_: *const Prepare, _: *const [u32; 8], _: u32, _: Handle) -> Status {
-    unlinked()
-}
-
 #[cfg(all(test, feature = "test-utils"))]
 impl RawHistory {
     pub(crate) fn crossing_test(
@@ -830,5 +542,29 @@ fn drain_requires_both_terminal_absorptions() -> Result<(), ScheduleError> {
         assert!(check(&stale).is_err());
     }
     assert!(check(&complete[..8]).is_err());
+    Ok(())
+}
+
+#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
+use std::error::Error;
+
+// keep: (e) A packed last field does not determine how many incoming words were admitted.
+#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
+#[test]
+fn incoming_extent_is_part_of_the_image() -> Result<(), Box<dyn Error>> {
+    use super::{ProofContext, Shape};
+    use crate::device::MEMORY_VALUE;
+
+    let mut shape = Shape::new(9, 1, Vec::new());
+    let a = shape.table(128, 0..=MEMORY_VALUE)?;
+    let b = shape.table(128, 0..=MEMORY_VALUE)?;
+    let ctx = ProofContext::unsubmitted(&shape)?;
+    let table = ctx.reserve(a, 128)?;
+    let even = IncomingImage::new(table.clone(), 256)?;
+    assert!(even.matches(&even.clone()));
+    assert!(!even.matches(&IncomingImage::new(table.clone(), 255)?));
+    assert!(!even.matches(&IncomingImage::new(ctx.reserve(b, 128)?, 256)?));
+    assert!(IncomingImage::new(table.clone(), 254).is_err());
+    assert!(IncomingImage::new(table, 257).is_err());
     Ok(())
 }

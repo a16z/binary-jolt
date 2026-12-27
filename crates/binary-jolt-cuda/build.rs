@@ -667,11 +667,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut bitz_objects = Vec::new();
         for &(source, path) in HOST_KERNEL_FILES {
             let object = out.join(format!("{source}_host.o"));
-            let mut compiler = Command::new("c++");
-            if source == "bitz_pack" {
-                let _ = compiler.args(["-x", "c++", "-DDEVICE_TRACE_HOST_ONLY"]);
-            }
-            let result = compiler
+            let result = Command::new("c++")
                 .args(["-c", "-O2", "-std=c++17"])
                 .arg("-I")
                 .arg(&out)

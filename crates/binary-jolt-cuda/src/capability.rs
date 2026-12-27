@@ -85,16 +85,16 @@ pub fn strict_release_proof_capability<S: BitsCommitmentScheme>(
     Ok(())
 }
 
-/// Compute capabilities with qualified Blackwell support: RTX 5090 / PRO 6000
-/// (`sm_120`) and GB10 (`sm_121`).
+/// Compute capability with qualified Blackwell support: RTX 5090 / PRO 6000
+/// (`sm_120`).
 pub const fn is_qualified_blackwell(major: u32, minor: u32) -> bool {
-    matches!((major, minor), (12, 0 | 1))
+    matches!((major, minor), (12, 0))
 }
 
-/// Compute capabilities with a compiled kernel image or forward-compatible PTX
-/// emitted by `build.rs`: Blackwell `12.x` (`sm_120` cubin and `compute_120` PTX).
+/// Compute capability with a compiled kernel image emitted by `build.rs`:
+/// Blackwell `12.0` (`sm_120` cubin and `compute_120` PTX).
 pub(crate) const fn supports_compiled_target(major: u32, minor: u32) -> bool {
-    matches!((major, minor), (12, _))
+    is_qualified_blackwell(major, minor)
 }
 
 /// Checks replay and plans without host-prepared product rows. Even a
@@ -148,18 +148,14 @@ mod tests {
         }
     }
 
-    // keep: (a) qualified Blackwell allowlist accepts RTX 5090/PRO 6000 and GB10 only.
+    // keep: (a) qualified Blackwell allowlist and compiled target check accept sm_120 (12.0) only.
     #[test]
     fn blackwell_allowlist_and_compiled_targets() {
-        for (major, minor) in [(12, 0), (12, 1)] {
-            assert!(super::is_qualified_blackwell(major, minor));
-            assert!(super::supports_compiled_target(major, minor));
-        }
-        for (major, minor) in [(8, 9), (9, 0), (10, 0), (10, 1)] {
+        assert!(super::is_qualified_blackwell(12, 0));
+        assert!(super::supports_compiled_target(12, 0));
+        for (major, minor) in [(8, 9), (9, 0), (10, 0), (10, 1), (12, 1), (12, 2)] {
             assert!(!super::is_qualified_blackwell(major, minor));
             assert!(!super::supports_compiled_target(major, minor));
         }
-        assert!(!super::is_qualified_blackwell(12, 2));
-        assert!(super::supports_compiled_target(12, 2));
     }
 }

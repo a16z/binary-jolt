@@ -140,30 +140,6 @@ impl AdviceLayout {
         })
     }
 
-    /// Packs device-staged framed advice bytes directly into the reserved
-    /// genesis advice slot and commits once without host packing or row upload.
-    pub(crate) fn pack_and_commit_resident<T: PreparedTranscript>(
-        &self,
-        ctx: &ProofContext,
-        region: AdviceRegion,
-        framed_bytes: &DeviceTable<u64>,
-        failure_latch: &DeviceTable<u32>,
-        transcript: &mut T,
-    ) -> Result<(WhirCommitment, FoldedContinuationOracle, usize), AdviceDeviceError> {
-        if usize::from(region.log_words()) != self.geometry.log_words() {
-            return Err(AdviceDeviceError::Binding);
-        }
-        let shape = oracle_shape(region)?;
-        let identity_bytes = WhirCommitment::canonical_length(shape.plan().schedule());
-        let populated = self.slots.reserve(ctx, shape)?.pack_from_advice_bytes(
-            framed_bytes,
-            region.byte_length(),
-            failure_latch,
-        )?;
-        let (commitment, oracle) = populated.commit_advice(transcript)?;
-        Ok((commitment, oracle, identity_bytes))
-    }
-
     #[cfg(all(test, not(feature = "cuda")))]
     pub(crate) fn commit_model<T: PreparedTranscript>(
         &self,

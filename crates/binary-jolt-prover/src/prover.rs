@@ -967,6 +967,7 @@ fn prove_in_execution_with<
             let (bytes, state) = front(rows, &mut transcript)?;
             return Ok((Start::Written(bytes), state));
         }
+        let replay = proving.prepare_batch_replay(&checked, scope, witness, rows)?;
         tracing::info_span!("commit.pcs")
             .in_scope(|| {
                 dispatch.commit(
@@ -980,6 +981,7 @@ fn prove_in_execution_with<
                         } else {
                             &[]
                         },
+                        replay,
                     },
                     &mut transcript,
                 )

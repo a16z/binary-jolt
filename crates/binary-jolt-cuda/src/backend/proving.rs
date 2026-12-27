@@ -176,16 +176,6 @@ impl ProvingBackend for CudaSession<'_> {
     type Oracle<S: BitsCommitmentProver> = CudaOracle<S>;
     type Resident = CudaResidentRows;
 
-    fn has_resident_k2_headers<S: BitsCommitmentScheme>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        proof: ProofScope,
-    ) -> bool {
-        self.for_proof(checked).is_ok_and(|session| {
-            session.is_resident_proof() || session.has_resident_k2_source(proof)
-        })
-    }
-
     fn has_resident_ports<S: BitsCommitmentScheme>(
         &self,
         checked: &CheckedInputs<'_, S>,
@@ -208,16 +198,6 @@ impl ProvingBackend for CudaSession<'_> {
         cfg!(feature = "cuda") && self.has_resident_ports(checked, proof)
     }
 
-    fn resident_k2_addresses<S: BitsCommitmentScheme>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        proof: ProofScope,
-        links: &[EarlyLink<'_>],
-    ) -> Result<Option<Vec<(F128, usize)>>, BinaryJoltProverError> {
-        self.for_proof(checked)?
-            .k2_addresses(checked.families(), proof, links)
-    }
-
     fn prepare_integer_trace<D: DigitWord>(
         &self,
         kernels: &CpuKernels<'_, D>,
@@ -232,19 +212,6 @@ impl ProvingBackend for CudaSession<'_> {
                     .and_then(Weak::upgrade)
                     .is_some_and(|rows| ptr::eq(rows.as_ptr(), native.as_ptr()))
             })?;
-            if proof.is_resident_proof() {
-                let scope = kernels.session().proof_scope();
-                if !self
-                    .expanded
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .as_ref()
-                    .is_some_and(|trace| trace.belongs_to_proof(scope))
-                {
-                    return Err(device(FoldedWhirError::Binding));
-                }
-                return proof.bind_scope(scope);
-            }
             return proof.track(Stage::Expand, || {
                 proof.bind_scope(kernels.session().proof_scope())?;
                 let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
@@ -432,7 +399,6 @@ impl ProvingBackend for CudaSession<'_> {
             // A direct request without ingress still gets the typed placement error.
             match self.for_proof(checked) {
                 Ok(proof) => proof.track(Stage::Bitz, || prove(&proof)),
-                Err(err) if self.is_resident_proof() => Err(err),
                 Err(_) => self.track_for(None, Stage::Bitz, || prove(self)),
             }
         } else if admitted.has_live_arithmetic() {
@@ -569,9 +535,7 @@ impl ProvingBackend for CudaSession<'_> {
         &self,
         configuration: Configuration,
     ) -> Result<(), BinaryJoltProverError> {
-        if self.shape.is_strict_release()
-            && self.shape.strict_release_configuration() != Some(configuration)
-        {
+        if self.shape.strict_release_configuration() != Some(configuration) {
             return Err(device(CudaError::Capability(
                 CapabilityMiss::Configuration { configuration },
             )));
@@ -838,10 +802,9 @@ impl ProvingBackend for CudaSession<'_> {
         let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
         let proof = self.for_proof(checked)?;
         proof.bind_scope(kernels.session().proof_scope())?;
-        let early = proof.is_resident_proof()
-            || self.is_strict()
-                && checked.families().has_integer_records()
-                && self.shape.bitz_layouts_for(checked.families()).is_some();
+        let early = self.is_strict()
+            && checked.families().has_integer_records()
+            && self.shape.bitz_layouts_for(checked.families()).is_some();
         let expanded = if early {
             slot.take_if(|trace| trace.belongs_to_proof(kernels.session().proof_scope()))
         } else {

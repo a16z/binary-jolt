@@ -557,8 +557,6 @@ struct Occupied {
     pre: ProverPreprocessing<WhirBits>,
     statement: Statement,
     witness: BinaryJoltWitness,
-    #[cfg(not(feature = "cuda"))]
-    facts: Vec<CycleFacts>,
     cpu_proof: Vec<u8>,
     plan: StrictReleaseStreamPlan,
 }
@@ -712,14 +710,12 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
         pre,
         statement,
         witness,
-        #[cfg(not(feature = "cuda"))]
-        facts: out.trace.facts,
         cpu_proof,
         plan,
     }
 }
 
-// keep: (a) the advised mask-63 front must match CPU proof bytes and the transcript in both suites
+// keep: (a) the advised mask-63 plan layout, staging gate, and CPU reference must hold in both suites
 #[cfg(not(feature = "cuda"))]
 #[test]
 fn strict_release_mask63_advised_end_to_end_both_suites() {

@@ -376,36 +376,7 @@ impl MScatterPlan {
             }
             Ok(())
         }
-        #[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
-        {
-            #[expect(
-                unsafe_code,
-                reason = "synchronous host C++ reference for M record packing"
-            )]
-            unsafe extern "C" {
-                fn binary_jolt_m_records_host(args: *const MRecordsLaunch);
-            }
-            for launch in &phases {
-                #[expect(
-                    unsafe_code,
-                    reason = "emulated arena tables back every verified-disjoint pointer in launch"
-                )]
-                // SAFETY: emulated arena tables back every verified-disjoint pointer in `launch`.
-                unsafe {
-                    binary_jolt_m_records_host(&raw const *launch);
-                }
-            }
-            let status_host = status.to_host().map_err(|_| PackError::LaunchGeometry)?;
-            let fault_host = fault.to_host().map_err(|_| PackError::LaunchGeometry)?;
-            let fault_bits = fault_host[0].to_raw() as u32;
-            if status_host[0] != 0 || fault_bits != 0 {
-                return Err(PackError::KernelFlags {
-                    flags: (status_host[0] as u32) | fault_bits,
-                });
-            }
-            Ok(())
-        }
-        #[cfg(all(not(feature = "cuda"), not(feature = "test-utils")))]
+        #[cfg(not(feature = "cuda"))]
         {
             let _ = phases;
             Err(PackError::LaunchGeometry)

@@ -2,8 +2,8 @@
 
 use super::super::{Binding, Pending, PortBinding, PROGRESS_WORDS};
 use super::{
-    address, invalid, DeviceTable, Handle, HistoryIdentity, IncomingImage, IndexedPorts, Pack,
-    ProofContext, RamTrace, ScheduleError, Status, F128,
+    address, invalid, DeviceTable, HistoryIdentity, IncomingImage, IndexedPorts, Pack, RamTrace,
+    ScheduleError, F128,
 };
 use crate::device::ffi::{cuda_memset_async, SUCCESS};
 use crate::device::schedule::ram::joint::{Driver, Program};
@@ -11,6 +11,8 @@ use crate::device::schedule::ram::value::{
     setup_halves, suffix_fields as value_fields, value_windows, ValueHalves,
 };
 use crate::device::schedule::ram::{point_fields, suffix_fields, suffix_windows, writes_a};
+use crate::device::{Handle, Status};
+use crate::ProofContext;
 use sealed::Native;
 
 type Window = [u32; 4];

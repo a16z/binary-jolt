@@ -46,7 +46,6 @@ impl History {
         let thread = thread::current().id();
         let mut matches = self.pending.iter().enumerate().filter(|(_, entry)| {
             entry.thread == thread
-                && entry.resident_generation.is_none()
                 && match rows {
                     TraceRows::Resident { resident, .. } => resident.proof == Some(entry.proof),
                     TraceRows::Host(host) => entry
@@ -230,11 +229,10 @@ impl CudaSession<'_> {
             }
             history.pending.retain(|entry| {
                 entry.admission.strong_count() != 0
-                    && (entry.resident_generation.is_some()
-                        || entry
-                            .rows
-                            .as_ref()
-                            .is_some_and(|rows| rows.strong_count() != 0))
+                    && entry
+                        .rows
+                        .as_ref()
+                        .is_some_and(|rows| rows.strong_count() != 0)
             });
             history.pending.push(ProofBinding {
                 ram_ports: Default::default(),
@@ -246,7 +244,6 @@ impl CudaSession<'_> {
                 diagnostic: diag,
                 thread: thread::current().id(),
                 program: *checked.preprocessing().program().binding_digest(),
-                resident_generation: None,
                 history: Arc::downgrade(&self.proofs),
             });
         }

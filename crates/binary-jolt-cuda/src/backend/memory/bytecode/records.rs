@@ -1,6 +1,4 @@
 use std::ops::Range;
-#[cfg(any(feature = "cuda", feature = "test-utils"))]
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use binary_jolt_arith::{BitsRow, MemoryFamily};
@@ -47,10 +45,6 @@ use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ExpandedTrace, Shape, TableId, MEMORY_BYTECODE};
 use crate::CapabilityMiss;
 
-mod peers;
-#[cfg(any(feature = "cuda", feature = "test-utils"))]
-use peers::K2PeerPlan;
-
 #[derive(Debug)]
 pub(in crate::backend::memory) struct RecordBytecodeLayout {
     batch: Batch,
@@ -60,10 +54,6 @@ pub(in crate::backend::memory) struct RecordBytecodeLayout {
     scratch: Option<(TableId<F128>, usize)>,
     port_interpolation: Option<(TableId<F128>, Vec<F128>)>,
     port_fault: Option<TableId<u32>>,
-    #[cfg(any(feature = "cuda", feature = "test-utils"))]
-    k2: Option<K2PeerPlan>,
-    #[cfg(any(feature = "cuda", feature = "test-utils"))]
-    k2_generation: AtomicU64,
 }
 
 #[derive(Debug)]
@@ -109,7 +99,6 @@ impl RecordBytecodeLayout {
         hosting: &Hosting,
         descriptor: Box<FamilyDescriptor>,
         plans: Vec<(Group, Producer)>,
-        #[cfg(any(feature = "cuda", feature = "test-utils"))] k2: Option<K2PeerPlan>,
     ) -> Result<Self, ScheduleError> {
         let mut widths = Vec::new();
         let mut scratch = 0;
@@ -168,16 +157,7 @@ impl RecordBytecodeLayout {
             scratch,
             port_interpolation,
             port_fault,
-            #[cfg(any(feature = "cuda", feature = "test-utils"))]
-            k2,
-            #[cfg(any(feature = "cuda", feature = "test-utils"))]
-            k2_generation: AtomicU64::new(1),
         })
-    }
-
-    #[cfg(any(feature = "cuda", feature = "test-utils"))]
-    fn k2(&self) -> Option<&K2PeerPlan> {
-        self.k2.as_ref()
     }
 
     pub(in crate::backend) fn has_hosted_ports(&self) -> bool {
@@ -228,8 +208,6 @@ impl RecordBytecodeLayout {
                     (Family::IntegerM, Some(HostedDeviceSpec::RecordCheck(spec))) => {
                         member.input_claim() == spec.reduction.input_claim()
                     }
-                    #[cfg(any(feature = "cuda", feature = "test-utils"))]
-                    (Family::Keccak(_), None) => self.k2().is_some(),
                     (Family::Keccak(partition), Some(HostedDeviceSpec::KeccakLink(spec))) => {
                         spec.partition == Some(partition)
                             && spec.outputs.len() == if sends { group.fields } else { 0 }
@@ -380,36 +358,11 @@ impl RecordBytecodeLayout {
             port_fault: port_fault.as_ref(),
             port_prefix: port_prefix.as_ref(),
         };
-        #[cfg(any(feature = "cuda", feature = "test-utils"))]
-        let primary = if !checked.families().keccak_ports().is_empty()
-            && (session.is_resident_proof() || session.has_resident_k2_source(proof))
-        {
-            let generation = self.k2_generation.fetch_add(1, Ordering::Relaxed);
-            Some(self.k2().ok_or_else(malformed)?.prepare_for_fold(
-                session,
-                proof,
-                upstream,
-                port_replay,
-                generation,
-            )?)
-        } else {
-            None
-        };
         let (native_tables, prepared) = {
             let _span = tracing::info_span!("cuda.memory.bytecode.record_check.upload").entered();
             let mut prepared = Vec::with_capacity(self.groups.len());
             for plan in &self.groups {
                 let group = queued.get(plan.range.clone()).ok_or_else(malformed)?;
-                #[cfg(any(feature = "cuda", feature = "test-utils"))]
-                if let (Some(ready), Family::Keccak(partition)) = (&primary, plan.group.family) {
-                    prepared.push(Prepared::Projection(ready.projection(
-                        checked.families(),
-                        partition,
-                        sources,
-                        group,
-                    )?));
-                    continue;
-                }
                 prepared.push(match &plan.producer {
                     Producer::Integer(layout) => {
                         let Some(HostedDeviceSpec::RecordCheck(spec)) =
@@ -469,10 +422,6 @@ impl RecordBytecodeLayout {
             if words.first().copied() != Some(0) {
                 return Err(malformed());
             }
-        }
-        #[cfg(any(feature = "cuda", feature = "test-utils"))]
-        if let Some(ready) = &primary {
-            ready.check_status()?;
         }
 
         let native = self
@@ -662,24 +611,12 @@ impl Shape {
                         }
                     }
                 }
-                #[cfg(any(feature = "cuda", feature = "test-utils"))]
-                let k2 = {
-                    let batch_rounds = groups
-                        .iter()
-                        .flat_map(|g| g.degrees.iter().map(Vec::len))
-                        .max()
-                        .unwrap_or(0)
-                        .max(log_k);
-                    K2PeerPlan::declare(shape, descriptor, ports, &groups, batch_rounds)?
-                };
                 RecordBytecodeLayout::build(
                     shape,
                     log_k,
                     hosting,
                     Box::new(descriptor.clone()),
                     plans,
-                    #[cfg(any(feature = "cuda", feature = "test-utils"))]
-                    k2,
                 )
             },
         )?;

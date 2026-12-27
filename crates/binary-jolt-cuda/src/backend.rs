@@ -38,9 +38,8 @@ use binary_jolt_prover::family::{FamilyWitness, ResidentBigintSource};
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::{
     AdviceCommitmentState, AdviceReductionRequest, AuxiliaryCommitted, BitzAuxiliaryState,
-    MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs, ReduceCyclesInputs,
+    BitzInput, MemoryBytecodeInputs, MemoryReadInputs, MemoryValueInputs, ReduceCyclesInputs,
 };
-use binary_jolt_prover::prover::backend::{BitzInput, EarlyLink};
 use binary_jolt_prover::prover::bigint::{
     ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
 };
@@ -97,9 +96,8 @@ use crate::device::schedule::bigint::{
     ResidentBridge,
 };
 use crate::device::schedule::ram::ports::{
-    history::HistoryIdentity,
-    indexed::replay::{ReplayLayout, ReplayTargets},
-    CompactPortIdentity, CompactPortIngress, CompactPortLease, IndexedHistory,
+    history::HistoryIdentity, CompactPortIdentity, CompactPortIngress, CompactPortLease,
+    IndexedHistory,
 };
 use crate::device::schedule::router_cycles::bridge::{
     BridgeError, CompactR1Tables, CompactR2Tables, MappedGatherDirectory, ProjectedCycleWeights,
@@ -239,7 +237,6 @@ impl CudaBackend {
                 resident_slots_prefix: Mutex::default(),
                 resident_cycles: Mutex::default(),
                 resident_bigint: Mutex::default(),
-                resident_k2_headers: Mutex::default(),
                 reduce_runs: AtomicUsize::default(),
                 staged: Mutex::default(),
                 #[cfg(feature = "cuda")]
@@ -350,20 +347,6 @@ impl<'a> Deref for CudaSession<'a> {
     }
 }
 
-#[cfg_attr(
-    not(any(feature = "cuda", feature = "test-utils")),
-    expect(
-        dead_code,
-        reason = "read by the cooperative Keccak peer runner under cuda/test-utils"
-    )
-)]
-#[derive(Debug)]
-struct ResidentK2Headers {
-    proof: ProofScope,
-    headers: DeviceTable<F128>,
-    live: [u32; 2],
-}
-
 #[derive(Debug)]
 pub struct SessionResources<'a> {
     #[cfg(any(test, feature = "test-utils"))]
@@ -391,9 +374,6 @@ pub struct SessionResources<'a> {
     resident_slots_prefix: Mutex<Option<(ProofScope, ResidentPrefixTables)>>,
     resident_cycles: Mutex<Option<(ProofScope, Vec<ResidentCycleAttachment>)>>,
     resident_bigint: Mutex<Option<Arc<ResidentBigintSession>>>,
-    /// Pre-attached device-resident Keccak header table (`[Header; capacity]`) and
-    /// live record counts per partition for zero-upload cooperative Keccak callbacks.
-    resident_k2_headers: Mutex<Option<ResidentK2Headers>>,
     reduce_runs: AtomicUsize,
     /// Committed rows kept for expansion or cycle reduction.
     staged: Mutex<Option<StagedRows>>,
@@ -535,7 +515,6 @@ pub struct ProofBinding {
     rows: Option<Weak<[BitsRow]>>,
     thread: ThreadId,
     program: [u8; 32],
-    resident_generation: Option<u64>,
     history: Weak<Mutex<History>>,
 }
 
@@ -554,19 +533,6 @@ impl CudaSession<'_> {
         inputs.share_statics(&self.program_statics);
         inputs.share_scratch(&self.host_scratch);
         Some(Arc::new(inputs))
-    }
-
-    /// Reserves replay targets before scatter and records
-    /// `targets.invocation()` as the independent pre-scatter reservation for
-    /// `identity.proof`, clearing any crossing maps from a prior attempt.
-    pub fn reserve_replay_targets<'a>(
-        &self,
-        layout: &'a ReplayLayout,
-        identity: HistoryIdentity,
-    ) -> Result<ReplayTargets<'a>, ScheduleError> {
-        let targets = layout.reserve(self.context(), identity)?;
-        self.reserve_replay_invocation(identity.proof, targets.invocation());
-        Ok(targets)
     }
 
     /// Records the independent pre-scatter replay invocation for `proof` and
@@ -1187,64 +1153,6 @@ impl CudaSession<'_> {
         session_state.bind_source(*placement.counts(), Arc::clone(&bridge));
         *slot = Some(session_state);
         Ok(ResidentBigintSource::new(*placement.counts(), bridge))
-    }
-
-    pub(in crate::backend) fn is_resident_proof(&self) -> bool {
-        self.binding
-            .as_ref()
-            .is_some_and(|binding| binding.resident_generation.is_some())
-    }
-
-    /// Attaches device-resident Keccak headers and per-partition live counts for
-    /// `proof` so cooperative `memory.bytecode` Keccak callbacks execute with zero
-    /// host header reconstruction or upload.
-    pub fn attach_resident_k2_headers(
-        &self,
-        proof: ProofScope,
-        headers: DeviceTable<F128>,
-        live: [u32; 2],
-    ) -> Result<(), ScheduleError> {
-        if !self.context.same_context(&headers.ctx) {
-            return Err(ScheduleError::at(0, Failure::TableShape));
-        }
-        *self
-            .resident_k2_headers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(ResidentK2Headers {
-            proof,
-            headers,
-            live,
-        });
-        Ok(())
-    }
-
-    pub(in crate::backend) fn has_resident_k2_source(&self, proof: ProofScope) -> bool {
-        self.resident_k2_headers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .is_some_and(|entry| entry.proof == proof)
-    }
-
-    #[cfg(any(feature = "cuda", feature = "test-utils"))]
-    pub(crate) fn resident_k2_headers(
-        &self,
-        proof: ProofScope,
-    ) -> Option<(DeviceTable<F128>, [u32; 2])> {
-        self.resident_k2_headers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .filter(|entry| entry.proof == proof)
-            .map(|entry| (entry.headers.clone(), entry.live))
-    }
-
-    pub(in crate::backend) fn clear_resident_k2_headers(&self) {
-        let _ = self
-            .resident_k2_headers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
     }
 
     pub(in crate::backend) fn release_compact_ports(&self, families: &FamilyDescriptor) {

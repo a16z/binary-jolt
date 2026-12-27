@@ -5,8 +5,6 @@ pub mod bigint;
 pub mod bytecode;
 mod compile;
 pub mod hosted_records;
-#[cfg(test)]
-pub(crate) mod joint_abi;
 pub mod outer;
 pub mod ram;
 pub(crate) mod record_check;

@@ -6,7 +6,7 @@ use history::HistoryIdentity;
 use indexed::overlay::PortFields;
 use indexed::IncomingImage;
 pub(crate) use indexed::RawHistory;
-pub use indexed::{FamilyHistory, HistoryLayout, IndexedHistory, IndexedPorts, IndexedProjection};
+pub use indexed::{FamilyHistory, IndexedHistory, IndexedPorts, IndexedProjection};
 mod prefix;
 pub use prefix::Prefix;
 mod rounds;

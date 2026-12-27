@@ -156,7 +156,6 @@ cuda_api! {
     "bjg_round" => fn bjg_round(left: *const c_void, right: *const c_void, n: u64, bind: *const RoundBind, scratch: Handle, partials: u64, out: Handle, stream: Handle, compressed: bool, scale: *const c_void);
     "bjg_advice_round" => fn bjg_advice_round(args: *const AdviceRound, out: Handle, scratch: Handle, partials: u64, stream: Handle);
     "bjg_advice_first" => fn bjg_advice_first(first: *const c_void, out: Handle, stream: Handle);
-    "bjg_c2_pack_advice" => fn bjg_c2_pack_advice(args: *const c_void, stream: Handle);
     "bjg_schedule_round" => fn bjg_schedule_round(dense: *mut DenseTail, scratch: Handle, partials: u64, out: Handle, stream: Handle);
     "bjg_schedule" => fn bjg_schedule(ops: *const Command, begin: u32, end: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, dense: *const DenseTail, stream: Handle);
     "bjg_schedule_grind" => fn bjg_schedule_grind(ops: *const Command, begin: u32, index: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, scratch: Handle, sms: u32, bits: u32, stream: Handle);

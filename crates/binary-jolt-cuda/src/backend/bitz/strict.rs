@@ -554,16 +554,11 @@ impl CudaSession<'_> {
         if !checked.families().has_bigint_records() {
             return Ok(None);
         }
-        if self.is_resident_proof() {
-            telemetry::decline("bitz.missing_resident_bigint", true);
-            return Err(device(MissingPlacement));
-        }
         if !self.binding.as_ref().is_some_and(|binding| {
-            binding.resident_generation.is_none()
-                && binding
-                    .rows
-                    .as_ref()
-                    .is_some_and(|rows| rows.strong_count() != 0)
+            binding
+                .rows
+                .as_ref()
+                .is_some_and(|rows| rows.strong_count() != 0)
         }) {
             return Err(device(MissingPlacement));
         }

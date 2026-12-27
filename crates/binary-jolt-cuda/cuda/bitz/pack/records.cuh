@@ -33,13 +33,8 @@ struct MRecordsLaunch {
 static_assert(sizeof(MRecordsLaunch) == 472, "MRecordsLaunch ABI");
 
 DEVICE_TRACE_FN void m_record_error(const MRecordsLaunch& a, U code) {
-#ifdef DEVICE_TRACE_HOST_ONLY
-  reinterpret_cast<U*>(a.status)[0] |= code;
-  if (a.failure_latch) *reinterpret_cast<uint32_t*>(a.failure_latch) |= a.failure_bit;
-#else
   atomicOr(reinterpret_cast<unsigned long long*>(a.status), code);
   if (a.failure_latch) atomicOr(reinterpret_cast<uint32_t*>(a.failure_latch), a.failure_bit);
-#endif
 }
 
 DEVICE_TRACE_FN unsigned m_record_class(const MRecordsLaunch& a, U row) {
@@ -121,43 +116,6 @@ DEVICE_TRACE_FN void m_record_clear_advice_padding(const MRecordsLaunch& a) {
   }
 }
 
-#ifdef DEVICE_TRACE_HOST_ONLY
-extern "C" void binary_jolt_m_records_host(const MRecordsLaunch* args) {
-  const auto& a = *args;
-  if (a.phase == 0) {
-    std::memset(reinterpret_cast<void*>(a.status), 0, (1 + M_RECORD_CLASSES) * sizeof(U));
-    for (U tile = 0; tile < a.lanes; ++tile) {
-      U* counts = reinterpret_cast<U*>(a.tiles) + M_RECORD_CLASSES * tile;
-      for (unsigned kind = 0; kind < M_RECORD_CLASSES; ++kind) counts[kind] = 0;
-      U end = (tile + 1) * M_RECORD_TILE;
-      if (end > a.active_rows) end = a.active_rows;
-      for (U row = tile * M_RECORD_TILE; row < end; ++row) {
-        unsigned kind = m_record_class(a, row);
-        if (kind < M_RECORD_CLASSES) ++counts[kind];
-      }
-    }
-  } else if (a.phase == 1) {
-    for (unsigned kind = 0; kind < M_RECORD_CLASSES; ++kind) m_record_prefix(a, kind);
-  } else if (a.phase == 2) {
-    m_record_clear_advice_padding(a);
-    for (U tile = 0; tile < (a.trace_rows + M_RECORD_TILE - 1) / M_RECORD_TILE; ++tile) {
-      U ranks[M_RECORD_CLASSES]{};
-      U end = (tile + 1) * M_RECORD_TILE;
-      if (end > a.trace_rows) end = a.trace_rows;
-      for (U row = tile * M_RECORD_TILE; row < end; ++row) {
-        unsigned kind = row < a.active_rows ? m_record_class(a, row) : M_RECORD_CLASSES;
-        if (kind < M_RECORD_CLASSES) {
-          m_record_write(a, row, kind,
-                         reinterpret_cast<const U*>(a.tiles)[M_RECORD_CLASSES * tile + kind] +
-                             ranks[kind]++);
-        } else {
-          m_record_absent(a, row);
-        }
-      }
-    }
-  }
-}
-#else
 __global__ void m_records_census(MRecordsLaunch a) {
   __shared__ unsigned counts[M_RECORD_CLASSES];
   unsigned thread = threadIdx.x;
@@ -264,4 +222,3 @@ extern "C" int binary_jolt_m_records_launch(const MRecordsLaunch* a, void* strea
   }
   return int(cudaGetLastError());
 }
-#endif

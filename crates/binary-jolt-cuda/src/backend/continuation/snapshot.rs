@@ -202,31 +202,6 @@ impl SnapshotRegistry {
         generation
     }
 
-    #[cfg_attr(
-        any(not(test), feature = "cuda"),
-        expect(dead_code, reason = "consumed by C2/I3 strict resident genesis path")
-    )]
-    pub(super) fn can_bind_advice_generation(&self, generation: u64) -> bool {
-        let state = lock(&self.state);
-        generation != 0 && generation > state.cancelled_advice_through
-    }
-
-    #[cfg_attr(
-        any(not(test), feature = "cuda"),
-        expect(dead_code, reason = "consumed by C2/I3 strict resident genesis path")
-    )]
-    pub(super) fn activate_advice_generation(&self, generation: u64) -> bool {
-        let mut state = lock(&self.state);
-        if generation == 0 || generation <= state.cancelled_advice_through {
-            return false;
-        }
-        state.next_advice_generation = state
-            .next_advice_generation
-            .max(generation.saturating_add(1));
-        state.active_advice_generation = generation;
-        true
-    }
-
     pub(super) fn is_advice_generation_active(&self, generation: u64) -> bool {
         let state = lock(&self.state);
         generation != 0

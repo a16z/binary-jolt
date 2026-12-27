@@ -550,6 +550,18 @@ pub trait ProvingBackend {
         ))))
     }
 
+    /// Prepares replay under the scope the batch kernels will use. Only a host
+    /// source returns `None`. A consumed or invalid replay ticket must fail.
+    fn prepare_batch_replay<S: BitsCommitmentScheme>(
+        &self,
+        _checked: &CheckedInputs<'_, S>,
+        _proof: ProofScope,
+        _witness: BinaryWitnessView<'_>,
+        _rows: &Arc<[BitsRow]>,
+    ) -> Result<Option<ResidentRowHandle>, BinaryJoltProverError> {
+        Ok(None)
+    }
+
     fn open_bitz_auxiliary_stream<T: PreparedTranscript>(
         &self,
         _state: BitzAuxiliaryState,

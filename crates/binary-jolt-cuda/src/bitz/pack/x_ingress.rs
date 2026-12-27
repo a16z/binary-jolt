@@ -419,33 +419,7 @@ impl XIngressPlan {
             }
             Ok(())
         }
-        #[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
-        {
-            #[expect(
-                unsafe_code,
-                reason = "synchronous host C++ reference for Xbigint event packing"
-            )]
-            unsafe extern "C" {
-                fn binary_jolt_x_pack_replay_host(args: *const PackReplayArgs);
-                fn binary_jolt_x_ingress_host(args: *const XIngressLaunch);
-            }
-            #[expect(
-                unsafe_code,
-                reason = "emulated arena tables back every verified-disjoint pointer in pack_args and launch"
-            )]
-            // SAFETY: emulated arena tables back every verified-disjoint pointer in `pack_args` and `launch`.
-            unsafe {
-                binary_jolt_x_pack_replay_host(&raw const pack_args);
-                binary_jolt_x_ingress_host(&raw const launch);
-            }
-            let fault_host = fault.to_host().map_err(|_| PackError::LaunchGeometry)?;
-            let fault_bits = fault_host[0].to_raw() as u32;
-            if fault_bits != 0 {
-                return Err(PackError::KernelFlags { flags: fault_bits });
-            }
-            Ok(())
-        }
-        #[cfg(all(not(feature = "cuda"), not(feature = "test-utils")))]
+        #[cfg(not(feature = "cuda"))]
         {
             let _ = (pack_args, launch);
             Err(PackError::LaunchGeometry)

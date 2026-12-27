@@ -1783,8 +1783,8 @@ impl Drop for DeviceInner {
     }
 }
 
-/// `build.rs` emits `sm_120` cubins plus `compute_120` PTX, so a device runs
-/// this build's kernels at `12.x`.
+/// `build.rs` emits `sm_120` cubins plus `compute_120` PTX, so setup accepts
+/// compute capability `12.0` only.
 fn check_capability(major: u32, minor: u32) -> Result<(), GpuError> {
     if crate::capability::supports_compiled_target(major, minor) {
         Ok(())
@@ -1831,13 +1831,21 @@ fn setup(call: &'static str, status: Status) -> Result<(), GpuError> {
 mod capability_tests {
     use super::{check_capability, GpuError};
 
-    // keep: (a) only compute capabilities with a compiled kernel image pass setup
+    // keep: (a) only compute capability 12.0 passes setup
     #[test]
     fn capability_matches_compiled_targets() {
-        for (major, minor) in [(12, 0), (12, 1)] {
-            assert_eq!(check_capability(major, minor), Ok(()));
-        }
-        for (major, minor) in [(8, 6), (8, 9), (9, 0), (10, 0), (10, 1), (11, 0), (13, 0)] {
+        assert_eq!(check_capability(12, 0), Ok(()));
+        for (major, minor) in [
+            (8, 6),
+            (8, 9),
+            (9, 0),
+            (10, 0),
+            (10, 1),
+            (11, 0),
+            (12, 1),
+            (12, 2),
+            (13, 0),
+        ] {
             let refusal = Err(GpuError::Capability { major, minor });
             assert_eq!(check_capability(major, minor), refusal);
         }

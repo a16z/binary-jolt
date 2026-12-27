@@ -58,20 +58,10 @@ static_assert(sizeof(PackReplayArgs) == 520, "x_ingress::PackReplayArgs ABI");
 
 DEVICE_TRACE_FN void latch_fail(U latch_addr, uint32_t bit) {
   if (!latch_addr) return;
-#ifdef DEVICE_TRACE_HOST_ONLY
-  *reinterpret_cast<uint32_t*>(latch_addr) |= bit;
-#else
   atomicOr(reinterpret_cast<uint32_t*>(latch_addr), bit);
-#endif
 }
 
-DEVICE_TRACE_FN U mul64_hi(U x, U y) {
-#ifdef __CUDA_ARCH__
-  return __umul64hi(x, y);
-#else
-  return U((static_cast<unsigned __int128>(x) * static_cast<unsigned __int128>(y)) >> 64);
-#endif
-}
+DEVICE_TRACE_FN U mul64_hi(U x, U y) { return __umul64hi(x, y); }
 
 DEVICE_TRACE_FN void mul_256(const U a[4], const U b[4], U prod[8]) {
   for (unsigned i = 0; i < 8; ++i) prod[i] = 0;
@@ -277,43 +267,6 @@ DEVICE_TRACE_FN void pack_replay_entry(const PackReplayArgs& a, const ReplayBigi
   for (unsigned k = 7 + s.old_stride; k < kEventWords; ++k) ev[k] = 0;
 }
 
-#ifdef DEVICE_TRACE_HOST_ONLY
-extern "C" void binary_jolt_x_pack_replay_host(const PackReplayArgs* args) {
-  const PackReplayArgs& a = *args;
-  if (a.stream_count > kClasses) {
-    latch_fail(a.failure_latch, a.failure_bit);
-    return;
-  }
-  for (unsigned s = 0; s < a.stream_count; ++s) {
-    for (U i = 0; i < U(a.streams[s].count); ++i) pack_replay_entry(a, a.streams[s], i);
-  }
-}
-
-extern "C" void binary_jolt_x_ingress_host(const Launch* args) {
-  const Launch& a = *args;
-  const U tiles = a.live ? (a.live + kTile - 1) / kTile : 0;
-  if (a.live > a.events_words / kEventWords || tiles * kClasses > a.tile_count_words) {
-    latch_fail(a.failure_latch, a.failure_bit);
-    return;
-  }
-  U counts[kClasses]{};
-  for (U i = 0; i < a.live; ++i) {
-    uint32_t ptr = 0;
-    const unsigned cls = event_class(a, i, ptr);
-    if (cls < kClasses) ++counts[cls];
-  }
-  for (unsigned c = 0; c < kClasses; ++c) {
-    if (counts[c] != U(a.prebound_counts[c])) latch_fail(a.failure_latch, a.failure_bit);
-  }
-  if (a.failure_latch && *reinterpret_cast<const uint32_t*>(a.failure_latch) != 0) return;
-  U next[kClasses]{};
-  for (U i = 0; i < a.live; ++i) {
-    uint32_t ptr = 0;
-    const unsigned cls = event_class(a, i, ptr);
-    if (cls < kClasses) write_event(a, i, cls, ptr, next[cls]++);
-  }
-}
-#else
 __global__ void x_ingress_census(Launch a) {
   __shared__ unsigned counts[kClasses];
   if (threadIdx.x < kClasses) counts[threadIdx.x] = 0;
@@ -406,6 +359,5 @@ extern "C" int binary_jolt_x_ingress_launch(const Launch* args, void* stream) {
   if (tiles) x_ingress_scatter<<<unsigned(tiles), kTile, 0, s>>>(*args);
   return int(cudaGetLastError());
 }
-#endif
 
 }  // namespace x_ingress
