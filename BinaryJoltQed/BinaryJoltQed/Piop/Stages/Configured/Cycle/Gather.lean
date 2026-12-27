@@ -26,7 +26,7 @@ straddle scalars, `crates/binary-jolt-verifier/src/verifier/lanes.rs::Gather::pa
 * `CycleGather.group`: the gather member as a hosted group of one member.
 * `CycleGather.stage`: a native batch with a side family, hosted with the gather member.
 
-`Configured/CycleGatherCert.lean` certifies the stage and computes its error.
+`Configured/Cycle/GatherCert.lean` certifies the stage and computes its error.
 
 ## Implementation notes
 

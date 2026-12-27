@@ -2266,9 +2266,9 @@ import BinaryJoltQed.Piop.Stages.ColFold
 import BinaryJoltQed.Piop.Stages.ColFoldCert
 import BinaryJoltQed.Piop.Stages.Configured.Bytecode
 import BinaryJoltQed.Piop.Stages.Configured.BytecodeCert
-import BinaryJoltQed.Piop.Stages.Configured.CycleGather
-import BinaryJoltQed.Piop.Stages.Configured.CycleGatherCert
-import BinaryJoltQed.Piop.Stages.Configured.CycleRouters
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.Gather
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.GatherCert
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.Routers
 import BinaryJoltQed.Piop.Stages.Cycles.Defs
 import BinaryJoltQed.Piop.Stages.Cycles.Mirror
 import BinaryJoltQed.Piop.Stages.Cycles.Reduce

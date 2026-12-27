@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Configured.CycleRouters
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.Routers
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroup
 import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsRoute
 

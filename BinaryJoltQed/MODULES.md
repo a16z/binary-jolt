@@ -2299,9 +2299,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/ColFoldCert.lean`](BinaryJoltQed/Piop/Stages/ColFoldCert.lean) | The column point and the direct opening up to its trace claim are certified | hand-written |
 | [`Piop/Stages/Configured/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Configured/Bytecode.lean) | `memory.bytecode` on configured rows | hand-written |
 | [`Piop/Stages/Configured/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Configured/BytecodeCert.lean) | `memory.bytecode` on configured rows is certified | hand-written |
-| [`Piop/Stages/Configured/CycleGather.lean`](BinaryJoltQed/Piop/Stages/Configured/CycleGather.lean) | The gather member of `router.cycles` | hand-written |
-| [`Piop/Stages/Configured/CycleGatherCert.lean`](BinaryJoltQed/Piop/Stages/Configured/CycleGatherCert.lean) | The gather member of `router.cycles` is certified | hand-written |
-| [`Piop/Stages/Configured/CycleRouters.lean`](BinaryJoltQed/Piop/Stages/Configured/CycleRouters.lean) | The five cycle routers of `router.cycles`, for any native configuration | hand-written |
+| [`Piop/Stages/Configured/Cycle/Gather.lean`](BinaryJoltQed/Piop/Stages/Configured/Cycle/Gather.lean) | The gather member of `router.cycles` | hand-written |
+| [`Piop/Stages/Configured/Cycle/GatherCert.lean`](BinaryJoltQed/Piop/Stages/Configured/Cycle/GatherCert.lean) | The gather member of `router.cycles` is certified | hand-written |
+| [`Piop/Stages/Configured/Cycle/Routers.lean`](BinaryJoltQed/Piop/Stages/Configured/Cycle/Routers.lean) | The five cycle routers of `router.cycles`, for any native configuration | hand-written |
 | [`Piop/Stages/Cycles/Defs.lean`](BinaryJoltQed/Piop/Stages/Cycles/Defs.lean) | The records of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Mirror.lean`](BinaryJoltQed/Piop/Stages/Cycles/Mirror.lean) | The mirror identities of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Reduce.lean`](BinaryJoltQed/Piop/Stages/Cycles/Reduce.lean) | The final cycle reduction `reduce.cycles` as a draw and a batch | hand-written |

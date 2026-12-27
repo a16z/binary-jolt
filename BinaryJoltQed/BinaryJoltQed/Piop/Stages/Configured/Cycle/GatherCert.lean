@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.HostedBatchCert
-import BinaryJoltQed.Piop.Stages.Configured.CycleGather
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.Gather
 
 /-!
 # The gather member of `router.cycles` is certified
