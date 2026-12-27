@@ -194,7 +194,7 @@ impl Serialize for Events<'_> {
                         .name
                         .split_once('.')
                         .map_or(span.name, |(prefix, _)| prefix);
-                    let mut args = json!({
+                    let args = json!({
                         "profile_index": profile_index,
                         "span_id": span.id,
                         "parent_id": span.parent_id,
@@ -202,11 +202,8 @@ impl Serialize for Events<'_> {
                         "self_ms": span.self_ms,
                         "enters": span.enters,
                         "rss_delta_mib": span.metrics.rss_delta_bytes.map(|b| b as f64 / (KIB * KIB) as f64),
+                        "max_phys_mib": span.metrics.max_phys_kib.map(|k| k as f64 / KIB as f64),
                     });
-                    if !profile.omit_lifetime_peak {
-                        args["max_phys_mib"] =
-                            json!(span.metrics.max_phys_kib.map(|k| k as f64 / KIB as f64));
-                    }
                     events.serialize_element(&json!({
                         "ph": "X", "name": span.name, "cat": cat,
                         "ts": ts(entry.start), "dur": micros(entry.duration),

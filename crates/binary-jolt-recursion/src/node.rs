@@ -144,6 +144,14 @@ pub trait NodeProver {
     #[cfg(feature = "cuda-plan")]
     fn reuse_cuda_backend(&mut self, _ordinal: usize, _backend: CudaBackend) {}
 
+    /// Releases any owned device backend and surfaces late drain or teardown faults.
+    fn finish(self) -> PipelineResult<()>
+    where
+        Self: Sized,
+    {
+        Ok(())
+    }
+
     fn expanded_rows(_request: &Self::Request) -> Option<usize> {
         None
     }

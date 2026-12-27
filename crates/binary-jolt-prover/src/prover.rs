@@ -35,16 +35,15 @@ pub use descriptor::PendingAdviceCommit;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 pub mod mutant;
 
+#[cfg(feature = "test-utils")]
+use crate::commitment::driver::VerifierSetup;
 use crate::key::ProverStatic;
 use crate::key::StaticBytecode;
 use crate::optimized::source::SourcePreparation;
 use crate::plane::clear_spare_columns;
 use crate::{
     backend::BinaryJoltBackend,
-    commitment::{
-        driver::{BitsCommitmentDriver, VerifierSetup},
-        BitsCommitmentProver, PcsDispatchError,
-    },
+    commitment::{driver::BitsCommitmentDriver, BitsCommitmentProver, PcsDispatchError},
     error::BinaryJoltProverError,
     family::{BigintRecordSource, FamilyWitness},
     plane::{BinaryJoltPlane, BinaryJoltWitness, DigitWord, InitialRam, TraceRef, WitnessTrace},
@@ -56,18 +55,11 @@ use crate::{
     },
 };
 use backend::driver::{DriverBackend, TraceSource};
-use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_arith::Bytecode;
 use binary_jolt_arith::LOG_SHEET_COLUMNS;
-use binary_jolt_keccak::{EventSchedule, Shape};
-use binary_jolt_kernels::product_tree::ProductRoundInterpolation;
-#[cfg(feature = "test-utils")]
-use binary_jolt_pcs::open::fault::HostClosingWork;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::key::ProgramKey;
-#[cfg(feature = "test-utils")]
-use binary_jolt_verifier::proof::header_probe;
 use binary_jolt_verifier::{
     admission::descriptor::DomainError,
     commitment::{BitsCommitmentScheme, BitsGeometry, BitsOpening, OpeningRequest, StaticOpening},
@@ -84,338 +76,16 @@ use binary_jolt_verifier::{
 };
 use jolt_field::F128;
 use jolt_kernels::{KernelContext, KernelError};
-use std::any::Any;
 use std::io::{Error as IoError, ErrorKind};
-use std::mem;
 use std::ops::Deref;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
+use std::sync::Arc;
 use tracing::Span;
-
-struct WarmScopeEntry {
-    fault: Arc<WarmRequestFault>,
-    watchdog: Option<Arc<dyn WarmTeardownWatchdog>>,
-}
-
-static WARM_FAULT_ACTIVE: AtomicBool = AtomicBool::new(false);
-static ACTIVE_WARM_FAULT: Mutex<Option<WarmScopeEntry>> = Mutex::new(None);
-
-/// Request-scoped watchdog hook registered by the warm runner so lower crates
-/// can bound cancellation and cleanup joins without depending on recursion.
-pub trait WarmTeardownWatchdog: Send + Sync {
-    /// Latches a request-wide teardown deadline that stays armed until request
-    /// cleanup completes (`fault = true` selects the shorter fault/panic budget).
-    fn latch_request(&self, fault: bool);
-
-    /// Arms an independent normal teardown deadline for one blocking worker join,
-    /// separate from any persistent request deadline or other concurrent joins.
-    /// Passing the returned token to [`release_request_join`] disarms only this
-    /// join's entry.
-    fn latch_request_join(&self) -> Option<u64> {
-        self.latch_request(false);
-        None
-    }
-
-    /// Releases the independent normal teardown deadline identified by `token`,
-    /// leaving every other concurrent join and any persistent request or fault
-    /// deadline armed.
-    fn release_request_join(&self, _token: u64) {}
-
-    /// Enters a scoped teardown deadline that disarms when the returned token drops.
-    fn enter_scoped(&self, fault: bool) -> Box<dyn Any + Send>;
-}
-
-/// Guard for a normal-mode request latch installed around one warm worker join.
-/// Calling [`release`](Self::release) disarms only the deadline installed by
-/// this join, preserving any pre-existing or escalated request deadline.
-pub struct WarmJoinLatch {
-    watchdog: Arc<dyn WarmTeardownWatchdog>,
-    token: Option<u64>,
-}
-
-impl WarmJoinLatch {
-    pub fn release(mut self) {
-        if let Some(token) = self.token.take() {
-            self.watchdog.release_request_join(token);
-        }
-    }
-}
-
-impl Drop for WarmJoinLatch {
-    fn drop(&mut self) {
-        if thread::panicking() {
-            self.watchdog.latch_request(true);
-        }
-    }
-}
-
-/// Scoped warm teardown lease; dropping it disarms the lease and checks its deadline.
-pub struct WarmTeardownLease {
-    _token: Box<dyn Any + Send>,
-}
-
-/// Disposes of a secondary panic payload caught during cleanup or worker join
-/// without ever dropping an arbitrary payload during active unwinding.
-pub fn dispose_panic_payload(payload: Box<dyn Any + Send>) {
-    if thread::panicking() {
-        mem::forget(payload);
-        return;
-    }
-    if let Err(double_payload) = catch_unwind(AssertUnwindSafe(move || drop(payload))) {
-        mem::forget(double_payload);
-    }
-}
-
-/// Request-scoped teardown fault flag shared by warm-runner cleanup guards and
-/// Drop-only worker retirement paths.
-#[derive(Debug, Default)]
-pub struct WarmRequestFault {
-    faulted: AtomicBool,
-    first_error: Mutex<Option<String>>,
-}
-
-impl WarmRequestFault {
-    pub fn record(&self, message: impl Into<String>) {
-        self.faulted.store(true, Ordering::Release);
-        let mut slot = self
-            .first_error
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if slot.is_none() {
-            *slot = Some(message.into());
-        }
-    }
-
-    pub fn is_faulted(&self) -> bool {
-        self.faulted.load(Ordering::Acquire)
-    }
-
-    pub fn take_error(&self) -> Option<String> {
-        if !self.is_faulted() {
-            return None;
-        }
-        let mut slot = self
-            .first_error
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        Some(
-            slot.take()
-                .unwrap_or_else(|| "warm teardown fault".to_owned()),
-        )
-    }
-}
-
-/// Installs a [`WarmRequestFault`] for the duration of one warm request so any
-/// Drop-only worker join or CUDA teardown error reaches the request's fault flag.
-pub struct WarmFaultScope {
-    previous: Option<WarmScopeEntry>,
-}
-
-impl WarmFaultScope {
-    pub fn enter(flag: Arc<WarmRequestFault>) -> Self {
-        Self::enter_inner(flag, None)
-    }
-
-    pub fn enter_with_watchdog(
-        flag: Arc<WarmRequestFault>,
-        watchdog: Arc<dyn WarmTeardownWatchdog>,
-    ) -> Self {
-        Self::enter_inner(flag, Some(watchdog))
-    }
-
-    fn enter_inner(
-        fault: Arc<WarmRequestFault>,
-        watchdog: Option<Arc<dyn WarmTeardownWatchdog>>,
-    ) -> Self {
-        let mut slot = ACTIVE_WARM_FAULT
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let previous = slot.replace(WarmScopeEntry { fault, watchdog });
-        WARM_FAULT_ACTIVE.store(true, Ordering::Release);
-        Self { previous }
-    }
-}
-
-impl Drop for WarmFaultScope {
-    fn drop(&mut self) {
-        let mut slot = ACTIVE_WARM_FAULT
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *slot = self.previous.take();
-        WARM_FAULT_ACTIVE.store(slot.is_some(), Ordering::Release);
-    }
-}
-
-/// Records a teardown or worker-retirement failure on the active warm request.
-/// Cold processes never enter a [`WarmFaultScope`], so this returns immediately
-/// on a single atomic load without locking.
-pub fn record_warm_teardown_fault(message: impl FnOnce() -> String) {
-    if !WARM_FAULT_ACTIVE.load(Ordering::Acquire) {
-        return;
-    }
-    let active = ACTIVE_WARM_FAULT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .map(|entry| Arc::clone(&entry.fault));
-    if let Some(flag) = active {
-        flag.record(message());
-    }
-}
-
-/// Latches a request-wide teardown watchdog deadline on the active warm request.
-/// Cold processes never enter a [`WarmFaultScope`], so this returns immediately
-/// on a single atomic load without locking.
-pub fn latch_warm_teardown(fault: bool) {
-    if !WARM_FAULT_ACTIVE.load(Ordering::Acquire) {
-        return;
-    }
-    let watchdog = ACTIVE_WARM_FAULT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .and_then(|entry| entry.watchdog.clone());
-    if let Some(watchdog) = watchdog {
-        watchdog.latch_request(fault);
-    }
-}
-
-/// Arms an independent normal teardown deadline around one warm worker join.
-/// Calling [`WarmJoinLatch::release`] on clean retirement releases only the
-/// deadline installed by this call.
-pub fn latch_warm_teardown_join() -> Option<WarmJoinLatch> {
-    if !WARM_FAULT_ACTIVE.load(Ordering::Acquire) {
-        return None;
-    }
-    let watchdog = ACTIVE_WARM_FAULT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .and_then(|entry| entry.watchdog.clone())?;
-    let token = watchdog.latch_request_join();
-    Some(WarmJoinLatch { watchdog, token })
-}
-
-/// Enters a scoped teardown watchdog lease on the active warm request.
-/// Cold processes never enter a [`WarmFaultScope`], so this returns `None`
-/// immediately on a single atomic load without locking.
-pub fn enter_warm_teardown_lease(fault: bool) -> Option<WarmTeardownLease> {
-    if !WARM_FAULT_ACTIVE.load(Ordering::Acquire) {
-        return None;
-    }
-    let watchdog = ACTIVE_WARM_FAULT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-        .and_then(|entry| entry.watchdog.clone());
-    watchdog.map(|watchdog| WarmTeardownLease {
-        _token: watchdog.enter_scoped(fault),
-    })
-}
-
-#[cfg(feature = "test-utils")]
-static PROGRAM_TABLES_PRIMED: AtomicBool = AtomicBool::new(false);
-
-/// Populates the Keccak schedule table over all legal shapes via the existing
-/// public `EventSchedule::shared` API, primes prover/arith/kernel math tables,
-/// and starts the deferred-drop worker once at runner setup.
-pub fn prime_program_tables() -> Result<(), &'static str> {
-    const KECCAK_GKR_DEPTH: usize = 12;
-    let all_layers = (1_u32 << KECCAK_GKR_DEPTH) - 1;
-    for log_instances in Shape::MIN_LOG_INSTANCES..=Shape::MAX_LOG_INSTANCES {
-        let shape = Shape::new(log_instances, KECCAK_GKR_DEPTH)
-            .map_err(|_| "failed to build Keccak schedule shape during setup")?;
-        for ticks in 0..=KECCAK_GKR_DEPTH {
-            let standalone = (1_u32 << (KECCAK_GKR_DEPTH - ticks)) - 1;
-            let ticked = all_layers & !standalone;
-            let schedule = EventSchedule::shared(shape, ticked)
-                .map_err(|_| "failed to prime Keccak event schedule during setup")?;
-            let _ = schedule.events();
-            let _ = schedule
-                .nonce_bits()
-                .map_err(|_| "failed to prime Keccak nonce widths during setup")?;
-        }
-    }
-    for opcode in MOpcode::ALL {
-        let _ = opcode.class();
-    }
-    let _ = ProductRoundInterpolation::new(1);
-    let _ = ProductRoundInterpolation::new(2);
-    execution::warm_deferred_drop_worker();
-    #[cfg(feature = "test-utils")]
-    PROGRAM_TABLES_PRIMED.store(true, Ordering::Release);
-    Ok(())
-}
-
-/// Whether `prime_program_tables` completed successfully at setup.
-#[cfg(feature = "test-utils")]
-pub fn program_tables_primed() -> bool {
-    PROGRAM_TABLES_PRIMED.load(Ordering::Acquire)
-}
-
-/// Flushes asynchronous deferred drops and clears process-wide and thread-local
-/// block-derived caches so no block state crosses a persistent runner boundary.
-/// Fails closed if any cleanup step does not succeed on every worker.
-pub fn clear_request_caches() -> Result<(), &'static str> {
-    let mut error = None;
-    if let Err(err) = execution::flush_deferred_drops() {
-        let _ = error.get_or_insert(err);
-    }
-    if let Err(err) = crate::optimized::routers::attached::clear_router_tile_caches() {
-        let _ = error.get_or_insert(err);
-    }
-    let clear_thread_locals = || -> Result<(), &'static str> {
-        #[cfg(feature = "test-utils")]
-        {
-            let _ = header_probe::observe(|| ());
-            let _ = header_probe::observe_class_projections(|| ());
-            HostClosingWork::reset();
-        }
-        batches::openings::shrink_openings_stack()
-    };
-    if let Err(err) = clear_thread_locals() {
-        let _ = error.get_or_insert(err);
-    }
-    for worker_result in rayon::broadcast(|_| clear_thread_locals()) {
-        if let Err(err) = worker_result {
-            let _ = error.get_or_insert(err);
-        }
-    }
-    match error {
-        None => Ok(()),
-        Some(err) => Err(err),
-    }
-}
-
-#[cfg(feature = "test-utils")]
-pub fn expand_table_caches_empty() -> bool {
-    crate::continuation::expand_table_caches_empty()
-}
-
-#[cfg(feature = "test-utils")]
-pub fn router_tile_caches_empty_all_threads() -> bool {
-    crate::optimized::routers::attached::router_tile_caches_empty()
-}
-
-#[cfg(feature = "test-utils")]
-pub fn seed_router_tile_caches_for_test() {
-    crate::optimized::routers::attached::seed_router_tile_caches_for_test();
-}
-
-#[cfg(feature = "test-utils")]
-pub fn defer_drop_for_test<T: Send + 'static>(value: T) {
-    execution::defer_drop_for_test(value);
-}
 
 /// Shared verifier preprocessing and scheme-specific prover setup for a single program.
 pub struct ProverPreprocessing<S: BitsCommitmentDriver> {
     verifier: VerifierPreprocessing<S::Scheme>,
     scheme: S::ProverSetup,
     statics: ProverStatic<S>,
-    #[cfg(feature = "test-utils")]
-    verifier_generation: u64,
 }
 
 impl<S: BitsCommitmentDriver> Deref for ProverPreprocessing<S> {
@@ -427,37 +97,6 @@ impl<S: BitsCommitmentDriver> Deref for ProverPreprocessing<S> {
 impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
     pub fn verifier(&self) -> &VerifierPreprocessing<S::Scheme> {
         &self.verifier
-    }
-
-    /// Rebuilds the verifier view from the immutable committed key so per-request
-    /// census, shape, and port-plan caches start empty on the next request.
-    /// Fails closed when no committed key is bound.
-    pub fn reset_verifier_caches(&mut self) -> Result<(), DomainError>
-    where
-        VerifierSetup<S>: Clone,
-    {
-        let key = self
-            .verifier
-            .key()
-            .cloned()
-            .ok_or(DomainError::NotAdmitted)?;
-        let verifier = VerifierPreprocessing::committed(
-            key,
-            self.verifier.scheme().clone(),
-            self.verifier.admission(),
-        );
-        let _row = verifier.registration()?;
-        self.verifier = verifier;
-        #[cfg(feature = "test-utils")]
-        {
-            self.verifier_generation += 1;
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub fn verifier_generation(&self) -> u64 {
-        self.verifier_generation
     }
 
     /// Trace options for the parameter set bound by the selected registration.
@@ -494,7 +133,6 @@ impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
             ),
             scheme: self.scheme,
             statics: self.statics,
-            verifier_generation: 0,
         }
     }
 

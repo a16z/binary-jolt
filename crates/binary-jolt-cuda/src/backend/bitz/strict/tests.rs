@@ -58,6 +58,7 @@ use binary_jolt_verifier::HashSuite;
 use common::jolt_device::MemoryConfig;
 use jolt_field::F128;
 use jolt_sumcheck::ProveRounds;
+use jolt_transcript::ClearDomain;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 use super::*;
@@ -213,6 +214,7 @@ impl ResidentBigintBridge for TestResidentBridge {
                     .planned_phases(),
             );
             let registered = RegisteredBigint::register(
+                &ClearDomain,
                 placement,
                 &leaves.bigint_native,
                 (transcript, &mut fake_vecs),
@@ -224,6 +226,7 @@ impl ResidentBigintBridge for TestResidentBridge {
         }
         let Some((proof, generation, proof_start)) = self.provenance else {
             let registered = RegisteredBigint::register(
+                &ClearDomain,
                 placement,
                 &leaves.bigint_native,
                 (transcript, vectors),

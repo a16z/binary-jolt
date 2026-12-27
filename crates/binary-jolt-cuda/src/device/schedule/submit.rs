@@ -323,17 +323,11 @@ impl PendingSchedule<'_> {
                 #[cfg(all(feature = "test-utils", feature = "cuda"))]
                 vram::mark("whir_complete", ctx.device().compute.addr(), 0, 0);
                 let device_ms = events.elapsed_ms()?;
-                if ctx.is_strict_teardown() {
-                    let span =
-                        tracing::info_span!("cuda.whir.open.first_record", device_ms).entered();
-                    drop(span);
-                    if let Err(error) = events.close() {
-                        ctx.record_worker_fault(&error);
-                        return Err(error.into());
-                    }
-                } else {
-                    let _span =
-                        tracing::info_span!("cuda.whir.open.first_record", device_ms).entered();
+                let span = tracing::info_span!("cuda.whir.open.first_record", device_ms).entered();
+                drop(span);
+                if let Err(error) = events.close() {
+                    ctx.record_worker_fault(&error);
+                    return Err(error.into());
                 }
             }
             plan.receipt(&values)
@@ -560,10 +554,9 @@ impl PreparedSchedule<'_> {
             0,
             0,
         );
-        let strict_teardown = ctx.is_strict_teardown();
         ctx.launch_leases("CUDA schedule", leases, |stream| {
             if timing {
-                match RouterTimings::new(&plan.spans, strict_teardown) {
+                match RouterTimings::new(&plan.spans) {
                     Ok(record) => {
                         record.emit_plan();
                         timings = Some(record);
@@ -572,7 +565,7 @@ impl PreparedSchedule<'_> {
                 }
             }
             if whir && tracing::enabled!(Level::INFO) {
-                match EventPair::new(strict_teardown) {
+                match EventPair::new() {
                     Ok(events) => first_record = Some(events),
                     Err(status) => return status,
                 }

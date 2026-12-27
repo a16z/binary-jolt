@@ -66,8 +66,8 @@ use self::grind::grind_on;
 pub(crate) use self::grind::GRIND_FIELDS;
 #[cfg(feature = "cuda")]
 pub(crate) use self::ingress::{
-    broadcast_staging_pack_pool, spawn_staged_ingress, stage_rows_compact_or_staged,
-    PendingIngress, ReduceGate, StagedIngress, StagedIngressTarget,
+    spawn_staged_ingress, stage_rows_compact_or_staged, PendingIngress, ReduceGate, StagedIngress,
+    StagedIngressTarget,
 };
 use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
@@ -96,19 +96,6 @@ pub(crate) use self::static_rows::{ImageFace, StaticRows};
 pub(super) const STATIC_ROWS: &str = "static WHIR rows";
 pub(super) const STATIC_CODEWORD: &str = "static WHIR codeword";
 pub(super) const STATIC_TREE: &str = "static WHIR tree";
-
-/// Initializes the process-wide staged ingress packing thread pool
-/// deterministically at warm runner setup.
-pub fn prime_staging_pack_pool() -> Result<(), &'static str> {
-    #[cfg(feature = "cuda")]
-    {
-        self::ingress::prime_staging_pack_pool()
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        Ok(())
-    }
-}
 pub(super) const STATIC_OPEN: &str = "static WHIR open";
 pub(super) const STATIC_GROUPS: &str = "static WHIR leaves";
 
