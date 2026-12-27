@@ -22,7 +22,7 @@ residual of the pointer certificate. The live mask is folded into the weight, so
 round has degree `max(3, d + 1)`: `d + 1` for the weighted digit product, `3` for `eq` times the
 quadratic residual (`crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordRelation`,
 `masked_degree`, lines 57-61; `RecordReduction::planned_degrees`,
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:301-309`).
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:299-307`).
 
 After the rounds the prover sends the `planned_read_count = d + |mirrored| + 1` certificate
 reads at the record point `ρ`, the digits first
@@ -84,7 +84,7 @@ variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertific
 word-bit point `r_bit`, the cycle point `r₃`, the pointer certificate vector (gather
 coefficients `c_j`, coverage coefficient `β`, certificate point `τ`, mirror coefficients) and
 the claim `c_rec = ∑_j c_j W_j(r_bit, r₃) + β count_M`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction` (lines 289-298) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction` (lines 287-296) -/
 structure MRecordInput where
   /-- The word-bit point `r_bit` of `spartan.outer`. -/
   bitPoint : Fin wordBits → F128
@@ -125,7 +125,7 @@ def mRecordReductionDegree : ℕ :=
 
 /-- **The verifier's terminal** at the record point `ρ` from the sent reads `v`:
 `(Ω̃_c(ρ, r_bit) + β prefixMass(ρ)) ∏_u v_{digit u} + eq(τ, ρ) res(v, prefixMass(ρ))`.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:347-368` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:345-366` -/
 def mRecordTerminal (x : MRecordInput view certificate) (ρ : Fin view.logRecords → F128)
     (v : Fin certificate.readCount → F128) : F128 :=
   (multilinearAt ρ (recordWeightTable weights x.bitPoint (gatherCoefficients x.draws)) +
@@ -147,7 +147,7 @@ def MRecordClaimHolds (x : MRecordInput view certificate) (d : O.Data) : Prop :=
 /-- **The pointer output claims hold**: every sent read is the true certificate read at `ρ`.
 These are the claims that `RecordReduction::verifier_claims` turns into pointer `TensorClaim`s
 on `O_trace` for `reduce.cycles`
-(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:370-377`). -/
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`). -/
 def MRecordPointerClaims (y : MRecordOutput view certificate) (d : O.Data) : Prop :=
   ∀ k, y.reads k = mRecordTrueReads view certificate y.input d y.point k
 

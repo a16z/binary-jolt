@@ -79,7 +79,7 @@ instance (`ZicclsmAdmitted.onLayout_eq`), so that every stage reads one bit tabl
 
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`: `memory.read`
   (lines 42-54), `memory.value` (lines 81-104) and `memory.bytecode` with the port members
-  (lines 106-241).
+  (lines 106-240).
 * `crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` (lines 111-117): the store
   increment claims come before the straddle port claims
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/claims.rs::take_straddles`,

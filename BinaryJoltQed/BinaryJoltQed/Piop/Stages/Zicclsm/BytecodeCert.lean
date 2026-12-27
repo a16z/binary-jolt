@@ -31,7 +31,7 @@ when one is. The halt check, the draw bound and the address batch are those of
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-241`: the order of the halt
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-240`: the order of the halt
   check, the draw of `γ`, the port draw and the fused batch.
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify`.
 -/
