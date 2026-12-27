@@ -210,14 +210,16 @@ theorem straddleCyclesQuiet_of_lanes {bits : adm.layout.BitTable}
   cases hvalid : adm.pub.valid ⟨_, bound⟩ with
   | false =>
     have off := (adm.encoded.invalid _ hvalid).1
-    have none : selected (fun q => (ofBool (adm.pub.variant ⟨_, bound⟩ q) : ZMod 2)) = none := by
+    have none :
+        selected (fun q => (ofBool (adm.pub.variant ⟨_, bound⟩ q) : ZMod 2)) = none := by
       simp only [off]
       decide
     rw [BytecodeRow.accessKind, variant, none, Option.bind_none, Option.bind_none] at kind
     exact absurd kind (by simp)
   | true =>
     obtain ⟨q, v, hv, hq, -, -, -, -, hstore, -⟩ := adm.encoded.kinds _ hvalid
-    have sel : selected (fun q' => (ofBool (adm.pub.variant ⟨_, bound⟩ q') : ZMod 2)) = some q := by
+    have sel :
+        selected (fun q' => (ofBool (adm.pub.variant ⟨_, bound⟩ q') : ZMod 2)) = some q := by
       have : (fun q' => (ofBool (adm.pub.variant ⟨_, bound⟩ q') : ZMod 2)) =
           fun q' => if q' = q then 1 else 0 := by
         funext q'
@@ -299,7 +301,8 @@ theorem combinedProtection_splits_of_lanes (d : O.Data) (pre : ZicclsmPre adm vi
         combinedProtectionResidual H (zicclsmProtectedResidual adm (bitsOf d))
           (Tables.protectedMask adm.protectedWords) d (bits bit) (bits cycle) k = 0) ↔
       (∀ bit cycle, zicclsmProtectedResidual adm (bitsOf d) bit cycle = 0) ∧
-        ∀ k bit cycle, Tables.protectedMask adm.protectedWords k * H.portWrites d k bit cycle = 0 :=
+        ∀ k bit cycle,
+          Tables.protectedMask adm.protectedWords k * H.portWrites d k bit cycle = 0 :=
   combinedProtection_splits_of_pre view H bitsOf d pre writes
     (straddleCyclesQuiet_of_pre view bitsOf d pre lanes)
 
@@ -308,7 +311,8 @@ PIOP**: `zicclsmProtectionSide_zero_of_pre` with the straddling-cycle premise di
 remains is `PortWritesAtStores`, `ZicclsmLaneRowsHold` and the port writes vanishing at the
 protected words. -/
 theorem zicclsmProtectionSide_zero_of_lanes
-    (HC : CycleRoutersInput adm.layout.logT → PortMemoryHooks O adm.layout.logKRam adm.layout.logT)
+    (HC : CycleRoutersInput adm.layout.logT →
+      PortMemoryHooks O adm.layout.logKRam adm.layout.logT)
     (c : CycleRoutersInput adm.layout.logT) (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
     (writes : PortWritesAtStores adm view (HC c) d) (lanes : ZicclsmLaneRowsHold adm (bitsOf d))
     (noPorts : ∀ k bit cycle,
