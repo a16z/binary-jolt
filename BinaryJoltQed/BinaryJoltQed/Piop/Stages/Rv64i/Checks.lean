@@ -12,16 +12,15 @@ statement, without unfolding an input builder.
 ## Main statements
 
 * `eval_rv64i`: the verifier's checks of the plain RV64I PIOP, stage by stage, as formulas.
-* `eval_run_of`, `eval_output_of`: one `run` line, and the last line, when the stage's checks and
-  output are already written out.
 * `eval_cycleReduction_plain`: the checks of `reduce.cycles` on the plain shape, where no member
   defers.
 
 ## Implementation notes
 
-The proof nests one `eval_run_of` step per `run` line, each fed with that stage's `eval_` lemma,
-so no rewrite walks the checks of the earlier stages. The input builders of the block are then
-unfolded by `dsimp`, and the remaining differences are definitional (`congr`).
+The proof nests one `eval_run_of` step per `run` line (`ScopeBlock.lean`), each fed with that
+stage's `eval_` lemma, so no rewrite walks the checks of the earlier stages. The input builders
+of the block are then unfolded by `dsimp`, and the remaining differences are definitional
+(`congr`).
 -/
 
 noncomputable section
@@ -36,37 +35,6 @@ open BinaryJoltQed.Verifier (Admitted)
 open BinaryJoltQed.Verifier.Stages.Memory.Bytecode (haltCheck)
 open BinaryJoltQed.Verifier.Stages.Router.Cycles (Values)
 open BinaryJoltQed.Verifier.Transcript (F128)
-
-section Lines
-
-variable {O : OracleBundle} {In Out B : Type} {q : OracleProtocolSpec}
-
-/-- **A `run` line whose stage evaluates to `(c, y, d)`, followed by a rest that evaluates to
-`(c', z)` at `y`**: the checks `c ++ c'` and the rest's output and data. This is
-`eval_stage_bind` with both evaluations already written out, so that a block's checks are proved
-by nesting one step per `run` line. -/
-theorem eval_run_of {s : Stage O In Out} {k : Out → Choreo .oracle (.base O) O Unit Unit B q}
-    {x : In} {d : O.Data} {tr₁ : OracleTranscript s.spec} {tr : OracleTranscript q} {c c'}
-    {y : Out} {z} (h : (s.script x).eval d tr₁ = (c, y, d)) (hk : (k y).eval d tr = (c', z)) :
-    ((s.script x).bind k).eval d (Generic.Transcript.append _ (fun _ => _) tr₁ tr) =
-      (c ++ c', z) := by
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [h]
-  dsimp only
-  rw [hk]
-
-/-- **The last `run` line and the `output` line, when the stage evaluates to `(c, y, d)`**. -/
-theorem eval_output_of {s : Stage O In Out} {x : In} {d : O.Data} {tr₁ : OracleTranscript s.spec}
-    {c} {y : Out} (h : (s.script x).eval d tr₁ = (c, y, d)) :
-    ((s.script x).bind fun u => outputLine u).eval d
-        (Generic.Transcript.append _ (fun _ => _) tr₁ ⟨⟩) = (c, y, d) := by
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [h]
-  exact Prod.ext (List.append_nil c) rfl
-
-end Lines
 
 variable (admitted : Admitted) {O : OracleBundle} (view : TableView admitted O)
   (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)

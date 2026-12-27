@@ -482,14 +482,14 @@ theorem eval_rv64i_stages (x : SpartanOuterInput) (d : O.Data)
         reduce.2.1).eval d trOpen
       (outer.1 ++ (slots.1 ++ (router.1 ++ (read.1 ++ (value.1 ++ (bytecode.1 ++
         (reduce.1 ++ opening.1)))))), (), d) := by
-  rw [rv64i_eq_bind, rv64iTranscript, eval_stage_bind (spartanOuterStage_cert admitted bitsOf),
-    eval_stage_bind (routerSlotsDeferredStage_cert admitted bitsOf),
-    eval_stage_bind (routerCyclesDeferredStage_cert admitted bitsOf),
-    eval_stage_bind (memoryReadStage_cert admitted bitsOf),
-    eval_stage_bind (memoryValueStage_cert admitted bitsOf),
-    eval_stage_bind (memoryBytecodeStage_cert admitted bitsOf),
-    eval_stage_bind (cycleReductionStage_cert view (plainRv64iShape mirror)),
-    eval_stage_bind_output (columnOpeningStage_cert view (plainRv64iShape mirror) oracle)]
+  rw [rv64i_eq_bind, rv64iTranscript, Stage.Cert.eval_bind (spartanOuterStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (routerSlotsDeferredStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (routerCyclesDeferredStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (memoryReadStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (memoryValueStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (memoryBytecodeStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (cycleReductionStage_cert view (plainRv64iShape mirror)),
+    Stage.Cert.eval_bind_output (columnOpeningStage_cert view (plainRv64iShape mirror) oracle)]
 
 /-- **The input claims of `rv64iStage` are `Rv64iPre`**, by definition. -/
 theorem rv64iStage_pre (x : SpartanOuterInput) (d : O.Data) :
