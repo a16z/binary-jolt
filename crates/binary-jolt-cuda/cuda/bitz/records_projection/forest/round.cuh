@@ -579,7 +579,7 @@ __global__ void forest_dense_prep(ForestWriter* w, unsigned* fault,
 // One-pass cross-block GF(2^128) accumulation: thread 0 of each block XORs
 // its block-reduced partial into `reply[0..A]` without a second reduction pass.
 template<unsigned A>
-__device__ __forceinline__ void forest_block_xor_reply(const F128 (&sums)[A], F128* reply) {
+__device__ __forceinline__ void forest_block_xor_reply(F128 (&sums)[A], F128* reply) {
   F128 reduced[A];
   bjc::block_reduce(sums, reduced);
   if (!threadIdx.x) {
