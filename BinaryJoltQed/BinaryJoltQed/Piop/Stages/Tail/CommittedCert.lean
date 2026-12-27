@@ -16,11 +16,7 @@ points of their inputs, so that later claims can be stated at the outputs: `memo
 the bit point `p` and the cycle point `r₃` of its input (`memoryReadStage_keeps`), `memory.value`
 outputs the address point `a_ram` and the bit point `p` of the claims it reads
 (`memoryValueStageAt_keeps`), and committed `memory.bytecode` outputs its whole input record
-(`memoryBytecodeCommittedStage_keeps`). The proofs run the tail one `run` line at a time with the
-steps `Stage.Cert.bindScopeKeeps` and `Stage.Cert.bindCompleteKeeps`; the line of `memory.image`
-uses `memoryImage_bindScope` and `memoryImage_bindComplete`, with the carried claim
-`readImageCarried` at the output of `memory.read`: the input claims of `memory.value` at the image
-value that the prover sends.
+(`memoryBytecodeCommittedStage_keeps`).
 
 The two face claims leave `memory.image` and committed `memory.bytecode` and stay in scope,
 unread, through `reduce.cycles` and `open.columns`, until the static openings check them.
@@ -38,6 +34,16 @@ unread, through `reduce.cycles` and `open.columns`, until the static openings ch
 * `completeAt_rv64iCommittedTail`, `soundAt_rv64iCommittedTail`: the committed tail is complete
   and sound at each input.
 * `rv64iCommittedTail_cert`: the committed tail is certified.
+
+## Implementation notes
+
+The proofs run the tail one `run` line at a time with the steps `Stage.Cert.bindScopeKeeps` and
+`Stage.Cert.bindCompleteKeeps`, each carrying the later claims beside the stage as a frame. The
+claim that `memory.image` carries depends on the output of `memory.read`, so its line uses
+`memoryImage_bindScope` and `memoryImage_bindComplete` with the carried claim `readImageCarried`
+at that output: the input claims of `memory.value` at the image value that the prover sends. On
+the honest key it holds at the true image value exactly when the value claims of `memory.read`
+hold (`readImageCarried_true_iff`).
 
 ## References
 

@@ -72,8 +72,8 @@ the statement's I/O layout and words (`Verifier/Admit.lean:489-496` and `545-548
 (`Piop/Stages/Memory/Read.lean:642-643`), and the entry PC `entry` and the final PC `final` in
 the input claim of committed `memory.bytecode` (`claimedValue`,
 `Piop/Stages/Memory/Bytecode.lean:396-397`). The error of the block is the sum of
-the stage errors (`rv64iCommittedTailStage_errBound`):
-`(4a + 2m + 7t + 5)/|F| + (2b + 3)/|F| + (2 + t·D)/|F| + ε_open`, with `a = log K_ram`,
+the stage errors (`rv64iCommittedTailStage_errBound`): `(4a + 3t + 1)/|F| + (2m + 2)/|F| +
+(4t + 2)/|F| + (2b + 3)/|F| + (2 + t·D)/|F| + ε_open`, with `a = log K_ram`,
 `m = log` of the image words, `t = log T`, `b = log K_bc`, `D` the cycle degree and `ε_open` the
 error of `open.columns`. The static openings draw nothing and add no error.
 
@@ -457,32 +457,29 @@ theorem eval_rv64iCommittedTail (x : TailInput view shape) (d : O.Data)
   exact Prod.ext (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·)
     (congrArg (_ ++ ·) (congrArg (_ ++ ·) (List.append_nil _))))))) rfl
 
-/-- **The error of the committed tail** is the sum of the stage errors: `(4a + 2m + 7t + 5) / |F|`
-for `memory.read`, `memory.image` and `memory.value` together
-(`memoryReadImageValueStage_errBound`), `(2b + 3) / |F|` for committed `memory.bytecode`,
-`(2 + t D) / |F|` for `reduce.cycles` and, for `open.columns`, `(2 + 2 n) / |F|` when the family
-defers and `(s + 1) / |F|` otherwise, with `a = log K_ram`, `m` the log of the number of image
-words, `t = log T`, `b = log K_bc`, the cycle degree `D`, the `n` rounds of the deferred opening
-and `s = log P_T`. The static openings add nothing. -/
+/-- **The error of the committed tail** is the sum of the stage errors: `(4a + 3t + 1) / |F|` for
+`memory.read`, `(2m + 2) / |F|` for `memory.image`, `(4t + 2) / |F|` for `memory.value`,
+`(2b + 3) / |F|` for committed `memory.bytecode`, `(2 + t D) / |F|` for `reduce.cycles` and, for
+`open.columns`, `(2 + 2 n) / |F|` when the family defers and `(s + 1) / |F|` otherwise, with
+`a = log K_ram`, `m` the log of the number of image words, `t = log T`, `b = log K_bc`, the cycle
+degree `D`, the `n` rounds of the deferred opening and `s = log P_T`. The static openings add
+nothing. -/
 theorem rv64iCommittedTailStage_errBound :
     (rv64iCommittedTailStage admitted view shape bitsOf staticOf traceOracle
         staticOracle).errBound =
-      (4 * admitted.logKRam + 2 * admitted.program.logImageWords + 7 * admitted.logT + 5 :
-          ℝ≥0∞) / Fintype.card F128 +
+      (4 * admitted.logKRam + 3 * admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 +
+        (2 * admitted.program.logImageWords + 2 : ℝ≥0∞) / Fintype.card F128 +
+        (4 * admitted.logT + 2 : ℝ≥0∞) / Fintype.card F128 +
         (2 * admitted.logKBytecode + 3 : ℝ≥0∞) / Fintype.card F128 +
         (2 + admitted.logT * cycleDegree admitted : ℝ≥0∞) / Fintype.card F128 +
         if familyDeferred view shape then
           (2 + 2 * openingRounds view : ℝ≥0∞) / Fintype.card F128
         else (view.logTraceSheets + 1 : ℝ≥0∞) / Fintype.card F128 := by
   rw [show (rv64iCommittedTailStage admitted view shape bitsOf staticOf traceOracle
-      staticOracle).errBound = (memoryReadImageValueStage admitted bitsOf staticOf).errBound +
-        (memoryBytecodeCommittedStage admitted bitsOf staticOf).errBound +
-        (cycleReductionStage view shape).errBound +
-        (columnOpeningStage view shape traceOracle).errBound +
-        (staticOpeningsStage staticOracle).errBound by
-      simp only [rv64iCommittedTailStage, memoryReadImageValueStage, add_assoc],
-    memoryReadImageValueStage_errBound, memoryBytecodeCommittedStage_errBound,
-    cycleReductionStage_errBound, columnOpeningStage_errBound, staticOpeningsStage_errBound,
-    add_zero]
+      staticOracle).errBound = _ + _ + _ + _ + _ + _ + _ from rfl,
+    memoryReadStage_errBound, memoryImageBase_errBound, memoryValueStageAt_errBound,
+    memoryBytecodeCommittedStage_errBound, cycleReductionStage_errBound,
+    columnOpeningStage_errBound, staticOpeningsStage_errBound, add_zero,
+    show admitted.committedMeta.logImageWords = admitted.program.logImageWords from rfl]
 
 end BinaryJoltQed.Piop.Stages

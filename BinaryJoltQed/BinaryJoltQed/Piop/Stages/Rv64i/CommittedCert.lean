@@ -128,12 +128,13 @@ with `FinalRowHalts` are exactly the claims before the committed tail.
 The error is the sum of the stage errors (`rv64iCommittedStage_errBound`),
 
 ```
-((4t + 25) + 36 + (5t + 1) + (4a + 2m + 7t + 5) + (2b + 3) + (2 + t D) + (s + 1)) / |F|
+((4t + 25) + 36 + (5t + 1) + (4a + 3t + 1) + (2m + 2) + (4t + 2) + (2b + 3) + (2 + t D)
+    + (s + 1)) / |F|
   = (4a + 2b + 2m + (16 + D) t + s + 73) / |F|
 ```
 
-for `a = log K_ram`, `b = log K_bc`, `m` the log of the number of image words, `t = log T`,
-`s = log P_T` and the cycle degree `D`. Against the public mode, `memory.image` adds `2m + 2`,
+in the order of the ten lines, for `a = log K_ram`, `b = log K_bc`, `m` the log of the number of
+image words, `t = log T`, `s = log P_T` and the cycle degree `D`. Against the public mode, `memory.image` adds `2m + 2`,
 committed `memory.bytecode` adds one for the draw of `ρ_col` of the bytecode face, and the static
 openings draw nothing.
 
