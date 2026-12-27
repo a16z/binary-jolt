@@ -18,9 +18,9 @@ use std::ffi::c_void;
 use std::ptr;
 
 use crate::device::StaticInput;
-pub use program::{FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 use program::{shards, Addresses, MAX_TRACE_WORDS};
 pub(crate) use program::{FoldArgs, SelectorProgram};
+pub use program::{FoldProgram, Unsupported, MAX_COLUMNS, MAX_SOURCES};
 
 use binary_jolt_arith::straddle::Family;
 use binary_jolt_kernels::memory::ports::RamPortEvents;

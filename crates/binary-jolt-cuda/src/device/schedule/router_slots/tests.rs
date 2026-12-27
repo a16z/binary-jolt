@@ -1524,7 +1524,9 @@ mod device {
         let store_table = DeviceTable::from_host(&ctx, store_id, &store_bits).unwrap();
         let fault_table = ctx.reserve(fault_id, 1).unwrap();
         let [fold_id, _, weight_id, _, scratch_id, eq_id, program_id] = job.layout().tables;
-        let eq_buf = ctx.reserve(eq_id, FoldProgram::equality_len(cycles)).unwrap();
+        let eq_buf = ctx
+            .reserve(eq_id, FoldProgram::equality_len(cycles))
+            .unwrap();
         let program =
             DeviceTable::from_host(&ctx, program_id, case.program.packed_fields()).unwrap();
         let fold = ctx.reserve(fold_id, case.program.fold_fields()).unwrap();
