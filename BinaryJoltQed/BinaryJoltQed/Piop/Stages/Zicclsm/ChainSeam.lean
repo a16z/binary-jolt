@@ -294,7 +294,7 @@ theorem zicclsmCyclesStage_errBound (straddle : Bool) :
 
 open Interactive OracleComp in
 /-- **The verifier's checks of `router.cycles` with no declared family**, in transcript order, on
-the slots output `y`, whose `r₁`, `x` and five folds are the input `x`. On the coefficients `β`,
+the slots output `y`, whose `r₁`, `x` and five folds form the input `c`. On the coefficients `β`,
 the rounds and the sent cells, let `r` be the point of the rounds decoded
 from the combined claim `∑_m β_m v_m` and `v'` the final value. The verifier makes the round
 checks, then the terminal check
@@ -302,7 +302,11 @@ $$v' = \sum_\rho \beta_\rho\, \iota_\rho(r)\, t_\rho(r),$$
 over the cycle routers `ρ`, where `ι_ρ` scales a router whose rounds start late and `t_ρ` is its
 term at the sent cells. It outputs the routers' claims at the points of `r`, with nothing for a
 straddle family, and keeps the committed data. No member defers, so the terminal check always
-tests the sum. -/
+tests the sum. `read_cycles` runs the cycle batch through the stage engine
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:674-679`), which draws `β` and decodes the
+rounds from the combined claim (`crates/binary-jolt-verifier/src/stages/engine.rs:723-737`),
+reads the sent cells at the points of `r` (`engine.rs:740-742`) and checks the final value against
+the weighted terms (`engine.rs:745-796`; with no deferring member, line 795). -/
 theorem eval_zicclsmCyclesPlain
     (y : ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) false) (d : O.Data)
     (β : (zicclsmCycleBatch adm view bitsOf).Member → F128)
@@ -312,13 +316,13 @@ theorem eval_zicclsmCyclesPlain
         (Generic.Transcript.append _ (fun _ => _)
           ((zicclsmCycleBatch adm view bitsOf).transcript β rounds sent) ⟨⟩) =
       let B := zicclsmCycleBatch adm view bitsOf
-      let x := y.cyclesInput
-      let claim := B.combinedClaim x β
+      let c := y.cyclesInput
+      let claim := B.combinedClaim c β
       let tr := B.decode claim rounds
       let r := B.point tr
       (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
-          ∑ m, β m * (B.window m).idleScale r * B.term x (B.points x r) sent m)⟩],
-        ⟨B.makeOutput x (B.points x r) β sent none, ()⟩, d) := by
+          ∑ m, β m * (B.window m).idleScale r * B.term c (B.points c r) sent m)⟩],
+        ⟨B.makeOutput c (B.points c r) β sent none, ()⟩, d) := by
   have h := (zicclsmCycleBatch adm view bitsOf).eval_stage y.cyclesInput d β rounds sent
   have hD : (zicclsmCycleBatch adm view bitsOf).deferred = none := rfl
   simp only [hD, reduceCtorEq, ↓reduceIte, ne_eq, not_true_eq_false, false_or,
