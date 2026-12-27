@@ -43,7 +43,7 @@ abbrev mirrorCount : ℕ := layout.digitCount + layout.mirrored.length
 
 /-- **The number of certificate reads**: the direct digits, the mirrored digits and one padding
 read.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:58` (`PointerRelation::read_count`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:59` (`PointerRelation::read_count`) -/
 abbrev readCount : ℕ := layout.mirrorCount + 1
 
 /-- The direct read of a digit. -/
@@ -136,7 +136,7 @@ def mirrorConstant (point : Fin logT → F128) (draws : Fin layout.mirrorCount �
       Protocol.mirrorTarget (layout.chunkPoint point (layout.mirrored.get mirror))
 
 /-- **The direct digit product** of one record at a cycle point. Direct reads use no draws.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:36` (`PointerRelation::new`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:37` (`PointerRelation::new`) -/
 def digitProduct (data : O.Data) (point : Fin logT → F128) (record : Fin (2 ^ logRecords)) :
     F128 :=
   ∏ index, layout.readTable data point 0 (layout.digit index) record

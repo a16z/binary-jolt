@@ -46,7 +46,7 @@ use jolt_sumcheck::{
     prover::{prove_batch, SequentialRounds},
     SumcheckError, SumcheckRecorder,
 };
-use jolt_transcript::{FieldTranscript, ProverTranscript};
+use jolt_transcript::{ClearDomain, FieldTranscript, ProverTranscript};
 
 #[cfg(all(test, feature = "test-utils", not(target_os = "zkvm")))]
 mod layer_tests;
@@ -299,7 +299,7 @@ where
         &mut writer,
         transcript,
     )?;
-    let value = batch.root_claim(&slot_point, &roots, terminal_root)?;
+    let value = batch.root_claim(&ClearDomain, &slot_point, &roots, terminal_root)?;
     let mut point = columns;
     point.extend(slot_point);
     Ok(Some((component, forests, ForestClaim { point, value })))
@@ -438,7 +438,7 @@ where
         point = child_point(&bound, batch.column_log(), &selector);
     }
     let leaves = forests.iter().map(BatchedForest::claim).collect::<Vec<_>>();
-    batch.check_leaf_claim(&point, &leaves, claim)?;
+    batch.check_leaf_claim(&mut ClearDomain, &point, &leaves, claim)?;
     let mut messages = Messages::new(
         &mut writer,
         layer_output(

@@ -504,6 +504,14 @@ The five-row power batch has degree at most four and uses `(4,q)`.
 A single draw here does not justify a unit loss. Include the new sites in
 prime selection, the grinding schedule and the transcript certificate.
 
+Until this batch lands, the verifier checks the exponent target in the
+prime-field domain after the auxiliary commitment and the partial read and
+before it absorbs the partials, and the binary exponent circuit runs in the
+stage domain from the public coefficient tensors.
+While the Keccak half of a shared tick stays clear, the tick's final check
+takes the Keccak term as a public constant, and a hidden BitZ claim enters the
+batched claim linearly because the padding rule leaves input claims unchanged.
+
 #### Reduction to one column
 
 The clear query has a product of per-coordinate weights
@@ -628,7 +636,7 @@ for each event. Count no binary pad for a draw, public absorb or alias.
    low prefixes. When comparing with the aggregate, start from one
    and add each `(leaf + 1)` times its slot indicator and the indicator
    that unused high row bits are zero, as in
-   `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::Batch::leaf_claim`.
+   `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::Batch::check_leaf_claim`.
 4. Form the equations below, draw one vector of `3D+2` independent
    coefficients in equation order, with no nonce, and combine both
    sides before splitting. This extends

@@ -1,7 +1,7 @@
 //! The upstream inputs, the link draws and the advice coverage of the five cycle reductions.
 
-use jolt_field::{JoltField, Zero, F128};
-use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
+use jolt_field::{JoltField, F128};
+use jolt_transcript::{ClaimDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 
 use super::ports::PortLinkDraws;
@@ -136,17 +136,6 @@ pub fn input_values(values: &RouterFoldValues) -> RouterCyclesBatchInputClaims<F
             fold: values.branch,
         },
     }
-}
-
-/// Check the residual advice value after the binary gathers have removed their counts.
-pub fn check_advice_coverage(
-    values: &RouterCycleValues,
-    count_m: F128,
-) -> Result<(), VerifierError> {
-    if advice_residual(&ClearDomain, values, count_m) != F128::zero() {
-        return Err(advice_mismatch());
-    }
-    Ok(())
 }
 
 /// `count_m + Σ_P count_P + Advice(r_3)`, which is zero when advice coverage holds.

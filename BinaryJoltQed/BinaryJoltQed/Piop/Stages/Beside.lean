@@ -84,11 +84,11 @@ theorem Stage.Cert.beside {s : Stage O In Out} (c : s.Cert) (Inv : O.Data → Pr
 when the first stage's output claims and the claim give the second stage's input claims, and the
 second stage's input claims give back both. From true input claims and a true claim every honest
 run of the first stage ends with true output claims, and the data is kept, so the second starts
-from true input claims. From false input claims of the first stage, it ends with true output
-claims only through a bad challenge, and otherwise the second stage starts from false input
-claims. From a false claim, the second stage starts from false input claims, since they imply
-the claim and the data is kept. In both cases it ends with true output claims only through a bad
-challenge of its own. -/
+from true input claims. From false input claims of the first stage, an accepting run of it ends
+with true output claims only through a bad challenge, and otherwise the second stage starts from
+false input claims. From a false claim, the second stage starts from false input claims, since
+they imply the claim and the data is kept. In both cases an accepting run of the second stage
+ends with true output claims only through a bad challenge of its own. -/
 theorem Stage.Cert.seq_assuming {s₁ : Stage O In Mid} {s₂ : Stage O Mid' Out}
     {input : Mid → Mid'} {Inv : O.Data → Prop} (c₁ : s₁.Cert) (c₂ : s₂.Cert)
     (forward : ∀ y d, s₁.Post y d → Inv d → s₂.Pre (input y) d)
@@ -119,9 +119,9 @@ theorem Stage.beside_eq_besideKept (s : Stage O In Out) (Inv : O.Data → Prop) 
   rfl
 
 /-- **A stage that passes on a part of its claims is sound at one input beside a claim about that
-part.** From false input claims or a false `Inv (f x) d`, a run of a certified stage that passes
-on `f x` as `g y` ends with true output claims and a true `Inv (g y)` only through a bad
-challenge of the stage. If `Inv (f x) d` is false it stays false: every run keeps the data, and
+part.** From false input claims or a false `Inv (f x) d`, an accepting run of a certified stage
+that passes on `f x` as `g y` ends with true output claims and a true `Inv (g y)` only through a
+bad challenge of the stage. If `Inv (f x) d` is false it stays false: every run keeps the data, and
 `g y = f x` on every transcript, so no run ends with `Inv (g y)` true. -/
 theorem Stage.Cert.soundAt_besideKept {K : Type} {s : Stage O In Out} (c : s.Cert) {f : In → K}
     {g : Out → K} (kept : s.Keeps f g) (Inv : K → O.Data → Prop) (x : In) (d : O.Data) :

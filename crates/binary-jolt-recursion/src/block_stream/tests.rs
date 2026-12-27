@@ -63,7 +63,7 @@ use super::{
 use super::{WarmBlockInput, WarmProgramRunner};
 #[cfg(feature = "test-utils")]
 use crate::PipelineResult;
-use crate::{prove_program, tree::PlanError, NodeGuest};
+use crate::{guest::GuestImage, prove_program, tree::PlanError, PrebuiltGuest};
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::join::group::AdmittedChunk;
 
@@ -951,7 +951,13 @@ fn recursive_prover_rejects_chunk_cap_above_limit_at_ingress() {
         )
         .unwrap(),
         &rows::node().unwrap(),
-        NodeGuest::Build(&mut || panic!("loaded the Node guest")),
+        PrebuiltGuest {
+            image: GuestImage {
+                elf: Vec::new(),
+                traps: String::new(),
+            },
+            key: Vec::new(),
+        },
     )
     .err()
     .unwrap();

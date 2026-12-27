@@ -65,12 +65,12 @@ theorem completeAt_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
   exact fun obs hobs => lifted (c, d) () ⟨rfl, sum⟩ obs hobs
 
 /-- **The Sum-check with a degree schedule is sound**: from a false sum claim, for a polynomial of
-degree at most `degree j ≥ 1` in each variable `X_j`, a run ends with a true evaluation claim only
-through a round `j` whose challenge is bad, which has probability at most `degree j / |F|`.
-The fact `A` about the committed data is carried to the output claim unchanged, since the
-Sum-check keeps the data; a block passes the claims in scope there, or `True`. The claim `state`
-before the Sum-check holds whenever `A` holds and the sum claim is true (`start`). So when `state`
-is false, `A` fails or the sum claim is false, and the rounds start from there. -/
+degree at most `degree j ≥ 1` in each variable `X_j`, an accepting run ends with a true evaluation
+claim only through a round `j` whose challenge is bad, which has probability at most
+`degree j / |F|`. The fact `A` about the committed data is carried to the output claim unchanged,
+since the Sum-check keeps the data; a block passes the claims in scope there, or `True`. The claim
+`state` before the Sum-check holds whenever `A` holds and the sum claim is true (`start`). So when
+`state` is false, `A` fails or the sum claim is false, and the rounds start from there. -/
 theorem soundAt_sumcheckWithSchedule {O : OracleBundle} {n : ℕ}
     {g : O.Data → MvPolynomial (Fin n) F128} {degree : Fin n → ℕ}
     (pos : ∀ j, 1 ≤ degree j) (deg : ∀ d j, (g d).degreeOf j ≤ degree j)

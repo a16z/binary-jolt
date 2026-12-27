@@ -449,7 +449,7 @@ one-hot**, with value zero on every record past the live prefix.
 How to read it: the left side quantifies over all points and draws, as polynomial identities.
 A single evaluation at the verifier's point would not suffice. The soundness error of that
 step is the Schwartz–Zippel bound on the batched residual.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:36` (`PointerRelation::new`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:37` (`PointerRelation::new`) -/
 theorem certified_iff_oneHot :
     (∀ point, c.Certified live data point) ↔ c.OneHot live data := by
   refine ⟨fun h r => selected c live data r h, ?_⟩

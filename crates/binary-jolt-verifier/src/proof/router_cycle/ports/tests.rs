@@ -11,7 +11,6 @@ use crate::stages::router::cycles::ports::{
     check_port_advice_coverage, ClassLink, ClassLinkValues, FlagLink, FlagLinkValues, IncOwner,
     PortLinkValues, PortLinks,
 };
-use crate::stages::router::cycles::verify::{advice_mismatch, check_advice_coverage};
 use crate::stages::router::cycles::verify_alone;
 use crate::stages::router::cycles::RouterCyclesBatchSumchecks;
 use crate::transcript::recorded_fixture;
@@ -22,6 +21,7 @@ use jolt_sumcheck::CompressedSumcheckProof;
 use jolt_transcript::ClearDomain;
 use jolt_transcript::{Encoding, TranscriptEvent};
 use jolt_verifier::VerifierError;
+use std::convert::identity;
 
 /// The Keccak family over its four flavours and the first `classes` Xbigint
 /// classes, each with `2^1` records.
@@ -342,22 +342,21 @@ fn advice_coverage_adds_one_count_per_port_family() {
     let mut honest = router(None, count_m + count_p);
     honest.ports = ports;
     let check = |values: &RouterCycleValues| {
-        let mismatch = || advice_mismatch().into();
-        check_port_advice_coverage(&mut ClearDomain, (values, count_m), None, mismatch)
+        check_port_advice_coverage(&mut ClearDomain, (values, count_m), None, identity)
     };
     check(&honest).unwrap();
 
-    let rejected = |result: Result<(), VerifierError>| {
+    let rejected = |values| {
         matches!(
-            result,
-            Err(VerifierError::StageClaimSumcheckFailed { stage, reason })
+            check(values),
+            Err(BinaryJoltVerifierError::Verifier(VerifierError::StageClaimSumcheckFailed { stage, reason }))
                 if stage == "router.cycles" && reason == "advice coverage disagrees with Advice(r_3)"
         )
     };
     let mut missing = honest.clone();
     missing.advice = Some(count_m);
-    assert!(rejected(check_advice_coverage(&missing, count_m)));
+    assert!(rejected(&missing));
     let mut altered = honest;
     altered.ports.flags[0].count += F128::from_raw(1);
-    assert!(check(&altered).is_err());
+    assert!(rejected(&altered));
 }

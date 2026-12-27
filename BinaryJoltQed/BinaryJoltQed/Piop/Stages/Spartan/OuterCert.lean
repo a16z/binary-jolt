@@ -122,9 +122,9 @@ theorem outerBatch_memberFacts : (outerBatch admitted bitsOf).MemberFacts :=
 
 /-- **`spartan.outer` is certified**, with the error `(4t + 25) / |F|` of
 `spartanOuterStage_errBound`: from a vanishing lane residual every honest run accepts with the true
-values of `A`, `B′`, `C″` at `(ρ₁, r₁)`, and from a residual that does not vanish a run ends with
-true output claims only through a bad draw of `τ` or a bad challenge of the batch. The input and
-output claims are those of `spartanOuterStage_pre` and `spartanOuterStage_post`. -/
+values of `A`, `B′`, `C″` at `(ρ₁, r₁)`, and from a residual that does not vanish an accepting run
+ends with true output claims only through a bad draw of `τ` or a bad challenge of the batch. The
+input and output claims are those of `spartanOuterStage_pre` and `spartanOuterStage_post`. -/
 theorem spartanOuterStage_cert : (spartanOuterStage admitted bitsOf).Cert :=
   Stage.Cert.seq (input := id) (outerDraw_cert admitted bitsOf)
     ((outerBatch admitted bitsOf).stage_cert (outerBatch_memberFacts admitted bitsOf))

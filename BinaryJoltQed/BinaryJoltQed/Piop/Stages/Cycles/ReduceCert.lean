@@ -441,8 +441,8 @@ theorem cycleBatch_memberFacts : (cycleBatch view shape).MemberFacts where
 claims `CycleOutputClaims` (`cycleReductionStage_pre`, `cycleReductionStage_post`), with the error
 of `cycleReductionStage_errBound` and no hypothesis beyond the input claims: from true input
 claims every honest run accepts with the true column values and, when the family defers, the true
-endpoint; from false input claims a run ends with true output claims only through a bad draw of
-`θ` or a bad challenge of the batch. -/
+endpoint; from false input claims an accepting run ends with true output claims only through a
+bad draw of `θ` or a bad challenge of the batch. -/
 theorem cycleReductionStage_cert : (cycleReductionStage view shape).Cert :=
   Stage.Cert.seq (input := id) (cycleDraw_cert view shape)
     ((cycleBatch view shape).stage_cert (cycleBatch_memberFacts view shape)) fun _ _ => Iff.rfl

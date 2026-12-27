@@ -19,13 +19,13 @@ protocol
 * `x` holds the input claims of `reduce.cycles` (`CycleInputClaims`).
 * The first `run` reduces them to the column values `C_y = Trace(r₆, y)` and, when the family
   defers, the family endpoint (`CycleOutputClaims`).
-* The second `run` closes those claims against the oracle of the committed trace table, by the
-  direct or the deferred opening as the public shape selects.
+* The second `run` closes those claims against the oracles of the trace commitment, by the
+  direct or the deferred opening as the public shape selects. The direct opening folds the
+  sheets and draws the column point before its check.
 
-The oracle stands for the commitment opening, and the compiler to WHIR is outside the model, as
-in `Stages/Openings.lean`. In particular the zero error of the direct opening leaves the draws of
-Rust's sheet fold to that compiler, and Rust's `open` stage also opens the static faces and the
-auxiliary and advice commitments, which this example does not model.
+The oracles stand for the commitment opening, and the compiler to WHIR is outside the model, as
+in `Stages/Openings.lean`. Rust's `open` stage also opens the static faces and the auxiliary and
+advice commitments, which this example does not model.
 
 ## Main definitions
 
@@ -49,7 +49,7 @@ open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transc
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
-  (shape : CycleBatchShape admitted) (oracle : ColumnOracle view)
+  (shape : CycleBatchShape admitted) (oracle : TraceOracle view)
 
 /-- **`reduce.cycles`, then `open.columns`**: the column opening reads the output of the final
 cycle reduction as it is. -/
@@ -72,16 +72,18 @@ theorem cyclesThenOpenings_eq_script :
 
 /-- **The transcript of the composition**: the transcript of `reduce.cycles` (`θ`, `β`, its
 rounds and `C`, `cycleTranscript`), then that of `open.columns` (`δ`, `α`, the column rounds and
-`a` with a deferred family, `columnOpeningTranscript`). -/
+`a` with a deferred family, the sheet challenges `π` and `ρ_col` without,
+`columnOpeningTranscript`). -/
 def cyclesThenOpeningsTranscript (θ : CycleCoefficients shape)
     (β : CycleBatchMember shape.familyCount.isSome → F128)
     (cycleRounds : OracleTranscript (cycleBatch view shape).roundsSpec)
     (C : Fin view.traceColumns → F128) (δ : Fin view.traceColumns → F128) (α : F128)
-    (columnRounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128) :
+    (columnRounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128)
+    (π : Fin view.logTraceSheets → F128) (ρ : Fin 8 → F128) :
     OracleTranscript (cyclesThenOpeningsStage view shape oracle).spec :=
   (cycleReductionStage view shape).seqTranscript (columnOpeningStage view shape oracle)
     (cycleTranscript view shape θ β cycleRounds C)
-    (columnOpeningTranscript view shape oracle δ α columnRounds a)
+    (columnOpeningTranscript view shape oracle δ α columnRounds a π ρ)
 
 /-- **The verifier's checks**, in transcript order: those of `reduce.cycles`
 (`eval_cycleReduction`), then those of `open.columns` on its output (`eval_columnOpeningStage`).
@@ -90,19 +92,20 @@ theorem eval_cyclesThenOpenings (x : CycleInput view shape) (d : O.Data)
     (θ : CycleCoefficients shape) (β : CycleBatchMember shape.familyCount.isSome → F128)
     (cycleRounds : OracleTranscript (cycleBatch view shape).roundsSpec)
     (C : Fin view.traceColumns → F128) (δ : Fin view.traceColumns → F128) (α : F128)
-    (columnRounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128) :
+    (columnRounds : OracleTranscript (columnBatch view shape).roundsSpec) (a : F128)
+    (π : Fin view.logTraceSheets → F128) (ρ : Fin 8 → F128) :
     (cyclesThenOpenings view shape oracle x).eval d
-        (cyclesThenOpeningsTranscript view shape oracle θ β cycleRounds C δ α columnRounds a) =
+        (cyclesThenOpeningsTranscript view shape oracle θ β cycleRounds C δ α columnRounds a π ρ) =
       let cycles :=
         (cycleReduction view shape x).eval d (cycleTranscript view shape θ β cycleRounds C)
       let opening := ((columnOpeningStage view shape oracle).script cycles.2.1).eval d
-        (columnOpeningTranscript view shape oracle δ α columnRounds a)
+        (columnOpeningTranscript view shape oracle δ α columnRounds a π ρ)
       (cycles.1 ++ opening.1, (), d) := by
   rw [cyclesThenOpenings_eq_script, cyclesThenOpeningsTranscript, cycleReduction_eq_script]
   exact eval_runThenRun (cycleReductionStage_cert view shape)
     (columnOpeningStage_cert view shape oracle) id (fun _ z => z) x d
     (cycleTranscript view shape θ β cycleRounds C)
-    (columnOpeningTranscript view shape oracle δ α columnRounds a)
+    (columnOpeningTranscript view shape oracle δ α columnRounds a π ρ)
 
 /-- **The composition is certified**: from true input claims of `reduce.cycles` every honest run
 accepts, and from false ones a run accepts only through a bad challenge of one of the two
@@ -113,7 +116,7 @@ theorem cyclesThenOpenings_cert :
         (2 + admitted.logT * cycleDegree admitted : ℝ≥0∞) / Fintype.card F128 +
           if familyDeferred view shape then
             (2 + 2 * openingRounds view : ℝ≥0∞) / Fintype.card F128
-          else 0 :=
+          else (view.logTraceSheets + 1 : ℝ≥0∞) / Fintype.card F128 :=
   ⟨Stage.Cert.seq (cycleReductionStage_cert view shape) (columnOpeningStage_cert view shape oracle)
       fun y d => (cycleReductionStage_post view shape y d).trans
         (columnOpeningStage_pre view shape oracle y d).symm,

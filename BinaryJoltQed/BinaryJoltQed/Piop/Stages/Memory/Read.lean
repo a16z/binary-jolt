@@ -97,9 +97,9 @@ message falls between the scalar draws, so the two have the same distribution.
 ## References
 
 * `sections/04_piop.tex`, batch 3.
-* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 367-416):
-  `upstream_batch` draws `τ` (lines 333-340), `finish_read` draws `γ` (lines 131-133) and
-  `RamProtection::draw` draws `γ_p` (line 191, with no ports); `RamProtection::output`
+* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431):
+  `upstream_batch` draws the output point `τ` (line 351), `finish_read` draws `γ` (lines 131-133)
+  and `RamProtection::draw` draws `γ_p` (line 191, with no ports); `RamProtection::output`
   (lines 237-254).
 * `crates/binary-jolt-verifier/src/stages/memory/read/mod.rs::MemoryReadBatchSumchecks`
   (lines 24-31), the batch.
@@ -318,7 +318,7 @@ theorem ReadMember.sum_univ {M : Type} [AddCommMonoid M] (f : ReadMember → M) 
 /-- **The rounds in which each member is bound.** The registers member reads only the top five
 address coordinates, so it is bound in rounds `a − 5` to `a + t − 1`; the RAM member is bound in
 all rounds, and the output check in the `a` address rounds.
-`crates/binary-jolt-verifier/src/proof.rs::DimensionedRelation::point_offset` (lines 258-265),
+`crates/binary-jolt-verifier/src/proof.rs::DimensionedRelation::point_offset` (lines 273-280),
 `crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs::point_offset`
 (lines 195-203) -/
 def ReadMember.window : ReadMember → MemberWindow (admitted.logKRam + admitted.logT)

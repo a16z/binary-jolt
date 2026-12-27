@@ -822,16 +822,15 @@ impl Schedule {
 
     /// A private trace opening from the admitted zero-knowledge records: their levels and
     /// closing difficulties under the checks of every generated schedule, level 0's lanes
-    /// carrying `carry` fields, and the `[entry, base]` difficulties.
-    #[cfg(any(test, feature = "test-utils"))]
+    /// carrying `carry` fields, and the `[bridge, entry, base]` difficulties.
     pub(crate) fn private_trace<'a>(
         mu: usize,
         rows: impl ExactSizeIterator<Item = (LevelKind, &'a LevelParameters)> + Clone,
         closing_bits: &[u8],
         carry: usize,
-        [entry, base]: [u8; 2],
+        [bridge, entry, base]: [u8; 3],
     ) -> Result<Self, WhirError> {
-        let mut schedule = Self::from_rows(mu, rows, 0, closing_bits)?;
+        let mut schedule = Self::from_rows(mu, rows, bridge, closing_bits)?;
         schedule.lanes = Lanes::Private {
             carry,
             entry: schedule_grind_bits(entry)?,

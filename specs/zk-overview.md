@@ -71,7 +71,7 @@ underlying value. The table includes values that the verifier derives locally.
 | Program and statement | Program or trusted key, digests, static commitment, instruction and image geometry, entry, device layout and limits, input and output including lengths and padding, panic | Advice and execution witness beyond the public result | [S4, Leak table](zk-hidden-shape.md#leak-table) |
 | Registration and route | Epoch, backend, proof and key kinds, role, suite, set and schedule identifiers, configuration, program mode, scope, registration, resource limits and placement rule | No secret choice of route | [S7, Admission matrix](zk-formats.md#admission-matrix) |
 | Execution | Declared trace exponent `log_T`, RAM and family exponents, placement digest and padded size. S3's encoder floor leaves the logical execution bound unchanged | Real cycle count, stall boundary, witness-selected final program counter (PC), trace, registers, RAM, accesses and highest address used | [S4, Leak table](zk-hidden-shape.md#leak-table) and [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection) |
-| Experimental M5-9 only | The test-only envelope exposes the final PC outside the proof bytes until M6-7. | The private halt guarantee applies only after M6-7. | [S7, Policy and certification](zk-formats.md#policy-and-certification) and [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice) |
+| Experimental M5-9 only | The final PC word of the staged fixture's header, which the staged codec compares and the ZK verifier does not read. The kind 8 header omits it. | The private halt guarantee applies only after M6-7. | [S7, Policy and certification](zk-formats.md#policy-and-certification) and [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice) |
 | Families | Reserved and absent classes, per-class capacities, totals, Keccak Short and Sponge capacities and batch geometry | Live counts, activity, operations within a class, partition and tile occupancy, crossing counts, coverage and gather evaluations | [S4, Activity and coverage](zk-hidden-shape.md#activity-and-coverage) |
 | Advice | Presence, convention, location, capacity, packed extent, declared horizon, fresh commitment and execution binding | Bytes, actual length, partial word and last used position | [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice) and [S7, Sessions and transcript domains](zk-formats.md#sessions-and-transcript-domains) |
 | Stages and integer arithmetic | Plans and dimensions, arithmetic presence, prime, auxiliary geometry, masked sends and public targets | Coefficients, evaluations, intermediate products, partial sums, quotient, pads and masks | [S2, Send inventory](zk-pads-and-residual.md#send-inventory) and [S5, Clear sends and their replacements](zk-bitz.md#clear-sends-and-their-replacements) |
@@ -642,13 +642,12 @@ release. Recursion and device proving have separate gates.
 Three subtasks have their own exit criteria. **M1-8** records the proof review
 sequence: an outside model reviewer checks P1–P9 first and the project owner next.
 **M5-9** integrates the first public RV64I proof under the experimental policy and exits
-when the test-only envelope and final PC binding pass. **M6-7** replaces that envelope
-with the private halt and exits when the hidden-halt tests pass.
+when the endpoint lookup passes. **M6-7** completes the private halt and exits when the
+hidden-halt tests pass.
 
 At M5-9 the first integrated public RV64I proof runs only under the experimental
-policy. The verifier receives the public final PC through a test-only envelope
-outside the proof bytes and binds it into the transcript where the private halt
-check will later occur. The admitted grammar never includes this field. Release
+policy. The verifier reads the final PC only in the private endpoint lanes, and only the
+staged fixture's header still carries a final PC word. Release
 requires the private halt at M6-7 under [S4, Private halt and advice](zk-hidden-shape.md#private-halt-and-advice)
 and [S7, Policy and certification](zk-formats.md#policy-and-certification).
 
@@ -659,7 +658,7 @@ and [S7, Policy and certification](zk-formats.md#policy-and-certification).
 | M2 · Shared code | S2, S3, S7 | The first wave has landed (see above). Before ZK code changes shared paths, check that the clear compatibility test runs in CI and matches its frozen table hash, and set separate proving and verification tolerances from unchanged runs. Exercise counting and recording on the first verifier stages. Check the event, seed and opening interfaces. Pass clear compatibility, downstream driver, dependency and guest checks. |
 | M3 · Recorded stages | S2, S3, S4, S7 | Exercise public RV64I through an experimental row and test-only opening. Compare revealed test rows with clear checks and count every send. |
 | M4 · Residual | S2, S3 | Match clear verdicts with the binary residual and deferred equations. Run simulator fixtures without a production clear check. |
-| M5 · Hiding WHIR | S2, S3, S7 | Price and check the encoder and opening in parallel with M3–M4 after the initial shared slice. Integrate the public RV64I proof at M5-9 and test the experimental envelope and final PC binding. Report remaining shape leaks. |
+| M5 · Hiding WHIR | S2, S3, S7 | Price and check the encoder and opening in parallel with M3–M4 after the initial shared slice. Integrate the public RV64I proof at M5-9 and test the endpoint lookup. Report remaining shape leaks. |
 | M6 · Shape and families | S2–S4, S7 | Pass equal-shape tests, hidden halt, advice, committed program, Keccak and every non-BitZ family. |
 | M7 · Integer arithmetic | S2–S5, S7 | Verify all-family single proofs including mixed integer routes, reprice the frontier and benchmark real programs. |
 | M8 · Single release | S1–S5, S7 | Approve P1–P3, P5, P6 and P9, plus P4 for integer routes. Require S7's approval records, generated certificates, passing cost and drift checks, updated book and independent final review. |

@@ -29,7 +29,7 @@ certifies (`BinaryView.HighCertified`). This file reads that table at Boolean po
 [4] `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::reads`
 [5] `crates/binary-jolt-verifier/src/stages/link/binary/gf.rs::RecordReduction::new`
 [6] `crates/binary-jolt-verifier/src/bitz/bridge/records.rs:6` (module documentation)
-[7] `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::check_advice_coverage`
+[7] `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs::check_port_advice_coverage`
 [8] `crates/binary-jolt-verifier/src/commitment.rs::BitsCommitmentScheme`
 
 ## Main statements

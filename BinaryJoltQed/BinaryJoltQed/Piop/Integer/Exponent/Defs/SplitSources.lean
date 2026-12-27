@@ -25,7 +25,7 @@ open BF128Ghash Interactive OracleComp
 /-- The configured sources of the split vector. Rust compiles one class per source in
 first-use order and appends one class per auxiliary level; under Xbigint the class list mixes
 the M-extension, Xbigint advice and Xbigint native classes of one joint layout.
-`crates/binary-jolt-verifier/src/bitz/leaves.rs:80-97` (`PieceClass`),
+`crates/binary-jolt-verifier/src/bitz/leaves.rs:82-99` (`PieceClass`),
 `crates/binary-jolt-verifier/src/bitz/leaves/compile.rs:225-259` (`classes_for_tables`) -/
 structure SplitSources where
   /-- The committed oracle data of the configured records. -/

@@ -10,16 +10,20 @@ use crate::commit::{commit_private_lanes, PrivateTree};
 use crate::open::test_support::{packed_rows, Recorded, RecordedExt, Words};
 use crate::open::{open_private, FreshLevel};
 use crate::rounds::RoundState;
+use binary_jolt_arith::Configuration;
+use binary_jolt_verifier::admission::descriptor::{rows, DescriptorPolicy, RegistrationDescriptor};
+use binary_jolt_verifier::admission::wire_bound::BackendWireBound;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::points::eq_index;
+use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::whir::base::BaseClose;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::lanes::LaneRows;
 use binary_jolt_verifier::whir::mask::MaskWeight;
 use binary_jolt_verifier::whir::merkle::TreeTag;
-use binary_jolt_verifier::whir::params::{Queries, Schedule};
-use binary_jolt_verifier::whir::verify::PrivateClaim;
+use binary_jolt_verifier::whir::params::{OpeningParameters, Queries, Schedule};
+use binary_jolt_verifier::whir::verify::{Evidence, PrivateClaim, PrivateTrace};
 use binary_jolt_verifier::whir::wire::{WhirLevelMessage, WhirOpeningProof};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{Field, One, Ring, Zero, F128};
@@ -52,11 +56,32 @@ fn basis_values(points: &[F128]) -> Vec<[F128; 33]> {
     out
 }
 
+fn fresh_levels(schedule: &Schedule, tags: &[TreeTag], rng: &mut Words) -> Vec<FreshLevel> {
+    let levels = schedule.levels().len();
+    (1..levels)
+        .map(|i| {
+            let next = schedule.private_level(i).unwrap().unwrap();
+            let (rows, l) = (next.rows(), next.values() / next.coefficients());
+            FreshLevel {
+                tree: PrivateTree {
+                    tag: tags[i].clone(),
+                    base_mask: (i + 1 == levels).then(|| rng.elements(next.coefficients())),
+                },
+                pads: [rng.element(), rng.element()],
+                masks: rng.elements(l * rows.p),
+                seeds: rng.elements(l * rows.r),
+            }
+        })
+        .collect()
+}
+
 // keep: (c) the private entry of the prover matches the spec's weight
 // `γ·s_1 + γ²·s_2 + ε·ω` and refuses samples, slices and positions of another
 // layout before it touches the transcript; the opening program then opens one
-// and two private levels through the wire, and the verifier refuses tampers
-// and, before any draw, a sampled path past its bound
+// and two private levels through the wire, after the clear codeword release;
+// the three proof forms verify with equal events and refuse, before any draw,
+// an entry nonce at its bound, a bad count, short and surplus data; the
+// verifier refuses tampers and, before any draw, a sampled path past its bound
 #[test]
 fn private_openings_match_the_verifier_and_the_spec_weights() {
     let mut previous = None;
@@ -65,13 +90,21 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         (11, &[(5, 7, 8), (3, 4, 7)], 5, 4),
     ] {
         let geometry = BitsGeometry { log_rows: t };
+        let site = GrindBits::new(BASE_BITS).filter(|_| levels.len() > 1);
         let shapes: Vec<_> = levels
             .iter()
-            .map(|&(k, c, d)| (k, c, d, Queries::Count(q), None))
+            .map(|&(k, c, d)| (k, c, d, Queries::Count(q), site))
             .collect();
+        let mut closing = vec![site; levels[levels.len() - 1].1 - 1];
+        closing.push(None);
+        let parameters = OpeningParameters {
+            bridge_grind_bits: None,
+            closing_grind_bits: closing,
+        };
         let batch = |i: usize| GrindBits::new(BATCH_BITS).filter(|_| i + 1 < levels.len());
+        let schedule = Schedule::from_levels_with_parameters(geometry, &shapes, parameters);
         let schedule = (0..levels.len())
-            .fold(Schedule::from_levels(geometry, &shapes).unwrap(), |s, i| {
+            .fold(schedule.unwrap(), |s, i| {
                 let folds = vec![GrindBits::new(FOLD_BITS); levels[i].0];
                 let s = s.with_johnson_level(i).unwrap();
                 s.with_level_grinding(i, folds, batch(i)).unwrap()
@@ -110,7 +143,8 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
                 commit_private_lanes(geometry, schedule, &words, extras, tree, &mut prover);
             (committed.unwrap(), prover)
         };
-        let ((commitment, committed), prover) = commit();
+        let ((commitment, mut committed), prover) = commit();
+        committed.defer_codeword();
         let verified = || {
             let mut verifier = initial.fork();
             let schedule = schedule.clone();
@@ -218,24 +252,7 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
             assert_eq!(transcript.events(), prover.events());
         }
 
-        let fresh = |rng: &mut Words| -> Vec<_> {
-            (1..levels.len())
-                .map(|i| {
-                    let next = schedule.private_level(i).unwrap().unwrap();
-                    let (rows, l) = (next.rows(), next.values() / next.coefficients());
-                    let base = i + 1 == levels.len();
-                    FreshLevel {
-                        tree: PrivateTree {
-                            tag: tags[i].clone(),
-                            base_mask: base.then(|| rng.elements(next.coefficients())),
-                        },
-                        pads: [rng.element(), rng.element()],
-                        masks: rng.elements(l * rows.p),
-                        seeds: rng.elements(l * rows.r),
-                    }
-                })
-                .collect()
-        };
+        let fresh = |rng: &mut Words| fresh_levels(&schedule, &tags, rng);
         let packing = |eta| {
             let mut weight = start[..prefix].to_vec();
             weight[0] += eta;
@@ -252,7 +269,7 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
         );
         let main = start[..l << c].iter().enumerate();
         let (called, quiet) = (Cell::new(false), Cell::new(false));
-        let verify = |proof: &WhirOpeningProof, carried: &[F128], tags: &[TreeTag]| {
+        let run = |evidence: Evidence<'_, '_>, carried: &[F128], tags: &[TreeTag]| {
             let (state, mut verifier) = verified();
             let before = verifier.events().to_vec();
             let claim = |eta| {
@@ -269,12 +286,63 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
                 }
             };
             let verdict =
-                WhirBits::verify_private_opening(state, proof, tags, claim, &mut verifier);
+                WhirBits::verify_private_opening(state, evidence, tags, claim, &mut verifier);
             quiet.set(verifier.events() == before);
-            verdict
+            (verdict, verifier.events().to_vec())
+        };
+        let verify = |proof: &WhirOpeningProof, carried: &[F128], tags: &[TreeTag]| {
+            run(Evidence::Owned(proof), carried, tags).0
         };
         let carried = &start[l << c..prefix];
-        assert_eq!(verify(&proof, carried, &tags), Ok(()));
+        let mut ordered = Vec::new();
+        proof.write_ordered(&mut ordered, &schedule).unwrap();
+        let mut stream = Stream::new(&ordered, 0);
+        let forms = [
+            Evidence::Owned(&proof),
+            Evidence::Borrowed(&bytes),
+            Evidence::Stream(&mut stream),
+        ];
+        let runs: Vec<_> = forms
+            .into_iter()
+            .map(|evidence| run(evidence, carried, &tags))
+            .collect();
+        assert!(runs.iter().all(|run| run.0.is_ok() && run.1 == runs[0].1));
+        assert!(stream.finish().is_ok());
+        let bound = 1u64 << (ENTRY_BITS + 7);
+        let (mut nonce, mut surplus) = (proof.clone(), proof.clone());
+        nonce.levels[0].batch_nonce = Some(bound as u32);
+        surplus.closing_rounds.push([F128::zero(); 2]);
+        let entry = |wire: &[u8]| [&wire[..24], &bound.to_le_bytes(), &wire[32..]].concat();
+        let (mut counted, long) = (bytes.clone(), [&bytes[..], &[0]].concat());
+        let first = &proof.levels[0];
+        let message = match &first.message {
+            WhirLevelMessage::Intermediate {
+                overflow, values, ..
+            } => 32 + 16 * (overflow.len() + values.len()),
+            WhirLevelMessage::Base(base) => 16 * (base.overflow.len() + base.masked.len() + 3) + 8,
+            WhirLevelMessage::Final { values, overflow } => 16 * (values.len() + overflow.len()),
+        };
+        let rounds = first.rounds.iter().map(|r| 16 * r.values().len() + 8);
+        let hint = 32 + rounds.sum::<usize>() + message + 8 * usize::from(first.nonce.is_some());
+        let count = (first.leaves.len() as u32).to_le_bytes();
+        assert_eq!(counted[hint..hint + 4], count);
+        counted[hint..hint + 4].fill(0);
+        let (entry_bytes, entry_ordered) = (entry(&bytes), entry(&ordered));
+        let mut streams = [&entry_ordered[..], &ordered[..8]].map(|data| Stream::new(data, 0));
+        let [at_bound, short] = &mut streams;
+        for evidence in [
+            Evidence::Owned(&nonce),
+            Evidence::Borrowed(&entry_bytes),
+            Evidence::Stream(at_bound),
+            Evidence::Borrowed(&counted),
+            Evidence::Stream(short),
+            Evidence::Owned(&surplus),
+            Evidence::Borrowed(&long),
+        ] {
+            called.set(false);
+            let refused = run(evidence, carried, &tags).0.is_err();
+            assert!(refused && quiet.get() && !called.get());
+        }
         let refused = verify(&proof, carried, &tags[1..]);
         assert!(matches!(
             refused,
@@ -388,4 +456,62 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
     assert!([(3, wide), (usize::BITS as usize, 0)]
         .into_iter()
         .all(|(k, m)| MaskWeight::new(k, m, 8, false).is_none()));
+}
+
+// keep: (e) an admitted private row opens through the stream within its bound, its bridge
+// nonce first, and refuses a bad bridge word before packing and a tamper
+#[test]
+fn an_admitted_private_row_opens_through_the_stream() {
+    let row = rows::fixture(Configuration::RV64I, 1).unwrap();
+    let mut fields = row.fields().clone();
+    (fields.commitment_backend, fields.parameter_set) = (3, 128);
+    let bytes = RegistrationDescriptor::from_fields_unchecked(fields).encode();
+    let admitted = DescriptorPolicy::experimental().admit(&bytes);
+    let row = admitted.unwrap().descriptor().clone();
+    let schedule = row.private_trace_schedule(1).unwrap();
+    let (tags, log_rows) = (vec![TreeTag([0; 11]), TreeTag([1; 11])], 16);
+    let (mut rng, initial) = (Words(0x510e_527f_ade6_82d1), Recorded::new(b"admitted"));
+    let (words, copy) = (rng.rows(log_rows), schedule.clone());
+    let lanes = schedule.private_level(0).unwrap().unwrap();
+    let tree = PrivateTree {
+        tag: tags[0].clone(),
+        base_mask: None,
+    };
+    let (mut prover, geometry) = (initial.fork(), BitsGeometry { log_rows });
+    let extras = vec![F128::zero(); lanes.values() - (2 << log_rows)].into();
+    let commit = commit_private_lanes(geometry, copy, &words, extras, tree, &mut prover);
+    let (commitment, committed) = commit.unwrap();
+    let weight = vec![F128::zero(); lanes.prefix().get() as usize];
+    let (w, value) = (rng.element(), packed_rows(&words)[0]);
+    let packing = |eta| Ok([&[w + eta][..], &weight[1..]].concat());
+    let later = fresh_levels(&schedule, &tags, &mut rng);
+    let proof = open_private(committed, later, packing, &mut prover).unwrap();
+    let mut ordered = Vec::new();
+    proof.write_ordered(&mut ordered, &schedule).unwrap();
+    let bound = BackendWireBound::private(&schedule).unwrap();
+    assert!(ordered.len() as u64 <= bound.framed_opening_bytes);
+    let bridge = u64::from(proof.bridge_nonce.unwrap());
+    assert_eq!(ordered[..8], bridge.to_le_bytes());
+    let formed = Cell::new(0);
+    let claim = |eta| {
+        formed.set(formed.get() + 1);
+        PrivateClaim {
+            sigma: (w + eta) * value,
+            carried: &weight[2 << log_rows..],
+            main: move |q: &[F128]| Ok((w + eta) * eq_index(q, 0).unwrap()),
+        }
+    };
+    let verify = |bytes: &[u8]| {
+        let (mut verifier, copy, tags) = (initial.fork(), schedule.clone(), tags.clone());
+        let trace = PrivateTrace::commit(row.hash_suite(), copy, tags, &commitment, &mut verifier);
+        let mut stream = Stream::new(bytes, 0);
+        let opened = trace.unwrap().open(&mut stream, claim, &mut verifier);
+        opened.is_ok() && stream.finish().is_ok()
+    };
+    assert!(verify(&ordered));
+    let mut bridged = ordered.clone();
+    bridged[..8].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(!verify(&bridged) && formed.get() == 1);
+    *ordered.last_mut().unwrap() ^= 1;
+    assert!(!verify(&ordered));
 }

@@ -40,8 +40,10 @@ pending claim. Here the stage `reduce.cycles` consumes it as the field `mirror` 
 
 This file covers the RAM and bytecode chunks only. Rust also tests the `Pos` chunks wider than
 one bit, at slots of the slot point `x` that `router.slots` draws (`ChunkMirror::new_shared`,
-lines 74-76). No modelled stage leaves their identities, because `router.slots` is not modelled:
-that is a known gap (`Stages/Cycles/Reduce.lean`).
+lines 74-76). No memory stage tests them: `router.slots` binds their identities at `x`, and
+`router.cycles` binds them at `r₃` as `PosMirrorAtCycle` (`Router/Cycles/Deferred.lean`), which is
+the identity that `reduce.cycles` tests for `Pos₀` and `Pos₁`
+(`routerCyclesDeferred_post_iff_tailPre`, `Router/TailSeam.lean`).
 
 The same argument holds for any chunk whose digits a batch binds in distinct rounds: the
 generic `chunkMirrorPoly` takes the chunk and an injective map from its digits to the rounds,

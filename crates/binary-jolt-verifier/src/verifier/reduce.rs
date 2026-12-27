@@ -21,7 +21,7 @@ pub(super) fn verify_stream<S: BitsCommitmentScheme, T: SessionTranscript, D: St
     router: &mut RouterSession<'_, '_, T, S::VerifierState, D::Value>,
     cycles: CycleSession<D::Value>,
     memory: &mut Memory<D::Value>,
-    integer_claims: Option<Vec<TensorClaim>>,
+    integer_claims: Option<Vec<TensorClaim<D::Value>>>,
     domain: &mut D,
 ) -> Result<Reduced<D::Value>, BinaryJoltVerifierError> {
     let binary = memory.binary.take();
@@ -71,8 +71,7 @@ pub(super) fn in_batch(
     }
 }
 
-/// The family claims. The binary, Keccak, port and M advice claims are domain
-/// values; the M record and Xbigint prefixes need an `F128` carrier.
+/// The family claims. All but the Xbigint prefix are domain values.
 #[expect(
     clippy::type_complexity,
     clippy::too_many_arguments,
@@ -80,7 +79,7 @@ pub(super) fn in_batch(
 )]
 fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
-    integer_claims: Option<Vec<TensorClaim>>,
+    integer_claims: Option<Vec<TensorClaim<D::Value>>>,
     arithmetic_claims: Option<Vec<TensorClaim<D::Value>>>,
     binary_claims: Option<Vec<TensorClaim<D::Value>>>,
     keccak_chain: Option<KeccakChain<'_, D::Value>>,
@@ -88,7 +87,6 @@ fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
     port_endpoints: Option<(Vec<PortEndpoint<D::Value>>, Vec<TensorClaim<D::Value>>)>,
     domain: &D,
 ) -> Result<Option<FamilyClaims<D::Value>>, BinaryJoltVerifierError> {
-    const M: &str = "M record reduction";
     let mut claims = None::<FamilyClaims<D::Value>>;
     if let Some(integer_claims) = integer_claims.filter(|claims| !claims.is_empty()) {
         claims.get_or_insert_default().extend_integer(
@@ -96,7 +94,7 @@ fn family_claims<S: BitsCommitmentScheme, D: StageDomain>(
                 .families()
                 .integer_placement()
                 .ok_or(ProofDecodeError::ProofShape)?,
-            clear(integer_claims, M)?,
+            integer_claims,
         )?;
     }
     if let Some(extra) = arithmetic_claims.filter(|claims| !claims.is_empty()) {

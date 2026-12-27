@@ -28,7 +28,7 @@ Each stage takes the rows that Rust draws at the line `Stage.rust` names.
   Keccak's record phase (`draw_records`), the product preparations, the port parameters
   (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/draws.rs::draw_parameters`),
   then the batch itself with its exit and, for a committed program, the static column point
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1122-1124`). Keccak's finish
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1121-1123`). Keccak's finish
   draws nothing.
 * The opening section splits into the column opening or the sheet fold, the auxiliary opening
   and the advice opening. The ledger lists no row for the trace opening.
@@ -73,7 +73,7 @@ def mRegistrationRows : List Ledger.Epoch1.Event :=
       Ledger.Epoch1.plainLinear .gather (bridge.endpointCount + 2)
 
 /-- **The registration of each occupied binary product**: its gather point and coefficients.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:223-230`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:224-231`
 (`RegisteredProduct::register`) -/
 def productRegistrationRows : List Ledger.Epoch1.Event :=
   full.base.products.flatMap fun (product, dims) =>
@@ -83,7 +83,7 @@ def productRegistrationRows : List Ledger.Epoch1.Event :=
 
 /-- **The crossing values**: for each occupied crossing family, the value point, the identity
 check, the absorbed terms and the gather.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:242-261`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:243-262`
 (`ValuePoint::draw`) -/
 def crossingValuesRows : List Ledger.Epoch1.Event :=
   full.base.crossings.flatMap fun (family, records) =>
@@ -121,7 +121,7 @@ def productPreparationRows : List Ledger.Epoch1.Event :=
 
 /-- **The bytecode batch**: its batching, its Sum-check over the bytecode address, its exit and,
 for a committed program, the static column point.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1122-1124` (`static_columns`) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1121-1123` (`static_columns`) -/
 def memoryBytecodeRows : List Ledger.Epoch1.Event :=
   Ledger.Epoch1.draw (.batching .bytecode)
       (if full.ports.isEmpty && full.base.crossings.isEmpty then .plain else .phase 1)

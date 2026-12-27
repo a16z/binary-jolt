@@ -13,7 +13,6 @@ cuda-plan = ["dep:binary-jolt-cuda"]
 cuda = ["cuda-plan", "binary-jolt-cuda/cuda"]
 nvtx = ["dep:nvtx", "binary-jolt-prover/nvtx"]
 scoped-eth = ["binary-jolt-verifier/observe-openings"]
-node-row-profile = ["scoped-eth", "binary-jolt-verifier/node-row-profile"]
 test-utils = [
   "binary-jolt-cuda?/test-utils",
   "binary-jolt-prover/test-utils",

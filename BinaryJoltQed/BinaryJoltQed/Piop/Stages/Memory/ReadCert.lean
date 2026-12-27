@@ -321,8 +321,8 @@ theorem readDraw_cert : (readDraw admitted bitsOf).Cert := by
     (prEvent_mono _ _ _ fun _ h => h.1).trans (readDraw_bound admitted x (bitsOf d) h)
 
 /-- **`memory.read` is certified**, with the error of `memoryReadStage_errBound`: from true input
-claims every honest run accepts with the true openings and mirror residuals that vanish at the
-batch point, and from false input claims a run ends with true output claims only through a bad
+claims every honest run accepts with the true openings and mirror residuals that vanish at the batch
+point, and from false input claims an accepting run ends with true output claims only through a bad
 draw of `(τ, γ, γ_p)` or a bad challenge of the batch. The input and output claims are those of
 `memoryReadStage_pre` and `memoryReadStage_post`. -/
 theorem memoryReadStage_cert : (memoryReadStage admitted bitsOf).Cert :=

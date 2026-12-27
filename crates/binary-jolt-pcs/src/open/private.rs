@@ -7,7 +7,6 @@ use super::Oracle;
 use crate::base::{bind_base, close_main};
 use crate::commit::{commit_private_level, PrivateTree, ProverState};
 use crate::entry::{enter_private_level, grind};
-use crate::merkle::MerkleTree;
 use crate::rounds::{level_block_len, AffineResponse, RoundState};
 use binary_jolt_verifier::transcript::{absorb, Digest256};
 use binary_jolt_verifier::whir::challenge::{append_elements, draw_element, draw_positions};
@@ -15,10 +14,9 @@ use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
 use binary_jolt_verifier::whir::field::pack;
 use binary_jolt_verifier::whir::fold::{FoldChallenges, RoundRecord};
 use binary_jolt_verifier::whir::lanes::LaneDimensions;
-use binary_jolt_verifier::whir::merkle::{DigestLanes, Leaves};
 use binary_jolt_verifier::whir::sample::PaddedSamples;
 use binary_jolt_verifier::whir::wire::{WhirLevelMessage, WhirLevelProof, WhirOpeningProof};
-use jolt_field::{CanonicalBytes, Zero, F128};
+use jolt_field::{Zero, F128};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
 
 /// A later private level's tree and fresh fields: its two sample pads, then
@@ -133,7 +131,9 @@ pub fn open_private<T: FieldTranscript<F128> + ProverTranscript>(
         };
         let nonce = grind(transcript, level.grind_bits)?;
         positions = draw_positions(transcript, level)?;
-        let (leaves, digests) = open_leaves(&oracle, 1 << level.k, &positions, i)?;
+        let (_, code, tree) = &oracle;
+        let leaves = Oracle::encode_leaves(code, positions.iter().copied(), level.leaf_bytes)?;
+        let digests = tree.multiproof(&positions, i)?;
         proofs.push(WhirLevelProof {
             mask: Some(entry.mask),
             rounds,
@@ -201,17 +201,4 @@ fn lay_out(
         }
     }
     Ok(values)
-}
-
-/// The `l` lanes of the oracle's codeword at each of `positions` and their
-/// multiproof in level `i`'s tree.
-fn open_leaves(
-    (_, code, tree): &(PrivateTree, Vec<F128>, MerkleTree),
-    l: usize,
-    positions: &[usize],
-    i: usize,
-) -> Result<(Leaves, Vec<DigestLanes>), WhirError> {
-    let leaf_bytes = l * F128::NUM_BYTES;
-    let leaves = Oracle::encode_leaves(code, positions.iter().copied(), leaf_bytes)?;
-    Ok((leaves, tree.multiproof(positions, i)?))
 }

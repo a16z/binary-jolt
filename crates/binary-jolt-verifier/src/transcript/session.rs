@@ -529,7 +529,7 @@ pub trait SessionTranscript: FieldTranscript<F128> + LaneTranscript + Native {
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
         domain: &mut P,
-    ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError>;
+    ) -> Result<LogicalBitQuery<'q, P::Value>, BinaryJoltVerifierError>;
 }
 #[cfg(any(test, feature = "prover"))]
 impl Native for BinaryJoltTranscript {}
@@ -552,7 +552,7 @@ impl SessionTranscript for BinaryJoltTranscript {
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
         domain: &mut P,
-    ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+    ) -> Result<LogicalBitQuery<'q, P::Value>, BinaryJoltVerifierError> {
         piop::verify_stream(fq, layout, stream, self, domain)
     }
 }
@@ -575,7 +575,7 @@ impl SessionTranscript for BinaryJoltVerifierTranscript<'static> {
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
         domain: &mut P,
-    ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+    ) -> Result<LogicalBitQuery<'q, P::Value>, BinaryJoltVerifierError> {
         piop::verify_stream(fq, layout, stream, self, domain)
     }
 }
@@ -602,7 +602,7 @@ impl SessionTranscript for ShapeTranscript<LaneKeccak> {
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
         domain: &mut P,
-    ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+    ) -> Result<LogicalBitQuery<'q, P::Value>, BinaryJoltVerifierError> {
         piop::verify_stream(fq, layout, stream, self, domain)
     }
 }
@@ -757,7 +757,7 @@ impl SessionTranscript for RecordedTranscript {
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
         domain: &mut P,
-    ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+    ) -> Result<LogicalBitQuery<'q, P::Value>, BinaryJoltVerifierError> {
         piop::require_lease(fq)?;
         self.record_prime(fq.modulus().value());
         let native: &mut BinaryJoltTranscript = BorrowMut::borrow_mut(self);
@@ -906,7 +906,7 @@ impl SessionTranscript for RegrindingTranscript {
         layout: &IntegerLayout,
         stream: &mut Stream<'_>,
         domain: &mut P,
-    ) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+    ) -> Result<LogicalBitQuery<'q, P::Value>, BinaryJoltVerifierError> {
         piop::verify_stream(fq, layout, stream, self, domain)
     }
 }

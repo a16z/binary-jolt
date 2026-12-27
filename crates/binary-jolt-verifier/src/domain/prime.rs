@@ -1,11 +1,10 @@
 //! The integer PIOP's sent residues as values of a domain over its prime field.
 
-use super::Read;
 use crate::bitz::piop::PiopSend;
 use crate::error::BinaryJoltVerifierError;
 use binary_jolt_integer::Residue;
 use jolt_field::Ring;
-use jolt_transcript::{ClaimDomain, ClearDomain};
+use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain};
 
 /// The counterpart of [`StageDomain`](super::StageDomain) under the proof's
 /// modulus: a sent residue is a value that the checks add, scale by public
@@ -26,14 +25,11 @@ pub trait PrimeDomain<'q>: ClaimDomain<Residue<'q>> {
         self.add(x, &self.scale(y, -Residue::from_u64(1)))
     }
 
-    /// The sent residue `wire`, read as `value`, where the clear exponent
-    /// circuit consumes it: the one crossing out of this domain.
-    fn reveal(
-        &mut self,
-        check: &'static str,
-        value: Self::Value,
-        wire: Residue<'q>,
-    ) -> Read<Residue<'q>>;
+    /// `x = c` for a public `c`.
+    fn check_constant(&mut self, x: &Self::Value, c: Residue<'q>) -> Result<(), Self::Error> {
+        let difference = self.sub(x, &self.constant(c));
+        self.check_zero(difference)
+    }
 }
 
 impl<'q> PrimeDomain<'q> for ClearDomain {
@@ -52,8 +48,13 @@ impl<'q> PrimeDomain<'q> for ClearDomain {
         *x - *y
     }
 
-    fn reveal(&mut self, _: &'static str, value: Residue<'q>, _: Residue<'q>) -> Read<Residue<'q>> {
-        Ok(value)
+    /// Compares without residue operators, so it needs no modulus lease.
+    fn check_constant(&mut self, x: &Residue<'q>, c: Residue<'q>) -> Result<(), ClaimMismatch> {
+        if *x == c {
+            Ok(())
+        } else {
+            Err(ClaimMismatch)
+        }
     }
 }
 

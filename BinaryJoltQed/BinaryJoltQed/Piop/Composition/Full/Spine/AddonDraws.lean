@@ -43,7 +43,7 @@ open Schedule (Addon)
 
 Why an `Option`: Rust registers Xbigint only when the shape places Xbigint classes.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:174-180` (`register`) -/
+`:175-181` (`register`) -/
 structure AddonFrontDraws (s : Shape) : Type extends FrontDraws s where
   /-- The Xbigint registration draws, if the shape has Xbigint classes. -/
   bigintRegistration : Option BigintRegistrationDraws
@@ -62,7 +62,7 @@ Rust draws the flag links before $r_3$ and the Xbigint record draws after it. Th
 fields does not change any claim.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:736-737`
 (`r_bit`, `r_3`), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
-(the products), `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:141` (the flag link
+(the products), `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:214` (the flag link
 draws), `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:747` (the
 Xbigint record draws) -/
 structure AddonCycleDraws (s : Shape) : Type extends CycleDraws s where

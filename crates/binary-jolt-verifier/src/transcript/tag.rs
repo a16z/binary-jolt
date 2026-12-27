@@ -22,17 +22,25 @@ pub fn absorb_tag<T: Transcript>(transcript: &mut T, suffix: &str) {
     framed(suffix, |label| absorb(transcript, label));
 }
 
-/// Absorbs `New(stage-send, V)`: the label `L(D(stage-send))`, then `F2(v)`
-/// for each element. An empty vector absorbs nothing.
+/// Absorbs `New(stage-send, V)`. An empty vector absorbs nothing.
 pub fn absorb_send<T: Transcript>(transcript: &mut T, values: &[F128]) {
-    if values.is_empty() {
-        return;
+    if !values.is_empty() {
+        absorb_new(transcript, "stage-send", values.iter().copied());
     }
+}
+
+/// Absorbs `New(x, V)` (`specs/zk-formats.md`, "Stage frames"): `W(1)` and
+/// `Tag(x)`, then `W(2)` and each value.
+pub(crate) fn absorb_new<T: Transcript>(
+    transcript: &mut T,
+    suffix: &str,
+    values: impl IntoIterator<Item = F128>,
+) {
     transcript.append(&1u64);
-    absorb_tag(transcript, "stage-send");
+    absorb_tag(transcript, suffix);
     for value in values {
         transcript.append(&2u64);
-        transcript.append(value);
+        transcript.append(&value);
     }
 }
 

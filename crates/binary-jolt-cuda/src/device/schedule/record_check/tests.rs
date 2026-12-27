@@ -247,10 +247,9 @@ fn packed_record_check_matches_cpu_wire_bytes() {
         );
         assert_eq!(
             reduction
-                .member(reply)
+                .terminal(&reply, &mut ClearDomain, &challenges)
                 .unwrap()
-                .terminal(&challenges)
-                .unwrap(),
+                .affine,
             claim,
             "live {live}",
         );

@@ -14,12 +14,12 @@ the position where Rust runs it (`Full/Proofs/Bigint/StageChain.lean` lists the 
 
 1. **Before `spartan.outer`**: the arithmetic front, then the advice claims' check, then the
    registration's two draws
-   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:137` to `:180`).
+   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:137` to `:181`).
    The advice claims draw nothing, so their check sits in front of the registration's draws in one
    exchange (`BigintParts.registrationExchange`).
 2. **`router.slots` and `router.cycles`**: the four Xbigint gathers and their one provider, the
    cycle member, at the registration's draws (`BigintGathers.registrations`,
-   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:235`,
+   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:236`,
    `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:431`).
 3. **After `router.cycles`**: the record phase and the increment read
    (`BigintParts.recordsExchange`,
@@ -35,14 +35,14 @@ registration and the record phase are gated by `occupied`, and the front by `fro
 
 * The front's head is a definition: `Integer.bitzFrontOn` on the committed bits of the host's
   bundle (`BigintParts.front`, `bitzFrontExchange`). What stays a parameter is what Rust's
-  front reads beyond it (`crates/binary-jolt-verifier/src/bitz/front.rs:378`): the integer
+  front reads beyond it (`crates/binary-jolt-verifier/src/bitz/front.rs:385`): the integer
   system and the prime source (tied to the ledger's front by `agrees`), the bits on the bundle,
   the transcript after the head, and the tail's exchange. The tail is the auxiliary commitment,
   whose oracle the host's bundle does not hold, and the exponent forest, which shares ticks with
-  the Keccak GKR (`front.rs:389` to `:404`). Its spec and rows are definitions of the forest and
+  the Keccak GKR (`front.rs:389` to `:406`). Its spec and rows are definitions of the forest and
   the Keccak side of the ticks (`FrontTail`). Its result `Fronted` holds the normalized endpoints
   that the registration reads
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:178`).
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:179`).
 * The derivation of the advice claims and the Booleans of the shape checks, as in
   `registrationExchange` and `recordsExchange`.
 * The classes with public pointers, the native endpoints and the source tables, which the
@@ -270,7 +270,7 @@ abbrev registrationSpec (s : Shape) : OracleProtocolSpec :=
 
 /-- **The advice claims' check, then the registration.** The check passes when the derivation
 succeeds; the registration then draws the point vector and the coefficient vector.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:167-180`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:168-181`,
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 def registrationStep (s : Shape) (i : H.Instance s) (f : C.Fronted s) (t : H.Transcript s) :
     StageExchange (H.Bundle s) (H.Route s) (C.Registered s × H.Transcript s)
@@ -292,8 +292,8 @@ def frontUniform (s : Shape) : Choreo.HasUniformChallenges (C.frontSpec s) :=
 
 /-- **The ledger rows of the front**: where the shape has an Xbigint front, the prime phase and
 the integer argument of the ledger's front, then the tail's rows.
-`crates/binary-jolt-verifier/src/bitz/front.rs:393` (the prime),
-`crates/binary-jolt-verifier/src/bitz/front.rs:396` (the integer argument) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs:400` (the prime),
+`crates/binary-jolt-verifier/src/bitz/front.rs:466` (the integer argument) -/
 def frontEvents (s : Shape) : List Ledger.Full.Event :=
   if frontRuns s = true then
     lift (xbigintArithmeticFront s).primeEvents ++

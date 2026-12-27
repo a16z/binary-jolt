@@ -168,7 +168,7 @@ rounds (lines 729-737).
 * `crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 684-810), as above: the
   weights, each a coefficient times the member's idle factor (lines 748-753), and the deferral of
   a member (lines 766-796), whose residual is the final value minus the expected sum.
-* `crates/binary-jolt-verifier/src/proof.rs::batch_prelude` (line 354): the macro that declares a
+* `crates/binary-jolt-verifier/src/proof.rs::batch_prelude` (line 369): the macro that declares a
   batch's members and their order.
 * `specs/stage-declarations.md`, "Windows and weights": the weight of a member; "Prefix mode".
 -/

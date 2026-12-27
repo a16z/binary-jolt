@@ -18,7 +18,7 @@
 //!    A primitive source without a router output adds its committed `Bits`
 //!    column reads at `r_3` to those outputs; `reduce.cycles` authenticates
 //!    them ([`reads`]).
-//! 4. [`coverage::RecordCheck`] authenticates the pushed weights and aggregate
+//! 4. [`coverage::RecordReduction`] authenticates the pushed weights and aggregate
 //!    coverage over the records in `memory.bytecode`, ending at primitive pointer
 //!    digit claims.
 

@@ -42,7 +42,7 @@ impl BaseClose {
     }
 
     /// Reads [`Self::write`]'s fields at the lengths of a private `schedule`.
-    pub(super) fn read(reader: &mut Reader<'_>, schedule: &Schedule) -> Option<Self> {
+    pub(in crate::whir) fn read(reader: &mut Reader<'_>, schedule: &Schedule) -> Option<Self> {
         let (_, level, lanes) = schedule.last_private().ok()?;
         Some(Self {
             overflow: reader.elements(WhirPart::Overflow, level.overflow_len())?,
@@ -54,7 +54,7 @@ impl BaseClose {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "test-utils"))]
 #[expect(clippy::unwrap_used, reason = "a panic is how a test fails")]
 mod tests {
     use super::*;

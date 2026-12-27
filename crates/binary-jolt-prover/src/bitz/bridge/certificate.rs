@@ -411,7 +411,7 @@ mod tests {
         let pool = ThreadPoolBuilder::new().num_threads(2).build().unwrap();
         let terminal = |rows: &[BitsRow]| {
             let tables = pool.install(|| CertificateTables::new(&reduction, rows).unwrap());
-            let reads = tables
+            let reads: Vec<_> = tables
                 .tables
                 .iter()
                 .take(reduction.certificate().read_count())
@@ -423,11 +423,11 @@ mod tests {
                         .unwrap_or(table.default)
                 })
                 .collect();
+            let point = [F128::one(); 12];
             reduction
-                .member(reads)
+                .terminal(&reads, &mut ClearDomain, &point)
                 .unwrap()
-                .terminal(&[F128::one(); 12])
-                .unwrap()
+                .affine
         };
         assert!(terminal(&rows).is_zero());
         rows[row as usize][column / 64] |= 1 << (column % 64);

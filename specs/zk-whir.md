@@ -637,6 +637,9 @@ Hash the tuple under the component's admitted suite with the tag from
 The tree tag is a fixed prefix of eleven 64-bit words: `Tag(leaf)` padded
 to 32 bytes, the 16-byte nonce and the five words of `W`.
 Require the original identity, nonce, role, level and position on replay.
+The verifier binds a private trace commitment on the masked schedule of its
+admitted row and exponent, which it builds once, and takes one tree tag per
+level from the zero-knowledge layer, which builds each tag from the session nonce.
 Use no salts (unreviewed outside analysis, P9). Separate leaf inputs from
 node inputs. Retain ordered left and right child hashing. A path
 authenticates the entire tuple.
@@ -944,7 +947,11 @@ position rule applies. Complete retries within the draw, without
 another grind. Use [S7, Opening sites](zk-formats.md#opening-sites)
 for every event's encoding, label, window, nonce and absorb. No other
 grind or draw occurs. Use the source order above even when commitments
-were made in another order.
+were made in another order. A field whose length a draw fixes is
+validated when it is read; the three proof forms (owned, counted and
+ordered) may report different errors for the same malformed proof, and
+each refuses before any transcript effect that follows the malformed
+field.
 
 1. **Submission.** Finish all binary residual checks or certificate
    equality messages. Validate the complete list and spans. For each
@@ -990,8 +997,11 @@ were made in another order.
    mask reconstruction. After authentication, close low variable first.
    In each scalar round bind `(u_0,u_2)` then use one site for `a`,
    including the terminal round. Check the final product and exact
-   consumption before returning success. A one-level proof goes
-   directly from step 4 to step 6.
+   consumption before returning success. The owned and counted forms
+   enforce exact consumption themselves; the ordered form reads exactly
+   the opening's fields, and the verifier that holds the stream checks
+   that its section ends there. A one-level proof goes directly from
+   step 4 to step 6.
 
 **Position procedure.** For each sampled tree use one site for one
 call to `crates/binary-jolt-verifier/src/whir/challenge.rs::draw_positions`

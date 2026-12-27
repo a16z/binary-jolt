@@ -17,7 +17,6 @@ use crate::stages::router::cycles::ports::{
     check_port_advice_coverage, ClassLink, ClassLinkValues, PortLinkValues, PortLinks, PortRegister,
 };
 use crate::stages::router::cycles::sent_outputs;
-use crate::stages::router::cycles::verify::advice_mismatch;
 use crate::transcript::recorded_fixture;
 use binary_jolt_arith::family::segments::{Placement, Rect};
 use binary_jolt_arith::integer::placement::RecordPlacement;
@@ -25,6 +24,7 @@ use binary_jolt_arith::{Addon, Configuration, Layout};
 use binary_jolt_isa::BigintFlavour;
 use jolt_field::{One, Zero, F128};
 use jolt_transcript::ClearDomain;
+use std::convert::identity;
 
 const LOG_T: usize = 4;
 /// Every fixture record's call pointer.
@@ -163,8 +163,7 @@ fn class_counts_close_the_shared_advice_coverage_equation() {
     );
     let bridge = Some((&classes, &cycle));
     let check = |classes| {
-        let mismatch = || advice_mismatch().into();
-        check_port_advice_coverage(&mut ClearDomain, (&honest, count_m), classes, mismatch)
+        check_port_advice_coverage(&mut ClearDomain, (&honest, count_m), classes, identity)
     };
     check(bridge).unwrap();
     assert!(check(None).is_err());

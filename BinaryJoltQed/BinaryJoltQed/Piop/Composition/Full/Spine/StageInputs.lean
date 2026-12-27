@@ -123,7 +123,7 @@ How to read the fields: the `BigintRegistration` phase draws one point $\tau$ pe
 the transcript draws one coefficient per native RAM endpoint. Then each class draws its two
 membership coefficients.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:174-180` (`register`),
+`:175-181` (`register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 structure BigintRegistrationDraws : Type where
   /-- The point $\tau$ of each class, in class order. -/

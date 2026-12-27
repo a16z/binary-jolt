@@ -420,7 +420,7 @@ impl Leaves {
 
 #[derive(Clone, Copy)]
 pub(super) struct LeafView<'a> {
-    lanes: &'a [u64],
+    pub(super) lanes: &'a [u64],
     pub(super) width: usize,
     pub(super) count: usize,
 }
