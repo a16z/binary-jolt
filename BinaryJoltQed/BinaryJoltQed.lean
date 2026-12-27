@@ -2285,6 +2285,8 @@ import BinaryJoltQed.Piop.Stages.HostedBatch
 import BinaryJoltQed.Piop.Stages.HostedBatchCert
 import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Layout
+import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage
+import BinaryJoltQed.Piop.Stages.M.Bridge.CoverageCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles
 import BinaryJoltQed.Piop.Stages.M.Bridge.CyclesCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
