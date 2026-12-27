@@ -121,6 +121,9 @@ pub struct Args {
     pub export_cuts: Option<PathBuf>,
     #[arg(long, value_name = "DIR")]
     pub replay_cuts: Option<PathBuf>,
+    /// Directory holding the prebuilt native scout object and manifest.
+    #[arg(long, value_name = "DIR", conflicts_with = "export")]
+    pub native_scout: Option<PathBuf>,
     #[arg(num_args = 1..=4, required = true)]
     pub paths: Vec<PathBuf>,
 }

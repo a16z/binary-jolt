@@ -314,6 +314,7 @@ fn main() -> PipelineResult<()> {
         log_T: args.log_t,
         ram: Default::default(),
         replay_cuts: None,
+        native_scout: None,
     };
 
     let started = Instant::now();

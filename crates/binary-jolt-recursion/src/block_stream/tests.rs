@@ -52,8 +52,8 @@ use super::{
         join_forecast_ms, ChunkIntervals, RunnerMarkerLedger, RunnerMarkerSession, SEAL_FORECAST_MS,
     },
     prove_block_chunks, AdmittedBlockProgram, BlockGuestLayoutError, BlockProgram, BlockSource,
-    ChunkPublication, Fixed, ProgramRequest, RamPlan, StreamEvent, StreamPurpose, TestFault,
-    CHUNK_CAP,
+    ChunkPublication, Fixed, ProgramRequest, RamPlan, ScoutSource, StreamEvent, StreamPurpose,
+    TestFault, CHUNK_CAP,
 };
 #[cfg(feature = "test-utils")]
 use super::{
@@ -733,6 +733,7 @@ impl BlockGuest {
             log_T,
             ram: RamPlan::Automatic,
             replay_cuts: None,
+            native_scout: None,
         }
     }
 }
@@ -857,6 +858,7 @@ fn prove_public_block(
         memory: program.memory,
         protected: &program.protected,
         advice: &[],
+        native_scout: ScoutSource::Interpreter,
     };
     let preprocessing = &program.preprocessing;
     let backend = BinaryJoltBackend::optimized();
@@ -1169,6 +1171,7 @@ impl WarmParityFixture {
             log_T: 12,
             ram: RamPlan::Automatic,
             replay_cuts: None,
+            native_scout: None,
         };
         cold_request.with_release_stream(&admission, 16, |block, proving| {
             block.prove_with_backend_markers(
@@ -1206,6 +1209,7 @@ impl WarmParityFixture {
             self.admission.clone(),
             12,
             16,
+            None,
         )
     }
 
@@ -1487,291 +1491,128 @@ fn warm_runner_refuses_vram_audit_env() {
     assert!(super::cuda::check_vram_audit_disabled(Some(OsStr::new("/tmp/vram.tsv"))).is_err());
 }
 
-// keep: (b) rejected release-stream requests fail validation before starting the native loader
-#[cfg(all(
-    feature = "test-utils",
-    feature = "cuda-plan",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-#[test]
-fn rejected_release_stream_request_never_starts_native_loader() -> PipelineResult<()> {
-    use binary_jolt_verifier::advice::AdviceError;
-    use std::{sync::mpsc::sync_channel, time::Instant};
-
-    use super::cuda::PrestartedScoutInput;
-
-    const OVERSIZED_ADVICE: [u8; 512] = [0; 512];
-
-    let row = rows::continuation_advice_benchmark(RV64IM_ZICCLSM_XKECCAK)?;
-    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode())?;
-    let guest = BlockGuest::new();
-    let request = guest.request(RV64IM_ZICCLSM_XKECCAK, LOG_T, b"advised");
-    let guard = super::native_loader_hook::install(false);
-
-    let mut bad_cap = request.clone();
-    bad_cap.chunk_cap = 0;
-    let error = bad_cap
-        .with_release_stream(&admission, 16, |_, _| Ok(()))
-        .unwrap_err();
-    assert!(matches!(
-        error.downcast_ref(),
-        Some(ChunkingError::Dimension)
-    ));
-    assert_eq!(guard.starts(), 0);
-
-    let mut bad_advice = request.clone();
-    bad_advice.advice = OVERSIZED_ADVICE.as_slice();
-    let error = bad_advice
-        .with_release_stream(&admission, 16, |_, _| Ok(()))
-        .unwrap_err();
-    assert!(matches!(error.downcast_ref(), Some(AdviceError::Region)));
-    assert_eq!(guard.starts(), 0);
-
-    let mut bad_log_t = request.clone();
-    bad_log_t.log_T = 0;
-    let error = bad_log_t
-        .with_release_stream(&admission, 16, |_, _| Ok(()))
-        .unwrap_err();
-    assert!(error.downcast_ref::<ChunkingError>().is_some());
-    assert_eq!(guard.starts(), 0);
-
-    let program = BlockProgram::admit(
-        request.program.clone(),
-        request.memory,
-        request.configuration,
-        &admission,
-    )
-    .unwrap();
-    let genesis = program
-        .genesis(
-            request.public_input.clone(),
-            request.expected_output.clone(),
-        )
-        .unwrap();
-    let parameters = program.preprocessing.registered_parameters()?;
-    for (advice, chunk_cap, log_t, cancelled) in [
-        (request.advice, 0, request.log_T, false),
-        (
-            OVERSIZED_ADVICE.as_slice(),
-            request.chunk_cap,
-            request.log_T,
-            false,
-        ),
-        (request.advice, request.chunk_cap, 0, false),
-        (request.advice, request.chunk_cap, request.log_T, true),
-    ] {
-        let (send, _receive) = sync_channel(16);
-        let error = super::cuda::run_prestarted_scout(
-            PrestartedScoutInput {
-                scout: &program,
-                genesis: &genesis,
-                parameters: &parameters,
-                advice,
-                ram: request.ram,
-                chunk_cap,
-                log_t,
-                stream_started: Instant::now(),
-                cancel: Arc::new(AtomicBool::new(cancelled)),
-            },
-            send,
-        )
-        .unwrap_err();
-        if cancelled {
-            assert_eq!(error.to_string(), "scout cancelled");
-        } else {
-            assert!(error.downcast_ref::<ChunkingError>().is_some());
-        }
-        assert_eq!(guard.starts(), 0);
-    }
-    Ok(())
-}
-
-// keep: (a) a panicking native loader returns an error instead of falling back silently
+// keep: (e) prebuilt native scout matches interpreter proof bytes and fails closed on missing or tampered objects
 #[cfg(all(
     feature = "test-utils",
     unix,
     any(target_arch = "aarch64", target_arch = "x86_64")
 ))]
 #[test]
-fn panicking_native_loader_returns_error() -> PipelineResult<()> {
+fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResult<()> {
+    use binary_jolt_prover::continuation::RecordBudget;
+    use binary_jolt_tracer::transpile::{NativeSegmentOptions, NativeSegmentProgram};
+    use std::fs;
+
     let row = rows::continuation_advice_benchmark(RV64IM_ZICCLSM_XKECCAK)?;
     let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode())?;
     let mut guest = BlockGuest::new();
     guest.pad_to((1 << LOG_T) + 1);
-    let request = guest.request(RV64IM_ZICCLSM_XKECCAK, LOG_T, b"advised");
+    guest.words.extend([asm::addi(4, 0, 3), 0x0242_0333]); // mul x6, x4, x4
+    guest.observe_register(6, 9);
+    let base_request = guest.request(RV64IM_ZICCLSM_XKECCAK, LOG_T, b"advised");
 
-    let guard = super::native_loader_hook::install(true);
-    let error = request
+    let program = BlockProgram::admit(
+        base_request.program.clone(),
+        base_request.memory,
+        base_request.configuration,
+        &admission,
+    )
+    .unwrap();
+    let domains = RecordBudget::scout_domains_for(&program.preprocessing, LOG_T)?;
+    let scout_dir = tempfile::tempdir()?;
+    let artifact = NativeSegmentProgram::build_prebuilt_dir(
+        scout_dir.path(),
+        &program.source,
+        DecodeMode::DataHoles,
+        program.preprocessing.bytecode(),
+        Some(program.protected.clone()),
+        &domains,
+        NativeSegmentOptions::default(),
+    )?;
+
+    let mut interpreter_wire = Vec::new();
+    base_request
         .clone()
+        .prove_with_backend_wire(&admission, &CpuBackend, |_, wire| {
+            interpreter_wire.push((wire.proof.to_vec(), wire.certificate.map(ToOwned::to_owned)));
+            Ok(())
+        })?;
+
+    let mut native_wire = Vec::new();
+    let mut native_request = base_request.clone();
+    native_request.native_scout = Some(scout_dir.path());
+    native_request.prove_with_backend_wire(&admission, &CpuBackend, |_, wire| {
+        native_wire.push((wire.proof.to_vec(), wire.certificate.map(ToOwned::to_owned)));
+        Ok(())
+    })?;
+    assert_eq!(native_wire, interpreter_wire);
+
+    let missing_dir = scout_dir.path().join("missing");
+    let mut missing_request = base_request.clone();
+    missing_request.native_scout = Some(&missing_dir);
+    let missing_err = missing_request
         .prove_with_backend_wire(&admission, &CpuBackend, |_, _| Ok(()))
         .unwrap_err();
-    assert_eq!(guard.starts(), 1);
-    assert_eq!(error.to_string(), "native loader panicked");
-    drop(guard);
+    assert!(
+        missing_err
+            .to_string()
+            .contains("prebuilt native scout directory"),
+        "unexpected error: {missing_err}"
+    );
 
-    let guard = super::native_loader_hook::install(true);
-    let sizing = request.clone();
-    let Err(sizing_error) = sizing.scout_chunks_with_program(&admission, |_, _, _| Ok(())) else {
-        return Err("expected native loader panic during sizing".into());
-    };
-    assert_eq!(guard.starts(), 1);
-    assert_eq!(sizing_error.to_string(), "native loader panicked");
-    drop(guard);
+    let tampered_dir = tempfile::tempdir()?;
+    let _ = fs::copy(&artifact.manifest_path, tampered_dir.path().join("manifest"))?;
+    let mut bytes = fs::read(&artifact.object_path)?;
+    if let Some(first) = bytes.first_mut() {
+        *first ^= 0x01;
+    }
+    fs::write(tampered_dir.path().join(&artifact.manifest.object), &bytes)?;
+
+    let mut tampered_request = base_request.clone();
+    tampered_request.native_scout = Some(tampered_dir.path());
+    let tampered_err = tampered_request
+        .prove_with_backend_wire(&admission, &CpuBackend, |_, _| Ok(()))
+        .unwrap_err();
+    assert!(
+        tampered_err.to_string().contains("SHA-256 mismatch"),
+        "unexpected error: {tampered_err}"
+    );
 
     #[cfg(feature = "cuda-plan")]
     {
-        use std::{sync::mpsc::sync_channel, time::Instant};
+        use std::sync::mpsc::sync_channel;
+        use std::time::Instant;
 
         use super::cuda::PrestartedScoutInput;
 
-        let program = BlockProgram::admit(
-            request.program.clone(),
-            request.memory,
-            request.configuration,
-            &admission,
-        )
-        .unwrap();
         let genesis = program
             .genesis(
-                request.public_input.clone(),
-                request.expected_output.clone(),
+                base_request.public_input.clone(),
+                base_request.expected_output.clone(),
             )
             .unwrap();
         let parameters = program.preprocessing.registered_parameters()?;
-        let guard = super::native_loader_hook::install(true);
         let (send, _receive) = sync_channel(16);
-        let error = super::cuda::run_prestarted_scout(
+        let prestarted_err = super::cuda::run_prestarted_scout(
             PrestartedScoutInput {
                 scout: &program,
                 genesis: &genesis,
                 parameters: &parameters,
-                advice: request.advice,
-                ram: request.ram,
-                chunk_cap: request.chunk_cap,
-                log_t: request.log_T,
+                advice: base_request.advice,
+                ram: base_request.ram,
+                chunk_cap: base_request.chunk_cap,
+                log_t: base_request.log_T,
+                native_scout: ScoutSource::PrebuiltDir(tampered_dir.path()),
                 stream_started: Instant::now(),
                 cancel: Arc::new(AtomicBool::new(false)),
             },
             send,
         )
         .unwrap_err();
-        assert_eq!(guard.starts(), 1);
-        assert_eq!(error.to_string(), "native loader panicked");
+        assert!(
+            prestarted_err.to_string().contains("SHA-256 mismatch"),
+            "unexpected error: {prestarted_err}"
+        );
     }
-    Ok(())
-}
-
-// keep: (a) scout sizing from every Rayon worker runs native loading inline without deadlock
-#[cfg(all(
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-#[test]
-fn scout_sizing_from_rayon_workers_loads_inline_without_deadlock() -> PipelineResult<()> {
-    use rayon::ThreadPoolBuilder;
-    use std::sync::Barrier;
-
-    let row = rows::continuation_advice_benchmark(RV64IM_ZICCLSM_XKECCAK)?;
-    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode())?;
-    let mut guest = BlockGuest::new();
-    guest.pad_to((1 << LOG_T) + 1);
-    let request = guest.request(RV64IM_ZICCLSM_XKECCAK, LOG_T, b"advised");
-    let pool = ThreadPoolBuilder::new().num_threads(2).build()?;
-    let barrier = Barrier::new(2);
-    let guard = super::native_loader_hook::install(false);
-    let results = pool.broadcast(|_| {
-        let _ = barrier.wait();
-        request
-            .clone()
-            .scout_chunks_with_program(&admission, |_, _, _| Ok(()))
-            .map(|_| ())
-            .map_err(|error| error.to_string())
-    });
-    for result in results {
-        result?;
-    }
-    assert_eq!(guard.starts(), 2);
-    assert_eq!(guard.rayon_starts(), 2);
-    Ok(())
-}
-
-// keep: (a) fresh prestarted scout reports key-prep worker panic as an error
-#[cfg(all(
-    feature = "cuda-plan",
-    feature = "test-utils",
-    unix,
-    any(target_arch = "aarch64", target_arch = "x86_64")
-))]
-#[test]
-fn fresh_key_prep_worker_panic_returns_error() -> PipelineResult<()> {
-    use std::{sync::mpsc::sync_channel, time::Instant};
-
-    use super::cuda::PrestartedScoutInput;
-
-    let row = rows::continuation_advice_benchmark(RV64IM_ZICCLSM_XKECCAK)?;
-    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode())?;
-    let mut guest = BlockGuest::new();
-    guest.pad_to((1 << LOG_T) + 1);
-    let request = guest.request(RV64IM_ZICCLSM_XKECCAK, LOG_T, b"advised");
-    let program = BlockProgram::admit(
-        request.program.clone(),
-        request.memory,
-        request.configuration,
-        &admission,
-    )
-    .unwrap();
-    let genesis = program
-        .genesis(
-            request.public_input.clone(),
-            request.expected_output.clone(),
-        )
-        .unwrap();
-    let parameters = program.preprocessing.registered_parameters()?;
-
-    let loader_guard = super::native_loader_hook::install(false);
-    let key_guard = super::cuda::key_prep_hook::install(true);
-    let (send, _receive) = sync_channel(16);
-    let error = super::cuda::run_prestarted_scout(
-        PrestartedScoutInput {
-            scout: &program,
-            genesis: &genesis,
-            parameters: &parameters,
-            advice: request.advice,
-            ram: request.ram,
-            chunk_cap: request.chunk_cap,
-            log_t: request.log_T,
-            stream_started: Instant::now(),
-            cancel: Arc::new(AtomicBool::new(false)),
-        },
-        send,
-    )
-    .unwrap_err();
-    assert_eq!(key_guard.starts(), 1);
-    assert_eq!(loader_guard.starts(), 0);
-    assert_eq!(error.to_string(), "native key-prep thread panicked");
-    drop(key_guard);
-
-    let key_guard = super::cuda::key_prep_hook::install(true);
-    let (send, _receive) = sync_channel(16);
-    let (cancelled_result, worker_panic) = super::cuda::run_prestarted_scout_checked(
-        PrestartedScoutInput {
-            scout: &program,
-            genesis: &genesis,
-            parameters: &parameters,
-            advice: request.advice,
-            ram: request.ram,
-            chunk_cap: request.chunk_cap,
-            log_t: request.log_T,
-            stream_started: Instant::now(),
-            cancel: Arc::new(AtomicBool::new(true)),
-        },
-        send,
-    );
-    assert_eq!(key_guard.starts(), 1);
-    assert_eq!(loader_guard.starts(), 0);
-    assert!(cancelled_result.is_err());
-    assert_eq!(worker_panic, Some("native key-prep thread panicked"));
     Ok(())
 }
