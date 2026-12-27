@@ -18,7 +18,6 @@ within a block, the comparison, the decoder and the sign extension that the opco
 
 ## Main definitions
 
-* `Rv64imContext.FrontOutput`: the claims after the front, the carried claims and the leaf split.
 * `Rv64imContext.blockRecords`: the records of a block, from the front's witness.
 * `Rv64imContext.blockDecoderSteps`: the decoder steps of a block.
 * `Rv64imContext.blockSteps`, `Rv64imContext.outerSteps`: the steps of the prologue.
@@ -83,10 +82,6 @@ theorem blockRecords_eq_sparse {shape : SparseShape} {k : ℕ} {block : Block}
   unfold SparseSources.records
   rw [h]
   rfl
-
-/-- The claims after the front: the carried claims and the leaf split. -/
-abbrev FrontOutput : Type :=
-  ctx.front.Stage × ctx.front.Split
 
 variable (inputOf : Block → ctx.front.Split → DecoderInput)
 

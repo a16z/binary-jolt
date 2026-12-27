@@ -22,6 +22,7 @@ forward to the exponent checks; soundness asks nothing of the payload.
 
 ## Main definitions
 
+* `Rv64imContext.FrontOutput`: the claims after the front, the carried claims and the leaf split.
 * `Rv64imContext.bitzFrontSentOStage`: the integer front as an oracle stage.
 
 ## Main statements
@@ -33,8 +34,9 @@ forward to the exponent checks; soundness asks nothing of the payload.
 
 ## Implementation notes
 
-`bitzFrontOStage` and its three theorems are the same stage under the name that the composed
-RV64IM chain uses; they go once the chain runs the three stages as lines of one script.
+`bitzFrontOStage` and its three theorems (`bitzFrontOStage_cert`, `bitzFrontOStage_errBound`,
+`bitzFrontOStage_cErrBound`) are the same stage under the name that the composed RV64IM chain uses;
+they go once the chain runs the three stages as lines of one script.
 -/
 
 noncomputable section
@@ -48,6 +50,12 @@ open scoped ENNReal
 namespace Rv64imContext
 
 variable (ctx : Rv64imContext)
+
+/-- **The claims after the integer front**: the carried claims `x : ctx.front.Stage` beside the
+leaf split, whose normalized claims on the record bits and the auxiliary payload the later stages
+read. -/
+abbrev FrontOutput : Type :=
+  ctx.front.Stage × ctx.front.Split
 
 /-- **The integer front of RV64IM as an oracle stage.** It proves the integer equations of the M
 records (multiplication, division and remainder) by reducing them to normalized claims on the
