@@ -8,7 +8,7 @@ On RV64IM with a reserved M table the batch of `spartan.outer` runs, beside the 
 `6 + t` rounds of degree three, the hosted members of the sparse checks and the auxiliary member,
 in this order: for each reserved M block in opcode order its comparison member, then its decoder
 member, then the auxiliary member when the front committed the auxiliary payload
-(`crates/binary-jolt-verifier/src/verifier/outer.rs:221-240`, `Outer::hosted`, and the member
+(`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241`, `Outer::hosted`, and the member
 shapes of `SparseGeometry::new`, `crates/binary-jolt-verifier/src/bitz/sparse.rs:386-438`).
 No GF(2^128) product member is hosted on RV64IM: those come from the records of Xgf128
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:440-449`).
@@ -271,7 +271,7 @@ variable {In₀ Out₀ : Type} (base : Batch O In₀ Out₀)
 /-- **The hosted batch of `spartan.outer`**: the native batch `base` extended by the joined
 groups of the prologue's steps. Its members are the native members, then the hosted members in
 the steps' order; it has `max n₀ n_h` rounds, with the native block at the tail
-(`crates/binary-jolt-verifier/src/verifier/outer.rs:221-240` for the order of the hosted
+(`crates/binary-jolt-verifier/src/verifier/outer.rs:222-241` for the order of the hosted
 members, `crates/binary-jolt-verifier/src/stages/engine.rs:598-628` for the placement). -/
 def hostedOuterBatch : Batch O (In₀ × PrologueState steps)
     (Out₀ × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=
