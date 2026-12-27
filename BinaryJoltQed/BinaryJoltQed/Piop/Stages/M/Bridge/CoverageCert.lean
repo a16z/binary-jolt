@@ -19,7 +19,7 @@ $1/|F|$. The read coefficients test a linear form when there is a read.
 
 * `mCoverageCheckStage_cert`: the coverage check is certified with error zero.
 * `pointerCertDrawStage_cert`, `pointerCertDrawStage_errBound`: the pointer certificate draws are
-  certified with error $(m + 2)/|F|$ when the residual is affine in the mirror coefficients.
+  certified with error $(m + 2)/|F|$.
 * `readPlanClaimStage_cert`: the read coefficients are certified with error $[r > 0]/|F|$.
 * `postCyclesMStage_cert`, `postCyclesMStage_errBound`: the M checks after `router.cycles` are
   certified with error $(m + 2 + [r > 0])/|F|$.
@@ -201,27 +201,27 @@ theorem pointDrawStage_cert : (pointDrawStage V Rest).Cert := by
       bot_le
 
 /-- The residual sum is affine in the mirror coefficients. -/
-theorem mirrorSum_affine (affine : V.MirrorAffine) (x : I) (d : O.Data)
+theorem mirrorSum_affine (x : I) (d : O.Data)
     (τ : Fin V.logRecords → F128) :
     ∃ (A : F128) (B : Fin V.mirrors → F128), ∀ μ, V.mirrorSum x d τ μ = A + ∑ k, μ k * B k := by
-  choose a b hab using affine x d
+  choose a b hab using V.mirror_affine x d
   refine ⟨∑ i : Fin (2 ^ V.logRecords), cubeWeight τ (i : ℕ) * a i,
     fun k => ∑ i : Fin (2 ^ V.logRecords), cubeWeight τ (i : ℕ) * b i k, fun μ => ?_⟩
   simp only [mirrorSum, multilinearAt, hab, mul_add, Finset.sum_add_distrib, Finset.mul_sum]
   rw [Finset.sum_comm]
   exact congrArg _ (Finset.sum_congr rfl fun k _ => Finset.sum_congr rfl fun i _ => by ring)
 
-/-- **The draw of $\mu$ is certified** with error $1/|F|$ when the residual is affine in the
+/-- **The draw of $\mu$ is certified** with error $1/|F|$, since the residual is affine in the
 mirror coefficients: a discrepancy that differs from the residual sum somewhere differs from a
 nonconstant affine form, or from a constant. -/
-theorem mirrorDrawStage_cert (affine : V.MirrorAffine) : (mirrorDrawStage V Rest).Cert := by
+theorem mirrorDrawStage_cert : (mirrorDrawStage V Rest).Cert := by
   refine drawStage_cert (fun z d μ pre => ⟨pre.1, pre.2.1, ?_⟩) fun z d bad => ?_
   · exact (V.recordClaim_eq_iff _ d).mpr (pre.2.2 μ)
   by_cases keep : V.Keep Rest z.claims.claims.claims d ∧ V.ReadsHold z.claims.claims.claims d
   · obtain ⟨μ₀, hne⟩ : ∃ μ, V.gap z.claims d ≠ V.mirrorSum z.claims.claims.claims d z.value μ := by
       by_contra h
       exact bad ⟨keep.1, keep.2, fun μ => not_not.mp fun hm => h ⟨μ, hm⟩⟩
-    obtain ⟨A, B, hAB⟩ := V.mirrorSum_affine affine z.claims.claims.claims d z.value
+    obtain ⟨A, B, hAB⟩ := V.mirrorSum_affine z.claims.claims.claims d z.value
     by_cases hB : B = 0
     · refine (prEvent_eq_zero_of_forall_not _ _ fun μ post => hne ?_).trans_le bot_le
       have h := (V.recordClaim_eq_iff ⟨z, μ⟩ d).mp post.2.2
@@ -236,12 +236,10 @@ theorem mirrorDrawStage_cert (affine : V.MirrorAffine) : (mirrorDrawStage V Rest
   · exact (prEvent_eq_zero_of_forall_not _ _ fun μ post => keep ⟨post.1, post.2.1⟩).trans_le
       bot_le
 
-/-- **The pointer certificate draws are certified** when the residual is affine in the mirror
-coefficients. -/
-theorem pointerCertDrawStage_cert (affine : V.MirrorAffine) :
-    (pointerCertDrawStage V Rest).Cert :=
+/-- **The pointer certificate draws are certified.** -/
+theorem pointerCertDrawStage_cert : (pointerCertDrawStage V Rest).Cert :=
   ((V.combineDrawStage_cert Rest).seq (V.pointDrawStage_cert Rest) fun _ _ => Iff.rfl).seq
-    (V.mirrorDrawStage_cert Rest affine) fun _ _ => Iff.rfl
+    (V.mirrorDrawStage_cert Rest) fun _ _ => Iff.rfl
 
 /-- **The error of the pointer certificate draws** is $(m + 2)/|F|$: $1/|F|$ for the linear form
 in $(c, \beta)$, $m/|F|$ for $\tau$ and $1/|F|$ for $\mu$. Rust's grinding prices the phase at
@@ -275,10 +273,9 @@ theorem readPlanClaimStage_cert : (readPlanClaimStage V Rest).Cert := by
   · exact (prEvent_eq_zero_of_forall_not _ _ fun γ post => keep ⟨post.1, post.2.1⟩).trans_le
       bot_le
 
-/-- **The M checks after `router.cycles` are certified** when the residual is affine in the
-mirror coefficients. -/
-theorem postCyclesMStage_cert (affine : V.MirrorAffine) : (postCyclesMStage V Rest).Cert :=
-  ((V.mCoverageCheckStage_cert Rest).seq (V.pointerCertDrawStage_cert Rest affine)
+/-- **The M checks after `router.cycles` are certified.** -/
+theorem postCyclesMStage_cert : (postCyclesMStage V Rest).Cert :=
+  ((V.mCoverageCheckStage_cert Rest).seq (V.pointerCertDrawStage_cert Rest)
     fun _ _ => Iff.rfl).seq (V.readPlanClaimStage_cert Rest) fun _ _ => Iff.rfl
 
 /-- **The error of the M checks after `router.cycles`** is $(m + 2 + [r > 0])/|F|$: zero for the
@@ -304,10 +301,13 @@ theorem cyclesRecordView_holds {O : OracleBundle} {NOut Γ : Type} {t n : ℕ}
     (T : CycleSources O Γ t n) (advice : NOut → F128) (logRecords mirrors : ℕ)
     (trueAdvice trueCount : NOut × T.gather.Out → O.Data → F128)
     (residual : NOut × T.gather.Out → O.Data → (Fin mirrors → F128) →
-      Fin (2 ^ logRecords) → F128) (z : NOut × T.gather.Out) (d : O.Data)
+      Fin (2 ^ logRecords) → F128)
+    (mirror_affine : ∀ z d i, ∃ (a : F128) (b : Fin mirrors → F128), ∀ μ,
+      residual z d μ i = a + ∑ k, b k * μ k) (z : NOut × T.gather.Out) (d : O.Data)
     (post : z.2.weights = T.gather.honestWeights z.2.state z.2.r₃ d ∧
       z.2.words = T.gather.honestWords z.2.state z.2.r₃ d) :
     let V := cyclesRecordView T advice logRecords mirrors trueAdvice trueCount residual
+      mirror_affine
     V.PushedHold z d ∧ V.ReadsHold z d :=
   ⟨post.1, congrArg Prod.snd post.2⟩
 

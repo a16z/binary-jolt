@@ -94,6 +94,13 @@ structure RecordView (O : OracleBundle) (I : Type) (n r : ℕ) where
   trueCount : I → O.Data → F128
   /-- The pointer certificate's residual $\mathrm{res}_\mu(i)$ of record `i`. -/
   residual : I → O.Data → (Fin mirrors → F128) → Fin (2 ^ logRecords) → F128
+  /-- **The residual is affine in the mirror coefficients** at every record. The pointer
+  certificate is built so: each mirror and padding coefficient multiplies a term that reads no
+  coefficient (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:618`,
+  `MirrorCertificate::residual`, and `MirrorCoefficients::affine_draws`, lines 256-264, which
+  sizes the coefficient vector); the mirror draw relies on it. -/
+  mirror_affine : ∀ x d i, ∃ (a : F128) (b : Fin mirrors → F128), ∀ μ,
+    residual x d μ i = a + ∑ k, b k * μ k
 
 namespace RecordView
 
@@ -112,13 +119,6 @@ def Certified (x : I) (d : O.Data) : Prop := ∀ μ i, V.residual x d μ i = 0
 /-- **The coverage identity at $r_3$**: the true count plus the true $\mathrm{Advice}(r_3)$ is
 zero. -/
 def Covered (x : I) (d : O.Data) : Prop := V.trueCount x d + V.trueAdvice x d = 0
-
-/-- **The residual is affine in the mirror coefficients** at every record. The pointer
-certificate is built so
-(`crates/binary-jolt-verifier/src/stages/link/pointer.rs::MirrorCoefficients::affine_draws`,
-lines 256-264); the mirror draw relies on it. -/
-def MirrorAffine : Prop :=
-  ∀ x d i, ∃ (a : F128) (b : Fin V.mirrors → F128), ∀ μ, V.residual x d μ i = a + ∑ k, b k * μ k
 
 /-- **The claims every stage passes on**: the claims `Rest` of other components and a true
 $\mathrm{Advice}(r_3)$. -/
@@ -279,7 +279,9 @@ def cyclesRecordView {NOut : Type} {Γ : Type} {t : ℕ} (T : CycleSources O Γ 
     (advice : NOut → F128) (logRecords mirrors : ℕ)
     (trueAdvice trueCount : NOut × T.gather.Out → O.Data → F128)
     (residual : NOut × T.gather.Out → O.Data → (Fin mirrors → F128) →
-      Fin (2 ^ logRecords) → F128) :
+      Fin (2 ^ logRecords) → F128)
+    (mirror_affine : ∀ z d i, ∃ (a : F128) (b : Fin mirrors → F128), ∀ μ,
+      residual z d μ i = a + ∑ k, b k * μ k) :
     RecordView O (NOut × T.gather.Out) n T.readCount where
   logRecords := logRecords
   mirrors := mirrors
@@ -291,6 +293,7 @@ def cyclesRecordView {NOut : Type} {Γ : Type} {t : ℕ} (T : CycleSources O Γ 
   trueAdvice := trueAdvice
   trueCount := trueCount
   residual := residual
+  mirror_affine := mirror_affine
 
 end M
 

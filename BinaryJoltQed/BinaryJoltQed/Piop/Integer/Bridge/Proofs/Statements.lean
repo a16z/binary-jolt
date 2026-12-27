@@ -440,35 +440,16 @@ private lemma pushed_at_point {O : OracleBundle} (view : BridgeView O)
     (hLive : WeightsOnLive view.live weight) :
     multilinearAt cycles (atBitPoint bits (pushedWeightTable view weight data)) =
       ∑ i : Fin (2 ^ view.logRecords),
-        weightAtBit weight bits i * digitProduct certificate data cycles i := by
-  have hDigits := (pointer_residual_degrees view certificate data).1 cycles
-  have hBit (t : Fin (2 ^ view.logT)) :
-      atBitPoint bits (pushedWeightTable view weight data) t =
-        ∑ i, weightAtBit weight bits i * view.pointerIndicator data i t := by
-    simp only [atBitPoint, pushedWeightTable, Finset.mul_sum, weightAtBit, Finset.sum_mul]
-    rw [Finset.sum_comm]
-    refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun b _ => ?_
-    by_cases h : i.val < view.live
-    · rw [ite_eq_left h, mul_assoc]
-    · simp [h, hLive i b (le_of_not_gt h)]
-  simp only [multilinearAt, hBit, Finset.mul_sum]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun i _ => ?_
-  by_cases h : i.val < view.live
-  · rw [hDigits i h, multilinearAt, Finset.mul_sum]
-    exact Finset.sum_congr rfl fun _ _ => mul_left_comm _ _ _
-  · simp [weightAtBit, fun b => hLive i b (le_of_not_gt h)]
+        weightAtBit weight bits i * digitProduct certificate data cycles i :=
+  multilinearAt_pushedWeightTable view certificate data weight bits cycles
+    ((pointer_residual_degrees view certificate data).1 cycles) hLive
 
 /-- The trace facts give a true record preparation input. -/
-theorem record_input_of_trace : RecordInputOfTrace := by
-  rintro O view certificate weights bits cycles readCount reads ⟨input, data⟩
-    ⟨hPushed, hReads, hAdvice, hOther, hParity, hHot, hLive⟩
-  have hPointer := pointer_identities_iff view certificate data
-  refine ⟨fun source => (hPushed source).trans
-    (pushed_at_point view certificate data _ bits cycles (hLive source)), ?_, hReads,
-    hPointer.1.mpr hHot cycles⟩
-  rw [hOther, hAdvice]
-  exact hPointer.2.mpr hParity cycles
+theorem record_input_of_trace : RecordInputOfTrace := fun view certificate _ _ _ _ reads =>
+  record_input_of_identities view certificate _ _ _ reads fun data =>
+    ⟨(pointer_residual_degrees view certificate data).1,
+      (pointer_identities_iff view certificate data).1.mpr,
+      (pointer_identities_iff view certificate data).2.mpr⟩
 
 /-- Record preparation is perfectly complete. -/
 theorem prepareRecords_complete : PrepareRecordsComplete := by
