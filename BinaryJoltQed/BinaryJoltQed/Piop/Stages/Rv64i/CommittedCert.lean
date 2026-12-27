@@ -174,7 +174,7 @@ composes the two certificates.
 
 * `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98): the stages, then the
   openings.
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-269): the memory
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-268): the memory
   stages of the committed tail, `memory.image` at lines 55-60.
 -/
 

@@ -232,8 +232,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
                 let binary = (!families.binary().is_empty()).then_some(binary);
                 let mut bigint = Vec::new();
                 for (record, (end, span)) in cycles.bigint.iter().zip(sent) {
-                    let span = clear_all(span, "Xbigint record reduction")?;
-                    bigint.extend(record.verifier_claims(&end.point, &span)?);
+                    bigint.extend(record.verifier_claims(&*domain, &end.point, &span)?);
                 }
                 Ok((output, keccak, keccak_values, integer, binary, bigint))
             },

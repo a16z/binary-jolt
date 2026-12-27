@@ -85,7 +85,7 @@ theorem precedingTermsAgree_of_own (contracts : PortId → PortFamilyContract O 
 /-- **The integer record member reads only its own outputs.** Its terminal is its summand at its
 point when its opened reads are honest.
 
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:347-368` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:345-366` -/
 theorem integerRecord_ownTerminalLaw {view : Integer.Bridge.BridgeView O}
     (certificate : Integer.Bridge.PointerCertificateView view)
     (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) →
@@ -114,7 +114,7 @@ theorem binaryRecord_ownTerminalLaw (R : Binary.RecordReduction O)
 Its summand meets the member's degree bound (`Bigint.RecordReduction.member_summand`), so the
 member's degree cap never cuts it.
 
-`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::terminal` -/
 theorem bigintRecord_ownTerminalLaw (R : Bigint.RecordReduction O) (cycle : Fin R.logT → F128)
     (draws : Bigint.ClassDraws R) (membership : List (Bigint.MembershipTensor R.logRecords))
     (target : F128) :

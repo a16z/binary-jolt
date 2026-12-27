@@ -36,6 +36,7 @@ use binary_jolt_verifier::whir::WhirBits;
 use common::constants::RAM_START_ADDRESS;
 use jolt_field::F128;
 use jolt_kernels::KernelContext;
+use jolt_transcript::ClearDomain;
 use std::sync::Arc;
 use support::binary_fixture::{prepare_elf_padded_with_scheme, Prepared};
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
@@ -142,8 +143,8 @@ pub(crate) fn closes(reduction: &BigintRecordReduction) -> bool {
         .map(|bit| F128::from_raw(u128::from(bit)))
         .collect::<Vec<_>>();
     let values = reduction.outputs_from_indicators(&[], &raw).unwrap();
-    let member = reduction.member(values).unwrap();
-    member.expected_final_claim(&[]).unwrap() == member.input_claim()
+    let terminal = reduction.terminal(&values, &mut ClearDomain, &[]).unwrap();
+    terminal.affine == reduction.input_claim()
 }
 
 /// The bridge prover's emitted cycle message for one `MULMOD` call in port
