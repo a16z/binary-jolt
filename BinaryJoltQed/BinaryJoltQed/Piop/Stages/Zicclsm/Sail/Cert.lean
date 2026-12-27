@@ -65,7 +65,6 @@ open StraddlePort
 open scoped ENNReal
 
 variable {O : OracleBundle} (adm : ZicclsmAdmitted)
-  (HF : PortMemoryHooks O adm.layout.logKRam adm.layout.logT)
   (view : ZicclsmCommittedTable adm.memoryView O) (bitsOf : O.Data → adm.layout.BitTable)
   (mirror : MirrorSet adm.widths)
   (H : PortMemoryHooks O adm.memoryView.logKRam adm.memoryView.logT) {counts : DrawCounts}
@@ -82,13 +81,6 @@ variable {O : OracleBundle} (adm : ZicclsmAdmitted)
   (oracle : TraceOracle view.toSizedTable)
   (tailOf : ZicclsmChainOut view.toSizedTable bitsOf adm.occupancy.any →
     ZicclsmTailInput view.toSizedTable adm.occupancy PortIn)
-
-/-- The front's parameters at the admitted instance, with port tables `HF`. -/
-local notation "pZ" => ZicclsmFrontParams.ofAdmitted adm bitsOf HF
-
-/-- The front chain at the cells of the admitted instance. -/
-local notation "frontZ" => frontChainZicclsm (pZ) view.toSizedTable bitsOf
-  (Zicclsm.loadCells adm view.toSizedTable bitsOf) (Zicclsm.storeCells adm view.toSizedTable bitsOf)
 
 /-- The field tables of the port members. -/
 local notation "cellsZ" =>
@@ -109,10 +101,23 @@ local notation "claimsZ" =>
 /-- The public data of the port members, with fixed tiles and pushed-weight tables. -/
 local notation "pubZ" => zicclsmFixedPublics base (zicclsmCensusTile adm) pushW
 
+/-- The read and write tables of the memory stages, read off the port sums at the router data
+`r₀` and the default port points. The front's output and protection tables and the tail's memory
+stages read these same tables, as Rust's verifier has one `RA_P` and one `WA_P` per family
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). -/
+local notation "hooksZ" => zicclsmSumHooks plan pubZ G tableZ r₀ default
+
+/-- The front's parameters at the admitted instance, with the port tables read off the port
+sums. -/
+local notation "pZ" => ZicclsmFrontParams.ofAdmitted adm bitsOf hooksZ
+
+/-- The front chain at the cells of the admitted instance. -/
+local notation "frontZ" => frontChainZicclsm (pZ) view.toSizedTable bitsOf
+  (Zicclsm.loadCells adm view.toSizedTable bitsOf) (Zicclsm.storeCells adm view.toSizedTable bitsOf)
+
 /-- The mask-2 tail of `rv64iZicclsmStage`. -/
 local notation "tailZ" => zicclsmTailStage adm view.toSizedTable mirror G claimsZ bitsOf
-  (zicclsmSumHooks plan pubZ G tableZ r₀ default)
-  (plan.onSums pubZ G tableZ r₀ default) pubZ drawnZ oracle
+  hooksZ (plan.onSums pubZ G tableZ r₀ default) pubZ drawnZ oracle
 
 /-- The `RV64I_Zicclsm` PIOP at the parameters of this section. -/
 local notation "stageZ" => rv64iZicclsmStage adm (pZ) view bitsOf mirror H G plan K ν
@@ -202,7 +207,7 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
   refine ⟨SoundAt.sound fun x d => (cert.soundAt x d).weaken (fun pre => ?_)
     (fun _ _ _ => trivial), cert.bound⟩
   obtain ⟨front₀, halts⟩ := pre
-  have baseWords := zicclsmBaseWords_of_frontPre adm HF view bitsOf mirror H G plan K ν base
+  have baseWords := zicclsmBaseWords_of_frontPre adm view bitsOf mirror H G plan K ν base
     pushW r₀ order oracle tailOf seam oneHot carries halts front₀
   obtain ⟨⟨residual, values, side⟩, chainSide⟩ := front₀
   obtain ⟨chunks, links⟩ := zicclsmChainSide_parts adm view.toSizedTable bitsOf chainSide
@@ -210,7 +215,7 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
     (bitsOf := bitsOf) (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m
     (zicclsmDecodedPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes
-      (ZicclsmFrontParams.protectionParams_ofAdmitted adm bitsOf HF)
+      (ZicclsmFrontParams.protectionParams_ofAdmitted adm bitsOf hooksZ)
       ⟨residual, value, side, chunks, links⟩ baseWords halts) value
 
 end BinaryJoltQed.Piop.Stages
