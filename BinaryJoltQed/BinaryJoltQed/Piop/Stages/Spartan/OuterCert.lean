@@ -80,7 +80,7 @@ private theorem degreeOf_outerSummand_le (τ : Fin (6 + admitted.logT) → F128)
     (max_le (degreeOf_twoPartProd_le _ k) ((degreeOf_twoPartProd_le _ k).trans (Nat.le_succ 2)))
 
 /-- The residual read at `τ` is the multilinear extension of the residual on the cube at `τ`. -/
-private theorem twoPartValue_eq_mleAt (τ : Fin (6 + admitted.logT) → F128)
+theorem outerTwoPartValue_eq_mleAt (τ : Fin (6 + admitted.logT) → F128)
     (R : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128) :
     twoPartValue (fun i => τ (Fin.castAdd admitted.logT i)) (fun i => τ (Fin.natAdd 6 i)) R =
       EvalContext.mleAt τ fun k => twoPart R (finFunctionFinEquiv.symm k) :=
@@ -94,6 +94,16 @@ private theorem twoPart_ne_zero {m n : ℕ} {R : Fin (2 ^ m) → Fin (2 ^ n) →
       Equiv.apply_symm_apply] using zero (finFunctionFinEquiv
         (Fin.append (finFunctionFinEquiv.symm i) (finFunctionFinEquiv.symm j)))
 
+/-- **A residual that does not vanish reads zero at a uniform `τ`** with probability at most
+`(6 + t) / |F|` (`prob_mleAt_eq_zero_le`). -/
+theorem prob_outerSumcheckClaim_le (bits : BitTable admitted)
+    (bad : ¬ OuterResidualVanishes bits) :
+    Pr{let τ ← $ᵗ (Fin (6 + admitted.logT) → F128)}[OuterSumcheckClaim τ bits] ≤
+      ((6 + admitted.logT : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
+  have bound := prob_mleAt_eq_zero_le _ (twoPart_ne_zero bad)
+  simp only [← outerTwoPartValue_eq_mleAt] at bound
+  exact bound
+
 variable (admitted)
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
 
@@ -105,9 +115,7 @@ theorem outerDraw_cert : (outerDraw admitted bitsOf).Cert := by
   · change twoPartValue _ _ _ = 0
     simp only [twoPartValue, show outerResidual (bitsOf d) = fun _ _ => 0 from funext₂ h,
       mul_zero, Finset.sum_const_zero]
-  · have bound := prob_mleAt_eq_zero_le _ (twoPart_ne_zero bad)
-    simp only [← twoPartValue_eq_mleAt] at bound
-    exact bound
+  · exact prob_outerSumcheckClaim_le _ bad
 
 /-- **The member facts of the outer batch**: the member's polynomial has degree at most three in
 each variable, the claim `0` is its sum over the cube exactly when the residual reads `0` at `τ`,

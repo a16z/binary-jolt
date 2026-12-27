@@ -172,28 +172,6 @@ end Aux
 
 variable {admitted : Admitted} (bitsOf : O.Data → BitTable admitted)
 
-/-- The residual read at `τ` is the multilinear extension of the flattened residual at `τ`. -/
-theorem outerTwoPartValue_eq_mleAt (τ : Fin (6 + admitted.logT) → F128)
-    (R : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128) :
-    twoPartValue (fun i => τ (Fin.castAdd admitted.logT i)) (fun i => τ (Fin.natAdd 6 i)) R =
-      EvalContext.mleAt τ fun k => twoPart R (finFunctionFinEquiv.symm k) :=
-  (eval_MLE_twoPart R τ).symm.trans (eval_MLE τ _)
-
-/-- **A residual that does not vanish reads zero at a uniform `τ`** with probability at most
-`(6 + t) / |F|`. -/
-theorem prob_outerSumcheckClaim_le (bits : BitTable admitted)
-    (bad : ¬ OuterResidualVanishes bits) :
-    Pr{let τ ← $ᵗ (Fin (6 + admitted.logT) → F128)}[OuterSumcheckClaim τ bits] ≤
-      ((6 + admitted.logT : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  have nonzero : ¬ ∀ k, twoPart (outerResidual bits) (finFunctionFinEquiv.symm k) = 0 :=
-    fun zero => bad fun i j => by
-      simpa only [Equiv.symm_apply_apply, twoPart, Fin.append_left, Fin.append_right,
-        Equiv.apply_symm_apply] using zero (finFunctionFinEquiv
-          (Fin.append (finFunctionFinEquiv.symm i) (finFunctionFinEquiv.symm j)))
-  have bound := prob_mleAt_eq_zero_le _ nonzero
-  simp only [← outerTwoPartValue_eq_mleAt] at bound
-  exact bound
-
 /-- **The draw of `τ` beside carried claims `Carry`**: from a vanishing lane residual to the
 Sum-check claim at `τ`, with error `(6 + t) / |F|`, as `outerDraw`.
 `crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 69-86) -/
