@@ -12,6 +12,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Certificate
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Coverage
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.CycleResidual
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Discrepancy
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.GatherSum
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Record
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SlotTransfer
 import BinaryJoltQed.Piop.Integer.Bridge.ReplayStatements
@@ -73,21 +74,36 @@ theorem observe_gatherMembers {α : Type} (view : BridgeView O)
   exact hTransport _ hShape
     (prefixGatherMember view weights (Fin.cast (by simp [gatherShapes]) member))
 
-/-- **The cycle gather polynomial sums to the combined prefix evaluations**: over the cycle
-cube it sums to $\sum_j \alpha_j G_j(r_{\mathrm{bit}})$, the sum of the prefix gather
-polynomials at the word-bit point weighted by the batching coefficients.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` -/
-theorem cubeSum_cycleGatherSummand (view : BridgeView O)
+/-- **A gather member sums to its source's weighted claim**: over the word-bit cube the member
+polynomial of source `j` sums to $\sum_{i, b} \Omega_j(i, b) \, V_j(i, b)$, the claim of its
+virtual source under its pointer weights, when those weights vanish off the live records.
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs::combine_gathers` -/
+theorem cubeSum_gatherMembers (view : BridgeView O)
     (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
-    (pending : PendingCycleClaim view.sourceCount) (data : O.Data) :
-    cubeSum (cycleGatherSummand view weights pending data) =
-      ∑ source, pending.alphas source * MvPolynomial.eval pending.bitPoint
-        (prefixGatherSummand view weights source data) := by
-  rw [cubeSum_eq_sum]
-  simp only [cycleGatherSummand, map_sum, map_mul, MvPolynomial.eval_C, eval_tableExtension_vertex]
-  simp only [map_sum, map_mul, prefixGatherSummand, eval_tableExtension, Finset.mul_sum, mul_assoc]
-  rw [Finset.sum_comm]
-  rfl
+    (member : Fin (gatherShapes view.sourceCount).length) (data : O.Data)
+    (hLive : WeightsOnLive view.live (weights (Fin.cast (by simp [gatherShapes]) member))) :
+    cubeSum ((gatherMembers view weights member).summand data) =
+      virtualClaim (weights (Fin.cast (by simp [gatherShapes]) member))
+        (view.virtualSource (Fin.cast (by simp [gatherShapes]) member) data) := by
+  rw [observe_gatherMembers view weights member (fun m => cubeSum (m.summand data))]
+  change cubeSum (boundedPolynomial 2 (prefixGatherSummand view weights _ data)) = _
+  rw [boundedPolynomial, ite_eq_left (prefixGatherSummand_degreeOf_le view weights _ data)]
+  exact cubeSum_prefixGatherSummand view weights _ data hLive
+
+/-- **A gather member's prefix polynomial is its source's prefix gather polynomial**, the
+polynomial in the word bits whose evaluation the prefix stage leaves pending.
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs::combine_gathers` -/
+theorem prefixMemberPolynomial_gatherMembers (view : BridgeView O)
+    (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
+    (member : Fin (gatherShapes view.sourceCount).length) (data : O.Data) :
+    prefixMemberPolynomial wordBits (gatherMembers view weights member) data =
+      prefixGatherSummand view weights (Fin.cast (by simp [gatherShapes]) member) data := by
+  rw [observe_gatherMembers view weights member (fun m => prefixMemberPolynomial wordBits m data),
+    prefixMemberPolynomial,
+    dite_eq_left (show prefixGatherShape.windowLength = wordBits from rfl)]
+  change MvPolynomial.rename id (boundedPolynomial 2 (prefixGatherSummand view weights _ data)) = _
+  rw [MvPolynomial.rename_id_apply, boundedPolynomial,
+    ite_eq_left (prefixGatherSummand_degreeOf_le view weights _ data)]
 
 /-- Registration and the native claims give exactly the prefix input language. -/
 theorem registered_slots_input_iff : RegisteredSlotsInputIff := by
@@ -100,12 +116,8 @@ theorem registered_slots_input_iff : RegisteredSlotsInputIff := by
     simp [gatherShapes])
   have total (i : Fin (gatherShapes view.sourceCount).length) :
       cubeSum ((gatherMembers view input.weights i).summand data) =
-        virtualClaim (input.weights (e i)) (view.virtualSource (e i) data) := by
-    rw [observe_gatherMembers view input.weights i (fun m => cubeSum (m.summand data))]
-    change cubeSum (boundedPolynomial 2 (prefixGatherSummand view input.weights (e i) data)) = _
-    rw [boundedPolynomial,
-      ite_eq_left (prefixGatherSummand_degreeOf_le view input.weights (e i) data)]
-    exact cubeSum_prefixGatherSummand view input.weights _ data (support _)
+        virtualClaim (input.weights (e i)) (view.virtualSource (e i) data) :=
+    cubeSum_gatherMembers view input.weights i data (support _)
   simp only [hostInputLanguage, Set.mem_ofPred_eq, RegisteredSlots.projectInput, slotsPrefixInput,
     Fin.append_left, Fin.append_right, Function.comp_apply, total]
   rw [and_comm]
@@ -126,18 +138,7 @@ theorem registered_slots_output_iff : RegisteredSlotsOutputIff := by
   let e := finCongr (show (gatherShapes view.sourceCount).length = view.sourceCount by
     simp [gatherShapes])
   refine Fintype.sum_equiv e _ _ fun member => ?_
-  have hPoly :=
-    observe_gatherMembers view weights member (fun m => prefixMemberPolynomial wordBits m data)
-  rw [hPoly]
-  have hBound := prefixGatherSummand_degreeOf_le view weights (e member) data
-  have hMember : prefixMemberPolynomial wordBits (prefixGatherMember view weights (e member)) data =
-      prefixGatherSummand view weights (e member) data := by
-    rw [prefixMemberPolynomial,
-      dite_eq_left (show prefixGatherShape.windowLength = wordBits from rfl)]
-    change MvPolynomial.rename id
-      (boundedPolynomial 2 (prefixGatherSummand view weights (e member) data)) = _
-    rw [MvPolynomial.rename_id_apply, boundedPolynomial, ite_eq_left hBound]
-  erw [hMember]
+  rw [prefixMemberPolynomial_gatherMembers]
   rfl
 
 /-- The configured prefix reduces to the native folds and the pending sum. -/
@@ -185,13 +186,6 @@ theorem empty_record_preparation_knowledge_sound : EmptyRecordPreparationKnowled
 
 open Reduce.Cycles
 
-/-- The cycle equality factor is the little-endian weight of the row. -/
-private lemma equality_weight {n : ℕ} (p : Fin n → F128) (j : Fin (2 ^ n)) :
-    Protocol.eq p (Protocol.bits j) = cubeWeight p j := by
-  refine Finset.prod_congr rfl fun i _ => ?_
-  unfold Protocol.bits
-  split <;> simp_all [CharTwo.sub_eq_add, CharTwo.add_self_eq_zero, add_comm, add_left_comm]
-
 /-- The singleton added claim is the weighted sum of the trace column openings. -/
 private lemma added_columns (view : BridgeView O) (record : StageInput view.admitted)
     (data : O.Data) (claim : AddedColumnClaim 256) :
@@ -200,7 +194,7 @@ private lemma added_columns (view : BridgeView O) (record : StageInput view.admi
   have hr : List.finRange 1 = [0] := rfl
   simp only [termsSum, addedClaimTerms, hr, List.flatMap_singleton, List.map_ofFn,
     Function.comp_def, Matrix.cons_val_zero, one_mul, List.map_cons, List.map_nil,
-    List.prod_cons, List.prod_nil, mul_one, CycleFactor.table, equality_weight,
+    List.prod_cons, List.prod_nil, mul_one, CycleFactor.table, eq_bits_cubeWeight,
     ← List.ofFn_eq_map, List.sum_ofFn, BridgeView.bitsColumnAt, multilinearAt, Finset.mul_sum]
   rw [Finset.sum_comm]
   refine Finset.sum_congr rfl fun y _ => Finset.sum_congr rfl fun j _ => ?_

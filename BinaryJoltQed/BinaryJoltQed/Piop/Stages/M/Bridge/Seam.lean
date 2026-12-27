@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.GatherCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 
@@ -73,11 +74,8 @@ theorem RegisterView.gatherSumHolds_iff_holds
       virtualClaim (gatherWeight view.registration view.live g.membershipPoint g.coefficients j)
         (view.virtualSource j d)) :
     view.GatherSumHolds g d ↔ (rv64imSlotsGathers gather gather_le).Holds g d := by
-  have total : Hosted.cubeSum (∑ j, gather g j d) = ∑ j, Hosted.cubeSum (gather g j d) := by
-    simp only [Hosted.cubeSum, map_sum]
-    exact Finset.sum_comm
   change _ = _ ↔ ∑ j, g.gatherValues j = Hosted.cubeSum (∑ j, gather g j d)
-  rw [total]
+  rw [cubeSum_fintype_sum]
   simp only [sums]
 
 /-- **True registered gathers give the summed claim of the prefix stage**: when each gather

@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.Configured.Slots
 import BinaryJoltQed.Piop.Stages.PrefixBatchCert
+import BinaryJoltQed.Piop.Stages.Router.SlotsCert
 
 /-!
 # The certificate of `router.slots` in prefix mode
@@ -47,11 +48,6 @@ open scoped ENNReal
 
 variable {O : OracleBundle} {logT : ℕ} {Γ : Type}
 
-/-- The folds of `ofFn v` are the values of `v`. -/
-private theorem folds_get_ofFn (v : LaneRouter → F128) (ρ : LaneRouter) :
-    (RouterSlotsFolds.ofFn v).get ρ = v ρ := by
-  cases ρ <;> rfl
-
 /-- The word-bit point of an output at the slot point `(r_h, r_t)` is `r_h`. -/
 theorem SlotsPrefixOutput.bitPoint_mk {E : Type} (i : SlotsPrefixInput logT Γ)
     (rh : Fin 6 → F128) (rt : Fin 11 → F128) (f : RouterSlotsFolds) (α : F128) (e : E)
@@ -96,7 +92,7 @@ theorem term_honest (h : N.Facts) (ρ₁ : Fin 6 → F128) (c : Fin 2 → F128) 
   simp only [summand, map_sum, eval_onePartProd, List.map_cons, List.map_nil, List.prod_cons,
     List.prod_nil, mul_one]
   refine Finset.sum_congr rfl fun ρ _ => ?_
-  rw [h.weight_mle, h.fold_mle, folds_get_ofFn]
+  rw [h.weight_mle, h.fold_mle, RouterSlotsFolds.get_ofFn]
 
 /-- **The drawn claim at false values**: by the slot-routing identity the native Sum-check claim
 fails by `c_A (az − A) + c_B (bz − B′) + (cz − C″)`. -/

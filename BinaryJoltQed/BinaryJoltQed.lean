@@ -1374,6 +1374,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.CycleResidual
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.DecodedPointer
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Discrepancy
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.GatherSum
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Batch
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Members
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Registration

@@ -249,17 +249,11 @@ not. -/
 def NoStraddleRecords (d : O.Data) : Prop :=
   view.straddles d = []
 
-private theorem eq_bits_cubeWeight {n : ℕ} (p : Fin n → F128) (j : Fin (2 ^ n)) :
-    Protocol.eq p (Protocol.bits j) = cubeWeight p j := by
-  refine Finset.prod_congr rfl fun i _ => ?_
-  unfold Protocol.bits
-  split <;> simp_all [CharTwo.sub_eq_add, CharTwo.add_self_eq_zero, add_comm, add_left_comm]
-
 /-- A table read at the word-bit point is its extension in the word bits. -/
 private theorem atBitPoint_mleAt {t : ℕ} (p : Fin wordBits → F128)
     (T : Fin (2 ^ wordBits) → Fin (2 ^ t) → F128) (τ : Fin (2 ^ t)) :
     atBitPoint p T τ = mleAt p (fun a => T a τ) := by
-  simp only [atBitPoint, mleAt, eq_bits_cubeWeight]
+  simp only [atBitPoint, mleAt, Integer.Bridge.eq_bits_cubeWeight]
 
 private theorem atBitPoint_const {t : ℕ} (p : Fin wordBits → F128) (g : Fin (2 ^ t) → F128)
     (τ : Fin (2 ^ t)) : atBitPoint p (fun _ => g) τ = g τ := by

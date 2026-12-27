@@ -200,7 +200,7 @@ theorem gather_summands_bounded : GatherSummandsBounded := by
 
 /-- True native claims and coverage values give both groups of prefix inputs. -/
 theorem slotsPrefix_input_of_coverage : SlotsPrefixInputOfCoverage := by
-  intro O shape native view output data claims hVirtual _ hCoverage hNative
+  intro O shape native view output data claims _ _ hCoverage hNative
   let weights := gatherWeight view.registration view.live output.membershipPoint output.coefficients
   constructor
   · intro claim
@@ -208,15 +208,8 @@ theorem slotsPrefix_input_of_coverage : SlotsPrefixInputOfCoverage := by
   · intro member
     let source := Fin.cast (show (gatherShapes view.sourceCount).length = view.sourceCount by
       simp [gatherShapes]) member
-    have hSum := observe_gatherMembers view weights member (fun m => cubeSum (m.summand data))
-    have hBound := (gather_summands_bounded view weights data).1 source
     simp only [slotsPrefixInput, Fin.append_right, Function.comp_apply]
-    rw [hSum]
-    change output.gatherValues source =
-      cubeSum (boundedPolynomial 2 (prefixGatherSummand view weights source data))
-    rw [boundedPolynomial, ite_eq_left hBound,
-      gather_claim_identity view weights source data hVirtual
-        (gatherWeight_onLive view _ _ source)]
+    rw [cubeSum_gatherMembers view weights member data (gatherWeight_onLive view _ _ source)]
     exact hCoverage source
 
 /-- The output residual is the pending claim after reindexing the replicated gather members. -/
@@ -228,18 +221,7 @@ theorem prefix_residual_is_pending : PrefixResidualIsPending := by
   let e := finCongr (show (gatherShapes view.sourceCount).length = view.sourceCount by
     simp [gatherShapes])
   refine Fintype.sum_equiv e _ _ fun member => ?_
-  have hPoly :=
-    observe_gatherMembers view weights member (fun m => prefixMemberPolynomial wordBits m data)
-  rw [hPoly]
-  have hBound := (gather_summands_bounded view weights data).1 (e member)
-  have hMember : prefixMemberPolynomial wordBits (prefixGatherMember view weights (e member)) data =
-      prefixGatherSummand view weights (e member) data := by
-    rw [prefixMemberPolynomial,
-      dite_eq_left (show prefixGatherShape.windowLength = wordBits from rfl)]
-    change MvPolynomial.rename id
-      (boundedPolynomial 2 (prefixGatherSummand view weights (e member) data)) = _
-    rw [MvPolynomial.rename_id_apply, boundedPolynomial, ite_eq_left hBound]
-  erw [hMember]
+  rw [prefixMemberPolynomial_gatherMembers]
   rfl
 
 /-- The cycle gather cap leaves a true residual unchanged. -/
@@ -309,31 +291,11 @@ theorem slotsPrefix_complete : SlotsPrefixComplete := by
     rfl
   exact Hosted.prefix_complete native (gatherMembers view weights) wordBits hShape hNative
 
-/-- Soundness for the residual and native values also covers outputs that satisfy
-the additional honest exit equation. -/
-private theorem restrict_output {spec : OracleProtocolSpec} {Input Output : Type}
-    {before after : OracleBundle} (verifier : OracleVerifier spec Input Output before after)
-    {language : Set (Input × before.Data)} {honest residual : Set (Output × after.Data)}
-    {draw : QueryImpl (challengeSpec oracleRoles spec) ProbComp}
-    {error : ChallengeNode oracleRoles spec → ℝ≥0∞}
-    (included : honest ⊆ residual) (sound : verifier.rbrSoundnessUsing language residual draw error) :
-    verifier.rbrSoundnessUsing language honest draw error := by
-  rw [OracleVerifier.rbrSoundnessUsing_iff] at sound ⊢
-  obtain ⟨state, bound⟩ := sound
-  refine ⟨{
-    toFun := state.toFun
-    emptyTranscript := state.emptyTranscript
-    proverMove := state.proverMove
-    fullTranscript := ?_ }, bound⟩
-  rintro path history input before ⟨output, accepted, valid⟩
-  exact state.fullTranscript path history input before ⟨output, accepted, included valid⟩
-
 /-- The gather prefix is round-by-round sound. -/
 theorem slotsPrefix_round_by_round_sound : SlotsPrefixRoundByRoundSound := by
   intro O shape native view weights hNative
-  refine restrict_output _ ?_ (Hosted.prefix_round_by_round_sound native
-    (gatherMembers view weights) wordBits hNative)
-  exact fun _ valid => valid.1
+  exact StageProof.restrict_output _ (Hosted.prefix_round_by_round_sound native
+    (gatherMembers view weights) wordBits hNative) fun _ valid => valid.1
 
 /-- The gather prefix is round-by-round knowledge sound. -/
 theorem slotsPrefix_knowledge_sound : SlotsPrefixKnowledgeSound := by

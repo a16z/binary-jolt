@@ -1406,6 +1406,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/CycleResidual.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CycleResidual.lean) | Carrying the pointer and parity identities through the cycle challenges | hand-written |
 | [`Piop/Integer/Bridge/Proofs/DecodedPointer.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/DecodedPointer.lean) | The cycle that a one-hot pointer names | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Discrepancy.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Discrepancy.lean) | Discrepancies in the joint record and read challenge | hand-written |
+| [`Piop/Integer/Bridge/Proofs/GatherSum.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/GatherSum.lean) | The cube sum of the cycle gather polynomial | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Batch.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Batch.lean) | Hosting the members of the selected arithmetic plan | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Members.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Members.lean) | Matching the reports of a sparse block | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Hosted/Registration.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Hosted/Registration.lean) | Registering the actual output of the hosted sparse checks | hand-written |
