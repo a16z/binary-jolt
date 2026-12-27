@@ -38,6 +38,7 @@ the hosted stage carries to the tail (`Rv64imContext.frontTailClaims`).
 * `Rv64imContext.HostedTraceFacts`, `Rv64imContext.HonestTrace`: the facts of an honest trace
   that the hosted stage and the M checks need.
 * `Rv64imContext.FrontEndpointsAgree`: the front's endpoint values are its native claims.
+* `Rv64imContext.hostedTailClaims`: the hosted claims that registration does not test.
 
 ## Main statements
 
@@ -191,27 +192,50 @@ bridge reads only the trace and not the auxiliary payload, it is a claim about `
 def HonestTrace (d : ctx.Bundle.Data) : Prop :=
   ∀ e, ctx.bitzFrontOStage.keep e = d → ctx.HostedTraceFacts view certificate routes e
 
-variable (endpointsOf : ctx.FrontOut → Fin view.registration.endpointCount → F128)
+variable {frontCount sparseCount : ℕ}
+  (split : frontCount + sparseCount = view.registration.endpointCount)
+  (endpointsOf : ctx.FrontOut → Fin frontCount → F128)
 
 /-- **The front's endpoint values are its native claims**: the endpoint values `endpointsOf y`
-that registration reads are true exactly when the front's native claims on the record bits hold.
-This is unproved here; it is a fact of the map `endpointsOf`. Rust registers the front's
-normalized native leaves as the endpoints of the M coverage
+that registration reads in its first `frontCount` slots are true exactly when the front's native
+claims on the record bits hold. This is unproved here; it is a fact of the map `endpointsOf`.
+Rust registers the front's normalized native leaves first among the endpoints of the M coverage
 (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:335-342`). -/
 def FrontEndpointsAgree : Prop :=
   ∀ y e,
     (∀ claim ∈ (ctx.front.claims y.2).normalized.native, claim.Holds (ctx.front.bits e.1)) ↔
-      (M.RegisterView.ofBridge view).EndpointsHold (endpointsOf y) e
+      M.EndpointsHoldAt view (endpointsOf y) (M.frontIndex view split) e
+
+/-- The slot of the auxiliary draw, the last of the hosted steps. -/
+def auxStepIndex : Fin (ctx.outerSteps ctx.decoderInput).length :=
+  ⟨(ctx.outerSteps ctx.decoderInput).length - 1, by
+    unfold outerSteps
+    simp only [List.length_append, List.length_singleton, Nat.add_sub_cancel, Nat.lt_add_one]⟩
+
+/-- **The hosted claims of RV64IM that registration does not test**: the sparse members' advice
+claims `sparseAdvice y` on the record bits, and the output claim of the auxiliary member. Rust
+appends the sparse advice endpoints to the front's advice leaves, from which it builds the advice
+tensor claims of `reduce.cycles`
+(`crates/binary-jolt-verifier/src/bitz/leaves.rs:370`;
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:332-334`), and it hands the
+auxiliary member's point and partials to the auxiliary opening (lines 431-440); neither is a
+registered endpoint. -/
+def hostedTailClaims
+    (sparseAdvice : M.HostedOuterOutput view ctx.hostedSteps →
+      List (Integer.LogicalClaim ctx.front.plan.system.logBits))
+    (y : M.HostedOuterOutput view ctx.hostedSteps) (e : ctx.front.extended.Data) : Prop :=
+  (∀ claim ∈ sparseAdvice y, claim.Holds (ctx.front.bits e.1)) ∧
+    (ctx.hostedSteps ctx.auxStepIndex).group.Post (y.2.2.get ctx.auxStepIndex) e
 
 /-- **The front's true output and an honest trace give the hosted stage's input claims**: the
 claim before every hosted step, the vanishing lane residual, the bridge's carried claims and the
 front's carried claims. Without the honest trace the front's output claims do not give them: the
 lane residual reads trace rows that the front does not read. -/
-theorem hostedOuter_pre_of_front (agree : ctx.FrontEndpointsAgree view endpointsOf)
+theorem hostedOuter_pre_of_front (agree : ctx.FrontEndpointsAgree view split endpointsOf)
     {y : ctx.FrontOut} {e : ctx.front.extended.Data} (post : ctx.bitzFrontOStage.Post y e)
     (facts : ctx.HostedTraceFacts view certificate routes e) :
     (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes) ctx.hostedSteps
-        (M.hostedBridgeRest view endpointsOf (ctx.frontCarry view certificate))).Pre
+        (M.hostedBridgeRest view split endpointsOf (ctx.frontCarry view certificate))).Pre
       (prologueStart ctx.hostedSteps y) e :=
   (hostedOuterStage_pre _ _ _ ctx.hostedSteps _ y e).mpr
     ⟨hostedStep_before post facts.classes, facts.residual,
@@ -223,11 +247,11 @@ of every class block before its decoder draw give the front's decoder claims
 (`decoderHandoff_rv64im`), the endpoint values that registration reads give its native claims,
 the auxiliary claims before the auxiliary draw are its auxiliary claims, and the carried claims
 are the rest (`frontTailClaims`). -/
-theorem front_post_of_hostedOuter_pre (agree : ctx.FrontEndpointsAgree view endpointsOf)
+theorem front_post_of_hostedOuter_pre (agree : ctx.FrontEndpointsAgree view split endpointsOf)
     {y : ctx.FrontOut} {e : ctx.front.extended.Data}
     (pre : (hostedOuterStage view.trace view.bytecode.pub (rv64imRouteTensors routes)
         ctx.hostedSteps
-        (M.hostedBridgeRest view endpointsOf (ctx.frontCarry view certificate))).Pre
+        (M.hostedBridgeRest view split endpointsOf (ctx.frontCarry view certificate))).Pre
       (prologueStart ctx.hostedSteps y) e) :
     ctx.bitzFrontOStage.Post y e := by
   obtain ⟨before, -, ⟨endpoints, -, -⟩, ⟨carried, advice⟩, -⟩ :=
