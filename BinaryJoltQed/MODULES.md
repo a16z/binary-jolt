@@ -2368,6 +2368,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/TailClaims.lean`](BinaryJoltQed/Piop/Stages/TailClaims.lean) | The claims that the stages of the RV64I tail pass to each other | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
 | [`Piop/Stages/Zicclsm/Admitted.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Admitted.lean) | The admitted Zicclsm instance and its input claims | hand-written |
+| [`Piop/Stages/Zicclsm/AdmittedHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/AdmittedHonest.lean) | The honest straddle rows of the admitted instance | hand-written |
 | [`Piop/Stages/Zicclsm/Encoding.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Encoding.lean) | The mask-2 encoding of the statement's rows | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLink.lean) | The epoch-1 straddle key link | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLinkBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLinkBound.lean) | The straddle key link against random draws | hand-written |

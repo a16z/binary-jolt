@@ -385,9 +385,9 @@ $2^{w + h}$ cells for a segment of $2^w$ cells per record and a span of $2^h$ ra
 This is `Rect::valid_set`
 (`crates/binary-jolt-arith/src/family/segments.rs::Rect::valid_set`, lines 116-145, with
 `Rect::fits_in`, lines 103-113) together with the piece sizes of `Segment::pieces`
-(`crates/binary-jolt-arith/src/straddle/geometry.rs`, lines 25-29). The verifier does not check
-it: it recomputes the placement with the segment allocator `Placement::new`
-(`crates/binary-jolt-arith/src/family/segments.rs`, lines 355-357, called at
+(`crates/binary-jolt-arith/src/straddle/geometry.rs::Segment::pieces`, lines 25-29). The
+verifier does not check it: it recomputes the placement with the segment allocator
+(`crates/binary-jolt-arith/src/family/segments.rs::Placement::new`, lines 355-357, called at
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:812`) and splits it per family
 (`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`, lines 111-135),
 without running `Rect::valid_set` on the straddle rectangles. That the allocator's output has
