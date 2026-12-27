@@ -2268,6 +2268,7 @@ import BinaryJoltQed.Piop.Stages.Configured.Bytecode
 import BinaryJoltQed.Piop.Stages.Configured.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Configured.CycleGather
 import BinaryJoltQed.Piop.Stages.Configured.CycleGatherCert
+import BinaryJoltQed.Piop.Stages.Configured.CycleRouters
 import BinaryJoltQed.Piop.Stages.Cycles.Defs
 import BinaryJoltQed.Piop.Stages.Cycles.Mirror
 import BinaryJoltQed.Piop.Stages.Cycles.Reduce
@@ -2400,8 +2401,11 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.ColumnFolds
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Halt
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Tail
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.TailCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.CycleRouters
+import BinaryJoltQed.Piop.Stages.Zicclsm.CycleSides
 import BinaryJoltQed.Piop.Stages.Zicclsm.Cycles
 import BinaryJoltQed.Piop.Stages.Zicclsm.CyclesCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.CyclesConcrete
 import BinaryJoltQed.Piop.Stages.Zicclsm.Encoding
 import BinaryJoltQed.Piop.Stages.Zicclsm.FieldTables
 import BinaryJoltQed.Piop.Stages.Zicclsm.Front
