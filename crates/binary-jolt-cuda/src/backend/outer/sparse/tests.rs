@@ -312,7 +312,7 @@ fn native_bitz_mixed_sparse() -> Result<(), Box<dyn Error>> {
             .chain([None])
             .enumerate()
         {
-            run_step(
+            let _ = run_step(
                 member,
                 degree,
                 spec.endpoint_shape().values().len(),

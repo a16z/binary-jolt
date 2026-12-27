@@ -67,22 +67,9 @@ impl HostedProver for TestRecord {
 }
 
 struct CpuBatch {
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(dead_code, reason = "CUDA parity test verifies transcript end state")
-    )]
     cpu: ProverState<LaneKeccak>,
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(dead_code, reason = "CUDA parity test verifies native output fields")
-    )]
     native_outputs: Vec<F128>,
     recording: HostedRecording<CompressedSumcheckProof<F128>>,
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(dead_code, reason = "CUDA parity test verifies evaluation point")
-    )]
-    point: Vec<F128>,
 }
 
 fn cpu_batch(fixture: &Fixture, log_k: usize, members: Vec<Box<dyn HostedProver>>) -> CpuBatch {
@@ -130,7 +117,6 @@ fn cpu_batch(fixture: &Fixture, log_k: usize, members: Vec<Box<dyn HostedProver>
         cpu,
         native_outputs,
         recording,
-        point: proved.challenges,
     }
 }
 

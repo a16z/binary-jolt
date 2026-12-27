@@ -148,16 +148,6 @@ impl Prefix {
         &self.fields
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_single_family(
-        family: &RamPortFamily,
-        weights: &PortWeights<'_>,
-    ) -> Result<Vec<F128>, ScheduleError> {
-        let mut fields = vec![F128::zero(); 1];
-        emit(&mut fields, 0, family, weights)?;
-        Ok(fields)
-    }
-
     pub(super) fn record_bits(&self, slot: usize) -> Option<usize> {
         let family = self.families.get(slot)?;
         family

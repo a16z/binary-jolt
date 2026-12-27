@@ -15,7 +15,7 @@ use jolt_transcript::{prover_transcript, ProverState};
 
 use super::{AllocationSet, KeccakGkrBackend, Shape};
 #[cfg(feature = "cuda")]
-use super::{Binding, ResidentPlan, CURSOR, STATE, WIRE};
+use super::{Binding, ResidentPlan, CURSOR, STATE};
 #[cfg(feature = "cuda")]
 use crate::keccak_gkr::{
     bytes_field, field_bytes, Driver, KeccakGkrInputs, Lanes, Launch, WitnessLaunch,
@@ -207,12 +207,6 @@ impl Fixture {
             inputs: opening(44, n + 12, 1),
             output: opening(88, n + 11, 2),
         }
-    }
-
-    fn receipt(&mut self) -> Vec<u8> {
-        let mut receipt = self.status().to_le_bytes().to_vec();
-        receipt.extend(self.read(self.binding.control + WIRE, self.plan.proof_bytes()));
-        receipt
     }
 
     fn decode(&self, receipt: &[u8]) -> (Proof, u128) {

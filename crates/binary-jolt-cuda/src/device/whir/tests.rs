@@ -640,7 +640,7 @@ fn commit_after_encode_runs_between_launch_and_download() {
         calls += 1;
         let log = stream.log.lock().unwrap();
         let has_launch = log.iter().any(|&k| matches!(k, Kind::Launch(_)));
-        let has_download = log.iter().any(|&k| k == Kind::Download);
+        let has_download = log.contains(&Kind::Download);
         saw_launch_before_download = has_launch && !has_download;
     };
     let rows = ClaimedRows::claim(&workspace, row_count).unwrap();
