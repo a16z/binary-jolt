@@ -2351,6 +2351,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Tail/BytecodeDefs.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeDefs.lean) | The configured bytecode stage `memory.bytecode` | hand-written |
 | [`Piop/Stages/M/Tail/RecordReduction.lean`](BinaryJoltQed/Piop/Stages/M/Tail/RecordReduction.lean) | The M record reduction hosted in `memory.bytecode` | hand-written |
 | [`Piop/Stages/M/Tail/RecordReductionCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/RecordReductionCert.lean) | `memory.bytecode` with the M record reduction is certified | hand-written |
+| [`Piop/Stages/M/Tail/Tail.lean`](BinaryJoltQed/Piop/Stages/M/Tail/Tail.lean) | The RV64IM tail | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
 | [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The block `memory.read`, `memory.image`, `memory.value` of a committed program | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
