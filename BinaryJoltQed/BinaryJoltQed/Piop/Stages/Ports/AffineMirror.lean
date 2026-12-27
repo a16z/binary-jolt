@@ -29,6 +29,12 @@ the uniform address point $a_{\mathrm{ram}}$ for the base digits
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:229-240`)
 (`card_cycleDigitMirror_le`, `card_baseDigitMirror_le`).
 
+A digit of width one is not checked: Rust skips the mirror of an affine one-bit digit, whose
+decoded table $(1 + b, b)$ is one-hot for every bit $b$
+(`crates/binary-jolt-arith/src/mirror.rs:30-36`). Its decoded table is one-hot exactly when its
+cell is a bit (`straddleDigitStored_oneHot_width_one_iff`), and every committed cell is a bit
+(`TableAgreesZicclsm.straddleWidthOne_oneHot`).
+
 ## Main definitions
 
 * `straddleDigitCells`, `straddleCellValue`: the committed cells of a digit and their values.
@@ -45,6 +51,8 @@ the uniform address point $a_{\mathrm{ram}}$ for the base digits
 * `card_straddleMirrorHolds_le`: a digit that sets two or more cells rarely passes the check.
 * `card_cycleDigitMirror_le`, `card_baseDigitMirror_le`: the bound for a record's cycle digit at
   $r_3$ and its base digit at $a_{\mathrm{ram}}$.
+* `straddleDigitStored_oneHot_width_one_iff`, `TableAgreesZicclsm.straddleWidthOne_oneHot`: a
+  width-one digit is one-hot exactly when its cell is a bit, and every record's is.
 -/
 
 noncomputable section
@@ -247,6 +255,41 @@ theorem straddleDigitStored_oneHot_iff {k : ℕ} {cell : ℕ → ℕ → F128}
       ((straddleDigitCells k).filter fun x => cell x.1 x.2 = 1).card ≤ 1 :=
   ⟨card_straddleCells_le_one, straddleDigitStored_oneHot hbits⟩
 
+/-! ## Digits of width one -/
+
+/-- Indicator 0 of block 0 is a cell of a width-one digit. -/
+theorem straddleDigitCells_one_mem : (⟨0, 0⟩ : Σ _ : ℕ, ℕ) ∈ straddleDigitCells 1 := by
+  simp [straddleDigitCells]
+
+/-- The only cell of a width-one digit is indicator 0 of block 0. -/
+theorem eq_of_mem_straddleDigitCells_one {x : Σ _ : ℕ, ℕ} (hx : x ∈ straddleDigitCells 1) :
+    x = ⟨0, 0⟩ := by
+  obtain ⟨l, h⟩ := x
+  obtain ⟨hl, hh⟩ := Finset.mem_sigma.mp hx
+  obtain rfl : l = 0 := by simpa using hl
+  obtain rfl : h = 0 := by simpa using hh
+  rfl
+
+/-- **A width-one digit is one-hot exactly when its cell is a bit.** The decoded table of a digit
+with the one cell $b$ is $(1 + b, b)$, the indicator of $b$ when $b$ is a bit. So the mirror
+check would add nothing for a bit cell, and Rust skips it for affine one-bit digits
+(`crates/binary-jolt-arith/src/mirror.rs:30-36`); a cell that is not a bit is excluded by the
+commitment, whose cells are bits (`TableAgreesZicclsm.straddleWidthOne_oneHot`). -/
+theorem straddleDigitStored_oneHot_width_one_iff (cell : ℕ → ℕ → F128) :
+    (∃ value < 2 ^ 1, ∀ e, straddleDigitStored 1 cell e = if e.val = value then 1 else 0) ↔
+      cell 0 0 = 0 ∨ cell 0 0 = 1 := by
+  refine ⟨fun ⟨value, _, hv⟩ => ?_,
+    fun hbit => straddleDigitStored_oneHot (fun x hx => ?_) ?_⟩
+  · have h := hv (straddleCellIndex 1 ⟨0, 0⟩)
+    rw [straddleDigitStored_index straddleDigitCells_one_mem] at h
+    dsimp only at h
+    rw [h]
+    split_ifs <;> simp
+  · rw [eq_of_mem_straddleDigitCells_one hx]
+    exact hbit
+  · refine (Finset.card_filter_le _ _).trans ?_
+    simp [straddleDigitCells]
+
 /-! ## The mirror check -/
 
 /-- **The mirror check of a straddle digit at a point** $u$ of its $k$ coordinates: the affine
@@ -385,5 +428,18 @@ theorem card_baseDigitMirror_le (agrees : TableAgreesZicclsm view bitsOf) (d : O
         Fintype.card F128 ^ adm.layout.logKRam := by
   rw [straddleDigitCount_eq_card _ _ _ _ _ (agrees.2.2 d).2] at hMany
   exact card_straddleMirrorHolds_le _ (straddleDigitCoordinate_injective _ hi) _ hMany
+
+/-- **Every width-one digit of a record is one-hot**: its one cell is a committed cell, which is
+a bit (`TableAgreesZicclsm.cellValue_eq`), so its decoded table $(1 + b, b)$ is the indicator of
+$b$ (`straddleDigitStored_oneHot_width_one_iff`). This is why Rust certifies only the digits of
+width two or more (`crates/binary-jolt-arith/src/mirror.rs:30-36`). -/
+theorem TableAgreesZicclsm.straddleWidthOne_oneHot (agrees : TableAgreesZicclsm view bitsOf)
+    (d : O.Data) (family : Family) (g : ℕ) (block : ℕ → ℕ → StraddleSegment) (digit : ℕ) :
+    ∃ value < 2 ^ 1, ∀ e, straddleDigitStored 1
+      (straddleRecordCell adm.placement adm.ranks adm.layout.logKRam view d family g block
+        digit) e = if e.val = value then 1 else 0 :=
+  (straddleDigitStored_oneHot_width_one_iff _).mpr (by
+    rw [straddleRecordCell, agrees.cellValue_eq d]
+    split <;> simp)
 
 end BinaryJoltQed.Piop.Stages
