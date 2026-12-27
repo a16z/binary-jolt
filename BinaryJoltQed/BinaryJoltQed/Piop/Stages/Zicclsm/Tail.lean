@@ -383,7 +383,8 @@ def zicclsmCycleRecordOf (x : ZicclsmTailInput view adm.occupancy PortIn)
 
 variable (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) {ports : ℕ}
-  (endpointClaims : Endpoints (ZicclsmPortPoints admitted) G.Field → Fin ports → TensorClaim view)
+  (endpointClaims : Endpoints counts (ZicclsmPortPoints admitted) G.Field → Fin ports →
+    TensorClaim view)
 
 /-- **The input of `reduce.cycles`** under mask 2: the cycle record, the added column claims of
 the tail input, and the family claims, the store increment claim of the tail input then the
@@ -394,7 +395,7 @@ def zicclsmCycleInputOf (x : ZicclsmTailInput view adm.occupancy PortIn)
     (y : ReadPortsOutput admitted hasStore accessors writers) {wa : ℕ}
     (z : ValuePortsOutput admitted wa)
     (b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) ×
-      Endpoints (ZicclsmPortPoints admitted) G.Field) :
+      Endpoints counts (ZicclsmPortPoints admitted) G.Field) :
     CycleInput view (zicclsmCycleShape adm.occupancy admitted mirror ports) :=
   ⟨zicclsmCycleRecordOf adm hL x y z b.1, x.added, zicclsmFamily x.delta (endpointClaims b.2)⟩
 
@@ -633,7 +634,8 @@ theorem zicclsmTailStage_errBound_le (h : adm.occupancy.any = true) {d e : ℕ}
     G ZicclsmPortInput.points pubZ table (G.degreeBounds (O := O)
       (In := ZicclsmBytecodeState (adm.onLayout admitted hL)
         (ZicclsmPortInput PortIn admitted H adm.occupancy.hasStore))
-      (fun x => x.claims.2.points) (fun x => pubZ x.claims.2) table hd he)
+      (fun x => x.claims.2.points) (fun x => pubZ x.claims.2)
+      (Geometry.DrawnTables.ofTable G table) hd he)
   rw [zicclsmTailStage_errBound, deferred]
   exact add_le_add (add_le_add (add_le_add le_rfl ((congrArg Stage.errBound
     (memoryBytecodeZicclsmStage_of_any (adm.onLayout admitted hL) bitsOf G

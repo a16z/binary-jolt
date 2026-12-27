@@ -29,7 +29,9 @@ digit-zero constants or the padding read that takes the port draw
 increment is one field per lane read at the record point, where Rust opens one lane-weighted value
 at the sampled lane point
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:247-256`). The endpoint
-claims `zicclsmEndpointClaims` therefore do not cover those Rust openings. The router claims are
+claims `zicclsmEndpointClaims` therefore do not cover those Rust openings. The drawn tables of
+`Zicclsm/Port/Drawn.lean` express the constants and the padding read, but the mask-2 stage does
+not use them yet. The router claims are
 carried across port points by the assumption `ZicclsmRouterReadsNoPoints`, which Rust's members
 do not satisfy as stated (see its docstring).
 
@@ -578,7 +580,8 @@ lane coordinate, so that a lane-scoped field is one lane-weighted claim
 claims that `reduce.cycles` reduces after the store increment claims.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` (lines 111-117) -/
 def zicclsmEndpointClaims {ports : ℕ} (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s)
-    (e : Endpoints (ZicclsmPortPoints admitted) G.Field) (i : Fin ports) : TensorClaim view :=
+    (e : Endpoints counts (ZicclsmPortPoints admitted) G.Field) (i : Fin ports) :
+    TensorClaim view :=
   ⟨fun j z => endpointRead (G.lane (order i).1 (order i).2) (lanePoint e.point (order i).1.1)
     (recordPoint e.point (order i).1.1) fun l k => cellsOf e.key (order i).1 (order i).2 l k j z,
     e.values (order i).1 (order i).2⟩
@@ -604,15 +607,19 @@ theorem endpointRead_sum_cells {m T Z : ℕ} (lane : Bool) (x : Fin 1 → F128) 
   · exact twoPartValue_sum_cells x y ω c
 
 /-- **The endpoint claims are the tensor claims `zicclsmEndpointClaims`**: every endpoint value
-is its field's table at the endpoints' port points, read by the field's scope, exactly when every
-tensor claim holds. -/
+is its field's table at the endpoints' port points, evaluated at the endpoints' port draw and read
+by the field's scope, exactly when every tensor claim holds. The table is a constant polynomial in
+the draw, so the evaluation is the table; the left side is written as the port model's
+`EndpointsHold` reads it. -/
 theorem zicclsmEndpointsHold_iff {ports : ℕ}
     (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s)
-    (e : Endpoints (ZicclsmPortPoints admitted) G.Field) (d : O.Data) :
+    (e : Endpoints counts (ZicclsmPortPoints admitted) G.Field) (d : O.Data) :
     (∀ s f, e.values s f = endpointRead (G.lane s f) (lanePoint e.point s.1)
-        (recordPoint e.point s.1) (zicclsmPortTable view G cellsOf e.key s f d)) ↔
+        (recordPoint e.point s.1)
+          fun i k => eval e.draw (C (zicclsmPortTable view G cellsOf e.key s f d i k))) ↔
       ∀ i, (zicclsmEndpointClaims view G cellsOf order e i).value = ∑ j, ∑ k,
         (zicclsmEndpointClaims view G cellsOf order e i).weight j k * view.cells d j k := by
+  simp only [eval_C]
   have key (σ : (s : OccupiedSlot occ) × G.Field s) :
       e.values σ.1 σ.2 = endpointRead (G.lane σ.1 σ.2) (lanePoint e.point σ.1.1)
         (recordPoint e.point σ.1.1) (zicclsmPortTable view G cellsOf e.key σ.1 σ.2 d) ↔

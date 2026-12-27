@@ -291,7 +291,7 @@ theorem zicclsmCommittedBytecodeInput_of
 
 variable (view) (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
   (G : Geometry adm.occupancy counts) {ports : ℕ}
-  (endpointClaims : Endpoints (ZicclsmPortPoints admitted) G.Field → Fin ports →
+  (endpointClaims : Endpoints counts (ZicclsmPortPoints admitted) G.Field → Fin ports →
     TensorClaim view)
   (H : PortMemoryHooks O admitted.memoryView.logKRam admitted.memoryView.logT)
   (plan : ZicclsmPortPlan adm.occupancy H)
@@ -411,7 +411,7 @@ theorem memoryBytecodeZicclsmCommittedStage_pre (x : ZicclsmBytecodeInput A) (p 
 address claim with the folds of the sent columns, the face claim and the bytecode mirror claim at
 `a_bc` (`ZicclsmCommittedBytecode.Post`), and with a family the endpoint claims. -/
 theorem memoryBytecodeZicclsmCommittedStage_post (b : ZicclsmCommittedOutput A)
-    (e : Endpoints K GA.Field) (d : O.Data) :
+    (e : Endpoints counts K GA.Field) (d : O.Data) :
     (memoryBytecodeZicclsmCommittedStage A bitsA staticA GA keyOf pubA tableA).Post (b, e) d ↔
       ZicclsmCommittedBytecode.Post bitsA staticA b d ∧
         (A.occupancy.any = true →

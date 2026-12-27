@@ -383,10 +383,10 @@ def zicclsmStaticColDrawStage {E : Type} (EPost : E → O.Data → Prop) :
 /-- **Committed `memory.bytecode` under mask 2 with no straddle family**: the committed RV64I
 construction on the mask-2 rows. The verifier draws the 17 coefficients, runs the committed batch
 with its mirror side and draws `ρ_col`; it reports no endpoint values. -/
-def memoryBytecodeZicclsmCommittedPlainStage (K : Type) [Inhabited K]
+def memoryBytecodeZicclsmCommittedPlainStage {counts : DrawCounts} (K : Type) [Inhabited K]
     (Field : OccupiedSlot adm.occupancy → Type) :
     Stage O (ZicclsmBytecodeInput adm × PortIn)
-      (ZicclsmCommittedOutput adm × Endpoints K Field) :=
+      (ZicclsmCommittedOutput adm × Endpoints counts K Field) :=
   (zicclsmCommittedDraw adm bitsOf staticOf fun _ _ => True).seq
     (((zicclsmCommittedBatch adm bitsOf staticOf
         (fun y => (y, ZicclsmBytecode.noEndpoints)) Prod.fst).stageWithSide
@@ -419,7 +419,7 @@ straddle port group, tail-aligned over `max(b, M + 1)` rounds.
 def zicclsmCommittedHostedBatch :
     Batch O (ZicclsmBytecodeState adm PortIn ×
         WithValue (ZicclsmBytecodeState adm PortIn) (PortsDraw adm.occupancy counts))
-      (ZicclsmCommittedBatchOut adm × Endpoints K G.Field) :=
+      (ZicclsmCommittedBatchOut adm × Endpoints counts K G.Field) :=
   hostExtend (zicclsmCommittedBatch adm bitsOf staticOf id id)
     (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf table))
 
@@ -435,7 +435,7 @@ def zicclsmCommittedHostedBatch :
 The output claims are those of `ZicclsmCommittedBytecode.Post` and the endpoint claims. -/
 def memoryBytecodeZicclsmCommittedHostedStage :
     Stage O (ZicclsmBytecodeInput adm × PortIn)
-      (ZicclsmCommittedOutput adm × Endpoints K G.Field) :=
+      (ZicclsmCommittedOutput adm × Endpoints counts K G.Field) :=
   (zicclsmCommittedDraw adm bitsOf staticOf (PortGapsVanish adm G keyOf pubOf table)).seq
     ((zicclsmCommittedPortsDraw adm bitsOf staticOf G keyOf pubOf table).seq
       (((zicclsmCommittedHostedBatch adm bitsOf staticOf G keyOf pubOf table).stageWithSide
@@ -448,7 +448,7 @@ def memoryBytecodeZicclsmCommittedHostedStage :
 stage, with one the stage that hosts the port members. -/
 def memoryBytecodeZicclsmCommittedStage [Inhabited K] :
     Stage O (ZicclsmBytecodeInput adm × PortIn)
-      (ZicclsmCommittedOutput adm × Endpoints K G.Field) :=
+      (ZicclsmCommittedOutput adm × Endpoints counts K G.Field) :=
   if adm.occupancy.any then memoryBytecodeZicclsmCommittedHostedStage adm bitsOf staticOf G
     keyOf pubOf table
   else memoryBytecodeZicclsmCommittedPlainStage adm bitsOf staticOf K G.Field

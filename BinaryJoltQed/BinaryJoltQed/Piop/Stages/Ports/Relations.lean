@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Stages.Ports.DrawTables
 import BinaryJoltQed.Piop.Stages.Ports.LaneEndpoint
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroupCert
 
@@ -14,19 +15,25 @@ the products gives `StraddlePortModel.DegreeBounds` for the concrete model
 
 ## Scope
 
-The model differs from Rust's port members in two ways, so a certificate built on it does not
-cover the corresponding Rust checks.
+The port members of the mask-2 stage differ from Rust's in two ways that the model here can
+express, so a certificate built on that stage does not cover the corresponding Rust checks.
 
 * *Affine digit-zero constants.* Rust adds a constant $\kappa_f$ per field: the virtual zero
   digit of an affine pointer layout
   (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit`, lines 54-76), added
   to the sent value in the terminal
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`). The column
-  products carry the constants (`Column.value`), but the concrete model passes zero constants.
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`). The model
+  takes the constants (`Geometry.DrawnTables.const`), and `zicclsmPortDrawnTables` builds them
+  from public constants per field, but the mask-2 stage still passes zero constants
+  (`Geometry.DrawnTables.ofTable`).
 * *Draw-dependent padding.* Rust builds each pointer's unused-pointer read with the padding
-  coefficients drawn in the same port draw (`pointer.rs:511-515`); the model's padding field
-  does not take the draw. This changes the `OneHot` and `PortOneHot` claims, not only their
-  representation.
+  coefficients drawn in the same port draw (`pointer.rs:511-515`). The model's tables and
+  constants may be affine in the draw (`Geometry.drawn`), the endpoint output carries the draw
+  and the gap is `MemberProducts.gapDrawn`. `zicclsmPortDrawnTables` builds the endpoint tables
+  with weights that are polynomials in the draw, and its endpoint claims are tensor claims with
+  the weights evaluated at the draw (`zicclsmDrawnEndpointsHold_iff`). The mask-2 stage still
+  passes tables that do not depend on the draw, so its `OneHot` and `PortOneHot` claims leave out
+  the $\beta''$ terms; this changes those claims, not only their representation.
 
 A lane-scoped field, such as the store increment, is one lane-weighted endpoint field read at
 the family's lane coordinate, as Rust sends it (`zicclsmEndpointClaims`;
@@ -55,17 +62,19 @@ most one (`MemberProducts.totalDegree_gapDrawn_le`), which the relations meet si
 only terms with coefficient one and no other column in the draw, and it is `MemberProducts.gap`
 for tables constant in the draw (`MemberProducts.gapDrawn_C`).
 
-The model built here still passes zero constants and tables constant in the draw, so its gaps
-of `OneHot` and `PortOneHot` omit the $\beta''$ terms. The last step reads the tables at the
-drawn parameters: `StraddlePortModel.table` and the constants take the draw, `Endpoints` carries
-it so that `honestSent` and `EndpointsHold` evaluate the tables there, and `Geometry.model` takes
-the gap `gapDrawn` with the table of $G$ linear in $\beta''$. The bits reduction then opens a
+`Geometry.model` reads the tables at the drawn parameters: `StraddlePortModel.table` takes the
+draw, `Endpoints` carries it so that `honestSent` and `EndpointsHold` evaluate the tables there,
+and the gap is `gapDrawn` of the affine tables, within the budget `Geometry.budget`. What is left
+is the concrete tables: the mask-2 stage still passes tables constant in the draw with zero
+constants, so its gaps of `OneHot` and `PortOneHot` omit the $\beta''$ terms; the table of $G$
+linear in $\beta''$ and the digit-zero constants come next, and then the bits reduction opens a
 claim on $G$ whose functional depends on $\beta''$.
 
 ## Main definitions
 
 * `Publics`, `Shape`: the public data of a family at its earlier points, and its geometry.
 * `relation`: the products of each relation.
+* `Geometry.DrawnTables`: the tables and constants of the fields as polynomials in the draw.
 * `Geometry.model`: the concrete `StraddlePortModel`.
 
 -/
@@ -308,6 +317,26 @@ structure Geometry (occ : ZicclsmOccupancy) (counts : DrawCounts) where
   into $\lceil \log K_{\mathrm{ram}} / 4 \rceil$ balanced digits
   (`crates/binary-jolt-verifier/src/statement/straddle.rs:24-28`). -/
   base_chunks_le : ∀ s, (shape s).rest + 1 ≤ 8
+  /-- Whether each field's table may depend on the port draw: the unused-pointer reads $G$,
+  whose weights are the padding coefficients of the draw
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:124-159`, the reads at lines
+  511-529). -/
+  drawn : (s : OccupiedSlot occ) → Field s → Bool
+  /-- Every term of every relation has coefficient degree plus the draw degrees of its columns
+  at most one: a field whose table depends on the draw enters only terms with a constant
+  coefficient and no other such field, as $G$ does in the mirror certificates.
+
+  Rust's geometry meets it. `mirror_summand` emits, per chunk, $\beta_u A_u \bar A_u$, then the
+  public $\sum_u \beta_u c_u$ with no column, then $(1 + \mathrm{used})\,G$
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:345-371`). The terms with $A_u$ and
+  $\bar A_u$ have coefficient degree one, and both reads are digit reads whose weights are
+  equality tables at the earlier points, not the draw (lines 495-503 and 518-526). The terms with
+  $G$, the one read that takes the padding coefficients (lines 511-514), have coefficient one
+  (`MirrorSource::One`, lines 380-387). The link and port members read no such field. -/
+  budget : ∀ (s : OccupiedSlot occ) (r : Relation)
+    (p : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1)),
+    ∀ t ∈ (relation s (shape s) r).terms,
+      (t.coef p).totalDegree + (t.factors.map (Column.drawDeg fun f => (drawn s f).toNat)).sum ≤ 1
 
 attribute [instance] Geometry.fieldFintype Geometry.fieldDecEq
 
@@ -331,47 +360,96 @@ theorem recordPoint_eq (m : Member occ) (r : Fin (occ.M + 1) → F128) :
   simp only [Member.len, recordVar] at h ⊢
   omega
 
-variable {O : OracleBundle} {In K : Type}
+variable (O : OracleBundle) (K : Type)
 
+/-- **The tables of the endpoint fields as polynomials in the port draw**, at the earlier points
+`K`: each field's linear table, whose entries are linear reads of the committed cells with
+weights that read the points and the draw, and its public constant $\kappa_f$, which Rust adds
+to the sent linear part (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead`,
+lines 54-76 and 124-159). Only a field that `drawn` marks depends on the draw, and then
+affinely. -/
+structure DrawnTables where
+  /-- The linear table of each field. -/
+  lin : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ 1) →
+    Fin (2 ^ occ.dim s.1) → MvPolynomial (DrawIndex occ counts) F128
+  /-- The constant of each field. -/
+  const : K → (s : OccupiedSlot occ) → G.Field s → MvPolynomial (DrawIndex occ counts) F128
+  /-- A table entry has draw degree at most that of its field. -/
+  lin_le : ∀ k s f d i j, (lin k s f d i j).totalDegree ≤ (G.drawn s f).toNat
+  /-- A constant has draw degree at most that of its field. -/
+  const_le : ∀ k s f, (const k s f).totalDegree ≤ (G.drawn s f).toNat
+
+variable {O K}
+
+/-- **Tables that do not depend on the draw**, with zero constants. -/
+def DrawnTables.ofTable
+    (table : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ 1) →
+      Fin (2 ^ occ.dim s.1) → F128) : G.DrawnTables O K where
+  lin k s f d i j := C (table k s f d i j)
+  const _ _ _ := 0
+  lin_le _ _ _ _ _ _ := (totalDegree_C _).le.trans (Nat.zero_le _)
+  const_le _ _ _ := totalDegree_zero.le.trans (Nat.zero_le _)
+
+variable {G}
+
+/-- A field's affine table, linear part plus constant, as polynomials in the draw. -/
+def DrawnTables.affine (T : G.DrawnTables O K) (k : K) (s : OccupiedSlot occ) (f : G.Field s)
+    (d : O.Data) : Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → MvPolynomial (DrawIndex occ counts) F128 :=
+  fun i j => T.lin k s f d i j + T.const k s f
+
+theorem DrawnTables.totalDegree_affine_le (T : G.DrawnTables O K) (k : K) (s : OccupiedSlot occ)
+    (f : G.Field s) (d : O.Data) (i : Fin (2 ^ 1)) (j : Fin (2 ^ occ.dim s.1)) :
+    (T.affine k s f d i j).totalDegree ≤ (G.drawn s f).toNat :=
+  (totalDegree_add _ _).trans (max_le (T.lin_le k s f d i j) (T.const_le k s f))
+
+variable {In : Type}
+
+variable (G) in
 /-- **The concrete straddle port model**: the members' products over the public data `pub` of
-each family and the tables `table` of its fields, both of which read the input: the pushed
-weights read the address point, and the cycle reads `Φ_{r_4}` and `Φ_{r_5}` read the batch points
-of the memory stages, which `key` takes from the input
+each family and the tables `T` of its fields, both of which read the input: the pushed weights
+read the address point, and the cycle reads `Φ_{r_4}` and `Φ_{r_5}` read the batch points of the
+memory stages, which `key` takes from the input
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:80-104`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). -/
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). The prover sends each
+field's linear table at the drawn parameters, and the terminal adds the field's constant at the
+draw (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:199-209`); the gap
+is `MemberProducts.gapDrawn` of the affine tables, a polynomial in the draw. -/
 def model (key : In → K)
     (pub : In → (s : OccupiedSlot occ) →
       Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (table : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ 1) →
-      Fin (2 ^ occ.dim s.1) → F128) :
+    (T : G.DrawnTables O K) :
     StraddlePortModel occ counts O In where
   Field := G.Field
   Key := K
   key := key
   lane := G.lane
-  table := table
+  table k c s f d i j := eval c (T.lin k s f d i j)
   degree m k := (G.products m).deg k
   degree_pos m k := (G.products m).one_le_deg k
   claim x m := eval x.2 ((G.products m).target (pub x.1 m.slot))
-  summand x d m := (G.products m).poly (pub x.1 m.slot) (fun f => table (key x.1) m.slot f d)
+  summand x d m := (G.products m).poly (pub x.1 m.slot)
+    (fun f i j => eval x.2 (T.lin (key x.1) m.slot f d i j) + eval x.2 (T.const (key x.1) m.slot f))
     (tauIdx m.slot) x.2
-  term x r sent m := (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2 (fun _ => 0)
-    (sent m.slot) (m.window.point r)
-  gap x d m := (G.products m).gap (pub x m.slot) (fun f => table (key x) m.slot f d)
+  term x r sent m := (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2
+    (fun f => eval x.2 (T.const (key x.1) m.slot f)) (sent m.slot) (m.window.point r)
+  gap x d m := (G.products m).gapDrawn (pub x m.slot) (T.affine (key x) m.slot · d)
     (tauIdx m.slot)
   degree_le _ _ m k := (G.products m).degreeOf_poly_le _ _ _ _ k
-  term_honest x d r m := by
-    refine ((congrArg (fun q => (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2
-      (fun _ => 0)
-      (fun f => endpointRead (G.lane m.slot f) (lanePoint r m.1.1) q (table (key x.1) m.slot f d))
+  term_honest x d r m :=
+    (congrArg (fun q => (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2
+      (fun f => eval x.2 (T.const (key x.1) m.slot f))
+      (fun f => endpointRead (G.lane m.slot f) (lanePoint r m.1.1) q
+        (fun i j => eval x.2 (T.lin (key x.1) m.slot f d i j)))
       (m.window.point r)) (recordPoint_eq m r)).trans
-      ((G.products m).value_honest _ _ _ (fun _ => 0) (G.lane m.slot) _ _ _
+      ((G.products m).value_honest _ _ _ _ (G.lane m.slot) _ _ _
         (G.reads_scoped m.slot m.1.2) fun h => funext fun k => (Member.point_lane m h r _ (by
-          simp only [Fin.val_cast, laneCube, Fin.val_castAdd]; omega)).symm)).trans ?_
-    simp only [add_zero]
+          simp only [Fin.val_cast, laneCube, Fin.val_castAdd]; omega)).symm)
+  eval_gap x d c m := by
+    rw [(G.products m).eval_gapDrawn]
+    simp only [DrawnTables.affine, map_add]
     rfl
-  eval_gap _ _ c m := (G.products m).eval_gap _ _ _ c
-  gap_degree _ _ m := (G.products m).totalDegree_gap_le _ _ _
+  gap_degree x d m := (G.products m).totalDegree_gapDrawn_le _ _ _ _
+    (T.totalDegree_affine_le (key x) m.slot · d) (G.budget m.slot m.1.2 _)
 
 end Geometry
 
