@@ -202,7 +202,7 @@ theorem closeTail_bound (claim : Claim shape F)
 omit [CharP F 2] in
 /-- **The close of the tail.** If the claim after the slot rounds is false, the output claims
 all hold for at most a `6 / |F|` share of `ρ`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
 theorem closeTail_sound {S : Type} (claim : Claim shape F)
     (middle : Option (Opening F (shape.nLog + shape.slotLog + 6))) (low : Fin 4 → F)
     (slot : Fin shape.slotLog → F) (value : F)
@@ -230,7 +230,7 @@ outputs true claims with the errors `tailRoundError` at its nodes.
 
 Each sum-check round costs `2 / |F|` by `quad_round`, the middle word costs nothing, and the
 close costs `6 / |F|`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 theorem keccakTail_sound (htail : params.WordTailDefined) (committed : F) :
     (oracleVerifier (keccakTail params output head committed)).rbrSoundnessUsing
       (layerLanguage (tailSide params output head outSide committed) shape.depth)

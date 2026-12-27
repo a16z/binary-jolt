@@ -16,7 +16,7 @@ the script's checks and output claims are the GKR's on the viewed tables, and th
 data views as the GKR's output tables (`RunsGkr`). The native Keccak exchange runs the GKR in
 this second form, between the statement and the finish.
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`)
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255` (`verify`)
 
 ## Main definitions
 
@@ -38,8 +38,8 @@ The native exchange is `KeccakParts.native` (`Slots.lean`), the chain `nativeCha
 (`Chain.lean`) on the host's data. Rust's native chain is
 `KeccakChain::verify_native_stream`
 (`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
-called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:187-194`), then
-`register_ram` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:195`). Its GKR
+called at `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176-183`), then
+`register_ram` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:184`). Its GKR
 segment is `gkrOnHost` (`Native.lean`), which satisfies `RunsGkr` (`gkrOnHost_runs`), so
 `gkrOnHost_finish_checked` certifies it with the finish. `nativeChain` (`Chain.lean`) is the whole
 chain as one script, with the RAM openings of the routing pass (`routingOpenings`). The host's
@@ -69,7 +69,7 @@ ends with true openings only after a bad challenge, at the errors `keccakGkrRoun
 
 The premises are those of `keccakGkr_rbrSound`: the packing is correct and the word tail is
 defined.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255` (`verify`) -/
 theorem keccakGkr_checked_mapBundle (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) (claim : OutputClaim shape F128) (d : O.Data) :
     Checked ((keccakGkr params shape claim).mapBundle (c' := .base O) tables) d
@@ -142,7 +142,7 @@ tables and the written width `width c`. If the segment part of the output claim 
 viewed starts, or some claimed lane below its width is not the true one, a run passes every check
 and ends with true boundary openings and an output opening that meets `lanesSide` only after a
 bad challenge, at the errors `keccakGkrRoundError` (`Piop.Keccak.keccakGkr_lanes_rbrSound`).
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255` (`verify`) -/
 theorem RunsGkr.lanes_checked (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) {ι : Type} (width : ι → ℕ) (claimed : ι → Fin 25 → F128)
     (actual : ι → Piop.Keccak.KeccakTables → Fin 25 → F128) {claim : OutputClaim shape F128}
@@ -173,7 +173,7 @@ Then the whole is certified from a true output claim on the viewed tables. The e
 GKR's, then none for the finish, then the rest's.
 
 `honest` gives the honest prover's split values; soundness does not depend on it.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:301` (`NativeStatement::finish`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:310` (`NativeStatement::finish`) -/
 theorem RunsGkr.finish_checked (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) {keccak : KeccakShape}
     {boundary : OracleMap O (keccakTables (gkrShape keccak) F128)}

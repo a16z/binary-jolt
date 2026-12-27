@@ -424,7 +424,7 @@ pub(crate) fn admit_request<'a, 's, S: BitsCommitmentScheme>(
 /// would replace, or a committed program's entry. Its advice checks follow the order of
 /// `read_header`. It refuses a scoped node, because reservations do not establish live counts.
 #[cfg(any(test, feature = "shape-replay"))]
-pub(crate) fn shape_header<'s, S: BitsCommitmentScheme>(
+pub fn shape_header<'s, S: BitsCommitmentScheme>(
     preprocessing: &'s VerifierPreprocessing<S>,
     statement: &'s Statement,
     (log_T, log_K_ram): (TraceExponent, u8),
@@ -629,7 +629,8 @@ impl<'a, E: HeaderEntry> Header<'a, Pending, E> {
     }
 }
 
-fn check_length(length: usize, bound: u64) -> ResultOf<()> {
+/// Refuses a proof of `length` bytes over its `bound` with the typed length error.
+pub fn check_length(length: usize, bound: u64) -> ResultOf<()> {
     if u64::try_from(length).is_ok_and(|length| length <= bound) {
         Ok(())
     } else {

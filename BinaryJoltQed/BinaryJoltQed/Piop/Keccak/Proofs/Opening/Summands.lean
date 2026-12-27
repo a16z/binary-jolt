@@ -137,7 +137,7 @@ theorem boundary_word (params : Params F) (ht : params.WordTailDefined)
 /-- **The weight of a slot point.** It is the segment factor `slotSegment` over
 `count` segments from `first`, times the lane factor `∑ l, eqAt (slotLane s) l * weights l`.
 The input and middle checks of the tail use it.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
 def slotWeight (shape : Shape) (segment : Fin shape.segLog → F)
     (weights : Fin 25 → F) (first count : ℕ) (s : Fin shape.slotLog → F) : F :=
   slotSegment segment s first count * ∑ l : Fin 25, eqAt (slotLane s) l.val * weights l
@@ -208,7 +208,7 @@ private theorem slot_pair (shape : Shape) (segment : Fin shape.segLog → F)
 /-- **The summand of the input slot rounds.** At the slot point `s` it is the
 instance weight `muAt` times the slot weights paired with the boundary slices, slice by slice.
 Its Boolean sum over `s` is the low target, as `input_sum` states.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
 def inputTarget (claim : Claim shape F) (start : States) (low : Fin 4 → F)
     (s : Fin shape.slotLog → F) : F :=
   muAt claim.mu low * ∑ z : Fin 64, slotWeight shape (segmentPoint claim.point)
@@ -230,7 +230,7 @@ theorem inputTarget_eq (claim : Claim shape F) (start : States) (low : Fin 4 →
 /-- **The summand of the four low rounds.** At the low point it weights each instance
 by the equality polynomial, each segment by the segment point and each bit by the claim's
 weights. Its Boolean sum is the value of the last layer claim, as `low_sum` states.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
 def lowTarget (claim : Claim shape F) (start : States) (low : Fin 4 → F) : F :=
   muAt claim.mu low * ∑ i : Fin (2 ^ shape.nLog),
     eqAt (joinInstance (shape := shape) low (packPoint claim.point)) i.val *
@@ -297,7 +297,7 @@ def middleTable (params : Params F) (output : OutputClaim shape F) (start : Stat
 
 /-- **The summand of the middle slot rounds.** It is the slot weight over the segments
 `1` to `segments - 1`, times the middle table. Only the weight leaves out segment zero.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 def middleTarget (params : Params F) (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (start : States) (s : Fin shape.slotLog → F) : F :=
   slotWeight shape head.1 (fun l => eqAt head.2 l.val) 1 (shape.segments - 1) s *

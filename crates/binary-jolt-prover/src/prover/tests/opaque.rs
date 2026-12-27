@@ -6,27 +6,34 @@ use crate::prover::prove;
 use crate::witness_fixtures::asm;
 use binary_jolt_arith::{Addon, Configuration};
 use binary_jolt_integer::{with_modulus, ProofPrime, Residue};
+use binary_jolt_keccak::SEND_STAGE;
+use binary_jolt_transcript::event::EventId;
 use binary_jolt_verifier::bitz::piop::PiopSend;
 use binary_jolt_verifier::domain::{PrimeDomain, PrimeWork, StageDomain};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::program::ProgramMode;
+use binary_jolt_verifier::proof::inspect_checked;
 use binary_jolt_verifier::transcript::RecordedTranscript;
 use binary_jolt_verifier::verifier::{replay_bytes_in, replay_stages_in};
 use jolt_field::{Ring, F128};
 use jolt_transcript::{ClaimDomain, ClearDomain, Encoding, RuntimePrimeChallenge};
+use std::borrow::Cow;
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 #[derive(Clone)]
 struct Hidden;
 
 /// Counts the wire values it reads, its auxiliary products and the product
-/// pairs of its terminal checks, and runs the BitZ front over `P`.
+/// pairs of its terminal checks, and runs the BitZ front over `P`. With
+/// `reject`, it rejects the width-two reads of Keccak GKR events.
 #[derive(Default)]
 struct Opaque<P> {
     reads: usize,
     auxiliary: usize,
     pairs: usize,
     prime: P,
+    reject: bool,
+    keccak: bool,
 }
 
 impl<P> ClaimDomain<F128> for Opaque<P> {
@@ -75,6 +82,19 @@ impl<P: for<'q> PrimeDomain<'q>> StageDomain for Opaque<P> {
     }
     fn prime<W: PrimeWork>(&mut self, work: W) -> Result<W::Output, BinaryJoltVerifierError> {
         Ok(work.run(&mut self.prime))
+    }
+    fn coefficients<'a>(
+        &mut self,
+        wire: &'a [F128],
+    ) -> Result<Cow<'a, [Hidden]>, BinaryJoltVerifierError> {
+        if self.reject && self.keccak && wire.len() == 2 {
+            return Err(BinaryJoltVerifierError::HiddenValue { check: "round" });
+        }
+        self.reads += wire.len();
+        Ok(Cow::Owned(vec![Hidden; wire.len()]))
+    }
+    fn receive(&mut self, event: &EventId<'_>) {
+        self.keccak = event.stage == SEND_STAGE;
     }
 }
 
@@ -303,7 +323,8 @@ fn reaches_the_openings<P: for<'q> PrimeDomain<'q> + Default>(
 
 // keep: (c) each proof below reaches the openings over an opaque domain at the
 // pinned counts, and M's integer PIOP and exponent target checks hold at its
-// sent residues
+// sent residues; (b) with shared ticks, a domain's rejected Keccak round read
+// wins over the round nonce it leaves unread
 #[test]
 fn stages_run_over_an_opaque_domain() {
     let plain = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
@@ -335,7 +356,8 @@ fn stages_run_over_an_opaque_domain() {
         0x0231_82b3,
         0x0241_e2b3,
     ];
-    let rows: [(_, _, &[u32], _, _); 6] = [
+    let shared = [mul, keccak].concat();
+    let rows: [(_, _, &[u32], _, _); 7] = [
         (rv64i, public, &plain, End::ColumnDraw, None),
         (rv64i, committed, &plain, End::ColumnDraw, None),
         (
@@ -366,6 +388,13 @@ fn stages_run_over_an_opaque_domain() {
             End::ColumnDraw,
             Some((539, 24, 47)),
         ),
+        (
+            rv64i.with(Addon::M).with(Addon::Xkeccak),
+            public,
+            &shared,
+            End::ColumnPartials,
+            Some((2027, 46, 88)),
+        ),
     ];
     for (configuration, mode, body, end, counts) in rows {
         let prepared = program(configuration, mode, body);
@@ -376,6 +405,23 @@ fn stages_run_over_an_opaque_domain() {
         };
         if let Some(counts) = counts {
             assert_eq!((opaque.reads, opaque.auxiliary, opaque.pairs), counts);
+        }
+        if body == shared.as_slice() {
+            let verifier = prepared.preprocessing.verifier();
+            let checked = inspect_checked(&proof, verifier, &prepared.statement).unwrap();
+            assert!(checked.chains().unwrap().has_shared_ticks());
+            let mut rejects = Opaque::<Tally> {
+                reject: true,
+                ..Opaque::default()
+            };
+            let result = replay_stages_in::<RecordedTranscript, _, _>(
+                request(&prepared, &proof),
+                &mut rejects,
+            );
+            assert!(matches!(
+                result,
+                Err(BinaryJoltVerifierError::HiddenValue { check: "round" })
+            ));
         }
         if configuration == rv64i.with(Addon::M) {
             let recorded = reaches_the_openings::<Recording>(&prepared, &proof, true);

@@ -22,8 +22,8 @@ the rows of `router.cycles` and those of the memory stream.
 
 The step after the join is the memory stream: the read batch, the image, the advice reduction
 and `memory.value` (`BinaryHost.CycleJoin.StreamAfter`). Rust runs it as one call under the
-stage mark `memory.read` (`crates/binary-jolt-verifier/src/verifier.rs:94`,
-`crates/binary-jolt-verifier/src/verifier.rs:95`). So the host runs it as one step at
+stage mark `memory.read` (`crates/binary-jolt-verifier/src/verifier.rs:140`,
+`crates/binary-jolt-verifier/src/verifier.rs:141`). So the host runs it as one step at
 `memory.read`, priced by the rows of all four (`FullShape.memoryStreamRows`). The stages
 `memory.image`, the advice reduction and `memory.value` are the empty step, so no stage runs a
 batch of the stream a second time. The image and the advice reduction are extension stages, so
@@ -553,7 +553,7 @@ Why each premise is there:
   rounds read them, keys the value by the state after registration, leaves the native part as
   it was, and has its own bound on its coefficients at that state.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
-registrations, and line 245, the slot batch) -/
+registrations, and line 255, the slot batch) -/
 theorem Schedule.HostBatches.withJoinSteps_closingBlock_checkedAt (full : FullShape)
     (hb : HostBatches I (committedBundle s) σ)
     (d : Schedule.CycleJoinStage I (committedBundle s) σ) (r : JoinSlots d)

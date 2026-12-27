@@ -211,6 +211,8 @@ pub enum BinaryJoltProverError {
     RamDimension { log_K_ram: usize },
     #[error("witness initial RAM differs from the checked initial RAM")]
     InitialRamMismatch,
+    #[error("the admission was computed for another witness, statement or preprocessing")]
+    AdmissionMismatch,
     #[error("snapshot dimensions omit nonzero witness RAM or disagree with the address point")]
     SnapshotWitnessMismatch,
     #[error("batch {batch} failed: {source}")]

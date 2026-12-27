@@ -5,11 +5,11 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Host.GapPricing
 
 After the cycle stage, the verifier prepares Xbigint's records and then draws the column
 coefficient of the increment read
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:743-751`).
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:739-748`).
 Rust always draws it when Xbigint has records: the cycle values decode the increment
 unconditionally (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:108`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:114`), `increment_claim` reads it through
-the one `Inc` read of `RamPost` (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:540`,
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:115`), `increment_claim` reads it through
+the one `Inc` read of `RamPost` (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:521-527`,
 `crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:171`), and `ReadPlan::column_claim` draws
 one scalar per read (`bitz/bridge/reads.rs::ReadPlan::column_claim`).
 
@@ -70,9 +70,9 @@ theorem exactlyPricedBy_scalarDraw (site : Ledger.Full.Site) :
 phase and the plain draw of the increment's coefficient. The configured join draws the record
 coefficients as one vector, then the increment's coefficient as one scalar
 (`Integer.Bridge.bigintSpec`), as Rust does: the increment is always decoded
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:114`) and its coefficient drawn
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:749`, inside the
-record phase at `:743`) -/
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:115`) and its coefficient drawn
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:746`, inside the
+record phase at `:739`) -/
 theorem bigintSpec_exactlyPricedBy (records : Ledger.Full.BigintRecords) :
     ExactlyPricedBy records.recordEvents
       (Integer.Bridge.bigintSpec (some (coordinates records.recordGroups))) :=

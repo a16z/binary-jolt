@@ -270,7 +270,7 @@ reads the challenges before `k`. Its message is the round polynomial's coefficie
 Read the Lean as a recursion on the number of rounds. Round `0` sends the first round's message.
 The later rounds are the prover for the summand with its first coordinate bound to the first
 challenge. `productProver_complete` needs each factor affine in each variable.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:553` (`ProvingClaim::prove_tail`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:559` (`ProvingClaim::prove_tail`) -/
 def productProver :
     (n : ℕ) → (A B : ι → (Fin n → F) → F) → Fin n → (Fin n → F) → Fin 2 → F
   | 0, _, _ => fun k => k.elim0

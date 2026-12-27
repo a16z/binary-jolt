@@ -72,17 +72,6 @@ impl RecordRelation {
             .chain(first_digit..first_digit + self.digits)
             .collect()
     }
-
-    /// The multilinear extension of the masked weight times the pointer factors.
-    #[cfg(test)]
-    pub fn masked_terminal(self, weight: F128, digits: &[F128]) -> Result<F128, VerifierError> {
-        if digits.len() != self.digits {
-            return Err(failure("one digit claim per pointer digit"));
-        }
-        Ok(digits
-            .iter()
-            .fold(weight, |product, &digit| product * digit))
-    }
 }
 
 /// The public record space: `2^log_records` records, of which the first

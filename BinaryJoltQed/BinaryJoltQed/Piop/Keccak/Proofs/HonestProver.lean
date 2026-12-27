@@ -27,7 +27,7 @@ scalar must equal `middleValue`. `honestReductionProver_complete` supplies all o
 * `honestChainProver_complete`: the chain accepts, and its last claim is true.
 * `honestReductionProver_complete`: the whole reduction accepts with true openings.
 
-`crates/binary-jolt-keccak-gkr/src/backend.rs:241` (`GkrSchedule::prove_head`)
+`crates/binary-jolt-keccak-gkr/src/backend.rs:243` (`GkrSchedule::prove_head`)
 -/
 
 namespace BinaryJoltQed.Piop.Keccak
@@ -67,7 +67,7 @@ theorem honestChainClaim_congr (first : Claim shape F) (start : States)
 
 /-- **The honest prover of the chain.** At layer `k` it sends the messages of
 `honestLayerProver` for the claim before layer `k` and the states before layer `k`.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 noncomputable def honestChainProver (first : Claim shape F) (start : States) :
     ChainProver shape F params.rmfe.productBits :=
   fun k challenges => honestLayerProver params (honestChainClaim params first start challenges k)
@@ -77,7 +77,7 @@ noncomputable def honestChainProver (first : Claim shape F) (start : States) :
 segment ends. Then for every choice of challenges the verifier accepts the chain. Its output is
 `honestChainClaim` after the last layer, which holds on the segment starts. The field has
 characteristic two and the packing is correct.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 theorem honestChainProver_complete [CharP F 2] (hcorrect : params.rmfe.Correct)
     (first : Claim shape F) (start : States) (hholds : first.Holds (levelStates shape start 0))
     (challenges : Fin shape.depth → LayerChallenges shape F) :
@@ -120,7 +120,7 @@ def honestCommitted (output : OutputClaim shape F) (start : States)
 /-- **The honest prover of the whole reduction.** It commits `honestCommitted`. The chain runs
 `honestChainProver` from the first claim. The tail runs `honestTailProver` from the chain's last
 claim. `start` is the table of segment starts.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:241` (`GkrSchedule::prove_head`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:243` (`GkrSchedule::prove_head`) -/
 noncomputable def honestReductionProver (output : OutputClaim shape F) (start : States) :
     ReductionProver shape F params.rmfe.productBits where
   committed := honestCommitted params output start
@@ -135,7 +135,7 @@ noncomputable def honestReductionProver (output : OutputClaim shape F) (start : 
 /-- **The honest prover makes the whole reduction accept with true openings.** The output claim
 must hold on the tables `start` and `outputs`. The field has characteristic two, the packing is
 correct and the word tail is defined.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:241` (`GkrSchedule::prove_head`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:243` (`GkrSchedule::prove_head`) -/
 theorem honestReductionProver_complete [CharP F 2] (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) (output : OutputClaim shape F) (start : States)
     (outputs : ℕ → BitState) (hholds : output.Holds params start outputs)

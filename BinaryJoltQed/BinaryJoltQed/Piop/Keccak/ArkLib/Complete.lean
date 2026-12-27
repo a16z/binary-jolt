@@ -107,7 +107,7 @@ theorem foldRounds_middle_empty (h : ¬ 1 < shape.segments)
 `middleExpected`. The input check against the value after the rounds passes. The output is
 `tailClaims`. The committed scalar must be
 zero for one segment, where `middleExpected` is zero.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 theorem verifyTail_some (hcommitted : ¬ 1 < shape.segments → committed = 0)
     {claim : Claim shape F} {messages : TailMessages shape F}
     {mid : Fin shape.middleRoundCount → F} {low : Fin 4 → F} {slot : Fin shape.slotLog → F}
@@ -269,7 +269,7 @@ the verifier accept with true openings. The completeness error is zero.
 
 The proof composes the head challenge, the committed scalar, the `depth` layers and the tail. The
 relation before layer `k` is `LayerGoal`. `honestProver_spec` gives it before the first layer.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:241`, `GkrSchedule::prove_head` -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:243`, `GkrSchedule::prove_head` -/
 theorem keccakGkr_complete : KeccakGkrComplete := by
   intro F _ _ _ params shape hcorrect htail oracle
   refine PerfectlyComplete.completeness ?_ oracle

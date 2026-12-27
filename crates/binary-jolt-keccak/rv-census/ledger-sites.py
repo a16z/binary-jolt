@@ -57,7 +57,7 @@ BASE_BOUNDARIES = {
 STREAM_BOUNDARIES = {
     "verifier.rs": (
         ("pub(crate) fn verify_stream<", "verification setup"),
-        ("let mut router = commitments::stream::read_body", None),
+        ("let router = commitments::stream::read_execution(checked, body, common", None),
     ),
     "proof/execution_header/stream.rs": (
         ("let mut checked = native.admit_stream(", "integer proof binding"),
@@ -74,6 +74,9 @@ STREAM_BOUNDARIES = {
         ("let (outer, auxiliary, product, sparse) = outer_stream(", "spartan.outer"),
         ("let (coverage, arithmetic_claims) =", "family setup"),
         ("let (slots, prefix) =", "router.slots"),
+        ("pub(in crate::verifier) fn read_execution<", "verification setup"),
+        # The stages inlined here classify by their own frames.
+        ("read_body(checked, trace, stream, log_rows, geometry, domain)", None),
         ("fn register_integer<", "family setup"),
         ("fn outer_stream<", "spartan.outer"),
     ),

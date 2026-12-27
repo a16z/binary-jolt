@@ -14,7 +14,7 @@ use crate::bitz::bridge::records::RecordRelation;
 use crate::claims::bytecode_read::FamilyOccupancy;
 use crate::commitment::{BitsCommitmentScheme, Face, FaceClaim};
 use crate::continuation::Continuation;
-use crate::domain::{clear, clear_ref, StageDomain, Sum};
+use crate::domain::{clear_ref, StageDomain, Sum};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::RoundBatch;
 use crate::hosting::{bigint_record_bits, Hosting};
@@ -383,8 +383,15 @@ fn endpoint_event<S: BitsCommitmentScheme>(
         member: 0,
         occurrence: 0,
         encoding: Encoding::Vector,
-        width: 64 + checked.bytecode_view()?.log_K(),
+        width: endpoint_width(checked)?,
     }))
+}
+
+/// The width `64 + n` of a zero-knowledge row's endpoint vector.
+pub(super) fn endpoint_width<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+) -> Read<usize> {
+    Ok(64 + checked.bytecode_view()?.log_K())
 }
 
 /// The prover's clear endpoint lanes: the bits of its final PC, then the bits of its
@@ -604,7 +611,7 @@ impl Group {
                 class: class.ordinal(),
             },
             vec![degrees],
-            BigintRecordReduction::planned_read_count(class),
+            BigintRecordReduction::planned_claim_count(class),
         ))
     }
 
@@ -664,8 +671,7 @@ impl Group {
 
 /// A family that batch `memory.bytecode` hosts: members that share one sent
 /// span, each with its degrees, its input claim and its terminal over the
-/// span. The bigint family evaluates in the clear, so it hosts only for a
-/// domain whose values are field elements.
+/// span.
 pub trait Sender<D: StageDomain> {
     /// The fields the family sends.
     fn width(&self) -> usize;
@@ -683,17 +689,6 @@ pub trait Sender<D: StageDomain> {
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 type ReadSum<D> = Read<Sum<<D as ClaimDomain<F128>>::Value>>;
-
-const BIGINT: &str = "Xbigint record reduction";
-
-/// A family terminal over clear cells, for a domain whose values are field elements.
-pub(crate) fn clear_terminal<V: Clone + 'static>(
-    span: &[V],
-    check: &'static str,
-    terminal: impl FnOnce(Vec<F128>) -> Read<F128>,
-) -> Read<Sum<V>> {
-    Ok(Sum::new(clear(terminal(clear(span.to_vec(), check)?)?, check)?))
-}
 
 impl<D: StageDomain, S: Sender<D> + ?Sized> Sender<D> for &S {
     fn width(&self) -> usize {
@@ -751,7 +746,7 @@ impl<D: StageDomain> Sender<D> for IntegerReduction<D::Value> {
     }
 }
 
-impl<D: StageDomain> Sender<D> for BigintRecordReduction {
+impl<D: StageDomain> Sender<D> for BigintRecordReduction<D::Value> {
     fn width(&self) -> usize {
         self.read_count()
     }
@@ -759,10 +754,10 @@ impl<D: StageDomain> Sender<D> for BigintRecordReduction {
         vec![BigintRecordReduction::degrees(self)]
     }
     fn input(&self, _: usize, _: &mut D) -> Read<D::Value> {
-        clear(self.input_claim(), BIGINT)
+        Ok(self.input_claim())
     }
-    fn terminal(&self, _: usize, span: &[D::Value], point: &[F128], _: &mut D) -> ReadSum<D> {
-        clear_terminal(span, BIGINT, |span| Ok(self.member(span)?.expected_final_claim(point)?))
+    fn terminal(&self, _: usize, span: &[D::Value], point: &[F128], domain: &mut D) -> ReadSum<D> {
+        self.terminal(span, domain, point)
     }
 }
 

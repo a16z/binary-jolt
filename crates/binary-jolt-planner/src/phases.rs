@@ -3,6 +3,7 @@
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
+use binary_jolt_verifier::whir::lanes::single_shape_bits;
 use binary_jolt_verifier::whir::params::{LevelKind, CLOSING_BITS, TERMINAL_CLOSING_BITS};
 
 use crate::bounds::{sample_batching_units, separation_error};
@@ -36,14 +37,7 @@ const MASK_UNITS: u64 = 2;
 /// shape stream: every admitted `1 <= n_bc <= MAX_LOG_K_BYTECODE` fills the same shape cells
 /// with the same padding sites, and `n_bc = 1` leaves the longest padding-bit run. This
 /// covers the stream only; `private_carry` prices the pads at the bytecode maximum.
-pub(crate) const PRICED_BYTECODE_EXPONENT: u32 = 1;
-
-/// `W`, the shape bits of a public Single without advice or reserved classes (S4, Shape
-/// columns and check order): the endpoint `f, h` of `64 + n_bc` bits and the halt-stall
-/// column `p` of `T` bits. Its integer stream is empty (`J_bits = 0`).
-pub(crate) fn single_shape_bits(t: u32, n_bc: u32) -> u64 {
-    64 + u64::from(n_bc) + (1_u64 << t)
-}
+pub(crate) const PRICED_BYTECODE_EXPONENT: usize = 1;
 
 /// The challenge a phase draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,16 +247,17 @@ pub fn entry_phases(
 /// with positive draw counts, the equation weights, the two packing draws and the entry.
 /// The packing claim replaces the bridge, so the entry charges only the mask coefficient
 /// besides the samples, through the same formula as a sampled bridge.
+#[expect(
+    clippy::expect_used,
+    reason = "a private row has t <= LOG_T_MAX, so its shape bits fit u64"
+)]
 fn private_entry(level: &Level, t: u32, ell: u64, samples: u32) -> Vec<Phase> {
     let units = |x: u64| Dyadic::units(x);
-    let padding = padding_draws(
-        t,
-        level.k + level.c,
-        single_shape_bits(t, PRICED_BYTECODE_EXPONENT),
-    )
-    .into_iter()
-    .filter(|&(_, h)| h > 0)
-    .map(|(bits, h)| Phase::ground(Site::Padding(bits), units(u64::from(h))));
+    let bits = single_shape_bits(t, PRICED_BYTECODE_EXPONENT).expect("t <= LOG_T_MAX");
+    let padding = padding_draws(t, level.k + level.c, bits)
+        .into_iter()
+        .filter(|&(_, h)| h > 0)
+        .map(|(bits, h)| Phase::ground(Site::Padding(bits), units(u64::from(h))));
     padding
         .chain([
             Phase::ground(Site::EquationBatching, units(1)),

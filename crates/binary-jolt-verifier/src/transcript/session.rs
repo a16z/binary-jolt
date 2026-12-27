@@ -15,7 +15,7 @@ use binary_jolt_integer::ProofPrime;
 #[cfg(feature = "prover")]
 use binary_jolt_integer::Residue;
 #[cfg(feature = "test-utils")]
-use binary_jolt_keccak::{Adapter, Error as KeccakError, VerificationClaim};
+use binary_jolt_keccak::{Adapter, Error as KeccakError, Values, VerificationClaim};
 #[cfg(any(test, feature = "test-utils"))]
 use binary_jolt_transcript::RegrindingTranscript;
 #[cfg(feature = "prover")]
@@ -439,7 +439,8 @@ impl Identity {
     ];
 }
 
-/// Checked binary instance. Only the binary preamble/static initializer constructs it.
+/// Checked binary instance. Only the binary preamble, the static initializer
+/// and the zero-knowledge entry (`Session::zk`) construct it.
 pub struct Session {
     id: SessionId,
     instance: PayloadBuffer,
@@ -461,6 +462,17 @@ impl Session {
     pub fn snapshot_commit(instance: PayloadBuffer) -> Self {
         Self {
             id: SessionId::from_bytes(Identity::snapshot_commit_session_id()),
+            instance,
+            #[cfg(any(test, feature = "test-utils"))]
+            public_program: false,
+        }
+    }
+
+    /// A zero-knowledge session, whose entry derives `id` and `instance`.
+    #[cfg(any(test, feature = "shape-replay"))]
+    pub fn zk(id: [u8; 32], instance: PayloadBuffer) -> Self {
+        Self {
+            id: SessionId::from_bytes(id),
             instance,
             #[cfg(any(test, feature = "test-utils"))]
             public_program: false,
@@ -507,8 +519,11 @@ pub trait SessionTranscript: FieldTranscript<F128> + LaneTranscript + Native {
     }
     fn from_session(session: &Session) -> Self;
     #[cfg(feature = "test-utils")]
-    fn trial_keccak_middle(_adapter: &mut Adapter<'_, Self>, _claim: &VerificationClaim<'_>)
-    where
+    fn trial_keccak_middle<D: Values>(
+        _adapter: &mut Adapter<'_, Self, D::Value>,
+        _claim: &VerificationClaim<'_, D::Value>,
+        _domain: &mut D,
+    ) where
         Self: Sized,
     {
     }
@@ -581,6 +596,8 @@ impl SessionTranscript for BinaryJoltVerifierTranscript<'static> {
 }
 /// The transcript of a shape replay: it draws from a throwaway sponge over
 /// the messages it absorbs and accepts every grind, so it never backs a check.
+#[cfg(any(test, feature = "shape-replay"))]
+pub type ShapeReplayTranscript = ShapeTranscript<LaneKeccak>;
 #[cfg(any(test, feature = "shape-replay"))]
 impl Native for ShapeTranscript<LaneKeccak> {}
 #[cfg(any(test, feature = "shape-replay"))]
@@ -699,10 +716,14 @@ impl SessionTranscript for RecordedTranscript {
         self.grinds()
     }
     #[cfg(feature = "test-utils")]
-    fn trial_keccak_middle(adapter: &mut Adapter<'_, Self>, claim: &VerificationClaim<'_>) {
+    fn trial_keccak_middle<D: Values>(
+        adapter: &mut Adapter<'_, Self, D::Value>,
+        claim: &VerificationClaim<'_, D::Value>,
+        domain: &mut D,
+    ) {
         KECCAK_MIDDLE_TRIAL.with(|slot| {
             if let Some(observe) = slot.get() {
-                observe(adapter.trial_middle_opening(claim));
+                observe(adapter.trial_middle_opening(claim, domain));
             }
         });
     }
@@ -841,7 +862,8 @@ std::thread_local! {
     static KECCAK_MIDDLE_TRIAL: Cell<Option<MiddleTrialObserver>> = const { Cell::new(None) };
 }
 
-/// Observes a changed saved scalar on a copy of the mixed proof's middle-opening state.
+/// Observes a changed saved scalar on a copy of the mixed proof's middle-opening
+/// state, in clear replay only: the trial runs on the live domain.
 #[cfg(feature = "test-utils")]
 pub fn with_keccak_middle_trial<R>(observe: MiddleTrialObserver, run: impl FnOnce() -> R) -> R {
     with_callback(&KECCAK_MIDDLE_TRIAL, observe, run)

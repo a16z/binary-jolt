@@ -18,13 +18,16 @@ use crate::{
         plan::{Layer, Level, TreeShape},
     },
     chains::{Chains, Tick},
-    domain::{clear_ref, StageDomain},
+    domain::{clear_ref, StageDomain, Sum},
     points::eq,
     proof::stream::Stream,
+    stages::link::keccak::stream::Gkr,
     sumcheck::round,
     transcript::{absorb, Fields128},
 };
-use binary_jolt_keccak::{Adapter, Challenger, Error as KeccakError, VerificationClaim};
+use binary_jolt_keccak::{
+    Adapter, Challenger, Error as KeccakError, VerificationClaim, VerifierError,
+};
 use jolt_field::F128;
 use jolt_poly::WireFormat;
 use jolt_sumcheck::{round_pow_bits, SumcheckError};
@@ -141,6 +144,23 @@ fn combine_children_in_place<D: ClaimDomain<F128>>(
         values = values.split_at_mut(pairs).0;
     }
     values.first().cloned()
+}
+
+/// Runs Keccak `work` over the stage domain. A read the domain rejects stays
+/// that domain error, ahead of the nonce the rejected round leaves unread; a
+/// rejected check keeps its Keccak error.
+pub(in crate::bitz) fn keccak_values<D: StageDomain, T>(
+    domain: &mut D,
+    work: impl FnOnce(&mut Gkr<'_, D>) -> Result<T, KeccakError>,
+) -> Result<T, BitzError> {
+    let mut values = Gkr::new(domain);
+    let result = work(&mut values);
+    match (result, values.failure()) {
+        (Err(KeccakError::Verify(VerifierError::Truncated)), Some(read)) => {
+            Err(BitzError::domain(read))
+        }
+        (result, _) => result.map_err(BitzError::from),
+    }
 }
 
 /// `(prod children[..A-1], children[A-1])`, the leading products in slots.
@@ -265,16 +285,16 @@ pub(in crate::bitz) fn borrow_cursor<'a, 'wire>(
     Ok(RefMut::map(stream, |stream| &mut **stream))
 }
 
+type ChainEnds<'p, V> = (ForestClaim<V>, VerificationClaim<'p, V>);
+
 pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>, D: StageDomain>(
     batch: Batch<'_>,
     plan: Chains<'_>,
     mut root: ForestClaim<D::Value>,
     (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut D),
-    adapter: &mut Adapter<'_, T>,
-    mut keccak: VerificationClaim<'p>,
-    ticks: Option<&[u8]>,
-) -> Result<(ForestClaim<D::Value>, VerificationClaim<'p>), BitzError> {
-    let mut shared = ticks.map(|bytes| Stream::new(bytes, 0));
+    adapter: &mut Adapter<'_, T, D::Value>,
+    mut keccak: VerificationClaim<'p, D::Value>,
+) -> Result<ChainEnds<'p, D::Value>, BitzError> {
     let mut scratch = Scratch::default();
     for tick in plan.ticks() {
         match (tick.bitz, tick.keccak) {
@@ -286,7 +306,6 @@ pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>, D: StageDomai
                     (bitz, &mut *domain),
                     adapter,
                     &mut keccak,
-                    shared.as_mut(),
                     &mut scratch,
                 )?;
             }
@@ -301,15 +320,16 @@ pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>, D: StageDomai
                 )?;
             }
             (None, Some(_)) => {
-                let claim = keccak.verify_layer(adapter, &mut ClearDomain);
+                let claim = keccak_values(domain, |values| {
+                    keccak
+                        .verify_layer(adapter, values)
+                        .map_err(KeccakError::Verify)
+                });
                 adapter.check_error()?;
-                keccak = claim.map_err(KeccakError::Verify)?;
+                keccak = claim?;
             }
             (None, None) => return Err(BitzError::PointShape),
         }
-    }
-    if let Some(shared) = shared {
-        shared.finish().map_err(BitzError::wire)?;
     }
     Ok((root, keccak))
 }
@@ -325,9 +345,8 @@ impl Tick {
         layer: BatchLayer,
         root: ForestClaim<D::Value>,
         (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut D),
-        adapter: &mut Adapter<'_, T>,
-        keccak: &mut VerificationClaim<'_>,
-        shared: Option<&mut Stream<'_>>,
+        adapter: &mut Adapter<'_, T, D::Value>,
+        keccak: &mut VerificationClaim<'_, D::Value>,
         scratch: &mut Scratch<D::Value>,
     ) -> Result<ForestClaim<D::Value>, BitzError> {
         if root.point.len() != layer.parent_vars() {
@@ -335,19 +354,24 @@ impl Tick {
         }
         let lone_grind = |round| layer.round_grind_bits::<T>(round);
         let lone = (layer.index(), false);
-        let prologue = keccak.layer_prologue(adapter);
+        let prologue = keccak_values(domain, |values| {
+            keccak
+                .layer_prologue(adapter, values)
+                .map_err(KeccakError::Verify)
+        });
         adapter.check_error()?;
-        let (mu, kappa, product_value) = prologue.map_err(KeccakError::Verify)?;
+        let (mu, kappa, product_value) = prologue?;
         let alpha_b = adapter.sample();
         let alpha_k = adapter.sample();
         adapter.check_error()?;
-        // The padding rule leaves input claims unchanged, so a hidden BitZ claim enters linearly.
-        let clear_root = if D::WIRE_VALUES {
-            *clear_ref::<_, F128>(&root.value, BITZ).map_err(BitzError::domain)?
-        } else {
-            F128::default()
-        };
-        let prelude = self.prelude([clear_root, product_value], [alpha_b, alpha_k])?;
+        // The padding rule leaves input claims unchanged, so hidden claims enter linearly.
+        let mut inputs = [F128::default(); 2];
+        if D::WIRE_VALUES {
+            for (input, value) in inputs.iter_mut().zip([&root.value, &product_value]) {
+                *input = *clear_ref(value, BITZ).map_err(BitzError::domain)?;
+            }
+        }
+        let prelude = self.prelude(inputs, [alpha_b, alpha_k])?;
         let grind = |round| {
             let (_, bits) = self
                 .shared_rounds::<T>()
@@ -359,20 +383,17 @@ impl Tick {
         let mut value = domain.constant(prelude.claimed_sum);
         if !D::WIRE_VALUES {
             value = domain.add(&domain.scale(&root.value, alpha_b), &value);
+            value = domain.add(&domain.scale(&product_value, alpha_k), &value);
         }
-        let mut verify_rounds = |stream: &mut Stream<'_>| {
-            let reads = (stream, &mut *domain, (layer.index(), true));
+        {
+            let mut stream = borrow_cursor(bitz)?;
+            let reads = (&mut *stream, &mut *domain, (layer.index(), true));
             let mut rounds = LayerVerifier::new(reads, adapter.transcript(), scratch, grind);
             for (round, degree) in self.shared_degrees().enumerate() {
                 let challenge;
                 (challenge, value) = rounds.fold(round, degree, WireFormat::Compressed, &value)?;
                 point.push(challenge);
             }
-            Ok::<_, BitzError>(())
-        };
-        match shared {
-            Some(shared) => verify_rounds(shared)?,
-            None => verify_rounds(&mut *borrow_cursor(bitz)?)?,
         }
 
         let mismatch = || BitzError::TickProduct {
@@ -386,10 +407,15 @@ impl Tick {
         )
         .absorb_children(ARITY_LOG)?;
         let (prefix, last) = split_product(domain, &scratch.children, mismatch)?;
-        let children = domain.product(prefix, last).map_err(|_| mismatch())?;
-        let terminals = keccak
-            .layer_terminals(adapter)
-            .map_err(KeccakError::Verify)?;
+        let mut bitz_term = Sum::new(domain.constant(F128::default()));
+        bitz_term
+            .add_product(domain, prefix, last)
+            .map_err(BitzError::domain)?;
+        let terminals = keccak_values(domain, |values| {
+            keccak
+                .layer_terminals(adapter, values)
+                .map_err(KeccakError::Verify)
+        })?;
         adapter.check_error()?;
         let bitz_point = point
             .get(..layer.parent_vars())
@@ -401,19 +427,22 @@ impl Tick {
             .split_at_checked(keccak.pack_segment_point().len())
             .ok_or(BitzError::PointShape)?;
         let local = local.try_into().map_err(|_| BitzError::PointShape)?;
-        let (term, lanes, bit_point) = keccak
-            .layer_term(kappa, terminals, local)
+        let ((affine, (x, y), weight), lanes, bit_point) = keccak
+            .layer_term(&Gkr::new(&mut *domain), kappa, &terminals, local)
             .map_err(KeccakError::Verify)?;
+        let mut keccak_term = Sum::new(affine);
+        keccak_term
+            .add_product(domain, x, y)
+            .map_err(BitzError::domain)?;
+        let keccak_term = keccak_term.scale(domain, weight);
         let bitz_scale = prelude.member_output_scale(0, &point)? * eq(&root.point, bitz_point)?;
-        let bitz_term = domain.scale(&children, bitz_scale);
-        let keccak_term = prelude.member_output_scale(1, &point)?
-            * eq(keccak.pack_segment_point(), pack_point)?
-            * term;
-        let terms = domain.add(
-            &domain.scale(&bitz_term, alpha_b),
-            &domain.constant(alpha_k * keccak_term),
-        );
-        (domain.check_zero(domain.add(&value, &terms))).map_err(|_| mismatch())?;
+        let bitz_term = bitz_term.scale(domain, bitz_scale);
+        let keccak_scale =
+            prelude.member_output_scale(1, &point)? * eq(keccak.pack_segment_point(), pack_point)?;
+        let keccak_term = keccak_term.scale(domain, keccak_scale);
+        let mut terms = bitz_term.scale(domain, alpha_b);
+        terms.include(domain, &keccak_term, alpha_k);
+        terms.check(domain, &value).map_err(|_| mismatch())?;
 
         let next = LayerVerifier::new(
             (&mut *borrow_cursor(bitz)?, &mut *domain, lone),
@@ -430,7 +459,8 @@ impl Tick {
         keccak
             .set_pack_segment_point(pack_point)
             .map_err(KeccakError::Verify)?;
-        keccak.layer_draw(adapter, mu, terminals, &lanes, bit_point);
+        let keccak_domain = &mut Gkr::new(&mut *domain);
+        keccak.layer_draw(adapter, keccak_domain, mu, terminals, &lanes, bit_point);
         adapter.check_error()?;
         Ok(next)
     }

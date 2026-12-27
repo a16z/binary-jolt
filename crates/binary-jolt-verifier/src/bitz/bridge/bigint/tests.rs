@@ -4,12 +4,10 @@
     reason = "fixed-size test trace and checked fixture construction"
 )]
 
-use super::{
-    record_phase, registration_phase, BigintBridgeProof, BigintCycleValues, PortExit,
-    RegisteredBigint,
-};
+use super::{record_phase, registration_phase, BigintCycleValues, RegisteredBigint};
 use crate::bitz::bigint::pointer::BigintPointer;
 use crate::bitz::bigint::{BigintClassPlacement, BigintPlacement, BigintPortTiles};
+use crate::bitz::bridge::bigint_record::BigintRecordReduction;
 use crate::bitz::bridge::claims::{PendingCycleClaim, SourceId};
 use crate::bitz::bridge::gather::CYCLE_DEGREE;
 use crate::bitz::bridge::weights::{Omega, OmegaTensor, WORD_BITS};
@@ -350,6 +348,7 @@ fn cycle_terminal_binds_nonconstant_call_coverage() {
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
     let reduction = bridge
         .prepare(
+            &ClearDomain,
             &placement,
             &cycle,
             &pending.r_bit,
@@ -366,29 +365,22 @@ fn cycle_terminal_binds_nonconstant_call_coverage() {
         .into_iter()
         .map(|bit| F128::from_raw(u128::from(bit)))
         .collect::<Vec<_>>();
-    let indicators = reduction[0]
-        .outputs_from_indicators(&[], &indicators)
-        .unwrap();
-    let proof = BigintBridgeProof {
-        exit: F128::zero(),
-        port_exit: PortExit::default(),
-        cycle: cycle.clone(),
-        indicators: vec![indicators],
+    let [scalar] = <&[_; 1]>::try_from(reduction.as_slice()).unwrap();
+    let indicators = scalar.outputs_from_indicators(&[], &indicators).unwrap();
+    let terminal = |reduction: &BigintRecordReduction| {
+        let terminal = reduction.terminal(&indicators, &mut ClearDomain, &[]);
+        terminal.unwrap().affine
     };
-    let members = proof.record_members(&reduction).unwrap();
-    let scalar = &members[0];
     let empty_degrees: &[usize] = &[];
     assert_eq!(scalar.degrees(), empty_degrees);
-    assert_eq!(
-        scalar.expected_final_claim(&[]).unwrap(),
-        scalar.input_claim()
-    );
+    assert_eq!(terminal(scalar), scalar.input_claim());
 
     let mut malformed = cycle.clone();
     malformed.coverage[0] += F128::one();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
     let changed = bridge
         .prepare(
+            &ClearDomain,
             &placement,
             &malformed,
             &pending.r_bit,
@@ -396,11 +388,8 @@ fn cycle_terminal_binds_nonconstant_call_coverage() {
             (&mut verifier, &mut vectors),
         )
         .unwrap();
-    let changed_member = proof.record_members(&changed).unwrap();
-    assert_ne!(
-        changed_member[0].expected_final_claim(&[]).unwrap(),
-        changed_member[0].input_claim()
-    );
+    let [changed] = <&[_; 1]>::try_from(changed.as_slice()).unwrap();
+    assert_ne!(terminal(changed), changed.input_claim());
 
     let mut early = recorded_fixture(LABEL);
     early.append(&cycle.coverage[0]);

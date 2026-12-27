@@ -11,11 +11,11 @@ import BinaryJoltQed.Piop.Keccak.Link.Proofs.NativeRun
 # The native Keccak chain as one script on the host's data
 
 Before `spartan.outer` the verifier runs the native Keccak chain and then draws the RAM gather
-coefficients (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:187-195`). The
+coefficients (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176-184`). The
 chain draws the low instance coordinates
-(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:240-241`), then reads
+(`crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs:212-213`), then reads
 the partitions' outputs, draws the partition coordinate, runs the Keccak GKR, and reads and checks
-the split values (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:243-254`). The
+the split values (`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:252-263`). The
 routing pass then gives the RAM endpoints (`Routing::finish`,
 `crates/binary-jolt-verifier/src/stages/link/keccak.rs:370-496`), and the verifier draws one
 coefficient per endpoint (`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:192-197`).
@@ -134,7 +134,7 @@ and the verifier draws the partition coordinate (`statementStep`). The GKR runs 
 statement on the tables `view` reads (`gkrOnHost`), the finish reads and checks the split values
 (`honestSplit` gives the honest ones), and `ramDrop` draws the RAM coefficients and drops the GKR
 tables.
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:243-254` (`verify_stream`),
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:252-263` (`verify_stream`),
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::verify_native_stream`,
 `crates/binary-jolt-verifier/src/stages/link/keccak/framework.rs::KeccakChain::register_ram` -/
 def nativeChain (view : OracleMap O (keccakTables (gkrShape keccak) F128))
@@ -154,7 +154,7 @@ def nativeChain (view : OracleMap O (keccakTables (gkrShape keccak) F128))
 
 /-- **The chain is exactly priced by the native rows, then the RAM row.** The premise `points`
 is that of `keccakNative_exactlyPricedBy`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:187-195` (`read_body`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:176-184` (`read_body`) -/
 theorem nativeChain_exactlyPricedBy (points : 1 < params.productPoints.card) :
     ExactlyPricedBy (keccak.nativeEvents ++ keccak.ramEvents) (nativeChainSpec keccak params) := by
   rw [nativeEvents_eq]
@@ -248,7 +248,7 @@ theorem ramDrop_routed_checked {T : OracleBundle} (logT : ℕ)
 /-- **The GKR on the host's data keeps the host's data and the viewed tables.** The Keccak GKR
 reads its tables and hands them on unchanged (`keccakGkr_keepsData`), so its run on the host's
 data ends with the host's data beside the tables it viewed.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253` (`verify`, which reads the tables only through
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255` (`verify`, which reads the tables only through
 openings) -/
 theorem gkrOnHost_keepsTables [SampleableType params.productPoints]
     (view : OracleMap O (keccakTables (gkrShape keccak) F128))
@@ -444,7 +444,7 @@ The premises: distinct words have distinct packed values, the packing is correct
 tail is defined (`keccakGkr_rbrSound`), and closed RAM endpoints and true routed claims make a
 native tail's boundary openings true (`TailCertifiesSegments`) and bind its written lanes at the
 head's lane point (`OutputHalfWritten`).
-`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:243-254` (`verify_stream`) -/
+`crates/binary-jolt-verifier/src/stages/link/keccak/stream.rs:252-263` (`verify_stream`) -/
 theorem nativeChain_checked [SampleableType params.productPoints]
     (hwords : params.WordsInjective) (hcorrect : params.rmfe.Correct)
     (htail : params.WordTailDefined) (view : OracleMap O (keccakTables (gkrShape keccak) F128))

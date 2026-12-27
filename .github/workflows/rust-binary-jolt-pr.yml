@@ -269,8 +269,6 @@ jobs:
         env:
           RUST_TEST_THREADS: 1
         run: cargo nextest run --locked -p binary-jolt-kernels --features test-utils --no-tests=fail
-      - name: Test the ZK catalogue and its admission projection
-        run: cargo nextest run --locked -p binary-jolt-zk-common -p binary-jolt-zk-verifier --no-tests=fail
 
   epoch-fixtures:
     needs: changes
@@ -326,6 +324,21 @@ jobs:
           --config profile.test.package.binary-jolt-prover.opt-level=1
           --lib --test port_calls --test port_batch --test keccak_port_records --no-tests=fail
           -E 'binary(port_calls) | binary(port_batch) | binary(keccak_port_records) | (package(binary-jolt-isa) & test(/^(decode|layout|ports)::tests::/)) | test(/key::tests::port_call_/) | (package(binary-jolt-verifier) & test(/^ids::tests::ports::/)) | (package(binary-jolt-verifier) & test(/^statement::bigint::ports::/)) | (package(binary-jolt-prover) & test(/^prover::bigint::ports::/))'
+      # The clear verifier's product count is what the recursion guest pays.
+      - name: Pin the clear verifier's product counts
+        run: |
+          for test in exponent::shared_ticks_keep_the_clear_products piop::verifier_multiplications; do
+            cargo nextest run --locked -p binary-jolt-prover \
+              --features test-utils,bitz-mul-count,binary-mul-count \
+              --config profile.test.package.binary-jolt-prover.opt-level=1 \
+              --test e2e --no-tests=fail -E "test(=bitz::$test)"
+          done
+      - name: Test the ZK crates
+        run: >-
+          cargo nextest run --locked -p binary-jolt-zk-common -p binary-jolt-zk-prover
+          -p binary-jolt-zk-tests -p binary-jolt-zk-verifier
+          --features binary-jolt-prover/test-utils
+          --config profile.test.package.binary-jolt-prover.opt-level=1 --no-tests=fail
 
   epoch-gate:
     name: Binary Jolt gate

@@ -183,6 +183,8 @@ fn layer_position(
 }
 
 /// The terminal `w (κ t0 + (κ + t1) t2)` as `κ t0`, the pair `(κ + t1, t2)` and `w`.
+pub type LayerTerm<V> = (V, (V, V), F128);
+
 fn layer_term<D: ClaimDomain<F128>>(
     domain: &D,
     claim: &Claim<D::Value>,
@@ -190,7 +192,7 @@ fn layer_term<D: ClaimDomain<F128>>(
     [t0, t1, t2]: &[D::Value; 3],
     lanes: &[F128; 1 << LANE_VARS],
     bit_point: &[F128; WORD_VARS],
-) -> (D::Value, (D::Value, D::Value), F128) {
+) -> LayerTerm<D::Value> {
     let pair = (domain.add(t1, &domain.constant(kappa)), t2.clone());
     let weight = claim.weights.at_point(lanes, bit_point);
     (domain.scale(t0, kappa), pair, weight)
@@ -497,19 +499,19 @@ impl<V: Clone> VerificationClaim<'_, V> {
     }
 }
 
-/// A tick runs the layers it shares with another relation over clear values.
-impl VerificationClaim<'_> {
+/// A tick runs the layers it shares with another relation.
+impl<V: Clone> VerificationClaim<'_, V> {
     /// Absorb and check the product, then draw its filtered point.
     ///
     /// # Errors
     /// Rejects an exhausted layer sequence, a failed product or an exhausted point draw.
-    pub fn layer_prologue(
+    pub fn layer_prologue<D: Values<Value = V>>(
         &mut self,
         ch: &mut dyn Challenger,
-    ) -> Result<([F128; PACK], F128, F128), VerifierError> {
+        domain: &mut D,
+    ) -> Result<([F128; PACK], F128, V), VerifierError> {
         require(self.layer < self.shape.depth(), VerifierError::Shape)?;
-        let mut clear = ClearDomain;
-        let mut transcript = Transcript::new(ch, &mut clear, self.remaining);
+        let mut transcript = Transcript::new(ch, domain, self.remaining);
         let result = layer_prologue(&mut transcript, self.shape, self.layer, &self.claim)?;
         self.remaining = transcript.remaining();
         Ok(result)
@@ -519,47 +521,49 @@ impl VerificationClaim<'_> {
     ///
     /// # Errors
     /// Rejects a truncated proof.
-    pub fn layer_terminals(&mut self, ch: &mut dyn Challenger) -> Result<[F128; 3], VerifierError> {
-        let mut clear = ClearDomain;
-        let mut transcript = Transcript::new(ch, &mut clear, self.remaining);
+    pub fn layer_terminals<D: Values<Value = V>>(
+        &mut self,
+        ch: &mut dyn Challenger,
+        domain: &mut D,
+    ) -> Result<[V; 3], VerifierError> {
+        let mut transcript = Transcript::new(ch, domain, self.remaining);
         let terminals = layer_terminals(&mut transcript)?;
         self.remaining = transcript.remaining();
         Ok(terminals)
     }
 
-    /// The terminal expression and the position weights reused by the beta draw.
+    /// The terminal as its affine part, pending pair and weight, and the
+    /// position weights reused by the beta draw.
     ///
     /// # Errors
     /// Rejects an invalid local point layout.
-    pub fn layer_term<'p>(
+    #[expect(
+        clippy::type_complexity,
+        reason = "the terminal's parts and the two position tables the beta draw reuses"
+    )]
+    pub fn layer_term<'p, D: Values<Value = V>>(
         &self,
+        domain: &D,
         kappa: F128,
-        terminals: [F128; 3],
+        terminals: &[V; 3],
         local: &'p [F128; LOCAL_VARS],
-    ) -> Result<(F128, [F128; 1 << LANE_VARS], &'p [F128; WORD_VARS]), VerifierError> {
+    ) -> Result<(LayerTerm<V>, [F128; 1 << LANE_VARS], &'p [F128; WORD_VARS]), VerifierError> {
         let (lanes, bit_point) = layer_position(local)?;
-        let (affine, (x, y), weight) = layer_term(
-            &ClearDomain,
-            &self.claim,
-            kappa,
-            &terminals,
-            &lanes,
-            bit_point,
-        );
-        Ok((weight * (affine + x * y), lanes, bit_point))
+        let term = layer_term(domain, &self.claim, kappa, terminals, &lanes, bit_point);
+        Ok((term, lanes, bit_point))
     }
 
     /// Draw beta after the layer's terminal identity has passed.
-    pub fn layer_draw(
+    pub fn layer_draw<D: Values<Value = V>>(
         &mut self,
         ch: &mut dyn Challenger,
+        domain: &mut D,
         mu: [F128; PACK],
-        terminals: [F128; 3],
+        terminals: [V; 3],
         lanes: &[F128; 1 << LANE_VARS],
         bit_point: &[F128; WORD_VARS],
     ) {
-        let mut clear = ClearDomain;
-        let mut transcript = Transcript::new(ch, &mut clear, self.remaining);
+        let mut transcript = Transcript::new(ch, domain, self.remaining);
         layer_draw(
             &mut transcript,
             &mut self.claim,
@@ -574,8 +578,8 @@ impl VerificationClaim<'_> {
     /// The first scalar captured before any layer, for middle-opening tests.
     #[cfg(any(test, feature = "test-utils"))]
     #[must_use]
-    pub const fn committed(&self) -> F128 {
-        self.committed
+    pub const fn committed(&self) -> &V {
+        &self.committed
     }
 
     /// Try a different scalar at the middle opening.
@@ -583,12 +587,13 @@ impl VerificationClaim<'_> {
     /// # Errors
     /// Returns a typed error if a layer remains, a check fails, or the proof has extra data.
     #[cfg(any(test, feature = "test-utils"))]
-    pub fn verify_tail_with_committed(
+    pub fn verify_tail_with_committed<D: Values<Value = V>>(
         &self,
         ch: &mut dyn Challenger,
-        committed: F128,
-    ) -> Result<Claims, VerifierError> {
-        self.verify_tail_inner(ch, &mut ClearDomain, committed)
+        domain: &mut D,
+        committed: V,
+    ) -> Result<Claims<V>, VerifierError> {
+        self.verify_tail_inner(ch, domain, committed)
     }
 }
 

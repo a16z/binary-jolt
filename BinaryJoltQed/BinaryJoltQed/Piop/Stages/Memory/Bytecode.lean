@@ -196,9 +196,9 @@ which `FinalRowHalts` implies.
   `crates/binary-jolt-arith/src/bytecode/table.rs::Bytecode::check_aperture`, lines 96-114) and
   the final PC (`crates/binary-jolt-verifier/src/statement.rs::check_final_pc`, lines 553-585),
   and computes the entry and final PCs.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494)
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 467-501)
   computes the folds.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` (lines 790-800):
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Shape` (lines 785-795):
   the hosted families.
 * `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic`: the
   degree two, `input_expression` (lines 561-674) and `output_value` (lines 487-511).
@@ -425,7 +425,7 @@ def BytecodeSumHolds (x : WithValue (BytecodeInput admitted) (BytecodeTerm → F
   inputClaim x.claims x.value = Hosted.cubeSum (bytecodeSummand x.claims x.value bits)
 
 /-- **The fold `h_e` of group `e`** at the address point `a`: `∑_{t ∈ e} γ_t ρ̃_t(a)`.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494) -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 467-501) -/
 def bytecodeFold (x : BytecodeInput admitted) (γ : BytecodeTerm → F128)
     (a : Fin admitted.logKBytecode → F128) (e : BytecodeGroup) : F128 :=
   ∑ t, if t.group = some e then γ t * mleAt a (termRow x t) else 0
@@ -663,7 +663,7 @@ recovered from the target, the round checks pass on every transcript
 (`roundChecks_decodeRounds`), so the halt check and the terminal check are the tests. Rust's
 other checks on public data before step 1 are omitted (module docstring).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
-(lines 325-349) makes the halt check, and `native_terminal` (lines 1051-1067) the terminal check,
+(lines 325-349) makes the halt check, and `native_terminal` (lines 1039-1055) the terminal check,
 with the term of
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs::BytecodeReadAddressSymbolic::output_value`
 (lines 487-511). -/

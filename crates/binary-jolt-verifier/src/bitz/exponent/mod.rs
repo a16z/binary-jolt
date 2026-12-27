@@ -27,8 +27,6 @@ use self::{
     gkr::{verify_forest, ForestClaim},
     proof::ExponentSend,
 };
-#[cfg(feature = "test-utils")]
-use crate::chains::Chains;
 use crate::{
     bitz::{
         generator::{inverse_q_power, pow_g, RowBases, RowSource},
@@ -44,10 +42,6 @@ use crate::{
 };
 use binary_jolt_integer::{ProofPrime, Residue};
 use binary_jolt_keccak::Error as KeccakError;
-#[cfg(feature = "test-utils")]
-use binary_jolt_keccak::{verify_head, verify_tail, Claims, PermutationStatement, Proof};
-#[cfg(feature = "test-utils")]
-use core::cell::RefCell;
 use jolt_field::F128;
 use jolt_sumcheck::SumcheckError;
 use jolt_transcript::{ClearDomain, FieldTranscript, Transcript, VerificationError};
@@ -264,49 +258,6 @@ impl<'q> OpenedLeaves<'q> {
             .collect::<Vec<_>>();
         Batch::new(input.levels).bit_claims(&self.point, &self.values, partials, &row_bases)
     }
-}
-
-/// Verifies a shared BitZ + Keccak GKR tick transcript through the canonical
-/// `open_root` -> `verify_head` -> `gkr::verify_chains` -> `bind_leaves` -> `verify_tail`
-/// path for cross-crate qualification tests.
-#[cfg(feature = "test-utils")]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors the canonical front::verify shared-tick verifier inputs"
-)]
-pub fn verify_joint_chains<T: FieldTranscript<F128>>(
-    input: &PublicInput<'_, '_>,
-    partials: &[u128],
-    plan: Chains<'_>,
-    statement: &PermutationStatement,
-    keccak_proof: &Proof,
-    bitz_proof: &[u8],
-    tick_proof: &[u8],
-    transcript: &mut T,
-) -> Result<(Vec<BitClaim>, Claims), BitzError> {
-    let batch = Batch::new(input.levels);
-    let mut reader = Stream::new(bitz_proof, 0);
-    let tensors =
-        check_instance(input, partials, &mut ClearDomain)?.ok_or(BitzError::AbsentFamily)?;
-    let reads = (&mut reader, &mut ClearDomain);
-    let root = open_root(input.levels, partials, reads, transcript)?;
-    let (mut adapter, claim) =
-        verify_head(transcript, statement, keccak_proof, plan.ticked_keccak())?;
-    let (leaf, claim) = gkr::verify_chains(
-        batch,
-        plan,
-        root,
-        (&RefCell::new(&mut reader), &mut ClearDomain),
-        &mut adapter,
-        claim,
-        Some(tick_proof),
-    )?;
-    let reads = (&mut reader, &mut ClearDomain);
-    let opened = bind_leaves(batch, reads, leaf, tensors, adapter.transcript())?;
-    reader.finish().map_err(BitzError::wire)?;
-    let claims = verify_tail(adapter, claim, &mut ClearDomain)?;
-    let bit_claims = opened.bit_claims(input, partials)?;
-    Ok((bit_claims, claims))
 }
 
 pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(

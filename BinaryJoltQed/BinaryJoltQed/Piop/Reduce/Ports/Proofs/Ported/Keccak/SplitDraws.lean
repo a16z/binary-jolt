@@ -12,9 +12,9 @@ $(m + 1)/|F|$.
 
 In Rust's order these are:
 * the rest of the router's link phase: the other flag links and the class links, then the
-  straddle draws (`stages/router/cycles/verify.rs::draw_links`, `:141`);
-* the router's cycle batch (`stages/router/cycles/verify.rs::draw_links`, `:152`;
-  `verifier.rs::verify_body`, `:94`);
+  straddle draws (`stages/router/cycles/verify.rs::draw_links`, `:214-220`);
+* the router's cycle batch (`stages/router/cycles/verify.rs::draw_links`, `:223`;
+  `verifier.rs::verify_stages`, `:136-137`);
 * `memory.read`, then `memory.image` when the geometry is static and the role has no input
   (`verifier/memory/stream.rs::verify`, `:45`, `:55-57`);
 * the advice reduction when advice is bound, and the continuation requests (`:63-69`, `:70-71`);

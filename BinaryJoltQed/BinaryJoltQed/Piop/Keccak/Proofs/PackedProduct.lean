@@ -27,8 +27,8 @@ The pieces fit as follows.
 * `sum_eqAt_one`: the equality weights of a Boolean cube sum to one.
 
 The prover computes the vector in `ProverBackend::products`
-(`crates/binary-jolt-keccak-gkr/src/backend.rs:106`). The verifier checks it in
-`VerificationClaim::layer_prologue` (`crates/binary-jolt-keccak-gkr/src/verify.rs:378`).
+(`crates/binary-jolt-keccak-gkr/src/backend.rs:107`). The verifier checks it in
+`VerificationClaim::layer_prologue` (`crates/binary-jolt-keccak-gkr/src/verify.rs:508`).
 -/
 
 namespace BinaryJoltQed.Piop.Keccak
@@ -143,7 +143,7 @@ packed embeddings of its inputs as binary polynomials. It then sums these produc
 gates, weighted by the claim's equality weights and position weights. The result is one vector
 of `productBits` coefficients, sent before the product point `s` is drawn. The states `before`
 are the states before the round.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 def packedProduct (rmfe : Rmfe) (claim : Claim shape F) (before : States)
     (c : Fin rmfe.productBits) : F :=
   ∑ y : Fin (2 ^ shape.yVars), eqAt claim.point y.val *
@@ -278,7 +278,7 @@ The claim is read on the states after the round.
 
 The premise `hproject` says that projecting the product of two packed bit vectors gives their
 bitwise products, weighted by `mu`. `projectProduct_embedding` proves it for a correct packing.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:506` (`VerificationClaim::layer_prologue`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:508` (`VerificationClaim::layer_prologue`) -/
 theorem packedProduct_check
     (hproject : ∀ (mu : Fin 16 → F) (a b : Fin 16 → ZMod 2),
       projectProduct rmfe mu
@@ -306,7 +306,7 @@ position coordinates. This is the relation `PackHolds` before the first round.
 The premise `hcorrect` says the packing is correct. The premise `heval` says that evaluating a
 packed bit vector at `s` gives its bits weighted by `instanceWeights`. `polyEval_embedding`
 proves it.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:506` (`VerificationClaim::layer_prologue`) -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:508` (`VerificationClaim::layer_prologue`) -/
 theorem packedProduct_eval (hcorrect : rmfe.Correct)
     (heval : ∀ (a : Fin 16 → ZMod 2) (s : F),
       polyEval (fun i : Fin rmfe.embedBits => bitValue (rmfe.embedding a i.val)) s =

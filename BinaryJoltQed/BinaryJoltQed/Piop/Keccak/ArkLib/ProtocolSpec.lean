@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Keccak.Defs.Chain
 # Message and challenge types of the Keccak GKR
 
 The Keccak GKR verifier reads the proof in this order
-(`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify`):
+(`crates/binary-jolt-keccak-gkr/src/verify.rs:255`, `verify`):
 1. the head: the verifier draws the segment point and the lane point;
 2. the committed scalar, sent only when there is more than one segment;
 3. `depth` layers. Each layer sends the product coefficients, draws the product point `s`, runs
@@ -51,7 +51,7 @@ abbrev roundsProtocolSpec (M F : Type) (n : ℕ) : OracleProtocolSpec :=
 
 /-- The prover sends a vector of `count` field elements. A vector of length zero makes no move,
 as Rust reads no scalar then.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:315`, `start` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:317`, `start` -/
 def valuesProtocolSpec (F : Type) : ℕ → OracleProtocolSpec
   | 0 => OracleProtocolSpec.done
   | count + 1 => OracleProtocolSpec.message (Fin (count + 1) → F) fun _ => OracleProtocolSpec.done
@@ -67,7 +67,7 @@ variable {F : Type} [Field F]
 
 /-- The head: one draw of the segment point and the lane point. Rust draws them in two calls
 with no message between them, so they form one challenge here.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:315`, `start` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:317`, `start` -/
 abbrev headProtocolSpec (shape : Shape) (F : Type) : OracleProtocolSpec :=
   drawProtocolSpec (HeadChallenges shape F)
 
@@ -79,13 +79,13 @@ abbrev openLayerProtocolSpec (params : Params F) : OracleProtocolSpec :=
     drawProtocolSpec params.productPoints
 
 /-- The last part of a layer: the three terminal values, then `β`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:383`, `advance_layer` -/
 abbrev closeLayerProtocolSpec (F : Type) : OracleProtocolSpec :=
   OracleProtocolSpec.message (Fin 3 → F) fun _ => drawProtocolSpec F
 
 /-- **One layer**: the opening part, then `yVars` pack and segment rounds of two coefficients.
 Eleven position rounds of three coefficients follow, then the closing part.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:381`, `advance_layer` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:383`, `advance_layer` -/
 abbrev layerProtocolSpec (params : Params F) (shape : Shape) : OracleProtocolSpec :=
   FreeM.append (openLayerProtocolSpec params) fun _ =>
     FreeM.append (roundsProtocolSpec (Fin 2 → F) F shape.yVars) fun _ =>
@@ -93,7 +93,7 @@ abbrev layerProtocolSpec (params : Params F) (shape : Shape) : OracleProtocolSpe
         closeLayerProtocolSpec F
 
 /-- The middle word, sent only for more than one segment, after which the verifier checks it.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 abbrev middleWordProtocolSpec (shape : Shape) (F : Type) : OracleProtocolSpec :=
   FreeM.append (valuesProtocolSpec F shape.middleCount) fun _ => OracleProtocolSpec.done
 
@@ -105,7 +105,7 @@ abbrev closeTailProtocolSpec (F : Type) : OracleProtocolSpec :=
 /-- **The tail**: the middle slot rounds and the middle word, both empty for one segment. Four
 low instance rounds follow, then `slotLog` input slot rounds and the closing part. Every round
 has two coefficients.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 abbrev tailProtocolSpec (shape : Shape) (F : Type) : OracleProtocolSpec :=
   FreeM.append (roundsProtocolSpec (Fin 2 → F) F shape.middleRoundCount) fun _ =>
     FreeM.append (middleWordProtocolSpec shape F) fun _ =>
@@ -115,13 +115,13 @@ abbrev tailProtocolSpec (shape : Shape) (F : Type) : OracleProtocolSpec :=
 
 /-- The layers: `depth` copies of `layerProtocolSpec`, then the tail. Read
 `Choreo.repeatProtocolSpec p n q` as "`p 0`, ..., `p (n - 1)`, then `q`".
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255`, `verify` -/
 abbrev layersProtocolSpec (params : Params F) (shape : Shape) : OracleProtocolSpec :=
   Choreo.repeatProtocolSpec (fun _ => layerProtocolSpec params shape) shape.depth
     (tailProtocolSpec shape F)
 
 /-- **The whole Keccak GKR reduction**: the head, the committed scalar, the layers and the tail.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:253`, `verify` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:255`, `verify` -/
 abbrev keccakGkrProtocolSpec (params : Params F) (shape : Shape) : OracleProtocolSpec :=
   FreeM.append (headProtocolSpec shape F) fun _ =>
     FreeM.append (valuesProtocolSpec F shape.middleCount) fun _ =>

@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Integer.Exponent.Defs.XbigintLeaves
 The Xbigint classes of a layout read the logical vector through the placement of each class's
 record bits. An advice class reads one chunk of each live record, from its first bit; a native
 class reads the 64-bit words of its RAM side, at the word offsets that the flavour's ports fix
-(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:251-264`, `ram_offsets`). The honest
+(`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:228-241`, `ram_offsets`). The honest
 value of a class under a logical weight is the weight's pairing with the logical vector on the
 bits the class reads, which is what a true endpoint of its piece claims
 (`XbigintBoundLeaf.PieceClaim`).
@@ -41,7 +41,7 @@ structure XbigintLayout (logBits : ℕ) where
   /-- The live records of each class ordinal. -/
   count : ℕ → ℕ
   /-- The word offsets of each RAM side.
-  `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:251-264` (`ram_offsets`) -/
+  `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:228-241` (`ram_offsets`) -/
   offsets : ℕ → XbigintRamSide → List ℕ
 
 namespace XbigintLayout

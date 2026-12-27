@@ -41,7 +41,7 @@ variable {keccak : KeccakShape} {params : Params F128}
 
 /-- **The tail verifier reads the claimed lanes only in the output value.** On two output claims
 at the same point, it accepts the same runs and returns the same middle and input openings.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:484`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:497`, `verify_tail_inner` -/
 theorem verifyTail_outputLanes {shape : Piop.Keccak.Shape} (params : Params F128)
     (point : Fin shape.nLog → F128) (lanes lanes' : Fin 25 → F128)
     (head : Piop.Keccak.HeadChallenges shape F128) (committed : F128)

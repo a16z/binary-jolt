@@ -15,6 +15,7 @@ use binary_jolt_verifier::admission::descriptor::{rows, DescriptorPolicy, Regist
 use binary_jolt_verifier::admission::wire_bound::BackendWireBound;
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::points::eq_index;
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::whir::base::BaseClose;
@@ -139,8 +140,14 @@ fn private_openings_match_the_verifier_and_the_spec_weights() {
             };
             let (schedule, extras) = (schedule.clone(), extras.clone().into());
             let mut prover = initial.fork();
-            let committed =
-                commit_private_lanes(geometry, schedule, &words, extras, tree, &mut prover);
+            let committed = commit_private_lanes(
+                geometry,
+                (schedule, HashSuite::default()),
+                &words,
+                extras,
+                tree,
+                &mut prover,
+            );
             (committed.unwrap(), prover)
         };
         let ((commitment, mut committed), prover) = commit();
@@ -479,7 +486,14 @@ fn an_admitted_private_row_opens_through_the_stream() {
     };
     let (mut prover, geometry) = (initial.fork(), BitsGeometry { log_rows });
     let extras = vec![F128::zero(); lanes.values() - (2 << log_rows)].into();
-    let commit = commit_private_lanes(geometry, copy, &words, extras, tree, &mut prover);
+    let commit = commit_private_lanes(
+        geometry,
+        (copy, row.hash_suite()),
+        &words,
+        extras,
+        tree,
+        &mut prover,
+    );
     let (commitment, committed) = commit.unwrap();
     let weight = vec![F128::zero(); lanes.prefix().get() as usize];
     let (w, value) = (rng.element(), packed_rows(&words)[0]);

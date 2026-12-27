@@ -121,7 +121,7 @@ The live mask replaces the live indicator in $\mathrm{res}$. The cap never cuts 
 
 Why the premise: the terminal reads the opened values, while the summand reads the committed
 tables. `ReadsHold` ties the two.
-`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::terminal` -/
 theorem terminal_eq_eval_summand (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : ClassDraws R) (membership : List (MembershipTensor R.logRecords))
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128)
@@ -188,7 +188,7 @@ theorem member_summand (cycle : Fin R.logT → F128) (draws : ClassDraws R)
 `terminal_eq_eval_summand` with the degree cap removed by `member_summand`.
 
 Why the premise: `hReads` says the opened values are the honest folded reads at `point`.
-`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordCheck::expected_final_claim` -/
+`binary-jolt-verifier/src/bitz/bridge/bigint_record.rs::BigintRecordReduction::terminal` -/
 theorem terminal_eq_eval_memberSummand (data : O.Data) (cycle : Fin R.logT → F128)
     (draws : ClassDraws R) (membership : List (MembershipTensor R.logRecords))
     (point : Fin R.logRecords → F128) (values : Fin R.outputCount → F128)
