@@ -364,32 +364,27 @@ impl ProvingBackend for HostSession<'_> {
     fn memory_image_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
         checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        witness: BinaryWitnessView<'_>,
+        _kernels: &mut CpuKernels<'_, D>,
+        _witness: BinaryWitnessView<'_>,
         channels: (&mut T, &mut WireOutput),
         slots: &RouterSlotsBatchOutput,
         read: &MemoryReadBatchOutput,
-        sends: &mut Self::Sink,
+        _sends: &mut Self::Sink,
     ) -> Result<MemoryImageBatchOutput, BinaryJoltProverError> {
         self.calls.set(self.calls.get() + 1);
         let opened = Cell::new(None);
-        let (proved, device) = prove_image(
+        let proved = prove_image(
             self.layout,
             self.staged.as_ref(),
             checked,
-            kernels,
-            witness,
             channels,
             slots,
             read,
-            sends,
-            || Ok(()),
+            || device_error(shape_error()),
             |layout, staged, offset| Ok(Tracked(HostImage::new(layout, staged, offset), &opened)),
         )?;
-        if device {
-            self.runs.set(self.runs.get() + 1);
-            self.prepares.set(opened.take());
-        }
+        self.runs.set(self.runs.get() + 1);
+        self.prepares.set(opened.take());
         Ok(proved)
     }
 }
@@ -481,35 +476,6 @@ fn public_program_keeps_the_cpu_batch() {
         assert_eq!(prove(&preprocessing, &statement, &witness, &session), cpu);
         assert_eq!(session.calls.get(), 0, "{configuration:?}");
         assert_eq!(session.runs.get(), 0, "{configuration:?}");
-    }
-}
-
-// keep: (e) a layout for another image size, a missing layout, or the image of another program leaves the batch to the CPU before it touches the transcript
-#[test]
-fn mismatched_layout_or_image_falls_back() {
-    let (preprocessing, statement, witness) = fixture(Configuration::RV64I, ProgramMode::Committed);
-    let cpu = prove(&preprocessing, &statement, &witness, &CpuBackend);
-    let m = log_image_words(&preprocessing);
-    let other = image_shape(m + 1);
-    let bare = Shape::new(LOG_T.into(), 1, Vec::new());
-    let (foreign, ..) = descriptor_fixture(HashSuite::Keccak256);
-    let own = image_shape(m);
-    let sessions = [
-        HostSession::new(&other, &preprocessing),
-        HostSession::new(&bare, &preprocessing),
-        HostSession {
-            staged: StagedImage::new(&foreign),
-            ..HostSession::new(&own, &preprocessing)
-        },
-    ];
-    for (index, session) in sessions.iter().enumerate() {
-        assert_eq!(
-            prove(&preprocessing, &statement, &witness, session),
-            cpu,
-            "case {index}"
-        );
-        assert_eq!(session.calls.get(), 1, "case {index}");
-        assert_eq!(session.runs.get(), 0, "case {index}");
     }
 }
 
@@ -605,11 +571,6 @@ fn image_tables_fit_at_log_t_26() {
         );
     }
 }
-
-/// The CUDA session tests: a session shape with the commit, the outer tables
-/// and the program's image layout.
-#[cfg(feature = "cuda")]
-mod device;
 
 // keep: (a) native memory declarations admit the reference T26 shapes within the arena cap
 #[test]
@@ -815,53 +776,6 @@ fn memory_bytecode_replay_initializes_on_host() {
     );
 }
 
-// keep: (b) a strict proof must never reconstruct and upload missing memory columns
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn strict_memory_refuses_missing_expansion() {
-    use binary_jolt_prover::plane::WitnessTraceRef;
-    use binary_jolt_prover::state::BinaryProofState;
-
-    use crate::backend::outer::tests::rv64i_shape;
-    use crate::{CapabilityMiss, CudaBackend};
-
-    let program = Program::CountingLoop;
-    let (statement, prep, witness, _) = program_words_fixture_with_facts(
-        program,
-        8,
-        program.words(),
-        3,
-        ProgramMode::Committed,
-        Configuration::RV64I,
-    );
-    let checked = CheckedInputs::of_statement(
-        prep.verifier(),
-        &statement,
-        witness.trace_exponent().unwrap(),
-        witness.layout().log_K_ram() as u8,
-        witness.final_pc(),
-    )
-    .unwrap();
-    let WitnessTraceRef::Narrow(trace) = witness.trace() else {
-        unreachable!("fixture digits fit in a word");
-    };
-    let cpu = BinaryJoltBackend::optimized();
-    let kernels = CpuKernels::with_plane(
-        &cpu,
-        Box::new(trace.plane_view()),
-        BinaryProofState::for_witness(trace).unwrap(),
-    );
-    let shape = rv64i_shape(&prep, &checked);
-    let backend = CudaBackend::emulated(&shape).unwrap();
-    let session = backend.session(&shape).unwrap();
-    let source = &shape.memory_layouts().value.as_ref().unwrap().source;
-    assert!(matches!(
-        source.prepare(&session, &kernels, trace.plane_view(), &[F128::zero(); 6], None),
-        Err(BinaryJoltProverError::Device(error))
-            if error.downcast_ref() == Some(&CapabilityMiss::Stage { stage: "memory.source" })
-    ));
-}
-
 // keep: (b) a replacement expansion cannot serve a different proof, even of the same witness
 #[cfg(not(feature = "cuda"))]
 #[test]
@@ -913,138 +827,6 @@ fn resident_memory_inputs_reject_a_replaced_expansion() {
             if error.downcast_ref() == Some(&FoldedWhirError::Binding)
     ));
     assert_eq!(cycles(second).unwrap(), Some(witness.cycle_count()));
-}
-
-// keep: (d) resident memory and hosted RecordCheck preserve proof bytes and select the declared routes
-#[cfg(feature = "cuda")]
-#[test]
-#[ignore = "requires an NVIDIA CUDA device"]
-fn native_memory_batches_match_cpu_bytes() {
-    use binary_jolt_arith::integer::MOpcode;
-
-    use self::device::Probe;
-    use super::MemoryWork;
-    use crate::backend::CudaBackend;
-    use crate::device::ExpandCapacity;
-
-    // The pinned expansion upload must fit a checkpoint and the static table.
-    let log_t = 8_u8;
-    let rv64im = Configuration::RV64I.with(Addon::M);
-    for (program, configuration, declare_records) in [
-        (Program::CountingLoop, Configuration::RV64I, false),
-        (Program::ByteCopy, Configuration::RV64I, false),
-        (Program::CountingLoop, rv64im, false),
-        (Program::CountingLoop, rv64im, true),
-    ] {
-        let bytecode_on_gpu = !configuration.m() || declare_records;
-        let mut words = program.words();
-        if configuration.m() {
-            let halt = words.pop().unwrap();
-            // Two mul x5, x3, x3 instructions give RecordCheck a nonzero round count.
-            words.extend([0x0231_82b3, 0x0231_82b3, halt]);
-        }
-        let (statement, preprocessing, witness, _) = program_words_fixture_with_facts(
-            program,
-            log_t,
-            words,
-            3,
-            ProgramMode::Committed,
-            configuration,
-        );
-        if configuration.m() {
-            assert_eq!(
-                witness.integer_records().unwrap().counts()[MOpcode::MUL as usize],
-                2
-            );
-        }
-        let probe = Probe::default();
-        let cpu = prove(&preprocessing, &statement, &witness, &probe);
-        let mut shape = Shape::new(
-            u32::from(log_t),
-            (probe.committed_rows() >> log_t) as u32,
-            Vec::new(),
-        );
-        shape.outer(1 << log_t).unwrap();
-        shape
-            .expand(ExpandCapacity::for_trace(
-                u32::from(log_t),
-                false,
-                witness.bytecode().rows().len(),
-            ))
-            .unwrap();
-        shape.memory_read(witness.layout()).unwrap();
-        shape.memory_value(witness.layout()).unwrap();
-        shape
-            .memory_bytecode(witness.layout().log_K_bytecode())
-            .unwrap();
-        shape.memory_image(log_image_words(&preprocessing)).unwrap();
-        if declare_records {
-            let counts = witness
-                .integer_records()
-                .unwrap()
-                .counts()
-                .map(|count| count as u64);
-            let checked = CheckedInputs::of_statement(
-                preprocessing.verifier(),
-                &statement,
-                witness.trace_exponent().unwrap(),
-                witness.layout().log_K_ram() as u8,
-                witness.final_pc(),
-            )
-            .unwrap()
-            .with_integer_counts(&counts)
-            .unwrap();
-            let placement = checked.families().integer_placement().unwrap();
-            assert_eq!(placement.log_records(), Some(1));
-            shape.records(placement).unwrap();
-        }
-        let backend = CudaBackend::new(0, &shape).unwrap();
-        let session = backend.session(&shape).unwrap();
-        assert!(session.stage_image(&preprocessing));
-        assert_eq!(
-            prove(&preprocessing, &statement, &witness, &session),
-            cpu,
-            "{configuration:?}: proof bytes"
-        );
-        assert_eq!(session.expansions(), 1, "{configuration:?}");
-        assert_eq!(session.resident_outer_runs(), 1, "{configuration:?}");
-        assert_eq!(
-            session.memory_fallbacks(),
-            MemoryWork {
-                bytecode: usize::from(!bytecode_on_gpu),
-                ..MemoryWork::default()
-            },
-            "{configuration:?}: CPU calls"
-        );
-        assert_eq!(
-            session.memory_work(),
-            MemoryWork {
-                read: 1,
-                image: 1,
-                value: 1,
-                bytecode: usize::from(bytecode_on_gpu),
-            },
-            "{configuration:?}: CUDA calls"
-        );
-        let launches = session.memory_telemetry();
-        assert!(
-            launches.read.launches > 0,
-            "{configuration:?}: read launches"
-        );
-        assert!(
-            launches.image.launches > 0,
-            "{configuration:?}: image launches"
-        );
-        assert!(
-            launches.value.launches > 0,
-            "{configuration:?}: value launches"
-        );
-        assert_eq!(
-            launches.bytecode.launches > 0,
-            bytecode_on_gpu,
-            "{configuration:?}: bytecode launches"
-        );
-    }
 }
 
 mod hosted_bytecode;

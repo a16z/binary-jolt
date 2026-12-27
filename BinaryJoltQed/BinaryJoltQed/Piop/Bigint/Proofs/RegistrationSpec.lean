@@ -1,7 +1,7 @@
 import BinaryJoltQed.Piop.Bigint.Proofs.DecodedCertificates
 import BinaryJoltQed.Piop.Composition.Full.Interface.AddonPricing
 import BinaryJoltQed.Piop.Composition.Full.Proofs.Schedule.Inputs.BigintRecords
-import BinaryJoltQed.Piop.Ports.Proofs.Id
+import BinaryJoltQed.Spec.Defs.PortIdFacts
 
 /-!
 # The Xbigint registration certificates match the registration spec

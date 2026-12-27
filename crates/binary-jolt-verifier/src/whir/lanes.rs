@@ -6,6 +6,7 @@ use super::error::{try_vec, WhirError, WhirPart};
 use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries};
 use crate::grinding::GrindBits;
+use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 
 /// What each level's lanes hold besides their messages, and on which domain.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -107,14 +108,28 @@ pub const fn private_trace_mu(log_T: u32) -> u32 {
     }
 }
 
+/// The pads and intermediate slots `G + I` of the public RV64I front's plan at `log_T`
+/// and the given bytecode and RAM exponents, or `None` when no chunk layout admits the
+/// pair (`specs/zk-whir.md`, "Ordinary layout").
+pub fn front_pads(log_T: u32, log_K_bytecode: usize, log_K_ram: usize) -> Option<u64> {
+    let (d_bytecode, d_ram) = chunk_counts(log_K_bytecode, log_K_ram)?;
+    let degree = 3.max(d_bytecode + 1).max(d_ram + 1);
+    let pads = (15 + degree) * log_T as usize + 3 * log_K_ram + 5 * log_K_bytecode + 410;
+    let slots = 17
+        + log_K_bytecode.saturating_sub(2)
+        + 5 * d_bytecode.saturating_sub(2)
+        + 2 * d_ram.saturating_sub(2);
+    u64::try_from(pads + slots).ok()
+}
+
 /// The public fields a version-1 public private single carries at level 0: the shape
-/// cells of its `shape_bits` shape bits, `363 + 18 log_T` public pads, an assumed
-/// allowance of 70 residual cells and the 129 bridge fields (`specs/zk-whir.md`,
-/// "Ordinary layout"). Provisional until S4's hosts are recounted.
+/// cells of its `shape_bits` shape bits, the [`front_pads`] at the largest bytecode and
+/// RAM exponents that descriptor validation admits, an assumed allowance of 70 residual
+/// cells and the 129 bridge fields (`specs/zk-whir.md`, "Ordinary layout"). A smaller
+/// program zero-fills the pads it does not use.
 pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
-    shape_bits
-        .div_ceil(128)
-        .checked_add(562 + 18 * u64::from(log_T))
+    let pads = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
+    shape_bits.div_ceil(128).checked_add(pads + 70 + 129)
 }
 
 /// [`private_carry`] at the `65 + 2^log_T` shape bits of a public RV64I trace.

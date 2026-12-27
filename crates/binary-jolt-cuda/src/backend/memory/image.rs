@@ -28,10 +28,7 @@ use std::sync::OnceLock;
 
 use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
-use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
-use binary_jolt_prover::prover::{
-    ClearSends, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
-};
+use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_prover::recorder::ClaimRecorder;
 use binary_jolt_transcript::event::Action;
 use binary_jolt_transcript::schedule::{
@@ -584,28 +581,23 @@ fn split(schedule: &Schedule, m: usize) -> Result<[Schedule; 2], ScheduleError> 
 }
 
 /// Proves batch `memory.image` through a driver that `open` uploads for an
-/// admitted batch, and returns whether it did. The batch runs on the CPU,
-/// leaving the transcript untouched until then, without a declared layout,
-/// a staged image of the proof's program, a transcript the device can
+/// admitted batch. Fails closed via `fail` when the session lacks a declared
+/// layout, a staged image of the proof's program, a transcript the device can
 /// continue, or a batch the layout holds.
 #[expect(clippy::too_many_arguments, reason = "the backend method's arguments")]
-pub(crate) fn prove_image<'l, S, T, D, I>(
+pub(crate) fn prove_image<'l, S, T, I>(
     layout: Option<&'l ImageLayout>,
     staged: Option<&StagedImage>,
     checked: &CheckedInputs<'_, S>,
-    kernels: &mut CpuKernels<'_, D>,
-    witness: BinaryWitnessView<'_>,
     (transcript, out): (&mut T, &mut WireOutput),
     slots: &RouterSlotsBatchOutput,
     read: &MemoryReadBatchOutput,
-    sends: &mut ClearSends,
-    allow_host: impl FnOnce() -> Result<(), BinaryJoltProverError>,
+    fail: impl FnOnce() -> BinaryJoltProverError,
     open: impl FnOnce(&'l ImageLayout, &StagedImage, u64) -> Result<I, ImageError>,
-) -> Result<(Output, bool), BinaryJoltProverError>
+) -> Result<Output, BinaryJoltProverError>
 where
     S: BitsCommitmentScheme,
     T: PreparedTranscript,
-    D: DigitWord,
     I: ImageDriver,
 {
     let device = |error: ImageError| BinaryJoltProverError::Device(Box::new(error));
@@ -631,18 +623,7 @@ where
         }
     };
     let Some((layout, staged, admitted)) = admitted else {
-        allow_host()?;
-        let _span = tracing::info_span!("cuda.memory.image.cpu").entered();
-        let proved = CpuBackend.memory_image_stream(
-            checked,
-            kernels,
-            witness,
-            (transcript, out),
-            slots,
-            read,
-            sends,
-        )?;
-        return Ok((proved, false));
+        return Err(fail());
     };
     layout
         .run_device(
@@ -651,7 +632,7 @@ where
             out,
             |offset| open(layout, staged, offset),
         )
-        .map(|(_, output)| (output, true))
+        .map(|(_, output)| output)
         .map_err(device)
 }
 

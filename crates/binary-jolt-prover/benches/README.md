@@ -486,10 +486,8 @@ real-guest ELFs support prefix measurements, including memory attribution:
 ## Streaming pipeline
 
 `continuations_cpu` measures the CPU prover only and accepts only `--device cpu`.
-The CUDA prover runs native and continuation proofs on the device, from trace
-ingress through the opening, in a `CudaSession`; `continuations_cpu` does not use
-`CudaSession`. For GPU runs, use `continuations_cuda` in `binary-jolt-recursion`
-below.
+The CUDA prover runs strict release proofs on the device in a `CudaSession`;
+`continuations_cpu` does not use `CudaSession`.
 
 The trace producer constructs the next witness while the ordered proof consumer
 proves the preceding chunk. A rendezvous channel limits the pipeline to two
@@ -506,42 +504,6 @@ The JSON log separates `host_setup` and per-chunk costs. Each chunk reports
 `host_build_s`, `trace_s`, proof spans, and start/finish times relative to the
 pipeline start. `device_times` is null on the CPU route and holds device
 telemetry on the CUDA route.
-
-### CUDA continuation runs
-
-`continuations_cuda` in `binary-jolt-recursion` runs streaming continuation
-workloads on a GPU. Use the CPU for `straddle-mix` because the CUDA benchmark
-does not yet support Zicclsm. To build `continuations_cuda`, use
-`test-utils,cuda-plan` to compile and `cuda,test-utils` to link the device kernels.
-
-```sh
-cargo build --locked --profile gpu-bench -p binary-jolt-recursion --features cuda,test-utils --bench continuations_cuda --message-format=json > "$runs/build-cuda.jsonl"
-bench_cuda=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="continuations_cuda") | .executable // empty' "$runs/build-cuda.jsonl" | tail -1)
-```
-
-`continuations_cuda` shares the streaming CLI, witness assembly, per-chunk
-verification, seam verification and whole-run join with `continuations_cpu`, and
-accepts both `--device cpu` and `--device cuda`. Pass `--proof-digests PATH` to
-write per-chunk proof and incoming-certificate lengths and SHA-256 digests plus
-the chained whole-run SHA-256 without device or timing fields, so CPU and CUDA
-runs on the same input compare directly:
-
-```sh
-"$lock" --wait-quiet -- "$bench_cuda" --stream --device cuda --guest fibonacci \
-  --elf "$runs/elf/fibonacci.elf" --count 25000 --input-scale 1 \
-  --configuration rv64im --log-t 18 --chunks 2 --threads 16 \
-  --proof-digests "$runs/fib-cuda.digests" > "$runs/fib-cuda.jsonl"
-"$lock" --wait-quiet -- "$bench" --stream --device cpu --guest fibonacci \
-  --elf "$runs/elf/fibonacci.elf" --count 25000 --input-scale 1 \
-  --configuration rv64im --log-t 18 --chunks 2 --threads 16 \
-  --proof-digests "$runs/fib-cpu.digests" > "$runs/fib-cpu.jsonl"
-diff -u "$runs/fib-cpu.digests" "$runs/fib-cuda.digests"
-```
-
-Pass `--configuration rv64im` on both devices when comparing proofs. The
-default configuration, `rv64im_zicclsm`, requires the CPU. For staged RV64IM
-without advice, both devices select the same committed fixture with
-`rows::fixture(options.configuration, 2)`.
 
 Before opening a CUDA device, `--device cuda` refuses `--command` values other
 than `sample`, `Zicclsm` (`CapabilityMiss::ZicclsmControl`), other extensions

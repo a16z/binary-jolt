@@ -342,7 +342,8 @@ verifier's dimensions from source without generating proofs, keeping the program
 RAM and advice dimensions fixed. Unit-capacity rows keep the measured record
 entries. Scaled rows set every present capacity and encoded live count to
 `2^(log_T − 6)`, one record per 64 cycles. For the public route the formulas
-reduce to `363 + 18 log_T` binary sends. Advice alone contributes
+reduce to `363 + 18 log_T` binary sends. The real ZK front sends more, and
+[S3, Performance](zk-whir.md#performance) prices its recount under "Ordinary layout". Advice alone contributes
 `1 + 256 + 2 log_words` binary sends. The census added an assumed 70-cell
 residual as a planning input when it compared these counts with candidate
 regions. For the estimated 8–9 rounds, the cost formula in

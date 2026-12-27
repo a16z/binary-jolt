@@ -621,7 +621,7 @@ fn resident_gf_image_computes_device_claim_without_host_replay() -> Result<(), B
     use binary_jolt_prover::optimized::source::SourcePreparation;
     use binary_jolt_prover::plane::BinaryJoltWitness;
     use binary_jolt_prover::prover::{
-        prove_admitted_in, ProverPreprocessing, TraceCommit, TraceRows,
+        prove_admitted_in, CpuBackend, ProverPreprocessing, ProvingBackend, TraceCommit, TraceRows,
     };
     use binary_jolt_prover::state::{BinaryProofState, WithState};
     use binary_jolt_prover::test_programs::asm;

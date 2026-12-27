@@ -6,7 +6,7 @@ use super::*;
 use crate::backend::bitz::shared::Shared;
 use crate::backend::memory::replay_verifier;
 #[cfg(feature = "cuda")]
-use crate::backend::outer::sparse::JointOuter;
+use crate::backend::{outer::sparse::JointOuter, CudaAuxiliaryCommitted};
 use crate::bitz::aux_reduce::records_projection::PlacedM;
 use crate::bitz::tree::folded::{writer_basis, BatchPlan, ForestLease};
 use crate::bitz::{compact::Geometry, query::QueryGeometry};
@@ -1047,7 +1047,14 @@ fn commit(
     rows: AuxiliaryRows,
     t: &mut BinaryJoltTranscript,
 ) -> Result<AuxiliaryCommitted, BitzError> {
-    let (commitment, state) = execution::commit(source, rows, t, None).map_err(device_error)?;
+    #[expect(
+        unsafe_code,
+        reason = "the partial pass initializes the resident auxiliary rows"
+    )]
+    // SAFETY: the partial pass zeroes the row lease and writes every live partial.
+    let rows = unsafe { rows.assume_populated() };
+    let (commitment, state) =
+        CudaAuxiliaryCommitted::commit(source, rows, t, None).map_err(device_error)?;
     let reduction = reduction.clone();
     let rows = state.oracle.rows().clone();
     Ok(AuxiliaryCommitted::Resident {
@@ -1055,7 +1062,7 @@ fn commit(
         state: Box::new(state),
         member: Box::new(move |source, claims, gammas, input| {
             reduction
-                .member(&rows, source, claims, gammas, input, None)
+                .member(&rows, source, claims, gammas, input)
                 .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))
         }),
     })

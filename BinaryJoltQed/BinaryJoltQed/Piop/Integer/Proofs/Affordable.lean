@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Composition.Defs.SampledArithmetic
+import BinaryJoltQed.Piop.Integer.Defs.SampledArithmetic
 
 /-!
 # When the sampler's work allowance covers one attempt

@@ -4,11 +4,6 @@
 //! - Sparse-to-dense switching policy and compact R0/R1/R2 weighted code packing
 //! - The interface-first seam `ResidentPrefixProvider`.
 
-#[cfg(all(test, not(feature = "cuda")))]
-mod probe;
-#[cfg(all(test, not(feature = "cuda")))]
-pub(crate) use probe::{check_projection, ProjectionProbe};
-
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::ops::Range;

@@ -20,11 +20,6 @@ test-utils = [
   "keccak-rv-verifier-guest/host-test-utils",
 ]
 
-[[bench]]
-name = "continuations_cuda"
-harness = false
-required-features = ["test-utils", "cuda-plan"]
-
 [[example]]
 name = "prove_block"
 required-features = ["test-utils"]
@@ -94,8 +89,7 @@ tracing-chrome.workspace = true
 tracing-subscriber.workspace = true
 
 [package.metadata.cargo-machete]
-# benches/continuations_cuda.rs includes support modules from binary-jolt-prover
-# by `#[path]`; cargo-machete does not follow those includes.
+# Optional and example-only dependencies not traced by cargo-machete.
 ignored = [
   "binary-jolt-pcs",
   "binary-jolt-transcript",

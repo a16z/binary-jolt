@@ -50,6 +50,7 @@ use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::integer::bigint::BigintClass;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::keccak::KeccakPartition;
+use binary_jolt_arith::layout::MAX_LOG_K_RAM;
 use binary_jolt_arith::straddle::Family;
 use binary_jolt_arith::{Configuration, MAX_CHUNKS, MAX_EXECUTION_CHUNK_BITS};
 use std::sync::Arc;
@@ -469,7 +470,10 @@ impl RegistrationDescriptor {
             (
                 "RAM",
                 sizes.ram_bits,
-                exponent_mask(fields.configuration.min_log_ram() as u8, 32),
+                exponent_mask(
+                    fields.configuration.min_log_ram() as u8,
+                    MAX_LOG_K_RAM as u8,
+                ),
             ),
             (
                 "bytecode",

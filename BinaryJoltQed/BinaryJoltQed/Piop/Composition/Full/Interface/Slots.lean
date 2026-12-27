@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
 import BinaryJoltQed.Piop.Composition.Full.Interface.Semantics
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Spec.Defs.PortId
 import BinaryJoltQed.Piop.Reduce.Cycles.Defs.Family
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Members
 import BinaryJoltQed.Piop.Router.Cycles.Defs.Join

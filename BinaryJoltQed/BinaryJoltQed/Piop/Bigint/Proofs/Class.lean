@@ -2,7 +2,7 @@ import BinaryJoltQed.Piop.Bigint.Defs.Class
 import BinaryJoltQed.Ext.Bigint.Proofs.Arithmetic
 import BinaryJoltQed.Ext.Bigint.Proofs.Decode
 import BinaryJoltQed.Piop.Integer.Records.Proofs.FormEval
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Spec.Defs.PortId
 
 /-!
 # The Xbigint class equations hold exactly on the correct results
