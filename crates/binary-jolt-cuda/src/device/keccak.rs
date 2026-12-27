@@ -12,6 +12,7 @@ pub(crate) const FIELD_BYTES: usize = 16;
 pub(crate) const SKIP: usize = 4;
 pub(crate) const BITS: usize = 1600;
 pub(crate) const POINTS: usize = 81;
+pub(crate) const SHARED_TICK_FIELDS: usize = 11264;
 
 /// Prefix lengths in each half of a logical block domain. One extra block
 /// represents every omitted group in a segment.
@@ -44,6 +45,8 @@ pub(crate) struct Buffers {
     pub opening_point: u64,
     pub opening_eq: u64,
     pub opening: u64,
+    #[cfg(feature = "cuda")]
+    pub shared_tick: u64,
 }
 
 impl Groups {
@@ -128,6 +131,14 @@ impl Groups {
             opening_point: region(n_log)?,
             opening_eq: region(stored * BLOCK_WORDS)?,
             opening: region(16 * 64 * LANES * segments)?,
+            #[cfg(feature = "cuda")]
+            shared_tick: 0,
+        };
+        let _shared_tick = region(SHARED_TICK_FIELDS)?;
+        #[cfg(feature = "cuda")]
+        let buffers = Buffers {
+            shared_tick: _shared_tick,
+            ..buffers
         };
         let _end = base.checked_add(bytes as u64).ok_or(bytes)?;
         Ok((buffers, bytes))

@@ -105,7 +105,7 @@ BJK_LOCAL void head(Resident r) {
   }
   for (uint32_t j = tid(); j < BITS; j += width()) {
     const F128 basis{uint64_t(1) << (j % 64), 0};
-    r.weights[j] = bjc::f128_mul(eq_entry(s.initial, 1, 5, j / 64), basis);
+    r.weights[j] = f128_mul_guarded(eq_entry(s.initial, 1, 5, j / 64), basis);
   }
   sync();
   F128Accumulator first, output;
@@ -139,11 +139,11 @@ BJK_LOCAL void product(Resident r, uint32_t layer) {
     F128 power = local::one(), square = s.rho;
 #pragma unroll
     for (unsigned bit = 0; bit < 6; ++bit) {
-      if ((k >> bit) & 1) power = bjc::f128_mul(power, square);
+      if ((k >> bit) & 1) power = f128_mul_guarded(power, square);
       if (bit < 5) square = bjc::f128_mul(square, square);
     }
     s.powers[k] = power;
-    if (k < PRODUCT_BITS) value = bjc::f128_add(value, bjc::f128_mul(power, r.out[k]));
+    if (k < PRODUCT_BITS) value = bjc::f128_add(value, f128_mul_guarded(power, r.out[k]));
   }
   const F128 product_value = local::sum(value);
   if (!tid()) {
@@ -180,7 +180,7 @@ BJK_LOCAL void pack(Resident r, uint32_t layer, uint32_t round, F128 lo, F128 in
       s.coefficients[1] = linear_term;
       s.coefficients[2] = inf;
       s.coefficients[3] = zero();
-      s.factor[1] = f128_mul(s.prefix, tau);
+      s.factor[1] = f128_mul_guarded(s.prefix, tau);
       s.factor[0] = f128_add(s.prefix, s.factor[1]);
     } else {
       check_sum(r, fold_pair(lo, hi, tau), s.pack_value);
@@ -198,7 +198,7 @@ BJK_LOCAL void pack(Resident r, uint32_t layer, uint32_t round, F128 lo, F128 in
     if (r.progress) ++r.progress->binds[layer];
     s.next[round] = s.rho;
     s.pack_value = f128_add(lo, f128_mul(s.rho, f128_add(linear_term, f128_mul(s.rho, inf))));
-    if (shared) s.prefix = f128_mul(s.prefix, f128_add(one(), f128_add(tau, s.rho)));
+    if (shared) s.prefix = f128_mul_guarded(s.prefix, f128_add(one(), f128_add(tau, s.rho)));
   }
   sync();
 }
@@ -220,7 +220,7 @@ BJK_LOCAL void skip_rounds(Resident r, uint32_t layer) {
     for (uint32_t b = tid(); b < (1u << later); b += width()) {
       const F128 weight = eq_entry(r.point, round + 1, later, b);
       for (uint32_t k = 0; k < 3; ++k)
-        v[k] = bjc::f128_add(v[k], bjc::f128_mul(weight, src[3 * local::ternary(b) + k]));
+        v[k] = bjc::f128_add(v[k], f128_mul_guarded(weight, src[3 * local::ternary(b) + k]));
     }
     local::sum_many(v);
     local::pack(r, layer, round, v[0], v[2], v[1]);
@@ -237,7 +237,7 @@ BJK_LOCAL void skip_rounds(Resident r, uint32_t layer) {
     dst = tmp;
   }
   for (uint32_t i = tid(); i < 256; i += width())
-    r.opening[i] = bjc::f128_mul(eq_entry(s.next, 0, 4, i / 16), s.mu[i % 16]);
+    r.opening[i] = f128_mul_guarded(eq_entry(s.next, 0, 4, i / 16), s.mu[i % 16]);
   sync();
   for (uint32_t e = tid(); e < NIBBLE_TABLE; e += width()) {
     F128 v = zero();

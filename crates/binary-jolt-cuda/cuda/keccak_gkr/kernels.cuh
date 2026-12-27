@@ -10,6 +10,7 @@
 
 #ifdef __CUDACC__
 #define BJK_FN __host__ __device__ __forceinline__
+__constant__ uint64_t keccak_gkr_clmad_zero;
 #else
 #define BJK_FN inline
 #endif
@@ -17,6 +18,14 @@
 namespace bjk {
 using bjc::F128;
 using bjc::F128Accumulator;
+
+BJK_FN F128 f128_mul_guarded(F128 a, F128 b) {
+#ifdef __CUDA_ARCH__
+  return bjc::f128_mul(a, b, keccak_gkr_clmad_zero);
+#else
+  return bjc::f128_mul(a, b);
+#endif
+}
 
 constexpr uint32_t BITS = 1600;
 constexpr uint32_t LANES = 25;
@@ -276,7 +285,7 @@ BJK_FN F128 eq_entry(const F128* point, uint32_t first, uint32_t vars, uint64_t 
   F128 out{1, 0};
   for (uint32_t i = 0; i < vars; ++i) {
     const F128 r = point[first + i];
-    out = bjc::f128_mul(out, (x >> i) & 1 ? r : F128{r.lo ^ 1, r.hi});
+    out = f128_mul_guarded(out, (x >> i) & 1 ? r : F128{r.lo ^ 1, r.hi});
   }
   return out;
 }
@@ -299,8 +308,8 @@ BJK_FN F128 tail_weight(const F128* point, uint32_t vars, uint32_t start) {
   for (uint32_t i = 0; i < vars; ++i) {
     const F128 r = point[i];
     weight = (start >> i) & 1
-        ? bjc::f128_mul(r, weight)
-        : bjc::f128_add(r, bjc::f128_mul(F128{r.lo ^ 1, r.hi}, weight));
+        ? f128_mul_guarded(r, weight)
+        : bjc::f128_add(r, f128_mul_guarded(F128{r.lo ^ 1, r.hi}, weight));
   }
   return weight;
 }
@@ -323,7 +332,7 @@ BJK_FN F128 eq_suffix(const EqLaunch& l, uint64_t index) {
     const F128* high = point + l.first + low;
     const F128 pad = fold_pair(tail_weight(high, vars, g.first),
                                tail_weight(high, vars, g.second), high[vars]);
-    return bjc::f128_mul(eq_entry(point, l.first, low, offset), pad);
+    return f128_mul_guarded(eq_entry(point, l.first, low, offset), pad);
   }
   uint32_t k = l.first;
   while (index >> (l.len - k) != 0) {
