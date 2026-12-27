@@ -52,8 +52,17 @@ protection draw of `memory.read` tests:
 
 ## Implementation notes
 
-The tables here are draw-independent. Rust's opening `port_ra` is the fold `γ_mem` times the
-read-address table `RA_P` named here
+The port tables here are fixed given the transcript before `memory.read`, and do not depend on
+the later draws of `memory.read`. They may depend on earlier draws: Rust's read-address
+contribution already reads earlier prefix coefficients and the bit point
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:301-313`,
+`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:293-300`). Rust opens each writer's table
+`WA_P` separately (`port_wa`, `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:31-37`)
+and the RAM expressions use their sum `Σ_P WA_P`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:79-85`,
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:300-310`); here `portWa` holds the
+tables of the writers and `portWrites` their sum. Rust's opening `port_ra` is the fold `γ_mem`
+times the read-address table `RA_P` named here
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs::PortFamily::access`, lines
 121-128, and `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:205`, which
 draws the fold). The native tables (`RamVal`, `RamFinal`, `C`, `Store`, `Inc` and the native
@@ -65,8 +74,9 @@ Take one RAM word (`a = 0`, `C = 1`), two cycles (`t = 1`), the native residual 
 cycle 0 and zero elsewhere, and one writer that writes `c ∉ {0, 1}` at bit 0 and cycle 1. At the
 bit point `p = 0` and `r₃ = (1 + c)⁻¹` the combined residual is `1 + r₃ + c r₃ = 0` (the field has
 characteristic two), but the native residual is `1 + r₃ ≠ 0`. The split therefore needs the cube
-and the disjointness of the write cycles, which the native constraints give: a cycle with a port
-write is a straddling store, whose native increment `Inc` is zero.
+and the disjointness of the write cycles (`WriteCyclesDisjoint`). In the instance whose only
+writing port family is the straddle store family, the native constraints would give it: a cycle
+that a store record names is a straddling store, whose native increment `Inc` is zero.
 
 ## References
 
@@ -94,7 +104,8 @@ open scoped ENNReal
 * `portRa i d k j`: the read-address table `RA_P[k, j]` of accessor `i`, before the fold `γ_mem`;
 * `portWa w d k b j`: the write table `WA_P[k, b, j]` of writer `w` at bit `b`.
 
-They are part of the witness and do not depend on the draws of `memory.read`.
+They are part of the witness, fixed given the transcript before `memory.read`, and do not depend
+on the later draws of `memory.read`; Rust opens the write table of each writer separately.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamPortPlan::accessors`,
 `RamPortPlan::writers` (lines 193-201) -/
 structure PortMemoryHooks (O : OracleBundle) (a t : ℕ) where
@@ -166,10 +177,13 @@ theorem combinedProtectionResidual_bits (bit : Fin 64) (cycle : Fin (2 ^ t)) (k 
   simp only [mleAt_bits]
 
 /-- **Native and port writes fall on disjoint cycles**: at each cycle either the native
-protected-write residual vanishes at every bit, or every port write vanishes. This premise is
-unproved here. It is a fact about the native constraints and the straddle records: a cycle with a
-port write is a straddling store, at which the native increment `Inc` is zero, and every other
-cycle has no port write.
+protected-write residual vanishes at every bit, or the summed port write `Σ_P WA_P` vanishes at
+every word and bit. The writes of single writers may be nonzero at such a cycle and cancel in the
+sum (the field has characteristic two). This premise is unproved here. In the instance whose only
+writing port family is the straddle store family, it would follow from the native constraints and
+a correspondence of records to cycles, also unproved: a cycle that a store record names is a
+straddling store, at which the native increment `Inc` is zero, and every other cycle has no port
+write.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/direction/straddle.rs::StraddlePort::delta`
 (lines 20-27) -/
 def WriteCyclesDisjoint : Prop :=

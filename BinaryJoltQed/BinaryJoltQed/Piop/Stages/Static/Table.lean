@@ -58,13 +58,17 @@ verifier reads (the PC base, entry PC, lowest address, image start, and the geom
 `panic`, the I/O words, the inputs and outputs, the protected RAM words). The profile, the
 extent and the family entries of `ProgramMetadata` are left out. On RV64I without continuations the
 stage formulas modeled here, which run after admission, read the extent only through the protected
-words, which `Admitted` keeps already computed. Rust reads the extent in three checks that no stage
-script here models: the code range of the statement
-(`crates/binary-jolt-verifier/src/statement.rs:118-125`, `CodeOutsideRam`), and
+words, which `Admitted` keeps already computed. Rust reads the extent in checks that no stage
+script here models, among them the code range of the statement
+(`crates/binary-jolt-verifier/src/statement.rs:118-125`, `CodeOutsideRam`),
 `Bytecode::check_aperture` in the bytecode read relation
 (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:56-58`) and in the
-bytecode geometry (`crates/binary-jolt-verifier/src/public/bytecode.rs:574`). None of them reads a
-prover message or a challenge, so leaving them out of the stage scripts does not change the modeled
+bytecode geometry (`crates/binary-jolt-verifier/src/public/bytecode.rs:574`), and the extent bound
+of registration (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:198-202`). These
+are deterministic admission or geometry checks. `CodeOutsideRam` reads `log_K_ram` from the
+execution proof header (`crates/binary-jolt-verifier/src/proof/execution_header.rs:113`,
+`crates/binary-jolt-verifier/src/statement.rs:725-726`), but none of them reads a later stage
+message or challenge, so leaving them out of the stage scripts does not change the modeled
 error. Public admission makes the code range check from the extent of the trusted program
 (`Verifier/Admit.lean:712-714`), and `TrustedProgram.ofRows` makes the aperture check when it lowers
 the rows (`crates/binary-jolt-arith/src/bytecode/lower.rs:396`). A committed program key makes the

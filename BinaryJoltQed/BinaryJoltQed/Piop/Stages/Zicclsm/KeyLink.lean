@@ -27,9 +27,11 @@ $\mathrm{Cnt}_P(j) = \sum_{g < L} [\sigma(g) = j]$ enters the Variant router, wh
 force $\mathrm{Str}(j) + \sum_P \mathrm{Cnt}_P(j) = 0$ at every cycle. In characteristic two this
 fixes the parity of the number of records at each cycle (`coverage_parity`).
 
-A family of capacity one has $m_P = 0$: its record point is empty, the equality weight of its one
-live rank is $1$, and the key link is a single linear equation in $(\alpha_K, \alpha_A)$
-(`keyLinkAt_of_logRecords_eq_zero`).
+A family of capacity one has $m_P = 0$: its record point is empty and the link has no
+record-coordinate rounds. When it has one live record, the equality weight of rank $0$ is $1$
+and the key link is a single linear equation in $(\alpha_K, \alpha_A)$
+(`keyLinkAt_of_logRecords_eq_zero`). A capacity of one also admits zero live records, a case that
+lemma does not cover.
 
 ## Main definitions
 
