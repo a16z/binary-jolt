@@ -23,23 +23,25 @@ the six word-bit variables is $\sum_k c\,\tilde\omega(b, k)\,\tilde S(b, k)$. It
 cube is $c\,\tilde T(z)$ (`cubeSum_cellGather`), with no further premise.
 
 `GatherPolys` holds the trace and RAM gather polynomials of a `GatherAcc` with the proof that they
-sum to its true gather sum. `valueBindPolys` builds them along the value bind of the declared
-families, and `GatherPolys.slotGathers` gives the gathers of `router.slots` whose input claim is
-the value bind's summed claim (`GatherPolys.holds_iff`).
+sum to its true gather sum. `valueBindPolys` builds them on the output of the value bind from each
+declared family's draws, and `GatherPolys.slotGathers` gives the gathers of `router.slots` whose
+input claim is the value bind's summed claim (`GatherPolys.holds_iff`).
 
 ## Main definitions
 
 * `cellWeight`, `cellGather`: the gather weight and the gather polynomial of a pulled-back table.
 * `Zicclsm.FamilyCells`: the cell maps and sources of a family's three gathered field tables.
-* `Zicclsm.GatherPolys`, `Zicclsm.GatherPolys.step`, `Zicclsm.valueBindPolys`: the gather
-  polynomials along the value bind.
+* `Zicclsm.FamilyCells.traceGather`, `Zicclsm.FamilyCells.ramGather`: a family's gathers at its
+  draws.
+* `Zicclsm.GatherPolys`, `Zicclsm.valueBindPolys`: the gather polynomials after the value bind.
 * `Zicclsm.GatherPolys.slotGathers`: the gathers of `router.slots`.
 
 ## Main statements
 
 * `cubeSum_cellGather`: the gather polynomial sums to `c T̃(z)`.
-* `eval_cellGather`: at the bit point it is `∑_k c ω̃(r_bit, k) S̃(r_bit, k)`, the form that
-  `router.cycles` (trace) and `memory.read` (RAM) reduce.
+* `eval_cellGather`, `Zicclsm.FamilyCells.eval_traceGather`, `Zicclsm.FamilyCells.eval_ramGather`:
+  at the bit point a gather is `∑_k c ω̃(r_bit, k) S̃(r_bit, k)`, the form that `router.cycles`
+  (trace) and `memory.read` (RAM) reduce.
 * `Zicclsm.GatherPolys.sumsTo`, `Zicclsm.GatherPolys.holds_iff`: the gathers' input claim is the
   value bind's true gather sum.
 -/
@@ -207,40 +209,103 @@ def GatherPolys.start (Pre : X → O.Data → Prop) :
   ram_le _ _ j := (MvPolynomial.degreeOf_zero j).trans_le (Nat.zero_le 2)
   sums _ _ := by simp only [add_zero, Hosted.cubeSum, map_zero, Finset.sum_const_zero]; rfl
 
-/-- **The gather polynomials after a family**: `G_T` gains the trace gather with coefficient
-`λ_P`, and `G_R` the two old-word gathers with coefficients `lo_P` and `hi_P`, all at the
-family's point `z_P`. -/
-def GatherPolys.step {A : GatherAcc O X} (P : GatherPolys A) (F : FamilyCells O n e T) :
-    GatherPolys (gatherAcc A T) where
-  trace y d := P.trace y.claims.claims.claims d +
-    cellGather (y.value 0) y.claims.claims.value (F.traceCell d) (F.traceSource d)
-  ram y d := P.ram y.claims.claims.claims d +
-    (cellGather (y.value 1) y.claims.claims.value (F.ramCell 0 d) (F.ramSource d) +
-      cellGather (y.value 2) y.claims.claims.value (F.ramCell 1 d) (F.ramSource d))
-  trace_le y d j := (MvPolynomial.degreeOf_add_le j _ _).trans
-    (max_le (P.trace_le _ d j) (degreeOf_cellGather_le _ _ _ _ j))
-  ram_le y d j := (MvPolynomial.degreeOf_add_le j _ _).trans
-    (max_le (P.ram_le _ d j) ((MvPolynomial.degreeOf_add_le j _ _).trans
-      (max_le (degreeOf_cellGather_le _ _ _ _ j) (degreeOf_cellGather_le _ _ _ _ j))))
-  sums y d := by
-    rw [add_add_add_comm, cubeSum_add, P.sums, cubeSum_add, cubeSum_add, F.cubeSum_trace,
-      F.cubeSum_ram, F.cubeSum_ram]
-    simp only [gatherAcc, Fin.sum_univ_three, Fin.succ_zero_eq_one, Fin.succ_one_eq_two]
-    ring
+/-- **The trace gather of a family's draws** `f`: the gather polynomial of the trace field with
+coefficient $\lambda_P$ at the value point $z_P$. -/
+def FamilyCells.traceGather (F : FamilyCells O n e T) (f : ValueDraws n e) (d : O.Data) :
+    MvPolynomial (Fin 6) F128 :=
+  cellGather (f.coeffs 0) f.point (F.traceCell d) (F.traceSource d)
+
+/-- **The RAM gathers of a family's draws** `f`: the gather polynomials of the two old-word fields
+with coefficients $\mathrm{lo}_P$ and $\mathrm{hi}_P$ at $z_P$. -/
+def FamilyCells.ramGather (F : FamilyCells O n e T) (f : ValueDraws n e) (d : O.Data) :
+    MvPolynomial (Fin 6) F128 :=
+  cellGather (f.coeffs 1) f.point (F.ramCell 0 d) (F.ramSource d) +
+    cellGather (f.coeffs 2) f.point (F.ramCell 1 d) (F.ramSource d)
+
+/-- The RAM gathers have degree at most two in each word-bit variable. -/
+theorem FamilyCells.degreeOf_ramGather_le (F : FamilyCells O n e T) (f : ValueDraws n e)
+    (d : O.Data) (j : Fin 6) : (F.ramGather f d).degreeOf j ≤ 2 :=
+  (MvPolynomial.degreeOf_add_le j _ _).trans
+    (max_le (degreeOf_cellGather_le _ _ _ _ j) (degreeOf_cellGather_le _ _ _ _ j))
+
+/-- **A family's gathers sum over the cube to its term of the true gather sum**,
+$\sum_{i < 3} c_i \tilde T_i(z_P)$. -/
+theorem FamilyCells.cubeSum_gathers (F : FamilyCells O n e T) (f : ValueDraws n e) (d : O.Data) :
+    Hosted.cubeSum (F.traceGather f d + F.ramGather f d) = f.trueGather T d := by
+  rw [FamilyCells.traceGather, FamilyCells.ramGather, cubeSum_add, cubeSum_add, F.cubeSum_trace,
+    F.cubeSum_ram, F.cubeSum_ram]
+  simp only [ValueDraws.trueGather, Fin.sum_univ_three, Fin.succ_zero_eq_one, Fin.succ_one_eq_two]
+  ring
+
+/-- **The trace gather at the bit point `p`**: `∑_k (λ_P ω_P(·, k))~(p) S_P(·, k)~(p)`, the sum
+over the source indices (the cycles) that `router.cycles` reduces. -/
+theorem FamilyCells.eval_traceGather (F : FamilyCells O n e T) (f : ValueDraws n e) (d : O.Data)
+    (p : Fin 6 → F128) :
+    MvPolynomial.eval p (F.traceGather f d) =
+      ∑ k, mleAt p (fun b => f.coeffs 0 * cellWeight f.point (F.traceCell d) b k) *
+        mleAt p fun b => F.traceSource d b k :=
+  eval_cellGather _ _ _ _ p
+
+/-- **The RAM gathers at the bit point `p`**: the two old-word gathers with coefficients `lo_P`
+and `hi_P`, each a sum over the source indices (the words and cycles), the virtual read that
+`memory.read` reduces. -/
+theorem FamilyCells.eval_ramGather (F : FamilyCells O n e T) (f : ValueDraws n e) (d : O.Data)
+    (p : Fin 6 → F128) :
+    MvPolynomial.eval p (F.ramGather f d) =
+      ∑ l : Fin 2, ∑ k, mleAt p (fun b =>
+          f.coeffs l.succ * cellWeight f.point (F.ramCell l d) b k) *
+        mleAt p fun b => F.ramSource d b k := by
+  rw [Fin.sum_univ_two, ← eval_cellGather, ← eval_cellGather]
+  exact map_add _ _ _
+
+/-- A declared family's polynomial has degree at most two in each word-bit variable when every
+family's has; an undeclared family's is zero. -/
+theorem IfDeclared.degreeOf_elim_le {F : ℕ → Type} (g : ∀ m, F m → MvPolynomial (Fin 6) F128)
+    (hg : ∀ m v j, (g m v).degreeOf j ≤ 2) :
+    ∀ k v j, (IfDeclared.elim 0 g k v).degreeOf j ≤ 2
+  | none, _, j => (MvPolynomial.degreeOf_zero j).trans_le (Nat.zero_le 2)
+  | some m, v, j => hg m v j
+
+/-- The gathers of a declared family sum to its term, and an undeclared family adds nothing. -/
+theorem IfDeclared.cubeSum_elim {F : ℕ → Type} (gT gR : ∀ m, F m → MvPolynomial (Fin 6) F128)
+    (t : ∀ m, F m → F128) (h : ∀ m v, Hosted.cubeSum (gT m v + gR m v) = t m v) :
+    ∀ k v, Hosted.cubeSum (IfDeclared.elim 0 gT k v + IfDeclared.elim 0 gR k v) =
+      IfDeclared.elim 0 t k v
+  | none, _ => by
+    simp only [IfDeclared.elim, add_zero, Hosted.cubeSum, map_zero, Finset.sum_const_zero]
+  | some m, v => h m v
 
 variable (TL : (m : ℕ) → O.Data → Fin (3 + 0) → Fin (2 ^ (m + 6)) → F128)
   (TS : (m : ℕ) → O.Data → Fin (3 + 1) → Fin (2 ^ (m + 7)) → F128)
 
-/-- **The gather polynomials after the value bind** of the families `load` and `store`, loads
-first, from the cells `CL m` and `CS m` of a family of record dimension `m`. -/
+/-- **The gather polynomials after the value bind** for the occupancy `occ`, from the cells `CL m`
+and `CS m` of a family of record dimension `m`: `G_T` gains the trace gather of each declared
+family and `G_R` its two old-word gathers, each at the family's point and coefficients. -/
 def valueBindPolys {A : GatherAcc O X} (P : GatherPolys A)
     (CL : (m : ℕ) → FamilyCells O (m + 6) 0 (TL m))
-    (CS : (m : ℕ) → FamilyCells O (m + 7) 1 (TS m)) :
-    (load store : Option ℕ) → GatherPolys (valueBindAcc A TL TS load store)
-  | none, none => P
-  | some mL, none => P.step (CL mL)
-  | none, some mS => P.step (CS mS)
-  | some mL, some mS => (P.step (CL mL)).step (CS mS)
+    (CS : (m : ℕ) → FamilyCells O (m + 7) 1 (TS m)) (occ : ZicclsmOccupancy) :
+    GatherPolys (valueBindOutputAcc A TL TS occ) where
+  trace y d := P.trace y.claims d +
+    IfDeclared.elim 0 (fun m f => (CL m).traceGather f d) occ.load y.load +
+    IfDeclared.elim 0 (fun m f => (CS m).traceGather f d) occ.store y.store
+  ram y d := P.ram y.claims d +
+    IfDeclared.elim 0 (fun m f => (CL m).ramGather f d) occ.load y.load +
+    IfDeclared.elim 0 (fun m f => (CS m).ramGather f d) occ.store y.store
+  trace_le y d j := (MvPolynomial.degreeOf_add_le j _ _).trans (max_le
+    ((MvPolynomial.degreeOf_add_le j _ _).trans (max_le (P.trace_le _ d j)
+      (IfDeclared.degreeOf_elim_le _ (fun _ _ => degreeOf_cellGather_le _ _ _ _) _ _ j)))
+    (IfDeclared.degreeOf_elim_le _ (fun _ _ => degreeOf_cellGather_le _ _ _ _) _ _ j))
+  ram_le y d j := (MvPolynomial.degreeOf_add_le j _ _).trans (max_le
+    ((MvPolynomial.degreeOf_add_le j _ _).trans (max_le (P.ram_le _ d j)
+      (IfDeclared.degreeOf_elim_le _ (fun m f => (CL m).degreeOf_ramGather_le f d) _ _ j)))
+    (IfDeclared.degreeOf_elim_le _ (fun m f => (CS m).degreeOf_ramGather_le f d) _ _ j))
+  sums y d := by
+    have regroup : ∀ a b c a' b' c' : MvPolynomial (Fin 6) F128,
+        a + b + c + (a' + b' + c') = a + a' + (b + b') + (c + c') := fun _ _ _ _ _ _ => by ring
+    rw [regroup, cubeSum_add, cubeSum_add, P.sums,
+      IfDeclared.cubeSum_elim _ _ _ (fun m f => (CL m).cubeSum_gathers f d),
+      IfDeclared.cubeSum_elim _ _ _ (fun m f => (CS m).cubeSum_gathers f d)]
+    rfl
 
 variable {A : GatherAcc O X}
 

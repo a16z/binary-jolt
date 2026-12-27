@@ -10,7 +10,7 @@ and the verifier prepares the M read plan only then
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-782`)
 1. reads no coverage contribution and runs no M preparation: it takes $\mathrm{count}_M = 0$ and
    checks the advice coverage equation once, `check_port_advice_coverage`
-   (`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-38`), whose
+   (`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-34`), whose
    residual is $\mathrm{count}_M$ plus the port flag counts plus $\mathrm{Advice}(r_3)$ when
    `router.cycles` sends that cell
    (`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:142-152`);
