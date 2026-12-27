@@ -115,8 +115,8 @@ use crate::device::DeviceTable;
 #[cfg(all(test, not(feature = "cuda")))]
 use crate::device::Refusal;
 use crate::device::{
-    fits, ArenaPlan, Device, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace, GpuError,
-    HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs,
+    fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
+    GpuError, HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs,
 };
 use crate::{CapabilityMiss, CudaError};
 use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
