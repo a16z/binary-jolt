@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.CycleRouters
 /-!
 # The side families of `router.cycles` for `RV64I_Zicclsm`
 
-Three claims about the committed data ride beside the five routers of `router.cycles`
+Two claims about the committed data ride beside the five routers of `router.cycles`
 (`zicclsmCycleBatch`) as side families, adding no error:
 
 * the address mirrors (`zicclsmMirrorSide`): every chunk is one-hot, reduced to the batched
@@ -13,15 +13,16 @@ Three claims about the committed data ride beside the five routers of `router.cy
 * the combined protection (`zicclsmProtectionSide`): `router.slots` leaves the combined protection
   table `native + C(k) Σ_P WA_P` at the bit point `x_{0:6}` at every word `k` and cycle `j`, and
   the rounds bind the cycles, so the side output claim is `combinedProtectionResidual` at
-  `(x_{0:6}, r₃)`, the coefficient of `γ_p` that `memory.read` tests;
-* the port overlap (`zicclsmOverlapSide`): the overlap of the read-address tables with the native
-  protected stores at the bit point at every cycle. `memory.read` sums it over the cycles
-  (`portOverlapValue`), so the claim passes the rounds unchanged (`CycleRouters.keptSide`).
+  `(x_{0:6}, r₃)`, the coefficient of `γ_p` that `memory.read` tests.
+
+No family carries the overlap of the port reads with the native protected stores: Rust checks it
+in no stage before `memory.read`, which tests its weighted sum as the coefficient of `γ_p γ_mem`;
+it vanishes on the cube under the input claims (`portOverlapResidual_eq_zero_of_pre`).
 
 ## Main definitions
 
-* `zicclsmMirrorSide`, `zicclsmProtectionSide`, `zicclsmOverlapSide`: the three families.
-* `zicclsmCycleSides`: the three as one side family.
+* `zicclsmMirrorSide`, `zicclsmProtectionSide`: the two families.
+* `zicclsmCycleSides`: the two as one side family.
 
 ## Main statements
 
@@ -33,9 +34,9 @@ Three claims about the committed data ride beside the five routers of `router.cy
 ## Implementation notes
 
 The families are a device of the proof; the verifier of `router.cycles` sends and checks nothing
-for them. The port tables `H`, the native protected-write residual and the read-address tables
-are parameters: the straddle families supply them, and they may read the input claims of
-`router.cycles`, not its draws.
+for them. The port tables `H` and the native protected-write residual are parameters: the
+straddle families supply them, and they may read the input claims of `router.cycles`, not its
+draws.
 
 ## References
 
@@ -123,32 +124,10 @@ theorem zicclsmProtectionSide_zero_of_split (c : CycleRoutersInput adm.layout.lo
   rw [zero]
   exact mleAt_const _ 0
 
-variable {W : Type}
-  (A : CycleRoutersInput adm.layout.logT → O.Data → W → Fin (2 ^ a) → Fin (2 ^ adm.layout.logT) →
-    F128)
-  (store : O.Data → Fin (2 ^ adm.layout.logT) → F128)
-  (inc : O.Data → Fin 64 → Fin (2 ^ adm.layout.logT) → F128)
-
-/-- **The port overlap side family**: for each virtually read word `w` and cycle `j`, the overlap
-`(Σ_k A_w[k, j] C(k)) Store(j) Inc[bit, j]` at the bit point `x_{0:6}`, passed on unchanged
-(`CycleRouters.keptSide`). No family of `router.slots` produces its side claim: Rust checks the
-overlap in no stage before `memory.read`, and the overlap vanishes on the cube under the input
-claims (`portOverlapResidual_eq_zero_of_pre`).
-`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic::port_output`
-(lines 72-89) -/
-def zicclsmOverlapSide :
-    (zicclsmCycleBatch adm view bitsOf).Side (W × Fin (2 ^ adm.layout.logT)) :=
-  (zicclsmCycleRouters adm view bitsOf).keptSide fun c d i =>
-    mleAt (slice c.x 0 6) fun bit : Fin 64 =>
-      (∑ k, A c d i.1 k i.2 * mask k) * store d i.2 * inc d bit i.2
-
-/-- **The side families of `router.cycles` under mask 2**: the mirrors, the combined protection
-and the port overlap. -/
+/-- **The side families of `router.cycles` under mask 2**: the mirrors and the combined
+protection. -/
 def zicclsmCycleSides :
-    (zicclsmCycleBatch adm view bitsOf).Side
-      ((MirrorMonomial adm.layout ⊕ Fin (2 ^ a)) ⊕ (W × Fin (2 ^ adm.layout.logT))) :=
-  ((zicclsmMirrorSide adm view bitsOf).prod
-    (zicclsmProtectionSide adm view bitsOf H native mask)).prod
-      (zicclsmOverlapSide adm view bitsOf mask A store inc)
+    (zicclsmCycleBatch adm view bitsOf).Side (MirrorMonomial adm.layout ⊕ Fin (2 ^ a)) :=
+  (zicclsmMirrorSide adm view bitsOf).prod (zicclsmProtectionSide adm view bitsOf H native mask)
 
 end BinaryJoltQed.Piop.Stages

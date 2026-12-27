@@ -29,8 +29,8 @@ the value-check weights of $P$ and $V_P$ the trace word that the value check gat
 
 The native batch and its side families are parameters here (`N`, `S`): under mask 2 they are the
 five routers with the record counts in the Variant sources and, with the load family only, the
-increment `Inc` in the Memory sources, and the address mirror, combined protection and port
-overlap families. The trace and record tables of the straddle members are the fields of
+increment `Inc` in the Memory sources, and the address mirror and combined protection
+families. The trace and record tables of the straddle members are the fields of
 `StraddleCycleTables`.
 
 ## Main definitions
