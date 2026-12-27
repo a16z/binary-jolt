@@ -139,6 +139,14 @@ typedef struct {{ uint64_t x[32],pc,count; }} State;
 typedef struct {{ uint64_t address,pre,post,loaded{second}; }} Mem;
 typedef struct {{ uint64_t *ram; uint64_t fast_end,canary_start,canary_end,lowest,ram0,log_base,min_address,max_address{row}; }} FastRam;
 static void le64(uint8_t *p,uint64_t v) {{ for(unsigned i=0;i<8;i++)p[i]=(uint8_t)(v>>(8*i)); }}
+static inline uint64_t jolt_sltu(uint64_t a,uint64_t b) {{
+    uint64_t r=(uint64_t)(a<b);
+#if defined(__clang__) && __clang_major__ == 18
+    /* Avoid Clang 18 SelectionDAG LegalizeTypes ICE on combineCarryDiamond. */
+    __asm__("" : "+r"(r));
+#endif
+    return r;
+}}
 typedef int (*Memory)(void*,uint32_t,uint64_t,uint64_t,Mem*);
 _Static_assert(sizeof(Row)==80,"source row ABI");
 _Static_assert(offsetof(Row,index)==72,"source row ABI");
@@ -1239,7 +1247,7 @@ fn instruction_expr(kind: Kind, pc: u64, raw_imm: u64, imm: &str) -> Option<Stri
         Kind::XORI => Some(format!("a^{imm}")),
         Kind::SLT => Some("(int64_t)a<(int64_t)b".into()),
         Kind::SLTI => Some(format!("(int64_t)a<(int64_t){imm}")),
-        Kind::SLTU => Some("a<b".into()),
+        Kind::SLTU => Some("jolt_sltu(a,b)".into()),
         Kind::SLTIU => Some(format!("a<{imm}")),
         Kind::SLL => Some("a<<(b&63)".into()),
         Kind::SLLI => Some(format!("a<<({imm}&63)")),
