@@ -32,10 +32,20 @@ lists no M instruction. Neither form of that proof carries over:
   (`identitiesRelation` with its zero-`Advice` branch), lies under `Piop/Composition`, which the
   stage layer does not import.
 
-What remains is the configured route: the entries of `Constraints.Run.ConstraintEquations` at
-the RV64IM configuration with no straddle record, from `M.UnreservedChainPre`, passed to the
-configured extractor (`Machine.Run.extract_trace`, `Machine.Run.extract_keeps`), and the
-capacity fit of a run that fetches no `ADVICE` row.
+The configured extractor of the machine does not close the link either. `Machine.Run.extract_trace`
+and `Machine.Run.configured_sail_extract_sound` take `Configuration.ZicclsmLines`, which asks
+for Zicclsm, and RV64IM has none (`M.rv64imConfiguration_not_zicclsmLines`). The replay that
+covers every configuration without expansion rows, Zicclsm or not
+(`Constraints.Run.Epoch1.traceRuns_of_liveTables`), lies under `Piop/Ports`, which the stage
+layer does not import.
+
+`M/Unreserved/Entries.lean` proves the entries of `Constraints.Run.ConstraintEquations` that the
+empty record list settles: the straddle obligations, the RAM access, the outputs and the integer
+records. A proof of the link through an extractor for aligned configurations still needs the
+lane rows and the routing identity (the residual on `rv64imRouteTensors` read as
+`Constraints.Run.routedWitness` with no record), the register reads, and register zero, which
+needs that every valid configured row lowers a source instruction (a fact of the instance) and
+an aligned form of `Constraints.Run.regVal_zero_of_lowered`, which takes the Zicclsm lines.
 
 ## What the statement leaves out
 
