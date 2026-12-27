@@ -16,7 +16,7 @@ use binary_jolt_verifier::bitz::leaves::BigintNativeEndpoint;
 use binary_jolt_verifier::grinding::VectorChallenges;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::F128;
-use jolt_transcript::Transcript;
+use jolt_transcript::{ClearDomain, Transcript};
 
 use super::BigintScheduleError;
 use crate::device::DeviceTable;
@@ -519,7 +519,8 @@ impl RegistrationGate {
             .ok_or(BigintScheduleError::Shape("bigint proof offset overflow"))?;
         self.consume_and_check(&token, transcript, "register_bigint")?;
 
-        let registered = RegisteredBigint::register(placement, endpoints, (transcript, vectors))?;
+        let registered =
+            RegisteredBigint::register(&ClearDomain, placement, endpoints, (transcript, vectors))?;
         let proof = token.proof;
         let generation = token.generation;
         token.vector_cursor = cursor;
