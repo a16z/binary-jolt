@@ -2274,6 +2274,7 @@ import BinaryJoltQed.Piop.Stages.Batch
 import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.BatchSide
 import BinaryJoltQed.Piop.Stages.Beside
+import BinaryJoltQed.Piop.Stages.Cert.Output
 import BinaryJoltQed.Piop.Stages.ColFold
 import BinaryJoltQed.Piop.Stages.ColFoldCert
 import BinaryJoltQed.Piop.Stages.Configured.Bytecode
