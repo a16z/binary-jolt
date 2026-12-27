@@ -1,8 +1,8 @@
 use std::{
     env::consts::{ARCH, OS},
     fmt::Write as _,
-    fs::{self, OpenOptions, Permissions},
-    io::ErrorKind,
+    fs::{self, File, Metadata, OpenOptions, Permissions},
+    io::{Error as IoError, ErrorKind, Read as _, Write as _},
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{self, Component, Path, PathBuf},
     process,
@@ -118,6 +118,7 @@ pub(super) fn current_euid() -> u32 {
 pub(crate) struct SegmentKey {
     base: BaseKey,
     capture: Hash,
+    object_sha256: Option<[u8; 32]>,
 }
 
 pub(crate) fn has_segments() -> bool {
@@ -181,10 +182,16 @@ pub(crate) fn segment_key(
     SegmentKey {
         base: BaseKey::for_binary_program(program, mode, plan),
         capture: capture.finalize(),
+        object_sha256: None,
     }
 }
 
 impl SegmentKey {
+    pub(super) const fn with_object_sha256(mut self, digest: [u8; 32]) -> Self {
+        self.object_sha256 = Some(digest);
+        self
+    }
+
     pub(crate) fn lookup(self) -> Option<Arc<TranspiledProgram>> {
         SEGMENTS.lookup(&self)
     }
@@ -440,6 +447,15 @@ fn is_single_normal_filename(name: &str) -> bool {
     matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
 }
 
+pub(super) fn sha256_bytes(bytes: &[u8]) -> ([u8; 32], String) {
+    let digest: [u8; 32] = Sha256::digest(bytes).into();
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    (digest, hex)
+}
+
 pub(super) fn sha256_file_hex(path: &Path) -> Result<(String, u64), TranspileError> {
     let bytes = fs::read(path).map_err(|error| {
         TranspileError::Load(format!(
@@ -453,11 +469,7 @@ pub(super) fn sha256_file_hex(path: &Path) -> Result<(String, u64), TranspileErr
             path.display()
         ))
     })?;
-    let digest = Sha256::digest(&bytes);
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(hex, "{byte:02x}");
-    }
+    let (_, hex) = sha256_bytes(&bytes);
     Ok((hex, len))
 }
 
@@ -482,7 +494,6 @@ pub(super) fn write_manifest_atomic(
             .open(&candidate)
         {
             Ok(mut file) => {
-                use std::io::Write as _;
                 file.write_all(encoded.as_bytes())?;
                 file.sync_all()?;
                 break candidate;
@@ -496,75 +507,97 @@ pub(super) fn write_manifest_atomic(
     Ok(destination)
 }
 
+fn check_trusted_meta(
+    path: &Path,
+    label: &str,
+    meta: &Metadata,
+    expect_dir: bool,
+    euid: u32,
+) -> Result<(), TranspileError> {
+    let (kind_ok, expected) = if expect_dir {
+        (meta.is_dir(), "a real directory")
+    } else {
+        (meta.is_file(), "a regular file")
+    };
+    if !kind_ok {
+        return Err(TranspileError::Load(format!(
+            "prebuilt native scout {label} '{}' is not {expected}",
+            path.display()
+        )));
+    }
+    if meta.uid() != euid {
+        return Err(TranspileError::Load(format!(
+            "prebuilt native scout {label} '{}' is owned by uid {}, expected {euid}",
+            path.display(),
+            meta.uid()
+        )));
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err(TranspileError::Load(format!(
+            "prebuilt native scout {label} '{}' is writable by group or others (mode {:04o})",
+            path.display(),
+            meta.mode() & 0o7777
+        )));
+    }
+    Ok(())
+}
+
+fn read_trusted_file(path: &Path, label: &str, euid: u32) -> Result<Vec<u8>, TranspileError> {
+    let io_err = |verb: &str, error: IoError| {
+        TranspileError::Load(format!(
+            "prebuilt native scout {label} '{}' {verb}: {error}",
+            path.display()
+        ))
+    };
+    let lstat = fs::symlink_metadata(path).map_err(|e| io_err("missing or unreadable", e))?;
+    check_trusted_meta(path, label, &lstat, false, euid)?;
+    let mut file = File::open(path).map_err(|e| io_err("open failed", e))?;
+    let fstat = file.metadata().map_err(|e| io_err("metadata failed", e))?;
+    check_trusted_meta(path, label, &fstat, false, euid)?;
+    if fstat.dev() != lstat.dev() || fstat.ino() != lstat.ino() {
+        return Err(TranspileError::Load(format!(
+            "prebuilt native scout {label} '{}' changed while opening",
+            path.display()
+        )));
+    }
+    let mut bytes = Vec::new();
+    let _ = file
+        .read_to_end(&mut bytes)
+        .map_err(|e| io_err("read failed", e))?;
+    Ok(bytes)
+}
+
 pub(super) fn verify_prebuilt_dir(
     dir: &Path,
     expected: SegmentKey,
-) -> Result<(PathBuf, PrebuiltScoutManifest), TranspileError> {
+) -> Result<(Vec<u8>, [u8; 32], PrebuiltScoutManifest), TranspileError> {
     let abs_dir = path::absolute(dir).map_err(|error| {
         TranspileError::Load(format!(
             "failed to resolve prebuilt native scout directory '{}': {error}",
             dir.display()
         ))
     })?;
-    let dir_meta = fs::metadata(&abs_dir).map_err(|error| {
+    let euid = current_euid();
+    let dir_meta = fs::symlink_metadata(&abs_dir).map_err(|error| {
         TranspileError::Load(format!(
             "prebuilt native scout directory '{}' missing or unreadable: {error}",
             abs_dir.display()
         ))
     })?;
-    if !dir_meta.is_dir() {
-        return Err(TranspileError::Load(format!(
-            "prebuilt native scout path '{}' is not a directory",
-            abs_dir.display()
-        )));
-    }
-    if dir_meta.mode() & 0o002 != 0 {
-        return Err(TranspileError::Load(format!(
-            "prebuilt native scout directory '{}' is world-writable",
-            abs_dir.display()
-        )));
-    }
+    check_trusted_meta(&abs_dir, "directory", &dir_meta, true, euid)?;
     let manifest_path = abs_dir.join(PREBUILT_MANIFEST_FILE);
-    let manifest_meta = fs::symlink_metadata(&manifest_path).map_err(|error| {
+    let manifest_bytes = read_trusted_file(&manifest_path, "manifest", euid)?;
+    let text = String::from_utf8(manifest_bytes).map_err(|error| {
         TranspileError::Load(format!(
-            "prebuilt native scout manifest '{}' missing or unreadable: {error}",
-            manifest_path.display()
-        ))
-    })?;
-    if !manifest_meta.is_file() {
-        return Err(TranspileError::Load(format!(
-            "prebuilt native scout manifest '{}' is not a regular file",
-            manifest_path.display()
-        )));
-    }
-    let text = fs::read_to_string(&manifest_path).map_err(|error| {
-        TranspileError::Load(format!(
-            "failed to read prebuilt native scout manifest '{}': {error}",
+            "prebuilt native scout manifest '{}' is not valid UTF-8: {error}",
             manifest_path.display()
         ))
     })?;
     let manifest = PrebuiltScoutManifest::parse(&text)?;
     manifest.verify_against(expected)?;
     let object_path = abs_dir.join(&manifest.object);
-    let object_meta = fs::symlink_metadata(&object_path).map_err(|error| {
-        TranspileError::Load(format!(
-            "prebuilt native scout object '{}' missing or unreadable: {error}",
-            object_path.display()
-        ))
-    })?;
-    if !object_meta.is_file() {
-        return Err(TranspileError::Load(format!(
-            "prebuilt native scout object '{}' is not a regular file",
-            object_path.display()
-        )));
-    }
-    if object_meta.mode() & 0o002 != 0 {
-        return Err(TranspileError::Load(format!(
-            "prebuilt native scout object '{}' is world-writable",
-            object_path.display()
-        )));
-    }
-    let (actual_sha256, _) = sha256_file_hex(&object_path)?;
+    let object_bytes = read_trusted_file(&object_path, "object", euid)?;
+    let (digest, actual_sha256) = sha256_bytes(&object_bytes);
     if actual_sha256 != manifest.object_sha256 {
         return Err(TranspileError::Load(format!(
             "prebuilt native scout object SHA-256 mismatch for '{}': manifest has {}, file has {actual_sha256}",
@@ -572,5 +605,5 @@ pub(super) fn verify_prebuilt_dir(
             manifest.object_sha256
         )));
     }
-    Ok((object_path, manifest))
+    Ok((object_bytes, digest, manifest))
 }

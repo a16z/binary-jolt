@@ -413,3 +413,96 @@ fn native_segment_invmod_and_prebuilt_dir_match_interpreter() {
     let expected: Vec<u64> = interp_scout.final_ram(words_len).collect();
     assert_eq!(zeroed, expected);
 }
+
+// keep: (e) prebuilt scout rejects writable or symlink paths, preserves dir mode, and binds cache to verified bytes
+#[test]
+fn prebuilt_dir_enforces_trust_and_verified_object_bytes() {
+    use sha2::{Digest, Sha256};
+    use std::{
+        fmt::Write as _,
+        fs::{DirBuilder, Permissions},
+        os::unix::fs::{symlink, DirBuilderExt, MetadataExt, PermissionsExt},
+        path::Path,
+    };
+
+    let mut inputs = Fixture::new().inputs;
+    inputs.memory_config.heap_size = 1 << 16;
+    let words = [immediate(0x13, 0, 5, 0, 7), JOLT_SUCCESS_WORD];
+    let configuration = Configuration::RV64I;
+    let mode = DecodeMode::Strict;
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let registered =
+        preprocess_with_configuration(&elf, inputs.memory_config, mode, configuration).unwrap();
+    let program =
+        BinaryJoltProgram::from_elf_bytes_with_profile(elf, configuration.source_profile());
+    let domains = RecordDomains::new(Vec::new(), [0; RecordType::STRADDLE_CLASSES], 1).unwrap();
+    let opts = NativeSegmentOptions::default();
+
+    let root = create_temp_dir(&env::temp_dir(), "prebuilt-trust").unwrap();
+    let scout_dir = root.0.join("scout");
+    DirBuilder::new().mode(0o700).create(&scout_dir).unwrap();
+    let artifact = NativeSegmentProgram::build_prebuilt_dir(
+        &scout_dir,
+        &program,
+        mode,
+        &registered.bytecode,
+        None,
+        &domains,
+        opts,
+    )
+    .unwrap();
+    let dir_mode = fs::symlink_metadata(&scout_dir).unwrap().mode() & 0o777;
+    assert_eq!(dir_mode, 0o700);
+
+    let load = |dir: &Path| {
+        NativeSegmentProgram::load_prebuilt_dir(
+            dir,
+            &program,
+            mode,
+            &registered.bytecode,
+            None,
+            &domains,
+            opts,
+        )
+    };
+
+    for (target, bad_mode, restore_mode) in [
+        (&scout_dir, 0o775, 0o700),
+        (&artifact.manifest_path, 0o664, 0o644),
+        (&artifact.object_path, 0o775, 0o755),
+    ] {
+        fs::set_permissions(target, Permissions::from_mode(bad_mode)).unwrap();
+        let err = load(&scout_dir).err().unwrap();
+        fs::set_permissions(target, Permissions::from_mode(restore_mode)).unwrap();
+        let msg = err.to_string();
+        assert!(msg.contains("writable by group or others"), "{msg}");
+    }
+
+    let link_dir = root.0.join("scout-link");
+    symlink(&scout_dir, &link_dir).unwrap();
+    let err = load(&link_dir).err().unwrap();
+    assert!(err.to_string().contains("not a real directory"), "{err}");
+
+    assert!(load(&scout_dir).is_ok());
+
+    let bad_dir = root.0.join("bad-object");
+    DirBuilder::new().mode(0o700).create(&bad_dir).unwrap();
+    let bad_bytes = b"not an elf shared object";
+    let bad_obj = bad_dir.join(&artifact.manifest.object);
+    fs::write(&bad_obj, bad_bytes).unwrap();
+    fs::set_permissions(&bad_obj, Permissions::from_mode(0o644)).unwrap();
+    let mut bad_sha256 = String::with_capacity(64);
+    for byte in Sha256::digest(bad_bytes) {
+        let _ = write!(bad_sha256, "{byte:02x}");
+    }
+    let bad_manifest_text = fs::read_to_string(&artifact.manifest_path)
+        .unwrap()
+        .replace(&artifact.manifest.object_sha256, &bad_sha256);
+    let bad_manifest = bad_dir.join("manifest");
+    fs::write(&bad_manifest, bad_manifest_text).unwrap();
+    fs::set_permissions(&bad_manifest, Permissions::from_mode(0o644)).unwrap();
+
+    let err = load(&bad_dir).err().unwrap();
+    let msg = err.to_string();
+    assert!(msg.contains("native library load failed"), "{msg}");
+}

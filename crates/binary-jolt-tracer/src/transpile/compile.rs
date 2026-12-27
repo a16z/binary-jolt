@@ -289,12 +289,6 @@ fn loader_error() -> String {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum PrebuiltBinary<'a> {
-    Bytes(&'a [u8]),
-    Path(&'a Path),
-}
-
-#[derive(Clone, Copy)]
 pub(super) enum CaptureAbi<'a> {
     Node(&'a Bytecode),
     Base(NativeBasePlan<'a>),

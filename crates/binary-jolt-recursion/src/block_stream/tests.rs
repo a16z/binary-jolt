@@ -1501,7 +1501,8 @@ fn warm_runner_refuses_vram_audit_env() {
 fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResult<()> {
     use binary_jolt_prover::continuation::RecordBudget;
     use binary_jolt_tracer::transpile::{NativeSegmentOptions, NativeSegmentProgram};
-    use std::fs;
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
 
     let row = rows::continuation_advice_benchmark(RV64IM_ZICCLSM_XKECCAK)?;
     let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode())?;
@@ -1561,15 +1562,16 @@ fn prebuilt_native_scout_matches_interpreter_and_fails_closed() -> PipelineResul
     );
 
     let tampered_dir = tempfile::tempdir()?;
-    let _ = fs::copy(
-        &artifact.manifest_path,
-        tampered_dir.path().join("manifest"),
-    )?;
+    let tampered_manifest = tampered_dir.path().join("manifest");
+    let _ = fs::copy(&artifact.manifest_path, &tampered_manifest)?;
+    fs::set_permissions(&tampered_manifest, Permissions::from_mode(0o644))?;
     let mut bytes = fs::read(&artifact.object_path)?;
     if let Some(first) = bytes.first_mut() {
         *first ^= 0x01;
     }
-    fs::write(tampered_dir.path().join(&artifact.manifest.object), &bytes)?;
+    let tampered_object = tampered_dir.path().join(&artifact.manifest.object);
+    fs::write(&tampered_object, &bytes)?;
+    fs::set_permissions(&tampered_object, Permissions::from_mode(0o755))?;
 
     let mut tampered_request = base_request.clone();
     tampered_request.native_scout = Some(tampered_dir.path());

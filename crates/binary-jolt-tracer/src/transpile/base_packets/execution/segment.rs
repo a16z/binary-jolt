@@ -1,7 +1,7 @@
 use std::{
     ffi::{c_int, c_void},
-    fs::{self, Permissions},
-    os::unix::fs::PermissionsExt,
+    fs::DirBuilder,
+    os::unix::fs::DirBuilderExt,
     path::{self, Path, PathBuf},
     ptr::null,
     sync::Arc,
@@ -31,7 +31,7 @@ use crate::{
         compile::compile_flags,
         loaded::checked_device,
         CaptureAbi, CaptureBuild, CompileTimings, Context, NativeBasePlan, NativeOutput,
-        NativeStop, Optimization, PrebuiltBinary, TranspileError, TranspiledProgram,
+        NativeStop, Optimization, TranspileError, TranspiledProgram,
     },
     BinaryJoltProgram,
 };
@@ -158,8 +158,10 @@ impl NativeSegmentProgram {
             options,
         );
         let directory = path::absolute(dir)?;
-        fs::create_dir_all(&directory)?;
-        fs::set_permissions(&directory, Permissions::from_mode(0o755))?;
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o755)
+            .create(&directory)?;
         let object_path = directory.join(PREBUILT_OBJECT_FILE);
         let hot_regions = options.hot_regions();
         let native = TranspiledProgram::prepare_execution(
@@ -214,15 +216,16 @@ impl NativeSegmentProgram {
             domains,
             options,
         );
-        let (object_path, _) = verify_prebuilt_dir(dir, key)?;
-        let (native, timings) = key.get_or_load(|| {
+        let (object_bytes, object_sha256, _) = verify_prebuilt_dir(dir, key)?;
+        let cache_key = key.with_object_sha256(object_sha256);
+        let (native, timings) = cache_key.get_or_load(|| {
             let hot_regions = options.hot_regions();
             TranspiledProgram::prepare_execution(
                 program,
                 mode,
                 plan,
                 protected_words.clone(),
-                Some(PrebuiltBinary::Path(&object_path)),
+                Some(object_bytes.as_slice()),
                 Some(CaptureBuild {
                     abi: CaptureAbi::Segment(plan, domains),
                     optimization,
