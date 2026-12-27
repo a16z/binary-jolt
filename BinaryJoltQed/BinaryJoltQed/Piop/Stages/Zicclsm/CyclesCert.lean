@@ -29,6 +29,8 @@ rounds whose degree is the native five, and the bind draws $\beta_P$.
 * `straddleCycleGroup_memberFacts`: the member facts of the gather and straddle members.
 * `routerCyclesZicclsmStage_cert`: the stage is certified.
 * `routerCyclesZicclsmStage_errBound`: its error is $(5t + M + 3)/|F|$.
+* `eval_straddleCycles`: the verifier's checks of the hosted batch, with the terminal check
+  written out per member.
 
 ## References
 
@@ -201,33 +203,56 @@ private theorem link_value (y : StraddleLinkSent NIn occ) (d : O.Data) (r : Fin 
   rw [eval_onePartProd]
   simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one, mleAt_keyTable]
 
-/-- **The member facts of the gather and straddle members**: the input claims are their cube
-sums, each member has degree at most two, the terms at the true cells are the members' values at
-$r_3$, and the output claims are that the sent cells are true. -/
-theorem straddleCycleGroup_memberFacts : (straddleCycleGroup (NIn := NIn) D).MemberFacts :=
-  Batch.MemberFacts.ofHonest _ rfl
-    (fun y d => ⟨fun h m => by
-        cases m with
-        | none => exact Eq.trans h.1 (D.gather.cubeSum_summand y d).symm
-        | some s => exact Eq.trans (h.2 s) (link_cubeSum D y d s).symm,
-      fun h => ⟨Eq.trans (h none) (D.gather.cubeSum_summand y d),
-        fun s => Eq.trans (h (some s)) (link_cubeSum D y d s)⟩⟩)
-    (fun _ _ _ _ _ _ => Iff.rfl)
-    (fun y d m k => by
-      cases m with
-      | none => exact D.gather.degreeOf_summand_le y d k
-      | some s => exact degreeOf_onePartProd_le _ k)
-    (fun y d r m => by
-      cases m with
-      | none => exact D.gather.eval_summand y d r
-      | some s => exact link_value D y d r s)
+variable (word : NIn → N.SentOut → OccupiedSlot occ → F128)
 
-variable {N} in
-/-- **The hosted stage is certified** when the native routers satisfy their member facts: the
-group defers no member, and the record claims pass through. -/
-theorem straddleCyclesStage_cert (hN : N.MemberFacts) : (straddleCyclesStage N S D).Cert :=
-  (hostExtend_stageWithSide_cert hN (straddleCycleGroup_memberFacts D) (.inr rfl) S).besideKept
-    (Batch.stageWithSide_keeps _ _ fun _ _ _ _ _ => rfl) _
+variable {N D word} in
+/-- **The member facts of the gather and straddle members**: the input claims are their cube
+sums, each member has degree at most two, and the output claims are that the sent cells are
+true. When the native values give the true gathered words (`StraddleCycleTables.ReadsNative`),
+the terms at the true cells, or at true output claims of both blocks, are the members' values at
+$r_3$. -/
+theorem straddleCycleGroup_memberFacts (hR : D.ReadsNative N word) :
+    (straddleCycleGroup N D word).MemberFacts := by
+  refine ⟨fun x d m k => ?_, fun x d h m => ?_, fun x d h => ?_, fun x d r m pre _ _ => ?_,
+    fun _ _ _ _ _ => rfl, fun x d r β₀ s₀ residual₀ _ sent _ post₀ post m _ => ?_,
+    fun _ _ _ _ _ _ _ m h => nomatch (h : (none : Option (Option (OccupiedSlot occ))) = some m)⟩
+  · cases m with
+    | none => exact D.gather.degreeOf_summand_le (straddleLinkInput x) d k
+    | some s => exact degreeOf_onePartProd_le _ k
+  · cases m with
+    | none => exact h.1.trans (D.gather.cubeSum_summand (straddleLinkInput x) d).symm
+    | some s => exact (h.2 s).trans (link_cubeSum D (straddleLinkInput x) d s).symm
+  · exact ⟨(h none).trans (D.gather.cubeSum_summand (straddleLinkInput x) d),
+      fun s => (h (some s)).trans (link_cubeSum D (straddleLinkInput x) d s)⟩
+  · cases m with
+    | none =>
+      change D.gather.term (straddleLinkInput x) (word x.1 (N.honestSent x.1
+          (N.points x.1 ((MemberWindow.last _ (le_max_left _ t)).point r)) d))
+        (D.gather.honestWeights (straddleLinkInput x)
+          ((MemberWindow.last _ (le_max_right N.rounds _)).point r) d) () = _
+      rw [hR.honest x.1 d r pre]
+      exact D.gather.eval_summand (straddleLinkInput x) d _
+    | some s => exact link_value D (straddleLinkInput x) d _ s
+  · have hc : sent = D.honestCells (straddleLinkInput x)
+        ((MemberWindow.last _ (le_max_right N.rounds _)).point r) d := post
+    subst hc
+    cases m with
+    | none =>
+      change D.gather.term (straddleLinkInput x) (word x.1 s₀)
+        (D.gather.honestWeights (straddleLinkInput x)
+          ((MemberWindow.last _ (le_max_right N.rounds _)).point r) d) () = _
+      rw [hR.post x.1 d r β₀ s₀ residual₀ post₀]
+      exact D.gather.eval_summand (straddleLinkInput x) d _
+    | some s => exact link_value D (straddleLinkInput x) d _ s
+
+variable {N word} in
+/-- **The hosted stage is certified** when the native routers satisfy their member facts and the
+native values give the true gathered words: the group defers no member, and the record claims
+pass through. -/
+theorem straddleCyclesStage_cert (hN : N.MemberFacts) (hR : D.ReadsNative N word) :
+    (straddleCyclesStage N S D word).Cert :=
+  (hostExtendOn_stageWithSide_cert hN (straddleCycleGroup_memberFacts hR) (.inr rfl)
+    S).besideKept (Batch.stageWithSide_keeps _ _ fun _ _ _ _ _ => rfl) _
 
 /-! ## The bind -/
 
@@ -250,13 +275,13 @@ private theorem prob_bind_le {a b c e : F128} (h : ¬ (a = c ∧ b = e)) :
     exact one
 
 /-- **The bind is certified**, at error $1/|F|$. -/
-theorem straddleBindDrawStage_cert : (straddleBindDrawStage N S D).Cert := by
+theorem straddleBindDrawStage_cert : (straddleBindDrawStage N S D word).Cert := by
   refine drawStage_cert (fun o d β pre => ?_) fun o d npre => ?_
   · obtain ⟨⟨⟨native, cells⟩, side⟩, records⟩ := pre
     refine ⟨⟨⟨native, side⟩, records⟩, ?_, fun s => ?_⟩
     · change o.2.cells = _ at cells
       rw [cells]
-      exact ⟨rfl, rfl, fun _ => rfl⟩
+      exact ⟨rfl, rfl⟩
     · change o.2.cells = _ at cells
       rw [cells, mleAt_add, mleAt_const_mul]
       rfl
@@ -264,9 +289,7 @@ theorem straddleBindDrawStage_cert : (straddleBindDrawStage N S D).Cert := by
     swap
     · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h => base h.1).trans_le bot_le
     by_cases words : o.2.cells.code = mleAt o.2.r₃ (cycleTable t (D.code d)) ∧
-        o.2.cells.address = mleAt o.2.r₃ (cycleTable t (D.address o.2.state.native d)) ∧
-        ∀ s, o.2.cells.gatherWord s =
-          mleAt o.2.r₃ (cycleTable t (D.gatherWord s o.2.state.native d))
+        o.2.cells.address = mleAt o.2.r₃ (cycleTable t (D.address o.2.state.native d))
     swap
     · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h => words h.2.1).trans_le bot_le
     obtain ⟨s, hs⟩ : ∃ s, ¬ (o.2.cells.linkWeight s =
@@ -275,9 +298,8 @@ theorem straddleBindDrawStage_cert : (straddleBindDrawStage N S D).Cert := by
           mleAt o.2.r₃ (cycleTable t (D.gatherWeight s o.2.state.native d))) := by
       by_contra all
       simp only [not_exists, not_not] at all
-      exact npre ⟨⟨⟨base.1.1, StraddleCells.ext words.1 words.2.1
-        (funext fun s => (all s).1) (funext fun s => (all s).2) (funext words.2.2)⟩,
-        base.1.2⟩, base.2⟩
+      exact npre ⟨⟨⟨base.1.1, StraddleCells.ext words.1 words.2
+        (funext fun s => (all s).1) (funext fun s => (all s).2)⟩, base.1.2⟩, base.2⟩
     calc Pr{let b ← $ᵗ StraddleBindDraws occ}[D.BoundHolds N S ⟨o, b⟩ d]
         ≤ Pr{let b ← $ᵗ StraddleBindDraws occ}[o.2.cells.linkWeight s +
             b s * o.2.cells.gatherWeight s =
@@ -298,8 +320,9 @@ theorem straddleBindDrawStage_cert : (straddleBindDrawStage N S D).Cert := by
 /-- The link claims give the input claims of the hosted batch: the side polynomials, renamed to
 the native rounds, are zero exactly when the native ones are. -/
 private theorem linkSent_iff (z : StraddleLinkSent NIn occ) (d : O.Data) :
-    (linkSendStage N S D).Post z d ↔ (straddleCyclesStage N S D).Pre (z.native, z) d := by
-  have side : (∀ i, (hostExtendSide (G := straddleCycleGroup D) S).poly (z.native, z) d i = 0) ↔
+    (linkSendStage N S D).Post z d ↔ (straddleCyclesStage N S D word).Pre (z.native, z) d := by
+  have side : (∀ i, (hostExtendOnSide (G := straddleCycleGroup N D word) S).poly
+      (z.native, z) d i = 0) ↔
       ∀ i, S.poly z.native d i = 0 :=
     forall_congr' fun _ =>
       map_eq_zero_iff _ (MvPolynomial.rename_injective _ (MemberWindow.last _ _).injective)
@@ -307,31 +330,33 @@ private theorem linkSent_iff (z : StraddleLinkSent NIn occ) (d : O.Data) :
       ⟨⟨⟨pre, gather, sums⟩, side.mpr sides⟩, records⟩,
     fun ⟨⟨⟨pre, gather, sums⟩, sides⟩, records⟩ => ⟨⟨⟨pre, side.mp sides⟩, gather⟩, sums, records⟩⟩
 
-variable {N} in
+variable {N word} in
 /-- **`router.cycles` for `RV64I_Zicclsm` with a declared straddle family is certified** when the
-native routers satisfy their member facts. Each block's output claims are the next block's input
-claims under the names that it reads. -/
-theorem routerCyclesZicclsmStage_cert (hN : N.MemberFacts) :
-    (routerCyclesZicclsmStage N S D).Cert :=
+native routers satisfy their member facts and their sent values give the true gathered words
+(`StraddleCycleTables.ReadsNative`). Each block's output claims are the next block's input claims
+under the names that it reads. -/
+theorem routerCyclesZicclsmStage_cert (hN : N.MemberFacts) (hR : D.ReadsNative N word) :
+    (routerCyclesZicclsmStage N S D word).Cert :=
   (linkDrawStage_cert N S D).seq
     ((linkSendStage_cert N S D).seq
-      ((straddleCyclesStage_cert S D hN).seq (straddleBindDrawStage_cert N S D)
+      ((straddleCyclesStage_cert S D hN hR).seq (straddleBindDrawStage_cert N S D word)
         fun _ _ => Iff.rfl)
-      (linkSent_iff N S D))
+      (linkSent_iff N S D word))
     fun _ _ => Iff.rfl
 
-variable {N} in
+variable {N word} in
 /-- **The error of `router.cycles` with a declared straddle family** is $(5t + M + 3)/|F|$ when
 the native batch has $t$ rounds of degree five: $(M + 1)/|F|$ at the link draw, $1/|F|$ at the
 batch coefficients, $5/|F|$ at each of the $t$ rounds, whose degree is the native five since the
 hosted members have degree two, and $1/|F|$ at the bind. -/
 theorem routerCyclesZicclsmStage_errBound (rounds : N.rounds = t)
     (degree : ∀ j, N.degree j = 5) :
-    (routerCyclesZicclsmStage N S D).errBound =
+    (routerCyclesZicclsmStage N S D word).errBound =
       ((5 * t + occ.M + 3 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
   change ((occ.M + 1 : ℕ) : ℝ≥0∞) / Fintype.card F128 +
-    (0 + ((hostExtend N (straddleCycleGroup D)).errBound + (Fintype.card F128 : ℝ≥0∞)⁻¹)) = _
-  rw [hostExtend_errBound_five N (straddleCycleGroup (NIn := NIn) D) rounds degree rfl
+    (0 + ((hostExtendOn N (straddleCycleGroup N D word)).errBound +
+      (Fintype.card F128 : ℝ≥0∞)⁻¹)) = _
+  rw [hostExtendOn_errBound_five N (straddleCycleGroup N D word) rounds degree rfl
     fun _ => show 2 ≤ 5 by decide]
   push_cast [div_eq_mul_inv]
   ring
@@ -346,5 +371,56 @@ theorem zicclsmCyclesPlain_errBound (rounds : N.rounds = t) (degree : ∀ j, N.d
     Fintype.card_fin, rounds, nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
   push_cast [div_eq_mul_inv]
   ring
+
+/-! ## The verifier's checks -/
+
+variable {N word} in
+/-- **The verifier's checks of the hosted batch of `router.cycles`**, in transcript order, when no
+native router defers. On the coefficients `β`, the rounds and the sent values `(s₀, c)` (the
+native routers' cells `s₀` and the straddle cells `c`), let `r` be the batch point and `v'` the
+final value of the decoded rounds from the combined claim. The verifier makes the round checks,
+then the terminal check
+$$v' = \sum_m \beta_m \iota_m(r)\, t_m(r, s_0)
+  + \beta_G \iota_G(r) \sum_P w_P\, V_P(s_0)
+  + \sum_P \beta_P \iota_P(r)\, W_P (\alpha_{K,P} C + \alpha_{A,P} A),$$
+over the native routers $m$, the gather member $G$ and the straddle member of each declared
+family $P$, with $\iota$ the idle factors of the tail-aligned windows. Here $(C, A)$ are the sent
+code and address, and $w_P$ and $W_P$ are the sent trace weight and record weight of $P$. The
+gathered word $V_P(s_0)$ is `word` of the native cells, not a sent value. The batch outputs the
+output claims at the points of `r`, with no residual.
+`crates/binary-jolt-verifier/src/stages/engine.rs:754-795`,
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:165-174` and
+`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:155-171` -/
+theorem eval_straddleCycles (hD : N.deferred = none) (x : NIn × StraddleLinkSent NIn occ)
+    (d : O.Data) (β : (hostExtendOn N (straddleCycleGroup N D word)).Member → F128)
+    (rounds : OracleTranscript (hostExtendOn N (straddleCycleGroup N D word)).roundsSpec)
+    (sent : N.SentOut × StraddleCells occ) :
+    ((straddleCyclesStage N S D word).script x).eval d
+        ((hostExtendOn N (straddleCycleGroup N D word)).transcript β rounds sent) =
+      let B := hostExtendOn N (straddleCycleGroup N D word)
+      let claim := B.combinedClaim x β
+      let tr := B.decode claim rounds
+      let r := B.point tr
+      let c := sent.2
+      let native := ∑ m, β (.inl m) * (B.window (.inl m)).idleScale r *
+        N.term x.1 (N.points x.1 ((MemberWindow.last _ (le_max_left _ t)).point r)) sent.1 m
+      let gather := ∑ P, c.gatherWeight P * word x.1 sent.1 P
+      let link := ∑ P, β (.inr (some P)) * (B.window (.inr (some P))).idleScale r *
+        (c.linkWeight P * (x.2.coeffs P).combine c.code c.address)
+      (B.roundChecks claim tr ++ [⟨"terminal", decide (B.finalValue claim tr =
+          native + (β (.inr none) * (B.window (.inr none)).idleScale r * gather + link))⟩],
+        B.makeOutput x (B.points x r) β sent none, d) := by
+  have hB : (hostExtendOn N (straddleCycleGroup N D word)).deferred = none := by
+    change N.deferred.elim _ _ = none
+    rw [hD]
+    rfl
+  have split (f : (hostExtendOn N (straddleCycleGroup N D word)).Member → F128) :
+      ∑ m, f m = ∑ m, f (.inl m) + (f (.inr none) + ∑ P, f (.inr (some P))) :=
+    (Fintype.sum_sum_type f).trans
+      (congrArg (_ + ·) (Fintype.sum_option (α := OccupiedSlot occ) fun o => f (.inr o)))
+  refine ((hostExtendOn N (straddleCycleGroup N D word)).eval_stage x d β rounds sent).trans ?_
+  simp only [hB, split, reduceCtorEq, ite_false, ne_eq, not_true_eq_false, false_or,
+    Option.map_none]
+  rfl
 
 end BinaryJoltQed.Piop.Stages
