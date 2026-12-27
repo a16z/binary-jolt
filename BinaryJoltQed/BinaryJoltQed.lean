@@ -2280,6 +2280,10 @@ import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Layout
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
+import BinaryJoltQed.Piop.Stages.M.Front.Cert
+import BinaryJoltQed.Piop.Stages.M.Front.Context
+import BinaryJoltQed.Piop.Stages.M.Front.Exponent
+import BinaryJoltQed.Piop.Stages.M.Front.Prefix
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
 import BinaryJoltQed.Piop.Stages.Memory.Block
