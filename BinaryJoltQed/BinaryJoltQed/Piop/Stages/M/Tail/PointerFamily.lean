@@ -180,7 +180,6 @@ theorem pointerFamily_determine (agree : PointerCellsAgree bview view)
 
 variable (bview certificate view shape)
 variable {logBits : ℕ} (levels : Integer.ExponentSchedule logBits) (otherCount)
-  (weights : Fin bview.sourceCount → Fin (2 ^ bview.logRecords) → Fin (2 ^ wordBits) → F128)
   (bitsOf : O.Data → BitTable bview.admitted) (oracle : TraceOracle view)
   (aux : AuxClaimOracle levels O)
 
@@ -193,8 +192,8 @@ theorem rv64imTailOStage_cert_pointerFamily (agrees : TableAgrees view bitsOf)
     (cells : PointerCellsAgree bview view)
     (size : familySize shape = certificate.readCount + otherCount) :
     (rv64imTailOStage bview certificate view shape levels otherCount
-      (pointerFamily bview certificate view cells.sheets size) weights bitsOf oracle aux).Cert :=
-  rv64imTailOStage_cert weights bitsOf _ aux oracle agrees (pointerFamily_hold cells size)
+      (pointerFamily bview certificate view cells.sheets size) bitsOf oracle aux).Cert :=
+  rv64imTailOStage_cert bitsOf _ aux oracle agrees (pointerFamily_hold cells size)
     (pointerFamily_determine cells size)
 
 /-- **The certificate of the RV64IM tail on the bridge's committed table**: with the table view
@@ -205,11 +204,11 @@ beyond the size of the batch. -/
 theorem rv64imTailOStage_cert_bridge (oracle : TraceOracle (bridgeTable bview))
     (size : familySize shape = certificate.readCount + otherCount) :
     (rv64imTailOStage bview certificate (bridgeTable bview) shape levels otherCount
-      (pointerFamily bview certificate (bridgeTable bview) rfl size) weights bview.trace
+      (pointerFamily bview certificate (bridgeTable bview) rfl size) bview.trace
       oracle aux).Cert :=
   rv64imTailOStage_cert_pointerFamily (bview := bview) (certificate := certificate)
     (view := bridgeTable bview) (shape := shape) (levels := levels)
-    (otherCount := otherCount) (weights := weights) (bitsOf := bview.trace) (oracle := oracle)
+    (otherCount := otherCount) (bitsOf := bview.trace) (oracle := oracle)
     (aux := aux) (bridgeTable_pointerCellsAgree bview).tableAgrees
     (bridgeTable_pointerCellsAgree bview) size
 

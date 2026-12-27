@@ -88,8 +88,8 @@ variable {O : OracleBundle} (bview : BridgeView O) (certificate : PointerCertifi
 
 /-- **The input of the RV64IM tail**: the points and claims that the router stages leave, as for
 RV64I (`TailInput`), with the claim `Advice(r₃)` of `router.cycles` that `memory.bytecode` reads,
-the input claim of the record reduction, the tensor claims of `reduce.cycles` other than the
-pointer claims, and the claim of the auxiliary opening.
+the run's gather weights and the input claim of the record reduction, the tensor claims of
+`reduce.cycles` other than the pointer claims, and the claim of the auxiliary opening.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
 (lines 124-146) and `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
 (lines 171-279) -/
@@ -123,6 +123,9 @@ structure MTailInput where
   added : Fin shape.addedCount → AddedColumnClaim view.traceColumns
   /-- The tensor claims of `reduce.cycles` that the record reduction does not leave. -/
   others : Fin otherCount → TensorClaim view
+  /-- The gather weight tables $\Omega_j$ that registration drew in this run, at which the record
+  reduction reads `c_rec` (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`). -/
+  weights : MRecordWeights bview
   /-- The input claim `c_rec` of the record reduction, with its public challenges. -/
   record : MRecordInput bview certificate
   /-- The point and partials that the auxiliary member of `spartan.outer` left. -/
@@ -141,12 +144,14 @@ def mReadInputOf (x : MTailInput bview certificate view shape levels otherCount)
 
 /-- **The input of `memory.bytecode` with the M record reduction**: the RV64I input built from
 the tail input `x`, the output `y` of `memory.read` and the output `z` of `memory.value`, with
-the `Advice` claim as the added term, beside the input claim of the record reduction.
+the `Advice` claim as the added term, beside the run's gather weights and the input claim of the
+record reduction.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
 (lines 124-146) -/
 def mBytecodeInputOf (x : MTailInput bview certificate view shape levels otherCount)
     (y : ReadStageOutput bview.admitted) (z : ValueOutput bview.admitted) :
-    ConfiguredBytecodeInput bview.admitted Unit × MRecordInput bview certificate :=
+    ConfiguredBytecodeInput bview.admitted Unit ×
+      (MRecordWeights bview × MRecordInput bview certificate) :=
   (⟨{ x := x.x
       aRam := y.openings.aRam
       r₃ := x.r₃
@@ -157,7 +162,7 @@ def mBytecodeInputOf (x : MTailInput bview certificate view shape levels otherCo
         rs2Ra := y.openings.values.rs2Ra
         rdWaRead := y.openings.values.rdWa
         rdWaWrite := z.values.rdWa
-        store := z.values.store } }, fun _ => x.advice⟩, x.record)
+        store := z.values.store } }, fun _ => x.advice⟩, (x.weights, x.record))
 
 /-- **The cycle record of `reduce.cycles`**, as for RV64I (`cycleRecordOf`), with the address
 claim, the address point and the folds of the configured `memory.bytecode` output `b`: the folds
@@ -277,7 +282,6 @@ theorem RouterCycleClaims.mRouterCycleClaims {c : CycleInput view shape} {d : O.
   ⟨h.variantBits, h.pos₀, h.pos₁, h.shouldBranch, h.added, h.mirror⟩
 
 variable (bview certificate view shape levels otherCount)
-  (weights : Fin bview.sourceCount → Fin (2 ^ bview.logRecords) → Fin (2 ^ wordBits) → F128)
   (bitsOf : O.Data → BitTable bview.admitted) (oracle : TraceOracle view)
   (aux : AuxClaimOracle levels O)
 
@@ -289,7 +293,8 @@ auxiliary opening. They are the claims of `TailInputHolds` with these changes:
 * the terms of `memory.bytecode` that no stage of the tail leaves include the `Advice` term, and
   are read on the configured rows;
 * the claimed halt is read on the configured rows;
-* the input claim `c_rec` of the record reduction holds (`MRecordClaimHolds`);
+* the input claim `c_rec` of the record reduction holds at the run's gather weights
+  (`MRecordClaimHolds`);
 * of the tensor claims of `reduce.cycles`, only those fixed at the tail input (`others`) are
   claims before the tail. The pointer claims depend on the reads that `memory.bytecode` outputs
   at the record point, so they are not claims before the tail; the certificate derives them from
@@ -310,7 +315,7 @@ structure MTailInputHolds (x : MTailInput bview certificate view shape levels ot
   /-- The final row of the configured rows is the claimed halt. -/
   halts : ConfiguredFinalRowHalts bview.bytecode
   /-- The input claim `c_rec` of the record reduction. -/
-  record : MRecordClaimHolds bview certificate weights x.record d
+  record : MRecordClaimHolds bview certificate x.weights x.record d
   /-- The tensor claims of `reduce.cycles` other than the pointer claims. -/
   others : ∀ j, TensorClaimHolds view (x.others j) d
   /-- The claims of `reduce.cycles` that no stage of the tail leaves, other than the tensor
@@ -326,7 +331,7 @@ the output line. -/
 abbrev rv64imTailSpec : OracleProtocolSpec :=
   (memoryReadStage bview.admitted bitsOf bview.bytecode.pub).spec.append fun _ =>
     (memoryValueStage bview.admitted bitsOf bview.bytecode.pub).spec.append fun _ =>
-      (configuredBytecodeWithM bview certificate weights bitsOf).spec.append fun _ =>
+      (configuredBytecodeWithM bview certificate bitsOf).spec.append fun _ =>
         (cycleReductionStage view shape).spec.append fun _ =>
           (columnOpeningStage view shape oracle).spec.append fun _ =>
             (auxOpeningStage levels aux).specThenOutput
@@ -336,7 +341,7 @@ reduction, `reduce.cycles`, `open.columns` and the auxiliary opening, each on th
 from the tail input and the earlier outputs. The two memory stages read the configured public
 rows `bview.bytecode.pub`, as Rust does (see the module's scope). -/
 def rv64imTail : Choreo.OracleScript (MTailInput bview certificate view shape levels otherCount)
-    O Unit O (rv64imTailSpec bview certificate view shape levels weights bitsOf oracle aux)
+    O Unit O (rv64imTailSpec bview certificate view shape levels bitsOf oracle aux)
     Unit Unit :=
   protocol
     input x
@@ -344,7 +349,7 @@ def rv64imTail : Choreo.OracleScript (MTailInput bview certificate view shape le
       (mReadInputOf x)
     run z ← fun _ => (memoryValueStage bview.admitted bitsOf bview.bytecode.pub).script
       (valueInputOfRead y.openings)
-    run b ← fun _ => (configuredBytecodeWithM bview certificate weights bitsOf).script
+    run b ← fun _ => (configuredBytecodeWithM bview certificate bitsOf).script
       (mBytecodeInputOf x y z)
     run c ← fun _ => (cycleReductionStage view shape).script (mCycleInputOf family x y z b)
     run u ← fun _ => (columnOpeningStage view shape oracle).script c
@@ -353,12 +358,12 @@ def rv64imTail : Choreo.OracleScript (MTailInput bview certificate view shape le
 
 /-- **The block is six `run` lines and the output line**, by definition. -/
 theorem rv64imTail_eq_bind (x : MTailInput bview certificate view shape levels otherCount) :
-    rv64imTail bview certificate view shape levels otherCount family weights bitsOf oracle aux x =
+    rv64imTail bview certificate view shape levels otherCount family bitsOf oracle aux x =
       ((memoryReadStage bview.admitted bitsOf bview.bytecode.pub).script
         (mReadInputOf x)).bind fun y =>
         ((memoryValueStage bview.admitted bitsOf bview.bytecode.pub).script
           (valueInputOfRead y.openings)).bind fun z =>
-          ((configuredBytecodeWithM bview certificate weights bitsOf).script
+          ((configuredBytecodeWithM bview certificate bitsOf).script
             (mBytecodeInputOf x y z)).bind fun b =>
               ((cycleReductionStage view shape).script (mCycleInputOf family x y z b)).bind
                 fun c => ((columnOpeningStage view shape oracle).script c).bind fun _ =>
@@ -377,7 +382,7 @@ the stage that draws it. -/
 def rv64imTailErrBound : ℝ≥0∞ :=
   (memoryReadStage bview.admitted bitsOf bview.bytecode.pub).errBound +
     (memoryValueStage bview.admitted bitsOf bview.bytecode.pub).errBound +
-    (configuredBytecodeWithM bview certificate weights bitsOf).errBound +
+    (configuredBytecodeWithM bview certificate bitsOf).errBound +
     (cycleReductionStage view shape).errBound + (columnOpeningStage view shape oracle).errBound +
     (auxOpeningStage levels aux).errBound
 
@@ -389,7 +394,7 @@ for the auxiliary opening. Here `a = log K_ram`, `t = log T`, `b = log K_bc`,
 `m = log_records`, `D_rec = max(d + 1, 3)` for `d` pointer digits, `D` the cycle degree, `n` the
 rounds of the deferred opening and `s = log P_T`. -/
 theorem rv64imTailErrBound_eq :
-    rv64imTailErrBound bview certificate view shape levels weights bitsOf oracle aux =
+    rv64imTailErrBound bview certificate view shape levels bitsOf oracle aux =
       (4 * bview.admitted.logKRam + 3 * bview.admitted.logT + 1 : ℝ≥0∞) / Fintype.card F128 +
         (4 * bview.admitted.logT + 2 : ℝ≥0∞) / Fintype.card F128 +
         ((2 + 2 * (max bview.admitted.logKBytecode bview.logRecords - bview.logRecords) +
@@ -411,39 +416,39 @@ pending: `open.columns` and the auxiliary opening leave no claim. Each challenge
 the stage that draws it, and the error bound is `rv64imTailErrBound`. -/
 def rv64imTailStage :
     Stage O (MTailInput bview certificate view shape levels otherCount) Unit where
-  spec := rv64imTailSpec bview certificate view shape levels weights bitsOf oracle aux
+  spec := rv64imTailSpec bview certificate view shape levels bitsOf oracle aux
   script :=
-    rv64imTail bview certificate view shape levels otherCount family weights bitsOf oracle aux
+    rv64imTail bview certificate view shape levels otherCount family bitsOf oracle aux
   Pre x d :=
-    MTailInputHolds bview certificate view shape levels otherCount family weights bitsOf aux x d
+    MTailInputHolds bview certificate view shape levels otherCount family bitsOf aux x d
   Post _ _ := True
   err := (memoryReadStage bview.admitted bitsOf bview.bytecode.pub).errThen <|
     (memoryValueStage bview.admitted bitsOf bview.bytecode.pub).errThen <|
-      (configuredBytecodeWithM bview certificate weights bitsOf).errThen <|
+      (configuredBytecodeWithM bview certificate bitsOf).errThen <|
         (cycleReductionStage view shape).errThen <|
           (columnOpeningStage view shape oracle).errThen (auxOpeningStage levels aux).errThenOutput
-  errBound := rv64imTailErrBound bview certificate view shape levels weights bitsOf oracle aux
+  errBound := rv64imTailErrBound bview certificate view shape levels bitsOf oracle aux
 
 /-- **The RV64IM tail as an oracle stage**: it commits nothing and keeps the committed data. Its
 completeness error is zero (`rv64imTailOStage_cErrBound`): from true claims before the tail
 every honest run accepts. -/
 abbrev rv64imTailOStage :
     OStage O O (MTailInput bview certificate view shape levels otherCount) Unit :=
-  OStage.ofStage (rv64imTailStage bview certificate view shape levels otherCount family weights
+  OStage.ofStage (rv64imTailStage bview certificate view shape levels otherCount family
     bitsOf oracle aux)
 
 /-- **The completeness error of the RV64IM tail is zero.** -/
 theorem rv64imTailOStage_cErrBound :
-    (rv64imTailOStage bview certificate view shape levels otherCount family weights bitsOf oracle
+    (rv64imTailOStage bview certificate view shape levels otherCount family bitsOf oracle
       aux).cErrBound = 0 :=
   rfl
 
 /-- **The soundness error of the RV64IM tail is `rv64imTailErrBound`**, in closed form by
 `rv64imTailErrBound_eq`. -/
 theorem rv64imTailOStage_errBound :
-    (rv64imTailOStage bview certificate view shape levels otherCount family weights bitsOf oracle
+    (rv64imTailOStage bview certificate view shape levels otherCount family bitsOf oracle
       aux).errBound =
-        rv64imTailErrBound bview certificate view shape levels weights bitsOf oracle aux :=
+        rv64imTailErrBound bview certificate view shape levels bitsOf oracle aux :=
   rfl
 
 end BinaryJoltQed.Piop.Stages

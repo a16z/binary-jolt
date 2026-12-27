@@ -86,19 +86,19 @@ theorem configuredTrueValue_congr (hx : x₁.base.x = x₂.base.x) (hr : x₁.ba
 end Congr
 
 variable {O : OracleBundle} (bview : BridgeView O) (certificate : PointerCertificateView bview)
-  (weights : Fin bview.sourceCount → Fin (2 ^ bview.logRecords) → Fin (2 ^ wordBits) → F128)
   (bitsOf : O.Data → BitTable bview.admitted)
 
 /-- **`memory.bytecode` with the record reduction passes on its configured input**: on every
 transcript the output record `b.1.input` is the configured input it was given. The halt check
 and the draw pass their input on, and the extended batch builds the native output from it. -/
 theorem configuredBytecodeWithM_keeps :
-    (configuredBytecodeWithM bview certificate weights bitsOf).Keeps Prod.fst
+    (configuredBytecodeWithM bview certificate bitsOf).Keeps Prod.fst
       fun b => b.1.input :=
   Stage.Keeps.seq (g₁ := Prod.fst) (fun _ _ _ => rfl) (Stage.Keeps.seq (drawStage_keeps Prod.fst)
     (Batch.stageWithSide_keeps _ _
       (f := fun w : WithValue (ConfiguredBytecodeInput bview.admitted Unit)
-        (BytecodeTerm ⊕ Unit → F128) × MRecordInput bview certificate => w.1.claims)
+        (BytecodeTerm ⊕ Unit → F128) × (MRecordWeights bview × MRecordInput bview certificate) =>
+          w.1.claims)
       (g := fun b : ConfiguredBytecodeOutput bview.admitted Unit ×
         MRecordOutput bview certificate => b.1.input)
       fun _ _ _ _ _ => rfl) fun _ => rfl) fun _ => rfl
@@ -160,7 +160,7 @@ def MTailLaterClaims (x : MTailInput bview certificate view shape levels otherCo
           (mBytecodeInputOf x y z).1 (bitsOf d) s) ∧
     BytecodeMirrorRestricted bview.admitted x.r₃ (bitsOf d) ∧
     ConfiguredFinalRowHalts bview.bytecode ∧
-    MRecordClaimHolds bview certificate weights x.record d ∧
+    MRecordClaimHolds bview certificate x.weights x.record d ∧
     (∀ j, TensorClaimHolds view (x.others j) d) ∧
     (∀ y z b, MRouterCycleClaims view shape (mCycleInputOf family x y z b) d) ∧
     AuxOpeningHolds levels aux x.aux d
@@ -176,9 +176,9 @@ of `reduce.cycles` follow from the true reads that `memory.bytecode` outputs
 theorem completeAt_rv64imTail (agrees : TableAgrees view bitsOf)
     (pointers : PointerTensorsHold family (TensorClaimHolds view))
     {x : MTailInput bview certificate view shape levels otherCount} {d : O.Data}
-    (pre : MTailInputHolds bview certificate view shape levels otherCount family weights bitsOf
+    (pre : MTailInputHolds bview certificate view shape levels otherCount family bitsOf
       aux x d) :
-    CompleteAt (rv64imTail bview certificate view shape levels otherCount family weights bitsOf
+    CompleteAt (rv64imTail bview certificate view shape levels otherCount family bitsOf
       oracle aux x) d fun _ e => e = d ∧ True := by
   rw [rv64imTail_eq_bind]
   refine (memoryReadStage_cert bview.admitted bitsOf bview.bytecode.pub).bindCompleteKeeps
@@ -212,8 +212,8 @@ theorem completeAt_rv64imTail (agrees : TableAgrees view bitsOf)
           (native := bview.bytecode) (mBytecodeInputOf x y z).1 (bitsOf d) (slice x.x 0 6)).symm
       all_goals exact pre.bytecode y z _ nofun nofun
     · exact pre.bytecode y z _ nofun nofun
-  refine (configuredBytecodeWithM_cert bview certificate weights bitsOf).bindCompleteKeeps
-    (configuredBytecodeWithM_keeps bview certificate weights bitsOf)
+  refine (configuredBytecodeWithM_cert bview certificate bitsOf).bindCompleteKeeps
+    (configuredBytecodeWithM_keeps bview certificate bitsOf)
     ⟨⟨holds, pre.bytecodeMirror, pre.record⟩, pre.halts⟩ fun b post₃ keep₃ => ?_
   have pending : BytecodeMirrorPending bview.admitted x.r₃ b.1.aBc (bitsOf d) := by
     have h : BytecodeMirrorPending bview.admitted b.1.input.base.r₃ b.1.aBc (bitsOf d) := post₃.2
@@ -239,30 +239,30 @@ makes a tensor claim false, which `reduce.cycles` tests. -/
 theorem soundAt_rv64imTail (agrees : TableAgrees view bitsOf)
     (determine : PointerTensorsDetermine family (TensorClaimHolds view))
     (x : MTailInput bview certificate view shape levels otherCount) (d : O.Data) :
-    SoundAt (rv64imTail bview certificate view shape levels otherCount family weights bitsOf
+    SoundAt (rv64imTail bview certificate view shape levels otherCount family bitsOf
         oracle aux x) d
-      (MTailInputHolds bview certificate view shape levels otherCount family weights bitsOf aux
+      (MTailInputHolds bview certificate view shape levels otherCount family bitsOf aux
         x d) (fun _ _ => True)
-      (rv64imTailStage bview certificate view shape levels otherCount family weights bitsOf
+      (rv64imTailStage bview certificate view shape levels otherCount family bitsOf
         oracle aux).err := by
   rw [rv64imTail_eq_bind]
   refine (memoryReadStage_cert bview.admitted bitsOf bview.bytecode.pub).bindScopeKeeps
     (memoryReadStage_keeps_rows bview.bytecode.pub bitsOf)
-    (frame := MTailLaterClaims weights bitsOf family aux x d)
+    (frame := MTailLaterClaims bitsOf family aux x d)
     (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
       h.2.2.2.2.2.2.2⟩) fun y keep₁ => ?_
   refine (memoryValueStage_cert bview.admitted bitsOf bview.bytecode.pub).bindScopeKeeps
     (memoryValueStage_keeps_rows bview.bytecode.pub bitsOf)
     (frame := UntouchedReadClaimsAt bview.bytecode.pub y (bitsOf d) ∧
-      MTailLaterClaims weights bitsOf family aux x d)
+      MTailLaterClaims bitsOf family aux x d)
     (fun h => ⟨(memoryReadStage_post_iff_rows bview.bytecode.pub bitsOf y d).mpr ⟨h.1, h.2.1⟩,
       h.2.2⟩)
     fun z keep₂ => ?_
   have hA : z.aRam = y.openings.aRam := congrArg Prod.fst keep₂
   have hp : z.p = slice x.x 0 6 :=
     (congrArg Prod.snd keep₂).trans (congrArg Prod.fst keep₁)
-  refine (configuredBytecodeWithM_cert bview certificate weights bitsOf).bindScopeKeeps
-    (configuredBytecodeWithM_keeps bview certificate weights bitsOf)
+  refine (configuredBytecodeWithM_cert bview certificate bitsOf).bindScopeKeeps
+    (configuredBytecodeWithM_keeps bview certificate bitsOf)
     (frame := (y.openings.values.ramRa = twoPartValue y.openings.aRam y.openings.r₄
         (Tables.ramRa bview.admitted.widths (fieldTable (bitsOf d))) ∧
         RamMirrorPending bview.admitted y.r₃ y.openings.aRam (bitsOf d)) ∧
@@ -324,28 +324,28 @@ hold for the family that Rust builds (`M.rv64imTailOStage_cert_pointerFamily`). 
 theorem rv64imTailOStage_cert (agrees : TableAgrees view bitsOf)
     (pointers : PointerTensorsHold family (TensorClaimHolds view))
     (determine : PointerTensorsDetermine family (TensorClaimHolds view)) :
-    (rv64imTailOStage bview certificate view shape levels otherCount family weights bitsOf oracle
+    (rv64imTailOStage bview certificate view shape levels otherCount family bitsOf oracle
       aux).Cert :=
   Stage.Cert.toOStage <| Stage.Cert.of_inputs
     (fun x d tr => by
-      rw [show (rv64imTailStage bview certificate view shape levels otherCount family weights
+      rw [show (rv64imTailStage bview certificate view shape levels otherCount family
           bitsOf oracle aux).script x = rv64imTail bview certificate view shape levels otherCount
-          family weights bitsOf oracle aux x from rfl, rv64imTail_eq_bind]
+          family bitsOf oracle aux x from rfl, rv64imTail_eq_bind]
       exact eval_bind_keeps
         ((memoryReadStage_cert bview.admitted bitsOf bview.bytecode.pub).keeps _ d)
         (fun _ => eval_bind_keeps
           ((memoryValueStage_cert bview.admitted bitsOf bview.bytecode.pub).keeps _ d)
           fun _ => eval_bind_keeps
-            ((configuredBytecodeWithM_cert bview certificate weights bitsOf).keeps _ d)
+            ((configuredBytecodeWithM_cert bview certificate bitsOf).keeps _ d)
             fun _ => eval_bind_keeps ((cycleReductionStage_cert view shape).keeps _ d)
               fun _ => eval_bind_keeps ((columnOpeningStage_cert view shape oracle).keeps _ d)
                 fun _ => eval_bind_keeps ((auxOpeningStage_cert levels aux).keeps _ d)
                   fun _ _ => rfl) tr)
-    (fun _ _ pre => completeAt_rv64imTail weights bitsOf family aux oracle agrees pointers pre)
-    (soundAt_rv64imTail weights bitsOf family aux oracle agrees determine)
+    (fun _ _ pre => completeAt_rv64imTail bitsOf family aux oracle agrees pointers pre)
+    (soundAt_rv64imTail bitsOf family aux oracle agrees determine)
     fun path => ((memoryReadStage_cert bview.admitted bitsOf bview.bytecode.pub).sum_errThen_le
       ((memoryValueStage_cert bview.admitted bitsOf bview.bytecode.pub).sum_errThen_le
-        ((configuredBytecodeWithM_cert bview certificate weights bitsOf).sum_errThen_le
+        ((configuredBytecodeWithM_cert bview certificate bitsOf).sum_errThen_le
           ((cycleReductionStage_cert view shape).sum_errThen_le
             ((columnOpeningStage_cert view shape oracle).sum_errThen_le
               (auxOpeningStage_cert levels aux).sum_errThenOutput_le)))) path).trans_eq
