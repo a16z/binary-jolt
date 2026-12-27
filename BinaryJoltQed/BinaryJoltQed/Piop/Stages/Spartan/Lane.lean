@@ -31,8 +31,9 @@ none of these runs exactly this stage.
 * `laneOuterStage_pre`, `laneOuterStage_post`, `laneOuterStage_errBound`: the claims and the
   error `(4t + 25) / |F|`.
 * `spartanOuterStage_pre_iff_lane`, `spartanOuterStage_post_iff_lane`,
-  `spartanOuterStage_errBound_eq_lane`: the RV64I stage `spartanOuterStage` is this stage at the
-  RV64I lane witness `outerLaneWitness`, in its claims and its error.
+  `spartanOuterStage_errBound_eq_lane`: the stage `spartanOuterStage` over a bit table is this
+  stage at the routed witness `outerLaneWitness`, in its claims and its error, for any public
+  rows and route tensor (RV64I's by default).
 
 `Spartan/LaneCert.lean` certifies the stage (`laneOuterStage_cert`).
 -/
@@ -161,29 +162,36 @@ theorem laneOuterStage_errBound :
   push_cast [div_eq_mul_inv]
   ring
 
-/-! ## The RV64I stage -/
+/-! ## The stage over a bit table -/
 
 variable {admitted : Admitted} (bitsOf : O.Data → BitTable admitted)
+  (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub)
+  (route : Tables.RouteTensor :=
+    Routes.laneRoute admitted.widths admitted.lowestAddress.toBitVec.toNat)
 
-/-- The RV64I output claims as output claims over `t = log T`. -/
+/-- The output claims over the admitted dimensions as output claims over `t = log T`. -/
 def SpartanOuterOutput.toLane (y : SpartanOuterOutput admitted) : LaneOuterOutput admitted.logT :=
   ⟨y.ρ₁, y.r₁, y.values⟩
 
-/-- **The RV64I input claim is the lane input claim** at the RV64I witness `outerLaneWitness`. -/
+/-- **The input claim over a bit table is the lane input claim** at the witness
+`outerLaneWitness` that `route` routes from the bit table and `rows`; with the defaults, the
+RV64I witness. -/
 theorem spartanOuterStage_pre_iff_lane (x : SpartanOuterInput) (d : O.Data) :
-    (spartanOuterStage admitted bitsOf).Pre x d ↔
-      (laneOuterStage admitted.logT (fun d => outerLaneWitness (bitsOf d))).Pre x d :=
+    (spartanOuterStage admitted bitsOf rows route).Pre x d ↔
+      (laneOuterStage admitted.logT fun d => outerLaneWitness (bitsOf d) rows route).Pre x d :=
   Iff.rfl
 
-/-- **The RV64I output claims are the lane output claims** at the RV64I witness. -/
+/-- **The output claims over a bit table are the lane output claims** at the routed witness. -/
 theorem spartanOuterStage_post_iff_lane (y : SpartanOuterOutput admitted) (d : O.Data) :
-    (spartanOuterStage admitted bitsOf).Post y d ↔
-      (laneOuterStage admitted.logT (fun d => outerLaneWitness (bitsOf d))).Post y.toLane d :=
+    (spartanOuterStage admitted bitsOf rows route).Post y d ↔
+      (laneOuterStage admitted.logT fun d => outerLaneWitness (bitsOf d) rows route).Post
+        y.toLane d :=
   Iff.rfl
 
-/-- **The RV64I error is the lane error.** -/
-theorem spartanOuterStage_errBound_eq_lane : (spartanOuterStage admitted bitsOf).errBound =
-    (laneOuterStage admitted.logT (fun d => outerLaneWitness (bitsOf d))).errBound := by
-  rw [spartanOuterStage_errBound, laneOuterStage_errBound]
+/-- **The error over a bit table is the lane error.** -/
+theorem spartanOuterStage_errBound_eq_lane :
+    (spartanOuterStage admitted bitsOf rows route).errBound =
+      (laneOuterStage admitted.logT fun d => outerLaneWitness (bitsOf d) rows route).errBound := by
+  rw [spartanOuterStage_errBound admitted bitsOf rows route, laneOuterStage_errBound]
 
 end BinaryJoltQed.Piop.Stages
