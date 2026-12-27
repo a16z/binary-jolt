@@ -1587,6 +1587,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Front/Rounds.lean`](BinaryJoltQed/Piop/Integer/Proofs/Front/Rounds.lean) | Honest sums and their compressed round polynomials | hand-written |
 | [`Piop/Integer/Proofs/Front/Sound.lean`](BinaryJoltQed/Piop/Integer/Proofs/Front/Sound.lean) | Round-by-round soundness of the modular front | hand-written |
 | [`Piop/Integer/Proofs/HostedReplay.lean`](BinaryJoltQed/Piop/Integer/Proofs/HostedReplay.lean) | Proofs of replay agreement for the shared batches | hand-written |
+| [`Piop/Integer/Proofs/ModularRounds.lean`](BinaryJoltQed/Piop/Integer/Proofs/ModularRounds.lean) | The rounds of the PIOP over `𝔽_q`, one at a time | hand-written |
 | [`Piop/Integer/Proofs/Multilinear.lean`](BinaryJoltQed/Piop/Integer/Proofs/Multilinear.lean) | The equality weights of the Boolean cube sum to one | hand-written |
 | [`Piop/Integer/Proofs/Nonce.lean`](BinaryJoltQed/Piop/Integer/Proofs/Nonce.lean) | Failure of the honest nonce search | hand-written |
 | [`Piop/Integer/Proofs/Payload.lean`](BinaryJoltQed/Piop/Integer/Proofs/Payload.lean) | Proofs for the auxiliary opening and the configured sparse prologue | hand-written |
@@ -1623,6 +1624,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/Sieve.lean`](BinaryJoltQed/Piop/Integer/Proofs/Sieve.lean) | Trial division and strong tests on the published intervals | hand-written |
 | [`Piop/Integer/Proofs/Single.lean`](BinaryJoltQed/Piop/Integer/Proofs/Single.lean) | Proofs for erasing the empty commitment from a one-level front | hand-written |
 | [`Piop/Integer/Proofs/Stage.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage.lean) | Proofs for the configured front and its intermediate claims | hand-written |
+| [`Piop/Integer/Proofs/Stage/Argument.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Argument.lean) | The checks of the exponent argument, as formulas | hand-written |
 | [`Piop/Integer/Proofs/Stage/Binding.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Binding.lean) | Transferring the exponent checks to the configured binding | hand-written |
 | [`Piop/Integer/Proofs/Stage/Checks.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Checks.lean) | Exponent argument on the configured source split | hand-written |
 | [`Piop/Integer/Proofs/Stage/Exponent.lean`](BinaryJoltQed/Piop/Integer/Proofs/Stage/Exponent.lean) | Security of the exponent argument on the projected payload | hand-written |
@@ -2392,6 +2394,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Outer/Hosted.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Hosted.lean) | The hosted `spartan.outer` of RV64IM, after its draws | hand-written |
 | [`Piop/Stages/M/Outer/HostedRv64im.lean`](BinaryJoltQed/Piop/Stages/M/Outer/HostedRv64im.lean) | The hosted `spartan.outer` of RV64IM after its draws | hand-written |
 | [`Piop/Stages/M/Outer/Prologue.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Prologue.lean) | One draw of the prologue of `spartan.outer` | hand-written |
+| [`Piop/Stages/M/Outer/Script.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Script.lean) | `spartan.outer` of RV64IM as one block | hand-written |
 | [`Piop/Stages/M/Outer/Sparse.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Sparse.lean) | The sparse prologue of `spartan.outer` as a list of draws | hand-written |
 | [`Piop/Stages/M/Outer/WithPrologue.lean`](BinaryJoltQed/Piop/Stages/M/Outer/WithPrologue.lean) | `spartan.outer` of RV64IM with its prologue inside one stage | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeCert.lean) | The configured `memory.bytecode` is certified | hand-written |

@@ -1561,6 +1561,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Front.Draws
 import BinaryJoltQed.Piop.Integer.Proofs.Front.Rounds
 import BinaryJoltQed.Piop.Integer.Proofs.Front.Sound
 import BinaryJoltQed.Piop.Integer.Proofs.HostedReplay
+import BinaryJoltQed.Piop.Integer.Proofs.ModularRounds
 import BinaryJoltQed.Piop.Integer.Proofs.Multilinear
 import BinaryJoltQed.Piop.Integer.Proofs.Nonce
 import BinaryJoltQed.Piop.Integer.Proofs.Payload
@@ -1596,6 +1597,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Shared.Digits
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Draws
 import BinaryJoltQed.Piop.Integer.Proofs.Sieve
 import BinaryJoltQed.Piop.Integer.Proofs.Single
+import BinaryJoltQed.Piop.Integer.Proofs.Stage.Argument
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Binding
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Checks
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Exponent
@@ -2366,6 +2368,7 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Handoff
 import BinaryJoltQed.Piop.Stages.M.Outer.Hosted
 import BinaryJoltQed.Piop.Stages.M.Outer.HostedRv64im
 import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
+import BinaryJoltQed.Piop.Stages.M.Outer.Script
 import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
 import BinaryJoltQed.Piop.Stages.M.Outer.WithPrologue
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
