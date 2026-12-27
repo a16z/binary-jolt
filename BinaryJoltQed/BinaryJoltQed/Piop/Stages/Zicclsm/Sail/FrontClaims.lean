@@ -93,8 +93,12 @@ premise): at every RAM word `k`, word bit `i` and cycle `j` the summed port writ
 `Σ_P WA_P[k, i, j]` of the front's parameters is the record increment that the reading of the
 decoded rows adds to the RAM history. Rust adds the port writes of each writing family to the
 RAM history (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:210-214`,
-`RamValEvaluationSymbolic::with_port_writes`); the front's parameters leave the tables free, so
-this is a fact about the tables that the verifier fixes, not a check. -/
+`RamValEvaluationSymbolic::with_port_writes`). The write tables are committed witness tables
+(`PortMemoryHooks`), and the front reads them only through `p.H`. The tail ties them to the
+records with the `PortWrite` member, whose target is `WA_P(a_ram, b, r_5) + μ WA_P(a_ram, b, r_4)
++ μ′ c_{Δ,P}` (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:98-105`, lines
+158-160). The drawn endpoint tables of the tail (`zicclsmPortConstTables`) read the tail's view
+and never `p.H`, so they do not give this premise. -/
 def ZicclsmPortWritesDecoded (p : ZicclsmFrontParams adm O) (view : TableView adm.layout O) :
     Prop :=
   ∀ d k i j, p.H.portWrites d k i j = (adm.readingOf (adm.straddleRowsOf view d)).increment k i j
