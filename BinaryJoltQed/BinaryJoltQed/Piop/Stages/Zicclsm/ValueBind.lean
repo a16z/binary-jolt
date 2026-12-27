@@ -220,4 +220,14 @@ here. -/
 def valGather (occ : ZicclsmOccupancy) : ℕ :=
   (occ.load.map (· + 7)).getD 0 + (occ.store.map (· + 8)).getD 0
 
+/-- **A bound $n$ on every family's record dimension bounds the value bind's numerator** by
+$2n + 15$: a declared load family adds $m_L + 7$ and a declared store family $m_S + 8$. -/
+theorem valGather_le_of_records_le (occ : ZicclsmOccupancy) {n : ℕ}
+    (h : ∀ family, (occ.records family).getD 0 ≤ n) : occ.valGather ≤ 2 * n + 15 := by
+  have hL := h .load
+  have hS := h .store
+  rcases occ with ⟨_ | mL, _ | mS⟩ <;>
+    simp only [records, valGather, Option.map_none, Option.map_some, Option.getD_none,
+      Option.getD_some] at hL hS ⊢ <;> omega
+
 end BinaryJoltQed.Piop.Stages.ZicclsmOccupancy

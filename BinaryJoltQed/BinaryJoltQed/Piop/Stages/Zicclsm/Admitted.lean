@@ -24,16 +24,11 @@ straddle part holds vacuously and the native part is the configured precondition
 
 ## Scope
 
-The model bounds each family's ranks by $2^{m}$ (`ranks_le`) but bounds neither the record
-dimension $m$ nor requires it to be the canonical dimension of the reservation. Rust rejects a
-straddle family with $m_P$ above `LOG_T_MAX` = 31
-(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:163-173`). The front's error grows
-with the largest record dimension `M` and the value-bind dimensions
-(`frontChainZicclsm_errBound`), so this model admits instances, even with few live records and
-ranks, whose error bound is at least one and the certificate says nothing. Requiring the
-canonical record dimensions, or Rust's size bound, and proving the front and tail errors below
-one under it is open. This is a gap in the model, not a claim that Rust's parameters reach such an
-error.
+Every record dimension is at most 32 (`ZicclsmAdmitted.records_le`, so `ZicclsmAdmitted.M_le`):
+the dimension of a declared table is $m = \lceil \log_2 R \rceil$ (`records_clog`) and its rank
+count $R$ fits 32 bits (`ranks_lt`). The trace exponent is a byte (`ZicclsmAdmitted.logT_lt`).
+These bounds keep the front's error below one: at most $2^{12} / 2^{128}$
+(`frontChainZicclsm_errBound_le`, `frontChainZicclsm_errBound_lt_one`).
 
 ## Main definitions
 
@@ -56,6 +51,8 @@ error.
 * `ZicclsmAdmitted.encoded`, `ZicclsmAdmitted.sourceRows`: the public rows are encoded under
   mask 2, and every valid one is the mask-2 lowering of a source instruction.
 * `ZicclsmAdmitted.records_le`: the record dimension of every family is at most 32.
+* `ZicclsmAdmitted.M_le`, `ZicclsmAdmitted.logT_lt`: the largest record dimension is at most 32
+  and the trace exponent is below 256.
 * `ZicclsmAdmitted.readingOf_of_any_eq_false`: with no family the reading is zero.
 * `zicclsmPre_iff_of_any_eq_false`: with no family `ZicclsmPre` is `ConfiguredPre` with no
   records and the routes of an absent load family.
@@ -181,8 +178,7 @@ structure ZicclsmAdmitted where
   census : (family : Family) → Census (Fin family.flagCount)
   /-- The physical rank count $R$ of each family. -/
   ranks : Family → ℕ
-  /-- A declared table has $L \le R \le 2^{m}$. The dimension $m$ itself is not bounded here;
-  Rust bounds it by `LOG_T_MAX` (see the module's scope).
+  /-- A declared table has $L \le R \le 2^{m}$; `records_clog` and `ranks_lt` bound $m$ by 32.
   `crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable::log_records` -/
   ranks_le : ∀ family m, occupancy.records family = some m →
     (census family).live ≤ ranks family ∧ ranks family ≤ 2 ^ m
@@ -275,6 +271,16 @@ theorem records_le (family : Family) : (adm.occupancy.records family).getD 0 ≤
   | some m =>
     rw [Option.getD_some, adm.records_clog family m h]
     exact Nat.clog_le_of_le_pow (adm.ranks_lt family m h).le
+
+/-- **The largest record dimension is at most 32** (`records_le` for both families). -/
+theorem M_le : adm.occupancy.M ≤ 32 :=
+  adm.occupancy.M_le_of_records_le adm.records_le
+
+/-- **The trace exponent is below 256**: the header stores $\log T$ as one byte
+(`Verifier.Header.logT`). -/
+theorem logT_lt : adm.layout.logT < 256 := by
+  rw [adm.logT_eq]
+  exact UInt8.toNat_lt _
 
 end ZicclsmAdmitted
 
