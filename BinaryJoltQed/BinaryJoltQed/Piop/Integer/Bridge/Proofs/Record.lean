@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RecordPolynomials
 import BinaryJoltQed.Piop.Integer.Bridge.Statements
 
 /-!
@@ -16,12 +16,6 @@ open MvPolynomial Hosted Verifier.Transcript Interactive
 
 variable {n : ℕ}
 
-/-- **The live mask evaluates to the live mass**: at any point $p$, the mask's value is the sum of
-$\mathrm{eq}(p, i)$ over the live records $i$. -/
-lemma eval_liveMask (p : Fin n → F128) (live : ℕ) :
-    eval p (liveMask n live) = liveMass p live := by
-  simp only [liveMask, map_sum, eval_cubeWeightPolynomial, liveMass]
-
 /-- **At a Boolean vertex the live mask is the live-record indicator.** The premise
 `live ≤ 2 ^ n` keeps every live record inside the cube. -/
 lemma liveMask_vertex (i : Fin (2 ^ n)) {live : ℕ} (h : live ≤ 2 ^ n) :
@@ -30,33 +24,6 @@ lemma liveMask_vertex (i : Fin (2 ^ n)) {live : ℕ} (h : live ≤ 2 ^ n) :
   have hvertex := eval_tableExtension_vertex (fun j : Fin (2 ^ n) =>
     if j.val < live then 1 else 0) i
   simpa only [eval_tableExtension, multilinearAt, mul_ite, mul_one, mul_zero] using hvertex
-
-/-- **The live mask has degree at most one in each variable.** The premise `live ≤ 2 ^ n` keeps
-every basis polynomial an equality polynomial of a vertex. -/
-lemma degreeOf_liveMask {live : ℕ} (h : live ≤ 2 ^ n) (i : Fin n) :
-    (liveMask n live).degreeOf i ≤ 1 := by
-  refine (degreeOf_sum_le i _ _).trans (Finset.sup_le fun j hj => ?_)
-  have hindex : j < 2 ^ n := (Finset.mem_range.mp hj).trans_le h
-  rw [cubeWeightPolynomial_eq (n := n) ⟨j, hindex⟩]
-  exact eqPolynomial_degreeOf _ _
-
-/-- **Interpolating equality weights gives the equality kernel**: the multilinear extension of
-$i \mapsto \mathrm{eq}(x, i)$, evaluated at $y$, is $\mathrm{eq}(x, y)$. -/
-lemma eval_equality_table (x y : Fin n → F128) :
-    eval y (tableExtension (fun i => cubeWeight x i)) = Records.pointEq x y := by
-  rw [tableExtension_eq_MLE, Records.pointEq, ← eqTilde_eq_prod x y, eqTilde]
-  apply congrArg (eval y)
-  symm
-  refine eq_MLE_of_degreeOf_le_one_of_eval_zeroOne_eq _ _ (eqPolynomial_degreeOf _) ?_
-  intro v
-  rw [Function.comp_apply, cubeWeight_eq_eval, Equiv.symm_apply_apply, eqPolynomial_symm]
-
-/-- Evaluate a substituted polynomial by evaluating each replacement first. -/
-private lemma eval_substitution {σ : Type} (p : Fin n → F128)
-    (g : σ → MvPolynomial (Fin n) F128) (f : MvPolynomial σ F128) :
-    eval p (aeval g f) = eval (fun i => eval p (g i)) f := by
-  rw [aeval_eq_bind₁]
-  exact eval₂Hom_bind₁ (RingHom.id F128) p g f
 
 variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertificateView view)
   (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
@@ -108,21 +75,6 @@ lemma record_sum (pushed : Fin view.sourceCount → F128)
   rw [Finset.sum_comm]
   simp only [ite_mul, one_mul, zero_mul, mul_ite, mul_zero]
 
-/-- The lifted mirror and padding residual is quadratic in each record coordinate. -/
-private lemma residual_degree (mirror : Fin certificate.mirrorCount → F128)
-    (g : Option (Fin certificate.readCount) → MvPolynomial (Fin view.logRecords) F128)
-    (i : Fin view.logRecords) (hg : ∀ j, (g j).degreeOf i ≤ 1) :
-    (aeval g (certificate.residual cycles mirror)).degreeOf i ≤ 2 := by
-  simp only [PointerCertificateView.residual_eq, map_add, map_mul, map_one, map_sum,
-    aeval_C, algebraMap_eq, aeval_X]
-  refine (degreeOf_add_le i _ _).trans (max_le ?_ ?_)
-  · exact (degreeOf_mul_le i _ _).trans (Nat.add_le_add
-      ((degreeOf_add_le i _ _).trans (max_le (by simp) (hg _))) (hg _))
-  · refine (degreeOf_sum_le i _ _).trans (Finset.sup_le fun j _ => ?_)
-    refine (degreeOf_C_mul_le _ _ _).trans ((degreeOf_add_le i _ _).trans (max_le ?_ ?_))
-    · simp
-    · exact (degreeOf_mul_le i _ _).trans (Nat.add_le_add (hg _) (hg _))
-
 /-- The weight adds one degree to the digit product and equality adds one to the residual. -/
 lemma record_degree (i : Fin view.logRecords) :
     (recordSummand view certificate weights bits cycles draws data).degreeOf i ≤
@@ -137,8 +89,9 @@ lemma record_degree (i : Fin view.logRecords) :
       simpa using Finset.sum_le_sum (s := Finset.univ) (fun u _ =>
         degreeOf_tableExtension (certificate.readTable data cycles (mirrorCoefficients draws)
           (certificate.digit u)) i)
-  · refine (degreeOf_mul_le i _ _).trans (Nat.add_le_add (degreeOf_tableExtension _ _) (show _ ≤ 2 from ?_))
-    refine residual_degree view certificate cycles _ _ i ?_
+  · refine (degreeOf_mul_le i _ _).trans
+      (Nat.add_le_add (degreeOf_tableExtension _ _) (show _ ≤ 2 from ?_))
+    refine degreeOf_substituted_residual_le view certificate cycles _ _ i ?_
     rintro (_ | j)
     · exact degreeOf_liveMask view.live_le i
     · exact degreeOf_tableExtension _ _
@@ -159,7 +112,7 @@ lemma record_terminal (p : Fin view.logRecords → F128) :
   dsimp only [member] at hout ⊢
   rw [recordMember_summand]
   simp only [recordMember, hp, hout, recordSummand, map_add, map_mul, map_prod, eval_C,
-    eval_equality_table, eval_liveMask, eval_substitution]
+    eval_equality_table, eval_liveMask, eval_substituted_polynomial]
   simp only [eval_tableExtension]
   refine congrArg₂ (· + ·) rfl (congrArg₂ (· * ·) rfl ?_)
   apply congrArg (fun g => eval g (certificate.residual cycles (mirrorCoefficients draws)))

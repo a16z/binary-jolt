@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Records
-import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RecordPolynomials
 import BinaryJoltQed.Piop.Stages.HostedBatchCert
 
 /-!
@@ -60,10 +60,10 @@ The member is a `HostedGroup` of one member (`mRecordReductionGroup`) for the ho
 
 The summand is `recordSummand` of the integer bridge, not the degree-capped polynomial of
 `recordMember`, so the member's polynomial is the paper's and its degree bound is a theorem.
-The degree and evaluation lemmas of `Integer/Bridge/Proofs/Record.lean` are proved again here
-(privately) because that file imports the bridge statements, which reach the memory stage
-definitions that this layer does not import. For the same reason the output claims are the read
-values at `ρ` and not the `TensorClaim`s of `pointerClaims`; the two say the same thing, since
+The degree and evaluation lemmas come from `Integer/Bridge/Proofs/RecordPolynomials.lean`, which
+the integer record member shares, and not from `Integer/Bridge/Proofs/Record.lean`, because that
+file imports the bridge statements, which reach the memory stage definitions that this layer
+does not import. For the same reason the output claims are the read values at `ρ` and not the `TensorClaim`s of `pointerClaims`; the two say the same thing, since
 `pointerClaims` writes `multilinearAt ρ` of a read table as a linear functional on the committed
 cells.
 -/
@@ -78,57 +78,7 @@ open BinaryJoltQed.Piop.Integer (cubeWeight multilinearAt)
 open BinaryJoltQed.Piop.Integer.Bridge
 open BinaryJoltQed.Verifier.Transcript (F128)
 
-variable {n : ℕ}
-
-/-- The live mask evaluates to the live mass: `livẽ(p) = ∑_{i < live} eq(p, i)`. -/
-private theorem eval_liveMask_eq (p : Fin n → F128) (live : ℕ) :
-    eval p (liveMask n live) = liveMass p live := by
-  simp only [liveMask, map_sum, eval_cubeWeightPolynomial, liveMass]
-
-/-- The live mask has degree at most one in each variable when every live record is in the
-cube. -/
-private theorem degreeOf_liveMask_le {live : ℕ} (h : live ≤ 2 ^ n) (i : Fin n) :
-    (liveMask n live).degreeOf i ≤ 1 := by
-  refine (degreeOf_sum_le i _ _).trans (Finset.sup_le fun j hj => ?_)
-  have hindex : j < 2 ^ n := (Finset.mem_range.mp hj).trans_le h
-  rw [cubeWeightPolynomial_eq (n := n) ⟨j, hindex⟩]
-  exact eqPolynomial_degreeOf _ _
-
-/-- The multilinear extension of `i ↦ eq(x, i)` at `y` is `eq(x, y)`. -/
-private theorem eval_tableExtension_cubeWeight (x y : Fin n → F128) :
-    eval y (tableExtension (fun i => cubeWeight x i)) = Integer.Records.pointEq x y := by
-  rw [tableExtension_eq_MLE, Integer.Records.pointEq, ← eqTilde_eq_prod x y, eqTilde]
-  apply congrArg (eval y)
-  symm
-  refine eq_MLE_of_degreeOf_le_one_of_eval_zeroOne_eq _ _ (eqPolynomial_degreeOf _) ?_
-  intro v
-  rw [Function.comp_apply, cubeWeight_eq_eval, Equiv.symm_apply_apply, eqPolynomial_symm]
-
-/-- A substituted polynomial evaluates by evaluating each replacement first. -/
-private theorem eval_aeval_eq {σ : Type} (p : Fin n → F128)
-    (g : σ → MvPolynomial (Fin n) F128) (f : MvPolynomial σ F128) :
-    eval p (aeval g f) = eval (fun i => eval p (g i)) f := by
-  rw [aeval_eq_bind₁]
-  exact eval₂Hom_bind₁ (RingHom.id F128) p g f
-
 variable {O : OracleBundle} (view : BridgeView O) (certificate : PointerCertificateView view)
-
-/-- The certificate residual, with each read and the live mask replaced by a polynomial of
-degree at most one, has degree at most two in each record variable. -/
-private theorem degreeOf_aeval_residual_le (cycles : Fin view.logT → F128)
-    (mirror : Fin certificate.mirrorCount → F128)
-    (g : Option (Fin certificate.readCount) → MvPolynomial (Fin view.logRecords) F128)
-    (i : Fin view.logRecords) (hg : ∀ j, (g j).degreeOf i ≤ 1) :
-    (aeval g (certificate.residual cycles mirror)).degreeOf i ≤ 2 := by
-  simp only [PointerCertificateView.residual_eq, map_add, map_mul, map_one, map_sum,
-    aeval_C, algebraMap_eq, aeval_X]
-  refine (degreeOf_add_le i _ _).trans (max_le ?_ ?_)
-  · exact (degreeOf_mul_le i _ _).trans (Nat.add_le_add
-      ((degreeOf_add_le i _ _).trans (max_le (by simp) (hg _))) (hg _))
-  · refine (degreeOf_sum_le i _ _).trans (Finset.sup_le fun j _ => ?_)
-    refine (degreeOf_C_mul_le _ _ _).trans ((degreeOf_add_le i _ _).trans (max_le ?_ ?_))
-    · simp
-    · exact (degreeOf_mul_le i _ _).trans (Nat.add_le_add (hg _) (hg _))
 
 /-- **The input claim of the M record reduction** with the public challenges it reads: the
 word-bit point `r_bit`, the cycle point `r₃`, the pointer certificate vector (gather
@@ -236,16 +186,16 @@ theorem degreeOf_mRecordReductionSummand_le (x : MRecordInput view certificate) 
   · rw [Nat.add_comm]
     refine (degreeOf_mul_le i _ _).trans (Nat.add_le_add ?_ ?_)
     · exact (degreeOf_add_le i _ _).trans (max_le (degreeOf_tableExtension _ _)
-        ((degreeOf_C_mul_le _ _ _).trans (degreeOf_liveMask_le view.live_le i)))
+        ((degreeOf_C_mul_le _ _ _).trans (degreeOf_liveMask view.live_le i)))
     · refine (degreeOf_prod_le i _ _).trans ?_
       simpa using Finset.sum_le_sum (s := Finset.univ) (fun u _ =>
         degreeOf_tableExtension (certificate.readTable d x.cyclePoint
           (mirrorCoefficients x.draws) (certificate.digit u)) i)
   · refine (degreeOf_mul_le i _ _).trans
       (Nat.add_le_add (degreeOf_tableExtension _ _) (show _ ≤ 2 from ?_))
-    refine degreeOf_aeval_residual_le view certificate x.cyclePoint _ _ i ?_
+    refine degreeOf_substituted_residual_le view certificate x.cyclePoint _ _ i ?_
     rintro (_ | j)
-    · exact degreeOf_liveMask_le view.live_le i
+    · exact degreeOf_liveMask view.live_le i
     · exact degreeOf_tableExtension _ _
 
 /-- **At the record point the summand is the verifier's terminal at the true reads.** -/
@@ -254,13 +204,13 @@ theorem eval_mRecordReductionSummand (x : MRecordInput view certificate) (d : O.
     eval ρ (mRecordReductionSummand view certificate weights x d) =
       mRecordTerminal view certificate weights x ρ (mRecordTrueReads view certificate x d ρ) := by
   simp only [mRecordReductionSummand, recordSummand, mRecordTerminal, mRecordTrueReads, map_add,
-    map_mul, map_prod, eval_C, eval_tableExtension_cubeWeight, eval_liveMask_eq, eval_aeval_eq]
+    map_mul, map_prod, eval_C, eval_equality_table, eval_liveMask, eval_substituted_polynomial]
   simp only [eval_tableExtension]
   refine congrArg₂ (· + ·) rfl (congrArg₂ (· * ·) rfl ?_)
   apply congrArg (fun g => eval g (certificate.residual x.cyclePoint (mirrorCoefficients x.draws)))
   funext j
   cases j
-  · exact eval_liveMask_eq ρ view.live
+  · exact eval_liveMask ρ view.live
   · exact eval_tableExtension ρ _
 
 /-- **The M record reduction satisfies `MemberFacts`.** It does not defer; its input claim holds

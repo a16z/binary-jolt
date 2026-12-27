@@ -1380,6 +1380,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.MirrorWindow
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerRelation
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerSoundness
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Record
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RecordPolynomials
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RegisteredFront
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SlotTransfer
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SoundnessTree

@@ -1413,6 +1413,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/PointerRelation.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerRelation.lean) | The affine pointer certificate characterizes one-hot pointers | hand-written |
 | [`Piop/Integer/Bridge/Proofs/PointerSoundness.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerSoundness.lean) | Soundness of the affine pointer certificate at one cycle point | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Record.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Record.lean) | Evaluation and degree of the record member | hand-written |
+| [`Piop/Integer/Bridge/Proofs/RecordPolynomials.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/RecordPolynomials.lean) | Polynomials of the record member | hand-written |
 | [`Piop/Integer/Bridge/Proofs/RegisteredFront.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/RegisteredFront.lean) | Registering the claims of a committed front | hand-written |
 | [`Piop/Integer/Bridge/Proofs/SlotTransfer.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/SlotTransfer.lean) | Transport of the configured slot verifier to the full oracle bundle | hand-written |
 | [`Piop/Integer/Bridge/Proofs/SoundnessTree.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/SoundnessTree.lean) | Recovering a soundness tree from a state function | hand-written |
