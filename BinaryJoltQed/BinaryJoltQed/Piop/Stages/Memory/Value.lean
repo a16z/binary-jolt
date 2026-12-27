@@ -218,28 +218,34 @@ def MemoryView.protectionWeightAt (γp : F128) (aRam : Fin mem.logKRam → F128)
 
 variable (mem) in
 /-- `RdWa(a_reg, j)` at each cycle `j`: the destination-register indicator of the fetched row
-(`Tables.rdWa`) at the register point `a_reg` (`registerPoint`). -/
+(`Tables.rdWa`) at the register point `a_reg` (`registerPoint`). The register relation opens it as
+`RdWa` (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:161-182`). -/
 def MemoryView.writeAddressTable (bits : mem.BitTable) (aRam : Fin mem.logKRam → F128)
     (j : Fin (2 ^ mem.logT))
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) : F128 :=
   mleAt (mem.registerPoint aRam) fun k => Tables.rdWa mem.widths (bitsField bits) rows k j
 
 variable (mem) in
-/-- `Store(j)` at each cycle `j`: the store flag of the fetched row (`Tables.store`). -/
+/-- `Store(j)` at each cycle `j`: the store flag of the fetched row (`Tables.store`). Both relations
+open it as `Store` (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:161-182`,
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:285-297`). -/
 abbrev MemoryView.storeTable (bits : mem.BitTable) (j : Fin (2 ^ mem.logT))
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) : F128 :=
   Tables.store mem.widths (bitsField bits) rows j
 
 variable (mem) in
 /-- `Inc(p, j)` at each cycle `j`: the committed increment bits (`Tables.incTable`) at the bit
-point `p`. -/
+point `p`. Both relations open it as the committed `Inc`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:161-182`,
+`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:285-297`). -/
 def MemoryView.incrementTable (bits : mem.BitTable) (p : Fin 6 → F128)
     (j : Fin (2 ^ mem.logT)) : F128 :=
   mleAt p fun i => Tables.incTable (bitsField bits) i j
 
 variable (mem) in
 /-- `RamRa(a_ram, j)` at each cycle `j`: the RAM address indicator of the cycle (`Tables.ramRa`)
-at the address point `a_ram`. -/
+at the address point `a_ram`. The RAM relation opens it as `RamRa`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:285-297`). -/
 def MemoryView.ramAddressTable (bits : mem.BitTable) (aRam : Fin mem.logKRam → F128)
     (j : Fin (2 ^ mem.logT)) : F128 :=
   mleAt aRam fun k => Tables.ramRa mem.widths (bitsField bits) k j
@@ -306,7 +312,10 @@ def RamFinalIdentity (x : ValueInput mem) (bits : mem.BitTable)
   RamFinalIdentityAt x (mem.initialMemoryAt x.aRam x.p rows) bits rows
 
 variable (mem) in
-/-- **The claims before `memory.value`**: the identities hold on the bit table. -/
+/-- **The claims before `memory.value`**: the identities hold on the bit table. Rust states these
+identities as the relations `RegistersValEvaluationSymbolic`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:139-195`) and `RamValEvaluationSymbolic`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-324`). -/
 def valueInputLanguage
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     Set (ValueInput mem × mem.BitTable) :=
@@ -316,14 +325,18 @@ def valueInputLanguage
 variable (mem) in
 /-- **The claims before `memory.value` at an initial memory `ι`**: the identities hold on the bit
 table with `ι` in place of `M̃₀(a_ram, p)`. A committed program supplies `ι` from the sent image
-value. -/
+value. Rust states these identities as the relations `RegistersValEvaluationSymbolic`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:139-195`) and `RamValEvaluationSymbolic`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-324`). -/
 def valueInputLanguageAt
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     Set ((ValueInput mem × F128) × mem.BitTable) :=
   {z | RegisterIdentity z.1.1 z.2 rows ∧ RamValueIdentityAt z.1.1 z.1.2 z.2 rows ∧
     RamFinalIdentityAt z.1.1 z.1.2 z.2 rows}
 
-/-- The claims of `memory.read` beside the public initial memory `ι = M̃₀(a_ram, p)`. -/
+/-- The claims of `memory.read` beside the public initial memory `ι = M̃₀(a_ram, p)`. Rust reads `ι`
+as `init = RamInitialInput + RamInitialImage` in `RamValEvaluationSymbolic::input_expression`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284`). -/
 def initialView (x : ValueInput mem)
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     ValueInput mem × F128 :=
@@ -350,7 +363,8 @@ inductive ValueMember
   | ram
   deriving DecidableEq
 
-/-- The members form a finite type, as `BatchSpec.Member` asks. -/
+/-- The members form a finite type, as `BatchSpec.Member` asks. No Rust counterpart: the finiteness
+that the batch needs. -/
 instance : Fintype ValueMember :=
   ⟨{.registers, .ram}, fun m => by cases m <;> simp⟩
 
@@ -370,13 +384,17 @@ def valueClaimAt {I : Type} (view : I → ValueInput mem × F128)
     x.value 0 * ((view x.claims).1.ramVal + (view x.claims).2) +
       x.value 1 * ((view x.claims).1.ramFinal + (view x.claims).2)
 
-/-- **The input claim of each member** at the public initial memory `ι = M̃₀(a_ram, p)`. -/
+/-- **The input claim of each member** at the public initial memory `ι = M̃₀(a_ram, p)`. Rust:
+`RamValEvaluationSymbolic::input_expression`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284`). -/
 def valueClaim (x : WithValue (ValueInput mem) (Fin 2 → F128)) (m : ValueMember) : F128 :=
   valueClaimAt initialView x m
 
 variable (mem) in
 /-- The four factor tables of the register member: `lt(j, r₄)`, `RdWa(a_reg, j)`,
-`1 + Store(j)` and `Inc(p, j)`. -/
+`1 + Store(j)` and `Inc(p, j)`. Rust weighs `RdWa Inc + RdWa Store Inc` by `γ_v lt + γ_f` in
+`RegistersValEvaluationSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:161-182`). -/
 def MemoryView.registerFactors (bits : mem.BitTable) (x : ValueInput mem)
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     List (Fin (2 ^ mem.logT) → F128) :=
@@ -385,7 +403,8 @@ def MemoryView.registerFactors (bits : mem.BitTable) (x : ValueInput mem)
 
 variable (mem) in
 /-- The four factor tables of the RAM writes: the weight `γ_v lt(j, r₄) + γ_f`,
-`RamRa(a_ram, j)`, `Store(j)` and `Inc(p, j)`. -/
+`RamRa(a_ram, j)`, `Store(j)` and `Inc(p, j)`. Rust: `RamValEvaluationSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:285-299`). -/
 def MemoryView.ramWriteFactors (bits : mem.BitTable) (x : ValueInput mem) (γ : Fin 2 → F128)
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     List (Fin (2 ^ mem.logT) → F128) :=
@@ -394,7 +413,9 @@ def MemoryView.ramWriteFactors (bits : mem.BitTable) (x : ValueInput mem) (γ : 
 
 variable (mem) in
 /-- The three factor tables of the protection term: the weight `γ_v w eq(r₄, j)`, `Store(j)` and
-`Inc(p, j)`, with `w = γ_p C̃(a_ram)` (`protectionWeightAt`). -/
+`Inc(p, j)`, with `w = γ_p C̃(a_ram)` (`protectionWeightAt`). Rust: the protection term of
+`RamValEvaluationSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:310-322`). -/
 def MemoryView.protectionFactors (bits : mem.BitTable) (x : ValueInput mem) (γ : Fin 2 → F128)
     (rows : Tables.PublicRows mem.logKRam mem.logKBytecode := mem.pub) :
     List (Fin (2 ^ mem.logT) → F128) :=
@@ -696,37 +717,44 @@ open BinaryJoltQed.Verifier (Admitted)
 
 variable {admitted : Admitted}
 
-/-- `MemoryView.initialMemoryAt` on an admitted RV64I proof. -/
+/-- `MemoryView.initialMemoryAt` on an admitted RV64I proof. No Rust counterpart: an alias used by
+the statements about admitted RV64I proofs. -/
 abbrev initialMemoryAt (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128)
     (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : F128 :=
   twoPartValue aRam p (Tables.initialRam admitted.widths rows)
 
-/-- `MemoryView.protectionWeightAt` on an admitted RV64I proof. -/
+/-- `MemoryView.protectionWeightAt` on an admitted RV64I proof. No Rust counterpart: an alias used
+by the statements about admitted RV64I proofs. -/
 abbrev protectionWeightAt (γp : F128) (aRam : Fin admitted.logKRam → F128) : F128 :=
   admitted.memoryView.protectionWeightAt γp aRam
 
-/-- `MemoryView.writeAddressTable` on an admitted RV64I proof. -/
+/-- `MemoryView.writeAddressTable` on an admitted RV64I proof. No Rust counterpart: an alias used by
+the statements about admitted RV64I proofs. -/
 abbrev writeAddressTable (bits : BitTable admitted) (aRam : Fin admitted.logKRam → F128)
     (j : Fin (2 ^ admitted.logT))
     (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : F128 :=
   admitted.memoryView.writeAddressTable bits aRam j rows
 
-/-- `MemoryView.storeTable` on an admitted RV64I proof. -/
+/-- `MemoryView.storeTable` on an admitted RV64I proof. No Rust counterpart: an alias used by the
+statements about admitted RV64I proofs. -/
 abbrev storeTable (bits : BitTable admitted) (j : Fin (2 ^ admitted.logT))
     (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : F128 :=
   admitted.memoryView.storeTable bits j rows
 
-/-- `MemoryView.incrementTable` on an admitted RV64I proof. -/
+/-- `MemoryView.incrementTable` on an admitted RV64I proof. No Rust counterpart: an alias used by
+the statements about admitted RV64I proofs. -/
 abbrev incrementTable (bits : BitTable admitted) (p : Fin 6 → F128)
     (j : Fin (2 ^ admitted.logT)) : F128 :=
   admitted.memoryView.incrementTable bits p j
 
-/-- `MemoryView.ramAddressTable` on an admitted RV64I proof. -/
+/-- `MemoryView.ramAddressTable` on an admitted RV64I proof. No Rust counterpart: an alias used by
+the statements about admitted RV64I proofs. -/
 abbrev ramAddressTable (bits : BitTable admitted) (aRam : Fin admitted.logKRam → F128)
     (j : Fin (2 ^ admitted.logT)) : F128 :=
   admitted.memoryView.ramAddressTable bits aRam j
 
-/-- `MemoryView.valueOpenings` on an admitted RV64I proof. -/
+/-- `MemoryView.valueOpenings` on an admitted RV64I proof. No Rust counterpart: an alias used by the
+statements about admitted RV64I proofs. -/
 abbrev valueOpenings (bits : BitTable admitted) (aRam : Fin admitted.logKRam → F128)
     (p : Fin 6 → F128) (r₅ : Fin admitted.logT → F128)
     (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :

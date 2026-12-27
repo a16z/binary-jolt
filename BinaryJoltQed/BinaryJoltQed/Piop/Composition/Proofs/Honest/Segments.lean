@@ -16,7 +16,7 @@ open Interactive Protocol Spec Reduce.Ports
 open private spanEnd from BinaryJoltQed.Spec.Proofs.Blocks
 open private gridLength from BinaryJoltQed.Spec.Proofs.Segments
 
-open private grid_entry cube_blocks from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
+open BinaryJoltQed.Piop.Composition (flatMap_grid_getElem cube_record_blocks)
 
 private def digits (bits : ℕ) (cell : ℕ → PointerIndicator → RecordCell) :=
   ((pointerIndicators (straddleWidths bits)).flatMap recordSpans).map fun group =>
@@ -75,13 +75,14 @@ private theorem straddle_sizes (t ram : ℕ) (family : Spec.StraddleFamily) (cap
 variable {shape : Shape} {inst : Instance shape} {geometry : PortGeometry}
 
 /-- The named blocks of one family, whether the header reserves slots or omits it. -/
-private noncomputable def familyBlocks (inst : Instance shape) (family : Spec.StraddleFamily) :=
+noncomputable def straddleFamilyBlocks (inst : Instance shape) (family : Spec.StraddleFamily) :=
   straddleCells shape.logT shape.logKRam.toNat (inst.header.familySlots family) family
 
 /-- The area of each family's named block is the corresponding power of two. -/
-private theorem family_sizes (inst : Instance shape) (family : Spec.StraddleFamily) :
-    (familyBlocks inst family).map List.length = (inst.header.straddlePrefix family).map (2 ^ ·) := by
-  unfold familyBlocks Header.straddlePrefix
+theorem straddleFamilyBlocks_sizes (inst : Instance shape) (family : Spec.StraddleFamily) :
+    (straddleFamilyBlocks inst family).map List.length =
+      (inst.header.straddlePrefix family).map (2 ^ ·) := by
+  unfold straddleFamilyBlocks Header.straddlePrefix
   exact straddle_sizes _ _ _ _
 
 /-- The occupied families have the header's capacities, rounded up to a power of two by the
@@ -114,20 +115,20 @@ private theorem prefixed_entry {α : Type} (before localBlocks after : List α)
 /-- Load segments come first. A store segment skips exactly the load rectangles. -/
 private theorem family_entry (selected : geometry = PortGeometry.ofAdmitted inst.admitted)
     (family : Reduce.Ports.StraddleFamily) {segment : ℕ} {names : List RecordCell}
-    (found : (familyBlocks inst family.headerFamily)[segment]? = some names) :
+    (found : (straddleFamilyBlocks inst family.headerFamily)[segment]? = some names) :
     let first := if family = .store then (segmentSizes geometry .load).length else 0
     (blocks inst)[first + segment]? = some names ∧
     ((shape.placement.rects.map Rect.logCells).map (2 ^ ·))[first + segment]? =
       some names.length := by
   have mapped : ((inst.header.straddlePrefix family.headerFamily).map (2 ^ ·))[segment]? =
       some names.length := by
-    rw [← family_sizes, List.getElem?_map, found]
+    rw [← straddleFamilyBlocks_sizes, List.getElem?_map, found]
     rfl
   let rest := shape.placement.integer.toList.flatMap fun layout =>
     integerCells shape.logT layout (inst.integerRanks.map Prod.fst)
   let exps := shape.placement.integer.toList.flatMap (integerSegments shape.logT)
-  have shift : (segmentSizes geometry .load).length = (familyBlocks inst .load).length := by
-    have count := congrArg List.length (family_sizes inst .load)
+  have shift : (segmentSizes geometry .load).length = (straddleFamilyBlocks inst .load).length := by
+    have count := congrArg List.length (straddleFamilyBlocks_sizes inst .load)
     rw [(family_geometry selected .load).2.1]
     simpa only [List.length_map, Reduce.Ports.StraddleFamily.load,
       Reduce.Ports.StraddleFamily.headerFamily] using count.symm
@@ -135,8 +136,8 @@ private theorem family_entry (selected : geometry = PortGeometry.ofAdmitted inst
   simp only [blocks, Placement.segments, Spec.StraddleFamily.all, List.flatMap_cons,
     List.flatMap_nil, List.append_nil]
   let first := if family = .store then (segmentSizes geometry .load).length else 0
-  change (familyBlocks inst .load ++ familyBlocks inst .store ++ rest)[first + segment]? =
-           some names ∧
+  change (straddleFamilyBlocks inst .load ++ straddleFamilyBlocks inst .store ++
+           rest)[first + segment]? = some names ∧
          ((inst.header.straddlePrefix .load ++ inst.header.straddlePrefix .store ++
            exps).map (2 ^ ·))[first + segment]? = some names.length
   unfold first
@@ -178,7 +179,7 @@ private theorem segment_piece (selected : geometry = PortGeometry.ofAdmitted ins
     | none => width * geometry.recordCapacity f ≤ index + width * slot ∧
         ∃ cols ∈ columns geometry.logCycles geometry.logRamWords f.headerFamily,
           ∃ c ∈ cols, ∃ rank ≥ geometry.recordCapacity f, c rank = name
-    | some p => ∃ cells, (familyBlocks inst f.headerFamily)[p.1]? = some cells ∧
+    | some p => ∃ cells, (straddleFamilyBlocks inst f.headerFamily)[p.1]? = some cells ∧
         cells[p.2]? = some name := by
   let H := 2 ^ geometry.recordBits f
   let n := geometry.recordCapacity f
@@ -186,7 +187,7 @@ private theorem segment_piece (selected : geometry = PortGeometry.ofAdmitted ins
   have logical : straddleCells geometry.logCycles geometry.logRamWords H f.headerFamily =
       allCols.map (fun cols => grid cols (List.range H)) := by
     rw [cell_grids]
-    have eq := cube_blocks (allCols.map grid) (geometry.recordBits f)
+    have eq := cube_record_blocks (allCols.map grid) (geometry.recordBits f)
     rw [List.flatMap_map, List.map_map] at eq
     exact eq
   rw [logical, List.getElem?_map] at block
@@ -211,7 +212,7 @@ private theorem segment_piece (selected : geometry = PortGeometry.ofAdmitted ins
   have col := List.getElem?_eq_getElem localIndex
   let c := cols[bit % width]
   have hit : c rank = name := by
-    have atBit := grid_entry (List.range H) cols (fun s c => c s)
+    have atBit := flatMap_grid_getElem (List.range H) cols (fun s c => c s)
       (List.getElem?_range hr) col
     rw [same, Nat.mod_add_div] at atBit
     exact Option.some.inj (atBit.symm.trans entry)
@@ -236,17 +237,17 @@ private theorem segment_piece (selected : geometry = PortGeometry.ofAdmitted ins
       rfl
     refine ⟨grid cols span, ?_, ?_⟩
     · have time : geometry.logCycles = shape.logT := by rw [selected]; rfl
-      have place := grid_entry allCols (recordSpans (List.range n)) grid atCols spanHit
+      have place := flatMap_grid_getElem allCols (recordSpans (List.range n)) grid atCols spanHit
       rw [mul_comm, add_comm, show (recordSpans (List.range n)).length =
         (dyadicSpans n).length by simp [recordSpans]] at place
-      rw [familyBlocks, ← family_capacity selected, ← time, ← (family_geometry selected f).1,
-        cell_grids, piece]
+      rw [straddleFamilyBlocks, ← family_capacity selected, ← time,
+        ← (family_geometry selected f).1, cell_grids, piece]
       exact place
     · have onSpan : span[rank - start]? = some rank := by
         unfold span
         rw [List.getElem?_take, ite_eq_left (by omega),
           List.getElem?_drop, Nat.add_sub_of_le low, List.getElem?_range (by omega)]
-      have atBit := grid_entry span cols (fun s c => c s) onSpan col
+      have atBit := flatMap_grid_getElem span cols (fun s c => c s) onSpan col
       rw [same, Nat.mul_sub, ← Nat.add_sub_assoc (Nat.mul_le_mul_left _ low),
         Nat.mod_add_div] at atBit
       rw [location, ← hit]
@@ -316,7 +317,7 @@ theorem straddle_segment (placement : PortPlacement geometry view)
   have pieces :
       match segmentAddress geometry family (vertexIndex slot) segment index with
       | none => inst.recordBit straddles integer name = false
-      | some p => ∃ cells, (familyBlocks inst family.headerFamily)[p.1]? = some cells ∧
+      | some p => ∃ cells, (straddleFamilyBlocks inst family.headerFamily)[p.1]? = some cells ∧
           cells[p.2]? = some name := by
     have mapped := segment_piece selected family (slot := vertexIndex slot) (index := index)
       block length entry

@@ -30,8 +30,8 @@ zero, and at a straddling store the lane relation forces the native increment to
 * `RecordCycle`, `StoreRecordCycle`: the cycles that a live record names.
 * `PortReadsAtRecords`, `PortWritesAtStores`: every port read, and every port write, falls on
   such a cycle (unproved facts about the port tables).
-* `StraddleCyclesQuiet`: no native store change at a straddling cycle (unproved fact about the
-  lane relation and the bytecode).
+* `StraddleCyclesQuiet`: no native store change at a straddling cycle (a hypothesis here,
+  proved under `ZicclsmPre` by `straddleCyclesQuiet_of_zicclsmPre`).
 * `zicclsmProtectedResidual`: the native protected-write residual under mask 2.
 
 ## Main statements
@@ -107,7 +107,9 @@ def StoreRecordCycle (rows : StraddleRows) (j : Fin (2 ^ adm.layout.logT)) : Pro
 /-- **No native store change at a straddling cycle**: at a cycle whose access kind and byte
 offset are a pair of the load family the bytecode store flag `Store(j)` is zero, and at a cycle
 whose access kind and byte offset are a pair of the store family the native increment
-`Inc[b, j]` is zero at every bit. This premise is unproved here. Public bytecode clears the store
+`Inc[b, j]` is zero at every bit. Lemmas here take it as a hypothesis;
+`straddleCyclesQuiet_of_zicclsmPre` (`Zicclsm/RoutedColumns.lean`) proves it under `ZicclsmPre`.
+Public bytecode clears the store
 flag of every load kind (`crates/binary-jolt-verifier/src/public/bytecode.rs:471-473`),
 which bytecode read checking binds. The lane block `RamResidual = Store·Inc + StoreInc`
 (`crates/binary-jolt-arith/src/words/lane.rs:18`) has the empty store form at a straddling

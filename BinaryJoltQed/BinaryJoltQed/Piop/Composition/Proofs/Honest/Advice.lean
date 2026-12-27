@@ -14,11 +14,11 @@ open Integer Integer.Records Spec Rv64i
 open private contains covered_span from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Packing
 open Integer.Records.Admission
 open private shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
-open private rank_record rank_lookup mem_records records_nodup from
-  BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records
+  (atRank_recordRanks atRank_eq_canonical_get mem_canonical_records canonical_records_nodup)
 open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 open private wideRecords wide_index from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Ranks
-open private grid_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
+open BinaryJoltQed.Piop.Composition (flatMap_grid_getElem)
 open private rankLocation from BinaryJoltQed.Spec.Proofs.Integer
 
 /-- The indices of the advice bits in one row of the shared rectangle. -/
@@ -30,7 +30,7 @@ private theorem paired_column (cell : ℕ) (bound : cell < 64) :
     (wordOffsets 32 true)[cell]? = some (cell / 2 + cell % 2 * 32) := by
   have indices : [0, 1][cell % 2]? = some (cell % 2) := by
     rcases show cell % 2 = 0 ∨ cell % 2 = 1 by omega with h | h <;> rw [h] <;> rfl
-  have entry := grid_entry (List.range 32) [0, 1] (fun bit half => bit + half * 32)
+  have entry := flatMap_grid_getElem (List.range 32) [0, 1] (fun bit half => bit + half * 32)
     (List.getElem?_range (show cell / 2 < 32 by omega)) indices
   have rows (bit : ℕ) : [0, 1].map (fun half => bit + half * 32) = [bit, 32 + bit] := by
     simp [Nat.add_comm]
@@ -44,8 +44,8 @@ theorem Configured.LivePlan.rank_entry {op : MOpcode} {index : ℕ}
     (active : index < live.front.packing.placement.counts op) :
     inst.integerRanks[(live.front.packing.placement.recordRanks op index).1]? =
       some (op, index) := by
-  have entry := rank_record live.front.packing.placement op index active
-  rw [rank_lookup] at entry
+  have entry := atRank_recordRanks live.front.packing.placement op index active
+  rw [atRank_eq_canonical_get] at entry
   rw [Instance.integerRanks, shared_tiles]
   exact entry
 
@@ -150,7 +150,7 @@ private theorem shared_entry (p : RecordPlacement) (time : ℕ) (layout : Intege
   have row := slice_entry (k := height) rows (List.getElem?_range hr)
     (by rw [show rows.length = p.ranks from List.length_range]; exact inside.1)
     (by rw [show rows.length = p.ranks from List.length_range]; exact inside.2.1)
-  have hit := grid_entry _ cols RecordCell.advice row column
+  have hit := flatMap_grid_getElem _ cols RecordCell.advice row column
   rw [show cols.length = 2 ^ p.wordLogStride from width, show rows.length = p.ranks from List.length_range,
     Nat.add_comm, Nat.mul_comm] at hit
   rw [show rows.length = p.ranks from List.length_range]
@@ -183,7 +183,7 @@ private theorem wide_entry (p : RecordPlacement) (op : MOpcode) (index : ℕ)
   dsimp only [RecordPlacement.recordRanks]
   split
   · rename_i miss
-    obtain ⟨tile, member, hit⟩ := List.mem_flatMap.mp ((mem_records _ _ _).mpr active)
+    obtain ⟨tile, member, hit⟩ := List.mem_flatMap.mp ((mem_canonical_records _ _ _).mpr active)
     obtain ⟨j, hj, heq⟩ := List.mem_map.mp hit
     simp only [Prod.mk.injEq] at heq
     have bound := List.mem_range.mp hj
@@ -233,7 +233,7 @@ theorem Configured.LivePlan.upper_entry (op : MOpcode) (index : ℕ)
   have same := live.rank_entry active
   have unique : inst.integerRanks.Nodup := by
     rw [Instance.integerRanks, shared_tiles]
-    exact records_nodup _
+    exact canonical_records_nodup _
   obtain ⟨_, left⟩ := List.getElem?_eq_some_iff.mp entry
   obtain ⟨_, right⟩ := List.getElem?_eq_some_iff.mp same
   have atRank := unique.getElem_inj_iff.mp (left.trans right.symm)

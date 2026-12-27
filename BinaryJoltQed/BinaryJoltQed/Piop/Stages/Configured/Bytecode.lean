@@ -32,18 +32,23 @@ writes its output in any record `Out` that `mk` and `fst` translate from and to 
 
 * `BytecodeView`, `BytecodeView.haltCheck`, `BytecodeView.FinalRowHalts`,
   `BytecodeView.haltCheckStage`: the view and the halt check on its rows.
-
-## Main statements
-
-* `BytecodeView.haltCheck_iff`: the halt check holds exactly when the final row is the claimed
-  halt: the configured packed-row identities give an invalid row no variant selector, so a row
-  that selects the halt variant is valid.
 * `BytecodeView.Points`, `BytecodeView.Input`, `BytecodeView.Output`: the claims.
 * `BytecodeView.trueValue`, `BytecodeView.claimed`, `BytecodeView.InputHolds`,
   `BytecodeView.SumHolds`, `BytecodeView.trueAddressClaim`, `BytecodeView.Post`.
 * `BytecodeView.batch`, `BytecodeView.mirror`, `BytecodeView.draw`: the pieces.
 * `BytecodeView.addressStage`, `BytecodeView.stage`, `BytecodeView.hostedAddressStage`,
   `BytecodeView.hostedStage`: the stage with no hosted member and with a hosted group.
+* `BytecodeView.addressTranscript`, `BytecodeView.transcript`: the transcripts of the stage with
+  no hosted member.
+
+## Main statements
+
+* `BytecodeView.haltCheck_iff`: the halt check holds exactly when the final row is the claimed
+  halt: the configured packed-row identities give an invalid row no variant selector, so a row
+  that selects the halt variant is valid.
+* `BytecodeView.eval_addressStage`, `BytecodeView.eval_stage`: the verifier's checks of the stage
+  with no hosted member, in transcript order: the public halt check, the round checks and the
+  terminal check `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))`.
 -/
 
 noncomputable section
@@ -407,6 +412,86 @@ def stage (fst_mk : ∀ y, fst (mk y) = y) {In : Type} (next : In → J) : Stage
   (V.haltCheckStage next fun x d => V.InputHolds addedRow (inp x) (bitsOf d) ∧
       BytecodeMirrorRestricted V.layout (inp x).points.r₃ (bitsOf d)).seq
     (V.addressStage addedRow inp bitsOf mk fst fst_mk) id
+
+/-! ## The verifier's checks -/
+
+section Checks
+
+variable (fst_mk : ∀ y, fst (mk y) = y)
+
+/-- **The transcript of the address reduction**: `γ`, `β`, the address rounds and `z_bc`. -/
+def addressTranscript (γ : BytecodeTerm ⊕ A → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (V.batch addedRow inp bitsOf id mk fst).roundsSpec) (z : F128) :
+    OracleTranscript (V.addressStage addedRow inp bitsOf mk fst fst_mk).spec :=
+  (V.draw addedRow inp bitsOf id
+      fun x d => BytecodeMirrorRestricted V.layout (inp x).points.r₃ (bitsOf d)).seqTranscript
+    (input := id) (V.batch addedRow inp bitsOf id mk fst).stage ⟨γ, ⟨⟩⟩
+    ((V.batch addedRow inp bitsOf id mk fst).transcript β rounds z)
+
+/-- **The transcript of `memory.bytecode`**: the halt check sends and draws nothing, then `γ`,
+`β`, the address rounds and `z_bc`. -/
+def transcript {In : Type} (next : In → J) (γ : BytecodeTerm ⊕ A → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (V.batch addedRow inp bitsOf id mk fst).roundsSpec) (z : F128) :
+    OracleTranscript (V.stage addedRow inp bitsOf mk fst fst_mk next).spec :=
+  (V.haltCheckStage next fun x d => V.InputHolds addedRow (inp x) (bitsOf d) ∧
+      BytecodeMirrorRestricted V.layout (inp x).points.r₃ (bitsOf d)).seqTranscript
+    (input := id) (V.addressStage addedRow inp bitsOf mk fst fst_mk) ⟨⟩
+    (V.addressTranscript addedRow inp bitsOf mk fst fst_mk γ β rounds z)
+
+/-- **The verifier's checks of the address reduction**, in transcript order: the round checks of
+the rounds from `β c_in`, where `c_in = ∑_s γ_s v_s` combines the input claims, with each
+coefficient of `X` recovered from its target (`decode`), which give `a_bc` and `v'`; then the
+terminal check `v' = β (z_bc + γ_κ eq(f, a_bc) ∑_y col_y(a_bc))` over the configured variant
+lanes. It outputs `z_bc` at `a_bc` with `γ`. -/
+theorem eval_addressStage (x : J) (d : O.Data) (γ : BytecodeTerm ⊕ A → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (V.batch addedRow inp bitsOf id mk fst).roundsSpec) (z : F128) :
+    ((V.addressStage addedRow inp bitsOf mk fst fst_mk).script x).eval d
+        (V.addressTranscript addedRow inp bitsOf mk fst fst_mk γ β rounds z) =
+      let B := V.batch addedRow inp bitsOf id mk fst
+      let claim := β () * V.inputClaim (inp x) γ
+      let tr := B.decode claim rounds
+      let a := B.point tr
+      let v' := B.finalValue claim tr
+      (B.roundChecks claim tr ++ [⟨"terminal",
+          decide (v' = β () * (z + γ (.inl .kappa) * eqFinal V.pub a * V.columnSum a))⟩],
+        mk ⟨x, γ, a, z⟩, d) := by
+  dsimp -zeta only [addressStage, draw, addressTranscript]
+  refine (eval_drawStage_seq (V.batch addedRow inp bitsOf id mk fst) _ x d γ β rounds z).trans ?_
+  have one (f : (V.batch addedRow inp bitsOf id mk fst).Member → F128) : ∑ m, f m = f () :=
+    Fintype.sum_unique (ι := Unit) f
+  simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, one,
+    show (V.batch addedRow inp bitsOf id mk fst).deferred = none from rfl,
+    ne_eq, not_true_eq_false, false_or, Option.map_none]
+  erw [BatchSpec.expected_of_full _ (fun _ => rfl) rfl, one]
+  rfl
+
+/-- **The verifier's checks of `memory.bytecode`**, in transcript order: the public halt check on
+the configured rows (`haltCheck`), then the checks of the address reduction
+(`eval_addressStage`) on the input claims `next x`. Rust makes the halt check in
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
+(lines 325-349) and the terminal check in `native_terminal` (lines 1046-1062). -/
+theorem eval_stage {In : Type} (next : In → J) (x : In) (d : O.Data)
+    (γ : BytecodeTerm ⊕ A → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (V.batch addedRow inp bitsOf id mk fst).roundsSpec) (z : F128) :
+    ((V.stage addedRow inp bitsOf mk fst fst_mk next).script x).eval d
+        (V.transcript addedRow inp bitsOf mk fst fst_mk next γ β rounds z) =
+      let B := V.batch addedRow inp bitsOf id mk fst
+      let claim := β () * V.inputClaim (inp (next x)) γ
+      let tr := B.decode claim rounds
+      let a := B.point tr
+      let v' := B.finalValue claim tr
+      (⟨"public halt", V.haltCheck⟩ :: (B.roundChecks claim tr ++ [⟨"terminal",
+          decide (v' = β () * (z + γ (.inl .kappa) * eqFinal V.pub a * V.columnSum a))⟩]),
+        mk ⟨next x, γ, a, z⟩, d) := by
+  refine (Stage.eval_seq
+    (V.haltCheckStage next fun x d => V.InputHolds addedRow (inp x) (bitsOf d) ∧
+      BytecodeMirrorRestricted V.layout (inp x).points.r₃ (bitsOf d))
+    (V.addressStage addedRow inp bitsOf mk fst fst_mk) id x d ⟨⟩
+    (V.addressTranscript addedRow inp bitsOf mk fst fst_mk γ β rounds z)).trans ?_
+  exact congrArg (fun r => (⟨"public halt", V.haltCheck⟩ :: r.1, r.2.1, r.2.2))
+    (V.eval_addressStage addedRow inp bitsOf mk fst fst_mk (next x) d γ β rounds z)
+
+end Checks
 
 /-- **The address reduction with a hosted group `G`**: the draw of the coefficients, which
 passes the group's input claims on, then the native batch extended by `G` (`hostExtend`), with

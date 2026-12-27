@@ -43,7 +43,7 @@ open private extend_eq extend_constant from BinaryJoltQed.Piop.Router.Cycles.Pro
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
 /-- Fixing all the row and cycle coordinates evaluates the interpolated lane at that point. -/
-private theorem outer_factor_eval (point : Fin (6 + domain.logT) → F128)
+theorem outerFactor_eval_point (point : Fin (6 + domain.logT) → F128)
     (factor : Fin 64 → Fin (2 ^ domain.logT) → F128) :
     Slots.outerFactor (domain := domain) ⟨List.ofFn point, by simp⟩ factor =
       MvPolynomial.eval point (MvPolynomial.MLE'
@@ -76,7 +76,7 @@ theorem outer_terms : NativeTermsAgree (outerNative tables load tau) := by
     rw [← CompPoly.CMlPolynomialEval.eval_ofFn_eq_MvPolynomial_MLE',
       Cycles.eval_table_eq_mleAt, extend_eq]
   simp only [outerNative, boundedPolynomial, ite_eq_left cubic]
-  simp [Slots.NativeRouting.configured, outer_factor_eval, outerPolynomial, equality]
+  simp [Slots.NativeRouting.configured, outerFactor_eval_point, outerPolynomial, equality]
 
 -- CHECK: crates/binary-jolt-verifier/src/stages/router/slots/verify.rs::from_upstream
 /-- A true joint report gives the native slot input even when a sparse member extends
@@ -107,7 +107,7 @@ open private mleAt_two_digits mleAt_three_digits mleAt_append from
   BinaryJoltQed.Piop.Router.Cycles.Proofs.Languages
 
 /-- The configured selector separates over the disjoint digits of the slot point. -/
-private theorem selector_product (x : Fin 17 → F128) (witness : BitTable admitted)
+theorem configured_selector_product (x : Fin 17 → F128) (witness : BitTable admitted)
     (r : Tables.LaneRouter) (j : Fin (2 ^ admitted.logT)) :
     mleAt (fun i => x (r.selectSlot i))
       (fun a => Tables.select admitted.widths (fieldTable witness) native.pub r a j) =
@@ -152,7 +152,7 @@ private theorem selector_product (x : Fin 17 → F128) (witness : BitTable admit
 open CPoly
 
 /-- On Boolean cycles each restricted polynomial reads the corresponding table entry. -/
-private theorem cycle_sum (columns : Fin 5 → Fin (2 ^ admitted.logT) → F128) :
+theorem cycleProduct_boolean_sum (columns : Fin 5 → Fin (2 ^ admitted.logT) → F128) :
     (∑ v : Fin admitted.logT → Fin 2,
       (Cycles.cycleProduct (Cycles.FixedCycleCoordinates.initial admitted) columns).eval
         (![0, 1] ∘ v)) = ∑ j, ∏ i, columns i j := by
@@ -188,7 +188,7 @@ theorem cycles_of_slots (load advice store : Bool) (phase : Option Cycles.LinkPh
     (Cycles.cycleProduct (Cycles.FixedCycleCoordinates.initial admitted)
       (factors native trace records input load index data)).eval (![0, 1] ∘ v)) =
     slots.claims.folds (Cycles.memberCatalogueRouter index)
-  rw [cycle_sum, folds]
+  rw [cycleProduct_boolean_sum, folds]
   unfold Slots.MachineTables.foldAt
   refine Finset.sum_congr rfl fun j _ => ?_
   rw [Fin.prod_univ_five]
@@ -198,7 +198,7 @@ theorem cycles_of_slots (load advice store : Bool) (phase : Option Cycles.LinkPh
   change col 0 j * col 1 j * selected 0 j * selected 1 j * selected 2 j =
     col 0 j * col 1 j * mleAt (fun i => slots.claims.slotPoint (router.toLane.selectSlot i))
       (fun a => Tables.select admitted.widths (fieldTable (trace data)) native.pub router.toLane a j)
-  rw [selector_product native]
+  rw [configured_selector_product native]
   simp only [selected, mul_assoc]
 
 variable {shape : Spec.Shape} {inst : Spec.Instance shape}
@@ -206,7 +206,7 @@ variable {shape : Spec.Shape} {inst : Spec.Instance shape}
 open Integer (multilinearAt)
 
 /-- The bridge and the native router use the same little-endian interpolation weights. -/
-private theorem bridge_mle {n : ℕ} (point : Fin n → F128) (table : Fin (2 ^ n) → F128) :
+theorem bridge_weights_mleAt {n : ℕ} (point : Fin n → F128) (table : Fin (2 ^ n) → F128) :
     multilinearAt point table = mleAt point table := by
   simp only [mleAt, multilinearAt, Integer.Bridge.eq_bits_cubeWeight]
 
@@ -276,7 +276,7 @@ private theorem count_extension {n : ℕ} (inst : Spec.Instance shape) (w : Witn
       extend_constant, mul_zero]
 
 /-- The high two bits select the three words of Memory, leaving the fourth zero. -/
-private theorem memory_digit (x : Fin 6 → F128) (y : Fin 2 → F128)
+theorem memory_word_digit_mle (x : Fin 6 → F128) (y : Fin 2 → F128)
     (a b c : Fin 64 → F128) :
     mleAt (Fin.append x y) (fun s =>
       let bit : Fin 64 := ⟨s.val % 64, Nat.mod_lt _ (by decide)⟩
@@ -302,7 +302,7 @@ variable (x : Fin 17 → F128) (r : Fin admitted.logT → F128) (w : BitTable ad
   (recs : List Rv64i.StraddleRecord)
 
 /-- Only the load family contributes the third Memory word. -/
-private theorem memory_source (load : Bool) :
+theorem memory_source_opening (load : Bool) :
     let v := nativeValues native recs x r w
     let y := slice x 9 2
     mleAt r (cycleFactor admitted (Constraints.Run.source admitted.widths (fieldTable w)
@@ -324,7 +324,7 @@ private theorem memory_source (load : Bool) :
         Constraints.Run.source admitted.widths (fieldTable w) recs native.pub true load .memory s j) =
       eqAt y 0 * word ram j + eqAt y 1 * word rd j + eqAt y 2 *
         mleAt (slice x 0 6) (fun a => if load then inc a j else 0) := by
-    refine Eq.trans ?_ (memory_digit (slice x 0 6) y (fun a => ram a j) (fun a => rd a j)
+    refine Eq.trans ?_ (memory_word_digit_mle (slice x 0 6) y (fun a => ram a j) (fun a => rd a j)
       (fun a => if load then inc a j else 0))
     apply congrArg (mleAt _)
     funext s
@@ -335,7 +335,7 @@ private theorem memory_source (load : Bool) :
   cases load <;> simp only [Bool.false_eq_true, ↓reduceIte, extend_constant] <;> rfl
 
 /-- The Variant source reads eight words, the raw variant bits and one constant address. -/
-private theorem variant_source :
+theorem variant_source_opening :
     mleAt r (cycleFactor admitted (Tables.source admitted.widths (fieldTable w) native.pub
       .variant) (fun i => x (Slots.sourceSlot true .variant i))) =
       (∑ n, variantWordWeight x n * variantWordValues (nativeValues native recs x r w) n) +
@@ -363,7 +363,7 @@ private theorem variant_source :
   rfl
 
 /-- Compare selects three words and the bit-zero entry of the fourth word. -/
-private theorem compare_source (load : Bool) :
+theorem compare_source_opening (load : Bool) :
     let values := nativeValues native recs x r w
     mleAt r (cycleFactor admitted (Constraints.Run.source admitted.widths (fieldTable w)
       recs native.pub true load
@@ -391,7 +391,7 @@ private theorem compare_source (load : Bool) :
   rfl
 
 /-- Branch selects the fall-through PC or PC plus immediate at slot six. -/
-private theorem branch_source (load : Bool) :
+theorem branch_source_opening (load : Bool) :
     mleAt r (cycleFactor admitted (Constraints.Run.source admitted.widths (fieldTable w)
       recs native.pub true load
       .branch) (fun i => x (Slots.sourceSlot true .branch i))) =
@@ -410,7 +410,7 @@ private theorem branch_source (load : Bool) :
   rfl
 
 /-- Shift reads the second register directly. -/
-private theorem shift_source (load : Bool) :
+theorem shift_source_opening (load : Bool) :
     mleAt r (cycleFactor admitted (Constraints.Run.source admitted.widths (fieldTable w)
       recs native.pub true load
       .shift) (fun i => x (Slots.sourceSlot true .shift i))) = (nativeValues native recs x r w).rs2 := by
@@ -423,7 +423,7 @@ private theorem shift_source (load : Bool) :
   rfl
 
 /-- The Variant opening adds the load and store counts to the ordinary eight words. -/
-private theorem variant_counts (inst : Spec.Instance shape) (sheets : Witness shape) (load : Bool) :
+theorem variant_counts_opening (inst : Spec.Instance shape) (sheets : Witness shape) (load : Bool) :
     let records := inst.decodeStraddle sheets
     let v := nativeValues native records x r w
     let occ := (PortGeometry.ofAdmitted inst.admitted).occupied
@@ -436,7 +436,7 @@ private theorem variant_counts (inst : Spec.Instance shape) (sheets : Witness sh
         (count false (64 * 13) + count true (64 * 14)) := by
   have pt : (fun i => x (Slots.sourceSlot true .variant i)) = slice x 0 10 := by
     funext i; fin_cases i <;> rfl
-  have ordinary := variant_source native x r w (inst.decodeStraddle sheets)
+  have ordinary := variant_source_opening native x r w (inst.decodeStraddle sheets)
   dsimp only
   rw [← ordinary]
   unfold cycleFactor
@@ -449,14 +449,14 @@ private theorem variant_counts (inst : Spec.Instance shape) (sheets : Witness sh
 end Sources
 
 /-- Keeping the source width with its slot map lets the mask specialize both together. -/
-private noncomputable def source_column (zicclsm load : Bool) (router : Protocol.Router)
+noncomputable def nativeSourceColumn (zicclsm load : Bool) (router : Protocol.Router)
     (x : Fin 17 → F128) (w : BitTable admitted) (recs : List Rv64i.StraddleRecord) :=
   cycleFactor admitted
     (Constraints.Run.source admitted.widths (fieldTable w) recs native.pub zicclsm load router.toLane)
     (fun i => x (Slots.sourceSlot zicclsm router i))
 
 /-- The Variant selector multiplies the ordinary words and the two counts alike. -/
-private theorem variant_distribute (weight words counts selector : F128) :
+theorem variant_selector_distribute (weight words counts selector : F128) :
     weight * (words + counts) * selector =
       weight * (words * selector + selector * counts) := by
   rw [mul_assoc, add_mul, mul_comm counts]
@@ -476,23 +476,28 @@ private theorem router_product (mask : shape.configuration.mask = 3) (rows : Nat
   let router := memberCatalogueRouter index
   let sel := selectors native input.slotPoint (trace data) router.toLane
   change mleAt point (equalityTable admitted input.outerCyclePoint) *
-    mleAt point (source_column native native.configuration.zicclsm (occ .load) router
+    mleAt point (nativeSourceColumn native native.configuration.zicclsm (occ .load) router
       input.slotPoint (trace data) (records data)) *
     mleAt point (sel 0) * mleAt point (sel 1) * mleAt point (sel 2) = _
   have he : mleAt point (equalityTable admitted input.outerCyclePoint) =
       Protocol.eq input.outerCyclePoint point := extend_eq _ _
   rw [he, (configured rows mask).2]
-  have variant := variant_counts native input.slotPoint point (trace data) inst (read data)
-  have shift := shift_source native input.slotPoint point (trace data) (inst.decodeStraddle (read data))
-  have compare := compare_source native input.slotPoint point (trace data) (inst.decodeStraddle (read data))
-  have branch := branch_source native input.slotPoint point (trace data) (inst.decodeStraddle (read data))
-  have memory := memory_source native input.slotPoint point (trace data) (inst.decodeStraddle (read data))
+  have variant := variant_counts_opening native input.slotPoint point (trace data) inst (read data)
+  have shift := shift_source_opening native input.slotPoint point (trace data) (inst.decodeStraddle
+      (read data))
+  have compare := compare_source_opening native input.slotPoint point (trace data)
+      (inst.decodeStraddle (read data))
+  have branch := branch_source_opening native input.slotPoint point (trace data)
+      (inst.decodeStraddle (read data))
+  have memory := memory_source_opening native input.slotPoint point (trace data)
+      (inst.decodeStraddle (read data))
   dsimp only [sel, router, values, records, occ]
   fin_cases index <;>
-    simp [source_column, memberCatalogueRouter, Protocol.Router.toLane, selectors, extend_constant,
+    simp [nativeSourceColumn, memberCatalogueRouter, Protocol.Router.toLane, selectors,
+        extend_constant,
       routerTerm, routerValues, memberOutput, CycleValues.incrementValue,
       variant, memory, shift, compare, branch, -mul_eq_mul_left_iff]
-  · exact variant_distribute _ _ _ _
+  · exact variant_selector_distribute _ _ _ _
   all_goals
     simp only [mul_assoc]
     rfl
@@ -518,7 +523,7 @@ theorem router_terminal (mask : shape.configuration.mask = 3) (rows : NativeRows
   change _ = (Cycles.cycleProduct (FixedCycleCoordinates.initial admitted)
     (factors native trace records input (occ .load) index data)).eval point
   simp only [Cycles.cycleProduct, restrictedCycleTable, FixedCycleCoordinates.initial,
-    CMvPolynomial.eval_mul, initial_table, bridge_mle, records, occ]
+    CMvPolynomial.eval_mul, initial_table, bridge_weights_mleAt, records, occ]
 
 -- CHECK: crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::LinkDraws::terms
 /-- Both links use the native destination opening. Only the load link needs the
@@ -537,13 +542,13 @@ theorem shared_words (placement : PortPlacement geometry view) (input : Cycles.I
     exact (Cycles.eval_table_eq_mleAt _ point).symm
 
 /-- The prefix and the slot router fix the same six low coordinates. -/
-private theorem low_bits (slot : Fin 17 → F128) :
+theorem slot_low_bits_slice (slot : Fin 17 → F128) :
     (fun i : Fin 6 => slot (Fin.castLE (by decide) i)) = slice slot 0 6 := by
   funext i
   fin_cases i <;> rfl
 
 /-- Interpolating a native word or scalar at the gather prefix gives its router opening. -/
-private theorem gather_sources (bridge : BridgeView bundle) (record : SlotRecord bridge)
+theorem gather_native_values_agree (bridge : BridgeView bundle) (record : SlotRecord bridge)
     (point : Fin bridge.logT → F128) (data : bundle.Data) :
     NativeValuesAgree bridge data record.pending.bitPoint point
       (routerValues bridge.bytecode bridge.trace bridge.straddles record.projectInput
@@ -559,8 +564,8 @@ private theorem gather_sources (bridge : BridgeView bundle) (record : SlotRecord
           (fun bit => table bit cycle) := by
     funext cycle
     rw [bits]
-    exact bridge_mle _ (fun bit => table bit cycle)
-  simp only [bridge_mle, at_bits, BridgeView.nativeSource, extend_constant]
+    exact bridge_weights_mleAt _ (fun bit => table bit cycle)
+  simp only [bridge_weights_mleAt, at_bits, BridgeView.nativeSource, extend_constant]
   rfl
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles
@@ -579,18 +584,19 @@ theorem gather_openings (live : LivePlan inst) {read : bundle.Data → Witness s
     change opening = routerValues bridge.bytecode bridge.trace bridge.straddles
       record.projectInput bridge.straddleLoad true bridge.straddleStore point data at reported
     subst opening
-    exact ⟨gather_sources bridge record point data, shared_words bridge.bytecode bridge.trace
+    exact ⟨gather_native_values_agree bridge record point data, shared_words bridge.bytecode
+        bridge.trace
       bridge.straddles placement record.projectInput true linked point data⟩
   · intro output data reported _
     change output.native.2.1 = routerValues bridge.bytecode bridge.trace bridge.straddles
       record.projectInput bridge.straddleLoad true bridge.straddleStore output.native.1 data at reported
     change output.native.2.1.adviceValue = multilinearAt output.native.1
       (bridge.adviceTable data) ∧ 0 = multilinearAt output.native.1 (bridge.otherCountTable data)
-    rw [reported, bridge_mle, bridge_mle]
+    rw [reported, bridge_weights_mleAt, bridge_weights_mleAt]
     exact ⟨rfl, (extend_constant output.native.1 0).symm⟩
 
 /-- Both branches of the read protocol report the native openings over the port history. -/
-private theorem reported_read_values {config : Read.ReadConfig} {plan : Read.PortPlan}
+theorem read_reported_values {config : Read.ReadConfig} {plan : Read.PortPlan}
     {bits : bundle.Data → Read.ReadBits config} {hooks : Read.PortHooks config bundle plan}
     {output : Read.ConfiguredOutput config plan} {data : bundle.Data}
     (reported : (output, data) ∈ Read.configuredOutputLanguage config bundle bits plan hooks) :
@@ -601,7 +607,7 @@ private theorem reported_read_values {config : Read.ReadConfig} {plan : Read.Por
   | cons _ _ => exact reported.values
 
 /-- The address prefix and cycle suffix recover the original read point. -/
-private theorem value_points (placement : PortPlacement geometry view)
+theorem value_read_points (placement : PortPlacement geometry view)
     (router : RouterClaims admitted geometry) (read : Read.ReadOutput (readConfig native)) :
     let input := Value.projectInput (valueView native placement router) read
     input.aRam = read.aRam ∧ input.r₄ = read.r₄ := by
@@ -642,11 +648,11 @@ theorem value_of_read (placement : PortPlacement geometry view)
     rw [sameTrace, add_right_comm]
     rfl
   have opened : read.values = Read.portTrueValues (readConfig native) (readHooks native placement)
-      (trace data) data read.p read.γp read.aRam read.r₄ := reported_read_values reported
+      (trace data) data read.p read.γp read.aRam read.r₄ := read_reported_values reported
   apply (Value.inputLanguage_iff_portValueClaims _ _ _).mpr
   let input := Value.projectInput (valueView native placement router) read
   have hp : input.p = read.p := point.symm
-  obtain ⟨ha, hr⟩ := value_points native placement router read
+  obtain ⟨ha, hr⟩ := value_read_points native placement router read
   rw [Value.ValueInput.aReg, ha, hr, hp, reg]
   change (read.values.registersVal = _) ∧ (read.values.ramVal = _) ∧ (read.values.ramFinal = _)
   rw [opened]
@@ -656,7 +662,7 @@ theorem value_of_read (placement : PortPlacement geometry view)
   exact ⟨rfl, rfl, rfl⟩
 
 open private folds_at from BinaryJoltQed.Piop.Memory.Bytecode.Proofs.Configured
-open private sum_table from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
+open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
 
 -- CHECK: crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream
 /-- The reported native values give the eight openings of the last reduction.
@@ -684,13 +690,13 @@ theorem native_openings (placement : PortPlacement geometry view)
       Vector.getElem_ofFn] <;> rfl
   have readValues : claims.reads.values = Read.portTrueValues (readConfig native)
       (readHooks native placement) (trace data) data claims.reads.p claims.reads.γp
-      claims.reads.aRam claims.reads.r₄ := reported_read_values reads
+      claims.reads.aRam claims.reads.r₄ := read_reported_values reads
   have valueValues : claims.value.values = Value.nativeValuesAt (valueTables native placement)
       claims.reads.aRam (fun i => claims.router.slot (Fin.castLE (by decide) i))
       claims.value.r₅ data := by
     have reported := values.1
     dsimp only [Value.pendingOutput] at reported
-    rw [(value_points native placement claims.router claims.reads).1] at reported
+    rw [(value_read_points native placement claims.router claims.reads).1] at reported
     exact reported
   unfold Reduce.Cycles.CanonicalClaimsHold
   rw [folds]
@@ -713,16 +719,16 @@ theorem native_openings (placement : PortPlacement geometry view)
       claims.reads.aRam) = _
     unfold Value.ramAddressTable
     rw [sameTrace]
-    exact sum_table claims.reads.aRam claims.value.r₅
+    exact sum_row_extensions_tableAt claims.reads.aRam claims.value.r₅
       (Tables.ramRa admitted.widths (fieldTable (trace data)))
   · rw [router]
-    exact sum_table (slice claims.router.slot 0 10) claims.router.cycle
+    exact sum_row_extensions_tableAt (slice claims.router.slot 0 10) claims.router.cycle
       (Tables.variantBits admitted.widths (fieldTable (trace data)))
   · rw [router]
-    exact sum_table (slice claims.router.slot 6 3) claims.router.cycle
+    exact sum_row_extensions_tableAt (slice claims.router.slot 6 3) claims.router.cycle
       (Tables.posTable (fieldTable (trace data)) 0)
   · rw [router]
-    exact sum_table (slice claims.router.slot 9 3) claims.router.cycle
+    exact sum_row_extensions_tableAt (slice claims.router.slot 9 3) claims.router.cycle
       (Tables.posTable (fieldTable (trace data)) 1)
   · rw [router]
     rfl
@@ -730,12 +736,12 @@ theorem native_openings (placement : PortPlacement geometry view)
     change mleAt claims.value.r₅ (Value.incrementTable (valueTables native placement) data
       claims.reads.p) = _
     unfold Value.incrementTable
-    rw [sameTrace, point, low_bits]
-    exact sum_table (slice claims.router.slot 0 6) claims.value.r₅
+    rw [sameTrace, point, slot_low_bits_slice]
+    exact sum_row_extensions_tableAt (slice claims.router.slot 0 6) claims.value.r₅
       (Tables.incTable (fieldTable (trace data)))
 
 /-- Interpolating a rectangular array gives the same value in either order. -/
-private theorem swap_mle {m n : ℕ} (x : Fin m → F128) (y : Fin n → F128)
+theorem mleAt_swap {m n : ℕ} (x : Fin m → F128) (y : Fin n → F128)
     (table : Fin (2 ^ m) → Fin (2 ^ n) → F128) :
     (mleAt x fun i => mleAt y (table i)) = mleAt y fun j => mleAt x fun i => table i j := by
   simp only [mleAt, Finset.mul_sum]
@@ -743,7 +749,7 @@ private theorem swap_mle {m n : ℕ} (x : Fin m → F128) (y : Fin n → F128)
   exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => mul_left_comm _ _ _
 
 /-- Splitting the column index at bit eight recovers the in-sheet column and sheet number. -/
-private theorem column_answer {sheets cycles : ℕ} (hs : sheets = shape.placement.logSheets)
+theorem column_answer_split {sheets cycles : ℕ} (hs : sheets = shape.placement.logSheets)
     (ht : cycles = shape.logT) (data : Witness shape)
     (x : Fin (8 + sheets) → F128) (r : Fin cycles → F128) :
     (original shape).answer data (columnQuery shape x r) =
@@ -765,7 +771,7 @@ private theorem column_answer {sheets cycles : ℕ} (hs : sheets = shape.placeme
     simp [slice, EvalContext.coord, i.isLt]
   change (multilinearAt high fun sheet => multilinearAt (slice r 0 shape.logT) fun cycle =>
     multilinearAt low fun column => Integer.Records.boolField (data sheet cycle column)) = _
-  simp only [bridge_mle, full]
+  simp only [bridge_weights_mleAt, full]
   conv => rhs; arg 1; rw [← split]
   rw [mleAt_append]
   have index (a : Fin (2 ^ 8)) (b : Fin (2 ^ shape.placement.logSheets))
@@ -780,8 +786,8 @@ private theorem column_answer {sheets cycles : ℕ} (hs : sheets = shape.placeme
     · change (a.val + 256 * b.val) % 256 = _
       omega
   simp_rw [index]
-  rw [swap_mle low high (fun a b => mleAt r fun j => if data b j a then 1 else 0)]
-  exact congrArg (mleAt high) (funext fun sheet => swap_mle r low (fun j a =>
+  rw [mleAt_swap low high (fun a b => mleAt r fun j => if data b j a then 1 else 0)]
+  exact congrArg (mleAt high) (funext fun sheet => mleAt_swap r low (fun j a =>
     Integer.Records.boolField (data sheet j a)))
 
 -- CHECK: crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::bits_at
@@ -790,14 +796,14 @@ the committed sheets of the header. -/
 theorem original_agrees (rows : NativeRows inst native) :
     (originalAccess (traceView shape admitted)).Agrees := by
   intro data x r
-  exact column_answer (shape := shape) rfl rows.1 data x r
+  exact column_answer_split (shape := shape) rfl rows.1 data x r
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/openings.rs::verify_stream
 /-- The column query of the two-oracle branch still reads the original sheets. -/
 theorem extended_agrees (live : LivePlan inst) (bridge : BridgeView live.front.stage.extended)
     (matched : live.Matches Prod.fst bridge) : (extendedAccess live bridge).Agrees := by
   intro data x r
-  refine (column_answer (shape := shape) matched.sheets matched.native.1 data.1 x r).trans ?_
+  refine (column_answer_split (shape := shape) matched.sheets matched.native.1 data.1 x r).trans ?_
   apply congrArg (mleAt x)
   funext z
   apply congrArg (mleAt r)

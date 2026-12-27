@@ -98,7 +98,7 @@ theorem carry_rbrSoundness {language : Set Input} {accepts : Input → OracleTra
     · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h => kept h.2.2).le.trans zero_le
 
 /-- Following a path to a leaf recovers the common suffix of two equal schedules. -/
-private theorem tail_eq_of_append_eq {left right : OracleProtocolSpec} (path : Path spec)
+theorem tail_eq_of_append_path {left right : OracleProtocolSpec} (path : Path spec)
     (same : spec.append (fun _ => left) = spec.append (fun _ => right)) : left = right := by
   induction spec with
   | pure => exact same
@@ -115,7 +115,7 @@ variable (batch : Choreo.OracleScript Input bundle Output next spec)
   (before : Set (Record × bundle.Data)) (after : Record → Set (Output × next.Data))
 
 /-- A full transcript identifies the tail chosen by `run` with the specified continuation. -/
-private theorem run_applyBatch (record : Record)
+theorem run_applyBatch_tail (record : Record)
     (transcript : OracleTranscript (spec.append fun _ => tail)) :
     (Batches.applyBatch batch (project record) phases (rest record)).run _ (joined record) =
       (batch (project record)).bind
@@ -132,7 +132,7 @@ private theorem run_applyBatch (record : Record)
         (fun output => (rest record output).run tail (follows record output)) from
     this _ (joined record).choose_spec.1 (joined record).choose_spec.2
   intro chosen same runs
-  obtain rfl := tail_eq_of_append_eq path same
+  obtain rfl := tail_eq_of_append_path path same
   rfl
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify
@@ -152,7 +152,7 @@ theorem applyBatch_complete
   apply composed ((), data) witness valid obs
   unfold Choreo.jointRun at supported
   dsimp only at supported
-  rw [run_applyBatch batch project phases rest follows joined record obs.1] at supported
+  rw [run_applyBatch_tail batch project phases rest follows joined record obs.1] at supported
   exact supported
 
 -- CHECK: crates/binary-jolt-verifier/src/verifier/reduce.rs::verify_stream
@@ -183,7 +183,7 @@ theorem applyBatch_sound [Choreo.HasUniformChallenges spec] [Choreo.HasUniformCh
   rintro path history ⟨record, data⟩ hFalse hAccept
   apply (state record).fullTranscript path history ((), data) hFalse
   rw [Choreo.oracleVerifier_validAcceptance_iff] at hAccept ⊢
-  rw [run_applyBatch batch project phases rest follows joined record
+  rw [run_applyBatch_tail batch project phases rest follows joined record
     (PartialTranscriptAt.complete oracleRoles path history)] at hAccept
   exact hAccept
 

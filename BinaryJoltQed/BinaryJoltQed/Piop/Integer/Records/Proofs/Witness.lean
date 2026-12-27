@@ -50,7 +50,7 @@ theorem configured_integer_records : ConfiguredIntegerRecords := by
   exact integer_of_checks
 
 open Constraints.Run (mRecordsAt)
-open private rank_record rank_none from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (atRank_recordRanks atRank_eq_none_iff)
 
 /-- The operation-specific lists preserve the order of the records in the execution. -/
 private abbrev byOpcode (integer : List Constraints.Run.MRecord) (op : MOpcode) :=
@@ -137,7 +137,7 @@ theorem configured_honest_records : ConfiguredHonestRecords := by
   let word := fun op i => (encodeFields op (record op i).rs1 (record op i).rs2).advice
   obtain ⟨w, preserves, reads, unused⟩ := packed_witness p admitted table template target word
     (fun op i _ => encoded_advice_lt op _ _) p.atRank (live_fit p admitted)
-    (rank_record p) (rank_none p) (upper_lookup p admitted)
+    (atRank_recordRanks p) (atRank_eq_none_iff p) (upper_lookup p admitted)
   obtain ⟨position, selected, trace⟩ :=
     honest_trace p admitted program window finalState table straddle integer valid runs honest
       w template preserves

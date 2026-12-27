@@ -23,8 +23,7 @@ open Reduce.Ports (StraddleFamily occupiedFamilies)
 open Reduce.Ports.Epoch1 (Draws kinds placedRows parameters linkCount_eq)
 open Constraints.Run.Epoch1 (familyCount)
 open BinaryJoltQed.Records.PublicTiles (cubeWeight)
-open private low_bits from
-  BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 open private increment_columns from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Columns
 open private CrossingRegistration.cycle_value CrossingRegistration.cast_shared from
@@ -130,7 +129,7 @@ theorem base_opening
   unfold CanonicalClaimsHold at canonical
   simp only [CycleSource.nativeInput, unpack] at canonical
   have point : (y.reads src.native).toInput.p = slice (src.slotPoint y) 0 6 :=
-    low_bits (src.slotPoint y)
+    slot_low_bits_slice (src.slotPoint y)
   have h₁ := read.rs1
   have h₂ := read.rs2
   have h₃ := read.rdPre

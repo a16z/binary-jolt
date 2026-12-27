@@ -14,7 +14,7 @@ in $b$. The Schwartz-Zippel lemma then bounds the bad draws.
 At capacity one ($m = 0$) the record point is empty and the bounds read $|F|$ out of $|F|^2$
 coefficient draws and $7\,|F|^7$ out of $|F|^8$ draws of coefficients and bit point.
 
-## Main results
+## Main statements
 
 * `card_keyLink_bad_le`: the bad draws of the key link at fixed addresses.
 * `card_tableKeyLink_bad_le`: the bad draws of a decoded table's key link.

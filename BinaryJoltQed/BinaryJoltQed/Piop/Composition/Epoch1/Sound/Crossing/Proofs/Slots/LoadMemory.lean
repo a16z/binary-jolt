@@ -221,7 +221,7 @@ open Reduce.Cycles (TableView CanonicalClaimsHold sheetZero pointOf)
 open Configured.LinkProof (adjust)
 open private CrossingRegistration.ram_history CrossingRegistration.cycle_value from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
-open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 
 /-- Looking up a family only tests the registered crossing. It ignores both
 the trace weight and the trace coefficient supplied after the cycle batch. -/
@@ -368,7 +368,7 @@ private theorem corrected_opening
   unfold CanonicalClaimsHold at canonical
   simp only [CycleSource.nativeInput, unpack] at canonical
   have point : (y.reads plan.program).toInput.p = slice (plan.source.slotPoint y) 0 6 :=
-    low_bits (plan.source.slotPoint y)
+    slot_low_bits_slice (plan.source.slotPoint y)
   let c := readConfig plan.program
   let claims := (y.reads plan.program).toInput
   have h₁ : claims.rs1Value = Read.twoPartValue claims.p claims.r₃

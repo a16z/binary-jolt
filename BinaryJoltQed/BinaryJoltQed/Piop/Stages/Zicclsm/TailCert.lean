@@ -168,7 +168,9 @@ theorem zicclsmTail_eq_bind (x : ZicclsmTailInput view adm.occupancy PortIn) :
 
 /-- **The transcript of the mask-2 tail**: the transcripts of `memory.read` with ports
 (`trRead`), `memory.value` with port writes (`trValue`), the mask-2 `memory.bytecode`
-(`trBytecode`), `reduce.cycles` (`trCycles`) and `open.columns` (`trOpen`), in order. -/
+(`trBytecode`), `reduce.cycles` (`trCycles`) and `open.columns` (`trOpen`), in order. Rust reads the
+memory stages in this order in `verify`
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:42-108`). -/
 def zicclsmTailTranscript
     (trRead : OracleTranscript (memoryReadPortsStage H adm.occupancy.hasStore bitsOf).spec)
     (trValue : OracleTranscript (memoryValuePortsStage adm.memoryView bitsOf H).spec)
@@ -324,7 +326,8 @@ theorem eval_zicclsmTail_checks (x : ZicclsmTailInput view adm.occupancy PortIn)
 /-- **The claims before the mask-2 tail that `memory.read` does not read**, as
 `TailLaterClaims`: the terms of `memory.bytecode` that no memory stage leaves, the bytecode
 mirror claim at `r₃`, the claimed halt, with a family the port claims of `memory.bytecode` that
-read no port value, and the claims of `reduce.cycles` that no stage of the tail leaves. -/
+read no port value, and the claims of `reduce.cycles` that no stage of the tail leaves. No Rust
+counterpart: a relation of the soundness proof. -/
 def ZicclsmTailLaterClaims (x : ZicclsmTailInput view adm.occupancy PortIn) (d : O.Data) :
     Prop :=
   (∀ {hasStore : Bool} {accessors writers wa : ℕ}

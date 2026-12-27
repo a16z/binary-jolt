@@ -161,7 +161,8 @@ theorem soundAt_unreservedChain (agrees : TableAgrees view bitsOf)
       ConfiguredFinalRowHalts native)
     (fun ⟨residual, slots, ⟨address, noAdvice⟩, halts⟩ =>
       ⟨residual, slots,
-        (chunksOneHot_iff_pos_and_address admitted (bitsOf d)).mpr ⟨slots.2.2.2, address⟩,
+        (chunksOneHot_iff_pos_and_address admitted (bitsOf d)).mpr
+          ⟨slots.posChunksOneHot, address⟩,
         noAdvice, halts⟩) fun v => ?_
   refine (unreservedSlotsStage_cert admitted native bitsOf ctx).bindScope
     (frame := (AddressChunksOneHot admitted (bitsOf d) ∧

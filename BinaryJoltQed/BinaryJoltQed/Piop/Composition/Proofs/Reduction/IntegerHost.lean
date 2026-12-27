@@ -18,7 +18,7 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration.IntegerHost
 open Interactive Protocol Verifier Verifier.Transcript Router.Cycles Integer.Bridge Reduce.Ports
 open Router.Slots.Virtual (RoutedGather)
 open BinaryJoltQed.Records.PublicTiles (cubeWeight)
-open private bridge_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 open private Native.noPorts from BinaryJoltQed.Piop.Composition.Defs.Reduction.Native
 
 variable {bundle : OracleBundle}
@@ -244,7 +244,7 @@ theorem reserved_cycle_host (point : Fin bridge.logRecords → F128)
     intro r data
     unfold CycleValues.adviceValue
     split
-    · exact (bridge_mle r (bridge.adviceTable data)).symm
+    · exact (bridge_weights_mleAt r (bridge.adviceTable data)).symm
     · rename_i absent
       exact (absent advice).elim
   · intro fit m integer

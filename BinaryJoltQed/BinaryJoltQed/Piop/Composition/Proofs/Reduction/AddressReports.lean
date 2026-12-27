@@ -25,7 +25,7 @@ open Router.Slots (Checked)
 open EvalContext (slice mleAt)
 open private cycleUpstream column_sum from BinaryJoltQed.Piop.Composition.Proofs.Honest.Reduction
 open private increment_columns from BinaryJoltQed.Piop.Composition.Proofs.Honest.Columns
-open private sum_table from BinaryJoltQed.Piop.Reduce.Cycles.Proofs.Columns
+open BinaryJoltQed.Piop.Reduce.Cycles (sum_row_extensions_tableAt)
 open private Composition.Configured.digit_bc from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Digits
 open private Memory.Bytecode.configured_halt folds_at from
@@ -228,11 +228,14 @@ theorem reports_of_address (d : o.bundle.Data) (out : s.BytecodeResult [])
     rw [← register_point s.native]
     let x := slice r.aRam ((readConfig s.native).logKRam - 5) 5
     exact ⟨(congrArg (fun z => z.rs1Ra) bc.1).trans
-        (sum_table x r.r₄ (Tables.rs1Ra a.widths (fieldTable (s.trace d)) s.native.pub)),
+        (sum_row_extensions_tableAt x r.r₄ (Tables.rs1Ra a.widths (fieldTable (s.trace d))
+            s.native.pub)),
       (congrArg (fun z => z.rs2Ra) bc.1).trans
-        (sum_table x r.r₄ (Tables.rs2Ra a.widths (fieldTable (s.trace d)) s.native.pub)),
+        (sum_row_extensions_tableAt x r.r₄ (Tables.rs2Ra a.widths (fieldTable (s.trace d))
+            s.native.pub)),
       (congrArg (fun z => z.rdWaRead) bc.1).trans
-        (sum_table x r.r₄ (Tables.rdWa a.widths (fieldTable (s.trace d)) s.native.pub)),
+        (sum_row_extensions_tableAt x r.r₄ (Tables.rdWa a.widths (fieldTable (s.trace d))
+            s.native.pub)),
       canonical.2.1⟩
   · unfold Value.nativeValuesAt
     apply (Verifier.Stages.Memory.Value.Values.mk.injEq _ _ _ _ _ _ _ _).mpr
@@ -245,11 +248,12 @@ theorem reports_of_address (d : o.bundle.Data) (out : s.BytecodeResult [])
       exact congrArg (fun z => z.store) bc.1
     · unfold Value.incrementTable
       rw [same]
-      exact canonical.2.2.2.2.2.2.2.trans (sum_table (slice (s.slotPoint y) 0 6) c.value.r₅
+      exact canonical.2.2.2.2.2.2.2.trans (sum_row_extensions_tableAt (slice (s.slotPoint y) 0 6)
+          c.value.r₅
         (Tables.incTable (fieldTable (s.trace d)))).symm
     · unfold Value.ramAddressTable
       rw [same]
-      exact canonical.2.2.1.trans (sum_table r.aRam c.value.r₅
+      exact canonical.2.2.1.trans (sum_row_extensions_tableAt r.aRam c.value.r₅
         (Tables.ramRa a.widths (fieldTable (s.trace d)))).symm
   · intro records cells
     apply (Verifier.Stages.Router.Cycles.Values.mk.injEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -261,11 +265,11 @@ theorem reports_of_address (d : o.bundle.Data) (out : s.BytecodeResult [])
     · exact congrArg (fun z => z.pcPlusImm) bc.1
     · exact congrArg (fun z => z.pc) bc.1
     · exact congrArg (fun z => z.nextPC) bc.1
-    · exact canonical.2.2.2.1.trans (sum_table _ _ _).symm
+    · exact canonical.2.2.2.1.trans (sum_row_extensions_tableAt _ _ _).symm
     · exact congrArg (fun z => z.variant) bc.1
     · exact congrArg (fun z => z.shiftKind) bc.1
-    · exact canonical.2.2.2.2.1.trans (sum_table _ _ _).symm
-    · exact canonical.2.2.2.2.2.1.trans (sum_table _ _ _).symm
+    · exact canonical.2.2.2.2.1.trans (sum_row_extensions_tableAt _ _ _).symm
+    · exact canonical.2.2.2.2.2.1.trans (sum_row_extensions_tableAt _ _ _).symm
     · exact congrArg (fun z => z.accessKind) bc.1
     · exact congrArg (fun z => z.keyKind) bc.1
     · exact congrArg (fun z => z.branch) bc.1

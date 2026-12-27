@@ -21,8 +21,7 @@ open BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transcript BinaryJoltQed.Veri
 
 attribute [local instance] fieldComparison lawfulFieldComparison
 
-open private draw_prefix recordBasis recordBasis_degree
-  from BinaryJoltQed.Piop.Straddle.Proofs.Link
+open BinaryJoltQed.Piop.Straddle (drawF_replay_prefix recordEqBasis recordEqBasis_degree)
 open private mleAt_eq_eval_MLE
   from BinaryJoltQed.Protocol.Correspondence.SpartanOuter
 open private mask_map from BinaryJoltQed.Run.Protection
@@ -360,22 +359,23 @@ private def flatten (plan : Occupancy) (n : ℕ) :
 private def basis (n : ℕ) (k : Fin (2 ^ n)) :
     (plan : Occupancy) → MvPolynomial (Coordinate plan n) F128
   | .loadOnly => C (Protocol.eq 0 (bits k))
-  | .storeOnly => recordBasis Sum.inl k
-  | .both => recordBasis Sum.inl k
+  | .storeOnly => recordEqBasis Sum.inl k
+  | .both => recordEqBasis Sum.inl k
 
 /-- The equality weight uses each drawn address coordinate at most once. -/
 private theorem basis_degree (k : Fin (2 ^ n)) :
     (basis n k plan).totalDegree ≤ plan.addressBits n := by
   cases plan
   · simp [basis]
-  · exact recordBasis_degree _ k
-  · exact recordBasis_degree _ k
+  · exact recordEqBasis_degree _ k
+  · exact recordEqBasis_degree _ k
 
 /-- Evaluating a basis polynomial gives the address equality weight of the draw. -/
 private theorem eval_basis (k : Fin (2 ^ n)) (v : ProtectionVector plan n) :
     MvPolynomial.eval (flatten plan n v) (basis n k plan) =
       Protocol.eq (plan.protectionPoint n v.1) (bits k) := by
-  cases plan <;> simp only [basis, recordBasis, map_prod, map_add, map_one, eval_X, eval_C] <;> rfl
+  cases plan <;>
+    simp only [basis, recordEqBasis, map_prod, map_add, map_one, eval_X, eval_C] <;> rfl
 
 /-- The polynomial tested by the single protection challenge. -/
 private def polynomial (errors : FoldErrors plan n) : MvPolynomial (Coordinate plan n) F128 :=
@@ -550,7 +550,7 @@ private theorem coordinates_prefix {n : ℕ} {drawn unused : List F128} {point :
     rw [protectionCoordinates] at h
     obtain ⟨v, rest, hv, hEnd⟩ := runReplay_bind_ok h
     cases hEnd
-    rw [draw_prefix hv, ofFn_getElem_eq_toList]
+    rw [drawF_replay_prefix hv, ofFn_getElem_eq_toList]
 
 /-- Proof of `ProtectionPhaseReplayRefines`. -/
 theorem protectionPhase_replay_refines : ProtectionPhaseReplayRefines := by
@@ -565,7 +565,7 @@ theorem protectionPhase_replay_refines : ProtectionPhaseReplayRefines := by
     cases rest <;> simp [challenge, FS.runReplay, drawFits, maxChallengeBytes] at hCoeff
     obtain ⟨rfl, rfl⟩ := hCoeff
     rfl
-  rw [coordinates_prefix hAddress, hHead, draw_prefix hFolds, List.append_assoc,
+  rw [coordinates_prefix hAddress, hHead, drawF_replay_prefix hFolds, List.append_assoc,
     List.cons_append, ← ofFn_getElem_eq_toList folds]
 
 end BinaryJoltQed.Piop.Straddle

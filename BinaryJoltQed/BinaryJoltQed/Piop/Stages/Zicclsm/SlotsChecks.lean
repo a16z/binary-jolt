@@ -3,10 +3,10 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlots
 /-!
 # The verifier's checks of `router.slots` for `RV64I_Zicclsm`
 
-`router.slots` of the mask-2 verifier has two forms (`zicclsmSlotsForm`), and this file states
-what the verifier checks in each, as formulas in transcript order. Both forms first draw the lane
-pair `c = (c_A, c_B)`, and both end with the terminal check `v' = c_0 ∑_ρ W_ρ(x) f_ρ` on the
-five sent folds `f_ρ` at the slot point `x`. The side family adds no check.
+`router.slots` of the mask-2 verifier has two forms (`routerSlotsZicclsmForm`), and this file
+states what the verifier checks in each, as formulas in transcript order. Both forms first draw
+the lane pair `c = (c_A, c_B)`, and both end with the terminal check `v' = c_0 ∑_ρ W_ρ(x) f_ρ` on
+the five sent folds `f_ρ` at the slot point `x`. The side family adds no check.
 
 * With no straddle family the verifier draws `c_0` and runs the 17 rounds of degree two from
   `c_0 (c_A az + c_B bz + cz + θ⁴ eq(ρ₁, 1))`, as in RV64I (`eval_routerSlots`).
@@ -27,7 +27,8 @@ five sent folds `f_ρ` at the slot point `x`. The side family adds no check.
 ## References
 
 * the lane pair: `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:212`;
-* the rounds and the terminal check: `crates/binary-jolt-verifier/src/stages/engine.rs:723-743`;
+* the rounds and the output reads: `crates/binary-jolt-verifier/src/stages/engine.rs:723-743`;
+  the weighted terminal and its check: `crates/binary-jolt-verifier/src/stages/engine.rs:785-796`;
 * the exit between head and tail: `crates/binary-jolt-verifier/src/sumcheck/stream.rs:93-120`.
 -/
 
@@ -60,7 +61,8 @@ the lane pair `c`, the coefficient `β`, the rounds and the sent folds `f_ρ`, t
 the round checks of the rounds decoded from `β (c_A az + c_B bz + cz + θ⁴ eq(ρ₁, 1))`, which give
 the slot point `x`, then the terminal check `v' = β ∑_ρ W_ρ(x) f_ρ` at the mask-2 route weight
 `W`. It outputs the input claims, `x` and the folds.
-`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 723-743) -/
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 723-743; terminal check at
+lines 785-796) -/
 theorem eval_routerSlotsOrdinary (y : SlotsPrefixInput logT Γ) (d : O.Data) (c : Fin 2 → F128)
     (β : Unit → F128) (rounds : OracleTranscript (zicclsmSlotsBatch (Γ := Γ) N).roundsSpec)
     (folds : RouterSlotsFolds) :

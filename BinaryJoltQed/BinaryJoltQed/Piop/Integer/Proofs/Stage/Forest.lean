@@ -15,8 +15,6 @@ namespace BinaryJoltQed.Piop.Integer.StageForest
 open Interactive Interaction Sumcheck BF128Ghash ExponentModel OracleComp Choreo LayerProof
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
-open private parityTree extend extend_nonzero eval_extend from
-  BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Parity
 
 local notation "F" => ConcreteBF128Ghash
 
@@ -36,7 +34,7 @@ def values (d : (logicalOracles s a).Data) (l i : ℕ) := bitValue (tables s a d
 /-- The claim evaluated on the parent table at the specified depth. -/
 def correct (table : (logicalOracles s a).Data → ℕ → ℕ → F) (l : ℕ) :
     Set (LayerState a l × (logicalOracles s a).Data) :=
-  {x | x.1.claim = multilinearAt x.1.point (nodeTable a p (table x.2) l)}
+  layerCorrect B a p table l
 
 /-- The corresponding relation in the honest run with an invariant carried on the data. -/
 def honest (P : (logicalOracles s a).Data → Prop) (l : ℕ) :
@@ -51,44 +49,7 @@ private def children :
     Choreo.OracleScript (LayerState a l) B
       (LayerState a (l + 1)) B
       (PFunctor.FreeM.append layerChildrenProtocolSpec fun _ => selectorProtocolSpec) :=
-  protocol
-    input finalRound, oracles bundle
-    prover sends values : Fin 4 → ConcreteBF128Ghash := fun child =>
-      multilinearAt finalRound.point
-        (a.childTable p (tables s a bundle) l child)
-    verifier checks "layer product" : finalRound.claim = ∏ child, values child
-    verifier sends challenge selector : Fin 2 → ConcreteBF128Ghash
-    output ⟨a.childPoint l finalRound.point selector,
-        ∑ child : Fin 4, cubeWeight selector child * values child⟩, oracles bundle
-
-/-- A wrong child passes the selector only on a multilinear collision. -/
-private theorem children_sound (table : (logicalOracles s a).Data → ℕ → ℕ → F) :
-    (Choreo.oracleVerifier (children s a p l)).rbrSoundnessUsing
-      {x | (product a p (table x.2) l).val.eval x.1.point = x.1.claim}
-      (correct s a p table (l+1))
-      ⟨Choreo.uniformDraw (PFunctor.FreeM.append layerChildrenProtocolSpec fun _ =>
-        selectorProtocolSpec)⟩
-      (combineDraw (m := fun _ => ℝ≥0∞) oracleRoles layerChildrenProtocolSpec
-        (fun _ => selectorProtocolSpec) (fun _ => 0) fun _ _ => 2 * fieldAtom) := by
-  refine RBRSoundnessTree.oracleVerifier_rbrSoundnessUsing _ _ _ _ _ fun ⟨x,d⟩ hx => ?_
-  refine .messageKeep fun v => ?_
-  let w := fun i => multilinearAt x.point (childTable a p (table d) l i)
-  let good (u : Fin 2 → F) := x.claim = (∏ i, v i) ∧ multilinearAt u v = multilinearAt u w
-  refine .oracleChallenge good (fun _ => ?_) fun u => .done fun hn ha => hn ?_
-  · change Pr{let u ← $ᵗ (Fin 2 → F)}[good u] ≤ 2 * fieldAtom
-    by_cases h : x.claim = ∏ i, v i
-    · have hv : v ≠ w := by
-        intro he
-        apply hx
-        change (product a p (table d) l).val.eval x.point = x.claim
-        rw [eval_product, h, he]
-      have hc := mle_collision (n := 2) v w hv
-      rw [Nat.cast_ofNat] at hc
-      exact (prEvent_mono _ _ _ fun _ ht => ht.2).trans hc
-    · exact (prEvent_eq_zero_of_forall_not _ _ fun _ ht => h ht.1).trans_le bot_le
-  · obtain ⟨hc, ho⟩ := (Choreo.oracleVerifier_validAcceptance_iff _ x d _ _).mp ha
-    refine ⟨of_decide_eq_true (hc _ (List.mem_singleton_self _)), ?_⟩
-    exact ho.trans (child_interpolation a p (table d) l x.point u)
+  layerChildren B (tables s a) a p l
 
 /-- A false parent claim can become true only at a bad round or selector. -/
 private theorem layer_sound (hl : l < a.layerCount)
@@ -103,7 +64,7 @@ private theorem layer_sound (hl : l < a.layerCount)
     Set.ext fun x => parent_iff a p l hl B table x.1 x.2
   erw [hi] at hr
   have res := Choreo.rbrSoundnessUsing_bind (layerRounds a B (tables s a) p l)
-    (children s a p l) hr (children_sound s a p l table)
+    (children s a p l) hr (layerChildren_sound B (tables s a) a p l table)
   unfold layerProtocolSpec
   erw [Choreo.uniformDraw_append]
   exact res
@@ -118,7 +79,7 @@ private theorem children_complete (P : (logicalOracles s a).Data → Prop) :
   simp only [product_bits, childTable_bits] at he
   have ht := hx.symm.trans he
   dsimp only at ht
-  simp only [Choreo.jointRun, children, Choreo.withInputOracles] at hobs
+  simp only [Choreo.jointRun, children, layerChildren, Choreo.withInputOracles] at hobs
   rw [Choreo.jointRunAux_send, Choreo.liftUnif_pure, pure_bind] at hobs
   dsimp only at hobs
   rw [Choreo.jointRunAux_check, Choreo.jointRunAux_challenge] at hobs
@@ -152,24 +113,6 @@ theorem layer_complete (hl : l < a.layerCount) (P : (logicalOracles s a).Data �
 
 variable (v : (logicalOracles s a).Data → Fin (2 ^ a.maxColumnLog) → F)
 
-/-- A nonzero parity table passes the column test only after a bad draw. -/
-private theorem parity_rounds :
-    (Choreo.oracleVerifier (layerRounds a B (tables s a) p l)).rbrSoundnessUsing
-      {x | ∀ i, v x.2 i = 0}
-      {x | multilinearAt (pointSegment x.1.point 0 a.maxColumnLog) (v x.2) = 0}
-      ⟨Choreo.uniformDraw (layerCodec.sumcheckProtocolSpec (a.parentVars l))⟩
-      (layerCodec.sumcheckRbrError (a.parentVars l)) := by
-  refine RBRSoundnessTree.oracleVerifier_rbrSoundnessUsing _ _ _ _ _ fun ⟨x,d⟩ hx => ?_
-  have h : a.maxColumnLog ≤ a.parentVars l := by unfold ExponentSchedule.parentVars; omega
-  refine (parityTree _ (extend (v d) _)).weaken (fun _ => extend_nonzero (v d) h hx) ?_
-  intro tr ht
-  have ho := ((Choreo.oracleVerifier_validAcceptance_iff _ x d tr _).mp ht).2
-  have hr := rounds_info B a (tables s a) p l x d tr
-  rw [eval_extend _ h]
-  simp only [Set.mem_ofPred_eq] at ho
-  erw [hr.1,hr.2] at ho
-  exact ho
-
 /-- The selector only inserts row bits, so it leaves the tested parity unchanged. -/
 private theorem parity_sound :
     (Choreo.oracleVerifier (IntegerStage.logicalLayer s a p l)).rbrSoundnessUsing
@@ -178,15 +121,9 @@ private theorem parity_sound :
       ⟨Choreo.uniformDraw (layerProtocolSpec a l)⟩ (layerRoundError a l) := by
   unfold layerProtocolSpec layerRoundError
   erw [Choreo.uniformDraw_append]
-  refine Choreo.rbrSoundnessUsing_bind _ (children s a p l) (parity_rounds s a p l v) ?_
-  refine RBRSoundnessTree.oracleVerifier_rbrSoundnessUsing _ _ _ _ _ fun ⟨x,d⟩ hx => ?_
-  refine .messageKeep fun msg => ?_
-  refine .oracleChallenge (fun _ => False) (fun _ => ?_) fun u => .done fun _ ha => hx ?_
-  · exact (prEvent_eq_zero_of_forall_not _ _ fun _ ht => ht).trans_le bot_le
-  · have ho := ((Choreo.oracleVerifier_validAcceptance_iff _ x d _ _).mp ha).2
-    change multilinearAt (pointSegment (a.childPoint l x.point u) 0 a.maxColumnLog) (v d) = 0 at ho
-    rw [columns_childPoint] at ho
-    exact ho
+  exact Choreo.rbrSoundnessUsing_bind _ (children s a p l)
+    (layerRounds_parity_sound B (tables s a) a p l v)
+    (layerChildren_parity_sound B (tables s a) a p l v)
 
 section Loop
 
@@ -234,8 +171,8 @@ theorem invariant_root :
 theorem invariant_leaf :
     invariant s a p words a.layerCount = leafLanguage s a p words := by
   refine Set.ext fun x => ?_
-  simp only [invariant, correct, leafLanguage, Set.mem_ofPred_eq, interpolate_leaves,
-    lt_self_iff_false, false_implies, true_and]
+  simp only [invariant, correct, layerCorrect, leafLanguage, Set.mem_ofPred_eq,
+    interpolate_leaves, lt_self_iff_false, false_implies, true_and]
   exact and_congr_right fun _ =>
     ⟨fun h k hk => (eval_residual s a p words k hk x.2 x.1.point).symm.trans (h k hk),
      fun h k hk => (eval_residual s a p words k hk x.2 x.1.point).trans (h k hk)⟩

@@ -17,7 +17,10 @@ writes, and the final RAM is `RamFinal⁺ = portRamFinal`. Over `memoryReadStage
   fold `γ_mem`, only with a virtual reader. The joint draw is `(τ, γ, q, γ_p, γ_mem)`;
 * the RAM member's claim is `ramRead + γ_mem c_mem` and its polynomial gains the port reads
   `γ_mem Σ_P RA_P[k, j] · RamVal⁺_{γ_p}[k, p, j]` and, with a store family, the protected port
-  writes `γ_p eq(q, k) eq(r₃, j) C[k] WA[k, p, j]`, with `WA = Σ_P WA_P`;
+  writes `γ_p eq(q, k) eq(r₃, j) C[k] WA[k, p, j]`, with `WA = Σ_P WA_P`. The port reads use the
+  protected state `RamVal⁺_{γ_p}[k, i, j] = RamVal⁺[k, i, j] + γ_p C[k] Store[j] Inc[i, j]`
+  (`readPortProtected`), the table that Rust opens as `RamVal`, so they contribute the cross term
+  `γ_p γ_mem E(p)` beside `γ_mem V(p)`;
 * the prover also sends `port_ra[i] = γ_mem RA_i(a_ram, r₄)` per accessor and, with a store
   family, `port_wa[w] = WA_w(a_ram, p, r₄)` per writer.
 
@@ -43,9 +46,9 @@ The draws follow Rust's `RamProtection::draw`
 (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-209`): the writer address `q`
 only with a store family, and the fold `γ_mem` and the virtual read `c_mem` only when a family
 reads virtually (`PortMemoryHooks.readsVirtually`). Without a port family the draws are those of
-`memoryReadStage` (`zicclsmReadDraws_of_any_eq_false`). Here the read-address hooks do not
-depend on the stage's input; `memoryReadPortsIndexedStage` (`Ports/IndexedHooks.lean`) runs this
-batch at the hooks of each input's port input and bit point.
+`memoryReadStage` (`zicclsmReadDraws_of_any_eq_false` in `Zicclsm/Tail.lean`). Here the
+read-address hooks do not depend on the stage's input; `memoryReadPortsIndexedStage`
+(`Ports/IndexedHooks.lean`) runs this batch at the hooks of each input's port input and bit point.
 
 ## Main definitions
 
@@ -114,12 +117,18 @@ section Tables
 variable (H : PortMemoryHooks O mem.logKRam mem.logT) (bits : mem.BitTable)
   (d : O.Data)
 
-/-- **RAM before each cycle with the port writes**, `RamVal⁺ = RamVal + Σ_{ℓ<j} WA[k, i, ℓ]`. -/
+/-- **RAM before each cycle with the port writes**, `RamVal⁺ = RamVal + Σ_{ℓ<j} WA[k, i, ℓ]`. No
+Rust counterpart: the verifier never forms this table; it opens the protected form
+`readPortProtected` as `RamVal`. -/
 def readPortRam : Fin (2 ^ mem.logKRam) → Fin 64 → Fin (2 ^ mem.logT) → F128 :=
   portRamVal H (Tables.ramVal mem.widths (bitsField bits) mem.pub) d
 
 /-- **The protected state with the port writes**, `RamVal⁺ + γ_p C[k] Store[j] Inc[i, j]`, the
-table that Rust opens as `RamVal` (`Tables.protectedRamVal` without ports). -/
+table that Rust opens as `RamVal` (`Tables.protectedRamVal` without ports). Rust:
+`RamReadChecking::with_protection`
+(`crates/binary-jolt-verifier/src/stages/memory/read/ram_read_checking.rs:72-90`), read as `z` in
+`RamReadCheckingSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:127-146`). -/
 def readPortProtected (γp : F128) (k : Fin (2 ^ mem.logKRam)) (bit : Fin 64)
     (cycle : Fin (2 ^ mem.logT)) : F128 :=
   readPortRam H bits d k bit cycle + γp * Tables.protectedMask mem.protectedWords k *
@@ -127,43 +136,56 @@ def readPortProtected (γp : F128) (k : Fin (2 ^ mem.logKRam)) (bit : Fin 64)
       Tables.incTable (bitsField bits) bit cycle
 
 /-- **The native read with the port writes**, `RamRead⁺[i, j] = Σ_k RamRa[k, j] RamVal⁺[k, i, j]`.
--/
+Rust: the input opening `RamReadValue`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:117-125`). -/
 def readPortRamRead (bit : Fin 64) (cycle : Fin (2 ^ mem.logT)) : F128 :=
   ∑ k, Tables.ramRa mem.widths (bitsField bits) k cycle * readPortRam H bits d k bit cycle
 
 /-- **The virtual read at the bit point `p`**, `V(p) = Σ_P Σ_{k,j} RA_P[k, j] RamVal⁺(k, p, j)`,
-the true value of `c_mem`. -/
+the true value of `c_mem`. Rust: the bridge's target `c_mem` with its fold, `RamMemoryRead`
+(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:265-273`). -/
 def readVirtualRead (p : Fin 6 → F128) : F128 :=
   ∑ i, ∑ k, ∑ cycle, H.portRa i d k cycle * mleAt p fun bit => readPortRam H bits d k bit cycle
 
 /-- **The overlap at the bit point `p`**, `E(p)`, the coefficient of `γ_p γ_mem` in the RAM
-claim (`portOverlapValue` of the native protected stores). -/
+claim (`portOverlapValue` of the native protected stores). No Rust counterpart: the verifier
+computes no `E(p)`; the input claim `E(p) = 0` is what the proof of the RAM claim needs
+(`PortInputHolds.overlap`). -/
 def readOverlap (p : Fin 6 → F128) : F128 :=
   portOverlapValue H (Tables.protectedMask mem.protectedWords)
     (Tables.store mem.widths (bitsField bits) mem.pub)
     (Tables.incTable (bitsField bits)) d p
 
 /-- **The combined protection residual at word `k`**, `P(p, r₃) + C[k] WA(k, p, r₃)`
-(`combinedProtectionResidual` of the native residual `protectedResidual`). -/
+(`combinedProtectionResidual` of the native residual `protectedResidual`). Rust weighs the port
+writes by `γ eq(q, a_ram) C̃(a_ram)` in `RamReadPorts::protect`
+(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:321-338`). -/
 def readProtectionResidual (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128)
     (k : Fin (2 ^ mem.logKRam)) : F128 :=
   combinedProtectionResidual H (mem.protectedResidual bits)
     (Tables.protectedMask mem.protectedWords) d p r₃ k
 
 /-- **The protection claim**: without a store family the native residual vanishes at `(p, r₃)`;
-with one, the combined residual vanishes at `(p, r₃)` at every word. -/
+with one, the combined residual vanishes at `(p, r₃)` at every word. Rust adds the protection term
+in `RamProtection::draw` (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:191-210`)
+and `RamReadPorts::protect` (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:321-338`).
+-/
 def ReadProtectionHolds (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) : Bool → Prop
   | false => twoPartValue p r₃ (mem.protectedResidual bits) = 0
   | true => ∀ k, readProtectionResidual H bits d p r₃ k = 0
 
 /-- **The coefficient `B` of `γ_p` in the RAM claim**: `P(p, r₃)` without a store family, and
-`Σ_k eq(q, k) (P(p, r₃) + C[k] WA(k, p, r₃))` with one. -/
+`Σ_k eq(q, k) (P(p, r₃) + C[k] WA(k, p, r₃))` with one. Rust: `RamReadCheckingSymbolic::port_output`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:72-89`) and `RamReadPorts::protect`
+(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:321-338`). -/
 def readProtectionValue (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) :
     (hasStore : Bool) → (Fin (cond hasStore mem.logKRam 0) → F128) → F128
   | false, _ => twoPartValue p r₃ (mem.protectedResidual bits)
   | true, q => mleAt q (readProtectionResidual H bits d p r₃)
 
-/-- **The output residual with the port writes**, `IoMask(k) (RamFinal⁺(k, p) + ValIo(k, p))`. -/
+/-- **The output residual with the port writes**, `IoMask(k) (RamFinal⁺(k, p) + ValIo(k, p))`. Rust:
+`RamOutputCheckSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/ram/output_check.rs:69-79`). -/
 def readPortOutputResidual (p : Fin 6 → F128) (k : Fin (2 ^ mem.logKRam)) : F128 :=
   Tables.ioMask mem.widths mem.pub k * mleAt p fun bit =>
     portRamFinal H (Tables.ramFinal mem.widths (bitsField bits) mem.pub) d k bit +
@@ -255,7 +277,8 @@ def ReadPortsDraws.γmem {virtual hasStore : Bool} (d : ReadPortsDraws mem virtu
   ∑ i, d.fold i
 
 variable (mem) in
-/-- The draws are the tuple `(τ, γ, q, γ_p, γ_mem)`. -/
+/-- The draws are the tuple `(τ, γ, q, γ_p, γ_mem)`. No Rust counterpart: the encoding of the draws
+as a tuple, used to sample them uniformly. -/
 def ReadPortsDraws.equiv (virtual : Bool) :
     (Fin mem.logKRam → F128) × (Fin 3 → F128) ×
         (Fin (cond hasStore mem.logKRam 0) → F128) × F128 × (Fin (cond virtual 1 0) → F128) ≃
@@ -265,7 +288,8 @@ def ReadPortsDraws.equiv (virtual : Bool) :
   left_inv _ := rfl
   right_inv _ := rfl
 
-/-- The verifier draws the tuple uniformly. -/
+/-- The verifier draws the tuple uniformly. Rust draws `(q, γ_p, γ_mem)` in one phase of
+`RamProtection::draw` (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:196-207`). -/
 instance {virtual : Bool} : SampleableType (ReadPortsDraws mem virtual hasStore) :=
   .ofEquiv (ReadPortsDraws.equiv mem hasStore virtual)
 
@@ -327,7 +351,8 @@ structure ReadPortsOutput (hasStore : Bool) (accessors writers : ℕ) where
   /-- `port_wa`. -/
   portWa : Fin writers → F128
 
-/-- The output claims of `memoryReadStage` inside the output. -/
+/-- The output claims of `memoryReadStage` inside the output. No Rust counterpart: the projection
+that lets the native claims be reused. -/
 def ReadPortsOutput.toStage {hasStore : Bool} {accessors writers : ℕ}
     (y : ReadPortsOutput mem hasStore accessors writers) : ReadStageOutput mem :=
   ⟨y.openings, y.r₃⟩
@@ -367,15 +392,19 @@ def readHonestWa {a t : ℕ} (H : PortMemoryHooks O a t) (d : O.Data) (p : Fin 6
 /-! ## The members -/
 
 /-- **The native factors of the RAM member**: `eq(r₃, j)`, `RamRa[k, j]` and
-`RamVal⁺_{γ_p}[k, p, j]`. -/
+`RamVal⁺_{γ_p}[k, p, j]`. Rust: the native term of `RamReadCheckingSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:127-146`). -/
 def readPortRamFactors (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp : F128) :
     Fin 3 → Fin (2 ^ mem.logKRam) → Fin (2 ^ mem.logT) → F128 :=
   ![fun _ j => eq r₃ (Protocol.bits j),
     fun k j => Tables.ramRa mem.widths (bitsField bits) k j,
     fun k j => mleAt p fun i => readPortProtected H bits d γp k i j]
 
-/-- **The port-read factors of the RAM member**: `γ_mem Σ_P RA_P[k, j]` and
-`RamVal⁺_{γ_p}[k, p, j]`. -/
+/-- **The port-read factors of the RAM member**: `γ_mem Σ_P RA_P[k, j]` and the protected state
+`RamVal⁺_{γ_p}[k, p, j] = RamVal⁺[k, p, j] + γ_p C[k] Store[j] Inc[p, j]` (`readPortProtected`).
+Their sum over `(k, j)` is `γ_mem (V(p) + γ_p E(p))`, the port part of the RAM claim. Rust: the
+reads `RA_P Z` of `RamReadCheckingSymbolic::port_output`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:72-80`). -/
 def readVirtualFactors (p : Fin 6 → F128) (γp γmem : F128) :
     Fin 2 → Fin (2 ^ mem.logKRam) → Fin (2 ^ mem.logT) → F128 :=
   ![fun k j => γmem * ∑ i, H.portRa i d k j,
@@ -402,7 +431,8 @@ def readWriteSummand (p : Fin 6 → F128) (r₃ : Fin mem.logT → F128) (γp : 
   | true, q => ∏ i, MLE (twoPart (readWriteFactors H d p r₃ γp q i))
 
 /-- **The factors of the output check** with the port writes: `eq(τ, k)`, `IoMask[k]` and
-`RamFinal⁺[k, p] + ValIo[k, p]`. -/
+`RamFinal⁺[k, p] + ValIo[k, p]`. Rust: `RamOutputCheckSymbolic::output_expression`
+(`crates/binary-jolt-verifier/src/claims/ram/output_check.rs:69-79`). -/
 def readPortOutputFactors (p : Fin 6 → F128) (τ : Fin mem.logKRam → F128) :
     Fin 3 → Fin (2 ^ mem.logKRam) → F128 :=
   ![fun k => eq τ (Protocol.bits k), fun k => Tables.ioMask mem.widths mem.pub k,

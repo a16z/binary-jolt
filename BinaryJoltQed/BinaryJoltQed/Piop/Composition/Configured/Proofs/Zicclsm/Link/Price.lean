@@ -18,7 +18,7 @@ open Interactive Interaction Router Reduce.Ports PFunctor FreeM Ledger Verifier.
 open scoped ENNReal NNReal
 
 open private phasePrice_of_mem nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
-open private occupied_eq link_draws from BinaryJoltQed.Piop.Composition.Proofs.Position.Ledger
+open BinaryJoltQed.Piop.Composition (occupied_exponent_eq occupied_link_draws)
 
 variable {shape : Spec.Shape}
 
@@ -103,7 +103,8 @@ theorem codec_cost {d : ℕ} (codec : Sumcheck.Codec F128 d) (n : ℕ) (Opening 
 /-- The link draw price is the degree bound of the physical link identity. -/
 theorem link_loss (shape : Spec.Shape) :
     phaseLoss (ScheduleInputs.ofShape shape).link = straddleLinkLoss (headerPorts shape) := by
-  simp only [ScheduleInputs.ofShape, occupied_eq, List.map_map, straddleLinkLoss, Function.comp_def]
+  simp only [ScheduleInputs.ofShape, occupied_exponent_eq, List.map_map, straddleLinkLoss,
+      Function.comp_def]
 
 private theorem draw_cost (shape : Spec.Shape) :
     let ph := linkPhase (headerPorts shape)
@@ -111,7 +112,7 @@ private theorem draw_cost (shape : Spec.Shape) :
     (ph.isSome = true → bridgeCharge shape (some ⟨.routerCycles,0,.draw 0⟩) =
       nodeError (straddleLinkLoss (headerPorts shape))) := by
   intro ph
-  have h := link_draws shape
+  have h := occupied_link_draws shape
   let link := (ScheduleInputs.ofShape shape).link
   change ((if link.isEmpty then [] else [groupDraw "router.cycles link" link]) ++
     [binaryDraw "router.cycles batching" 1]).length = 1 + ph.isSome.toNat at h

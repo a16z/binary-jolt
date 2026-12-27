@@ -166,11 +166,12 @@ def BridgeCarry (endpoints : Fin view.registration.endpointCount → F128) (d : 
     ChunksOneHot view.admitted.widths (fieldTable (view.trace d))
 
 /-- The input claims of registration from the outer output claims and the carried endpoints: the
-endpoints, then `(ρ₁, r₁, az, bz, cz)` as the arithmetic claims. -/
+endpoint values as claims at the view's own weights (`RegisterView.fixedClaims`), then
+`(ρ₁, r₁, az, bz, cz)` as the arithmetic claims. -/
 def bridgeInput (y : LaneOuterOutput view.logT ×
     WithValue (Fin view.registration.endpointCount → F128) (Fin (6 + view.logT) → F128)) :
     RegisterInput view.registration.endpointCount (SlotsPrefixInput view.logT Unit) :=
-  ⟨y.2.claims, ⟨y.1.ρ₁, y.1.r₁, y.1.values, ()⟩⟩
+  ⟨(RegisterView.ofBridge view).fixedClaims y.2.claims, ⟨y.1.ρ₁, y.1.r₁, y.1.values, ()⟩⟩
 
 /-- **`spartan.outer` over the RV64IM routed witness, then M registration, prefix `router.slots`
 and `router.cycles`**: the outer stage runs beside the front's endpoint values and the data

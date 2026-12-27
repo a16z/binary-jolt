@@ -23,7 +23,7 @@ $(5t + 1)/|F|$ (`zicclsmCyclesPlain_errBound`). Rust's error is the same: the li
 $(\alpha_K, \alpha_A, u_P)$ per family, the batch draws one coefficient per member and runs $t$
 rounds whose degree is the native five, and the bind draws $\beta_P$.
 
-## Main results
+## Main statements
 
 * `StraddleCycleTables.linkAt_of_ranksAgree`: agreeing ranks give the key link at every draw.
 * `straddleCycleGroup_memberFacts`: the member facts of the gather and straddle members.

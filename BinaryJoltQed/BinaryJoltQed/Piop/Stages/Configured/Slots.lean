@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.PrefixBatch
+import BinaryJoltQed.Piop.Stages.PrefixBatchCert
 import BinaryJoltQed.Piop.Stages.Router.SlotsRoute
 import BinaryJoltQed.Protocol.Routes.Configured
 
@@ -33,8 +33,8 @@ This file defines the stage once, for every configuration, over
   the residual. The M gathers have no field after `c_native`
   (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::SlotsShape::exit`, lines 107-114); the
   straddle gathers of `RV64I_Zicclsm` have one, `c_mem`;
-* an optional side family of polynomials in all seventeen rounds (`prefixRouterSlotsSideStage`,
-  in `SlotsCert.lean`).
+* an optional side family of polynomials in all seventeen rounds (`slotsPrefixSide`,
+  `prefixRouterSlotsSideStage`).
 
 `prefixRouterSlotsStage` is the lane draw followed by the prefix batch `PrefixBatch` with six
 head and eleven tail rounds. `SlotsCert.lean` certifies it.
@@ -47,7 +47,9 @@ head and eleven tail rounds. `SlotsCert.lean` certifies it.
 * `SlotsGathers`: the gathers and the exit fields after `c_native`.
 * `SlotsPrefixInput`, `SlotsPrefixOutput`: the input and output claims.
 * `slotsPrefixDraw`, `slotsPrefixBatch`, `prefixRouterSlotsStage`: the lane draw, the prefix batch
-  and the stage; `prefixRouterSlotsSideStage` in `SlotsCert.lean` carries a side family.
+  and the stage.
+* `slotsPrefixSide`, `prefixRouterSlotsSideStage`: a side family of polynomials in all seventeen
+  rounds that the input claims say are zero, and the stage that carries it through the batch.
 
 ## Main statements
 
@@ -277,6 +279,26 @@ point: the lane draw (`slotsPrefixDraw`), then the prefix batch (`slotsPrefixBat
 def prefixRouterSlotsStage (N : SlotsNative O logT) (G : SlotsGathers O Γ) :
     Stage O (SlotsPrefixInput logT Γ) (SlotsPrefixOutput logT Γ G.Extra) :=
   (slotsPrefixDraw N fun y d => G.Holds y.gathers d).seq (slotsPrefixBatch N G).stage id
+
+/-- **The side family of a prefix `router.slots`** at the polynomials `side y d i` in all 17
+rounds, of degree at most two in each: the input claims say each is zero, and the output claims
+say each vanishes at the slot point. -/
+def slotsPrefixSide (N : SlotsNative O logT) (G : SlotsGathers O Γ) {ι : Type}
+    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
+    (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) : (slotsPrefixBatch N G).Side ι where
+  poly z d i := side z.claims d i
+  degree_le z d i j := degree_le z.claims d i j
+  post y d := ∀ i, MvPolynomial.eval y.x (side y.input d i) = 0
+  post_iff _ _ _ _ _ _ _ _ _ := Iff.rfl
+
+/-- **`router.slots` in prefix mode with a side family**: the lane draw passes the side claims
+on, and the prefix batch carries the side family (`PrefixBatch.stageWithSide`). -/
+def prefixRouterSlotsSideStage (N : SlotsNative O logT) (G : SlotsGathers O Γ) {ι : Type}
+    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
+    (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
+    Stage O (SlotsPrefixInput logT Γ) (SlotsPrefixOutput logT Γ G.Extra) :=
+  (slotsPrefixDraw N fun y d => G.Holds y.gathers d ∧ ∀ i, side y d i = 0).seq
+    ((slotsPrefixBatch N G).stageWithSide (slotsPrefixSide N G side degree_le)) id
 
 /-- **The error of a prefix `router.slots`** is `36 / |F|`: `1 / |F|` at `c`, `1 / |F|` at
 `(β, α)`, and `2 / |F|` at each of the six head and eleven tail rounds of degree two. -/

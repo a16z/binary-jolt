@@ -34,8 +34,8 @@ open Rv64i (Instr Word StraddleRecord rowOf)
 open Bytecode (Configuration BytecodeRow BaseWords SourceParts stores)
 open Tables (logKRam logKBytecode PublicRows ofBool)
 open BinaryJoltQed.Run.Sound (regAt regAt_succ regAt_zero regVal_eq_regAt)
-open private discard_result from BinaryJoltQed.Constraints.Run.Proofs.Registers
-open private lower_of_base_instruction cycleRelation_m_iff from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Constraints.Run (discarded_destination_expected_zero)
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers m_row_cycleRelation_iff)
 
 /-- **A write to `x0` on a non-store row is discarded**: when `row` lowers a source instruction
 under the Zicclsm lines and the lane relation holds on the row's lane words, a destination of
@@ -59,20 +59,20 @@ theorem rdWriteValue_eq_zero_of_lowered {cfg : Configuration} (lines : cfg.Ziccl
       all_goals
         cases lower
         simp only [rowOf, Rv64i.sourceRow_rd] at dest
-        exact ((cycleRelation_m_iff _ _ _ _ _ _ _ _ _ _ pos).mp lane).2 dest
+        exact ((m_row_cycleRelation_iff _ _ _ _ _ _ _ _ _ _ pos).mp lane).2 dest
     | false =>
       have width := Rv64i.Configured.access_width_eq_none_of_lower_of_no_access lower access
       rw [Rv64i.Configured.lane_words_of_no_access lines.2 width] at lane
-      rw [(lower_of_base_instruction _ _ _ _ mul).1] at lower
+      rw [(base_instruction_lowers _ _ _ _ mul).1] at lower
       cases lower
       have decoded := (Rv64i.laneWords_relation _ _ _ _ pos).mp lane
       unfold Rv64i.DecodedRelation Rv64i.Configured.DecodedRelation at decoded
       split at decoded
       · contradiction
-      · exact decoded.2.1.trans (discard_result _ _ _ access dest _)
+      · exact decoded.2.1.trans (discarded_destination_expected_zero _ _ _ access dest _)
   | true =>
     have mul : i.inM = false := by cases i <;> first | rfl | contradiction
-    rw [(lower_of_base_instruction _ _ _ _ mul).1] at lower
+    rw [(base_instruction_lowers _ _ _ _ mul).1] at lower
     cases lower
     have decoded := (Rv64i.Configured.laneWords_relation _ _ _ _ _ pos).mp lane
     cases i with

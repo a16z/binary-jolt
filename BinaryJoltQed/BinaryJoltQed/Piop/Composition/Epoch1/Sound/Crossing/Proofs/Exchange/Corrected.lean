@@ -102,7 +102,7 @@ open private CrossingRegistration.ram_history CrossingRegistration.cycle_value
   CrossingRegistration.shared_opening CrossingRegistration.native_fields
   CrossingRegistration.empty_ports from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
 open private Native.noPortGroups from BinaryJoltQed.Piop.Composition.Defs.Reduction.Native
-open private low_bits from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 
 section Fixed
 
@@ -224,7 +224,7 @@ private theorem adjusted_base
   unfold CanonicalClaimsHold at canonical
   simp only [CycleSource.nativeInput, unpack] at canonical
   have point : (y.reads plan.program).toInput.p = slice (plan.source.slotPoint y) 0 6 :=
-    low_bits (plan.source.slotPoint y)
+    slot_low_bits_slice (plan.source.slotPoint y)
   have h₁ := congrFun read.registers 0
   have h₂ := congrFun read.registers 1
   have h₃ := congrFun read.registers 2

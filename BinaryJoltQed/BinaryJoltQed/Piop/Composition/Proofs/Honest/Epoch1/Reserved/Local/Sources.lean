@@ -24,7 +24,7 @@ open private CrossingRegistration.IntegerHost.opening from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerHost
 open private placed_trace from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Slots
-open private bridge_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 open private extend_constant from BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
 
 variable {B : OracleBundle} {b : BridgeView B} {p : Placement (committedTable b)}
@@ -55,8 +55,8 @@ private theorem ordinary (input : Input b.admitted) (point : Fin b.logT → F128
       atBitPoint (slice input.slotPoint 0 6) table =
         fun cycle => mleAt (slice input.slotPoint 0 6) (fun bit => table bit cycle) := by
     funext cycle
-    exact bridge_mle _ (fun bit => table bit cycle)
-  simp only [bridge_mle, at_bits, BridgeView.nativeSource, extend_constant]
+    exact bridge_weights_mleAt _ (fun bit => table bit cycle)
+  simp only [bridge_weights_mleAt, at_bits, BridgeView.nativeSource, extend_constant]
   rfl
 
 variable (front : IntegerLayout p) (fit : BridgeShape p) (π : ℕ → ℕ)

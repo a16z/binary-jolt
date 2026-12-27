@@ -14,14 +14,14 @@ namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Interactive Protocol Rv64i Verifier.Transcript Reduce.Ports
 open Spec hiding StraddleFamily
-open private family_geometry family_entry family_sizes familyBlocks segment_piece
-  cell_grids columns grid digits from
+open private family_geometry family_entry segment_piece cell_grids columns grid digits from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Segments
+open BinaryJoltQed.Piop.Composition (straddleFamilyBlocks_sizes straddleFamilyBlocks)
 open private pairedBlocks location from BinaryJoltQed.Spec.Proofs.Cells
 open private indicator_at flatten_digits locate_entry from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Indicators
-open private family_reads grid_entry ReadsBlocks from
-  BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
+open private family_reads ReadsBlocks from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
+open BinaryJoltQed.Piop.Composition (flatMap_grid_getElem)
 open private live_kind pairs_nodup from BinaryJoltQed.Piop.Reduce.Ports.Proofs.WordProofs
 
 namespace StraddlePlacement
@@ -138,7 +138,7 @@ private theorem family_nodup (t a cap : ℕ) (f : Spec.StraddleFamily) :
     cases x <;> simp [digits, List.mem_flatMap, List.mem_map]
 
 private def straddleBlocks (inst : Instance shape) :=
-  familyBlocks inst .load ++ familyBlocks inst .store
+  straddleFamilyBlocks inst .load ++ straddleFamilyBlocks inst .store
 
 /-- The cells of the load and store families are distinct.
 `crates/binary-jolt-arith/src/straddle/geometry.rs::Segment::pieces` -/
@@ -147,7 +147,7 @@ private theorem names_nodup (inst : Instance shape) :
   rw [straddleBlocks, List.flatten_append, List.nodup_append']
   refine ⟨family_nodup _ _ _ _, family_nodup _ _ _ _, ?_⟩
   intro x
-  cases x <;> simp [familyBlocks, flatten_cells, columns, digits, grid,
+  cases x <;> simp [straddleFamilyBlocks, flatten_cells, columns, digits, grid,
     List.mem_flatMap, List.mem_map] <;> grind
 
 private def addresses (p : Rect × List RecordCell) :=
@@ -175,7 +175,7 @@ private theorem first_address {segment index : ℕ} {rect : Rect} {names : List 
     change (((pairs.take n).map Prod.snd).flatten).Nodup
     rw [List.map_take, (pairedBlocks fits).1]
     simp only [blocks, Spec.StraddleFamily.all, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-    unfold n straddleBlocks familyBlocks
+    unfold n straddleBlocks straddleFamilyBlocks
     rw [List.take_left]
     exact names_nodup inst
   have pair : (rect, names) ∈ pairs.take n := by
@@ -264,7 +264,7 @@ private theorem segment_read (placement : PortPlacement geometry view)
     obtain ⟨rect, placed, _⟩ := Option.map_eq_some_iff.mp exponent
     have early : (if family = .store then (segmentSizes geometry .load).length else 0) +
         piece < (straddleBlocks inst).length := by
-      have len := congrArg List.length (family_sizes inst .load)
+      have len := congrArg List.length (straddleFamilyBlocks_sizes inst .load)
       simp only [List.length_map] at len
       have lt := (List.getElem?_eq_some_iff.mp found).choose
       rw [straddleBlocks, List.length_append, (family_geometry selected .load).2.1]
@@ -335,7 +335,7 @@ private theorem pointer_value {capacity slot : ℕ} {written : RecordCell → Bo
   · rw [blocks, List.getElem?_map, segment, Option.map_some]
   · unfold grid
     rw [gridLength, List.length_range, Nat.mul_comm]
-  · exact grid_entry (List.range capacity) names cell (List.getElem?_range bound) entry
+  · exact flatMap_grid_getElem (List.range capacity) names cell (List.getElem?_range bound) entry
 
 private def slotRecord (read : RecordCell → Bool) (t a : ℕ)
     (family : Spec.StraddleFamily) (slot : ℕ) : Option StraddleRecord := do
