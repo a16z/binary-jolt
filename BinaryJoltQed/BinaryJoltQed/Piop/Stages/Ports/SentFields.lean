@@ -21,15 +21,27 @@ functionals as the read point, the value point when the family writes, and the l
 
 This module models both. `firstReads` is Rust's grouping, returning the first functional of each
 sent field in Rust's order; `cycleReads` is the cycle part of Rust's list. `Grouping` maps the
-logical reads of a `Geometry` (its `Field`s) to sent fields, and `Geometry.modelVia` is the port
+logical reads of a `Geometry` (its `Field`s) to sent fields, and `Geometry.modelLane` is the port
 model whose endpoint fields are the sent fields, with constants on the logical reads.
+
+Rust's digit-zero constant of a chunk that holds lane bits depends on the lane: it is a dot
+product of the lane and address equality tables
+(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:165-181`, `:231-235`).
+`LaneTables` gives each logical read a constant on each lane vertex, and the terminal adds their
+interpolation at the family's lane coordinate (`laneConst`). The members' claims are the sums of
+the affine tables, linear part plus the constant of the entry's lane (`LaneTables.affine`), so the
+honest terminal, the degree bounds and the gap bound are those of `Geometry.model` on these
+tables.
 
 ## Main definitions
 
 * `PortRead`, `firstReads`, `classFirst`: a read in Rust's order, its grouping and the first
   functional of a class.
 * `CyclePoint`, `cycleKeys`, `cycleReads`: Rust's cycle functionals.
-* `Grouping`, `Geometry.DrawnTables.Aliased`, `Geometry.modelVia`.
+* `Grouping`: the logical reads of a geometry grouped into sent fields.
+* `laneConst`, `Geometry.LaneTables`, `Geometry.LaneTables.affine`: constants on the lane vertices,
+  their interpolation at the lane coordinate, and the affine tables.
+* `Geometry.modelLane`: the port model with sent fields and lane constants.
 
 ## Main statements
 
@@ -39,6 +51,9 @@ model whose endpoint fields are the sent fields, with constants on the logical r
   read-point read of chunk `j`.
 * `firstReads_cycle_plain`: otherwise every cycle functional is its own field, in Rust's order,
   and a load sends no value-point field (`cycleKeys_load`).
+* `endpointRead_laneConst`: a field's linear read plus its interpolated constant is the read of
+  its affine table; with `MemberProducts.value_congr` this is the honest terminal of
+  `Geometry.modelLane`.
 -/
 
 noncomputable section
@@ -46,6 +61,7 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive MvPolynomial
+open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
 namespace StraddlePort
@@ -225,50 +241,137 @@ structure Grouping (G : Geometry occ counts) where
 
 attribute [instance] Grouping.sentFintype Grouping.sentDecEq
 
+
+
+/-! ### Constants on the lane vertices -/
+
+/-- **A constant interpolated at the sampled lane point**: for a read on lane and records, the
+multilinear extension at the lane coordinate `z` of the constants `κ` on the two lane vertices;
+for a read on the records only, the lane-zero constant. Rust's digit-zero constant of a pointer
+chunk that holds lane bits is `Σ_ℓ eq(z, ℓ) κ_ℓ`, a dot product of the lane equality table with
+address equality weights
+(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:165-181`, `:231-235`). -/
+def laneConst (lane : Bool) (z : Fin 1 → F128) (κ : Fin (2 ^ 1) → F128) : F128 :=
+  if lane then mleAt z κ else κ 0
+
+/-- A constant equal on both lane vertices is read as itself. -/
+theorem laneConst_const (lane : Bool) (z : Fin 1 → F128) (κ : F128) :
+    laneConst lane z (fun _ => κ) = κ := by
+  cases lane
+  · rfl
+  · exact mleAt_const z κ
+
+/-- **A table with lane-indexed constants reads as its linear part plus the interpolated
+constant.** -/
+theorem endpointRead_laneConst {n : ℕ} (lane : Bool) (z : Fin 1 → F128) (y : Fin n → F128)
+    (t : Fin (2 ^ 1) → Fin (2 ^ n) → F128) (κ : Fin (2 ^ 1) → F128) :
+    endpointRead lane z y t + laneConst lane z κ =
+      endpointRead lane z y (fun i k => t i k + κ i) + 0 := by
+  rw [add_zero]
+  cases lane
+  · exact (mleAt_affine y (t 0) (κ 0)).symm
+  · simp only [endpointRead, laneConst, ↓reduceIte, ← mleAt_mleAt, mleAt_affine]
+    exact (mleAt_add z _ _).symm
+
+variable {P Draw Field : Type} {n : ℕ}
+
+/-- The verifier's value of a column depends on the sent values and constants only through their
+sums. -/
+theorem Column.value_congr (p : P) {κ κ' sent sent' : Field → F128}
+    (h : ∀ f, sent f + κ f = sent' f + κ' f) {ℓ : Bool} (x : Fin (n + ℓ.toNat) → F128)
+    (c : Column P Field n ℓ) : c.value p κ sent x = c.value p κ' sent' x := by
+  cases c <;> first | rfl | exact h _
+
+theorem MemberProducts.value_congr {ℓ : Bool} (M : MemberProducts P Draw Field n ℓ) (p : P)
+    (τ : Fin n → Draw) (c : Draw → F128) {κ κ' sent sent' : Field → F128}
+    (h : ∀ f, sent f + κ f = sent' f + κ' f) (x : Fin (n + ℓ.toNat) → F128) :
+    M.value p τ c κ sent x = M.value p τ c κ' sent' x := by
+  unfold MemberProducts.value ProductTerm.value
+  exact congrArg List.sum (List.map_congr_left fun t _ => congrArg (_ * ·) (congrArg (_ * ·)
+    (congrArg List.prod (List.map_congr_left fun col _ => Column.value_congr p h x col))))
+
 namespace Geometry
 
 variable {G : Geometry occ counts} {O : OracleBundle} {K : Type}
 
-/-- **The reads of one sent field have one linear table**: every logical read's linear part is
-that of its field's first functional, so they differ only in their constants, as Rust's aliased
-normalized reads do (`crates/binary-jolt-verifier/src/stages/reduce/ports/linear.rs:146-150`). -/
-def DrawnTables.Aliased (T : G.DrawnTables O K) (E : Grouping G) : Prop :=
+variable (G O K) in
+/-- **Tables with constants on the lane vertices**, as polynomials in the port draw: each logical
+read's linear table and its constant on each lane vertex, which Rust computes from the lane and
+address equality tables, so that it differs between lanes
+(`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:165-181`, `:231-235`). -/
+structure LaneTables where
+  /-- The linear table of each logical read. -/
+  lin : K → (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ 1) →
+    Fin (2 ^ occ.dim s.1) → MvPolynomial (DrawIndex occ counts) F128
+  /-- The constant of each logical read on each lane vertex. -/
+  const : K → (s : OccupiedSlot occ) → G.Field s → Fin (2 ^ 1) →
+    MvPolynomial (DrawIndex occ counts) F128
+  /-- A table entry has draw degree at most that of its read. -/
+  lin_le : ∀ k s f d i j, (lin k s f d i j).totalDegree ≤ (G.drawn s f).toNat
+  /-- A constant has draw degree at most that of its read. -/
+  const_le : ∀ k s f i, (const k s f i).totalDegree ≤ (G.drawn s f).toNat
+
+/-- **The affine tables**, the linear part plus the constant of the entry's lane, as drawn tables
+with zero constants: the tables whose sums the members' claims are. -/
+def LaneTables.affine (T : LaneTables G O K) : G.DrawnTables O K where
+  lin k s f d i j := T.lin k s f d i j + T.const k s f i
+  const _ _ _ := 0
+  lin_le k s f d i j :=
+    (totalDegree_add _ _).trans (max_le (T.lin_le k s f d i j) (T.const_le k s f i))
+  const_le _ _ _ := totalDegree_zero.le.trans (Nat.zero_le _)
+
+/-- Constants equal on both lane vertices. -/
+def DrawnTables.toLane (T : G.DrawnTables O K) : LaneTables G O K where
+  lin := T.lin
+  const k s f _ := T.const k s f
+  lin_le := T.lin_le
+  const_le k s f _ := T.const_le k s f
+
+/-- **The reads of one sent field have one linear table.** -/
+def LaneTables.Aliased (T : LaneTables G O K) (E : Grouping G) : Prop :=
   ∀ k s f d, T.lin k s (E.first s (E.send s f)) d = T.lin k s f d
 
 variable {In : Type}
 
 variable (G) in
-/-- **The port model with sent fields**: the members' products, claims and gaps of
-`Geometry.model`, but the prover sends one value per field of the grouping `E`, the table of its
-first functional, and the terminal reads each logical read as the sent value of its field plus the
-read's own constant (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:551-572`,
+/-- **The port model with sent fields and lane constants**: the members' claims, polynomials and
+gaps are those of the affine tables `T.affine`, the prover sends one value per field of the
+grouping `E`, the linear table of its first functional, and the terminal reads each logical read
+as the sent value of its field plus the read's constants interpolated at the family's lane
+coordinate (`laneConst`; `crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:551-572`,
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:199-209`). -/
-def modelVia (E : Grouping G) (key : In → K)
+def modelLane (E : Grouping G) (key : In → K)
     (pub : In → (s : OccupiedSlot occ) →
       Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
-    (T : G.DrawnTables O K) (hT : T.Aliased E) :
+    (T : LaneTables G O K) (hT : T.Aliased E) :
     StraddlePortModel occ counts O In where
   Field := E.Sent
   Key := K
   key := key
   lane s φ := G.lane s (E.first s φ)
   table k c s φ d i j := eval c (T.lin k s (E.first s φ) d i j)
-  degree := (G.model key pub T).degree
-  degree_pos := (G.model key pub T).degree_pos
-  claim := (G.model key pub T).claim
-  summand := (G.model key pub T).summand
+  degree := (G.model key pub T.affine).degree
+  degree_pos := (G.model key pub T.affine).degree_pos
+  claim := (G.model key pub T.affine).claim
+  summand := (G.model key pub T.affine).summand
   term x r sent m := (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2
-    (fun f => eval x.2 (T.const (key x.1) m.slot f)) (fun f => sent m.slot (E.send m.slot f))
-    (m.window.point r)
-  gap := (G.model key pub T).gap
-  degree_le := (G.model key pub T).degree_le
+    (fun f => laneConst (G.lane m.slot f) (lanePoint r m.1.1)
+      fun i => eval x.2 (T.const (key x.1) m.slot f i))
+    (fun f => sent m.slot (E.send m.slot f)) (m.window.point r)
+  gap := (G.model key pub T.affine).gap
+  degree_le := (G.model key pub T.affine).degree_le
   term_honest x d r m :=
-    (congrArg (fun q => (G.products m).value (pub x.1 m.slot) (tauIdx m.slot) x.2
-      (fun f => eval x.2 (T.const (key x.1) m.slot f)) q (m.window.point r))
-      (funext fun f => by dsimp only; rw [E.lane_first, hT]; rfl)).trans
-      ((G.model key pub T).term_honest x d r m)
-  eval_gap := (G.model key pub T).eval_gap
-  gap_degree := (G.model key pub T).gap_degree
+    ((G.products m).value_congr _ _ _ (fun f => by
+      dsimp only
+      rw [E.lane_first, hT]
+      refine (endpointRead_laneConst _ _ _ _ _).trans ?_
+      show _ = endpointRead (G.lane m.slot f) _ _
+        (fun i j => eval x.2 (T.lin (key x.1) m.slot f d i j + T.const (key x.1) m.slot f i)) +
+          eval x.2 0
+      simp only [map_add, map_zero]) _).trans
+      ((G.model key pub T.affine).term_honest x d r m)
+  eval_gap := (G.model key pub T.affine).eval_gap
+  gap_degree := (G.model key pub T.affine).gap_degree
 
 end Geometry
 

@@ -15,17 +15,27 @@ the products gives `StraddlePortModel.DegreeBounds` for the concrete model
 
 ## Scope
 
-The port members of the mask-2 stage differ from Rust's in two ways that the model here can
-express, so a certificate built on that stage does not cover the corresponding Rust checks.
+The port members of the mask-2 stage differ from Rust's in the following ways, so a certificate
+built on that stage does not cover the corresponding Rust checks.
 
-* *Affine digit-zero constants.* Rust adds a constant $\kappa_f$ per field: the virtual zero
+* *Affine digit-zero constants.* Rust adds a constant per logical functional: the virtual zero
   digit of an affine pointer layout
   (`crates/binary-jolt-verifier/src/stages/link/pointer.rs::AuxRead::digit`, lines 54-76), added
   to the sent value in the terminal
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`). The model
-  takes the constants (`Geometry.DrawnTables.const`), the mask-2 stage and the tail take any
-  drawn tables, and `zicclsmPortDrawnTables` builds them from constants per field. The chunk
-  model of the tail still passes zero constants (`zicclsmPortConstTables`).
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:200-210`). On a chunk
+  that holds lane bits this constant depends on the lane: it is a dot product of the lane and
+  address equality tables (`crates/binary-jolt-verifier/src/stages/link/pointer/shifted.rs:165-181`,
+  `:231-235`). `Geometry.model` cannot express that: its constants (`Geometry.DrawnTables.const`)
+  are one per field and the same on both lanes. `Geometry.modelLane` in `Ports/SentFields.lean`
+  takes constants on the lane vertices and interpolates them at the lane coordinate. The mask-2
+  stage and the tail use `Geometry.model`, `zicclsmPortDrawnTables` builds its tables from
+  constants per field, and the chunk model of the tail passes zero constants
+  (`zicclsmPortConstTables`).
+* *Sent fields.* `Geometry.model` sends one value per field. Rust groups the logical functionals
+  into sent fields, aliasing the normalized reads of an affine binary digit, and sends a
+  value-point cycle field only for a writing family
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:223-258`, `:407-420`).
+  `Geometry.modelLane` sends one value per group of a `Grouping`.
 * *Draw-dependent padding.* Rust builds each pointer's unused-pointer read with the padding
   coefficients drawn in the same port draw (`pointer.rs:511-515`). The model's tables and
   constants may be affine in the draw (`Geometry.drawn`), the endpoint output carries the draw
