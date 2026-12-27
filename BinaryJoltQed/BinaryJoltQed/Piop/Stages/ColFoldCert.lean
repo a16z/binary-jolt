@@ -43,11 +43,11 @@ open BinaryJoltQed.Protocol BinaryJoltQed.Verifier BinaryJoltQed.Verifier.Transc
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open scoped ENNReal
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
+variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
 
 /-- **The trace claim of `ρ_col` holds** exactly when the halving at `ρ_7` of the columns is that
 of the packed trace rows at the row point. -/
-private theorem holds_bitsClaimOf (x : SheetFoldState admitted 0) (d : O.Data)
+private theorem holds_bitsClaimOf (x : SheetFoldState L 0) (d : O.Data)
     (ρ : Fin 8 → F128) :
     (bitsClaimOf view x ρ).Holds d ↔ ∀ i, halve (n := 7) (ρ 7) x.columns i =
       halve (n := 7) (ρ 7) (foldedTrueColumns view (sheetRowPoint view x) d) i := by
@@ -108,10 +108,10 @@ def packedCommittedColumn (i : Fin 256) (v : Fin (2 ^ view.logCommittedSheets)) 
 coordinates, bit column `i` is `∑_{j, v} eq(u, (j, v)) Cells(j, i + 256 v)`. This is the
 multilinear extension of the committed table that the WHIR opening authenticates.
 `crates/binary-jolt-verifier/src/commitment.rs:260-269` (`BitsOpening`) -/
-def foldedCommittedColumns (row : Fin (admitted.logT + view.logCommittedSheets) → F128)
+def foldedCommittedColumns (row : Fin (L.logT + view.logCommittedSheets) → F128)
     (d : O.Data) (i : Fin 256) : F128 :=
-  mleAt row fun j => view.cells d (Tables.slice j 0 admitted.logT)
-    (packedCommittedColumn view i (Tables.slice j admitted.logT view.logCommittedSheets))
+  mleAt row fun j => view.cells d (Tables.slice j 0 L.logT)
+    (packedCommittedColumn view i (Tables.slice j L.logT view.logCommittedSheets))
 
 /-- **Without growth sheets the trace claim speaks of the committed table.** When the trace
 sheets are all the committed sheets (`log P_T = log P_C`, the case without a growth family), the
@@ -121,7 +121,7 @@ packed trace rows at a row point are the packed committed rows at the same point
 `crates/binary-jolt-verifier/src/commitment.rs:279-290`); this premise is what makes the two
 counts agree. -/
 theorem foldedTrueColumns_eq_committed (hNoGrow : view.logTraceSheets = view.logCommittedSheets)
-    (row : Fin (admitted.logT + view.logTraceSheets) → F128) (d : O.Data) (i : Fin 256) :
+    (row : Fin (L.logT + view.logTraceSheets) → F128) (d : O.Data) (i : Fin 256) :
     foldedTrueColumns view row d i =
       foldedCommittedColumns view (row ∘ Fin.cast (by rw [hNoGrow])) d i := by
   obtain ⟨s, c, hle, cells⟩ := view

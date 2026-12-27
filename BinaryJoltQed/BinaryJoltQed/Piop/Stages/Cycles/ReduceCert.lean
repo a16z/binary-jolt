@@ -47,8 +47,8 @@ open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open CycleBatchMember
 open scoped ENNReal
 
-variable {admitted : Admitted} {O : OracleBundle} (view : TableView admitted O)
-  (shape : CycleBatchShape admitted)
+variable {L : StageLayout} {O : OracleBundle} (view : TableView L O)
+  (shape : CycleBatchShape L)
 
 /-! ## Sums over the cycles -/
 
@@ -93,23 +93,23 @@ cycle the RAM chunk reads multiply to `RamRa` read at `a_ram` (`ram_chunks_prod`
 theorem cubeSum_ram :
     Hosted.cubeSum ((ramAddress : CycleBatchMember live).summand view x θ d) =
       θ.γ 0 * tableAt (pointOf x.base.aRam) (pointOf x.base.r₄)
-          (Tables.ramRa admitted.widths (tableBits view d)) +
+          (Tables.ramRa L.widths (tableBits view d)) +
         θ.γ 1 * tableAt (pointOf x.base.aRam) (pointOf x.base.r₅)
-          (Tables.ramRa admitted.widths (tableBits view d)) := by
+          (Tables.ramRa L.widths (tableBits view d)) := by
   simp only [CycleBatchMember.summand, cubeSum_onePartProd, List.map_cons, List.prod_cons,
     List.map_ofFn, Function.comp_def, List.prod_ofFn, chunkTable,
     ram_chunks_prod x.base (tableBits view d), ← sum_eq_mul_mleAt_eq_tableAt, ramWeight]
   simp only [mleAt, add_mul, Finset.sum_add_distrib, Finset.mul_sum, mul_assoc]
 
 /-- The bits combination of one cycle row, at the cycle weights `eq(r₃, j)` and `eq(r₅, j)`. -/
-private theorem bits_row (j : Fin (2 ^ admitted.logT)) :
+private theorem bits_row (j : Fin (2 ^ L.logT)) :
     Protocol.eq (pointOf x.base.r₃) (bits j) *
         columnTable view d (fun y => bitsColumnWeight x.base θ.δ 1 0 y) j +
       Protocol.eq (pointOf x.base.r₅) (bits j) *
         columnTable view d (fun y => bitsColumnWeight x.base θ.δ 0 1 y) j =
     θ.δ 0 * (Protocol.eq (pointOf x.base.r₃) (bits j) *
         mleAt (EvalContext.slice (pointOf x.base.x) 0 10)
-          (fun v => Tables.variantBits admitted.widths (tableBits view d) v j)) +
+          (fun v => Tables.variantBits L.widths (tableBits view d) v j)) +
       θ.δ 1 * (Protocol.eq (pointOf x.base.r₃) (bits j) *
         mleAt (EvalContext.slice (pointOf x.base.x) 6 3)
           (fun v => Tables.posTable (tableBits view d) 0 v j)) +
@@ -136,7 +136,7 @@ tables with their digit-zero corrections, plus the `κ`-combination of the added
 theorem cubeSum_bits :
     Hosted.cubeSum ((bitsReduction : CycleBatchMember live).summand view x θ d) =
       θ.δ 0 * tableAt (EvalContext.slice (pointOf x.base.x) 0 10) (pointOf x.base.r₃)
-          (Tables.variantBits admitted.widths (tableBits view d)) +
+          (Tables.variantBits L.widths (tableBits view d)) +
         θ.δ 1 * tableAt (EvalContext.slice (pointOf x.base.x) 6 3) (pointOf x.base.r₃)
           (Tables.posTable (tableBits view d) 0) +
         θ.δ 1 * Protocol.eq (EvalContext.slice (pointOf x.base.x) 6 3) (fun _ => 0) +
@@ -264,7 +264,7 @@ theorem cycleDraw_cert : (cycleDraw view shape).Cert := by
 section Terms
 
 variable {view shape} (x : CycleInput view shape) (θ : CycleCoefficients shape)
-  (d : O.Data) (r : Fin admitted.logT → F128)
+  (d : O.Data) (r : Fin L.logT → F128)
 
 /-- The bytecode weight read at `r`. -/
 private theorem mleAt_bytecodeWeight :
@@ -326,7 +326,7 @@ end Terms
 /-- Without growth the trace columns are all the committed columns, so the family's term at the
 true column values is its value at the point. -/
 private theorem family_terminal {n : ℕ} (claims : Fin n → TensorClaim view) (γ : Fin n → F128)
-    (d : O.Data) (r : Fin admitted.logT → F128) (hg : view.grows = false) :
+    (d : O.Data) (r : Fin L.logT → F128) (hg : view.grows = false) :
     familyTerm view claims γ r (columnValuesAt view r d) = familyGrowthValue view claims γ r d := by
   have hs : view.logTraceSheets = view.logCommittedSheets :=
     le_antisymm view.trace_le (by simpa [SizedTable.grows] using hg)
@@ -359,7 +359,7 @@ private theorem eq_family_of_deferred {m : CycleBatchMember shape.familyCount.is
 /-- **At the true column values each member that does not defer has its polynomial's value at
 `r₆` as its term.** -/
 private theorem term_eq_eval (x : CycleInput view shape) (θ : CycleCoefficients shape)
-    (d : O.Data) (r : Fin admitted.logT → F128) (m : CycleBatchMember shape.familyCount.isSome)
+    (d : O.Data) (r : Fin L.logT → F128) (m : CycleBatchMember shape.familyCount.isSome)
     (nd : cycleDeferred view shape ≠ some m) :
     m.term x θ r (columnValuesAt view r d) = MvPolynomial.eval r (m.summand view x θ d) := by
   cases m
@@ -378,11 +378,11 @@ private theorem degreeOf_sum_C_mul_le {n D : ℕ} {ι : Type} [Fintype ι] (a : 
 /-- **Each member's polynomial has degree at most `D` in each cycle variable**: the products have
 `1 + m_bc`, `1 + m_ram`, two, three and two factors. -/
 private theorem summand_degree_le (x : CycleInput view shape) (θ : CycleCoefficients shape)
-    (d : O.Data) (m : CycleBatchMember shape.familyCount.isSome) (k : Fin admitted.logT) :
-    (m.summand view x θ d).degreeOf k ≤ cycleDegree admitted := by
-  have three : 3 ≤ cycleDegree admitted := le_max_left _ _
-  have two {fs : List (Fin (2 ^ admitted.logT) → F128)} (h : fs.length ≤ 3) :
-      (onePartProd fs).degreeOf k ≤ cycleDegree admitted :=
+    (d : O.Data) (m : CycleBatchMember shape.familyCount.isSome) (k : Fin L.logT) :
+    (m.summand view x θ d).degreeOf k ≤ cycleDegree L := by
+  have three : 3 ≤ cycleDegree L := le_max_left _ _
+  have two {fs : List (Fin (2 ^ L.logT) → F128)} (h : fs.length ≤ 3) :
+      (onePartProd fs).degreeOf k ≤ cycleDegree L :=
     ((degreeOf_onePartProd_le fs k).trans h).trans three
   cases m with
   | bytecodeRead | ramAddress =>
@@ -400,7 +400,7 @@ private theorem summand_degree_le (x : CycleInput view shape) (θ : CycleCoeffic
 
 /-- The deferred family's weighted value is `β_F` times its value at `r₆`. -/
 private theorem family_value (x : WithValue (CycleInput view shape) (CycleCoefficients shape))
-    (d : O.Data) (r : Fin admitted.logT → F128)
+    (d : O.Data) (r : Fin L.logT → F128)
     (β : CycleBatchMember shape.familyCount.isSome → F128) (h : shape.familyCount.isSome = true) :
     β (family h) * MemberWindow.full.idleScale r *
         MvPolynomial.eval r ((family h).summand view x.claims x.value d) =

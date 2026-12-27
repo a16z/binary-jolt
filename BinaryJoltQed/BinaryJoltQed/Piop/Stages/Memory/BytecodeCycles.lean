@@ -140,12 +140,12 @@ private theorem digitPoint_bytecode (record : CycleRecord admitted)
     rw [Exec.chunkWidth_bytecodeChunk] at chunk
     exact congrArg Prod.snd chunk
   have length := Exec.length_chunkPoints (pointOf record.aBc) admitted.widths.bytecode 0
-  have layout : Verifier.Stages.Reduce.Cycles.digitPointsOf record =
+  have layout : record.digitPoints =
       EvalContext.chunkPoints (pointOf record.aBc) admitted.widths.bytecode 0 ++
         (EvalContext.chunkPoints (pointOf record.aRam) admitted.widths.ram 0 ++
           [List.ofFn (EvalContext.slice (pointOf record.x) 6 3),
             List.ofFn (EvalContext.slice (pointOf record.x) 9 3)]) := by
-    simp only [Verifier.Stages.Reduce.Cycles.digitPointsOf, Verifier.Stages.Reduce.digitPoints,
+    simp only [CycleRecord.digitPoints, Verifier.Stages.Reduce.digitPoints,
       toArray_eq_ofFn_pointOf, Exec.chunkPointsAt_ofFn, Exec.slicePt_ofFn, Array.toList_ofFn,
       List.append_assoc]
   funext h
