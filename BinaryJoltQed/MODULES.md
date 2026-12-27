@@ -2332,6 +2332,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/HostedBatchCert.lean`](BinaryJoltQed/Piop/Stages/HostedBatchCert.lean) | A batch extended by hosted members is certified | hand-written |
 | [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
 | [`Piop/Stages/Layout.lean`](BinaryJoltQed/Piop/Stages/Layout.lean) | The layout numbers of the trace stages | hand-written |
+| [`Piop/Stages/M/Bridge/ClaimEndpoints.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/ClaimEndpoints.lean) | Registered endpoint claims from the front and the hosted `spartan.outer` | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage.lean) | The M checks after `router.cycles` | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Absent.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Absent.lean) | The checks after `router.cycles` with no M coverage | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Bridge.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Bridge.lean) | The M checks after `router.cycles` on the bridge | hand-written |

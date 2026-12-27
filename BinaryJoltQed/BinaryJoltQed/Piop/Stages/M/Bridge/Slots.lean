@@ -86,7 +86,7 @@ def rv64imSlotsNative (ctx : Routes.Context)
 variable {logRecords sourceCount endpointCount : ℕ}
 
 /-- **The M gathers**: one per registered source, with the gather values of the registration
-(`RegisterOutput.coverage`), the prefix gather polynomials `G_j` (for the bridge,
+(`Registered.coverage`), the prefix gather polynomials `G_j` (for the bridge,
 `Integer.Bridge.prefixGatherSummand` at the gather weights of the registration), and no exit
 field after `c_native`. The output claim is the pending cycle claim: the residual is
 `∑_j α G_j(r_bit)`.
