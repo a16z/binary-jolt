@@ -278,7 +278,7 @@ fn spawn_base_prepack<'scope, 'env, I: Sync + 'env>(
         Vec::with_capacity(planned.len());
     for (id, interval) in planned {
         let (tx, rx) = mpsc::sync_channel(1);
-        receivers.insert(id, rx);
+        let _ = receivers.insert(id, rx);
         work.push((interval, tx));
     }
     let tree = tree.clone();
@@ -330,31 +330,30 @@ fn prepare_job<P: NodeProver>(
     reduced_cap_fallback: bool,
     prepacked: Option<Receiver<PrepackedLeaf>>,
 ) -> PreparedJob<P::Request> {
-    let (attempt, packed) = match prepacked.and_then(|rx| rx.recv().ok()) {
-        Some(leaf) => (leaf.attempt, leaf.result),
-        None => {
-            let mut attempt = NodeAttempt {
-                interval: job.interval.clone(),
-                retry: job.retry,
-                ..NodeAttempt::default()
-            };
-            let packed = tracing::info_span!(
-                parent: parent,
-                "recursion.node.pack",
-                start = job.interval.start,
-                end = job.interval.end,
+    let (attempt, packed) = if let Some(leaf) = prepacked.and_then(|rx| rx.recv().ok()) {
+        (leaf.attempt, leaf.result)
+    } else {
+        let mut attempt = NodeAttempt {
+            interval: job.interval.clone(),
+            retry: job.retry,
+            ..NodeAttempt::default()
+        };
+        let packed = tracing::info_span!(
+            parent: parent,
+            "recursion.node.pack",
+            start = job.interval.start,
+            end = job.interval.end,
+        )
+        .in_scope(|| {
+            (shared.pack)(
+                shared.chunks,
+                shared.scopes,
+                shared.context,
+                &mut attempt,
+                &job.children,
             )
-            .in_scope(|| {
-                (shared.pack)(
-                    shared.chunks,
-                    shared.scopes,
-                    shared.context,
-                    &mut attempt,
-                    &job.children,
-                )
-            });
-            (attempt, packed)
-        }
+        });
+        (attempt, packed)
     };
     let input = match packed {
         Ok(input) => input,
@@ -641,7 +640,7 @@ mod tests {
 
     impl Drop for LiveRequest {
         fn drop(&mut self) {
-            self.live.fetch_sub(1, Ordering::AcqRel);
+            let _ = self.live.fetch_sub(1, Ordering::AcqRel);
         }
     }
 
@@ -657,7 +656,7 @@ mod tests {
     impl PipelineHarness {
         fn record_live(&self) {
             let now = self.live.fetch_add(1, Ordering::AcqRel) + 1;
-            self.max_live.fetch_max(now, Ordering::AcqRel);
+            let _ = self.max_live.fetch_max(now, Ordering::AcqRel);
         }
 
         fn parse_interval(advice: &[u8]) -> NodeResult<Range<usize>> {
@@ -711,7 +710,7 @@ mod tests {
                 }
                 .into());
             }
-            image.full_prepare_calls.fetch_add(1, Ordering::AcqRel);
+            let _ = image.full_prepare_calls.fetch_add(1, Ordering::AcqRel);
             image.record_live();
             Ok(LiveRequest {
                 interval,

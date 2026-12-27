@@ -255,10 +255,10 @@ impl TreeDag {
         self.nodes
             .iter()
             .enumerate()
-            .filter_map(|(id, node)| {
-                (matches!(node.kind, DagKind::Base { .. }) && matches!(node.state, DagState::Ready))
-                    .then(|| (id, node.interval.clone()))
+            .filter(|(_, node)| {
+                matches!(node.kind, DagKind::Base { .. }) && matches!(node.state, DagState::Ready)
             })
+            .map(|(id, node)| (id, node.interval.clone()))
             .collect()
     }
 
@@ -388,7 +388,8 @@ impl TreeDag {
                                 .iter()
                                 .position(|&child| child == id)
                                 .ok_or(PlanError::Order)?;
-                            parent_children.splice(position..=position, [left_id, right_id]);
+                            let _ =
+                                parent_children.splice(position..=position, [left_id, right_id]);
                         } else {
                             return Err(PlanError::Order.into());
                         }
