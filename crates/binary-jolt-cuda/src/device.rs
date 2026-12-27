@@ -58,7 +58,7 @@ pub use plan::{ArenaPlan, PlanError, Region, TableId};
 pub(crate) use plan::{StaticInput, ALIGN};
 #[cfg(any(test, feature = "test-utils"))]
 use schedule::receipts::VramSummary;
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 pub(crate) use table::bytes_of;
 pub use table::{DeviceCopy, DeviceTable};
 pub use telemetry::DeviceTelemetry;

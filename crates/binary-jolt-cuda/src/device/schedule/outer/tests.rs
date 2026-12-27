@@ -1,5 +1,3 @@
-#![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
-
 use super::{Region, Table};
 
 impl Table for Region {
@@ -9,6 +7,7 @@ impl Table for Region {
 }
 
 #[cfg(feature = "cuda")]
+#[expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 mod leases {
     use super::super::*;
     use crate::device::schedule::{SchedulePlan, TailMode};
