@@ -26,8 +26,9 @@ the implementation notes). The verifier runs the batch as follows.
 4. The Sum-check over the *tail polynomial* `β N(r_h, ·)` in `t` variables reduces `c_native` to
    the claim `β N(r_h, r_t) = v'` at the tail point `r_t`. The batch point is `r = (r_h, r_t)`.
 5. The prover sends the output values; from them the verifier computes the native term `t_N`, the
-   value of `N(r)` that they imply, and checks `v' = β t_N`. It outputs the output claims, which
-   carry `r`, `β`, `α`, the exit message, the output values and the residual `ρ`.
+   value of `N(r)` that they imply, and checks `v' = β t_N`. It passes `r`, `β`, `α`, the exit
+   message, the output values and the residual `ρ` to `makeOutput`, which builds the output
+   claims.
 
 ```
 protocol
