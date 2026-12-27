@@ -10,7 +10,7 @@ the registration it selected (`ProgramKey::from_bytes_descriptor`,
 Rust runs these checks
 in `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which
 the execution header's admission calls
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:695-703`,
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:696-704`,
 `crates/binary-jolt-verifier/src/statement/registration/native.rs:113-122`) before
 `check_header_geometry`. Before them, the header reader checks the registration digest that the
 proof header carries, the trace exponent and the RAM exponent
@@ -36,7 +36,7 @@ The model starts from the decoded fields of a valid bare `RegisteredNative` proo
 decoded key. `expected` stands for a digest that the verifier resolved for the selected canonical
 row beforehand: Rust resolves the expected digest against the admitted descriptor
 (`Admission::resolve_row`,
-`crates/binary-jolt-verifier/src/admission/descriptor/admission.rs:132-141`) before it compares
+`crates/binary-jolt-verifier/src/admission/descriptor/admission.rs:135-144`) before it compares
 the key's digest with the row's (`crates/binary-jolt-verifier/src/key/staged.rs:64-67`), while
 the model accepts any common vector for `expected`, `env.descriptor` and `digest`. The model
 omits these checks:
@@ -55,7 +55,7 @@ omits these checks:
 
 The model covers a single execution with no continuation block, on the stream path, which
 supplies the record entries
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:687-690`) so that Rust skips
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:688-691`) so that Rust skips
 the family exponent and record checks
 (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`). On that path the following
 checks pass by construction, and the model does not repeat them: `check_header_continuation`
@@ -91,7 +91,7 @@ base, `b`, extent, lowest address, image start, `m`), the static row exponent `l
 of the eighth word (the entry PC is not bound), and the inner digest
 (`static_transcript_admitted`, `crates/binary-jolt-verifier/src/key/staged.rs:91-120`, words at
 `crates/binary-jolt-verifier/src/key/staged.rs:102-117`; `static_descriptor_session`,
-`crates/binary-jolt-verifier/src/transcript.rs:147-163`). It then checks the schedule and the
+`crates/binary-jolt-verifier/src/transcript.rs:149-165`). It then checks the schedule and the
 sample count against the static geometry and absorbs the root, and draws no sample point
 (`verify_static_commit`, `crates/binary-jolt-verifier/src/whir/verify.rs:362-378`;
 `crates/binary-jolt-verifier/src/whir/verify.rs:683-716`). Neither step reads the static table.
@@ -100,7 +100,7 @@ The model reads no static key bytes.
 The full key digest is a different value: a hash of a domain tag, the format epoch, the envelope
 version, the registration digest, the inner digest, all eight metadata words, the static key and
 any continuation extension (`crates/binary-jolt-verifier/src/key.rs:379-389`). The proof
-transcript binds this digest (`crates/binary-jolt-verifier/src/transcript.rs:126-127`).
+transcript binds this digest (`crates/binary-jolt-verifier/src/transcript.rs:128-129`).
 
 A passing replay therefore does not determine the static table. The smallest counterexample: replace
 the root of an honest key by any other 32 bytes. The key still decodes and passes the replay, which

@@ -46,7 +46,7 @@ use jolt_field::{One, F128};
 use jolt_kernels::KernelContext;
 use jolt_prover::ProverError;
 use jolt_sumcheck::SumcheckError;
-use jolt_transcript::FieldTranscript;
+use jolt_transcript::{ClearDomain, FieldTranscript};
 use std::sync::Arc;
 #[cfg(not(target_os = "zkvm"))]
 use {super::sources::Fetched, crate::public_tables::fetched_advice_imm};
@@ -693,15 +693,17 @@ impl Run {
     ) -> Result<Finished, BinaryJoltProverError> {
         let (pending, exit) = self.pending.ok_or_else(shape)?;
         let placement = families.bigint_placement().ok_or_else(shape)?;
+        let r_bit = pending.r_bit.as_slice();
         let reductions = self.registered.prepare(
+            &ClearDomain,
             placement,
             &cycle,
-            &pending.r_bit,
+            r_bit,
             r_3,
             (transcript, vectors),
         )?;
         let columns =
-            increment_claim(cycle.inc, families, &pending.r_bit, transcript).map_err(error)?;
+            increment_claim(&ClearDomain, cycle.inc, families, r_bit, transcript).map_err(error)?;
         let indicators = vec![Vec::new(); reductions.len()];
         let proof = BigintBridgeProof {
             exit,

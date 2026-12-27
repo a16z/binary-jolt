@@ -260,6 +260,7 @@ impl Emitted {
         let mut vectors = VectorProver::for_statement(phases.planned_phases());
         let registered = RegisteredBigint::register(placement, &[], (&mut t, &mut vectors))?;
         registered.prepare(
+            &ClearDomain,
             placement,
             cycle,
             &self.r_bit,

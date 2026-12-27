@@ -557,7 +557,7 @@ pub fn prove_with_parameters<S: BitsCommitmentDriver>(
         witness,
         None,
         backend,
-        (CpuBackend, &mut ClearSends),
+        (SinkBackend::default(), &mut ClearSends),
         parameters,
         SourcePreparation::Cpu,
         |_| {},
@@ -580,7 +580,7 @@ pub fn prove_with_transcript<S: BitsCommitmentDriver, T: PreparedTranscript>(
         witness,
         None,
         backend,
-        (CpuBackend, &mut ClearSends),
+        (SinkBackend::default(), &mut ClearSends),
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         |_| {},
@@ -605,7 +605,7 @@ pub fn prove_observed<S: BitsCommitmentDriver>(
         witness,
         None,
         backend,
-        (CpuBackend, &mut ClearSends),
+        (SinkBackend::default(), &mut ClearSends),
         &preprocessing.registered_parameters()?,
         SourcePreparation::Cpu,
         observe,
@@ -642,8 +642,8 @@ mod genesis;
 pub(crate) use entry::prove_cpu_owned;
 use entry::prove_inner;
 pub use entry::{
-    prove_admitted_in, prove_owned, prove_staged, prove_wide, prove_with_untrusted_advice,
-    prove_with_untrusted_advice_in,
+    prove_admitted_in, prove_owned, prove_staged, prove_wide, prove_with_front,
+    prove_with_untrusted_advice, prove_with_untrusted_advice_in,
 };
 pub(crate) use execution::bridged::prove_integer_admitted;
 #[cfg(feature = "test-utils")]
@@ -820,7 +820,7 @@ fn prove_in_execution<
         (proving, sends),
         parameters,
         execution,
-        transcript,
+        (transcript, None),
         (),
         observe,
     )
@@ -837,6 +837,11 @@ impl<B: ProvingBackend> Drop for ResidentBigintGuard<'_, B> {
     }
 }
 
+/// Writes the bytes of a proof before its stages and commits its trace rows on
+/// the transcript, returning those bytes and the trace state.
+type Front<'a, T, O> =
+    Box<dyn FnOnce(&Arc<[BitsRow]>, &mut T) -> Result<(Vec<u8>, O), BinaryJoltProverError> + 'a>;
+
 #[expect(
     clippy::too_many_arguments,
     reason = "checked proof inputs and the owning execution"
@@ -846,6 +851,7 @@ fn prove_in_execution_with<
     T: PreparedTranscript,
     D: DigitWord,
     E: StageSink,
+    B: DriverBackend<S, E>,
 >(
     preprocessing: &ProverPreprocessing<S>,
     checked: CheckedInputs<'_, S::Scheme>,
@@ -853,10 +859,10 @@ fn prove_in_execution_with<
     trace: TraceRef<'_, D>,
     admitted_family: Option<AdmittedFamily<'_>>,
     backend: &BinaryJoltBackend<F128, D>,
-    (dispatch, sends): (impl DriverBackend<S, E>, &mut E),
+    (dispatch, sends): (B, &mut E),
     parameters: &S::TraceParameters,
     execution: &ProofExecution,
-    transcript: Option<T>,
+    (transcript, front): (Option<T>, Option<Front<'_, T, B::Oracle>>),
     advice: impl ProverAdvice,
     mut observe: impl FnMut(&'static str),
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
@@ -985,7 +991,11 @@ fn prove_in_execution_with<
     } else {
         None
     };
-    let (bits_commitment, state) = tracing::info_span!("rv64i.commit").in_scope(|| {
+    let (start, state) = tracing::info_span!("rv64i.commit").in_scope(|| {
+        if let Some(front) = front {
+            let (bytes, state) = front(rows, &mut transcript)?;
+            return Ok((Start::Written(bytes), state));
+        }
         let replay = proving.prepare_batch_replay(&checked, scope, witness, rows)?;
         tracing::info_span!("commit.pcs")
             .in_scope(|| {
@@ -1005,6 +1015,7 @@ fn prove_in_execution_with<
                     &mut transcript,
                 )
             })
+            .map(|(bits, state)| (Start::Clear(bits), state))
             .map_err(|error| BinaryJoltProverError::Scheme(Box::new(error)))
     })?;
     let state = if checked.continuation().is_some() {
@@ -1030,7 +1041,7 @@ fn prove_in_execution_with<
         (
             log_K_ram,
             witness.final_pc,
-            bits_commitment,
+            start,
             witness.initial_ram,
             witness.final_ram.as_slice(),
         ),
@@ -1053,6 +1064,7 @@ fn prove_in_execution_with<
 }
 
 mod batches;
+use batches::Start;
 #[cfg(feature = "test-utils")]
 pub mod wire_log;
 pub use batches::family_inputs::ResidentFamilyHandle;

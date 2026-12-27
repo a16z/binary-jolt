@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Composition.Full.Interface.Exchange
 
 With Xbigint records in the proof, the verifier runs two parts of the Xbigint add-on right after
 the arithmetic front, in the host stage of the Xbigint registration
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:164-185`).
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:153-174`).
 
 1. **Advice claims.** The verifier derives one tensor claim per Xbigint advice endpoint of the
    front, from the front's normalized values and the committed placement
@@ -75,7 +75,7 @@ variable {O : OracleBundle} {R : Type}
 derivation succeeded and passes its claims on. `claims` is the result of the derivation:
 `none` when Rust's `advice_claims_with_plan` returns an error. `fallback` is the output after a
 failed check, which no accepting run reaches.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:168-174`,
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:157-163`,
 `crates/binary-jolt-verifier/src/bitz/bigint/reads.rs::advice_claims_with_plan` -/
 def adviceClaimsExchange {Out : Type} (claims : Option Out) (fallback : Out) :
     StageExchange O R Out OracleProtocolSpec.done where
@@ -108,11 +108,11 @@ transcript after the phase, for the host).
 
 How to read the check: `classesOk` stands for Rust's shape checks between the two draws: every
 placed class has port tiles, and every native endpoint names a registered class.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:299` (the point phase),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:312` (the port tiles),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:327` (the endpoints' classes),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:346` and
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:363` (the coefficients) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:301` (the point phase),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:314` (the port tiles),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:329` (the endpoints' classes),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:348` and
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:365` (the coefficients) -/
 def registrationExchange {X T : Type} (P G : ℕ) (classesOk : Bool) (x : X)
     (after : (Fin P → F128) → (Fin G → F128) → T) :
     StageExchange O R ((((Fin P → F128) × (Fin G → F128)) × X) × T)

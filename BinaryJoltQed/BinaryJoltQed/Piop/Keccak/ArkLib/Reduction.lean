@@ -261,7 +261,7 @@ def middleSlotPoint {shape : Shape} (middleSlot : Fin shape.middleRoundCount →
 
 /-- The value that the middle check compares with the middle sum-check. For more than one
 segment it is the segment and lane factor times the middle word. For one segment it is zero.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 def middleExpected {shape : Shape} (head : HeadChallenges shape F)
     (middleSlot : Fin shape.middleRoundCount → F) (words : Fin shape.middleCount → F) : F :=
   if 1 < shape.segments then
@@ -285,7 +285,7 @@ def middleOpening (params : Params F) {shape : Shape} (output : OutputClaim shap
 /-- **The middle word.** For more than one segment the prover sends the middle word. The
 verifier checks it against the value `value` after the middle rounds. For one segment nothing is
 sent and the check compares zero with zero.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 def sendMiddleWord {S : Type} {shape : Shape} (head : HeadChallenges shape F)
     (middleSlot : Fin shape.middleRoundCount → F) (value : F)
     (honest : (keccakTables shape F).Data → Fin shape.middleCount → F) :
@@ -327,7 +327,7 @@ def closeTail {S : Type} (params : Params F) {shape : Shape} (output : OutputCla
 /-- **The tail of the Keccak GKR.** It runs the middle slot rounds from the committed scalar, then
 the middle word. The four low instance rounds from the last claim follow, then the input slot
 rounds and the close. The honest messages are those of `tailProver`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 noncomputable def keccakTail (params : Params F) {shape : Shape} (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (committed : F) :
     Choreo.OracleScript (LayerState shape F) (keccakTables shape F) (Claims shape F)

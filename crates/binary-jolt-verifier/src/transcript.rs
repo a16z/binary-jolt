@@ -4,6 +4,8 @@ mod session;
 pub(crate) mod tag;
 #[cfg(feature = "prover")]
 pub use session::PreparedTranscript;
+#[cfg(any(test, feature = "shape-replay"))]
+pub use session::ShapeReplayTranscript;
 pub use session::{
     absorb, BinaryJoltTranscript, BinaryJoltVerifierTranscript, Digest256, Fields128, Identity,
     Integers128, PaddedBytes, Payload, PayloadBuffer, PayloadError, ProgramMode, ProtocolTag,

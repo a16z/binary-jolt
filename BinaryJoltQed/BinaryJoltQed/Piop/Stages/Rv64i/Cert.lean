@@ -174,8 +174,8 @@ These caveats bound what this certificate says.
   * `ap()` is false (`crates/binary-jolt-arith/src/configuration/port.rs:43-46`), so
     `router.cycles` sends no exit cell;
   * `adv()` is false (`port.rs:49-51`), so there is no advice cell, and the advice-residual check
-    of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:783-785`, through
-    `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:19-36`)
+    of `read_cycles` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:779-781`, through
+    `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:20-38`)
     is the constant check `0 = 0`;
   * there is no keccak, port or product family: `keccak_link_geometry`
     (`crates/binary-jolt-verifier/src/statement/keccak.rs:111-129`) returns an empty list, and the
@@ -231,9 +231,9 @@ so no bundle of untouched claims is needed.
 * `sections/04_piop.tex` of the paper: the stages of §4 and the decoding lemma
   (`lem:piop-replay`), whose conditions (R), (E) and (O) are `ChunksOneHot` with
   `OuterResidualVanishes` (through `lem:piop-lane`), `EntryPc` and `OutputsAgree`.
-* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) and
-  `verify_stages` (lines 120-146): `spartan.outer` and `router.slots` in
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 198, 262),
+* `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) and
+  `verify_stages` (lines 122-145): `spartan.outer` and `router.slots` in
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 188, 252),
   then `router.cycles` and the memory stages, then `reduce.cycles` and the openings in
   `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 92-152:
   `reduce.cycles` at lines 92-107; on plain RV64I no family defers, so the sheet fold and the

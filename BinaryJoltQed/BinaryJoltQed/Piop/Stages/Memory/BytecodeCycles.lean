@@ -37,7 +37,7 @@ term that `router.cycles` charges within its round error, since `r₃` is its po
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::Output` (lines 50-59)
   holds the address point and claim.
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 460-494)
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 467-501)
   computes the folds.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
   (lines 69-70) slices the digit point of a bytecode chunk from `a_bc`.

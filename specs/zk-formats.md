@@ -386,6 +386,12 @@ each denote a single hex byte.
    replace the clear final vector, each level adds one mask claim, and each positive
    site, the bridge, entry and base sites included, counts one word once. The body
    starts with `C(trace)` and follows the event schedule below.
+   The first stage starts at the byte after the last answer of `C(trace)`, with no
+   alignment gap. The prover plans the stages by replaying the front over a
+   `C(trace)` with zero root and answers. Until the openings land, only the
+   experimental admission reaches the body: its reader reads through the residual
+   and stops with `Unscheduled` before the first opening, the prover opens no
+   private level, and the release refusal before the body stands.
 
 **Commitment framing.** `byte` is one checked unsigned octet. Each digest and
 root is 32 raw bytes. A nonce other than a grinding nonce is 16 raw bytes.
@@ -476,8 +482,10 @@ Start under `DescriptorPolicy::experimental()`, available only to tests or with
 `test-utils`. This relaxes certificate coverage alone for single executions. Keep the
 pair, route, parameter, resource and full-capacity checks. A mock opening can exercise
 tests but cannot yield a verified execution. A ZK row reaches the experimental route
-once the shape fields of its schedule records are complete and checked; the entry
-refuses before the proof body until the resource fields are complete too
+once the shape fields of its schedule records are complete and checked. Until the
+resource fields are complete too, the release entry refuses before the proof body,
+and the experimental entry reads the body through the residual and stops before
+the openings
 ([S3, Catalogue and certification](zk-whir.md#catalogue-and-certification)).
 
 **Private halt.** Run M5-9 only under `DescriptorPolicy::experimental()`. Its
@@ -1538,9 +1546,10 @@ together can conceal drift.
 
 ### Open points
 
-- **S3, schedules and openings.** Keep the entry refusing before the proof body on
-  every ZK row until the generator publishes its component map and the checked
-  shape and resource fields of its records under
+- **S3, schedules and openings.** Keep the release entry refusing before the proof
+  body on every ZK row, and the experimental entry stopping before the openings,
+  until the generator publishes its component map and the checked shape and
+  resource fields of its records under
   [Catalogue and certification](zk-whir.md#catalogue-and-certification).
   Compare measured bytes, permutations, work and memory against the recorded
   ceilings. Reproduce the selected fit, physical lifts and private fractions

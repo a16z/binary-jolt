@@ -244,10 +244,11 @@ the pads it does not use. The trace carry is
 `ceil(W/128) + 738 + 25 log_T + 70 + 129`, which is 1,437, 1,487 and 1,537
 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 116 shapes up to
-`n_bc = 14`). The two-instruction program of the front's carry test uses
-35 residual cells at `log_T = 1`. At the maximum, the 92 endpoint checks and
-92 definitions alone need `k ≥ 8` residual rounds and so at least 39 cells,
-which `R = 70` covers.
+`n_bc = 14`). The `(n_bc, log_K_ram) = (2, 5)` case of the front's
+one-instruction carry test uses 35 residual cells at `log_T = 1`; its
+fixture caps differ from the full experimental mask. At the maximum, the
+92 endpoint checks and 92 definitions alone need `k ≥ 8` residual rounds
+and so at least 39 cells, which `R = 70` covers.
 The 4,830 full-profile pads are the scaled `log_T = 26` census count plus
 that allowance (4,760 + 70), reused as a proxy at every size. The census
 inputs are in [S2, Send inventory](zk-pads-and-residual.md#send-inventory).
@@ -1316,7 +1317,9 @@ For set 128's single public RV64I trace, version 1 names a record by
 Its logical and padded dimensions are `log_T+1` and `μ` variables at level 0
 and `k+c` at a transition. Its level-0 carry is provisional: version 1 takes it from the
 verifier's private trace carry law, which stays provisional until S4's hosts are
-recounted, and the records are regenerated when that law is fixed. It writes
+recounted, and the records are regenerated when that law is fixed. Until S4's shape
+columns exist, the shape cells are zero, and the carried fields past the listed
+contents are zero. It writes
 the encoding `coset-32` (lanes on `β_32 + S_d`), the tag rule `leaf-trace`
 (the private leaf tag with the trace object and side zero), the fold form
 `affine`, or `affine-base` where the level draws the base pair, and the
@@ -1328,9 +1331,10 @@ neighbours) are complete and checked before any route, the experimental one
 included. **Resource fields** (retry caps, source maps, byte ceilings, expected
 bytes, work, memory and the error ledger) are complete and checked before the
 entry accepts a proof body under any policy, and before any release route.
-Until the resource fields exist, the experimental route serves only so that
-tests can build the row, the preprocessing and the context, and the entry
-refuses before it reads the body. An unassigned record, or one whose shape
+Until the resource fields exist, the release entry refuses before it reads
+the body. The experimental route serves tests: there the entry reads the body
+through the residual and stops before the openings
+([S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)). An unassigned record, or one whose shape
 fields are incomplete, fails admission. Require the component
 map in [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators)
 to return the fixed fields in [BitZ and source selection](#bitz-and-source-selection)

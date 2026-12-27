@@ -67,7 +67,7 @@ the tail script accepts transcript `tr` with output `claims` exactly when `verif
 
 Read it as `AcceptsAlike` for the tail alone. The tail starts from the layer state `state`, after
 the head challenges `head` and the committed scalar `committed`.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 def TailAcceptsAlike (output : OutputClaim shape F) (head : HeadChallenges shape F)
     (committed : F) (state : LayerState shape F) (tables : KeccakTables)
     (tr : OracleTranscript (tailProtocolSpec shape F)) (messages : TailMessages shape F)

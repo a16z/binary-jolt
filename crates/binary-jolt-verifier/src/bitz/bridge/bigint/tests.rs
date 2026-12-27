@@ -348,6 +348,7 @@ fn cycle_terminal_binds_nonconstant_call_coverage() {
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
     let reduction = bridge
         .prepare(
+            &ClearDomain,
             &placement,
             &cycle,
             &pending.r_bit,
@@ -379,6 +380,7 @@ fn cycle_terminal_binds_nonconstant_call_coverage() {
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
     let changed = bridge
         .prepare(
+            &ClearDomain,
             &placement,
             &malformed,
             &pending.r_bit,

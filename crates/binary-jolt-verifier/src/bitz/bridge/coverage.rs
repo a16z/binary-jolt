@@ -136,7 +136,7 @@ impl<V: Clone> RegisteredCoverage<V> {
     pub fn read_coverage<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain<Value = V>>(
         &self,
         channel: &mut Channel<'a, S, T>,
-        values: (&RouterCycleValues<V>, PortClasses<'_>),
+        values: (&RouterCycleValues<V>, PortClasses<'_, V>),
         domain: &mut D,
     ) -> Result<BoundCoverage<V>, BinaryJoltVerifierError> {
         let count = usize::from(self.placement.pointer().is_some());
@@ -263,7 +263,7 @@ pub fn check_coverage<D: StageDomain, T: FieldTranscript<F128>>(
     domain: &mut D,
     placement: &RecordPlacement,
     (contributions, sent): (&[D::Value], &[F128]),
-    (values, classes): (&RouterCycleValues<D::Value>, PortClasses<'_>),
+    (values, classes): (&RouterCycleValues<D::Value>, PortClasses<'_, D::Value>),
     transcript: &mut T,
 ) -> Result<BoundCoverage<D::Value>, BinaryJoltVerifierError> {
     if contributions.len() != usize::from(placement.pointer().is_some()) {

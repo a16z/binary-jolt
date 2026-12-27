@@ -297,7 +297,7 @@ def middleTable (params : Params F) (output : OutputClaim shape F) (start : Stat
 
 /-- **The summand of the middle slot rounds.** It is the slot weight over the segments
 `1` to `segments - 1`, times the middle table. Only the weight leaves out segment zero.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:465-473`, `verify_tail_inner` -/
 def middleTarget (params : Params F) (output : OutputClaim shape F)
     (head : HeadChallenges shape F) (start : States) (s : Fin shape.slotLog → F) : F :=
   slotWeight shape head.1 (fun l => eqAt head.2 l.val) 1 (shape.segments - 1) s *

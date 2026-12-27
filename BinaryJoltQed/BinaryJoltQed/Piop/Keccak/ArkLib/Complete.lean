@@ -107,7 +107,7 @@ theorem foldRounds_middle_empty (h : ¬ 1 < shape.segments)
 `middleExpected`. The input check against the value after the rounds passes. The output is
 `tailClaims`. The committed scalar must be
 zero for one segment, where `middleExpected` is zero.
-`crates/binary-jolt-keccak-gkr/src/verify.rs:486`, `verify_tail_inner` -/
+`crates/binary-jolt-keccak-gkr/src/verify.rs:441`, `verify_tail_inner` -/
 theorem verifyTail_some (hcommitted : ¬ 1 < shape.segments → committed = 0)
     {claim : Claim shape F} {messages : TailMessages shape F}
     {mid : Fin shape.middleRoundCount → F} {low : Fin 4 → F} {slot : Fin shape.slotLog → F}

@@ -113,13 +113,21 @@ pub const fn private_trace_mu(log_T: u32) -> u32 {
 /// pair (`specs/zk-whir.md`, "Ordinary layout").
 pub fn front_pads(log_T: u32, log_K_bytecode: usize, log_K_ram: usize) -> Option<u64> {
     let (d_bytecode, d_ram) = chunk_counts(log_K_bytecode, log_K_ram)?;
-    let degree = 3.max(d_bytecode + 1).max(d_ram + 1);
-    let pads = (15 + degree) * log_T as usize + 3 * log_K_ram + 5 * log_K_bytecode + 410;
-    let slots = 17
-        + log_K_bytecode.saturating_sub(2)
-        + 5 * d_bytecode.saturating_sub(2)
-        + 2 * d_ram.saturating_sub(2);
-    u64::try_from(pads + slots).ok()
+    let wide = |x: usize| u64::try_from(x).ok();
+    let (b, a) = (wide(log_K_bytecode)?, wide(log_K_ram)?);
+    let (d_b, d_a) = (wide(d_bytecode)?, wide(d_ram)?);
+    let degree = 3.max(d_b + 1).max(d_a + 1);
+    let pads = (15 + degree) * u64::from(log_T) + 3 * a + 5 * b + 410;
+    Some(pads + 17 + b.saturating_sub(2) + 5 * d_b.saturating_sub(2) + 2 * d_a.saturating_sub(2))
+}
+
+/// `W`, the shape bits of a public Single without advice or reserved classes: the
+/// endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p` of `2^log_T` bits
+/// (`specs/zk-whir.md`, "Ordinary layout"). Its integer stream is empty.
+pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
+    1u64.checked_shl(log_T)?
+        .checked_add(64)?
+        .checked_add(u64::try_from(n_bc).ok()?)
 }
 
 /// The public fields a version-1 public private single carries at level 0: the shape
@@ -132,9 +140,10 @@ pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
     shape_bits.div_ceil(128).checked_add(pads + 70 + 129)
 }
 
-/// [`private_carry`] at the `65 + 2^log_T` shape bits of a public RV64I trace.
+/// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
+/// exponent 1.
 pub fn private_trace_carry(log_T: u32) -> Option<u64> {
-    private_carry(log_T, 1u64.checked_shl(log_T)?.checked_add(65)?)
+    private_carry(log_T, single_shape_bits(log_T, 1)?)
 }
 
 /// `pow2ceil(D)`: the span a transform zero-extends a lane of `D`
