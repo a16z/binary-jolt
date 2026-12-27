@@ -172,6 +172,16 @@ structure ZicclsmAdmitted where
   and `log_sheets` is zero exactly when the used columns fit one sheet
   (`crates/binary-jolt-arith/src/layout.rs:570-574`). -/
   admissible : Layout.Admissible layout.widths
+  /-- The exponents lie in Rust's ranges, checked for every configuration: $1 \le \log T \le 32$
+  (Rust's cap is `LOG_T_MAX` $= 31$, `crates/binary-jolt-arith/src/lib.rs:51`;
+  `crates/binary-jolt-arith/src/trace_exponent.rs:45-54`,
+  `crates/binary-jolt-verifier/src/proof.rs:329-351`), $\log K_{\mathrm{ram}} \le 32$ and
+  $1 \le \log K_{\mathrm{bytecode}} \le 28$ (`Layout::check_domain`,
+  `crates/binary-jolt-arith/src/layout.rs:450-471`). -/
+  dims : Protocol.ExponentRange layout.logT layout.widths
+  /-- Each address has 1 to 12 chunks of 1 to 6 bits (`Layout::from_widths`,
+  `crates/binary-jolt-arith/src/layout.rs:540-552`). -/
+  widthsChecked : Exec.WidthsChecked layout.widths
   /-- The protected RAM word intervals $[s, e)$ that `memory.read` weights. -/
   protectedWords : List (ℕ × ℕ)
   /-- `protectedWords` is the result of `ProtectedWords::new`. -/
