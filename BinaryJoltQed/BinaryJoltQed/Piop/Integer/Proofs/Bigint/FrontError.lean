@@ -124,7 +124,7 @@ private theorem query_path (system : IntegerSystem) (primeLow : ℕ)
 
 /-- **The errors of the front modulo the prime along a run**: the joint draw's charge, two atoms
 per record round, one for the claim weights and two per bit round. -/
-private theorem modular_path (system : IntegerSystem) (primeLow : ℕ)
+theorem sum_modularFrontRoundError_path (system : IntegerSystem) (primeLow : ℕ)
     (path : Path (modularFrontProtocolSpec system)) :
     ∑ node ∈ challengeNodesOn oracleRoles (modularFrontProtocolSpec system) path,
         modularFrontRoundError system primeLow node =
@@ -140,7 +140,7 @@ private theorem modular_path (system : IntegerSystem) (primeLow : ℕ)
   ring
 
 /-- The prime choice costs the prime's share on every run. -/
-private theorem prime_path (source : PrimeSource) (logBound : ℕ)
+theorem sum_primeError_path (source : PrimeSource) (logBound : ℕ)
     (path : Path (primeProtocolSpec source)) :
     ∑ node ∈ challengeNodesOn oracleRoles (primeProtocolSpec source) path,
         primeError source logBound node = primeShare source logBound := by
@@ -170,7 +170,7 @@ theorem sum_bitzFrontRoundError (version : BitzVersion) (admits : layout.Admits 
       bitzFrontRoundError source (layout.toIntegerSystem hBound) node =
         classFrontError version layout.frontClasses layout.logSlots layout.logBits source := by
   refine (sum_challengeNodesOn_combineDraw _ _ _ _ path).trans ?_
-  rw [prime_path, modular_path, classFrontError,
+  rw [sum_primeError_path, sum_modularFrontRoundError_path, classFrontError,
     ← jointCharge_eq_jointDrawDegree layout version admits hBound,
     ← logBound_eq_frontDefectBits layout version admits]
   rfl

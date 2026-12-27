@@ -10,7 +10,8 @@ source. An endpoint's discrepancy does not depend on the membership point. The `
 discrepancies at $\tau$ are the multilinear extensions at $\tau$ of the per-record membership
 errors, so a failed membership leaves a nonzero multilinear polynomial in $\tau$, which vanishes
 with probability at most $m/q$. A gather's discrepancy is the combination, with the gather
-coefficients, of the discrepancies of its source's claims; a false claim survives the uniform
+coefficients, of the discrepancies of its source's claims, so the discrepancy of the summed
+gather claim is the combination of all claim discrepancies; a false claim survives the uniform
 coefficients with probability at most $1/q$.
 
 ## Main statements
@@ -20,7 +21,8 @@ coefficients with probability at most $1/q$.
 * `registerIntegerStage_cert`, `registerIntegerStage_errBound`: M registration is certified with
   error $m/q + 1/q$.
 * `RegisterView.ofBridge_pre_iff`, `RegisterView.ofBridge_gathers_iff`: on a bridge view the
-  stage languages are those of `Integer.Bridge.coverageProtocol`.
+  input claims and the true gathers are the languages of `Integer.Bridge.coverageProtocol`.
+* `RegisterView.gatherSumHolds_of_gathersHold`: true gathers give the stage's summed claim.
 -/
 
 noncomputable section
@@ -192,39 +194,43 @@ private lemma gather_error (coefficients : Fin (view.endpointCount + 2) → F128
   · simp [claimError, h, virtualClaim, mul_sub, Finset.mul_sum, mul_assoc]
   · simp [h]
 
-/-- True registered claims give true gathers at every coefficient vector. -/
-private lemma gathersHold_of_claims (hold : view.ClaimsHold data values point)
+/-- The discrepancy of the summed gather claim is the coefficients' combination of all claim
+discrepancies, since each claim belongs to exactly one source. -/
+private lemma gatherSum_error (coefficients : Fin (view.endpointCount + 2) → F128) :
+    ∑ source, gatherValue view.registration view.live point coefficients values source -
+      ∑ source, virtualClaim (gatherWeight view.registration view.live point coefficients source)
+        (view.virtualSource source data) =
+    coefficients ⬝ᵥ claimError view data values point := by
+  rw [← Finset.sum_sub_distrib]
+  simp only [gather_error view data values point coefficients, dotProduct, mul_ite, mul_zero]
+  rw [Finset.sum_comm]
+  simp only [Finset.sum_ite_eq, Finset.mem_univ, ite_true]
+
+/-- True registered claims give a true summed gather claim at every coefficient vector. -/
+private lemma gatherSumHolds_of_claims (hold : view.ClaimsHold data values point)
     (coefficients : Fin (view.endpointCount + 2) → F128) :
-    view.GathersHold
+    view.GatherSumHolds
       ⟨point, coefficients, gatherValue view.registration view.live point coefficients values⟩
       data := by
-  intro source
-  refine sub_eq_zero.mp ((gather_error view data values point coefficients source).trans ?_)
+  refine sub_eq_zero.mp ((gatherSum_error view data values point coefficients).trans ?_)
   rw [(claimsHold_iff view data values point).mp hold]
-  simp
+  exact dotProduct_zero _
 
-/-- From a false registered claim, the gathers are all true at uniform coefficients with
-probability at most $1/q$. -/
-private lemma gathersHold_prob_le (hfalse : ¬ view.ClaimsHold data values point) :
-    Pr{let c ← $ᵗ (Fin (view.endpointCount + 2) → F128)}[view.GathersHold
+/-- From a false registered claim, the summed gather claim is true at uniform coefficients with
+probability at most $1/q$: its discrepancy is a nonzero linear form in the coefficients. -/
+private lemma gatherSumHolds_prob_le (hfalse : ¬ view.ClaimsHold data values point) :
+    Pr{let c ← $ᵗ (Fin (view.endpointCount + 2) → F128)}[view.GatherSumHolds
       ⟨point, c, gatherValue view.registration view.live point c values⟩ data] ≤
       (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
   have hne : claimError view data values point ≠ 0 :=
     fun h => hfalse ((claimsHold_iff view data values point).mpr h)
-  obtain ⟨claim, hclaim⟩ := Function.ne_iff.mp hne
-  let source := registeredSource view.registration claim
-  let errors := fun e => if registeredSource view.registration e = source then
-    claimError view data values point e else 0
-  have herrors : errors ≠ 0 := by
-    intro h
-    exact hclaim (by simpa only [errors, source, ite_true] using congrFun h claim)
-  have hprob := prob_dotProduct_independentGenerator_eq_zero errors herrors
+  have hprob := prob_dotProduct_independentGenerator_eq_zero _ hne
   rw [one_div] at hprob
   refine (prEvent_mono _ _ _ ?_).trans hprob.le
   intro c h
-  change c ⬝ᵥ errors = 0
-  rw [← gather_error view data values point c source]
-  exact sub_eq_zero.mpr (h source)
+  change c ⬝ᵥ claimError view data values point = 0
+  rw [← gatherSum_error view data values point c]
+  exact sub_eq_zero.mpr h
 
 variable (Arith : A → O.Data → Prop)
 
@@ -240,20 +246,20 @@ theorem membershipDrawStage_cert : (membershipDrawStage view Arith).Cert := by
     exact fun h => bad ⟨h.1, h.2, arith⟩
   · exact (prEvent_mono _ _ (fun _ => False) fun _ h => arith h.2).trans (by simp)
 
-/-- **The gather draw is certified** with error $1/q$. True registered claims give true gathers at
-every coefficient vector. From a false registered claim, the gathers are all true at uniform
-coefficients with probability at most $1/q$; false arithmetic claims stay false. -/
+/-- **The gather draw is certified** with error $1/q$. True registered claims give a true summed
+gather claim at every coefficient vector. From a false registered claim, the summed claim is true
+at uniform coefficients with probability at most $1/q$; false arithmetic claims stay false. -/
 theorem gatherCombineStage_cert : (gatherCombineStage view Arith).Cert := by
   refine drawMapStage_cert (fun y d c pre =>
-    ⟨gathersHold_of_claims view d y.claims.endpoints y.value pre.1 c, pre.2⟩) fun y d bad => ?_
+    ⟨gatherSumHolds_of_claims view d y.claims.endpoints y.value pre.1 c, pre.2⟩) fun y d bad => ?_
   by_cases arith : Arith y.claims.arithmetic d
   · refine (prEvent_mono _ _ _ fun c h => h.1).trans
-      (gathersHold_prob_le view d y.claims.endpoints y.value fun h => bad ⟨h, arith⟩)
+      (gatherSumHolds_prob_le view d y.claims.endpoints y.value fun h => bad ⟨h, arith⟩)
   · exact (prEvent_mono _ _ (fun _ => False) fun _ h => arith h.2).trans (by simp)
 
 /-- **M registration is certified**: from true endpoints, class membership and true arithmetic
-claims every honest run accepts with true gathers and the arithmetic claims; from false input
-claims an accepting run ends with true output claims only through a bad membership point or bad
+claims every honest run accepts with a true summed gather claim and the arithmetic claims; from
+false input claims an accepting run ends with true output claims only through a bad membership point or bad
 gather coefficients. -/
 theorem registerIntegerStage_cert : (registerIntegerStage view Arith).Cert :=
   (membershipDrawStage_cert view Arith).seq (gatherCombineStage_cert view Arith)
@@ -280,5 +286,13 @@ theorem RegisterView.ofBridge_gathers_iff (bridge : BridgeView O)
     (RegisterView.ofBridge bridge).GathersHold output d ↔
       (output, d) ∈ coverageOutputLanguage bridge :=
   Iff.rfl
+
+/-- **True gathers give the summed gather claim**, the output claim of M registration. The
+converse fails: with two sources, adding the same nonzero error to both gather values keeps the
+sum in characteristic two. -/
+theorem RegisterView.gatherSumHolds_of_gathersHold
+    (output : Integer.Bridge.CoverageOutput view.logRecords view.sourceCount view.endpointCount)
+    (hold : view.GathersHold output data) : view.GatherSumHolds output data :=
+  Finset.sum_congr rfl fun source _ => hold source
 
 end BinaryJoltQed.Piop.Stages.M
