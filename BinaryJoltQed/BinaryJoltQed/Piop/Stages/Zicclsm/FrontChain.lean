@@ -21,8 +21,7 @@ protocol
   run v ← fun _ => (Zicclsm.straddleValueBindStage start TL TS adm.occupancy).script y
   run s ← fun _ => (routerSlotsZicclsmStage adm view bitsOf G side deg).script
     (zicclsmFrontInput v)
-  run w, oracles o ← fun _ => (zicclsmCyclesStage p view bitsOf adm.occupancy.any).script
-    (zicclsmCyclesInput adm adm.occupancy.any s)
+  run w, oracles o ← fun _ => (zicclsmCyclesStage p view bitsOf adm.occupancy.any).script s
   output (ZicclsmChainOut.mk s w v.store), oracles o
 ```
 
@@ -135,7 +134,7 @@ def frontChainZicclsm : Stage O SpartanOuterInput (ZicclsmChainOut view bitsOf a
       run y ← fun _ => (outerZ).script x
       run v ← fun _ => (bindZ).script y
       run s ← fun _ => (slotsZ).script (zicclsmFrontInput v)
-      run w, oracles o ← fun _ => (cyclesZ).script (zicclsmCyclesInput adm adm.occupancy.any s)
+      run w, oracles o ← fun _ => (cyclesZ).script s
       output (ZicclsmChainOut.mk s w v.store), oracles o
   Pre x d := ((outerZ).Pre x d ∧
       Zicclsm.StraddleValuesHold (Zicclsm.loadValueTables adm view bitsOf)
@@ -154,7 +153,7 @@ theorem frontChainZicclsm_eq_bind (x : SpartanOuterInput) :
       ((outerZ).script x).bind fun y =>
       ((bindZ).script y).bind fun v =>
       ((slotsZ).script (zicclsmFrontInput v)).bind fun s =>
-      ((cyclesZ).script (zicclsmCyclesInput adm adm.occupancy.any s)).bind fun w =>
+      ((cyclesZ).script s).bind fun w =>
       outputLine (ZicclsmChainOut.mk s w v.store) :=
   rfl
 
@@ -222,13 +221,12 @@ theorem eval_frontChainZicclsm_slotsCycles (d : O.Data)
     (v : Zicclsm.ValueBindOutput (LaneOuterOutput adm.layout.logT) adm.occupancy)
     (trSlots : OracleTranscript (slotsZ).spec) (trCycles : OracleTranscript (cyclesZ).spec) :
     (((slotsZ).script (zicclsmFrontInput v)).bind fun s =>
-        ((cyclesZ).script (zicclsmCyclesInput adm adm.occupancy.any s)).bind fun w =>
+        ((cyclesZ).script s).bind fun w =>
           outputLine (ZicclsmChainOut.mk s w v.store)).eval d
         (Generic.Transcript.append _ (fun _ => _) trSlots
           (Generic.Transcript.append _ (fun _ => _) trCycles ⟨⟩)) =
       let slots := ((slotsZ).script (zicclsmFrontInput v)).eval d trSlots
-      let cycles := ((cyclesZ).script
-        (zicclsmCyclesInput adm adm.occupancy.any slots.2.1)).eval d trCycles
+      let cycles := ((cyclesZ).script slots.2.1).eval d trCycles
       (slots.1 ++ cycles.1,
         ZicclsmChainOut.mk slots.2.1 cycles.2.1 v.store, d) := by
   erw [Stage.Cert.eval_bind (routerSlotsZicclsmStage_cert adm view bitsOf _ _ _),
@@ -284,8 +282,7 @@ theorem eval_frontChainZicclsm (x : SpartanOuterInput) (d : O.Data)
         ⟨outer, load, store⟩
       -- `router.slots` and `router.cycles`, in the form of the admitted instance
       let slots := ((slotsZ).script (zicclsmFrontInput bind)).eval d trSlots
-      let cycles := ((cyclesZ).script
-        (zicclsmCyclesInput adm adm.occupancy.any slots.2.1)).eval d trCycles
+      let cycles := ((cyclesZ).script slots.2.1).eval d trCycles
       ((B.roundChecks 0 tr ++
           [⟨"terminal", decide (B.finalValue 0 tr =
             β () * (eq τ r * (sent.az * sent.bz + sent.cz)))⟩]) ++

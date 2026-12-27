@@ -76,17 +76,19 @@ namespace LivePlan
 
 variable (live : LivePlan inst)
 
-/-- The selected capacity fixes the sparse shape for every split. -/
-private theorem split_shape (split : live.front.stage.Split) :
-    live.front.stage.sparseShape split = live.sparse.shape := by
+/-- The configured front uses the capacity computed from the selected level chain. -/
+theorem pinned : live.front.Pinned live.sparse := by
   have capacity := (admitted_sparse inst _ live.admitted_plan).2.2.2.2.1
-  have pinned : live.front.Pinned live.sparse :=
-    ⟨congrArg (fun root => (⟨live.sparse.layout, live.sparse.schedule, root⟩ : SparsePlan))
-      capacity.symm, rfl⟩
-  exact pinned_shape pinned split
+  exact ⟨congrArg (fun root => (⟨live.sparse.layout, live.sparse.schedule, root⟩ : SparsePlan))
+    capacity.symm, rfl⟩
+
+/-- The selected capacity fixes the sparse shape for every split. -/
+theorem split_shape (split : live.front.stage.Split) :
+    live.front.stage.sparseShape split = live.sparse.shape :=
+  pinned_shape live.pinned split
 
 /-- The sparse reports have the same windows for every prologue draw. -/
-private theorem member_windows (split : live.front.stage.Split)
+theorem member_windows (split : live.front.stage.Split)
     (prologue : SparseOutput Unit (live.front.stage.sparseShape split).drawCount) :
     (live.members split prologue).shapes = sparseWindows live.sparse.shape := by
   let stage := live.front.stage
@@ -97,7 +99,7 @@ private theorem member_windows (split : live.front.stage.Split)
     (congrArg sparseWindows (live.split_shape split))
 
 /-- The leaf and sparse sources fix the native and advice counts for every outer report. -/
-private theorem endpoint_counts (split : live.front.stage.Split)
+theorem endpoint_counts (split : live.front.stage.Split)
     (prologue : SparseOutput Unit (live.front.stage.sparseShape split).drawCount)
     {nativeShape : NativeShape}
     (result : HostOutput nativeShape (live.members split prologue).shapes) :
@@ -122,7 +124,7 @@ private theorem endpoint_counts (split : live.front.stage.Split)
   exact endpoint_sizes _ _ _ same
 
 /-- Padding the admitted M ranks preserves the record exponent. -/
-private theorem height_eq :
+theorem packing_height_eq :
     Nat.clog 2 live.front.packing.placement.ranks = Nat.clog 2 live.integer.ranks := by
   let placed := live.front.packing.placement
   have total := census_sum placed (capacities := shape.placement.integerCapacity) rfl
@@ -137,7 +139,7 @@ private theorem height_eq :
 
 /-- Registration preserves the prepared read order, counts and pointer widths.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::register` -/
-private theorem record_windows {read : bundle.Data → Witness shape} {view : BridgeView bundle}
+theorem record_windows {read : bundle.Data → Witness shape} {view : BridgeView bundle}
     (matched : live.Matches read view) (split : live.front.stage.Split)
     (prologue : SparseOutput Unit (live.front.stage.sparseShape split).drawCount)
     (result : HostOutput (outerShape view.logT) (live.members split prologue).shapes) :
@@ -160,7 +162,7 @@ private theorem record_windows {read : bundle.Data → Witness shape} {view : Br
   have count := congrArg List.length sources
   rw [List.length_map, List.length_ofFn] at count
   have height := view.registration.placement.height
-  rw [matched.commitment.ranks, live.height_eq] at height
+  rw [matched.commitment.ranks, live.packing_height_eq] at height
   obtain ⟨native, advice⟩ := live.endpoint_counts split prologue
     (nativeShape := outerShape view.logT) result
   unfold registeredWindows recordWindows

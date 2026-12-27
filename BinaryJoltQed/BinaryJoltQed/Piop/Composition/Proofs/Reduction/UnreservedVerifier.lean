@@ -19,8 +19,7 @@ open Commitment (Bundle reader)
 open Choreo (VerifierCheck)
 open CrossingRegistration
 open Router.Slots.Virtual (configuredProtocolSpec)
-open private CrossingRegistration.memory_follows_all from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeMemory_follows)
 
 variable {s : Shape}
 
@@ -154,7 +153,7 @@ theorem resume_checks_iff (xs : Selections i.frame) (out : ResumeCycles.Result o
       (cast (congrArg (fun w => OracleTranscript w) (ResumeCycles.schedule off i route xs)) rest)
     let q := (p.source.run (ResumeCycles.statement off i route xs out)).eval sheets split.1
     let last := ((withoutInteger p.source p.absent access q.2.1).run tail
-      (CrossingRegistration.memory_follows_all p.source p.absent access q.2.1)).eval q.2.2 split.2
+      (nativeMemory_follows p.source p.absent access q.2.1)).eval q.2.2 split.2
     ((ResumeCycles.run off i route xs out).eval sheets rest).1.all VerifierCheck.holds = true ↔
       q.1.all VerifierCheck.holds = true ∧ last.1.all VerifierCheck.holds = true := by
   intro p access tail split q last

@@ -1392,6 +1392,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SoundnessTree
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Coverage
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SummandCube
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.VertexReads
 import BinaryJoltQed.Piop.Integer.Bridge.ReplayStatements
 import BinaryJoltQed.Piop.Integer.Bridge.Statements
@@ -1560,6 +1561,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Front.Draws
 import BinaryJoltQed.Piop.Integer.Proofs.Front.Rounds
 import BinaryJoltQed.Piop.Integer.Proofs.Front.Sound
 import BinaryJoltQed.Piop.Integer.Proofs.HostedReplay
+import BinaryJoltQed.Piop.Integer.Proofs.ModularRounds
 import BinaryJoltQed.Piop.Integer.Proofs.Multilinear
 import BinaryJoltQed.Piop.Integer.Proofs.Nonce
 import BinaryJoltQed.Piop.Integer.Proofs.Payload
@@ -1595,6 +1597,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Shared.Digits
 import BinaryJoltQed.Piop.Integer.Proofs.Shared.Draws
 import BinaryJoltQed.Piop.Integer.Proofs.Sieve
 import BinaryJoltQed.Piop.Integer.Proofs.Single
+import BinaryJoltQed.Piop.Integer.Proofs.Stage.Argument
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Binding
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Checks
 import BinaryJoltQed.Piop.Integer.Proofs.Stage.Exponent
@@ -2328,6 +2331,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
 import BinaryJoltQed.Piop.Stages.M.Bridge.SeamEval
+import BinaryJoltQed.Piop.Stages.M.Bridge.SignExtClaims
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.SparseClaims
@@ -2364,6 +2368,7 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Handoff
 import BinaryJoltQed.Piop.Stages.M.Outer.Hosted
 import BinaryJoltQed.Piop.Stages.M.Outer.HostedRv64im
 import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
+import BinaryJoltQed.Piop.Stages.M.Outer.Script
 import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
 import BinaryJoltQed.Piop.Stages.M.Outer.WithPrologue
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
@@ -2382,6 +2387,7 @@ import BinaryJoltQed.Piop.Stages.M.Unreserved.FrontChecks
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Messages
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Middle
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Path
+import BinaryJoltQed.Piop.Stages.M.Unreserved.Sail
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Seam
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Sides
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Slots
@@ -2570,6 +2576,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FrontClaims
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Halting
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.KeyLink
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.MirrorTargets
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.OneHotDigits
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay

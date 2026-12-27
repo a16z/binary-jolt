@@ -15,7 +15,6 @@ noncomputable section
 namespace BinaryJoltQed.Piop.Composition.Configured
 
 open Interactive Interaction Hosted Integer Integer.Bridge Ledger Verifier.Transcript
-open private BinaryJoltQed.Piop.Composition.Configured.LivePlan.height_eq from BinaryJoltQed.Piop.Composition.Configured.Proofs.Schedule
 open private pointer_nonempty pointer_losses shared_charge from
   BinaryJoltQed.Piop.Ledger.Proofs.Statements
 
@@ -52,7 +51,7 @@ private theorem LivePlan.bridge_size (live : LivePlan inst)
   · simp only [ScheduleInputs.ofShape, live.placed, Option.map_some]
     rfl
   · have height := view.registration.placement.height
-    rw [matched.commitment.ranks, BinaryJoltQed.Piop.Composition.Configured.LivePlan.height_eq live] at height
+    rw [matched.commitment.ranks, live.packing_height_eq] at height
     exact height
   · have digits := congrArg List.length matched.digits
     rw [List.length_ofFn] at digits

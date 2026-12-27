@@ -25,8 +25,8 @@ open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 open private CycleSource.batch_rejection from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.BatchRejection
 open private readBoth from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterRegistration
-open private memoryMoves memory_follows_all from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeMemoryMoves nativeMemory_follows)
 
 /- The supplied moves produce an output at every step. This avoids any
 inhabitation assumption on the intermediate output types. -/
@@ -99,12 +99,12 @@ private abbrev slotSpec (p : Native oracles placed) :=
   Router.Slots.Virtual.configuredProtocolSpec p.host.exit p.registered.gathers
 
 private abbrev suffixSpec (p : Native oracles placed) :=
-  (memoryMoves p.program placed).spec
+  (nativeMemoryMoves p.program placed).spec
 
 private theorem suffix_runs (p : Native oracles placed) (access : Openings.ColumnAccess view)
     (y : CycleResult p.host p.source.links placed) :
     (withoutInteger p.source p.absent access y).Follows (suffixSpec p) :=
-  memory_follows_all p.source p.absent access y
+  nativeMemory_follows p.source p.absent access y
 
 private theorem selected_lists (p : Native oracles placed) (access : Openings.ColumnAccess view)
     (i : Router.Slots.Input ⟨admitted.logT⟩) (data : oracles.bundle.Data)

@@ -22,9 +22,9 @@ open Choreo (VerifierCheck)
 open private source_eq from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RegisteredCharges
 open private PairReply readBoth both_eval from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterRegistration
-open private router_specs memoryMoves tailMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
-open private outer_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeMemoryMoves nativeTailMoves native_router_specs)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (outer_host_keeps_data)
 
 variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle}
 
@@ -32,13 +32,14 @@ variable {a : Admitted} {o : ConfiguredOracles a} {v : TableView a o.bundle}
 private theorem plan_wire {p : Placement v} (plan : Native o p) {h : JoinHost a o}
     (s : CycleSource h p) (host : h = plan.host) (program : s.native = plan.program) :
     (FreeM.append (Router.Slots.Virtual.configuredProtocolSpec h.exit h.registered.gathers)
-      fun _ => FreeM.append s.checkedSpec fun _ => (memoryMoves s.native p).spec) =
-      (tailMoves plan.program p).spec := by
+      fun _ => FreeM.append s.checkedSpec fun _ => (nativeMemoryMoves s.native p).spec) =
+      (nativeTailMoves plan.program p).spec := by
   subst h
   rw [source_eq s plan.source program]
-  have specs := router_specs plan
+  have specs := native_router_specs plan
   exact congrArg₂ (fun slots cycles : OracleProtocolSpec =>
-    FreeM.append slots fun _ => FreeM.append cycles fun _ => (memoryMoves plan.program p).spec)
+    FreeM.append slots fun _ => FreeM.append cycles fun _ =>
+        (nativeMemoryMoves plan.program p).spec)
     specs.1 specs.2
 
 private abbrev PairedRuns {B : OracleBundle} {I : Type} (wire : OracleProtocolSpec)
@@ -68,7 +69,7 @@ private theorem selection_runs :
     let moved := fun xs : Selections p.frame =>
       transportParts (oracles := o) p prog e xs ρ σ (fixed.choose xs)
     ∀ (access : Openings.ColumnAccess v) (xs : Selections p.frame),
-      PairedRuns (tailMoves prog p).spec
+      PairedRuns (nativeTailMoves prog p).spec
         (withoutM p off prog cfg access l xs (fixed.choose xs))
         (withoutM p off prog cfg access r xs (moved xs)) := by
   intro e l r fixed moved access xs
@@ -184,7 +185,7 @@ theorem transported_fromOuter (p : Placement v) (prog : Memory.Bytecode.NativeCo
     let build := (outer_registration (oracles := o) p prog cfg scope off ρ).choose
     let moved := fun xs : Selections p.frame =>
       transportParts (oracles := o) p prog e xs ρ σ (build xs)
-    let tail := (tailMoves (oracles := o) prog p).spec
+    let tail := (nativeTailMoves (oracles := o) prog p).spec
     let L := fun (access : Openings.ColumnAccess v) (xs : Selections p.frame) =>
       withoutM p off prog cfg access l xs (build xs)
     let R := fun (access : Openings.ColumnAccess v) (xs : Selections p.frame) =>
@@ -243,7 +244,7 @@ theorem transported_fromOuter (p : Placement v) (prog : Memory.Bytecode.NativeCo
     fun access xs => (runs access xs).choose_spec.choose_spec
   refine ⟨fl, fr, same, ?_⟩
   intro pre outer access d tr pieces q input response A B
-  have origin : q.2.2 = d := outer_data (B := o.bundle) (n := a.logT)
+  have origin : q.2.2 = d := outer_host_keeps_data (B := o.bundle) (n := a.logT)
     (routedPart (bundle := o.bundle) (outerWitness (oracles := o) p prog)) d pieces.1
   refine ⟨origin, ?_⟩
   exact paired_bind (pre := pre) (tail := tail) p l r outer

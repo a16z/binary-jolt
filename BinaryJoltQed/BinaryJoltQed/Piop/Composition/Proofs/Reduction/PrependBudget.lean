@@ -206,8 +206,7 @@ open Router.Slots (slotCount quadraticCodec laneCoefficientProtocolSpec foldProt
   routerSlotsProtocolSpec routerSlotsRoundError)
 open Router.Slots.Virtual (nilProtocolSpec nilRoundError)
 open BinaryDraws (price)
-open private cycleRows_append linear_rows from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1 (cycleRows_append cycleRows_plainLinear)
 open private nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
 
 /-- The native window has no prefix exit and no hosted degrees. -/
@@ -250,7 +249,8 @@ theorem nil_slot_rows (off : s.placement.integer = none)
   change cycleRows ((plainLinear .slotLanes 2 ++ plainLinear .slotMix 1) ++
     sumcheck nilWindow ++ (replay i a).exit .slots) = _
   rw [cycleRows_append, cycleRows_append, cycleRows_append, rounds, finish, List.append_nil,
-    linear_rows .slotLanes (by decide : 0 < 2), linear_rows .slotMix (by decide : 0 < 1)]
+    cycleRows_plainLinear .slotLanes (by decide : 0 < 2),
+        cycleRows_plainLinear .slotMix (by decide : 0 < 1)]
   have window : cycleRows [.rounds nilWindow] = nilWindow.nodes.map fun node => (1, node) := by
     simp only [cycleRows, List.flatMap_cons, List.flatMap_nil, List.append_nil, Event.nodes]
   rw [window]

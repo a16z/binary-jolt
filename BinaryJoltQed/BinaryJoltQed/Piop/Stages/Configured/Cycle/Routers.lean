@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.BatchCert
 import BinaryJoltQed.Piop.Stages.BatchSide
+import BinaryJoltQed.Piop.Stages.Router.CyclesCert
 import BinaryJoltQed.Piop.Stages.TableEval
 
 /-!
@@ -248,15 +249,6 @@ theorem eval_batch (c : CycleRoutersInput t) (d : O.Data) (β : LaneRouter → F
 
 variable {ι : Type}
 
-/-- A table on the word bits and the cycles, read at the bit point `p` and then at `r`, is its
-two-part reading at `(p, r)`. -/
-private theorem mleAt_bitPoint (T : Fin 64 → Fin (2 ^ t) → F128) (p : Fin 6 → F128)
-    (r : Fin t → F128) :
-    mleAt r (fun j => mleAt p fun bit : Fin 64 => T bit j) = twoPartValue p r T := by
-  simp only [mleAt, twoPartValue, Finset.mul_sum]
-  rw [Finset.sum_comm]
-  exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
-
 /-- **A word-bit table at the bit point, in the cycle variables**: the multilinear extension of
 `j ↦ T(p, j)`, the table `T` on the 64 word bits and the cycles read at the bit point `p`. -/
 def bitPointPoly (T : Fin 64 → Fin (2 ^ t) → F128) (p : Fin 6 → F128) :
@@ -285,7 +277,8 @@ def bitPointSide (table : CycleRoutersInput t → O.Data → ι → Fin 64 → F
   post_iff c d r _ _ _ := by
     show (∀ i, twoPartValue (slice c.x 0 6) r (table c d i) = 0) ↔ _
     exact forall_congr' fun i => Eq.congr_left
-      ((mleAt_bitPoint (table c d i) (slice c.x 0 6) r).symm.trans (eval_MLE_onePart _ r).symm)
+      ((mleAt_atAddress_word (table c d i) (slice c.x 0 6) r).symm.trans
+        (eval_MLE_onePart _ r).symm)
 
 /-- The side claim of `bitPointSide` is that every table vanishes at the bit point at every
 cycle. -/

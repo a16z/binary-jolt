@@ -28,9 +28,8 @@ open BinaryDraws (price)
 open private paired from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RegisteredCharges
 open private Native.crossing_shape from BinaryJoltQed.Piop.Composition.Proofs.Reduction.NativeJoin
 open private Native.reported_folds from BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReverseJoin
-open private virtual_type from BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
-open private cycleMoves memoryMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (virtualOutput_type_eq)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeCycleMoves nativeMemoryMoves)
 
 variable {a : Admitted} {o : ConfiguredOracles a} {view : TableView a o.bundle}
     {placed : Placement view}
@@ -139,11 +138,11 @@ theorem occupied_bind (base : Native o placed) (rows : List (ℕ × Ledger.Epoch
         layout := layout first src samples }
     let same : p.host.exit = (families placed.frame).exitShape :=
       congrArg Join.Families.exitShape p.families
-    let pack := virtual_type (domain := ⟨a.logT⟩) same (occupied_gathers p occupied)
+    let pack := virtualOutput_type_eq (domain := ⟨a.logT⟩) same (occupied_gathers p occupied)
     let stmt := p.binding.statement (cast pack v)
     let rest := withoutInteger p.source p.absent access
-    let suffix := memoryMoves base.program placed
-    let tail := (cycleMoves a.logT (families placed.frame)).followedBy suffix
+    let suffix := nativeMemoryMoves base.program placed
+    let tail := (nativeCycleMoves a.logT (families placed.frame)).followedBy suffix
     let prices := native_staged_prices base rows p rfl access
     let ports := v.port = honestPortFields a.logT p.host.registered.gathers
       (families placed.frame).exitShape v.alpha v.prefixPoint data

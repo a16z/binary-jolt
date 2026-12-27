@@ -35,8 +35,8 @@ open PathBudget (Fits atNode)
 open private PublicRows.one_part PublicRows.linear PublicRows.native_rounds
   PublicRows.exit_rows PublicRows.round_count from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PublicRows
-open private squeeze_rows BinaryDraws.charge from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1 (cycleRows_priced_draw)
+open BinaryJoltQed.Piop.Composition.Epoch1.BinaryDraws (prefixCharge)
 open private Ledger.Epoch1.ReplayShape.output_loss from
   BinaryJoltQed.Piop.Ledger.Proofs.Epoch1.Prices
 open private Configured.protect_loss Configured.read_cost from
@@ -95,7 +95,7 @@ private theorem output_rows (k : ℕ) (pos : 1 ≤ k) :
   have loss : phaseLoss (group (.point k) 0 ++ group (.linear 3) 1) = k :=
     (Ledger.Epoch1.ReplayShape.output_loss k 0).trans (max_eq_left pos)
   rw [PublicRows.one_part .output (.phase 1) _ rfl,
-    squeeze_rows .output (.phase 1) _ rfl size (by omega), loss]
+    cycleRows_priced_draw .output (.phase 1) _ rfl size (by omega), loss]
 
 private theorem protection_rows (r : ReplayShape) :
     rows (if r.crossings.isEmpty then plainLinear .readProtection 1
@@ -117,7 +117,7 @@ private theorem protection_rows (r : ReplayShape) :
       cases r.store.isSome <;> rfl
     change rows (draw .ramProtect (.phase 1) [r.protectGroups]) = _
     rewrite [PublicRows.one_part .ramProtect (.phase 1) _ rfl,
-      squeeze_rows .ramProtect (.phase 1) _ rfl size (by omega), loss, protectRow]
+      cycleRows_priced_draw .ramProtect (.phase 1) _ rfl size (by omega), loss, protectRow]
     rfl
 
 /-- The protection row of the replay. It is active when the replay has crossings. It has a writer
@@ -200,7 +200,7 @@ inductive Sample : Type → ℕ → Prop where
   | protect (b : ℕ) : Sample ((Fin b → F128) × F128 × (Fin 1 → F128)) (b + 2)
 
 /-- Every sample type of a memory row has at least two values. Each such draw therefore carries a
-charge. -/
+prefixCharge. -/
 theorem Sample.charged {X : Type} {n : ℕ} (h : Sample X n) : ¬ Subsingleton X := by
   cases h with
   | binary b => exact b.charged
@@ -330,7 +330,7 @@ private def cost (xs : List Row) (j : ℕ) : ℝ≥0∞ :=
 
 private theorem full_cost {p : OracleProtocolSpec} (xs : List Row)
     (c : ChallengeNode oracleRoles p) : price xs c = cost xs (PhaseMap.localIndex c) := by
-  simp only [price, BinaryDraws.prefixPrice, BinaryDraws.charge, List.take_length, cost]
+  simp only [price, BinaryDraws.prefixPrice, prefixCharge, List.take_length, cost]
 
 private theorem round_cost (stage : Stage) (n d j : ℕ) (hj : j < n) (later : List Row) :
     cost (roundRows stage n d ++ later) j = nodeError d := by
@@ -477,7 +477,7 @@ theorem Draws.price_at (draws : Draws p xs) (c : ChallengeNode oracleRoles p) :
       price xs c = row.2.price.error := by
   obtain ⟨index, row, found, sample⟩ := draws.sample_at c
   refine ⟨row, found, sample, ?_⟩
-  simp only [price, BinaryDraws.prefixPrice, BinaryDraws.charge, List.take_length, index,
+  simp only [price, BinaryDraws.prefixPrice, prefixCharge, List.take_length, index,
     found, Option.map_some, Option.getD_some]
 
 private theorem Draws.cut (draws : Draws p xs) (q : OracleProtocolSpec) :
@@ -562,13 +562,13 @@ theorem prepend_memory (u : Choreo.UniformChallenges q)
 end Paths
 
 open CrossingRegistration.ResumeCycles (memoryTail oracles placement)
-open private CrossingRegistration.bytecodeMoves CrossingRegistration.finishMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeBytecodeMoves nativeFinishMoves)
 
 /-- The unpriced remainder of this cut uses the same reader and original sheets. -/
 def afterValue : Moves :=
-  (CrossingRegistration.bytecodeMoves (reader i).program i.frame).followedBy
-    (CrossingRegistration.finishMoves (oracles := oracles i) (reader i).program (placement i))
+  (nativeBytecodeMoves (reader i).program i.frame).followedBy
+    (nativeFinishMoves (oracles := oracles i) (reader i).program (placement i))
 
 /-- On the actual no-reservation reader, the remaining fit obligation begins
 at bytecode. The error split holds even before that obligation is discharged. -/

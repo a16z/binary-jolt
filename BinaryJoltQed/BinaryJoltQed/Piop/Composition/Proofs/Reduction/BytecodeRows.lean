@@ -37,8 +37,8 @@ open BinaryDraws (price)
 open Memory.Bytecode.HostComposition (errors)
 open private PublicRows.one_part PublicRows.linear PublicRows.exit_rows from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PublicRows
-open private squeeze_rows BinaryDraws.charge from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1 (cycleRows_priced_draw)
+open BinaryJoltQed.Piop.Composition.Epoch1.BinaryDraws (prefixCharge)
 open private CrossingRegistration.scheduled_draws from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.LedgerPrefix
 open private Configured.mirror_draws from
@@ -46,8 +46,7 @@ open private Configured.mirror_draws from
 open private hosted_degrees_eq from BinaryJoltQed.Piop.Ledger.Proofs.Ports
 open private linear_loss nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
 open private countHost countVector from BinaryJoltQed.Piop.Composition.Proofs.Position.Native
-open private CrossingRegistration.bytecodeMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (nativeBytecodeMoves)
 
 local notation "rows" => PublicRows.rows
 local notation "replay" => CrossingRegistration.AdmittedShape.replay
@@ -230,7 +229,7 @@ theorem late_rows :
       simp [Geometry.drawCount, List.isEmpty_iff.mp h]
     simp [draw, fieldDraw, zero, lateRows, h, PublicRows.rows]
   · rw [PublicRows.one_part .ports (.phase 1) _ rfl,
-      squeeze_rows .ports (.phase 1) _ rfl (late_width i a) (occupied_width _ h),
+      cycleRows_priced_draw .ports (.phase 1) _ rfl (late_width i a) (occupied_width _ h),
       lateRows, ite_eq_right h, late_loss i a, crossings, List.isEmpty_map, ite_eq_right h]
 
 theorem late_draws (g : Geometry) : BinaryDraws (portDrawSpec g) (lateRows g) := by
@@ -351,7 +350,7 @@ private theorem batch_rows (empty : Bool) (n : ℕ) :
   have priced : (if empty then Guard.plain else .phase 1).priced = true := by
     cases empty <;> rfl
   have pos := Nat.add_pos_left Nat.one_pos n
-  rw [PublicRows.one_part _ _ _ priced, squeeze_rows _ _ _ priced
+  rw [PublicRows.one_part _ _ _ priced, cycleRows_priced_draw _ _ _ priced
     (group_coordinates (.linear (1 + n)) 0) pos, linear_loss pos.ne']
   rfl
 
@@ -413,7 +412,7 @@ theorem host_price (shape : NativeShape) (ss : List MemberShape) :
     rfl
   funext c
   rw [Configured.variable_host_cost shape ss cost rfl later c]
-  simp only [price, BinaryDraws.prefixPrice, BinaryDraws.charge, List.take_length, cost]
+  simp only [price, BinaryDraws.prefixPrice, prefixCharge, List.take_length, cost]
 
 theorem port_draws (g : Geometry) (b : Admitted) :
     BinaryDraws (portProtocolSpec g (addressShape b) []) (portRows g b) := by
@@ -434,7 +433,7 @@ theorem port_price (g : Geometry) (b : Admitted) :
   exact combined
 
 /-- The exact first window in BytecodeFinish.schedule. -/
-abbrev moves := CrossingRegistration.bytecodeMoves (reader i).program i.frame
+abbrev moves := nativeBytecodeMoves (reader i).program i.frame
 
 theorem draws : BinaryDraws (moves i).spec (block i) := by
   have tail := (port_draws (geo i) (reader i).admitted).append BinaryDraws.done

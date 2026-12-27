@@ -408,8 +408,7 @@ end Coverage
 section Crossing
 
 open CrossingRegistration CrossingRegistration.AdmittedShape
-open private squeeze_rows cycleRows_append from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1 (cycleRows_append cycleRows_priced_draw)
 
 /-- With a store still to follow, a load has an ordinary three-field gather.
 The check and absorb between the draws contribute no nodes. -/
@@ -418,7 +417,7 @@ theorem load_nodes (m : ℕ) :
       [⟨.draw (.straddleValue .load) 0, .binary (m + 6)⟩,
        ⟨.draw (.straddleGather .load) 0, .binary 1⟩] := by
   have pos : 0 < m + 6 := by omega
-  have value := squeeze_rows (.straddleValue .load) (.phase 1) (group (.point (m + 6)) 0)
+  have value := cycleRows_priced_draw (.straddleValue .load) (.phase 1) (group (.point (m + 6)) 0)
     rfl (group_coordinates (.point (m + 6)) 0) pos
   have loss : phaseLoss (group (.point (m + 6)) 0) = m + 6 := by
     simp [group, GroupKind.len, phaseLoss, GroupKind.loss, relationBit]

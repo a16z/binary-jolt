@@ -30,8 +30,7 @@ open ReductionRows (view batch)
 open OpeningRows (finishRows memoryRows)
 open BytecodeRows (selected)
 open Memory.Bytecode.HostComposition (errors)
-open private CrossingRegistration.columnCount from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (addedColumnCount)
 open private CrossingRegistration.last_moves from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OriginalFinishChecked
 
@@ -110,7 +109,7 @@ variable (off : s.placement.integer = none) (route : Straddle.Family → ℕ →
 private theorem last_window :
     originalFinishMoves (view i) (batch i) = BytecodeFinish.lastWindow (selected i off route xs) :=
   CrossingRegistration.last_moves (reader i).program (view i)
-    (portGeometry i.frame) (CrossingRegistration.columnCount i.frame) (ReductionRows.tensors i)
+    (portGeometry i.frame) (addedColumnCount i.frame) (ReductionRows.tensors i)
 
 /-- The selected source uses the checked finish price cast along the column
 schedule equality. -/

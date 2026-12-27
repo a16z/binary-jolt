@@ -124,7 +124,10 @@ claims are its native endpoints at the weights the compiler builds from its poin
 
 This is unproved here: it is the endpoint compiler's contract for one step
 (`crates/binary-jolt-verifier/src/bitz/sparse/endpoints.rs:187-267`, `register` and
-`sign_extension`), and it needs each step's claims to be read on the bridge's virtual sources. -/
+`sign_extension`), and it needs each step's claims to be read on the bridge's virtual sources.
+It quantifies over every committed data, so it fails for a block whose records are not the
+view's. For a sign-extension step it holds at each data on which the block's records are the
+view's (`M.signExtStep_claimsAgree`); the member blocks have no such tie yet. -/
 def StepClaimsAgree (Left : ∀ i, X → (steps i).Challenge → (steps i).Out → O.Data → Prop) :
     Prop :=
   ∀ i x c o d, ((steps i).group.Post o d ∧ (steps i).Unhosted x c d) ↔

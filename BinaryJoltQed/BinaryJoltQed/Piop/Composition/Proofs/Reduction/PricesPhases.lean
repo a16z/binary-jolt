@@ -20,9 +20,10 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1
 open Interactive Interaction PFunctor FreeM Verifier Verifier.Transcript Router.Cycles
 open Integer.Bridge Ledger Ledger.Epoch1
 open Reduce.Cycles (TableView)
-open private cycleRows_append cycleWindow cycle_window_size ledgerLinks link_positive
-  no_link_rows link_width squeeze_rows linear_rows from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1
+  (cycleRows_absent_links cycleRows_append cycleRows_plainLinear cycleRows_priced_draw
+    cycleSumcheckWindow cycleWindow_degrees_length linkGroups_drawCount replayCrossingLinks
+    replayLinks_drawCount_pos)
 
 /-- The optional link shifts the batching and crossing draw indices by one.
 A second part at any of these sites would have no label. -/
@@ -47,33 +48,34 @@ private theorem labels_append (linked : Bool) (a b : List Event) :
   simp only [labels, cycleRows_append, List.map_append]
 
 private theorem round_labels (shape : ReplayShape) (linked : Bool) :
-    labels linked (sumcheck (cycleWindow shape)) =
+    labels linked (sumcheck (cycleSumcheckWindow shape)) =
       (List.range shape.logT).map fun i => some (⟨.routerCycles, 0, .round i⟩ : PhaseId) := by
-  have size : (cycleWindow shape).degrees.length = shape.logT := by
-    simp only [Window.degrees, List.length_map, List.length_zipIdx, cycleWindow,
-      cycle_window_size]
+  have size : (cycleSumcheckWindow shape).degrees.length = shape.logT := by
+    simp only [Window.degrees, List.length_map, List.length_zipIdx, cycleSumcheckWindow,
+      cycleWindow_degrees_length]
   unfold sumcheck
   split
   · rename_i empty
     have zero := List.length_eq_zero_iff.mpr (List.isEmpty_iff.mp empty)
     change (hostedDegrees shape.logT 5 shape.cycleMembers).length = 0 at zero
-    rw [cycle_window_size] at zero
+    rw [cycleWindow_degrees_length] at zero
     simp [labels, cycleRows, zero]
-  · rw [← size, List.range_eq_range', ← List.zipIdx_map_snd 0 (cycleWindow shape).degrees]
+  · rw [← size, List.range_eq_range', ← List.zipIdx_map_snd 0 (cycleSumcheckWindow shape).degrees]
     simp only [labels, cycleRows, List.flatMap_cons, List.flatMap_nil, List.append_nil,
       Event.nodes, Window.nodes, List.map_map, Function.comp_def]
     rfl
 
 private theorem link_labels (shape : ReplayShape) (linked : Bool) :
     labels linked (draw .link (.phase 1) [shape.linkGroups]) =
-      if (ledgerLinks shape).present then [some ⟨.routerCycles, 0, .draw 0⟩] else [] := by
+      if (replayCrossingLinks shape).present then [some ⟨.routerCycles, 0, .draw 0⟩] else [] := by
   unfold labels
   split
   · rename_i present
-    simp only [squeeze_rows .link (.phase 1) shape.linkGroups rfl (link_width shape)
-      (link_positive shape present), List.map_cons, List.map_nil, cycleLabel]
+    simp only [cycleRows_priced_draw .link (.phase 1) shape.linkGroups rfl
+        (linkGroups_drawCount shape)
+      (replayLinks_drawCount_pos shape present), List.map_cons, List.map_nil, cycleLabel]
   · rename_i absent
-    simp only [no_link_rows shape absent, List.map_nil]
+    simp only [cycleRows_absent_links shape absent, List.map_nil]
 
 private theorem weight_labels (n : ℕ) (linked : Bool) :
     labels linked (plainLinear .straddleWeights n) =
@@ -81,7 +83,7 @@ private theorem weight_labels (n : ℕ) (linked : Bool) :
   cases n with
   | zero => rfl
   | succ n =>
-    simp [labels, linear_rows .straddleWeights (Nat.succ_pos n), cycleLabel]
+    simp [labels, cycleRows_plainLinear .straddleWeights (Nat.succ_pos n), cycleLabel]
 
 /-- In order, each ledger node has exactly the local label for its draw or
 round. In particular two crossing coefficients still give one labelled node. -/
@@ -89,7 +91,7 @@ theorem cycle_phase_order (shape : ReplayShape) :
     ((checkedCycleEvents shape).flatMap Event.nodes).map
         (fun node => cycleLabel (shape.load.isSome || shape.store.isSome) node.id) =
       (cyclePhaseIds shape).map some := by
-  let linked := (ledgerLinks shape).present
+  let linked := (replayCrossingLinks shape).present
   have inputs : labels linked
       (if shape.crossings.isEmpty then [] else [.absorb .cycleInputs]) = [] := by
     split <;> rfl
@@ -97,9 +99,10 @@ theorem cycle_phase_order (shape : ReplayShape) :
   have batch : labels linked (plainLinear (.batching .cycles) (5 + shape.cycleMembers.length)) =
       [some ⟨.routerCycles, 0, .draw linked.toNat⟩] := by
     have pos : 0 < 5 + shape.cycleMembers.length := Nat.add_pos_left (by decide) _
-    simp only [labels, linear_rows (.batching .cycles) pos, List.map_cons, List.map_nil, cycleLabel]
+    simp only [labels, cycleRows_plainLinear (.batching .cycles) pos, List.map_cons, List.map_nil,
+        cycleLabel]
   have rounds := round_labels shape linked
-  unfold cycleWindow at rounds
+  unfold cycleSumcheckWindow at rounds
   rw [← cycleRows_nodes, List.map_map]
   change labels linked (checkedCycleEvents shape) =
     (hostedIds .routerCycles (1 + linked.toNat) shape.logT ++
@@ -109,7 +112,7 @@ theorem cycle_phase_order (shape : ReplayShape) :
     link_labels, rounds, weight_labels, List.append_nil, List.map_append, hostedIds,
     List.map_map, Function.comp_def]
   unfold linked
-  cases (ledgerLinks shape).present <;> by_cases h : shape.crossings.length = 0 <;>
+  cases (replayCrossingLinks shape).present <;> by_cases h : shape.crossings.length = 0 <;>
     simp only [h, ↓reduceIte] <;> rfl
 
 variable {admitted : Admitted} {oracles : ConfiguredOracles admitted}
@@ -135,9 +138,9 @@ private theorem key_opening (source : CycleSource host placement) :
   · exact ⟨((a, b), keys)⟩
 
 private theorem configured_count (shape : ReplayShape) (Opening : Type) [Nonempty Opening] :
-    Count (configuredProtocolSpec shape.logT (ledgerLinks shape).phase
+    Count (configuredProtocolSpec shape.logT (replayCrossingLinks shape).phase
       (5 + shape.cycleMembers.length) Opening)
-      ((1 + (ledgerLinks shape).present.toNat) + shape.logT) := by
+      ((1 + (replayCrossingLinks shape).present.toNat) + shape.logT) := by
   have core : Count (configuredCoreSpec shape.logT (5 + shape.cycleMembers.length) Opening)
       (1 + shape.logT) := by
     have : Nonempty (Fin (5 + shape.cycleMembers.length)) :=
@@ -146,19 +149,20 @@ private theorem configured_count (shape : ReplayShape) (Opening : Type) [Nonempt
         OracleProtocolSpec.done) 0 := .message fun _ => .done
     exact .challenge ((Count.sumcheck quinticCodec shape.logT).append terminal)
   unfold Join.CrossingLinks.phase
-  cases h : (ledgerLinks shape).present with
+  cases h : (replayCrossingLinks shape).present with
   | false => exact core
   | true =>
     let phase : LinkPhase :=
-      ⟨(ledgerLinks shape).drawCount, false, false, 0, 0, shape.load.isSome, shape.store.isSome⟩
-    have : Nonempty (Fin phase.draws) := ⟨⟨0, link_positive shape h⟩⟩
+      ⟨(replayCrossingLinks shape).drawCount, false, false, 0, 0, shape.load.isSome,
+          shape.store.isSome⟩
+    have : Nonempty (Fin phase.draws) := ⟨⟨0, replayLinks_drawCount_pos shape h⟩⟩
     have link : Count (linkPhaseSpec phase) 1 := .challenge (.message fun _ => .done)
     rw [Nat.add_assoc]
     exact link.append core
 
 namespace CycleSource
 
-open private links_eq crossing_count from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1.CycleSource (crossingCount_eq_shape families_links_eq)
 
 variable (source : CycleSource host placement)
 
@@ -169,27 +173,27 @@ def checkedPhases : PhaseMap source.checkedSpec :=
 
 include source in
 private theorem link_present (dims : CycleDimensions host shape) :
-    host.phase.isSome = (ledgerLinks shape).present := by
-  have phase : host.phase = (ledgerLinks shape).phase :=
-    congrArg Join.CrossingLinks.phase (links_eq source dims)
+    host.phase.isSome = (replayCrossingLinks shape).present := by
+  have phase : host.phase = (replayCrossingLinks shape).phase :=
+    congrArg Join.CrossingLinks.phase (families_links_eq source dims)
   rw [phase, Join.CrossingLinks.phase]
-  cases (ledgerLinks shape).present <;> rfl
+  cases (replayCrossingLinks shape).present <;> rfl
 
 private theorem batch_spells (dims : CycleDimensions host shape) :
     Spells (spec := host.runSpec (keyBatch host source.links).toBatch)
       (PhaseMap.hosted .routerCycles (1 + host.phase.isSome.toNat))
-      (hostedIds .routerCycles (1 + (ledgerLinks shape).present.toNat) shape.logT) := by
+      (hostedIds .routerCycles (1 + (replayCrossingLinks shape).present.toNat) shape.logT) := by
   let batch := (keyBatch host source.links).batch
   have : Nonempty batch.Opening := key_opening source
   have count : batch.count = 5 + shape.cycleMembers.length := source.key_count dims
-  have phase : host.phase = (ledgerLinks shape).phase :=
-    congrArg Join.CrossingLinks.phase (links_eq source dims)
+  have phase : host.phase = (replayCrossingLinks shape).phase :=
+    congrArg Join.CrossingLinks.phase (families_links_eq source dims)
   have core := configured_count shape batch.Opening
   rw [← count, ← phase] at core
   have total : Count (host.runSpec (keyBatch host source.links).toBatch)
-      ((1 + (ledgerLinks shape).present.toNat) + shape.logT) := by
+      ((1 + (replayCrossingLinks shape).present.toNat) + shape.logT) := by
     have h : Count (configuredProtocolSpec admitted.logT host.phase batch.count batch.Opening)
-        ((1 + (ledgerLinks shape).present.toNat) + shape.logT) := by
+        ((1 + (replayCrossingLinks shape).present.toNat) + shape.logT) := by
       rw [dims.cycles]
       exact core
     exact h.append Count.done
@@ -199,10 +203,10 @@ private theorem batch_spells (dims : CycleDimensions host shape) :
 private theorem post_spells (dims : CycleDimensions host shape) :
     Spells source.postPhases
       (if shape.crossings.length = 0 then [] else
-        [⟨.routerCycles, 0, .draw (1 + (ledgerLinks shape).present.toNat)⟩]) := by
+        [⟨.routerCycles, 0, .draw (1 + (replayCrossingLinks shape).present.toNat)⟩]) := by
   have total : Count host.afterBatchSpec (if shape.crossings.length = 0 then 0 else 1) := by
     rw [JoinHost.afterBatchSpec, source.afterBatch_shape.1, source.afterBatch_shape.2,
-      crossing_count dims]
+      crossingCount_eq_shape dims]
     cases shape.crossings.length with
     | zero => exact .done
     | succ n => exact .challenge .done

@@ -32,8 +32,8 @@ open Memory.Bytecode.HostComposition (errors)
 open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 open private Router.Slots.Checked.rejected from
   BinaryJoltQed.Piop.Router.Slots.Proofs.GatherSoundness
-open private lastMoves finishMoves columnCount column_count finish_follows from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (addedColumnCount addedColumnCount_eq finishWindowMoves nativeFinishMoves nativeFinish_follows)
 
 variable {a : Admitted} {O : OracleBundle} {view : TableView a O} {sh : BatchShape a}
 
@@ -148,7 +148,7 @@ private theorem column_moves (prog : Memory.Bytecode.NativeConfiguration a)
 private theorem last_moves (prog : Memory.Bytecode.NativeConfiguration a)
     (v : TableView a O) (g : Reduce.Ports.PortGeometry) (columns tensors : ℕ) :
     originalFinishMoves v (reductionShape a columns tensors) =
-      lastMoves (tableWindows prog v g) columns tensors := by
+      finishWindowMoves (tableWindows prog v g) columns tensors := by
   let windows := tableWindows prog v g
   exact congrArg (fun m : Moves =>
     (windows.reduction columns tensors).followedBy (m.followedBy .done))
@@ -171,8 +171,8 @@ variable {o : ConfiguredOracles a} {v : TableView a o.bundle}
 
 /-- One price assignment before any reports. The same transport carries the
 reduction, conditional opening and zero-cost return to the public windows. -/
-def placedFinishErrors : Errors (finishMoves (oracles := o) prog p).spec :=
-  let columns := columnCount p.frame
+def placedFinishErrors : Errors (nativeFinishMoves (oracles := o) prog p).spec :=
+  let columns := addedColumnCount p.frame
   let tensors := crossingClaimCount (.ofPlaced p.frame)
   let eq := last_moves prog v (portGeometry p.frame) columns tensors
   cast (congrArg (fun w : Moves => Errors w.spec) eq)
@@ -180,13 +180,13 @@ def placedFinishErrors : Errors (finishMoves (oracles := o) prog p).spec :=
 
 private theorem checked_placed {access : ColumnAccess v} (agree : access.Agrees)
     {shape : BatchShape a}
-    (size : shape = reductionShape a (columnCount p.frame)
+    (size : shape = reductionShape a (addedColumnCount p.frame)
       (crossingClaimCount (.ofPlaced p.frame)))
     (i : ConfiguredInput v shape) (d : o.bundle.Data)
     (runs : (Batches.applyBatch (reduceCycles v shape) i (PhaseMap.hosted .reduceCycles 2)
       (fun out => LastOpening.run shape out (.original access))).Follows
-        (finishMoves (oracles := o) prog p).spec) :
-    let moves := finishMoves (oracles := o) prog p
+        (nativeFinishMoves (oracles := o) prog p).spec) :
+    let moves := nativeFinishMoves (oracles := o) prog p
     let batches := Batches.applyBatch (reduceCycles v shape) i (PhaseMap.hosted .reduceCycles 2)
       (fun out => LastOpening.run shape out (.original access))
     @Checked o.bundle .empty Unit moves.spec ⟨moves.uniform⟩
@@ -194,9 +194,9 @@ private theorem checked_placed {access : ColumnAccess v} (agree : access.Agrees)
       (fun _ _ => True) (placedFinishErrors (o := o) prog p) := by
   subst shape
   intro moves batches
-  let actual := reductionShape a (columnCount p.frame) (crossingClaimCount (.ofPlaced p.frame))
+  let actual := reductionShape a (addedColumnCount p.frame) (crossingClaimCount (.ofPlaced p.frame))
   exact move_checked batches
-    (last_moves prog v (portGeometry p.frame) (columnCount p.frame)
+    (last_moves prog v (portGeometry p.frame) (addedColumnCount p.frame)
       (crossingClaimCount (.ofPlaced p.frame)))
     (reduce_follows access i) runs d (InputClaimsHold v actual i d)
     (originalFinishErrors v actual) (checked_reduce_original agree i d)
@@ -242,21 +242,21 @@ theorem checked_finish_original {f : Spec.Epoch1.PlacedHeader}
           (family_index a added.length families.length) index) }
     let tail := s.finish y claims output.address integer output.ports.draws output.ports.point
       output.ports.fields (.original access)
-    let moves := finishMoves (oracles := o) s.native p
+    let moves := nativeFinishMoves (oracles := o) s.native p
     let runs : tail.Follows moves.spec :=
-      finish_follows (source := s) (absent := off) (access := access) (cycle := y)
+      nativeFinish_follows (source := s) (absent := off) (access := access) (cycle := y)
         claims output integer
     @Checked o.bundle .empty Unit moves.spec ⟨moves.uniform⟩ (tail.run moves.spec runs) d
       (InputClaimsHold (Original.table f a) sh i d) (fun _ _ => True)
       (placedFinishErrors (o := o) s.native p) := by
   intro o p access integer packet added first families sh i tail moves runs
-  have cols : added.length = columnCount f :=
-    column_count (source := s) (absent := off) (cycle := y) integer
+  have cols : added.length = addedColumnCount f :=
+    addedColumnCount_eq (source := s) (absent := off) (cycle := y) integer
   have count : families.length = crossingClaimCount (.ofPlaced f) := by
     have absent : ¬ f.placement.integer.isSome = true := Bool.eq_false_iff.mp off
     simp only [families, first, dite_eq_right absent, List.nil_append, Packet.tensors_length]
     rfl
-  have size : sh = reductionShape a (columnCount p.frame)
+  have size : sh = reductionShape a (addedColumnCount p.frame)
       (crossingClaimCount (.ofPlaced p.frame)) :=
     congrArg₂ (reductionShape a) cols count
   exact checked_placed (o := o) s.native p (Original.agrees f a ht) size i d runs

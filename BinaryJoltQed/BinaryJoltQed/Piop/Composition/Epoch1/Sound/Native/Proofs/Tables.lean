@@ -127,12 +127,11 @@ open private MemoryCarry.value_step from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
 open private NativeSlotReturn.nil_values NativeSlotReturn.finish NativeSlotReturn.no_families
   NativeSlotReturn.checked_align from BinaryJoltQed.Piop.Composition.Proofs.Reduction.NilSlotReturn
-open private CrossingRegistration.checked_step CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.cycle_wire CrossingRegistration.read_input from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
-open private CrossingRegistration.cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (carry_checked_batch checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (configuredClaims_input_holds cycle_run_linked_statement)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 open private Constraints.Run.Epoch1.adviceAt from
   BinaryJoltQed.Piop.Ports.Proofs.Run.UnreservedAdvice
 
@@ -194,11 +193,11 @@ private theorem checked_returns (empty : occupiedFamilies (portGeometry f) = [])
   let later := errors (Value.valueEvaluationRoundError a.logT (Read.writerCount ports))
     (BytecodeFinish.combinedErrors p.source)
   let pending := MemoryCarry.ReadTruth p y d → S
-  refine Checked.weaken (CrossingRegistration.checked_step
+  refine Checked.weaken (checked_schedule_step
     (q := q) (schedule := (MemoryCarry.moves p).spec)
     read (PhaseMap.hosted .memoryRead 3) value runs h d
     (err := Read.configuredRoundError ports a.logKRam a.logT) later (MemoryCarry.cost p)
-    (fun _ => rfl) (CrossingRegistration.carry_checked first pending) ?_) ?_ (fun _ _ ok => ok)
+    (fun _ => rfl) (carry_checked_batch first pending) ?_) ?_ (fun _ _ ok => ok)
   · intro tr rd passed
     have stable : rd.2.2 = d := EpochReadChecked.read_stable c (Original.bundle f)
       p.source.trace rp hooks reads.toInput target d tr
@@ -280,7 +279,7 @@ private theorem at_return (empty : occupiedFamilies (portGeometry f) = [])
       change (readPlan (portGeometry f)).toPortPlan = []
       rw [readPlan, empty, List.map_nil]
       rfl
-    have input := CrossingRegistration.read_input (readConfig p.program) (Original.bundle f)
+    have input := configuredClaims_input_holds (readConfig p.program) (Original.bundle f)
       p.source.trace (y.reads p.program).toInput (slotTarget g y.fields) ports hooks d truth
     have carried := empty_read (B := Original.bundle f) (readConfig p.program)
       ports nil hooks p.source.trace d (y.reads p.program).toInput
@@ -329,7 +328,7 @@ private theorem slot_of_passed (stmt : p.host.Statement)
       (p.host.native.view stmt).slotPoint :=
   (p.source.output_points ((p.source.run stmt).eval d tr).2.1.after.output).1.trans
     (congrArg (fun v => (p.host.native.view v).slotPoint)
-      (CrossingRegistration.cycle_wire p.source stmt d tr passed).1)
+      (cycle_run_linked_statement p.source stmt d tr passed).1)
 
 /-- The link coordinates have degree zero. Only the cycle coordinates remain
 after restricting the first seventeen variables to the returned slot point. -/
@@ -357,14 +356,14 @@ private theorem staged_test (stmt : p.host.Statement)
     (fun j => (Residual.degree_restrict q x j).trans (deg _))
   have first := cycle_test p d stmt loss r degree (budget.trans_le (Nat.zero_le _))
   let rest := withoutInteger p.source p.absent (Original.access f a)
-  refine Checked.weaken (CrossingRegistration.checked_step
+  refine Checked.weaken (checked_schedule_step
     (q := (MemoryCarry.moves p).spec) (schedule := w)
     (p.source.run stmt) p.source.checkedPhases rest (MemoryCarry.follows p) runs d
     (err := cycleWeightError p.source (Ledger.nodeError loss)) (MemoryCarry.cost p) cost prices
     first ?_) zero (fun _ _ ok => ok)
   intro tr result passed
   have kept : result.2.2 = d := by
-    have k := CrossingRegistration.cycle_data p.source stmt d tr
+    have k := cycle_run_keeps_data p.source stmt d tr
     dsimp only [result] at k ⊢
     exact k
   have slot : p.source.slotPoint result.2.1 = x := by

@@ -25,8 +25,8 @@ open Ports.Epoch1 (portWrite ofCrossing)
 open Reduce.Cycles (TableView)
 open Constraints.Run.Epoch1 (crossingPort recordIncrement)
 open Straddle (Family)
-open private CrossingRegistration.ignore_loads CrossingRegistration.writer_list from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (portWrite_ignore_loads writer_records_flatten)
 open private Reduce.Ports.Epoch1.live_length from
   BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Memory
 open private Memory.Read.Epoch1.charP_of_two from
@@ -49,7 +49,7 @@ theorem record_increments (n : Memory.Bytecode.NativeConfiguration a) (d : B.Dat
   intro g tables src k bit j
   have writers : allWrites (fun (_ : Fin (Memory.Read.writerCount (readPlan g).toPortPlan))
       data => src.records .store data) d = src.records .store d := by
-    apply CrossingRegistration.writer_list g (src.records .store d)
+    apply writer_records_flatten g (src.records .store d)
     intro absent
     have noRanks : p.frame.ranks .store = 0 := by simpa [g, portGeometry] using absent
     have empty := p.frame.census_live_le_ranks .store
@@ -62,7 +62,7 @@ theorem record_increments (n : Memory.Bytecode.NativeConfiguration a) (d : B.Dat
   have writes (l w : ℕ) : portWrite (((tables .load).live ++ (tables .store).live).map
       crossingPort) l w = portWrite (src.records .store d) l w := by
     rw [List.map_append]
-    refine CrossingRegistration.ignore_loads _ _ _ _ ?_
+    refine portWrite_ignore_loads _ _ _ _ ?_
     intro r hr
     obtain ⟨row, hm, rfl⟩ := List.mem_map.mp hr
     obtain ⟨rank, _, found⟩ := List.mem_filterMap.mp hm
