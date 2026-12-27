@@ -273,7 +273,8 @@ private theorem protection_sum (p : Fin 6 → F128) (r₃ : Fin admitted.logT �
 /-- **The RAM member's sum** is the RAM claim after the draws,
 `RamRead⁺(p, r₃) + γ_p B + γ_mem (V(p) + γ_p E(p))`. -/
 private theorem cubeSum_portRam (hasStore : Bool)
-    (x : WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore)) :
+    (x : WithValue (ReadPortsInput admitted H.readsVirtually)
+      (ReadPortsDraws admitted H.readsVirtually hasStore)) :
     Hosted.cubeSum (readPortsSummand H hasStore x bits d .ram) =
       twoPartValue x.claims.base.p x.claims.base.r₃ (readPortRamRead H bits d) +
         x.value.γp * readProtectionValue H bits d x.claims.base.p x.claims.base.r₃ hasStore
@@ -461,7 +462,8 @@ variable {admitted : Admitted} {O : OracleBundle}
 
 /-- The honest values give each member its value at the batch point as its term. -/
 private theorem readPorts_term_honest
-    (x : WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore)) (d : O.Data)
+    (x : WithValue (ReadPortsInput admitted H.readsVirtually)
+      (ReadPortsDraws admitted H.readsVirtually hasStore)) (d : O.Data)
     (r : Fin (admitted.logKRam + admitted.logT) → F128) (m : ReadMember) :
     let B := readPortsBatch H hasStore bitsOf
     B.term x (B.points x r) (B.honestSent x (B.points x r) d) m = B.memberValue x d r m := by
@@ -532,15 +534,73 @@ private theorem readProtectionValue_eq_zero (bits : BitTable admitted) (d : O.Da
   | false, _, h => h
   | true, q, h => (congrArg (mleAt q) (funext h)).trans (mleAt_const q 0)
 
+/-- Without a virtual reader there is no accessor. -/
+private theorem noReads_of_readsVirtually (h : H.readsVirtually = false) : H.accessors = 0 :=
+  of_decide_eq_false h |> not_not.mp
+
+/-- A sum over the fold's coordinates is zero without a virtual reader. -/
+private theorem sum_cond_false {virtual : Bool} (h : virtual = false)
+    (f : Fin (cond virtual 1 0) → F128) : ∑ i, f i = 0 := by
+  subst h
+  exact Finset.sum_empty
+
+/-- Without accessors the virtual read is zero. -/
+private theorem readVirtualRead_noReads (bits : BitTable admitted) (d : O.Data)
+    (noReads : H.accessors = 0) (p : Fin 6 → F128) : readVirtualRead H bits d p = 0 :=
+  Finset.sum_eq_zero fun i _ => absurd i.isLt (by omega)
+
+/-- Without accessors the overlap is zero. -/
+private theorem readOverlap_noReads (bits : BitTable admitted) (d : O.Data)
+    (noReads : H.accessors = 0) (p : Fin 6 → F128) : readOverlap H bits d p = 0 := by
+  have empty (f : Fin H.accessors → F128) : ∑ i, f i = 0 :=
+    Finset.sum_eq_zero fun i _ => absurd i.isLt (by omega)
+  refine (Finset.sum_eq_zero fun j _ =>
+    (congrArg (mleAt p) (funext fun bit => ?_)).trans (mleAt_const p 0) :
+      portOverlapValue H _ _ _ d p = 0)
+  show (∑ i, _) * _ * _ = 0
+  rw [empty, zero_mul, zero_mul]
+
+/-- **The fold `γ_mem` drawn only with a virtual reader.** A bound for the residual
+`A + x B(q) + y D + x y E` at a uniform `(q, x, y)` holds at the uniform `(q, x, γ_mem)`, where
+`γ_mem` is one coordinate when `virtual` and zero otherwise, provided `D = E = 0` without
+`virtual`. -/
+private theorem prob_fold_quad_le {virtual : Bool} {Q : Type} [SampleableType Q] (A D E : F128)
+    (B : Q → F128) (ε : ℝ≥0∞)
+    (h : Pr{let z ← $ᵗ (Q × F128 × F128)}[
+      A + z.2.1 * B z.1 + z.2.2 * D + z.2.1 * z.2.2 * E = 0] ≤ ε)
+    (absent : virtual = false → D = 0 ∧ E = 0) :
+    Pr{let z ← $ᵗ (Q × F128 × (Fin (cond virtual 1 0) → F128))}[
+      A + z.2.1 * B z.1 + (∑ i, z.2.2 i) * D + z.2.1 * (∑ i, z.2.2 i) * E = 0] ≤ ε := by
+  cases virtual with
+  | true =>
+    show Pr{let z ← $ᵗ (Q × F128 × (Fin 1 → F128))}[
+      A + z.2.1 * B z.1 + (∑ i, z.2.2 i) * D + z.2.1 * (∑ i, z.2.2 i) * E = 0] ≤ ε
+    simp only [Fin.sum_univ_one]
+    exact (SampleableType.prEvent_uniformSample_equiv ((Equiv.refl Q).prodCongr
+      ((Equiv.refl F128).prodCongr (Equiv.funUnique (Fin 1) F128)))
+        (fun z : Q × F128 × F128 => A + z.2.1 * B z.1 + z.2.2 * D + z.2.1 * z.2.2 * E = 0)).le.trans
+      h
+  | false =>
+    obtain ⟨rfl, rfl⟩ := absent rfl
+    have drop (β : Type) [SampleableType β] :
+        Pr{let z ← $ᵗ (Q × F128 × β)}[A + z.2.1 * B z.1 = 0] =
+          Pr{let w ← $ᵗ (Q × F128)}[A + w.2 * B w.1 = 0] :=
+      (SampleableType.prEvent_uniformSample_equiv (Equiv.prodAssoc Q F128 β).symm
+        (fun w => A + w.1.2 * B w.1.1 = 0)).trans
+        (SampleableType.prEvent_uniformSample_fst (fun w : Q × F128 => A + w.2 * B w.1 = 0))
+    simp only [mul_zero, add_zero] at h ⊢
+    exact ((drop _).trans (drop F128).symm).le.trans h
+
 /-- **A false RAM claim passes the joint draw of `(q, γ_p, γ_mem)`** with probability at most
 `(a + [store]) / |F|`: `prob_quad_zero` without a store family (`2 ≤ a`), and
 `prob_protect_quad_zero` with one. -/
-private theorem readPortsRam_bound (x : ReadPortsInput admitted) (bits : BitTable admitted)
-    (d : O.Data) (τ : Fin admitted.logKRam → F128) (γ : Fin 3 → F128)
+private theorem readPortsRam_bound (x : ReadPortsInput admitted H.readsVirtually)
+    (bits : BitTable admitted) (d : O.Data) (τ : Fin admitted.logKRam → F128) (γ : Fin 3 → F128)
     (ram : ¬ (x.base.ramReadValue = twoPartValue x.base.p x.base.r₃ (readPortRamRead H bits d) ∧
       x.cMem = readVirtualRead H bits d x.base.p ∧ readOverlap H bits d x.base.p = 0 ∧
       ReadProtectionHolds H bits d x.base.p x.base.r₃ hasStore)) :
-    Pr{let z ← $ᵗ ((Fin (cond hasStore admitted.logKRam 0) → F128) × F128 × F128)}[
+    Pr{let z ← $ᵗ ((Fin (cond hasStore admitted.logKRam 0) → F128) × F128 ×
+        (Fin (cond H.readsVirtually 1 0) → F128))}[
       PortSumsHold H hasStore ⟨x, ⟨τ, γ, z.1, z.2.1, z.2.2⟩⟩ bits d] ≤
       ((admitted.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
   have five : 5 ≤ admitted.logKRam := admitted.dims.ram.1
@@ -551,12 +611,19 @@ private theorem readPortsRam_bound (x : ReadPortsInput admitted) (bits : BitTabl
       (protection : B → ReadProtectionHolds H bits d x.base.p x.base.r₃ hasStore) : False :=
     ram ⟨(sub_eq_zero.mp (hA.symm.trans zero.1)).symm,
       (sub_eq_zero.mp (hD.symm.trans zero.2.2.1)).symm, zero.2.2.2, protection zero.2.1⟩
-  refine (prEvent_mono _ _ (fun z => A + z.2.1 *
-      readProtectionValue H bits d x.base.p x.base.r₃ hasStore z.1 + z.2.2 * D +
-      z.2.1 * z.2.2 * readOverlap H bits d x.base.p = 0) fun z h => by
+  have absent (h : H.readsVirtually = false) : D = 0 ∧ readOverlap H bits d x.base.p = 0 := by
+    have noReads := noReads_of_readsVirtually H h
+    refine ⟨?_, readOverlap_noReads H bits d noReads x.base.p⟩
+    rw [hD, readVirtualRead_noReads H bits d noReads, ReadPortsInput.cMem,
+      sum_cond_false h, sub_zero]
+  have fold := prob_fold_quad_le (Q := Fin (cond hasStore admitted.logKRam 0) → F128)
+    (virtual := H.readsVirtually) A D (readOverlap H bits d x.base.p)
+    (readProtectionValue H bits d x.base.p x.base.r₃ hasStore)
+    (((admitted.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128) ?_ absent
+  · refine le_trans (prEvent_mono _ _ _ fun z h => ?_) fold
     have sum := h.ram
-    dsimp only at sum ⊢
-    linear_combination (-1 : F128) * sum + hA + z.2.2 * hD).trans ?_
+    dsimp only [ReadPortsDraws.γmem] at sum ⊢
+    linear_combination (-1 : F128) * sum + hA + (∑ i, z.2.2 i) * hD
   cases hasStore with
   | false =>
     refine SampleableType.prEvent_uniformSample_prod_le_of_forall_fst _ fun q =>
@@ -569,9 +636,9 @@ private theorem readPortsRam_bound (x : ReadPortsInput admitted) (bits : BitTabl
 
 /-- One bad register, RAM or output claim makes the claims after the draws true with probability
 at most `(a + [store]) / |F|`. -/
-private theorem readPortsDraw_bound (x : ReadPortsInput admitted) (bits : BitTable admitted)
-    (d : O.Data) (bad : ¬ PortInputHolds H hasStore x bits d) :
-    Pr{let drawn ← $ᵗ (ReadPortsDraws admitted hasStore)}[
+private theorem readPortsDraw_bound (x : ReadPortsInput admitted H.readsVirtually)
+    (bits : BitTable admitted) (d : O.Data) (bad : ¬ PortInputHolds H hasStore x bits d) :
+    Pr{let drawn ← $ᵗ (ReadPortsDraws admitted H.readsVirtually hasStore)}[
       PortSumsHold H hasStore ⟨x, drawn⟩ bits d] ≤
         ((admitted.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
   have five : 5 ≤ admitted.logKRam := admitted.dims.ram.1
@@ -584,7 +651,8 @@ private theorem readPortsDraw_bound (x : ReadPortsInput admitted) (bits : BitTab
       ((admitted.logKRam + hasStore.toNat : ℕ) : ℝ≥0∞) / Fintype.card F128 :=
     ENNReal.div_le_div_right
       (by exact_mod_cast (by omega : admitted.logKRam ≤ admitted.logKRam + hasStore.toNat)) _
-  rw [← SampleableType.prEvent_uniformSample_equiv (ReadPortsDraws.equiv admitted hasStore)]
+  rw [← SampleableType.prEvent_uniformSample_equiv
+    (ReadPortsDraws.equiv admitted hasStore H.readsVirtually)]
   let reads : Fin 3 → F128 := ![x.base.rs1Value, x.base.rs2Value, x.base.rdPreValue]
   let values : Fin 3 → F128 := ![
     twoPartValue x.base.p x.base.r₃ (Tables.rs1 admitted.widths (fieldTable bits) admitted.pub),
@@ -670,36 +738,31 @@ private theorem portRamFinal_noWrites (noWrites : H.writers = 0) (bits : BitTabl
       Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub k i := by
   simp only [portRamFinal, portWrites_eq_zero H noWrites, Finset.sum_const_zero, add_zero]
 
-/-- **Without ports the input claims are those of `memoryReadStage` and `c_mem = 0`.** -/
+/-- **Without ports the input claims are those of `memoryReadStage`**: no family reads
+virtually, so the input carries no `c_mem`. -/
 theorem memoryReadPortsStage_pre_noPorts (noReads : H.accessors = 0) (noWrites : H.writers = 0)
-    (x : ReadInput admitted) (c : F128) (d : O.Data) :
-    (memoryReadPortsStage H false bitsOf).Pre ⟨x, c⟩ d ↔
-      (memoryReadStage admitted bitsOf).Pre x d ∧ c = 0 := by
+    (x : ReadInput admitted) (c : Fin (cond H.readsVirtually 1 0) → F128) (d : O.Data) :
+    (memoryReadPortsStage H false bitsOf).Pre ⟨x, c⟩ d ↔ (memoryReadStage admitted bitsOf).Pre x d
+    := by
   rw [memoryReadPortsStage_pre, memoryReadStage_pre]
-  have empty (f : Fin H.accessors → F128) : ∑ i, f i = 0 :=
-    Finset.sum_eq_zero fun i _ => absurd i.isLt (by omega)
   have ram : readPortRamRead H (bitsOf d) d =
       Tables.ramRead admitted.widths (fieldTable (bitsOf d)) admitted.pub := by
     funext i j
     simp only [readPortRamRead, readPortRam_noWrites H noWrites, Tables.ramRead]
-  have overlap : readOverlap H (bitsOf d) d x.p = 0 := by
-    refine (Finset.sum_eq_zero fun j _ =>
-      (congrArg (mleAt x.p) (funext fun bit => ?_)).trans (mleAt_const x.p 0) :
-        portOverlapValue H _ _ _ d x.p = 0)
-    show (∑ i, _) * _ * _ = 0
-    rw [empty, zero_mul, zero_mul]
   have outputs (k) : readPortOutputResidual H (bitsOf d) d x.p k = outputResidual (bitsOf d) x.p k
       := by
     simp only [readPortOutputResidual, outputResidual, portRamFinal_noWrites H noWrites]
+  have cMem : ReadPortsInput.cMem ⟨x, c⟩ = readVirtualRead H (bitsOf d) d x.p :=
+    (sum_cond_false (decide_eq_false (not_not.mpr noReads)) c).trans
+      (readVirtualRead_noReads H (bitsOf d) d noReads x.p).symm
   constructor
   · rintro ⟨h, mirror⟩
-    exact ⟨⟨⟨h.rs1, h.rs2, h.rdPre, h.ramRead.trans (congrArg (twoPartValue x.p x.r₃) ram),
-      h.protection, fun k => (outputs k).symm.trans (h.outputs k)⟩, mirror⟩,
-      h.cMem.trans (empty _)⟩
-  · rintro ⟨⟨h, mirror⟩, rfl⟩
+    exact ⟨⟨h.rs1, h.rs2, h.rdPre, h.ramRead.trans (congrArg (twoPartValue x.p x.r₃) ram),
+      h.protection, fun k => (outputs k).symm.trans (h.outputs k)⟩, mirror⟩
+  · rintro ⟨h, mirror⟩
     exact ⟨⟨h.rs1, h.rs2, h.rdPre, h.ramRead.trans (congrArg (twoPartValue x.p x.r₃) ram.symm),
-      (empty _).symm, overlap, h.protectedWrites, fun k => (outputs k).trans (h.outputs k)⟩,
-      mirror⟩
+      cMem, readOverlap_noReads H (bitsOf d) d noReads x.p, h.protectedWrites,
+      fun k => (outputs k).trans (h.outputs k)⟩, mirror⟩
 
 /-- **Without ports the output claims are those of `memoryReadStage`**: the port values are
 empty and the true openings are `trueValues`. -/
