@@ -2574,6 +2574,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Port/Route.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Route.lean) | The port values of the `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Tiles.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Tiles.lean) | The census tiles of the port publics | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Twins.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Twins.lean) | One committed chunk at both batch points | hand-written |
+| [`Piop/Stages/Zicclsm/Port/WrittenCube.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/WrittenCube.lean) | The write column of the straddle store family on the cube | hand-written |
 | [`Piop/Stages/Zicclsm/Port/WrittenTable.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/WrittenTable.lean) | The write column of the straddle store family | hand-written |
 | [`Piop/Stages/Zicclsm/ProtectionSide.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ProtectionSide.lean) | The protection side claim of `router.cycles` under the Zicclsm input claims | hand-written |
 | [`Piop/Stages/Zicclsm/RankSide.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RankSide.lean) | The agreement of ranks with cycles as a side family of `router.slots` | hand-written |
