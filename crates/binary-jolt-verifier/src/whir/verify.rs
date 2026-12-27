@@ -1,6 +1,6 @@
 //! Transcript-coupled verification of the WHIR opening (`docs/book/src/02-commitment.md`).
 
-pub use self::body::close::PrivateClaim;
+pub use self::body::{close::PrivateClaim, Evidence};
 use self::body::{Entry, OpeningBody, Walk};
 use super::claim_batch::ClaimBatch;
 use super::field::{OpeningElement, OpeningField};
@@ -548,6 +548,7 @@ impl WhirBits {
             .map(|claim| geometry.face_slices(Face::Image, claim))
             .transpose()?;
         let bridge_bits = schedule.parameters().bridge_grind_bits;
+        state.state.check_clear_opening(&schedule)?;
         let mut body = OpeningBody::new(&schedule, &state.state, proof)?;
         check_site(
             transcript,
@@ -647,11 +648,12 @@ impl WhirBits {
     /// Verifies a private opening of `state` whose trees carry `tags`, one
     /// per level: checks the bridge site, draws `η`, takes the packing claim
     /// that `packing` forms from `η`, then walks every level and the masked
-    /// close. It refuses a clear schedule before any draw, and a clear
-    /// opening refuses a private one ([`Schedule::check_clear_opening`]).
+    /// close. It refuses a clear schedule and a malformed entry before any
+    /// draw, and a clear opening refuses a private one
+    /// ([`Schedule::check_clear_opening`]).
     pub fn verify_private_opening<'a, T, M>(
         state: WhirVerifierState,
-        proof: &WhirOpeningProof,
+        evidence: Evidence<'_, '_>,
         tags: &[TreeTag],
         packing: impl FnOnce(F128) -> PrivateClaim<'a, M>,
         transcript: &mut T,
@@ -665,18 +667,16 @@ impl WhirBits {
             return Err(WhirError::InvalidSchedule { level: 0 });
         }
         WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
-        let mut body = OpeningBody::owned(schedule, &state, proof)?;
-        let bits = body.bridge_bits();
-        check_site(
-            transcript,
-            bits,
-            proof.bridge_nonce,
-            WhirPhase::Bridge,
-            0,
-            0,
-        )?;
+        let mut body = match evidence {
+            Evidence::Owned(proof) => OpeningBody::new(schedule, &state, proof)?,
+            Evidence::Borrowed(bytes) => OpeningBody::borrowed(schedule, &state, bytes)?,
+            Evidence::Stream(input) => OpeningBody::streamed(schedule, &state, input)?,
+        };
+        let (bits, nonce) = (body.bridge_bits(), body.bridge_nonce()?);
+        let mask = body.mask_site()?;
+        check_site(transcript, bits, nonce, WhirPhase::Bridge, 0, 0)?;
         let claim = packing(draw_element(transcript)?);
-        let entry = body.entry(transcript)?;
+        let entry = Entry::draw(&state, transcript, mask)?;
         body.run_private(transcript, entry, claim, tags)
     }
 
@@ -731,6 +731,7 @@ impl WhirBits {
         proof: &WhirOpeningProof,
         transcript: &mut T,
     ) -> Result<(), WhirError> {
+        state.check_clear_opening(&schedule)?;
         let body = OpeningBody::new(&schedule, &state, proof)?;
         Self::opening_body(
             &state,
@@ -750,6 +751,7 @@ impl WhirBits {
         bytes: &[u8],
         transcript: &mut T,
     ) -> Result<(), WhirError> {
+        state.check_clear_opening(state.context.schedule())?;
         let body = OpeningBody::borrowed(state.context.schedule(), &state, bytes)?;
         Self::opening_body(
             &state,
@@ -768,7 +770,10 @@ impl WhirBits {
         transcript: &mut T,
         scratch: &mut MerkleScratch,
     ) -> Result<(), BinaryJoltVerifierError> {
-        let body = OpeningBody::streamed(state.context.schedule(), &state, stream)
+        let schedule = state.context.schedule();
+        let body = state
+            .check_clear_opening(schedule)
+            .and_then(|()| OpeningBody::streamed(schedule, &state, stream))
             .map_err(WhirError::into_verifier)?;
         Self::opening_body(&state, opening, body, transcript, scratch)
             .map_err(WhirError::into_verifier)
@@ -781,6 +786,7 @@ impl WhirBits {
         transcript: &mut T,
         scratch: &mut MerkleScratch,
     ) -> Result<(), WhirError> {
+        state.check_clear_opening(state.context.schedule())?;
         let body =
             OpeningBody::borrowed_checked(state.context.schedule(), &state, span.as_bytes())?;
         Self::opening_body(&state, opening, body, transcript, scratch)
@@ -793,6 +799,7 @@ impl WhirBits {
         transcript: &mut T,
         scratch: &mut MerkleScratch,
     ) -> Result<(), WhirError> {
+        state.check_clear_opening(state.context.schedule())?;
         let body = OpeningBody::new(state.context.schedule(), &state, proof)?;
         Self::opening_body(&state, opening, body, transcript, scratch)
     }

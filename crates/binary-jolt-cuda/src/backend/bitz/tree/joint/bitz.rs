@@ -21,6 +21,7 @@ use jolt_field::F128;
 use super::super::batch::RAW_QUARTIC_FIELDS;
 use super::abi::JointError;
 use super::driver::{BindReceipt, BitzForestProducer, BitzLayerCursor, CheckedSelector};
+use jolt_transcript::ClearDomain;
 
 const ONE: F128 = F128::from_raw(1);
 
@@ -256,7 +257,7 @@ impl<'w, T: PreparedTranscript> BitzForestProducer<T> for RealBitzProducer<'w, '
         let batch = Batch::new(self.input.levels);
         let leaves: Vec<F128> = self.forests.iter().map(BatchedForest::claim).collect();
         batch
-            .check_leaf_claim(point, &leaves, claim)
+            .check_leaf_claim(&mut ClearDomain, point, &leaves, claim)
             .map_err(|_| JointError::Claim)?;
         Ok(leaves)
     }

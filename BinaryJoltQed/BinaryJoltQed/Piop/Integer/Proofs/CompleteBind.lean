@@ -95,8 +95,10 @@ private def KeepsSuccess (ε : ℝ≥0∞) :
       (1 - ε) * honestSuccess s draw w d ok mid ≤ honestSuccess (s.bind tail)
         (combineDraw oracleRoles p (fun _ => t) draw fun _ => suffix) w d ok out
 
-/-- A tail with error `ε` keeps the factor `1 - ε` after every head step. -/
-private theorem success_le_bind (ε : ℝ≥0∞) :
+/-- A tail with error `ε` keeps the factor `1 - ε` after every head step: if every
+intermediate output passes the tail with probability at least `1 - ε`, the success
+probability of the bound script is at least `1 - ε` times that of the head. -/
+theorem success_le_bind (ε : ℝ≥0∞) :
     {mode : Mode} → {c : OracleScope} → {Mid : OracleBundle} → {P Q B : Type} →
     {p : mode.Tree} → (s : Choreo mode c Mid P Q B p) →
       KeepsSuccess (Out := Out) (C := C) (R := R) (t := t) ε s

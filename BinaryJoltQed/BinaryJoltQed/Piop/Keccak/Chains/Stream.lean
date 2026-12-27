@@ -115,7 +115,7 @@ def layerReport (params : Params F128) (k : ℕ) (opened : OpenedLayer shape)
 
 /-- **The term of a report in a shared tick**: the equality polynomial of the claim's pack and
 segment point with the tick's pack coordinates, times the terminal expression `layerTerm`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:428` (`Tick::verify`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:409` (`Tick::verify`, `keccak_term`) -/
 def layerTick (params : Params F128) (opened : OpenedLayer shape)
     (point : Fin (shape.yVars + localVars) → F128) (terminals : Fin 3 → F128) : F128 :=
   eqPoints opened.state.claim.point (tickPack point) *
@@ -146,7 +146,7 @@ def layerClosing (params : Params F128) (k : Fin shape.depth) :
 `layerAlone` with the errors `layerRoundError`. The member form has `yVars + 11` rounds of degree
 three on `layerSummand`. The opening costs `(productBits - 1) / |S|` for `s`, the closing
 `2 / |F|` for `β`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:348` (`Tick::verify`),
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:322` (`Tick::verify`),
 `crates/binary-jolt-keccak-gkr/src/verify.rs:372` (`verify_layer`) -/
 def chainLayer (params : Params F128) [SampleableType params.productPoints]
     (k : Fin shape.depth) : Chains.Layer (keccakTables shape F128) (LayerState shape F128) where

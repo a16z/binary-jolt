@@ -2,16 +2,16 @@
 
 use crate::proof::DimensionedRelation;
 use binary_jolt_arith::{Bytecode, Configuration, Grid, Layout, SHEET_COLUMNS};
-use jolt_field::{JoltField, F128};
+use jolt_field::{JoltField, One, Zero, F128};
 use jolt_protocol_traits::claims::SumcheckChallenges;
 use jolt_protocol_traits::expr::SymbolicSumcheck;
 use jolt_transcript::{ClaimDomain, ClearDomain, FieldTranscript};
 use jolt_verifier::stages::relations::ConcreteSumcheck;
 use jolt_verifier::VerifierError;
 
-use super::verify::term_error;
+use super::verify::{term_error, HaltEndpoint};
 use crate::claims::bytecode_read::{
-    BytecodeConsumer, BytecodeReadAddressSymbolic, FamilyOccupancy,
+    BytecodeConsumer, BytecodeReadAddressSymbolic, FamilyOccupancy, FinalRow,
 };
 pub use crate::claims::bytecode_read::{
     BytecodeReadAddressChallenges, BytecodeReadAddressInputClaims, BytecodeReadAddressOutputClaims,
@@ -36,20 +36,22 @@ pub struct BytecodeReadAddress<F: JoltField> {
     points: BytecodeReadPoints<F>,
     lift: Arc<WordLift<F>>,
     entry_pc: F,
-    final_pc: F,
+    final_pc: Option<F>,
     final_index: Option<usize>,
     straddle: Option<F>,
 }
 
 impl<F: JoltField> BytecodeReadAddress<F> {
-    /// Constructs an address relation with the public program and an aligned,
-    /// in-range final PC. Membership in a valid row is proved by the sumcheck.
+    /// Constructs an address relation with the public program and, on a clear row, an
+    /// aligned, in-range final PC, whose row's membership the sumcheck proves. A
+    /// zero-knowledge row passes none: its endpoint lanes carry the PC and its endpoint
+    /// lookup checks the row.
     pub fn new(
         pc_base: u64,
         log_K_bytecode: usize,
         points: BytecodeReadPoints<F>,
         entry_pc: u64,
-        final_pc: u64,
+        final_pc: Option<u64>,
         configuration: Configuration,
         extent: u64,
     ) -> Result<Self, BinaryJoltVerifierError> {
@@ -57,20 +59,30 @@ impl<F: JoltField> BytecodeReadAddress<F> {
             .map_err(PointsError::from)
             .map_err(term_error)?;
         let grid = Grid::for_configuration(pc_base, extent, configuration);
-        let index = check_final_pc(&grid, log_K_bytecode, final_pc)?;
+        let index = (final_pc.map(|pc| check_final_pc(&grid, log_K_bytecode, pc))).transpose()?;
         let mut relation =
             Self::for_geometry(log_K_bytecode, points, configuration).map_err(term_error)?;
         relation.extent = extent;
         relation.entry_pc = relation.lift.evaluate(entry_pc);
-        relation.final_pc = relation
-            .points
-            .r_3
-            .iter()
-            .fold(relation.lift.evaluate(final_pc), |value, coordinate| {
-                value * *coordinate
-            });
-        relation.final_index = Some(index);
+        relation.final_index = index;
+        if let Some(final_pc) = final_pc {
+            return Ok(relation.with_endpoint(final_pc));
+        }
+        relation.symbolic.final_row = FinalRow::Lookup;
+        relation.final_pc = None;
         Ok(relation)
+    }
+
+    /// Sets the Next term's endpoint `L(final_pc)·eq(r_3, T−1)`. Of a zero-knowledge row,
+    /// only the prover knows the PC.
+    pub(crate) fn with_endpoint(mut self, final_pc: u64) -> Self {
+        self.final_pc = Some(self.at_last(self.lift.evaluate(final_pc)));
+        self
+    }
+
+    /// `value·eq(r_3, T−1)`.
+    fn at_last(&self, value: F) -> F {
+        (self.points.r_3.iter()).fold(value, |value, q| value * *q)
     }
 
     fn eq_final(&self, point: &[F]) -> Result<F, VerifierError> {
@@ -94,9 +106,11 @@ impl<F: JoltField> BytecodeReadAddress<F> {
             return Err(BinaryJoltVerifierError::ContinuationStatement { check: 2 });
         }
         let endpoint = self.lift.evaluate(final_pc);
-        self.final_pc = self.points.r_3.iter().fold(endpoint, |v, q| v * *q)
-            + points::eq_index(&self.points.r_3, (t_c - 1) as usize).map_err(term_error)?
-                * (self.lift.evaluate(pc_out) + endpoint);
+        self.final_pc = Some(
+            self.at_last(endpoint)
+                + points::eq_index(&self.points.r_3, (t_c - 1) as usize).map_err(term_error)?
+                    * (self.lift.evaluate(pc_out) + endpoint),
+        );
         Ok(self)
     }
 
@@ -122,7 +136,7 @@ impl<F: JoltField> BytecodeReadAddress<F> {
             points,
             lift,
             entry_pc: F::zero(),
-            final_pc: F::zero(),
+            final_pc: Some(F::zero()),
             final_index: None,
             straddle: None,
         })
@@ -157,14 +171,22 @@ impl<F: JoltField> BytecodeReadAddress<F> {
     }
 
     pub(crate) fn with_halt_check(mut self, panic: bool) -> Self {
-        self.symbolic.halt = Some(panic);
+        self.symbolic.final_row = FinalRow::Halt(panic);
         self
     }
 
     /// The panic bit whose halt the address sumcheck authenticates at the final
-    /// PC, or `None` when it checks only validity.
+    /// PC, or `None` when it checks only validity or nothing.
     pub fn halt(&self) -> Option<bool> {
-        self.symbolic.halt
+        match self.symbolic.final_row {
+            FinalRow::Halt(panic) => Some(panic),
+            FinalRow::Valid | FinalRow::Lookup => None,
+        }
+    }
+
+    /// Whether the address claim checks the final row.
+    pub fn checks_final_row(&self) -> bool {
+        self.symbolic.checks_final_row()
     }
 
     /// Returns the earlier low-variable-first points used by public bytecode folds.
@@ -234,18 +256,32 @@ impl BytecodeReadAddress<F128> {
         self.straddle.as_ref()
     }
 
-    pub(super) fn input_in<D: StageDomain>(
+    /// The input claim. A zero-knowledge row passes its `endpoint`, exactly when the relation
+    /// has no public one, and the final PC term is `L(f)·eq(r_3, T−1)` of its private bits `f`.
+    pub(crate) fn input_in<D: StageDomain>(
         &self,
         domain: &D,
         values: &BytecodeReadAddressInputClaims<D::Value>,
         straddle: Option<&D::Value>,
+        endpoint: Option<&HaltEndpoint<D::Value>>,
         challenges: &BytecodeReadAddressChallenges<F128>,
     ) -> Result<D::Value, VerifierError> {
+        let missing = |id| VerifierError::MissingStageClaimDerived {
+            id: DerivedId::BytecodeReadAddress(id).into(),
+        };
         if self.symbolic.straddle != straddle.is_some() {
-            return Err(VerifierError::MissingStageClaimDerived {
-                id: DerivedId::BytecodeReadAddress(BytecodeAddressDerived::StraddleFold).into(),
-            });
+            return Err(missing(BytecodeAddressDerived::StraddleFold));
         }
+        if self.final_pc.is_some() == endpoint.is_some() {
+            return Err(missing(BytecodeAddressDerived::FinalPc));
+        }
+        let final_pc = endpoint.map(|endpoint| {
+            let bits = endpoint.f.iter().zip(self.lift.weights());
+            let lift = bits.fold(domain.constant(F128::zero()), |sum, (bit, &w)| {
+                domain.add_scaled(&sum, bit, w)
+            });
+            domain.scale(&lift, self.at_last(F128::one()))
+        });
         affine_with(
             domain,
             &self.symbolic.input_expression(),
@@ -258,6 +294,10 @@ impl BytecodeReadAddress<F128> {
                         .map(|(value, weight)| Factor::Private(domain.scale(value, weight)))
                         .ok_or(VerifierError::MissingStageClaimDerived { id: (*id).into() });
                 }
+                let final_id = DerivedId::BytecodeReadAddress(BytecodeAddressDerived::FinalPc);
+                if let Some(value) = final_pc.as_ref().filter(|_| *id == final_id) {
+                    return Ok(Factor::Private(value.clone()));
+                }
                 self.derive_input_term(id, challenges).map(Factor::Public)
             },
         )
@@ -265,7 +305,7 @@ impl BytecodeReadAddress<F128> {
 }
 
 impl<F: JoltField> BytecodeReadAddress<F> {
-    pub(super) fn expected_in<D: ClaimDomain<F>>(
+    pub(crate) fn expected_in<D: ClaimDomain<F>>(
         &self,
         domain: &D,
         address: &D::Value,
@@ -273,6 +313,9 @@ impl<F: JoltField> BytecodeReadAddress<F> {
         point: &[F],
         challenges: &BytecodeReadAddressChallenges<F>,
     ) -> Result<D::Value, VerifierError> {
+        if !self.checks_final_row() {
+            return Ok(address.clone());
+        }
         let id = ChallengeId::BytecodeReadAddress(BytecodeChallenge::Kappa);
         let kappa = challenges
             .resolve_challenge(&id)
@@ -370,7 +413,9 @@ impl<F: JoltField> ConcreteSumcheck<F> for BytecodeReadAddress<F> {
     ) -> Result<F, VerifierError> {
         match id {
             DerivedId::BytecodeReadAddress(BytecodeAddressDerived::EntryPc) => Ok(self.entry_pc),
-            DerivedId::BytecodeReadAddress(BytecodeAddressDerived::FinalPc) => Ok(self.final_pc),
+            DerivedId::BytecodeReadAddress(BytecodeAddressDerived::FinalPc) => self
+                .final_pc
+                .ok_or(VerifierError::MissingStageClaimDerived { id: (*id).into() }),
             DerivedId::BytecodeReadAddress(BytecodeAddressDerived::StraddleFold) => self
                 .straddle
                 .zip(challenges.straddle)

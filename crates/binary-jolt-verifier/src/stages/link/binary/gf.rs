@@ -321,44 +321,54 @@ impl<V: Clone> RecordReduction<V> {
         let live = prefix_mass(point, r.live)?;
         let weight = r.omega.evaluate(point, &r.r_bit)? + live * r.coverage;
         let public = [points::eq(point, &r.tau).map_err(error)?, live, weight];
-        let mut sum = Sum::new(domain.constant(F128::zero()));
-        for term in &r.terms {
-            let mut scale = term.coefficient;
-            let mut left = None;
-            let mut last = None;
-            for &column in &term.factors {
-                if let Some(value) = public.get(column) {
-                    scale *= *value;
-                    continue;
-                }
-                let value = values.get(column - public.len()).ok_or_else(|| {
-                    error(RecordCheckError::Column {
-                        column,
-                        columns: public.len() + values.len(),
-                    })
-                })?;
-                if let Some(previous) = last.replace(value.clone()) {
-                    left = Some(match left {
-                        None => previous,
-                        Some(left) => domain.product(left, previous).map_err(|e| {
-                            D::error(e, || error("invalid intermediate product").into())
-                        })?,
-                    });
-                }
+        term_sum(&r.terms, &public, values, domain)
+    }
+}
+
+/// `Σ_t c_t·Π_k column_k` over the `public` columns, then the sent `values`.
+pub(crate) fn term_sum<D: StageDomain>(
+    terms: &[ProductTerm],
+    public: &[F128],
+    values: &[D::Value],
+    domain: &mut D,
+) -> Result<Sum<D::Value>, BinaryJoltVerifierError> {
+    let mut sum = Sum::new(domain.constant(F128::zero()));
+    for term in terms {
+        let mut scale = term.coefficient;
+        let mut left = None;
+        let mut last = None;
+        for &column in &term.factors {
+            if let Some(value) = public.get(column) {
+                scale *= *value;
+                continue;
             }
-            if let Some(right) = last {
-                if let Some(left) = left {
-                    let scaled = domain.scale(&right, scale);
-                    sum.add_product(domain, left, scaled)?;
-                } else {
-                    sum.add_scaled(domain, &right, scale);
-                }
-            } else {
-                sum.affine = domain.add(&sum.affine, &domain.constant(scale));
+            let value = values.get(column - public.len()).ok_or_else(|| {
+                error(RecordCheckError::Column {
+                    column,
+                    columns: public.len() + values.len(),
+                })
+            })?;
+            if let Some(previous) = last.replace(value.clone()) {
+                left = Some(match left {
+                    None => previous,
+                    Some(left) => domain.product(left, previous).map_err(|e| {
+                        D::error(e, || error("invalid intermediate product").into())
+                    })?,
+                });
             }
         }
-        Ok(sum)
+        if let Some(right) = last {
+            if let Some(left) = left {
+                let scaled = domain.scale(&right, scale);
+                sum.add_product(domain, left, scaled)?;
+            } else {
+                sum.add_scaled(domain, &right, scale);
+            }
+        } else {
+            sum.affine = domain.add(&sum.affine, &domain.constant(scale));
+        }
     }
+    Ok(sum)
 }
 
 impl RecordCheck<'_> {

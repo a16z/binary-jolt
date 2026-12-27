@@ -98,7 +98,7 @@ def RecordTable.Valid (T : RecordTable) (logT : ℕ) : Prop :=
 /-- The push of a record weight to the trace domain: cycle `c` receives the weights of the live
 records that point at it.
 `crates/binary-jolt-verifier/src/bitz/bridge/records.rs::RecordRelation`,
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordCheck` -/
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction::weight` -/
 def RecordTable.push (T : RecordTable) (w : Weight F) : Weight F :=
   fun c b => ∑ i ∈ Finset.range T.live, if T.pointer i = c then w i b else 0
 

@@ -1,44 +1,43 @@
 //! Product-forest layer reductions in jolt-sumcheck's compressed eq-factored
 //! round format.
 //!
-//! A layer proves `v = sum_z eq(r,z) prod_h V_h(z)`. Nonempty layers use
-//! the normalized single-instance driver: each round sends its degree-A
-//! cofactor without the constant coefficient and continues from `q(c)`.
-//! The terminal claim equals the child product.
+//! A layer proves `v = sum_z eq(r,z) prod_h V_h(z)`. Each round sends its
+//! degree-A cofactor without the constant coefficient and continues from
+//! `q(c)`. The terminal claim equals the child product.
 
 use super::{
-    batch::{grind_bits, Batch, BatchLayer, ARITY_LOG},
+    batch::{grind_bits, Batch, BatchLayer, ARITY, ARITY_LOG},
     claims::LeafPoint,
     difficulty,
     proof::ExponentSend,
     BitzError,
 };
 use crate::{
-    bitz::plan::{Layer, Level, TreeShape},
+    bitz::{
+        front::BITZ,
+        plan::{Layer, Level, TreeShape},
+    },
     chains::{Chains, Tick},
-    domain::StageDomain,
+    domain::{clear_ref, StageDomain},
     points::eq,
     proof::stream::Stream,
+    sumcheck::round,
     transcript::{absorb, Fields128},
 };
 use binary_jolt_keccak::{Adapter, Challenger, Error as KeccakError, VerificationClaim};
 use jolt_field::F128;
-use jolt_poly::{eval_round_wire, Point, WireFormat};
-use jolt_sumcheck::{
-    round_pow_bits, single::visit_single_rounds, BindScalarClaim, RoundSpec, SingleFormat,
-    SingleInstance, SumcheckError, VerifierRoundChannel,
-};
+use jolt_poly::WireFormat;
+use jolt_sumcheck::{round_pow_bits, SumcheckError};
 use jolt_transcript::{
-    grind_bits_for_loss, ClearDomain, FieldTranscript, PrivateChannel, SECURITY_BITS,
+    grind_bits_for_loss, ClaimDomain, ClearDomain, FieldTranscript, PrivateChannel, SECURITY_BITS,
 };
-use std::borrow::Cow;
 use std::cell::{RefCell, RefMut};
 
 /// An evaluation claim on a forest's root or one of its layers.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ForestClaim {
+pub struct ForestClaim<V = F128> {
     pub point: Vec<F128>,
-    pub value: F128,
+    pub value: V,
 }
 
 /// Difficulty for the root column draw. The root discrepancy has degree at
@@ -107,43 +106,6 @@ pub fn child_grind_bits<T: FieldTranscript<F128>>(layer: Layer) -> Result<u32, B
     .map_err(|_| BitzError::Grind)
 }
 
-/// A layer's normalized instance. A zero-variable layer has no sumcheck;
-/// both prover and verifier compare its claim directly with the child product.
-pub fn layer_instance(
-    layer: Layer,
-    point: &[F128],
-    input_claim: F128,
-) -> Result<Option<SingleInstance<F128>>, BitzError> {
-    layer_instance_with_point(
-        layer.parent_vars(),
-        layer.quotient_degree(),
-        Cow::Borrowed(point),
-        input_claim,
-    )
-}
-
-pub(super) fn layer_instance_with_point(
-    rounds: usize,
-    degree: usize,
-    point: Cow<'_, [F128]>,
-    input_claim: F128,
-) -> Result<Option<SingleInstance<F128>>, BitzError> {
-    if point.len() != rounds {
-        return Err(BitzError::PointShape);
-    }
-    if rounds == 0 {
-        return Ok(None);
-    }
-    Ok(Some(SingleInstance {
-        input_claim,
-        rounds,
-        degree,
-        format: SingleFormat::EqFactored {
-            equality_point: Point::low_to_high(point.into_owned()),
-        },
-    }))
-}
-
 /// `prod_h V_h`: `A - 1` products.
 pub fn product(children: &[F128]) -> F128 {
     children
@@ -157,24 +119,45 @@ pub fn product(children: &[F128]) -> F128 {
 /// pairwise folding: `A - 1` products.
 pub fn combine_children(children: &[F128], selector: &[F128]) -> F128 {
     let mut values = children.to_vec();
-    combine_children_in_place(&mut values, selector)
+    combine_children_in_place(&ClearDomain, &mut values, selector).unwrap_or_default()
 }
 
-fn combine_children_in_place(mut values: &mut [F128], selector: &[F128]) -> F128 {
+fn combine_children_in_place<D: ClaimDomain<F128>>(
+    domain: &D,
+    mut values: &mut [D::Value],
+    selector: &[F128],
+) -> Option<D::Value> {
     for &coordinate in selector {
         let pairs = values.len() / 2;
         for index in 0..pairs {
             // Iteration i copies children 2i and 2i+1 before writing slot i.
             // Every later source pair starts beyond slot i. Any traversal
             // change must preserve this invariant.
-            let pair = values.as_chunks::<2>().0.get(index).copied();
+            let pair = values.as_chunks::<2>().0.get(index).cloned();
             if let (Some([low, high]), Some(output)) = (pair, values.get_mut(index)) {
-                *output = low + coordinate * (low + high);
+                *output = domain.add(&low, &domain.scale(&domain.add(&low, &high), coordinate));
             }
         }
         values = values.split_at_mut(pairs).0;
     }
-    values.first().copied().unwrap_or_default()
+    values.first().cloned()
+}
+
+/// `(prod children[..A-1], children[A-1])`, the leading products in slots.
+fn split_product<D: ClaimDomain<F128>>(
+    domain: &mut D,
+    children: &[D::Value],
+    mismatch: impl Fn() -> BitzError,
+) -> Result<(D::Value, D::Value), BitzError> {
+    let (last, rest) = children.split_last().ok_or_else(&mismatch)?;
+    let (first, middle) = rest.split_first().ok_or_else(&mismatch)?;
+    let mut prefix = first.clone();
+    for child in middle {
+        prefix = domain
+            .product(prefix, child.clone())
+            .map_err(|_| mismatch())?;
+    }
+    Ok((prefix, last.clone()))
 }
 
 /// The child point of a layer: `(j*, selector, z*)`, since child h of node
@@ -218,29 +201,22 @@ pub fn verify_forest_proof<T: FieldTranscript<F128>>(
 fn verify_isolated_forest<T: FieldTranscript<F128>>(
     forest: Forest,
     root: ForestClaim,
-    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
+    (reader, domain): (&mut Stream<'_>, &mut ClearDomain),
     transcript: &mut T,
 ) -> Result<(LeafPoint, F128), BitzError> {
     let column_log = usize::from(forest.shape().column_log());
     let mut root = root;
-    let mut scratch = Vec::new();
+    let mut scratch = Scratch::default();
     for (layer_index, boundary) in forest.layers().enumerate() {
         let layer = boundary.geometry();
-        let instance = layer_instance_with_point(
-            layer.parent_vars(),
-            layer.quotient_degree(),
-            Cow::Owned(root.point),
-            root.value,
-        )?;
         let reads = (&mut *reader, &mut *domain, (layer_index, false));
         let channel = LayerVerifier::new(reads, transcript, &mut scratch, |round| {
             boundary.round_grind_bits::<T>(round)
         });
         root = channel.verify(
-            instance,
-            root.value,
+            (root, layer.parent_vars(), layer.quotient_degree()),
             layer.arity_log() as usize,
-            child_grind_bits::<T>(layer)?,
+            child_grind_bits::<T>(layer),
             column_log,
         )?;
     }
@@ -248,13 +224,13 @@ fn verify_isolated_forest<T: FieldTranscript<F128>>(
 }
 
 /// Reduce the batched root to one evaluation of the padded leaf table.
-pub(in crate::bitz) fn verify_forest<T: FieldTranscript<F128>>(
+pub(in crate::bitz) fn verify_forest<T: FieldTranscript<F128>, D: StageDomain>(
     batch: Batch<'_>,
-    mut root: ForestClaim,
-    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
+    mut root: ForestClaim<D::Value>,
+    (reader, domain): (&mut Stream<'_>, &mut D),
     transcript: &mut T,
-) -> Result<ForestClaim, BitzError> {
-    let mut scratch = Vec::new();
+) -> Result<ForestClaim<D::Value>, BitzError> {
+    let mut scratch = Scratch::default();
     for layer in batch.layers() {
         let reads = (&mut *reader, &mut *domain);
         root = verify_layer(batch, layer, root, reads, transcript, &mut scratch)?;
@@ -262,24 +238,22 @@ pub(in crate::bitz) fn verify_forest<T: FieldTranscript<F128>>(
     Ok(root)
 }
 
-fn verify_layer<T: FieldTranscript<F128>>(
+fn verify_layer<T: FieldTranscript<F128>, D: StageDomain>(
     batch: Batch<'_>,
     layer: BatchLayer,
-    root: ForestClaim,
-    (reader, domain): (&mut Stream<'_>, &mut impl StageDomain),
+    root: ForestClaim<D::Value>,
+    (reader, domain): (&mut Stream<'_>, &mut D),
     transcript: &mut T,
-    scratch: &mut Vec<F128>,
-) -> Result<ForestClaim, BitzError> {
-    let instance = layer.instance(&root.point, root.value)?;
+    scratch: &mut Scratch<D::Value>,
+) -> Result<ForestClaim<D::Value>, BitzError> {
     let reads = (reader, domain, (layer.index(), false));
     LayerVerifier::new(reads, transcript, scratch, |round| {
         layer.round_grind_bits::<T>(round)
     })
     .verify(
-        instance,
-        root.value,
+        (root, layer.parent_vars(), ARITY),
         ARITY_LOG,
-        layer.child_grind_bits::<T>()?,
+        layer.child_grind_bits::<T>(),
         batch.column_log(),
     )
 }
@@ -291,17 +265,17 @@ pub(in crate::bitz) fn borrow_cursor<'a, 'wire>(
     Ok(RefMut::map(stream, |stream| &mut **stream))
 }
 
-pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>>(
+pub(in crate::bitz) fn verify_chains<'p, T: FieldTranscript<F128>, D: StageDomain>(
     batch: Batch<'_>,
     plan: Chains<'_>,
-    mut root: ForestClaim,
-    (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut impl StageDomain),
+    mut root: ForestClaim<D::Value>,
+    (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut D),
     adapter: &mut Adapter<'_, T>,
     mut keccak: VerificationClaim<'p>,
     ticks: Option<&[u8]>,
-) -> Result<(ForestClaim, VerificationClaim<'p>), BitzError> {
+) -> Result<(ForestClaim<D::Value>, VerificationClaim<'p>), BitzError> {
     let mut shared = ticks.map(|bytes| Stream::new(bytes, 0));
-    let mut scratch = Vec::new();
+    let mut scratch = Scratch::default();
     for tick in plan.ticks() {
         match (tick.bitz, tick.keccak) {
             (Some(layer), Some(_)) => {
@@ -345,36 +319,35 @@ impl Tick {
         clippy::too_many_arguments,
         reason = "one tick uses both chains' readers and mutable state"
     )]
-    fn verify<T: FieldTranscript<F128>>(
+    fn verify<T: FieldTranscript<F128>, D: StageDomain>(
         self,
         batch: Batch<'_>,
         layer: BatchLayer,
-        root: ForestClaim,
-        (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut impl StageDomain),
+        root: ForestClaim<D::Value>,
+        (bitz, domain): (&RefCell<&mut Stream<'_>>, &mut D),
         adapter: &mut Adapter<'_, T>,
         keccak: &mut VerificationClaim<'_>,
         shared: Option<&mut Stream<'_>>,
-        scratch: &mut Vec<F128>,
-    ) -> Result<ForestClaim, BitzError> {
+        scratch: &mut Scratch<D::Value>,
+    ) -> Result<ForestClaim<D::Value>, BitzError> {
         if root.point.len() != layer.parent_vars() {
             return Err(BitzError::PointShape);
         }
         let lone_grind = |round| layer.round_grind_bits::<T>(round);
         let lone = (layer.index(), false);
-        LayerVerifier::new(
-            (&mut *borrow_cursor(bitz)?, &mut *domain, lone),
-            adapter.transcript(),
-            scratch,
-            lone_grind,
-        )
-        .bind_input_claim(&root.value)?;
         let prologue = keccak.layer_prologue(adapter);
         adapter.check_error()?;
         let (mu, kappa, product_value) = prologue.map_err(KeccakError::Verify)?;
         let alpha_b = adapter.sample();
         let alpha_k = adapter.sample();
         adapter.check_error()?;
-        let prelude = self.prelude([root.value, product_value], [alpha_b, alpha_k])?;
+        // The padding rule leaves input claims unchanged, so a hidden BitZ claim enters linearly.
+        let clear_root = if D::WIRE_VALUES {
+            *clear_ref::<_, F128>(&root.value, BITZ).map_err(BitzError::domain)?
+        } else {
+            F128::default()
+        };
+        let prelude = self.prelude([clear_root, product_value], [alpha_b, alpha_k])?;
         let grind = |round| {
             let (_, bits) = self
                 .shared_rounds::<T>()
@@ -383,23 +356,17 @@ impl Tick {
             Ok(bits)
         };
         let mut point = Vec::with_capacity(prelude.max_num_vars);
-        let mut value = prelude.claimed_sum;
+        let mut value = domain.constant(prelude.claimed_sum);
+        if !D::WIRE_VALUES {
+            value = domain.add(&domain.scale(&root.value, alpha_b), &value);
+        }
         let mut verify_rounds = |stream: &mut Stream<'_>| {
             let reads = (stream, &mut *domain, (layer.index(), true));
             let mut rounds = LayerVerifier::new(reads, adapter.transcript(), scratch, grind);
             for (round, degree) in self.shared_degrees().enumerate() {
-                rounds.verify_round(
-                    round,
-                    RoundSpec {
-                        width: degree,
-                        degree,
-                    },
-                    |wire, (), challenge| {
-                        value = eval_round_wire(WireFormat::Compressed, &wire, value, challenge);
-                        point.push(challenge);
-                        Ok(())
-                    },
-                )?;
+                let challenge;
+                (challenge, value) = rounds.fold(round, degree, WireFormat::Compressed, &value)?;
+                point.push(challenge);
             }
             Ok::<_, BitzError>(())
         };
@@ -408,13 +375,18 @@ impl Tick {
             None => verify_rounds(&mut *borrow_cursor(bitz)?)?,
         }
 
-        let children = LayerVerifier::new(
+        let mismatch = || BitzError::TickProduct {
+            layer: layer.index(),
+        };
+        LayerVerifier::new(
             (&mut *borrow_cursor(bitz)?, &mut *domain, lone),
             adapter.transcript(),
             scratch,
             lone_grind,
         )
         .absorb_children(ARITY_LOG)?;
+        let (prefix, last) = split_product(domain, &scratch.children, mismatch)?;
+        let children = domain.product(prefix, last).map_err(|_| mismatch())?;
         let terminals = keccak
             .layer_terminals(adapter)
             .map_err(KeccakError::Verify)?;
@@ -432,16 +404,16 @@ impl Tick {
         let (term, lanes, bit_point) = keccak
             .layer_term(kappa, terminals, local)
             .map_err(KeccakError::Verify)?;
-        let bitz_term =
-            prelude.member_output_scale(0, &point)? * eq(&root.point, bitz_point)? * children;
+        let bitz_scale = prelude.member_output_scale(0, &point)? * eq(&root.point, bitz_point)?;
+        let bitz_term = domain.scale(&children, bitz_scale);
         let keccak_term = prelude.member_output_scale(1, &point)?
             * eq(keccak.pack_segment_point(), pack_point)?
             * term;
-        if value != alpha_b * bitz_term + alpha_k * keccak_term {
-            return Err(BitzError::TickProduct {
-                layer: layer.index(),
-            });
-        }
+        let terms = domain.add(
+            &domain.scale(&bitz_term, alpha_b),
+            &domain.constant(alpha_k * keccak_term),
+        );
+        (domain.check_zero(domain.add(&value, &terms))).map_err(|_| mismatch())?;
 
         let next = LayerVerifier::new(
             (&mut *borrow_cursor(bitz)?, &mut *domain, lone),
@@ -466,13 +438,28 @@ impl Tick {
 
 /// Reads one layer's rounds and children, naming each to the domain with the
 /// layer index and whether the rounds are a shared tick's.
-struct LayerVerifier<'a, 'proof, T, R, D> {
+struct LayerVerifier<'a, 'proof, T, R, D: ClaimDomain<F128>> {
     round_grind_bits: R,
     reader: &'a mut Stream<'proof>,
     domain: &'a mut D,
     layer: (usize, bool),
     transcript: &'a mut T,
-    scratch: &'a mut Vec<F128>,
+    scratch: &'a mut Scratch<D::Value>,
+}
+
+/// The last message's wire fields and the domain's values of the last children.
+struct Scratch<V> {
+    wire: Vec<F128>,
+    children: Vec<V>,
+}
+
+impl<V> Default for Scratch<V> {
+    fn default() -> Self {
+        Self {
+            wire: Vec::new(),
+            children: Vec::new(),
+        }
+    }
 }
 
 impl<'a, 'proof, T, R, D> LayerVerifier<'a, 'proof, T, R, D>
@@ -484,7 +471,7 @@ where
     fn new(
         (reader, domain, layer): (&'a mut Stream<'proof>, &'a mut D, (usize, bool)),
         transcript: &'a mut T,
-        scratch: &'a mut Vec<F128>,
+        scratch: &'a mut Scratch<D::Value>,
         round_grind_bits: R,
     ) -> Self {
         Self {
@@ -497,58 +484,86 @@ where
         }
     }
 
+    /// The eq-factored rounds at `root.point`, of cofactor width `degree`, then the
+    /// child product. A zero-variable layer compares its claim with the product directly.
     fn verify(
         mut self,
-        instance: Option<SingleInstance<F128>>,
-        claim: F128,
+        (root, rounds, degree): (ForestClaim<D::Value>, usize, usize),
         arity_log: usize,
-        bits: u32,
+        bits: Result<u32, BitzError>,
         column_log: usize,
-    ) -> Result<ForestClaim, BitzError> {
-        let (bound, value) = match instance {
-            Some(instance) => {
-                self.bind_input_claim(&instance.input_claim)?;
-                self.verify_rounds(&instance)?
-            }
-            None => (Vec::new(), claim),
-        };
-        if value != self.absorb_children(arity_log)? {
-            return Err(BitzError::LayerProduct {
-                layer: self.layer.0,
-            });
+    ) -> Result<ForestClaim<D::Value>, BitzError> {
+        if root.point.len() != rounds {
+            return Err(BitzError::PointShape);
         }
+        let bits = bits?;
+        let mut bound = Vec::with_capacity(rounds);
+        let mut value = root.value;
+        for (round, &tau) in root.point.iter().enumerate() {
+            let challenge;
+            let format = WireFormat::EqFactored { tau };
+            (challenge, value) = self.fold(round, degree, format, &value)?;
+            bound.push(challenge);
+        }
+        self.absorb_children(arity_log)?;
+        let layer = self.layer.0;
+        let mismatch = || BitzError::LayerProduct { layer };
+        let (prefix, last) = split_product(self.domain, &self.scratch.children, mismatch)?;
+        (self.domain.product_into(prefix, last, value)).map_err(|_| mismatch())?;
         self.draw_child(&bound, arity_log, bits, column_log)
     }
 
-    fn verify_rounds(
+    /// Reads round `round`'s `width` coefficients and folds `claim` at its challenge.
+    fn fold(
         &mut self,
-        instance: &SingleInstance<F128>,
-    ) -> Result<(Vec<F128>, F128), BitzError> {
-        let shape = instance.shape()?;
-        let SingleFormat::EqFactored { equality_point } = &instance.format else {
-            return Err(BitzError::PointShape);
-        };
-        let mut coordinates = equality_point.as_slice().iter().copied();
-        let mut bound = Vec::with_capacity(instance.rounds);
-        let mut value = instance.input_claim;
-        visit_single_rounds(shape, self, |_, wire, (), challenge| {
-            let tau = coordinates.next().ok_or(BitzError::PointShape)?;
-            value = eval_round_wire(WireFormat::EqFactored { tau }, &wire, value, challenge);
-            bound.push(challenge);
-            Ok(())
-        })?;
-        Ok((bound, value))
+        round: usize,
+        width: usize,
+        format: WireFormat<F128>,
+        claim: &D::Value,
+    ) -> Result<(F128, D::Value), BitzError> {
+        let bits = (self.round_grind_bits)(round)?;
+        let (bytes, nonce) = self
+            .reader
+            .round(width, difficulty(bits)?)
+            .map_err(BitzError::wire)?;
+        let (layer, joint) = self.layer;
+        ExponentSend::Round {
+            layer,
+            round,
+            joint,
+        }
+        .receive(self.domain, width);
+        self.scratch.wire.clear();
+        self.scratch.wire.extend(bytes.lanes().map(F128::from_raw));
+        self.transcript.append_private(&self.scratch.wire);
+        self.transcript
+            .check_public_grind(bits, nonce.map(u64::from))
+            .map_err(|_| SumcheckError::ProofOfWorkRejected { round })?;
+        let challenge = self.transcript.challenge().map_err(SumcheckError::from)?;
+        let sent = self
+            .domain
+            .coefficients(&self.scratch.wire)
+            .map_err(BitzError::domain)?;
+        let value = round::evaluate(&*self.domain, format, &sent, claim, challenge);
+        Ok((challenge, value.ok_or(BitzError::PointShape)?))
     }
 
-    fn absorb_children(&mut self, arity_log: usize) -> Result<F128, BitzError> {
+    fn absorb_children(&mut self, arity_log: usize) -> Result<(), BitzError> {
         let arity = 1 << arity_log;
         let (bytes, _) = self.reader.round(arity, None).map_err(BitzError::wire)?;
         let layer = self.layer.0;
         ExponentSend::Children { layer }.receive(self.domain, arity);
-        self.scratch.clear();
-        self.scratch.extend(bytes.lanes().map(F128::from_raw));
-        absorb(self.transcript, &Fields128::new(self.scratch, arity)?);
-        Ok(product(self.scratch))
+        let Scratch { wire, children } = &mut *self.scratch;
+        wire.clear();
+        wire.extend(bytes.lanes().map(F128::from_raw));
+        absorb(self.transcript, &Fields128::new(wire.as_slice(), arity)?);
+        let values = self
+            .domain
+            .coefficients(wire.as_slice())
+            .map_err(BitzError::domain)?;
+        children.clear();
+        children.extend_from_slice(&values);
+        Ok(())
     }
 
     fn draw_child(
@@ -557,7 +572,7 @@ where
         arity_log: usize,
         bits: u32,
         column_log: usize,
-    ) -> Result<ForestClaim, BitzError> {
+    ) -> Result<ForestClaim<D::Value>, BitzError> {
         let nonce = self
             .reader
             .nonce(difficulty(bits)?)
@@ -565,62 +580,12 @@ where
             .map(u64::from);
         self.transcript.check_public_grind(bits, nonce)?;
         let selector = self.transcript.challenge_vector(arity_log)?;
+        let children = &mut self.scratch.children;
+        let value = combine_children_in_place(&*self.domain, children, &selector);
         Ok(ForestClaim {
             point: child_point(bound, column_log, &selector),
-            value: combine_children_in_place(self.scratch, &selector),
+            value: value.ok_or(BitzError::PointShape)?,
         })
-    }
-}
-
-impl<T, R, D> VerifierRoundChannel<F128> for LayerVerifier<'_, '_, T, R, D>
-where
-    T: FieldTranscript<F128>,
-    R: Fn(usize) -> Result<u32, BitzError>,
-    D: StageDomain,
-{
-    type Error = BitzError;
-    type Slots = ();
-
-    fn verify_round<Output>(
-        &mut self,
-        round: usize,
-        spec: RoundSpec,
-        visit: impl FnOnce(Cow<'_, [F128]>, (), F128) -> Result<Output, BitzError>,
-    ) -> Result<Output, BitzError> {
-        let bits = (self.round_grind_bits)(round)?;
-        let (bytes, nonce) = self
-            .reader
-            .round(spec.width, difficulty(bits)?)
-            .map_err(BitzError::wire)?;
-        let (layer, joint) = self.layer;
-        ExponentSend::Round {
-            layer,
-            round,
-            joint,
-        }
-        .receive(self.domain, spec.width);
-        self.scratch.clear();
-        self.scratch.extend(bytes.lanes().map(F128::from_raw));
-        let wire = self.scratch.as_slice();
-        let nonce = nonce.map(u64::from);
-        self.transcript.append_private(wire);
-        self.transcript
-            .check_public_grind(bits, nonce)
-            .map_err(|_| SumcheckError::ProofOfWorkRejected { round })?;
-        let challenge = self.transcript.challenge().map_err(SumcheckError::from)?;
-        visit(Cow::Borrowed(wire), (), challenge)
-    }
-}
-
-impl<T, R, D> BindScalarClaim<F128> for LayerVerifier<'_, '_, T, R, D>
-where
-    T: FieldTranscript<F128>,
-    R: Fn(usize) -> Result<u32, BitzError>,
-    D: StageDomain,
-{
-    fn bind_input_claim(&mut self, claim: &F128) -> Result<(), BitzError> {
-        crate::transcript::bind_derived_clear_hook(self.transcript, claim);
-        Ok(())
     }
 }
 
@@ -687,7 +652,7 @@ mod tests {
                     root.clone(),
                     reads,
                     &mut verifier,
-                    &mut Vec::new(),
+                    &mut Default::default(),
                 )?
             };
             reader.finish()?;

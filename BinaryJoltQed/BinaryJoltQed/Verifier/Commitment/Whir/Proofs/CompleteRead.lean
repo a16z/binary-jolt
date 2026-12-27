@@ -162,7 +162,7 @@ private theorem syncHints (hs : st.WellFormed) (shape : t.proof.StreamShaped st.
     exact Sync.failed log (bad _ (.inl rfl)) (.stop _ _)
 
 /-- The level message, nonce and Merkle hints take the same path as the typed completion.
-`crates/binary-jolt-verifier/src/whir/verify/body/ordered.rs::Messages::complete` -/
+`crates/binary-jolt-verifier/src/whir/verify/body/close.rs::Private::complete` -/
 theorem syncComplete (hs : st.WellFormed) (shape : t.proof.StreamShaped st.schedule d)
     (hi : i < st.schedule.levels.size) (lane : w.lane = d.levels[i]!.rounds)
     (size : w.q.size = st.schedule.offset (i+1))

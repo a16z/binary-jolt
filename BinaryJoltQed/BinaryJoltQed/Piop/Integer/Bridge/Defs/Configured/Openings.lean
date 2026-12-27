@@ -43,7 +43,7 @@ structure CycleValues (advicePresent load store : Bool) where
 variable {advicePresent load store : Bool}
 
 /-- An absent advice selector contributes zero to the coverage check.
-`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs::check_advice_coverage` -/
+`crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs::check_port_advice_coverage` -/
 def CycleValues.adviceValue (values : CycleValues advicePresent load store) : F128 :=
   if present : advicePresent = true then values.advice present else 0
 

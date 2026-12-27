@@ -67,7 +67,7 @@ abbrev mirrorCount (certificate : PointerCertificateView view) :=
   certificate.digitCount + certificate.mirrored.length
 
 /-- The wire contains the direct digits, the mirrored digits and one padding read.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:58` (`PointerRelation::read_count`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:59` (`PointerRelation::read_count`) -/
 abbrev readCount (certificate : PointerCertificateView view) := certificate.mirrorCount + 1
 
 /-- The direct read of a digit: `PointerLayout.digit` of the M pointer. -/

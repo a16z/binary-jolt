@@ -238,8 +238,9 @@ fn hiding_proof_matches_clear(
     changed[0] += F128::from_raw(1);
     assert!(false_rows(&rows, &changed) > 0);
 
-    let grinds = Grinds::of(&rows).unwrap();
-    let end = at + ResidualProof::len(&rows, &grinds);
+    let shape = plan.shape();
+    let grinds = Grinds::of(shape).unwrap();
+    let end = at + ResidualProof::len(shape, &grinds);
     let verify = |bytes: &[u8], mut transcript: RecordedTranscript| {
         let residual = ResidualProof::read(&bytes[at..end], at, &rows, &grinds)?;
         let opening = residual::verify(&rows, &residual, &grinds, &mut transcript)?;
@@ -285,7 +286,7 @@ fn hiding_proof_matches_clear(
 
     let sites = [Site::Rho, Site::Tau, Site::Epsilon].into_iter();
     let before = sites
-        .filter(|&site| grinds.at(site, &rows).is_some())
+        .filter(|&site| grinds.at(site, shape).is_some())
         .count();
     let mut tampered = hidden.clone();
     tampered[at + 16 * rows.definitions().len() + 8 * before + 16 * (1 + DEGREE)] ^= 1;
@@ -294,7 +295,7 @@ fn hiding_proof_matches_clear(
         rejected,
         Err(ResidualError::Grind(Site::Round(0)))
     ));
-    let bits = [Site::Rho, Site::Tau].map(|site| grinds.at(site, &rows));
+    let bits = [Site::Rho, Site::Tau].map(|site| grinds.at(site, shape));
     (layout.auxiliary.start, bits)
 }
 
@@ -305,9 +306,9 @@ fn hiding_proof_matches_clear(
 // once a pad changes. Its own residual leaves the prover and the verifier at
 // one sponge state with the same claims, which hold at the pads and cells,
 // its bytes differ from the clear proof in the padded fields and the
-// residual segment, and a changed round nonce is rejected. The first proof's
-// 3 affine rows and 22 products give `ρ` 1 bit and `τ` 3, which a swap of
-// the two counts would change.
+// residual segment, whose length the plan's shape alone gives, and a changed
+// round nonce is rejected. The first proof's 3 affine rows and 22 products
+// give `ρ` 1 bit and `τ` 3, which a swap of the two counts would change.
 #[test]
 fn hiding_stage_proofs_carry_their_residual() {
     let words = vec![asm::addi(5, 0, 1), asm::jolt_success()];

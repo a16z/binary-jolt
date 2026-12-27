@@ -11,7 +11,7 @@ use crate::public::bytecode::{endpoint_target, HaltTables};
 use crate::statement::CheckedInputs;
 use crate::transcript::absorb_send;
 use binary_jolt_arith::{BitsRow, Grid};
-use binary_jolt_transcript::event::{Encoding, EventId, Message};
+use binary_jolt_transcript::event::{Encoding, Message, Numbered};
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
 use jolt_field::{One, Zero, F128};
 use jolt_sumcheck::DegreeSchedule;
@@ -50,19 +50,6 @@ pub fn draw(transcript: &mut impl FieldTranscript<F128>) -> Read<[F128; 3]> {
     Ok([draw()?, draw()?, draw()?])
 }
 
-/// A send of the lookup: round `occurrence` of width [`DEGREE`], or a
-/// committed program's exit `H(r)` of width one.
-pub fn event(message: Message, occurrence: usize, width: usize) -> EventId<'static> {
-    EventId {
-        stage: STAGE,
-        message,
-        member: 0,
-        occurrence,
-        encoding: Encoding::Vector,
-        width,
-    }
-}
-
 /// Runs the lookup on `endpoint`, which only a zero-knowledge row has.
 pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
@@ -77,15 +64,14 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     let coefficients = draw(&mut channel.transcript)?;
     let target = endpoint_target(domain, &f, coefficients);
     let schedule = DegreeSchedule::binary_uniform(h.len(), DEGREE);
-    let (r, claim) =
-        channel.reduce_framed_in(STAGE, Encoding::Vector, &schedule, target, domain)?;
+    let (r, claim) = channel.reduce_framed_in(STAGE, true, &schedule, target, domain)?;
     let (public, halt) = tables.at(&r).map_err(failure)?;
     let halt = if let Some(halt) = halt {
         Factor::Public(halt)
     } else {
         let [sent] = channel.stream.values()?;
         absorb_send(&mut channel.transcript, &[sent]);
-        domain.receive(&event(Message::Output, 0, 1));
+        domain.receive(&Numbered::new(STAGE).next(Message::Output, Encoding::Vector, 1));
         Factor::Private(domain.private(sent)?)
     };
     check(domain, (&h, &r), coefficients, (public, halt), &claim)
@@ -123,58 +109,7 @@ fn check<D: StageDomain>(
 mod tests {
     use super::*;
     use crate::points::eq_index;
-    use jolt_transcript::{ClaimDomain, ClearDomain};
-
-    type Mismatch = <ClearDomain as ClaimDomain<F128>>::Error;
-
-    /// Clear arithmetic that counts intermediate products and final pairs.
-    #[derive(Default)]
-    struct Counted(usize, usize);
-
-    impl ClaimDomain<F128> for Counted {
-        type Value = F128;
-        type Error = Mismatch;
-        fn constant(&self, value: F128) -> F128 {
-            value
-        }
-        fn add(&self, x: &F128, y: &F128) -> F128 {
-            *x + *y
-        }
-        fn scale(&self, x: &F128, weight: F128) -> F128 {
-            *x * weight
-        }
-        fn define_auxiliary(&mut self, value: F128) -> Result<F128, Mismatch> {
-            Ok(value)
-        }
-        fn product(&mut self, x: F128, y: F128) -> Result<F128, Mismatch> {
-            self.0 += 1;
-            Ok(x * y)
-        }
-        fn products_into(
-            &mut self,
-            first: (F128, F128),
-            rest: Vec<(F128, F128)>,
-            target: F128,
-        ) -> Result<(), Mismatch> {
-            self.1 += 1 + rest.len();
-            ClearDomain.products_into(first, rest, target)
-        }
-        fn check_zero(&mut self, value: F128) -> Result<(), Mismatch> {
-            ClearDomain.check_zero(value)
-        }
-    }
-
-    impl StageDomain for Counted {
-        fn private(&mut self, wire: F128) -> Read<F128> {
-            Ok(wire)
-        }
-        fn error(
-            _: Mismatch,
-            mismatch: impl FnOnce() -> BinaryJoltVerifierError,
-        ) -> BinaryJoltVerifierError {
-            mismatch()
-        }
-    }
+    use crate::stages::counted::Counted;
 
     // keep: (c) the final check folds `n − 2` intermediate products and one pair with a
     // public bracket (none and an affine check at `n = 1`) and `n − 1` and one pair with a

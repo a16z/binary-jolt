@@ -25,6 +25,8 @@ use crate::prime_word::PrimeConstants;
 #[cfg(feature = "cuda")]
 use super::{device_error, BitzError};
 use crate::device::BITZ_FRONT;
+#[cfg(feature = "cuda")]
+use jolt_transcript::ClearDomain;
 
 #[cfg(feature = "cuda")]
 // The field view tracks use of the row lease by the partials and tree kernels.
@@ -257,6 +259,7 @@ impl PartialLayout {
                     input.levels.terminal().ok_or(BitzError::Shape)?,
                     tensors.last().ok_or(BitzError::Shape)?,
                     &partials,
+                    &mut ClearDomain,
                 )?;
                 return Ok(partials);
             }

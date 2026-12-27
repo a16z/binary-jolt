@@ -49,9 +49,9 @@ use thiserror::Error;
 /// of [`IntegerLayout::log_bits`] variables, coordinate 0 lowest. Recursive BitZ
 /// proves it; `[1 - point_i, point_i]` are its tensor factors.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LogicalBitQuery<'q> {
+pub struct LogicalBitQuery<'q, V = Residue<'q>> {
     pub point: Vec<Residue<'q>>,
-    pub value: Residue<'q>,
+    pub value: V,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]

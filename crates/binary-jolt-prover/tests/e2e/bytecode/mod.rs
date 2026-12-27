@@ -137,7 +137,7 @@ fn relation(
         bytecode.log_K(),
         points,
         entry,
-        halt,
+        Some(halt),
         bytecode.configuration(),
         bytecode.extent(),
     )

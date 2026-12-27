@@ -56,6 +56,7 @@ use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
 use binary_jolt_verifier::{commitment::BitsCommitmentScheme, statement::CheckedInputs};
 use jolt_field::F128;
+use jolt_transcript::ClearDomain;
 use std::any::Any;
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -516,7 +517,7 @@ impl BoundArithmetic {
             None => Cow::Borrowed(splits.as_slice()),
         };
         let bound = compiled
-            .bind_sent((&splits, &sent), transcript)
+            .bind_sent(&mut ClearDomain, (&splits, &sent), transcript)
             .map_err(error)?;
         Ok((
             Self {

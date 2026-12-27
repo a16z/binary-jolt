@@ -51,6 +51,7 @@ use self::joint::{
 };
 use super::{device_error, BitzError};
 use crate::device::BITZ_FRONT;
+use jolt_transcript::ClearDomain;
 
 /// Single-owner BitZ row-base derivation shared by resident tree execution and
 /// host qualification tests.
@@ -509,7 +510,7 @@ impl TreeLayout {
             transcript,
             out,
         )?;
-        let mut claim = batch.root_claim(&slots, &roots, target)?;
+        let mut claim = batch.root_claim(&ClearDomain, &slots, &roots, target)?;
         let mut point = columns;
         point.extend(slots);
         let native_columns = self
@@ -566,7 +567,7 @@ impl TreeLayout {
             claim = combine_children(&combined, &selector);
             point = child_point(&bound, batch.column_log(), &selector);
         }
-        batch.check_leaf_claim(&point, &native, claim)?;
+        batch.check_leaf_claim(&mut ClearDomain, &point, &native, claim)?;
         writer.values(&native);
         out.fields("bitz.leaves", &native);
         batch.bind_leaves(transcript, &native)?;

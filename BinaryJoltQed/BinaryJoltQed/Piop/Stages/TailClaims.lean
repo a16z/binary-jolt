@@ -52,7 +52,7 @@ point is a slice of `x_s` (`digitPoint_eq_of_pos`), or a bytecode or RAM chunk w
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::from_upstream`
-  (lines 121-139) reads the claims of `memory.read` and `memory.value`.
+  (lines 124-146) reads the claims of `memory.read` and `memory.value`.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
   (lines 171-279) reads the claims of the memory stages.
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/chunk_mirror.rs::ChunkMirror::new_shared`
@@ -219,7 +219,7 @@ theorem digitPoint_eq_of_pos (r r' : CycleRecord admitted)
     simpa only [List.length_map] using
       congrArg List.length (Verifier.Stages.Reduce.map_length_chunkPointsAt u ws o)
   funext h
-  simp only [digitPoint, Verifier.Stages.Reduce.Cycles.digitPointsOf,
+  simp only [digitPoint, CycleRecord.digitPoints,
     Verifier.Stages.Reduce.digitPoints, hx]
   congr 1
   exact getD_append_append_of_le ((len _ _ _).trans (len _ _ _).symm)

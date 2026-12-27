@@ -128,7 +128,7 @@ fn verify_stages<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: St
         RouterSession<'a, 'wire, T, S::VerifierState, D::Value>,
         CycleSession<D::Value>,
         Memory<D::Value>,
-        Option<Vec<TensorClaim>>,
+        Option<Vec<TensorClaim<D::Value>>>,
     ),
     BinaryJoltVerifierError,
 > {

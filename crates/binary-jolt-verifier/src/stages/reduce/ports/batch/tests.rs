@@ -9,9 +9,8 @@ use super::geometry::{
 use super::parameter_groups;
 use super::*;
 use crate::bitz::bridge::ports::PortView;
-use crate::domain::{StageDomain, Sum};
-use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{PhaseTable, VectorProver};
+use crate::stages::counted::Counted;
 use crate::stages::hosted::HostSchedule;
 use crate::stages::link::pointer::PointerLayout;
 use crate::stages::memory::read::ports::{RamPortFields, RamPortPlan};
@@ -28,7 +27,7 @@ use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Addon, Configuration, FamilyKind, Layout};
 use jolt_field::{Zero, F128};
-use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain, ScriptedTranscript, TranscriptEvent};
+use jolt_transcript::{ClearDomain, ScriptedTranscript, TranscriptEvent};
 use std::sync::Arc;
 
 mod claims;
@@ -894,63 +893,6 @@ fn planned_members(family: &PortFamily, reads: &ReadPlan, protected: bool) -> Ve
     members
 }
 
-/// Counts the products a terminal defines over field elements.
-#[derive(Default)]
-struct Products(usize);
-
-impl ClaimDomain<F128> for Products {
-    type Value = F128;
-    type Error = ClaimMismatch;
-    fn constant(&self, value: F128) -> F128 {
-        value
-    }
-    fn add(&self, x: &F128, y: &F128) -> F128 {
-        *x + *y
-    }
-    fn scale(&self, x: &F128, weight: F128) -> F128 {
-        *x * weight
-    }
-    fn define_auxiliary(&mut self, value: F128) -> Result<F128, ClaimMismatch> {
-        Ok(value)
-    }
-    fn product(&mut self, x: F128, y: F128) -> Result<F128, ClaimMismatch> {
-        self.0 += 1;
-        Ok(x * y)
-    }
-    fn products_into(
-        &mut self,
-        first: (F128, F128),
-        rest: Vec<(F128, F128)>,
-        target: F128,
-    ) -> Result<(), ClaimMismatch> {
-        ClearDomain.products_into(first, rest, target)
-    }
-    fn check_zero(&mut self, value: F128) -> Result<(), ClaimMismatch> {
-        ClearDomain.check_zero(value)
-    }
-}
-
-impl StageDomain for Products {
-    fn private(&mut self, wire: F128) -> Result<F128, BinaryJoltVerifierError> {
-        Ok(wire)
-    }
-    fn error(
-        _: ClaimMismatch,
-        mismatch: impl FnOnce() -> BinaryJoltVerifierError,
-    ) -> BinaryJoltVerifierError {
-        mismatch()
-    }
-    fn accumulate(
-        &mut self,
-        sum: &mut Sum<F128>,
-        x: F128,
-        y: F128,
-    ) -> Result<(), BinaryJoltVerifierError> {
-        sum.affine += x * y;
-        Ok(())
-    }
-}
-
 // keep: (c) over every fixture family, each member's terminal over a domain
 // equals its expanded products, and the products the terminals define equal
 // the count the planner reads from the plans; a carry chain takes one start
@@ -966,7 +908,7 @@ fn port_terminals_match_their_products_and_the_planned_count() {
             let opened = members.iter().flat_map(|m| m.openings.iter().flatten());
             let sent: Vec<F128> = random.by_ref().take(opened.map(|i| i.get()).max().unwrap()).collect();
             let mut recipes: Vec<(Coefficient, F128)> = Vec::new();
-            let (mut shared, mut domain) = (Shared::default(), Products::default());
+            let (mut shared, mut domain) = (Shared::default(), Counted::default());
             for member in &members {
                 let public: Vec<F128> = random.by_ref().take(member.columns.len()).collect();
                 let mut openings = member.openings.iter();
@@ -995,7 +937,8 @@ fn port_terminals_match_their_products_and_the_planned_count() {
                     .fold(F128::zero(), |sum, product| sum + product);
                 let coefficients: Vec<_> = member.compact_coefficients().map(coefficient).collect();
                 let actual = member.evaluate_in((&public, &sent), &coefficients, &mut shared, &mut domain);
-                assert_eq!(actual.unwrap().affine, expected, "{:?}", member.relation);
+                let expansion = actual.unwrap().check(&mut domain, &expected);
+                assert!(expansion.is_ok(), "{:?}", member.relation);
             }
             assert_eq!(domain.0, MemberPlan::auxiliary_products(&members).unwrap());
             totals.push(domain.0);

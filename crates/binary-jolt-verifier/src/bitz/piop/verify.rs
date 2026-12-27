@@ -50,9 +50,6 @@ pub enum PiopSend {
     Value,
 }
 
-/// The bit query's value where it leaves the prime domain for the exponent circuit.
-pub(crate) const QUERY: &str = "BitZ query";
-
 /// The zerocheck's challenges after `q`: `tau` over the record variables and
 /// the guard coefficients `eta_1..eta_(E-1)`, with `eta_0 = 1` prepended.
 pub struct OuterChallenges<'q> {
@@ -144,7 +141,7 @@ pub(crate) fn verify_stream<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<
     stream: &mut Stream<'_>,
     transcript: &mut T,
     domain: &mut P,
-) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+) -> Result<LogicalBitQuery<'q, P::Value>, BinaryJoltVerifierError> {
     run(fq, layout, Input::Body(stream), transcript, domain)
 }
 
@@ -196,14 +193,14 @@ impl Input<'_, '_> {
         Ok(())
     }
 
-    /// The sent residues and their values in `domain`.
+    /// The sent residues' values in `domain`.
     fn terminal<'q, T: Transcript, P: PrimeDomain<'q>>(
         &mut self,
         (fq, domain): (&ProofPrime<'q>, &mut P),
         transcript: &mut T,
         (send, count): (PiopSend, usize),
         select: impl FnOnce(&PiopProof) -> &[u128],
-    ) -> Result<(Vec<Residue<'q>>, Vec<P::Value>), BinaryJoltVerifierError> {
+    ) -> Result<Vec<P::Value>, BinaryJoltVerifierError> {
         let (words, values);
         let canonical = match self {
             Self::Component(proof) => {
@@ -229,8 +226,7 @@ impl Input<'_, '_> {
         let payload = Integers128::new(canonical, count).map_err(|_| PiopError::ClaimCount)?;
         absorb(transcript, &payload);
         domain.receive(send);
-        let private = values.iter().map(|&value| domain.private(value)).collect();
-        Ok((values, private))
+        Ok(values.iter().map(|&value| domain.private(value)).collect())
     }
 }
 
@@ -240,7 +236,7 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
     mut input: Input<'_, '_>,
     transcript: &mut T,
     domain: &mut P,
-) -> Result<LogicalBitQuery<'q>, BinaryJoltVerifierError> {
+) -> Result<LogicalBitQuery<'q, P::Value>, BinaryJoltVerifierError> {
     require_lease(fq)?;
     let log_slots = layout.log_slots();
     let outer_rounds = layout.zerocheck_rounds();
@@ -271,7 +267,7 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
         )?,
         None => (Vec::new(), zero),
     };
-    let (_, claims) = input.terminal(
+    let claims = input.terminal(
         (fq, &mut *domain),
         transcript,
         (PiopSend::Claims, claim_count),
@@ -298,11 +294,10 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
         layout.log_bits(),
         None,
     )?;
-    let (sent, values) =
-        input.terminal((fq, &mut *domain), transcript, (PiopSend::Value, 1), |p| {
-            std::slice::from_ref(&p.value)
-        })?;
-    let (Some(&sent), Some(value)) = (sent.first(), values.into_iter().next()) else {
+    let values = input.terminal((fq, &mut *domain), transcript, (PiopSend::Value, 1), |p| {
+        std::slice::from_ref(&p.value)
+    })?;
+    let Some(value) = values.into_iter().next() else {
         return Err(PiopError::ClaimCount.into());
     };
     let weight = coefficient_at(fq, layout, &weights, &rho, &lambdas, &point);
@@ -310,6 +305,5 @@ fn run<'q, T: FieldTranscript<Residue<'q>>, P: PrimeDomain<'q>>(
     domain
         .check_zero(difference)
         .map_err(|error| P::error(error, || PiopError::InnerCheck.into()))?;
-    let value = domain.reveal(QUERY, value, sent)?;
     Ok(LogicalBitQuery { point, value })
 }

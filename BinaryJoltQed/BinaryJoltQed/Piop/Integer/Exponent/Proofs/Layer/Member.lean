@@ -66,19 +66,19 @@ theorem nodeTable_eq_prod (hl : l < a.layerCount) (t : ℕ → ℕ → F)
 
 /-- **The summand of a layer in a shared tick**, for the tables `t` and the parent point `x`:
 `eq(x, X) · ∏_h Ṽ_h(X)`, with `Ṽ_h` the multilinear extension of child `h`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:426` (`Tick::verify`, `bitz_term`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:408` (`Tick::verify`, `bitz_term`) -/
 def memberSummand (t : ℕ → ℕ → F) (x : Fin (a.parentVars l) → F) :
     MvPolynomial (Fin (a.parentVars l)) F :=
   eqPolynomial x * ∏ h : Fin 4, Bridge.tableExtension (childTable a p t l h)
 
 /-- **The honest report**: the four children at the round point `r`, for the tables `t`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:426` (`Tick::verify`, `children`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:389` (`Tick::verify`, `children`) -/
 def memberReport (t : ℕ → ℕ → F) (r : Fin (a.parentVars l) → F) : Fin 4 → F :=
   fun h => multilinearAt r (childTable a p t l h)
 
 /-- **The verifier's term** from the parent point `x`, the round point `r` and the reported
 children `values`: `eq(x, r) · ∏_h values h`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:426` (`Tick::verify`, `bitz_term`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:408` (`Tick::verify`, `bitz_term`) -/
 def memberTerm {n : ℕ} (x r : Fin n → F) (values : Fin 4 → F) : F :=
   eqWeight x r * ∏ h, values h
 
@@ -127,7 +127,7 @@ variable (s : SplitSources) (a : ExponentSchedule s.system.logBits)
 
 /-- **The opening of a layer in a shared tick**: it keeps the parent claim and sends and draws
 nothing.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:362` (`Tick::verify`, `bind_input_claim`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:359` (`Tick::verify`, `value`) -/
 def memberOpening : Step (exponentOracles s a) (LayerState a l) (LayerState a l)
     OracleProtocolSpec.done :=
   fun x => Choreo.done x (OracleMap.id _)
@@ -135,7 +135,7 @@ def memberOpening : Step (exponentOracles s a) (LayerState a l) (LayerState a l)
 /-- **The closing of a layer in a shared tick.** From the parent claim, the round point and the
 four reported children, it draws the selector `λ`. The next claim is at the child point, with
 value the children interpolated at `λ`.
-`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:441` (`Tick::verify`, `draw_child`) -/
+`crates/binary-jolt-verifier/src/bitz/exponent/gkr.rs:424` (`Tick::verify`, `draw_child`) -/
 def memberClosing :
     Choreo.OracleScript (LayerState a l × (Fin (a.parentVars l) → F) × (Fin 4 → F))
       (exponentOracles s a) (LayerState a (l + 1)) (exponentOracles s a) selectorProtocolSpec :=
