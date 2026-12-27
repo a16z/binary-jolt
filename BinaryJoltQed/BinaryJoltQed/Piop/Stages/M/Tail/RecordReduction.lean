@@ -55,6 +55,17 @@ The member is a `HostedGroup` of one member (`mRecordReductionGroup`) for the ho
   record variable.
 * `eval_mRecordReductionSummand`: at `ρ` the summand is the verifier's terminal at the true reads.
 * `mRecordReductionMemberFacts`: the member satisfies `MemberFacts`.
+
+## Implementation notes
+
+The summand is `recordSummand` of the integer bridge, not the degree-capped polynomial of
+`recordMember`, so the member's polynomial is the paper's and its degree bound is a theorem.
+The degree and evaluation lemmas of `Integer/Bridge/Proofs/Record.lean` are proved again here
+(privately) because that file imports the bridge statements, which reach the memory stage
+definitions that this layer does not import. For the same reason the output claims are the read
+values at `ρ` and not the `TensorClaim`s of `pointerClaims`; the two say the same thing, since
+`pointerClaims` writes `multilinearAt ρ` of a read table as a linear functional on the committed
+cells.
 -/
 
 noncomputable section
