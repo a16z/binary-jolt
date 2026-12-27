@@ -52,7 +52,7 @@ on the configured rows `native.pub` in place of the admitted RV64I rows:
 The file also proves the two seams between the stages before the tail: the values that
 `spartan.outer` claims are those that `router.slots` reads, and the folds that `router.slots`
 sends are those that `router.cycles` reads. The seam into the tail is
-`M.UnreservedCyclesFeedTail` (`ChainCert.lean`).
+`M.unreservedCyclesFeedTail_iff` (`Seam.lean`).
 
 ## Main definitions
 

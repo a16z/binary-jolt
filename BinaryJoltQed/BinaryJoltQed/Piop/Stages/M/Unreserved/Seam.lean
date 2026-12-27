@@ -1,14 +1,16 @@
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Terms
 
 /-!
-# Pieces of the seam from `router.cycles` to the tail when RV64IM reserves no M record
+# The seam from `router.cycles` to the tail when RV64IM reserves no M record
 
-The seam `M.UnreservedCyclesFeedTail` (`ChainCert.lean`) says that the output claims of
-`router.cycles` with no M record are the claims before the tail (`M.UnreservedTailHolds`). This
-file proves the piece of it that has no counterpart on plain RV64I: the `Advice` term of the
-configured `memory.bytecode`, whose claim is zero, holds exactly when the `ADVICE` side output
-claim of `router.cycles` holds, that is, when the extension of the `ADVICE` lane vanishes at the
-cycle point `r₃`. With no M record `router.cycles` sends no `Advice(r₃)` cell
+The output claims of `router.cycles` with no M record, with `EntryPc` and the outputs read at the
+slot point and the claimed halt, are exactly the claims before the tail (`M.UnreservedTailHolds`)
+at the tail input built from the cells of `router.cycles`. Most of the seam is the plain RV64I
+one on the configured rows: the sent cells are the openings of the same name. The piece with no
+counterpart on plain RV64I is the `Advice` term of the configured `memory.bytecode`, whose claim
+is zero: it holds exactly when the `ADVICE` side output claim of `router.cycles` holds, that is,
+when the extension of the `ADVICE` lane vanishes at the cycle point `r₃`. With no M record
+`router.cycles` sends no `Advice(r₃)` cell
 (`crates/binary-jolt-verifier/src/proof/router_cycle.rs:107-110`), so the side family
 `M.unreservedAdviceSide` charges the claim to `router.cycles`, where `r₃` is drawn.
 
@@ -18,6 +20,10 @@ cycle point `r₃`. With no M record `router.cycles` sends no `Advice(r₃)` cel
   `r₃`.
 * `M.unreservedAdviceTerm_iff`: the `Advice` term of the tail holds iff the side output claim
   holds.
+* `M.sent_eq_honest_iff`: the sent cells are the cell tables at `r₃` iff their value record is
+  the openings on the configured rows.
+* `M.unreservedCyclesFeedTail_iff`: the seam, when the trace view and the bit table read the same
+  committed data.
 -/
 
 noncomputable section
