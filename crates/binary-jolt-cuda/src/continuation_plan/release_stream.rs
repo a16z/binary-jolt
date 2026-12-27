@@ -661,7 +661,7 @@ impl ReleaseStream<'_> {
         role: Role,
         cut: &AdvisedCut,
     ) -> Result<(), Box<dyn Error>> {
-        self.checked_oracle_budget(role, cut)?;
+        let _ = self.checked_oracle_budget(role, cut)?;
         self.oracles.preallocate_snapshot_slots()?;
         Ok(())
     }

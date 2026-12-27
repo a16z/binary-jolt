@@ -84,8 +84,7 @@ impl WhirExtents {
             .static_shape(commit)
             .map_err(|_| Refusal::Overflow)?
             .map(|shape| {
-                let static_extents =
-                    Self::record_with_cache(&shape, openings, cache.as_deref_mut())?;
+                let static_extents = Self::record_with_cache(&shape, openings, cache)?;
                 Ok::<_, Refusal>(StaticExtents {
                     rows: 32_u64
                         .checked_shl(

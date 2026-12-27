@@ -70,7 +70,7 @@ impl StreamArtifacts {
         }
     }
 
-    pub(crate) fn opening(
+    pub(super) fn opening(
         &mut self,
         commit: &CheckedCommitShape,
     ) -> Result<Arc<OpeningPlan>, Refusal> {

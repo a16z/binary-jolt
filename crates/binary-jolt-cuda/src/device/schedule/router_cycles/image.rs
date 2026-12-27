@@ -198,6 +198,7 @@ impl Debug for ResidentProgram {
 
 impl ResidentProgram {
     /// `lift` and `plan` name the digit columns the images will read.
+    #[cfg(test)]
     pub(crate) fn new(
         lift: &LiftPlan,
         plan: &RouterRoundPlan,
@@ -210,6 +211,7 @@ impl ResidentProgram {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn declare(
         shape: &mut Shape,
         lift: &LiftPlan,
