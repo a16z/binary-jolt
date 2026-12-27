@@ -35,8 +35,9 @@ that it vanishes at the stage's point. This file fixes those tables and the stag
 
 * `ZicclsmFrontParams`: the data side tables, with the side families of `router.slots`
   (`ZicclsmFrontParams.dataSide`) and of `router.cycles` (`ZicclsmFrontParams.cycleSides`).
-* `SlotsOrdinaryOutput.cyclesInput`, `SlotsPrefixOutput.zicclsmCycleInput`: the input of
-  `router.cycles` from the output of `router.slots`, without and with a family.
+* `ZicclsmSlotsOutput.cyclesInput`, `ZicclsmSlotsOutput.cycleInput`: the input of
+  `router.cycles` from the output of `router.slots`, without and with a family;
+  `ZicclsmSlotsOutput.toPrefix`: that output as the prefix output that the hosted batch reads.
 * `ZicclsmGatherTablesRead`: the gather tables of `router.cycles` are the value bind's.
 * `zicclsmCyclesDeclared`: `router.cycles` with a declared family at the admitted tables.
 
@@ -106,35 +107,26 @@ def SlotsPrefixOutput.cyclesInput {E : Type} (y : SlotsPrefixOutput logT Γ E) :
     CycleRoutersInput logT :=
   ⟨y.input.r₁, y.x, y.folds.get⟩
 
-/-- **The input of `router.cycles` with a family**: the slots output, and the pending cycle claim
-`residual + c_mem` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:638-639`). -/
-def SlotsPrefixOutput.zicclsmCycleInput (y : SlotsPrefixOutput logT Γ F128) :
+/-- **The native input of the cycle routers from `router.slots`** in either form: `r₁`, `x` and
+the five folds. -/
+def ZicclsmSlotsOutput.cyclesInput {straddle : Bool} (y : ZicclsmSlotsOutput logT Γ straddle) :
+    CycleRoutersInput logT :=
+  ⟨y.input.r₁, y.x, y.folds.get⟩
+
+/-- **The output of `router.slots` with a family as a prefix output**, which the hosted batch of
+`router.cycles` reads: the exit field `c_mem` is the memory claim and the residual is
+`trace + c_mem`, so that the trace share `residual + c_mem` is the trace claim in characteristic
+two. -/
+def ZicclsmSlotsOutput.toPrefix (y : ZicclsmSlotsOutput logT Γ true) :
+    SlotsPrefixOutput logT Γ F128 :=
+  ⟨y.input, y.x, y.folds, y.pending.alpha, y.pending.memory, y.pending.trace + y.pending.memory⟩
+
+/-- **The input of `router.cycles` with a family**: the slots output, and the pending cycle claim,
+the trace share `residual + c_mem` (`crates/binary-jolt-verifier/src/verifier/lanes.rs:638-639`).
+-/
+def ZicclsmSlotsOutput.cycleInput (y : ZicclsmSlotsOutput logT Γ true) :
     ZicclsmCycleInput (SlotsPrefixOutput logT Γ F128) :=
-  ⟨y, y.residual + y.extra⟩
-
-/-! ## The output claims of `router.slots` in either form -/
-
-variable {ι : Type}
-
-/-- **The output claims of `router.slots`** in the form `straddle`: the folds at `x`, with a
-family the pending claims, and each side polynomial vanishing at `x`. -/
-def zicclsmSlotsClaims (N : SlotsNative O logT) (G : ZicclsmSlotGathers O Γ)
-    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128) :
-    (straddle : Bool) → ZicclsmSlotsOutput logT Γ straddle → O.Data → Prop
-  | true, y, d => (y.folds = RouterSlotsFolds.ofFn (N.fold d y.input.r₁ y.x) ∧
-      G.PendingHolds y.input.gathers y.zicclsmPending d) ∧
-      ∀ i, MvPolynomial.eval y.x (side y.input d i) = 0
-  | false, y, d => y.folds = RouterSlotsFolds.ofFn (N.fold d y.input.r₁ y.x) ∧
-      ∀ i, MvPolynomial.eval y.x (side y.input d i) = 0
-
-/-- The output claims of `router.slots` in either form are `zicclsmSlotsClaims`. -/
-theorem zicclsmSlotsForm_post (straddle : Bool) (N : SlotsNative O logT)
-    (G : ZicclsmSlotGathers O Γ)
-    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
-    (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
-    ∀ y d, (zicclsmSlotsForm straddle N G side degree_le).Post y d ↔
-      zicclsmSlotsClaims N G side straddle y d := by
-  cases straddle <;> exact fun _ _ => Iff.rfl
+  ⟨y.toPrefix, y.pending.trace⟩
 
 /-! ## The parameters of the chain -/
 

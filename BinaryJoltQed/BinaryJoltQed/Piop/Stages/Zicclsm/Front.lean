@@ -335,14 +335,14 @@ theorem zicclsmFront_slots_pre (v : ZicclsmFrontOut adm) (d : O.Data) :
   rw [Zicclsm.straddleValueBindStage_post]
   unfold routerSlotsZicclsmStage
   cases h : adm.occupancy.any
-  · dsimp only [zicclsmSlotsForm, routerSlotsOrdinaryStage, Stage.seq, slotsPrefixDraw,
-      drawStage]
+  · dsimp only [routerSlotsZicclsmForm, Stage.mapOut, routerSlotsOrdinaryStage, Stage.seq,
+      slotsPrefixDraw, drawStage]
     rw [carrySide_zero_iff, Zicclsm.valueBindOutputAcc_holds_iff]
     obtain ⟨hl, hs⟩ := adm.records_eq_none_of_any_eq_false h
     exact ⟨fun h => ⟨h.1.2.1, h.1.2.2, h.2⟩, fun h =>
       ⟨⟨Zicclsm.valueBindOutputAcc_start_claimed _ _ _ hl hs v d, h.1, h.2.1⟩, h.2.2⟩⟩
-  · dsimp only [zicclsmSlotsForm, prefixRouterSlotsSideStage, Stage.seq, slotsPrefixDraw,
-      drawStage]
+  · dsimp only [routerSlotsZicclsmForm, Stage.mapOut, prefixRouterSlotsSideStage, Stage.seq,
+      slotsPrefixDraw, drawStage]
     rw [carrySide_zero_iff, ZicclsmSlotGathers.toSlotsGathers_holds, GatherPolys.holds_iff,
       Zicclsm.valueBindOutputAcc_holds_iff]
     exact ⟨fun h => ⟨h.1.2.1, h.1.1, h.1.2.2, h.2⟩,

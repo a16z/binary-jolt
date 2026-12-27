@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.BatchSide
 import BinaryJoltQed.Piop.Stages.Configured.SlotsCert
+import BinaryJoltQed.Piop.Stages.MapOut
 import BinaryJoltQed.Piop.Stages.Ports.Memory
 import BinaryJoltQed.Piop.Stages.Router.Slots.DeferredDefs
 import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsRoute
@@ -29,7 +30,8 @@ Both forms run over the native data `SlotsNative` of `Configured/Slots.lean`, at
 route weight `zicclsmSlotWeight`, which reads two Memory word slots (slots 9 and 10). With a
 straddle family the stage is the generic prefix stage `prefixRouterSlotsSideStage` at the straddle
 gathers (`ZicclsmSlotGathers.toSlotsGathers`), whose one exit field after `c_native` is `c_mem`;
-with none it is the ordinary batch. The output type depends on the form (`ZicclsmSlotsOutput`).
+with none it is the ordinary batch. Both forms output one structure, `ZicclsmSlotsOutput`: the
+input claims, the slot point `x`, the folds and, with a family, the pending claims.
 
 A side family of polynomials in the 17 slot variables passes through both forms: the input claims
 say that each is zero, the output claims that each vanishes at `x`. The family that later
@@ -42,11 +44,11 @@ reads with the native protected stores: Rust checks it in no stage before `memor
 
 * `ZicclsmSlotGathers`, `ZicclsmSlotGathers.toSlotsGathers`: the trace and RAM gathers of the
   straddle families, as gathers of the prefix stage.
-* `ZicclsmPending`, `SlotsPrefixOutput.zicclsmPending`: the pending claims, for `router.cycles`
-  and `memory.read`.
-* `SlotsOrdinaryOutput`, `ZicclsmSlotsOutput`: the output claims of the two forms.
+* `ZicclsmPending`: the pending claims, for `router.cycles` and `memory.read`.
+* `ZicclsmSlotsOutput`, `ZicclsmSlotsOutput.Holds`: the output claims of `router.slots` in either
+  form, and what they claim; `SlotsOrdinaryOutput`: those of the ordinary batch.
 * `zicclsmSlotsBatch`, `routerSlotsOrdinaryStage`: the ordinary batch and the stage without a
-  family; `zicclsmSlotsForm`: the stage in either form.
+  family; `routerSlotsZicclsmForm`: the stage in either form.
 * `zicclsmSlotsNative`, `routerSlotsZicclsmStage`: the mask-2 stage.
 * `bitSlotSide`, `protectionSlotTable`: a side family on the word bits.
 
@@ -114,8 +116,8 @@ structure ZicclsmSlotGathers (O : OracleBundle) (Γ : Type) where
   /-- `G_R` has degree at most two in each word-bit variable. -/
   ram_le : ∀ g d j, (ram g d).degreeOf j ≤ 2
 
-/-- **The claims that the straddle prefix leaves**: the word-bit point `r_bit`, the gathers'
-coefficient `α`, and two claimed values.
+/-- **The claims that the straddle prefix leaves**: the gathers' coefficient `α` and two claimed
+values at the word-bit point `r_bit`, the first six coordinates of the slot point.
 
 * `trace`, the trace share `residual + c_mem`: it claims `α G_T(r_bit)`. `router.cycles` takes it
   as the residual of the straddle scalar's pending cycle claim, with `α` for each trace gather
@@ -125,20 +127,12 @@ coefficient `α`, and two claimed values.
   gathers, which `memory.read` takes as its read target
   (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamMemoryRead`, lines 266-273). -/
 structure ZicclsmPending where
-  /-- The word-bit point `r_bit`, the first six coordinates of the slot point. -/
-  bitPoint : Fin 6 → F128
   /-- The gathers' coefficient `α`. -/
   alpha : F128
   /-- The trace share `residual + c_mem`. -/
   trace : F128
   /-- The exit field `c_mem`. -/
   memory : F128
-
-/-- **The pending claims of a straddle prefix output**: its word-bit point and `α`, the trace
-share `residual + c_mem` and the exit field `c_mem`. -/
-def SlotsPrefixOutput.zicclsmPending {logT : ℕ} {Γ : Type} (y : SlotsPrefixOutput logT Γ F128) :
-    ZicclsmPending :=
-  ⟨y.bitPoint, y.alpha, y.residual + y.extra, y.extra⟩
 
 namespace ZicclsmSlotGathers
 
@@ -152,10 +146,11 @@ def poly (g : Γ) (d : O.Data) : MvPolynomial (Fin 6) F128 :=
 def Holds (g : Γ) (d : O.Data) : Prop :=
   G.claim g = Hosted.cubeSum (G.poly g d)
 
-/-- The pending claims are true: `trace = α G_T(r_bit)` and `memory = α G_R(r_bit)`. -/
-def PendingHolds (g : Γ) (p : ZicclsmPending) (d : O.Data) : Prop :=
-  p.trace = p.alpha * MvPolynomial.eval p.bitPoint (G.trace g d) ∧
-    p.memory = p.alpha * MvPolynomial.eval p.bitPoint (G.ram g d)
+/-- The pending claims are true at the word-bit point `r_bit`: `trace = α G_T(r_bit)` and
+`memory = α G_R(r_bit)`. -/
+def PendingHolds (g : Γ) (rbit : Fin 6 → F128) (p : ZicclsmPending) (d : O.Data) : Prop :=
+  p.trace = p.alpha * MvPolynomial.eval rbit (G.trace g d) ∧
+    p.memory = p.alpha * MvPolynomial.eval rbit (G.ram g d)
 
 /-- The gathers' polynomial has degree at most two in each word-bit variable. -/
 theorem degreeOf_poly_le (g : Γ) (d : O.Data) (j : Fin 6) : (G.poly g d).degreeOf j ≤ 2 :=
@@ -173,7 +168,7 @@ def toSlotsGathers : SlotsGathers O Γ where
   degree_le := G.degreeOf_poly_le
   Extra := F128
   honestExtra g rh α d := α * MvPolynomial.eval rh (G.ram g d)
-  Post g rh α e ρ d := G.PendingHolds g ⟨rh, α, ρ + e, e⟩ d
+  Post g rh α e ρ d := G.PendingHolds g rh ⟨α, ρ + e, e⟩ d
   post_honest g d rh α _ := ⟨by
     rw [poly, map_add, mul_add, add_assoc, CharTwo.add_self_eq_zero, add_zero], rfl⟩
   residual_of_post g d rh α e ρ h := by
@@ -192,12 +187,32 @@ structure SlotsOrdinaryOutput (logT : ℕ) (Γ : Type) where
   /-- The sent folds. -/
   folds : RouterSlotsFolds
 
-/-- **The output claims of `router.slots` for `RV64I_Zicclsm`**: with a straddle family
-(`straddle = true`) those of the prefix stage, whose exit field after `c_native` is `c_mem` and
-which give the pending straddle claims (`SlotsPrefixOutput.zicclsmPending`); with no family
-those of the ordinary batch. -/
-abbrev ZicclsmSlotsOutput (logT : ℕ) (Γ : Type) (straddle : Bool) : Type :=
-  cond straddle (SlotsPrefixOutput logT Γ F128) (SlotsOrdinaryOutput logT Γ)
+/-- **What a straddle family adds to the output claims of `router.slots`**: the pending claims
+with a family (`straddle = true`), nothing with none. -/
+abbrev ZicclsmSlotsPending : Bool → Type
+  | true => ZicclsmPending
+  | false => Unit
+
+/-- **The output claims of `router.slots` for `RV64I_Zicclsm`**, in the form `straddle`: the input
+claims, passed on (`router.cycles` reads the cycle point `r₁` of `spartan.outer` from them), the
+slot point `x`, the sent folds, which claim `Fold_ρ(x)` for each router, and with a straddle
+family the pending claims at the word-bit point `x_{0:6}`: the trace share `residual + c_mem`
+for `router.cycles` and the exit field `c_mem`, the RAM target of `memory.read`.
+`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::output` (lines 247-265) -/
+structure ZicclsmSlotsOutput (logT : ℕ) (Γ : Type) (straddle : Bool) where
+  /-- The input claims, passed on. -/
+  input : SlotsPrefixInput logT Γ
+  /-- The slot point `x`, low first. -/
+  x : Fin 17 → F128
+  /-- The sent folds. -/
+  folds : RouterSlotsFolds
+  /-- With a straddle family, the pending claims. -/
+  pending : ZicclsmSlotsPending straddle
+
+/-- The word-bit point `r_bit = x_{0:6}`: the first six coordinates of the slot point. -/
+def ZicclsmSlotsOutput.bitPoint {logT : ℕ} {Γ : Type} {straddle : Bool}
+    (y : ZicclsmSlotsOutput logT Γ straddle) : Fin 6 → F128 :=
+  fun i => y.x (Fin.castAdd 11 i)
 
 /-! ## The ordinary batch -/
 
@@ -250,17 +265,48 @@ def routerSlotsOrdinaryStage (N : SlotsNative O logT)
   (slotsPrefixDraw N fun y d => ∀ i, side y d i = 0).seq
     ((zicclsmSlotsBatch N).stageWithSide (zicclsmSlotsSide N side degree_le)) id
 
-/-- **`router.slots` in either form**: with a straddle family the prefix stage at the straddle
-gathers (`prefixRouterSlotsSideStage`), with none the ordinary batch, both carrying the side
-family. Rust picks the form by the presence of gathers
+/-- The output claims of the prefix stage as those of `router.slots` with a family: the trace
+share is `residual + c_mem` and the memory claim is the exit field `c_mem`. -/
+def SlotsPrefixOutput.toZicclsm (y : SlotsPrefixOutput logT Γ F128) :
+    ZicclsmSlotsOutput logT Γ true :=
+  ⟨y.input, y.x, y.folds, ⟨y.alpha, y.residual + y.extra, y.extra⟩⟩
+
+/-- The output claims of the ordinary batch as those of `router.slots` with no family. -/
+def SlotsOrdinaryOutput.toZicclsm (y : SlotsOrdinaryOutput logT Γ) :
+    ZicclsmSlotsOutput logT Γ false :=
+  ⟨y.input, y.x, y.folds, ()⟩
+
+/-- The pending claims hold at the word-bit point `x_{0:6}` with a family; with none there are
+none. -/
+def ZicclsmSlotsOutput.PendingHolds (G : ZicclsmSlotGathers O Γ) :
+    {straddle : Bool} → ZicclsmSlotsOutput logT Γ straddle → O.Data → Prop
+  | true, y, d => G.PendingHolds y.input.gathers y.bitPoint y.pending d
+  | false, _, _ => True
+
+/-- **The output claims of `router.slots` hold** at `y`: the sent folds are the true folds
+`Fold_ρ(x)` of the native data `N` at the cycle point `r₁`, each side polynomial vanishes at `x`,
+and with a family the pending claims hold at `x_{0:6}`. -/
+def ZicclsmSlotsOutput.Holds (N : SlotsNative O logT) (G : ZicclsmSlotGathers O Γ)
+    (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
+    {straddle : Bool} (y : ZicclsmSlotsOutput logT Γ straddle) (d : O.Data) : Prop :=
+  y.folds = RouterSlotsFolds.ofFn (N.fold d y.input.r₁ y.x) ∧
+    (∀ i, MvPolynomial.eval y.x (side y.input d i) = 0) ∧ y.PendingHolds G d
+
+/-- **`router.slots` in the form `straddle`**, over the native data `N`: with a straddle family
+the prefix stage at the straddle gathers (`prefixRouterSlotsSideStage`), with none the ordinary
+batch (`routerSlotsOrdinaryStage`), both carrying the side family. Either form outputs its
+claims as a `ZicclsmSlotsOutput`, and its output claims are `ZicclsmSlotsOutput.Holds`. Rust
+picks the form by the presence of gathers
 (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::mode`, lines 90-98). -/
-def zicclsmSlotsForm (straddle : Bool) (N : SlotsNative O logT) (G : ZicclsmSlotGathers O Γ)
+def routerSlotsZicclsmForm (N : SlotsNative O logT) (G : ZicclsmSlotGathers O Γ)
     (side : SlotsPrefixInput logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
     (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
-    Stage O (SlotsPrefixInput logT Γ) (ZicclsmSlotsOutput logT Γ straddle) :=
-  match straddle with
-  | true => prefixRouterSlotsSideStage N G.toSlotsGathers side degree_le
-  | false => routerSlotsOrdinaryStage N side degree_le
+    (straddle : Bool) → Stage O (SlotsPrefixInput logT Γ) (ZicclsmSlotsOutput logT Γ straddle)
+  | true => (prefixRouterSlotsSideStage N G.toSlotsGathers side degree_le).mapOut
+      SlotsPrefixOutput.toZicclsm (prefixRouterSlotsSideStage N G.toSlotsGathers side degree_le).Pre
+      (ZicclsmSlotsOutput.Holds N G side)
+  | false => (routerSlotsOrdinaryStage N side degree_le).mapOut SlotsOrdinaryOutput.toZicclsm
+      (routerSlotsOrdinaryStage N side degree_le).Pre (ZicclsmSlotsOutput.Holds N G side)
 
 /-! ## The mask-2 stage -/
 
@@ -279,15 +325,16 @@ def zicclsmSlotsNative : SlotsNative O adm.layout.logT where
 /-- **`router.slots` for `RV64I_Zicclsm`**, from the output claims of `spartan.outer` (and, with a
 straddle family, the value bind's summed gather claim) and the side claims `side = 0`, to the
 fold claims at the slot point `x`, the side claims at `x` and, with a family, the pending
-straddle claims. With no straddle family it is the ordinary batch over the mask-2 routes, with a
-family the prefix stage of `Configured/Slots.lean` at the mask-2 native data.
+straddle claims (`ZicclsmSlotsOutput.Holds`). With no straddle family it is the ordinary batch
+over the mask-2 routes, with a family the prefix stage of `Configured/Slots.lean`, both at the
+mask-2 native data `zicclsmSlotsNative`.
 `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream` (lines 192-223) -/
 def routerSlotsZicclsmStage (G : ZicclsmSlotGathers O Γ)
     (side : SlotsPrefixInput adm.layout.logT Γ → O.Data → ι → MvPolynomial (Fin 17) F128)
     (degree_le : ∀ y d i j, (side y d i).degreeOf j ≤ 2) :
     Stage O (SlotsPrefixInput adm.layout.logT Γ)
       (ZicclsmSlotsOutput adm.layout.logT Γ adm.occupancy.any) :=
-  zicclsmSlotsForm adm.occupancy.any (zicclsmSlotsNative adm view bitsOf) G side degree_le
+  routerSlotsZicclsmForm (zicclsmSlotsNative adm view bitsOf) G side degree_le adm.occupancy.any
 
 /-! ## Side families on the word bits -/
 
