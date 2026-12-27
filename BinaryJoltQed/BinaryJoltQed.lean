@@ -2335,6 +2335,7 @@ import BinaryJoltQed.Piop.Stages.M.Chain.Advice
 import BinaryJoltQed.Piop.Stages.M.Chain.Columns
 import BinaryJoltQed.Piop.Stages.M.Chain.Hosted
 import BinaryJoltQed.Piop.Stages.M.Chain.TailAux
+import BinaryJoltQed.Piop.Stages.M.Chain.TailInput
 import BinaryJoltQed.Piop.Stages.M.Chain.ToTail
 import BinaryJoltQed.Piop.Stages.M.Chain
 import BinaryJoltQed.Piop.Stages.M.ChainCert

@@ -2362,6 +2362,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Chain/Columns.lean`](BinaryJoltQed/Piop/Stages/M/Chain/Columns.lean) | The folded column claim of the RV64IM bridge | hand-written |
 | [`Piop/Stages/M/Chain/Hosted.lean`](BinaryJoltQed/Piop/Stages/M/Chain/Hosted.lean) | The hosted steps of the reserved RV64IM verifier | hand-written |
 | [`Piop/Stages/M/Chain/TailAux.lean`](BinaryJoltQed/Piop/Stages/M/Chain/TailAux.lean) | The auxiliary claim that the reserved RV64IM middle passes to the tail | hand-written |
+| [`Piop/Stages/M/Chain/TailInput.lean`](BinaryJoltQed/Piop/Stages/M/Chain/TailInput.lean) | The RV64IM tail input as Rust builds it | hand-written |
 | [`Piop/Stages/M/Chain/ToTail.lean`](BinaryJoltQed/Piop/Stages/M/Chain/ToTail.lean) | From the output of the reserved RV64IM middle to the input of the tail | hand-written |
 | [`Piop/Stages/M/ChainCert.lean`](BinaryJoltQed/Piop/Stages/M/ChainCert.lean) | The certificate of the reserved RV64IM verifier | hand-written |
 | [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
