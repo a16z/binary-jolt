@@ -133,10 +133,10 @@ The error is the sum of the stage errors (`rv64iCommittedStage_errBound`),
   = (4a + 2b + 2m + (16 + D) t + s + 73) / |F|
 ```
 
-in the order of the ten lines, for `a = log K_ram`, `b = log K_bc`, `m` the log of the number of
-image words, `t = log T`, `s = log P_T` and the cycle degree `D`. Against the public mode, `memory.image` adds `2m + 2`,
-committed `memory.bytecode` adds one for the draw of `ρ_col` of the bytecode face, and the static
-openings draw nothing.
+with one term for each of the first nine lines, in order, for `a = log K_ram`, `b = log K_bc`,
+`m` the log of the number of image words, `t = log T`, `s = log P_T` and the cycle degree `D`.
+Against the public mode, `memory.image` adds `2m + 2`, committed `memory.bytecode` adds one for
+the draw of `ρ_col` of the bytecode face, and the static openings draw nothing.
 
 ## Caveats
 
