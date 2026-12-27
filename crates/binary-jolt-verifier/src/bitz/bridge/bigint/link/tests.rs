@@ -80,8 +80,13 @@ fn prepared(placement: &BigintPlacement) -> (Vec<BigintRecordReduction>, BigintC
     ])
     .unwrap();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
-    let registered =
-        RegisteredBigint::register(placement, &[], (&mut transcript, &mut vectors)).unwrap();
+    let registered = RegisteredBigint::register(
+        &ClearDomain,
+        placement,
+        &[],
+        (&mut transcript, &mut vectors),
+    )
+    .unwrap();
     let r_bit: Vec<_> = random_fields(0x31).take(6).collect();
     let r_3: Vec<_> = random_fields(0x32).take(LOG_T).collect();
     let phi = |offset: usize| eq_index(&r_3, BASE + offset).unwrap();
@@ -140,6 +145,7 @@ fn reject_class_without_ports() {
     let phases = PhaseTable::for_phases([registration_phase(&classes)]).unwrap();
     let mut vectors = VectorProver::for_statement(phases.planned_phases());
     assert!(RegisteredBigint::register(
+        &ClearDomain,
         &classes,
         &[],
         (&mut recorded_fixture(b"missing-ports"), &mut vectors)

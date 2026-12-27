@@ -224,11 +224,11 @@ These caveats bound what this certificate says.
   `OuterResidualVanishes` (through `lem:piop-lane`), `EntryPc` and `OutputsAgree`.
 * `crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) and
   `verify_stages` (lines 123-146): `spartan.outer` and `router.slots` in
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 188, 252),
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (lines 186, 251),
   then `router.cycles` and the memory stages, then `reduce.cycles` and the openings in
-  `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 92-152:
-  `reduce.cycles` at lines 92-107; on plain RV64I no family defers, so the sheet fold and the
-  draw of the column point at lines 129-143 follow).
+  `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 100-161:
+  `reduce.cycles` at lines 100-115; on plain RV64I no family defers, so the sheet fold and the
+  draw of the column point at lines 137-151 follow).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`
   (lines 325-349): the public halt check, which `draw_host_challenges` (lines 354-363) runs right
   before the draw of `γ`.
