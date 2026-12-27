@@ -2384,6 +2384,7 @@ import BinaryJoltQed.Piop.Stages.M.Unreserved.Entries
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Equations
 import BinaryJoltQed.Piop.Stages.M.Unreserved.FrontChecks
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Lanes
+import BinaryJoltQed.Piop.Stages.M.Unreserved.Link
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Messages
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Middle
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Path

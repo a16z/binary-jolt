@@ -2408,6 +2408,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Unreserved/Equations.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Equations.lean) | The whole-run constraint entries of the RV64IM verifier with no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/FrontChecks.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/FrontChecks.lean) | The checks of `router.slots` and `router.cycles` when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Lanes.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Lanes.lean) | Lane rows and routing identity of the RV64IM verifier with no M record | hand-written |
+| [`Piop/Stages/M/Unreserved/Link.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Link.lean) | From the input claims of the RV64IM verifier with no M record to an admissible Sail run | hand-written |
 | [`Piop/Stages/M/Unreserved/Messages.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Messages.lean) | The transcript of the RV64IM verifier when it reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Middle.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Middle.lean) | `router.cycles` and the checks after it when RV64IM reserves no M record | hand-written |
 | [`Piop/Stages/M/Unreserved/Path.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Path.lean) | What the verifier runs when RV64IM reserves no M record | hand-written |
