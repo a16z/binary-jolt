@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
+import BinaryJoltQed.Piop.Integer.Bridge.Statements
 import BinaryJoltQed.Piop.Router.Slots.Defs.Virtual
 import BinaryJoltQed.Piop.Router.Slots.Proofs.Gathers
 import BinaryJoltQed.Piop.VirtualOperands.Proofs.Exit

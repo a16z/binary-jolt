@@ -31,7 +31,6 @@ For RV64IM the facts are the premise `M.Rv64imSlotsRoutes`.
   side family.
 * `rv64iSlotsNative_facts`: the RV64I native data satisfies the facts.
 * `M.rv64imPrefixRouterSlotsStage_cert`: the RV64IM stage.
-* `M.rv64imSlotsGathers_holds`: true registered gathers give the summed claim of the stage.
 -/
 
 noncomputable section
@@ -247,7 +246,7 @@ theorem rv64iSlotsNative_facts (admitted : Admitted) (bitsOf : O.Data → BitTab
 
 namespace M
 
-open Integer.Bridge (CoverageOutput virtualClaim gatherWeight)
+open Integer.Bridge (CoverageOutput)
 
 /-- **The route algebra of RV64IM** at the layout context `ctx`, the fold and the true lane
 values of the committed RV64IM table: the slot-routing identity at the RV64IM lane routes and
@@ -276,26 +275,6 @@ theorem rv64imPrefixRouterSlotsStage_cert (ctx : Routes.Context)
     (prefixRouterSlotsStage (rv64imSlotsNative ctx fold trueValues)
       (rv64imSlotsGathers gather gather_le)).Cert :=
   prefixRouterSlotsStage_cert _ routes _
-
-/-- **True registered gathers give the summed claim of the prefix stage**: when each gather
-value is its weighted claim on its virtual source (`RegisterView.GathersHold`) and each such
-claim is the cube sum of the source's prefix gather polynomial, the sum of the gather values is
-the cube sum of the gathers' polynomial. The converse fails: with two sources, adding the same
-nonzero error to both gather values keeps the sum in characteristic two. -/
-theorem rv64imSlotsGathers_holds (view : RegisterView O)
-    (gather : CoverageOutput view.logRecords view.sourceCount view.endpointCount →
-      Fin view.sourceCount → O.Data → MvPolynomial (Fin 6) F128)
-    (gather_le : ∀ g j d i, (gather g j d).degreeOf i ≤ 2)
-    (g : CoverageOutput view.logRecords view.sourceCount view.endpointCount) (d : O.Data)
-    (gathers : view.GathersHold g d)
-    (pushed : ∀ j, virtualClaim
-      (gatherWeight view.registration view.live g.membershipPoint g.coefficients j)
-      (view.virtualSource j d) = Hosted.cubeSum (gather g j d)) :
-    (rv64imSlotsGathers gather gather_le).Holds g d := by
-  change ∑ j, g.gatherValues j = Hosted.cubeSum (∑ j, gather g j d)
-  simp only [Hosted.cubeSum, map_sum]
-  rw [Finset.sum_comm]
-  exact Finset.sum_congr rfl fun j _ => (gathers j).trans (pushed j)
 
 end M
 

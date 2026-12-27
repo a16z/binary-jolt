@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Bigint.Defs.Records
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
+import BinaryJoltQed.Piop.Integer.Bridge.Statements
 
 /-!
 # The claims of an Xbigint record reduction hold exactly on the honest reads
