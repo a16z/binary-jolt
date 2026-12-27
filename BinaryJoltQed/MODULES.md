@@ -2298,6 +2298,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/ColFoldCert.lean`](BinaryJoltQed/Piop/Stages/ColFoldCert.lean) | The column point and the direct opening up to its trace claim are certified | hand-written |
 | [`Piop/Stages/Configured/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Configured/Bytecode.lean) | `memory.bytecode` on configured rows | hand-written |
 | [`Piop/Stages/Configured/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Configured/BytecodeCert.lean) | `memory.bytecode` on configured rows is certified | hand-written |
+| [`Piop/Stages/Configured/CycleGather.lean`](BinaryJoltQed/Piop/Stages/Configured/CycleGather.lean) | The gather member of `router.cycles` | hand-written |
+| [`Piop/Stages/Configured/CycleGatherCert.lean`](BinaryJoltQed/Piop/Stages/Configured/CycleGatherCert.lean) | The gather member of `router.cycles` is certified | hand-written |
 | [`Piop/Stages/Cycles/Defs.lean`](BinaryJoltQed/Piop/Stages/Cycles/Defs.lean) | The records of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Mirror.lean`](BinaryJoltQed/Piop/Stages/Cycles/Mirror.lean) | The mirror identities of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Reduce.lean`](BinaryJoltQed/Piop/Stages/Cycles/Reduce.lean) | The final cycle reduction `reduce.cycles` as a draw and a batch | hand-written |
@@ -2316,6 +2318,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/HostedBatchCert.lean`](BinaryJoltQed/Piop/Stages/HostedBatchCert.lean) | A batch extended by hosted members is certified | hand-written |
 | [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
 | [`Piop/Stages/Layout.lean`](BinaryJoltQed/Piop/Stages/Layout.lean) | The layout numbers of the trace stages | hand-written |
+| [`Piop/Stages/M/Bridge/Cycles.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles.lean) | `router.cycles` for RV64IM with registered M gathers | hand-written |
+| [`Piop/Stages/M/Bridge/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CyclesCert.lean) | Certificate of `router.cycles` for RV64IM with registered M gathers | hand-written |
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
 | [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |

@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.HostedBatchCert
+import BinaryJoltQed.Piop.Stages.Configured.CycleGatherCert
 import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Zicclsm.Cycles
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLinkBound
@@ -174,13 +174,6 @@ theorem linkSendStage_cert : (linkSendStage N S D).Cert :=
 
 /-! ## The hosted members -/
 
-/-- The sum over the cube of a finite sum of polynomials is the sum of their sums. -/
-private theorem cubeSum_finsetSum {n : ℕ} {κ : Type} [Fintype κ]
-    (p : κ → MvPolynomial (Fin n) F128) :
-    Hosted.cubeSum (∑ s, p s) = ∑ s, Hosted.cubeSum (p s) := by
-  simp only [Hosted.cubeSum, map_sum]
-  exact Finset.sum_comm
-
 /-- The extension of the trace key is the key of the extensions. -/
 private theorem mleAt_keyTable (x : NIn) (d : O.Data) (α : KeyCoefficients F128)
     (r : Fin t → F128) :
@@ -190,16 +183,6 @@ private theorem mleAt_keyTable (x : NIn) (d : O.Data) (α : KeyCoefficients F128
   rw [mleAt_add, mleAt_const_mul, mleAt_const_mul]
   rfl
 
-/-- The cube sum of the gather member. -/
-private theorem gather_cubeSum (y : StraddleLinkSent NIn occ) (d : O.Data) :
-    Hosted.cubeSum (∑ s, onePartProd [cycleTable t (D.gatherWeight s d),
-        cycleTable t (D.gatherWord s y.native d)]) =
-      ∑ s, ∑ j, cycleTable t (D.gatherWeight s d) j *
-        cycleTable t (D.gatherWord s y.native d) j := by
-  rw [cubeSum_finsetSum]
-  simp only [cubeSum_onePartProd, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil,
-    mul_one]
-
 /-- The cube sum of the straddle member of a family. -/
 private theorem link_cubeSum (y : StraddleLinkSent NIn occ) (d : O.Data) (s : OccupiedSlot occ) :
     Hosted.cubeSum
@@ -207,15 +190,6 @@ private theorem link_cubeSum (y : StraddleLinkSent NIn occ) (d : O.Data) (s : Oc
       ∑ j, D.linkWeight s d (y.point s) j * D.keyTable y.native d (y.coeffs s) j := by
   rw [cubeSum_onePartProd]
   simp only [List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
-
-/-- The gather member's value at a cycle point. -/
-private theorem gather_value (y : StraddleLinkSent NIn occ) (d : O.Data) (r : Fin t → F128) :
-    ∑ s, mleAt r (cycleTable t (D.gatherWeight s d)) *
-        mleAt r (cycleTable t (D.gatherWord s y.native d)) =
-      MvPolynomial.eval r (∑ s, onePartProd [cycleTable t (D.gatherWeight s d),
-        cycleTable t (D.gatherWord s y.native d)]) := by
-  simp only [map_sum, eval_onePartProd, List.map_cons, List.map_nil, List.prod_cons,
-    List.prod_nil, mul_one]
 
 /-- The straddle member's value at a cycle point. -/
 private theorem link_value (y : StraddleLinkSent NIn occ) (d : O.Data) (r : Fin t → F128)
@@ -234,20 +208,18 @@ theorem straddleCycleGroup_memberFacts : (straddleCycleGroup (NIn := NIn) D).Mem
   Batch.MemberFacts.ofHonest _ rfl
     (fun y d => ⟨fun h m => by
         cases m with
-        | none => exact Eq.trans h.1 (gather_cubeSum D y d).symm
+        | none => exact Eq.trans h.1 (D.gather.cubeSum_summand y d).symm
         | some s => exact Eq.trans (h.2 s) (link_cubeSum D y d s).symm,
-      fun h => ⟨Eq.trans (h none) (gather_cubeSum D y d),
+      fun h => ⟨Eq.trans (h none) (D.gather.cubeSum_summand y d),
         fun s => Eq.trans (h (some s)) (link_cubeSum D y d s)⟩⟩)
     (fun _ _ _ _ _ _ => Iff.rfl)
     (fun y d m k => by
       cases m with
-      | none =>
-        refine (MvPolynomial.degreeOf_sum_le _ _ _).trans (Finset.sup_le fun s _ => ?_)
-        exact degreeOf_onePartProd_le _ k
+      | none => exact D.gather.degreeOf_summand_le y d k
       | some s => exact degreeOf_onePartProd_le _ k)
     (fun y d r m => by
       cases m with
-      | none => exact gather_value D y d r
+      | none => exact D.gather.eval_summand y d r
       | some s => exact link_value D y d r s)
 
 variable {N} in
@@ -356,23 +328,10 @@ theorem routerCyclesZicclsmStage_errBound (rounds : N.rounds = t)
     (degree : ∀ j, N.degree j = 5) :
     (routerCyclesZicclsmStage N S D).errBound =
       ((5 * t + occ.M + 3 : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  have hostRounds : (straddleCycleGroup (NIn := NIn) D).rounds = t := rfl
-  have merged (j : Fin (max N.rounds (straddleCycleGroup (NIn := NIn) D).rounds)) :
-      max (paddedDegree _ N.degree j) (paddedDegree _ (straddleCycleGroup (NIn := NIn) D).degree j)
-        = 5 := by
-    have native : max N.rounds (straddleCycleGroup (NIn := NIn) D).rounds - N.rounds = 0 := by
-      rw [hostRounds, rounds, max_self, Nat.sub_self]
-    have hosted : max N.rounds (straddleCycleGroup (NIn := NIn) D).rounds -
-        (straddleCycleGroup (NIn := NIn) D).rounds = 0 := by
-      rw [hostRounds, rounds, max_self, Nat.sub_self]
-    unfold paddedDegree
-    rw [dite_eq_left (native ▸ Nat.zero_le _), dite_eq_left (hosted ▸ Nat.zero_le _), degree]
-    rfl
   change ((occ.M + 1 : ℕ) : ℝ≥0∞) / Fintype.card F128 +
     (0 + ((hostExtend N (straddleCycleGroup D)).errBound + (Fintype.card F128 : ℝ≥0∞)⁻¹)) = _
-  rw [hostExtend_errBound]
-  simp only [merged, Finset.sum_const, Finset.card_univ, Fintype.card_fin, hostRounds, rounds,
-    max_self, nsmul_eq_mul, Nat.cast_ofNat]
+  rw [hostExtend_errBound_five N (straddleCycleGroup (NIn := NIn) D) rounds degree rfl
+    fun _ => show 2 ≤ 5 by decide]
   push_cast [div_eq_mul_inv]
   ring
 
