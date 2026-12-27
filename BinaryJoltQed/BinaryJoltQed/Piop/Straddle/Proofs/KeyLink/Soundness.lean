@@ -75,10 +75,7 @@ theorem card_tableKeyLink_bad_le (logT : ℕ) (table : Table family) (valid : ta
           keyRecordSum table.records table.recordCode (table.recordAddress draw.2.1)
             (KeyCoefficients.ofVector draw.1) draw.2.2).card ≤
       (table.logRecords + 7) * Fintype.card F128 ^ (table.logRecords + 7) := by
-  obtain ⟨g, live, pair, hp, mismatch⟩ := bad
-  refine Eq.trans_le ?_ (KeyLink.card_tableKeyLink_bad_le logT table valid
-    (fun j => (cycles j).code) (fun j => (cycles j).address)
-    ⟨g, live, pair, hp, fun ⟨i, c, a⟩ => mismatch ⟨i, c, a⟩⟩)
+  refine Eq.trans_le ?_ (KeyLink.card_tableKeyLink_bad_le logT table valid cycles bad)
   exact congrArg Finset.card (Finset.filter_congr fun _ _ => Iff.rfl)
 
 end BinaryJoltQed.Piop.Straddle

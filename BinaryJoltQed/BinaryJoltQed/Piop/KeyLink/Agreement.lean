@@ -74,13 +74,13 @@ theorem sum_rankPoint {T : RecordTable} {g : ℕ} (fits : T.live ≤ 2 ^ T.logRe
 /-- At a live Boolean rank the trace contributes just the named cycle, or zero if it is outside
 the trace. -/
 theorem keyLinkAt_rankPoint {logT g : ℕ} {T : RecordTable}
-    {traceCode traceAddress recordCode recordAddress : ℕ → F} {αK αA : F}
+    {traceCode traceAddress recordCode recordAddress : ℕ → F} {α : KeyCoefficients F}
     (fits : T.live ≤ 2 ^ T.logRecords) (hg : g < T.live)
-    (link : KeyLinkAt logT T traceCode traceAddress recordCode recordAddress αK αA
+    (link : KeyLinkAt logT T traceCode traceAddress recordCode recordAddress α
       (rankPoint T.logRecords g)) :
     (if T.pointer g < 2 ^ logT then
-        αK * traceCode (T.pointer g) + αA * traceAddress (T.pointer g)
-      else 0) = αK * recordCode g + αA * recordAddress g := by
+        α.combine (traceCode (T.pointer g)) (traceAddress (T.pointer g))
+      else 0) = α.combine (recordCode g) (recordAddress g) := by
   have pushed (j : ℕ) :
       pushWeight T (cubeWeight (rankPoint T.logRecords g)) j =
         if T.pointer g = j then (1 : F) else 0 := by
@@ -94,16 +94,15 @@ then the trace code and address at each live record's cycle are the record's. -/
 theorem keyLink_agrees (logT : ℕ) (T : RecordTable)
     {traceCode traceAddress recordCode recordAddress : ℕ → F}
     (inside : ∀ g < T.live, T.pointer g < 2 ^ logT) (fits : T.live ≤ 2 ^ T.logRecords)
-    (identity : ∀ αK αA u,
-      KeyLinkAt logT T traceCode traceAddress recordCode recordAddress αK αA u) :
+    (identity : ∀ α u, KeyLinkAt logT T traceCode traceAddress recordCode recordAddress α u) :
     ∀ g < T.live,
       traceCode (T.pointer g) = recordCode g ∧ traceAddress (T.pointer g) = recordAddress g := by
   intro g hg
   have atRank (αK αA : F) :=
-    keyLinkAt_rankPoint fits hg (identity αK αA (rankPoint T.logRecords g))
+    keyLinkAt_rankPoint fits hg (identity ⟨αK, αA⟩ (rankPoint T.logRecords g))
   constructor
-  · simpa [inside g hg] using atRank 1 0
-  · simpa [inside g hg] using atRank 0 1
+  · simpa [inside g hg, KeyCoefficients.combine] using atRank 1 0
+  · simpa [inside g hg, KeyCoefficients.combine] using atRank 0 1
 
 /-- **Coverage parity.** In characteristic two, the coverage identity makes the number of live
 records at each cycle odd exactly when the cycle straddles. -/
@@ -202,6 +201,11 @@ theorem lift_injective {a b : BitVec 64}
   change (if a.getLsbD i then (1 : F128) else 0) = (if b.getLsbD i then 1 else 0) at h
   cases ha : a.getLsbD i <;> cases hb : b.getLsbD i <;> simp_all
 
+/-- Word lifting turns the XOR of two 64-bit words into field addition. -/
+theorem lift_xor_eq_add (a b : BitVec 64) (p : Fin 6 → F128) :
+    lift (a ^^^ b) p = lift a p + lift b p :=
+  Exec.lift_xor ⟨a⟩ ⟨b⟩ p
+
 /-- A catalogue pair has a kind from its family and an offset within the first word. -/
 theorem pair_kind_offset {pair : StraddlePair} (member : pair ∈ family.pairs) :
     pair.kind ∈ family.kinds ∧ pair.offset < 8 := by
@@ -214,25 +218,22 @@ theorem pair_kind_offset {pair : StraddlePair} (member : pair ∈ family.pairs) 
 and record point, then every live record points inside the trace, and its cycle carries the
 kind code of the record's class and the relative address $8A + o$ of its base word and offset. -/
 theorem tableKey_agrees (logT : ℕ) (table : Table family) (valid : table.Valid)
-    (code : ℕ → F128) (address : ℕ → BitVec 64)
-    (identity : ∀ αK αA b u, TableKeyLinkAt logT table code address αK αA b u) :
+    (cycles : ℕ → KeyCycle) (identity : ∀ α b u, TableKeyLinkAt logT table cycles α b u) :
     ∀ g < table.census.live, (table.row g).cycle < 2 ^ logT ∧
-      ∀ pair, tablePair table g = some pair →
-        code (table.row g).cycle = kindCodeField pair.kind ∧
-          address (table.row g).cycle =
-            BitVec.ofNat 64 (8 * (table.row g).baseWord + pair.offset) := by
+      ∀ pair, table.pairAt g = some pair →
+        KeyAgrees (cycles (table.row g).cycle) pair (table.row g).baseWord := by
   intro g hg
   obtain ⟨⟨h, i⟩, unrank⟩ :=
     Option.isSome_iff_exists.mp ((table.census.unrank_isSome_iff g).mpr hg)
-  have pair : tablePair table g = some (family.pair h) := by simp [tablePair, unrank]
+  have pair : table.pairAt g = some (family.pair h) := by simp [Table.pairAt, unrank]
   obtain ⟨kind, offset⟩ := pair_kind_offset (family := family)
     (pair := family.pair h) (List.get_mem _ _)
   unfold TableKeyLinkAt at identity
   have atRank (αK αA : F128) (b : Fin 6 → F128) :=
-    keyLinkAt_rankPoint (T := tableRecords table) (g := g) (valid.1.trans valid.2) hg
-      (identity αK αA b (rankPoint table.logRecords g))
+    keyLinkAt_rankPoint (T := table.records) (g := g) (valid.1.trans valid.2) hg
+      (identity ⟨αK, αA⟩ b (rankPoint table.logRecords g))
   have hCode := atRank 1 0 0
-  simp [tableRecords, tableCode, pair] at hCode
+  simp [Table.records, Table.recordCode, pair, KeyCoefficients.combine] at hCode
   have inside : (table.row g).cycle < 2 ^ logT := by
     by_contra miss
     rw [ite_eq_right miss] at hCode
@@ -244,8 +245,8 @@ theorem tableKey_agrees (logT : ℕ) (table : Table family) (valid : table.Valid
   rw [← ofNat_xor_offset _ _ offset]
   apply lift_injective
   intro b
-  rw [show ∀ x y : BitVec 64, lift (x ^^^ y) b = lift x b + lift y b from
-    fun x y => Exec.lift_xor ⟨x⟩ ⟨y⟩ b]
-  simpa [tableRecords, inside, tableAddress, pair] using atRank 0 1 b
+  rw [lift_xor_eq_add]
+  simpa [Table.records, inside, Table.recordAddress, pair, KeyCoefficients.combine] using
+    atRank 0 1 b
 
 end BinaryJoltQed.Piop.KeyLink
