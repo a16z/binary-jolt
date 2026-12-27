@@ -23,6 +23,16 @@ When the M table has no reserved ranks, its placement has no pointer, and the ch
 is a stage with no message (`M.emptyCoverageCheckStage`), and the read coefficients are one draw
 (`M.emptyReadPlanStage`).
 
+## Scope
+
+These stages model the path where the M coverage is present and the placement has no pointer.
+When the coverage is absent, Rust skips both the coverage read and the column claim and checks
+the advice coverage with $\mathrm{count}_M = 0$
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-787`); that path has no read-plan draw.
+A reserved table with no live record has a pointer and takes the ordinary pointer path, not this
+one. The error here, $[r > 0]/|F|$, is the bound of this path only; the bound of the path with a
+pointer is a separate expression.
+
 ## Main definitions
 
 * `M.EmptyView`: the column reads and $\mathrm{Advice}(r_3)$, and their true values.

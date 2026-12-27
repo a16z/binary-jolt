@@ -20,6 +20,19 @@ endpoint claim is a tensor claim on the committed table, which `reduce.cycles` r
 family claims (`crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims`,
 lines 111-117).
 
+## Scope
+
+The port model used here is the one of `Ports/Relations.lean`, with the differences from Rust
+listed in its scope: the endpoint tables are homogeneous reads of the cells, without the affine
+digit-zero constants or the padding read that takes the port draw
+(`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54-76` and `:511-515`), and the store
+increment is one field per lane read at the record point, where Rust opens one lane-weighted value
+at the sampled lane point
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:247-256`). The endpoint
+claims `zicclsmEndpointClaims` therefore do not cover those Rust openings. The router claims are
+carried across port points by the assumption `ZicclsmRouterReadsNoPoints`, which Rust's members
+do not satisfy as stated (see its docstring).
+
 ## Main definitions
 
 * `ZicclsmPortPlan`: the family of each accessor and of each writer.
@@ -28,7 +41,9 @@ lines 111-117).
 * `zicclsmPortPublics`: the public data of each family with the port targets set from the port
   values.
 * `ZicclsmRouterPortClaims`: the claims of the port members that read no port value.
-* `ZicclsmRouterReadsNoPoints`: those claims do not depend on the port points. Unproved.
+* `ZicclsmRouterReadsNoPoints`: those claims do not depend on the port points. A modelling
+  assumption that Rust does not satisfy as stated (the lift reads `r_bit`, the head read and the
+  mirror certificate read `a_ram`); unproved.
 * `ZicclsmPortSumsHold`: the products of `PortAccess` and `PortWrite` sum to the true port
   values; `zicclsmPortSumsHold_of` proves it from the port tables on the cube.
 * `zicclsmPortTable`, `zicclsmEndpointClaims`: the field tables as reads of the committed cells,
@@ -304,11 +319,19 @@ def ZicclsmRouterPortClaims (p : PortIn) (q : ZicclsmPortPoints admitted) (d : O
     (G.products m).gap (pubOf p q m.slot) (fun f => table q m.slot f d) (tauIdx m.slot) = 0
 
 /-- **The members that read no port value read no port point**: their claims at one port point
-hold at every other. Unproved for general public data and tables: it holds when, as in Rust, the
-link, one-hot, table and bounds members read only the router data, the link point `u` and the
-record point, and not `a_ram`, `p`, `r₄` or `r₅`
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:36-136`,
-`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:282-356`). -/
+`q` hold at every other port point `q'`. This is a modelling assumption, not a fact about Rust,
+and it is not yet derived from Rust. Rust's members do read the port points:
+* the address lift is built from the bit point `p` (Rust's `r_bit`)
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:179-196`) and enters the link
+  class sum (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs:194-197`);
+* the head read binds the address point `a_ram` (`reads.rs:206-212`);
+* the mirror certificate is built at `a_ram` (`reads.rs:229-240`), and `PortOneHot` reads it
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:307-315`).
+
+A claim that vanishes at the sampled points need not vanish at other points, so this premise is
+stronger than what Rust's checks give at one sample. Replacing it needs the bit point `p` and
+`a_ram` dependence modelled explicitly and the transport proved from a polynomial identity or a
+reduction. Unproved. -/
 def ZicclsmRouterReadsNoPoints : Prop :=
   ∀ (p : PortIn) (q q' : ZicclsmPortPoints admitted) (d : O.Data),
     ZicclsmRouterPortClaims pubOf G table p q d → ZicclsmRouterPortClaims pubOf G table p q' d

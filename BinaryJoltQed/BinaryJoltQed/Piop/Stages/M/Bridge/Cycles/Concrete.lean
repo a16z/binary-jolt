@@ -147,7 +147,7 @@ theorem cycleTable_onCycles {t : ℕ} (f : Fin (2 ^ t) → F128) : cycleTable t 
 /-- **The M sources of a bridge view**: the pushed weight of each source's gather weight, the
 native cells and the column reads at the word-bit point of the pending claim, and the affine
 form of `SourceId::native_value`.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-180) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-177) -/
 def bridgeCycleSources :
     CycleSources O (CoverageOutput view.logRecords view.sourceCount view.registration.endpointCount)
       view.logT view.sourceCount where

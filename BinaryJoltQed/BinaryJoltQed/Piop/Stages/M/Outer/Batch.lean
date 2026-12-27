@@ -136,7 +136,7 @@ theorem Batch.MemberFacts.comap {B : Batch O In Out} (h : B.MemberFacts) (f : In
   residual_of_post x := h.residual_of_post (f x)
 
 /-- **The group with no member**: no round, nothing sent, and trivial claims. A sign extension
-hosts no member (`crates/binary-jolt-verifier/src/bitz/sparse.rs:802-814`). -/
+hosts no member (`crates/binary-jolt-verifier/src/bitz/sparse.rs:804-814`). -/
 def HostedGroup.empty : HostedGroup O In Unit where
   Member := Empty
   rounds := 0

@@ -89,7 +89,7 @@ def rowWrite (row : StraddlePair × Projected) (k : ℕ) : Word :=
 
 /-- **The committed update of RAM word `k` at `cycle`**: the XOR of the updates of every row
 naming `cycle`.
-`crates/binary-jolt-prover/src/plane/replay.rs:204-208` -/
+`crates/binary-jolt-prover/src/plane/replay.rs:205-209` -/
 def delta (rows : List (StraddlePair × Projected)) (cycle k : ℕ) : Word :=
   ((rows.filter fun row => row.2.cycle == cycle).map fun row => rowWrite row k).foldl (· ^^^ ·) 0
 

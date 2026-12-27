@@ -147,7 +147,10 @@ def degree (j : Fin B.rounds) : ℕ :=
   if j.val < decoderBitVariables B.op + 6 then 2 else 4
 
 /-- **The member's data** on the records of `d`: summand, endpoints and terminal
-(`decoderMember`). -/
+(`decoderMember`). It omits `decoderMember`'s live-count argument, which defaults to the full
+capacity $2^{\ell}$; that argument chooses which raw advice bits `registerDecoder` registers.
+So for a partially occupied block the registration of this member is not Rust's; the summand,
+the endpoints, the terminal and the degree bounds do not depend on the live count. -/
 def member (x : WithValue DecoderInput (Fin 2 → F128)) (d : O.Data) : HostedMemberData :=
   decoderMember B.op B.logCapacity (B.records d) (B.pieces x)
 

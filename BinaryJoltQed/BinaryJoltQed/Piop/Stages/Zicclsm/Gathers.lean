@@ -127,7 +127,7 @@ source by word bit and an index in `KT` (the cycle), and the two old-word fields
 source by word bit and an index in `KR` (the word and the cycle), each through its own cell map
 from the points of the family's cube. Each field table is the pull-back of its source.
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 144-150) and
-`straddle.rs:234-240` (the RAM gathers on `SourceId::RamPre`) -/
+`straddle.rs:235-240` (the RAM gathers on `SourceId::RamPre`) -/
 structure FamilyCells (O : OracleBundle) (n e : ℕ)
     (T : O.Data → Fin (3 + e) → Fin (2 ^ n) → F128) where
   /-- The index of the trace source after the word bit. -/

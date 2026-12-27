@@ -10,6 +10,10 @@ certificate identities and the coverage identity at every cycle point
 (`CertificateProofs.pointer_residual_degrees`, `CertificateProofs.pointer_identities_iff`). So
 the trace facts alone give the input claims of the M checks after `router.cycles` on the bridge.
 
+This is a proved fact, not a premise: the digit identity holds at every cycle point. It is
+separate from the open premise `PointerTensorsHold` of the RV64IM tail, which concerns the tensor
+claims that the record reduction's reads become, and which no tail certificate consumes yet.
+
 ## Main statements
 
 * `Integer.Bridge.pointerIdentities_holds`: the pointer identities hold.

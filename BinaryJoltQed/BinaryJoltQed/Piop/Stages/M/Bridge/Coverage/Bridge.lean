@@ -84,7 +84,7 @@ member, the weight table of source `j` is the bridge's pushed weight table
 $W_j(r_{\mathrm{bit}}, \cdot)$ of the gather weight $\Omega_j(y)$. The gather weights depend on
 $y$ because the registration draws them: $\Omega_j$ combines the endpoint and membership
 weights with the gather coefficients at the membership point $\tau$.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-180) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-177) -/
 def CycleSources.PushesRecords (view : BridgeView O) (T : CycleSources O Γ view.logT n)
     (gatherWeights : RouterCyclesInput Γ n → Fin n →
       Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128) : Prop :=

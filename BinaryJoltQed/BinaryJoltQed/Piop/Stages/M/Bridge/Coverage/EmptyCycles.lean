@@ -17,6 +17,20 @@ output of `router.cycles`, the input claims of `M.emptyPostCyclesMStage` are the
 and the coverage identity. On the bridge, with no live record, the coverage identity at every
 cycle says that the advice selector is zero, so it holds at $r_3$.
 
+## Scope
+
+Zero live records and no reservation are different cases, and only the second is Rust's empty
+path. Rust selects the coverage path by the presence of the placement pointer, not by the live
+count (`crates/binary-jolt-verifier/src/statement/integer.rs:22-26`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:142` and `:269`), and every positive
+reservation has a pointer. A `BridgeView` always has a positive reservation
+(`BridgeView.reserved_pos`), so `M.emptyBridgeView_coveragePre`, whose premise is
+`view.live = 0`, is about a reserved table with no live record: Rust runs the ordinary pointer
+checks on such a table, which this file does not model. When coverage is absent altogether, Rust
+skips the M preparation and its column claim and checks the advice coverage with
+$\mathrm{count}_M = 0$ only (`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-787`), so the
+read-plan draw of `M.emptyPostCyclesMStage` is not part of that path either.
+
 ## Main definitions
 
 * `M.emptyCyclesView`: the view of the empty-table checks on the output of `router.cycles`.
@@ -87,10 +101,11 @@ private theorem adviceTable_eq_zero (view : BridgeView O) (empty : view.live = 0
   simp only [liveCountTable, empty, Nat.not_lt_zero, ite_false, Finset.sum_const_zero,
     BridgeView.otherCountTable, add_zero]
 
-/-- **On the bridge, a true output of `router.cycles` for an M table with no reserved ranks
-gives the input claims of the empty-table checks.** The premise `empty` says that the
-placement reserves no rank (`BridgeView.live_eq`), and `coverage` is the advice coverage identity
-at every cycle, which the trace satisfies. -/
+/-- **On the bridge, a true output of `router.cycles` for an M table with no live record gives the
+input claims of the empty-table checks.** The premise `empty` says that the live opcode counts
+sum to zero (`BridgeView.live_eq`); the reservation is still positive (`BridgeView.reserved_pos`),
+so Rust takes the pointer path on this table, not the empty path (see the module's scope).
+`coverage` is the advice coverage identity at every cycle, which the trace satisfies. -/
 theorem emptyBridgeView_coveragePre (view : BridgeView O) (T : CycleSources O Γ view.logT n)
     (Rest : NOut × T.gather.Out → O.Data → Prop) (z : NOut × T.gather.Out)
     (post : (rv64imRouterCyclesStage N S T).Post z d)

@@ -34,6 +34,15 @@ The stage is stated over any oracle bundle `O`, read through the maps from its d
 table, the records and the payload; on RV64IM it runs over the trace beside the auxiliary
 payload, the bundle the integer front ends with.
 
+## Scope
+
+`hostedOuterKept` keeps `prologueHolds steps Rest n` beside the hosted batch, and that predicate
+holds the claims after every completed step, among them the combined decoder claims and the
+auxiliary identities that the hosted members are meant to reduce. The certificate can therefore
+keep those identities as output obligations instead of deriving them from the hosted endpoint
+claims. Splitting the prologue's state into the inputs the members consume and the claims no
+member reads, and carrying only the latter, is open.
+
 ## Main definitions
 
 * `comparisonStep`, `decoderStep`, `signExtStep`, `auxStep`: the draws of the prologue.
@@ -108,7 +117,7 @@ def decoderStep (B : DecoderBlock O) (proj : X → DecoderInput) : DrawStep O X 
 /-- **The sign-extension draw of a W block** as a step of the prologue: `τ, ξ`, from
 sign-extended destination words to the zero claim on `RdOut`, with error `(m + 6)/|F|`
 (`signExtDrawStage_cert`). No member hosts the claim: its group is empty.
-`crates/binary-jolt-verifier/src/bitz/sparse.rs:802-814` -/
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:804-814` -/
 def signExtStep (block : M.SignExtBlock O) : DrawStep O X where
   D := block.Draws
   blank := 0
@@ -202,7 +211,9 @@ def outerRest (x : X) (d : O.Data) : Prop :=
   OuterResidualVanishes (bitsOf d) ∧ Rest x d
 
 /-- **The hosted batch beside the prologue's claims**: the batch passes the prologue's state to
-its output, so the claims after every draw pass beside it. -/
+its output, so the claims after every draw pass beside it. These include the decoder and
+auxiliary claims that the hosted members read, so they stay output obligations rather than
+being recovered from the members' endpoint claims. -/
 def hostedOuterKept :
     Stage O (WithValue SpartanOuterInput (Fin (6 + admitted.logT) → F128) × PrologueState steps)
       (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=

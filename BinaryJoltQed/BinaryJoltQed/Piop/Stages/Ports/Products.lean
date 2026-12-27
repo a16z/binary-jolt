@@ -31,6 +31,16 @@ at the drawn record point $\tau$; no other column depends on the draw.
 * `MemberProducts.value_honest`: the honest endpoint values give the polynomial's value.
 * `MemberProducts.eval_gap`, `MemberProducts.totalDegree_gap_le`: the gap at a draw, and its total
   degree at most $n + 1$.
+
+## Scope
+
+A committed column on lane and records (`Column.readLane`) is one sent field per lane, combined
+at the lane coordinate by the verifier. Rust instead opens such a column, the store increment's
+two-word form, as one value at the sampled lane point, with the lane weights in the tensor
+functional (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/deferred.rs:247-256` and
+`:273-279`). The two agree on the member's value but not on the sent values or the endpoint
+claims. No column carries an affine constant or a weight that depends on the draw; Rust's
+pointer reads have both (see the scope of `Ports/Relations.lean`).
 -/
 
 noncomputable section

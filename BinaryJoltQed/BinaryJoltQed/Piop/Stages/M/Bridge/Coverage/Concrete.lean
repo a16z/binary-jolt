@@ -10,7 +10,7 @@ weight $\Omega_j = \sum_{e \to j} c_e\,\omega_e$, which combines the endpoint an
 weights with the gather coefficients $c$ at the membership point $\tau$ that coverage
 registration drew (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs::combine_gathers`).
 Rust pairs each registered source with the proof's pushed weight in registration order
-(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-180).
+(`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs`, lines 147-177).
 
 So the cycle gather pushes the bridge's record weights at the registered gather weights, and
 each of these weights vanishes off the live records. Both premises of
@@ -57,7 +57,7 @@ def registeredGatherWeights (y : RouterCyclesInput
 /-- **The RV64IM cycle gather pushes the registered gather weights**: on every input of the
 gather member, the weight table of source $j$ on the cycles is the bridge's pushed weight table
 $W_j(r_{\mathrm{bit}}, \cdot)$ of $\Omega_j$.
-`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-180) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` (lines 147-177) -/
 theorem bridgeCycleSources_pushesRecords :
     (bridgeCycleSources view).PushesRecords view (registeredGatherWeights view) :=
   fun _ _ _ => cycleTable_onCycles _

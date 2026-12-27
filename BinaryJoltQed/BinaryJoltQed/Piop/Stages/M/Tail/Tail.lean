@@ -30,14 +30,29 @@ the auxiliary oracle; it is empty when the exponent schedule has one level.
 * `auxOpeningStage_errBound`: the auxiliary opening draws nothing.
 * `rv64imTailErrBound_eq`: the error in closed form.
 
+## Scope
+
+This block is not yet Rust's RV64IM tail, and no certificate for it exists yet.
+
+* `memory.read` and `memory.value` run at `bview.admitted`, while `memory.bytecode` runs at the
+  configured view. When `bview.admitted` is the native metadata context of the configured
+  program (`Integer/Records/Proofs/NativeProgram.lean`, `metadataContext`), its public rows are
+  RV64I rows with a FENCE at each valid address and zero register selectors, and the two memory
+  stages read those rows for the register selectors and the store flag (`Memory/Read.lean`,
+  `InputHolds` and the read-address tables; `Memory/Value.lean`, `writeAddressTable`). A
+  configured instruction with a nonzero source register then gives different claims in this
+  block and in Rust, which reads the configured program's rows. The memory stages need the
+  configured public rows, with only the dimensions and memory metadata from the native admission.
+* `PointerTensorsHold` is the open premise for the pointer claims (see its docstring).
+
 ## Implementation notes
 
 The tensor claims of `reduce.cycles` are assembled by a parameter `family` from the tensor claims
 of the tail input (`MTailInput.others`) and the output of the record reduction, whose reads at
 the record point `ρ` become the pointer claims. Rust turns the reads into linear functionals on
 the committed cells (`RecordReduction::verifier_claims`); that these functionals hold when the
-reads are true is `PointerTensorsHold`, a fact about the bridge that the tail certificate takes
-as a premise.
+reads are true is `PointerTensorsHold`, a fact about the bridge that a tail certificate would take
+as a premise; no tail certificate uses it yet.
 
 ## References
 
@@ -181,10 +196,17 @@ def mCycleInputOf (x : MTailInput bview certificate view shape levels otherCount
 /-- **The pointer claims hold when the reads are true**: if the record reduction's output `r`
 has true reads at its record point (`MRecordPointerClaims`), then every tensor claim that
 `family` builds from `r` and true other tensor claims is true of the committed table. This is
-unproved here; it is the link between the reads and Rust's linear functionals on the committed
-cells (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`,
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerCertificate::claims`), which
-the coverage stage of the bridge discharges. -/
+unproved here; it is meant as the link between the reads and Rust's linear functionals on the
+committed cells (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:368-375`,
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs::PointerCertificate::claims`).
+
+As stated it is weaker than that link. It is only the forward implication, for an arbitrary
+predicate `holds` and an arbitrary `family`: `holds := fun _ _ => True`, or a `family` that ignores
+the pointer reads, satisfies it. It does not give the reverse implication, from the downstream
+tensor claims back to the pointer reads, that a tail certificate needs. The intended form fixes
+`holds` to tensor evaluation and `family` to the concrete construction and states an equivalence,
+as `mRecordPointerClaims_iff_tensor` does for the pointer claims. No tail certificate
+consumes this premise yet. -/
 def PointerTensorsHold (holds : TensorClaim view → O.Data → Prop) : Prop :=
   ∀ (others : Fin otherCount → TensorClaim view) (r : MRecordOutput bview certificate) d,
     (∀ j, holds (others j) d) → MRecordPointerClaims bview certificate r d →
@@ -209,7 +231,8 @@ abbrev rv64imTailSpec : OracleProtocolSpec :=
 
 /-- **The RV64IM tail**: `memory.read`, `memory.value`, `memory.bytecode` with the M record
 reduction, `reduce.cycles`, `open.columns` and the auxiliary opening, each on the input built
-from the tail input and the earlier outputs. -/
+from the tail input and the earlier outputs. The two memory stages read the public rows of
+`bview.admitted`, not those of the configured program (see the module's scope). -/
 def rv64imTail : Choreo.OracleScript (MTailInput bview certificate view shape levels otherCount)
     O Unit O (rv64imTailSpec bview certificate view shape levels weights bitsOf oracle aux)
     Unit Unit :=

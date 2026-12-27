@@ -7,15 +7,25 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.TailCert
 `zicclsmTail_cert_of_sums` takes the port sums `ZicclsmPortSumsHold` as a premise. This file
 replaces it by the cube agreement `ZicclsmPortHooksOnCube` and the multilinearity of the port
 sums in the port points `ZicclsmPortSumsMultilinear`, through `zicclsmPortSumsHold_of`. The
-tail's public data and field tables read the port points, as Rust's pushed weights read `a_ram`
-and its cycle reads read `r_4` and `r_5`
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`); the port sums are
-multilinear in the points because those reads are equality kernels.
+tail's public data and field tables read the port points: Rust's head read reads `a_ram`
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:206-212`) and its cycle reads
+read `r_4` and `r_5` (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`),
+through equality kernels, while the pushed weights read the prefix (see
+`ZicclsmPortHooksOnCube`).
+
+## Scope
+
+The certificate here keeps all three port premises: `ZicclsmPortHooksOnCube`,
+`ZicclsmPortSumsMultilinear` and `ZicclsmRouterReadsNoPoints`, each unproved and each a
+modelling assumption that Rust does not yet discharge (see their docstrings). No construction of
+the port sums from Rust's equality kernels, with a proof of multilinearity, exists yet, and no
+certificate specialized to it. `zicclsmPortSumsMultilinear_const` covers only data and tables
+that do not read the port points, which is not Rust's case.
 
 ## Main statements
 
 * `zicclsmPortSumsMultilinear_const`: port sums at data that do not read the points are
-  multilinear.
+  multilinear (not Rust's case, whose tables read the points).
 * `zicclsmTail_cert`: the tail certificate with the cube agreement and multilinearity in place
   of the port sums.
 -/

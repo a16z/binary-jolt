@@ -236,7 +236,7 @@ def straddleSource (family : Family) (j z : ℕ) : F128 :=
 /-- **The old words of a family's ranks**: bit `z` of the RAM word $A + \ell$ of rank `g`
 before its cycle, on the RAM history with the record increments of the decoded rows; zero off
 the RAM or the trace. Rust gathers them as `SourceId::RamPre`
-(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:234-240`). -/
+(`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:235-240`). -/
 def straddleOldWords (family : Family) (g lane z : ℕ) : F128 :=
   if h : (adm.straddleRowsOf view d family g).baseWord + lane < 2 ^ adm.layout.logKRam ∧ z < 64 ∧
       (adm.straddleRowsOf view d family g).cycle < 2 ^ adm.layout.logT then
