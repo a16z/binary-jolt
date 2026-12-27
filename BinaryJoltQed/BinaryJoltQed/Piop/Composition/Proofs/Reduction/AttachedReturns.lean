@@ -25,13 +25,13 @@ open Reduce.Ports (occupiedFamilies)
 open Router.Slots.Virtual (honestPortFields)
 open Straddle (Family ValueFields)
 open FinalGather (History)
-open private outer_data cycle_data from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
-open private cycle_coverage from BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private cycle_wire from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (cycle_run_keeps_data outer_host_keeps_data)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_cycle_coverage)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_linked_statement)
 open private Native.bound_split from BinaryJoltQed.Piop.Composition.Proofs.Reduction.ReverseJoin
 open private occupied_gathers from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
-open private virtual_type from BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (virtualOutput_type_eq)
 
 namespace ActualGather.NoM
 
@@ -204,7 +204,7 @@ private theorem outer_keeps {o : Router.Cycles.ConfiguredOracles a}
     {view : Reduce.Cycles.TableView a o.bundle} {placed : Placement view}
     (plan : Native o placed) (data : o.bundle.Data) (t : OracleTranscript (outerSpec a.logT)) :
     ((outer plan).eval data t).2.2 = data :=
-  outer_data (B := o.bundle) (n := a.logT)
+  outer_host_keeps_data (B := o.bundle) (n := a.logT)
     (routedPart (bundle := o.bundle) (outerWitness (oracles := o) placed plan.program)) data t
 
 -- Keep the cycle proof independent of the evaluation that produced the slot.
@@ -232,12 +232,12 @@ private theorem cycle_returns
       AtStoreReturns plan v y d x sent := by
   intro stmt
   have present := occupied_gathers plan occ
-  let pack := virtual_type (domain := ⟨a.logT⟩) shape present
+  let pack := virtualOutput_type_eq (domain := ⟨a.logT⟩) shape present
   refine ⟨Native.bound_split plan shape present pack v size, ?_⟩
   intro t run y passed
-  have wire := cycle_wire plan.source stmt d t passed
-  have data := cycle_data plan.source stmt d t
-  have coverage := cycle_coverage plan.source stmt d t passed rfl
+  have wire := cycle_run_linked_statement plan.source stmt d t passed
+  have data := cycle_run_keeps_data plan.source stmt d t
+  have coverage := checked_cycle_coverage plan.source stmt d t passed rfl
   have prefixRam := plan.host.crossingPrefix_ram y.after
   have returns := later t passed
   dsimp only [y, run, stmt] at data wire coverage prefixRam returns ⊢

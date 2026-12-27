@@ -26,7 +26,7 @@ open Router.Slots.Virtual (nilProtocolSpec batchProtocolSpec prefixProtocolSpec 
 open Hosted (hostProtocolSpec hostRoundsProtocolSpec hostTerminalProtocolSpec
   prefixHeadProtocolSpec prefixTailProtocolSpec)
 open Integer.Bridge (wordBits)
-open private squeeze_rows linear_rows from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1 (cycleRows_plainLinear cycleRows_priced_draw)
 open private CrossingRegistration.scheduled_draws from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.LedgerPrefix
 open private CrossingRegistration.IntegerHost.kinds from
@@ -79,7 +79,7 @@ private theorem one_part (site : Site) (guard : Guard) (gs : List ChallengeGroup
 private theorem point (site : Site) (n : ℕ) (pos : 0 < n) :
     rows (draw site (.phase 1) [group (.point n) 0]) =
       [(n, ⟨.draw site 0, .binary n⟩)] := by
-  rw [one_part site (.phase 1) _ rfl, squeeze_rows site (.phase 1) _ rfl
+  rw [one_part site (.phase 1) _ rfl, cycleRows_priced_draw site (.phase 1) _ rfl
     (group_coordinates (.point n) 0) pos]
   simp [group, GroupKind.len, pos.ne', phaseLoss, GroupKind.loss, relationBit]
 
@@ -87,7 +87,7 @@ private theorem linear (site : Site) (n : ℕ) (pos : 0 < n) :
     rows (plainLinear site n) = [(n, ⟨.draw site 0, .binary 1⟩)] := by
   have same : rows (plainLinear site n) = cycleRows (plainLinear site n) :=
     one_part site .plain (group (.linear n) 0) rfl
-  rw [same, linear_rows site pos]
+  rw [same, cycleRows_plainLinear site pos]
   simp [group, GroupKind.len, pos.ne', phaseLoss, GroupKind.loss, relationBit]
 
 private theorem exit_rows (r : ReplayShape) (stage : Stage) : rows (r.exit stage) = [] := rfl

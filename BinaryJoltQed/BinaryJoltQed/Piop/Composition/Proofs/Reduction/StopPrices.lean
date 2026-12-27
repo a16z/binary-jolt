@@ -139,7 +139,7 @@ end Positions
 
 section Exchanges
 
-open private squeeze_rows from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1 (cycleRows_priced_draw)
 
 /-- The full exchange still contains the two distinct parts of the closing
 squeeze. Neither part is reached on a bad reply.
@@ -154,7 +154,7 @@ theorem closing_nodes (family : Spec.StraddleFamily) (m : ℕ) :
   have pos : 0 < n := by
     unfold n
     cases family <;> simp only [straddleValueWidth] <;> omega
-  have value := squeeze_rows (.straddleValue family) (.phase 1) (group (.point n) 0)
+  have value := cycleRows_priced_draw (.straddleValue family) (.phase 1) (group (.point n) 0)
     rfl (group_coordinates (.point n) 0) pos
   have loss : phaseLoss (group (.point n) 0) = n := by
     simp [group, GroupKind.len, pos.ne', phaseLoss, GroupKind.loss, relationBit]

@@ -39,7 +39,7 @@ open private Native.crossing_shape from BinaryJoltQed.Piop.Composition.Proofs.Re
 open private paired from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RegisteredCharges
 open private field_at from BinaryJoltQed.Piop.Composition.Proofs.Reduction.TransportedMemory
 open private Placed.entry_sample from BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
-open private virtual_projection from BinaryJoltQed.Piop.Composition.Proofs.Reduction.EvaluatedSlot
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (virtual_output_projection)
 
 variable {B : OracleBundle} {a : Admitted} {o : ConfiguredOracles a}
   {view : TableView a o.bundle} {p : Placement view}
@@ -48,7 +48,9 @@ section History
 
 open Constraints.Run (storesAt incWord incWord_eq)
 
-private theorem native_history (cfg : ReadConfig) (bits : ReadBits cfg)
+/-- With one-hot bytecode and RAM chunks, the RAM value table at a word, bit and cycle is that bit
+of the word in the native write history. -/
+theorem ramVal_native_history (cfg : ReadConfig) (bits : ReadBits cfg)
     (hot : ∀ j, ∀ c ∈ Protocol.Layout.bytecodeChunks cfg.widths ++ Protocol.Layout.ramChunks cfg.widths,
       Protocol.Tables.OneHot (bits j) c.1 c.2)
     (k : Fin (2 ^ cfg.logKRam)) (z : Fin 64) (j : Fin (2 ^ cfg.logT)) :
@@ -84,7 +86,8 @@ private theorem native_history (cfg : ReadConfig) (bits : ReadBits cfg)
         Straddle.boolF, show Protocol.Layout.ramIndex cfg.widths (bits l) = k.val ↔
           k.val = Protocol.Layout.ramIndex cfg.widths (bits l) from eq_comm]
 
-private theorem ignore_loads (loads stores : List CommittedRecord) (j k : ℕ)
+/-- Loads that write zero at address `k` do not change the port write at `k`. -/
+theorem portWrite_ignore_loads (loads stores : List CommittedRecord) (j k : ℕ)
     (zero : ∀ r ∈ loads, r.writeAt k = 0) :
     portWrite (loads ++ stores) j k = portWrite stores j k := by
   induction loads with
@@ -94,7 +97,9 @@ private theorem ignore_loads (loads stores : List CommittedRecord) (j k : ℕ)
     by_cases same : r.cycle = j <;>
       simpa [portWrite, List.filter_cons, same, zero r List.mem_cons_self] using tail
 
-private theorem writer_list (g : PortGeometry) (rs : List CommittedRecord)
+/-- The epoch-1 read plan has one store writer when the store port is occupied, so flattening one
+copy of the records per writer returns them. -/
+theorem writer_records_flatten (g : PortGeometry) (rs : List CommittedRecord)
     (absent : g.occupied .store = false → rs = []) :
     (List.ofFn fun _ : Fin (Memory.Read.writerCount (readPlan g).toPortPlan) => rs).flatten =
       rs := by
@@ -102,7 +107,9 @@ private theorem writer_list (g : PortGeometry) (rs : List CommittedRecord)
   cases g.occupied .load <;> cases hs : g.occupied .store <;>
     first | exact (absent hs).symm | change [rs].flatten = rs; simp
 
-private theorem scan_matches (plan : Native o p) (d : o.bundle.Data)
+/-- With one-hot chunks, the port RAM value table of a native plan is the scanned word of its trace
+rows. -/
+theorem portRamVal_scanWord (plan : Native o p) (d : o.bundle.Data)
     (s : MemorySources o.bundle) (same : s.records = plan.source.records)
     (hot : ∀ j, ∀ c ∈ Protocol.Layout.bytecodeChunks a.widths ++ Protocol.Layout.ramChunks a.widths,
       Protocol.Tables.OneHot (plan.trace d j) c.1 c.2)
@@ -115,7 +122,7 @@ private theorem scan_matches (plan : Native o p) (d : o.bundle.Data)
   have writers : allWrites (fun (_ : Fin (Memory.Read.writerCount (readPlan g).toPortPlan))
       data => s.records .store data) d = plan.source.records .store d := by
     rw [same, allWrites]
-    apply writer_list g (plan.source.records .store d)
+    apply writer_records_flatten g (plan.source.records .store d)
     intro absent
     have noRanks : p.frame.ranks .store = 0 := by
       simpa [g, portGeometry] using absent
@@ -128,7 +135,7 @@ private theorem scan_matches (plan : Native o p) (d : o.bundle.Data)
       portWrite ((plan.rows d).map crossingPort) l w =
         portWrite (plan.source.records .store d) l w := by
     rw [Native.rows, List.map_append]
-    refine ignore_loads _ _ _ _ ?_
+    refine portWrite_ignore_loads _ _ _ _ ?_
     intro r hr
     obtain ⟨row, hm, rfl⟩ := List.mem_map.mp hr
     obtain ⟨rank, _, found⟩ := List.mem_filterMap.mp hm
@@ -139,7 +146,7 @@ private theorem scan_matches (plan : Native o p) (d : o.bundle.Data)
   refine (portRamVal_history (config := readConfig plan.program) (oracle := o.bundle)
     CharTwo.add_self_eq_zero (readPlan g) (fun i data => s.reads (readerFamily g i) data)
     (fun _ data => s.records .store data) (plan.trace d) d _ _
-    (native_history (readConfig plan.program) (plan.trace d) hot) k z j).trans ?_
+    (ramVal_native_history (readConfig plan.program) (plan.trace d) hot) k z j).trans ?_
   rw [writers]
   have prefixEq := Ports.Epoch1.history_congr (Ports.Ram.ofFin plan.program.pub.initialRam)
     (cycleWrite (nativeWrite (plan.trace d) a.widths plan.program.pub)
@@ -172,7 +179,7 @@ theorem slot_ram_read (plan : Native o p) (y : CycleResult plan.host plan.source
   change ∀ k, Protocol.Tables.ramRa a.widths (readFieldTable (plan.trace d)) k j = _ at sel
   simp only [sel, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte,
     Constraints.Run.Epoch1.scanRead, dite_eq_left hk]
-  exact scan_matches plan d s rfl hot _ z j
+  exact portRamVal_scanWord plan d s rfl hot _ z j
 
 end History
 
@@ -220,7 +227,7 @@ private theorem memory_ranks (g : Geometry) (f : Straddle.Family)
 
 /-- The padded ranks contribute zero through the weight alone. No restriction on
 the source at an inactive rank or on the multiplicity of a cycle is required. -/
-private theorem lane_eval (t : VirtualOperands.RecordTable) (w s : Weight F128)
+theorem bitPolynomial_lane_eval (t : VirtualOperands.RecordTable) (w s : Weight F128)
     (x : Fin 6 → F128) (alpha : F128) (fits : t.live ≤ 2 ^ t.logRecords) :
     alpha * MvPolynomial.eval x (bitPolynomial t.logRecords (liveWeight t w) s) =
       ∑ i ∈ Finset.range t.live,
@@ -243,7 +250,8 @@ private theorem lane_eval (t : VirtualOperands.RecordTable) (w s : Weight F128)
       omega
     rw [eq]
 
-private theorem old_bit (ram : ℕ → Ports.Ram) (row : Straddle.Projected)
+/-- Bit `z` of half `l` of a straddling word pair is bit `z` of word `baseWord + l`. -/
+theorem pairBits_old_word (ram : ℕ → Ports.Ram) (row : Straddle.Projected)
     (l : Fin 2) (z : Fin (2 ^ 6)) :
     (Straddle.pairBits (ram row.cycle (row.baseWord + 1) ++ ram row.cycle row.baseWord)
       l.val z.val : F128) =
@@ -253,7 +261,9 @@ private theorem old_bit (ram : ℕ → Ports.Ram) (row : Straddle.Projected)
   rw [BitVec.getLsbD_append]
   fin_cases l <;> simp [small]
 
-private theorem crossing_part (logT : ℕ) (d : B.Data) (c : Join.CrossingGather B)
+/-- One crossing gather whose old-word sources match the RAM adds the memory part of its live reads
+to the routed memory sum. -/
+theorem crossing_memory_part (logT : ℕ) (d : B.Data) (c : Join.CrossingGather B)
     (g : Geometry) (row : ℕ → Straddle.Projected) (ram : ℕ → Ports.Ram)
     (x : Fin 6 → F128) (alpha : F128)
     (live : c.table.live = g.live c.family)
@@ -277,7 +287,8 @@ private theorem crossing_part (logT : ℕ) (d : B.Data) (c : Join.CrossingGather
       Product.logLength, poly, src, Bool.beq_eq_decide_eq]
   rw [pair, memory_ranks]
   unfold poly
-  rw [lane_eval _ _ _ _ _ fits, lane_eval _ _ _ _ _ fits, live, ← Finset.sum_add_distrib]
+  rw [bitPolynomial_lane_eval _ _ _ _ _ fits, bitPolynomial_lane_eval _ _ _ _ _ fits, live,
+      ← Finset.sum_add_distrib]
   refine Finset.sum_congr rfl fun i _ => ?_
   have lo : ∀ z : Fin (2 ^ 6), src 0 i z.val =
       Straddle.wordBits (ram (row i).cycle (row i).baseWord) z.val := old 0 i
@@ -287,7 +298,8 @@ private theorem crossing_part (logT : ℕ) (d : B.Data) (c : Join.CrossingGather
 
 end Lanes
 
-private theorem reader_order (g : PortGeometry) :
+/-- The readers of the epoch-1 read plan list the occupied families in order. -/
+theorem readerFamily_ofFn (g : PortGeometry) :
     List.ofFn (readerFamily g) = occupiedFamilies g := by
   apply List.ext_getElem
   · rw [List.length_ofFn]
@@ -297,13 +309,15 @@ private theorem reader_order (g : PortGeometry) :
     rw [List.getElem_ofFn, readerFamily]
     exact List.getD_eq_getElem _ _ hi
 
-private theorem reader_mem (g : PortGeometry)
+/-- Each reader of the epoch-1 read plan is an occupied family. -/
+theorem readerFamily_mem (g : PortGeometry)
     (i : Fin (Memory.Read.accessorCount (readPlan g).toPortPlan)) :
     readerFamily g i ∈ occupiedFamilies g := by
-  rw [← reader_order]
+  rw [← readerFamily_ofFn]
   exact List.mem_ofFn.mpr ⟨i, rfl⟩
 
-private theorem parts_sum (logT : ℕ) (d : B.Data) (xs : List (Join.CrossingGather B))
+/-- The routed memory sum over several crossing gathers is the sum of their single-gather sums. -/
+theorem crossing_parts_sum (logT : ℕ) (d : B.Data) (xs : List (Join.CrossingGather B))
     (alpha : F128) (x : Fin 6 → F128) :
     routedSum (gatherParts logT (xs.flatMap fun c => [c.gather, c.ram]) alpha x d) .memory =
       (xs.map fun c => routedSum (gatherParts logT [c.gather, c.ram] alpha x d) .memory).sum := by
@@ -337,7 +351,9 @@ private theorem registered_input (c : CrossingInput o.bundle)
       (eq_of_beq (List.find?_some (p := fun r : CrossingInput o.bundle =>
         r.crossing.family == c.crossing.family) hit)))
 
-private theorem ram_sum
+/-- For a native plan, the routed memory sum of the crossing gathers is the virtual target of the
+RAM reads, taken reader by reader. -/
+theorem crossing_ram_sum
     (placed : ∀ c ∈ plan.host.registered.crossings, c.ramSources = Placed.ram p plan.program)
     (x : Fin 6 → F128) (alpha : F128)
     (point : plan.host.bitPoint y.after.output = x)
@@ -355,8 +371,8 @@ private theorem ram_sum
       (fun e => e.crossing.family) = occupiedFamilies g := y.layout.1
   have list : (List.ofFn fun i => s.reads (readerFamily g i) d) =
       (occupiedFamilies g).map fun f => s.reads f d := by
-    simp only [← reader_order, List.map_ofFn, Function.comp_def]
-  rw [pairs, parts_sum, ← (plan.host.crossingInputs_order y.after).1,
+    simp only [← readerFamily_ofFn, List.map_ofFn, Function.comp_def]
+  rw [pairs, crossing_parts_sum, ← (plan.host.crossingInputs_order y.after).1,
     virtualTarget, list, ← order, List.map_map, List.map_map, List.map_map]
   apply congrArg List.sum
   apply List.map_congr_left
@@ -378,7 +394,7 @@ private theorem ram_sum
     rw [CrossingInput.lane, coeff.1, coeff.2]
   simp only [Function.comp_apply, s, MemorySources.reads, Crossings.sources, eq, lane]
   rw [plan.source.records_eq]
-  refine crossing_part a.logT d c.crossing (.ofPlaced p.frame)
+  refine crossing_memory_part a.logT d c.crossing (.ofPlaced p.frame)
     (plan.source.tables d c.crossing.family).table.row ram x alpha live ?_
   intro l i z
   rw [placed c.crossing inReg]
@@ -389,7 +405,7 @@ private theorem ram_sum
     generalize c.crossing.family = f
     cases f <;> rfl
   rw [old]
-  exact old_bit ram ((plan.source.tables d c.crossing.family).table.row i) l z
+  exact pairBits_old_word ram ((plan.source.tables d c.crossing.family).table.row i) l z
 
 private theorem true_target
     (hot : ∀ j, ∀ c ∈ Protocol.Layout.bytecodeChunks a.widths ++ Protocol.Layout.ramChunks a.widths,
@@ -410,7 +426,7 @@ private theorem true_target
       r.cycle < 2 ^ a.logT ∧ r.InRam (2 ^ a.logKRam) := by
     intro i
     let f := readerFamily g i
-    have fm : f ∈ occupiedFamilies g := reader_mem g i
+    have fm : f ∈ occupiedFamilies g := readerFamily_mem g i
     have occ : g.occupied f = true := (List.mem_filter.mp fm).2
     change ∀ r ∈ plan.source.records f d, r.cycle < 2 ^ a.logT ∧ r.InRam (2 ^ a.logKRam)
     rw [plan.source.records_eq, ← p.trace, ← p.ram]
@@ -420,7 +436,7 @@ private theorem true_target
   let value := virtualTarget ram x (List.ofFn fun i => reads i d)
   have correct := virtualReadsHold_recordHooks (config := readConfig plan.program)
     (oracle := o.bundle) (readPlan g) reads writes (plan.trace d) d ram x
-    (scan_matches plan d s rfl hot)
+    (portRamVal_scanWord plan d s rfl hot)
     (fun i r hr => (bounds i r hr).1) (fun i r hr => (bounds i r hr).2)
     (fun _ => value) (fun _ => rfl)
   exact (virt index).trans (correct index).symm
@@ -429,7 +445,9 @@ end Selected
 
 section Prefix
 
-private theorem slot_projection {domain : Router.Slots.TraceDomain} {exit : VirtualOperands.ExitShape}
+/-- A gather list with a slot prefix is nonempty, and its slot output is the prefix's output. -/
+theorem prefixOf_slot_projection {domain : Router.Slots.TraceDomain} {exit :
+    VirtualOperands.ExitShape}
     (gs : List (RoutedGather B)) (s : ConfiguredOutput domain exit gs)
     (v : VirtualOutput domain exit) (pre : Join.prefixOf gs s = some v) :
     gs ≠ [] ∧ Join.slotOutput gs s = v.toOutput := by
@@ -439,7 +457,8 @@ private theorem slot_projection {domain : Router.Slots.TraceDomain} {exit : Virt
     cases Option.some.inj pre
     exact ⟨by simp, rfl⟩
 
-private theorem single_provider (logT : ℕ) (lo st : Option (Join.CrossingGather B))
+/-- Present load or store crossings have exactly one join provider. -/
+theorem crossingOnly_single_provider (logT : ℕ) (lo st : Option (Join.CrossingGather B))
     (hl : ∀ c ∈ lo, c.family = .load) (hs : ∀ c ∈ st, c.family = .store)
     (present : lo.toList ++ st.toList ≠ []) :
     (Join.Registered.crossingOnly (logT := logT) lo st hl hs).joinProviders.length = 1 := by
@@ -447,7 +466,9 @@ private theorem single_provider (logT : ℕ) (lo st : Option (Join.CrossingGathe
   · exact (present rfl).elim
   all_goals rfl
 
-private theorem slot_alpha (plan : Native o p) (stmt : plan.host.Statement)
+/-- When crossings are present and the slot split succeeds, the host's scalar weight is the slot's
+alpha. -/
+theorem scalarAlpha_slot (plan : Native o p) (stmt : plan.host.Statement)
     (v : VirtualOutput ⟨a.logT⟩ plan.host.exit)
     (present : plan.host.registered.crossings ≠ [])
     (split : plan.host.registered.split v.pending v.portExit = some (plan.host.joined stmt)) :
@@ -457,7 +478,9 @@ private theorem slot_alpha (plan : Native o p) (stmt : plan.host.Statement)
   have size : (plan.host.joined stmt).length = 1 := by
     have len := congrArg List.length providers
     rw [List.length_map] at len
-    exact len.trans (single_provider a.logT plan.load plan.store plan.loadKind plan.storeKind present)
+    exact len.trans
+        (crossingOnly_single_provider a.logT plan.load plan.store plan.loadKind plan.storeKind
+            present)
   have nonempty : ∀ provider ∈ plan.host.registered.joinProviders, provider.gathers ≠ [] :=
     (Native.crossing_shape a.logT plan.load plan.store plan.loadKind plan.storeKind).2.2.1
   rw [JoinHost.scalarAlpha, ite_eq_right (fun h => present (List.isEmpty_iff.mp h))]
@@ -477,7 +500,9 @@ private theorem slot_alpha (plan : Native o p) (stmt : plan.host.Statement)
     | cons b bs =>
       exact List.eq_of_mem_replicate (subset b (by rw [eq]; simp))
 
-private theorem occupied_exit (g : PortGeometry) (present : occupiedFamilies g ≠ []) :
+/-- When some family is occupied, the read plan has a memory read and the memory exit is a single
+slot field. -/
+theorem occupied_memory_exit (g : PortGeometry) (present : occupiedFamilies g ≠ []) :
     0 < Memory.Read.memoryReads (readPlan g).toPortPlan ∧
       memoryExitShape g = VirtualOperands.ExitShape.slots 0 true := by
   revert present
@@ -486,7 +511,9 @@ private theorem occupied_exit (g : PortGeometry) (present : occupiedFamilies g �
   · exact (present rfl).elim
   all_goals exact ⟨by decide, rfl⟩
 
-private theorem exit_fields {exit : VirtualOperands.ExitShape}
+/-- With a single-field memory exit, the port's exit fields are the honest exit fields of routed
+parts whose memory sum is the slot target. -/
+theorem honest_exit_fields {exit : VirtualOperands.ExitShape}
     (g : PortGeometry) (single : memoryExitShape g = VirtualOperands.ExitShape.slots 0 true)
     (shape : exit = memoryExitShape g)
     (fields : Fin (memoryExitShape g).fieldCount → F128)
@@ -531,7 +558,7 @@ theorem slot_ports_of_virtual (plan : Native o p)
       (fun _ => (slotTarget (portGeometry p.frame) y.fields).getD 0)) :
     v.port = honestPortFields a.logT plan.host.registered.gathers plan.host.exit
       v.alpha v.prefixPoint d := by
-  obtain ⟨nonempty, projection⟩ := slot_projection _ _ _ pre
+  obtain ⟨nonempty, projection⟩ := prefixOf_slot_projection _ _ _ pre
   have present : plan.host.registered.crossings ≠ [] := by
     intro nil
     apply nonempty
@@ -543,7 +570,7 @@ theorem slot_ports_of_virtual (plan : Native o p)
     have order : plan.host.registered.crossings.map (·.family) =
         occupiedFamilies (portGeometry p.frame) := plan.layout.1
     exact fun empty => present (List.map_eq_nil_iff.mp (order.trans empty))
-  obtain ⟨positive, single⟩ := occupied_exit _ occupied
+  obtain ⟨positive, single⟩ := occupied_memory_exit _ occupied
   have slots : plan.host.native.batch.outputSlotPoint (plan.host.nativeOut y.after.output) =
       v.claims.slotPoint :=
     congrArg (fun s : Router.Slots.Output ⟨a.logT⟩ => s.claims.slotPoint) projection
@@ -554,16 +581,16 @@ theorem slot_ports_of_virtual (plan : Native o p)
   have bit : (y.reads plan.program).toInput.p = v.prefixPoint :=
     congrArg (fun r : Fin 17 → F128 => fun b : Fin 6 => r (Router.Slots.bitSlot b)) slots
   rw [bit] at virt
-  have scale := slot_alpha plan _ v present split
+  have scale := scalarAlpha_slot plan _ v present split
   have shape : plan.host.exit = memoryExitShape (portGeometry p.frame) :=
     (congrArg Join.Families.exitShape y.families).trans (cycleFamilies_exit _ _)
-  refine exit_fields _ single shape y.fields v.port ?_
+  refine honest_exit_fields _ single shape y.fields v.port ?_
     (gatherParts a.logT plan.host.registered.gathers v.alpha v.prefixPoint d) ?_
   · intro i
     dsimp only [CycleResult.fields, Function.comp_apply]
     rewrite [field_at, pre]
     rfl
-  · rw [ram_sum plan y d placed _ _ point scale]
+  · rw [crossing_ram_sum plan y d placed _ _ point scale]
     exact true_target plan y d hot dec v.prefixPoint ⟨0, positive⟩ _ virt
 
 end Prefix
@@ -619,7 +646,7 @@ theorem slot_ports_of_folded (placed : Placement view)
       rfl
   refine slot_ports_of_virtual plan registered y v ?_ ?_ d dec hot ?_
   · rw [wire]
-    exact (virtual_projection plan.registered.gathers present pack v).2
+    exact (virtual_output_projection plan.registered.gathers present pack v).2
   · rw [wire]
     exact split
   · exact (foldedReadsHold_iff_virtualReadsHold (readPlan g)

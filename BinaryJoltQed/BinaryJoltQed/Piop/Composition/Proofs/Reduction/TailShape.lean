@@ -26,10 +26,9 @@ open Commitment (reader)
 open CrossingRegistration (families oneSpec Point)
 open Reduce.Ports.Epoch1 (Geometry crossingClaimCount portProtocolSpec)
 open CrossingRegistration.AdmittedShape (dimension crossing_capacity)
-open private CrossingRegistration.cycleMoves CrossingRegistration.memoryMoves
-  CrossingRegistration.bytecodeMoves CrossingRegistration.finishMoves
-  CrossingRegistration.lastMoves CrossingRegistration.columnCount from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (addedColumnCount finishWindowMoves nativeBytecodeMoves nativeCycleMoves nativeFinishMoves
+    nativeMemoryMoves)
 
 variable {s : Shape}
 
@@ -40,8 +39,8 @@ The grouped slot exchange has already consumed the slot rounds.
 def localTail (i : Instance s) : Moves :=
   let r := reader i
   let p := Original.placement i.frame r.admitted r.time r.ram r.widths
-  (CrossingRegistration.cycleMoves r.admitted.logT (families i.frame)).followedBy
-    (CrossingRegistration.memoryMoves (oracles := Original.oracles i.frame r.admitted r.time)
+  (nativeCycleMoves r.admitted.logT (families i.frame)).followedBy
+    (nativeMemoryMoves (oracles := Original.oracles i.frame r.admitted r.time)
       r.program p)
 
 @[reducible] instance localTailUniform (i : Instance s) :
@@ -157,8 +156,8 @@ private theorem sameAddress (i j : Instance s) :
       fun _ => Nat.zero_lt_succ 1, 1⟩ : Hosted.NativeShape)) (sameWindows i j)
 
 private theorem sameBytecode (i j : Instance s) :
-    CrossingRegistration.bytecodeMoves (reader i).program i.frame =
-      CrossingRegistration.bytecodeMoves (reader j).program j.frame := by
+    nativeBytecodeMoves (reader i).program i.frame =
+      nativeBytecodeMoves (reader j).program j.frame := by
   have draws := (bytecodeDraws i).trans (bytecodeDraws j).symm
   exact congrArg₂ (fun (n : ℕ) (a : Hosted.NativeShape) =>
     Moves.batch (OracleProtocolSpec.challenge (Fin n → F128)
@@ -170,20 +169,20 @@ private abbrev placed (i : Instance s) :=
   Original.placement i.frame r.admitted r.time r.ram r.widths
 
 private theorem sameFinish (i j : Instance s) :
-    CrossingRegistration.finishMoves
+    nativeFinishMoves
       (oracles := Original.oracles i.frame (reader i).admitted (reader i).time)
       (reader i).program (placed i) =
-      CrossingRegistration.finishMoves
+      nativeFinishMoves
         (oracles := Original.oracles j.frame (reader j).admitted (reader j).time)
         (reader j).program (placed j) :=
-  congrArg (fun w => CrossingRegistration.lastMoves w (CrossingRegistration.columnCount i.frame)
+  congrArg (fun w => finishWindowMoves w (addedColumnCount i.frame)
     (crossingClaimCount (.ofPlaced i.frame))) (sameWindows i j)
 
 private theorem sameMemory (i j : Instance s) :
-    CrossingRegistration.memoryMoves
+    nativeMemoryMoves
       (oracles := Original.oracles i.frame (reader i).admitted (reader i).time)
       (reader i).program (placed i) =
-      CrossingRegistration.memoryMoves
+      nativeMemoryMoves
         (oracles := Original.oracles j.frame (reader j).admitted (reader j).time)
         (reader j).program (placed j) := by
   let plan := (Epoch1.readPlan (portGeometry i.frame)).toPortPlan
@@ -201,7 +200,7 @@ This compares dimensions alone. Its use for a no-integer script requires the
 absent placement, independently of whether M is enabled. -/
 theorem sameTail (i j : Instance s) : localTail i = localTail j :=
   congrArg₂ Moves.followedBy
-    (congrArg (fun t => CrossingRegistration.cycleMoves t (families i.frame))
+    (congrArg (fun t => nativeCycleMoves t (families i.frame))
       ((reader i).time.symm.trans (reader j).time))
     (sameMemory i j)
 

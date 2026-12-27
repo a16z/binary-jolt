@@ -44,11 +44,11 @@ open private IntegerLayout.rankDimensions from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PointerSpans
 open private Integer.Bridge.mProducts from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 open private readBoth both_checks from BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterRegistration
-open private coreMoves postMoves from BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycleCoreMoves cyclePostMoves)
 open private integerMoves from BinaryJoltQed.Piop.Composition.Proofs.Reduction.IntegerSchedule
 open private passed cycleCut rejected stages at_cycle local_cut two_lists from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OuterCycles
-open private cycle_data from BinaryJoltQed.Piop.Composition.Proofs.Reduction.CheckedOuter
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cycle_run_keeps_data)
 
 variable {bundle : OracleBundle} {bridge : BridgeView bundle}
   {placed : Placement (committedTable bridge)}
@@ -113,7 +113,8 @@ private theorem common_tail (front : IntegerLayout placed) (fit : BridgeShape pl
   let outputs := bridge.sourceCount + (Integer.Bridge.readPlan bridge).length +
     (occupiedFamilies (portGeometry placed.frame)).length
   let slots := Moves.batch (Router.Slots.Virtual.batchProtocolSpec fs.exitShape)
-  let cycles := (coreMoves bridge.logT fs true outputs).followedBy ((postMoves fs).followedBy .done)
+  let cycles := (cycleCoreMoves bridge.logT fs true outputs).followedBy
+      ((cyclePostMoves fs).followedBy .done)
   let suffix := integerMoves bridge.admitted placed.frame front.reservation
     front.front.stage.plan.layout front.front.stage.levels.nonterminalCount
   refine ⟨slots.followedBy (cycles.followedBy suffix), ?_⟩
@@ -128,7 +129,8 @@ private theorem common_tail (front : IntegerLayout placed) (fit : BridgeShape pl
   have cycleSpec : integer.checked.checkedSpec = cycles.spec := by
     have width : host.registered.outputCount = outputs := size
     exact congrArg (fun n =>
-      ((coreMoves bridge.logT fs true n).followedBy ((postMoves fs).followedBy .done)).spec) width
+      ((cycleCoreMoves bridge.logT fs true n).followedBy
+          ((cyclePostMoves fs).followedBy .done)).spec) width
   refine Batches.follows_step (first := slots) (later := cycles.followedBy suffix) slotSpec
     fun _ => Batches.follows_step (first := cycles) (later := suffix) cycleSpec ?_
   exact (integer_schedule_of_data front data fit pointer route cov samples certificate access).1
@@ -496,7 +498,7 @@ theorem reserved_replay (registration : Full.Epoch1.Registration)
     nodes.card stop ok reached
     ((if ok then checkedCycleEvents sh else cycleBatchEvents sh).flatMap Event.nodes)
     pos cut ⟨taken, price, bound⟩
-  have keptCycle : y.2.2 = q.2.2 := cycle_data source (bind.statement q.2.1) q.2.2 b.1
+  have keptCycle : y.2.2 = q.2.2 := cycle_run_keeps_data source (bind.statement q.2.1) q.2.2 b.1
   have origin : y.2.2 = data := keptCycle.trans kept
   refine ⟨combined, bind.keeps q.2.1, y.2.1.same, splitOK, residual, verdict, continued, cover,
     fun bad => Bool.eq_false_iff.mpr (fun pass => bad (cover pass)), prefixLength, splitSite,

@@ -31,7 +31,7 @@ open private OuterSupport.cubic OuterSupport.projected from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.OuterSupport
 open private IndexedOuter.batch IndexedOuter.reindex from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.IndexedOuter
-open private BinaryDraws.charge from BinaryJoltQed.Piop.Composition.Proofs.Reduction.Prices
+open BinaryJoltQed.Piop.Composition.Epoch1.BinaryDraws (prefixCharge)
 open private OuterBind.front_eval from BinaryJoltQed.Piop.Composition.Proofs.Reduction.BindOuter
 
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
@@ -91,13 +91,13 @@ theorem outer_prices (s : Shape) :
       errChild oracleRoles rate tau = hostRbrError (outerShape s.logT) [] := by
   intro rate
   constructor
-  · change BinaryDraws.charge (PublicRows.outerRows s) (PublicRows.outerRows s).length 0 = _
-    rw [BinaryDraws.charge, List.take_length]
+  · change prefixCharge (PublicRows.outerRows s) (PublicRows.outerRows s).length 0 = _
+    rw [prefixCharge, List.take_length]
     rfl
   intro tau
   let n := 6 + s.logT
   let rows := PublicRows.outerRows s
-  let cost := fun j => BinaryDraws.charge rows rows.length (1 + j)
+  let cost := fun j => prefixCharge rows rows.length (1 + j)
   have degree (j : Fin (hostRounds (outerShape s.logT) [])) :
       degreeSchedule (outerShape s.logT) [] j = 3 := by
     have hj : j.val < n := j.isLt
@@ -105,7 +105,7 @@ theorem outer_prices (s : Shape) :
     have active : n - n ≤ j.val ∧ j.val < n := ⟨by omega, hj⟩
     rw [paddedDegree, dite_eq_left active]
   have first : cost 0 = nodeError 1 := by
-    unfold cost BinaryDraws.charge
+    unfold cost prefixCharge
     rw [List.take_length]
     rfl
   have later (j : ℕ) (hj : j < hostRounds (outerShape s.logT) []) :
@@ -113,7 +113,7 @@ theorem outer_prices (s : Shape) :
     have bound : j < (List.replicate (6 + s.logT) 3).length := by
       rw [List.length_replicate]
       exact hj
-    unfold cost BinaryDraws.charge
+    unfold cost prefixCharge
     rw [List.take_length]
     simp only [rows, PublicRows.outerRows, Nat.one_add, List.getElem?_cons_succ,
       PublicRows.roundRows, PublicRows.roundNodes, List.getElem?_map, List.getElem?_zipIdx,

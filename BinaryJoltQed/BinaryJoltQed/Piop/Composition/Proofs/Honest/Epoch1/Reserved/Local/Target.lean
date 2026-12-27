@@ -25,11 +25,9 @@ open Ports.Epoch1 (CommittedRecord portWrite cycleWrite)
 open Constraints.Run.Epoch1 (nativeWrite scanWrite scanWord crossingPort)
 open private Reduce.Ports.Epoch1.live_length from
   BinaryJoltQed.Piop.Reduce.Ports.Proofs.Epoch1.Memory
-open private CrossingRegistration.ignore_loads CrossingRegistration.writer_list
-  CrossingRegistration.native_history CrossingRegistration.reader_order
-  CrossingRegistration.reader_mem CrossingRegistration.parts_sum
-  CrossingRegistration.crossing_part CrossingRegistration.old_bit from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (crossing_memory_part crossing_parts_sum pairBits_old_word portWrite_ignore_loads
+    ramVal_native_history readerFamily_mem readerFamily_ofFn writer_records_flatten)
 
 variable {a : Admitted} {o : ConfiguredOracles a} {host : JoinHost a o}
     {view : TableView a o.bundle} {p : Placement view}
@@ -48,7 +46,7 @@ private theorem scan_matches (source : CycleSource host p) (d : o.bundle.Data)
   have writers : allWrites (fun (_ : Fin (Memory.Read.writerCount (readPlan g).toPortPlan))
       data => s.records .store data) d = source.records .store d := by
     rw [same, allWrites]
-    apply CrossingRegistration.writer_list g (source.records .store d)
+    apply writer_records_flatten g (source.records .store d)
     intro absent
     have noRanks : p.frame.ranks .store = 0 := by
       simpa [g, portGeometry] using absent
@@ -61,7 +59,7 @@ private theorem scan_matches (source : CycleSource host p) (d : o.bundle.Data)
       portWrite ((Placed.rows p d).map crossingPort) l w =
         portWrite (source.records .store d) l w := by
     rw [Placed.rows, List.map_append]
-    refine CrossingRegistration.ignore_loads _ _ _ _ ?_
+    refine portWrite_ignore_loads _ _ _ _ ?_
     intro r hr
     obtain ⟨row, hm, rfl⟩ := List.mem_map.mp hr
     obtain ⟨rank, _, found⟩ := List.mem_filterMap.mp hm
@@ -72,7 +70,7 @@ private theorem scan_matches (source : CycleSource host p) (d : o.bundle.Data)
   refine (portRamVal_history (config := readConfig source.native) (oracle := o.bundle)
     CharTwo.add_self_eq_zero (readPlan g) (fun i data => s.reads (readerFamily g i) data)
     (fun _ data => s.records .store data) (source.trace d) d _ _
-    (CrossingRegistration.native_history (readConfig source.native) (source.trace d) hot) k z j).trans ?_
+    (ramVal_native_history (readConfig source.native) (source.trace d) hot) k z j).trans ?_
   rw [writers]
   have prefixEq := Ports.Epoch1.history_congr (Ports.Ram.ofFin source.native.pub.initialRam)
     (cycleWrite (nativeWrite (source.trace d) a.widths source.native.pub)
@@ -119,8 +117,8 @@ private theorem ram_sum
       (fun e => e.crossing.family) = occupiedFamilies g := y.layout.1
   have list : (List.ofFn fun i => s.reads (readerFamily g i) d) =
       (occupiedFamilies g).map fun f => s.reads f d := by
-    simp only [← CrossingRegistration.reader_order, List.map_ofFn, Function.comp_def]
-  rw [CrossingRegistration.parts_sum, ← (host.crossingInputs_order y.after).1,
+    simp only [← readerFamily_ofFn, List.map_ofFn, Function.comp_def]
+  rw [crossing_parts_sum, ← (host.crossingInputs_order y.after).1,
     virtualTarget, list, ← order, List.map_map, List.map_map, List.map_map]
   apply congrArg List.sum
   apply List.map_congr_left
@@ -142,7 +140,7 @@ private theorem ram_sum
     rw [CrossingInput.lane, coeff.1, coeff.2]
   simp only [Function.comp_apply, s, MemorySources.reads, Crossings.sources, eq, lane]
   rw [source.records_eq]
-  refine CrossingRegistration.crossing_part a.logT d c.crossing (.ofPlaced p.frame)
+  refine crossing_memory_part a.logT d c.crossing (.ofPlaced p.frame)
     (source.tables d c.crossing.family).table.row ram x alpha live ?_
   intro l i z
   rw [placed c.crossing inReg]
@@ -153,7 +151,7 @@ private theorem ram_sum
     generalize c.crossing.family = f
     cases f <;> rfl
   rw [old]
-  exact CrossingRegistration.old_bit ram ((source.tables d c.crossing.family).table.row i) l z
+  exact pairBits_old_word ram ((source.tables d c.crossing.family).table.row i) l z
 
 /-- An epoch-1 plan has no comparison claims. The virtual target suffices. -/
 private theorem folded
@@ -175,7 +173,7 @@ private theorem folded
       r.cycle < 2 ^ a.logT ∧ r.InRam (2 ^ a.logKRam) := by
     intro i
     let f := readerFamily g i
-    have fm : f ∈ occupiedFamilies g := CrossingRegistration.reader_mem g i
+    have fm : f ∈ occupiedFamilies g := readerFamily_mem g i
     have occ : g.occupied f = true := (List.mem_filter.mp fm).2
     change ∀ r ∈ source.records f d, r.cycle < 2 ^ a.logT ∧ r.InRam (2 ^ a.logKRam)
     rw [source.records_eq, ← p.trace, ← p.ram]

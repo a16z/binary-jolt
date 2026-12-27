@@ -119,7 +119,6 @@ theorem sparse_window_degrees (sparse : SparseShape) :
 namespace LivePlan
 
 open private layout_eq auxiliary_variables from BinaryJoltQed.Piop.Composition.Configured.Proofs.Base
-open private member_windows from BinaryJoltQed.Piop.Composition.Configured.Proofs.Schedule
 
 /-- With a live plan the outer host members have the scheduled degrees.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs::SparseGeometry::new` -/

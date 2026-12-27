@@ -23,7 +23,7 @@ open Straddle (Family)
 open Commitment (Closing)
 open private ResumeCycles.step_eval ResumeCycles.checked_head from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ResumeCycles
-open private postMoves from BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (cyclePostMoves)
 
 namespace IntegerHost
 
@@ -256,7 +256,7 @@ def wireAt (a : Admitted) (frame : Spec.Epoch1.PlacedHeader)
     (levels : ℕ) (w : RecordWindows) : OracleProtocolSpec :=
   let fs := families frame
   let cycles := (joinedCore a.logT fs 5 (w.sources + w.reads + fs.crossingCount)).followedBy
-    ((postMoves fs).followedBy .done)
+    ((cyclePostMoves fs).followedBy .done)
   GroupedSlots.wire frame (cycles.followedBy (integerMoves a frame reservation layout levels)).spec
 
 include seed in

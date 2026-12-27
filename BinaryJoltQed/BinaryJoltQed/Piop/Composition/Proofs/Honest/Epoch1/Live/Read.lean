@@ -209,10 +209,9 @@ open VirtualOperands (ExitShape routedSum)
 open Memory.Read.Epoch1
 open Ports.Epoch1 (portWrite CommittedRecord)
 open Constraints.Run.Epoch1 (crossingPort scanWord)
-open private CrossingRegistration.ignore_loads CrossingRegistration.writer_list
-  CrossingRegistration.reader_mem CrossingRegistration.scan_matches CrossingRegistration.ram_sum
-  CrossingRegistration.slot_projection CrossingRegistration.slot_alpha CrossingRegistration.occupied_exit
-  from BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (crossing_ram_sum occupied_memory_exit portRamVal_scanWord portWrite_ignore_loads
+    prefixOf_slot_projection readerFamily_mem scalarAlpha_slot writer_records_flatten)
 open private CrossingRegistration.occupied_gathers from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedBind
 open private CrossingRegistration.field_at from
@@ -237,7 +236,7 @@ private theorem writes (k : Fin (2 ^ a.logKRam)) (i : Fin 64) (j : Fin (2 ^ a.lo
   have writers : allWrites (fun (_ : Fin (writerCount (readPlan g).toPortPlan))
       input => s.records .store input) data = plan.source.records .store data := by
     rw [allWrites]
-    apply CrossingRegistration.writer_list g (plan.source.records .store data)
+    apply writer_records_flatten g (plan.source.records .store data)
     intro absent
     have noRanks : p.frame.ranks .store = 0 := by
       simpa [g, portGeometry] using absent
@@ -250,7 +249,7 @@ private theorem writes (k : Fin (2 ^ a.logKRam)) (i : Fin 64) (j : Fin (2 ^ a.lo
       portWrite ((plan.rows data).map crossingPort) l w =
         portWrite (plan.source.records .store data) l w := by
     rw [Native.rows, List.map_append]
-    refine CrossingRegistration.ignore_loads _ _ _ _ ?_
+    refine portWrite_ignore_loads _ _ _ _ ?_
     intro r hr
     obtain ⟨row, hm, rfl⟩ := List.mem_map.mp hr
     obtain ⟨rank, _, found⟩ := List.mem_filterMap.mp hm
@@ -347,7 +346,7 @@ private theorem target
     change plan.host.registered.ofOutput v = some (plan.host.joined _)
     rw [Integer.Bridge.JoinHost.joined, Join.Registered.joinedOf, pre]
     simp [hj]
-  have projection := (CrossingRegistration.slot_projection _ _ _ pre).2
+  have projection := (prefixOf_slot_projection _ _ _ pre).2
   have slots : plan.host.native.batch.outputSlotPoint (plan.host.nativeOut y.after.output) =
       v.claims.slotPoint :=
     congrArg (fun s : Router.Slots.Output ⟨a.logT⟩ => s.claims.slotPoint) projection
@@ -357,13 +356,13 @@ private theorem target
     exact dite_eq_left (show b.val < 17 from lt_trans b.isLt (by decide : 6 < 17))
   have bit : (y.reads plan.program).toInput.p = v.prefixPoint :=
     congrArg (fun r : Fin 17 → F128 => fun b : Fin 6 => r (Router.Slots.bitSlot b)) slots
-  have scale := CrossingRegistration.slot_alpha plan _ v present actual
+  have scale := scalarAlpha_slot plan _ v present actual
   have shape : plan.host.exit = memoryExitShape g :=
     (congrArg Join.Families.exitShape y.families).trans (cycleFamilies_exit _ _)
   rw [bit]
-  refine Eq.trans (target_field g (CrossingRegistration.occupied_exit g occupied).2 shape
+  refine Eq.trans (target_field g (occupied_memory_exit g occupied).2 shape
     y.fields v.port ?_ (gatherParts a.logT plan.host.registered.gathers v.alpha v.prefixPoint data)
-    sent) (CrossingRegistration.ram_sum plan y data placed _ _ point scale)
+    sent) (crossing_ram_sum plan y data placed _ _ point scale)
   intro i
   dsimp only [CycleResult.fields, Function.comp_apply]
   rewrite [CrossingRegistration.field_at, pre]
@@ -387,7 +386,7 @@ private theorem folded
       r.cycle < 2 ^ a.logT ∧ r.InRam (2 ^ a.logKRam) := by
     intro i
     let f := readerFamily g i
-    have fm : f ∈ occupiedFamilies g := CrossingRegistration.reader_mem g i
+    have fm : f ∈ occupiedFamilies g := readerFamily_mem g i
     have occ : g.occupied f = true := (List.mem_filter.mp fm).2
     change ∀ r ∈ plan.source.records f data, r.cycle < 2 ^ a.logT ∧ r.InRam (2 ^ a.logKRam)
     rw [plan.source.records_eq, ← p.trace, ← p.ram]
@@ -399,7 +398,7 @@ private theorem folded
   exact virtualReadsHold_recordHooks (config := readConfig plan.program) (oracle := o.bundle)
     (readPlan g) reads writers (plan.trace data) data
     (scanWord (plan.trace data) a.widths (plan.rows data) plan.program.pub) _
-    (CrossingRegistration.scan_matches plan data src rfl
+    (portRamVal_scanWord plan data src rfl
       (fun j c hc => hot j c (List.mem_append_left _ hc)))
     (fun i r hr => (bounds i r hr).1) (fun i r hr => (bounds i r hr).2)
     _ (target plan y data placed honest split)
@@ -429,8 +428,7 @@ private theorem residuals
 
 end Access
 
-open private CrossingRegistration.ram_history from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (portRamRead_eq_epoch1)
 open private IdleReadInput.native_values from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.VacantReadInput
 open private CrossingRegistration.Placed.entry_sample from
@@ -462,7 +460,7 @@ theorem reads (committed : Committed i d) (ready : SlotPrefix.Ready off i route 
   have ram : portRamRead (readConfig plan.program) (hooksAt plan y) (plan.trace d.2) d.2 =
       Constraints.Run.Epoch1.ramRead (Commitment.reader i).admitted.widths
         (fieldTable (plan.trace d.2)) (plan.rows d.2) plan.program.pub :=
-    CrossingRegistration.ram_history plan d.2
+    portRamRead_eq_epoch1 plan d.2
       ((Crossings.fromRouter y.after).sources plan.source.records) rfl
   refine ⟨rs1, rs2, rd, ?_, separated plan y d.2 gate,
     folded plan y d.2 hot (LiveStore.decode off i route xs d committed) ?_ ?_ ?_⟩

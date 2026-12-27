@@ -71,7 +71,8 @@ open private Router.Slots.Checked.rejected from
 attribute [local instance] SpartanOuter.fieldComparison SpartanOuter.lawfulFieldComparison
 
 open Sumcheck in
-private theorem prefix_data {B : OracleBundle} (native : Hosted.NativePart B slotsShape)
+/-- The slot prefix protocol returns its oracle data unchanged. -/
+theorem slotPrefix_keeps_data {B : OracleBundle} (native : Hosted.NativePart B slotsShape)
     (logT : ℕ) (gs : List (RoutedGather B)) (exit : ExitShape) (claims : Weights)
     (data : B.Data) (tr : OracleTranscript (prefixProtocolSpec exit)) :
     ((prefixProtocol native logT gs exit claims).eval data tr).2.2 = data := by
@@ -108,7 +109,9 @@ private theorem prefix_data {B : OracleBundle} (native : Hosted.NativePart B slo
   erw [Choreo.eval.eq_3, Choreo.eval.eq_3, Choreo.eval_bind, h₂]
   rfl
 
-private theorem eval_retain {B : OracleBundle} {A X : Type} {p : OracleProtocolSpec}
+/-- Binding a script that keeps its data to a final `done` returns the script's checks, the mapped
+output and the data. -/
+theorem eval_bind_done_retain {B : OracleBundle} {A X : Type} {p : OracleProtocolSpec}
     (s : Script B B A p) (out : A → X) (data : B.Data) (tr : OracleTranscript p)
     (kept : (s.eval data tr).2.2 = data) :
     (s.bind fun a => Choreo.done (out a) (OracleMap.id B)).eval data
@@ -150,7 +153,7 @@ private theorem bind_retained {B : OracleBundle} {A V : Type} {p tail : OraclePr
   let run := (mix z).eval data tr
   have actual : grouped.eval data ⟨z, Generic.Transcript.append p
       (fun _ => OracleProtocolSpec.done) tr ⟨⟩⟩ = (run.1, (z, output z run.2.1), data) :=
-    eval_retain (mix z) (fun result => (z, output z result)) data tr (kept z tr)
+    eval_bind_done_retain (mix z) (fun result => (z, output z result)) data tr (kept z tr)
   rw [actual]
   exact fun ok => step z tr ok (kept z tr)
 
@@ -181,7 +184,7 @@ variable {a : Admitted} {oracles : ConfiguredOracles a}
     {host : JoinHost a oracles}
 
 /-- The pending check precedes even the first cycle challenge. -/
-private theorem staged_split (source : CycleSource host p) (stmt : host.Statement)
+theorem staged_slot_split (source : CycleSource host p) (stmt : host.Statement)
     (rest : CycleResult host source.links p → Batches oracles.bundle)
     {tail : OracleProtocolSpec} (h : (source.staged stmt rest).Follows tail)
     (data : oracles.bundle.Data) (tr : OracleTranscript tail)
@@ -201,7 +204,9 @@ private theorem staged_split (source : CycleSource host p) (stmt : host.Statemen
 
 open Router.Cycles
 
-private theorem virtual_projection {B : OracleBundle} {domain : Router.Slots.TraceDomain}
+/-- Casting a virtual slot output to the configured output of a nonempty gather list gives its slot
+output and its prefix. -/
+theorem virtual_output_projection {B : OracleBundle} {domain : Router.Slots.TraceDomain}
     {exit : ExitShape} (gs : List (RoutedGather B)) (hne : gs ≠ [])
     (eq : VirtualOutput domain exit = ConfiguredOutput domain exit gs)
     (v : VirtualOutput domain exit) :
@@ -210,7 +215,9 @@ private theorem virtual_projection {B : OracleBundle} {domain : Router.Slots.Tra
   | nil => exact (hne rfl).elim
   | cons => exact ⟨rfl, rfl⟩
 
-private theorem bound_projection {exit : ExitShape} (binding : SlotBinding host)
+/-- For a bound slot statement, the native view, the split and the joined values are those of the
+virtual output. -/
+theorem bound_slot_projection {exit : ExitShape} (binding : SlotBinding host)
     (same : host.exit = exit) (hne : host.registered.gathers ≠ [])
     (eq : VirtualOutput ⟨a.logT⟩ exit =
       ConfiguredOutput ⟨a.logT⟩ host.exit host.registered.gathers)
@@ -220,7 +227,7 @@ private theorem bound_projection {exit : ExitShape} (binding : SlotBinding host)
       host.registered.splits (host.slots stmt) = (host.registered.ofOutput v).isSome ∧
       host.registered.joinedOf (host.slots stmt) = (host.registered.ofOutput v).getD [] := by
   subst exit
-  obtain ⟨slot, pending⟩ := virtual_projection host.registered.gathers hne eq v
+  obtain ⟨slot, pending⟩ := virtual_output_projection host.registered.gathers hne eq v
   intro stmt
   dsimp only [stmt]
   rw [binding.input, binding.keeps, slot]
@@ -228,7 +235,10 @@ private theorem bound_projection {exit : ExitShape} (binding : SlotBinding host)
   rw [pending]
   exact ⟨rfl, rfl, rfl⟩
 
-private theorem checked_cycles (source : CycleSource host p) (b : SlotBinding host)
+/-- A target follows from a checked staged cycle batch at a bound virtual slot output once it
+follows from the projected cycle input, the successful split, the joined parts and the trace claim
+value. -/
+theorem checked_slot_cycles (source : CycleSource host p) (b : SlotBinding host)
     {exit : ExitShape} (same : host.exit = exit) (hne : host.registered.gathers ≠ [])
     (eq : VirtualOutput ⟨a.logT⟩ exit =
       ConfiguredOutput ⟨a.logT⟩ host.exit host.registered.gathers)
@@ -248,7 +258,7 @@ private theorem checked_cycles (source : CycleSource host p) (b : SlotBinding ho
       joined.map Prod.fst = host.registered.joinProviders →
       Join.claimValue joined = v.trace → target) → target := by
   intro stmt joined target accepted
-  obtain ⟨projection, split, parts⟩ := bound_projection b same hne eq v
+  obtain ⟨projection, split, parts⟩ := bound_slot_projection b same hne eq v
   by_cases ok : host.registered.splits (host.slots stmt) = true
   · have present : (host.registered.ofOutput v).isSome := split.symm.trans ok
     obtain ⟨xs, hx⟩ := Option.isSome_iff_exists.mp present
@@ -259,10 +269,10 @@ private theorem checked_cycles (source : CycleSource host p) (b : SlotBinding ho
     exact accepted projection ok actual
       (Join.split_providers _ _ _ actual) (Join.split_claimValue _ _ _ actual)
   · exact ⟨Router.Slots.Checked.rejected fun tr success =>
-      ok (staged_split source stmt rest h data tr success.1)⟩
+      ok (staged_slot_split source stmt rest h data tr success.1)⟩
 
 /-- The last trace and RAM gathers guarantee that the configured result is virtual. -/
-private theorem virtual_type {B : OracleBundle} {domain : Router.Slots.TraceDomain}
+theorem virtualOutput_type_eq {B : OracleBundle} {domain : Router.Slots.TraceDomain}
     {e exit : ExitShape} {gs : List (RoutedGather B)} (same : e = exit) (hne : gs ≠ []) :
     VirtualOutput domain exit = ConfiguredOutput domain e gs := by
   subst e
@@ -325,7 +335,7 @@ theorem evaluated_slot_checked
       intro z
       rw [gathers z]
       simp [gs]
-    let pack := fun z => virtual_type (domain := ⟨a.logT⟩) (exits z) (nonempty z)
+    let pack := fun z => virtualOutput_type_eq (domain := ⟨a.logT⟩) (exits z) (nonempty z)
     let statement := fun z (v : VirtualOutput ⟨a.logT⟩ exit) =>
       (bindings z).statement (cast (pack z) v)
     let batches := fun z v => (source z).staged (statement z v) (rest z)
@@ -368,7 +378,7 @@ theorem evaluated_slot_checked
     have script : mix z = prefixProtocol (slotsNative routing input (lanes z)) a.logT (gs z)
         exit (prefixClaims input (lanes z) (gs z)) := rfl
     rw [script]
-    exact prefix_data (slotsNative routing input (lanes z)) a.logT (gs z) exit
+    exact slotPrefix_keeps_data (slotsNative routing input (lanes z)) a.logT (gs z) exit
       (prefixClaims input (lanes z) (gs z)) data tr
   refine bind_retained mix output data kept next mid cost slots ?_
   intro z tr run v ok same
@@ -377,7 +387,7 @@ theorem evaluated_slot_checked
   have close := cycles z tr
   have evaluated : (mix z).eval data tr = run := rfl
   rw [evaluated] at close
-  have cert := checked_cycles (source z) (bindings z) (exits z) (nonempty z) (pack z)
+  have cert := checked_slot_cycles (source z) (bindings z) (exits z) (nonempty z) (pack z)
     v data (rest z) cost (follows z v) (close ok same rfl rfl count)
   refine cert.weaken ?_ (fun _ _ h => h)
   rw [routes z, gathers z]

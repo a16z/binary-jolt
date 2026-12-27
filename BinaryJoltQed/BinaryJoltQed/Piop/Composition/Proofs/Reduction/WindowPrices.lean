@@ -35,8 +35,7 @@ open private PublicRows.linear PublicRows.native_rounds PublicRows.quadratic_dra
 open private Composition.Configured.column_cost from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Reduction
 open private nodeError_one from BinaryJoltQed.Piop.Ledger.Proofs.Statements
-open private CrossingRegistration.columnCount CrossingRegistration.finishMoves from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (addedColumnCount nativeFinishMoves)
 open private CrossingRegistration.column_moves CrossingRegistration.checked_opening
   CrossingRegistration.opening_follows CrossingRegistration.move_checked from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.OriginalFinishChecked
@@ -264,7 +263,7 @@ theorem public_budget (off : s.placement.integer = none) :
       atNode m.uniform ns = price (s := m.spec) (rows r.openingEvents) := by
   intro r m ns
   have draws : BinaryDraws m.spec (rows r.openingEvents) :=
-    (window_budget i x prog off (CrossingRegistration.columnCount i.frame)).1
+    (window_budget i x prog off (addedColumnCount i.frame)).1
   have cut : ns = (rows r.openingEvents).map Prod.snd := public_cut i x
   rw [cut]
   exact ⟨draws, PathBudget.binary_fits m.uniform draws, PathBudget.binary_price m.uniform draws⟩
@@ -319,7 +318,7 @@ variable (ht : i.frame.logT = a.logT) (hr : i.frame.logKRam = a.logKRam)
 reduction retains its local assignment. The opening reads the public suffix. -/
 theorem placed_split (off : s.placement.integer = none) :
     let v := Original.table i.frame a
-    let sh := reductionShape a (CrossingRegistration.columnCount i.frame)
+    let sh := reductionShape a (addedColumnCount i.frame)
       (crossingClaimCount (.ofPlaced i.frame))
     let p := Original.placement i.frame a ht hr hw
     let o := Original.oracles i.frame a ht
@@ -327,7 +326,7 @@ theorem placed_split (off : s.placement.integer = none) :
       errors (reduceCyclesRoundError v sh)
         (atNode (window i prog).uniform ((replay i x).openingEvents.flatMap Event.nodes)) := by
   intro v sh p o
-  let columns := CrossingRegistration.columnCount i.frame
+  let columns := addedColumnCount i.frame
   have paid := (window_budget i x prog off columns).2.2
   rw [paid]
   exact cast_bind (Moves.batch (reduceCyclesProtocolSpec v sh)) (to_window i prog columns)
@@ -377,7 +376,7 @@ There is no such challenge in the direct branch. -/
 theorem placed_node (off : s.placement.integer = none) (j : ℕ) :
     let o := Original.oracles i.frame a ht
     let p := Original.placement i.frame a ht hr hw
-    let m := CrossingRegistration.finishMoves (oracles := o) prog p
+    let m := nativeFinishMoves (oracles := o) prog p
     ∀ c : ChallengeNode oracleRoles m.spec, phasePosition m.uniform c = 2 + a.logT + j →
       ∃ row, (rows (replay i x).openingEvents)[j]? = some row ∧
         BinarySample ((challengeSpec oracleRoles m.spec).Range c) row.1 ∧
@@ -385,7 +384,7 @@ theorem placed_node (off : s.placement.integer = none) (j : ℕ) :
   intro o p m c pos
   let v := Original.table i.frame a
   let w := tableWindows prog v (portGeometry i.frame)
-  let columns := CrossingRegistration.columnCount i.frame
+  let columns := addedColumnCount i.frame
   let tensors := crossingClaimCount (.ofPlaced i.frame)
   let sh := reductionShape a columns tensors
   let tail := window i prog
@@ -414,7 +413,7 @@ theorem placed_rows (off : s.placement.integer = none) {j : ℕ} {row : Row}
     (found : (rows (replay i x).openingEvents)[j]? = some row) :
     let o := Original.oracles i.frame a ht
     let p := Original.placement i.frame a ht hr hw
-    let m := CrossingRegistration.finishMoves (oracles := o) prog p
+    let m := nativeFinishMoves (oracles := o) prog p
     (Configured.publicNodes s)[(preceding (replay i x)).length + j]? = some row.2 ∧
     ∀ path : Path m.spec, ∃! c : ChallengeNode oracleRoles m.spec,
       c ∈ challengeNodesOn oracleRoles m.spec path ∧
@@ -428,7 +427,7 @@ theorem placed_rows (off : s.placement.integer = none) {j : ℕ} {row : Row}
   intro path
   let w := tableWindows prog (Original.table i.frame a) (portGeometry i.frame)
   let tensors := crossingClaimCount (.ofPlaced i.frame)
-  let columns := CrossingRegistration.columnCount i.frame
+  let columns := addedColumnCount i.frame
   have growth : (replay i x).grows = true := by
     cases h : (replay i x).grows with
     | true => rfl

@@ -31,10 +31,9 @@ open MemoryCarry (AtReturns Protects cost moves ReadTruth)
 open Straddle (Family TableKeyLinkAt)
 open private MemoryCarry.Finish MemoryCarry.value_step from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.MemoryCarry
-open private CrossingRegistration.checked_step CrossingRegistration.carry_checked from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.reader_mem from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.RamExit
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (carry_checked_batch checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (readerFamily_mem)
 open private Configured.StraddlePlacement.load_gate from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Placement.Agreement
 
@@ -80,7 +79,7 @@ private theorem load_separated (absent : f.ranks .store = 0)
     draws accessor d k j, mul_assoc]
   let family := readerFamily g accessor
   let t := (plan.tables d family).table
-  have mem : family ∈ occupiedFamilies g := CrossingRegistration.reader_mem g accessor
+  have mem : family ∈ occupiedFamilies g := readerFamily_mem g accessor
   have isLoad : family = .load := by
     have present : f.ranks family ≠ 0 := bne_iff_ne.mp (List.mem_filter.mp mem).2
     cases e : family with
@@ -170,10 +169,10 @@ private theorem corrected_memory (occupied : occupiedFamilies (portGeometry f) �
   have finish := load_finish plan y d
   let later := errors (Value.valueEvaluationRoundError a.logT (Read.writerCount ports))
     (BytecodeFinish.combinedErrors plan.source)
-  refine Checked.weaken (CrossingRegistration.checked_step (q := q) (schedule := (moves plan).spec)
+  refine Checked.weaken (checked_schedule_step (q := q) (schedule := (moves plan).spec)
     read (PhaseMap.hosted .memoryRead 3) value runs h d
     (err := Read.configuredRoundError ports a.logKRam a.logT) later (cost plan)
-    (fun _ => rfl) (CrossingRegistration.carry_checked first K) ?_) ?_ (fun _ _ ok => ok)
+    (fun _ => rfl) (carry_checked_batch first K) ?_) ?_ (fun _ _ ok => ok)
   · intro tr rd passed
     have stable : rd.2.2 = d := EpochReadChecked.read_stable c (Original.bundle f)
       plan.source.trace rp hooks reads.toInput target d tr
@@ -219,8 +218,8 @@ open Protocol EvalContext Router.Cycles Integer.Bridge
 open JoinHost (CrossingInput)
 open Reduce.Cycles (TableView CanonicalClaimsHold sheetZero pointOf)
 open Configured.LinkProof (adjust)
-open private CrossingRegistration.ram_history CrossingRegistration.cycle_value from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (portRamRead_eq_epoch1 twoPartValue_eq_tableAt)
 open BinaryJoltQed.Piop.Composition (slot_low_bits_slice)
 
 /-- Looking up a family only tests the registered crossing. It ignores both
@@ -383,26 +382,26 @@ private theorem corrected_opening
   have h₄ := read.corrected
   rw [point] at h₁ h₂ h₃ h₄
   rw [← fixed] at h₄
-  rw [CrossingRegistration.ram_history plan d
+  rw [portRamRead_eq_epoch1 plan d
     ((Crossings.fromRouter y.after).sources plan.source.records) rfl] at h₄
   apply (Verifier.Stages.Router.Cycles.Values.mk.injEq _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).mpr
-  refine ⟨h₁.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
-    h₂.trans (CrossingRegistration.cycle_value (a := a) _ _ _),
-    h₃.trans (CrossingRegistration.cycle_value (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    h₄.trans (congrArg₂ (· - ·) (CrossingRegistration.cycle_value (a := a) _ _ _)
+  refine ⟨h₁.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+    h₂.trans (twoPartValue_eq_tableAt (a := a) _ _ _),
+    h₃.trans (twoPartValue_eq_tableAt (a := a) _ _ _), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    h₄.trans (congrArg₂ (· - ·) (twoPartValue_eq_tableAt (a := a) _ _ _)
       (congrArg (scale y.after.output.linked.statement d * ·)
-        (CrossingRegistration.cycle_value (a := a) _ _ _))),
+        (twoPartValue_eq_tableAt (a := a) _ _ _))),
     ?_, ?_, ?_, canonical.2.2.2.2.2.2.1⟩
   · exact congrArg (fun c => c.imm) bc.1
   · exact congrArg (fun c => c.fallThroughPC) bc.1
   · exact congrArg (fun c => c.pcPlusImm) bc.1
   · exact congrArg (fun c => c.pc) bc.1
   · exact congrArg (fun c => c.nextPC) bc.1
-  · exact canonical.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · exact (kind_openings bc.1).1
   · exact (kind_openings bc.1).2.1
-  · exact canonical.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
-  · exact canonical.2.2.2.2.2.1.trans (CrossingRegistration.cycle_value (a := a) _ _ _)
+  · exact canonical.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
+  · exact canonical.2.2.2.2.2.1.trans (twoPartValue_eq_tableAt (a := a) _ _ _)
   · exact (kind_openings bc.1).2.2.1
   · exact (kind_openings bc.1).2.2.2
   · exact congrArg (fun c => c.branch) bc.1
@@ -414,9 +413,8 @@ section Post
 open Protocol EvalContext Router.Cycles Integer.Bridge
 open Reduce.Cycles (sheetZero)
 open Configured.LinkProof (adjust)
-open private CrossingRegistration.shared_opening CrossingRegistration.native_fields
-  CrossingRegistration.empty_ports from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.OccupiedWeights
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeCells_ext portLinkCells_subsingleton shared_opening_agree)
 open private Native.noPortGroups from BinaryJoltQed.Piop.Composition.Defs.Reduction.Native
 
 variable (plan : Native (Original.oracles f a ht) (Original.placement f a ht hr hw))
@@ -464,15 +462,15 @@ private theorem corrected_post (occupied : occupiedFamilies (portGeometry f) ≠
   have rows : (fun j => sheetZero ((Original.table f a).traceRow d j)) =
       fieldTable (plan.trace d) :=
     RecordValueChecked.same_trace plan.source y d (Original.binary f a d)
-  obtain ⟨inc, shared⟩ := CrossingRegistration.shared_opening plan y d m native.2.1.1 rows
+  obtain ⟨inc, shared⟩ := shared_opening_agree plan y d m native.2.1.1 rows
     (fun _ => none) columns
   have fields := canonical.1
   rw [rows] at fields
   have base := corrected_opening plan y d m scale fixed read native.2.1.1 report.address fields
-  have nativeEq := CrossingRegistration.native_fields out.nativeOpening
+  have nativeEq := nativeCells_ext out.nativeOpening
     ({cells with cells := adjust cells.cells z} : plan.Cells) base counts.1 counts.2 inc
   obtain ⟨hf, hc, ho⟩ := Native.noPortGroups plan.load plan.store
-  have ports := CrossingRegistration.empty_ports hf hc ho out.portOpening
+  have ports := portLinkCells_subsingleton hf hc ho out.portOpening
     (plan.host.ports.openingAt out.linked out.point d)
   exact ⟨⟨nativeEq, ports, shared, links.1, route, ranks⟩, links.2⟩
 

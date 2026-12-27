@@ -21,10 +21,9 @@ open Router.Slots (Checked Errors)
 open Integer.Bridge (JoinHost)
 open Memory
 open Memory.Bytecode.HostComposition (errors)
-open private CrossingRegistration.checked_step from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
-open private CrossingRegistration.memoryMoves CrossingRegistration.memory_follows_all from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.UniformSchedule
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (checked_schedule_step)
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration
+  (nativeMemoryMoves nativeMemory_follows)
 
 variable {a : Admitted} {f : Spec.Epoch1.PlacedHeader}
     {ht : f.logT = a.logT} {hr : f.logKRam = a.logKRam} {hw : f.widths = a.widths}
@@ -35,12 +34,12 @@ variable {a : Admitted} {f : Spec.Epoch1.PlacedHeader}
 
 /-- The existing memory schedule, including the original opening. -/
 def schedule : Moves :=
-  CrossingRegistration.memoryMoves (oracles := Original.oracles f a ht) s.native
+  nativeMemoryMoves (oracles := Original.oracles f a ht) s.native
     (Original.placement f a ht hr hw)
 
 theorem follows :
     (withoutInteger s off (Original.access f a) y).Follows (schedule s).spec :=
-  CrossingRegistration.memory_follows_all s off (Original.access f a) y
+  nativeMemory_follows s off (Original.access f a) y
 
 /-- Local node prices. The base restriction shares the configured read rounds. -/
 def prices : Errors (schedule s).spec :=
@@ -119,7 +118,7 @@ theorem checked_bases (d : f.Sheets) :
   let bits := (Original.placement f a ht hr hw).bit d
   have first := EpochReadChecked.checked_restriction (readConfig s.native) (Original.bundle f)
     s.trace (readPlan g) hooks reads.toInput target d (BaseRestriction.carries f bits)
-  refine CrossingRegistration.checked_step (q := q) (schedule := (schedule s).spec)
+  refine checked_schedule_step (q := q) (schedule := (schedule s).spec)
     read (PhaseMap.hosted .memoryRead 3) rest runs (follows s y off) d
     (mid := fun u _ => AtRead s d u) (err := readCost)
     (errors valueCost lastCost) (prices s) (fun _ => rfl) ?_ ?_
@@ -131,7 +130,7 @@ theorem checked_bases (d : f.Sheets) :
   let r := Read.ConfiguredOutput.native plan rd.2.1
   have carry := RecordValueChecked.checked_carry g s.native (Original.table f a)
     sources reads r rd.2.2 (AtRead s d rd.2.1)
-  refine CrossingRegistration.checked_step (q := tail.spec) (schedule := q)
+  refine checked_schedule_step (q := tail.spec) (schedule := q)
     (value rd.2.1) (PhaseMap.hosted .memoryValue 2)
     (fun z => BytecodeFinish.batches s y (claim rd.2.1 z) off)
     (fun z => BytecodeFinish.follows s y (claim rd.2.1 z) off)

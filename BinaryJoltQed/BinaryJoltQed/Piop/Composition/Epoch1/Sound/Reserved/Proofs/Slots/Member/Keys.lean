@@ -22,8 +22,7 @@ open Router.Slots (Checked)
 open scoped ENNReal
 open Memory.Bytecode.HostComposition (errors)
 open CrossingWeight (Separate Combined after_checked after_facts after_error)
-open private CrossingRegistration.checked_contract from
-  BinaryJoltQed.Piop.Composition.Proofs.Reduction.StagedBind
+open BinaryJoltQed.Piop.Composition.Epoch1.CrossingRegistration (keyBatch_checked_contract)
 open private Integer.Bridge.JoinHost.runWith_sound from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 open private CycleSource.batch_iff from
@@ -194,7 +193,7 @@ private theorem link_with
   let kept : Set (old.batch.Out × B.Data) :=
     {q | (repacked q.1, q.2) ∈ next.batch.outputClaims}
   MemberCycle.draw_input corrected (nodeError (phaseLoss s.linkGroups)) terminal
-    (contract_of old next.batch.member kept (CrossingRegistration.checked_contract src))
+    (contract_of old next.batch.member kept (keyBatch_checked_contract src))
     src.KeyMatching (keys_with front fit pointer route cov xs routers wire src members openings
       outputs) (fun x e bad => MemberLoad.key_matching_bound src dims x e bad)
 
