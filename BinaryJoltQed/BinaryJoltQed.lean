@@ -1367,6 +1367,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Replay
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Certificate
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Configured
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Coverage
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.CycleResidual
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.DecodedPointer

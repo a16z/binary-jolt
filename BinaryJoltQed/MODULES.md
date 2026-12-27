@@ -1400,6 +1400,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Certificate.lean) | The M table's pointer certificate | hand-written |
 | [`Piop/Integer/Bridge/Proofs/CommittedFront.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CommittedFront.lean) | The logical vector of the committed arithmetic front | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Configured.lean) | Proofs for the bridge on the configured trace | hand-written |
+| [`Piop/Integer/Bridge/Proofs/Coverage.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Coverage.lean) | The discrepancies of coverage registration | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Cube.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Cube.lean) | Integer-indexed bridge tables and ArkLib's multilinear extensions | hand-written |
 | [`Piop/Integer/Bridge/Proofs/CycleResidual.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CycleResidual.lean) | Carrying the pointer and parity identities through the cycle challenges | hand-written |
 | [`Piop/Integer/Bridge/Proofs/DecodedPointer.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/DecodedPointer.lean) | The cycle that a one-hot pointer names | hand-written |
