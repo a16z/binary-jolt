@@ -2302,6 +2302,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Configured/Cycle/Gather.lean`](BinaryJoltQed/Piop/Stages/Configured/Cycle/Gather.lean) | The gather member of `router.cycles` | hand-written |
 | [`Piop/Stages/Configured/Cycle/GatherCert.lean`](BinaryJoltQed/Piop/Stages/Configured/Cycle/GatherCert.lean) | The gather member of `router.cycles` is certified | hand-written |
 | [`Piop/Stages/Configured/Cycle/Routers.lean`](BinaryJoltQed/Piop/Stages/Configured/Cycle/Routers.lean) | The five cycle routers of `router.cycles`, for any native configuration | hand-written |
+| [`Piop/Stages/Configured/Slots.lean`](BinaryJoltQed/Piop/Stages/Configured/Slots.lean) | `router.slots` in prefix mode | hand-written |
+| [`Piop/Stages/Configured/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/Configured/SlotsCert.lean) | The certificate of `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/Cycles/Defs.lean`](BinaryJoltQed/Piop/Stages/Cycles/Defs.lean) | The records of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Mirror.lean`](BinaryJoltQed/Piop/Stages/Cycles/Mirror.lean) | The mirror identities of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Cycles/Reduce.lean`](BinaryJoltQed/Piop/Stages/Cycles/Reduce.lean) | The final cycle reduction `reduce.cycles` as a draw and a batch | hand-written |
@@ -2327,8 +2329,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
 | [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |
-| [`Piop/Stages/M/Bridge/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Slots.lean) | `router.slots` in prefix mode | hand-written |
-| [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode | hand-written |
+| [`Piop/Stages/M/Bridge/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Slots.lean) | `router.slots` in prefix mode for RV64IM | hand-written |
+| [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode for RV64IM | hand-written |
 | [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/Context.lean`](BinaryJoltQed/Piop/Stages/M/Front/Context.lean) | The public context of the RV64IM integer front | hand-written |
 | [`Piop/Stages/M/Front/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/M/Front/ErrorBound.lean) | The soundness error of the exponent checks in closed form | hand-written |

@@ -175,7 +175,8 @@ mask-2 lane residual, true value identities and zero data side polynomials, it r
 claims of `router.slots`: the folds at the slot point `x`, the data side polynomials vanishing at
 `x`, the value bind's claims and, with a straddle family, the pending straddle claims. -/
 def outerToSlotsZicclsm :
-    Stage O SpartanOuterInput (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm)) :=
+    Stage O SpartanOuterInput
+      (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) adm.occupancy.any) :=
   (((spartanOuterZicclsmStage adm view bitsOf).beside fun d =>
         Zicclsm.StraddleValuesHold (Zicclsm.loadValueTables adm view bitsOf)
           (Zicclsm.storeValueTables adm view bitsOf) adm.occupancy d ∧
@@ -220,11 +221,13 @@ theorem outerToSlotsZicclsm_cert :
       (Zicclsm.storeValueTables adm view bitsOf) (zicclsmFrontStart adm view bitsOf) y d
     unfold routerSlotsZicclsmStage
     cases adm.occupancy.any
-    · dsimp only [cond, routerSlotsOrdinaryStage, Stage.seq, zicclsmSlotsDraw, drawStage]
+    · dsimp only [zicclsmSlotsForm, routerSlotsOrdinaryStage, Stage.seq, slotsPrefixDraw,
+        drawStage]
       rw [frontSide_zero_iff]
       exact ⟨fun h => ⟨base h.1.2, h⟩, fun h => h.2⟩
-    · dsimp only [cond, routerSlotsStraddleStage, Stage.seq, zicclsmSlotsDraw, drawStage]
-      rw [frontSide_zero_iff, GatherPolys.holds_iff]
+    · dsimp only [zicclsmSlotsForm, prefixRouterSlotsSideStage, Stage.seq, slotsPrefixDraw,
+        drawStage]
+      rw [frontSide_zero_iff, ZicclsmSlotGathers.toSlotsGathers_holds, GatherPolys.holds_iff]
       exact ⟨fun h => ⟨base h.1.2, h.1.1, h⟩, fun h => h.2.2⟩
 
 /-! ## The side families of the protection and overlap tables -/
