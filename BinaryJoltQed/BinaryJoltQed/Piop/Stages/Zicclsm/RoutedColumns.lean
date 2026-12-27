@@ -39,8 +39,11 @@ Only the cycle-`j` column of the routed witness is compared, so the records and 
 * `crossingLoadsAdmitted_of_zicclsmPre`: without the load family no cycle fetches a crossing
   load, since a crossing cycle then carries a store record, whose kind the key link gives to the
   fetched row.
-* `zicclsmRoutedColumns_of_pre`, `straddleCyclesQuiet_of_zicclsmPre`: the same under
-  `ZicclsmPre`, with the stored rows and the crossing loads as premises.
+* `zicclsmRoutedColumns_of_pre`, `straddleCyclesQuiet_of_zicclsmPre`: the routing identity and
+  the quiet straddling cycles under `ZicclsmPre` alone, and the five corollaries
+  `portOverlapResidual_eq_zero_of_zicclsmPre`, `portOverlapValue_eq_zero_of_zicclsmPre`,
+  `writeCyclesDisjoint_of_zicclsmPre`, `combinedProtection_splits_of_zicclsmPre` and
+  `zicclsmProtectionSide_zero_of_zicclsmPre`.
 -/
 
 noncomputable section
@@ -458,25 +461,86 @@ theorem crossingLoadsAdmitted_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm v
   have store := store_pairs_store _ (List.mem_iff_get.mpr ⟨h, rfl⟩)
   exact (isStore_eq_stores_of_accessKind zicclsmConfiguration_lines kind).symm.trans store
 
-/-- **The mask-2 routing identity under the input claims of the Zicclsm PIOP**, given that every
-cycle fetches a stored row (`ZicclsmCyclesStored`) and that without the load family no cycle
-fetches a crossing load (`Constraints.Run.CrossingLoadsAdmitted`). -/
-theorem zicclsmRoutedColumns_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
-    (stored : ZicclsmCyclesStored adm (bitsOf d))
-    (admitted : Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration
-      adm.occupancy.hasLoad (bitsOf d) adm.widths adm.pub) :
+/-- **The mask-2 routing identity under the input claims of the Zicclsm PIOP.** The counts and
+increments of the decoded reading are Boolean, one-hot chunks are a conjunct of
+`ZicclsmNativePre`, every cycle fetches a stored row (`zicclsmCyclesStored_of_pre`), and without
+the load family no cycle fetches a crossing load (`crossingLoadsAdmitted_of_zicclsmPre`). -/
+theorem zicclsmRoutedColumns_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d) :
     ZicclsmRoutedColumns adm (bitsOf d) (adm.readingOf (adm.straddleRowsOf view d)) :=
   zicclsmRoutedColumns_of_cycles (readingOf_count_bit adm _) (readingOf_increment_bit adm _)
-    pre.1.2.2.2.2.1 stored admitted
+    pre.1.2.2.2.2.1 (zicclsmCyclesStored_of_pre view bitsOf d pre)
+    (crossingLoadsAdmitted_of_zicclsmPre view bitsOf d pre)
 
 /-- **No native store change at a straddling cycle under the input claims of the Zicclsm
-PIOP**, given `ZicclsmCyclesStored` and `Constraints.Run.CrossingLoadsAdmitted`. -/
-theorem straddleCyclesQuiet_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
-    (stored : ZicclsmCyclesStored adm (bitsOf d))
-    (admitted : Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration
-      adm.occupancy.hasLoad (bitsOf d) adm.widths adm.pub) :
+PIOP.** -/
+theorem straddleCyclesQuiet_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d) :
     StraddleCyclesQuiet adm (bitsOf d) :=
   straddleCyclesQuiet_of_routedColumns view bitsOf d pre
-    (zicclsmRoutedColumns_of_pre view bitsOf d pre stored admitted)
+    (zicclsmRoutedColumns_of_pre view bitsOf d pre)
+
+/-! ## No overlap and disjoint write cycles -/
+
+variable (H : PortMemoryHooks O adm.layout.logKRam adm.layout.logT)
+
+/-- **No overlap on the cube under the input claims of the Zicclsm PIOP**:
+`portOverlapResidual_eq_zero_of_pre` with the straddling-cycle premise discharged by
+`straddleCyclesQuiet_of_zicclsmPre`. What remains is that every port read falls on a record's
+cycle (`PortReadsAtRecords`). -/
+theorem portOverlapResidual_eq_zero_of_zicclsmPre (d : O.Data)
+    (pre : ZicclsmPre adm view bitsOf d) (reads : PortReadsAtRecords adm view H d) :
+    ∀ bit cycle, portOverlapResidual H (Tables.protectedMask adm.protectedWords)
+      (Tables.store adm.widths (bitsField (bitsOf d)) adm.pub)
+      (Tables.incTable (bitsField (bitsOf d))) d bit cycle = 0 :=
+  portOverlapResidual_eq_zero_of_pre view H bitsOf d pre reads
+    (straddleCyclesQuiet_of_zicclsmPre view bitsOf d pre)
+
+/-- **The overlap `E(p)` is zero at every bit point** under the input claims of the Zicclsm
+PIOP and `PortReadsAtRecords`: the coefficient of `γ_p γ_mem` that `memory.read` tests
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:72-90`). -/
+theorem portOverlapValue_eq_zero_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (reads : PortReadsAtRecords adm view H d) (p : Fin 6 → F128) :
+    portOverlapValue H (Tables.protectedMask adm.protectedWords)
+      (Tables.store adm.widths (bitsField (bitsOf d)) adm.pub)
+      (Tables.incTable (bitsField (bitsOf d))) d p = 0 :=
+  portOverlapValue_eq_zero_of_pre view H bitsOf d pre reads
+    (straddleCyclesQuiet_of_zicclsmPre view bitsOf d pre) p
+
+/-- **Native and port writes fall on disjoint cycles under the input claims of the Zicclsm
+PIOP**: what remains is that every port write falls on a store record's cycle
+(`PortWritesAtStores`). -/
+theorem writeCyclesDisjoint_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (writes : PortWritesAtStores adm view H d) :
+    WriteCyclesDisjoint H (zicclsmProtectedResidual adm (bitsOf d)) d :=
+  writeCyclesDisjoint_of_pre view H bitsOf d pre writes
+    (straddleCyclesQuiet_of_zicclsmPre view bitsOf d pre)
+
+/-- **The combined protection residual splits on the cube under the input claims of the Zicclsm
+PIOP** and `PortWritesAtStores`. -/
+theorem combinedProtection_splits_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (writes : PortWritesAtStores adm view H d) :
+    (∀ k (bit : Fin 64) (cycle : Fin (2 ^ adm.layout.logT)),
+        combinedProtectionResidual H (zicclsmProtectedResidual adm (bitsOf d))
+          (Tables.protectedMask adm.protectedWords) d (bits bit) (bits cycle) k = 0) ↔
+      (∀ bit cycle, zicclsmProtectedResidual adm (bitsOf d) bit cycle = 0) ∧
+        ∀ k bit cycle,
+          Tables.protectedMask adm.protectedWords k * H.portWrites d k bit cycle = 0 :=
+  combinedProtection_splits_of_pre view H bitsOf d pre writes
+    (straddleCyclesQuiet_of_zicclsmPre view bitsOf d pre)
+
+/-- **The protection side claim of `router.cycles` under the input claims of the Zicclsm
+PIOP**: what remains is `PortWritesAtStores` and the port writes vanishing at the protected
+words. -/
+theorem zicclsmProtectionSide_zero_of_zicclsmPre
+    (HC : CycleRoutersInput adm.layout.logT →
+      PortMemoryHooks O adm.layout.logKRam adm.layout.logT)
+    (c : CycleRoutersInput adm.layout.logT) (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
+    (writes : PortWritesAtStores adm view (HC c) d)
+    (noPorts : ∀ k bit cycle,
+      Tables.protectedMask adm.protectedWords k * (HC c).portWrites d k bit cycle = 0) :
+    ∀ k, (zicclsmProtectionSide adm view bitsOf HC
+      (fun _ d => zicclsmProtectedResidual adm (bitsOf d))
+      (Tables.protectedMask adm.protectedWords)).poly c d k = 0 :=
+  zicclsmProtectionSide_zero_of_pre view bitsOf HC c d pre writes
+    (straddleCyclesQuiet_of_zicclsmPre view bitsOf d pre) noPorts
 
 end BinaryJoltQed.Piop.Stages
