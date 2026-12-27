@@ -12,7 +12,8 @@ pub(crate) const FIELD_BYTES: usize = 16;
 pub(crate) const SKIP: usize = 4;
 pub(crate) const BITS: usize = 1600;
 pub(crate) const POINTS: usize = 81;
-pub(crate) const SHARED_TICK_FIELDS: usize = 11264;
+const SHARED_TICK_FIELDS: usize = 11264;
+const _: () = assert!(SHARED_TICK_FIELDS <= 16 * 64 * LANES);
 
 /// Prefix lengths in each half of a logical block domain. One extra block
 /// represents every omitted group in a segment.
@@ -113,32 +114,44 @@ impl Groups {
                 .ok_or(fields)?;
             Ok::<_, usize>(address)
         };
+        if segments == 0 {
+            return Err(0);
+        }
         let stored = self.stored as usize;
+        let extent =
+            region(segments * stored * BITS * BLOCK_WORDS * size_of::<u64>() / FIELD_BYTES)?;
+        let rows = [region(a * BITS)?, region(b * BITS)?];
+        let embed = region(512 * size_of::<u32>() / FIELD_BYTES)?;
+        let point = region(y_vars)?;
+        let weights = region(BITS)?;
+        let constants = region(BITS)?;
+        let powers = region(6 * 256)?;
+        let nibbles = region(64 * 16)?;
+        let eq = region((1 << (y_vars - SKIP + 1)) - 1)?;
+        let out = region(POINTS)?;
+        let sums = region(3)?;
+        let opening_point = region(n_log)?;
+        let opening_eq = region(stored * BLOCK_WORDS)?;
+        let opening = region(16 * 64 * LANES * segments)?;
         let buffers = Buffers {
-            extent: region(
-                segments * stored * BITS * BLOCK_WORDS * size_of::<u64>() / FIELD_BYTES,
-            )?,
-            rows: [region(a * BITS)?, region(b * BITS)?],
-            embed: region(512 * size_of::<u32>() / FIELD_BYTES)?,
-            point: region(y_vars)?,
-            weights: region(BITS)?,
-            constants: region(BITS)?,
-            powers: region(6 * 256)?,
-            nibbles: region(64 * 16)?,
-            eq: region((1 << (y_vars - SKIP + 1)) - 1)?,
-            out: region(POINTS)?,
-            sums: region(3)?,
-            opening_point: region(n_log)?,
-            opening_eq: region(stored * BLOCK_WORDS)?,
-            opening: region(16 * 64 * LANES * segments)?,
+            extent,
+            rows,
+            embed,
+            point,
+            weights,
+            constants,
+            powers,
+            nibbles,
+            eq,
+            out,
+            sums,
+            opening_point,
+            opening_eq,
+            opening,
+            // Shared ticks execute strictly between output/middle and final input openings,
+            // when `opening` (`25,600 * segments` fields >= `SHARED_TICK_FIELDS`) is unused.
             #[cfg(feature = "cuda")]
-            shared_tick: 0,
-        };
-        let _shared_tick = region(SHARED_TICK_FIELDS)?;
-        #[cfg(feature = "cuda")]
-        let buffers = Buffers {
-            shared_tick: _shared_tick,
-            ..buffers
+            shared_tick: opening,
         };
         let _end = base.checked_add(bytes as u64).ok_or(bytes)?;
         Ok((buffers, bytes))
