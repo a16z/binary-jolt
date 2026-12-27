@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Configured.Bytecode
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.GatherCert
 import BinaryJoltQed.Piop.Stages.HostedBatchCert
 import BinaryJoltQed.Piop.Stages.Memory.BytecodeCert
 
@@ -57,13 +58,6 @@ theorem haltCheckStage_cert {O : OracleBundle} {In Out : Type} (next : In → Ou
 
 /-! ## The batch -/
 
-/-- A sum of polynomials sums over the cube to the sum of their sums. -/
-private theorem cubeSum_finsum {n : ℕ} {ι : Type} [Fintype ι]
-    (p : ι → MvPolynomial (Fin n) F128) :
-    Hosted.cubeSum (∑ i, p i) = ∑ i, Hosted.cubeSum (p i) := by
-  simp only [Hosted.cubeSum, map_sum]
-  exact Finset.sum_comm
-
 /-- A scaled polynomial sums over the cube to the scaled sum. -/
 private theorem cubeSum_C_mul {n : ℕ} (a : F128) (p : MvPolynomial (Fin n) F128) :
     Hosted.cubeSum (C a * p) = a * Hosted.cubeSum p := by
@@ -76,7 +70,7 @@ variable {A : Type} [Fintype A] (addedRow : A → Fin (2 ^ V.layout.logKBytecode
 theorem cubeSum_summand (x : Points V.layout) (γ : BytecodeTerm ⊕ A → F128)
     (bits : V.layout.BitTable) :
     Hosted.cubeSum (V.summand addedRow x γ bits) = ∑ s, γ s * V.trueValue addedRow x bits s := by
-  simp only [summand, cubeSum_finsum, cubeSum_C_mul, cubeSum_onePartProd, List.map_cons,
+  simp only [summand, cubeSum_fintype_sum, cubeSum_C_mul, cubeSum_onePartProd, List.map_cons,
     List.map_nil, List.prod_cons, List.prod_nil, mul_one, trueValue]
 
 omit [Fintype A] in
