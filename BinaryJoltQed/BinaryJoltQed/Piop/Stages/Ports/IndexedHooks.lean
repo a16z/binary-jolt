@@ -297,10 +297,20 @@ def readPortsIndexedTranscript (draws : ReadPortsDraws mem H.readsVirtually hasS
     ((readPortsIndexedBatch H hasStore bitsOf).transcript β rounds sent)
 
 /-- **The verifier's checks of `memory.read` with indexed hooks**, in transcript order: those of
-`eval_memoryReadPorts` at the hooks `H.atInput x` of the input's port input and bit point. The
-round checks of the `a + t` rounds start from the combined claim `σ`, and `"terminal"` checks
-`v' = readPortsTerminalValue`, whose port reads `(Σ_i port_ra[i]) ramVal` are the same for every
-`(r, p)`: only the claims name `RA_P(r, p)`. The output carries the port input `r`.
+`eval_memoryReadPorts` at the hooks `H.atInput x`, the plain hooks that `H` gives at the port
+input `x.ports` and the bit point `x.base.p`. The checks do not depend on that choice:
+
+* the round checks of the `a + t` rounds from
+  `σ = β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M (ramRead + γ_mem c_mem)`
+  (`readPortsCombinedClaim`), which give `(a_ram, r₄)` and `v'`
+  (`crates/binary-jolt-verifier/src/stages/engine.rs:723-735`);
+* `"terminal"`: `v' = readPortsTerminalValue`, the native terms of `eval_memoryRead` plus the
+  port reads `(Σ_i port_ra[i]) ramVal` and, with a store family, the protected port writes
+  `e γ_p eq(q, a_ram) C̃(a_ram) Σ_w port_wa[w]`
+  (`crates/binary-jolt-verifier/src/stages/engine.rs:744-797`).
+
+The port reads are the same for every `(r, p)`: only the claims name `RA_P(r, p)`. The output
+carries the port input `r`.
 `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
 theorem eval_memoryReadPortsIndexed (x : ReadPortsIndexedInput mem PortIn H.readsVirtually)
     (d : O.Data) (draws : ReadPortsDraws mem H.readsVirtually hasStore) (β : ReadMember → F128)

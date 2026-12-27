@@ -52,6 +52,8 @@ claims of the batch hold with probability at most `1 / |F|` over `(γ_v, γ_f)`.
 * `RegisterIdentity`, `RamValueIdentity`, `RamFinalIdentity`, `valueInputLanguage`,
   `valueOutputLanguage`: the claims before and after the stage.
 * `ValueMember`: the members, `registers` and `ram`.
+* `valueViewClaims`, `valueViewInitial`: the claims of `memory.read` and the initial memory `ι`
+  that a view reads.
 * `valueClaim`, `valuePolynomial`: each member's input claim and its polynomial in the cycle
   variables, a sum of products of multilinear extensions of cycle tables.
 * `valueBatch`: the batch; `valueDraw`: the draw of `(γ_v, γ_f)` before it.
@@ -372,6 +374,19 @@ instance : Fintype ValueMember :=
 theorem ValueMember.sum_univ (f : ValueMember → F128) : ∑ m, f m = f .registers + f .ram :=
   Finset.sum_pair (by decide)
 
+/-- **The claims of `memory.read` that a view reads at `z`**: the value claims `registersVal`,
+`ramVal`, `ramFinal`, the points `a_ram`, `p`, `r₄` and the draw `γ_p` that `memory.value` starts
+from. No Rust counterpart: a view pairs these claims with an initial memory, and this names the
+first part. -/
+abbrev valueViewClaims {I : Type} (view : I → ValueInput mem × F128) (z : I) : ValueInput mem :=
+  (view z).1
+
+/-- **The initial memory that a view reads at `z`**, the value `ι` at `(a_ram, p)` that Rust adds
+to both RAM claims (`RamInitialInput + RamInitialImage` for a public program; see
+`initialMemoryAt`). No Rust counterpart: this names the second part of the view. -/
+abbrev valueViewInitial {I : Type} (view : I → ValueInput mem × F128) (z : I) : F128 :=
+  (view z).2
+
 /-- **The input claim of each member**, from the claims of `memory.read` beside an initial memory
 `ι` (`view`) and `(γ_v, γ_f)`: `RegistersVal` for the registers, and
 `γ_v (RamVal + ι) + γ_f (RamFinal + ι)` for the RAM. Rust adds `RamInitialInput + RamInitialImage`
@@ -379,10 +394,10 @@ to both RAM claims, which is `M̃₀(a_ram, p)` (`initialMemoryAt`) for a public
 `crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::inputs` (lines 449-514) -/
 def valueClaimAt {I : Type} (view : I → ValueInput mem × F128)
     (x : WithValue I (Fin 2 → F128)) : ValueMember → F128
-  | .registers => (view x.claims).1.registersVal
+  | .registers => (valueViewClaims view x.claims).registersVal
   | .ram =>
-    x.value 0 * ((view x.claims).1.ramVal + (view x.claims).2) +
-      x.value 1 * ((view x.claims).1.ramFinal + (view x.claims).2)
+    x.value 0 * ((valueViewClaims view x.claims).ramVal + valueViewInitial view x.claims) +
+      x.value 1 * ((valueViewClaims view x.claims).ramFinal + valueViewInitial view x.claims)
 
 /-- **The input claim of each member** at the public initial memory `ι = M̃₀(a_ram, p)`. Rust:
 `RamValEvaluationSymbolic::input_expression`
@@ -640,21 +655,36 @@ def memoryValueTranscript (γ : Fin 2 → F128) (β : ValueMember → F128)
     OracleTranscript (memoryValueStage mem bitsOf).spec :=
   memoryValueTranscriptAt mem bitsOf initialView γ β rounds values
 
-/-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryValueStageAt`). On the
-draws `γ = (γ_v, γ_f)` and `β`, the rounds and the sent values, the verifier makes the round
-checks of the rounds `gᵢ`, `rᵢ`, with each coefficient of `X` recovered from its target
-(`decode`), from the combined claim; they give `r₅` and `v'`. It then makes the terminal check
-and outputs the sent values as the openings at `r₅`. Because each coefficient of `X` is
-recovered from the target, the round checks pass on every transcript
-(`roundChecks_decodeRounds`), so the terminal check is the test. -/
+/-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryValueStageAt`). The view
+gives the claims `x` of `memory.read` (`valueViewClaims`) and the initial memory `ι`
+(`valueViewInitial`) at `z`. On the draws
+`γ = (γ_v, γ_f)` and `β`, the rounds and the sent values `rdWa, store, inc, ramRa`:
+
+* the round checks of the `t` rounds `gᵢ`, `rᵢ`, with each coefficient of `X` recovered from its
+  target (`decode`), from the combined claim
+  `σ = β_R registersVal + β_M (γ_v (ramVal + ι) + γ_f (ramFinal + ι))`; they give `r₅` and `v'`.
+  Rust forms `σ` in `crates/binary-jolt-verifier/src/stages/engine.rs:723-728` and runs the
+  rounds at line 735;
+* `"terminal"`: with `ℓ = lt(r₅, r₄)` and the protection weight `w = γ_p C̃(a_ram)`
+  (`protectionWeightAt`, `C` the indicator of the protected words),
+  `v' = β_R (ℓ rdWa inc + ℓ rdWa store inc) +
+  β_M (γ_v ℓ ramRa store inc + γ_f ramRa store inc + γ_v w eq(r₄, r₅) store inc)`.
+  Rust: `crates/binary-jolt-verifier/src/stages/engine.rs:744-797` (the check at line 795), with
+  the register term of
+  `crates/binary-jolt-verifier/src/stages/memory/value/val_evaluation.rs:168-180`.
+
+It outputs the sent values as the openings at `(a_ram, p, r₅)`. Because each coefficient of `X`
+is recovered from the target, the round checks pass on every transcript
+(`roundChecks_decodeRounds`), so the terminal check is the test.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (lines 305-315) -/
 theorem eval_memoryValueAt {I : Type} (view : I → ValueInput mem × F128) (z : I)
     (d : O.Data) (γ : Fin 2 → F128) (β : ValueMember → F128)
     (rounds : OracleTranscript (valueBatchAt mem bitsOf view).roundsSpec)
     (rdWa store inc ramRa : F128) :
     ((memoryValueStageAt mem bitsOf view).script z).eval d
         (memoryValueTranscriptAt mem bitsOf view γ β rounds ⟨rdWa, store, inc, ramRa⟩) =
-      let x := (view z).1
-      let ι := (view z).2
+      let x := valueViewClaims view z
+      let ι := valueViewInitial view z
       let γ_v := γ 0
       let γ_f := γ 1
       let claim := β .registers * x.registersVal +
@@ -681,8 +711,15 @@ theorem eval_memoryValueAt {I : Type} (view : I → ValueInput mem × F128) (z :
     false_or, Option.map_none]
   rfl
 
-/-- **The verifier's checks of `memory.value` of a public program**, at
-`ι = M̃₀(a_ram, p)` (`eval_memoryValueAt`). -/
+/-- **The verifier's checks of `memory.value` of a public program**: those of
+`eval_memoryValueAt` at the initial memory `ι = M̃₀(a_ram, p)` (`initialMemoryAt`), the public
+initial RAM read at `(a_ram, p)`. The round checks run from
+`σ = β_R registersVal + β_M (γ_v (ramVal + ι) + γ_f (ramFinal + ι))`
+(`crates/binary-jolt-verifier/src/stages/engine.rs:723-735`) and `"terminal"` checks, with
+`ℓ = lt(r₅, r₄)` and `w = γ_p C̃(a_ram)` (`protectionWeightAt`),
+`v' = β_R (ℓ rdWa inc + ℓ rdWa store inc) +
+β_M (γ_v ℓ ramRa store inc + γ_f ramRa store inc + γ_v w eq(r₄, r₅) store inc)`
+(`crates/binary-jolt-verifier/src/stages/engine.rs:744-797`). -/
 theorem eval_memoryValue (x : ValueInput mem) (d : O.Data) (γ : Fin 2 → F128)
     (β : ValueMember → F128) (rounds : OracleTranscript (valueBatch mem bitsOf).roundsSpec)
     (rdWa store inc ramRa : F128) :
