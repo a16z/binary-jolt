@@ -1,3 +1,4 @@
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.BaseWords
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FrontClaims
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Halting
 
@@ -19,8 +20,14 @@ table, and `zicclsmHalts`. The value bind's identity is `Zicclsm.StraddleValueHo
 (`Zicclsm.straddleValuesHold_iff`). These claims give the claims `ZicclsmDecodedPre`, which
 `zicclsmPre_haltingSailRun_of_matches` consumes (`zicclsmDecodedPre_of_frontClaims`), when the
 front's port tables are the decoded store increments (`ZicclsmPortWritesDecoded`), its protection
-tables are the admitted ones (`ZicclsmFrontParams.ofAdmitted`), and under the unproved premise
-`ZicclsmFrontGaps`: the bound on the base words, which the front does not check. The protection
+tables are the admitted ones (`ZicclsmFrontParams.ofAdmitted`), and the base words of the live
+records leave room for their successor. The front does not check the base words; the tail does,
+with the port member `PortBounds`. Since the front chain is certified, its true input claims give
+some true output claims (`Stage.Cert.exists_post`), the seam turns them into the tail's input
+claims, and the `PortBounds` gap among those gives the bound (`zicclsmBaseWords_of_frontPre`).
+That step needs the census tiles, one-hot digits from the `OneHot` members
+(`ZicclsmOneHotMembersRead`, unproved) and the bounds carries reading the committed top cells
+(`BoundsCarriesReadTopCells`). The protection
 claims need no unprotected word: at each cycle the key link leaves a RAM word with no record
 increment (`ZicclsmAdmitted.exists_increment_eq_zero`). The one-hot digits of `ZicclsmPre` are
 not needed: the reconstruction reads only decoded values, and the front's fit of the record
@@ -47,6 +54,7 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction
 open BinaryJoltQed.Protocol
+open BinaryJoltQed.Piop.Straddle (Family)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open BinaryJoltQed.Spec.Epoch1 (HaltingSailRun Instance Shape)
 open StraddlePort
@@ -107,24 +115,76 @@ local notation "tailZ" => zicclsmTailStage adm view.toSizedTable mirror G claims
 local notation "stageZ" => rv64iZicclsmStage adm (pZ) view bitsOf mirror H G plan K ν
   base tile pushW r₀ order oracle tailOf
 
+/-- **The tail's `PortBounds` member bounds the base words at every true front input.** Let the
+front chain feed the tail (`FrontFeedsTail`), let the claimed halt hold, and let the input claims
+of the front chain hold at committed data `d`. The front chain is certified
+(`frontChainZicclsm_cert_cells`), so some output of it has true output claims
+(`Stage.Cert.exists_post`), and the seam makes the tail's input claims true at its image. With a
+family, those claims state the gaps of the port members other than `PortAccess` and `PortWrite`
+at every port point, `PortBounds` among them. With the tiles that the verifier computes from the
+census (`zicclsmCensusTile`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::selects`), one-hot
+digits from the `OneHot` members (`ZicclsmOneHotMembersRead`) and the bounds carries reading the
+top cells (`BoundsCarriesReadTopCells`), the successor of every live record's base word is a RAM
+word (`ZicclsmAdmitted.straddleBase_succ_lt_of_routerGaps`). -/
+theorem zicclsmBaseWords_of_frontPre (htile : tile = zicclsmCensusTile adm)
+    (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm)
+    (oneHot : ZicclsmOneHotMembersRead adm (pubZ) G (drawnZ) view.toSizedTable)
+    (carries : ∀ q d, BoundsCarriesReadTopCells adm G (tableZ q) view.toSizedTable d)
+    (halts : zicclsmHalts adm) {x : SpartanOuterInput} {d : O.Data} (pre : (frontZ).Pre x d)
+    (family : Family) (m : ℕ) (hm : adm.occupancy.records family = some m)
+    (g : ℕ) (hg : g < (adm.census family).live) :
+    (adm.straddleRowsOf view.toSizedTable d family g).baseWord + 1 < 2 ^ adm.layout.logKRam := by
+  cases hany : adm.occupancy.any
+  · exact absurd hm (adm.records_ne_some_of_any_eq_false hany family m)
+  obtain ⟨y, post⟩ := (frontChainZicclsm_cert_cells (p := pZ) (view := view.toSizedTable)
+    (bitsOf := bitsOf)).exists_post pre
+  have claims := ZicclsmTailInputHolds.ports ((seam y d).mp ⟨post, halts⟩) hany default
+  subst htile
+  refine adm.straddleBase_succ_lt_of_routerGaps (oneHot _ _ _ claims) (fun m ha hw => ?_)
+    (straddleBoundsRead_of_tiles
+      (portTilesLive_fixedPublics (admitted := adm.memoryView) adm base pushW
+        (tailOf y).ports default)
+      (carries default d)) family m hm g hg
+  have gap := claims m ha hw
+  rw [zicclsmPortDrawnTables_C] at gap
+  exact (G.gapDrawn_ofTable (tableZ) default m _ d).symm.trans gap
+
 /-- **The `RV64I_Zicclsm` PIOP is sound for halting Sail runs.** Let a mask-2 admitted context
-match an epoch-1 instance `i` (`ZicclsmAdmittedMatchesInstance`), and take the premises of
-`rv64iZicclsm_cert`: the trace view and the bit table read the same committed data
-(`LayoutTableAgrees`) and the front chain feeds the tail (`FrontFeedsTail`). Let the front's port
-tables be the decoded store increments (`ZicclsmPortWritesDecoded`), with the admitted protection
-tables (`ZicclsmFrontParams.ofAdmitted`), and assume the bound on the base words, which the front
-does not check (`ZicclsmFrontGaps`). If `i` has no halting Sail run, some state function is false
-on the empty transcript, stays false under every prover message, makes the verifier reject from a
-false state, and turns from false to true at challenge `c` with probability at most `err c`; along
-every run of the verifier these errors sum to at most the stage's error bound
-(`rv64iZicclsmStage_errBound`).
+match an epoch-1 instance `i` (`ZicclsmAdmittedMatchesInstance`). If `i` has no halting Sail run,
+some state function is false on the empty transcript, stays false under every prover message,
+makes the verifier reject from a false state, and turns from false to true at challenge `c` with
+probability at most `err c`; along every run of the verifier these errors sum to at most the
+stage's error bound (`rv64iZicclsmStage_errBound`). The base words of the live records come from
+the tail's `PortBounds` member (`zicclsmBaseWords_of_frontPre`). The remaining premises, and why
+each is still one:
+
+* `agrees`: the trace view and the bit table read the same committed data
+  (`LayoutTableAgrees`), a premise of the tail in `rv64iZicclsm_cert`, not proved there;
+* `seam`: the front chain feeds the tail (`FrontFeedsTail`), a premise of `rv64iZicclsm_cert`,
+  not proved there (`Zicclsm/Seam.lean` lists what it needs);
+* `writes`: the front's port tables are the decoded store increments
+  (`ZicclsmPortWritesDecoded`); the tail checks the port writes only through the `PortWrite`
+  member at the drawn points, not at every word, bit and cycle;
+* `htile`: the tile of each family is the indicator of its live records, as the verifier computes
+  it from the census
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/family.rs::TileTable::selects`); the
+  composition leaves the tiles a parameter;
+* `oneHot`: the `OneHot` members make the digits one-hot (`ZicclsmOneHotMembersRead`), a step
+  that is not proved;
+* `carries`: the bounds carries read the committed top cells (`BoundsCarriesReadTopCells`), a
+  fact about the geometry `G` and the chunk reads `K`, `ν`, which the composition leaves as
+  parameters.
+
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
     (m : ZicclsmAdmittedMatchesInstance i adm)
     (agrees : LayoutTableAgrees view.toSizedTable bitsOf)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm)
     (writes : ZicclsmPortWritesDecoded (pZ) view.toSizedTable)
-    (gaps : ZicclsmFrontGaps adm (pZ) view.toSizedTable bitsOf) :
+    (htile : tile = zicclsmCensusTile adm)
+    (oneHot : ZicclsmOneHotMembersRead adm (pubZ) G (drawnZ) view.toSizedTable)
+    (carries : ∀ q d, BoundsCarriesReadTopCells adm G (tableZ q) view.toSizedTable d) :
     (Choreo.oracleVerifier (stageZ).script).rbrSoundness {_z | ∃ n, HaltingSailRun i n} Set.univ
         (stageZ).err ∧
       ∀ path, ∑ c ∈ challengeNodesOn oracleRoles (stageZ).spec path, (stageZ).err c ≤
@@ -134,13 +194,15 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
   refine ⟨SoundAt.sound fun x d => (cert.soundAt x d).weaken (fun pre => ?_)
     (fun _ _ _ => trivial), cert.bound⟩
   obtain ⟨front₀, halts⟩ := pre
+  have baseWords := zicclsmBaseWords_of_frontPre adm HF view bitsOf mirror H G plan K ν base
+    tile pushW r₀ order oracle tailOf htile seam oneHot carries halts front₀
   obtain ⟨⟨residual, values, side⟩, chainSide⟩ := front₀
   obtain ⟨chunks, links⟩ := zicclsmChainSide_parts adm view.toSizedTable bitsOf chainSide
   have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := view.toSizedTable)
     (bitsOf := bitsOf) (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m
     (zicclsmDecodedPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes
-      (ZicclsmFrontParams.protectionParams_ofAdmitted adm bitsOf HF) gaps
-      ⟨residual, value, side, chunks, links⟩ halts) value
+      (ZicclsmFrontParams.protectionParams_ofAdmitted adm bitsOf HF)
+      ⟨residual, value, side, chunks, links⟩ baseWords halts) value
 
 end BinaryJoltQed.Piop.Stages
