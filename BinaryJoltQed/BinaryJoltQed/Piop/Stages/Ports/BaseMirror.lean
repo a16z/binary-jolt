@@ -108,7 +108,8 @@ theorem readPortsAddressSide_zero_iff
       (MvPolynomial.rename_injective _ (Fin.castAdd_injective _ _)).eq_iff]
 
 /-- **The address claim before the batch**: every `h_i` of the family is the zero polynomial at
-the bit point and cycle point of the native input claims. -/
+the bit point and cycle point of the native input claims. Rust binds the head of each base at
+`a_ram` (`crates/binary-jolt-verifier/src/stages/reduce/ports/reads.rs:206-212`). -/
 def AddressRestricted (x : ReadInput mem) (d : O.Data) : Prop :=
   ∀ i, A.poly x.p x.r₃ d i = 0
 

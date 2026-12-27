@@ -76,17 +76,22 @@ structure IndexedPortHooks (PortIn : Type) (O : OracleBundle) (a t : ℕ) where
 variable {PortIn : Type} {O : OracleBundle} {a t : ℕ}
 
 /-- **The hooks at one port input and bit point**, the hooks that `memory.read` with ports reads
-when its input carries `r` and `p`. -/
+when its input carries `r` and `p`. No Rust counterpart: the specialisation that lets
+`memoryReadPortsStage` be reused. -/
 def IndexedPortHooks.toMemoryHooks (H : IndexedPortHooks PortIn O a t) (r : PortIn)
     (p : Fin 6 → F128) : PortMemoryHooks O a t :=
   ⟨H.accessors, H.writers, H.portRa r p, H.portWa⟩
 
-/-- **Hooks that ignore the port input and the bit point.** -/
+/-- **Hooks that ignore the port input and the bit point.** No Rust counterpart: hooks used by
+`memoryReadPortsIndexedStage_pre_indexed`. -/
 def PortMemoryHooks.indexed (H : PortMemoryHooks O a t) (PortIn : Type) :
     IndexedPortHooks PortIn O a t :=
   ⟨H.accessors, H.writers, fun _ _ => H.portRa, H.portWa⟩
 
-/-- **Some family reads virtually**: there is an accessor, at every `(r, p)`. -/
+/-- **Some family reads virtually**: there is an accessor, at every `(r, p)`. Rust:
+`RamPortPlan::accessors` (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:193-196`) and
+`RamPortFamily::reads_virtually`
+(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:216-223`). -/
 def IndexedPortHooks.readsVirtually (H : IndexedPortHooks PortIn O a t) : Bool :=
   decide (H.accessors ≠ 0)
 
@@ -102,7 +107,9 @@ theorem IndexedPortHooks.readsVirtually_toMemoryHooks (H : IndexedPortHooks Port
 
 variable (mem : MemoryView) in
 /-- **The input of `memory.read` with ports and the port input**: the input claims
-`ReadPortsInput` and the port input `r` at which the read-address tables are bound. -/
+`ReadPortsInput` and the port input `r` at which the read-address tables are bound. Rust binds the
+straddle trace weight at the earlier bit point `r_bit`
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle.rs:199-201`). -/
 structure ReadPortsIndexedInput (PortIn : Type) (virtual : Bool) extends
     ReadPortsInput mem virtual where
   /-- The port input. -/
@@ -111,7 +118,8 @@ structure ReadPortsIndexedInput (PortIn : Type) (virtual : Bool) extends
 variable {mem : MemoryView}
 
 /-- **The input claims at the input's own port input and bit point**: `PortInputHolds` for the
-hooks at `(x.ports, x.base.p)`. -/
+hooks at `(x.ports, x.base.p)`. No Rust counterpart: the input relation of the stage at the input's
+own hooks. -/
 def IndexedInputHolds (H : IndexedPortHooks PortIn O mem.logKRam mem.logT)
     (hasStore : Bool) (x : ReadPortsIndexedInput mem PortIn H.readsVirtually)
     (bits : mem.BitTable) (d : O.Data) : Prop :=
@@ -122,7 +130,8 @@ def IndexedInputHolds (H : IndexedPortHooks PortIn O mem.logKRam mem.logT)
 variable (mem) in
 /-- **The output claims of `memory.read` with indexed hooks**: those of `memory.read` with ports
 and the port input `r` of the stage's input, at which the true `port_ra` are the openings of the
-read-address tables. -/
+read-address tables. Rust: `RamReadCheckingOutputClaims`
+(`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs:25-37`). -/
 structure ReadPortsIndexedOutput (PortIn : Type) (hasStore : Bool) (accessors writers : ℕ)
     extends ReadPortsOutput mem hasStore accessors writers where
   /-- The port input of the stage's input. -/
@@ -134,13 +143,13 @@ variable (H : IndexedPortHooks PortIn O mem.logKRam mem.logT) (hasStore : Bool)
   (bitsOf : O.Data → mem.BitTable)
 
 /-- **The hooks of one input**: `H` at the input's port input and bit point `(x.ports, x.base.p)`.
--/
+No Rust counterpart: notation for the hooks of one input. -/
 abbrev IndexedPortHooks.atInput (x : ReadPortsIndexedInput mem PortIn H.readsVirtually) :
     PortMemoryHooks O mem.logKRam mem.logT :=
   H.toMemoryHooks x.ports x.base.p
 
 /-- **The claims after the draws at the hooks of the input**: the input without its port input,
-with the draws. -/
+with the draws. No Rust counterpart: the projection that lets `readPortsBatch` be reused. -/
 def readPortsDrawnInput (x : WithValue (ReadPortsIndexedInput mem PortIn H.readsVirtually)
       (ReadPortsDraws mem H.readsVirtually hasStore)) :
     WithValue (ReadPortsInput mem (H.atInput x.claims).readsVirtually)
