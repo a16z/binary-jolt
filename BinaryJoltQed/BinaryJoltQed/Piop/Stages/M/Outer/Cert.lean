@@ -1,0 +1,323 @@
+import BinaryJoltQed.Piop.Stages.M.Outer.AuxHost
+import BinaryJoltQed.Piop.Stages.Beside
+import BinaryJoltQed.Piop.Stages.Keeps
+import BinaryJoltQed.Piop.Stages.M.Outer.Batch
+import BinaryJoltQed.Piop.Stages.M.Outer.ComparisonCert
+import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
+import BinaryJoltQed.Piop.Stages.OracleStage
+import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
+
+/-!
+# The certificate of the hosted `spartan.outer` of RV64IM
+
+On RV64IM with a reserved M table `spartan.outer` is, in Rust's order
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-449`):
+
+1. the sparse prologue: for each reserved M block in opcode order, the comparison draws
+   `τ, ξ, α, β`, the decoder coefficients and the sign-extension draws `τ, ξ`
+   (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823`);
+2. the auxiliary coefficients `γ`, when the front committed the auxiliary payload
+   (`stream.rs:398-410`);
+3. the draw of the native point `τ ∈ F^{6+t}` (`Outer::draw`,
+   `crates/binary-jolt-verifier/src/verifier/outer.rs:133`);
+4. the batch with the native member and the hosted members (`hostedOuterBatch`);
+5. the sparse endpoints and the pending auxiliary claim, which the verifier registers from the
+   batch's output (`stream.rs:416-438`): here they are the output claims of the hosted groups.
+
+Steps 1 and 2 are the `DrawStep`s of `comparisonStep`, `decoderStep`, `signExtStep` and
+`auxStep`, run by `prologueFrom`; the claims that a step does not read pass beside it, and the
+claim that the lane residual vanishes passes through the prologue to the draw of `τ`. The claims
+of the prologue that the batch does not read, the zero claims of the sign extensions and the
+carried claims `Rest`, pass beside the batch (`Stage.besideKept`).
+
+The stage is stated over any oracle bundle `O`, read through the maps from its data to the bit
+table, the records and the payload; on RV64IM it runs over the trace beside the auxiliary
+payload, the bundle the integer front ends with.
+
+## Main definitions
+
+* `comparisonStep`, `decoderStep`, `signExtStep`, `auxStep`: the draws of the prologue.
+* `outerTauStage`: the draw of `τ` beside carried claims.
+* `hostedOuterStage`, `hostedOuterOStage`: the hosted `spartan.outer`.
+
+## Main statements
+
+* `hostedOuterStage_cert`, `hostedOuterOStage_cert`: the stage is certified.
+* `hostedOuterStage_pre`, `hostedOuterStage_post`: its input and output claims.
+* `hostedOuterStage_errBound`: its error, the sum of the prologue's errors, `(6 + t) / |F|` and
+  the hosted batch's error.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive OracleComp
+open BinaryJoltQed.Protocol
+open BinaryJoltQed.Piop.Integer
+open BinaryJoltQed.Verifier (Admitted)
+open BinaryJoltQed.Verifier.Transcript (F128)
+open scoped ENNReal
+
+variable {O : OracleBundle} {X : Type}
+
+/-! ## The draws of the prologue -/
+
+/-- **The comparison draw of a division block** as a step of the prologue: `τ, ξ, α, β`, from
+records that pass the comparison to the comparison claim at the draws, with error `(m + 7)/|F|`
+(`comparisonDrawStage_cert`). Its group is the comparison member.
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:738-768` -/
+def comparisonStep (block : M.ComparisonBlock O) : DrawStep O X where
+  D := block.Draws
+  blank := 0
+  Before _ d := block.Passes d
+  After _ c d := block.ClaimHolds d c
+  loss := ((block.logCapacity + 7 : ℕ) : ℝ≥0∞) / Fintype.card F128
+  stage _ Carry := M.comparisonDrawStage block Carry
+  pre _ _ _ _ := Iff.rfl
+  post _ _ _ _ := Iff.rfl
+  cert _ Carry := M.comparisonDrawStage_cert block Carry
+  errBound _ _ := rfl
+  Out := block.Output
+  group := block.comparisonGroup.comap Prod.snd
+  facts := block.comparisonMemberFacts.comap _
+  undeferred := rfl
+  group_pre _ _ _ h := h
+
+/-- **The decoder draw of a `REM` or `REMW` block** as a step of the prologue: the coefficients
+`c_Q, c_G`, from true pieces `proj x` to the true input claim of the decoder member, with error
+`1 / |F|` (`decoderDrawStage_cert`). Its group is the decoder member.
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:771-800` -/
+def decoderStep (B : DecoderBlock O) (proj : X → DecoderInput) : DrawStep O X where
+  D := Fin 2 → F128
+  blank := 0
+  Before x d := (proj x).Holds B d
+  After x c d := B.SumHolds ⟨proj x, c⟩ d
+  loss := (Fintype.card F128 : ℝ≥0∞)⁻¹
+  stage f Carry := decoderDrawStage B (proj ∘ f) Carry
+  pre _ _ _ _ := Iff.rfl
+  post _ _ _ _ := Iff.rfl
+  cert _ _ := decoderDrawStage_cert B _ _
+  errBound _ _ := rfl
+  Out := DecoderOutput B
+  group := (decoderGroup B).comap fun p => ⟨proj p.1, p.2⟩
+  facts := (decoderMemberFacts B).comap _
+  undeferred := rfl
+  group_pre _ _ _ h := h
+
+/-- **The sign-extension draw of a W block** as a step of the prologue: `τ, ξ`, from
+sign-extended destination words to the zero claim on `RdOut`, with error `(m + 6)/|F|`
+(`signExtDrawStage_cert`). No member hosts the claim: its group is empty.
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:802-814` -/
+def signExtStep (block : M.SignExtBlock O) : DrawStep O X where
+  D := block.Draws
+  blank := 0
+  Before _ d := block.Extended d
+  After _ c d := block.claim d c = 0
+  loss := ((block.logCapacity + 6 : ℕ) : ℝ≥0∞) / Fintype.card F128
+  stage _ Carry := M.signExtDrawStage block Carry
+  pre _ _ _ _ := Iff.rfl
+  post _ _ _ _ := Iff.rfl
+  cert _ Carry := M.signExtDrawStage_cert block Carry
+  errBound _ _ := rfl
+  Out := Unit
+  group := HostedGroup.empty
+  facts := HostedGroup.empty_memberFacts
+  undeferred := rfl
+  group_pre _ _ _ _ := trivial
+
+section Aux
+
+variable {logBits : ℕ} (levels : ExponentSchedule logBits) (claims : X → AuxClaims levels)
+  (payloadOf : O.Data → levels.Payload)
+
+theorem auxDrawStage_pre {S : Type} (cl : S → AuxClaims levels) (Carry : S → O.Data → Prop)
+    (s : S) (d : O.Data) : (auxDrawStage levels cl payloadOf Carry).Pre s d ↔
+      AuxClaimsHold levels (cl s) (payloadOf d) ∧ Carry s d := by
+  unfold auxDrawStage
+  split <;> exact Iff.rfl
+
+theorem auxDrawStage_post {S : Type} (cl : S → AuxClaims levels) (Carry : S → O.Data → Prop)
+    (y : WithValue S (Fin levels.nonterminalCount → F128)) (d : O.Data) :
+    (auxDrawStage levels cl payloadOf Carry).Post y d ↔
+      auxCombined levels (cl y.claims) y.value =
+        auxTrueSum levels (cl y.claims) y.value (payloadOf d) ∧ Carry y.claims d := by
+  unfold auxDrawStage
+  split <;> exact Iff.rfl
+
+/-- **The draw of the auxiliary coefficients `γ`** as a step of the prologue, from true claims on
+the auxiliary tables to the true combined claim, with error `1 / |F|`, and none with one level
+(`auxDrawStage_cert`). Its group is the auxiliary member, with no member with one level.
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:167-190` -/
+def auxStep : DrawStep O X where
+  D := Fin levels.nonterminalCount → F128
+  blank := 0
+  Before x d := AuxClaimsHold levels (claims x) (payloadOf d)
+  After x γ d := auxCombined levels (claims x) γ = auxTrueSum levels (claims x) γ (payloadOf d)
+  loss := if levels.nonterminalCount = 0 then 0 else (Fintype.card F128 : ℝ≥0∞)⁻¹
+  stage f Carry := auxDrawStage levels (claims ∘ f) payloadOf Carry
+  pre f Carry s d := auxDrawStage_pre levels payloadOf (claims ∘ f) Carry s d
+  post f Carry y d := auxDrawStage_post levels payloadOf (claims ∘ f) Carry y d
+  cert _ _ := auxDrawStage_cert levels _ _ _
+  errBound _ _ := auxDrawStage_errBound levels _ _ _
+  Out := AuxOpeningClaim levels
+  group := auxHostGroup levels (claims ∘ Prod.fst) payloadOf Prod.snd
+  facts := auxHostMemberFacts levels _ _ _
+  undeferred := rfl
+  group_pre _ _ _ h _ := h
+
+end Aux
+
+/-! ## The draw of `τ` -/
+
+variable {admitted : Admitted} (bitsOf : O.Data → BitTable admitted)
+
+/-- The residual read at `τ` is the multilinear extension of the flattened residual at `τ`. -/
+theorem outerTwoPartValue_eq_mleAt (τ : Fin (6 + admitted.logT) → F128)
+    (R : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128) :
+    twoPartValue (fun i => τ (Fin.castAdd admitted.logT i)) (fun i => τ (Fin.natAdd 6 i)) R =
+      EvalContext.mleAt τ fun k => twoPart R (finFunctionFinEquiv.symm k) :=
+  (eval_MLE_twoPart R τ).symm.trans (eval_MLE τ _)
+
+/-- **A residual that does not vanish reads zero at a uniform `τ`** with probability at most
+`(6 + t) / |F|`. -/
+theorem prob_outerSumcheckClaim_le (bits : BitTable admitted)
+    (bad : ¬ OuterResidualVanishes bits) :
+    Pr{let τ ← $ᵗ (Fin (6 + admitted.logT) → F128)}[OuterSumcheckClaim τ bits] ≤
+      ((6 + admitted.logT : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
+  have nonzero : ¬ ∀ k, twoPart (outerResidual bits) (finFunctionFinEquiv.symm k) = 0 :=
+    fun zero => bad fun i j => by
+      simpa only [Equiv.symm_apply_apply, twoPart, Fin.append_left, Fin.append_right,
+        Equiv.apply_symm_apply] using zero (finFunctionFinEquiv
+          (Fin.append (finFunctionFinEquiv.symm i) (finFunctionFinEquiv.symm j)))
+  have bound := prob_mleAt_eq_zero_le _ nonzero
+  simp only [← outerTwoPartValue_eq_mleAt] at bound
+  exact bound
+
+/-- **The draw of `τ` beside carried claims `Carry`**: from a vanishing lane residual to the
+Sum-check claim at `τ`, with error `(6 + t) / |F|`, as `outerDraw`.
+`crates/binary-jolt-verifier/src/stages/spartan/lane/verify.rs::draw_outer` (lines 69-86) -/
+def outerTauStage {S : Type} (Carry : S → O.Data → Prop) :
+    Stage O S (WithValue S (Fin (6 + admitted.logT) → F128)) :=
+  drawStage (Fin (6 + admitted.logT) → F128)
+    (fun s d => OuterResidualVanishes (bitsOf d) ∧ Carry s d)
+    (fun y d => OuterSumcheckClaim y.value (bitsOf d) ∧ Carry y.claims d)
+    (((6 + admitted.logT : ℕ) : ℝ≥0∞) / Fintype.card F128)
+
+theorem outerTauStage_cert {S : Type} (Carry : S → O.Data → Prop) :
+    (outerTauStage bitsOf Carry).Cert := by
+  refine drawStage_cert (fun x d τ h => ⟨?_, h.2⟩) fun x d bad => ?_
+  · change twoPartValue _ _ _ = 0
+    simp only [twoPartValue, show outerResidual (bitsOf d) = fun _ _ => 0 from funext₂ h.1,
+      mul_zero, Finset.sum_const_zero]
+  · by_cases carry : Carry x d
+    · exact (prEvent_mono _ _ _ fun _ h => h.1).trans
+        (prob_outerSumcheckClaim_le (bitsOf d) fun h => bad ⟨h, carry⟩)
+    · exact (prEvent_mono _ _ (fun _ => False) fun _ h => carry h.2).trans (by simp)
+
+/-! ## The stage -/
+
+variable {n : ℕ} (steps : Fin n → DrawStep O X) (Rest : X → O.Data → Prop)
+
+/-- The carried claims of the prologue: the lane residual vanishes, beside `Rest`. -/
+def outerRest (x : X) (d : O.Data) : Prop :=
+  OuterResidualVanishes (bitsOf d) ∧ Rest x d
+
+/-- **The hosted batch beside the prologue's claims**: the batch passes the prologue's state to
+its output, so the claims after every draw pass beside it. -/
+def hostedOuterKept :
+    Stage O (WithValue SpartanOuterInput (Fin (6 + admitted.logT) → F128) × PrologueState steps)
+      (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=
+  (hostedOuterBatch steps (outerBatch admitted bitsOf)).stage.besideKept Prod.snd
+    (fun y => y.2.1) (prologueHolds steps Rest n)
+
+/-- **The hosted `spartan.outer` of RV64IM**: the prologue's draws in order, the draw of `τ`, then
+the hosted batch beside the prologue's claims. The input is the claims `x` with the blank draws
+(`prologueStart`); the output is the native output claims `(ρ₁, r₁, az, bz, cz)`, the prologue's
+claims and draws, and the output claims of every hosted group: the sparse endpoint values at their
+members' points and the auxiliary partials at the auxiliary member's point
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-449`). -/
+def hostedOuterStage :
+    Stage O (PrologueState steps)
+      (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=
+  (prologueFrom steps (outerRest bitsOf Rest) n le_rfl).seq
+    ((outerTauStage bitsOf (prologueHolds steps Rest n)).seq (hostedOuterKept bitsOf steps Rest)
+      fun y => (⟨⟨⟩, y.value⟩, y.claims)) id
+
+theorem prologueHolds_outerRest (s : PrologueState steps) (d : O.Data) :
+    prologueHolds steps (outerRest bitsOf Rest) n s d ↔
+      OuterResidualVanishes (bitsOf d) ∧ prologueHolds steps Rest n s d :=
+  ⟨fun ⟨a, b, v, r⟩ => ⟨v, a, b, r⟩, fun ⟨v, a, b, r⟩ => ⟨a, b, v, r⟩⟩
+
+/-- **The hosted `spartan.outer` is certified.** The prologue is certified step by step, the draw
+of `τ` from the vanishing residual it carries, and the hosted batch from its member facts; the
+claims after the draws give the input claims of the hosted groups, and pass beside the batch. -/
+theorem hostedOuterStage_cert : (hostedOuterStage bitsOf steps Rest).Cert := by
+  refine (prologueFrom_cert steps _ n le_rfl).seq
+    ((outerTauStage_cert bitsOf _).seq
+      (((hostedOuterBatch steps _).stage_cert (hostedOuterBatch_memberFacts steps _
+        (outerBatch_memberFacts admitted bitsOf))).besideKept
+          (Batch.stage_keeps _ fun _ _ _ _ _ => rfl) _) fun y d => ?_) fun s d => ?_
+  · exact ⟨fun ⟨claim, hold⟩ => ⟨⟨claim, prologueGroup_pre steps fun i => hold.1 i i.isLt⟩, hold⟩,
+      fun ⟨⟨claim, _⟩, hold⟩ => ⟨claim, hold⟩⟩
+  · exact (prologueFrom_post steps _ n le_rfl s d).trans
+      (prologueHolds_outerRest bitsOf steps Rest s d)
+
+/-- **The input claims of the hosted `spartan.outer`** at the start of the prologue: every step's
+claim before its draw (the comparisons pass, the decoder pieces and the auxiliary claims are
+true, the destination words are sign-extended), the lane residual vanishes, and `Rest`. -/
+theorem hostedOuterStage_pre (x : X) (d : O.Data) :
+    (hostedOuterStage bitsOf steps Rest).Pre (prologueStart steps x) d ↔
+      (∀ i, (steps i).Before x d) ∧ OuterResidualVanishes (bitsOf d) ∧ Rest x d := by
+  refine (prologueFrom_pre steps _ n le_rfl _ d).trans ?_
+  rw [Nat.sub_self]
+  exact prologueHolds_start steps _ x d
+
+/-- **The output claims of the hosted `spartan.outer`**: the native values are `A`, `B′`, `C″` at
+`(ρ₁, r₁)`; the output claims of every step's group hold (the sparse endpoint values and the
+auxiliary partials are the honest ones at their points); every step's claim after its draw holds
+at its challenge, among them the zero claims of the sign extensions; and `Rest`. -/
+theorem hostedOuterStage_post
+    (y : SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out))
+    (d : O.Data) :
+    (hostedOuterStage bitsOf steps Rest).Post y d ↔
+      (y.1.values = outerTrueValues (bitsOf d) y.1.ρ₁ y.1.r₁ ∧
+        ∀ i, (steps i).group.Post (y.2.2.get i) d) ∧ prologueHolds steps Rest n y.2.1 d :=
+  and_congr (and_congr Iff.rfl (prologueGroup_post steps y.2 d)) Iff.rfl
+
+/-- **The error of the hosted `spartan.outer`**: the sum of the prologue's errors, `(6 + t) / |F|`
+at `τ`, and the hosted batch's `(1 + ∑_j deg_j) / |F|` over its `N = max (6 + t) n_h` rounds,
+where `deg_j` is the larger of the native degree `3` on the last `6 + t` rounds (`1` before) and
+the hosted groups' padded degrees.
+
+Rust draws the sparse prologue and the auxiliary coefficients as one phase, under one grinding
+check priced by the largest loss of the phase: `max(1, m + 7, m + 6)` over the blocks
+(`crates/binary-jolt-verifier/src/bitz/sparse.rs:391-423`). Here each draw is its own stage and
+the bound charges every draw: `∑ (m + 7) / |F|` over the comparisons, `1 / |F|` per decoder,
+`∑ (m + 6) / |F|` over the sign extensions and `1 / |F|` for `γ` with two levels or more. This sum
+is at least Rust's largest loss and at most the number of draws times it, so the Lean bound is
+looser than Rust's accounting by at most that factor; the grinding bits that Rust adds are not
+modelled. -/
+theorem hostedOuterStage_errBound : (hostedOuterStage bitsOf steps Rest).errBound =
+    ∑ i, (steps i).loss + (((6 + admitted.logT : ℕ) : ℝ≥0∞) / Fintype.card F128 +
+      (1 + ∑ j : Fin (max (6 + admitted.logT) (prologueGroup steps).rounds),
+        ((max (paddedDegree _ (outerBatch admitted bitsOf).degree j)
+          (paddedDegree _ (prologueGroup steps).degree j) : ℕ) : ℝ≥0∞)) /
+        Fintype.card F128) := by
+  change (prologueFrom steps _ n le_rfl).errBound +
+    (_ + (hostedOuterBatch steps (outerBatch admitted bitsOf)).errBound) = _
+  rw [prologueFrom_errBound, hostedOuterBatch, hostExtend_errBound]
+  rfl
+
+/-- **The hosted `spartan.outer` as an oracle stage**: it commits nothing, so its output oracles
+are its input oracles, whatever they are; on RV64IM they are the trace beside the auxiliary
+payload. -/
+abbrev hostedOuterOStage :
+    OStage O O (PrologueState steps)
+      (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=
+  OStage.ofStage (hostedOuterStage bitsOf steps Rest)
+
+theorem hostedOuterOStage_cert : (hostedOuterOStage bitsOf steps Rest).Cert :=
+  (hostedOuterStage_cert bitsOf steps Rest).toOStage
+
+end BinaryJoltQed.Piop.Stages

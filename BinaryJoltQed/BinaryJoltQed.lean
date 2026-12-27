@@ -2309,10 +2309,14 @@ import BinaryJoltQed.Piop.Stages.M.Front.Published
 import BinaryJoltQed.Piop.Stages.M.Front.Script
 import BinaryJoltQed.Piop.Stages.M.Outer.AuxHost
 import BinaryJoltQed.Piop.Stages.M.Outer.AuxOpening
+import BinaryJoltQed.Piop.Stages.M.Outer.Batch
+import BinaryJoltQed.Piop.Stages.M.Outer.Blocks
+import BinaryJoltQed.Piop.Stages.M.Outer.Cert
 import BinaryJoltQed.Piop.Stages.M.Outer.Comparison
 import BinaryJoltQed.Piop.Stages.M.Outer.ComparisonCert
 import BinaryJoltQed.Piop.Stages.M.Outer.Decoder
 import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
+import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
 import BinaryJoltQed.Piop.Stages.M.Tail.RecordReduction

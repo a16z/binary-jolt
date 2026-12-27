@@ -1,0 +1,200 @@
+import BinaryJoltQed.Piop.Stages.HostedBatch
+import BinaryJoltQed.Piop.Stages.SheetFoldCert
+
+/-!
+# The prologue of `spartan.outer` as draws in sequence
+
+Before the batch of `spartan.outer` on RV64IM the verifier draws the challenges of the sparse
+checks, block by block in opcode order (comparison, decoder, sign extension), then the auxiliary
+coefficients `γ` (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823`, `draw_in`, and
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:380-409`). Each of these draws
+is a one-draw stage that turns a claim `Before` about the committed data into a claim `After` at
+the drawn challenge, beside claims that it does not touch.
+
+A `DrawStep` is such a draw, given for every type of carried claims, with its certificate and its
+error, and with the hosted group of the outer batch that reads its challenge (no member for a
+sign extension, whose claim is a zero claim on the destination bits that no member hosts). The
+prologue of `n` steps runs them in order on the claims `x` beside the vector of all draws, each
+step writing its challenge into its slot (`prologueFrom`). Its error is the sum of the steps'
+errors (`prologueFrom_errBound`).
+
+## Main definitions
+
+* `DrawStep`: one draw of the prologue and the hosted group that reads it.
+* `PrologueState`, `prologueHolds`, `prologueStart`: the claims beside the draws, the claims after
+  `k` steps, and the state before the first step.
+* `prologueFrom`: the last `m` steps in sequence.
+
+## Main statements
+
+* `prologueFrom_cert`, `prologueFrom_pre`, `prologueFrom_post`: the steps in sequence are
+  certified, from the claims before the first step to every claim after its draw.
+* `prologueFrom_errBound`: the error is the sum of the steps' errors.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive OracleComp
+open scoped ENNReal
+
+/-- **One draw of the prologue of `spartan.outer`.** For every type `S` of claims, read as claims
+`f s : X` beside other claims `Carry`, the stage draws a challenge of type `D`; it is certified
+from `Before (f s) ∧ Carry s` to `After (f s) c ∧ Carry s` with error `loss`. The group is the
+hosted group of the outer batch that reads the claims and the challenge; the claim after the draw
+gives its input claim. -/
+structure DrawStep (O : OracleBundle) (X : Type) where
+  /-- The type of the challenge. -/
+  D : Type
+  /-- A challenge before the draw, the initial value of the step's slot. -/
+  blank : D
+  /-- The claim before the draw. -/
+  Before : X → O.Data → Prop
+  /-- The claim at the drawn challenge. -/
+  After : X → D → O.Data → Prop
+  /-- The error of the draw. -/
+  loss : ℝ≥0∞
+  /-- The draw over claims `S`, read through `f`, beside the claims `Carry`. -/
+  stage : ∀ {S : Type}, (S → X) → (S → O.Data → Prop) → Stage O S (WithValue S D)
+  /-- The input claims of the draw. -/
+  pre : ∀ {S : Type} (f : S → X) (Carry : S → O.Data → Prop) s d,
+    (stage f Carry).Pre s d ↔ Before (f s) d ∧ Carry s d
+  /-- The output claims of the draw. -/
+  post : ∀ {S : Type} (f : S → X) (Carry : S → O.Data → Prop) y d,
+    (stage f Carry).Post y d ↔ After (f y.claims) y.value d ∧ Carry y.claims d
+  /-- The draw is certified. -/
+  cert : ∀ {S : Type} (f : S → X) (Carry : S → O.Data → Prop), (stage f Carry).Cert
+  /-- The error of the draw is `loss`. -/
+  errBound : ∀ {S : Type} (f : S → X) (Carry : S → O.Data → Prop),
+    (stage f Carry).errBound = loss
+  /-- The output claims of the hosted group. -/
+  Out : Type
+  /-- The hosted group that reads the claims and the challenge. -/
+  group : HostedGroup O (X × D) Out
+  /-- The group satisfies its member facts. -/
+  facts : group.MemberFacts
+  /-- The group defers no member. -/
+  undeferred : group.deferred = none
+  /-- The claim after the draw gives the group's input claim. -/
+  group_pre : ∀ x c d, After x c d → group.Pre (x, c) d
+
+variable {O : OracleBundle} {X : Type} {n : ℕ} (steps : Fin n → DrawStep O X)
+  (Rest : X → O.Data → Prop)
+
+/-- **The claims of the prologue beside its draws**: the claims `x`, and the challenge of each
+step in its slot. -/
+abbrev PrologueState : Type :=
+  X × ((i : Fin n) → (steps i).D)
+
+/-- **The state before the first draw**: the claims `x` and the blank slots. -/
+def prologueStart (x : X) : PrologueState steps :=
+  (x, fun i => (steps i).blank)
+
+/-- **The claims after `k` steps**: the claim after the draw of each step before `k` at the
+challenge in its slot, the claim before the draw of each later step, and `Rest`. -/
+def prologueHolds (k : ℕ) (s : PrologueState steps) (d : O.Data) : Prop :=
+  (∀ i : Fin n, i.val < k → (steps i).After s.1 (s.2 i) d) ∧
+    (∀ i : Fin n, k ≤ i.val → (steps i).Before s.1 d) ∧ Rest s.1 d
+
+/-- **The claims beside the draw of step `i`**: those of `prologueHolds i` other than the claim
+before step `i`. -/
+def prologueCarry (i : Fin n) (s : PrologueState steps) (d : O.Data) : Prop :=
+  (∀ j : Fin n, j.val < i.val → (steps j).After s.1 (s.2 j) d) ∧
+    (∀ j : Fin n, i.val < j.val → (steps j).Before s.1 d) ∧ Rest s.1 d
+
+/-- The state after step `i`: its challenge written into its slot. -/
+def prologueWrite (i : Fin n) (y : WithValue (PrologueState steps) (steps i).D) :
+    PrologueState steps :=
+  (y.claims.1, Function.update y.claims.2 i y.value)
+
+/-- **The last `m` steps in sequence**, steps `n − m` to `n − 1`; with no step the stage passes
+the claims on. -/
+def prologueFrom : (m : ℕ) → m ≤ n → Stage O (PrologueState steps) (PrologueState steps)
+  | 0, _ => passStage (prologueHolds steps Rest n)
+  | m + 1, h =>
+    ((steps ⟨n - (m + 1), by omega⟩).stage Prod.fst
+      (prologueCarry steps Rest ⟨n - (m + 1), by omega⟩)).seq
+      (prologueFrom m (Nat.le_of_succ_le h)) (prologueWrite steps ⟨n - (m + 1), by omega⟩)
+
+theorem prologueHolds_iff (i : Fin n) (s : PrologueState steps) (d : O.Data) :
+    prologueHolds steps Rest i.val s d ↔
+      (steps i).Before s.1 d ∧ prologueCarry steps Rest i s d := by
+  refine ⟨fun ⟨a, b, r⟩ => ⟨b i le_rfl, a, fun j hj => b j hj.le, r⟩,
+    fun ⟨bi, a, b, r⟩ => ⟨a, fun j hj => ?_, r⟩⟩
+  rcases hj.lt_or_eq with hj | hj
+  · exact b j hj
+  · exact (Fin.ext hj : i = j) ▸ bi
+
+theorem prologueHolds_write (i : Fin n) (y : WithValue (PrologueState steps) (steps i).D)
+    (d : O.Data) :
+    prologueHolds steps Rest (i.val + 1) (prologueWrite steps i y) d ↔
+      (steps i).After y.claims.1 y.value d ∧ prologueCarry steps Rest i y.claims d := by
+  have other (j : Fin n) (hj : j ≠ i) : (prologueWrite steps i y).2 j = y.claims.2 j :=
+    Function.update_of_ne hj _ _
+  have same : (prologueWrite steps i y).2 i = y.value := Function.update_self _ _ _
+  refine ⟨fun ⟨a, b, r⟩ => ⟨same ▸ a i (Nat.lt_succ_self _), fun j hj => ?_,
+    fun j hj => b j hj, r⟩,
+    fun ⟨ai, a, b, r⟩ => ⟨fun j hj => ?_, fun j hj => b j hj, r⟩⟩
+  · have := a j (by omega)
+    rwa [other j (Fin.ne_of_lt hj)] at this
+  · rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | hj
+    · rw [other j (Fin.ne_of_lt hj)]
+      exact a j hj
+    · obtain rfl : j = i := Fin.ext hj
+      rw [same]
+      exact ai
+
+theorem prologueFrom_pre : ∀ (m : ℕ) (h : m ≤ n) s d,
+    (prologueFrom steps Rest m h).Pre s d ↔ prologueHolds steps Rest (n - m) s d
+  | 0, _, _, _ => Iff.rfl
+  | m + 1, _, s, d => ((steps _).pre _ _ s d).trans
+    (prologueHolds_iff steps Rest ⟨n - (m + 1), by omega⟩ s d).symm
+
+theorem prologueFrom_post : ∀ (m : ℕ) (h : m ≤ n) s d,
+    (prologueFrom steps Rest m h).Post s d ↔ prologueHolds steps Rest n s d
+  | 0, _, _, _ => Iff.rfl
+  | m + 1, h, s, d => prologueFrom_post m (Nat.le_of_succ_le h) s d
+
+/-- **The steps in sequence are certified.** Each step is certified, and the claims after step
+`i`, its claim at the challenge beside its carried claims, are the claims after `i + 1` steps
+once the challenge is in its slot. -/
+theorem prologueFrom_cert : ∀ (m : ℕ) (h : m ≤ n), (prologueFrom steps Rest m h).Cert
+  | 0, _ => passStage_cert _
+  | m + 1, h => by
+    refine Stage.Cert.seq ((steps _).cert _ _) (prologueFrom_cert m (Nat.le_of_succ_le h))
+      fun y d => ?_
+    rw [(steps _).post, prologueFrom_pre]
+    have e : n - m = (n - (m + 1)) + 1 := by omega
+    rw [e]
+    exact (prologueHolds_write steps Rest ⟨n - (m + 1), by omega⟩ y d).symm
+
+/-- The error of step `i`, `0` past the last step. -/
+def stepLoss (i : ℕ) : ℝ≥0∞ :=
+  if h : i < n then (steps ⟨i, h⟩).loss else 0
+
+theorem prologueFrom_errBound_Ico : ∀ (m : ℕ) (h : m ≤ n),
+    (prologueFrom steps Rest m h).errBound = ∑ i ∈ Finset.Ico (n - m) n, stepLoss steps i
+  | 0, _ => by rw [Nat.sub_zero, Finset.Ico_self, Finset.sum_empty]; rfl
+  | m + 1, h => by
+    have lt : n - (m + 1) < n := by omega
+    change ((steps ⟨n - (m + 1), lt⟩).stage _ _).errBound +
+      (prologueFrom steps Rest m (Nat.le_of_succ_le h)).errBound = _
+    rw [(steps _).errBound, prologueFrom_errBound_Ico m, Finset.sum_eq_sum_Ico_succ_bot lt,
+      stepLoss, dite_eq_left lt, show n - (m + 1) + 1 = n - m by omega]
+
+/-- **The error of the prologue is the sum of the steps' errors.** -/
+theorem prologueFrom_errBound :
+    (prologueFrom steps Rest n le_rfl).errBound = ∑ i, (steps i).loss := by
+  rw [prologueFrom_errBound_Ico, Nat.sub_self, ← Finset.range_eq_Ico,
+    ← Fin.sum_univ_eq_sum_range]
+  exact Finset.sum_congr rfl fun i _ => dite_eq_left i.isLt
+
+/-- **The claims before the first step**: every step's claim before its draw, and `Rest`. -/
+theorem prologueHolds_start (x : X) (d : O.Data) :
+    prologueHolds steps Rest 0 (prologueStart steps x) d ↔
+      (∀ i, (steps i).Before x d) ∧ Rest x d :=
+  ⟨fun ⟨_, b, r⟩ => ⟨fun i => b i (Nat.zero_le _), r⟩,
+    fun ⟨b, r⟩ => ⟨fun _ h => absurd h (Nat.not_lt_zero _), fun i _ => b i, r⟩⟩
+
+end BinaryJoltQed.Piop.Stages
