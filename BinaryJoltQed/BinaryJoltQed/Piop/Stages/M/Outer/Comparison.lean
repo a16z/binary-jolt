@@ -16,9 +16,10 @@ opcode order and draws the challenges of its sparse checks
   no member hosts (`crates/binary-jolt-verifier/src/bitz/sparse/endpoints.rs:246-266`).
 Here $m$ is the logarithm of the class capacity. All these draws, the decoder coefficients and the
 auxiliary coefficients are drawn in one phase with one loss, the largest of $m + 7$ per
-comparison, $m + 6$ per sign extension and $1$
-(`crates/binary-jolt-verifier/src/bitz/sparse.rs:386-438`, `SparseGeometry::new`). Here each check
-is its own draw stage with its own error, in the order of Rust's draws within a block.
+comparison, $m + 6$ per sign extension and, when the block has decoder pieces or an auxiliary
+draw, $1$ (`crates/binary-jolt-verifier/src/bitz/sparse.rs:386-438`,
+`SparseGeometry::new`). Here each check is its own draw stage with its own error, in the order of
+Rust's draws within a block.
 
 The comparison member has $12 + m$ variables, bits, then positions, then records, with degrees
 3, 2 and 5 (`crates/binary-jolt-verifier/src/bitz/sparse.rs:90-101`, `EndpointValues::degrees`),
@@ -50,8 +51,9 @@ def comparisonDegree (n : ℕ) (j : Fin (12 + n)) : ℕ :=
   if j.val < 6 then 3 else if j.val < 12 then 2 else 5
 
 /-- **A division block**: its opcode and comparison, the logarithm $m$ of its capacity, its live
-count and its records, read from the committed data. The records past the live count are the
-public dummy record (`Integer.Records.SparseSources.records`).
+count and its records, read from the committed data. The structure accepts any records; the
+intended instance, `Integer.Records.SparseSources.records`, pads past the live count with the
+public dummy record, and that padding is a requirement of the instance, not of this structure.
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:297-304` (`MemberBlock`) and its constructor,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:306-322` -/
 structure ComparisonBlock (O : OracleBundle) where

@@ -27,8 +27,10 @@ sheet and not only on sheet 0.
 
 ## Implementation notes
 
-The certificate `Rv64imContext.bitzFrontOStage_cert` holds for every source that `fits` admits,
-under `PrimePremise`, and charges that source's errors: the prime share `primeShare` with the
+The certificate `Rv64imContext.bitzFrontOStage_cert` holds for every sampled source that `fits`
+admits and for every fixed source that `fits` admits and that satisfies
+`Rv64imContext.PrimePremise`: `fits` bounds the prime from above, and `PrimePremise` bounds a
+fixed prime from below. It charges that source's errors: the prime share `primeShare` with the
 prime count the interval stores, and the abort probability `primeAbortProbability` of its meter.
 These bounds are useful only at the source the planner selects. `M/Front/Published.lean` adds that
 specialization beside the generic certificate.

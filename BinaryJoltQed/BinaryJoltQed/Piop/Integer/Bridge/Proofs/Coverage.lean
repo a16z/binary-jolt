@@ -273,8 +273,9 @@ theorem prefixGatherSummand_degreeOf_le
 
 /-- **The prefix gather polynomial sums to the gather's weighted claim**: over the word-bit cube,
 $\sum_{b, t} W_j(b, t) \, S_j(b, t) = \sum_{i, b} \Omega_j(i, b) \, V_j(i, b)$, since each
-virtual source is the native source at the cycle its record's pointer names and the weight
-vanishes off the live records. -/
+virtual source is the pointer-weighted sum of the native source over the cycles
+(`BridgeView.virtualSource`), and the weight vanishes off the live records. On data whose pointer
+digits select one cycle, that sum is the native source at that cycle. -/
 theorem cubeSum_prefixGatherSummand
     (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
     (source : Fin view.sourceCount) (data : O.Data)

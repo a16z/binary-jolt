@@ -115,8 +115,9 @@ theorem bridgeGather_le (bridge : BridgeView O) :
   fun _ j d i => Integer.Bridge.prefixGatherSummand_degreeOf_le bridge _ j d i
 
 /-- **The bridge's gather polynomials sum to their weighted claims** for all committed data:
-the bridge reads each virtual source from the trace at its record's cycle, and every gather
-weight vanishes off the live records. -/
+the bridge reads each virtual source as the pointer-weighted sum of the trace over the cycles
+(`Integer.Bridge.BridgeView.virtualSource`), which is the trace at the record's cycle when the
+pointer digits select one cycle, and every gather weight vanishes off the live records. -/
 theorem gathersSum_bridgeGather (bridge : BridgeView O) :
     (RegisterView.ofBridge bridge).GathersSum (bridgeGather bridge) :=
   fun g d j => Integer.Bridge.cubeSum_prefixGatherSummand bridge _ j d
