@@ -191,23 +191,28 @@ def PointMultilinear {n : ℕ} (F : (Fin n → F128) → F128) : Prop :=
 
 variable {n : ℕ}
 
+/-- An equality weight $\mathrm{eq}(u, v)$ is multilinear in $u$. -/
 theorem pointMultilinear_eqAt (v : ℕ) : PointMultilinear fun u : Fin n → F128 => eqAt u v := by
   intro u
   simp only [eqAt, mleAt, eq_bits, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq',
     Finset.mem_univ, ↓reduceIte]
 
+/-- The zero function is multilinear. -/
 theorem pointMultilinear_zero : PointMultilinear fun _ : Fin n → F128 => (0 : F128) := by
   intro u
   simp only [mleAt, mul_zero, Finset.sum_const_zero]
 
+/-- A sum of two multilinear functions is multilinear. -/
 theorem pointMultilinear_add {F G : (Fin n → F128) → F128} (hF : PointMultilinear F)
     (hG : PointMultilinear G) : PointMultilinear fun u => F u + G u := fun u => by
   rw [mleAt_add, ← hF u, ← hG u]
 
+/-- A multilinear function times a constant is multilinear. -/
 theorem pointMultilinear_const_mul (c : F128) {F : (Fin n → F128) → F128}
     (hF : PointMultilinear F) : PointMultilinear fun u => c * F u := fun u => by
   rw [mleAt_const_mul, ← hF u]
 
+/-- A multilinear function gated by a condition on no coordinate is multilinear. -/
 theorem pointMultilinear_ite (p : Prop) [Decidable p] {F : (Fin n → F128) → F128}
     (hF : PointMultilinear F) : PointMultilinear fun u => if p then F u else 0 := by
   by_cases hp : p
@@ -221,6 +226,7 @@ theorem mleAt_finsetSum {ι : Type} (s : Finset ι) (u : Fin n → F128)
   simp only [mleAt, Finset.mul_sum]
   exact Finset.sum_comm
 
+/-- A finite sum of multilinear functions is multilinear. -/
 theorem pointMultilinear_sum {ι : Type} (s : Finset ι) {F : ι → (Fin n → F128) → F128}
     (hF : ∀ i ∈ s, PointMultilinear (F i)) : PointMultilinear fun u => ∑ i ∈ s, F i u :=
   fun u => by
