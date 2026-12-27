@@ -18,9 +18,10 @@ rank side, entry and outputs), the one-hot address chunks, with a family the fit
 table, and `zicclsmHalts`. The value bind's identity is `Zicclsm.StraddleValueHolds`
 (`Zicclsm.straddleValuesHold_iff`). These claims give the input claims `ZicclsmPre`, which
 `zicclsmPre_haltingSailRun_of_matches` consumes (`zicclsmPre_of_frontClaims`), when the front's
-port tables are the decoded store increments (`ZicclsmPortWritesDecoded`) and under the unproved
-premises `ZicclsmFrontGaps`: protection, the base words, the key link, coverage and the one-hot
-digits, which the front does not check.
+port tables are the decoded store increments (`ZicclsmPortWritesDecoded`), its protection tables
+are the admitted ones (`ZicclsmProtectionParams`), some RAM word is unprotected
+(`ZicclsmUnprotectedWord`), and under the unproved premises `ZicclsmFrontGaps`: the base words,
+coverage and the one-hot digits, which the front does not check.
 
 ## What the statement leaves out
 
@@ -107,19 +108,20 @@ match an epoch-1 instance `i` (`ZicclsmAdmittedMatchesInstance`), and take the p
 `rv64iZicclsm_cert`: the trace view and the bit table read the same committed data
 (`TableAgrees`), the public rows of the mask-2 layout are the admitted ones (`hpub`), and the
 front chain feeds the tail (`FrontFeedsTail`). Let the front's port tables be the decoded store
-increments (`ZicclsmPortWritesDecoded`) and assume the conjuncts of `ZicclsmPre` that the front
-does not check (`ZicclsmFrontGaps`). If `i` has no halting Sail run, some state function is false on the
-empty transcript, stays false under every prover message, makes the verifier reject from a false
-state, and turns from false to true at challenge `c` with probability at most `err c`; along
-every run of the verifier these errors sum to at most the stage's error bound
-(`rv64iZicclsmStage_errBound`).
+increments (`ZicclsmPortWritesDecoded`), its protection tables the admitted ones
+(`ZicclsmProtectionParams`), let some RAM word be unprotected (`ZicclsmUnprotectedWord`), and
+assume the conjuncts of `ZicclsmPre` that the front does not check (`ZicclsmFrontGaps`). If `i`
+has no halting Sail run, some state function is false on the empty transcript, stays false under
+every prover message, makes the verifier reject from a false state, and turns from false to true
+at challenge `c` with probability at most `err c`; along every run of the verifier these errors
+sum to at most the stage's error bound (`rv64iZicclsmStage_errBound`).
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` -/
 theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
     (m : ZicclsmAdmittedMatchesInstance i adm) (agrees : TableAgrees view.toSizedTable bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm hL)
-    (writes : ZicclsmPortWritesDecoded p viewF)
-    (gaps : ZicclsmFrontGaps adm p viewF bitsOfF) :
+    (writes : ZicclsmPortWritesDecoded p viewF) (params : ZicclsmProtectionParams p bitsOfF)
+    (free : ZicclsmUnprotectedWord adm) (gaps : ZicclsmFrontGaps adm p viewF bitsOfF) :
     (Choreo.oracleVerifier (stageZ).script).rbrSoundness {_z | ∃ n, HaltingSailRun i n} Set.univ
         (stageZ).err ∧
       ∀ path, ∑ c ∈ challengeNodesOn oracleRoles (stageZ).spec path, (stageZ).err c ≤
@@ -134,7 +136,7 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
   have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := viewF) (bitsOf := bitsOfF)
     (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m
-    (zicclsmPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes gaps
+    (zicclsmPre_of_frontClaims (ramWords_le_of_fits m.ramFits) writes params free gaps
       ⟨residual, value, side, chunks, links⟩ halts) value
 
 end BinaryJoltQed.Piop.Stages

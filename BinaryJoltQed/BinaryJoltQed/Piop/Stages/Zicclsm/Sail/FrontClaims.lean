@@ -14,6 +14,8 @@ every record table (`ZicclsmLinksValid`). With the claimed halt (`zicclsmHalts`)
 * the entry term of the data side family gives the entry PC (`entryPc_of_dataSide`);
 * the output terms give the output check with the record increments, once the front's port
   tables are the increments of the decoded store records (`outputs_of_dataSide`);
+* the protection terms give the protection claims, once the front's protection tables are the
+  admitted ones and some RAM word is unprotected (`protection_of_dataSide`);
 * the side claims of `router.cycles` give the one-hot chunks (`chunksOneHot_of_front`);
 * the rank terms of the data side family give the key link, once the base words fit
   (`straddleKeyLinkHolds_of_rankSide`);
@@ -26,13 +28,16 @@ does not follow from the front's claims and which check of Rust supplies it.
 
 * `ZicclsmFrontClaims`: the front's claims on committed data.
 * `ZicclsmPortWritesDecoded`: the front's port tables are the decoded store increments.
+* `ZicclsmProtectionParams`, `ZicclsmUnprotectedWord`: the front's protection tables are the
+  admitted ones, and some RAM word is unprotected (unproved).
 * `ZicclsmFrontGaps`: the conjuncts of `ZicclsmPre` that the front does not check (unproved).
 
 ## Main statements
 
 * `zicclsmFrontClaims_of_pre`: the input claims of the front chain give `ZicclsmFrontClaims`.
-* `zicclsmPre_of_frontClaims`: the front's claims, the claimed halt, the port tables and the
-  gaps give `ZicclsmPre`.
+* `protection_of_dataSide`: the protection terms give the protection claims.
+* `zicclsmPre_of_frontClaims`: the front's claims, the claimed halt, the port and protection
+  tables and the gaps give `ZicclsmPre`.
 -/
 
 noncomputable section
@@ -112,6 +117,58 @@ theorem outputs_of_dataSide (writes : ZicclsmPortWritesDecoded p view) {d : O.Da
   rw [e]
   exact h
 
+/-- **The front's protection parameters are the admitted instance's** (unproved premise): the
+protected-word table of the front is the mask $C$ of the admitted protected words, and its native
+table is the protected-write residual $(\sum_k \mathrm{RamRa}[k, j]\, C[k])\,\mathrm{Store}[j]\,
+\mathrm{Inc}[i, j]$ of the bit table. Rust weighs the protected writes by
+$\gamma\,\mathrm{eq}(q, a)\,\tilde C(a)$ over the admitted ranges
+(`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:320-330`, `protect`); the front's
+parameters leave both tables free, so this fixes them, it checks nothing. -/
+structure ZicclsmProtectionParams (p : ZicclsmFrontParams adm O)
+    (bitsOf : O.Data → adm.layout.BitTable) : Prop where
+  /-- The protected-word table is the mask of the admitted protected words. -/
+  mask : p.mask = Tables.protectedMask adm.protectedWords
+  /-- The native table is the protected-write residual of the bit table. -/
+  native : ∀ d i j, p.native d i j =
+    (∑ k, Tables.ramRa adm.widths (bitsField (bitsOf d)) k j *
+        Tables.protectedMask adm.protectedWords k) *
+      Tables.store adm.widths (bitsField (bitsOf d)) adm.pub j *
+        Tables.incTable (bitsField (bitsOf d)) i j
+
+variable (adm) in
+/-- **Some RAM word is not protected** (unproved premise). The protection side family weighs the
+native residual equally at every word, so only a word with $C(k) = 0$ isolates it: if every word
+were protected, a store and a record that both add the same increment to the one word of a
+one-word RAM would pass. The protected ranges are those of `ProtectedWords::new`
+(`ZicclsmAdmitted.protectedOf`), which cover the code hull, the stack canary, the input region
+and the advice regions, not the whole RAM. -/
+def ZicclsmUnprotectedWord : Prop :=
+  ∃ k : Fin (2 ^ adm.layout.logKRam), Tables.protectedMask (R := F128) adm.protectedWords k = 0
+
+/-- **The protection terms of the data side family give the protection claims**: the table
+`native[i, j] + C(k) Σ_P WA_P[k, i, j]` vanishes at every word `k`; at an unprotected word it is
+the native residual, which therefore vanishes (no store changes a protected word), and then at
+every word `C(k)` times the record increment vanishes.
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:320-330` -/
+theorem protection_of_dataSide (params : ZicclsmProtectionParams p bitsOf)
+    (free : ZicclsmUnprotectedWord adm) (writes : ZicclsmPortWritesDecoded p view) {d : O.Data}
+    (side : ∀ i, p.dataSide view bitsOf d i = 0) :
+    ProtectedStoresKeep adm.widths (bitsField (bitsOf d)) adm.pub adm.protectedWords ∧
+      ∀ k i j, Tables.protectedMask (R := F128) adm.protectedWords k *
+        (adm.readingOf (adm.straddleRowsOf view d)).increment k i j = 0 := by
+  have table (k : Fin (2 ^ adm.layout.logKRam)) (i : Fin 64) (j : Fin (2 ^ adm.layout.logT)) :
+      p.native d i j + p.mask k * p.H.portWrites d k i j = 0 :=
+    (bitSlotPoly_eq_zero_iff _).mp (side (.inl (k, j))) i
+  obtain ⟨k₀, h₀⟩ := free
+  have native (i : Fin 64) (j : Fin (2 ^ adm.layout.logT)) : p.native d i j = 0 := by
+    have h := table k₀ i j
+    rw [params.mask, h₀, zero_mul, add_zero] at h
+    exact h
+  refine ⟨fun i j => (params.native d i j).symm.trans (native i j), fun k i j => ?_⟩
+  have h := table k i j
+  rw [native, zero_add, params.mask, writes d k i j] at h
+  exact h
+
 /-- **The side claims of `router.cycles` give the one-hot chunks**: every mirror coefficient of
 the bit table vanishes exactly when every chunk is one-hot at every cycle
 (`cycleMirrorCoeff_eq_zero_iff`). -/
@@ -133,11 +190,6 @@ variable (adm p view bitsOf)
 field assumes the front's claims (`ZicclsmFrontClaims`) at committed data `d`, with
 `rows = adm.straddleRowsOf view d` the decoded straddle rows and `R` their reading.
 
-* `protection`: no store and no record changes a protected word. The protection side family
-  gives `native[i, j] + C(k) Σ_P WA_P[k, i, j] = 0` at every word `k`, but `p.native` and
-  `p.mask` are free parameters: with both zero the family vanishes whatever the stores write.
-  Rust weighs the record increments at the protected words in `memory.read`
-  (`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:320-330`, `protect`).
 * `baseWords`: the successor of every live record's base word is a RAM word. It does not follow
   from the front's claims: a straddling cycle whose RAM index is `K - 1` links to a record with
   base word `K - 1`, and no claim of the front reads the successor. The tail excludes it with the
@@ -145,19 +197,19 @@ field assumes the front's claims (`ZicclsmFrontClaims`) at committed data `d`, w
   `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:216-282`).
 * `coverage`: with a declared family the records cover the crossing cycles. It is a parity
   identity of the Variant router's crossing toggle inside the lane residual
-  (`Zicclsm.coverage_parity`), whose extraction from the residual is not proved here
+  (`Zicclsm.coverage_parity`). Extracting it needs the routing identity with the crossing bit and
+  the record counts as the crossing term; `ZicclsmRoutedColumns`, itself unproved, keeps that
+  term as an unnamed bit
   (`crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect`).
 * `digits`: the digits of every live record are one-hot. No claim of the front reads the digit
   cells one by one: a cycle digit block with two set indicators decodes to some cycle, and the
-  front checks only that decoded value. Rust checks it with the `OneHot` record member of
-  `reduce.cycles`
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:77-90`). -/
+  front checks only that decoded value. Rust checks the cycle digits with the `OneHot` record
+  member of the tail
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:77-90`), but the
+  tail's claims are not available here: the composed argument starts from the front chain's input
+  claims and the halt (`rv64iZicclsm_cert`), and the tail's soundness takes `ZicclsmPre` as given.
+  -/
 structure ZicclsmFrontGaps : Prop where
-  /-- No store and no record changes a protected word. -/
-  protection : ∀ d, ZicclsmFrontClaims adm p view bitsOf d →
-    ProtectedStoresKeep adm.widths (bitsField (bitsOf d)) adm.pub adm.protectedWords ∧
-      ∀ k i j, Tables.protectedMask (R := F128) adm.protectedWords k *
-        (adm.readingOf (adm.straddleRowsOf view d)).increment k i j = 0
   /-- The successor of every live record's base word is a RAM word. -/
   baseWords : ∀ d, ZicclsmFrontClaims adm p view bitsOf d →
     ∀ family m, adm.occupancy.records family = some m → ∀ g < (adm.census family).live,
@@ -176,15 +228,17 @@ and the halt from the front (`entryPc_of_dataSide`, `outputs_of_dataSide`,
 `chunksOneHot_of_front`, `finalRowHalts_of_zicclsmHalts`), the range of the decoded tables from
 the one-hot digits and the base words (`ZicclsmAdmitted.straddleTablesValid_of_oneHot`), the key
 link from the rank terms and the base words (`straddleKeyLinkHolds_of_rankSide`), which needs
-$K \le 2^{61}$ (`fits`), and the rest from `ZicclsmFrontGaps`. -/
+$K \le 2^{61}$ (`fits`), the protection claims from the protection terms
+(`protection_of_dataSide`), and the rest from `ZicclsmFrontGaps`. -/
 theorem zicclsmPre_of_frontClaims {admitted : Admitted} {hL : adm.layout = admitted.layout}
     (fits : 2 ^ adm.layout.logKRam ≤ 2 ^ 61) (writes : ZicclsmPortWritesDecoded p view)
+    (params : ZicclsmProtectionParams p bitsOf) (free : ZicclsmUnprotectedWord adm)
     (gaps : ZicclsmFrontGaps adm p view bitsOf)
     {d : O.Data} (front : ZicclsmFrontClaims adm p view bitsOf d) (halts : zicclsmHalts adm hL) :
     ZicclsmPre adm view bitsOf d := by
   have digits := gaps.digits d front
   exact ⟨⟨front.1, entryPc_of_dataSide front.2.2.1, outputs_of_dataSide writes front.2.2.1,
-      gaps.protection d front, chunksOneHot_of_front front.2.2.2.1,
+      protection_of_dataSide params free writes front.2.2.1, chunksOneHot_of_front front.2.2.2.1,
       finalRowHalts_of_zicclsmHalts halts⟩,
     ⟨adm.straddleTablesValid_of_oneHot digits (gaps.baseWords d front),
       straddleKeyLinkHolds_of_rankSide fits (fun i => front.2.2.1 (.inr (.inl i)))
