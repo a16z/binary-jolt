@@ -817,7 +817,7 @@ fn run(use_session: bool, discard: bool, case: Case) {
         let subscriber = tracing_subscriber::registry().with(spans.clone());
         let error =
             tracing::subscriber::with_default(subscriber, || prove_result(&device)).unwrap_err();
-        let cause = std::iter::successors(Some(&error as &dyn StdError), |e| e.source())
+        let cause = std::iter::successors(Some(&error as &dyn StdError), |&e| e.source())
             .find_map(|e| e.downcast_ref::<CapabilityMiss>());
         assert_eq!(
             cause,
