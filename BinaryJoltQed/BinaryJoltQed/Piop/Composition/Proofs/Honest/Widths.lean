@@ -20,7 +20,7 @@ open private rank_lookup records_length from BinaryJoltQed.Piop.Integer.Records.
 open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 
 /-- An entry of a filtered range has as many earlier retained indices as its position. -/
-private theorem filtered_range_index {n rank i : ℕ} {keep : ℕ → Bool}
+theorem filtered_range_index {n rank i : ℕ} {keep : ℕ → Bool}
     (entry : ((List.range n).filter keep)[i]? = some rank) :
     ((List.range rank).filter keep).length = i := by
   obtain ⟨member, kept⟩ := List.mem_filter.mp (List.mem_of_getElem? entry)

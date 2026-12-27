@@ -44,7 +44,9 @@ open private CycleSource.reader_count CycleSource.endpoint_at CycleSource.cast_a
 
 section Placement
 
-private theorem digit_mem (n : ℕ) (i : Fin (pointerWidth n)) :
+/-- Every placed pointer indicator of an `n`-bit pointer is one of the straddle pointer
+indicators that the header lists for that width. -/
+theorem digit_mem (n : ℕ) (i : Fin (pointerWidth n)) :
     placedIndicator n i ∈ (Spec.pointerIndicators (Spec.straddleWidths n)).flatten := by
   unfold placedIndicator
   exact List.get_mem _ _

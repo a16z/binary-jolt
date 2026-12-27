@@ -176,7 +176,7 @@ private theorem encodedBase (ordinary : cfg.ap = false) {j : Fin (2 ^ logT)}
     cases stores bc <;> simp [Protocol.Tables.ofBool, CharTwo.add_self_eq_zero]
 
 /-- The selected public row and the record list agree on both the opcode and advice parity. -/
-private theorem adviceAt (j : Fin (2 ^ logT))
+theorem adviceAt (j : Fin (2 ^ logT))
     (prem : HonestPremises (logT := logT) cfg widths pub prog w panic final)
     (enc : HonestEncoding cfg encode widths pub prog w (initialState pub) (2 ^ logT)
       table straddle integer) :
@@ -307,7 +307,6 @@ open Run.Sound (regAt regAt_zero regAt_succ regVal_eq_regAt pcAt nextPc_eq
   wordOf_add wordOf_mul wordOf_eq_of_bits bitHom_injective)
 open private integerEntries loadsAdmitted from
   BinaryJoltQed.Piop.Composition.Proofs.Machine.Entries
-open private integerBound from BinaryJoltQed.Piop.Composition.Proofs.Machine.Replay
 open private classRepresentative from BinaryJoltQed.Spec.Proofs.RunHeader
 open private classOf from BinaryJoltQed.Spec.Proofs.Counts
 open private lower_of_base_instruction cycleRelation_m_iff from BinaryJoltQed.Cycle.M
@@ -390,7 +389,7 @@ private theorem replayCounts (base : BaseIdentities inst sheets) (integer : Inte
   classical
   obtain ⟨op, rfl⟩ := classRepresentative index
   rw [(acceptedFields inst).1]
-  refine le_trans ?_ (integerBound inst sheets op)
+  refine le_trans ?_ (MachineProof.integerBound inst sheets op)
   let bucket := (inst.decodeInteger sheets).filter fun r => decide (r.op = op)
   have bound : replay inst sheets ≤ 2 ^ shape.logT := by
     unfold replay

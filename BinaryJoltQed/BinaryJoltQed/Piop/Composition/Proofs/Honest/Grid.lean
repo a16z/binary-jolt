@@ -24,7 +24,7 @@ open private grid_entry from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.R
 open private familyBlocks family_sizes from BinaryJoltQed.Piop.Composition.Proofs.Honest.Segments
 
 /-- A local index in a dyadic block selects the same entry as the original list. -/
-private theorem slice_entry {α : Type} (items : List α) {k i : ℕ} {x : α}
+theorem slice_entry {α : Type} (items : List α) {k i : ℕ} {x : α}
     (entry : items[i]? = some x) (lo : dyadicStart items.length k ≤ i)
     (hi : i < dyadicStart items.length k + 2 ^ k) :
     ((items.drop (dyadicStart items.length k)).take (2 ^ k))[i - dyadicStart items.length k]? =

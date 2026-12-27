@@ -18,7 +18,6 @@ open private positive_wide from BinaryJoltQed.Piop.Integer.Records.Proofs.Witnes
 open private MachineProofs.packed_record MachineProofs.packed_advice from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
 open private advice_cell from BinaryJoltQed.Piop.Composition.Proofs.Honest.Packed
-open private upper_advice_bit from BinaryJoltQed.Piop.Composition.Proofs.Honest.Trace
 open private adviceSupport adviceEvaluation from BinaryJoltQed.Piop.Integer.Proofs.Physical
 
 variable {shape : Spec.Shape} {inst : Spec.Instance shape} (live : Configured.LivePlan inst)

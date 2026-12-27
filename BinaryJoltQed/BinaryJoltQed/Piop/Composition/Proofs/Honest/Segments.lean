@@ -16,7 +16,6 @@ open Interactive Protocol Spec Reduce.Ports
 open private spanEnd from BinaryJoltQed.Spec.Proofs.Blocks
 open private gridLength from BinaryJoltQed.Spec.Proofs.Segments
 
-open private block_lengths from BinaryJoltQed.Piop.Composition.Proofs.Honest.Indicators
 open private grid_entry cube_blocks from BinaryJoltQed.Piop.Composition.Proofs.Honest.Port.Rows
 
 private def digits (bits : ℕ) (cell : ℕ → PointerIndicator → RecordCell) :=

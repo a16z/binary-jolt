@@ -22,7 +22,7 @@ variable {bundle : OracleBundle} {admitted : Verifier.Admitted}
   {shape : Shape} {inst : Instance shape} {sheets : Witness shape}
 
 /-- Discarding a load's source leaves the filtered store list unchanged. -/
-private theorem committed_stores (records : List Rv64i.StraddleRecord) :
+theorem committed_stores (records : List Rv64i.StraddleRecord) :
     ((records.map Rv64i.StraddleRecord.committed).filter fun r => r.kind.isStore) =
       records.filter fun r => r.kind.isStore := by
   induction records with
@@ -31,7 +31,7 @@ private theorem committed_stores (records : List Rv64i.StraddleRecord) :
     cases h : r.kind.isStore <;> simp [Rv64i.StraddleRecord.committed, h, ih]
 
 /-- When the store family is absent, its header reserves no slots. -/
-private theorem absent_stores (selected : geometry = PortGeometry.ofAdmitted inst.admitted)
+theorem absent_stores (selected : geometry = PortGeometry.ofAdmitted inst.admitted)
     (absent : geometry.occupied .store = false) : inst.header.familySlots .store = 0 := by
   subst geometry
   unfold PortGeometry.ofAdmitted at absent

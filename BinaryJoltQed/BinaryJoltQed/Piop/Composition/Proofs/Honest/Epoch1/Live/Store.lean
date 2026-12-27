@@ -34,8 +34,6 @@ open Reduce.Ports (vertexIndex)
 open Reduce.Ports.Epoch1 (Geometry placedSheets placedRows placedIndicator placedIndicator_bit)
 open private Commitment.Reader.liveReads from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Commitment
-open private IdleMembers.digit_mem from
-  BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.IdleMembers
 
 /-- The decoder and the physical store row read the same 128 increment cells. -/
 private theorem delta (frame : Spec.Epoch1.PlacedHeader)

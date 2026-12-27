@@ -48,7 +48,7 @@ variable {cfg : Bytecode.Configuration} {widths : ChunkWidths}
 
 /-- Reordering the physical ranks preserves the single record, or empty list,
 at every cycle of an honest execution. -/
-private theorem reorder {σ₀ : State (2 ^ logKRam widths)} {T : ℕ}
+theorem reorder {σ₀ : State (2 ^ logKRam widths)} {T : ℕ}
     {table : Fin T → Fin 256 → Bool} {rs : List StraddleRecord}
     (honest : HonestEncoding cfg encode widths pub prog w σ₀ T table straddle integer)
     (perm : rs.Perm straddle) :
@@ -85,7 +85,7 @@ variable {s : Shape} (i : Instance s)
 
 /-- Reconstruct in the order used by the verifier. The two old words come from
 the scan of that very history, so no sorting lemma for writes is needed. -/
-private theorem rebuild {tab : Fin (2 ^ s.logT) → Fin 256 → Bool}
+theorem rebuild {tab : Fin (2 ^ s.logT) → Fin 256 → Bool}
     {rs : List StraddleRecord} {ms : List MRecord}
     {σ : Rv64i.State (2 ^ logKRam i.frame.widths)}
     (prem : Constraints.Run.HonestPremises (logT := s.logT) s.configuration i.frame.widths

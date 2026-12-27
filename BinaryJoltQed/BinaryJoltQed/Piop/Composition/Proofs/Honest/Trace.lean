@@ -79,7 +79,7 @@ theorem HonestProverInput.padded (input : HonestProverInput inst sheets) :
   exact padded bound protectedRows sail
 
 /-- The writer truncates each opcode's advice before writing any bit above its width. -/
-private theorem upper_advice_bit (inst : Instance shape) (straddles : List StraddleRecord)
+theorem upper_advice_bit (inst : Instance shape) (straddles : List StraddleRecord)
     (integer : List MRecord) {op : MOp} {rank index bit : ℕ}
     (entry : inst.integerRanks[rank]? = some (op, index)) (high : MOp.width op ≤ bit) :
     inst.recordBit straddles integer (.advice rank bit) = false := by

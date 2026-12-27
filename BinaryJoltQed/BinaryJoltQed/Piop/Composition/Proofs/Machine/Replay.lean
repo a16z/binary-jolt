@@ -93,7 +93,7 @@ private theorem countCovered {α : Type} {T : ℕ} (p : ℕ → Bool) (records :
 variable (sheets : Witness shape)
 
 /-- Each live rank of an opcode is decoded at most once. -/
-private theorem integerBound (op : MOp) :
+theorem integerBound (op : MOp) :
     ((inst.decodeInteger sheets).filter fun r => r.op = op).length ≤
       inst.header.integerCount (Integer.Records.MOpcode.index op) := by
   rw [← rankCapacity inst op]

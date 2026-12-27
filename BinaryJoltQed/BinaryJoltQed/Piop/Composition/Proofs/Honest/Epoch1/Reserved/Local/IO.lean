@@ -17,8 +17,6 @@ open CrossingRegistration CrossingRegistration.IntegerHost
 open Protocol.Layout (ChunkWidths)
 open Protocol.Tables (PublicRows logKRam logKBytecode)
 open Constraints.Run.Epoch1 (selectedRowsOfFrame records CrossingRow ProtectionHolds OutputsAgree)
-open private LocalMachine.rebuild LocalMachine.honestEncoding_committed LocalMachine.reorder from
-  BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Machine
 open private LocalRows.projected LocalRows.transported from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Rows
 
@@ -35,7 +33,7 @@ private theorem protected_rows (committed : Committed i d) :
   have agree : Constraints.Run.NativeAgree i.frame.widths sheet tab := proj.native
   obtain ⟨valid, _, updates, rebuilt⟩ := LocalMachine.rebuild i d prem enc agree bundle.2
   have honest := LocalMachine.reorder
-    (LocalMachine.honestEncoding_committed enc.toHonestEncoding) rebuilt
+    (honestEncoding_committed enc.toHonestEncoding) rebuilt
   have normal := MachineProof.noExpansion (cfg := s.configuration) i.scope
   have protection : Constraints.Run.ProtectionHolds i.frame.widths (MachineRows.fields tab)
       (records sheet i.frame.widths (rows i) (MachineRows.history i d)) (rows i)

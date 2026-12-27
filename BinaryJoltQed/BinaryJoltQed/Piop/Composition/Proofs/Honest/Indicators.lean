@@ -16,7 +16,7 @@ open Reduce.Ports Spec Protocol
 open private spanEnd from BinaryJoltQed.Spec.Proofs.Blocks
 
 /-- Each dyadic block has the full length given by its exponent. -/
-private theorem block_lengths {α : Type} (items : List α) :
+theorem block_lengths {α : Type} (items : List α) :
     (recordSpans items).map List.length = (dyadicSpans items.length).map (2 ^ ·) := by
   unfold recordSpans
   rw [List.map_map]
@@ -41,7 +41,7 @@ theorem indicator_lengths (bits : ℕ) :
     indicatorSpans, List.map_map, Nat.zero_add]
 
 /-- Flattening consecutive groups adds the lengths of the groups before the chosen one. -/
-private theorem flattened_entry {α : Type} (groups : List (List α))
+theorem flattened_entry {α : Type} (groups : List (List α))
     {group : List α} {i j : ℕ} {item : α} (found : groups[i]? = some group)
     (entry : group[j]? = some item) :
     groups.flatten[(groups.take i).flatten.length + j]? = some item := by
