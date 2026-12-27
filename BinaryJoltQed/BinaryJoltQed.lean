@@ -1560,6 +1560,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Front.Draws
 import BinaryJoltQed.Piop.Integer.Proofs.Front.Rounds
 import BinaryJoltQed.Piop.Integer.Proofs.Front.Sound
 import BinaryJoltQed.Piop.Integer.Proofs.HostedReplay
+import BinaryJoltQed.Piop.Integer.Proofs.ModularRounds
 import BinaryJoltQed.Piop.Integer.Proofs.Multilinear
 import BinaryJoltQed.Piop.Integer.Proofs.Nonce
 import BinaryJoltQed.Piop.Integer.Proofs.Payload
