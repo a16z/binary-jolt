@@ -139,7 +139,7 @@ fn source_model_is_pinned_to_the_verifier_it_counts() {
     for (bytes, digest) in [
         (
             include_bytes!("../../../binary-jolt-keccak-gkr/src/verify.rs").as_slice(),
-            "9076852646fb4105ad98113c434c8b91411b3c75b5a665c92acc2c0b1218d33f",
+            "dae641d9d049fa20c96f70f6c761fac1c48e7356d96871d86e08add2ab5d1b22",
         ),
         (
             include_bytes!("../../../binary-jolt-keccak-gkr/src/verify/weights.rs").as_slice(),

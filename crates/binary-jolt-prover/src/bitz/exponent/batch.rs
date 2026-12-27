@@ -1,5 +1,5 @@
 #[cfg(not(target_os = "zkvm"))]
-use super::wire::TickRecorder;
+use super::wire::{lent, TickRecorder};
 use super::{BitzProof, BitzProveError, BitzWitness, ExponentProver, Messages, Stream};
 #[cfg(not(target_os = "zkvm"))]
 use crate::{
@@ -15,6 +15,8 @@ use binary_jolt_kernels::product_tree::{
     CpuForestLayers, ProductTreeError,
 };
 use binary_jolt_kernels::round::eq::eq_table;
+#[cfg(not(target_os = "zkvm"))]
+use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::{event::Sends, schedule::Output};
 use binary_jolt_verifier::{
     bitz::{
@@ -138,20 +140,21 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
     .ok_or_else(|| error(BitzError::PointShape))?;
     chain.prove_ticked(
         (transcript, vectors),
-        output,
+        output.map(|out| (out, sends)),
         CpuShards,
         |transcript, plan, keccak, ticks, _| {
+            let mut standalone = ClearSends;
             let proof = prove_layers(
                 input,
                 partials,
                 &rows,
                 head,
                 plan,
-                (transcript, None, &mut *sends),
+                (transcript, None, &mut standalone),
                 Some((keccak, ticks)),
             )
             .map_err(error)?;
-            finish(proof, transcript, (keccak.wire(), &mut *sends))
+            finish(proof, transcript, lent(keccak.stream(), &mut standalone))
         },
     )
 }
@@ -373,14 +376,10 @@ where
             .transpose()?;
         #[cfg(target_os = "zkvm")]
         let shared = None;
-        let mut messages = Messages::new(
-            &mut writer,
-            layer_output(
-                &mut output,
-                #[cfg(not(target_os = "zkvm"))]
-                &mut keccak,
-            ),
-            &mut *sends,
+        let mut messages = layer_messages(
+            (&mut writer, &mut output, &mut *sends),
+            #[cfg(not(target_os = "zkvm"))]
+            &mut keccak,
         );
         let (bound, output_claim) = if let Some(bound) = shared {
             (bound, None)
@@ -416,14 +415,10 @@ where
             &mut forests,
             &children,
             layer.child_grind_bits::<T>()?,
-            &mut Messages::new(
-                &mut writer,
-                layer_output(
-                    &mut output,
-                    #[cfg(not(target_os = "zkvm"))]
-                    &mut keccak,
-                ),
-                &mut *sends,
+            &mut layer_messages(
+                (&mut writer, &mut output, &mut *sends),
+                #[cfg(not(target_os = "zkvm"))]
+                &mut keccak,
             ),
             transcript,
         )?;
@@ -439,14 +434,10 @@ where
     }
     let leaves = forests.iter().map(BatchedForest::claim).collect::<Vec<_>>();
     batch.check_leaf_claim(&mut ClearDomain, &point, &leaves, claim)?;
-    let mut messages = Messages::new(
-        &mut writer,
-        layer_output(
-            &mut output,
-            #[cfg(not(target_os = "zkvm"))]
-            &mut keccak,
-        ),
-        sends,
+    let mut messages = layer_messages(
+        (&mut writer, &mut output, sends),
+        #[cfg(not(target_os = "zkvm"))]
+        &mut keccak,
     );
     batch.bind_leaves(transcript, &messages.send(ExponentSend::Leaves, &leaves))?;
     let claims = batch.bit_claims(&point, &leaves, partials, rows)?;
@@ -456,18 +447,23 @@ where
     })
 }
 
-fn layer_output<'a>(
-    output: &'a mut Option<&mut Output>,
+fn layer_messages<'a>(
+    (writer, output, sends): (
+        &'a mut ProofWriter,
+        &'a mut Option<&mut Output>,
+        &'a mut dyn Sends<F128>,
+    ),
     #[cfg(not(target_os = "zkvm"))] keccak: &'a mut Option<(
         &mut CpuClaim<'_, '_, '_>,
         &mut ProofWriter,
     )>,
-) -> Option<&'a mut Output> {
+) -> Messages<'a> {
     #[cfg(not(target_os = "zkvm"))]
     if let Some((claim, _)) = keccak {
-        return claim.wire();
+        let (out, sends) = lent(claim.stream(), sends);
+        return Messages::new(writer, out, sends);
     }
-    output.as_deref_mut()
+    Messages::new(writer, output.as_deref_mut(), sends)
 }
 
 fn prove_layer<T, L>(
@@ -531,13 +527,14 @@ where
         rounds: point.len(),
         equality: Some((point, F128::one(), UnivariatePoly::new(Vec::new()))),
     };
-    let proved = keccak.joint_rounds(|keccak, out| {
+    let proved = keccak.joint_rounds(|keccak, stream| {
         let mut member = BatchRounds {
             prover: keccak,
             rounds: tick.keccak_rounds(),
             equality: None,
         };
-        let mut recorder = TickRecorder::new(Messages::new(writer, out, &mut *sends), layer);
+        let (out, sends) = lent(stream, &mut *sends);
+        let mut recorder = TickRecorder::new(Messages::new(writer, out, sends), layer);
         let proved = prove_batch(
             &prelude,
             &mut [&mut bitz, &mut member],

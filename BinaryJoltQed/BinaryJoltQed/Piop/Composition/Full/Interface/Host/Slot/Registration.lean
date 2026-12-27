@@ -259,7 +259,7 @@ theorem FullShape.closingPhase_spec (full : FullShape)
 closing family or product last (`ReplayShape.finalCrossing`, `ReplayShape.finalProduct`), and
 only its gather phase has the closing parts.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (from
-`register_integer` to the last crossing gather at line 233) -/
+`register_integer` to the last crossing gather at line 260) -/
 theorem FullShape.slotRegistrationRows_closing (full : FullShape)
     {site : Ledger.Epoch1.Site} {guard : Ledger.Epoch1.Guard} {head : List Ledger.ChallengeGroup}
     {claims : ℕ} (phase : FullShape.closingPhase full = some (site, guard, head, claims)) :
@@ -577,7 +577,7 @@ Why each premise is there:
 * `g`: the closing gather stores its draws, leaves the native part of the batch's start as it
   was, and has its own bound on its coefficients at the loss of its first part.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
-registrations, and line 245, the slot batch) -/
+registrations, and line 266, the slot batch) -/
 theorem closingBlock_checkedAt (full : FullShape) (pre : Step I B σ)
     (setPre : σ → d.link.Pre → σ) {finish : σ → Prop}
     (finish_post : ∀ v u, finish (setPre v u) → post u data)

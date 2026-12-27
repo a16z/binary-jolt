@@ -260,7 +260,7 @@ private noncomputable def fits_position (r : Fin shape.yVars → F) (k : Fin loc
 summand over the later coordinates. The equality factor of coordinate `k` set aside, the result
 is a quadratic in the free coordinate. The prover sends its linear and quadratic coefficients.
 The verifier recovers the constant one from the claimed value.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 noncomputable def packCoeffs (k : Fin shape.yVars) (r : Fin shape.yVars → F) : Fin 2 → F :=
   ![(fits_pack frame k r).1.coeff 1, (fits_pack frame k r).1.coeff 2]
 
@@ -268,7 +268,7 @@ noncomputable def packCoeffs (k : Fin shape.yVars) (r : Fin shape.yVars → F) :
 the layer's summand over the later local coordinates. The result is a cubic in the free
 coordinate. The prover sends its constant, quadratic and cubic coefficients. The verifier
 recovers the linear one from the claimed value.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 noncomputable def positionCoeffs (r : Fin shape.yVars → F) (k : Fin localVars)
     (p : Fin localVars → F) : Fin 3 → F :=
   ![(fits_position frame r k p).1.coeff 0, (fits_position frame r k p).1.coeff 2,
@@ -317,7 +317,7 @@ private theorem position_step_of (r : Fin shape.yVars → F) (k : Fin localVars)
 the claimed value. Send `packCoeffs`. Then for every draw `x` of coordinate `k`, the verifier's
 updated value is the residual sum with coordinate `k` set to `x`. The field has characteristic
 two, which the round's endpoint formula uses.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 theorem pack_step (k : Fin shape.yVars) (r : Fin shape.yVars → F) (value : F)
     (h : frame.PackHolds k.val r value) (x : F) :
     frame.PackHolds (k.val + 1) (Function.update r k x)
@@ -329,7 +329,7 @@ theorem pack_step (k : Fin shape.yVars) (r : Fin shape.yVars → F) (value : F)
 `k` has the claimed value. Send `positionCoeffs`. Then for every draw `x` of local coordinate
 `k`, the verifier's updated value is the residual sum with that coordinate set to `x`. The field
 has characteristic two, which the round's endpoint formula uses.
-`crates/binary-jolt-keccak-gkr/src/backend.rs:398` (`ProvingClaim::prove_layer`) -/
+`crates/binary-jolt-keccak-gkr/src/backend.rs:404` (`ProvingClaim::prove_layer`) -/
 theorem position_step (r : Fin shape.yVars → F) (k : Fin localVars)
     (p : Fin localVars → F) (value : F) (h : frame.PositionHolds r k.val p value) (x : F) :
     frame.PositionHolds r (k.val + 1) (Function.update p k x)
