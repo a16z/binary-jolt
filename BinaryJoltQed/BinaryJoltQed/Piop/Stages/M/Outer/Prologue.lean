@@ -7,9 +7,14 @@ import BinaryJoltQed.Piop.Stages.SheetFoldCert
 Before the batch of `spartan.outer` on RV64IM the verifier draws the challenges of the sparse
 checks, block by block in opcode order (comparison, decoder, sign extension), then the auxiliary
 coefficients `γ` (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-823`, `draw_in`, and
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:396-425`). Each of these draws
-is a one-draw stage that turns a claim `Before` about the committed data into a claim `After` at
-the drawn challenge, beside claims that it does not touch.
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:396-425`). The draws are, per
+block, `τ, ξ, α, β` for a comparison (division and remainder), `c_Q, c_G` for a decoder (`REM`,
+`REMW`) and `τ, ξ` for a sign extension (W words), then `γ`, one coefficient per nonterminal level
+of the exponent schedule. The prover sends nothing in the prologue; Rust reads one grinding nonce
+before it (`stream.rs:397-400`), which the stages do not model. Each draw is a one-draw stage that
+turns a claim `Before` about the committed data into a claim `After` at the drawn challenge,
+beside claims that it does not touch: the verifier checks nothing, and soundness asks that a false
+`Before` give a true `After` only at few challenges.
 
 A `DrawStep` is such a draw, given for every type of carried claims, with its certificate and its
 error, and with the hosted group of the outer batch that reads its challenge (no member for a

@@ -264,13 +264,31 @@ def hostedOuterKept :
   (hostedOuterBatch steps (outerBatch admitted bitsOf rows route)).stage.besideKept Prod.snd
     (fun y => y.2.1) (prologueKept steps Rest)
 
-/-- **The hosted `spartan.outer` of RV64IM**: the prologue's draws in order, the draw of `τ`, then
-the hosted batch beside the prologue's unhosted claims. The input is the claims `x` with the
-blank draws (`prologueStart`); the output is the native output claims `(ρ₁, r₁, az, bz, cz)`, the
-prologue's claims and draws, and the output claims of every hosted group: the sparse endpoint
-values at their members' points and the auxiliary partials at the auxiliary member's point
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:396-465`). The native member
-reads the lane witness that `route` routes from the bit table and the public rows `rows`. -/
+/-- **The hosted `spartan.outer` of RV64IM.** It reduces the vanishing of the lane residual, and
+the sparse and auxiliary claims of the integer front, to claims at one batch point.
+
+1. *The prologue* (`prologueFrom`): the verifier draws, block by block in opcode order, the
+   comparison challenges `τ, ξ, α, β`, the decoder coefficients `c_Q, c_G` and the sign-extension
+   challenges `τ, ξ`, then the auxiliary coefficients `γ`. The prover sends nothing here except
+   the grinding nonce, which the stage does not model
+   (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:397-420`).
+2. *The draw of `τ ∈ F^{6+t}`* (`outerTauStage`): the verifier draws `τ` and checks nothing.
+3. *The batch* (`hostedOuterKept`): the verifier draws one coefficient `β_m` per member. The
+   members are the native claim `∑_{i,j} eq(τ, (i, j)) (A B′ + C″)[i, j] = 0` and the hosted
+   members (the comparison and decoder members of the blocks, then the auxiliary member). The
+   prover sends the round polynomials of the batched Sum-check, then at the batch point
+   `(ρ₁, r₁)` the native values `az, bz, cz` of `A, B′, C″` and the members' endpoint values.
+   The verifier checks every round sum and the terminal check.
+
+*Claims.* The input is the claims `x` with blank draws (`prologueStart`); the input claim is
+every step's claim before its draw, the vanishing of the lane residual and `Rest`
+(`hostedOuterStage_pre`). The output is the native claims `(ρ₁, r₁, az, bz, cz)`, the prologue's
+claims and draws, and the output claims of every hosted group: the sparse endpoint values at their
+members' points and the auxiliary partials at the auxiliary member's point
+(`hostedOuterStage_post`). The claims of the prologue that no member reads
+(`prologueKept`: the zero claims of the sign extensions and `Rest`) pass beside the batch. The
+native member reads the lane witness that `route` routes from the bit table and the public rows
+`rows`. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:396-465` -/
 def hostedOuterStage :
     Stage O (PrologueState steps)
       (SpartanOuterOutput admitted × (PrologueState steps × JoinOut n fun i => (steps i).Out)) :=

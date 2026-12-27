@@ -49,13 +49,36 @@ namespace Rv64imContext
 
 variable (ctx : Rv64imContext)
 
-/-- **The integer front of RV64IM as an oracle stage**: the prime-field prefix, then the
-auxiliary commitment, then the exponent checks. From the claims `x` before the prime choice on the
-trace data `d`, it ends with `x` beside the leaf split on `d` beside the payload. The input claim
-is that the carried claims and the integer equations hold (`IntegerStage.inputLanguage`); the
-output claim is that the carried claims and the normalized claims on the record bits and the
-payload hold (`IntegerStage.outputLanguage`). Its script is the live front of the integer
-development, `IntegerStage.bitzFront` (`bitzFrontSentOStage_script`).
+/-- **The integer front of RV64IM as an oracle stage.** It proves the integer equations of the M
+records (multiplication, division and remainder) by reducing them to normalized claims on the
+committed record bits and on an auxiliary payload, in three parts.
+
+1. *The prime and the PIOP over `𝔽_q`* (`bitzPrefixOStage`). The verifier fixes the prime `q`: a
+   published Proth prime with no draw, or a prime sampled from raw draws of the transcript
+   (`crates/binary-jolt-verifier/src/bitz/front.rs:379`). Over `𝔽_q` it draws the zero-check
+   point and the equation weights together; the prover sends the record rounds of degree two and
+   the claimed residues; the verifier draws the claim weights; the prover sends the bit rounds of
+   degree two and the final bit value. The verifier checks every round against its target and
+   ends with the pending query `(q, r, u)` on the logical record bits (`front.rs:437`).
+2. *The auxiliary commitment* (`auxSendOStage`). The prover commits the bits of every
+   nonterminal partial sum of the exponent forest at `r`; the verifier draws and checks nothing
+   (`front.rs:439`).
+3. *The exponent checks* (`exponentOStage`), over `F = 𝔽_{2^128}`. The prover sends the terminal
+   partials (`front.rs:440`) and the verifier checks `q > 0` and the instance at the query's
+   target (`front.rs:441-447`). The verifier then draws the column point, the prover sends the
+   nonterminal roots, the verifier draws the slot point, and the prover and verifier run the
+   Sum-check rounds of the product layers, which end in the leaf values. The verifier draws the
+   combination coefficients of the leaf claims, the prover sends the source splits, and the
+   verifier binds them and normalizes the leaf claims (`front.rs:456-497`, `verify_exponent`).
+
+*Claims.* The front runs on the claims `x : ctx.front.Stage` before the prime choice over the
+trace data, and ends with `x` beside the leaf split over the trace data beside the payload
+(`ctx.front.extended`). The input claim is that the carried claims and the integer equations hold
+(`IntegerStage.inputLanguage`); the output claim is that the carried claims and the normalized
+claims on the record bits and the payload hold (`IntegerStage.outputLanguage`). The verifier runs
+the front after the trace commitment and before `spartan.outer`
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149`). Its script is the live
+front of the integer development, `IntegerStage.bitzFront` (`bitzFrontSentOStage_script`).
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 def bitzFrontSentOStage :
     OStage ctx.Bundle ctx.front.extended ctx.front.Stage (ctx.front.Stage × ctx.front.Split) :=
