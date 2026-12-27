@@ -33,13 +33,13 @@ the implementation notes). The verifier runs the batch as follows.
 ```
 protocol
   input x
-  verifier sends challenge c : Fin 2 → F128          -- β = c 0, α = c 1
-  run h ← sumcheckWithSchedule (B.headPoly x c) B.headDeg ⟨B.combinedClaim x c⟩
+  verifier sends challenge c : Fin 2 → F128          -- (β, α) := (c 0, c 1)
+  run h ← sumcheckWithSchedule (B.headPoly x β α) B.headDeg ⟨B.combinedClaim x β α⟩
   prover sends ex : B.SentExit
-  run t ← sumcheckWithSchedule (B.tailPoly x (c 0) h.point) B.tailDeg ⟨B.nativeClaim ex⟩
+  run t ← sumcheckWithSchedule (B.tailPoly x β h.point) B.tailDeg ⟨B.nativeClaim ex⟩
   prover sends sent : B.SentOut
-  verifier checks "terminal" : t.value = c 0 * B.natTerm x r sent   -- r = (h.point, t.point)
-  output B.makeOutput x r (c 0) (c 1) ex sent (h.value - B.nativeClaim ex)
+  verifier checks "terminal" : t.value = β * B.natTerm x r sent   -- r = (h.point, t.point)
+  output B.makeOutput x r β α ex sent (h.value - B.nativeClaim ex)
 ```
 
 The degree of head round `j` is the larger of the native degree `degNat j` and the gathers'
@@ -94,8 +94,9 @@ side family (`PrefixBatch.Side`, `PrefixBatch.stageWithSide_cert`).
   `α` for all gathers (`crates/binary-jolt-verifier/src/stages/engine.rs::verify`, lines 723-731,
   and `crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce`, lines 107-110); a prefix
   batch hosts no member (`Instance::prefix`, lines 54-57). The two draws are adjacent, so they are
-  one challenge `c : Fin 2 → F128` here, with `β = c 0` and `α = c 1`; this is the same
-  distribution. The model has one native member over all `n` rounds, as `router.slots` has
+  one challenge `c : Fin 2 → F128` here, which the script names `β = c 0` and `α = c 1` once,
+  right after the draw; this is the same distribution. The model has one native member over all
+  `n` rounds, as `router.slots` has
   (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::Slots::inputs`, lines 105-127,
   returns one input claim). The lane challenges `(c_A, c_B)` of `router.slots` are drawn before
   the batch (`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`,
@@ -364,9 +365,10 @@ rounds, the exit message, the tail rounds, the sent values. -/
 abbrev spec : OracleProtocolSpec :=
   OracleProtocolSpec.challenge (Fin 2 → F128) B.afterDrawSpec
 
-/-- **The combined claim** `β v_N + α v_G`, with `β = c 0` and `α = c 1`. -/
-def combinedClaim (x : In) (c : Fin 2 → F128) : F128 :=
-  c 0 * B.natClaim x + c 1 * B.gathClaim x
+/-- **The combined claim** `β v_N + α v_G` of the native claim and the gathers' claim, at the
+coefficients `β` and `α`. -/
+def combinedClaim (x : In) (β α : F128) : F128 :=
+  β * B.natClaim x + α * B.gathClaim x
 
 /-- The errors of the tail rounds and the sent values: `deg / |F|` at each tail round. -/
 def tailThenSentError : ChallengeNode oracleRoles B.tailThenSentSpec → ℝ≥0∞ :=
@@ -405,10 +407,10 @@ open PrefixBatchSpec
 
 variable {O : OracleBundle} {In Out : Type} (B : PrefixBatch O In Out)
 
-/-- **The head polynomial** `P = β ∑_z N(·, z) + α G` in the head variables, with `β = c 0` and
-`α = c 1`. -/
-def headPoly (x : In) (c : Fin 2 → F128) (d : O.Data) : MvPolynomial (Fin B.exit) F128 :=
-  MvPolynomial.C (c 0) * tailSum (B.natSummand x d) + MvPolynomial.C (c 1) * B.gathSummand x d
+/-- **The head polynomial** `P = β ∑_z N(·, z) + α G` in the head variables, at the
+coefficients `β` and `α`. -/
+def headPoly (x : In) (β α : F128) (d : O.Data) : MvPolynomial (Fin B.exit) F128 :=
+  MvPolynomial.C β * tailSum (B.natSummand x d) + MvPolynomial.C α * B.gathSummand x d
 
 /-- **The tail polynomial** `β N(r_h, ·)` in the tail variables. -/
 def tailPoly (x : In) (β : F128) (r : Fin B.exit → F128) (d : O.Data) :
@@ -417,42 +419,42 @@ def tailPoly (x : In) (β : F128) (r : Fin B.exit → F128) (d : O.Data) :
 
 /-- **The end of the batch after the tail**, at the head claim `h`, the exit message `ex` and the
 tail claim `t`: the prover sends the values `sent`, the verifier checks `v' = β t_N` at the batch
-point `r = (r_h, r_t)` and outputs the output claims with the residual `v_head − c_native`
-(`β = c 0`, `α = c 1`). -/
-def afterTail (x : In) (c : Fin 2 → F128) (h : EvalClaim B.exit) (ex : B.SentExit)
+point `r = (r_h, r_t)` and outputs the output claims with the residual `v_head − c_native`. -/
+def afterTail (x : In) (β α : F128) (h : EvalClaim B.exit) (ex : B.SentExit)
     (t : EvalClaim B.tail) :
     Choreo .oracle (.base O) O Unit Unit Out
       (OracleProtocolSpec.message B.SentOut fun _ => .done) :=
   Choreo.send B.SentOut
     (fun _ d => pure ⟨B.honestOut x (Fin.append h.point t.point) d, ()⟩) fun sent =>
     checkThenOutput "terminal"
-      (decide (t.value = c 0 * B.natTerm x (Fin.append h.point t.point) sent))
-      (B.makeOutput x (Fin.append h.point t.point) (c 0) (c 1) ex sent
+      (decide (t.value = β * B.natTerm x (Fin.append h.point t.point) sent))
+      (B.makeOutput x (Fin.append h.point t.point) β α ex sent
         (h.value - B.nativeClaim ex))
 
 /-- **The batch after the head**, at the head claim `h`: the prover sends the exit message `ex`,
 and the tail Sum-check over `β N(r_h, ·)` reduces `c_native` to the tail claim. -/
-def afterHead (x : In) (c : Fin 2 → F128) (h : EvalClaim B.exit) :
+def afterHead (x : In) (β α : F128) (h : EvalClaim B.exit) :
     Choreo .oracle (.base O) O Unit Unit Out B.exitThenTailSpec :=
-  Choreo.send B.SentExit (fun _ d => pure ⟨B.honestExit x h.point (c 0) (c 1) d, ()⟩)
-    fun ex =>
-    (sumcheckWithSchedule (B.tailPoly x (c 0) h.point) B.tailDeg ⟨B.nativeClaim ex⟩).bind
-      (B.afterTail x c h ex)
+  Choreo.send B.SentExit (fun _ d => pure ⟨B.honestExit x h.point β α d, ()⟩) fun ex =>
+    (sumcheckWithSchedule (B.tailPoly x β h.point) B.tailDeg ⟨B.nativeClaim ex⟩).bind
+      (B.afterTail x β α h ex)
 
 /-- **The prefix batch.** The verifier draws `c = (β, α)`; the head Sum-check over the head
 polynomial reduces the combined claim to `P(r_h) = v_head`, named `h`; the prover sends the exit
 message `ex`; the tail Sum-check over `β N(r_h, ·)` reduces `c_native` to `β N(r_h, r_t) = v'`,
 named `t`; the prover sends the values `sent`; the verifier checks `v' = β t_N` and outputs the
 output claims with the residual `v_head − c_native` (`afterHead`, `afterTail`). The challenge
-`c : Fin 2 → F128` is the pair of Rust's adjacent draws, `β = c 0` and then `α = c 1` (module
-docstring, implementation notes).
+`c : Fin 2 → F128` is the pair of Rust's adjacent draws, named `β = c 0` and then `α = c 1`
+(module docstring, implementation notes).
 `crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` (lines 101-120) draws `α`,
 adds the gathers and runs `crates/binary-jolt-verifier/src/sumcheck/stream.rs::reduce_prefix_in`
 (lines 80-131): the head rounds, the exit with the residual, the tail rounds from `c_native`. -/
 def script : Choreo.OracleScript In O Out O B.spec Unit Unit := fun x =>
   Choreo.challenge (Fin 2 → F128) fun c =>
-    (sumcheckWithSchedule (B.headPoly x c) B.headDeg ⟨B.combinedClaim x c⟩).bind
-      (B.afterHead x c)
+    let β := c 0
+    let α := c 1
+    (sumcheckWithSchedule (B.headPoly x β α) B.headDeg ⟨B.combinedClaim x β α⟩).bind
+      (B.afterHead x β α)
 
 /-- **The prefix batch as a stage**, from the input claims `B.Pre` to the output claims `B.Post`,
 run by `B.script`, with the errors `rbrError` and the total `errBound`. `PrefixBatch.stage_cert`
@@ -503,20 +505,22 @@ theorem eval_prefixBatch (x : In) (d : O.Data) (c : Fin 2 → F128)
       let β := c 0
       let α := c 1
       let hr := decodeRounds (Finset.univ.sup B.headDeg) (degreeLeft B.headDeg) B.exit
-        (B.combinedClaim x c) head
+        (B.combinedClaim x β α) head
       let rh := Sumcheck.sumcheckChallenges F128 (Finset.univ.sup B.headDeg) B.exit hr
       let vHead := Sumcheck.sumcheckTarget F128 (Finset.univ.sup B.headDeg) B.exit
-        (B.combinedClaim x c) hr
+        (B.combinedClaim x β α) hr
       let tr := decodeRounds (Finset.univ.sup B.tailDeg) (degreeLeft B.tailDeg) B.tail
         (B.nativeClaim ex) tail
       let rt := Sumcheck.sumcheckChallenges F128 (Finset.univ.sup B.tailDeg) B.tail tr
       let v' := Sumcheck.sumcheckTarget F128 (Finset.univ.sup B.tailDeg) B.tail
         (B.nativeClaim ex) tr
-      (roundChecks (Finset.univ.sup B.headDeg) B.exit (B.combinedClaim x c) hr ++
+      (roundChecks (Finset.univ.sup B.headDeg) B.exit (B.combinedClaim x β α) hr ++
           (roundChecks (Finset.univ.sup B.tailDeg) B.tail (B.nativeClaim ex) tr ++
             [⟨"terminal", decide (v' = β * B.natTerm x (Fin.append rh rt) sent)⟩]),
         B.makeOutput x (Fin.append rh rt) β α ex sent (vHead - B.nativeClaim ex), d) := by
-  erw [Choreo.eval.eq_6, Choreo.eval_bind, eval_sumcheckWithSchedule]
+  erw [Choreo.eval.eq_6]
+  dsimp only
+  erw [Choreo.eval_bind, eval_sumcheckWithSchedule]
   dsimp -zeta only
   erw [Choreo.eval.eq_3, Choreo.eval_bind, eval_sumcheckWithSchedule]
   rfl

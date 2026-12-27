@@ -89,18 +89,18 @@ variable {O : OracleBundle} {In Out : Type} (B : PrefixBatch O In Out)
 /-! ## The polynomials of the head and the tail -/
 
 /-- The head polynomial has the sum `β ∑ N + α ∑ G`. -/
-theorem cubeSum_headPoly (x : In) (c : Fin 2 → F128) (d : O.Data) :
-    Hosted.cubeSum (B.headPoly x c d) =
-      c 0 * Hosted.cubeSum (B.natSummand x d) + c 1 * Hosted.cubeSum (B.gathSummand x d) := by
+theorem cubeSum_headPoly (x : In) (β α : F128) (d : O.Data) :
+    Hosted.cubeSum (B.headPoly x β α d) =
+      β * Hosted.cubeSum (B.natSummand x d) + α * Hosted.cubeSum (B.gathSummand x d) := by
   rw [← cubeSum_tailSum (B.natSummand x d)]
   simp only [headPoly, Hosted.cubeSum, map_add, map_mul, MvPolynomial.eval_C,
     Finset.sum_add_distrib, Finset.mul_sum]
 
 /-- The head polynomial at the head point is `β ∑_z N(r_h, z) + α G(r_h)`. -/
-theorem eval_headPoly (x : In) (c : Fin 2 → F128) (d : O.Data) (r : Fin B.exit → F128) :
-    MvPolynomial.eval r (B.headPoly x c d) =
-      c 0 * Hosted.cubeSum (atHead r (B.natSummand x d)) +
-        c 1 * MvPolynomial.eval r (B.gathSummand x d) := by
+theorem eval_headPoly (x : In) (β α : F128) (d : O.Data) (r : Fin B.exit → F128) :
+    MvPolynomial.eval r (B.headPoly x β α d) =
+      β * Hosted.cubeSum (atHead r (B.natSummand x d)) +
+        α * MvPolynomial.eval r (B.gathSummand x d) := by
   simp only [headPoly, map_add, map_mul, MvPolynomial.eval_C, eval_tailSum]
 
 /-- The tail polynomial has the sum `β ∑_z N(r_h, z)`. -/
@@ -156,8 +156,8 @@ structure MemberFacts : Prop where
 variable {B}
 
 /-- The head polynomial has at most the head degree in each head variable. -/
-theorem degreeOf_headPoly_le (h : B.MemberFacts) (x : In) (c : Fin 2 → F128) (d : O.Data)
-    (j : Fin B.exit) : (B.headPoly x c d).degreeOf j ≤ B.headDeg j :=
+theorem degreeOf_headPoly_le (h : B.MemberFacts) (x : In) (β α : F128) (d : O.Data)
+    (j : Fin B.exit) : (B.headPoly x β α d).degreeOf j ≤ B.headDeg j :=
   (MvPolynomial.degreeOf_add_le _ _ _).trans (max_le_max
     ((MvPolynomial.degreeOf_C_mul_le _ _ _).trans
       ((degreeOf_tailSum_le _ j).trans (h.natDeg_le x d _)))
@@ -195,34 +195,37 @@ theorem completeAt_script (h : B.MemberFacts) {x : In} {d : O.Data} (pre : B.Pre
     CompleteAt (B.script x) d fun y o => o = d ∧ B.Post y d ∧ Q y := by
   obtain ⟨natSum, gathSum⟩ := h.claims_of_pre x d pre
   refine CompleteAt.challenge fun c => ?_
-  have sum : B.combinedClaim x c = Hosted.cubeSum (B.headPoly x c d) := by
+  dsimp only
+  generalize c 0 = β, c 1 = α
+  have sum : B.combinedClaim x β α = Hosted.cubeSum (B.headPoly x β α d) := by
     rw [B.cubeSum_headPoly, combinedClaim, natSum, gathSum]
   refine CompleteAt.bind (completeAt_sumcheckWithSchedule B.headDeg_pos
-    (degreeOf_headPoly_le h x c) sum.symm) fun e o mid => ?_
+    (degreeOf_headPoly_le h x β α) sum.symm) fun e o mid => ?_
   obtain ⟨rfl, value⟩ := mid
-  have exit := h.honest_exit x o e.point (c 0) (c 1) pre
-  have tailSum : B.nativeClaim (B.honestExit x e.point (c 0) (c 1) o) =
-      Hosted.cubeSum (B.tailPoly x (c 0) e.point o) := by
+  have exit := h.honest_exit x o e.point β α pre
+  have tailSum : B.nativeClaim (B.honestExit x e.point β α o) =
+      Hosted.cubeSum (B.tailPoly x β e.point o) := by
     rw [exit, B.cubeSum_tailPoly]
   refine CompleteAt.send (CompleteAt.bind (completeAt_sumcheckWithSchedule B.tailDeg_pos
-    (degreeOf_tailPoly_le h x (c 0) e.point) tailSum.symm) fun t o' mid => ?_)
+    (degreeOf_tailPoly_le h x β e.point) tailSum.symm) fun t o' mid => ?_)
   obtain ⟨rfl, tvalue⟩ := mid
-  have residual : e.value - B.nativeClaim (B.honestExit x e.point (c 0) (c 1) o') =
-      c 1 * MvPolynomial.eval e.point (B.gathSummand x o') := by
+  have residual : e.value - B.nativeClaim (B.honestExit x e.point β α o') =
+      α * MvPolynomial.eval e.point (B.gathSummand x o') := by
     rw [value, B.eval_headPoly, exit, add_sub_cancel_left]
   refine CompleteAt.send (completeAt_finish_check (decide_eq_true ?_)
     ⟨rfl, ?_, extra _ _ _ _ _ _ _⟩)
   · rw [tvalue, B.eval_tailPoly, h.honest_term x o' _ pre]
   · rw [residual]
-    exact h.honest_post x o' e.point t.point (c 0) (c 1) pre
+    exact h.honest_post x o' e.point t.point β α pre
 
 /-! ## Soundness -/
 
 /-- **The coefficients rarely make the combined claim true** from false input claims: the
 combined claim `β v_N + α v_G = β ∑ N + α ∑ G` holds with probability at most `1 / |F|` over
-uniform `(β, α)`, since it says that `(β, α)` is a zero of a nonzero linear form. -/
+uniform `(β, α) = (c 0, c 1)`, since it says that `(β, α)` is a zero of a nonzero linear form. -/
 theorem prob_combinedClaim_le (h : B.MemberFacts) {x : In} {d : O.Data} (npre : ¬ B.Pre x d) :
-    Pr{let c ← $ᵗ (Fin 2 → F128)}[B.combinedClaim x c = Hosted.cubeSum (B.headPoly x c d)] ≤
+    Pr{let c ← $ᵗ (Fin 2 → F128)}[B.combinedClaim x (c 0) (c 1) =
+      Hosted.cubeSum (B.headPoly x (c 0) (c 1) d)] ≤
       (Fintype.card F128 : ℝ≥0∞)⁻¹ := by
   have hv : ![B.natClaim x - Hosted.cubeSum (B.natSummand x d),
       B.gathClaim x - Hosted.cubeSum (B.gathSummand x d)] ≠ 0 := by
@@ -235,7 +238,7 @@ theorem prob_combinedClaim_le (h : B.MemberFacts) {x : In} {d : O.Data} (npre : 
       (CoreDefinitions.independentGenerator (Fin 2) F128 c ⬝ᵥ
           ![B.natClaim x - Hosted.cubeSum (B.natSummand x d),
             B.gathClaim x - Hosted.cubeSum (B.gathSummand x d)] = 0) =
-        (B.combinedClaim x c = Hosted.cubeSum (B.headPoly x c d)) := by
+        (B.combinedClaim x (c 0) (c 1) = Hosted.cubeSum (B.headPoly x (c 0) (c 1) d)) := by
     rw [B.cubeSum_headPoly, combinedClaim]
     simp only [CoreDefinitions.independentGenerator, dotProduct, Fin.sum_univ_two,
       Matrix.cons_val_zero, Matrix.cons_val_one]
@@ -252,23 +255,22 @@ theorem soundAt_afterTail (h : B.MemberFacts) {ι : Type}
     (poly : In → O.Data → ι → MvPolynomial (Fin (B.exit + B.tail)) F128) {Q : Out → O.Data → Prop}
     (hQ : ∀ x o rh rt β α ex sent ρ, Q (B.makeOutput x (Fin.append rh rt) β α ex sent ρ) o →
       ∀ i, MvPolynomial.eval (Fin.append rh rt) (poly x o i) = 0)
-    (x : In) (c : Fin 2 → F128) (e : EvalClaim B.exit) (ex : B.SentExit)
+    (x : In) (β α : F128) (e : EvalClaim B.exit) (ex : B.SentExit)
     (t : EvalClaim B.tail) (o : O.Data)
     {err : ChallengeNode oracleRoles
       (OracleProtocolSpec.message B.SentOut fun _ => .done) → ℝ≥0∞} :
-    SoundAt (B.afterTail x c e ex t) o
-      (((e.value - B.nativeClaim ex = c 1 * MvPolynomial.eval e.point (B.gathSummand x o)) ∧
-          t.value = MvPolynomial.eval t.point (B.tailPoly x (c 0) e.point o)) ∧
+    SoundAt (B.afterTail x β α e ex t) o
+      (((e.value - B.nativeClaim ex = α * MvPolynomial.eval e.point (B.gathSummand x o)) ∧
+          t.value = MvPolynomial.eval t.point (B.tailPoly x β e.point o)) ∧
         ∀ i, MvPolynomial.eval t.point (atHead e.point (poly x o i)) = 0)
       (fun y o' => B.Post y o' ∧ Q y o') err := by
   refine SoundAt.message fun sent => soundAt_done fun checks post => ⟨⟨?_, ?_⟩, fun i => ?_⟩
-  · exact h.residual_of_post x o e.point t.point (c 0) (c 1) ex sent _ post.1
-  · have terminal : t.value = c 0 * B.natTerm x (Fin.append e.point t.point) sent :=
+  · exact h.residual_of_post x o e.point t.point β α ex sent _ post.1
+  · have terminal : t.value = β * B.natTerm x (Fin.append e.point t.point) sent :=
       of_decide_eq_true (checks _ List.mem_cons_self)
-    rw [terminal, h.term_of_post x o e.point t.point (c 0) (c 1) ex sent _ post.1,
-      B.eval_tailPoly]
+    rw [terminal, h.term_of_post x o e.point t.point β α ex sent _ post.1, B.eval_tailPoly]
   · rw [eval_atHead]
-    exact hQ x o e.point t.point (c 0) (c 1) ex sent _ post.2 i
+    exact hQ x o e.point t.point β α ex sent _ post.2 i
 
 /-- **Soundness after the head**, at the head claim `e`: if `v_head = P(r_h)` is false, the
 residual claim is false or the exit claim `c_native` is not the sum of the tail polynomial, and
@@ -279,21 +281,21 @@ theorem soundAt_afterHead (h : B.MemberFacts) {ι : Type}
     (deg : ∀ x d i j, (poly x d i).degreeOf j ≤ B.degNat j) {Q : Out → O.Data → Prop}
     (hQ : ∀ x o rh rt β α ex sent ρ, Q (B.makeOutput x (Fin.append rh rt) β α ex sent ρ) o →
       ∀ i, MvPolynomial.eval (Fin.append rh rt) (poly x o i) = 0)
-    (x : In) (c : Fin 2 → F128) (e : EvalClaim B.exit) (o : O.Data) :
-    SoundAt (B.afterHead x c e) o
-      ((True ∧ e.value = MvPolynomial.eval e.point (B.headPoly x c o)) ∧
+    (x : In) (β α : F128) (e : EvalClaim B.exit) (o : O.Data) :
+    SoundAt (B.afterHead x β α e) o
+      ((True ∧ e.value = MvPolynomial.eval e.point (B.headPoly x β α o)) ∧
         ∀ iy : ι × (Fin B.tail → F128),
           MvPolynomial.eval e.point (atTail iy.2 (poly x o iy.1)) = 0)
       (fun y o' => B.Post y o' ∧ Q y o') B.exitThenTailError := by
   refine SoundAt.message fun ex => SoundAt.bind_of_accepts
-    (((soundAt_sumcheckWithSchedule B.tailDeg_pos (degreeOf_tailPoly_le h x (c 0) e.point)
-      (fun o' => e.value - B.nativeClaim ex = c 1 * MvPolynomial.eval e.point (B.gathSummand x o'))
-      (state := True ∧ e.value = MvPolynomial.eval e.point (B.headPoly x c o))
+    (((soundAt_sumcheckWithSchedule B.tailDeg_pos (degreeOf_tailPoly_le h x β e.point)
+      (fun o' => e.value - B.nativeClaim ex = α * MvPolynomial.eval e.point (B.gathSummand x o'))
+      (state := True ∧ e.value = MvPolynomial.eval e.point (B.headPoly x β α o))
       fun hin => ⟨trivial, ?_⟩).and
       (soundAt_sumcheckWithSchedule_side (fun o' i => atHead e.point (poly x o' i))
         (fun d i k => (degreeOf_atHead_le _ _ k).trans (deg x d i _)) _ o)).weaken
       (fun hin => ⟨hin.1, fun iy => ?_⟩) fun _ _ p => p)
-    fun tr _ => B.soundAt_afterTail h poly hQ x c e ex _ _
+    fun tr _ => B.soundAt_afterTail h poly hQ x β α e ex _ _
   · obtain ⟨residual, sum⟩ := hin
     change B.nativeClaim ex = _ at sum
     rw [B.eval_headPoly, ← B.cubeSum_tailPoly, ← sum, ← residual, add_sub_cancel]
@@ -315,20 +317,22 @@ theorem soundAt_script (h : B.MemberFacts) {ι : Type}
     (x : In) (d : O.Data) :
     SoundAt (B.script x) d (B.Pre x d ∧ ∀ i, poly x d i = 0) (fun y o => B.Post y o ∧ Q y o)
       B.rbrError := by
-  refine SoundAt.draw (fun c => B.combinedClaim x c = Hosted.cubeSum (B.headPoly x c d) ∧
-    ∀ i, poly x d i = 0) (fun npre => ?_) fun c => ?_
+  refine SoundAt.draw (fun c => B.combinedClaim x (c 0) (c 1) =
+    Hosted.cubeSum (B.headPoly x (c 0) (c 1) d) ∧ ∀ i, poly x d i = 0) (fun npre => ?_) fun c => ?_
   · by_cases allZero : ∀ i, poly x d i = 0
     · exact (prEvent_mono _ _ _ fun _ hc => hc.1).trans
         (B.prob_combinedClaim_le h fun pre => npre ⟨pre, allZero⟩)
     · exact (prEvent_eq_zero_of_forall_not _ _ fun _ hc => allZero hc.2).trans_le bot_le
+  dsimp only
+  generalize c 0 = β, c 1 = α
   refine SoundAt.bind_of_accepts (((soundAt_sumcheckWithSchedule B.headDeg_pos
-    (degreeOf_headPoly_le h x c) (fun _ => True) fun hin => hin.2).and
+    (degreeOf_headPoly_le h x β α) (fun _ => True) fun hin => hin.2).and
     (soundAt_sumcheckWithSchedule_side
       (fun o (iy : ι × (Fin B.tail → F128)) => atTail iy.2 (poly x o iy.1))
       (fun o iy j => (degreeOf_atTail_le _ _ j).trans ((deg x o _ _).trans (le_max_left _ _)))
       _ d)).weaken
     (fun hin => ⟨hin.1, fun i => zero x d i fun y => hin.2 (i, y)⟩) fun _ _ p => p)
-    fun tr _ => B.soundAt_afterHead h poly deg hQ x c _ _
+    fun tr _ => B.soundAt_afterHead h poly deg hQ x β α _ _
 
 /-! ## The certificate -/
 
