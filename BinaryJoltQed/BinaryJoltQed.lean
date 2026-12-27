@@ -2333,6 +2333,7 @@ import BinaryJoltQed.Piop.Stages.Openings
 import BinaryJoltQed.Piop.Stages.OpeningsCert
 import BinaryJoltQed.Piop.Stages.OracleStage
 import BinaryJoltQed.Piop.Stages.OracleStageSeq
+import BinaryJoltQed.Piop.Stages.Ports.Bounds
 import BinaryJoltQed.Piop.Stages.Ports.Degrees
 import BinaryJoltQed.Piop.Stages.Ports.Memory
 import BinaryJoltQed.Piop.Stages.Ports.Products
@@ -2397,6 +2398,7 @@ import BinaryJoltQed.Piop.Stages.TailClaims
 import BinaryJoltQed.Piop.Stages.Window
 import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
 import BinaryJoltQed.Piop.Stages.Zicclsm.AdmittedHonest
+import BinaryJoltQed.Piop.Stages.Zicclsm.BaseBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.Bytecode
 import BinaryJoltQed.Piop.Stages.Zicclsm.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Bytecode
