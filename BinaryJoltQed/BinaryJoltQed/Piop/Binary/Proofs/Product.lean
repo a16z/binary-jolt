@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Binary.Defs.Product
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
+import BinaryJoltQed.Piop.Integer.Bridge.Statements
 import BinaryJoltQed.Piop.Integer.Records.Proofs.Layout.Cube
 
 /-!

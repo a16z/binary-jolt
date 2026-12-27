@@ -66,7 +66,10 @@ variable (ctx : Rv64imContext)
 (`primeShare`: zero for a fixed prime, $k/P_{\mathrm{lower}} + 2^{-128}$ for a sampled one), and
 $m + [E > 1] + 2m + 1 + 2n$ atoms of a wide draw reduced modulo $q$, for $m$ record variables,
 $E$ equations and $n$ bit variables: the joint draw, two per record round, one for the claim
-weights and two per bit round (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites`). -/
+weights and two per bit round (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::FqSites`).
+The prime share uses the prime count that the source's interval stores; with only the
+nonemptiness bound of `Composition.idealInterval` it is at least one for a full-width class (see
+the implementation notes of `M/Front/Context.lean`). -/
 def prefixErrorBound : ℝ≥0∞ :=
   primeShare ctx.source ctx.front.plan.system.logBound +
     ((ctx.front.plan.system.logRecords +

@@ -390,8 +390,8 @@ verifier does not check it: it recomputes the placement with the segment allocat
 (`crates/binary-jolt-arith/src/family/segments.rs::Placement::new`, lines 355-357, called at
 `crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:812`) and splits it per family
 (`crates/binary-jolt-verifier/src/statement/straddle.rs::placed_straddles`, lines 111-135),
-without running `Rect::valid_set` on the straddle rectangles. That the allocator's output has
-this property is unproved here; admission provides it as a premise. -/
+without running `Rect::valid_set` on the straddle rectangles. The allocator's output has this
+property (`ZicclsmPlacement.valid_of_allocate`). -/
 structure ZicclsmPlacement.Valid : Prop where
   /-- Every rectangle lies inside the committed table. -/
   fits : ∀ family, ∀ rect ∈ placement.rects family,

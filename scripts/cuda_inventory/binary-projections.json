@@ -1,5 +1,0 @@
-{
-  "bounded-cuda": [
-    ["binary-jolt-cuda", "device::schedule::bytecode::pair::tests::configured_pair_face_matches_rows_and_committed_columns"]
-  ]
-}

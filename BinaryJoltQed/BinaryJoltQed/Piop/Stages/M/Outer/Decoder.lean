@@ -7,9 +7,12 @@ import BinaryJoltQed.Piop.Stages.M.Front.Cert
 
 The integer front leaves, for each `REM` or `REMW` block of the reserved M table, two *decoder
 pieces*: claims `v_Q = ∑_{i,t} ω_Q(i, t) Q_i[t]` and `v_G = ∑_{i,t} ω_G(i, t) G_i[t]` on the
-quotient `Q_i = ⌊W̄_i / 2^{k_i}⌋` and the gap `G_i = W̄_i mod 2^{k_i}` of the packed advice word
-`W̄_i` of record `i` at its position `k_i`, with public weights `ω_Q`, `ω_G`
-(`crates/binary-jolt-verifier/src/bitz/front.rs::IntegerFront`, field `decoder`). The verifier
+quotient `Q_i` and the gap `G_i` of the packed advice word `W̄_i` of record `i` at its position
+`k_i`, with public weights `ω_Q`, `ω_G`
+(`crates/binary-jolt-verifier/src/bitz/front.rs::IntegerFront`, field `decoder`). For a
+position below the width `w` of the block, `Q_i = ⌊W̄_i / 2^{k_i}⌋` and `G_i = W̄_i mod 2^{k_i}`;
+for `k_i ≥ w`, as at the positions `32 ≤ k < 64` of `REMW`, both pieces are zero
+(`split_packed`, `crates/binary-jolt-arith/src/integer/view.rs:193-206`). The verifier
 closes them in `spartan.outer`, in two steps.
 
 * **The draw.** In the sparse prologue the verifier draws one coefficient per piece, `c_Q` then

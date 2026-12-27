@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
+import BinaryJoltQed.Piop.Integer.Bridge.Statements
 
 /-!
 # Evaluation and degree of the record member
