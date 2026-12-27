@@ -320,12 +320,28 @@ impl PlanBuilder {
                         )
                     }))
         };
+        let static_pin = |i: usize, preserve: bool| {
+            let request = &requests[i];
+            if preserve || request.first != 0 || request.last != u32::MAX {
+                return 3_u8;
+            }
+            match i
+                .checked_sub(self.requests.len())
+                .map(|index| reservations[index].name)
+            {
+                Some(STATIC_CODEWORD) => 0,
+                Some(STATIC_ROWS) => 1,
+                Some(STATIC_TREE) => 2,
+                _ => 3,
+            }
+        };
         let pack = |preserve: bool| {
             let mut order: Vec<usize> = (0..requests.len()).collect();
             let group = |i: usize| {
                 let request = &requests[i];
                 (
                     request.variant,
+                    static_pin(i, preserve),
                     preserve && late(i),
                     request.input == Some(StaticInput::ReduceFamily),
                 )

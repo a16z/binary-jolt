@@ -30,8 +30,9 @@ the execution occurs in a run. A **catalogue** lists parameter sets and their us
 selects a complete rule for deriving schedules from public dimensions.
 
 ZK version 1 covers single executions through certification, including committed programs,
-advice and BitZ integer arithmetic. The first implementation covers public RV64I without
-advice on the CPU. Flat private continuations follow certification. Recursion comes later,
+advice and BitZ integer arithmetic. The first implementation covers public programs without
+advice on the CPU in every configuration outside BitZ (no M or Xbigint), for executions that
+reserve no record class. Flat private continuations follow certification. Recursion comes later,
 with ZK only at the root. These are implementation stages within the same format epoch.
 
 ### Invariants

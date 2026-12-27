@@ -1,5 +1,5 @@
-//! The component map of the one scheduled zero-knowledge source, the public single RV64I
-//! trace: its rows and the component ID and schedule record of each commitment site, all
+//! The component map of the one scheduled zero-knowledge source, the public single trace
+//! outside BitZ: its rows and the component ID and schedule record of each commitment site, all
 //! generated from the certified manifest and its records. The static key entrance attaches
 //! with the committed program, advice records with the advised routes, BitZ records with
 //! the integer auxiliary commitments and join records with the first multi-source row.
