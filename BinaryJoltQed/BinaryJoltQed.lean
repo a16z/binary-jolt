@@ -1797,6 +1797,9 @@ import BinaryJoltQed.Piop.Keccak.Proofs.Sumcheck
 import BinaryJoltQed.Piop.Keccak.Proofs.Terminal
 import BinaryJoltQed.Piop.Keccak.Stages.Certificates
 import BinaryJoltQed.Piop.Keccak.Stages.GroupFlagsChain
+import BinaryJoltQed.Piop.KeyLink.Agreement
+import BinaryJoltQed.Piop.KeyLink.Bounds
+import BinaryJoltQed.Piop.KeyLink.Defs
 import BinaryJoltQed.Piop.Ledger.Defs.Epoch1.Coverage
 import BinaryJoltQed.Piop.Ledger.Defs.Epoch1.Events
 import BinaryJoltQed.Piop.Ledger.Defs.Epoch1.Front
