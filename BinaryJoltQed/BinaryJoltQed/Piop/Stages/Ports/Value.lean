@@ -297,7 +297,17 @@ def memoryValuePortsTranscriptAt {I : Type} (view : I → ValueInput mem × F128
 /-- **The verifier's checks of `memory.value` with port writes**, in transcript order: those of
 `eval_memoryValueAt`, with the port term `(γ_v ℓ + γ_f) Σ_P wa_P` added to the RAM part of the
 terminal check, and the port write values `wa` in the output claims. The register part carries
-its port term, which is zero. -/
+its port term, which is zero. In full, with `x` and `ι` the claims and initial memory of the
+view at `z`:
+
+* the round checks of the `t` rounds from
+  `σ = β_R registersVal + β_M (γ_v (ramVal + ι) + γ_f (ramFinal + ι))`, which give `r₅` and `v'`
+  (`crates/binary-jolt-verifier/src/stages/engine.rs:723-735`);
+* `"terminal"`: with `ℓ = lt(r₅, r₄)` and `w = γ_p C̃(a_ram)` (`protectionWeightAt`),
+  `v' = β_R (ℓ rdWa inc + ℓ rdWa store inc) + β_M (γ_v ℓ ramRa store inc + γ_f ramRa store inc +
+  γ_v w eq(r₄, r₅) store inc + (γ_v ℓ + γ_f) Σ_P wa_P)`
+  (`crates/binary-jolt-verifier/src/stages/engine.rs:744-797`, the port term in
+  `portValueTerm`). -/
 theorem eval_memoryValuePortsAt {I : Type} (view : I → ValueInput mem × F128) (z : I)
     (d : O.Data) (γ : Fin 2 → F128) (β : ValueMember → F128)
     (rounds : OracleTranscript (valuePortsBatchAt mem bitsOf H view).roundsSpec)

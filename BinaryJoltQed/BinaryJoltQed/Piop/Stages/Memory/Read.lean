@@ -679,11 +679,26 @@ def readTranscript (τ : Fin mem.logKRam → F128) (γ : Fin 3 → F128)
     ((readBatch mem bitsOf).transcript β rounds sent)
 
 /-- **The verifier's checks**, in transcript order (steps 1-6 of `memoryReadStage`). On the draws
-`τ`, `γ`, `γ_p` and `β`, the rounds and the sent values, the verifier makes the round checks of
-the decoded rounds from the combined claim, which give `(a_ram, r₄)` and `v'`, then the terminal
-check, and outputs the sent values as the openings at their points, with `r₃`. The round checks
-pass on every transcript (`roundChecks_decodeRounds`), so the terminal check is the test.
-`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 367-416) -/
+`τ`, `γ`, `γ_p` and `β`, the rounds and the sent values:
+
+* the round checks of the `a + t` decoded rounds (`B.roundChecks`) from the combined claim
+  `σ = β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M ramRead` (the output check claims zero); they give
+  the batch point `r = (a_ram, r₄)` and the final value `v' = B.finalValue σ tr`. Rust forms `σ`
+  in `crates/binary-jolt-verifier/src/stages/engine.rs:723-728` and runs the rounds at line 735;
+* `"terminal"`: `v' = β_R s_R e (γ₀ rs1Ra + γ₁ rs2Ra + γ₂ rdWa) registersVal +
+  β_M e ramRa ramVal + β_O s_O eq(τ, a_ram) IoMask(a_ram) (ramFinal + ValIo(a_ram, p))`, with
+  `e = eq(r₃, r₄)` and the idle scales `s_R = Π_{j < a-5} (1 - a_ram[j])` (the registers member
+  reads the top five address variables) and `s_O = Π_i (1 - r₄[i])` (the output check reads the
+  address variables). `twoPartValue a p T` is the multilinear extension of the table `T` at
+  `(a, p)`. Rust: `crates/binary-jolt-verifier/src/stages/engine.rs:744-797` (the check at line
+  795), with the member terms of
+  `crates/binary-jolt-verifier/src/stages/memory/read/registers_read_checking.rs:191-204`,
+  `crates/binary-jolt-verifier/src/stages/memory/read/ram_read_checking.rs:225-237` and
+  `crates/binary-jolt-verifier/src/stages/memory/read/ram_output_check.rs:168-180`.
+
+It outputs the sent values as the openings at their points, with `r₃`. The round checks pass on
+every transcript (`roundChecks_decodeRounds`), so the terminal check is the test.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (lines 379-431) -/
 theorem eval_memoryRead (x : ReadInput mem) (d : O.Data)
     (τ : Fin mem.logKRam → F128) (γ : Fin 3 → F128) (γp : F128)
     (β : ReadMember → F128)
