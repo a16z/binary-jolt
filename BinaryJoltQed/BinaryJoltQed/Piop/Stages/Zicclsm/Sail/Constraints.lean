@@ -23,7 +23,7 @@ on a record list. This file proves them for a mask-2 proof from its input claims
   the vanishing lane residual of the input claims then gives the lane relation on
   `Constraints.Run.laneBase`, with the record-aware RAM read.
 * **Crossing loads.** Without the load family no cycle fetches a crossing load
-  (`crossingLoadsAdmitted_of_zicclsmPre`).
+  (`crossingLoadsAdmitted_of_link`, with the key link of the input claims).
 * **Fetched rows.** Row 1 of the residual makes every fetched row valid, so it stores a bytecode
   row (`zicclsmRowsStored_of_residual`); the admission makes it the lowering of a source
   instruction (`zicclsmRowsLowered`), and the lane relation then keeps `x0` at zero
@@ -363,43 +363,6 @@ end Rows
 variable {adm : ZicclsmAdmitted} {O : OracleBundle} (view : TableView adm.layout O)
   (bitsOf : O.Data → adm.layout.BitTable) (d : O.Data)
 
-/-- **Without the load family no cycle fetches a crossing load**, from the claims that the
-reconstruction reads: `crossingLoadsAdmitted_of_zicclsmPre` without the one-hot digits, which
-its proof does not use. At a crossing cycle the store count is one (`crossingBit_eq_counts`), so
-a live store record names the cycle, and the key link gives the fetched row a store kind.
-`crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane` -/
-private theorem crossingLoadsAdmitted_of_decodedPre (pre : ZicclsmDecodedPre adm view bitsOf d) :
-    Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration adm.occupancy.hasLoad (bitsOf d)
-      adm.widths adm.pub := by
-  intro noLoad j cross
-  let rows := adm.straddleRowsOf view d
-  obtain ⟨bl, hl⟩ := readingOf_count_bit adm rows .load j
-  obtain ⟨bs, hs⟩ := readingOf_count_bit adm rows .store j
-  have parity := crossingBit_eq_counts (readingOf_count_bit adm _) (readingOf_increment_bit adm _)
-    pre.1.2.2.2.2.1 pre.1.1 j hl hs
-  have bl0 : bl = false := by
-    have h := (readingOf_count_load adm rows noLoad j).symm.trans hl
-    cases bl
-    · rfl
-    · simp [Tables.ofBool] at h
-  subst bl0
-  rw [cross, Bool.false_xor] at parity
-  rw [← parity] at hs
-  obtain ⟨m, hm, g, glive, gcyc⟩ := readingOf_store_record adm rows hs
-  obtain ⟨⟨h, i⟩, hu⟩ :=
-    Option.isSome_iff_exists.mp (((adm.census .store).unrank_isSome_iff g).mpr glive)
-  have hpair : Zicclsm.tablePair (adm.table .store (rows .store)) g =
-      some (Straddle.Family.store.pair h) := by
-    show ((adm.census .store).unrank g).map (fun p => Straddle.Family.store.pair p.1) = _
-    rw [hu]
-    rfl
-  have hj : (rows .store g).cycle < 2 ^ adm.layout.logT := by rw [gcyc]; exact j.isLt
-  obtain ⟨kind, -, -⟩ := pre.2.2.1 .store m hm g _ hpair hj
-  rw [show (⟨(rows .store g).cycle, hj⟩ : Fin (2 ^ adm.layout.logT)) = j from Fin.ext gcyc]
-    at kind
-  have store := store_pairs_store _ (List.mem_iff_get.mpr ⟨h, rfl⟩)
-  exact (isStore_eq_stores_of_accessKind zicclsmConfiguration_lines kind).symm.trans store
-
 /-- **The input claims give the whole-run constraint entries of a mask-2 proof**, on the rebuilt
 straddle records and the 0/1 embedding of the bit table, at every terminal point `r₆` with the
 true column evaluations as the claimed row. Besides `ZicclsmDecodedPre` the only premise is the
@@ -421,7 +384,7 @@ theorem zicclsmPre_constraintEquations (pre : ZicclsmDecodedPre adm view bitsOf 
   have checked := zicclsmPre_straddleRecordsHold view bitsOf d pre value
     (zicclsmQuietWithoutFamilies_of_residual hot residual)
   have routing := zicclsmRoutedWitnessIdentity hot stored
-    (crossingLoadsAdmitted_of_decodedPre view bitsOf d pre)
+    (crossingLoadsAdmitted_of_link pre.1 pre.2.2.1)
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d))
   have lanes := zicclsmLaneRowsHold_of_identity routing checked residual
   have reads := zicclsmRegisterReads hot stored

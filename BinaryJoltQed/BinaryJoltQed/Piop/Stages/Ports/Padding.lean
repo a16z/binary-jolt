@@ -26,8 +26,8 @@ one-hot digit meets in characteristic two (`affineDigit_read`).
   same for tables that agree on the fields with `dt f = 0`.
 * `Geometry.gapDrawn_eq_gap`: a member other than the mirror certificates has the gap of tables
   that agree with the affine tables off the drawn fields.
-* `affineDigit_read`: the affine digit read is the full read of a digit whose zero digit is one
-  plus the stored digits.
+* `affineDigit_read`, `affineValue_read`: the affine digit read is the full read of a digit whose
+  zero digit is one plus the stored digits.
 -/
 
 noncomputable section
@@ -105,6 +105,19 @@ theorem affineDigit_read {r : ℕ} (w c : Fin (r + 1) → F128)
     (hc : c 0 = 1 + ∑ e : Fin r, c e.succ) :
     ∑ e : Fin r, (w e.succ + w 0) * c e.succ + w 0 = ∑ e, w e * c e := by
   rw [Fin.sum_univ_succ, hc]
+  simp only [add_mul, mul_add, mul_one, Finset.sum_add_distrib, Finset.mul_sum]
+  ring
+
+/-- **The affine read of a chunk's values is the read of its decoded values**: with value weights
+`w` and a value `v₀` whose cell is not stored, the read that stores `w v + w v₀` on each stored
+value `v ≠ v₀` and adds the constant `w v₀`, Rust's `AuxRead::digit` on an affine layout
+(`crates/binary-jolt-verifier/src/stages/link/pointer.rs:54-76`), is `Σ_v w v * c v` for the
+decoded values `c`, whose value `v₀` is one plus the stored values. This is `affineDigit_read`
+for values indexed by any finite type. -/
+theorem affineValue_read {ι : Type} [Fintype ι] [DecidableEq ι] (v₀ : ι) (w c : ι → F128)
+    (hc : c v₀ = 1 + ∑ v ∈ Finset.univ.erase v₀, c v) :
+    ∑ v ∈ Finset.univ.erase v₀, (w v + w v₀) * c v + w v₀ = ∑ v, w v * c v := by
+  rw [← Finset.add_sum_erase _ _ (Finset.mem_univ v₀), hc]
   simp only [add_mul, mul_add, mul_one, Finset.sum_add_distrib, Finset.mul_sum]
   ring
 
