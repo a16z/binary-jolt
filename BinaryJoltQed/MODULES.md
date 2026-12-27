@@ -2334,10 +2334,10 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/Coverage.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage.lean) | The M checks after `router.cycles` | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Bridge.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Bridge.lean) | The M checks after `router.cycles` on the bridge | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Concrete.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Concrete.lean) | The RV64IM cycle gather pushes the registered gather weights | hand-written |
-| [`Piop/Stages/M/Bridge/Coverage/Empty.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Empty.lean) | The M checks after `router.cycles` for an empty M table | hand-written |
-| [`Piop/Stages/M/Bridge/Coverage/EmptyCycles.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/EmptyCycles.lean) | From `router.cycles` to the M checks for an empty M table | hand-written |
+| [`Piop/Stages/M/Bridge/Coverage/Empty.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Empty.lean) | The M checks after `router.cycles` for an unreserved M table | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/Record.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Record.lean) | From the M checks after `router.cycles` to the M record reduction | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage/RecordPointer.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/RecordPointer.lean) | The pointer tensor claims of the M record reduction | hand-written |
+| [`Piop/Stages/M/Bridge/Coverage/Reserved.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Reserved.lean) | A reserved M table with no live record | hand-written |
 | [`Piop/Stages/M/Bridge/CoverageCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CoverageCert.lean) | The certificates of the M checks after `router.cycles` | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles.lean) | `router.cycles` for RV64IM with registered M gathers | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles/Cells.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles/Cells.lean) | The bridge's cells without straddle records | hand-written |
