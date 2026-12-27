@@ -88,6 +88,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Spec/Defs/Placement.lean`](BinaryJoltQed/Spec/Defs/Placement.lean) | Placement of the committed records | hand-written |
 | [`Spec/Defs/Placement/Epoch1.lean`](BinaryJoltQed/Spec/Defs/Placement/Epoch1.lean) | Epoch-1 placement of the committed records | hand-written |
 | [`Spec/Defs/Plan.lean`](BinaryJoltQed/Spec/Defs/Plan.lean) | The BitZ plan selected by the declared M capacities | hand-written |
+| [`Spec/Defs/PortId.lean`](BinaryJoltQed/Spec/Defs/PortId.lean) | The RAM port families | hand-written |
+| [`Spec/Defs/PortIdFacts.lean`](BinaryJoltQed/Spec/Defs/PortIdFacts.lean) | Facts about the port families | hand-written |
 | [`Spec/Defs/Program.lean`](BinaryJoltQed/Spec/Defs/Program.lean) | The configured program, the configured statement and their base admission | hand-written |
 | [`Spec/Defs/Program/Metadata.lean`](BinaryJoltQed/Spec/Defs/Program/Metadata.lean) | Public program metadata | hand-written |
 | [`Spec/Defs/Relation.lean`](BinaryJoltQed/Spec/Defs/Relation.lean) | A run of the public program in Sail | hand-written |
@@ -1398,6 +1400,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Certificate.lean) | The M table's pointer certificate | hand-written |
 | [`Piop/Integer/Bridge/Proofs/CommittedFront.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CommittedFront.lean) | The logical vector of the committed arithmetic front | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Configured.lean) | Proofs for the bridge on the configured trace | hand-written |
+| [`Piop/Integer/Bridge/Proofs/Coverage.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Coverage.lean) | The discrepancies of coverage registration | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Cube.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Cube.lean) | Integer-indexed bridge tables and ArkLib's multilinear extensions | hand-written |
 | [`Piop/Integer/Bridge/Proofs/CycleResidual.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CycleResidual.lean) | Carrying the pointer and parity identities through the cycle challenges | hand-written |
 | [`Piop/Integer/Bridge/Proofs/DecodedPointer.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/DecodedPointer.lean) | The cycle that a one-hot pointer names | hand-written |
@@ -1445,6 +1448,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Defs/Records.lean`](BinaryJoltQed/Piop/Integer/Defs/Records.lean) | Integer equations of the M records and their claims modulo a prime | hand-written |
 | [`Piop/Integer/Defs/Replay.lean`](BinaryJoltQed/Piop/Integer/Defs/Replay.lean) | Byte replay of the modular prefix of the integer argument | hand-written |
 | [`Piop/Integer/Defs/Routing.lean`](BinaryJoltQed/Piop/Integer/Defs/Routing.lean) | The split at the entrance to the sparse prologue | hand-written |
+| [`Piop/Integer/Defs/SampledArithmetic.lean`](BinaryJoltQed/Piop/Integer/Defs/SampledArithmetic.lean) | The prime source of a plan with Rust's sampler | hand-written |
 | [`Piop/Integer/Defs/SharedCycle.lean`](BinaryJoltQed/Piop/Integer/Defs/SharedCycle.lean) | The pointer and coverage checks at the router's cycle point | hand-written |
 | [`Piop/Integer/Defs/Single.lean`](BinaryJoltQed/Piop/Integer/Defs/Single.lean) | The one-level front without an auxiliary oracle | hand-written |
 | [`Piop/Integer/Defs/Stage.lean`](BinaryJoltQed/Piop/Integer/Defs/Stage.lean) | The integer front on the configured witness | hand-written |
@@ -2308,6 +2312,25 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/HostedBatchCert.lean`](BinaryJoltQed/Piop/Stages/HostedBatchCert.lean) | A batch extended by hosted members is certified | hand-written |
 | [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
 | [`Piop/Stages/Layout.lean`](BinaryJoltQed/Piop/Stages/Layout.lean) | The layout numbers of the trace stages | hand-written |
+| [`Piop/Stages/M/Bridge/Register.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Register.lean) | M registration after Spartan's outer stage | hand-written |
+| [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
+| [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |
+| [`Piop/Stages/M/Bridge/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Slots.lean) | `router.slots` in prefix mode | hand-written |
+| [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode | hand-written |
+| [`Piop/Stages/M/Front/Cert.lean`](BinaryJoltQed/Piop/Stages/M/Front/Cert.lean) | The certificate of the RV64IM integer front | hand-written |
+| [`Piop/Stages/M/Front/Context.lean`](BinaryJoltQed/Piop/Stages/M/Front/Context.lean) | The public context of the RV64IM integer front | hand-written |
+| [`Piop/Stages/M/Front/ErrorBound.lean`](BinaryJoltQed/Piop/Stages/M/Front/ErrorBound.lean) | The soundness error of the exponent checks in closed form | hand-written |
+| [`Piop/Stages/M/Front/Exponent.lean`](BinaryJoltQed/Piop/Stages/M/Front/Exponent.lean) | The auxiliary commitment and the exponent checks of the RV64IM integer front | hand-written |
+| [`Piop/Stages/M/Front/Prefix.lean`](BinaryJoltQed/Piop/Stages/M/Front/Prefix.lean) | The prime-field prefix of the RV64IM integer front | hand-written |
+| [`Piop/Stages/M/Front/Script.lean`](BinaryJoltQed/Piop/Stages/M/Front/Script.lean) | The RV64IM integer front with the script of the integer development | hand-written |
+| [`Piop/Stages/M/Outer/AuxHost.lean`](BinaryJoltQed/Piop/Stages/M/Outer/AuxHost.lean) | The auxiliary member of `spartan.outer` | hand-written |
+| [`Piop/Stages/M/Outer/AuxOpening.lean`](BinaryJoltQed/Piop/Stages/M/Outer/AuxOpening.lean) | The auxiliary opening | hand-written |
+| [`Piop/Stages/M/Outer/Comparison.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Comparison.lean) | Sparse comparison and sign-extension draws of `spartan.outer` | hand-written |
+| [`Piop/Stages/M/Outer/ComparisonCert.lean`](BinaryJoltQed/Piop/Stages/M/Outer/ComparisonCert.lean) | Certificates of the sparse comparison and sign-extension draws | hand-written |
+| [`Piop/Stages/M/Outer/Decoder.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Decoder.lean) | The sparse decoder member of `spartan.outer` | hand-written |
+| [`Piop/Stages/M/Outer/DecoderCert.lean`](BinaryJoltQed/Piop/Stages/M/Outer/DecoderCert.lean) | The certificates of the sparse decoder member | hand-written |
+| [`Piop/Stages/M/Tail/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeCert.lean) | The configured `memory.bytecode` is certified | hand-written |
+| [`Piop/Stages/M/Tail/BytecodeDefs.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeDefs.lean) | The configured bytecode stage `memory.bytecode` | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
 | [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The block `memory.read`, `memory.image`, `memory.value` of a committed program | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
@@ -2520,6 +2543,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Refinement/Store/Step.lean`](BinaryJoltQed/Refinement/Store/Step.lean) | One store step refines one Sail step | hand-written |
 | [`Protocol.lean`](BinaryJoltQed/Protocol.lean) | Protocol layer | hand-written |
 | [`Protocol/Bytecode.lean`](BinaryJoltQed/Protocol/Bytecode.lean) | The packed public bytecode sheet | hand-written |
+| [`Protocol/Bytecode/Configured.lean`](BinaryJoltQed/Protocol/Bytecode/Configured.lean) | The native configuration of the bytecode table | hand-written |
 | [`Protocol/BytecodeHost.lean`](BinaryJoltQed/Protocol/BytecodeHost.lean) | The fixed Bytecode host | hand-written |
 | [`Protocol/Catalogue/Batches.lean`](BinaryJoltQed/Protocol/Catalogue/Batches.lean) | Base-path batches | hand-written |
 | [`Protocol/Catalogue/Expr.lean`](BinaryJoltQed/Protocol/Catalogue/Expr.lean) | Claim expressions | hand-written |

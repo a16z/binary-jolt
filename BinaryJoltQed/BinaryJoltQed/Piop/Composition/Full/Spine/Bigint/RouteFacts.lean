@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Composition.Full.Spine.Bigint.OuterCertificate
-import BinaryJoltQed.Piop.Ports.Proofs.Id
+import BinaryJoltQed.Spec.Defs.PortIdFacts
 import BinaryJoltQed.Spec.Full.Epoch1.Admission
 
 /-!

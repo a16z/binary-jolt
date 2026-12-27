@@ -1,5 +1,5 @@
 import BinaryJoltQed.Bytecode.Table.Configuration
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Spec.Defs.PortId
 
 /-!
 # Epoch-5 registrations

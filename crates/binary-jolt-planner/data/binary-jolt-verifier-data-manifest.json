@@ -1,8 +1,8 @@
 {
   "assets": [
     {"path":"crates/binary-jolt-planner/data/binary-jolt-programs.json","sha256":"fc19df1e78c7ff5ace7822714d2f191050f884977278bc4213c8cceeb1c2563d"},
-    {"path":"crates/binary-jolt-planner/data/zk-schedule-records.json","sha256":"7143d1257ea67a471c95302b5a9f6f76b6f1525e5d990cc63e63cb3a9606307a"},
-    {"path":"crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs","sha256":"701ba9d78ca076c85c35498dff7fc071c4db4acf740605dfa282e43ec2e066ef"},
+    {"path":"crates/binary-jolt-planner/data/zk-schedule-records.json","sha256":"16a97ba2fa545e9a51a9070f0c60fabfe3133b4ad06e1ef43bf993b8cab61177"},
+    {"path":"crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs","sha256":"51c579769fbcc162921c20cee7c9ab6144a43c45a58e734a50661b7aab80651c"},
     {"path":"crates/binary-jolt-verifier/src/bitz/piop/weight/plans.rs","sha256":"41ff058c86a0ba8c063413a376acefd88200eca052f4d265d6ce9f119ed4d998"},
     {"path":"crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs","sha256":"34315828bbb9be2357483699c7ebba1c20a766dc018accbd5b5fe26be5b30121"},
     {"path":"crates/binary-jolt-verifier/src/bitz/plan/tables.rs","sha256":"e23ef55d9822029c4d04bb6dd62573aea65a1578d3e3114922f3f63c91c75e17"},
@@ -313,7 +313,7 @@
     {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/codec.rs","sha256":"79d8024b771af633d6a8b51aafd37978ac14baf7096abc6206311a53a8fa41a5"},
     {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/continuation/advice.rs","sha256":"ee4ce22d7be7966616cffddce22c79dcf7d775ff59510669be6fa5bc67f04079"},
     {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/domain.rs","sha256":"c2935c9de9865557143cb4254c257a699ebd4869f601d46c86a35dff6ad6d752"},
-    {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/mod.rs","sha256":"652a58f278c7b7554b0beb9fbb66b080dc1fd9116bb52140da306fa791855592"},
+    {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/mod.rs","sha256":"6a3485f019412600fe848a5c84321c223e50537922d613bf2478e4b054fde9a4"},
     {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/production.rs","sha256":"79412b7588d6295caac4d6d880cdd2732e5b9079bee3d1dcebf9ae336f4d40b9"},
     {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/rows.rs","sha256":"6c72d8a9695d8b1e5f08168cb1287b23075bb7e412441527c8b6fdb6fec7e665"},
     {"owner":"descriptor constructors","path":"crates/binary-jolt-verifier/src/admission/descriptor/versions.rs","sha256":"a3475560e1b9c329fceffb35bd313599ac6601e951decc0c1433a680f61b8965"},

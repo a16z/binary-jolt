@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Hosted.Defs.Protocol
 import BinaryJoltQed.Piop.Ledger.Defs
-import BinaryJoltQed.Piop.Ports.Defs.Id
+import BinaryJoltQed.Spec.Defs.PortId
 import BinaryJoltQed.Piop.Reduce.Ports.Defs.Protocol
 
 /-!

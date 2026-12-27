@@ -1,6 +1,6 @@
 import BinaryJoltQed.Piop.Binary.Proofs.HostSteps
 import BinaryJoltQed.Piop.Memory.Read.Proofs.Epoch1.Plan
-import BinaryJoltQed.Piop.Ports.Proofs.Id
+import BinaryJoltQed.Spec.Defs.PortIdFacts
 
 /-!
 # The port exit of a host with ported providers
