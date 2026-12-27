@@ -70,7 +70,8 @@ $\mathrm{eq}(u, g)$ and `code`, `address` are the trace's code and lifted addres
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 def keyCycleSum (logT : ℕ) (T : RecordTable) (code address : ℕ → F) (αK αA : F)
     (u : Fin T.logRecords → F) : F :=
-  ∑ j ∈ Finset.range (2 ^ logT), pushWeight T (cubeWeight u) j * (αK * code j + αA * address j)
+  ∑ j ∈ Finset.range (2 ^ logT),
+    pushWeight T (cubeWeight u) j * (αK * code j + αA * address j)
 
 /-- **The record side** of the key link: $\sum_{g < L} \mathrm{eq}(u, g)\,(\alpha_K c(g) +
 \alpha_A a(g))$, where `code`, `address` are each live rank's code and lifted address.
