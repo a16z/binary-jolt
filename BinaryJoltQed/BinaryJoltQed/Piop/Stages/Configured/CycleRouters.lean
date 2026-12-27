@@ -36,6 +36,8 @@ the source table read at `r₃` is the verifier's source at the true cells
 * `CycleRouters`: the tables and the verifier's source of the five routers.
 * `CycleRoutersInput`, `CycleRoutersOutput`: the input and output claims.
 * `CycleRouters.batch`: the batch, with `t` rounds of degree five.
+* `CycleRouters.bitPointSide`, `CycleRouters.keptSide`: side families of word-bit tables reduced
+  to `(x_{0:6}, r₃)`, and of claims passed on unchanged.
 * `RouterBaseCell`, `CycleRouterConfig`: the cells of a configuration and its verifier sources.
 
 ## Main statements
@@ -66,7 +68,7 @@ noncomputable section
 
 namespace BinaryJoltQed.Piop.Stages
 
-open MvPolynomial (eval)
+open MvPolynomial (C eval eval_C degreeOf_C C_eq_zero MLE MLE_degreeOf MLE_eq_zero_iff)
 open Interactive OracleComp
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt slice eqAt)
@@ -199,6 +201,76 @@ theorem batch_memberFacts : R.batch.MemberFacts :=
       simp only [factors, List.length_cons, List.length_map]
       omega))
     (fun c d r ρ => R.term_honest c d r ρ)
+
+/-! ### Side families -/
+
+variable {ι : Type}
+
+/-- A table on the word bits and the cycles, read at the bit point `p` and then at `r`, is its
+two-part reading at `(p, r)`. -/
+private theorem mleAt_bitPoint (T : Fin 64 → Fin (2 ^ t) → F128) (p : Fin 6 → F128)
+    (r : Fin t → F128) :
+    mleAt r (fun j => mleAt p fun bit : Fin 64 => T bit j) = twoPartValue p r T := by
+  simp only [mleAt, twoPartValue, Finset.mul_sum]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
+
+/-- The multilinear extension in the cycle variables of a word-bit table read at the bit point
+`p`, `j ↦ T(p, j)`. -/
+def bitPointPoly (T : Fin 64 → Fin (2 ^ t) → F128) (p : Fin 6 → F128) :
+    MvPolynomial (Fin t) F128 :=
+  MLE (onePart fun j => mleAt p fun bit : Fin 64 => T bit j)
+
+/-- The extension is zero exactly when the table vanishes at the bit point at every cycle. -/
+theorem bitPointPoly_eq_zero_iff (T : Fin 64 → Fin (2 ^ t) → F128) (p : Fin 6 → F128) :
+    bitPointPoly T p = 0 ↔ ∀ j, mleAt p (fun bit : Fin 64 => T bit j) = 0 := by
+  rw [bitPointPoly, MLE_eq_zero_iff]
+  exact ⟨fun h j => by
+    simpa only [onePart, Equiv.apply_symm_apply] using h (finFunctionFinEquiv.symm j),
+    fun h _ => h _⟩
+
+/-- **A side family of word-bit tables at the bit point**: for each index `i`, the multilinear
+extension in the cycle variables of `j ↦ T_i(x_{0:6}, j)`, the table `table c d i` on the word
+bits and the cycles read at the bit point `x_{0:6}`. Its side claim is that `T_i` vanishes at the
+bit point at every cycle, the side output claim of `router.slots` for a word-bit table
+(`bitSlotSide`), and its side output claim is that the two-part reading of `T_i` at
+`(x_{0:6}, r₃)` vanishes. The polynomials are multilinear, so they add no error. -/
+def bitPointSide (table : CycleRoutersInput t → O.Data → ι → Fin 64 → Fin (2 ^ t) → F128) :
+    R.batch.Side ι where
+  poly c d i := bitPointPoly (table c d i) (slice c.x 0 6)
+  degree_le _ _ _ j := (MLE_degreeOf _ j).trans (by show 1 ≤ 5; omega)
+  post y d := ∀ i, twoPartValue (slice y.input.x 0 6) y.r₃ (table y.input d i) = 0
+  post_iff c d r _ _ _ := by
+    show (∀ i, twoPartValue (slice c.x 0 6) r (table c d i) = 0) ↔ _
+    exact forall_congr' fun i => Eq.congr_left
+      ((mleAt_bitPoint (table c d i) (slice c.x 0 6) r).symm.trans (eval_MLE_onePart _ r).symm)
+
+/-- The side claim of `bitPointSide` is that every table vanishes at the bit point at every
+cycle. -/
+theorem bitPointSide_zero_iff
+    (table : CycleRoutersInput t → O.Data → ι → Fin 64 → Fin (2 ^ t) → F128)
+    (c : CycleRoutersInput t) (d : O.Data) :
+    (∀ i, (R.bitPointSide table).poly c d i = 0) ↔
+      ∀ i j, mleAt (slice c.x 0 6) (fun bit : Fin 64 => table c d i bit j) = 0 :=
+  forall_congr' fun i => bitPointPoly_eq_zero_iff (table c d i) (slice c.x 0 6)
+
+/-- **A side family of claims passed on unchanged**: for each index `i`, the constant polynomial
+`value c d i`. Its side claim and its side output claim are both `value = 0`, so it carries
+through the rounds a claim that a later stage needs at every cycle, not only at `r₃`. Constant
+polynomials add no error. -/
+def keptSide (value : CycleRoutersInput t → O.Data → ι → F128) : R.batch.Side ι where
+  poly c d i := C (value c d i)
+  degree_le _ _ _ j := (degreeOf_C _ j).trans_le (Nat.zero_le _)
+  post y d := ∀ i, value y.input d i = 0
+  post_iff c d r _ _ _ := by
+    show (∀ i, value c d i = 0) ↔ _
+    simp only [eval_C]
+
+/-- The side claim of `keptSide` is that every value is zero. -/
+theorem keptSide_zero_iff (value : CycleRoutersInput t → O.Data → ι → F128)
+    (c : CycleRoutersInput t) (d : O.Data) :
+    (∀ i, (R.keptSide value).poly c d i = 0) ↔ ∀ i, value c d i = 0 := by
+  simp only [keptSide, C_eq_zero]
 
 end CycleRouters
 
