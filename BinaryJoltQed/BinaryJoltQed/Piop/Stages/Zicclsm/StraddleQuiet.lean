@@ -155,7 +155,7 @@ theorem recordCycle_quiet {bits : adm.layout.BitTable} {rows : StraddleRows}
   obtain ⟨p, hp⟩ :=
     Option.isSome_iff_exists.mp ((Records.PublicTiles.Census.unrank_isSome_iff _ g).mpr hg)
   have pair : Zicclsm.tablePair (adm.table family (rows family)) g = some (family.pair p.1) := by
-    simp only [Zicclsm.tablePair, ZicclsmAdmitted.table, hp, Option.map_some]
+    simp only [Zicclsm.tablePair, ZicclsmAdmitted.table, Straddle.Table.pairAt, hp, Option.map_some]
   obtain ⟨kind, -, offset⟩ := link family m hm g _ pair hj
   exact quiet family _ (List.get_mem _ _) _ kind offset
 
