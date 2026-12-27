@@ -2296,11 +2296,18 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Cycles/ReduceCert.lean`](BinaryJoltQed/Piop/Stages/Cycles/ReduceCert.lean) | `reduce.cycles` is certified | hand-written |
 | [`Piop/Stages/Cycles/Tables.lean`](BinaryJoltQed/Piop/Stages/Cycles/Tables.lean) | The table identities of `reduce.cycles` | hand-written |
 | [`Piop/Stages/Examples/BatchWithSide.lean`](BinaryJoltQed/Piop/Stages/Examples/BatchWithSide.lean) | Example: a batch that also reduces a polynomial identity to its point | hand-written |
+| [`Piop/Stages/Examples/CommitThenRead.lean`](BinaryJoltQed/Piop/Stages/Examples/CommitThenRead.lean) | Example: a draw, a commitment, and a check of the committed oracle | hand-written |
 | [`Piop/Stages/Examples/CyclesThenOpenings.lean`](BinaryJoltQed/Piop/Stages/Examples/CyclesThenOpenings.lean) | Example: the final cycle reduction, then the column opening | hand-written |
 | [`Piop/Stages/Examples/DrawThenSumcheck.lean`](BinaryJoltQed/Piop/Stages/Examples/DrawThenSumcheck.lean) | Example: a draw, then a Sum-check | hand-written |
 | [`Piop/Stages/Examples/EvalThenEval.lean`](BinaryJoltQed/Piop/Stages/Examples/EvalThenEval.lean) | Example: two batches of Sum-checks, the second on the evaluation claims of the first | hand-written |
+| [`Piop/Stages/Examples/LongHostedGroup.lean`](BinaryJoltQed/Piop/Stages/Examples/LongHostedGroup.lean) | Example: a batch hosting a longer group with a member of no variables | hand-written |
+| [`Piop/Stages/Examples/PrefixBatchExits.lean`](BinaryJoltQed/Piop/Stages/Examples/PrefixBatchExits.lean) | Example: prefix batches with an exit of one field and of two fields | hand-written |
 | [`Piop/Stages/Examples/SumcheckThenCycles.lean`](BinaryJoltQed/Piop/Stages/Examples/SumcheckThenCycles.lean) | Example: a Sum-check, then the final cycle reduction | hand-written |
+| [`Piop/Stages/Examples/TwoHostedGroups.lean`](BinaryJoltQed/Piop/Stages/Examples/TwoHostedGroups.lean) | Example: a deferred hosted member, a side family of a group, and two groups in turn | hand-written |
+| [`Piop/Stages/HostedBatch.lean`](BinaryJoltQed/Piop/Stages/HostedBatch.lean) | A batch extended by hosted members | hand-written |
+| [`Piop/Stages/HostedBatchCert.lean`](BinaryJoltQed/Piop/Stages/HostedBatchCert.lean) | A batch extended by hosted members is certified | hand-written |
 | [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
+| [`Piop/Stages/Layout.lean`](BinaryJoltQed/Piop/Stages/Layout.lean) | The layout numbers of the trace stages | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
 | [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The block `memory.read`, `memory.image`, `memory.value` of a committed program | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
@@ -2320,6 +2327,12 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Memory/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Memory/ValueCert.lean) | `memory.value` is certified | hand-written |
 | [`Piop/Stages/Openings.lean`](BinaryJoltQed/Piop/Stages/Openings.lean) | The column opening `open.columns` | hand-written |
 | [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
+| [`Piop/Stages/OracleStage.lean`](BinaryJoltQed/Piop/Stages/OracleStage.lean) | Stages that commit an oracle and may fail an honest run | hand-written |
+| [`Piop/Stages/OracleStageSeq.lean`](BinaryJoltQed/Piop/Stages/OracleStageSeq.lean) | Oracle stages in sequence | hand-written |
+| [`Piop/Stages/Ports/Memory.lean`](BinaryJoltQed/Piop/Stages/Ports/Memory.lean) | The port tables that the RAM checks read | hand-written |
+| [`Piop/Stages/Ports/Records.lean`](BinaryJoltQed/Piop/Stages/Ports/Records.lean) | Committed port records and their RAM writes | hand-written |
+| [`Piop/Stages/PrefixBatch.lean`](BinaryJoltQed/Piop/Stages/PrefixBatch.lean) | The prefix-mode batch: gathers that leave the batch at a sent exit | hand-written |
+| [`Piop/Stages/PrefixBatchCert.lean`](BinaryJoltQed/Piop/Stages/PrefixBatchCert.lean) | The prefix-mode batch is certified | hand-written |
 | [`Piop/Stages/Router/BytecodeSeam.lean`](BinaryJoltQed/Piop/Stages/Router/BytecodeSeam.lean) | The terms of `memory.bytecode` that no stage of the tail leaves | hand-written |
 | [`Piop/Stages/Router/Cycles.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles.lean) | The RV64I stage `router.cycles` | hand-written |
 | [`Piop/Stages/Router/Cycles/Deferred.lean`](BinaryJoltQed/Piop/Stages/Router/Cycles/Deferred.lean) | `router.cycles` with the claims it binds at its cycle point | hand-written |
@@ -2366,6 +2379,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/TailCert.lean`](BinaryJoltQed/Piop/Stages/TailCert.lean) | The certificate of the RV64I tail | hand-written |
 | [`Piop/Stages/TailClaims.lean`](BinaryJoltQed/Piop/Stages/TailClaims.lean) | The claims that the stages of the RV64I tail pass to each other | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
+| [`Piop/Stages/Zicclsm/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLink.lean) | The epoch-1 straddle key link | hand-written |
+| [`Piop/Stages/Zicclsm/KeyLinkBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLinkBound.lean) | The straddle key link against random draws | hand-written |
+| [`Piop/Stages/Zicclsm/Occupancy.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Occupancy.lean) | Straddle occupancy of a Zicclsm proof | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
 | [`Piop/Straddle/Defs/Columns.lean`](BinaryJoltQed/Piop/Straddle/Defs/Columns.lean) | Tables, oracles and opening values of the Zicclsm port protocols | hand-written |
 | [`Piop/Straddle/Defs/Executable.lean`](BinaryJoltQed/Piop/Straddle/Defs/Executable.lean) | The Rust verifier's final formulas for the Zicclsm port protocols | hand-written |
