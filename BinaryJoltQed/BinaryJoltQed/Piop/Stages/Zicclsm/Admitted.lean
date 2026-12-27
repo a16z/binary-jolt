@@ -26,9 +26,12 @@ straddle part holds vacuously and the native part is the configured precondition
 
 Every record dimension is at most 32 (`ZicclsmAdmitted.records_le`, so `ZicclsmAdmitted.M_le`):
 the dimension of a declared table is $m = \lceil \log_2 R \rceil$ (`records_clog`) and its rank
-count $R$ fits 32 bits (`ranks_lt`). The trace exponent is a byte (`ZicclsmAdmitted.logT_lt`).
-The front chain of `Zicclsm/FrontChain.lean` uses these bounds to keep its error at most
-$2^{12} / 2^{128}$, below one.
+count $R$ fits 32 bits (`ranks_lt`). The trace exponent is a byte (`ZicclsmAdmitted.logT_lt`),
+and `dims` bounds it and the RAM and bytecode exponents by Rust's ranges. The error lemmas use
+these bounds: `ZicclsmAdmitted.valGather_le` bounds the value bind's numerator in the front's
+error `(4t + 61 + valGather) / |F|` (`outerToSlotsZicclsmCells_errBound`), and
+`frontChainZicclsm_errBound_le` and `frontChainZicclsm_errBound_lt_one` keep the front chain's
+error at most $2^{12} / 2^{128}$, below one.
 
 ## Main definitions
 

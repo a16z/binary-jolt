@@ -475,9 +475,12 @@ namespace BinaryJoltQed.Piop.Stages.ZicclsmOccupancy
 /-- **The error numerator of the value bind**: $m_L + 7$ for a declared load family and
 $m_S + 8$ for a declared store family, the point draw's $m_P + 6 + \mathrm{slot}$ and one for the
 gather draw. Rust prices the point at its length
-(`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:203-210`) and the gather phase at one
-per relation (`bitz.rs:212-218`); the closing gather's second group belongs to `router.slots`
-here. -/
+(`crates/binary-jolt-verifier/src/grinding/coverage/bitz.rs:203-210`) and each linear group of the
+gather phase at one (`crates/binary-jolt-verifier/src/grinding/phase.rs:71-78`), summing the groups
+of one relation (`phase.rs:199-216`, priced at `bitz.rs:212-218`). Each family's gather phase has
+one group; the closing family's phase has a second, the two slot multipliers drawn with the
+native lane pair (`phase.rs:136-147`), so Rust charges it two. Here that second group is charged
+in the error of `router.slots`, and the value bind charges one per family. -/
 def valGather (occ : ZicclsmOccupancy) : ℕ :=
   (occ.load.map (· + 7)).getD 0 + (occ.store.map (· + 8)).getD 0
 

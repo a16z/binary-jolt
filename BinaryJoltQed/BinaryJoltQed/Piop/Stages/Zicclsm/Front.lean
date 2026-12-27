@@ -55,8 +55,10 @@ in transcript order.
   passes through as a constant side polynomial, zero exactly when it holds; and a family of side
   polynomials on the committed data (for the protection tables, `bitSlotSide`), whose zero claims
   pass beside stages 1 and 1.5. No family carries the overlap of the port reads with the native
-  protected stores, which only `memory.read` tests; it vanishes on the cube under the input
-  claims (`portOverlapResidual_eq_zero_of_pre`).
+  protected stores, which only `memory.read` tests. It vanishes on the cube under the input
+  claims of the PIOP (`ZicclsmPre`) together with `PortReadsAtRecords`, that every port read
+  falls on a record's cycle (`portOverlapResidual_eq_zero_of_zicclsmPre`); the front's input
+  claims alone do not give `PortReadsAtRecords` for an arbitrary hook table.
 
 The other claims of the value bind are consumed by `router.slots`, as in Rust, where the slots
 reader takes the outer claims and the summed gather claim and the value bind hands on only the
@@ -82,7 +84,8 @@ outer values from its value claim, and the summed gather claim from its gathers'
   `spartan.outer` and of the value bind written out.
 * `outerToSlotsZicclsm_cert`: the three stages are certified, from a vanishing lane residual,
   true value identities and zero data side polynomials to the claims of `router.slots` and the
-  store increment claim, with no further premise.
+  store increment claim, under the degree premise `deg` on the data side family, on which the
+  slot sum-check error depends.
 * `outerToSlotsZicclsm_errBound`: its error is `(4t + 61 + valGather) / |F|`.
 * `frontSide_zero_iff`, `frontSide_post_iff`: the side claims before and after `router.slots`.
 
@@ -343,8 +346,10 @@ theorem zicclsmFront_slots_pre (v : ZicclsmFrontOut adm) (d : O.Data) :
 
 /-- **The front of the `RV64I_Zicclsm` verifier up to `router.slots` is certified**, with the
 error `(4t + 61 + valGather) / |F|` (`outerToSlotsZicclsm_errBound`), for every occupancy, every
-cell map of the field tables and every data side family of degree at most two, with no further
-premise. The proof runs the block one line at a time (`Stage.Cert.bindScope`,
+cell map of the field tables and every data side family `dataSide`, under the premise `deg` that
+each data side polynomial has degree at most two in each slot variable. The slot sum-check is
+priced at that degree, so the error depends on `deg`; no other premise remains. The proof runs
+the block one line at a time (`Stage.Cert.bindScope`,
 `Stage.Cert.bindComplete`); the seams are exact (`zicclsmFront_valueBind_pre`,
 `zicclsmFront_slots_pre`). -/
 theorem outerToSlotsZicclsm_cert :

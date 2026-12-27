@@ -65,7 +65,8 @@ Paths under `crates/binary-jolt-verifier/src/`:
   `sumcheck/stream.rs:89-93`; the exit fields: `sumcheck/stream.rs:103` and
   `sumcheck/stream.rs:111`, absorbed by `ProofStream::private_scalar`
   (`proof/stream.rs:414-418`); the residual: `sumcheck/stream.rs:104`; the tail rounds:
-  `sumcheck/stream.rs:119-120`; the terminal check: `stages/engine.rs:741-743`;
+  `sumcheck/stream.rs:119-120`; the output reads: `stages/engine.rs:741-743`; the weighted
+  terminal and its check: `stages/engine.rs:785-796`;
 * the exit shape `ExitShape { memory: true, increments: 0 }`:
   `bitz/bridge/slots.rs::SlotsShape::exit` (lines 107-114); the trace share:
   `verifier/lanes.rs::PrefixContinuation::traced` (lines 124-141) with `PortExit::trace`

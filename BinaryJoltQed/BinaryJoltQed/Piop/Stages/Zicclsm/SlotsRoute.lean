@@ -48,12 +48,13 @@ The lane pair and the two slot multipliers `c_0` and `α` are the draws that the
 |------|--------|------|------|
 | draw lane pair `(c_A, c_B)` | 2 | `bitz/bridge/slots/stream.rs:212` | always |
 | draw member coefficient `c_0` | 1 | `stages/engine.rs:724-728` | always |
-| draw gather coefficient `α` | 1 | `stages/engine/prefix.rs:99-102` | `k ≥ 1` |
+| draw gather coefficient `α` | 1 | `stages/engine/prefix.rs:107-110` | `k ≥ 1` |
 | 17 rounds of degree 2 | 17 | `stages/engine.rs:733-735` | `k = 0` |
 | 6 head rounds of degree 2 | 6 | `sumcheck/stream.rs:89-93` | `k ≥ 1` |
 | read, absorb `c_native`, `c_mem` | 2 | `sumcheck/stream.rs:103-118` | `k ≥ 1` |
 | 11 tail rounds of degree 2 | 11 | `sumcheck/stream.rs:119-120` | `k ≥ 1` |
 | read the five folds | 5 | `stages/engine.rs:740-742` | always |
+| check the weighted terminal | 0 | `stages/engine.rs:785-796` | always |
 
 The lane pair comes from the batch's `RouterShortChallenges`
 (`claims/router_short_lane.rs:24-34`). Without a straddle family the stage is the ordinary
