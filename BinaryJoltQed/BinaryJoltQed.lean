@@ -30,6 +30,7 @@ import BinaryJoltQed.Constraints.Run.Defs.Tables
 import BinaryJoltQed.Constraints.Run.Proofs.Basic
 import BinaryJoltQed.Constraints.Run.Proofs.Columns
 import BinaryJoltQed.Constraints.Run.Proofs.Counts
+import BinaryJoltQed.Constraints.Run.Proofs.Crossing
 import BinaryJoltQed.Constraints.Run.Proofs.Memory
 import BinaryJoltQed.Constraints.Run.Proofs.MemoryBlock
 import BinaryJoltQed.Constraints.Run.Proofs.MemorySelect
