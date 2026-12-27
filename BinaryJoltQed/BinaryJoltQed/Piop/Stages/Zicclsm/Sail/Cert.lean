@@ -131,8 +131,8 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
   refine ⟨SoundAt.sound fun x d => (cert.soundAt x d).weaken (fun pre => ?_)
     (fun _ _ _ => trivial), cert.bound⟩
   obtain ⟨front₀, halts⟩ := pre
-  obtain ⟨⟨residual, values, side⟩, chunks, links⟩ :=
-    cyclesCarry_pre adm p viewF bitsOfF _ _ _ _ front₀
+  obtain ⟨⟨residual, values, side⟩, chainSide⟩ := front₀
+  obtain ⟨chunks, links⟩ := zicclsmChainSide_parts adm viewF bitsOfF chainSide
   have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := viewF) (bitsOf := bitsOfF)
     (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m

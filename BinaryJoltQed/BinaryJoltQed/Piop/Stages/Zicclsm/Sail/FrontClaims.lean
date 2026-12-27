@@ -67,19 +67,15 @@ def ZicclsmFrontClaims (d : O.Data) : Prop :=
     ZicclsmChunksOneHot adm bitsOf d ∧
     (adm.occupancy.any = true → ZicclsmLinksValid adm view bitsOf d)
 
-/-- **The input claims of `router.cycles` after a stage `s` give the one-hot chunks**, and with a
-family the fit of every record table, beside the input claims of `s`. -/
-theorem cyclesCarry_pre (Delta : ZicclsmFrontOut adm → O.Data → Prop)
-    (G : ZicclsmSlotGathers O (ZicclsmFrontOut adm)) (straddle : Bool)
-    (s : Stage O SpartanOuterInput
-      (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle))
-    {x : SpartanOuterInput} {d : O.Data}
-    (h : (zicclsmCyclesCarry p view bitsOf Delta G straddle s).Pre x d) :
-    s.Pre x d ∧ ZicclsmChunksOneHot adm bitsOf d ∧
+/-- **The side claims of the front chain give the one-hot chunks**, and with a family the fit
+of every record table. -/
+theorem zicclsmChainSide_parts {straddle : Bool} {d : O.Data}
+    (h : zicclsmChainSide adm view bitsOf straddle d) :
+    ZicclsmChunksOneHot adm bitsOf d ∧
       (straddle = true → ZicclsmLinksValid adm view bitsOf d) := by
   cases straddle
-  · exact ⟨h.1, h.2, fun e => absurd e Bool.false_ne_true⟩
-  · exact ⟨h.1, h.2.1, fun _ => h.2.2⟩
+  · exact ⟨h, fun e => absurd e Bool.false_ne_true⟩
+  · exact ⟨h.1, fun _ => h.2⟩
 
 variable {adm p view bitsOf}
 

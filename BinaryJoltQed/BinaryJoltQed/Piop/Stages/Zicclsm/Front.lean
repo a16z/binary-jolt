@@ -242,36 +242,59 @@ theorem outerToSlotsZicclsm_errBound :
   congr 1
   ring
 
+/-- **The seam from `spartan.outer` to the value bind**: the value bind's input claims are the
+outer claims, with an empty gather sum, and the value identities of the declared families. -/
+theorem zicclsmFront_valueBind_pre (y : LaneOuterOutput adm.layout.logT) (d : O.Data) :
+    (Zicclsm.straddleValueBindStage (zicclsmFrontStart adm view bitsOf)
+        (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
+        adm.occupancy).Pre y d ↔
+      (spartanOuterZicclsmStage adm view bitsOf).Post y d ∧
+        Zicclsm.StraddleValuesHold (Zicclsm.loadValueTables adm view bitsOf)
+          (Zicclsm.storeValueTables adm view bitsOf) adm.occupancy d := by
+  rw [Zicclsm.straddleValueBindStage_pre]
+  exact ⟨fun h => ⟨h.1.2, h.2⟩, fun h => ⟨⟨rfl, h.1⟩, h.2⟩⟩
+
+/-- **The seam from the value bind to `router.slots`**: the value bind's claims and the zero data
+side claims are the input claims of `router.slots` at `zicclsmFrontInput v`. The outer values
+are its value claim; the summed gather claim is its gathers' input claim by the construction of
+the gathers (`GatherPolys.holds_iff`), or, with no family, the empty gather sum
+(`Zicclsm.valueBindOutputAcc_start_claimed`); the store increment claim and the data side claims
+are its side claims (`frontSide_zero_iff`). -/
+theorem zicclsmFront_slots_pre (v : ZicclsmFrontOut adm) (d : O.Data) :
+    (Zicclsm.straddleValueBindStage (zicclsmFrontStart adm view bitsOf)
+        (Zicclsm.loadValueTables adm view bitsOf) (Zicclsm.storeValueTables adm view bitsOf)
+        adm.occupancy).Post v d ∧ (∀ i, dataSide d i = 0) ↔
+      (routerSlotsZicclsmStage adm view bitsOf (zicclsmFrontPolys adm view bitsOf CL CS).slotGathers
+        (frontSide (zicclsmFrontDelta adm view bitsOf) dataSide)
+        (degreeOf_frontSide_le _ dataSide deg)).Pre (zicclsmFrontInput v) d := by
+  rw [Zicclsm.straddleValueBindStage_post]
+  unfold routerSlotsZicclsmStage
+  cases h : adm.occupancy.any
+  · dsimp only [zicclsmSlotsForm, routerSlotsOrdinaryStage, Stage.seq, slotsPrefixDraw,
+      drawStage]
+    rw [frontSide_zero_iff, Zicclsm.valueBindOutputAcc_holds_iff]
+    obtain ⟨hl, hs⟩ := adm.records_eq_none_of_any_eq_false h
+    exact ⟨fun h => ⟨h.1.2.1, h.1.2.2, h.2⟩, fun h =>
+      ⟨⟨Zicclsm.valueBindOutputAcc_start_claimed _ _ _ hl hs v d, h.1, h.2.1⟩, h.2.2⟩⟩
+  · dsimp only [zicclsmSlotsForm, prefixRouterSlotsSideStage, Stage.seq, slotsPrefixDraw,
+      drawStage]
+    rw [frontSide_zero_iff, ZicclsmSlotGathers.toSlotsGathers_holds, GatherPolys.holds_iff,
+      Zicclsm.valueBindOutputAcc_holds_iff]
+    exact ⟨fun h => ⟨h.1.2.1, h.1.1, h.1.2.2, h.2⟩,
+      fun h => ⟨⟨h.2.1, h.1, h.2.2.1⟩, h.2.2.2⟩⟩
+
 /-- **The front of the `RV64I_Zicclsm` verifier is certified**, with the error
 `(4t + 61 + valGather) / |F|` (`outerToSlotsZicclsm_errBound`), for every occupancy, every cell
 map of the field tables and every data side family of degree at most two, with no further
-premise. The seams are exact: the outer claims and the value identities are the value bind's
-input claims, and the value bind's claims are the input claims of `router.slots` with the store
-increment claim: the outer values are its value claim and the summed gather claim is its gathers'
-input claim by the construction of the gathers. -/
+premise. The seams are exact (`zicclsmFront_valueBind_pre`, `zicclsmFront_slots_pre`). -/
 theorem outerToSlotsZicclsm_cert :
     (outerToSlotsZicclsm dataSide adm view bitsOf CL CS deg).Cert := by
   refine Stage.Cert.seq (Stage.Cert.seq ((spartanOuterZicclsmStage_cert adm view bitsOf).beside _)
     ((Zicclsm.straddleValueBindStage_cert _ _ _ _).beside _) fun y d => ?_)
-    (routerSlotsZicclsmStage_cert adm view bitsOf _ _ _) fun y d => ?_
-  · dsimp only [Stage.beside, id]
-    rw [Zicclsm.straddleValueBindStage_pre]
-    exact ⟨fun h => ⟨⟨⟨rfl, h.1⟩, h.2.1⟩, h.2.2⟩,
-      fun h => ⟨h.1.1.2, h.1.2, h.2⟩⟩
-  · dsimp only [Stage.beside]
-    rw [Zicclsm.straddleValueBindStage_post]
-    unfold routerSlotsZicclsmStage
-    cases h : adm.occupancy.any
-    · dsimp only [zicclsmSlotsForm, routerSlotsOrdinaryStage, Stage.seq, slotsPrefixDraw,
-        drawStage]
-      rw [frontSide_zero_iff, Zicclsm.valueBindOutputAcc_holds_iff]
-      obtain ⟨hl, hs⟩ := adm.records_eq_none_of_any_eq_false h
-      exact ⟨fun h => ⟨h.1.2.1, h.1.2.2, h.2⟩, fun h =>
-        ⟨⟨Zicclsm.valueBindOutputAcc_start_claimed _ _ _ hl hs y d, h.1, h.2.1⟩, h.2.2⟩⟩
-    · dsimp only [zicclsmSlotsForm, prefixRouterSlotsSideStage, Stage.seq, slotsPrefixDraw,
-        drawStage]
-      rw [frontSide_zero_iff, ZicclsmSlotGathers.toSlotsGathers_holds, GatherPolys.holds_iff,
-        Zicclsm.valueBindOutputAcc_holds_iff]
-      exact ⟨fun h => ⟨h.1.2.1, h.1.1, h.1.2.2, h.2⟩, fun h => ⟨⟨h.2.1, h.1, h.2.2.1⟩, h.2.2.2⟩⟩
+    (routerSlotsZicclsmStage_cert adm view bitsOf _ _ _)
+    fun v d => zicclsmFront_slots_pre dataSide adm view bitsOf CL CS deg v d
+  have h := zicclsmFront_valueBind_pre adm view bitsOf y d
+  exact ⟨fun o => ⟨h.mpr ⟨o.1, o.2.1⟩, o.2.2⟩,
+    fun v => ⟨(h.mp v.1).1, (h.mp v.1).2, v.2⟩⟩
 
 end BinaryJoltQed.Piop.Stages

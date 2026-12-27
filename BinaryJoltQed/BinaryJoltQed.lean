@@ -372,8 +372,6 @@ import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.EncodingReplay
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Extraction
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Links
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Native
-import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Packing
-import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.PackingRows
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Products
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Residuals
 import BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Router
@@ -2324,6 +2322,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Link
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Routers
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles
 import BinaryJoltQed.Piop.Stages.M.Bridge.CyclesCert
+import BinaryJoltQed.Piop.Stages.M.Bridge.FixedWeights
 import BinaryJoltQed.Piop.Stages.M.Bridge.HostedSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.OuterSeam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Register
@@ -2339,6 +2338,7 @@ import BinaryJoltQed.Piop.Stages.M.Chain.TailInput
 import BinaryJoltQed.Piop.Stages.M.Chain.ToTail
 import BinaryJoltQed.Piop.Stages.M.Chain
 import BinaryJoltQed.Piop.Stages.M.ChainCert
+import BinaryJoltQed.Piop.Stages.M.Front.Carried
 import BinaryJoltQed.Piop.Stages.M.Front.Cert
 import BinaryJoltQed.Piop.Stages.M.Front.Context
 import BinaryJoltQed.Piop.Stages.M.Front.ErrorBound
@@ -2437,6 +2437,7 @@ import BinaryJoltQed.Piop.Stages.Router.TailSeam
 import BinaryJoltQed.Piop.Stages.Router.ToCycles
 import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Piop.Stages.Rv64i.Cert
+import BinaryJoltQed.Piop.Stages.Rv64i.Checks
 import BinaryJoltQed.Piop.Stages.Rv64i.CommittedCert
 import BinaryJoltQed.Piop.Stages.Rv64i.SailCert
 import BinaryJoltQed.Piop.Stages.Sail.Admit
@@ -2473,6 +2474,7 @@ import BinaryJoltQed.Piop.Stages.Tail.CommittedClaims
 import BinaryJoltQed.Piop.Stages.Tail
 import BinaryJoltQed.Piop.Stages.TailCert
 import BinaryJoltQed.Piop.Stages.TailClaims
+import BinaryJoltQed.Piop.Stages.TwoPartSum
 import BinaryJoltQed.Piop.Stages.Window
 import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
 import BinaryJoltQed.Piop.Stages.Zicclsm.AdmittedHonest

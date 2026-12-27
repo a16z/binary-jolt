@@ -1,5 +1,8 @@
+import BinaryJoltQed.Piop.Stages.Beside
+import BinaryJoltQed.Piop.Stages.MapOut
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles
 import BinaryJoltQed.Piop.Stages.Seq
+import BinaryJoltQed.Piop.Stages.SheetFold
 
 /-!
 # The M checks after `router.cycles`
@@ -36,10 +39,14 @@ $\mu$ on a certified pointer.
 ## Main definitions
 
 * `M.RecordView`: the claimed and true values, and the pointer residual.
+* `M.MChecksOutput`: the claims after the M checks, one field per value sent or drawn.
+* `M.RecordView.ChecksPre`, `M.RecordView.ChecksPost`: the input and output claims.
 * `M.mCoverageCheckStage`: the coverage contribution and the coverage check.
 * `M.pointerCertDrawStage`: the draws of $(c, \beta)$, $\tau$ and $\mu$.
 * `M.readPlanClaimStage`: the draw of the $\gamma_k$.
-* `M.postCyclesMStage`: the three in sequence.
+* `M.mChecksStage`: the three in sequence, from the input claims to `M.MChecksOutput`.
+* `M.postCyclesMStage`: `M.mChecksStage` beside carried claims, with the nested output that the
+  reserved RV64IM chain reads.
 * `M.cyclesRecordView`: the view on the output of `M.rv64imRouterCyclesStage`.
 
 `M/Bridge/CoverageCert.lean` certifies the stages and computes their error.
@@ -65,6 +72,26 @@ open Integer (multilinearAt)
 open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 namespace M
+
+/-- **The claims after the M checks**, for input claims of type `I`, `n` gathers, `r` column
+reads, $m$ record variables and `mirrors` mirror coefficients: the input claims passed on, the
+coverage contribution $\mathrm{count}_M$ the prover sent, the drawn gather and coverage
+coefficients $(c, \beta)$, the certificate point $\tau$, the mirror coefficients $\mu$ and the
+read coefficients $\gamma$. -/
+structure MChecksOutput (I : Type) (n r logRecords mirrors : ℕ) where
+  /-- The input claims, passed on unchanged. -/
+  claims : I
+  /-- The M table's coverage contribution $\mathrm{count}_M$. -/
+  count : F128
+  /-- The gather coefficients $c_j$ at `j.castSucc` and the coverage coefficient $\beta$ at
+  `Fin.last n`. -/
+  combine : Fin (n + 1) → F128
+  /-- The certificate point $\tau$. -/
+  point : Fin logRecords → F128
+  /-- The mirror coefficients $\mu$. -/
+  mirror : Fin mirrors → F128
+  /-- The read coefficients $\gamma_k$. -/
+  readCoeffs : Fin r → F128
 
 /-- **The values the M checks after `router.cycles` read**, for `n` gathers and `r` column reads,
 from input claims of type `I`: the pushed weights, the column reads and $\mathrm{Advice}(r_3)$ that
@@ -166,36 +193,91 @@ def recordBase (w : V.Mirrored) (d : O.Data) : F128 :=
 def recordTotal (w : V.Mirrored) (d : O.Data) : F128 :=
   V.recordBase w d + V.mirrorSum w.claims.claims.claims.claims d w.claims.value w.value
 
-/-- **The input claims of the M checks**: the carried claims, true column reads, true pushed
-weights, a certified pointer and the coverage identity at $r_3$. -/
+/-- **The input claims of `postCyclesMStage`**: the carried claims `Rest`, a true
+$\mathrm{Advice}(r_3)$, true column reads, true pushed weights, a certified pointer and the
+coverage identity at $r_3$; `ChecksPre` beside `Rest`. -/
 def CoveragePre (x : I) (d : O.Data) : Prop :=
   V.Keep Rest x d ∧ V.ReadsHold x d ∧ V.PushedHold x d ∧ V.Certified x d ∧ V.Covered x d
+
+/-- **The cell $\mathrm{Advice}(r_3)$ is true.** -/
+def AdviceHolds (x : I) (d : O.Data) : Prop := V.advice x = V.trueAdvice x d
+
+/-- **The input claims of the M checks**: a true $\mathrm{Advice}(r_3)$, true column reads, true
+pushed weights, a certified pointer and the coverage identity at $r_3$. -/
+structure ChecksPre (x : I) (d : O.Data) : Prop where
+  /-- The cell $\mathrm{Advice}(r_3)$ is true. -/
+  advice : V.AdviceHolds x d
+  /-- The column reads are true. -/
+  reads : V.ReadsHold x d
+  /-- The pushed weights are true. -/
+  pushed : V.PushedHold x d
+  /-- The pointer is certified. -/
+  certified : V.Certified x d
+  /-- The coverage identity holds at $r_3$. -/
+  covered : V.Covered x d
 
 /-- **The claims after the coverage check**: the coverage identity is replaced by a true
 contribution. -/
 def CountedPost (y : Counted I) (d : O.Data) : Prop :=
-  V.Keep Rest y.claims d ∧ V.ReadsHold y.claims d ∧ V.PushedHold y.claims d ∧
+  V.AdviceHolds y.claims d ∧ V.ReadsHold y.claims d ∧ V.PushedHold y.claims d ∧
     V.Certified y.claims d ∧ y.value = V.trueCount y.claims d
 
 /-- **The claims after $(c, \beta)$**: the discrepancy is the residual sum at every
 $(\tau, \mu)$. -/
 def CombinedPost (y : Combined I n) (d : O.Data) : Prop :=
-  V.Keep Rest y.claims.claims d ∧ V.ReadsHold y.claims.claims d ∧
+  V.AdviceHolds y.claims.claims d ∧ V.ReadsHold y.claims.claims d ∧
     ∀ τ μ, V.gap y d = V.mirrorSum y.claims.claims d τ μ
 
 /-- **The claims after $\tau$**: the discrepancy is the residual sum at every $\mu$. -/
 def PointedPost (z : V.Pointed) (d : O.Data) : Prop :=
-  V.Keep Rest z.claims.claims.claims d ∧ V.ReadsHold z.claims.claims.claims d ∧
+  V.AdviceHolds z.claims.claims.claims d ∧ V.ReadsHold z.claims.claims.claims d ∧
     ∀ μ, V.gap z.claims d = V.mirrorSum z.claims.claims.claims d z.value μ
 
 /-- **The claims after $\mu$**: the record member's input claim is the sum it proves. -/
 def MirroredPost (w : V.Mirrored) (d : O.Data) : Prop :=
-  V.Keep Rest w.claims.claims.claims.claims d ∧ V.ReadsHold w.claims.claims.claims.claims d ∧
+  V.AdviceHolds w.claims.claims.claims.claims d ∧ V.ReadsHold w.claims.claims.claims.claims d ∧
     V.recordClaim w = V.recordTotal w d
 
-/-- **The output claims of the M checks**: the carried claims, the record claim, and the folded
-column claim $\sum_k \gamma_k\,\mathrm{read}_k = \sum_k \gamma_k\,\overline{\mathrm{read}}_k$
-that `reduce.cycles` reduces. -/
+/-- The claims after all draws of the M checks, read flat. -/
+abbrev Output := MChecksOutput I n r V.logRecords V.mirrors
+
+/-- **The input claim of the record member** on the flat output,
+$\sum_j c_j W_j + \beta\,\mathrm{count}_M$ (`recordClaim`). -/
+def recordInput (u : V.Output) : F128 :=
+  ∑ j, u.combine j.castSucc * V.pushed u.claims j + u.combine (Fin.last n) * u.count
+
+/-- **The sum the record member proves** on the flat output,
+$\sum_j c_j \bar W_j + \beta\,\overline{\mathrm{count}} + \sum_i \mathrm{eq}(\tau, i)\,
+\mathrm{res}_\mu(i)$ (`recordTotal`). -/
+def recordSum (u : V.Output) (d : O.Data) : F128 :=
+  ∑ j, u.combine j.castSucc * V.truePushed u.claims d j +
+      u.combine (Fin.last n) * V.trueCount u.claims d +
+    V.mirrorSum u.claims d u.point u.mirror
+
+/-- **The output claims of the M checks**: a true $\mathrm{Advice}(r_3)$, the record claim that
+`memory.bytecode` reduces, and the folded column claim
+$\sum_k \gamma_k\,\mathrm{read}_k = \sum_k \gamma_k\,\overline{\mathrm{read}}_k$ that
+`reduce.cycles` reduces. -/
+structure ChecksPost (u : V.Output) (d : O.Data) : Prop where
+  /-- The cell $\mathrm{Advice}(r_3)$ is true. -/
+  advice : V.AdviceHolds u.claims d
+  /-- The record member's input claim is the sum it proves. -/
+  record : V.recordInput u = V.recordSum u d
+  /-- The folded column claim is true. -/
+  reads : ∑ k, u.readCoeffs k * V.reads u.claims k = ∑ k, u.readCoeffs k * V.trueReads u.claims d k
+
+/-- The flat output of the M checks from the claims after $\mu$ and the read coefficients
+$\gamma$. -/
+def outputOf (w : V.Mirrored) (γ : Fin r → F128) : V.Output :=
+  ⟨w.claims.claims.claims.claims, w.claims.claims.claims.value, w.claims.claims.value,
+    w.claims.value, w.value, γ⟩
+
+/-- The flat output of the M checks as the nested claims of `postCyclesMStage`. -/
+def toFolded (u : V.Output) : V.Folded :=
+  ⟨⟨⟨⟨⟨u.claims, u.count⟩, u.combine⟩, u.point⟩, u.mirror⟩, u.readCoeffs⟩
+
+/-- **The output claims of `postCyclesMStage`**: the carried claims `Rest` and `ChecksPost`, on
+the nested claims. -/
 def FoldedPost (u : V.Folded) (d : O.Data) : Prop :=
   V.Keep Rest u.claims.claims.claims.claims.claims d ∧
     V.recordClaim u.claims = V.recordTotal u.claims d ∧
@@ -223,27 +305,27 @@ def mCoverageCheckStage : Stage O I (Counted I) where
       prover sends v : F128 := V.trueCount x o
       verifier checks "advice coverage" : v + V.advice x = 0
       output ⟨x, v⟩, oracles o
-  Pre := V.CoveragePre Rest
-  Post := V.CountedPost Rest
+  Pre := V.ChecksPre
+  Post := V.CountedPost
   err _ := 0
   errBound := 0
 
 /-- **The draw of the gather and coverage coefficients** $(c, \beta)$, one linear form.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:179-186` -/
 def combineDrawStage : Stage O (Counted I) (Combined I n) :=
-  drawStage (Fin (n + 1) → F128) (V.CountedPost Rest) (V.CombinedPost Rest)
+  drawStage (Fin (n + 1) → F128) V.CountedPost V.CombinedPost
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **The draw of the certificate point** $\tau \in \mathbb{F}^m$.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:188` -/
 def pointDrawStage : Stage O (Combined I n) V.Pointed :=
-  drawStage (Fin V.logRecords → F128) (V.CombinedPost Rest) (V.PointedPost Rest)
+  drawStage (Fin V.logRecords → F128) V.CombinedPost V.PointedPost
     ((V.logRecords : ℝ≥0∞) / Fintype.card F128)
 
 /-- **The draw of the mirror coefficients** $\mu$.
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:189-190` -/
 def mirrorDrawStage : Stage O V.Pointed V.Mirrored :=
-  drawStage (Fin V.mirrors → F128) (V.PointedPost Rest) (V.MirroredPost Rest)
+  drawStage (Fin V.mirrors → F128) V.PointedPost V.MirroredPost
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **The pointer certificate draws** of `PhaseSite::PointerCertificate`: $(c, \beta)$, then
@@ -252,25 +334,58 @@ $\tau$, then $\mu$. Its output claim is the input claim of the record member of
 `crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RegisteredCoverage::prepare`
 (lines 159-191) and `pointer_groups` (lines 54-67) -/
 def pointerCertDrawStage : Stage O (Counted I) V.Mirrored :=
-  ((combineDrawStage V Rest).seq (pointDrawStage V Rest) id).seq (mirrorDrawStage V Rest) id
+  ((combineDrawStage V).seq (pointDrawStage V) id).seq (mirrorDrawStage V) id
 
 /-- The error of the read coefficients: $1/|F|$ with a column read, zero without. -/
 def readPlanError (r : ℕ) : ℝ≥0∞ :=
   if r = 0 then 0 else (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **The draw of the read coefficients** $\gamma_k$, which fold the column reads into one claim
-for `reduce.cycles`.
+for `reduce.cycles`; it outputs the claims flat (`RecordView.outputOf`).
 `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` (lines 137-169) -/
-def readPlanClaimStage : Stage O V.Mirrored V.Folded :=
-  drawStage (Fin r → F128) (V.MirroredPost Rest) (V.FoldedPost Rest) (readPlanError r)
+def readPlanClaimStage : Stage O V.Mirrored V.Output :=
+  drawMapStage (Fin r → F128) V.outputOf V.MirroredPost V.ChecksPost (readPlanError r)
 
-/-- **The M checks after `router.cycles`**: the coverage check, the pointer certificate draws and
-the read coefficients.
+/-- **The M checks after `router.cycles`** (`m.read_coverage`, `m.prepare`, `plan.column_claim`):
+on the input claims `x`
+
+1. the prover sends the M table's coverage contribution $\mathrm{count}_M$ and the verifier
+   checks $\mathrm{count}_M + \mathrm{Advice}(r_3) = 0$ (`mCoverageCheckStage`);
+2. the verifier draws the gather and coverage coefficients $(c, \beta)$, the certificate point
+   $\tau \in \mathbb{F}^m$ and the mirror coefficients $\mu$ (`pointerCertDrawStage`);
+3. the verifier draws one coefficient $\gamma_k$ per column read (`readPlanClaimStage`).
+
+It outputs `x`, $\mathrm{count}_M$, $(c, \beta)$, $\tau$, $\mu$ and $\gamma$
+(`MChecksOutput`). Its input claims are `RecordView.ChecksPre` and its output claims
+`RecordView.ChecksPost`: the record claim
+$\sum_j c_j W_j + \beta\,\mathrm{count}_M = \sum_j c_j \bar W_j + \beta\,
+\overline{\mathrm{count}} + \sum_i \mathrm{eq}(\tau, i)\,\mathrm{res}_\mu(i)$ and the folded
+column claim. Its error is $(m + 2 + [r > 0])/|F|$.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`
 (lines 768-776) -/
+def mChecksStage : Stage O I V.Output :=
+  ((mCoverageCheckStage V).seq (pointerCertDrawStage V) id).seq (readPlanClaimStage V) id
+
+/-- **The transcript of the M checks**: the contribution `count`, the coefficients $(c, \beta)$
+= `combine`, the point $\tau$, the mirror coefficients $\mu$ and the read coefficients $\gamma$,
+in the order of the protocol. -/
+def mChecksTranscript (count : F128) (combine : Fin (n + 1) → F128)
+    (τ : Fin V.logRecords → F128) (μ : Fin V.mirrors → F128) (γ : Fin r → F128) :
+    OracleTranscript (mChecksStage V).spec :=
+  ((mCoverageCheckStage V).seq (pointerCertDrawStage V) id).seqTranscript (readPlanClaimStage V)
+    ((mCoverageCheckStage V).seqTranscript (pointerCertDrawStage V) ⟨count, ⟨⟩⟩
+      (((combineDrawStage V).seq (pointDrawStage V) id).seqTranscript (mirrorDrawStage V)
+        ((combineDrawStage V).seqTranscript (pointDrawStage V) ⟨combine, ⟨⟩⟩ ⟨τ, ⟨⟩⟩)
+        ⟨μ, ⟨⟩⟩))
+    ⟨γ, ⟨⟩⟩
+
+/-- **The M checks after `router.cycles` with carried claims**: `mChecksStage` beside the claims
+`Rest` about its input, which it passes on, with its output read as the nested claims
+(`RecordView.toFolded`). Its input claims are `RecordView.CoveragePre` and its output claims
+`RecordView.FoldedPost`; its error is that of `mChecksStage`. -/
 def postCyclesMStage : Stage O I V.Folded :=
-  ((mCoverageCheckStage V Rest).seq (pointerCertDrawStage V Rest) id).seq
-    (readPlanClaimStage V Rest) id
+  ((mChecksStage V).besideKept id MChecksOutput.claims Rest).mapOut V.toFolded
+    (V.CoveragePre Rest) (V.FoldedPost Rest)
 
 /-- **The view on the output of `router.cycles`** for RV64IM: the pushed weights and the column
 reads are the gather member's sent values, $\mathrm{Advice}(r_3)$ is the native cell `advice`,
