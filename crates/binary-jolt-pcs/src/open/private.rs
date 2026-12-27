@@ -27,6 +27,7 @@ use binary_jolt_verifier::whir::wire::{
 };
 use jolt_field::{Zero, F128};
 use jolt_transcript::{FieldTranscript, ProverTranscript};
+use std::sync::Arc;
 
 /// A later private level's tree and fresh fields: its two sample pads, then
 /// lane by lane its `p` mask fields and its `r` seed fields.
@@ -46,7 +47,7 @@ type Query = (Option<u32>, Leaves, Vec<DigestLanes>);
 /// A private commitment ready to open: its level 0's coefficients `Z` in flat
 /// order, its sample pads and its oracle.
 struct Source {
-    core: CommitCore<std::sync::Arc<[[u64; 4]]>>,
+    core: CommitCore<Arc<[[u64; 4]]>>,
     message: Vec<F128>,
     pads: Box<PaddedSamples>,
     oracle: Committed,

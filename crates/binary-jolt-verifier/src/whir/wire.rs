@@ -1,6 +1,8 @@
 //! Canonical commitment and opening encodings.
 
 use super::field::{pack, OpeningElement};
+#[cfg(feature = "prover")]
+use super::lanes::PrivateJoin;
 use super::{
     base::BaseClose,
     error::{checked_product, try_vec, WhirError, WhirPart, WhirPhase},
@@ -115,7 +117,7 @@ impl JoinEntrance {
     pub fn write_ordered(
         &self,
         out: &mut Vec<u8>,
-        join: &super::lanes::PrivateJoin,
+        join: &PrivateJoin,
         tail: &WhirOpeningProof,
     ) -> Result<(), WhirError> {
         let sources = join.sources().iter().map(|source| source.levels().first());
