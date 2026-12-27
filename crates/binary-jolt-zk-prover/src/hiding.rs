@@ -7,17 +7,17 @@ use crate::residual::prove;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::StageSink;
-use binary_jolt_verifier::commitment::BitsCommitmentScheme;
-use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
-use binary_jolt_verifier::statement::Statement;
-use binary_jolt_verifier::transcript::{BinaryJoltVerifierTranscript, PreparedTranscript};
-use binary_jolt_verifier::verifier::{ByteAdmission, Single, VerifyRequest};
+use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_zk_common::rows::RowError;
 use binary_jolt_zk_common::{ClearSends, EventId, Sends, F128};
-use binary_jolt_zk_verifier::residual::{record_stages, Grinds};
-use binary_jolt_zk_verifier::rows::Plan;
-use binary_jolt_zk_verifier::{Opening, ResidualError};
+use binary_jolt_zk_verifier::residual::Grinds;
+use binary_jolt_zk_verifier::rows::{Plan, Recorded};
+use binary_jolt_zk_verifier::Opening;
 use std::borrow::Cow;
+use std::error::Error;
+
+/// Why the stage rows of a proof's bytes could not be recorded.
+pub type RecordError = Box<dyn Error + Send + Sync>;
 
 /// Why a hiding proof has no claims for the opening.
 #[derive(Debug, thiserror::Error)]
@@ -29,27 +29,22 @@ pub enum HidingError {
 }
 
 /// The pads of one proof and what its residual needs.
-pub struct Hiding<'p, S: BitsCommitmentScheme> {
+pub struct Hiding<'p, R> {
     padding: Padding<'p>,
-    plan: &'p Plan,
     private: (&'p [F128], &'p [F128]),
-    statement: (&'p VerifierPreprocessing<S>, &'p Statement),
+    record: R,
     opening: Option<Opening>,
 }
 
-impl<'p, S: BitsCommitmentScheme> Hiding<'p, S> {
-    /// `pads` comes from [`crate::pads`] on `plan`, and `cells` from
-    /// [`crate::residual::cells`].
-    pub fn new(
-        statement: (&'p VerifierPreprocessing<S>, &'p Statement),
-        plan: &'p Plan,
-        (pads, cells): (&'p [F128], &'p [F128]),
-    ) -> Self {
+impl<'p, R: FnMut(&[u8]) -> Result<Recorded, RecordError>> Hiding<'p, R> {
+    /// `pads` comes from [`crate::pads`] on `plan`, `cells` from
+    /// [`crate::residual::cells`], and `record` records the stage rows of a
+    /// proof's bytes against `plan`.
+    pub fn new(record: R, plan: &'p Plan, (pads, cells): (&'p [F128], &'p [F128])) -> Self {
         Self {
             padding: Padding::new(plan, pads),
-            plan,
             private: (pads, cells),
-            statement,
+            record,
             opening: None,
         }
     }
@@ -65,17 +60,8 @@ impl<'p, S: BitsCommitmentScheme> Hiding<'p, S> {
         &mut self,
         transcript: &mut T,
         wire: &mut Output,
-    ) -> Result<(), ResidualError> {
-        let (preprocessing, statement) = self.statement;
-        let stages = VerifyRequest::bytes(
-            preprocessing,
-            statement,
-            wire.bytes(),
-            ByteAdmission::Execution,
-            Single::default(),
-        );
-        let record = record_stages::<BinaryJoltVerifierTranscript<'_>, _>;
-        let (recorded, ..) = record(stages, self.plan)?;
+    ) -> Result<(), RecordError> {
+        let recorded = (self.record)(wire.bytes())?;
         let (pads, cells) = self.private;
         // The residual's fields are hidden already, so they go out unchanged.
         let sends = &mut ClearSends;
@@ -87,7 +73,7 @@ impl<'p, S: BitsCommitmentScheme> Hiding<'p, S> {
     }
 }
 
-impl<S: BitsCommitmentScheme> Sends<F128> for Hiding<'_, S> {
+impl<R> Sends<F128> for Hiding<'_, R> {
     fn send<'f>(&mut self, event: &EventId<'_>, fields: &'f [F128]) -> Cow<'f, [F128]> {
         self.padding.send(event, fields)
     }
@@ -99,13 +85,13 @@ impl<S: BitsCommitmentScheme> Sends<F128> for Hiding<'_, S> {
     }
 }
 
-impl<S: BitsCommitmentScheme> StageSink for Hiding<'_, S> {
+impl<R: FnMut(&[u8]) -> Result<Recorded, RecordError>> StageSink for Hiding<'_, R> {
     fn conclude<T: PreparedTranscript>(
         &mut self,
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), BinaryJoltProverError> {
-        let failed = |error| BinaryJoltProverError::Sink(Box::new(error));
-        self.residual(transcript, wire).map_err(failed)
+        self.residual(transcript, wire)
+            .map_err(BinaryJoltProverError::Sink)
     }
 }

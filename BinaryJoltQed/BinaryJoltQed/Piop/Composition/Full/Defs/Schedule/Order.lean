@@ -209,7 +209,7 @@ def anyProduct : Condition :=
   .or (.occupied .gfMultiply) (.occupied .carrylessMultiply)
 
 /-- **Some crossing family is occupied**: the load or the store family has records.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:243-248`
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:232-237`
 (`port_families`) -/
 def anyCrossing : Condition :=
   .or (.occupied .straddleLoad) (.occupied .straddleStore)
@@ -291,25 +291,25 @@ inductive Stage
   | commit
   /-- The integer front of M: the exponent forest and the arithmetic plan. Runs when M is on and
   Xbigint is off. Without M records it only checks that no pointer is placed.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:153-159`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:142-148`
   (`verify_prepared_stream`) -/
   | mFront
   /-- Xbigint's version of the integer front, over the M and Xbigint classes. Runs when Xbigint
   is on and has an arithmetic front.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:141-147`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:130-136`
   (`verify_arithmetic_stream`) -/
   | bigintFront
   /-- Xbigint's registration: one record point per class, then the gather coefficients. Runs
   when the header reserves an Xbigint class.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:175-181`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:164-170`
   (`RegisteredBigint::register`) -/
   | bigintRegistration
   /-- The Keccak GKR chain, alone. Runs with Keccak records, unless the chain shares ticks with
-  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:187-194`
+  the front. `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:176-183`
   (`verify_native_stream`) -/
   | keccakNative
   /-- The coefficients of Keccak's two RAM gathers. Runs with Keccak records.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:195`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:184`
   (`register_ram`) -/
   | keccakRam
   /-- Spartan's outer Sum-check. It batches the lane constraint with the front's sparse prologue,
@@ -321,11 +321,11 @@ inductive Stage
   `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::register_integer` -/
   | mRegistration
   /-- The registration of each occupied binary product, GF first.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:224-231`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:213-220`
   (`RegisteredProduct::register`) -/
   | productRegistration
   /-- For each occupied crossing family: the value point, the values, the identity and the gather.
-  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:243-262`
+  `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:232-251`
   (`ValuePoint::draw`) -/
   | crossingValues
   /-- `router.slots`: the batch that checks every registered gather. Runs always.
@@ -437,23 +437,23 @@ theorem all_nodup : all.Nodup := by
 branch where the stage branches). The docstring of each constructor gives the called function's
 name too. -/
 def rust : Stage → String
-  | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace, :79"
-  | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :153"
-  | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :141"
+  | commit => "crates/binary-jolt-verifier/src/verifier/commitments.rs::bind_trace, :92"
+  | mFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :142"
+  | bigintFront => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :130"
   | bigintRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :179"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :168"
   | keccakNative =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :188"
-  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :195"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :177"
+  | keccakRam => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :184"
   | spartanOuter =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :200"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :189"
   | mRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :219"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :208"
   | productRegistration =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :228"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :217"
   | crossingValues =>
-    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :250"
-  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :266"
+    "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :239"
+  | routerSlots => "crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body, :255"
   | routerCycles =>
     "crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles, :707"
   | crossingWeights =>

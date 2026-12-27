@@ -62,7 +62,9 @@ pub(crate) trait DriverBackend<S: BitsCommitmentDriver, E: StageSink = ClearSend
     }
 }
 
-impl<S: BitsCommitmentDriver> DriverBackend<S> for CpuBackend {
+/// Any driver on the CPU with every sent element passed through `E`. The
+/// driver writes the trace opening.
+impl<S: BitsCommitmentDriver, E: StageSink> DriverBackend<S, E> for SinkBackend<E> {
     type Backend = Self;
     type Oracle = S::TraceState;
 
@@ -94,7 +96,7 @@ impl<S: BitsCommitmentDriver> DriverBackend<S> for CpuBackend {
         request: LinearTraceRequest<'_, '_, S>,
         transcript: &mut T,
         wire: &mut Output,
-        _sends: &mut ClearSends,
+        _sends: &mut E,
     ) -> Result<(), PcsDispatchError> {
         S::open_linear_trace(setup, oracle, request, transcript, wire)
     }

@@ -14,6 +14,14 @@ pub struct PrivateTrace {
 }
 
 impl PrivateTrace {
+    /// The rows of two cells that a private trace `schedule` commits: the
+    /// clear rows, then zeros up to the version 1 cutoff.
+    pub fn geometry(schedule: &Schedule) -> BitsGeometry {
+        BitsGeometry {
+            log_rows: schedule.mu().saturating_sub(1),
+        }
+    }
+
     /// Binds `commitment` on `schedule` under `suite`: the root, the padded
     /// sample points, then their answers. Refuses a clear schedule, and a tag
     /// count other than one per level, before any transcript effect.
@@ -28,9 +36,7 @@ impl PrivateTrace {
             return Err(WhirError::InvalidSchedule { level: 0 });
         }
         WhirCommitment::check_length(WhirPart::Levels, schedule.levels().len(), tags.len())?;
-        let geometry = BitsGeometry {
-            log_rows: schedule.mu().saturating_sub(1),
-        };
+        let geometry = Self::geometry(&schedule);
         let context = OracleContext::Geometry(schedule);
         let state =
             WhirBits::commit_with_context(suite, geometry, context, commitment, transcript)?;

@@ -263,7 +263,8 @@ impl WitnessAdmission {
         }
     }
 
-    pub(crate) fn new<'a, S: BitsCommitmentDriver>(
+    /// Admits `witness` under `statement`, with the checked inputs of its proof.
+    pub fn new<'a, S: BitsCommitmentDriver>(
         preprocessing: &'a ProverPreprocessing<S>,
         statement: &'a Statement,
         witness: &BinaryJoltWitness,

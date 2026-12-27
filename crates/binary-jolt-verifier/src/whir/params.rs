@@ -146,7 +146,7 @@ impl PartialEq for ParameterSet {
 impl Eq for ParameterSet {}
 
 impl ParameterSet {
-    pub(crate) const UNPREFIXED: Self = Self(&PARAMETER_SET_1);
+    pub const UNPREFIXED: Self = Self(&PARAMETER_SET_1);
 
     /// Any registered set, trace or auxiliary.
     pub fn new(id: u8) -> Result<Self, WhirError> {

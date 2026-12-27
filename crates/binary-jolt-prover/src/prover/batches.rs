@@ -34,6 +34,7 @@ mod prefix;
 
 pub(crate) mod family_inputs;
 mod header;
+pub(super) use header::Start;
 mod integer_coverage;
 #[cfg(not(target_os = "zkvm"))]
 pub(in crate::prover) mod ports;
