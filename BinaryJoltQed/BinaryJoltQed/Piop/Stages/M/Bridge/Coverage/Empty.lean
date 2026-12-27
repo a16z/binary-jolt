@@ -2,68 +2,61 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.CoverageCert
 import BinaryJoltQed.Piop.Stages.OpeningsCert
 
 /-!
-# The M checks after `router.cycles` for an unreserved M table
+# The M checks after `router.cycles` for a kept coverage with no pointer
 
-The verifier selects the coverage path by whether the M placement has a pointer, and the pointer
-exists exactly when some opcode has a positive capacity
+The verifier chooses the M checks after `router.cycles` by whether it keeps the registered M
+coverage. It registers the coverage whenever the configuration has M
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:333-335`), but keeps it only
+when the statement has integer records, that is when the M placement has a pointer
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:368-373`,
+`crates/binary-jolt-verifier/src/statement/integer.rs:22-26`). The pointer exists exactly when
+some opcode has a positive capacity
 (`crates/binary-jolt-arith/src/integer/advice.rs:51-78`,
-`crates/binary-jolt-arith/src/integer/placement.rs:368-371`). This file models the case of a
-configuration with M whose coverage is kept but whose placement has no pointer. **Rust never takes
-this path.** It keeps the registered coverage only when the statement has integer records
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:367-373`), and it builds the read
-plan only from kept coverage (`crates/binary-jolt-verifier/src/verifier/lanes.rs:701-705`); a
-placement without a pointer has no integer records, so the verifier drops the coverage and runs the
-check of `M.absentPostCyclesStage` (`M/Bridge/Coverage/Absent.lean`) instead.
-`M/Unreserved/Middle.lean` composes that check after `router.cycles`, and
-`M.EmptyView.emptyPostCyclesMStage_errBound_zero` there shows that this path at read count zero
-costs what the absent check costs. A reserved table with no live record has a pointer and runs
-the ordinary pointer checks (`M/Bridge/Coverage/Reserved.lean`); a configuration without M runs
-no M check at all (`M/Bridge/Coverage/Absent.lean`). On the modelled path the verifier
-(`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-774`)
-1. reads no coverage contribution: `read_coverage` reads a vector of length zero and binds no
-   event (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:136-156`). `check_coverage`
-   takes $\mathrm{count}_M = 0$ and checks the advice coverage equation, $0$ plus the rest of the
-   advice residual equals zero, and absorbs nothing
+`crates/binary-jolt-arith/src/integer/placement.rs:368-371`).
+
+This file models a path that Rust does not take: the coverage is kept, but the placement has no
+pointer. On this path the verifier would
+
+1. read no coverage contribution: `read_coverage` reads a vector of length zero and binds no
+   event (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:136-156`), and
+   `check_coverage` takes $\mathrm{count}_M = 0$ and checks the advice coverage equation
+   $0 + a = 0$, where $a$ is the rest of the advice residual, and absorbs nothing
    (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280`). Without a pointer
    `router.cycles` sends $\mathrm{Advice}(r_3)$ only for another family
    (`crates/binary-jolt-verifier/src/proof/router_cycle.rs:100-110`, `mul` is false);
-2. draws no pointer certificate vector and returns no record reduction, so `memory.bytecode`
+2. draw no pointer certificate vector and return no record reduction, so `memory.bytecode`
    hosts no M record member (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:172-174`);
-3. still draws one coefficient $\gamma_k$ per read of the read plan and hands
+3. draw one coefficient $\gamma_k$ per read of the read plan and hand
    $\sum_k \gamma_k\,\mathrm{read}_k$ to `reduce.cycles`
    (`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`,
    lines 137-169). Without reads it draws nothing.
 
-`M.EmptyView` holds the values these two stages read and their true values. The coverage check
-is a stage with no message (`M.emptyCoverageCheckStage`), and the read coefficients are one draw
-(`M.emptyReadPlanStage`).
-
-## Scope
-
-These stages model the path where the M coverage is present and the placement has no pointer.
-A reserved table with no live record has a pointer and takes the pointer path
-(`reservedEmpty_coveragePre`, `Coverage/Reserved.lean`). When the coverage is absent, Rust skips
-both the coverage read and the column claim and checks the advice coverage with
-$\mathrm{count}_M = 0$ (`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`); that path
-has no read-plan draw and is `absentPostCyclesStage` (`Coverage/Absent.lean`). The error here,
-$[r > 0]/|F|$, is the bound of this path only; `bridgeRecordView_errBound` is the bound of the path
-with a pointer.
+Rust instead drops the coverage of such a statement and runs only the advice coverage check with
+$\mathrm{count}_M = 0$ (`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-782`), which is
+`M.absentPostCyclesStage` (`Coverage/Absent.lean`). The two paths make the same check, and at
+read count zero the path here costs what the absent check costs
+(`M.EmptyView.emptyPostCyclesMStage_errBound_zero`). A reserved table with no live record has a
+pointer and runs the pointer checks (`reservedEmpty_coveragePre`, `Coverage/Reserved.lean`).
 
 ## Main definitions
 
 * `M.EmptyView`: the column reads and the rest of the advice residual, and their true values.
-* `M.emptyCoverageCheckStage`, `M.emptyReadPlanStage`: the coverage check and the read
-  coefficients.
-* `M.emptyPostCyclesMStage`: the two in sequence.
+* `M.emptyCoverageCheckStage`: the coverage check $0 + a = 0$, with no message.
+* `M.emptyReadPlanStage`: the draw of the read coefficients $\gamma$.
+* `M.emptyPostCyclesMStage`, `M.emptyPostCyclesMTranscript`: the two in sequence, and its
+  transcript.
 
 ## Main statements
 
+* `M.eval_emptyPostCyclesMStage`: the verifier checks $0 + a = 0$ and outputs the input claims
+  beside $\gamma$.
 * `M.EmptyView.emptyCoverageCheckStage_cert`: the coverage check is certified with error zero.
 * `M.EmptyView.emptyReadPlanStage_cert`: the read coefficients are certified with error
   $[r > 0]/|F|$.
 * `M.EmptyView.emptyPostCyclesMStage_cert`, `M.EmptyView.emptyPostCyclesMStage_errBound`: the
   checks are certified with error $[r > 0]/|F|$, against $(m + 2 + [r > 0])/|F|$ for the
   pointer checks of a reserved table (`M.RecordView.postCyclesMStage_errBound`).
+* `M.EmptyView.emptyPostCyclesMStage_errBound_zero`: at read count zero the error is zero.
 
 ## Implementation notes
 
@@ -88,13 +81,14 @@ column reads, from input claims of type `I`: the column reads and the rest of th
 true values.
 `crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:142-152` -/
 structure EmptyView (O : OracleBundle) (I : Type) (r : ℕ) where
-  /-- The column reads, in read-plan order. -/
+  /-- The column reads $\mathrm{read}_k$ that `router.cycles` sent, in read-plan order. -/
   reads : I → Fin r → F128
-  /-- The rest $a$ of the advice residual. -/
+  /-- The rest $a$ of the advice residual: the port flag counts plus $\mathrm{Advice}(r_3)$
+  when sent. -/
   advice : I → F128
-  /-- The true column reads. -/
+  /-- The true column reads $\overline{\mathrm{read}}_k$ on the committed data. -/
   trueReads : I → O.Data → Fin r → F128
-  /-- The true rest $\bar a$ of the advice residual. -/
+  /-- The true rest $\bar a$ of the advice residual on the committed data. -/
   trueAdvice : I → O.Data → F128
 
 namespace EmptyView
@@ -103,23 +97,30 @@ variable {O : OracleBundle} {I : Type} {r : ℕ} (V : EmptyView O I r)
   (Rest : I → O.Data → Prop)
 
 /-- **The claims every stage passes on**: the claims `Rest` of other components and a true
-rest of the advice residual. -/
+rest $a = \bar a$ of the advice residual.
+`crates/binary-jolt-verifier/src/stages/router/cycles/verify.rs:142-152` -/
 def Keep (x : I) (d : O.Data) : Prop := Rest x d ∧ V.advice x = V.trueAdvice x d
 
-/-- **The column reads are true.** -/
+/-- **The column reads are true**: each read $\mathrm{read}_k$ of the read plan is the value of
+its column at the cycle point.
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` (lines 137-169) -/
 def ReadsHold (x : I) (d : O.Data) : Prop := V.reads x = V.trueReads x d
 
 /-- **The input claims**: the carried claims, true column reads and the coverage identity
-$0 + \bar a = 0$ with no M contribution. -/
+$0 + \bar a = 0$ with no M contribution.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280` -/
 def CoveragePre (x : I) (d : O.Data) : Prop :=
   V.Keep Rest x d ∧ V.ReadsHold x d ∧ 0 + V.trueAdvice x d = 0
 
-/-- **The claims after the coverage check**: the coverage identity is checked and dropped. -/
+/-- **The claims after the coverage check**: the carried claims and true column reads; the
+coverage identity is checked and dropped.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280` -/
 def CheckedPost (x : I) (d : O.Data) : Prop := V.Keep Rest x d ∧ V.ReadsHold x d
 
 /-- **The output claims**: the carried claims and the folded column claim
 $\sum_k \gamma_k\,\mathrm{read}_k = \sum_k \gamma_k\,\overline{\mathrm{read}}_k$ that
-`reduce.cycles` reduces. -/
+`reduce.cycles` reduces.
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` (lines 137-169) -/
 def FoldedPost (u : WithValue I (Fin r → F128)) (d : O.Data) : Prop :=
   V.Keep Rest u.claims d ∧
     ∑ k, u.value k * V.reads u.claims k = ∑ k, u.value k * V.trueReads u.claims d k
@@ -147,15 +148,37 @@ def emptyReadPlanStage : Stage O I (WithValue I (Fin r → F128)) :=
 
 /-- **The M checks after `router.cycles` for an unreserved M table**: the coverage check, then the
 read coefficients.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-774` -/
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-777` -/
 def emptyPostCyclesMStage : Stage O I (WithValue I (Fin r → F128)) :=
   (emptyCoverageCheckStage V Rest).seq (emptyReadPlanStage V Rest) id
+
+/-- **The transcript of the M checks after `router.cycles` for a kept coverage with no pointer**:
+the read coefficients $\gamma$; the coverage check has no message. -/
+def emptyPostCyclesMTranscript (γ : Fin r → F128) :
+    OracleTranscript (emptyPostCyclesMStage V Rest).spec :=
+  (emptyCoverageCheckStage V Rest).seqTranscript (emptyReadPlanStage V Rest) ⟨⟩ ⟨γ, ⟨⟩⟩
+
+/-- **The verifier's checks after `router.cycles` for a kept coverage with no pointer.** On the
+input claims `x` and the read coefficients $\gamma$, the verifier makes one check,
+$$0 + a = 0,$$
+the advice coverage equation with $\mathrm{count}_M = 0$, where $a$ is the rest of the advice
+residual that `x` carries. It outputs `x` beside $\gamma$ and keeps the committed data. The
+folded column claim $\sum_k \gamma_k\,\mathrm{read}_k$ is not checked here: `reduce.cycles`
+reduces it.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::check_coverage` (lines 262-280) and
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` (lines 137-169) -/
+theorem eval_emptyPostCyclesMStage (x : I) (d : O.Data) (γ : Fin r → F128) :
+    ((emptyPostCyclesMStage V Rest).script x).eval d (emptyPostCyclesMTranscript V Rest γ) =
+      ([⟨"advice coverage", decide (0 + V.advice x = 0)⟩], ⟨x, γ⟩, d) := by
+  erw [Stage.eval_seq]
+  rfl
 
 namespace EmptyView
 
 /-- **The coverage check of an unreserved M table is certified** with error zero: a true
 rest $a$ passes it from the coverage identity, and a passed check with a true rest $a$
-gives the coverage identity. -/
+gives the coverage identity.
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:262-280` -/
 theorem emptyCoverageCheckStage_cert : (emptyCoverageCheckStage V Rest).Cert :=
   checkStage_cert
     (fun _ _ pre => ⟨decide_eq_true (by rw [pre.1.2]; exact pre.2.2), pre.1, pre.2.1⟩)
@@ -164,7 +187,8 @@ theorem emptyCoverageCheckStage_cert : (emptyCoverageCheckStage V Rest).Cert :=
 
 /-- **The read coefficients of an unreserved M table are certified** with error $[r > 0]/|F|$: false
 reads survive the uniform coefficients with probability at most $1/|F|$, and without reads there
-is none. -/
+is none.
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim` (lines 137-169) -/
 theorem emptyReadPlanStage_cert : (emptyReadPlanStage V Rest).Cert := by
   refine drawStage_cert (fun x d γ pre => ⟨pre.1, by rw [pre.2]⟩) fun x d bad => ?_
   by_cases keep : V.Keep Rest x d
@@ -180,16 +204,28 @@ theorem emptyReadPlanStage_cert : (emptyReadPlanStage V Rest).Cert := by
     exact sub_eq_zero.mpr post.2
   · exact (prEvent_eq_zero_of_forall_not _ _ fun γ post => keep post.1).trans_le bot_le
 
-/-- **The M checks after `router.cycles` for an unreserved M table are certified.** -/
+/-- **The M checks after `router.cycles` for an unreserved M table are certified**: the coverage
+check passes the true column reads on to the draw of the read coefficients.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-777` -/
 theorem emptyPostCyclesMStage_cert : (emptyPostCyclesMStage V Rest).Cert :=
   (V.emptyCoverageCheckStage_cert Rest).seq (V.emptyReadPlanStage_cert Rest) fun _ _ => Iff.rfl
 
 /-- **The error of the M checks after `router.cycles` for an unreserved M table** is
-$[r > 0]/|F|$: zero for the coverage check and $[r > 0]/|F|$ for the read coefficients. -/
+$[r > 0]/|F|$: zero for the coverage check and $[r > 0]/|F|$ for the read coefficients.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-777` -/
 theorem emptyPostCyclesMStage_errBound :
     (emptyPostCyclesMStage V Rest).errBound = readPlanError r := by
   change 0 + readPlanError r = _
   rw [zero_add]
+
+/-- **At read count zero the checks cost what the absent check costs**: with no column read the
+read-plan draw has error zero, so the checks of `M.emptyPostCyclesMStage` have error zero, as
+`M.absentPostCyclesStage` has.
+`crates/binary-jolt-verifier/src/verifier/lanes.rs:778-782` -/
+theorem emptyPostCyclesMStage_errBound_zero (V : EmptyView O I 0) :
+    (emptyPostCyclesMStage V Rest).errBound = 0 := by
+  rw [emptyPostCyclesMStage_errBound]
+  simp only [readPlanError, ↓reduceIte]
 
 end EmptyView
 

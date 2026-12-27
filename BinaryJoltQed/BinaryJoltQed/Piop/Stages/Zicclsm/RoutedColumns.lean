@@ -36,9 +36,9 @@ Only the cycle-`j` column of the routed witness is compared, so the records and 
 * `zicclsmCyclesStored_of_pre`: every cycle fetches a stored row under `ZicclsmPre`, since the
   vanishing residual selects a valid row and a valid encoded row stores a bytecode row.
 * `crossingBit_eq_counts`: the crossing bit at a cycle is the parity of the record counts.
-* `crossingLoadsAdmitted_of_zicclsmPre`: without the load family no cycle fetches a crossing
-  load, since a crossing cycle then carries a store record, whose kind the key link gives to the
-  fetched row.
+* `crossingLoadsAdmitted_of_link`, `crossingLoadsAdmitted_of_zicclsmPre`: without the load
+  family no cycle fetches a crossing load, since a crossing cycle then carries a store record,
+  whose kind the key link gives to the fetched row.
 * `zicclsmRoutedColumns_of_pre`, `straddleCyclesQuiet_of_zicclsmPre`: the routing identity and
   the quiet straddling cycles under `ZicclsmPre` alone, and the four corollaries
   `portOverlapResidual_eq_zero_of_zicclsmPre`, `portOverlapValue_eq_zero_of_zicclsmPre`,
@@ -413,30 +413,23 @@ theorem isStore_eq_stores_of_accessKind {cfg : Bytecode.Configuration} {row : By
       lines.1, lines.2] at kind
     cases v <;> cases kind <;> rfl
 
-variable {O : OracleBundle} (view : TableView adm.layout O)
-  (bitsOf : O.Data → adm.layout.BitTable)
-
-/-- **Every cycle fetches a stored row under the input claims of the Zicclsm PIOP.** -/
-theorem zicclsmCyclesStored_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d) :
-    ZicclsmCyclesStored adm (bitsOf d) :=
-  zicclsmCyclesStored_of_lanes (readingOf_count_bit adm _) (readingOf_increment_bit adm _)
-    pre.1.2.2.2.2.1 pre.1.1
-
-/-- **Without the load family no cycle fetches a crossing load, under the input claims of the
-Zicclsm PIOP.** The load count is zero, so at a crossing cycle the store count is one
-(`crossingBit_eq_counts`): a live store record names the cycle, and the key link gives the
-fetched row the record's access kind (`StraddleKeyLinkHolds`), a store kind. Rust skips the
-Memory forms of crossing loads when the load family is absent
+/-- **Without the load family no cycle fetches a crossing load**, from the native claims on the
+reading of the rows `rows` and the key link of `rows`. The load count is zero, so at a crossing
+cycle the store count is one (`crossingBit_eq_counts`): a live store record names the cycle, and
+the key link gives the fetched row the record's access kind (`StraddleKeyLinkHolds`), a store
+kind. The one-hot digits of the records are not used. Rust skips the Memory forms of crossing
+loads when the load family is absent
 (`crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane`, lines 461-474). -/
-theorem crossingLoadsAdmitted_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d) :
-    Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration adm.occupancy.hasLoad (bitsOf d)
+theorem crossingLoadsAdmitted_of_link {bits : adm.layout.BitTable} {rows : StraddleRows}
+    (native : ZicclsmNativePre adm bits (adm.readingOf rows))
+    (link : StraddleKeyLinkHolds adm bits rows) :
+    Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration adm.occupancy.hasLoad bits
       adm.widths adm.pub := by
   intro noLoad j cross
-  let rows := adm.straddleRowsOf view d
   obtain ⟨bl, hl⟩ := readingOf_count_bit adm rows .load j
   obtain ⟨bs, hs⟩ := readingOf_count_bit adm rows .store j
   have parity := crossingBit_eq_counts (readingOf_count_bit adm _) (readingOf_increment_bit adm _)
-    pre.1.2.2.2.2.1 pre.1.1 j hl hs
+    native.2.2.2.2.1 native.1 j hl hs
   have bl0 : bl = false := by
     have h := (readingOf_count_load adm rows noLoad j).symm.trans hl
     cases bl
@@ -454,11 +447,28 @@ theorem crossingLoadsAdmitted_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm v
     rw [hu]
     rfl
   have hj : (rows .store g).cycle < 2 ^ adm.layout.logT := by rw [gcyc]; exact j.isLt
-  obtain ⟨kind, -, -⟩ := pre.2.1.2.1 .store m hm g _ hpair hj
+  obtain ⟨kind, -, -⟩ := link .store m hm g _ hpair hj
   rw [show (⟨(rows .store g).cycle, hj⟩ : Fin (2 ^ adm.layout.logT)) = j from Fin.ext gcyc]
     at kind
   have store := store_pairs_store _ (List.mem_iff_get.mpr ⟨h, rfl⟩)
   exact (isStore_eq_stores_of_accessKind zicclsmConfiguration_lines kind).symm.trans store
+
+variable {O : OracleBundle} (view : TableView adm.layout O)
+  (bitsOf : O.Data → adm.layout.BitTable)
+
+/-- **Every cycle fetches a stored row under the input claims of the Zicclsm PIOP.** -/
+theorem zicclsmCyclesStored_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d) :
+    ZicclsmCyclesStored adm (bitsOf d) :=
+  zicclsmCyclesStored_of_lanes (readingOf_count_bit adm _) (readingOf_increment_bit adm _)
+    pre.1.2.2.2.2.1 pre.1.1
+
+/-- **Without the load family no cycle fetches a crossing load, under the input claims of the
+Zicclsm PIOP**: `crossingLoadsAdmitted_of_link` with the native claims and the key link of
+`ZicclsmPre`. -/
+theorem crossingLoadsAdmitted_of_zicclsmPre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d) :
+    Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration adm.occupancy.hasLoad (bitsOf d)
+      adm.widths adm.pub :=
+  crossingLoadsAdmitted_of_link pre.1 pre.2.1.2.1
 
 /-- **The mask-2 routing identity under the input claims of the Zicclsm PIOP.** The counts and
 increments of the decoded reading are Boolean, one-hot chunks are a conjunct of
