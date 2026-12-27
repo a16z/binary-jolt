@@ -1,56 +1,61 @@
-#![cfg(feature = "cuda")]
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
-use super::*;
-use binary_jolt_transcript::schedule::{extract, Channel, ClaimChannels};
-use binary_jolt_verifier::stages::spartan::lane::{
-    SpartanLaneBatchInputClaims, SpartanLaneBatchSumchecks,
-};
-use jolt_sumcheck::ClearSumcheckRecorder;
-use jolt_transcript::{protocol_tag, TAG_BYTES};
+use super::{Region, Table};
 
-const TAG: [u8; TAG_BYTES] = protocol_tag(b"folded spartan outer");
-
-fn tape() -> ProverState<LaneKeccak> {
-    ProverState::new_with_seed(&TAG.into(), &7u64, [0; 32])
+impl Table for Region {
+    fn region(self) -> Region {
+        self
+    }
 }
 
-fn field(seed: u64) -> F128 {
-    let mix = |x: u64| x.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29) ^ x;
-    F128::from_raw(u128::from(mix(seed)) << 64 | u128::from(mix(!seed)))
-}
-
-fn schedule(log_t: usize, placeholder: F128) -> Schedule {
-    let batch = SpartanLaneBatchSumchecks::for_geometry(log_t).unwrap();
-    let challenges = batch.draw_challenges(&mut tape()).unwrap();
-    let inputs = SpartanLaneBatchInputClaims {
-        spartan_outer: Default::default(),
-    };
-    let channels = ClaimChannels {
-        inputs: Channel::Private,
-        outputs: Channel::Public,
-    };
-    let degrees = batch.degree_schedule().unwrap();
-    let recorder = ClearSumcheckRecorder::<F128>::new();
-    extract(
-        recorder,
-        channels,
-        &degrees,
-        &[placeholder; OUTPUTS],
-        |rec, tape| {
-            batch
-                .begin_batch(&inputs, &challenges, rec, tape)
-                .map(|(head, _)| head)
-        },
-    )
-    .unwrap()
-}
-
+#[cfg(feature = "cuda")]
 mod leases {
-    use super::*;
+    use super::super::*;
     use crate::device::schedule::{SchedulePlan, TailMode};
     use crate::device::{Device, Shape};
-    use binary_jolt_transcript::schedule::EndState;
+    use binary_jolt_transcript::schedule::{extract, Channel, ClaimChannels, EndState};
+    use binary_jolt_verifier::stages::spartan::lane::{
+        SpartanLaneBatchInputClaims, SpartanLaneBatchSumchecks,
+    };
+    use jolt_sumcheck::ClearSumcheckRecorder;
+    use jolt_transcript::{protocol_tag, TAG_BYTES};
+
+    const TAG: [u8; TAG_BYTES] = protocol_tag(b"folded spartan outer");
+
+    fn tape() -> ProverState<LaneKeccak> {
+        ProverState::new_with_seed(&TAG.into(), &7u64, [0; 32])
+    }
+
+    fn field(seed: u64) -> F128 {
+        let mix = |x: u64| x.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29) ^ x;
+        F128::from_raw(u128::from(mix(seed)) << 64 | u128::from(mix(!seed)))
+    }
+
+    fn schedule(log_t: usize, placeholder: F128) -> Schedule {
+        let batch = SpartanLaneBatchSumchecks::for_geometry(log_t).unwrap();
+        let challenges = batch.draw_challenges(&mut tape()).unwrap();
+        let inputs = SpartanLaneBatchInputClaims {
+            spartan_outer: Default::default(),
+        };
+        let channels = ClaimChannels {
+            inputs: Channel::Private,
+            outputs: Channel::Public,
+        };
+        let degrees = batch.degree_schedule().unwrap();
+        let recorder = ClearSumcheckRecorder::<F128>::new();
+        extract(
+            recorder,
+            channels,
+            &degrees,
+            &[placeholder; OUTPUTS],
+            |rec, tape| {
+                batch
+                    .begin_batch(&inputs, &challenges, rec, tape)
+                    .map(|(head, _)| head)
+            },
+        )
+        .unwrap()
+    }
 
     /// A row producer that enqueues nothing.
     struct Idle;

@@ -26,8 +26,6 @@ pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-#[cfg(test)]
-pub(crate) use budget::placed_reduce_program;
 pub(crate) use budget::{family_prefix_shares, fits_regenerating, StreamArtifacts, BITZ_FRONT};
 pub use budget::{
     fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
