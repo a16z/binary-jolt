@@ -2521,6 +2521,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Aligned
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Capacity
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CensusCount
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Cert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Constraints
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Counts
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CrossingRows
