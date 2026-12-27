@@ -5,7 +5,7 @@ use crate::backend::BinaryJoltBackend;
 use crate::prover::prove;
 use crate::witness_fixtures::asm;
 use binary_jolt_arith::{Addon, Configuration};
-use binary_jolt_integer::{with_modulus, Residue};
+use binary_jolt_integer::{Modulus, Residue};
 use binary_jolt_keccak::SEND_STAGE;
 use binary_jolt_transcript::event::EventId;
 use binary_jolt_verifier::bitz::piop::PiopSend;
@@ -164,11 +164,13 @@ impl Recording {
 
     /// Whether every recorded equation holds at the sent values.
     fn holds(&self) -> bool {
-        with_modulus(self.q, |fq| {
-            let products = self.products();
-            (self.checks.iter()).all(|check| self.eval(&products, check) == fq.zero())
-        })
-        .unwrap()
+        Modulus::new(self.q)
+            .unwrap()
+            .with_lease(|fq| {
+                let products = self.products();
+                (self.checks.iter()).all(|check| self.eval(&products, check) == fq.zero())
+            })
+            .unwrap()
     }
 }
 
