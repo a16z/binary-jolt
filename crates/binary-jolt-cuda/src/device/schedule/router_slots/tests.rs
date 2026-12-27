@@ -1196,6 +1196,7 @@ mod device {
         let claimed = whir::stage_rows(ctx, offset, rows.len(), &case.rows).unwrap();
         let claim = claimed.share();
         drop(claimed);
+        let words = &case.words;
         let source = ExpandSource {
             layout: &case.layout,
             bytecode: &case.bytecode,
@@ -1203,7 +1204,7 @@ mod device {
             claim,
             cycles,
             ram_trace: None,
-            truth: &|cycle: usize| Some(std::array::from_fn(|word| case.words[word][cycle])),
+            truth: &|cycle: usize| Some(std::array::from_fn(|word| words[word][cycle])),
             suffix: None,
         };
         session.publish_expansion(source).unwrap();
