@@ -147,8 +147,8 @@ theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
     (agrees : TableAgrees view bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub) :
     (zicclsmTailStage view adm hL mirror G
-      (zicclsmEndpointClaims view G
-        (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν)) order) bitsOf
+      (zicclsmDrawnEndpointClaims view G (zicclsmConstWeights view G
+        (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) order) bitsOf
       (zicclsmSumHooks plan (zicclsmFixedPublics base tile pushW) G
         (zicclsmPortTable view G
           (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) r₀ default)
@@ -156,7 +156,7 @@ theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
         (zicclsmPortTable view G
           (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) r₀ default)
       (zicclsmFixedPublics base tile pushW)
-      (zicclsmPortTable view G
+      (zicclsmPortConstTables view G
         (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) oracle).Cert :=
   zicclsmTail_cert_sumHooks H bitsOf adm G view hL mirror order plan oracle
     K.toZicclsmChunkReads (zicclsmKeyedWeights K ν) base tile pushW r₀ agrees hpub

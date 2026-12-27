@@ -31,8 +31,9 @@ open scoped ENNReal
 variable {admitted : Admitted}
 
 /-- `eq` over a point of `m + n` coordinates is the product of `eq` over its low `m` and its high
-`n` coordinates. -/
-private theorem eq_castAdd_mul_natAdd {m n : ℕ} (τ r : Fin (m + n) → F128) :
+`n` coordinates: the verifier's term `eq(τ, r)` over the row and cycle variables splits into a row
+part and a cycle part. -/
+theorem eq_castAdd_mul_natAdd {m n : ℕ} (τ r : Fin (m + n) → F128) :
     eq τ r = eq (fun i => τ (Fin.castAdd n i)) (fun i => r (Fin.castAdd n i)) *
       eq (fun i => τ (Fin.natAdd m i)) (fun i => r (Fin.natAdd m i)) :=
   Fin.prod_univ_add _
@@ -85,15 +86,24 @@ private theorem degreeOf_outerSummand_le (τ : Fin (6 + admitted.logT) → F128)
   (MvPolynomial.degreeOf_add_le k _ _).trans
     (max_le (degreeOf_twoPartProd_le _ k) ((degreeOf_twoPartProd_le _ k).trans (Nat.le_succ 2)))
 
+/-- A table on `2^6` rows and `2^t` cycles read at the two parts of `τ` is the multilinear
+extension of its flattening `twoPart R` at `τ`. -/
+theorem twoPartValue_eq_mleAt {t : ℕ} (τ : Fin (6 + t) → F128)
+    (R : Fin (2 ^ 6) → Fin (2 ^ t) → F128) :
+    twoPartValue (fun i => τ (Fin.castAdd t i)) (fun i => τ (Fin.natAdd 6 i)) R =
+      EvalContext.mleAt τ fun k => twoPart R (finFunctionFinEquiv.symm k) :=
+  (eval_MLE_twoPart R τ).symm.trans (eval_MLE τ _)
+
 /-- The residual read at `τ` is the multilinear extension of the residual on the cube at `τ`. -/
 theorem outerTwoPartValue_eq_mleAt (τ : Fin (6 + admitted.logT) → F128)
     (R : Fin (2 ^ 6) → Fin (2 ^ admitted.logT) → F128) :
     twoPartValue (fun i => τ (Fin.castAdd admitted.logT i)) (fun i => τ (Fin.natAdd 6 i)) R =
       EvalContext.mleAt τ fun k => twoPart R (finFunctionFinEquiv.symm k) :=
-  (eval_MLE_twoPart R τ).symm.trans (eval_MLE τ _)
+  twoPartValue_eq_mleAt τ R
 
-/-- A two-part table that does not vanish has a flattening `twoPart R` that does not vanish. -/
-private theorem twoPart_ne_zero {m n : ℕ} {R : Fin (2 ^ m) → Fin (2 ^ n) → F128}
+/-- A two-part table that does not vanish has a flattening `twoPart R` that does not vanish, so
+the zero test of its multilinear extension applies. -/
+theorem twoPart_ne_zero {m n : ℕ} {R : Fin (2 ^ m) → Fin (2 ^ n) → F128}
     (h : ¬ ∀ i j, R i j = 0) : ¬ ∀ k, twoPart R (finFunctionFinEquiv.symm k) = 0 :=
   fun zero => h fun i j => by
     simpa only [Equiv.symm_apply_apply, twoPart, Fin.append_left, Fin.append_right,

@@ -16,8 +16,8 @@ namespace BinaryJoltQed.Piop.Composition
 open Integer Integer.Records Spec
 open Integer.Records.Admission
 open private shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
-open private tileRecords rank_lookup records_length from
-  BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open private rank_lookup records_length from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 
 /-- An entry of a filtered range has as many earlier retained indices as its position. -/
 private theorem filtered_range_index {n rank i : ℕ} {keep : ℕ → Bool}

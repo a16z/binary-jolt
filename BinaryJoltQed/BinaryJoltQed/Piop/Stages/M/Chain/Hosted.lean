@@ -109,8 +109,8 @@ abbrev hostedSteps :
 /-- **The M records pass the comparisons and are sign-extended**: for every class block, the
 records pass the comparison of the class, when it has one, and the destination words are
 sign-extended, when the class sign-extends. These are the claims before the comparison and
-sign-extension draws (`sparse.rs:738-768` and `802-814` in
-`crates/binary-jolt-verifier/src/bitz/`), which an honest trace satisfies. -/
+sign-extension draws (`crates/binary-jolt-verifier/src/bitz/sparse.rs:738-768` and
+`crates/binary-jolt-verifier/src/bitz/sparse.rs:802-814`), which an honest trace satisfies. -/
 def ClassRecordsHonest (e : ctx.front.extended.Data) : Prop :=
   ∀ block ∈ ctx.front.plan.layout.classBlocks,
     (∀ c (h : block.opcode.integerClass.comparison = some c),

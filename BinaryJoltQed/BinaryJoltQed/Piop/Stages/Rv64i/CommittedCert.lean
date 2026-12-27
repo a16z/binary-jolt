@@ -147,7 +147,8 @@ These caveats bound what this certificate says.
 
 * `rv64iCommittedStage`: the front chain, then the committed tail, under `FinalRowHalts`.
 * `rv64iCommitted`, `rv64iCommittedSpec`: the block of the stage and its messages and challenges.
-* `rv64iCommittedTranscript`: the transcript of the block, from the transcripts of the stages.
+* `rv64iCommittedTranscript`, `frontChainTranscript`: the transcripts of the block and of the
+  front chain, from the transcripts of the stages.
 
 ## Main statements
 
@@ -156,7 +157,8 @@ These caveats bound what this certificate says.
 * `committedTailInputHolds_iff`: the claims before the committed tail are those before the
   public tail.
 * `rv64iCommitted_eq_script`, `eval_rv64iCommitted`: the block is the script of the stage, and the
-  verifier's checks are those of the stages in transcript order.
+  verifier's checks are those of the stages in transcript order; the checks of the front chain
+  are `eval_frontChain`.
 * `rv64iCommittedStage_pre`, `rv64iCommittedStage_post`, `rv64iCommittedStage_errBound`: the
   claims and the error.
 * `rv64iCommitted_cert`: the stage is certified under `TableAgrees` and `StaticEncodes`.
@@ -314,6 +316,42 @@ theorem rv64iCommitted_eq_script :
     rv64iCommitted admitted view mirror bitsOf staticOf traceOracle staticOracle =
       (rv64iCommittedStage admitted view mirror bitsOf staticOf traceOracle staticOracle).script :=
   rfl
+
+/-- **The transcript of the front chain**: the transcripts of `spartan.outer` (`trOuter`),
+`router.slots` (`trSlots`) and `router.cycles` (`trCycles`), in order. -/
+def frontChainTranscript (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
+    (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)
+    (trCycles : OracleTranscript (routerCyclesDeferredStage admitted bitsOf).spec) :
+    OracleTranscript (frontChain admitted bitsOf).spec :=
+  (outerThenSlotsDeferred admitted bitsOf).seqTranscript (routerCyclesDeferredStage admitted bitsOf)
+    (input := RouterSlotsOutput.cyclesInput)
+    ((spartanOuterStage admitted bitsOf).seqTranscript (routerSlotsDeferredStage admitted bitsOf)
+      (input := id) trOuter trSlots) trCycles
+
+/-- **The verifier's checks of the front chain**, in transcript order: those of `spartan.outer`
+(`eval_spartanOuter`), of `router.slots` on its output (`eval_routerSlots`) and of
+`router.cycles` on the input that `RouterSlotsOutput.cyclesInput` builds from that
+(`eval_routerCycles`). The chain outputs the output of `router.cycles` and keeps the committed
+data. -/
+theorem eval_frontChain (x : SpartanOuterInput) (d : O.Data)
+    (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
+    (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)
+    (trCycles : OracleTranscript (routerCyclesDeferredStage admitted bitsOf).spec) :
+    ((frontChain admitted bitsOf).script x).eval d
+        (frontChainTranscript admitted bitsOf trOuter trSlots trCycles) =
+      let outer := ((spartanOuterStage admitted bitsOf).script x).eval d trOuter
+      let slots := ((routerSlotsDeferredStage admitted bitsOf).script outer.2.1).eval d trSlots
+      let router := ((routerCyclesDeferredStage admitted bitsOf).script
+        slots.2.1.cyclesInput).eval d trCycles
+      (outer.1 ++ (slots.1 ++ router.1), router.2.1, d) := by
+  refine (Stage.eval_seq_keeps (outerThenSlotsDeferred_cert admitted bitsOf)
+    (routerCyclesDeferredStage admitted bitsOf) RouterSlotsOutput.cyclesInput x d _ trCycles).trans
+    ?_
+  rw [show ((outerThenSlotsDeferred admitted bitsOf).script x).eval d _ = _ from
+      Stage.eval_seq_keeps (spartanOuterStage_cert admitted bitsOf)
+        (routerSlotsDeferredStage admitted bitsOf) id x d trOuter trSlots]
+  dsimp only [id]
+  rw [(routerCyclesDeferredStage_cert admitted bitsOf).keeps, List.append_assoc]
 
 /-- **The transcript of the committed RV64I PIOP**: the transcripts of the front chain
 (`frontChainTranscript`) and of the committed tail (`rv64iCommittedTailTranscript`), in order. -/

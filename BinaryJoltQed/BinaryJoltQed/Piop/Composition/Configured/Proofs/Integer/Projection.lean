@@ -18,8 +18,9 @@ open Interactive Hosted Integer Integer.Records Integer.Bridge Verifier.Transcri
 open private packed_source from BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Packing
 open private counts_eq from BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.PackingRows
 open private adviceSupport adviceEvaluation from BinaryJoltQed.Piop.Integer.Proofs.Physical
-open private rank_lookup placed_index place_records tileRecords records_length from
+open private rank_lookup placed_index records_length from
   BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open Integer.Records.LayoutProof (place_records tileRecords)
 open private cell_value from BinaryJoltQed.Piop.Composition.Proofs.Honest.PhysicalCell
 
 variable {shape : Spec.Shape} {inst : Spec.Instance shape} (live : LivePlan inst)

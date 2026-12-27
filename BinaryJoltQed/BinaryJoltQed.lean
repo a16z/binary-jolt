@@ -2332,8 +2332,10 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 import BinaryJoltQed.Piop.Stages.M.Chain.Advice
+import BinaryJoltQed.Piop.Stages.M.Chain.Columns
 import BinaryJoltQed.Piop.Stages.M.Chain.Hosted
 import BinaryJoltQed.Piop.Stages.M.Chain.TailAux
+import BinaryJoltQed.Piop.Stages.M.Chain.TailInput
 import BinaryJoltQed.Piop.Stages.M.Chain.ToTail
 import BinaryJoltQed.Piop.Stages.M.Chain
 import BinaryJoltQed.Piop.Stages.M.ChainCert
@@ -2355,8 +2357,12 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Comparison
 import BinaryJoltQed.Piop.Stages.M.Outer.ComparisonCert
 import BinaryJoltQed.Piop.Stages.M.Outer.Decoder
 import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
+import BinaryJoltQed.Piop.Stages.M.Outer.Draws
 import BinaryJoltQed.Piop.Stages.M.Outer.Handoff
+import BinaryJoltQed.Piop.Stages.M.Outer.Hosted
+import BinaryJoltQed.Piop.Stages.M.Outer.HostedRv64im
 import BinaryJoltQed.Piop.Stages.M.Outer.Prologue
+import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeDefs
 import BinaryJoltQed.Piop.Stages.M.Tail.PointerFamily
@@ -2375,6 +2381,7 @@ import BinaryJoltQed.Piop.Stages.M.Unreserved.Slots
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Tail
 import BinaryJoltQed.Piop.Stages.M.Unreserved.TailCert
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Terms
+import BinaryJoltQed.Piop.Stages.MapOut
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.BlockCommitted
 import BinaryJoltQed.Piop.Stages.Memory.Bytecode.ColumnFolds
@@ -2522,7 +2529,9 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlotsCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Aligned
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Capacity
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CensusCount
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Cert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Constraints
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Counts
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CrossingRows
@@ -2530,10 +2539,12 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Deltas
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Entries
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Equations
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FitsCapacity
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Halting
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.InstanceLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Represented
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Start
 import BinaryJoltQed.Piop.Stages.Zicclsm.Seam
 import BinaryJoltQed.Piop.Stages.Zicclsm.SeamCarry
 import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsRoute

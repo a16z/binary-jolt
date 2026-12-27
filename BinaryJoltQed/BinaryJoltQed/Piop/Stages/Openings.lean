@@ -402,10 +402,16 @@ theorem bitsOpening_eq_script (oracle : BitsClaimOracle view) :
 /-- **The opening without a deferred family.**
 
 1. The verifier checks that no family endpoint is present.
-2. It folds the sheets of `C` with `π`, draws `ρ_col` and checks the trace claim against the
-   oracle of the packed trace rows (`bitsOpeningStage`).
+2. For `j = 0, …, s - 1`, with `s = log P_T`, it draws the sheet challenge `π_j` and halves the
+   column values `C` that `reduce.cycles` sent, down to the 256 columns `c` of one packed row at
+   the row point `r₆ ‖ rev π`.
+3. It draws the column point `ρ_col = (ρ_0, …, ρ_7)` and checks, against the oracle of the packed
+   trace rows at the row point and `ρ_7`, that the 128 partials are
+   `c_i + ρ_7 (c_i + c_{128+i})`.
 
-Its error is `(s + 1) / |F|`, one `1 / |F|` per draw (`directOpeningStage_errBound`).
+Steps 2 and 3 are `bitsOpeningStage`. Input claims: the output claims of `reduce.cycles`
+(`CycleOutputClaims`). Output claims: none. Its error is `(s + 1) / |F|`, one `1 / |F|` per draw
+(`directOpeningStage_errBound`).
 `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 129-143, and
 `open`, lines 169-197 -/
 def directOpeningStage (oracle : BitsClaimOracle view) : Stage O (CycleOutput view shape) Unit :=
@@ -602,8 +608,20 @@ theorem deferredOpening_eq_bind (oracle : ColumnOracle view) (x : CycleOutput vi
   rfl
 
 /-- **`open.columns`**, from the output claims of `reduce.cycles` (`CycleOutputClaims`) to
-nothing pending: the opening with a deferred family when the family member defers, and the
-direct opening otherwise. The public shape selects the case, so the prover cannot choose it.
+nothing pending. The public shape selects one of two openings (`familyDeferred`), so the prover
+cannot choose it.
+
+* **The family does not defer** (`directOpeningStage`; the plain RV64I shape has no family): the
+  verifier checks that no family endpoint is present, draws the sheet
+  challenges `π_0, …, π_{s-1}` and halves the column values `C` of `reduce.cycles` down to the
+  256 columns `c` of one packed row at `r₆ ‖ rev π`, draws `ρ_col = (ρ_0, …, ρ_7)`, and checks
+  against the oracle of the packed trace rows that the partials are
+  `c_i + ρ_7 (c_i + c_{128+i})`. It queries only `oracle.bits`.
+* **A deferred family** (`deferredOpeningStage`): the verifier checks that the family endpoint
+  is present, draws `δ` and the scale `α`, runs the column Sum-check from `α (ρ + ∑_y δ_y C_y)`
+  to the point `q` and the value `v'`, receives `a`, checks `v' = α · Ψ̃(q) · a`, and checks
+  `A_{r₆}(q) = a` against the oracle of the committed table. It queries only `oracle.columns`.
+
 `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 119-143) -/
 def columnOpeningStage (oracle : TraceOracle view) : Stage O (CycleOutput view shape) Unit :=
   if familyDeferred view shape then deferredOpeningStage view shape oracle.columns

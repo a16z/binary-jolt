@@ -353,13 +353,15 @@ theorem ZicclsmAdmitted.straddleTablesValid_of_zicclsm {view : TableView adm.lay
     {table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
       Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128}
     (hone : StraddleDigitsOneHot adm view d)
-    (hgap : adm.occupancy.any = true → PortGapsVanish adm G keyOf pubOf table p d)
+    (hgap : adm.occupancy.any = true →
+      PortGapsVanish adm G keyOf pubOf (Geometry.DrawnTables.ofTable G table) p d)
     (htile : PortTilesLive adm (pubOf p))
     (hcarry : BoundsCarriesReadTopCells adm G (table (keyOf p)) view d) :
     StraddleTablesValid adm (adm.straddleRowsOf view d) := by
   cases hany : adm.occupancy.any
   · exact fun family m hm => absurd hm (adm.records_ne_some_of_any_eq_false hany family m)
-  · exact adm.straddleTablesValid_of_portBounds hone (hgap hany)
+  · exact adm.straddleTablesValid_of_portBounds hone
+      (fun m => (G.gapDrawn_ofTable table (keyOf p) m _ d).symm.trans (hgap hany m))
       (straddleBoundsRead_of_tiles htile hcarry)
 
 end BinaryJoltQed.Piop.Stages

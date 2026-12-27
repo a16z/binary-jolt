@@ -366,11 +366,13 @@ theorem zicclsmWrite_gap (s : {s : OccupiedSlot occ // s.1 = true})
 
 /-- **The port sums hold at the true port values**: `PortAccess` sums to `γ_mem RA_P(a_ram, r₄)`
 and `PortWrite` to `WA_P(a_ram, p, r₅) + μ WA_P(a_ram, p, r₄)`, given that the port tables are
-the port sums on the cube and that the sums are multilinear in the points. -/
+the port sums on the cube and that the sums are multilinear in the points. The tables do not
+read the port draw. -/
 theorem zicclsmPortSumsHold_of (cube : ZicclsmPortHooksOnCube plan pubAt G tableAt)
     (multi : ZicclsmPortSumsMultilinear pubAt G tableAt) :
-    ZicclsmPortSumsHold plan pubAt G tableAt := by
+    ZicclsmPortSumsHold plan pubAt G (Geometry.DrawnTables.ofTable G tableAt) := by
   intro r q d m hm
+  refine (G.gapDrawn_ofTable tableAt q m _ d).trans ?_
   obtain ⟨⟨b, rel⟩, hocc, hin⟩ := m
   rcases hm with hm | hm <;> dsimp only at hm <;> subst hm
   · let s : OccupiedSlot occ := ⟨b, hocc⟩

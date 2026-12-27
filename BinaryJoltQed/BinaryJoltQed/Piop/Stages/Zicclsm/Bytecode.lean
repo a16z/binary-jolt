@@ -469,39 +469,29 @@ variable {counts : DrawCounts} (G : Geometry adm.occupancy counts) {K : Type}
   (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
-    Fin (2 ^ 1) → Fin (2 ^ adm.occupancy.dim s.1) → F128)
+  (table : G.DrawnTables O K)
 
 /-- **The port model of the stage**: the concrete straddle port model `Geometry.model` on the
 public data `pubOf` of the port input, with tables at the earlier points `keyOf` of the port
-input. The tables do not depend on the port draw and the constants are zero. -/
+input. Each field's linear table and constant are polynomials in the port draw, affine on the
+unused-pointer reads $G$, whose weights take the padding coefficients $\beta''$
+(`crates/binary-jolt-verifier/src/stages/link/pointer.rs:124-159`). -/
 abbrev zicclsmPortModel :
     StraddlePortModel adm.occupancy counts O (ZicclsmBytecodeState adm PortIn) :=
-  G.model (fun x => keyOf x.claims.2) (fun x => pubOf x.claims.2)
-    (Geometry.DrawnTables.ofTable G table)
+  G.model (fun x => keyOf x.claims.2) (fun x => pubOf x.claims.2) table
 
-/-- **The port claims**: every port member's gap is the zero polynomial in the port draw, the
-input claim of `portsDrawStage`. -/
+/-- **The port claims**: every port member's gap, a polynomial in the port draw over the affine
+tables, is zero, the input claim of `portsDrawStage`. For `OneHot` and `PortOneHot` the gap
+includes the $\beta''$ terms of the reads $G$. -/
 def PortGapsVanish (p : PortIn) (d : O.Data) : Prop :=
-  ∀ m, (G.products m).gap (pubOf p m.slot) (fun f => table (keyOf p) m.slot f d)
+  ∀ m, (G.products m).gapDrawn (pubOf p m.slot) (table.affine (keyOf p) m.slot · d)
     (tauIdx m.slot) = 0
-
-/-- **The model's gap is the gap of the tables**: the tables do not depend on the draw and the
-constants are zero, so `MemberProducts.gapDrawn` of the model is `MemberProducts.gap`. -/
-theorem zicclsmPortModel_gap (x : ZicclsmBytecodeState adm PortIn) (d : O.Data)
-    (m : Member adm.occupancy) :
-    (zicclsmPortModel adm G keyOf pubOf table).gap x d m =
-      (G.products m).gap (pubOf x.claims.2 m.slot) (fun f => table (keyOf x.claims.2) m.slot f d)
-        (tauIdx m.slot) := by
-  change (G.products m).gapDrawn _ (fun f i j => C (table _ m.slot f d i j) + 0) _ = _
-  simp only [add_zero]
-  exact MemberProducts.gapDrawn_C _ _ _ _
 
 /-- **The port claims are the input claims of the port draw.** -/
 theorem portGapsVanish_iff (x : ZicclsmBytecodeState adm PortIn) (d : O.Data) :
     PortGapsVanish adm G keyOf pubOf table x.claims.2 d ↔
       ∀ m, (zicclsmPortModel adm G keyOf pubOf table).gap x d m = 0 :=
-  forall_congr' fun m => by rw [zicclsmPortModel_gap]
+  Iff.rfl
 
 /-- **The port draw beside the address claims**: `portsDrawStage` on the port model, with the
 claim after `γ` and the mirror claim carried through, which the draw keeps.
