@@ -2456,6 +2456,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlots
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlotsCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Deltas
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Entries
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.SeamCarry
@@ -2492,6 +2493,7 @@ import BinaryJoltQed.Piop.Straddle.Proofs.Link
 import BinaryJoltQed.Piop.Straddle.Proofs.Projection
 import BinaryJoltQed.Piop.Straddle.Proofs.Protection
 import BinaryJoltQed.Piop.Straddle.Proofs.Read
+import BinaryJoltQed.Piop.Straddle.Proofs.StoreResidual
 import BinaryJoltQed.Piop.Straddle.Proofs.Value
 import BinaryJoltQed.Piop.Straddle.Proofs.ValueCheck.Identity
 import BinaryJoltQed.Piop.Straddle.Proofs.ValueCheck.Tiles
