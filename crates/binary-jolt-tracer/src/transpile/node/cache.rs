@@ -15,8 +15,7 @@ use crate::BinaryJoltProgram;
 
 use super::super::{
     release::{compiler_identity, open_binary, package, release_key},
-    CaptureAbi, CaptureBuild, CompileTimings, Optimization, PrebuiltBinary, TranspileError,
-    TranspiledProgram,
+    CaptureAbi, CaptureBuild, CompileTimings, Optimization, TranspileError, TranspiledProgram,
 };
 use super::{
     sharded::compile_sharded_cached, NativeNodeProgram, NativeNodeRequest, NodeKernel,
@@ -316,7 +315,7 @@ fn prepare_binary(
         None,
         Some(&backend),
         None,
-        binary.map(PrebuiltBinary::Bytes),
+        binary,
         Some(CaptureBuild {
             abi: CaptureAbi::Node(bytecode),
             optimization,
