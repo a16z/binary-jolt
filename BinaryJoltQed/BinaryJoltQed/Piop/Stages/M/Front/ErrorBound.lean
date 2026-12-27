@@ -20,10 +20,12 @@ $$\Big(C + s + \sum_{j < J} \big(4 (C + 2j + s) + 2\big) + 1\Big) / 2^{128}
 with $C = \max_k (n_k - r_k)$ over the levels $k$, $s$ the bit width of $2L - 2$ for $L$ levels,
 and $J = D/2$ arity-four layers for the even row logarithm $D$ of the forest. The verifier fixes
 these parameters in `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::BatchGeometry::new`
-and `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::Batch::layers`, and grinds at the
-same sites (`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::Batch::grind_sites`). The
-auxiliary commitment draws nothing, with one level or more
-(`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:204-221`).
+and `crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::Batch::layers`. It grinds before
+these challenges except the last: it draws the coefficients of the bit equations without a grind
+(`crates/binary-jolt-verifier/src/bitz/exponent/batch.rs::Batch::grind_sites`). The auxiliary
+commitment of this PIOP draws nothing, with one level or more. Rust's check of the commitment
+(`crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:204-221`) reads the commitment samples of
+the polynomial commitment, which the PIOP does not model.
 
 ## Main definitions
 
