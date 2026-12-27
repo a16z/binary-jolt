@@ -78,8 +78,9 @@ theorem source_sourceListing {cfg : Configuration} {base : BaseAdmitted cfg} {sr
 
 /-! ## The digest rows -/
 
-/-- The extent is at most the number of rows. -/
-private theorem rowsExtent_le_size (rows : Verifier.BytecodeRows) :
+/-- **The extent of a bytecode row set is at most its number of rows**: the extent is one past
+the highest valid row, and every row index lies below the size of the flag array. -/
+theorem bytecodeRows_extent_le_size (rows : Verifier.BytecodeRows) :
     rows.extent ≤ rows.flags.size := by
   unfold Verifier.BytecodeRows.extent
   generalize rows.flags.size = n
@@ -149,7 +150,7 @@ private theorem digestRows_eq (listed : SourceProgram .rv64i base src) :
   have size : base.statement.program.rows.flags.size = 2 ^ base.logKBytecode :=
     base.statement.program.sized.2.2.2.2.2.2.2.2.2
   obtain ⟨m, hm⟩ := Nat.exists_eq_add_of_le
-    (size ▸ rowsExtent_le_size base.statement.program.rows)
+    (size ▸ bytecodeRows_extent_le_size base.statement.program.rows)
   have tail : ∀ n ∈ (List.range m).map (base.statement.program.rows.extent + ·),
       base.statement.program.digestRow src n = none := by
     intro n hn
