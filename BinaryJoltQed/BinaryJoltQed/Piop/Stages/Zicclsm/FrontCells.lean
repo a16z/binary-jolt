@@ -247,7 +247,8 @@ variable {O : OracleBundle} {ι : Type} (dataSide : O.Data → ι → MvPolynomi
 gathers of `router.slots` read the trace source by cycle and the RAM source by word and cycle
 (`Zicclsm.loadCells`, `Zicclsm.storeCells`). -/
 def outerToSlotsZicclsmCells :
-    Stage O SpartanOuterInput (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm)) :=
+    Stage O SpartanOuterInput
+      (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) adm.occupancy.any) :=
   outerToSlotsZicclsm dataSide adm view bitsOf (Zicclsm.loadCells adm view bitsOf)
     (Zicclsm.storeCells adm view bitsOf) deg
 

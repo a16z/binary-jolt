@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Integer.Bridge.Defs.Gather
-import BinaryJoltQed.Piop.Stages.Configured.CycleGather
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.Gather
 
 /-!
 # `router.cycles` for RV64IM with registered M gathers
@@ -45,7 +45,7 @@ routers with the `Advice(r_3)` cell, and the mirrors.
 ## Implementation notes
 
 The gather member receives its own copy of the native cells it reads (see
-`Configured/CycleGather.lean`): Rust reads them, `Advice(r_3)` among them, from the native
+`Configured/Cycle/Gather.lean`): Rust reads them, `Advice(r_3)` among them, from the native
 router's cells. The column reads are sent cells in Rust too; the output claims say that they are
 the true column values at $r_3$, which `reduce.cycles` authenticates.
 

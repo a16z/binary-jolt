@@ -30,9 +30,12 @@ stage is the RV64I stage of `Memory/Bytecode.lean` with three changes.
 * The membership term sums the configured variant lanes, `45 + adv` of them
   (`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:513-526`, `membership`).
 
-The added terms are a finite family `A` with row values `addedRow`, so that one definition serves
-every configuration: RV64IM takes one term, the `Advice` consumer; misaligned access takes the
-straddle term; the two together take both. The draw of the coefficients is one uniform draw of
+The added terms are a finite family `A` with row values `addedRow`, and every added term joins
+the router fold (`configuredGroup`). RV64IM takes one term, the `Advice` consumer, which Rust
+weights this way. A configuration whose added terms join other folds, such as the `Pair` and
+reflected consumers of an occupied `Xgf128` configuration, or whose terms Rust adds only when a
+family is occupied, needs a fold assignment and occupancy conditions that this definition does
+not give. The draw of the coefficients is one uniform draw of
 `γ : BytecodeTerm ⊕ A → F`, which charges `1 / |F|` whatever the number of coefficients.
 
 Every definition here is the configuration-generic stage of `Configured/Bytecode.lean` at the
@@ -53,9 +56,8 @@ batch by a hosted group (`hostExtend`), with the native block at the native offs
 * `configuredBytecodeSummand`, `configuredTrueAddressClaim`, `ConfiguredBytecodePost`.
 * `configuredBytecodeBatch`, `configuredBytecodeDraw`, `configuredAddressStage`,
   `configuredBytecodeStage`, `configuredHostedAddressStage`, `configuredHostedBytecodeStage`.
-* `rv64imAdvice`, `configuredBytecodeEmpty`: the RV64IM stage with no M record.
+* `rv64imAdvice`, `configuredBytecodeEmpty`: the RV64IM stage with no reserved M rank.
 -/
-
 
 noncomputable section
 
@@ -100,9 +102,11 @@ def ConfiguredFinalRowHalts : Prop :=
     admitted.statement.panic
 
 /-- **The public halt check** of the configured `memory.bytecode`, as a stage that forwards the
-claims `P` of the next stage: from `P (next x)` and the claimed halt to `P (next x)`. `next` lets
-the check also embed its input, as the stage with no M record embeds the RV64I input claims with
-a zero `Advice` claim. -/
+claims `P` of the next stage: from `P (next x)` and the claimed halt to `P (next x)`. It reads
+only public data, so it adds no error. `next` lets the check also embed its input, as the stage
+with no reserved M rank embeds the RV64I input claims with a zero `Advice` claim.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges`
+(lines 354-363) runs the check right before the draw of the coefficients. -/
 def configuredHaltCheckStage {O : OracleBundle} {In Out : Type} (next : In → Out)
     (P : Out → O.Data → Prop) : Stage O In Out :=
   native.view.haltCheckStage next P
@@ -188,7 +192,7 @@ def configuredClaimedValue (x : ConfiguredBytecodeInput admitted A) : BytecodeTe
 
 /-- **The input claims hold** for the witness `bits`: every term's claimed value is its true
 value. For the `Advice` term under RV64IM this says that `Advice(r₃)` is the `ADVICE` lane of the
-fetched rows at `r₃`, and, with no M record, that this lane is zero at `r₃`. -/
+fetched rows at `r₃`, and, with no reserved M rank, that this lane is zero at `r₃`. -/
 def ConfiguredInputHolds (x : ConfiguredBytecodeInput admitted A) (bits : BitTable admitted) :
     Prop :=
   native.view.InputHolds addedRow x.toView bits
@@ -322,13 +326,18 @@ def configuredHostedBytecodeStage {In₁ Out₁ : Type} (G : HostedGroup O In₁
 def rv64imAdvice : Unit → Fin (2 ^ admitted.logKBytecode) → F128 :=
   fun _ => adviceRowTable native
 
-/-- **The RV64IM stage with no M record**: the configured stage with the `Advice` term, from the
-RV64I input claims, which the halt check embeds with a zero `Advice` claim. With every advice
-family empty `router.cycles` sends no `Advice` claim and Rust's input claim has no `Advice`
-summand (`BytecodeConsumer::producer`,
+/-- **The RV64IM stage with no reserved M rank**: the configured stage with the `Advice` term, from
+the RV64I input claims, which the halt check embeds with a zero `Advice` claim. Under RV64IM the
+only producer of `Advice` is the M table, and `router.cycles` sends `Advice` exactly when M has
+reserved ranks (`OccupiedLinks::of_families` and `OccupiedLinks::advice`,
+`crates/binary-jolt-verifier/src/proof/router_cycle.rs:85-109`). Without them Rust's input claim
+has no `Advice` summand (`BytecodeConsumer::producer`,
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs:92-97`), while the coefficient is still
 drawn (`draw_challenges`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:364-372`). -/
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:364-372`). A reservation
+with zero live records keeps its record pointer (`RecordPlacement::pointer`,
+`crates/binary-jolt-arith/src/integer/placement.rs:368-371`), so it sends `Advice` and this stage
+does not describe it. -/
 def configuredBytecodeEmpty :
     Stage O (BytecodeInput admitted) (ConfiguredBytecodeOutput admitted Unit) :=
   configuredBytecodeStage native (rv64imAdvice native) bitsOf fun x => ⟨x, fun _ => 0⟩

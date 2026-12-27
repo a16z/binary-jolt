@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Beside
-import BinaryJoltQed.Piop.Stages.Configured.CycleGather
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.Gather
 import BinaryJoltQed.Piop.Stages.HostedBatch
 import BinaryJoltQed.Piop.Stages.Ports.StraddleGroup
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
@@ -40,7 +40,7 @@ overlap families. The trace and record tables of the straddle members are the fi
 * `StraddleLinkDraws`, `StraddleBindDraws`: the draws of the link phase and of the bind.
 * `linkDrawStage`, `linkSendStage`: the link draw and the link claims.
 * `StraddleCycleTables.gather`: the gather terms, one per family, as a `CycleGather`
-  (`Configured/CycleGather.lean`), whose member the M terms share under mask 3.
+  (`Configured/Cycle/Gather.lean`), whose member the M terms share under mask 3.
 * `straddleCycleGroup`: the gather member and the straddle members, as a hosted group.
 * `straddleCyclesStage`: the native batch hosted with the group, with the record claims beside.
 * `straddleBindDrawStage`: the draw of $\beta_P$.

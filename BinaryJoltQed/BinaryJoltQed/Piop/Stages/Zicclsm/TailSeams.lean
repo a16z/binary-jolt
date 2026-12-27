@@ -152,8 +152,12 @@ theorem zicclsmTrueValue_eq_native (x : ZicclsmBytecodeInput (adm.onLayout admit
     (bits : BitTable admitted) {t : BytecodeTerm} {e : BytecodeGroup} (he : t.group = some e)
     (hrow : ZicclsmBytecode.nativeRow x t = termRow (x.native adm hL) t) :
     ZicclsmBytecode.trueValue x bits (.inl t) = termTrueValue (x.native adm hL) bits t := by
-  unfold ZicclsmBytecode.trueValue termTrueValue ZicclsmBytecode.table termTable
-  simp only [ZicclsmBytecode.row, ZicclsmBytecode.group, Sum.elim_inl, he, hrow]
+  unfold ZicclsmBytecode.trueValue BytecodeView.trueValue termTrueValue
+  refine Finset.sum_congr rfl fun k _ => ?_
+  have hk := congrFun hrow k
+  simp only [ZicclsmBytecode.nativeRow] at hk
+  simp only [BytecodeView.row, BytecodeView.table, BytecodeView.group, Sum.elim_inl, he, hk,
+    termTable]
   rfl
 
 variable {adm hL} (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
@@ -271,36 +275,38 @@ theorem zicclsmRow_congr (hx : x₁.x = x₂.x) :
     ZicclsmBytecode.row x₁ t = ZicclsmBytecode.row x₂ t := by
   rcases t with t | i
   · cases t <;> first | exact absurd rfl h₁ | exact absurd rfl h₂ |
-      simp only [ZicclsmBytecode.row, Sum.elim_inl, ZicclsmBytecode.nativeRow, hx]
-  · simp only [ZicclsmBytecode.row, Sum.elim_inr]
+      simp only [ZicclsmBytecode.row, BytecodeView.row, Sum.elim_inl, BytecodeView.nativeRow,
+        ZicclsmBytecodeInput.points, hx]
+  · simp only [ZicclsmBytecode.row, BytecodeView.row, Sum.elim_inr]
 
 /-- The table of a term outside the read and value groups reads only `r₃`. -/
 theorem zicclsmTable_congr (hr : x₁.r₃ = x₂.r₃) (bits : A.layout.BitTable) :
     ZicclsmBytecode.table x₁ bits t = ZicclsmBytecode.table x₂ bits t := by
-  unfold ZicclsmBytecode.table
-  cases hg : ZicclsmBytecode.group t with
+  unfold ZicclsmBytecode.table BytecodeView.table
+  cases hg : BytecodeView.group t with
   | none => rfl
   | some e =>
     cases e with
     | router =>
-      show ZicclsmBytecode.readTable x₁ bits .router = ZicclsmBytecode.readTable x₂ bits .router
-      simp only [ZicclsmBytecode.readTable, bytecodeCycleWeight_router, hr]
+      simp only [BytecodeView.readTable, ZicclsmBytecodeInput.points, bytecodeCycleWeight_router,
+        hr]
     | read => exact absurd hg h₁
     | value => exact absurd hg h₂
     | entry =>
-      show ZicclsmBytecode.readTable x₁ bits .entry = ZicclsmBytecode.readTable x₂ bits .entry
-      simp only [ZicclsmBytecode.readTable, bytecodeCycleWeight_entry]
+      simp only [BytecodeView.readTable, bytecodeCycleWeight_entry]
     | next =>
-      show ZicclsmBytecode.readTable x₁ bits .next = ZicclsmBytecode.readTable x₂ bits .next
-      simp only [ZicclsmBytecode.readTable, bytecodeCycleWeight_next, hr]
+      simp only [BytecodeView.readTable, ZicclsmBytecodeInput.points, bytecodeCycleWeight_next,
+        hr]
 
 /-- The true value of a term outside the read and value groups reads only the slot point and
 `r₃`. -/
 theorem zicclsmTrueValue_congr (hx : x₁.x = x₂.x) (hr : x₁.r₃ = x₂.r₃)
     (bits : A.layout.BitTable) :
     ZicclsmBytecode.trueValue x₁ bits t = ZicclsmBytecode.trueValue x₂ bits t := by
-  unfold ZicclsmBytecode.trueValue
-  rw [zicclsmRow_congr x₁ x₂ h₁ h₂ hx, zicclsmTable_congr x₁ x₂ h₁ h₂ hr]
+  unfold ZicclsmBytecode.trueValue BytecodeView.trueValue
+  exact Finset.sum_congr rfl fun k _ => congrArg₂ (· * ·)
+    (congrFun (zicclsmRow_congr x₁ x₂ h₁ h₂ hx) k)
+    (congrFun (zicclsmTable_congr x₁ x₂ h₁ h₂ hr bits) k)
 
 end Congr
 
@@ -411,10 +417,10 @@ theorem zicclsmTrueAddressClaim_eq {x : ZicclsmTailInput view adm.occupancy Port
     rw [sum_bytecodeGroup]
     simp only [bytecodeWeight, pr₃, pr₄, pr₅, Tables.bytecodeCycleWeight]
     rfl
-  unfold ZicclsmBytecode.trueAddressClaim
+  unfold ZicclsmBytecode.trueAddressClaim BytecodeView.trueAddressClaim
   rw [bytecodeAddressSum, agrees, pb]
-  simp only [weight, ZicclsmBytecode.readTable, Tables.bytecodeWeighted, mleAt, Finset.sum_mul,
-    Finset.mul_sum, mul_assoc]
+  simp only [weight, ZicclsmBytecode.fold, BytecodeView.readTable, Tables.bytecodeWeighted, mleAt,
+    Finset.sum_mul, Finset.mul_sum, mul_assoc]
   exact Finset.sum_comm.trans (Finset.sum_congr rfl fun _ _ => Finset.sum_comm.trans
     (Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => mul_left_comm _ _ _))
 

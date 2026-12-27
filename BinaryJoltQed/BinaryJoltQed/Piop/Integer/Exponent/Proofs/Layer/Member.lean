@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Integer.Exponent.Proofs.Layer.Checks
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
+import BinaryJoltQed.Piop.Integer.Bridge.Statements
 import BinaryJoltQed.Piop.Chains.Proofs.Composition
 
 /-!

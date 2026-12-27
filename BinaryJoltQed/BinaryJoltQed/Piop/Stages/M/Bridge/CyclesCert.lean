@@ -1,4 +1,4 @@
-import BinaryJoltQed.Piop.Stages.Configured.CycleGatherCert
+import BinaryJoltQed.Piop.Stages.Configured.Cycle.GatherCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles
 
 /-!
