@@ -2340,6 +2340,8 @@ import BinaryJoltQed.Piop.Stages.Seq
 import BinaryJoltQed.Piop.Stages.SheetFold
 import BinaryJoltQed.Piop.Stages.SheetFoldCert
 import BinaryJoltQed.Piop.Stages.SoundAt
+import BinaryJoltQed.Piop.Stages.Spartan.Lane
+import BinaryJoltQed.Piop.Stages.Spartan.LaneCert
 import BinaryJoltQed.Piop.Stages.Spartan.Outer
 import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
 import BinaryJoltQed.Piop.Stages.Stage
@@ -2361,6 +2363,8 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Encoding
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLinkBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
+import BinaryJoltQed.Piop.Stages.Zicclsm.Outer
+import BinaryJoltQed.Piop.Stages.Zicclsm.OuterCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBind
 import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBindCert

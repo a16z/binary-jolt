@@ -2371,6 +2371,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/SheetFold.lean`](BinaryJoltQed/Piop/Stages/SheetFold.lean) | The sheet fold of the direct opening | hand-written |
 | [`Piop/Stages/SheetFoldCert.lean`](BinaryJoltQed/Piop/Stages/SheetFoldCert.lean) | The sheet fold is certified | hand-written |
 | [`Piop/Stages/SoundAt.lean`](BinaryJoltQed/Piop/Stages/SoundAt.lean) | Soundness at one input | hand-written |
+| [`Piop/Stages/Spartan/Lane.lean`](BinaryJoltQed/Piop/Stages/Spartan/Lane.lean) | `spartan.outer` over a lane witness | hand-written |
+| [`Piop/Stages/Spartan/LaneCert.lean`](BinaryJoltQed/Piop/Stages/Spartan/LaneCert.lean) | The certificate of `spartan.outer` over a lane witness | hand-written |
 | [`Piop/Stages/Spartan/Outer.lean`](BinaryJoltQed/Piop/Stages/Spartan/Outer.lean) | Spartan's outer Sum-check `spartan.outer` as a draw and a batch | hand-written |
 | [`Piop/Stages/Spartan/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Spartan/OuterCert.lean) | The certificate of `spartan.outer` | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |
@@ -2392,6 +2394,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLink.lean) | The epoch-1 straddle key link | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLinkBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLinkBound.lean) | The straddle key link against random draws | hand-written |
 | [`Piop/Stages/Zicclsm/Occupancy.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Occupancy.lean) | Straddle occupancy of a Zicclsm proof | hand-written |
+| [`Piop/Stages/Zicclsm/Outer.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Outer.lean) | `spartan.outer` for `RV64I_Zicclsm` | hand-written |
+| [`Piop/Stages/Zicclsm/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/OuterCert.lean) | The certificate of `spartan.outer` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Rows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Rows.lean) | The decoded rows of the straddle tables | hand-written |
 | [`Piop/Stages/Zicclsm/ValueBind.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ValueBind.lean) | The straddle value bind | hand-written |
 | [`Piop/Stages/Zicclsm/ValueBindCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ValueBindCert.lean) | The straddle value bind is certified | hand-written |
