@@ -3,12 +3,14 @@
 use super::BigintPlacement;
 use binary_jolt_arith::family::{capacity::ranges, segments::Rect};
 use jolt_field::F128;
+use jolt_transcript::ClearDomain;
 use std::sync::Arc;
 
 use crate::bitz::bridge::weights::{OmegaTensor, TableBits};
 use crate::bitz::leaves::{AdviceKind, LeafSchedule, LeavesError, NormalizedLeaves, PieceClass};
 use crate::bitz::piop::IntegerLayout;
 use crate::bitz::plan::IntegerClass;
+use crate::domain::StageDomain;
 use crate::points::eq_index;
 use crate::stages::reduce::cycles::family::{TensorClaim, TensorRead, Window, MAX_TABLE_VARIABLES};
 
@@ -19,7 +21,7 @@ pub fn advice_claims(
     normalized: &NormalizedLeaves,
     placement: &BigintPlacement,
 ) -> Result<Vec<TensorClaim>, LeavesError> {
-    advice_claims_with_plan(layout, normalized, placement, None)
+    advice_claims_with_plan(&mut ClearDomain, layout, normalized, placement, None)
 }
 
 #[derive(Debug)]
@@ -94,12 +96,13 @@ fn geometry(
         .collect()
 }
 
-pub(crate) fn advice_claims_with_plan(
+pub(crate) fn advice_claims_with_plan<D: StageDomain>(
+    domain: &mut D,
     layout: &IntegerLayout,
-    normalized: &NormalizedLeaves,
+    normalized: &NormalizedLeaves<D::Value>,
     placement: &BigintPlacement,
     plan: Option<&AdvicePlan>,
-) -> Result<Vec<TensorClaim>, LeavesError> {
+) -> Result<Vec<TensorClaim<D::Value>>, LeavesError> {
     normalized
         .advice
         .iter()
@@ -144,9 +147,10 @@ pub(crate) fn advice_claims_with_plan(
                 geometry.append_reads(tensor, block.records as usize, &mut reads)?;
             }
             if reads.is_empty() {
-                if block.records != 0 || endpoint.value != F128::default() {
+                if block.records != 0 {
                     return Err(LeavesError::Weight);
                 }
+                (domain.check_zero(endpoint.value.clone())).map_err(|_| LeavesError::Weight)?;
                 let rect = spans.first().ok_or(LeavesError::Dimension)?.rect;
                 reads.push(TensorRead {
                     rect,
@@ -160,7 +164,7 @@ pub(crate) fn advice_claims_with_plan(
             }
             Ok(TensorClaim {
                 reads,
-                value: endpoint.value,
+                value: endpoint.value.clone(),
             })
         })
         .collect()
