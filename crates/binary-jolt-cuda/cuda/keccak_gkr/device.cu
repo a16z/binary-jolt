@@ -431,7 +431,7 @@ __global__ void __launch_bounds__(256) inputs_kernel(InputsLaunch l) {
 constexpr uint32_t SHARED_MAX_ROUNDS = 48;
 constexpr uint32_t SHARED_MAX_Y_VARS = 32;
 constexpr uint32_t SHARED_MAX_BITZ = 37;
-constexpr uint32_t SHARED_TICK_FIELDS = 11264;
+constexpr uint32_t SHARED_TICK_FIELDS = 8960;
 
 struct SharedTickPlan {
   uint64_t duplex_lanes[25];
@@ -468,15 +468,13 @@ struct SharedTickReceipt {
   uint64_t round_nonces[SHARED_MAX_ROUNDS];
   F128 round_msgs[SHARED_MAX_ROUNDS][5];
   F128 challenges[SHARED_MAX_ROUNDS];
-  F128 keccak_round[SHARED_MAX_Y_VARS][3];
   F128 children[4];
   F128 terminals[3];
   F128 selector[2];
-  F128 keccak_endpoint[BITS];
 };
-static_assert(sizeof(SharedTickReceipt) == 32288);
+static_assert(sizeof(SharedTickReceipt) == 5152);
 static_assert(offsetof(SharedTickReceipt, challenges) == 4240);
-static_assert(offsetof(SharedTickReceipt, selector) == 6656);
+static_assert(offsetof(SharedTickReceipt, selector) == 5120);
 
 struct SharedTickBuffer {
   SharedTickReceipt receipt;
@@ -493,7 +491,6 @@ struct SharedTickBuffer {
   uint32_t skip_side;
   uint32_t skip_points;
   uint32_t pos_side;
-  uint32_t pos_pairs;
   F128 pos[2][4][1024];
 };
 static_assert(sizeof(SharedTickBuffer) <= SHARED_TICK_FIELDS * sizeof(F128));
@@ -564,7 +561,6 @@ shared_tick_init_kernel(SharedTickBuffer* state, const __grid_constant__ SharedT
     state->skip_side = 0;
     state->skip_points = POINTS;
     state->pos_side = 0;
-    state->pos_pairs = 1024;
     state->bitz_prefix = F128{1, 0};
     state->bitz_value = plan.claims[0];
     state->bitz_padding = F128{1, 0};
@@ -687,11 +683,6 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
     }
   } else if (round < k) {
     const uint32_t pr = round - y;
-    if (pr == 0) {
-      const auto* row = at<const F128>(plan.keccak_endpoint_row);
-      for (uint32_t j = t; j < BITS; j += 256) state->receipt.keccak_endpoint[j] = row[j];
-      __syncthreads();
-    }
     const uint32_t pairs = 1024u >> pr;
     for (uint32_t j = t; j < pairs; j += 256) {
       const auto p = shared_load_pos_pair(*state, pr, j);
@@ -728,7 +719,6 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
 
     if (round < k) {
       if (round < y) {
-        for (uint32_t m = 0; m < 3; ++m) state->receipt.keccak_round[round][m] = keccak_raw[m];
         const F128 lo = keccak_raw[0], inf = keccak_raw[1], hi = keccak_raw[2];
         const F128 c[3] = {lo, bjc::f128_add(bjc::f128_add(lo, hi), inf), inf};
         const F128 tau = k_point[round];
@@ -834,7 +824,6 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
     __syncthreads();
     if (t == 0) {
       state->pos_side = dst_side;
-      state->pos_pairs = pairs / 2;
     }
   }
 }

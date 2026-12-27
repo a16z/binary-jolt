@@ -2,8 +2,6 @@
 //! them on a CUDA device or on the host reference build.
 
 use super::KeccakGkrError;
-#[cfg(feature = "cuda")]
-use crate::device::keccak::BITS;
 use crate::device::{keccak::Groups, DeviceTable};
 #[cfg(feature = "cuda")]
 use jolt_field::F128;
@@ -143,11 +141,11 @@ pub(crate) const SHARED_MAX_Y_VARS: usize = 32;
 #[cfg(feature = "cuda")]
 pub(crate) const SHARED_MAX_BITZ: usize = 37;
 #[cfg(feature = "cuda")]
-pub(crate) const SHARED_RECEIPT_BYTES: usize = 32288;
+pub(crate) const SHARED_RECEIPT_BYTES: usize = 5152;
 #[cfg(feature = "cuda")]
 pub(crate) const SHARED_RECEIPT_CHALLENGES_OFFSET: u64 = 4240;
 #[cfg(feature = "cuda")]
-pub(crate) const SHARED_RECEIPT_SELECTOR_OFFSET: u64 = 6656;
+pub(crate) const SHARED_RECEIPT_SELECTOR_OFFSET: u64 = 5120;
 
 #[cfg(feature = "cuda")]
 #[repr(C)]
@@ -190,10 +188,9 @@ pub(crate) struct SharedTickReceipt {
     pub round_nonces: [u64; SHARED_MAX_ROUNDS],
     pub round_msgs: [[F128; 5]; SHARED_MAX_ROUNDS],
     pub challenges: [F128; SHARED_MAX_ROUNDS],
-    pub keccak_round: [[F128; 3]; SHARED_MAX_Y_VARS],
     pub children: [F128; 4],
+    pub terminals: [F128; 3],
     pub selector: [F128; 2],
-    pub keccak_endpoint: Vec<F128>,
 }
 
 #[cfg(feature = "cuda")]
@@ -254,27 +251,17 @@ impl SharedTickReceipt {
         for slot in &mut challenges {
             *slot = take_f128(&mut cursor)?;
         }
-        let mut keccak_round = [[F128::default(); 3]; SHARED_MAX_Y_VARS];
-        for row in &mut keccak_round {
-            for slot in row {
-                *slot = take_f128(&mut cursor)?;
-            }
-        }
         let mut children = [F128::default(); 4];
         for slot in &mut children {
             *slot = take_f128(&mut cursor)?;
         }
-        // Device-recorded Keccak terminals (authenticated by host replay of `tick_terminals` + `selector`).
-        for _ in 0..3 {
-            let _ = take_f128(&mut cursor)?;
+        let mut terminals = [F128::default(); 3];
+        for slot in &mut terminals {
+            *slot = take_f128(&mut cursor)?;
         }
         let mut selector = [F128::default(); 2];
         for slot in &mut selector {
             *slot = take_f128(&mut cursor)?;
-        }
-        let mut keccak_endpoint = Vec::with_capacity(BITS);
-        for _ in 0..BITS {
-            keccak_endpoint.push(take_f128(&mut cursor)?);
         }
         if !cursor.is_empty() {
             return Err(KeccakGkrError::Order("shared tick receipt"));
@@ -286,10 +273,9 @@ impl SharedTickReceipt {
             round_nonces,
             round_msgs,
             challenges,
-            keccak_round,
             children,
+            terminals,
             selector,
-            keccak_endpoint,
         })
     }
 }

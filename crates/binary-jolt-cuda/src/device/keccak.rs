@@ -12,7 +12,7 @@ pub(crate) const FIELD_BYTES: usize = 16;
 pub(crate) const SKIP: usize = 4;
 pub(crate) const BITS: usize = 1600;
 pub(crate) const POINTS: usize = 81;
-const SHARED_TICK_FIELDS: usize = 11264;
+const SHARED_TICK_FIELDS: usize = 8960;
 const _: () = assert!(SHARED_TICK_FIELDS <= 16 * 64 * LANES);
 
 /// Prefix lengths in each half of a logical block domain. One extra block

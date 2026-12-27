@@ -34,19 +34,9 @@ impl Completed {
     }
 }
 
-#[cfg(feature = "cuda")]
-struct ReplayedKeccakTick {
-    round_evals: Vec<[F128; 3]>,
-    challenges: Vec<F128>,
-    endpoint: Option<Vec<F128>>,
-    round_cursor: usize,
-    bind_cursor: usize,
-}
-
 struct SharedKeccakState {
     device: KeccakGkrBackend,
-    #[cfg(feature = "cuda")]
-    replay: Option<ReplayedKeccakTick>,
+    layers: usize,
 }
 
 /// Handle to the resident Keccak GKR backend shared with [`Kernels`] on one stream.
@@ -57,10 +47,6 @@ pub(super) struct SharedTickHandle {
 
 #[cfg(feature = "cuda")]
 impl SharedTickHandle {
-    pub(super) fn is_layer_device_ticked(&self) -> bool {
-        self.state.borrow().device.is_layer_device_ticked()
-    }
-
     pub(super) fn state_addr(&self) -> u64 {
         self.state.borrow().device.shared_tick_state_addr()
     }
@@ -117,37 +103,13 @@ impl SharedTickHandle {
             .map_err(|_| BitzError::ScheduleReceipt)
     }
 
-    pub(super) fn install_replay(
-        &self,
-        round_evals: Vec<[F128; 3]>,
-        challenges: Vec<F128>,
-        endpoint: Vec<F128>,
-    ) -> Result<(), BitzError> {
+    pub(super) fn finish_device_tick_layer(&self) -> Result<(), BitzError> {
         let mut state = self.state.borrow_mut();
-        if state.replay.is_some() {
-            return Err(BitzError::ScheduleReceipt);
-        }
-        state.replay = Some(ReplayedKeccakTick {
-            round_evals,
-            challenges,
-            endpoint: Some(endpoint),
-            round_cursor: 0,
-            bind_cursor: 0,
-        });
-        Ok(())
-    }
-
-    pub(super) fn finish_replay(&self) -> Result<(), BitzError> {
-        let mut state = self.state.borrow_mut();
-        let Some(replay) = state.replay.take() else {
-            return Err(BitzError::ScheduleReceipt);
-        };
-        if replay.round_cursor != replay.round_evals.len()
-            || replay.bind_cursor != replay.challenges.len()
-            || replay.endpoint.is_some()
-        {
-            return Err(BitzError::ScheduleReceipt);
-        }
+        state
+            .device
+            .finish_device_tick_layer()
+            .map_err(|_| BitzError::ScheduleReceipt)?;
+        state.layers += 1;
         Ok(())
     }
 }
@@ -171,15 +133,15 @@ impl Shared<'_, '_> {
                 if let (Some(bitz), Some(keccak_layer)) = (tick.bitz, tick.keccak) {
                     let b = bitz.parent_vars();
                     let k = tick.keccak_rounds();
-                    let y = k.saturating_sub(11);
-                    if keccak_layer < 32
-                        && (1..=SHARED_MAX_BITZ).contains(&b)
-                        && (5..=SHARED_MAX_Y_VARS).contains(&y)
-                        && k == y + 11
-                        && b.max(k) <= SHARED_MAX_ROUNDS
+                    let y = k.checked_sub(11).ok_or_else(|| device(BitzError::Shape))?;
+                    if keccak_layer >= 32
+                        || !(1..=SHARED_MAX_BITZ).contains(&b)
+                        || !(5..=SHARED_MAX_Y_VARS).contains(&y)
+                        || b.max(k) > SHARED_MAX_ROUNDS
                     {
-                        mask |= 1u32 << keccak_layer;
+                        return Err(device(BitzError::Shape));
                     }
+                    mask |= 1u32 << keccak_layer;
                 }
             }
             mask
@@ -230,7 +192,6 @@ impl Shared<'_, '_> {
 // and issue the receipt after the final input fold has synchronized.
 pub(in crate::backend) struct Kernels<'a> {
     state: Rc<RefCell<SharedKeccakState>>,
-    layers: usize,
     completion: &'a mut Option<Completed>,
 }
 
@@ -268,12 +229,22 @@ impl<'a> Kernels<'a> {
         ticked_mask: u32,
     ) -> Result<(Self, Vec<[F128; 25]>), BinaryJoltProverError> {
         let ctx = &session.context;
-        let arena = session
-            .shape
-            .keccak
+        let keccak_slot = session
+            .active_strict_release_cut()
+            .and_then(|families| session.shape.keccak_for(&families))
+            .or(session.shape.keccak);
+        let arena = keccak_slot
             .map(|(id, bytes)| ctx.reserve(id, bytes))
             .transpose()
             .map_err(device)?;
+        #[cfg(feature = "cuda")]
+        if ticked_mask != 0
+            && (arena.is_none()
+                || !(5..=SHARED_MAX_Y_VARS).contains(&shape.y_vars())
+                || shape.depth() > 32)
+        {
+            return Err(device(BitzError::Shape));
+        }
         if arena.is_some() {
             // Earlier users of the same range may have queued copies.
             ctx.sync().map_err(device)?;
@@ -292,12 +263,7 @@ impl<'a> Kernels<'a> {
         device.set_ticked_layers(ticked_mask);
         Ok((
             Self {
-                state: Rc::new(RefCell::new(SharedKeccakState {
-                    device,
-                    #[cfg(feature = "cuda")]
-                    replay: None,
-                })),
-                layers: 0,
+                state: Rc::new(RefCell::new(SharedKeccakState { device, layers: 0 })),
                 completion,
             },
             lanes,
@@ -326,11 +292,11 @@ impl ProverBackend for Kernels<'_> {
         point: &[F128],
         weights: &[F128],
     ) -> Result<[F128; 47], ProveError> {
-        if step != self.layers {
+        let mut state = self.state.borrow_mut();
+        if step != state.layers {
             return Err(ProveError::Device);
         }
-        self.state
-            .borrow_mut()
+        state
             .device
             .products(step, point, weights)
             .map_err(|_| ProveError::Device)
@@ -345,80 +311,41 @@ impl ProverBackend for Kernels<'_> {
     }
 
     fn round(&mut self, later: &[F128]) -> Result<RoundEvaluations, ProveError> {
-        let mut state = self.state.borrow_mut();
-        #[cfg(feature = "cuda")]
-        if let Some(replay) = state.replay.as_mut() {
-            let expected_later = replay
-                .round_evals
-                .len()
-                .checked_sub(replay.round_cursor + 1)
-                .ok_or(ProveError::Device)?;
-            if later.len() != expected_later {
-                return Err(ProveError::Device);
-            }
-            let evals = *replay
-                .round_evals
-                .get(replay.round_cursor)
-                .ok_or(ProveError::Device)?;
-            replay.round_cursor += 1;
-            return Ok(RoundEvaluations::Full(evals));
-        }
-        state.device.round(later).map_err(|_| ProveError::Device)
+        self.state
+            .borrow_mut()
+            .device
+            .round(later)
+            .map_err(|_| ProveError::Device)
     }
 
     fn bind(&mut self, rho: F128) -> Result<(), ProveError> {
-        let mut state = self.state.borrow_mut();
-        #[cfg(feature = "cuda")]
-        if let Some(replay) = state.replay.as_mut() {
-            let expected = *replay
-                .challenges
-                .get(replay.bind_cursor)
-                .ok_or(ProveError::Device)?;
-            if expected != rho {
-                return Err(ProveError::Device);
-            }
-            replay.bind_cursor += 1;
-            return Ok(());
-        }
-        state.device.bind(rho).map_err(|_| ProveError::Device)
+        self.state
+            .borrow_mut()
+            .device
+            .bind(rho)
+            .map_err(|_| ProveError::Device)
     }
 
     fn finish_layer(&mut self) -> Result<Vec<F128>, ProveError> {
         let mut state = self.state.borrow_mut();
-        #[cfg(feature = "cuda")]
-        if let Some(replay) = state.replay.as_mut() {
-            if replay.round_cursor != replay.round_evals.len()
-                || replay.bind_cursor != replay.challenges.len()
-            {
-                return Err(ProveError::Device);
-            }
-            let endpoint = replay.endpoint.take().ok_or(ProveError::Device)?;
-            state
-                .device
-                .finish_device_tick_layer()
-                .map_err(|_| ProveError::Device)?;
-            self.layers += 1;
-            return Ok(endpoint);
-        }
         let endpoint = state
             .device
             .finish_layer()
             .map_err(|_| ProveError::Device)?;
-        self.layers += 1;
+        state.layers += 1;
         Ok(endpoint)
     }
 
     fn fold_inputs(&mut self, pack: &[F128]) -> Result<Vec<F128>, ProveError> {
-        if self.layers != self.shape().depth() || self.completion.is_some() {
+        let mut state = self.state.borrow_mut();
+        if state.layers != state.device.shape().depth() || self.completion.is_some() {
             return Err(ProveError::Device);
         }
-        let inputs = self
-            .state
-            .borrow_mut()
+        let inputs = state
             .device
             .fold_inputs(pack)
             .map_err(|_| ProveError::Device)?;
-        *self.completion = Some(Completed(self.layers));
+        *self.completion = Some(Completed(state.layers));
         Ok(inputs)
     }
 }

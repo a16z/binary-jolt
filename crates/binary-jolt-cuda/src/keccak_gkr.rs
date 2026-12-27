@@ -402,13 +402,13 @@ impl KeccakGkrBackend {
         self.driver.zero(self.buffers.out, POINTS * FIELD_BYTES)?;
         self.driver.launch(&launch)?;
         #[cfg(feature = "cuda")]
-        let device_ticked = self.can_device_tick()
-            && step < 32
-            && ((self.ticked_layers >> step) & 1) != 0
-            && self.geometry.y_vars > SKIP
-            && self.geometry.y_vars <= SHARED_MAX_Y_VARS;
-        #[cfg(feature = "cuda")]
-        if device_ticked {
+        if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
+            if !self.can_device_tick()
+                || self.geometry.y_vars <= SKIP
+                || self.geometry.y_vars > SHARED_MAX_Y_VARS
+            {
+                return Err(KeccakGkrError::Order("prepare_layer"));
+            }
             layer.stage = Stage::DeviceTicked {
                 kappa,
                 mu: Box::new(mu),
@@ -425,9 +425,8 @@ impl KeccakGkrBackend {
         Ok(())
     }
 
-    /// Builds the table from the bound skip challenges and sums its first round.
-    fn build(&mut self, rhos: &[F128], mu: &[F128; 16]) -> Result<Table, KeccakGkrError> {
-        let launch = Launch::Build(BuildLaunch {
+    fn build_descriptor(&self) -> (BuildLaunch, Table) {
+        let launch = BuildLaunch {
             extent: self.geometry.extent,
             nibbles: self.buffers.nibbles,
             weights: self.buffers.weights,
@@ -435,17 +434,60 @@ impl KeccakGkrBackend {
             eq_high: self.buffers.eq + (self.geometry.suffix(SKIP + 1) * FIELD_BYTES) as u64,
             rows: self.buffers.rows[0],
             sums: self.buffers.sums,
-        });
-        self.upload_field(self.buffers.nibbles, &nibble_table(rhos, mu))?;
-        self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
-        self.driver.launch(&launch)?;
-        Ok(Table {
+        };
+        let table = Table {
             bound: SKIP,
             rows: self.geometry.table_rows(),
             current: 0,
             groups: self.geometry.extent.groups,
             sums_ready: true,
-        })
+        };
+        (launch, table)
+    }
+
+    fn fold_descriptor(
+        &self,
+        table: Table,
+        rho: F128,
+    ) -> Result<(FoldLaunch, Table), KeccakGkrError> {
+        let with_round = table.bound + 1 < self.geometry.y_vars;
+        let eq = if with_round {
+            self.buffers.eq + (self.geometry.suffix(table.bound + 2) * FIELD_BYTES) as u64
+        } else {
+            0
+        };
+        let raw = rho.to_raw();
+        let launch = FoldLaunch {
+            src: self.buffers.rows[table.current],
+            dst: self.buffers.rows[1 - table.current],
+            weights: self.buffers.weights,
+            constants: self.buffers.constants,
+            eq,
+            sums: self.buffers.sums,
+            rho_lo: raw as u64,
+            rho_hi: (raw >> 64) as u64,
+            source: table.groups,
+            target: table.groups.folded(),
+            src_rows: u32_of(table.rows)?,
+            with_round: u32::from(with_round),
+        };
+        let next = Table {
+            bound: table.bound + 1,
+            rows: table.rows.div_ceil(2),
+            current: 1 - table.current,
+            groups: table.groups.folded(),
+            sums_ready: with_round,
+        };
+        Ok((launch, next))
+    }
+
+    /// Builds the table from the bound skip challenges and sums its first round.
+    fn build(&mut self, rhos: &[F128], mu: &[F128; 16]) -> Result<Table, KeccakGkrError> {
+        let (launch, table) = self.build_descriptor();
+        self.upload_field(self.buffers.nibbles, &nibble_table(rhos, mu))?;
+        self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
+        self.driver.launch(&Launch::Build(launch))?;
+        Ok(table)
     }
 
     /// Checks a round call against the layer, and answers the skip rounds the host evaluates.
@@ -473,38 +515,12 @@ impl KeccakGkrBackend {
 
     /// Binds the table's leading variable; with a variable left, also sums its round.
     fn fold(&mut self, table: Table, rho: F128) -> Result<Table, KeccakGkrError> {
-        let with_round = table.bound + 1 < self.geometry.y_vars;
-        let eq = if with_round {
-            self.buffers.eq + (self.geometry.suffix(table.bound + 2) * FIELD_BYTES) as u64
-        } else {
-            0
-        };
-        let raw = rho.to_raw();
-        let launch = Launch::Fold(FoldLaunch {
-            src: self.buffers.rows[table.current],
-            dst: self.buffers.rows[1 - table.current],
-            weights: self.buffers.weights,
-            constants: self.buffers.constants,
-            eq,
-            sums: self.buffers.sums,
-            rho_lo: raw as u64,
-            rho_hi: (raw >> 64) as u64,
-            source: table.groups,
-            target: table.groups.folded(),
-            src_rows: u32_of(table.rows)?,
-            with_round: u32::from(with_round),
-        });
-        if with_round {
+        let (launch, next) = self.fold_descriptor(table, rho)?;
+        if next.sums_ready {
             self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
         }
-        self.driver.launch(&launch)?;
-        Ok(Table {
-            bound: table.bound + 1,
-            rows: table.rows.div_ceil(2),
-            current: 1 - table.current,
-            groups: table.groups.folded(),
-            sums_ready: with_round,
-        })
+        self.driver.launch(&Launch::Fold(launch))?;
+        Ok(next)
     }
 
     #[cfg(feature = "cuda")]
@@ -515,17 +531,6 @@ impl KeccakGkrBackend {
     #[cfg(feature = "cuda")]
     pub(crate) fn can_device_tick(&self) -> bool {
         self.driver.arena().is_some()
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn is_layer_device_ticked(&self) -> bool {
-        matches!(
-            &self.layer,
-            Some(Layer {
-                stage: Stage::DeviceTicked { .. },
-                ..
-            })
-        )
     }
 
     #[cfg(feature = "cuda")]
@@ -581,60 +586,21 @@ impl KeccakGkrBackend {
         if round == SKIP {
             self.driver.shared_tick_nibbles(self.buffers.shared_tick)?;
             self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
-            let launch = Launch::Build(BuildLaunch {
-                extent: self.geometry.extent,
-                nibbles: self.buffers.nibbles,
-                weights: self.buffers.weights,
-                constants: self.buffers.constants,
-                eq_high: self.buffers.eq + (self.geometry.suffix(SKIP + 1) * FIELD_BYTES) as u64,
-                rows: self.buffers.rows[0],
-                sums: self.buffers.sums,
-            });
-            self.driver.launch(&launch)?;
-            state.0 = Some(Table {
-                bound: SKIP,
-                rows: self.geometry.table_rows(),
-                current: 0,
-                groups: self.geometry.extent.groups,
-                sums_ready: true,
-            });
+            let (launch, table) = self.build_descriptor();
+            self.driver.launch(&Launch::Build(launch))?;
+            state.0 = Some(table);
             return Ok(());
         }
         if round > SKIP && round <= self.geometry.y_vars {
             let table = state
                 .0
                 .ok_or(KeccakGkrError::Order("enqueue_device_tick_round_work"))?;
-            let with_round = round < self.geometry.y_vars;
-            let eq = if with_round {
-                self.buffers.eq + (self.geometry.suffix(table.bound + 2) * FIELD_BYTES) as u64
-            } else {
-                0
-            };
-            let launch = FoldLaunch {
-                src: self.buffers.rows[table.current],
-                dst: self.buffers.rows[1 - table.current],
-                weights: self.buffers.weights,
-                constants: self.buffers.constants,
-                eq,
-                sums: self.buffers.sums,
-                rho_lo: 0,
-                rho_hi: 0,
-                source: table.groups,
-                target: table.groups.folded(),
-                src_rows: u32_of(table.rows)?,
-                with_round: u32::from(with_round),
-            };
-            if with_round {
+            let (launch, next) = self.fold_descriptor(table, F128::default())?;
+            if next.sums_ready {
                 self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
             }
             self.driver.shared_tick_fold(&launch, rho_prev_dev)?;
-            state.0 = Some(Table {
-                bound: table.bound + 1,
-                rows: table.rows.div_ceil(2),
-                current: 1 - table.current,
-                groups: table.groups.folded(),
-                sums_ready: with_round,
-            });
+            state.0 = Some(next);
         }
         Ok(())
     }
