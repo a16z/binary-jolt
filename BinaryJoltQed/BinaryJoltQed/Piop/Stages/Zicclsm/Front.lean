@@ -348,10 +348,16 @@ theorem zicclsmFront_slots_pre (v : ZicclsmFrontOut adm) (d : O.Data) :
 error `(4t + 61 + valGather) / |F|` (`outerToSlotsZicclsm_errBound`), for every occupancy, every
 cell map of the field tables and every data side family `dataSide`, under the premise `deg` that
 each data side polynomial has degree at most two in each slot variable. The slot sum-check is
-priced at that degree, so the error depends on `deg`; no other premise remains. The proof runs
-the block one line at a time (`Stage.Cert.bindScope`,
-`Stage.Cert.bindComplete`); the seams are exact (`zicclsmFront_valueBind_pre`,
-`zicclsmFront_slots_pre`). -/
+priced at that degree, so the error depends on `deg`; no other premise remains.
+
+The certificate is over the abstract admission `adm` and the supplied table readings. The bit
+table `bitsOf` is a parameter independent of the trace view `view`, and the statement holds for
+every such pair; the full verifier ties the two by `LayoutTableAgrees` (`rv64iZicclsm_cert`).
+Nor does it assume that the placement is the allocator's (`ZicclsmAdmitted.PlacementAllocated`),
+or that the committed cells of the placed rectangles are bits (`TableAgreesZicclsm`).
+
+The proof runs the block one line at a time (`Stage.Cert.bindScope`, `Stage.Cert.bindComplete`);
+the seams are exact (`zicclsmFront_valueBind_pre`, `zicclsmFront_slots_pre`). -/
 theorem outerToSlotsZicclsm_cert :
     (outerToSlotsZicclsm dataSide adm view bitsOf CL CS deg).Cert := by
   have cO := spartanOuterZicclsmStage_cert adm view bitsOf

@@ -75,6 +75,7 @@ open BinaryJoltQed.Bytecode (Configuration)
 open BinaryJoltQed.Protocol.Tables (LaneRouter PublicRows ofBool)
 open BinaryJoltQed.Records.PublicTiles (Census)
 open BinaryJoltQed.Piop.Straddle (Family Table Projected)
+open BinaryJoltQed.Piop.Integer.Records (dyadicRanges)
 open BinaryJoltQed.Verifier (PublicIo Statement protectedWordsOf wordCount wordLE)
 open BinaryJoltQed.Verifier.Decode (Header)
 open BinaryJoltQed.Verifier.Transcript (F128)
@@ -206,10 +207,25 @@ structure ZicclsmAdmitted where
   /-- The rank count of a declared table fits 32 bits: the descriptor builds a family's table from
   its capacity with `u32::try_from` (`crates/binary-jolt-verifier/src/statement/straddle.rs:47`). -/
   ranks_lt : ∀ family m, occupancy.records family = some m → ranks family < 2 ^ 32
+  /-- A declared table has at least one rank: the descriptor builds each family's table with
+  `RecordTable::new` (`crates/binary-jolt-verifier/src/statement/straddle.rs:47`), which rejects a
+  zero rank count (`crates/binary-jolt-arith/src/family/capacity/table.rs:64-68`). -/
+  ranks_pos : ∀ family m, occupancy.records family = some m → 0 < ranks family
   /-- The placement of the families' rectangles. -/
   placement : ZicclsmPlacement
   /-- An absent family has no rectangle (`placed_straddles`, lines 117-122). -/
   rects_eq_nil : ∀ family, occupancy.records family = none → placement.rects family = []
+  /-- A declared family has one rectangle for each segment of its records and each span of its
+  ranks. `placed_straddles` splits off `family.segments(..).count() * table.piece_count(1)`
+  rectangles for it and rejects a placement with fewer
+  (`crates/binary-jolt-verifier/src/statement/straddle.rs:121-126`), with the digit widths of
+  $\log T$ and $\log K_{\mathrm{ram}}$ (lines 24-28, 74-75); `piece_count(1)` is the number of set
+  bits of $R$ (`crates/binary-jolt-arith/src/family/capacity/table.rs:95-97`), the number of
+  spans in `dyadicRanges R`. -/
+  rects_length : ∀ family m, occupancy.records family = some m →
+    (placement.rects family).length =
+      (segmentOrder family (straddleDigitWidths layout.logT)
+        (straddleDigitWidths layout.logKRam)).length * (dyadicRanges (ranks family)).length
   /-- The I/O mask and segment word indices. -/
   io : PublicIo
   /-- `io` is the record `PublicIoMemory::new` builds from the statement
