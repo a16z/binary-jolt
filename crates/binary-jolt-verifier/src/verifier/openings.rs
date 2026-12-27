@@ -86,7 +86,7 @@ pub(super) fn finish_stages<
     mut router: RouterSession<'_, 'wire, T, S::VerifierState, D::Value>,
     cycles: CycleSession<D::Value>,
     mut memory: Memory<D::Value>,
-    integer_claims: Option<Vec<TensorClaim>>,
+    integer_claims: Option<Vec<TensorClaim<D::Value>>>,
     domain: &mut D,
 ) -> Result<Stages<'wire, T, S::VerifierState, D::Value>, BinaryJoltVerifierError> {
     record!(stage("reduce.cycles"));

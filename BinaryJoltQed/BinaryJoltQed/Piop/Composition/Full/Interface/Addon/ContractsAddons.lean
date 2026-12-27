@@ -167,7 +167,7 @@ How to read it: `view` and `certificate` are the M table's bridge view and point
 `records` and `digitCount` say that they have the ledger bridge's record dimension and digit
 count. The other fields are what the earlier stages hand the batch: the gather weights, the word
 bit point, the cycle point, the pointer draws and the target.
-`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordCheck`,
+`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs::RecordReduction`,
 `crates/binary-jolt-verifier/src/hosting.rs::Hosting::before_bigint_records` -/
 structure MRecordMember (O : OracleBundle) (S : Type) (bridge : BridgePlan) where
   /-- The M table's bridge view. -/

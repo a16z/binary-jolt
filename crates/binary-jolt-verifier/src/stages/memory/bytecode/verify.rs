@@ -664,8 +664,8 @@ impl Group {
 
 /// A family that batch `memory.bytecode` hosts: members that share one sent
 /// span, each with its degrees, its input claim and its terminal over the
-/// span. The integer and bigint families evaluate in the clear, so they
-/// host only for a domain whose values are field elements.
+/// span. The bigint family evaluates in the clear, so it hosts only for a
+/// domain whose values are field elements.
 pub trait Sender<D: StageDomain> {
     /// The fields the family sends.
     fn width(&self) -> usize;
@@ -684,7 +684,6 @@ pub trait Sender<D: StageDomain> {
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 type ReadSum<D> = Read<Sum<<D as ClaimDomain<F128>>::Value>>;
 
-const INTEGER: &str = "M record reduction";
 const BIGINT: &str = "Xbigint record reduction";
 
 /// A family terminal over clear cells, for a domain whose values are field elements.
@@ -737,7 +736,7 @@ impl<D: StageDomain> Sender<D> for Partition<'_, D::Value> {
     }
 }
 
-impl<D: StageDomain> Sender<D> for IntegerReduction {
+impl<D: StageDomain> Sender<D> for IntegerReduction<D::Value> {
     fn width(&self) -> usize {
         self.certificate().read_count()
     }
@@ -745,10 +744,10 @@ impl<D: StageDomain> Sender<D> for IntegerReduction {
         vec![IntegerReduction::degrees(self)]
     }
     fn input(&self, _: usize, _: &mut D) -> Read<D::Value> {
-        clear(self.input_claim(), INTEGER)
+        Ok(self.input_claim())
     }
-    fn terminal(&self, _: usize, span: &[D::Value], point: &[F128], _: &mut D) -> ReadSum<D> {
-        clear_terminal(span, INTEGER, |span| Ok(self.member(span)?.terminal(point)?))
+    fn terminal(&self, _: usize, span: &[D::Value], point: &[F128], domain: &mut D) -> ReadSum<D> {
+        self.terminal(span, domain, point)
     }
 }
 

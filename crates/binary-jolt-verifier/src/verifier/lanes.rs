@@ -52,7 +52,7 @@ type Read<T> = Result<T, BinaryJoltVerifierError>;
 pub struct CycleSession<V = F128> {
     pub output: Output<V>,
     pub values: RouterCycleValues<V>,
-    pub integer: Vec<RecordReduction>,
+    pub integer: Vec<RecordReduction<V>>,
     pub(super) products: Vec<(Vec<V>, V)>,
     pub bigint: Vec<BigintRecordReduction>,
     pub bigint_values: Option<BigintCycleValues>,
