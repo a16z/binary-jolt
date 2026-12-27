@@ -1418,6 +1418,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Statements.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Statements.lean) | Proofs of the statements about the BitZ bridge | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Statements/Coverage.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Statements/Coverage.lean) | Statements about the epoch-1 output of coverage registration | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Statements/Join.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Statements/Join.lean) | Statements about M's part of the epoch-1 cycle join | hand-written |
+| [`Piop/Integer/Bridge/Proofs/SummandCube.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/SummandCube.lean) | The cube sum of the record summand | hand-written |
 | [`Piop/Integer/Bridge/Proofs/VertexReads.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/VertexReads.lean) | The record member at a record vertex | hand-written |
 | [`Piop/Integer/Bridge/ReplayStatements.lean`](BinaryJoltQed/Piop/Integer/Bridge/ReplayStatements.lean) | Agreement of the bridge verifier and its interactive protocols | hand-written |
 | [`Piop/Integer/Bridge/Statements.lean`](BinaryJoltQed/Piop/Integer/Bridge/Statements.lean) | Statements about the BitZ bridge | hand-written |
@@ -2354,6 +2355,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Bridge/RegisterCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/RegisterCert.lean) | The certificates of M registration | hand-written |
 | [`Piop/Stages/M/Bridge/Seam.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Seam.lean) | M registration, then `router.slots` in prefix mode | hand-written |
 | [`Piop/Stages/M/Bridge/SeamEval.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SeamEval.lean) | The verifier's checks of M registration, then `router.slots` in prefix mode | hand-written |
+| [`Piop/Stages/M/Bridge/SignExtClaims.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SignExtClaims.lean) | The registered claim of a sign extension, read on the bridge's virtual source | hand-written |
 | [`Piop/Stages/M/Bridge/Slots.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Slots.lean) | `router.slots` in prefix mode for RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/SlotsCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SlotsCert.lean) | The certificate of `router.slots` in prefix mode for RV64IM | hand-written |
 | [`Piop/Stages/M/Bridge/SparseClaims.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/SparseClaims.lean) | The registered claims that the endpoint compiler builds from the hosted output | hand-written |

@@ -1392,6 +1392,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SoundnessTree
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Coverage
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements.Join
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Statements
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SummandCube
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.VertexReads
 import BinaryJoltQed.Piop.Integer.Bridge.ReplayStatements
 import BinaryJoltQed.Piop.Integer.Bridge.Statements
@@ -2328,6 +2329,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
 import BinaryJoltQed.Piop.Stages.M.Bridge.SeamEval
+import BinaryJoltQed.Piop.Stages.M.Bridge.SignExtClaims
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.SparseClaims
