@@ -159,9 +159,9 @@ theorem soundAt_unreservedChain (agrees : TableAgrees view bitsOf)
       (AddressChunksOneHot admitted (bitsOf d) ∧
         ∀ j, unreservedAdviceCycle admitted native (bitsOf d) j = 0) ∧
       ConfiguredFinalRowHalts native)
-    (fun ⟨residual, slots, ⟨address, noAdvice⟩, halts⟩ =>
+    (fun ⟨residual, slots@⟨_, _, _, posOneHot⟩, ⟨address, noAdvice⟩, halts⟩ =>
       ⟨residual, slots,
-        (chunksOneHot_iff_pos_and_address admitted (bitsOf d)).mpr ⟨slots.2.2.2, address⟩,
+        (chunksOneHot_iff_pos_and_address admitted (bitsOf d)).mpr ⟨posOneHot, address⟩,
         noAdvice, halts⟩) fun v => ?_
   refine (unreservedSlotsStage_cert admitted native bitsOf ctx).bindScope
     (frame := (AddressChunksOneHot admitted (bitsOf d) ∧
