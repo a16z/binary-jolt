@@ -30,11 +30,14 @@ premises of the tail certificate about the pointer claims, `PointerTensorsHold` 
 ## Main statements
 
 * `PointerCellsAgree.tableAgrees`: the view's sheet 0 is the bridge's trace.
+* `M.bridgeTable`: the bridge's committed table, built from the pointer layout.
+* `M.bridgeTable_pointerCellsAgree`: the bridge's committed table reads the pointer layout's
+  cells.
 * `M.pointerTensorClaim_holds_iff`: a pointer claim holds exactly when its read is true.
 * `M.pointerFamily_hold`, `M.pointerFamily_determine`: the two premises of the tail certificate
   about the pointer claims hold for this family.
 * `M.rv64imTailOStage_cert_pointerFamily`, `M.rv64imTailOStage_cert_bridge`: the certificate of
-  the RV64IM tail at this family, and on the bridge's trace.
+  the RV64IM tail at this family, and on the bridge's committed table and trace.
 -/
 
 noncomputable section
@@ -51,9 +54,9 @@ variable {O : OracleBundle} (bview : BridgeView O) (certificate : PointerCertifi
 
 /-- **The committed table view and the bridge's pointer layout read the same cells**: the view
 has the pointer layout's committed sheets, and each of its cells is the pointer layout's Boolean
-cell at the same cycle and committed column, as 0 or 1. This is unproved here; it is a fact
-about the commitment, as `TableAgrees` is for sheet 0: both read the committed Boolean table
-(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:735-749`). -/
+cell at the same cycle and committed column, as 0 or 1. Both read the committed Boolean table
+(`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:735-749`). It holds by
+definition for the bridge's committed table (`M.bridgeTable_pointerCellsAgree`). -/
 structure PointerCellsAgree : Prop where
   /-- The view has the pointer layout's committed sheets. -/
   sheets : view.logCommittedSheets = bview.pointer.committedSheetsLog
@@ -87,6 +90,21 @@ theorem PointerCellsAgree.tableAgrees (agree : PointerCellsAgree bview view) :
   simp only [tableBits, sheetZero, hy, ↓reduceDIte, SizedTable.traceRow, agree.cells, fieldTable,
     BridgeView.trace, M.pointerCell, Protocol.Tables.ofBool]
   rfl
+
+variable (bview) in
+/-- **The bridge's committed table**: the table view with the pointer layout's committed sheets
+and its Boolean cells, as 0 or 1, with the trace in sheet 0.
+`crates/binary-jolt-verifier/src/stages/reduce/cycles/family.rs:735-749` -/
+def M.bridgeTable : TableView bview.admitted O where
+  logTraceSheets := 0
+  logCommittedSheets := bview.pointer.committedSheetsLog
+  trace_le := Nat.zero_le _
+  cells := M.pointerCell bview
+
+variable (bview) in
+/-- **The bridge's committed table reads the pointer layout's cells**, by definition. -/
+theorem M.bridgeTable_pointerCellsAgree : PointerCellsAgree bview (M.bridgeTable bview) :=
+  ⟨rfl, fun _ _ _ => rfl⟩
 
 namespace M
 
@@ -169,16 +187,31 @@ variable {logBits : ℕ} (levels : Integer.ExponentSchedule logBits) (otherCount
 /-- **The certificate of the RV64IM tail at the RV64IM tensor claims**: with the pointer claims
 of the record reduction and the other tensor claims as the tensor claims of `reduce.cycles`
 (`M.pointerFamily`), the tail certificate needs no premise about the pointer claims. Its
-premises: the trace view and the bit table read the same committed data (`TableAgrees`); the
-configured register and store selectors are those of the admitted rows (`ReadRowsAgree`); and
+premises: the trace view and the bit table read the same committed data (`TableAgrees`); and
 the table view and the pointer layout read the same cells (`PointerCellsAgree`). -/
 theorem rv64imTailOStage_cert_pointerFamily (agrees : TableAgrees view bitsOf)
-    (rows : ReadRowsAgree bview.bytecode) (cells : PointerCellsAgree bview view)
+    (cells : PointerCellsAgree bview view)
     (size : familySize shape = certificate.readCount + otherCount) :
     (rv64imTailOStage bview certificate view shape levels otherCount
       (pointerFamily bview certificate view cells.sheets size) weights bitsOf oracle aux).Cert :=
-  rv64imTailOStage_cert weights bitsOf _ aux oracle agrees rows (pointerFamily_hold cells size)
+  rv64imTailOStage_cert weights bitsOf _ aux oracle agrees (pointerFamily_hold cells size)
     (pointerFamily_determine cells size)
+
+/-- **The certificate of the RV64IM tail on the bridge's committed table**: with the table view
+built from the bridge's pointer layout (`M.bridgeTable`), the bridge's trace (`BridgeView.trace`)
+as the bit table of the memory stages, and the pointer claims of the record reduction among the
+tensor claims of `reduce.cycles` (`M.pointerFamily`), the tail is certified with no premise
+beyond the size of the batch. -/
+theorem rv64imTailOStage_cert_bridge (oracle : TraceOracle (bridgeTable bview))
+    (size : familySize shape = certificate.readCount + otherCount) :
+    (rv64imTailOStage bview certificate (bridgeTable bview) shape levels otherCount
+      (pointerFamily bview certificate (bridgeTable bview) rfl size) weights bview.trace
+      oracle aux).Cert :=
+  rv64imTailOStage_cert_pointerFamily (bview := bview) (certificate := certificate)
+    (view := bridgeTable bview) (shape := shape) (levels := levels)
+    (otherCount := otherCount) (weights := weights) (bitsOf := bview.trace) (oracle := oracle)
+    (aux := aux) (bridgeTable_pointerCellsAgree bview).tableAgrees
+    (bridgeTable_pointerCellsAgree bview) size
 
 end M
 

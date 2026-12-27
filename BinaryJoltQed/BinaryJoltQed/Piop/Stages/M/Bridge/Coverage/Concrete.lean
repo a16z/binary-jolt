@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Record
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Concrete
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerRelation
 
 /-!
 # The RV64IM cycle gather pushes the registered gather weights
@@ -96,6 +97,21 @@ theorem mRecordClaimHolds_of_bridgeCoverage
       (recordInputOfCoverage view certificate (bridgeCycleSources view) advice u.claims) d :=
   mRecordClaimHolds_of_coverage view certificate _ advice u d post
     (bridgeCycleSources_pushesRecords view) digits (registeredGatherWeights_onLive view _)
+
+/-- **The M checks after `router.cycles` for RV64IM give the input claim of the M record
+reduction**, with no premise: the direct digit products extend the pointer indicators at every
+cycle point (`Integer.Bridge.PointerLayout.digitProduct_eq_indicator`). -/
+theorem mRecordClaimHolds_of_bridgeCycles
+    {Rest : NOut × (bridgeCycleSources view).gather.Out → O.Data → Prop}
+    (u : (bridgeRecordView view certificate (bridgeCycleSources view) advice).Folded)
+    (d : O.Data)
+    (post : (postCyclesMStage (bridgeRecordView view certificate (bridgeCycleSources view)
+      advice) Rest).Post u d) :
+    MRecordClaimHolds view certificate
+      (registeredGatherWeights view u.claims.claims.claims.claims.claims.2.state)
+      (recordInputOfCoverage view certificate (bridgeCycleSources view) advice u.claims) d :=
+  mRecordClaimHolds_of_bridgeCoverage view certificate advice u d post
+    fun record _ => view.pointer.digitProduct_eq_indicator d record _
 
 end M
 

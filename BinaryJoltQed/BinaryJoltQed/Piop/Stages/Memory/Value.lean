@@ -87,7 +87,8 @@ write values (none here). Here the sent values are one message.
 The `At` forms take their input through a map `view : I → ValueInput admitted × F128` to the
 claims of `memory.read` and the initial memory `ι`. The public stage keeps its input type
 `ValueInput admitted` with `view = initialView`, and the committed block passes the pair itself,
-with `view = id`.
+with `view = id`. The tables read the public rows `rows`, by default `admitted.pub`, as in
+`memory.read`.
 
 ## Interface with memory.read
 
@@ -201,8 +202,9 @@ variable {admitted}
 `RamInitialInput + RamInitialImage` that Rust adds to both RAM claims, because the image and input
 supports are disjoint. `RamValEvaluationSymbolic::input_expression`
 (`crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284`) -/
-abbrev initialMemoryAt (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128) : F128 :=
-  twoPartValue aRam p (Tables.initialRam admitted.widths admitted.pub)
+abbrev initialMemoryAt (aRam : Fin admitted.logKRam → F128) (p : Fin 6 → F128)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : F128 :=
+  twoPartValue aRam p (Tables.initialRam admitted.widths rows)
 
 /-- **The protection weight** `w = γ_p C̃(a_ram)`, where `C` is the indicator of the protected
 words (`Tables.protectedMask`).
@@ -215,12 +217,14 @@ def protectionWeightAt (γp : F128) (aRam : Fin admitted.logKRam → F128) : F12
 /-- `RdWa(a_reg, j)` at each cycle `j`: the destination-register indicator of the fetched row
 (`Tables.rdWa`) at the register point `a_reg` (`registerPoint`). -/
 def writeAddressTable (bits : BitTable admitted) (aRam : Fin admitted.logKRam → F128)
-    (j : Fin (2 ^ admitted.logT)) : F128 :=
-  mleAt (registerPoint aRam) fun k => Tables.rdWa admitted.widths (fieldTable bits) admitted.pub k j
+    (j : Fin (2 ^ admitted.logT))
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : F128 :=
+  mleAt (registerPoint aRam) fun k => Tables.rdWa admitted.widths (fieldTable bits) rows k j
 
 /-- `Store(j)` at each cycle `j`: the store flag of the fetched row (`Tables.store`). -/
-abbrev storeTable (bits : BitTable admitted) (j : Fin (2 ^ admitted.logT)) : F128 :=
-  Tables.store admitted.widths (fieldTable bits) admitted.pub j
+abbrev storeTable (bits : BitTable admitted) (j : Fin (2 ^ admitted.logT))
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : F128 :=
+  Tables.store admitted.widths (fieldTable bits) rows j
 
 /-- `Inc(p, j)` at each cycle `j`: the committed increment bits (`Tables.incTable`) at the bit
 point `p`. -/
@@ -240,17 +244,20 @@ and both records open `store` and `inc` at `r₅`.
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationOutputClaims`
 (lines 36-47) and `RamValEvaluationOutputClaims` (lines 64-74) -/
 def valueOpenings (bits : BitTable admitted) (aRam : Fin admitted.logKRam → F128)
-    (p : Fin 6 → F128) (r₅ : Fin admitted.logT → F128) : ValueValues :=
-  ⟨mleAt r₅ (writeAddressTable bits aRam), mleAt r₅ (storeTable bits),
+    (p : Fin 6 → F128) (r₅ : Fin admitted.logT → F128)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    ValueValues :=
+  ⟨mleAt r₅ (writeAddressTable bits aRam · rows), mleAt r₅ (storeTable bits · rows),
     mleAt r₅ (incrementTable bits p), mleAt r₅ (ramAddressTable bits aRam)⟩
 
 /-- **The register identity**
 `RegistersVal = ∑_j lt(j, r₄) RdWa(a_reg, j) (1 + Store(j)) Inc(p, j)` over the cycles `j`.
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic`
 (`input_expression` and `output_expression`, lines 139-194) -/
-def RegisterIdentity (x : ValueInput admitted) (bits : BitTable admitted) : Prop :=
-  x.registersVal = ∑ j, lt (Protocol.bits j) x.r₄ * writeAddressTable bits x.aRam j *
-    (1 + storeTable bits j) * incrementTable bits x.p j
+def RegisterIdentity (x : ValueInput admitted) (bits : BitTable admitted)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : Prop :=
+  x.registersVal = ∑ j, lt (Protocol.bits j) x.r₄ * writeAddressTable bits x.aRam j rows *
+    (1 + storeTable bits j rows) * incrementTable bits x.p j
 
 /-- **The RAM value identity** `RamVal + ι = ∑_j (lt(j, r₄) RamRa(a_ram, j) Store(j) Inc(p, j) +
 w eq(r₄, j) Store(j) Inc(p, j))` over the cycles `j`, with the initial memory `ι` and the protection
@@ -258,51 +265,64 @@ weight `w = γ_p C̃(a_ram)`. The claim is about the protected value table, so t
 stays in the identity.
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic`
 (`input_expression` and `output_expression`, lines 251-325) -/
-def RamValueIdentityAt (x : ValueInput admitted) (ι : F128) (bits : BitTable admitted) : Prop :=
+def RamValueIdentityAt (x : ValueInput admitted) (ι : F128) (bits : BitTable admitted)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : Prop :=
   x.ramVal + ι =
-    ∑ j, (lt (Protocol.bits j) x.r₄ * ramAddressTable bits x.aRam j * storeTable bits j *
+    ∑ j, (lt (Protocol.bits j) x.r₄ * ramAddressTable bits x.aRam j * storeTable bits j rows *
         incrementTable bits x.p j +
-      protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j) * storeTable bits j *
+      protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j) * storeTable bits j rows *
         incrementTable bits x.p j)
 
 /-- **The RAM value identity** at the public initial memory `ι = M̃₀(a_ram, p)`. -/
-def RamValueIdentity (x : ValueInput admitted) (bits : BitTable admitted) : Prop :=
-  RamValueIdentityAt x (initialMemoryAt x.aRam x.p) bits
+def RamValueIdentity (x : ValueInput admitted) (bits : BitTable admitted)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : Prop :=
+  RamValueIdentityAt x (initialMemoryAt x.aRam x.p rows) bits rows
 
 /-- **The final RAM identity** `RamFinal + ι = ∑_j RamRa(a_ram, j) Store(j) Inc(p, j)` over the
 cycles `j`, with the initial memory `ι`.
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RamValEvaluationSymbolic`
 (`input_expression` and `output_expression`, lines 251-325) -/
-def RamFinalIdentityAt (x : ValueInput admitted) (ι : F128) (bits : BitTable admitted) : Prop :=
+def RamFinalIdentityAt (x : ValueInput admitted) (ι : F128) (bits : BitTable admitted)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : Prop :=
   x.ramFinal + ι =
-    ∑ j, ramAddressTable bits x.aRam j * storeTable bits j * incrementTable bits x.p j
+    ∑ j, ramAddressTable bits x.aRam j * storeTable bits j rows * incrementTable bits x.p j
 
 /-- **The final RAM identity** at the public initial memory `ι = M̃₀(a_ram, p)`. -/
-def RamFinalIdentity (x : ValueInput admitted) (bits : BitTable admitted) : Prop :=
-  RamFinalIdentityAt x (initialMemoryAt x.aRam x.p) bits
+def RamFinalIdentity (x : ValueInput admitted) (bits : BitTable admitted)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) : Prop :=
+  RamFinalIdentityAt x (initialMemoryAt x.aRam x.p rows) bits rows
 
 variable (admitted) in
 /-- **The claims before `memory.value`**: the identities hold on the bit table. -/
-def valueInputLanguage : Set (ValueInput admitted × BitTable admitted) :=
-  {z | RegisterIdentity z.1 z.2 ∧ RamValueIdentity z.1 z.2 ∧ RamFinalIdentity z.1 z.2}
+def valueInputLanguage
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    Set (ValueInput admitted × BitTable admitted) :=
+  {z | RegisterIdentity z.1 z.2 rows ∧ RamValueIdentity z.1 z.2 rows ∧
+    RamFinalIdentity z.1 z.2 rows}
 
 variable (admitted) in
 /-- **The claims before `memory.value` at an initial memory `ι`**: the identities hold on the bit
 table with `ι` in place of `M̃₀(a_ram, p)`. A committed program supplies `ι` from the sent image
 value. -/
-def valueInputLanguageAt : Set ((ValueInput admitted × F128) × BitTable admitted) :=
-  {z | RegisterIdentity z.1.1 z.2 ∧ RamValueIdentityAt z.1.1 z.1.2 z.2 ∧
-    RamFinalIdentityAt z.1.1 z.1.2 z.2}
+def valueInputLanguageAt
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    Set ((ValueInput admitted × F128) × BitTable admitted) :=
+  {z | RegisterIdentity z.1.1 z.2 rows ∧ RamValueIdentityAt z.1.1 z.1.2 z.2 rows ∧
+    RamFinalIdentityAt z.1.1 z.1.2 z.2 rows}
 
 /-- The claims of `memory.read` beside the public initial memory `ι = M̃₀(a_ram, p)`. -/
-def initialView (x : ValueInput admitted) : ValueInput admitted × F128 :=
-  (x, initialMemoryAt x.aRam x.p)
+def initialView (x : ValueInput admitted)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    ValueInput admitted × F128 :=
+  (x, initialMemoryAt x.aRam x.p rows)
 
 variable (admitted) in
 /-- **The claims after `memory.value`**: the sent values are the true openings of the bit
 table at `(a_ram, p, r₅)` (`valueOpenings`). -/
-def valueOutputLanguage : Set (ValueOutput admitted × BitTable admitted) :=
-  {z | z.1.values = valueOpenings z.2 z.1.aRam z.1.p z.1.r₅}
+def valueOutputLanguage
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    Set (ValueOutput admitted × BitTable admitted) :=
+  {z | z.1.values = valueOpenings z.2 z.1.aRam z.1.p z.1.r₅ rows}
 
 /-! ## The batch -/
 
@@ -341,24 +361,27 @@ def valueClaim (x : WithValue (ValueInput admitted) (Fin 2 → F128)) (m : Value
 
 /-- The four factor tables of the register member: `lt(j, r₄)`, `RdWa(a_reg, j)`,
 `1 + Store(j)` and `Inc(p, j)`. -/
-def registerFactors (bits : BitTable admitted) (x : ValueInput admitted) :
+def registerFactors (bits : BitTable admitted) (x : ValueInput admitted)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
     List (Fin (2 ^ admitted.logT) → F128) :=
-  [fun j => lt (Protocol.bits j) x.r₄, writeAddressTable bits x.aRam,
-    fun j => 1 + storeTable bits j, incrementTable bits x.p]
+  [fun j => lt (Protocol.bits j) x.r₄, (writeAddressTable bits x.aRam · rows),
+    fun j => 1 + storeTable bits j rows, incrementTable bits x.p]
 
 /-- The four factor tables of the RAM writes: the weight `γ_v lt(j, r₄) + γ_f`,
 `RamRa(a_ram, j)`, `Store(j)` and `Inc(p, j)`. -/
-def ramWriteFactors (bits : BitTable admitted) (x : ValueInput admitted) (γ : Fin 2 → F128) :
+def ramWriteFactors (bits : BitTable admitted) (x : ValueInput admitted) (γ : Fin 2 → F128)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
     List (Fin (2 ^ admitted.logT) → F128) :=
-  [fun j => γ 0 * lt (Protocol.bits j) x.r₄ + γ 1, ramAddressTable bits x.aRam, storeTable bits,
-    incrementTable bits x.p]
+  [fun j => γ 0 * lt (Protocol.bits j) x.r₄ + γ 1, ramAddressTable bits x.aRam,
+    (storeTable bits · rows), incrementTable bits x.p]
 
 /-- The three factor tables of the protection term: the weight `γ_v w eq(r₄, j)`, `Store(j)` and
 `Inc(p, j)`, with `w = γ_p C̃(a_ram)` (`protectionWeightAt`). -/
-def protectionFactors (bits : BitTable admitted) (x : ValueInput admitted) (γ : Fin 2 → F128) :
+def protectionFactors (bits : BitTable admitted) (x : ValueInput admitted) (γ : Fin 2 → F128)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
     List (Fin (2 ^ admitted.logT) → F128) :=
-  [fun j => γ 0 * protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j), storeTable bits,
-    incrementTable bits x.p]
+  [fun j => γ 0 * protectionWeightAt x.γp x.aRam * eq x.r₄ (Protocol.bits j),
+    (storeTable bits · rows), incrementTable bits x.p]
 
 /-- **The polynomial of each member** in the `t` cycle variables, whose sum over `{0,1}ᵗ` its
 claim states: products of the multilinear extensions of the factor tables, so each polynomial has
@@ -367,10 +390,13 @@ degree at most four in each variable. With `ℓ(j) = lt(j, r₄)`, the registers
 `(γ_v ℓ(j) + γ_f) RamRa(a_ram, j) Store(j) Inc(p, j) + γ_v w eq(r₄, j) Store(j) Inc(p, j)` with
 the protection weight `w = γ_p C̃(a_ram)` (`ramWriteFactors`, `protectionFactors`). -/
 def valuePolynomial (x : WithValue (ValueInput admitted) (Fin 2 → F128))
-    (bits : BitTable admitted) : ValueMember → MvPolynomial (Fin admitted.logT) F128
-  | .registers => onePartProd (registerFactors bits x.claims)
-  | .ram => onePartProd (ramWriteFactors bits x.claims x.value) +
-      onePartProd (protectionFactors bits x.claims x.value)
+    (bits : BitTable admitted) (m : ValueMember)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    MvPolynomial (Fin admitted.logT) F128 :=
+  match m with
+  | .registers => onePartProd (registerFactors bits x.claims rows)
+  | .ram => onePartProd (ramWriteFactors bits x.claims x.value rows) +
+      onePartProd (protectionFactors bits x.claims x.value rows)
 
 variable (admitted)
 variable {O : OracleBundle} (bitsOf : O.Data → BitTable admitted)
@@ -385,7 +411,8 @@ its `impl Batch for Prepared` (lines 416-581);
 the degrees,
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs::RegistersValEvaluationSymbolic::degree`
 (lines 136-138) and `claims/val_evaluation.rs::RamValEvaluationSymbolic::degree` (lines 248-250) -/
-def valueBatchAt {I : Type} (view : I → ValueInput admitted × F128) :
+def valueBatchAt {I : Type} (view : I → ValueInput admitted × F128)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
     Batch O (WithValue I (Fin 2 → F128)) (ValueOutput admitted) where
   Member := ValueMember
   rounds := admitted.logT
@@ -407,15 +434,16 @@ def valueBatchAt {I : Type} (view : I → ValueInput admitted × F128) :
         x.value 0 * protectionWeightAt (view x.claims).1.γp (view x.claims).1.aRam *
           eq (view x.claims).1.r₄ r₅ * v.store * v.inc
   makeOutput x r₅ _ v _ := ⟨(view x.claims).1.aRam, (view x.claims).1.p, r₅, v⟩
-  summand x d := valuePolynomial ⟨(view x.claims).1, x.value⟩ (bitsOf d)
-  honestSent x r₅ d := valueOpenings (bitsOf d) (view x.claims).1.aRam (view x.claims).1.p r₅
+  summand x d m := valuePolynomial ⟨(view x.claims).1, x.value⟩ (bitsOf d) m rows
+  honestSent x r₅ d := valueOpenings (bitsOf d) (view x.claims).1.aRam (view x.claims).1.p r₅ rows
   Pre x d := ∀ m, valueClaimAt view x m =
-    Hosted.cubeSum (valuePolynomial ⟨(view x.claims).1, x.value⟩ (bitsOf d) m)
-  Post y d := (y, bitsOf d) ∈ valueOutputLanguage admitted
+    Hosted.cubeSum (valuePolynomial ⟨(view x.claims).1, x.value⟩ (bitsOf d) m rows)
+  Post y d := (y, bitsOf d) ∈ valueOutputLanguage admitted rows
 
 /-- **The batch of `memory.value`** at the public initial memory `ι = M̃₀(a_ram, p)`. -/
-def valueBatch : Batch O (WithValue (ValueInput admitted) (Fin 2 → F128)) (ValueOutput admitted) :=
-  valueBatchAt admitted bitsOf initialView
+def valueBatch (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    Batch O (WithValue (ValueInput admitted) (Fin 2 → F128)) (ValueOutput admitted) :=
+  valueBatchAt admitted bitsOf (initialView · rows) rows
 
 /-- **The draw of the RAM coefficients** `(γ_v, γ_f)` before the batch, from the three
 identities of the claims of `memory.read` at an initial memory `ι` (`valueInputLanguageAt`) to
@@ -424,15 +452,17 @@ RAM claim holds only for `(γ_v, γ_f)` on a line, and if the register identity 
 register claim never holds.
 `crates/binary-jolt-verifier/src/stages/memory/value/mod.rs::draw_ordered_challenges`
 (lines 167-177) -/
-def valueDrawAt {I : Type} (view : I → ValueInput admitted × F128) :
+def valueDrawAt {I : Type} (view : I → ValueInput admitted × F128)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
     Stage O I (WithValue I (Fin 2 → F128)) :=
-  drawStage (Fin 2 → F128) (fun x d => (view x, bitsOf d) ∈ valueInputLanguageAt admitted)
-    (fun drawn d => (valueBatchAt admitted bitsOf view).Pre drawn d)
+  drawStage (Fin 2 → F128) (fun x d => (view x, bitsOf d) ∈ valueInputLanguageAt admitted rows)
+    (fun drawn d => (valueBatchAt admitted bitsOf view rows).Pre drawn d)
     (Fintype.card F128 : ℝ≥0∞)⁻¹
 
 /-- **The draw of the RAM coefficients** at the public initial memory `ι = M̃₀(a_ram, p)`. -/
-def valueDraw : Stage O (ValueInput admitted) (WithValue (ValueInput admitted) (Fin 2 → F128)) :=
-  valueDrawAt admitted bitsOf initialView
+def valueDraw (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    Stage O (ValueInput admitted) (WithValue (ValueInput admitted) (Fin 2 → F128)) :=
+  valueDrawAt admitted bitsOf (initialView · rows) rows
 
 /-- **`memory.value`**, from the identities of the claims of `memory.read` at an initial memory
 `ι` (`valueInputLanguageAt`) to the claims that the sent values are the openings at `r₅`
@@ -460,22 +490,26 @@ The error is `1 / |F|` at `(γ_v, γ_f)`, `1 / |F|` at `(β_reg, β_ram)` and `4
 the `t` rounds (`memoryValueStageAt_errBound`). As in `Batch`, the sent values are a message before
 the terminal check; Rust appends them to the transcript after it, and no challenge falls between
 the two. -/
-def memoryValueStageAt {I : Type} (view : I → ValueInput admitted × F128) :
+def memoryValueStageAt {I : Type} (view : I → ValueInput admitted × F128)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
     Stage O I (ValueOutput admitted) :=
-  (valueDrawAt admitted bitsOf view).seq (valueBatchAt admitted bitsOf view).stage id
+  (valueDrawAt admitted bitsOf view rows).seq (valueBatchAt admitted bitsOf view rows).stage id
 
 /-- **`memory.value` of a public program**, at the initial memory `ι = M̃₀(a_ram, p)`. -/
-def memoryValueStage : Stage O (ValueInput admitted) (ValueOutput admitted) :=
-  memoryValueStageAt admitted bitsOf initialView
+def memoryValueStage
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    Stage O (ValueInput admitted) (ValueOutput admitted) :=
+  memoryValueStageAt admitted bitsOf (initialView · rows) rows
 
 /-- **The error of `memory.value`** is `(4t + 2) / |F|`: `1 / |F|` at `(γ_v, γ_f)`
 (`valueDrawAt`), `1 / |F|` at `β` and `4 / |F|` at each of the `t` rounds of degree four. -/
-theorem memoryValueStageAt_errBound {I : Type} (view : I → ValueInput admitted × F128) :
-    (memoryValueStageAt admitted bitsOf view).errBound =
+theorem memoryValueStageAt_errBound {I : Type} (view : I → ValueInput admitted × F128)
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    (memoryValueStageAt admitted bitsOf view rows).errBound =
       (4 * admitted.logT + 2 : ℝ≥0∞) / Fintype.card F128 := by
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  have degree (j) : (valueBatchAt admitted bitsOf view).degree j = 4 := rfl
-  have rounds : (valueBatchAt admitted bitsOf view).rounds = admitted.logT := rfl
+  have degree (j) : (valueBatchAt admitted bitsOf view rows).degree j = 4 := rfl
+  have rounds : (valueBatchAt admitted bitsOf view rows).rounds = admitted.logT := rfl
   simp only [memoryValueStageAt, Stage.seq, valueDrawAt, drawStage, Batch.stage,
     BatchSpec.errBound, degree, Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds,
     nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
@@ -483,10 +517,11 @@ theorem memoryValueStageAt_errBound {I : Type} (view : I → ValueInput admitted
   ring
 
 /-- **The error of `memory.value` of a public program** is `(4t + 2) / |F|`. -/
-theorem memoryValueStage_errBound :
-    (memoryValueStage admitted bitsOf).errBound =
+theorem memoryValueStage_errBound
+    (rows : Tables.PublicRows admitted.logKRam admitted.logKBytecode := admitted.pub) :
+    (memoryValueStage admitted bitsOf rows).errBound =
       (4 * admitted.logT + 2 : ℝ≥0∞) / Fintype.card F128 :=
-  memoryValueStageAt_errBound admitted bitsOf initialView
+  memoryValueStageAt_errBound admitted bitsOf (initialView · rows) rows
 
 /-- **The block of `memory.value`**: the draw of `(γ_v, γ_f)`, then the batch on the claims of
 `memory.read` with `(γ_v, γ_f)`. -/
