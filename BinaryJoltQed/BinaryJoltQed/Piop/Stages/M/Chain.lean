@@ -150,7 +150,7 @@ def reservedMiddle :=
 theorem frontCarry_of_kept {y : M.HostedOuterOutput view steps} {e : ctx.front.extended.Data}
     (kept : M.hostedBridgeKept view steps endpointsOf (ctx.frontCarry view certificate) y e) :
     ctx.frontCarry view certificate y.2.1.1 e :=
-  kept.2.2.2.2
+  kept.2.2.2
 
 /-- **The middle is certified** under `M.AdviceCellTrue`. The output claims of `router.cycles`,
 the carried trace facts and the advice cell give the M checks' input claims

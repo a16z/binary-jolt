@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.M.Chain
+import BinaryJoltQed.Piop.Stages.M.Front.Published
 import BinaryJoltQed.Piop.Stages.M.Tail.PointerFamily
 
 /-!
@@ -35,8 +36,8 @@ concrete hosted steps.
 
 ## Main statements
 
-* `Rv64imContext.rv64imReserved_cert`: it is certified under the premises of its pieces and the
-  two seams that are not proved.
+* `Rv64imContext.rv64imReserved_cert`: it is certified at the planner's prime source, under the
+  premises of its pieces and the seams that are not proved.
 * `Rv64imContext.rv64imReservedStage_errBound`, `Rv64imContext.rv64imReservedStage_cErrBound`:
   its soundness error is the sum of the pieces' errors, and its completeness error is the
   probability that the prime sampler aborts.
@@ -111,12 +112,15 @@ def rv64imReservedOStage :=
       aux).beside (M.ReservedTraceFacts view certificate)) toTail
 
 /-- **The reserved RV64IM verifier is certified.** Its premises are those of the pieces: the
-fixed prime is above the residual bound (`prime`, of the front), the `Advice(r₃)` cell is the
-advice selector (`adviceTrue`, of the M checks), and the tail's `rows` and `cells`; and the seams
-that are not proved: the front readies the hosted stage (`outer`, completeness), and the seam
-into the tail (`ready` for completeness, `checks` for soundness). The seam from the front into
-the hosted stage is proved for soundness: the hosted stage carries the front's output claims. -/
-theorem rv64imReserved_cert (prime : ctx.PrimePremise)
+context's prime source is the one the planner chooses (`planned`, of the front; the planner's
+fixed prime is above the residual bound, so there is no premise on the prime), the `Advice(r₃)`
+cell is the advice selector (`adviceTrue`, of the M checks), and the tail's `rows` and `cells`;
+and the seams that are not proved: the front readies the hosted stage (`outer`, completeness),
+and the seam into the tail (`ready` for completeness, `checks` for soundness). The seam from the
+front into the hosted stage is proved for soundness: the hosted stage carries the front's output
+claims. -/
+theorem rv64imReserved_cert {hProth : Integer.ProthPrimesPrime}
+    {hCount : Integer.PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount)
     (outer : ctx.FrontReadiesOuter view certificate routes steps endpointsOf)
     (adviceTrue : M.AdviceCellTrue view advice) (rows : ReadRowsAgree view.bytecode)
     (cells : PointerCellsAgree view tview)
@@ -126,7 +130,7 @@ theorem rv64imReserved_cert (prime : ctx.PrimePremise)
       otherCount cells.sheets size weights aux toTail) :
     (ctx.rv64imReservedOStage view certificate routes steps endpointsOf advice tview shape
       otherCount cells.sheets size weights oracle aux toTail).Cert := by
-  refine ((ctx.bitzFrontOStage_cert prime).seq
+  refine ((ctx.bitzFrontOStage_cert_planned planned).seq
       (ctx.reservedMiddle_cert view certificate routes steps endpointsOf advice adviceTrue).toOStage
       (fun y e post => ?_) fun y e pre => ?_).seq
     ((M.rv64imTailOStage_cert_pointerFamily (weights := weights) (oracle := oracle) (aux := aux)
