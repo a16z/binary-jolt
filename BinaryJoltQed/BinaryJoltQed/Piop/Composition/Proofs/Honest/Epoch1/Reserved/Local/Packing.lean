@@ -23,8 +23,8 @@ open private indicator_sizes indicator_entry from BinaryJoltQed.Piop.Composition
 open private wordOffsets paired_column shared_entry wide_entry from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Advice
 open private advice_cell pointer_of_points from BinaryJoltQed.Piop.Composition.Proofs.Honest.Packed
-open private rank_record rank_lookup records_nodup from
-  BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records
+  (atRank_recordRanks atRank_eq_canonical_get canonical_records_nodup)
 open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords)
 open private wideRecords from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Ranks
 open private Admission.shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
@@ -239,8 +239,8 @@ private theorem rank_entry {op : MOpcode} {index : ℕ}
     (active : index < u.packing.placement.counts op) :
     u.frame.integerRanks[(u.packing.placement.recordRanks op index).1]? =
       some (op, index) := by
-  have entry := rank_record u.packing.placement op index active
-  rw [rank_lookup] at entry
+  have entry := atRank_recordRanks u.packing.placement op index active
+  rw [atRank_eq_canonical_get] at entry
   rw [PlacedHeader.integerRanks, Admission.shared_tiles, ← counts u]
   exact entry
 
@@ -365,7 +365,7 @@ private theorem upper_entry (op : MOpcode) (index : ℕ)
   have same := rank_entry u active
   have unique : u.frame.integerRanks.Nodup := by
     rw [PlacedHeader.integerRanks, Admission.shared_tiles, ← counts u]
-    exact records_nodup _
+    exact canonical_records_nodup _
   obtain ⟨_, left⟩ := List.getElem?_eq_some_iff.mp entry
   obtain ⟨_, right⟩ := List.getElem?_eq_some_iff.mp same
   have atRank := unique.getElem_inj_iff.mp (left.trans right.symm)

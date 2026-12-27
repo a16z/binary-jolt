@@ -12,7 +12,7 @@ namespace BinaryJoltQed.Piop.Composition.MachineProof
 
 open Spec Rv64i Bytecode Constraints.Run
 open Rv64i.Configured StraddleRecord
-open private lower_of_base_instruction from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers)
 
 variable {K : ℕ} {cfg : Configuration} {prog : Program} {w : Window K}
   {σ τ : State K} {i : Instr} {bc : BytecodeRow} {base : BaseWords} {parts : SourceParts}
@@ -66,7 +66,7 @@ private theorem noStraddleAt (lines : cfg.BaseLines) (j : ℕ)
         contradiction
       | true =>
         have ordinary : i.inM = false := by cases i <;> first | rfl | contradiction
-        rw [(lower_of_base_instruction _ _ _ _ ordinary).1] at lowered
+        rw [(base_instruction_lowers _ _ _ _ ordinary).1] at lowered
         cases lowered
         have decoded := (Configured.laneWords_relation _ _ _ _ _ ob.pos).mp lane
         rw [decodedRelation_of_baseLines lines] at decoded
@@ -146,7 +146,7 @@ private theorem alignedProduced (lines : cfg.BaseLines) (flag : w.zicclsm = fals
   cases mul : i.inM with
   | true => exact mul_cycle_produced hK j mul lowered executed listed
   | false =>
-    rw [(lower_of_base_instruction _ _ _ _ mul).1] at lowered
+    rw [(base_instruction_lowers _ _ _ _ mul).1] at lowered
     cases lowered
     cases access : i.isAccess with
     | false => exact ordinary_cycle_produced lines.2 hK j mul access fetch hs

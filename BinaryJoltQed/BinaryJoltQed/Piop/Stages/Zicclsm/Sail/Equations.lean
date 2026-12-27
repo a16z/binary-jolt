@@ -159,9 +159,12 @@ variable (adm : ZicclsmAdmitted)
 straddle family, the configured crossing bit of every cycle is clear. The input claims state the
 coverage identity only when some family is declared (`ZicclsmStraddlePre`). With no family the
 Variant router still adds the crossing bit, with zero record counts, to control bit 3 of the lane
-residual, which then forces the bit to zero: `zicclsmQuietWithoutFamilies_of_residual` (in
-`Sail/Constraints.lean`) proves this from the first conjunct of `ZicclsmNativePre` and the
-one-hot chunks, which make every routed column a bit.
+residual, which then forces the bit to zero. So quietness follows from two facts:
+the vanishing routed residual (the first conjunct of `ZicclsmNativePre`) and the one-hot
+constraint chunks, which `zicclsmNativePre_oneHot` (in `Sail/Entries.lean`) extracts from the
+input claims. The one-hot chunks fix the fetched row and make every routed column a bit, so the
+crossing bit alone is control bit 3 (`zicclsmQuietWithoutFamilies_of_residual`, in
+`Sail/Constraints.lean`; `ZicclsmAdmitted.quiet_of_pre`, in `Sail/Capacity.lean`, combines them).
 `crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect` -/
 def ZicclsmQuietWithoutFamilies (bits : adm.layout.BitTable) : Prop :=
   adm.occupancy.any = false → ∀ j : Fin (2 ^ adm.layout.logT),

@@ -142,13 +142,13 @@ end Bytecode
 
 /-! ## The whole error -/
 
-/-- The numerator of the front's error is at most 463 at $\log T \le 32$: with `valGather` at most
-79 and $M \le 32$. -/
+/-- The numerator of the front's error is at most 463 at $\log T \le 32$: with
+`valueBindNumerator` at most 79 and $M \le 32$. -/
 theorem frontChainZicclsm_numerator_le_of_logT (adm : ZicclsmAdmitted)
     (ht : adm.layout.logT ≤ 32) :
-    9 * adm.layout.logT + 62 + adm.occupancy.valGather +
+    9 * adm.layout.logT + 62 + adm.occupancy.valueBindNumerator +
       cond adm.occupancy.any (adm.occupancy.M + 2) 0 ≤ 463 := by
-  have hv := adm.valGather_le
+  have hv := adm.valueBindNumerator_le
   have hM := adm.M_le
   cases adm.occupancy.any <;> simp only [Bool.cond_true, Bool.cond_false] <;> omega
 

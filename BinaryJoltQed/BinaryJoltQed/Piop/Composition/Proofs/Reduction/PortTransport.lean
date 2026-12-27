@@ -21,7 +21,7 @@ open Reduce.Cycles (TableView)
 open Reduce.Ports (HostedClaim claimShapes)
 open Reduce.Ports.Epoch1 (PortOutput crossingShapes portProtocol portProtocolSpec placedRows)
 open Memory.Bytecode (bytecodeNative configuredHaltCheck configuredInputClaim hostedNativeOutput)
-open private run_applyBatch from BinaryJoltQed.Piop.Composition.Proofs.Carry
+open BinaryJoltQed.Piop.Composition (run_applyBatch_tail)
 
 variable {B : OracleBundle} {a : Admitted}
 
@@ -53,7 +53,7 @@ private theorem step_at (first : Choreo .oracle (.base B) B Unit Unit X spec)
   intro pieces batch
   have bind : batch.run (FreeM.append spec fun _ => tail) ⟨tail, rfl, fun x => runs (f x)⟩ =
       first.bind (fun x => (k (f x)).run tail (runs (f x))) :=
-    run_applyBatch (fun _ : Unit => first) id phases (fun _ : Unit => fun x => k (f x))
+    run_applyBatch_tail (fun _ : Unit => first) id phases (fun _ : Unit => fun x => k (f x))
       (fun _ x => runs (f x)) (fun _ => ⟨tail, rfl, fun x => runs (f x)⟩) () tr
   rw [bind]
   conv_lhs => rw [← Generic.Transcript.append_split spec (fun _ => tail) tr]

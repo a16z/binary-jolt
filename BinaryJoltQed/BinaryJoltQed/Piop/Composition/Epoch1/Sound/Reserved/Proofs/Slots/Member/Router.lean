@@ -24,8 +24,9 @@ open EvalContext (mleAt slice eqAt)
 open Constraints.Run.Epoch1 (CrossingRow familyCount)
 open private extend_eq extend_constant extend_add extend_scale extend_indicator from
   BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
-open private bridge_mle variant_distribute shift_source compare_source branch_source memory_digit from
-  BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition
+  (bridge_weights_mleAt variant_selector_distribute shift_source_opening compare_source_opening
+   branch_source_opening memory_word_digit_mle)
 open private Configured.memory_pair from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Products
 open private initial_table from
@@ -217,7 +218,7 @@ private theorem memory_wide_at (input : Input b.admitted) (r : Fin b.admitted.lo
           true load .memory s j) =
       eqAt y 0 * word ram j + eqAt y 1 * word rd j + eqAt y 2 *
         mleAt (slice x 0 6) (fun a => if load then inc a j else 0) := by
-    refine Eq.trans ?_ (memory_digit (slice x 0 6) y (fun a => ram a j) (fun a => rd a j)
+    refine Eq.trans ?_ (memory_word_digit_mle (slice x 0 6) y (fun a => ram a j) (fun a => rd a j)
       (fun a => if load then inc a j else 0))
     apply congrArg (mleAt _)
     funext s
@@ -260,9 +261,9 @@ private theorem lane_product (input : Input b.admitted) (point : Fin b.admitted.
       mleAt point (fun _ => 1) * mleAt point (fun _ => 1) =
       w * Configured.routerTerm z input.slotPoint v 0
     rw [Native.ordinary_term _ _ _ 0 (by decide), variant_at placement, extend_constant, mul_one, mul_one]
-    exact variant_distribute _ _ _ _
+    exact variant_selector_distribute _ _ _ _
   · have src : mleAt point (sourceAt input data z .shift) = v.base.rs2 :=
-      shift_source b.bytecode input.slotPoint point (b.trace data) [] true
+      shift_source_opening b.bytecode input.slotPoint point (b.trace data) [] true
     change w * mleAt point (sourceAt input data z .shift) * v.base.pos0 *
       v.base.pos1 * v.base.shiftKind = w * Configured.routerTerm z input.slotPoint v 1
     rw [Native.ordinary_term _ _ _ 1 (by decide), src]
@@ -281,7 +282,7 @@ private theorem lane_product (input : Input b.admitted) (point : Fin b.admitted.
     have src : mleAt point (sourceAt input data z .compare) =
         compareWordWeight x 0 * v.base.rs1 + compareWordWeight x 1 * v.base.rs2 +
           compareWordWeight x 2 * v.base.imm + compareOneWeight x :=
-      compare_source b.bytecode x point (b.trace data) [] true
+      compare_source_opening b.bytecode x point (b.trace data) [] true
     change w * mleAt point (sourceAt input data z .compare) * v.base.pos0 *
       v.base.pos1 * v.base.keyKind = w * Configured.routerTerm z x v 3
     rw [Native.ordinary_term _ _ _ 3 (by decide), src]
@@ -289,7 +290,7 @@ private theorem lane_product (input : Input b.admitted) (point : Fin b.admitted.
   · let x := input.slotPoint
     have src : mleAt point (sourceAt input data z .branch) =
         branchWordWeight x 0 * v.base.fallThroughPC + branchWordWeight x 1 * v.base.pcPlusImm :=
-      branch_source b.bytecode x point (b.trace data) [] true
+      branch_source_opening b.bytecode x point (b.trace data) [] true
     change w * mleAt point (sourceAt input data z .branch) * v.base.branch *
       v.base.shouldBranch * mleAt point (fun _ => 1) = w * Configured.routerTerm z x v 4
     rw [Native.ordinary_term _ _ _ 4 (by decide), src, extend_constant]
@@ -333,6 +334,6 @@ theorem routers_terminal (gs : List (Router.Slots.Virtual.RoutedGather B)) :
   change _ = (Router.Cycles.cycleProduct (FixedCycleCoordinates.initial b.admitted)
     (IntegerHost.factors b placement input index data)).eval point
   simp only [Router.Cycles.cycleProduct, restrictedCycleTable, FixedCycleCoordinates.initial,
-    CMvPolynomial.eval_mul, initial_table, bridge_mle]
+    CMvPolynomial.eval_mul, initial_table, bridge_weights_mleAt]
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedExtraction.MemberRouter

@@ -19,7 +19,7 @@ namespace BinaryJoltQed.Piop.Composition.Configured.CycleResiduals
 
 open Interactive Interaction Protocol Hosted Integer Integer.Bridge Router Reduce.Ports
 open Verifier.Transcript LinkProof Ledger
-open private bridge_mle from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 open private LinkProof.gather_eval LinkProof.native_keeps from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Zicclsm.Link.Slots
 open private LivePlan.pointer_cost from
@@ -138,7 +138,7 @@ theorem prepared :
       (fun _ _ _ _ _ _ _ => trivial)).mono And.left
   · apply (live.afterCycles_valid v p cert reads endpoints opening d matched cov rec sound l y o).1.mono
     intro h
-    refine (h.1.advice ?_).trans (bridge_mle y (v.adviceTable d)).symm
+    refine (h.1.advice ?_).trans (bridge_weights_mleAt y (v.adviceTable d)).symm
     rw [v.configured]
     simp [Bytecode.Configuration.adv_eq]
 

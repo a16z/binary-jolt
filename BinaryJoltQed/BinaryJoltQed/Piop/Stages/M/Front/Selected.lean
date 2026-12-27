@@ -17,7 +17,8 @@ The proof of that room, `Integer.admittedSelectedPlanAllowanceCovers` applied to
 `Integer.primaryProductsWithin`, prices the planner's published chains through modules that a
 stage module does not import. This file takes it as the named premise `SelectedPlansAffordable`;
 `Piop/Integer/Proofs/SelectedFront.lean` discharges it and states the front's bound with no
-premise.
+premise on the plan's reservation; that bound still takes the selected source and the published
+prime facts (`ProthPrimesPrime`, `PublishedPrimeCountBound`).
 
 ## Main definitions
 
@@ -65,7 +66,7 @@ Besides the plan and cursor of `PlannedSource`, the M record counts `counts` sum
 (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`). The front's fixed-prime
 test `D < ⌊log₂ q₀⌋` holds exactly when the plan's prime is fixed: Rust's
 planner makes the same test on the same defect bound
-(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:289-296`). Without this field the front
+(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:285-292`). Without this field the front
 could sample while the plan's prime is fixed, and the reservation of a fixed plan is bounded
 only by the budget. -/
 structure SelectedSource (hProth : ProthPrimesPrime) (hCount : PublishedPrimeCountBound)

@@ -19,7 +19,7 @@ open BinaryJoltQed.Protocol.Layout (ChunkWidths constraintChunks bytecodeIndex r
 open BinaryJoltQed.Protocol.Tables (PublicRows logKRam logKBytecode ofBool wordBit)
 open BinaryJoltQed.Run (initialState committedRow)
 open private register_no_access from BinaryJoltQed.Constraints.Run.Proofs.Registers
-open private lower_of_base_instruction cycleRelation_m_iff from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers m_row_cycleRelation_iff)
 
 section Cycle
 
@@ -43,11 +43,11 @@ private theorem lane_normalize (lines : cfg.ZicclsmLines)
       cases i <;> try contradiction
       all_goals
         cases lower
-        apply (cycleRelation_m_iff _ _ _ _ _ _ _ _ _ _ ob.pos).mpr
-        exact (cycleRelation_m_iff _ _ _ _ _ _ _ _ base parts ob.pos).mp lane
+        apply (m_row_cycleRelation_iff _ _ _ _ _ _ _ _ _ _ ob.pos).mpr
+        exact (m_row_cycleRelation_iff _ _ _ _ _ _ _ _ base parts ob.pos).mp lane
     have ordinary : bc.variant ≠ some .ADVICE := by
       have isBase := Bool.eq_false_iff.mpr isM
-      rw [(lower_of_base_instruction _ _ _ _ isBase).1] at lower
+      rw [(base_instruction_lowers _ _ _ _ isBase).1] at lower
       rw [← Option.some.inj lower]
       exact rowOf_ne_advice_of_base _ _ _ isBase
     have width := Configured.access_width_eq_none_of_lower_of_no_access lower ha
@@ -60,7 +60,7 @@ private theorem lane_normalize (lines : cfg.ZicclsmLines)
       ⟨addr, ret, fun e => (ordinary (hv.trans (congrArg some e))).elim⟩
   | true =>
     have hm : i.inM = false := by cases i <;> first | rfl | contradiction
-    rw [(lower_of_base_instruction _ _ _ _ hm).1] at lower
+    rw [(base_instruction_lowers _ _ _ _ hm).1] at lower
     cases lower
     apply (Configured.laneWords_relation _ _ _ _ _ ob.pos).mpr
     have decoded := (Configured.laneWords_relation _ _ _ _ _ ob.pos).mp lane
@@ -115,7 +115,7 @@ private theorem replay_exec (lines : cfg.ZicclsmLines) (flag : w.zicclsm = true)
     exact (register_no_access lines.2 lower ob lane integer ha even).1
   | true =>
     have hm : i.inM = false := by cases i <;> first | rfl | contradiction
-    rw [(lower_of_base_instruction _ _ _ _ hm).1] at lower
+    rw [(base_instruction_lowers _ _ _ _ hm).1] at lower
     cases lower
     exact Configured.exec_of_checked_access lines flag i ha ob
       ((Configured.laneWords_relation _ _ _ _ _ ob.pos).mp lane) checked

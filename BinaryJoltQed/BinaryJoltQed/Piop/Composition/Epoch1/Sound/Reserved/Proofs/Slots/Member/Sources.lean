@@ -26,8 +26,7 @@ open private Native.scalar_term Native.joined_part Native.scalar_only Native.loa
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.ProviderAgreement
 open private Placed.entry_sample from
   BinaryJoltQed.Piop.Composition.Proofs.Reduction.PlacedRoutes
-open private bridge_mle from
-  BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition (bridge_weights_mleAt)
 open private extend_constant from
   BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
 
@@ -69,8 +68,8 @@ private theorem original (b : BridgeView B) (input : Input b.admitted)
   have bits (t : Fin (2 ^ wordBits) → Fin (2 ^ b.logT) → F128) :
       atBitPoint (slice input.slotPoint 0 6) t =
         fun j => mleAt (slice input.slotPoint 0 6) (fun i => t i j) :=
-    funext fun j => bridge_mle _ (fun i => t i j)
-  simp only [bridge_mle, bits, BridgeView.nativeSource, extend_constant]
+    funext fun j => bridge_weights_mleAt _ (fun i => t i j)
+  simp only [bridge_weights_mleAt, bits, BridgeView.nativeSource, extend_constant]
   rfl
 
 include front in

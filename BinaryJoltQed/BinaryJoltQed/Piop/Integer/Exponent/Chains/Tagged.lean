@@ -134,7 +134,7 @@ theorem exponentLayer_secure (l : ℕ) (hl : l < a.layerCount) :
   have hset (k : ℕ) : honest s a p (fun _ => True) k =
       {x | x.1 ∈ correct s a p (bitTable s a) k} := by
     ext x
-    simp only [honest, correct, Set.mem_ofPred_eq, true_and]
+    simp only [honest, correct, layerCorrect, Set.mem_ofPred_eq, true_and]
     rw [show bitTable s a x.1.2 = fun i j => bitValue (frontTables s a x.1.2 i j) from rfl,
       nodeTable_bits]
   refine ⟨fun _ => ?_, layer_sound s a p l hl (bitTable s a)⟩

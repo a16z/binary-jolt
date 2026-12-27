@@ -12,8 +12,9 @@ namespace BinaryJoltQed.Piop.Integer.Records
 open Interactive
 open BF128Ghash (toBitVec_add toBitVec_ofBitVec toBitVec_zero)
 
-open private records_nodup mem_records rank_none rank_record record_rank from
-  BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records
+  (canonical_records_nodup mem_canonical_records atRank_eq_none_iff atRank_recordRanks
+    recordRanks_of_atRank)
 open BinaryJoltQed.Piop.Integer.Records.LayoutProof (tileRecords records_perm)
 
 /-- A sum of vectors with a zero coefficient at a given bit has zero there too. -/
@@ -61,7 +62,7 @@ private theorem unpack_immediate (word : Rv64i.Word) (code : Fin 13)
 /-- Each live rank is below the count, so converting to a finite index preserves it. -/
 private theorem live_rank (p : RecordPlacement) {op : MOpcode} {i : ℕ} (hi : i < p.counts op) :
     (p.recordRanks op i).1 < (MOpcode.all.map p.counts).sum := by
-  rw [← not_le, ← rank_none, rank_record p op i hi]
+  rw [← not_le, ← atRank_eq_none_iff, atRank_recordRanks p op i hi]
   simp
 
 /-- The field sum of Boolean indicators casts the length of the filtered list. -/
@@ -96,28 +97,28 @@ private theorem pointer_count (p : RecordPlacement) {n : ℕ} (live : ℕ)
       ((MOpcode.all.map fun op => ((List.range (p.counts op)).filter (hit op)).length).sum :
         SparseField) := by
   subst live
-  rw [← local_counts, ← List.sum_toFinset _ (records_nodup _)]
+  rw [← local_counts, ← List.sum_toFinset _ (canonical_records_nodup _)]
   symm
   let rank := fun e : MOpcode × ℕ => Fin.ofNat (2 ^ n) (p.recordRanks e.1 e.2).1
   have inv (e : MOpcode × ℕ)
       (mem : e ∈ ((canonicalTiles p.counts).flatMap tileRecords).toFinset) :
       e.2 < p.counts e.1 ∧ (rank e).val = (p.recordRanks e.1 e.2).1 := by
-    have hi := (mem_records p.counts e.1 e.2).mp (List.mem_toFinset.mp mem)
+    have hi := (mem_canonical_records p.counts e.1 e.2).mp (List.mem_toFinset.mp mem)
     exact ⟨hi, Nat.mod_eq_of_lt ((live_rank p hi).trans_le fits)⟩
   refine Finset.sum_of_injOn rank ?_ (fun _ _ => Finset.mem_univ _) ?_ ?_
   · intro x hx y hy same
     obtain ⟨ix, rx⟩ := inv x hx
     obtain ⟨iy, ry⟩ := inv y hy
-    have eq := rank_record p _ _ ix
-    rw [← rx, same, ry, rank_record p _ _ iy] at eq
+    have eq := atRank_recordRanks p _ _ ix
+    rw [← rx, same, ry, atRank_recordRanks p _ _ iy] at eq
     exact (Option.some.inj eq).symm
   · intro r _ outside
     split
     · rename_i used
-      have someRank := mt (rank_none p r.val).mp (not_le.mpr used)
+      have someRank := mt (atRank_eq_none_iff p r.val).mp (not_le.mpr used)
       obtain ⟨⟨op, i⟩, found⟩ := Option.ne_none_iff_exists'.mp someRank
-      obtain ⟨hi, hr⟩ := record_rank p found
-      have mem := List.mem_toFinset.mpr ((mem_records _ _ _).mpr hi)
+      obtain ⟨hi, hr⟩ := recordRanks_of_atRank p found
+      have mem := List.mem_toFinset.mpr ((mem_canonical_records _ _ _).mpr hi)
       exact False.elim (outside ⟨(op, i), mem, Fin.ext ((inv _ mem).2.trans hr)⟩)
     · rfl
   · intro e mem

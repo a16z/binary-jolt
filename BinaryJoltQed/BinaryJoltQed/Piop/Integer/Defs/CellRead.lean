@@ -8,8 +8,8 @@ The verifier turns a claim on logical bits into a tensor claim on the committed 
 the weight of each bit onto the committed cell that stores it
 (`crates/binary-jolt-verifier/src/bitz/front.rs::advice_claims`). Paired with the committed
 cells, such a weight is the sum of the bits' weights times the cells at their addresses. This
-file states that identity once, over any table of cells, so that the stage model and the
-configured placement both read their advice claims through it.
+file states that identity once, over any table of cells; the configured placement reads its
+advice claims through it.
 
 ## Main definitions
 

@@ -46,7 +46,7 @@ Every definition here other than the four table abbreviations is an alias of the
 * `tableRecords`, `tablePair`, `tableCode`, `tableAddress`, `TableKeyLinkAt`: the key link of a
   decoded straddle table.
 
-## Main results
+## Main statements
 
 * `keyLink_agrees`: the key link at every draw gives rankwise agreement.
 * `tableKey_agrees`: the same for a decoded table, in terms of the key words.

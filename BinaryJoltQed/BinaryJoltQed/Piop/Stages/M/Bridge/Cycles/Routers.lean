@@ -12,16 +12,16 @@ each router's source is the RV64I source `Tables.source` read at the source slot
 (`LaneRouter.sourceSlot`). The tables read the configured public rows of RV64IM
 (`NativeConfiguration.pub`), with `ADVICE` and `SUCCESS` rows.
 
-When an advice family has a record the prover also sends `Advice(r_3)`, the `ADVICE` selector
-lane at the cycle point (`CycleRouters.withWire`): a wire cell outside every summand, which the
-gather, the links and the advice coverage read.
-`crates/binary-jolt-verifier/src/claims/router_cycle.rs::RouterCycleVariantOutputClaims`
-(lines 72-76) and `crates/binary-jolt-verifier/src/proof/router_cycle.rs::LinkPresence::advice`
-(lines 107-110). The native cells in wire order are the ten Variant cells, `Advice`, five Shift
-and Memory cells and three Compare and Branch cells
-(`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::native_reads`,
-lines 166-172); the hosted members after the five routers are the gather alone, since RV64IM has
-no port link and no straddle family (`CyclesShape::members`, lines 138-147).
+When an advice family has a record the prover also sends $\mathrm{Advice}(r_3)$, the `ADVICE`
+selector lane at the cycle point (`CycleRouters.withWire`): a wire cell outside every summand, which
+the gather, the links and the advice coverage read.
+`crates/binary-jolt-verifier/src/claims/router_cycle.rs::RouterCycleVariantOutputClaims` (lines
+72-76) and `crates/binary-jolt-verifier/src/proof/router_cycle.rs::LinkPresence::advice` (lines
+107-110). The native cells in wire order are the ten Variant cells, `Advice`, five Shift and Memory
+cells and three Compare and Branch cells
+(`crates/binary-jolt-verifier/src/stages/router/cycles/shape.rs::CyclesShape::native_reads`, lines
+166-172); the hosted members after the five routers are the gather alone, since RV64IM has no port
+link and no straddle family (`CyclesShape::members`, lines 138-147).
 
 ## Main definitions
 
@@ -112,7 +112,7 @@ def rv64imCellTable : rv64imCycleConfig.Cell → Fin (2 ^ t) → F128
   | .inr (.inr ⟨_, h⟩) => absurd h Bool.false_ne_true
 
 /-- **The source table of router `ρ` at `x`**: the RV64I source read at the source slots of `x`,
-`y ↦ Source_ρ(x_src, y)`. -/
+$y \mapsto \mathrm{Source}_\rho(x_{\mathrm{src}}, y)$. -/
 def rv64imSourceTable (ρ : LaneRouter) : Fin (2 ^ t) → F128 :=
   fun j => mleAt (fun i => x (ρ.sourceSlot i)) fun s => Tables.source widths bits pub ρ s j
 
@@ -220,9 +220,10 @@ variable {O : OracleBundle} (admitted : Admitted) (native : NativeConfiguration 
   (bitsOf : O.Data → BitTable admitted)
 
 /-- **The `Advice` lane** on the cycles: the fetched `ADVICE` row indicator,
-$\sum_k \mathrm{BcRa}[k, j]\,[\text{row } k \text{ is ADVICE}]$, the table of `Advice(r_3)`.
-`crates/binary-jolt-verifier/src/claims/router_cycle.rs::RouterCycleVariantOutputClaims`
-(lines 72-76) -/
+$\sum_k \mathrm{BcRa}[k, j]\,[\text{row } k \text{ is ADVICE}]$, the table of
+$\mathrm{Advice}(r_3)$.
+`crates/binary-jolt-verifier/src/claims/router_cycle.rs::RouterCycleVariantOutputClaims` (lines
+72-76) -/
 def rv64imAdviceTable (w : BitTable admitted) : Fin (2 ^ admitted.logT) → F128 :=
   Tables.fetch admitted.widths (fieldTable w) (adviceRowTable native)
 

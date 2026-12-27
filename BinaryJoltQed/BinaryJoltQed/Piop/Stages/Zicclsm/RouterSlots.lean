@@ -50,6 +50,11 @@ reads with the native protected stores: Rust checks it in no stage before `memor
 * `zicclsmSlotsNative`, `routerSlotsZicclsmStage`: the mask-2 stage.
 * `bitSlotSide`, `protectionSlotTable`: a side family on the word bits.
 
+## Main statements
+
+* `ZicclsmSlotGathers.degreeOf_poly_le`: the gathers' polynomial has degree at most two in each
+  word-bit variable, the degree of a head round.
+
 ## References
 
 Paths under `crates/binary-jolt-verifier/src/`:
@@ -60,7 +65,8 @@ Paths under `crates/binary-jolt-verifier/src/`:
   `sumcheck/stream.rs:89-93`; the exit fields: `sumcheck/stream.rs:103` and
   `sumcheck/stream.rs:111`, absorbed by `ProofStream::private_scalar`
   (`proof/stream.rs:414-418`); the residual: `sumcheck/stream.rs:104`; the tail rounds:
-  `sumcheck/stream.rs:119-120`; the terminal check: `stages/engine.rs:741-743`;
+  `sumcheck/stream.rs:119-120`; the output reads: `stages/engine.rs:741-743`; the weighted
+  terminal and its check: `stages/engine.rs:785-796`;
 * the exit shape `ExitShape { memory: true, increments: 0 }`:
   `bitz/bridge/slots.rs::SlotsShape::exit` (lines 107-114); the trace share:
   `verifier/lanes.rs::PrefixContinuation::traced` (lines 124-141) with `PortExit::trace`
@@ -91,7 +97,7 @@ open scoped ENNReal
 /-! ## The straddle gathers and the output claims -/
 
 /-- **The straddle gathers of `router.slots`**, read from input claims of type `Γ`: the summed
-claim `v_G` that the value bind leaves (`Zicclsm.GatherAcc.claimed`), and the trace gathers'
+claim `v_G` that the value bind leaves (`Zicclsm.GatherSumClaims.claimed`), and the trace gathers'
 polynomial `G_T` and the RAM gathers' polynomial `G_R` in the six word-bit variables, each of
 degree at most two in each (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs::GATHER_DEGREES`,
 line 37). The value bind adds `λ_P v₀` to the trace gather and `lo_P v₁ + hi_P v₂` to the RAM

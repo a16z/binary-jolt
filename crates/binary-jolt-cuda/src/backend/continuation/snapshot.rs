@@ -106,16 +106,25 @@ enum StreamSlots {
 }
 
 impl StreamSlots {
-    fn new(role: Role, words: u8) -> Result<Self, Refusal> {
+    fn new(
+        role: Role,
+        words: u8,
+        mut allocate: impl FnMut(&Shape) -> Result<Device, GpuError>,
+    ) -> Result<Self, GpuError> {
         if role == Role::Single {
             return Ok(Self::Single);
         }
         let shape = Box::new(Shape::release_snapshot_slot(words)?);
         let slot_bytes = fits(&shape)?.bytes();
+        let mut contexts = Vec::with_capacity(SNAPSHOT_SLOTS);
+        for slot in 0..SNAPSHOT_SLOTS {
+            let _span = tracing::info_span!("continuation.snapshot.allocate", slot).entered();
+            contexts.push(allocate(&shape)?.begin()?);
+        }
         Ok(Self::Rotating {
             shape,
             slot_bytes,
-            contexts: Vec::new(),
+            contexts,
         })
     }
 
@@ -131,11 +140,7 @@ impl StreamSlots {
         }
     }
 
-    fn reserve(
-        &mut self,
-        commit: CheckedCommitShape,
-        allocate: impl FnOnce(&Shape) -> Result<Device, GpuError>,
-    ) -> Result<ContinuationRows, FoldedWhirError> {
+    fn reserve(&self, commit: CheckedCommitShape) -> Result<ContinuationRows, FoldedWhirError> {
         let Self::Rotating {
             shape, contexts, ..
         } = self
@@ -152,15 +157,7 @@ impl StreamSlots {
                 Err(error) => return Err(error),
             }
         }
-        let index = contexts.len();
-        if index >= SNAPSHOT_SLOTS {
-            return Err(FoldedWhirError::Claimed);
-        }
-        let _span = tracing::info_span!("continuation.snapshot.allocate", slot = index).entered();
-        let context = allocate(shape)?.begin()?;
-        let rows = slots.reserve(&context, commit)?;
-        contexts.push(context);
-        Ok(rows.in_physical_slot(index))
+        Err(FoldedWhirError::Claimed)
     }
 }
 
@@ -561,14 +558,13 @@ impl ResidentSnapshot for CudaSnapshot {
 }
 
 impl CudaSession<'_> {
-    // The producer can acquire another slot while the sealer holds its working arena.
-    // Admit the full rotation for a multi-cut run, but allocate only on contention.
-    pub(crate) fn stream_snapshot_budget(&self, role: Role, words: u8) -> Result<u64, Refusal> {
+    // Allocate the full rotation when the stream installs so no later cut allocates mid-block.
+    pub(crate) fn stream_snapshot_budget(&self, role: Role, words: u8) -> Result<u64, GpuError> {
         let mut registry = lock(&self.snapshots.state);
         if let Some(stream) = &registry.stream {
-            return stream.budget(role);
+            return stream.budget(role).map_err(Into::into);
         }
-        let stream = StreamSlots::new(role, words)?;
+        let stream = StreamSlots::new(role, words, |slot| Device::new(0, slot))?;
         let bytes = stream.budget(role)?;
         registry.stream = Some(stream);
         Ok(bytes)
@@ -582,8 +578,8 @@ impl CudaSession<'_> {
     ) -> Result<ContinuationRows, ChunkingError> {
         let mut registry = lock(&self.snapshots.state);
         loop {
-            let reserved = match registry.stream.as_mut() {
-                Some(stream) => stream.reserve(shape.clone(), |slot| Device::new(0, slot)),
+            let reserved = match registry.stream.as_ref() {
+                Some(stream) => stream.reserve(shape.clone()),
                 None => self
                     .shape
                     .continuation_snapshot_slots()
@@ -964,27 +960,34 @@ mod tests {
     use binary_jolt_prover::prover::ProvingBackend;
     use jolt_field::{Zero, F128};
 
-    // keep: (b) Single needs no seam arena and concurrent boundaries grow the pool only on demand
+    // keep: (b) Single allocates no seam arena while rotating streams preallocate all three slots once and reuse them across exhaustion
     #[test]
     fn release_slots_follow_live_boundaries() -> Result<(), Box<dyn Error>> {
-        let single = StreamSlots::new(Role::Single, 25)?;
+        let mut single_allocs = 0;
+        let single = StreamSlots::new(Role::Single, 25, |shape| {
+            single_allocs += 1;
+            Device::backed(shape).map_err(GpuError::from)
+        })?;
+        assert_eq!(single_allocs, 0);
         assert_eq!(single.budget(Role::Single)?, 0);
         assert!(single.budget(Role::First).is_err());
-        let mut pool = StreamSlots::new(Role::First, 8)?;
-        let commit = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 6 })?;
+
         let mut allocations = 0;
-        let mut reserve = || {
-            pool.reserve(commit.clone(), |shape| {
-                allocations += 1;
-                Device::backed(shape).map_err(GpuError::from)
-            })
-        };
-        let first = reserve()?;
-        let second = reserve()?;
-        let third = reserve()?;
-        assert!(matches!(reserve(), Err(FoldedWhirError::Claimed)));
+        let pool = StreamSlots::new(Role::First, 8, |shape| {
+            allocations += 1;
+            Device::backed(shape).map_err(GpuError::from)
+        })?;
+        assert_eq!(allocations, 3);
+        let commit = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 6 })?;
+        let first = pool.reserve(commit.clone())?;
+        let second = pool.reserve(commit.clone())?;
+        let third = pool.reserve(commit.clone())?;
+        assert!(matches!(
+            pool.reserve(commit.clone()),
+            Err(FoldedWhirError::Claimed)
+        ));
         drop(first);
-        let reused = reserve()?;
+        let reused = pool.reserve(commit)?;
         drop((reused, second, third));
         assert_eq!(allocations, 3);
         Ok(())

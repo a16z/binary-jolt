@@ -193,7 +193,7 @@ theorem bytecodeAddressSum_mCycleInputOf
     {y : ReadStageOutput bview.admitted} {z : ValueOutput bview.admitted}
     {b : ConfiguredBytecodeOutput bview.admitted Unit × MRecordOutput bview certificate}
     {d : O.Data} {bits : BitTable bview.admitted} (hbits : tableBits view d = fieldTable bits)
-    (keep : b.1.input = (mBytecodeInputOf x y z).1) :
+    (keep : b.1.input = mBytecodeInputOf x y z) :
     bytecodeAddressSum view shape (mCycleInputOf family x y z b) d =
       configuredTrueAddressClaim bview.bytecode (rv64imAdvice bview.bytecode) b.1.input b.1.γ
         b.1.aBc bits := by
@@ -201,15 +201,15 @@ theorem bytecodeAddressSum_mCycleInputOf
   dsimp only at keep
   subst keep
   have weight (j) : bytecodeWeight
-      (mCycleInputOf family x y z (⟨(mBytecodeInputOf x y z).1, γ, aBc, zBc⟩, r)) j =
-      ∑ e, configuredFold bview.bytecode (rv64imAdvice bview.bytecode) (mBytecodeInputOf x y z).1
+      (mCycleInputOf family x y z (⟨mBytecodeInputOf x y z, γ, aBc, zBc⟩, r)) j =
+      ∑ e, configuredFold bview.bytecode (rv64imAdvice bview.bytecode) (mBytecodeInputOf x y z)
         γ aBc e * Tables.bytecodeCycleWeight x.r₃ y.openings.r₄ z.r₅ e j := by
     rw [group_sum]
     simp only [bytecodeWeight, mCycleInputOf, mCycleRecordOf, pointOf_ofFn,
       Tables.bytecodeCycleWeight]
     rfl
   rw [bytecodeAddressSum, hbits, show pointOf (mCycleInputOf family x y z
-    (⟨(mBytecodeInputOf x y z).1, γ, aBc, zBc⟩, r)).base.aBc = aBc from pointOf_ofFn _]
+    (⟨mBytecodeInputOf x y z, γ, aBc, zBc⟩, r)).base.aBc = aBc from pointOf_ofFn _]
   simp only [weight, configuredTrueAddressClaim, BytecodeView.trueAddressClaim, configuredFold,
     BytecodeView.readTable, Tables.bytecodeWeighted, mleAt, Finset.sum_mul, Finset.mul_sum,
     mul_assoc]
@@ -284,7 +284,7 @@ theorem mCycleInputClaims_iff {x : MTailInput bview certificate view shape level
     {y : ReadStageOutput bview.admitted} {z : ValueOutput bview.admitted}
     {b : ConfiguredBytecodeOutput bview.admitted Unit × MRecordOutput bview certificate}
     {d : O.Data} {bits : BitTable bview.admitted} (agrees : tableBits view d = fieldTable bits)
-    (keep : b.1.input = (mBytecodeInputOf x y z).1) :
+    (keep : b.1.input = mBytecodeInputOf x y z) :
     CycleInputClaims view shape (mCycleInputOf family x y z b) d ↔
       MCycleClaimsOfMemory view shape family x y z b d bits := by
   have pr₃ : pointOf (mCycleInputOf family x y z b).base.r₃ = x.r₃ := pointOf_ofFn _

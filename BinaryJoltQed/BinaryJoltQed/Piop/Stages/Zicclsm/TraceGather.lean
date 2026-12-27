@@ -79,7 +79,8 @@ theorem valueBindTraceWeight_eq_zero (occ : ZicclsmOccupancy) (s : Bool)
 
 /-- **The trace gathers after the value bind at the bit point `r`**: the trace gathers before it
 plus, for each declared family and each cycle, the pushed weight times the source. -/
-theorem eval_valueBindPolys_trace {A : GatherAcc O X} (P : GatherPolys A) (occ : ZicclsmOccupancy)
+theorem eval_valueBindPolys_trace {A : GatherSumClaims O X} (P : GatherPolys A) (occ :
+    ZicclsmOccupancy)
     (y : ValueBindOutput X occ) (d : O.Data) (r : Fin 6 → F128) :
     MvPolynomial.eval r ((valueBindPolys (loadValueTables adm view bitsOf)
         (storeValueTables adm view bitsOf) P (loadCells adm view bitsOf)

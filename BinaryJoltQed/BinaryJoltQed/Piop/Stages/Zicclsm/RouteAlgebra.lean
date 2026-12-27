@@ -15,8 +15,11 @@ slot-routing identity `eq:piop-2a`,
 
 `c_A A + c_B B′ + C″ + θ⁴ eq(ρ₁, 1) = ∑_u ∑_ρ W_ρ(u) Fold_ρ(u)`,
 
-and the route weight `W_ρ` and the fold `Fold_ρ` are multilinear in the slot point. The proofs
-are those of the RV64I file, whose own statements fix the RV64I geometry and tensor.
+and the route weight `W_ρ` and the fold `Fold_ρ` are multilinear in the slot point. The lane
+side of the identity, which reads no router (`laneClaim_eq_columnSum`, the control-column weight
+`laneWeight_controlColumn`, its cancellation `cycleSum_remove_control` and the sum
+transpositions `sum_routers_out`, `sum_cycles_inside`), is stated once in
+`Router/SlotsRoute.lean` and used here.
 
 ## Main definitions
 
@@ -29,7 +32,6 @@ are those of the RV64I file, whose own statements fix the RV64I geometry and ten
 
 * `mleAt_slotWeightOf`, `mleAt_slotFoldOf`: the weight and the fold are multilinear.
 * `sum_slotWeightOf_mul_slotFoldOf`: the cube sum of one router samples its fold.
-* `laneClaim_eq_columnSum`: the lane coefficients combine the lane factors of any witness.
 * `slotRouting_of_routes`: the slot-routing identity of any routes.
 -/
 
@@ -164,123 +166,6 @@ theorem sum_slotWeightOf_mul_slotFoldOf (coeff : Fin 448 → Fin (2 ^ n) → Fin
   exact Finset.sum_comm
 
 end Geometry
-
-/-! ## The lane side -/
-
-/-- The lane weight of a column collects its contributions to the three forms in each lane
-row: `w(c) = ∑_i eq(ρ₁, i) (c_A weight_A(i, c) + c_B weight_B(i, c) + weight_C(i, c))`. -/
-theorem laneWeight_eq_formSum (ρ₁ : Fin 6 → F128) (a b : F128) (col : Fin 448) :
-    laneWeight ρ₁ a b theta col.val =
-      ∑ i : Fin 64, eq ρ₁ (bits (n := 6) i) *
-        (a * weight .A i col.val + b * weight .B i col.val + weight .C i col.val) := by
-  unfold laneWeight weight
-  rw [Protocol.Encoding.entry_eq_spec col]
-  cases Protocol.Encoding.entrySpec col.val with
-  | none => simp
-  | some e =>
-    obtain ⟨form, i, k⟩ := e
-    have hi : (⟨i.val % 64, Nat.mod_lt _ (by decide)⟩ : Fin 64) = i :=
-      Fin.ext (Nat.mod_eq_of_lt i.isLt)
-    cases form <;> simp [EvalContext.eqAt, hi, mul_ite] <;> ring
-
-/-- A column indicator picks its column out of a weighted sum over the witness columns. -/
-private theorem sum_column_indicator (z : Fin 448 → F128) (n : ℕ) (hn : n < 448) (a : F128) :
-    (∑ col : Fin 448, a * (if col.val = n then 1 else 0) * z col) = a * z ⟨n, hn⟩ := by
-  have he (col : Fin 448) : col.val = n ↔ col = ⟨n, hn⟩ := by rw [Fin.ext_iff]
-  simp [he, mul_ite, ite_mul]
-
-/-- **The form weights of a lane row** read the lane factors. -/
-private theorem sum_column_formWeight {T : ℕ} (Z : Fin 448 → Fin T → F128) (t : Fin T)
-    (i : Fin 64) (a b : F128) :
-    (∑ col : Fin 448,
-      (a * weight .A i col.val + b * weight .B i col.val + weight .C i col.val) * Z col t) =
-      a * Tables.laneA Z i t + b * Tables.laneB theta Z i t + Tables.laneC theta Z i t := by
-  have pick (n : ℕ) (hn : n < 448) (d : F128) := sum_column_indicator (fun col => Z col t) n hn d
-  have unit (n : ℕ) (hn : n < 448) :
-      (∑ col : Fin 448, (if col.val = n then 1 else 0) * Z col t) = Z ⟨n, hn⟩ t := by
-    simpa only [one_mul] using pick n hn 1
-  simp only [Protocol.Encoding.weight_A, Protocol.Encoding.weight_B, Protocol.Encoding.weight_C,
-    mul_add, add_mul, Finset.sum_add_distrib, ← mul_assoc, Tables.laneA, Tables.laneB,
-    Tables.laneC, Tables.laneSmallC, Lane.rightKeyBitColumn]
-  rw [pick (64 + i.val) (by omega), pick (128 + i.val) (by omega), pick 12 (by decide),
-    unit (192 + i.val) (by omega), pick (256 + i.val) (by omega), pick (320 + i.val) (by omega),
-    pick (384 + i.val) (by omega)]
-  by_cases hi : i.val < 12
-  · simp only [hi, true_and, ite_true]
-    rw [pick i.val (by omega)]
-  · simp [hi]
-
-/-- **The lane coefficients combine the three lane factors** into the weighted sum of the witness
-columns: `c_A A(ρ₁, r₁) + c_B B′(ρ₁, r₁) + C″(ρ₁, r₁) = ∑_j eq(r₁, j) ∑_c w(c) Z[c, j]`, for any
-witness `Z`. -/
-theorem laneClaim_eq_columnSum {T : ℕ} (Z : Fin 448 → Fin (2 ^ T) → F128) (ρ₁ : Fin 6 → F128)
-    (r₁ : Fin T → F128) (a b : F128) :
-    a * twoPartValue ρ₁ r₁ (Tables.laneA Z) + b * twoPartValue ρ₁ r₁ (Tables.laneB theta Z) +
-        twoPartValue ρ₁ r₁ (Tables.laneC theta Z) =
-      ∑ j, eq r₁ (bits j) * ∑ col, laneWeight ρ₁ a b theta col.val * Z col j := by
-  have lhs : a * twoPartValue ρ₁ r₁ (Tables.laneA Z) +
-      b * twoPartValue ρ₁ r₁ (Tables.laneB theta Z) + twoPartValue ρ₁ r₁ (Tables.laneC theta Z) =
-      ∑ i, ∑ j, ∑ col, eq ρ₁ (bits i) * eq r₁ (bits j) *
-        ((a * weight .A i col.val + b * weight .B i col.val + weight .C i col.val) * Z col j) := by
-    simp only [twoPartValue, Finset.mul_sum, ← Finset.sum_add_distrib]
-    refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
-    rw [← Finset.mul_sum, sum_column_formWeight]
-    ring
-  rw [lhs]
-  simp only [laneWeight_eq_formSum, Finset.sum_mul, Finset.mul_sum]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [Finset.sum_comm]
-  exact Finset.sum_congr rfl fun col _ => Finset.sum_congr rfl fun i _ => by ring
-
-/-- The weight of the constant one of the control column is `θ⁴ eq(ρ₁, 1)`, Rust's
-`ControlOne`. -/
-theorem laneWeight_controlColumn (ρ₁ : Fin 6 → F128) (a b : F128) :
-    laneWeight ρ₁ a b theta Lane.controlResidualColumn =
-      theta ^ 4 * eq ρ₁ (bits (1 : Fin (2 ^ 6))) := by
-  rw [laneWeight, Protocol.Encoding.entry_eq_spec ⟨Lane.controlResidualColumn, by decide⟩]
-  change 1 * theta ^ 4 * EvalContext.eqAt ρ₁ 1 = _
-  rw [one_mul]
-  rfl
-
-/-- **The constant one of the control column cancels** in characteristic two, since the cycle
-weights sum to one. -/
-private theorem cycleSum_remove_control {T : ℕ} (x : Fin T → F128) (w : Fin 448 → F128)
-    (z : Fin 448 → Fin (2 ^ T) → F128) :
-    (∑ t, eq x (bits t) * ∑ col, w col *
-      (z col t + if col.val = Lane.controlResidualColumn then 1 else 0)) + w 1 =
-      ∑ t, eq x (bits t) * ∑ col, w col * z col t := by
-  have one : (∑ col : Fin 448, w col *
-      (if col.val = Lane.controlResidualColumn then 1 else 0)) = w 1 := by
-    have he (col : Fin 448) : col.val = Lane.controlResidualColumn ↔ col = 1 := by
-      rw [Fin.ext_iff]; rfl
-    simp [he, mul_ite]
-  have mass : ∑ t, eq x (bits t) = 1 := by
-    simpa only [mleAt, mul_one] using mleAt_const x 1
-  simp only [mul_add, Finset.sum_add_distrib, one, ← Finset.sum_mul, mass, one_mul, add_assoc,
-    CharTwo.add_self_eq_zero, add_zero]
-
-/-- Move the router sum of the routed witness out of the cycle and column sums. -/
-private theorem sum_routers_out {ι κ ν : Type} [Fintype ι] [Fintype κ] [Fintype ν]
-    (e : ι → F128) (wc : κ → F128) (P : ν → κ → ι → F128) :
-    ∑ j, e j * ∑ col, wc col * ∑ ρ, P ρ col j = ∑ ρ, ∑ j, e j * ∑ col, wc col * P ρ col j := by
-  simp only [Finset.mul_sum]
-  exact (Finset.sum_congr rfl fun _ _ => Finset.sum_comm).trans Finset.sum_comm
-
-/-- Transpose the cycle sum of one router inside its route sums. -/
-private theorem sum_cycles_inside {ι κ σ τ : Type} [Fintype ι] [Fintype κ] [Fintype σ]
-    [Fintype τ] (e : ι → F128) (wc : κ → F128) (R : κ → σ → τ → F128)
-    (S : σ → ι → F128) (H : τ → ι → F128) :
-    (∑ t, e t * ∑ col, wc col * ∑ s, ∑ h, R col s h * S s t * H h t) =
-      ∑ col, ∑ s, ∑ h, R col s h * wc col * ∑ t, e t * (S s t * H h t) := by
-  simp only [Finset.mul_sum]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun col _ => ?_
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun s _ => ?_
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun h _ => Finset.sum_congr rfl fun t _ => ?_
-  ring
 
 /-! ## The slot-routing identity of any routes -/
 

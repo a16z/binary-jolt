@@ -112,7 +112,7 @@ theorem adviceRecord (checks : IntegerIdentities inst sheets)
   exact ⟨r, mem, ptr, code, bound, ok⟩
 
 /-- The integer equations force the write word at every advice row. -/
-private theorem integerEntries (checks : IntegerIdentities inst sheets) :
+theorem integer_records_hold (checks : IntegerIdentities inst sheets) :
     IntegerRecordsHold shape.configuration inst.admitted.widths (traceBits (shape := shape) sheets)
       (inst.decodeStraddle sheets) (publicRows inst) := by
   let B := sheets ⟨0, Nat.two_pow_pos _⟩
@@ -196,7 +196,7 @@ private theorem registers (lines : cfg.ZicclsmLines) (hot : Machine.Run.Hot w B)
 end Registers
 
 /-- A crossing load needs a decoded load record and hence an occupied family. -/
-private theorem loadsAdmitted (lines : shape.configuration.ZicclsmLines)
+theorem crossing_loads_admitted (lines : shape.configuration.ZicclsmLines)
     (records : StraddleRecordsHold shape.configuration inst.admitted.widths
       (traceBits (shape := shape) sheets) (inst.decodeStraddle sheets) (publicRows inst)) :
     CrossingLoadsAdmitted shape.configuration (routes inst).straddleLoad
@@ -244,12 +244,12 @@ theorem equations (mask : shape.configuration.mask = 3)
   have lines := lines_of_three mask
   have routing := realizes inst F128 _ B (inst.decodeStraddle sheets) hot
     (fun j => by obtain ⟨k, _, bc, addr, _, stored⟩ := selected j; exact ⟨k, bc, addr, stored⟩)
-    (loadsAdmitted inst sheets lines records)
+    (crossing_loads_admitted inst sheets lines records)
   have lanes := (residualsIff routing records).mp zero
   obtain ⟨C, embed, holds⟩ := lanes
   cases boolBits_eq_of_embed (b₁ := B) embed
   obtain ⟨reads, writes⟩ := registers lines hot selected holds
-  refine ⟨⟨B, fun _ _ => rfl, holds⟩, routing, integerEntries inst sheets integer, records,
+  refine ⟨⟨B, fun _ _ => rfl, holds⟩, routing, integer_records_hold inst sheets integer, records,
     positionSelected_of_oneHot B ?_, ?_, reads, writes, memory F128 hot,
     pcSuccessor_holds _ _ _, opened, outputs, initialMemory_holds _ _ _, entry, final, chunks, ?_, ?_⟩
   · intro j d

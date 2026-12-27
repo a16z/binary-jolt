@@ -1,4 +1,5 @@
 import BinaryJoltQed.Piop.Stages.M.Unreserved.TailCert
+import BinaryJoltQed.Piop.Stages.Rv64i.Checks
 
 /-!
 # The checks of the tail when RV64IM reserves no M record, as formulas
@@ -29,14 +30,14 @@ memory of `memory.value` read on those rows.
 * `eval_memoryReadOn`, `eval_memoryValueOn`: the checks of the memory stages on given rows.
 * `M.eval_configuredBytecodeEmpty`: the checks of the configured `memory.bytecode` with a zero
   `Advice` claim.
-* `M.eval_runLine_of`, `M.eval_outputLine_of`: one `run` line, and the last line, when the
-  stage's checks and output are already written out.
 * `M.eval_unreservedTail`: the checks of the tail, stage by stage, as formulas.
 
 ## Implementation notes
 
-The proof of `M.eval_unreservedTail` nests one `M.eval_runLine_of` step per `run` line, each fed
-with that stage's check lemma, so no rewrite walks the checks of the earlier stages. The input
+The proof of `M.eval_unreservedTail` nests one `eval_run_of` step per `run` line
+(`ScopeBlock.lean`), each fed with that stage's check lemma, so no rewrite walks the checks of the
+earlier stages. `reduce.cycles` runs on the plain RV64I shape, whose checks are
+`eval_cycleReduction_plain`. The input
 builders of the tail are then unfolded by `dsimp`, and the rest is definitional.
 -/
 
@@ -60,7 +61,8 @@ variable (mem : MemoryView) {O : OracleBundle} (bitsOf : O.Data → mem.BitTable
   (rows : Tables.PublicRows mem.logKRam mem.logKBytecode)
 
 /-- **The transcript of `memory.read` on the rows `rows`**, as `readTranscript`: the draws `τ`,
-`γ`, `γ_p`, the batching coefficients `β`, the rounds and the sent values. -/
+`γ`, `γ_p`, the batching coefficients `β`, the rounds and the sent values.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::verify_stream` (from line 379) -/
 def readTranscriptOn (τ : Fin mem.logKRam → F128) (γ : Fin 3 → F128) (γp : F128)
     (β : ReadMember → F128) (rounds : OracleTranscript (readBatch mem bitsOf rows).roundsSpec)
     (sent : ReadValues) : OracleTranscript (memoryReadStage mem bitsOf rows).spec :=
@@ -113,7 +115,8 @@ theorem eval_memoryReadOn (x : ReadInput mem) (d : O.Data) (τ : Fin mem.logKRam
   rw [mul_one]
   rfl
 
-/-- **The transcript of `memory.value` on the rows `rows`**, as `memoryValueTranscript`. -/
+/-- **The transcript of `memory.value` on the rows `rows`**, as `memoryValueTranscript`.
+`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::verify_stream` (from line 278) -/
 def memoryValueTranscriptOn (γ : Fin 2 → F128) (β : ValueMember → F128)
     (rounds : OracleTranscript (valueBatch mem bitsOf rows).roundsSpec) (values : ValueValues) :
     OracleTranscript (memoryValueStage mem bitsOf rows).spec :=
@@ -161,59 +164,31 @@ end Memory
 
 namespace M
 
-/-! ## One `run` line -/
-
-section Lines
-
-variable {O : OracleBundle} {In Out B : Type} {q : OracleProtocolSpec}
-
-/-- **A `run` line whose stage evaluates to `(c, y, d)`, followed by a rest that evaluates to
-`(c', z)` at `y`**: the checks `c ++ c'` and the rest's output and data. This is
-`eval_stage_bind` with both evaluations already written out, so that a block's checks are proved
-by nesting one step per `run` line. -/
-theorem eval_runLine_of {s : Stage O In Out} {k : Out → Choreo .oracle (.base O) O Unit Unit B q}
-    {x : In} {d : O.Data} {tr₁ : OracleTranscript s.spec} {tr : OracleTranscript q} {c c'}
-    {y : Out} {z} (h : (s.script x).eval d tr₁ = (c, y, d)) (hk : (k y).eval d tr = (c', z)) :
-    ((s.script x).bind k).eval d (Generic.Transcript.append _ (fun _ => _) tr₁ tr) =
-      (c ++ c', z) := by
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [h]
-  dsimp only
-  rw [hk]
-
-/-- **The last `run` line and the `output` line, when the stage evaluates to `(c, y, d)`**. -/
-theorem eval_outputLine_of {s : Stage O In Out} {x : In} {d : O.Data}
-    {tr₁ : OracleTranscript s.spec} {c} {y : Out} (h : (s.script x).eval d tr₁ = (c, y, d)) :
-    ((s.script x).bind fun u => outputLine u).eval d
-        (Generic.Transcript.append _ (fun _ => _) tr₁ ⟨⟩) = (c, y, d) := by
-  erw [Choreo.eval_bind]
-  dsimp only
-  rw [h]
-  exact Prod.ext (List.append_nil c) rfl
-
-end Lines
-
 variable {admitted : Admitted} {O : OracleBundle} (native : NativeConfiguration admitted)
   (bitsOf : O.Data → BitTable admitted)
 
 /-! ## The configured `memory.bytecode` -/
 
 /-- The draw of the coefficients of the configured `memory.bytecode`, with the mirror claim
-beside it, as `BytecodeView.addressStage` draws them. -/
+beside it, as `BytecodeView.addressStage` draws them.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::draw_host_challenges` (lines
+351-360) -/
 abbrev configuredEmptyDraw :=
   native.view.draw (rv64imAdvice native) ConfiguredBytecodeInput.toView bitsOf id
     fun x d => BytecodeMirrorRestricted native.view.layout x.toView.points.r₃ (bitsOf d)
 
 /-- The halt check of the configured `memory.bytecode`, which embeds the RV64I input claims with a
-zero `Advice` claim, as `BytecodeView.stage` runs it. -/
+zero `Advice` claim, as `BytecodeView.stage` runs it.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt` (lines
+325-349) -/
 abbrev configuredEmptyHalt :=
   native.view.haltCheckStage (O := O)
     (fun x : BytecodeInput admitted => (⟨x, fun _ => 0⟩ : ConfiguredBytecodeInput admitted Unit))
     fun x d => native.view.InputHolds (rv64imAdvice native) x.toView (bitsOf d) ∧
       BytecodeMirrorRestricted native.view.layout x.toView.points.r₃ (bitsOf d)
 
-/-- The transcript of the address reduction of the configured `memory.bytecode`. -/
+/-- The transcript of the address reduction of the configured `memory.bytecode`.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-117` -/
 def configuredAddressTranscript (γ : BytecodeTerm ⊕ Unit → F128) (β : Unit → F128)
     (rounds : OracleTranscript
       (configuredBytecodeBatch native (rv64imAdvice native) bitsOf).roundsSpec) (z : F128) :
@@ -224,7 +199,8 @@ def configuredAddressTranscript (γ : BytecodeTerm ⊕ Unit → F128) (β : Unit
 
 /-- **The transcript of the configured `memory.bytecode` with a zero `Advice` claim**: the halt
 check sends and draws nothing, then the coefficients `γ` (17 native, one for `Advice`), `β`, the
-rounds and `z_bc`. -/
+rounds and `z_bc`.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:106-117` -/
 def configuredBytecodeEmptyTranscript (γ : BytecodeTerm ⊕ Unit → F128) (β : Unit → F128)
     (rounds : OracleTranscript
       (configuredBytecodeBatch native (rv64imAdvice native) bitsOf).roundsSpec) (z : F128) :
@@ -233,7 +209,9 @@ def configuredBytecodeEmptyTranscript (γ : BytecodeTerm ⊕ Unit → F128) (β 
     (configuredAddressStage native (rv64imAdvice native) bitsOf) ⟨⟩
     (configuredAddressTranscript native bitsOf γ β rounds z)
 
-/-- The checks of the address reduction of the configured `memory.bytecode`. -/
+/-- The checks of the address reduction of the configured `memory.bytecode`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::native_terminal` (from line
+1046) -/
 private theorem eval_configuredAddress (x : ConfiguredBytecodeInput admitted Unit) (d : O.Data)
     (γ : BytecodeTerm ⊕ Unit → F128) (β : Unit → F128)
     (rounds : OracleTranscript
@@ -295,7 +273,9 @@ variable (view : TableView admitted O) (mirror : MirrorSet admitted.widths)
 
 /-- **The transcript of the tail with no M record**: the transcripts of `memory.read`
 (`trRead`), `memory.value` (`trValue`), the configured `memory.bytecode` (`trBytecode`),
-`reduce.cycles` (`trReduce`) and `open.columns` (`trOpen`), in order. -/
+`reduce.cycles` (`trReduce`) and `open.columns` (`trOpen`), in order.
+`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:40-114`,
+`crates/binary-jolt-verifier/src/verifier/openings.rs:92-125` -/
 def unreservedTailTranscript {shape : CycleBatchShape admitted}
     (trRead : OracleTranscript (memoryReadStage admitted bitsOf native.pub).spec)
     (trValue : OracleTranscript (memoryValueStage admitted bitsOf native.pub).spec)
@@ -309,24 +289,6 @@ def unreservedTailTranscript {shape : CycleBatchShape admitted}
         Generic.Transcript.append _ (fun _ => _) trReduce <|
           Generic.Transcript.append _ (fun _ => _) trOpen ⟨⟩
 
-/-- The checks of `reduce.cycles` on the plain RV64I shape, where no member defers. -/
-private theorem eval_reducePlain (x : CycleInput view (plainRv64iShape mirror)) (d : O.Data)
-    (θ : CycleCoefficients (plainRv64iShape mirror))
-    (β : CycleBatchMember (plainRv64iShape mirror).familyCount.isSome → F128)
-    (rounds : OracleTranscript (cycleBatch view (plainRv64iShape mirror)).roundsSpec)
-    (C : Fin view.traceColumns → F128) :
-    ((cycleReductionStage view (plainRv64iShape mirror)).script x).eval d
-        (cycleTranscript view (plainRv64iShape mirror) θ β rounds C) =
-      let B := cycleBatch view (plainRv64iShape mirror)
-      let σ := ∑ m, β m * m.claim x θ
-      let tr := B.decode σ rounds
-      let r₆ := B.point tr
-      (B.roundChecks σ tr ++
-          [⟨"terminal", decide (B.finalValue σ tr = ∑ m, β m * m.term x θ r₆ C)⟩],
-        ⟨r₆, C, none⟩, d) := by
-  refine (eval_cycleReduction view (plainRv64iShape mirror) x d θ β rounds C).trans ?_
-  have none : cycleDeferred view (plainRv64iShape mirror) = none := rfl
-  simp only [none, ne_eq, not_true_eq_false, false_or, reduceCtorEq, ↓reduceIte, Option.map_none]
 
 /-- **The verifier's checks of the tail with no M record**, as formulas, on the plain RV64I cycle
 shape that the RV64IM chain with no M record passes. On the transcript given by each stage's
@@ -460,14 +422,14 @@ theorem eval_unreservedTail (x : TailInput view (plainRv64iShape mirror)) (d : O
   have value (y) := eval_memoryValueOn admitted bitsOf native.pub y d γValue βValue roundsValue
     rdWa store inc ramRa
   have bytecode (y) := eval_configuredBytecodeEmpty native bitsOf y d γBc βBc roundsBc zBc
-  have reduce (y) := eval_reducePlain view mirror y d θ βReduce roundsReduce C
+  have reduce (y) := eval_cycleReduction_plain admitted view mirror y d θ βReduce roundsReduce C
   have opening (y) : ((columnOpeningStage view (plainRv64iShape mirror) oracle).script y).eval d
       (directOpeningTranscript view (plainRv64iShape mirror) oracle.bits π ρ) = _ :=
     eval_directOpening (view := view) (shape := plainRv64iShape mirror) (oracle := oracle.bits)
       (x := y) (d := d) (π := π) (ρ := ρ)
   rw [unreservedTail_eq_bind]
-  refine (eval_runLine_of (read _) (eval_runLine_of (value _) (eval_runLine_of (bytecode _)
-    (eval_runLine_of (reduce _) (eval_outputLine_of (opening _)))))).trans ?_
+  refine (eval_run_of (read _) (eval_run_of (value _) (eval_run_of (bytecode _)
+    (eval_run_of (reduce _) (eval_output_of (opening _)))))).trans ?_
   dsimp only [readInputOf, valueInputOfRead, bytecodeInputOf, unreservedCycleInputOf,
     unreservedCycleRecordOf, sheetFoldStart, SheetFoldInput.start, Option.isNone_none]
   exact Prod.ext (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·)

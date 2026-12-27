@@ -28,14 +28,13 @@ open BinaryJoltQed.Spec (AdmissibleRun Instance Shape haltPc ramImage sailInit)
 open BinaryJoltQed.Spec.Epoch1 (classCount classType classType_straddlePair
   classCount_crossing_eq_zero straddleClassOf straddlePairOf straddleType_classType)
 open BinaryJoltQed.Verifier.Transcript (F128)
-open private lower_of_base_instruction from BinaryJoltQed.Cycle.M
-open private replayObligations from
-  BinaryJoltQed.Piop.Ports.Proofs.Run.ReplayStep
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers)
+open BinaryJoltQed.Constraints.Run.Epoch1 (native_replay_obligations)
 open private pairOf_fetch crossingCountOf from BinaryJoltQed.Spec.Proofs.Counts.Epoch1
 
 /-- The odd bucket has a member. Agreement fixes both fields of that member's class.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs::straddle_class` -/
-private theorem recordOfPair {K : ℕ} {cfg : Configuration} {prog : Program} {w : Window K}
+theorem straddle_record_of_pair {K : ℕ} {cfg : Configuration} {prog : Program} {w : Window K}
     {σ : State K} {i : Instr} {bc : BytecodeRow} {base : BaseWords} {parts : SourceParts}
     {rs : List StraddleRecord} {cycle : ℕ} {pair : StraddlePair}
     (lines : cfg.ZicclsmLines) (enabled : w.zicclsm = true)
@@ -64,7 +63,7 @@ private theorem recordOfPair {K : ℕ} {cfg : Configuration} {prog : Program} {w
     · contradiction
   have access : i.isAccess = true := by cases i <;> first | rfl | simp [crossingPair] at hit
   have baseOp : i.inM = false := by cases i <;> first | rfl | contradiction
-  rw [(lower_of_base_instruction _ _ _ _ baseOp).1] at lower
+  rw [(base_instruction_lowers _ _ _ _ baseOp).1] at lower
   cases lower
   have dec := (Configured.laneWords_relation _ _ _ _ _ ob.pos).mp lane
   cases i with
@@ -115,7 +114,7 @@ private theorem sameIndex {f : Family} {a b : Fin f.flagCount}
 /-- Follow a reconstructed record back through the public tile. Its class-local rank
 points to the original cycle, regardless of the other records in the same bucket.
 `crates/binary-jolt-arith/src/family/capacity/entries.rs::RecordEntries::class_tiles` -/
-private theorem rankOfRecord {T : ℕ} {B : Fin T → Fin 256 → Bool} {widths : ChunkWidths}
+theorem class_rank_of_record {T : ℕ} {B : Fin T → Fin 256 → Bool} {widths : ChunkWidths}
     {pub : PublicRows (logKRam widths) (logKBytecode widths)} {rows : List CrossingRow}
     (tables : ∀ family : Family, Table family)
     (layout : rows = (tables .load).live ++ (tables .store).live)
@@ -212,12 +211,12 @@ private theorem liftedCount {shape : Shape} (inst : Instance shape)
       (((Spec.Epoch1.straddleType_eq_some_iff _ _).mp classified).symm.trans
         (classType_straddlePair f h))
     obtain ⟨_, k, found, validRow, _⟩ := final
-    have ob := replayObligations (w := machineWindow inst) admitted ordinary hot
+    have ob := native_replay_obligations (w := machineWindow inst) admitted ordinary hot
       ⟨k, found, validRow⟩ lanes straddling deltas t
-    obtain ⟨r, mem, matchPair⟩ := recordOfPair (cfg := shape.configuration)
+    obtain ⟨r, mem, matchPair⟩ := straddle_record_of_pair (cfg := shape.configuration)
       (w := machineWindow inst) ⟨enabled, ordinary⟩ (flag.trans enabled) lower ob
       ((Lane.holds_witness_iff _).mp (lanes t)) (checked t) access
-    exact rankOfRecord tables layout mem f h (matchPair.trans same)
+    exact class_rank_of_record tables layout mem f h (matchPair.trans same)
   · rw [classCount_crossing_eq_zero execution enabled crossing]
     exact Nat.zero_le _
 

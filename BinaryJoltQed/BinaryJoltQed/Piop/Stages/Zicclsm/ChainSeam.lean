@@ -75,7 +75,7 @@ slot point `x`. -/
 abbrev ZicclsmFrontParams.slotSide :
     SlotsPrefixInput adm.layout.logT (ZicclsmFrontOut adm) → O.Data → Option p.DataIndex →
       MvPolynomial (Fin 17) F128 :=
-  frontSide Delta (p.dataSide view bitsOf)
+  carrySide Delta (p.dataSide view bitsOf)
 
 /-- **The front's side output claims at `x`**: the carried claim, the protection side claims, the
 rank side claims, and the entry and output claims at `x`. -/
@@ -86,7 +86,7 @@ theorem ZicclsmFrontParams.slotSide_post_iff
       (∀ i, MvPolynomial.eval x (p.protectionSide d i) = 0) ∧
         (∀ i, MvPolynomial.eval x ((zicclsmLinkBits adm view bitsOf).rankSide d i) = 0) ∧
           p.IoSideAt bitsOf x d :=
-  (frontSide_post_iff Delta (p.dataSide view bitsOf) y d x).trans (and_congr Iff.rfl
+  (carrySide_post_iff Delta (p.dataSide view bitsOf) y d x).trans (and_congr Iff.rfl
     (Sum.forall.trans (and_congr Iff.rfl
       (Sum.forall.trans (and_congr Iff.rfl (p.ioSide_eval_iff bitsOf x d))))))
 

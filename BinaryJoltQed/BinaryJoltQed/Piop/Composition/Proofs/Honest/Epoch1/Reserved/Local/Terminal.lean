@@ -23,8 +23,9 @@ open EvalContext (mleAt slice eqAt)
 open Constraints.Run.Epoch1 (CrossingRow familyCount)
 open private extend_eq extend_constant extend_add extend_scale extend_indicator from
   BinaryJoltQed.Piop.Router.Cycles.Proofs.OpeningValues
-open private bridge_mle variant_distribute shift_source compare_source
-  branch_source memory_digit from BinaryJoltQed.Piop.Composition.Proofs.Interfaces
+open BinaryJoltQed.Piop.Composition
+  (bridge_weights_mleAt variant_selector_distribute shift_source_opening compare_source_opening
+   branch_source_opening memory_word_digit_mle)
 open private Configured.memory_pair from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Products
 open private initial_table from BinaryJoltQed.Piop.Integer.Bridge.Proofs.Bridge.Adapter
@@ -226,7 +227,7 @@ private theorem memory_wide_at (input : Input bridge.admitted) (r : Fin bridge.a
           true load .memory s j) =
       eqAt y 0 * word ram j + eqAt y 1 * word rd j + eqAt y 2 *
         mleAt (slice x 0 6) (fun a => if load then inc a j else 0) := by
-    refine Eq.trans ?_ (memory_digit (slice x 0 6) y (fun a => ram a j) (fun a => rd a j)
+    refine Eq.trans ?_ (memory_word_digit_mle (slice x 0 6) y (fun a => ram a j) (fun a => rd a j)
       (fun a => if load then inc a j else 0))
     apply congrArg (mleAt _)
     funext s
@@ -279,7 +280,7 @@ private theorem variant_product :
     mleAt point (fun _ => 1) * mleAt point (fun _ => 1) =
     w * Configured.routerTerm z input.slotPoint v 0
   rw [Native.ordinary_term _ _ _ 0 (by decide), variant_at bridge p, extend_constant, mul_one, mul_one]
-  exact variant_distribute _ _ _ _
+  exact variant_selector_distribute _ _ _ _
 
 /-- Shift uses the second operand and the selected position. -/
 private theorem shift_product :
@@ -302,7 +303,7 @@ private theorem shift_product :
         (Placed.rows p data) bridge.bytecode.pub z ((portGeometry p.frame).occupied .load)
         (Protocol.Router.toLane .shift))
       (fun i => input.slotPoint (Router.Slots.sourceSlot z .shift i))) = v.base.rs2 :=
-    shift_source bridge.bytecode input.slotPoint point (bridge.trace data) [] true
+    shift_source_opening bridge.bytecode input.slotPoint point (bridge.trace data) [] true
   change w * mleAt point (cycleFactor bridge.admitted
       (Constraints.Run.Epoch1.source bridge.admitted.widths (fieldTable (bridge.trace data))
         (Placed.rows p data) bridge.bytecode.pub z ((portGeometry p.frame).occupied .load)
@@ -367,7 +368,7 @@ private theorem compare_product :
       (fun i => input.slotPoint (Router.Slots.sourceSlot z .compare i))) =
       compareWordWeight x 0 * v.base.rs1 + compareWordWeight x 1 * v.base.rs2 +
         compareWordWeight x 2 * v.base.imm + compareOneWeight x :=
-    compare_source bridge.bytecode x point (bridge.trace data) [] true
+    compare_source_opening bridge.bytecode x point (bridge.trace data) [] true
   change w * mleAt point (cycleFactor bridge.admitted
       (Constraints.Run.Epoch1.source bridge.admitted.widths (fieldTable (bridge.trace data))
         (Placed.rows p data) bridge.bytecode.pub z ((portGeometry p.frame).occupied .load)
@@ -400,7 +401,7 @@ private theorem branch_product :
         (Protocol.Router.toLane .branch))
       (fun i => input.slotPoint (Router.Slots.sourceSlot z .branch i))) =
       branchWordWeight x 0 * v.base.fallThroughPC + branchWordWeight x 1 * v.base.pcPlusImm :=
-    branch_source bridge.bytecode x point (bridge.trace data) [] true
+    branch_source_opening bridge.bytecode x point (bridge.trace data) [] true
   change w * mleAt point (cycleFactor bridge.admitted
       (Constraints.Run.Epoch1.source bridge.admitted.widths (fieldTable (bridge.trace data))
         (Placed.rows p data) bridge.bytecode.pub z ((portGeometry p.frame).occupied .load)
@@ -458,6 +459,6 @@ private theorem terminal (front : IntegerLayout p) (fit : BridgeShape p)
   change _ = (Router.Cycles.cycleProduct (FixedCycleCoordinates.initial bridge.admitted)
     (CrossingRegistration.IntegerHost.factors bridge p input index data)).eval point
   simp only [Router.Cycles.cycleProduct, restrictedCycleTable, FixedCycleCoordinates.initial,
-    CMvPolynomial.eval_mul, initial_table, bridge_mle]
+    CMvPolynomial.eval_mul, initial_table, bridge_weights_mleAt]
 
 end BinaryJoltQed.Piop.Composition.Epoch1.ReservedCompleteness.LocalTerminal

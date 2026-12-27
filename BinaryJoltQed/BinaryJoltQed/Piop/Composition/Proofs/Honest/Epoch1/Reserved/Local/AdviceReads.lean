@@ -19,14 +19,14 @@ namespace BinaryJoltQed.Piop.Composition.Epoch1.ReservedCompleteness.LocalAdvice
 open Spec Integer Integer.Records
 open Integer.Records.Admission
 open private Admission.shared_tiles from BinaryJoltQed.Piop.Integer.Records.Proofs.Admission.Plan
-open private rank_lookup from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (atRank_eq_canonical_get)
 open private LocalPacking.counts LocalPacking.upper_entry LocalPacking.half_width
   LocalPacking.integer_dimensions LocalPacking.rank_entry LocalPacking.rank_bound from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Packing
 open private LocalCells.shared_cell LocalCells.upper_cell from
   BinaryJoltQed.Piop.Composition.Proofs.Honest.Epoch1.Reserved.Local.Cells
 open Interactive Hosted Integer Integer.Records Integer.Bridge Verifier.Transcript
-open private record_rank from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (recordRanks_of_atRank)
 open private positive_wide from BinaryJoltQed.Piop.Integer.Records.Proofs.Witness.Packing
 open private MachineProofs.packed_record MachineProofs.packed_advice from
   BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
@@ -96,7 +96,7 @@ private theorem upper_indices (width : u.physical.sharedWidth = 32) :
   subst other
   rw [Spec.Epoch1.PlacedHeader.integerRanks, Admission.shared_tiles, ← LocalPacking.counts u] at hit
   have found : u.packing.placement.atRank rank = some (op, index) :=
-    (rank_lookup u.packing.placement rank).trans hit
+    (atRank_eq_canonical_get u.packing.placement rank).trans hit
   simp only [Function.comp_def, keep, rank_record_eq u v, found, Option.any_some, width]
   cases op <;> rfl
 
@@ -185,7 +185,7 @@ theorem reads_advice (data : bundle.Data) :
   intro rank _ op index atRank bit low
   let p := u.packing.placement
   rw [rank_record_eq u v] at atRank
-  obtain ⟨active, rfl⟩ := record_rank p atRank
+  obtain ⟨active, rfl⟩ := recordRanks_of_atRank p atRank
   have inside := LocalPacking.rank_bound u (LocalPacking.rank_entry u active)
   have limit : bit.val < 64 := bit.isLt
   rw [packed_source u (read data) op index active,

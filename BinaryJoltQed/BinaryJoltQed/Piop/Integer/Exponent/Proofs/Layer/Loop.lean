@@ -69,8 +69,8 @@ private theorem invariant_root :
 private theorem invariant_leaf :
     invariant s a p v ad a.layerCount = leafLanguage s a p v ad := by
   refine Set.ext fun x => ?_
-  simp only [invariant, correct, leafLanguage, Set.mem_ofPred_eq, interpolate_leaves,
-    lt_self_iff_false, false_implies, true_and]
+  simp only [invariant, correct, layerCorrect, leafLanguage, Set.mem_ofPred_eq,
+    interpolate_leaves, lt_self_iff_false, false_implies, true_and]
   exact and_congr_right fun _ =>
     ⟨fun h k hk => (eval_residual s a p v ad k hk x.2 x.1.point).symm.trans (h k hk),
      fun h k hk => (eval_residual s a p v ad k hk x.2 x.1.point).trans (h k hk)⟩

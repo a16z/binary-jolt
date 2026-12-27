@@ -16,7 +16,7 @@ open BinaryJoltQed.Bytecode (BytecodeRow Configuration BaseWords SourceParts sto
 open BinaryJoltQed.Protocol.Layout (ChunkWidths)
 open BinaryJoltQed.Protocol.Tables (PublicRows logKRam logKBytecode)
 
-open private lower_of_base_instruction cycleRelation_m_iff from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers m_row_cycleRelation_iff)
 open private load_location from BinaryJoltQed.Constraints.Run.Proofs.Registers
 
 variable {K : ℕ} {cfg : Configuration} {prog : Program} {w : Window K}
@@ -67,7 +67,7 @@ theorem crossing_spec (lines : cfg.ZicclsmLines)
     simp [no, BytecodeRow.crosses_word_eq, width]
   | true =>
     have hm : i.inM = false := by cases i <;> first | rfl | contradiction
-    rw [(lower_of_base_instruction _ _ _ _ hm).1] at lower
+    rw [(base_instruction_lowers _ _ _ _ hm).1] at lower
     cases lower
     have dec := (Configured.laneWords_relation _ _ _ _ _ ob.pos).mp lane
     cases i with
@@ -135,8 +135,8 @@ private theorem encode_fields (encode : IntegerEncoder)
       cases i <;> try contradiction
       all_goals
         cases lower
-        exact (cycleRelation_m_iff _ _ _ _ _ _ _ _ _ _ pos).mpr
-          ((cycleRelation_m_iff _ _ _ _ _ _ _ _ _ _ ob.pos).mp lane)
+        exact (m_row_cycleRelation_iff _ _ _ _ _ _ _ _ _ _ pos).mpr
+          ((m_row_cycleRelation_iff _ _ _ _ _ _ _ _ _ _ ob.pos).mp lane)
     · rintro _ h
       cases h
       rfl

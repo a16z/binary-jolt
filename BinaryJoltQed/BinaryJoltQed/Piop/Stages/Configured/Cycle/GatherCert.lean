@@ -15,7 +15,6 @@ coefficient per member, then $t$ rounds, as Rust's `engine::verify` draws them.
 
 ## Main results
 
-* `cubeSum_fintype_sum`: the cube sum of a finite sum of polynomials.
 * `CycleGather.groupOn_memberFacts`: the member facts of the gather member.
 * `CycleGather.stageOn_cert`: the hosted stage is certified.
 * `CycleGather.readsNative_of_subsingleton`: a gather that reads nothing native reads true values.
@@ -38,12 +37,6 @@ open BinaryJoltQed.Protocol
 open BinaryJoltQed.Protocol.EvalContext (mleAt)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open scoped ENNReal
-
-/-- The sum over the cube of a finite sum of polynomials is the sum of their sums. -/
-theorem cubeSum_fintype_sum {n : ℕ} {κ : Type} [Fintype κ] (p : κ → MvPolynomial (Fin n) F128) :
-    Hosted.cubeSum (∑ s, p s) = ∑ s, Hosted.cubeSum (p s) := by
-  simp only [Hosted.cubeSum, map_sum]
-  exact Finset.sum_comm
 
 namespace CycleGather
 
