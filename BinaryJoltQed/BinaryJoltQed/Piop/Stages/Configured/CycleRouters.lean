@@ -286,7 +286,8 @@ def sourceValue (x : Fin 17 → F128) : LaneRouter → (cfg.Cell → F128) → F
   | .memory, v =>
       eqAt (slice x 9 cfg.memoryBits) 0 * v (cfg.base .ramRead) +
         eqAt (slice x 9 cfg.memoryBits) 1 * v (cfg.base (.word 2)) +
-        ∑ u : {_u : Unit // cfg.inc = true}, eqAt (slice x 9 cfg.memoryBits) 2 * v (.inr (.inr u))
+        if h : cfg.inc = true then eqAt (slice x 9 cfg.memoryBits) 2 * v (.inr (.inr ⟨(), h⟩))
+        else 0
   | .compare, v =>
       eqAt (slice x 12 2) 0 * v (cfg.base (.word 0)) +
         eqAt (slice x 12 2) 1 * v (cfg.base (.word 1)) +
