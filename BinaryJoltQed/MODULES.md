@@ -2438,6 +2438,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Occupancy.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Occupancy.lean) | Straddle occupancy of a Zicclsm proof | hand-written |
 | [`Piop/Stages/Zicclsm/Outer.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Outer.lean) | `spartan.outer` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/OuterCert.lean) | The certificate of `spartan.outer` for `RV64I_Zicclsm` | hand-written |
+| [`Piop/Stages/Zicclsm/Placement.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Placement.lean) | The segment allocator | hand-written |
 | [`Piop/Stages/Zicclsm/RouteAlgebra.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouteAlgebra.lean) | The route algebra of `router.slots` for any slot geometry and routes | hand-written |
 | [`Piop/Stages/Zicclsm/RouterSlots.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlots.lean) | `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/RouterSlotsCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlotsCert.lean) | The certificate of `router.slots` for `RV64I_Zicclsm` | hand-written |
