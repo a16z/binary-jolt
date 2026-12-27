@@ -30,7 +30,7 @@ stage is the RV64I stage of `Memory/Bytecode.lean` with three changes.
   (`Configuration::bytecode_coefficients`,
   `crates/binary-jolt-arith/src/configuration.rs:194-196`).
 * The membership term sums the configured variant lanes, `45 + adv` of them
-  (`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:513-527`, `membership`).
+  (`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:513-526`, `membership`).
 
 The added terms are a finite family `A` with row values `addedRow`, so that one definition serves
 every configuration: RV64IM takes one term, the `Advice` consumer; misaligned access takes the
