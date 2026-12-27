@@ -12,7 +12,7 @@ use crate::whir::{
     fold::FoldForm,
     join::{CommittedOpeningProof, JoinContext},
     join_schedule::Selection,
-    lanes::PACKING_FIELDS,
+    lanes::{PrivateJoin, PACKING_FIELDS},
     params::{Level, ParameterSet, Queries, Schedule},
     wire::WhirOpeningProof,
 };
@@ -160,6 +160,35 @@ impl OpeningWireBound {
             bound.fields(count(FoldForm::Scalar.slots())?)?;
             bound.nonce(bits)?;
         }
+        Ok(bound)
+    }
+
+    /// A private join's entrance in its event order, then the tail's opening:
+    /// the bridge nonce, one mask claim per source, the entry nonce, the
+    /// common rounds, the joined root, each source's overflow, the root's
+    /// sample answers and each source's level-0 queries.
+    pub fn for_join(join: &PrivateJoin) -> Result<Self, WireBoundError> {
+        let (mut bound, sites) = (Self::default(), join.sites());
+        let levels = join.sources().iter().map(|source| source.levels().first());
+        let levels: Option<Vec<&Level>> = levels.collect();
+        let levels = levels.ok_or(WireBoundError::OpeningEncoding)?;
+        bound.nonce(sites.bridge)?;
+        bound.fields(count(levels.len())?)?;
+        bound.nonce(sites.entry)?;
+        for &bits in &sites.rounds {
+            bound.fields(count(FoldForm::Affine.slots())?)?;
+            bound.nonce(bits)?;
+        }
+        bound.add_bytes(32)?;
+        for level in &levels {
+            bound.fields(count(level.overflow_len())?)?;
+        }
+        bound.fields(count(join.tail().commit_samples())?)?;
+        for level in levels {
+            bound.nonce(level.grind_bits)?;
+            bound.merkle(level, None)?;
+        }
+        bound.append(Self::for_schedule(join.tail())?)?;
         Ok(bound)
     }
 

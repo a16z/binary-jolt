@@ -1,6 +1,8 @@
 //! Canonical commitment and opening encodings.
 
 use super::field::{pack, OpeningElement};
+#[cfg(feature = "prover")]
+use super::lanes::PrivateJoin;
 use super::{
     base::BaseClose,
     error::{checked_product, try_vec, WhirError, WhirPart, WhirPhase},
@@ -89,6 +91,67 @@ pub struct WhirOpeningProof {
     pub levels: Vec<WhirLevelProof>,
     pub closing_rounds: Vec<[OpeningElement; 2]>,
     pub closing_nonces: Vec<Option<u32>>,
+}
+
+/// A private join's entrance in transcript order (`specs/zk-whir.md`,
+/// "Opening event order"): the bridge nonce, every source's mask claim, the
+/// entry nonce, the aggregate rounds, the joined root, every source's
+/// overflow, the root's sample answers, then each source's positions nonce,
+/// leaves and digests. The tail's opening follows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoinEntrance {
+    pub bridge_nonce: Option<u32>,
+    pub masks: Vec<OpeningElement>,
+    pub entry_nonce: Option<u32>,
+    pub rounds: Vec<RoundRecord>,
+    pub round_nonces: Vec<Option<u32>>,
+    pub root: Digest,
+    pub overflows: Vec<Vec<OpeningElement>>,
+    pub answers: [OpeningElement; 2],
+    pub queries: Vec<(Option<u32>, Leaves, Vec<DigestLanes>)>,
+}
+
+#[cfg(feature = "prover")]
+impl JoinEntrance {
+    /// The ordered bytes of the entrance and then `tail` under `join`.
+    pub fn write_ordered(
+        &self,
+        out: &mut Vec<u8>,
+        join: &PrivateJoin,
+        tail: &WhirOpeningProof,
+    ) -> Result<(), WhirError> {
+        let sources = join.sources().iter().map(|source| source.levels().first());
+        let levels: Option<Vec<_>> = sources.collect();
+        let levels = levels.ok_or(WhirError::InvalidSchedule { level: 0 })?;
+        let sites = join.sites();
+        for (expected, actual) in [
+            (levels.len(), self.masks.len()),
+            (levels.len(), self.overflows.len()),
+            (levels.len(), self.queries.len()),
+            (sites.rounds.len(), self.rounds.len()),
+            (sites.rounds.len(), self.round_nonces.len()),
+        ] {
+            WhirCommitment::check_length(WhirPart::Levels, expected, actual)?;
+        }
+        write_nonce(out, sites.bridge, self.bridge_nonce);
+        write_elements(out, &self.masks);
+        write_nonce(out, sites.entry, self.entry_nonce);
+        let rounds = self.rounds.iter().zip(&self.round_nonces);
+        for ((round, &nonce), &bits) in rounds.zip(&sites.rounds) {
+            write_elements(out, round.values());
+            write_nonce(out, bits, nonce);
+        }
+        out.extend_from_slice(&self.root);
+        self.overflows.iter().for_each(|h| write_elements(out, h));
+        write_elements(out, &self.answers);
+        for ((nonce, leaves, digests), level) in self.queries.iter().zip(levels) {
+            write_nonce(out, level.grind_bits, *nonce);
+            for lane in leaves.lanes().iter().chain(digests.as_flattened()) {
+                out.extend_from_slice(&lane.to_le_bytes());
+            }
+        }
+        tail.write_ordered(out, join.tail())
+    }
 }
 
 /// Static levels share the trace grammar; their final round owns the terminal nonce.

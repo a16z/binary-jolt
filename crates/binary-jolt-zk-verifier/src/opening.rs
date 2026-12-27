@@ -113,11 +113,6 @@ impl Coordinates {
         at.ok_or(OpeningError::Layout)
     }
 
-    /// The main cells, which the opening weighs by their multilinear extension.
-    pub fn main(&self) -> usize {
-        self.main
-    }
-
     fn bridge(&self) -> usize {
         self.pads + self.private
     }
