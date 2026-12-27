@@ -35,14 +35,21 @@ the source table read at `r₃` is the verifier's source at the true cells
 
 * `CycleRouters`: the tables and the verifier's source of the five routers.
 * `CycleRoutersInput`, `CycleRoutersOutput`: the input and output claims.
+* `CycleRouters.factors`, `CycleRouters.term`, `CycleRouters.honest`, `CycleRouters.FoldsHold`:
+  the member's factor tables, the verifier's term, the true cells at `r₃`, and the fold claims.
 * `CycleRouters.batch`: the batch, with `t` rounds of degree five.
 * `CycleRouters.bitPointSide`, `CycleRouters.keptSide`: side families of word-bit tables reduced
   to `(x_{0:6}, r₃)`, and of claims passed on unchanged.
-* `RouterBaseCell`, `CycleRouterConfig`: the cells of a configuration and its verifier sources.
+* `RouterBaseCell`, `CycleRouterConfig`: the cells of a configuration and its verifier sources;
+  `CycleRouterConfig.sourceValue`, `CycleRouterConfig.selectors` and `CycleRouterConfig.routers`
+  build a `CycleRouters` from them.
 
 ## Main statements
 
-* `CycleRouters.batch_memberFacts`: the member facts.
+* `CycleRouters.eval_batch`: the verifier's checks on a full transcript, the round checks and
+  the terminal check `v' = ∑_ρ β_ρ · eq(r₁, r₃) · Source_ρ · ∏_ℓ Select_{ρ,ℓ}`.
+* `CycleRouters.term_honest`, `CycleRouters.batch_memberFacts`: the term at the true cells is the
+  member's value, and the member facts.
 * `CycleRouters.batch_rounds`, `CycleRouters.batch_degree`: `t` rounds of degree five.
 * `CycleRouters.bitPointSide_zero_iff`, `CycleRouters.keptSide_zero_iff`: the side claims of the
   two side families.
@@ -131,12 +138,16 @@ namespace CycleRouters
 
 variable {O : OracleBundle} {t : ℕ} (R : CycleRouters O t)
 
-/-- The factor tables of the member of router `ρ`: `eq(r₁, ·)`, the source and the selectors. -/
+/-- **The factor tables of the member of router `ρ`**, in product order: `y ↦ eq(r₁, y)`, the
+source table `Source_ρ(x_src, ·)` and the selector tables `Select_{ρ,ℓ}(x, ·)`. The member's
+polynomial is the product of their extensions, and its cube sum is the fold `Fold_ρ(x)`. -/
 def factors (d : O.Data) (c : CycleRoutersInput t) (ρ : LaneRouter) :
     List (Fin (2 ^ t) → F128) :=
   (fun y => eq c.r₁ (bits y)) :: R.source d c.x ρ :: (R.selectors ρ).map (R.table d c.x)
 
-/-- The true cells at `r₃`: each cell table read at `r₃`. -/
+/-- **The true cells at `r₃`**: each cell table at the slot point `x` read at the cycle point
+`r₃`. These are what the honest prover sends after the rounds, and what the output claims say the
+sent cells are. -/
 def honest (d : O.Data) (x : Fin 17 → F128) (r : Fin t → F128) : R.Cell → F128 :=
   fun k => mleAt r (R.table d x k)
 
@@ -148,7 +159,9 @@ def term (c : CycleRoutersInput t) (r : Fin t → F128) (v : R.Cell → F128) (�
     F128 :=
   eq c.r₁ r * R.sourceValue c.x ρ v * ((R.selectors ρ).map v).prod
 
-/-- **The fold claims are true**: each fold is the cube sum of its member's factors. -/
+/-- **The fold claims are true**: the claimed fold of each router is
+`∑_{y ∈ {0,1}^t} eq(r₁, y) · Source_ρ(x_src, y) · ∏_ℓ Select_{ρ,ℓ}(x, y)`, the cube sum of the
+product of its member's factors. These are the input claims of the batch. -/
 def FoldsHold (c : CycleRoutersInput t) (d : O.Data) : Prop :=
   ∀ ρ, c.fold ρ = ∑ y, ((R.factors d c ρ).map fun f => f y).prod
 
@@ -175,13 +188,16 @@ def batch : Batch O (CycleRoutersInput t) (CycleRoutersOutput t R.Cell) where
   Pre c d := R.FoldsHold c d
   Post y d := y.values = R.honest d y.input.x y.r₃
 
-/-- The batch has the `t` cycle rounds. -/
+/-- **The batch has the `t` cycle rounds**, one per cycle variable. -/
 theorem batch_rounds : R.batch.rounds = t := rfl
 
-/-- Every round of the batch has degree five. -/
+/-- **Every round of the batch has degree five**: `eq(r₁, ·)`, the source and at most three
+selectors are five multilinear factors. -/
 theorem batch_degree (j : Fin R.batch.rounds) : R.batch.degree j = 5 := rfl
 
-/-- The term of each router at the true cells is its member's value at `r₃`. -/
+/-- **The term of each router at the true cells is its member's value at `r₃`**: the verifier's
+term `eq(r₁, r₃) · sourceValue · ∏_ℓ v(Select_{ρ,ℓ})` at the honest cells is the member's
+polynomial at `r₃`, by `source_mle`. -/
 theorem term_honest (c : CycleRoutersInput t) (d : O.Data) (r : Fin t → F128) (ρ : LaneRouter) :
     R.term c r (R.honest d c.x r) ρ = eval r (onePartProd (R.factors d c ρ)) := by
   rw [eval_onePartProd]
@@ -206,6 +222,28 @@ theorem batch_memberFacts : R.batch.MemberFacts :=
       omega))
     (fun c d r ρ => R.term_honest c d r ρ)
 
+/-- **The verifier's checks**, in transcript order. On the coefficients `β`, the rounds and the
+sent cells `v`, the verifier makes the round checks of the rounds decoded from the combined claim
+`∑_ρ β_ρ Fold_ρ`, which give the cycle point `r₃` and the final value `v'`, then the terminal
+check `v' = ∑_ρ β_ρ · eq(r₁, r₃) · sourceValue_ρ(x, v) · ∏_ℓ v(Select_{ρ,ℓ})`, and outputs the
+input, `r₃` and `v`. No member is deferred and every member spans all rounds, so the terminal
+check has no residual and no idle scale.
+`crates/binary-jolt-verifier/src/stages/engine.rs::verify` (lines 723-799) -/
+theorem eval_batch (c : CycleRoutersInput t) (d : O.Data) (β : LaneRouter → F128)
+    (rounds : OracleTranscript R.batch.roundsSpec) (v : R.Cell → F128) :
+    (R.batch.stage.script c).eval d (R.batch.transcript β rounds v) =
+      let claim := ∑ ρ, β ρ * c.fold ρ
+      let tr := R.batch.decode claim rounds
+      let r₃ := R.batch.point tr
+      (R.batch.roundChecks claim tr ++ [⟨"terminal", decide (R.batch.finalValue claim tr =
+          ∑ ρ, β ρ * (eq c.r₁ r₃ * R.sourceValue c.x ρ v * ((R.selectors ρ).map v).prod))⟩],
+        ⟨c, r₃, v⟩, d) := by
+  have win (m : R.batch.Member) : R.batch.window m = MemberWindow.full := rfl
+  refine (R.batch.eval_stage c d β rounds v).trans ?_
+  simp only [show R.batch.deferred = none from rfl, reduceCtorEq, ↓reduceIte, ne_eq,
+    not_true_eq_false, false_or, Option.map_none, win, MemberWindow.idleScale_full, mul_one]
+  rfl
+
 /-! ### Side families -/
 
 variable {ι : Type}
@@ -219,8 +257,8 @@ private theorem mleAt_bitPoint (T : Fin 64 → Fin (2 ^ t) → F128) (p : Fin 6 
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
 
-/-- The multilinear extension in the cycle variables of a word-bit table read at the bit point
-`p`, `j ↦ T(p, j)`. -/
+/-- **A word-bit table at the bit point, in the cycle variables**: the multilinear extension of
+`j ↦ T(p, j)`, the table `T` on the 64 word bits and the cycles read at the bit point `p`. -/
 def bitPointPoly (T : Fin 64 → Fin (2 ^ t) → F128) (p : Fin 6 → F128) :
     MvPolynomial (Fin t) F128 :=
   MLE (onePart fun j => mleAt p fun bit : Fin 64 => T bit j)
