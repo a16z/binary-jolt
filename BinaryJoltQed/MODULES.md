@@ -1398,6 +1398,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/Bridge/Machine.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Machine.lean) | From the integer placement to the configured machine | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Bridge/Replay.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Bridge/Replay.lean) | Replay of the configured bridge | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Certificate.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Certificate.lean) | The M table's pointer certificate | hand-written |
+| [`Piop/Integer/Bridge/Proofs/CertificateLinear.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CertificateLinear.lean) | The M certificate residual is linear in the mirror coefficients | hand-written |
 | [`Piop/Integer/Bridge/Proofs/CommittedFront.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/CommittedFront.lean) | The logical vector of the committed arithmetic front | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Configured.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Configured.lean) | Proofs for the bridge on the configured trace | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Coverage.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Coverage.lean) | The discrepancies of coverage registration | hand-written |
