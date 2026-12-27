@@ -143,22 +143,25 @@ of the same statement** read at `(a_ram, r_bit)`, the mask-2 form of
 (`crates/binary-jolt-prover/src/key.rs:475-480`). -/
 theorem zicclsmTrueImageEval_eq_imageRam
     (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
-    (same : adm.statement = admitted.statement)
+    (same : adm.statement.program.lowestAddress = admitted.program.lowestAddress ∧
+      adm.statement.program.image = admitted.program.image ∧
+      adm.statement.memoryLayout = admitted.statement.memoryLayout ∧
+      adm.statement.inputs = admitted.statement.inputs ∧
+      adm.statement.outputs = admitted.statement.outputs)
     (x : ImageInput (adm.onLayout admitted hL).committedMeta) (d : O.Data) :
     trueImageEval _ (staticOf d) x =
       twoPartValue x.aRam x.rBit fun k i => Tables.wordBit (admitted.imageRam k) i := by
   have hs : (adm.onLayout admitted hL).committedMeta.imageStart = admitted.program.imageStart :=
-    congrArg (·.program.imageStart) same
+    show Verifier.imageStartOf _ _ = Verifier.imageStartOf _ _ by rw [same.1, same.2.1]
   have hs' : (adm.onLayout admitted hL).committedMeta.imageStart =
       (adm.onLayout admitted hL).statement.program.imageStart := rfl
   have hm : 2 + (adm.onLayout admitted hL).committedMeta.shape.rowBits .image =
       admitted.program.logImageWords :=
     (Nat.add_sub_cancel' (adm.onLayout admitted hL).committedMeta.imageGeTwo).trans
-      (congrArg (·.program.logImageWords) same)
+      (congrArg Verifier.logImageWordsOf same.2.1)
   have hw (n : ℕ) :
       statementImageWord (adm.onLayout admitted hL).statement n = admitted.imageWord n := by
-    rw [show (adm.onLayout admitted hL).statement = admitted.statement from same]
-    rfl
+    simp only [statementImageWord, Verifier.Admitted.imageWord, ZicclsmAdmitted.onLayout, same.2.1]
   have off (j : Fin (2 ^ (2 + (adm.onLayout admitted hL).committedMeta.shape.rowBits .image))) :
       (adm.onLayout admitted hL).committedMeta.imageStart + j.val <
         2 ^ Tables.logKRam (adm.onLayout admitted hL).committedMeta.widths := by
@@ -203,10 +206,14 @@ true image value is its initial image (`zicclsmTrueImageEval_eq_imageRam`), and
 `crates/binary-jolt-verifier/src/claims/val_evaluation.rs:251-284` adds the two terms. -/
 theorem zicclsmImageMatches_of_encodes
     (encodes : StaticEncodesZicclsm (adm.onLayout admitted hL) staticOf)
-    (same : adm.statement = admitted.statement) : ZicclsmImageMatches adm hL staticOf := by
+    (same : adm.statement.program.lowestAddress = admitted.program.lowestAddress ∧
+      adm.statement.program.image = admitted.program.image ∧
+      adm.statement.memoryLayout = admitted.statement.memoryLayout ∧
+      adm.statement.inputs = admitted.statement.inputs ∧
+      adm.statement.outputs = admitted.statement.outputs) : ZicclsmImageMatches adm hL staticOf := by
   have hio : adm.io = admitted.io := by
     have h := adm.ioOf
-    rw [same, admitted.ioOf] at h
+    rw [same.2.2.1, same.2.2.2.1, same.2.2.2.2, admitted.ioOf] at h
     exact (Except.ok.inj h).symm
   have hin : (adm.onLayout admitted hL).committedMeta.inputWord =
       admitted.committedMeta.inputWord := by
@@ -216,7 +223,7 @@ theorem zicclsmImageMatches_of_encodes
       (if admitted.io.inputIndex ≤ k ∧ k < admitted.io.inputIndex +
           wordCount admitted.statement.inputs then
         wordLE admitted.statement.inputs (k - admitted.io.inputIndex) else 0)
-    rw [hio, same]
+    rw [hio, same.2.2.2.1]
   intro d x
   refine Eq.trans ?_ (initialMemoryAt_eq_input_add_image admitted x.aRam x.rBit).symm
   exact congrArg₂ (· + ·) (congrArg (fun W : ℕ → UInt64 => twoPartValue x.aRam x.rBit

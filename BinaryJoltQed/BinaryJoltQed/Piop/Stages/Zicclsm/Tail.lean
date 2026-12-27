@@ -135,16 +135,16 @@ def onLayout (adm : ZicclsmAdmitted) (L : StageLayout) (h : adm.layout = L) :
   logKRam_eq := h ▸ adm.logKRam_eq
   logKBytecode_eq := h ▸ adm.logKBytecode_eq
   pub := statementPublicRows adm.statement adm.io adm.header.finalPc L.logKRam L.logKBytecode
-  encoded := by
-    subst h
-    rw [← adm.pub_eq]
-    exact adm.encoded
+  ramAligned := adm.ramAligned
+  admissible := h ▸ adm.admissible
   protectedWords := adm.protectedWords
   protectedOf := h ▸ adm.protectedOf
   occupancy := adm.occupancy
   census := adm.census
   ranks := adm.ranks
   ranks_le := adm.ranks_le
+  records_clog := adm.records_clog
+  ranks_lt := adm.ranks_lt
   placement := adm.placement
   rects_eq_nil := adm.rects_eq_nil
   io := adm.io
@@ -157,7 +157,7 @@ def onLayout (adm : ZicclsmAdmitted) (L : StageLayout) (h : adm.layout = L) :
 theorem onLayout_eq (adm : ZicclsmAdmitted) (L : StageLayout) (h : adm.layout = L) :
     adm.onLayout L h = adm := by
   subst h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, pub_eq⟩ := adm
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, pub_eq⟩ := adm
   subst pub_eq
   rfl
 
