@@ -104,17 +104,6 @@ local notation "tailZ" => zicclsmTailStage view.toSizedTable adm hL mirror G cla
 local notation "stageZ" => rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan K ν
   base tile pushW r₀ order oracle tailOf
 
-/-- The input claims of `zicclsmCyclesCarry` after a stage `s` include those of `s`. -/
-private theorem pre_of_cyclesCarry (Delta : ZicclsmFrontOut adm → O.Data → Prop)
-    (G : ZicclsmSlotGathers O (ZicclsmFrontOut adm)) (straddle : Bool)
-    (s : Stage O SpartanOuterInput
-      (ZicclsmSlotsOutput adm.layout.logT (ZicclsmFrontOut adm) straddle))
-    {x : SpartanOuterInput} {d : O.Data}
-    (h : (zicclsmCyclesCarry p viewF bitsOfF Delta G straddle s).Pre x d) : s.Pre x d := by
-  cases straddle
-  · exact h.1
-  · exact h.1
-
 /-- **The front's input claims give the input claims of the Zicclsm PIOP** (unproved premise):
 if the mask-2 lane residual vanishes, the value bind's identity holds, the data side family of
 the front (the combined protection table, the rank side family, the entry and output tables;
@@ -156,7 +145,7 @@ theorem rv64iZicclsmStage_haltingSailRun_sound {s : Shape} {i : Instance s}
   refine ⟨SoundAt.sound fun x d => (cert.soundAt x d).weaken (fun pre => ?_)
     (fun _ _ _ => trivial), cert.bound⟩
   obtain ⟨front₀, halts⟩ := pre
-  obtain ⟨residual, values, side⟩ := pre_of_cyclesCarry adm p viewF bitsOfF _ _ _ _ front₀
+  obtain ⟨⟨residual, values, side⟩, -⟩ := front₀
   have value := (Zicclsm.straddleValuesHold_iff (adm := adm) (view := viewF) (bitsOf := bitsOfF)
     (d := d)).mp values
   exact zicclsmPre_haltingSailRun_of_matches m (front d residual value side halts) value
