@@ -230,11 +230,6 @@ theorem summand_eq_routerFactors (c : RouterCyclesInput admitted) (ρ : LaneRout
 
 /-! ## The seam -/
 
-/-- The folds with value `v ρ` have the fold `v ρ` at router `ρ`. -/
-private theorem RouterSlotsFolds.get_ofFn_apply (v : LaneRouter → F128) (ρ : LaneRouter) :
-    (RouterSlotsFolds.ofFn v).get ρ = v ρ := by
-  cases ρ <;> rfl
-
 /-- **The fold claims of `router.cycles` are the output claims of `router.slots`**: at the input
 `z.cyclesInput`, each claimed fold is the cycle sum of the product of its member's factors exactly
 when each sent fold is the fold `Fold_ρ(x)` of its router (`routerSlotsStage_post`). -/
@@ -248,7 +243,7 @@ theorem routerFoldsHold_iff_post (z : RouterSlotsOutput admitted) :
       z.cyclesInput.fold ρ = ∑ j, ((routerFactors z.cyclesInput w ρ).map fun f => f j).prod ↔
         z.folds.get ρ = (slotTrueFolds admitted w z.r₁ z.x).get ρ := by
     rw [show z.cyclesInput.fold ρ = z.folds.get ρ by cases ρ <;> rfl, slotTrueFolds,
-      RouterSlotsFolds.get_ofFn_apply, sum]
+      RouterSlotsFolds.get_ofFn, sum]
   refine ⟨fun h => RouterSlotsFolds.ext ((each .variant).mp h.variant) ((each .shift).mp h.shift)
     ((each .memory).mp h.memory) ((each .compare).mp h.compare) ((each .branch).mp h.branch),
     fun post => ?_⟩
