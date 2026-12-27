@@ -218,12 +218,6 @@ theorem integerFront_cert_planned {hProth : ProthPrimesPrime}
     ctx.integerFront.Cert :=
   ctx.integerFront_cert planned.primePremise
 
-/-- `integerFront_cert_planned` under the name that the composed RV64IM chain still uses. -/
-theorem bitzFrontOStage_cert_planned {hProth : ProthPrimesPrime}
-    {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount) :
-    ctx.integerFront.Cert :=
-  ctx.integerFront_cert_planned planned
-
 /-- **The prefix's soundness error at the planner's source** is at most the published prime share
 `1/P + 2^(-128)` (below one, `publishedPrimeShare_lt_one`) plus the draws of the PIOP over
 `𝔽_q`: `(3m + [k > 1] + 1 + 2b) · wideDrawAtom(q_low)`, with `m`
