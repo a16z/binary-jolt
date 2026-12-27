@@ -2364,6 +2364,7 @@ import BinaryJoltQed.Piop.Stages.M.Tail.TailCert
 import BinaryJoltQed.Piop.Stages.M.Tail.TailClaims
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Middle
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Path
+import BinaryJoltQed.Piop.Stages.M.Unreserved.Sides
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Slots
 import BinaryJoltQed.Piop.Stages.Memory.Block
 import BinaryJoltQed.Piop.Stages.Memory.BlockCommitted
