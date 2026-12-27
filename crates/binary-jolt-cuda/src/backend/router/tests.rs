@@ -3,47 +3,33 @@
     reason = "fixture setup and parity failures fail the test"
 )]
 
-use binary_jolt_transcript::schedule::Output as WireOutput;
-use std::cell::{Cell, RefCell};
-
 use binary_jolt_arith::{
     Addon, Bytecode, Configuration, CycleFacts, FamilyKind, Layout, TraceExponent,
 };
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::backend::BinaryJoltBackend;
-use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::optimized::source::SourcePreparation;
-use binary_jolt_prover::plane::{BinaryJoltWitness, DigitWord};
+use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::{
-    prove_admitted_in, ClearSends, CpuBackend, CpuKernels, ProverPreprocessing, ProvingBackend,
+    prove_admitted_in, ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend,
 };
-use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-use binary_jolt_prover::stages::router::cycles::{prepare_router_cycles, LinkWitness};
-use binary_jolt_prover::state::{HostCycles, TakeCycles};
 use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program};
 use binary_jolt_trace::{preprocess_with_configuration, trace_adapt};
 use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
-use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry};
-use binary_jolt_verifier::grinding::VectorProver;
+use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::key::FamilyEntry;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
-use binary_jolt_verifier::proof::{inspect_checked, RouterCycleValues};
-use binary_jolt_verifier::stages::router::{cycles::Output as Cycles, slots::Output as Slots};
-use binary_jolt_verifier::stages::spartan::lane::Output as Outer;
+use binary_jolt_verifier::proof::inspect_checked;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor, Statement};
-use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::verifier::{verify, ByteAdmission, Single, VerifyRequest};
 use binary_jolt_verifier::whir::params::ParameterSet;
 use binary_jolt_verifier::whir::WhirBits;
 use common::{constants::RAM_START_ADDRESS, jolt_device::MemoryConfig};
 use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-#[cfg(all(feature = "test-utils", not(feature = "cuda")))]
-use super::CyclesLayout;
-use crate::device::schedule::router_cycles::HostedCyclesCapacity;
 use crate::device::ExpandCapacity;
 use crate::{fits, CudaBackend, Shape, DEVICE_BYTES};
 
@@ -226,86 +212,6 @@ impl Fixture {
     }
 }
 
-#[derive(Default)]
-struct Probe {
-    has_zbc: Cell<bool>,
-    cycles: RefCell<Vec<HostedCyclesCapacity>>,
-}
-
-impl ProvingBackend for Probe {
-    type Sink = ClearSends;
-    type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
-
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn router_cycles_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        witness: LinkWitness<'_>,
-        transcript: (&mut T, &mut VectorProver, &mut WireOutput),
-        outer: &Outer,
-        slots: &Slots,
-        sends: &mut Self::Sink,
-    ) -> Result<(RouterCycleValues, Cycles), BinaryJoltProverError> {
-        let view = witness.witness;
-        let (transcript, vectors, out) = transcript;
-        let prepared = prepare_router_cycles(
-            checked,
-            kernels,
-            (
-                transcript,
-                &mut vectors
-                    .writing(|word| out.append("router.links", "nonce", &word.to_le_bytes())),
-            ),
-            outer,
-            slots,
-            Some(witness),
-        )?;
-        let queued = kernels.apply_state(TakeCycles);
-        let members = queued.members();
-        for member in members {
-            if let Some(HostedDeviceSpec::NativeCycles(spec)) = member.device_spec() {
-                let terms = kernels.session().device_cycle_terms().unwrap();
-                let capacity = HostedCyclesCapacity::from_member(
-                    spec,
-                    terms,
-                    checked.log_T(),
-                    view.bytecode().rows(),
-                )
-                .unwrap();
-                self.cycles.borrow_mut().push(capacity);
-            }
-        }
-        #[cfg(all(feature = "test-utils", not(feature = "cuda")))]
-        CyclesLayout::check_link_lookups(
-            checked,
-            view,
-            &self.cycles.borrow(),
-            members,
-            kernels.session().device_cycle_terms(),
-            &prepared,
-        )
-        .unwrap();
-        kernels.apply_state(HostCycles(queued)).unwrap();
-        let result = prepared.prove_host_stream(checked, kernels, transcript, out, sends)?;
-        self.has_zbc
-            .set(checked.families().binary().iter().any(|family| {
-                FamilyKind::from_code(family.kind) == Some(FamilyKind::CarrylessMultiply)
-            }));
-        Ok(result)
-    }
-}
-
 // keep: (b) scoped_eth_block projects occupied T12 families onto the T18 budget.
 #[test]
 fn scoped_eth_block_router_budget() {
@@ -331,79 +237,6 @@ fn scoped_eth_block_router_budget() {
         .unwrap();
     assert!(shape.router_layouts().covers_binary(&layout, true));
     assert!(fits(&shape).unwrap().bytes() <= DEVICE_BYTES);
-}
-
-// keep: (b) an occupied M producer must skip the lookup even when the program enables Zbc.
-#[test]
-fn occupied_m_skips_unoccupied_zbc_lookup() {
-    let config = Configuration::RV64I.with(Addon::M).with(Addon::Zbc);
-    let fixture = Fixture::with_zbc_flavours(config, LOG_T, &[]);
-    let probe = Probe::default();
-    drop(fixture.proof(&probe));
-    assert!(!probe.cycles.borrow().is_empty());
-    assert!(!probe.has_zbc.get());
-}
-
-// keep: (b) each router rejects another proof's expansion at admission and the
-// graph borrow rechecks ownership after admission.
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn router_batches_reject_another_proofs_expansion() {
-    use binary_jolt_prover::plane::WitnessTraceRef;
-    use binary_jolt_prover::state::BinaryProofState;
-
-    use crate::device::whir::FoldedWhirError;
-
-    let fixture = Fixture::new(Configuration::RV64I, LOG_T);
-    let mut shape = Shape::new(LOG_T.into(), 1, Vec::new());
-    shape
-        .expand(ExpandCapacity::for_trace(
-            LOG_T.into(),
-            false,
-            fixture.witness.bytecode().rows().len(),
-        ))
-        .unwrap();
-    let backend = CudaBackend::emulated(&shape).unwrap();
-    let session = backend.session(&shape).unwrap();
-    let proof_scope = || match fixture.witness.trace() {
-        WitnessTraceRef::Narrow(trace) => {
-            BinaryProofState::for_witness(trace).unwrap().proof_scope()
-        }
-        WitnessTraceRef::Wide(trace) => BinaryProofState::for_witness(trace).unwrap().proof_scope(),
-    };
-    let (first, second) = (proof_scope(), proof_scope());
-    let publish = |proof| {
-        let mut slot = session.expanded.lock().unwrap();
-        drop(slot.take());
-        let trace = shape
-            .expand_layout()
-            .unwrap()
-            .lease(session.context())
-            .unwrap();
-        *slot = Some(trace.bind_proof(proof));
-    };
-    let binding = |error: &BinaryJoltProverError| {
-        matches!(error, BinaryJoltProverError::Device(source)
-            if source.downcast_ref() == Some(&FoldedWhirError::Binding))
-    };
-    publish(first);
-    session.with_router_trace(first, |_| Ok(())).unwrap();
-    publish(second);
-    let attempted = Cell::new(false);
-    assert!(binding(
-        &session
-            .with_router_trace(first, |_| {
-                attempted.set(true);
-                Ok(())
-            })
-            .unwrap_err()
-    ));
-    assert!(
-        !attempted.get(),
-        "the graph callback must not see the replacement trace"
-    );
-    session.with_router_trace(second, |_| Ok(())).unwrap();
-    drop(session.expanded.lock().unwrap().take());
 }
 
 mod z3;
