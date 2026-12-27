@@ -703,7 +703,7 @@ impl<D: DigitWord> ExpandTable<'_, D> {
             .entries
             .get(idx)
             .filter(|e| e.is_valid())
-            .ok_or(ChunkingError::Dimension)?;
+            .ok_or_else(|| ChunkingError::Dimension)?;
         let rs1_value = read_reg_code(entry.rs1_code(), &step);
         let rs2_value = read_reg_code(entry.rs2_code(), &step);
         let rd_pre_value = read_reg_code(entry.rd_code(), &step);

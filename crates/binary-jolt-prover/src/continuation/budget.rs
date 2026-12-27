@@ -803,6 +803,13 @@ impl RecordBudget {
         self.m_records += m_added;
     }
 
+    pub(super) fn add_counts_within_capacity(&mut self, added: &[u64], m_added: u64) {
+        for (count, &delta) in self.counts.iter_mut().zip(added) {
+            *count += delta;
+        }
+        self.m_records += m_added;
+    }
+
     /// Whether the counted records fit a Single chunk.
     pub(super) fn fits_single(&self) -> bool {
         self.counts

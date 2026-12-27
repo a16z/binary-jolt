@@ -203,6 +203,11 @@ impl NodeLog {
         self.store_floor
     }
 
+    pub(super) fn reset_bounds(&mut self, min_address: u64) {
+        self.min_address = min_address;
+        self.max_address = 0;
+    }
+
     pub(super) fn loan_ram(&mut self, cpu: &mut SourceCpu) {
         self.ram = cpu.ram.data.native_flat_parts_tracked().0;
     }

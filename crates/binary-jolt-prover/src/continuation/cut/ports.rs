@@ -55,11 +55,11 @@ impl PortQueue {
         let first = self
             .start
             .checked_add(rows)
-            .ok_or(ChunkingError::Dimension)?;
+            .ok_or_else(|| ChunkingError::Dimension)?;
         let prefix = call
             .adapted_cycle()
             .checked_sub(first)
-            .ok_or(ChunkingError::Dimension)?;
+            .ok_or_else(|| ChunkingError::Dimension)?;
         Ok(prefix.min(available))
     }
 
@@ -73,7 +73,7 @@ impl PortQueue {
         let cycle = self
             .start
             .checked_add(rows)
-            .ok_or(ChunkingError::Dimension)?;
+            .ok_or_else(|| ChunkingError::Dimension)?;
         let event = self
             .calls
             .get(self.accepted)

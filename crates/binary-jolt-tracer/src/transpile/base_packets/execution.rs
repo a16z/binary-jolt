@@ -18,7 +18,7 @@ use crate::source_trace::{ram::AccessWidth, InstructionTable, SourceCpu, SourceE
 mod inline_calls;
 use inline_calls::InlineCalls;
 mod segment;
-pub(crate) use segment::NativeOutcome;
+pub(crate) use segment::{NativeOutcome, NativeSegmentSession};
 pub use segment::{
     NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram, PrebuiltScoutArtifact,
 };

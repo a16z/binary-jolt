@@ -395,10 +395,10 @@ impl FragmentExpander {
             let (output_len, panicked) = replay.output_state();
             let port_cursor = port_start
                 .checked_add(replay.port_cursor())
-                .ok_or(SegmentError::Geometry)?;
+                .ok_or_else(|| SegmentError::Geometry)?;
             let post_cursor = post_start
                 .checked_add(replay.post_consumed())
-                .ok_or(SegmentError::Geometry)?;
+                .ok_or_else(|| SegmentError::Geometry)?;
             let current_meta = CutMeta {
                 pc: replay.pc(),
                 row: replay.row(),
@@ -470,10 +470,10 @@ impl FragmentExpander {
             (cursor.output_len, cursor.panicked) = replay.output_state();
             cursor.port_cursor = port_start
                 .checked_add(replay.port_cursor())
-                .ok_or(SegmentError::Geometry)?;
+                .ok_or_else(|| SegmentError::Geometry)?;
             cursor.post_cursor = post_start
                 .checked_add(replay.post_consumed())
-                .ok_or(SegmentError::Geometry)?;
+                .ok_or_else(|| SegmentError::Geometry)?;
             if let Err(error) = on_row(row, cursor) {
                 return Ok(Err(error));
             }

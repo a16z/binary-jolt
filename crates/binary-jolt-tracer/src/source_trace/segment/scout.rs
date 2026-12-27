@@ -5,7 +5,9 @@ use std::{
 };
 
 #[cfg(feature = "transpile-experimental")]
-use crate::transpile::{NativeOutcome, NativeSegmentProgram, TranspiledProgram};
+use crate::transpile::{
+    NativeOutcome, NativeSegmentProgram, NativeSegmentSession, TranspiledProgram,
+};
 use crate::BinaryJoltProgram;
 use binary_jolt_arith::{family::capacity::RecordType, Bytecode};
 use binary_jolt_isa::{DecodeMode, PortCall, PortWords, SourceTraceError};
@@ -217,7 +219,7 @@ enum Engine {
         straddles: [u8; RecordType::STRADDLE_CLASSES],
     },
     #[cfg(feature = "transpile-experimental")]
-    Native(Box<NativeSegmentProgram>),
+    Native(Box<NativeSegmentSession>),
 }
 
 /// Serial execution state and the flat arrays produced since the last handoff.
@@ -478,13 +480,14 @@ impl Scout {
 
     #[cfg(feature = "transpile-experimental")]
     pub(crate) fn native(
-        execution: SourceExecution,
+        mut execution: SourceExecution,
         kernel: NativeSegmentProgram,
         domains: usize,
     ) -> Result<Self, SegmentError> {
+        let session = NativeSegmentSession::new(kernel, &mut execution)?;
         let mut scout = Self::from_execution(
             execution,
-            Engine::Native(Box::new(kernel)),
+            Engine::Native(Box::new(session)),
             domains,
             ScoutState::new,
         )?;
@@ -705,17 +708,17 @@ impl Scout {
             .post_origin
             .checked_add(self.data.post_words.len() as u64)
             .and_then(|n| n.checked_add((SEGMENT_ROWS as u64 + 1) * 25))
-            .ok_or(SegmentError::Geometry)?;
+            .ok_or_else(|| SegmentError::Geometry)?;
         #[cfg(feature = "transpile-experimental")]
         if matches!(self.engine, Engine::Native(_)) {
-            return self.advance_with(|scout, segment, checkpoint| {
+            return self.advance_with(|scout, segment, entry_row, entry_tape_cursor| {
                 let mut remaining = SEGMENT_ROWS;
                 loop {
                     let outcome = {
-                        let Engine::Native(kernel) = &scout.engine else {
+                        let Engine::Native(session) = &mut scout.engine else {
                             return Err(SegmentError::Geometry);
                         };
-                        kernel.run(
+                        session.run(
                             &mut scout.execution,
                             &mut scout.data,
                             &mut scout.capture.undo,
@@ -744,7 +747,7 @@ impl Scout {
                             let first_count = segment.census.record_start as usize;
                             let before_rows = segment.census.rows;
                             let (starts, straddles) = match &scout.engine {
-                                Engine::Native(kernel) => (kernel.starts(), kernel.straddles()),
+                                Engine::Native(session) => (session.starts(), session.straddles()),
                                 Engine::Interpreter { .. } => return Err(SegmentError::Geometry),
                             };
                             let more = scout.execution.program.run_steps_mode::<false, ScoutMemory<
@@ -770,8 +773,8 @@ impl Scout {
                                     straddles,
                                     lowest_address: scout.lowest_address,
                                     capture: &mut scout.capture,
-                                    first_row: checkpoint.row,
-                                    first_word: checkpoint.tape_cursor - scout.data.tape_origin,
+                                    first_row: entry_row,
+                                    first_word: entry_tape_cursor - scout.data.tape_origin,
                                     domain: None,
                                     call: None,
                                     port_extent: 0,
@@ -1124,7 +1127,7 @@ impl<C> Scout<C> {
     where
         C: Capture,
     {
-        self.advance_with(|scout, segment, checkpoint| {
+        self.advance_with(|scout, segment, entry_row, entry_tape_cursor| {
             let (starts, straddles) = match &scout.engine {
                 Engine::Interpreter { starts, straddles } => (starts, *straddles),
                 #[cfg(feature = "transpile-experimental")]
@@ -1151,8 +1154,8 @@ impl<C> Scout<C> {
                         straddles,
                         lowest_address: scout.lowest_address,
                         capture: &mut scout.capture,
-                        first_row: checkpoint.row,
-                        first_word: checkpoint.tape_cursor - scout.data.tape_origin,
+                        first_row: entry_row,
+                        first_word: entry_tape_cursor - scout.data.tape_origin,
                         domain: None,
                         call: None,
                         port_extent: 0,
@@ -1171,7 +1174,8 @@ impl<C> Scout<C> {
         produce: impl FnOnce(
             &mut Self,
             &mut Segment,
-            Checkpoint,
+            u64,
+            u64,
         ) -> Result<Result<bool, SourceTraceError>, SegmentError>,
     ) -> Result<Option<Segment>, SegmentError>
     where
@@ -1183,24 +1187,26 @@ impl<C> Scout<C> {
         if self.halted {
             return Ok(None);
         }
-        let checkpoint = self
-            .data
-            .checkpoints
-            .last()
-            .copied()
-            .unwrap_or_else(|| self.checkpoint());
+        let (entry_row, entry_tape_cursor, needs_initial) = match self.data.checkpoints.last() {
+            Some(last) => (last.row, last.tape_cursor, false),
+            None => (
+                self.execution.cpu.trace_len as u64,
+                self.data.tape_origin + self.data.tape.len() as u64,
+                true,
+            ),
+        };
         let max_rows = SEGMENT_ROWS + self.longest_unaligned_run.max(1);
         let _ = self
             .execution
             .dimensions
             .trace_length
             .checked_add(max_rows)
-            .ok_or(SegmentError::Geometry)?;
-        let _ = checkpoint
-            .tape_cursor
+            .ok_or_else(|| SegmentError::Geometry)?;
+        let _ = entry_tape_cursor
             .checked_add((max_rows * 42) as u64)
-            .ok_or(SegmentError::Geometry)?;
-        if self.data.checkpoints.is_empty() {
+            .ok_or_else(|| SegmentError::Geometry)?;
+        if needs_initial {
+            let checkpoint = self.checkpoint();
             self.data.checkpoints.push(checkpoint);
         }
         if self
@@ -1230,14 +1236,14 @@ impl<C> Scout<C> {
         self.data
             .record_counts
             .resize(first_count + self.domain_count, 0);
-        let more = produce(self, &mut segment, checkpoint)?;
+        let more = produce(self, &mut segment, entry_row, entry_tape_cursor)?;
         match more {
             Ok(more) => self.halted = !more,
             Err(error) => self.refusal = Some(error),
         }
         let exit = self.checkpoint();
         segment.port_end = self.data.ports.len() as u64;
-        segment.census.tape_words = exit.tape_cursor - checkpoint.tape_cursor;
+        segment.census.tape_words = exit.tape_cursor - entry_tape_cursor;
         if segment.census.rows == 0 {
             self.data.record_counts.truncate(first_count);
             return more.map(|_| None).map_err(SegmentError::from);

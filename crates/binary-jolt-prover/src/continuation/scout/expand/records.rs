@@ -169,10 +169,10 @@ impl IntegerDestinations<'_> {
         let slots = &mut self.m[opcode as usize];
         let (cycle_slot, cycles) = mem::take(&mut slots.cycles)
             .split_first_mut()
-            .ok_or(ChunkingError::Dimension)?;
+            .ok_or_else(|| ChunkingError::Dimension)?;
         let (advice_slot, advice) = mem::take(&mut slots.advice)
             .split_first_mut()
-            .ok_or(ChunkingError::Dimension)?;
+            .ok_or_else(|| ChunkingError::Dimension)?;
         *cycle_slot = cycle;
         *advice_slot = word;
         slots.cycles = cycles;
@@ -222,7 +222,7 @@ pub(super) fn check_and_rebase_fragment(
             return Err(ChunkingError::Dimension);
         }
         for item in items {
-            fix(item).ok_or(ChunkingError::Dimension)?;
+            fix(item).ok_or_else(|| ChunkingError::Dimension)?;
         }
         Ok(())
     }
@@ -329,7 +329,7 @@ type Slots<'a, T> = &'a mut [T];
 fn take_slots<'a, T>(slots: &mut Slots<'a, T>, count: usize) -> Result<&'a mut [T], ChunkingError> {
     let (prefix, suffix) = mem::take(slots)
         .split_at_mut_checked(count)
-        .ok_or(ChunkingError::Dimension)?;
+        .ok_or_else(|| ChunkingError::Dimension)?;
     *slots = suffix;
     Ok(prefix)
 }

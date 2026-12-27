@@ -149,6 +149,9 @@ impl DynamicRam {
         let Some((nonzero, deltas)) = self.nonzero.get_mut(start..).zip(added.get(start..)) else {
             return true;
         };
+        if deltas.iter().fold(0_i64, |acc, &v| acc | v) == 0 {
+            return true;
+        }
         let mut failed_at = None;
         for (i, (count, &delta)) in nonzero.iter_mut().zip(deltas).enumerate() {
             if delta == 0 {

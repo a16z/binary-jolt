@@ -34,7 +34,7 @@ impl<D: Copy> ColumnRows<'_, D> {
         ) -> Result<(Slots<'_, T>, Slots<'_, T>), SegmentError> {
             slots
                 .split_at_mut_checked(count)
-                .ok_or(SegmentError::Geometry)
+                .ok_or_else(|| SegmentError::Geometry)
         }
 
         let mut words = std::array::from_fn(|_| &mut [][..]);
@@ -81,7 +81,10 @@ impl<D: Copy> ColumnRows<'_, D> {
             return Err(SegmentError::Geometry);
         }
         let index = self.written;
-        let slot = self.digits.get_mut(index).ok_or(SegmentError::Geometry)?;
+        let slot = self
+            .digits
+            .get_mut(index)
+            .ok_or_else(|| SegmentError::Geometry)?;
         let _ = slot.write(digit);
         for (slots, value) in self.words.iter_mut().zip(words) {
             // SAFETY: `take` gives every active column the same length as `digits`.
@@ -106,7 +109,10 @@ impl<D: Copy> ColumnRows<'_, D> {
             return Err(SegmentError::Geometry);
         }
         let index = self.written;
-        let slot = self.digits.get_mut(index).ok_or(SegmentError::Geometry)?;
+        let slot = self
+            .digits
+            .get_mut(index)
+            .ok_or_else(|| SegmentError::Geometry)?;
         let _ = slot.write(digit);
         for (slots, value) in self.words.iter_mut().zip(words) {
             // SAFETY: `take` gives every active column the same length as `digits`.

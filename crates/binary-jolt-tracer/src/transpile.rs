@@ -51,7 +51,7 @@ mod native;
 mod node;
 mod release;
 mod streaming;
-pub(crate) use base_packets::NativeOutcome;
+pub(crate) use base_packets::{NativeOutcome, NativeSegmentSession};
 use base_packets::{memory_base, NativeBaseLog};
 pub use base_packets::{
     NativeBaseBinary, NativeBaseBoundary, NativeBaseCheckpoint, NativeBaseCutCursor,

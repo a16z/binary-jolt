@@ -46,8 +46,12 @@ impl TranspiledProgram {
         mut output: NativeOutput<'_>,
         budget: usize,
     ) -> Result<NativeStop, TranspileError> {
+        let mut x = [0_u64; 32];
+        for (dst, &src) in x.iter_mut().zip(&cpu.x[..32]) {
+            *dst = src as u64;
+        }
         let mut state = NativeState {
-            x: std::array::from_fn(|index| cpu.x[index] as u64),
+            x,
             pc: cpu.read_pc(),
             count: 0,
         };

@@ -12,7 +12,7 @@ use std::{
     ops::Range,
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError},
         Arc, Condvar, Mutex, PoisonError,
     },
@@ -28,8 +28,8 @@ use binary_jolt_arith::{
 use binary_jolt_isa::{PortWords, SecondWord, SourceTraceRow};
 use binary_jolt_pcs::{release_large_slabs, snapshot::Snapshot};
 use binary_jolt_tracer::segment::{
-    Checkpoint, Fragment, FragmentExpander, PortRecord, RecordDomains, ReplayCursor, Scout,
-    Segment, SegmentData, SegmentStart, SEGMENT_ROWS,
+    Checkpoint, Fragment, FragmentExpander, PortRecord, RecordDomains, ReplayCursor, ReplayState,
+    Scout, Segment, SegmentData, SegmentStart, SEGMENT_ROWS,
 };
 use binary_jolt_verifier::{
     advice::CheckedAdvisedExecution,
@@ -174,20 +174,31 @@ struct SegmentSampler {
     next_sampled_ms: f64,
     next_sampled: usize,
     next_total: usize,
+    next_countdown: usize,
     try_exact_ms: f64,
     try_sampled_ms: f64,
     try_sampled: usize,
     try_total: usize,
+    try_countdown: usize,
 }
 
 impl SegmentSampler {
     const EXACT_PREFIX: usize = 64;
-    const STRIDE_MASK: usize = 63;
+    // Prime stride avoids aliasing with power-of-two batch and streaming boundaries.
+    const STRIDE: usize = 67;
 
     fn start_next(&mut self) -> Option<Instant> {
         let idx = self.next_total;
         self.next_total += 1;
-        (idx < Self::EXACT_PREFIX || (idx & Self::STRIDE_MASK) == 0).then(Instant::now)
+        if idx < Self::EXACT_PREFIX {
+            return Some(Instant::now());
+        }
+        if self.next_countdown == 0 {
+            self.next_countdown = Self::STRIDE - 1;
+            return Some(Instant::now());
+        }
+        self.next_countdown -= 1;
+        None
     }
 
     fn end_next(&mut self, started: Option<Instant>) {
@@ -205,7 +216,15 @@ impl SegmentSampler {
     fn start_try(&mut self) -> Option<Instant> {
         let idx = self.try_total;
         self.try_total += 1;
-        (idx < Self::EXACT_PREFIX || (idx & Self::STRIDE_MASK) == 0).then(Instant::now)
+        if idx < Self::EXACT_PREFIX {
+            return Some(Instant::now());
+        }
+        if self.try_countdown == 0 {
+            self.try_countdown = Self::STRIDE - 1;
+            return Some(Instant::now());
+        }
+        self.try_countdown -= 1;
+        None
     }
 
     fn end_try(&mut self, started: Option<Instant>) {
@@ -610,6 +629,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
         );
         let mut probe_error: Option<ChunkingError> = None;
         let mut pending_batch: Option<PendingBatch> = None;
+        let mut spare_batch: Option<PendingBatch> = None;
         let mut chunk_span =
             Some(info_span!("continuation.scout_chunk", chunk = self.cutter.index).entered());
         // Resolve earlier speculative cuts before reporting a later segment error.
@@ -642,61 +662,73 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             let from =
                 usize::try_from(census.record_start).map_err(|_| ChunkingError::Dimension)?;
             let entry_row = scout.data().checkpoints[segment.entry as usize].row;
-            let to = from.checked_add(count).ok_or(ChunkingError::Dimension)?;
+            let to = from
+                .checked_add(count)
+                .ok_or_else(|| ChunkingError::Dimension)?;
 
             if probe_pool.is_some()
                 && scout.pending_refusal().is_none()
                 && self.cutter.can_defer_joint_checks()
             {
-                let try_started = sampler.start_try();
                 let mut rejected_batch: Option<PendingBatch> = None;
                 let mut pool_failed = false;
                 let mut deferred_handled = false;
+                let mut try_started: Option<Instant> = None;
                 if let Some(pool) = probe_pool.as_mut() {
                     if pending_batch
                         .as_ref()
                         .is_some_and(|batch| batch.segments.len() >= MAX_PENDING_SEGMENTS)
                     {
-                        match pool.drain_blocking() {
+                        let drain_started = Instant::now();
+                        let status = pool.drain_blocking();
+                        timings.try_seg_ms += drain_started.elapsed().as_secs_f64() * 1e3;
+                        match status {
                             DrainStatus::Admitted => {
-                                pending_batch = None;
+                                spare_batch = pending_batch.take();
                                 scout.set_retain_undo(false);
                             }
                             status @ (DrainStatus::Rejected | DrainStatus::WorkerFailed) => {
                                 pool_failed = status == DrainStatus::WorkerFailed;
-                                let mut batch =
-                                    pending_batch.take().ok_or(ChunkingError::Dimension)?;
-                                let start = seg_start.ok_or(ChunkingError::Dimension)?;
+                                let mut batch = pending_batch
+                                    .take()
+                                    .ok_or_else(|| ChunkingError::Dimension)?;
+                                let start = seg_start.ok_or_else(|| ChunkingError::Dimension)?;
                                 batch.segments.push((segment, start));
                                 rejected_batch = Some(batch);
                             }
                         }
                     }
                     if rejected_batch.is_none() {
+                        try_started = sampler.start_try();
                         let added = scout
                             .data()
                             .record_counts
                             .get(from..to)
-                            .ok_or(ChunkingError::Dimension)?;
+                            .ok_or_else(|| ChunkingError::Dimension)?;
                         match self.cutter.classify_deferred_segment(census, added) {
                             DeferredSegment::FastAccepted => {
                                 if let Some(batch) = pending_batch.as_mut() {
-                                    let start = seg_start.ok_or(ChunkingError::Dimension)?;
+                                    let start =
+                                        seg_start.ok_or_else(|| ChunkingError::Dimension)?;
                                     batch.segments.push((segment, start));
                                 }
                                 plan.add_fragment(&segment, entry_row, None, added)?;
                                 if pending_batch.is_some()
-                                    && ((timings.segments & POLL_PENDING_MASK) == 0
+                                    && (pool.has_ready()
                                         || (self.cutter.index == 0
                                             && plan.fragments.len() >= STREAM_BATCH_SEGMENTS))
                                 {
                                     pool.poll_nonblocking();
                                     if pool.worker_failed || pool.rejected {
+                                        sampler.end_try(try_started.take());
+                                        let drain_started = Instant::now();
                                         pool_failed =
                                             pool.drain_blocking() == DrainStatus::WorkerFailed;
+                                        timings.try_seg_ms +=
+                                            drain_started.elapsed().as_secs_f64() * 1e3;
                                         rejected_batch = pending_batch.take();
                                     } else if pool.is_idle() {
-                                        pending_batch = None;
+                                        spare_batch = pending_batch.take();
                                         scout.set_retain_undo(false);
                                         scout.clear_undo();
                                     }
@@ -708,10 +740,13 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                 probes,
                                 m_added,
                             } => {
-                                let start = seg_start.ok_or(ChunkingError::Dimension)?;
+                                let start = seg_start.ok_or_else(|| ChunkingError::Dimension)?;
                                 if pending_batch.is_none() {
-                                    pending_batch =
-                                        Some(PendingBatch::capture(&self.cutter, &plan));
+                                    pending_batch = Some(PendingBatch::capture_reusing(
+                                        &self.cutter,
+                                        &plan,
+                                        spare_batch.take(),
+                                    ));
                                 }
                                 if let Some(batch) = pending_batch.as_mut() {
                                     batch.segments.push((segment, start));
@@ -725,12 +760,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                 deferred_handled = true;
                             }
                             DeferredSegment::NeedReplay { state, m_added } => {
-                                let start = seg_start.ok_or(ChunkingError::Dimension)?;
+                                let start = seg_start.ok_or_else(|| ChunkingError::Dimension)?;
                                 let job =
                                     build_replay_job(&segment, scout.data(), entry_row, state)?;
                                 if pending_batch.is_none() {
-                                    pending_batch =
-                                        Some(PendingBatch::capture(&self.cutter, &plan));
+                                    pending_batch = Some(PendingBatch::capture_reusing(
+                                        &self.cutter,
+                                        &plan,
+                                        spare_batch.take(),
+                                    ));
                                 }
                                 if let Some(batch) = pending_batch.as_mut() {
                                     batch.segments.push((segment, start));
@@ -745,11 +783,16 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                             }
                             DeferredSegment::SyncRequired => {
                                 if pending_batch.is_some() {
-                                    match pool.drain_blocking() {
+                                    sampler.end_try(try_started.take());
+                                    let drain_started = Instant::now();
+                                    let status = pool.drain_blocking();
+                                    timings.try_seg_ms +=
+                                        drain_started.elapsed().as_secs_f64() * 1e3;
+                                    match status {
                                         DrainStatus::Admitted => {
                                             // Keep `undo` intact for `segment`'s synchronous cut;
                                             // stop retaining for subsequent segments.
-                                            pending_batch = None;
+                                            spare_batch = pending_batch.take();
                                             scout.set_retain_undo(false);
                                         }
                                         status @ (DrainStatus::Rejected
@@ -757,9 +800,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                             pool_failed = status == DrainStatus::WorkerFailed;
                                             let mut batch = pending_batch
                                                 .take()
-                                                .ok_or(ChunkingError::Dimension)?;
-                                            let start =
-                                                seg_start.ok_or(ChunkingError::Dimension)?;
+                                                .ok_or_else(|| ChunkingError::Dimension)?;
+                                            let start = seg_start
+                                                .ok_or_else(|| ChunkingError::Dimension)?;
                                             batch.segments.push((segment, start));
                                             rejected_batch = Some(batch);
                                         }
@@ -855,7 +898,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 if let Some(status) = status {
                     match status {
                         DrainStatus::Admitted => {
-                            pending_batch = None;
+                            spare_batch = pending_batch.take();
                             scout.set_retain_undo(false);
                         }
                         DrainStatus::Rejected | DrainStatus::WorkerFailed => {
@@ -903,7 +946,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 .data()
                 .record_counts
                 .get(from..to)
-                .ok_or(ChunkingError::Dimension)?;
+                .ok_or_else(|| ChunkingError::Dimension)?;
             let try_started = sampler.start_try();
             if scout.pending_refusal().is_none() && self.cutter.try_segment(census, added) {
                 plan.add_fragment(&segment, entry_row, None, added)?;
@@ -1459,9 +1502,8 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
     }
 }
 
-const DEFAULT_SCOUT_PROBE_THREADS: usize = 2;
+const DEFAULT_SCOUT_PROBE_THREADS: usize = 4;
 const MAX_PENDING_SEGMENTS: usize = 4096;
-const POLL_PENDING_MASK: usize = 255;
 
 fn max_worker_threads() -> usize {
     available_parallelism().map_or(1, NonZeroUsize::get)
@@ -1500,7 +1542,9 @@ impl ProbeJobGuard<'_> {
         } else {
             ProbeOutcome::Rejected
         };
-        self.tx.send(outcome).is_ok()
+        let sent = self.tx.send(outcome).is_ok();
+        self.shared.done.fetch_add(1, Ordering::Release);
+        sent
     }
 }
 
@@ -1518,6 +1562,7 @@ impl Drop for ProbeJobGuard<'_> {
             }
             self.shared.notify.notify_all();
             let _ = self.tx.send(ProbeOutcome::WorkerPanicked);
+            self.shared.done.fetch_add(1, Ordering::Release);
         }
     }
 }
@@ -1552,13 +1597,26 @@ struct PendingBatch {
 }
 
 impl PendingBatch {
-    fn capture<S: BitsCommitmentProver>(cutter: &ChunkCutter<'_, S>, plan: &ExecutionPlan) -> Self {
+    fn capture_reusing<S: BitsCommitmentProver>(
+        cutter: &ChunkCutter<'_, S>,
+        plan: &ExecutionPlan,
+        spare: Option<Self>,
+    ) -> Self {
+        let (mut counts, mut segments) = match spare {
+            Some(mut old) => {
+                old.counts.clear();
+                old.segments.clear();
+                (old.counts, old.segments)
+            }
+            None => (Vec::new(), Vec::new()),
+        };
+        counts.extend_from_slice(&plan.counts);
         Self {
             cutter: cutter.save_batch_snapshot(),
-            counts: plan.counts.clone(),
+            counts,
             fragments_len: plan.fragments.len(),
             offsets_len: plan.fragment_record_offsets.len(),
-            segments: Vec::new(),
+            segments,
         }
     }
 }
@@ -1584,6 +1642,7 @@ struct SegmentReplayJob {
 struct ProbeShared {
     queue: Mutex<(VecDeque<ProbeWork>, bool)>,
     notify: Condvar,
+    done: AtomicU64,
 }
 
 struct ScoutProbePool {
@@ -1626,6 +1685,7 @@ impl ScoutProbePool {
         let shared = Arc::new(ProbeShared {
             queue: Mutex::new((VecDeque::new(), false)),
             notify: Condvar::new(),
+            done: AtomicU64::new(0),
         });
         let (result_tx, results) = channel();
         let io = Arc::new(io.clone());
@@ -1640,46 +1700,57 @@ impl ScoutProbePool {
             let panic_jobs = hook.map(|hook| Arc::clone(&hook.panic_jobs));
             let Ok(handle) = Builder::new()
                 .name("scout-probe".into())
-                .spawn(move || loop {
-                    let work = {
-                        let mut guard = shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
-                        loop {
-                            if let Some(work) = guard.0.pop_front() {
-                                break work;
+                .spawn(move || {
+                    let mut replay_state = expander.replay_state();
+                    loop {
+                        let work = {
+                            let mut guard =
+                                shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
+                            loop {
+                                if let Some(work) = guard.0.pop_front() {
+                                    break work;
+                                }
+                                if guard.1 {
+                                    return;
+                                }
+                                guard = shared
+                                    .notify
+                                    .wait(guard)
+                                    .unwrap_or_else(PoisonError::into_inner);
                             }
-                            if guard.1 {
-                                return;
+                        };
+                        let job_guard = ProbeJobGuard {
+                            shared: &shared,
+                            tx: &result_tx,
+                            completed: false,
+                        };
+                        #[cfg(test)]
+                        if let Some(remaining) = panic_jobs.as_ref() {
+                            let inject = remaining
+                                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                                    n.checked_sub(1)
+                                })
+                                .is_ok();
+                            assert!(!inject, "injected probe worker panic");
+                        }
+                        let ok = match work {
+                            ProbeWork::Probes { joint, probes } => {
+                                probes.into_iter().all(|(census, ram)| {
+                                    joint.admits_exact_for(&worker_verifier, &census, Some(ram))
+                                })
                             }
-                            guard = shared
-                                .notify
-                                .wait(guard)
-                                .unwrap_or_else(PoisonError::into_inner);
+                            ProbeWork::Replay(mut job) => verify_replay_job(
+                                &worker_verifier,
+                                &expander,
+                                &mut replay_state,
+                                &bytecode,
+                                &io,
+                                &mut job,
+                            ),
+                        };
+                        if !job_guard.finish(ok) {
+                            return;
                         }
-                    };
-                    let job_guard = ProbeJobGuard {
-                        shared: &shared,
-                        tx: &result_tx,
-                        completed: false,
-                    };
-                    #[cfg(test)]
-                    if let Some(remaining) = panic_jobs.as_ref() {
-                        let inject = remaining
-                            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
-                            .is_ok();
-                        assert!(!inject, "injected probe worker panic");
-                    }
-                    let ok = match work {
-                        ProbeWork::Probes { joint, probes } => {
-                            probes.into_iter().all(|(census, ram)| {
-                                joint.admits_exact_for(&worker_verifier, &census, Some(ram))
-                            })
-                        }
-                        ProbeWork::Replay(mut job) => {
-                            verify_replay_job(&worker_verifier, &expander, &bytecode, &io, &mut job)
-                        }
-                    };
-                    if !job_guard.finish(ok) {
-                        return;
                     }
                 })
             else {
@@ -1721,6 +1792,10 @@ impl ScoutProbePool {
 
     fn submit_replay(&mut self, job: Box<SegmentReplayJob>) {
         self.submit_work(ProbeWork::Replay(job));
+    }
+
+    fn has_ready(&self) -> bool {
+        self.shared.done.load(Ordering::Acquire) > self.completed
     }
 
     fn poll_nonblocking(&mut self) {
@@ -1917,6 +1992,7 @@ fn build_replay_job(
 fn verify_replay_job(
     verifier: &VerifierPreprocessing<WhirBits>,
     expander: &FragmentExpander,
+    replay_state: &mut ReplayState,
     bytecode: &StaticBytecode,
     io: &MemoryLayout,
     job: &mut SegmentReplayJob,
@@ -1943,7 +2019,7 @@ fn verify_replay_job(
     let code = bytecode.bytecode();
     let (budget, joint) = &mut **state;
     let mut admitted = true;
-    let result = expander.visit(fragment, None, |row, _| {
+    let result = expander.visit_with_state(replay_state, fragment, None, |row, _| {
         if !admitted {
             return Ok::<_, ChunkingError>(());
         }
@@ -2023,7 +2099,7 @@ impl ExecutionPlan {
         let output_offset = entry_row
             .checked_sub(self.start.row)
             .and_then(|offset| usize::try_from(offset).ok())
-            .ok_or(ChunkingError::Dimension)?;
+            .ok_or_else(|| ChunkingError::Dimension)?;
         self.fragments.push(PlannedFragment {
             data: data.cloned(),
             split: None,
@@ -2051,7 +2127,7 @@ impl ExecutionPlan {
             .row
             .checked_sub(self.start.row)
             .and_then(|offset| usize::try_from(offset).ok())
-            .ok_or(ChunkingError::Dimension)?;
+            .ok_or_else(|| ChunkingError::Dimension)?;
         self.fragments.push(PlannedFragment {
             data: Some(data),
             split: Some(split),
