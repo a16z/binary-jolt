@@ -2329,6 +2329,7 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Register
 import BinaryJoltQed.Piop.Stages.M.Bridge.RegisterCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Seam
 import BinaryJoltQed.Piop.Stages.M.Bridge.SeamEval
+import BinaryJoltQed.Piop.Stages.M.Bridge.SignExtClaims
 import BinaryJoltQed.Piop.Stages.M.Bridge.Slots
 import BinaryJoltQed.Piop.Stages.M.Bridge.SlotsCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.SparseClaims
