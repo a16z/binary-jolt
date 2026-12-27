@@ -2373,6 +2373,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLinkBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
 import BinaryJoltQed.Piop.Stages.Zicclsm.Outer
 import BinaryJoltQed.Piop.Stages.Zicclsm.OuterCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Placement
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouteAlgebra
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
