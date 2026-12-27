@@ -112,7 +112,6 @@ open Straddle (Family LinkCycle linkCycleOf TableKeyLinkAt ValueReads ValueHolds
   tableKey_agrees)
 open private Constraints.Run.Epoch1.rank_values from
   BinaryJoltQed.Piop.Ports.Proofs.Run.ExtractAgreement
-open private Straddle.decode_kind from BinaryJoltQed.Piop.Straddle.Proofs.Link
 open private MachineProof.validSelection from BinaryJoltQed.Piop.Composition.Proofs.Machine.Entries
 
 variable {t : ℕ} (B : Fin (2 ^ t) → Fin 256 → Bool) (w : ChunkWidths)
@@ -200,7 +199,7 @@ private theorem loads_admitted (scope : cfg.InScope = true)
   rw [ptr, decoded j] at link
   have member : (Family.store.pair h).kind ∈ Family.store.kinds :=
     (show ∀ p ∈ Family.store.pairs, p.kind ∈ Family.store.kinds by decide) _ (List.get_mem _ _)
-  have kind := Straddle.decode_kind member ((laneRow cfg B w P j).accessKind cfg) link.code
+  have kind := KeyLink.decode_kindCode member ((laneRow cfg B w P j).accessKind cfg) link.code
   rw [← store_of_kind cfg ⟨enabled, Router.Slots.Routing.no_expansion cfg scope⟩ kind]
   exact (show ∀ k ∈ Family.store.kinds, k.isStore = true by decide) _ member
 

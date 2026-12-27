@@ -579,14 +579,6 @@ theorem straddleMembers_project : StraddleMembersProject := by
 
 /-! ## Agreement with the decoded row -/
 
-/-- The catalogue assigns distinct nonzero codes to the admissible kinds
-(`KeyLink.decode_kindCode`). -/
-private theorem decode_kind {family : Family} {kind : AccessKind}
-    (hKind : kind ∈ family.kinds) (actual : Option AccessKind)
-    (hCode : (match actual with | some k => kindCodeField k | none => 0) = kindCodeField kind) :
-    actual = some kind :=
-  KeyLink.decode_kindCode hKind actual hCode
-
 /-- A Boolean record point isolates the unique cycle named by a live record, if in range. -/
 private theorem at_live_record {n m : ℕ} {family : Family} {cycles : Fin (2 ^ n) → LinkCycle}
     {records : Fin (2 ^ m) → Option StraddleRecord} (hIdentity : LinkIdentity family cycles records)
@@ -607,7 +599,7 @@ theorem straddleLink_identity_agrees : StraddleLinkIdentityAgrees := by
     have hMiss : ∀ j : Fin (2 ^ n), record.cycle ≠ j.val := fun j => by omega
     have hZero := hAt ⟨1, 0, 0⟩ 0
     simp [hMiss, recordLinkValue] at hZero
-    exact nomatch decode_kind hKind none hZero
+    exact nomatch KeyLink.decode_kindCode hKind none hZero
   let j : Fin (2 ^ n) := ⟨record.cycle, hCycle⟩
   have hValues (α : LinkCoefficients) (b : Fin 6 → F128) :
       cycleLinkValue family α b (cycles j) = recordLinkValue family α b record := by
@@ -651,7 +643,7 @@ theorem straddleLink_gives_agreement : StraddleLinkGivesAgreement := by
   simp only [BitVec.toNat_ofNat] at hNat
   rw [Nat.mod_eq_of_lt (show 8 * parts.ramIndex.toNat + parts.pos.toNat % 8 < 2 ^ 64 by omega),
     Nat.mod_eq_of_lt (show 8 * record.baseWord + record.offset < 2 ^ 64 by omega)] at hNat
-  refine ⟨decode_kind hKind _ hAgree.code, by omega, by omega, ?_, ?_⟩
+  refine ⟨KeyLink.decode_kindCode hKind _ hAgree.code, by omega, by omega, ?_, ?_⟩
   · intro hStore
     cases family with
     | store => exact hAgree.value.symm

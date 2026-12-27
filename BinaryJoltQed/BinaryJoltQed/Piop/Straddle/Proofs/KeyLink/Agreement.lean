@@ -36,17 +36,6 @@ open BinaryJoltQed.Piop.VirtualOperands (RecordTable)
 open BinaryJoltQed.Piop.Reduce.Ports (StraddlePair)
 open BinaryJoltQed.Verifier.Transcript (F128)
 
-/-- At a live Boolean rank the trace contributes just the named cycle, or zero if it is absent. -/
-private theorem key_at_rank {F : Type} [CommRing F] {logT g : ℕ} {T : RecordTable}
-    {traceCode traceAddress recordCode recordAddress : ℕ → F} {α : KeyCoefficients F}
-    (fits : T.live ≤ 2 ^ T.logRecords) (hg : g < T.live)
-    (link : KeyLinkAt logT T traceCode traceAddress recordCode recordAddress α
-      (rankPoint T.logRecords g)) :
-    (if T.pointer g < 2 ^ logT then
-        α.combine (traceCode (T.pointer g)) (traceAddress (T.pointer g))
-      else 0) = α.combine (recordCode g) (recordAddress g) :=
-  KeyLink.keyLinkAt_rankPoint fits hg link
-
 /-- **Rankwise agreement.** If the key link holds at every coefficient pair and record point, then
 the trace code and address at each live record's cycle are the record's. -/
 theorem keyLink_agrees {F : Type} [CommRing F] (logT : ℕ) (T : RecordTable)
@@ -58,11 +47,6 @@ theorem keyLink_agrees {F : Type} [CommRing F] (logT : ℕ) (T : RecordTable)
   KeyLink.keyLink_agrees logT T inside fits identity
 
 variable {family : Family}
-
-/-- A catalogue pair has a kind from its family and an offset within the first word. -/
-private theorem pair_fields {pair : StraddlePair} (member : pair ∈ family.pairs) :
-    pair.kind ∈ family.kinds ∧ pair.offset < 8 :=
-  KeyLink.pair_kind_offset member
 
 /-- **The pair link.** If a valid table's key link holds at every coefficient pair, bit point
 and record point, then every live record points inside the trace and its cycle's key words agree
@@ -86,8 +70,8 @@ word. -/
 theorem KeyAgrees.unique {cycle : KeyCycle} {f f' : Family} {p q : StraddlePair} {A B : ℕ}
     (hp : p ∈ f.pairs) (hq : q ∈ f'.pairs) (hA : A < 2 ^ 61) (hB : B < 2 ^ 61)
     (ap : KeyAgrees cycle p A) (aq : KeyAgrees cycle q B) : f = f' ∧ p = q ∧ A = B := by
-  obtain ⟨kp, op⟩ := pair_fields hp
-  obtain ⟨kq, oq⟩ := pair_fields hq
+  obtain ⟨kp, op⟩ := KeyLink.pair_kind_offset hp
+  obtain ⟨kq, oq⟩ := KeyLink.pair_kind_offset hq
   have kind :=
     Option.some.inj (KeyLink.decode_kindCode kq (some p.kind) (ap.code.symm.trans aq.code))
   have disjoint : ∀ k ∈ f.kinds, ∀ l ∈ f'.kinds, k = l → f = f' := by
@@ -106,7 +90,7 @@ theorem keyAgreement_of_keyAgrees {config : Configuration} {row : BytecodeRow} {
     (ram : parts.ramIndex.toNat < 2 ^ 61) (word : baseWord < 2 ^ 61)
     (agree : KeyAgrees (linkCycleOf config row base parts).key pair baseWord) :
     KeyAgreement config row parts pair baseWord := by
-  obtain ⟨kind, offset⟩ := pair_fields member
+  obtain ⟨kind, offset⟩ := KeyLink.pair_kind_offset member
   have decoded : (linkCycleOf config row base parts).key.address.toNat =
       8 * parts.ramIndex.toNat + parts.pos.toNat % 8 := ramAddress_toNat row base parts 0 ram
   rw [agree.address, address_toNat word offset] at decoded
