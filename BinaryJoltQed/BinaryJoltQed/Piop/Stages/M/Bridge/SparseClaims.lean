@@ -19,10 +19,13 @@ sign-extension claims first and the members' claims after them, in member order
 false for most of them: a claim with weight zero and value one is never true, while the honest
 hosted claims are. This file states it for the compiler's map, `compiledSparse`: each step `i`
 gives `count i` claims from its own challenge and its own group's output (`claimsOf`), and a
-bijection `slot` places them at the sparse registration slots, as Rust's order does. Then
-`SparseClaimsAgree` follows from one fact per step, `StepClaimsAgree`: the step's hosted and
-unhosted claims hold exactly when its registered claims hold at their slots and the claims of
-the step that registration does not read hold (`sparseClaimsAgree_of_steps`).
+bijection `slot` places them at the sparse registration slots, as Rust's order does. Then, at a
+committed data `d`, `SparseClaimsAgreeAt` follows from one fact per step at `d`,
+`StepClaimsAgree`: the step's hosted and unhosted claims hold exactly when its registered claims
+hold at their slots and the claims of the step that registration does not read hold
+(`sparseClaimsAgreeAt_of_steps`). The per-step fact holds only at data where the blocks' records
+are the bridge's records, so it is stated at one data; `sparseClaimsAgree_of_steps` gives
+`SparseClaimsAgree` when it holds at every data.
 
 ## Main definitions
 
@@ -31,12 +34,14 @@ the step that registration does not read hold (`sparseClaimsAgree_of_steps`).
   extension.
 * `M.stepClaim`, `M.compiledSparse`: one step's claim, and the sparse claims at the slots
   `slot` gives.
-* `M.StepClaimsAgree`: each step's claims are its registered claims beside the rest.
+* `M.StepClaimsAgree`: each step's claims are its registered claims beside the rest, at one
+  data.
 
 ## Main statements
 
 * `M.claimsHoldAt_compiledSparse`: the compiled claims hold exactly when every step's do.
-* `M.sparseClaimsAgree_of_steps`: `SparseClaimsAgree` for the compiler's map.
+* `M.sparseClaimsAgreeAt_of_steps`, `M.sparseClaimsAgree_of_steps`: `SparseClaimsAgreeAt` and
+  `SparseClaimsAgree` for the compiler's map.
 -/
 
 noncomputable section
@@ -115,35 +120,45 @@ theorem claimsHoldAt_compiledSparse (y : HostedOuterOutput view steps) (d : O.Da
     rw [compiledSparse, Equiv.symm_apply_apply]
     exact h i j
 
-/-- **Each step's claims are its registered claims beside the rest**: for every step `i`, its
-group's output claims and its unhosted claim hold exactly when its registered claims
-`claimsOf i c o` hold at their slots and its claims `Left i x c o` that registration does not
-read hold. For a sign extension the group is empty, the unhosted claim is the zero claim on
+/-- **Each step's claims are its registered claims beside the rest, at the data `d`**: for every
+step `i`, its group's output claims and its unhosted claim hold on `d` exactly when its registered
+claims `claimsOf i c o` hold at their slots and its claims `Left i x c o d` that registration does
+not read hold. For a sign extension the group is empty, the unhosted claim is the zero claim on
 `RdOut`, and its registered claim is `signExtensionRegistered`; for a sparse member the registered
 claims are its native endpoints at the weights the compiler builds from its points.
 
-This is unproved here: it is the endpoint compiler's contract for one step
+This is the endpoint compiler's contract for one step at one data
 (`crates/binary-jolt-verifier/src/bitz/sparse/endpoints.rs:187-267`, `register` and
-`sign_extension`), and it needs each step's claims to be read on the bridge's virtual sources.
-It quantifies over every committed data, so it fails for a block whose records are not the
-view's. For a sign-extension step it holds at each data on which the block's records are the
-view's (`M.signExtStep_claimsAgree`); the member blocks have no such tie yet. -/
-def StepClaimsAgree (Left : ∀ i, X → (steps i).Challenge → (steps i).Out → O.Data → Prop) :
-    Prop :=
-  ∀ i x c o d, ((steps i).group.Post o d ∧ (steps i).Unhosted x c d) ↔
+`sign_extension`). It is stated at the data in hand because it holds only where the blocks'
+records are the bridge's records: for a sign-extension step at each data where
+`M.SignExtBlock.ReadsView` holds (`M.signExtStep_claimsAgree`), and for a member step where
+registration accepts exactly the honest endpoint values (`M.comparisonStep_claimsAgree`,
+`M.decoderStep_claimsAgree`). -/
+def StepClaimsAgree (Left : ∀ i, X → (steps i).Challenge → (steps i).Out → O.Data → Prop)
+    (d : O.Data) : Prop :=
+  ∀ i x c o, ((steps i).group.Post o d ∧ (steps i).Unhosted x c d) ↔
     ClaimsHoldAt view (claimsOf i c o) (stepIndex view count split slot i) d ∧ Left i x c o d
 
-/-- **`SparseClaimsAgree` for the endpoint compiler's map.** If each step's claims are its
-registered claims beside the rest (`StepClaimsAgree`), then the hosted claims that registration
-tests are the compiled sparse claims `compiledSparse`, and the claims left beside the bridge
-are every step's `Left`. -/
+/-- **`SparseClaimsAgreeAt` for the endpoint compiler's map at the data `d`.** If each step's
+claims are its registered claims beside the rest at `d` (`StepClaimsAgree`), then at `d` the
+hosted claims that registration tests are the compiled sparse claims `compiledSparse`, and the
+claims left beside the bridge are every step's `Left`. -/
+theorem sparseClaimsAgreeAt_of_steps
+    {Left : ∀ i, X → (steps i).Challenge → (steps i).Out → O.Data → Prop} {d : O.Data}
+    (agree : StepClaimsAgree view steps count split slot claimsOf Left d) :
+    SparseClaimsAgreeAt view split steps (compiledSparse view steps count slot claimsOf)
+      (fun y d => ∀ i, Left i y.2.1.1 (y.2.1.2 i) (y.2.2.get i) d) d := by
+  intro y
+  rw [claimsHoldAt_compiledSparse, ← forall_and, ← forall_and]
+  exact forall_congr' fun i => agree i _ _ _
+
+/-- **`SparseClaimsAgree` for the endpoint compiler's map**, when each step's contract holds at
+every data. -/
 theorem sparseClaimsAgree_of_steps
     {Left : ∀ i, X → (steps i).Challenge → (steps i).Out → O.Data → Prop}
-    (agree : StepClaimsAgree view steps count split slot claimsOf Left) :
+    (agree : ∀ d, StepClaimsAgree view steps count split slot claimsOf Left d) :
     SparseClaimsAgree view split steps (compiledSparse view steps count slot claimsOf)
-      (fun y d => ∀ i, Left i y.2.1.1 (y.2.1.2 i) (y.2.2.get i) d) := by
-  intro y d
-  rw [claimsHoldAt_compiledSparse, ← forall_and, ← forall_and]
-  exact forall_congr' fun i => agree i _ _ _ d
+      (fun y d => ∀ i, Left i y.2.1.1 (y.2.1.2 i) (y.2.2.get i) d) :=
+  fun y d => sparseClaimsAgreeAt_of_steps view steps count split slot claimsOf (agree d) y
 
 end BinaryJoltQed.Piop.Stages.M

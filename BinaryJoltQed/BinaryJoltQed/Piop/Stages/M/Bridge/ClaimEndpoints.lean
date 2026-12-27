@@ -25,7 +25,8 @@ for the compiler's map from one fact per step (`M.sparseClaimsAgree_of_steps`).
 * `endpointClaimWeight`: the weight on the record slots of a claim registered at a slot.
 * `ClaimsHoldAt`: endpoint claims at chosen slots are true at their own weights.
 * `appendClaims`: the front's claims, then the sparse ones, in registration order.
-* `SparseClaimsAgree`: the hosted claims that registration tests are the sparse claims.
+* `SparseClaimsAgree`, `SparseClaimsAgreeAt`: the hosted claims that registration tests are
+  the sparse claims, at every data and at one data.
 
 ## Main statements
 
@@ -123,5 +124,21 @@ def SparseClaimsAgree : Prop :=
   ∀ y d, ((∀ i, (steps i).group.Post (y.2.2.get i) d) ∧
       ∀ i, (steps i).Unhosted y.2.1.1 (y.2.1.2 i) d) ↔
     ClaimsHoldAt view (sparseOf y) (sparseIndex view split) d ∧ Left y d
+
+/-- **The sparse claims are the hosted claims that registration tests, at the data `d`**: the
+form of `SparseClaimsAgree` at one committed data. The block facts that it rests on, such as the
+blocks' records being the bridge's records (`M.SignExtBlock.ReadsView`), hold at the data in hand,
+not at every data; `M.sparseClaimsAgreeAt_of_steps` derives it from each step's contract at
+`d`. -/
+def SparseClaimsAgreeAt (d : O.Data) : Prop :=
+  ∀ y, ((∀ i, (steps i).group.Post (y.2.2.get i) d) ∧
+      ∀ i, (steps i).Unhosted y.2.1.1 (y.2.1.2 i) d) ↔
+    ClaimsHoldAt view (sparseOf y) (sparseIndex view split) d ∧ Left y d
+
+/-- `SparseClaimsAgree` is its form at every data. -/
+theorem sparseClaimsAgree_iff_forall_at :
+    SparseClaimsAgree view split steps sparseOf Left ↔
+      ∀ d, SparseClaimsAgreeAt view split steps sparseOf Left d :=
+  forall_comm
 
 end BinaryJoltQed.Piop.Stages.M
