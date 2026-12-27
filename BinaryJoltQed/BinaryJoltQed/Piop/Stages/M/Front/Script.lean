@@ -17,9 +17,17 @@ of the integer development.
   the leaf split on the record bits and the payload, and return the split beside the carried
   claims.
 
+## Main definitions
+
+* `Rv64imContext.integerFrontTranscript`: the transcript of the front from those of its lines.
+
 ## Main statements
 
 * `Rv64imContext.integerFront_script`: the front's script is `IntegerStage.bitzFront`.
+* `eval_ostage_run_of`: one `run` line of an oracle stage, when its checks and output are
+  already written out.
+* `Rv64imContext.eval_integerFront`: the verifier's checks of the whole front, line by line, on
+  the transcript `integerFrontTranscript`.
 * `Rv64imContext.eval_primeFieldPrefix`, `Rv64imContext.eval_auxCommit`,
   `Rv64imContext.eval_exponentChecks`: the verifier of each stage on a transcript.
 -/
@@ -30,6 +38,21 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive Interaction OracleComp
 open BinaryJoltQed.Piop.Integer
+
+variable {O₁ O₂ N : OracleBundle} {In Out B : Type} {q : OracleProtocolSpec} in
+/-- **A `run` line of an oracle stage that evaluates to `(c, y, e)`, followed by a rest that
+evaluates to `(c', z)` at `y` on the data `e`**: the checks `c ++ c'` and the rest's output and
+data. This is `eval_ostage_bind` with both evaluations written out, so that the checks of a block
+are proved by nesting one step per `run` line. -/
+theorem eval_ostage_run_of {s : OStage O₁ O₂ In Out}
+    {k : Out → Choreo .oracle (.base O₂) N Unit Unit B q} {x : In} {d : O₁.Data}
+    {tr₁ : OracleTranscript s.spec} {tr : OracleTranscript q} {c c'} {y : Out} {e : O₂.Data} {z}
+    (h : (s.script x).eval d tr₁ = (c, y, e)) (hk : (k y).eval e tr = (c', z)) :
+    ((s.script x).bind k).eval d (Generic.Transcript.append _ (fun _ => _) tr₁ tr) =
+      (c ++ c', z) := by
+  rw [eval_ostage_bind, h]
+  dsimp only
+  rw [hk]
 
 namespace Rv64imContext
 
@@ -80,6 +103,44 @@ theorem eval_exponentChecks (x : ctx.front.Stage × BitQuery ctx.front.plan.syst
   dsimp only [exponentChecks, IntegerStage.openPartials]
   erw [Choreo.eval_check, eval_keepOracles, Choreo.eval_mapStmt, Choreo.eval_mapBundle]
   rfl
+
+/-- **The transcript of the integer front**: the prefix's transcript `trPrefix`, the committed
+payload `payload`, and the transcript `trChecks` of the exponent checks, in order. -/
+def integerFrontTranscript (trPrefix : OracleTranscript ctx.primeFieldPrefix.spec)
+    (payload : ctx.front.levels.Payload) (trChecks : OracleTranscript ctx.exponentChecks.spec) :
+    OracleTranscript ctx.integerFrontSpec :=
+  Generic.Transcript.append _ (fun _ => _) trPrefix <|
+    Generic.Transcript.append _ (fun _ => _) ⟨payload, ⟨⟩⟩ trChecks
+
+/-- **The verifier of the integer front, check by check.** On the trace data `d`, the input
+claims `x` and the transcript with parts `trPrefix`, `payload` and `trChecks`
+(`integerFrontTranscript`), the verifier
+
+* runs the prime choice and the PIOP over `𝔽_q` on the record bits of `d` (`Integer.bitzFront`),
+  with their checks, which end in the pending query `(q, r, u)`
+  (`crates/binary-jolt-verifier/src/bitz/front.rs:379`, `front.rs:437`);
+* receives the payload and checks nothing (`front.rs:439`);
+* checks `"positive modulus"`: `0 < q` (`front.rs:441-447`);
+* runs the exponent argument at `(q, r, u)` on the record bits and the payload
+  (`IntegerStage.bindRecordLeaves`: the terminal partials and their checks, the column point, the
+  nonterminal roots, the slot point, the product layers, the leaf values and the leaf check, the
+  combination coefficients and the source splits), which ends in the split (`front.rs:440`,
+  `front.rs::verify_exponent`).
+
+It outputs `x` beside the split, on `d` beside the payload. -/
+theorem eval_integerFront (x : ctx.front.Stage) (d : ctx.Bundle.Data)
+    (trPrefix : OracleTranscript ctx.primeFieldPrefix.spec) (payload : ctx.front.levels.Payload)
+    (trChecks : OracleTranscript ctx.exponentChecks.spec) :
+    (ctx.integerFront.script x).eval d (ctx.integerFrontTranscript trPrefix payload trChecks) =
+      let piop := (bitzFront ctx.front.plan.system ctx.source ()).eval (ctx.front.bits d) trPrefix
+      let argument := (IntegerStage.bindRecordLeaves ctx.front.plan.system ctx.front.levels
+        ctx.front.catalogue.binding piop.2.1).eval
+          ((ctx.front.projection.par ctx.front.levels.tableProjection).f (d, payload)) trChecks
+      (piop.1 ++ ⟨"positive modulus", decide (0 < piop.2.1.prime)⟩ :: argument.1,
+        (x, argument.2.1), (d, payload)) := by
+  rw [integerFront_eq_bind]
+  exact eval_ostage_run_of (ctx.eval_primeFieldPrefix x d trPrefix)
+    (eval_ostage_run_of (ctx.eval_auxCommit _ d payload) (ctx.eval_exponentChecks _ _ trChecks))
 
 end Rv64imContext
 
