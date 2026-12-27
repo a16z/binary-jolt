@@ -116,12 +116,26 @@ theorem zicclsmTail_cert (agrees : LayoutTableAgrees view bitsOf)
 /-- **The certificate of the `RV64I_Zicclsm` tail with equality-kernel port tables**: the pushed
 weights read `a_ram` through the tables `pushW` (`zicclsmChunkPublics`) and each field reads the
 coordinates of `r_4` or `r_5` that `C` assigns it through an equality kernel
-(`zicclsmChunkCells`), as Rust's pushed weights and cycle chunks do
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). The multilinearity of
-the port sums then holds (`zicclsmPortSumsMultilinear_chunks`). `ZicclsmRouterReadsNoPoints`
-holds for these tables as well (`zicclsmRouterReadsNoPoints_chunks`), and
-`zicclsmTail_cert_sumHooks` discharges `ZicclsmPortHooksOnCube` for memory tables read off the
-port sums. -/
+(`zicclsmChunkCells`). The multilinearity of the port sums then holds
+(`zicclsmPortSumsMultilinear_chunks`). `ZicclsmRouterReadsNoPoints` holds for these tables as well
+(`zicclsmRouterReadsNoPoints_chunks`), and `zicclsmTail_cert_sumHooks` discharges
+`ZicclsmPortHooksOnCube` for memory tables read off the port sums.
+
+These tables are a simplified model of Rust's port tables
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`), not Rust's tables.
+They differ in four ways:
+* the pushed weights are fixed tables in `a_ram`, chosen independently of the prefix point, where
+  Rust evaluates the pushed weight `ω_{P,π}` at the endpoint
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/check.rs:12-15`);
+* heads and increment words read no batch point, where Rust reads its increment words at the
+  bit point (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:515-531`);
+* the affine constants of the straddle pointers are zero, where Rust requires affine straddle
+  pointers (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/geometry.rs:25-27`) and
+  adds the digit-zero coefficient to every digit weight
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:66-73`);
+* the padding weights do not read the port draw, where Rust builds the padding read from the
+  drawn mirror coefficients (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:510-511`).
+So the certificate holds for these tables, not for Rust's. -/
 theorem zicclsmTail_cert_chunks (C : ZicclsmChunkReads G adm.layout.logT)
     (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ adm.layout.logT) →
@@ -149,7 +163,8 @@ memory tables read off the port sums**: the read table `RA_P` and the write tabl
 memory stages are the port sums on the cube (`zicclsmSumHooks`), as Rust's virtual `RA_P` and
 `WA_P` are (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`); the tiles
 and the pushed-weight tables are fixed (`zicclsmFixedPublics`); and each field reads the
-coordinates of `r_4` or `r_5` that `C` assigns it through an equality kernel. Beside the data,
+coordinates of `r_4` or `r_5` that `C` assigns it through an equality kernel. The tables differ
+from Rust's in the four ways that `zicclsmTail_cert_chunks` lists. Beside the data,
 its hypotheses are the trace and bit tables reading the same committed data, the protection of
 a store family
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-54`), and

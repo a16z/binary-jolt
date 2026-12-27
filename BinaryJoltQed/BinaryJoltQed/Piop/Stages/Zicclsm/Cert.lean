@@ -48,8 +48,9 @@ Front and tail share one set of parameters, fixed here as section variables:
   data `zicclsmFixedPublics base tile pushW` with fixed tiles and pushed-weight tables, the field
   tables `zicclsmChunkCells view G K (zicclsmKeyedWeights K ν)` with the weights `ν` of each
   committed chunk `K` (`ZicclsmChunkKeys`), which read `a_ram`, `r₄` and `r₅` through equality
-  kernels as Rust's pushed weights and cycle chunks do
-  (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`), the router data
+  kernels (a simplified model of the port tables of
+  `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`; see the caveats
+  below), the router data
   `r₀` and the order of the port claims; the tail's read and write tables are the port sums
   (`zicclsmSumHooks`);
 * `tailOf`, the tail input built from the front chain's output.
@@ -75,6 +76,19 @@ apply here too).
   the family members is not proved here.
 * **The commitment opening stays outside the model**, as on plain RV64I: the soundness of the WHIR
   opening that replaces the oracles is not in `rv64iZicclsmStage_errBound`.
+* **The keyed port tables are not Rust's.** The pushed weights are fixed tables in `a_ram`,
+  chosen independently of the prefix point, where Rust evaluates them at the endpoint
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/check.rs:12-15`); heads and increment
+  words read no batch point, where Rust reads its increment words at the bit point
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:515-531`).
+* **The straddle pointers have no digit-zero constant.** The port field tables set the affine
+  constants to zero, where Rust requires affine straddle pointers
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/geometry.rs:25-27`) and adds the
+  digit-zero coefficient to every digit weight
+  (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:66-73`).
+* **The padding weights do not read the port draw.** Rust builds the padding read from the drawn
+  mirror coefficients (`crates/binary-jolt-verifier/src/stages/link/pointer.rs:510-511`); the
+  model's weights are fixed before the draw.
 
 ## Main definitions
 
@@ -240,7 +254,12 @@ The weights of each port field are those of the committed chunk it opens
 point (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`), so the cycle
 chunks at `r₄` and at `r₅` read one committed chunk by construction; a store family is protected
 by the geometry (`Geometry.store_protects`). The front chain is certified with no premise
-(`frontChainZicclsm_cert_cells`). -/
+(`frontChainZicclsm_cert_cells`). The tail reads the public rows of the mask-2 statement itself,
+so programs with `LOAD2_X0`, `LOAD4_X0` or `LOAD8_X0` rows are covered.
+The keyed port tables are a simplified model, not Rust's tables: their pushed weights are fixed
+independently of the prefix point, heads and increment words read no batch point, the
+digit-zero constants of the straddle pointers are zero, and the padding weights do not read the
+port draw (see the caveats in the module documentation). -/
 theorem rv64iZicclsm_cert (agrees : LayoutTableAgrees view.toSizedTable bitsOf)
     (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm) :
     (rv64iZicclsmStage adm p view bitsOf mirror H G plan K ν base tile pushW r₀

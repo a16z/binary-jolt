@@ -503,10 +503,11 @@ abbrev zicclsmTailSpec : OracleProtocolSpec :=
 /-- **The `RV64I_Zicclsm` tail**: `memory.read` with ports, `memory.value` with port writes,
 the mask-2 `memory.bytecode`, `reduce.cycles` and `open.columns`, each on the input built from
 the tail input and the earlier outputs. With no family declared it still runs the port read
-stage, which draws `γ_mem` and takes `c_mem`; Rust's empty plan draws neither
-(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`), so in that case this
-script is not Rust's tail, although the error bounds agree
-(`zicclsmTailStage_errBound_of_any_eq_false`).
+stage, but on an empty plan: the tail input carries no `c_mem`, and `memory.read` draws no
+`γ_mem` and only `(τ, γ, γ_p)` (`zicclsmReadDraws_of_any_eq_false`), as Rust's empty plan does
+(`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:190-195`). Its error bound is then
+that of the RV64I tail (`zicclsmTailStage_errBound_of_any_eq_false`); that statement is an
+equality of error bounds, not of protocols.
 -/
 def zicclsmTail : Choreo.OracleScript (ZicclsmTailInput view adm.occupancy PortIn) O Unit O
     (zicclsmTailSpec adm view mirror G ports bitsOf H plan pubOf table oracle) Unit Unit :=

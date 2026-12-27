@@ -133,7 +133,12 @@ construction, as Rust's `Functional::Cycle { point, chunk }` do
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`). Beside the data,
 its hypothesis is that the trace and bit tables read the same committed data; a store family is
 protected by the geometry
-(`Geometry.store_protects`). -/
+(`Geometry.store_protects`).
+
+The keyed tables are not Rust's: they differ in the four ways that `zicclsmTail_cert_chunks`
+lists. The pushed weights are fixed independently of the prefix point, heads and increment words
+read no batch point, the digit-zero constants of the straddle pointers are zero, and the padding
+weights do not read the port draw. -/
 theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G adm.layout.logT)
     (ν : (s : OccupiedSlot adm.occupancy) → K.Key s → (w : ℕ) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ adm.layout.logT) →
