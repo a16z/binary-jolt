@@ -67,12 +67,14 @@ theorem Stage.eval_mapOut (s : Stage O In Out) (g : Out → Out') (Pre : In → 
 /-- **`s.mapOut g Pre Post` is certified** when `s` is, `Pre` says what the input claims of `s`
 say, and the output claims of `s` at `y` hold exactly when `Post` holds at `g y`. -/
 theorem Stage.Cert.mapOut {s : Stage O In Out} (c : s.Cert) {g : Out → Out'}
-    {Pre : In → O.Data → Prop} {Post : Out' → O.Data → Prop} (pre : ∀ x d, Pre x d ↔ s.Pre x d)
-    (post : ∀ y d, s.Post y d ↔ Post (g y) d) : (s.mapOut g Pre Post).Cert := by
+    {Pre : In → O.Data → Prop} {Post : Out' → O.Data → Prop}
+    (pre : ∀ x d, Pre x d ↔ s.Pre x d) (post : ∀ y d, s.Post y d ↔ Post (g y) d) :
+    (s.mapOut g Pre Post).Cert := by
   refine Stage.Cert.of_inputs ?_ ?_ ?_ ?_
   · exact fun x d => eval_bind_keeps (c.keeps x d) fun _ _ => rfl
   · intro x d h
-    exact c.bindComplete ((pre x d).mp h) fun y out => completeAt_output ⟨rfl, (post y d).mp out⟩
+    exact c.bindComplete ((pre x d).mp h) fun y out =>
+      completeAt_output ⟨rfl, (post y d).mp out⟩
   · intro x d
     refine c.bindScope (frame := True) (fun h => (pre x d).mpr h.1) fun y => ?_
     exact (soundAt_output id).weaken (fun h => ⟨(post y d).mpr h, trivial⟩) fun _ _ h => h
