@@ -1,6 +1,5 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
-import BinaryJoltQed.Piop.Straddle.KeyLink
 import BinaryJoltQed.Protocol.Constraints.Lemmas
 
 /-!
@@ -77,6 +76,11 @@ private theorem store_pair_store (h : Fin Family.store.flagCount) :
   revert h
   decide
 
+/-- Every class of a family straddles: its access crosses a word boundary at its offset. -/
+private theorem pair_straddles (family : Family) (h : Fin family.flagCount) :
+    Bytecode.straddles (family.pair h).kind.width (family.pair h).offset = true := by
+  cases family <;> revert h <;> decide
+
 /-- A live row of a family table holds a class of the family. -/
 private theorem live_pair {family : Family} {table : Table family}
     {row : StraddlePair × Projected} (mem : row ∈ table.live) :
@@ -132,7 +136,7 @@ theorem crossingRows_straddle (rows : StraddleRows) :
     (List.mem_append.mp mem).elim (fun h => ⟨.load, h⟩) (fun h => ⟨.store, h⟩)
   obtain ⟨h, e⟩ := adm.familyLive_pair live
   rw [e]
-  exact family.pair_straddles h
+  exact pair_straddles family h
 
 /-- The load rows add nothing to the committed update. -/
 private theorem increment_load (rows : StraddleRows) (k : Fin (2 ^ adm.layout.logKRam))
@@ -268,6 +272,19 @@ theorem zicclsmNativePre_protectionHolds
   simp only [adm.readingOf_increment_eq_records bits rows deltas] at protect
   exact protect
 
+/-- **The native input claims make every chunk one-hot**: at every cycle each RAM and bytecode
+chunk of the bit table selects exactly one value, from the one-hot conjunct of
+`ZicclsmNativePre` on the mirrored chunks.
+`crates/binary-jolt-arith/src/layout.rs::ram_index` -/
+theorem zicclsmNativePre_oneHot {R : StraddleReading adm.layout}
+    (pre : ZicclsmNativePre adm bits R) (j : Fin (2 ^ adm.layout.logT)) :
+    ∀ c ∈ Layout.constraintChunks adm.widths, Tables.OneHot (bits j) c.1 c.2 := by
+  refine Run.Sound.oneHot_of_chunksOneHot adm.widths bits (fun c j => ?_) j
+  obtain ⟨v, hv⟩ := pre.2.2.2.2.1 c j
+  refine ⟨v, fun w => Run.Sound.bitHom_injective (F := F128) ?_⟩
+  rw [← Tables.mirrorChunk_map, ← Tables.embed_eq_mapTable bits]
+  exact (hv w).trans (Tables.map_indicator _ _).symm
+
 /-- **RAM access with the record updates**: on one-hot chunks the RAM chunks select one word
 $k_j$ at every cycle, the read word is that word's history, and the next history adds the native
 store increment at $k_j$ and the record update of every word. This holds for any record list;
@@ -277,12 +294,7 @@ theorem zicclsmNativePre_ramAccess {R : StraddleReading adm.layout}
     (pre : ZicclsmNativePre adm bits R) (records : List StraddleRecord) :
     Constraints.Run.RamAccess adm.widths (bitsField bits) records adm.pub := by
   intro j
-  have hot : ∀ c ∈ Layout.constraintChunks adm.widths, Tables.OneHot (bits j) c.1 c.2 := by
-    refine Run.Sound.oneHot_of_chunksOneHot adm.widths bits (fun c j => ?_) j
-    obtain ⟨v, hv⟩ := pre.2.2.2.2.1 c j
-    refine ⟨v, fun w => Run.Sound.bitHom_injective (F := F128) ?_⟩
-    rw [← Tables.mirrorChunk_map, ← Tables.embed_eq_mapTable bits]
-    exact (hv w).trans (Tables.map_indicator _ _).symm
+  have hot := zicclsmNativePre_oneHot adm bits pre j
   obtain ⟨lt, selected⟩ := ramWordSelected_ramIndex (R := F128) adm.widths bits j
     (fun c hc => hot c (by simp [Layout.constraintChunks, hc]))
   have sel : ∀ k, Tables.ramRa adm.widths (bitsField bits) k j = _ := selected
