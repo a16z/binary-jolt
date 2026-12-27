@@ -34,22 +34,28 @@ an honest trace that no stage tests: the pointer identities, one-hot pointer dig
 coverage identity at every cycle (`M.ReservedTraceFacts`). They ride in the same carried claims.
 
 **The router's claims pass into the M checks.** The M checks after `router.cycles` read the
-cycle point $r_3$, the gather's output and the `Advice(r₃)` cell; they keep the output claims of
-`router.cycles` in their own carried claims, so the M checks' input claims give back those of
-`router.cycles`, and the hosted claims that the M checks do not read pass beside them
-(`Stage.seqCarry`).
+cycle point $r_3$, the gather's output and the `Advice(r₃)` cell. Their input claims say that the
+gather's weights and column reads are true; the rest of the output claims of `router.cycles`, the
+native cells and the gather's other cells, they keep in their own carried claims
+(`M.CyclesCarried`), so the M checks' input claims give back those of `router.cycles`
+(`M.cyclesPost_iff_carried`), and the hosted claims that the M checks do not read pass beside
+them (`Stage.seqCarry`). The weights and column reads are not carried into the tail, which reads
+them only through the record claim and the folded column claim.
 
 ## Main definitions
 
 * `M.ReservedTraceFacts`: the facts of an honest trace that the M checks need.
 * `M.AdviceCellTrue`: the `Advice(r₃)` output claim of `router.cycles` is the advice selector's
   extension.
+* `M.CyclesCarried`: the claims of `router.cycles` that the M checks carry into the tail.
 * `Rv64imContext.frontTailClaims`: the front's output claims that the tail tests.
 * `Rv64imContext.frontCarry`: those claims and the trace facts.
 * `Rv64imContext.reservedMiddle`: the hosted `spartan.outer`, the bridge and the M checks.
 
 ## Main statements
 
+* `M.cyclesPost_iff_carried`: the output claims of `router.cycles` are the carried claims with
+  true weights and column reads.
 * `Rv64imContext.reservedMiddle_cert`: the middle is certified under `M.AdviceCellTrue`.
 * `Rv64imContext.reservedMiddle_errBound`: its error is the hosted stage's, the bridge's and the
   M checks'.
@@ -112,6 +118,54 @@ def AdviceCellTrue (advice : CyclesNativeOut view → F128) : Prop :=
   ∀ z d, (rv64imCyclesConcreteStage view).Post z d →
     advice z.1 = multilinearAt z.2.r₃ (view.adviceTable d)
 
+/-- **The output of `router.cycles` with the gather's weights and column reads made true**: the
+sent weights $W_j(r_3)$ and the sent column reads are replaced by their true values at $r_3$, and
+the native cells and the gather's other cells are kept. -/
+def withTrueGather (z : CyclesOut view) (d : O.Data) : CyclesOut view :=
+  (z.1, { z.2 with
+    weights := (bridgeCycleSources view).gather.honestWeights z.2.state z.2.r₃ d
+    words := (z.2.words.1, ((bridgeCycleSources view).gather.honestWords z.2.state z.2.r₃ d).2) })
+
+/-- **The claims of `router.cycles` that the M checks carry into the tail**: the output claims of
+`router.cycles` once the gather's weights and column reads are made true (`withTrueGather`), that
+is the native cells, the mirror side and the gather's other cells. The weights and the column
+reads are not carried: the M checks' input claims give them back (`RecordView.PushedHold`,
+`RecordView.ReadsHold`), and the tail reads them only through the record claim
+$\sum_j c_j W_j + \beta\,\mathrm{count}_M$ and the folded column claim
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:176-187`). -/
+def CyclesCarried (z : CyclesOut view) (d : O.Data) : Prop :=
+  (rv64imCyclesConcreteStage view).Post (withTrueGather view z d) d
+
+/-- With true weights and column reads, making them true changes nothing. -/
+theorem withTrueGather_eq {z : CyclesOut view} {d : O.Data}
+    (pushed : z.2.weights = (bridgeCycleSources view).gather.honestWeights z.2.state z.2.r₃ d)
+    (reads : z.2.words.2 = ((bridgeCycleSources view).gather.honestWords z.2.state z.2.r₃ d).2) :
+    withTrueGather view z d = z := by
+  obtain ⟨n, s, r, w, c⟩ := z
+  dsimp only at pushed reads
+  simp only [withTrueGather, ← pushed, ← reads]
+  rfl
+
+/-- **The output claims of `router.cycles` are the carried claims with true weights and column
+reads**: the gather's output claim says that the sent weights and cells are the true ones, and
+the carried claims keep every part except the weights and the column reads. -/
+theorem cyclesPost_iff_carried (advice : CyclesNativeOut view → F128) (z : CyclesOut view)
+    (d : O.Data) :
+    (rv64imCyclesConcreteStage view).Post z d ↔
+      CyclesCarried view z d ∧
+        (bridgeRecordView view certificate (bridgeCycleSources view) advice).PushedHold z d ∧
+        (bridgeRecordView view certificate (bridgeCycleSources view) advice).ReadsHold z d := by
+  constructor
+  · intro post
+    have pushed := post.1.2.1
+    have reads := congrArg Prod.snd post.1.2.2
+    refine ⟨?_, pushed, reads⟩
+    rw [CyclesCarried, withTrueGather_eq view pushed reads]
+    exact post
+  · rintro ⟨carried, pushed, reads⟩
+    rw [CyclesCarried, withTrueGather_eq view pushed reads] at carried
+    exact carried
+
 end M
 
 namespace Rv64imContext
@@ -155,14 +209,15 @@ abbrev reservedRecordView :=
 /-- **The middle of the reserved RV64IM verifier**: the hosted `spartan.outer` carrying the
 front's claims, then the bridge, which registers the front's endpoints `endpointsOf` followed by
 the hosted stage's sparse endpoints `sparseOf`, then the M checks after `router.cycles` on the
-router's output. The M checks carry the output claims of `router.cycles`, and the hosted claims
-that registration does not test (`Left`) and the carried front claims pass beside them.
+router's output. The M checks carry the claims of `router.cycles` they do not test
+(`M.CyclesCarried`), and the hosted claims that registration does not test (`Left`) and the
+carried front claims pass beside them.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:217-219` -/
 def reservedMiddle :=
   (M.hostedOuterThenBridge view routes steps split endpointsOf sparseOf
       (ctx.frontCarry view certificate) Left).seqCarry
     (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
-      (M.rv64imCyclesConcreteStage view).Post) Prod.snd
+      (M.CyclesCarried view)) Prod.snd
     fun y e => M.hostedBridgeKept view steps (ctx.frontCarry view certificate) Left y.1 e
 
 /-- The carried front claims and trace facts in the hosted claims that the bridge leaves. -/
@@ -183,10 +238,12 @@ theorem reservedMiddle_cert (sparse : M.SparseEndpointsAgree view steps split sp
   refine (M.hostedOuterThenBridge_cert view routes steps split endpointsOf sparseOf _ Left
       sparse).seqCarry
     (M.RecordView.postCyclesMStage_cert _ _) (fun y e post => ⟨?_, post.1⟩)
-    fun y e pre kept => ⟨kept, pre.1.1⟩
+    fun y e pre kept => ⟨kept, (M.cyclesPost_iff_carried view certificate advice y.2 e).mpr
+      ⟨pre.1.1, pre.2.2.1, pre.2.1⟩⟩
   have facts := (ctx.frontCarry_of_kept view certificate steps Left post.1).2
   exact M.bridgeRecordView_coveragePre _ view certificate _ advice _ y.2 e post.2
-    ⟨post.2, adviceTrue y.2 e post.2⟩ facts.identities facts.hot facts.coverage
+    ⟨((M.cyclesPost_iff_carried view certificate advice y.2 e).mp post.2).1,
+      adviceTrue y.2 e post.2⟩ facts.identities facts.hot facts.coverage
 
 /-- **The error of the middle**: the hosted `spartan.outer`'s, the bridge's (registration,
 prefix `router.slots`, `router.cycles`) and the M checks' $(m + 2 + [r > 0])/|F|$. -/

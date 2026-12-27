@@ -132,8 +132,8 @@ def TailChecksMiddle : Prop :=
 
 /-- **The middle's output claims, unfolded**: the sparse members' advice claims and the
 auxiliary member's output (`hostedTailClaims`), the front's claims that the tail tests and the
-trace facts (`frontCarry`), and the output claims of the M checks, which carry those of
-`router.cycles`. -/
+trace facts (`frontCarry`), and the output claims of the M checks, which carry the claims of
+`router.cycles` that they do not test (`M.CyclesCarried`). -/
 theorem reservedMiddle_post_iff (w : ctx.ReservedMiddleOut view certificate advice)
     (e : ctx.front.extended.Data) :
     (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
@@ -141,7 +141,7 @@ theorem reservedMiddle_post_iff (w : ctx.ReservedMiddleOut view certificate advi
       (ctx.hostedTailClaims view sparseAdvice w.1.1 e ∧
         ctx.frontCarry view certificate w.1.1.2.1.1 e) ∧
       (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
-        (M.rv64imCyclesConcreteStage view).Post).Post w.2 e :=
+        (M.CyclesCarried view)).Post w.2 e :=
   Iff.rfl
 
 /-- **The front carries no claim of an earlier stage**: every pair of stage data and committed
@@ -167,17 +167,19 @@ def TailChecksAdvice : Prop :=
     ∀ claim ∈ sparseAdvice w.1.1, claim.Holds (ctx.front.bits e.1)
 
 /-- **The tail's input claims give back the M checks' output claims**: on true input claims of
-the tail at `toTail w` and the trace facts, the folded claims of the M checks and the output
-claims of `router.cycles` that they carry hold. This is unproved here: `memory.read`,
-`memory.bytecode` and `reduce.cycles` read the claims of `router.cycles`, and `memory.bytecode`
-reads the record claim of the M checks
-(`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). -/
+the tail at `toTail w` and the trace facts, the folded claims of the M checks and the claims of
+`router.cycles` that they carry (`M.CyclesCarried`) hold. This is unproved for a general
+`toTail`: `memory.read`, `memory.bytecode` and `reduce.cycles` read the claims of
+`router.cycles`, and `memory.bytecode` reads the record claim of the M checks
+(`crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`).
+`Rv64imContext.tailChecksCycles_reservedTailInput` proves the record part at the tail input
+built from the middle's output. -/
 def TailChecksCycles : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
       (M.pointerFamily view certificate tview sheets size) view.trace aux (toTail w) e →
     M.ReservedTraceFacts view certificate e →
     (M.postCyclesMStage (ctx.reservedRecordView view certificate advice)
-      (M.rv64imCyclesConcreteStage view).Post).Post w.2 e
+      (M.CyclesCarried view)).Post w.2 e
 
 /-- **The tail's input claims give back the middle's output claims** when the front carries no
 earlier claim, the tail's input claims give back the advice claims and the M checks' output

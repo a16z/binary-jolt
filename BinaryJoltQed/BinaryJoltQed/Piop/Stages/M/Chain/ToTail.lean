@@ -31,18 +31,23 @@ reserved verifier leaves abstract, so the map takes them as parameters.
   `MiddleReadiesTail` also asks for claims that no stage of the middle leaves: the
   protected-write and output claims of `memory.read`, the entry and membership terms of
   `memory.bytecode` and the claimed halt (`ConfiguredFinalRowHalts`, a fact of the public rows).
-* `TailChecksCycles` is false as stated: the M checks carry the whole output claim of
-  `router.cycles`, including the gather's claim that each sent weight $W_j(r_3)$ is the true one,
-  but the tail reads the weights only through the record claim $\sum_j c_j W_j + \beta\,
-  \mathrm{count}_M$. With one source and a drawn coefficient $c_0 = 0$, a false sent weight leaves
-  every input claim of the tail true. The true form needs the M checks to carry only the native
-  claims of `router.cycles` and the gather's cells, and to give back the weights and the column
-  reads from their own input claims (`M.RecordView.PushedHold`, `M.RecordView.ReadsHold`).
+* `TailChecksCycles` was false when the M checks carried the whole output claim of
+  `router.cycles`, including the gather's claim that each sent weight $W_j(r_3)$ is the true one:
+  the tail reads the weights only through the record claim $\sum_j c_j W_j + \beta\,
+  \mathrm{count}_M$, so with one source and a drawn coefficient $c_0 = 0$ a false sent weight
+  leaves every input claim of the tail true. The M checks now carry only the claims of
+  `router.cycles` that they do not test (`M.CyclesCarried`) and give back the weights and the
+  column reads from their own input claims (`M.cyclesPost_iff_carried`). In that form the record
+  part is proved (`Rv64imContext.tailChecksCycles_reservedTailInput`); the carried claims, the
+  advice cell and the folded column claim stay one premise
+  (`Rv64imContext.TailGivesRouterClaims`).
 
 ## Main definitions
 
 * `M.baseCell`: a native cell of the output of `router.cycles` for RV64IM.
 * `Rv64imContext.reservedTailInput`: the tail input from the middle's output.
+* `Rv64imContext.TailGivesRouterClaims`: the tail's input claims give back the carried claims of
+  `router.cycles`, the advice cell and the folded column claim (unproved).
 
 ## Main statements
 
@@ -51,8 +56,12 @@ reserved verifier leaves abstract, so the map takes them as parameters.
   holds at the registered gather weights.
 * `Rv64imContext.reservedTailInput_readValues`: on the middle's output claims, its four read
   claims of `memory.read` hold.
+* `M.recordClaim_eq_recordTotal`: a true record input claim makes the M checks' record claim
+  true.
+* `Rv64imContext.tailChecksCycles_reservedTailInput`: `TailChecksCycles` at this map from
+  `TailGivesRouterClaims`.
 * `Rv64imContext.rv64imReserved_cert_reservedTailInput`: the reserved verifier is certified at this
-  map, without the condition `toAux`.
+  map, without the condition `toAux`, and with `TailGivesRouterClaims` for `TailChecksCycles`.
 -/
 
 noncomputable section
@@ -62,7 +71,8 @@ namespace BinaryJoltQed.Piop.Stages
 open Interactive
 open BinaryJoltQed.Protocol
 open BinaryJoltQed.Verifier.Transcript (F128)
-open Integer.Bridge (BridgeView PointerCertificateView wordBits)
+open Integer (multilinearAt)
+open Integer.Bridge (BridgeView PointerCertificateView wordBits pointerResidual)
 
 namespace M
 
@@ -73,6 +83,41 @@ the eighteen RV64I cells (`RouterBaseCell`).
 `crates/binary-jolt-verifier/src/claims/router_cycle.rs:58-78` -/
 def baseCell (z : CyclesNativeOut view) (k : RouterBaseCell) : F128 :=
   z.values (Sum.inl (Sum.inl k))
+
+variable (certificate : PointerCertificateView view)
+
+/-- **A true record input claim makes the M checks' record claim true**, the converse of
+`M.mRecordClaimHolds_of_bridgeCycles`: if $c_{\mathrm{rec}}$, built from the pointer certificate
+draws, is the sum of the record summand over the record cube at the registered gather weights,
+then it is the sum the record member proves, the true part
+$\sum_j c_j \bar W_j + \beta\,\overline{\mathrm{count}}$ plus the residual sum. The record cube
+sum is that sum on every trace, because the direct digit products extend the pointer indicators
+(`Integer.Bridge.PointerLayout.digitProduct_eq_indicator`).
+`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90` -/
+theorem recordClaim_eq_recordTotal {NOut : Type} (advice : NOut → F128)
+    (u : (bridgeRecordView view certificate (bridgeCycleSources view) advice).Folded)
+    (d : O.Data)
+    (holds : MRecordClaimHolds view certificate
+      (registeredGatherWeights view u.claims.claims.claims.claims.claims.2.state)
+      (recordInputOfCoverage view certificate (bridgeCycleSources view) advice u.claims) d) :
+    (bridgeRecordView view certificate (bridgeCycleSources view) advice).recordClaim u.claims =
+      (bridgeRecordView view certificate (bridgeCycleSources view) advice).recordTotal
+        u.claims d := by
+  unfold MRecordClaimHolds mRecordReductionSummand recordInputOfCoverage at holds
+  dsimp only at holds
+  rw [holds, RecordView.recordTotal, RecordView.recordBase, RecordView.mirrorSum,
+    cubeSum_recordSummand, Integer.Bridge.recordInputClaim]
+  refine (congrArg₂ (· + ·) (congrArg₂ (· + ·) (Finset.sum_congr rfl fun j _ => ?_) ?_) ?_).symm
+  · rw [bridgeRecordView_truePushed view certificate _ advice _ d
+      (bridgeCycleSources_pushesRecords view)
+      (fun record _ => view.pointer.digitProduct_eq_indicator d record _)
+      (registeredGatherWeights_onLive view _) j]
+    exact congrArg (· * _)
+      (congrFun (gatherCoefficients_recordDrawVector view certificate _ _ _) j).symm
+  · exact congrArg (· * _) (coverageCoefficient_recordDrawVector view certificate _ _ _).symm
+  · exact congrArg₂ multilinearAt (certificatePoint_recordDrawVector view certificate _ _ _).symm
+      (congrArg (pointerResidual certificate d _)
+        (mirrorCoefficients_recordDrawVector view certificate _ _ _).symm)
 
 end M
 
@@ -194,10 +239,53 @@ theorem reservedTailInput_readValues (w : ctx.ReservedMiddleOut view certificate
 variable (size : familySize shape = certificate.readCount + otherCount)
   (oracle : TraceOracle tview) (aux : AuxClaimOracle ctx.front.levels ctx.front.extended)
 
+section Cycles
+
+variable (sheets : tview.logCommittedSheets = view.pointer.committedSheetsLog)
+
+/-- **The tail's input claims give back the claims of `router.cycles` that the M checks carry**,
+at `reservedTailInput`: on true input claims of the tail and the trace facts, the carried claims
+of `router.cycles` (`M.CyclesCarried`: the native cells, the mirror side and the gather's cells)
+and the `Advice(r₃)` cell are true, and so is the folded column claim
+$\sum_k \gamma_k\,\mathrm{read}_k = \sum_k \gamma_k\,\overline{\mathrm{read}}_k$. This is
+unproved here. `memory.read`, `memory.bytecode` and `reduce.cycles` read the native cells, the
+`Advice` term of `memory.bytecode` reads the advice cell, and Rust hands the folded column claim to
+`reduce.cycles` as an added column claim (`ReadPlan::column_claim`,
+`crates/binary-jolt-verifier/src/bitz/bridge/reads.rs:137-169`), which `reservedTailInput` takes
+as the parameter `added`. -/
+def TailGivesRouterClaims : Prop :=
+  ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount
+      (M.pointerFamily view certificate tview sheets size) view.trace aux
+      (ctx.reservedTailInput view certificate advice tview shape otherCount added others w) e →
+    M.ReservedTraceFacts view certificate e →
+    (ctx.reservedRecordView view certificate advice).Keep (M.CyclesCarried view)
+        (ctx.middleCycles view certificate advice w) e ∧
+      ∑ k, w.2.value k * (ctx.reservedRecordView view certificate advice).reads
+          (ctx.middleCycles view certificate advice w) k =
+        ∑ k, w.2.value k * (ctx.reservedRecordView view certificate advice).trueReads
+          (ctx.middleCycles view certificate advice w) e k
+
+/-- **The tail's input claims give back the M checks' output claims** at `reservedTailInput`,
+when they give back the carried claims of `router.cycles` (`TailGivesRouterClaims`). The record
+claim is proved: the tail reads $c_{\mathrm{rec}}$ at the registered gather weights, and a true
+$c_{\mathrm{rec}}$ is the sum the record member proves (`M.recordClaim_eq_recordTotal`). -/
+theorem tailChecksCycles_reservedTailInput
+    (router : ctx.TailGivesRouterClaims view certificate advice tview shape otherCount added others
+      size aux sheets) :
+    ctx.TailChecksCycles view certificate advice tview shape otherCount sheets size aux
+      (ctx.reservedTailInput view certificate advice tview shape otherCount added others) :=
+  fun w e tail facts => ⟨(router w e tail facts).1,
+    M.recordClaim_eq_recordTotal view certificate advice w.2 e tail.record,
+    (router w e tail facts).2⟩
+
+end Cycles
+
 /-- **The reserved RV64IM verifier is certified at `reservedTailInput`**, under the premises of
-`rv64imReserved_cert` without `toAux`, which holds at this map (`reservedTailInput_aux`). The
-conditions `ready` and `checksCycles` are false as stated (see the module docstring); they stay
-premises until the M checks carry only what the tail gives back. -/
+`rv64imReserved_cert` without `toAux`, which holds at this map (`reservedTailInput_aux`), and
+with `router` (`TailGivesRouterClaims`) in place of `checksCycles`, whose record part is proved
+(`tailChecksCycles_reservedTailInput`). The condition `ready` stays a premise: no stage of the
+middle gives the protected-write and output claims of `memory.read`, the entry and membership
+terms of `memory.bytecode` or the claimed halt, which completeness takes from the honest trace. -/
 theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime}
     {hCount : Integer.PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount)
     (agree : ctx.FrontEndpointsAgree view split endpointsOf)
@@ -212,16 +300,17 @@ theorem rv64imReserved_cert_reservedTailInput {hProth : Integer.ProthPrimesPrime
     (checksAdvice : ctx.TailChecksAdvice view certificate sparseAdvice advice tview shape
       otherCount cells.sheets size aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others))
-    (checksCycles : ctx.TailChecksCycles view certificate advice tview shape otherCount
-      cells.sheets size aux
-      (ctx.reservedTailInput view certificate advice tview shape otherCount added others))
+    (router : ctx.TailGivesRouterClaims view certificate advice tview shape otherCount added
+      others size aux cells.sheets)
     (reads : ∀ e, aux.f e = e.2) :
     (ctx.rv64imReservedOStage view certificate routes split endpointsOf sparseOf sparseAdvice advice
       tview shape otherCount cells.sheets size oracle aux
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others)).Cert :=
   ctx.rv64imReserved_cert view certificate routes split endpointsOf sparseOf sparseAdvice advice
     tview shape otherCount size oracle aux _ planned agree sparse adviceTrue cells ready
-    carried checksAdvice checksCycles
+    carried checksAdvice
+    (ctx.tailChecksCycles_reservedTailInput view certificate advice tview shape otherCount added
+      others size aux cells.sheets router)
     (ctx.reservedTailInput_aux view certificate advice tview shape otherCount added others) reads
 
 end Rv64imContext
