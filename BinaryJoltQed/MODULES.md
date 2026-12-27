@@ -2414,7 +2414,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Unreserved/Terms.lean`](BinaryJoltQed/Piop/Stages/M/Unreserved/Terms.lean) | The terms of the configured `memory.bytecode` that no stage of the tail leaves | hand-written |
 | [`Piop/Stages/MapOut.lean`](BinaryJoltQed/Piop/Stages/MapOut.lean) | A stage whose output claims are rewritten | hand-written |
 | [`Piop/Stages/Memory/Block.lean`](BinaryJoltQed/Piop/Stages/Memory/Block.lean) | The block `memory.read` then `memory.value` | hand-written |
-| [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The block `memory.read`, `memory.image`, `memory.value` of a committed program | hand-written |
+| [`Piop/Stages/Memory/BlockCommitted.lean`](BinaryJoltQed/Piop/Stages/Memory/BlockCommitted.lean) | The link from `memory.read` through `memory.image` to `memory.value` of a committed program | hand-written |
 | [`Piop/Stages/Memory/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode.lean) | The bytecode stage `memory.bytecode`: a halt check, a draw and a batch | hand-written |
 | [`Piop/Stages/Memory/Bytecode/ColumnFolds.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/ColumnFolds.lean) | The folds from the bytecode columns are the true folds | hand-written |
 | [`Piop/Stages/Memory/Bytecode/Committed.lean`](BinaryJoltQed/Piop/Stages/Memory/Bytecode/Committed.lean) | The bytecode stage `memory.bytecode` for a committed program | hand-written |
