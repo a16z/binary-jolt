@@ -2450,6 +2450,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/RouterSlotsCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlotsCert.lean) | The certificate of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Rows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Rows.lean) | The decoded rows of the straddle tables | hand-written |
 | [`Piop/Stages/Zicclsm/RowsHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RowsHonest.lean) | Decoding inverts the honest straddle writer | hand-written |
+| [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
 | [`Piop/Stages/Zicclsm/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SlotsRoute.lean) | The route algebra of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Tail.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Tail.lean) | The `RV64I_Zicclsm` tail: five stages in one block | hand-written |
 | [`Piop/Stages/Zicclsm/TailCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/TailCert.lean) | The certificate of the `RV64I_Zicclsm` tail | hand-written |
