@@ -131,6 +131,25 @@ impl StreamSlots {
         }
     }
 
+    fn preallocate(
+        &mut self,
+        mut allocate: impl FnMut(&Shape) -> Result<Device, GpuError>,
+    ) -> Result<(), GpuError> {
+        let Self::Rotating {
+            shape, contexts, ..
+        } = self
+        else {
+            return Ok(());
+        };
+        while contexts.len() < SNAPSHOT_SLOTS {
+            let slot = contexts.len();
+            let _span = tracing::info_span!("continuation.snapshot.allocate", slot).entered();
+            let context = allocate(shape)?.begin()?;
+            contexts.push(context);
+        }
+        Ok(())
+    }
+
     fn reserve(
         &mut self,
         commit: CheckedCommitShape,
@@ -574,6 +593,16 @@ impl CudaSession<'_> {
         Ok(bytes)
     }
 
+    /// Allocates all rotating snapshot arenas up front so no later chunk
+    /// triggers a mid-block snapshot allocation.
+    pub(crate) fn preallocate_snapshot_slots(&self) -> Result<(), GpuError> {
+        let mut registry = lock(&self.snapshots.state);
+        if let Some(stream) = registry.stream.as_mut() {
+            stream.preallocate(|slot| Device::new(0, slot))?;
+        }
+        Ok(())
+    }
+
     /// Reserves one physical snapshot slot, waiting outside any device work
     /// while a retiring certificate worker frees its slot.
     fn reserve_snapshot_slot(
@@ -987,6 +1016,36 @@ mod tests {
         let reused = reserve()?;
         drop((reused, second, third));
         assert_eq!(allocations, 3);
+        Ok(())
+    }
+
+    // keep: (a) preallocating rotating snapshot slots allocates all three upfront and none on later cuts
+    #[test]
+    fn preallocate_fills_rotating_pool_once() -> Result<(), Box<dyn Error>> {
+        let mut single = StreamSlots::new(Role::Single, 8)?;
+        let mut single_allocs = 0;
+        single.preallocate(|shape| {
+            single_allocs += 1;
+            Device::backed(shape).map_err(GpuError::from)
+        })?;
+        assert_eq!(single_allocs, 0);
+
+        let mut pool = StreamSlots::new(Role::First, 8)?;
+        let mut allocs = 0;
+        let mut alloc = |shape: &Shape| {
+            allocs += 1;
+            Device::backed(shape).map_err(GpuError::from)
+        };
+        pool.preallocate(&mut alloc)?;
+        assert_eq!(allocs, 3);
+        pool.preallocate(&mut alloc)?;
+        assert_eq!(allocs, 3);
+        let commit = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 6 })?;
+        let s0 = pool.reserve(commit.clone(), &mut alloc)?;
+        let s1 = pool.reserve(commit.clone(), &mut alloc)?;
+        let s2 = pool.reserve(commit, &mut alloc)?;
+        assert_eq!(allocs, 3);
+        drop((s0, s1, s2));
         Ok(())
     }
 

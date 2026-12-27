@@ -54,6 +54,7 @@ pub(crate) use self::mixed::graph::{
     joint::Keccak as GraphKeccak, Id as GraphId, Kind as GraphKind, Launch as GraphLaunch,
     Node as GraphNode,
 };
+pub(crate) use self::release::StreamArtifacts;
 use self::release::StrictReleaseBinding;
 pub use self::release::{Rv64iPlanError, StrictReleaseCapacities};
 pub use self::trace::ExpandRefusal;

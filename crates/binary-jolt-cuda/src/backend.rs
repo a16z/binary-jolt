@@ -172,10 +172,26 @@ impl CudaBackend {
         Device::from_handles(handles, shape).map(|device| Self { device })
     }
 
+    pub(crate) fn from_handles_with_plan(
+        handles: DeviceHandles,
+        shape: &Shape,
+        plan: ArenaPlan,
+        min_capacity: u64,
+    ) -> Result<Self, GpuError> {
+        Device::from_handles_with_plan(handles, shape, Some(plan), min_capacity)
+            .map(|device| Self { device })
+    }
+
     /// Rebinds this idle backend to `shape`, keeping the allocated streams,
     /// events, VRAM arena, and pinned upload buffers whenever `shape` fits.
     pub fn replan(self, shape: &Shape) -> Result<Self, GpuError> {
         self.device.replan(shape).map(|device| Self { device })
+    }
+
+    pub(crate) fn replan_with_plan(self, shape: &Shape, plan: ArenaPlan) -> Result<Self, GpuError> {
+        self.device
+            .replan_with_plan(shape, Some(plan))
+            .map(|device| Self { device })
     }
 
     /// The arena size selected during device admission.

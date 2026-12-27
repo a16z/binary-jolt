@@ -48,7 +48,7 @@ use crate::device::schedule::{
     },
     ScheduleError, TailMode,
 };
-use crate::device::DeviceTable;
+use crate::device::{DeviceTable, StreamArtifacts};
 use crate::{CudaSession, Shape};
 
 const BATCH: &str = "router.slots";
@@ -252,12 +252,13 @@ enum PreparedSlots<'a> {
 pub(crate) struct SlotsLayout {
     pub(super) origin: TraceOrigin,
     straddle_load: bool,
-    fold: FoldProgram,
+    fold: Arc<FoldProgram>,
     native: RouterSlotsProgram,
     prefix: Option<RouterSlotsProgram>,
 }
 
 impl SlotsLayout {
+    #[cfg(test)]
     pub(crate) fn declare_with_shares(
         shape: &mut Shape,
         layout: &Layout,
@@ -267,12 +268,42 @@ impl SlotsLayout {
         prefix_shares: usize,
         straddle_load: bool,
     ) -> Result<Self, ScheduleError> {
+        Self::declare_with_shares_and_artifacts(
+            shape,
+            layout,
+            bytecode,
+            prefix_members,
+            prefix_pairs,
+            prefix_shares,
+            straddle_load,
+            None,
+        )
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "explicit slot layout capacities")]
+    pub(crate) fn declare_with_shares_and_artifacts(
+        shape: &mut Shape,
+        layout: &Layout,
+        bytecode: &Bytecode,
+        prefix_members: usize,
+        prefix_pairs: usize,
+        prefix_shares: usize,
+        straddle_load: bool,
+        artifacts: Option<&mut StreamArtifacts>,
+    ) -> Result<Self, ScheduleError> {
         let routes =
             Arc::new(RouteTensors::lane(layout, straddle_load).map_err(|_| shape_error())?);
         let columns = TraceLayout::new(layout);
         let shapes = router_shapes(&columns, layout, &routes).map_err(|_| shape_error())?;
-        let fold = FoldProgram::from_bytecode(&shapes, &columns, bytecode.rows())
-            .map_err(|_| shape_error())?;
+        let fold = match artifacts {
+            Some(cache) => cache
+                .router_fold(layout, straddle_load, &shapes, &columns, bytecode.rows())
+                .map_err(|_| shape_error())?,
+            None => Arc::new(
+                FoldProgram::from_bytecode(&shapes, &columns, bytecode.rows())
+                    .map_err(|_| shape_error())?,
+            ),
+        };
         let relation = RouterSlotsBatchSumchecks::new(
             vec![F128::zero(); ROW_VARIABLES],
             vec![F128::zero(); shape.log_t() as usize],
@@ -311,7 +342,7 @@ impl SlotsLayout {
             Some(job)
         };
         Ok(Self {
-            origin: TraceOrigin::new(layout, bytecode.rows()),
+            origin: fold.origin().clone(),
             straddle_load,
             fold,
             native,

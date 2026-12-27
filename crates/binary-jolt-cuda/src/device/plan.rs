@@ -159,7 +159,7 @@ pub(super) enum WhirReadbackOracle {
 /// The layout that [fits](crate::fits) admits and the device allocates. Two
 /// plans are equal when they come from the same [`Shape`](crate::Shape) with
 /// the same declarations, so equal plans accept the same [`TableId`]s.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArenaPlan {
     pub(crate) id: u64,
     pub(crate) tables: Vec<Placement>,
