@@ -17,7 +17,8 @@ the claims that the Sail reconstruction reads (`ZicclsmDecodedPre`):
 * the output terms give the output check with the record increments, once the front's port
   tables are the increments of the decoded store records (`outputs_of_dataSide`);
 * the protection terms give the protection claims, once the front's protection tables are the
-  admitted ones and some RAM word is unprotected (`protection_of_dataSide`);
+  admitted ones, with the key link, which leaves at each cycle a RAM word with no record
+  increment (`ZicclsmAdmitted.exists_increment_eq_zero`, `protection_of_dataSide`);
 * the side claims of `router.cycles` give the one-hot chunks (`chunksOneHot_of_front`);
 * the fit of the record tables bounds the decoded cycles (`straddleRowsOf_cycle_lt_of_front`);
 * the residual and the one-hot chunks give the coverage identity
@@ -37,7 +38,6 @@ decoded values.
 * `ZicclsmPortWritesDecoded`: the front's port tables are the decoded store increments.
 * `ZicclsmProtectionParams`: the front's protection tables are the admitted ones.
 * `ZicclsmFrontParams.ofAdmitted`: the front's parameters with the admitted protection tables.
-* `ZicclsmUnprotectedWord`: some RAM word is unprotected (unproved).
 * `ZicclsmFrontGaps`: the conjunct of `ZicclsmDecodedPre` that the front does not check
   (unproved).
 
@@ -46,7 +46,9 @@ decoded values.
 * `zicclsmFrontClaims_of_pre`: the input claims of the front chain give `ZicclsmFrontClaims`.
 * `ZicclsmFrontParams.protectionParams_ofAdmitted`: `ofAdmitted` has the admitted protection
   tables.
-* `protection_of_dataSide`: the protection terms give the protection claims.
+* `ZicclsmAdmitted.exists_increment_eq_zero`: under the key link, some RAM word carries no
+  record increment at each cycle.
+* `protection_of_dataSide`: the protection terms and the key link give the protection claims.
 * `straddleCoverageHolds_of_front`: the residual and the one-hot chunks give coverage.
 * `straddleRowsOf_cycle_lt_of_front`: the fit of the record tables bounds the decoded cycles.
 * `zicclsmDecodedPre_of_frontClaims`: the front's claims, the claimed halt, the port and
@@ -173,32 +175,56 @@ theorem ZicclsmFrontParams.protectionParams_ofAdmitted (bits : O.Data → adm.la
   ⟨rfl, fun _ _ _ => rfl⟩
 
 variable (adm) in
-/-- **Some RAM word is not protected** (unproved premise). The protection side family weighs the
-native residual equally at every word, so only a word with $C(k) = 0$ isolates it: if every word
-were protected, a store and a record that both add the same increment to the one word of a
-one-word RAM would pass. The protected ranges are those of `ProtectedWords::new`
-(`ZicclsmAdmitted.protectedOf`, `Verifier.protectedWordsOf`): the code hull from `pc_base`, the
-stack canary, the input region and the advice regions.
-
-Admission does not imply this premise. Rust bounds only the end of the code hull by the RAM
-size and its start by the lowest address
+/-- **At every cycle some RAM word carries no record increment**, under the key link. Every live
+store record that names cycle `j` has the cycle's RAM index `A` as its base word, so its
+increment lies on the words `A` and `A + 1` (`rowIncrement`), and the RAM has at least $2^5$
+words (`ZicclsmAdmitted.ramFive`). The protection side family needs such a word to isolate the
+native residual: every RAM word may be protected, since Rust bounds only the end of the code
+hull by the RAM size and its start by the lowest address
 (`crates/binary-jolt-verifier/src/statement.rs:117-125`,
-`crates/binary-jolt-verifier/src/statement/code_end.rs:5-8`), and the initial RAM is the
-program image plus the public inputs, so the program may start in the input region. Take advice
-regions of capacity zero, no outputs, `pc_base` at the input start, which is then the lowest
-address, and $4 \cdot \mathrm{extent} = 8 K$: the code hull covers every RAM word, the code
-range check passes with equality, and every word is protected. The statement checks read here
-do not exclude this layout. -/
-def ZicclsmUnprotectedWord : Prop :=
-  ∃ k : Fin (2 ^ adm.layout.logKRam), Tables.protectedMask (R := F128) adm.protectedWords k = 0
+`crates/binary-jolt-verifier/src/statement/code_end.rs:5-8`). -/
+theorem ZicclsmAdmitted.exists_increment_eq_zero {bits : adm.layout.BitTable} {rows : StraddleRows}
+    (link : StraddleKeyLinkHolds adm bits rows) (j : Fin (2 ^ adm.layout.logT)) :
+    ∃ k : Fin (2 ^ adm.layout.logKRam), ∀ i, (adm.readingOf rows).increment k i j = 0 := by
+  obtain ⟨A, hA⟩ : ∃ A, (laneParts bits adm.widths j).ramIndex.toNat = A := ⟨_, rfl⟩
+  have three : 3 < 2 ^ adm.layout.logKRam :=
+    lt_of_lt_of_le (by decide) (Nat.pow_le_pow_right (by decide) adm.ramFive)
+  obtain ⟨k, hk, ne₀, ne₁⟩ : ∃ k < 2 ^ adm.layout.logKRam, k ≠ A ∧ k ≠ A + 1 :=
+    ⟨if 2 ≤ A then 0 else 3, by split_ifs <;> omega, by split_ifs <;> omega,
+      by split_ifs <;> omega⟩
+  refine ⟨⟨k, hk⟩, fun i => ?_⟩
+  simp only [ZicclsmAdmitted.readingOf]
+  split_ifs with hs
+  · obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp hs
+    refine List.sum_eq_zero fun x hx => ?_
+    obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hx
+    obtain ⟨glive, gcyc⟩ := List.mem_filter.mp hg
+    have glive : g < (adm.census .store).live := List.mem_range.mp glive
+    have gcyc : (rows .store g).cycle = j.val := of_decide_eq_true gcyc
+    obtain ⟨⟨h, _⟩, hu⟩ :=
+      Option.isSome_iff_exists.mp (((adm.census .store).unrank_isSome_iff g).mpr glive)
+    have hpair : Zicclsm.tablePair (adm.table .store (rows .store)) g =
+        some (Straddle.Family.store.pair h) := by
+      show ((adm.census .store).unrank g).map (fun p => Straddle.Family.store.pair p.1) = _
+      rw [hu]
+      rfl
+    have hj : (rows .store g).cycle < 2 ^ adm.layout.logT := by rw [gcyc]; exact j.isLt
+    obtain ⟨-, base, -⟩ := link .store m hm g _ hpair hj
+    rw [show (⟨(rows .store g).cycle, hj⟩ : Fin (2 ^ adm.layout.logT)) = j from Fin.ext gcyc,
+      hA] at base
+    simp only [rowIncrement, ← base, ne₀, ne₁, ite_false]
+  · rfl
 
 /-- **The protection terms of the data side family give the protection claims**: the table
-`native[i, j] + C(k) Σ_P WA_P[k, i, j]` vanishes at every word `k`; at an unprotected word it is
-the native residual, which therefore vanishes (no store changes a protected word), and then at
-every word `C(k)` times the record increment vanishes.
+`native[i, j] + C(k) Σ_P WA_P[k, i, j]` vanishes at every word `k`. At cycle `j` the key link
+leaves a word with no record increment (`ZicclsmAdmitted.exists_increment_eq_zero`); there the
+table is the native residual, which therefore vanishes (no store changes a protected word), and
+then at every word `C(k)` times the record increment vanishes. The weight `C(k)` alone cannot
+isolate the residual, because every RAM word may be protected.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs:320-330` -/
 theorem protection_of_dataSide (params : ZicclsmProtectionParams p bitsOf)
-    (free : ZicclsmUnprotectedWord adm) (writes : ZicclsmPortWritesDecoded p view) {d : O.Data}
+    (writes : ZicclsmPortWritesDecoded p view) {d : O.Data}
+    (link : StraddleKeyLinkHolds adm (bitsOf d) (adm.straddleRowsOf view d))
     (side : ∀ i, p.dataSide view bitsOf d i = 0) :
     ProtectedStoresKeep adm.widths (bitsField (bitsOf d)) adm.pub adm.protectedWords ∧
       ∀ k i j, Tables.protectedMask (R := F128) adm.protectedWords k *
@@ -206,10 +232,10 @@ theorem protection_of_dataSide (params : ZicclsmProtectionParams p bitsOf)
   have table (k : Fin (2 ^ adm.layout.logKRam)) (i : Fin 64) (j : Fin (2 ^ adm.layout.logT)) :
       p.native d i j + p.mask k * p.H.portWrites d k i j = 0 :=
     (bitSlotPoly_eq_zero_iff _).mp (side (.inl (k, j))) i
-  obtain ⟨k₀, h₀⟩ := free
   have native (i : Fin 64) (j : Fin (2 ^ adm.layout.logT)) : p.native d i j = 0 := by
+    obtain ⟨k₀, h₀⟩ := adm.exists_increment_eq_zero link j
     have h := table k₀ i j
-    rw [params.mask, h₀, zero_mul, add_zero] at h
+    rw [writes d k₀ i j, h₀, mul_zero, add_zero] at h
     exact h
   refine ⟨fun i j => (params.native d i j).symm.trans (native i j), fun k i j => ?_⟩
   have h := table k i j
@@ -301,22 +327,22 @@ one-hot chunks and the halt from the front (`entryPc_of_dataSide`, `outputs_of_d
 `chunksOneHot_of_front`, `finalRowHalts_of_zicclsmHalts`), the range of the decoded cycles from
 the fit of the record tables (`straddleRowsOf_cycle_lt_of_front`), the key link from the rank
 terms and the base words (`straddleKeyLinkHolds_of_rankSide`), which needs $K \le 2^{61}$
-(`fits`), the protection claims from the protection terms (`protection_of_dataSide`), coverage
-from the residual (`straddleCoverageHolds_of_front`), and the base words from
-`ZicclsmFrontGaps`. -/
+(`fits`), the protection claims from the protection terms and the key link
+(`protection_of_dataSide`), coverage from the residual (`straddleCoverageHolds_of_front`), and the
+base words from `ZicclsmFrontGaps`. -/
 theorem zicclsmDecodedPre_of_frontClaims (fits : 2 ^ adm.layout.logKRam ≤ 2 ^ 61)
     (writes : ZicclsmPortWritesDecoded p view) (params : ZicclsmProtectionParams p bitsOf)
-    (free : ZicclsmUnprotectedWord adm) (gaps : ZicclsmFrontGaps adm p view bitsOf)
+    (gaps : ZicclsmFrontGaps adm p view bitsOf)
     {d : O.Data} (front : ZicclsmFrontClaims adm p view bitsOf d) (halts : zicclsmHalts adm) :
     ZicclsmDecodedPre adm view bitsOf d :=
+  have link := straddleKeyLinkHolds_of_rankSide fits (fun i => front.2.2.1 (.inr (.inl i)))
+    (gaps.baseWords d front)
   ⟨⟨front.1, entryPc_of_dataSide front.2.2.1, outputs_of_dataSide writes front.2.2.1,
-      protection_of_dataSide params free writes front.2.2.1, chunksOneHot_of_front front.2.2.2.1,
+      protection_of_dataSide params writes link front.2.2.1, chunksOneHot_of_front front.2.2.2.1,
       finalRowHalts_of_zicclsmHalts halts⟩,
     ⟨fun family m hm g hg => ⟨straddleRowsOf_cycle_lt_of_front front hm hg,
         gaps.baseWords d front family m hm g hg,
         fun hs => hs ▸ adm.straddleRowsOf_delta_isSome view d g⟩,
-      straddleKeyLinkHolds_of_rankSide fits (fun i => front.2.2.1 (.inr (.inl i)))
-        (gaps.baseWords d front),
-      fun _ => straddleCoverageHolds_of_front front⟩⟩
+      link, fun _ => straddleCoverageHolds_of_front front⟩⟩
 
 end BinaryJoltQed.Piop.Stages
