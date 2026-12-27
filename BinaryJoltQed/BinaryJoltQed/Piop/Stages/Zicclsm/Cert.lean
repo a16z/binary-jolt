@@ -1,0 +1,237 @@
+import BinaryJoltQed.Piop.Stages.Rv64i.Cert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.InputCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Seam
+import BinaryJoltQed.Piop.Stages.Zicclsm.TraceGather
+
+/-!
+# The certificate of the `RV64I_Zicclsm` PIOP
+
+This file composes the front chain and the tail of a public single-segment `RV64I_Zicclsm` proof
+into one stage, `rv64iZicclsmStage`, from the empty input of `spartan.outer` to nothing pending.
+Its script is the block `rv64iZicclsm` (`rv64iZicclsm_eq_script`):
+
+```
+protocol
+  input x
+  run w ← fun _ => (frontChainZicclsm p' viewF bitsOfF CL CS).script x
+  run u, oracles o ← fun _ => (zicclsmTailStage view adm hL mirror G claims bitsOf H plan pub
+    table oracle).script (tailOf w)
+  output u, oracles o
+```
+
+with `p'` the front parameters with the gather tables read from the value bind
+(`ZicclsmFrontParams.withGathers`) and `CL`, `CS` the cells of the admitted instance. The front
+chain runs `spartan.outer`, the value bind
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:241-261`), `router.slots` and
+`router.cycles`; the tail runs
+`memory.read`, `memory.value`, `memory.bytecode`, `reduce.cycles` and `open.columns`
+(`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:43-50` reads both outputs of the
+front chain). The error is the sum of the front chain's error and the tail's
+(`rv64iZicclsmStage_errBound`).
+
+## The parameters
+
+Front and tail share one set of parameters, fixed here as section variables:
+
+* `adm`, the admitted Zicclsm instance, and `admitted`, the RV64I record of the same layout
+  (`hL`); Rust builds the layout once
+  (`crates/binary-jolt-arith/src/layout.rs::Layout::with_read_address_counts`);
+* `p : ZicclsmFrontParams`: the port tables `H` of the straddle families, the native protected-write
+  residual `native`, the protected words `mask` and the tables `D` of the hosted members of
+  `router.cycles`; the front chain takes its gather tables from the value bind
+  (`ZicclsmFrontParams.withGathers`, as
+  `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs::cycle_pairs` builds them), and its data
+  side family is `ZicclsmFrontParams.dataSide`;
+* the port tables `H` of the tail, the geometry `G` of the port members, the routing `plan`, the
+  public data `zicclsmChunkPublics base pushW` and the field tables
+  `zicclsmChunkCells view G C ω`, which read `a_ram`, `r₄` and `r₅` through equality kernels as
+  Rust's pushed weights and cycle chunks do
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`), and the order of
+  the port claims;
+* `tailOf`, the tail input built from the front chain's output.
+
+## Caveats
+
+These caveats bound what this certificate says, as for the plain RV64I PIOP (`Rv64i/Cert.lean`,
+whose other caveats on grinding, the wire format and the public checks of `memory.bytecode`
+apply here too).
+
+* **The seam is a premise.** `rv64iZicclsm_cert` takes `FrontFeedsTail` at `tailOf` as a
+  hypothesis. For the front chain as it stands the seam fails: the front chain carries no claim
+  about the entry PC or the final RAM, which the tail reads at the bit point (`Zicclsm/Seam.lean`).
+* **The deferred opening checks one scalar.** When a family is declared and the committed table
+  grows, `open.columns` takes the deferred branch, which checks the scalar claim against an ideal
+  oracle of the committed table (`ColumnOracle`). Rust's deferred `open.columns` reads the 128
+  endpoint partials (`crates/binary-jolt-verifier/src/verifier/openings.rs:119-122`, with
+  `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:47-51`); the error bound is
+  the same, but the model does not check the 128-partial message.
+* **The column weights are not proved equal to Rust's.** The deferred branch weighs the columns
+  with the weights of the model's family claims. That these are the weights that Rust computes for
+  the family members is not proved here.
+* **The commitment opening stays outside the model**, as on plain RV64I: the soundness of the WHIR
+  opening that replaces the oracles is not in `rv64iZicclsmStage_errBound`.
+
+## Main definitions
+
+* `zicclsmHalts`: the final row is the halt that the statement's panic bit claims.
+* `rv64iZicclsmStage`, `rv64iZicclsm`, `rv64iZicclsmSpec`: the stage, its block and its spec.
+
+## Main statements
+
+* `rv64iZicclsm_eq_script`, `eval_rv64iZicclsm`: the block and the verifier's checks.
+* `rv64iZicclsmStage_errBound`: the error.
+* `rv64iZicclsm_cert`, `rv64iZicclsm_cert_rust`: the certificate, and the certificate at the mirror
+  set Rust tests.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive
+open BinaryJoltQed.Protocol
+open BinaryJoltQed.Verifier (Admitted)
+open BinaryJoltQed.Verifier.Transcript (F128)
+open StraddlePort
+open scoped ENNReal Interactive.Choreo.ProtocolNotation
+
+variable {O : OracleBundle} (adm : ZicclsmAdmitted) {a : ℕ} (p : ZicclsmFrontParams adm O a)
+  (viewF : TableView adm.layout O) (bitsOfF : O.Data → adm.layout.BitTable)
+  {admitted : Admitted} (view : TableView admitted O) (hL : adm.layout = admitted.layout)
+  (mirror : MirrorSet admitted.widths) (bitsOf : O.Data → BitTable admitted)
+  (H : PortMemoryHooks O admitted.logKRam admitted.logT) {counts : DrawCounts}
+  (G : Geometry adm.occupancy counts) (plan : ZicclsmPortPlan adm.occupancy H) {PortIn : Type}
+  {ports : ℕ} (C : ZicclsmChunkReads G admitted.logT)
+  (ω : (s : OccupiedSlot adm.occupancy) → (f : G.Field s) →
+    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ C.width s f) → Fin (2 ^ admitted.logT) →
+    Fin (256 * 2 ^ view.logCommittedSheets) → F128)
+  (base : PortIn → (s : OccupiedSlot adm.occupancy) →
+    Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
+  (pushW : PortIn → (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
+    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128)
+  (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s) (oracle : TraceOracle view)
+  (tailOf : ZicclsmChainOut viewF bitsOfF adm.occupancy.any →
+    ZicclsmTailInput view adm.occupancy PortIn)
+
+/-- The front chain with the gather tables read from the value bind. -/
+local notation "frontZ" => frontChainZicclsm (p.withGathers viewF bitsOfF) viewF bitsOfF
+  (Zicclsm.loadCells adm viewF bitsOfF) (Zicclsm.storeCells adm viewF bitsOfF)
+
+/-- The certificate of the front chain. -/
+local notation "frontCertZ" =>
+  frontChainZicclsm_cert_withGathers (p := p) (view := viewF) (bitsOf := bitsOfF)
+
+/-- The field tables of the port members. -/
+local notation "cellsZ" => zicclsmChunkCells view G C ω
+
+/-- The mask-2 tail at the equality-kernel port tables. -/
+local notation "tailZ" => zicclsmTailStage view adm hL mirror G
+  (zicclsmEndpointClaims view G cellsZ order) bitsOf H plan (zicclsmChunkPublics base pushW)
+  (zicclsmPortTable view G cellsZ) oracle
+
+/-- **The claimed halt under mask 2**: the final row of the public program is the halt that the
+statement's panic bit claims. `memory.bytecode` tests it
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::check_public_halt`). -/
+def zicclsmHalts : Prop :=
+  Constraints.Run.FinalRowHalts zicclsmConfiguration (adm.onLayout admitted hL).widths
+    (adm.onLayout admitted hL).pub adm.statement.panic
+
+/-- **The `RV64I_Zicclsm` PIOP**: the front chain, then the tail at `tailOf` of the front chain's
+output, under the claimed halt. The input claims are those of the front chain and the claimed
+halt; the output claim is `True`. -/
+def rv64iZicclsmStage : Stage O SpartanOuterInput Unit :=
+  ((frontZ).seq (tailZ) tailOf).assuming fun _ => zicclsmHalts adm hL
+
+/-- **The messages and challenges of the `RV64I_Zicclsm` PIOP**: those of the front chain, then
+those of the tail and the output line. -/
+abbrev rv64iZicclsmSpec : OracleProtocolSpec :=
+  (frontZ).spec.append fun _ => (tailZ).specThenOutput
+
+/-- **The `RV64I_Zicclsm` PIOP as a block**: the front chain on the empty input, then the tail on
+the input `tailOf w` built from the front chain's output `w`. -/
+def rv64iZicclsm : Choreo.OracleScript SpartanOuterInput O Unit O
+    (rv64iZicclsmSpec adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base pushW order
+      oracle) Unit Unit :=
+  protocol
+    input x
+    run w ← fun _ => (frontZ).script x
+    run u, oracles o ← fun _ => (tailZ).script (tailOf w)
+    output u, oracles o
+
+/-- **The block is the script of `rv64iZicclsmStage`**, by definition. -/
+theorem rv64iZicclsm_eq_script :
+    rv64iZicclsm adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base pushW order oracle
+        tailOf =
+      (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base pushW order
+        oracle tailOf).script :=
+  rfl
+
+/-- **The verifier's checks**, in transcript order: those of the front chain on the empty input,
+then those of the tail on `tailOf` of the front chain's output. The front chain keeps the committed
+data, so the tail runs on the data the block was given. -/
+theorem eval_rv64iZicclsm (x : SpartanOuterInput) (d : O.Data)
+    (trF : OracleTranscript (frontZ).spec) (trT : OracleTranscript (tailZ).spec) :
+    (rv64iZicclsm adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base pushW order oracle
+        tailOf x).eval d ((frontZ).seqTranscript (tailZ) (input := tailOf) trF trT) =
+      ((((frontZ).script x).eval d trF).1 ++
+          (((tailZ).script (tailOf (((frontZ).script x).eval d trF).2.1)).eval d trT).1,
+        (((tailZ).script (tailOf (((frontZ).script x).eval d trF).2.1)).eval d trT).2.1,
+        (((tailZ).script (tailOf (((frontZ).script x).eval d trF).2.1)).eval d trT).2.2) :=
+  Stage.eval_seq_keeps (frontCertZ) (tailZ) tailOf x d trF trT
+
+/-- **The error of the `RV64I_Zicclsm` PIOP**: the front chain's
+`(9t + 62 + valGather + [family] (M + 2)) / |F|` (`frontChainZicclsm_errBound`) plus the five
+terms of the tail (`zicclsmTailStage_errBound`): `(4a + 3t + 1 + [store]) / |F|` for
+`memory.read`, `(4t + 2) / |F|` for `memory.value`, the error of the mask-2 `memory.bytecode`,
+`(2 + t D) / |F|` for `reduce.cycles`, and for `open.columns` `(2 + 2 n) / |F|` when the family
+defers and `(s + 1) / |F|` otherwise. It excludes the soundness error of the WHIR opening. -/
+theorem rv64iZicclsmStage_errBound :
+    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base pushW order
+        oracle tailOf).errBound =
+      ((9 * adm.layout.logT + 62 + adm.occupancy.valGather +
+          cond adm.occupancy.any (adm.occupancy.M + 2) 0 : ℕ) : ℝ≥0∞) / Fintype.card F128 +
+        (tailZ).errBound := by
+  rw [show (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base pushW
+      order oracle tailOf).errBound = (frontZ).errBound + (tailZ).errBound from rfl,
+    frontChainZicclsm_errBound]
+
+/-- **The `RV64I_Zicclsm` PIOP is certified**, with the error `rv64iZicclsmStage_errBound`, when
+the front chain feeds the tail at `tailOf` under the claimed halt (`FrontFeedsTail`). The other
+hypotheses are those of the tail (`zicclsmTail_cert_chunks`): the trace view and the bit table
+read the same committed data, the public rows of the mask-2 layout are the admitted ones, a store
+family is protected, and two claims about the port tables that are not yet proved
+(`ZicclsmPortHooksOnCube`, `ZicclsmRouterReadsNoPoints`). The front chain is certified with no
+premise (`frontChainZicclsm_cert_withGathers`). -/
+theorem rv64iZicclsm_cert (agrees : TableAgrees view bitsOf)
+    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
+    (protects : adm.occupancy.hasStore = true → counts.protects = true)
+    (cube : ZicclsmPortHooksOnCube plan (zicclsmChunkPublics base pushW) G
+      (zicclsmPortTable view G cellsZ))
+    (routerFixed : ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
+      (zicclsmPortTable view G cellsZ))
+    (seam : FrontFeedsTail (frontZ) (tailZ) tailOf fun _ => zicclsmHalts adm hL) :
+    (rv64iZicclsmStage adm p viewF bitsOfF view hL mirror bitsOf H G plan C ω base pushW order
+      oracle tailOf).Cert :=
+  seam.cert (frontCertZ)
+    (zicclsmTail_cert_chunks H bitsOf adm G view hL mirror order plan oracle C ω base pushW agrees
+      hpub protects cube routerFixed)
+
+/-- **The `RV64I_Zicclsm` PIOP is certified at the mirror set Rust tests** (`rustMirrorSet`):
+`rv64iZicclsm_cert` at that set, with the same premises. -/
+theorem rv64iZicclsm_cert_rust (agrees : TableAgrees view bitsOf)
+    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
+    (protects : adm.occupancy.hasStore = true → counts.protects = true)
+    (cube : ZicclsmPortHooksOnCube plan (zicclsmChunkPublics base pushW) G
+      (zicclsmPortTable view G cellsZ))
+    (routerFixed : ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
+      (zicclsmPortTable view G cellsZ))
+    (seam : FrontFeedsTail (frontZ)
+      (zicclsmTailStage view adm hL (rustMirrorSet admitted.widths) G
+        (zicclsmEndpointClaims view G cellsZ order) bitsOf H plan (zicclsmChunkPublics base pushW)
+        (zicclsmPortTable view G cellsZ) oracle) tailOf fun _ => zicclsmHalts adm hL) :
+    (rv64iZicclsmStage adm p viewF bitsOfF view hL (rustMirrorSet admitted.widths) bitsOf H G plan
+      C ω base pushW order oracle tailOf).Cert :=
+  rv64iZicclsm_cert adm p viewF bitsOfF view hL _ bitsOf H G plan C ω base pushW order oracle
+    tailOf agrees hpub protects cube routerFixed seam
+
+end BinaryJoltQed.Piop.Stages

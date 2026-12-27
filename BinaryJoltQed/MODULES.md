@@ -2466,6 +2466,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/BaseBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/BaseBound.lean) | The base word of a straddle record is not the last RAM word | hand-written |
 | [`Piop/Stages/Zicclsm/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Bytecode.lean) | `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/BytecodeCert.lean) | Certificate of `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
+| [`Piop/Stages/Zicclsm/Cert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Cert.lean) | The certificate of the `RV64I_Zicclsm` PIOP | hand-written |
 | [`Piop/Stages/Zicclsm/CertRegimes.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CertRegimes.lean) | The open premises of the `RV64I_Zicclsm` certificate with no straddle family | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/Bytecode.lean) | `memory.bytecode` for a committed `RV64I_Zicclsm` program | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/BytecodeCert.lean) | Certificate of committed `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
