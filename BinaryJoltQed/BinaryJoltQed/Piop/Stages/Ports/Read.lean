@@ -1,0 +1,508 @@
+import BinaryJoltQed.Piop.Stages.Memory.Read
+import BinaryJoltQed.Piop.Stages.Ports.Memory
+
+/-!
+# `memory.read` with port families
+
+With port families (`PortMemoryHooks`) the RAM checks of `memory.read` also read RAM through the
+ports. Each accessor `P` opens its read-address table `RA_P` and each writer its write table
+`WA_P`; RAM before each cycle is `RamVal⁺ = portRamVal`, the native state plus the earlier port
+writes, and the final RAM is `RamFinal⁺ = portRamFinal`. Over `memoryReadStage`
+(`Memory/Read.lean`) the stage changes in four places:
+
+* the input claims gain the virtual read `c_mem` of `router.slots`, the claim
+  `c_mem = Σ_P Σ_{k,j} RA_P[k, j] RamVal⁺(k, p, j)` (`readVirtualRead`), and the claim that the port
+  reads miss the native protected stores at the bit point, `E(p) = 0` (`readOverlap`);
+* the draw also takes the writer address `q ∈ Fᵃ`, only with a store family, and the virtual-read
+  fold `γ_mem`. The joint draw is `(τ, γ, q, γ_p, γ_mem)`;
+* the RAM member's claim is `ramRead + γ_mem c_mem` and its polynomial gains the port reads
+  `γ_mem Σ_P RA_P[k, j] · RamVal⁺_{γ_p}[k, p, j]` and, with a store family, the protected port
+  writes `γ_p eq(q, k) eq(r₃, j) C[k] WA[k, p, j]`, with `WA = Σ_P WA_P`;
+* the prover also sends `port_ra[i] = γ_mem RA_i(a_ram, r₄)` per accessor and, with a store
+  family, `port_wa[w] = WA_w(a_ram, p, r₄)` per writer.
+
+After the draws the RAM claim reads (`PortSumsHold.ram`)
+
+`ramRead + γ_mem c_mem = RamRead⁺(p, r₃) + γ_p B + γ_mem (V(p) + γ_p E(p))`,
+
+with `B = P(p, r₃)` without a store family and `B = Σ_k eq(q, k) (P(p, r₃) + C[k] WA(k, p, r₃))`
+with one (`readProtectionValue`). The overlap `E(p)` enters with the product `γ_p γ_mem`
+(`sum_portRa_mul_protected`), so the draws test a polynomial of degree two in `(γ_p, γ_mem)`: one
+joint draw catches a false RAM claim with probability at most `2 / |F|` without a store family
+and `(a + 1) / |F|` with one, where the writer address `q` adds the degree `a`. Since `a ≥ 5`
+(`Admitted.dims`, from `check_layout`'s `RamExponentTooSmall` at
+`crates/binary-jolt-verifier/src/statement.rs:597`), the draw's error is `a / |F|` without a
+store family and `(a + 1) / |F|` with one (`Ports/ReadCert.lean`).
+
+The batch keeps the three members, the `a + t` rounds of degree three and the mirror side
+family of `memoryReadStage`. The registers member is unchanged.
+
+## Main definitions
+
+* `readPortRam`, `readPortRamRead`, `readVirtualRead`, `readOverlap`, `readProtectionResidual`,
+  `readPortOutputResidual`: the RAM state and the residuals with the port writes.
+* `ReadPortsInput`, `PortInputHolds`, `ReadPortsDraws`, `PortSumsHold`: the input claims, the
+  draws and the claims after the draws.
+* `ReadPortsValues`, `ReadPortsOutput`, `readPortTrueValues`, `readHonestRa`, `readHonestWa`:
+  the sent values, the output and the true openings.
+* `readPortsBatch`, `readPortsMirror`, `readPortsDraw`, `memoryReadPortsStage`: the batch, its
+  mirror side family, the draw and the stage.
+
+## Main statements
+
+* `memoryReadPortsStage_pre`, `memoryReadPortsStage_post`: the stage's claims.
+* `memoryReadPortsStage_errBound`: the error is `(4a + 3t + 1 + [store]) / |F|`.
+
+## Implementation notes
+
+The occupancy is the hooks `H` (the accessors and the writers) and `hasStore`, which decides
+whether `q` is drawn and the writes are sent and checked. The straddle plan has one accessor per
+occupied family, since a straddling store also reads its old words
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/direction.rs::PortLowering::old_word`,
+lines 107-110), and one writer, the store family, exactly when `hasStore`. The model always draws
+`γ_mem`: Rust draws it whenever a family reads virtually, which every straddle family does. The
+writer address `q` has `cond hasStore a 0` coordinates, so without a store family it is the
+empty point and the draw has the distribution of `(τ, γ, γ_p, γ_mem)`.
+
+## References
+
+* `crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`
+  (lines 167-215): the phase `RamProtect` draws `q` (only with a writer), `γ_p` and `γ_mem`;
+  `finish_read` (lines 120-147) draws `γ` before it, and `upstream_batch` draws `τ` (line 351).
+* `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
+  (lines 53-146): the input `read + γ_mem c_mem` (lines 117-125) and the terminal with
+  `Σ_P port_ra[P] · ramVal` and `eq(r₃, r₄) γ_p eq(q, a_ram) C̃(a_ram) Σ_P port_wa[P]`
+  (`port_output`, lines 72-89).
+* `crates/binary-jolt-verifier/src/proof/ports.rs::ReadPortValues` (lines 32-37): the sent port
+  values, `ra` then `wa`.
+-/
+
+noncomputable section
+
+namespace BinaryJoltQed.Piop.Stages
+
+open Interactive Interaction OracleComp
+open MvPolynomial (MLE)
+open BinaryJoltQed.Protocol
+open BinaryJoltQed.Protocol.EvalContext (mleAt)
+open BinaryJoltQed.Verifier (Admitted)
+open BinaryJoltQed.Verifier.Transcript (F128)
+open scoped ENNReal
+
+variable {admitted : Admitted} {O : OracleBundle}
+
+/-! ## The tables with the port writes -/
+
+section Tables
+
+variable (H : PortMemoryHooks O admitted.logKRam admitted.logT) (bits : BitTable admitted)
+  (d : O.Data)
+
+/-- **RAM before each cycle with the port writes**, `RamVal⁺ = RamVal + Σ_{ℓ<j} WA[k, i, ℓ]`. -/
+def readPortRam : Fin (2 ^ admitted.logKRam) → Fin 64 → Fin (2 ^ admitted.logT) → F128 :=
+  portRamVal H (Tables.ramVal admitted.widths (fieldTable bits) admitted.pub) d
+
+/-- **The protected state with the port writes**, `RamVal⁺ + γ_p C[k] Store[j] Inc[i, j]`, the
+table that Rust opens as `RamVal` (`Tables.protectedRamVal` without ports). -/
+def readPortProtected (γp : F128) (k : Fin (2 ^ admitted.logKRam)) (bit : Fin 64)
+    (cycle : Fin (2 ^ admitted.logT)) : F128 :=
+  readPortRam H bits d k bit cycle + γp * Tables.protectedMask admitted.protectedWords k *
+    Tables.store admitted.widths (fieldTable bits) admitted.pub cycle *
+      Tables.incTable (fieldTable bits) bit cycle
+
+/-- **The native read with the port writes**, `RamRead⁺[i, j] = Σ_k RamRa[k, j] RamVal⁺[k, i, j]`.
+-/
+def readPortRamRead (bit : Fin 64) (cycle : Fin (2 ^ admitted.logT)) : F128 :=
+  ∑ k, Tables.ramRa admitted.widths (fieldTable bits) k cycle * readPortRam H bits d k bit cycle
+
+/-- **The virtual read at the bit point `p`**, `V(p) = Σ_P Σ_{k,j} RA_P[k, j] RamVal⁺(k, p, j)`,
+the true value of `c_mem`. -/
+def readVirtualRead (p : Fin 6 → F128) : F128 :=
+  ∑ i, ∑ k, ∑ cycle, H.portRa i d k cycle * mleAt p fun bit => readPortRam H bits d k bit cycle
+
+/-- **The overlap at the bit point `p`**, `E(p)`, the coefficient of `γ_p γ_mem` in the RAM
+claim (`portOverlapValue` of the native protected stores). -/
+def readOverlap (p : Fin 6 → F128) : F128 :=
+  portOverlapValue H (Tables.protectedMask admitted.protectedWords)
+    (Tables.store admitted.widths (fieldTable bits) admitted.pub)
+    (Tables.incTable (fieldTable bits)) d p
+
+/-- **The combined protection residual at word `k`**, `P(p, r₃) + C[k] WA(k, p, r₃)`
+(`combinedProtectionResidual` of the native residual `protectedResidual`). -/
+def readProtectionResidual (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128)
+    (k : Fin (2 ^ admitted.logKRam)) : F128 :=
+  combinedProtectionResidual H (protectedResidual bits)
+    (Tables.protectedMask admitted.protectedWords) d p r₃ k
+
+/-- **The protection claim**: without a store family the native residual vanishes at `(p, r₃)`;
+with one, the combined residual vanishes at `(p, r₃)` at every word. -/
+def ReadProtectionHolds (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) : Bool → Prop
+  | false => twoPartValue p r₃ (protectedResidual bits) = 0
+  | true => ∀ k, readProtectionResidual H bits d p r₃ k = 0
+
+/-- **The coefficient `B` of `γ_p` in the RAM claim**: `P(p, r₃)` without a store family, and
+`Σ_k eq(q, k) (P(p, r₃) + C[k] WA(k, p, r₃))` with one. -/
+def readProtectionValue (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) :
+    (hasStore : Bool) → (Fin (cond hasStore admitted.logKRam 0) → F128) → F128
+  | false, _ => twoPartValue p r₃ (protectedResidual bits)
+  | true, q => mleAt q (readProtectionResidual H bits d p r₃)
+
+/-- **The output residual with the port writes**, `IoMask(k) (RamFinal⁺(k, p) + ValIo(k, p))`. -/
+def readPortOutputResidual (p : Fin 6 → F128) (k : Fin (2 ^ admitted.logKRam)) : F128 :=
+  Tables.ioMask admitted.widths admitted.pub k * mleAt p fun bit =>
+    portRamFinal H (Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub) d k bit +
+      Tables.valIo admitted.widths admitted.pub k bit
+
+end Tables
+
+/-! ## The claims -/
+
+variable (admitted) in
+/-- **The input claims of `memory.read` with ports**: those of `memoryReadStage` and the virtual
+read `c_mem` of `router.slots`.
+`crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::read_memory`
+(lines 359-378) -/
+structure ReadPortsInput where
+  /-- The input claims of `memoryReadStage`. -/
+  base : ReadInput admitted
+  /-- The claimed virtual read `c_mem`. -/
+  cMem : F128
+
+section Claims
+
+variable (H : PortMemoryHooks O admitted.logKRam admitted.logT) (hasStore : Bool)
+
+/-- **The input claims hold**: the register reads as in `InputHolds`, the native read with the
+port writes, the virtual read, the overlap, the protection claim and the output residual with
+the port writes. -/
+structure PortInputHolds (x : ReadPortsInput admitted) (bits : BitTable admitted) (d : O.Data) :
+    Prop where
+  /-- `rs1 = Rs1(p, r₃)`. -/
+  rs1 : x.base.rs1Value =
+    twoPartValue x.base.p x.base.r₃ (Tables.rs1 admitted.widths (fieldTable bits) admitted.pub)
+  /-- `rs2 = Rs2(p, r₃)`. -/
+  rs2 : x.base.rs2Value =
+    twoPartValue x.base.p x.base.r₃ (Tables.rs2 admitted.widths (fieldTable bits) admitted.pub)
+  /-- `rdPre = RdPre(p, r₃)`. -/
+  rdPre : x.base.rdPreValue =
+    twoPartValue x.base.p x.base.r₃ (Tables.rdPre admitted.widths (fieldTable bits) admitted.pub)
+  /-- `ramRead = RamRead⁺(p, r₃)`. -/
+  ramRead : x.base.ramReadValue = twoPartValue x.base.p x.base.r₃ (readPortRamRead H bits d)
+  /-- `c_mem = V(p)`. -/
+  cMem : x.cMem = readVirtualRead H bits d x.base.p
+  /-- `E(p) = 0`. -/
+  overlap : readOverlap H bits d x.base.p = 0
+  /-- The protection claim. -/
+  protection : ReadProtectionHolds H bits d x.base.p x.base.r₃ hasStore
+  /-- `IoMask(k) (RamFinal⁺(k, p) + ValIo(k, p)) = 0` at every RAM word `k`. -/
+  outputs : ∀ k, readPortOutputResidual H bits d x.base.p k = 0
+
+variable (admitted) in
+/-- **The draws before the batch**, in transcript order: `τ`, `γ`, the writer address `q` (with
+`a` coordinates with a store family, none without), `γ_p` and the virtual-read fold `γ_mem`. -/
+structure ReadPortsDraws (hasStore : Bool) where
+  /-- The output-check point `τ`. -/
+  τ : Fin admitted.logKRam → F128
+  /-- The register coefficients `γ₀, γ₁, γ₂`. -/
+  γ : Fin 3 → F128
+  /-- The writer address `q`. -/
+  q : Fin (cond hasStore admitted.logKRam 0) → F128
+  /-- The protection coefficient `γ_p`. -/
+  γp : F128
+  /-- The virtual-read fold `γ_mem`. -/
+  γmem : F128
+
+variable (admitted) in
+/-- The draws are the tuple `(τ, γ, q, γ_p, γ_mem)`. -/
+def ReadPortsDraws.equiv :
+    (Fin admitted.logKRam → F128) × (Fin 3 → F128) ×
+        (Fin (cond hasStore admitted.logKRam 0) → F128) × F128 × F128 ≃
+      ReadPortsDraws admitted hasStore where
+  toFun d := ⟨d.1, d.2.1, d.2.2.1, d.2.2.2.1, d.2.2.2.2⟩
+  invFun d := (d.τ, d.γ, d.q, d.γp, d.γmem)
+  left_inv _ := rfl
+  right_inv _ := rfl
+
+/-- The verifier draws the tuple uniformly. -/
+instance : SampleableType (ReadPortsDraws admitted hasStore) :=
+  .ofEquiv (ReadPortsDraws.equiv admitted hasStore)
+
+/-- **The claims after the draws**: the registers claim as in `ReadSumsHold`, the RAM claim
+`ramRead + γ_mem c_mem = RamRead⁺(p, r₃) + γ_p B + γ_mem (V(p) + γ_p E(p))` and the output
+residual with the port writes at `τ`. -/
+structure PortSumsHold (x : WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore))
+    (bits : BitTable admitted) (d : O.Data) : Prop where
+  /-- `γ₀ rs1 + γ₁ rs2 + γ₂ rdPre = γ₀ Rs1(p, r₃) + γ₁ Rs2(p, r₃) + γ₂ RdPre(p, r₃)`. -/
+  registers : x.value.γ 0 * x.claims.base.rs1Value + x.value.γ 1 * x.claims.base.rs2Value +
+      x.value.γ 2 * x.claims.base.rdPreValue =
+    x.value.γ 0 * twoPartValue x.claims.base.p x.claims.base.r₃
+        (Tables.rs1 admitted.widths (fieldTable bits) admitted.pub) +
+      x.value.γ 1 * twoPartValue x.claims.base.p x.claims.base.r₃
+        (Tables.rs2 admitted.widths (fieldTable bits) admitted.pub) +
+      x.value.γ 2 * twoPartValue x.claims.base.p x.claims.base.r₃
+        (Tables.rdPre admitted.widths (fieldTable bits) admitted.pub)
+  /-- The RAM claim. -/
+  ram : x.claims.base.ramReadValue + x.value.γmem * x.claims.cMem =
+    twoPartValue x.claims.base.p x.claims.base.r₃ (readPortRamRead H bits d) +
+      x.value.γp * readProtectionValue H bits d x.claims.base.p x.claims.base.r₃ hasStore
+        x.value.q +
+      x.value.γmem * (readVirtualRead H bits d x.claims.base.p +
+        x.value.γp * readOverlap H bits d x.claims.base.p)
+  /-- `Σ_k eq(τ, k) IoMask(k) (RamFinal⁺(k, p) + ValIo(k, p)) = 0`. -/
+  output : mleAt x.value.τ (readPortOutputResidual H bits d x.claims.base.p) = 0
+
+end Claims
+
+/-- **The sent values**: the seven native values, `port_ra` per accessor and `port_wa` per
+sent writer, in wire order. -/
+@[ext]
+structure ReadPortsValues (accessors writers : ℕ) where
+  /-- The native values. -/
+  base : ReadValues
+  /-- `port_ra[i] = γ_mem RA_i(a_ram, r₄)`. -/
+  portRa : Fin accessors → F128
+  /-- `port_wa[w] = WA_w(a_ram, p, r₄)`. -/
+  portWa : Fin writers → F128
+
+variable (admitted) in
+/-- **The output claims of the stage**: those of `memoryReadStage`, the port draws that the
+later stages read, and the sent port values. -/
+structure ReadPortsOutput (hasStore : Bool) (accessors writers : ℕ) where
+  /-- The bit point, the batch point, `γ_p` and the native values. -/
+  openings : ReadOutput admitted
+  /-- The cycle point `r₃`. -/
+  r₃ : Fin admitted.logT → F128
+  /-- The writer address `q`. -/
+  q : Fin (cond hasStore admitted.logKRam 0) → F128
+  /-- The virtual-read fold `γ_mem`. -/
+  γmem : F128
+  /-- `port_ra`. -/
+  portRa : Fin accessors → F128
+  /-- `port_wa`. -/
+  portWa : Fin writers → F128
+
+/-- The output claims of `memoryReadStage` inside the output. -/
+def ReadPortsOutput.toStage {hasStore : Bool} {accessors writers : ℕ}
+    (y : ReadPortsOutput admitted hasStore accessors writers) : ReadStageOutput admitted :=
+  ⟨y.openings, y.r₃⟩
+
+section Values
+
+variable (H : PortMemoryHooks O admitted.logKRam admitted.logT) (bits : BitTable admitted)
+  (d : O.Data)
+
+/-- **The true native openings with the port writes**: those of `trueValues`, with `ramVal` the
+protected state with the port writes at `(a_ram, p, r₄)` and `ramFinal` the final RAM with the
+port writes at `(a_ram, p)`. -/
+def readPortTrueValues (p : Fin 6 → F128) (γp : F128) (aRam : Fin admitted.logKRam → F128)
+    (r₄ : Fin admitted.logT → F128) : ReadValues :=
+  { trueValues bits p γp aRam r₄ with
+    ramVal := threePartValue aRam p r₄ (readPortProtected H bits d γp)
+    ramFinal := twoPartValue aRam p
+      (portRamFinal H (Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub) d) }
+
+/-- **The true `port_ra`**: `γ_mem RA_i(a_ram, r₄)`. -/
+def readHonestRa (γmem : F128) (aRam : Fin admitted.logKRam → F128)
+    (r₄ : Fin admitted.logT → F128) : Fin H.accessors → F128 :=
+  fun i => γmem * twoPartValue aRam r₄ (H.portRa i d)
+
+/-- **The true `port_wa`**: `WA_w(a_ram, p, r₄)` per writer with a store family, nothing without.
+-/
+def readHonestWa (p : Fin 6 → F128) (aRam : Fin admitted.logKRam → F128)
+    (r₄ : Fin admitted.logT → F128) : (hasStore : Bool) → Fin (cond hasStore H.writers 0) → F128
+  | true, w => threePartValue aRam p r₄ (H.portWa w d)
+  | false, w => w.elim0
+
+/-! ## The members -/
+
+/-- **The native factors of the RAM member**: `eq(r₃, j)`, `RamRa[k, j]` and
+`RamVal⁺_{γ_p}[k, p, j]`. -/
+def readPortRamFactors (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) (γp : F128) :
+    Fin 3 → Fin (2 ^ admitted.logKRam) → Fin (2 ^ admitted.logT) → F128 :=
+  ![fun _ j => eq r₃ (Protocol.bits j),
+    fun k j => Tables.ramRa admitted.widths (fieldTable bits) k j,
+    fun k j => mleAt p fun i => readPortProtected H bits d γp k i j]
+
+/-- **The port-read factors of the RAM member**: `γ_mem Σ_P RA_P[k, j]` and
+`RamVal⁺_{γ_p}[k, p, j]`. -/
+def readVirtualFactors (p : Fin 6 → F128) (γp γmem : F128) :
+    Fin 2 → Fin (2 ^ admitted.logKRam) → Fin (2 ^ admitted.logT) → F128 :=
+  ![fun k j => γmem * ∑ i, H.portRa i d k j,
+    fun k j => mleAt p fun i => readPortProtected H bits d γp k i j]
+
+/-- **The protected-write factors of the RAM member**: `γ_p eq(q, k) eq(r₃, j)`, `C[k]` and
+`WA[k, p, j]`. -/
+def readWriteFactors (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) (γp : F128)
+    (q : Fin admitted.logKRam → F128) :
+    Fin 3 → Fin (2 ^ admitted.logKRam) → Fin (2 ^ admitted.logT) → F128 :=
+  ![fun k j => γp * eq q (Protocol.bits k) * eq r₃ (Protocol.bits j),
+    fun k _ => Tables.protectedMask admitted.protectedWords k,
+    fun k j => mleAt p fun i => H.portWrites d k i j]
+
+/-- **The protected-write part of the RAM member**: zero without a store family. -/
+def readWriteSummand (p : Fin 6 → F128) (r₃ : Fin admitted.logT → F128) (γp : F128) :
+    (hasStore : Bool) → (Fin (cond hasStore admitted.logKRam 0) → F128) →
+      MvPolynomial (Fin (admitted.logKRam + admitted.logT)) F128
+  | false, _ => 0
+  | true, q => ∏ i, MLE (twoPart (readWriteFactors H d p r₃ γp q i))
+
+/-- **The factors of the output check** with the port writes: `eq(τ, k)`, `IoMask[k]` and
+`RamFinal⁺[k, p] + ValIo[k, p]`. -/
+def readPortOutputFactors (p : Fin 6 → F128) (τ : Fin admitted.logKRam → F128) :
+    Fin 3 → Fin (2 ^ admitted.logKRam) → F128 :=
+  ![fun k => eq τ (Protocol.bits k), fun k => Tables.ioMask admitted.widths admitted.pub k,
+    fun k => mleAt p fun i =>
+      portRamFinal H (Tables.ramFinal admitted.widths (fieldTable bits) admitted.pub) d k i +
+        Tables.valIo admitted.widths admitted.pub k i]
+
+/-- **The protected-write term of the RAM terminal**:
+`eq(r₃, r₄) γ_p eq(q, a_ram) C̃(a_ram) Σ_w port_wa[w]`, zero without a store family. -/
+def readWriteTerm (r₃ : Fin admitted.logT → F128) (γp : F128) (aRam : Fin admitted.logKRam → F128)
+    (r₄ : Fin admitted.logT → F128) : (hasStore : Bool) →
+      (Fin (cond hasStore admitted.logKRam 0) → F128) →
+        (Fin (cond hasStore H.writers 0) → F128) → F128
+  | false, _, _ => 0
+  | true, q, wa => eq r₃ r₄ * (γp * eq q aRam *
+      mleAt aRam (Tables.protectedMask admitted.protectedWords)) * ∑ w, wa w
+
+end Values
+
+variable (H : PortMemoryHooks O admitted.logKRam admitted.logT) (hasStore : Bool)
+
+/-- **The polynomial of each member on its window.** The registers member and the output check
+are products of three extensions as in `ReadMember.summand`; the RAM member is the native
+product plus the port reads plus, with a store family, the protected writes. -/
+def readPortsSummand
+    (x : WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore))
+    (bits : BitTable admitted) (d : O.Data) :
+    (m : ReadMember) → MvPolynomial (Fin (ReadMember.window admitted m).len) F128
+  | .registers =>
+    ∏ i, MLE (twoPart (registersFactors bits x.claims.base.p x.claims.base.r₃ x.value.γ i))
+  | .ram =>
+    ∏ i, MLE (twoPart (readPortRamFactors H bits d x.claims.base.p x.claims.base.r₃
+        x.value.γp i)) +
+      ∏ i, MLE (twoPart (readVirtualFactors H bits d x.claims.base.p x.value.γp x.value.γmem i)) +
+      readWriteSummand H d x.claims.base.p x.claims.base.r₃ x.value.γp hasStore x.value.q
+  | .output => ∏ i, MLE (onePart (readPortOutputFactors H bits d x.claims.base.p x.value.τ i))
+
+/-! ## The batch and the stage -/
+
+variable (bitsOf : O.Data → BitTable admitted)
+
+/-- **The memory read batch with ports**, over the `a + t` rounds of degree three on the windows
+`ReadMember.window`, from the claims after the draws `PortSumsHold`. The registers member and
+the output check are those of `readBatch` (with `RamFinal⁺`); the RAM member's claim is
+`ramRead + γ_mem c_mem`, and its term is
+`eq(r₃, r₄) ramRa ramVal + (Σ_i port_ra[i]) ramVal + eq(r₃, r₄) γ_p eq(q, a_ram) C̃(a_ram) Σ_w
+port_wa[w]`, the last summand only with a store family.
+`crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic`
+(lines 117-146) -/
+def readPortsBatch :
+    Batch O (WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore))
+      (ReadPortsOutput admitted hasStore H.accessors (cond hasStore H.writers 0)) where
+  Member := ReadMember
+  rounds := admitted.logKRam + admitted.logT
+  window := ReadMember.window admitted
+  degree _ := 3
+  degree_pos _ := by omega
+  deferred := none
+  Points := ReadPoint admitted
+  SentOut := ReadPortsValues H.accessors (cond hasStore H.writers 0)
+  points _ r :=
+    ⟨fun i => r (Fin.castAdd admitted.logT i), fun i => r (Fin.natAdd admitted.logKRam i)⟩
+  claim x
+    | .registers => x.value.γ 0 * x.claims.base.rs1Value + x.value.γ 1 * x.claims.base.rs2Value +
+        x.value.γ 2 * x.claims.base.rdPreValue
+    | .ram => x.claims.base.ramReadValue + x.value.γmem * x.claims.cMem
+    | .output => 0
+  term x point v
+    | .registers => eq x.claims.base.r₃ point.r₄ *
+        (x.value.γ 0 * v.base.rs1Ra + x.value.γ 1 * v.base.rs2Ra + x.value.γ 2 * v.base.rdWa) *
+          v.base.registersVal
+    | .ram => eq x.claims.base.r₃ point.r₄ * v.base.ramRa * v.base.ramVal +
+        (∑ i, v.portRa i) * v.base.ramVal +
+        readWriteTerm H x.claims.base.r₃ x.value.γp point.aRam point.r₄ hasStore x.value.q v.portWa
+    | .output => eq x.value.τ point.aRam *
+        mleAt point.aRam (Tables.ioMask admitted.widths admitted.pub) *
+        (v.base.ramFinal +
+          twoPartValue point.aRam x.claims.base.p (Tables.valIo admitted.widths admitted.pub))
+  makeOutput x point _ v _ := ⟨⟨x.claims.base.p, point.aRam, point.r₄, x.value.γp, v.base⟩,
+    x.claims.base.r₃, x.value.q, x.value.γmem, v.portRa, v.portWa⟩
+  summand x d m := readPortsSummand H hasStore x (bitsOf d) d m
+  honestSent x point d :=
+    ⟨readPortTrueValues H (bitsOf d) d x.claims.base.p x.value.γp point.aRam point.r₄,
+      readHonestRa H d x.value.γmem point.aRam point.r₄,
+      readHonestWa H d x.claims.base.p point.aRam point.r₄ hasStore⟩
+  Pre x d := PortSumsHold H hasStore x (bitsOf d) d
+  Post y d := y.openings.values = readPortTrueValues H (bitsOf d) d y.openings.p y.openings.γp
+      y.openings.aRam y.openings.r₄ ∧
+    y.portRa = readHonestRa H d y.γmem y.openings.aRam y.openings.r₄ ∧
+    y.portWa = readHonestWa H d y.openings.p y.openings.aRam y.openings.r₄ hasStore
+
+/-- **The mirror claim as a side family of the batch**, as `readMirror` on `readBatch`. -/
+def readPortsMirror :
+    (readPortsBatch H hasStore bitsOf).Side {c // c ∈ ramMirrorChunks admitted} where
+  poly x d := ramMirrorPoly admitted x.claims.base.r₃ (bitsOf d)
+  degree_le _ _ j i := (degreeOf_ramMirrorPoly_le admitted _ _ j i).trans (by
+    show _ ≤ 3; split <;> omega)
+  post y d := RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d)
+  post_iff x d r _ _ _ :=
+    (ramMirrorPoly_eval_eq_zero_iff admitted x.claims.base.r₃ (bitsOf d) r).symm
+
+/-- **The joint draw of `(τ, γ, q, γ_p, γ_mem)`**, from the input claims `PortInputHolds` to the
+claims after the draws `PortSumsHold`, with the mirror claim beside them. Its error is `a / |F|`
+without a store family and `(a + 1) / |F|` with one. -/
+def readPortsDraw : Stage O (ReadPortsInput admitted)
+    (WithValue (ReadPortsInput admitted) (ReadPortsDraws admitted hasStore)) :=
+  drawStage (ReadPortsDraws admitted hasStore)
+    (fun x d => PortInputHolds H hasStore x (bitsOf d) d ∧
+      RamMirrorRestricted admitted x.base.r₃ (bitsOf d))
+    (fun x d => PortSumsHold H hasStore x (bitsOf d) d ∧
+      RamMirrorRestricted admitted x.claims.base.r₃ (bitsOf d))
+    ((admitted.logKRam + hasStore.toNat : ℕ) / Fintype.card F128)
+
+/-- **`memory.read` with port families**: the joint draw `readPortsDraw`, then the batch
+`readPortsBatch` with the mirror side family. The verifier draws `(τ, γ, q, γ_p, γ_mem)`, then
+`β`, runs the `a + t` rounds of degree three from
+`β_R (γ₀ rs1 + γ₁ rs2 + γ₂ rdPre) + β_M (ramRead + γ_mem c_mem)`, reads the native values,
+`port_ra` and `port_wa`, and checks the final value against the terms of `readPortsBatch`. -/
+def memoryReadPortsStage : Stage O (ReadPortsInput admitted)
+    (ReadPortsOutput admitted hasStore H.accessors (cond hasStore H.writers 0)) :=
+  (readPortsDraw H hasStore bitsOf).seq ((readPortsBatch H hasStore bitsOf).stageWithSide
+    (readPortsMirror H hasStore bitsOf)) id
+
+/-- **The input claims**: `PortInputHolds` and the mirror claim `RamMirrorRestricted`. -/
+theorem memoryReadPortsStage_pre (x : ReadPortsInput admitted) (d : O.Data) :
+    (memoryReadPortsStage H hasStore bitsOf).Pre x d ↔
+      PortInputHolds H hasStore x (bitsOf d) d ∧
+        RamMirrorRestricted admitted x.base.r₃ (bitsOf d) :=
+  Iff.rfl
+
+/-- **The output claims**: the sent values are the true openings with the port writes, and the
+mirror residuals vanish at `r₃` and the slices of `a_ram`. -/
+theorem memoryReadPortsStage_post
+    (y : ReadPortsOutput admitted hasStore H.accessors (cond hasStore H.writers 0)) (d : O.Data) :
+    (memoryReadPortsStage H hasStore bitsOf).Post y d ↔
+      (y.openings.values = readPortTrueValues H (bitsOf d) d y.openings.p y.openings.γp
+          y.openings.aRam y.openings.r₄ ∧
+        y.portRa = readHonestRa H d y.γmem y.openings.aRam y.openings.r₄ ∧
+        y.portWa = readHonestWa H d y.openings.p y.openings.aRam y.openings.r₄ hasStore) ∧
+      RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d) :=
+  Iff.rfl
+
+/-- **The error of `memory.read` with ports** is `(4a + 3t + 1 + [store]) / |F|`: the joint draw
+`(a + [store]) / |F|`, `β` `1 / |F|` and `3 / |F|` at each of the `a + t` rounds. -/
+theorem memoryReadPortsStage_errBound : (memoryReadPortsStage H hasStore bitsOf).errBound =
+    (4 * admitted.logKRam + 3 * admitted.logT + 1 + hasStore.toNat : ℝ≥0∞) /
+      Fintype.card F128 := by
+  have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+  have degree (j) : (readPortsBatch H hasStore bitsOf).degree j = 3 := rfl
+  have rounds : (readPortsBatch H hasStore bitsOf).rounds =
+      admitted.logKRam + admitted.logT := rfl
+  simp only [memoryReadPortsStage, Stage.seq, readPortsDraw, drawStage, Batch.stageWithSide,
+    BatchSpec.errBound, degree, Finset.sum_const, Finset.card_univ, Fintype.card_fin, rounds,
+    nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
+  push_cast [div_eq_mul_inv]
+  ring
+
+end BinaryJoltQed.Piop.Stages

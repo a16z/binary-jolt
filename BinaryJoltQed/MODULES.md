@@ -2344,8 +2344,17 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/OpeningsCert.lean`](BinaryJoltQed/Piop/Stages/OpeningsCert.lean) | `open.columns` is certified | hand-written |
 | [`Piop/Stages/OracleStage.lean`](BinaryJoltQed/Piop/Stages/OracleStage.lean) | Stages that commit an oracle and may fail an honest run | hand-written |
 | [`Piop/Stages/OracleStageSeq.lean`](BinaryJoltQed/Piop/Stages/OracleStageSeq.lean) | Oracle stages in sequence | hand-written |
+| [`Piop/Stages/Ports/Degrees.lean`](BinaryJoltQed/Piop/Stages/Ports/Degrees.lean) | The degree bounds of the straddle port relations | hand-written |
 | [`Piop/Stages/Ports/Memory.lean`](BinaryJoltQed/Piop/Stages/Ports/Memory.lean) | The port tables that the RAM checks read | hand-written |
+| [`Piop/Stages/Ports/Products.lean`](BinaryJoltQed/Piop/Stages/Ports/Products.lean) | Members as sums of column products | hand-written |
+| [`Piop/Stages/Ports/Read.lean`](BinaryJoltQed/Piop/Stages/Ports/Read.lean) | `memory.read` with port families | hand-written |
+| [`Piop/Stages/Ports/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Ports/ReadCert.lean) | `memory.read` with port families is certified | hand-written |
 | [`Piop/Stages/Ports/Records.lean`](BinaryJoltQed/Piop/Stages/Ports/Records.lean) | Committed port records and their RAM writes | hand-written |
+| [`Piop/Stages/Ports/Relations.lean`](BinaryJoltQed/Piop/Stages/Ports/Relations.lean) | The straddle port relations | hand-written |
+| [`Piop/Stages/Ports/StraddleGroup.lean`](BinaryJoltQed/Piop/Stages/Ports/StraddleGroup.lean) | The straddle port draw and the straddle port group | hand-written |
+| [`Piop/Stages/Ports/StraddleGroupCert.lean`](BinaryJoltQed/Piop/Stages/Ports/StraddleGroupCert.lean) | The straddle port draw and the straddle port group are certified | hand-written |
+| [`Piop/Stages/Ports/Value.lean`](BinaryJoltQed/Piop/Stages/Ports/Value.lean) | `memory.value` with port writes | hand-written |
+| [`Piop/Stages/Ports/ValueCert.lean`](BinaryJoltQed/Piop/Stages/Ports/ValueCert.lean) | `memory.value` with port writes is certified | hand-written |
 | [`Piop/Stages/PrefixBatch.lean`](BinaryJoltQed/Piop/Stages/PrefixBatch.lean) | The prefix-mode batch: gathers that leave the batch at a sent exit | hand-written |
 | [`Piop/Stages/PrefixBatchCert.lean`](BinaryJoltQed/Piop/Stages/PrefixBatchCert.lean) | The prefix-mode batch is certified | hand-written |
 | [`Piop/Stages/Router/BytecodeSeam.lean`](BinaryJoltQed/Piop/Stages/Router/BytecodeSeam.lean) | The terms of `memory.bytecode` that no stage of the tail leaves | hand-written |
@@ -2378,6 +2387,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/SheetFold.lean`](BinaryJoltQed/Piop/Stages/SheetFold.lean) | The sheet fold of the direct opening | hand-written |
 | [`Piop/Stages/SheetFoldCert.lean`](BinaryJoltQed/Piop/Stages/SheetFoldCert.lean) | The sheet fold is certified | hand-written |
 | [`Piop/Stages/SoundAt.lean`](BinaryJoltQed/Piop/Stages/SoundAt.lean) | Soundness at one input | hand-written |
+| [`Piop/Stages/Spartan/Lane.lean`](BinaryJoltQed/Piop/Stages/Spartan/Lane.lean) | `spartan.outer` over a lane witness | hand-written |
+| [`Piop/Stages/Spartan/LaneCert.lean`](BinaryJoltQed/Piop/Stages/Spartan/LaneCert.lean) | The certificate of `spartan.outer` over a lane witness | hand-written |
 | [`Piop/Stages/Spartan/Outer.lean`](BinaryJoltQed/Piop/Stages/Spartan/Outer.lean) | Spartan's outer Sum-check `spartan.outer` as a draw and a batch | hand-written |
 | [`Piop/Stages/Spartan/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Spartan/OuterCert.lean) | The certificate of `spartan.outer` | hand-written |
 | [`Piop/Stages/Stage.lean`](BinaryJoltQed/Piop/Stages/Stage.lean) | Stages of claims and their certificates | hand-written |
@@ -2394,9 +2405,23 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/TailCert.lean`](BinaryJoltQed/Piop/Stages/TailCert.lean) | The certificate of the RV64I tail | hand-written |
 | [`Piop/Stages/TailClaims.lean`](BinaryJoltQed/Piop/Stages/TailClaims.lean) | The claims that the stages of the RV64I tail pass to each other | hand-written |
 | [`Piop/Stages/Window.lean`](BinaryJoltQed/Piop/Stages/Window.lean) | The window of a member in a batch of Sum-checks | hand-written |
+| [`Piop/Stages/Zicclsm/Admitted.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Admitted.lean) | The admitted Zicclsm instance and its input claims | hand-written |
+| [`Piop/Stages/Zicclsm/AdmittedHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/AdmittedHonest.lean) | The honest straddle rows of the admitted instance | hand-written |
+| [`Piop/Stages/Zicclsm/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Bytecode.lean) | `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
+| [`Piop/Stages/Zicclsm/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/BytecodeCert.lean) | Certificate of `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
+| [`Piop/Stages/Zicclsm/Cycles.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Cycles.lean) | `router.cycles` for `RV64I_Zicclsm` with a declared straddle family | hand-written |
+| [`Piop/Stages/Zicclsm/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/CyclesCert.lean) | Certificate of `router.cycles` for `RV64I_Zicclsm` with a declared straddle family | hand-written |
+| [`Piop/Stages/Zicclsm/Encoding.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Encoding.lean) | The mask-2 encoding of the statement's rows | hand-written |
+| [`Piop/Stages/Zicclsm/FieldTables.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FieldTables.lean) | The field tables of the straddle value bind | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLink.lean) | The epoch-1 straddle key link | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLinkBound.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLinkBound.lean) | The straddle key link against random draws | hand-written |
 | [`Piop/Stages/Zicclsm/Occupancy.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Occupancy.lean) | Straddle occupancy of a Zicclsm proof | hand-written |
+| [`Piop/Stages/Zicclsm/Outer.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Outer.lean) | `spartan.outer` for `RV64I_Zicclsm` | hand-written |
+| [`Piop/Stages/Zicclsm/OuterCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/OuterCert.lean) | The certificate of `spartan.outer` for `RV64I_Zicclsm` | hand-written |
+| [`Piop/Stages/Zicclsm/Rows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Rows.lean) | The decoded rows of the straddle tables | hand-written |
+| [`Piop/Stages/Zicclsm/RowsHonest.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RowsHonest.lean) | Decoding inverts the honest straddle writer | hand-written |
+| [`Piop/Stages/Zicclsm/ValueBind.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ValueBind.lean) | The straddle value bind | hand-written |
+| [`Piop/Stages/Zicclsm/ValueBindCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ValueBindCert.lean) | The straddle value bind is certified | hand-written |
 | [`Piop/Straddle/BitMap.lean`](BinaryJoltQed/Piop/Straddle/BitMap.lean) | Bit maps of crossing loads and stores | hand-written |
 | [`Piop/Straddle/Defs/Columns.lean`](BinaryJoltQed/Piop/Straddle/Defs/Columns.lean) | Tables, oracles and opening values of the Zicclsm port protocols | hand-written |
 | [`Piop/Straddle/Defs/Executable.lean`](BinaryJoltQed/Piop/Straddle/Defs/Executable.lean) | The Rust verifier's final formulas for the Zicclsm port protocols | hand-written |
