@@ -15,10 +15,12 @@ of the front, and it imports no stage beyond the integer front.
 ## Main definitions
 
 * `Decoders.DecoderPair`: a decoder claim and the decoder piece it is paired with.
+* `Decoders.sourceSumHom`: the live-read functional as an additive map on bit tables.
 
 ## Main statements
 
 * `Decoders.decoder_pairs`: the decoder claims pair with the decoder entries.
+* `Decoders.sourceSum_mul`: a coefficient moves inside the live-read functional.
 -/
 
 noncomputable section
@@ -95,8 +97,9 @@ private theorem live_le_capacity (plan : ConfiguredLayout) (block : Block)
 variable (plan : ConfiguredLayout) (weight : Fin (2 ^ plan.system.logBits) → F128)
     (entry : MOpcode × RecordSource)
 
-/-- The live-read functional distributes over a sum of bit tables. -/
-private noncomputable def readSum :
+/-- The live-read functional `sourceSum` as an additive map on bit tables: a sum of tables reads
+as the sum of their reads. -/
+noncomputable def sourceSumHom :
     (ℕ → ℕ → ℕ → F128) →+ F128 where
   toFun := sourceSum plan weight entry
   map_zero' := by
@@ -115,9 +118,9 @@ private noncomputable def readSum :
       simp only [Pi.add_apply, ite_add_zero, List.sum_map_add, mul_add]
 
 /-- A coefficient can be multiplied into every read before summing. -/
-private theorem readSum_mul (read : ℕ → ℕ → ℕ → F128) (v : F128) :
+theorem sourceSum_mul (read : ℕ → ℕ → ℕ → F128) (v : F128) :
     sourceSum plan weight entry read * v =
-      readSum plan weight entry (fun s i b => read s i b * v) := by
+      sourceSumHom plan weight entry (fun s i b => read s i b * v) := by
   change _ = sourceSum plan weight entry (fun s i b => read s i b * v)
   unfold sourceSum
   rw [Finset.sum_mul]
@@ -165,7 +168,7 @@ private theorem decoder_sum (block : Block) (mem : block ∈ plan.layout.classBl
     by_cases active : i < plan.layout.counts entry.1
     · rw [decoder_live plan weight entry i t active]
     · rw [dummy i active, mul_zero, mul_zero]
-  simp only [readSum_mul, ← map_sum]
+  simp only [sourceSum_mul, ← map_sum]
   change sourceSum _ _ _ _ = _
   unfold sourceSum
   refine Finset.sum_congr rfl fun slot _ => ?_
