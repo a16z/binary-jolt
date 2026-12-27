@@ -131,9 +131,9 @@ variable {W : Type}
 
 /-- **The port overlap side family**: for each virtually read word `w` and cycle `j`, the overlap
 `(Σ_k A_w[k, j] C(k)) Store(j) Inc[bit, j]` at the bit point `x_{0:6}`, passed on unchanged
-(`CycleRouters.keptSide`). Its side claim is the side output claim of `overlapSlotTable` at
-`router.slots`, and its side output claim is the premise of `portOverlapValue_eq_zero_of_slot`
-at `p = x_{0:6}`, which `memory.read` sums over the cycles.
+(`CycleRouters.keptSide`). No family of `router.slots` produces its side claim: Rust checks the
+overlap in no stage before `memory.read`, and the overlap vanishes on the cube under the input
+claims (`portOverlapResidual_eq_zero_of_pre`).
 `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingSymbolic::port_output`
 (lines 72-89) -/
 def zicclsmOverlapSide :

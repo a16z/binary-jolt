@@ -28,8 +28,10 @@ The seams:
 * **The side family of `router.slots`** (`frontSide`): the value bind's output claims (the gather
   sum and, for a store family, the increment field that `reduce.cycles` reads) pass through as a
   constant side polynomial, zero exactly when they hold; and a family of side polynomials on the
-  committed data (for the protection and overlap tables, `bitSlotSide`), whose zero claims pass
-  beside stages 1 and 1.5.
+  committed data (for the protection tables, `bitSlotSide`), whose zero claims pass beside
+  stages 1 and 1.5. No family carries the overlap of the port reads with the native protected
+  stores, which only `memory.read` tests; it vanishes on the cube under the input claims
+  (`portOverlapResidual_eq_zero_of_pre`).
 
 ## Main definitions
 
@@ -42,9 +44,6 @@ The seams:
 
 * `outerToSlotsZicclsm_cert`, `outerToSlotsZicclsm_errBound`.
 * `frontSide_zero_iff`, `frontSide_post_iff`: the side claims before and after `router.slots`.
-* `overlapSlotSide_zero_of_disjoint`, `overlapSlotSide_zero_of_straddleReads`: the overlap side
-  claim on the unweighted read-address tables from disjoint read and native-store cycles, and
-  from the straddle cycles that later stages check.
 * `GatherPolys.eval_step_trace`, `GatherPolys.eval_step_ram`: the pending claims of a family at
   the bit point, in the form that `router.cycles` and `memory.read` reduce.
 -/
@@ -229,67 +228,6 @@ theorem outerToSlotsZicclsm_cert :
         drawStage]
       rw [frontSide_zero_iff, ZicclsmSlotGathers.toSlotsGathers_holds, GatherPolys.holds_iff]
       exact ⟨fun h => ⟨base h.1.2, h.1.1, h⟩, fun h => h.2.2⟩
-
-/-! ## The side families of the protection and overlap tables -/
-
-/-- **The overlap side claim on the unweighted read-address tables**: when every cycle at which a
-virtually read word `w` reads a protected word (`Σ_k A_w[k, j] C(k) ≠ 0`) has no native protected
-store change (`Store(j) Inc[bit, j] = 0`), every overlap side polynomial is zero. Rust weighs the
-read-address tables by `α ω(i, r_bit)`, which `router.slots` draws
-(`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:293-300`), so this claim is stated on the
-tables before their weights; `portOverlapValue_eq_zero_of_slot` recovers the overlap of the
-weighted reads at the slot point. -/
-theorem overlapSlotSide_zero_of_disjoint {a t : ℕ} {W : Type}
-    (A : O.Data → W → Fin (2 ^ a) → Fin (2 ^ t) → F128) (mask : Fin (2 ^ a) → F128)
-    (store : O.Data → Fin (2 ^ t) → F128) (inc : O.Data → Fin 64 → Fin (2 ^ t) → F128)
-    (d : O.Data)
-    (disjoint : ∀ w cycle, (∑ k, A d w k cycle * mask k) = 0 ∨
-      ∀ bit, store d cycle * inc d bit cycle = 0)
-    (y : SlotsPrefixInput logT Γ) :
-    ∀ i, bitSlotSide (overlapSlotTable (fun _ => A) mask store inc) y d i = 0 := by
-  rintro ⟨w, cycle⟩
-  rw [bitSlotSide_eq_zero_iff]
-  intro bit
-  dsimp only [overlapSlotTable]
-  rcases disjoint w cycle with h | h
-  · rw [h, zero_mul, zero_mul]
-  · rw [mul_assoc, h, mul_zero]
-
-/-- **The overlap side claim from the straddle cycles**: every cycle at which a virtually read
-word reads a protected word is a load cycle, at which the native store flag is zero, or a
-straddling store cycle, at which the native increment is zero; then every overlap side polynomial
-is zero. Rust checks each premise in another stage, and none in `router.slots`:
-* `reads`: a record's read-address table is the one-hot of its pointer (`OneHot`,
-  `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:79-120`), and `router.cycles`
-  links each live record's cycle to its class's kind code and address under a random combination
-  (`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:36-42`);
-* `loadStore`: `Store` is the bytecode store flag, zero on a load kind
-  (`crates/binary-jolt-verifier/src/public/bytecode.rs:470-472`), which bytecode read checking
-  binds;
-* `storeInc`: the lane block `RamResidual = Store·Inc + StoreInc`
-  (`crates/binary-jolt-arith/src/words/lane.rs:18`) has the empty store form at a straddling
-  store (`crates/binary-jolt-arith/src/decode.rs::store_form_for`, lines 509-520), so the lane
-  relation of `spartan.outer` forces `Inc = 0` there.
-Rust never tests the overlap cycle by cycle: `memory.read` tests only its weighted sum `E(p)`, the
-coefficient of `γ_p γ_mem` (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:199-205`
-draws `γ_p`, then `γ_mem`). -/
-theorem overlapSlotSide_zero_of_straddleReads {a t : ℕ} {W : Type}
-    (A : O.Data → W → Fin (2 ^ a) → Fin (2 ^ t) → F128) (mask : Fin (2 ^ a) → F128)
-    (store : O.Data → Fin (2 ^ t) → F128) (inc : O.Data → Fin 64 → Fin (2 ^ t) → F128)
-    (load straddlingStore : O.Data → Fin (2 ^ t) → Prop) (d : O.Data)
-    (reads : ∀ w cycle, (∑ k, A d w k cycle * mask k) ≠ 0 →
-      load d cycle ∨ straddlingStore d cycle)
-    (loadStore : ∀ cycle, load d cycle → store d cycle = 0)
-    (storeInc : ∀ cycle, straddlingStore d cycle → ∀ bit, inc d bit cycle = 0)
-    (y : SlotsPrefixInput logT Γ) :
-    ∀ i, bitSlotSide (overlapSlotTable (fun _ => A) mask store inc) y d i = 0 := by
-  refine overlapSlotSide_zero_of_disjoint A mask store inc d (fun w cycle => ?_) y
-  by_cases zero : (∑ k, A d w k cycle * mask k) = 0
-  · exact Or.inl zero
-  · refine Or.inr fun bit => ?_
-    rcases reads w cycle zero with isLoad | isStore
-    · rw [loadStore cycle isLoad, zero_mul]
-    · rw [storeInc cycle isStore bit, mul_zero]
 
 /-! ## The pending claims at the bit point -/
 

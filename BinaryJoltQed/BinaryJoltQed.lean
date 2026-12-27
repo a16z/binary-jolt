@@ -2427,6 +2427,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlotsCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
 import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsRoute
+import BinaryJoltQed.Piop.Stages.Zicclsm.StraddleQuiet
 import BinaryJoltQed.Piop.Stages.Zicclsm.Tail
 import BinaryJoltQed.Piop.Stages.Zicclsm.TailCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.TailSeams

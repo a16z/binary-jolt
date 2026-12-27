@@ -38,10 +38,12 @@ gathers (`ZicclsmSlotGathers.toSlotsGathers`), whose one exit field after `c_nat
 with none it is the ordinary batch. The output type depends on the form (`ZicclsmSlotsOutput`).
 
 A side family of polynomials in the 17 slot variables passes through both forms: the input claims
-say that each is zero, the output claims that each vanishes at `x`. The families that later
-stages read at the bit point `x_{0:6}` are tables on the 64 word bits (`bitSlotSide`): the
-combined protection residual (`protectionSlotTable`) and the overlap of the port reads with the
-native protected stores (`overlapSlotTable`).
+say that each is zero, the output claims that each vanishes at `x`. The family that later
+stages read at the bit point `x_{0:6}` is a table on the 64 word bits (`bitSlotSide`): the
+combined protection residual (`protectionSlotTable`). No family carries the overlap of the port
+reads with the native protected stores: Rust checks it in no stage before `memory.read`
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs::verify_stream`, lines 192-223), and
+`memory.read` tests its weighted sum as the coefficient of `γ_p γ_mem` in its RAM read equation.
 
 ## Main definitions
 
@@ -53,7 +55,7 @@ native protected stores (`overlapSlotTable`).
 * `zicclsmSlotsBatch`, `routerSlotsOrdinaryStage`: the ordinary batch and the stage without a
   family; `zicclsmSlotsForm`: the stage in either form.
 * `zicclsmSlotsNative`, `routerSlotsZicclsmStage`: the mask-2 stage.
-* `bitSlotSide`, `protectionSlotTable`, `overlapSlotTable`: side families on the word bits.
+* `bitSlotSide`, `protectionSlotTable`: a side family on the word bits.
 
 ## Implementation notes
 
@@ -286,18 +288,5 @@ def protectionSlotTable {a t : ℕ} (H : SlotsPrefixInput logT Γ → PortMemory
     (mask : Fin (2 ^ a) → F128) :
     SlotsPrefixInput logT Γ → O.Data → Fin (2 ^ a) × Fin (2 ^ t) → Fin (2 ^ 6) → F128 :=
   fun y d i bit => combinedProtectionTable (H y) (native y d) mask d i.1 bit i.2
-
-/-- **The overlap tables on the word bits**: for each virtually read word `w` and cycle `j`, the
-table `bit ↦ (Σ_k A_w[k, j] C(k)) Store(j) Inc[bit, j]`, where `A_w` is the read-address table of
-`w` before its weight. Rust weighs each virtual word by `α ω(i, r_bit)`
-(`crates/binary-jolt-verifier/src/bitz/bridge/ports.rs:293-300`), which `router.slots` draws, so
-the side family holds the unweighted tables; `portOverlapValue_eq_zero_of_slot` recovers the
-overlap of the weighted read-address tables. -/
-def overlapSlotTable {a t : ℕ} {W : Type}
-    (A : SlotsPrefixInput logT Γ → O.Data → W → Fin (2 ^ a) → Fin (2 ^ t) → F128)
-    (mask : Fin (2 ^ a) → F128) (store : O.Data → Fin (2 ^ t) → F128)
-    (inc : O.Data → Fin 64 → Fin (2 ^ t) → F128) :
-    SlotsPrefixInput logT Γ → O.Data → W × Fin (2 ^ t) → Fin (2 ^ 6) → F128 :=
-  fun y d i bit => (∑ k, A y d i.1 k i.2 * mask k) * store d i.2 * inc d bit i.2
 
 end BinaryJoltQed.Piop.Stages

@@ -18,7 +18,8 @@ of degree at most two, with no premise: the route algebra of the mask-2 routes i
 
 The side families on the word bits give the claims that later stages read at the bit point:
 `protectionSlotSide_zero_iff` and `protectionSlotSide_post_iff` for the combined protection
-residual, and `portOverlapValue_eq_zero_of_slot` for the overlap of the weighted port reads.
+residual. No side family carries the overlap of the port reads with the native protected stores:
+Rust tests it only inside `memory.read`.
 
 ## Main statements
 
@@ -248,38 +249,5 @@ theorem protectionSlotSide_post_iff (H : SlotsPrefixInput logT Γ → PortMemory
         (fun bit => combinedProtectionTable (H y) (native y d) mask d k bit cycle) = 0 := by
   simp only [eval_bitSlotSide]
   exact ⟨fun h k cycle => h (k, cycle), fun h i => h i.1 i.2⟩
-
-/-- **The overlap of the weighted port reads vanishes at the bit point** when the overlap of every
-unweighted read-address table `A_w` does at every cycle: if the summed read-address table of the
-accessors is `Σ_w ω_w A_w`, for weights `ω` that may depend on `α` and `r_bit`, then
-`portOverlapValue` at `p` is zero. The side output claim of `overlapSlotTable` at `x` gives the
-premise at `p = x_{0:6}` (`eval_bitSlotSide`). -/
-theorem portOverlapValue_eq_zero_of_slot {W : Type} [Fintype W] (H : PortMemoryHooks O a t)
-    (A : W → Fin (2 ^ a) → Fin (2 ^ t) → F128) (ω : W → F128) (mask : Fin (2 ^ a) → F128)
-    (store : Fin (2 ^ t) → F128) (inc : Fin 64 → Fin (2 ^ t) → F128) (d : O.Data)
-    (reads : ∀ k cycle, ∑ i, H.portRa i d k cycle = ∑ w, ω w * A w k cycle) (p : Fin 6 → F128)
-    (zero : ∀ w cycle,
-      mleAt p (fun bit => (∑ k, A w k cycle * mask k) * store cycle * inc bit cycle) = 0) :
-    portOverlapValue H mask store inc d p = 0 := by
-  have weighted (cycle : Fin (2 ^ t)) : ∑ i, ∑ k, H.portRa i d k cycle * mask k =
-      ∑ w, ω w * ∑ k, A w k cycle * mask k := by
-    rw [Finset.sum_comm]
-    simp only [← Finset.sum_mul]
-    simp only [reads, Finset.sum_mul]
-    rw [Finset.sum_comm]
-    simp only [Finset.mul_sum, mul_assoc]
-  have each (cycle : Fin (2 ^ t)) :
-      (mleAt p fun bit => portOverlapResidual H mask store inc d bit cycle) = 0 := by
-    have split : (fun bit : Fin (2 ^ 6) => portOverlapResidual H mask store inc d bit cycle) =
-        fun bit => ∑ w, ω w * ((∑ k, A w k cycle * mask k) * store cycle * inc bit cycle) := by
-      funext bit
-      rw [portOverlapResidual, weighted, Finset.sum_mul, Finset.sum_mul]
-      exact Finset.sum_congr rfl fun _ _ => by ring
-    rw [split]
-    refine (mleAt_sum p fun w (bit : Fin (2 ^ 6)) =>
-      ω w * ((∑ k, A w k cycle * mask k) * store cycle * inc bit cycle)).trans ?_
-    refine Finset.sum_eq_zero fun w _ => (mleAt_const_mul p (ω w) _).trans ?_
-    rw [zero w cycle, mul_zero]
-  simp only [portOverlapValue, each, Finset.sum_const_zero]
 
 end BinaryJoltQed.Piop.Stages
