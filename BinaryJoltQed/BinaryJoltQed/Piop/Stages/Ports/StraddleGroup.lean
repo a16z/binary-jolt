@@ -235,12 +235,17 @@ grinding nonce for the whole phase.
 abbrev PortsDraw (counts : DrawCounts) : Type :=
   DrawIndex occ counts → F128
 
-/-- **The output of the port group**: the group's batch point and the value of every endpoint
-field of every declared family. Rust's `PortEndpoint` holds the same values with the record
-point $g^*$, which `recordPoint` reads off the batch point.
+/-- **The output of the port group**: the earlier points that the endpoint fields read, the
+group's batch point and the value of every endpoint field of every declared family. Rust's
+`PortEndpoint` holds the same values with the record point $g^*$, which `recordPoint` reads off
+the batch point; each value is an affine read of the committed cells whose weights depend on the
+earlier points (the address point and the batch points of the memory stages), so the claim it
+gives needs them.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::PortEndpoint`
 (lines 38-46) -/
-structure Endpoints (Field : OccupiedSlot occ → Type) where
+structure Endpoints (K : Type) (Field : OccupiedSlot occ → Type) where
+  /-- The earlier points that the endpoint fields read. -/
+  key : K
   /-- The batch point of the group. -/
   point : Fin (occ.M + 1) → F128
   /-- The sent value of each endpoint field. -/
@@ -248,7 +253,7 @@ structure Endpoints (Field : OccupiedSlot occ → Type) where
 
 /-- **The endpoint claim of one field**: the field's committed table, read at the family's
 record point, is the sent value. The bits reduction opens these claims. -/
-def Endpoints.claim {Field : OccupiedSlot occ → Type} (y : Endpoints Field)
+def Endpoints.claim {K : Type} {Field : OccupiedSlot occ → Type} (y : Endpoints K Field)
     (s : OccupiedSlot occ) (f : Field s) : EvalClaim (occ.dim s.1) :=
   ⟨recordPoint y.point s.1, y.values s f⟩
 
@@ -257,11 +262,11 @@ end StraddlePort
 open StraddlePort
 
 /-- **The port members of the declared straddle families.** The fields are what the column
-products of the eight relations fix: the endpoint fields of each family with their committed
-tables on the records; each member's per-variable degree bound, its polynomial, its claim and
-its terminal from the endpoint values; and each member's gap, its claim minus the sum of its
-polynomial, as a polynomial in the port draw. The last four fields are the identities between
-them that the column products satisfy.
+products of the eight relations fix: the endpoint fields of each family with their tables on the
+records, which read the earlier points `key` of the input; each member's per-variable degree
+bound, its polynomial, its claim and its terminal from the endpoint values; and each member's
+gap, its claim minus the sum of its polynomial, as a polynomial in the port draw. The last four
+fields are the identities between them that the column products satisfy.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/builder.rs::MemberPlan` (lines 69-97),
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs:188-250`
 (`FamilyCheck::terminal`), `batch/members.rs::member_targets` (lines 155-160) -/
@@ -273,8 +278,13 @@ structure StraddlePortModel (occ : ZicclsmOccupancy) (counts : DrawCounts) (O : 
   [fieldFintype : ∀ s, Fintype (Field s)]
   /-- Fields can be compared. -/
   [fieldDecEq : ∀ s, DecidableEq (Field s)]
-  /-- The committed table of each field on the family's records. -/
-  table : (s : OccupiedSlot occ) → Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128
+  /-- The earlier points that the tables read. -/
+  Key : Type
+  /-- The earlier points of an input. -/
+  key : In → Key
+  /-- The table of each field on the family's records at the earlier points: an affine read of
+  the committed cells whose weights read the points. -/
+  table : Key → (s : OccupiedSlot occ) → Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128
   /-- The degree bound of each variable of each member, Rust's `MemberPlan::degrees_for`. -/
   degree : (m : Member occ) → Fin m.len → ℕ
   /-- Every degree bound is at least one. -/
@@ -295,7 +305,7 @@ structure StraddlePortModel (occ : ZicclsmOccupancy) (counts : DrawCounts) (O : 
   /-- The endpoint values of the committed tables give each member its polynomial's value at its
   point as its terminal. -/
   term_honest : ∀ x d r m,
-    term x r (fun s f => mleAt (recordPoint r s.1) (table s f d)) m =
+    term x r (fun s f => mleAt (recordPoint r s.1) (table (key x.1) s f d)) m =
       MvPolynomial.eval (m.window.point r) (summand x d m)
   /-- The gap at a draw is the member's claim minus the sum of its polynomial. -/
   eval_gap : ∀ x d c m,
@@ -315,16 +325,16 @@ cube. -/
 def MembersHold (x : WithValue In (PortsDraw occ counts)) (d : O.Data) : Prop :=
   ∀ m, P.claim x m = Hosted.cubeSum (P.summand x d m)
 
-/-- **The honest endpoint values**: each field's committed table read at its family's record
-point. -/
-def honestSent (r : Fin (occ.M + 1) → F128) (d : O.Data) :
+/-- **The honest endpoint values**: each field's table at the earlier points `k`, read at its
+family's record point. -/
+def honestSent (k : P.Key) (r : Fin (occ.M + 1) → F128) (d : O.Data) :
     (s : OccupiedSlot occ) → P.Field s → F128 :=
-  fun s f => mleAt (recordPoint r s.1) (P.table s f d)
+  fun s f => mleAt (recordPoint r s.1) (P.table k s f d)
 
-/-- **The endpoint claims hold**: every sent field value is its committed table read at the
-record point. -/
-def EndpointsHold (y : Endpoints P.Field) (d : O.Data) : Prop :=
-  ∀ s f, y.values s f = mleAt (recordPoint y.point s.1) (P.table s f d)
+/-- **The endpoint claims hold**: every sent field value is its table at the output's earlier
+points, read at the record point. -/
+def EndpointsHold (y : Endpoints P.Key P.Field) (d : O.Data) : Prop :=
+  ∀ s f, y.values s f = mleAt (recordPoint y.point s.1) (P.table y.key s f d)
 
 /-- **The degree of round `j` of the group**: the largest degree bound of a member variable bound
 in round `j`, and `1`, the degree of an idle factor, when none is. Rust's
@@ -357,7 +367,7 @@ claims at the batch point.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/carrier.rs::with_port_members`
 (lines 428-489), `crates/binary-jolt-verifier/src/verifier/memory/stream.rs:196` -/
 def straddlePortGroup (P : StraddlePortModel occ counts O In) :
-    HostedGroup O (WithValue In (PortsDraw occ counts)) (Endpoints P.Field) where
+    HostedGroup O (WithValue In (PortsDraw occ counts)) (Endpoints P.Key P.Field) where
   Member := Member occ
   rounds := occ.M + 1
   window := Member.window
@@ -367,9 +377,9 @@ def straddlePortGroup (P : StraddlePortModel occ counts O In) :
   SentOut := (s : OccupiedSlot occ) → P.Field s → F128
   claim := P.claim
   term := P.term
-  makeOutput _ r _ sent _ := ⟨r, sent⟩
+  makeOutput x r _ sent _ := ⟨P.key x.1, r, sent⟩
   summand := P.summand
-  honestSent _ r d := P.honestSent r d
+  honestSent x r d := P.honestSent (P.key x.1) r d
   Pre := P.MembersHold
   Post := P.EndpointsHold
 

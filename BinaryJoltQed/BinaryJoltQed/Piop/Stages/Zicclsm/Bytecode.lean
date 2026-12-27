@@ -446,15 +446,16 @@ def zicclsmBytecodeDraw (PortPre : PortIn → O.Data → Prop) :
 /-! ## With no straddle family -/
 
 /-- The endpoint values the stage reports with no family: there are none to report. -/
-def ZicclsmBytecode.noEndpoints {occ : ZicclsmOccupancy} {Field : OccupiedSlot occ → Type} :
-    Endpoints Field :=
-  ⟨fun _ => 0, fun _ _ => 0⟩
+def ZicclsmBytecode.noEndpoints {occ : ZicclsmOccupancy} {K : Type} [Inhabited K]
+    {Field : OccupiedSlot occ → Type} : Endpoints K Field :=
+  ⟨default, fun _ => 0, fun _ _ => 0⟩
 
 /-- **`memory.bytecode` under mask 2 with no straddle family**: the RV64I construction on the
 mask-2 rows. The verifier checks the mask-2 halt, draws the 17 coefficients and runs the address
 batch with its mirror side; it reports no endpoint values. -/
-def memoryBytecodeZicclsmPlainStage (Field : OccupiedSlot adm.occupancy → Type) :
-    Stage O (ZicclsmBytecodeInput adm × PortIn) (ZicclsmBytecodeOutput adm × Endpoints Field) :=
+def memoryBytecodeZicclsmPlainStage (K : Type) [Inhabited K]
+    (Field : OccupiedSlot adm.occupancy → Type) :
+    Stage O (ZicclsmBytecodeInput adm × PortIn) (ZicclsmBytecodeOutput adm × Endpoints K Field) :=
   (zicclsmHaltCheckStage adm bitsOf fun _ _ => True).seq
     ((zicclsmBytecodeDraw adm bitsOf fun _ _ => True).seq
       ((zicclsmBytecodeBatch adm bitsOf (fun y => (y, noEndpoints)) Prod.fst).stageWithSide
@@ -463,22 +464,25 @@ def memoryBytecodeZicclsmPlainStage (Field : OccupiedSlot adm.occupancy → Type
 
 /-! ## With a straddle family -/
 
-variable {counts : DrawCounts} (G : Geometry adm.occupancy counts)
+variable {counts : DrawCounts} (G : Geometry adm.occupancy counts) {K : Type}
+  (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
+  (table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
     Fin (2 ^ adm.occupancy.dim s.1) → F128)
 
 /-- **The port model of the stage**: the concrete straddle port model `Geometry.model` on the
-public data `pubOf` of the port input. -/
+public data `pubOf` of the port input, with tables at the earlier points `keyOf` of the port
+input. -/
 abbrev zicclsmPortModel :
     StraddlePortModel adm.occupancy counts O (ZicclsmBytecodeState adm PortIn) :=
-  G.model (fun x => pubOf x.claims.2) table
+  G.model (fun x => keyOf x.claims.2) (fun x => pubOf x.claims.2) table
 
 /-- **The port claims**: every port member's gap is the zero polynomial in the port draw, the
 input claim of `portsDrawStage`. -/
 def PortGapsVanish (p : PortIn) (d : O.Data) : Prop :=
-  ∀ m, (G.products m).gap (pubOf p m.slot) (fun f => table m.slot f d) (tauIdx m.slot) = 0
+  ∀ m, (G.products m).gap (pubOf p m.slot) (fun f => table (keyOf p) m.slot f d)
+    (tauIdx m.slot) = 0
 
 /-- **The port draw beside the address claims**: `portsDrawStage` on the port model, with the
 claim after `γ` and the mirror claim carried through, which the draw keeps.
@@ -486,7 +490,7 @@ claim after `γ` and the mirror claim carried through, which the draw keeps.
 (lines 221-232) -/
 def zicclsmPortsDraw : Stage O (ZicclsmBytecodeState adm PortIn)
     (WithValue (ZicclsmBytecodeState adm PortIn) (PortsDraw adm.occupancy counts)) :=
-  (portsDrawStage (zicclsmPortModel adm G pubOf table)).besideKept id (·.claims) fun x d =>
+  (portsDrawStage (zicclsmPortModel adm G keyOf pubOf table)).besideKept id (·.claims) fun x d =>
     ZicclsmBytecode.SumHolds x.claims.1 x.value (bitsOf d) ∧
       BytecodeMirrorRestricted adm.layout x.claims.1.r₃ (bitsOf d)
 
@@ -496,9 +500,9 @@ straddle port group, tail-aligned over `max(b, M + 1)` rounds.
 def zicclsmHostedBatch :
     Batch O (ZicclsmBytecodeState adm PortIn ×
         WithValue (ZicclsmBytecodeState adm PortIn) (PortsDraw adm.occupancy counts))
-      (ZicclsmBytecodeOutput adm × Endpoints G.Field) :=
+      (ZicclsmBytecodeOutput adm × Endpoints K G.Field) :=
   hostExtend (zicclsmBytecodeBatch adm bitsOf id id)
-    (straddlePortGroup (zicclsmPortModel adm G pubOf table))
+    (straddlePortGroup (zicclsmPortModel adm G keyOf pubOf table))
 
 /-- **`memory.bytecode` under mask 2 with a straddle family**:
 
@@ -510,32 +514,34 @@ def zicclsmHostedBatch :
 
 The output claims are the true address claim, the endpoint claims and the bytecode mirror claim. -/
 def memoryBytecodeZicclsmHostedStage :
-    Stage O (ZicclsmBytecodeInput adm × PortIn) (ZicclsmBytecodeOutput adm × Endpoints G.Field) :=
-  (zicclsmHaltCheckStage adm bitsOf (PortGapsVanish adm G pubOf table)).seq
-    ((zicclsmBytecodeDraw adm bitsOf (PortGapsVanish adm G pubOf table)).seq
-      ((zicclsmPortsDraw adm bitsOf G pubOf table).seq
-        ((zicclsmHostedBatch adm bitsOf G pubOf table).stageWithSide
+    Stage O (ZicclsmBytecodeInput adm × PortIn)
+      (ZicclsmBytecodeOutput adm × Endpoints K G.Field) :=
+  (zicclsmHaltCheckStage adm bitsOf (PortGapsVanish adm G keyOf pubOf table)).seq
+    ((zicclsmBytecodeDraw adm bitsOf (PortGapsVanish adm G keyOf pubOf table)).seq
+      ((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seq
+        ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stageWithSide
           (hostExtendSide (zicclsmBytecodeMirror adm bitsOf id id fun _ => rfl)))
         fun w => (w.claims, w)) id) id
 
 /-- **`memory.bytecode` for `RV64I_Zicclsm`**: with no straddle family the plain stage, with one
 the stage that hosts the port members. -/
-def memoryBytecodeZicclsmStage :
-    Stage O (ZicclsmBytecodeInput adm × PortIn) (ZicclsmBytecodeOutput adm × Endpoints G.Field) :=
-  if adm.occupancy.any then memoryBytecodeZicclsmHostedStage adm bitsOf G pubOf table
-  else memoryBytecodeZicclsmPlainStage adm bitsOf G.Field
+def memoryBytecodeZicclsmStage [Inhabited K] :
+    Stage O (ZicclsmBytecodeInput adm × PortIn)
+      (ZicclsmBytecodeOutput adm × Endpoints K G.Field) :=
+  if adm.occupancy.any then memoryBytecodeZicclsmHostedStage adm bitsOf G keyOf pubOf table
+  else memoryBytecodeZicclsmPlainStage adm bitsOf K G.Field
 
 /-- **With no straddle family the stage is the plain stage**: the halt check, the draw of the 17
 coefficients and the address batch, the RV64I construction on the mask-2 rows. -/
-theorem memoryBytecodeZicclsmStage_of_any_eq_false (h : adm.occupancy.any = false) :
-    memoryBytecodeZicclsmStage adm bitsOf G pubOf table =
-      memoryBytecodeZicclsmPlainStage adm bitsOf G.Field := by
+theorem memoryBytecodeZicclsmStage_of_any_eq_false [Inhabited K] (h : adm.occupancy.any = false) :
+    memoryBytecodeZicclsmStage adm bitsOf G keyOf pubOf table =
+      memoryBytecodeZicclsmPlainStage adm bitsOf K G.Field := by
   simp only [memoryBytecodeZicclsmStage, h, Bool.false_eq_true, ite_false]
 
 /-- **With a straddle family the stage hosts the port members.** -/
-theorem memoryBytecodeZicclsmStage_of_any (h : adm.occupancy.any = true) :
-    memoryBytecodeZicclsmStage adm bitsOf G pubOf table =
-      memoryBytecodeZicclsmHostedStage adm bitsOf G pubOf table := by
+theorem memoryBytecodeZicclsmStage_of_any [Inhabited K] (h : adm.occupancy.any = true) :
+    memoryBytecodeZicclsmStage adm bitsOf G keyOf pubOf table =
+      memoryBytecodeZicclsmHostedStage adm bitsOf G keyOf pubOf table := by
   simp only [memoryBytecodeZicclsmStage, h, ite_true]
 
 end BinaryJoltQed.Piop.Stages

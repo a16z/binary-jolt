@@ -108,8 +108,9 @@ theorem zicclsmHaltCheckStage_cert (PortPre : PortIn → O.Data → Prop) :
 /-- **The plain stage is certified**: the halt check, the draw of `γ`, then the batch with its
 mirror side, from the input claims, the mirror claim and the claimed halt to the true address
 claim and the vanishing bytecode mirror residuals at `a_bc`. -/
-theorem memoryBytecodeZicclsmPlainStage_cert (Field : OccupiedSlot adm.occupancy → Type) :
-    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) Field).Cert :=
+theorem memoryBytecodeZicclsmPlainStage_cert (K : Type) [Inhabited K]
+    (Field : OccupiedSlot adm.occupancy → Type) :
+    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) K Field).Cert :=
   Stage.Cert.seq (input := id) (zicclsmHaltCheckStage_cert adm bitsOf _)
     (Stage.Cert.seq (input := id) (zicclsmBytecodeDraw_cert adm bitsOf _)
       ((zicclsmBytecodeBatch adm bitsOf _ Prod.fst).stageWithSide_cert
@@ -118,15 +119,16 @@ theorem memoryBytecodeZicclsmPlainStage_cert (Field : OccupiedSlot adm.occupancy
         (bytecodeMirrorPoly_eq_zero_iff adm.layout y.claims.1.r₃ (bitsOf d)).symm))
     fun _ _ => Iff.rfl
 
-variable {counts : DrawCounts} (G : Geometry adm.occupancy counts)
+variable {counts : DrawCounts} (G : Geometry adm.occupancy counts) {K : Type}
+  (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
+  (table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
     Fin (2 ^ adm.occupancy.dim s.1) → F128)
 
 /-- **The port draw beside the address claims is certified** at the error of the port draw: the
 draw passes the address claims on (`drawStage_keeps`). -/
-theorem zicclsmPortsDraw_cert : (zicclsmPortsDraw adm bitsOf G pubOf table).Cert :=
+theorem zicclsmPortsDraw_cert : (zicclsmPortsDraw adm bitsOf G keyOf pubOf table).Cert :=
   Stage.Cert.besideKept (portsDrawStage_cert _) (drawStage_keeps id) _
 
 /-- **The hosted stage is certified**: the halt check, the draw of `γ`, the port draw, then the
@@ -134,19 +136,19 @@ address batch with the port members and the mirror side, from the input claims, 
 claim, the port claims and the claimed halt to the true address claim, the endpoint claims and
 the vanishing bytecode mirror residuals at `a_bc`. -/
 theorem memoryBytecodeZicclsmHostedStage_cert :
-    (memoryBytecodeZicclsmHostedStage adm bitsOf G pubOf table).Cert := by
-  have batch : ((zicclsmHostedBatch adm bitsOf G pubOf table).stageWithSide
+    (memoryBytecodeZicclsmHostedStage adm bitsOf G keyOf pubOf table).Cert := by
+  have batch : ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stageWithSide
       (hostExtendSide (zicclsmBytecodeMirror adm bitsOf id id fun _ => rfl))).Cert :=
     hostExtend_stageWithSide_cert
       (zicclsmBytecodeBatch_memberFacts adm bitsOf (PortIn := PortIn) id id fun _ => rfl)
       (straddlePortGroup_memberFacts _) (.inl rfl) _
-  have tail : ((zicclsmPortsDraw adm bitsOf G pubOf table).seq
-      ((zicclsmHostedBatch adm bitsOf G pubOf table).stageWithSide
+  have tail : ((zicclsmPortsDraw adm bitsOf G keyOf pubOf table).seq
+      ((zicclsmHostedBatch adm bitsOf G keyOf pubOf table).stageWithSide
         (hostExtendSide (zicclsmBytecodeMirror adm bitsOf id id fun _ => rfl)))
       fun w => (w.claims, w)).Cert := by
-    refine Stage.Cert.seq (zicclsmPortsDraw_cert adm bitsOf G pubOf table) batch fun y d => ?_
+    refine Stage.Cert.seq (zicclsmPortsDraw_cert adm bitsOf G keyOf pubOf table) batch fun y d => ?_
     have side : (∀ c, (hostExtendSide
-        (G := straddlePortGroup (zicclsmPortModel adm G pubOf table))
+        (G := straddlePortGroup (zicclsmPortModel adm G keyOf pubOf table))
         (zicclsmBytecodeMirror adm bitsOf id id fun _ => rfl)).poly (y.claims, y) d c = 0) ↔
         BytecodeMirrorRestricted adm.layout y.claims.claims.1.r₃ (bitsOf d) :=
       (forall_congr' fun _ => (MvPolynomial.rename_injective _
@@ -163,25 +165,27 @@ plain stage, and with one the hosted stage. From true input claims, the claimed 
 family, the port claims included, every honest run accepts with true output claims; from false
 input claims an accepting run ends with true output claims only through a bad draw of `γ`, a bad
 port draw or a bad challenge of the batch. -/
-theorem memoryBytecodeZicclsmStage_cert :
-    (memoryBytecodeZicclsmStage adm bitsOf G pubOf table).Cert := by
+theorem memoryBytecodeZicclsmStage_cert [Inhabited K] :
+    (memoryBytecodeZicclsmStage adm bitsOf G keyOf pubOf table).Cert := by
   unfold memoryBytecodeZicclsmStage
   split
-  · exact memoryBytecodeZicclsmHostedStage_cert adm bitsOf G pubOf table
-  · exact memoryBytecodeZicclsmPlainStage_cert adm bitsOf G.Field
+  · exact memoryBytecodeZicclsmHostedStage_cert adm bitsOf G keyOf pubOf table
+  · exact memoryBytecodeZicclsmPlainStage_cert adm bitsOf K G.Field
 
 /-! ## The errors -/
 
 /-- **The error of the plain stage** is `(2b + 2) / |F|`: zero for the halt check, `1 / |F|` for
 the draw of `γ` and `(2b + 1) / |F|` for the batch of `b` rounds of degree two. -/
-theorem memoryBytecodeZicclsmPlainStage_errBound (Field : OccupiedSlot adm.occupancy → Type) :
-    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) Field).errBound =
+theorem memoryBytecodeZicclsmPlainStage_errBound (K : Type) [Inhabited K]
+    (Field : OccupiedSlot adm.occupancy → Type) :
+    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) K Field).errBound =
       (2 * adm.layout.logKBytecode + 2 : ℝ≥0∞) / Fintype.card F128 := by
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
   have degree (j) : (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn)
-      (fun y => (y, ZicclsmBytecode.noEndpoints (Field := Field))) Prod.fst).degree j = 2 := rfl
+      (fun y => (y, ZicclsmBytecode.noEndpoints (K := K) (Field := Field))) Prod.fst).degree j =
+      2 := rfl
   have rounds : (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn)
-      (fun y => (y, ZicclsmBytecode.noEndpoints (Field := Field))) Prod.fst).rounds =
+      (fun y => (y, ZicclsmBytecode.noEndpoints (K := K) (Field := Field))) Prod.fst).rounds =
       adm.layout.logKBytecode := rfl
   simp only [memoryBytecodeZicclsmPlainStage, zicclsmHaltCheckStage,
     BytecodeView.haltCheckStage, checkStage,
@@ -192,10 +196,11 @@ theorem memoryBytecodeZicclsmPlainStage_errBound (Field : OccupiedSlot adm.occup
   ring
 
 /-- **With no family the error is that of the RV64I stage** at the same bytecode size. -/
-theorem memoryBytecodeZicclsmPlainStage_errBound_eq (Field : OccupiedSlot adm.occupancy → Type)
+theorem memoryBytecodeZicclsmPlainStage_errBound_eq (K : Type) [Inhabited K]
+    (Field : OccupiedSlot adm.occupancy → Type)
     (admitted : Verifier.Admitted) (bitsOf₀ : O.Data → BitTable admitted)
     (h : admitted.logKBytecode = adm.layout.logKBytecode) :
-    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) Field).errBound =
+    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) K Field).errBound =
       (memoryBytecodeStage admitted bitsOf₀).errBound := by
   rw [memoryBytecodeZicclsmPlainStage_errBound, memoryBytecodeStage_errBound, h]
 
@@ -204,16 +209,16 @@ when the port model has degree bounds `d` and `e` (`StraddlePortModel.DegreeBoun
 the halt check, `1 / |F|` for the draw of `γ`, `(M + 1) / |F|` for the port draw and at most
 `(1 + 2 max(b, M + 1) + M (d + e)) / |F|` for the batch with the port members. -/
 theorem memoryBytecodeZicclsmHostedStage_errBound_le {d e : ℕ}
-    (DegreeBounds : (zicclsmPortModel adm G pubOf table).DegreeBounds d e) :
-    (memoryBytecodeZicclsmHostedStage adm bitsOf G pubOf table).errBound ≤
+    (DegreeBounds : (zicclsmPortModel adm G keyOf pubOf table).DegreeBounds d e) :
+    (memoryBytecodeZicclsmHostedStage adm bitsOf G keyOf pubOf table).errBound ≤
       ((adm.occupancy.M + 3 + 2 * max adm.layout.logKBytecode (adm.occupancy.M + 1) +
         adm.occupancy.M * (d + e) : ℕ) : ℝ≥0∞) / Fintype.card F128 := by
-  have batch := hostExtend_straddlePortGroup_errBound_le (zicclsmPortModel adm G pubOf table)
+  have batch := hostExtend_straddlePortGroup_errBound_le (zicclsmPortModel adm G keyOf pubOf table)
     (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn) id id) (fun _ => le_rfl) DegreeBounds
   rw [show (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn) id id).rounds =
     adm.layout.logKBytecode from rfl] at batch
   change 0 + ((Fintype.card F128 : ℝ≥0∞)⁻¹ + (((adm.occupancy.M + 1 : ℕ) : ℝ≥0∞) /
-    Fintype.card F128 + (zicclsmHostedBatch adm bitsOf G pubOf table).errBound)) ≤ _
+    Fintype.card F128 + (zicclsmHostedBatch adm bitsOf G keyOf pubOf table).errBound)) ≤ _
   refine (add_le_add le_rfl (add_le_add le_rfl (add_le_add le_rfl batch))).trans (le_of_eq ?_)
   simp only [div_eq_mul_inv]
   push_cast

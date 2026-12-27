@@ -33,9 +33,10 @@ lines 38-120), so every output claim of the memory stages has a reader. The port
 * `memoryReadPortsStage_keeps`, `memoryValuePortsStageAt_keeps`, `memoryBytecodeZicclsmStage_keeps`:
   each memory stage of the mask-2 tail outputs the points of its input.
 * `completeAt_zicclsmTail`, `soundAt_zicclsmTail`: the tail is complete and sound at each input.
-* `zicclsmTail_cert`: the tail is certified, with the error `zicclsmTailStage_errBound`. Beyond
-  the table agreement and the public rows, it assumes that a store family is protected and that
-  the port products sum to the true port values (`ZicclsmPortSumsHold`, unproved).
+* `zicclsmTail_cert_of_sums`: the tail is certified, with the error `zicclsmTailStage_errBound`.
+  Beyond the table agreement and the public rows, it assumes that a store family is protected,
+  that the port products sum to the true port values (`ZicclsmPortSumsHold`) and that the
+  members that read no port value read no port point (`ZicclsmRouterReadsNoPoints`).
 
 ## References
 
@@ -78,28 +79,31 @@ theorem memoryValuePortsStageAt_keeps {I : Type} (view : I → ValueInput admitt
     (g := fun z => (z.native.aRam, z.native.p)) fun _ _ _ _ _ => rfl) fun _ => rfl
 
 variable (adm : ZicclsmAdmitted) (bits : O.Data → adm.layout.BitTable) {PortIn : Type}
-  {counts : DrawCounts} (G : Geometry adm.occupancy counts)
-  (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
+  {counts : DrawCounts} (G : Geometry adm.occupancy counts) {K : Type} [Inhabited K]
+  (keyOf : PortIn → K)
+  (pubB : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
+  (tableB : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
     Fin (2 ^ adm.occupancy.dim s.1) → F128)
 
 /-- **The mask-2 `memory.bytecode` passes on its input record**: the halt check passes its input
 on, the draws of `γ` and of the port parameters keep it beside the drawn values, and the address
 batch, alone or with the port members, builds its output record from it. -/
 theorem memoryBytecodeZicclsmStage_keeps :
-    (memoryBytecodeZicclsmStage adm bits G pubOf table).Keeps Prod.fst fun b => b.1.input := by
+    (memoryBytecodeZicclsmStage adm bits G keyOf pubB tableB).Keeps Prod.fst
+      fun b => b.1.input := by
   unfold memoryBytecodeZicclsmStage
   split
   · exact Stage.Keeps.seq (g₁ := Prod.fst) (fun _ _ _ => rfl) (Stage.Keeps.seq
       (drawStage_keeps _) (Stage.Keeps.seq (drawStage_keeps (fun x => x.claims.1))
-        ((zicclsmHostedBatch adm bits G pubOf table).stageWithSide_keeps
+        ((zicclsmHostedBatch adm bits G keyOf pubB tableB).stageWithSide_keeps
           (hostExtendSide (zicclsmBytecodeMirror adm bits id id fun _ => rfl))
           (f := fun w => w.1.claims.1) (g := fun b => b.1.input) fun _ _ _ _ _ => rfl)
         fun _ => rfl) fun _ => rfl) fun _ => rfl
   · exact Stage.Keeps.seq (g₁ := Prod.fst) (fun _ _ _ => rfl) (Stage.Keeps.seq
       (drawStage_keeps _) ((zicclsmBytecodeBatch adm bits (PortIn := PortIn)
-        (fun y => (y, ZicclsmBytecode.noEndpoints (Field := G.Field))) Prod.fst).stageWithSide_keeps
+        (fun y => (y, ZicclsmBytecode.noEndpoints (K := K) (Field := G.Field)))
+          Prod.fst).stageWithSide_keeps
         (zicclsmBytecodeMirror adm bits _ Prod.fst fun _ => rfl) (f := fun w => w.claims.1)
         (g := fun b => b.1.input) fun _ _ _ _ _ => rfl) fun _ => rfl) fun _ => rfl
 
@@ -107,10 +111,13 @@ theorem memoryBytecodeZicclsmStage_keeps :
 
 section Cert
 
-variable (view : TableView admitted O) (hL : adm.layout = admitted.layout)
+variable (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) →
+    Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
+  (view : TableView admitted O) (hL : adm.layout = admitted.layout)
   (mirror : MirrorSet admitted.widths) {ports : ℕ}
-  (cellsOf : (s : OccupiedSlot adm.occupancy) → G.Field s → Fin (2 ^ adm.occupancy.dim s.1) →
-    Fin (2 ^ admitted.logT) → Fin (256 * 2 ^ view.logCommittedSheets) → F128)
+  (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot adm.occupancy) → G.Field s →
+    Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logT) →
+    Fin (256 * 2 ^ view.logCommittedSheets) → F128)
   (order : Fin ports ≃ (s : OccupiedSlot adm.occupancy) × G.Field s)
   (plan : ZicclsmPortPlan adm.occupancy H) (oracle : TraceOracle view)
 
@@ -120,8 +127,11 @@ local notation "shapeZ" => zicclsmCycleShape adm.occupancy admitted mirror ports
 /-- The public data of the port members, with the port values of the memory stages. -/
 local notation "pubZ" => zicclsmPortPublics (hasStore := adm.occupancy.hasStore) plan pubOf
 
-/-- The field tables, read from the committed cells. -/
+/-- The field tables at the port points, read from the committed cells. -/
 local notation "tableZ" => zicclsmPortTable view G cellsOf
+
+/-- The port points of a port input, at which the field tables are read. -/
+local notation "keyZ" => ZicclsmPortInput.points
 
 /-- The port claims of `reduce.cycles`. -/
 local notation "claimsZ" => zicclsmEndpointClaims view G cellsOf order
@@ -132,8 +142,8 @@ theorem zicclsmTail_eq_bind (x : ZicclsmTailInput view adm.occupancy PortIn) :
       ((memoryReadPortsStage H adm.occupancy.hasStore bitsOf).script
           (zicclsmReadInputOf x)).bind fun y =>
         ((memoryValuePortsStage admitted bitsOf H).script (valueInputOfRead y.openings)).bind
-          fun z => ((memoryBytecodeZicclsmStage (adm.onLayout admitted hL) bitsOf G pubZ
-            tableZ).script (zicclsmBytecodeInputOf adm hL x y z,
+          fun z => ((memoryBytecodeZicclsmStage (adm.onLayout admitted hL) bitsOf G
+            keyZ pubZ tableZ).script (zicclsmBytecodeInputOf adm hL x y z,
               zicclsmPortInputOf x.ports y z)).bind fun b =>
             ((cycleReductionStage view shapeZ).script
               (zicclsmCycleInputOf adm hL mirror G claimsZ x y z b)).bind fun c =>
@@ -154,7 +164,7 @@ def ZicclsmTailLaterClaims (x : ZicclsmTailInput view adm.occupancy PortIn) (d :
   BytecodeMirrorRestricted admitted x.r₃ (bitsOf d) ∧
   Constraints.Run.FinalRowHalts zicclsmConfiguration (adm.onLayout admitted hL).widths
     (adm.onLayout admitted hL).pub adm.statement.panic ∧
-  (adm.occupancy.any = true → ZicclsmRouterPortClaims pubOf G tableZ x.ports d) ∧
+  (adm.occupancy.any = true → ∀ q, ZicclsmRouterPortClaims pubOf G tableZ x.ports q d) ∧
   ∀ {hasStore : Bool} {accessors writers wa : ℕ}
     (y : ReadPortsOutput admitted hasStore accessors writers) (z : ValuePortsOutput admitted wa) b,
     ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm hL mirror G claimsZ x y z b)
@@ -209,15 +219,16 @@ theorem completeAt_zicclsmTail (agrees : TableAgrees view bitsOf)
           (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) (slice x.x 0 6)).symm
       all_goals exact pre.bytecode y z _ nofun nofun
     · exact pre.bytecode y z _ nofun nofun
-  refine (memoryBytecodeZicclsmStage_cert (adm.onLayout admitted hL) bitsOf G pubZ
-    tableZ).bindCompleteKeeps (memoryBytecodeZicclsmStage_keeps (adm.onLayout admitted hL) bitsOf
-      G pubZ tableZ)
-    ((memoryBytecodeZicclsmStage_pre (adm.onLayout admitted hL) bitsOf G pubZ tableZ _
+  refine (memoryBytecodeZicclsmStage_cert (adm.onLayout admitted hL) bitsOf G
+    keyZ pubZ tableZ).bindCompleteKeeps
+      (memoryBytecodeZicclsmStage_keeps (adm.onLayout admitted hL) bitsOf G keyZ pubZ tableZ)
+    ((memoryBytecodeZicclsmStage_pre (adm.onLayout admitted hL) bitsOf G keyZ pubZ tableZ _
       (zicclsmPortInputOf x.ports y z) d).mpr ⟨⟨⟨holds, pre.bytecodeMirror⟩,
-        (zicclsmPortClaims_iff plan pubOf G tableZ sums protects _ d).mpr ⟨pre.ports, values⟩⟩,
+        (zicclsmPortClaims_iff plan pubOf G tableZ sums protects _ d).mpr
+          ⟨fun any => pre.ports any _, values⟩⟩,
         pre.halts⟩) fun b post₃ keep₃ => ?_
   obtain ⟨⟨address, endpoints⟩, pending⟩ := (memoryBytecodeZicclsmStage_post
-    (adm.onLayout admitted hL) bitsOf G pubZ tableZ b.1 b.2 d).mp post₃
+    (adm.onLayout admitted hL) bitsOf G keyZ pubZ tableZ b.1 b.2 d).mp post₃
   have pending' : BytecodeMirrorPending admitted x.r₃ b.1.aBc (bitsOf d) := by
     rw [show b.1.input = zicclsmBytecodeInputOf adm hL x y z from keep₃] at pending
     exact pending
@@ -246,6 +257,7 @@ theorem soundAt_zicclsmTail (agrees : TableAgrees view bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
     (sums : ZicclsmPortSumsHold plan pubOf G tableZ)
+    (routerFixed : ZicclsmRouterReadsNoPoints pubOf G tableZ)
     (x : ZicclsmTailInput view adm.occupancy PortIn) (d : O.Data) :
     SoundAt (zicclsmTail view adm hL mirror G claimsZ bitsOf H plan pubOf tableZ oracle x) d
       (ZicclsmTailInputHolds view adm hL mirror G claimsZ bitsOf H pubOf tableZ x d)
@@ -266,9 +278,9 @@ theorem soundAt_zicclsmTail (agrees : TableAgrees view bitsOf)
   have hA : z.native.aRam = y.openings.aRam := congrArg Prod.fst keep₂
   have hp : z.native.p = slice x.x 0 6 :=
     (congrArg Prod.snd keep₂).trans (congrArg Prod.fst keep₁)
-  refine (memoryBytecodeZicclsmStage_cert (adm.onLayout admitted hL) bitsOf G pubZ
-    tableZ).bindScopeKeeps (memoryBytecodeZicclsmStage_keeps (adm.onLayout admitted hL) bitsOf
-      G pubZ tableZ)
+  refine (memoryBytecodeZicclsmStage_cert (adm.onLayout admitted hL) bitsOf G
+    keyZ pubZ tableZ).bindScopeKeeps
+      (memoryBytecodeZicclsmStage_keeps (adm.onLayout admitted hL) bitsOf G keyZ pubZ tableZ)
     (frame := (y.openings.values.ramRa = twoPartValue y.openings.aRam y.openings.r₄
         (Tables.ramRa admitted.widths (fieldTable (bitsOf d))) ∧
         RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d)) ∧
@@ -284,7 +296,7 @@ theorem soundAt_zicclsmTail (agrees : TableAgrees view bitsOf)
     (fun h => ?_) fun b keep₃ => ?_
   · obtain ⟨⟨⟨⟨holds, restricted⟩, portGaps⟩, halts⟩, ⟨ramRa, ramPending⟩, ⟨ramVal, inc⟩,
       router⟩ := And.imp_left (memoryBytecodeZicclsmStage_pre (adm.onLayout admitted hL) bitsOf G
-        pubZ tableZ _ _ d).mp h
+        keyZ pubZ tableZ _ _ d).mp h
     obtain ⟨routerPorts, values⟩ :=
       (zicclsmPortClaims_iff plan pubOf G tableZ sums protects _ d).mp portGaps
     obtain ⟨⟨ra, wa⟩, hwa⟩ := (zicclsmPortInputOf_values_iff x.ports y z d hA
@@ -301,7 +313,7 @@ theorem soundAt_zicclsmTail (agrees : TableAgrees view bitsOf)
       (zicclsmBytecodeInputOf adm hL x y z) (bitsOf d) y.openings.p y.openings.γp)
     refine ⟨And.intro ?_ hwa, ⟨⟨⟨rs1, rs2, rdRead, ramRa⟩, ramPending⟩, ra, wa⟩,
       fun _ _ t h₁ h₂ => zicclsmBytecodeTerm_transport t h₁ h₂ (holds t), restricted, halts,
-      routerPorts, router⟩
+      fun any q => routerFixed _ _ q d (routerPorts any), router⟩
     show z.native.values = valueOpenings (bitsOf d) z.native.aRam z.native.p z.native.r₅
     rw [hA, hp]
     exact congrArg₂ (fun a c => ValueValues.mk a c z.native.values.inc z.native.values.ramRa) rd
@@ -315,7 +327,7 @@ theorem soundAt_zicclsmTail (agrees : TableAgrees view bitsOf)
     have ramMirror : RamMirrorPending admitted y.r₃ y.openings.aRam (bitsOf d) := by
       rw [show y.r₃ = x.r₃ from congrArg Prod.snd keep₁]
       exact parts.ramMirror
-    exact ⟨(memoryBytecodeZicclsmStage_post (adm.onLayout admitted hL) bitsOf G pubZ tableZ b.1
+    exact ⟨(memoryBytecodeZicclsmStage_post (adm.onLayout admitted hL) bitsOf G keyZ pubZ tableZ b.1
         b.2 d).mpr ⟨⟨parts.address, fun any =>
           (zicclsmEndpointsHold_iff view G cellsOf order b.2 d).mpr (parts.endpoints any)⟩,
           pending⟩,
@@ -329,12 +341,14 @@ theorem soundAt_zicclsmTail (agrees : TableAgrees view bitsOf)
 `zicclsmTailStage_errBound`, the sum of the five stage errors. Its hypotheses: the trace view and
 the bit table read the same committed data (`TableAgrees`), the public rows of the mask-2 layout
 are those of the admitted statement, a store family is protected, which the verifier checks
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-54`), and the port
-products sum to the true port values (`ZicclsmPortSumsHold`). -/
-theorem zicclsmTail_cert (agrees : TableAgrees view bitsOf)
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-54`), the port
+products sum to the true port values (`ZicclsmPortSumsHold`), and the members that read no port
+value read no port point (`ZicclsmRouterReadsNoPoints`). -/
+theorem zicclsmTail_cert_of_sums (agrees : TableAgrees view bitsOf)
     (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
     (protects : adm.occupancy.hasStore = true → counts.protects = true)
-    (sums : ZicclsmPortSumsHold plan pubOf G tableZ) :
+    (sums : ZicclsmPortSumsHold plan pubOf G tableZ)
+    (routerFixed : ZicclsmRouterReadsNoPoints pubOf G tableZ) :
     (zicclsmTailStage view adm hL mirror G claimsZ bitsOf H plan pubOf tableZ oracle).Cert :=
   Stage.Cert.of_inputs
     (fun x d tr => by
@@ -344,18 +358,18 @@ theorem zicclsmTail_cert (agrees : TableAgrees view bitsOf)
       exact eval_bind_keeps ((memoryReadPortsStage_cert H adm.occupancy.hasStore bitsOf).keeps _ d)
         (fun _ => eval_bind_keeps ((memoryValuePortsStage_cert admitted bitsOf H).keeps _ d)
           fun _ => eval_bind_keeps ((memoryBytecodeZicclsmStage_cert (adm.onLayout admitted hL)
-            bitsOf G pubZ tableZ).keeps _ d)
+            bitsOf G keyZ pubZ tableZ).keeps _ d)
             fun _ => eval_bind_keeps ((cycleReductionStage_cert view shapeZ).keeps _ d)
               fun _ => eval_bind_keeps ((columnOpeningStage_cert view shapeZ oracle).keeps _ d)
                 fun _ _ => rfl) tr)
     (fun _ _ pre => completeAt_zicclsmTail H bitsOf adm G pubOf view hL mirror cellsOf order plan
       oracle agrees hpub protects sums pre)
     (soundAt_zicclsmTail H bitsOf adm G pubOf view hL mirror cellsOf order plan oracle agrees
-      hpub protects sums)
+      hpub protects sums routerFixed)
     fun path => ((memoryReadPortsStage_cert H adm.occupancy.hasStore bitsOf).sum_errThen_le
       ((memoryValuePortsStage_cert admitted bitsOf H).sum_errThen_le
-        ((memoryBytecodeZicclsmStage_cert (adm.onLayout admitted hL) bitsOf G pubZ
-          tableZ).sum_errThen_le
+        ((memoryBytecodeZicclsmStage_cert (adm.onLayout admitted hL) bitsOf G
+          keyZ pubZ tableZ).sum_errThen_le
           ((cycleReductionStage_cert view shapeZ).sum_errThen_le
             (columnOpeningStage_cert view shapeZ oracle).sum_errThenOutput_le))) path).trans_eq
       (by simp only [zicclsmTailStage, add_assoc])

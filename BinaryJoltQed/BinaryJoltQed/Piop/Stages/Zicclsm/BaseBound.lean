@@ -343,19 +343,19 @@ theorem ZicclsmAdmitted.straddleTablesValid_of_portBounds {view : TableView adm.
 
 /-- **The decoded tables are in range at the Zicclsm instance**: one-hot digits (a conjunct of
 `ZicclsmPre`), the port claims of `memory.bytecode` at port input `p` when a family is declared
-(`PortGapsVanish`), the family tiles of the port publics (`PortTilesLive`) and the bounds
-carries reading the top cells (`BoundsCarriesReadTopCells`) give `StraddleTablesValid` on the
-decoded rows. With no declared family it holds outright. -/
+(`PortGapsVanish`, tables at the port input's points), the family tiles of the port publics
+(`PortTilesLive`) and the bounds carries reading the top cells (`BoundsCarriesReadTopCells`)
+give `StraddleTablesValid` on the decoded rows. With no declared family it holds outright. -/
 theorem ZicclsmAdmitted.straddleTablesValid_of_zicclsm {view : TableView adm.layout O}
-    {d : O.Data} {PortIn : Type} {p : PortIn}
+    {d : O.Data} {PortIn K : Type} {p : PortIn} {keyOf : PortIn → K}
     {pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
       Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1)}
-    {table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
+    {table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
       Fin (2 ^ adm.occupancy.dim s.1) → F128}
     (hone : StraddleDigitsOneHot adm view d)
-    (hgap : adm.occupancy.any = true → PortGapsVanish adm G pubOf table p d)
+    (hgap : adm.occupancy.any = true → PortGapsVanish adm G keyOf pubOf table p d)
     (htile : PortTilesLive adm (pubOf p))
-    (hcarry : BoundsCarriesReadTopCells adm G table view d) :
+    (hcarry : BoundsCarriesReadTopCells adm G (table (keyOf p)) view d) :
     StraddleTablesValid adm (adm.straddleRowsOf view d) := by
   cases hany : adm.occupancy.any
   · exact fun family m hm => absurd hm (adm.records_ne_some_of_any_eq_false hany family m)

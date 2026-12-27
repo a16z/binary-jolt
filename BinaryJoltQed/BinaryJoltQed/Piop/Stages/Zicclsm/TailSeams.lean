@@ -221,10 +221,11 @@ end Terms
 section Bytecode
 
 variable (adm : ZicclsmAdmitted) (bits : O.Data → adm.layout.BitTable) {PortIn : Type}
-  {counts : DrawCounts} (G : Geometry adm.occupancy counts)
+  {counts : DrawCounts} (G : Geometry adm.occupancy counts) {K : Type} [Inhabited K]
+  (keyOf : PortIn → K)
   (pubOf : PortIn → (s : OccupiedSlot adm.occupancy) →
     Publics (adm.occupancy.dim s.1) (counts.cycle s.1) (counts.base s.1))
-  (table : (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
+  (table : K → (s : OccupiedSlot adm.occupancy) → G.Field s → O.Data →
     Fin (2 ^ adm.occupancy.dim s.1) → F128)
 
 /-- **The input claims of the mask-2 `memory.bytecode`**, with and without a family: the input
@@ -232,30 +233,30 @@ claims of the address batch, the bytecode mirror claim at `r₃`, with a family 
 and the claimed halt. -/
 theorem memoryBytecodeZicclsmStage_pre (x : ZicclsmBytecodeInput adm) (p : PortIn)
     (d : O.Data) :
-    (memoryBytecodeZicclsmStage adm bits G pubOf table).Pre (x, p) d ↔
+    (memoryBytecodeZicclsmStage adm bits G keyOf pubOf table).Pre (x, p) d ↔
       ((ZicclsmBytecode.InputHolds x (bits d) ∧
           BytecodeMirrorRestricted adm.layout x.r₃ (bits d)) ∧
-        (adm.occupancy.any = true → PortGapsVanish adm G pubOf table p d)) ∧
+        (adm.occupancy.any = true → PortGapsVanish adm G keyOf pubOf table p d)) ∧
       Constraints.Run.FinalRowHalts zicclsmConfiguration adm.widths adm.pub
         adm.statement.panic := by
   cases h : adm.occupancy.any
-  · rw [memoryBytecodeZicclsmStage_of_any_eq_false adm bits G pubOf table h]
+  · rw [memoryBytecodeZicclsmStage_of_any_eq_false adm bits G keyOf pubOf table h]
     exact ⟨fun ⟨⟨a, _⟩, c⟩ => ⟨⟨a, nofun⟩, c⟩, fun ⟨⟨a, _⟩, c⟩ => ⟨⟨a, trivial⟩, c⟩⟩
-  · rw [memoryBytecodeZicclsmStage_of_any adm bits G pubOf table h]
+  · rw [memoryBytecodeZicclsmStage_of_any adm bits G keyOf pubOf table h]
     exact ⟨fun ⟨⟨a, b⟩, c⟩ => ⟨⟨a, fun _ => b⟩, c⟩, fun ⟨⟨a, b⟩, c⟩ => ⟨⟨a, b rfl⟩, c⟩⟩
 
 /-- **The output claims of the mask-2 `memory.bytecode`**, with and without a family: the true
 address claim, with a family the endpoint claims, and the bytecode mirror claim at `a_bc`. -/
-theorem memoryBytecodeZicclsmStage_post (b : ZicclsmBytecodeOutput adm) (e : Endpoints G.Field)
-    (d : O.Data) :
-    (memoryBytecodeZicclsmStage adm bits G pubOf table).Post (b, e) d ↔
+theorem memoryBytecodeZicclsmStage_post (b : ZicclsmBytecodeOutput adm)
+    (e : Endpoints K G.Field) (d : O.Data) :
+    (memoryBytecodeZicclsmStage adm bits G keyOf pubOf table).Post (b, e) d ↔
       (ZicclsmBytecode.Post b (bits d) ∧
-        (adm.occupancy.any = true → (zicclsmPortModel adm G pubOf table).EndpointsHold e d)) ∧
+        (adm.occupancy.any = true → (zicclsmPortModel adm G keyOf pubOf table).EndpointsHold e d)) ∧
       BytecodeMirrorPending adm.layout b.input.r₃ b.aBc (bits d) := by
   cases h : adm.occupancy.any
-  · rw [memoryBytecodeZicclsmStage_of_any_eq_false adm bits G pubOf table h]
+  · rw [memoryBytecodeZicclsmStage_of_any_eq_false adm bits G keyOf pubOf table h]
     exact ⟨fun ⟨a, c⟩ => ⟨⟨a, nofun⟩, c⟩, fun ⟨⟨a, _⟩, c⟩ => ⟨a, c⟩⟩
-  · rw [memoryBytecodeZicclsmStage_of_any adm bits G pubOf table h]
+  · rw [memoryBytecodeZicclsmStage_of_any adm bits G keyOf pubOf table h]
     exact ⟨fun ⟨⟨a, b⟩, c⟩ => ⟨⟨a, fun _ => b⟩, c⟩, fun ⟨⟨a, b⟩, c⟩ => ⟨⟨a, b rfl⟩, c⟩⟩
 
 end Bytecode
@@ -383,7 +384,7 @@ private theorem sum_bytecodeGroup {M : Type} [AddCommMonoid M] (g : BytecodeGrou
 variable {view : TableView admitted O} {adm : ZicclsmAdmitted} {hL : adm.layout = admitted.layout}
   {PortIn : Type} (mirror : MirrorSet admitted.widths) {counts : DrawCounts}
   {G : Geometry adm.occupancy counts} {ports : ℕ}
-  (endpointClaims : Endpoints G.Field → Fin ports → TensorClaim view)
+  (endpointClaims : Endpoints (ZicclsmPortPoints admitted) G.Field → Fin ports → TensorClaim view)
   {hs : Bool} {a w wa : ℕ}
 
 /-- **The true address claim of the mask-2 `memory.bytecode` is the address sum of
@@ -392,7 +393,8 @@ variable {view : TableView admitted O} {adm : ZicclsmAdmitted} {hL : adm.layout 
 carries the folds `h_e` of `b`, and the code term is a router term. -/
 theorem zicclsmTrueAddressClaim_eq {x : ZicclsmTailInput view adm.occupancy PortIn}
     {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
-    {b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) × Endpoints G.Field} {d : O.Data}
+    {b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) ×
+      Endpoints (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
     {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
     (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
     ZicclsmBytecode.trueAddressClaim b.1.input b.1.γ b.1.aBc bits =
@@ -433,7 +435,8 @@ with a family the port claims of `memory.bytecode`, its address and bytecode mir
 `memory.value`. -/
 structure ZicclsmCycleClaimsOfMemory (x : ZicclsmTailInput view adm.occupancy PortIn)
     (y : ReadPortsOutput admitted hs a w) (z : ValuePortsOutput admitted wa)
-    (b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) × Endpoints G.Field) (d : O.Data)
+    (b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) ×
+      Endpoints (ZicclsmPortPoints admitted) G.Field) (d : O.Data)
     (bits : BitTable admitted) : Prop where
   /-- The claims of `reduce.cycles` that no stage of the tail leaves. -/
   router : ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b)
@@ -462,7 +465,8 @@ readings of the committed data agree. The family claims split into the store inc
 the tail input and the port claims of `memory.bytecode` (`forall_zicclsmFamily_iff`). -/
 theorem zicclsmCycleInputClaims_iff {x : ZicclsmTailInput view adm.occupancy PortIn}
     {y : ReadPortsOutput admitted hs a w} {z : ValuePortsOutput admitted wa}
-    {b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) × Endpoints G.Field} {d : O.Data}
+    {b : ZicclsmBytecodeOutput (adm.onLayout admitted hL) ×
+      Endpoints (ZicclsmPortPoints admitted) G.Field} {d : O.Data}
     {bits : BitTable admitted} (agrees : tableBits view d = fieldTable bits)
     (keep : b.1.input = zicclsmBytecodeInputOf adm hL x y z) :
     CycleInputClaims view (zicclsmCycleShape adm.occupancy admitted mirror ports)
@@ -541,7 +545,8 @@ theorem zicclsmTailRouterClaims_transport {x : ZicclsmTailInput view adm.occupan
     {d : O.Data} {hs' : Bool} {a' w' wa' : ℕ} {y : ReadPortsOutput admitted hs a w}
     {y' : ReadPortsOutput admitted hs' a' w'} {z : ValuePortsOutput admitted wa}
     {z' : ValuePortsOutput admitted wa'}
-    {b b' : ZicclsmBytecodeOutput (adm.onLayout admitted hL) × Endpoints G.Field}
+    {b b' : ZicclsmBytecodeOutput (adm.onLayout admitted hL) ×
+      Endpoints (ZicclsmPortPoints admitted) G.Field}
     (h : ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm hL mirror G endpointClaims x y z b)
       x.delta d) :
     ZicclsmTailRouterClaims view (zicclsmCycleInputOf adm hL mirror G endpointClaims x y' z' b')

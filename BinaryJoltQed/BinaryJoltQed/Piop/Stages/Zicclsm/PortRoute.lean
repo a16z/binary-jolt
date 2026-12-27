@@ -28,8 +28,9 @@ lines 111-117).
 * `zicclsmPortPublics`: the public data of each family with the port targets set from the port
   values.
 * `ZicclsmRouterPortClaims`: the claims of the port members that read no port value.
+* `ZicclsmRouterReadsNoPoints`: those claims do not depend on the port points. Unproved.
 * `ZicclsmPortSumsHold`: the products of `PortAccess` and `PortWrite` sum to the true port
-  values. Unproved.
+  values; `zicclsmPortSumsHold_of` proves it from the port tables on the cube.
 * `zicclsmPortTable`, `zicclsmEndpointClaims`: the field tables as reads of the committed cells,
   and the endpoint claims as tensor claims.
 
@@ -197,6 +198,9 @@ structure ZicclsmPortPoints where
   /-- The virtual-read fold `γ_mem`. -/
   γmem : F128
 
+instance : Inhabited (ZicclsmPortPoints admitted) :=
+  ⟨⟨0, 0, 0, 0, 0⟩⟩
+
 /-- **The port values**: `port_ra` and `port_wa` of `memory.read`, and the port writes of
 `memory.value`. -/
 @[ext]
@@ -241,16 +245,18 @@ variable {occ : ZicclsmOccupancy} {counts : DrawCounts} {PortIn : Type} {hasStor
 section Route
 
 variable (plan : ZicclsmPortPlan occ H)
-  (pubOf : PortIn → (s : OccupiedSlot occ) →
+  (pubOf : PortIn → ZicclsmPortPoints admitted → (s : OccupiedSlot occ) →
     Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1))
 
-/-- **The public data of each family at a port input**: the router data's, with the fold
+/-- **The public data of each family at a port input**: the router data's at the port points
+(the pushed weights read the address point
+`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:80-104`), with the fold
 `γ_mem`, `PortAccess`'s target `port_ra` of the family's accessor, and for the store family
 `PortWrite`'s targets, its port write at `r₅` and its `port_wa` at `r₄`.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:67-108` -/
 def zicclsmPortPublics (x : ZicclsmPortInput PortIn admitted H hasStore)
     (s : OccupiedSlot occ) : Publics (occ.dim s.1) (counts.cycle s.1) (counts.base s.1) :=
-  (pubOf x.router s).withPorts x.points.γmem (x.values.access (plan.accessor s))
+  (pubOf x.router x.points s).withPorts x.points.γmem (x.values.access (plan.accessor s))
     (if h : s.1 = true then x.values.written (plan.writer ⟨s, h⟩) else 0)
     (if h : s.1 = true then zicclsmGuardedValue hasStore x.values.guarded (plan.writer ⟨s, h⟩)
       else 0)
@@ -288,19 +294,31 @@ theorem zicclsmPortInputOf_values_iff (router : PortIn)
     congrArg ZicclsmPortValues.written h⟩, fun ⟨⟨a, g⟩, w⟩ => ZicclsmPortValues.ext a g w⟩
 
 variable (G : Geometry occ counts)
-  (table : (s : OccupiedSlot occ) → G.Field s → O.Data → Fin (2 ^ occ.dim s.1) → F128)
+  (table : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
+    Fin (2 ^ occ.dim s.1) → F128)
 
 /-- **The claims of the port members that read no port value**: the gap of every member other
-than `PortAccess` and `PortWrite` vanishes at the router data `p`. -/
-def ZicclsmRouterPortClaims (p : PortIn) (d : O.Data) : Prop :=
+than `PortAccess` and `PortWrite` vanishes at the router data `p` and the port points `q`. -/
+def ZicclsmRouterPortClaims (p : PortIn) (q : ZicclsmPortPoints admitted) (d : O.Data) : Prop :=
   ∀ m : Member occ, m.1.2 ≠ .portAccess → m.1.2 ≠ .portWrite →
-    (G.products m).gap (pubOf p m.slot) (fun f => table m.slot f d) (tauIdx m.slot) = 0
+    (G.products m).gap (pubOf p q m.slot) (fun f => table q m.slot f d) (tauIdx m.slot) = 0
+
+/-- **The members that read no port value read no port point**: their claims at one port point
+hold at every other. Unproved for general public data and tables: it holds when, as in Rust, the
+link, one-hot, table and bounds members read only the router data, the link point `u` and the
+record point, and not `a_ram`, `p`, `r₄` or `r₅`
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/straddle/members.rs:36-136`,
+`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:282-356`). -/
+def ZicclsmRouterReadsNoPoints : Prop :=
+  ∀ (p : PortIn) (q q' : ZicclsmPortPoints admitted) (d : O.Data),
+    ZicclsmRouterPortClaims pubOf G table p q d → ZicclsmRouterPortClaims pubOf G table p q' d
 
 /-- **The products of `PortAccess` and `PortWrite` sum to the true port values**: at every
-router data, point and committed data, the gaps of the two port relations vanish at the true
-port values. Unproved: it states that the column products of `PortAccess` are
-`γ_mem RA_P(a_ram, r₄)` and those of `PortWrite` are
-`WA_P(a_ram, p, r₅) + μ WA_P(a_ram, p, r₄)` for the read and write tables of `PortMemoryHooks`.
+router data, point and committed data, the gaps of the two port relations, with public data and
+tables at the points, vanish at the true port values. It states that the column products of
+`PortAccess` are `γ_mem RA_P(a_ram, r₄)` and those of `PortWrite` are
+`WA_P(a_ram, p, r₅) + μ WA_P(a_ram, p, r₄)` for the read and write tables of `PortMemoryHooks`;
+`zicclsmPortSumsHold_of` proves it from the port tables on the cube.
 `crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:131-356`,
 `crates/binary-jolt-verifier/src/claims/ram/read_checking.rs::RamReadCheckingOutputClaims`
 (lines 25-37) -/
@@ -309,7 +327,7 @@ def ZicclsmPortSumsHold : Prop :=
     m.1.2 = .portAccess ∨ m.1.2 = .portWrite →
     (G.products m).gap
       (zicclsmPortPublics plan pubOf ⟨p, q, zicclsmHonestPortValues H d occ.hasStore q⟩ m.slot)
-      (fun f => table m.slot f d) (tauIdx m.slot) = 0
+      (fun f => table q m.slot f d) (tauIdx m.slot) = 0
 
 /-! ## The port values from the port claims -/
 
@@ -396,7 +414,7 @@ theorem zicclsmPortValues_of_gaps (sums : ZicclsmPortSumsHold plan pubOf G table
     (protects : occ.hasStore = true → counts.protects = true)
     (x : ZicclsmPortInput PortIn admitted H occ.hasStore) (d : O.Data)
     (h : ∀ m : Member occ, (G.products m).gap (zicclsmPortPublics plan pubOf x m.slot)
-      (fun f => table m.slot f d) (tauIdx m.slot) = 0) :
+      (fun f => table x.points m.slot f d) (tauIdx m.slot) = 0) :
     x.values = zicclsmHonestPortValues H d occ.hasStore x.points := by
   obtain ⟨r, q, v⟩ := x
   have target (m : Member occ) (hm : m.1.2 = .portAccess ∨ m.1.2 = .portWrite) :
@@ -447,10 +465,11 @@ theorem zicclsmPortGaps_iff (sums : ZicclsmPortSumsHold plan pubOf G table)
     (protects : occ.hasStore = true → counts.protects = true)
     (x : ZicclsmPortInput PortIn admitted H occ.hasStore) (d : O.Data) :
     (∀ m : Member occ, (G.products m).gap (zicclsmPortPublics plan pubOf x m.slot)
-        (fun f => table m.slot f d) (tauIdx m.slot) = 0) ↔
-      ZicclsmRouterPortClaims pubOf G table x.router d ∧
+        (fun f => table x.points m.slot f d) (tauIdx m.slot) = 0) ↔
+      ZicclsmRouterPortClaims pubOf G table x.router x.points d ∧
         x.values = zicclsmHonestPortValues H d occ.hasStore x.points := by
-  refine ⟨fun h => ⟨fun m hA hW => (gap_withPorts_of_router G m hA hW (pubOf x.router m.slot)
+  refine ⟨fun h => ⟨fun m hA hW => (gap_withPorts_of_router G m hA hW
+      (pubOf x.router x.points m.slot)
       x.points.γmem _ _ _ _).symm.trans (h m),
       zicclsmPortValues_of_gaps plan pubOf G table sums protects x d h⟩,
     fun ⟨router, hv⟩ m => ?_⟩
@@ -464,8 +483,8 @@ theorem zicclsmPortGaps_iff (sums : ZicclsmPortSumsHold plan pubOf G table)
     dsimp only at hv
     subst hv
     exact sums r q d m (.inr hW)
-  exact (gap_withPorts_of_router G m hA hW (pubOf x.router m.slot) x.points.γmem _ _ _ _).trans
-    (router m hA hW)
+  exact (gap_withPorts_of_router G m hA hW (pubOf x.router x.points m.slot) x.points.γmem _ _ _
+    _).trans (router m hA hW)
 
 include plan in
 /-- With no family there is no port, so every port value is true. -/
@@ -497,9 +516,9 @@ theorem zicclsmPortClaims_iff (sums : ZicclsmPortSumsHold plan pubOf G table)
     (protects : occ.hasStore = true → counts.protects = true)
     (x : ZicclsmPortInput PortIn admitted H occ.hasStore) (d : O.Data) :
     (occ.any = true → ∀ m : Member occ, (G.products m).gap
-        (zicclsmPortPublics plan pubOf x m.slot) (fun f => table m.slot f d)
+        (zicclsmPortPublics plan pubOf x m.slot) (fun f => table x.points m.slot f d)
         (tauIdx m.slot) = 0) ↔
-      (occ.any = true → ZicclsmRouterPortClaims pubOf G table x.router d) ∧
+      (occ.any = true → ZicclsmRouterPortClaims pubOf G table x.router x.points d) ∧
         x.values = zicclsmHonestPortValues H d occ.hasStore x.points := by
   cases h : occ.any
   · exact ⟨fun _ => ⟨nofun, zicclsmPortValues_of_any_eq_false plan h x d⟩, fun _ => nofun⟩
@@ -514,23 +533,28 @@ end Route
 section Endpoints
 
 variable (view : TableView admitted O) (G : Geometry occ counts)
-  (cellsOf : (s : OccupiedSlot occ) → G.Field s → Fin (2 ^ occ.dim s.1) →
-    Fin (2 ^ admitted.logT) → Fin (256 * 2 ^ view.logCommittedSheets) → F128)
+  (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s →
+    Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) → Fin (256 * 2 ^ view.logCommittedSheets) →
+    F128)
 
-/-- **The committed table of each endpoint field**, a linear read of the committed cells: record
-`k` of field `f` of family `s` is `Σ_{j, z} ω_{s,f}(k, j, z) cells(j, z)`. -/
-def zicclsmPortTable (s : OccupiedSlot occ) (f : G.Field s) (d : O.Data) :
-    Fin (2 ^ occ.dim s.1) → F128 :=
-  fun k => ∑ j, ∑ z, cellsOf s f k j z * view.cells d j z
+/-- **The table of each endpoint field at the port points `q`**, a linear read of the committed
+cells whose weights read the points: record `k` of field `f` of family `s` is
+`Σ_{j, z} ω_{s,f,q}(k, j, z) cells(j, z)`. The cycle reads at `r₄` and `r₅` weigh the cycle
+pointer's chunks with equality kernels at the batch points
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:121-213`). -/
+def zicclsmPortTable (q : ZicclsmPortPoints admitted) (s : OccupiedSlot occ) (f : G.Field s)
+    (d : O.Data) : Fin (2 ^ occ.dim s.1) → F128 :=
+  fun k => ∑ j, ∑ z, cellsOf q s f k j z * view.cells d j z
 
 /-- **The endpoint claims as tensor claims**, in the order `order`: the endpoint value of field
-`f` of family `s` is the committed cells read with the weights `ω_{s,f}` at the family's record
-point. These are the port claims that `reduce.cycles` reduces after the store increment claims.
+`f` of family `s` is the committed cells read with the weights `ω_{s,f,q}` at the endpoints'
+port points `q`, read at the family's record point. These are the port claims that
+`reduce.cycles` reduces after the store increment claims.
 `crates/binary-jolt-verifier/src/verifier/reduce.rs::family_claims` (lines 111-117) -/
 def zicclsmEndpointClaims {ports : ℕ} (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s)
-    (e : Endpoints G.Field) (i : Fin ports) : TensorClaim view :=
-  ⟨fun j z => mleAt (recordPoint e.point (order i).1.1) fun k => cellsOf (order i).1 (order i).2
-    k j z, e.values (order i).1 (order i).2⟩
+    (e : Endpoints (ZicclsmPortPoints admitted) G.Field) (i : Fin ports) : TensorClaim view :=
+  ⟨fun j z => mleAt (recordPoint e.point (order i).1.1) fun k =>
+    cellsOf e.key (order i).1 (order i).2 k j z, e.values (order i).1 (order i).2⟩
 
 /-- The multilinear extension of a linear read of the cells is the read with the extended
 weights. -/
@@ -543,19 +567,20 @@ theorem mleAt_sum_cells {m T Z : ℕ} (r : Fin m → F128)
   exact Finset.sum_congr rfl fun _ _ => Finset.sum_comm
 
 /-- **The endpoint claims are the tensor claims `zicclsmEndpointClaims`**: every endpoint value
-is its field's table at the record point exactly when every tensor claim holds. -/
+is its field's table at the endpoints' port points, read at the record point, exactly when every
+tensor claim holds. -/
 theorem zicclsmEndpointsHold_iff {ports : ℕ}
-    (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s) (e : Endpoints G.Field)
-    (d : O.Data) :
+    (order : Fin ports ≃ (s : OccupiedSlot occ) × G.Field s)
+    (e : Endpoints (ZicclsmPortPoints admitted) G.Field) (d : O.Data) :
     (∀ s f, e.values s f =
-        mleAt (recordPoint e.point s.1) (zicclsmPortTable view G cellsOf s f d)) ↔
+        mleAt (recordPoint e.point s.1) (zicclsmPortTable view G cellsOf e.key s f d)) ↔
       ∀ i, (zicclsmEndpointClaims view G cellsOf order e i).value = ∑ j, ∑ k,
         (zicclsmEndpointClaims view G cellsOf order e i).weight j k * view.cells d j k := by
   have key (σ : (s : OccupiedSlot occ) × G.Field s) :
       e.values σ.1 σ.2 = mleAt (recordPoint e.point σ.1.1)
-        (zicclsmPortTable view G cellsOf σ.1 σ.2 d) ↔
+        (zicclsmPortTable view G cellsOf e.key σ.1 σ.2 d) ↔
       e.values σ.1 σ.2 = ∑ j, ∑ k, mleAt (recordPoint e.point σ.1.1)
-        (fun k' => cellsOf σ.1 σ.2 k' j k) * view.cells d j k :=
+        (fun k' => cellsOf e.key σ.1 σ.2 k' j k) * view.cells d j k :=
     iff_of_eq (congrArg (e.values σ.1 σ.2 = ·) (mleAt_sum_cells _ _ _))
   refine ⟨fun h i => (key (order i)).mp (h _ _), fun h s f => ?_⟩
   obtain ⟨i, hi⟩ := order.surjective ⟨s, f⟩
