@@ -208,6 +208,7 @@ object = { version = "0.41.0", features = [
   "build_core",
   "elf",
 ], default-features = false }
+rustc-demangle = "0.1.27"
 
 # Build and Development
 hex = "0.4.3"
