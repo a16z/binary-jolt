@@ -2369,6 +2369,7 @@ import BinaryJoltQed.Piop.Stages.M.Unreserved.Chain
 import BinaryJoltQed.Piop.Stages.M.Unreserved.ChainCert
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Middle
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Path
+import BinaryJoltQed.Piop.Stages.M.Unreserved.Seam
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Sides
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Slots
 import BinaryJoltQed.Piop.Stages.M.Unreserved.Tail
