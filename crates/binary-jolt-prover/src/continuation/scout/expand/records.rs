@@ -167,12 +167,12 @@ impl IntegerDestinations<'_> {
     ) -> Result<(), ChunkingError> {
         let cycle = u32::try_from(cycle).map_err(|_| ChunkingError::Dimension)?;
         let slots = &mut self.m[opcode as usize];
-        let (cycle_slot, cycles) = mem::take(&mut slots.cycles)
-            .split_first_mut()
-            .ok_or_else(|| ChunkingError::Dimension)?;
-        let (advice_slot, advice) = mem::take(&mut slots.advice)
-            .split_first_mut()
-            .ok_or_else(|| ChunkingError::Dimension)?;
+        let Some((cycle_slot, cycles)) = mem::take(&mut slots.cycles).split_first_mut() else {
+            return Err(ChunkingError::Dimension);
+        };
+        let Some((advice_slot, advice)) = mem::take(&mut slots.advice).split_first_mut() else {
+            return Err(ChunkingError::Dimension);
+        };
         *cycle_slot = cycle;
         *advice_slot = word;
         slots.cycles = cycles;
@@ -222,7 +222,9 @@ pub(super) fn check_and_rebase_fragment(
             return Err(ChunkingError::Dimension);
         }
         for item in items {
-            fix(item).ok_or_else(|| ChunkingError::Dimension)?;
+            if fix(item).is_none() {
+                return Err(ChunkingError::Dimension);
+            }
         }
         Ok(())
     }
@@ -327,9 +329,9 @@ pub(super) fn merge_execution_records_reusing(
 type Slots<'a, T> = &'a mut [T];
 
 fn take_slots<'a, T>(slots: &mut Slots<'a, T>, count: usize) -> Result<&'a mut [T], ChunkingError> {
-    let (prefix, suffix) = mem::take(slots)
-        .split_at_mut_checked(count)
-        .ok_or_else(|| ChunkingError::Dimension)?;
+    let Some((prefix, suffix)) = mem::take(slots).split_at_mut_checked(count) else {
+        return Err(ChunkingError::Dimension);
+    };
     *slots = suffix;
     Ok(prefix)
 }

@@ -87,9 +87,11 @@ impl FragmentExpander {
     {
         let mut replay = self.begin::<false>(state, fragment, None)?;
         while replay.rows_left() != 0 {
-            let step = replay
-                .step_expand(&self.program, &self.replay, records.as_deref_mut())?
-                .ok_or_else(|| SegmentError::Geometry)?;
+            let Some(step) =
+                replay.step_expand(&self.program, &self.replay, records.as_deref_mut())?
+            else {
+                return Err(SegmentError::Geometry.into());
+            };
             let event = if step.has_event {
                 replay.take_event()
             } else {
@@ -130,9 +132,10 @@ impl FragmentExpander {
         let mut replay = self.begin::<false>(state, fragment, None)?;
         while replay.rows_left() != 0 {
             let word_zero = replay.word_zero();
-            let row = replay
-                .step(&self.program, &self.replay, records.as_deref_mut())?
-                .ok_or_else(|| SegmentError::Geometry)?;
+            let Some(row) = replay.step(&self.program, &self.replay, records.as_deref_mut())?
+            else {
+                return Err(SegmentError::Geometry.into());
+            };
             write(row, word_zero)?;
         }
         replay.finish()?;

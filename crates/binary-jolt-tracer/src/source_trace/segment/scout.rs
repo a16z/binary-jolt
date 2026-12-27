@@ -703,12 +703,15 @@ impl Scout {
     /// Runs to the next aligned segment boundary or halt. If execution refuses
     /// a row after completing a prefix, the next call returns the refusal.
     pub fn next_segment(&mut self) -> Result<Option<Segment>, SegmentError> {
-        let _ = self
+        if self
             .capture
             .post_origin
             .checked_add(self.data.post_words.len() as u64)
             .and_then(|n| n.checked_add((SEGMENT_ROWS as u64 + 1) * 25))
-            .ok_or_else(|| SegmentError::Geometry)?;
+            .is_none()
+        {
+            return Err(SegmentError::Geometry);
+        }
         #[cfg(feature = "transpile-experimental")]
         if matches!(self.engine, Engine::Native(_)) {
             return self.advance_with(|scout, segment, entry_row, entry_tape_cursor| {
@@ -1196,15 +1199,21 @@ impl<C> Scout<C> {
             ),
         };
         let max_rows = SEGMENT_ROWS + self.longest_unaligned_run.max(1);
-        let _ = self
+        if self
             .execution
             .dimensions
             .trace_length
             .checked_add(max_rows)
-            .ok_or_else(|| SegmentError::Geometry)?;
-        let _ = entry_tape_cursor
+            .is_none()
+        {
+            return Err(SegmentError::Geometry);
+        }
+        if entry_tape_cursor
             .checked_add((max_rows * 42) as u64)
-            .ok_or_else(|| SegmentError::Geometry)?;
+            .is_none()
+        {
+            return Err(SegmentError::Geometry);
+        }
         if needs_initial {
             let checkpoint = self.checkpoint();
             self.data.checkpoints.push(checkpoint);

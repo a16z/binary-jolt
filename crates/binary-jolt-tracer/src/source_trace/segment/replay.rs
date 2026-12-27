@@ -147,15 +147,17 @@ impl<'a, 's, const IO: bool> FragmentReplay<'a, 's, IO> {
             post_words,
         } = fragment;
         let row = usize::try_from(entry.row).map_err(|_| SegmentError::Geometry)?;
-        let rows = exit
+        let Some(rows) = exit
             .row
             .checked_sub(entry.row)
             .and_then(|rows| usize::try_from(rows).ok())
             .filter(|&rows| rows <= SEGMENT_ROWS + longest_unaligned_run)
-            .ok_or_else(|| SegmentError::Geometry)?;
-        let _ = row
-            .checked_add(rows)
-            .ok_or_else(|| SegmentError::Geometry)?;
+        else {
+            return Err(SegmentError::Geometry);
+        };
+        if row.checked_add(rows).is_none() {
+            return Err(SegmentError::Geometry);
+        }
         if entry.tape_cursor.checked_add(tape.len() as u64) != Some(exit.tape_cursor) {
             return Err(SegmentError::Geometry);
         }
@@ -198,9 +200,10 @@ impl<'a, 's, const IO: bool> FragmentReplay<'a, 's, IO> {
             &mut self.state.event,
             records,
         )?;
-        Ok(Some(stepped.ok_or_else(|| SegmentError::ExitMismatch {
-            row: self.exit.row,
-        })?))
+        let Some(stepped) = stepped else {
+            return Err(SegmentError::ExitMismatch { row: self.exit.row });
+        };
+        Ok(Some(stepped))
     }
 
     #[inline]
@@ -384,10 +387,9 @@ pub(super) struct TapeReplay<'a, const IO: bool> {
 impl<const IO: bool> TapeReplay<'_, IO> {
     #[inline(always)]
     pub(super) fn word(&mut self) -> Result<u64, SegmentError> {
-        let (&word, rest) = self
-            .tape
-            .split_first()
-            .ok_or_else(|| SegmentError::TapeExhausted)?;
+        let Some((&word, rest)) = self.tape.split_first() else {
+            return Err(SegmentError::TapeExhausted);
+        };
         self.tape = rest;
         Ok(word)
     }
@@ -404,24 +406,30 @@ impl<const IO: bool> TapeReplay<'_, IO> {
         row: u64,
         count: usize,
     ) -> Result<[u64; 32], SegmentError> {
-        let err = || SegmentError::PortOutput { row };
-        let (record, rest) = self.ports.split_first().ok_or_else(err)?;
+        let Some((record, rest)) = self.ports.split_first() else {
+            return Err(SegmentError::PortOutput { row });
+        };
         let end = record.post_start.checked_add(record.post_count);
         let mut output = [0; 32];
         let Some(end) = end.filter(|_| record.cycle == row && record.post_count == count as u64)
         else {
-            return Err(err());
+            return Err(SegmentError::PortOutput { row });
         };
-        let words = range(self.post_words, record.post_start..end).map_err(|_| err())?;
-        output
-            .get_mut(..count)
-            .ok_or_else(err)?
-            .copy_from_slice(words);
+        let Ok(words) = range(self.post_words, record.post_start..end) else {
+            return Err(SegmentError::PortOutput { row });
+        };
+        let Some(dst) = output.get_mut(..count) else {
+            return Err(SegmentError::PortOutput { row });
+        };
+        dst.copy_from_slice(words);
         if IO {
             if self.post_start.checked_add(self.post_consumed) != Some(record.post_start) {
-                return Err(err());
+                return Err(SegmentError::PortOutput { row });
             }
-            self.post_consumed = end.checked_sub(self.post_start).ok_or_else(err)?;
+            let Some(consumed) = end.checked_sub(self.post_start) else {
+                return Err(SegmentError::PortOutput { row });
+            };
+            self.post_consumed = consumed;
         }
         self.ports = rest;
         Ok(output)

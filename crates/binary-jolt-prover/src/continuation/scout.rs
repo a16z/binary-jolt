@@ -662,9 +662,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
             let from =
                 usize::try_from(census.record_start).map_err(|_| ChunkingError::Dimension)?;
             let entry_row = scout.data().checkpoints[segment.entry as usize].row;
-            let to = from
-                .checked_add(count)
-                .ok_or_else(|| ChunkingError::Dimension)?;
+            let Some(to) = from.checked_add(count) else {
+                return Err(ChunkingError::Dimension.into());
+            };
 
             if probe_pool.is_some()
                 && scout.pending_refusal().is_none()
@@ -689,10 +689,12 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                             }
                             status @ (DrainStatus::Rejected | DrainStatus::WorkerFailed) => {
                                 pool_failed = status == DrainStatus::WorkerFailed;
-                                let mut batch = pending_batch
-                                    .take()
-                                    .ok_or_else(|| ChunkingError::Dimension)?;
-                                let start = seg_start.ok_or_else(|| ChunkingError::Dimension)?;
+                                let Some(mut batch) = pending_batch.take() else {
+                                    return Err(ChunkingError::Dimension.into());
+                                };
+                                let Some(start) = seg_start else {
+                                    return Err(ChunkingError::Dimension.into());
+                                };
                                 batch.segments.push((segment, start));
                                 rejected_batch = Some(batch);
                             }
@@ -700,16 +702,15 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     }
                     if rejected_batch.is_none() {
                         try_started = sampler.start_try();
-                        let added = scout
-                            .data()
-                            .record_counts
-                            .get(from..to)
-                            .ok_or_else(|| ChunkingError::Dimension)?;
+                        let Some(added) = scout.data().record_counts.get(from..to) else {
+                            return Err(ChunkingError::Dimension.into());
+                        };
                         match self.cutter.classify_deferred_segment(census, added) {
                             DeferredSegment::FastAccepted => {
                                 if let Some(batch) = pending_batch.as_mut() {
-                                    let start =
-                                        seg_start.ok_or_else(|| ChunkingError::Dimension)?;
+                                    let Some(start) = seg_start else {
+                                        return Err(ChunkingError::Dimension.into());
+                                    };
                                     batch.segments.push((segment, start));
                                 }
                                 plan.add_fragment(&segment, entry_row, None, added)?;
@@ -740,7 +741,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                 probes,
                                 m_added,
                             } => {
-                                let start = seg_start.ok_or_else(|| ChunkingError::Dimension)?;
+                                let Some(start) = seg_start else {
+                                    return Err(ChunkingError::Dimension.into());
+                                };
                                 if pending_batch.is_none() {
                                     pending_batch = Some(PendingBatch::capture_reusing(
                                         &self.cutter,
@@ -760,7 +763,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                 deferred_handled = true;
                             }
                             DeferredSegment::NeedReplay { state, m_added } => {
-                                let start = seg_start.ok_or_else(|| ChunkingError::Dimension)?;
+                                let Some(start) = seg_start else {
+                                    return Err(ChunkingError::Dimension.into());
+                                };
                                 let job =
                                     build_replay_job(&segment, scout.data(), entry_row, state)?;
                                 if pending_batch.is_none() {
@@ -798,11 +803,12 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                                         status @ (DrainStatus::Rejected
                                         | DrainStatus::WorkerFailed) => {
                                             pool_failed = status == DrainStatus::WorkerFailed;
-                                            let mut batch = pending_batch
-                                                .take()
-                                                .ok_or_else(|| ChunkingError::Dimension)?;
-                                            let start = seg_start
-                                                .ok_or_else(|| ChunkingError::Dimension)?;
+                                            let Some(mut batch) = pending_batch.take() else {
+                                                return Err(ChunkingError::Dimension.into());
+                                            };
+                                            let Some(start) = seg_start else {
+                                                return Err(ChunkingError::Dimension.into());
+                                            };
                                             batch.segments.push((segment, start));
                                             rejected_batch = Some(batch);
                                         }
@@ -942,11 +948,9 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                 }
             }
 
-            let added = scout
-                .data()
-                .record_counts
-                .get(from..to)
-                .ok_or_else(|| ChunkingError::Dimension)?;
+            let Some(added) = scout.data().record_counts.get(from..to) else {
+                return Err(ChunkingError::Dimension.into());
+            };
             let try_started = sampler.start_try();
             if scout.pending_refusal().is_none() && self.cutter.try_segment(census, added) {
                 plan.add_fragment(&segment, entry_row, None, added)?;
@@ -1543,7 +1547,7 @@ impl ProbeJobGuard<'_> {
             ProbeOutcome::Rejected
         };
         let sent = self.tx.send(outcome).is_ok();
-        self.shared.done.fetch_add(1, Ordering::Release);
+        let _ = self.shared.done.fetch_add(1, Ordering::Release);
         sent
     }
 }
@@ -1562,7 +1566,7 @@ impl Drop for ProbeJobGuard<'_> {
             }
             self.shared.notify.notify_all();
             let _ = self.tx.send(ProbeOutcome::WorkerPanicked);
-            self.shared.done.fetch_add(1, Ordering::Release);
+            let _ = self.shared.done.fetch_add(1, Ordering::Release);
         }
     }
 }
@@ -1602,7 +1606,7 @@ impl PendingBatch {
         plan: &ExecutionPlan,
         spare: Option<Self>,
     ) -> Self {
-        let (mut counts, mut segments) = match spare {
+        let (mut counts, segments) = match spare {
             Some(mut old) => {
                 old.counts.clear();
                 old.segments.clear();
@@ -2096,10 +2100,12 @@ impl ExecutionPlan {
         data: Option<&Arc<SegmentData>>,
         counts: &[u64],
     ) -> Result<(), ChunkingError> {
-        let output_offset = entry_row
+        let Some(output_offset) = entry_row
             .checked_sub(self.start.row)
             .and_then(|offset| usize::try_from(offset).ok())
-            .ok_or_else(|| ChunkingError::Dimension)?;
+        else {
+            return Err(ChunkingError::Dimension);
+        };
         self.fragments.push(PlannedFragment {
             data: data.cloned(),
             split: None,
@@ -2122,12 +2128,14 @@ impl ExecutionPlan {
         ports: Range<u64>,
         counts: &[u64],
     ) -> Result<(), ChunkingError> {
-        let output_offset = split[0]
+        let Some(output_offset) = split[0]
             .checkpoint
             .row
             .checked_sub(self.start.row)
             .and_then(|offset| usize::try_from(offset).ok())
-            .ok_or_else(|| ChunkingError::Dimension)?;
+        else {
+            return Err(ChunkingError::Dimension);
+        };
         self.fragments.push(PlannedFragment {
             data: Some(data),
             split: Some(split),
