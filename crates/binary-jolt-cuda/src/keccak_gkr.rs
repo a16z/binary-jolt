@@ -30,10 +30,11 @@ pub mod split;
 #[cfg(all(test, feature = "test-utils"))]
 mod tests;
 
+#[cfg(feature = "cuda")]
 use binary_jolt_arith::records::KeccakRecord;
-use binary_jolt_keccak::{
-    rmfe_embedding, LayerChallenge, ProverBackend, RoundEvaluations, Shape, Witness,
-};
+#[cfg(feature = "cuda")]
+use binary_jolt_keccak::rmfe_embedding;
+use binary_jolt_keccak::{LayerChallenge, ProverBackend, RoundEvaluations, Shape, Witness};
 use jolt_field::F128;
 
 #[cfg(feature = "cuda")]
@@ -42,9 +43,11 @@ use early::Error;
 use input::partition_counts;
 #[cfg(feature = "cuda")]
 use input::Lanes;
+#[cfg(feature = "cuda")]
+use launch::WitnessLaunch;
 use launch::{
     Address, BuildLaunch, Driver, EqLaunch, Extent, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
-    ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
+    ProductsLaunch, SkipLaunch, WalkLaunch,
 };
 use layer::{
     bytes_field, constants, embed_tables, field_bytes, nibble_table, power_table, Skips, BITS,
