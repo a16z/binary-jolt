@@ -15,7 +15,7 @@ the opening of the trace commitment (`TraceOracle`).
 
 The public shape selects one of two blocks (`columnOpeningStage`), as Rust selects it from the
 presence of the deferred member
-(`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 119-143).
+(`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 127-151).
 
 **Without a deferred family** the verifier folds the sheets of `C`, draws the column point and
 checks the resulting trace claim against the oracle of the packed rows (`BitsClaimOracle`). The
@@ -172,14 +172,14 @@ by the WHIR commitment and its opening proof is outside this model. In particula
   (`columns.rs:283-285`) and a cycle point or column vector of the wrong length
   (`columns.rs:286-290`). Here the types fix the lengths.
 * Rust's `open` stage (`crates/binary-jolt-verifier/src/verifier/openings.rs::open`,
-  lines 177-251) also puts the static faces of `memory.bytecode` and of the memory image into the
-  same opening request (line 177, `request` at lines 271-284), and then runs the auxiliary
-  opening (lines 201-224) and the advice opening (lines 225-251). This stage models only the
+  lines 186-260) also puts the static faces of `memory.bytecode` and of the memory image into the
+  same opening request (line 186, `request` at lines 280-293), and then runs the auxiliary
+  opening (lines 210-233) and the advice opening (lines 234-260). This stage models only the
   trace columns.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 119-143).
+* `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 127-151).
 * `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs::verify_stream`
   (lines 271-323).
 -/
@@ -225,7 +225,7 @@ extension of the committed cells, first in the cycle variables and then in the c
 The bundle may hold other oracles, so the query selects the trace table. The oracle stands for
 the opening of the trace commitment; the WHIR opening that replaces it is outside the model.
 The opening with a deferred family queries it; the direct opening queries `BitsClaimOracle`.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 188-195) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 197-204) -/
 structure ColumnOracle where
   /-- The query at a column point and a cycle point. -/
   query : (Fin (openingRounds view) → F128) → (Fin L.logT → F128) → O.Query
@@ -406,8 +406,8 @@ theorem bitsOpening_eq_script (oracle : BitsClaimOracle view) :
    oracle of the packed trace rows (`bitsOpeningStage`).
 
 Its error is `(s + 1) / |F|`, one `1 / |F|` per draw (`directOpeningStage_errBound`).
-`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 129-143, and
-`open`, lines 169-197 -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 137-151, and
+`open`, lines 178-206 -/
 def directOpeningStage (oracle : BitsClaimOracle view) : Stage O (CycleOutput view shape) Unit :=
   (endpointAbsent view shape).seq (bitsOpeningStage view oracle) id
 
@@ -604,7 +604,7 @@ theorem deferredOpening_eq_bind (oracle : ColumnOracle view) (x : CycleOutput vi
 /-- **`open.columns`**, from the output claims of `reduce.cycles` (`CycleOutputClaims`) to
 nothing pending: the opening with a deferred family when the family member defers, and the
 direct opening otherwise. The public shape selects the case, so the prover cannot choose it.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 119-143) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages` (lines 127-151) -/
 def columnOpeningStage (oracle : TraceOracle view) : Stage O (CycleOutput view shape) Unit :=
   if familyDeferred view shape then deferredOpeningStage view shape oracle.columns
   else directOpeningStage view shape oracle.bits
