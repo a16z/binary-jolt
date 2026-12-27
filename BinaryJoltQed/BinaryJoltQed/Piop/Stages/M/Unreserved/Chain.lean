@@ -29,7 +29,7 @@ The verifier's checks are those of the stages in this order (`M.eval_unreservedC
 sends, draws and checks what the line of the same name of plain RV64I does (`Rv64i/Cert.lean`),
 on the configured rows `native.pub` in place of the admitted RV64I rows:
 
-* `spartan.outer` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:199-203`): the
+* `spartan.outer` (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:185-189`): the
   verifier draws `τ ∈ F^{6+t}` and `β`, runs `6 + t` rounds of degree three to `(ρ₁, r₁)`,
   receives `az`, `bz`, `cz` and checks them against `β · eq(τ, (ρ₁, r₁)) · (az · bz + cz)`. The
   lane relation reads the RV64IM routes (`rv64imRouteTensors`).
@@ -39,7 +39,7 @@ on the configured rows `native.pub` in place of the admitted RV64I rows:
   batch carries the claims `EntryPc`, `OutputsAgree`, `ProtectedStoresKeep` and the one-hot claim
   of the position chunks to `x` (`M/Unreserved/Sides.lean`).
 * `router.cycles` and the check after it
-  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-787`): the verifier draws `β_ρ`, runs
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs:768-783`): the verifier draws `β_ρ`, runs
   `t` rounds of degree five to the cycle point `r₃` and receives the eighteen RV64I cells, with
   no `Advice` cell and no gather. Its side families carry the one-hot claim, the absence of
   `ADVICE` rows, the protected-write claim and the position mirror claim to `r₃`
