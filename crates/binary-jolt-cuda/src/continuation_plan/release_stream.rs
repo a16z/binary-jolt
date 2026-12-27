@@ -5,7 +5,7 @@
 
 use std::{
     error::Error,
-    slice,
+    mem, slice,
     sync::{Arc, Mutex, PoisonError, Weak},
 };
 
@@ -228,10 +228,7 @@ impl ReleaseOracles {
             max_log_words: self.max_log_words,
             #[cfg(feature = "cuda")]
             staging: IngressStagingSlot::default(),
-            working: Mutex::new(WorkingArena {
-                handles: Some(handles),
-                backend: None,
-            }),
+            working: Mutex::new(WorkingArena::Handles(handles)),
         })
     }
 
@@ -382,9 +379,43 @@ pub struct ReleaseStream<'a> {
     working: Mutex<WorkingArena>,
 }
 
-struct WorkingArena {
-    handles: Option<DeviceHandles>,
-    backend: Option<CudaBackend>,
+enum WorkingArena {
+    Handles(DeviceHandles),
+    Parked(CudaBackend),
+    Closed(Option<GpuError>),
+}
+
+impl WorkingArena {
+    fn record_fault(&mut self, error: &GpuError) {
+        if !matches!(self, Self::Closed(Some(_))) {
+            *self = Self::Closed(Some(error.clone()));
+        }
+    }
+
+    fn close_live(&mut self, live: LiveWorking) -> Result<(), GpuError> {
+        if let Err(error) = live.close() {
+            self.record_fault(&error);
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+enum LiveWorking {
+    Handles(DeviceHandles),
+    Parked(CudaBackend),
+}
+
+impl LiveWorking {
+    fn close(self) -> Result<(), GpuError> {
+        match self {
+            Self::Handles(handles) => {
+                drop(handles);
+                Ok(())
+            }
+            Self::Parked(backend) => backend.finish_idle(),
+        }
+    }
 }
 
 pub struct WorkingCut {
@@ -437,14 +468,19 @@ impl ReleaseStream<'_> {
         #[cfg(feature = "cuda")]
         drop(staging);
         oracles.clear_early_prebuild();
-        let WorkingArena { handles, backend } =
-            working.into_inner().unwrap_or_else(PoisonError::into_inner);
-        drop(handles);
+        let working = working.into_inner().unwrap_or_else(PoisonError::into_inner);
         let mut first_error = None;
-        if let Some(backend) = backend {
-            if let Err(error) = backend.finish_idle() {
+        match working {
+            WorkingArena::Handles(handles) => drop(handles),
+            WorkingArena::Parked(backend) => {
+                if let Err(error) = backend.finish_idle() {
+                    let _ = first_error.get_or_insert(error);
+                }
+            }
+            WorkingArena::Closed(Some(error)) => {
                 let _ = first_error.get_or_insert(error);
             }
+            WorkingArena::Closed(None) => {}
         }
         let snapshots = oracles.snapshots();
         drop(oracles);
@@ -559,25 +595,66 @@ impl ReleaseStream<'_> {
             .working
             .try_lock()
             .map_err(|_| GpuError::Busy { ordinal: 0 })?;
+        let live = match mem::replace(&mut *working, WorkingArena::Closed(None)) {
+            WorkingArena::Handles(handles) => LiveWorking::Handles(handles),
+            WorkingArena::Parked(backend) => LiveWorking::Parked(backend),
+            WorkingArena::Closed(Some(error)) => {
+                *working = WorkingArena::Closed(Some(error.clone()));
+                return Err(error.into());
+            }
+            WorkingArena::Closed(None) => {
+                return Err(ContinuationPlanError::StreamCut {
+                    index: cut.index,
+                    reason: "release stream is closed".to_owned(),
+                }
+                .into());
+            }
+        };
         #[cfg(feature = "cuda")]
         let staged = match self.staging.take_pending(false) {
-            Some(pending) => pending.join()?,
+            Some(pending) => match pending.join() {
+                Ok(staged) => staged,
+                Err(error) => {
+                    let _ = working.close_live(live);
+                    return Err(error.into());
+                }
+            },
             None => None,
         };
-        let parked = working.backend.take();
-        let oracle_budget = self.oracle_budget(cut.role)?;
+        let oracle_budget = match self.oracle_budget(cut.role) {
+            Ok(budget) => budget,
+            Err(error) => {
+                working.close_live(live)?;
+                return Err(error.into());
+            }
+        };
         if cut.oracle_bytes != oracle_budget {
+            working.close_live(live)?;
             return Err(CapabilityMiss::Continuation.into());
         }
-        let backend = if let Some(backend) = parked {
-            backend.replan(&cut.shape)?
-        } else if let Some(handles) = working.handles.take() {
-            CudaBackend::from_handles(handles, &cut.shape)?
-        } else {
-            CudaBackend::new(0, &cut.shape)?
-        };
-        let session = backend.session_with_oracles(&cut.shape, Some(&self.oracles), cut.inputs)?;
+        let backend = match live {
+            LiveWorking::Parked(backend) => backend.replan(&cut.shape),
+            LiveWorking::Handles(handles) => CudaBackend::from_handles(handles, &cut.shape),
+        }
+        .map_err(|error| {
+            working.record_fault(&error);
+            error
+        })?;
+        let session =
+            match backend.session_with_oracles(&cut.shape, Some(&self.oracles), cut.inputs) {
+                Ok(session) => session,
+                Err(error) => {
+                    working.record_fault(&error);
+                    let _ = backend.finish_idle();
+                    return Err(error.into());
+                }
+            };
         if !session.stage_image(preprocessing) {
+            drop(session);
+            if let Err(error) = backend.finish_idle() {
+                working.record_fault(&error);
+                return Err(error.into());
+            }
             return Err(CapabilityMiss::Stage {
                 stage: "memory.image",
             }
@@ -633,14 +710,20 @@ impl ReleaseStream<'_> {
         drop(session);
         let finish = context.finish_cut();
         if cut.role.has_output() && result.is_ok() && finish.is_ok() {
-            working.backend = Some(backend);
+            *working = WorkingArena::Parked(backend);
             Ok(result)
         } else {
             #[cfg(feature = "cuda")]
             drop(self.staging.take_pending(true));
             let released = backend.finish_idle();
-            finish?;
-            released?;
+            if let Err(error) = finish {
+                working.record_fault(&error);
+                return Err(error.into());
+            }
+            if let Err(error) = released {
+                working.record_fault(&error);
+                return Err(error.into());
+            }
             Ok(result)
         }
     }
