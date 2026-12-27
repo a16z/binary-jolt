@@ -351,12 +351,7 @@ fn active_window(tensor: &OmegaTensor, live: usize) -> Option<(usize, usize)> {
 }
 
 fn effective_high_bits(len: usize, low_log: usize) -> usize {
-    let max_high = (len - 1) >> low_log;
-    if max_high == 0 {
-        0
-    } else {
-        (usize::BITS - max_high.leading_zeros()) as usize
-    }
+    ((len - 1) >> low_log).bit_width() as usize
 }
 
 fn tail_factor(point: &[F128], eff_bits: usize) -> Result<F128, ScheduleError> {
@@ -684,13 +679,13 @@ impl<'a> Builder<'a> {
                 cost += used_low;
             }
             let eff_bits = effective_high_bits(len, low_log);
-            if eff_bits > 0 {
-                if let Some(point) = tensor.point().get(..eff_bits) {
-                    if !self.stored_eqs.iter().any(|e| e.point.as_slice() == point) {
-                        let lo = eff_bits / 2;
-                        cost += (1usize << lo) + (1usize << (eff_bits - lo));
-                    }
-                }
+            if (eff_bits > 0)
+                .then(|| tensor.point().get(..eff_bits))
+                .flatten()
+                .is_some_and(|point| !self.stored_eqs.iter().any(|e| e.point.as_slice() == point))
+            {
+                let lo = eff_bits / 2;
+                cost += (1usize << lo) + (1usize << (eff_bits - lo));
             }
         }
         cost

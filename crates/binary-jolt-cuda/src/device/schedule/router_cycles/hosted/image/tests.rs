@@ -681,20 +681,21 @@ fn projected_gather_image_matches_omega_and_fits_budget() {
     assert_eq!((image[projs_off + 5].to_raw() & 255) as u32, WEIGHTED);
 
     // Combined col 0 weights match alpha0 * ref0 + alpha2 * ref2 + sparse_rd at every cycle.
-    let mut combined_col0 = vec![F128::zero(); cycles];
-    for c in 0..cycles {
-        combined_col0[c] += a0 * by_cyc0[c] + a2 * by_cyc2[c];
-    }
+    let mut combined_col0: Vec<F128> = by_cyc0
+        .iter()
+        .zip(&by_cyc2)
+        .map(|(&w0, &w2)| a0 * w0 + a2 * w2)
+        .collect();
     combined_col0[2] += value(201);
     combined_col0[9] += value(202);
-    for c in 0..cycles {
-        let mut expected = alpha0 * ref0[c] + alpha2 * ref2[c];
+    for (c, ((&got, &r0), &r2)) in combined_col0.iter().zip(&ref0).zip(&ref2).enumerate() {
+        let mut expected = alpha0 * r0 + alpha2 * r2;
         if c == 2 {
             expected += value(201);
         }
         if c == 9 {
             expected += value(202);
         }
-        assert_eq!(combined_col0[c], expected, "cycle {c}");
+        assert_eq!(got, expected, "cycle {c}");
     }
 }

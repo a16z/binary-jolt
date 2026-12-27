@@ -878,20 +878,25 @@ mod device_tests {
         use jolt_field::Zero;
 
         let r_bit = [F128::from_raw(3); 6];
-        let make_proj = |sources: &[SourceId], cycles: Vec<usize>, alphas: Vec<u128>| {
+        let make_proj = |sources: &[SourceId],
+                         cycles: Vec<usize>,
+                         alphas: Vec<u128>|
+         -> Result<CycleProjectionData, Box<dyn Error>> {
             let gathers = sources
                 .iter()
-                .map(|&source| SourceGather {
-                    source,
-                    omega: Omega::tensors(Vec::new()).unwrap(),
-                    value: F128::zero(),
+                .map(|&source| {
+                    Ok::<_, Box<dyn Error>>(SourceGather {
+                        source,
+                        omega: Omega::tensors(Vec::new())?,
+                        value: F128::zero(),
+                    })
                 })
-                .collect();
-            CycleProjectionData {
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(CycleProjectionData {
                 gathers,
                 alphas: alphas.into_iter().map(F128::from_raw).collect(),
                 record_cycles: Arc::new(cycles),
-            }
+            })
         };
         let make_terms = |cols: &[(SourceId, usize, u128)],
                           projection: Option<CycleProjectionData>|
@@ -935,11 +940,11 @@ mod device_tests {
                 &[SourceId::RdOut, SourceId::Rs1Value],
                 vec![1, 4],
                 vec![2, 3],
-            )),
+            )?),
         )?;
         let reg_b = make_terms(
             &[(SourceId::RdOut, 1, 20)],
-            Some(make_proj(&[SourceId::RdOut], vec![2, 5], vec![4])),
+            Some(make_proj(&[SourceId::RdOut], vec![2, 5], vec![4])?),
         )?;
         let reg_s = make_terms(
             &[(SourceId::RdOut, 1, 31), (SourceId::Rs2Value, 3, 40)],
@@ -971,7 +976,10 @@ mod device_tests {
         assert_eq!(reg_a.columns.len(), 3);
         assert_eq!(
             entries(&reg_a.weights[0]),
-            vec![(1, F128::from_raw(10 ^ 20 ^ 31))]
+            vec![(
+                1,
+                F128::from_raw(10) + F128::from_raw(20) + F128::from_raw(31)
+            )]
         );
         assert_eq!(entries(&reg_a.weights[1]), vec![(2, F128::from_raw(11))]);
         assert_eq!(entries(&reg_a.weights[2]), vec![(3, F128::from_raw(40))]);
@@ -980,7 +988,7 @@ mod device_tests {
         let mut reg_u = make_terms(&[(SourceId::RdOut, 2, 50)], None)?;
         let reg_p = make_terms(
             &[(SourceId::RdOut, 2, 60)],
-            Some(make_proj(&[SourceId::RdOut], vec![2, 6], vec![7])),
+            Some(make_proj(&[SourceId::RdOut], vec![2, 6], vec![7])?),
         )?;
         let _ = reg_u.join(reg_p)?;
         let (regs_u, unproj_u) = reg_u

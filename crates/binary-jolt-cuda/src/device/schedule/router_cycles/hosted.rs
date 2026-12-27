@@ -168,6 +168,11 @@ fn weight_is_empty(weight: &SparseCycleColumn) -> bool {
     }
 }
 
+pub(crate) type CycleProjections<'a> = (
+    &'a [Option<CycleProjectionSpec<'a>>],
+    &'a [(usize, &'a SparseCycleColumn)],
+);
+
 impl<'a> HostedCyclesProgram<'a> {
     pub(crate) fn compile_with_projected(
         member: NativeCyclesSpec<'a>,
@@ -175,10 +180,7 @@ impl<'a> HostedCyclesProgram<'a> {
         log_t: usize,
         bytecode: &'a [BytecodeRow],
         projected: Option<&ProjectedCycleWeights>,
-        projections: Option<(
-            &[Option<CycleProjectionSpec<'a>>],
-            &[(usize, &'a SparseCycleColumn)],
-        )>,
+        projections: Option<CycleProjections<'a>>,
     ) -> Result<Self, ScheduleError> {
         let _span = tracing::info_span!("cuda.router.cycles.hosted.prepare").entered();
         if terms.group_key != member.group_key
@@ -267,10 +269,8 @@ impl<'a> HostedCyclesProgram<'a> {
                             live,
                             active_col,
                         )?;
-                        if compiled.contributes() {
-                            if let Some(col) = active_col {
-                                col_has_projected[col] = true;
-                            }
+                        if let Some(col) = active_col.filter(|_| compiled.contributes()) {
+                            col_has_projected[col] = true;
                         }
                         compiled_gathers.push(compiled);
                     }
@@ -327,15 +327,19 @@ impl<'a> HostedCyclesProgram<'a> {
                 }
                 let mut projections = Vec::with_capacity(columns * 2);
                 let mut any_projected_weight = false;
-                for col in 0..columns {
-                    projections.push(source_descs[col]);
-                    let weight_desc = if !col_has_projected[col] && col_sparse[col].is_empty() {
+                for ((src_desc, &has_proj), sparse_weights) in source_descs
+                    .into_iter()
+                    .zip(&col_has_projected)
+                    .zip(&col_sparse)
+                {
+                    projections.push(src_desc);
+                    let weight_desc = if !has_proj && sparse_weights.is_empty() {
                         image::zero_descriptor()
-                    } else if !col_has_projected[col] && col_sparse[col].len() == 1 {
-                        image.weights(col_sparse[col][0])?
+                    } else if !has_proj && sparse_weights.len() == 1 {
+                        image.weights(sparse_weights[0])?
                     } else {
-                        let mut sparse_descs = Vec::with_capacity(col_sparse[col].len());
-                        for &weight in &col_sparse[col] {
+                        let mut sparse_descs = Vec::with_capacity(sparse_weights.len());
+                        for &weight in sparse_weights {
                             sparse_descs.push(image.weights(weight)?);
                         }
                         any_projected_weight = true;

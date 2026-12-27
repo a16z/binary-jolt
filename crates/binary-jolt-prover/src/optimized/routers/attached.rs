@@ -150,16 +150,18 @@ impl<D: DigitWord> CycleState<D> {
     }
 }
 
+/// Borrowed per-registration projection specs and isolated unprojected weights
+/// for a router-cycle batch (joined or unjoined).
+pub type DeviceCycleProjections<'a> = (
+    Vec<Option<CycleProjectionSpec<'a>>>,
+    Vec<(usize, &'a SparseCycleColumn)>,
+);
+
 impl RegisterCycleTerms {
     /// Returns the bridge's mapped-gather projections across all joined
     /// registrations, together with any unprojected sparse cycle weights
     /// sharing this batch.
-    pub(crate) fn device_projections(
-        &self,
-    ) -> Option<(
-        Vec<Option<CycleProjectionSpec<'_>>>,
-        Vec<(usize, &SparseCycleColumn)>,
-    )> {
+    pub(crate) fn device_projections(&self) -> Option<DeviceCycleProjections<'_>> {
         let joined = self.completion.frozen_joined.get_or_init(|| {
             self.completion
                 .pending_joined
@@ -226,12 +228,7 @@ impl<D: DigitWord> BinaryProofState<D> {
 
     /// The bridge's mapped-gather projections across all joined registrations,
     /// together with any unprojected sparse cycle weights sharing this batch.
-    pub fn device_cycle_projections(
-        &self,
-    ) -> Option<(
-        Vec<Option<CycleProjectionSpec<'_>>>,
-        Vec<(usize, &SparseCycleColumn)>,
-    )> {
+    pub fn device_cycle_projections(&self) -> Option<DeviceCycleProjections<'_>> {
         let CycleState::Registered(terms) = &self.cycle else {
             return None;
         };
@@ -443,12 +440,13 @@ impl RegisterCycleTerms {
         let index = SourceIndex::new(self.columns.iter().map(|column| column.source))
             .map_err(KernelError::backend)?;
         for (column, weights) in other.columns.iter().zip(&other.weights) {
-            if let Some(slot) = index.lookup(column.source) {
-                if self.weights[slot].domain_len() != weights.domain_len() {
-                    return Err(KernelError::InvariantViolation {
-                        reason: "joined cycle weight domain mismatch",
-                    });
-                }
+            if index
+                .lookup(column.source)
+                .is_some_and(|slot| self.weights[slot].domain_len() != weights.domain_len())
+            {
+                return Err(KernelError::InvariantViolation {
+                    reason: "joined cycle weight domain mismatch",
+                });
             }
         }
         let other_projection = other.projection;

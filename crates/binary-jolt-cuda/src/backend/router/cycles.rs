@@ -958,7 +958,7 @@ impl CyclesLayout {
         Ok(out)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
     #[expect(
         clippy::too_many_arguments,
         reason = "test compatibility wrapper for hosted_programs_with_projections"

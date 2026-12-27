@@ -9,7 +9,7 @@ use jolt_field::F128;
 use super::Shape;
 use crate::backend::{CyclesLayout, RouterLayouts, SlotsLayout};
 use crate::device::schedule::router_cycles::bridge::{
-    BridgeProjectionCapacity, CompactBridgeLayout,
+    BridgeProjectionCapacity, BridgeProjectionLayout, CompactBridgeLayout,
 };
 use crate::device::schedule::router_cycles::HostedCyclesCapacity;
 use crate::device::schedule::router_slots::CrossingUploadLayout;
@@ -155,6 +155,37 @@ impl Shape {
             Some(self.declaring(|shape| {
                 CyclesLayout::declare(shape, layout, bytecode, families, hosted)
             })?);
+        Ok(())
+    }
+
+    /// Declares device tables for the L2 mapped gather projection kernel
+    /// (`MappedGatherDirectory::launch_project_device`).
+    #[expect(clippy::too_many_arguments, reason = "explicit arena capacities")]
+    pub fn router_bridge_projection(
+        &mut self,
+        gather_count: usize,
+        source_count: usize,
+        term_count: usize,
+        table_len: usize,
+        points_len: usize,
+        live_records: usize,
+        cycles: usize,
+    ) -> Result<(), ScheduleError> {
+        if self.routers.bridge_projection.is_some() {
+            return Err(ScheduleError::Declared("router.bridge.projection"));
+        }
+        self.routers.bridge_projection = Some(self.declaring(|shape| {
+            BridgeProjectionLayout::declare(
+                shape,
+                gather_count,
+                source_count,
+                term_count,
+                table_len,
+                points_len,
+                live_records,
+                cycles,
+            )
+        })?);
         Ok(())
     }
 
