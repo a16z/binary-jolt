@@ -9,20 +9,26 @@ use super::records::{RecordRelation, RecordShape};
 use super::verify::combine_gathers;
 use super::weights::{prefix_mass, Omega, SourceBudgets};
 use crate::bitz::leaves::PrimitiveEndpoint;
-use crate::domain::{clear, StageDomain, Sum};
+use crate::domain::{StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
 use crate::grinding::{GrindingError, GroupKind, PhaseGroups, PhaseSite, VectorChallenges};
+use crate::points::eq;
 use crate::proof::stream::{Channel, Source};
 use crate::proof::RouterCycleValues;
+#[cfg(any(test, feature = "test-utils"))]
 use crate::stages::engine::Hosted;
+use crate::stages::link::binary::gf::{term_sum, RecordReduction as ProductReduction};
 use crate::stages::link::pointer::MirrorCoefficients;
+use crate::stages::link::record::ProductTerm;
 use crate::stages::reduce::cycles::family::TensorClaim;
 use crate::stages::router::cycles::ports::{check_port_advice_coverage, PortClasses};
 use crate::transcript::Fields128;
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_transcript::event::{Encoding, EventId, Message};
-use jolt_field::{Zero, F128};
-use jolt_transcript::{ClearDomain, FieldTranscript};
+use jolt_field::{One, Zero, F128};
+#[cfg(any(test, feature = "prover"))]
+use jolt_transcript::ClearDomain;
+use jolt_transcript::{ClaimDomain, FieldTranscript};
 use jolt_verifier::VerifierError;
 use std::convert::identity;
 
@@ -149,8 +155,7 @@ impl<V: Clone> RegisteredCoverage<V> {
         )
     }
 
-    /// The record reduction's input is the one value that leaves the domain:
-    /// the memory stage hosts the reduction over clear claims.
+    /// The record reduction, whose input claim stays a domain value.
     pub fn prepare<D: StageDomain<Value = V>, T: FieldTranscript<F128>>(
         &self,
         domain: &D,
@@ -159,7 +164,7 @@ impl<V: Clone> RegisteredCoverage<V> {
         r_bit: &[F128],
         r_3: &[F128],
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
-    ) -> Result<Vec<RecordReduction>, BinaryJoltVerifierError> {
+    ) -> Result<Vec<RecordReduction<V>>, BinaryJoltVerifierError> {
         let placement = &self.placement;
         if pushed.len() != self.gathers.len() || r_3.len() != placement.log_t() as usize {
             return Err(failure("integer cycle outputs disagree with public placement").into());
@@ -185,7 +190,6 @@ impl<V: Clone> RegisteredCoverage<V> {
                     draws.linear_scalars(MirrorCoefficients::affine_draws(pointer.widths()))?;
                 Ok::<_, GrindingError>((omega, input, beta, tau, mirror))
             })?;
-        let input = clear(input, "M record reduction")?;
         let certificate = PointerCertificate::new(placement, r_3, tau, &mirror)?;
         let shape = RecordShape::new(
             log_records as usize,
@@ -197,6 +201,14 @@ impl<V: Clone> RegisteredCoverage<V> {
                 .collect(),
             r_3.len(),
         )?;
+        let start = ProductReduction::PUBLIC;
+        let mut terms = certificate.relation().terms(start, 1);
+        terms.push(ProductTerm {
+            coefficient: F128::one(),
+            factors: std::iter::once(2)
+                .chain(start..start + shape.digits().len())
+                .collect(),
+        });
         Ok(vec![RecordReduction {
             degrees: RecordReduction::planned_degrees(placement)?,
             shape,
@@ -205,6 +217,7 @@ impl<V: Clone> RegisteredCoverage<V> {
             omega,
             coverage: beta,
             r_bit: r_bit.to_vec(),
+            terms,
         }])
     }
 }
@@ -270,15 +283,18 @@ pub fn check_coverage<D: StageDomain, T: FieldTranscript<F128>>(
 
 /// The canonical record relation plus MirrorCertificate in the same member.
 /// The first d certificate outputs are the record relation's primitive digits.
+/// Like the binary records', its terms read the public equality factor, live
+/// mask and masked weight, then the certificate outputs.
 #[derive(Clone, Debug)]
-pub struct RecordReduction {
+pub struct RecordReduction<V = F128> {
     shape: RecordShape,
     certificate: PointerCertificate,
-    input: F128,
+    input: V,
     omega: Omega,
     coverage: F128,
     r_bit: Vec<F128>,
     degrees: Vec<usize>,
+    terms: Vec<ProductTerm>,
 }
 
 impl RecordReduction {
@@ -292,14 +308,24 @@ impl RecordReduction {
         Ok(vec![relation.masked_degree(); log_records as usize])
     }
 
+    pub fn claims(
+        &self,
+        point: &[F128],
+        values: &[F128],
+    ) -> Result<Vec<TensorClaim>, VerifierError> {
+        self.certificate.claims(point, values)
+    }
+}
+
+impl<V: Clone> RecordReduction<V> {
     pub fn certificate(&self) -> &PointerCertificate {
         &self.certificate
     }
     pub fn shape(&self) -> &RecordShape {
         &self.shape
     }
-    pub fn input_claim(&self) -> F128 {
-        self.input
+    pub fn input_claim(&self) -> V {
+        self.input.clone()
     }
     pub fn degrees(&self) -> &[usize] {
         &self.degrees
@@ -317,36 +343,41 @@ impl RecordReduction {
     pub fn coverage_coefficient(&self) -> F128 {
         self.coverage
     }
-    pub fn member(&self, values: Vec<F128>) -> Result<RecordCheck<'_>, VerifierError> {
+
+    /// `weight·Π_u D_u + eq(τ, point)·OneHot_P` at `point` over the sent `values`.
+    pub fn terminal<D: StageDomain<Value = V>>(
+        &self,
+        values: &[V],
+        domain: &mut D,
+        point: &[F128],
+    ) -> Result<Sum<V>, BinaryJoltVerifierError> {
         if values.len() != self.certificate.read_count() {
-            return Err(failure("record reduction output count"));
+            return Err(failure("record reduction output count").into());
         }
-        Ok(RecordCheck {
-            reduction: self,
-            values,
-        })
-    }
-    pub fn claims(
-        &self,
-        point: &[F128],
-        values: &[F128],
-    ) -> Result<Vec<TensorClaim>, VerifierError> {
-        self.certificate.claims(point, values)
+        let weight = self.weight(point)?;
+        let tau = self.certificate.tau();
+        if point.len() != tau.len() {
+            return Err(failure("pointer certificate endpoint has the wrong dimension").into());
+        }
+        let public = [
+            eq(tau, point).map_err(|error| failure(error.to_string()))?,
+            prefix_mass(point, self.shape.live())?,
+            weight,
+        ];
+        term_sum(&self.terms, &public, values, domain)
     }
 
-    pub(crate) fn verifier_claims(
+    pub(crate) fn verifier_claims<D: ClaimDomain<F128, Value = V>>(
         &self,
+        domain: &D,
         point: &[F128],
-        values: &[F128],
-    ) -> Result<Vec<TensorClaim>, VerifierError> {
-        self.certificate.claims_with(point, values, true)
+        values: &[V],
+    ) -> Result<Vec<TensorClaim<V>>, VerifierError> {
+        self.certificate.claims_with(domain, point, values, true)
     }
 }
 
-pub struct RecordCheck<'a> {
-    reduction: &'a RecordReduction,
-    values: Vec<F128>,
-}
+#[cfg(any(test, feature = "test-utils"))]
 impl Hosted<ClearDomain, F128, Vec<F128>> for RecordReduction {
     fn degrees(&self) -> &[usize] {
         &self.degrees
@@ -358,27 +389,9 @@ impl Hosted<ClearDomain, F128, Vec<F128>> for RecordReduction {
         &self,
         outputs: &Vec<F128>,
         point: &[F128],
-        _: &mut ClearDomain,
+        domain: &mut ClearDomain,
     ) -> Result<Option<Sum<F128>>, BinaryJoltVerifierError> {
-        Ok(Some(Sum::new(
-            self.member(outputs.clone())?.terminal(point)?,
-        )))
-    }
-}
-
-impl RecordCheck<'_> {
-    /// The unweighted final claim the output claims imply at `point`.
-    pub fn terminal(&self, point: &[F128]) -> Result<F128, VerifierError> {
-        let reduction = self.reduction;
-        let digits = self
-            .values
-            .get(..reduction.shape.digits().len())
-            .ok_or_else(|| failure("record reduction digit count"))?;
-        Ok(reduction
-            .shape
-            .relation()
-            .masked_terminal(reduction.weight(point)?, digits)?
-            + reduction.certificate.terminal(point, &self.values)?)
+        RecordReduction::terminal(self, outputs, domain, point).map(Some)
     }
 }
 

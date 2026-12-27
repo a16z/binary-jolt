@@ -273,14 +273,17 @@ enum End {
     ColumnDraw,
     /// Sheet growth: the column partials, with no column-point draw.
     ColumnPartials,
-    Hidden(&'static str),
 }
 
 /// Replays the stages of an honest proof of `prepared` over an opaque domain
 /// and checks that they end at the column-point draw if `column_draw`, and
 /// otherwise at the end of the full clear transcript.
-fn reaches_the_openings(prepared: &Prepared, proof: &[u8], column_draw: bool) -> Opaque<Tally> {
-    let mut opaque = Opaque::<Tally>::default();
+fn reaches_the_openings<P: for<'q> PrimeDomain<'q> + Default>(
+    prepared: &Prepared,
+    proof: &[u8],
+    column_draw: bool,
+) -> Opaque<P> {
+    let mut opaque = Opaque::<P>::default();
     let (hidden, _) =
         replay_stages_in::<RecordedTranscript, _, _>(request(prepared, proof), &mut opaque)
             .unwrap();
@@ -298,31 +301,11 @@ fn reaches_the_openings(prepared: &Prepared, proof: &[u8], column_draw: bool) ->
     opaque
 }
 
-/// Replays the stages of an honest `proof` of `prepared` over an opaque domain
-/// and checks that they stop with `HiddenValue` at `check`.
-fn stops_at<P: for<'q> PrimeDomain<'q> + Default>(
-    (prepared, proof): (&Prepared, &[u8]),
-    check: &str,
-) -> Opaque<P> {
-    let mut opaque = Opaque::default();
-    let mut error =
-        replay_stages_in::<RecordedTranscript, _, _>(request(prepared, proof), &mut opaque).err();
-    while let Some(BinaryJoltVerifierError::Batch { source, .. }) = error {
-        error = Some(*source);
-    }
-    assert!(
-        matches!(&error, Some(BinaryJoltVerifierError::HiddenValue { check: c }) if *c == check),
-        "{error:?}"
-    );
-    opaque
-}
-
-// keep: (c) each proof below reaches the openings over an opaque domain or
-// stops with `HiddenValue` at its first clear check, at the pinned counts, and
-// M's integer PIOP and exponent target checks hold at its sent residues
+// keep: (c) each proof below reaches the openings over an opaque domain at the
+// pinned counts, and M's integer PIOP and exponent target checks hold at its
+// sent residues
 #[test]
 fn stages_run_over_an_opaque_domain() {
-    const M: &str = "M record reduction";
     let plain = [asm::addi(5, 0, 1), asm::addi(6, 5, 1)];
     let zbc = [
         asm::auipc(20, 0),
@@ -380,23 +363,22 @@ fn stages_run_over_an_opaque_domain() {
             rv64i.with(Addon::M),
             public,
             &mul,
-            End::Hidden(M),
-            Some((226, 20, 31)),
+            End::ColumnDraw,
+            Some((539, 24, 47)),
         ),
     ];
     for (configuration, mode, body, end, counts) in rows {
         let prepared = program(configuration, mode, body);
         let proof = proof(&prepared);
         let opaque = match end {
-            End::ColumnDraw => reaches_the_openings(&prepared, &proof, true),
-            End::ColumnPartials => reaches_the_openings(&prepared, &proof, false),
-            End::Hidden(check) => stops_at::<Tally>((&prepared, &proof), check),
+            End::ColumnDraw => reaches_the_openings::<Tally>(&prepared, &proof, true),
+            End::ColumnPartials => reaches_the_openings::<Tally>(&prepared, &proof, false),
         };
         if let Some(counts) = counts {
             assert_eq!((opaque.reads, opaque.auxiliary, opaque.pairs), counts);
         }
-        if matches!(end, End::Hidden(M)) {
-            let recorded = stops_at::<Recording>((&prepared, &proof), M);
+        if configuration == rv64i.with(Addon::M) {
+            let recorded = reaches_the_openings::<Recording>(&prepared, &proof, true);
             assert!(recorded.prime.holds());
             let last = recorded.prime.sends.len() - 1;
             let target = recorded.prime.checks.last().unwrap().as_slice();

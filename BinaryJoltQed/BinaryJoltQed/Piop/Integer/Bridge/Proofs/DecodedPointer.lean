@@ -124,7 +124,7 @@ theorem decodedDigit_unused (hot : c.OneHot live data) (unused : live ≤ record
 /-- **On a one-hot pointer, an unused record decodes to cycle zero.**
 
 Why the premises: `OneHot` selects digit zero on every record at index `live` or above.
-`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:27` (`PointerRelation`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/certificate.rs:28` (`PointerRelation`) -/
 theorem decodedCycle_unused (hot : c.OneHot live data) (unused : live ≤ record.val) :
     (c.decodedCycle data record).val = 0 := by
   let zero : Fin (2 ^ logT) := ⟨0, Nat.two_pow_pos _⟩

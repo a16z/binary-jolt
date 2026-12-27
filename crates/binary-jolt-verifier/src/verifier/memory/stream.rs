@@ -31,7 +31,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
     router: &mut RouterSession<'_, '_, T, S::VerifierState, D::Value>,
     cycles: &CycleSession<D::Value>,
     domain: &mut D,
-) -> Read<(Memory<D::Value>, Option<Vec<TensorClaim>>)> {
+) -> Read<(Memory<D::Value>, Option<Vec<TensorClaim<D::Value>>>)> {
     let channel = &mut router.channel;
     let r_bit = router
         .slots
@@ -223,8 +223,7 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
                 let mut sent = ends.zip(spans);
                 let mut integer = Vec::new();
                 for (record, (end, span)) in cycles.integer.iter().zip(sent.by_ref()) {
-                    let span = clear_all(span, "M record reduction")?;
-                    integer.extend(record.verifier_claims(&end.point, &span)?);
+                    integer.extend(record.verifier_claims(&*domain, &end.point, &span)?);
                 }
                 let mut binary = Vec::new();
                 for (product, (end, span)) in products.iter().zip(sent.by_ref()) {
