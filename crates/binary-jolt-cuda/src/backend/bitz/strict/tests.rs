@@ -68,7 +68,7 @@ use crate::backend::memory::replay_verifier;
 use crate::backend::ProofBinding;
 use crate::bitz::compact::test_support::SOURCE;
 use crate::bitz::compact::{BigintPayloadLayout, CompactClassInput, PayloadLayout};
-use crate::capability::proof_capability;
+use crate::capability::strict_release_proof_capability;
 use crate::device::schedule::bigint::{
     KeccakSplitReceipt, RegistrationGate, RegistrationRoute, ResidentBigintPortView,
 };
@@ -537,7 +537,7 @@ fn strict_xbigint_private_binding_parity_both_suites() -> Result<(), Box<dyn Err
             )?
             .with_key_bigint_counts(header)?;
             assert_eq!(
-                proof_capability(&checked, checked.chains()?),
+                strict_release_proof_capability(&checked, checked.chains()?, false),
                 Err(CapabilityMiss::Configuration {
                     configuration: config
                 })

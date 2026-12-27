@@ -18,9 +18,6 @@ mod prime_word;
 #[cfg(test)]
 mod test_fixture;
 
-#[cfg(all(test, not(feature = "cuda")))]
-use binary_jolt_trace as segment_replay;
-
 pub use backend::{
     prime_sparse_round_matrices, CudaBackend, CudaOracle, CudaSession, DeviceWork, MemoryTelemetry,
     MemoryWork, ResidentCycleAttachment, ResidentCycleKind, ResidentCycleProducer, StageTelemetry,

@@ -16,7 +16,6 @@ type TestResult<T> = Result<T, Box<dyn Error>>;
 const RELEASE_CONFIG: Configuration = Configuration::ALL_ON.with(Addon::Xbigint);
 
 // keep: (d) device snapshot commits, columns and certificate openings preserve CPU bytes.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "bounded device test: requires CUDA"]
 fn device_resident_snapshot_and_certificate_sanitizer() -> TestResult<()> {
@@ -25,7 +24,6 @@ fn device_resident_snapshot_and_certificate_sanitizer() -> TestResult<()> {
 }
 
 // keep: (d) device snapshots preserve CPU bytes on both sides of the Johnson threshold.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a CUDA device"]
 fn device_resident_snapshot_and_certificate_johnson() -> TestResult<()> {
@@ -34,7 +32,6 @@ fn device_resident_snapshot_and_certificate_johnson() -> TestResult<()> {
     check_device_snapshot_certificates(14, &lens)
 }
 
-#[cfg(feature = "cuda")]
 fn check_device_snapshot_certificates(max_log_words: u8, lens: &[u64]) -> TestResult<()> {
     use crate::device::whir::snapshot::tests::check_scalar_opening;
     use crate::{CudaBackend, Shape};
@@ -60,7 +57,6 @@ fn check_device_snapshot_certificates(max_log_words: u8, lens: &[u64]) -> TestRe
 
 /// Checks a snapshot of each extent in `lens` words against the CPU: identity,
 /// both requests' columns, certificate.
-#[cfg(feature = "cuda")]
 fn check_snapshot_certificates(
     snapshots: &dyn ContinuationSnapshots,
     lens: &[u64],
