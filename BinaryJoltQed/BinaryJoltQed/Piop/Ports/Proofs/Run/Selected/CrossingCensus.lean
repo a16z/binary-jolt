@@ -21,10 +21,8 @@ open BinaryJoltQed.Spec.Epoch1 (PlacedHeader classCount classType classType_stra
 open BinaryJoltQed.Verifier.Transcript (F128)
 open private locatedOffset from BinaryJoltQed.Spec.Proofs.Counts
 open private crossingCountOf from BinaryJoltQed.Spec.Proofs.Counts.Epoch1
-open private recordOfPair rankOfRecord from
-  BinaryJoltQed.Piop.Ports.Proofs.Run.CrossingCensus
-open private replayObligations from
-  BinaryJoltQed.Piop.Ports.Proofs.Run.ReplayStep
+open BinaryJoltQed.Constraints.Run.Epoch1 (straddle_record_of_pair class_rank_of_record)
+open BinaryJoltQed.Constraints.Run.Epoch1 (native_replay_obligations)
 
 /-- The checked Sail read fixes the same byte offset as the represented register.
 Without Zicclsm the window requires alignment, so no fetch can have a crossing class. -/
@@ -157,11 +155,12 @@ theorem crossingCensusAtSelected (f : PlacedHeader) (sheets : f.Sheets)
       rw [← replayPc cfg rows first _ t.isLt.le] at fetch lower
       have eq : instr = i := Option.some.inj (fetch.symm.trans fetched)
       subst instr
-      have ob := replayObligations (w := W) admitted ordinary hot last lanes straddling deltas t
-      obtain ⟨r, mem, matchPair⟩ := recordOfPair (cfg := cfg) (w := W)
+      have ob :=
+        native_replay_obligations (w := W) admitted ordinary hot last lanes straddling deltas t
+      obtain ⟨r, mem, matchPair⟩ := straddle_record_of_pair (cfg := cfg) (w := W)
         ⟨enabled, ordinary⟩ (flag.trans enabled) lower ob
         ((Lane.holds_witness_iff _).mp (lanes t)) (checked t) pair
-      exact rankOfRecord tables rfl mem family h matchPair
+      exact class_rank_of_record tables rfl mem family h matchPair
     · have empty : (Finset.univ.filter fun j : Fin n =>
           straddleClassOf src (states j.castSucc) = some (classType family h)) = ∅ := by
         apply Finset.filter_eq_empty_iff.mpr

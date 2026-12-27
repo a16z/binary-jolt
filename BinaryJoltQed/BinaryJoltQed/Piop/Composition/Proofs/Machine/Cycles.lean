@@ -13,7 +13,7 @@ namespace BinaryJoltQed.Piop.Composition.MachineProof
 open Spec Rv64i Bytecode Constraints.Run
 open Rv64i.Configured StraddleRecord
 open private access_obligations from BinaryJoltQed.Cycle.Straddle.Complete
-open private cycleRelation_m_iff lower_of_base_instruction from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (m_row_cycleRelation_iff base_instruction_lowers)
 
 variable {K : ℕ} {cfg : Configuration} {prog : Program} {w : Window K}
   {σ τ : State K} {i : Instr} {bc : BytecodeRow} {base : BaseWords} {parts : SourceParts}
@@ -177,7 +177,7 @@ theorem mul_cycle_produced (hK : 0 < K) (j : ℕ)
         change 0 = p.ramIndex.toNat
         unfold p recordWrittenParts
         split <;> rfl
-      · apply (cycleRelation_m_iff _ _ _ _ _ _ _ _ _ _ pos).mpr
+      · apply (m_row_cycleRelation_iff _ _ _ _ _ _ _ _ _ _ pos).mpr
         exact ⟨rfl, fun zero => by simp [base, shiftBase, zero]⟩
       · by_cases zero : rd = 0#5 <;>
           simp [IntegerRecord, base, shiftBase, read_next, read_write, zero, result]
@@ -191,7 +191,7 @@ theorem ordinary_cycle_produced (noAp : cfg.ap = false) (hK : 0 < K) (j : ℕ)
     CycleProduced cfg prog w hK σ τ i (rowOf w.lowestAddress σ.pc i) j := by
   let row := rowOf w.lowestAddress σ.pc i
   let base := honestBase σ τ row hK
-  obtain ⟨lowered, mode⟩ := lower_of_base_instruction cfg w.lowestAddress σ.pc i ordinary
+  obtain ⟨lowered, mode⟩ := base_instruction_lowers cfg w.lowestAddress σ.pc i ordinary
   have width := access_width_eq_none_of_lower_of_no_access lowered noAccess
   have noM : activeMOp i = none := by cases i <;> first | rfl | contradiction
   have computed : cycleWords hK w σ τ i row =
@@ -235,7 +235,7 @@ theorem cycle_produced (lines : cfg.ZicclsmLines) (hK : 0 < K) (j : ℕ)
   cases mul : i.inM with
   | true => exact mul_cycle_produced hK j mul lowered executed listed
   | false =>
-    rw [(lower_of_base_instruction _ _ _ _ mul).1] at lowered
+    rw [(base_instruction_lowers _ _ _ _ mul).1] at lowered
     cases lowered
     cases access : i.isAccess with
     | false => exact ordinary_cycle_produced lines.2 hK j mul access fetch hs

@@ -61,7 +61,7 @@ open Rv64i
 open Bytecode (Configuration BytecodeRow BaseWords SourceParts stores)
 open Tables (PublicRows logKRam logKBytecode)
 open private register_no_access from BinaryJoltQed.Constraints.Run.Proofs.Registers
-open private lower_of_base_instruction from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers)
 open private committedChecks from BinaryJoltQed.Piop.Integer.Proofs.Configured
 
 /-- Aligned accesses obey the RV64I lane equations, including the zero write to x0. -/
@@ -82,7 +82,7 @@ private theorem alignedRegisterStep {K : ℕ} {cfg : Configuration} {prog : Prog
       exact ⟨eq, fun h => Or.inl (zero h)⟩
     | true =>
       have ordinary : i.inM = false := by cases i <;> first | rfl | contradiction
-      rw [(lower_of_base_instruction _ _ _ _ ordinary).1] at lower
+      rw [(base_instruction_lowers _ _ _ _ ordinary).1] at lower
       cases lower
       rw [Rv64i.Configured.laneWords_of_baseLines lines] at lane
       have decoded := (Rv64i.laneWords_relation _ _ _ _ ob.pos).mp lane
@@ -305,11 +305,10 @@ open MachineProof (Selected selectedRows adviceCode adviceRecord)
 open Run.Sound (regAt regAt_zero regAt_succ regVal_eq_regAt pcAt nextPc_eq
   post_read ofNat_reg_eq_zero ofNat_reg_inj setWidth_ofNat_reg wordOf_zero
   wordOf_add wordOf_mul wordOf_eq_of_bits bitHom_injective)
-open private integerEntries loadsAdmitted from
-  BinaryJoltQed.Piop.Composition.Proofs.Machine.Entries
+open BinaryJoltQed.Piop.Composition.MachineProof (integer_records_hold crossing_loads_admitted)
 open private classRepresentative from BinaryJoltQed.Spec.Proofs.RunHeader
 open private classOf from BinaryJoltQed.Spec.Proofs.Counts
-open private lower_of_base_instruction cycleRelation_m_iff from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers m_row_cycleRelation_iff)
 
 variable {shape : Shape} (inst : Instance shape) (sheets : Witness shape)
 
@@ -423,7 +422,7 @@ private theorem replayCounts (base : BaseIdentities inst sheets) (integer : Inte
   · exact fun _ _ _ _ eq => Fin.ext eq
 
 /-- The aligned load equation also forces a discarded write to zero. -/
-private theorem discardAligned {cfg : Configuration} (lines : cfg.BaseLines)
+theorem aligned_discard_zero {cfg : Configuration} (lines : cfg.BaseLines)
     {low pc : Word} {i : Instr} {row : BytecodeRow} {base : BaseWords} {parts : SourceParts}
     (lower : Rv64i.Configured.lower cfg low pc i = some row)
     (pos : parts.pos.toNat < 64)
@@ -444,7 +443,7 @@ private theorem discardAligned {cfg : Configuration} (lines : cfg.BaseLines)
     exact lane
   | true =>
     have mul : i.inM = false := by cases i <;> first | rfl | contradiction
-    rw [(lower_of_base_instruction _ _ _ _ mul).1] at lower
+    rw [(base_instruction_lowers _ _ _ _ mul).1] at lower
     cases lower
     have decoded := (Rv64i.Configured.laneWords_relation _ _ _ _ _ pos).mp lane
     cases i with
@@ -484,8 +483,8 @@ private theorem integerStep {K : ℕ} {cfg : Configuration} {prog : Program} {w 
     all_goals
       dsimp only [rowOf] at lower
       cases lower
-      have checked := (cycleRelation_m_iff _ _ _ _ _ _ _ _ base parts pos).mp lane
-      apply (cycleRelation_m_iff _ _ _ _ _ _ _ _ words parts pos).mpr
+      have checked := (m_row_cycleRelation_iff _ _ _ _ _ _ _ _ base parts pos).mp lane
+      apply (m_row_cycleRelation_iff _ _ _ _ _ _ _ _ words parts pos).mpr
       exact ⟨checked.1, checked.2⟩
   have arg : Rv64i.Configured.IntegerRecord row words := by
     exact int
@@ -544,7 +543,7 @@ private theorem stepAtM (base : BaseIdentities inst sheets) (records : StraddleI
     exact ⟨addr, i, bc, eq, lower, stored⟩
   have loads : CrossingLoadsAdmitted cfg (routes inst).straddleLoad B widths pub := by
     cases hz : shape.configuration.zicclsm with
-    | true => exact loadsAdmitted inst sheets ⟨hz, ordinary⟩ records
+    | true => exact crossing_loads_admitted inst sheets ⟨hz, ordinary⟩ records
     | false =>
       intro _ t cross
       unfold crossingBit Bytecode.BytecodeRow.crossesWord at cross
@@ -553,7 +552,7 @@ private theorem stepAtM (base : BaseIdentities inst sheets) (records : StraddleI
     (fun t => by obtain ⟨k, _, bc, addr, _, stored⟩ := selected t; exact ⟨k, bc, addr, stored⟩) loads
   obtain ⟨_, embed, lanes⟩ := (MachineProof.residualsIff routing records).mp base.1
   cases boolBits_eq_of_embed (b₁ := B) embed
-  obtain ⟨_, ei, integerAt⟩ := integerEntries inst sheets integer
+  obtain ⟨_, ei, integerAt⟩ := integer_records_hold inst sheets integer
   cases boolBits_eq_of_embed (b₁ := B) ei
   obtain ⟨_, _, es, checked⟩ := records
   cases boolBits_eq_of_embed (b₁ := B) es
@@ -566,7 +565,7 @@ private theorem stepAtM (base : BaseIdentities inst sheets) (records : StraddleI
       (fun lower pos lane dest store => ?_) i t.val t.isLt.le
     cases hz : cfg.zicclsm with
     | true => exact rdWriteValue_eq_zero_of_lowered ⟨hz, ordinary⟩ lower pos lane dest store
-    | false => exact discardAligned ⟨hz, ordinary⟩ lower pos lane dest store
+    | false => exact aligned_discard_zero ⟨hz, ordinary⟩ lower pos lane dest store
   have history (r : Fin 32) (hr : r ≠ 0) : σ.read (BitVec.ofNat 5 r.val) =
       wordOf (fun i => regAt widths (boolTable B) pub r i j.val) :=
     (congrFun (Constraints.Run.Epoch1.stateAt_read (rows := []) rs j.val) _).trans

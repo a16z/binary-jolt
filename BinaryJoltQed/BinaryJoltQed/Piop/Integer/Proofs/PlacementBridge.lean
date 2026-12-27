@@ -23,8 +23,8 @@ namespace BinaryJoltQed.Piop.Integer
 
 open Interactive BinaryJoltQed.Piop.Integer.Records
 open Protocol.Layout (usedColumns)
-open private rank_record rank_none record_rank from
-  BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records
+  (atRank_recordRanks atRank_eq_none_iff recordRanks_of_atRank)
 open private HonestPlacement.selected HonestPlacement.recordFacts from
   BinaryJoltQed.Piop.Integer.Proofs.Placement
 
@@ -208,7 +208,7 @@ theorem honestPlacement_packedBridge : HonestPlacementPackedBridge := by
     | some r => exact execution.advice_fits op i r found
   obtain ⟨w, preserved, reads, unused⟩ :=
     packed_witness p admitted execution.table execution.witness cycles words words_fit
-      p.atRank fits (rank_record p) (rank_none p) (upper_lookup p admitted)
+      p.atRank fits (atRank_recordRanks p) (atRank_eq_none_iff p) (upper_lookup p admitted)
   have recovered (op : MOpcode) (i : ℕ) (hi : i < plan.layout.counts op) :
       ∃ record, (plan.decoded execution.witness op)[i]? = some record ∧
         (p.pointer w op i).val = record.cycle ∧ p.advice w op i = record.advice.setWidth 64 := by
@@ -247,7 +247,7 @@ theorem honestPlacement_packedBridge : HonestPlacementPackedBridge := by
         rw [written]
         obtain ⟨op, i, record, t, _, found, _, target, _, _, time, decoded, _⟩ :=
           (honestPlacement_projects plan execution).2.2.2.2.2 rank active
-        obtain ⟨hi, slot⟩ := record_rank p ((rank_eq packing tiles.1 rank).trans found)
+        obtain ⟨hi, slot⟩ := recordRanks_of_atRank p ((rank_eq packing tiles.1 rank).trans found)
         have stored := (reads op i hi).2.2
         have pointer : cycles op i = cycle := by
           have equal := Option.some.inj (target.symm.trans points)

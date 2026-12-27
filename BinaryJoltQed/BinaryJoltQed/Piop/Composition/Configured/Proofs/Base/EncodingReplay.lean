@@ -22,7 +22,7 @@ open BinaryJoltQed.Run.Sound (regAt regAt_zero regAt_succ regVal_eq_regAt)
 open BinaryJoltQed.Piop.Composition.MachineProof (crossingDisabled noCrossingFamily)
 open BinaryJoltQed.Machine.Run.Replay (Cycle selection)
 open private register_no_access from BinaryJoltQed.Constraints.Run.Proofs.Registers
-open private lower_of_base_instruction from BinaryJoltQed.Cycle.M
+open BinaryJoltQed.Rv64i.Configured (base_instruction_lowers)
 open private final_row memory from BinaryJoltQed.Machine.Run.Proofs.Complete
 
 section Cycle
@@ -49,7 +49,7 @@ private theorem registerUpdate (lines : cfg.BaseLines ∧ prog.Aligned)
     | false => exact (register_no_access lines.1.2 lower ob lane integer access even).2 dest
     | true =>
       have ordinary : i.inM = false := by cases i <;> first | rfl | contradiction
-      rw [(lower_of_base_instruction _ _ _ _ ordinary).1] at lower
+      rw [(base_instruction_lowers _ _ _ _ ordinary).1] at lower
       cases lower
       have decoded := (Configured.laneWords_relation _ _ _ _ _ ob.pos).mp lane
       rw [Configured.decodedRelation_of_baseLines lines.1] at decoded

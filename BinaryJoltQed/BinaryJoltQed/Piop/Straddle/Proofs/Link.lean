@@ -138,12 +138,12 @@ private theorem linearLink_degree (key : Fin 3 → ι) (code address value : F12
     ((totalDegree_add _ _).trans (max_le (hTerm 0 code) (hTerm 1 address))) (hTerm 2 value))
 
 /-- The Boolean equality weight as a polynomial in the record coordinates. -/
-private def recordBasis (coord : Fin m → ι) (index : Fin (2 ^ m)) : MvPolynomial ι F128 :=
+def recordEqBasis (coord : Fin m → ι) (index : Fin (2 ^ m)) : MvPolynomial ι F128 :=
   ∏ i, (1 + X (coord i) + C (bits index i))
 
 /-- There is one affine equality factor for each record coordinate. -/
-private theorem recordBasis_degree (coord : Fin m → ι) (index : Fin (2 ^ m)) :
-    (recordBasis coord index).totalDegree ≤ m := by
+theorem recordEqBasis_degree (coord : Fin m → ι) (index : Fin (2 ^ m)) :
+    (recordEqBasis coord index).totalDegree ≤ m := by
   refine (totalDegree_finsetProd _ _).trans ?_
   calc
     _ ≤ ∑ _i : Fin m, 1 := by
@@ -155,11 +155,11 @@ private theorem recordBasis_degree (coord : Fin m → ι) (index : Fin (2 ^ m)) 
 private def discrepancy (family : Family) (cycles : Fin (2 ^ n) → LinkCycle)
     (records : Fin (2 ^ m) → Option StraddleRecord) (b : Fin 6 → F128)
     (key : Fin 3 → ι) (coord : Fin m → ι) : MvPolynomial ι F128 :=
-  (∑ j, (∑ i, recordBasis coord i * C (match records i with
+  (∑ j, (∑ i, recordEqBasis coord i * C (match records i with
     | some record => if record.cycle = j.val then (1 : F128) else 0
     | none => 0)) * linearLink key (cycles j).code (lift (cycles j).address b)
         (lift (cycles j).rdPre b + loadIncrement family (lift (cycles j).inc b))) -
-  ∑ i, recordBasis coord i * match records i with
+  ∑ i, recordEqBasis coord i * match records i with
     | some record => linearLink key (kindCodeField record.kind)
         (lift (BitVec.ofNat 64 (8 * record.baseWord)) b + lift (BitVec.ofNat 64 record.offset) b)
         (lift (recordValueWord family record) b)
@@ -176,9 +176,9 @@ private theorem discrepancy_degree (family : Family) (cycles : Fin (2 ^ n) → L
       (Nat.add_le_add ?_ (linearLink_degree _ _ _ _))
     refine totalDegree_finsetSum_le fun i _ => (totalDegree_mul _ _).trans ?_
     rw [totalDegree_C, Nat.add_zero]
-    exact recordBasis_degree coord i
+    exact recordEqBasis_degree coord i
   · refine totalDegree_finsetSum_le fun i _ => (totalDegree_mul _ _).trans
-      (Nat.add_le_add (recordBasis_degree coord i) ?_)
+      (Nat.add_le_add (recordEqBasis_degree coord i) ?_)
     cases records i with
     | none => simp
     | some record => exact linearLink_degree _ _ _ _
@@ -189,7 +189,7 @@ private theorem discrepancy_zero (family : Family) (cycles : Fin (2 ^ n) → Lin
     (key : Fin 3 → ι) (coord : Fin m → ι) (x : ι → F128) :
     MvPolynomial.eval x (discrepancy family cycles records b key coord) = 0 ↔
       LinkIdentityAt family cycles records (LinkCoefficients.ofVector (x ∘ key)) b (x ∘ coord) := by
-  simp only [discrepancy, map_sub, map_sum, map_mul, recordBasis, map_prod, map_add,
+  simp only [discrepancy, map_sub, map_sum, map_mul, recordEqBasis, map_prod, map_add,
     map_one, eval_X, eval_C, sub_eq_zero]
   unfold LinkIdentityAt
   refine iff_of_eq (congrArg₂ Eq ?_ ?_)
@@ -269,7 +269,7 @@ theorem straddleLinkDraw_knowledge_sound : StraddleLinkDrawKnowledgeSound := by
 /-! ## Replay of the link vector -/
 
 /-- A successful field draw consumes precisely the entries of the returned vector. -/
-private theorem draw_prefix {n : ℕ} {drawn unused : List F128} {values : Vector F128 n}
+theorem drawF_replay_prefix {n : ℕ} {drawn unused : List F128} {values : Vector F128 n}
     (h : (drawF (ε := StageError) n).runReplay drawn = .ok (values, unused)) :
     drawn = values.toList ++ unused := by
   simp only [drawF, FS.runReplay] at h
@@ -302,7 +302,7 @@ private theorem link_vector_prefix {n : ℕ} {width : Fin n → ℕ}
     obtain ⟨point, tail, hPoint, h⟩ := runReplay_bind_ok h
     obtain ⟨remaining, last, hRemaining, h⟩ := runReplay_bind_ok h
     cases h
-    rw [draw_prefix hCoeff, draw_prefix hPoint, ih hRemaining]
+    rw [drawF_replay_prefix hCoeff, drawF_replay_prefix hPoint, ih hRemaining]
     simp only [List.finRange_succ, List.flatMap_cons, List.flatMap_map, List.append_assoc]
     rw [← ofFn_getElem_eq_toList coeff, ← ofFn_getElem_eq_toList point]
     rfl

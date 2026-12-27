@@ -19,7 +19,7 @@ open Interactive Interaction Hosted Integer Integer.Records Integer.Bridge Verif
 open Router Reduce.Ports Openings Reduce.Cycles
 open private bridge_tiles original_table from
   BinaryJoltQed.Piop.Composition.Configured.Proofs.Base.Completion
-open private record_rank from BinaryJoltQed.Piop.Integer.Records.Proofs.Bridge
+open BinaryJoltQed.Piop.Integer.Records (recordRanks_of_atRank)
 open private MachineProofs.native_record MachineProofs.native_record_eq MachineProofs.packed_native
   from BinaryJoltQed.Piop.Integer.Bridge.Proofs.CommittedFront
 open private LivePlan.members_represent from
@@ -55,7 +55,7 @@ private theorem source (matched : live.Matches read view) (d : B.Data)
     rw [Bridge.RecordPlacement.recordAt, bridge_tiles live matched]
     exact found
   rw [live.rank_record_eq] at found
-  obtain ⟨bound, placed⟩ := record_rank p found
+  obtain ⟨bound, placed⟩ := recordRanks_of_atRank p found
   have reads := p.checked_reads read view matched.commitment d
     live.placement_admitted.2.2.2.2.2.2.1 hot positions selected
   let cycle := p.pointer (read d) op i
