@@ -4,7 +4,7 @@
 use super::code::Domain;
 use super::error::{try_vec, WhirError, WhirPart};
 use super::mask::MaskWeight;
-use super::params::{shrinks, Level, LevelKind, Queries};
+use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
 use crate::grinding::GrindBits;
 use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 
@@ -107,6 +107,114 @@ impl Lanes {
             Lanes::Shifted => Domain::Shifted,
             Lanes::Private { .. } => Domain::Shifted,
         }
+    }
+}
+
+/// The difficulties of a private join's shared sites (`specs/zk-whir.md`,
+/// "Opening event order"): `η`, the entry after every source's mask claim,
+/// and each of the `k` common rounds. A zero-bit site carries no nonce.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JoinSites {
+    pub bridge: Option<GrindBits>,
+    pub entry: Option<GrindBits>,
+    pub rounds: Vec<Option<GrindBits>>,
+}
+
+/// Where a source's `D` folded rows land in the level 0 of a join's tail: its
+/// `K` message rows from `main`, the rest from `extra`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slots {
+    pub message: usize,
+    pub main: usize,
+    pub extra: usize,
+}
+
+impl Slots {
+    /// The tail row of folded row `r`.
+    pub fn row(&self, r: usize) -> usize {
+        match r.checked_sub(self.message) {
+            None => self.main + r,
+            Some(extra) => self.extra + extra,
+        }
+    }
+}
+
+/// A synchronized entrance of private sources into one tail
+/// (`specs/zk-whir.md`, "Joint entrance for several sources"). Each source's
+/// level 0 is nonfinal and folds the common `k`. The tail's level 0 holds the
+/// sources' message rows in source order, zeros up to its `2^μ` main rows,
+/// then their extra rows in the same order as its carry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivateJoin {
+    sources: Vec<Schedule>,
+    slots: Vec<Slots>,
+    sites: JoinSites,
+    tail: Schedule,
+}
+
+impl PrivateJoin {
+    /// Refuses fewer than two sources, a clear or a one-level source, a fold
+    /// count of zero or other than the sites' rounds, and a tail with a bridge site, on
+    /// another domain, or whose level 0 is not the least power of two of main
+    /// rows over the sources' messages with their extra rows as carry.
+    pub fn new(
+        sources: Vec<Schedule>,
+        sites: JoinSites,
+        tail: Schedule,
+    ) -> Result<Self, WhirError> {
+        let invalid = WhirError::InvalidSchedule { level: 0 };
+        let lanes = tail.private_level(0)?.ok_or(invalid.clone())?;
+        let main = lanes.main();
+        let (mut at, mut extra) = (0usize, main);
+        let mut slots = Vec::with_capacity(sources.len());
+        for source in &sources {
+            let lanes = source.private_level(0)?.ok_or(invalid.clone())?;
+            let first = source
+                .levels()
+                .first()
+                .filter(|_| source.levels().len() > 1);
+            if first.map(|level| level.k) != Some(sites.rounds.len())
+                || source.domain() != tail.domain()
+            {
+                return Err(invalid);
+            }
+            let message = lanes.coefficients() - lanes.extra();
+            slots.push(Slots {
+                message,
+                main: at,
+                extra,
+            });
+            at = at.checked_add(message).ok_or(invalid.clone())?;
+            extra = extra.checked_add(lanes.extra()).ok_or(invalid.clone())?;
+        }
+        let exact = at.checked_next_power_of_two() == Some(main) && extra - main == lanes.carry();
+        let bridged = tail.parameters().bridge_grind_bits.is_some();
+        if sources.len() < 2 || sites.rounds.is_empty() || !exact || bridged {
+            return Err(invalid);
+        }
+        Ok(Self {
+            sources,
+            slots,
+            sites,
+            tail,
+        })
+    }
+
+    pub fn sources(&self) -> &[Schedule] {
+        &self.sources
+    }
+
+    /// Each source's [`Slots`], in source order.
+    pub fn slots(&self) -> &[Slots] {
+        &self.slots
+    }
+
+    pub fn sites(&self) -> &JoinSites {
+        &self.sites
+    }
+
+    pub fn tail(&self) -> &Schedule {
+        &self.tail
     }
 }
 
@@ -350,6 +458,11 @@ impl LaneDimensions {
             span_log: transform_span(coefficients)?.ilog2() as usize,
             mask: MaskWeight::new(k, rows.m, rows.p, last)?,
         })
+    }
+
+    /// `l·K`, the flat coefficients before the carry.
+    pub fn main(&self) -> usize {
+        self.values / self.rows.coefficients * self.message
     }
 
     /// The public fields after the main rows: level 0's carry, then the
