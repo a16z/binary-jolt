@@ -6,6 +6,8 @@
 
 #[path = "../binary-jolt-integer/src/field/recipe.rs"]
 mod affine_recipe;
+#[path = "build/engine_codegen.rs"]
+mod engine_codegen;
 #[path = "build/nvcc_cache.rs"]
 mod nvcc_cache;
 #[path = "build/record_codegen.rs"]
@@ -622,6 +624,7 @@ fn port_limits(out: &Path) -> Result<(), Box<dyn Error>> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build/engine_codegen.rs");
     println!("cargo:rerun-if-changed=build/nvcc_cache.rs");
     println!("cargo:rerun-if-changed=build/record_codegen.rs");
     println!("cargo:rerun-if-changed=build/round_codegen.rs");
@@ -661,6 +664,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::write(out.join("prime_meter.rs"), reservation)?;
     port_limits(&out)?;
     round_codegen::generate(&out)?;
+    engine_codegen::generate(&out)?;
     record_codegen::generate(&out)?;
     if env::var_os("CARGO_FEATURE_TEST_UTILS").is_some() {
         println!("cargo:rustc-link-search=native={}", out.display());

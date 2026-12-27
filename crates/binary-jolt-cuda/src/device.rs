@@ -4,6 +4,7 @@ pub(crate) mod advice;
 mod budget;
 mod context;
 pub(crate) mod encoding;
+pub mod engine;
 mod error;
 mod expand;
 mod ffi;
