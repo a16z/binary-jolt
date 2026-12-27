@@ -2287,6 +2287,8 @@ import BinaryJoltQed.Piop.Stages.M.Front.Cert
 import BinaryJoltQed.Piop.Stages.M.Front.Context
 import BinaryJoltQed.Piop.Stages.M.Front.Exponent
 import BinaryJoltQed.Piop.Stages.M.Front.Prefix
+import BinaryJoltQed.Piop.Stages.M.Outer.AuxHost
+import BinaryJoltQed.Piop.Stages.M.Outer.AuxOpening
 import BinaryJoltQed.Piop.Stages.M.Outer.Decoder
 import BinaryJoltQed.Piop.Stages.M.Outer.DecoderCert
 import BinaryJoltQed.Piop.Stages.M.Tail.BytecodeCert
