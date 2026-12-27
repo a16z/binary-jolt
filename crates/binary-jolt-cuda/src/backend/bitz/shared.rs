@@ -1,7 +1,9 @@
 //! One device reduction inside the shared BitZ envelope.
 
+#[cfg(feature = "cuda")]
 use super::BitzError;
 use crate::backend::{device, CudaSession};
+use crate::device::DeviceTable;
 use crate::keccak_gkr::KeccakGkrBackend;
 #[cfg(feature = "cuda")]
 use crate::keccak_gkr::{
@@ -11,8 +13,11 @@ use crate::keccak_gkr::{
 use binary_jolt_keccak::{LayerChallenge, ProveError, ProverBackend, RoundEvaluations, Shape};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::bigint::SharedKeccakDriver;
+#[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::Output;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::grinding::VectorProver;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::F128;
 use std::cell::RefCell;
@@ -40,8 +45,8 @@ struct SharedKeccakState {
 }
 
 /// Handle to the resident Keccak GKR backend shared with [`Kernels`] on one stream.
+#[cfg(feature = "cuda")]
 pub(super) struct SharedTickHandle {
-    #[cfg(feature = "cuda")]
     state: Rc<RefCell<SharedKeccakState>>,
 }
 
@@ -114,6 +119,7 @@ impl SharedTickHandle {
     }
 }
 
+#[cfg(feature = "cuda")]
 impl Shared<'_, '_> {
     pub(super) fn prove(
         self,
@@ -126,7 +132,6 @@ impl Shared<'_, '_> {
             &SharedTickHandle,
         ) -> Result<(), BinaryJoltProverError>,
     ) -> Result<(), BinaryJoltProverError> {
-        #[cfg(feature = "cuda")]
         let device_ticked_mask = {
             let mut mask = 0u32;
             for tick in self.driver.plan().ticks() {
@@ -146,8 +151,6 @@ impl Shared<'_, '_> {
             }
             mask
         };
-        #[cfg(not(feature = "cuda"))]
-        let device_ticked_mask = 0u32;
         let shared_slot: Rc<RefCell<Option<SharedTickHandle>>> = Rc::new(RefCell::new(None));
         let seed_slot = Rc::clone(&shared_slot);
         let run_slot = Rc::clone(&shared_slot);
@@ -164,10 +167,7 @@ impl Shared<'_, '_> {
                         self.receipt,
                         device_ticked_mask,
                     )?;
-                    #[cfg(feature = "cuda")]
                     let handle = kernels.handle();
-                    #[cfg(not(feature = "cuda"))]
-                    let handle = SharedTickHandle {};
                     *seed_slot.borrow_mut() = Some(handle);
                     Ok((kernels, lanes))
                 },
@@ -186,6 +186,20 @@ impl Shared<'_, '_> {
         }
         Ok(())
     }
+}
+
+fn reserve_keccak_arena(
+    session: &CudaSession<'_>,
+) -> Result<Option<DeviceTable<u8>>, BinaryJoltProverError> {
+    let ctx = &session.context;
+    let keccak_slot = session
+        .active_strict_release_cut()
+        .and_then(|families| session.shape.keccak_for(&families))
+        .or(session.shape.keccak);
+    keccak_slot
+        .map(|(id, bytes)| ctx.reserve(id, bytes))
+        .transpose()
+        .map_err(device)
 }
 
 // The ticked wrapper uses ProveError. Count only completed endpoint downloads
@@ -210,34 +224,35 @@ impl<'a> Kernels<'a> {
         point: &[F128],
         completion: &'a mut Option<Completed>,
     ) -> Result<(Self, Vec<[F128; 25]>), BinaryJoltProverError> {
-        Self::seed_with_mask(session, shape, inputs, point, completion, 0)
+        let ctx = &session.context;
+        let arena = reserve_keccak_arena(session)?;
+        if arena.is_some() {
+            // Earlier users of the same range may have queued copies.
+            ctx.sync().map_err(device)?;
+        }
+        let (device, lanes) =
+            KeccakGkrBackend::shared(ctx.device().ordinal, shape, inputs, point, arena)
+                .map_err(device)?;
+        Ok((
+            Self {
+                state: Rc::new(RefCell::new(SharedKeccakState { device, layers: 0 })),
+                completion,
+            },
+            lanes,
+        ))
     }
 
+    #[cfg(feature = "cuda")]
     fn seed_with_mask(
         session: &CudaSession<'_>,
         shape: Shape,
         inputs: &[&[[u64; 25]]],
         point: &[F128],
         completion: &'a mut Option<Completed>,
-        #[cfg_attr(
-            not(feature = "cuda"),
-            expect(
-                unused_variables,
-                reason = "host emulation runs ticks without device shared-tick scheduling"
-            )
-        )]
         ticked_mask: u32,
     ) -> Result<(Self, Vec<[F128; 25]>), BinaryJoltProverError> {
         let ctx = &session.context;
-        let keccak_slot = session
-            .active_strict_release_cut()
-            .and_then(|families| session.shape.keccak_for(&families))
-            .or(session.shape.keccak);
-        let arena = keccak_slot
-            .map(|(id, bytes)| ctx.reserve(id, bytes))
-            .transpose()
-            .map_err(device)?;
-        #[cfg(feature = "cuda")]
+        let arena = reserve_keccak_arena(session)?;
         if ticked_mask != 0
             && (arena.is_none()
                 || !(5..=SHARED_MAX_Y_VARS).contains(&shape.y_vars())
@@ -249,17 +264,9 @@ impl<'a> Kernels<'a> {
             // Earlier users of the same range may have queued copies.
             ctx.sync().map_err(device)?;
         }
-        #[cfg_attr(
-            not(feature = "cuda"),
-            expect(
-                unused_mut,
-                reason = "device ticked mask is set only under the cuda feature"
-            )
-        )]
         let (mut device, lanes) =
             KeccakGkrBackend::shared(ctx.device().ordinal, shape, inputs, point, arena)
                 .map_err(device)?;
-        #[cfg(feature = "cuda")]
         device.set_ticked_layers(ticked_mask);
         Ok((
             Self {

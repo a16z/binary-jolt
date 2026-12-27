@@ -576,6 +576,22 @@ __global__ void forest_dense_prep(ForestWriter* w, unsigned* fault,
     bjc_records::latch(fault,unsigned(BatchStatus::Geometry));
 }
 
+// One-pass cross-block GF(2^128) accumulation: thread 0 of each block XORs
+// its block-reduced partial into `reply[0..A]` without a second reduction pass.
+template<unsigned A>
+__device__ __forceinline__ void forest_block_xor_reply(const F128 (&sums)[A], F128* reply) {
+  F128 reduced[A];
+  bjc::block_reduce(sums, reduced);
+  if (!threadIdx.x) {
+    #pragma unroll
+    for (unsigned h = 0; h < A; ++h) {
+      auto* words = reinterpret_cast<unsigned long long*>(reply + h);
+      atomicXor(words, static_cast<unsigned long long>(reduced[h].lo));
+      atomicXor(words + 1, static_cast<unsigned long long>(reduced[h].hi));
+    }
+  }
+}
+
 template<unsigned A>
 __device__ __forceinline__ void forest_dense_eval_cols(const ForestBank& bank,
                                                        const BatchCursor& b,
@@ -652,16 +668,7 @@ __device__ __forceinline__ void forest_dense_eval_cols(const ForestBank& bank,
     if (slot >= work) { slot -= work; ++group; }
   }
 
-  F128 reduced[A];
-  bjc::block_reduce(sums,reduced);
-  if (!threadIdx.x) {
-    #pragma unroll
-    for (unsigned h = 0; h < A; ++h) {
-      auto* words = reinterpret_cast<unsigned long long*>(reply+h);
-      atomicXor(words,reduced[h].lo);
-      atomicXor(words+1,reduced[h].hi);
-    }
-  }
+  forest_block_xor_reply<A>(sums, reply);
 }
 
 template<unsigned A>
@@ -707,16 +714,7 @@ __device__ __forceinline__ void forest_dense_eval_rows(const ForestBank& bank,
     const F128 weight = batch_weight(b.point+b.next+1,r.stop-b.next-1,i);
     forest_eval_add<A,false>(at_one,lo,hi,weight,sums);
   }
-  F128 reduced[A];
-  bjc::block_reduce(sums,reduced);
-  if (!threadIdx.x) {
-    #pragma unroll
-    for (unsigned h = 0; h < A; ++h) {
-      auto* words = reinterpret_cast<unsigned long long*>(reply+h);
-      atomicXor(words,reduced[h].lo);
-      atomicXor(words+1,reduced[h].hi);
-    }
-  }
+  forest_block_xor_reply<A>(sums, reply);
 }
 
 template<bool Columns>
@@ -876,16 +874,7 @@ __device__ __forceinline__ void forest_evaluate(const ForestBank& bank, const Ba
       forest_eval_add<A,false>(at_one,lo,hi,weight,sums);
     }
   }
-  F128 reduced[A];
-  bjc::block_reduce(sums,reduced);
-  if (!threadIdx.x) {
-    #pragma unroll
-    for (unsigned h = 0; h < A; ++h) {
-      auto* words = reinterpret_cast<unsigned long long*>(reply+h);
-      atomicXor(words,reduced[h].lo);
-      atomicXor(words+1,reduced[h].hi);
-    }
-  }
+  forest_block_xor_reply<A>(sums, reply);
 }
 
 __device__ __forceinline__ void forest_bucket_eval(const F128* table, uint64_t group,
@@ -1048,16 +1037,7 @@ __global__ void forest_round_buckets(ForestWriter* w, unsigned* fault,
     }
   }
 
-  F128 reduced[4];
-  bjc::block_reduce(sums,reduced);
-  if (!threadIdx.x) {
-    #pragma unroll
-    for (unsigned h = 0; h < 4; ++h) {
-      auto* words = reinterpret_cast<unsigned long long*>(reply+h);
-      atomicXor(words,static_cast<unsigned long long>(reduced[h].lo));
-      atomicXor(words+1,static_cast<unsigned long long>(reduced[h].hi));
-    }
-  }
+  forest_block_xor_reply<4>(sums, reply);
 }
 
 // Stage the active group tile's folded pattern tables in shared memory so
@@ -1226,16 +1206,7 @@ __global__ void forest_round_striped_packed(ForestWriter* w, unsigned* fault,
       sums[h] = f128_add(sums[h], f128_mul(outer, tile_sums[h]));
   }
 
-  F128 reduced[4];
-  bjc::block_reduce(sums,reduced);
-  if (!threadIdx.x) {
-    #pragma unroll
-    for (unsigned h = 0; h < 4; ++h) {
-      auto* words = reinterpret_cast<unsigned long long*>(reply+h);
-      atomicXor(words,static_cast<unsigned long long>(reduced[h].lo));
-      atomicXor(words+1,static_cast<unsigned long long>(reduced[h].hi));
-    }
-  }
+  forest_block_xor_reply<4>(sums, reply);
 }
 
 template<bool Packed>
