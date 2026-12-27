@@ -41,7 +41,7 @@ for any slot geometry (`slotWeightOf`, `slotFoldOf`) and any routed witness
 
 The stage that uses these facts makes these verifier draws and reads, in transcript order; `k` is
 the number of declared straddle families. Paths are under `crates/binary-jolt-verifier/src/`.
-The lane pair and the member coefficient `c_0` are the draws that the value bind
+The lane pair and the two slot multipliers `c_0` and `α` are the draws that the value bind
 (`Zicclsm/ValueBind.lean`) leaves to this stage.
 
 | Step | Values | Rust | When |
