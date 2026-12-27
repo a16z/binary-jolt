@@ -21,7 +21,7 @@ The input claims (`CycleInputClaims`), with the stage that leaves each (Rust gat
   IncLink and straddle claims;
 * after the `router.cycles` batch, when the program has integer arithmetic, the bridge claim,
   another added column claim
-  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles`, lines 692-799, passed at
+  (`crates/binary-jolt-verifier/src/verifier/lanes.rs::read_cycles`, lines 692-795, passed at
   `crates/binary-jolt-verifier/src/verifier/reduce.rs:38`). The integer arithmetic proofs
   (BitZ: proofs over prime fields that end at weighted claims on trace words) read some committed
   trace columns that no router claim covers; the bridge claim is a random combination of those

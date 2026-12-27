@@ -726,8 +726,8 @@ impl<T: SessionTranscript, St, V: Clone + 'static> RouterSession<'_, '_, T, St, 
             reflected,
         };
         let families = checked.families();
-        let bigint_values = (bigint_fields.as_deref())
-            .map(|fields| BigintCycleValues::from_fields(fields, families))
+        let bigint_values = bigint_fields
+            .map(|fields| BigintCycleValues::from_fields(&fields, families))
             .transpose()?;
         let r_bit = self.slots.x.get(..6).ok_or(ProofDecodeError::ProofShape)?;
         let r_3 = output.r_3();

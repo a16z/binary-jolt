@@ -96,7 +96,7 @@ six coordinates of the slot point, the cycle point $r_3$, then Xbigint's cycle v
 Why Xbigint's values are an `Option` inside its gate: Rust decodes them only when the shape has
 Xbigint records.
 `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:732-733`
-(`r_bit`, `r_3`) and `:729-735` (`bigint_values`) -/
+(`r_bit`, `r_3`) and `:729-731` (`bigint_values`) -/
 structure CycleDraws (s : Shape) : Type where
   /-- The word-bit point $r_{\mathrm{bit}}$. -/
   bitPoint : Fin wordBits → F128

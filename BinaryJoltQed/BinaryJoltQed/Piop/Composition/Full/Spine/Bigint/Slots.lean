@@ -22,7 +22,7 @@ requires one coefficient per gather
 gathers push no weight to the cycles; the `Advice` and `Imm` gathers push one weight per class.
 
 The RAM pair is built as Keccak's RAM pair (`Keccak.Link.registerGathers`): Rust's loop over
-the native endpoints at `bigint.rs:341-355` is the same as Keccak's
+the native endpoints at `bigint.rs:343-358` is the same as Keccak's
 `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers_with`.
 
 ## Main definitions
