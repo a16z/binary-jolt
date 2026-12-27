@@ -2403,6 +2403,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.AdmittedHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.BaseBound
 import BinaryJoltQed.Piop.Stages.Zicclsm.Bytecode
 import BinaryJoltQed.Piop.Stages.Zicclsm.BytecodeCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.CertRegimes
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.Bytecode
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.BytecodeCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Committed.ColumnFolds
