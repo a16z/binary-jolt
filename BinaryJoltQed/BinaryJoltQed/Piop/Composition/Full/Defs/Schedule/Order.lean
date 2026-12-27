@@ -536,7 +536,7 @@ of another source has the empty list. A source with no records adds no member.
 * `routerCycles`: `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`,
   `:661`.
 * `coverage`: one term per source in a sum, so order does not matter,
-  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:14`.
+  `crates/binary-jolt-verifier/src/stages/router/cycles/ports/coverage.rs:15`.
 * `memoryRead`: the port families' protection draws, `Ledger.Full.FullShape.readEvents`.
 * `memoryBytecode`: `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`.
 * `reduceCycles`: by family code,

@@ -46,8 +46,8 @@ Read the right side as the vector draw of `n` elements without its length check.
 needed: each single draw takes one element, which always fits.
 `crates/binary-jolt-verifier/src/bitz/bridge/mod.rs::draw`,
 `crates/binary-jolt-verifier/src/bitz/bridge/reads.rs::ReadPlan::column_claim`,
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:346` (`RegisteredBigint::register`),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:363` (`RegisteredBigint::register`) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:348` (`RegisteredBigint::register`),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:365` (`RegisteredBigint::register`) -/
 theorem runDuplexFrom_drawScalars_bind_squeeze {β : Type} :
     ∀ (n : Nat) (k : (Fin n → F128) → FS String β) (d : Duplex) (acc : Array F128),
       FS.runDuplexFrom ((Piop.Integer.Bridge.drawScalars n).bind k) d acc =
