@@ -330,7 +330,7 @@ fn prepare_job<P: NodeProver>(
     reduced_cap_fallback: bool,
     prepacked: Option<Receiver<PrepackedLeaf>>,
 ) -> PreparedJob<P::Request> {
-    let (mut attempt, packed) = match prepacked.and_then(|rx| rx.recv().ok()) {
+    let (attempt, packed) = match prepacked.and_then(|rx| rx.recv().ok()) {
         Some(leaf) => (leaf.attempt, leaf.result),
         None => {
             let mut attempt = NodeAttempt {
@@ -396,7 +396,10 @@ fn spawn_next_ahead<'scope, 'env, P: NodeProver>(
     tree: &Span,
     dispatcher: &Dispatch,
     active: Option<&P::Request>,
-) -> PipelineResult<Option<ScopedJoinHandle<'scope, PreparedJob<P::Request>>>> {
+) -> PipelineResult<Option<ScopedJoinHandle<'scope, PreparedJob<P::Request>>>>
+where
+    P::Request: 'scope,
+{
     let Some(prepare_fn) = P::prepare_ahead(active) else {
         return Ok(None);
     };
