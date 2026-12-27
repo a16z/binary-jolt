@@ -14,7 +14,7 @@ value bind, as Rust does; this file proves that property.
 
 The trace gather of family $P$ in `router.slots` is
 $\sum_j (\lambda_P \omega_P(\cdot, j))^\sim(r_{\mathrm{bit}})\,
-S_P(\cdot, j)^\sim(r_{\mathrm{bit}})$ (`Zicclsm.GatherPolys.eval_step_trace`): $\omega_P$ is the
+S_P(\cdot, j)^\sim(r_{\mathrm{bit}})$ (`Zicclsm.FamilyCells.eval_traceGather`): $\omega_P$ is the
 gather weight of the value point $z_P$ that the value bind draws, $\lambda_P$ the family's trace
 coefficient and $S_P$ its trace source
 (`RdOut` for loads, `RdPreValue` for stores), indexed by word bit and cycle. Rust pairs each
@@ -69,8 +69,8 @@ variable (adm : ZicclsmAdmitted) (view : TableView adm.layout O)
 
 /-- **An undeclared slot has no trace weight.** -/
 theorem valueBindTraceWeight_eq_zero (occ : ZicclsmOccupancy) (s : Bool)
-    (hs : (occ.slot s).isSome = false) (y : ValueBindOut X occ.load occ.store) (d : O.Data)
-    (r : Fin 6 → F128) : valueBindTraceWeight adm view bitsOf occ.load occ.store s y d r = 0 := by
+    (hs : (occ.slot s).isSome = false) (y : ValueBindOutput X occ) (d : O.Data)
+    (r : Fin 6 → F128) : valueBindTraceWeight adm view bitsOf occ s y d r = 0 := by
   obtain ⟨load, store⟩ := occ
   cases load <;> cases store <;> cases s <;>
     first
@@ -79,33 +79,27 @@ theorem valueBindTraceWeight_eq_zero (occ : ZicclsmOccupancy) (s : Bool)
 
 /-- **The trace gathers after the value bind at the bit point `r`**: the trace gathers before it
 plus, for each declared family and each cycle, the pushed weight times the source. -/
-theorem eval_valueBindPolys_trace {A : GatherAcc O X} (P : GatherPolys A) :
-    ∀ (load store : Option ℕ) (y : ValueBindOut X load store) (d : O.Data) (r : Fin 6 → F128),
-      MvPolynomial.eval r ((valueBindPolys (loadValueTables adm view bitsOf)
-          (storeValueTables adm view bitsOf) P (loadCells adm view bitsOf)
-          (storeCells adm view bitsOf) load store).trace y d) =
-        MvPolynomial.eval r (P.trace y.base d) + ∑ s : Bool, ∑ j,
-          valueBindTraceWeight adm view bitsOf load store s y d r j *
-            valueBindTraceWord adm view bitsOf load store s d r j
-  | none, none, y, d, r => by
-    simp only [valueBindPolys, ValueBindOut.base, valueBindTraceWeight, Pi.zero_apply, zero_mul,
-      Finset.sum_const_zero, add_zero]
-  | some m, none, y, d, r => by
-    refine (GatherPolys.eval_step_trace P (loadCells adm view bitsOf m) y d r).trans ?_
-    rw [Fintype.sum_bool]
-    simp only [valueBindTraceWeight, Pi.zero_apply, zero_mul, Finset.sum_const_zero, zero_add]
-    rfl
-  | none, some m, y, d, r => by
-    refine (GatherPolys.eval_step_trace P (storeCells adm view bitsOf m) y d r).trans ?_
-    rw [Fintype.sum_bool]
-    simp only [valueBindTraceWeight, Pi.zero_apply, zero_mul, Finset.sum_const_zero, add_zero]
-    rfl
-  | some mL, some mS, y, d, r => by
-    refine (GatherPolys.eval_step_trace (P.step (loadCells adm view bitsOf mL))
-      (storeCells adm view bitsOf mS) y d r).trans ?_
-    rw [GatherPolys.eval_step_trace P (loadCells adm view bitsOf mL), Fintype.sum_bool, add_assoc,
-      add_comm (∑ _, _ * _) (∑ _, _ * _)]
-    rfl
+theorem eval_valueBindPolys_trace {A : GatherAcc O X} (P : GatherPolys A) (occ : ZicclsmOccupancy)
+    (y : ValueBindOutput X occ) (d : O.Data) (r : Fin 6 → F128) :
+    MvPolynomial.eval r ((valueBindPolys (loadValueTables adm view bitsOf)
+        (storeValueTables adm view bitsOf) P (loadCells adm view bitsOf)
+        (storeCells adm view bitsOf) occ).trace y d) =
+      MvPolynomial.eval r (P.trace y.claims d) + ∑ s : Bool, ∑ j,
+        valueBindTraceWeight adm view bitsOf occ s y d r j *
+          valueBindTraceWord adm view bitsOf occ s d r j := by
+  obtain ⟨load, store⟩ := occ
+  rw [Fintype.sum_bool]
+  dsimp only [valueBindPolys]
+  rw [map_add, map_add, add_assoc, add_comm (∑ _, _ * _) (∑ _, _ * _)]
+  refine congrArg (_ + ·) (congrArg₂ (· + ·) ?_ ?_)
+  · cases load
+    · simp only [IfDeclared.elim, map_zero, valueBindTraceWeight, Pi.zero_apply, zero_mul,
+        Finset.sum_const_zero]
+    · exact FamilyCells.eval_traceGather _ _ _ _
+  · cases store
+    · simp only [IfDeclared.elim, map_zero, valueBindTraceWeight, Pi.zero_apply, zero_mul,
+        Finset.sum_const_zero]
+    · exact FamilyCells.eval_traceGather _ _ _ _
 
 end Zicclsm
 
@@ -128,8 +122,8 @@ theorem zicclsmGatherTablesRead_cells :
   dsimp only [GatherPolys.start]
   rw [map_zero, zero_add, Finset.mul_sum]
   refine (OccupiedSlot.sum_val_eq adm.occupancy (fun s => ∑ j,
-      valueBindTraceWeight adm view bitsOf _ _ s y.input.gathers d y.bitPoint j *
-        (y.alpha * valueBindTraceWord adm view bitsOf _ _ s d y.bitPoint j))
+      valueBindTraceWeight adm view bitsOf _ s y.input.gathers d y.bitPoint j *
+        (y.alpha * valueBindTraceWord adm view bitsOf _ s d y.bitPoint j))
       fun s hs => ?_).trans (Finset.sum_congr rfl fun s _ => ?_)
   · simp only [valueBindTraceWeight_eq_zero adm view bitsOf _ s hs, Pi.zero_apply, zero_mul,
       Finset.sum_const_zero]
