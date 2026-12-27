@@ -16,9 +16,11 @@ use crate::key::{FamilyEntry, ProgramMetadata, StaticProfile};
 use crate::preprocessing::VerifierPreprocessing;
 use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
+use crate::whir::lanes::front_pads;
 use crate::whir::WhirBits;
 use admission::Admission;
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
+use binary_jolt_arith::layout::{MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 use binary_jolt_arith::{Addon, Layout};
 #[cfg(feature = "test-utils")]
 use common::jolt_device::MemoryLayout;
@@ -922,6 +924,18 @@ fn only_the_experimental_policy_routes_the_scheduled_zk_row() {
     assert_eq!(RegistrationDescriptor::decode(&bytes), unrouted);
 }
 
+// keep: (c) pricing the carry at the two largest admitted exponents covers every accepted pair
+#[test]
+fn front_pads_peak_at_the_admitted_maxima() {
+    for log_T in 1..=28 {
+        let peak = (1..=MAX_LOG_K_BYTECODE)
+            .flat_map(|b| (1..=MAX_LOG_K_RAM).filter_map(move |a| front_pads(log_T, b, a)))
+            .max();
+        let corner = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM);
+        assert_eq!(peak, corner, "log T = {log_T}");
+    }
+}
+
 // keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct bridge (η), entry, batches and base included, and a row that does not admit the exponent or was not admitted has none
 #[test]
 fn the_admitted_zk_row_reads_its_private_schedule() {
@@ -932,10 +946,18 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         .admit(&fields.encode())
         .unwrap();
     fields.sizes.trace_bits = 0xffff_fffe;
+    fields.sizes.ram_bits |= 1 << MAX_LOG_K_RAM;
     let full = DescriptorPolicy::experimental()
         .admit(&fields.encode())
         .unwrap();
     let row = full.descriptor();
+    let ram_max = 63 - fields.sizes.ram_bits.leading_zeros() as usize;
+    let first = row.private_trace_schedule(1).unwrap().private_lanes();
+    let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap();
+    assert_eq!(
+        first.unwrap().unwrap()[0].carry() as u64,
+        1 + pads + 70 + 129
+    );
     for log_T in 1..=31 {
         assert!(row.private_trace_schedule(log_T).is_ok(), "log T = {log_T}");
     }
@@ -949,7 +971,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         levels[0].queries,
         levels[0].grind_bits,
     );
-    assert_eq!(shape, (3, 15, 16, Queries::Count(237), bits(13)));
+    assert_eq!(shape, (3, 15, 16, Queries::Count(240), bits(13)));
     let folds: Vec<_> = levels
         .iter()
         .map(|level| level.fold_grind_bits.clone())
@@ -972,7 +994,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     );
     let lanes = schedule.private_lanes().unwrap().unwrap();
     let carries: Vec<_> = lanes.iter().map(|lanes| lanes.carry()).collect();
-    assert_eq!(carries, [1893, 496, 216]);
+    assert_eq!(carries, [2387, 756, 216]);
     let unchecked = RegistrationDescriptor::from_fields_unchecked(fields);
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
     for (row, log_T) in [
