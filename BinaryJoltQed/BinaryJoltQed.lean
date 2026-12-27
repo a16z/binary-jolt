@@ -50,6 +50,7 @@ import BinaryJoltQed.Constraints.Run.Proofs.Static
 import BinaryJoltQed.Constraints.Run.Proofs.Stored
 import BinaryJoltQed.Constraints.Run.Proofs.Variant
 import BinaryJoltQed.Constraints.Run.Proofs.VariantBlock
+import BinaryJoltQed.Constraints.Run.Proofs.ZeroRegister
 import BinaryJoltQed.Constraints.Run.Statements.Epoch1
 import BinaryJoltQed.Constraints.Run.Statements
 import BinaryJoltQed.Cycle.Access.Complete

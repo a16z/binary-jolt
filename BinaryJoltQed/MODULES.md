@@ -2799,6 +2799,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Constraints/Run/Proofs/Stored.lean`](BinaryJoltQed/Constraints/Run/Proofs/Stored.lean) | The vanishing lane residual fetches a stored row | hand-written |
 | [`Constraints/Run/Proofs/Variant.lean`](BinaryJoltQed/Constraints/Run/Proofs/Variant.lean) | The selected variant and the crossing correction | hand-written |
 | [`Constraints/Run/Proofs/VariantBlock.lean`](BinaryJoltQed/Constraints/Run/Proofs/VariantBlock.lean) | Bounds on variant entries | hand-written |
+| [`Constraints/Run/Proofs/ZeroRegister.lean`](BinaryJoltQed/Constraints/Run/Proofs/ZeroRegister.lean) | Register `x0` stays zero under the Zicclsm lines | hand-written |
 | [`Constraints/Run/Statements.lean`](BinaryJoltQed/Constraints/Run/Statements.lean) | Configured whole runs: the statements | hand-written |
 | [`Constraints/Run/Statements/Epoch1.lean`](BinaryJoltQed/Constraints/Run/Statements/Epoch1.lean) | Epoch-1 constraint equations on crossing rows | hand-written |
 | [`InstructionSet/Clause.lean`](BinaryJoltQed/InstructionSet/Clause.lean) | Retiring through an execute clause | hand-written |
