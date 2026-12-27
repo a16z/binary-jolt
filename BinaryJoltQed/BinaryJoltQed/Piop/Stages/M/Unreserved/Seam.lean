@@ -14,6 +14,10 @@ when the extension of the `ADVICE` lane vanishes at the cycle point `r₃`. With
 (`crates/binary-jolt-verifier/src/proof/router_cycle.rs:107-110`), so the side family
 `M.unreservedAdviceSide` charges the claim to `router.cycles`, where `r₃` is drawn.
 
+## Main definitions
+
+* `M.unreservedSentValues`: the cells that `router.cycles` sends, as the value record of RV64I.
+
 ## Main statements
 
 * `M.adviceVanishes_iff_eval`: the true `Advice` term is the extension of the `ADVICE` lane at
