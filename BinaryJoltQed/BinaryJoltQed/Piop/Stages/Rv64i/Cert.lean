@@ -60,9 +60,8 @@ that only `reduce.cycles` closes (variant bits, position chunks, `shouldBranch`)
 
 ## The verifier's checks
 
-The verifier's checks are those of the eight stages in this order. `eval_rv64i` states them as
-the stages' check lists, and `eval_rv64i_checks` (`Rv64i/Checks.lean`) writes out every terminal
-check:
+The verifier's checks are those of the eight stages in this order (`eval_rv64i`). Each stage
+first makes the round checks of its decoded rounds, which pass on every transcript, then:
 
 * `spartan.outer`: the verifier draws `τ ∈ F^{6+t}` and `β`, runs `6 + t` rounds of degree three
   to the point `(ρ₁, r₁)` and the value `v'`, receives `az`, `bz`, `cz`, and checks
@@ -450,9 +449,8 @@ check of `spartan.outer` (`v' = β · eq(τ, (ρ₁, r₁)) · (az · bz + cz)`)
 (`v' = β ∑_ρ W_ρ(x) · f_ρ`) and of `router.cycles` (`v' = eq(r₁, r₃) · ∑_ρ β_ρ Source_ρ Select_ρ`);
 then, at the tail input `tailInputOf mirror w`, those of `memory.read`, `memory.value`,
 `memory.bytecode` (after its halt check), `reduce.cycles`, and the endpoint and trace-opening
-checks of `open.columns`. The PIOP outputs nothing and keeps the committed data. This is the seam
-lemma: `eval_rv64i_checks` (`Rv64i/Checks.lean`) rewrites each stage's list with its own `eval_`
-lemma and writes out every terminal check. -/
+checks of `open.columns`. The PIOP outputs nothing and keeps the committed data. Each stage's
+list is written out by that stage's `eval_` lemma, cited in the module docstring. -/
 theorem eval_rv64i (x : SpartanOuterInput) (d : O.Data)
     (trOuter : OracleTranscript (spartanOuterStage admitted bitsOf).spec)
     (trSlots : OracleTranscript (routerSlotsDeferredStage admitted bitsOf).spec)

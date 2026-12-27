@@ -2453,7 +2453,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Router/TailSeam.lean`](BinaryJoltQed/Piop/Stages/Router/TailSeam.lean) | The exact seam from `router.cycles` to the RV64I tail | hand-written |
 | [`Piop/Stages/Router/ToCycles.lean`](BinaryJoltQed/Piop/Stages/Router/ToCycles.lean) | From the output claims of `router.slots` to the input claims of `router.cycles` | hand-written |
 | [`Piop/Stages/Router/ToTail.lean`](BinaryJoltQed/Piop/Stages/Router/ToTail.lean) | From the output claims of `router.cycles` to the input claims of the tail | hand-written |
-| [`Piop/Stages/Rv64i/Cert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/Cert.lean) | The certificate of the plain RV64I PIOP | hand-written |
+| [`Piop/Stages/Rv64i/Cert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/Cert.lean) | The plain RV64I PIOP as one block | hand-written |
 | [`Piop/Stages/Rv64i/CommittedCert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/CommittedCert.lean) | The certificate of the committed RV64I PIOP | hand-written |
 | [`Piop/Stages/Rv64i/SailCert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/SailCert.lean) | From the input claims of the plain RV64I PIOP to the ideal trace | hand-written |
 | [`Piop/Stages/Sail/Admit.lean`](BinaryJoltQed/Piop/Stages/Sail/Admit.lean) | Verifier admission of a plain RV64I public instance | hand-written |
