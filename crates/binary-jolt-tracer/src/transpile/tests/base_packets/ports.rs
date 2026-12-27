@@ -616,6 +616,11 @@ fn native_segment_bigint_all_slots_match_interpreter() {
     let mut i_zero = SourceTracerBackend::for_bytecode(&registered.bytecode, mode)
         .start_interpreter_scout(&program, inputs, domains, Some(&zero_image))
         .unwrap();
+    // Both scouts emit the 4-row prefix before failing on the first InvMod call.
+    assert_eq!(
+        n_zero.next_segment().unwrap(),
+        i_zero.next_segment().unwrap(),
+    );
     assert_eq!(
         n_zero.next_segment().unwrap_err().to_string(),
         i_zero.next_segment().unwrap_err().to_string(),
