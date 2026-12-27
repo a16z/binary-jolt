@@ -226,14 +226,16 @@ def StraddleValuesHold (occ : ZicclsmOccupancy) (d : O.Data) : Prop :=
 reads them (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:153-240`). -/
 structure ValueDraws (n e : ℕ) where
   /-- The point $z_P$ of $n$ coordinates, drawn by the verifier: the $m_P$ record coordinates,
-  then the bit-position coordinates (`straddle.rs:163-166`). -/
+  then the bit-position coordinates
+  (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:163-166`). -/
   point : Fin n → F128
   /-- The $3 + e$ fields $v_i$ sent by the prover, claimed to be $\tilde T_i(z_P)$; the verifier
-  checks $\sum_i v_i = 0$ (`straddle.rs:187-195`). For a store, $v_3$ is the increment field
-  (`straddle.rs:199-208`). -/
+  checks $\sum_i v_i = 0$ (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:187-195`).
+  For a store, $v_3$ is the increment field
+  (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:199-208`). -/
   fields : Fin (3 + e) → F128
   /-- The coefficients $(\lambda_P, \mathrm{lo}_P, \mathrm{hi}_P)$, drawn by the verifier after the
-  fields (`straddle.rs:221-224`). -/
+  fields (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs:221-224`). -/
   coeffs : Fin 3 → F128
 
 namespace ValueDraws
