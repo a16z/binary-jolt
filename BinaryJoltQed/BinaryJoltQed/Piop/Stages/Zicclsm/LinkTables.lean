@@ -36,11 +36,13 @@ Both addresses are multilinear readings of word-bit tables at the bit point
 * `zicclsmGatherWeight`, `zicclsmGatherWord`: the gather tables.
 * `zicclsmLinkTables`, `zicclsmLinkBits`: the tables of the hosted members and their address
   bits.
+* `zicclsmIncCell`, `zicclsmNativeWord`: the gathered word from the routers' sent cells.
 * `ZicclsmLinksValid`: every declared family's record table fits the trace.
 
 ## Main statements
 
 * `zicclsmLinksValid_of_tablesValid`: the decoded tables in range give `ZicclsmLinksValid`.
+* `zicclsmNativeWord_honest`: the routers' true cells give the true gathered word.
 -/
 
 noncomputable section
@@ -49,7 +51,7 @@ namespace BinaryJoltQed.Piop.Stages
 
 open Interactive (OracleBundle)
 open BinaryJoltQed.Protocol
-open BinaryJoltQed.Protocol.EvalContext (mleAt)
+open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
 open BinaryJoltQed.Piop.Straddle (Family Table kindCodeField)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
@@ -206,6 +208,90 @@ def zicclsmLinkBits : ZicclsmAddressBits (zicclsmLinkTables adm view bitsOf) whe
     | some pair =>
       dsimp only [Option.map_some, Option.getD_some]
       rw [mleAt_add, mleAt_wordBit_eq_lift, mleAt_wordBit_eq_lift]
+
+/-! ## The gathered words from the routers' cells -/
+
+/-- **The `Inc` cell that the load family's source reads**: for slot `false`, the router's `Inc`
+cell, which the routers send exactly when the load family is declared; zero for slot `true`.
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:328-334` (`RdOut` with no column read is
+`rd_pre_value + inc`, an error when `inc` is absent) -/
+def zicclsmIncCell (v : (zicclsmCycleConfig adm.occupancy).Cell → F128) : Bool → F128
+  | false => if h : adm.occupancy.hasLoad = true then v (.inr (.inr ⟨(), h⟩)) else 0
+  | true => 0
+
+/-- **The gathered word that the gather terminal computes from the routers' sent cells** `v`, for
+a declared slot: $\alpha\,(\mathrm{RdPre}(r_3) + \mathrm{Inc}(r_3))$ for the load family, whose
+source is `RdOut`, and $\alpha\,\mathrm{RdPre}(r_3)$ for the store family, whose source is
+`RdPreValue`. Rust pairs each pushed weight with `α` times the source that
+`SourceId::native_value` reads from `RouterCycleValues`, and sends no word of its own.
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:165-174` and
+`crates/binary-jolt-verifier/src/bitz/bridge/claims.rs:316,328-334` -/
+def zicclsmNativeWord (y : ZicclsmSlotsOut adm)
+    (v : (zicclsmCycleConfig adm.occupancy).Cell → F128) (s : OccupiedSlot adm.occupancy) : F128 :=
+  y.alpha * (v (.inl (.word 2)) + zicclsmIncCell adm v s.1)
+
+/-- The word-bit point of a slots output is the slice $x_{0:6}$ of its slot point. -/
+private theorem bitPoint_eq_slice (y : ZicclsmSlotsOut adm) : y.bitPoint = slice y.x 0 6 := by
+  funext i
+  have h : 0 + i.val < 17 := by omega
+  simp only [SlotsPrefixOutput.bitPoint, slice, EvalContext.coord, h, dite_true]
+  exact congrArg y.x (Fin.ext (Nat.zero_add _).symm)
+
+/-- The trace source of a family at a cycle, read at the word bits `p`: `RdPre` at `p`, plus
+`Inc` at `p` for the load family. -/
+private theorem mleAt_straddleSource (d : O.Data) (family : Family) (p : Fin 6 → F128)
+    (j : Fin (2 ^ adm.layout.logT)) :
+    mleAt p (fun b : Fin (2 ^ 6) => straddleSource adm bitsOf d family j b) =
+      mleAt p (fun b : Fin 64 => Tables.rdPre adm.widths (bitsField (bitsOf d)) adm.pub b j) +
+        if family = .load then
+          mleAt p (fun b : Fin 64 => Tables.incTable (bitsField (bitsOf d)) b j) else 0 := by
+  split_ifs with hf
+  · rw [← mleAt_add]
+    refine congrArg (mleAt p) (funext fun b => ?_)
+    rw [straddleSource, dite_eq_left ⟨j.isLt, b.isLt⟩, ite_eq_left hf]
+    rfl
+  · rw [add_zero]
+    refine congrArg (mleAt p) (funext fun b => ?_)
+    rw [straddleSource, dite_eq_left ⟨j.isLt, b.isLt⟩, ite_eq_right hf, add_zero]
+    rfl
+
+/-- **The routers' true cells give the true gathered word**: at the cells of the decoded rows at
+the slot point `x` of `y` and a cycle point `r`, `zicclsmNativeWord` is $V_P(r)$, the gather word
+`zicclsmGatherWord` read at `r`. The routers read `RdPre` and `Inc` at $x_{0:6}$, which is the
+bit point at which the value bind gathers the trace source. -/
+theorem zicclsmNativeWord_honest (y : ZicclsmSlotsOut adm) (d : O.Data)
+    (r : Fin adm.layout.logT → F128) (s : OccupiedSlot adm.occupancy) :
+    zicclsmNativeWord adm y
+        (fun k => mleAt r (zicclsmCellTable adm (bitsOf d) (zicclsmReadingOf adm view d) y.x k))
+        s =
+      mleAt r (cycleTable adm.layout.logT (zicclsmGatherWord adm view bitsOf s y d)) := by
+  rw [zicclsmGatherWord, cycleTable_ofCycles, mleAt_const_mul, zicclsmNativeWord]
+  refine congrArg (y.alpha * ·) ?_
+  obtain ⟨b, hb⟩ := s
+  cases b with
+  | false =>
+    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (show adm.occupancy.load.isSome = true from hb)
+    have hL : adm.occupancy.hasLoad = true := hb
+    have hw : valueBindTraceWord adm view bitsOf adm.occupancy.load adm.occupancy.store false d
+        y.bitPoint = traceGatherWord (loadCells adm view bitsOf m) d y.bitPoint := by
+      rw [hm]
+      cases adm.occupancy.store <;> rfl
+    rw [hw, zicclsmIncCell, dite_eq_left hL, ← mleAt_add]
+    refine congrArg (mleAt r) (funext fun j => ?_)
+    change _ = mleAt y.bitPoint (fun b : Fin (2 ^ 6) => straddleSource adm bitsOf d .load j b)
+    rw [mleAt_straddleSource, ite_eq_left rfl, bitPoint_eq_slice]
+    rfl
+  | true =>
+    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (show adm.occupancy.store.isSome = true from hb)
+    have hw : valueBindTraceWord adm view bitsOf adm.occupancy.load adm.occupancy.store true d
+        y.bitPoint = traceGatherWord (storeCells adm view bitsOf m) d y.bitPoint := by
+      rw [hm]
+      cases adm.occupancy.load <;> rfl
+    rw [hw, zicclsmIncCell, add_zero]
+    refine congrArg (mleAt r) (funext fun j => ?_)
+    change _ = mleAt y.bitPoint (fun b : Fin (2 ^ 6) => straddleSource adm bitsOf d .store j b)
+    rw [mleAt_straddleSource, ite_eq_right (by decide), add_zero, bitPoint_eq_slice]
+    rfl
 
 /-- **Every declared family's record table fits the trace**: each live pointer names a cycle and
 the live count is at most $2^{m_P}$ (`StraddleCycleTables.LinkValid`). The link draw of

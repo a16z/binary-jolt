@@ -288,8 +288,23 @@ theorem ZicclsmFrontParams.sides_zero_iff (c : CycleRoutersInput adm.layout.logT
         simp only [ZicclsmFrontParams.protectionSide, eval_bitSlotPoly, Prod.forall]
         exact Iff.rfl)))
 
+/-- **The routers' sent cells give the gathered words of the admitted instance**: through the
+slots output, the routers read `RdPre` and `Inc` at the slot point, and `zicclsmNativeWord` of
+their true cells is the gather word of `zicclsmLinkTables` at $r_3$
+(`zicclsmNativeWord_honest`). -/
+theorem zicclsmLinkTables_readsNative :
+    (zicclsmLinkTables adm view bitsOf).ReadsNative
+      ((zicclsmCycleBatch adm view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
+      (zicclsmNativeWord adm) where
+  honest y d _ _ := funext fun s => zicclsmNativeWord_honest adm view bitsOf y d _ s
+  post y d _ _ s₀ _ post := by
+    change s₀ = _ at post
+    rw [post]
+    exact funext fun s => zicclsmNativeWord_honest adm view bitsOf y d _ s
+
 /-- **`router.cycles` with a declared family**, its native batch and side families reading the
-slots output. -/
+slots output, and its gather terminal reading the routers' `RdPre` and `Inc` cells
+(`zicclsmNativeWord`). -/
 def zicclsmCyclesDeclared :
     Stage O (ZicclsmCycleInput (ZicclsmSlotsOut adm))
       (WithValue (CycleRoutersOutput adm.layout.logT (zicclsmCycleRouters adm view bitsOf).Cell ×
@@ -298,7 +313,7 @@ def zicclsmCyclesDeclared :
   routerCyclesZicclsmStage
     ((zicclsmCycleBatch adm view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
     ((p.cycleSides view bitsOf).comap fun y : ZicclsmSlotsOut adm => y.cyclesInput)
-    (zicclsmLinkTables adm view bitsOf)
+    (zicclsmLinkTables adm view bitsOf) (zicclsmNativeWord adm)
 
 /-! ## The seam -/
 
@@ -460,7 +475,8 @@ theorem zicclsmCyclesCarry_cert (straddle : Bool)
         ⟨h, k⟩
       exact ⟨(post y d).mpr back.1, back.2⟩
   · refine (c.beside _).seqCarry (routerCyclesZicclsmStage_cert _ _
-      ((zicclsmCycleBatch_memberFacts adm view bitsOf).comap _)) (fun y d h => ?_)
+      ((zicclsmCycleBatch_memberFacts adm view bitsOf).comap _)
+      (zicclsmLinkTables_readsNative view bitsOf)) (fun y d h => ?_)
       fun y d h k => ?_
     · exact (slotsToCyclesZicclsm_iff p view bitsOf Delta G (gather rfl) y d).mp
         ⟨(post y d).mp h.1, h.2⟩
