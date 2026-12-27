@@ -409,11 +409,11 @@ theorem eval_rv64iTail (x : TailInput view shape) (d : O.Data)
       let opening := ((columnOpeningStage view shape oracle).script cycles.2.1).eval d trOpen
       (read.1 ++ (value.1 ++ (bytecode.1 ++ (cycles.1 ++ opening.1))), (), d) := by
   rw [rv64iTail_eq_bind, rv64iTailTranscript,
-    eval_stage_bind (memoryReadStage_cert admitted bitsOf),
-    eval_stage_bind (memoryValueStage_cert admitted bitsOf),
-    eval_stage_bind (memoryBytecodeStage_cert admitted bitsOf),
-    eval_stage_bind (cycleReductionStage_cert view shape),
-    eval_stage_bind (columnOpeningStage_cert view shape oracle)]
+    Stage.Cert.eval_bind (memoryReadStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (memoryValueStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (memoryBytecodeStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (cycleReductionStage_cert view shape),
+    Stage.Cert.eval_bind (columnOpeningStage_cert view shape oracle)]
   exact Prod.ext (congrArg (_ ++ ·) (congrArg (_ ++ ·) (congrArg (_ ++ ·)
     (congrArg (_ ++ ·) (List.append_nil _))))) rfl
 

@@ -2428,7 +2428,8 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Router/ToTail.lean`](BinaryJoltQed/Piop/Stages/Router/ToTail.lean) | From the output claims of `router.cycles` to the input claims of the tail | hand-written |
 | [`Piop/Stages/Rv64i/Cert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/Cert.lean) | The plain RV64I PIOP as one block | hand-written |
 | [`Piop/Stages/Rv64i/Checks.lean`](BinaryJoltQed/Piop/Stages/Rv64i/Checks.lean) | The verifier's checks of the plain RV64I PIOP as formulas | hand-written |
-| [`Piop/Stages/Rv64i/CommittedCert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/CommittedCert.lean) | The certificate of the committed RV64I PIOP | hand-written |
+| [`Piop/Stages/Rv64i/CommittedCert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/CommittedCert.lean) | The committed RV64I PIOP as one block | hand-written |
+| [`Piop/Stages/Rv64i/CommittedChecks.lean`](BinaryJoltQed/Piop/Stages/Rv64i/CommittedChecks.lean) | The verifier's checks of the committed RV64I PIOP as formulas | hand-written |
 | [`Piop/Stages/Rv64i/SailCert.lean`](BinaryJoltQed/Piop/Stages/Rv64i/SailCert.lean) | From the input claims of the plain RV64I PIOP to the ideal trace | hand-written |
 | [`Piop/Stages/Sail/Admit.lean`](BinaryJoltQed/Piop/Stages/Sail/Admit.lean) | Verifier admission of a plain RV64I public instance | hand-written |
 | [`Piop/Stages/Sail/BaseStart.lean`](BinaryJoltQed/Piop/Stages/Sail/BaseStart.lean) | The Sail start state and the protection of the code at an admitted base | hand-written |
@@ -2501,6 +2502,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Sail/Reconstruct.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Reconstruct.lean) | The crossing scan and the reconstructed straddle records | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Replay.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Replay.lean) | The Sail replay of the mask-2 rows | hand-written |
 | [`Piop/Stages/Zicclsm/Sail/Represented.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Sail/Represented.lean) | The Sail run of the configured extraction carries the extracted states | hand-written |
+| [`Piop/Stages/Zicclsm/SlotsChecks.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SlotsChecks.lean) | The verifier's checks of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/SlotsRoute.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/SlotsRoute.lean) | The route algebra of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/StraddleQuiet.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/StraddleQuiet.lean) | The overlap and the write cycles of the straddle ports on the cube | hand-written |
 | [`Piop/Stages/Zicclsm/ValueBind.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/ValueBind.lean) | The straddle value bind | hand-written |

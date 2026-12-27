@@ -11,8 +11,8 @@ order, from the empty input of `spartan.outer` to nothing pending, and certifies
 
 ```
 protocol
-  input x
-  run y ← fun _ => (spartanOuterStage admitted bitsOf).script x
+  input x₀
+  run y ← fun _ => (spartanOuterStage admitted bitsOf).script x₀
   run s ← fun _ => (routerSlotsDeferredStage admitted bitsOf).script y
   run w ← fun _ => (routerCyclesDeferredStage admitted bitsOf).script s.cyclesInput
   run r ← fun _ => (memoryReadStage admitted bitsOf).script
@@ -266,7 +266,12 @@ The block ends with the line `output u, oracles o` after `open.columns`. The RV6
 `tailInputOf mirror w` by definition. The soundness and completeness proofs reuse those of the
 tail (`soundAt_rv64iTail`, `completeAt_rv64iTail`) for these lines. A block that ended on the
 `open.columns` line would have different messages and challenges from the tail's, and the reuse
-would need an equivalence of transcripts.
+would need an equivalence of transcripts. The price is the one that ArkLib's notation describes
+for a `run` line that is not the last line of its block: the decision of `open.columns`, which
+queries the oracle of the packed trace rows, becomes a `Choreo.verifierRun` step, and the output
+oracle map replays its queries whenever a query reaches an output oracle. This changes how many
+reads a query to the block's output oracles makes, not the verifier's checks or decision, which
+are all that the certificate and `eval_rv64i` describe.
 
 The stage is the block itself, not `(frontChain …).seq (rv64iTailStage …)`: the messages and
 challenges of that sequence are `(outer ++ slots) ++ cycles` and then the tail, while the block's
@@ -328,8 +333,8 @@ built from the earlier outputs (module docstring, "The data passed between lines
 def rv64i : Choreo.OracleScript SpartanOuterInput O Unit O
     (rv64iProtocolSpec admitted view mirror bitsOf oracle) Unit Unit :=
   protocol
-    input x
-    run y ← fun _ => (spartanOuterStage admitted bitsOf).script x
+    input x₀
+    run y ← fun _ => (spartanOuterStage admitted bitsOf).script x₀
     run s ← fun _ => (routerSlotsDeferredStage admitted bitsOf).script y
     run w ← fun _ => (routerCyclesDeferredStage admitted bitsOf).script s.cyclesInput
     run r ← fun _ => (memoryReadStage admitted bitsOf).script
@@ -410,9 +415,9 @@ theorem rv64i_eq_script :
 
 /-- **The block is eight `run` lines and the output line**, by definition: each stage's script
 followed by the rest of the block at its output. -/
-theorem rv64i_eq_bind (x : SpartanOuterInput) :
-    rv64i admitted view mirror bitsOf oracle x =
-      ((spartanOuterStage admitted bitsOf).script x).bind fun y =>
+theorem rv64i_eq_bind (x₀ : SpartanOuterInput) :
+    rv64i admitted view mirror bitsOf oracle x₀ =
+      ((spartanOuterStage admitted bitsOf).script x₀).bind fun y =>
       ((routerSlotsDeferredStage admitted bitsOf).script y).bind fun s =>
       ((routerCyclesDeferredStage admitted bitsOf).script s.cyclesInput).bind fun w =>
       ((memoryReadStage admitted bitsOf).script
@@ -482,14 +487,14 @@ theorem eval_rv64i_stages (x : SpartanOuterInput) (d : O.Data)
         reduce.2.1).eval d trOpen
       (outer.1 ++ (slots.1 ++ (router.1 ++ (read.1 ++ (value.1 ++ (bytecode.1 ++
         (reduce.1 ++ opening.1)))))), (), d) := by
-  rw [rv64i_eq_bind, rv64iTranscript, eval_stage_bind (spartanOuterStage_cert admitted bitsOf),
-    eval_stage_bind (routerSlotsDeferredStage_cert admitted bitsOf),
-    eval_stage_bind (routerCyclesDeferredStage_cert admitted bitsOf),
-    eval_stage_bind (memoryReadStage_cert admitted bitsOf),
-    eval_stage_bind (memoryValueStage_cert admitted bitsOf),
-    eval_stage_bind (memoryBytecodeStage_cert admitted bitsOf),
-    eval_stage_bind (cycleReductionStage_cert view (plainRv64iShape mirror)),
-    eval_stage_bind_output (columnOpeningStage_cert view (plainRv64iShape mirror) oracle)]
+  rw [rv64i_eq_bind, rv64iTranscript, Stage.Cert.eval_bind (spartanOuterStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (routerSlotsDeferredStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (routerCyclesDeferredStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (memoryReadStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (memoryValueStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (memoryBytecodeStage_cert admitted bitsOf),
+    Stage.Cert.eval_bind (cycleReductionStage_cert view (plainRv64iShape mirror)),
+    Stage.Cert.eval_bind_output (columnOpeningStage_cert view (plainRv64iShape mirror) oracle)]
 
 /-- **The input claims of `rv64iStage` are `Rv64iPre`**, by definition. -/
 theorem rv64iStage_pre (x : SpartanOuterInput) (d : O.Data) :

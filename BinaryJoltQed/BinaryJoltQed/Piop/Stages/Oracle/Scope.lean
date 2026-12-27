@@ -178,7 +178,7 @@ theorem OStage.Cert.keep_eval_bind {s : OStage O₁ O₂ In Out} (cs : s.Cert)
 /-- **The checks of a `run` line of an oracle stage followed by the rest of a block**: on the
 transcripts `tr₁` of the oracle stage `s` and `tr` of the rest `k`, the checks of `s`, then those
 of `k` at the output claims and output data of `s`; the rest's output and data come out. Unlike
-`eval_stage_bind`, the rest runs on the output data of `s`, which extends `d`. -/
+`Stage.Cert.eval_bind`, the rest runs on the output data of `s`, which extends `d`. -/
 theorem eval_ostage_bind {s : OStage O₁ O₂ In Out}
     (k : Out → Choreo .oracle (.base O₂) N Unit Unit B q) (x : In) (d : O₁.Data)
     (tr₁ : OracleTranscript s.spec) (tr : OracleTranscript q) :

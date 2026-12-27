@@ -2403,6 +2403,7 @@ import BinaryJoltQed.Piop.Stages.Router.ToTail
 import BinaryJoltQed.Piop.Stages.Rv64i.Cert
 import BinaryJoltQed.Piop.Stages.Rv64i.Checks
 import BinaryJoltQed.Piop.Stages.Rv64i.CommittedCert
+import BinaryJoltQed.Piop.Stages.Rv64i.CommittedChecks
 import BinaryJoltQed.Piop.Stages.Rv64i.SailCert
 import BinaryJoltQed.Piop.Stages.Sail.Admit
 import BinaryJoltQed.Piop.Stages.Sail.BaseStart
@@ -2475,6 +2476,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.FitsCapacity
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Reconstruct
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
 import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Represented
+import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsChecks
 import BinaryJoltQed.Piop.Stages.Zicclsm.SlotsRoute
 import BinaryJoltQed.Piop.Stages.Zicclsm.StraddleQuiet
 import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBind
