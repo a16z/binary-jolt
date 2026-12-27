@@ -309,7 +309,7 @@ theorem cyclesRecordView_holds {O : OracleBundle} {NOut Γ : Type} {t n : ℕ}
     let V := cyclesRecordView T advice logRecords mirrors trueAdvice trueCount residual
       mirror_affine
     V.PushedHold z d ∧ V.ReadsHold z d :=
-  ⟨post.1, congrArg Prod.snd post.2⟩
+  post
 
 end M
 

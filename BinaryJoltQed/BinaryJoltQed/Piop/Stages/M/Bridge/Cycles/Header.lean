@@ -3,9 +3,10 @@ import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles.Cells
 /-!
 # No straddle slot without Zicclsm
 
-The cell links of the RV64IM bridge (`M.bridgeCell_eq_router_of_decoded`) take two premises: the
-bridge's straddle records are the ones that the machine decodes, and the header declares no slot
-for either straddle family. This file proves the second from admission. Rust's
+The no-straddle premise of the RV64IM bridge (`M.NoStraddleRecords`, through
+`M.noStraddleRecords_of_decoded`) follows from two facts: the bridge's straddle records are the
+ones that the machine decodes, and the header declares no slot for either straddle family. This
+file proves the second from admission. Rust's
 `check_capacities` counts the entries that the registration's record domains name and rejects the
 header unless every entry is counted
 (`crates/binary-jolt-verifier/src/admission/descriptor/capacity.rs:76-94`). A registration
@@ -20,8 +21,6 @@ zero slots.
 * `Spec.Instance.admitted_header`: the admitted header of an instance is its header.
 * `M.noStraddleRecords_of_rv64im`: a decoded bridge view of an instance without Zicclsm decodes
   no straddle record.
-* `M.bridgeCell_eq_router_of_rv64im`, `M.bridgeGatherWords_eq_router_of_rv64im`: the cell links
-  of the bridge with only the decoding premise and the configuration.
 -/
 
 noncomputable section
@@ -109,12 +108,10 @@ end BinaryJoltQed.Spec
 namespace BinaryJoltQed.Piop.Stages
 
 open Interactive (OracleBundle)
-open BinaryJoltQed.Protocol.EvalContext (mleAt slice)
-open BinaryJoltQed.Verifier.Transcript (F128)
 
 namespace M
 
-open Integer.Bridge (BridgeView CoverageOutput)
+open Integer.Bridge (BridgeView)
 
 variable {O : OracleBundle} (view : BridgeView O) {shape : Spec.Shape}
   (inst : Spec.Instance shape) (read : O.Data → Spec.Instance.Sheets shape)
@@ -127,32 +124,6 @@ theorem noStraddleRecords_of_rv64im (decoded : view.straddles = inst.decodeStrad
     (noZicclsm : shape.configuration.zicclsm = false) (d : O.Data) :
     NoStraddleRecords view d :=
   noStraddleRecords_of_decoded view inst read decoded (inst.familySlots_eq_zero noZicclsm) d
-
-/-- **The gather's native cells are the router cells at $r_3$** for a bridge view decoded by an
-admitted instance without Zicclsm. -/
-theorem bridgeCell_eq_router_of_rv64im
-    (decoded : view.straddles = inst.decodeStraddle ∘ read)
-    (noZicclsm : shape.configuration.zicclsm = false)
-    (y : RouterCyclesInput (CoverageOutput view.logRecords view.sourceCount
-      view.registration.endpointCount) view.sourceCount) (d : O.Data) (x : Fin 17 → F128)
-    (hx : y.pending.bitPoint = slice x 0 6) (r : Fin view.logT → F128) (e : BridgeGatherCell) :
-    mleAt r (cycleTable view.logT ((bridgeCycleSources view).cell y d e)) =
-      (bridgeCycleRouters view).honest d x r e.routerCell :=
-  bridgeCell_eq_router view y d x hx
-    (noStraddleRecords_of_rv64im view inst read decoded noZicclsm d) r e
-
-/-- **The cells of the gather's terminal are the router cells** for a bridge view decoded by an
-admitted instance without Zicclsm. -/
-theorem bridgeGatherWords_eq_router_of_rv64im
-    (decoded : view.straddles = inst.decodeStraddle ∘ read)
-    (noZicclsm : shape.configuration.zicclsm = false)
-    (y : SlotsPrefixOutput view.logT (CoverageOutput view.logRecords view.sourceCount
-      view.registration.endpointCount) Unit) (d : O.Data) (r : Fin view.logT → F128) :
-    ((bridgeCycleSources view).gather.honestWords
-        (y.rv64imCyclesInput (n := view.sourceCount)).2 r d).1 =
-      fun e => (bridgeCycleRouters view).honest d y.x r e.routerCell :=
-  bridgeGatherWords_eq_router view y d
-    (noStraddleRecords_of_rv64im view inst read decoded noZicclsm d) r
 
 end M
 

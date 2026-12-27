@@ -70,15 +70,16 @@ theorem holds_of_slots {y : RouterCyclesInput Γ n} {d : O.Data}
 end CycleSources
 
 variable {O : OracleBundle} {NIn NOut : Type} {N : Batch O NIn NOut} {ι : Type} (S : N.Side ι)
-  {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n)
+  {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n) (native : N.SentOut → T.Cell → F128)
+  (bitOf : NIn → Fin Integer.Bridge.wordBits → F128)
 
 /-- **`router.cycles` for RV64IM with registered M gathers is certified** when the native routers
-satisfy their member facts. -/
-theorem rv64imRouterCyclesStage_cert (hN : N.MemberFacts) :
-    (rv64imRouterCyclesStage N S T).Cert :=
-  CycleGather.stageOn_cert S hN (by
-    have : Subsingleton T.gather.Native := inferInstanceAs (Subsingleton Unit)
-    exact T.gather.readsNative_of_subsingleton) _
+satisfy their member facts and the cells that the terminal reads from their sent values are the
+gather's true cells (`CycleGather.ReadsNative`). -/
+theorem rv64imRouterCyclesStage_cert (hN : N.MemberFacts)
+    (hR : T.gather.ReadsNative N native (cyclesGatherInput bitOf)) :
+    (rv64imRouterCyclesStage N S T native bitOf).Cert :=
+  CycleGather.stageOn_cert S hN hR _
 
 /-- **The error of `router.cycles` for RV64IM with registered M gathers** is $(5t + 1)/|F|$ when
 the native batch has $t$ rounds of degree five: $1/|F|$ at the batch coefficients and $5/|F|$ at
@@ -86,7 +87,7 @@ each of the $t$ rounds, whose degree is the native five since the gather member 
 `crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:145` (`CYCLE_DEGREE = 2`) -/
 theorem rv64imRouterCyclesStage_errBound (rounds : N.rounds = t)
     (degree : ∀ j, N.degree j = 5) :
-    (rv64imRouterCyclesStage N S T).errBound =
+    (rv64imRouterCyclesStage N S T native bitOf).errBound =
       ((5 * t + 1 : ℕ) : ℝ≥0∞) / Fintype.card F128 :=
   hostExtendOn_errBound_five N _ rounds degree rfl fun _ => show 2 ≤ 5 by decide
 
