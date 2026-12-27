@@ -72,16 +72,40 @@ of `Rv64i/Cert.lean`, for two reasons visible in the Lean model:
 * `memory.bytecode` is the configured stage with a zero advice claim, not `memoryBytecodeStage`.
 
 So the unreserved verifier is the RV64I verifier run on the configured rows and routes. In the
-Lean model this needs row-parametric router and bytecode stages; `M/Unreserved/Middle.lean`
-builds the middle from the RV64IM routers without the `Advice` cell.
+Lean model `M/Unreserved/Middle.lean` builds the middle from the RV64IM routers without the
+`Advice` cell, and the implementation notes below list the configured form of each other stage.
 
 ## Implementation notes
 
-Step 3 runs `RegisteredCoverage::register`, whose transcript draws depend on
-`RecordPlacement::log_records` (`crates/binary-jolt-arith/src/integer/placement.rs:373-377`),
-which reads the advice ranks, not the pointer. Whether registration draws membership challenges
-for a placement with no reserved rank is not settled here; the draws, if any, are discarded with
-the coverage and bind no claim.
+**Registration draws nothing.** With every capacity zero, `AdviceLayout::new` returns no layout
+(`crates/binary-jolt-arith/src/integer/advice.rs:76-78`), so the placement has neither advice
+ranks nor a pointer (`crates/binary-jolt-arith/src/integer/placement.rs:138-155`) and
+`RecordPlacement::log_records` is `None` (`placement.rs:373-377`). `RegisteredCoverage::register`
+then takes the branch for no record exponent; with the empty front's empty endpoint list it builds
+no gather and draws no membership challenge
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:93-111`). The Lean transcript of step 3
+is therefore empty, as Rust's is.
+
+**The configured rows are not `admitted.pub`.** Under RV64IM the `SUCCESS` variant has selector
+45, one above its selector 44 under RV64I, because `ADVICE` takes 44 whenever M is configured,
+whatever the capacities (`crates/binary-jolt-arith/src/configuration.rs:122-129`,
+`crates/binary-jolt-arith/src/configuration/port.rs:49-51`; `M.rv64imConfiguration_success`). The
+smallest example is a program that does not panic: its final row is the `SUCCESS` halt
+(`haltVariant false`), which sets selector 45 in the configured rows `NativeConfiguration.pub`
+and selector 44 in `admitted.pub`. The model therefore cannot reuse the
+RV64I stages that fix `admitted.pub`. No new row argument is needed: `router.cycles` is
+`M.unreservedCyclesStage` on the configured rows, `memory.read` and `memory.value` take the rows,
+and `memory.bytecode` is `configuredBytecodeEmpty`, the configured stage with a zero `Advice`
+claim. `router.slots` is the one stage that needs more. With no arithmetic shape and no pointer the
+M source list is empty (`crates/binary-jolt-verifier/src/bitz/prepared.rs:469-491`), so the slot
+shape has no gather (`crates/binary-jolt-verifier/src/bitz/bridge/slots.rs:60-102`) and Rust runs
+the ordinary 17-round batch, not the prefix batch
+(`crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:90-99`), with the RV64IM route
+tensors (`stream.rs:204-208`). A trailing row argument on `routerSlotsDeferredStage` cannot give
+this, since its rows and routes come from `slotsDraw` and `slotsBatch` in `Router/Slots.lean`. The
+configured form is `routerSlotsOrdinaryStage` over `M.rv64imSlotsNative`
+(`Zicclsm/RouterSlots.lean`), certified from the route facts `SlotsNative.Facts` of the cycle
+routers' fold, which are proved so far only on a bridge view (`M.bridgeSlotsNative_facts`).
 
 The path of `M/Bridge/Coverage/Empty.lean` (coverage kept, no pointer, a read-plan draw) is not
 taken by this verifier: `stream.rs:351-357` keeps the coverage only with integer records, and

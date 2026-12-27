@@ -8,11 +8,17 @@ The verifier selects the coverage path by whether the M placement has a pointer,
 exists exactly when some opcode has a positive capacity
 (`crates/binary-jolt-arith/src/integer/advice.rs:51-78`,
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`). This file models the case of a
-configuration with M whose capacities are all zero: the statement still registers M coverage and
-its read plan (`crates/binary-jolt-verifier/src/verifier/lanes.rs:701-705`), but the placement has
-no pointer. A reserved table with no live record has a pointer and runs the ordinary pointer
-checks (`M/Bridge/Coverage/Reserved.lean`); a configuration without M runs no M check at all
-(`M/Bridge/Coverage/Absent.lean`). Here the verifier
+configuration with M whose coverage is kept but whose placement has no pointer. **Rust never takes
+this path.** It keeps the registered coverage only when the statement has integer records
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:351-357`), and it builds the read
+plan only from kept coverage (`crates/binary-jolt-verifier/src/verifier/lanes.rs:701-705`); a
+placement without a pointer has no integer records, so the verifier drops the coverage and runs the
+check of `M.absentPostCyclesStage` (`M/Bridge/Coverage/Absent.lean`) instead.
+`M/Unreserved/Middle.lean` composes that check after `router.cycles`, and
+`M.EmptyView.emptyPostCyclesMStage_errBound_zero` there shows that this path at read count zero
+costs what the absent check costs. A reserved table with no live record has a pointer and runs
+the ordinary pointer checks (`M/Bridge/Coverage/Reserved.lean`); a configuration without M runs
+no M check at all (`M/Bridge/Coverage/Absent.lean`). On the modelled path the verifier
 (`crates/binary-jolt-verifier/src/verifier/lanes.rs:772-778`)
 1. reads no coverage contribution: `read_coverage` reads a vector of length zero and binds no
    event (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:136-156`). `check_coverage`
