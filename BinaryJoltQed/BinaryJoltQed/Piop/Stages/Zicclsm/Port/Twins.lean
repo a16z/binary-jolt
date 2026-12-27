@@ -44,7 +44,15 @@ variable {O : OracleBundle} {admitted : Admitted} {occ : ZicclsmOccupancy} {coun
 /-- **The chunk reads with the committed chunk of each field**: beside the batch point and the
 coordinates of each field (`ZicclsmChunkReads`), the committed one-hot chunk it opens. The cycle
 chunk `i` read at `r_4` and read at `r_5` open the same committed chunk, and fields that open
-one chunk read the same digits of the cycle index. -/
+one chunk read the same digits of the cycle index.
+
+Rust's chunk descriptors give the instance whose committed chunks of a family are its cycle
+chunks and its other committed reads: the cycle field `i` at `r_4`, at `r_5` and at the link
+point has key `Functional::Cycle { point, chunk := i }`, whose functional and group index come
+from the descriptor `cycle.chunks()[i]` alone
+(`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`), and every other
+field is its own key; a mirrored straddle read of chunk `i` is a different linear functional
+(`LinearKind::Plain { mirrored }`, the same lines), so it is a different key. -/
 structure ZicclsmChunkKeys (G : Geometry occ counts) (logT : ℕ)
     extends ZicclsmChunkReads G logT where
   /-- The committed chunks of each slot. -/
@@ -124,9 +132,9 @@ variable (H : PortMemoryHooks O admitted.logKRam admitted.logT)
 (`zicclsmKeyedWeights`). The cycle chunks at `r_4` and at `r_5` then read one committed chunk by
 construction, as Rust's `Functional::Cycle { point, chunk }` do
 (`crates/binary-jolt-verifier/src/stages/reduce/ports/endpoint.rs:410-441`). Beside the data,
-its hypotheses are the trace and bit tables reading the same committed data, the public rows of
-the admitted statement, and the protection of a store family
-(`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-54`). -/
+its hypotheses are the trace and bit tables reading the same committed data and the public rows
+of the admitted statement; a store family is protected by the geometry
+(`Geometry.store_protects`). -/
 theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
     (ν : (s : OccupiedSlot adm.occupancy) → K.Key s → (w : ℕ) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ w) → Fin (2 ^ admitted.logT) →
@@ -137,8 +145,7 @@ theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
     (pushW : (s : OccupiedSlot adm.occupancy) → Fin (2 ^ 1) →
       Fin (2 ^ adm.occupancy.dim s.1) → Fin (2 ^ admitted.logKRam) → F128) (r₀ : PortIn)
     (agrees : TableAgrees view bitsOf)
-    (hpub : (adm.onLayout admitted hL).pub = admitted.pub)
-    (protects : adm.occupancy.hasStore = true → counts.protects = true) :
+    (hpub : (adm.onLayout admitted hL).pub = admitted.pub) :
     (zicclsmTailStage view adm hL mirror G
       (zicclsmEndpointClaims view G
         (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν)) order) bitsOf
@@ -152,8 +159,8 @@ theorem zicclsmTail_cert_keyed (K : ZicclsmChunkKeys G admitted.logT)
       (zicclsmPortTable view G
         (zicclsmChunkCells view G K.toZicclsmChunkReads (zicclsmKeyedWeights K ν))) oracle).Cert :=
   zicclsmTail_cert_sumHooks H bitsOf adm G view hL mirror order plan oracle
-    K.toZicclsmChunkReads (zicclsmKeyedWeights K ν) base tile pushW r₀ agrees hpub protects
-    (zicclsmChunkKeys_twins view G K ν)
+    K.toZicclsmChunkReads (zicclsmKeyedWeights K ν) base tile pushW r₀ agrees hpub
+    G.store_protects (zicclsmChunkKeys_twins view G K ν)
 
 end Cert
 

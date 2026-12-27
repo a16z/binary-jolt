@@ -293,6 +293,21 @@ structure Geometry (occ : ZicclsmOccupancy) (counts : DrawCounts) where
   lane : (s : OccupiedSlot occ) → Field s → Bool
   /-- Every relation reads each field by its scope. -/
   reads_scoped : ∀ (s : OccupiedSlot occ) (r : Relation), (relation s (shape s) r).Scoped (lane s)
+  /-- A store family is protected: the verifier sets the port families' `protected` to "the port
+  plan has a writer" (`crates/binary-jolt-verifier/src/statement/ports.rs:120`), batch
+  `memory.read` opens `WA_P` for every writer
+  (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs:589-605`), and the port batch
+  rejects a proof whose `port_wa` claims disagree with `protected`
+  (`crates/binary-jolt-verifier/src/stages/reduce/ports/batch/pipeline.rs:47-53`). -/
+  store_protects : occ.hasStore = true → counts.protects = true
+  /-- At most 8 cycle chunks per family: Rust splits the $\log T \le 32$ cycle bits into
+  $\lceil \log T / 4 \rceil$ balanced digits
+  (`crates/binary-jolt-verifier/src/statement/straddle.rs:24-28`). -/
+  cycle_chunks_le : ∀ s, (shape s).d ≤ 8
+  /-- At most 8 base chunks per family: Rust splits the $\log K_{\mathrm{ram}} \le 32$ base bits
+  into $\lceil \log K_{\mathrm{ram}} / 4 \rceil$ balanced digits
+  (`crates/binary-jolt-verifier/src/statement/straddle.rs:24-28`). -/
+  base_chunks_le : ∀ s, (shape s).rest + 1 ≤ 8
 
 attribute [instance] Geometry.fieldFintype Geometry.fieldDecEq
 
