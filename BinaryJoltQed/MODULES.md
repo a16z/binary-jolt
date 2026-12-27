@@ -2395,6 +2395,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Bytecode.lean) | `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/BytecodeCert.lean) | Certificate of `memory.bytecode` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Committed/Bytecode.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/Bytecode.lean) | `memory.bytecode` for a committed `RV64I_Zicclsm` program | hand-written |
+| [`Piop/Stages/Zicclsm/Committed/ColumnFolds.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Committed/ColumnFolds.lean) | The mask-2 folds from the bytecode columns are the true folds | hand-written |
 | [`Piop/Stages/Zicclsm/Encoding.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Encoding.lean) | The mask-2 encoding of the statement's rows | hand-written |
 | [`Piop/Stages/Zicclsm/FieldTables.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/FieldTables.lean) | The field tables of the straddle value bind | hand-written |
 | [`Piop/Stages/Zicclsm/KeyLink.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/KeyLink.lean) | The epoch-1 straddle key link | hand-written |
