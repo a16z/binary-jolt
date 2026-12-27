@@ -284,7 +284,8 @@ one member over all `n = 8 + aux_log_rows` rounds, each of degree two, whose inp
 combined claim `∑_ℓ γ_ℓ v_ℓ` and whose polynomial is `W · A`; the prover sends the 128 partials,
 and the term is `W̃(q) ∑_b eq(q_{0..7}, b) P_b`. The output claim is the point and the partials,
 true when the partials are the honest ones. With one level it has no member and no round.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:133-161` (`AuxHost`) -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:127-131` (`AuxHost`), with the
+hosted interface at `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:133-161` -/
 def auxHostGroup : HostedGroup O In (AuxOpeningClaim levels) where
   Member := AuxMember levels
   rounds := auxRounds levels
