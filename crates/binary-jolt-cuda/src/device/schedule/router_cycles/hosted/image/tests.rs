@@ -21,8 +21,8 @@ fn lanes(cycles: &[usize]) -> impl Iterator<Item = F128> + '_ {
     })
 }
 
-// keep: (c) split uploads reconstruct a flat device image, with shared cycle
-// indices for pushed reads and distinct weights on identical sorted support.
+// keep: (c) split uploads reconstruct a flat device image with shared sorted
+// support indices and distinct weights.
 #[test]
 fn split_fills_match_the_flat_image() {
     let lift: Vec<_> = (0..5).map(value).collect();
@@ -30,7 +30,6 @@ fn split_fills_match_the_flat_image() {
         imm: 9,
         ..BytecodeRow::default()
     }];
-    let map: Vec<_> = (0..9001).map(|i| CYCLES - 1 - i).collect();
     let entries: Vec<_> = (0..260)
         .map(|i| (i * 2, i as u64 + 1))
         .chain([(CYCLES - 1, 13)])
@@ -60,20 +59,13 @@ fn split_fills_match_the_flat_image() {
         image.weights(&weights).unwrap(),
         image.weights(&second).unwrap(),
     ];
-    let windows = vec![(1, 3), (4, 0), (7, 8190)];
-    let at = image.pushed_cycles(&map, windows.clone()).unwrap();
-    let full = image.pushed_cycles(&map, vec![(0, map.len())]).unwrap();
-    let len = image.len;
-    assert_eq!(image.pushed_cycles(&map, windows.clone()).unwrap(), at);
-    let coverage = image.unit_weights(&map).unwrap();
-    assert_eq!(
-        coverage,
-        descriptor(UNIT_WEIGHTS, map.len() as u32, u64::from(full))
-    );
-    assert_eq!(image.len, len);
     let scale = value(17);
     let scaled = image.push(Source::Scaled(&second_values, scale));
-    let image = image.finish(projections.clone(), vec![value(3), coverage], 1);
+    let image = image.finish(
+        projections.clone(),
+        vec![value(3), descriptor(ZERO, 0, 0)],
+        1,
+    );
 
     let offsets = |cycles: &[usize]| {
         let offsets = (0..=CYCLES / BUCKET_CYCLES)
@@ -121,16 +113,12 @@ fn split_fills_match_the_flat_image() {
         Builder::weighted(second_values.len(), weights_at as u32, values_at, BUCKETED).unwrap()
     );
     flat.extend_from_slice(&second_values);
-    assert_eq!(META_FIELDS + flat.len(), at as usize);
-    flat.extend(lanes(&[&map[1..4], &map[7..8197]].concat()));
-    assert_eq!(META_FIELDS + flat.len(), full as usize);
-    flat.extend(lanes(&map));
     assert_eq!(META_FIELDS + flat.len(), scaled);
     flat.extend(second_values.iter().map(|&field| field * scale));
     let tables = (META_FIELDS + flat.len()) as u64;
     let meta = [packed(tables, 3), packed(tables + 3, 2), packed(1, 1)];
     flat.extend(projections);
-    flat.extend([value(3), coverage]);
+    flat.extend([value(3), descriptor(ZERO, 0, 0)]);
     let flat = [&meta[..], &flat].concat();
 
     for slot in [1, 1021, FILL + 3, flat.len()] {
@@ -149,10 +137,9 @@ fn split_fills_match_the_flat_image() {
 fn foreign_cycles_and_records_are_refused() {
     let map = [0, 1, CYCLES];
     let mut image = Builder::new(CYCLES, Vec::new(), 0);
-    assert!(image.pushed_cycles(&map, vec![(0, 2)]).is_ok());
-    for span in [(0, 3), (2, 1), (2, 2), (4, 0)] {
-        assert!(image.pushed_cycles(&map, vec![span]).is_err(), "{span:?}");
-    }
+    assert!(image.validate_cycles(&map[..2]).is_ok());
+    assert!(image.validate_cycles(&map[..2]).is_ok());
+    assert!(image.validate_cycles(&map).is_err());
     for entries in [&[(1, 0), (1, 0)][..], &[(2, 0), (1, 0)], &[(CYCLES, 0)]] {
         let sparse = CycleColumnSpec::Sparse {
             cycles: CYCLES,

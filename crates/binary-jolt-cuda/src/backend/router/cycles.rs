@@ -55,14 +55,19 @@ use binary_jolt_verifier::stages::wire::Plan;
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::{One, Zero, F128};
+use jolt_poly::TensorEqTable;
 use jolt_sumcheck::GroupMemberInput;
+use rayon::prelude::*;
 
 use super::schedule::{error, hosted_schedule, HostedWindow};
 use super::{device, finish_and_replay, mark_skipped, prover, seed, shape_error, values, CYCLES};
 use crate::device::schedule::{
     router_cycles::{
         bridge::{BridgeError, ProjectedCycleWeights},
-        hosted::{HostedCycles, HostedCyclesCapacity, HostedCyclesLayout, HostedCyclesProgram},
+        hosted::{
+            DeferredKind, HostedCycles, HostedCyclesCapacity, HostedCyclesLayout,
+            HostedCyclesProgram,
+        },
         CycleAttachmentProducer, HostedCycleMember, ResidentProgram, RouterCyclesImage,
         RouterCyclesInputs, RouterCyclesLayout, RouterCyclesOpening, RouterCyclesResident, DEGREE,
         ROUTER_CYCLES,
@@ -198,14 +203,110 @@ impl CycleProducer {
         }
     }
 
+    fn has_deferred_wire(&self) -> bool {
+        match self {
+            Self::Hosted(hosted) | Self::Joined { hosted, .. } => {
+                !hosted.deferred().wire.is_empty()
+            }
+            Self::Resident(_) => false,
+        }
+    }
+
+    fn has_deferred_endpoints(&self) -> bool {
+        match self {
+            Self::Hosted(hosted) | Self::Joined { hosted, .. } => {
+                let d = hosted.deferred();
+                !d.wire.is_empty() || !d.coverage_groups.is_empty()
+            }
+            Self::Resident(_) => false,
+        }
+    }
+
+    fn evaluate_deferred(
+        &self,
+        member: &dyn HostedProver,
+        eq: &TensorEqTable<F128>,
+        wire: &mut [F128],
+    ) -> Result<Option<Vec<F128>>, ScheduleError> {
+        let (hosted, joined) = match self {
+            Self::Hosted(hosted) => (hosted, None),
+            Self::Joined {
+                hosted,
+                producer,
+                hosted_before,
+            } => (hosted, Some((*hosted_before, producer.wire_fields()))),
+            Self::Resident(_) => return Ok(None),
+        };
+        let deferred = hosted.deferred();
+        if deferred.wire.is_empty() && deferred.coverage_groups.is_empty() {
+            return Ok(None);
+        }
+        let spec = match member.device_spec() {
+            Some(
+                HostedDeviceSpec::NativeCycles(spec)
+                | HostedDeviceSpec::JoinedResidentBigintCycle(spec, _, _),
+            ) => spec,
+            _ => return Err(shape_error()),
+        };
+        let group_of = |index: usize| {
+            if index == 0 {
+                Ok(&spec.first)
+            } else {
+                spec.joined
+                    .get(index - 1)
+                    .map(|(_, group)| group)
+                    .ok_or_else(shape_error)
+            }
+        };
+        let evaluated: Vec<(usize, F128)> = deferred
+            .wire
+            .par_iter()
+            .map(|entry| {
+                let group = group_of(entry.group_index)?;
+                let read = match entry.kind {
+                    DeferredKind::PushedRead(i) => group.pushed_reads.get(i),
+                    DeferredKind::Coverage(i) => group.coverage.get(i),
+                }
+                .ok_or_else(shape_error)?;
+                let value = read.evaluate_tensor(eq).map_err(|_| shape_error())?;
+                let slot = match joined {
+                    Some((before, mid)) if entry.wire_index >= before => entry.wire_index + mid,
+                    _ => entry.wire_index,
+                };
+                Ok((slot, value))
+            })
+            .collect::<Result<_, ScheduleError>>()?;
+        for (slot, value) in evaluated {
+            *wire.get_mut(slot).ok_or_else(shape_error)? = value;
+        }
+        if deferred.coverage_groups.is_empty() {
+            return Ok(None);
+        }
+        let coverage = deferred
+            .coverage_groups
+            .iter()
+            .map(|&group_index| {
+                let cycles = group_of(group_index)?
+                    .cached_coverage_cycles
+                    .ok_or_else(shape_error)?;
+                Ok(cycles
+                    .par_chunks(8192)
+                    .map(|chunk| chunk.iter().map(|&c| eq.evaluate_index(c)).sum::<F128>())
+                    .sum())
+            })
+            .collect::<Result<Vec<F128>, ScheduleError>>()?;
+        Ok(Some(coverage))
+    }
+
     fn terminal(
         &self,
         coefficient: F128,
         wire: &[F128],
         native_wire: Option<&RouterCycleValues>,
+        deferred_coverage: Option<Vec<F128>>,
     ) -> Result<DeviceMemberTerminal, ScheduleError> {
         match self {
-            Self::Hosted(hosted) => hosted.terminal(coefficient, wire),
+            Self::Hosted(hosted) => hosted.terminal(coefficient, wire, deferred_coverage),
             Self::Resident(resident) => resident.terminal(coefficient, wire, native_wire),
             Self::Joined {
                 hosted,
@@ -217,7 +318,8 @@ impl CycleProducer {
                     .ok_or_else(shape_error)?;
                 let (mid, after) =
                     (rest.split_at_checked(producer.wire_fields())).ok_or_else(shape_error)?;
-                let mut terminal = hosted.terminal(coefficient, &[before, after].concat())?;
+                let mut terminal =
+                    hosted.terminal(coefficient, &[before, after].concat(), deferred_coverage)?;
                 terminal.final_claim += producer
                     .terminal(coefficient, mid, native_wire)?
                     .final_claim;
@@ -660,9 +762,31 @@ impl Translation {
         self.slots.get(slot) == Some(&Action::Send)
     }
 
+    /// Whether the transcript absorbs `slot` (every non-skipped slot).
+    pub(super) fn absorbs(&self, slot: usize) -> bool {
+        self.slots.get(slot) != Some(&Action::Skip)
+    }
+
     /// Marks each run of skipped slots derived.
     pub(super) fn derive(&self, values: &mut Values) -> Result<(), ScheduleError> {
         mark_skipped(&self.slots, values)
+    }
+
+    /// Marks each run of skipped slots derived, plus `defer_start..` when set.
+    pub(super) fn derive_from(
+        &self,
+        values: &mut Values,
+        defer_start: Option<u32>,
+    ) -> Result<(), ScheduleError> {
+        let Some(start) = defer_start else {
+            return self.derive(values);
+        };
+        let mut slots = self.slots.clone();
+        slots
+            .get_mut(start as usize..)
+            .ok_or_else(shape_error)?
+            .fill(Action::Skip);
+        mark_skipped(&slots, values)
     }
 
     /// Passes the sent input claims through the sink under the plan's events.

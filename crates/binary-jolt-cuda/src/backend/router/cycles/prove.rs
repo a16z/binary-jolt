@@ -1,5 +1,50 @@
+use binary_jolt_transcript::schedule::{FieldSource, Op, ValueRange};
+use jolt_poly::PointRef;
+use jolt_transcript::Transcript;
+
 use super::*;
 use crate::device::ExpandedTrace;
+
+/// Returns the first hosted terminal slot when all hosted terminals sit in one
+/// trailing run of 1-slot public computed absorbs at the end of `schedule`.
+fn deferred_tail_start(
+    schedule: &Schedule,
+    native_count: usize,
+    hosted_fields: usize,
+) -> Result<u32, ScheduleError> {
+    let first = schedule
+        .computed_slots()
+        .nth(native_count)
+        .ok_or_else(shape_error)?;
+    let ops = schedule.ops();
+    let tail = ops
+        .len()
+        .checked_sub(hosted_fields)
+        .and_then(|start| ops.get(start..))
+        .ok_or_else(shape_error)?;
+    let total = schedule.slot_counts().0;
+    let expected_end = first
+        .checked_add(u32::try_from(hosted_fields).map_err(|_| shape_error())?)
+        .filter(|&end| end == total)
+        .ok_or_else(shape_error)?;
+    let matches = tail.iter().enumerate().all(|(i, op)| {
+        *op == Op::Absorb {
+            values: ValueRange {
+                start: first + i as u32,
+                len: 1,
+            },
+            channel: Channel::Public,
+            source: FieldSource::Computed,
+        }
+    });
+    (matches
+        && schedule
+            .computed_slots()
+            .skip(native_count)
+            .eq(first..expected_end))
+    .then_some(first)
+    .ok_or_else(shape_error)
+}
 
 impl CudaSession<'_> {
     #[expect(
@@ -278,8 +323,6 @@ impl CudaSession<'_> {
                 .collect::<Vec<_>>();
             translation.send_inputs(&mut claims).map_err(device)?;
             let schedule = layout.job.schedule();
-            let mut values = values(schedule, &claims).map_err(device)?;
-            translation.derive(&mut values).map_err(device)?;
             let native_count = layout.terminals.openings().len();
             let mut base = native_count;
             let mut limits = Vec::with_capacity(hosted.len());
@@ -299,6 +342,16 @@ impl CudaSession<'_> {
                     producer,
                 });
             }
+            let has_deferred_wire = hosted.iter().any(CycleProducer::has_deferred_wire);
+            let has_deferred_endpoints = hosted.iter().any(CycleProducer::has_deferred_endpoints);
+            let defer_start = has_deferred_wire
+                .then(|| deferred_tail_start(schedule, native_count, base - native_count))
+                .transpose()
+                .map_err(device)?;
+            let mut values = values(schedule, &claims).map_err(device)?;
+            translation
+                .derive_from(&mut values, defer_start)
+                .map_err(device)?;
             let transcript = transcript.integer_prover_transcript();
             let start = EndState::capture(transcript)
                 .map_err(|kind| device(ScheduleError::Op { op_index: 0, kind }))?;
@@ -328,7 +381,7 @@ impl CudaSession<'_> {
                         .bind_coefficient_draw(draw)
                         .map_err(|kind| ScheduleError::at(0, kind))?;
                 }
-                let run = if limits.is_empty() {
+                let mut run = if limits.is_empty() {
                     unit.run(&start, &values, TailMode::Graph)?
                 } else {
                     unit.run_hosted(&start, &values, TailMode::Graph, &limits)?
@@ -339,6 +392,31 @@ impl CudaSession<'_> {
                     producer.check_fault()?;
                 }
                 let _replay = tracing::info_span!("cuda.router_cycles.host_endpoints").entered();
+                let deferred_coverages = if has_deferred_endpoints {
+                    let first_draw = layout.job.plan().first_round_draw();
+                    let log_t = layout.job.plan().log_t();
+                    let r_3 = run
+                        .records
+                        .squeezed
+                        .get(first_draw..first_draw + log_t)
+                        .ok_or_else(shape_error)?;
+                    let eq = TensorEqTable::new(&PointRef::low_to_high(r_3));
+                    limits
+                        .iter()
+                        .zip(&hosted)
+                        .zip(&members)
+                        .map(|((limit, producer), member)| {
+                            let wire = run
+                                .records
+                                .computed
+                                .get_mut(limit.openings.clone())
+                                .ok_or_else(shape_error)?;
+                            producer.evaluate_deferred(member.as_ref(), &eq, wire)
+                        })
+                        .collect::<Result<Vec<_>, _>>()?
+                } else {
+                    vec![None; hosted.len()]
+                };
                 let native = run
                     .records
                     .computed
@@ -349,7 +427,8 @@ impl CudaSession<'_> {
                 let terminals = limits
                     .iter()
                     .zip(&hosted)
-                    .map(|(member, producer)| {
+                    .zip(deferred_coverages)
+                    .map(|((member, producer), deferred_coverage)| {
                         let draw = layout
                             .job
                             .plan()
@@ -369,7 +448,12 @@ impl CudaSession<'_> {
                         if producer.is_straddle_load() {
                             straddle_load_incs.push(*fields.last().ok_or_else(shape_error)?);
                         }
-                        producer.terminal(coefficient, fields, Some(&native_wire))
+                        producer.terminal(
+                            coefficient,
+                            fields,
+                            Some(&native_wire),
+                            deferred_coverage,
+                        )
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok::<_, ScheduleError>((run, terminals, straddle_load_incs))
@@ -385,6 +469,16 @@ impl CudaSession<'_> {
                     translation.writes(slot as usize)
                 })
                 .map_err(device)?;
+            if let Some(defer_start) = defer_start {
+                for slot in defer_start..schedule.slot_counts().0 {
+                    if translation.absorbs(slot as usize) {
+                        let field = values
+                            .read_field(slot)
+                            .map_err(|kind| device(ScheduleError::at(0, kind)))?;
+                        transcript.append_values(&[field]);
+                    }
+                }
+            }
             let native = run
                 .records
                 .computed

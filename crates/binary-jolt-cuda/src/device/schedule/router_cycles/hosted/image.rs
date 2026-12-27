@@ -13,9 +13,7 @@ use std::borrow::Cow;
 use binary_jolt_arith::{BytecodeRow, Variant, SHEET_COLUMNS};
 use binary_jolt_kernels::router::cycle::{CycleColumnStorage, SparseCycleColumn};
 use binary_jolt_kernels::source::layout::TraceLayout;
-use binary_jolt_prover::bitz::bridge::sources::{
-    CycleColumnSpec, Fetched, NativeKind, NativeRead, PushedRead,
-};
+use binary_jolt_prover::bitz::bridge::sources::{CycleColumnSpec, Fetched, NativeKind, NativeRead};
 use binary_jolt_prover::stages::hosted::device::{CycleOutputSpec, CycleWeightOpening};
 use binary_jolt_verifier::bitz::bridge::reads::Read;
 use jolt_field::F128;
@@ -39,7 +37,8 @@ pub(super) const SPARSE_WORD: u32 = 7;
 const WEIGHTED: u32 = 8;
 const SOURCE_ENDPOINT: u32 = 9;
 const DENSE_WEIGHT: u32 = 10;
-const UNIT_WEIGHTS: u32 = 11;
+pub(super) const UNIT_WEIGHTS: u32 = 11;
+pub(super) const ZERO: u32 = 14;
 const WEIGHT_ENDPOINT: u32 = 15;
 const STRADDLE_CODE: u32 = 16;
 const STRADDLE_ADDRESS: u32 = 17;
@@ -110,6 +109,28 @@ fn narrow(value: usize) -> Result<u32, ScheduleError> {
     u32::try_from(value).map_err(|_| shape_error())
 }
 
+/// Which host-owned slice backs one deferred endpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DeferredKind {
+    PushedRead(usize),
+    Coverage(usize),
+}
+
+/// One hosted wire endpoint deferred to host `TensorEqTable` evaluation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DeferredEndpoint {
+    pub(crate) wire_index: usize,
+    pub(crate) group_index: usize,
+    pub(crate) kind: DeferredKind,
+}
+
+/// Hosted endpoints evaluated on the host after the device sumcheck finishes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DeferredEndpoints {
+    pub(crate) wire: Vec<DeferredEndpoint>,
+    pub(crate) coverage_groups: Vec<usize>,
+}
+
 /// Host data for consecutive fields.
 #[derive(Debug)]
 enum Source<'a> {
@@ -118,8 +139,7 @@ enum Source<'a> {
     /// One cycle and word to a field.
     Entries(&'a [(usize, u64)]),
     /// [`LANES`] cycles to a field; zeros fill the last one.
-    Cycles(CycleList<'a, usize>),
-    Indices(CycleList<'a, u32>),
+    Indices(CycleList<'a>),
 }
 
 impl Source<'_> {
@@ -128,7 +148,6 @@ impl Source<'_> {
             Self::Fields(fields) => fields.len(),
             Self::Scaled(fields, _) => fields.len(),
             Self::Entries(entries) => entries.len(),
-            Self::Cycles(list) => list.len.div_ceil(LANES),
             Self::Indices(list) => list.len.div_ceil(LANES),
         }
     }
@@ -148,8 +167,7 @@ impl Source<'_> {
                     *field = packed(cycle as u64, word);
                 }
             }
-            Self::Cycles(list) => list.write(at, out, |cycle| cycle as u32),
-            Self::Indices(list) => list.write(at, out, |cycle| cycle),
+            Self::Indices(list) => list.write(at, out),
         }
     }
 }
@@ -164,13 +182,13 @@ pub(super) fn fetched(row: &BytecodeRow) -> F128 {
 
 /// The concatenation of nonempty cycle slices, each with its first position.
 #[derive(Debug)]
-struct CycleList<'a, T> {
-    slices: Vec<(usize, &'a [T])>,
+struct CycleList<'a> {
+    slices: Vec<(usize, &'a [u32])>,
     len: usize,
 }
 
-impl<'a, T: Copy> CycleList<'a, T> {
-    fn new(slices: impl Iterator<Item = &'a [T]>) -> Self {
+impl<'a> CycleList<'a> {
+    fn new(slices: impl Iterator<Item = &'a [u32]>) -> Self {
         let mut len = 0;
         let slices = slices
             .filter(|slice| !slice.is_empty())
@@ -183,7 +201,7 @@ impl<'a, T: Copy> CycleList<'a, T> {
         Self { slices, len }
     }
 
-    fn write(&self, at: usize, out: &mut [F128], index: impl Fn(T) -> u32) {
+    fn write(&self, at: usize, out: &mut [F128]) {
         let first = at * LANES;
         let slice = self
             .slices
@@ -194,7 +212,7 @@ impl<'a, T: Copy> CycleList<'a, T> {
             .map_or(&[][..], |&(start, xs)| &xs[first - start..]);
         for field in out {
             if let Some((lanes, rest)) = cycles.split_first_chunk::<LANES>() {
-                let [a, b, c, d] = lanes.map(&index).map(u128::from);
+                let [a, b, c, d] = lanes.map(u128::from);
                 *field = F128::from_raw(a | (b << 32) | (c << 64) | (d << 96));
                 cycles = rest;
                 continue;
@@ -208,15 +226,13 @@ impl<'a, T: Copy> CycleList<'a, T> {
                     };
                     cycles = next;
                 }
-                raw |= u128::from(index(cycles[0])) << (32 * lane);
+                raw |= u128::from(cycles[0]) << (32 * lane);
                 cycles = &cycles[1..];
             }
             *field = F128::from_raw(raw);
         }
     }
-}
 
-impl CycleList<'_, u32> {
     fn lower(&self, cycle: usize) -> usize {
         let part = self
             .slices
@@ -271,18 +287,10 @@ impl Run<'_> {
     }
 }
 
-/// Pushed reads over one cycle map whose spans cover the same records.
-struct SharedCycles<'a> {
-    cycles: &'a [usize],
-    spans: Vec<(usize, usize)>,
-    /// The packed cycles' first field.
-    at: u32,
-}
-
 /// An image under construction; [`Self::finish`] writes its first fields.
 pub(super) struct Builder<'a> {
     runs: Vec<Run<'a>>,
-    shared: Vec<SharedCycles<'a>>,
+    validated: Vec<(*const usize, usize)>,
     cycles: usize,
     len: usize,
     bytecode_rows: usize,
@@ -294,7 +302,7 @@ impl<'a> Builder<'a> {
     pub(super) fn new(cycles: usize, lift: Vec<F128>, bytecode_rows: usize) -> Self {
         let mut image = Self {
             runs: Vec::new(),
-            shared: Vec::new(),
+            validated: Vec::new(),
             cycles,
             len: META_FIELDS,
             bytecode_rows,
@@ -391,7 +399,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn sorted_indices(&mut self, indices: CycleList<'a, u32>) -> Result<(u32, u32), ScheduleError> {
+    fn sorted_indices(&mut self, indices: CycleList<'a>) -> Result<(u32, u32), ScheduleError> {
         let count = bucket_count(self.cycles, indices.len);
         let layout = if count == 0 { 0 } else { BUCKETED };
         for run in &self.runs {
@@ -446,60 +454,23 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// The first field of `spans` (first record and count) of a cycle map,
-    /// packed once for every read that names them.
-    fn pushed_cycles(
-        &mut self,
-        cycles: &'a [usize],
-        spans: Vec<(usize, usize)>,
-    ) -> Result<u32, ScheduleError> {
-        let shared = self
-            .shared
-            .iter()
-            .find(|shared| std::ptr::eq(shared.cycles, cycles) && shared.spans == spans);
-        if let Some(shared) = shared {
-            return Ok(shared.at);
+    fn validate_cycles(&mut self, cycles: &[usize]) -> Result<(), ScheduleError> {
+        let key = (cycles.as_ptr(), cycles.len());
+        if self.validated.contains(&key) {
+            return Ok(());
         }
-        let slices = spans
-            .iter()
-            .map(|&(start, len)| cycles.get(start..)?.get(..len))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(shape_error)?;
         let domain = self.cycles;
-        let outside = |slice: &&[usize]| {
-            slice
-                .par_chunks(FILL)
-                .any(|chunk| chunk.iter().any(|&cycle| cycle >= domain))
-        };
-        if slices.iter().any(outside) {
+        if cycles
+            .par_chunks(FILL)
+            .any(|chunk| chunk.iter().any(|&cycle| cycle >= domain))
+        {
             return Err(shape_error());
         }
-        let at = narrow(self.push(Source::Cycles(CycleList::new(slices.into_iter()))))?;
-        self.shared.push(SharedCycles { cycles, spans, at });
-        Ok(at)
+        self.validated.push(key);
+        Ok(())
     }
 
-    fn pushed(&mut self, read: &'a PushedRead) -> Result<F128, ScheduleError> {
-        let spans: Vec<_> = read
-            .spans()
-            .map(|(start, weights)| (start, weights.len()))
-            .collect();
-        let len = spans.iter().map(|&(_, len)| len).sum();
-        let cycles = self.pushed_cycles(read.cycles(), spans)?;
-        let values = self.len;
-        for (_, weights) in read.spans() {
-            let _ = self.push(Source::Fields(weights.into()));
-        }
-        Self::weighted(len, cycles, values, 0)
-    }
-
-    fn unit_weights(&mut self, cycles: &'a [usize]) -> Result<F128, ScheduleError> {
-        let len = cycles.len();
-        let at = self.pushed_cycles(cycles, vec![(0, len)])?;
-        Ok(descriptor(UNIT_WEIGHTS, narrow(len)?, u64::from(at)))
-    }
-
-    fn weight_endpoint(
+    pub(super) fn weight_endpoint(
         &mut self,
         opening: CycleWeightOpening,
         columns: usize,
@@ -509,14 +480,20 @@ impl<'a> Builder<'a> {
         Ok(descriptor(WEIGHT_ENDPOINT, slot, scale as u64))
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "records deferred host reads alongside device endpoint descriptors"
+    )]
     pub(super) fn endpoints(
         &mut self,
+        group_index: usize,
         out: &CycleOutputSpec<'a>,
         reads: &[Option<F128>],
         descriptors: &mut Vec<Option<F128>>,
         columns: usize,
         unscaled_addrs: &[Option<u64>],
-    ) -> Result<Option<F128>, ScheduleError> {
+        deferred: &mut DeferredEndpoints,
+    ) -> Result<(), ScheduleError> {
         if !out.weight_openings.is_empty() && out.weight_openings.len() != out.pushed_reads.len() {
             return Err(shape_error());
         }
@@ -526,10 +503,19 @@ impl<'a> Builder<'a> {
                 Some(opening) if read.spans().any(|(_, weights)| !weights.is_empty()) => {
                     self.weight_endpoint(opening, columns)?
                 }
-                _ => match unscaled_addrs.get(i).copied().flatten() {
-                    Some(addr) => device_weight(addr),
-                    None => self.pushed(read)?,
-                },
+                _ => {
+                    if let Some(addr) = unscaled_addrs.get(i).copied().flatten() {
+                        device_weight(addr)
+                    } else {
+                        self.validate_cycles(read.cycles())?;
+                        deferred.wire.push(DeferredEndpoint {
+                            wire_index: descriptors.len(),
+                            group_index,
+                            kind: DeferredKind::PushedRead(i),
+                        });
+                        descriptor(ZERO, 0, 0)
+                    }
+                }
             };
             descriptors.push(Some(entry));
         }
@@ -541,12 +527,20 @@ impl<'a> Builder<'a> {
                 0,
             )));
         }
-        for coverage in out.coverage {
-            descriptors.push(Some(self.pushed(coverage)?));
+        for (i, coverage) in out.coverage.iter().enumerate() {
+            self.validate_cycles(coverage.cycles())?;
+            deferred.wire.push(DeferredEndpoint {
+                wire_index: descriptors.len(),
+                group_index,
+                kind: DeferredKind::Coverage(i),
+            });
+            descriptors.push(Some(descriptor(ZERO, 0, 0)));
         }
-        out.cached_coverage_cycles
-            .map(|cycles| self.unit_weights(cycles))
-            .transpose()
+        if let Some(cycles) = out.cached_coverage_cycles {
+            self.validate_cycles(cycles)?;
+            deferred.coverage_groups.push(group_index);
+        }
+        Ok(())
     }
 
     /// Appends the projection and endpoint descriptors and the fields that locate them.
