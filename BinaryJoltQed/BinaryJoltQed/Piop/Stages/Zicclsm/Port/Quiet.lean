@@ -121,7 +121,8 @@ theorem zicclsmChunkTable_quiet {s : OccupiedSlot occ} {f : G.Field s}
 
 /-- **The members that read no port value read no port point**, for the equality-kernel port
 tables: their gaps at the port points `q` are those at the default points, as they read no
-pushed weight (`relation_pushed_agrees`) and only quiet fields (`ZicclsmChunkReads.router_quiet`). -/
+pushed weight (`relation_pushed_agrees`) and only quiet fields
+(`ZicclsmChunkReads.router_quiet`). -/
 theorem zicclsmRouterReadsNoPoints_chunks :
     ZicclsmRouterReadsNoPoints (zicclsmChunkPublics base pushW) G
       (zicclsmPortTable view G (zicclsmChunkCells view G C ω)) := by
