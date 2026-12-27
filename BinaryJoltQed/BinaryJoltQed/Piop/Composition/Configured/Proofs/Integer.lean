@@ -305,7 +305,7 @@ open MachineProof (Selected selectedRows adviceCode adviceRecord)
 open Run.Sound (regAt regAt_zero regAt_succ regVal_eq_regAt pcAt nextPc_eq
   post_read ofNat_reg_eq_zero ofNat_reg_inj setWidth_ofNat_reg wordOf_zero
   wordOf_add wordOf_mul wordOf_eq_of_bits bitHom_injective)
-open private validSelection integerEntries loadsAdmitted discard from
+open private integerEntries loadsAdmitted discard from
   BinaryJoltQed.Piop.Composition.Proofs.Machine.Entries
 open private integerBound from BinaryJoltQed.Piop.Composition.Proofs.Machine.Replay
 open private classRepresentative from BinaryJoltQed.Spec.Proofs.RunHeader
@@ -327,7 +327,7 @@ private theorem selectedAt (base : BaseIdentities inst sheets) (j : Fin (2 ^ sha
   have valid := (selectedRows inst).2
   obtain ⟨bound, read⟩ := bytecodeRowSelected_bytecodeIndex (R := F128) w B j
     (fun c hc => hot j c (by simp [Layout.constraintChunks, hc]))
-  have hv := validSelection valid.encoded B (inst.decodeStraddle sheets) (routes inst)
+  have hv := Constraints.Run.validSelection valid.encoded B (inst.decodeStraddle sheets) (routes inst)
     j ⟨_, bound⟩ read (base.1 1 j)
   obtain ⟨i, bc, hf, lower, stored⟩ := valid.lists _ hv
   exact ⟨_, i, bc, rfl, hf, lower, stored⟩

@@ -42,6 +42,7 @@ import BinaryJoltQed.Constraints.Run.Proofs.Registers
 import BinaryJoltQed.Constraints.Run.Proofs.Router
 import BinaryJoltQed.Constraints.Run.Proofs.Routes
 import BinaryJoltQed.Constraints.Run.Proofs.Scan
+import BinaryJoltQed.Constraints.Run.Proofs.Selection
 import BinaryJoltQed.Constraints.Run.Proofs.Statements.Epoch1
 import BinaryJoltQed.Constraints.Run.Proofs.Statements
 import BinaryJoltQed.Constraints.Run.Proofs.Static
@@ -2469,6 +2470,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Points
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route
 import BinaryJoltQed.Piop.Stages.Zicclsm.RankSide
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouteAlgebra
+import BinaryJoltQed.Piop.Stages.Zicclsm.RoutedColumns
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlots
 import BinaryJoltQed.Piop.Stages.Zicclsm.RouterSlotsCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows

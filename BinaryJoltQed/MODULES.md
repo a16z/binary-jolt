@@ -2502,6 +2502,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Port/Route.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Route.lean) | The port values of the `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/RankSide.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RankSide.lean) | The agreement of ranks with cycles as a side family of `router.slots` | hand-written |
 | [`Piop/Stages/Zicclsm/RouteAlgebra.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouteAlgebra.lean) | The route algebra of `router.slots` for any slot geometry and routes | hand-written |
+| [`Piop/Stages/Zicclsm/RoutedColumns.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RoutedColumns.lean) | The mask-2 routing identity at each cycle | hand-written |
 | [`Piop/Stages/Zicclsm/RouterSlots.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlots.lean) | `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/RouterSlotsCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/RouterSlotsCert.lean) | The certificate of `router.slots` for `RV64I_Zicclsm` | hand-written |
 | [`Piop/Stages/Zicclsm/Rows.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Rows.lean) | The decoded rows of the straddle tables | hand-written |
@@ -2776,6 +2777,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Constraints/Run/Proofs/Router.lean`](BinaryJoltQed/Constraints/Run/Proofs/Router.lean) | Sparse evaluation of the lane routers | hand-written |
 | [`Constraints/Run/Proofs/Routes.lean`](BinaryJoltQed/Constraints/Run/Proofs/Routes.lean) | Routed columns over a field of characteristic two | hand-written |
 | [`Constraints/Run/Proofs/Scan.lean`](BinaryJoltQed/Constraints/Run/Proofs/Scan.lean) | Prefixes of the RAM scan | hand-written |
+| [`Constraints/Run/Proofs/Selection.lean`](BinaryJoltQed/Constraints/Run/Proofs/Selection.lean) | The vanishing lane residual selects a valid public row | hand-written |
 | [`Constraints/Run/Proofs/Statements.lean`](BinaryJoltQed/Constraints/Run/Proofs/Statements.lean) | Configured whole runs: the proofs of the statements | hand-written |
 | [`Constraints/Run/Proofs/Statements/Epoch1.lean`](BinaryJoltQed/Constraints/Run/Proofs/Statements/Epoch1.lean) | Reconstruction and permutation of epoch-1 crossing rows | hand-written |
 | [`Constraints/Run/Proofs/Static.lean`](BinaryJoltQed/Constraints/Run/Proofs/Static.lean) | Shift, comparison and branch outputs | hand-written |

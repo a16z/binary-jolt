@@ -112,7 +112,6 @@ open Straddle (Family LinkCycle linkCycleOf TableKeyLinkAt ValueReads ValueHolds
   tableKey_agrees)
 open private Constraints.Run.Epoch1.rank_values from
   BinaryJoltQed.Piop.Ports.Proofs.Run.ExtractAgreement
-open private MachineProof.validSelection from BinaryJoltQed.Piop.Composition.Proofs.Machine.Entries
 
 variable {t : ℕ} (B : Fin (2 ^ t) → Fin 256 → Bool) (w : ChunkWidths)
   (P : PublicRows (logKRam w) (logKBytecode w)) (rows : List CrossingRow)
@@ -239,7 +238,7 @@ private theorem lanes_of_history (low : Rv64i.Word) (load : Bool) (scope : cfg.I
   obtain ⟨C, embed, columns⟩ := realize F128 _ B rs hot (fun j => by
     obtain ⟨bound, fetch⟩ := Protocol.bytecodeRowSelected_bytecodeIndex (R := F128) w B j
       (fun c hc => hot j c (by simp [constraintChunks, hc]))
-    have valid := MachineProof.validSelection encoded B rs rt j ⟨_, bound⟩ fetch (zero 1 j)
+    have valid := Constraints.Run.validSelection encoded B rs rt j ⟨_, bound⟩ fetch (zero 1 j)
     obtain ⟨_, row, _, _, stored⟩ := listed _ valid
     exact ⟨_, row, rfl, stored⟩) admitted
   have eq : C = B := Constraints.Run.embedded_unique embed (fun _ _ => rfl)
