@@ -100,6 +100,7 @@ struct CompiledWeights {
     seg_windows: Vec<usize>,
     windows: Vec<WindowEval<(usize, Coeff)>>,
     supports: Vec<Vec<Range<usize>>>,
+    full_live: Option<usize>,
 }
 
 #[inline]
@@ -137,7 +138,11 @@ fn project_segments(
 
 impl CompiledWeights {
     fn materialize_gather(&self, gather: usize) -> Vec<WeightSpan> {
-        let support = &self.supports[gather];
+        let full = self.full_live.filter(|&live| live > 0).map(|live| 0..live);
+        let support = match &full {
+            Some(range) => std::slice::from_ref(range),
+            None => &self.supports[gather],
+        };
         if support.is_empty() {
             return Vec::new();
         }
@@ -745,7 +750,11 @@ impl<'a> Weights<'a> {
         bytes
     }
 
-    fn build_compiled(&self, live: usize) -> Result<Arc<CompiledWeights>, VerifierError> {
+    fn build_compiled(
+        &self,
+        live: usize,
+        full_live: bool,
+    ) -> Result<Arc<CompiledWeights>, VerifierError> {
         let mut bounds = Vec::new();
         for usage in &self.uses {
             for window in &usage.windows {
@@ -808,6 +817,7 @@ impl<'a> Weights<'a> {
             seg_windows,
             windows,
             supports,
+            full_live: full_live.then_some(live),
         }))
     }
 
@@ -818,9 +828,10 @@ impl<'a> Weights<'a> {
         tiles: &[DyadicTile<MOpcode>],
         scales: &[Option<CycleScale>],
         sources: usize,
+        full_live: bool,
     ) -> Result<(Vec<PushedRead>, Vec<CycleSupport>), VerifierError> {
         let ranges = CycleOrder::tile_ranges(tiles).unwrap_or_default();
-        self.push_ranges(pointers, &ranges, scales, sources)
+        self.push_ranges(pointers, &ranges, scales, sources, full_live)
     }
 
     pub(in crate::bitz::bridge) fn push_ranges(
@@ -829,6 +840,7 @@ impl<'a> Weights<'a> {
         tile_ranges: &[Range<usize>],
         scales: &[Option<CycleScale>],
         sources: usize,
+        full_live: bool,
     ) -> Result<(Vec<PushedRead>, Vec<CycleSupport>), VerifierError> {
         if self.gathers != scales.len()
             || pointers.live() > self.records
@@ -837,7 +849,7 @@ impl<'a> Weights<'a> {
             return Err(failure("integer cycle gather output shape mismatch"));
         }
         let storage = tracing::info_span!("bitz.bridge.cycle_weight_storage").entered();
-        let compiled = self.build_compiled(pointers.live())?;
+        let compiled = self.build_compiled(pointers.live(), full_live)?;
         let pushed = (0..self.gathers)
             .map(|gather| PushedRead {
                 cycles: Arc::clone(&pointers.cycles),

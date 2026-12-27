@@ -63,17 +63,6 @@ impl<'a> CycleOrder<'a> {
             .collect()
     }
 
-    #[cfg(test)]
-    pub(super) fn from_tiles(
-        cycles: &'a [usize],
-        tiles: &[DyadicTile<MOpcode>],
-    ) -> Result<Self, VerifierError> {
-        let Some(ranges) = Self::tile_ranges(tiles) else {
-            return Self::new(cycles);
-        };
-        Self::from_ranges(cycles, &ranges)
-    }
-
     pub(super) fn from_ranges(
         cycles: &'a [usize],
         ranges: &[Range<usize>],

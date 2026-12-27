@@ -463,6 +463,7 @@ impl G2Run {
                 integer_tiles.unwrap_or_default(),
                 &scales,
                 host.columns.len(),
+                integer_tiles.is_none(),
             )
             .map_err(error)?;
         let weights = supports
@@ -513,8 +514,7 @@ impl G2Run {
             pushed,
             Some(Arc::clone(&endpoints)),
             scalars,
-        )
-        .with_device_scales(scales);
+        );
         Ok((CycleRegistration::new(terms, member, reads), endpoints))
     }
 

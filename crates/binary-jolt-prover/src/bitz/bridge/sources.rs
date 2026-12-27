@@ -253,10 +253,6 @@ impl WeightSpan {
 }
 
 impl PushedRead {
-    pub(super) fn is_factored(&self) -> bool {
-        self.factored.is_some()
-    }
-
     /// Shared live-record cycle indices in record order.
     pub fn cycles(&self) -> &[usize] {
         &self.cycles
