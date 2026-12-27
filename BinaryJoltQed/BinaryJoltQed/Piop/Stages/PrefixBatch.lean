@@ -331,9 +331,11 @@ def headDeg (j : Fin B.exit) : ℕ :=
 def tailDeg (k : Fin B.tail) : ℕ :=
   B.degNat (Fin.natAdd B.exit k)
 
+/-- Every head round has degree at least one, since the native degree is. -/
 theorem headDeg_pos (j : Fin B.exit) : 1 ≤ B.headDeg j :=
   (B.degNat_pos _).trans (le_max_left _ _)
 
+/-- Every tail round has degree at least one, since the native degree is. -/
 theorem tailDeg_pos (k : Fin B.tail) : 1 ≤ B.tailDeg k :=
   B.degNat_pos _
 
@@ -403,7 +405,8 @@ open PrefixBatchSpec
 
 variable {O : OracleBundle} {In Out : Type} (B : PrefixBatch O In Out)
 
-/-- **The head polynomial** `P = β ∑_z N(·, z) + α G` in the head variables. -/
+/-- **The head polynomial** `P = β ∑_z N(·, z) + α G` in the head variables, with `β = c 0` and
+`α = c 1`. -/
 def headPoly (x : In) (c : Fin 2 → F128) (d : O.Data) : MvPolynomial (Fin B.exit) F128 :=
   MvPolynomial.C (c 0) * tailSum (B.natSummand x d) + MvPolynomial.C (c 1) * B.gathSummand x d
 
@@ -414,7 +417,8 @@ def tailPoly (x : In) (β : F128) (r : Fin B.exit → F128) (d : O.Data) :
 
 /-- **The end of the batch after the tail**, at the head claim `h`, the exit message `ex` and the
 tail claim `t`: the prover sends the values `sent`, the verifier checks `v' = β t_N` at the batch
-point `r = (r_h, r_t)` and outputs the output claims with the residual `v_head − c_native`. -/
+point `r = (r_h, r_t)` and outputs the output claims with the residual `v_head − c_native`
+(`β = c 0`, `α = c 1`). -/
 def afterTail (x : In) (c : Fin 2 → F128) (h : EvalClaim B.exit) (ex : B.SentExit)
     (t : EvalClaim B.tail) :
     Choreo .oracle (.base O) O Unit Unit Out
@@ -439,7 +443,12 @@ def afterHead (x : In) (c : Fin 2 → F128) (h : EvalClaim B.exit) :
 polynomial reduces the combined claim to `P(r_h) = v_head`, named `h`; the prover sends the exit
 message `ex`; the tail Sum-check over `β N(r_h, ·)` reduces `c_native` to `β N(r_h, r_t) = v'`,
 named `t`; the prover sends the values `sent`; the verifier checks `v' = β t_N` and outputs the
-output claims with the residual `v_head − c_native` (`afterHead`, `afterTail`). -/
+output claims with the residual `v_head − c_native` (`afterHead`, `afterTail`). The challenge
+`c : Fin 2 → F128` is the pair of Rust's adjacent draws, `β = c 0` and then `α = c 1` (module
+docstring, implementation notes).
+`crates/binary-jolt-verifier/src/stages/engine/prefix.rs::reduce` (lines 101-120) draws `α`,
+adds the gathers and runs `crates/binary-jolt-verifier/src/sumcheck/stream.rs::reduce_prefix_in`
+(lines 80-131): the head rounds, the exit with the residual, the tail rounds from `c_native`. -/
 def script : Choreo.OracleScript In O Out O B.spec Unit Unit := fun x =>
   Choreo.challenge (Fin 2 → F128) fun c =>
     (sumcheckWithSchedule (B.headPoly x c) B.headDeg ⟨B.combinedClaim x c⟩).bind
@@ -491,6 +500,8 @@ theorem eval_prefixBatch (x : In) (d : O.Data) (c : Fin 2 → F128)
     (head : OracleTranscript B.headSpec) (ex : B.SentExit) (tail : OracleTranscript B.tailSpec)
     (sent : B.SentOut) :
     (B.stage.script x).eval d (B.transcript c head ex tail sent) =
+      let β := c 0
+      let α := c 1
       let hr := decodeRounds (Finset.univ.sup B.headDeg) (degreeLeft B.headDeg) B.exit
         (B.combinedClaim x c) head
       let rh := Sumcheck.sumcheckChallenges F128 (Finset.univ.sup B.headDeg) B.exit hr
@@ -503,8 +514,8 @@ theorem eval_prefixBatch (x : In) (d : O.Data) (c : Fin 2 → F128)
         (B.nativeClaim ex) tr
       (roundChecks (Finset.univ.sup B.headDeg) B.exit (B.combinedClaim x c) hr ++
           (roundChecks (Finset.univ.sup B.tailDeg) B.tail (B.nativeClaim ex) tr ++
-            [⟨"terminal", decide (v' = c 0 * B.natTerm x (Fin.append rh rt) sent)⟩]),
-        B.makeOutput x (Fin.append rh rt) (c 0) (c 1) ex sent (vHead - B.nativeClaim ex), d) := by
+            [⟨"terminal", decide (v' = β * B.natTerm x (Fin.append rh rt) sent)⟩]),
+        B.makeOutput x (Fin.append rh rt) β α ex sent (vHead - B.nativeClaim ex), d) := by
   erw [Choreo.eval.eq_6, Choreo.eval_bind, eval_sumcheckWithSchedule]
   dsimp -zeta only
   erw [Choreo.eval.eq_3, Choreo.eval_bind, eval_sumcheckWithSchedule]

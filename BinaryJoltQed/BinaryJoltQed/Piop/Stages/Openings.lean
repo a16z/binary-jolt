@@ -112,6 +112,7 @@ protocol
   `deferredOpening_eq_script` holds by the definition of `deferredOpeningStage`.
 * `eval_openingCheck`, `eval_bitsClaimCheck`, `eval_checkStage`: the checks of the two oracle
   checks and of a one-check stage.
+* `eval_bitsOpeningStage`: the one check of the opening of the trace claim.
 * `eval_directOpening`, `eval_deferredOpening`, `eval_columnOpeningStage`: the verifier's checks
   on a full transcript, in transcript order.
 
@@ -677,6 +678,27 @@ theorem eval_bitsClaimCheck (oracle : BitsClaimOracle view) (c : BitsClaim view)
   simp only [BitsClaimOracle.partialsAt, Choreo.VerifierComp.eval, List.nil_append,
     List.append_nil, ← oracle.agrees d]
   exact Prod.ext (List.cons_eq_cons.mpr ⟨congrArg _ (decide_eq_decide.mpr Iff.rfl), rfl⟩) rfl
+
+/-- **The verifier's checks of the opening of the trace claim**, on the sheet challenges `π` and
+`ρ_col`: the sheet fold and the draw of `ρ_col` make no check, and the one check is that the
+partials at `ρ_7` of the packed trace rows at the row point `r₆ ‖ rev π` are those of the folded
+columns `foldColumns π C`. It outputs nothing and keeps the committed data.
+`crates/binary-jolt-verifier/src/verifier/openings.rs:129-142` (the draws) and
+`openings.rs:169-197` (the check) -/
+theorem eval_bitsOpeningStage (oracle : BitsClaimOracle view)
+    (y : SheetFoldState L view.logTraceSheets) (d : O.Data) (π : Fin view.logTraceSheets → F128)
+    (ρ : Fin 8 → F128) :
+    ((bitsOpeningStage view oracle).script y).eval d
+        ((bitsFoldStage view).seqTranscript (bitsClaimCheck view oracle)
+          (bitsFoldTranscript view π ρ) ⟨⟩) =
+      ([⟨"trace opening", decide (∀ i, columnPartials
+          (foldedTrueColumns view (Fin.append y.cyclePoint (π ∘ Fin.rev)) d) (ρ 7) i =
+          columnPartials (foldColumns π y.columns) (ρ 7) i)⟩], (), d) := by
+  erw [Stage.eval_seq, eval_bitsFold]
+  dsimp only
+  erw [eval_bitsClaimCheck]
+  exact Prod.ext ((List.nil_append _).trans (List.cons_eq_cons.mpr
+    ⟨congrArg _ (decide_eq_decide.mpr Iff.rfl), rfl⟩)) rfl
 
 /-- **The check of a one-check stage**: on its one transcript the verifier makes the check
 `test x`, outputs `next x` and keeps the committed data. -/
