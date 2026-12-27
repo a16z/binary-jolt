@@ -17,11 +17,9 @@
 #ifdef __CUDACC__
 #define BJC_CP_INLINE __host__ __device__ __forceinline__
 #define BJC_CP_UNROLL1 _Pragma("unroll 1")
-#define BJC_CP_UNROLL4 _Pragma("unroll 4")
 #else
 #define BJC_CP_INLINE inline
 #define BJC_CP_UNROLL1
-#define BJC_CP_UNROLL4
 #endif
 
 namespace bjc {
@@ -465,15 +463,10 @@ BJC_CP_INLINE F128 lift_word_nibble(const F128* lut, uint64_t word) {
   if (word == 0ull) return {0, 0};
   F128 acc = lut[word & 15ull];
   uint64_t rest = word >> 4;
-  BJC_CP_UNROLL4
-  for (uint32_t nibble = 1u; nibble < 8u; ++nibble, rest >>= 4) {
+  const uint32_t limit = (word >> 32) != 0ull ? 16u : 8u;
+  BJC_CP_UNROLL1
+  for (uint32_t nibble = 1u; nibble < limit; ++nibble, rest >>= 4) {
     acc = f128_add(acc, lut[(nibble << 4) + (rest & 15ull)]);
-  }
-  if (rest != 0ull) {
-BJC_CP_UNROLL1
-    for (uint32_t nibble = 8u; nibble < 16u; ++nibble, rest >>= 4) {
-      acc = f128_add(acc, lut[(nibble << 4) + (rest & 15ull)]);
-    }
   }
   return acc;
 }
@@ -571,6 +564,7 @@ BJC_CP_INLINE F128 eq_lane_weight(const F128* fold_state, uint32_t lane_start, u
     return fold_state[kStateEqLaneOffset + idx];
   }
   F128 acc{1, 0};
+  BJC_CP_UNROLL1
   for (uint32_t k = 0u; k < bound_bits; ++k) {
     const F128 ck = fold_state[kStateChallengesOffset + lane_start + k];
     const uint64_t bit = (idx >> k) & 1ull;
@@ -856,9 +850,107 @@ BJC_CP_UNROLL1
   return {0, 0};
 }
 
+template <bool RecordConstOnly = false>
+BJC_CP_INLINE bool eval_pushed_lane_unbanked(const CompactFamilyRoundArgs& a,
+                                             const CompactColDesc& col, uint64_t pair, bool* bad,
+                                             F128* lo_out, F128* hi_out, uint64_t zero = 0) {
+  const PortSourceDesc& s = a.source;
+  const uint32_t r = a.round;
+  const uint32_t ls = col.lane_window & 0xffu;
+  const uint32_t le = (col.lane_window >> 8) & 0xffu;
+  const uint32_t w_lo = le - ls;
+  const uint32_t lane_rem = s.lane_bits - 1u - r;
+  const uint32_t lane_hi = static_cast<uint32_t>(pair & ((1ull << lane_rem) - 1ull));
+  const uint32_t g = static_cast<uint32_t>(pair >> lane_rem);
+  const uint32_t port = (col.lane_window >> 16) & 0xffu;
+  const bool is_output = ((col.lane_window >> 24) & 0xffu) != 0u;
+  (void)lane_hi;
+  (void)hi_out;
+  if constexpr (!RecordConstOnly) {
+    if (r < ls) {
+      const uint32_t idx = (lane_hi >> (ls - r - 1u)) & ((1u << w_lo) - 1u);
+      *lo_out = eval_pushed_raw(s, port, is_output, idx << ls, g, bad, zero);
+      return false;
+    }
+  }
+  if (RecordConstOnly || r >= le) {
+    const uint32_t width = 1u << w_lo;
+    F128 acc{0, 0};
+    BJC_CP_UNROLL1
+    for (uint32_t idx = 0u; idx < width; ++idx) {
+      const F128 v = eval_pushed_raw(s, port, is_output, idx << ls, g, bad, zero);
+      if ((v.lo | v.hi) != 0ull) {
+        const F128 eq_w = eq_lane_weight(a.fold_state, ls, w_lo, r, idx, zero);
+        acc = f128_add(acc, f128_mul(eq_w, v, zero));
+      }
+    }
+    *lo_out = acc;
+    return false;
+  }
+  if constexpr (!RecordConstOnly) {
+    const uint32_t bound_bits = r - ls;
+    const uint32_t bound_cnt = 1u << bound_bits;
+    const uint32_t rem = le - r - 1u;
+    const uint32_t hi_bits_local = lane_hi & ((1u << rem) - 1u);
+    BJC_CP_UNROLL1
+    for (uint32_t side = 0u; side < 2u; ++side) {
+      F128 acc{0, 0};
+      const uint32_t hi_shifted = ((hi_bits_local << 1) | side) << bound_bits;
+      BJC_CP_UNROLL1
+      for (uint32_t p = 0u; p < bound_cnt; ++p) {
+        const F128 v = eval_pushed_raw(s, port, is_output, (p | hi_shifted) << ls, g, bad, zero);
+        if ((v.lo | v.hi) != 0ull) {
+          const F128 eq_w = eq_lane_weight(a.fold_state, ls, bound_bits, r, p, zero);
+          acc = f128_add(acc, f128_mul(eq_w, v, zero));
+        }
+      }
+      if (side == 0u) *lo_out = acc;
+      else *hi_out = acc;
+    }
+    return true;
+  }
+  return false;
+}
+
+BJC_CP_INLINE bool eval_pushed_record_unbanked(const CompactFamilyRoundArgs& a,
+                                               const CompactColDesc& col, uint64_t pair, bool* bad,
+                                               F128* lo_out, F128* hi_out, uint64_t zero = 0) {
+  const PortSourceDesc& s = a.source;
+  const uint32_t k = a.round - s.lane_bits;
+  const uint32_t base = static_cast<uint32_t>(pair << (k + 1u));
+  const uint32_t count = (k == 0u) ? 2u : 4u;
+  const uint32_t ls = col.lane_window & 0xffu;
+  const uint32_t w_lo = ((col.lane_window >> 8) & 0xffu) - ls;
+  const uint32_t port = (col.lane_window >> 16) & 0xffu;
+  const bool is_output = ((col.lane_window >> 24) & 0xffu) != 0u;
+  const uint32_t width = 1u << w_lo;
+  BJC_CP_UNROLL1
+  for (uint32_t t = 0u; t < count; ++t) {
+    F128 sum{0, 0};
+    BJC_CP_UNROLL1
+    for (uint32_t idx = 0u; idx < width; ++idx) {
+      const F128 v = eval_pushed_raw(s, port, is_output, idx << ls, base + t, bad, zero);
+      if ((v.lo | v.hi) != 0ull) {
+        const F128 w = eq_lane_weight(a.fold_state, ls, w_lo, s.lane_bits, idx, zero);
+        sum = f128_add(sum, f128_mul(w, v, zero));
+      }
+    }
+    if (t == 0u) {
+      *lo_out = sum;
+    } else if (t == 2u || k == 0u) {
+      *hi_out = sum;
+    } else if (t == 1u) {
+      *lo_out = fold_pair(*lo_out, sum, *a.record_c0, zero);
+    } else {
+      *hi_out = fold_pair(*hi_out, sum, *a.record_c0, zero);
+    }
+  }
+  return true;
+}
+
 // Evaluates `(lo, hi)` endpoints of `col` on a lane round (`a.round < a.source.lane_bits`).
 // When `RecordConstOnly` is true, the caller guarantees `col_is_lane_record_const(a, col)`.
-template <bool RecordConstOnly = false>
+template <bool RecordConstOnly = false, bool AllowUnbankedPushed = true>
 BJC_CP_INLINE bool eval_col_endpoints_lane(const CompactFamilyRoundArgs& a,
                                            const CompactColDesc& col, const F128* word_lut,
                                            uint64_t pair, const DecodedRecord* pair_recs,
@@ -944,52 +1036,8 @@ BJC_CP_INLINE bool eval_col_endpoints_lane(const CompactFamilyRoundArgs& a,
         return true;
       }
     }
-    const uint32_t port = (col.lane_window >> 16) & 0xffu;
-    const bool is_output = ((col.lane_window >> 24) & 0xffu) != 0u;
-    if constexpr (!RecordConstOnly) {
-      if (r < ls) {
-        const uint32_t idx = (lane_hi >> (ls - r - 1u)) & ((1u << w_lo) - 1u);
-        *lo_out = eval_pushed_raw(s, port, is_output, idx << ls, g, bad, zero);
-        return false;
-      }
-    }
-    if (RecordConstOnly || r >= le) {
-      const uint32_t width = 1u << w_lo;
-      F128 acc{0, 0};
-BJC_CP_UNROLL1
-      for (uint32_t idx = 0u; idx < width; ++idx) {
-        const F128 v = eval_pushed_raw(s, port, is_output, idx << ls, g, bad, zero);
-        if ((v.lo | v.hi) != 0ull) {
-          const F128 eq_w = eq_lane_weight(a.fold_state, ls, w_lo, r, idx, zero);
-          acc = f128_add(acc, f128_mul(eq_w, v, zero));
-        }
-      }
-      *lo_out = acc;
-      return false;
-    }
-    if constexpr (!RecordConstOnly) {
-      const uint32_t bound_bits = r - ls;
-      const uint32_t bound_cnt = 1u << bound_bits;
-      const uint32_t rem = le - r - 1u;
-      const uint32_t hi_bits_local = lane_hi & ((1u << rem) - 1u);
-      F128 acc0{0, 0}, acc1{0, 0};
-BJC_CP_UNROLL1
-      for (uint32_t p = 0u; p < bound_cnt; ++p) {
-        const F128 eq_w = eq_lane_weight(a.fold_state, ls, bound_bits, r, p, zero);
-BJC_CP_UNROLL1
-        for (uint32_t side = 0u; side < 2u; ++side) {
-          const uint32_t idx = p | (((hi_bits_local << 1) | side) << bound_bits);
-          const F128 v = eval_pushed_raw(s, port, is_output, idx << ls, g, bad, zero);
-          if ((v.lo | v.hi) != 0ull) {
-            const F128 term = f128_mul(eq_w, v, zero);
-            if (side == 0u) acc0 = f128_add(acc0, term);
-            else acc1 = f128_add(acc1, term);
-          }
-        }
-      }
-      *lo_out = acc0;
-      *hi_out = acc1;
-      return true;
+    if constexpr (AllowUnbankedPushed) {
+      return eval_pushed_lane_unbanked<RecordConstOnly>(a, col, pair, bad, lo_out, hi_out, zero);
     }
     return false;
   }
@@ -1098,12 +1146,13 @@ BJC_CP_UNROLL1
     if (RecordConstOnly || r >= le) {
       const uint32_t width = 1u << w_lo;
       F128 acc{0, 0};
-BJC_CP_UNROLL1
+      BJC_CP_UNROLL1
       for (uint32_t idx = 0u; idx < width; ++idx) {
         const uint64_t w = extract_word(s, col, g, idx << ls, bad);
         if (w == 0ull) continue;
+        const F128 lifted = lift_word_nibble(word_lut, w);
         const F128 eq_w = eq_lane_weight(a.fold_state, ls, w_lo, r, idx, zero);
-        acc = f128_add(acc, f128_mul(eq_w, lift_word_nibble(word_lut, w), zero));
+        acc = f128_add(acc, f128_mul(eq_w, lifted, zero));
       }
       *lo_out = acc;
       return false;
@@ -1113,23 +1162,21 @@ BJC_CP_UNROLL1
       const uint32_t bound_cnt = 1u << bound_bits;
       const uint32_t rem = le - r - 1u;
       const uint32_t hi_bits_local = lane_hi & ((1u << rem) - 1u);
-      F128 acc0{0, 0}, acc1{0, 0};
-BJC_CP_UNROLL1
-      for (uint32_t p = 0u; p < bound_cnt; ++p) {
-        const F128 eq_w = eq_lane_weight(a.fold_state, ls, bound_bits, r, p, zero);
-BJC_CP_UNROLL1
-        for (uint32_t side = 0u; side < 2u; ++side) {
-          const uint32_t idx = p | (((hi_bits_local << 1) | side) << bound_bits);
-          const uint64_t w = extract_word(s, col, g, idx << ls, bad);
-          if (w != 0ull) {
-            const F128 term = f128_mul(eq_w, lift_word_nibble(word_lut, w), zero);
-            if (side == 0u) acc0 = f128_add(acc0, term);
-            else acc1 = f128_add(acc1, term);
-          }
+      BJC_CP_UNROLL1
+      for (uint32_t side = 0u; side < 2u; ++side) {
+        F128 acc{0, 0};
+        const uint32_t hi_shifted = ((hi_bits_local << 1) | side) << bound_bits;
+        BJC_CP_UNROLL1
+        for (uint32_t p = 0u; p < bound_cnt; ++p) {
+          const uint64_t w = extract_word(s, col, g, (p | hi_shifted) << ls, bad);
+          if (w == 0ull) continue;
+          const F128 lifted = lift_word_nibble(word_lut, w);
+          const F128 eq_w = eq_lane_weight(a.fold_state, ls, bound_bits, r, p, zero);
+          acc = f128_add(acc, f128_mul(eq_w, lifted, zero));
         }
+        if (side == 0u) *lo_out = acc;
+        else *hi_out = acc;
       }
-      *lo_out = acc0;
-      *hi_out = acc1;
       return true;
     }
     return false;
@@ -1142,7 +1189,7 @@ BJC_CP_UNROLL1
 
 // Evaluates `(lo, hi)` endpoints of `col` on a record round (`a.round >= a.source.lane_bits`).
 // `BankedOnly` omits the `k < 2` raw-record decoding path for banked record tiles.
-template <bool BankedOnly = false, bool PreDecoded = false>
+template <bool BankedOnly = false, bool PreDecoded = false, bool AllowUnbankedPushed = true>
 BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
                                              const CompactColDesc& col, const F128* word_lut,
                                              uint64_t pair, const DecodedRecord* pair_recs,
@@ -1249,19 +1296,17 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
     }
     const uint32_t count = (k == 0u) ? 2u : 4u;
     auto run_fold = [&](auto eval_t) {
-      F128 acc{0, 0};
-BJC_CP_UNROLL1
+      BJC_CP_UNROLL1
       for (uint32_t t = 0u; t < count; ++t) {
         const F128 v = eval_t(t);
-        if (t == 0u || t == 2u) {
-          acc = v;
-        } else if (k == 0u) {
-          *lo_out = acc;
+        if (t == 0u) {
+          *lo_out = v;
+        } else if (t == 2u || k == 0u) {
           *hi_out = v;
+        } else if (t == 1u) {
+          *lo_out = fold_pair(*lo_out, v, *a.record_c0, zero);
         } else {
-          const F128 folded = fold_pair(acc, v, *a.record_c0, zero);
-          if (t == 1u) *lo_out = folded;
-          else *hi_out = folded;
+          *hi_out = fold_pair(*hi_out, v, *a.record_c0, zero);
         }
       }
     };
@@ -1356,14 +1401,14 @@ BJC_CP_UNROLL1
         *lo_out = {0, 0};
         return false;
       }
-      const uint32_t ls = col.lane_window & 0xffu;
-      const uint32_t w_lo = ((col.lane_window >> 8) & 0xffu) - ls;
-      const uint32_t width = 1u << w_lo;
       run_fold([&](uint32_t t) -> F128 {
         const uint32_t g = base + t;
         if (g >= s.live) return {0, 0};
+        const uint32_t ls = col.lane_window & 0xffu;
+        const uint32_t w_lo = ((col.lane_window >> 8) & 0xffu) - ls;
+        const uint32_t width = 1u << w_lo;
         F128 sum{0, 0};
-BJC_CP_UNROLL1
+        BJC_CP_UNROLL1
         for (uint32_t idx = 0u; idx < width; ++idx) {
           const uint64_t w = extract_word(s, col, g, idx << ls, bad);
           if (w == 0ull) continue;
@@ -1375,25 +1420,10 @@ BJC_CP_UNROLL1
       });
       return true;
     }
-    if (col.kind == kFactorPushed) {
-      const uint32_t ls = col.lane_window & 0xffu;
-      const uint32_t w_lo = ((col.lane_window >> 8) & 0xffu) - ls;
-      const uint32_t port = (col.lane_window >> 16) & 0xffu;
-      const bool is_output = ((col.lane_window >> 24) & 0xffu) != 0u;
-      const uint32_t width = 1u << w_lo;
-      run_fold([&](uint32_t t) -> F128 {
-        F128 sum{0, 0};
-BJC_CP_UNROLL1
-        for (uint32_t idx = 0u; idx < width; ++idx) {
-          const F128 v = eval_pushed_raw(s, port, is_output, idx << ls, base + t, bad, zero);
-          if ((v.lo | v.hi) != 0ull) {
-            const F128 w = eq_lane_weight(a.fold_state, ls, w_lo, s.lane_bits, idx, zero);
-            sum = f128_add(sum, f128_mul(w, v, zero));
-          }
-        }
-        return sum;
-      });
-      return true;
+    if constexpr (AllowUnbankedPushed) {
+      if (col.kind == kFactorPushed) {
+        return eval_pushed_record_unbanked(a, col, pair, bad, lo_out, hi_out, zero);
+      }
     }
     *bad = true;
     *lo_out = {0, 0};
@@ -1667,6 +1697,7 @@ BJC_CP_INLINE F128 eval_member_program_with(const CompactFamilyRoundArgs& a,
     *bad = true;
     return {0, 0};
   }
+  BJC_CP_UNROLL1
   for (uint32_t pc = 0u; pc < prog.num_ops; ++pc) {
     const uint32_t w0 = cp_ldg32(a.meta + prog.ops_at + 2u * pc);
     const uint32_t imm = cp_ldg32(a.meta + prog.ops_at + 2u * pc + 1u);
@@ -1765,6 +1796,7 @@ BJC_CP_INLINE F128 eval_member_program_with(const CompactFamilyRoundArgs& a,
       const uint32_t coeffs_off = cp_ldg32(a.meta + imm + 1u);
       F128 prefix_sum{0, 0};
       const uint32_t total_steps = count + (eq_col != kCompactNone ? 1u : 0u);
+      BJC_CP_UNROLL1
       for (uint32_t i = 0u; i < total_steps; ++i) {
         const uint32_t cidx = (i < count) ? cp_ldg32(a.meta + imm + 2u + i) : eq_col;
         const F128 fi =
@@ -1804,6 +1836,7 @@ BJC_CP_INLINE F128 eval_member_program_cached(const uint32_t* meta, const F128* 
                                               uint64_t zero, const uint32_t* words) {
   if (prog.num_ops == 0u) return {0, 0};
   // A staged instruction may live in shared memory. Group payloads stay in meta.
+  BJC_CP_UNROLL1
   for (uint32_t pc = 0u; pc < prog.num_ops; ++pc) {
     const uint32_t w0 = words[2u * pc];
     const uint32_t imm = words[2u * pc + 1u];
@@ -1872,6 +1905,7 @@ BJC_CP_INLINE F128 eval_member_program_cached(const uint32_t* meta, const F128* 
       const uint32_t coeffs_off = cp_ldg32(meta + imm + 1u);
       F128 prefix_sum{0, 0};
       const uint32_t total_steps = count + (eq_col != kCompactNone ? 1u : 0u);
+      BJC_CP_UNROLL1
       for (uint32_t i = 0u; i < total_steps; ++i) {
         const uint32_t cidx = (i < count) ? cp_ldg32(meta + imm + 2u + i) : eq_col;
         const F128 fi = col_sampler.eval(cidx, sample);
@@ -2114,3 +2148,4 @@ BJC_CP_INLINE F128 eval_sender_field(const CompactSenderEndpointArgs& a, uint32_
 }  // namespace bjc
 
 #undef BJC_CP_INLINE
+#undef BJC_CP_UNROLL1

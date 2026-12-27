@@ -697,6 +697,7 @@ __device__ __forceinline__ void bind_staged_columns(RoundProgram* programs, uint
 
 template <bool IsLane>
 struct DeadTailFields {
+  uint64_t live_limit;
   uint32_t dead_eq_col[kCompactMaxFusedMembers];
   unsigned dead_const_mask;
   unsigned dead_lin_mask;
@@ -705,24 +706,27 @@ struct DeadTailFields {
 template <>
 struct DeadTailFields<true> {};
 
+static_assert(kCompactMaxBlocks <= 65536u && kCompactMaxLaneBits <= 5u);
+
 template <bool IsLane>
 struct RoundStaticStorage : DeadTailFields<IsLane> {
   static constexpr bool is_lane = IsLane;
   CompactFamilyRoundArgs args;
   uint64_t zero;
-  uint64_t live_limit;
   uint64_t effective_pairs;
   struct {
     uint64_t bound;
-    uint64_t step0;
-    uint64_t step1;
+    uint32_t step0;
+    uint32_t step1;
     uint32_t extra0;
     uint32_t extra1;
   } loop;
+  uint64_t warp_base[4];
   ActiveColumns<IsLane> columns;
-  RoundLayoutPacked layout;
   unsigned dead_zero_mask;
   unsigned status_bad;
+  uint8_t warp_state[4];
+  RoundLayoutPacked layout;
 };
 static_assert(sizeof(RoundStaticStorage<true>) <= kRoundStaticBytes);
 static_assert(sizeof(RoundStaticStorage<false>) <= kRoundStaticBytes);
@@ -1227,10 +1231,46 @@ __device__ __forceinline__ void zero_partials(const CompactFamilyRoundArgs& a) {
   }
 }
 
+static_assert(kMaxRoundDynSmem / sizeof(bjg::F128) < 0xffffu);
+
+__device__ __noinline__ bool eval_pushed_lane_slow(const RoundStaticStorage<true>* shared,
+                                                   uint32_t col_idx, uint64_t pair,
+                                                   uint32_t lo_hi_idx) {
+  extern __shared__ bjg::F128 dyn_smem_align[];
+  const auto& a = shared->args;
+  const CompactColDesc col = load_col_desc(a.meta, a.cols_at, col_idx);
+  bjc::F128 lo{0, 0}, hi{0, 0};
+  bool col_bad = false;
+  const bool varies =
+      eval_pushed_lane_unbanked<false>(a, col, pair, &col_bad, &lo, &hi, shared->zero);
+  dyn_smem_align[lo_hi_idx & 0xffffu] = {lo.lo, lo.hi};
+  const uint32_t hi_idx = lo_hi_idx >> 16;
+  if (hi_idx != 0xffffu) {
+    dyn_smem_align[hi_idx] =
+        varies ? bjg::F128{lo.lo ^ hi.lo, lo.hi ^ hi.hi} : bjg::F128{0, 0};
+  }
+  return col_bad;
+}
+
+__device__ __noinline__ bool eval_pushed_record_slow(const RoundStaticStorage<false>* shared,
+                                                     uint32_t col_idx, uint64_t pair,
+                                                     uint32_t lo_hi_idx) {
+  extern __shared__ bjg::F128 dyn_smem_align[];
+  const auto& a = shared->args;
+  const CompactColDesc col = load_col_desc(a.meta, a.cols_at, col_idx);
+  bjc::F128 lo{0, 0}, hi{0, 0};
+  bool col_bad = false;
+  (void)eval_pushed_record_unbanked(a, col, pair, &col_bad, &lo, &hi, shared->zero);
+  dyn_smem_align[lo_hi_idx & 0xffffu] = {lo.lo, lo.hi};
+  dyn_smem_align[lo_hi_idx >> 16] = {lo.lo ^ hi.lo, lo.hi ^ hi.hi};
+  return col_bad;
+}
+
 // Keep the rare lane-round fallback out of line in general record-tile kernels.
 __device__ __noinline__ bool eval_col_endpoints_lane_slow(
     const RoundStaticStorage<false>* shared, uint32_t col_idx, uint64_t pair,
-    uint32_t rec_off_bytes, uint32_t lo_off_bytes, uint32_t hi_off_bytes) {
+    uint32_t rec_off_bytes, uint32_t lo_hi_idx) {
+  extern __shared__ bjg::F128 dyn_smem_align[];
   uint8_t* dyn_smem = dyn_smem_ptr();
   const auto& a = shared->args;
   const bjc::F128* word_lut = (shared->layout.flags & kLayoutWordLut)
@@ -1242,8 +1282,8 @@ __device__ __noinline__ bool eval_col_endpoints_lane_slow(
   bool col_bad = false;
   const bool varies =
       eval_col_endpoints_lane(a, col, word_lut, pair, pair_recs, &col_bad, &lo, &hi, shared->zero);
-  *reinterpret_cast<bjg::F128*>(dyn_smem + lo_off_bytes) = {lo.lo, lo.hi};
-  *reinterpret_cast<bjg::F128*>(dyn_smem + hi_off_bytes) =
+  dyn_smem_align[lo_hi_idx & 0xffffu] = {lo.lo, lo.hi};
+  dyn_smem_align[lo_hi_idx >> 16] =
       varies ? bjg::F128{lo.lo ^ hi.lo, lo.hi ^ hi.hi} : bjg::F128{0, 0};
   return col_bad;
 }
@@ -1406,23 +1446,46 @@ struct WarpFallbackSampler {
   }
 };
 
-// Returns 0 (ok), 1 (col_bad -> fallback), or 2 (rec_bad -> abort).
+__device__ __forceinline__ bool pair_has_flavour(const CompactFamilyRoundArgs& a, uint64_t pair,
+                                                 bool dead, const DecodedRecord* recs, uint8_t gf) {
+  if (dead) return false;
+  const PortSourceDesc& s = a.source;
+  if (a.round < s.lane_bits) {
+    const uint32_t g = static_cast<uint32_t>(pair >> (s.lane_bits - 1u - a.round));
+    return g < s.live &&
+           (recs[0].local_flavour >= kMaxSkipFlavours || recs[0].local_flavour == gf);
+  }
+  const uint32_t k = a.round - s.lane_bits;
+  if (k > 1u) return true;
+  const uint32_t count = (k == 0u) ? 2u : 4u;
+  const uint32_t base = static_cast<uint32_t>(pair << (k + 1u));
+  for (uint32_t t = 0u; t < count; ++t) {
+    if (base + t < s.live &&
+        (recs[t].local_flavour >= kMaxSkipFlavours || recs[t].local_flavour == gf)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Returns 0 (ok), 1 (col_bad -> fallback), 2 (rec_bad -> abort), or 3 (done).
 template <typename Tile>
-__device__ __noinline__ uint32_t fill_lane_rc_tile(const RoundStaticStorage<true>* shared,
-                                                   uint64_t g_base) {
+__device__ __noinline__ uint32_t fill_lane_rc_tile(RoundStaticStorage<true>* shared) {
   extern __shared__ bjg::F128 dyn_smem_align[];
   const auto& a = shared->args;
   const auto& L = shared->layout;
   const unsigned s = threadIdx.x % kWarpSize;
   const unsigned warp = threadIdx.x / kWarpSize;
+  const uint64_t g_base = shared->warp_base[warp];
+  if (g_base >= shared->loop.bound) return 3u;
   const uint32_t recs_per_tile = L.recs_per_tile;
-  DecodedRecord* warp_recs = reinterpret_cast<DecodedRecord*>(dyn_smem_ptr() + L.recs_off) +
-                             uint32_t(warp) * Tile::pairs * Tile::records;
   bool rec_bad = false;
   if (s < recs_per_tile) {
-    const uint64_t g_dec = g_base + uint64_t(s) * shared->loop.step1;
+    const uint64_t g_dec = g_base + uint64_t(s) * uint64_t(shared->loop.step1);
     if (g_dec < shared->loop.bound && g_dec < a.source.live) {
-      rec_bad = !decode_record(a.source, static_cast<uint32_t>(g_dec), &warp_recs[s]);
+      DecodedRecord* dst = reinterpret_cast<DecodedRecord*>(dyn_smem_ptr() + L.recs_off) +
+                           uint32_t(warp) * Tile::pairs * Tile::records + s;
+      rec_bad = !decode_record(a.source, static_cast<uint32_t>(g_dec), dst);
     }
   }
   if (__any_sync(0xffffffffu, rec_bad)) return 2u;
@@ -1431,39 +1494,52 @@ __device__ __noinline__ uint32_t fill_lane_rc_tile(const RoundStaticStorage<true
   const unsigned r_slot = s & (recs_per_tile - 1u);
   const unsigned r_lane = s >> shift_rec_slots;
   const unsigned r_stride = kWarpSize >> shift_rec_slots;
-  const uint64_t g_r = g_base + uint64_t(r_slot) * shared->loop.step1;
-  const bool active_r = g_r < shared->loop.bound;
-  const bool dead_r = g_r >= a.source.live;
+  const uint64_t g_r = g_base + uint64_t(r_slot) * uint64_t(shared->loop.step1);
   const uint32_t fill_rc =
-      dead_r ? uint32_t(shared->columns.dead_rec_const) : uint32_t(shared->columns.rec_const_count);
-  const uint64_t flav_r =
-      (!active_r || dead_r)
-          ? 0ull
-          : ((warp_recs[r_slot].local_flavour < 64u) ? (1ull << warp_recs[r_slot].local_flavour)
-                                                     : ~0ull);
-  const uint64_t pair_r = g_r << shared->loop.extra0;
+      (g_r >= shared->loop.bound)
+          ? 0u
+          : ((g_r >= a.source.live) ? uint32_t(shared->columns.dead_rec_const)
+                                    : uint32_t(shared->columns.rec_const_count));
+  const uint32_t g_r32 = static_cast<uint32_t>(g_r);
   bool rc_col_bad = false;
-  for (uint32_t idx = r_lane; active_r && idx < fill_rc; idx += r_stride) {
+#pragma unroll 1
+  for (uint32_t idx = r_lane; idx < fill_rc; idx += r_stride) {
     const uint32_t c = shared->columns.list[idx];
+    const DecodedRecord* rec_p = reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + L.recs_off) +
+                                 uint32_t(warp) * Tile::pairs * Tile::records + r_slot;
     const uint8_t gf = shared->columns.gate_flavour(c);
-    if (gf < kMaxSkipFlavours && ((flav_r >> gf) & 1ull) == 0ull) continue;
+    if (gf < kMaxSkipFlavours) {
+      if (g_r32 >= a.source.live) continue;
+      const uint32_t lf = rec_p->local_flavour;
+      if (lf < kMaxSkipFlavours && lf != gf) continue;
+    }
     const CompactColDesc col = load_col_desc(a.meta, a.cols_at, c);
-    const bjc::F128* lut =
-        (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr()) : nullptr;
-    bjc::F128 lo{0, 0}, hi{0, 0};
     bool col_bad = false;
-    (void)eval_col_endpoints_lane<true>(a, col, lut, pair_r, &warp_recs[r_slot], &col_bad, &lo, &hi,
-                                        shared->zero);
-    const uint32_t lo_base = (L.lo_off >> 4) + uint32_t(warp) * L.lo_entries_per_warp;
-    dyn_smem_align[lo_base + idx * recs_per_tile + r_slot] = {lo.lo, lo.hi};
+    const uint64_t pair_r = uint64_t(g_r32) << shared->loop.extra0;
+    if (col.kind == kFactorPushed) {
+      const uint32_t lo_idx =
+          (L.lo_off >> 4) + uint32_t(warp) * L.lo_entries_per_warp + idx * recs_per_tile + r_slot;
+      col_bad = eval_pushed_lane_slow(shared, c, pair_r, lo_idx | (0xffffu << 16));
+    } else {
+      const bjc::F128* lut =
+          (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr()) : nullptr;
+      bjc::F128 lo{0, 0}, hi{0, 0};
+      (void)eval_col_endpoints_lane<true, false>(a, col, lut, pair_r, rec_p, &col_bad, &lo, &hi,
+                                                 shared->zero);
+      const uint32_t lo_idx =
+          (L.lo_off >> 4) + uint32_t(warp) * L.lo_entries_per_warp + idx * recs_per_tile + r_slot;
+      dyn_smem_align[lo_idx] = {lo.lo, lo.hi};
+    }
     if (col_bad) rc_col_bad = true;
   }
-  return __any_sync(0xffffffffu, rc_col_bad) ? 1u : 0u;
+  const bool any_rc_bad = __any_sync(0xffffffffu, rc_col_bad) != 0;
+  if (s == 0u) shared->warp_state[warp] = any_rc_bad ? 0x80u : 0u;
+  return any_rc_bad ? 1u : 0u;
 }
 
+// Returns 0 (cached ok), 1 (fallback), or 2 (sub loop done).
 template <typename Tile>
-__device__ __noinline__ bool fill_lane_sub_tile(const RoundStaticStorage<true>* shared,
-                                                uint64_t g_base, uint32_t sub) {
+__device__ __noinline__ uint32_t fill_lane_sub_tile(RoundStaticStorage<true>* shared) {
   extern __shared__ bjg::F128 dyn_smem_align[];
   const auto& a = shared->args;
   const auto& L = shared->layout;
@@ -1471,56 +1547,84 @@ __device__ __noinline__ bool fill_lane_sub_tile(const RoundStaticStorage<true>* 
   constexpr unsigned samples_per_pass = kWarpSize / pass_pairs;
   const unsigned s = threadIdx.x % kWarpSize;
   const unsigned warp = threadIdx.x / kWarpSize;
+  const uint8_t st_byte = shared->warp_state[warp];
+  const uint32_t sub = st_byte & 0x1fu;
+  if (sub >= shared->loop.extra1) {
+    if (s == 0u) {
+      shared->warp_base[warp] += shared->loop.step0;
+      shared->warp_state[warp] = 0u;
+    }
+    __syncwarp();
+    return 2u;
+  }
+  const uint64_t g_base = shared->warp_base[warp];
   const unsigned l_slot = s % pass_pairs;
   const unsigned l_sample = s / pass_pairs;
   const unsigned rec_slot = l_slot >> L.lane_shift;
-  const uint64_t g_slot = g_base + uint64_t(rec_slot) * shared->loop.step1;
+  const uint64_t g_slot = g_base + uint64_t(rec_slot) * uint64_t(shared->loop.step1);
   const bool dead_slot = g_slot >= a.source.live;
   const unsigned lh_in_tile = l_slot & ((1u << L.lane_shift) - 1u);
   const uint64_t pair = (g_slot << shared->loop.extra0) | (uint64_t(sub) * Tile::pairs + lh_in_tile);
-  const bool active = (g_slot < shared->loop.bound) && (pair < shared->effective_pairs);
   const uint32_t rec_const_cols = shared->columns.rec_const_count;
   const uint32_t fill_lane_end =
-      dead_slot ? (rec_const_cols + shared->columns.dead_lane_dep) : uint32_t(shared->columns.count);
-  const DecodedRecord* warp_recs = reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + L.recs_off) +
-                                   uint32_t(warp) * Tile::pairs * Tile::records;
-  const uint64_t flav_slot =
-      (g_slot >= shared->loop.bound || dead_slot)
-          ? 0ull
-          : ((warp_recs[rec_slot].local_flavour < 64u) ? (1ull << warp_recs[rec_slot].local_flavour)
-                                                       : ~0ull);
+      ((g_slot < shared->loop.bound) && (pair < shared->effective_pairs))
+          ? (dead_slot ? (rec_const_cols + shared->columns.dead_lane_dep)
+                       : uint32_t(shared->columns.count))
+          : 0u;
   bool sub_col_bad = false;
-  for (uint32_t idx = rec_const_cols + l_sample; active && idx < fill_lane_end;
-       idx += samples_per_pass) {
+#pragma unroll 1
+  for (uint32_t idx = rec_const_cols + l_sample; idx < fill_lane_end; idx += samples_per_pass) {
     const uint32_t c = shared->columns.list[idx];
+    const DecodedRecord* rec_p = reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + L.recs_off) +
+                                 uint32_t(warp) * Tile::pairs * Tile::records + rec_slot;
     const uint8_t gf = shared->columns.gate_flavour(c);
-    if (gf < kMaxSkipFlavours && ((flav_slot >> gf) & 1ull) == 0ull) continue;
+    if (gf < kMaxSkipFlavours) {
+      if (dead_slot) continue;
+      const uint32_t lf = rec_p->local_flavour;
+      if (lf < kMaxSkipFlavours && lf != gf) continue;
+    }
     const CompactColDesc col = load_col_desc(a.meta, a.cols_at, c);
-    const bjc::F128* lut =
-        (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr()) : nullptr;
-    bjc::F128 lo{0, 0}, hi{0, 0};
     bool col_bad = false;
-    const bool varies = eval_col_endpoints_lane(a, col, lut, pair, &warp_recs[rec_slot], &col_bad,
-                                                &lo, &hi, shared->zero);
-    const uint32_t lo_b = (L.lo_off >> 4) + uint32_t(warp) * L.lo_entries_per_warp;
-    const uint32_t off =
-        rec_const_cols * L.recs_per_tile + (idx - rec_const_cols) * Tile::pairs + l_slot;
-    dyn_smem_align[lo_b + off] = {lo.lo, lo.hi};
-    const uint8_t h = shared->columns.hi_slot[idx];
-    if (h != kUncachedSlot) {
-      const uint32_t hi_b = (L.hi_off >> 4) + uint32_t(warp) * uint32_t(L.vary_cols) * Tile::pairs;
-      const bjc::F128 d_val = varies ? bjc::f128_add(lo, hi) : bjc::F128{0, 0};
-      dyn_smem_align[hi_b + uint32_t(h) * Tile::pairs + l_slot] = {d_val.lo, d_val.hi};
+    if (col.kind == kFactorPushed && (a.active_bank == nullptr || a.bank_pushed_stride == 0ull)) {
+      const uint32_t lo_idx = (L.lo_off >> 4) + uint32_t(warp) * L.lo_entries_per_warp +
+                              rec_const_cols * L.recs_per_tile +
+                              (idx - rec_const_cols) * Tile::pairs + l_slot;
+      const uint8_t h = shared->columns.hi_slot[idx];
+      const uint32_t hi_idx =
+          (h != kUncachedSlot)
+              ? ((L.hi_off >> 4) + uint32_t(warp) * uint32_t(L.vary_cols) * Tile::pairs +
+                 uint32_t(h) * Tile::pairs + l_slot)
+              : 0xffffu;
+      col_bad = eval_pushed_lane_slow(shared, c, pair, lo_idx | (hi_idx << 16));
+    } else {
+      const bjc::F128* lut =
+          (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr()) : nullptr;
+      bjc::F128 lo{0, 0}, hi{0, 0};
+      const bool varies = eval_col_endpoints_lane<false, false>(
+          a, col, lut, pair, rec_p, &col_bad, &lo, &hi, shared->zero);
+      const uint32_t lo_idx = (L.lo_off >> 4) + uint32_t(warp) * L.lo_entries_per_warp +
+                              rec_const_cols * L.recs_per_tile +
+                              (idx - rec_const_cols) * Tile::pairs + l_slot;
+      dyn_smem_align[lo_idx] = {lo.lo, lo.hi};
+      const uint8_t h = shared->columns.hi_slot[idx];
+      if (h != kUncachedSlot) {
+        const uint32_t hi_idx =
+            (L.hi_off >> 4) + uint32_t(warp) * uint32_t(L.vary_cols) * Tile::pairs +
+            uint32_t(h) * Tile::pairs + l_slot;
+        const bjc::F128 d_val = varies ? bjc::f128_add(lo, hi) : bjc::F128{0, 0};
+        dyn_smem_align[hi_idx] = {d_val.lo, d_val.hi};
+      }
     }
     if (col_bad) sub_col_bad = true;
   }
-  return __any_sync(0xffffffffu, sub_col_bad) != 0;
+  const bool sub_bad = __any_sync(0xffffffffu, sub_col_bad) != 0;
+  const bool all_cached = (L.flags & kLayoutAllColsCached) != 0u;
+  return (all_cached && ((st_byte & 0x80u) == 0u) && !sub_bad) ? 0u : 1u;
 }
 
-// Returns 0 (ok), 1 (col_bad -> fallback), or 2 (rec_bad -> abort).
+// Returns 0 (cached), 1 (fallback), 2 (rec_bad -> abort), 3 (done), or 4 (mixed exchange).
 template <typename Tile, typename Storage>
-__device__ __noinline__ uint32_t fill_record_tile(const Storage* shared, uint64_t tile_base,
-                                                  unsigned pass) {
+__device__ __noinline__ uint32_t fill_record_tile(Storage* shared) {
   extern __shared__ bjg::F128 dyn_smem_align[];
   const auto& a = shared->args;
   const auto& L = shared->layout;
@@ -1529,12 +1633,20 @@ __device__ __noinline__ uint32_t fill_record_tile(const Storage* shared, uint64_
   constexpr bool record_only = Tile::short_record || Tile::mixed_widths || triples;
   const unsigned s = threadIdx.x % kWarpSize;
   const unsigned w = threadIdx.x / kWarpSize;
+  const uint64_t tile_base = shared->warp_base[w];
+  if constexpr (Tile::mixed_widths) {
+    if (__syncthreads_or(tile_base < shared->loop.bound) == 0) return 3u;
+  } else {
+    if (tile_base >= shared->loop.bound) return 3u;
+  }
+  const unsigned pass = triples ? (shared->warp_state[w] & 1u) : 0u;
   const bool fill_both = triples && pass == 0u;
   const unsigned fill_slot = fill_both ? (s & 1u) : (s % output_pairs);
   const unsigned fill_lane = fill_both ? (s >> 1u) : (s / output_pairs);
   const unsigned fill_step = fill_both ? kWarpSize / 2u : Tile::samples;
   const uint64_t fill_pair =
-      tile_base + fill_slot * (triples ? 2u * shared->loop.step0 : shared->loop.step1);
+      tile_base +
+      uint64_t(fill_slot) * (triples ? 2ull * uint64_t(shared->loop.step0) : uint64_t(shared->loop.step1));
   const bool filling = fill_pair < shared->loop.bound;
   const bool fill_dead = fill_pair >= shared->live_limit;
   const uint32_t fill_rec_off =
@@ -1554,65 +1666,110 @@ __device__ __noinline__ uint32_t fill_record_tile(const Storage* shared, uint64_
     __syncwarp();
   }
   const uint32_t fill_cols =
-      fill_dead ? uint32_t(shared->columns.dead_count) : uint32_t(shared->columns.count);
-  const uint64_t flav_mask =
-      (Tile::banked_zero || !filling || fill_dead)
-          ? 0ull
-          : pair_flavour_mask(
-                a, fill_pair,
-                reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + fill_rec_off));
-  (void)flav_mask;
+      !filling ? 0u
+               : (fill_dead ? uint32_t(shared->columns.dead_count)
+                            : uint32_t(shared->columns.count));
   bool fill_col_bad = false;
-  for (uint32_t idx = fill_lane; filling && idx < fill_cols; idx += fill_step) {
+#pragma unroll 1
+  for (uint32_t idx = fill_lane; idx < fill_cols; idx += fill_step) {
     const uint32_t c = [&]() -> uint32_t {
       if constexpr (Tile::short_record) return shared->prepared.list[idx];
       else return shared->columns.list[idx];
     }();
     if constexpr (!Tile::banked_zero) {
       const uint8_t gf = shared->columns.gate_flavour(c);
-      if (gf < kMaxSkipFlavours && ((flav_mask >> gf) & 1ull) == 0ull) continue;
+      if (gf < kMaxSkipFlavours &&
+          !pair_has_flavour(a, fill_pair, fill_dead,
+                            reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + fill_rec_off),
+                            gf)) {
+        continue;
+      }
     }
     bool col_bad = false;
     if (Tile::banked_zero || record_only || (L.flags & kLayoutIsRecordRound) != 0u) {
       const CompactColDesc col = load_col_desc(a.meta, a.cols_at, c);
-      const bjc::F128* lut =
-          (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr()) : nullptr;
-      const DecodedRecord* fill_recs =
-          Tile::banked_zero ? nullptr
-                            : reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + fill_rec_off);
-      bjc::F128 lo{0, 0}, hi{0, 0};
-      const bool varies = eval_col_endpoints_record<Tile::banked_zero, true>(
-          a, col, lut, fill_pair, fill_recs, &col_bad, &lo, &hi, shared->zero);
-      const uint32_t off = idx * Tile::pairs + fill_slot;
-      dyn_smem_align[(L.lo_off >> 4) + w * L.lo_entries_per_warp + off] = {lo.lo, lo.hi};
-      dyn_smem_align[(L.hi_off >> 4) + w * uint32_t(L.vary_cols) * Tile::pairs + off] =
-          varies ? bjg::F128{lo.lo ^ hi.lo, lo.hi ^ hi.hi} : bjg::F128{0, 0};
+      bool handled = false;
+      if constexpr (!Tile::banked_zero) {
+        if (col.kind == kFactorPushed && a.round < a.source.lane_bits + 2u &&
+            (a.active_bank == nullptr || a.bank_pushed_stride == 0ull)) {
+          const uint32_t off = idx * Tile::pairs + fill_slot;
+          const uint32_t lo_idx = (L.lo_off >> 4) + w * L.lo_entries_per_warp + off;
+          const uint32_t hi_idx = (L.hi_off >> 4) + w * uint32_t(L.vary_cols) * Tile::pairs + off;
+          col_bad = eval_pushed_record_slow(shared, c, fill_pair, lo_idx | (hi_idx << 16));
+          handled = true;
+        }
+      }
+      if (!handled) {
+        const bjc::F128* lut =
+            (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr())
+                                       : nullptr;
+        const DecodedRecord* fill_recs =
+            Tile::banked_zero
+                ? nullptr
+                : reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + fill_rec_off);
+        bjc::F128 lo{0, 0}, hi{0, 0};
+        const bool varies = eval_col_endpoints_record<Tile::banked_zero, true, false>(
+            a, col, lut, fill_pair, fill_recs, &col_bad, &lo, &hi, shared->zero);
+        const uint32_t off = idx * Tile::pairs + fill_slot;
+        dyn_smem_align[(L.lo_off >> 4) + w * L.lo_entries_per_warp + off] = {lo.lo, lo.hi};
+        dyn_smem_align[(L.hi_off >> 4) + w * uint32_t(L.vary_cols) * Tile::pairs + off] =
+            varies ? bjg::F128{lo.lo ^ hi.lo, lo.hi ^ hi.hi} : bjg::F128{0, 0};
+      }
     } else {
       if constexpr (!Tile::banked_zero && !record_only) {
         const uint32_t off = idx * Tile::pairs + fill_slot;
-        const uint32_t lo_off_b = ((L.lo_off >> 4) + w * L.lo_entries_per_warp + off) << 4;
-        const uint32_t hi_off_b =
-            ((L.hi_off >> 4) + w * uint32_t(L.vary_cols) * Tile::pairs + off) << 4;
-        col_bad =
-            eval_col_endpoints_lane_slow(shared, c, fill_pair, fill_rec_off, lo_off_b, hi_off_b);
+        const uint32_t lo_idx = (L.lo_off >> 4) + w * L.lo_entries_per_warp + off;
+        const uint32_t hi_idx = (L.hi_off >> 4) + w * uint32_t(L.vary_cols) * Tile::pairs + off;
+        col_bad = eval_col_endpoints_lane_slow(shared, c, fill_pair, fill_rec_off,
+                                               lo_idx | (hi_idx << 16));
       }
     }
     if (col_bad) fill_col_bad = true;
   }
-  return __any_sync(0xffffffffu, fill_col_bad) ? 1u : 0u;
+  const bool any_col_bad = __any_sync(0xffffffffu, fill_col_bad) != 0;
+  const bool warp_has_bad =
+      any_col_bad || (triples && pass != 0u && ((shared->warp_state[w] & 2u) != 0u));
+  if constexpr (triples) {
+    if (s == 0u) {
+      shared->warp_state[w] =
+          static_cast<uint8_t>((shared->warp_state[w] & 1u) | (warp_has_bad ? 2u : 0u));
+    }
+  }
+  const bool all_cached = (L.flags & kLayoutAllColsCached) != 0u;
+  if constexpr (Tile::mixed_widths) {
+    const uint64_t fp = tile_base + uint64_t(s % output_pairs) * uint64_t(shared->loop.step1);
+    const bool ok = (fp < shared->loop.bound) && (fp < shared->live_limit) && !warp_has_bad &&
+                    all_cached && (L.narrow != 0u);
+    if (__syncthreads_and(ok) != 0) return 4u;
+  }
+  if (all_cached && !warp_has_bad) return 0u;
+  if constexpr (record_only) {
+    return 1u;
+  } else {
+    return ((L.flags & kLayoutIsRecordRound) != 0u) ? 1u : 5u;
+  }
 }
 
 template <typename Tile, typename Storage>
-__device__ __noinline__ bool add_dead_tail_contributions(const Storage* shared, unsigned sample,
-                                                         unsigned eval_x) {
+__device__ __noinline__ bool add_dead_tail_contributions(Storage* shared) {
+  constexpr unsigned output_pairs = kWarpSize / Tile::samples;
+  const unsigned s = threadIdx.x % kWarpSize;
+  if (blockIdx.x != 0u || (threadIdx.x / kWarpSize) != 0u || (s % output_pairs) != 0u ||
+      ((shared->layout.flags & kLayoutAllDeadClamped) == 0u) ||
+      shared->live_limit >= shared->args.pairs ||
+      (shared->dead_const_mask | shared->dead_lin_mask) == 0u) {
+    return false;
+  }
+  const unsigned sample = s / output_pairs;
   const auto& a = shared->args;
   const auto& L = shared->layout;
+  const bool skip_one = (L.flags & kLayoutSkipOne) != 0u;
+  const uint32_t eval_x = compact_eval_x(sample, skip_one);
   const uint64_t zero = shared->zero;
   uint8_t* dyn_smem = dyn_smem_ptr();
   const bjc::F128* lut =
       (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem) : nullptr;
   bjg::F128* acc_smem = reinterpret_cast<bjg::F128*>(dyn_smem + L.acc_off);
-  const bool skip_one = (L.flags & kLayoutSkipOne) != 0u;
   const uint32_t dead_const_mask = shared->dead_const_mask;
   const uint32_t dead_lin_mask = shared->dead_lin_mask;
   const uint64_t live_limit = shared->live_limit;
@@ -1699,29 +1856,47 @@ struct TileLaneState {
 };
 
 template <typename Tile, typename Storage>
-__device__ __forceinline__ TileLaneState tile_lane_state(const Storage* shared, uint64_t base_id,
-                                                         uint32_t sub_or_pass, unsigned l_s,
+__device__ __forceinline__ TileLaneState tile_lane_state(const Storage* shared, unsigned l_s,
                                                          unsigned eval_slot) {
+  const unsigned w = threadIdx.x / kWarpSize;
+  const uint64_t base_id = shared->warp_base[w];
   if constexpr (Tile::is_lane) {
+    const uint32_t sub = shared->warp_state[w] & 0x1fu;
     const unsigned rec_slot = eval_slot >> shared->layout.lane_shift;
-    const uint64_t g_slot = base_id + uint64_t(rec_slot) * shared->loop.step1;
+    const uint64_t g_slot = base_id + uint64_t(rec_slot) * uint64_t(shared->loop.step1);
     const unsigned lh_in_tile = eval_slot & ((1u << shared->layout.lane_shift) - 1u);
     const uint64_t pair =
-        (g_slot << shared->loop.extra0) | (uint64_t(sub_or_pass) * Tile::pairs + lh_in_tile);
+        (g_slot << shared->loop.extra0) | (uint64_t(sub) * Tile::pairs + lh_in_tile);
     return {pair, (g_slot < shared->loop.bound) && (pair < shared->effective_pairs),
             g_slot >= shared->args.source.live};
   } else if constexpr (Tile::pairs > (kWarpSize / Tile::samples)) {
-    const uint64_t pair = base_id + eval_slot * (2u - sub_or_pass) * shared->loop.step0;
+    const uint32_t pass = shared->warp_state[w] & 1u;
+    const uint64_t pair = base_id + uint64_t(eval_slot) * uint64_t(2u - pass) * uint64_t(shared->loop.step0);
     return {pair, (pair < shared->loop.bound) && (l_s < Tile::primary + Tile::half),
             pair >= shared->live_limit};
   } else {
-    const uint64_t pair = base_id + eval_slot * shared->loop.step1;
+    const uint64_t pair = base_id + uint64_t(eval_slot) * uint64_t(shared->loop.step1);
     return {pair, pair < shared->loop.bound, pair >= shared->live_limit};
   }
 }
 
 template <typename Tile, typename Storage>
-__device__ __noinline__ void eval_mixed_exchange_cached(const Storage* shared) {
+__device__ __forceinline__ void advance_warp(Storage* shared) {
+  if ((threadIdx.x % kWarpSize) == 0u) {
+    const unsigned w = threadIdx.x / kWarpSize;
+    if constexpr (Tile::is_lane) {
+      shared->warp_state[w] += 1u;
+    } else {
+      constexpr bool triples = Tile::pairs > (kWarpSize / Tile::samples);
+      const unsigned pass = triples ? (shared->warp_state[w] & 1u) : 0u;
+      shared->warp_base[w] += uint64_t(shared->loop.step0) * (1u + pass);
+      if constexpr (triples) shared->warp_state[w] ^= 1u;
+    }
+  }
+}
+
+template <typename Tile, typename Storage>
+__device__ __noinline__ void eval_mixed_exchange_cached(Storage* shared) {
   if constexpr (Tile::mixed_widths) {
     const auto& a = shared->args;
     const auto& L = shared->layout;
@@ -1762,19 +1937,19 @@ __device__ __noinline__ void eval_mixed_exchange_cached(const Storage* shared) {
         accumulate_warp_sample<Tile>(a, L.acc_off, mi, l_sample, val);
       }
     }
+    advance_warp<Tile>(shared);
   }
 }
 
 template <typename Tile, typename Storage>
-__device__ __noinline__ void eval_tile_cached(const Storage* shared, uint64_t base_id,
-                                              uint32_t sub_or_pass) {
+__device__ __noinline__ void eval_tile_cached(Storage* shared) {
   constexpr unsigned output_pairs = kWarpSize / Tile::samples;
   constexpr unsigned pass_pairs = Tile::is_lane ? Tile::pairs : output_pairs;
   constexpr unsigned samples_per_pass = kWarpSize / pass_pairs;
   constexpr bool triples = !Tile::is_lane && Tile::pairs > output_pairs;
   const unsigned l_s = threadIdx.x % kWarpSize;
   const unsigned eval_slot = triples ? unsigned(l_s >= Rec32Triples::primary) : (l_s % pass_pairs);
-  const TileLaneState st = tile_lane_state<Tile>(shared, base_id, sub_or_pass, l_s, eval_slot);
+  const TileLaneState st = tile_lane_state<Tile>(shared, l_s, eval_slot);
   const auto col_sampler = make_fast_sampler<Tile>(shared, eval_slot);
   const unsigned l_sample = l_s / pass_pairs;
   for (uint32_t mi = 0u; mi < shared->args.num_members; ++mi) {
@@ -1784,7 +1959,7 @@ __device__ __noinline__ void eval_tile_cached(const Storage* shared, uint64_t ba
     const RoundProgram program = load_fast_program(shared, mi);
     const uint32_t width = compact_eval_width(program.prog.width, skip_one);
     if constexpr (triples) {
-      const unsigned first = sub_or_pass * Tile::half;
+      const unsigned first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
       const unsigned x = eval_slot ? first + l_s - Tile::primary : l_s;
       bjc::F128 val{0, 0};
       if (live && x < width) {
@@ -1820,88 +1995,148 @@ __device__ __noinline__ void eval_tile_cached(const Storage* shared, uint64_t ba
       }
     }
   }
+  advance_warp<Tile>(shared);
 }
 
 template <typename Tile, bool IsRecord, typename Storage>
-__device__ __noinline__ bool eval_tile_fallback(const Storage* shared, uint64_t base_id,
-                                                uint32_t sub_or_pass) {
+__device__ __noinline__ bool eval_tile_fallback(Storage* shared) {
   constexpr unsigned output_pairs = kWarpSize / Tile::samples;
   constexpr unsigned pass_pairs = Tile::is_lane ? Tile::pairs : output_pairs;
-  constexpr unsigned samples_per_pass = kWarpSize / pass_pairs;
   constexpr bool triples = !Tile::is_lane && Tile::pairs > output_pairs;
-  const unsigned l_s = threadIdx.x % kWarpSize;
-  const unsigned eval_slot = triples ? unsigned(l_s >= Rec32Triples::primary) : (l_s % pass_pairs);
-  const unsigned rec_slot = Tile::is_lane ? (eval_slot >> shared->layout.lane_shift) : eval_slot;
-  const uint32_t my_rec_off =
-      Tile::banked_zero
-          ? 0u
-          : (uint32_t(shared->layout.recs_off) +
-             ((threadIdx.x / kWarpSize) * Tile::pairs + rec_slot) * Tile::records *
-                 uint32_t(sizeof(DecodedRecord)));
-  const TileLaneState st = tile_lane_state<Tile>(shared, base_id, sub_or_pass, l_s, eval_slot);
+  uint32_t active_mask;
+  uint32_t dead_mask;
+  {
+    const unsigned l_s = threadIdx.x % kWarpSize;
+    const unsigned eval_slot =
+        triples ? unsigned(l_s >= Rec32Triples::primary) : (l_s % pass_pairs);
+    const TileLaneState st = tile_lane_state<Tile>(shared, l_s, eval_slot);
+    active_mask = __ballot_sync(0xffffffffu, st.active);
+    dead_mask = __ballot_sync(0xffffffffu, st.dead);
+  }
   bool bad = false;
-  auto run_warp = [&](uint32_t mi, const CompactMemberProg& prog, bool lane_live,
-                      uint32_t my_sample, bool skip_one) {
-    uint32_t mask = __ballot_sync(0xffffffffu, lane_live);
+  if constexpr (pass_pairs > output_pairs) {
+    static_assert(pass_pairs == 16u && Tile::samples == 4u);
+    const uint32_t ad_mask = (active_mask & 0xffffu) | (dead_mask << 16);
+#pragma unroll 1
+    for (uint32_t mi = 0u; mi < shared->args.num_members && !bad; ++mi) {
+      const uint32_t live16 =
+          (ad_mask & 0xffffu) & ~((((shared->dead_zero_mask >> mi) & 1u) != 0u) ? (ad_mask >> 16)
+                                                                                 : 0u);
+      if (live16 == 0u) continue;
+#pragma unroll 1
+      for (uint32_t iter = 0u; iter < pass_pairs * Tile::samples && !bad; ++iter) {
+        const uint32_t src_slot = iter & (pass_pairs - 1u);
+        const uint32_t cur_live =
+            (ad_mask & 0xffffu) & ~((((shared->dead_zero_mask >> mi) & 1u) != 0u) ? (ad_mask >> 16)
+                                                                                   : 0u);
+        if (((cur_live >> src_slot) & 1u) == 0u) continue;
+        const CompactMemberProg prog =
+            load_member_prog(shared->args.meta, shared->args.members_at, mi);
+        const uint32_t ssample = iter / pass_pairs;
+        if (ssample >= compact_eval_width(prog.width, (shared->layout.flags & kLayoutSkipOne) != 0u)) {
+          break;
+        }
+        const uint64_t spair = tile_lane_state<Tile>(shared, src_slot, src_slot).pair;
+        const unsigned rec_slot = src_slot >> shared->layout.lane_shift;
+        const uint32_t srec_off =
+            uint32_t(shared->layout.recs_off) +
+            ((threadIdx.x / kWarpSize) * Tile::pairs + rec_slot) * Tile::records *
+                uint32_t(sizeof(DecodedRecord));
+        const uint32_t sx =
+            compact_eval_x(ssample, (shared->layout.flags & kLayoutSkipOne) != 0u);
+        WarpSlotFile slots{};
+        const WarpFallbackSampler<Tile::banked_zero, IsRecord> sampler{
+            srec_off | uint32_t((shared->layout.flags & kLayoutWordLut) != 0u)};
+        const bjc::F128 v =
+            eval_member_program_with<WarpSlotFile, WarpFallbackSampler<Tile::banked_zero, IsRecord>,
+                                     false>(shared->args, prog, nullptr, spair, sx, nullptr, slots,
+                                            sampler, &bad, shared->zero);
+        if (bad) break;
+        if ((threadIdx.x % kWarpSize) == 0u) {
+          accumulate_warp_sample<Tile>(shared->args, shared->layout.acc_off, mi, iter / pass_pairs,
+                                       v);
+        }
+      }
+    }
+    advance_warp<Tile>(shared);
+    return bad;
+  }
+
+  auto run_warp = [&](uint32_t mi, uint32_t mask) {
     while (mask != 0u && !bad) {
       const unsigned src = static_cast<unsigned>(__ffs(static_cast<int>(mask)) - 1);
       mask &= mask - 1u;
-      const uint64_t spair = __shfl_sync(0xffffffffu, st.pair, src);
-      const uint32_t ssample = __shfl_sync(0xffffffffu, my_sample, src);
-      const uint32_t srec_off =
-          Tile::banked_zero ? 0u : __shfl_sync(0xffffffffu, my_rec_off, src);
+      const unsigned src_slot =
+          triples ? unsigned(src >= Rec32Triples::primary) : (src % pass_pairs);
+      const uint32_t ssample = [&]() -> uint32_t {
+        if constexpr (triples) {
+          const unsigned first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
+          return src_slot ? (first + src - Tile::primary) : src;
+        } else {
+          return src / pass_pairs;
+        }
+      }();
+      const uint64_t spair = tile_lane_state<Tile>(shared, src, src_slot).pair;
+      uint32_t srec_off = 0u;
+      if constexpr (!Tile::banked_zero) {
+        const unsigned rec_slot =
+            Tile::is_lane ? (src_slot >> shared->layout.lane_shift) : src_slot;
+        srec_off = uint32_t(shared->layout.recs_off) +
+                   ((threadIdx.x / kWarpSize) * Tile::pairs + rec_slot) * Tile::records *
+                       uint32_t(sizeof(DecodedRecord));
+      }
+      const CompactMemberProg prog =
+          load_member_prog(shared->args.meta, shared->args.members_at, mi);
+      const uint32_t sx =
+          compact_eval_x(ssample, (shared->layout.flags & kLayoutSkipOne) != 0u);
       WarpSlotFile slots{};
       const WarpFallbackSampler<Tile::banked_zero, IsRecord> sampler{
           srec_off | uint32_t((shared->layout.flags & kLayoutWordLut) != 0u)};
       const bjc::F128 v =
           eval_member_program_with<WarpSlotFile, WarpFallbackSampler<Tile::banked_zero, IsRecord>,
-                                   false>(shared->args, prog, nullptr, spair,
-                                          compact_eval_x(ssample, skip_one), nullptr, slots,
+                                   false>(shared->args, prog, nullptr, spair, sx, nullptr, slots,
                                           sampler, &bad, shared->zero);
       if (bad) break;
-      if (l_s == 0u) {
+      if ((threadIdx.x % kWarpSize) == 0u) {
         accumulate_warp_sample<Tile>(shared->args, shared->layout.acc_off, mi, ssample, v);
       }
     }
   };
 
-  const unsigned l_sample = l_s / pass_pairs;
   for (uint32_t mi = 0u; mi < shared->args.num_members && !bad; ++mi) {
-    const bool live = st.active && !(st.dead && (((shared->dead_zero_mask >> mi) & 1u) != 0u));
-    if (!__any_sync(0xffffffffu, live)) continue;
-    const bool skip_one = (shared->layout.flags & kLayoutSkipOne) != 0u;
-    const CompactMemberProg prog = load_member_prog(shared->args.meta, shared->args.members_at, mi);
-    const uint32_t width = compact_eval_width(prog.width, skip_one);
+    const bool dead_zero = ((shared->dead_zero_mask >> mi) & 1u) != 0u;
+    const uint32_t live_mask = active_mask & ~(dead_zero ? dead_mask : 0u);
+    if (live_mask == 0u) continue;
     if constexpr (triples) {
-      const unsigned first = sub_or_pass * Tile::half;
+      const unsigned l_s = threadIdx.x % kWarpSize;
+      const uint32_t width = compact_eval_width(
+          load_member_prog(shared->args.meta, shared->args.members_at, mi).width,
+          (shared->layout.flags & kLayoutSkipOne) != 0u);
+      const unsigned first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
+      const unsigned eval_slot = unsigned(l_s >= Rec32Triples::primary);
       const unsigned x = eval_slot ? first + l_s - Tile::primary : l_s;
-      run_warp(mi, prog, live && x < width, x, skip_one);
-    } else if constexpr (pass_pairs > output_pairs) {
-      for (uint32_t base = 0u; base < width && !bad; base += samples_per_pass) {
-        run_warp(mi, prog, live && base + l_sample < width, base + l_sample, skip_one);
-      }
+      run_warp(mi, live_mask & __ballot_sync(0xffffffffu, x < width));
     } else {
-      run_warp(mi, prog, live && l_sample < width, l_sample, skip_one);
+      const uint32_t width = compact_eval_width(
+          load_member_prog(shared->args.meta, shared->args.members_at, mi).width,
+          (shared->layout.flags & kLayoutSkipOne) != 0u);
+      const unsigned l_sample = (threadIdx.x % kWarpSize) / pass_pairs;
+      run_warp(mi, live_mask & __ballot_sync(0xffffffffu, l_sample < width));
     }
   }
+  advance_warp<Tile>(shared);
   return bad;
 }
 
-template <typename Tile>
-__global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
-    port_family_round_kernel(CompactFamilyRoundArgs a, uint64_t zero) {
+template <typename Tile, typename Storage>
+__device__ __noinline__ bool init_round_block(Storage* storage) {
+  auto& shared = *storage;
+  const auto& a = shared.args;
   constexpr bool short_record = Tile::short_record;
-  using Storage =
-      std::conditional_t<short_record, ShortRoundStorage, RoundStaticStorage<Tile::is_lane>>;
-  __shared__ Storage shared;
   const unsigned tid = threadIdx.x;
   const unsigned s = tid % kWarpSize;
   const unsigned warp = tid / kWarpSize;
   constexpr unsigned output_pairs = kWarpSize / Tile::samples;
-  constexpr unsigned pass_pairs = Tile::is_lane ? Tile::pairs : output_pairs;
-  constexpr bool triples = !Tile::is_lane && Tile::pairs > output_pairs;
-  constexpr bool record_only =
-      !Tile::is_lane && (Tile::short_record || Tile::mixed_widths || triples);
 
   if (tid < kRemapWords) {
     shared.columns.masks.bits[tid] = 0u;
@@ -1916,8 +2151,6 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
     }
   }
   if (tid == 0u) {
-    shared.args = a;
-    shared.zero = zero;
     shared.dead_zero_mask = 0u;
     if constexpr (!Tile::is_lane) {
       shared.dead_const_mask = 0u;
@@ -1965,7 +2198,7 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
 
   if (shared.status_bad != 0u || a.pairs == 0ull) {
     zero_partials(a);
-    return;
+    return false;
   }
 
   {
@@ -2017,7 +2250,7 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
   if (shared.status_bad != 0u) {
     if (tid == 0u) device_latch(a.fault);
     zero_partials(a);
-    return;
+    return false;
   }
   if (warp != 0u && shared.layout.program_bytes != 0u) {
     stage_programs<Tile>(
@@ -2047,7 +2280,9 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
     const bool all_dead_clamped = (dead_mask == all_members_mask);
     const uint64_t effective_pairs =
         (all_dead_clamped && live_limit < a.pairs) ? live_limit : a.pairs;
-    shared.live_limit = live_limit;
+    if constexpr (!Tile::is_lane) {
+      shared.live_limit = live_limit;
+    }
     shared.effective_pairs = effective_pairs;
     uint8_t flags = shared.layout.flags;
     if (all_dead_clamped) flags |= kLayoutAllDeadClamped;
@@ -2056,17 +2291,17 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
       const uint32_t lane_rem = a.source.lane_bits - 1u - a.round;
       const bool strided = (lane_rem == 0u && effective_pairs <= 64ull);
       if (strided) flags |= kLayoutStrided;
-      const uint64_t total_warps = uint64_t(gridDim.x) * Tile::warps;
+      const uint32_t total_warps = uint32_t(gridDim.x) * Tile::warps;
       shared.loop.bound = (effective_pairs + (1ull << lane_rem) - 1ull) >> lane_rem;
       shared.loop.step0 = total_warps * shared.layout.recs_per_tile;
-      shared.loop.step1 = strided ? total_warps : 1ull;
+      shared.loop.step1 = strided ? total_warps : 1u;
       shared.loop.extra0 = lane_rem;
       shared.loop.extra1 = 1u << (lane_rem - shared.layout.lane_shift);
     } else {
       const bool strided = effective_pairs <= 64ull;
       if (strided) flags |= kLayoutStrided;
-      const uint64_t total_warps = uint64_t(gridDim.x) * Tile::warps;
-      const uint64_t pair_step = strided ? (uint64_t(gridDim.x) * Tile::warps) : 1ull;
+      const uint32_t total_warps = uint32_t(gridDim.x) * Tile::warps;
+      const uint32_t pair_step = strided ? total_warps : 1u;
       shared.loop.bound = effective_pairs;
       shared.loop.step0 = strided ? (pair_step * output_pairs) : (total_warps * output_pairs);
       shared.loop.step1 = pair_step;
@@ -2094,118 +2329,39 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
     }
   }
   __syncthreads();
-
-  bool bad = false;
-  if constexpr (Tile::is_lane) {
-    uint64_t g_first;
-    {
-      const unsigned w = threadIdx.x / kWarpSize;
+  if (s == 0u) {
+    if constexpr (Tile::is_lane) {
       uint64_t warp_id;
-      if constexpr (pass_pairs > output_pairs) {
-        warp_id = Tile::warp_index(w, shared.layout.recs_per_tile);
+      if constexpr (Tile::pairs > output_pairs) {
+        warp_id = Tile::warp_index(warp, shared.layout.recs_per_tile);
       } else if ((shared.layout.flags & kLayoutSplitWarps) != 0u) {
-        warp_id = 2ull * blockIdx.x + (w & 1u) + 2ull * gridDim.x * (w >> 1);
+        warp_id = 2ull * blockIdx.x + (warp & 1u) + 2ull * gridDim.x * (warp >> 1);
       } else {
-        warp_id = uint64_t(blockIdx.x) * Tile::warps + w;
+        warp_id = uint64_t(blockIdx.x) * Tile::warps + warp;
       }
-      g_first = ((shared.layout.flags & kLayoutStrided) != 0u)
-                    ? (uint64_t(blockIdx.x) + uint64_t(gridDim.x) * w)
-                    : (warp_id * shared.layout.recs_per_tile);
+      shared.warp_base[warp] = ((shared.layout.flags & kLayoutStrided) != 0u)
+                                   ? (uint64_t(blockIdx.x) + uint64_t(gridDim.x) * warp)
+                                   : (warp_id * shared.layout.recs_per_tile);
+    } else {
+      const uint64_t warp_id =
+          ((shared.layout.flags & kLayoutSplitWarps) != 0u)
+              ? (2ull * blockIdx.x + (warp & 1u) + 2ull * gridDim.x * (warp >> 1))
+              : (uint64_t(blockIdx.x) * Tile::warps + warp);
+      shared.warp_base[warp] = (shared.loop.extra0 != 0u)
+                                   ? (uint64_t(blockIdx.x) * 2ull + (warp & 1u) +
+                                      uint64_t(warp >> 1) * uint64_t(gridDim.x) * 2ull)
+                                   : (warp_id * output_pairs);
     }
-    for (uint64_t g_base = g_first; g_base < shared.loop.bound && !bad;
-         g_base += shared.loop.step0) {
-      const uint32_t rc_st = fill_lane_rc_tile<Tile>(&shared, g_base);
-      if (rc_st == 2u) {
-        bad = true;
-        break;
-      }
-      __syncwarp();
-      const bool warp_rc_bad = (rc_st != 0u);
-      for (uint32_t sub = 0u; sub < shared.loop.extra1 && !bad; ++sub) {
-        const bool sub_bad = fill_lane_sub_tile<Tile>(&shared, g_base, sub);
-        __syncwarp();
-        if (((shared.layout.flags & kLayoutAllColsCached) != 0u) && !warp_rc_bad && !sub_bad) {
-          eval_tile_cached<Tile>(&shared, g_base, sub);
-        } else {
-          bad = eval_tile_fallback<Tile, false>(&shared, g_base, sub);
-        }
-        __syncwarp();
-      }
-    }
-  } else {
-    uint64_t tile_first;
-    {
-      const unsigned w = threadIdx.x / kWarpSize;
-      const uint64_t warp_id = ((shared.layout.flags & kLayoutSplitWarps) != 0u)
-                                   ? (2ull * blockIdx.x + (w & 1u) + 2ull * gridDim.x * (w >> 1))
-                                   : (uint64_t(blockIdx.x) * Tile::warps + w);
-      tile_first = (shared.loop.extra0 != 0u)
-                       ? (uint64_t(blockIdx.x) * 2ull + (w & 1u) +
-                          uint64_t(w >> 1) * uint64_t(gridDim.x) * 2ull)
-                       : (warp_id * output_pairs);
-    }
-    auto more_tiles = [&](uint64_t base) {
-      const uint64_t eff = shared.loop.bound;
-      if constexpr (Tile::mixed_widths) return __syncthreads_or(base < eff) != 0;
-      return base < eff;
-    };
-    // Triples fill stripes 0 and 2 together, then replace only stripe 0 with stripe 1.
-    unsigned pass = 0u;
-    bool cached_bad = false;
-    for (uint64_t tile_base = tile_first; more_tiles(tile_base) && !bad;
-         tile_base += shared.loop.step0 * (1u + pass), pass ^= unsigned(triples)) {
-      const uint32_t st = fill_record_tile<Tile>(&shared, tile_base, pass);
-      if (st == 2u) {
-        bad = true;
-        break;
-      }
-      __syncwarp();
-      const bool warp_has_bad = (st != 0u) || (triples && pass != 0u && cached_bad);
-      if constexpr (triples) cached_bad = warp_has_bad;
-      const bool all_cached = (shared.layout.flags & kLayoutAllColsCached) != 0u;
-      if constexpr (Tile::mixed_widths) {
-        const unsigned l_s = threadIdx.x % kWarpSize;
-        const uint64_t fp = tile_base + (l_s % pass_pairs) * shared.loop.step1;
-        const bool ok = (fp < shared.loop.bound) && (fp < shared.live_limit) && !warp_has_bad &&
-                        all_cached && (shared.layout.narrow != 0u);
-        if (__syncthreads_and(ok) != 0) {
-          eval_mixed_exchange_cached<Tile>(&shared);
-        } else if (all_cached && !warp_has_bad) {
-          eval_tile_cached<Tile>(&shared, tile_base, 0u);
-        } else {
-          bad = eval_tile_fallback<Tile, true>(&shared, tile_base, 0u);
-        }
-        bad = __syncthreads_or(bad) != 0;
-      } else {
-        if (all_cached && !warp_has_bad) {
-          eval_tile_cached<Tile>(&shared, tile_base, pass);
-        } else if constexpr (record_only) {
-          bad = eval_tile_fallback<Tile, true>(&shared, tile_base, pass);
-        } else if ((shared.layout.flags & kLayoutIsRecordRound) != 0u) {
-          bad = eval_tile_fallback<Tile, true>(&shared, tile_base, pass);
-        } else {
-          bad = eval_tile_fallback<Tile, false>(&shared, tile_base, pass);
-        }
-        __syncwarp();
-      }
-    }
-    if (blockIdx.x == 0u && (threadIdx.x / kWarpSize) == 0u &&
-        ((threadIdx.x % kWarpSize) % pass_pairs) == 0u && !bad &&
-        ((shared.layout.flags & kLayoutAllDeadClamped) != 0u) &&
-        shared.live_limit < shared.args.pairs &&
-        (shared.dead_const_mask | shared.dead_lin_mask) != 0u) {
-      const unsigned l_sample = (threadIdx.x % kWarpSize) / pass_pairs;
-      const uint32_t l_eval_x =
-          compact_eval_x(l_sample, (shared.layout.flags & kLayoutSkipOne) != 0u);
-      bad = add_dead_tail_contributions<Tile>(&shared, l_sample, l_eval_x);
-    }
+    shared.warp_state[warp] = 0u;
   }
-
-  if (bad) atomicOr(&shared.status_bad, 1u);
   __syncthreads();
+  return true;
+}
 
-  const auto& ae = shared.args;
-  if (shared.status_bad != 0u) {
+template <typename Tile, typename Storage>
+__device__ __noinline__ void finish_round_block(const Storage* shared) {
+  const auto& ae = shared->args;
+  if (shared->status_bad != 0u) {
     if (threadIdx.x == 0u) device_latch(ae.fault);
     zero_partials(ae);
     return;
@@ -2213,9 +2369,9 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
 
   if ((threadIdx.x / kWarpSize) == 0u) {
     const unsigned ls = threadIdx.x % kWarpSize;
-    const bool skip_one = (shared.layout.flags & kLayoutSkipOne) != 0u;
+    const bool skip_one = (shared->layout.flags & kLayoutSkipOne) != 0u;
     const bjg::F128* acc_smem =
-        reinterpret_cast<const bjg::F128*>(dyn_smem_ptr() + shared.layout.acc_off);
+        reinterpret_cast<const bjg::F128*>(dyn_smem_ptr() + shared->layout.acc_off);
     for (uint32_t mi = 0u; mi < ae.num_members; ++mi) {
       const CompactMemberProg prog = load_member_prog(ae.meta, ae.members_at, mi);
       const uint32_t eval_w = compact_eval_width(prog.width, skip_one);
@@ -2231,6 +2387,89 @@ __global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
       ae.partials[row + ls] = total;
     }
   }
+}
+
+template <typename Tile>
+__global__ void __launch_bounds__(Tile::threads, Tile::min_blocks_per_sm)
+    port_family_round_kernel(CompactFamilyRoundArgs a, uint64_t zero) {
+  using Storage =
+      std::conditional_t<Tile::short_record, ShortRoundStorage, RoundStaticStorage<Tile::is_lane>>;
+  __shared__ Storage shared;
+  if (threadIdx.x == 0u) {
+    shared.args = a;
+    shared.zero = zero;
+  }
+  __syncthreads();
+  if (!init_round_block<Tile>(&shared)) return;
+
+  constexpr unsigned output_pairs = kWarpSize / Tile::samples;
+  constexpr bool triples = !Tile::is_lane && Tile::pairs > output_pairs;
+  constexpr bool record_only =
+      !Tile::is_lane && (Tile::short_record || Tile::mixed_widths || triples);
+
+  bool bad = false;
+  if constexpr (Tile::is_lane) {
+    for (;;) {
+      const uint32_t rc_st = fill_lane_rc_tile<Tile>(&shared);
+      if (rc_st >= 2u) {
+        if (rc_st == 2u) bad = true;
+        break;
+      }
+      __syncwarp();
+      for (;;) {
+        const uint32_t sub_st = fill_lane_sub_tile<Tile>(&shared);
+        if (sub_st == 2u) break;
+        __syncwarp();
+        if (sub_st == 0u) {
+          eval_tile_cached<Tile>(&shared);
+        } else {
+          bad = eval_tile_fallback<Tile, false>(&shared);
+        }
+        __syncwarp();
+        if (bad) break;
+      }
+      if (bad) break;
+    }
+  } else {
+    for (;;) {
+      const uint32_t st = fill_record_tile<Tile>(&shared);
+      if (st == 2u || st == 3u) {
+        if (st == 2u) bad = true;
+        break;
+      }
+      __syncwarp();
+      if constexpr (Tile::mixed_widths) {
+        if (st == 4u) {
+          eval_mixed_exchange_cached<Tile>(&shared);
+        } else if (st == 0u) {
+          eval_tile_cached<Tile>(&shared);
+        } else {
+          bad = eval_tile_fallback<Tile, true>(&shared);
+        }
+        bad = __syncthreads_or(bad) != 0;
+        if (bad) break;
+      } else {
+        if (st == 0u) {
+          eval_tile_cached<Tile>(&shared);
+        } else if constexpr (record_only) {
+          bad = eval_tile_fallback<Tile, true>(&shared);
+        } else if (st == 1u) {
+          bad = eval_tile_fallback<Tile, true>(&shared);
+        } else {
+          bad = eval_tile_fallback<Tile, false>(&shared);
+        }
+        __syncwarp();
+        if (bad) break;
+      }
+    }
+    if (!bad) {
+      bad = add_dead_tail_contributions<Tile>(&shared);
+    }
+  }
+
+  if (bad) atomicOr(&shared.status_bad, 1u);
+  __syncthreads();
+  finish_round_block<Tile>(&shared);
 }
 
 constexpr uint32_t kMatColChunk = 16u;
