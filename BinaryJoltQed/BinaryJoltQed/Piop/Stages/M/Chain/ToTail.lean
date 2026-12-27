@@ -51,6 +51,8 @@ reserved verifier leaves abstract, so the map takes them as parameters.
 * `Rv64imContext.reservedTailInput_aux`: its auxiliary claim is the auxiliary member's output.
 * `Rv64imContext.reservedTailInput_recordHolds`: on the middle's output claims, its record claim
   holds at the registered gather weights.
+* `Rv64imContext.reservedTailInput_readValues`: on the middle's output claims, its four read
+  claims of `memory.read` hold.
 * `Rv64imContext.rv64imReserved_cert_reservedTailInput`: the reserved verifier is certified at this
   map, without the condition `toAux`.
 -/
@@ -163,6 +165,32 @@ theorem reservedTailInput_recordHolds (w : ctx.ReservedMiddleOut view certificat
       (ctx.reservedTailInput view certificate advice tview shape otherCount added others w).record
       e :=
   M.mRecordClaimHolds_of_bridgeCycles view certificate advice w.2 e post.2
+
+/-- **On the middle's output claims the tail's four read claims hold**: the claimed `Rs1`, `Rs2`,
+`RdPre` and `RamRead` at $(x_{0:6}, r_3)$ are the true values of the bridge's trace on the
+configured rows, the fields `rs1` to `ramRead` of the read claims of `memory.read`. They are sent
+cells of the native batch of `router.cycles`, whose output claims the M checks carry.
+`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::from_upstream` (lines 259-280) -/
+theorem reservedTailInput_readValues (w : ctx.ReservedMiddleOut view certificate advice)
+    (e : ctx.front.extended.Data)
+    (post : (ctx.reservedMiddle view certificate routes ctx.hostedSteps split endpointsOf sparseOf
+        (ctx.hostedTailClaims view sparseAdvice) advice).Post w e) :
+    let x := ctx.reservedTailInput view certificate advice tview shape otherCount added others w
+    let bits := fieldTable (view.trace e)
+    x.rs1Value = twoPartValue (EvalContext.slice x.x 0 6) x.r₃
+        (Tables.rs1 view.admitted.widths bits view.bytecode.pub) ∧
+      x.rs2Value = twoPartValue (EvalContext.slice x.x 0 6) x.r₃
+        (Tables.rs2 view.admitted.widths bits view.bytecode.pub) ∧
+      x.rdPreValue = twoPartValue (EvalContext.slice x.x 0 6) x.r₃
+        (Tables.rdPre view.admitted.widths bits view.bytecode.pub) ∧
+      x.ramReadValue = twoPartValue (EvalContext.slice x.x 0 6) x.r₃
+        (Tables.ramRead view.admitted.widths bits view.bytecode.pub) := by
+  have cells := post.2.1.1.1.1
+  exact ⟨(congrFun cells (Sum.inl (Sum.inl (.word 0)))).trans
+      (mleAt_mleAt_eq_twoPartValue _ _ _),
+    (congrFun cells (Sum.inl (Sum.inl (.word 1)))).trans (mleAt_mleAt_eq_twoPartValue _ _ _),
+    (congrFun cells (Sum.inl (Sum.inl (.word 2)))).trans (mleAt_mleAt_eq_twoPartValue _ _ _),
+    (congrFun cells (Sum.inl (Sum.inl .ramRead))).trans (mleAt_mleAt_eq_twoPartValue _ _ _)⟩
 
 variable (size : familySize shape = certificate.readCount + otherCount)
   (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
