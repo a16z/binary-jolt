@@ -271,7 +271,8 @@ theorem straddleBindDrawStage_cert : (straddleBindDrawStage N S D).Cert := by
     · exact (prEvent_eq_zero_of_forall_not _ _ fun _ h => words h.2.1).trans_le bot_le
     obtain ⟨s, hs⟩ : ∃ s, ¬ (o.2.cells.linkWeight s =
           mleAt o.2.r₃ (D.linkWeight s d (o.2.state.point s)) ∧
-        o.2.cells.gatherWeight s = mleAt o.2.r₃ (cycleTable t (D.gatherWeight s d))) := by
+        o.2.cells.gatherWeight s =
+          mleAt o.2.r₃ (cycleTable t (D.gatherWeight s o.2.state.native d))) := by
       by_contra all
       simp only [not_exists, not_not] at all
       exact npre ⟨⟨⟨base.1.1, StraddleCells.ext words.1 words.2.1
@@ -281,14 +282,14 @@ theorem straddleBindDrawStage_cert : (straddleBindDrawStage N S D).Cert := by
         ≤ Pr{let b ← $ᵗ StraddleBindDraws occ}[o.2.cells.linkWeight s +
             b s * o.2.cells.gatherWeight s =
             mleAt o.2.r₃ (D.linkWeight s d (o.2.state.point s)) +
-              b s * mleAt o.2.r₃ (cycleTable t (D.gatherWeight s d))] :=
+              b s * mleAt o.2.r₃ (cycleTable t (D.gatherWeight s o.2.state.native d))] :=
           prEvent_mono_of_support _ _ _ fun b _ h => by
             have bound := h.2.2 s
             simp only [mleAt_add, mleAt_const_mul] at bound
             exact bound
       _ = Pr{let v ← $ᵗ F128}[o.2.cells.linkWeight s + v * o.2.cells.gatherWeight s =
             mleAt o.2.r₃ (D.linkWeight s d (o.2.state.point s)) +
-              v * mleAt o.2.r₃ (cycleTable t (D.gatherWeight s d))] :=
+              v * mleAt o.2.r₃ (cycleTable t (D.gatherWeight s o.2.state.native d))] :=
           prob_bindDraws_coord s fun v => _ + v * _ = _ + v * _
       _ ≤ _ := prob_bind_le hs
 
