@@ -23,9 +23,9 @@ context carries the useful one.
 
 ## Main statements
 
-* `Rv64imContext.withInterval_bitzFrontOStage`: intervals with the same endpoints run the same
+* `Rv64imContext.withInterval_integerFront`: intervals with the same endpoints run the same
   front with the same completeness error.
-* `Rv64imContext.published_bitzFrontOStage`: the case of the ideal and published intervals.
+* `Rv64imContext.published_integerFront`: the case of the ideal and published intervals.
 -/
 
 noncomputable section
@@ -76,21 +76,21 @@ theorem primeProtocolSpec_sampled (i j : SamplingInterval) (work : SamplerWork) 
 /-- **Intervals with the same endpoints give the front the same messages and challenges.** -/
 theorem withInterval_spec {i : SamplingInterval} {work : SamplerWork}
     (sampled : ctx.source = .sampled i work) (j : SamplingInterval) (high : i.high = j.high) :
-    (ctx.withInterval sampled j high).bitzFrontOStage.spec = ctx.bitzFrontOStage.spec := by
-  have prefixSpec : (ctx.withInterval sampled j high).bitzPrefixOStage.spec =
-      ctx.bitzPrefixOStage.spec := by
+    (ctx.withInterval sampled j high).integerFront.spec = ctx.integerFront.spec := by
+  have prefixSpec : (ctx.withInterval sampled j high).primeFieldPrefix.spec =
+      ctx.primeFieldPrefix.spec := by
     show bitzFrontProtocolSpec (.sampled j work) ctx.front.plan.system =
       bitzFrontProtocolSpec ctx.source ctx.front.plan.system
     rw [sampled, bitzFrontProtocolSpec, bitzFrontProtocolSpec, primeProtocolSpec_sampled j i work]
-  have auxSpec : (ctx.withInterval sampled j high).auxSendOStage.spec =
-      ctx.auxSendOStage.spec :=
+  have auxSpec : (ctx.withInterval sampled j high).auxCommit.spec =
+      ctx.auxCommit.spec :=
     rfl
-  have exponentSpec : (ctx.withInterval sampled j high).exponentOStage.spec =
-      ctx.exponentOStage.spec := by
+  have exponentSpec : (ctx.withInterval sampled j high).exponentChecks.spec =
+      ctx.exponentChecks.spec := by
     show logicalArgumentProtocolSpec ctx.front.levels ctx.front.sources =
       logicalArgumentProtocolSpec ctx.front.levels ctx.front.sources
     rfl
-  simp only [bitzFrontOStage, bitzFrontSentOStage, OStage.seq, exponentSpec]
+  simp only [integerFront, OStage.seq, exponentSpec]
   rw [append_const_eq auxSpec]
   exact append_const_eq prefixSpec _
 
@@ -100,12 +100,12 @@ Rust's sampler reads only the endpoints (`Composition.Configured.PrimePrice.endp
 theorem withInterval_script {i : SamplingInterval} {work : SamplerWork}
     (sampled : ctx.source = .sampled i work) (j : SamplingInterval) (low : i.low = j.low)
     (high : i.high = j.high) :
-    HEq (ctx.withInterval sampled j high).bitzFrontOStage.script ctx.bitzFrontOStage.script := by
+    HEq (ctx.withInterval sampled j high).integerFront.script ctx.integerFront.script := by
   obtain ⟨front, rv64im, source, fits⟩ := ctx
   dsimp only at sampled
   subst sampled
   have same := (endpoints_sampled front work low.symm high.symm).2
-  simp only [bitzFrontOStage, bitzFrontSentOStage, OStage.seq, bitzPrefixOStage, withInterval,
+  simp only [integerFront, OStage.seq, primeFieldPrefix, withInterval,
     withSource]
   rw [same]
   exact HEq.rfl
@@ -115,9 +115,9 @@ sampler aborts on the same raw draws. -/
 theorem withInterval_cErrBound {i : SamplingInterval} {work : SamplerWork}
     (sampled : ctx.source = .sampled i work) (j : SamplingInterval) (low : i.low = j.low)
     (high : i.high = j.high) :
-    (ctx.withInterval sampled j high).bitzFrontOStage.cErrBound =
-      ctx.bitzFrontOStage.cErrBound := by
-  rw [bitzFrontOStage_cErrBound, bitzFrontOStage_cErrBound]
+    (ctx.withInterval sampled j high).integerFront.cErrBound =
+      ctx.integerFront.cErrBound := by
+  rw [integerFront_cErrBound, integerFront_cErrBound]
   show primeAbortProbability (.sampled j work) = primeAbortProbability ctx.source
   rw [sampled]
   simp only [primeAbortProbability, (endpoints_sampled ctx.front work low.symm high.symm).1]
@@ -126,13 +126,13 @@ theorem withInterval_cErrBound {i : SamplingInterval} {work : SamplerWork}
 messages and challenges, the same verifier and honest prover, and the same completeness error,
 the probability that Rust's sampler aborts. Only the soundness price of the prime draw differs.
 `crates/binary-jolt-verifier/src/bitz/prime/sampler.rs:150-153` -/
-theorem withInterval_bitzFrontOStage {i : SamplingInterval} {work : SamplerWork}
+theorem withInterval_integerFront {i : SamplingInterval} {work : SamplerWork}
     (sampled : ctx.source = .sampled i work) (j : SamplingInterval) (low : i.low = j.low)
     (high : i.high = j.high) :
-    (ctx.withInterval sampled j high).bitzFrontOStage.spec = ctx.bitzFrontOStage.spec ∧
-      HEq (ctx.withInterval sampled j high).bitzFrontOStage.script ctx.bitzFrontOStage.script ∧
-      (ctx.withInterval sampled j high).bitzFrontOStage.cErrBound =
-        ctx.bitzFrontOStage.cErrBound :=
+    (ctx.withInterval sampled j high).integerFront.spec = ctx.integerFront.spec ∧
+      HEq (ctx.withInterval sampled j high).integerFront.script ctx.integerFront.script ∧
+      (ctx.withInterval sampled j high).integerFront.cErrBound =
+        ctx.integerFront.cErrBound :=
   ⟨ctx.withInterval_spec sampled j high, ctx.withInterval_script sampled j low high,
     ctx.withInterval_cErrBound sampled j low high⟩
 
@@ -148,13 +148,13 @@ def published (hCount : PublishedPrimeCountBound) {rank : Fin 12} {choice : Fin 
 have the same messages and challenges, the same verifier and honest prover, and the same
 completeness error. The published context carries the useful soundness price, `1/P + 2^(-128)`
 for the prime (`Rv64imContext.prefixErrorBound_le_planned`). -/
-theorem published_bitzFrontOStage (hCount : PublishedPrimeCountBound) {rank : Fin 12}
+theorem published_integerFront (hCount : PublishedPrimeCountBound) {rank : Fin 12}
     {choice : Fin 5} {work : SamplerWork}
     (ideal : ctx.source = .sampled (idealInterval rank choice) work) :
-    (ctx.published hCount ideal).bitzFrontOStage.spec = ctx.bitzFrontOStage.spec ∧
-      HEq (ctx.published hCount ideal).bitzFrontOStage.script ctx.bitzFrontOStage.script ∧
-      (ctx.published hCount ideal).bitzFrontOStage.cErrBound = ctx.bitzFrontOStage.cErrBound :=
-  ctx.withInterval_bitzFrontOStage ideal (publishedInterval hCount rank choice) rfl rfl
+    (ctx.published hCount ideal).integerFront.spec = ctx.integerFront.spec ∧
+      HEq (ctx.published hCount ideal).integerFront.script ctx.integerFront.script ∧
+      (ctx.published hCount ideal).integerFront.cErrBound = ctx.integerFront.cErrBound :=
+  ctx.withInterval_integerFront ideal (publishedInterval hCount rank choice) rfl rfl
 
 end Rv64imContext
 

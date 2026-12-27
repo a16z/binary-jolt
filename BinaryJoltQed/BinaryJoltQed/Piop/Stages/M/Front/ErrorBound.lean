@@ -41,7 +41,7 @@ the polynomial commitment, which the PIOP does not model.
 * `Rv64imContext.sum_openingError_path`: along every run the errors add up to the atom count.
 * `nonempty_logicalArgumentPath`: the exponent checks have a run.
 * `Rv64imContext.exponentErrorBound_eq`: the bound of the exponent stage is that total.
-* `Rv64imContext.bitzFrontOStage_errBound_eq`: the soundness error of the whole front.
+* `Rv64imContext.integerFront_errBound_eq`: the soundness error of the whole front.
 -/
 
 noncomputable section
@@ -306,10 +306,10 @@ theorem exponentErrorBound_eq :
 /-- **The soundness error of the RV64IM integer front in closed form**: the prefix's
 `prefixErrorBound` (the prime's share and the atoms of the PIOP over `𝔽_q`) plus the
 `exponentAtoms` atoms `1/2^128` of the exponent checks. -/
-theorem bitzFrontOStage_errBound_eq :
-    ctx.bitzFrontOStage.errBound =
+theorem integerFront_errBound_eq :
+    ctx.integerFront.errBound =
       ctx.prefixErrorBound + (exponentAtoms ctx.front.levels : ℝ≥0∞) * fieldAtom := by
-  rw [ctx.bitzFrontOStage_errBound, ctx.exponentErrorBound_eq]
+  rw [ctx.integerFront_errBound, ctx.exponentErrorBound_eq]
 
 end Rv64imContext
 

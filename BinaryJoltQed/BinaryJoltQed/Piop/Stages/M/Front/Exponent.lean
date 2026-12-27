@@ -17,24 +17,24 @@ through the forest over `𝔽_{2^128}`
   `σ`, the arity-four product layers, the leaf values, the combination coefficients and the
   source splits.
 
-`auxSendOStage` is the commitment as an oracle stage, with the script of the integer
+`auxCommit` is the commitment as an oracle stage, with the script of the integer
 development (`Integer.IntegerStage.sendPartials`): soundness says nothing of the committed oracle,
-and completeness says that it is the honest one. `exponentOStage` is the exponent script
+and completeness says that it is the honest one. `exponentChecks` is the exponent script
 (`Integer.IntegerStage.openPartials`), sound from any committed oracle and complete from the
 honest one. The model always commits the payload; with one level the payload has no bit
 (`payload_subsingleton`), which matches Rust's absent commitment.
 
 ## Main definitions
 
-* `Rv64imContext.auxSendOStage`: the auxiliary commitment as an oracle stage.
+* `Rv64imContext.auxCommit`: the auxiliary commitment as an oracle stage.
 * `Rv64imContext.exponentErrorBound`: the largest total soundness error of the exponent checks.
-* `Rv64imContext.exponentOStage`: the exponent checks as an oracle stage.
+* `Rv64imContext.exponentChecks`: the exponent checks as an oracle stage.
 
 ## Main statements
 
 * `Rv64imContext.payload_subsingleton`: with one level the payload carries no information.
-* `Rv64imContext.auxSendOStage_cert`: the commitment is certified with both errors zero.
-* `Rv64imContext.exponentOStage_cert`: the exponent checks are certified.
+* `Rv64imContext.auxCommit_cert`: the commitment is certified with both errors zero.
+* `Rv64imContext.exponentChecks_cert`: the exponent checks are certified.
 -/
 
 noncomputable section
@@ -67,7 +67,7 @@ the original data, whatever the committed payload (`IntegerStage.sentLanguage`);
 it is also that the payload is the honest one (`IntegerStage.honestLanguage`).
 `crates/binary-jolt-verifier/src/bitz/front.rs:439`,
 `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:204-221` -/
-def auxSendOStage :
+def auxCommit :
     OStage ctx.Bundle ctx.front.extended (ctx.front.Stage × BitQuery ctx.front.plan.system)
       (ctx.front.Stage × BitQuery ctx.front.plan.system) where
   spec := auxiliaryProtocolSpec ctx.front.levels.Payload ctx.front.levels.payloadInterface
@@ -111,7 +111,7 @@ theorem sendPartials_sound (x : ctx.front.Stage × BitQuery ctx.front.plan.syste
 /-- **The auxiliary commitment is certified** with soundness and completeness errors zero: every
 run keeps the trace data under the payload, an honest run from a true query commits the honest
 payload, and no payload turns a false query true. -/
-theorem auxSendOStage_cert : ctx.auxSendOStage.Cert where
+theorem auxCommit_cert : ctx.auxCommit.Cert where
   keeps := ctx.sendPartials_keeps
   complete := ctx.sendPartials_complete
   sound := ctx.sendPartials_sound
@@ -134,7 +134,7 @@ completeness it is also that the payload is honest (`IntegerStage.honestLanguage
 claim is that the carried claims and the normalized claims hold (`IntegerStage.outputLanguage`).
 The committed data does not change.
 `crates/binary-jolt-verifier/src/bitz/front.rs:440-447`, `front.rs:456` (`verify_exponent`) -/
-def exponentOStage :
+def exponentChecks :
     OStage ctx.front.extended ctx.front.extended (ctx.front.Stage × BitQuery ctx.front.plan.system)
       (ctx.front.Stage × ctx.front.Split) where
   spec := logicalArgumentProtocolSpec ctx.front.levels ctx.front.sources
@@ -158,7 +158,7 @@ every honest run accepts with true normalized claims (`Integer.exponentChecks_co
 false query, whatever the payload, an accepting run ends with true claims only through a bad
 challenge charged by `IntegerStage.openingError` (`Integer.exponentChecks_round_by_round_sound`).
 -/
-theorem exponentOStage_cert : ctx.exponentOStage.Cert where
+theorem exponentChecks_cert : ctx.exponentChecks.Cert where
   keeps := ctx.openPartials_keeps
   complete x e pre := CompleteErrAt.of_keeps (keep := id) (ctx.openPartials_keeps x e)
     ((complete_iff_honestSuccess _ _ _ _ 0).mp
