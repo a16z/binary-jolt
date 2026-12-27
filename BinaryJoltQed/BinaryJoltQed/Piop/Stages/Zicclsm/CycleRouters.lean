@@ -53,50 +53,6 @@ open BinaryJoltQed.Piop.Straddle (Family)
 open BinaryJoltQed.Verifier.Transcript (F128)
 open StraddlePort
 
-/-! ## Readings of word-selected tables -/
-
-section Reading
-
-variable {n : ℕ}
-
-/-- An indicator on the cube reads as the weight `eq(x, k)` of its index. -/
-private theorem mleAt_point (x : Fin n → F128) (k : ℕ) (hk : k < 2 ^ n) (c : F128) :
-    mleAt x (fun j => if j.val = k then c else 0) = c * eqAt x k := by
-  have h (j : Fin (2 ^ n)) : j.val = k ↔ j = ⟨k, hk⟩ := by rw [Fin.ext_iff]
-  simp [mleAt, eqAt, Nat.mod_eq_of_lt hk, h, mul_comm]
-
-/-- **A word selected by the high bits of its index** reads as `eq(y, k)` times the word read
-at the low part `x`. -/
-private theorem mleAt_selectWord (x : Fin 6 → F128) (y : Fin n → F128) (k : ℕ) (hk : k < 2 ^ n)
-    (word : Fin 64 → F128) :
-    mleAt (Fin.append x y) (fun j =>
-      (if (Tables.slice j 6 n).val = k then 1 else 0) * word (Tables.slice j 0 6)) =
-      eqAt y k * mleAt x word := by
-  let f := fun (a : Fin 64) (b : Fin (2 ^ n)) => (if b.val = k then 1 else 0) * word a
-  change mleAt (Fin.append x y) (fun j => f (Tables.slice j 0 6) (Tables.slice j 6 n)) = _
-  have hHigh (a : Fin 64) : mleAt y (f a) = eqAt y k * word a := by
-    have := mleAt_point y k hk (word a)
-    simp only [f, ite_mul, one_mul, zero_mul]
-    rw [this, mul_comm]
-  rw [mleAt_append_slice x y f]
-  simp_rw [hHigh]
-  exact mleAt_const_mul _ _ _
-
-/-- **A one-bit choice of two words** reads as `eq(y, 0)` times the first word plus `eq(y, 1)`
-times the second, each read at `x`. -/
-private theorem mleAt_selectPair (x : Fin 6 → F128) (y : Fin 1 → F128) (a b : Fin 64 → F128) :
-    mleAt (Fin.append x y) (fun j =>
-      let u : F128 := Tables.ofBool ((Tables.slice j 6 1).val = 1)
-      (1 + u) * a (Tables.slice j 0 6) + u * b (Tables.slice j 0 6)) =
-      eqAt y 0 * mleAt x a + eqAt y 1 * mleAt x b := by
-  rw [← mleAt_selectWord x y 0 (by decide), ← mleAt_selectWord x y 1 (by decide), ← mleAt_add]
-  apply congrArg (mleAt _)
-  funext j
-  generalize Tables.slice j 6 1 = digit
-  fin_cases digit <;> simp [Tables.ofBool, CharTwo.add_self_eq_zero]
-
-end Reading
-
 /-! ## The cells -/
 
 variable (occ : ZicclsmOccupancy)
