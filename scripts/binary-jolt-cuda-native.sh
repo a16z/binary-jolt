@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Build and run the binary-jolt-cuda device test archive.
+# Build and run the CUDA device-test archive.
 #
-#   build <out-dir>                 Archive device tests and write manifest.json.
-#   run <out-dir> [-- <args>...]    Run the archive on a GPU host without compiling.
+#   build <out-dir>                 Archive CUDA and GPU node tests, workspace manifests, and manifest.json.
+#   run <out-dir> [-- <args>...]    Run the archive on a GPU host without a checkout or compiler.
 #
 # Environment for `run`:
 #   NATIVE_GPU                  GPU index for nvidia-smi (default: 0).
 #   NATIVE_RUN_IGNORED          Passed to nextest --run-ignored (default: only).
-#   NATIVE_TEST_THREADS         Threads for plain runs (default: 4).
+#   NATIVE_TEST_THREADS         Threads for plain runs (default: 4; timing gates run alone).
 #   NATIVE_SANITIZERS           Space/comma-separated Compute Sanitizer tools
 #                               (memcheck, racecheck, initcheck, synccheck).
 #                               When unset or empty, runs the plain suite.
@@ -24,13 +24,20 @@ shift 2
 
 [[ $(uname -s) == Linux ]] || fail 'native CUDA runner requires Linux'
 
+workspace_manifests=(
+    Cargo.toml
+    .config/nextest.toml
+    crates/binary-jolt-cuda/Cargo.toml
+    crates/binary-jolt-recursion/Cargo.toml
+)
+
 if [[ $mode == build ]]; then
     [[ $# == 0 ]] || usage
     checkout=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
     out=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$out_dir")
     [[ $out != "$checkout" && $out != "$checkout/"* ]] || fail 'archive output must be outside the checkout'
-    for file in cuda.tar.zst manifest.json nextest.toml; do
-        [[ ! -e $out/$file ]] || fail "output already exists: $out/$file"
+    for entry in cuda.tar.zst manifest.json workspace; do
+        [[ ! -e $out/$entry ]] || fail "output already exists: $out/$entry"
     done
 
     if [[ -n ${CUDA_HOME:-} ]]; then
@@ -59,11 +66,15 @@ if [[ $mode == build ]]; then
             --cargo-profile "${NATIVE_CARGO_PROFILE:-ci}" \
             --locked \
             --profile default \
-            -p binary-jolt-cuda \
-            --features cuda,test-utils \
+            -p binary-jolt-cuda -p binary-jolt-recursion \
+            --lib --test conformance --test bench \
+            --features binary-jolt-cuda/cuda,binary-jolt-cuda/test-utils,binary-jolt-recursion/cuda,binary-jolt-recursion/test-utils \
             --archive-file "$out/cuda.tar.zst"
     )
-    cp "$checkout/.config/nextest.toml" "$out/nextest.toml"
+    for rel in "${workspace_manifests[@]}"; do
+        mkdir -p "$out/workspace/$(dirname "$rel")"
+        cp "$checkout/$rel" "$out/workspace/$rel"
+    done
     python3 - "$out/manifest.json" "$commit" "$toolkit" "$rustc_version" <<'PY'
 import json
 from pathlib import Path
@@ -91,6 +102,9 @@ fi
 out=$(cd "$out_dir" && pwd -P)
 [[ -f $out/cuda.tar.zst ]] || fail "missing archive: $out/cuda.tar.zst"
 [[ -f $out/manifest.json ]] || fail "missing manifest: $out/manifest.json"
+for rel in "${workspace_manifests[@]}"; do
+    [[ -f $out/workspace/$rel ]] || fail "missing workspace manifest: $out/workspace/$rel"
+done
 
 test_threads=${NATIVE_TEST_THREADS:-4}
 [[ $test_threads =~ ^[1-9][0-9]*$ ]] || fail 'NATIVE_TEST_THREADS must be a positive integer'
@@ -119,8 +133,13 @@ if [[ -n ${raw_sanitizers//[[:space:]]/} ]]; then
     done
 fi
 
+manifest_text=$(cat "$out/manifest.json")
+commit_re='"commit"[[:space:]]*:[[:space:]]*"([^"]+)"'
+[[ $manifest_text =~ $commit_re ]] || fail "manifest.json is missing a non-empty commit field: $out/manifest.json"
+export GITHUB_SHA="${BASH_REMATCH[1]}"
+
 printf 'Archive manifest (%s/manifest.json):\n' "$out"
-cat "$out/manifest.json"
+printf '%s\n' "$manifest_text"
 
 device=${NATIVE_GPU:-0}
 nvidia-smi -i "$device" --query-gpu=uuid,name,driver_version,compute_cap --format=csv
@@ -130,12 +149,15 @@ export CUDA_VISIBLE_DEVICES=$gpu_uuid
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-mkdir -p "$scratch/workspace"
+cp -R "$out/workspace" "$scratch/workspace"
+
+suite_filter='package(binary-jolt-cuda) | (package(binary-jolt-recursion) & test(=node::gpu::tests::gpu_node_matches_cpu))'
+timing_filter='package(binary-jolt-cuda) & (test(=backend::memory::image::tests::warm_memory_image_large) | test(=keccak_gkr::resident::tests::device::resident_reference_large) | test(=keccak_gkr::resident::tests::device::resident_dense_large))'
 
 common=(
     --archive-file "$out/cuda.tar.zst"
     --workspace-remap "$scratch/workspace"
-    --profile default
+    --profile native-cuda
     --run-ignored "$run_ignored"
     --no-tests=fail
     --retries 0
@@ -143,9 +165,13 @@ common=(
 
 if [[ ${#sanitizers[@]} == 0 ]]; then
     unset NATIVE_SANITIZER
-    config_args=()
-    [[ ! -f $out/nextest.toml ]] || config_args=(--config-file "$out/nextest.toml")
-    "${nextest[@]}" run "${common[@]}" ${config_args[@]+"${config_args[@]}"} \
+    {
+        cat "$scratch/workspace/.config/nextest.toml"
+        printf '\n[profile.native-cuda]\ninherits = "default"\ndefault-filter = "%s"\n' "$suite_filter"
+        printf '\n[[profile.native-cuda.overrides]]\nfilter = "%s"\ntest-group = "@global"\nthreads-required = "num-test-threads"\n' "$timing_filter"
+    } > "$scratch/nextest.toml"
+    "${nextest[@]}" run "${common[@]}" \
+        --config-file "$scratch/nextest.toml" \
         --test-threads "$test_threads" ${@+"$@"}
     exit 0
 fi
@@ -175,9 +201,11 @@ escaped_wrapper=${wrapper//\\/\\\\}
 escaped_wrapper=${escaped_wrapper//\"/\\\"}
 {
     printf 'experimental = ["wrapper-scripts"]\n'
-    [[ ! -f $out/nextest.toml ]] || cat "$out/nextest.toml"
+    cat "$scratch/workspace/.config/nextest.toml"
     printf '\n[scripts.wrapper.sanitizer]\ncommand = ["%s"]\ntarget-runner = "ignore"\n' "$escaped_wrapper"
-    printf '\n[[profile.default.scripts]]\nfilter = "all()"\nrun-wrapper = "sanitizer"\n'
+    printf '\n[profile.native-cuda]\ninherits = "default"\ndefault-filter = "(%s) - (%s)"\n' "$suite_filter" "$timing_filter"
+    printf '\n[[profile.native-cuda.overrides]]\nfilter = "%s"\ntest-group = "@global"\nthreads-required = "num-test-threads"\n' "$timing_filter"
+    printf '\n[[profile.native-cuda.scripts]]\nfilter = "not (%s)"\nrun-wrapper = "sanitizer"\n' "$timing_filter"
 } > "$scratch/sanitizer.toml"
 
 for tool in "${sanitizers[@]}"; do

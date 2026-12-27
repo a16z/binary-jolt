@@ -269,11 +269,6 @@ fn resident_sparse_large() {
 }
 
 fn receipt_directory() -> PathBuf {
-    let exe = std::env::current_exe().unwrap();
-    if let Some(archive) = exe.ancestors().find(|dir| dir.ends_with("extracted-cuda")) {
-        let config = archive.parent().unwrap().join("native-cuda-run.toml");
-        return super::results_directory(&std::fs::read_to_string(config).unwrap()).unwrap();
-    }
     std::env::var_os("BINARY_JOLT_K1_RECEIPTS")
         .map_or_else(|| PathBuf::from("target/native-results"), PathBuf::from)
 }
