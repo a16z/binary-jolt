@@ -1,5 +1,6 @@
 import BinaryJoltQed.Piop.Stages.Zicclsm.LaneRows
 import BinaryJoltQed.Constraints.Run.Proofs.Statements
+import BinaryJoltQed.Constraints.Run.Proofs.Stored
 
 /-!
 # The mask-2 routing identity at each cycle
@@ -23,15 +24,18 @@ Only the cycle-`j` column of the routed witness is compared, so the records and 
 
 * `withInitialRam`: public rows with the initial RAM replaced.
 * `crossingParityRecords`: zero-increment records at one cycle with given family parities.
-* `ZicclsmCyclesStored`: every cycle fetches a stored row (unproved premise).
+* `zicclsmCycleRows`: the public rows of the routing argument at one cycle.
+* `ZicclsmCyclesStored`: every cycle fetches a stored row.
 
 ## Main statements
 
 * `zicclsmRoutedColumns_of_cycles`: `ZicclsmRoutedColumns` from Boolean counts and increments,
   one-hot chunks, a stored fetched row at every cycle and no crossing load without the load
   family.
+* `zicclsmCyclesStored_of_pre`: every cycle fetches a stored row under `ZicclsmPre`, since the
+  vanishing residual selects a valid row and a valid encoded row stores a bytecode row.
 * `zicclsmRoutedColumns_of_pre`, `straddleCyclesQuiet_of_zicclsmPre`: the same under
-  `ZicclsmPre`, with the stored rows (`ZicclsmCyclesStored`) and the crossing loads as premises.
+  `ZicclsmPre`, with the stored rows and the crossing loads as premises.
 -/
 
 noncomputable section
@@ -110,28 +114,37 @@ theorem sum_ofBool_exists {ι : Type*} (s : Finset ι) (f : ι → F128)
   obtain ⟨c, hc⟩ := h a
   exact ⟨c ^^ b, by rw [Finset.sum_insert ha, hc, hb, ofBool_xor]⟩
 
+/-- A row stored in `withInitialRam pub M` is stored in `pub`. -/
+theorem storesRow_of_withInitialRam {a b : ℕ} {cfg : Bytecode.Configuration}
+    {pub : PublicRows a b} {M : Fin (2 ^ a) → BitVec 64} {k : Fin (2 ^ b)} {row : BytecodeRow}
+    (h : Constraints.Run.StoresRow cfg (withInitialRam pub M) k row) :
+    Constraints.Run.StoresRow cfg pub k row :=
+  ⟨h.valid, h.variant, h.shiftKind, h.accessKind, h.keyKind, h.branch, h.store, h.rs1_lt,
+    h.rs2_lt, h.rd_lt, h.rs1, h.rs2, h.rd, h.imm, h.pcImm⟩
+
+/-- Encoded rows stay encoded with any initial RAM: `RowsEncoded` reads no RAM. -/
+theorem rowsEncoded_withInitialRam {a b : ℕ} {cfg : Bytecode.Configuration} {low : BitVec 64}
+    {pub : PublicRows a b} {M : Fin (2 ^ a) → BitVec 64}
+    (h : Configured.RowsEncoded cfg low pub) :
+    Configured.RowsEncoded cfg low (withInitialRam pub M) :=
+  ⟨h.invalid, h.kinds, h.registers, h.target, h.window⟩
+
 variable {adm : ZicclsmAdmitted}
 
-/-- **The mask-2 routing identity from per-cycle facts.** If every record count and record
-increment of the reading `R` is Boolean, every chunk is one-hot, every cycle fetches a stored
-row, and without the load family no cycle fetches a crossing load, then `ZicclsmRoutedColumns`
-holds. At cycle `j` the proof applies `Constraints.Run.Routing.column` to
-`crossingParityRecords` and to the public rows whose initial RAM is XORed with the increments of
-the cycles before `j`. -/
-theorem zicclsmRoutedColumns_of_cycles {bits : adm.layout.BitTable}
-    {R : StraddleReading adm.layout}
-    (countBit : ∀ family j, ∃ b, R.count family j = ofBool b)
-    (incBit : ∀ k i j, ∃ b, R.increment k i j = ofBool b)
-    (chunks : ChunksOneHot adm.widths (bitsField bits))
-    (stored : ∀ j, ∃ (k : Fin (2 ^ logKBytecode adm.widths)) (row : BytecodeRow),
-      Layout.bytecodeIndex adm.widths (bits j) = k.val ∧
-        Constraints.Run.StoresRow zicclsmConfiguration adm.pub k row)
-    (admitted : Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration
-      adm.occupancy.hasLoad bits adm.widths adm.pub) :
-    ZicclsmRoutedColumns adm bits R := by
-  intro j
-  obtain ⟨bl, hl⟩ := countBit .load j
-  obtain ⟨bs, hs⟩ := countBit .store j
+/-- The public rows of the routing argument at one cycle: initial RAM word `k` XORed with the
+history bits `D k`, the record increments of the cycles before it. -/
+def zicclsmCycleRows (adm : ZicclsmAdmitted)
+    (D : Fin (2 ^ adm.layout.logKRam) → Fin 64 → Bool) :
+    PublicRows adm.layout.logKRam adm.layout.logKBytecode :=
+  withInitialRam adm.pub fun k => adm.pub.initialRam k ^^^ BitVec.ofFnLE (D k)
+
+/-- With Boolean increments the RAM history that cycle `j` reads from the records is a table of
+bits `D`. -/
+theorem cycleHistory_exists {R : StraddleReading adm.layout}
+    (incBit : ∀ k i j, ∃ b, R.increment k i j = ofBool b) (j : Fin (2 ^ adm.layout.logT)) :
+    ∃ D : Fin (2 ^ adm.layout.logKRam) → Fin 64 → Bool, ∀ k i,
+      (∑ l : Fin (2 ^ adm.layout.logT), (if l < j then (1 : F128) else 0) * R.increment k i l) =
+        ofBool (D k i) := by
   have sumBit : ∀ k i, ∃ b, (∑ l : Fin (2 ^ adm.layout.logT),
       (if l < j then (1 : F128) else 0) * R.increment k i l) = ofBool b := by
     intro k i
@@ -140,7 +153,23 @@ theorem zicclsmRoutedColumns_of_cycles {bits : adm.layout.BitTable}
     · simpa only [one_mul] using incBit k i l
     · exact ⟨false, by simp [ofBool]⟩
   choose D hD using sumBit
-  let pub' := withInitialRam adm.pub fun k => adm.pub.initialRam k ^^^ BitVec.ofFnLE (D k)
+  exact ⟨D, hD⟩
+
+/-- **The mask-2 routed witness at one cycle is a configured routed witness**: at cycle `j`, if
+the record counts are the bits `bl`, `bs` and the RAM history is the table of bits `D`, the
+mask-2 routed witness is the configured routed witness of `crossingParityRecords` on
+`zicclsmCycleRows adm D`. -/
+theorem zicclsmLaneWitness_cycle {bits : adm.layout.BitTable} {R : StraddleReading adm.layout}
+    {j : Fin (2 ^ adm.layout.logT)} {bl bs : Bool}
+    (hl : R.count .load j = ofBool bl) (hs : R.count .store j = ofBool bs)
+    {D : Fin (2 ^ adm.layout.logKRam) → Fin 64 → Bool}
+    (hD : ∀ k i, (∑ l : Fin (2 ^ adm.layout.logT),
+      (if l < j then (1 : F128) else 0) * R.increment k i l) = ofBool (D k i))
+    (c : Fin 448) :
+    zicclsmLaneWitness adm bits R c j =
+      Constraints.Run.routedWitness adm.widths (fun t y => ofBool (bits t y))
+        (crossingParityRecords j.val bl bs) (zicclsmCycleRows adm D) (zicclsmRoutes adm) c j := by
+  let pub' := zicclsmCycleRows adm D
   let rs := crossingParityRecords j.val bl bs
   let bits' : Fin (2 ^ adm.layout.logT) → Fin 256 → F128 := fun t y => ofBool (bits t y)
   have ram (k : Fin (2 ^ logKRam adm.widths)) (i : Fin 64) :
@@ -153,8 +182,8 @@ theorem zicclsmRoutedColumns_of_cycles {bits : adm.layout.BitTable}
       · simp only [hlj, ↓reduceIte, zero_mul]
     have init : (Tables.initialRam adm.widths pub' k i : F128) =
         Tables.initialRam adm.widths adm.pub k i + ofBool (D k i) := by
-      simp only [Tables.initialRam, Tables.wordBit, pub', withInitialRam, BitVec.getLsbD_xor,
-        BitVec.getLsbD_ofFnLE, Fin.is_lt, dite_true, ofBool_xor]
+      simp only [Tables.initialRam, Tables.wordBit, pub', zicclsmCycleRows, withInitialRam,
+        BitVec.getLsbD_xor, BitVec.getLsbD_ofFnLE, Fin.is_lt, dite_true, ofBool_xor]
     simp only [zicclsmRamVal, Constraints.Run.ramVal, none, Finset.sum_const_zero, add_zero,
       Tables.ramVal, hD, init]
     rw [add_right_comm]
@@ -175,28 +204,56 @@ theorem zicclsmRoutedColumns_of_cycles {bits : adm.layout.BitTable}
     | shift => rfl
     | compare => rfl
     | branch => rfl
-  have witness (c : Fin 448) : zicclsmLaneWitness adm bits R c j =
-      Constraints.Run.routedWitness adm.widths bits' rs pub' (zicclsmRoutes adm) c j := by
-    simp only [zicclsmLaneWitness, Constraints.Run.routedWitness, src]
-    rfl
+  simp only [zicclsmLaneWitness, Constraints.Run.routedWitness, src]
+  rfl
+
+/-- The crossing term of control bit 3 at cycle `j` on the records `crossingParityRecords` is
+the crossing bit plus the two record bits. -/
+theorem crossingCorrection_cycle (bits : adm.layout.BitTable)
+    (D : Fin (2 ^ adm.layout.logKRam) → Fin 64 → Bool) (j : Fin (2 ^ adm.layout.logT))
+    (bl bs : Bool) :
+    Constraints.Run.crossingCorrection (R := F128) zicclsmConfiguration bits adm.widths
+        (crossingParityRecords j.val bl bs) (zicclsmCycleRows adm D) j =
+      ofBool (Constraints.Run.crossingBit zicclsmConfiguration bits adm.widths adm.pub j ^^
+        (bl ^^ bs)) := by
+  simp only [Constraints.Run.crossingCorrection, familyCount_crossingParityRecords,
+    Bool.false_eq_true, ↓reduceIte, ofBool_xor]
+  rw [add_assoc]
+  rfl
+
+/-- **The mask-2 routing identity from per-cycle facts.** If every record count and record
+increment of the reading `R` is Boolean, every chunk is one-hot, every cycle fetches a stored
+row, and without the load family no cycle fetches a crossing load, then `ZicclsmRoutedColumns`
+holds. At cycle `j` the proof applies `Constraints.Run.Routing.column` to
+`crossingParityRecords` and to the public rows whose initial RAM is XORed with the increments of
+the cycles before `j` (`zicclsmLaneWitness_cycle`). -/
+theorem zicclsmRoutedColumns_of_cycles {bits : adm.layout.BitTable}
+    {R : StraddleReading adm.layout}
+    (countBit : ∀ family j, ∃ b, R.count family j = ofBool b)
+    (incBit : ∀ k i j, ∃ b, R.increment k i j = ofBool b)
+    (chunks : ChunksOneHot adm.widths (bitsField bits))
+    (stored : ∀ j, ∃ (k : Fin (2 ^ logKBytecode adm.widths)) (row : BytecodeRow),
+      Layout.bytecodeIndex adm.widths (bits j) = k.val ∧
+        Constraints.Run.StoresRow zicclsmConfiguration adm.pub k row)
+    (admitted : Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration
+      adm.occupancy.hasLoad bits adm.widths adm.pub) :
+    ZicclsmRoutedColumns adm bits R := by
+  intro j
+  obtain ⟨bl, hl⟩ := countBit .load j
+  obtain ⟨bs, hs⟩ := countBit .store j
+  obtain ⟨D, hD⟩ := cycleHistory_exists incBit j
   obtain ⟨k, row, idx, st⟩ := stored j
-  have col (c : Fin 448) := Constraints.Run.Routing.column (F := F128) bits adm.widths rs pub' j
-    adm.lowestAddress.toBitVec zicclsmConfiguration adm.occupancy.hasLoad
-    Constraints.Run.recordIncrement_eq rfl
+  have col (c : Fin 448) := Constraints.Run.Routing.column (F := F128) bits adm.widths
+    (crossingParityRecords j.val bl bs) (zicclsmCycleRows adm D) j adm.lowestAddress.toBitVec
+    zicclsmConfiguration adm.occupancy.hasLoad Constraints.Run.recordIncrement_eq rfl
     (Constraints.Run.hot_of_embed bits adm.widths (fun _ _ => rfl) chunks j)
     ⟨k, row, idx, storesRow_withInitialRam st⟩ c (Or.inr fun h => admitted h j)
-  have corr : Constraints.Run.crossingCorrection (R := F128) zicclsmConfiguration bits adm.widths
-      rs pub' j = ofBool (Constraints.Run.crossingBit zicclsmConfiguration bits adm.widths
-        adm.pub j ^^ (bl ^^ bs)) := by
-    simp only [Constraints.Run.crossingCorrection, rs, familyCount_crossingParityRecords,
-      Bool.false_eq_true, ↓reduceIte, ofBool_xor]
-    rw [add_assoc]
-    rfl
-  refine ⟨Constraints.Run.laneBase rs bits adm.widths pub' j,
+  refine ⟨Constraints.Run.laneBase (crossingParityRecords j.val bl bs) bits adm.widths
+      (zicclsmCycleRows adm D) j,
     Constraints.Run.crossingBit zicclsmConfiguration bits adm.widths adm.pub j ^^ (bl ^^ bs),
     (col 0).2 rfl, fun c _ => ?_⟩
-  refine (witness c).trans ((col c).1.trans ?_)
-  rw [corr]
+  refine (zicclsmLaneWitness_cycle hl hs hD c).trans ((col c).1.trans ?_)
+  rw [crossingCorrection_cycle]
   rfl
 
 /-- A list sum of Boolean field elements is Boolean in characteristic two. -/
@@ -238,23 +295,57 @@ theorem readingOf_increment_bit (adm : ZicclsmAdmitted) (rows : StraddleRows)
     · exact ⟨false, by simp [ofBool]⟩
   · exact ⟨false, by simp [ofBool]⟩
 
-/-- **Every cycle fetches a stored row** (unproved premise): at every cycle the bytecode chunks
-select a public row `k` that stores some bytecode row under mask 2. The vanishing residual makes
-the fetched row valid (`Constraints.Run.validSelection`); what is not proved yet is that a valid
-row of `RowsEncoded` public rows stores a bytecode row, which Rust's codec gives
-(`crates/binary-jolt-arith/src/codec.rs::Codec::encode`). -/
+
+/-- **Every cycle fetches a stored row**: at every cycle the bytecode chunks select a public row
+`k` that stores some bytecode row under mask 2. `zicclsmCyclesStored_of_pre` proves it from the
+input claims: the vanishing residual makes the fetched row valid
+(`Constraints.Run.validSelection`), and a valid row of encoded public rows stores a bytecode row
+(`Constraints.Run.storesRow_of_valid`). -/
 def ZicclsmCyclesStored (adm : ZicclsmAdmitted) (bits : adm.layout.BitTable) : Prop :=
   ∀ j, ∃ (k : Fin (2 ^ logKBytecode adm.widths)) (row : BytecodeRow),
     Layout.bytecodeIndex adm.widths (bits j) = k.val ∧
       Constraints.Run.StoresRow zicclsmConfiguration adm.pub k row
 
+/-- The lane residual at cycle `j` reads only the routed witness at `j`. -/
+theorem laneResidual_congr_cycle {T : ℕ} (θ : F128) {Z Z' : Fin 448 → Fin T → F128}
+    {j : Fin T} (h : ∀ c, Z c j = Z' c j) (i : Fin 64) :
+    Tables.laneResidual θ Z i j = Tables.laneResidual θ Z' i j := by
+  simp only [Tables.laneResidual, Tables.laneA, Tables.laneB, Tables.laneC, Tables.laneSmallC, h]
+
+/-- **Every cycle fetches a stored row** when the record counts and increments are Boolean, the
+chunks are one-hot and the lane residual of the mask-2 routed witness vanishes: at cycle `j`
+that witness is a configured routed witness (`zicclsmLaneWitness_cycle`), to which
+`Constraints.Run.storedSelection` applies. -/
+theorem zicclsmCyclesStored_of_lanes {bits : adm.layout.BitTable}
+    {R : StraddleReading adm.layout}
+    (countBit : ∀ family j, ∃ b, R.count family j = ofBool b)
+    (incBit : ∀ k i j, ∃ b, R.increment k i j = ofBool b)
+    (chunks : ChunksOneHot adm.widths (bitsField bits))
+    (lanes : ∀ i j, Tables.laneResidual Encoding.theta (zicclsmLaneWitness adm bits R) i j = 0) :
+    ZicclsmCyclesStored adm bits := by
+  intro j
+  obtain ⟨bl, hl⟩ := countBit .load j
+  obtain ⟨bs, hs⟩ := countBit .store j
+  obtain ⟨D, hD⟩ := cycleHistory_exists incBit j
+  obtain ⟨k, row, idx, st⟩ := Constraints.Run.storedSelection
+    (rowsEncoded_withInitialRam (M := fun k => adm.pub.initialRam k ^^^ BitVec.ofFnLE (D k))
+      adm.encoded) bits (crossingParityRecords j.val bl bs) (zicclsmRoutes adm) j
+    (Constraints.Run.hot_of_embed bits adm.widths (fun _ _ => rfl) chunks j)
+    ((laneResidual_congr_cycle _ (zicclsmLaneWitness_cycle hl hs hD) 1).symm.trans (lanes 1 j))
+  exact ⟨k, row, idx, storesRow_of_withInitialRam st⟩
+
 variable {O : OracleBundle} (view : TableView adm.layout O)
   (bitsOf : O.Data → adm.layout.BitTable)
 
+/-- **Every cycle fetches a stored row under the input claims of the Zicclsm PIOP.** -/
+theorem zicclsmCyclesStored_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d) :
+    ZicclsmCyclesStored adm (bitsOf d) :=
+  zicclsmCyclesStored_of_lanes (readingOf_count_bit adm _) (readingOf_increment_bit adm _)
+    pre.1.2.2.2.2.1 pre.1.1
+
 /-- **The mask-2 routing identity under the input claims of the Zicclsm PIOP**, given that every
 cycle fetches a stored row (`ZicclsmCyclesStored`) and that without the load family no cycle
-fetches a crossing load (`Constraints.Run.CrossingLoadsAdmitted`). The counts and increments of
-the decoded reading are Boolean, and one-hot chunks are a conjunct of `ZicclsmNativePre`. -/
+fetches a crossing load (`Constraints.Run.CrossingLoadsAdmitted`). -/
 theorem zicclsmRoutedColumns_of_pre (d : O.Data) (pre : ZicclsmPre adm view bitsOf d)
     (stored : ZicclsmCyclesStored adm (bitsOf d))
     (admitted : Constraints.Run.CrossingLoadsAdmitted zicclsmConfiguration

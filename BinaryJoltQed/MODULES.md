@@ -2784,6 +2784,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Constraints/Run/Proofs/Statements.lean`](BinaryJoltQed/Constraints/Run/Proofs/Statements.lean) | Configured whole runs: the proofs of the statements | hand-written |
 | [`Constraints/Run/Proofs/Statements/Epoch1.lean`](BinaryJoltQed/Constraints/Run/Proofs/Statements/Epoch1.lean) | Reconstruction and permutation of epoch-1 crossing rows | hand-written |
 | [`Constraints/Run/Proofs/Static.lean`](BinaryJoltQed/Constraints/Run/Proofs/Static.lean) | Shift, comparison and branch outputs | hand-written |
+| [`Constraints/Run/Proofs/Stored.lean`](BinaryJoltQed/Constraints/Run/Proofs/Stored.lean) | The vanishing lane residual fetches a stored row | hand-written |
 | [`Constraints/Run/Proofs/Variant.lean`](BinaryJoltQed/Constraints/Run/Proofs/Variant.lean) | The selected variant and the crossing correction | hand-written |
 | [`Constraints/Run/Proofs/VariantBlock.lean`](BinaryJoltQed/Constraints/Run/Proofs/VariantBlock.lean) | Bounds on variant entries | hand-written |
 | [`Constraints/Run/Statements.lean`](BinaryJoltQed/Constraints/Run/Statements.lean) | Configured whole runs: the statements | hand-written |
