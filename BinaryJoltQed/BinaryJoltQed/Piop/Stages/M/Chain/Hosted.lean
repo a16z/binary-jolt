@@ -200,7 +200,7 @@ variable {frontCount sparseCount : ℕ}
 that registration reads in its first `frontCount` slots are true exactly when the front's native
 claims on the record bits hold. This is unproved here; it is a fact of the map `endpointsOf`.
 Rust registers the front's normalized native leaves first among the endpoints of the M coverage
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:355-362`). -/
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:351-358`). -/
 def FrontEndpointsAgree : Prop :=
   ∀ y e,
     (∀ claim ∈ (ctx.front.claims y.2).normalized.native, claim.Holds (ctx.front.bits e.1)) ↔
@@ -217,8 +217,8 @@ claims `sparseAdvice y` on the record bits, and the output claim of the auxiliar
 appends the sparse advice endpoints to the front's advice leaves, from which it builds the advice
 tensor claims of `reduce.cycles`
 (`crates/binary-jolt-verifier/src/bitz/leaves.rs:370`;
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-354`), and it hands the
-auxiliary member's point and partials to the auxiliary opening (lines 451-460); neither is a
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:348-350`), and it hands the
+auxiliary member's point and partials to the auxiliary opening (lines 447-456); neither is a
 registered endpoint. -/
 def hostedTailClaims
     (sparseAdvice : M.HostedOuterOutput view ctx.hostedSteps →

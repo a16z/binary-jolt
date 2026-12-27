@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBindCert
 
 The mask-2 verifier runs `spartan.outer` (stage 1), the straddle value bind (stage 1.5) and
 `router.slots` (stage 2) in this order
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:231-251` runs the value bind
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:227-247` runs the value bind
 after the outer stream, and `crates/binary-jolt-verifier/src/bitz/bridge/slots/stream.rs:192-223`
 reads the slots after it). `outerToSlotsZicclsm` composes the three stages and
 `outerToSlotsZicclsm_cert` certifies it with the error `(4t + 61 + valGather) / |F|`: the

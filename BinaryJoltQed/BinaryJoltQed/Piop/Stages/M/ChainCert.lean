@@ -8,7 +8,7 @@ import BinaryJoltQed.Piop.Stages.M.Tail.PointerFamily
 With reserved M ranks the verifier runs, after the trace commitment, the integer front, the hosted
 `spartan.outer`, M registration, prefix `router.slots`, `router.cycles`, the M checks after it,
 and the tail (`memory.read` to the auxiliary opening)
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149` and lines 206-208;
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149` and lines 203-205;
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:91-104`). This file composes the three
 oracle stages
 
@@ -26,7 +26,7 @@ trace for completeness (`Rv64imContext.HonestTrace`) and the tail beside the tra
 **Registration tests the hosted stage's sparse endpoints.** As in Rust, registration reads the
 front's native endpoints followed by the zero claims of the sign extensions, the sparse members'
 native endpoints and their digit positions
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:344-362`), so the hosted groups'
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:340-358`), so the hosted groups'
 output claims and the sign-extension claims are tested there (`M.SparseEndpointsAgree`) and do
 not reach the tail.
 
@@ -114,7 +114,7 @@ def MiddleReadiesTail : Prop :=
 trace facts: every claim that the middle leaves is one that the tail tests. This is unproved
 here; soundness uses it. The middle leaves the front's advice claims and the sparse members'
 advice claims, which `reduce.cycles` tests as tensor claims
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-354`;
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:348-350`;
 `crates/binary-jolt-verifier/src/verifier/reduce.rs:100-104`), the auxiliary member's output,
 which the auxiliary opening tests, the earlier stages' carried claims (`frontTailClaims`), the
 output claims of `router.cycles` and the M checks' folded claims.
@@ -157,7 +157,7 @@ def FrontCarriesNothing : Prop :=
 `toTail w`, the front's advice claims and the sparse members' advice claims hold on the record
 bits. This is unproved here; it is a fact of the map from the advice leaves to the tensor claims
 of `reduce.cycles` (`front::advice_claims`,
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:352-354`;
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:348-350`;
 `extend_integer_advice`, `crates/binary-jolt-verifier/src/verifier/reduce.rs:100-104`). -/
 def TailChecksAdvice : Prop :=
   ∀ w e, MTailInputHolds view certificate tview shape ctx.front.levels otherCount

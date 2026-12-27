@@ -21,7 +21,7 @@ protocol
 
 with `p` the front parameters and `CL`, `CS` the cells of the admitted instance. The front
 chain runs `spartan.outer`, the value bind
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:230-250`), `router.slots` and
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:226-246`), `router.slots` and
 `router.cycles`; the tail runs
 `memory.read`, `memory.value`, `memory.bytecode`, `reduce.cycles` and `open.columns`
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:43-50` reads both outputs of the

@@ -8,7 +8,7 @@ The last hosted step of the reserved RV64IM verifier is the draw of the auxiliar
 whose hosted group is the auxiliary member of `spartan.outer`. Registration does not test the
 member's output: Rust turns its point and partials into the pending claim of the auxiliary
 opening, which reads the committed payload
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:451-460`). So the
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:447-456`). So the
 auxiliary member's output claim is among the claims the middle leaves
 (`Rv64imContext.hostedTailClaims`), and the tail's auxiliary field must be that claim.
 
