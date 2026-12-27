@@ -20,19 +20,21 @@ pointers are affine
 `zicclsmPaddedTables` builds these tables as `Geometry.LaneTables`: the weights
 `zicclsmPaddedWeights` and the lane-indexed constants `zicclsmPaddedConst`. The members other
 than the mirror certificates read no drawn field, so their gaps are those of the full reads
-`zicclsmPortTable` that the tail's chunk model uses, once the digit reads agree with the full
-reads (`ZicclsmOneHotReads`, which the one-hot digits give by `affineDigit_read`).
+that the digit reads agree with (`ZicclsmDigitReadsAgree`). The full reads of the chunk model
+that agree with them are the decoded reads, whose zero digit is one plus the stored digits
+(`zicclsmDigitReadsAgree_decoded`); a full read linear in the committed cells does not agree
+with them.
 
 ## Main definitions
 
 * `zicclsmPortLaneTables`: endpoint tables with lane-indexed constants.
 * `zicclsmPaddedWeights`, `zicclsmPaddedConst`, `zicclsmPaddedTables`: Rust's tables.
-* `ZicclsmOneHotReads`: the digit reads agree with the full reads, an unproved premise.
+* `ZicclsmDigitReadsAgree`: the digit reads agree with given full reads.
 
 ## Main statements
 
 * `zicclsmPadded_gapDrawn`: every member other than `OneHot` and `PortOneHot` has, for the padded
-  tables, the gap of the full reads.
+  tables, the gap of full reads that the digit reads agree with.
 -/
 
 noncomputable section
@@ -121,45 +123,38 @@ abbrev zicclsmPaddedTables : G.LaneTables O (ZicclsmPortPoints admitted) :=
     (zicclsmPaddedConst G zeroOf) (zicclsmPaddedWeights_le view G digitOf padOf colsOf)
     (zicclsmPaddedConst_le G zeroOf)
 
-/-- **The digit reads agree with the full reads at the data `d`**, a premise not proved here:
-every read that `Geometry.drawn` does not mark has as its stored digit weights `digitOf` read on
-the committed cells plus its digit-zero constant `zeroOf` the full read with the weights `cellsOf`.
-By `affineDigit_read` this holds when the zero digit of every chunk is one plus its stored
-digits, which a one-hot digit (`DigitPointer.DigitOneHot`) meets in characteristic two. Rust checks
-that the pointer digits are one-hot with the mirror certificates `OneHot` and `PortOneHot`
-(`RecordCheck::one_hot`,
-`crates/binary-jolt-verifier/src/stages/link/record.rs:310-327`; the rejection test at
-`crates/binary-jolt-verifier/src/stages/link/pointer_tests.rs:254-256`). -/
-def ZicclsmOneHotReads
-    (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s →
-      Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) →
-      Fin (256 * 2 ^ view.logCommittedSheets) → F128) (d : O.Data) : Prop :=
+/-- **The digit reads agree with the tables `full` at the data `d`**: every read that
+`Geometry.drawn` does not mark has as its stored digit weights `digitOf` read on the committed cells
+plus its digit-zero constant `zeroOf` the entry of `full`. For the chunk model's decoded reads this
+holds by `affineValue_read` (`zicclsmDigitReadsAgree_decoded`). It fails for a full read that is
+linear in the committed cells whenever a digit-zero constant is nonzero: on data whose cells are all
+zero the digit read is `zeroOf` and the linear read is zero. -/
+def ZicclsmDigitReadsAgree
+    (full : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
+      Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128) (d : O.Data) : Prop :=
   ∀ q s f, G.drawn s f = false → ∀ i k,
-    ∑ j, ∑ z, digitOf q s f i k j z * view.cells d j z + zeroOf q s f i =
-      ∑ j, ∑ z, cellsOf q s f i k j z * view.cells d j z
+    ∑ j, ∑ z, digitOf q s f i k j z * view.cells d j z + zeroOf q s f i = full q s f d i k
 
 /-- **The members other than the mirror certificates keep their sums under the padded tables**:
 for Rust's tables `zicclsmPaddedTables`, with the padding coefficients of the draw on the
 unused-pointer reads and the lane-indexed digit-zero constants, every member other than `OneHot`
-and `PortOneHot` has the gap of the full reads `zicclsmPortTable`, provided the digit reads agree
-with the full reads (`ZicclsmOneHotReads`). -/
+and `PortOneHot` has the gap of any tables `full` that the digit reads agree with
+(`ZicclsmDigitReadsAgree`). -/
 theorem zicclsmPadded_gapDrawn
-    (cellsOf : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s →
-      Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → Fin (2 ^ admitted.logT) →
-      Fin (256 * 2 ^ view.logCommittedSheets) → F128)
+    (full : ZicclsmPortPoints admitted → (s : OccupiedSlot occ) → G.Field s → O.Data →
+      Fin (2 ^ 1) → Fin (2 ^ occ.dim s.1) → F128)
     (q : ZicclsmPortPoints admitted) (m : Member occ) (h1 : m.1.2 ≠ .oneHot)
     (h2 : m.1.2 ≠ .portOneHot)
     (p : Publics (occ.dim m.1.1) (counts.cycle m.1.1) (counts.base m.1.1)) (d : O.Data)
-    (hone : ZicclsmOneHotReads view G digitOf zeroOf cellsOf d) :
+    (agree : ZicclsmDigitReadsAgree view G digitOf zeroOf full d) :
     (G.products m).gapDrawn p
         ((zicclsmPaddedTables view G digitOf padOf colsOf zeroOf).affine.affine q m.slot · d)
         (tauIdx m.slot) =
-      (G.products m).gap p (zicclsmPortTable view G cellsOf q m.slot · d) (tauIdx m.slot) := by
-  refine Geometry.gapDrawn_eq_gap _ (zicclsmPortTable view G cellsOf) q m h1 h2 p d
-    fun f hf i k => ?_
+      (G.products m).gap p (full q m.slot · d) (tauIdx m.slot) := by
+  refine Geometry.gapDrawn_eq_gap _ full q m h1 h2 p d fun f hf i k => ?_
   simp only [Geometry.DrawnTables.affine, Geometry.LaneTables.affine, zicclsmPortLaneTables,
     zicclsmPaddedWeights, zicclsmPaddedConst, hf, Bool.false_eq_true, ↓reduceIte, add_zero,
-    ← map_mul, ← map_sum, ← map_add, zicclsmPortTable]
-  exact congrArg C (hone q m.slot f hf i k)
+    ← map_mul, ← map_sum, ← map_add]
+  exact congrArg C (agree q m.slot f hf i k)
 
 end BinaryJoltQed.Piop.Stages

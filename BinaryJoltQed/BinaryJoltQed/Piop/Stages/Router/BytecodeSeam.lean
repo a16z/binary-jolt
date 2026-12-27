@@ -90,7 +90,11 @@ def FinalRowValid : Prop :=
 
 /-! ## Weighted sums over the cycles -/
 
-/-- Swapping the row and cycle sums of a term with any cycle weight `E`. -/
+/-- **The row and cycle sums of a fetched term swap**: for any cycle weight `E`, the term
+`∑_k g_k(a) ∑_j E(j) B[k, j]` of `memory.bytecode` is the cycle sum of the row table
+`∑_k B[k, j] g_k` read at `a`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
+(lines 192-202) -/
 theorem sum_mle_mul_fetch {m N : ℕ} {ι : Type} [Fintype ι] (a : Fin m → F128)
     (E : Fin N → F128) (g : ι → Fin (2 ^ m) → F128) (B : ι → Fin N → F128) :
     ∑ k, mleAt a (g k) * ∑ j, E j * B k j =
@@ -101,7 +105,9 @@ theorem sum_mle_mul_fetch {m N : ℕ} {ι : Type} [Fintype ι] (a : Fin m → F1
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun _ _ => Finset.sum_congr rfl fun _ _ => by ring
 
-/-- The successor weight shifts a cycle table one place, with zero after the last cycle. -/
+/-- **The successor weight shifts a cycle table one place**, with zero after the last cycle:
+`∑_l next(r, l) f(l)` is the extension at `r` of `j ↦ f(j + 1)`. This is the next term of
+`memory.bytecode` (paper, `eq:piop-next`). -/
 theorem sum_next_mul {n : ℕ} (r : Fin n → F128) (f : Fin (2 ^ n) → F128) :
     ∑ l, Protocol.next r (bits l) * f l =
       mleAt r (fun j => ∑ l, (if l.val = j.val + 1 then 1 else 0) * f l) := by
@@ -121,7 +127,8 @@ theorem sum_next_mul {n : ℕ} (r : Fin n → F128) (f : Fin (2 ^ n) → F128) :
     Finset.mem_univ]
   rfl
 
-/-- The weight `eq(r, T − 1)` of the last cycle is `∏_i rᵢ`. -/
+/-- **The weight `eq(r, T − 1)` of the last cycle is `∏_i rᵢ`**, the factor of the final-PC term.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:84-86` (`at_last`) -/
 theorem mleAt_last {n : ℕ} (r : Fin n → F128) (a : F128) :
     mleAt r (fun j => if j.val + 1 = 2 ^ n then a else 0) = (∏ i, r i) * a := by
   let last : Fin (2 ^ n) := ⟨2 ^ n - 1, by have := Nat.two_pow_pos n; omega⟩
@@ -135,7 +142,8 @@ theorem mleAt_last {n : ℕ} (r : Fin n → F128) (a : F128) :
   simp only [mleAt, hLast, mul_ite, mul_zero, Finset.sum_ite_eq', Finset.mem_univ, ↓reduceIte,
     hWeight]
 
-/-- At the zero point the extension reads cycle zero. -/
+/-- **At the zero point the extension reads cycle zero**, where the entry term reads the PC.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:66` -/
 theorem mleAt_zero {n : ℕ} (f : Fin (2 ^ n) → F128) :
     mleAt (fun _ => 0) f = f ⟨0, Nat.two_pow_pos n⟩ := by
   have hZero : (fun _ => 0 : Fin n → F128) = bits (⟨0, Nat.two_pow_pos n⟩ : Fin (2 ^ n)) := by
@@ -147,7 +155,9 @@ theorem mleAt_zero {n : ℕ} (f : Fin (2 ^ n) → F128) :
 /-! ## The true values of the terms -/
 
 /-- **The true value of each fetched term of `router.cycles` is the opening of the same name** at
-`(x, r₃)`, which `router.cycles` sends (`routerOpenings`): the sums over rows and cycles swap. -/
+`(x, r₃)`, which `router.cycles` sends (`routerOpenings`): the sums over rows and cycles swap.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
+(lines 192-202) -/
 theorem termTrueValue_router (x : BytecodeInput admitted) (bits : BitTable admitted) :
     let v := routerOpenings bits x.x x.r₃
     termTrueValue x bits .imm = v.imm ∧ termTrueValue x bits .fallThroughPC = v.fallThroughPC ∧
@@ -173,7 +183,9 @@ theorem termTrueValue_router (x : BytecodeInput admitted) (bits : BitTable admit
 
 /-- **The true next term is `NextPC(p, r₃)` plus the final-PC term** `(∏_i r₃ᵢ) lift(final, p)`,
 for every witness: `∑_j next(r₃, j) PC(p, j)` misses the last cycle of `NextPC`, whose value is
-the final PC and whose weight is `∏_i r₃ᵢ`; in characteristic two adding the term removes it. -/
+the final PC and whose weight is `∏_i r₃ᵢ`; in characteristic two adding the term removes it.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::BytecodeReadAddress::new`
+(lines 68-86) -/
 theorem termTrueValue_next (x : BytecodeInput admitted) (bits : BitTable admitted) :
     termTrueValue x bits .next = (routerOpenings bits x.x x.r₃).nextPC +
       (∏ i, x.r₃ i) * lift admitted.pub.final (slice x.x 0 6) := by
@@ -212,7 +224,9 @@ theorem termTrueValue_next (x : BytecodeInput admitted) (bits : BitTable admitte
         rw [← mleAt_last, hNext]
         exact (Finset.sum_congr rfl fun _ _ => mul_add _ _ _).trans Finset.sum_add_distrib
 
-/-- **The true entry term is `PC(p, 0)`**, the PC fetched at cycle zero read at `p`. -/
+/-- **The true entry term is `PC(p, 0)`**, the PC fetched at cycle zero read at `p`, which
+`memory.bytecode` compares with `lift(entry, p)`.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:66` -/
 theorem termTrueValue_entry (x : BytecodeInput admitted) (bits : BitTable admitted) :
     termTrueValue x bits .entry = mleAt (slice x.x 0 6) fun i =>
       Tables.pc admitted.widths (fieldTable bits) admitted.pub i ⟨0, Nat.two_pow_pos _⟩ :=
@@ -222,7 +236,8 @@ theorem termTrueValue_entry (x : BytecodeInput admitted) (bits : BitTable admitt
     ((mleAt_mleAt_eq_twoPartValue _ _ _).symm.trans (mleAt_zero _))
 
 /-- **The lane sum of a row is its validity**: the variant lanes of a packed row sum to one at a
-valid row and to zero at an invalid one, since the admitted rows are encoded. -/
+valid row and to zero at an invalid one, since the admitted rows are encoded.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:308-340` -/
 private theorem laneSum_eq_ofBool (k : Fin (2 ^ admitted.logKBytecode)) :
     laneSum (admitted := admitted) k = Tables.ofBool (admitted.pub.valid k) := by
   refine Eq.trans ?_ (sheetReading_valid (R := F128) _ _ admitted.encoded k)
@@ -232,7 +247,7 @@ private theorem laneSum_eq_ofBool (k : Fin (2 ^ admitted.logKBytecode)) :
     (sheetRow_lane _ _ k y.val (Fin.castLE (by decide : Batches.variantLanes ≤ 256) y).isLt).symm
 
 /-- **The true membership term is the validity of the final row**, and zero when the final PC has
-no row. -/
+no row. `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:308-340` -/
 theorem termTrueValue_kappa (x : BytecodeInput admitted) (bits : BitTable admitted) :
     termTrueValue x bits .kappa =
       match admitted.pub.finalRow with
@@ -331,25 +346,25 @@ theorem bytecodeTerm_kappa_iff (x : TailInput view shape) (y : ReadStageOutput a
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
 (lines 192-202) -/
 structure FetchedAgree (c : Claims) (v : Values) : Prop where
-  /-- `Imm`. -/
+  /-- The claimed immediate. -/
   imm : c.imm = v.imm
-  /-- `FallThroughPC`. -/
+  /-- The claimed fall-through program counter. -/
   fallThroughPC : c.fallThroughPC = v.fallThroughPC
-  /-- `PCPlusImm`. -/
+  /-- The claimed branch target `PC + Imm`. -/
   pcPlusImm : c.pcPlusImm = v.pcPlusImm
-  /-- `PC`. -/
+  /-- The claimed program counter. -/
   pc : c.pc = v.pc
-  /-- `NextPC`. -/
+  /-- The claimed next program counter. -/
   nextPC : c.nextPC = v.nextPC
-  /-- `Variant`. -/
+  /-- The claimed instruction variant. -/
   variant : c.variant = v.variant
-  /-- `ShiftKind`. -/
+  /-- The claimed shift kind. -/
   shiftKind : c.shiftKind = v.shiftKind
-  /-- `AccessKind`. -/
+  /-- The claimed memory access kind. -/
   accessKind : c.accessKind = v.accessKind
-  /-- `KeyKind`. -/
+  /-- The claimed lookup key kind. -/
   keyKind : c.keyKind = v.keyKind
-  /-- `Branch`. -/
+  /-- The claimed branch flag. -/
   branch : c.branch = v.branch
 
 /-- **The terms of `memory.bytecode` that no stage of the tail leaves**, in the form of
@@ -359,7 +374,11 @@ cycle fetches the entry PC at `p`, and the final row is valid. The first is a cl
 values that `router.cycles` sends. `EntryAt` is the claim that `router.slots` binds at `x` and
 `router.cycles` passes on (`routerCyclesDeferredStage_post`). `FinalRowValid` depends on the public
 program and on the final PC of the admitted proof header, which `Admitted.pubAt` places in the
-public rows (`Verifier/Admit.lean`), and not on the committed data. -/
+public rows, and not on the committed data.
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::upstream_cells`
+(lines 192-202),
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:49-86` and
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:308-340` -/
 theorem bytecodeTerms_iff (x : TailInput view shape) (y : ReadStageOutput admitted)
     (z : ValueOutput admitted) (bits : BitTable admitted) :
     (∀ t, t.group ≠ some .read → t.group ≠ some .value →
