@@ -28,8 +28,8 @@ on a record list. This file proves them for a mask-2 proof from its input claims
   row (`zicclsmRowsStored_of_residual`); the admission makes it the lowering of a source
   instruction (`zicclsmRowsLowered`), and the lane relation then keeps `x0` at zero
   (`zicclsmRegisterZero_of_lanes`).
-* **No family.** With no declared family there is no record, and row 4 of the residual clears the
-  crossing bit of every cycle (`zicclsmQuietWithoutFamilies_of_residual`).
+* **No family.** With no declared family there is no record, and with one-hot chunks row 4 of the
+  residual clears the crossing bit of every cycle (`zicclsmQuietWithoutFamilies_of_residual`).
 * **The other entries** come from the native input claims, from one-hot chunks and a stored
   fetched row, or hold for every table.
 

@@ -15,7 +15,7 @@ claims `ZicclsmDecodedPre` and the value bind's identity `Zicclsm.StraddleValueH
   the two witnesses agree whenever every committed store $\Delta$ is its rebuilt increment
   (`Crossing.laneWitness_epoch1`), which the value identity gives.
 * **Coverage.** With a declared family the input claims state the coverage identity. With none,
-  the vanishing lane residual clears the crossing bit of every cycle
+  the vanishing lane residual and the one-hot chunks clear the crossing bit of every cycle
   (`zicclsmQuietWithoutFamilies_of_residual`).
 
 ## Main statements
@@ -123,7 +123,7 @@ private theorem entryPc_boolTable {B : adm.layout.BitTable}
   rw [← Tables.pc_map, ← mapped, Tables.map_wordBit, entry]
 
 /-- **With no declared family no cycle crosses a word**, from the input claims and the value
-identity (`zicclsmQuietWithoutFamilies_of_residual`). -/
+identity: the residual and the one-hot chunks (`zicclsmQuietWithoutFamilies_of_residual`). -/
 theorem quiet_of_pre (pre : ZicclsmDecodedPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) :
     ZicclsmQuietWithoutFamilies adm (bitsOf d) :=

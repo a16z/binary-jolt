@@ -14,8 +14,8 @@ value bind's identity `Zicclsm.StraddleValueHolds`.
 * **Parity.** The coverage identity makes the count odd exactly at crossings
   (`ZicclsmAdmitted.straddleRecords_parity`). The input claims state coverage only when some
   family is declared. With no declared family there is no record, and the parity asks that no
-  cycle crosses a word: `ZicclsmQuietWithoutFamilies`, which the vanishing lane residual gives
-  (`zicclsmQuietWithoutFamilies_of_residual`, in `Sail/Constraints.lean`).
+  cycle crosses a word: `ZicclsmQuietWithoutFamilies`, which the vanishing lane residual and the
+  one-hot chunks give (`zicclsmQuietWithoutFamilies_of_residual`, in `Sail/Constraints.lean`).
 * **Agreement.** The key link fixes a record's kind, base word and offset to the cycle's. The
   decoded tables put both words inside RAM. The rebuilt old words are the committed history before
   the cycle (`Crossing.reconstruct_agrees_history`), which under `Crossing.DeltasMatch` is the
@@ -36,8 +36,10 @@ value bind's identity `Zicclsm.StraddleValueHolds`.
 
 ## References
 
-* `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`: the
-  record link of kind, address and value.
+* `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs:156-171`
+  (`StraddleValues::pairs`): the record link binds the kind code and the address; the value bind
+  checks the values separately
+  (`crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`).
 * `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 144-150): the
   load source is `RdPre + Inc`.
 -/
@@ -158,7 +160,8 @@ straddle family, the configured crossing bit of every cycle is clear. The input 
 coverage identity only when some family is declared (`ZicclsmStraddlePre`). With no family the
 Variant router still adds the crossing bit, with zero record counts, to control bit 3 of the lane
 residual, which then forces the bit to zero: `zicclsmQuietWithoutFamilies_of_residual` (in
-`Sail/Constraints.lean`) proves this from the first conjunct of `ZicclsmNativePre`.
+`Sail/Constraints.lean`) proves this from the first conjunct of `ZicclsmNativePre` and the
+one-hot chunks, which make every routed column a bit.
 `crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect` -/
 def ZicclsmQuietWithoutFamilies (bits : adm.layout.BitTable) : Prop :=
   adm.occupancy.any = false → ∀ j : Fin (2 ^ adm.layout.logT),

@@ -255,8 +255,10 @@ theorem zicclsmNativePre_outputsAgree
   simp only [adm.readingOf_increment_eq_records bits rows deltas] at outputs
   exact outputs
 
-/-- **No store and no record changes a protected word**: the protection conjunct of the native
-input claims on the reading of the crossing rows, under `DeltasMatch`.
+/-- **No store changes a protected word, and the records add nothing to one**: the protection
+conjunct of the native input claims on the reading of the crossing rows, under `DeltasMatch`.
+The record part bounds the summed increment of all records at each protected word and cycle, not
+each record: two records whose increments cancel pass, as in Rust's check.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::protect`
 (line 322) -/
 theorem zicclsmNativePre_protectionHolds
@@ -342,7 +344,8 @@ structure ZicclsmRunEntries : Prop where
   /-- Batch `memory.read`: the final RAM with record updates agrees with the outputs. -/
   outputs : Constraints.Run.OutputsAgree adm.widths (bitsField (bitsOf d))
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub
-  /-- Batch `memory.read`: no store and no record changes a protected word. -/
+  /-- Batch `memory.read`: no store changes a protected word, and the summed record increment
+  at each protected word and cycle is zero. -/
   protection : Constraints.Run.ProtectionHolds adm.widths (bitsField (bitsOf d))
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub adm.protectedWords
 
