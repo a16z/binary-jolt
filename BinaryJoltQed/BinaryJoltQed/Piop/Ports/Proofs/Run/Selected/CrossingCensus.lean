@@ -21,7 +21,7 @@ open BinaryJoltQed.Spec.Epoch1 (PlacedHeader classCount classType classType_stra
 open BinaryJoltQed.Verifier.Transcript (F128)
 open private locatedOffset from BinaryJoltQed.Spec.Proofs.Counts
 open private crossingCountOf from BinaryJoltQed.Spec.Proofs.Counts.Epoch1
-open private recordOfPair rankOfRecord countCoveredClass from
+open private recordOfPair rankOfRecord from
   BinaryJoltQed.Piop.Ports.Proofs.Run.CrossingCensus
 open private replayFetch replayObligations replayPc from
   BinaryJoltQed.Piop.Ports.Proofs.Run.ReplayStep
