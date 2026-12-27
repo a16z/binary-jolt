@@ -1381,6 +1381,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.MirrorWindow
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerRelation
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerSoundness
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Record
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RecordIdentities
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.RegisteredFront
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SlotTransfer
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.SoundnessTree
@@ -2288,6 +2289,7 @@ import BinaryJoltQed.Piop.Stages.HostedBatch
 import BinaryJoltQed.Piop.Stages.HostedBatchCert
 import BinaryJoltQed.Piop.Stages.Keeps
 import BinaryJoltQed.Piop.Stages.Layout
+import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage.Bridge
 import BinaryJoltQed.Piop.Stages.M.Bridge.Coverage
 import BinaryJoltQed.Piop.Stages.M.Bridge.CoverageCert
 import BinaryJoltQed.Piop.Stages.M.Bridge.Cycles

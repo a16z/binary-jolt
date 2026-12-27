@@ -1414,6 +1414,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Bridge/Proofs/PointerRelation.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerRelation.lean) | The affine pointer certificate characterizes one-hot pointers | hand-written |
 | [`Piop/Integer/Bridge/Proofs/PointerSoundness.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/PointerSoundness.lean) | Soundness of the affine pointer certificate at one cycle point | hand-written |
 | [`Piop/Integer/Bridge/Proofs/Record.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/Record.lean) | Evaluation and degree of the record member | hand-written |
+| [`Piop/Integer/Bridge/Proofs/RecordIdentities.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/RecordIdentities.lean) | The pointer identities of the M certificate | hand-written |
 | [`Piop/Integer/Bridge/Proofs/RegisteredFront.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/RegisteredFront.lean) | Registering the claims of a committed front | hand-written |
 | [`Piop/Integer/Bridge/Proofs/SlotTransfer.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/SlotTransfer.lean) | Transport of the configured slot verifier to the full oracle bundle | hand-written |
 | [`Piop/Integer/Bridge/Proofs/SoundnessTree.lean`](BinaryJoltQed/Piop/Integer/Bridge/Proofs/SoundnessTree.lean) | Recovering a soundness tree from a state function | hand-written |
@@ -2322,6 +2323,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Keeps.lean`](BinaryJoltQed/Piop/Stages/Keeps.lean) | The points that draws, batches and sequences pass on | hand-written |
 | [`Piop/Stages/Layout.lean`](BinaryJoltQed/Piop/Stages/Layout.lean) | The layout numbers of the trace stages | hand-written |
 | [`Piop/Stages/M/Bridge/Coverage.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage.lean) | The M checks after `router.cycles` | hand-written |
+| [`Piop/Stages/M/Bridge/Coverage/Bridge.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Coverage/Bridge.lean) | The M checks after `router.cycles` on the bridge | hand-written |
 | [`Piop/Stages/M/Bridge/CoverageCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CoverageCert.lean) | The certificates of the M checks after `router.cycles` | hand-written |
 | [`Piop/Stages/M/Bridge/Cycles.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/Cycles.lean) | `router.cycles` for RV64IM with registered M gathers | hand-written |
 | [`Piop/Stages/M/Bridge/CyclesCert.lean`](BinaryJoltQed/Piop/Stages/M/Bridge/CyclesCert.lean) | Certificate of `router.cycles` for RV64IM with registered M gathers | hand-written |
