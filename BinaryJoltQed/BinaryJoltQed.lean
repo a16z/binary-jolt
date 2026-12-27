@@ -2359,6 +2359,7 @@ import BinaryJoltQed.Piop.Stages.TailCert
 import BinaryJoltQed.Piop.Stages.TailClaims
 import BinaryJoltQed.Piop.Stages.Window
 import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
+import BinaryJoltQed.Piop.Stages.Zicclsm.AdmittedHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.Encoding
 import BinaryJoltQed.Piop.Stages.Zicclsm.FieldTables
 import BinaryJoltQed.Piop.Stages.Zicclsm.KeyLink
@@ -2367,6 +2368,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Occupancy
 import BinaryJoltQed.Piop.Stages.Zicclsm.Outer
 import BinaryJoltQed.Piop.Stages.Zicclsm.OuterCert
 import BinaryJoltQed.Piop.Stages.Zicclsm.Rows
+import BinaryJoltQed.Piop.Stages.Zicclsm.RowsHonest
 import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBind
 import BinaryJoltQed.Piop.Stages.Zicclsm.ValueBindCert
 import BinaryJoltQed.Piop.Straddle.BitMap

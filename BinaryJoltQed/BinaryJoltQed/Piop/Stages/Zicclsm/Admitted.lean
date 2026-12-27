@@ -40,6 +40,9 @@ straddle part holds vacuously and the native part is the configured precondition
 * `ZicclsmAdmitted.readingOf_of_any_eq_false`: with no family the reading is zero.
 * `zicclsmPre_iff_of_any_eq_false`: with no family `ZicclsmPre` is `ConfiguredPre` with no
   records and the routes of an absent load family.
+* `ZicclsmAdmitted.straddleRowsOf_cycle_lt`, `ZicclsmAdmitted.straddleTablesValid_of_oneHot`:
+  one-hot digits give the cycle conjunct of `StraddleTablesValid`, which then needs only the
+  base-word bound.
 -/
 
 noncomputable section
@@ -447,6 +450,35 @@ def ZicclsmPre (view : TableView adm.layout O) (bitsOf : O.Data → adm.layout.B
   ZicclsmNativePre adm (bitsOf d) (adm.readingOf (adm.straddleRowsOf view d)) ∧
     ZicclsmStraddlePre adm (bitsOf d) (adm.straddleRowsOf view d) ∧
     StraddleDigitsOneHot adm view d
+
+/-- **One-hot digits give the cycle conjunct of `StraddleTablesValid`**: when the digits of every
+live record are one-hot, every live record of a declared family names a cycle of the trace
+(`decodedRows_cycle_lt`). -/
+theorem ZicclsmAdmitted.straddleRowsOf_cycle_lt {view : TableView adm.layout O} {d : O.Data}
+    (h : StraddleDigitsOneHot adm view d) {family : Family} {m : ℕ}
+    (hm : adm.occupancy.records family = some m) {g : ℕ} (hg : g < (adm.census family).live) :
+    (adm.straddleRowsOf view d family g).cycle < 2 ^ adm.layout.logT :=
+  decodedRows_cycle_lt _ _ _ _ _ (h family m hm g hg)
+
+/-- **Every decoded store record carries an increment**: decoding reads the increment cells of
+every rank of the store family. -/
+theorem ZicclsmAdmitted.straddleRowsOf_delta_isSome (view : TableView adm.layout O) (d : O.Data)
+    (g : ℕ) : (adm.straddleRowsOf view d .store g).delta.isSome := by
+  show (if Family.store = .store then some _ else none : Option (BitVec 128)).isSome
+  rw [ite_eq_left rfl]
+  rfl
+
+/-- **The decoded tables are in range when the digits are one-hot and the base words fit**: the
+cycle conjunct follows from one-hot decoding and the increment conjunct from decoding, so only
+the bound on the base word's successor remains. -/
+theorem ZicclsmAdmitted.straddleTablesValid_of_oneHot {view : TableView adm.layout O}
+    {d : O.Data} (h : StraddleDigitsOneHot adm view d)
+    (hbase : ∀ family m, adm.occupancy.records family = some m →
+      ∀ g < (adm.census family).live,
+        (adm.straddleRowsOf view d family g).baseWord + 1 < 2 ^ adm.layout.logKRam) :
+    StraddleTablesValid adm (adm.straddleRowsOf view d) :=
+  fun family m hm g hg => ⟨adm.straddleRowsOf_cycle_lt h hm hg, hbase family m hm g hg,
+    fun hs => hs ▸ adm.straddleRowsOf_delta_isSome view d g⟩
 
 /-- With no declared family no family is declared at any dimension. -/
 theorem ZicclsmAdmitted.records_ne_some_of_any_eq_false (h : adm.occupancy.any = false)
