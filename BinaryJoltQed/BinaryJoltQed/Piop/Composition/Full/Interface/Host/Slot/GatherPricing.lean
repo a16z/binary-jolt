@@ -211,7 +211,7 @@ membership point and coefficients, each product's gather phase and each crossing
 point and gather phase take one node per vector; the identity check, the absorbed terms and the
 prover's values take none.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (from
-`register_integer` to the last crossing gather at line 233) -/
+`register_integer` to the last crossing gather at line 260) -/
 theorem slotRegistration_exactlyPricedBy (full : FullShape) :
     ExactlyPricedBy (FullShape.slotRegistrationRows full)
       (FullShape.slotRegistrationSpec full) := by

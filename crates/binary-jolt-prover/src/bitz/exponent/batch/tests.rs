@@ -13,7 +13,10 @@ mod fixture {
 
 use crate::{
     prover::WitnessAdmission,
-    stages::link::keccak::{framework::KeccakChain, port_link::PortPartition},
+    stages::link::keccak::{
+        framework::KeccakChain,
+        port_link::{CpuShards, PortPartition},
+    },
     witness_fixtures::asm,
 };
 use binary_jolt_arith::{Addon, Configuration, KeccakCall};
@@ -26,7 +29,7 @@ use binary_jolt_verifier::{
     whir::WhirBits,
 };
 
-// keep: (b) KeccakChain::prove_ticked_resident completes all 12 GKR layers before prove_ticked_tail and fails closed on unstepped ticked layers.
+// keep: (b) KeccakChain::resident_layers completes all 12 GKR layers before prove_ticked_tail and fails closed on unstepped ticked layers.
 #[test]
 fn resident_ticked_keccak_completes_all_layers_before_tail() {
     let config = Configuration::RV64I.with(Addon::M).with(Addon::Xkeccak);
@@ -70,7 +73,7 @@ fn resident_ticked_keccak_completes_all_layers_before_tail() {
     let mut vecs = VectorProver::for_statement(keccak_phases.clone());
     let mut saw_depth = 0usize;
     unshared
-        .prove_ticked_resident((&mut t, &mut vecs), None, |t, driver| {
+        .resident_layers((&mut t, &mut vecs), None, CpuShards, |t, driver| {
             saw_depth = driver.depth();
             assert_eq!(driver.layer(), 0);
             driver.prove_layer(t)?;
@@ -87,7 +90,12 @@ fn resident_ticked_keccak_completes_all_layers_before_tail() {
     let mut t_fail = BinaryJoltTranscript::new_with_seed(&[9; 32].into(), &0_u64, [0; 32]);
     let mut vecs_fail = VectorProver::for_statement(keccak_phases);
     let err = shared
-        .prove_ticked_resident((&mut t_fail, &mut vecs_fail), None, |_, _| Ok(()))
+        .resident_layers(
+            (&mut t_fail, &mut vecs_fail),
+            None,
+            CpuShards,
+            |_, _| Ok(()),
+        )
         .unwrap_err();
     assert!(
         format!("{err}").contains("incomplete before tail"),

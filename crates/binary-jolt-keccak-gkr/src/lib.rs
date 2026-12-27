@@ -128,7 +128,7 @@ use transcript::PRODUCT_REDRAWS;
 pub use transcript::{Challenger, Values, GKR_DOMAIN, SEND_STAGE};
 /// Maximum number of draws for one filtered product point.
 pub const MAX_PRODUCT_DRAWS: usize = 1 + PRODUCT_REDRAWS;
-pub use verify::{verify, verify_head, verify_head_stream, VerificationClaim};
+pub use verify::{verify, verify_head, verify_head_stream, LayerTerm, VerificationClaim};
 #[cfg(feature = "prover")]
 pub use witness::{BoundaryView, Witness};
 

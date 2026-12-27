@@ -442,7 +442,7 @@ closing product whose record bits are the view's (`phase`), with the closing gat
 $m + 5$ and loss $m + 1$, as `KeyedClosing.ofProductSplit` builds it; the ledger's width and loss
 are those (`productClosing_width`, `product_phaseLoss`).
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body` (the
-registrations, and line 245, the slot batch) -/
+registrations, and line 266, the slot batch) -/
 theorem productClosingBlock_checkedAt (full : FullShape) (keyOf : I → σ → τ)
     (pre : Step I B σ) (setPre : σ → d.link.Pre → σ) {data : B.Data}
     {gathered native : τ → Prop} {post : d.link.Pre → B.Data → Prop} {finish : σ → Prop}

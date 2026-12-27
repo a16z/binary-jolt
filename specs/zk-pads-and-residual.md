@@ -1137,10 +1137,13 @@ remains. Steps 5 and 6 are new work.
    their challenges, and the verifier's BitZ readers receive the same events. On
    the native Keccak path the wrapper's lanes, flags and split send through
    `Sends`, and the Keccak GKR schedule sends through
-   `crates/binary-jolt-transcript/src/schedule/execute.rs::Stage`. The Keccak
-   lanes, flags, GKR fields and split of a shared BitZ tick still write directly.
-   Route each through the same contract before its challenge, preserve
-   Binary Jolt's scheduled widths, and consume no randomness on the clear path. The ZK
+   `crates/binary-jolt-transcript/src/schedule/execute.rs::Stage`. In a proof
+   with shared ticks the Keccak stage lends its wire and sink to the BitZ
+   writer, so the Keccak lanes, flags, GKR fields and split and the BitZ fields
+   of each tick send through one sink before their challenges, at Binary Jolt's
+   scheduled widths and with no randomness on the clear path. The resident
+   BitZ prover on CUDA sends through the same sink but binds each clear round
+   before sending it, so a transforming sink there also needs step 6. The ZK
    prover's seed streams are `crates/binary-jolt-zk-prover/src/seed.rs::Streams`.
 3. **Check the driver split (M2).** The prover driver
    `crates/binary-jolt-prover/src/commitment/driver.rs::BitsCommitmentDriver`

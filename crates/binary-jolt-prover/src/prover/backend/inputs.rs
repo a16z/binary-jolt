@@ -363,11 +363,12 @@ impl<'a> SharedBitzAdapter<'a> {
     }
 
     /// Runs a device-resident BitZ closure inside this adapter's shared-Keccak
-    /// ticked envelope (`prove_ticked_resident`), exposing the live
+    /// ticked envelope (`prove_ticked_resident_deferred`), exposing the live
     /// [`SharedKeccakDriver`] in verifier tick order.
     pub fn with_shared_keccak<T: PreparedTranscript>(
         self,
         transcript: &mut T,
+        sends: &mut dyn Sends<F128>,
         prove: impl FnOnce(
             &mut T,
             &mut VectorProver,
@@ -386,6 +387,7 @@ impl<'a> SharedBitzAdapter<'a> {
             keccak.prove_ticked_resident_deferred(
                 (transcript, vectors),
                 |transcript, vectors, driver| prove(transcript, vectors, Some(driver)),
+                &mut *sends,
             )
         })
     }

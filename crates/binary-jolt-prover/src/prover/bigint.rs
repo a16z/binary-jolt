@@ -207,7 +207,7 @@ pub fn prepare_bigint_for_test<S: BitsCommitmentProver, T: PreparedTranscript>(
 }
 
 /// Exercises the production shared Keccak + `BigintSchedule::prepare` front
-/// (`promote_bigint_resident` -> `prepare_bigint_resident` -> `prove_ticked_resident`
+/// (`promote_bigint_resident` -> `prepare_bigint_resident` -> `prove_ticked_resident_deferred`
 /// -> `prove_bigint_resident` -> `register_bigint_resident`) on an admitted
 /// `BinaryJoltWitness`, returning `(integer_run, front_bytes, keccak_splits)`.
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]

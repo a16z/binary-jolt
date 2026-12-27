@@ -15,7 +15,7 @@ use binary_jolt_integer::ProofPrime;
 #[cfg(feature = "prover")]
 use binary_jolt_integer::Residue;
 #[cfg(feature = "test-utils")]
-use binary_jolt_keccak::{Adapter, Error as KeccakError, VerificationClaim};
+use binary_jolt_keccak::{Adapter, Error as KeccakError, Values, VerificationClaim};
 #[cfg(any(test, feature = "test-utils"))]
 use binary_jolt_transcript::RegrindingTranscript;
 #[cfg(feature = "prover")]
@@ -507,8 +507,11 @@ pub trait SessionTranscript: FieldTranscript<F128> + LaneTranscript + Native {
     }
     fn from_session(session: &Session) -> Self;
     #[cfg(feature = "test-utils")]
-    fn trial_keccak_middle(_adapter: &mut Adapter<'_, Self>, _claim: &VerificationClaim<'_>)
-    where
+    fn trial_keccak_middle<D: Values>(
+        _adapter: &mut Adapter<'_, Self, D::Value>,
+        _claim: &VerificationClaim<'_, D::Value>,
+        _domain: &mut D,
+    ) where
         Self: Sized,
     {
     }
@@ -699,10 +702,14 @@ impl SessionTranscript for RecordedTranscript {
         self.grinds()
     }
     #[cfg(feature = "test-utils")]
-    fn trial_keccak_middle(adapter: &mut Adapter<'_, Self>, claim: &VerificationClaim<'_>) {
+    fn trial_keccak_middle<D: Values>(
+        adapter: &mut Adapter<'_, Self, D::Value>,
+        claim: &VerificationClaim<'_, D::Value>,
+        domain: &mut D,
+    ) {
         KECCAK_MIDDLE_TRIAL.with(|slot| {
             if let Some(observe) = slot.get() {
-                observe(adapter.trial_middle_opening(claim));
+                observe(adapter.trial_middle_opening(claim, domain));
             }
         });
     }
@@ -841,7 +848,8 @@ std::thread_local! {
     static KECCAK_MIDDLE_TRIAL: Cell<Option<MiddleTrialObserver>> = const { Cell::new(None) };
 }
 
-/// Observes a changed saved scalar on a copy of the mixed proof's middle-opening state.
+/// Observes a changed saved scalar on a copy of the mixed proof's middle-opening
+/// state, in clear replay only: the trial runs on the live domain.
 #[cfg(feature = "test-utils")]
 pub fn with_keccak_middle_trial<R>(observe: MiddleTrialObserver, run: impl FnOnce() -> R) -> R {
     with_callback(&KECCAK_MIDDLE_TRIAL, observe, run)
