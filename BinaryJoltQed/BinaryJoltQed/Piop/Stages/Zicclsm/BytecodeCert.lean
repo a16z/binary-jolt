@@ -108,9 +108,10 @@ theorem zicclsmHaltCheckStage_cert (PortPre : PortIn → O.Data → Prop) :
 /-- **The plain stage is certified**: the halt check, the draw of `γ`, then the batch with its
 mirror side, from the input claims, the mirror claim and the claimed halt to the true address
 claim and the vanishing bytecode mirror residuals at `a_bc`. -/
-theorem memoryBytecodeZicclsmPlainStage_cert (K : Type) [Inhabited K]
+theorem memoryBytecodeZicclsmPlainStage_cert {counts : DrawCounts} (K : Type) [Inhabited K]
     (Field : OccupiedSlot adm.occupancy → Type) :
-    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) K Field).Cert :=
+    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) (counts := counts) K
+      Field).Cert :=
   Stage.Cert.seq (input := id) (zicclsmHaltCheckStage_cert adm bitsOf _)
     (Stage.Cert.seq (input := id) (zicclsmBytecodeDraw_cert adm bitsOf _)
       ((zicclsmBytecodeBatch adm bitsOf _ Prod.fst).stageWithSide_cert
@@ -157,7 +158,9 @@ theorem memoryBytecodeZicclsmHostedStage_cert :
     exact ⟨fun ⟨members, sum, mirror⟩ => ⟨⟨sum, members⟩, side.2 mirror⟩,
       fun ⟨⟨sum, members⟩, mirror⟩ => ⟨members, sum, side.1 mirror⟩⟩
   exact Stage.Cert.seq (zicclsmHaltCheckStage_cert adm bitsOf _)
-    (Stage.Cert.seq (zicclsmBytecodeDraw_cert adm bitsOf _) tail fun _ _ => Iff.rfl)
+    (Stage.Cert.seq (zicclsmBytecodeDraw_cert adm bitsOf _) tail fun y d =>
+      and_congr (portGapsVanish_iff (adm := adm) (G := G) (keyOf := keyOf) (pubOf := pubOf)
+        (table := table) ..) Iff.rfl)
     fun _ _ => Iff.rfl
 
 /-- **`memory.bytecode` for `RV64I_Zicclsm` is certified**: with no straddle family it is the
@@ -176,16 +179,19 @@ theorem memoryBytecodeZicclsmStage_cert [Inhabited K] :
 
 /-- **The error of the plain stage** is `(2b + 2) / |F|`: zero for the halt check, `1 / |F|` for
 the draw of `γ` and `(2b + 1) / |F|` for the batch of `b` rounds of degree two. -/
-theorem memoryBytecodeZicclsmPlainStage_errBound (K : Type) [Inhabited K]
+theorem memoryBytecodeZicclsmPlainStage_errBound {counts : DrawCounts} (K : Type) [Inhabited K]
     (Field : OccupiedSlot adm.occupancy → Type) :
-    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) K Field).errBound =
+    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) (counts := counts) K
+      Field).errBound =
       (2 * adm.layout.logKBytecode + 2 : ℝ≥0∞) / Fintype.card F128 := by
   have q : (Fintype.card F128 : NNReal) ≠ 0 := Nat.cast_ne_zero.mpr Fintype.card_ne_zero
   have degree (j) : (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn)
-      (fun y => (y, ZicclsmBytecode.noEndpoints (K := K) (Field := Field))) Prod.fst).degree j =
+      (fun y => (y, ZicclsmBytecode.noEndpoints (counts := counts) (K := K) (Field := Field)))
+        Prod.fst).degree j =
       2 := rfl
   have rounds : (zicclsmBytecodeBatch adm bitsOf (PortIn := PortIn)
-      (fun y => (y, ZicclsmBytecode.noEndpoints (K := K) (Field := Field))) Prod.fst).rounds =
+      (fun y => (y, ZicclsmBytecode.noEndpoints (counts := counts) (K := K) (Field := Field)))
+        Prod.fst).rounds =
       adm.layout.logKBytecode := rfl
   simp only [memoryBytecodeZicclsmPlainStage, zicclsmHaltCheckStage,
     BytecodeView.haltCheckStage, checkStage,
@@ -196,12 +202,13 @@ theorem memoryBytecodeZicclsmPlainStage_errBound (K : Type) [Inhabited K]
   ring
 
 /-- **With no family the error is that of the RV64I stage** at the same bytecode size. -/
-theorem memoryBytecodeZicclsmPlainStage_errBound_eq (K : Type) [Inhabited K]
+theorem memoryBytecodeZicclsmPlainStage_errBound_eq {counts : DrawCounts} (K : Type)
+    [Inhabited K]
     (Field : OccupiedSlot adm.occupancy → Type)
     (admitted : Verifier.Admitted) (bitsOf₀ : O.Data → BitTable admitted)
     (h : admitted.logKBytecode = adm.layout.logKBytecode) :
-    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) K Field).errBound =
-      (memoryBytecodeStage admitted bitsOf₀).errBound := by
+    (memoryBytecodeZicclsmPlainStage adm bitsOf (PortIn := PortIn) (counts := counts) K
+      Field).errBound = (memoryBytecodeStage admitted bitsOf₀).errBound := by
   rw [memoryBytecodeZicclsmPlainStage_errBound, memoryBytecodeStage_errBound, h]
 
 /-- **The error of the hosted stage** is at most `(M + 3 + 2 max(b, M + 1) + M (d + e)) / |F|`
