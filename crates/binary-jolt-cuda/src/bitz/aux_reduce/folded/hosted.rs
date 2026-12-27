@@ -16,14 +16,12 @@ use jolt_sumcheck::{ProveRounds, SumcheckError};
 #[cfg(feature = "cuda")]
 use super::weights::window;
 use super::{
-    FoldedReduction, FoldedReductionError, Plan, PreparedSplits, ProjectionTables, Weights,
-    FIELD_WORDS, SYMBOL_LOG,
+    FoldedReduction, FoldedReductionError, Plan, ProjectionTables, Weights, FIELD_WORDS, SYMBOL_LOG,
 };
 use crate::bitz::aux_reduce::{
     launch::{AuxArgs, AuxOp},
     Reduction,
 };
-use crate::device::encoding::limbs;
 use crate::device::schedule::ram::batch::BoundMember;
 #[cfg(feature = "cuda")]
 use crate::device::schedule::ram::batch::{LocalStep, Projection};
@@ -63,7 +61,6 @@ impl FoldedReduction {
         claims: &[AuxiliaryEndpoint],
         gammas: &[F128],
         input: F128,
-        prepared: Option<PreparedSplits>,
     ) -> Result<Box<dyn HostedProver>, FoldedReductionError> {
         if claims.len() != gammas.len() {
             return Err(FoldedReductionError::Geometry);
@@ -74,7 +71,6 @@ impl FoldedReduction {
             claims,
             Scales::Host(gammas),
             input,
-            prepared,
         )?))
     }
 
@@ -94,14 +90,7 @@ impl FoldedReduction {
         {
             return Err(FoldedReductionError::Geometry);
         }
-        self.assemble(
-            rows,
-            source,
-            claims,
-            Scales::Resident(draws, start),
-            input,
-            None,
-        )
+        self.assemble(rows, source, claims, Scales::Resident(draws, start), input)
     }
 
     fn assemble(
@@ -111,28 +100,18 @@ impl FoldedReduction {
         claims: &[AuxiliaryEndpoint],
         scales: Scales<'_>,
         input: F128,
-        prepared: Option<PreparedSplits>,
     ) -> Result<Member, FoldedReductionError> {
         let ctx = &rows.ctx;
         let original = self.rows(ctx, rows, source)?;
-        if prepared.as_ref().is_some_and(|batch| {
-            batch.slot != self.descriptors || !batch.original.ctx.same_context(ctx)
-        }) {
-            return Err(FoldedReductionError::Geometry);
-        }
         let terms = claims
             .iter()
             .flat_map(|claim| &claim.terms)
             .collect::<Vec<_>>();
-        let (tables, marginals) = match prepared.filter(|batch| batch.matches(&original, &terms)) {
-            Some(batch) => (batch.tables, Some(batch.marginals)),
-            None => (self.prepare(ctx, &terms)?, None),
-        };
         let ProjectionTables {
             plan,
             descriptors,
             coefficients,
-        } = tables;
+        } = self.prepare(ctx, &terms)?;
         let [_, _, lift, bank, _, replies] = plan.lengths.map(|len| len.div_ceil(FIELD_WORDS));
         let tables = [
             original,
@@ -175,24 +154,7 @@ impl FoldedReduction {
                     continue;
                 }
             };
-            if let Some(values) = &marginals {
-                Member::submit(
-                    &member.tables,
-                    AuxArgs {
-                        projection,
-                        count: projection.rows,
-                        challenge: limbs(gamma),
-                        tiles: 1,
-                        operation: AuxOp::Assemble,
-                        ..AuxArgs::default()
-                    },
-                    false,
-                    Some(values),
-                    None,
-                )?;
-            } else {
-                member.project(projection, false, gamma)?;
-            }
+            member.project(projection, false, gamma)?;
         }
         Ok(member)
     }

@@ -1,12 +1,17 @@
 use super::*;
 
+#[cfg(all(test, feature = "test-utils"))]
 pub(super) struct Program {
     pub(super) descriptor: [u64; 7],
     pub(super) metadata: Vec<u64>,
     pub(super) fields: Vec<F128>,
 }
 
+#[cfg(not(all(test, feature = "test-utils")))]
+pub(super) struct Program;
+
 impl Program {
+    #[cfg(all(test, feature = "test-utils"))]
     pub(super) fn new(member: &SparseMember) -> Result<Self, BitzError> {
         let opcode = member.opcode();
         let width = opcode.width().bits();
@@ -43,6 +48,7 @@ impl Program {
         })
     }
 
+    #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
     pub(super) fn decoder(
         width: u64,
         weights: &DecoderWeights,
@@ -76,6 +82,7 @@ impl Program {
         Ok((metadata, fields))
     }
 
+    #[cfg(all(test, feature = "test-utils"))]
     pub(super) fn lengths(&self) -> [usize; TABLES] {
         Self::sizes(self.descriptor, self.metadata.len(), self.fields.len())
     }
@@ -105,32 +112,6 @@ impl Program {
             NODES * live.div_ceil(THREADS),
             NODES,
         ]
-    }
-
-    pub(super) fn inputs(
-        &self,
-        spec: SparseSpec<'_>,
-        resident: bool,
-    ) -> Result<[Vec<F128>; 3], OuterError> {
-        let mut raw = Vec::new();
-        let live = if resident {
-            0
-        } else {
-            spec.member.block().records as usize
-        };
-        let mut records = [Record::default(); 256];
-        for start in (0..live).step_by(records.len()) {
-            let len = records.len().min(live - start);
-            spec.records(start, &mut records[..len])
-                .map_err(|_| OuterError::Relation)?;
-            for &record in &records[..len] {
-                if record.position >= 64 {
-                    return Err(OuterError::Relation);
-                }
-                raw.extend(raw_record(record));
-            }
-        }
-        Ok([pack(&raw), pack(&self.metadata), self.fields.clone()])
     }
 }
 

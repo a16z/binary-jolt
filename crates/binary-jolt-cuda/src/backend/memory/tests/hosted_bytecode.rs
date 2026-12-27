@@ -16,7 +16,7 @@ use crate::device::schedule::ram::ports::{
 #[cfg(feature = "cuda")]
 use crate::device::telemetry::DeviceTelemetry;
 use crate::device::{DeviceTable, ExpandCapacity, MEMORY_BYTECODE};
-use crate::stage_audit_fixture::prepare_elf;
+use crate::test_fixture::prepare_elf;
 use binary_jolt_arith::straddle::{Pair, WORDS};
 use binary_jolt_arith::AccessKind;
 use binary_jolt_prover::commitment::{CommitExecution, PcsDispatchError};

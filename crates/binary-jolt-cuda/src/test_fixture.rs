@@ -20,7 +20,7 @@ pub(super) struct Fixture {
     pub(super) witness: BinaryJoltWitness,
 }
 
-pub(super) fn fixture_memory() -> MemoryConfig {
+fn fixture_memory() -> MemoryConfig {
     MemoryConfig {
         max_input_size: 8,
         max_output_size: 8,
@@ -32,18 +32,14 @@ pub(super) fn fixture_memory() -> MemoryConfig {
     }
 }
 
-pub(super) struct TracedElf {
-    pub(super) statement: Statement,
-    pub(super) preprocessing: ProverPreprocessing<WhirBits>,
-    pub(super) trace: Execution,
-    pub(super) log_k_ram: u8,
+struct TracedElf {
+    statement: Statement,
+    preprocessing: ProverPreprocessing<WhirBits>,
+    trace: Execution,
+    log_k_ram: u8,
 }
 
-pub(super) fn trace_elf(
-    elf: &[u8],
-    configuration: Configuration,
-    log_t: u8,
-) -> Result<TracedElf, Failure> {
+fn trace_elf(elf: &[u8], configuration: Configuration, log_t: u8) -> Result<TracedElf, Failure> {
     let init_mem = fixture_memory();
     let program = preprocess_with_configuration(elf, init_mem, DecodeMode::Strict, configuration)
         .map_err(debug)?;

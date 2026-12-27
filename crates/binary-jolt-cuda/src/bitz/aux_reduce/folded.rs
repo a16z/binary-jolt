@@ -1,7 +1,5 @@
 #[cfg(test)]
 use std::error::Error as StdError;
-#[cfg(feature = "cuda")]
-use std::ffi::c_void;
 
 use binary_jolt_verifier::bitz::auxiliary::reduce::term_table;
 use binary_jolt_verifier::bitz::auxiliary::{AuxError, AuxSource};
@@ -13,8 +11,6 @@ use thiserror::Error;
 use super::plan::{Plan, Projection};
 use super::{FIELD_WORDS, PARTIALS, SYMBOL_LOG};
 use crate::device::encoding::from_limbs;
-#[cfg(feature = "cuda")]
-use crate::device::schedule::SchedulePlan;
 use crate::device::{
     DeviceTable, GpuError, PlanError, ProofContext, Shape, TableId, BITZ_FRONT, OUTER,
 };
@@ -46,7 +42,6 @@ use weights::Weights;
 pub(crate) struct FoldedReduction {
     descriptors: TableId<F128>,
     coefficients: TableId<F128>,
-    marginals: TableId<F128>,
     lift: TableId<F128>,
     bank: TableId<F128>,
     scratch: TableId<F128>,
@@ -59,23 +54,6 @@ struct ProjectionTables {
     plan: Plan,
     descriptors: DeviceTable<F128>,
     coefficients: DeviceTable<F128>,
-}
-
-/// The immutable rows and ordered terms determine the projections. Claim gammas
-/// are drawn later and must not enter the cached values.
-pub(crate) struct PreparedSplits {
-    slot: TableId<F128>,
-    original: DeviceTable<F128>,
-    terms: Vec<TensorTerm>,
-    tables: ProjectionTables,
-    marginals: DeviceTable<F128>,
-}
-
-impl PreparedSplits {
-    fn matches(&self, original: &DeviceTable<F128>, terms: &[&TensorTerm]) -> bool {
-        self.original.lease.same_claim(&original.lease)
-            && self.terms.iter().eq(terms.iter().copied())
-    }
 }
 
 // Keep whole 128-row groups together. The direct factors occupy one upload
@@ -100,27 +78,10 @@ fn place_factors(plan: &mut Plan, terms: &[&TensorTerm]) -> Vec<F128> {
 }
 
 impl FoldedReduction {
-    pub(crate) fn declare(
-        shape: &mut Shape,
-        source: &AuxSource,
-        levels: &Levels,
-    ) -> Result<Self, FoldedReductionError> {
-        Self::reserve(shape, source, levels, false)
-    }
-
     pub(crate) fn declare_resident(
         shape: &mut Shape,
         source: &AuxSource,
         levels: &Levels,
-    ) -> Result<Self, FoldedReductionError> {
-        Self::reserve(shape, source, levels, true)
-    }
-
-    fn reserve(
-        shape: &mut Shape,
-        source: &AuxSource,
-        levels: &Levels,
-        resident: bool,
     ) -> Result<Self, FoldedReductionError> {
         if source.layout() != &levels.aux_layout() || source.layout().tables().is_empty() {
             return Err(FoldedReductionError::Geometry);
@@ -151,14 +112,13 @@ impl FoldedReduction {
             }
         }
         let plan = Plan::geometry(symbols, terms.into_iter())?;
-        let [descriptors, coefficients, marginals, scratch, replies, lift, bank] =
-            plan.folded_lengths(resident)?;
+        let [descriptors, coefficients, _marginals, scratch, replies, lift, bank] =
+            plan.folded_lengths(true)?;
         shape.declaring(|shape| {
             let live = BITZ_FRONT..=OUTER;
             Ok(Self {
                 descriptors: shape.table(descriptors, live.clone())?,
                 coefficients: shape.table(coefficients, live.clone())?,
-                marginals: shape.table(marginals, live.clone())?,
                 scratch: shape.table(scratch, live.clone())?,
                 replies: shape.table(replies, live)?,
                 lift: shape.table(lift, OUTER..=OUTER)?,
@@ -222,54 +182,6 @@ impl FoldedReduction {
             descriptors,
             coefficients,
         })
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn evaluate_splits(
-        &self,
-        ctx: &ProofContext,
-        rows: &DeviceTable<[u64; 4]>,
-        source: &AuxSource,
-        terms: &[&TensorTerm],
-    ) -> Result<(Vec<F128>, PreparedSplits), FoldedReductionError> {
-        let original = self.rows(ctx, rows, source)?;
-        let tables = self.prepare(ctx, terms)?;
-        let plan = &tables.plan;
-        let marginals = ctx.reserve(self.marginals, plan.rows.max(1))?;
-        let values = if terms.is_empty() {
-            Vec::new()
-        } else {
-            let fields = plan.split_fields()?;
-            let scratch = ctx.reserve(self.scratch, fields)?;
-            let replies = ctx.reserve(self.replies, terms.len())?;
-            let inputs = [
-                &original,
-                &tables.descriptors,
-                &tables.coefficients,
-                &scratch,
-                &replies,
-                &marginals,
-            ];
-            let args = SplitArgs {
-                pointers: inputs.map(|table| table.device().addr() as u64),
-                terms: terms.len() as u64,
-                tasks: (fields / u8::BITS as usize) as u64,
-            };
-            ctx.launch("BitZ auxiliary splits", inputs.into_iter(), |stream| {
-                split(stream, &args)
-            })?;
-            replies.to_host()?
-        };
-        Ok((
-            values,
-            PreparedSplits {
-                slot: self.descriptors,
-                original,
-                terms: terms.iter().map(|&term| term.clone()).collect(),
-                tables,
-                marginals: marginals.into_read_only(),
-            },
-        ))
     }
 
     fn rows(
@@ -371,44 +283,6 @@ fn auxiliary_capacity_boundaries() -> Result<(), Box<dyn StdError>> {
     Ok(())
 }
 
-#[cfg(feature = "cuda")]
-#[repr(C)]
-struct SplitArgs {
-    pointers: [u64; 6],
-    terms: u64,
-    tasks: u64,
-}
-
-#[cfg(feature = "cuda")]
-const _: () = assert!(size_of::<SplitArgs>() == 64);
-
-#[cfg(feature = "cuda")]
-#[expect(unsafe_code, reason = "launch signatures match the auxiliary CUDA ABI")]
-unsafe extern "C" {
-    fn binary_jolt_launch_bitz_aux_split_tiles(stream: *mut c_void, args: *const SplitArgs) -> i32;
-    fn binary_jolt_launch_bitz_aux_split_reduce(stream: *mut c_void, args: *const SplitArgs)
-        -> i32;
-}
-
-#[cfg(feature = "cuda")]
-#[expect(
-    unsafe_code,
-    reason = "split evaluation holds the projected rows and coefficient table"
-)]
-fn split(stream: *mut c_void, args: &SplitArgs) -> i32 {
-    // SAFETY: the split scratch holds all eight bit marginals per tile.
-    let status = SchedulePlan::bitz_launch("binary_jolt_launch_bitz_aux_split_tiles", || unsafe {
-        binary_jolt_launch_bitz_aux_split_tiles(stream, args)
-    });
-    if status != 0 {
-        return status;
-    }
-    // SAFETY: tile windows are initialized, with one retained field per row and one reply per term.
-    SchedulePlan::bitz_launch("binary_jolt_launch_bitz_aux_split_reduce", || unsafe {
-        binary_jolt_launch_bitz_aux_split_reduce(stream, args)
-    })
-}
-
 // keep: (c) direct and widened factors cannot alias one another or the equality tables.
 #[test]
 fn folded_factor_placement_preserves_term_order() -> Result<(), CudaError> {
@@ -476,7 +350,7 @@ pub(crate) fn hosted_reduction(
 mod tests {
     use super::*;
     use crate::bitz::aux_reduce::plan::lift_table;
-    use crate::device::{Device, DeviceTelemetry};
+    use crate::device::Device;
     use binary_jolt_prover::bitz::auxiliary::{member_for_rows, reduce};
     use binary_jolt_verifier::bitz::leaves::AuxiliaryEndpoint;
     use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion};
@@ -537,13 +411,12 @@ mod tests {
         let expected = hosted_reduction(member, &mut cpu);
         let mut shape = Shape::new(9, 1, Vec::new());
         let row_id = shape.table(rows.len(), 0..=u32::MAX).unwrap();
-        let other_id = shape.table(rows.len(), 0..=u32::MAX).unwrap();
         let point = &expected.1.column_point[..SYMBOL_LOG];
         let reference = lift_table(point).unwrap();
         let lift_id = shape
             .table(reference.len() / FIELD_WORDS, 0..=u32::MAX)
             .unwrap();
-        let reduction = FoldedReduction::declare(&mut shape, &source, &levels).unwrap();
+        let reduction = FoldedReduction::declare_resident(&mut shape, &source, &levels).unwrap();
         let device = Device::new(0, &shape).unwrap();
         let ctx = device.begin().unwrap();
         // Check the bit-to-symbol transition before it can change the next challenge.
@@ -559,12 +432,6 @@ mod tests {
         let rows = DeviceTable::from_host(&ctx, row_id, &host_rows)
             .unwrap()
             .into_read_only();
-        let terms = claims[0].terms.iter().collect::<Vec<_>>();
-        let (splits, prepared) = reduction
-            .evaluate_splits(&ctx, &rows, &source, &terms)
-            .unwrap();
-        assert_eq!(splits, values);
-        let reuse = DeviceTelemetry::now();
         let mut hosted = recorded_fixture(b"bitz-hosted-auxiliary");
         let gammas: Vec<F128> = hosted.challenge_vector(claims.len()).unwrap();
         let member = reduction
@@ -574,78 +441,13 @@ mod tests {
                 &claims,
                 &gammas,
                 gammas[0] * claims[0].value,
-                Some(prepared),
             )
             .unwrap();
-        assert_eq!(
-            DeviceTelemetry::now().since(reuse).launches,
-            terms.len() as u64
-        );
         assert_eq!(hosted_reduction(member, &mut hosted), expected);
         assert_eq!(cpu.events(), hosted.events());
-        assert_eq!(DeviceTelemetry::now().since(reuse).h2d_bytes, 0);
         let member =
             member_for_rows(&source, rows.to_host().unwrap().into(), &claims, &mut cuda).unwrap();
         assert_eq!(hosted_reduction(member, &mut cuda), expected);
         assert_eq!(cpu.events(), cuda.events());
-
-        if lanes == Some(1) {
-            let separate: Vec<_> = terms
-                .iter()
-                .zip(&values)
-                .map(|(&term, &value)| AuxiliaryEndpoint {
-                    terms: vec![term.clone()],
-                    value,
-                })
-                .collect();
-            let mut cpu = recorded_fixture(b"bitz-distinct-gammas");
-            let member = member_for_rows(&source, host_rows.into(), &separate, &mut cpu).unwrap();
-            let expected = hosted_reduction(member, &mut cpu);
-            let check = |split_rows: &DeviceTable<[u64; 4]>, before: &[TensorTerm], hit: bool| {
-                let (_, prepared) = reduction
-                    .evaluate_splits(
-                        &ctx,
-                        split_rows,
-                        &source,
-                        &before.iter().collect::<Vec<_>>(),
-                    )
-                    .unwrap();
-                let mut transcript = recorded_fixture(b"bitz-distinct-gammas");
-                let gammas: Vec<F128> = transcript.challenge_vector(separate.len()).unwrap();
-                assert_ne!(gammas[0], gammas[1]);
-                let input = gammas
-                    .iter()
-                    .zip(&separate)
-                    .map(|(&g, claim)| g * claim.value)
-                    .sum();
-                let start = DeviceTelemetry::now();
-                let member = reduction
-                    .member(&rows, &source, &separate, &gammas, input, Some(prepared))
-                    .unwrap();
-                let delta = DeviceTelemetry::now().since(start);
-                assert_eq!(delta.h2d_bytes == 0, hit);
-                assert_eq!(
-                    delta.launches,
-                    (if hit { 1 } else { 3 }) * terms.len() as u64
-                );
-                assert_eq!(hosted_reduction(member, &mut transcript), expected);
-                assert_eq!(cpu.events(), transcript.events());
-            };
-            let before = &claims[0].terms;
-            check(&rows, before, true);
-            let other = DeviceTable::from_host(&ctx, other_id, &vec![[0; 4]; rows.len()])
-                .unwrap()
-                .into_read_only();
-            check(&other, before, false);
-            let mut changed = before.clone();
-            changed.swap(0, 1);
-            check(&rows, &changed, false);
-            changed.clone_from(before);
-            changed[0].rows[0] += F128::from_raw(1);
-            check(&rows, &changed, false);
-            changed.clone_from(before);
-            changed[0].columns[0] += F128::from_raw(1);
-            check(&rows, &changed, false);
-        }
     }
 }

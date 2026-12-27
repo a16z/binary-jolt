@@ -2,7 +2,7 @@
 use super::bitz::{
     finish_strict_bigint_slot, invalidate_strict_bigint_slot, BitzError, StrictBigintState,
 };
-use super::front::commit::ResidentTraceLease;
+use super::resident::ResidentTraceLease;
 use super::{
     device, scheme, CudaOracle, CudaResidentRows, CudaSession, History, ProofBinding,
     ReplayAdmission, TraceSource,

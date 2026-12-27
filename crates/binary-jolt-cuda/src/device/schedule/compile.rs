@@ -100,30 +100,6 @@ impl SchedulePlan {
         })
     }
 
-    /// Declares command and receipt storage before the transcript selects q.
-    pub(crate) fn declare_fq(shape: &mut Shape, schedule: Schedule) -> Result<Self, ScheduleError> {
-        Self::lower(schedule, true, true, None, |commands, fields| {
-            Ok(ScheduleStorage::declare(shape, commands, fields)?)
-        })
-    }
-
-    /// Binds q and the grind difficulty using the declared schedule storage.
-    pub(crate) fn bind_fq(
-        &self,
-        schedule: Schedule,
-        modulus: Modulus,
-    ) -> Result<Self, ScheduleError> {
-        Self::lower(schedule, true, true, Some(modulus), |commands, fields| {
-            if commands > self.commands.len() || fields > self.data_len {
-                return Err(ScheduleError::ForeignSchedule);
-            }
-            Ok(ScheduleStorage {
-                commands: self.command_id,
-                fields: self.data_id,
-            })
-        })
-    }
-
     /// Lowers like [`Self::new`], except that each positive grind first runs
     /// the interpreter ops since the previous launch boundary, such as the
     /// round wire it follows. Its one cooperative launch then replaces an

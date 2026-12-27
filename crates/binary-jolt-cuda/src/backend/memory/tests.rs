@@ -364,32 +364,27 @@ impl ProvingBackend for HostSession<'_> {
     fn memory_image_stream<S: BitsCommitmentScheme, T: PreparedTranscript, D: DigitWord>(
         &self,
         checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        witness: BinaryWitnessView<'_>,
+        _kernels: &mut CpuKernels<'_, D>,
+        _witness: BinaryWitnessView<'_>,
         channels: (&mut T, &mut WireOutput),
         slots: &RouterSlotsBatchOutput,
         read: &MemoryReadBatchOutput,
-        sends: &mut Self::Sink,
+        _sends: &mut Self::Sink,
     ) -> Result<MemoryImageBatchOutput, BinaryJoltProverError> {
         self.calls.set(self.calls.get() + 1);
         let opened = Cell::new(None);
-        let (proved, device) = prove_image(
+        let proved = prove_image(
             self.layout,
             self.staged.as_ref(),
             checked,
-            kernels,
-            witness,
             channels,
             slots,
             read,
-            sends,
-            || Ok(()),
+            || device_error(shape_error()),
             |layout, staged, offset| Ok(Tracked(HostImage::new(layout, staged, offset), &opened)),
         )?;
-        if device {
-            self.runs.set(self.runs.get() + 1);
-            self.prepares.set(opened.take());
-        }
+        self.runs.set(self.runs.get() + 1);
+        self.prepares.set(opened.take());
         Ok(proved)
     }
 }
@@ -481,35 +476,6 @@ fn public_program_keeps_the_cpu_batch() {
         assert_eq!(prove(&preprocessing, &statement, &witness, &session), cpu);
         assert_eq!(session.calls.get(), 0, "{configuration:?}");
         assert_eq!(session.runs.get(), 0, "{configuration:?}");
-    }
-}
-
-// keep: (e) a layout for another image size, a missing layout, or the image of another program leaves the batch to the CPU before it touches the transcript
-#[test]
-fn mismatched_layout_or_image_falls_back() {
-    let (preprocessing, statement, witness) = fixture(Configuration::RV64I, ProgramMode::Committed);
-    let cpu = prove(&preprocessing, &statement, &witness, &CpuBackend);
-    let m = log_image_words(&preprocessing);
-    let other = image_shape(m + 1);
-    let bare = Shape::new(LOG_T.into(), 1, Vec::new());
-    let (foreign, ..) = descriptor_fixture(HashSuite::Keccak256);
-    let own = image_shape(m);
-    let sessions = [
-        HostSession::new(&other, &preprocessing),
-        HostSession::new(&bare, &preprocessing),
-        HostSession {
-            staged: StagedImage::new(&foreign),
-            ..HostSession::new(&own, &preprocessing)
-        },
-    ];
-    for (index, session) in sessions.iter().enumerate() {
-        assert_eq!(
-            prove(&preprocessing, &statement, &witness, session),
-            cpu,
-            "case {index}"
-        );
-        assert_eq!(session.calls.get(), 1, "case {index}");
-        assert_eq!(session.runs.get(), 0, "case {index}");
     }
 }
 
@@ -813,53 +779,6 @@ fn memory_bytecode_replay_initializes_on_host() {
         EndState::capture(&verifier).unwrap(),
         EndState::capture(&transcript).unwrap()
     );
-}
-
-// keep: (b) a strict proof must never reconstruct and upload missing memory columns
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn strict_memory_refuses_missing_expansion() {
-    use binary_jolt_prover::plane::WitnessTraceRef;
-    use binary_jolt_prover::state::BinaryProofState;
-
-    use crate::backend::outer::tests::rv64i_shape;
-    use crate::{CapabilityMiss, CudaBackend};
-
-    let program = Program::CountingLoop;
-    let (statement, prep, witness, _) = program_words_fixture_with_facts(
-        program,
-        8,
-        program.words(),
-        3,
-        ProgramMode::Committed,
-        Configuration::RV64I,
-    );
-    let checked = CheckedInputs::of_statement(
-        prep.verifier(),
-        &statement,
-        witness.trace_exponent().unwrap(),
-        witness.layout().log_K_ram() as u8,
-        witness.final_pc(),
-    )
-    .unwrap();
-    let WitnessTraceRef::Narrow(trace) = witness.trace() else {
-        unreachable!("fixture digits fit in a word");
-    };
-    let cpu = BinaryJoltBackend::optimized();
-    let kernels = CpuKernels::with_plane(
-        &cpu,
-        Box::new(trace.plane_view()),
-        BinaryProofState::for_witness(trace).unwrap(),
-    );
-    let shape = rv64i_shape(&prep, &checked);
-    let backend = CudaBackend::emulated(&shape).unwrap();
-    let session = backend.session(&shape).unwrap();
-    let source = &shape.memory_layouts().value.as_ref().unwrap().source;
-    assert!(matches!(
-        source.prepare(&session, &kernels, trace.plane_view(), &[F128::zero(); 6], None),
-        Err(BinaryJoltProverError::Device(error))
-            if error.downcast_ref() == Some(&CapabilityMiss::Stage { stage: "memory.source" })
-    ));
 }
 
 // keep: (b) a replacement expansion cannot serve a different proof, even of the same witness

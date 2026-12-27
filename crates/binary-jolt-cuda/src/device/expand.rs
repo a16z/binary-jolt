@@ -426,19 +426,6 @@ impl ExpandLayout {
         })
     }
 
-    pub(crate) fn declare_late_scratch(mut self, shape: &mut Shape) -> Result<Self, PlanError> {
-        let lens = self
-            .capacity
-            .input_lens(self.cycles)
-            .ok_or(PlanError::Overflow)?;
-        for (id, len) in self.inputs.iter_mut().zip(lens).skip(2) {
-            *id = shape.table(len, OUTER..=OUTER)?;
-        }
-        self.updates = Some(shape.table(lens[1], OUTER..=OUTER)?);
-        self.staged_at_commit = false;
-        Ok(self)
-    }
-
     pub(crate) fn can_stage_at_commit(&self) -> bool {
         self.staged_at_commit
     }

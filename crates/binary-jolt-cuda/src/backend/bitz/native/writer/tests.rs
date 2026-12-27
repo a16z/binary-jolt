@@ -1,6 +1,7 @@
 use super::*;
+use std::error::Error;
 
-use crate::bitz::compact::folded::tests::SOURCE;
+use crate::bitz::compact::test_support::SOURCE;
 #[cfg(feature = "cuda")]
 use crate::{
     backend::CudaAuxiliaryCommitted,
@@ -28,7 +29,6 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
             &case.plan,
             case.source.as_ref(),
             Vec::new(),
-            true,
         )?;
         let extra = shape.table(16, BITZ_FRONT..=BITZ_FRONT)?;
         let flag = shape.table(1, BITZ_FRONT..=BITZ_FRONT)?;
@@ -661,7 +661,6 @@ fn run_coop_front_fault_cases(timeout: Duration) -> Result<(), Box<dyn Error>> {
         &case.plan,
         case.source.as_ref(),
         Vec::new(),
-        true,
     )?;
     let ctx = Device::new(0, &shape)?.begin()?;
     let (_, mut scatter) = case.scatter(&layouts, &ctx, source)?;

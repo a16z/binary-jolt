@@ -63,8 +63,6 @@ pub use self::arena::{admits, trace_retains_codeword};
 use self::arena::{bytes, Span, WhirArena, WhirRegions};
 use self::fold::DeviceFold;
 use self::grind::grind_on;
-#[cfg(feature = "cuda")]
-pub(crate) use self::grind::search_suffix;
 pub(crate) use self::grind::GRIND_FIELDS;
 #[cfg(feature = "cuda")]
 pub(crate) use self::ingress::{

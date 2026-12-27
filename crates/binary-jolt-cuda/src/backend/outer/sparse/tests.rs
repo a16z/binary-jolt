@@ -1,4 +1,8 @@
 use super::*;
+#[cfg(feature = "test-utils")]
+use crate::device::encoding::limbs;
+#[cfg(feature = "test-utils")]
+use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_transcript::ClearDomain;
 
 // keep: (c) the Boolean comparisons used before interpolation agree with both verifier relations
@@ -63,8 +67,8 @@ fn native_bitz_mixed_sparse() -> Result<(), Box<dyn Error>> {
 fn mixed_sparse() -> Result<(), Box<dyn Error>> {
     use crate::bitz::aux_reduce::records_projection::split_catalogue;
     use crate::bitz::aux_reduce::records_projection::PlacedM;
-    use crate::bitz::compact::folded::tests::{B, SOURCE};
-    use crate::bitz::compact::folded::RecordMetadata;
+    use crate::bitz::compact::test_support::{B, SOURCE};
+    use crate::bitz::compact::RecordMetadata;
     use binary_jolt_arith::{Addon, Configuration, Layout};
     use binary_jolt_integer::Modulus;
     use binary_jolt_verifier::bitz::exponent::claims::{BitClaim, ClaimKind, TensorTerm};

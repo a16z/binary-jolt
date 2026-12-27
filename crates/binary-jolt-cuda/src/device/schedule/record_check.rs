@@ -14,7 +14,6 @@ use jolt_field::F128;
 use super::outer::Slots;
 use super::ram::batch::{BoundMember, LocalStep, Projection};
 use super::ScheduleError;
-use crate::backend::front::registration::MRegistrationPlan;
 use crate::bitz::certificate::launch::{CertificateArgs, Operation};
 use crate::bitz::certificate::ScheduledPacket;
 #[cfg(not(feature = "cuda"))]
@@ -110,33 +109,6 @@ impl RecordLayout {
                 .eq(std::iter::repeat_n(self.degree as usize, self.rounds))
     }
 
-    /// Verifies that a sealed `[344, 408)` MiB [`MRegistrationPlan`]
-    /// agrees with this planned record layout and exact active proof generation
-    /// before binding resident tables.
-    #[cfg_attr(
-        not(all(test, feature = "test-utils")),
-        expect(
-            dead_code,
-            reason = "I3 resident record-check registration binding is activated by I4"
-        )
-    )]
-    pub(crate) fn matches_registration(
-        &self,
-        plan: &MRegistrationPlan,
-        expected_generation: u64,
-    ) -> bool {
-        expected_generation != 0
-            && plan.cursors_sealed
-            && plan.generation == expected_generation
-            && plan.live as usize == self.live
-            && plan.log_records as usize == self.rounds
-            && plan.term_count() > 0
-            && plan
-                .terms
-                .iter()
-                .all(|term| term.handle_and_generation == expected_generation)
-    }
-
     pub(crate) fn prepare<'a>(
         &'a self,
         ctx: &ProofContext,
@@ -183,27 +155,6 @@ impl RecordLayout {
             ],
             partials: reserve(self.partials, blocks(original_rows / 2) * COEFFICIENTS)?,
         })
-    }
-
-    /// Prepares resident M record-check tables only after validating the sealed
-    /// `[344, 408)` MiB [`MRegistrationPlan`] binding for `expected_generation`.
-    #[expect(
-        dead_code,
-        reason = "I3 resident record-check registration entry is activated by I4"
-    )]
-    pub(crate) fn prepare_registered<'a>(
-        &'a self,
-        ctx: &ProofContext,
-        plan: &MRegistrationPlan,
-        expected_generation: u64,
-        reduction: &RecordReduction,
-        committed_rows: &'a DeviceTable<F128>,
-        committed_row_count: usize,
-    ) -> Result<RecordTables<'a>, ScheduleError> {
-        if !self.matches_registration(plan, expected_generation) {
-            return Err(shape_error());
-        }
-        self.prepare_resident(ctx, reduction, committed_rows, committed_row_count)
     }
 }
 

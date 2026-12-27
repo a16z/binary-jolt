@@ -46,8 +46,6 @@ use jolt_sumcheck::{
     prover::{prove_batch, SequentialRounds},
     SumcheckError, SumcheckRecorder,
 };
-#[cfg(all(test, feature = "test-utils", not(target_os = "zkvm")))]
-use jolt_transcript::PrivateChannel;
 use jolt_transcript::{FieldTranscript, ProverTranscript};
 
 #[cfg(all(test, feature = "test-utils", not(target_os = "zkvm")))]
@@ -129,8 +127,6 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
 ) -> Result<R, BinaryJoltProverError> {
     let rows = row_bases(input, &input.level_tensors().map_err(error)?);
     let partials = witness.terminal_partials();
-    #[cfg(all(test, feature = "test-utils"))]
-    tests::observe(|trace| trace.seed(transcript, vectors));
     let head = forest_head(
         input,
         partials,
@@ -140,8 +136,6 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
     )
     .map_err(error)?
     .ok_or_else(|| error(BitzError::PointShape))?;
-    #[cfg(all(test, feature = "test-utils"))]
-    tests::observe(|trace| trace.head = Some(head.2.clone()));
     chain.prove_ticked(
         (transcript, vectors),
         output,
@@ -157,8 +151,6 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
                 Some((keccak, ticks)),
             )
             .map_err(error)?;
-            #[cfg(all(test, feature = "test-utils"))]
-            tests::observe(|trace| trace.leaves(transcript, &proof));
             finish(proof, transcript, (keccak.wire(), &mut *sends))
         },
     )
@@ -534,8 +526,6 @@ where
         .map_err(binary_jolt_keccak::cpu_error)
         .map_err(BitzError::from)?;
     let prelude = tick.prelude([claim, product_value], coefficients)?;
-    #[cfg(all(test, feature = "test-utils"))]
-    tests::observe(|trace| trace.begin(point, [claim, product_value], coefficients));
     let mut bitz = BatchRounds {
         prover,
         rounds: point.len(),
@@ -558,14 +548,6 @@ where
         let _ = recorder.finish(&[], transcript)?;
         Ok::<_, BitzProveError>(proved)
     })?;
-    #[cfg(all(test, feature = "test-utils"))]
-    tests::observe(|trace| {
-        trace.end(
-            &proved.challenges,
-            &proved.member_claims,
-            proved.final_claim,
-        );
-    });
     let mut point_bound = proved.challenges;
     point_bound.truncate(point.len());
     Ok(point_bound)
@@ -732,8 +714,6 @@ where
             .map_err(BitzProveError::from)
             .map_err(SumcheckError::backend)?
             .ok_or_else(|| SumcheckError::backend(ProductTreeError::Bound))?;
-        #[cfg(all(test, feature = "test-utils"))]
-        tests::observe(|trace| trace.bitz(bind, claim, value, &coefficients));
         let round = gruen_mul_linear(
             (*prefix * (F128::one() + *tau), *prefix * *tau),
             &coefficients,
@@ -743,8 +723,6 @@ where
     }
 
     fn finish_rounds(&mut self, bind: F128) -> Result<(), SumcheckError<F128>> {
-        #[cfg(all(test, feature = "test-utils"))]
-        tests::observe(|trace| trace.finish(0, bind));
         ProveRounds::<F128, BitzProveError>::finish_rounds(self, bind)
             .map_err(SumcheckError::backend)
     }
@@ -767,8 +745,6 @@ impl ProveRounds<F128> for BatchRounds<'_, CpuClaim<'_, '_, '_>> {
             .tick_round(bind, round)
             .map_err(binary_jolt_keccak::cpu_error)
             .map_err(SumcheckError::backend)?;
-        #[cfg(all(test, feature = "test-utils"))]
-        tests::observe(|trace| trace.keccak(bind, _claim, &coefficients, equality));
         if let Some(equality) = equality {
             Ok(gruen_mul_linear(equality, &coefficients[..3]))
         } else {
@@ -777,8 +753,6 @@ impl ProveRounds<F128> for BatchRounds<'_, CpuClaim<'_, '_, '_>> {
     }
 
     fn finish_rounds(&mut self, bind: F128) -> Result<(), SumcheckError<F128>> {
-        #[cfg(all(test, feature = "test-utils"))]
-        tests::observe(|trace| trace.finish(1, bind));
         self.prover
             .bind_tick_terminal(bind)
             .map_err(binary_jolt_keccak::cpu_error)

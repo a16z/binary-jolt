@@ -273,7 +273,7 @@ impl ProvingBackend for CudaSession<'_> {
         self.release_completions
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .record_cut_started(lease.generation().0, checked.families().clone(), None);
+            .record_cut_started(lease.generation().0, checked.families().clone());
         let mut lease = ResidentTraceLease::from_row_lease(
             &self.context,
             &self.resident_session_binding(),
@@ -394,9 +394,6 @@ impl ProvingBackend for CudaSession<'_> {
         events: &RamPortEvents,
         (transcript, vectors): (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<(KeccakNativeProof, RoutedClaims), KeccakProverError> {
-        if !self.is_strict() {
-            return port_link::prove_link_shards(partitions, events, (transcript, vectors));
-        }
         self.device_shards(
             partitions,
             events,
@@ -412,14 +409,6 @@ impl ProvingBackend for CudaSession<'_> {
         wire: &mut WireOutput,
         sends: &mut Self::Sink,
     ) -> Result<(KeccakNativeProof, RoutedClaims), KeccakProverError> {
-        if !self.is_strict() {
-            return port_link::prove_link_shards_stream(
-                partitions,
-                events,
-                (transcript, vectors),
-                (wire, sends),
-            );
-        }
         self.device_shards(
             partitions,
             events,
@@ -506,19 +495,16 @@ impl ProvingBackend for CudaSession<'_> {
         let strict = self.is_strict();
         let joint = admitted.is_bigint_route();
         let bigint_input = matches!(&input, BitzInput::Bigint { .. });
-        let placed_layout = self
-            .shape
-            .bitz_layouts_for(checked.families())
-            .filter(|layouts| layouts.is_placed());
+        let placed_layout = self.shape.bitz_layouts_for(checked.families());
         // `prove_strict_bigint_with_keccak` records the stage for live shared ticks.
         let tracked_by_ticks = admitted.has_live_arithmetic()
             && self.has_strict_bigint()
             && matches!(&input, BitzInput::Shared(adapter)
                 if adapter.resident_handle().is_none() && adapter.has_shared_ticks());
         let prove = |session: &CudaSession<'_>| {
-            let input = if let BitzInput::Shared(adapter) = input {
-                if let Some(handle) = adapter.resident_handle() {
-                    return session.prove_resident_bitz(checked, handle);
+            if let BitzInput::Shared(adapter) = input {
+                if adapter.resident_handle().is_some() {
+                    return Err(session.fail_device_stage("bitz.resident_front"));
                 }
                 if adapter.has_shared_ticks() && session.has_strict_bigint() {
                     return adapter.with_shared_keccak(
@@ -536,12 +522,9 @@ impl ProvingBackend for CudaSession<'_> {
                     );
                 }
                 if adapter.has_shared_ticks() {
-                    session.allow_host("keccak.shared")?;
+                    return Err(session.fail_device_stage("keccak.shared"));
                 }
-                BitzInput::Shared(adapter)
-            } else {
-                input
-            };
+            }
             match session.prove_strict_bigint(checked, &admitted, transcript, None, None, wire)? {
                 StrictDispatch::Completed(run) => return Ok(*run),
                 StrictDispatch::NotInstalled => {}
@@ -552,31 +535,11 @@ impl ProvingBackend for CudaSession<'_> {
                 }
                 bitz::check_placement(true, joint || placed_layout.is_some(), bigint_input)?;
             }
-            bitz::check_placement(strict, joint, bigint_input)?;
-            #[cfg(feature = "cuda")]
-            {
-                if !session.shape.has_bitz_layouts() && session.shape.auxiliary_slots().is_some() {
-                    if joint || bigint_input {
-                        bitz::check_placement(true, joint, bigint_input)?;
-                    }
-                    session.allow_host("bitz.arithmetic")?;
-                    return HostBitzWithDeviceAuxiliary(session).prove_bitz_stream(
-                        checked,
-                        input,
-                        transcript,
-                        wire,
-                        &mut ClearSends,
-                    );
-                }
-                session.prove_integer(checked, &admitted, input, transcript, wire)
+            bitz::check_placement(true, joint, bigint_input)?;
+            if !admitted.has_live_arithmetic() {
+                return Ok(IntegerRun::empty());
             }
-            #[cfg(not(feature = "cuda"))]
-            {
-                if admitted.has_live_arithmetic() {
-                    session.allow_host("bitz.arithmetic")?;
-                }
-                CpuBackend.prove_bitz_stream(checked, input, transcript, wire, &mut ClearSends)
-            }
+            Err(session.fail_device_stage("bitz.arithmetic"))
         };
         if tracked_by_ticks {
             prove(self)
@@ -669,7 +632,7 @@ impl ProvingBackend for CudaSession<'_> {
         &self,
         _checked: &CheckedInputs<'_, S>,
     ) -> Result<(), BinaryJoltProverError> {
-        self.allow_host("bigint.register")
+        Err(self.fail_device_stage("bigint.register"))
     }
 
     fn register_bigint_resident<S: BitsCommitmentScheme, T: PreparedTranscript>(
@@ -731,41 +694,19 @@ impl ProvingBackend for CudaSession<'_> {
         &self,
         configuration: Configuration,
     ) -> Result<(), BinaryJoltProverError> {
-        if self.shape.is_strict_release() {
-            if self.shape.strict_release_configuration() != Some(configuration) {
-                return Err(device(CudaError::Capability(
-                    CapabilityMiss::Configuration { configuration },
-                )));
-            }
-            return strict_release_configuration_capability(configuration)
-                .map_err(|miss| device(CudaError::Capability(miss)));
+        if self.shape.is_strict_release()
+            && self.shape.strict_release_configuration() != Some(configuration)
+        {
+            return Err(device(CudaError::Capability(
+                CapabilityMiss::Configuration { configuration },
+            )));
         }
-        if self.shape.has_z3_router_configuration(configuration) {
-            return Ok(());
-        }
-        session_configuration_capability(
-            configuration,
-            self.shape.memory_layouts().declared_hosted_ports(),
-        )
-        .map_err(|miss| device(CudaError::Capability(miss)))
+        strict_release_configuration_capability(configuration)
+            .map_err(|miss| device(CudaError::Capability(miss)))
     }
 
     fn check_program(&self, program: &Bytecode) -> Result<(), BinaryJoltProverError> {
-        if self.shape.is_strict_release() {
-            let configuration = program.configuration();
-            if self.shape.strict_release_configuration() != Some(configuration) {
-                return Err(device(CudaError::Capability(
-                    CapabilityMiss::Configuration { configuration },
-                )));
-            }
-            return strict_release_configuration_capability(configuration)
-                .map_err(|miss| device(CudaError::Capability(miss)));
-        }
-        if self.shape.has_z3_router_program(program) {
-            return Ok(());
-        }
-        session_program_capability(program, self.shape.memory_layouts().declared_hosted_ports())
-            .map_err(|miss| device(CudaError::Capability(miss)))
+        self.check_configuration(program.configuration())
     }
 
     fn commit_advice<T: PreparedTranscript>(
@@ -896,30 +837,11 @@ impl ProvingBackend for CudaSession<'_> {
 
     fn commit_bitz_auxiliary<T: PreparedTranscript>(
         &self,
-        source: &AuxSource,
-        rows: Arc<[[u64; 4]]>,
-        transcript: &mut T,
+        _source: &AuxSource,
+        _rows: Arc<[[u64; 4]]>,
+        _transcript: &mut T,
     ) -> Result<AuxiliaryCommitted, BinaryJoltProverError> {
-        self.allow_host("bitz.auxiliary.host_rows")?;
-        let auxiliary = self
-            .shape
-            .auxiliary_slots()
-            .ok_or_else(|| device(FoldedWhirError::MissingAuxiliary))?
-            .iter()
-            .find(|slot| slot.matches_source(source))
-            .ok_or_else(|| device(FoldedWhirError::Binding))?;
-        let populated = auxiliary
-            .reserve(&self.context)
-            .and_then(|slot| slot.upload(&rows))
-            .map_err(device)?;
-        let (commitment, state) =
-            CudaAuxiliaryCommitted::commit(source, populated, transcript, None)?;
-        self.record_auxiliary_commitment(source, commitment.clone())?;
-        Ok(AuxiliaryCommitted::Device {
-            commitment,
-            rows,
-            state: Box::new(state),
-        })
+        Err(self.fail_device_stage("bitz.auxiliary.host_rows"))
     }
 
     fn open_bitz_auxiliary<T: PreparedTranscript>(
@@ -1009,8 +931,6 @@ impl ProvingBackend for CudaSession<'_> {
                 self.commit_resident_handle(commit, lease, Arc::clone(&binding), transcript)
             })
         })?;
-        #[cfg(feature = "cuda")]
-        self.bind_bitz_trace(&committed.1, transcript);
         Ok(committed)
     }
 
@@ -1084,7 +1004,7 @@ impl ProvingBackend for CudaSession<'_> {
                     _ => Ok(None),
                 })?;
                 if expanded.is_none() {
-                    self.allow_host("trace.expand")?;
+                    return Err(self.fail_device_stage("trace.expand"));
                 }
                 Ok::<_, BinaryJoltProverError>(expanded)
             })?
@@ -1092,7 +1012,7 @@ impl ProvingBackend for CudaSession<'_> {
         let proved = proof.track(Stage::Outer, || {
             self.measure(3, || {
                 if early && expanded.is_none() {
-                    self.allow_host("trace.expand")?;
+                    return Err(self.fail_device_stage("trace.expand"));
                 }
                 proof.prove_outer(
                     checked,
@@ -1294,26 +1214,17 @@ impl CudaSession<'_> {
         }
         let digest = *checked.preprocessing().program().binding_digest();
         self.track_ingress(checked, || {
-            let chains = checked
-                .chains()
-                .map_err(BinaryJoltVerifierError::ProofShape)?;
-            let hosted_ports = self
+            let _hosted_ports = self
                 .shape
                 .memory_layouts_for(checked.families())
                 .check_hosted_port_capability(checked)
                 .inspect_err(|_| telemetry::decline("ingress.capability", true))
                 .map_err(device)?;
-            let z3_authorized = !chains.has_shared_ticks()
-                && self
-                    .shape
-                    .router_layouts_for(checked.families())
-                    .covers_z3_routers(checked);
-            if !self.shape.is_strict_release() && !z3_authorized {
-                session_ingress_capability(checked, chains, hosted_ports)
-                    .inspect_err(|_| telemetry::decline("ingress.capability", true))
-                    .map_err(device)?;
-            }
-            if self.is_strict() && self.shape.outer_products_for(checked.families()).is_none() {
+            let configuration = checked.layout().configuration();
+            strict_release_configuration_capability(configuration)
+                .inspect_err(|_| telemetry::decline("ingress.capability", true))
+                .map_err(device)?;
+            if self.shape.outer_products_for(checked.families()).is_none() {
                 virtual_operand_capability(checked.families())
                     .inspect_err(|_| telemetry::decline("ingress.capability", true))
                     .map_err(device)?;
@@ -1322,7 +1233,6 @@ impl CudaSession<'_> {
                 .check_binding(checked)
                 .inspect_err(|_| telemetry::decline("ingress.binding", true))
                 .map_err(device)?;
-            let configuration = checked.layout().configuration();
             if configuration.zbc()
                 && !self
                     .shape

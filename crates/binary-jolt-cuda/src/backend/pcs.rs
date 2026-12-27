@@ -13,11 +13,9 @@ use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, CompactIngressInputs, CycleReader, DigitWord};
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::prover::backend::AuxiliaryCommitted;
 use binary_jolt_prover::prover::{
-    latch_warm_teardown, latch_warm_teardown_join, ClearSends, CpuBackend, CpuKernels,
-    ProvingBackend, TraceCommit, TraceOpeningRequest, TraceRows,
+    latch_warm_teardown, latch_warm_teardown_join, CpuKernels, ProvingBackend, TraceCommit,
+    TraceOpeningRequest, TraceRows,
 };
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
@@ -26,8 +24,8 @@ use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::F128;
 
-use super::front::commit::ResidentTraceLease;
 use super::proving::{spawn_prebuild, OverlapPrebuildGuard};
+use super::resident::ResidentTraceLease;
 use super::{device, CudaOracle, CudaResidentRows, CudaSession, DeviceOracle, ProofBinding};
 use crate::device::telemetry::Stage;
 use crate::device::whir::{
@@ -58,7 +56,6 @@ pub(super) struct StagedRows {
     pub(super) host: Arc<[BitsRow]>,
     pub(super) claim: RowsClaim,
     pub(super) owner: Arc<()>,
-    pub(super) cpu_committed: bool,
 }
 
 impl StagedRows {
@@ -67,7 +64,6 @@ impl StagedRows {
             host: Arc::clone(&resident.host),
             claim: resident.claimed.share(),
             owner: Arc::new(()),
-            cpu_committed: false,
         }
     }
 
@@ -90,38 +86,6 @@ impl Debug for StagedRows {
 
 pub(super) fn scheme(error: impl StdError + Send + Sync + 'static) -> PcsDispatchError {
     PcsDispatchError::Scheme(Box::new(error))
-}
-
-/// The scheme's CPU commit of `host`.
-fn commit_on_cpu<S: BitsCommitmentProver, T: PreparedTranscript>(
-    commit: TraceCommit<'_, S>,
-    host: &Arc<[BitsRow]>,
-    transcript: &mut T,
-    execution: CommitExecution,
-    expansion_owner: Option<Arc<()>>,
-    record_rows: Option<RecordRowsLease>,
-) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
-    S::commit_dispatched(
-        commit.setup,
-        commit.suite,
-        commit.parameters,
-        commit.geometry,
-        commit.trace_opening,
-        host,
-        transcript,
-        execution,
-    )
-    .map(|(commitment, state)| {
-        (
-            commitment,
-            CudaOracle::Host {
-                binding: None,
-                state,
-                expansion_owner,
-                record_rows,
-            },
-        )
-    })
 }
 
 pub(super) struct CudaAuxiliaryCommitted {
@@ -160,38 +124,6 @@ pub(super) struct CompactCommitInput<'a, D: DigitWord> {
     pub(super) compact: Option<CompactIngressInputs<'a>>,
     pub(super) rects: &'a [Rect],
     pub(super) reader: Option<CycleReader<'a, D>>,
-}
-
-/// Runs the host BitZ arithmetic with a standalone device auxiliary slot.
-#[cfg(feature = "cuda")]
-pub(super) struct HostBitzWithDeviceAuxiliary<'session, 'device>(
-    pub(super) &'session CudaSession<'device>,
-);
-
-#[cfg(feature = "cuda")]
-impl ProvingBackend for HostBitzWithDeviceAuxiliary<'_, '_> {
-    type Sink = ClearSends;
-    type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
-
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn commit_bitz_auxiliary<T: PreparedTranscript>(
-        &self,
-        source: &AuxSource,
-        rows: Arc<[[u64; 4]]>,
-        transcript: &mut T,
-    ) -> Result<AuxiliaryCommitted, BinaryJoltProverError> {
-        self.0.commit_bitz_auxiliary(source, rows, transcript)
-    }
 }
 
 struct StrictTeardownUnwindGuard;
@@ -356,6 +288,7 @@ impl CudaSession<'_> {
         Ok(Some(table))
     }
 
+    #[cfg(test)]
     pub(super) fn stage_ingress<'a>(
         &self,
         rows: TraceRows<'a, CudaResidentRows>,
@@ -390,8 +323,7 @@ impl CudaSession<'_> {
             }
         }
         let Some(offset) = whir::rows_offset(&self.context.device().plan, host.len()) else {
-            self.allow_host("ingress")?;
-            return Ok(TraceRows::Host(host));
+            return Err(self.fail_device_stage("ingress"));
         };
         #[cfg(feature = "cuda")]
         let compact_claimed = {
@@ -663,8 +595,6 @@ impl CudaSession<'_> {
         *committed.1.binding() = binding;
         self.check_strict_bigint_commit_shape(committed.1.device_shape())
             .map_err(scheme)?;
-        #[cfg(feature = "cuda")]
-        self.bind_bitz_trace(&committed.1, transcript);
         Ok(committed)
     }
 
@@ -677,9 +607,8 @@ impl CudaSession<'_> {
         after_encode: Option<&mut dyn FnMut()>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         let (host, resident) = match rows {
-            TraceRows::Host(host) => {
-                self.allow_host("whir.commit").map_err(scheme)?;
-                return commit_on_cpu(commit, host, transcript, execution, None, None);
+            TraceRows::Host(_) => {
+                return Err(scheme(self.fail_device_stage("whir.commit")));
             }
             TraceRows::Resident { host, resident } => (host, resident),
         };
@@ -745,7 +674,6 @@ impl CudaSession<'_> {
                 host,
                 claim: lease.claimed.share(),
                 owner: Arc::new(()),
-                cpu_committed: false,
             })
         } else {
             None
@@ -783,15 +711,15 @@ impl CudaSession<'_> {
         ))
     }
 
-    /// Commits ingress's rows: on the device when the plan admits the commit,
-    /// and on the CPU otherwise.
+    /// Commits ingress's rows on the device, failing closed when the plan does
+    /// not admit the commit shape.
     fn commit_resident<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
         commit: TraceCommit<'_, S>,
         (host, resident): (&Arc<[BitsRow]>, CudaResidentRows),
         transcript: &mut T,
-        execution: CommitExecution,
-        expansion_owner: Option<&Arc<()>>,
+        _execution: CommitExecution,
+        _expansion_owner: Option<&Arc<()>>,
         after_encode: Option<&mut dyn FnMut()>,
     ) -> Result<(S::Commitment, CudaOracle<S>), PcsDispatchError> {
         let device = S::whir().and_then(|types| {
@@ -811,21 +739,7 @@ impl CudaSession<'_> {
             lease
         });
         let Some((types, shape)) = device else {
-            self.allow_host("whir.commit").map_err(scheme)?;
-            // The staged readers and oracle keep any shares they still need.
-            drop(resident);
-            let result = commit_on_cpu(
-                commit,
-                host,
-                transcript,
-                execution,
-                expansion_owner.cloned(),
-                record_rows,
-            );
-            if result.is_ok() {
-                self.mark_cpu_reduce_rows(expansion_owner);
-            }
-            return result;
+            return Err(scheme(self.fail_device_stage("whir.commit")));
         };
         let committed_shape = shape.clone();
         let (commitment, oracle) = {
@@ -853,7 +767,7 @@ impl CudaSession<'_> {
 
     pub(super) fn open_rows<S: BitsCommitmentProver, T: PreparedTranscript>(
         &self,
-        setup: &S::ProverSetup,
+        _setup: &S::ProverSetup,
         oracle: CudaOracle<S>,
         request: TraceOpeningRequest<'_, '_, S>,
         transcript: &mut T,
@@ -861,22 +775,13 @@ impl CudaSession<'_> {
     ) -> Result<(), PcsDispatchError> {
         let oracle = match oracle {
             CudaOracle::Host {
-                state,
                 expansion_owner,
                 record_rows,
                 ..
             } => {
                 self.release_staged(expansion_owner.as_ref());
                 drop(record_rows);
-                self.allow_host("whir.open").map_err(scheme)?;
-                return CpuBackend.open_trace_stream(
-                    setup,
-                    state,
-                    request,
-                    transcript,
-                    wire,
-                    &mut ClearSends,
-                );
+                return Err(scheme(self.fail_device_stage("whir.open")));
             }
             CudaOracle::Device(device) => device.oracle,
         };

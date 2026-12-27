@@ -3,10 +3,9 @@ use binary_jolt_prover::commitment::BitsCommitmentProver;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
 use binary_jolt_prover::prover::backend::MemoryValueInputs;
-use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
-use binary_jolt_prover::recorder::{ClaimRecorder, StreamRecorder};
-use binary_jolt_prover::stages::memory::value::{evaluate_words, steps};
-use binary_jolt_prover::stages::StageProver;
+use binary_jolt_prover::prover::CpuKernels;
+use binary_jolt_prover::recorder::ClaimRecorder;
+use binary_jolt_prover::stages::memory::value::evaluate_words;
 use binary_jolt_transcript::event::ClearSends;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_transcript::schedule::{EndState, Schedule, Values};
@@ -21,7 +20,7 @@ use binary_jolt_verifier::stages::memory::value::{
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::{BinaryJoltTranscript, PreparedTranscript};
 use jolt_field::{Zero, F128};
-use jolt_sumcheck::{BatchPrelude, SequentialRounds};
+use jolt_sumcheck::BatchPrelude;
 use jolt_transcript::{ClearDomain, ProverState};
 
 use super::composite::{
@@ -368,7 +367,7 @@ impl ValueLayout {
         declared: &Prepared<'_>,
         mut values: Values,
         (transcript, out): (&mut BinaryJoltTranscript, &mut WireOutput),
-        expanded: Option<&ExpandedTrace>,
+        expanded: &ExpandedTrace,
     ) -> Result<Output, BinaryJoltProverError> {
         let ctx = session.context();
         let register_relation = &admitted.batch.registers_val_evaluation;
@@ -379,13 +378,9 @@ impl ValueLayout {
         } = challenges.ram_val_evaluation;
 
         let upload_span = tracing::info_span!("cuda.memory.value.upload").entered();
-        let source = self.source.prepare(
-            session,
-            kernels,
-            witness,
-            register_relation.r_bit(),
-            expanded,
-        )?;
+        let source = self
+            .source
+            .prepare(session, witness, register_relation.r_bit(), expanded)?;
         let registers = self.prepare_registers(ctx, admitted, challenges)?;
         let plan = ram_relation.ports();
         let value_inputs = if !plan.is_empty() {
@@ -620,77 +615,6 @@ fn schedule(
     }))
 }
 
-#[cfg(all(test, not(feature = "cuda")))]
-impl CudaSession<'_> {
-    pub(in crate::backend) fn check_value_admission<
-        S: BitsCommitmentProver,
-        T: PreparedTranscript,
-        D: DigitWord,
-    >(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        channels: (&mut T, &mut WireOutput),
-        inputs: MemoryValueInputs<'_>,
-    ) -> Result<Output, BinaryJoltProverError> {
-        let layout = self
-            .shape
-            .memory_layouts_for(checked.families())
-            .value
-            .as_ref()
-            .filter(|layout| layout.holds(checked))
-            .ok_or_else(|| device_error(shape_error()))?;
-        let admitted = verify::from_upstream(
-            checked,
-            inputs.router_slots,
-            inputs.memory_read,
-            inputs.memory_image,
-            inputs.snapshots,
-            inputs.advice,
-            evaluate_words,
-        )
-        .map_err(BinaryJoltVerifierError::from)?;
-        assert!(admitted.batch.registers_val_evaluation.has_pair_writes());
-        let mut replay = super::replay_verifier(channels.0.integer_prover_transcript());
-        let challenges = admitted
-            .batch
-            .draw_ordered_challenges(&mut replay)
-            .map_err(BinaryJoltVerifierError::from)?;
-        let candidate = schedule(
-            &admitted.batch,
-            &admitted.claims.concrete(),
-            &challenges,
-            layout.log_t,
-            layout.registers.member(),
-        )
-        .map_err(device_error)?
-        .ok_or_else(|| device_error(shape_error()))?;
-        assert!(layout.batch.fits(&candidate.schedule, &candidate.members));
-        {
-            let source = layout.source.audit_registers(
-                self,
-                kernels,
-                inputs.witness,
-                admitted.batch.registers_val_evaluation.r_bit(),
-            )?;
-            let registers = layout.prepare_registers(self.context(), &admitted, &challenges)?;
-            let _member = registers.bind(&layout.registers, &source)?;
-        }
-        let declared = Prepared::new(&admitted, &challenges, inputs.snapshots, inputs.advice);
-        let instance = Instance::<_, ClearDomain>::new(&declared)?;
-        let translated = Translated::new(instance.plan().events(), &candidate.schedule);
-        assert!(translated.is_some_and(|sent| sent.bound(&candidate.values).is_ok()));
-        let output =
-            CpuBackend.memory_value_stream(checked, kernels, channels, inputs, &mut ClearSends)?;
-        assert!(output
-            .claims
-            .registers_val_evaluation
-            .rd_reflected
-            .is_some());
-        Ok(output)
-    }
-}
-
 pub(super) fn prove_value<S, T, D>(
     session: &CudaSession<'_>,
     layout: Option<&ValueLayout>,
@@ -698,8 +622,8 @@ pub(super) fn prove_value<S, T, D>(
     kernels: &mut CpuKernels<'_, D>,
     (transcript, out): (&mut T, &mut WireOutput),
     inputs: MemoryValueInputs<'_>,
-    sends: &mut ClearSends,
-) -> Result<(Output, bool), BinaryJoltProverError>
+    _sends: &mut ClearSends,
+) -> Result<Output, BinaryJoltProverError>
 where
     S: BitsCommitmentProver,
     T: PreparedTranscript,
@@ -730,11 +654,7 @@ where
             return Err(device_error(shape_error()));
         }
         drop(admit_span);
-        session.allow_host(BATCH)?;
-        let _span = tracing::info_span!("cuda.memory.value.cpu").entered();
-        return CpuBackend
-            .memory_value_stream(checked, kernels, (transcript, out), inputs, sends)
-            .map(|proof| (proof, false));
+        return Err(session.fail_device_stage(BATCH));
     };
     let admitted = verify::from_upstream(
         checked,
@@ -775,26 +695,24 @@ where
     {
         if layout.routes == routes && layout.batch.fits(&schedule, &members) {
             return session.with_proof_expansion(kernels.session().proof_scope(), |expanded| {
-                if expanded.is_none() {
+                let Some(expanded) = expanded else {
                     if layout.has_pair_writes() || !checked.port_plan().is_empty() {
                         return Err(device_error(shape_error()));
                     }
-                    session.allow_host(BATCH)?;
-                }
-                layout
-                    .fold(
-                        session,
-                        kernels,
-                        inputs.witness,
-                        ports,
-                        &admitted,
-                        &challenges,
-                        &Prepared::new(&admitted, &challenges, inputs.snapshots, inputs.advice),
-                        values,
-                        (transcript.integer_prover_transcript(), out),
-                        expanded,
-                    )
-                    .map(|proof| (proof, true))
+                    return Err(session.fail_device_stage(BATCH));
+                };
+                layout.fold(
+                    session,
+                    kernels,
+                    inputs.witness,
+                    ports,
+                    &admitted,
+                    &challenges,
+                    &Prepared::new(&admitted, &challenges, inputs.snapshots, inputs.advice),
+                    values,
+                    (transcript.integer_prover_transcript(), out),
+                    expanded,
+                )
             });
         }
     }
@@ -802,23 +720,7 @@ where
     if layout.has_pair_writes() || !checked.port_plan().is_empty() {
         return Err(device_error(ScheduleError::ForeignSchedule));
     }
-    session.allow_host(BATCH)?;
-    let _span = tracing::info_span!("cuda.memory.value.cpu").entered();
-    let mut steps = steps(&admitted, &challenges, inputs.snapshots, inputs.advice)?;
-    let proved = admitted.batch.prove(
-        kernels,
-        &mut SequentialRounds,
-        &admitted.claims.concrete(),
-        &admitted.points,
-        &challenges,
-        StreamRecorder::new(out, &mut steps, sends),
-        transcript,
-    )?;
-    let output = Output {
-        claims: proved.output_claims.into(),
-        points: proved.output_points,
-    };
-    Ok((output, false))
+    Err(session.fail_device_stage(BATCH))
 }
 
 // keep: (c) a repeated store contributes a zero increment at its own cycle in the Value opening

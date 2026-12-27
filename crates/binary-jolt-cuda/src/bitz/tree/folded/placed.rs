@@ -8,7 +8,7 @@ use binary_jolt_verifier::bitz::piop::{ClassKind, IntegerLayout};
 use binary_jolt_verifier::bitz::plan::Levels;
 
 use crate::backend::bitz::tree::batch::{FOREST_STATE_FIELDS, GLOBAL_STATE_FIELDS, MATRIX_FIELDS};
-use crate::device::launch::THREADS;
+use crate::device::launch::{blocks_for, THREADS};
 use crate::device::PlanError;
 
 use super::*;
@@ -209,7 +209,7 @@ fn forest_sizes(
         point = point.max(vars);
         equality = equality.max(equality_offset(vars, vars).ok_or(BitzTreeError::Geometry)?);
         let rounds = layer.packed_rounds();
-        if layer.stripes(rounds).is_some() {
+        if layer.stripes(rounds) {
             let tiles = columns.group(1 << LeafStripes::COLUMN_LOG)?;
             stripes = (layer.rows * tiles.work as usize).div_ceil(8);
             stripe_map = 2 * tiles.spans.len();
@@ -584,6 +584,7 @@ mod intervals {
     #[expect(unsafe_code, reason = "the fixture borrows one checked, zeroed arena")]
     fn native_bitz_resident_slot_suffix() -> Result<(), Error> {
         use crate::device::{Device, BITZ_FRONT};
+        use std::ffi::c_void;
 
         unsafe extern "C" {
             fn binary_jolt_bitz_slot_suffix_test(
@@ -597,7 +598,7 @@ mod intervals {
         let slot = shape.table(4096, BITZ_FRONT..=BITZ_FRONT)?;
         let device = Device::new(0, &shape)?;
         let ctx = device.begin()?;
-        let zeroed = vec![ZERO; 4096];
+        let zeroed = vec![F128::default(); 4096];
         let arena = DeviceTable::from_host(&ctx, slot, &zeroed)?;
         let plan = BatchPlan::new(&Levels::try_from((9, vec![8, 7]))?)?;
         ctx.launch(

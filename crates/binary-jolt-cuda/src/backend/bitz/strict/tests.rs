@@ -66,7 +66,7 @@ use crate::backend::bitz::{BitzLayouts, ResidentFault};
 use crate::backend::history::finish_proof_execution;
 use crate::backend::memory::replay_verifier;
 use crate::backend::ProofBinding;
-use crate::bitz::compact::folded::tests::SOURCE;
+use crate::bitz::compact::test_support::SOURCE;
 use crate::bitz::compact::{BigintPayloadLayout, CompactClassInput, PayloadLayout};
 use crate::capability::proof_capability;
 use crate::device::schedule::bigint::{
@@ -829,8 +829,6 @@ fn strict_xbigint_rejects_missing_stale_and_empty_bindings() -> Result<(), Box<d
         })),
     )?;
     session.install_strict_bigint(&checked, binding)?;
-    // Active strict binding forbids CPU fallback even on non-requires_device shapes.
-    assert!(session.allow_host("reduce.cycles").is_err());
     assert!(session.finish_strict_bigint(proof).is_err());
 
     let stale_binding = StrictBigintBinding::from_checked(
@@ -1592,10 +1590,6 @@ fn mixed_signed_div_with_two_x_defers_sparse_prologue() -> Result<(), Box<dyn Er
     {
         let s = install_staged(after_arith.clone())?;
         assert!(s.check_host_bigint_registration(&checked).is_err());
-    }
-    {
-        let s = install_staged(after_arith.clone())?;
-        assert!(s.allow_host("cuda.outer.split").is_err());
     }
     {
         let s = install_staged(after_arith.clone())?;

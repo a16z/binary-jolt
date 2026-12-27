@@ -19,7 +19,7 @@ use tracing_subscriber::registry::LookupSpan;
 
 use super::FamilyCapacity;
 use crate::device::{ExpandCapacity, Shape};
-use crate::stage_audit_fixture::{prepare_elf, Fixture};
+use crate::test_fixture::{prepare_elf, Fixture};
 use crate::CudaBackend;
 
 #[derive(Clone, Default)]

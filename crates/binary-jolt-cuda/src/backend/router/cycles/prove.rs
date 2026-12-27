@@ -18,19 +18,10 @@ impl CudaSession<'_> {
         transcript: (&mut T, &mut VectorProver, &mut WireOutput),
         outer: &Outer,
         slots: &Slots,
-        sends: &mut ClearSends,
+        _sends: &mut ClearSends,
     ) -> Result<(RouterCycleValues, Output), BinaryJoltProverError> {
         let _span = tracing::info_span!("rv64i.router.cycles").entered();
         let layouts = self.shape.router_layouts_for(checked.families());
-        if layouts.cycles.is_none()
-            && !self
-                .shape
-                .memory_layouts_for(checked.families())
-                .covers_hosted_ports(checked)
-        {
-            crate::capability::zicclsm_capability(checked.layout().configuration())
-                .map_err(crate::backend::device)?;
-        }
         let admission = tracing::info_span!("cuda.router_cycles.host_admission").entered();
         let duplex = transcript
             .0
@@ -59,18 +50,14 @@ impl CudaSession<'_> {
             if let Some(error) = refuse_if_resident(kernels)? {
                 return Err(error);
             }
-            self.allow_host(BATCH)?;
-            return CpuBackend
-                .router_cycles_stream(checked, kernels, witness, transcript, outer, slots, sends);
+            return Err(self.fail_device_stage(BATCH));
         };
         if !self.admits_router_trace(proof, &layout.origin)? {
             drop(admission);
             if let Some(error) = refuse_if_resident(kernels)? {
                 return Err(error);
             }
-            self.allow_host(BATCH)?;
-            return CpuBackend
-                .router_cycles_stream(checked, kernels, witness, transcript, outer, slots, sends);
+            return Err(self.fail_device_stage(BATCH));
         }
         let upstream = verify::from_upstream(checked, outer, slots)?;
         let queued = kernels.apply_state(TakeCycles);
@@ -81,7 +68,6 @@ impl CudaSession<'_> {
         }
         let shape = PreparedRouterCycles::shape(&upstream.batch, checked, reads.as_ref())?;
         let plan = shape.plan(&upstream.batch, checked.log_T())?;
-        // Partial router sessions without product reservations retain their host gather.
         let Some(translation) = layout
             .translate(&shape, &plan)
             .map_err(device)?
@@ -95,9 +81,7 @@ impl CudaSession<'_> {
             if let Some(error) = refuse_if_resident(kernels)? {
                 return Err(error);
             }
-            self.allow_host(BATCH)?;
-            return CpuBackend
-                .router_cycles_stream(checked, kernels, witness, transcript, outer, slots, sends);
+            return Err(self.fail_device_stage(BATCH));
         };
         let straddle_records = checked.families().straddle_records();
         let has_crossings = straddle_records.iter().any(Option::is_some);
@@ -116,10 +100,7 @@ impl CudaSession<'_> {
                 if let Some(error) = refuse_if_resident(kernels)? {
                     return Err(error);
                 }
-                self.allow_host(BATCH)?;
-                return CpuBackend.router_cycles_stream(
-                    checked, kernels, witness, transcript, outer, slots, sends,
-                );
+                return Err(self.fail_device_stage(BATCH));
             }
         } else {
             None
@@ -251,8 +232,7 @@ impl CudaSession<'_> {
                         op: "resident bigint cycle or port link requires device router.cycles",
                     }));
                 }
-                self.allow_host(BATCH)?;
-                return prepared.prove_host_stream(checked, kernels, transcript, out, sends);
+                return Err(self.fail_device_stage(BATCH));
             }
         };
         let (members, _) = queued.into_members();

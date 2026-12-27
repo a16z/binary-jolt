@@ -843,23 +843,6 @@ fn run_program(
     (run, transcript, log)
 }
 
-#[cfg(not(feature = "cuda"))]
-impl RecordImage {
-    pub(crate) fn check_occupied(member: &dyn HostedProver) {
-        let degrees = member.degrees();
-        let image = Self::lower_strict(&member.device_spec().unwrap(), degrees).unwrap();
-        let schedule = standalone_schedule(degrees, image.outputs.len()).unwrap();
-        let program =
-            RecordProgram::new(&mut host_shape(), image, schedule.clone(), 0..=0).unwrap();
-        let (run, _, _) = run_program(&program, &schedule, program.values(member.input_claim()));
-        let terminal = program.terminal(&run).unwrap();
-        if degrees.is_empty() {
-            assert_eq!(terminal.final_claim, member.input_claim());
-            assert_eq!(terminal.output_claims, member.output_claims().unwrap());
-        }
-    }
-}
-
 pub(super) fn check_projection(member: Box<dyn HostedProver>) -> HostedOutcome {
     let image = RecordImage::lower(&member.device_spec().unwrap(), member.degrees()).unwrap();
     check_image(member, image)

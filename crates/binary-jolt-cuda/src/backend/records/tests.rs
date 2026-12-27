@@ -24,7 +24,7 @@ use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
 
 use crate::device::ExpandCapacity;
-use crate::stage_audit_fixture::{prepare_elf, Fixture};
+use crate::test_fixture::{prepare_elf, Fixture};
 use crate::{CudaBackend, DeviceTelemetry, Shape};
 
 // A pinned upload must fit an expansion checkpoint and the static table.

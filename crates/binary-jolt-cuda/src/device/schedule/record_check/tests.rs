@@ -1,8 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
-use super::{RecordLayout, ScheduledCertificate, ScheduledOp};
-use crate::backend::front::coverage::register_resident_m_coverage;
-use crate::device::Shape;
+use super::{ScheduledCertificate, ScheduledOp};
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::{Addon, BitsRow, Configuration, Layout, ROW_WORDS};
@@ -257,42 +255,4 @@ fn packed_record_check_matches_cpu_wire_bytes() {
             "live {live}",
         );
     }
-}
-
-// keep: (e) resident record layout binds sealed M registration plans and rejects stale or mismatched bindings
-#[test]
-fn record_layout_validates_resident_reduction_and_m_registration() {
-    let counts = |a, b| {
-        MOpcode::ALL.map(|op| match op {
-            MOpcode::MUL => a,
-            MOpcode::DIV => b,
-            _ => 0,
-        })
-    };
-    let (placement, reduction, _) = fixture_counts(counts(5, 3), counts(8, 4), 9);
-    let mut shape = Shape::new(9, 1, Vec::new());
-    let layout = RecordLayout::declare(&mut shape, &placement, 0..=1).unwrap();
-    assert!(layout.holds_reduction(&reduction));
-
-    let mut tape = recorded_fixture(b"resident m registration parity");
-    let phases = PhaseTable::for_phases(membership_phase(&placement)).unwrap();
-    let mut vectors = VectorProver::for_statement(phases.planned_phases());
-    let cov =
-        register_resident_m_coverage(&placement, &[], 7, 1024, (&mut tape, &mut vectors)).unwrap();
-    let mut plan = cov.plan.unwrap();
-    assert!(layout.matches_registration(&plan, 7));
-    // Reject mismatched nonzero generation and tampered term generation.
-    assert!(!layout.matches_registration(&plan, 8));
-    assert!(!layout.matches_registration(&plan, 0));
-    plan.terms[0].handle_and_generation = 8;
-    assert!(!layout.matches_registration(&plan, 7));
-    plan.terms[0].handle_and_generation = 7;
-    plan.cursors_sealed = false;
-    assert!(!layout.matches_registration(&plan, 7));
-    plan.cursors_sealed = true;
-    plan.generation = 0;
-    assert!(!layout.matches_registration(&plan, 7));
-    plan.generation = 7;
-    plan.live += 1;
-    assert!(!layout.matches_registration(&plan, 7));
 }

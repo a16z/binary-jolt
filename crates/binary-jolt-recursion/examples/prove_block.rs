@@ -64,7 +64,7 @@ use std::{
 use binary_jolt_arith::{Addon, Configuration, LOG_T_MAX};
 #[cfg(feature = "cuda")]
 use binary_jolt_cuda::{
-    continuation_plan::{AdvisedCut, AdvisedWhirPlan, StrictReleaseStreamPlan},
+    continuation_plan::{AdvisedCut, StrictReleaseStreamPlan},
     prefer_eager_module_loading, virtual_operand_capability, CudaBackend, WarmPool,
     RELEASE_CONFIGURATION,
 };
@@ -2097,35 +2097,14 @@ fn run_flat_cuda(
         return Err("an advised terminal chunk must end at a SUCCESS halt".into());
     }
     let advice = advice_region.ok_or("admitted scout produced no cuts")?;
-    if release || configuration == RELEASE_CONFIGURATION {
-        let plan = info_span!("continuation.block.pre.plan").in_scope(|| {
-            StrictReleaseStreamPlan::new(log_t, block.preprocessing(), advice, &cuts)
-        })?;
-        let device = info_span!("continuation.block.pre.device")
-            .in_scope(|| CudaBackend::new_from_warm(&warm, plan.shape()))?;
-        let proving =
-            info_span!("continuation.block.pre.session").in_scope(|| plan.session(&device))?;
-        if !info_span!("continuation.block.pre.image")
-            .in_scope(|| proving.stage_image(block.preprocessing()))
-        {
-            return Err("the CUDA session could not stage the committed program image".into());
-        }
-        return run_flat_with_backend(
-            FlatSource::Scouted(Box::new(block)),
-            admission,
-            &proving,
-            "strict_release_cuda",
-            run,
-        );
-    }
     let plan = info_span!("continuation.block.pre.plan")
-        .in_scope(|| AdvisedWhirPlan::new(log_t, block.preprocessing(), advice, &cuts))?;
+        .in_scope(|| StrictReleaseStreamPlan::new(log_t, block.preprocessing(), advice, &cuts))?;
     let device = info_span!("continuation.block.pre.device")
         .in_scope(|| CudaBackend::new_from_warm(&warm, plan.shape()))?;
     let proving =
         info_span!("continuation.block.pre.session").in_scope(|| plan.session(&device))?;
     if !info_span!("continuation.block.pre.image")
-        .in_scope(|| proving.device_session().stage_image(block.preprocessing()))
+        .in_scope(|| proving.stage_image(block.preprocessing()))
     {
         return Err("the CUDA session could not stage the committed program image".into());
     }
@@ -2133,7 +2112,7 @@ fn run_flat_cuda(
         FlatSource::Scouted(Box::new(block)),
         admission,
         &proving,
-        "advised_whir",
+        "strict_release_cuda",
         run,
     )
 }

@@ -32,7 +32,9 @@ use binary_jolt_prover::continuation::capacity::{CapacityPolicy, CapacityProfile
 use binary_jolt_prover::optimized::source::SourcePreparation;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::MemoryValueInputs;
-use binary_jolt_prover::prover::{prove_admitted_in, ProverPreprocessing, TraceRows};
+use binary_jolt_prover::prover::{
+    prove_admitted_in, CpuBackend, ProverPreprocessing, ProvingBackend, TraceRows,
+};
 use binary_jolt_prover::test_programs::asm;
 use binary_jolt_trace::{preprocess_with_configuration, trace_adapt, Execution};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
