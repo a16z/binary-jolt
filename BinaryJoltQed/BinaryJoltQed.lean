@@ -2412,6 +2412,7 @@ import BinaryJoltQed.Piop.Stages.Ports.DrawTables
 import BinaryJoltQed.Piop.Stages.Ports.IndexedHooks
 import BinaryJoltQed.Piop.Stages.Ports.LaneEndpoint
 import BinaryJoltQed.Piop.Stages.Ports.Memory
+import BinaryJoltQed.Piop.Stages.Ports.Padding
 import BinaryJoltQed.Piop.Stages.Ports.Products
 import BinaryJoltQed.Piop.Stages.Ports.Read
 import BinaryJoltQed.Piop.Stages.Ports.ReadCert
@@ -2519,6 +2520,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Drawn
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Hooks
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Input
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.InputCert
+import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Padded
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Points
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Quiet
 import BinaryJoltQed.Piop.Stages.Zicclsm.Port.Route

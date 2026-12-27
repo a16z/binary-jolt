@@ -2438,6 +2438,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Ports/IndexedHooks.lean`](BinaryJoltQed/Piop/Stages/Ports/IndexedHooks.lean) | Port hooks indexed by the port input and the bit point | hand-written |
 | [`Piop/Stages/Ports/LaneEndpoint.lean`](BinaryJoltQed/Piop/Stages/Ports/LaneEndpoint.lean) | Lane-weighted and affine endpoint reads | hand-written |
 | [`Piop/Stages/Ports/Memory.lean`](BinaryJoltQed/Piop/Stages/Ports/Memory.lean) | The port tables that the RAM checks read | hand-written |
+| [`Piop/Stages/Ports/Padding.lean`](BinaryJoltQed/Piop/Stages/Ports/Padding.lean) | Members that read no drawn field | hand-written |
 | [`Piop/Stages/Ports/Products.lean`](BinaryJoltQed/Piop/Stages/Ports/Products.lean) | Members as sums of column products | hand-written |
 | [`Piop/Stages/Ports/Read.lean`](BinaryJoltQed/Piop/Stages/Ports/Read.lean) | `memory.read` with port families | hand-written |
 | [`Piop/Stages/Ports/ReadCert.lean`](BinaryJoltQed/Piop/Stages/Ports/ReadCert.lean) | `memory.read` with port families is certified | hand-written |
@@ -2545,6 +2546,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/Zicclsm/Port/Hooks.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Hooks.lean) | The port tables of the memory stages as the port sums | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Input.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Input.lean) | The port sums at the port input | hand-written |
 | [`Piop/Stages/Zicclsm/Port/InputCert.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/InputCert.lean) | The `RV64I_Zicclsm` tail certificate from the port tables on the cube | hand-written |
+| [`Piop/Stages/Zicclsm/Port/Padded.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Padded.lean) | The padded endpoint tables of the `RV64I_Zicclsm` tail | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Points.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Points.lean) | The port tables as equality-kernel reads of the batch points | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Quiet.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Quiet.lean) | The members that read no port value read no port point | hand-written |
 | [`Piop/Stages/Zicclsm/Port/Route.lean`](BinaryJoltQed/Piop/Stages/Zicclsm/Port/Route.lean) | The port values of the `RV64I_Zicclsm` tail | hand-written |
