@@ -1,5 +1,6 @@
 import BinaryJoltQed.Exec.Bridge
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Cube
+import BinaryJoltQed.Piop.Integer.Bridge.Statements
 import BinaryJoltQed.Piop.Memory.Advice.Proofs.Ram
 import BinaryJoltQed.Piop.Memory.Image.Defs.Protocol
 import BinaryJoltQed.Piop.Memory.Value.Defs.Genesis

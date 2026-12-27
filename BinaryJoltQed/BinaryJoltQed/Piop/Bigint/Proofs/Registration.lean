@@ -1,5 +1,5 @@
 import BinaryJoltQed.Piop.Bigint.Defs.Records
-import BinaryJoltQed.Piop.Ports.Proofs.Id
+import BinaryJoltQed.Spec.Defs.PortIdFacts
 
 /-!
 # The laws of the Xbigint registration
