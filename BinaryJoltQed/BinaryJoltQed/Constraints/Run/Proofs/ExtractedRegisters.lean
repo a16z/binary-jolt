@@ -21,6 +21,9 @@ records change RAM words, never a register.
 
 ## Main statements
 
+* `regAt_zero_of_discard`: register `x0` stays zero when every write to `x0` is discarded.
+* `stateAt_pc_regs`: the extraction with straddle records and the epoch-1 extraction with
+  crossing rows have the same PC and registers before every cycle.
 * `laneBase_rs2Value_eq_read`: the `rs2` word of cycle $j$ is the register of the extracted state
   that the fetched row names in its `rs2` field.
 
@@ -32,7 +35,7 @@ records change RAM words, never a register.
 
 namespace BinaryJoltQed.Constraints.Run.Epoch1
 
-open BinaryJoltQed.Bytecode (BytecodeRow Configuration stores)
+open BinaryJoltQed.Bytecode (BaseWords BytecodeRow Configuration SourceParts stores)
 open BinaryJoltQed.Protocol (boolTable laneParts wordOf)
 open BinaryJoltQed.Protocol.Layout (ChunkWidths constraintChunks)
 open BinaryJoltQed.Protocol.Tables (PublicRows logKRam logKBytecode ofBool)
@@ -73,18 +76,32 @@ theorem registerReads_of_fetch (hot : Machine.Run.Hot widths B)
   · rw [Protocol.Tables.rdWa, read, stored.rd]
     simp [Fin.ext_iff, ofBool]
 
-/-- **The history of `x0` stays zero** under the Zicclsm lines: each write to `x0` is gated off
-by a store or has a zero write word, which the lane relation forces. -/
-theorem regAt_zero_of_lanes (lines : cfg.ZicclsmLines) (hot : Machine.Run.Hot widths B)
-    (fetched : FetchesRows cfg low widths B pub)
-    (lanes : ∀ j, Lane.Holds (laneWitness rows B widths pub cfg low j))
-    (b : Fin 64) (n : ℕ) (hn : n ≤ 2 ^ logT) :
+/-- **The history of `x0` stays zero when every write to `x0` is discarded.** Let each cycle
+fetch a row that stores the lowered row of a source instruction, and let the lane relation hold
+at every cycle on base words `base j` whose write word is the table's. If the lane relation of a
+lowered non-store row with destination `x0` forces its write word to zero (`discard`), every bit
+of register `x0` is zero after each of the first `T` cycles: a store row closes the write gate,
+and every other write to `x0` is zero.
+`crates/binary-jolt-prover/src/plane/replay.rs:182-210` (`ReplayEffects::apply`) -/
+theorem regAt_zero_of_discard {T : ℕ} {B : Fin T → Fin 256 → Bool}
+    (hot : Machine.Run.Hot widths B)
+    (fetched : ∀ j, ∃ k i row, Protocol.Layout.bytecodeIndex widths (B j) = k.val ∧
+      Configured.lower cfg low (pub.pc k) i = some row ∧ StoresRow cfg pub k row)
+    (base : Fin T → BaseWords)
+    (write : ∀ j, (base j).rdWriteValue = (Protocol.laneBase B widths pub j).rdWriteValue)
+    (lanes : ∀ j, Lane.Holds (Configured.laneWords cfg low (laneRow cfg B widths pub j) (base j)
+      (laneParts B widths j)).witness)
+    (discard : ∀ {pc : Word} {i : Instr} {row : BytecodeRow} {base : BaseWords}
+      {parts : SourceParts}, Configured.lower cfg low pc i = some row → parts.pos.toNat < 64 →
+      Lane.CycleRelation (Configured.laneWords cfg low row base parts) →
+      row.rd.setWidth 5 = 0 → stores row = false → base.rdWriteValue = 0)
+    (b : Fin 64) (n : ℕ) (hn : n ≤ T) :
     regAt widths (boolTable B) pub 0 b n = 0 := by
   induction n with
   | zero => exact regAt_zero ..
   | succ n ih =>
-    have lt : n < 2 ^ logT := hn
-    let j : Fin (2 ^ logT) := ⟨n, lt⟩
+    have lt : n < T := hn
+    let j : Fin T := ⟨n, lt⟩
     obtain ⟨k, i, row, addr, lower, stored⟩ := fetched j
     obtain ⟨_, read⟩ := Protocol.bytecodeRowSelected_bytecodeIndex (R := ZMod 2) widths B j
       (fun c hc => hot j c (by simp [constraintChunks, hc]))
@@ -107,9 +124,9 @@ theorem regAt_zero_of_lanes (lines : cfg.ZicclsmLines) (hot : Machine.Run.Hot wi
       | false =>
         have lane := (Lane.holds_witness_iff _).mp (lanes j)
         rw [laneRow_of_storesRow _ _ _ _ _ _ _ _ _ lower stored fetch] at lane
-        have value : (laneBase rows B widths pub j).rdWriteValue = 0 :=
-          rdWriteValue_eq_zero_of_lowered lines lower (Protocol.laneParts_pos_lt B widths j) lane
-            ((Run.regOf_eq stored.rd_lt 0).mp dest).symm store
+        have value := discard lower (Protocol.laneParts_pos_lt B widths j) lane
+          ((Run.regOf_eq stored.rd_lt 0).mp dest).symm store
+        rw [write j] at value
         have bits := congrArg (fun x : Word => x.getLsbD b) value
         change (wordOf (fun t => Protocol.Tables.rdPre widths (boolTable B) pub t j +
           (1 + Protocol.Tables.store widths (boolTable B) pub j) *
@@ -122,6 +139,17 @@ theorem regAt_zero_of_lanes (lines : cfg.ZicclsmLines) (hot : Machine.Run.Hot wi
         exact (by decide : ∀ x : ZMod 2, decide (x = 1) = false → x = 0) _
           (bits.trans (by simp [BitVec.getLsbD]))
     · rw [ite_eq_right dest, zero_mul, zero_mul, add_zero, ih lt.le]
+
+/-- **The history of `x0` stays zero** under the Zicclsm lines: each write to `x0` is gated off
+by a store or has a zero write word, which the lane relation forces
+(`rdWriteValue_eq_zero_of_lowered`). -/
+theorem regAt_zero_of_lanes (lines : cfg.ZicclsmLines) (hot : Machine.Run.Hot widths B)
+    (fetched : FetchesRows cfg low widths B pub)
+    (lanes : ∀ j, Lane.Holds (laneWitness rows B widths pub cfg low j))
+    (b : Fin 64) (n : ℕ) (hn : n ≤ 2 ^ logT) :
+    regAt widths (boolTable B) pub 0 b n = 0 :=
+  regAt_zero_of_discard hot fetched (laneBase rows B widths pub) (fun _ => rfl) lanes
+    (rdWriteValue_eq_zero_of_lowered lines) b n hn
 
 /-- **Register `r` of the extracted state is its history**: before cycle `n`, a nonzero register
 `r` of the extracted state holds the history of `r` in the committed table. The records of a
@@ -215,5 +243,45 @@ theorem laneBase_rs2Value_eq_read {prog : Program} (lines : cfg.ZicclsmLines)
     simp only [regVal_eq_regAt]
   rw [read]
   exact congrArg wordOf (funext fun i => (values i).2.1)
+
+/-- **The PC and registers after a cycle read only the registers before it.** Two states with
+the same registers reach the same PC and registers under the native update of one row, with
+base words read from each state; the RAM word that each state reads changes only RAM. -/
+theorem postTotal_pc_regs {K : ℕ} {σ τ : State K} (h : σ.regs = τ.regs) (row : BytecodeRow)
+    (parts : SourceParts) (nextPc : Word) :
+    (Run.postTotal σ row (Run.stateBase σ row parts nextPc) parts).pc =
+        (Run.postTotal τ row (Run.stateBase τ row parts nextPc) parts).pc ∧
+      (Run.postTotal σ row (Run.stateBase σ row parts nextPc) parts).regs =
+        (Run.postTotal τ row (Run.stateBase τ row parts nextPc) parts).regs := by
+  have hr : σ.read = τ.read := funext fun r => by simp only [State.read, h]
+  unfold Run.postTotal post
+  split
+  · split <;> simp only [State.write, Run.stateBase, hr, h] <;> split <;> exact ⟨rfl, rfl⟩
+  · simp only [State.write, Run.stateBase, hr, h]
+    split <;> exact ⟨rfl, rfl⟩
+
+/-- **The two extractions agree on the PC and the registers.** Before every cycle `n`, the
+extracted state with straddle records (`Constraints.Run.stateAt`) and the epoch-1 extracted
+state with crossing rows (`Epoch1.stateAt`) have the same PC and registers: records and rows
+change only RAM words.
+`crates/binary-jolt-prover/src/plane/replay.rs:182-210` (`ReplayEffects::apply`) -/
+theorem stateAt_pc_regs (records : List Rv64i.StraddleRecord) (n : ℕ) :
+    (Constraints.Run.stateAt cfg widths B records pub n).pc =
+        (stateAt B widths pub rows cfg n).pc ∧
+      (Constraints.Run.stateAt cfg widths B records pub n).regs =
+        (stateAt B widths pub rows cfg n).regs := by
+  induction n with
+  | zero => exact ⟨rfl, rfl⟩
+  | succ n ih =>
+    rw [Constraints.Run.stateAt, stateAt]
+    split
+    · exact postTotal_pc_regs ih.2 _ _ _
+    · exact ih
+
+/-- **The two extractions read the same registers** (`stateAt_pc_regs`). -/
+theorem stateAt_read (records : List Rv64i.StraddleRecord) (n : ℕ) :
+    (Constraints.Run.stateAt cfg widths B records pub n).read =
+      (stateAt B widths pub rows cfg n).read :=
+  funext fun r => by simp only [State.read, (stateAt_pc_regs (rows := rows) records n).2]
 
 end BinaryJoltQed.Constraints.Run.Epoch1
