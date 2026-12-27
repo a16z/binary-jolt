@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Stages.Cycles.Defs
 
 On RV64IM with a reserved M table the verifier runs the integer front right after it reads the
 trace commitment and before `spartan.outer`
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:151-160`, which calls
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:140-149`, which calls
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_prepared_stream`). The front proves the
 integer equations of the M records modulo a prime $q$, reduces them to one query on the logical
 record bits, and checks that query over $\mathbb{F}_{2^{128}}$ through the exponent forest.

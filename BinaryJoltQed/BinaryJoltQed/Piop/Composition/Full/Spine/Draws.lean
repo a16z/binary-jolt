@@ -55,8 +55,8 @@ endpoints with their coefficients.
 
 Why the Keccak part is an `Option` inside its gate: Rust runs the Keccak chain only when the
 shape has Keccak partitions. With Xkeccak on and no partition, the part is `none`.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:126-130` (the chain
-exists) and `:184-192` (`verify_native_stream`, `register_ram`) -/
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:115-119` (the chain
+exists) and `:173-181` (`verify_native_stream`, `register_ram`) -/
 structure FrontDraws (s : Shape) : Type where
   /-- The output of the exponent and Keccak ticks. -/
   tick : Gate (jointTickLive s) JointTickOutput

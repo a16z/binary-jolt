@@ -43,7 +43,7 @@ open Schedule (Addon)
 
 Why an `Option`: Rust registers Xbigint only when the shape places Xbigint classes.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:175-178` (`register`) -/
+`:164-167` (`register`) -/
 structure AddonFrontDraws (s : Shape) : Type extends FrontDraws s where
   /-- The Xbigint registration draws, if the shape has Xbigint classes. -/
   bigintRegistration : Option BigintRegistrationDraws

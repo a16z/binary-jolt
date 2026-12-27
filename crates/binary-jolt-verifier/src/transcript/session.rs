@@ -439,7 +439,8 @@ impl Identity {
     ];
 }
 
-/// Checked binary instance. Only the binary preamble/static initializer constructs it.
+/// Checked binary instance. Only the binary preamble, the static initializer
+/// and the zero-knowledge entry (`Session::zk`) construct it.
 pub struct Session {
     id: SessionId,
     instance: PayloadBuffer,
@@ -461,6 +462,17 @@ impl Session {
     pub fn snapshot_commit(instance: PayloadBuffer) -> Self {
         Self {
             id: SessionId::from_bytes(Identity::snapshot_commit_session_id()),
+            instance,
+            #[cfg(any(test, feature = "test-utils"))]
+            public_program: false,
+        }
+    }
+
+    /// A zero-knowledge session, whose entry derives `id` and `instance`.
+    #[cfg(any(test, feature = "shape-replay"))]
+    pub fn zk(id: [u8; 32], instance: PayloadBuffer) -> Self {
+        Self {
+            id: SessionId::from_bytes(id),
             instance,
             #[cfg(any(test, feature = "test-utils"))]
             public_program: false,
@@ -584,6 +596,8 @@ impl SessionTranscript for BinaryJoltVerifierTranscript<'static> {
 }
 /// The transcript of a shape replay: it draws from a throwaway sponge over
 /// the messages it absorbs and accepts every grind, so it never backs a check.
+#[cfg(any(test, feature = "shape-replay"))]
+pub type ShapeReplayTranscript = ShapeTranscript<LaneKeccak>;
 #[cfg(any(test, feature = "shape-replay"))]
 impl Native for ShapeTranscript<LaneKeccak> {}
 #[cfg(any(test, feature = "shape-replay"))]

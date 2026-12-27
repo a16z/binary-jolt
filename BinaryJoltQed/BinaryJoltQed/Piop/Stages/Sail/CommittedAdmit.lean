@@ -65,7 +65,7 @@ The model omits these Rust checks:
 * on the native stream, the family exponent and record checks of
   `validate_registration_header`, which Rust runs only when the stream supplies no record entries
   (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`); the stream reader
-  supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:687-690`),
+  supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:688-691`),
   since it checked the record block when it read it;
 * after the registration binding, the comparison of the proof's total byte length with a budget
   derived from the checked geometry
@@ -114,7 +114,7 @@ image: the image order, nonzero words, address bounds and start of `describe`
 both digests. It recomputes neither the inner digest
 (`crates/binary-jolt-verifier/src/program.rs:148-177`) nor the outer digest of the public program
 (`crates/binary-jolt-verifier/src/program.rs:227-241`), and it compares no program digest. The
-transcript binds the key digest instead (`crates/binary-jolt-verifier/src/transcript.rs:126-127`).
+transcript binds the key digest instead (`crates/binary-jolt-verifier/src/transcript.rs:128-129`).
 The key reader hashes a domain tag, the format epoch, the envelope version and the registration
 digest, in that order (`crates/binary-jolt-verifier/src/key.rs:379-383`), then the key: the inner
 digest, the metadata words, the static key and, for a padded key, the continuation extension
@@ -653,7 +653,7 @@ The theorem is stated at this witness `adm`, not at every context with metadata 
 generalize it one would need that the committed script depends on the context only through
 `committedMeta`, and also a way to carry `StaticEncodes` to the honest program: two contexts with
 equal `committedMeta` can hold different rows and images, and `StaticEncodes` reads them.
-`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 85-98) -/
+`crates/binary-jolt-verifier/src/verifier.rs::verify_body` (lines 87-100) -/
 theorem rv64iCommittedStage_haltingSailRun_sound_of_committedAdmit {i : Instance s}
     {key : CommittedKey} {cm : CommittedMeta} (honest : HonestKey hcfg i key)
     (passed : committedAdmitOfInstance hcfg i key = .ok cm) :

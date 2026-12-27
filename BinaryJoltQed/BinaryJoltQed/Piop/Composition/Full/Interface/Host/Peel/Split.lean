@@ -9,17 +9,17 @@ $P$, the transcript orders the other providers around $P$'s coefficients $\lambd
 
 * before $\lambda$: Xbigint's registration and Xkeccak's native stream and RAM registration,
   before the outer stage
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:164-192`); then
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:153-181`); then
   M's coverage and the binary products registered before $P$
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:215-228`);
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:204-217`);
 * after $\lambda$: the binary products registered after $P$
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:221-228`), then
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:210-217`), then
   the crossing families, load then store
-  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:239-258`).
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:228-247`).
 
 The gathers' list in Rust is in another order: M's, the products', Xbigint's, Xkeccak's, the
 crossings' (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:217-256`). Only the sum matters, so the split states the sum: at the state after registration, the
+`:206-245`). Only the sum matters, so the split states the sum: at the state after registration, the
 residual sum of the registered gathers is the residual through $P$ (the prior term plus $P$'s gather
 residual) plus the residuals of the later gathers (`RegisteredSplit`). The prior term is the
 residual of the earlier gathers only (`RegisteredSplit.ofPerm`).

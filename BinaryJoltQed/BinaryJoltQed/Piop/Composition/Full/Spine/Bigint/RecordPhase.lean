@@ -10,10 +10,10 @@ After `router.cycles` the verifier prepares the Xbigint record reductions
 
 1. It checks the shape of the cycle stage's Xbigint values: one coverage count per class, the
    obsolete lane value and tag zero, one pushed weight per gather weight, and each pushed weight
-   on its class at offset zero (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:457-489`).
+   on its class at offset zero (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:450-482`).
 2. It draws the `BigintRecord` phase: the pushed-weight coefficients, then per class its
    coverage coefficient $\beta$ and its pointer certificate's draws
-   (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:467-512`,
+   (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:460-505`,
    `crates/binary-jolt-verifier/src/bitz/bridge/bigint_record.rs:147-149`).
 3. When the cycle stage sends the increment, it draws one coefficient for its column read
    (`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::read_cycles`, `:746`,
@@ -94,11 +94,11 @@ both on with `after` of them (the transcript after the draws, for the host).
 How to read the check: `shapeOk` stands for Rust's shape checks on the cycle stage's Xbigint
 values: one coverage count per class, a zero obsolete lane value and tag, as many pushed weights
 as gather weights, and each gather weight on its class at offset zero.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:461` (coverage count),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:464` (obsolete lane),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:469` (pushed count),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:488-490` (weight class and offset),
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:467` (the phase),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:454` (coverage count),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:457` (obsolete lane),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:462` (pushed count),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:481-483` (weight class and offset),
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:460` (the phase),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::increment_claim` -/
 def recordsExchange {T : Type} (D : ℕ) (shapeOk : Bool)
     (after : (Fin D → F128) → (Fin 1 → F128) → T) :
@@ -342,7 +342,7 @@ private theorem coordinates_classBlocks :
 
 /-- **The ledger's record groups draw the pushed coefficients and each class's block**: its
 coverage coefficient and its certificate's groups.
-`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:467` (the phase) -/
+`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs:460` (the phase) -/
 theorem coordinates_recordGroups (records : Ledger.Full.BigintRecords) :
     coordinates records.recordGroups =
       records.pushed + (records.classes.map fun c => 1 + (c.certificate.map (·.len)).sum).sum := by

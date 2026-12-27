@@ -3,21 +3,18 @@
 //! prove. Each equation is an affine row `b + ⟨a, p⟩ = 0`, and the residual
 //! cells follow the stage sends and intermediate slots (`Cells`).
 
-use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::{phase_bits, GrindBits};
-use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::sumcheck::round;
 use binary_jolt_verifier::transcript::{absorb_send, absorb_tag, SessionTranscript};
-use binary_jolt_verifier::verifier::{replay_stages_in, Bytes, Single, VerifyRequest};
 use binary_jolt_verifier::{ClearDomain, WireFormat};
 use binary_jolt_zk_common::residual::{eq_table, mask_term, row_variables, Cells, Tables, DEGREE};
 use binary_jolt_zk_common::rows::{affine_batch, combine, ObligationId, RowError};
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
 use thiserror::Error;
 
-use crate::rows::{Plan, Recorded, Resolved};
-use crate::Recording;
+use crate::entry::with_stream;
+use crate::rows::{Recorded, Resolved};
 
 /// Draws of each covered coordinate before the sampler gives up.
 pub const COVER_ATTEMPTS: usize = 4;
@@ -52,6 +49,13 @@ impl ResidualProof {
         pieces(shape, grinds).map(bytes).sum()
     }
 
+    /// A ceiling on [`Self::len`] for any shape that fits a carry of `carry`
+    /// fields: at most `carry` slots and rounds, with every nonce present.
+    pub fn ceiling(carry: usize) -> Option<usize> {
+        let per = 16 + 16 * DEGREE + 8;
+        carry.checked_mul(per)?.checked_add(16 + 48 + 3 * 8)
+    }
+
     /// Reads the residual segment of `recorded`'s shape under `grinds`, which
     /// starts at offset `at` and must end where the segment ends.
     pub fn read(
@@ -60,26 +64,27 @@ impl ResidualProof {
         recorded: &Recorded,
         grinds: &Grinds,
     ) -> Result<Self, BinaryJoltVerifierError> {
-        let mut stream = Stream::new(segment, at);
-        let mut proof = Self {
-            intermediates: Vec::new(),
-            mask_sum: F128::default(),
-            rounds: Vec::new(),
-            endpoint: [F128::default(); 3],
-            nonces: Vec::new(),
-        };
-        let shape = recorded.shape();
-        for piece in pieces(shape, grinds) {
-            match piece {
-                Piece::Intermediates => proof.intermediates = stream.vector(shape.slots)?,
-                Piece::MaskSum => [proof.mask_sum] = stream.values()?,
-                Piece::Round => proof.rounds.push(stream.values()?),
-                Piece::Endpoint => proof.endpoint = stream.values()?,
-                Piece::Nonce => proof.nonces.push(stream.word()?),
+        with_stream(segment, at, |mut stream| {
+            let mut proof = Self {
+                intermediates: Vec::new(),
+                mask_sum: F128::default(),
+                rounds: Vec::new(),
+                endpoint: [F128::default(); 3],
+                nonces: Vec::new(),
+            };
+            let shape = recorded.shape();
+            for piece in pieces(shape, grinds) {
+                match piece {
+                    Piece::Intermediates => proof.intermediates = stream.vector(shape.slots)?,
+                    Piece::MaskSum => [proof.mask_sum] = stream.values()?,
+                    Piece::Round => proof.rounds.push(stream.values()?),
+                    Piece::Endpoint => proof.endpoint = stream.values()?,
+                    Piece::Nonce => proof.nonces.push(stream.word()?),
+                }
             }
-        }
-        stream.finish()?;
-        Ok(proof)
+            stream.finish()?;
+            Ok(proof)
+        })
     }
 
     /// The slot, round and nonce counts of `recorded`'s shape under `grinds`.
@@ -137,7 +142,7 @@ enum Piece {
 /// The sizes that fix the residual segment: the intermediate slots, the
 /// affine and product row counts, and the rounds `k`, which count the
 /// variables over the product rows' pairs rather than the rows. Only
-/// [`Plan::shape`] builds one.
+/// [`Plan::shape`](crate::rows::Plan::shape) builds one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shape {
     pub(crate) slots: usize,
@@ -448,18 +453,6 @@ pub fn verify<T: SessionTranscript>(
     let mut reader = Reader { proof, nonces: 0 };
     let bound = bind(recorded, grinds, &mut reader, transcript)?;
     Ok(conclude(bound)?.1)
-}
-
-/// The rows that the stages of `request` record against `plan`, with the
-/// transcript through the last draw before the openings and the stream at the
-/// first byte after the stages, where the residual starts. It accepts nothing.
-pub fn record_stages<'a, T: SessionTranscript, S: BitsCommitmentScheme>(
-    request: VerifyRequest<S, Bytes<'a, S>, Single>,
-    plan: &Plan,
-) -> Result<(Recorded, T, Stream<'a>), ResidualError> {
-    let mut recording = Recording::new(plan)?;
-    let (transcript, stream) = replay_stages_in(request, &mut recording)?;
-    Ok((recording.finish()?, transcript, stream))
 }
 
 /// The bound residual's proof and the equations that the opening must prove,

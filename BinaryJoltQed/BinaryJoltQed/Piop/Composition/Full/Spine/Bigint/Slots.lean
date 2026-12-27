@@ -15,14 +15,14 @@ The Xbigint registration leaves four gathers, in this order
    scaled by its gather coefficient.
 
 The verifier hands all four to `router.slots` after the binary products' gathers and before
-Keccak's (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:232-234`,
-`prefix_claims`). One provider of `router.cycles`, the Xbigint cycle member, reads all four: it
+Keccak's (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:221-223`,
+`OffsetGather::prefix_claim`). One provider of `router.cycles`, the Xbigint cycle member, reads all four: it
 requires one coefficient per gather
 (`crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs`). The RAM
 gathers push no weight to the cycles; the `Advice` and `Imm` gathers push one weight per class.
 
 The RAM pair is built as Keccak's RAM pair (`Keccak.Link.registerGathers`): Rust's loop over
-the native endpoints at `bigint.rs:343-358` is the same as Keccak's
+the native endpoints at `bigint.rs:345-360` is the same as Keccak's
 `crates/binary-jolt-verifier/src/bitz/bridge/ports.rs::register_port_gathers_with`.
 
 ## Main definitions
@@ -149,8 +149,8 @@ def provider {logT : ℕ} (load store : Bool)
 
 /-- **The Xbigint entry of the slot registrations**: one provider that reads all four gathers,
 next to each other in slot order.
-`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:232-234`
-(`prefix_claims`),
+`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`, `:221-223`
+(`OffsetGather::prefix_claim`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::cycle_pairs` -/
 def registrations {logT : ℕ} (load store : Bool)
     (reads : O.Data → (Fin wordBits → F128) → (Fin logT → F128) →

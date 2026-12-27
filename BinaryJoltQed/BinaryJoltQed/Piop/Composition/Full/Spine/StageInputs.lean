@@ -41,11 +41,11 @@ Keccak partitions:
 Xbigint records:
 * $r_3$: `verifier/lanes.rs::RouterSession::read_cycles`, `:733`; read at
   `verifier/lanes.rs::RouterSession::read_cycles`, `:743`; `ReduceDraws.cyclePoint`.
-* the class draws: `bitz/bridge/bigint.rs:467`; read at `bitz/bridge/bigint_record.rs:290`;
+* the class draws: `bitz/bridge/bigint.rs:460`; read at `bitz/bridge/bigint_record.rs:290`;
   `AddonCycleDraws.bigintRecords`.
 * the registration draws: `bitz/bridge/bigint.rs:302` and `:367`; read at
-  `bitz/bridge/bigint.rs:498`; `AddonFrontDraws.bigintRegistration`.
-* the membership tensors: `bitz/bridge/bigint.rs:498`; read at `bitz/bridge/bigint_record.rs:290`;
+  `bitz/bridge/bigint.rs:491`; `AddonFrontDraws.bigintRegistration`.
+* the membership tensors: `bitz/bridge/bigint.rs:491`; read at `bitz/bridge/bigint_record.rs:290`;
   a function of the records.
 
 How to read the list:
@@ -60,7 +60,7 @@ How to read the list:
   padding coefficients. The flag cells and blocks follow from the partition's placement.
 * The Xbigint class draws are the `BigintRecord` phase at the end of `router.cycles`
   (`verifier/lanes.rs::RouterSession::read_cycles`, `:743`). The registration draws come before
-  `spartan.outer` (`verifier/commitments/stream.rs::read_body`, `:175-178`).
+  `spartan.outer` (`verifier/commitments/stream.rs::read_body`, `:164-167`).
 * Each Xbigint membership tensor is a function of the registration draws, the class draws and
   $r_{\mathrm{bit}}$ (`Bigint.RecordReduction.registeredMembership`).
 
@@ -123,7 +123,7 @@ How to read the fields: the `BigintRegistration` phase draws one point $\tau$ pe
 the transcript draws one coefficient per native RAM endpoint. Then each class draws its two
 membership coefficients.
 `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs::read_body`,
-`:175-178` (`register`),
+`:164-167` (`register`),
 `crates/binary-jolt-verifier/src/bitz/bridge/bigint.rs::RegisteredBigint::register` -/
 structure BigintRegistrationDraws : Type where
   /-- The point $\tau$ of each class, in class order. -/

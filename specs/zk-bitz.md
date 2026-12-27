@@ -91,7 +91,9 @@ states the proof obligation P4 and does not discharge it.
 Keep the clear `proof_golden`, `wire` and `tamper` suites, integer vectors,
 frontier generation and shared-round tests passing. Existing anchors include
 `crates/binary-jolt-prover/tests/rest/bitz/staged/determinism.rs::late_integer_sha3_proof_bytes_are_frozen`,
-`crates/binary-jolt-prover/src/bitz/exponent/batch/tests.rs::shared_ticks_match_the_cpu_prover`
+`crates/binary-jolt-prover/src/prover/tests/opaque.rs::stages_run_over_an_opaque_domain`,
+`crates/binary-jolt-prover/src/prover/tests/writers.rs::offset_keccak_sends_replay_event_by_event`,
+`crates/binary-jolt-prover/tests/e2e/bitz/exponent.rs::shared_ticks_keep_the_clear_products`
 and `crates/binary-jolt-verifier/src/bitz/plan/schedule/generate.rs::frontier_is_generated`.
 Run the relevant crates with `cargo nextest run --locked --cargo-quiet`.
 

@@ -4,7 +4,9 @@
 //! every word except the slot.
 
 use super::{allocate, StreamError, Streams, Words};
+use binary_jolt_verifier::whir::merkle::TreeTag;
 use binary_jolt_zk_common::{CutObject, Object, Role, Side, Stream};
+use binary_jolt_zk_verifier::tree_tag;
 use jolt_field::{Ring, F128};
 use std::num::NonZeroU32;
 use std::ops::Range;
@@ -279,6 +281,20 @@ impl<'a> TreeLevel<'a> {
 
     pub fn level(&self) -> u64 {
         self.words.level
+    }
+
+    /// The tag of this tree's leaves: `Tag(leaf) || nonce || W(role, side,
+    /// object, c, level)`, with the creating session's `nonce`.
+    pub(crate) fn tag(&self, nonce: &[u8; 16]) -> TreeTag {
+        let Words {
+            role,
+            side,
+            object,
+            level,
+            event,
+            ..
+        } = self.words;
+        tree_tag(nonce, [role, side, object, event, level])
     }
 
     /// The ordinary mask cells of `lane`, by row within its mask block.

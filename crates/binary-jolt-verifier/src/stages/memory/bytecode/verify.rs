@@ -383,8 +383,15 @@ fn endpoint_event<S: BitsCommitmentScheme>(
         member: 0,
         occurrence: 0,
         encoding: Encoding::Vector,
-        width: 64 + checked.bytecode_view()?.log_K(),
+        width: endpoint_width(checked)?,
     }))
+}
+
+/// The width `64 + n` of a zero-knowledge row's endpoint vector.
+pub(super) fn endpoint_width<S: BitsCommitmentScheme>(
+    checked: &CheckedInputs<'_, S>,
+) -> Read<usize> {
+    Ok(64 + checked.bytecode_view()?.log_K())
 }
 
 /// The prover's clear endpoint lanes: the bits of its final PC, then the bits of its
