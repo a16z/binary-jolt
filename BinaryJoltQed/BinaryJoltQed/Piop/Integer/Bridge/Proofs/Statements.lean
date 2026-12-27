@@ -63,28 +63,6 @@ open Stages.M (RegisterView)
 variable {O : OracleBundle} (view : BridgeView O) (data : O.Data)
   (values : Fin view.registration.endpointCount → F128) (point : Fin view.logRecords → F128)
 
-/-- The discrepancy of a registered claim includes its actual source and weight. -/
-private def registrationError (claim : Fin (view.registration.endpointCount + 2)) : F128 :=
-  registeredValue view.registration view.live point values claim -
-    virtualClaim (registeredWeight view.registration view.live point claim)
-      (view.virtualSource (registeredSource view.registration claim) data)
-
-/-- A gather has the linear combination of discrepancies from the claims of its source. -/
-private lemma gather_error (coefficients : Fin (view.registration.endpointCount + 2) → F128)
-    (source : Fin view.sourceCount) :
-    gatherValue view.registration view.live point coefficients values source -
-      virtualClaim (gatherWeight view.registration view.live point coefficients source)
-        (view.virtualSource source data) =
-    coefficients ⬝ᵥ (fun claim => if registeredSource view.registration claim = source then
-      registrationError view data values point claim else 0) :=
-  (RegisterView.ofBridge view).gatherValue_sub_virtualClaim data values point coefficients source
-
-/-- A false input leaves a false registered claim except with the membership-point error. -/
-private lemma membership_error_bound (hfalse : (values, data) ∉ coverageInputLanguage view) :
-    Pr{let p ← $ᵗ (Fin view.logRecords → F128)}[registrationError view data values p = 0] ≤
-      (view.logRecords : ℝ≥0∞) / Fintype.card F128 :=
-  (RegisterView.ofBridge view).prob_claimError_eq_zero_le data values hfalse
-
 /-- Coverage accepts every honest run and preserves all true claims. -/
 theorem coverage_complete : CoverageComplete := by
   intro O view oracle
@@ -204,56 +182,21 @@ theorem cycleGather_ends_at_native_point : CycleGatherEndsAtNativePoint := by
   simp only [tailPoint, hRounds, Fin.val_cast]
 
 /-- The pointer-weighted sum over cycles is the pullback to live records. -/
-theorem gather_claim_identity : GatherClaimIdentity := by
-  intro O view weights source data hVirtual hLive
-  rw [cubeSum_eq_sum, virtualClaim, Finset.sum_comm (f := fun record bit =>
-    weights source record bit * view.virtualSource source data record bit)]
-  refine Finset.sum_congr rfl fun bit _ => ?_
-  simp only [prefixGatherSummand, map_sum, map_mul, eval_tableExtension_vertex,
-    pushedWeightTable, Finset.sum_mul]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun record _ => ?_
-  by_cases h : record.val < view.live
-  · simp only [h, ite_true, hVirtual source record bit h, Finset.mul_sum, mul_assoc]
-  · simp only [h, ite_false, hLive record bit (le_of_not_gt h), zero_mul, Finset.sum_const_zero]
+theorem gather_claim_identity : GatherClaimIdentity :=
+  fun view weights source data _ hLive => cubeSum_prefixGatherSummand view weights source data hLive
 
 /-- Both gathers multiply two multilinear extensions and sum the products. -/
 theorem gather_summands_bounded : GatherSummandsBounded := by
   intro O view weights data
-  constructor
-  · intro source coordinate
-    unfold prefixGatherSummand
-    refine (MvPolynomial.degreeOf_sum_le _ _ _).trans (Finset.sup_le fun cycle _ => ?_)
-    exact (MvPolynomial.degreeOf_mul_le _ _ _).trans
-      (Nat.add_le_add (degreeOf_tableExtension _ _) (degreeOf_tableExtension _ _))
-  · intro pending coordinate
-    unfold cycleGatherSummand
-    refine (MvPolynomial.degreeOf_sum_le _ _ _).trans (Finset.sup_le fun source _ => ?_)
-    refine (MvPolynomial.degreeOf_mul_le _ _ _).trans
-      (Nat.add_le_add ?_ (degreeOf_tableExtension _ _))
-    refine (MvPolynomial.degreeOf_mul_le _ _ _).trans ?_
-    rw [MvPolynomial.degreeOf_C, zero_add]
-    exact degreeOf_tableExtension _ _
-
-/-- A shape-independent observation of a gather ignores its transport along the replicated list. -/
-private theorem observe_gather {α : Type} (view : BridgeView O)
-    (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
-    (member : Fin (gatherShapes view.sourceCount).length)
-    (observe : ∀ {s}, HostedMember O s → α) :
-    observe (gatherMembers view weights member) =
-      observe (prefixGatherMember view weights (Fin.cast (by simp [gatherShapes]) member)) := by
-  have hShape : (gatherShapes view.sourceCount).get member = prefixGatherShape := by
-    unfold gatherShapes at member ⊢
-    change (List.replicate view.sourceCount prefixGatherShape)[member.val]'member.isLt = _
-    simp
-  have hTransport : ∀ (s : MemberShape) (h : s = prefixGatherShape)
-      (m : HostedMember O prefixGatherShape),
-      observe (show HostedMember O s by rw [h]; exact m) = observe m := by
-    intro s h m
-    subst s
-    rfl
-  exact hTransport _ hShape
-    (prefixGatherMember view weights (Fin.cast (by simp [gatherShapes]) member))
+  refine ⟨fun source => prefixGatherSummand_degreeOf_le view weights source data,
+    fun pending coordinate => ?_⟩
+  unfold cycleGatherSummand
+  refine (MvPolynomial.degreeOf_sum_le _ _ _).trans (Finset.sup_le fun source _ => ?_)
+  refine (MvPolynomial.degreeOf_mul_le _ _ _).trans
+    (Nat.add_le_add ?_ (degreeOf_tableExtension _ _))
+  refine (MvPolynomial.degreeOf_mul_le _ _ _).trans ?_
+  rw [MvPolynomial.degreeOf_C, zero_add]
+  exact degreeOf_tableExtension _ _
 
 /-- True native claims and coverage values give both groups of prefix inputs. -/
 theorem slotsPrefix_input_of_coverage : SlotsPrefixInputOfCoverage := by
@@ -265,7 +208,7 @@ theorem slotsPrefix_input_of_coverage : SlotsPrefixInputOfCoverage := by
   · intro member
     let source := Fin.cast (show (gatherShapes view.sourceCount).length = view.sourceCount by
       simp [gatherShapes]) member
-    have hSum := observe_gather view weights member (fun m => cubeSum (m.summand data))
+    have hSum := observe_gatherMembers view weights member (fun m => cubeSum (m.summand data))
     have hBound := (gather_summands_bounded view weights data).1 source
     simp only [slotsPrefixInput, Fin.append_right, Function.comp_apply]
     rw [hSum]
@@ -276,29 +219,17 @@ theorem slotsPrefix_input_of_coverage : SlotsPrefixInputOfCoverage := by
         (gatherWeight_onLive view _ _ source)]
     exact hCoverage source
 
-/-- At a fixed word-bit point the prefix evaluation sums the cycle gather over the cycle cube. -/
-private theorem cycle_sum (view : BridgeView O)
-    (weights : Fin view.sourceCount → Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
-    (pending : PendingCycleClaim view.sourceCount) (data : O.Data) :
-    cubeSum (cycleGatherSummand view weights pending data) =
-      ∑ source, pending.alphas source * MvPolynomial.eval pending.bitPoint
-        (prefixGatherSummand view weights source data) := by
-  rw [cubeSum_eq_sum]
-  simp only [cycleGatherSummand, map_sum, map_mul, MvPolynomial.eval_C, eval_tableExtension_vertex]
-  simp only [map_sum, map_mul, prefixGatherSummand, eval_tableExtension, Finset.mul_sum, mul_assoc]
-  rw [Finset.sum_comm]
-  rfl
-
 /-- The output residual is the pending claim after reindexing the replicated gather members. -/
 theorem prefix_residual_is_pending : PrefixResidualIsPending := by
   intro O shape native view weights output data _ hOutput
   change output.2.2.2.2 = cubeSum (cycleGatherSummand view weights
     (pendingOfPrefix shape view.sourceCount output) data)
-  rw [hOutput.1.2, cycle_sum]
+  rw [hOutput.1.2, cubeSum_cycleGatherSummand]
   let e := finCongr (show (gatherShapes view.sourceCount).length = view.sourceCount by
     simp [gatherShapes])
   refine Fintype.sum_equiv e _ _ fun member => ?_
-  have hPoly := observe_gather view weights member (fun m => prefixMemberPolynomial wordBits m data)
+  have hPoly :=
+    observe_gatherMembers view weights member (fun m => prefixMemberPolynomial wordBits m data)
   rw [hPoly]
   have hBound := (gather_summands_bounded view weights data).1 (e member)
   have hMember : prefixMemberPolynomial wordBits (prefixGatherMember view weights (e member)) data =
@@ -431,18 +362,6 @@ theorem cycleHost_knowledge_sound : CycleHostKnowledgeSound := by
     (cycleHost_round_by_round_sound native view weights pending reads hNative hInterface)
 
 /-! ### Record preparation -/
-
-/-- Sum over records first to separate each bit weight from its cycle indicator. -/
-private lemma pushed_at_point {O : OracleBundle} (view : BridgeView O)
-    (certificate : PointerCertificateView view) (data : O.Data)
-    (weight : Fin (2 ^ view.logRecords) → Fin (2 ^ wordBits) → F128)
-    (bits : Fin wordBits → F128) (cycles : Fin view.logT → F128)
-    (hLive : WeightsOnLive view.live weight) :
-    multilinearAt cycles (atBitPoint bits (pushedWeightTable view weight data)) =
-      ∑ i : Fin (2 ^ view.logRecords),
-        weightAtBit weight bits i * digitProduct certificate data cycles i :=
-  multilinearAt_pushedWeightTable view certificate data weight bits cycles
-    ((pointer_residual_degrees view certificate data).1 cycles) hLive
 
 /-- The trace facts give a true record preparation input. -/
 theorem record_input_of_trace : RecordInputOfTrace := fun view certificate _ _ _ _ reads =>
