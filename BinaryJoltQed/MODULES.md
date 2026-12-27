@@ -2389,6 +2389,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Outer/Hosted.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Hosted.lean) | The hosted `spartan.outer` of RV64IM, after its draws | hand-written |
 | [`Piop/Stages/M/Outer/HostedRv64im.lean`](BinaryJoltQed/Piop/Stages/M/Outer/HostedRv64im.lean) | The hosted `spartan.outer` of RV64IM after its draws | hand-written |
 | [`Piop/Stages/M/Outer/Prologue.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Prologue.lean) | One draw of the prologue of `spartan.outer` | hand-written |
+| [`Piop/Stages/M/Outer/Script.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Script.lean) | `spartan.outer` of RV64IM as one block | hand-written |
 | [`Piop/Stages/M/Outer/Sparse.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Sparse.lean) | The sparse prologue of `spartan.outer` as a list of draws | hand-written |
 | [`Piop/Stages/M/Outer/WithPrologue.lean`](BinaryJoltQed/Piop/Stages/M/Outer/WithPrologue.lean) | `spartan.outer` of RV64IM with its prologue inside one stage | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeCert.lean) | The configured `memory.bytecode` is certified | hand-written |
