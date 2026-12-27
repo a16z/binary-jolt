@@ -25,11 +25,14 @@ none of these runs exactly this stage.
   Sum-check claim after the draw of `τ`, and the true values.
 * `laneEqTable`, `laneSummand`: the table `eq(τ, ·)` and the member's polynomial.
 * `laneOuterDraw`, `laneOuterBatch`, `laneOuterStage`: the draw, the batch and the stage.
+* `laneOuterTranscript`: a transcript of the stage, from `τ`, `β`, the rounds and the sent values.
 
 ## Main statements
 
 * `laneOuterStage_pre`, `laneOuterStage_post`, `laneOuterStage_errBound`: the claims and the
   error `(4t + 25) / |F|`.
+* `eval_laneOuter`: the verifier's checks, the round checks from the claim `0` and the terminal
+  check `v' = β · eq(τ, r) · (az · bz + cz)`.
 * `spartanOuterStage_pre_iff_lane`, `spartanOuterStage_post_iff_lane`,
   `spartanOuterStage_errBound_eq_lane`: the stage `spartanOuterStage` over a bit table is this
   stage at the routed witness `outerLaneWitness`, in its claims and its error, for any public
@@ -161,6 +164,47 @@ theorem laneOuterStage_errBound :
     nsmul_eq_mul, Nat.cast_ofNat, ENNReal.coe_div q]
   push_cast [div_eq_mul_inv]
   ring
+
+/-! ## The verifier's checks -/
+
+/-- **The transcript of `spartan.outer` over a lane witness**, in transcript order: the point
+`τ`, the batching coefficient `β`, the rounds and the sent values `az`, `bz`, `cz`. -/
+def laneOuterTranscript (τ : Fin (6 + t) → F128) (β : Unit → F128)
+    (rounds : OracleTranscript (laneOuterBatch t laneOf).roundsSpec)
+    (sent : SpartanOuterValues) : OracleTranscript (laneOuterStage t laneOf).spec :=
+  (laneOuterDraw t laneOf).seqTranscript (input := id) (laneOuterBatch t laneOf).stage
+    ⟨τ, ⟨⟩⟩ ((laneOuterBatch t laneOf).transcript β rounds sent)
+
+/-- **The verifier's checks of `spartan.outer` over a lane witness**, in transcript order, the
+same as over a bit table (`eval_spartanOuter`): on the draws `τ` and `β`, the rounds and the sent
+values, the round checks of the rounds decoded from the claim `0`, which give the point `r` and
+the final value `v'`, then the terminal check `v' = β · eq(τ, r) · (az · bz + cz)`. The stage
+outputs `ρ₁ = r_{0..5}`, `r₁ = r_{6..}` and the sent values. The witness enters no check: it is
+read only by the output claims.
+`crates/binary-jolt-verifier/src/stages/spartan/lane/spartan_outer.rs::expected_output`
+(line 118) -/
+theorem eval_laneOuter (x : SpartanOuterInput) (d : O.Data) (τ : Fin (6 + t) → F128)
+    (β : Unit → F128) (rounds : OracleTranscript (laneOuterBatch t laneOf).roundsSpec)
+    (sent : SpartanOuterValues) :
+    ((laneOuterStage t laneOf).script x).eval d (laneOuterTranscript t laneOf τ β rounds sent) =
+      let B := laneOuterBatch t laneOf
+      let tr := B.decode 0 rounds
+      let r := B.point tr
+      (B.roundChecks 0 tr ++
+          [⟨"terminal", decide (B.finalValue 0 tr =
+            β () * (eq τ r * (sent.az * sent.bz + sent.cz)))⟩],
+        ⟨fun i => r (Fin.castAdd t i), fun i => r (Fin.natAdd 6 i), sent⟩, d) := by
+  have claim (y m) : (laneOuterBatch t laneOf).claim y m = 0 := rfl
+  have window (m) : (laneOuterBatch t laneOf).window m = MemberWindow.full := rfl
+  have sum (f : (laneOuterBatch t laneOf).Member → F128) : ∑ m, f m = f () :=
+    Fintype.sum_unique (ι := Unit) f
+  dsimp -zeta only [laneOuterStage, laneOuterDraw, laneOuterTranscript]
+  refine (eval_drawStage_seq (laneOuterBatch t laneOf) _ x d τ β rounds sent).trans ?_
+  simp only [BatchSpec.Terminal, BatchSpec.residual, BatchSpec.combinedClaim, BatchSpec.expected,
+    claim, window, MemberWindow.idleScale_full, sum, mul_zero, mul_one,
+    show (laneOuterBatch t laneOf).deferred = none from rfl, reduceCtorEq,
+    ite_false, ne_eq, not_true_eq_false, false_or, Option.map_none]
+  rfl
 
 /-! ## The stage over a bit table -/
 
