@@ -78,15 +78,7 @@ impl RecordLayout {
         })
     }
 
-    pub(crate) fn rounds(&self) -> usize {
-        self.rounds
-    }
-
-    pub(crate) fn degree(&self) -> u8 {
-        self.degree
-    }
-
-    pub(crate) fn outputs(&self) -> usize {
+    fn outputs(&self) -> usize {
         self.columns - 3
     }
 
