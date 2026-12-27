@@ -1,6 +1,139 @@
-use super::super::mixed::{plans, source, Scenario};
+use super::super::mixed::{checked_plans, plans, port_layout, Scenario};
+use super::super::source::{Slab, SourceRanges, SourceTables};
 use super::super::{ReplayColumns, TRACE_COLUMNS};
 use super::*;
+use crate::device::MEMORY_VALUE;
+use std::error::Error;
+
+fn source<'a>(
+    rows: u64,
+    prefixes: &'a DeviceTable<u32>,
+    tables: [Option<&'a DeviceTable<u64>>; 3],
+) -> (SourceRanges, SourceTables<'a>) {
+    let [words, calls, changes] = tables.map(|t| t.map_or(0, DeviceTable::len) as u64);
+    let slab = |words| Slab { first: 0, words };
+    let [tape, ports, posts] = tables.map(slab);
+    let ranges = SourceRanges {
+        rows: 0..rows,
+        tape: 0..words,
+        ports: 0..calls / 3,
+        posts: 0..changes,
+        x32: 0,
+    };
+    let inputs = SourceTables {
+        tape,
+        overflow: slab(None),
+        ports,
+        posts,
+        prefixes,
+    };
+    (ranges, inputs)
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "test trace creates an authentic proof scope"
+)]
+fn fixture_identity() -> HistoryIdentity {
+    use binary_jolt_prover::plane::WitnessTraceRef;
+    use binary_jolt_prover::state::BinaryProofState;
+    use binary_jolt_prover::test_programs::{program_fixture, Program};
+    use binary_jolt_verifier::HashSuite;
+
+    let (_, _, witness) = program_fixture(Program::CountingLoop, 6);
+    let proof = match witness.trace() {
+        WitnessTraceRef::Narrow(t) => BinaryProofState::for_witness(t).unwrap().proof_scope(),
+        WitnessTraceRef::Wide(t) => BinaryProofState::for_witness(t).unwrap().proof_scope(),
+    };
+    HistoryIdentity {
+        proof,
+        cut: 1,
+        generation: 1,
+        statement: [1; 32],
+        program: [2; 32],
+        descriptor: [3; 32],
+        suite: HashSuite::Sha3_256,
+        incoming: [4; 32],
+        lowest_address: 0,
+        address_bits: 8,
+        log_t: 9,
+    }
+}
+
+fn check_cached_projection() -> Result<(), Box<dyn Error>> {
+    use super::super::super::{Binding, Pending, PortBinding, PROGRESS_WORDS};
+    use super::super::{IndexedProjection, Retained};
+    use binary_jolt_isa::BigintFlavour;
+    let bigint = BigintFlavour::from_index(0).ok_or_else(invalid)?;
+    let (plan, recipe) = checked_plans(8, Scenario::Mixed, Some(bigint))?;
+    let mut shape = Shape::new(9, 1, Vec::new());
+    let layout = port_layout(&mut shape, &plan, &recipe, 0)?;
+    let a = recipe.clone().declare(&mut shape, MEMORY_VALUE + 1)?;
+    let b = recipe.declare(&mut shape, MEMORY_VALUE + 1)?;
+    let image = shape.table(128, 0..=MEMORY_VALUE + 1)?;
+    let ctx = ProofContext::unsubmitted(&shape)?;
+    let id = fixture_identity();
+    let first = a.reserve(&ctx, id)?;
+    let retry = b.reserve(&ctx, id)?;
+    let fields = ctx.reserve(image, 128)?.into_read_only();
+    let projection = IndexedProjection {
+        retained: Arc::new(Retained {
+            identity: id,
+            receipt: first.receipt.reader(),
+            final_words: fields.clone(),
+            plan: Arc::clone(&a.plan),
+            leases: first.directory.leases.clone(),
+            rules: fields.clone(),
+            masks: [None, None],
+        }),
+        records: Some(
+            ctx.reserve(layout.records.ok_or_else(invalid)?, layout.counts.groups)?
+                .into_read_only(),
+        ),
+        prefix: None,
+        address: fields.clone(),
+        bit: fields,
+    };
+    let binding = PortBinding(&layout);
+    let pending = Pending {
+        projection,
+        progress: ctx.reserve(layout.progress, PROGRESS_WORDS)?,
+        terminal: [7, 11],
+    };
+    *layout.state.lock().map_err(|_| invalid())? =
+        Some((id.proof, Binding::Resident(Some(pending))));
+    let token = first.invocation();
+    let cached = binding.pending(id, token)?.projection;
+    for (slot, stride) in [16, 67, BigintFlavour::WORDS, 2, 4].into_iter().enumerate() {
+        let family = cached.family(slot)?;
+        assert_eq!(family.stride(), stride);
+        assert_eq!(family.data().ok_or_else(invalid)?.len(), stride);
+        match family.headers().ok_or_else(invalid)? {
+            RetainedHeaders::Crossing(t) => assert!(slot >= 3 && t.len() == 1),
+            RetainedHeaders::Call(t) => assert!(slot < 3 && t.len() == 4),
+        }
+    }
+    // keep: (b) The late bigint consumer reads changes, never the pre-call operands.
+    let FamilyHistory::Bigint { old, deltas, .. } = &first.families[2] else {
+        return Err(invalid().into());
+    };
+    let data = cached.family(2)?;
+    let payload = data.data().ok_or_else(invalid)?;
+    assert!(!payload.lease.same_claim(&old.lease));
+    assert!(payload.lease.same_claim(&deltas.lease));
+    let (_, fault) = cached.pending_image(id, token)?;
+    assert!(fault.lease.same_claim(&first.receipt.failure().lease));
+    assert!(!fault.lease.same_claim(&retry.receipt.failure().lease));
+    let other = HistoryIdentity {
+        cut: id.cut + 1,
+        ..id
+    };
+    for (key, attempt) in [(id, retry.invocation()), (other, token)] {
+        assert!(binding.indexed_projection(key, attempt).is_err());
+        assert!(cached.pending_image(key, attempt).is_err());
+    }
+    Ok(())
+}
 
 // keep: (b) A cached projection cannot certify a retry with the same cut and generation.
 #[test]

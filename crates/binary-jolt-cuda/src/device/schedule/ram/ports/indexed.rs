@@ -360,17 +360,6 @@ impl IndexedHistory {
     pub fn failure(&self) -> &DeviceTable<u32> {
         self.retained.receipt.failure()
     }
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(super) fn images(
-        &self,
-        expected: HistoryIdentity,
-        invocation: u64,
-    ) -> Result<(&DeviceTable<F128>, &DeviceTable<F128>), ScheduleError> {
-        if !self.retained.matches(expected, invocation) {
-            return Err(invalid());
-        }
-        Ok((&self.initial, &self.retained.final_words))
-    }
 }
 
 /// Only the router that produced the weights can attest their draw lease.
