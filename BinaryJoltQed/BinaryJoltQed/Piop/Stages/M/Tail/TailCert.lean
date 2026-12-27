@@ -323,8 +323,9 @@ claims before the tail (`MTailInputHolds`) to nothing pending, with the soundnes
 hypotheses: the trace view and the bit table read the same committed data (`TableAgrees`); the
 configured register and store selectors are those of the admitted rows (`ReadRowsAgree`); and the
 pointer claims of `reduce.cycles` hold exactly when the record reduction's reads do
-(`PointerTensorsHold`, `PointerTensorsDetermine`). The last three are unproved facts about the
-admission and the bridge. -/
+(`PointerTensorsHold`, `PointerTensorsDetermine`). `ReadRowsAgree` is unproved; the two premises
+about the pointer claims hold for the family that Rust builds
+(`M.rv64imTailOStage_cert_pointerFamily`). -/
 theorem rv64imTailOStage_cert (agrees : TableAgrees view bitsOf)
     (rows : ReadRowsAgree bview.bytecode)
     (pointers : PointerTensorsHold family (TensorClaimHolds view))
