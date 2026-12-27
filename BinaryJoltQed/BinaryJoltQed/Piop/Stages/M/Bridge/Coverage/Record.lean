@@ -40,9 +40,8 @@ $\sum_i \Omega_j(i, r_{\mathrm{bit}}) \prod_u D_u(i)$ (`M.bridgeRecordView_trueP
 
 ## Implementation notes
 
-The vertex evaluation of the record summand is proved again here, privately, because the copy in
-`Integer/Bridge/Proofs/Record.lean` imports the bridge statements, which reach the cycle reduction
-definitions that this layer does not import. Two premises of the main statement are facts about
+The vertex evaluation of the record summand is the shared
+`Integer.Bridge.eval_recordSummand_vertex`. Two premises of the main statement are facts about
 other components: `M.CycleSources.PushesRecords` (the cycle gather's weight tables are the
 bridge's pushed weights) and `Integer.Bridge.DigitsMatchPointer` at $r_3$, which
 `Integer.Bridge.pointerIdentities_holds` proves outside this layer.
