@@ -1083,7 +1083,7 @@ fn launch_record_groups(
             uses_word_lut |= m_img.uses_word_lut;
         }
         let active_cols: u32 = group_bits.iter().map(|bits| bits.count_ones()).sum();
-        let packed_cols = active_cols.max(1).min(COMPACT_ACTIVE_COLS_MASK);
+        let packed_cols = active_cols.clamp(1, COMPACT_ACTIVE_COLS_MASK);
         let max_active_cols = if skip_one {
             packed_cols | COMPACT_FLAG_SKIP_SAMPLE_ONE
         } else {
@@ -1091,8 +1091,7 @@ fn launch_record_groups(
         };
         let group_slots = u32::try_from(max_slots)
             .map_err(|_| Failure::TableShape)?
-            .max(1)
-            .min(args.max_slots.max(1));
+            .clamp(1, args.max_slots.max(1));
         let offset = compact_partials_fields(first, args.blocks as usize) * size_of::<F128>();
         let words = first * meta_words::<CompactMemberProg>();
         let batch = CompactFamilyRoundArgs {
