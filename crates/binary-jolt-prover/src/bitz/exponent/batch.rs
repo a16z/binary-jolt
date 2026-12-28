@@ -24,14 +24,12 @@ use binary_jolt_verifier::{
     bitz::{
         exponent::{
             batch::{Batch, ARITY, ARITY_LOG},
-            bind_terminal_partials,
             gkr::{child_point, combine_children, product, ForestClaim},
             proof::{ExponentSend, ProofWriter},
-            terminal_root, BitzError, PublicInput,
+            BitzError, PublicInput, Terminal,
         },
         generator::{partial_bases, RowBases},
         plan::TreeShape,
-        tensor::CoefficientTensor,
     },
     chains::Chains,
     transcript::{absorb, Fields128},
@@ -67,11 +65,11 @@ pub(super) fn prove<T: FieldTranscript<F128> + ProverTranscript>(
     let rows = if input.levels.is_empty() {
         Vec::new()
     } else {
-        row_bases(input, &input.level_tensors()?)
+        input.row_bases(&input.level_tensors()?)
     };
     prove_with_forests(
         input,
-        witness.terminal_partials(),
+        input.terminal(witness.terminal_partials())?,
         &rows,
         (transcript, output, sends),
         |requests, padded_rows, columns| cpu_forests(witness, requests, padded_rows, columns),
@@ -131,11 +129,11 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
     (mut output, sends): Stream<'_>,
     finish: impl FnOnce(BitzProof, &mut T, Stream<'_>) -> Result<R, BinaryJoltProverError>,
 ) -> Result<R, BinaryJoltProverError> {
-    let rows = row_bases(input, &input.level_tensors().map_err(error)?);
-    let partials = witness.terminal_partials();
+    let rows = input.row_bases(&input.level_tensors().map_err(error)?);
+    let terminal = input.terminal(witness.terminal_partials()).map_err(error)?;
     let head = forest_head(
         input,
-        partials,
+        terminal,
         &rows,
         (transcript, output.as_deref_mut(), &mut *sends),
         |requests, padded, columns| cpu_forests(witness, requests, padded, columns),
@@ -150,7 +148,7 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
             let mut standalone = ClearSends;
             let proof = prove_layers(
                 input,
-                partials,
+                terminal,
                 &rows,
                 head,
                 plan,
@@ -163,22 +161,6 @@ pub(crate) fn prove_ticked<T: PreparedTranscript, R>(
     )
 }
 
-pub(super) fn row_bases<'q>(
-    input: &PublicInput<'_, 'q>,
-    tensors: &[CoefficientTensor<'q>],
-) -> Vec<RowBases> {
-    input
-        .levels
-        .as_slice()
-        .iter()
-        .zip(tensors)
-        .zip(input.row_sources())
-        .map(|((level, tensor), source)| {
-            RowBases::new(&input.prime, tensor, usize::from(level.r()), source)
-        })
-        .collect()
-}
-
 pub(super) struct ForestRequest<'a> {
     pub(super) leaves: Leaves,
     pub(super) level: usize,
@@ -188,7 +170,7 @@ pub(super) struct ForestRequest<'a> {
 
 pub(super) fn prove_with_forests<'r, T, F>(
     input: &PublicInput<'_, '_>,
-    partials: &[u128],
+    terminal: Terminal<'_>,
     rows: &'r [RowBases],
     (transcript, mut output, sends): (&mut T, Option<&mut Output>, &mut dyn Sends<F128>),
     make_forests: impl FnOnce(
@@ -204,7 +186,7 @@ where
 {
     let Some(head) = forest_head(
         input,
-        partials,
+        terminal,
         rows,
         (transcript, output.as_deref_mut(), &mut *sends),
         make_forests,
@@ -218,7 +200,7 @@ where
     let plan = Chains::new(Some(input.levels), None);
     prove_layers(
         input,
-        partials,
+        terminal,
         rows,
         head,
         plan,
@@ -232,7 +214,7 @@ type ForestHead<F> = (ProofWriter, Vec<BatchedForest<F>>, ForestClaim);
 
 fn forest_head<'r, T, F>(
     input: &PublicInput<'_, '_>,
-    partials: &[u128],
+    terminal: Terminal<'_>,
     rows: &'r [RowBases],
     (transcript, mut output, sends): (&mut T, Option<&mut Output>, &mut dyn Sends<F128>),
     make_forests: impl FnOnce(
@@ -245,16 +227,16 @@ where
     T: FieldTranscript<F128> + ProverTranscript,
     F: BatchedForestLayers,
 {
-    let Some(terminal) = input.levels.terminal() else {
+    let Some(last) = input.levels.terminal() else {
         return Ok(None);
     };
     let batch = Batch::new(input.levels);
-    if let Some(out) = output.as_deref_mut() {
+    if let (Some(out), Terminal::Disclosed(partials)) = (output.as_deref_mut(), terminal) {
         for value in partials {
             out.append("bitz.partial", "u128", &value.to_le_bytes());
         }
     }
-    bind_terminal_partials(transcript, partials).map_err(BitzError::from)?;
+    terminal.bind(transcript).map_err(BitzError::from)?;
     let mut component = ProofWriter::default();
     let mut writer = Messages::new(&mut component, output, sends);
     let columns = draw_point(
@@ -296,7 +278,7 @@ where
         }
         roots.push(root);
     }
-    let terminal_root = terminal_root(&root_weights(&columns, terminal.left())?, partials);
+    let terminal_root = terminal.root(&root_weights(&columns, last.left())?);
     if forests
         .last()
         .is_none_or(|forest| forest.claim() != terminal_root)
@@ -318,7 +300,7 @@ where
 
 fn prove_layers<T, F>(
     input: &PublicInput<'_, '_>,
-    partials: &[u128],
+    terminal: Terminal<'_>,
     rows: &[RowBases],
     (
         mut writer,
@@ -448,7 +430,7 @@ where
         &mut keccak,
     );
     batch.bind_leaves(transcript, &messages.send(ExponentSend::Leaves, &leaves))?;
-    let claims = batch.bit_claims(&point, &leaves, partials, rows)?;
+    let claims = batch.bit_claims(&point, &leaves, terminal, rows)?;
     Ok(BitzProof {
         bytes: writer.finish(),
         claims,

@@ -5,9 +5,11 @@
 //! (`prod_i L(i,j) = g^T_j`) and modulo 2 by a parity claim at the final
 //! left-leaf column point. Both sides lie below 2^128 when `q < 2^(128 - r_max)`, so together
 //! they give exact equality. A nonterminal level's partial bits are the next
-//! level's input; the terminal level discloses its partials.
+//! level's input; the terminal level discloses its partials, except that the
+//! merged terminal of a chain with a pad block commits the quotient
+//! `k = (T - lift(u_*)) / q` and its forest checks `g^T g^(-k q) = g^lift(u_*)`.
 //!
-//! Transcript: [`bind_terminal_partials`] after the caller's
+//! Transcript: [`Terminal::bind`] after the caller's
 //! auxiliary commit session, then `IntegerBitz`, the shared column point,
 //! the nonterminal roots, and the slot point. One arity-four forest reduces
 //! the combined root to a padded leaf. The disclosed unpadded leaves and the
@@ -29,7 +31,7 @@ use self::{
 };
 use crate::{
     bitz::{
-        generator::{inverse_q_power, pow_g, RowBases, RowSource},
+        generator::{inverse_q_power, pow_g, quotient_rows, RowBases, RowSource},
         plan::{Level, Levels},
         tensor::CoefficientTensor,
     },
@@ -215,10 +217,73 @@ impl<'q> PublicInput<'_, 'q> {
         (sum == self.target).then_some(()).ok_or(BitzError::Target)
     }
 
-    /// How each level's row bases are evaluated; `g^(-q)` is one
-    /// exponentiation shared by every later level.
-    pub fn row_sources(&self) -> Vec<RowSource> {
-        row_source_iter(&self.prime, self.levels).collect()
+    /// Every level's row bases at its tensor; the merged terminal's rows continue with the
+    /// quotient's.
+    pub fn row_bases(&self, tensors: &[CoefficientTensor<'q>]) -> Vec<RowBases> {
+        let q = self.prime.modulus().value();
+        (self.levels.as_slice().iter().zip(tensors))
+            .zip(row_source_iter(&self.prime, self.levels))
+            .map(|((level, tensor), source)| {
+                let mut rows = RowBases::new(&self.prime, tensor, usize::from(level.r()), source);
+                if level.has_quotient() {
+                    for (base, parity) in quotient_rows(q, level.r()) {
+                        rows.bases.push(base);
+                        rows.parities.push(parity);
+                    }
+                }
+                rows
+            })
+            .collect()
+    }
+
+    /// The terminal side for the disclosed `partials`. A chain with a pad block discloses
+    /// none: it meets the target `u_*` through its committed quotient.
+    pub fn terminal<'p>(&self, partials: &'p [u128]) -> Result<Terminal<'p>, BitzError> {
+        if !self.levels.terminal().is_some_and(Level::has_quotient) {
+            return Ok(Terminal::Disclosed(partials));
+        }
+        if !partials.is_empty() {
+            return Err(BitzError::Partials {
+                expected: 0,
+                got: partials.len(),
+            });
+        }
+        Ok(Terminal::Quotient(self.prime.to_canonical(self.target)))
+    }
+}
+
+/// What the terminal root and parity read: the disclosed partials, or `lift(u_*)` for the
+/// merged terminal, whose forest multiplies in the committed quotient.
+#[derive(Clone, Copy, Debug)]
+pub enum Terminal<'a> {
+    Disclosed(&'a [u128]),
+    Quotient(u128),
+}
+
+impl Terminal<'_> {
+    /// Binds the disclosed partials after the caller's auxiliary commit session; the quotient
+    /// side binds nothing.
+    pub fn bind<T: Transcript>(self, transcript: &mut T) -> Result<(), PayloadError> {
+        if let Self::Disclosed(partials) = self {
+            bind_terminal_partials(transcript, partials)?;
+        }
+        Ok(())
+    }
+
+    /// The terminal root at the column weights `eq(kappa, .)`.
+    pub fn root(self, column_weights: &[F128]) -> F128 {
+        match self {
+            Self::Disclosed(partials) => terminal_root(column_weights, partials),
+            Self::Quotient(target) => pow_g(target),
+        }
+    }
+
+    /// The terminal parity claim's value at the column weights.
+    pub(super) fn parity(self, column_weights: &[F128]) -> F128 {
+        match self {
+            Self::Disclosed(partials) => claims::disclosed_parity(partials, column_weights),
+            Self::Quotient(target) => F128::from_raw(target & 1),
+        }
     }
 }
 
@@ -274,27 +339,9 @@ pub fn verify<T: FieldTranscript<F128>>(
     let Some(opened) = open_leaves(input, partials, proof, transcript)? else {
         return Ok(Vec::new());
     };
-    opened.bit_claims(input, partials)
-}
-
-impl<'q> OpenedLeaves<'q> {
-    fn bit_claims(
-        &self,
-        input: &PublicInput<'_, 'q>,
-        partials: &[u128],
-    ) -> Result<Vec<BitClaim>, BitzError> {
-        let row_bases = input
-            .levels
-            .as_slice()
-            .iter()
-            .zip(&self.tensors)
-            .zip(row_source_iter(&input.prime, input.levels))
-            .map(|((level, tensor), source)| {
-                RowBases::new(&input.prime, tensor, usize::from(level.r()), source)
-            })
-            .collect::<Vec<_>>();
-        Batch::new(input.levels).bit_claims(&self.point, &self.values, partials, &row_bases)
-    }
+    let rows = input.row_bases(&opened.tensors);
+    let terminal = input.terminal(partials)?;
+    Batch::new(input.levels).bit_claims(&opened.point, &opened.values, terminal, &rows)
 }
 
 pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
@@ -312,7 +359,7 @@ pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
         };
     };
     let reads = (&mut reader, &mut ClearDomain);
-    let root = open_root(input.levels, partials, reads, transcript)?;
+    let root = open_root(input.levels, input.terminal(partials)?, reads, transcript)?;
     let batch = Batch::new(input.levels);
     let leaf = verify_forest(batch, root, (&mut reader, &mut ClearDomain), transcript)?;
     let opened = bind_leaves(
@@ -343,18 +390,20 @@ pub(super) fn check_instance<'q>(
     };
     let tensors = input.level_tensors()?;
     let terminal_tensor = tensors.last().ok_or(BitzError::PointShape)?;
-    input.check_target(terminal, terminal_tensor, partials)?;
+    if let Terminal::Disclosed(partials) = input.terminal(partials)? {
+        input.check_target(terminal, terminal_tensor, partials)?;
+    }
     Ok(Some(tensors))
 }
 
 pub(super) fn open_root<T: FieldTranscript<F128>, D: StageDomain>(
     levels: &Levels,
-    partials: &[u128],
+    side: Terminal<'_>,
     (reader, domain): (&mut Stream<'_>, &mut D),
     transcript: &mut T,
 ) -> Result<ForestClaim<D::Value>, BitzError> {
     let terminal = levels.terminal().ok_or(BitzError::PointShape)?;
-    bind_terminal_partials(transcript, partials)?;
+    side.bind(transcript)?;
     let batch = Batch::new(levels);
     let columns = draw_point(
         batch.column_log(),
@@ -372,7 +421,7 @@ pub(super) fn open_root<T: FieldTranscript<F128>, D: StageDomain>(
     let terminal_columns = columns
         .get(..usize::from(terminal.column_log()))
         .ok_or(BitzError::PointShape)?;
-    let terminal_root = terminal_root(&equality_table(terminal_columns)?, partials);
+    let terminal_root = side.root(&equality_table(terminal_columns)?);
     let slot_point = draw_point(
         batch.slot_log(),
         batch.slot_grind_bits::<T>()?,

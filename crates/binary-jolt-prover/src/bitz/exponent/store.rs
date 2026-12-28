@@ -29,6 +29,8 @@ pub enum StoreError {
 pub(super) struct PartialLayout {
     pub(super) row_count: Option<usize>,
     pub(super) tables: Vec<Range<usize>>,
+    /// The word that holds the quotient's digits.
+    pub(super) quotient: Option<usize>,
 }
 
 impl PartialLayout {
@@ -48,13 +50,13 @@ impl PartialLayout {
             }
             _ => return Err(StoreError::Source),
         };
-        if layout.tables().len() != levels.len().saturating_sub(1) {
+        if layout.partials().len() != levels.len().saturating_sub(1) {
             return Err(StoreError::Source);
         }
         let available = row_count.unwrap_or(0) * 4;
-        let mut tables = Vec::with_capacity(layout.tables().len());
+        let mut tables = Vec::with_capacity(layout.partials().len());
         let mut previous_end = 0;
-        for (index, (table, level)) in layout.tables().iter().zip(levels.as_slice()).enumerate() {
+        for (index, (table, level)) in layout.partials().iter().zip(levels.as_slice()).enumerate() {
             let invalid = || StoreError::Table { table: index };
             let bits = 1usize
                 .checked_shl(u32::from(table.log_bits()))
@@ -74,13 +76,25 @@ impl PartialLayout {
             tables.push(start..end);
             previous_end = end;
         }
-        Ok(Self { row_count, tables })
+        let quotient = levels.quotient().map(|(table, _)| {
+            let at = layout.table(table).map(|table| table.offset());
+            match at.map(|offset| usize::try_from(offset / 64)) {
+                Some(Ok(word)) if word == previous_end && word < available => Ok(word),
+                _ => Err(StoreError::Table { table }),
+            }
+        });
+        Ok(Self {
+            row_count,
+            tables,
+            quotient: quotient.transpose()?,
+        })
     }
 }
 
 pub(super) struct PartialStore {
     rows: Option<Arc<[[u64; 4]]>>,
     tables: Vec<Range<usize>>,
+    quotient: Option<usize>,
     terminal: Vec<u128>,
 }
 
@@ -88,7 +102,7 @@ impl PartialStore {
     pub(super) fn new(levels: &Levels, source: Option<&AuxSource>) -> Result<Self, StoreError> {
         let terminal = levels
             .terminal()
-            .map_or_else(Vec::new, |level| vec![0; level.columns()]);
+            .map_or_else(Vec::new, |level| vec![0; level.disclosed_columns()]);
         Self::with_terminal(levels, source, terminal)
     }
 
@@ -104,6 +118,7 @@ impl PartialStore {
         Ok(Self {
             rows,
             tables: layout.tables,
+            quotient: layout.quotient,
             terminal,
         })
     }
@@ -206,14 +221,30 @@ impl PartialStore {
         Ok((source, &mut self.terminal))
     }
 
+    /// Writes the quotient's digits, which fit their one word since `r <= 12`.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the quotient is below 2^r, and r is at most 12"
+    )]
+    pub(super) fn write_quotient(&mut self, quotient: u128) -> Result<(), StoreError> {
+        let rows = self.rows.as_mut().and_then(Arc::get_mut);
+        let word = (self.quotient.zip(rows))
+            .and_then(|(word, rows)| rows.as_flattened_mut().get_mut(word))
+            .ok_or(StoreError::SharedRows)?;
+        *word = quotient as u64;
+        Ok(())
+    }
+
+    /// The word of the quotient's digits.
+    pub(super) fn quotient(&self) -> Option<&[u64]> {
+        let word = self.quotient?;
+        self.rows.as_ref()?.as_flattened().get(word..=word)
+    }
+
     /// Nonterminal output table, indexed from zero rather than including the input bits.
     pub(super) fn table(&self, index: usize) -> Option<&[u64]> {
         let range = self.tables.get(index)?;
         self.rows.as_ref()?.as_flattened().get(range.clone())
-    }
-
-    pub(super) fn terminal_mut(&mut self) -> &mut [u128] {
-        &mut self.terminal
     }
 
     pub(super) fn terminal(&self) -> &[u128] {
