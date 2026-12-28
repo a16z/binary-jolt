@@ -33,7 +33,7 @@ use super::{lane_point, offset, Meta};
 use crate::device::schedule::bytecode::projection::Group;
 
 const ZERO: F128 = F128::from_raw(0);
-pub(super) const REMAP_WORDS: usize = COMPACT_REMAP_COLS.div_ceil(u64::BITS as usize);
+pub(crate) const REMAP_WORDS: usize = COMPACT_REMAP_COLS.div_ceil(u64::BITS as usize);
 
 /// One restricted equality and one disjoint trace gather per scalar family.
 /// Each directory entry indexes a contracted coefficient followed by its point.
