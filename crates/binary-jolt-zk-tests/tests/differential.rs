@@ -983,7 +983,10 @@ fn binary_fronts_overrunning_the_carry_are_refused() {
     let mut metadata = verifier.program().metadata().clone();
     metadata.geometry = StaticGeometry::new(20, 16).unwrap();
     let digest = admission.selected_row().digest();
-    let slot = StaticSlot([1; 32]);
+    let slot = StaticSlot {
+        convention: None,
+        root: [1; 32],
+    };
     let key = ProgramKey::new_descriptor(&(), digest, [0; 32], metadata, slot, &admission);
     let committed = VerifierPreprocessing::committed(key.unwrap(), (), &admission);
     let over = plan(&(committed, statement), 16, [8192, 2048, 2048, 1024]).err();
