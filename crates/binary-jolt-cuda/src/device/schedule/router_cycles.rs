@@ -570,7 +570,7 @@ pub(crate) struct EndpointArgs {
     pub words_len: u32,
     pub blocks: u32,
     pub log_t: u32,
-    pub pad: u32,
+    pub skip_word_mask: u32,
     pub layout: ImageArgs,
 }
 
@@ -841,6 +841,10 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         step: &S,
         kernels: &impl Kernels,
     ) -> Result<(i32, u8), Failure> {
+        self.enqueue_with_skip(step, kernels, 0)
+    }
+
+    fn validate_step<S: Slots<T>>(&self, step: &S) -> Result<RouterCyclesStep, Failure> {
         let planned = self.plan.step_for(step.index(), step.op())?;
         let draws = self.plan.draws_at(planned);
         let last = draws.checked_sub(1).ok_or(Failure::TableShape)?;
@@ -849,10 +853,20 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
             (Ok(_), Ok(_)) => return Err(Failure::TableShape),
             (Ok(_), Err(_)) => {}
         }
+        Ok(planned)
+    }
+
+    pub(crate) fn enqueue_with_skip<S: Slots<T> + StatusField>(
+        &self,
+        step: &S,
+        kernels: &impl Kernels,
+        skip_word_mask: u32,
+    ) -> Result<(i32, u8), Failure> {
+        let planned = self.validate_step(step)?;
         match planned {
             RouterCyclesStep::Round { round, bind } => self.round(step, kernels, round, bind),
             RouterCyclesStep::Terminal { first, len, bind } => {
-                self.terminal(step, kernels, first, len, bind)
+                self.terminal(step, kernels, first, len, bind, skip_word_mask)
             }
         }
     }
@@ -1034,6 +1048,7 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         first: usize,
         len: usize,
         bind: usize,
+        skip_word_mask: u32,
     ) -> Result<(i32, u8), Failure> {
         let _span = tracing::info_span!("cuda.router_cycles.terminal", first, len).entered();
         let plan = self.plan;
@@ -1093,7 +1108,7 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
                     blocks: (resident.prefix + usize::from(resident.prefix < resident.cycles))
                         .div_ceil(THREADS as usize)
                         .min(MAX_BLOCKS) as u32,
-                    pad: 0,
+                    skip_word_mask,
                     layout: args.layout,
                 };
                 launches.push(Launch::Endpoint(&endpoint_args));
@@ -1609,6 +1624,19 @@ pub struct RouterCycles<'p, 't> {
 pub(crate) trait CycleAttachmentProducer {
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>);
 
+    fn pre_terminal_skip_words(&self) -> u32 {
+        0
+    }
+
+    fn enqueue_pre_terminal(
+        &self,
+        _step: &ProducerStep<'_>,
+        _resident: RouterCyclesResident,
+        _first_round_draw: usize,
+    ) -> Result<Status, Failure> {
+        Ok(SUCCESS)
+    }
+
     fn enqueue_round(
         &self,
         step: &ProducerStep<'_>,
@@ -1632,7 +1660,20 @@ pub(crate) trait CycleAttachmentProducer {
 
 impl CycleAttachmentProducer for HostedCycles {
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
-        inputs.extend(self.inputs());
+        self.collect_inputs(inputs);
+    }
+
+    fn pre_terminal_skip_words(&self) -> u32 {
+        self.pre_terminal_skip_words()
+    }
+
+    fn enqueue_pre_terminal(
+        &self,
+        step: &ProducerStep<'_>,
+        resident: RouterCyclesResident,
+        first_round_draw: usize,
+    ) -> Result<Status, Failure> {
+        self.enqueue_pre_terminal(step, resident, first_round_draw)
     }
 
     fn enqueue_round(
@@ -1828,8 +1869,25 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
 
     fn enqueue(&self, step: ProducerStep<'_>) -> Result<(i32, u8), Failure> {
         let plan = self.native.core.plan;
-        let planned = plan.step_for(step.index(), step.op())?;
-        let (mut status, degree) = self.native.core.enqueue(&step, &Cuda)?;
+        let planned = self.native.core.validate_step(&step)?;
+        let mut skip_word_mask = 0u32;
+        if matches!(planned, RouterCyclesStep::Terminal { first: 0, .. }) {
+            for member in self.hosted {
+                skip_word_mask |= member.producer.pre_terminal_skip_words();
+                let pre = member.producer.enqueue_pre_terminal(
+                    &step,
+                    self.resident,
+                    plan.first_round_draw(),
+                )?;
+                if pre != SUCCESS {
+                    return Ok((pre, 0));
+                }
+            }
+        }
+        let (mut status, degree) =
+            self.native
+                .core
+                .enqueue_with_skip(&step, &Cuda, skip_word_mask)?;
         for member in self.hosted {
             if status != SUCCESS {
                 break;
