@@ -151,7 +151,7 @@ impl RegistrationDescriptor {
         if !self.is_zero_knowledge() || !scheduled {
             return Err(AdmissionError::RouteUndefined);
         }
-        self.validate_catalog_counts(&shape.counts, shape.log_T)?;
+        self.validate_reserved_counts(&shape.counts, shape.log_T)?;
         let version = if self.fields.configuration.xbigint() {
             BitzVersion::XBIGINT
         } else {

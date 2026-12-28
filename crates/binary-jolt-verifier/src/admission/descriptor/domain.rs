@@ -1,3 +1,5 @@
+#[cfg(any(test, feature = "test-utils"))]
+use super::versions::check_integer_record_law;
 use super::versions::{
     check_m_capacity, xbigint_single_class_cap, IntegerRecordBudget, MAX_M_RECORDS,
 };
@@ -432,6 +434,34 @@ impl RegistrationDescriptor {
         trace_bits: u8,
     ) -> Result<(), DomainError> {
         self.validate_catalog_counts(&catalog_counts(counts), trace_bits)
+    }
+
+    /// The record law before a BitZ ZK selection: [`Self::validate_catalog_counts`], an
+    /// integer domain for every nonzero count, as [`Self::check_capacities`] requires of a
+    /// reservation, and the configuration's aggregate law.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub(crate) fn validate_reserved_counts(
+        &self,
+        counts: &[u64; IntegerClass::COUNT],
+        trace_bits: u8,
+    ) -> Result<(), DomainError> {
+        self.validate_catalog_counts(counts, trace_bits)?;
+        let integer = |id| {
+            (self.fields().record_domains.iter()).any(|domain| {
+                domain.key.component_slot == INTEGER_SLOT && domain.key.class_id == id
+            })
+        };
+        if (0..)
+            .zip(counts)
+            .any(|(id, &count)| count != 0 && !integer(id))
+        {
+            return Err(DomainError::Declarations);
+        }
+        let (m, bigint) = counts.split_at(MOpcode::ALL.len());
+        let shape = DomainError::Declarations;
+        let m = m.try_into().map_err(|_| shape.clone())?;
+        let bigint = bigint.try_into().map_err(|_| shape)?;
+        check_integer_record_law(self.fields().configuration, m, bigint)
     }
 
     /// The record law of [`Self::validate_integer_counts`] over M and Xbigint counts in

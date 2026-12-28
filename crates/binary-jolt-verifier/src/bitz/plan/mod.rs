@@ -36,7 +36,7 @@ pub use geometry::{
 pub use late::{Placement, SparseDims};
 pub use layout::{Layout, Part, Rectangle};
 pub(crate) use prime::exact_q_grind;
-#[cfg(feature = "test-utils")]
+#[cfg(any(test, feature = "test-utils"))]
 pub use prime::Charge;
 pub use prime::{FqGrind, FqSites, PrimeSource};
 #[cfg(feature = "test-utils")]
@@ -45,7 +45,7 @@ pub(crate) use schedule::BigintFrontier;
 pub use schedule::Schedule;
 #[cfg(feature = "fixture-generation")]
 pub use schedule::{render_frontier, vector_frontiers};
-#[cfg(feature = "test-utils")]
+#[cfg(any(test, feature = "test-utils"))]
 pub use schedule::{zk_schedule, Splits, ZkCandidate, ZkInputs, ZkSchedule};
 #[cfg(all(test, feature = "test-utils"))]
 pub(crate) use version::BIGINT_LAYOUT_SEARCHES;

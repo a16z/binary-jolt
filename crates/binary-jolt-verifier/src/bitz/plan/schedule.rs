@@ -37,7 +37,7 @@ pub(crate) use cut::BigintFrontier;
 mod tests_policy;
 #[cfg(feature = "fixture-generation")]
 pub use generate::{render_frontier, vector_frontiers};
-#[cfg(feature = "test-utils")]
+#[cfg(any(test, feature = "test-utils"))]
 pub use zk::{zk_schedule, Splits, ZkCandidate, ZkInputs, ZkSchedule};
 
 /// Bytes of one encoded H or Fq element.
