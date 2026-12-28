@@ -45,6 +45,7 @@ use binary_jolt_verifier::domain::{StageDomain, TraceRead};
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
+use binary_jolt_verifier::key::ProgramKey;
 use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode, PublicProgram};
 use binary_jolt_verifier::proof::inspect;
@@ -69,7 +70,7 @@ use binary_jolt_zk_verifier::residual::{self, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
     session, verify, Context, Counting, EntryError, Equation, Front, Opening, Recording,
-    ResidualError, ResidualProof, ZkBits,
+    ResidualError, ResidualProof, StaticSlot, ZkBits,
 };
 use common::constants::RAM_START_ADDRESS;
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
@@ -433,25 +434,15 @@ fn under_suite(
         .unwrap()
 }
 
-// keep: (e) a kind-8 public RV64I proof under each hash suite, proved with
-// the ZK driver, lays out the clear proof's stage items, with the endpoint,
-// lookup and stall items that only it sends in their places, between its
-// private trace commitment and its residual, and verifies through `verify` and
-// the planned front. The verifier refuses a flipped root byte, a cut inside the second
-// answer at that answer, a cut final residual byte at its piece, a cut inside
-// the opening's first nonce at that nonce, a flipped nonce at each positive
-// finalizer site, a packing message of nonzero trace, a cut before the bridge
-// nonce and a trailing byte with a wire error, a flipped byte of the private
-// opening, and a proof above the front's ceiling by its length, before
-// `verify` plans the front and before the front's rows read the frame. The
-// front's rows refuse a header of another trace exponent, and the finalizer
-// refuses swapped equations and a read off the clear span before any draw.
-// In every public configuration outside BitZ, a second seed changes the bytes
-// of one trace, a second trace of the same shape keeps every section's offset
-// through the start of the opening, whose length follows its distinct query
-// positions, and both verify. In the configurations with Zbc, Xgf128 or
-// Zicclsm, the Zbc, Xgf128 and straddle guests reserve a record class and are
-// refused.
+// keep: (e) a kind-8 public proof under each hash suite lays out the clear
+// stage items with the ZK-only items in place and verifies; the verifier
+// refuses each tampered root, answer, nonce, opening byte, length and frame at
+// its first check. In every public configuration outside BitZ, a second seed
+// changes the bytes, a second trace of the same shape keeps the layout, and
+// both verify. A committed program with a 3-variable static table is refused.
+// One with 6 variables round-trips its key, registers its lookup read before
+// the stall exit, verifies and is refused against another key's static table.
+// Guests with reserved record classes are refused.
 #[test]
 fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     let backend = BinaryJoltBackend::optimized();
@@ -622,6 +613,57 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let (proof, layout) = prove(1, 7);
         assert_ne!(prove(1, 8).0, proof);
         assert_eq!(prove(2, 7).1, layout);
+        let committed = |immediate, n| {
+            let words = [
+                vec![asm::addi(5, 0, immediate); n],
+                vec![asm::jolt_success()],
+            ];
+            let mode = ProgramMode::Committed;
+            fixture(Program::ShiftXor, 4, words.concat(), 0, mode, configuration)
+        };
+        let seed = || Seed::new([7; 32]);
+        let (statement, zk, witness, _) = committed(1, 1);
+        let narrow = binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed());
+        let width = |e: &_| matches!(e, EntryError::Opening(OpeningError::StaticWidth(3)));
+        assert!(
+            matches!(&narrow, Err(BodyError::Entry(e)) if width(e)),
+            "{narrow:?}"
+        );
+        let ((statement, zk, witness, _), (_, other, _, _)) = (committed(1, 15), committed(2, 15));
+        let proof = binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed());
+        let (proof, verifier) = (proof.unwrap(), zk.verifier());
+        let (admission, key) = (verifier.admission(), verifier.key().unwrap());
+        assert_eq!(key.metadata().geometry.packed_variables(), 6);
+        let digest = admission.selected_row().digest();
+        let read =
+            ProgramKey::<ZkBits>::from_bytes_descriptor(&(), digest, &key.to_bytes(), admission);
+        assert_eq!(read.unwrap().to_bytes(), key.to_bytes());
+        let slot = [&[0, 0xff, StaticSlot::SET][..], &key.static_key().0].concat();
+        assert!(key.to_bytes().windows(35).any(|w| w == slot));
+        let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
+        verify(&proof, &context, verifier).unwrap();
+        let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
+        let shape = (header.log_T, header.log_K_ram);
+        let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
+        let plan = front.plan().unwrap();
+        let stages: Vec<_> = plan
+            .obligations()
+            .iter()
+            .map(|id| &*id.producer().stage)
+            .collect();
+        assert!(
+            stages
+                .windows(2)
+                .any(|w| w == ["memory.lookup", "memory.stall"]),
+            "{stages:?}"
+        );
+        let statics = other.verifier().key().map(|key| key.static_state());
+        let refused = front.finish_with(&plan, (&proof, &context, header), statics);
+        let opening = matches!(
+            refused,
+            Err(EntryError::Verifier(BinaryJoltVerifierError::Opening(_)))
+        );
+        assert!(opening, "{refused:?}");
         if configuration.zbc() || configuration.xgf128() || configuration.zicclsm() {
             let admission = Admission::fixture::<ZkBits>(configuration, public);
             let prepare = binary_fixture::prepare_with_scheme::<ZkDriver>;
@@ -662,9 +704,9 @@ const HIDDEN_ONLY: [(usize, &str, usize); 7] = [
 // keep: (c) at both ends of the admitted trace range, the plan of an RV64I
 // front without records has the closed form's pads and intermediates, and the
 // scheduled level-0 carry holds them with the shape, residual and bridge cells.
-// The ZK row admits only public programs, whose bytecode, encoded rows and
-// halt table each hold `2^n` entries: this one-instruction front peaks at
-// 2.6 GB at `n = 24`, so the admitted 28 would need about 41 GB.
+// A public program's bytecode, encoded rows and halt table each hold `2^n`
+// entries: this one-instruction front peaks at 2.6 GB at `n = 24`, so the
+// admitted 28 would need about 41 GB.
 #[test]
 fn private_trace_carry_covers_the_front() {
     let configuration = Configuration::RV64I;

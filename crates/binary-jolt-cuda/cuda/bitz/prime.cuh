@@ -2,11 +2,7 @@
 
 #include "prime/prime.cuh"
 
-#ifdef __CUDACC__
 #define BITZ_PRIME __device__ inline
-#else
-#define BITZ_PRIME inline
-#endif
 
 namespace bjc_bitz {
 using bjc::PrimeWord;

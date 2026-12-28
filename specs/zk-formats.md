@@ -293,7 +293,7 @@ normal wrapper. Keep failures at distinct entry points separate.
 |---|---|
 | Unrecognized backend, wrong pair or set width | Descriptor parameter checks in step 2 below, before route lookup |
 | Invalid mode mask | `DomainError::Unknown("program modes")` after checking the pair. A valid but incompatible mode fails route classification or metadata validation below. |
-| Impossible scope, missing certificate or disabled role on a recognized pair | `AdmissionError::RouteUndefined` at route or coverage check. Missing continuation profile after coverage gives `AdmissionError::ContinuationNotCertified`. |
+| Impossible scope, missing certificate or disabled role on a recognized pair | `AdmissionError::RouteUndefined` at route or coverage check, or `AdmissionError::JoinUncertified` for a committed ZK row, whose trace joins its static table. Missing continuation profile after coverage gives `AdmissionError::ContinuationNotCertified`. |
 | Unknown expected key registration, then wrong carried registration | `DomainError::NotAdmitted`, then `DomainError::Context("key registration")` respectively at `crates/binary-jolt-verifier/src/key/staged.rs::ProgramKey::from_bytes_descriptor` |
 | Wrong scheme, configuration, program mode on valid key metadata | `DomainError::Context` with `"commitment backend"`, `"configuration"` or `"program mode"` at `crates/binary-jolt-verifier/src/admission/descriptor/domain.rs::RegistrationDescriptor::validate_metadata` |
 | Wrong proof prefix or kind | Step 4 below. On the ordinary clear execution entry, Forbid removes A, Require removes b, Permit removes neither. A required envelope always removes b. Reject a removed or unrelated kind with `DisallowedKind(received)`. |
@@ -511,7 +511,13 @@ Keep the clear certificate restricted to `(1, 5)`. Generate ZK cells separately,
 backend, set, configuration, suite, mode, route, placement rule and applicable execution
 model. Require the entire descriptor domain to fit, including sizes, capacities and
 resource caps. Reject an undefined route or missing coverage with
-`AdmissionError::RouteUndefined`. Neither a valid example nor a matching clear certificate
+`AdmissionError::RouteUndefined`, or with `AdmissionError::JoinUncertified`
+for a committed ZK row. Until the joint certificate generates joined-site
+records, the experimental policy derives a committed row's join sites from
+its trace schedule as
+[S3, Joint entrance for several sources](zk-whir.md#joint-entrance-for-several-sources)
+states, and admits the row only when every requested trace exponent has a
+level-0 width of 3 and a second level. Neither a valid example nor a matching clear certificate
 establishes coverage. Promote a row only after review of the stage, opening, bridge,
 BitZ where applicable, hidden-shape and Fiat–Shamir arguments and their combined bounds.
 
@@ -707,7 +713,8 @@ Never absorb the ASCII session preimage itself. Apply root spacing while absorbi
 including inside instances. It does not change wire bytes, hash preimages or length
 words. Preserve all clear domains, instances and identity inputs. In particular
 `crates/binary-jolt-verifier/src/transcript.rs::static_descriptor_session` uses
-committed set 1 with the registered configuration and suite. Clear snapshots and
+committed set 1 with the registered configuration and suite for a clear key, and the
+`static-key` purpose with the admitted trace set for a ZK key. Clear snapshots and
 advice keep their fixed committed RV64I SHA3-256 identities at sets 1 and 3
 respectively. No catalogue growth changes any old preimage.
 

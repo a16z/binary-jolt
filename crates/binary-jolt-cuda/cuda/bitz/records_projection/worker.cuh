@@ -2,7 +2,7 @@
 
 // A graph node borrows the replay owner's packet. The writer records the
 // generation, operation and index before releasing each dependent node.
-enum class ResidentOp : unsigned { Statistics, Columns, Roots, Round, Compile, Project, Normalize, PrepareStatistics, ProduceStatistics, QueryColumns };
+enum class ResidentOp : unsigned { Statistics, Columns, Roots, Round, Compile, Project, Normalize, PrepareStatistics, QueryColumns };
 
 struct ResidentBlock {
   BJC_BATCH unsigned rank() const { return forest_rank(); }
@@ -71,7 +71,6 @@ struct ResidentNode {
     return unsigned(front->reduced(projection.replies(),projection.jobs));
   }
 
-#ifndef BJC_TREE_HOST
   template<ResidentOp Op>
   __device__ __forceinline__ unsigned run_op() {
     using bjc_bitz::Status;
@@ -129,7 +128,6 @@ struct ResidentNode {
         return unsigned(Status::BadPlan);
     }
   }
-#endif
 };
 
 #include "front_writer.cuh"
