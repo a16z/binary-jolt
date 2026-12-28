@@ -597,6 +597,12 @@ impl<'s> Front<'s> {
         self.join.as_ref()
     }
 
+    /// `J_bits`, the integer pad bits that the trace stores after its shape
+    /// stream.
+    pub fn integer_bits(&self) -> u64 {
+        self.checked.integer_pad_bits()
+    }
+
     /// The cells of a committed program's static table, which a joined claim
     /// weighs after the trace's.
     pub fn static_cells(&self) -> usize {
@@ -629,7 +635,8 @@ impl<'s> Front<'s> {
         let sheets = checked.families().placement().log_committed_sheets();
         let sheets = u32::try_from(sheets).map_err(|_| OpeningError::Layout)?;
         let t = checked.trace_exponent().get().into();
-        let shape = (t, sheets, checked.log_K_bytecode(), self.capacity());
+        let (n_bc, integer) = (checked.log_K_bytecode(), self.integer_bits());
+        let shape = (t, sheets, n_bc, self.capacity(), integer);
         Coordinates::new(&self.schedule, shape, private)
     }
 

@@ -129,7 +129,7 @@ run (`haltCheckStage_cert`). On this shape the family does not defer, so `open.c
 direct path: `1 / |F|` at each of the `s` sheet challenges and at `ρ_col`. Rust allows at most
 two trace sheets (`s ≤ 1`: `MAX_LOG_SHEETS` at `crates/binary-jolt-arith/src/layout.rs:31`,
 checked at `layout.rs:575`). On plain RV64I Rust builds the layout with
-`Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:588-612`), whose
+`Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:595-619`), whose
 chunk counts fit in one sheet (`chunk_counts`, `layout.rs:94-133`), so there `s = 0` and the `s`
 term is 0. The theorem keeps `s` general.
 
@@ -143,7 +143,7 @@ These caveats bound what this certificate says.
   `2^b` rows, no wrap), which completeness for Rust also needs; admission gives its PC range part
   (`Admitted.pcRange`). The model runs Rust's halt check `check_public_halt` where Rust runs it,
   right before the draw of `γ`. It tests the row at the final PC of the proof header
-  (`crates/binary-jolt-verifier/src/statement.rs:966-968`, `final_pc`), which is fixed before the
+  (`crates/binary-jolt-verifier/src/statement.rs:973-975`, `final_pc`), which is fixed before the
   stages begin, so it reads no message and no challenge of the stages. The model assumes
   `FinalRowHalts`, the condition under which it passes (`haltCheck_iff`;
   `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:21-26`). So soundness and completeness

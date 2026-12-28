@@ -382,7 +382,7 @@ pub fn prove_changed<S: Sends<F128>>(
     let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
     let code = (witness.layout(), witness.bytecode().as_ref());
     let classes = crossing_records(&checked, code, witness.bits())?;
-    let layout = (shape.0.get().into(), n_bc);
+    let layout = (shape.0.get().into(), n_bc, front.integer_bits());
     let Secrets {
         pads,
         cells,
@@ -458,13 +458,15 @@ struct Secrets<'s> {
     carry: Vec<F128>,
 }
 
-/// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` from
-/// its session `stream`. The shape stream holds the `stall` column after the
-/// endpoint bits `f, h`, which stay zero because no check opens them, then
-/// the Classes range of the crossing records, and on an advised genesis of `A` bytes
-/// with `length` of them the prefix column `z_x = [x < length]`.
+/// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` and
+/// `integer` pad bits from its session `stream`. The shape stream holds the
+/// `stall` column after the endpoint bits `f, h`, which stay zero because no
+/// check opens them, then the Classes range of the crossing records, and on an
+/// advised genesis of `A` bytes with `length` of them the prefix column
+/// `z_x = [x < length]`. The integer pad bits after it stay zero until the
+/// prover masks its prime-field sends.
 fn secrets<'s>(
-    (log_T, n_bc): (u32, usize),
+    (log_T, n_bc, integer): (u32, usize, u64),
     (stall, classes, prefix): (&[bool], &CrossingRecords, Option<(u64, u64)>),
     plan: &Plan,
     stream: &mut Session<'s>,
@@ -473,7 +475,7 @@ fn secrets<'s>(
     let cells = cells(plan, stream)?;
     let tree = stream.standalone(Object::Trace)?;
     let (A, length) = prefix.unwrap_or_default();
-    let W = shape_cells(log_T, n_bc, A).ok_or(BodyError::Layout)?;
+    let W = shape_cells(log_T, n_bc, A, integer).ok_or(BodyError::Layout)?;
     let z = single_shape_bits(log_T, n_bc).and_then(|z| usize::try_from(z).ok());
     let z = z.ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
