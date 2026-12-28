@@ -1557,24 +1557,20 @@ __device__ __forceinline__ void eval_tile_cached(RoundStaticStorage<Tile::is_lan
   const auto col_sampler = make_fast_sampler<Tile>(shared, eval_slot);
   const unsigned l_sample = l_s / output_pairs;
   const bool skip_one = (shared->layout.flags & kLayoutSkipOne) != 0u;
-  unsigned tri_first = 0u;
-  unsigned tri_x = 0u;
-  if constexpr (triples) {
-    tri_first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
-    tri_x = eval_slot ? tri_first + l_s - Tile::primary : l_s;
-  }
   for (uint32_t mi = 0u; mi < shared->args.num_members; ++mi) {
     const bool live = st.active && !(st.dead && (((shared->dead_zero_mask >> mi) & 1u) != 0u));
     if (!__any_sync(0xffffffffu, live)) continue;
     const RoundProgram program = load_fast_program(shared, mi);
     const uint32_t width = compact_eval_width(program.prog.width, skip_one);
     if constexpr (triples) {
+      const unsigned tri_first = (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half;
+      const unsigned tri_x = eval_slot ? tri_first + l_s - Tile::primary : l_s;
       bjc::F128 val{0, 0};
       if (live && tri_x < width) {
         val = run_cached_program<Tile>(shared, program, compact_eval_x(tri_x, skip_one),
                                        col_sampler);
       }
-      val = Tile::fold(val, l_s, tri_first);
+      val = Tile::fold(val, l_s, (shared->warp_state[threadIdx.x / kWarpSize] & 1u) * Tile::half);
       if (l_s < Tile::primary) {
         if (mi < kRegAcc) {
           reg_acc.add(mi, val);
