@@ -12,7 +12,6 @@ use binary_jolt_pcs::{backend::CheckedCommitShape, snapshot::Snapshot};
 use binary_jolt_prover::{
     continuation::{ChunkingError, ContinuationSnapshots, ResidentSnapshot, SnapshotSlotSide},
     error::BinaryJoltProverError,
-    plane::BinaryJoltWitness,
 };
 use binary_jolt_verifier::{
     commitment::BitsGeometry,
@@ -30,9 +29,7 @@ use crate::device::whir::{
     },
     FoldedWhirError,
 };
-use crate::device::{
-    fits, Device, DeviceTable, EarlyPrebuildSlot, GpuError, ProofContext, Refusal, Shape,
-};
+use crate::device::{fits, Device, DeviceTable, GpuError, ProofContext, Refusal, Shape};
 
 /// Role of a live snapshot slot lease inside the three-slot continuation pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -652,22 +649,6 @@ impl CudaSession<'_> {
 }
 
 impl ContinuationSnapshots for CudaSession<'_> {
-    fn on_trace_expanded(&self, index: usize, witness: &BinaryJoltWitness) {
-        let fallback = self.stream.as_ref().zip(self.shape.expand_layout());
-        EarlyPrebuildSlot::start_from_trace(&self.early_prebuild, index, witness, fallback);
-    }
-
-    fn prebuild_expansion(&self, index: usize, witness: &BinaryJoltWitness) {
-        if let (Some(stream), Some(layout)) = (&self.stream, self.shape.expand_layout()) {
-            if EarlyPrebuildSlot::adopt(&self.early_prebuild, index, stream, witness) {
-                return;
-            }
-            let _span =
-                tracing::info_span!("continuation.expand.prebuild", chunk = index).entered();
-            stream.prebuild(layout, self.context.device().plan.upload_bytes(), witness);
-        }
-    }
-
     fn commit(
         &self,
         image: &[u64],

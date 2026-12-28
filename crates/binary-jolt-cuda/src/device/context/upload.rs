@@ -5,9 +5,9 @@ use super::*;
 /// Minimum tail length before `stage_region` switches from host H2D to device fill.
 const MIN_CONSTANT_TAIL_BYTES: usize = 16 << 20;
 /// Maximum bytes per double-buffered H2D slice so host fills overlap copy-stream DMA.
-pub(in crate::device) const STAGE_CHUNK_BYTES: usize = 8 << 20;
-/// Bytes one host thread copies into a pinned slot at a time (16 tasks per 8 MiB slice).
-const STAGE_FILL_BYTES: usize = 512 << 10;
+pub(in crate::device) const STAGE_CHUNK_BYTES: usize = 16 << 20;
+/// Bytes one host thread copies into a pinned slot at a time (16 tasks per 16 MiB slice).
+const STAGE_FILL_BYTES: usize = 1 << 20;
 #[cfg(feature = "cuda")]
 const CONSTANT_TAIL_SEED_BYTES: usize = 1 << 20;
 /// Retain a small H2D prefix on all-zero regions so ingress telemetry records H2D work.
@@ -533,7 +533,7 @@ mod tests {
         })
     }
 
-    // keep: (c) uploads larger than the 16 MiB slab pipeline in 8 MiB chunks across copy slots
+    // keep: (c) uploads larger than the 16 MiB slab pipeline in 16 MiB chunks across copy slots
     #[cfg(not(feature = "cuda"))]
     #[test]
     fn large_uploads_pipeline_across_copy_stream_slots() -> UploadResult {
@@ -556,22 +556,22 @@ mod tests {
         let words = vec![0x5a_u64; words_len];
 
         ctx.stage_table(&table, &words)?;
-        assert_eq!(lock(&ctx.inner.state).copy_tail, 3);
-        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 3);
+        assert_eq!(lock(&ctx.inner.state).copy_tail, 2);
+        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 2);
 
         ctx.write_host(&table, &words)?;
-        assert_eq!(lock(&ctx.inner.state).copy_tail, 6);
-        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 6);
+        assert_eq!(lock(&ctx.inner.state).copy_tail, 4);
+        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 4);
 
         let upload = PinnedUpload::<u64>::new(&ctx, words_len)?;
         let uploaded = upload.upload(second, &words)?;
-        assert_eq!(lock(&ctx.inner.state).copy_tail, 9);
-        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 9);
+        assert_eq!(lock(&ctx.inner.state).copy_tail, 6);
+        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 6);
         drop(uploaded);
 
         let staged = upload.stage(&words)?.submit(second)?;
-        assert_eq!(lock(&ctx.inner.state).copy_tail, 12);
-        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 12);
+        assert_eq!(lock(&ctx.inner.state).copy_tail, 8);
+        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 8);
 
         let held = upload.stage(&words[..16])?;
         assert!(matches!(
@@ -590,8 +590,8 @@ mod tests {
             worker.join().map_err(|_| "upload worker panicked")??;
             Ok(())
         })?;
-        assert_eq!(lock(&ctx.inner.state).copy_tail, 15);
-        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 15);
+        assert_eq!(lock(&ctx.inner.state).copy_tail, 10);
+        assert_eq!(lock(&ctx.inner.state).compute_waited_copy, 10);
         drop((staged, upload, table, ctx));
         assert!(device.begin().is_ok());
         Ok(())
