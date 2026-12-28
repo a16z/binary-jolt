@@ -31,7 +31,7 @@ stage is the RV64I stage of `Memory/Bytecode.lean` with three changes.
   (`Configuration::bytecode_coefficients`,
   `crates/binary-jolt-arith/src/configuration.rs:194-196`).
 * The membership term sums the configured variant lanes, `45 + adv` of them
-  (`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:513-526`, `membership`).
+  (`crates/binary-jolt-verifier/src/claims/bytecode_read.rs:517-530`, `membership`).
 
 The added terms are a finite family `A` with row values `addedRow`, and every added term joins
 the router fold (`configuredGroup`). RV64IM takes one term, the `Advice` consumer, which Rust
@@ -411,7 +411,7 @@ reserved ranks (`OccupiedLinks::of_families` and `OccupiedLinks::advice`,
 has no `Advice` summand (`BytecodeConsumer::producer`,
 `crates/binary-jolt-verifier/src/claims/bytecode_read.rs:92-97`), while the coefficient is still
 drawn (`draw_challenges`,
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:364-372`). A reservation
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:393-401`). A reservation
 with zero live records keeps its record pointer (`RecordPlacement::pointer`,
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`), so it sends `Advice` and this stage
 does not describe it. -/

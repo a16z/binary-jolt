@@ -856,6 +856,9 @@ impl ProvingBackend for CudaSession<'_> {
         ) -> Result<(), BinaryJoltProverError>,
         sends: &mut Self::Sink,
     ) -> Result<MemoryBytecodeBatchOutput, BinaryJoltProverError> {
+        if checked.is_zero_knowledge() {
+            return Err(device(CapabilityMiss::ZeroKnowledge));
+        }
         self.for_proof(checked)?
             .prove_memory_bytecode(checked, kernels, channels, inputs, host, sends)
     }

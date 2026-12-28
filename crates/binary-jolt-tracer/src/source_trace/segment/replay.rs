@@ -14,8 +14,12 @@ pub(in crate::source_trace) use live::run_live_mode;
 
 impl Checkpoint {
     pub(super) fn capture(cpu: &SourceCpu, tape_cursor: u64, word_zero: u64) -> Self {
+        let mut registers = [0_u64; 32];
+        for (dst, &src) in registers.iter_mut().zip(&cpu.x[1..33]) {
+            *dst = src as u64;
+        }
         Self {
-            registers: std::array::from_fn(|index| cpu.x[index + 1] as u64),
+            registers,
             pc: cpu.read_pc(),
             row: cpu.trace_len as u64,
             tape_cursor,
@@ -143,13 +147,17 @@ impl<'a, 's, const IO: bool> FragmentReplay<'a, 's, IO> {
             post_words,
         } = fragment;
         let row = usize::try_from(entry.row).map_err(|_| SegmentError::Geometry)?;
-        let rows = exit
+        let Some(rows) = exit
             .row
             .checked_sub(entry.row)
             .and_then(|rows| usize::try_from(rows).ok())
             .filter(|&rows| rows <= SEGMENT_ROWS + longest_unaligned_run)
-            .ok_or(SegmentError::Geometry)?;
-        let _ = row.checked_add(rows).ok_or(SegmentError::Geometry)?;
+        else {
+            return Err(SegmentError::Geometry);
+        };
+        if row.checked_add(rows).is_none() {
+            return Err(SegmentError::Geometry);
+        }
         if entry.tape_cursor.checked_add(tape.len() as u64) != Some(exit.tape_cursor) {
             return Err(SegmentError::Geometry);
         }
@@ -192,9 +200,10 @@ impl<'a, 's, const IO: bool> FragmentReplay<'a, 's, IO> {
             &mut self.state.event,
             records,
         )?;
-        Ok(Some(stepped.ok_or(SegmentError::ExitMismatch {
-            row: self.exit.row,
-        })?))
+        let Some(stepped) = stepped else {
+            return Err(SegmentError::ExitMismatch { row: self.exit.row });
+        };
+        Ok(Some(stepped))
     }
 
     #[inline]
@@ -378,7 +387,9 @@ pub(super) struct TapeReplay<'a, const IO: bool> {
 impl<const IO: bool> TapeReplay<'_, IO> {
     #[inline(always)]
     pub(super) fn word(&mut self) -> Result<u64, SegmentError> {
-        let (&word, rest) = self.tape.split_first().ok_or(SegmentError::TapeExhausted)?;
+        let Some((&word, rest)) = self.tape.split_first() else {
+            return Err(SegmentError::TapeExhausted);
+        };
         self.tape = rest;
         Ok(word)
     }
@@ -395,28 +406,30 @@ impl<const IO: bool> TapeReplay<'_, IO> {
         row: u64,
         count: usize,
     ) -> Result<[u64; 32], SegmentError> {
-        let error = SegmentError::PortOutput { row };
-        let (record, rest) = self
-            .ports
-            .split_first()
-            .ok_or(SegmentError::PortOutput { row })?;
+        let Some((record, rest)) = self.ports.split_first() else {
+            return Err(SegmentError::PortOutput { row });
+        };
         let end = record.post_start.checked_add(record.post_count);
         let mut output = [0; 32];
         let Some(end) = end.filter(|_| record.cycle == row && record.post_count == count as u64)
         else {
-            return Err(error);
+            return Err(SegmentError::PortOutput { row });
         };
-        let words = range(self.post_words, record.post_start..end)
-            .map_err(|_| SegmentError::PortOutput { row })?;
-        output
-            .get_mut(..count)
-            .ok_or(SegmentError::PortOutput { row })?
-            .copy_from_slice(words);
+        let Ok(words) = range(self.post_words, record.post_start..end) else {
+            return Err(SegmentError::PortOutput { row });
+        };
+        let Some(dst) = output.get_mut(..count) else {
+            return Err(SegmentError::PortOutput { row });
+        };
+        dst.copy_from_slice(words);
         if IO {
             if self.post_start.checked_add(self.post_consumed) != Some(record.post_start) {
-                return Err(error);
+                return Err(SegmentError::PortOutput { row });
             }
-            self.post_consumed = end.checked_sub(self.post_start).ok_or(error)?;
+            let Some(consumed) = end.checked_sub(self.post_start) else {
+                return Err(SegmentError::PortOutput { row });
+            };
+            self.post_consumed = consumed;
         }
         self.ports = rest;
         Ok(output)
