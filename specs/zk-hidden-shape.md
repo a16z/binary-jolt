@@ -177,7 +177,9 @@ certificate and the incremental trace bits, binary sends and opening work.
 
 The caller fixes a common profile for the executions whose shapes should be indistinguishable. Let
 `T = 2^log_T` be the cycle capacity, `K = 2^log_K_ram` the RAM capacity in words, `B_c` the capacity of
-class `c` and `A` the untrusted advice capacity in bytes. The prover checks that the execution fits
+class `c` and `A` the untrusted advice capacity in bytes. A kind-8 row admits `A` up to the 4 KiB
+cap that its advised trace rows price (`crates/binary-jolt-verifier/src/whir/lanes.rs::PRICED_ADVICE_BYTES`).
+The prover checks that the execution fits
 before emitting a proof. An omitted class has zero capacity. In particular, the prover cannot drop an
 unused reservation, choose the smallest RAM after observing the highest access, or round the actual
 count independently for each proof without disclosing that choice. See
