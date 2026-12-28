@@ -3,12 +3,19 @@
 use super::lower::{JOB_WORDS, TERM_WORDS};
 use super::*;
 use binary_jolt_arith::keccak::KeccakPartition;
+#[cfg(feature = "cuda")]
 use binary_jolt_kernels::round::{DenseProducts, ProductTerm as DenseTerm};
-use binary_jolt_prover::stages::hosted::device::{BigintRecordSpec, HostedDeviceSpec};
+#[cfg(feature = "cuda")]
+use binary_jolt_prover::stages::hosted::device::BigintRecordSpec;
+use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_transcript::LaneKeccak;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::points::equality_table;
+#[cfg(feature = "cuda")]
 use jolt_poly::UnivariatePoly;
+#[cfg(feature = "cuda")]
 use jolt_sumcheck::{ProveRounds, SumcheckError};
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
@@ -30,6 +37,7 @@ fn fields(seed: u64, len: usize) -> Vec<F128> {
 
 /// A bigint record member: products up to degree 14 over six tables and an
 /// indicator bank of `count` indicators, as `bitz::bridge::bigint_record`.
+#[cfg(feature = "cuda")]
 pub(in crate::device::schedule) struct Bigint {
     products: DenseProducts<15>,
     degrees: Vec<usize>,
@@ -40,6 +48,7 @@ pub(in crate::device::schedule) struct Bigint {
     point: Vec<F128>,
 }
 
+#[cfg(feature = "cuda")]
 impl Bigint {
     pub(in crate::device::schedule) fn new(rounds: usize, count: usize) -> Self {
         let records = 1usize << rounds;
@@ -78,6 +87,7 @@ impl Bigint {
     }
 }
 
+#[cfg(feature = "cuda")]
 impl ProveRounds<F128> for Bigint {
     fn num_rounds(&self) -> usize {
         self.degrees.len()
@@ -102,6 +112,7 @@ impl ProveRounds<F128> for Bigint {
     }
 }
 
+#[cfg(feature = "cuda")]
 impl HostedProver for Bigint {
     fn absorbs_input(&self) -> bool {
         !self.derived_input
