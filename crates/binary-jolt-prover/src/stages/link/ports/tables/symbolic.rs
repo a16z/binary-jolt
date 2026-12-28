@@ -14,7 +14,7 @@ use binary_jolt_verifier::stages::reduce::ports::{
 };
 use jolt_field::{One, Zero, F128};
 use std::array::from_fn;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 const MAX_CHUNK_RADIX: usize = 256;
@@ -90,7 +90,6 @@ impl MaskDag {
     fn new(columns: usize, mut unique: Vec<Mask>) -> Self {
         unique.sort_unstable_by_key(|m| m.0);
         unique.dedup();
-        let mut seen = HashSet::new();
         let mut common = Vec::new();
         for (i, &a) in unique.iter().enumerate() {
             let mut last = Mask::default();
@@ -99,13 +98,12 @@ impl MaskDag {
                 let len = part.len();
                 if len > 1 && part != last {
                     last = part;
-                    if seen.insert(part) {
-                        common.push((len, part));
-                    }
+                    common.push((len, part));
                 }
             }
         }
-        common.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        common.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1 .0.cmp(&b.1 .0)));
+        common.dedup();
         let mut products = HashMap::with_capacity(columns + unique.len() + common.len());
         products.extend((0..columns).map(|i| (Mask::bit(i), i)));
         Self {
@@ -280,7 +278,7 @@ impl PortWitness<'_> {
             .or(compiled.as_ref())
             .ok_or_else(|| port_error("missing lane-0 reads"))?;
         let (keys, sent) = {
-            let _span = tracing::info_span!("mext.ports.symbolic.collect_keys").entered();
+            let _span = tracing::debug_span!("mext.ports.symbolic.collect_keys").entered();
             self.collect_keys(members, lane0)?
         };
         let mut all_keys: Vec<&TableKey> = keys.iter().flatten().chain(&sent).collect();
@@ -291,7 +289,7 @@ impl PortWitness<'_> {
         let mut symbolic_tables = Vec::with_capacity(all_keys.len() + 1);
         let mut table_specs = Vec::with_capacity(all_keys.len());
         {
-            let _span = tracing::info_span!("mext.ports.symbolic.lower_tables").entered();
+            let _span = tracing::debug_span!("mext.ports.symbolic.lower_tables").entered();
             for &key in &all_keys {
                 let table =
                     self.lower_symbolic_table(key, lane0, &mut cache, lanes, records, calls)?;
@@ -348,7 +346,7 @@ impl PortWitness<'_> {
         });
 
         let (nodes, built_members) = {
-            let _span = tracing::info_span!("mext.ports.symbolic.dag_build").entered();
+            let _span = tracing::debug_span!("mext.ports.symbolic.dag_build").entered();
             build_dag(
                 symbolic_tables.len(),
                 members,

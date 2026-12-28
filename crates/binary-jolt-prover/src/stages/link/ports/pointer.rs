@@ -136,28 +136,22 @@ impl PointerTable {
                 .ok_or_else(|| port_error("missing straddle points"))?
                 .r_3)
         };
-        let eq_table = |cache: &mut PointerCache,
-                        source: EqSource,
-                        point: &[F128],
-                        chunk_idx: usize,
-                        mirrored: bool|
-         -> Result<Self, RecordPrepareError> {
+        let eq_vals = |cache: &mut PointerCache,
+                       source: EqSource,
+                       point: &[F128],
+                       chunk_idx: usize,
+                       mirrored: bool|
+         -> Result<(&PointerChunk, Vec<F128>), RecordPrepareError> {
             let chunk = chunk_at(chunk_idx)?;
             let eq = cache.eq(source, point, chunk.bits.clone())?;
-            let mask = eq.len() - 1;
             let vals = if mirrored {
-                (0..eq.len()).map(|d| eq[d ^ mask]).collect()
+                eq.iter().rev().copied().collect()
             } else {
                 eq.to_vec()
             };
-            Ok(Self::from_single_chunk(
-                layout,
-                chunk,
-                width,
-                broadcast(vals, width),
-            ))
+            Ok((chunk, vals))
         };
-        match functional {
+        let (chunk, digits) = match functional {
             Functional::Head { port, entry } => {
                 let port_lanes = family.port_lane_bits(port);
                 let (chunk_idx, incoming, outgoing) = head_entry(layout, port_lanes, entry)
@@ -172,20 +166,19 @@ impl PointerTable {
                     0
                 };
                 let mut digits = vec![F128::zero(); radix * width];
-                for lane_idx in 0..width {
-                    let shift = incoming + ((key.lane(lane_idx) >> lo) & lane_mask);
-                    if outgoing == 0 {
-                        for (d, &v) in eq[shift..].iter().enumerate() {
-                            digits[d * width + lane_idx] = v;
-                        }
-                    } else {
-                        let start = radix - shift;
-                        for (i, &v) in eq[..shift].iter().enumerate() {
-                            digits[(start + i) * width + lane_idx] = v;
+                for (d, row) in digits.chunks_exact_mut(width).enumerate() {
+                    for (lane_idx, dst) in row.iter_mut().enumerate() {
+                        let sum = d + incoming + ((key.lane(lane_idx) >> lo) & lane_mask);
+                        if outgoing == 0 {
+                            if let Some(&v) = eq.get(sum) {
+                                *dst = v;
+                            }
+                        } else if let Some(&v) = sum.checked_sub(radix).and_then(|i| eq.get(i)) {
+                            *dst = v;
                         }
                     }
                 }
-                Ok(Self::from_single_chunk(layout, chunk, width, digits))
+                (chunk, digits)
             }
             Functional::Carry {
                 chunk,
@@ -207,12 +200,7 @@ impl PointerTable {
                         }
                     }
                 }
-                Ok(Self::from_single_chunk(
-                    layout,
-                    chunk,
-                    width,
-                    broadcast(vals, width),
-                ))
+                (chunk, vals)
             }
             Functional::Address { chunk, delta, .. } => {
                 let chunk = chunk_at(chunk)?;
@@ -241,41 +229,37 @@ impl PointerTable {
                         }
                     })
                     .collect();
-                Ok(Self::from_single_chunk(
-                    layout,
-                    chunk,
-                    width,
-                    broadcast(vals, width),
-                ))
+                (chunk, vals)
             }
             Functional::Direct { chunk, .. } => {
-                eq_table(cache, EqSource::Ram, &points.a_ram, chunk, false)
+                eq_vals(cache, EqSource::Ram, &points.a_ram, chunk, false)?
             }
             Functional::Mirror { chunk, .. } => {
-                eq_table(cache, EqSource::Ram, &points.a_ram, chunk, true)
+                eq_vals(cache, EqSource::Ram, &points.a_ram, chunk, true)?
             }
-            Functional::Cycle { point, chunk } => eq_table(
+            Functional::Cycle { point, chunk } => eq_vals(
                 cache,
                 EqSource::Cycle(point),
                 points.cycle(point),
                 chunk,
                 false,
-            ),
+            )?,
             Functional::Straddle(StraddleRead::Cycle {
                 point: StraddlePoint::Link,
                 chunk,
-            }) => eq_table(cache, EqSource::Straddle, straddle_r3()?, chunk, false),
+            }) => eq_vals(cache, EqSource::Straddle, straddle_r3()?, chunk, false)?,
             Functional::Straddle(StraddleRead::Mirror { chunk }) => {
-                eq_table(cache, EqSource::Straddle, straddle_r3()?, chunk, true)
+                eq_vals(cache, EqSource::Straddle, straddle_r3()?, chunk, true)?
             }
             Functional::Padding { .. }
             | Functional::Straddle(StraddleRead::Padding | StraddleRead::Base) => {
-                Ok(Self::from_dense(layout, width, &read))
+                return Ok(Self::from_dense(layout, width, &read));
             }
             Functional::Word(_) | Functional::Flag(_) => {
-                Err(port_error("a pointer functional without a read"))
+                return Err(port_error("a pointer functional without a read"));
             }
-        }
+        };
+        Ok(Self::from_single_chunk(layout, chunk, width, digits))
     }
 
     fn from_single_chunk(
@@ -284,26 +268,31 @@ impl PointerTable {
         width: usize,
         digits: Vec<F128>,
     ) -> Self {
+        let radix = layout.radix(chunk);
+        let stride = digits.len() / radix;
         let active = if layout.is_affine() {
-            digits[width..]
-                .chunks_exact(width)
-                .any(|row| row != &digits[..width])
+            digits[stride..]
+                .chunks_exact(stride)
+                .any(|row| row != &digits[..stride])
         } else {
             digits.iter().any(|v| !v.is_zero())
         };
         let (constant, chunks, digits) = if active {
-            (
-                Vec::new(),
-                vec![(chunk.bits.start, layout.radix(chunk) - 1, 0)],
-                digits,
-            )
+            let digits = if stride == width {
+                digits
+            } else {
+                broadcast(digits, width)
+            };
+            (Vec::new(), vec![(chunk.bits.start, radix - 1, 0)], digits)
         } else {
-            let c = if layout.is_affine() {
+            let constant = if !layout.is_affine() {
+                vec![F128::zero(); width]
+            } else if stride == width {
                 digits[..width].to_vec()
             } else {
-                vec![F128::zero(); width]
+                vec![digits[0]; width]
             };
-            (c, Vec::new(), Vec::new())
+            (constant, Vec::new(), Vec::new())
         };
         Self {
             bits: layout.bits(),

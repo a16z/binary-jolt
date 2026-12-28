@@ -202,15 +202,17 @@ impl PortWitness<'_> {
     ) -> Result<(Vec<Vec<TableKey>>, Vec<TableKey>), RecordPrepareError> {
         let lanes = self.family.lane_bits();
         let keys: Vec<_> = members.iter().map(|member| TableKey::of(member)).collect();
-        let read: BTreeSet<Functional> = (keys.iter().flatten())
+        let mut read: Vec<Functional> = (keys.iter().flatten())
             .filter_map(|key| match key.column {
                 PortColumn::Read(functional) => Some(functional),
                 _ => None,
             })
             .collect();
+        read.sort_unstable();
+        read.dedup();
         let sent: Vec<_> = (self.family.fields(reads).map_err(port)?)
             .into_iter()
-            .filter(|field| !field.iter().any(|functional| read.contains(functional)))
+            .filter(|field| !field.iter().any(|f| read.binary_search(f).is_ok()))
             .filter_map(|field| field.first().map(|&first| TableKey::sent(first, lanes)))
             .collect();
         Ok((keys, sent))
