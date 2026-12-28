@@ -66,7 +66,7 @@ pub(crate) enum TestFault {
     clippy::too_many_arguments,
     reason = "the shared stream driver keeps request, optional pre-admitted program, callbacks, and markers explicit"
 )]
-pub(super) fn prove_inner<'m>(
+pub(super) fn prove_inner(
     request: ProgramRequest<'_>,
     prepared: Option<PreparedBlock<'_>>,
     admission: &Admission,
@@ -74,7 +74,7 @@ pub(super) fn prove_inner<'m>(
     purpose: StreamPurpose<'_>,
     start: impl FnOnce(&BlockSource<'_>, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
     mut publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
-    markers: Option<MarkerOutput<'_, 'm>>,
+    markers: Option<MarkerOutput<'_, '_>>,
     #[cfg(test)] fault: TestFault,
 ) -> StreamResult<()> {
     let setup =
