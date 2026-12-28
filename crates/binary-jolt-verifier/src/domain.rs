@@ -29,9 +29,13 @@ pub enum TraceRead {
         row_point: Vec<F128>,
         column_point: Vec<F128>,
     },
-    /// The stall column `p` at `point`, or with `shift` its successor `p⁺`
-    /// with `p_T = 1`.
-    Stall { point: Vec<F128>, shift: bool },
+    /// Cycle column `column` of the role's shape columns at `point`, or with
+    /// `shift` its successor with value 1 at row `T`.
+    Cycle {
+        column: usize,
+        point: Vec<F128>,
+        shift: bool,
+    },
     /// The packed increment word `Inc` at `point`.
     Increment { point: Vec<F128> },
 }
