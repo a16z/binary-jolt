@@ -61,7 +61,7 @@ the family exponent and record checks
 checks pass by construction, and the model does not repeat them: `check_header_continuation`
 (`crates/binary-jolt-verifier/src/statement/registration.rs:369-407`) returns at once without a
 continuation block; the commitment backend and the supported parameter set are properties of the
-row and the scheme (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:86-107`); the
+row and the scheme (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:88-109`); the
 parameter set is the row's own, since the native path passes none
 (`crates/binary-jolt-verifier/src/statement/registration.rs:552`); the role is Single;
 `log_K_bytecode` fits a byte and equals the dimension built from it; the joint continuation
@@ -301,7 +301,7 @@ inductive HeaderError where
 
 /-! ## The checks -/
 
-/-- `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:184-191`) for a
+/-- `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:185-192`) for a
 single execution, which `admit_geometry` runs first
 (`crates/binary-jolt-verifier/src/statement/registration.rs:463`): a proof needs at least two
 cycles. -/
@@ -309,7 +309,7 @@ def checkSingleCycles (h : Header) : Except AdmissionError Unit :=
   if h.logT.toNat = 0 then .error .traceExponentZero else .ok ()
 
 /-- `check_trace_exponent`
-(`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:169-174`). -/
+(`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:171-176`). -/
 def RegistrationRow.checkTraceExponent (logT : ℕ) : Except RegistrationError Unit :=
   if logTMax < logT then .error .traceExponentTooLarge else .ok ()
 
@@ -319,7 +319,7 @@ def CommittedKey.logStaticRows (key : CommittedKey) : ℕ :=
   1 + max key.logKBytecode (key.logImageWords - 2)
 
 /-- `validate_metadata_restrictions`
-(`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:97-141`) on a committed key:
+(`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:99-143`) on a committed key:
 the configuration, the program mode, then the bytecode, image and static row exponents. -/
 def RegistrationRow.validateMetadata (row : RegistrationRow) (key : CommittedKey) :
     Except RegistrationError Unit :=
@@ -331,7 +331,7 @@ def RegistrationRow.validateMetadata (row : RegistrationRow) (key : CommittedKey
   else .ok ()
 
 /-- `validate_dimensions`
-(`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:143-166`): the trace exponent
+(`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:145-168`): the trace exponent
 bound, then the trace, RAM and bytecode masks. -/
 def RegistrationRow.validateDimensions (row : RegistrationRow) (logT logKRam logKBytecode : ℕ) :
     Except RegistrationError Unit :=
@@ -341,7 +341,7 @@ def RegistrationRow.validateDimensions (row : RegistrationRow) (logT logKRam log
   else if ¬row.bytecode.Contains logKBytecode then .error .bytecodeDimension
   else .ok ()
 
-/-- `validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:176-208`)
+/-- `validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:178-210`)
 for a single execution of a committed key, with the header's exponents and the key's `b`. The
 parameter set and role checks pass on this path (module docstring), and the bytecode exponent
 equals the dimension built from it. -/
@@ -423,7 +423,7 @@ def RegistrationRow.checkProofHeader (row : RegistrationRow) (expected digest : 
 
 /-- **The compiled family geometry that the registration binding reads**
 (`check_compiled_geometry`,
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:389-421`):
+`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:391-423`):
 the sheet exponent of the layout, the read-address digit widths of the bytecode and of the RAM,
 the commitment's row exponent, and the staged compilation bound
 (`CompilationBound::staged`, `crates/binary-jolt-verifier/src/admission/bounds.rs:147-185`). -/
@@ -456,12 +456,12 @@ instance (row : RegistrationRow) (ds : List ℕ) : Decidable (row.DigitsFit ds) 
 `FamilyDescriptor::bind_registration`,
 `crates/binary-jolt-verifier/src/statement/registration.rs:83-92`), which runs
 `check_compiled_geometry`
-(`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:389-421`) in this order: the
+(`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:391-423`) in this order: the
 sheet count `2^logSheets` must fit a `u64` and the native sheet cap, the bytecode and then the
 RAM digits must fit the native policy, the row's committed row mask must contain the row
 exponent, the staged bound must fit the global caps
 (`crates/binary-jolt-verifier/src/admission/bounds.rs:173-183`), and then the row's caps
-(`validate_resources`, `crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:365-387`).
+(`validate_resources`, `crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:367-389`).
 -/
 def RegistrationRow.checkCompiledGeometry (row : RegistrationRow) (g : CompiledGeometry) :
     Except RegistrationError Unit :=
@@ -536,7 +536,7 @@ def KeyEnvelope.checkPadding (env : KeyEnvelope) : Except CommittedKeyError Unit
 (`crates/binary-jolt-verifier/src/key.rs:453-473`), the padding check of `metadata.validate()`
 (`crates/binary-jolt-verifier/src/key.rs:493`) and the descriptor compatibility of the metadata,
 `validate_metadata` (`crates/binary-jolt-verifier/src/key.rs:494`,
-`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:86-95`). RV64I keys carry no
+`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:88-97`). RV64I keys carry no
 family list (`crates/binary-jolt-verifier/src/key.rs:310-316`), and the backend check of
 `validate_metadata` holds for the WHIR scheme of the row. Rust then decodes the static key
 (`crates/binary-jolt-verifier/src/key.rs:495`) and verifies the static commitment

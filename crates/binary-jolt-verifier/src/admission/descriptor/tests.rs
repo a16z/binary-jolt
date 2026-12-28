@@ -16,7 +16,7 @@ use crate::key::{FamilyEntry, ProgramMetadata, StaticProfile};
 use crate::preprocessing::VerifierPreprocessing;
 use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
-use crate::whir::lanes::{committed_pads, front_pads};
+use crate::whir::lanes::{committed_pads, crossing_pads, front_pads};
 use crate::whir::WhirBits;
 use admission::Admission;
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
@@ -964,10 +964,11 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     let ram_max = 63 - fields.sizes.ram_bits.leading_zeros() as usize;
     let first = row.private_trace_schedule(1).unwrap().private_lanes();
     let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap()
-        + committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, 2).unwrap();
+        + committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, 2).unwrap()
+        + crossing_pads(1).unwrap();
     assert_eq!(
         first.unwrap().unwrap()[0].carry() as u64,
-        1 + pads + 70 + 129
+        2 + pads + 70 + 129
     );
     for log_T in 1..=31 {
         assert!(row.private_trace_schedule(log_T).is_ok(), "log T = {log_T}");
@@ -982,7 +983,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         levels[0].queries,
         levels[0].grind_bits,
     );
-    assert_eq!(shape, (3, 15, 16, Queries::Count(240), bits(13)));
+    assert_eq!(shape, (3, 15, 16, Queries::Count(243), bits(13)));
     let folds: Vec<_> = levels
         .iter()
         .map(|level| level.fold_grind_bits.clone())
@@ -998,14 +999,14 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         batches,
         schedule.base_grind_bits(),
     );
-    assert_eq!(sites, (bits(1), bits(8), [bits(9), bits(7)], bits(6)));
+    assert_eq!(sites, (bits(1), bits(7), [bits(9), bits(7)], bits(6)));
     assert_eq!(
         schedule.parameters().closing_grind_bits.last(),
         Some(&bits(4))
     );
     let lanes = schedule.private_lanes().unwrap().unwrap();
     let carries: Vec<_> = lanes.iter().map(|lanes| lanes.carry()).collect();
-    assert_eq!(carries, [3041, 756, 216]);
+    assert_eq!(carries, [5148, 1016, 216]);
     let unchecked = RegistrationDescriptor::from_fields_unchecked(fields);
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
     for (row, log_T) in [

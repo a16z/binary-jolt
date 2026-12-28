@@ -5,7 +5,7 @@ use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_kernels::round::pair_sums;
-use binary_jolt_transcript::event::{Encoding, Message, Numbered, Sends};
+use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -40,7 +40,7 @@ pub(super) fn prove<S: BitsCommitmentScheme>(
         let coefficients = pair_sums(&mut a, &mut b, r.last().copied())
             .map_err(SumcheckError::backend)
             .map_err(ProverError::from)?;
-        let at = (&mut events, DEGREE, round);
+        let at = (events.next(Message::Round, Encoding::Vector, DEGREE), round);
         r.push(send_round(at, &coefficients, (transcript, wire), sends)?);
     }
     if committed {
@@ -54,16 +54,15 @@ pub(super) fn prove<S: BitsCommitmentScheme>(
 
 /// Sends one round of compressed coefficients, grinds its site and draws its challenge.
 pub(super) fn send_round(
-    (events, degree, round): (&mut Numbered<'static>, usize, usize),
+    (event, round): (EventId<'static>, usize),
     coefficients: &[F128],
     (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
     sends: &mut impl Sends<F128>,
 ) -> Result<F128, BinaryJoltProverError> {
-    let event = events.next(Message::Round, Encoding::Vector, degree);
     let sent = sends.send(&event, coefficients);
     wire.fields(event.stage, &sent);
     absorb_send(transcript, &sent);
-    grind(event.stage, (degree, round), (transcript, wire))?;
+    grind(event.stage, (event.width, round), (transcript, wire))?;
     Ok(transcript
         .challenge()
         .map_err(BinaryJoltVerifierError::from)?)

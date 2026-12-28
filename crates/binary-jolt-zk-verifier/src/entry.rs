@@ -43,7 +43,7 @@ use binary_jolt_verifier::{
     verifier::{replay_bound_stages_in, TraceCommitment},
     whir::{
         error::WhirError,
-        lanes::PrivateJoin,
+        lanes::{classes_allowance, PrivateJoin, CROSSING_CLASS_CAP},
         params::Schedule,
         verify::{JointClaim, PrivateTrace},
         WhirStaticState,
@@ -86,6 +86,10 @@ pub enum EntryError {
     Residual(#[from] ResidualError),
     #[error(transparent)]
     Opening(#[from] OpeningError),
+    #[error("the crossing classes reserve {records} records, above the allowance of {allowance}")]
+    Classes { records: u64, allowance: u64 },
+    #[error("the front reserves {classes} crossing classes, above the cap of {cap}")]
+    ClassCount { classes: u64, cap: u64 },
 }
 
 impl From<DomainError> for EntryError {
@@ -433,16 +437,33 @@ pub struct Front<'s> {
 
 impl<'s> Front<'s> {
     /// The front that `preprocessing` admits at `shape` with `reservations`.
-    /// The version-1 trace schedule prices a front without reserved classes,
-    /// so any reservation is refused (`specs/zk-whir.md`, "Ordinary layout").
+    /// Only the crossing classes have a records host, so any other
+    /// reservation is refused, and so are more crossing classes than the cap
+    /// and more crossing records than the Classes allowance
+    /// (`specs/zk-whir.md`, "Ordinary layout").
     pub fn new(
         preprocessing: &'s VerifierPreprocessing<ZkBits>,
         statement: &'s Statement,
         shape: (TraceExponent, u8),
         reservations: Reservations,
     ) -> Result<Self, EntryError> {
-        if reservations.iter().next().is_some() {
-            return Err(DomainError::Context("reserved classes").into());
+        let (mut records, mut classes) = (0_u64, 0_u64);
+        for reservation in &reservations {
+            if reservation.ty().straddle_index().is_none() {
+                return Err(DomainError::Context("reserved classes").into());
+            }
+            records += u64::from(reservation.capacity());
+            classes += 1;
+        }
+        if classes > CROSSING_CLASS_CAP {
+            return Err(EntryError::ClassCount {
+                classes,
+                cap: CROSSING_CLASS_CAP,
+            });
+        }
+        let allowance = classes_allowance(shape.0.get().into()).ok_or_else(length)?;
+        if records > allowance {
+            return Err(EntryError::Classes { records, allowance });
         }
         let (header, checked) = shape_header(preprocessing, statement, shape, reservations, None)?;
         let row = checked.families().registration_digest();
@@ -611,10 +632,11 @@ impl<'s> Front<'s> {
         if self.row.digest() != context.row.digest() || self.program != context.program {
             return Err(DomainError::Context("registration").into());
         }
-        let records = checked.records().map_err(BinaryJoltVerifierError::from)?;
+        let reserved = checked.declared_capacities();
+        let reserved = reserved.map_err(BinaryJoltVerifierError::from)?;
         let shape = (checked.trace_exponent(), checked.log_K_ram());
         if (header.log_T, usize::from(header.log_K_ram)) != shape
-            || header.reservations != records.reservations()
+            || header.reservations != *reserved
             || context.statement != checked.statement()
         {
             return Err(DomainError::Context("shape").into());
