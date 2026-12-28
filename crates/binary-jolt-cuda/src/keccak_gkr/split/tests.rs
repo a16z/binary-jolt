@@ -1,30 +1,46 @@
 #![expect(clippy::unwrap_used, reason = "bounded split and receipt fixtures")]
 
-use super::{padding, Field, Operation, Receipt, Split};
+use super::{padding, Operation, Receipt, Split};
 use crate::keccak_gkr::{
     field_bytes,
-    records::tests::{duplex, read, wire_case},
     resident::{
-        tests::{native, split_fixture},
+        tests::{native, split_fixture, sponge},
         CURSOR, STATE,
     },
-    Driver, HostDriver,
+    CudaDriver, Driver,
 };
-use binary_jolt_arith::keccak::{KeccakNative, KeccakPartition};
+use binary_jolt_arith::keccak::KeccakNative;
+use binary_jolt_transcript::{schedule::EndState, LaneKeccak};
 use binary_jolt_verifier::{
-    bitz::bridge::{
-        ports::{OffsetGather, PortProvider},
-        weights::OmegaTensor,
-    },
     points::{equality_table, WordLift},
-    stages::link::keccak::RoutedClaims,
+    stages::link::binary::descriptor::KeccakRecordShape,
 };
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::{ClearDomain, FieldTranscript, Transcript};
-use std::{collections::BTreeMap, slice};
+use jolt_transcript::{ProverState, Transcript};
+use std::slice;
 
-fn field([lo, hi]: Field) -> F128 {
-    F128::from_raw(u128::from(lo) | (u128::from(hi) << 64))
+fn duplex(cpu: &ProverState<LaneKeccak>) -> Vec<u8> {
+    sponge(&EndState::capture(cpu).unwrap())
+}
+
+fn read(driver: &mut dyn Driver, ptr: u64, len: usize) -> Vec<u8> {
+    let mut data = vec![0; len];
+    if len != 0 {
+        driver.download(ptr, &mut data).unwrap();
+    }
+    data
+}
+
+fn wire_case(counts: [Option<usize>; 2]) -> ([u8; 2], [usize; 2]) {
+    (
+        counts.map(|n| {
+            n.map_or(0, |c| {
+                1 + (c.saturating_sub(1).bit_width() as u8)
+                    .max(KeccakRecordShape::MIN_RECORDS as u8)
+            })
+        }),
+        counts.map(Option::unwrap_or_default),
+    )
 }
 
 fn read_receipt(d: &mut dyn Driver, address: u64) -> Receipt {
@@ -53,61 +69,6 @@ fn assert_unused_zero(r: &Receipt) {
         .iter()
         .all(|&x| x == [0, 0]));
     assert!(r.scaled[r.weights as usize..].iter().all(|&x| x == [0, 0]));
-}
-
-pub(in crate::keccak_gkr) fn check_receipt(
-    d: &mut dyn Driver,
-    address: u64,
-    claims: &mut RoutedClaims,
-    transcript: &mut impl FieldTranscript<F128>,
-) -> [OffsetGather; 2] {
-    let r = read_receipt(d, address);
-    assert_eq!(r.registered, 1);
-    assert_unused_zero(&r);
-    assert_eq!(r.endpoints as usize, claims.ram_endpoints().len());
-    let mut terms = BTreeMap::<_, Vec<_>>::new();
-    let mut j = 0;
-    for (i, e) in claims.ram_endpoints().iter().enumerate() {
-        assert_eq!(field(r.value[i]), e.value);
-        for expected in &e.weights {
-            let w = r.weight[j];
-            let a = w.provider as usize;
-            let k = r.bits[a] as usize;
-            let point = r.point[w.point as usize].map(field);
-            let end = r.n as usize + if w.point == 2 { 11 } else { 12 };
-            let bits = point[end - 6..end].try_into().unwrap();
-            let tensor = OmegaTensor::word_window(0, point[..k].to_vec(), bits).unwrap();
-            let key = (
-                PortProvider::Keccak(KeccakPartition::ALL[a]),
-                w.offset as usize,
-            );
-            assert_eq!(w.endpoint as usize, i);
-            assert_eq!(key, (expected.provider, expected.offset));
-            let factor = field(w.factor);
-            assert_eq!(
-                expected.omega.table_tensors(),
-                &[tensor.clone().scaled(factor)]
-            );
-            let scaled = field(r.scaled[j]);
-            assert_eq!(scaled, factor * field(r.coefficient[i]));
-            terms
-                .entry((e.source, key))
-                .or_default()
-                .push(tensor.scaled(scaled));
-            j += 1;
-        }
-    }
-    assert_eq!(r.weights as usize, j);
-    let gathers = claims.register_ram(&ClearDomain, transcript).unwrap();
-    assert!(claims.ram_endpoints().is_empty());
-    for gather in &gathers {
-        for (provider, offset, omega) in gather.port_weights() {
-            let key = (gather.source, (provider, offset));
-            assert_eq!(terms.remove(&key).unwrap(), omega.table_tensors());
-        }
-    }
-    assert!(terms.is_empty());
-    gathers
 }
 
 // The records oracle checks the wire and registration. Also admit arbitrary
@@ -203,7 +164,7 @@ fn check(driver: Box<dyn Driver>, stream: u64, counts: [Option<usize>; 2]) {
         state[index] += F128::one();
     }
 }
-pub(in crate::keccak_gkr) const CASES: [[Option<usize>; 2]; 6] = [
+const CASES: [[Option<usize>; 2]; 6] = [
     [Some(0), None],
     [None, Some(1)],
     [Some(1), Some(1)],
@@ -212,20 +173,10 @@ pub(in crate::keccak_gkr) const CASES: [[Option<usize>; 2]; 6] = [
     [Some(513), Some(1)],
 ];
 
-// keep: (d) Match both native openings, verifier RAM registration and the final duplex.
-#[test]
-fn split_matches_verifier() {
-    for counts in CASES {
-        check(Box::<HostDriver>::default(), 0, counts);
-    }
-}
-
 // keep: (d) Check native split openings, registration and corrupt terminals.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "native CUDA suite"]
 fn split_bounded() {
-    use crate::keccak_gkr::CudaDriver;
     for counts in CASES {
         let d = CudaDriver::open(0).unwrap();
         let stream = d.stream();

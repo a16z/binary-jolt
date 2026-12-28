@@ -1142,28 +1142,8 @@ mod unsubmitted {
     use super::{Arc, ContextInner, Mutex, ProofContext, Submission};
     use crate::device::budget::Refusal;
     use crate::device::{Device, Shape};
-    use std::cell::UnsafeCell;
 
     impl ProofContext {
-        /// A poisoned arena for synchronous host fixtures of the leased CUDA packets.
-        pub(crate) fn backed(shape: &Shape) -> Result<Self, Refusal> {
-            let mut ctx = Self::unsubmitted(shape)?;
-            let inner = Arc::get_mut(&mut ctx.inner).ok_or(Refusal::Overflow)?;
-            let device = Arc::get_mut(&mut inner.device).ok_or(Refusal::Overflow)?;
-            let bytes = usize::try_from(device.plan.bytes()).map_err(|_| Refusal::Overflow)?;
-            let words = bytes.div_ceil(8) + 32;
-            device
-                .host_arena
-                .try_reserve_exact(words)
-                .map_err(|_| Refusal::Overflow)?;
-            device
-                .host_arena
-                .resize_with(words, || UnsafeCell::new(u64::MAX));
-            let base = device.host_arena.as_mut_ptr();
-            device.arena = base.wrapping_add(base.align_offset(256)).cast();
-            Ok(ctx)
-        }
-
         /// A context on [`Device::unallocated`] that leases `shape`'s regions
         /// and submits nothing, for host tests of checks before submission.
         pub(crate) fn unsubmitted(shape: &Shape) -> Result<Self, Refusal> {

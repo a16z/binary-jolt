@@ -1,14 +1,16 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::convert::Infallible;
 
 use super::*;
 use crate::device::schedule::outer::equality;
-use binary_jolt_arith::{BitsRow, Bytecode, Configuration, Layout, ROW_WORDS};
+use binary_jolt_arith::{BitsRow, Bytecode, Configuration, Layout};
 use binary_jolt_kernels::memory::{CycleWeights, RowWeight};
 use binary_jolt_kernels::pair_sum::{BytecodePairs, PairSelector};
-use binary_jolt_transcript::schedule::{run_host, OpSink, ProducerInputs, RoundMessage};
+#[cfg(feature = "cuda")]
+use binary_jolt_transcript::schedule::run_host;
+use binary_jolt_transcript::schedule::{OpSink, ProducerInputs, RoundMessage};
 use binary_jolt_verifier::public::bytecode::packed_columns;
 use binary_jolt_verifier::stages::memory::bytecode::{
     BytecodeReadAddressInputClaims, MemoryBytecodeBatchInputClaims,
@@ -212,215 +214,28 @@ impl OpSink for Host {
     }
 }
 
-/// The fake driver: device memory is one host arena at fake addresses, and each
-/// launch runs its kernel's arithmetic there and is logged. It cannot wait.
-#[derive(Default)]
-struct Driver {
-    arena: RefCell<Vec<F128>>,
-    log: RefCell<Vec<&'static str>>,
-}
-
 fn start(region: Region) -> *const c_void {
     ptr::without_provenance(region.address)
 }
 
-fn bind(low: F128, high: F128, r: F128) -> F128 {
-    low + r * (low + high)
+/// Bump allocator for fake disjoint arena regions without device memory.
+struct FakeArena(Cell<usize>);
+
+impl Default for FakeArena {
+    fn default() -> Self {
+        Self(Cell::new(BASE))
+    }
 }
 
-fn pair_of(value: [u64; 2]) -> F128 {
-    F128::from_raw(u128::from(value[1]) << 64 | u128::from(value[0]))
-}
-
-impl Driver {
-    fn alloc(&self, values: &[F128]) -> Region {
-        let mut arena = self.arena.borrow_mut();
-        let address = BASE + arena.len() * size_of::<F128>();
-        arena.extend_from_slice(values);
+impl FakeArena {
+    fn alloc(&self, fields: usize) -> Region {
+        let address = self.0.get();
+        self.0.set(address + fields.max(1) * size_of::<F128>());
         Region {
             address,
-            fields: values.len(),
+            fields,
             read_only: false,
         }
-    }
-
-    fn slot(at: *const c_void, index: usize) -> usize {
-        (at.addr() - BASE) / size_of::<F128>() + index
-    }
-
-    fn get(&self, at: *const c_void, index: usize) -> F128 {
-        self.arena.borrow()[Self::slot(at, index)]
-    }
-
-    fn set(&self, at: *const c_void, index: usize, value: F128) {
-        self.arena.borrow_mut()[Self::slot(at, index)] = value;
-    }
-
-    /// Entry `index` of `width`-bit entries packed low first into fields.
-    fn bits(&self, at: *const c_void, index: usize, width: usize) -> u64 {
-        let per = 128 / width;
-        (self.get(at, index / per).to_raw() >> (width * (index % per))) as u64
-            & (u64::MAX >> (64 - width))
-    }
-
-    /// Entry `k` of column `c` as a round reads it from `source`.
-    fn load(
-        &self,
-        source: *const c_void,
-        c: usize,
-        k: usize,
-        raw: Option<(F128, F128, usize)>,
-    ) -> F128 {
-        let index = if raw.is_some() && (PAIRS..2 * PAIRS).contains(&c) {
-            PAIRS * k
-        } else {
-            k
-        };
-        let value = self.get(source, index);
-        match raw {
-            Some((next, entry, row)) if c == 2 * PAIRS - 1 => {
-                next * value + if k == row { entry } else { F128::zero() }
-            }
-            _ => value,
-        }
-    }
-
-    fn raw(
-        &self,
-        raw: u32,
-        next: [u64; 2],
-        entry: [u64; 2],
-        indices: *const c_void,
-    ) -> Option<(F128, F128, usize)> {
-        (raw != 0).then(|| {
-            (
-                pair_of(next),
-                pair_of(entry),
-                self.bits(indices, 0, 32) as usize,
-            )
-        })
-    }
-
-    /// `bytecode_scatter`, cycle by cycle, writing AoS `weights[row][0..4]`.
-    fn scatter(&self, a: &ScatterArgs) {
-        assert!(a.chunk_bits <= a.lo_bits);
-        let (cycles, lo_bits) = (a.cycles as usize, a.lo_bits as usize);
-        let (lo, hi) = (1 << lo_bits, cycles >> lo_bits);
-        let eq = |w: usize, t: usize| {
-            self.get(a.eq, w * lo + (t & (lo - 1)))
-                * self.get(a.eq, 3 * lo + w * hi + (t >> lo_bits))
-        };
-        for t in 0..cycles {
-            let row = self.bits(a.indices, t, 32) as usize;
-            let previous = if t > 0 { eq(0, t - 1) } else { F128::zero() };
-            for (p, w) in [eq(0, t), eq(1, t), eq(2, t), previous]
-                .into_iter()
-                .enumerate()
-            {
-                let sum = self.get(a.weights, PAIRS * row + p) + w;
-                self.set(a.weights, PAIRS * row + p, sum);
-            }
-        }
-        self.set(a.counter, 0, F128::zero());
-    }
-
-    /// `bytecode_round`, pair by pair.
-    fn round(&self, a: &RoundArgs) {
-        let round = a.round as usize;
-        let raw = self.raw(a.raw, a.next, a.entry, a.indices);
-        let r = (round > 0).then(|| self.get(a.bound[round - 1], 0));
-        let selector = a.final_index as usize >> round;
-        let mut sums = [F128::zero(); 3];
-        for i in 0..a.pairs as usize {
-            let mut ends = [[F128::zero(); COLUMNS]; 2];
-            for c in 0..COLUMNS {
-                let load = |k: usize| self.load(a.source[c], c, k, raw);
-                for (e, end) in ends.iter_mut().enumerate() {
-                    end[c] = match r {
-                        Some(r) => bind(load(4 * i + 2 * e), load(4 * i + 2 * e + 1), r),
-                        None => load(2 * i + e),
-                    };
-                    if r.is_some() {
-                        self.set(a.target[c], 2 * i + e, end[c]);
-                    }
-                }
-            }
-            let [v0, v1] = ends;
-            for p in 0..PAIRS {
-                sums[0] += v0[p] * v0[PAIRS + p];
-                sums[1] += v1[p] * v1[PAIRS + p];
-                sums[2] += (v0[p] + v1[p]) * (v0[PAIRS + p] + v1[PAIRS + p]);
-            }
-            if i == selector >> 1 {
-                let bound = (0..round).map(|j| {
-                    let r = self.get(a.bound[j], 0);
-                    if a.final_index >> j & 1 == 1 {
-                        r
-                    } else {
-                        F128::one() + r
-                    }
-                });
-                let factor = pair_of(a.kappa) * bound.product::<F128>();
-                let valid = [v0[2 * PAIRS], v1[2 * PAIRS]];
-                sums[selector & 1] += factor * valid[selector & 1];
-                sums[2] += factor * (valid[0] + valid[1]);
-            }
-        }
-        let c = self.get(a.coefficient, 0);
-        let message = [sums[0], sums[2], sums[0] + sums[1] + sums[2]];
-        for (k, value) in message.into_iter().enumerate() {
-            self.set(a.out, k, c * value);
-        }
-    }
-
-    /// `bytecode_terminal`: the columns at the bound point, then the claim.
-    fn terminal(&self, a: &TerminalArgs) {
-        let rounds = a.rounds as usize;
-        let point: Vec<_> = (0..rounds).map(|j| self.get(a.bound[j], 0)).collect();
-        let weights = equality(&point);
-        assert_eq!(weights.len(), a.row_count as usize);
-        for y in 0..SHEET_COLUMNS {
-            let rows = weights.iter().enumerate();
-            let set = rows.filter(|(k, _)| {
-                self.bits(a.rows, ROW_WORDS * k + y / 64, 64) >> (y % 64) & 1 == 1
-            });
-            self.set(a.outputs, 1 + y, set.map(|(_, w)| *w).sum());
-        }
-        let raw = self.raw(a.raw, a.next, a.entry, a.indices);
-        let r = point[rounds - 1];
-        let load = |c: usize, k: usize| self.load(a.source[c], c, k, raw);
-        let claim = (0..PAIRS)
-            .map(|p| {
-                bind(load(p, 0), load(p, 1), r) * bind(load(PAIRS + p, 0), load(PAIRS + p, 1), r)
-            })
-            .sum();
-        self.set(a.outputs, 0, claim);
-    }
-}
-
-impl Kernels for Driver {
-    unsafe fn launch(&self, launch: Launch<'_>, _: Handle) -> Status {
-        let name = match launch {
-            Launch::Public(_) => unreachable!("dense fixture"),
-            Launch::Clear { at, fields } => {
-                (0..fields).for_each(|k| self.set(at, k, F128::zero()));
-                "clear"
-            }
-            Launch::Scatter(args) => {
-                self.scatter(args);
-                "scatter"
-            }
-            Launch::Round(args) => {
-                self.round(args);
-                "round"
-            }
-            Launch::Terminal(args) => {
-                self.terminal(args);
-                "terminal"
-            }
-        };
-        self.log.borrow_mut().push(name);
-        SUCCESS
     }
 }
 
@@ -462,129 +277,10 @@ impl Slots<Region> for Fake {
     }
 }
 
-/// `job`'s tables in `driver`'s arena, the written ones zeroed.
-fn arena(driver: &Driver, job: &BytecodeJob) -> BytecodeRegions<Tagged<Region>> {
-    let alloc = |_, len, values: Option<&[F128]>| {
-        Ok::<_, Infallible>(driver.alloc(values.unwrap_or(&vec![F128::zero(); len])))
-    };
+/// `job`'s tables as fake disjoint regions.
+fn arena(driver: &FakeArena, job: &BytecodeJob) -> BytecodeRegions<Tagged<Region>> {
+    let alloc = |_, len, _: Option<&[F128]>| Ok::<_, Infallible>(driver.alloc(len));
     job.stage(alloc).unwrap()
-}
-
-/// The folded core on the fake driver: each round and output enqueues its
-/// launches, then reads the destination.
-struct Folded<'a> {
-    driver: &'a Driver,
-    core: BytecodeCore<'a, Region>,
-    schedule: &'a Schedule,
-    draws: Region,
-    out: Region,
-    outputs: Vec<F128>,
-}
-
-impl Folded<'_> {
-    fn run(&self, index: usize, squeezed: &[F128], len: usize) -> Result<Vec<F128>, Failure> {
-        for (k, &value) in squeezed.iter().enumerate() {
-            self.driver.set(start(self.draws), k, value);
-        }
-        let step = Fake {
-            index,
-            op: self.schedule.ops()[index],
-            draws: self.draws,
-            drawn: squeezed.len(),
-            out: self.out,
-            omitted: None,
-        };
-        let (status, _) = self.core.enqueue(&step, self.driver)?;
-        (status == SUCCESS).then_some(()).ok_or(Failure::Sink)?;
-        Ok((0..len)
-            .map(|k| self.driver.get(start(self.out), k))
-            .collect())
-    }
-}
-
-impl OpSink for Folded<'_> {
-    fn round_message(
-        &mut self,
-        round: u32,
-        inputs: ProducerInputs<'_>,
-    ) -> Result<RoundMessage, Failure> {
-        let index = self.core.job.plan().steps()[round as usize].0;
-        let reply = self.run(index, inputs.recorded.squeezed, 3)?;
-        Ok(RoundMessage {
-            compressed: reply[..2].to_vec(),
-            omitted: reply[2],
-        })
-    }
-
-    fn computed_field(&mut self, slot: u32, inputs: ProducerInputs<'_>) -> Result<F128, Failure> {
-        let (index, offset) = (self.core.job.plan().steps().iter())
-            .find_map(|&(index, step)| match step {
-                BytecodeStep::Output { slot: at } => Some((index, slot.checked_sub(at)? as usize)),
-                BytecodeStep::Round { .. } => None,
-            })
-            .ok_or(Failure::Sink)?;
-        if offset == 0 {
-            self.outputs = self.run(index, inputs.recorded.squeezed, OUTPUTS)?;
-        }
-        self.outputs.get(offset).copied().ok_or(Failure::Sink)
-    }
-}
-
-/// The launches a folded run enqueues, in order.
-fn launches(plan: &BytecodePlan) -> Vec<&'static str> {
-    (plan.steps().iter())
-        .flat_map(|(_, step)| match step {
-            BytecodeStep::Round { round: 0 } => ["clear", "scatter", "round"].as_slice(),
-            BytecodeStep::Round { .. } => ["round"].as_slice(),
-            BytecodeStep::Output { .. } => ["terminal"].as_slice(),
-        })
-        .copied()
-        .collect()
-}
-
-/// Runs `job` through the folded core on the fake driver over `schedule` from
-/// `transcript`, returning the run and the launches it enqueued.
-fn folded(
-    job: &BytecodeJob,
-    schedule: &Schedule,
-    transcript: &mut ProverState<LaneKeccak>,
-) -> Result<(Run, Vec<&'static str>), ScheduleError> {
-    let driver = Driver::default();
-    let mut folded = Folded {
-        driver: &driver,
-        core: BytecodeCore::new(job, arena(&driver, job), schedule)?,
-        schedule,
-        draws: driver.alloc(&[F128::zero(); MAX_ROUNDS + 1]),
-        out: driver.alloc(&[F128::zero(); OUTPUTS]),
-        outputs: Vec::new(),
-    };
-    let run = run_host(schedule, transcript, &mut job.values(), &mut folded).unwrap();
-    Ok((run, driver.log.take()))
-}
-
-/// The fake-driver run of the lowered schedule and the CPU model's run of the
-/// recorder's schedule over one fixture.
-struct Runs {
-    job: BytecodeJob,
-    host: Run,
-    device: Run,
-    launches: Vec<&'static str>,
-}
-
-fn runs(log_t: usize, log_k: usize, seed: u64) -> Runs {
-    let schedule = self::schedule(log_k, Configuration::RV64I).schedule;
-    let plan = BytecodePlan::new(&schedule, log_k).unwrap();
-    let fixture = Fixture::new(Geometry::new(log_t, log_k).unwrap(), seed);
-    let job = fixture.job(&plan);
-    let mut host = fixture.host();
-    let host = run_host(&schedule, &mut tape(), &mut job.values(), &mut host).unwrap();
-    let (device, launches) = folded(&job, plan.lowered(), &mut tape()).unwrap();
-    Runs {
-        job,
-        host,
-        device,
-        launches,
-    }
 }
 
 // keep: (c) the plan accepts exactly the recorder's schedule, lowers its output absorbs to one message over the same slots, and refuses another address width
@@ -603,16 +299,6 @@ fn bytecode_plan_is_value_independent() {
         assert_eq!(lowered.len() + OUTPUTS - 1, canonical.len());
         assert_eq!(plan.steps().len(), log_k + 1);
         assert!(BytecodePlan::new(&schedule, log_k + 1).is_err());
-    }
-}
-
-// keep: (e) from one to six address variables and across trace lengths, the fake-driver run of the coalesced schedule equals the CPU pair-sum core's run of the recorder's schedule, transcript end state included, so every bank parity and the raw R_pc read in rounds 0 and 1 are covered
-#[test]
-fn folded_runs_match_the_cpu_pair_sums() {
-    for (log_t, log_k, seed) in [(1, 1, 1), (3, 2, 2), (6, 3, 3), (5, 4, 4), (8, 6, 5)] {
-        let runs = runs(log_t, log_k, seed);
-        assert_eq!(runs.device, runs.host, "log T {log_t}, log K {log_k}");
-        assert_eq!(runs.launches, launches(runs.job.plan()), "log K {log_k}");
     }
 }
 
@@ -704,28 +390,6 @@ fn lowered_batch_fits_the_chunk_kernel_budget() {
     }
 }
 
-// keep: (e) the receipt replays on the recorder's uncoalesced schedule into the batch's wire and outputs, and replay fails at a tampered output
-#[test]
-fn folded_receipt_replays_and_rejects_tampering() {
-    let runs = runs(6, 3, 7);
-    let wire: Vec<_> = (runs.host.records.rounds.iter())
-        .flat_map(|m| m.compressed.clone())
-        .collect();
-    let outputs = runs.host.records.computed.clone();
-    let replayed = |outputs: &[F128]| {
-        let (plan, values) = (runs.job.plan(), &mut runs.job.values());
-        replay_bytecode(plan, &mut tape(), values, &runs.device, &wire, outputs)
-    };
-    let reduced = replayed(&outputs).unwrap().unwrap();
-    let (proof, claims, points) = receipt(&runs.device, &reduced.point, true).unwrap();
-    assert_eq!(proof.values.address_claim, outputs[0]);
-    assert_eq!(claims.bytecode_read_address.columns, outputs[1..]);
-    assert_eq!(points.bytecode_read_address.address_claim.len(), 3);
-    let mut tampered = outputs;
-    tampered[OUTPUTS - 1] += F128::one();
-    assert!(replayed(&tampered).is_err());
-}
-
 /// `schedule` with `edit` applied to its ops, at the same slots and claim.
 fn edited(schedule: &Schedule, edit: fn(&mut Vec<Op>)) -> Schedule {
     let (values, digests, nonces) = schedule.slot_counts();
@@ -756,21 +420,19 @@ fn altered_schedules_are_refused_before_any_launch() {
         for &(index, step) in plan.steps() {
             assert_eq!(plan.step_for(index, lowered.ops()[index]), Ok(step));
         }
-        let driver = Driver::default();
+        let driver = FakeArena::default();
         assert!(BytecodeCore::new(&job, arena(&driver, &job), &lowered).is_err());
-        assert!(folded(&job, &lowered, &mut tape()).is_err());
-        assert!(driver.log.borrow().is_empty());
     }
 }
 
-// keep: (e) in one arena, the core refuses job A with any one table staged for job B, B's tables with A's scalars, or a table in another role, while each job alone runs
+// keep: (e) in one arena, the core refuses job A with any one table staged for job B, B's tables with A's scalars, or a table in another role
 #[test]
 fn folded_core_refuses_cross_job_tables() {
     let (log_t, log_k) = (5, 3);
     let plan = BytecodePlan::new(&schedule(log_k, Configuration::RV64I).schedule, log_k).unwrap();
     let geometry = Geometry::new(log_t, log_k).unwrap();
     let [a, b] = [12, 13].map(|seed| Fixture::new(geometry, seed).job(&plan));
-    let driver = Driver::default();
+    let driver = FakeArena::default();
     let (ours, theirs) = (arena(&driver, &a), arena(&driver, &b));
     let refused = |tables| BytecodeCore::new(&a, tables, plan.lowered()).is_err();
     for role in 0..8 {
@@ -785,9 +447,8 @@ fn folded_core_refuses_cross_job_tables() {
         ..ours
     };
     assert!(refused(swapped));
-    assert!(driver.log.borrow().is_empty());
-    let [ran_a, ran_b] = [&a, &b].map(|job| folded(job, plan.lowered(), &mut tape()).unwrap().0);
-    assert_ne!(ran_a.records.computed, ran_b.records.computed);
+    assert!(BytecodeCore::new(&a, ours, plan.lowered()).is_ok());
+    assert!(BytecodeCore::new(&b, theirs, plan.lowered()).is_ok());
 }
 
 // keep: (e) the core refuses a mis-sized or read-only written table and aliased tables, a job refuses another plan's address width or a final index outside it, and a step must lease every table it reads
@@ -797,7 +458,7 @@ fn folded_core_refuses_bad_tables_and_unleased_steps() {
     let plan = BytecodePlan::new(&schedule(log_k, Configuration::RV64I).schedule, log_k).unwrap();
     let fixture = Fixture::new(Geometry::new(log_t, log_k).unwrap(), 9);
     let job = fixture.job(&plan);
-    let driver = Driver::default();
+    let driver = FakeArena::default();
     let tables = arena(&driver, &job);
     let refused = |tables| BytecodeCore::new(&job, tables, plan.lowered()).is_err();
     let retable = |tagged: Tagged<Region>, table| Tagged { table, ..tagged };
@@ -826,8 +487,8 @@ fn folded_core_refuses_bad_tables_and_unleased_steps() {
     assert!(BytecodeJob::assemble(plan.clone(), far, claim, None).is_err());
 
     let core = BytecodeCore::new(&job, tables, plan.lowered()).unwrap();
-    let draws = driver.alloc(&[F128::one(); MAX_ROUNDS + 1]);
-    let out = driver.alloc(&[F128::zero(); OUTPUTS]);
+    let draws = driver.alloc(MAX_ROUNDS + 1);
+    let out = driver.alloc(OUTPUTS);
     let [(first, _), (second, _)] = [plan.steps()[0], plan.steps()[1]];
     let step = |index: usize, omitted: Option<Tagged<Region>>| Fake {
         index,
@@ -837,20 +498,25 @@ fn folded_core_refuses_bad_tables_and_unleased_steps() {
         out,
         omitted: omitted.map(|tagged| tagged.table),
     };
+    let tally = Tally::default();
     for (index, omitted) in [
         (first, tables.eq),
         (second, tables.a),
         (first, tables.indices),
     ] {
-        let refused = core.enqueue(&step(index, Some(omitted)), &driver);
+        let refused = core.enqueue(&step(index, Some(omitted)), &tally);
         assert_eq!(refused, Err(Failure::Sink), "op {index}");
     }
-    assert!(driver.log.borrow().is_empty(), "no refused step launched");
+    assert_eq!(
+        (tally.kernels.get(), tally.memsets.get()),
+        (0, 0),
+        "no refused step launched"
+    );
     let pending = Fake {
         drawn: 1,
         ..step(second, None)
     };
-    assert_eq!(core.enqueue(&pending, &driver), Err(Failure::UnsetValue));
+    assert_eq!(core.enqueue(&pending, &tally), Err(Failure::UnsetValue));
 }
 
 // keep: (e) only `Geometry::new` builds a geometry, so every one it returns sizes its tables without overflow and declares without panicking

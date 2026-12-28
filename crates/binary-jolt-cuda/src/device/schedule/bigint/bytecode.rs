@@ -1,10 +1,6 @@
 //! Resident Bytecode projections for `Family::BigintRecord` and Xbigint `Family::Port`
 //! behind `hosted_groups`, `Sources`, `ProjectionPlan`, and `ResidentProjection`.
 
-#[cfg(all(test, feature = "test-utils"))]
-#[expect(clippy::expect_used, reason = "test fixture setup fails the test")]
-mod tests;
-
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
@@ -515,7 +511,7 @@ impl BigintRecordProjectionPlan {
         self.class
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cuda"))]
     pub(super) fn prepare_for_test<'a>(
         &'a self,
         ctx: &'a ProofContext,
@@ -918,7 +914,7 @@ impl PreparedBigintRecord<'_> {
 
     /// Executes one device sumcheck round using device-resident challenge/coefficient/output
     /// tables on `ctx`'s stream and returns synchronized host values.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cuda"))]
     pub(super) fn run_round_for_test(
         &self,
         ctx: &ProofContext,
@@ -981,7 +977,7 @@ impl PreparedBigintRecord<'_> {
 
     /// Evaluates the folded direct digits and J using device-resident challenge/output
     /// tables on `ctx`'s stream and returns synchronized host values.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cuda"))]
     pub(super) fn run_outputs_for_test(
         &self,
         ctx: &ProofContext,

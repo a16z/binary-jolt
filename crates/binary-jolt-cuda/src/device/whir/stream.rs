@@ -27,8 +27,6 @@ use crate::device::{DeviceTable, GpuError, OpError, ProofContext};
 #[derive(Default)]
 pub(super) struct QueryQueue {
     pinned: Vec<WhirReadback>,
-    #[cfg(test)]
-    pub(super) modeled: Vec<Vec<u64>>,
 }
 
 /// Copies and launches on one proof's arena, addressed by byte offset.

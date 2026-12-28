@@ -236,15 +236,6 @@ extern "C" int bjk_cuda_split(const Binding* binding, const Job* job, const Padd
   return cudaLaunchCooperativeKernel(reinterpret_cast<const void*>(split_kernel),
       requested < limit ? requested : limit, threads, args, 0, s);
 }
-#else
-extern "C" int bjk_host_split(const Binding* binding, const Job* job, const Padding* pad,
-                                uint32_t registration) {
-  if (!compatible(*binding, *job)) return -1;
-  auto r = bind_job(*binding);
-  if (registration) combine(r, *job);
-  else run(r, *job, *pad, 0, 1);
-  return 0;
-}
 #endif
 }  // namespace split
 }  // namespace bjk::k2

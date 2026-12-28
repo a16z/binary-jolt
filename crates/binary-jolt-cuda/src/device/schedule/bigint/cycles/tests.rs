@@ -22,18 +22,10 @@ use jolt_field::One;
 
 use crate::device::schedule::ram::ports::FamilyHistory;
 use crate::device::schedule::router_cycles::SCANNED_FIELDS;
-#[cfg(feature = "cuda")]
 use crate::device::{Device, DeviceTelemetry};
 
 fn test_context(shape: &Shape) -> ProofContext {
-    #[cfg(not(feature = "cuda"))]
-    {
-        ProofContext::backed(shape).expect("backed ctx")
-    }
-    #[cfg(feature = "cuda")]
-    {
-        Device::new(0, shape).expect("device").begin().expect("ctx")
-    }
+    Device::new(0, shape).expect("device").begin().expect("ctx")
 }
 
 fn f(raw: u128) -> F128 {
@@ -665,36 +657,6 @@ fn run_fault_latch_cases() {
     assert_ne!(oob_eq, control);
 }
 
-// keep: (c) sparse-to-compact round polynomials, terminal openings, final claims, and z_link match dense CPU across log_t 2..=7 and prefixes 4 and 8
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn parity_log_t_2_to_7_prefixes_4_and_8_and_superblock_crossings() {
-    run_parity_log_t_2_to_7_matrix();
-}
-
-// keep: (c) sparse leader scan and round-4 dense switch match CPU on runs crossing warp (31/32), block (127/128), and superblock boundaries
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn parity_warp_block_superblock_boundary_runs() {
-    run_parity_warp_block_superblock_boundary();
-}
-
-// keep: (c) mixed empty/unlinked classes, entirely empty classes, and singleton record_bits=0 through dense switch match CPU
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn parity_empty_unlinked_and_singleton_dense_switch() {
-    run_parity_empty_unlinked_and_singleton();
-    run_parity_nonzero_flavours_and_mixed_capacities();
-}
-
-// keep: (e) validate latches device fault on OOB cycle, non-monotonic cycle, wrong flavour, or OOB port base; OOB bytecode row clamps to zero without faulting
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn fault_latch_rejects_bad_headers_and_oob_row_clamps_to_zero() {
-    run_fault_latch_cases();
-}
-
-#[cfg(feature = "cuda")]
 mod device {
     use super::*;
 

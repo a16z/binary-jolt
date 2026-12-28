@@ -1,7 +1,7 @@
 //! K's portion of the enclosing proof receipt. Only fixed-width integers
 //! cross the ABI. The final consumer compares the drained image to the
 //! current submission, never to the proof used to capture the graph.
-#[cfg(any(feature = "cuda", test))]
+#[cfg(feature = "cuda")]
 use super::KeccakGkrError;
 use super::{Identity, Plan};
 
@@ -63,7 +63,7 @@ impl Plan {
         size_of::<Progress>()
     }
 
-    #[cfg(any(feature = "cuda", test))]
+    #[cfg(feature = "cuda")]
     pub(super) fn expected(
         &self,
         id: Invocation,
@@ -90,7 +90,7 @@ impl Plan {
     }
 }
 
-#[cfg(any(feature = "cuda", test))]
+#[cfg(feature = "cuda")]
 impl Progress {
     fn decode(drained: &[u8]) -> Result<Self, KeccakGkrError> {
         if drained.len() != size_of::<Self>() {
@@ -144,7 +144,7 @@ impl Progress {
     }
 }
 
-#[cfg(any(feature = "cuda", test))]
+#[cfg(feature = "cuda")]
 fn check_counts<const N: usize>(
     operation: &'static str,
     expected: [u32; N],

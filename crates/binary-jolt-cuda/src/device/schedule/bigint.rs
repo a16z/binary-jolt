@@ -23,14 +23,10 @@ use binary_jolt_verifier::bitz::bridge::slots::GATHER_DEGREES;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use thiserror::Error;
 
-#[cfg(all(not(feature = "cuda"), not(feature = "test-utils")))]
+#[cfg(not(feature = "cuda"))]
 use crate::device::ffi::ERROR_NO_DEVICE;
-#[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
-use crate::device::ffi::SUCCESS;
 use crate::device::ffi::{Handle, Status};
 use crate::device::schedule::ScheduleError;
-#[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
-use crate::device::OpError;
 use crate::device::{DeviceTable, GpuError, ProofContext};
 use jolt_field::F128;
 
@@ -318,63 +314,19 @@ mod raw {
     }
 }
 
-#[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
-mod host_raw {
-    use super::*;
-    extern "C" {
-        pub(super) fn bjc_bigint_prefix_sums_host(args: *const BigintPrefixArgs) -> Status;
-        pub(super) fn bjc_bigint_ram_claims_host(args: *const BigintRamClaimsArgs) -> Status;
-        pub(super) fn bjc_bigint_committed_indicators_host(
-            args: *const BigintCommittedIndicatorArgs,
-        ) -> Status;
-        pub(super) fn bjc_bigint_project_indicator_host(
-            args: *const BigintProjectIndicatorArgs,
-        ) -> Status;
-        pub(super) fn bjc_bigint_sumcheck_bind_host(args: *const BigintSumcheckBindArgs) -> Status;
-        pub(super) fn bjc_bigint_sumcheck_round_host(
-            args: *const BigintSumcheckRoundArgs,
-        ) -> Status;
-        pub(super) fn bjc_bigint_sumcheck_outputs_host(
-            args: *const BigintSumcheckOutputsArgs,
-        ) -> Status;
-        pub(super) fn bjc_bigint_scatter_payload_host(args: *const BigintPayloadCopyArgs)
-            -> Status;
-        pub(super) fn bjc_bigint_prefix_bit_sums_host(
-            args: *const BigintPrefixBitSumsArgs,
-        ) -> Status;
-    }
-}
-
 pub(crate) fn dispatch_kernel<'a>(
     ctx: &ProofContext,
     call: &'static str,
     tables: impl Iterator<Item = &'a DeviceTable<F128>> + Clone,
     kernel: impl FnOnce(Handle) -> Status,
 ) -> Result<(), GpuError> {
-    #[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
-    {
-        for table in tables {
-            if !ctx.same_context(&table.ctx) {
-                return Err(OpError::ForeignTable.into());
-            }
-        }
-        let status = kernel(std::ptr::null_mut());
-        if status == SUCCESS {
-            Ok(())
-        } else {
-            Err(GpuError::from_status(call, status))
-        }
-    }
-    #[cfg(any(feature = "cuda", not(feature = "test-utils")))]
-    {
-        ctx.launch(call, tables, kernel)
-    }
+    ctx.launch(call, tables, kernel)
 }
 
 macro_rules! define_launcher {
-    ($fn_name:ident, $args:ty, $cuda_sym:ident, $host_sym:ident, $label:literal) => {
+    ($fn_name:ident, $args:ty, $cuda_sym:ident, $label:literal) => {
         /// # Safety
-        /// Every pointer in `args` must address live device (or host-backed test) memory of the
+        /// Every pointer in `args` must address live device memory of the
         /// validated lengths for the duration of the launch.
         pub(crate) unsafe fn $fn_name(args: &$args, stream: Handle) -> Status {
             #[cfg(feature = "cuda")]
@@ -383,14 +335,7 @@ macro_rules! define_launcher {
                 // SAFETY: forwarded from caller's contract.
                 unsafe { raw::$cuda_sym(args, stream) }
             }
-            #[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
-            {
-                let _ = stream;
-                crate::device::telemetry::called($label);
-                // SAFETY: forwarded from caller's contract on host-backed test arena.
-                unsafe { host_raw::$host_sym(args) }
-            }
-            #[cfg(all(not(feature = "cuda"), not(feature = "test-utils")))]
+            #[cfg(not(feature = "cuda"))]
             {
                 let _ = (args, stream);
                 ERROR_NO_DEVICE
@@ -403,62 +348,53 @@ define_launcher!(
     launch_prefix_sums,
     BigintPrefixArgs,
     bjg_bigint_prefix_sums,
-    bjc_bigint_prefix_sums_host,
     "bjg_bigint_prefix_sums"
 );
 define_launcher!(
     launch_ram_claims,
     BigintRamClaimsArgs,
     bjg_bigint_ram_claims,
-    bjc_bigint_ram_claims_host,
     "bjg_bigint_ram_claims"
 );
 define_launcher!(
     launch_committed_indicators,
     BigintCommittedIndicatorArgs,
     bjg_bigint_committed_indicators,
-    bjc_bigint_committed_indicators_host,
     "bjg_bigint_committed_indicators"
 );
 define_launcher!(
     launch_project_indicator,
     BigintProjectIndicatorArgs,
     bjg_bigint_project_indicator,
-    bjc_bigint_project_indicator_host,
     "bjg_bigint_project_indicator"
 );
 define_launcher!(
     launch_sumcheck_bind,
     BigintSumcheckBindArgs,
     bjg_bigint_sumcheck_bind,
-    bjc_bigint_sumcheck_bind_host,
     "bjg_bigint_sumcheck_bind"
 );
 define_launcher!(
     launch_sumcheck_round,
     BigintSumcheckRoundArgs,
     bjg_bigint_sumcheck_round,
-    bjc_bigint_sumcheck_round_host,
     "bjg_bigint_sumcheck_round"
 );
 define_launcher!(
     launch_sumcheck_outputs,
     BigintSumcheckOutputsArgs,
     bjg_bigint_sumcheck_outputs,
-    bjc_bigint_sumcheck_outputs_host,
     "bjg_bigint_sumcheck_outputs"
 );
 define_launcher!(
     launch_payload_copy,
     BigintPayloadCopyArgs,
     bjg_bigint_scatter_payload,
-    bjc_bigint_scatter_payload_host,
     "bjg_bigint_scatter_payload"
 );
 define_launcher!(
     launch_prefix_bit_sums,
     BigintPrefixBitSumsArgs,
     bjg_bigint_prefix_bit_sums,
-    bjc_bigint_prefix_bit_sums_host,
     "bjg_bigint_prefix_bit_sums"
 );

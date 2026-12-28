@@ -1,8 +1,11 @@
 //! Launch records shared with `cuda/keccak_gkr/kernels.cuh`, and the driver seam that runs
 //! them on a CUDA device or on the host reference build.
 
+#[cfg(any(feature = "cuda", test))]
 use super::KeccakGkrError;
-use crate::device::{keccak::Groups, DeviceTable};
+use crate::device::keccak::Groups;
+#[cfg(feature = "cuda")]
+use crate::device::DeviceTable;
 #[cfg(feature = "cuda")]
 use jolt_field::F128;
 
@@ -18,6 +21,7 @@ pub(super) struct Extent {
     pub segments: u32,
 }
 
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct WitnessLaunch {
@@ -28,6 +32,7 @@ pub(super) struct WitnessLaunch {
     pub low: u32,
 }
 
+#[cfg(feature = "cuda")]
 impl WitnessLaunch {
     pub(super) fn new(extent: Extent, counts: [usize; 2]) -> Self {
         Self {
@@ -40,6 +45,7 @@ impl WitnessLaunch {
     }
 }
 
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct WalkLaunch {
@@ -49,6 +55,7 @@ pub(super) struct WalkLaunch {
 }
 
 /// Concatenated tables `eq(point[k..len])` for `k` in `first..=last`.
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct EqLaunch {
@@ -61,6 +68,7 @@ pub(super) struct EqLaunch {
     pub groups: Groups,
 }
 
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct MiddleLaunch {
@@ -70,6 +78,7 @@ pub(super) struct MiddleLaunch {
     pub out: Address,
 }
 
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ProductsLaunch {
@@ -83,6 +92,7 @@ pub(super) struct ProductsLaunch {
     pub pad: u32,
 }
 
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SkipLaunch {
@@ -96,6 +106,7 @@ pub(super) struct SkipLaunch {
     pub pad: u32,
 }
 
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct BuildLaunch {
@@ -108,6 +119,7 @@ pub(super) struct BuildLaunch {
     pub sums: Address,
 }
 
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FoldLaunch {
@@ -125,6 +137,7 @@ pub(super) struct FoldLaunch {
     pub with_round: u32,
 }
 
+#[cfg(feature = "cuda")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub(super) struct InputsLaunch {
@@ -281,6 +294,7 @@ impl SharedTickReceipt {
 }
 
 /// One kernel launch. Every address lies in an allocation of the driver that runs it.
+#[cfg(feature = "cuda")]
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Launch {
     Witness(WitnessLaunch),
@@ -299,7 +313,9 @@ pub(super) enum Launch {
 /// Uploads may return before their copy lands, and the caller may release the
 /// source slice as soon as `upload` returns. The driver owns every allocation until a free of
 /// it succeeds, and frees the rest when it drops.
+#[cfg(any(feature = "cuda", test))]
 pub(super) trait Driver: Send {
+    #[cfg(feature = "cuda")]
     fn arena(&self) -> Option<&DeviceTable<u8>> {
         None
     }
@@ -307,8 +323,11 @@ pub(super) trait Driver: Send {
     #[cfg(test)]
     fn free(&mut self, address: Address) -> Result<(), KeccakGkrError>;
     fn upload(&mut self, dst: Address, bytes: &[u8]) -> Result<(), KeccakGkrError>;
+    #[cfg(feature = "cuda")]
     fn download(&mut self, src: Address, out: &mut [u8]) -> Result<(), KeccakGkrError>;
+    #[cfg(feature = "cuda")]
     fn zero(&mut self, dst: Address, bytes: usize) -> Result<(), KeccakGkrError>;
+    #[cfg(feature = "cuda")]
     fn launch(&mut self, launch: &Launch) -> Result<(), KeccakGkrError>;
     fn synchronize(&mut self) -> Result<(), KeccakGkrError>;
     #[cfg(feature = "cuda")]

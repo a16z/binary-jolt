@@ -36,7 +36,6 @@ pub(crate) struct Batch {
     stride: usize,
     pub(super) coefficients: Vec<usize>,
     pub(super) challenges: Vec<usize>,
-    pub(super) squeezes: Vec<usize>,
     pub(super) steps: Vec<Option<Step>>,
 }
 
@@ -64,7 +63,6 @@ impl Batch {
         }
         let mut coefficients = vec![None; members.len()];
         let mut challenges = Vec::new();
-        let mut squeezes = Vec::new();
         let mut steps = vec![None; schedule.ops().len()];
         let (mut drawn, mut rounds, mut outputs, mut widest) = (0, 0, 0, 1);
         let end = members
@@ -92,7 +90,6 @@ impl Batch {
                             }
                         }
                         if challenges.len() < rounds {
-                            squeezes.push(index);
                             challenges.push(drawn);
                         }
                         drawn += 1;
@@ -170,7 +167,6 @@ impl Batch {
             stride,
             coefficients,
             challenges,
-            squeezes,
             steps,
         })
     }
