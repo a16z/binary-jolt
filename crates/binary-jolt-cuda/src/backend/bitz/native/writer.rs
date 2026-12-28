@@ -675,7 +675,7 @@ fn arm_unshared_keccak_tick(
 ) -> Result<(), BitzError> {
     let y = handle.y_vars();
     if y <= 4 || y > SHARED_MAX_Y_VARS {
-        return Ok(());
+        return Err(BitzError::Shape);
     }
     let child_bits = keccak_difficulty(KeccakPhase::Product {
         layer: keccak_layer,

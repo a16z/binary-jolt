@@ -2,6 +2,9 @@ use super::folded::FoldedRecordLayout;
 use super::{
     check_trace_domain, CompactError, CompactSource, RecordError, RecordMetadata, RecordTables,
 };
+use crate::bitz::pack::m_records::MScatterPlan;
+use crate::bitz::pack::x_ingress::{DeviceBigintStream, XIngressPlan};
+use crate::bitz::pack::PackError;
 use crate::device::telemetry::{self, DeviceTelemetry, Producer, Stage};
 use crate::device::{DeviceTable, ProofContext, Shape, TableId, BITZ_FRONT, MEMORY_BYTECODE};
 use jolt_field::F128;
@@ -195,21 +198,83 @@ impl<'a> PayloadWriter<'a> {
         Ok(())
     }
 
-    /// Populates this placed slab directly on the device without a staging copy.
-    pub(crate) fn write_on_device<E: From<RecordError>>(
+    /// Packs compact M records directly into this placed slab on the device.
+    pub(crate) fn write_m_records<E: From<RecordError>>(
         self,
         ctx: &ProofContext,
         source: CompactSource,
-        fill: impl FnOnce(&DeviceTable<F128>) -> Result<(), E>,
+        plan: &MScatterPlan,
+        inputs: (&DeviceTable<u8>, &DeviceTable<u32>, [&DeviceTable<u64>; 4]),
+        scratch: (&DeviceTable<u64>, &DeviceTable<u64>, &DeviceTable<F128>),
+        map_pack: impl FnOnce(PackError) -> E,
+    ) -> Result<(), E> {
+        let (class_table, indices, [rs1, rs2, rd_pre, inc]) = inputs;
+        let (tiles, status, fault) = scratch;
+        self.commit_device_write(ctx, source, |slab| {
+            plan.launch_on_device(
+                ctx,
+                class_table,
+                indices,
+                rs1,
+                rs2,
+                rd_pre,
+                inc,
+                slab,
+                tiles,
+                status,
+                fault,
+            )
+            .map_err(map_pack)
+        })
+    }
+
+    /// Packs device-resident Bigint port views directly into this placed slab.
+    pub(crate) fn write_x_ingress<E: From<RecordError>>(
+        self,
+        ctx: &ProofContext,
+        source: CompactSource,
+        plan: &XIngressPlan,
+        streams: &[DeviceBigintStream<'_>],
+        scratch: (
+            &DeviceTable<u64>,
+            &DeviceTable<u64>,
+            &DeviceTable<u32>,
+            &DeviceTable<F128>,
+        ),
+        map_pack: impl FnOnce(PackError) -> E,
+    ) -> Result<(), E> {
+        let (events, port_side, tile_counts, fault) = scratch;
+        self.commit_device_write(ctx, source, |wide_slab| {
+            plan.launch_on_device(
+                ctx,
+                streams,
+                events,
+                wide_slab,
+                port_side,
+                tile_counts,
+                fault,
+            )
+            .map_err(map_pack)
+        })
+    }
+
+    fn commit_device_write<E: From<RecordError>>(
+        self,
+        ctx: &ProofContext,
+        source: CompactSource,
+        run: impl FnOnce(&DeviceTable<F128>) -> Result<(), E>,
     ) -> Result<(), E> {
         if source != self.source || !ctx.same_context(&self.table.ctx) {
             return Err(RecordError::from(CompactError::Identity).into());
         }
         let dst = self.table.device_mut().addr() as u64;
         let before = DeviceTelemetry::local();
-        fill(self.table)?;
+        run(self.table)?;
         let work = DeviceTelemetry::local().since(before);
-        if work.h2d_bytes != 0 {
+        // Both device packers read back their device status/fault latch on
+        // stream completion, so a zero-D2H return on a nonempty slab means the
+        // packer returned early without launching work on the GPU.
+        if work.h2d_bytes != 0 || (self.capacity() != 0 && work.d2h_bytes == 0) {
             return Err(RecordError::from(CompactError::Shape).into());
         }
         if let Some(destination) = self.completion {

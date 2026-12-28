@@ -396,36 +396,42 @@ impl KeccakGkrBackend {
         self.upload_field(self.buffers.constants, &constants)?;
         self.driver.zero(self.buffers.out, POINTS * FIELD_BYTES)?;
         self.driver.launch(&launch)?;
-        if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
+        if self.ticked_layers != 0 {
             if !self.can_device_tick()
                 || self.geometry.y_vars <= SKIP
                 || self.geometry.y_vars > SHARED_MAX_Y_VARS
             {
                 return Err(KeccakGkrError::Order("prepare_layer"));
             }
-            layer.stage = Stage::DeviceTicked {
-                kappa,
-                mu: Box::new(mu),
-            };
+            if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
+                if pending_unshared.is_some() {
+                    return Err(KeccakGkrError::Order("prepare_layer"));
+                }
+                layer.stage = Stage::DeviceTicked {
+                    kappa,
+                    mu: Box::new(mu),
+                };
+            } else {
+                let Some((armed_layer, replay, plan)) = pending_unshared else {
+                    return Err(KeccakGkrError::Order("prepare_layer"));
+                };
+                if armed_layer != step {
+                    return Err(KeccakGkrError::Order("prepare_layer"));
+                }
+                let Some(stream) = self.driver.arena().map(|t| t.ctx.device().compute) else {
+                    return Err(KeccakGkrError::Order("prepare_layer"));
+                };
+                let Some(products) = layer.products.as_deref() else {
+                    return Err(KeccakGkrError::Order("prepare_layer"));
+                };
+                layer.stage = self
+                    .run_unshared_tick_graph(stream, replay, plan, products, value, kappa, &mu)?;
+            }
             self.layer = Some(layer);
             return Ok(());
         }
-        if let Some((armed_layer, replay, plan)) = pending_unshared {
-            if armed_layer == step
-                && self.geometry.y_vars > SKIP
-                && self.geometry.y_vars <= SHARED_MAX_Y_VARS
-            {
-                if let (Some(stream), Some(products)) = (
-                    self.driver.arena().map(|t| t.ctx.device().compute),
-                    layer.products.as_deref(),
-                ) {
-                    layer.stage = self.run_unshared_tick_graph(
-                        stream, replay, plan, products, value, kappa, &mu,
-                    )?;
-                    self.layer = Some(layer);
-                    return Ok(());
-                }
-            }
+        if pending_unshared.is_some() {
+            return Err(KeccakGkrError::Order("prepare_layer"));
         }
         layer.stage = Stage::Skip {
             skips: Skips(self.download_field(self.buffers.out, POINTS)?),
@@ -840,12 +846,15 @@ impl ProverBackend for KeccakGkrBackend {
         });
         // The uploads below overwrite the current layer's point, weights and tables.
         self.layer = None;
-        if self
-            .pending_unshared
-            .as_ref()
-            .is_some_and(|(armed, _, _)| *armed != step)
-        {
-            self.pending_unshared = None;
+        if self.ticked_layers != 0 {
+            let paired = step < 32 && ((self.ticked_layers >> step) & 1) != 0;
+            match (&self.pending_unshared, paired) {
+                (None, true) => {}
+                (Some((armed, _, _)), false) if *armed == step => {}
+                _ => return Err(KeccakGkrError::Order("products")),
+            }
+        } else if self.pending_unshared.is_some() {
+            return Err(KeccakGkrError::Order("products"));
         }
         self.walk(self.geometry.extent.depth - u32_of(step)?)?;
         self.upload_field(self.buffers.point, point)?;

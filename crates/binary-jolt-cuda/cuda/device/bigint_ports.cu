@@ -240,12 +240,6 @@ __global__ void sumcheck_outputs_kernel(ArgsOutputs a, uint64_t zero) {
   }
 }
 
-__global__ void payload_copy_kernel(bjc::bigint_ports::BigintPayloadCopyArgs a) {
-  for (uint64_t idx = global_thread(); idx < a.len; idx += grid_stride()) {
-    a.dst[idx] = a.src[idx];
-  }
-}
-
 using ArgsPrefixBitSums = bjc::bigint_ports::BigintPrefixBitSumsArgs;
 
 __global__ void prefix_bit_sums_kernel(const __grid_constant__ ArgsPrefixBitSums a) {
@@ -420,15 +414,6 @@ extern "C" int bjg_bigint_sumcheck_outputs(const bjc::bigint_ports::BigintSumche
   if (!args->col_indices && !args->certificate) return int(cudaErrorInvalidValue);
   bjg::bigint_ports::sumcheck_outputs_kernel<<<bjg::grid_for(args->count), bjg::kBlockThreads, 0,
                                                static_cast<cudaStream_t>(stream)>>>(*args, 0ull);
-  return int(cudaGetLastError());
-}
-
-extern "C" int bjg_bigint_scatter_payload(const bjc::bigint_ports::BigintPayloadCopyArgs* args,
-                                          void* stream) {
-  if (!args || !args->src || !args->dst) return int(cudaErrorInvalidValue);
-  if (args->len == 0) return int(cudaSuccess);
-  bjg::bigint_ports::payload_copy_kernel<<<bjg::grid_for(args->len), bjg::kBlockThreads, 0,
-                                           static_cast<cudaStream_t>(stream)>>>(*args);
   return int(cudaGetLastError());
 }
 

@@ -1,5 +1,6 @@
 // CUDA kernels and runtime entry points for the Keccak GKR backend (`src/keccak_gkr/cuda.rs`).
 #include <cstddef>
+#include <cuda/atomic>
 #include <cuda_runtime.h>
 
 // Keep unit-constant guarding on and apply the runtime operand barrier only at
@@ -490,7 +491,7 @@ struct SharedTickBuffer {
   uint32_t skip_points;
   uint32_t pos_side;
   F128 pos[2][4][1024];
-  unsigned long long grind_min;
+  uint64_t grind_min;
   uint64_t grind_bound;
   uint32_t grind_bits;
   uint32_t grind_pos;
@@ -507,8 +508,9 @@ __device__ __forceinline__ F128 eval_poly_guarded(const F128* coeffs, uint32_t d
 }
 
 // Multi-block PoW scan over `[0, grind_bound)` with deterministic lowest-nonce
-// selection: every valid candidate `c` invokes `atomicMin`, and any thread
-// whose `candidate >= grind_min` exits early without missing the global minimum.
+// selection: every valid candidate `c` updates `grind_min` with a device-scope
+// relaxed atomic minimum, and any thread whose `candidate >= grind_min` exits
+// early without missing the global minimum.
 __global__ void __launch_bounds__(256) shared_tick_grind_kernel(SharedTickBuffer* state) {
   if (state->receipt.status) return;
   const uint32_t bits = state->grind_bits;
@@ -519,15 +521,16 @@ __global__ void __launch_bounds__(256) shared_tick_grind_kernel(SharedTickBuffer
   __shared__ uint64_t s_lanes[25];
   if (threadIdx.x < 25) s_lanes[threadIdx.x] = state->duplex.lanes[threadIdx.x];
   __syncthreads();
+  cuda::atomic_ref<uint64_t, cuda::thread_scope_device> best(state->grind_min);
   const uint64_t rank = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
   const uint64_t stride = uint64_t(gridDim.x) * blockDim.x;
   for (uint64_t candidate = rank; candidate < bound; candidate += stride) {
-    if (candidate >= static_cast<uint64_t>(__ldcg(&state->grind_min))) break;
+    if (candidate >= best.load(cuda::memory_order_relaxed)) break;
     uint64_t a[25];
 #pragma unroll
     for (unsigned j = 0; j < 25; ++j) a[j] = (j == pos) ? candidate : s_lanes[j];
     if ((bjc::grind_digest(a) & mask) == 0) {
-      atomicMin(&state->grind_min, static_cast<unsigned long long>(candidate));
+      best.fetch_min(candidate, cuda::memory_order_relaxed);
       break;
     }
   }
@@ -812,7 +815,7 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round, uint32_t phase)
         if (bits == 0 || bits >= 64 || bound == 0) {
           state->receipt.status = 0x53000200u + round;
         } else {
-          state->grind_min = static_cast<unsigned long long>(bound);
+          state->grind_min = bound;
           state->grind_bound = bound;
           state->grind_bits = bits;
           state->grind_pos = (state->duplex.absorb_pos % 128u) / 8u;
@@ -828,7 +831,7 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round, uint32_t phase)
     __syncthreads();
   } else {
     if (t == 0) {
-      const uint64_t best = static_cast<uint64_t>(state->grind_min);
+      const uint64_t best = state->grind_min;
       if (plan.round_bits[round] == 0 || best >= state->grind_bound) {
         state->receipt.status = 0x53000200u + round;
         s_abort = state->receipt.status;
@@ -956,7 +959,7 @@ shared_tick_finish_kernel(SharedTickBuffer* state, uint32_t phase) {
         if (bits == 0 || bits >= 64 || bound == 0) {
           state->receipt.status = 0x53000301u;
         } else {
-          state->grind_min = static_cast<unsigned long long>(bound);
+          state->grind_min = bound;
           state->grind_bound = bound;
           state->grind_bits = bits;
           state->grind_pos = (state->duplex.absorb_pos % 128u) / 8u;
@@ -972,7 +975,7 @@ shared_tick_finish_kernel(SharedTickBuffer* state, uint32_t phase) {
     __syncthreads();
   } else {
     if (t == 0) {
-      const uint64_t best = static_cast<uint64_t>(state->grind_min);
+      const uint64_t best = state->grind_min;
       if (state->receipt.status) {
         s_abort = state->receipt.status;
       } else if (state->plan.child_bits == 0 || best >= state->grind_bound) {

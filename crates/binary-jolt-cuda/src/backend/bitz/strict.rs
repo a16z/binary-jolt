@@ -711,7 +711,7 @@ impl CudaSession<'_> {
 
     /// Production `ProvingBackend::prepare_bigint_resident` hook: validates an
     /// already-installed strict binding or constructs and installs one from
-    /// resident payloads directly into the placed slabs using `write_on_device`.
+    /// resident payloads directly into the placed slabs on the device.
     pub(in crate::backend) fn prepare_strict_bigint_resident<
         S: BitsCommitmentScheme,
         T: PreparedTranscript,
@@ -954,19 +954,14 @@ impl CudaSession<'_> {
                         let tiles_dev = ctx
                             .reserve(x_scratch.tile_counts, x_scratch.tile_words.max(1))
                             .map_err(device_error)?;
-                        writer.write_on_device(&ctx, source, |x_dst| {
-                            x_plan
-                                .launch_on_device(
-                                    &ctx,
-                                    &streams,
-                                    &events_dev,
-                                    x_dst,
-                                    &port_side_dev,
-                                    &tiles_dev,
-                                    &fault,
-                                )
-                                .map_err(device_error)
-                        })
+                        writer.write_x_ingress(
+                            &ctx,
+                            source,
+                            &x_plan,
+                            &streams,
+                            (&events_dev, &port_side_dev, &tiles_dev, &fault),
+                            device_error,
+                        )
                     };
                     if let Some((
                         m_scratch,
@@ -985,23 +980,14 @@ impl CudaSession<'_> {
                         let status_dev = ctx
                             .reserve(m_scratch.status, M_STATUS_WORDS)
                             .map_err(device_error)?;
-                        primary.write_on_device(&ctx, source, |slab| {
-                            m_plan
-                                .launch_on_device(
-                                    &ctx,
-                                    &class_table_dev,
-                                    &indices,
-                                    &rs1,
-                                    &rs2,
-                                    &rd_pre,
-                                    &inc,
-                                    slab,
-                                    &tiles_dev,
-                                    &status_dev,
-                                    &fault,
-                                )
-                                .map_err(device_error)
-                        })?;
+                        primary.write_m_records(
+                            &ctx,
+                            source,
+                            &m_plan,
+                            (&class_table_dev, &indices, [&rs1, &rs2, &rd_pre, &inc]),
+                            (&tiles_dev, &status_dev, &fault),
+                            device_error,
+                        )?;
                         match (secondary, x_job) {
                             (Some(writer), Some(job)) => run_x(writer, job),
                             (None, None) => Ok(()),

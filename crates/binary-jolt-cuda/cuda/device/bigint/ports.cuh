@@ -156,12 +156,6 @@ struct BigintSumcheckOutputsArgs {
   uint32_t count;
 };
 
-struct BigintPayloadCopyArgs {
-  const F128* src;
-  F128* dst;
-  uint64_t len;
-};
-
 struct BigintPrefixBitSumsJob {
   uint32_t word_offset;
   uint32_t out_offset;
@@ -190,7 +184,6 @@ static_assert(sizeof(BigintProductTerm) == 128, "BigintProductTerm ABI size");
 static_assert(sizeof(BigintSumcheckBindArgs) == 40, "BigintSumcheckBindArgs ABI size");
 static_assert(sizeof(BigintSumcheckRoundArgs) == 56, "BigintSumcheckRoundArgs ABI size");
 static_assert(sizeof(BigintSumcheckOutputsArgs) == 56, "BigintSumcheckOutputsArgs ABI size");
-static_assert(sizeof(BigintPayloadCopyArgs) == 24, "BigintPayloadCopyArgs ABI size");
 static_assert(sizeof(BigintPrefixBitSumsJob) == 8, "BigintPrefixBitSumsJob ABI size");
 static_assert(sizeof(BigintPrefixBitSumsArgs) == 56 + kPrefixBitSumsMaxBatch * 8,
               "BigintPrefixBitSumsArgs ABI size");
