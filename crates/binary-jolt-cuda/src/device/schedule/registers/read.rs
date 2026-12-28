@@ -11,8 +11,6 @@
 
 mod paired;
 
-#[cfg(test)]
-pub(super) use paired::PairedReadCore;
 pub use paired::{
     pack_paired_operands, paired_read_constants, PairedReadSizes, PairedReadTables,
     PairedRegistersRead,

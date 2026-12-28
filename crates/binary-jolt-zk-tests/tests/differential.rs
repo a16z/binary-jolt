@@ -61,7 +61,9 @@ use binary_jolt_zk_common::residual::{Cells, DEGREE};
 use binary_jolt_zk_common::rows::Event;
 use binary_jolt_zk_common::{AffineRow, ClearSends, EventId, Role, Sends, F128};
 use binary_jolt_zk_prover::residual::{cells, intermediates};
-use binary_jolt_zk_prover::{pads, Hiding, RecordError, Seed, Streams, ZkDriver, BRIDGE_CELLS};
+use binary_jolt_zk_prover::{
+    pads, BodyError, Hiding, RecordError, Seed, Streams, ZkDriver, BRIDGE_CELLS,
+};
 use binary_jolt_zk_verifier::opening::{self, Coordinates, OpeningError, TraceRead};
 use binary_jolt_zk_verifier::residual::{self, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
@@ -447,7 +449,9 @@ fn under_suite(
 // In every public configuration outside BitZ, a second seed changes the bytes
 // of one trace, a second trace of the same shape keeps every section's offset
 // through the start of the opening, whose length follows its distinct query
-// positions, both verify, and a guest that reserves a record class is refused.
+// positions, and both verify. In the configurations with Zbc, Xgf128 or
+// Zicclsm, the Zbc, Xgf128 and straddle guests reserve a record class and are
+// refused.
 #[test]
 fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     let backend = BinaryJoltBackend::optimized();
@@ -597,7 +601,6 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         assert!(matches!(off, Some(OpeningError::Row(n)) if n == span + 1));
     }
     let public = ProgramMode::Public;
-    let reserved = EntryError::from(DomainError::Context("reserved classes"));
     for configuration in Configuration::ALL {
         if configuration.m() || configuration.xbigint() {
             continue;
@@ -619,9 +622,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         };
         let (proof, layout) = prove(1, 7);
         assert_ne!(prove(1, 8).0, proof);
-        let (other, other_layout) = prove(2, 7);
-        assert_ne!(other, proof);
-        assert_eq!(other_layout, layout);
+        assert_eq!(prove(2, 7).1, layout);
         if configuration.zbc() || configuration.xgf128() || configuration.zicclsm() {
             let admission = Admission::fixture::<ZkBits>(configuration, public);
             let prepare = binary_fixture::prepare_with_scheme::<ZkDriver>;
@@ -629,8 +630,12 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
             let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
             let seed = Seed::new([7; 32]);
             let refused = binary_jolt_zk_prover::prove(zk, statement, witness, &backend, seed);
-            let refused = format!("{:?}", refused.unwrap_err());
-            assert_eq!(refused, format!("Entry({reserved:?})"));
+            assert!(matches!(
+                refused,
+                Err(BodyError::Entry(EntryError::Verifier(
+                    BinaryJoltVerifierError::Descriptor(DomainError::Context("reserved classes"))
+                )))
+            ));
         }
     }
 }

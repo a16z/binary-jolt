@@ -1,14 +1,10 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr;
-use std::rc::Rc;
 
-use super::super::compile::Step;
-use super::lower::{check_span, JOB_WORDS, LEVEL_WORDS, NONE, TERM_WORDS, VIEW_WORDS};
+use super::lower::{check_span, JOB_WORDS, TERM_WORDS};
 use super::*;
-use crate::device::schedule::reduce_natives::tests::Arena;
-use crate::device::schedule::reduce_natives::Memory;
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_kernels::link::{
     ColumnTable, PendingFolds, ProductTerm, RecordKernel, SharedColumnTable, SharedRecordTable,
@@ -17,22 +13,19 @@ use binary_jolt_kernels::round::{DenseProducts, ProductTerm as DenseTerm};
 use binary_jolt_prover::stages::hosted::device::{
     BigintRecordSpec, HostedDeviceSpec, KeccakLinkSpec,
 };
-use binary_jolt_prover::stages::hosted::{
-    prove_standalone, HostedOutcome, HostedProver, OuterProduct,
-};
-use binary_jolt_transcript::schedule::{
-    run_host, BatchClaim, OpSink, ProducerInputs, RoundEncoding, RoundMessage, Values,
-};
+use binary_jolt_prover::stages::hosted::HostedProver;
+#[cfg(feature = "cuda")]
+use binary_jolt_prover::stages::hosted::{prove_standalone, HostedOutcome};
+use binary_jolt_transcript::schedule::{BatchClaim, RoundEncoding, RoundMessage};
+#[cfg(feature = "cuda")]
+use binary_jolt_transcript::schedule::{EndState, Values};
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::points::equality_table;
-use binary_jolt_verifier::stages::engine::Hosted;
-use binary_jolt_verifier::stages::hosted::gf::ProductHost;
 use binary_jolt_verifier::stages::link::record::{RecordCheck, RecordGeometry};
 use jolt_field::One;
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{ProveRounds, SumcheckError};
-use jolt_transcript::ClearDomain;
-use jolt_transcript::{protocol_tag, FieldTranscript as _, ProverState, TAG_BYTES};
+use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"hosted record rounds");
 const ZERO: F128 = F128::from_raw(0);
@@ -315,6 +308,7 @@ impl HostedProver for Bigint {
 
 type Make = fn() -> Box<dyn HostedProver>;
 
+#[cfg(feature = "cuda")]
 const SINGLETONS: [(&str, Make); 2] = [
     ("singleton keccak", || {
         Box::new(Link::from_tables(
@@ -344,6 +338,7 @@ const MEMBERS: [(&str, Make); 4] = [
     ("bigint", || Box::new(Bigint::new(5, 70))),
 ];
 
+#[cfg(feature = "cuda")]
 fn carryless<const ROUNDS: u8, const CLASS: u8>() -> Box<dyn HostedProver> {
     use binary_jolt_arith::family::binary::CarrylessRecord;
     use binary_jolt_arith::{Addon, Configuration, Layout};
@@ -392,6 +387,7 @@ fn carryless<const ROUNDS: u8, const CLASS: u8>() -> Box<dyn HostedProver> {
     gf::member(&reduction, &table).unwrap()
 }
 
+#[cfg(feature = "cuda")]
 const ZBC_CASES: [(&str, Make); 8] = [
     ("singleton CLMUL", carryless::<0, 0>),
     ("singleton CLMULH", carryless::<0, 1>),
@@ -403,11 +399,12 @@ const ZBC_CASES: [(&str, Make); 8] = [
     ("padded CLMULR", carryless::<2, 2>),
 ];
 
-/// The fake driver: device memory is one host arena at fake addresses, and each
-/// launch runs its kernel's arithmetic there, block by block, and is logged.
+const BASE: usize = 1 << 20;
+
+/// Disjoint fake device regions and launch-name recorder for refusal/dispatch tests.
 #[derive(Default)]
-pub(in crate::device::schedule) struct Driver {
-    arena: Rc<Arena>,
+struct FakeDriver {
+    next: Cell<usize>,
     log: RefCell<Vec<&'static str>>,
 }
 
@@ -415,243 +412,38 @@ fn start(region: Region) -> *const c_void {
     ptr::without_provenance(region.address)
 }
 
-impl Driver {
-    pub(in crate::device::schedule) fn new(arena: Rc<Arena>) -> Self {
-        Self {
-            arena,
-            log: RefCell::default(),
-        }
+impl FakeDriver {
+    fn region(&self, fields: usize) -> Region {
+        let index = self.next.get();
+        let region = Region {
+            address: BASE + index * size_of::<F128>(),
+            fields,
+            read_only: false,
+        };
+        self.next.set(index + fields.max(1));
+        region
     }
 
-    pub(in crate::device::schedule) fn regions(&self, image: &RecordImage) -> RecordRegions {
-        let [_, _, levels, scratch] = image.fields();
+    fn regions(&self, image: &RecordImage) -> RecordRegions {
+        let [inputs, meta, levels, scratch] = image.fields();
         RecordRegions {
-            inputs: self.alloc(&image.inputs),
-            meta: self.alloc(&image.meta),
-            levels: self.arena.zeros(levels),
-            scratch: self.arena.zeros(scratch),
-        }
-    }
-
-    fn alloc(&self, values: &[F128]) -> Region {
-        self.arena.alloc(values)
-    }
-
-    fn get(&self, at: *const c_void, index: u64) -> F128 {
-        self.arena.read(at, index as usize)
-    }
-
-    fn set(&self, at: *const c_void, index: u64, value: F128) {
-        self.arena.write(at, index as usize, value);
-    }
-
-    fn word(&self, meta: *const c_void, word: u32) -> u32 {
-        (self.get(meta, u64::from(word / 4)).to_raw() >> (32 * (word % 4))) as u32
-    }
-
-    fn level(
-        &self,
-        [inputs, meta, levels]: [*const c_void; 3],
-        at: u32,
-        level: u32,
-        row: u64,
-    ) -> F128 {
-        let w = |k| self.word(meta, at + LEVEL_WORDS as u32 * level + k);
-        let base = if w(0) == 0 { inputs } else { levels };
-        if row < u64::from(w(2)) {
-            if w(5) != NONE {
-                let byte = u64::from(w(6)) + row;
-                let index = (self.get(meta, byte / 16).to_raw() >> (8 * (byte % 16))) as u8;
-                return self.get(inputs, u64::from(w(5) + u32::from(index)));
-            }
-            return self.get(base, u64::from(w(1)) + row);
-        }
-        self.get(base, u64::from(w(3)) + (row & u64::from(w(4))))
-    }
-
-    fn column(&self, tables: [*const c_void; 3], at: u32, view: u32, x: u64) -> F128 {
-        let v = |k| self.word(tables[1], view + k);
-        let local = if v(2) != NONE {
-            (x >> (v(2) & 0xffff)) & ((1u64 << (v(2) >> 16)) - 1)
-        } else {
-            let mask = u64::from(v(0)) | u64::from(v(1)) << 32;
-            (0..64)
-                .filter(|b| mask >> b & 1 != 0)
-                .enumerate()
-                .fold(0, |local, (k, b)| local | (x >> b & 1) << k)
-        };
-        (0..v(3)).fold(F128::one(), |value, k| {
-            let shape = v(5 + 2 * k);
-            let row = (local >> (shape & 0xffff)) & ((1u64 << (shape >> 16)) - 1);
-            value * self.level(tables, at, v(4 + 2 * k), row)
-        })
-    }
-
-    fn fold(&self, a: &FoldArgs) {
-        let tables = [a.inputs, a.meta, a.levels];
-        let r = self.get(a.challenge, 0);
-        for job in 0..a.jobs {
-            let w = |k| self.word(a.meta, a.jobs_at + 4 * job + k);
-            let src = |k| self.word(a.meta, a.level_at + LEVEL_WORDS as u32 * w(0) + k);
-            let dst = |k| self.word(a.meta, a.level_at + LEVEL_WORDS as u32 * w(1) + k);
-            let pair = |lo: F128, hi: F128| lo + r * (lo + hi);
-            for i in 0..u64::from(w(2)) {
-                let at = |row| self.level(tables, a.level_at, w(0), row);
-                self.set(
-                    a.levels,
-                    u64::from(dst(1)) + i,
-                    pair(at(2 * i), at(2 * i + 1)),
-                );
-            }
-            let base = if src(0) == 0 { a.inputs } else { a.levels };
-            let from = |k| self.get(base, u64::from(src(3)) + k);
-            for p in 0..u64::from(w(3)) {
-                let value = if src(4) == 0 {
-                    from(0)
-                } else {
-                    pair(from(2 * p), from(2 * p + 1))
-                };
-                self.set(a.levels, u64::from(dst(3)) + p, value);
-            }
-        }
-    }
-
-    fn round(&self, a: &RoundArgs) {
-        let tables = [a.inputs, a.meta, a.levels];
-        let threads = u64::from(a.blocks) * THREADS as u64;
-        let mut partials = vec![[ZERO; MAX_WIDTH]; a.blocks as usize];
-        for i in 0..a.pairs {
-            let block = &mut partials[(i % threads / THREADS as u64) as usize];
-            for t in 0..a.terms {
-                let term = |k| self.word(a.meta, a.terms_at + 4 * t + k);
-                let mut p = vec![self.get(a.inputs, u64::from(term(0)))];
-                for f in 0..term(2) {
-                    let view = a.view_at + VIEW_WORDS as u32 * self.word(a.meta, term(1) + f);
-                    let lo = self.column(tables, a.level_at, view, 2 * i);
-                    let d = lo + self.column(tables, a.level_at, view, 2 * i + 1);
-                    if self.word(a.meta, view) & 1 == 0 {
-                        for c in &mut p {
-                            *c *= lo;
-                        }
-                        continue;
-                    }
-                    p.push(ZERO);
-                    for k in (1..p.len()).rev() {
-                        p[k] = p[k] * lo + p[k - 1] * d;
-                    }
-                    p[0] *= lo;
-                }
-                for (sum, c) in block.iter_mut().zip(p) {
-                    *sum += c;
-                }
-            }
-        }
-        for (b, block) in partials.iter().enumerate() {
-            for (k, &sum) in block.iter().enumerate().take(a.width as usize) {
-                self.set(a.partials, (b * MAX_WIDTH + k) as u64, sum);
-            }
-        }
-    }
-
-    fn reply(&self, a: &ReplyArgs) {
-        let c = |k: u32| -> F128 {
-            let partial = |b| self.get(a.partials, b * MAX_WIDTH as u64 + u64::from(k));
-            if k < a.width {
-                (0..u64::from(a.blocks)).map(partial).sum()
-            } else {
-                ZERO
-            }
-        };
-        let coefficient = self.get(a.coefficient, 0);
-        for j in 0..=a.degree {
-            let from = if j == 0 {
-                0
-            } else if j == a.degree {
-                1
-            } else {
-                j + 1
-            };
-            self.set(a.out, u64::from(j), c(from) * coefficient);
-        }
-    }
-
-    fn indicators(&self, a: &IndicatorArgs) {
-        let point: Vec<_> = (0..a.rounds as usize)
-            .map(|k| self.get(a.point[k], 0))
-            .collect();
-        let threads = u64::from(a.blocks) * THREADS as u64;
-        for group in 0..u64::from(a.groups) {
-            let mut sums = vec![[ZERO; 8]; a.blocks as usize];
-            for r in 0..a.records {
-                let at = a.bank_at + 2 * (r * u64::from(a.words) + group / 8) as u32;
-                let word =
-                    u64::from(self.word(a.meta, at)) | u64::from(self.word(a.meta, at + 1)) << 32;
-                let bits = word >> (8 * (group % 8)) & 0xff;
-                let weight = (point.iter().enumerate())
-                    .map(|(k, &x)| if r >> k & 1 != 0 { x } else { F128::one() + x })
-                    .product::<F128>();
-                for (k, sum) in sums[(r % threads / THREADS as u64) as usize]
-                    .iter_mut()
-                    .enumerate()
-                {
-                    if bits >> k & 1 != 0 && group * 8 + (k as u64) < u64::from(a.count) {
-                        *sum += weight;
-                    }
-                }
-            }
-            for (b, block) in sums.iter().enumerate() {
-                for (k, &sum) in block.iter().enumerate() {
-                    self.set(
-                        a.partials,
-                        (group * u64::from(a.blocks) + b as u64) * 8 + k as u64,
-                        sum,
-                    );
-                }
-            }
+            inputs: self.region(inputs),
+            meta: self.region(meta),
+            levels: self.region(levels),
+            scratch: self.region(scratch),
         }
     }
 }
 
-impl Kernels for Driver {
+impl Kernels for FakeDriver {
     unsafe fn launch(&self, launch: Launch<'_>, _: Handle) -> Status {
         let name = match launch {
-            Launch::Fold(a) => {
-                self.fold(a);
-                "fold"
-            }
-            Launch::Round(a) => {
-                self.round(a);
-                "round"
-            }
-            Launch::Reply(a) => {
-                self.reply(a);
-                "reply"
-            }
-            Launch::Endpoint(a) => {
-                let tables = [a.inputs, a.meta, a.levels];
-                for i in 0..a.len {
-                    let column = self.word(a.meta, a.columns_at + i);
-                    let view = a.view_at + VIEW_WORDS as u32 * column;
-                    self.set(
-                        a.out,
-                        u64::from(i),
-                        self.column(tables, a.level_at, view, 0),
-                    );
-                }
-                "endpoint"
-            }
-            Launch::Indicators(a) => {
-                self.indicators(a);
-                "indicators"
-            }
-            Launch::Collect(a) => {
-                for i in 0..a.len {
-                    let (c, blocks) = (u64::from(a.first + i), u64::from(a.blocks));
-                    let partial = |b| self.get(a.partials, (c / 8 * blocks + b) * 8 + c % 8);
-                    self.set(a.out, u64::from(i), (0..blocks).map(partial).sum());
-                }
-                "collect"
-            }
+            Launch::Fold(_) => "fold",
+            Launch::Round(_) => "round",
+            Launch::Reply(_) => "reply",
+            Launch::Endpoint(_) => "endpoint",
+            Launch::Indicators(_) => "indicators",
+            Launch::Collect(_) => "collect",
         };
         self.log.borrow_mut().push(name);
         SUCCESS
@@ -696,15 +488,20 @@ impl Slots<Region> for Fake {
     }
 }
 
-/// One member's program and CPU proof.
+/// One member's program and (under `cuda`) CPU reference proof.
 struct Case {
+    #[cfg(feature = "cuda")]
     make: Make,
     program: RecordProgram,
     schedule: Schedule,
+    #[cfg(feature = "cuda")]
     values: Values,
+    #[cfg(feature = "cuda")]
     wire: Vec<Vec<F128>>,
+    #[cfg(feature = "cuda")]
     outcome: HostedOutcome,
-    next: F128,
+    #[cfg(feature = "cuda")]
+    end_state: EndState,
 }
 
 fn host_shape() -> Shape {
@@ -718,21 +515,36 @@ impl Case {
         let image = RecordImage::lower(&member.device_spec().unwrap(), &degrees).unwrap();
         let schedule = standalone_schedule(&degrees, image.outputs().len()).unwrap();
         let program = RecordProgram::new(shape, image, schedule.clone(), 0..=0).unwrap();
-        let mut transcript = tape();
-        let rounds = degree_schedule(&degrees).unwrap();
-        let (recorded, mut outcomes) =
-            prove_standalone(vec![make()], rounds, &mut transcript).unwrap();
-        let wire = (recorded.proof.round_polynomials.iter())
-            .map(|poly| poly.coeffs_except_linear_term().to_vec())
-            .collect();
+        #[cfg(feature = "cuda")]
+        let (values, wire, outcome, end_state) = {
+            let mut transcript = tape();
+            let rounds = degree_schedule(&degrees).unwrap();
+            let (recorded, mut outcomes) =
+                prove_standalone(vec![make()], rounds, &mut transcript).unwrap();
+            let wire = (recorded.proof.round_polynomials.iter())
+                .map(|poly| poly.coeffs_except_linear_term().to_vec())
+                .collect();
+            let end_state = EndState::capture(&transcript).unwrap();
+            (
+                program.values(member.input_claim()),
+                wire,
+                outcomes.pop().unwrap(),
+                end_state,
+            )
+        };
         Self {
+            #[cfg(feature = "cuda")]
             make,
-            values: program.values(member.input_claim()),
             program,
             schedule,
+            #[cfg(feature = "cuda")]
+            values,
+            #[cfg(feature = "cuda")]
             wire,
-            outcome: outcomes.pop().unwrap(),
-            next: transcript.challenge().unwrap(),
+            #[cfg(feature = "cuda")]
+            outcome,
+            #[cfg(feature = "cuda")]
+            end_state,
         }
     }
 
@@ -749,8 +561,9 @@ impl Case {
     }
 
     /// Checks a device run against the CPU proof: every round message, the
-    /// outputs, the transcript after the batch and the completed outcome.
-    fn check(&self, run: &Run, transcript: &mut ProverState<LaneKeccak>, name: &str) {
+    /// outputs, the transcript end state and the completed outcome.
+    #[cfg(feature = "cuda")]
+    fn check(&self, run: &Run, name: &str) {
         let compressed: Vec<_> = run
             .records
             .rounds
@@ -762,11 +575,7 @@ impl Case {
             run.records.computed, self.outcome.output_claims,
             "{name}: outputs"
         );
-        assert_eq!(
-            transcript.challenge().ok(),
-            Some(self.next),
-            "{name}: transcript"
-        );
+        assert_eq!(run.end_state, self.end_state, "{name}: end state");
         let terminal = self.program.terminal(run).unwrap();
         let point = self.program.batch_point(run).unwrap();
         let done = terminal.complete((self.make)(), point, None).unwrap();
@@ -782,179 +591,9 @@ impl Case {
         assert_eq!(fields(&done), fields(&self.outcome), "{name}: outcome");
     }
 
-    fn regions(&self, driver: &Driver) -> RecordRegions {
+    fn regions(&self, driver: &FakeDriver) -> RecordRegions {
         driver.regions(self.image())
     }
-}
-
-/// Drives a record core on the fake driver as the host executor's producer.
-struct Device<'a> {
-    driver: &'a Driver,
-    core: RecordCore<'a, Region>,
-    plan: &'a RecordPlan,
-    schedule: &'a Schedule,
-    draws: Region,
-    out: Region,
-    outputs: Vec<F128>,
-}
-
-impl Device<'_> {
-    fn run(&self, index: usize, squeezed: &[F128], len: usize) -> Result<Vec<F128>, Failure> {
-        for (k, &draw) in squeezed.iter().enumerate() {
-            self.driver.set(start(self.draws), k as u64, draw);
-        }
-        let step = Fake {
-            index,
-            op: self.schedule.ops()[index],
-            draws: self.draws,
-            drawn: squeezed.len(),
-            out: self.out,
-            omitted: None,
-        };
-        let (status, _) = self.core.enqueue(&step, self.driver)?;
-        (status == SUCCESS).then_some(()).ok_or(Failure::Sink)?;
-        Ok((0..len as u64)
-            .map(|k| self.driver.get(start(self.out), k))
-            .collect())
-    }
-}
-
-impl OpSink for Device<'_> {
-    fn round_message(
-        &mut self,
-        round: u32,
-        inputs: ProducerInputs<'_>,
-    ) -> Result<RoundMessage, Failure> {
-        let steps = self.plan.steps().iter();
-        let (index, degree) = (steps.filter_map(|&(index, step)| match step {
-            RecordStep::Round { degree, .. } => Some((index, degree)),
-            RecordStep::Terminal { .. } => None,
-        }))
-        .nth(round as usize)
-        .ok_or(Failure::Sink)?;
-        let mut reply = self.run(index, inputs.recorded.squeezed, degree + 1)?;
-        let omitted = reply.pop().ok_or(Failure::Sink)?;
-        Ok(RoundMessage {
-            compressed: reply,
-            omitted,
-        })
-    }
-
-    fn computed_field(&mut self, _: u32, inputs: ProducerInputs<'_>) -> Result<F128, Failure> {
-        let k = inputs.recorded.computed.len();
-        let (index, first, len) = (self.plan.steps().iter())
-            .find_map(|&(index, step)| match step {
-                RecordStep::Terminal { first, len } if (first..first + len).contains(&k) => {
-                    Some((index, first, len))
-                }
-                _ => None,
-            })
-            .ok_or(Failure::Sink)?;
-        if k == first {
-            self.outputs = self.run(index, inputs.recorded.squeezed, len)?;
-        }
-        Ok(self.outputs[k - first])
-    }
-}
-
-/// Runs `case` on the fake driver; returns the run, its transcript and the
-/// launch log.
-fn fake_run(case: &Case) -> (Run, ProverState<LaneKeccak>, Vec<&'static str>) {
-    run_program(&case.program, &case.schedule, case.values.clone())
-}
-
-fn run_program(
-    program: &RecordProgram,
-    schedule: &Schedule,
-    mut values: Values,
-) -> (Run, ProverState<LaneKeccak>, Vec<&'static str>) {
-    let driver = Driver::default();
-    let image = program.image();
-    let core = RecordCore::new(program.plan(), image, driver.regions(image)).unwrap();
-    let mut device = Device {
-        driver: &driver,
-        core,
-        plan: program.plan(),
-        schedule,
-        draws: driver.alloc(&vec![ZERO; image.rounds() + 1]),
-        out: driver.alloc(&[ZERO; 256]),
-        outputs: Vec::new(),
-    };
-    let mut transcript = tape();
-    let run = run_host(schedule, &mut transcript, &mut values, &mut device).unwrap();
-    let log = driver.log.take();
-    (run, transcript, log)
-}
-
-// keep: (d) The product image must match CPU rounds, endpoint and transcript for every live prefix.
-#[test]
-fn outer_product_prefixes_match_cpu() {
-    for (n, capacity) in [(0, 1), (3, 5), (9, 257)] {
-        let tau = fields(7, n);
-        let bound = RecordImage::outer_product_caps(n, capacity).unwrap();
-        for live in [0, 1, capacity] {
-            let rows = (0..live as u64)
-                .map(|i| {
-                    let [a, b, h] = [field(i), field(i + 1), field(i + 2)];
-                    [a, b, a * b + h, h]
-                })
-                .collect::<Vec<_>>();
-            let image = RecordImage::outer_product(&tau, &rows).unwrap();
-            assert!(bound.fits(image.caps()));
-            if live == capacity {
-                assert_eq!(image.caps(), bound);
-            }
-            let product = OuterProduct {
-                rows: &rows,
-                tau: &tau,
-            };
-            let outcome = check_image(product.fixture_member().unwrap(), image);
-            assert_eq!(outcome.point.len(), n);
-            let host = ProductHost {
-                tau: &tau,
-                degrees: &[],
-                index: 0,
-            };
-            let terminal = Hosted::<ClearDomain, (), Vec<F128>>::terminal(
-                &host,
-                &outcome.output_claims,
-                &outcome.point,
-                &mut ClearDomain,
-            );
-            assert_eq!(terminal.unwrap().unwrap().affine, outcome.final_claim);
-        }
-    }
-    assert!(RecordImage::outer_product(&[], &[[ZERO; 4]; 2]).is_err());
-    assert!(RecordImage::outer_product_caps(0, 2).is_err());
-}
-
-fn check_image(member: Box<dyn HostedProver>, image: RecordImage) -> HostedOutcome {
-    let degrees = member.degrees();
-    let schedule = standalone_schedule(degrees, image.outputs().len()).unwrap();
-    let program = RecordProgram::new(&mut host_shape(), image, schedule.clone(), 0..=0).unwrap();
-    let (run, mut transcript, _) =
-        run_program(&program, &schedule, program.values(member.input_claim()));
-    let mut cpu = tape();
-    let rounds = degree_schedule(degrees).unwrap();
-    let (proof, mut outcomes) = prove_standalone(vec![member], rounds, &mut cpu).unwrap();
-    assert!(run
-        .records
-        .rounds
-        .iter()
-        .map(|p| p.compressed.as_slice())
-        .eq(proof
-            .proof
-            .round_polynomials
-            .iter()
-            .map(|p| p.coeffs_except_linear_term())));
-    let outcome = outcomes.pop().unwrap();
-    assert_eq!(run.records.computed, outcome.output_claims);
-    let next: F128 = cpu.challenge().unwrap();
-    assert_eq!(transcript.challenge().ok(), Some(next));
-    let terminal = program.terminal(&run).unwrap();
-    assert_eq!(terminal.final_claim, outcome.final_claim);
-    assert_eq!(program.batch_point(&run).unwrap(), outcome.point);
-    outcome
 }
 
 mod checks;

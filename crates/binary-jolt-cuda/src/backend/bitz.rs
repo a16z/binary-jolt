@@ -31,8 +31,7 @@ pub(crate) use native::BitzLayouts;
 use native::MissingPlacement;
 pub(crate) use strict::{check_whir_close, AdmittedArithmetic};
 pub(in crate::backend) use strict::{
-    finish_strict_bigint_slot, invalidate_strict_bigint_slot, ResidentBigintPayloads,
-    StrictBigintState, StrictDispatch,
+    finish_strict_bigint_slot, invalidate_strict_bigint_slot, StrictBigintState, StrictDispatch,
 };
 pub(crate) use tree::{AbsenceReceipt, BridgeExit, RegistrationReceipt};
 

@@ -38,7 +38,7 @@ use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::WhirBits;
 use binary_jolt_zk_common::rows::ObligationId;
-use binary_jolt_zk_common::{Object, Profile, Role, CATALOGUE, F128};
+use binary_jolt_zk_common::{ClearSends, Object, Profile, Role, Sends, CATALOGUE, F128};
 use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError, TraceRead};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
@@ -136,13 +136,15 @@ type MainRows = Arc<[[u64; 4]]>;
 /// A committed private trace and what its opening needs: level 0's main rows
 /// and carried fields, the later levels, the shape that places the private
 /// fields, the plan's obligations and the residual's claims, which the
-/// hiding sink sets.
+/// hiding sink sets. Only tests set `pack`, which changes the packing
+/// messages; it is the identity otherwise.
 pub struct TraceState {
     state: ProverState,
     values: (MainRows, Vec<F128>),
     later: Vec<FreshLevel>,
     shape: (Schedule, (u32, usize), usize),
     claims: (Vec<ObligationId>, Claims),
+    pack: fn(&mut [F128]),
 }
 
 impl TraceState {
@@ -177,14 +179,15 @@ impl TraceState {
             transcript,
             grind(&mut bytes),
         )?;
-        let u = joint.messages(&values);
+        let mut u = joint.messages(&values);
+        (self.pack)(&mut u);
         bytes.extend(u.iter().flat_map(|f| f.to_raw().to_le_bytes()));
         let packing = joint.pack(u, transcript, grind(&mut bytes))?;
         let a = at.response(&values, packing.delta());
         bytes.extend(a.to_raw().to_le_bytes());
         let packed = packing.bind(a, transcript);
-        let claim = |eta| Ok(packed.claim(eta).1);
-        let proof = open_private(self.state, self.later, claim, transcript)?;
+        let claim = |eta| Ok(vec![packed.claim(eta).1]);
+        let (_, proof) = open_private(vec![self.state], None, self.later, claim, transcript)?;
         proof.write_ordered(&mut bytes, &schedule)?;
         wire.send("opening", &bytes);
         Ok(())
@@ -213,6 +216,34 @@ pub fn prove(
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend,
     seed: Seed,
+) -> Result<Vec<u8>, BodyError> {
+    let identity: (_, fn(&mut [F128])) = (ClearSends, |_| {});
+    prove_sending(preprocessing, statement, witness, backend, seed, identity)
+}
+
+/// [`prove`] under `changes`: the sink changes each padded send, and the
+/// function the packing messages, before the proof writes and binds them.
+/// Rejection tests send a wrong field this way and finish the proof honestly,
+/// with every later grind and opening on the changed transcript.
+#[cfg(feature = "test-utils")]
+pub fn prove_changed<S: Sends<F128>>(
+    preprocessing: &ProverPreprocessing<ZkDriver>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
+    backend: &BinaryJoltBackend,
+    seed: Seed,
+    changes: (S, fn(&mut [F128])),
+) -> Result<Vec<u8>, BodyError> {
+    prove_sending(preprocessing, statement, witness, backend, seed, changes)
+}
+
+fn prove_sending<S: Sends<F128>>(
+    preprocessing: &ProverPreprocessing<ZkDriver>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
+    backend: &BinaryJoltBackend,
+    seed: Seed,
+    (after, pack): (S, fn(&mut [F128])),
 ) -> Result<Vec<u8>, BodyError> {
     let verifier = preprocessing.verifier();
     let row = verifier.admission().selected_row();
@@ -245,7 +276,7 @@ pub fn prove(
     let later = later(front.schedule(), &tree, &mut stream, &nonce)?;
     let record =
         |bytes: &[u8]| -> Result<Recorded, RecordError> { Ok(front.rows(&plan, bytes, &context)?) };
-    let mut hiding = Hiding::new(record, &plan, (&pads, &cells));
+    let mut hiding = Hiding::with(record, &plan, (&pads, &cells), after);
     let private = (pads.len() + cells.len(), hiding.claims());
     let obligations = plan.obligations().to_vec();
     let commit = |rows: &[[u64; 4]], transcript: &mut BinaryJoltTranscript| {
@@ -267,6 +298,7 @@ pub fn prove(
             later,
             shape: (schedule, (shape.0.get().into(), n_bc), private),
             claims: (obligations, claims),
+            pack,
         };
         Ok((frame, state))
     };

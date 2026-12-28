@@ -437,9 +437,10 @@ following coefficient sequence after the main block.
   prices none. Every configuration outside BitZ shares the RV64I row: without
   reservations, Xgf128, Xkeccak or both add one send pad to `G`, which `R` covers.
   Every admitted `n_bc` gives the same `ceil(W/128)`, and the trace rows price the
-  padding-bit run at `n_bc = 1`, its longest. With `G + I` at its admitted
-  maximum (see "Ordinary layout") and `R = 70`, one row per `log_T` prices the
-  shape stream and the carry of every program.
+  padding-bit run at `n_bc = 1`, its longest. With `G + I` at the RV64I
+  maximum (see "Ordinary layout") plus 70 cells, which the extra Exit send, if
+  present, and the residual share, one row per `log_T` prices the shape stream
+  and the carry of every program.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical
@@ -1142,11 +1143,13 @@ Use the corrected predecessor evaluations at the next entry.
 
 #### Joint entrance for several sources
 
-Use one running claim from packing through closing. The current
+Use one running claim from packing through closing. The clear
 `crates/binary-jolt-verifier/src/whir/verify/join.rs::WhirBits::verify_committed`
-selects between a two-source join and two recursions. Neither selection
-defines this many-source reduction. The following is a proposed
-synchronized entrance for M5, subject to P2 and fresh certification.
+keeps its selection between a two-source join and two recursions. The
+following is a proposed synchronized entrance for M5, subject to P2 and
+fresh certification. `crates/binary-jolt-verifier/src/whir/verify/private.rs::PrivateTrace::open`
+and `crates/binary-jolt-pcs/src/open/private.rs::open_private` build it
+for private sources only, and no admitted row carries a join yet.
 
 1. Require a common entrance width `k` for the sources. Each private
    source has its own `K,D,n,Q` and a nonfinal layout. Fix the static
@@ -1177,6 +1180,15 @@ synchronized entrance for M5, subject to P2 and fresh certification.
    weight only onto its source's main and suffix slots. Include the
    join's own sample and mask claims. Continue with the ordinary private
    recursion. A lone trace skips this entrance and uses its own schedule.
+
+The implementation takes these readings. The supported main capacity
+is the least power of two at or above the sources' message rows, and
+`crates/binary-jolt-verifier/src/whir/lanes.rs::PrivateJoin::new`
+refuses a tail of any other main size. A join has at least two sources
+and at least one common round. The join's bridge, entry and round sites
+come from its own `JoinSites`, and its tail has no bridge site. The
+join's wire has the ordered stream form only, in the event order above,
+followed by the tail's ordered opening.
 
 Require certification of shared challenges, including the simultaneous
 candidate lists, static consistency, extra zero padding and all source

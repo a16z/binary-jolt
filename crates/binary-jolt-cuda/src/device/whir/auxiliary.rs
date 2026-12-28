@@ -102,7 +102,7 @@ pub struct AuxiliaryRows {
 }
 
 impl AuxiliaryRows {
-    #[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+    #[cfg(feature = "cuda")]
     pub(crate) fn table(&self) -> &DeviceTable<[u64; 4]> {
         &self.rows
     }
@@ -121,14 +121,6 @@ impl AuxiliaryRows {
             .whir_upload(self.arena.rows.offset, rows.as_flattened())?;
         super::super::telemetry::auxiliary_rows_h2d(size_of_val(rows) as u64);
         Ok(PopulatedAuxiliaryRows(self))
-    }
-
-    /// The device address and row count for the exponent producer. The
-    /// producer must enqueue all writes on this proof context's compute stream
-    /// before committing. The address grants write access only under this lease.
-    #[cfg(all(test, not(feature = "cuda")))]
-    pub(crate) fn device_destination(&mut self) -> (*mut [u64; 4], usize) {
-        (self.rows.device_mut().cast(), self.rows.len())
     }
 
     /// Transitions the lease after a device producer submits its writes.

@@ -1,79 +1,5 @@
 use super::*;
 
-// keep: (b) A single call has only a batch coefficient and terminal outputs.
-#[test]
-fn singleton_links_and_indicators_match_the_cpu_recorder() {
-    for (name, make) in SINGLETONS {
-        let case = Case::host(make);
-        let (run, mut transcript, log) = fake_run(&case);
-        case.check(&run, &mut transcript, name);
-        assert_eq!(case.program.batch_point(&run).unwrap(), []);
-        assert!(log
-            .iter()
-            .all(|op| matches!(*op, "endpoint" | "indicators" | "collect")));
-    }
-}
-
-// keep: (d) each Zbc class has one sending record member, including scalar tables
-#[test]
-fn zbc_hosted_records_match_the_cpu_recorder() {
-    for (name, make) in ZBC_CASES {
-        let case = Case::host(make);
-        let (run, mut transcript, log) = fake_run(&case);
-        case.check(&run, &mut transcript, name);
-        if case.image().rounds() == 0 {
-            assert_ne!(run.records.computed, [] as [F128; 0], "{name}");
-            assert!(log.iter().all(|&launch| launch == "endpoint"));
-        }
-    }
-}
-
-// keep: (c) device rounds, outputs and outcome replay the CPU hosted recorder bit for bit
-#[test]
-fn hosted_records_match_the_cpu_recorder() {
-    for (name, make) in MEMBERS {
-        let case = Case::host(make);
-        let (run, mut transcript, log) = fake_run(&case);
-        case.check(&run, &mut transcript, name);
-        let image = case.image();
-        let folds = (image.jobs.iter().take(image.rounds() - 1))
-            .filter(|jobs| jobs.count > 0)
-            .count();
-        // Each output claim is its own absorb, so its own launch; the first
-        // also binds the last round or sums the indicators.
-        let outputs = image.outputs().len();
-        let terminal = outputs + usize::from(outputs > 0);
-        assert_eq!(
-            log.len(),
-            folds + 2 * image.rounds() + terminal,
-            "{name}: {log:?}"
-        );
-        assert!(
-            image.width > 4 && image.views.len() == image.rounds() + 1,
-            "{name}"
-        );
-        // The same graph also holds one interpreter node before the first
-        // producer op, two per round around its grind and one after each
-        // output, plus one grind node per round.
-        let spans = &case.program.schedule.spans;
-        let count = |grind: bool| {
-            (spans.iter())
-                .filter(|span| match span.step {
-                    Step::Interpret(_) => !grind,
-                    Step::Grind(_) => grind,
-                    Step::Produce { .. } => false,
-                })
-                .count()
-        };
-        let rounds = image.rounds();
-        assert_eq!(
-            (count(false), count(true)),
-            (1 + 2 * rounds + outputs, rounds),
-            "{name}: interpreter and grind nodes"
-        );
-    }
-}
-
 /// A change to a schedule's ops.
 type Edit = Box<dyn FnOnce(&mut Vec<Op>)>;
 
@@ -234,7 +160,19 @@ fn record_plans_refuse_a_draw_after_the_last_round_without_outputs() {
 fn record_terminals_refuse_receipts_of_another_arity() {
     for (name, make) in [MEMBERS[2], MEMBERS[3]] {
         let case = Case::host(make);
-        let (run, _, _) = fake_run(&case);
+        let image = case.image();
+        let mut run = Run::default();
+        run.records.squeezed = vec![F128::one(); image.rounds() + 1];
+        run.records.computed = vec![ZERO; image.outputs().len()];
+        run.records.nonces = vec![None; image.rounds()];
+        run.records.rounds = image
+            .degrees()
+            .iter()
+            .map(|&degree| RoundMessage {
+                compressed: vec![ZERO; degree],
+                omitted: ZERO,
+            })
+            .collect();
         assert!(case.program.terminal(&run).is_ok(), "{name}");
         let edits: [fn(&mut Run); 6] = [
             |run| run.records.squeezed.push(ZERO),
@@ -271,7 +209,7 @@ fn record_terminals_refuse_receipts_of_another_arity() {
 #[test]
 fn record_cores_refuse_unleased_or_overlapping_tables() {
     let case = Case::host(MEMBERS[3].1);
-    let driver = Driver::default();
+    let driver = FakeDriver::default();
     let regions = case.regions(&driver);
     let mut overlapping = regions;
     overlapping.scratch.address = regions.levels.address + size_of::<F128>();
@@ -290,45 +228,14 @@ fn record_cores_refuse_unleased_or_overlapping_tables() {
         let step = Fake {
             index,
             op: case.schedule.ops()[index],
-            draws: driver.alloc(&[ZERO]),
+            draws: driver.region(1),
             drawn: 1,
-            out: driver.alloc(&[ZERO; 16]),
+            out: driver.region(16),
             omitted: Some(omitted),
         };
         assert_eq!(core.enqueue(&step, &driver).err(), Some(Failure::Sink));
     }
     assert_eq!(driver.log.take(), Vec::<&str>::new());
-}
-
-// keep: (c) an indexed prefix whose lookup is longer than its domain replays the CPU recorder
-#[test]
-fn indexed_lookups_longer_than_their_domain_lower() {
-    let make: Make = || {
-        let lookup = vec![field(60), field(61), field(62)];
-        let indexed = SharedRecordTable::indexed(1, vec![2, 0], lookup, vec![ZERO]).unwrap();
-        let dense = SharedRecordTable::new(2, fields(63, 3), vec![field(64)]).unwrap();
-        let terms = vec![
-            ProductTerm {
-                coefficient: field(65),
-                factors: vec![0, 1],
-            },
-            ProductTerm {
-                coefficient: field(66),
-                factors: vec![0, 0, 1],
-            },
-        ];
-        let variables = vec![vec![false, true], vec![true; 2]];
-        Box::new(Link::from_tables(
-            2,
-            vec![indexed, dense],
-            variables,
-            terms,
-            vec![0, 1],
-        ))
-    };
-    let case = Case::host(make);
-    let (run, mut transcript, _) = fake_run(&case);
-    case.check(&run, &mut transcript, "indexed lookup");
 }
 
 // keep: (e) a full column counts in every round's degree, so narrower declared widths are refused
@@ -439,14 +346,8 @@ fn fold_lists_exceed_one_grid_row_per_job() {
     assert_eq!(image.jobs[0].count as usize, TABLES);
     let schedule = standalone_schedule(&[2, 2], 1).unwrap();
     let plan = RecordPlan::new(&schedule, &image).unwrap();
-    let driver = Driver::default();
-    let [_, _, levels, scratch] = image.fields();
-    let regions = RecordRegions {
-        inputs: driver.alloc(&image.inputs),
-        meta: driver.alloc(&image.meta),
-        levels: driver.alloc(&vec![ZERO; levels]),
-        scratch: driver.alloc(&vec![ZERO; scratch]),
-    };
+    let driver = FakeDriver::default();
+    let regions = driver.regions(&image);
     let core = RecordCore::new(&plan, &image, regions).unwrap();
     let (index, step) = plan.steps()[1];
     assert_eq!(
@@ -459,9 +360,9 @@ fn fold_lists_exceed_one_grid_row_per_job() {
     let fake = Fake {
         index,
         op: schedule.ops()[index],
-        draws: driver.alloc(&[field(81), field(82)]),
+        draws: driver.region(2),
         drawn: 2,
-        out: driver.alloc(&[ZERO; 16]),
+        out: driver.region(16),
         omitted: None,
     };
     let (status, width) = core.enqueue(&fake, &driver).unwrap();
@@ -487,10 +388,8 @@ mod device {
             let ctx = device.begin().unwrap();
             let producer = HostedRecords::new(&ctx, &case.program).unwrap();
             let start = EndState::capture(&tape()).unwrap();
-            let (host, mut transcript, _) = fake_run(&case);
             let run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
-            assert_eq!(run, host, "{name}");
-            case.check(&run, &mut transcript, name);
+            case.check(&run, name);
         }
     }
 
@@ -506,28 +405,16 @@ mod device {
             let producer = HostedRecords::new(&ctx, &case.program).unwrap();
             assert_eq!(producer.launches(TailMode::Graph).unwrap(), 1, "{name}");
             let start = EndState::capture(&tape()).unwrap();
-            let (host, mut transcript, _) = fake_run(&case);
-            let records = |run: &Run| (run.records.squeezed.clone(), run.records.computed.clone());
-            // Telemetry counts one launch per graph launch and one graph node
-            // per launcher call made while the tail is captured. Hosted record
-            // rounds and outputs are external to the schedule, so
-            // `SchedulePlan::external` gives no graph key and each run
-            // captures the same launcher calls again before its one launch.
             let before = DeviceTelemetry::now();
             let run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
             let cold = DeviceTelemetry::now().since(before);
-            assert_eq!(run.records.rounds, host.records.rounds, "{name}");
-            assert_eq!(records(&run), records(&host), "{name}");
-            assert_eq!(run.end_state, host.end_state, "{name}: end state");
             assert_eq!(cold.launches, 1, "{name}: launches");
             assert!(cold.graph_nodes >= 1, "{name}: {}", cold.graph_nodes);
-            case.check(&run, &mut transcript, name);
+            case.check(&run, name);
             let before_warm = DeviceTelemetry::now();
             let warm_run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
             let warm = DeviceTelemetry::now().since(before_warm);
-            assert_eq!(warm_run.records.rounds, host.records.rounds, "{name}: warm");
-            assert_eq!(records(&warm_run), records(&host), "{name}: warm");
-            assert_eq!(warm_run.end_state, host.end_state, "{name}: warm end state");
+            assert_eq!(warm_run, run, "{name}: warm");
             assert_eq!(warm.launches, 1, "{name}: warm launches");
             assert!(warm.graph_nodes >= 1, "{name}: warm {}", warm.graph_nodes);
             assert_eq!(

@@ -52,28 +52,3 @@ pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
     ),
     ("device_bigint_cycles", "cuda/device/bigint_cycles.cu"),
 ];
-
-pub(super) const HOST_KERNEL_FILES: &[(&str, &str)] = &[
-    ("prime", "cuda/prime/prime_host.cpp"),
-    ("bitz_partials", "cuda/bitz/partials_host.cpp"),
-    ("bitz_sparse", "cuda/bitz/sparse/sparse_host.cpp"),
-    ("bitz_witness", "cuda/bitz/witness/witness_host.cpp"),
-    ("bitz_ticks", "cuda/bitz/tree/ticks_host.cpp"),
-    (
-        "bitz_records_projection",
-        "cuda/bitz/records_projection/projection_host.cpp",
-    ),
-    ("bitz_compact", "cuda/bitz/compact_host.cpp"),
-    ("bitz_query", "cuda/bitz/query_host.cpp"),
-    ("bitz_certificate", "cuda/bitz/certificate_host.cpp"),
-    ("round_recipes", "cuda/round/recipes_host.cpp"),
-    ("keccak_gkr", "cuda/keccak_gkr/host.cpp"),
-    ("outer_lookup", "cuda/outer/lookup_host.cpp"),
-    ("router_bridge", "cuda/device/router_cycles/bridge_host.cpp"),
-    ("device_bigint_ports", "cuda/device/bigint/ports_host.cpp"),
-    (
-        "device_compact_ports",
-        "cuda/device/hosted_records/compact_ports/host.cpp",
-    ),
-    ("device_bigint_cycles", "cuda/device/bigint/cycles_host.cpp"),
-];

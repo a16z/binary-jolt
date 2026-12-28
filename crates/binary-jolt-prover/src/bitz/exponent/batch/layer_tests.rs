@@ -42,6 +42,7 @@ fn single_level(
             tensor: &tensor,
             target,
             levels: &levels,
+            pads: None,
         };
         let witness = BitzWitness::new(&input, &words).unwrap();
         let batch = Batch::new(&levels);

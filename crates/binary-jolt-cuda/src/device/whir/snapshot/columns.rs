@@ -220,5 +220,5 @@ pub(in crate::device::whir) fn evaluate_resident_sheet(
     Ok(out)
 }
 
-#[cfg(any(test, feature = "cuda"))]
+#[cfg(feature = "cuda")]
 mod native;

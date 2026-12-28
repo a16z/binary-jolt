@@ -254,6 +254,7 @@ fn arithmetic(
                 tensor: &tensor.tensor,
                 target: tensor.target,
                 levels: &plan.schedule.levels,
+                pads: None,
             };
             let words = bits(&layout, witness);
             let tables = BitzWitness::new(&input, &words).unwrap();
@@ -384,6 +385,7 @@ fn verify_arithmetic(
                 tensor: &query.tensor,
                 target: query.target,
                 levels: &plan.schedule.levels,
+                pads: None,
             };
             let source = AuxSource::new(&plan.schedule.levels, plan.schedule.aux.as_ref()).unwrap();
             let committed = auxiliary::commit_session(

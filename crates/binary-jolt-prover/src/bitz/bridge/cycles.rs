@@ -1,23 +1,23 @@
 use super::failure;
-use super::sources::projection::cycle::{CycleScale, EndpointBatch};
+use super::sources::projection::cycle::EndpointBatch;
 use super::sources::PushedRead;
 use crate::error::BinaryJoltProverError;
-use crate::optimized::routers::attached::{CycleCompletion, RegisterCycleTerms};
+use crate::optimized::routers::attached::{CycleCompletion, JoinedProjections, RegisterCycleTerms};
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::device::{
-    missing_completion, CycleOutputSpec, CycleWeightOpening, DeviceCompletion, HostedDeviceSpec,
-    NativeCyclesSpec, ResidentBigintCycleSpec, ResidentJoinPosition,
+    missing_completion, CycleOutputSpec, DeviceCompletion, HostedDeviceSpec, NativeCyclesSpec,
+    ResidentBigintCycleSpec, ResidentJoinPosition,
 };
 use crate::stages::hosted::HostedProver;
 use crate::state::{BinaryProofState, CycleMembers, HostCycles};
 use binary_jolt_verifier::bitz::bridge::gather::CYCLE_DEGREE;
 use binary_jolt_verifier::stages::router::cycles::{CycleMember, GatherReads};
-use jolt_field::{Field, F128};
+use jolt_field::F128;
 use jolt_kernels::KernelContext;
 use jolt_poly::UnivariatePoly;
 use jolt_prover::ProverError;
 use jolt_sumcheck::{ProveRounds, SumcheckError};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// The existing hosted wire member; all numerical work runs in the native group.
 pub(super) struct NativeCycles {
@@ -33,8 +33,6 @@ type DeviceCycleCache<'a> = (&'a EndpointBatch, &'a [F128], F128);
 
 struct CycleOutput {
     pushed: PushedEndpoints,
-    device_scales: Vec<Option<CycleScale>>,
-    weight_openings: OnceLock<Vec<Option<CycleWeightOpening>>>,
     scalars: Vec<usize>,
     coverage: Vec<PushedRead>,
 }
@@ -43,6 +41,7 @@ pub(crate) struct CycleRegistration {
     terms: RegisterCycleTerms,
     member: NativeCycles,
     reads: GatherReads,
+    joined_projections: Option<JoinedProjections>,
 }
 
 impl CycleRegistration {
@@ -51,16 +50,20 @@ impl CycleRegistration {
             terms,
             member,
             reads,
+            joined_projections: None,
         }
     }
 
     pub(crate) fn join(mut self, other: Self) -> Result<Self, BinaryJoltProverError> {
-        if self.member.degrees != other.member.degrees || !other.member.joined.is_empty() {
+        if self.member.degrees != other.member.degrees
+            || !other.member.joined.is_empty()
+            || other.joined_projections.is_some()
+        {
             return Err(ProverError::from(failure("joined cycle member shape")).into());
         }
         let (slots, left_reads) = self
             .terms
-            .join(other.terms)
+            .join_with_projections(other.terms, &mut self.joined_projections)
             .map_err(SumcheckError::backend)
             .map_err(ProverError::from)?;
         let mut right = other.member.output;
@@ -88,6 +91,13 @@ impl CycleRegistration {
         self,
         kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     ) -> Result<(), BinaryJoltProverError> {
+        if let Some(joined) = self.joined_projections {
+            self.terms
+                .completion
+                .publish_joined_projections(joined)
+                .map_err(SumcheckError::backend)
+                .map_err(ProverError::from)?;
+        }
         kernels
             .apply_state(self.terms)
             .map_err(SumcheckError::backend)
@@ -136,6 +146,13 @@ impl CycleRegistration {
         };
         if resident.exits() || self.member.degrees != resident.degrees() {
             return Err(ProverError::from(failure("joined resident cycle shape")).into());
+        }
+        if let Some(joined) = self.joined_projections {
+            self.terms
+                .completion
+                .publish_joined_projections(joined)
+                .map_err(SumcheckError::backend)
+                .map_err(ProverError::from)?;
         }
         kernels
             .apply_state(self.terms)
@@ -281,8 +298,6 @@ impl NativeCycles {
             input,
             output: CycleOutput {
                 pushed,
-                device_scales: Vec::new(),
-                weight_openings: OnceLock::new(),
                 scalars,
                 coverage: Vec::new(),
             },
@@ -293,11 +308,6 @@ impl NativeCycles {
 
     pub(super) fn with_coverage(mut self, coverage: Vec<PushedRead>) -> Self {
         self.output.coverage = coverage;
-        self
-    }
-
-    pub(super) fn with_device_scales(mut self, scales: Vec<Option<CycleScale>>) -> Self {
-        self.output.device_scales = scales;
         self
     }
 
@@ -392,12 +402,11 @@ impl HostedProver for NativeCycles {
     fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
         Some(HostedDeviceSpec::NativeCycles(NativeCyclesSpec {
             group_key: Arc::as_ptr(&self.completion).addr(),
-            // Joining can merge weights for the same source from both halves.
-            first: self.output.device_spec(self.joined.is_empty()),
+            first: self.output.device_spec(),
             joined: self
                 .joined
                 .iter()
-                .map(|(split, output)| (*split, output.device_spec(false)))
+                .map(|(split, output)| (*split, output.device_spec()))
                 .collect(),
         }))
     }
@@ -464,27 +473,11 @@ impl CycleOutput {
         }
     }
 
-    fn device_spec(&self, separate_weights: bool) -> CycleOutputSpec<'_> {
+    fn device_spec(&self) -> CycleOutputSpec<'_> {
         let PushedEndpoints::Host { reads, batch } = &self.pushed;
         CycleOutputSpec {
             pushed_reads: reads,
-            weight_openings: if separate_weights {
-                self.weight_openings.get_or_init(|| {
-                    self.device_scales
-                        .iter()
-                        .zip(reads)
-                        .map(|(scale, read)| {
-                            let scale = scale.as_ref().filter(|_| !read.is_factored())?;
-                            Some(CycleWeightOpening {
-                                column: scale.source,
-                                inverse: scale.alpha.inverse()?,
-                            })
-                        })
-                        .collect()
-                })
-            } else {
-                &[]
-            },
+            weight_openings: &[],
             scalar_slots: &self.scalars,
             coverage: &self.coverage,
             cached_coverage_cycles: batch.as_ref().map(|batch| batch.cycles()),
