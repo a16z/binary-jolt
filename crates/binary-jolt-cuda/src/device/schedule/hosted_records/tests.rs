@@ -142,7 +142,6 @@ impl HostedProver for Bigint {
     }
 }
 
-#[cfg(feature = "cuda")]
 mod device_fixtures {
     use super::*;
     use binary_jolt_kernels::link::{
