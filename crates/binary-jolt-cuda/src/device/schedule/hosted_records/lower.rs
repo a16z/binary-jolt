@@ -1259,13 +1259,16 @@ impl Meta {
     fn fields(mut self) -> Vec<F128> {
         self.align(4);
         self.words
-            .chunks_exact(4)
-            .map(|w| {
-                let raw = u128::from(w[0])
-                    | u128::from(w[1]) << 32
-                    | u128::from(w[2]) << 64
-                    | u128::from(w[3]) << 96;
-                F128::from_raw(raw)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[w0, w1, w2, w3]| {
+                F128::from_raw(
+                    u128::from(w0)
+                        | u128::from(w1) << 32
+                        | u128::from(w2) << 64
+                        | u128::from(w3) << 96,
+                )
             })
             .collect()
     }
