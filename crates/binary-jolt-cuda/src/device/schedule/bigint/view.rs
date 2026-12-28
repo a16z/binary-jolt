@@ -2,6 +2,9 @@
 //! All validated fields are private and bound to an active `HistoryIdentity`, `invocation`,
 //! and mandatory Z2 fault latch, with zero legacy context or host-witness dependency.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_isa::{BigintFlavour, PortCall};
 use binary_jolt_prover::prover::bigint::ports::class_flavour;
@@ -166,6 +169,7 @@ pub struct ResidentBigintPortView {
     old: Option<DeviceTable<u64>>,
     deltas: DeviceTable<u64>,
     fault: DeviceTable<u32>,
+    fault_dirty: Arc<AtomicBool>,
     handles: PortScheduleHandles,
 }
 
@@ -302,6 +306,7 @@ impl ResidentBigintPortView {
             old,
             deltas,
             fault,
+            fault_dirty: Arc::new(AtomicBool::new(true)),
             handles: PortScheduleHandles::default(),
         };
         view.check_fault()?;
@@ -312,7 +317,9 @@ impl ResidentBigintPortView {
         mut self,
         handles: PortScheduleHandlesInput,
     ) -> Result<Self, BigintScheduleError> {
-        self.check_fault()?;
+        if self.fault_dirty.load(Ordering::Acquire) {
+            self.check_fault()?;
+        }
         self.handles = PortScheduleHandles::validate(
             handles,
             &self.headers,
@@ -338,21 +345,27 @@ impl ResidentBigintPortView {
     }
 
     /// Verifies that this view is bound to the exact active `(identity, invocation)` and
-    /// that Z2's fault latch is clear.
+    /// that Z2's fault latch is clear, skipping the D2H sync when no kernel has borrowed
+    /// `fault` since the last clean read.
     pub fn verify_binding(
         &self,
         expected: HistoryIdentity,
         invocation: u64,
     ) -> Result<(), BigintScheduleError> {
         self.verify_metadata(expected, invocation)?;
-        self.check_fault()
+        if self.fault_dirty.load(Ordering::Acquire) {
+            self.check_fault()?;
+        }
+        Ok(())
     }
 
     pub fn check_fault(&self) -> Result<(), BigintScheduleError> {
         let words = self.fault.to_host()?;
         if words.first().copied().unwrap_or(0) != 0 {
+            self.fault_dirty.store(true, Ordering::Release);
             return Err(BigintScheduleError::DeviceFault);
         }
+        self.fault_dirty.store(false, Ordering::Release);
         Ok(())
     }
 
@@ -424,6 +437,7 @@ impl ResidentBigintPortView {
         &self.deltas
     }
     pub(crate) fn fault(&self) -> &DeviceTable<u32> {
+        self.fault_dirty.store(true, Ordering::Release);
         &self.fault
     }
 }
