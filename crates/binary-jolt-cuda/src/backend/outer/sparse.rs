@@ -2,11 +2,9 @@
 
 mod joint;
 mod program;
-#[cfg(test)]
+#[cfg(all(test, feature = "test-utils", feature = "cuda"))]
 mod tests;
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::{Key, MOpcode, Record, RecordWord};
 use binary_jolt_prover::bitz::front::PlacedGeometry;
 use binary_jolt_prover::stages::hosted::HostedProver;
@@ -15,8 +13,6 @@ use binary_jolt_verifier::bitz::bridge::weights::MAX_TERMS;
 use binary_jolt_verifier::bitz::leaves::{rectangle_low_log, PieceClass};
 use binary_jolt_verifier::bitz::piop::IntegerLayout;
 use binary_jolt_verifier::bitz::plan::BitzPlan;
-#[cfg(test)]
-use binary_jolt_verifier::bitz::sparse::{ComparisonRelation, SparseError};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::sparse::{DecoderSource, DecoderWeights};
 use binary_jolt_verifier::bitz::sparse::{EndpointValues, MemberShape};
@@ -24,13 +20,11 @@ pub(crate) use joint::JointBatch;
 use joint::Layout as JointLayout;
 pub(in crate::backend) use joint::{JointOuter, SparseWriter};
 use jolt_field::F128;
-#[cfg(any(test, feature = "cuda"))]
+#[cfg(feature = "cuda")]
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::SumcheckError;
 use program::{pack, raw_record, Program};
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-use std::error::Error;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 
@@ -627,7 +621,7 @@ fn run_step<E>(
     Ok(degree + 1)
 }
 
-#[cfg(any(test, feature = "cuda"))]
+#[cfg(feature = "cuda")]
 fn interpolate(values: &[F128]) -> UnivariatePoly<F128> {
     let samples = values
         .iter()
