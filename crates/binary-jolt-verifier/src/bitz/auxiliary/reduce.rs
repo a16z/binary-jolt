@@ -45,12 +45,7 @@ pub fn term_table(
     term: &TensorTerm,
     variables: usize,
 ) -> Result<AuxTable, AuxError> {
-    let table = term
-        .table
-        .checked_sub(1)
-        .and_then(|index| layout.tables().get(index))
-        .copied()
-        .ok_or(AuxError::Term)?;
+    let table = layout.table(term.table).ok_or(AuxError::Term)?;
     let log_bits = usize::from(table.log_bits());
     let rows = term.rows.len();
     let aligned = table.offset().trailing_zeros() as usize >= log_bits;
