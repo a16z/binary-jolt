@@ -40,7 +40,7 @@ use {
     binary_jolt_verifier::transcript::BinaryJoltTranscript,
     cuda::CudaDriver,
     input::Lanes,
-    jolt_field::Zero,
+    jolt_field::{Ring, Zero},
     jolt_transcript::{FieldTranscript, ProverTranscript, Transcript},
     launch::{
         Address, BuildLaunch, Driver, EqLaunch, Extent, FoldLaunch, InputsLaunch, Launch,

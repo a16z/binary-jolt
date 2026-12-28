@@ -259,7 +259,6 @@ const _: () = assert!(size_of::<BigintProductTerm>() == 128);
 const _: () = assert!(size_of::<BigintSumcheckBindArgs>() == 40);
 const _: () = assert!(size_of::<BigintSumcheckRoundArgs>() == 56);
 const _: () = assert!(size_of::<BigintSumcheckOutputsArgs>() == 56);
-const _: () = assert!(size_of::<BigintPayloadCopyArgs>() == 24);
 const _: () = assert!(size_of::<BigintPrefixBitSumsJob>() == 8);
 const _: () = assert!(size_of::<BigintPrefixBitSumsArgs>() == 56 + PREFIX_BIT_SUMS_MAX_BATCH * 8);
 const _: () = assert!(PREFIX_BIT_SUMS_LEN == 1 << GATHER_DEGREES.len());

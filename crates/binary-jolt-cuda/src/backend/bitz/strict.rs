@@ -881,23 +881,12 @@ impl CudaSession<'_> {
                     let x_plan = XIngressPlan::for_cut(trace_rows, active_rows as u64, x_counts)
                         .map_err(device)?;
                     let views = bigint.views();
-                    let mut streams = Vec::with_capacity(views.len());
                     for view in &views {
-                        let old_words = view.old().ok_or_else(|| device(MissingPlacement))?;
-                        let old_stride = match view.flavour().operation() {
-                            BigintOperation::MulMod => 12,
-                            BigintOperation::InvMod => 8,
-                        };
-                        streams.push(DeviceBigintStream {
-                            cls: u32::try_from(view.ordinal())
-                                .map_err(|_| device(BitzError::Shape))?,
-                            old_stride,
-                            headers: view.headers(),
-                            old_words,
-                            deltas: view.deltas(),
-                        });
+                        let _ = view.old().ok_or_else(|| device(MissingPlacement))?;
+                        let _ =
+                            u32::try_from(view.ordinal()).map_err(|_| device(BitzError::Shape))?;
                     }
-                    Some((x_scratch, x_plan, streams))
+                    Some((x_scratch, x_plan, views))
                 } else {
                     None
                 };
@@ -935,12 +924,27 @@ impl CudaSession<'_> {
                         return Err(BitzError::Shape);
                     }
                     let run_x = |writer: PayloadWriter<'_>,
-                                 (x_scratch, x_plan, streams): (
+                                 (x_scratch, x_plan, views): (
                         ResidentXPackScratch,
                         XIngressPlan,
-                        Vec<DeviceBigintStream>,
+                        Vec<_>,
                     )|
                      -> Result<(), BitzError> {
+                        let mut streams = Vec::with_capacity(views.len());
+                        for view in &views {
+                            let old_words = view.old().ok_or(BitzError::ScheduleReceipt)?;
+                            let old_stride = match view.flavour().operation() {
+                                BigintOperation::MulMod => 12,
+                                BigintOperation::InvMod => 8,
+                            };
+                            streams.push(DeviceBigintStream {
+                                cls: u32::try_from(view.ordinal()).map_err(|_| BitzError::Shape)?,
+                                old_stride,
+                                headers: view.headers(),
+                                old_words,
+                                deltas: view.deltas(),
+                            });
+                        }
                         let events_dev = ctx
                             .reserve(x_scratch.events, x_scratch.events_words.max(1))
                             .map_err(device_error)?;
