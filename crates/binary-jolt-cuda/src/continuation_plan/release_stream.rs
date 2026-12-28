@@ -761,15 +761,22 @@ impl ReleaseStream<'_> {
             }
         };
         #[cfg(feature = "cuda")]
-        let mut staged = match self.staging.take_pending(false) {
-            Some(pending) => match pending.join() {
-                Ok(staged) => staged,
-                Err(error) => {
-                    let _ = working.close_live(live);
-                    return Err(error.into());
-                }
-            },
-            None => None,
+        let (staged, prior_generation) = {
+            let staged = match self.staging.take_pending(false) {
+                Some(pending) => match pending.join() {
+                    Ok(staged) => staged,
+                    Err(error) => {
+                        let _ = working.close_live(live);
+                        return Err(error.into());
+                    }
+                },
+                None => None,
+            };
+            let prior_generation = match &live {
+                LiveWorking::Parked(backend) => Some(backend.arena_generation()),
+                LiveWorking::Handles(_) => None,
+            };
+            (staged, prior_generation)
         };
         let oracle_budget = match self.oracle_budget(cut.role) {
             Ok(budget) => budget,
@@ -783,24 +790,21 @@ impl ReleaseStream<'_> {
             return Err(CapabilityMiss::Continuation.into());
         }
         let backend = match live {
-            LiveWorking::Parked(mut backend) => backend
-                .replan_in_place(
-                    &cut.compiled.shape,
-                    cut.compiled.arena.clone(),
-                    |capacity| {
-                        working_growth_cap_bytes(cut.oracle_bytes, capacity, device_free_bytes(0))
-                    },
-                )
-                .map(|grew| {
-                    #[cfg(feature = "cuda")]
-                    if grew {
-                        // Old arena was drained and freed; discard staging tied to it.
-                        staged = None;
-                    }
-                    #[cfg(not(feature = "cuda"))]
-                    let _ = grew;
-                    backend
-                }),
+            LiveWorking::Parked(mut backend) => {
+                let capacity = backend.arena_capacity();
+                let max_capacity = if cut.compiled.arena.bytes() > capacity {
+                    working_growth_cap_bytes(cut.oracle_bytes, capacity, device_free_bytes(0))
+                } else {
+                    capacity
+                };
+                backend
+                    .replan_in_place(
+                        &cut.compiled.shape,
+                        cut.compiled.arena.clone(),
+                        max_capacity,
+                    )
+                    .map(|()| backend)
+            }
             LiveWorking::Handles(handles) => {
                 let envelope = working_envelope_bytes(
                     cut.compiled.arena.bytes(),
@@ -841,10 +845,16 @@ impl ReleaseStream<'_> {
                 return CutRun::StageImage;
             }
             #[cfg(feature = "cuda")]
-            let expand_gate =
-                (staged.is_some() && cut.role.has_output()).then(|| Arc::new(ReduceGate::new()));
-            #[cfg(feature = "cuda")]
-            session.set_staged_ingress(staged, expand_gate.clone());
+            let expand_gate = {
+                // Discard staging unless the parked arena kept the same allocation generation.
+                let staged = staged.filter(|_| {
+                    prior_generation.is_some_and(|prior| backend.arena_generation() == prior)
+                });
+                let expand_gate = (staged.is_some() && cut.role.has_output())
+                    .then(|| Arc::new(ReduceGate::new()));
+                session.set_staged_ingress(staged, expand_gate.clone());
+                expand_gate
+            };
             #[cfg(feature = "cuda")]
             let active_guard = if cut.role.has_output() {
                 let gate = Arc::new(ReduceGate::new());

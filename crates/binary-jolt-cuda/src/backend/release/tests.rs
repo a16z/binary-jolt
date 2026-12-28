@@ -742,16 +742,22 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
                 CudaBackend::from_handles_with_plan(handles, &small, fits(&small).unwrap(), 0)
                     .unwrap();
             let target = fits(plan.shape()).unwrap();
+            let initial_cap = grown.arena_capacity();
+            let initial_gen = grown.arena_generation();
             assert!(matches!(
-                grown.replan_in_place(plan.shape(), target.clone(), |cap| cap),
+                grown.replan_in_place(plan.shape(), target.clone(), initial_cap),
                 Err(GpuError::Refused(Refusal::Exceeds { .. }))
             ));
-            assert!(grown
-                .replan_in_place(plan.shape(), target.clone(), |_| target.bytes())
-                .unwrap());
-            assert!(!grown
-                .replan_in_place(plan.shape(), target, |cap| cap)
-                .unwrap());
+            assert_eq!(grown.arena_generation(), initial_gen);
+            grown
+                .replan_in_place(plan.shape(), target.clone(), target.bytes())
+                .unwrap();
+            let grown_gen = grown.arena_generation();
+            assert_ne!(grown_gen, initial_gen);
+            grown
+                .replan_in_place(plan.shape(), target, grown.arena_capacity())
+                .unwrap();
+            assert_eq!(grown.arena_generation(), grown_gen);
             grown
         } else {
             CudaBackend::new(0, plan.shape()).unwrap()
@@ -1156,7 +1162,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     );
     let before = device.arena_state_for_test();
     assert!(matches!(
-        device.replan_in_place(&large, large_plan.clone(), |cap| cap),
+        device.replan_in_place(&large, large_plan.clone(), small_plan.bytes()),
         Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
             if peak == large_plan.bytes() && capacity == small_plan.bytes()
     ));
@@ -1176,32 +1182,38 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
         fits_regenerating(&committed).unwrap(),
     );
     assert!(regen.bytes() < preferred.bytes());
-    let mut queried = false;
     assert_eq!(
-        select_in_place_plan(&committed, preferred.clone(), regen.bytes(), |_| {
-            queried = true;
-            0
-        })
+        select_in_place_plan(
+            &committed,
+            preferred.clone(),
+            regen.bytes(),
+            preferred.bytes(),
+        )
         .unwrap(),
         regen
     );
-    assert!(!queried);
     assert_eq!(
-        select_in_place_plan(&committed, preferred.clone(), regen.bytes() - 1, |_| {
-            preferred.bytes()
-        })
+        select_in_place_plan(
+            &committed,
+            preferred.clone(),
+            regen.bytes() - 1,
+            preferred.bytes(),
+        )
         .unwrap(),
         preferred
     );
     assert_eq!(
-        select_in_place_plan(&committed, preferred.clone(), regen.bytes() - 1, |_| {
-            regen.bytes()
-        })
+        select_in_place_plan(
+            &committed,
+            preferred.clone(),
+            regen.bytes() - 1,
+            regen.bytes(),
+        )
         .unwrap(),
         regen
     );
     assert!(matches!(
-        select_in_place_plan(&committed, preferred, regen.bytes() - 2, |_| regen.bytes() - 1),
+        select_in_place_plan(&committed, preferred, regen.bytes() - 2, regen.bytes() - 1),
         Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
             if peak == regen.bytes() && capacity == regen.bytes() - 1
     ));

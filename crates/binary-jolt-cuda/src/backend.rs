@@ -178,8 +178,8 @@ impl CudaBackend {
         &mut self,
         shape: &Shape,
         plan: ArenaPlan,
-        max_capacity: impl FnOnce(u64) -> u64,
-    ) -> Result<bool, GpuError> {
+        max_capacity: u64,
+    ) -> Result<(), GpuError> {
         self.device.replan_in_place(shape, plan, max_capacity)
     }
 
@@ -188,9 +188,8 @@ impl CudaBackend {
         self.device.plan().bytes()
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn open_high_water(&self) -> u64 {
-        self.device.plan().open_high_water()
+    pub(crate) fn arena_capacity(&self) -> u64 {
+        self.device.arena_capacity()
     }
 
     pub fn finish_idle(self) -> Result<(), GpuError> {
@@ -275,6 +274,17 @@ impl CudaBackend {
                 release_completions: Mutex::default(),
             }),
         })
+    }
+}
+
+#[cfg(feature = "cuda")]
+impl CudaBackend {
+    pub(crate) fn open_high_water(&self) -> u64 {
+        self.device.plan().open_high_water()
+    }
+
+    pub(crate) fn arena_generation(&self) -> u64 {
+        self.device.arena_generation()
     }
 }
 
