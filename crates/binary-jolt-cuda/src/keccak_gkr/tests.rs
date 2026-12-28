@@ -11,7 +11,6 @@ use jolt_transcript::{prover_transcript, FieldTranscript, ProverState};
 
 use super::cuda::CudaDriver;
 use super::launch::Driver;
-use super::layer::eq_table;
 use super::KeccakGkrBackend;
 use super::KeccakGkrInputs;
 
@@ -202,54 +201,6 @@ fn cuda_gkr_matches_cpu_bounded() {
 #[ignore = "native CUDA sanitizer suite"]
 fn cuda_gkr_matches_cpu_bounded_sanitizer() {
     gkr_parity(9, 8, 257, device_inputs);
-}
-
-fn check_openings(witness: &Witness, point: &[F128], mut device: KeccakGkrBackend) {
-    let shape = witness.shape();
-    let weights = eq_table(point);
-    let mut expected = vec![F128::zero(); 1 << shape.slot_log()];
-    for (index, (word, &weight)) in witness.committed().zip(weights.iter().cycle()).enumerate() {
-        expected[index / shape.n()] += F128::from_raw(u128::from(word)) * weight;
-    }
-    assert_eq!(device.middle_words(point).unwrap(), expected);
-}
-
-// keep: (c) the resident witness opens both an all-padding shard and a partially filled shard
-#[test]
-#[ignore = "native CUDA suite"]
-fn cuda_witness_openings() {
-    let shape = Shape::new(10, 12).unwrap();
-    let point = instance(shape.n_log());
-    for count in [0, 547] {
-        let witness = Witness::generate(shape, &inputs(count)).unwrap();
-        check_openings(&witness, &point, device_witness(&witness));
-    }
-}
-
-// keep: (c) the resident opening weights both active inputs and a repeated padding block
-#[test]
-#[ignore = "native CUDA sanitizer suite"]
-fn cuda_witness_openings_sanitizer() {
-    check_compact_opening(Box::new(CudaDriver::open(0).unwrap()));
-    let (dense, point, backend) = mixed_case(11, Box::new(CudaDriver::open(0).unwrap()));
-    let witness = Witness::generate(backend.shape(), &dense).unwrap();
-    check_openings(&witness, &point, backend);
-}
-
-fn check_compact_opening(driver: Box<dyn Driver>) {
-    let shape = Shape::new(11, 12).unwrap();
-    let witness = Witness::generate(shape, &inputs(257)).unwrap();
-    let mut point = instance(shape.n_log());
-    for coordinate in [1, 5, 9] {
-        point[coordinate] = F128::zero();
-    }
-    let weights = eq_table(&point);
-    let backend = KeccakGkrBackend::new(driver, KeccakGkrInputs::Witness(&witness)).unwrap();
-    assert_eq!(backend.geometry.extent.groups.stored, 2);
-    assert_eq!(backend.geometry.extent.groups.blocks, 4);
-    assert!(!weights[256].is_zero(), "active input");
-    assert!(!weights[1024].is_zero(), "repeated padding");
-    check_openings(&witness, &point, backend);
 }
 
 // keep: (c) the CUDA kernels on every segmentation

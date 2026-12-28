@@ -264,8 +264,8 @@ pub(in crate::keccak_gkr) fn split_fixture(
     driver: Box<dyn Driver>,
     n: usize,
     counts: [Option<usize>; 2],
-) -> (Box<dyn Driver>, Binding, Claims, Witness) {
+) -> (Box<dyn Driver>, Binding, Claims) {
     let f = Fixture::new(driver, n, counts, false, 0);
     let claims = f.oracle().claims;
-    (f.driver, f.binding, claims, f.witness)
+    (f.driver, f.binding, claims)
 }

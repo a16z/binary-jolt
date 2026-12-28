@@ -1667,3 +1667,60 @@ pub(crate) mod host_compact {
         weights
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{compact_meta_words, validate_compact_meta, CompactPortKind, CompactSlotSpec};
+
+    // keep: (e) contiguity, fault, generation, invocation, capacity and unscattered-slot checks reject malformed compact_meta counters
+    #[test]
+    #[expect(clippy::unwrap_used, reason = "fixed valid compact_meta geometry")]
+    fn validate_compact_meta_rejects_gaps_faults_and_stale_bindings() {
+        let spec = CompactSlotSpec {
+            slot: 0,
+            family_id: 513,
+            kind: CompactPortKind::KeccakSponge,
+            record_bits: 2,
+            capacity: 3, // strictly < 2^2 to verify capacity bound != 2^m
+        };
+        let generation = 7_u64;
+        let invocation = 42_u64;
+        // Layout: [live_max[0..2], emitted[0..2], fault, slot_count, inv_lo, inv_hi, gen_lo, gen_hi].
+        let ok = [3, 0, 3, 0, 0, 2, 42, 0, 7, 0];
+        assert_eq!(ok.len(), compact_meta_words(2));
+        assert_eq!(
+            validate_compact_meta(&ok, 2, generation, invocation, &[spec]).unwrap(),
+            vec![3]
+        );
+
+        // Gap: live_max = 3 != emitted = 2.
+        let mut gap = ok;
+        gap[2] = 2;
+        assert!(validate_compact_meta(&gap, 2, generation, invocation, &[spec]).is_err());
+
+        // Over-capacity: live_max = emitted = 4 > capacity = 3 (< 2^2).
+        let mut over_cap = ok;
+        over_cap[0] = 4;
+        over_cap[2] = 4;
+        assert!(validate_compact_meta(&over_cap, 2, generation, invocation, &[spec]).is_err());
+
+        // Set device fault latch.
+        let mut faulted = ok;
+        faulted[4] = 1;
+        assert!(validate_compact_meta(&faulted, 2, generation, invocation, &[spec]).is_err());
+
+        // Wrong generation, wrong invocation, and zero invocation.
+        assert!(validate_compact_meta(&ok, 2, generation + 1, invocation, &[spec]).is_err());
+        assert!(validate_compact_meta(&ok, 2, generation, invocation + 1, &[spec]).is_err());
+        assert!(validate_compact_meta(&ok, 2, generation, 0, &[spec]).is_err());
+
+        // Nonzero emission in unscattered slot 1 (live_max or emitted).
+        for idx in [1, 3] {
+            let mut unscattered = ok;
+            unscattered[idx] = 1;
+            assert!(
+                validate_compact_meta(&unscattered, 2, generation, invocation, &[spec]).is_err()
+            );
+        }
+    }
+}
