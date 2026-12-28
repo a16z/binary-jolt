@@ -99,7 +99,7 @@ def startingWords (hasImage hasAdvice : Bool) (advice imageWords : ℕ → BitVe
 /-- **The register identity of the value stage**: `RegisterIdentity` without pair writes, and
 with them `PairRegisterIdentity`, which adds the high half that a pair write stores in the
 partner register.
-`stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`, `:155`
+`stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`, `:154`
 (`with_pair_writes`) -/
 def RegisterRight : (pair : Bool) → ValueInput s.value → s.value.Oracle.Data → Prop
   | false => RegisterIdentity s.value

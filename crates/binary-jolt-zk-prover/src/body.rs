@@ -20,8 +20,8 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::{
-    prove_with_front, stall_column, HiddenAdvice, ProverPreprocessing, TraceCommit,
-    TraceOpeningRequest, WitnessAdmission,
+    crossing_records, prove_with_front, stall_column, ClassRecords, HiddenAdvice,
+    ProverPreprocessing, TraceCommit, TraceOpeningRequest, WitnessAdmission,
 };
 use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescriptor};
 use binary_jolt_verifier::advice::AdvicePolicy;
@@ -34,7 +34,7 @@ use binary_jolt_verifier::transcript::{
     BinaryJoltTranscript, PreparedTranscript, SessionTranscript,
 };
 use binary_jolt_verifier::whir::error::WhirError;
-use binary_jolt_verifier::whir::lanes::{LaneRows, PrivateJoin};
+use binary_jolt_verifier::whir::lanes::{single_shape_bits, LaneRows, PrivateJoin};
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::WhirBits;
@@ -156,6 +156,7 @@ pub struct TraceState {
     advice: Option<Source>,
     shape: (Schedule, (u32, usize, u64), usize),
     claims: (Vec<ObligationId>, Claims),
+    #[cfg(feature = "test-utils")]
     pack: fn(&mut [F128]),
 }
 
@@ -206,7 +207,12 @@ impl TraceState {
             transcript,
             grind(&mut bytes),
         )?;
+        #[cfg_attr(
+            not(feature = "test-utils"),
+            expect(unused_mut, reason = "only tests change u")
+        )]
         let mut u = joint.messages(&values);
+        #[cfg(feature = "test-utils")]
         (self.pack)(&mut u);
         bytes.extend(u.iter().flat_map(|f| f.to_raw().to_le_bytes()));
         let packing = joint.pack(u, transcript, grind(&mut bytes))?;
@@ -256,7 +262,7 @@ pub fn prove(
     seed: Seed,
 ) -> Result<Vec<u8>, BodyError> {
     let identity: (_, fn(&mut [F128])) = (ClearSends, |_| {});
-    prove_sending(
+    prove_changed(
         preprocessing,
         statement,
         witness,
@@ -276,15 +282,14 @@ pub fn prove_advised(
 ) -> Result<Vec<u8>, BodyError> {
     let identity: (_, fn(&mut [F128])) = (ClearSends, |_| {});
     let secret = (seed, Some(advice));
-    prove_sending(preprocessing, statement, witness, backend, secret, identity)
+    prove_changed(preprocessing, statement, witness, backend, secret, identity)
 }
 
 /// [`prove`], or [`prove_advised`] with `advice`, under `changes`: the sink
-/// changes each padded send, and the function the packing messages, before
-/// the proof writes and binds them.
-/// Rejection tests send a wrong field this way and finish the proof honestly,
-/// with every later grind and opening on the changed transcript.
-#[cfg(feature = "test-utils")]
+/// changes each padded send, and under `test-utils` the function changes the
+/// packing messages, before the proof writes and binds them. Rejection tests
+/// send a wrong field this way and finish the proof honestly, with every later
+/// grind and opening on the changed transcript.
 pub fn prove_changed<S: Sends<F128>>(
     preprocessing: &ProverPreprocessing<ZkDriver>,
     statement: &Statement,
@@ -293,17 +298,7 @@ pub fn prove_changed<S: Sends<F128>>(
     secret: (Seed, Option<&[u8]>),
     changes: (S, fn(&mut [F128])),
 ) -> Result<Vec<u8>, BodyError> {
-    prove_sending(preprocessing, statement, witness, backend, secret, changes)
-}
-
-fn prove_sending<S: Sends<F128>>(
-    preprocessing: &ProverPreprocessing<ZkDriver>,
-    statement: &Statement,
-    witness: &BinaryJoltWitness,
-    backend: &BinaryJoltBackend,
-    (seed, advice): (Seed, Option<&[u8]>),
-    (after, pack): (S, fn(&mut [F128])),
-) -> Result<Vec<u8>, BodyError> {
+    let (seed, advice) = secret;
     let verifier = preprocessing.verifier();
     let row = verifier.admission().selected_row();
     let digest = row.digest();
@@ -355,15 +350,19 @@ fn prove_sending<S: Sends<F128>>(
     };
     let transcript = BinaryJoltTranscript::from_session(&session(&header, &context)?.1);
     let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
+    let code = (witness.layout(), witness.bytecode().as_ref());
+    let classes = crossing_records(&checked, code, witness.bits())?;
+    let layout = (shape.0.get().into(), n_bc);
     let Secrets {
         pads,
         cells,
         tree,
         carry,
     } = secrets(
-        (n_bc, shape.0.get()),
+        layout,
         (
             &stall_column(&checked, witness.layout(), witness.bits())?,
+            &classes,
             hidden.as_ref().map(|h| (h.capacity(), h.length())),
         ),
         &plan,
@@ -376,7 +375,7 @@ fn prove_sending<S: Sends<F128>>(
     let later = later(opened, join.is_some(), &tree, &mut stream, &nonce)?;
     let record =
         |bytes: &[u8]| -> Result<Recorded, RecordError> { Ok(front.rows(&plan, bytes, &context)?) };
-    let mut hiding = Hiding::with(record, &plan, (&pads, &cells), after);
+    let mut hiding = Hiding::with(record, &plan, (&pads, &cells), changes.0);
     let private = (pads.len() + cells.len(), hiding.claims());
     let obligations = plan.obligations().to_vec();
     let commit = |rows: &[[u64; 4]], transcript: &mut BinaryJoltTranscript| {
@@ -384,7 +383,8 @@ fn prove_sending<S: Sends<F128>>(
         let committed = commit_trace(
             row,
             schedule.clone(),
-            (rows, &carry),
+            rows,
+            &carry,
             (&tree, &nonce),
             transcript,
         );
@@ -397,13 +397,14 @@ fn prove_sending<S: Sends<F128>>(
             join,
             later,
             advice,
-            shape: (schedule, (shape.0.get().into(), n_bc, capacity), private),
+            shape: (schedule, (layout.0, layout.1, capacity), private),
             claims: (obligations, claims),
-            pack,
+            #[cfg(feature = "test-utils")]
+            pack: changes.1,
         };
         Ok((frame, state))
     };
-    let front = (header, transcript);
+    let front = (header, classes, transcript);
     let admitted = (statement, &admission, hidden);
     let proof = prove_with_front(
         preprocessing,
@@ -428,14 +429,15 @@ struct Secrets<'s> {
     carry: Vec<F128>,
 }
 
-/// The [`Secrets`] of a front with bytecode exponent `n_bc` at `log_T` from
+/// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` from
 /// its session `stream`. The shape stream holds the `stall` column after the
-/// endpoint bits `f, h`, which stay zero because no check opens them, then on
+/// endpoint bits `f, h`, which stay zero because no check opens them, then
+/// each crossing class's block, zeros in the rest of the Classes range, and on
 /// an advised genesis of `A` bytes with `length` of them the prefix column
 /// `z_x = [x < length]`.
 fn secrets<'s>(
-    (n_bc, log_T): (usize, u8),
-    (stall, prefix): (&[bool], Option<(u64, u64)>),
+    (log_T, n_bc): (u32, usize),
+    (stall, classes, prefix): (&[bool], &[ClassRecords], Option<(u64, u64)>),
     plan: &Plan,
     stream: &mut Session<'s>,
 ) -> Result<Secrets<'s>, BodyError> {
@@ -443,17 +445,14 @@ fn secrets<'s>(
     let cells = cells(plan, stream)?;
     let tree = stream.standalone(Object::Trace)?;
     let (A, length) = prefix.unwrap_or_default();
-    let W = shape_cells(log_T.into(), n_bc, A).ok_or(BodyError::Layout)?;
+    let W = shape_cells(log_T, n_bc, A).ok_or(BodyError::Layout)?;
+    let z = single_shape_bits(log_T, n_bc).and_then(|z| usize::try_from(z).ok());
+    let z = z.ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
-    let z = (0..length as usize).map(|x| stall.len() + x);
-    for i in stall
-        .iter()
-        .enumerate()
-        .filter(|(_, &p)| p)
-        .map(|(i, _)| i)
-        .chain(z)
-    {
-        let bit = 64 + n_bc + i;
+    let blocks = classes.iter().flat_map(|class| class.block.iter().copied());
+    let bits = stall.iter().copied().chain(blocks).enumerate();
+    let on = bits.filter(|&(_, on)| on).map(|(i, _)| 64 + n_bc + i);
+    for bit in on.chain((0..length as usize).map(|x| z + x)) {
         *carry.get_mut(bit / 128).ok_or(BodyError::Layout)? += F128::from_raw(1 << (bit % 128));
     }
     carry.extend([&pads[..], &cells, &tree.bridge()?].concat());
@@ -479,11 +478,11 @@ fn commit_advice(
     let tree = stream.standalone(Object::Advice)?;
     let session = advice_session(context, &nonce)?;
     let mut transcript = BinaryJoltTranscript::from_session(&session);
-    let rows = (advice.rows(), &[][..]);
     let committed = commit_trace(
         row,
         schedule.clone(),
-        rows,
+        advice.rows(),
+        &[],
         (&tree, &nonce),
         &mut transcript,
     );
@@ -499,7 +498,8 @@ fn commit_advice(
 fn commit_trace<T: PreparedTranscript>(
     row: &RegistrationDescriptor,
     schedule: Schedule,
-    (rows, carry): (&[[u64; 4]], &[F128]),
+    rows: &[[u64; 4]],
+    carry: &[F128],
     (tree, nonce): (&TreeLevel<'_>, &[u8; 16]),
     transcript: &mut T,
 ) -> Result<(Vec<u8>, ProverState, MainRows), BodyError> {

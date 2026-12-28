@@ -7,7 +7,6 @@
 // without penalizing every `clmad` across the TU.
 #define BJC_CLMAD_UNIT_GUARD
 #include "keccak_gkr/kernels.cuh"
-#include "keccak_gkr/resident.cuh"
 
 namespace bjk {
 namespace {
@@ -1012,8 +1011,3 @@ extern "C" int bjk_cuda_shared_tick_finish(uint64_t stream, uint64_t state) {
   shared_tick_finish_kernel<<<1, 256, 0, stream_of(stream)>>>(at<SharedTickBuffer>(state));
   return status();
 }
-
-#include "graph.cuh"
-#include "records.cuh"
-#include "split.cuh"
-#include "early.cuh"

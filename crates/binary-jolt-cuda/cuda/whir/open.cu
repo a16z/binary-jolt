@@ -306,42 +306,6 @@ extern "C" int binary_jolt_launch_whir_expand_samples(cudaStream_t stream,
   return int(cudaGetLastError());
 }
 
-template <unsigned POINTS>
-__global__ void __launch_bounds__(THREADS) binary_jolt_whir_bridge_weight(WhirBridgeArgs args) {
-  __shared__ typename BridgeWeights<POINTS>::Subsets subsets;
-  const BridgeWeights<POINTS> weights(args, subsets);
-  const uint64_t step = uint64_t(gridDim.x) * blockDim.x;
-  for (uint64_t k = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x; k < args.pairs; k += step) {
-    F128 pair[2];
-    weights.pair(k, pair);
-  }
-}
-
-extern "C" int binary_jolt_launch_whir_bridge_weight(cudaStream_t stream,
-                                                     const WhirBridgeArgs* args) {
-  if (!bridge_input(args)) return int(cudaErrorInvalidValue);
-  if (args->point_stride) {
-    binary_jolt_whir_bridge_weight<2><<<args->blocks, THREADS, 0, stream>>>(*args);
-  } else {
-    binary_jolt_whir_bridge_weight<1><<<args->blocks, THREADS, 0, stream>>>(*args);
-  }
-  return int(cudaGetLastError());
-}
-
-__global__ void __launch_bounds__(THREADS) binary_jolt_whir_sample_weight(WhirSampleWeightArgs args) {
-  const SampleWeights weights(args);
-  const uint64_t step = uint64_t(gridDim.x) * blockDim.x;
-  for (uint64_t t = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x; t < args.len; t += step)
-    weights.update(t);
-}
-
-extern "C" int binary_jolt_launch_whir_sample_weight(cudaStream_t stream,
-                                                     const WhirSampleWeightArgs* args) {
-  if (!sample_weight_input(args)) return int(cudaErrorInvalidValue);
-  binary_jolt_whir_sample_weight<<<args->blocks, THREADS, 0, stream>>>(*args);
-  return int(cudaGetLastError());
-}
-
 // Univariate out-of-domain samples of a Johnson level (`docs/book/src/02-commitment.md`),
 // as `binary-jolt-pcs/src/sample.rs` splits them: `banks[1]` holds the low tables
 // L_0, L_1 of `low_len` entries, then the high tables H_0, H_1 of `high_len`, and

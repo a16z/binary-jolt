@@ -125,7 +125,10 @@ fn a_missing_repeated_or_swapped_record_refuses() {
         assert_eq!(check(rows, sites, CarryMode::General, suite), expected);
     }
     let advised = (ZK_ADVISED_ROWS, ZK_ADVISED_SITES);
-    assert_eq!(check(advised.0, advised.1, CarryMode::Advised, sha3), Ok(true));
+    assert_eq!(
+        check(advised.0, advised.1, CarryMode::Advised, sha3),
+        Ok(true)
+    );
     let general = check(advised.0, advised.1, CarryMode::General, sha3);
     assert_eq!(general, incompatible(1, 0));
 }

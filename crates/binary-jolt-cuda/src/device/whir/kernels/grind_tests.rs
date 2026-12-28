@@ -1,27 +1,54 @@
 #![expect(clippy::unwrap_used, reason = "bounded grinding fixtures")]
+use std::ops::Range;
+
+use binary_jolt_transcript::{LaneKeccak, PreparedPow, StockKeccakInspection, LANE_RATE_BYTES};
+use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::transcript::{BinaryJoltTranscript, Digest256, PreparedTranscript};
+use jolt_transcript::{ProverState, Transcript};
+use spongefish::SessionId;
+
 use super::{binary_jolt_launch_whir_grind, WhirGrindArgs};
 use crate::device::{
     whir::nonce_search::GrindPlan, Device, DeviceTable, ProofContext, Shape, TableId,
 };
-use binary_jolt_transcript::LANE_RATE_BYTES;
-use std::ops::Range;
 
-use crate::device::whir::grind_vectors::{fixture, fixture_at, g25_seed, native_at};
-use binary_jolt_transcript::{PreparedPow, StockKeccakInspection};
-use binary_jolt_verifier::grinding::GrindBits;
-use jolt_transcript::Transcript;
+const SESSION_WORDS: [u64; 4] = [
+    742_471_801_862_748_132,
+    4_215_496_447_109_533_520,
+    13_895_106_855_309_323_883,
+    10_558_424_367_370_433_167,
+];
+
+fn session_bytes() -> [u8; 32] {
+    std::array::from_fn(|i| SESSION_WORDS[i / 8].to_le_bytes()[i % 8])
+}
+
 fn accepts(snapshot: &PreparedPow, bits: GrindBits, nonce: u32) -> bool {
     snapshot.check_word(u64::from(nonce)).trailing_zeros() >= u32::from(bits.get())
 }
+
+fn native_at(seed: &[u8; 32], extra_words: usize) -> BinaryJoltTranscript {
+    let mut transcript = ProverState::<LaneKeccak>::new(
+        &SessionId::from_bytes(session_bytes()),
+        &jolt_transcript::protocol_tag(b"device-pow-v2"),
+    );
+    transcript.append(&Digest256(*seed));
+    for i in 0..extra_words {
+        transcript.append(&(i as u64 + 1));
+    }
+    transcript
+}
+
+fn fixture_at(seed: &[u8; 32], extra_words: usize) -> PreparedPow {
+    native_at(seed, extra_words).prepare_pow().unwrap()
+}
+
+fn fixture(seed: &[u8; 32]) -> PreparedPow {
+    fixture_at(seed, 0)
+}
+
 fn stock_at(seed: &[u8; 32], extra_words: usize) -> StockKeccakInspection {
-    let words = [
-        742_471_801_862_748_132u64,
-        4_215_496_447_109_533_520,
-        13_895_106_855_309_323_883,
-        10_558_424_367_370_433_167,
-    ];
-    let session: [u8; 32] = std::array::from_fn(|i| words[i / 8].to_le_bytes()[i % 8]);
-    let mut stock = StockKeccakInspection::new(&session);
+    let mut stock = StockKeccakInspection::new(&session_bytes());
     stock.absorb(&jolt_transcript::protocol_tag(b"device-pow-v2"));
     stock.absorb(seed);
     for i in 0..extra_words {
@@ -201,13 +228,21 @@ fn device_grind_nonce_races_and_endpoints() {
         Some(16001)
     );
     assert_eq!(check_interval(&ctx, &[0; 32], bits25, 0..17), None);
+    let mut g25_seed = [0; 32];
+    g25_seed[..8].copy_from_slice(&74_849_733u64.to_le_bytes());
+    let g25_pow = fixture(&g25_seed);
+    assert_eq!(g25_pow.nonce_word_index(), 12);
+    assert_eq!(
+        g25_pow.check_word(u64::from(u32::MAX)),
+        10_406_525_376_627_998_720
+    );
     let endpoint = u64::from(u32::MAX)..1u64 << 32;
     assert_eq!(
         check_interval(&ctx, &[0; 32], bits25, endpoint.clone()),
         None
     );
     assert_eq!(
-        check_interval(&ctx, &g25_seed(), bits25, endpoint),
+        check_interval(&ctx, &g25_seed, bits25, endpoint),
         Some(u32::MAX)
     );
 }

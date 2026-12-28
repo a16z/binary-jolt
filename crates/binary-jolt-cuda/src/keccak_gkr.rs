@@ -7,29 +7,11 @@ mod arena;
 #[cfg(feature = "cuda")]
 #[expect(unsafe_code, reason = "the CUDA runtime FFI")]
 mod cuda;
-#[cfg_attr(feature = "cuda", expect(unsafe_code, reason = "early batch launch"))]
-pub mod early;
 mod input;
 #[cfg(feature = "cuda")]
 mod launch;
 #[cfg(feature = "cuda")]
 mod layer;
-#[cfg(all(test, feature = "cuda"))]
-mod receipt;
-#[cfg_attr(
-    feature = "cuda",
-    expect(unsafe_code, reason = "record producer and ordered device handoffs")
-)]
-pub mod records;
-#[cfg(feature = "cuda")]
-#[expect(
-    unsafe_code,
-    reason = "resident graph FFI and exclusive arena ownership"
-)]
-pub mod resident;
-#[cfg(feature = "cuda")]
-#[expect(unsafe_code, reason = "split and registration kernel bindings")]
-pub mod split;
 #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 mod tests;
 
@@ -39,7 +21,6 @@ use std::convert::Infallible;
 use binary_jolt_keccak::{LayerChallenge, ProverBackend, RoundEvaluations, Shape, Witness};
 use jolt_field::F128;
 
-use early::Error;
 use input::partition_counts;
 #[cfg(feature = "cuda")]
 pub(crate) use launch::{
@@ -70,17 +51,6 @@ const MAX_ARENA_BYTES: usize = 31 << 30;
 /// A failed device call, or a backend call the GKR driver does not make.
 #[derive(Debug, thiserror::Error)]
 pub enum KeccakGkrError {
-    #[error("Keccak registration requires the X device bridge")]
-    BridgeUnavailable,
-    #[error(transparent)]
-    Early(Error),
-    #[error("Keccak {operation} {index} completed {actual} times, expected {expected}")]
-    Completion {
-        operation: &'static str,
-        index: usize,
-        expected: u32,
-        actual: u32,
-    },
     #[error("Keccak GKR {operation} failed with CUDA status {status}")]
     Driver {
         operation: &'static str,

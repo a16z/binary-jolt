@@ -53,8 +53,8 @@ pub fn prove_staged<S: BitsCommitmentProver>(
 
 /// Proves on the CPU an execution without M or Xbigint, which `admission`
 /// admitted under `statement` and `preprocessing`, and whose caller writes the
-/// front: `header` holds the bytes before the trace commitment and
-/// `transcript` binds them, `commit` commits the trace rows on it and returns
+/// front: `header` holds the bytes before the trace commitment, `classes` the
+/// row's crossing classes, and `transcript` binds them, `commit` commits the trace rows on it and returns
 /// the commitment's bytes and the trace state, and every stage send passes
 /// through `sends`. A zero-knowledge genesis's `advice` runs its host and reduction, and
 /// `S` opens it with the trace. `S` writes the openings.
@@ -64,7 +64,7 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend,
     sends: &mut E,
-    (header, transcript): (Vec<u8>, T),
+    (header, classes, transcript): (Vec<u8>, Vec<ClassRecords>, T),
     commit: impl FnOnce(&[BitsRow], &mut T) -> Result<(Vec<u8>, S::TraceState), BinaryJoltProverError>,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
     if !admission.admits(preprocessing, statement, witness)? {
@@ -80,7 +80,7 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
     let trace = admission.trace(witness)?;
     let front: Front<'_, T, S::TraceState> = Box::new(|rows, transcript| {
         let (frame, state) = commit(rows, transcript)?;
-        Ok(([header, frame].concat(), state))
+        Ok((([header, frame].concat(), classes), state))
     });
     let proved = ProofExecution::new(SourcePreparation::Cpu).run(|execution| {
         prove_in_execution_with(

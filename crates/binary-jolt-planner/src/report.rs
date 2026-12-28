@@ -5,7 +5,9 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use binary_jolt_verifier::whir::lanes::{advice_cells, private_carry, PRICED_ADVICE_BYTES};
+use binary_jolt_verifier::whir::lanes::{
+    advice_cells, crossing_pads, private_carry, CROSSING_CLASS_CAP, PRICED_ADVICE_BYTES,
+};
 use binary_jolt_verifier::whir::params::LevelKind;
 use binary_jolt_verifier::whir::params::ParameterSet;
 use num::bigint::BigInt;
@@ -243,7 +245,12 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
             base_forbidden(last.k, last.length(), last.d),
         );
     }
-    let carry = |t| private_carry(t, 0).ok_or_else(|| ReportError::new("private carry"));
+    let carry = |t| {
+        let front = private_carry(t, 0)
+            .zip(crossing_pads(t))
+            .map(|(c, x)| c - x);
+        front.ok_or_else(|| ReportError::new("private carry"))
+    };
     let (base, slope) = (carry(0)?, carry(1)? - carry(0)?);
     let advice = advice_cells(PRICED_ADVICE_BYTES).ok_or_else(|| ReportError::new("advice"))?;
     Ok(format!(
@@ -254,10 +261,12 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          hiding bits cover only the unopened-leaf term of the per-query account \
          Adv(Q) <= Q / 2^128; the root and duplex terms are added when the full account is \
          certified (milestone M8). Prover time is unavailable. \
-         Besides its shape cells, each general carry takes {base} + {slope} log T fields: the pads \
-         of the RV64I front and of a committed program at the largest admitted bytecode, RAM and \
-         image exponents, an allowance of 70 residual cells and the 129 bridge fields. An advised \
-         carry adds the {advice} cells of a genesis with 4 KiB of advice.\n\n{sites}\n\
+         Each general carry takes ceil(W/128) + {base} + {slope} log T + crossing_pads(log T) fields: the \
+         shape cells; the pads of the RV64I front and of a committed program at the largest \
+         admitted bytecode, RAM and image exponents, an allowance of 70 residual cells and the 129 \
+         bridge fields; and the crossing pads of at most {CROSSING_CLASS_CAP} reserved crossing \
+         classes. An advised carry adds the {advice} cells of a genesis with 4 KiB of \
+         advice.\n\n{sites}\n\
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \

@@ -1,7 +1,8 @@
 //! The raw-byte advice host of a zero-knowledge advised genesis, after the endpoint
 //! lookup (`specs/zk-hidden-shape.md`, "Shape columns and check order").
 
-use crate::advice::{reduction, AdviceRegion};
+use crate::advice::reduction::DEGREE as REDUCTION_DEGREE;
+use crate::advice::AdviceRegion;
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -40,7 +41,7 @@ pub fn wire_allowance(region: AdviceRegion) -> usize {
     let variables = region.capacity_bytes().trailing_zeros() as usize;
     let host = 8 + (16 * DEGREE + 8) * variables + 16 * LANES;
     let rounds = usize::from(region.log_words());
-    host + 16 * (1 + SHEET_COLUMNS) + (16 * reduction::DEGREE + 8) * rounds
+    host + 16 * (1 + SHEET_COLUMNS) + (16 * REDUCTION_DEGREE + 8) * rounds
 }
 
 /// The loss of the initial group: `τ` of `variables` coordinates and the linear `c₀..c₃`.
@@ -73,7 +74,7 @@ pub fn verify_stream<'a, T: FieldTranscript<F128>, D: StageDomain>(
     let (tau, coefficients) = draw(&mut channel.transcript, variables)?;
     let schedule = DegreeSchedule::binary_uniform(variables, DEGREE);
     let zero = domain.constant(F128::zero());
-    let (point, claim) = channel.reduce_framed_in(STAGE, true, &schedule, zero, domain)?;
+    let (point, claim) = channel.reduce_framed_in(STAGE, Some(0), &schedule, zero, domain)?;
     let sent = channel.stream.values::<LANES>()?;
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&Numbered::new(STAGE).next(Message::Output, Encoding::Vector, LANES));

@@ -149,13 +149,18 @@ impl FamilyDescriptor {
 
 impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
     pub(super) fn refresh_straddle_tiles(&mut self) -> Result<(), BinaryJoltVerifierError> {
-        if let Some(declarations) = &self.families.declarations {
-            if self
-                .port_families
-                .bind_straddle_tiles(declarations.clear()?)?
-            {
-                return Ok(());
+        let bound = match &self.families.declarations {
+            Some(Declarations::Clear(records)) => {
+                self.port_families.bind_straddle_tiles(records.as_ref())?
             }
+            #[cfg(any(test, feature = "shape-replay"))]
+            Some(Declarations::Reserved(records)) => {
+                self.port_families.bind_straddle_tiles(records.as_ref())?
+            }
+            None => false,
+        };
+        if bound {
+            return Ok(());
         }
         self.port_families = self.families.staged_port_families(
             &self.ports,

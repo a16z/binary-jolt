@@ -579,9 +579,9 @@ mod tests {
     fn the_priced_shape_stream_covers_every_bytecode_size() {
         assert_eq!(
             (single_shape_bits(5, 1), single_shape_bits(5, 28)),
-            (Some(97), Some(124))
+            (Some(481), Some(508))
         );
-        assert_eq!(padding_draws(5, 17, 124), [(false, 17), (true, 2)]);
+        assert_eq!(padding_draws(5, 17, 508), [(false, 17), (true, 2)]);
         for t in 1..=u32::from(LOG_T_MAX) {
             let stream = |n| single_shape_bits(t, n).unwrap();
             let sites = |n| -> Vec<_> {

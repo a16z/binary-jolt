@@ -185,9 +185,7 @@ pub(super) fn joins(mode: CarryMode, trace_bits: u64) -> bool {
     requested.all(|log_T| {
         let width = |s: &ZkSite| usize::try_from(s.record.k) == Ok(Schedule::PRIVATE_STATIC_K);
         let first = |s: &&ZkSite| (s.log_T, s.level) == (log_T, 0);
-        let levels = rows
-            .iter()
-            .any(|row| row.log_T == log_T && row.levels >= 2);
+        let levels = rows.iter().any(|row| row.log_T == log_T && row.levels >= 2);
         levels && sites.iter().find(first).is_some_and(width)
     })
 }
@@ -208,7 +206,9 @@ impl RegistrationDescriptor {
             parameter_set: set.unwrap_or(u8::MAX),
         };
         // The row admits the exponent, and the map schedules it for the row's set and suite.
-        let route = self.route.filter(|r| matches!(r, Route::Single | Route::SingleAdvice));
+        let route = self
+            .route
+            .filter(|r| matches!(r, Route::Single | Route::SingleAdvice));
         let mode = route.map_or(CarryMode::General, carry_mode);
         let (rows, sites) = schedule(mode);
         let admitted = fields.commitment_backend == ZK_BACKEND
@@ -220,9 +220,7 @@ impl RegistrationDescriptor {
             .and_then(|_| row(rows, log_T).ok().flatten())
             .ok_or(missing)?;
         let record = |level| {
-            let site = sites
-                .iter()
-                .find(|s| (s.log_T, s.level) == (log_T, level));
+            let site = sites.iter().find(|s| (s.log_T, s.level) == (log_T, level));
             site.map(|site| &site.record)
         };
         let invalid = |level| WhirError::InvalidSchedule { level };

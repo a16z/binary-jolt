@@ -123,7 +123,7 @@ open scoped ENNReal Interactive.Choreo.ProtocolNotation
 
 /-- **The final row of the committed metadata**, `f = (final_pc − pc_base) / 4`, which
 `check_final_pc` admits (`CommittedMeta.finalChecked`).
-`crates/binary-jolt-verifier/src/statement.rs::check_final_pc` (lines 553-585) -/
+`crates/binary-jolt-verifier/src/statement.rs::check_final_pc` (lines 554-586) -/
 def CommittedMeta.finalRow (cm : CommittedMeta) : Fin (2 ^ Tables.logKBytecode cm.widths) :=
   ⟨(cm.finalPc.toNat - cm.pcBase.toNat) / 4, cm.finalChecked.2.2⟩
 
