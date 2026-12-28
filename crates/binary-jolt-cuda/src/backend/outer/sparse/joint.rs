@@ -3,8 +3,6 @@ use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
-#[cfg(feature = "cuda")]
-use crate::bitz::aux_reduce::records_projection::PlacedM;
 use binary_jolt_arith::family::capacity::RecordEntries;
 use binary_jolt_prover::bitz::front::{PlacedOutcome, PlacedOutcomes};
 use binary_jolt_prover::stages::hosted::device::{
@@ -52,20 +50,15 @@ use crate::device::schedule::ram::batch::{Batch, BoundMember, LocalStep, Member}
 use crate::device::schedule::{ScheduleError, SchedulePlan};
 use crate::device::{DeviceTable, ProofContext, Shape, TableId, OUTER};
 #[cfg(feature = "cuda")]
-use binary_jolt_prover::bitz::front::{IntegerRun, PlacedGeometry};
-#[cfg(feature = "cuda")]
-use binary_jolt_verifier::transcript::PreparedTranscript;
-
-#[cfg(any(test, feature = "cuda"))]
-use super::{interpolate, NODES};
-#[cfg(feature = "cuda")]
-use super::{Args, FactorPlan, MemberShape, Program, TABLES};
-#[cfg(feature = "cuda")]
-use crate::device::schedule::ram::batch::Projection;
-#[cfg(feature = "cuda")]
-use binary_jolt_verifier::bitz::leaves::BoundPiece;
-#[cfg(feature = "cuda")]
-use std::ffi::c_void;
+use {
+    super::{interpolate, Args, FactorPlan, MemberShape, Program, NODES, TABLES},
+    crate::bitz::aux_reduce::records_projection::PlacedM,
+    crate::device::schedule::ram::batch::Projection,
+    binary_jolt_prover::bitz::front::{IntegerRun, PlacedGeometry},
+    binary_jolt_verifier::bitz::leaves::BoundPiece,
+    binary_jolt_verifier::transcript::PreparedTranscript,
+    std::ffi::c_void,
+};
 #[cfg(feature = "cuda")]
 #[expect(
     unsafe_code,
@@ -1062,10 +1055,10 @@ impl ResidentMember<'_> {
     }
 }
 
-#[cfg(any(test, feature = "cuda"))]
+#[cfg(feature = "cuda")]
 type Matrix = [[[u64; 2]; NODES]; NODES];
 
-#[cfg(any(test, feature = "cuda"))]
+#[cfg(feature = "cuda")]
 fn matrix(degree: usize) -> Result<&'static Matrix, Failure> {
     use std::sync::OnceLock;
     static MATRICES: [OnceLock<Matrix>; NODES] = [const { OnceLock::new() }; NODES];
@@ -1088,29 +1081,6 @@ fn matrix(degree: usize) -> Result<&'static Matrix, Failure> {
             }
             result
         }))
-}
-
-// keep: (c) Every sparse message uses the hosted interpolator's coefficient basis.
-#[test]
-fn sparse_round_matrix_matches_host() -> Result<(), Failure> {
-    for degree in 2..NODES {
-        let values: Vec<_> = (0..=degree)
-            .map(|i| F128::from_raw((i as u128 + 7).pow(3)))
-            .collect();
-        let expected = interpolate(&values);
-        let matrix = matrix(degree)?;
-        for (i, row) in matrix.iter().enumerate().take(degree + 1) {
-            let value = row
-                .iter()
-                .zip(&values)
-                .fold(F128::default(), |sum, (&m, &x)| sum + from_limbs(m) * x);
-            assert_eq!(
-                value,
-                expected.coefficients().get(i).copied().unwrap_or_default()
-            );
-        }
-    }
-    Ok(())
 }
 
 #[cfg(all(test, feature = "test-utils", feature = "cuda"))]

@@ -50,12 +50,6 @@ struct StatisticsWorkspace {
   U* auxiliary;
   U auxiliary_words;
 
-  BJC_FRONT static bool disjoint(const PrimeWord* a, U n, const PrimeWord* b, U m) {
-    if (!a || !b || U(a)%alignof(PrimeWord) || U(b)%alignof(PrimeWord) ||
-        n > (UINT64_MAX-U(a))/sizeof(PrimeWord) || m > (UINT64_MAX-U(b))/sizeof(PrimeWord)) return false;
-    return U(a)+n*sizeof(PrimeWord) <= U(b) || U(b)+m*sizeof(PrimeWord) <= U(a);
-  }
-
   BJC_FRONT bool same(const StatisticsWorkspace& other) const {
     return final_pair == other.final_pair && outer == other.outer && inner == other.inner &&
         outer_pairs == other.outer_pairs && inner_pairs == other.inner_pairs &&
@@ -202,14 +196,6 @@ struct Completion {
     return owner == a && generation == epoch && ordinal == index && count == n && output == p;
   }
 };
-
-#ifndef __CUDACC__
-struct SerialGroup {
-  U rank() const { return 0; }
-  U size() const { return 1; }
-  void sync() const {}
-};
-#endif
 
 // The projection canonicalizes the final pair, including its single-block fast path.
 enum class Statistics { Final, BlockSums };
@@ -359,17 +345,6 @@ struct Arithmetic {
     return Status::Ok;
   }
 
-  template<class Cursor, class Search>
-  BJC_FRONT Status begin(Borrowed rows, Cursor& cursor, PrimeMeter& meter, Search& search,
-                         const PrimePlan& plan, CoefficientJobs jobs) {
-    bool empty = false;
-    auto status = prepare_begin(rows,jobs,empty);
-    if (status != Status::Ok || empty) return status;
-    status = select_prime(cursor,meter,search,plan,ledger,selected,single_cause);
-    if (status != Status::Ok) return status;
-    return finish_begin(cursor,jobs);
-  }
-
   BJC_FRONT bool placed_tiles(const FqTiles& tiles) const {
     const auto& workspace = input.workspace;
     return tiles.phase == Phase::Inner
@@ -412,105 +387,6 @@ struct Arithmetic {
     const bool valid = worker_status == Status::Ok;
     group.sync();
     return valid;
-  }
-
-  BJC_FRONT bool prepared(const FqTiles& t) const {
-    const auto& s = statistics;
-    return s.prepared.matches(this,t.generation,t.index,t.count,t.pairs) &&
-        t.phase == s.phase && t.encoding == s.encoding && s.prime.same(prime_receipt) &&
-        (!t.previous || prime_zero(prime_sub_raw(*t.previous,s.previous))) &&
-        (!t.tau || prime_zero(prime_sub_raw(*t.tau,s.tau)));
-  }
-
-  template<class Group>
-  BJC_FRONT Status fold_statistics(const FqTiles& tiles, Group& workers) {
-    const auto valid = check(Step::Fq);
-    if (valid != Status::Ok) return valid;
-    const U lane = workers.rank(), size = workers.size();
-    const auto& w = input.workspace;
-    const U ordinal = tiles.index + (tiles.phase == Phase::Inner ? input.shape.slots : 0);
-    if (!size || size > 256 || (size & (size-1)) || !current_tiles(tiles) ||
-        w.wire_words < 3*(ordinal+1) || !w.disjoint(w.wire,w.wire_words,tiles.pairs,2*tiles.count) ||
-        tiles.wire != w.wire+3*ordinal || tiles.scratch != (tiles.count > 1 ? w.reduction : nullptr) ||
-        (tiles.count > 1 && (w.reduction_words < 2*size ||
-          !w.disjoint(w.reduction,w.reduction_words,tiles.pairs,2*tiles.count) ||
-          !w.disjoint(w.reduction,w.reduction_words,w.wire,w.wire_words)))) return Status::BadPlan;
-    if (!placed_tiles(tiles) ||
-        !statistics.produced.matches(this,tiles.generation,tiles.index,tiles.count,tiles.pairs) ||
-        !prepared(tiles) || !check_coordinates(workers,false)) return Status::Stale;
-    const auto& p = selected.prime;
-    auto* wire = w.wire+3*ordinal;
-    workers.sync();
-    if (!lane) statistics = {};
-    workers.sync();
-    if (tiles.encoding == Statistics::Final) {
-      if (!lane)
-        worker_status = rounds.round(tiles.generation,tiles.phase,tiles.index,tiles.previous,
-                                     tiles.tau,tiles.pairs,wire);
-      workers.sync();
-      return worker_status;
-    }
-#ifdef __CUDACC__
-    if (gridDim.x == 1 && blockDim.x == 256) {
-      __shared__ PrimeWord warp_sums[8][2];
-      PrimeWord s0{}, s1{};
-      for (U i = threadIdx.x; i < tiles.count; i += 256) {
-        s0 = prime_add(s0,tiles.pairs[2*i],p);
-        s1 = prime_add(s1,tiles.pairs[2*i+1],p);
-      }
-#pragma unroll
-      for (int offset = 16; offset > 0; offset >>= 1) {
-        PrimeWord o0, o1;
-        o0.lo = __shfl_down_sync(0xffffffffu,static_cast<unsigned long long>(s0.lo),offset);
-        o0.hi = __shfl_down_sync(0xffffffffu,static_cast<unsigned long long>(s0.hi),offset);
-        o1.lo = __shfl_down_sync(0xffffffffu,static_cast<unsigned long long>(s1.lo),offset);
-        o1.hi = __shfl_down_sync(0xffffffffu,static_cast<unsigned long long>(s1.hi),offset);
-        s0 = prime_add(s0,o0,p);
-        s1 = prime_add(s1,o1,p);
-      }
-      const unsigned wlane = threadIdx.x&31, warp = threadIdx.x>>5;
-      if (!wlane) { warp_sums[warp][0] = s0; warp_sums[warp][1] = s1; }
-      __syncthreads();
-      if (!warp) {
-        PrimeWord v0 = wlane < 8 ? warp_sums[wlane][0] : PrimeWord{};
-        PrimeWord v1 = wlane < 8 ? warp_sums[wlane][1] : PrimeWord{};
-#pragma unroll
-        for (int offset = 16; offset > 0; offset >>= 1) {
-          PrimeWord o0, o1;
-          o0.lo = __shfl_down_sync(0xffffffffu,static_cast<unsigned long long>(v0.lo),offset);
-          o0.hi = __shfl_down_sync(0xffffffffu,static_cast<unsigned long long>(v0.hi),offset);
-          o1.lo = __shfl_down_sync(0xffffffffu,static_cast<unsigned long long>(v1.lo),offset);
-          o1.hi = __shfl_down_sync(0xffffffffu,static_cast<unsigned long long>(v1.hi),offset);
-          v0 = prime_add(v0,o0,p);
-          v1 = prime_add(v1,o1,p);
-        }
-        if (!wlane) {
-          const PrimeWord stats[] = {prime_decode(v0,p),prime_decode(v1,p)};
-          worker_status = rounds.round(tiles.generation,tiles.phase,tiles.index,tiles.previous,
-                                       tiles.tau,stats,wire);
-        }
-      }
-      __syncthreads();
-      return worker_status;
-    }
-#endif
-    auto* row = w.reduction+2*lane;
-    row[0] = row[1] = {};
-    for (U i = lane; i < tiles.count; i += size)
-      for (U j = 0; j < 2; ++j) row[j] = prime_add(row[j],tiles.pairs[2*i+j],p);
-    workers.sync();
-    for (U width = size/2; width; width /= 2) {
-      if (lane < width)
-        for (U j = 0; j < 2; ++j) row[j] = prime_add(row[j],row[j+2*width],p);
-      workers.sync();
-    }
-    if (!lane) {
-      const PrimeWord stats[] = {prime_decode(row[0],p),prime_decode(row[1],p)};
-      worker_status = rounds.round(tiles.generation,tiles.phase,tiles.index,tiles.previous,
-                                   tiles.tau,stats,wire);
-    }
-    workers.sync();
-    return worker_status;
   }
 
   BJC_FRONT Status tensor(const PrimeWord* point, unsigned bits, PrimeWord weight, PrimeWord value) {

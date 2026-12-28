@@ -159,7 +159,7 @@ impl CudaSession<'_> {
         Ok(Some(table))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     pub(super) fn stage_ingress<'a>(
         &self,
         rows: TraceRows<'a, CudaResidentRows>,
