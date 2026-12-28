@@ -836,19 +836,16 @@ mod tests {
         }
         assert_missing(snapshots.columns(missing, &row));
 
-        let mut words = vec![0_u64; 1 << 8];
-        words[0] = 0xfeed_face_cafe_babe;
-        words[17] = 0x1234_5678_9abc_def0;
         let commit_shape = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 6 })?;
         let oracle_0 = session
             .reserve_snapshot_slot(commit_shape.clone())?
-            .commit_model_snapshot(&words)?;
+            .commit_stub_snapshot()?;
         let oracle_1 = session
             .reserve_snapshot_slot(commit_shape.clone())?
-            .commit_model_snapshot(&words)?;
+            .commit_stub_snapshot()?;
         let oracle_unbound = session
             .reserve_snapshot_slot(commit_shape)?
-            .commit_model_snapshot(&words)?;
+            .commit_stub_snapshot()?;
         let (snap_0, key_0) =
             session.register_snapshot(SnapshotBinding::Cut(0), SnapshotSide::Outgoing, oracle_0);
         let (snap_1, key_1) =

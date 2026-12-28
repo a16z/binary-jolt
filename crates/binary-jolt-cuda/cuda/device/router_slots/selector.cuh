@@ -36,6 +36,36 @@ __device__ __forceinline__ const uint64_t* sheet_row(const uint64_t* rows, uint6
   return rows + ((y / kSheetColumns) * cycles + cycle) * 4;
 }
 
+// Cached 256-bit committed row for sheet 0 in scalar registers (zero stack frame).
+struct Sheet0 {
+  uint64_t w0, w1, w2, w3;
+
+  __device__ __forceinline__ uint64_t word(unsigned w) const {
+    return w < 2 ? (w == 0 ? w0 : w1) : (w == 2 ? w2 : w3);
+  }
+};
+
+__device__ __forceinline__ uint64_t stored_s0(Sheet0 s0, uint32_t chunk) {
+  const unsigned start = (chunk & 0xffffu) % kSheetColumns;
+  const unsigned indicators = (1u << (chunk >> 16)) - 1;
+  const unsigned offset = start % 64;
+  const unsigned word = start / 64;
+  uint64_t value = s0.word(word) >> offset;
+  if (offset + indicators > 64 && word + 1 < 4) value |= s0.word(word + 1) << (64 - offset);
+  return value & ((uint64_t(1) << indicators) - 1);
+}
+
+__device__ __forceinline__ unsigned chunk_digit(uint64_t value, unsigned bits) {
+  if (value == 0) return 1u;
+  if ((value & (value - 1)) == 0) return 65u - unsigned(__clzll(value));
+  unsigned digit = 0;
+#pragma unroll
+  for (unsigned i = 0; i < 6; ++i) {
+    if (i < bits) digit |= unsigned(__popcll(value & digit_mask(i)) & 1) << i;
+  }
+  return digit + 1;
+}
+
 // The encoded digit of a column rule at `cycle`: zero for absence, `d + 1`
 // for digit `d`.
 __device__ __forceinline__ unsigned column_digit(const uint64_t* rows, uint64_t cycles,
@@ -49,13 +79,27 @@ __device__ __forceinline__ unsigned column_digit(const uint64_t* rows, uint64_t 
   }
   if (kind != kChunk) return 0;
   const uint64_t value = stored(sheet_row(rows, cycles, payload & 0xffffu, cycle), payload);
-  const unsigned bits = payload >> 16;
-  unsigned digit = 0;
-#pragma unroll
-  for (unsigned i = 0; i < 6; ++i) {
-    if (i < bits) digit |= unsigned(__popcll(value & digit_mask(i)) & 1) << i;
+  return chunk_digit(value, payload >> 16);
+}
+
+__device__ __forceinline__ unsigned column_digit_s0(const uint64_t* rows, uint64_t cycles,
+                                                    uint32_t rule, uint64_t cycle,
+                                                    uint64_t row_digits, Sheet0 s0) {
+  const unsigned kind = rule >> 24;
+  const uint32_t payload = rule & 0xffffffu;
+  if (kind == kRowDigit) return unsigned(row_digits >> (8 * payload)) & 0xffu;
+  if (kind == kFlag) {
+    const unsigned column = payload % kSheetColumns;
+    const uint64_t w = payload < kSheetColumns
+                           ? s0.word(column / 64)
+                           : sheet_row(rows, cycles, payload, cycle)[column / 64];
+    return unsigned(w >> (column % 64)) & 1u;
   }
-  return digit + 1;
+  if (kind != kChunk) return 0;
+  const unsigned y = payload & 0xffffu;
+  const uint64_t value =
+      y < kSheetColumns ? stored_s0(s0, payload) : stored(sheet_row(rows, cycles, y, cycle), payload);
+  return chunk_digit(value, payload >> 16);
 }
 
 }  // namespace bjg::router_selector

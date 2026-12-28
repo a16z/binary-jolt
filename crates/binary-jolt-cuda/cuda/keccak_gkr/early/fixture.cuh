@@ -120,9 +120,5 @@ extern "C" int bjk_early_driver_cuda(uint64_t stream, uint64_t driver, uint64_t 
   install_fixture<<<1,32,0,stream_of(stream)>>>(at<Driver>(driver),at<Fixture>(fixture));
   return int(cudaGetLastError());
 }
-#else
-extern "C" void bjk_early_driver_host(uint64_t driver, uint64_t fixture) {
-  install(at<Driver>(driver),at<Fixture>(fixture));
-}
 #endif
 } // namespace bjk::early

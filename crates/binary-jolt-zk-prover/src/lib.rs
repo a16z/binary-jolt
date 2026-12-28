@@ -1,7 +1,7 @@
 //! The Binary Jolt zero-knowledge prover. It drives the existing prover stages
 //! with a seed, adds a one-time pad to every element it sends, commits the
-//! trace with the hiding commitment through `binary-jolt-pcs`, and proves the
-//! recorded checks on hidden values. It stops before the openings.
+//! trace with the hiding commitment through `binary-jolt-pcs`, proves the
+//! recorded checks on hidden values, then opens the private trace.
 
 #![forbid(unsafe_code)]
 
@@ -11,6 +11,8 @@ mod pads;
 pub mod residual;
 mod seed;
 
+#[cfg(feature = "test-utils")]
+pub use body::prove_changed;
 pub use body::{prove, BodyError, ZkDriver};
 pub use hiding::{Hiding, HidingError, RecordError};
 pub use pads::{integer_pads, pads, PadError, Padding};

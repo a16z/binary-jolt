@@ -36,7 +36,6 @@ pub(crate) struct Batch {
     stride: usize,
     pub(super) coefficients: Vec<usize>,
     pub(super) challenges: Vec<usize>,
-    pub(super) squeezes: Vec<usize>,
     pub(super) steps: Vec<Option<Step>>,
 }
 
@@ -64,7 +63,6 @@ impl Batch {
         }
         let mut coefficients = vec![None; members.len()];
         let mut challenges = Vec::new();
-        let mut squeezes = Vec::new();
         let mut steps = vec![None; schedule.ops().len()];
         let (mut drawn, mut rounds, mut outputs, mut widest) = (0, 0, 0, 1);
         let end = members
@@ -92,7 +90,6 @@ impl Batch {
                             }
                         }
                         if challenges.len() < rounds {
-                            squeezes.push(index);
                             challenges.push(drawn);
                         }
                         drawn += 1;
@@ -170,7 +167,6 @@ impl Batch {
             stride,
             coefficients,
             challenges,
-            squeezes,
             steps,
         })
     }
@@ -301,13 +297,25 @@ impl Producer for Composite<'_, '_> {
         let (out, stream) = step.destination();
         let work = step.input(self.work)?.cast_mut();
         let bytes = size_of::<F128>();
+        let direct_first = match planned {
+            Step::Round { round, degree } => batch.members.first().is_some_and(|first| {
+                round >= first.offset
+                    && round < first.end()
+                    && first.degrees[round - first.offset] == degree
+                    && (round + 1 < first.end() || first.end() == batch.challenges.len())
+            }),
+            Step::Outputs { .. } => false,
+        };
         let round = match planned {
             Step::Round { round, degree } => {
-                // SAFETY: staging holds the compressed terms and omitted linear term.
-                let status =
-                    unsafe { cuda_memset_async(out, 0, (usize::from(degree) + 1) * bytes, stream) };
-                if status != SUCCESS {
-                    return Ok((status, degree));
+                if !direct_first {
+                    // SAFETY: staging holds the compressed terms and omitted linear term.
+                    let status = unsafe {
+                        cuda_memset_async(out, 0, (usize::from(degree) + 1) * bytes, stream)
+                    };
+                    if status != SUCCESS {
+                        return Ok((status, degree));
+                    }
                 }
                 Some((round, degree))
             }
@@ -388,8 +396,13 @@ impl Producer for Composite<'_, '_> {
                     1
                 } else {
                     let local = round - geometry.offset;
+                    let dest = if index == 0 && direct_first {
+                        out
+                    } else {
+                        base
+                    };
                     let (status, width) =
-                        (member.emit)(&projection(base, previous_opt), LocalStep::Round(local))?;
+                        (member.emit)(&projection(dest, previous_opt), LocalStep::Round(local))?;
                     if status != SUCCESS {
                         return Ok((status, degree));
                     }
@@ -398,9 +411,11 @@ impl Producer for Composite<'_, '_> {
                     }
                     width
                 };
-                let status = add_round(out, base, degree, width, stream);
-                if status != SUCCESS {
-                    return Ok((status, degree));
+                if !(index == 0 && direct_first) {
+                    let status = add_round(out, base, degree, width, stream);
+                    if status != SUCCESS {
+                        return Ok((status, degree));
+                    }
                 }
             } else if let Step::Outputs { first, len } = planned {
                 let start = first.max(output_start);

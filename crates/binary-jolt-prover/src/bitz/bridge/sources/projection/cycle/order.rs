@@ -50,30 +50,39 @@ impl<'a> CycleOrder<'a> {
         })
     }
 
-    pub(super) fn from_tiles(
+    pub(super) fn tile_ranges(tiles: &[DyadicTile<MOpcode>]) -> Option<Vec<Range<usize>>> {
+        tiles
+            .iter()
+            .map(|tile| {
+                let start = tile.global_start as usize;
+                let end = 1usize
+                    .checked_shl(tile.log_size)
+                    .and_then(|len| start.checked_add(len))?;
+                Some(start..end)
+            })
+            .collect()
+    }
+
+    pub(super) fn from_ranges(
         cycles: &'a [usize],
-        tiles: &[DyadicTile<MOpcode>],
+        ranges: &[Range<usize>],
     ) -> Result<Self, VerifierError> {
-        if cycles.len() <= Self::CHUNK || tiles.is_empty() {
+        if cycles.len() <= Self::CHUNK || ranges.is_empty() {
             return Self::new(cycles);
         }
-        let mut runs = Vec::with_capacity(tiles.len());
+        let mut runs = Vec::with_capacity(ranges.len());
         let mut next = 0;
-        for tile in tiles {
-            let start = tile.global_start as usize;
-            let Some((end, run)) = 1usize
-                .checked_shl(tile.log_size)
-                .and_then(|len| start.checked_add(len))
-                .and_then(|end| Some((end, cycles.get(start..end)?)))
-                .filter(|_| start == next)
-            else {
+        for range in ranges {
+            let Some(run) = cycles.get(range.clone()).filter(|_| range.start == next) else {
                 return Self::new(cycles);
             };
-            runs.push((start, run));
-            next = end;
+            if !run.is_empty() {
+                runs.push((range.start, run));
+            }
+            next = range.end;
         }
         if next != cycles.len()
-            || !runs.par_iter().all(|(_, run)| run.is_sorted())
+            || !runs.par_iter().all(|(_, run)| is_sorted_par(run))
             || u32::try_from(cycles.len() - 1).is_err()
         {
             return Self::new(cycles);
@@ -82,8 +91,8 @@ impl<'a> CycleOrder<'a> {
         let Some(last) = last.and_then(|cycle| u32::try_from(cycle).ok()) else {
             return Self::new(cycles);
         };
-        // Each run is ordered within one producer tile, so a bucket reads
-        // consecutive ranges and sorts only keys in its cycle interval.
+        // Each run is ordered within one producer tile, so each bucket merges
+        // its already-sorted cycle slices directly into ascending key order.
         let buckets = cycles
             .len()
             .div_ceil(Self::CHUNK)
@@ -94,21 +103,15 @@ impl<'a> CycleOrder<'a> {
             .map(|bucket| {
                 let first = (bucket as u64) * width;
                 let end = first + width;
-                let pieces = runs.iter().filter_map(|&(base, run)| {
-                    let lo = run.partition_point(|&cycle| (cycle as u64) < first);
-                    let hi = lo + run[lo..].partition_point(|&cycle| (cycle as u64) < end);
-                    (lo != hi).then_some((base + lo, &run[lo..hi]))
-                });
-                let mut keys = Vec::with_capacity(pieces.clone().map(|(_, part)| part.len()).sum());
-                for (base, part) in pieces {
-                    keys.extend(
-                        part.iter()
-                            .enumerate()
-                            .map(|(offset, &cycle)| (cycle as u64) << 32 | (base + offset) as u64),
-                    );
-                }
-                keys.sort_unstable();
-                keys
+                let pieces: Vec<(usize, &[usize])> = runs
+                    .iter()
+                    .filter_map(|&(base, run)| {
+                        let lo = run.partition_point(|&cycle| (cycle as u64) < first);
+                        let hi = lo + run[lo..].partition_point(|&cycle| (cycle as u64) < end);
+                        (lo != hi).then_some((base + lo, &run[lo..hi]))
+                    })
+                    .collect();
+                merge_bucket_keys(&pieces)
             })
             .collect();
         Ok(Self {
@@ -164,10 +167,7 @@ impl<'a> CycleOrder<'a> {
                             .filter(|&key| {
                                 #[cfg(test)]
                                 let _ = self.touched.fetch_add(1, Ordering::Relaxed);
-                                let record = record(key);
-                                support
-                                    .get(support.partition_point(|range| range.end <= record))
-                                    .is_some_and(|range| range.start <= record)
+                                in_support(support, record(key))
                             })
                             .collect(),
                     )
@@ -272,4 +272,80 @@ fn key(cycles: &[usize], record: usize) -> Result<u64, VerifierError> {
 
 fn record(key: u64) -> usize {
     (key & u64::from(u32::MAX)) as usize
+}
+
+fn is_sorted_par(values: &[usize]) -> bool {
+    const CHECK_CHUNK: usize = 1 << 16;
+    if values.len() <= CHECK_CHUNK {
+        return values.is_sorted();
+    }
+    values
+        .par_chunks(CHECK_CHUNK)
+        .enumerate()
+        .all(|(i, chunk)| chunk.is_sorted() && (i == 0 || values[i * CHECK_CHUNK - 1] <= chunk[0]))
+}
+
+#[inline]
+fn in_support(support: &[Range<usize>], record: usize) -> bool {
+    match support {
+        [range] => range.contains(&record),
+        ranges if ranges.len() <= 4 => ranges.iter().any(|range| range.contains(&record)),
+        ranges => ranges
+            .get(ranges.partition_point(|range| range.end <= record))
+            .is_some_and(|range| range.start <= record),
+    }
+}
+
+fn sift_down(heap: &mut [(u64, usize, &[usize])], mut i: usize) {
+    let len = heap.len();
+    loop {
+        let left = 2 * i + 1;
+        if left >= len {
+            break;
+        }
+        let right = left + 1;
+        let smallest = if right < len && heap[right].0 < heap[left].0 {
+            right
+        } else {
+            left
+        };
+        if heap[i].0 <= heap[smallest].0 {
+            break;
+        }
+        heap.swap(i, smallest);
+        i = smallest;
+    }
+}
+
+fn merge_bucket_keys(pieces: &[(usize, &[usize])]) -> Vec<u64> {
+    let total: usize = pieces.iter().map(|(_, part)| part.len()).sum();
+    let mut keys = Vec::with_capacity(total);
+    if let [(base, part)] = pieces {
+        keys.extend(
+            part.iter()
+                .enumerate()
+                .map(|(o, &c)| (c as u64) << 32 | (*base + o) as u64),
+        );
+        return keys;
+    }
+    let mut heap: Vec<(u64, usize, &[usize])> = pieces
+        .iter()
+        .map(|&(base, part)| ((part[0] as u64) << 32 | base as u64, base, part))
+        .collect();
+    for i in (0..heap.len() / 2).rev() {
+        sift_down(&mut heap, i);
+    }
+    while let Some(&(head, base, part)) = heap.first() {
+        keys.push(head);
+        if part.len() > 1 {
+            let rest = &part[1..];
+            heap[0] = ((rest[0] as u64) << 32 | (base + 1) as u64, base + 1, rest);
+        } else {
+            let _ = heap.swap_remove(0);
+        }
+        if heap.len() > 1 {
+            sift_down(&mut heap, 0);
+        }
+    }
+    keys
 }

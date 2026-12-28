@@ -433,10 +433,14 @@ following coefficient sequence after the main block.
   `G+129` for the certificate. Advice, auxiliary and boundary sources
   have `carry_0=0`. A version 1 public Single without advice or reserved
   classes has `W = 64 + n_bc + T` and `J_bits = 0`, with `n_bc = log_K_bytecode`.
+  The entry refuses a front that reserves any record class, since this layout
+  prices none. Every configuration outside BitZ shares the RV64I row: without
+  reservations, Xgf128, Xkeccak or both add one send pad to `G`, which `R` covers.
   Every admitted `n_bc` gives the same `ceil(W/128)`, and the trace rows price the
-  padding-bit run at `n_bc = 1`, its longest. With `G + I` at its admitted
-  maximum (see "Ordinary layout") and `R = 70`, one row per `log_T` prices the
-  shape stream and the carry of every program.
+  padding-bit run at `n_bc = 1`, its longest. With `G + I` at the RV64I
+  maximum (see "Ordinary layout") plus 70 cells, which the extra Exit send, if
+  present, and the residual share, one row per `log_T` prices the shape stream
+  and the carry of every program.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical
@@ -834,6 +838,10 @@ For a cut import the equality list from
 [S6, Opening schedule and cut certificate](zk-continuations.md#opening-schedule-and-cut-certificate)
 instead. Preserve derived terms, constants, pad coefficients and
 structural zeros. Only the verifier appends the following checks.
+An imported affine row with terms `a` and constant `b` is the equation
+`⟨a, p⟩ + b = 0`, so its target is `b`. The stages register the trace's tensor
+read as one stage obligation, produced by the last tape event when the stages
+form the trace claim.
 
 **Physical padding.** At each use enumerate the initial private sources
 in source order. Use flat physical cell indices `t=l s+u` before folding.
@@ -953,7 +961,8 @@ The final weight on a packed region at point `z` is
 by summing the public tensor or tile contributions at their physical
 indices. Keep the native term on its own coefficients. Never commute
 `d_k` with a field-valued fold. Charge the actual evaluation algorithm,
-including any dense scan. P3 must justify the combined correlated forms
+including any dense scan. The verifier evaluates the main weight's extension
+by a dense scan over level 0's main coordinates. P3 must justify the combined correlated forms
 and the two-half and arbitrary-span implementation. The paper treats
 a hidden target explicitly. Its independent-pad hiding hypothesis alone
 does not establish this joint case. The proposed independent-challenge
@@ -986,7 +995,16 @@ field.
 2. **Packing.** Bind the `U_k` vector in increasing index order and
    check `Tr(U_k)=0` for every `k`. Use one site for the `δ_k` vector
    in that order. Bind `A`, then use one site for `η`. Form the
-   packing claim.
+   packing claim. The `η` site is the bridge grind.
+
+   Every site of steps 1 and 2 takes the difficulty that the generated
+   schedule gives it, and a positive site carries one nonce immediately
+   before its draw. At `t = 1` the generated level-0 difficulties are 0
+   for the samples, 5 for the cell padding, 3 for the bit padding, 0 for
+   the joint weights, 1 for `δ`, 1 for `η` and 7 for the entry. The
+   opening section of that row therefore holds the cell-padding nonce,
+   the bit-padding nonce, `U`, the `δ` nonce, `A`, then the private
+   opening, which starts with the `η` nonce.
 3. **Entry.** Bind all current private `μ` claims in source order.
    Use one entry site for the entire group. At the initial entrance
    draw `γ` then nonzero `ε` separately for each private source in
@@ -1125,11 +1143,13 @@ Use the corrected predecessor evaluations at the next entry.
 
 #### Joint entrance for several sources
 
-Use one running claim from packing through closing. The current
+Use one running claim from packing through closing. The clear
 `crates/binary-jolt-verifier/src/whir/verify/join.rs::WhirBits::verify_committed`
-selects between a two-source join and two recursions. Neither selection
-defines this many-source reduction. The following is a proposed
-synchronized entrance for M5, subject to P2 and fresh certification.
+keeps its selection between a two-source join and two recursions. The
+following is a proposed synchronized entrance for M5, subject to P2 and
+fresh certification. `crates/binary-jolt-verifier/src/whir/verify/private.rs::PrivateTrace::open`
+and `crates/binary-jolt-pcs/src/open/private.rs::open_private` build it
+for private sources only, and no admitted row carries a join yet.
 
 1. Require a common entrance width `k` for the sources. Each private
    source has its own `K,D,n,Q` and a nonfinal layout. Fix the static
@@ -1160,6 +1180,15 @@ synchronized entrance for M5, subject to P2 and fresh certification.
    weight only onto its source's main and suffix slots. Include the
    join's own sample and mask claims. Continue with the ordinary private
    recursion. A lone trace skips this entrance and uses its own schedule.
+
+The implementation takes these readings. The supported main capacity
+is the least power of two at or above the sources' message rows, and
+`crates/binary-jolt-verifier/src/whir/lanes.rs::PrivateJoin::new`
+refuses a tail of any other main size. A join has at least two sources
+and at least one common round. The join's bridge, entry and round sites
+come from its own `JoinSites`, and its tail has no bridge site. The
+join's wire has the ordered stream form only, in the event order above,
+followed by the tail's ordered opening.
 
 Require certification of shared challenges, including the simultaneous
 candidate lists, static consistency, extra zero padding and all source
@@ -1330,10 +1359,10 @@ encoding, tag rule, fold form, lane values, sample counts, grinding bits and
 neighbours) are complete and checked before any route, the experimental one
 included. **Resource fields** (retry caps, source maps, byte ceilings, expected
 bytes, work, memory and the error ledger) are complete and checked before the
-entry accepts a proof body under any policy, and before any release route.
+release entry accepts a proof body, and before any release route.
 Until the resource fields exist, the release entry refuses before it reads
-the body. The experimental route serves tests: there the entry reads the body
-through the residual and stops before the openings
+the body. The experimental route serves tests: there the entry reads and
+verifies the whole body
 ([S7, Epoch rule and decoding order](zk-formats.md#epoch-rule-and-decoding-order)). An unassigned record, or one whose shape
 fields are incomplete, fails admission. Require the component
 map in [S7, Catalogue and generators](zk-formats.md#catalogue-and-generators)

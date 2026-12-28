@@ -13,13 +13,13 @@
 //! when `j` is odd and `b` when it is even, so no round writes a table of the
 //! full address domain.
 
-mod host;
 mod host_public;
 pub(crate) mod hosted;
+mod inputs;
 mod job;
 pub mod projection;
-use host::{BytecodeInputs, Scalars};
 use host_public::{launch_public, PublicArgs};
+use inputs::{BytecodeInputs, Scalars};
 use job::STATIC_ROWS_ROLE;
 pub use job::{BytecodeJob, BytecodeLayout, DeviceBytecode};
 

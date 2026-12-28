@@ -11,8 +11,6 @@ use std::rc::Rc;
 
 #[cfg(all(test, feature = "test-utils"))]
 mod tests;
-#[cfg(all(test, feature = "test-utils"))]
-pub(crate) use tests::{routes, Fixture};
 
 const BAD: KeccakGkrError = KeccakGkrError::Order("invalid Keccak PR14 placement");
 const SEGMENTS: usize = 128;
@@ -221,19 +219,15 @@ impl Chain<'_> {
             layout: *d.layout,
         };
         match stream {
-            #[cfg(feature = "test-utils")]
-            0 => {
-                // SAFETY: project_host is the only producer of a projected chain on stream zero.
-                unsafe { bjk_place_records_host(&raw const projection) };
-                Ok(())
-            }
             #[cfg(feature = "cuda")]
             1.. => {
                 // SAFETY: the caller retains the checked ranges on the producing stream.
                 unsafe { projection.enqueue(stream) }
             }
-            #[cfg(not(all(feature = "cuda", feature = "test-utils")))]
-            _ => Err(BAD),
+            _ => {
+                let _ = projection;
+                Err(BAD)
+            }
         }
     }
 }
@@ -259,10 +253,8 @@ impl Projection {
     }
 }
 
+#[cfg(feature = "cuda")]
 // SAFETY: the C++ launch takes the repr(C) by pointer for the duration of the call.
 unsafe extern "C" {
-    #[cfg(feature = "test-utils")]
-    fn bjk_place_records_host(job: *const Projection);
-    #[cfg(feature = "cuda")]
     fn bjk_place_records_cuda(stream: u64, job: *const Projection) -> i32;
 }

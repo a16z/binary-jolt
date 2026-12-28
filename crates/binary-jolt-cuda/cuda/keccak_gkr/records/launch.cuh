@@ -53,25 +53,5 @@ extern "C" int bjk_cuda_records(const Binding* b, const Records* j, uint64_t str
   Graph untimed;
   return int(phase(*b,Head,0,s,untimed,true));
 }
-#else
-extern "C" void bjk_host_records(const Binding* b, const Records* j, unsigned op) {
-  const auto r = bind_job(*b);
-  if (op == 0) k2::begin(*j,r.status);
-  if (*r.status) return;
-  const auto rows = population(*j);
-  if (op == 0) {
-    for (unsigned i=0; i<rows.live[0]+rows.live[1]; ++i) {
-      project(*j,rows.live[0],i);
-      checkpoint(*j,rows.live[0],i,r.status);
-    }
-    return;
-  }
-  auto* eq = at<F128>(b->control + (5 << 20));
-  low(r,*j,rows,eq);
-  if (*r.status) return;
-  for (unsigned g=0; g<r.extent.groups.stored; ++g)
-    for (unsigned t=0; t<BLOCK; ++t) seed(r,*j,rows,eq,g,t,nullptr,nullptr);
-  top(r,*j);
-}
 #endif
 } // namespace bjk::k2::records

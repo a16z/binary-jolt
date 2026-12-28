@@ -755,7 +755,7 @@ impl ExpandedTrace {
     }
 }
 
-#[cfg(all(test, any(feature = "cuda", feature = "test-utils")))]
+#[cfg(all(test, feature = "cuda"))]
 impl ExpandedTrace {
     #[cfg(feature = "test-utils")]
     pub(crate) fn with_fixture_rows(

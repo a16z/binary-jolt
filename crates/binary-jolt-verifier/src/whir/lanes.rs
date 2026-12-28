@@ -4,7 +4,7 @@
 use super::code::Domain;
 use super::error::{try_vec, WhirError, WhirPart};
 use super::mask::MaskWeight;
-use super::params::{shrinks, Level, LevelKind, Queries};
+use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
 use crate::grinding::GrindBits;
 use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 
@@ -20,13 +20,83 @@ pub enum Lanes {
     Shifted,
     /// A private code: level 0's lanes carry `carry` public fields after their
     /// main rows, and every level's `D` follows from the layout law. `entry`
-    /// is the difficulty of level 0's entry site, after its mask claim, and
-    /// `base` that of the last level's base site.
+    /// is the difficulty of level 0's entry site, after its mask claim, `base`
+    /// that of the last level's base site, and `finalizer` those of level 0's
+    /// finalizer sites.
     Private {
         carry: usize,
         entry: Option<GrindBits>,
         base: Option<GrindBits>,
+        finalizer: FinalizerSites,
     },
+}
+
+/// The difficulties of a private level 0's finalizer sites before the bridge
+/// (`specs/zk-whir.md`, "Opening event order", steps 1 and 2): the point of
+/// the padding run in whole cells and of the run in one cell's bits, the
+/// joint weights and `δ`. A zero-bit site carries no nonce.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FinalizerSites {
+    pub cells: Option<GrindBits>,
+    pub bits: Option<GrindBits>,
+    pub joint: Option<GrindBits>,
+    pub delta: Option<GrindBits>,
+}
+
+impl FinalizerSites {
+    /// The difficulty of the site of `run`'s point.
+    pub fn padding(&self, run: &PaddingRun) -> Option<GrindBits> {
+        if run.bits {
+            self.bits
+        } else {
+            self.cells
+        }
+    }
+}
+
+/// The bytecode exponent `n_bc` at which the private trace rows price the shape stream:
+/// every admitted `n_bc` fills the same shape cells with the same padding sites, and
+/// `n_bc = 1` leaves the longest padding-bit run.
+pub const PRICED_BYTECODE_EXPONENT: usize = 1;
+
+/// The fields of the private packing message: `U_0, …, U_127` and `A`.
+pub const PACKING_FIELDS: usize = 129;
+
+/// A nonempty padding run of a one-sheet private trace (`specs/zk-whir.md`, "Physical
+/// padding"): `len` whole cells from cell `start`, or, when `bits`, `len` bits of one
+/// cell from the absolute bit `start`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaddingRun {
+    pub bits: bool,
+    pub start: u64,
+    pub len: u64,
+}
+
+impl PaddingRun {
+    /// `h = ceil(log2 len)`, the draws of the run's point. A run of one takes none.
+    pub fn draws(&self) -> u32 {
+        self.len.saturating_sub(1).bit_width()
+    }
+}
+
+/// The nonempty padding runs of a one-sheet private trace of `2^t` cycles at a level 0
+/// of `mu` variables whose shape stream of `stream_bits` bits starts at cell `2^mu`, in
+/// increasing bit address: the whole cells `[C, 2^mu)` after the clear prefix of
+/// `C = 2^(t + 1)` cells, then the unused high bits of the stream's last cell.
+pub fn padding_runs(t: u32, mu: u32, stream_bits: u64) -> Option<Vec<PaddingRun>> {
+    let (clear, main) = (1u64.checked_shl(t.checked_add(1)?)?, 1u64.checked_shl(mu)?);
+    let cells = PaddingRun {
+        bits: false,
+        start: clear,
+        len: main.checked_sub(clear)?,
+    };
+    let bits = PaddingRun {
+        bits: true,
+        start: main.checked_mul(128)?.checked_add(stream_bits)?,
+        len: (128 - stream_bits % 128) % 128,
+    };
+    let runs = [cells, bits].into_iter().filter(|run| run.len > 0);
+    Some(runs.collect())
 }
 
 impl Lanes {
@@ -37,6 +107,121 @@ impl Lanes {
             Lanes::Shifted => Domain::Shifted,
             Lanes::Private { .. } => Domain::Shifted,
         }
+    }
+}
+
+/// The difficulties of a private join's shared sites (`specs/zk-whir.md`,
+/// "Opening event order"): `η`, the entry after every source's mask claim,
+/// and each of the `k` common rounds. A zero-bit site carries no nonce.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JoinSites {
+    pub bridge: Option<GrindBits>,
+    pub entry: Option<GrindBits>,
+    pub rounds: Vec<Option<GrindBits>>,
+}
+
+/// Where a source's `D` folded rows land in the level 0 of a join's tail: its
+/// `K` message rows from `main`, the rest from `extra`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slots {
+    pub message: usize,
+    pub main: usize,
+    pub extra: usize,
+}
+
+impl Slots {
+    /// The tail row of folded row `r`.
+    pub fn row(&self, r: usize) -> usize {
+        match r.checked_sub(self.message) {
+            None => self.main + r,
+            Some(extra) => self.extra + extra,
+        }
+    }
+}
+
+/// A synchronized entrance of private sources into one tail
+/// (`specs/zk-whir.md`, "Joint entrance for several sources"). Each source's
+/// level 0 is nonfinal and folds the common `k`. The tail's level 0 holds the
+/// sources' message rows in source order, zeros up to its `2^μ` main rows,
+/// then their extra rows in the same order as its carry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivateJoin {
+    sources: Vec<Schedule>,
+    slots: Vec<Slots>,
+    sites: JoinSites,
+    tail: Schedule,
+}
+
+impl PrivateJoin {
+    /// Refuses fewer than two sources, a clear or a one-level source, a fold
+    /// count of zero or other than the sites' rounds, and a tail with a bridge site, on
+    /// another domain, or whose level 0 is not the least power of two of main
+    /// rows over the sources' messages with their extra rows as carry.
+    pub fn new(
+        sources: Vec<Schedule>,
+        sites: JoinSites,
+        tail: Schedule,
+    ) -> Result<Self, WhirError> {
+        let invalid = WhirError::InvalidSchedule { level: 0 };
+        let lanes = tail.private_level(0)?.ok_or(invalid.clone())?;
+        let main = lanes.main();
+        let (mut at, mut extra) = (0usize, main);
+        let mut slots = Vec::with_capacity(sources.len());
+        for source in &sources {
+            let lanes = source.private_level(0)?.ok_or(invalid.clone())?;
+            let first = source
+                .levels()
+                .first()
+                .filter(|_| source.levels().len() > 1);
+            if first.map(|level| level.k) != Some(sites.rounds.len())
+                || source.domain() != tail.domain()
+            {
+                return Err(invalid);
+            }
+            let message = lanes.coefficients() - lanes.extra();
+            slots.push(Slots {
+                message,
+                main: at,
+                extra,
+            });
+            at = at.checked_add(message).ok_or(invalid.clone())?;
+            extra = extra.checked_add(lanes.extra()).ok_or(invalid.clone())?;
+        }
+        let exact = at.checked_next_power_of_two() == Some(main) && extra - main == lanes.carry();
+        let bridged = tail.parameters().bridge_grind_bits.is_some();
+        if sources.len() < 2 || sites.rounds.is_empty() || !exact || bridged {
+            return Err(invalid);
+        }
+        Ok(Self {
+            sources,
+            slots,
+            sites,
+            tail,
+        })
+    }
+
+    pub fn sources(&self) -> &[Schedule] {
+        &self.sources
+    }
+
+    /// Each source's level 0, which [`Self::new`] requires.
+    pub fn entrances(&self) -> impl Iterator<Item = &Level> {
+        self.sources
+            .iter()
+            .filter_map(|source| source.levels().first())
+    }
+
+    /// Each source's [`Slots`], in source order.
+    pub fn slots(&self) -> &[Slots] {
+        &self.slots
+    }
+
+    pub fn sites(&self) -> &JoinSites {
+        &self.sites
+    }
+
+    pub fn tail(&self) -> &Schedule {
+        &self.tail
     }
 }
 
@@ -141,9 +326,9 @@ pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
 }
 
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
-/// exponent 1.
+/// exponent [`PRICED_BYTECODE_EXPONENT`].
 pub fn private_trace_carry(log_T: u32) -> Option<u64> {
-    private_carry(log_T, single_shape_bits(log_T, 1)?)
+    private_carry(log_T, single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?)
 }
 
 /// `pow2ceil(D)`: the span a transform zero-extends a lane of `D`
@@ -280,6 +465,11 @@ impl LaneDimensions {
             span_log: transform_span(coefficients)?.ilog2() as usize,
             mask: MaskWeight::new(k, rows.m, rows.p, last)?,
         })
+    }
+
+    /// `l·K`, the flat coefficients before the carry.
+    pub fn main(&self) -> usize {
+        self.values / self.rows.coefficients * self.message
     }
 
     /// The public fields after the main rows: level 0's carry, then the

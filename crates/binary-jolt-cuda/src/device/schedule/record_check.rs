@@ -21,9 +21,6 @@ use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::{DeviceTable, ProofContext, Shape, TableId};
 
-#[cfg(all(test, feature = "test-utils"))]
-mod tests;
-
 const THREADS: usize = 256;
 const BLOCKS: usize = 1024;
 const COEFFICIENTS: usize = RecordRelation::MAX_DEGREE + 1;

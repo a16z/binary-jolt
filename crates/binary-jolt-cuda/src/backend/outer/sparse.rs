@@ -5,7 +5,7 @@ mod program;
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_arith::integer::{Key, MOpcode, Record, RecordWord};
 use binary_jolt_prover::bitz::front::PlacedGeometry;
@@ -17,7 +17,7 @@ use binary_jolt_verifier::bitz::piop::IntegerLayout;
 use binary_jolt_verifier::bitz::plan::BitzPlan;
 #[cfg(test)]
 use binary_jolt_verifier::bitz::sparse::{ComparisonRelation, SparseError};
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::sparse::{DecoderSource, DecoderWeights};
 use binary_jolt_verifier::bitz::sparse::{EndpointValues, MemberShape};
 pub(crate) use joint::JointBatch;
@@ -29,7 +29,7 @@ use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::SumcheckError;
 use program::{pack, raw_record, Program};
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 use std::error::Error;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
@@ -505,7 +505,7 @@ impl FactorPlan {
         lengths
     }
 
-    #[cfg(all(test, feature = "test-utils"))]
+    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     fn input_len(&self, member: [u64; 7]) -> usize {
         // Four replay fields followed by the transcript draws. A decoder
         // additionally borrows normalized IDs, values and the first tensor.
@@ -596,7 +596,7 @@ pub(in crate::backend) fn lower<'a>(
     Ok(None)
 }
 
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 fn run_step<E>(
     descriptor: [u64; 7],
     degree: Option<usize>,

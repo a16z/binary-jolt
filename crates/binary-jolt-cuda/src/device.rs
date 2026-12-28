@@ -26,8 +26,6 @@ pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-#[cfg(test)]
-pub(crate) use budget::placed_reduce_program;
 pub(crate) use budget::{family_prefix_shares, fits_regenerating, StreamArtifacts, BITZ_FRONT};
 pub use budget::{
     fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
@@ -60,7 +58,7 @@ pub use plan::{ArenaPlan, PlanError, Region, TableId};
 pub(crate) use plan::{StaticInput, ALIGN};
 #[cfg(any(test, feature = "test-utils"))]
 use schedule::receipts::VramSummary;
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 pub(crate) use table::bytes_of;
 pub use table::{DeviceCopy, DeviceTable};
 pub use telemetry::DeviceTelemetry;
@@ -98,6 +96,7 @@ use ffi::{
     ERROR_MEMORY_ALLOCATION, EVENT_DISABLE_TIMING, HOST_ALLOC_DEFAULT, STREAM_NON_BLOCKING,
 };
 use upload::UploadLock;
+use whir::static_rows::{plan_preserves_spans, AuthenticatedStatic};
 use whir::{AUX_CODEWORD, CODEWORD};
 
 #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
@@ -359,6 +358,7 @@ pub(crate) struct DeviceInner {
     #[cfg(feature = "cuda")]
     pub staging: IngressStaging,
     pub whir_transfer_bytes: usize,
+    pub(in crate::device) static_whir: Mutex<Option<AuthenticatedStatic>>,
 }
 
 #[derive(Debug, Default)]
@@ -837,6 +837,7 @@ impl Device {
         // SAFETY: select this device on the calling thread before touching allocations.
         setup("cudaSetDevice", unsafe { cuda_set_device(inner.ordinal) })?;
         if allow_grow && needed_arena > inner.arena_capacity {
+            inner.invalidate_static_whir();
             let _span =
                 tracing::info_span!("continuation.block.pre.arena_alloc", bytes = needed_arena)
                     .entered();
@@ -891,6 +892,7 @@ impl Device {
                 inner.upload_capacities[index] = needed;
             }
         }
+        inner.reconcile_static_whir(&plan);
         inner.plan = plan;
         inner.whir_transfer_bytes = whir_transfer;
         inner.upload_next = UploadLock::default();
@@ -979,6 +981,21 @@ impl DeviceInner {
             #[cfg(feature = "cuda")]
             staging: IngressStaging::default(),
             whir_transfer_bytes,
+            static_whir: Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn invalidate_static_whir(&self) {
+        *context::lock(&self.static_whir) = None;
+    }
+
+    pub(crate) fn reconcile_static_whir(&self, plan: &ArenaPlan) {
+        let mut slot = context::lock(&self.static_whir);
+        if slot
+            .as_ref()
+            .is_some_and(|entry| !plan_preserves_spans(plan, entry.spans))
+        {
+            *slot = None;
         }
     }
 
@@ -1090,12 +1107,14 @@ impl DeviceInner {
         #[cfg(all(test, not(feature = "cuda")))]
         if !self.host_arena.is_empty() {
             self.released = true;
+            self.invalidate_static_whir();
             return self.check_healthy();
         }
         if self.released {
             return self.check_healthy();
         }
         self.released = true;
+        self.invalidate_static_whir();
         let mut first_error = self.fault();
         let active = self.active.load(Ordering::Acquire);
         #[cfg(feature = "cuda")]

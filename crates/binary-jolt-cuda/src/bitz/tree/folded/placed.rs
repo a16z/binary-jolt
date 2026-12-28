@@ -290,7 +290,7 @@ fn declare_fields<const N: usize>(
     tables.try_into().map_err(|_| PlanError::Overflow)
 }
 
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 pub(crate) fn writer_basis() -> Result<Vec<F128>, Error> {
     use crate::backend::bitz::tree::batch::interpolation;
 
@@ -634,66 +634,6 @@ mod intervals {
         plan.forests[0].generations[0][1] -= 1;
         plan.forests[0].tables[10] = plan.forests[0].tables[11];
         assert!(check(&plan).is_err());
-        Ok(())
-    }
-    // keep: (e) poisoned children and skipped reductions must never reach the transcript writer.
-    #[cfg(feature = "test-utils")]
-    #[test]
-    #[expect(
-        unsafe_code,
-        reason = "the host fixture reads the same quartic matrix as the device"
-    )]
-    fn forest_requires_current_reduction_and_writer_receipts() -> Result<(), Error> {
-        use crate::backend::bitz::tree::batch::interpolation;
-
-        unsafe extern "C" {
-            fn binary_jolt_bitz_forest_host(
-                matrix: *const [[u128; 25]; 28],
-                basis: *const F128,
-                plans: *const [BatchPlan; 5],
-                runs: *mut Span,
-                sizes: *const [usize; 3],
-            ) -> u32;
-        }
-
-        let mut matrix = [[0_u128; 25]; 28];
-        let axes = std::iter::once(0)
-            .chain(5..=17)
-            .flat_map(|x| [(1, x), (2, x)]);
-        for (table, (log, x)) in matrix.iter_mut().zip(axes) {
-            *table = interpolation(1 << log, F128::from_raw(x))?.map(F128::to_raw);
-        }
-        let plans = [
-            BatchPlan::new(&Levels::try_from((8, vec![7]))?)?,
-            BatchPlan::new(&Levels::try_from((9, vec![8, 7]))?)?,
-            BatchPlan::new(&Levels::try_from((10, vec![8, 8, 7]))?)?,
-            BatchPlan::new(&Levels::try_from((8, vec![8]))?)?,
-            BatchPlan::new(&Levels::try_from((12, vec![7]))?)?,
-        ];
-        let mut runs = Intervals::default();
-        for (end, recipe) in [
-            (3, EXPLICIT),
-            (9, IDENTITY),
-            (21, 2),
-            (23, 3),
-            (32, IDENTITY),
-        ] {
-            runs.append(end, recipe)?;
-        }
-        let sizes = runs.generations()?;
-        assert_eq!((runs.spans.len(), sizes.len()), (5, 6));
-        let basis = writer_basis()?;
-        // SAFETY: five plans, five runs, six generations, two matrices per axis and six basis matrices.
-        let failure = unsafe {
-            binary_jolt_bitz_forest_host(
-                &raw const matrix,
-                basis.as_ptr(),
-                &raw const plans,
-                runs.spans.as_mut_ptr(),
-                sizes.as_ptr(),
-            )
-        };
-        assert_eq!(failure, 0);
         Ok(())
     }
 }

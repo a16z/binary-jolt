@@ -181,6 +181,18 @@ pub enum Equation {
     Combined,
 }
 
+impl Equation {
+    /// The residual suffix in list order.
+    pub const SUFFIX: [Self; 6] = [
+        Self::AffineBatch,
+        Self::MaskSum,
+        Self::CoverA,
+        Self::CoverB,
+        Self::Target,
+        Self::Combined,
+    ];
+}
+
 /// The stage obligations, then the residual suffix.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opening {

@@ -1,21 +1,35 @@
+#[cfg(feature = "cuda")]
 use std::collections::BTreeMap;
+#[cfg(feature = "cuda")]
 use std::sync::Arc;
 
+#[cfg(feature = "cuda")]
 use binary_jolt_arith::keccak::KeccakPartition;
-use binary_jolt_arith::{Addon, Configuration, TraceExponent};
-use binary_jolt_isa::{BigintFlavour, PortCall};
+#[cfg(feature = "cuda")]
+use binary_jolt_arith::TraceExponent;
+use binary_jolt_arith::{Addon, Configuration};
+use binary_jolt_isa::BigintFlavour;
+#[cfg(feature = "cuda")]
+use binary_jolt_isa::PortCall;
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::bitz::bridge::{memory_words, PortedProvider};
 use binary_jolt_prover::commitment::transparent::TransparentBits;
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::error::BinaryJoltProverError;
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::family::{FamilyWitness, ResidentBigintSource};
 use binary_jolt_prover::plane::BinaryJoltWitness;
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::prover::bigint::{ResidentBigintBridge, ResidentBigintRun};
 use binary_jolt_prover::prover::ProverPreprocessing;
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::stages::hosted::device::{
     BridgeGatherSpec, HostedDeviceSpec, PortCarrierSpec, PortSendSpec, PortTableSpec,
     SymbolicPortFamily,
 };
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::stages::hosted::HostedProver;
+#[cfg(feature = "cuda")]
 use binary_jolt_prover::stages::link::ports::{Lanes, PortRecord, PortWitness};
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_prover::test_programs::{program_fixture_under, Program};
@@ -24,31 +38,51 @@ use binary_jolt_verifier::admission::descriptor::rows;
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::bitz::bigint::{BigintHeader, BigintPlacement};
 use binary_jolt_verifier::bitz::bridge::bigint::{
-    log_class_records, record_phase, registration_phase, BigintCycleValues, RegisteredBigint,
+    log_class_records, registration_phase, RegisteredBigint,
 };
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::bitz::bridge::bigint::{record_phase, BigintCycleValues};
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::bridge::bigint_record::BigintRecordReduction;
-use binary_jolt_verifier::bitz::bridge::claims::{PendingCycleClaim, SourceId};
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::bitz::bridge::claims::PendingCycleClaim;
+use binary_jolt_verifier::bitz::bridge::claims::SourceId;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::bridge::ports::prefix::PortExit;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::bridge::ports::{
     OffsetGather, PortGeometry, PortPrefix, PortProvider, PortView,
 };
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::bridge::weights::active::port_lane;
-use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, TableBits};
-use binary_jolt_verifier::bitz::leaves::{BigintNativeEndpoint, NormalizedLeaves};
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::bitz::bridge::weights::TableBits;
+use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor};
+use binary_jolt_verifier::bitz::leaves::BigintNativeEndpoint;
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::bitz::leaves::NormalizedLeaves;
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::claims::router_cycle::ports::PortCells;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::grinding::{PhaseTable, VectorProver};
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::points::{eq_index, WordLift};
 use binary_jolt_verifier::program::ProgramMode;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::proof::RouterCycleValues;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::stages::link::pointer::MirrorCoefficients;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::stages::link::record::RecordRelation;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::stages::memory::read::ports::RamPortFields;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::stages::reduce::ports::{
     family_members, FamilyDraws, Functional, PortFamily, PortGeometry as ReducePortGeometry,
     PortPoints, PortReads, PushedWeight, WordSource,
 };
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::stages::router::cycles::ports::{
     ClassLink, ClassLinkDraw, PortLinkValues,
 };
@@ -56,54 +90,64 @@ use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use binary_jolt_verifier::HashSuite;
 use common::constants::RAM_START_ADDRESS;
-use jolt_field::{Field, One, Zero, F128};
+use jolt_field::F128;
+#[cfg(feature = "cuda")]
+use jolt_field::{Field, One, Zero};
+#[cfg(feature = "cuda")]
 use jolt_poly::UnivariatePoly;
+#[cfg(feature = "cuda")]
 use jolt_sumcheck::{ProveRounds, RoundGroupKey, SumcheckError};
 use jolt_transcript::{ClearDomain, FieldTranscript, Transcript};
 
+#[cfg(feature = "cuda")]
 use super::bridge::{
     assemble_port_exit, build_prefix_packet, eval_class_prefix, eval_class_ram_claims,
     verify_advice_coverage, ClassLinkScratchLayout, ResidentArithmetic, ResidentBridge,
     ResidentBridgeRun,
 };
+#[cfg(feature = "cuda")]
 use super::bytecode::{
     close_bigint_claims, eval_committed_indicators, expected_bigint_port_relations,
     BigintRecordProjectionPlan,
 };
+#[cfg(feature = "cuda")]
 use super::cycles::eval_class_link_target;
 use super::registration::{
     KeccakCursorAdvance, KeccakSplitReceipt, RegistrationGate, RegistrationPhase, RegistrationRoute,
 };
-use super::view::{PortScheduleHandlesInput, ResidentBigintPortView};
+#[cfg(feature = "cuda")]
+use super::view::PortScheduleHandlesInput;
+use super::view::ResidentBigintPortView;
+use super::BigintScheduleError;
+#[cfg(feature = "cuda")]
 use super::{
     dispatch_kernel, launch_project_indicator, BigintPortLayout, BigintProjectIndicatorArgs,
-    BigintScheduleError, MixedSlotMember, PREFIX_BIT_SUMS_LEN,
+    MixedSlotMember, PREFIX_BIT_SUMS_LEN,
 };
+#[cfg(feature = "cuda")]
 use crate::continuation_plan::bridge::IntegerBridgeCapacity;
+#[cfg(feature = "cuda")]
 use crate::device::schedule::bytecode::projection::{Family, Group, ResidentProjection};
+#[cfg(feature = "cuda")]
 use crate::device::schedule::hosted_records::ports::{
     CompactPortFamilyImage, PortProjectionPlan, PortSourceBinding,
 };
 use crate::device::schedule::ram::ports::history::HistoryIdentity;
-use crate::device::schedule::ram::ports::{FamilyHistory, Prefix};
+use crate::device::schedule::ram::ports::FamilyHistory;
 #[cfg(feature = "cuda")]
-use crate::device::Device;
-use crate::device::{DeviceTable, DeviceTelemetry, GpuError, OpError, ProofContext, Shape};
+use crate::device::schedule::ram::ports::Prefix;
+#[cfg(feature = "cuda")]
+use crate::device::{Device, DeviceTelemetry, GpuError, OpError, ProofContext};
+use crate::device::{DeviceTable, Shape};
 use crate::CudaBackend;
 
 fn f(x: u128) -> F128 {
     F128::from_raw(x)
 }
 
-pub(super) fn test_context(shape: &Shape) -> ProofContext {
-    #[cfg(not(feature = "cuda"))]
-    {
-        ProofContext::backed(shape).expect("backed ctx")
-    }
-    #[cfg(feature = "cuda")]
-    {
-        Device::new(0, shape).expect("device").begin().expect("ctx")
-    }
+#[cfg(feature = "cuda")]
+fn test_context(shape: &Shape) -> ProofContext {
+    Device::new(0, shape).expect("device").begin().expect("ctx")
 }
 
 fn fresh_transcript(seed: u8) -> BinaryJoltTranscript {
@@ -575,6 +619,7 @@ fn registration_gate_fails_closed_on_protocol_violations() {
     ));
 }
 
+#[cfg(feature = "cuda")]
 struct SyntheticPortSend {
     family: PortFamily,
     points: PortPoints,
@@ -583,6 +628,7 @@ struct SyntheticPortSend {
     tables: Vec<PortTableSpec>,
 }
 
+#[cfg(feature = "cuda")]
 struct SymbolicPortCarrier {
     relation: RecordRelation,
     family: Arc<SymbolicPortFamily>,
@@ -591,6 +637,7 @@ struct SymbolicPortCarrier {
     send: Option<SyntheticPortSend>,
 }
 
+#[cfg(feature = "cuda")]
 impl ProveRounds<F128> for SymbolicPortCarrier {
     fn num_rounds(&self) -> usize {
         self.family.members()[self.member].degrees.len()
@@ -612,6 +659,7 @@ impl ProveRounds<F128> for SymbolicPortCarrier {
     }
 }
 
+#[cfg(feature = "cuda")]
 impl HostedProver for SymbolicPortCarrier {
     fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
         Some(HostedDeviceSpec::PortCarrier(PortCarrierSpec {
@@ -727,11 +775,13 @@ fn bigint_attach_retry_with_cloned_views_preserves_ports() {
     check_bigint_attach_retry(false);
 }
 
+#[cfg(feature = "cuda")]
 mod projections;
 
 // keep: (e) malformed exits, missing Keccak prefix, foreign view identity/invocation, and device faults fail closed
+#[cfg(feature = "cuda")]
 #[test]
-#[cfg_attr(feature = "cuda", ignore = "device suite: requires CUDA GPU")]
+#[ignore = "device suite: requires CUDA GPU"]
 fn malformed_exits_keccak_prefix_join_binding_and_device_faults() {
     let mul = BigintFlavour::from_index(0).expect("mul");
     let (statement, pp, witness, header) = ported_checked(&[(mul, 1)]);
@@ -859,8 +909,9 @@ fn malformed_exits_keccak_prefix_join_binding_and_device_faults() {
 }
 
 // keep: (b) project_indicator grid-stride covers records past the 1,048,576-thread grid cap without truncating trailing outputs.
+#[cfg(feature = "cuda")]
 #[test]
-#[cfg_attr(feature = "cuda", ignore = "device suite: requires CUDA GPU")]
+#[ignore = "device suite: requires CUDA GPU"]
 fn project_indicator_covers_records_past_grid_cap() {
     const GRID_CAP: usize = 4096 * 256;
     const RECORDS: usize = GRID_CAP + 5;
@@ -931,8 +982,9 @@ fn project_indicator_covers_records_past_grid_cap() {
 }
 
 // keep: (c) grouped staging preserves pair order and values across families and a short last block
+#[cfg(feature = "cuda")]
 #[test]
-#[cfg_attr(feature = "cuda", ignore = "device suite: requires CUDA GPU")]
+#[ignore = "device suite: requires CUDA GPU"]
 fn stage_slots_mixed_multi_family_short_last_block_matches_unstaged_order() {
     let (mul, inv) = (
         BigintFlavour::from_index(0).expect("mul"),
@@ -984,9 +1036,6 @@ fn stage_slots_mixed_multi_family_short_last_block_matches_unstaged_order() {
     let bridge = IntegerBridgeCapacity::for_families(checked.families()).expect("bridge");
     declare_test_bigint_ports(&mut shape, &checked, bridge.prefix_members, 256);
     let layout = shape.bigint_ports_for(checked.families()).expect("layout");
-    #[cfg(not(feature = "cuda"))]
-    let backend = CudaBackend::backed(&shape).expect("backed");
-    #[cfg(feature = "cuda")]
     let backend = CudaBackend::new(0, &shape).expect("device backend");
     let session = backend.session(&shape).expect("session");
     let ctx = session.context();
