@@ -1,19 +1,14 @@
 //! Temporary rental parity and timing runner for single-pass device segment
 //! execution (`binary_jolt_cuda::device::execute`). Deleted by the wiring lane.
 
+#![cfg(feature = "cuda")]
+
 use std::error::Error;
 
-#[cfg(not(feature = "cuda"))]
-fn main() -> Result<(), Box<dyn Error>> {
-    Err("exec_device_segments requires building with --features cuda".into())
-}
-
-#[cfg(feature = "cuda")]
 fn main() -> Result<(), Box<dyn Error>> {
     runner::run()
 }
 
-#[cfg(feature = "cuda")]
 #[expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -968,11 +963,52 @@ mod runner {
             }
             let h2d = out.h2d;
             let h2d_chunk = h2d.per_chunk_bytes();
+            let word_cols = if opts.write_words {
+                if program.zicclsm && opts.write_delayed {
+                    8
+                } else {
+                    6
+                }
+            } else {
+                0
+            };
+            let digit_bytes = if opts.write_digits {
+                if program.wide_digits {
+                    16
+                } else {
+                    8
+                }
+            } else {
+                0
+            };
+            let bits_sheets = if opts.write_bits {
+                if program.two_sheets {
+                    2
+                } else {
+                    1
+                }
+            } else {
+                0
+            };
+            let device_w_bytes = max_chunk_rows
+                * (word_cols * 8
+                    + digit_bytes
+                    + usize::from(opts.write_index) * 4
+                    + usize::from(opts.write_ram_trace) * 8
+                    + bits_sheets * 32);
+            let device_rw_bytes = h2d_chunk + device_w_bytes;
+            let eff_gbps = if out.best_kernel_ms > 0.0 {
+                device_rw_bytes as f64 / (f64::from(out.best_kernel_ms) * 1e6)
+            } else {
+                0.0
+            };
             println!(
                 "chunk={chunk_idx:02} rows={chunk_rows}/{max_chunk_rows} segs={} log_k_ram={log_k_ram} \
-                 covered_rows={} skipped_rows={skipped_rows_total} skipped_by_class=[{skipped_str}] \
-                 mismatches={mismatches} h2d_bytes={h2d_chunk} ({:.2} MB: tape={} ckpt={} seg={} \
-                 port={} post={} rec={} prog={}) kernel_ms={:.3} samples_ms=[{samples_str}] \
+                 sheets={bits_sheets} covered_rows={} skipped_rows={skipped_rows_total} \
+                 skipped_by_class=[{skipped_str}] mismatches={mismatches} \
+                 h2d_bytes={h2d_chunk} ({:.2} MB: tape={} ckpt={} seg={} port={} post={} rec={} prog={}) \
+                 device_rw_bytes={device_rw_bytes} ({:.2} GB: r={:.2} GB w={:.2} GB) \
+                 eff_gbps={eff_gbps:.1} kernel_ms={:.3} samples_ms=[{samples_str}] \
                  ptxas_regs={active_regs} ptxas_spills=0",
                 chunk_segs.len(),
                 out.stats.covered_rows,
@@ -984,6 +1020,9 @@ mod runner {
                 h2d.post_words_bytes,
                 h2d.expected_records_bytes,
                 h2d.program_bytes,
+                device_rw_bytes as f64 / 1e9,
+                h2d_chunk as f64 / 1e9,
+                device_w_bytes as f64 / 1e9,
                 out.best_kernel_ms,
             );
 
@@ -1003,11 +1042,19 @@ mod runner {
             }
         }
 
+        let verdict = if total_mismatches == 0 && max_kernel_ms <= 20.0 {
+            "PASS<=20ms"
+        } else if total_mismatches != 0 {
+            "FAIL_MISMATCH"
+        } else {
+            "MISS>20ms"
+        };
         println!(
             "summary chunks={chunk_idx} total_rows={total_rows} covered_rows={total_covered} \
              skipped_rows={total_skipped} total_mismatches={total_mismatches} \
              max_h2d_bytes={max_h2d_bytes} ({:.2} MB) max_kernel_ms={max_kernel_ms:.3} \
-             sum_kernel_ms={sum_kernel_ms:.3} ptxas_regs={active_regs} ptxas_spills=0",
+             sum_kernel_ms={sum_kernel_ms:.3} verdict={verdict} \
+             ptxas_regs={active_regs} ptxas_spills=0",
             max_h2d_bytes as f64 / 1e6,
         );
 
