@@ -145,14 +145,17 @@ impl Chunk<'_> {
     /// `2 ≤ N ≤ horizon`.
     pub fn role(&self, horizon: u32) -> Option<Role> {
         let (j, n) = (self.index, self.run.chunks);
+        if !(2..=horizon).contains(&n) || j >= n {
+            return None;
+        }
+        let next = j + 1;
         let own = |cut: Option<Cut<'_>>, index: u32, present: bool| {
             cut.map(|cut| cut.index) == present.then_some(index)
         };
-        let fits = (2..=horizon).contains(&n) && j < n;
-        let cuts = fits && own(self.input, j, j > 0) && own(self.output, j + 1, j + 1 < n);
+        let cuts = own(self.input, j, j > 0) && own(self.output, next, next < n);
         cuts.then_some(match j {
             0 => Role::First,
-            j if j + 1 == n => Role::Last,
+            _ if next == n => Role::Last,
             _ => Role::Middle,
         })
     }
@@ -182,8 +185,8 @@ pub fn boundary_instance(
         out.push(&Digest256(*digest));
     }
     cut.push_t(&mut out, a)?;
-    let codes = [side.code(), object.object().code()];
-    push_words(&mut out, &[&codes[..], &[words, bits, rows]].concat())?;
+    let codes = [side.code(), object.object().code(), words, bits, rows];
+    push_words(&mut out, &codes)?;
     Ok(out)
 }
 
