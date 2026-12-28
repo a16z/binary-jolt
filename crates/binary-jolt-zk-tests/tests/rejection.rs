@@ -135,6 +135,8 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
     let plan = front.plan().unwrap();
     assert!(Grinds::of(plan.shape()).unwrap().rho.is_some());
     let rho = residual.start + 16 * plan.layout().unwrap().auxiliary.len();
+    // The three nonce cases below clear a set bit of the winning nonce. The
+    // prover took the least passing nonce, so the smaller candidate fails.
     let lower = |nonce: u64| {
         assert_ne!(nonce, 0, "a zero winning nonce has no smaller candidate");
         nonce & (nonce - 1)
@@ -168,8 +170,6 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
             [&hidden[..], &[0]].concat(),
             wire(end, ProofDecodeError::TrailingBytes),
         ),
-        // Each nonce case clears a set bit of the winning nonce. The prover
-        // took the least passing nonce, so the smaller candidate fails.
         (
             "the batch nonce of spartan.outer",
             clear(item("spartan.f2", "nonce")),

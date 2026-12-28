@@ -168,7 +168,13 @@ impl Coordinates {
                 let cells = rows.into_iter().flat_map(|w| [w, ZERO]).collect();
                 Ok((vec![(0, cells, bits)], ZERO))
             }
-            TraceRead::Stall { point, shift } => self.stall(self.span(point)?, *shift),
+            // Single's coordinates hold the one cycle column `p`.
+            TraceRead::Cycle {
+                column: 0,
+                point,
+                shift,
+            } => self.stall(self.span(point)?, *shift),
+            TraceRead::Cycle { .. } => Err(OpeningError::Layout),
             TraceRead::Classes {
                 start,
                 len,

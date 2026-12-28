@@ -709,8 +709,7 @@ Apply these rules to produce the same events in the counter, prover and verifier
    bracket. Use the static linear combination for `H`, even if the result is zero.
    The group `λ,μ,ν` has loss one, so its schedule difficulty is zero and it carries no nonce.
    The Single stall group `τ, a, b, c` has loss `t + 1`, so its schedule difficulty, which
-   comes before `τ`, is positive for every `t ≥ 1` and it carries one nonce. The advice list
-   below prices the advice group.
+   comes before `τ`, is positive for every `t ≥ 1` and it carries one nonce.
 2. For each cycle, record and advice host draw a point `τ` of the window dimension from
    low variable to high,
    then one independent coefficient per equation below in list order, including the first.
@@ -734,7 +733,7 @@ Apply these rules to produce the same events in the counter, prover and verifier
 
 The following lists fix the equation and source order. A bit check on `v` means `v(v−1)=0`.
 
-- **Cycles.** For roles with `p` check the bit `p`, `p(1−p⁺)=0`, `p−E(h,x)=0` and
+- **Cycles.** For Last check the bit `p`, `p(1−p⁺)=0`, `p−E(h,x)=0` and
   `p Inc=0` in that order. For roles with `d` append the bit check on `d`,
   `eq(u,0)d=0`, `d(1−d⁺)=0`, the bit check on `e` and `e−(1−d)d⁺=0`. For Last append
   `d−p=0`. For First and Middle append `d−E(pad_index,x)=0` when PAD exists or `d=0`
@@ -746,6 +745,10 @@ The following lists fix the equation and source order. A bit check on `v` means 
   Form `E` in the lookup's order. Decode `x` by indicator parity as in
   `crates/binary-jolt-arith/src/layout.rs::Layout::bytecode_index` and pack the increment bits
   of `crates/binary-jolt-arith/src/layout.rs::Layout::inc`. These are linear reads.
+  Until the cycles host exists, a First or Middle chunk runs the cut host after the stall host,
+  `t` rounds of degree three whatever `n` is. It checks the five equations for roles with `d`, then `d Inc=0`, with the coefficients `c₀,…,c₅`,
+  and it has no `d−E(pad_index,x)` term. Its initial group `τ, c₀, …, c₅` has loss `log_T + 1`,
+  and its exit is one vector send of `d, d⁺, e, Inc`.
 - **Records.** Check the bit `a`, the prefix, then for Keccak the flag bits, flag pairs in
   lexicographic order and their sum against `a`. Use
   `crates/binary-jolt-arith/src/keccak.rs::KeccakPartition::flavours`. For each pointer bit
@@ -776,8 +779,8 @@ The following lists fix the equation and source order. A bit check on `v` means 
   without a draw or send. For convention 3 append `1−z=0` instead. Give it the next
   equation coefficient and omit both framed-byte checks. Keep the ordinary shifted read
   with `z_A = 0` and the same exit vector. Physical padding outside `A` never participates.
-  Until the cycles host exists, the advice host runs directly after the lookup, or on
-  Single after the stall host and the records hosts. Its
+  Until the cycles host exists, the advice host runs after the stall host and the records hosts
+  on Single, and after the cut host and the records hosts on First. Its
   initial group `τ, c₀, …, c₃` has loss `log₂ A + 1`, and its schedule difficulty comes before
   `τ`. Its exit is one vector send of `z, z⁺, byte` in that order. For raw bytes its terminal is
   the single final pair `(1−z) · eq(τ,r) [c₀z + c₁z⁺ + c₂eq(r,0) + c₃byte]` with the public
