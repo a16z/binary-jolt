@@ -170,7 +170,7 @@ impl OpeningWireBound {
     fn join(join: &PrivateJoin) -> Result<Self, WireBoundError> {
         let (mut bound, sites) = (Self::default(), join.sites());
         bound.nonce(sites.bridge)?;
-        bound.fields(count(join.sources().len())?)?;
+        bound.fields(count(join.masks())?)?;
         bound.nonce(sites.entry)?;
         for &bits in &sites.rounds {
             bound.fields(count(FoldForm::Affine.slots())?)?;

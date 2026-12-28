@@ -1148,7 +1148,8 @@ keeps its selection between a two-source join and two recursions. The
 following is a proposed synchronized entrance for M5, subject to P2 and
 fresh certification. `crates/binary-jolt-verifier/src/whir/verify/private.rs::PrivateTrace::open`
 and `crates/binary-jolt-pcs/src/open/private.rs::open_private` build it
-for private sources only, and no admitted row carries a join yet.
+for private sources and at most one trusted static table, and no
+admitted row carries a join yet.
 
 1. Require a common entrance width `k` for the sources. Each private
    source has its own `K,D,n,Q` and a nonfinal layout. Fix the static
@@ -1187,7 +1188,14 @@ refuses a tail of any other main size. A join has at least two sources
 and at least one common round. The join's bridge, entry and round sites
 come from its own `JoinSites`, and its tail has no bridge site. The
 join's wire has the ordered stream form only, in the event order above,
-followed by the tail's ordered opening.
+followed by the tail's ordered opening. The static source's schedule is
+`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::static_entrance`
+of `μ_enc` variables under the row's query rule, and the opening refuses a
+key whose `μ_s` differs from it, so a key with `μ_s < 5` cannot enter until
+the key carries the padded commitment. The static source sends no mask
+claim, draws no `γ` or `ε`, and sends an empty overflow. It folds by each
+common round's `a`, and its leaves authenticate under the clear rule at
+level 0 with no tag.
 
 Require certification of shared challenges, including the simultaneous
 candidate lists, static consistency, extra zero padding and all source

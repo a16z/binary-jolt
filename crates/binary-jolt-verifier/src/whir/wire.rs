@@ -149,12 +149,12 @@ impl JoinEntrance {
     /// overflow and leaf and sibling counts against `join`.
     fn check_shape(&self, join: &PrivateJoin) -> Result<(), WhirError> {
         let (sites, sources) = (join.sites(), join.sources().len());
-        for (part, actual) in [
-            (WhirPart::LaneValues, self.masks.len()),
-            (WhirPart::Overflow, self.overflows.len()),
-            (WhirPart::Leaves, self.queries.len()),
+        for (part, expected, actual) in [
+            (WhirPart::LaneValues, join.masks(), self.masks.len()),
+            (WhirPart::Overflow, sources, self.overflows.len()),
+            (WhirPart::Leaves, sources, self.queries.len()),
         ] {
-            WhirCommitment::check_length(part, sources, actual)?;
+            WhirCommitment::check_length(part, expected, actual)?;
         }
         validate_nonce(sites.bridge, self.bridge_nonce, WhirPhase::Bridge, 0, 0)?;
         validate_nonce(sites.entry, self.entry_nonce, WhirPhase::Batch, 0, 0)?;
@@ -165,7 +165,7 @@ impl JoinEntrance {
         }
         let sourced = join.entrances().zip(&self.overflows).zip(&self.queries);
         for ((level, overflow), (nonce, leaves, digests)) in sourced {
-            validate_rounds(level, &self.rounds)?;
+            validate_records(level.k, FoldForm::Affine, &self.rounds)?;
             validate_overflow(level, overflow)?;
             validate_nonce(level.grind_bits, *nonce, WhirPhase::Positions, 0, 0)?;
             super::join::validate_leaf_bounds(level, leaves, digests, None)?;
@@ -911,8 +911,12 @@ fn write_nonce(out: &mut Vec<u8>, bits: Option<GrindBits>, nonce: Option<u32>) {
 
 /// Checks a level's round count and that every record has its kind's fold form.
 pub(crate) fn validate_rounds(level: &Level, rounds: &[RoundRecord]) -> Result<(), WhirError> {
-    WhirCommitment::check_length(WhirPart::Rounds, level.k, rounds.len())?;
-    let form = level.kind.fold_form();
+    validate_records(level.k, level.kind.fold_form(), rounds)
+}
+
+/// Checks that `rounds` holds `k` records of `form`.
+fn validate_records(k: usize, form: FoldForm, rounds: &[RoundRecord]) -> Result<(), WhirError> {
+    WhirCommitment::check_length(WhirPart::Rounds, k, rounds.len())?;
     match rounds.iter().find(|record| record.form() != form) {
         Some(record) => Err(WhirError::Shape {
             part: WhirPart::Rounds,

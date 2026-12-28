@@ -1,14 +1,15 @@
 //! A private commitment from its binding to its opening, alone or with other
-//! private sources through a join (`specs/zk-whir.md`, "Leaves, commitments
-//! and sessions" and "Joint entrance for several sources").
+//! private sources and the static table through a join (`specs/zk-whir.md`,
+//! "Leaves, commitments and sessions" and "Joint entrance for several sources").
 
 use super::body::ordered::Messages;
 use super::*;
 use crate::points::equality_table;
-use crate::whir::code::{coordinates, Domain};
-use crate::whir::lanes::{LaneDimensions, PrivateJoin};
+use crate::whir::code::coordinates;
+use crate::whir::fold::LeafFold;
+use crate::whir::lanes::{PrivateJoin, SourceLanes};
 use crate::whir::mask::{absorb_claim, draw_nonzero};
-use crate::whir::merkle::HintScratch;
+use crate::whir::merkle::{HintScratch, MerkleScratch};
 use crate::whir::private_leaves::{private_leaf_values, LevelFold, TaggedRoot};
 use std::cell::OnceCell;
 
@@ -63,10 +64,11 @@ impl PrivateTrace {
     /// the claim that `packing` forms from `η`: a lone source on its own
     /// schedule ([`WhirBits::verify_private_opening`]), several through the
     /// entrance of `join` and then its tail, whose trees carry the tags. The
-    /// caller checks that the section ends after the opening.
+    /// join's static source, if any, is the key's static table. The caller
+    /// checks that the section ends after the opening.
     pub fn open<T: FieldTranscript<F128>>(
         mut sources: Vec<Self>,
-        join: Option<(&PrivateJoin, &[TreeTag])>,
+        join: Option<(&PrivateJoin, &[TreeTag], Option<&WhirStaticState>)>,
         stream: &mut Stream<'_>,
         packing: impl FnOnce(OpeningElement) -> JointClaim,
         transcript: &mut T,
@@ -104,13 +106,15 @@ fn main_weight(q: &[OpeningElement], w: Option<&[OpeningElement]>) -> Result<F12
     Ok(eq.iter().zip(w).map(|(&e, &w)| e * w).sum())
 }
 
-/// The synchronized entrance of `sources` into the tail of `join`, then the
-/// tail's private walk under `tags` (`specs/zk-whir.md`, "Opening event
-/// order"). The tail's level-0 claim weighs every source's folded weight and
-/// query at its [`Slots`](crate::whir::lanes::Slots), with zero on the padding.
+/// The synchronized entrance of `sources` and `statics` into the tail of
+/// `join`, then the tail's private walk under `tags` (`specs/zk-whir.md`,
+/// "Opening event order"). The tail's level-0 claim weighs every source's
+/// folded weight and query at its [`Slots`](crate::whir::lanes::Slots), with
+/// zero on the padding. The static table enters without samples, mask or
+/// overflow, and folds by the rounds' `a` on the clear domain.
 fn joined<T: FieldTranscript<F128>>(
     sources: Vec<PrivateTrace>,
-    (join, tags): (&PrivateJoin, &[TreeTag]),
+    (join, tags, statics): (&PrivateJoin, &[TreeTag], Option<&WhirStaticState>),
     stream: &mut Stream<'_>,
     packing: impl FnOnce(OpeningElement) -> JointClaim,
     transcript: &mut T,
@@ -120,12 +124,27 @@ fn joined<T: FieldTranscript<F128>>(
         join.tail(),
         join.sites(),
     );
-    let suite = sources
-        .first()
-        .map(|trace| trace.state.suite)
-        .ok_or(invalid.clone())?;
-    let schedules = sources.iter().map(|trace| trace.state.context.schedule());
-    if !schedules.eq(join.sources()) || sources.iter().any(|trace| trace.state.suite != suite) {
+    let (mut traces, mut statics) = (sources.iter(), statics);
+    let mut entering = Vec::with_capacity(join.lanes().len());
+    for (schedule, lanes) in join.sources().iter().zip(join.lanes()) {
+        let source = match lanes {
+            SourceLanes::Private(_) => traces
+                .next()
+                .filter(|trace| trace.state.context.schedule() == schedule)
+                .and_then(|trace| Some((&trace.state, Some(trace.tags.first()?)))),
+            SourceLanes::Static { .. } => statics
+                .take()
+                .filter(|key| key.geometry.packed_variables() == schedule.mu())
+                .map(|key| (&key.state, None)),
+        };
+        entering.push(source.ok_or(invalid.clone())?);
+    }
+    let suite = entering.first().map(|(state, _)| state.suite);
+    let suite = suite.ok_or(invalid.clone())?;
+    if traces.next().is_some()
+        || statics.is_some()
+        || entering.iter().any(|(state, _)| state.suite != suite)
+    {
         return Err(invalid);
     }
     WhirCommitment::check_length(WhirPart::Levels, tail.levels().len(), tags.len())?;
@@ -139,21 +158,18 @@ fn joined<T: FieldTranscript<F128>>(
         mut sigma,
         mut weights,
     } = packing(draw_element(transcript)?);
-    WhirCommitment::check_length(WhirPart::LaneValues, sources.len(), weights.len())?;
-    let mut masks = Vec::with_capacity(sources.len());
-    for _ in &sources {
+    WhirCommitment::check_length(WhirPart::LaneValues, entering.len(), weights.len())?;
+    let mut masks = Vec::with_capacity(join.masks());
+    for _ in 0..join.masks() {
         let [mask] = messages.input.values::<1>().map_err(WhirError::wire)?;
         absorb_claim(transcript, mask);
         masks.push(mask);
     }
     let nonce = messages.nonce(sites.entry)?;
     check_site(transcript, sites.entry, nonce, WhirPhase::Batch, 0, 0)?;
-    let mut lanes = Vec::with_capacity(sources.len());
-    for ((trace, weight), mask) in sources.iter().zip(&mut weights).zip(masks) {
-        let state = &trace.state;
-        let source = state.context.schedule().private_level(0)?;
-        let (source, pads) = source.zip(state.pads()).ok_or(invalid.clone())?;
-        let prefix = usize::try_from(source.prefix().get()).unwrap_or(usize::MAX);
+    let mut masks = masks.into_iter();
+    for (((state, _), weight), lanes) in entering.iter().zip(&mut weights).zip(join.lanes()) {
+        let prefix = lanes.weighed();
         if weight.len() > prefix {
             return Err(WhirError::Shape {
                 part: WhirPart::LaneValues,
@@ -161,7 +177,11 @@ fn joined<T: FieldTranscript<F128>>(
                 actual: weight.len(),
             });
         }
-        weight.resize(source.values(), OpeningElement::zero());
+        weight.resize(lanes.values(), OpeningElement::zero());
+        let Some(source) = lanes.private() else {
+            continue;
+        };
+        let (pads, mask) = state.pads().zip(masks.next()).ok_or(invalid.clone())?;
         let (gamma, epsilon) = (draw_element(transcript)?, draw_nonzero(transcript)?);
         let mut scale = gamma;
         for (j, &(_, y)) in state.samples.iter().enumerate() {
@@ -175,7 +195,6 @@ fn joined<T: FieldTranscript<F128>>(
         for (t, omega) in source.mask().entries() {
             *weight.get_mut(t).ok_or(invalid.clone())? += epsilon * omega;
         }
-        lanes.push(source);
     }
     let mut rounds = Vec::with_capacity(sites.rounds.len());
     for (j, &bits) in sites.rounds.iter().enumerate() {
@@ -202,38 +221,65 @@ fn joined<T: FieldTranscript<F128>>(
     let pads = PaddedSamples::draw(transcript, first.prefix())?;
     let answers = messages.input.values::<2>().map_err(WhirError::wire)?;
     append_elements(transcript, &answers)?;
-    let mut queries = Vec::with_capacity(sources.len());
-    let sourced = sources
+    let scalar: Vec<_> = rounds
+        .iter()
+        .map(|round| FoldChallenges::Scalar { a: round.a() })
+        .collect();
+    let mut queries = Vec::with_capacity(entering.len());
+    let sourced = entering
         .iter()
         .zip(join.entrances())
-        .zip(&lanes)
+        .zip(join.lanes())
         .zip(&overflows);
-    for (((trace, level), source), overflow) in sourced {
+    for ((((state, tag), level), lanes), overflow) in sourced {
         let nonce = messages.nonce(level.grind_bits)?;
         let positions = Walk::positions(transcript, level, 0, nonce)?;
         let (leaves, digests) = messages.hints(level, &positions, None)?;
-        let root = TaggedRoot {
-            suite,
-            root: &trace.state.root,
-            depth: level.d,
-            tag: trace.tags.first().ok_or(invalid.clone())?,
-            level: 0,
+        let (coefficients, domain) = (lanes.coefficients(), lanes.domain());
+        let values = if let Some(tag) = tag {
+            let root = TaggedRoot {
+                suite,
+                root: &state.root,
+                depth: level.d,
+                tag,
+                level: 0,
+            };
+            let fold = LevelFold {
+                rounds: &rounds,
+                coefficients,
+                domain,
+                overflow,
+            };
+            private_leaf_values(&root, &positions, (leaves.lanes, digests), &fold, None)?
+        } else {
+            let (d, bytes) = (level.d, level.leaf_bytes);
+            let hints = (leaves, digests);
+            MerkleScratch::default().verify_multiproof_view(
+                suite,
+                &state.root,
+                d,
+                bytes,
+                &positions,
+                hints,
+                0,
+                None,
+            )?;
+            LeafFold::default().folded_leaf_view(
+                &scalar,
+                &positions,
+                leaves,
+                coefficients,
+                domain,
+                &[],
+            )?
         };
-        let fold = LevelFold {
-            rounds: &rounds,
-            coefficients: source.coefficients(),
-            domain: tail.domain(),
-            overflow,
-        };
-        let opened = (leaves.lanes, digests);
-        let values = private_leaf_values(&root, &positions, opened, &fold, None)?;
         queries.push((positions, values));
     }
     let q: Vec<_> = rounds.iter().map(FoldChallenges::a).collect();
     let eq = equality_table(&q).map_err(WhirError::PointEvaluation)?;
     let size = usize::try_from(first.prefix().get()).map_err(|_| invalid.clone())?;
     let mut joint = vec![OpeningElement::zero(); size];
-    for ((weight, slots), source) in weights.iter().zip(join.slots()).zip(&lanes) {
+    for ((weight, slots), source) in weights.iter().zip(join.slots()).zip(join.lanes()) {
         for (r, row) in weight
             .chunks(eq.len())
             .take(source.coefficients())
@@ -256,14 +302,11 @@ fn joined<T: FieldTranscript<F128>>(
     let (entry, lambda) = Entry::draw_after(&state, transcript, mask, true)?;
     let lambda = lambda.ok_or(invalid.clone())?;
     let mut scale = lambda;
-    let scattered = queries.iter().zip(join.slots()).zip(&lanes);
+    let scattered = queries.iter().zip(join.slots()).zip(join.lanes());
     for (((positions, values), slots), source) in scattered {
         for (&x, &value) in positions.iter().zip(values) {
             sigma += scale * value;
-            for (t, weight) in query_weights(tail.domain(), x, source)?
-                .into_iter()
-                .enumerate()
-            {
+            for (t, weight) in query_weights(x, source)?.into_iter().enumerate() {
                 *joint.get_mut(slots.row(t)).ok_or(invalid.clone())? += scale * weight;
             }
             scale *= lambda;
@@ -278,17 +321,13 @@ fn joined<T: FieldTranscript<F128>>(
     body.run_private(transcript, entry, claim, tags)
 }
 
-/// `X_t(x)` on the `D` coefficients `t` of a level with `queried`'s lanes.
-fn query_weights(
-    domain: Domain,
-    x: usize,
-    queried: &LaneDimensions,
-) -> Result<Vec<OpeningElement>, WhirError> {
+/// `X_t(x)` on the `D` coefficients `t` of a source with `queried`'s lanes.
+fn query_weights(x: usize, queried: &SourceLanes) -> Result<Vec<OpeningElement>, WhirError> {
     let mut w = [OpeningElement::zero(); 32];
     let w = w
         .get_mut(..queried.transform_log())
         .ok_or(WhirError::ClosingIdentityMismatch)?;
-    coordinates(domain, x, w)?;
+    coordinates(queried.domain(), x, w)?;
     let mut weights = vec![OpeningElement::one(); queried.coefficients()];
     for t in 1..weights.len() {
         let (low, bit) = (t & (t - 1), t.trailing_zeros() as usize);

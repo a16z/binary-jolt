@@ -717,11 +717,28 @@ impl Schedule {
 
     /// Level-zero static commitment geometry, at rate 1/8, independent of trace size.
     pub fn static_table(geometry: StaticGeometry) -> Result<Self, WhirError> {
-        let mu = geometry.packed_variables();
-        let k = 5.min(mu - 2);
+        Self::static_entrance(geometry.packed_variables(), Queries::All, None)
+    }
+
+    /// The level-zero static geometry of `mu` variables at rate 1/8 under a
+    /// position rule: every position without a grind, or `0 < Q < n` sampled
+    /// after `grind_bits`.
+    pub fn static_entrance(
+        mu: usize,
+        queries: Queries,
+        grind_bits: Option<GrindBits>,
+    ) -> Result<Self, WhirError> {
+        let k = 5.min(mu.saturating_sub(2));
         let c = mu - k;
+        let sampled = match queries {
+            Queries::All => grind_bits.is_none(),
+            Queries::Count(q) => q > 0 && u64::from(q) < 1u64 << (c + 3).min(63),
+        };
+        if !sampled {
+            return Err(WhirError::InvalidSchedule { level: 0 });
+        }
         let mut levels = try_vec(WhirPart::Levels, 1)?;
-        let mut level = Level::new(k, c, c + 3, Queries::All, None, 16)?;
+        let mut level = Level::new(k, c, c + 3, queries, grind_bits, 16)?;
         level.kind = LevelKind::Static0;
         levels.push(level);
         Ok(Self {

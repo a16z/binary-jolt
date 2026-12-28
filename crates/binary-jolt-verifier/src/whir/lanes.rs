@@ -139,24 +139,90 @@ impl Slots {
     }
 }
 
-/// A synchronized entrance of private sources into one tail
-/// (`specs/zk-whir.md`, "Joint entrance for several sources"). Each source's
-/// level 0 is nonfinal and folds the common `k`. The tail's level 0 holds the
-/// sources' message rows in source order, zeros up to its `2^μ` main rows,
-/// then their extra rows in the same order as its carry.
+/// A synchronized entrance of private sources and the trusted static table
+/// into one tail (`specs/zk-whir.md`, "Joint entrance for several sources").
+/// Each private source's level 0 is nonfinal, and every source folds the
+/// common `k`. The tail's level 0 holds the sources' message rows in source
+/// order, zeros up to its `2^μ` main rows, then their extra rows in the same
+/// order as its carry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrivateJoin {
     sources: Vec<Schedule>,
+    lanes: Vec<SourceLanes>,
     slots: Vec<Slots>,
     sites: JoinSites,
     tail: Schedule,
 }
 
+/// A join source's level 0: a private code's lanes, or the static table's
+/// `2^k` lanes of `K = D = 2^c` coefficients on the clear domain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceLanes {
+    Private(LaneDimensions),
+    Static { k: usize, c: usize },
+}
+
+impl SourceLanes {
+    /// `D`.
+    pub fn coefficients(&self) -> usize {
+        match self {
+            Self::Private(lanes) => lanes.coefficients(),
+            Self::Static { c, .. } => 1 << c,
+        }
+    }
+
+    /// `E = D − K`, none for the static table.
+    pub fn extra(&self) -> usize {
+        self.private().map_or(0, LaneDimensions::extra)
+    }
+
+    /// `l·D`.
+    pub fn values(&self) -> usize {
+        match self {
+            Self::Private(lanes) => lanes.values(),
+            Self::Static { k, c } => 1 << (k + c),
+        }
+    }
+
+    /// The flat coefficients a packing weight may weigh: `N` of a private
+    /// code, every coefficient of the static table.
+    pub fn weighed(&self) -> usize {
+        match self {
+            Self::Private(lanes) => usize::try_from(lanes.prefix().get()).unwrap_or(usize::MAX),
+            Self::Static { .. } => self.values(),
+        }
+    }
+
+    /// `log2 pow2ceil(D)`.
+    pub fn transform_log(&self) -> usize {
+        match self {
+            Self::Private(lanes) => lanes.transform_log(),
+            Self::Static { c, .. } => *c,
+        }
+    }
+
+    pub fn domain(&self) -> Domain {
+        match self {
+            Self::Private(_) => Domain::Shifted,
+            Self::Static { .. } => Domain::Clear,
+        }
+    }
+
+    pub fn private(&self) -> Option<&LaneDimensions> {
+        match self {
+            Self::Private(lanes) => Some(lanes),
+            Self::Static { .. } => None,
+        }
+    }
+}
+
 impl PrivateJoin {
-    /// Refuses fewer than two sources, a clear or a one-level source, a fold
-    /// count of zero or other than the sites' rounds, and a tail with a bridge site, on
-    /// another domain, or whose level 0 is not the least power of two of main
-    /// rows over the sources' messages with their extra rows as carry.
+    /// Refuses fewer than two sources, a one-level private source or one on
+    /// another domain than the tail, a clear source other than one static
+    /// entrance ([`Schedule::static_entrance`]) of at least 5 variables, a fold
+    /// count of zero or other than the sites' rounds, and a tail with a bridge
+    /// site or whose level 0 is not the least power of two of main rows over
+    /// the sources' messages with their extra rows as carry.
     pub fn new(
         sources: Vec<Schedule>,
         sites: JoinSites,
@@ -166,38 +232,63 @@ impl PrivateJoin {
         let lanes = tail.private_level(0)?.ok_or(invalid.clone())?;
         let main = lanes.main();
         let (mut at, mut extra) = (0usize, main);
-        let mut slots = Vec::with_capacity(sources.len());
+        let (mut slots, mut entering) = (Vec::with_capacity(sources.len()), Vec::new());
         for source in &sources {
-            let lanes = source.private_level(0)?.ok_or(invalid.clone())?;
-            let first = source
-                .levels()
-                .first()
-                .filter(|_| source.levels().len() > 1);
-            if first.map(|level| level.k) != Some(sites.rounds.len())
-                || source.domain() != tail.domain()
-            {
+            let Some(first) = source.levels().first() else {
+                return Err(invalid);
+            };
+            let statics = Schedule::static_entrance(source.mu(), first.queries, first.grind_bits);
+            let source_lanes = match source.private_level(0)? {
+                Some(lanes) if source.levels().len() > 1 && source.domain() == tail.domain() => {
+                    SourceLanes::Private(lanes)
+                }
+                None if source.mu() >= 5 && statics.ok().as_ref() == Some(source) => {
+                    SourceLanes::Static {
+                        k: first.k,
+                        c: first.c,
+                    }
+                }
+                _ => return Err(invalid),
+            };
+            if first.k != sites.rounds.len() {
                 return Err(invalid);
             }
-            let message = lanes.coefficients() - lanes.extra();
+            let message = source_lanes.coefficients() - source_lanes.extra();
             slots.push(Slots {
                 message,
                 main: at,
                 extra,
             });
+            entering.push(source_lanes);
             at = at.checked_add(message).ok_or(invalid.clone())?;
-            extra = extra.checked_add(lanes.extra()).ok_or(invalid.clone())?;
+            extra = extra
+                .checked_add(source_lanes.extra())
+                .ok_or(invalid.clone())?;
         }
         let exact = at.checked_next_power_of_two() == Some(main) && extra - main == lanes.carry();
         let bridged = tail.parameters().bridge_grind_bits.is_some();
-        if sources.len() < 2 || sites.rounds.is_empty() || !exact || bridged {
+        let statics = entering.iter().filter(|lanes| lanes.private().is_none());
+        if sources.len() < 2 || sites.rounds.is_empty() || !exact || bridged || statics.count() > 1
+        {
             return Err(invalid);
         }
         Ok(Self {
             sources,
+            lanes: entering,
             slots,
             sites,
             tail,
         })
+    }
+
+    /// Each source's level-0 lanes, in source order.
+    pub fn lanes(&self) -> &[SourceLanes] {
+        &self.lanes
+    }
+
+    /// The mask claims of the entrance, one per private source.
+    pub fn masks(&self) -> usize {
+        self.lanes.iter().filter_map(SourceLanes::private).count()
     }
 
     pub fn sources(&self) -> &[Schedule] {
