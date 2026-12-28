@@ -1597,16 +1597,22 @@ mod tests {
                         {
                             if let Some(r) = bind {
                                 *left = left
-                                    .chunks_exact(2)
+                                    .as_chunks::<2>()
+                                    .0
+                                    .iter()
                                     .map(|p| p[0] + r * (p[1] + p[0]))
                                     .collect();
                                 *right = right
-                                    .chunks_exact(2)
+                                    .as_chunks::<2>()
+                                    .0
+                                    .iter()
                                     .map(|p| p[0] + r * (p[1] + p[0]))
                                     .collect();
                             }
                             let mut msg = [F128::zero(); 3];
-                            for (l, r) in left.chunks_exact(2).zip(right.chunks_exact(2)) {
+                            let (l_pairs, _) = left.as_chunks::<2>();
+                            let (r_pairs, _) = right.as_chunks::<2>();
+                            for (l, r) in l_pairs.iter().zip(r_pairs) {
                                 let p0 = l[0] * r[0];
                                 let p2 = (l[0] + l[1]) * (r[0] + r[1]);
                                 msg[0] += p0;
@@ -1975,7 +1981,7 @@ mod tests {
             let session = backend.session(&shape).unwrap();
             let ctx = session.context();
             let (rows, rem) = case.cuda.rows.as_chunks::<4>();
-            assert!(rem.is_empty());
+            assert_eq!(rem, []);
             let offset = whir::rows_offset(&ctx.device().plan, rows.len()).unwrap();
             let claimed = whir::stage_rows(ctx, offset, rows.len(), &case.cuda.rows).unwrap();
             let claim = claimed.share();
@@ -2028,7 +2034,7 @@ mod tests {
                 }
                 let (run, finals) =
                     run_engine_case(&case, configuration, &case.schedule, &values, &[]);
-                assert!(finals.is_empty());
+                assert_eq!(finals, [] as [F128; 0]);
                 assert_eq!(run, host, "{configuration:?}");
                 let wire: Vec<_> = run
                     .records
