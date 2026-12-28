@@ -32,13 +32,16 @@ use jolt_transcript::ClearDomain;
 
 use super::view::ResidentBigintPortView;
 use super::{
-    dispatch_kernel, launch_committed_indicators, launch_project_indicator, launch_sumcheck_bind,
-    launch_sumcheck_outputs, launch_sumcheck_round, BigintBlockDesc, BigintCommittedIndicatorArgs,
-    BigintProductTerm, BigintProjectIndicatorArgs, BigintScheduleError, BigintSumcheckBindArgs,
-    BigintSumcheckOutputsArgs, BigintSumcheckRoundArgs, MAX_RECORD_BITS, MAX_SUMCHECK_DEGREE,
-    MAX_SUMCHECK_FACTORS,
+    dispatch_kernel, launch_committed_indicators, launch_project_indicator, BigintBlockDesc,
+    BigintCommittedIndicatorArgs, BigintProductTerm, BigintProjectIndicatorArgs,
+    BigintScheduleError, MAX_RECORD_BITS, MAX_SUMCHECK_DEGREE, MAX_SUMCHECK_FACTORS,
 };
+#[cfg(not(feature = "cuda"))]
+use crate::device::ffi::ERROR_NO_DEVICE;
+#[cfg(all(test, feature = "cuda"))]
 use crate::device::ffi::SUCCESS;
+use crate::device::ffi::{Handle, Status};
+use crate::device::plan::SCRATCH_PARTIALS;
 use crate::device::schedule::bytecode::projection::{
     Family, Group, Operation, Piece, ProjectionPlan, ResidentProjection, Sources, Step,
 };
@@ -53,7 +56,76 @@ const PRODUCT_TERM_FIELDS: usize = size_of::<BigintProductTerm>() / size_of::<F1
 const _: () = {
     assert!(size_of::<BigintBlockDesc>() == BLOCK_DESC_FIELDS * size_of::<F128>());
     assert!(size_of::<BigintProductTerm>() == PRODUCT_TERM_FIELDS * size_of::<F128>());
+    assert!(size_of::<BigintSumcheckRoundArgs>() == 88);
+    assert!(size_of::<BigintSumcheckOutputsArgs>() == 56);
 };
+
+#[repr(C)]
+struct BigintSumcheckRoundArgs {
+    src: *const c_void,
+    dst: *mut c_void,
+    challenge: *const c_void,
+    terms: *const BigintProductTerm,
+    coefficient: *const c_void,
+    out: *mut c_void,
+    scratch: Handle,
+    scratch_partials: u64,
+    num_cols: u32,
+    src_stride: u32,
+    dst_stride: u32,
+    pairs: u32,
+    num_terms: u32,
+    degree: u32,
+}
+
+#[repr(C)]
+struct BigintSumcheckOutputsArgs {
+    certificate: *const BigintProductTerm,
+    certificate_len: u64,
+    src: *const c_void,
+    dst: *mut c_void,
+    challenge: *const c_void,
+    out: *mut c_void,
+    num_cols: u32,
+    count: u32,
+}
+
+#[cfg(feature = "cuda")]
+extern "C" {
+    fn bjg_bigint_sumcheck_round(args: *const BigintSumcheckRoundArgs, stream: Handle) -> Status;
+    fn bjg_bigint_sumcheck_outputs(
+        args: *const BigintSumcheckOutputsArgs,
+        stream: Handle,
+    ) -> Status;
+}
+
+unsafe fn launch_sumcheck_round(args: &BigintSumcheckRoundArgs, stream: Handle) -> Status {
+    #[cfg(feature = "cuda")]
+    {
+        crate::device::telemetry::called("bjg_bigint_sumcheck_round");
+        // SAFETY: forwarded from caller's contract on leased stream pointers.
+        unsafe { bjg_bigint_sumcheck_round(args, stream) }
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        let _ = (args, stream);
+        ERROR_NO_DEVICE
+    }
+}
+
+unsafe fn launch_sumcheck_outputs(args: &BigintSumcheckOutputsArgs, stream: Handle) -> Status {
+    #[cfg(feature = "cuda")]
+    {
+        crate::device::telemetry::called("bjg_bigint_sumcheck_outputs");
+        // SAFETY: forwarded from caller's contract on leased stream pointers.
+        unsafe { bjg_bigint_sumcheck_outputs(args, stream) }
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        let _ = (args, stream);
+        ERROR_NO_DEVICE
+    }
+}
 
 /// Computes a checked, provenance-sound device pointer offset into `table` using
 /// `wrapping_byte_add` (never `pointer::add` on `ptr::without_provenance` device addresses).
@@ -710,38 +782,9 @@ pub(super) struct PreparedBigintRecord<'a> {
 }
 
 impl PreparedBigintRecord<'_> {
-    fn bind_to(
-        &self,
-        bank_ptrs: [*const c_void; 2],
-        round: usize,
-        challenge: impl Fn(usize) -> Result<*const c_void, Failure>,
-        stream: *mut c_void,
-    ) -> Result<Option<i32>, Failure> {
-        while self.bound_rounds.get() < round {
-            let b = self.bound_rounds.get();
-            let pairs = self.plan.records >> (b + 1);
-            let bind_args = BigintSumcheckBindArgs {
-                src: bank_ptrs[b & 1],
-                dst: bank_ptrs[(b + 1) & 1].cast_mut(),
-                challenge: challenge(b)?,
-                num_cols: self.num_cols as u32,
-                src_stride: (self.plan.records >> b) as u32,
-                dst_stride: pairs as u32,
-                pairs: pairs as u32,
-            };
-            // SAFETY: pointers are validated device pointers on `stream`.
-            let status = unsafe { launch_sumcheck_bind(&bind_args, stream) };
-            if status != SUCCESS {
-                return Ok(Some(status));
-            }
-            self.bound_rounds.set(b + 1);
-        }
-        Ok(None)
-    }
-
     #[expect(
         clippy::too_many_arguments,
-        reason = "validated device pointers, round/degree, challenge lookup, and output destination"
+        reason = "validated device pointers, round/degree, challenge lookup, scratch, and output destination"
     )]
     fn exec_round(
         &self,
@@ -751,29 +794,55 @@ impl PreparedBigintRecord<'_> {
         degree: u8,
         challenge: impl Fn(usize) -> Result<*const c_void, Failure>,
         coeff_ptr: *const c_void,
+        scratch: Handle,
         dest: *mut c_void,
         stream: *mut c_void,
     ) -> Result<i32, Failure> {
         if self.plan.degrees.get(round) != Some(&usize::from(degree)) {
             return Err(Failure::RoundWidth);
         }
-        if let Some(status) = self.bind_to(bank_ptrs, round, challenge, stream)? {
-            return Ok(status);
-        }
+        let bound = self.bound_rounds.get();
+        let (src, dst, ch, src_stride, dst_stride) = if round == bound {
+            (
+                bank_ptrs[round & 1],
+                ptr::null_mut(),
+                ptr::null(),
+                self.plan.records >> round,
+                0,
+            )
+        } else if bound + 1 == round {
+            (
+                bank_ptrs[bound & 1],
+                bank_ptrs[round & 1].cast_mut(),
+                challenge(bound)?,
+                self.plan.records >> bound,
+                self.plan.records >> round,
+            )
+        } else {
+            return Err(Failure::TableShape);
+        };
         let round_args = BigintSumcheckRoundArgs {
-            bank: bank_ptrs[round & 1],
+            src,
+            dst,
+            challenge: ch,
             terms: terms_ptr.cast(),
             coefficient: coeff_ptr,
             out: dest,
-            col_stride: (self.plan.records >> round) as u32,
+            scratch,
+            scratch_partials: SCRATCH_PARTIALS,
+            num_cols: self.num_cols as u32,
+            src_stride: src_stride as u32,
+            dst_stride: dst_stride as u32,
             pairs: (self.plan.records >> (round + 1)) as u32,
             num_terms: self.terms_len as u32,
             degree: u32::from(degree),
-            accumulate: 0,
-            reserved: 0,
         };
         // SAFETY: pointers are validated device pointers on `stream`.
-        Ok(unsafe { launch_sumcheck_round(&round_args, stream) })
+        let status = unsafe { launch_sumcheck_round(&round_args, stream) };
+        if !ch.is_null() {
+            self.bound_rounds.set(round);
+        }
+        Ok(status)
     }
 
     fn exec_outputs(
@@ -789,21 +858,34 @@ impl PreparedBigintRecord<'_> {
             return Err(Failure::TableShape);
         }
         let rounds = self.plan.log_records;
-        if let Some(status) = self.bind_to(bank_ptrs, rounds, challenge, stream)? {
-            return Ok(status);
-        }
+        let bound = self.bound_rounds.get();
+        let (src, dst, ch) = if bound == rounds {
+            (bank_ptrs[rounds & 1], ptr::null_mut(), ptr::null())
+        } else if bound + 1 == rounds {
+            (
+                bank_ptrs[bound & 1],
+                bank_ptrs[rounds & 1].cast_mut(),
+                challenge(bound)?,
+            )
+        } else {
+            return Err(Failure::TableShape);
+        };
         let args = BigintSumcheckOutputsArgs {
             certificate: terms_ptr.cast(),
             certificate_len: (self.terms_len - 1) as u64,
-            bank: bank_ptrs[rounds & 1],
-            col_indices: ptr::null(),
-            constants: ptr::null(),
+            src,
+            dst,
+            challenge: ch,
             out: dest,
-            col_stride: 1,
+            num_cols: self.num_cols as u32,
             count: fields as u32,
         };
-        // SAFETY: the final bank, certificate terms and output are leased on this stream.
-        Ok(unsafe { launch_sumcheck_outputs(&args, stream) })
+        // SAFETY: the banks, certificate terms and output are leased on this stream.
+        let status = unsafe { launch_sumcheck_outputs(&args, stream) };
+        if !ch.is_null() {
+            self.bound_rounds.set(rounds);
+        }
+        Ok(status)
     }
 }
 
@@ -880,6 +962,7 @@ impl PreparedBigintRecord<'_> {
                     degree,
                     ch,
                     coeff.device(),
+                    ctx.scratch(),
                     out.device_mut(),
                     stream,
                 )
@@ -952,6 +1035,7 @@ impl ResidentProjection for PreparedBigintRecord<'_> {
                 degree,
                 |b| step.challenge(b),
                 step.coefficient()?,
+                step.slots.scratch(),
                 step.destination,
                 step.stream,
             ),
