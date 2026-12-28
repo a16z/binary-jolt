@@ -112,7 +112,7 @@ impl FoldedRecordLayout {
         ];
         telemetry::child(Stage::Bitz, Producer::WitnessMetadata, || {
             for (table, template) in tables.iter_mut().zip(&layout.templates) {
-                ctx.write_host(table, template)?;
+                PayloadWriter::new(table, source).write_payload(ctx, source, template)?;
             }
             Ok::<_, RecordError>(())
         })?;
