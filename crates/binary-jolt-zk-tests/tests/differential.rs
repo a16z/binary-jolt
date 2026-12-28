@@ -59,8 +59,7 @@ use binary_jolt_verifier::verifier::{
     replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
 };
 use binary_jolt_verifier::whir::lanes::{
-    classes_allowance, crossing_pads, front_pads, single_shape_bits, CROSSING_CLASS_CAP,
-    PACKING_FIELDS,
+    classes_allowance, crossing_pads, front_pads, single_shape_bits, PACKING_FIELDS,
 };
 use binary_jolt_verifier::ClearDomain;
 use binary_jolt_zk_common::residual::{Cells, DEGREE};
@@ -449,9 +448,9 @@ fn under_suite(
 // One with 6 variables round-trips its key, registers its lookup read before
 // the stall exit, verifies and is refused against another key's static table.
 // Guests with Zbc or Xgf128 reserve a class without a records host and are
-// refused. The Zicclsm guest with a one-record load class and four-record load
-// and store classes verifies with a records host for each, their hand-computed
-// Classes blocks and offsets equal across two traces; with three of four
+// refused. The Zicclsm guest with five one-record load classes and four-record
+// load and store classes verifies with one records host, its hand-computed
+// Classes columns and offsets equal across two traces; with three of four
 // crossing loads its prover refuses with a typed error.
 #[test]
 fn kind_8_proof_verifies_and_refuses_tampered_openings() {
@@ -687,7 +686,8 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
                 if let Some(at) = words.iter().position(|w| *w == asm::addi(19, 0, 7)) {
                     words[at] = asm::addi(19, 0, stored);
                     let mut crossings = [asm::sd(18, 19, 7), asm::ld(19, 18, 7)].repeat(pairs);
-                    crossings.extend(configuration.zicclsm().then(|| asm::lw(20, 18, 6)));
+                    crossings.push(asm::lw(20, 18, 6));
+                    crossings.extend((1..5).map(|offset| asm::ld(20, 18, offset)));
                     let _ = words.splice(at + 3..at + 3, crossings);
                 }
                 let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
@@ -711,36 +711,46 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
                 let (_, layout) = verified(zk, statement, witness, 7);
                 let other = verified(&nine.preprocessing, &nine.statement, &nine.witness, 7);
                 assert_eq!(other.1, layout);
-                // At log_T 5 the singleton sends its exit of 2 + 3·5 fields; each class of
-                // four records grinds, then sends two rounds of three fields and the exit.
+                // At log_T 5 the host grinds, then sends log₂ 64 rounds of three fields
+                // with their nonces and the exit of 2 + 3·5 fields.
                 let at = layout
                     .iter()
                     .position(|(label, _)| *label == "memory.records");
                 let sizes = layout[at.unwrap()..].windows(2);
                 let sizes = sizes.take_while(|w| w[0].0 == "memory.records");
-                let (exit, four) = (16 * 17, [8, 48, 8, 48, 8, 16 * 17]);
                 let sizes = sizes.map(|w| w[1].1 - w[0].1).collect::<Vec<_>>();
-                assert_eq!(sizes, [&[exit][..], &four, &four].concat());
+                assert_eq!(sizes, [&[8][..], &[48, 8].repeat(6), &[16 * 17]].concat());
                 let (checked, _) = WitnessAdmission::new(zk, statement, witness).unwrap();
                 let code = (witness.layout(), witness.bytecode().as_ref());
-                let classes = prover::crossing_records(&checked, code, witness.bits()).unwrap();
-                let classes = classes.iter().map(|c| {
-                    let block = c.block.iter().map(|&bit| char::from(b'0' + u8::from(bit)));
-                    (
-                        c.class.ty().id(),
-                        c.cycles.clone(),
-                        block.collect::<String>(),
-                    )
-                });
-                // The activity, then for h = 1..=5 whether each cycle mod 2^h is below the
-                // next one's, the last record against zero.
-                let four = ["1111", "0000", "0100", "1100", "1100", "1110"].concat();
+                let records = prover::crossing_records(&checked, code, witness.bits()).unwrap();
+                let classes = records.classes.iter().map(|c| (c.ty().id(), c.capacity()));
                 let expected = [
-                    (35, vec![18], "100000".to_owned()),
-                    (46, vec![11, 13, 15, 17], four.clone()),
-                    (67, vec![10, 12, 14, 16], four),
+                    (35, 1),
+                    (40, 1),
+                    (41, 1),
+                    (42, 1),
+                    (43, 1),
+                    (46, 4),
+                    (67, 4),
                 ];
-                assert_eq!(classes.collect::<Vec<_>>(), expected);
+                assert!(classes.eq(expected));
+                let cycles = [18, 19, 20, 21, 22, 11, 13, 15, 17, 10, 12, 14, 16];
+                assert_eq!(records.cycles, cycles);
+                // The activity, then for h = 1..=5 whether each cycle mod 2^h is below the
+                // next one's, across classes too, the last record against zero.
+                let columns = records.block.chunks(64).map(|column| {
+                    let bits = column.iter().map(|&bit| char::from(b'0' + u8::from(bit)));
+                    bits.collect::<String>()
+                });
+                let expected = [
+                    "1111111111111",
+                    "1010100000000",
+                    "1011101010100",
+                    "1111011011100",
+                    "1111111011100",
+                    "1111011101110",
+                ];
+                assert!(columns.eq(expected.map(|column| format!("{column:0<64}"))));
                 let three = guest(7, 2);
                 let (zk, statement) = (&three.preprocessing, &three.statement);
                 let seed = Seed::new([7; 32]);
@@ -835,8 +845,8 @@ fn crossing(loads: &[u32], stores: &[u32]) -> Reservations {
 
 // keep: (c) at both ends of the admitted trace range, the plan of a Zicclsm
 // front without records has the closed form's pads, and at the Classes
-// allowance the plans of the cap's classes with the most host rounds and of one load
-// and one store class with the longest straddle table add at most the crossing
+// allowance the plans of every crossing class and of one load and one store
+// class with the longest straddle table add at most the crossing
 // pads, so the scheduled level-0 carry holds them with the shape, residual and
 // bridge cells (two cycles hold too few records for these fronts at log_T 1).
 // One record more than the allowance is refused. A public program's bytecode,
@@ -850,25 +860,19 @@ fn private_trace_carry_covers_the_front() {
             let shape = (TraceExponent::try_from(t).unwrap(), ram as u8);
             let front = |reservations| Front::new(&verifier, &statement, shape, reservations);
             let a = classes_allowance(t as u32).unwrap() as u32;
-            let cap = CROSSING_CLASS_CAP as u32;
-            let k = (1..u32::BITS)
-                .take_while(|k| cap * ((1 << (k - 1)) + 1) <= a)
-                .last()
-                .unwrap();
-            let b = (1 << (k - 1)) + 1;
-            let half = cap as usize / 2;
-            let hosts = |first| {
-                let loads = [vec![first], vec![b; half - 1]].concat();
-                crossing(&loads, &vec![b; cap as usize - half])
+            let (loads, classes) = (RecordType::LOAD_CLASSES, RecordType::STRADDLE_CLASSES);
+            let every = |first| {
+                let ones = vec![1; loads - 1];
+                crossing(&[vec![first], ones].concat(), &vec![1; classes - loads])
             };
-            let over = front(hosts(a - (cap - 1) * b + 1)).err().unwrap();
+            let over = front(every(a - classes as u32 + 2)).err().unwrap();
             let records = (a + 1).into();
             let allowance = a.into();
             assert!(
                 matches!(over, EntryError::Classes { records: r, allowance: l } if (r, l) == (records, allowance))
             );
             let fronts = [
-                hosts(a - (cap - 1) * b),
+                every(a - classes as u32 + 1),
                 crossing(&[a / 2 + 1], &[a / 2 - 1]),
             ];
             let none = front(Reservations::default()).unwrap();
@@ -902,20 +906,4 @@ fn private_trace_carry_covers_the_front() {
             }
         }
     }
-}
-
-// keep: (e) the entry refuses a front of more crossing classes than the cap.
-#[test]
-fn the_entry_refuses_more_crossing_classes_than_the_cap() {
-    let ram = Configuration::RV64I.min_log_ram();
-    let (verifier, statement) = zicclsm_front(2, ram);
-    let shape = (TraceExponent::try_from(16).unwrap(), ram as u8);
-    let cap = CROSSING_CLASS_CAP as usize;
-    let over = crossing(&vec![1; cap / 2 + 1], &vec![1; cap - cap / 2]);
-    let refused = Front::new(&verifier, &statement, shape, over);
-    assert!(matches!(
-        refused,
-        Err(EntryError::ClassCount { classes, cap })
-            if (classes, cap) == (CROSSING_CLASS_CAP + 1, CROSSING_CLASS_CAP)
-    ));
 }

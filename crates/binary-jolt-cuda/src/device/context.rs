@@ -536,21 +536,6 @@ impl ProofContext {
         if bytes == 0 {
             return Ok(());
         }
-        #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-        if !self.device().host_arena.is_empty() {
-            let state = lock(&self.inner.state);
-            state.healthy()?;
-            let offset = table
-                .device_mut()
-                .addr()
-                .checked_sub(self.device().arena.addr())
-                .ok_or(OpError::Address)?;
-            let arena = self.arena_address(offset as u64, bytes)?;
-            // SAFETY: recover the allocation's provenance from the checked arena
-            // offset; `table` owns `bytes` writable bytes under the submission lock.
-            unsafe { ptr::write_bytes(arena.cast::<u8>(), 0, bytes) };
-            return Ok(());
-        }
         self.selected(|device, state| {
             let serial = state.compute_tail.checked_add(1).ok_or(OpError::Sequence)?;
             self.wait_for_copy(state, std::iter::once(index))?;
@@ -974,28 +959,6 @@ impl ProofContext {
     ) -> Result<(), GpuError> {
         if bytes == 0 {
             return lock(&self.inner.state).healthy();
-        }
-        #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-        if !self.device().host_arena.is_empty() {
-            let state = lock(&self.inner.state);
-            state.healthy()?;
-            let upload = direction == MEMCPY_HOST_TO_DEVICE;
-            let address = if upload { dest.addr() } else { source.addr() };
-            let offset = address
-                .checked_sub(self.device().arena.addr())
-                .ok_or(OpError::Address)?;
-            let arena = self.arena_address(offset as u64, bytes)?;
-            // SAFETY: recover the allocation's provenance from the checked arena
-            // offset. The slice and lease span these bytes under the submission lock.
-            unsafe {
-                if upload {
-                    ptr::copy_nonoverlapping(source.cast::<u8>(), arena.cast::<u8>(), bytes);
-                } else {
-                    ptr::copy_nonoverlapping(arena.cast::<u8>(), dest.cast::<u8>(), bytes);
-                }
-            }
-            super::telemetry::copied(direction, bytes);
-            return Ok(());
         }
         self.selected(|device, state| {
             self.wait_for_copy(state, std::iter::once(index))?;

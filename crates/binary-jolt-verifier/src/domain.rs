@@ -41,17 +41,19 @@ pub enum TraceRead {
     /// The packed increment word `Inc` at `point`.
     Increment { point: Vec<F128> },
     /// `Σ_i eq(point, i) v_(i + shift)` over the `len` bits `v` of the shape
-    /// stream's Classes range from its bit `start`, zero from `v_len` on.
+    /// stream's Classes range from its bit `start`, zero from `v_len` on and,
+    /// when shifted, at each class start in `breaks`.
     Classes {
         start: u64,
         len: u64,
         point: Vec<F128>,
         shift: bool,
+        breaks: Vec<u64>,
     },
-    /// `Σ_i eq(point, i) v_(i + shift)` over the ranks `v_r` of a crossing
-    /// class of `len` records, zero from `v_len` on: pointer bit `bit` of rank
-    /// `r`, the sum of the trace bits of `r`'s indicators in `cells` whose
-    /// digit value sets it.
+    /// `Σ_i eq(point, i) v_(i + shift)` over the global ranks `v_r` of `len`
+    /// crossing records, zero from `v_len` on: pointer bit `bit` of rank `r`,
+    /// the sum of the trace bits of `r`'s indicators in `cells` whose digit
+    /// value sets it.
     Pointer {
         cells: Arc<PointerCells>,
         len: u64,

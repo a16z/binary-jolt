@@ -64,7 +64,7 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend,
     sends: &mut E,
-    (header, classes, transcript): (Vec<u8>, Vec<ClassRecords>, T),
+    (header, classes, transcript): (Vec<u8>, CrossingRecords, T),
     commit: impl FnOnce(&[BitsRow], &mut T) -> Result<(Vec<u8>, S::TraceState), BinaryJoltProverError>,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
     if !admission.admits_hidden(preprocessing, statement, witness)? {

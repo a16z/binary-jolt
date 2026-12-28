@@ -262,7 +262,7 @@ rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which 
 "Public layout and one offset function". Without the crossing pads it is 2,100, 2,156
 and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
-crossing pads add 1,111, 1,247 and 1,353. The schedule also has one advised row per
+crossing pads add 594, 670 and 716. The schedule also has one advised row per
 `log_T`, which a single with advice opens: it prices a 4 KiB cap (`a = 12`) and
 carries 355 cells more, and admission refuses a zero-knowledge advised row whose
 `advice_bytes_max` exceeds the cap. A general row carries no advice cells. The
@@ -456,18 +456,17 @@ following coefficient sequence after the main block.
   have `carry_0=0`. A version 1 public Single without advice has
   `W = 64 + n_bc + T + (1+t) A_t` and `J_bits = 0`, with `n_bc = log_K_bytecode`
   and the Classes allowance `A_t = max(2^(t−4), 64)`.
-  The Classes range of `(1+t) A_t` bits follows the stall bits. The reserved
-  Zicclsm crossing classes fill its first `(1+t) Σ_c B_c` bits, and the rest is zero.
+  The Classes range of `(1+t) A_t` bits follows the stall bits. It holds the columns
+  `a, b_1, …, b_t` of `A_t` bits each, and the reserved Zicclsm crossing classes fill the
+  first `Σ_c B_c` bits of each column in increasing global ID; the rest is zero.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
   `Σ_c B_c > A_t` with a typed error before any payload, and it refuses a front that
-  reserves any other record class. It also refuses, with its own typed error, a front
-  that reserves more than 6 crossing classes. This cap bounds the records hosts'
-  pads until one records host covers the whole Classes range. The trace rows add the
+  reserves any other record class. One records host covers the whole Classes range, so
+  its pads do not depend on how many classes the front reserves. The trace rows add the
   most pads of the reserved crossing classes to `G`
-  (`crates/binary-jolt-verifier/src/whir/lanes.rs::crossing_pads`): 6 hosts with an
-  exit of `2 + 3t` fields each, three fields for each of at most `R(A_t, 6)` rounds,
-  where a class of `2^(k−1) + 1` records takes `k` rounds, and the growth of the family
+  (`crates/binary-jolt-verifier/src/whir/lanes.rs::crossing_pads`): the host's exit of
+  `2 + 3t` fields, three fields for each of its `log₂ A_t` rounds, and the growth of the family
   stages with both straddle kinds present, `13 d_c + 146 + t + (d_c + d_b) r + 2(r − 1)`
   with `d_c = ceil(t/4)` cycle digits, `d_b = 8` base digits at `log_K_ram = 32` and
   `r = log₂ A_t + 1` straddle table rounds. Every configuration outside BitZ shares the RV64I row: without

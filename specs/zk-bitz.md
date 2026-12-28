@@ -964,9 +964,10 @@ and continuation caches by the entire request, role, model and catalogue.
 Reject mismatches and keep the clear frontier separate, as required by
 `crates/binary-jolt-verifier/src/bitz/plan/version.rs::BitzVersion::check_execution_model`.
 
-**Readings in the offline caller.** The offline caller
-`crates/binary-jolt-verifier/src/bitz/plan/schedule/zk.rs::zk_candidates` prices steps 1 to 3
-with the table above and reads it as follows.
+**Readings in the offline selector.** The selector
+`crates/binary-jolt-verifier/src/bitz/plan/schedule/zk.rs::zk_schedule` prices steps 1 to 3
+with the table above, takes the least candidate, and builds its pads and pad-block chain. It
+reads the table as follows.
 
 - `S` counts the pieces of `X0`, then `X1..Xf`, `P0..Ph` and `K`: the `X0` pieces plus `D+2`.
   The `X0` piece count comes from S4 and is an input until S4 exists.
@@ -987,8 +988,10 @@ with the table above and reads it as follows.
   candidates as final. For example, at 512 MULW records with floor 17 and `Y = [8,8,8,8,8,8]`, the
   witness lists `[8,8,8,8,8,8,9]` and `[8,9,8,8,8,8,8]` share the class and the work, but `P` is
   632 or 508, which leaves 391 or 515 whole padding cells and needs 9 or 10 draws.
-- The shortened key and the record-law precondition describe this offline entry only. The
-  entry does not check the record law, and a future caller must enforce it, as admission does.
+- The shortened key describes this selector only. The selector does not check the record law.
+  Its caller
+  `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::RegistrationDescriptor::bitz_zk_schedule`
+  enforces the row's record law first, as admission does.
 
 **Independent selector vectors (c).** Use the worked MUL geometry under the
 Xbigint model with only M reserved. Restrict this component test to two

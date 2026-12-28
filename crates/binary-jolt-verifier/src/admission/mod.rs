@@ -11,6 +11,8 @@ use descriptor::ComponentMapError;
 use descriptor::DomainError;
 pub use descriptor::{AdmittedDescriptor, CataloguePolicy, ContinuationPolicy, DescriptorPolicy};
 
+#[cfg(any(test, feature = "test-utils"))]
+use crate::bitz::plan::PlanError;
 use thiserror::Error;
 
 use wire_bound::WireBoundError;
@@ -44,6 +46,9 @@ pub enum AdmissionError {
     #[cfg(any(test, feature = "test-utils"))]
     #[error(transparent)]
     ComponentMap(#[from] ComponentMapError),
+    #[cfg(any(test, feature = "test-utils"))]
+    #[error(transparent)]
+    Plan(#[from] PlanError),
 }
 
 #[cfg(all(test, feature = "test-utils"))]

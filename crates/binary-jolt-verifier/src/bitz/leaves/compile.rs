@@ -790,8 +790,8 @@ pub(super) fn from_combined_terms<V>(
     value: V,
 ) -> Result<CompiledClaim<V>, LeavesError> {
     // Batch::combine_opened emits terms in level order. The preceding level's right leaf and
-    // this level's left leaf can have the same point; the merged terminal revisits `Xf` after
-    // the pad block, so that term stays separate.
+    // this level's left leaf can have the same point. When `X` splits, the merged terminal
+    // revisits `Xf` after the pad block, so that term stays separate.
     terms.dedup_by(|next, previous| {
         if next.table != previous.table
             || next.rows.len() != previous.rows.len()
