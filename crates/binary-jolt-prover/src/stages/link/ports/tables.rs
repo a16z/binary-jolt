@@ -11,7 +11,7 @@ mod symbolic;
 use super::engine::{FactorInput, PortFamilyEngine};
 use super::pointer::{PointerCache, PointerTable};
 use super::weights::FactoredPortWeights;
-use super::{port, port_error, PortProver, PortRecord, PortWitness};
+use super::{lane_point, port, port_error, PortProver, PortRecord, PortWitness};
 use crate::stages::hosted::device::{PortTableSpec, SymbolicPortFamily};
 use crate::stages::link::RecordPrepareError;
 use binary_jolt_arith::BitLinearMap;
@@ -191,7 +191,7 @@ impl PortWitness<'_> {
     }
 
     pub(super) fn compile_lane0(&self) -> Result<PortReads, RecordPrepareError> {
-        let lane = vec![F128::zero(); self.family.lane_bits()];
+        let lane = lane_point(self.family.lane_bits(), 0);
         PortReads::compile(self.family, self.points, &lane, self.mirror).map_err(port)
     }
 
@@ -254,7 +254,8 @@ impl PortWitness<'_> {
             .map(|(index, &key)| (key, index))
             .collect();
         let live = self.live();
-        let (mut factors, mut tables) = self.build(&normal_keys, Some(live), factored, lane0)?;
+        let (mut factors, mut tables) =
+            self.build_with_reads(&normal_keys, Some(live), factored, Some(lane0))?;
         let mut table_specs: Vec<PortTableSpec> = normal_keys
             .iter()
             .map(|key| PortTableSpec {
@@ -376,8 +377,7 @@ impl PortWitness<'_> {
     #[cfg(test)]
     pub fn tables(&self, member: &PortMember) -> Result<Vec<Vec<F128>>, RecordPrepareError> {
         let keys = TableKey::of(member);
-        let lane0 = self.compile_lane0()?;
-        let (factors, tables) = self.build(&keys.iter().collect::<Vec<_>>(), None, None, &lane0)?;
+        let (factors, tables) = self.build(&keys.iter().collect::<Vec<_>>(), None, None)?;
         let geometry = member.check().geometry();
         let offset = self.family.lane_bits() - geometry.slots();
         Ok((tables.iter())
@@ -427,7 +427,16 @@ impl PortWitness<'_> {
         keys: &[&TableKey],
         live: Option<usize>,
         factored: Option<&FactoredPortWeights>,
-        reads: &PortReads,
+    ) -> Result<(Vec<FactorInput>, Vec<Vec<usize>>), RecordPrepareError> {
+        self.build_with_reads(keys, live, factored, None)
+    }
+
+    fn build_with_reads(
+        &self,
+        keys: &[&TableKey],
+        live: Option<usize>,
+        factored: Option<&FactoredPortWeights>,
+        lane0: Option<&PortReads>,
     ) -> Result<(Vec<FactorInput>, Vec<Vec<usize>>), RecordPrepareError> {
         let family = self.family;
         let calls = 1usize << family.records;
@@ -472,8 +481,9 @@ impl PortWitness<'_> {
         }
         let lanes = family.lane_bits();
         let records = lanes..lanes + family.records;
+        let mut compiled_lane0: Option<PortReads> = None;
         let cells = (filled.iter())
-            .map(|&(_, key)| self.cell(key, reads, &mut cache))
+            .map(|&(_, key)| self.cell(key, lane0, &mut compiled_lane0, &mut cache))
             .collect::<Result<Vec<_>, _>>()?;
         let empty = PortRecord {
             flavour: None,
@@ -766,7 +776,8 @@ impl PortWitness<'_> {
     fn cell<'a>(
         &'a self,
         key: &TableKey,
-        reads: &PortReads,
+        lane0: Option<&PortReads>,
+        compiled_lane0: &mut Option<PortReads>,
         cache: &mut PointerCache,
     ) -> Result<Cell<'a>, RecordPrepareError> {
         let family = self.family;
@@ -794,6 +805,12 @@ impl PortWitness<'_> {
                     Pointer::Base(port) => (family.bases.get(port))
                         .ok_or_else(|| port_error("a read of an absent pointer"))?,
                 };
+                if lane0.is_none() && compiled_lane0.is_none() {
+                    *compiled_lane0 = Some(self.compile_lane0()?);
+                }
+                let reads = lane0
+                    .or(compiled_lane0.as_ref())
+                    .ok_or_else(|| port_error("missing lane-0 reads"))?;
                 let table =
                     PointerTable::new(layout, key, family, self.points, functional, reads, cache)?;
                 Cell::Pointer { pointer, table }

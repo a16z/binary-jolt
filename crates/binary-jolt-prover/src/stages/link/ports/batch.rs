@@ -4,7 +4,7 @@ mod carrier;
 #[cfg(feature = "test-utils")]
 mod links;
 
-use super::{FactoredPortWeights, PortRecord, PortWitness};
+use super::{lane_point, FactoredPortWeights, PortRecord, PortWitness};
 use crate::error::BinaryJoltProverError;
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::hosted::device::PortReplaySpec;
@@ -280,7 +280,7 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
                     family = family_code
                 )
                 .entered();
-                let lane = vec![F128::zero(); family.lane_bits()];
+                let lane = lane_point(family.lane_bits(), 0);
                 let reads = PortReads::compile(family, points, &lane, Some(&draws.mirror))
                     .map_err(super::port)?;
                 let built = family_members(family, &reads, draws, virtual_fold, fields)
