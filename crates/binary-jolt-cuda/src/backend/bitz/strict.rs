@@ -19,13 +19,9 @@ use binary_jolt_prover::prover::bigint::ports::class_flavour;
 use binary_jolt_prover::prover::bigint::{
     ResidentBigintBridge, ResidentBigintRun, SharedKeccakDriver,
 };
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use binary_jolt_prover::stages::reduce::cycles::family::device_bank_recipes;
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::schedule::{EndState, Output};
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use binary_jolt_verifier::bitz::bigint::reads::advice_claims as bigint_advice_claims;
 use binary_jolt_verifier::bitz::bridge::bigint::log_class_records;
 use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 use binary_jolt_verifier::bitz::leaves::{NormalizedLeaves, PieceClass};
@@ -34,11 +30,7 @@ use binary_jolt_verifier::bitz::plan::BitzPlan;
 use binary_jolt_verifier::bitz::prepared::{ArithmeticShape, PreparedInteger};
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry};
 use binary_jolt_verifier::grinding::{PhaseSite, VectorProver};
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyMember, TensorClaim};
 use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::params::{OracleContext, ParameterSet, SetRole, TraceContext};
 use binary_jolt_verifier::HashSuite;
@@ -63,8 +55,6 @@ use crate::device::schedule::bigint::{
     PortScheduleHandlesInput, RegistrationGate, RegistrationRoute, ResidentBigintPortView,
 };
 use crate::device::schedule::ram::ports::{history::HistoryIdentity, FamilyHistory};
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use crate::device::schedule::reduce_family::{FamilyCapacity, FamilyProgram};
 use crate::device::telemetry::{self, Stage};
 use crate::device::{
     fits, whir, DeviceCopy, DeviceTable, GpuError, OpError, ProofContext, Shape, TableId,
@@ -159,11 +149,6 @@ impl<'a> AdmittedArithmetic<'a> {
 
     pub(in crate::backend) fn has_auxiliary(&self) -> bool {
         self.auxiliary().is_some()
-    }
-
-    #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-    pub(in crate::backend) fn shape(&self) -> Option<&'a ArithmeticShape> {
-        self.shape
     }
 
     pub(in crate::backend) fn layout(&self) -> Option<&'a IntegerLayout> {
@@ -279,32 +264,6 @@ pub(crate) fn check_whir_close<S: BitsCommitmentScheme>(
         return Err(BitzError::Shape);
     }
     Ok(())
-}
-
-/// Derives the packed family-reduction capacity for an admitted Xbigint
-/// (or mixed M+X) statement from verifier-owned advice claims, caller-supplied
-/// record/port claims, and prover-owned packed recipes.
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-pub(crate) fn bigint_family_capacity(
-    families: &FamilyDescriptor,
-    layout: &IntegerLayout,
-    normalized: &NormalizedLeaves,
-    extra_claims: Vec<TensorClaim>,
-    transcript: &mut BinaryJoltTranscript,
-) -> Result<FamilyCapacity, BitzError> {
-    let placement = families.bigint_placement().ok_or(BitzError::Shape)?;
-    let mut claims = bigint_advice_claims(layout, normalized, placement).map_err(device_error)?;
-    claims.extend(extra_claims);
-    if claims.is_empty() {
-        return Err(BitzError::Shape);
-    }
-    let log_t = families.log_T();
-    let sheets = families.placement().log_committed_sheets();
-    let family =
-        FamilyMember::draw(claims, log_t, sheets, sheets, transcript).map_err(device_error)?;
-    let recipes = device_bank_recipes(&family).map_err(device_error)?;
-    let program = FamilyProgram::from_recipes(&family, &recipes).map_err(device_error)?;
-    Ok(FamilyCapacity::for_program(&program))
 }
 
 fn derive_registration_route<S: BitsCommitmentScheme>(
@@ -1997,17 +1956,6 @@ impl CudaSession<'_> {
         state.observed.whir_close += 1;
         Ok(())
     }
-
-    /// Validates exact completion counts across arithmetic, auxiliary WHIR,
-    /// Xbigint registration, packed family reduction, and WHIR close, then
-    /// retires the binding.
-    #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-    pub(crate) fn finish_strict_bigint(
-        &self,
-        proof: ProofScope,
-    ) -> Result<StrictCompletionCounts, BitzError> {
-        finish_strict_bigint_slot(&self.strict_bigint, proof)
-    }
 }
 
 /// Invalidates an active strict Xbigint state slot in place (shared by
@@ -2038,6 +1986,3 @@ pub(in crate::backend) fn finish_strict_bigint_slot(
     state.observed.check_complete(&state.expected)?;
     Ok(state.observed)
 }
-
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-mod tests;

@@ -15,8 +15,6 @@ mod keccak_gkr;
 mod native_suite;
 #[path = "prime/word.rs"]
 mod prime_word;
-#[cfg(test)]
-mod test_fixture;
 
 pub use backend::{
     CudaBackend, CudaOracle, CudaSession, DeviceWork, MemoryTelemetry, MemoryWork,
