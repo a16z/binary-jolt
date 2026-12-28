@@ -8,9 +8,7 @@ use std::mem::size_of;
 
 use binary_jolt_kernels::router::shape::RouterShape;
 use binary_jolt_prover::stages::hosted::device::BridgeGatherSpec;
-use binary_jolt_transcript::schedule::{
-    EndState, Failure, FieldSource, Op, Run, Schedule, Values,
-};
+use binary_jolt_transcript::schedule::{EndState, Failure, FieldSource, Op, Run, Schedule, Values};
 use binary_jolt_verifier::bitz::bridge::slots::GATHER_DEGREES;
 use binary_jolt_verifier::public::routes::SHORT_VARIABLES;
 use jolt_field::F128;
@@ -41,9 +39,7 @@ use super::runner::{BatchSession, DirectRoundSpec, PolyInput, TableAccess};
 #[cfg(feature = "cuda")]
 use crate::device::plan::TableId;
 #[cfg(feature = "cuda")]
-use crate::device::schedule::router_slots::{
-    Addresses, FoldArgs, Resident, ResidentGatherPlan,
-};
+use crate::device::schedule::router_slots::{Addresses, FoldArgs, Resident, ResidentGatherPlan};
 #[cfg(feature = "cuda")]
 use crate::device::DeviceTable;
 
@@ -300,7 +296,9 @@ impl RouterSlotsBatch {
                     .iter()
                     .map(|occ| {
                         let at = shape_at_occupied(occ, round);
-                        round_items(at, round).div_ceil(ROUND_THREADS).min(SHAPE_BLOCKS)
+                        round_items(at, round)
+                            .div_ceil(ROUND_THREADS)
+                            .min(SHAPE_BLOCKS)
                     })
                     .sum::<usize>()
                     .max(1)
@@ -369,8 +367,8 @@ impl RouterSlotsBatch {
 
         let tables = shape.declaring(|shape| {
             let live = ROUTER_SLOTS..=ROUTER_SLOTS;
-            let core = CoreStorage::declare(shape, &lowered, live.clone())
-                .map_err(to_schedule_error)?;
+            let core =
+                CoreStorage::declare(shape, &lowered, live.clone()).map_err(to_schedule_error)?;
             let mut total_fields = [
                 fold_fields,
                 half_fields,
@@ -533,7 +531,10 @@ impl RouterSlotsBatch {
     }
 
     #[cfg(not(feature = "cuda"))]
-    #[expect(clippy::too_many_arguments, reason = "matches the CUDA engine entry signature")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "matches the CUDA engine entry signature"
+    )]
     pub(crate) fn run_resident(
         &self,
         _ctx: &ProofContext,
@@ -553,7 +554,10 @@ impl RouterSlotsBatch {
     /// Folds the resident expanded trace and runs `router.slots` through `BatchSession`.
     /// Calls `prepare` after all device work is enqueued and before the single receipt readback.
     #[cfg(feature = "cuda")]
-    #[expect(clippy::too_many_arguments, reason = "explicit resident inputs and overlap hook")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "explicit resident inputs and overlap hook"
+    )]
     pub(crate) fn run_resident(
         &self,
         ctx: &ProofContext,
@@ -833,9 +837,7 @@ impl RouterSlotsBatch {
                     .map_err(to_schedule_error)?;
             }
 
-            session
-                .run_round_grinds(round)
-                .map_err(to_schedule_error)?;
+            session.run_round_grinds(round).map_err(to_schedule_error)?;
 
             if let Some(gather) = live.prefix.as_ref().filter(|p| round + 1 == p.plan.rounds) {
                 session
@@ -993,7 +995,11 @@ impl PrefixLayout {
         for gather in gathers {
             validate_gather(gather, self.plan.rounds)?;
         }
-        let max_shares = gathers.iter().map(|g| g.exit_shares.len()).max().unwrap_or(0);
+        let max_shares = gathers
+            .iter()
+            .map(|g| g.exit_shares.len())
+            .max()
+            .unwrap_or(0);
         if gathers.len() != self.plan.members || max_shares != self.plan.shares {
             return Ok(None);
         }
@@ -1764,7 +1770,10 @@ mod tests {
                         if bound == GATHER_DEGREES.len() {
                             for slot in f0..end {
                                 b.push(Op::Absorb {
-                                    values: ValueRange { start: slot, len: 1 },
+                                    values: ValueRange {
+                                        start: slot,
+                                        len: 1,
+                                    },
                                     channel: Channel::Public,
                                     source: FieldSource::Computed,
                                 })
@@ -1834,10 +1843,7 @@ mod tests {
             let eq = eq_table(&case.cuda.r_1, None);
             let v_idx = Router::Variant.index();
             let variant = &case.shapes[v_idx];
-            let v_base: usize = case.shapes[..v_idx]
-                .iter()
-                .map(RouterShape::fold_len)
-                .sum();
+            let v_base: usize = case.shapes[..v_idx].iter().map(RouterShape::fold_len).sum();
             let bitmap_words = cycles.div_ceil(64);
             let (mut load_bits, mut store_bits) =
                 (vec![0_u64; bitmap_words], vec![0_u64; bitmap_words]);
@@ -2088,8 +2094,13 @@ mod tests {
             let prefix_sched = build_prefix_schedule(&rv64i.schedule, 2);
             let (host_p, values_p, host_finals) =
                 host_run(&rv64i, &prefix_sched, gathers.clone(), 2);
-            let (dev_p, dev_finals) =
-                run_engine_case(&rv64i, Configuration::RV64I, &prefix_sched, &values_p, &specs);
+            let (dev_p, dev_finals) = run_engine_case(
+                &rv64i,
+                Configuration::RV64I,
+                &prefix_sched,
+                &values_p,
+                &specs,
+            );
             assert_eq!(dev_p, host_p);
             assert_eq!(dev_finals, host_finals);
         }

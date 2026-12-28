@@ -27,16 +27,17 @@ pub const MAX_SOURCES: usize = 16;
 /// The five shapes, then the `Exit` share of the Branch selector.
 pub(crate) const PASSES: usize = SHAPES + 1;
 pub(crate) const MAX_TRACE_WORDS: usize = 8;
-const HOT_WORDS: usize = 2;
-const COLD_WORDS: usize = 3;
+const ROW_STRIDE: usize = 6;
 pub(crate) const ROW_DIGITS: usize = 8;
 const BYTECODE_WORDS: usize = 4;
 const SOURCE_BITS: usize = 6;
 const FACTORS: usize = 3;
 /// Columns of one committed sheet, `kSheetColumns` in the CUDA file.
 const SHEET_COLUMNS: usize = 256;
-const MAX_SHARDS: usize = 4;
-const CACHE_WORDS: usize = 4;
+const FOLD_THREADS: usize = 256;
+#[cfg(feature = "cuda")]
+const FOLD_BLOCKS: usize = 2048;
+const MAX_SHARDS: usize = 16;
 
 // Column rules and source kinds in the top byte; the CUDA file has the same.
 const ROW_DIGIT: u32 = 0;
@@ -78,9 +79,9 @@ pub(crate) struct Pass {
     pub(crate) dynamic_sources: u32,
 }
 
-/// `RouterFoldArgs` in the CUDA file. The program holds hot row pairs at word 0,
-/// cold bytecode words at `cold`, exit bits at `exit_bits`, bit tables at `luts`,
-/// `u32` fold indices at `indices`, and run-length route scatter entries at `routes`.
+/// `RouterFoldArgs` in the CUDA file. The program holds the row table at word 0,
+/// bit tables at `luts`, `u32` fold indices at `indices`, and run-length route
+/// scatter entries at `routes`.
 #[cfg(feature = "cuda")]
 #[repr(C)]
 pub(crate) struct FoldArgs {
@@ -99,22 +100,19 @@ pub(crate) struct FoldArgs {
     pub(crate) cycles: u64,
     pub(crate) bytecode_rows: u64,
     pub(crate) fold_fields: u64,
-    pub(crate) cold: u64,
-    pub(crate) exit_bits: u64,
     pub(crate) luts: u64,
     pub(crate) indices: u64,
     pub(crate) routes: u64,
     pub(crate) r_1: [[u64; 2]; 32],
     pub(crate) log_t: u32,
     pub(crate) lo_bits: u32,
+    pub(crate) blocks: u32,
     pub(crate) column_count: u32,
     pub(crate) pass_count: u32,
     pub(crate) shards: u32,
     pub(crate) route_runs: u32,
-    pub(crate) sheet0_mask: u32,
     pub(crate) crossings_bound: u32,
     pub(crate) crossing_src: [u32; 2],
-    pub(crate) cache_word: [u32; CACHE_WORDS],
     pub(crate) columns: [u32; MAX_COLUMNS],
     pub(crate) passes: [Pass; PASSES],
 }
@@ -122,7 +120,7 @@ pub(crate) struct FoldArgs {
 const _: () = assert!(size_of::<Pass>() == 28 * 4);
 #[cfg(feature = "cuda")]
 const _: () =
-    assert!(size_of::<FoldArgs>() == 28 * 8 + 64 * 8 + 14 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
+    assert!(size_of::<FoldArgs>() == 26 * 8 + 64 * 8 + 10 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
 
 /// The device addresses of one fold.
 #[cfg(feature = "cuda")]
@@ -151,8 +149,6 @@ pub struct FoldProgram {
     shapes: Vec<RouterShape>,
     origin: TraceOrigin,
     fields: Vec<F128>,
-    cold: usize,
-    exit_bits: usize,
     luts: usize,
     indices: usize,
     routes: usize,
@@ -164,8 +160,6 @@ pub struct FoldProgram {
     trace_words: usize,
     /// The committed sheets the decoded columns read.
     sheets: usize,
-    sheet0_mask: u32,
-    cache_word: [u32; CACHE_WORDS],
     /// Variant fold offsets for `VARIANT_COUNT_SOURCES` (load and store).
     crossing_src: [u32; 2],
 }
@@ -225,11 +219,7 @@ impl FoldProgram {
             return Err(Unsupported("folds past 2^32 fields"));
         }
         check_indices(shapes, &passes, &builder.indices)?;
-        let mut words = Vec::with_capacity(
-            bytecode.len() * (HOT_WORDS + COLD_WORDS) + bytecode.len().div_ceil(64),
-        );
-        let mut cold_words = Vec::with_capacity(bytecode.len() * COLD_WORDS);
-        let mut exit_words = vec![0u64; bytecode.len().div_ceil(64)];
+        let mut words = Vec::with_capacity(bytecode.len() * ROW_STRIDE);
         for (index, row) in bytecode.iter().enumerate() {
             let row_words = bytecode_words(row);
             let foreign = builder.source.is_some_and(|source| {
@@ -242,16 +232,9 @@ impl FoldProgram {
                 return Err(Unsupported("a bytecode word that differs from the source"));
             }
             let digits = builder.row_digits(row, index)?;
-            words.extend([row_words[0], digits]);
-            cold_words.extend([row_words[1], row_words[2], row_words[3]]);
-            if exit_code(row) & 1 != 0 {
-                exit_words[index >> 6] |= 1u64 << (index & 63);
-            }
+            words.extend(row_words);
+            words.extend([digits, u64::from(exit_code(row))]);
         }
-        let cold = words.len();
-        words.extend(&cold_words);
-        let exit_bits = words.len();
-        words.extend(&exit_words);
         let luts = words.len();
         words.extend(&builder.luts);
         let indices = words.len();
@@ -289,14 +272,10 @@ impl FoldProgram {
             *slot = u32::try_from(at).map_err(|_| Unsupported("folds past 2^32 fields"))?;
         }
         let sheets = builder.sheets();
-        let sheet0_mask = compute_sheet0_mask(&builder.columns, &passes, &builder.luts);
-        let cache_word = compute_cache_words(&passes);
         Ok(Self {
             shapes: shapes.to_vec(),
             origin: TraceOrigin::new(layout.layout(), bytecode),
             fields,
-            cold,
-            exit_bits,
             luts,
             indices,
             routes,
@@ -307,8 +286,6 @@ impl FoldProgram {
             fold_fields: offset,
             trace_words: builder.trace_words,
             sheets,
-            sheet0_mask,
-            cache_word,
             crossing_src,
         })
     }
@@ -364,16 +341,16 @@ impl FoldProgram {
         (1 << (bits / 2)) + (1 << (bits - bits / 2))
     }
 
-    /// Each bytecode row occupies five words (2.5 fields: two hot + three cold)
-    /// plus exit bits, so `floor(program_fields * 2 / 5)` upper-bounds `bytecode_rows`.
+    /// The program starts with three fields per bytecode row. The extra
+    /// bucket represents all indices outside that table.
     pub(crate) fn max_rows(program_fields: usize) -> usize {
-        (program_fields / 5) * 2 + ((program_fields % 5) * 2) / 5
+        program_fields / (ROW_STRIDE / 2)
     }
 
     pub(crate) fn partial_fields(cycles: usize, fold: usize, rows: usize) -> Option<usize> {
-        fold.checked_mul(shards(cycles))?
-            .checked_add(rows)?
-            .checked_add(1)
+        fold.checked_add(rows)?
+            .checked_add(1)?
+            .checked_mul(shards(cycles))
     }
 
     /// The fold's arguments, or `None` for a cycle count that is not a power
@@ -419,22 +396,19 @@ impl FoldProgram {
             cycles: at.cycles as u64,
             bytecode_rows: self.rows as u64,
             fold_fields: self.fold_fields as u64,
-            cold: self.cold as u64,
-            exit_bits: self.exit_bits as u64,
             luts: self.luts as u64,
             indices: self.indices as u64,
             routes: self.routes as u64,
             r_1,
             log_t,
             lo_bits: log_t / 2,
+            blocks: (at.cycles / FOLD_THREADS).clamp(1, FOLD_BLOCKS) as u32,
             column_count: self.columns.len() as u32,
             pass_count: self.passes.len() as u32,
             shards: shards(at.cycles) as u32,
             route_runs: self.route_runs,
-            sheet0_mask: self.sheet0_mask,
             crossings_bound: u32::from(at.crossings_bound),
             crossing_src: self.crossing_src,
-            cache_word: self.cache_word,
             columns,
             passes,
         })
@@ -442,8 +416,7 @@ impl FoldProgram {
 }
 
 pub(crate) fn shards(cycles: usize) -> usize {
-    let bits = cycles.max(1).ilog2();
-    (1usize << (bits - bits / 2)).clamp(1, MAX_SHARDS)
+    (cycles / FOLD_THREADS).clamp(1, MAX_SHARDS)
 }
 
 fn encode_route_runs(shapes: &[RouterShape]) -> Result<Vec<u64>, Unsupported> {
@@ -490,75 +463,6 @@ fn encode_route_runs(shapes: &[RouterShape]) -> Result<Vec<u64>, Unsupported> {
         shape_offset += shape.fold_len();
     }
     Ok(runs)
-}
-
-fn compute_sheet0_mask(columns: &[(usize, u32)], passes: &[Pass], luts: &[u64]) -> u32 {
-    let mut mask = 0u32;
-    for &(_, rule) in columns {
-        let payload = (rule & 0xff_ffff) as usize;
-        match rule >> 24 {
-            FLAG if payload < SHEET_COLUMNS => mask |= 1u32 << (payload / 64),
-            CHUNK => {
-                let y = payload & 0xffff;
-                if y < SHEET_COLUMNS {
-                    let indicators = (1usize << (payload >> 16)) - 1;
-                    let word = y / 64;
-                    mask |= 1u32 << word;
-                    if (y % 64) + indicators > 64 && word + 1 < 4 {
-                        mask |= 1u32 << (word + 1);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    for pass in passes {
-        for s in 0..pass.source_count as usize {
-            if (pass.dynamic_sources >> s) & 1 == 0 {
-                continue;
-            }
-            let src = pass.sources[s];
-            if (src >> 24) == COMMITTED_BITS {
-                let widx = luts[(src & 0xff_ffff) as usize] as usize;
-                if widx < 4 {
-                    mask |= 1u32 << widx;
-                }
-            }
-        }
-    }
-    mask
-}
-
-fn compute_cache_words(passes: &[Pass]) -> [u32; CACHE_WORDS] {
-    let mut uses = [0u32; MAX_TRACE_WORDS];
-    for pass in passes {
-        for s in 0..pass.source_count as usize {
-            if (pass.dynamic_sources >> s) & 1 == 0 {
-                continue;
-            }
-            let src = pass.sources[s];
-            let w = match src >> 24 {
-                TRACE => Some((src & 0xff_ffff) as usize),
-                NEXT_PC => Some((src & 0xff) as usize),
-                _ => None,
-            };
-            if let Some(w) = w {
-                uses[w] += 1;
-            }
-        }
-    }
-    let mut ranked: Vec<(u32, u32)> = uses
-        .iter()
-        .enumerate()
-        .filter(|&(_, &count)| count >= 2)
-        .map(|(w, &count)| (count, w as u32))
-        .collect();
-    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    let mut cached = [u32::MAX; CACHE_WORDS];
-    for (slot, &(_, w)) in cached.iter_mut().zip(&ranked) {
-        *slot = w;
-    }
-    cached
 }
 
 /// The encoded digit columns read by a resident router stage.

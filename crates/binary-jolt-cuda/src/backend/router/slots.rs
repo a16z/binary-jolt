@@ -287,12 +287,8 @@ impl SlotsLayout {
         )
         .map_err(|_| shape_error())?;
         let native_schedule = schedule(&relation)?;
-        let native = RouterSlotsBatch::declare(
-            shape,
-            native_schedule.clone(),
-            &shapes,
-            fold.fields_len(),
-        )?;
+        let native =
+            RouterSlotsBatch::declare(shape, native_schedule.clone(), &shapes, fold.fields_len())?;
         let prefix = if prefix_members == 0 {
             if prefix_shares != 0 {
                 return Err(shape_error());
@@ -645,9 +641,15 @@ impl CudaSession<'_> {
                     },
                 )
             })?;
-            let reduced =
-                finish_and_replay(batch_job.schedule(), transcript, &mut values, &run, out, send)
-                    .map_err(device)?;
+            let reduced = finish_and_replay(
+                batch_job.schedule(),
+                transcript,
+                &mut values,
+                &run,
+                out,
+                send,
+            )
+            .map_err(device)?;
             let terminal = run
                 .records
                 .computed
