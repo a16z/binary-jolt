@@ -159,16 +159,17 @@ impl PartialStore {
         Ok(store)
     }
 
-    /// Borrows the preceding table and this level's destination without overlapping words.
+    /// Borrows table `previous`, or `input` without one, and this level's destination
+    /// without overlapping words.
     pub(super) fn nonterminal_io<'a>(
         &'a mut self,
         level: usize,
+        previous: Option<usize>,
         input: &'a [u64],
     ) -> Result<(&'a [u64], &'a mut [u64]), StoreError> {
         let invalid = || StoreError::Table { table: level };
         let output = self.tables.get(level).ok_or_else(invalid)?.clone();
-        let previous = level
-            .checked_sub(1)
+        let previous = previous
             .map(|index| self.tables.get(index).cloned().ok_or_else(invalid))
             .transpose()?;
         let rows = self
@@ -209,6 +210,10 @@ impl PartialStore {
     pub(super) fn table(&self, index: usize) -> Option<&[u64]> {
         let range = self.tables.get(index)?;
         self.rows.as_ref()?.as_flattened().get(range.clone())
+    }
+
+    pub(super) fn terminal_mut(&mut self) -> &mut [u128] {
+        &mut self.terminal
     }
 
     pub(super) fn terminal(&self) -> &[u128] {

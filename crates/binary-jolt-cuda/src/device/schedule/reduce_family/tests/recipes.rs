@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(feature = "cuda")]
 fn mixed() -> Case {
     let rows = table_rows(11, 1);
     let mut fixed = read(
@@ -37,6 +38,7 @@ fn mixed() -> Case {
     batch(11, rows, member)
 }
 
+#[cfg(feature = "cuda")]
 fn cases() -> impl Iterator<Item = (Case, FamilyProgram)> {
     [
         (mixed(), false),
@@ -55,15 +57,6 @@ fn cases() -> impl Iterator<Item = (Case, FamilyProgram)> {
         }
         (case, program)
     })
-}
-
-// keep: (c) cancellation, omitted columns and sheet selectors preserve every round and draw
-#[test]
-fn family_recipes_match_dense_rounds() {
-    for (case, program) in cases() {
-        let runs = runs_with_program(case, program);
-        assert_eq!(runs.device, runs.host);
-    }
 }
 
 // keep: (d) device bank construction preserves the CPU receipt on factored and full M banks

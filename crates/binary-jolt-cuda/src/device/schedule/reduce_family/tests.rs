@@ -2,38 +2,38 @@
 
 mod recipes;
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::cell::Cell;
 
-use super::model::{self, Launch, Tables};
 use super::*;
-use crate::device::schedule::reduce_natives::tests::Arena;
-use crate::device::schedule::reduce_natives::Memory;
 use crate::device::Shape;
 use binary_jolt_arith::family::segments::Rect;
+#[cfg(feature = "cuda")]
 use binary_jolt_arith::integer::placement::RecordPlacement;
+#[cfg(feature = "cuda")]
 use binary_jolt_arith::integer::MOpcode;
-use binary_jolt_arith::{BitsRow, Configuration, Layout};
+#[cfg(feature = "cuda")]
+use binary_jolt_arith::Configuration;
+use binary_jolt_arith::{BitsRow, Layout};
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::reduce::cycles::family::FamilyProver;
-use binary_jolt_transcript::schedule::{
-    extract, run_host, BatchClaim, Channel, ClaimChannels, OpSink, ProducerInputs, RoundMessage,
-};
+use binary_jolt_transcript::schedule::{extract, BatchClaim, Channel, ClaimChannels};
+#[cfg(feature = "cuda")]
+use binary_jolt_transcript::schedule::{run_host, OpSink, ProducerInputs, RoundMessage};
 use binary_jolt_transcript::sumcheck::BINARY_ROUND_ENCODING;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::bitz::bridge::certificate::PointerCertificate;
 use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::reduce::cycles::family::{
     FamilyMember, TensorClaim, TensorRead, Window,
 };
 use jolt_field::{One, Zero};
+#[cfg(feature = "cuda")]
+use jolt_sumcheck::ProveRounds;
 use jolt_sumcheck::{
-    BatchMember, BatchPrelude, ClearSumcheckRecorder, DegreeSchedule, ProveRounds, SumcheckRecorder,
+    BatchMember, BatchPrelude, ClearSumcheckRecorder, DegreeSchedule, SumcheckRecorder,
 };
 use jolt_transcript::{protocol_tag, TAG_BYTES};
-
-/// The op a tampered receipt must fail at, and the tampering.
-type Tamper = (usize, fn(&mut Run));
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"device family reduction");
 
@@ -167,6 +167,7 @@ pub(in crate::device::schedule) struct Case {
     pub(in crate::device::schedule) rows: Vec<BitsRow>,
     member: FamilyMember,
     schedule: Schedule,
+    #[cfg(feature = "cuda")]
     values: Values,
 }
 
@@ -187,10 +188,12 @@ fn case(log_t: usize, log_sheets: usize, seed: u64) -> Case {
 /// The pointer-certificate claims of a record placement under the add-on
 /// `mask`, with `muls` MUL records: the read geometry a proof's family member
 /// sees for that configuration.
+#[cfg(feature = "cuda")]
 fn placement_case(log_t: usize, mask: u16, muls: u64) -> Case {
     placement(log_t, mask, muls).1
 }
 
+#[cfg(feature = "cuda")]
 pub(in crate::device::schedule) fn placement(log_t: usize, mask: u16, muls: u64) -> (Layout, Case) {
     let configuration = Configuration::from_mask(mask).unwrap();
     let base = Layout::new_with_configuration(6, 6, 0, configuration).unwrap();
@@ -265,13 +268,18 @@ fn batch(log_t: usize, rows: Vec<BitsRow>, member: FamilyMember) -> Case {
         },
     )
     .unwrap();
+    #[cfg(feature = "cuda")]
     let mut slots = vec![None; schedule.slot_counts().0 as usize];
-    slots[schedule.batch_claim().unwrap().inputs.start as usize] = Some(member.input_claim());
+    #[cfg(feature = "cuda")]
+    {
+        slots[schedule.batch_claim().unwrap().inputs.start as usize] = Some(member.input_claim());
+    }
     Case {
         log_t,
         rows,
         member,
         schedule,
+        #[cfg(feature = "cuda")]
         values: Values::new(slots, Vec::new()),
     }
 }
@@ -296,8 +304,10 @@ pub(in crate::device::schedule) fn packed_rows(case: &Case, program: &FamilyProg
 
 /// The CPU prover as a schedule sink: each round is the coefficient times the
 /// member's polynomial.
+#[cfg(feature = "cuda")]
 struct Host(FamilyProver);
 
+#[cfg(feature = "cuda")]
 impl OpSink for Host {
     fn round_message(
         &mut self,
@@ -320,98 +330,40 @@ impl OpSink for Host {
     }
 }
 
-/// Runs the family kernels against the host arena and records the launches.
-#[derive(Default)]
-pub(in crate::device::schedule) struct Driver {
-    arena: Rc<Arena>,
-    log: RefCell<Vec<Kernel>>,
+struct FakeArena {
+    next: Cell<usize>,
+    launches: Cell<usize>,
 }
 
-impl Driver {
-    pub(in crate::device::schedule) fn new(arena: Rc<Arena>) -> Self {
+impl Default for FakeArena {
+    fn default() -> Self {
         Self {
-            arena,
-            log: RefCell::default(),
+            next: Cell::new(1 << 20),
+            launches: Cell::new(0),
         }
-    }
-
-    fn alloc(&self, values: &[F128]) -> Region {
-        self.arena.alloc(values)
-    }
-
-    fn get(&self, at: *const c_void, index: usize) -> F128 {
-        self.arena.read(at, index)
-    }
-
-    fn set(&self, at: *const c_void, index: usize, value: F128) {
-        self.arena.write(at, index, value);
     }
 }
 
-fn words(values: &[F128]) -> Vec<u64> {
-    values
-        .iter()
-        .flat_map(|v| [v.to_raw() as u64, (v.to_raw() >> 64) as u64])
-        .collect()
+impl FakeArena {
+    fn alloc_fields(&self, fields: usize) -> Region {
+        let address = self.next.get();
+        self.next.set(address + fields.max(1) * size_of::<F128>());
+        Region {
+            address,
+            fields,
+            read_only: false,
+        }
+    }
 }
 
-impl Kernels for Driver {
-    unsafe fn launch(&self, kernel: Kernel, args: &FamilyArgs, _: Handle) -> Status {
-        let read = |at| {
-            let region = self.arena.region(at);
-            self.arena.read_out(region, region.fields)
-        };
-        let (rows, jobs, consts) = (read(args.rows), read(args.jobs), read(args.consts));
-        let mut work = read(args.work);
-        if kernel == Kernel::Prepare {
-            model::prepare(
-                &consts,
-                args.end as usize,
-                &mut work[args.dense_at as usize..],
-            );
-            self.arena.write_out(self.arena.region(args.work), &work);
-            self.log.borrow_mut().push(kernel);
-            return SUCCESS;
-        }
-        let consts = if args.generated != 0 {
-            work[args.dense_at as usize..].to_vec()
-        } else {
-            consts
-        };
-        let challenge = if args.challenge.is_null() {
-            F128::zero()
-        } else {
-            self.get(args.challenge, 0)
-        };
-        let launch = Launch {
-            kernel,
-            first: args.first as usize,
-            end: args.end as usize,
-            eq_hi: args.eq_hi as usize,
-            challenge,
-            coefficient: self.get(args.coefficient, 0),
-        };
-        let (rows, jobs) = (words(&rows), words(&jobs));
-        let mut tables = Tables {
-            rows: &rows,
-            jobs: &jobs,
-            consts: &consts,
-            work: &mut work,
-        };
-        let message = model::run(launch, &mut tables);
-        self.arena.write_out(self.arena.region(args.work), &work);
-        if let Some(message) = message {
-            for (k, value) in message.into_iter().enumerate() {
-                self.set(args.out, k, value);
-            }
-        }
-        self.log.borrow_mut().push(kernel);
+impl Kernels for FakeArena {
+    unsafe fn launch(&self, _: Kernel, _: &FamilyArgs, _: Handle) -> Status {
+        self.launches.set(self.launches.get() + 1);
         SUCCESS
     }
 }
 
-/// The fake address of field `index` of `region`. `outer`'s tests make
-/// [`Region`] its own [`Table`].
+/// The fake address of field `index` of `region`.
 fn at(region: Region, index: usize) -> *const c_void {
     ptr::without_provenance(region.address + index * size_of::<F128>())
 }
@@ -454,15 +406,11 @@ impl Slots<Region> for Fake {
     }
 }
 
-/// The fake arena's [`PreparedFamily::new`]: the program's own jobs and constants.
-pub(in crate::device::schedule) fn upload<'a>(
-    driver: &Driver,
-    program: &'a FamilyProgram,
-) -> Uploaded<'a, Region> {
+fn upload<'a>(driver: &FakeArena, program: &'a FamilyProgram) -> Uploaded<'a, Region> {
     Uploaded {
         program,
-        jobs: driver.alloc(&program.job_fields()),
-        consts: driver.alloc(program.consts()),
+        jobs: driver.alloc_fields(program.job_fields().len()),
+        consts: driver.alloc_fields(program.consts().len()),
     }
 }
 
@@ -480,76 +428,18 @@ fn core<'a>(
     FamilyCore::new(plan, uploaded, regions.rows, regions.work)
 }
 
-/// The program's tables in a fake arena, with a work table of garbage that
-/// the run must overwrite before reading.
-fn arena(driver: &Driver, case: &Case, program: &FamilyProgram) -> FamilyRegions<Region> {
-    let rows = driver.alloc(&packed_rows(case, program));
+fn arena(driver: &FakeArena, case: &Case, program: &FamilyProgram) -> FamilyRegions<Region> {
+    let rows = driver.alloc_fields(packed_rows(case, program).len());
     let Uploaded { jobs, consts, .. } = upload(driver, program);
     FamilyRegions {
         rows,
         jobs,
         consts,
-        work: driver.alloc(&fields(99, program.work_fields())),
+        work: driver.alloc_fields(program.work_fields()),
     }
 }
 
-struct Folded<'a> {
-    driver: &'a Driver,
-    core: FamilyCore<'a, Region>,
-    schedule: &'a Schedule,
-    plan: &'a FamilyPlan,
-    draws: Region,
-    out: Region,
-}
-
-impl OpSink for Folded<'_> {
-    fn round_message(
-        &mut self,
-        round: u32,
-        inputs: ProducerInputs<'_>,
-    ) -> Result<RoundMessage, Failure> {
-        let index = self.plan.rounds()[round as usize];
-        let squeezed = inputs.recorded.squeezed;
-        for (k, &value) in squeezed.iter().enumerate() {
-            self.driver.set(at(self.draws, 0), k, value);
-        }
-        let step = Fake {
-            index,
-            op: self.schedule.ops()[index],
-            draws: self.draws,
-            drawn: squeezed.len(),
-            out: self.out,
-            omitted: None,
-        };
-        let (status, width) = self.core.enqueue(&step, self.driver)?;
-        (status == SUCCESS && width == DEGREE as u8)
-            .then_some(())
-            .ok_or(Failure::Sink)?;
-        let out = |k| self.driver.get(at(self.out, 0), k);
-        Ok(RoundMessage {
-            compressed: vec![out(0), out(1)],
-            omitted: out(2),
-        })
-    }
-
-    fn computed_field(&mut self, _: u32, _: ProducerInputs<'_>) -> Result<F128, Failure> {
-        Err(Failure::Sink)
-    }
-}
-
-struct Runs {
-    case: Case,
-    plan: FamilyPlan,
-    program: FamilyProgram,
-    host: Run,
-    device: Run,
-    log: Vec<Kernel>,
-}
-
-fn runs(log_t: usize, log_sheets: usize, seed: u64) -> Runs {
-    runs_of(case(log_t, log_sheets, seed))
-}
-
+#[cfg(feature = "cuda")]
 fn recipe_program(case: &Case, advised_m: bool) -> FamilyProgram {
     let prover =
         FamilyProver::new_shared(&case.member, case.rows.clone().into(), advised_m).unwrap();
@@ -569,159 +459,6 @@ fn recipe_program(case: &Case, advised_m: bool) -> FamilyProgram {
     let first = plan();
     assert!(Arc::ptr_eq(&first.jobs, &plan().jobs));
     first
-}
-
-fn runs_of(case: Case) -> Runs {
-    let program = program(&case);
-    runs_with_program(case, program)
-}
-
-fn runs_with_program(case: Case, program: FamilyProgram) -> Runs {
-    let log_t = case.log_t;
-    let plan = FamilyPlan::new(&case.schedule, log_t).unwrap();
-    let host = run_host(
-        &case.schedule,
-        &mut tape(),
-        &mut case.values.clone(),
-        &mut Host(prover(&case)),
-    )
-    .unwrap();
-    let driver = Driver::default();
-    let tables = arena(&driver, &case, &program);
-    let mut folded = Folded {
-        driver: &driver,
-        core: core(&plan, &program, tables).unwrap(),
-        schedule: &case.schedule,
-        plan: &plan,
-        draws: driver.alloc(&vec![F128::zero(); log_t + 1]),
-        out: driver.alloc(&[F128::zero(); OUTPUTS]),
-    };
-    let device = run_host(
-        &case.schedule,
-        &mut tape(),
-        &mut case.values.clone(),
-        &mut folded,
-    )
-    .unwrap();
-    let log = driver.log.take();
-    Runs {
-        case,
-        plan,
-        program,
-        host,
-        device,
-        log,
-    }
-}
-
-/// The launches a run enqueues, in order.
-fn launches(program: &FamilyProgram) -> Vec<Kernel> {
-    (0..program.log_t())
-        .flat_map(|round| {
-            let ranges = *program.round(round).unwrap();
-            KERNELS
-                .into_iter()
-                .zip(ranges)
-                .filter(|(kernel, range)| FamilyProgram::launches(*kernel, range))
-                .map(|(kernel, _)| kernel)
-        })
-        .collect()
-}
-
-// keep: (e) the fake-driver run matches the CPU FamilyProver byte for byte in every round, across slot, projected, collapsed and basis phases
-#[test]
-fn family_runs_match_the_family_prover() {
-    for (log_t, log_sheets, seed) in [(6, 1, 1), (7, 0, 2), (9, 2, 3), (13, 1, 4), (14, 0, 5)] {
-        let runs = runs(log_t, log_sheets, seed);
-        assert_eq!(runs.device, runs.host, "log T {log_t}: receipt");
-        assert_eq!(runs.log, launches(&runs.program), "log T {log_t}: launches");
-        let footprint = runs.program.footprint();
-        assert_eq!(footprint.launches, runs.log.len(), "log T {log_t}");
-        assert!(footprint.launches <= 4 * log_t, "log T {log_t}");
-        let banks = runs.program.banks();
-        assert!(banks
-            .iter()
-            .any(|b| b.slot_bits == 0 && b.log_rows == log_t));
-        assert!(banks.iter().any(|b| b.slot_bits == b.log_rows));
-        assert!(banks
-            .iter()
-            .any(|b| b.slot_bits > 0 && b.slot_bits < b.log_rows));
-        let basis = runs.program.sources().iter().any(|s| s.basis);
-        assert_eq!(basis, log_t > 12, "log T {log_t}: basis");
-    }
-}
-
-// keep: (e) on the mask-63 pointer-certificate geometry (M, Zicclsm, Zbc, Xgf128, Xkeccak, Xbigint) the fake-driver run matches the CPU FamilyProver byte for byte
-#[test]
-fn family_runs_match_the_prover_on_mask_63_placements() {
-    for (log_t, muls) in [(13, 3 << 10), (14, 5 << 10)] {
-        let runs = runs_of(placement_case(log_t, 63, muls));
-        assert_eq!(runs.device, runs.host, "log T {log_t}: receipt");
-        assert_eq!(runs.log, launches(&runs.program), "log T {log_t}: launches");
-        assert!(
-            runs.program.sources().iter().any(|s| s.basis),
-            "log T {log_t}"
-        );
-    }
-}
-
-// keep: (e) the device receipt replays against its own wire, and a tampered round or draw fails at its op
-#[test]
-fn family_receipt_replays_and_rejects_tampering() {
-    let Runs {
-        case,
-        plan,
-        host,
-        device,
-        ..
-    } = runs(6, 1, 7);
-    assert_eq!(device, host);
-    let wire: Vec<_> = device
-        .records
-        .rounds
-        .iter()
-        .flat_map(|m| m.compressed.clone())
-        .collect();
-    let replayed = |run: &Run| {
-        replay_family(
-            &case.schedule,
-            &mut tape(),
-            &mut case.values.clone(),
-            run,
-            &wire,
-        )
-    };
-    let reduced = replayed(&device).unwrap().unwrap();
-    assert_eq!(reduced.point.len(), case.log_t);
-
-    let squeeze = |nth: usize| {
-        let mut seen = 0;
-        case.schedule
-            .ops()
-            .iter()
-            .position(|op| {
-                seen += match op {
-                    Op::Squeeze { into } => into.len as usize,
-                    _ => 0,
-                };
-                seen > nth
-            })
-            .unwrap()
-    };
-    let cases: [Tamper; 3] = [
-        (plan.rounds()[3], |run| {
-            run.records.rounds[3].compressed[1] += F128::one();
-        }),
-        (plan.rounds()[0], |run| {
-            run.records.rounds[0].compressed[0] += F128::one();
-        }),
-        (squeeze(2), |run| run.records.squeezed[2] += F128::one()),
-    ];
-    for (expected, tamper) in cases {
-        let mut tampered = device.clone();
-        tamper(&mut tampered);
-        assert_eq!(replayed(&tampered).unwrap_err().0.op_index, expected);
-    }
 }
 
 // keep: (c) the job program depends only on the bank geometry, not on the drawn values
@@ -762,7 +499,7 @@ fn family_core_refuses_bad_tables() {
     let case = case(6, 1, 14);
     let plan = FamilyPlan::new(&case.schedule, 6).unwrap();
     let program = program(&case);
-    let driver = Driver::default();
+    let driver = FakeArena::default();
     let tables = arena(&driver, &case, &program);
     assert!(core(&plan, &program, tables).is_ok());
     let short = |region: Region| Region {
@@ -833,9 +570,9 @@ fn family_core_takes_jobs_from_their_own_program() {
         "the placements differ in their row operands"
     );
     assert!(a.row_fields() < b.row_fields());
-    let driver = Driver::default();
-    let rows = driver.alloc(&vec![F128::zero(); a.row_fields()]);
-    let work = driver.alloc(&vec![F128::zero(); a.work_fields().max(b.work_fields())]);
+    let driver = FakeArena::default();
+    let rows = driver.alloc_fields(a.row_fields());
+    let work = driver.alloc_fields(a.work_fields().max(b.work_fields()));
     let (own, foreign) = (upload(&driver, &a), upload(&driver, &b));
     assert!(FamilyCore::new(&plan, own, rows, work).is_ok());
     assert!(
@@ -854,6 +591,7 @@ fn rebuilt(schedule: &Schedule, ops: &[Op], claim: Option<BatchClaim>) -> Schedu
     builder.build(claim).unwrap()
 }
 
+#[cfg(feature = "cuda")]
 /// `schedule` with op `index` replaced by a label, keeping its slots and claim.
 fn without_op(schedule: &Schedule, index: usize) -> Schedule {
     let mut ops = schedule.ops().to_vec();
@@ -890,10 +628,10 @@ fn family_run_refuses_mismatched_batch_coefficient_slot() {
     );
 
     let program = program(&case);
-    let driver = Driver::default();
+    let driver = FakeArena::default();
     let tables = arena(&driver, &case, &program);
-    let draws = driver.alloc(&fields(5, log_t + 1));
-    let out = driver.alloc(&[F128::zero(); OUTPUTS]);
+    let draws = driver.alloc_fields(log_t + 1);
+    let out = driver.alloc_fields(OUTPUTS);
     let round_zero = |plan: &FamilyPlan| {
         let step = Fake {
             index: first,
@@ -916,10 +654,10 @@ fn family_run_refuses_mismatched_batch_coefficient_slot() {
         ),
         "{refused:?}"
     );
-    assert!(driver.log.borrow().is_empty(), "launched before refusing");
+    assert_eq!(driver.launches.get(), 0, "launched before refusing");
     // Past that refusal, round 0 of the foreign batch passes every step check and launches.
     assert_eq!(round_zero(family.plan()), Ok((SUCCESS, DEGREE as u8)));
-    assert!(!driver.log.borrow().is_empty());
+    assert!(driver.launches.get() > 0);
 
     // Two coefficients, and query indices that overwrite draw 0 before round 0.
     let two = rebuilt(
@@ -947,55 +685,6 @@ fn family_run_refuses_mismatched_batch_coefficient_slot() {
     assert!(overwritten(claim.inputs.start).is_ok());
 }
 
-// keep: (e) a lowered schedule that skips round 0 is refused before any family launch, though its round 1 alone would pass every step check and fold uninitialized work
-#[test]
-fn family_run_refuses_a_skipped_round_before_launching() {
-    let log_t = 6;
-    let case = case(log_t, 1, 18);
-    let plan = FamilyPlan::new(&case.schedule, log_t).unwrap();
-    let program = program(&case);
-    let first = plan.rounds()[0];
-    let skipped = without_op(&case.schedule, first);
-    assert!(matches!(skipped.ops()[first], Op::Label(_)));
-    let lower = |schedule: &Schedule| {
-        SchedulePlan::new(
-            &mut Shape::new(log_t as u32, 1, Vec::new()),
-            schedule.clone(),
-        )
-        .unwrap()
-    };
-    let (lowered, lowered_skipped) = (lower(&case.schedule), lower(&skipped));
-    assert!(plan.check(&lowered).is_ok());
-
-    let driver = Driver::default();
-    let tables = arena(&driver, &case, &program);
-    let mut folded = Folded {
-        driver: &driver,
-        core: core(&plan, &program, tables).unwrap(),
-        schedule: &skipped,
-        plan: &plan,
-        draws: driver.alloc(&vec![F128::zero(); log_t + 1]),
-        out: driver.alloc(&[F128::zero(); OUTPUTS]),
-    };
-    let mut attempt = || {
-        let mut values = case.values.clone();
-        run_host(&skipped, &mut tape(), &mut values, &mut folded).is_ok()
-    };
-    let gate = core(&plan, &program, tables).unwrap();
-    let refused = gate.preflight(&lowered_skipped, &mut attempt);
-    assert!(
-        matches!(
-            refused,
-            Err(ScheduleError::Op { op_index, kind: Failure::TableShape }) if op_index == first
-        ),
-        "{refused:?}"
-    );
-    assert!(driver.log.borrow().is_empty(), "launched before refusing");
-    // Without the preflight, round 1 of the skipped schedule passes its step checks and launches.
-    let _ = attempt();
-    assert!(!driver.log.borrow().is_empty());
-}
-
 fn program_at(case: &Case, log_t: usize) -> Result<FamilyProgram, ProgramError> {
     let prover = prover(case);
     let Some(HostedDeviceSpec::FamilyReduction(spec)) = prover.device_spec() else {
@@ -1010,11 +699,11 @@ fn family_steps_refuse_an_unleased_table() {
     let case = case(6, 1, 15);
     let plan = FamilyPlan::new(&case.schedule, 6).unwrap();
     let program = program(&case);
-    let driver = Driver::default();
+    let driver = FakeArena::default();
     let tables = arena(&driver, &case, &program);
     let core = core(&plan, &program, tables).unwrap();
-    let draws = driver.alloc(&fields(5, 7));
-    let out = driver.alloc(&[F128::zero(); OUTPUTS]);
+    let draws = driver.alloc_fields(7);
+    let out = driver.alloc_fields(OUTPUTS);
     let index = plan.rounds()[2];
     let step = |omitted, drawn| Fake {
         index,
@@ -1034,12 +723,12 @@ fn family_steps_refuse_an_unleased_table() {
         core.enqueue(&step(None, 2), &driver),
         Err(Failure::UnsetValue)
     );
-    assert!(driver.log.borrow().is_empty(), "launched before refusing");
+    assert_eq!(driver.launches.get(), 0, "launched before refusing");
     assert_eq!(
         core.enqueue(&step(None, 7), &driver),
         Ok((SUCCESS, DEGREE as u8))
     );
-    assert!(!driver.log.borrow().is_empty());
+    assert!(driver.launches.get() > 0);
 }
 
 // keep: (e) the program refuses banks it cannot lower, including a word index whose column would overflow

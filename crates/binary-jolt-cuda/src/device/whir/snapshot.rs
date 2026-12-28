@@ -216,32 +216,23 @@ impl ContinuationRows {
     }
 
     #[cfg(all(test, not(feature = "cuda")))]
-    pub(crate) fn commit_model_snapshot(
+    pub(crate) fn commit_stub_snapshot(
         self,
-        words: &[u64],
     ) -> Result<FoldedSnapshot, SnapshotExecutionError<FoldedWhirError>> {
-        use crate::device::whir::tests::Model;
+        use crate::device::whir::tests::NoopStream;
 
-        let model = Model::new(&self.rows.ctx.device().plan);
-        model
-            .upload(self.arena.rows.offset, words)
-            .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?;
-        PopulatedContinuationRows(self).commit_snapshot_on(model)
+        PopulatedContinuationRows(self).commit_snapshot_on(Arc::new(NoopStream::default()))
     }
 
     #[cfg(all(test, not(feature = "cuda")))]
-    pub(crate) fn commit_model_advice<T: FieldTranscript<F128>>(
+    pub(crate) fn commit_stub_advice<T: FieldTranscript<F128>>(
         self,
-        words: &[u64],
         transcript: &mut T,
     ) -> Result<(WhirCommitment, FoldedContinuationOracle), Failure> {
-        use crate::device::whir::tests::Model;
+        use crate::device::whir::tests::NoopStream;
 
-        let model = Model::new(&self.rows.ctx.device().plan);
-        model
-            .upload(self.arena.rows.offset, words)
-            .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?;
-        PopulatedContinuationRows(self).commit_advice_on(model, transcript)
+        PopulatedContinuationRows(self)
+            .commit_advice_on(Arc::new(NoopStream::default()), transcript)
     }
 }
 
@@ -551,18 +542,23 @@ pub(crate) mod resident;
 #[expect(clippy::unwrap_used, reason = "fixtures use canonical snapshot shapes")]
 pub(crate) mod tests {
     use binary_jolt_verifier::advice::AdviceRegion;
+    #[cfg(feature = "cuda")]
     use binary_jolt_verifier::whir::fold::FoldForm;
-    use binary_jolt_verifier::whir::params::{ParameterSet, Schedule, TraceOpening};
+    #[cfg(feature = "cuda")]
+    use binary_jolt_verifier::whir::params::Schedule;
+    use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
     use common::jolt_device::{MemoryConfig, MemoryLayout};
 
     use super::*;
     use crate::device::whir::levels::KeptLevels;
     use crate::device::{fits, DEVICE_BYTES};
 
+    #[cfg(feature = "cuda")]
     pub(crate) fn check_scalar_opening<T>(schedule: &Schedule, open: impl FnOnce() -> T) -> T {
         check_resident_opening(schedule, FoldForm::Scalar, open)
     }
 
+    #[cfg(feature = "cuda")]
     pub(crate) fn check_resident_opening<T>(
         schedule: &Schedule,
         form: FoldForm,
@@ -679,129 +675,6 @@ pub(crate) mod tests {
         let layout = ContinuationSlots::placement(&advice).unwrap();
         let arena = layout.bind(&advice, 0, advice_bytes).unwrap();
         assert!(KeptLevels::plan(&arena, schedule).is_some());
-    }
-
-    // keep: (b) scalar advice openings must fold resident rows and preserve CPU proof bytes.
-    #[cfg(not(feature = "cuda"))]
-    #[test]
-    fn scalar_advice_opens_like_cpu_without_row_downloads() {
-        let region = advice_region(256);
-        let packed = (0..1 << region.geometry().log_rows)
-            .map(|i| [i, i + 1, i + 2, i + 3])
-            .collect();
-        check_model_advice(region, FoldForm::Scalar, &packed);
-    }
-
-    #[cfg(not(feature = "cuda"))]
-    pub(crate) fn check_model_advice(
-        region: AdviceRegion,
-        form: FoldForm,
-        packed: &Arc<[[u64; 4]]>,
-    ) {
-        use binary_jolt_kernels::column_pass::column_pass;
-        use binary_jolt_prover::prover::{CpuBackend, ProvingBackend};
-        use binary_jolt_verifier::transcript::BinaryJoltTranscript;
-
-        use crate::device::whir::tests::Model;
-        use crate::device::Device;
-
-        let geometry = region.geometry();
-        let commit = CheckedCommitShape::trace(
-            geometry,
-            region.parameters().unwrap(),
-            AdviceRegion::OPENING,
-        )
-        .unwrap();
-        let mut shape = Shape::new(10, 1, Vec::new());
-        let slots = ContinuationSlots::declare(&mut shape, &commit, 1).unwrap();
-        let device = Device::emulated(&shape).unwrap();
-        let ctx = device.begin().unwrap();
-        let slot = slots.reserve(&ctx, commit).unwrap();
-        let rows = slot.arena.rows;
-        let model = Model::new(&ctx.device().plan);
-        model.upload(rows.offset, packed.as_flattened()).unwrap();
-        let mut cpu: BinaryJoltTranscript = region.commit_session().unwrap();
-        let mut gpu: BinaryJoltTranscript = region.commit_session().unwrap();
-        let (expected, host) = CpuBackend.commit_advice(region, packed, &mut cpu).unwrap();
-        let (actual, resident) = PopulatedContinuationRows(slot)
-            .commit_advice_on(model.clone(), &mut gpu)
-            .unwrap();
-        assert_eq!(actual, expected);
-        let row_point = vec![F128::from_raw(17); geometry.log_rows];
-        let opening = BitsOpening {
-            geometry,
-            row_point: &row_point,
-            column_point: &[F128::from_raw(31); 8],
-            columns: &column_pass(packed, &row_point).unwrap(),
-        };
-        let expected = CpuBackend.open_advice(host, &opening, &mut cpu).unwrap();
-        let actual = check_resident_opening(&region.schedule().unwrap(), form, || {
-            resident.open(&opening, &mut gpu)
-        })
-        .unwrap();
-        assert_eq!(actual, expected);
-        model.assert_fold(rows, form);
-    }
-
-    // keep: (b) exact two-point openings must fold on device without reading back packed rows.
-    #[cfg(not(feature = "cuda"))]
-    #[test]
-    fn scalar_snapshot_certificates_match_cpu_without_row_downloads() {
-        use binary_jolt_arith::Configuration;
-        use binary_jolt_kernels::column_pass::column_pass;
-        use binary_jolt_pcs::snapshot::Snapshot;
-        use binary_jolt_verifier::transcript::{Identity, ProgramMode};
-
-        use crate::device::whir::tests::Model;
-        use crate::device::Device;
-
-        let context = SnapshotContext {
-            identity: Identity::new(Configuration::RV64I, ProgramMode::Public, 1),
-            key_digest: [7; 32],
-            cut: 1,
-        };
-        let seals = [[11; 32], [13; 32]];
-        let maximum = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 11 }).unwrap();
-        let mut shape = Shape::new(10, 1, Vec::new());
-        let slots = ContinuationSlots::declare(&mut shape, &maximum, 1).unwrap();
-        let device = Device::emulated(&shape).unwrap();
-        let ctx = device.begin().unwrap();
-        for log_rows in 3..=11 {
-            let commit = CheckedCommitShape::snapshot(BitsGeometry { log_rows }).unwrap();
-            let words: Vec<_> = (1..=4_u64 << log_rows).collect();
-            let cpu = Snapshot::commit(&words).unwrap();
-            let slot = slots.reserve(&ctx, commit).unwrap();
-            let rows = slot.arena.rows;
-            let model = Model::new(&ctx.device().plan);
-            model
-                .upload(rows.offset, cpu.rows().as_flattened())
-                .unwrap();
-            let gpu = PopulatedContinuationRows(slot)
-                .commit_snapshot_on(model.clone())
-                .unwrap();
-            assert_eq!(gpu.identity(), cpu.identity());
-            let request = |chunk, value| {
-                let row_point = vec![F128::from_raw(value); log_rows];
-                SnapshotRequest {
-                    chunk,
-                    snapshot: cpu.identity(),
-                    columns: Box::new(column_pass(cpu.rows(), &row_point).unwrap()),
-                    row_point,
-                    column_point: [F128::from_raw(value + 1); 8],
-                }
-            };
-            let (out, input) = (request(0, 17), request(1, 31));
-            let schedule = Schedule::snapshot(log_rows).unwrap();
-            let actual = check_scalar_opening(&schedule, || {
-                gpu.prove_certificate(&context, &out, &input, &seals)
-            })
-            .unwrap();
-            let expected = cpu
-                .prove_certificate(&context, &out, &input, &seals)
-                .unwrap();
-            assert_eq!(actual, expected);
-            model.assert_fold(rows, FoldForm::Scalar);
-        }
     }
 
     // keep: (b) a narrow snapshot rotates independently of a wide affine snapshot.

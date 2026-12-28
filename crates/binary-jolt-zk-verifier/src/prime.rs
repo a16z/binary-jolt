@@ -5,7 +5,7 @@
 
 use binary_jolt_integer::{ProofPrime, Residue};
 use binary_jolt_verifier::bitz::piop::{IntegerPads, PiopError, PiopSend};
-use binary_jolt_verifier::domain::PrimeDomain;
+use binary_jolt_verifier::domain::{BatchedTarget, PrimeDomain};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::ClaimDomain;
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar};
@@ -143,6 +143,23 @@ impl<'q> PrimeDomain<'q> for PrimeRecording<'q> {
         mismatch: impl FnOnce() -> BinaryJoltVerifierError,
     ) -> BinaryJoltVerifierError {
         mismatch()
+    }
+
+    /// The constant is `u_*`, and `lambda_i` is minus the coefficient of
+    /// pad i; any other variable leaves the value hidden.
+    fn batched_target(&self, value: &Self::Value) -> Option<BatchedTarget<'q>> {
+        let mut weights = vec![self.fq.zero(); self.free[1] + 1];
+        for &(variable, coefficient) in &value.terms {
+            let ResidualVar::Pad(PadIndex(pad)) = variable else {
+                return None;
+            };
+            let weight = weights.get_mut(pad)?;
+            *weight = self.fq.sub(*weight, coefficient);
+        }
+        Some(BatchedTarget {
+            target: value.constant,
+            weights,
+        })
     }
 
     fn free_cells(&self) -> Option<[Self::Value; 2]> {
