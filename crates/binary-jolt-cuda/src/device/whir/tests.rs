@@ -41,9 +41,9 @@ use super::{grind_on, FoldedWhirError, FoldedWhirOracle, LANES};
 use super::{Span, WhirArena, WhirStream};
 #[cfg(feature = "cuda")]
 use crate::device::budget::fits_regenerating;
+use crate::device::{fits, GpuError, Shape};
 #[cfg(feature = "cuda")]
 use crate::device::{ArenaPlan, OpError};
-use crate::device::{fits, GpuError, Shape};
 
 mod auxiliary;
 mod join;

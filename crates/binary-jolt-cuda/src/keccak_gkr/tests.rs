@@ -12,8 +12,8 @@ use jolt_transcript::{prover_transcript, FieldTranscript, ProverState};
 use super::cuda::CudaDriver;
 use super::launch::Driver;
 use super::layer::eq_table;
-use super::KeccakGkrInputs;
 use super::KeccakGkrBackend;
+use super::KeccakGkrInputs;
 
 type Native = ProverState<LaneKeccak>;
 
@@ -261,4 +261,3 @@ fn cuda_gkr_matches_cpu_across_depths() {
     }
     gkr_parity(14, 2, 9000, device_inputs);
 }
-
