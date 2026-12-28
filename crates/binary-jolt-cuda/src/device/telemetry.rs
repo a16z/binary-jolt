@@ -27,6 +27,8 @@ pub(crate) use super::ffi::{MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE};
 
 static LAUNCHES: AtomicU64 = AtomicU64::new(0);
 static GRAPH_NODES: AtomicU64 = AtomicU64::new(0);
+static GRAPH_INSTANTIATES: AtomicU64 = AtomicU64::new(0);
+static BLOCKING_SYNCS: AtomicU64 = AtomicU64::new(0);
 static H2D_BYTES: AtomicU64 = AtomicU64::new(0);
 static D2H_BYTES: AtomicU64 = AtomicU64::new(0);
 #[cfg(any(test, feature = "test-utils"))]
@@ -128,6 +130,10 @@ pub struct DeviceTelemetry {
     /// Kernel launcher calls recorded into captured graphs. One call may record
     /// two kernel nodes, so this can be below the graphs' node count.
     pub graph_nodes: u64,
+    /// CUDA graph instantiations (`cudaGraphInstantiateWithFlags`).
+    pub graph_instantiates: u64,
+    /// Host-blocking CUDA synchronizations (`cudaStreamSynchronize`, `cudaEventSynchronize`).
+    pub blocking_syncs: u64,
     /// Bytes copied from host to device.
     pub h2d_bytes: u64,
     /// Bytes copied from device to host.
@@ -161,6 +167,8 @@ impl DeviceTelemetry {
         Self {
             launches: LAUNCHES.load(Ordering::Relaxed),
             graph_nodes: GRAPH_NODES.load(Ordering::Relaxed),
+            graph_instantiates: GRAPH_INSTANTIATES.load(Ordering::Relaxed),
+            blocking_syncs: BLOCKING_SYNCS.load(Ordering::Relaxed),
             h2d_bytes: H2D_BYTES.load(Ordering::Relaxed),
             static_rows_h2d: STATIC_ROWS_H2D.load(Ordering::Relaxed),
             auxiliary_rows_h2d: AUXILIARY_ROWS_H2D.load(Ordering::Relaxed),
@@ -179,6 +187,10 @@ impl DeviceTelemetry {
         Self {
             launches: self.launches.saturating_add(other.launches),
             graph_nodes: self.graph_nodes.saturating_add(other.graph_nodes),
+            graph_instantiates: self
+                .graph_instantiates
+                .saturating_add(other.graph_instantiates),
+            blocking_syncs: self.blocking_syncs.saturating_add(other.blocking_syncs),
             h2d_bytes: self.h2d_bytes.saturating_add(other.h2d_bytes),
             static_rows_h2d: self.static_rows_h2d.saturating_add(other.static_rows_h2d),
             auxiliary_rows_h2d: self
@@ -205,6 +217,10 @@ impl DeviceTelemetry {
         Self {
             launches: self.launches.saturating_sub(earlier.launches),
             graph_nodes: self.graph_nodes.saturating_sub(earlier.graph_nodes),
+            graph_instantiates: self
+                .graph_instantiates
+                .saturating_sub(earlier.graph_instantiates),
+            blocking_syncs: self.blocking_syncs.saturating_sub(earlier.blocking_syncs),
             h2d_bytes: self.h2d_bytes.saturating_sub(earlier.h2d_bytes),
             static_rows_h2d: self.static_rows_h2d.saturating_sub(earlier.static_rows_h2d),
             auxiliary_rows_h2d: self
@@ -247,6 +263,24 @@ pub(crate) fn called(symbol: &str) {
         "cudaStreamSynchronize" | "cudaEventSynchronize" | "cudaStreamWaitEvent"
     ) {
         WAITS.set(WAITS.get().saturating_add(1));
+    }
+    if matches!(symbol, "cudaStreamSynchronize" | "cudaEventSynchronize") {
+        DeviceTelemetry {
+            blocking_syncs: 1,
+            ..Default::default()
+        }
+        .add_local();
+        let _ = BLOCKING_SYNCS.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    if symbol == "cudaGraphInstantiateWithFlags" {
+        DeviceTelemetry {
+            graph_instantiates: 1,
+            ..Default::default()
+        }
+        .add_local();
+        let _ = GRAPH_INSTANTIATES.fetch_add(1, Ordering::Relaxed);
+        return;
     }
     let graph = if symbol == "cudaGraphLaunch" {
         false
@@ -407,6 +441,20 @@ pub struct ProofExecution {
 impl ProofExecution {
     pub fn complete(&self) -> bool {
         self.scope.is_some() && self.valid_work()
+    }
+
+    pub fn graph_instantiates(&self) -> u64 {
+        self.events
+            .iter()
+            .map(|event| event.traffic.graph_instantiates)
+            .sum()
+    }
+
+    pub fn blocking_syncs(&self) -> u64 {
+        self.events
+            .iter()
+            .map(|event| event.traffic.blocking_syncs)
+            .sum()
     }
 
     #[cfg(any(test, feature = "test-utils"))]
@@ -749,12 +797,15 @@ mod tests {
             called(symbol);
         }
         called("cudaStreamSynchronize");
+        called("cudaEventSynchronize");
+        called("cudaGraphInstantiateWithFlags");
         copied(MEMCPY_HOST_TO_DEVICE, 48);
         copied(MEMCPY_DEVICE_TO_HOST, 16);
         copied(0, 1 << 20);
         let delta = DeviceTelemetry::now().since(before);
         // Other tests may count concurrently, so each delta is a lower bound.
         assert!(delta.launches >= 3);
+        assert!(delta.graph_instantiates >= 1 && delta.blocking_syncs >= 2);
         assert!(delta.h2d_bytes >= 48 && delta.d2h_bytes >= 16);
         assert_eq!(
             before.since(DeviceTelemetry::now()),
