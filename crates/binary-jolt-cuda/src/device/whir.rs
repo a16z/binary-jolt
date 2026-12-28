@@ -818,8 +818,6 @@ mod auxiliary;
 mod batch;
 mod fold;
 mod grind;
-#[cfg(all(test, feature = "test-utils"))]
-mod grind_vectors;
 #[cfg(any(feature = "cuda", test))]
 mod ingress;
 #[cfg(feature = "cuda")]
