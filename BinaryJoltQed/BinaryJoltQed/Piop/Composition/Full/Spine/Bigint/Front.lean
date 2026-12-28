@@ -91,7 +91,7 @@ not hold on the committed bits, the head accepts with a true bit query only afte
 at the errors of the prime phase and the integer argument. `large` asks that a fixed prime is
 at least $2^D$, as the front's soundness does.
 `crates/binary-jolt-verifier/src/bitz/front.rs:382` (the prime),
-`crates/binary-jolt-verifier/src/bitz/front.rs:443` (the integer argument) -/
+`crates/binary-jolt-verifier/src/bitz/front.rs:451` (the integer argument) -/
 theorem bitzFrontHead_checked (O : OracleBundle) (system : IntegerSystem)
     (bits : O.Data → system.Bits) (source : PrimeSource)
     (large : ∀ prime hPrime hLarge hFits, source = .fixed prime hPrime hLarge hFits →

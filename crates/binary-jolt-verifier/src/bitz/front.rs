@@ -18,7 +18,7 @@ use super::{
         BitzError, PublicInput, Terminal,
     },
     leaves::{self, AdviceKind, BoundPiece, LeavesError, NormalizedLeaves},
-    piop::{LayoutError, PiopError},
+    piop::{IntegerPads, LayoutError, PiopError},
     plan::{BitzPlan, BitzVersion, PlanError},
     prepared::{select_records, ArithmeticShape, PreparedInteger},
     prime::{self, PrimeError},
@@ -387,7 +387,7 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
                 shape,
                 stream: &mut *stream,
                 transcript: &mut *transcript,
-            })??;
+            })?;
             verify_exponent(
                 shape,
                 (fq, instance.tensors, instance.quotient),
@@ -430,10 +430,18 @@ struct Instance<'q> {
     quotient: Option<u128>,
 }
 
-impl<'q, T: SessionTranscript> PrimeWork for Query<'_, 'q, '_, T> {
-    type Output = Result<Instance<'q>, BinaryJoltVerifierError>;
+impl<'q, T: SessionTranscript> PrimeWork<'q> for Query<'_, 'q, '_, T> {
+    type Output = Instance<'q>;
 
-    fn run<P: for<'r> PrimeDomain<'r>>(self, prime: &mut P) -> Self::Output {
+    fn pads(&self) -> (ProofPrime<'q>, Option<&IntegerPads>) {
+        let pads = self.shape.plan.schedule.levels.pads();
+        (*self.fq, pads.map(|(_, pads)| pads))
+    }
+
+    fn run<P: PrimeDomain<'q>>(
+        self,
+        prime: &mut P,
+    ) -> Result<Instance<'q>, BinaryJoltVerifierError> {
         let Self {
             fq,
             shape,

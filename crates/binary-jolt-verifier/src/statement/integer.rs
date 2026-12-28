@@ -5,6 +5,8 @@ use super::*;
 use crate::admission::descriptor::RegistrationDescriptor;
 use crate::bitz::proof::IntegerContext;
 use crate::bitz::sparse::SparseGeometry;
+#[cfg(feature = "test-utils")]
+use crate::bitz::{front::FrontError, plan::ZkSchedule};
 use crate::stages::link::binary::descriptor::RetainedFamily;
 use crate::stages::reduce::ports::PortSchedule;
 use binary_jolt_arith::integer::placement::{PrefixEntry, PrefixSegment};
@@ -307,6 +309,30 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
             &self.families,
             preparation,
         )?));
+        Ok(self)
+    }
+
+    /// These inputs with the record arithmetic under `selected`, a zero-knowledge proof's
+    /// BitZ schedule, in place of the clear one.
+    #[cfg(feature = "test-utils")]
+    pub fn with_zk_schedule(
+        mut self,
+        selected: &ZkSchedule,
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let shape = self.families.record_arithmetic(self.integer.as_deref());
+        let shape = shape.ok_or(ProofDecodeError::ProofShape)?;
+        let (layout, mut plan) = (shape.layout.clone(), (*shape.plan).clone());
+        let version = self.families.bitz_version();
+        let schedule = selected.schedule(&plan.schedule, &version);
+        plan.schedule = schedule.map_err(FrontError::from)?;
+        let _ = self.structural_hosting.take();
+        if self.families.bigint_arithmetic.is_some() {
+            let arithmetic = ArithmeticShape::from_layout(layout, plan)?;
+            self.families.bigint_arithmetic = Some(Arc::new(arithmetic));
+        } else {
+            let prepared = self.prepared_integer()?.with_plan(&self.families, plan)?;
+            self.integer = Some(Box::new(prepared));
+        }
         Ok(self)
     }
 

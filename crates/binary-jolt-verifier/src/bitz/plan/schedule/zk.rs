@@ -12,8 +12,9 @@ use super::super::layout::Present;
 use super::super::prime::{Charge, PrimeSource, ZkSites};
 use super::super::{check_trace_length, present_records, schedule_request, IntegerShape};
 use super::{expected_charge, fq_sends, weigh, BitzVersion, Counts, FqSites, PlanError};
-use super::{Pricing, ScheduleRequest};
+use super::{Pricing, Schedule, ScheduleRequest};
 use crate::bitz::piop::{IntegerPads, RESIDUAL_ROUNDS};
+use crate::bitz::plan::AuxRoot;
 
 /// The counts of the zero-knowledge price that no Rust code derives yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +82,21 @@ pub struct ZkSchedule {
     pub candidate: ZkCandidate,
     pub pads: IntegerPads,
     pub levels: Levels,
+}
+
+impl ZkSchedule {
+    /// `clear`, the clear schedule of the same reservation, under this selection: its prime
+    /// source and work, and its pad-block chain with that chain's auxiliary root.
+    pub fn schedule(&self, clear: &Schedule, version: &BitzVersion) -> Result<Schedule, PlanError> {
+        Ok(Schedule {
+            prime: self.candidate.source,
+            sampler_work: self.candidate.sampler_work,
+            work: self.candidate.work,
+            aux: AuxRoot::planned(&self.levels, version)?,
+            levels: self.levels.clone(),
+            ..clear.clone()
+        })
+    }
 }
 
 /// Selects the zero-knowledge schedule of a reservation, or `None` without reserved records.

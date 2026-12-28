@@ -993,6 +993,13 @@ reads the table as follows.
   `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::RegistrationDescriptor::bitz_zk_schedule`
   enforces the row's record law first, as admission does.
 
+**Readings in the kind-8 front.** On the experimental route the ZK entry selects the schedule
+of its integer reservations with `bitz_zk_schedule` and replaces the clear schedule's prime
+source, work, pad levels and auxiliary root with the selected candidate's. The hidden stage
+domains run the prime-field phase over the selected pads and record no prime-field row of
+their own, so the front's pad weights reach the batched target. Release admission selects no
+ZK schedule and refuses integer reservations.
+
 **Independent selector vectors (c).** Use the worked MUL geometry under the
 Xbigint model with only M reserved. Restrict this component test to two
 pad chains and no witness splits. Stub the external prices with test

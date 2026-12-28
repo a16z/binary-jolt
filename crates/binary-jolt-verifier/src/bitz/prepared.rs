@@ -581,6 +581,24 @@ impl PreparedInteger {
         self.arithmetic.as_deref()
     }
 
+    /// This preparation with its arithmetic under `plan` on the same layout.
+    #[cfg(feature = "test-utils")]
+    pub(crate) fn with_plan(
+        &self,
+        families: &FamilyDescriptor,
+        plan: BitzPlan,
+    ) -> Result<Self, ProofDecodeError> {
+        let arithmetic = self
+            .arithmetic
+            .as_ref()
+            .ok_or(ProofDecodeError::ProofShape)?;
+        let arithmetic = ArithmeticShape::from_layout(arithmetic.layout.clone(), plan)?;
+        let (placement, _) = Self::placement(families)?;
+        let (version, shape) = (self.version, self.shape);
+        let arithmetic = Some(Arc::new(arithmetic));
+        Self::with_arithmetic(families, placement, version, shape, arithmetic, None)
+    }
+
     #[cfg(feature = "test-utils")]
     pub(crate) fn pin_arithmetic(&self) -> Option<Box<PinnedArithmetic>> {
         self.arithmetic.as_ref().map(|a| Box::new(a.pin()))
