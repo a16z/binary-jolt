@@ -1,11 +1,8 @@
 //! One owner per arena reservation. Captures hold references to its state,
 //! including across a failed launch and subsequent generation change.
 use crate::keccak_gkr::records::budget::RecordOffsets;
-#[cfg(feature = "cuda")]
 use crate::keccak_gkr::records::History;
-use std::cell::Cell;
-#[cfg(feature = "cuda")]
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::{KeccakGkrError, ResidentPlan, INVALID};
@@ -39,16 +36,8 @@ impl ResidentPlan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Ready,
-    #[cfg(feature = "cuda")]
-    InFlight {
-        id: u64,
-        stream: u64,
-    },
-    #[cfg(feature = "cuda")]
-    Poisoned {
-        stream: u64,
-    },
-    #[cfg(feature = "cuda")]
+    InFlight { id: u64, stream: u64 },
+    Poisoned { stream: u64 },
     Initializing,
 }
 
@@ -62,7 +51,6 @@ struct Shared {
     generation: Cell<u64>,
     records: Option<RecordReservation>,
     revision: Cell<u64>,
-    #[cfg(feature = "cuda")]
     retained: RefCell<Option<History>>,
     captures: Cell<u64>,
     mismatches: Cell<u64>,
@@ -128,7 +116,6 @@ impl AllocationSet {
                 generation: Cell::new(generation),
                 records,
                 revision: Cell::new(0),
-                #[cfg(feature = "cuda")]
                 retained: RefCell::default(),
                 captures: Cell::new(0),
                 mismatches: Cell::new(0),
@@ -193,13 +180,11 @@ impl AllocationSet {
     pub(in crate::keccak_gkr) fn check(&self, generation: u64) -> Result<(), KeccakGkrError> {
         match self.shared.state.get() {
             State::Ready if self.generation() == generation => Ok(()),
-            #[cfg(feature = "cuda")]
             State::Poisoned { .. } => Err(KeccakGkrError::Poisoned),
             _ => Err(INVALID),
         }
     }
 
-    #[cfg(feature = "cuda")]
     pub(super) fn captured(
         &self,
         generation: u64,
@@ -218,7 +203,6 @@ impl AllocationSet {
         })
     }
 
-    #[cfg(feature = "cuda")]
     pub(super) fn recover_after(
         &self,
         next: u64,
@@ -248,7 +232,6 @@ impl AllocationSet {
     }
 }
 
-#[cfg(feature = "cuda")]
 pub(super) struct Ticket {
     shared: Rc<Shared>,
     id: u64,
@@ -257,7 +240,6 @@ pub(super) struct Ticket {
     stream: u64,
 }
 
-#[cfg(feature = "cuda")]
 impl Ticket {
     pub(super) fn belongs_to(&self, allocation: &AllocationSet) -> bool {
         Rc::ptr_eq(&self.shared, &allocation.shared)
@@ -338,7 +320,6 @@ impl Ticket {
     }
 }
 
-#[cfg(feature = "cuda")]
 impl Drop for Ticket {
     fn drop(&mut self) {
         if self.owns_flight(self.generation) {
