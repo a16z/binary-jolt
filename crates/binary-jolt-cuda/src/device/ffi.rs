@@ -26,7 +26,6 @@ pub(crate) const ERROR_NO_DEVICE: Status = 100;
 pub(crate) const ERROR_INSUFFICIENT_DRIVER: Status = 35;
 pub(crate) const STREAM_NON_BLOCKING: c_uint = 0x01;
 pub(crate) const EVENT_DISABLE_TIMING: c_uint = 0x02;
-pub(crate) const EVENT_RECORD_EXTERNAL: c_uint = 0x01;
 pub(crate) const HOST_ALLOC_DEFAULT: c_uint = 0x00;
 pub(crate) const MEMCPY_HOST_TO_DEVICE: c_int = 1;
 pub(crate) const MEMCPY_DEVICE_TO_HOST: c_int = 2;
@@ -135,9 +134,7 @@ cuda_api! {
     "cudaEventCreateWithFlags" => fn cuda_event_create_with_flags(event: *mut Handle, flags: c_uint);
     "cudaEventDestroy" => fn cuda_event_destroy(event: Handle);
     "cudaEventRecord" => fn cuda_event_record(event: Handle, stream: Handle);
-    "cudaEventRecordWithFlags" => fn cuda_event_record_with_flags(event: Handle, stream: Handle, flags: c_uint);
     "cudaEventSynchronize" => fn cuda_event_synchronize(event: Handle) => Call::Wait;
-    "cudaEventElapsedTime" => fn cuda_event_elapsed_time(milliseconds: *mut f32, start: Handle, end: Handle);
     "cudaMemcpy" => fn raw_cuda_memcpy(destination: Handle, source: *const c_void, bytes: usize, kind: c_int) => Call::Transfer;
     "cudaMemcpyAsync" => fn raw_cuda_memcpy_async(destination: Handle, source: *const c_void, bytes: usize, kind: c_int, stream: Handle);
     "cudaMemsetAsync" => fn cuda_memset_async(destination: Handle, value: c_int, bytes: usize, stream: Handle);
@@ -227,46 +224,6 @@ pub(crate) unsafe fn cuda_memcpy_async(
         telemetry::copied(kind, bytes);
     }
     status
-}
-
-/// `cudaGraphLaunch`, recording `launched_ns` after any pre-launch VRAM sample.
-///
-/// # Safety
-/// As for `cudaGraphLaunch`.
-pub(crate) unsafe fn cuda_graph_launch_timed(
-    exec: Handle,
-    stream: Handle,
-    launched_ns: Option<&mut u64>,
-) -> Status {
-    #[cfg(feature = "cuda")]
-    {
-        telemetry::called("cudaGraphLaunch");
-        let call = || {
-            if let Some(slot) = launched_ns {
-                #[cfg(any(test, feature = "test-utils"))]
-                {
-                    *slot = telemetry::monotonic_ns();
-                }
-                #[cfg(not(any(test, feature = "test-utils")))]
-                {
-                    *slot = 0;
-                }
-            }
-            // SAFETY: forwarded from the caller, as for `cudaGraphLaunch`.
-            unsafe { raw::cuda_graph_launch(exec, stream) }
-        };
-        #[cfg(feature = "test-utils")]
-        if VRAM_ENABLED {
-            // SAFETY: `exec` and `stream` are the graph launch arguments.
-            return unsafe { vram::observe(Call::Launch(exec, stream), call) };
-        }
-        call()
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (exec, stream, launched_ns);
-        unlinked()
-    }
 }
 
 /// `EqJob` in `cuda/device/eq.cu`: `out[x] = scale * eq(point, x)` for `x < len`, with

@@ -11,7 +11,7 @@ use std::mem::{size_of, MaybeUninit};
 use std::ops::Range;
 use std::ptr;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use jolt_field::F128;
 
@@ -46,6 +46,66 @@ struct ContextInner {
 /// Upper bound on deferred graph executables held before forcing a compute
 /// sync and flush, bounding out-of-arena driver memory across long sessions.
 const MAX_DEFERRED_GRAPHS: usize = 64;
+
+/// Upper bound on cached reusable graph executables kept per device ordinal.
+const MAX_CACHED_GRAPHS: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CachedStep {
+    Interpret(Option<u32>),
+    Grind(u32),
+    DenseRound,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GraphCacheKey {
+    pub(crate) ordinal: i32,
+    pub(crate) arena_addr: usize,
+    pub(crate) commands_addr: usize,
+    pub(crate) data_addr: usize,
+    pub(crate) round_at: u32,
+    pub(crate) multiprocessors: u32,
+    pub(crate) spans: Vec<(u32, u32, CachedStep)>,
+    pub(crate) dense: Option<(u64, [usize; 7])>,
+}
+
+struct CachedGraph {
+    key: GraphCacheKey,
+    exec: usize,
+}
+
+static GRAPH_CACHE: OnceLock<Mutex<Vec<CachedGraph>>> = OnceLock::new();
+
+fn graph_cache() -> MutexGuard<'static, Vec<CachedGraph>> {
+    lock(GRAPH_CACHE.get_or_init(|| Mutex::new(Vec::new())))
+}
+
+fn purge_arena_graphs(ordinal: i32, arena_addr: usize) {
+    let retired = {
+        let mut cache = graph_cache();
+        let mut retired = Vec::new();
+        let mut i = 0;
+        while i < cache.len() {
+            if cache[i].key.ordinal == ordinal && cache[i].key.arena_addr == arena_addr {
+                retired.push(cache.swap_remove(i).exec);
+            } else {
+                i += 1;
+            }
+        }
+        retired
+    };
+    if retired.is_empty() {
+        return;
+    }
+    // SAFETY: caller drained this device's streams before purging its arena's graphs.
+    unsafe {
+        if cuda_set_device(ordinal) == SUCCESS {
+            for exec in retired {
+                let _ = cuda_graph_exec_destroy(ptr::with_exposed_provenance_mut(exec));
+            }
+        }
+    }
+}
 
 #[derive(Debug)]
 struct Submission {
@@ -400,6 +460,14 @@ impl Submission {
         Ok(())
     }
 
+    fn compute_drained(&self) -> bool {
+        self.compute_complete == self.compute_tail
+            && !self.copy_unfenced
+            && self.compute_waited_copy <= self.copy_complete
+            && self.whir_staged == 0
+            && !self.whir_readbacks_pending
+    }
+
     fn sync_compute(&mut self, device: &DeviceInner) -> Result<(), GpuError> {
         // SAFETY: a context owns this stream until it has drained.
         self.check("cudaStreamSynchronize", unsafe {
@@ -408,7 +476,16 @@ impl Submission {
         self.whir_staged = 0;
         self.whir_readbacks_pending = false;
         self.compute_complete = self.compute_tail;
+        self.copy_complete = self.copy_complete.max(self.compute_waited_copy);
         Ok(())
+    }
+
+    fn sync_compute_if_needed(&mut self, device: &DeviceInner) -> Result<(), GpuError> {
+        if self.compute_drained() {
+            Ok(())
+        } else {
+            self.sync_compute(device)
+        }
     }
 
     fn whir_staging(&mut self, device: &DeviceInner, bytes: usize) -> Result<Handle, GpuError> {
@@ -485,7 +562,9 @@ impl ProofContext {
                 let counter = device.arena.wrapping_add(SCRATCH_PARTIALS as usize * 16);
                 cuda_memset_async(counter, 0, size_of::<u32>(), device.compute)
             };
-            state.check("cudaMemsetAsync", status)
+            state.check("cudaMemsetAsync", status)?;
+            state.compute_tail = 1;
+            Ok(())
         })?;
         Ok(ctx)
     }
@@ -623,6 +702,38 @@ impl ProofContext {
         Ok(self.device().arena.wrapping_byte_add(offset))
     }
 
+    pub(crate) fn cached_graph(&self, key: &GraphCacheKey) -> Option<Handle> {
+        graph_cache()
+            .iter()
+            .find(|entry| entry.key == *key)
+            .map(|entry| ptr::with_exposed_provenance_mut(entry.exec))
+    }
+
+    pub(crate) fn store_cached_graph(&self, key: GraphCacheKey, exec: Handle) -> Option<Handle> {
+        let ordinal = key.ordinal;
+        let mut cache = graph_cache();
+        let mut evicted = None;
+        if let Some(pos) = cache.iter().position(|entry| entry.key == key) {
+            let old = cache.swap_remove(pos);
+            evicted = Some(ptr::with_exposed_provenance_mut(old.exec));
+        } else if cache
+            .iter()
+            .filter(|entry| entry.key.ordinal == ordinal)
+            .count()
+            >= MAX_CACHED_GRAPHS
+        {
+            if let Some(pos) = cache.iter().position(|entry| entry.key.ordinal == ordinal) {
+                let old = cache.remove(pos);
+                evicted = Some(ptr::with_exposed_provenance_mut(old.exec));
+            }
+        }
+        cache.push(CachedGraph {
+            key,
+            exec: exec.expose_provenance(),
+        });
+        evicted
+    }
+
     pub(crate) fn destroy_graph(&self, graph: Handle) {
         let mut state = lock(&self.inner.state);
         state.pending_graphs.push(graph.addr());
@@ -665,7 +776,7 @@ impl ProofContext {
                 )
             };
             state.check("cudaStreamWaitEvent", status)?;
-            state.compute_waited_copy = copy.serial;
+            state.compute_waited_copy = state.compute_waited_copy.max(copy.serial);
         }
 
         Ok(())
@@ -917,7 +1028,7 @@ impl ProofContext {
             return Ok(Vec::new());
         }
         self.selected(|device, state| {
-            state.sync_compute(device)?;
+            state.sync_compute_if_needed(device)?;
             super::telemetry::whir_query_waits(1);
             reads
                 .iter()
@@ -946,7 +1057,7 @@ impl ProofContext {
     }
 
     pub(super) fn sync_whir_compute(&self) -> Result<(), GpuError> {
-        self.selected(|device, state| state.sync_compute(device))
+        self.selected(|device, state| state.sync_compute_if_needed(device))
     }
 
     fn host_copy(
@@ -962,7 +1073,7 @@ impl ProofContext {
         }
         self.selected(|device, state| {
             self.wait_for_copy(state, std::iter::once(index))?;
-            state.sync_compute(device)?;
+            state.sync_compute_if_needed(device)?;
             // SAFETY: the caller's slice and table both span bytes. The stream
             // sync above orders this blocking copy after prior region access.
             let status = unsafe { cuda_memcpy(dest, source, bytes, direction) };
@@ -1031,6 +1142,7 @@ impl ProofContext {
                 return Err(GpuError::Busy { ordinal });
             }
         };
+        purge_arena_graphs(inner.ordinal, inner.arena.addr());
         let released = inner.release_resources();
         healthy?;
         released
@@ -1067,10 +1179,14 @@ impl ContextInner {
         unsafe {
             let selected = state.check("cudaSetDevice", cuda_set_device(self.device.ordinal));
             let compute = state.sync_compute(&self.device);
-            let copy = state.check(
-                "cudaStreamSynchronize",
-                cuda_stream_synchronize(self.device.copy),
-            );
+            let copy = if selected.is_ok() && state.fault.is_none() && state.copy_drained() {
+                Ok(())
+            } else {
+                state.check(
+                    "cudaStreamSynchronize",
+                    cuda_stream_synchronize(self.device.copy),
+                )
+            };
             if selected.is_ok() && copy.is_ok() {
                 state.copy_complete = state.copy_tail;
             } else if state.copy_complete < state.copy_tail {
@@ -1086,6 +1202,9 @@ impl Drop for ContextInner {
         let mut state = lock(&self.state);
         let fenced = self.drain_locked(&mut state);
         self.flush_graphs_locked(&mut state, !fenced);
+        if fenced && state.fault.is_some() {
+            purge_arena_graphs(self.device.ordinal, self.device.arena.addr());
+        }
         let whir_idle = state.whir_staged == 0 && !state.whir_readbacks_pending;
         if let Err(error) = state.healthy() {
             self.device.record_fault(error);

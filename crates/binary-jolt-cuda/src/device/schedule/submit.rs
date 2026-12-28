@@ -8,25 +8,23 @@ use binary_jolt_transcript::schedule::{EndState, Failure, Op, Run, Schedule, Val
 #[cfg(test)]
 use binary_jolt_verifier::whir::error::WhirError;
 use jolt_field::F128;
-use tracing::Level;
 
 use super::compile::{Span, Step, FIELDS};
 use super::{Dense, PreparedSchedule, ScheduleError, SchedulePlan, TailMode};
-use crate::device::context::lock;
+use crate::device::context::{CachedStep, GraphCacheKey};
 #[cfg(all(feature = "test-utils", feature = "cuda"))]
 use crate::device::ffi::vram;
 use crate::device::ffi::{
     bjg_schedule, bjg_schedule_grind, bjg_schedule_round, cuda_graph_destroy,
-    cuda_graph_exec_destroy, cuda_graph_instantiate, cuda_graph_launch, cuda_graph_launch_timed,
-    cuda_stream_begin_capture, cuda_stream_end_capture, Handle, Status, SUCCESS,
+    cuda_graph_exec_destroy, cuda_graph_instantiate, cuda_graph_launch, cuda_stream_begin_capture,
+    cuda_stream_end_capture, Handle, Status, SUCCESS,
 };
 use crate::device::plan::{SCRATCH_PARTIALS, SPONGE_OFFSET};
-use crate::device::{telemetry, DeviceTable, GpuError, Scalar};
+use crate::device::{telemetry, DeviceTable, GpuError, ProofContext, Scalar};
 
 mod timing;
 #[cfg(any(test, feature = "test-utils"))]
 pub use self::timing::receipts;
-use self::timing::{EventPair, RouterTimings};
 
 const TAIL_MAX_PAIRS: usize = 1 << 16;
 const TAIL_PERSISTENT_MAX_PAIRS: usize = 4_096;
@@ -72,23 +70,6 @@ impl DenseTail {
             self.n,
             [self.left, self.right, a, b, c, d, self.challenge].map(|p| p.addr()),
         )
-    }
-}
-
-type GraphKey = (usize, Option<(u64, [usize; 7])>);
-
-pub(super) struct Captured {
-    key: GraphKey,
-    exec: usize,
-}
-
-impl Drop for PreparedSchedule<'_> {
-    fn drop(&mut self) {
-        if let Some(graph) = lock(&self.graph).take() {
-            self.commands
-                .ctx
-                .destroy_graph(ptr::with_exposed_provenance_mut(graph.exec));
-        }
     }
 }
 
@@ -264,7 +245,6 @@ impl SchedulePlan {
         if matches!(mode, TailMode::Graph)
             || (matches!(mode, TailMode::Auto)
                 && pairs.is_some_and(|n| n >= TAIL_PERSISTENT_MAX_PAIRS))
-            || self.external(cut, pairs.is_some())
             || self.last_grind.is_some_and(|span| span >= cut)
         {
             TailMode::Graph
@@ -284,9 +264,6 @@ pub(super) struct PendingSchedule<'a> {
     plan: &'a SchedulePlan,
     data: Option<DeviceTable<F128>>,
     _halves: Option<[DeviceTable<F128>; 4]>,
-    timings: Option<RouterTimings>,
-    graph_launch_ns: u64,
-    first_record: Option<EventPair>,
     whir: bool,
 }
 
@@ -312,14 +289,7 @@ impl PendingSchedule<'_> {
         };
         let ctx = &data.ctx;
         let plan = self.plan;
-        let receipt = if let Some(timings) = self.timings.take() {
-            ctx.sync()?;
-            let graph_sync_ns = diagnostic_now_ns();
-            let bytes =
-                tracing::info_span!("cuda.router_cycles.d2h").in_scope(|| data.to_host())?;
-            timings.emit(self.graph_launch_ns, graph_sync_ns)?;
-            tracing::info_span!("cuda.router_cycles.receipt").in_scope(|| plan.receipt(&bytes))
-        } else if self.whir {
+        let receipt = if self.whir {
             // The leased data table was ordered by ctx.launch. Queue the receipt
             // on that stream before the one compute fence for this window.
             let mut values = vec![F128::default(); data.len()];
@@ -330,17 +300,8 @@ impl PendingSchedule<'_> {
             } else {
                 ctx.whir_download(&mut [receipt])?;
             }
-            if let Some(events) = self.first_record.take() {
-                #[cfg(all(feature = "test-utils", feature = "cuda"))]
-                vram::mark("whir_complete", ctx.device().compute.addr(), 0, 0);
-                let device_ms = events.elapsed_ms()?;
-                let span = tracing::info_span!("cuda.whir.open.first_record", device_ms).entered();
-                drop(span);
-                if let Err(error) = events.close() {
-                    ctx.record_worker_fault(&error);
-                    return Err(error.into());
-                }
-            }
+            #[cfg(all(feature = "test-utils", feature = "cuda"))]
+            vram::mark("whir_complete", ctx.device().compute.addr(), 0, 0);
             plan.receipt(&values)
         } else {
             plan.receipt(&data.to_host()?)
@@ -401,6 +362,12 @@ impl PreparedSchedule<'_> {
             });
         }
         let cut = if large == 0 { 0 } else { plan.rounds[large] };
+        if plan.external(cut, pairs.is_some()) {
+            return Ok(Dispatch {
+                cut: plan.spans.len(),
+                tail: TailMode::PerRound,
+            });
+        }
         Ok(Dispatch {
             cut,
             tail: plan.tail_mode(mode, cut, pairs),
@@ -451,7 +418,7 @@ impl PreparedSchedule<'_> {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
         let inputs = Values::new(vec![None; count as usize], Vec::new());
-        let (run, data) = self.execute(start, &inputs, &(), TailMode::Auto, None, false)?;
+        let (run, data) = self.execute(start, &inputs, &(), TailMode::Auto, None)?;
         Ok((run, data.into_read_only(), FIELDS as usize))
     }
 
@@ -467,15 +434,8 @@ impl PreparedSchedule<'_> {
             return Err(ScheduleError::ForeignSchedule);
         }
         let window = WhirTail { finalize, overflow };
-        self.execute(
-            start,
-            values,
-            producer,
-            TailMode::Graph,
-            Some(window),
-            false,
-        )
-        .map(|(run, _)| run)
+        self.execute(start, values, producer, TailMode::PerRound, Some(window))
+            .map(|(run, _)| run)
     }
 
     pub(super) fn submit_router_cycles<'a>(
@@ -485,11 +445,7 @@ impl PreparedSchedule<'_> {
         producer: &'a impl Producer,
         mode: TailMode,
     ) -> Result<PendingSchedule<'a>, ScheduleError> {
-        #[cfg(any(test, feature = "test-utils"))]
-        let timing = telemetry::diagnostic_enabled();
-        #[cfg(not(any(test, feature = "test-utils")))]
-        let timing = false;
-        self.submit_async_inner(start, values, producer, mode, None, timing)
+        self.submit_async(start, values, producer, mode)
     }
 
     fn execute(
@@ -499,10 +455,9 @@ impl PreparedSchedule<'_> {
         producer: &impl Producer,
         mode: TailMode,
         window: Option<WhirTail<'_>>,
-        timing: bool,
     ) -> Result<(Run, DeviceTable<F128>), ScheduleError> {
         let finalize = window.as_ref().map(|tail| tail.finalize);
-        self.submit_async_inner(start, values, producer, mode, finalize, timing)?
+        self.submit_async_inner(start, values, producer, mode, finalize)?
             .readback(window.and_then(|tail| tail.overflow))
     }
 
@@ -513,7 +468,7 @@ impl PreparedSchedule<'_> {
         producer: &'a impl Producer,
         mode: TailMode,
     ) -> Result<PendingSchedule<'a>, ScheduleError> {
-        self.submit_async_inner(start, values, producer, mode, None, false)
+        self.submit_async_inner(start, values, producer, mode, None)
     }
 
     fn submit_async_inner<'a>(
@@ -523,16 +478,19 @@ impl PreparedSchedule<'_> {
         producer: &'a impl Producer,
         mode: TailMode,
         finalize: Option<&Finalize<'_>>,
-        timing: bool,
     ) -> Result<PendingSchedule<'a>, ScheduleError> {
         let ctx = &self.commands.ctx;
         let plan = self.plan;
         producer.check_schedule(&plan.schedule)?;
         let job = producer.fused_dense();
-        let dispatch = self.partition(job, producer.auto_stream_rounds(plan.rounds.len()), mode)?;
-        let timing = timing && dispatch.cut == 0 && matches!(dispatch.tail, TailMode::Graph);
-        let upload =
-            timing.then(|| tracing::info_span!("cuda.router_cycles.schedule_upload").entered());
+        let dispatch = if finalize.is_some() {
+            Dispatch {
+                cut: plan.spans.len(),
+                tail: TailMode::PerRound,
+            }
+        } else {
+            self.partition(job, producer.auto_stream_rounds(plan.rounds.len()), mode)?
+        };
         let input = plan.input(start, values)?;
         let halves = job
             .map(|d| {
@@ -548,7 +506,6 @@ impl PreparedSchedule<'_> {
             })
             .transpose()?;
         let data = plan.upload(ctx, plan.data_id, &input)?;
-        drop(upload);
         let mut dense = job.zip(halves.as_ref()).map(|(d, halves)| DenseTail {
             left: d.left.device(),
             right: d.right.device(),
@@ -566,12 +523,8 @@ impl PreparedSchedule<'_> {
             .chain(halves.iter().flatten().map(|table| &table.lease))
             .chain(inputs.iter().map(|table| &table.lease));
         let mut outcome = Ok(SUCCESS);
-        let mut timings = None;
-        let mut graph_launch_ns = 0u64;
+        let mut evicted = None;
         let whir = plan.is_whir(ctx);
-        // The fused window includes the first reduction. Measure it inside the
-        // graph without splitting the launch or adding a host wait.
-        let mut first_record = None;
         #[cfg(all(feature = "test-utils", feature = "cuda"))]
         vram::mark(
             if whir { "whir_submit" } else { "submit" },
@@ -580,21 +533,6 @@ impl PreparedSchedule<'_> {
             0,
         );
         ctx.launch_leases("CUDA schedule", leases, |stream| {
-            if timing {
-                match RouterTimings::new(&plan.spans) {
-                    Ok(record) => {
-                        record.emit_plan();
-                        timings = Some(record);
-                    }
-                    Err(status) => return status,
-                }
-            }
-            if whir && tracing::enabled!(Level::INFO) {
-                match EventPair::new() {
-                    Ok(events) => first_record = Some(events),
-                    Err(status) => return status,
-                }
-            }
             let ops = self.commands.device().cast();
             let state = data.device_mut();
             let at = |slot| state.wrapping_add(slot as usize * size_of::<F128>());
@@ -617,19 +555,9 @@ impl PreparedSchedule<'_> {
                     )
                 }
             };
-            let enqueue = |dense: &mut Option<DenseTail>, spans: &[Span], offset: usize| {
+            let enqueue = |dense: &mut Option<DenseTail>, spans: &[Span]| {
                 let mut width = 0;
-                for (i, span) in spans.iter().enumerate() {
-                    let event = timings
-                        .as_ref()
-                        .and_then(|record| record.step(i + offset))
-                        .or_else(|| first_record.as_ref().filter(|_| i + offset == 0));
-                    if let Some(event) = event {
-                        let status = event.begin(stream);
-                        if status != SUCCESS {
-                            return Ok(status);
-                        }
-                    }
+                for span in spans {
                     let status = match span.step {
                         Step::Interpret(binding) => {
                             if let (Some(current), Some(slot)) = (dense.as_mut(), binding) {
@@ -690,57 +618,41 @@ impl PreparedSchedule<'_> {
                     if status != SUCCESS {
                         return Ok(status);
                     }
-                    if let Some(event) = event {
-                        let status = event.end(stream);
-                        if status != SUCCESS {
-                            return Ok(status);
-                        }
-                    }
                 }
                 Ok(SUCCESS)
             };
             let (prefix, tail) = plan.spans.split_at(dispatch.cut);
-            outcome = enqueue(&mut dense, prefix, 0).and_then(|status| {
+            outcome = enqueue(&mut dense, prefix).and_then(|status| {
                 if status != SUCCESS {
                     return Ok(status);
                 }
                 match dispatch.tail {
-                    TailMode::PerRound => Ok(SUCCESS),
+                    TailMode::PerRound => Ok(match finalize {
+                        Some(finalize) => finalize(&data, &plan.challenges, stream),
+                        None => SUCCESS,
+                    }),
                     TailMode::Graph => {
-                        let key = (!timing
-                            && finalize.is_none()
-                            && !plan.external(dispatch.cut, job.is_some()))
-                        .then(|| (dispatch.cut, dense.as_ref().map(DenseTail::key)));
-                        let _submit = timing.then(|| {
-                            tracing::info_span!("cuda.router_cycles.graph_submit").entered()
-                        });
-                        launch_graph(
-                            &mut lock(&self.graph),
-                            key,
-                            stream,
-                            timing.then_some(&mut graph_launch_ns),
-                            || {
-                                if let Some(record) = &timings {
-                                    let status = record.graph.begin(stream);
-                                    if status != SUCCESS {
-                                        return Ok(status);
-                                    }
-                                    let status = enqueue(&mut dense, tail, dispatch.cut)?;
-                                    return Ok(if status == SUCCESS {
-                                        record.graph.end(stream)
-                                    } else {
-                                        status
-                                    });
-                                }
-                                let status = enqueue(&mut dense, tail, dispatch.cut)?;
-                                Ok(match finalize {
-                                    Some(finalize) if status == SUCCESS => {
-                                        finalize(&data, &plan.challenges, stream)
-                                    }
-                                    _ => status,
+                        let key = GraphCacheKey {
+                            ordinal: ctx.device().ordinal,
+                            arena_addr: ctx.scratch().addr(),
+                            commands_addr: ops.addr(),
+                            data_addr: state.addr(),
+                            round_at: plan.round_at,
+                            multiprocessors: ctx.device().multiprocessors,
+                            spans: tail
+                                .iter()
+                                .map(|span| {
+                                    let step = match span.step {
+                                        Step::Interpret(slot) => CachedStep::Interpret(slot),
+                                        Step::Grind(bits) => CachedStep::Grind(bits),
+                                        Step::Produce { .. } => CachedStep::DenseRound,
+                                    };
+                                    (span.ops.start, span.ops.end, step)
                                 })
-                            },
-                        )
+                                .collect(),
+                            dense: dense.as_ref().map(DenseTail::key),
+                        };
+                        launch_graph(ctx, key, stream, &mut evicted, || enqueue(&mut dense, tail))
                     }
                     TailMode::Persistent | TailMode::Auto => {
                         let begin = tail.first().map_or(0, |span| span.ops.start);
@@ -754,35 +666,24 @@ impl PreparedSchedule<'_> {
             });
             outcome.as_ref().copied().unwrap_or(SUCCESS)
         })?;
+        if let Some(handle) = evicted {
+            ctx.destroy_graph(handle);
+        }
         let _ = outcome?;
         Ok(PendingSchedule {
             plan,
             data: Some(data),
             _halves: halves,
-            timings,
-            graph_launch_ns,
-            first_record,
             whir,
         })
     }
 }
 
-fn diagnostic_now_ns() -> u64 {
-    #[cfg(any(test, feature = "test-utils"))]
-    {
-        telemetry::monotonic_ns()
-    }
-    #[cfg(not(any(test, feature = "test-utils")))]
-    {
-        0
-    }
-}
-
 fn launch_graph(
-    cached: &mut Option<Captured>,
-    key: Option<GraphKey>,
+    ctx: &ProofContext,
+    key: GraphCacheKey,
     stream: Handle,
-    launched_ns: Option<&mut u64>,
+    evicted: &mut Option<Handle>,
     enqueue: impl FnOnce() -> Result<Status, ScheduleError>,
 ) -> Result<Status, ScheduleError> {
     const THREAD_LOCAL: i32 = 1;
@@ -790,18 +691,10 @@ fn launch_graph(
     let mut exec = ptr::null_mut();
     // SAFETY: the context locks submission and selects this stream's device.
     unsafe {
-        if let Some(old) = cached.take() {
-            let handle = ptr::with_exposed_provenance_mut(old.exec);
-            if Some(&old.key) == key.as_ref() {
-                #[cfg(all(feature = "test-utils", feature = "cuda"))]
-                vram::mark("reuse", stream.addr(), old.exec, 0);
-                *cached = Some(old);
-                return Ok(cuda_graph_launch(handle, stream));
-            }
-            let status = cuda_graph_exec_destroy(handle);
-            if status != SUCCESS {
-                return Ok(status);
-            }
+        if let Some(handle) = ctx.cached_graph(&key) {
+            #[cfg(all(feature = "test-utils", feature = "cuda"))]
+            vram::mark("reuse", stream.addr(), handle.addr(), 0);
+            return Ok(cuda_graph_launch(handle, stream));
         }
         #[cfg(all(feature = "test-utils", feature = "cuda"))]
         let capture = vram::capture(stream);
@@ -833,13 +726,10 @@ fn launch_graph(
         };
         status = close(graph, cuda_graph_destroy, status);
         if status == SUCCESS && !exec.is_null() {
-            status = cuda_graph_launch_timed(exec, stream, launched_ns);
+            status = cuda_graph_launch(exec, stream);
         }
-        if let Some(key) = key.filter(|_| status == SUCCESS && !exec.is_null()) {
-            *cached = Some(Captured {
-                key,
-                exec: exec.expose_provenance(),
-            });
+        if status == SUCCESS && !exec.is_null() {
+            *evicted = ctx.store_cached_graph(key, exec);
         } else {
             status = close(exec, cuda_graph_exec_destroy, status);
         }
@@ -852,8 +742,8 @@ fn launch_graph(
 }
 
 #[cfg(feature = "cuda")]
-pub(crate) fn submit_graph(stream: Handle, enqueue: impl FnOnce() -> Status) -> Status {
-    launch_graph(&mut None, None, stream, None, || Ok(enqueue())).unwrap_or(1) // cudaErrorInvalidValue
+pub(crate) fn submit_graph(_stream: Handle, enqueue: impl FnOnce() -> Status) -> Status {
+    enqueue()
 }
 
 // keep: (b) a certificate grind between upload and encode must preserve the first WHIR twiddle.
