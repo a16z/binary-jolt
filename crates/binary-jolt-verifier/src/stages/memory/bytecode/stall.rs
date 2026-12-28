@@ -68,7 +68,8 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&exit_event());
     let lanes = domain.private_array(sent)?;
-    let stall = |shift| TraceRead::Stall {
+    let stall = |shift| TraceRead::Cycle {
+        column: 0,
         point: rho.clone(),
         shift,
     };

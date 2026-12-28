@@ -27,6 +27,7 @@ use binary_jolt_verifier::stages::reduce::cycles::family::FamilyClaims;
 use binary_jolt_verifier::stages::reduce::ports::LateInputs;
 use jolt_prover::ProverError;
 use jolt_transcript::ClearDomain;
+mod cut;
 pub(crate) mod gf;
 mod lookup;
 pub(super) mod openings;
@@ -968,6 +969,10 @@ fn prove_from_outer<
     if let Some(column) = &stall_column {
         let trace = (witness.layout(), witness.host_bits()?);
         stall::prove(checked, column, trace, (&mut transcript, &mut wire), sends)?;
+    }
+    if cut::host(checked).is_some() {
+        let columns = cut::columns(checked, witness.layout(), witness.host_bits()?)?;
+        cut::prove(columns, (&mut transcript, &mut wire), sends)?;
     }
     prefix::prove(prefix, (&mut transcript, &mut wire), sends)?;
     sends.conclude(&mut transcript, &mut wire)?;
