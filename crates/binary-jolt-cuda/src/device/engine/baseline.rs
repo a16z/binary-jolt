@@ -5,10 +5,12 @@
 
 use std::ops::RangeInclusive;
 
-use binary_jolt_transcript::schedule::{EndState, Run, Schedule, Values};
-use jolt_field::F128;
+use binary_jolt_kernels::outer::lane_rows::IRREGULAR;
+use binary_jolt_transcript::schedule::{EndState, Failure, Run, Schedule, Values};
+use jolt_field::{Zero, F128};
 
 use super::memory_read::RamOutputInputs;
+use crate::device::schedule::outer::RowPatches;
 use crate::device::schedule::ram::address::{AddressLayout, AddressTables};
 use crate::device::schedule::ram::batch::{Batch, BoundMember, LocalStep, Member as BatchMember};
 use crate::device::schedule::ram::cycle::{chunk_fields, cycle_member, CycleTables};
@@ -22,9 +24,79 @@ use crate::device::schedule::registers::{
     RegistersRead,
 };
 use crate::device::schedule::ScheduleError;
-use crate::device::{DeviceTable, ProofContext, Shape, TableId};
+use crate::device::{fits, DeviceTable, DeviceTelemetry, ProofContext, Refusal, Shape, TableId};
 use crate::GpuError;
-use binary_jolt_transcript::schedule::Failure;
+
+/// Thread-local CUDA submission and synchronization counters sampled around one batch run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TelemetrySnapshot {
+    pub launches: u64,
+    pub graph_nodes: u64,
+    pub waits: u64,
+}
+
+impl TelemetrySnapshot {
+    /// Captures the current thread's telemetry and synchronization wait counters.
+    pub fn now() -> Self {
+        let local = DeviceTelemetry::local();
+        Self {
+            launches: local.launches,
+            graph_nodes: local.graph_nodes,
+            waits: DeviceTelemetry::local_waits(),
+        }
+    }
+
+    /// Computes counter deltas from `earlier` to `self`.
+    pub fn since(self, earlier: Self) -> Self {
+        Self {
+            launches: self.launches.saturating_sub(earlier.launches),
+            graph_nodes: self.graph_nodes.saturating_sub(earlier.graph_nodes),
+            waits: self.waits.saturating_sub(earlier.waits),
+        }
+    }
+}
+
+/// Returns the admitted arena byte footprint for `shape` without allocating a device.
+pub fn arena_bytes(shape: &Shape) -> Result<u64, Refusal> {
+    fits(shape).map(|plan| plan.bytes())
+}
+
+/// Uploads resident-checked 2-word outer flags (with zero irregular patches) and seals them
+/// via [`RowPatches::on_device`] for apples-to-apples resident benchmarking.
+pub fn resident_row_patches(
+    ctx: &ProofContext,
+    [flag_id, patch_id]: [TableId<F128>; 2],
+    flags: &[u8],
+) -> Result<RowPatches, ScheduleError> {
+    if flags.iter().any(|&flag| (flag & IRREGULAR) != 0) {
+        return Err(shape_err());
+    }
+    let flag_table = upload_bytes(ctx, flag_id, flags)?;
+    let patch_table = DeviceTable::from_host(ctx, patch_id, &[F128::zero()])?;
+    // SAFETY: `flags` has `flags.len()` initialized bytes, zero `IRREGULAR` bits,
+    // and caller certifies resident-checked regular invariants for its 2-word table.
+    unsafe { RowPatches::on_device(flag_table, patch_table, flags.len(), 0) }
+}
+
+/// Uploads a pre-packed `[addr | store_flag]` RAM trace directly (two cycles per `F128`)
+/// without allocating intermediate host `u64`/`bool` vectors.
+pub fn upload_packed_ram_trace(
+    ctx: &ProofContext,
+    id: TableId<F128>,
+    packed: &[F128],
+    address_bits: usize,
+    log_t: usize,
+) -> Result<RamTrace, ScheduleError> {
+    let expected_fields = 1usize
+        .checked_shl(u32::try_from(log_t).map_err(|_| shape_err())?)
+        .map(|cycles| cycles / 2)
+        .ok_or_else(shape_err)?;
+    if !(1..=32).contains(&address_bits) || packed.len() != expected_fields {
+        return Err(shape_err());
+    }
+    let table = DeviceTable::from_host(ctx, id, packed)?;
+    Ok(RamTrace::from_expansion(table, address_bits, log_t))
+}
 
 /// Reserves an uninitialized device scratch table in `ctx` for spike harness benchmarks.
 pub fn reserve_bank(

@@ -25,8 +25,17 @@ pub const ENGINE_PARTIALS_FIELDS: usize = 9 * MAX_BLOCKS as usize;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EngineMetrics {
     pub launches: usize,
+    pub kernels: usize,
     pub readbacks: usize,
     pub tail_rounds: usize,
+}
+
+fn kernel_count_for(call: &str) -> usize {
+    match call {
+        "bje_ram_addr_radix" | "bje_ram_cycle_prepare" => 3,
+        "bje_reg_checkpoints" | "bje_ram_addr_checkpoints" => 2,
+        _ => 1,
+    }
 }
 
 /// Arena table IDs shared by every batch execution on the engine.
@@ -63,6 +72,7 @@ pub(crate) struct BatchSession<'a> {
     state: DeviceTable<BatchState>,
     partials: DeviceTable<F128>,
     launches: usize,
+    kernels: usize,
 }
 
 impl<'a> BatchSession<'a> {
@@ -89,6 +99,7 @@ impl<'a> BatchSession<'a> {
             state,
             partials,
             launches: 0,
+            kernels: 0,
         })
     }
 
@@ -147,6 +158,7 @@ impl<'a> BatchSession<'a> {
         all.extend_from_slice(extra_leases);
         self.ctx.launch_leases(call, all.iter().copied(), kernel)?;
         self.launches += 1;
+        self.kernels += kernel_count_for(call);
         Ok(())
     }
 
@@ -363,6 +375,7 @@ impl<'a> BatchSession<'a> {
             run,
             EngineMetrics {
                 launches: self.launches,
+                kernels: self.kernels,
                 readbacks: 1,
                 tail_rounds,
             },

@@ -485,11 +485,11 @@ mod cpu_ref {
 
     pub(crate) const LANE_ROWS: usize = 1 << LANE_ROW_VARIABLES;
     const THETA_4: F128 = F128::from_raw(1u128 << 4);
-    const FLAG_RIGHT_KEY: u8 = 1;
-    const FLAG_LESS_THAN: u8 = 2;
-    const FLAG_ZERO: u8 = 8;
-    const FLAG_CONST_A: u8 = 16;
-    const FLAG_CONST_B: u8 = 32;
+    pub(crate) const FLAG_RIGHT_KEY: u8 = 1;
+    pub(crate) const FLAG_LESS_THAN: u8 = 2;
+    pub(crate) const FLAG_ZERO: u8 = 8;
+    pub(crate) const FLAG_CONST_A: u8 = 16;
+    pub(crate) const FLAG_CONST_B: u8 = 32;
 
     /// LSB-first multilinear equality table: `point[k]` selects bit `k` of the index.
     pub(crate) fn eq_table_cpu(point: &[F128]) -> Vec<F128> {
@@ -1872,11 +1872,13 @@ fn cpu_reference_sinks_satisfy_run_host() {
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
 mod device_spike {
     use std::env;
+    use std::ops::Range;
     use std::time::Instant;
 
     use binary_jolt_cuda::device::engine::baseline::{
-        reserve_bank, run_existing_memory_read, upload_bytes, ExistingMemoryReadInputs,
-        ExistingMemoryReadShape,
+        arena_bytes, reserve_bank, resident_row_patches, run_existing_memory_read, upload_bytes,
+        upload_packed_ram_trace, ExistingMemoryReadInputs, ExistingMemoryReadShape,
+        TelemetrySnapshot,
     };
     use binary_jolt_cuda::device::engine::bisect::{
         bisect_eq_split, bisect_eq_suffix, bisect_fused_round, bisect_ram_addr_fold,
@@ -1896,18 +1898,20 @@ mod device_spike {
     use binary_jolt_cuda::device::schedule::registers::pack_operands;
     use binary_jolt_cuda::device::schedule::{SchedulePlan, TailMode};
     use binary_jolt_cuda::{Device, DeviceTable, ProofContext, Shape, TableId};
-    use binary_jolt_kernels::outer::lane_rows::IRREGULAR;
     use binary_jolt_transcript::schedule::{
         run_host, EndState, Output as WireOutput, Run, Schedule, Values,
     };
     use binary_jolt_verifier::hash_suite::HashSuite;
+    use binary_jolt_verifier::stages::spartan::lane::LANE_ROW_VARIABLES;
     use jolt_field::{One, Zero, F128};
     use rand_chacha::rand_core::SeedableRng;
     use rand_chacha::ChaCha20Rng;
+    use rayon::prelude::*;
 
     use super::cpu_ref::{
         assert_runs_byte_identical, bind_low_cpu, eq_table_cpu, CpuMemoryReadSink, CpuOuterSink,
-        MemoryReadFixture, OuterFixture, SparseCpuOuterSink,
+        MemoryReadFixture, OuterFixture, SparseCpuOuterSink, FLAG_CONST_A, FLAG_CONST_B,
+        FLAG_LESS_THAN, FLAG_RIGHT_KEY, FLAG_ZERO,
     };
     use super::{
         build_memory_read_schedule_protocol, build_outer_schedule_protocol,
@@ -2472,345 +2476,1017 @@ mod device_spike {
         }
     }
 
-    // keep: (a) public contract: RTX 5090 side-by-side timing harness comparing the batch engine against existing spartan.outer and memory.read schedules on identical inputs
+    const RAM_STORE_BIT: u64 = 1u64 << 63;
+
+    #[inline]
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    #[inline]
+    fn splitmix_f128(state: &mut u64) -> F128 {
+        let lo = u128::from(splitmix64(state));
+        let hi = u128::from(splitmix64(state));
+        F128::from_raw(lo | (hi << 64))
+    }
+
+    fn build_byte_lift(lift: &[F128; 64]) -> [[F128; 256]; 8] {
+        let mut table = [[F128::zero(); 256]; 8];
+        for (byte_idx, slot) in table.iter_mut().enumerate() {
+            let base = byte_idx * 8;
+            for v in 1..256usize {
+                let lsb = v.trailing_zeros() as usize;
+                slot[v] = slot[v & (v - 1)] + lift[base + lsb];
+            }
+        }
+        table
+    }
+
+    #[inline]
+    fn lift_u64_fast(table: &[[F128; 256]; 8], word: u64) -> F128 {
+        let bytes = word.to_le_bytes();
+        table[0][usize::from(bytes[0])]
+            + table[1][usize::from(bytes[1])]
+            + table[2][usize::from(bytes[2])]
+            + table[3][usize::from(bytes[3])]
+            + table[4][usize::from(bytes[4])]
+            + table[5][usize::from(bytes[5])]
+            + table[6][usize::from(bytes[6])]
+            + table[7][usize::from(bytes[7])]
+    }
+
+    fn median_and_min(samples: &mut [f64]) -> (f64, f64) {
+        samples.sort_by(f64::total_cmp);
+        let min = samples[0];
+        let n = samples.len();
+        let median = if (n & 1) == 1 {
+            samples[n / 2]
+        } else {
+            0.5 * (samples[n / 2 - 1] + samples[n / 2])
+        };
+        (median, min)
+    }
+
+    /// Low-RAM, parallel-generated `spartan.outer` benchmark fixture packed directly
+    /// into device-ready `F128` buffers (avoids double-buffering `Vec<u64>` at T26).
+    struct BenchOuterFixture {
+        words_packed: Vec<F128>,
+        flags: Vec<u8>,
+        tau: Vec<F128>,
+    }
+
+    impl BenchOuterFixture {
+        fn regular_3word(seed: u64, log_t: usize) -> Self {
+            let cycles = 1usize << log_t;
+            let mut words_packed = vec![F128::zero(); 3 * (cycles / 2)];
+            let mut flags = vec![0u8; cycles];
+            const CHUNK_PAIRS: usize = 1 << 14;
+            words_packed
+                .par_chunks_mut(3 * CHUNK_PAIRS)
+                .zip(flags.par_chunks_mut(2 * CHUNK_PAIRS))
+                .enumerate()
+                .for_each(|(chunk_idx, (w_chunk, f_chunk))| {
+                    let mut s = seed ^ (chunk_idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                    let pairs = f_chunk.len() / 2;
+                    for p in 0..pairs {
+                        let a0 = splitmix64(&mut s);
+                        let b0 = splitmix64(&mut s);
+                        let c0 = a0 & b0;
+                        let rk0 = (splitmix64(&mut s) & 1) != 0;
+                        let lt0 = rk0 && ((a0 & 1) != 0);
+                        f_chunk[2 * p] = (if rk0 { FLAG_RIGHT_KEY } else { 0 })
+                            | (if lt0 { FLAG_LESS_THAN } else { 0 });
+
+                        let a1 = splitmix64(&mut s);
+                        let b1 = splitmix64(&mut s);
+                        let c1 = a1 & b1;
+                        let rk1 = (splitmix64(&mut s) & 1) != 0;
+                        let lt1 = rk1 && ((a1 & 1) != 0);
+                        f_chunk[2 * p + 1] = (if rk1 { FLAG_RIGHT_KEY } else { 0 })
+                            | (if lt1 { FLAG_LESS_THAN } else { 0 });
+
+                        w_chunk[3 * p] = F128::from_raw(u128::from(a0) | (u128::from(b0) << 64));
+                        w_chunk[3 * p + 1] =
+                            F128::from_raw(u128::from(c0) | (u128::from(a1) << 64));
+                        w_chunk[3 * p + 2] =
+                            F128::from_raw(u128::from(b1) | (u128::from(c1) << 64));
+                    }
+                });
+            let mut tau_s = seed ^ 0xA5A5_5A5A_1234_5678;
+            let tau: Vec<F128> = (0..LANE_ROW_VARIABLES + log_t)
+                .map(|_| splitmix_f128(&mut tau_s))
+                .collect();
+            Self {
+                words_packed,
+                flags,
+                tau,
+            }
+        }
+
+        fn resident_2word(seed: u64, log_t: usize) -> Self {
+            let cycles = 1usize << log_t;
+            let mut words_packed = vec![F128::zero(); cycles];
+            let mut flags = vec![0u8; cycles];
+            const CHUNK: usize = 1 << 15;
+            words_packed
+                .par_chunks_mut(CHUNK)
+                .zip(flags.par_chunks_mut(CHUNK))
+                .enumerate()
+                .for_each(|(chunk_idx, (w_chunk, f_chunk))| {
+                    let mut s = seed ^ (chunk_idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                    let base = chunk_idx * CHUNK;
+                    for (local, (w_dst, f_dst)) in
+                        w_chunk.iter_mut().zip(f_chunk.iter_mut()).enumerate()
+                    {
+                        let c = base + local;
+                        match c % 5 {
+                            0 => {
+                                *f_dst = FLAG_ZERO;
+                            }
+                            1 => {
+                                let a = if ((c / 5) & 1) == 0 { u64::MAX } else { 0 };
+                                let b = splitmix64(&mut s);
+                                let rk = (splitmix64(&mut s) & 1) != 0;
+                                let lt = rk && ((a & 1) != 0);
+                                *f_dst = FLAG_CONST_A
+                                    | (if rk { FLAG_RIGHT_KEY } else { 0 })
+                                    | (if lt { FLAG_LESS_THAN } else { 0 });
+                                *w_dst = F128::from_raw(u128::from(a) | (u128::from(b) << 64));
+                            }
+                            2 => {
+                                let a = splitmix64(&mut s);
+                                let b = if ((c / 5) & 1) == 0 { u64::MAX } else { 0 };
+                                *f_dst = FLAG_CONST_B;
+                                *w_dst = F128::from_raw(u128::from(a) | (u128::from(b) << 64));
+                            }
+                            _ => {
+                                let a = splitmix64(&mut s);
+                                let b = splitmix64(&mut s);
+                                *f_dst = 0;
+                                *w_dst = F128::from_raw(u128::from(a) | (u128::from(b) << 64));
+                            }
+                        }
+                    }
+                });
+            let mut tau_s = seed ^ 0x5A5A_A5A5_8765_4321;
+            let tau: Vec<F128> = (0..LANE_ROW_VARIABLES + log_t)
+                .map(|_| splitmix_f128(&mut tau_s))
+                .collect();
+            Self {
+                words_packed,
+                flags,
+                tau,
+            }
+        }
+    }
+
+    type BenchOutputPacked = (Vec<F128>, Vec<F128>, Range<u64>, Vec<F128>);
+
+    /// Low-RAM, parallel-generated `memory.read` benchmark fixture modeled on a steady
+    /// mask-63 chunk of block 26437503 (`reg_bits=5`, `ram_bits=25`, 5 protected ranges,
+    /// ~62.5% idle / ~25% load / ~12.5% store RAM mix, ~75% register writes).
+    struct BenchMemoryReadFixture {
+        reg_ops_packed: Vec<F128>,
+        reg_inc: Vec<F128>,
+        reg_coeffs: [F128; 3],
+        reg_initial: Vec<F128>,
+        ram_trace_packed: Vec<F128>,
+        ram_inc: Vec<F128>,
+        ram_initial: Vec<(u64, u64)>,
+        ram_lift: [F128; 64],
+        ram_ranges: Vec<Range<u64>>,
+        ram_gamma: F128,
+        r_cycle: Vec<F128>,
+        output: Option<BenchOutputPacked>,
+        claims: Vec<F128>,
+    }
+
+    impl BenchMemoryReadFixture {
+        fn generate(
+            seed: u64,
+            log_t: usize,
+            reg_bits: usize,
+            ram_bits: usize,
+            has_output: bool,
+        ) -> Self {
+            let cycles = 1usize << log_t;
+            let reg_count = 1usize << reg_bits;
+            let ram_words = 1usize << ram_bits;
+
+            let mut meta_s = seed;
+            let reg_coeffs = [
+                splitmix_f128(&mut meta_s),
+                splitmix_f128(&mut meta_s),
+                splitmix_f128(&mut meta_s),
+            ];
+            let reg_initial: Vec<F128> =
+                (0..reg_count).map(|_| splitmix_f128(&mut meta_s)).collect();
+            let ram_lift: [F128; 64] = std::array::from_fn(|_| splitmix_f128(&mut meta_s));
+            let byte_lift = build_byte_lift(&ram_lift);
+
+            let init_count = (ram_words / 2).min(65_536).max(1);
+            let init_step = (ram_words / init_count).max(1) as u64;
+            let ram_initial: Vec<(u64, u64)> = (0..init_count)
+                .map(|i| ((i as u64) * init_step, splitmix64(&mut meta_s)))
+                .collect();
+
+            // 5 sorted, disjoint protected ranges matching production `PROTECTED_RANGES = 5`.
+            let step = (ram_words as u64) / 16;
+            let ram_ranges = if step >= 2 {
+                vec![
+                    0..step,
+                    (2 * step)..(3 * step),
+                    (5 * step)..(6 * step),
+                    (8 * step)..(9 * step + 1),
+                    (11 * step)..(12 * step),
+                ]
+            } else {
+                vec![0..1]
+            };
+            let ram_gamma = splitmix_f128(&mut meta_s);
+            let r_cycle: Vec<F128> = (0..log_t).map(|_| splitmix_f128(&mut meta_s)).collect();
+            let lo_bits = log_t / 2;
+            let eq_lo = eq_table_cpu(&r_cycle[..lo_bits]);
+            let eq_hi = eq_table_cpu(&r_cycle[lo_bits..]);
+
+            // Phase A: RAM trace + increments + streaming RAM claim (ram_state dropped
+            // before allocating register tables to keep T26 peak host RSS below 3 GiB).
+            let mut ram_trace_packed = vec![F128::zero(); cycles / 2];
+            let mut ram_inc = vec![F128::zero(); cycles];
+            let ram_span = (ram_words - 1) as u64;
+            const RAM_CHUNK_PAIRS: usize = 1 << 14;
+            let ram_seed = seed ^ 0x1111_2222_3333_4444;
+            ram_trace_packed
+                .par_chunks_mut(RAM_CHUNK_PAIRS)
+                .zip(ram_inc.par_chunks_mut(2 * RAM_CHUNK_PAIRS))
+                .enumerate()
+                .for_each(|(chunk_idx, (t_chunk, inc_chunk))| {
+                    let mut s = ram_seed ^ (chunk_idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                    for (p, t_dst) in t_chunk.iter_mut().enumerate() {
+                        let mut packed = [0u64; 2];
+                        for (lane, slot) in packed.iter_mut().enumerate() {
+                            let u = splitmix64(&mut s);
+                            let kind = u & 7;
+                            if kind < 5 {
+                                // 62.5% idle non-memory cycle (`addr = 0, !store`).
+                                *slot = 0;
+                                inc_chunk[2 * p + lane] = F128::zero();
+                            } else {
+                                let addr = 1 + ((u >> 3) % ram_span);
+                                let is_store = kind == 7;
+                                *slot = addr | if is_store { RAM_STORE_BIT } else { 0 };
+                                inc_chunk[2 * p + lane] = if is_store {
+                                    let delta = splitmix64(&mut s);
+                                    lift_u64_fast(&byte_lift, delta)
+                                } else {
+                                    F128::zero()
+                                };
+                            }
+                        }
+                        *t_dst =
+                            F128::from_raw(u128::from(packed[0]) | (u128::from(packed[1]) << 64));
+                    }
+                });
+
+            let mut ram_claim = F128::zero();
+            let output = if has_output {
+                let mut ram_words_state = vec![0u64; ram_words];
+                for &(a, w) in &ram_initial {
+                    ram_words_state[a as usize] = w;
+                }
+                let mut ram_state = vec![F128::zero(); ram_words];
+                for &(a, w) in &ram_initial {
+                    ram_state[a as usize] = lift_u64_fast(&byte_lift, w);
+                }
+                // Replay chunk seeds to also track exact final u64 words for `ram_output_check`.
+                let mut chunk_s = ram_seed;
+                let mut chunk_idx = 0usize;
+                for (hi, &w_hi) in eq_hi.iter().enumerate() {
+                    let mut block_ram = F128::zero();
+                    for (lo, &w_lo) in eq_lo.iter().enumerate() {
+                        let j = (hi << lo_bits) | lo;
+                        if j.is_multiple_of(2 * RAM_CHUNK_PAIRS) {
+                            chunk_s =
+                                ram_seed ^ (chunk_idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                            chunk_idx += 1;
+                        }
+                        let u = splitmix64(&mut chunk_s);
+                        let delta = if (u & 7) == 7 {
+                            splitmix64(&mut chunk_s)
+                        } else {
+                            0
+                        };
+                        let raw = ram_trace_packed[j >> 1].to_raw();
+                        let w = if (j & 1) == 0 {
+                            raw as u64
+                        } else {
+                            (raw >> 64) as u64
+                        };
+                        let is_store = (w & RAM_STORE_BIT) != 0;
+                        let addr = (w & !RAM_STORE_BIT) as usize;
+                        let mut val = ram_state[addr];
+                        if is_store {
+                            let inc = ram_inc[j];
+                            if ram_ranges.iter().any(|r| r.contains(&(addr as u64))) {
+                                val += ram_gamma * inc;
+                            }
+                            ram_state[addr] += inc;
+                            ram_words_state[addr] ^= delta;
+                        }
+                        block_ram += w_lo * val;
+                    }
+                    ram_claim += w_hi * block_ram;
+                }
+                drop(ram_state);
+                let win_start = (ram_words as u64 / 4).min(ram_words as u64 - 2);
+                let win_end = (win_start + (ram_words as u64 / 4).max(2)).min(ram_words as u64);
+                let window = win_start..win_end;
+                let mut io_words = vec![0u64; ram_words];
+                io_words[window.start as usize..window.end as usize]
+                    .copy_from_slice(&ram_words_state[window.start as usize..window.end as usize]);
+                let final_packed = pack_words(&ram_words_state);
+                drop(ram_words_state);
+                let io_packed = pack_words(&io_words);
+                drop(io_words);
+                let tau_out: Vec<F128> =
+                    (0..ram_bits).map(|_| splitmix_f128(&mut meta_s)).collect();
+                Some((final_packed, io_packed, window, tau_out))
+            } else {
+                let mut ram_state = vec![F128::zero(); ram_words];
+                for &(a, w) in &ram_initial {
+                    ram_state[a as usize] = lift_u64_fast(&byte_lift, w);
+                }
+                for (hi, &w_hi) in eq_hi.iter().enumerate() {
+                    let mut block_ram = F128::zero();
+                    for (lo, &w_lo) in eq_lo.iter().enumerate() {
+                        let j = (hi << lo_bits) | lo;
+                        let raw = ram_trace_packed[j >> 1].to_raw();
+                        let w = if (j & 1) == 0 {
+                            raw as u64
+                        } else {
+                            (raw >> 64) as u64
+                        };
+                        let is_store = (w & RAM_STORE_BIT) != 0;
+                        let addr = (w & !RAM_STORE_BIT) as usize;
+                        let mut val = ram_state[addr];
+                        if is_store {
+                            let inc = ram_inc[j];
+                            if ram_ranges.iter().any(|r| r.contains(&(addr as u64))) {
+                                val += ram_gamma * inc;
+                            }
+                            ram_state[addr] += inc;
+                        }
+                        block_ram += w_lo * val;
+                    }
+                    ram_claim += w_hi * block_ram;
+                }
+                None
+            };
+
+            // Phase B: Registers operands + increments + streaming register claim.
+            let mut reg_ops_packed = vec![F128::zero(); cycles.div_ceil(4)];
+            let mut reg_inc = vec![F128::zero(); cycles];
+            let reg_mask = (reg_count - 1) as u32;
+            const REG_CHUNK_QUADS: usize = 1 << 13;
+            let reg_seed = seed ^ 0x5555_6666_7777_8888;
+            reg_ops_packed
+                .par_chunks_mut(REG_CHUNK_QUADS)
+                .zip(reg_inc.par_chunks_mut(4 * REG_CHUNK_QUADS))
+                .enumerate()
+                .for_each(|(chunk_idx, (op_chunk, inc_chunk))| {
+                    let mut s = reg_seed ^ (chunk_idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                    for (q, op_dst) in op_chunk.iter_mut().enumerate() {
+                        let mut field_raw = 0u128;
+                        for lane in 0..4usize {
+                            let u = splitmix64(&mut s);
+                            let rs1 = (u as u32) & reg_mask;
+                            let rs2 = ((u >> 6) as u32) & reg_mask;
+                            let rd = ((u >> 12) as u32) & reg_mask;
+                            let store = ((u >> 18) & 3) == 0;
+                            let word = rs1 | (rs2 << 6) | (rd << 12) | (u32::from(store) << 18);
+                            field_raw |= u128::from(word) << (32 * lane);
+                            inc_chunk[4 * q + lane] = if store {
+                                F128::zero()
+                            } else {
+                                splitmix_f128(&mut s)
+                            };
+                        }
+                        *op_dst = F128::from_raw(field_raw);
+                    }
+                });
+
+            let mut reg_state = reg_initial.clone();
+            let mut reg_claim = F128::zero();
+            for (hi, &w_hi) in eq_hi.iter().enumerate() {
+                let mut block_reg = F128::zero();
+                for (lo, &w_lo) in eq_lo.iter().enumerate() {
+                    let j = (hi << lo_bits) | lo;
+                    let word =
+                        ((reg_ops_packed[j >> 2].to_raw() >> ((j & 3) * 32)) & 0xffff_ffff) as u32;
+                    let rs1 = (word & 0x3f) as usize;
+                    let rs2 = ((word >> 6) & 0x3f) as usize;
+                    let rd = ((word >> 12) & 0x3f) as usize;
+                    let store = ((word >> 18) & 1) != 0;
+                    let sum = reg_coeffs[0] * reg_state[rs1]
+                        + reg_coeffs[1] * reg_state[rs2]
+                        + reg_coeffs[2] * reg_state[rd];
+                    block_reg += w_lo * sum;
+                    if !store {
+                        reg_state[rd] += reg_inc[j];
+                    }
+                }
+                reg_claim += w_hi * block_reg;
+            }
+
+            let mut claims = vec![reg_claim, ram_claim];
+            if has_output {
+                claims.push(F128::zero());
+            }
+            Self {
+                reg_ops_packed,
+                reg_inc,
+                reg_coeffs,
+                reg_initial,
+                ram_trace_packed,
+                ram_inc,
+                ram_initial,
+                ram_lift,
+                ram_ranges,
+                ram_gamma,
+                r_cycle,
+                output,
+                claims,
+            }
+        }
+    }
+
+    struct OuterBenchResult {
+        engine_ms: f64,
+        engine_min_ms: f64,
+        engine_launches: usize,
+        engine_syncs: u64,
+        existing_ms: f64,
+        existing_min_ms: f64,
+        existing_launches: u64,
+        existing_graph_nodes: u64,
+        existing_syncs: u64,
+        engine_vram_bytes: u64,
+        existing_vram_bytes: u64,
+        combined_vram_bytes: u64,
+        fixture_ms: f64,
+    }
+
+    struct OuterBenchSpec<'a> {
+        label: &'a str,
+        log_t: usize,
+        resident: bool,
+        iters: usize,
+        dry_run: bool,
+        sched: &'a Schedule,
+        vals: &'a Values,
+        start: &'a EndState,
+        lowered: &'a LoweredSchedule,
+    }
+
+    fn bench_outer_variant(spec: &OuterBenchSpec<'_>) -> OuterBenchResult {
+        let log_t = spec.log_t;
+        let resident = spec.resident;
+        let iters = spec.iters;
+        let cycles = 1usize << log_t;
+        let t_fix = Instant::now();
+        let fixture = if resident {
+            BenchOuterFixture::resident_2word(0x5090_0011, log_t)
+        } else {
+            BenchOuterFixture::regular_3word(0x5090_0001, log_t)
+        };
+        let fixture_ms = t_fix.elapsed().as_secs_f64() * 1e3;
+
+        let plan = OuterPlan::new(spec.sched, log_t).unwrap();
+        let [a_len, b_len] = outer_bank_fields(log_t).unwrap();
+        let (cycle_eq_host, windows) = plan.cycle_equality(&fixture.tau).unwrap();
+        let (row_eq_host, row_window) = plan.row_equality(&fixture.tau).unwrap();
+        let word_fields = fixture.words_packed.len();
+        let flag_fields = fixture.flags.len().div_ceil(16);
+
+        // Compute exact isolated VRAM for each side (`live = 11..=11` avoids phantom 0..=10).
+        let engine_vram_bytes = {
+            let mut s = Shape::new(1, 1, Vec::new());
+            let _ = OuterShape::declare(&mut s, spec.lowered, log_t, BindOrder::RowsFirst, 11..=11)
+                .unwrap();
+            let _ = s.table::<F128>(word_fields, 11..=11).unwrap();
+            let _ = s.table::<F128>(flag_fields, 11..=11).unwrap();
+            let _ = s.table::<F128>(1, 11..=11).unwrap();
+            arena_bytes(&s).unwrap()
+        };
+        let existing_vram_bytes = {
+            let mut s = Shape::new(1, 1, Vec::new());
+            let _ = SchedulePlan::new(&mut s, spec.sched.clone()).unwrap();
+            for k in 0..6 {
+                let _ = s
+                    .table::<F128>(if k < 3 { a_len } else { b_len }, 11..=11)
+                    .unwrap();
+            }
+            let _ = s.table::<F128>(fixture.tau.len(), 11..=11).unwrap();
+            let _ = s.table::<F128>(cycle_eq_host.len(), 11..=11).unwrap();
+            let _ = s.table::<F128>(row_eq_host.len(), 11..=11).unwrap();
+            let _ = s.table::<F128>(OUTER_SCRATCH_FIELDS, 11..=11).unwrap();
+            let _ = s.table::<F128>(word_fields, 11..=11).unwrap();
+            let _ = s.table::<F128>(flag_fields, 11..=11).unwrap();
+            let _ = s.table::<F128>(1, 11..=11).unwrap();
+            arena_bytes(&s).unwrap()
+        };
+
+        // Combined side-by-side arena: shared `words` in `11..=12`, engine working in `11..=11`,
+        // existing working in `12..=12`, `Shape::new(log_t.min(23), ...)` saturates 16 MiB DMA
+        // slabs without whole-proof phantom reservations colliding at T26.
+        let mut shape = Shape::new(log_t.min(23) as u32, 1, Vec::new());
+        let outer_shape = OuterShape::declare(
+            &mut shape,
+            spec.lowered,
+            log_t,
+            BindOrder::RowsFirst,
+            11..=11,
+        )
+        .unwrap();
+        let lowered = SchedulePlan::new(&mut shape, spec.sched.clone()).unwrap();
+        let banks: [_; 6] = std::array::from_fn(|k| {
+            shape
+                .table::<F128>(if k < 3 { a_len } else { b_len }, 12..=12)
+                .unwrap()
+        });
+        let tau_id = shape.table::<F128>(fixture.tau.len(), 12..=12).unwrap();
+        let eq_id = shape.table::<F128>(cycle_eq_host.len(), 12..=12).unwrap();
+        let row_eq_id = shape.table::<F128>(row_eq_host.len(), 12..=12).unwrap();
+        let scratch_id = shape.table::<F128>(OUTER_SCRATCH_FIELDS, 12..=12).unwrap();
+        let words_id = shape.table::<F128>(word_fields, 11..=12).unwrap();
+        let eng_flags_id = shape.table::<F128>(flag_fields, 11..=11).unwrap();
+        let ext_flags_id = shape.table::<F128>(flag_fields, 12..=12).unwrap();
+        let ext_patches_id = shape.table::<F128>(1, 12..=12).unwrap();
+        let combined_vram_bytes = arena_bytes(&shape).unwrap();
+
+        if spec.dry_run {
+            return OuterBenchResult {
+                engine_ms: 0.0,
+                engine_min_ms: 0.0,
+                engine_launches: 0,
+                engine_syncs: 0,
+                existing_ms: 0.0,
+                existing_min_ms: 0.0,
+                existing_launches: 0,
+                existing_graph_nodes: 0,
+                existing_syncs: 0,
+                engine_vram_bytes,
+                existing_vram_bytes,
+                combined_vram_bytes,
+                fixture_ms,
+            };
+        }
+
+        let dev = Device::new(0, &shape).unwrap();
+        let ctx = dev.begin().unwrap();
+        let words_t = DeviceTable::from_host(&ctx, words_id, &fixture.words_packed).unwrap();
+        drop(fixture.words_packed);
+        let tau_host = fixture.tau;
+
+        // Engine phase uses only `11..=11` + shared `words_t` (`11..=12`), then drops
+        // `eng_flags_t` before the existing phase leases `12..=12` (arena-aliasing steps).
+        let (eng_run, eng_metrics, engine_ms, engine_min_ms, engine_syncs) = {
+            let eng_flags_t = upload_bytes(&ctx, eng_flags_id, &fixture.flags).unwrap();
+            let inputs = OuterInputs {
+                words: &words_t,
+                flags: &eng_flags_t,
+                patches: None,
+                patch_count: 0,
+                resident_words: resident,
+                active_cycles: cycles,
+                tau: &tau_host,
+                resident_zero_round0: resident,
+            };
+
+            // Warm-up engine (excluded from timing).
+            let (eng_run, eng_metrics) = run_spartan_outer(
+                &ctx,
+                &outer_shape,
+                spec.sched,
+                spec.start,
+                spec.vals,
+                &inputs,
+            )
+            .unwrap();
+            ctx.sync().unwrap();
+
+            let mut eng_samples = Vec::with_capacity(iters);
+            let mut engine_syncs = 0u64;
+            for i in 0..iters {
+                let before = TelemetrySnapshot::now();
+                let t0 = Instant::now();
+                let _ = run_spartan_outer(
+                    &ctx,
+                    &outer_shape,
+                    spec.sched,
+                    spec.start,
+                    spec.vals,
+                    &inputs,
+                )
+                .unwrap();
+                let elapsed_ms = t0.elapsed().as_secs_f64() * 1e3;
+                if i == 0 {
+                    engine_syncs = TelemetrySnapshot::now().since(before).waits;
+                }
+                eng_samples.push(elapsed_ms);
+            }
+            let (engine_ms, engine_min_ms) = median_and_min(&mut eng_samples);
+            (eng_run, eng_metrics, engine_ms, engine_min_ms, engine_syncs)
+        };
+
+        // Existing `FoldedOuter` on the exact same resident `words_t` and flags (`12..=12`).
+        let row_patches = if resident {
+            resident_row_patches(&ctx, [ext_flags_id, ext_patches_id], &fixture.flags).unwrap()
+        } else {
+            RowPatches::upload(&ctx, [ext_flags_id, ext_patches_id], &fixture.flags, &[]).unwrap()
+        };
+        drop(fixture.flags);
+        let a0 = reserve_bank(&ctx, banks[0], a_len).unwrap();
+        let a1 = reserve_bank(&ctx, banks[1], a_len).unwrap();
+        let a2 = reserve_bank(&ctx, banks[2], a_len).unwrap();
+        let b0 = reserve_bank(&ctx, banks[3], b_len).unwrap();
+        let b1 = reserve_bank(&ctx, banks[4], b_len).unwrap();
+        let b2 = reserve_bank(&ctx, banks[5], b_len).unwrap();
+        let tau_t = DeviceTable::from_host(&ctx, tau_id, &tau_host).unwrap();
+        let eq_t = DeviceTable::from_host(&ctx, eq_id, &cycle_eq_host).unwrap();
+        let row_eq_t = DeviceTable::from_host(&ctx, row_eq_id, &row_eq_host).unwrap();
+        let scratch_t =
+            DeviceTable::from_host(&ctx, scratch_id, &vec![F128::zero(); OUTER_SCRATCH_FIELDS])
+                .unwrap();
+        let tables = OuterTables {
+            a: [&a0, &a1, &a2],
+            b: [&b0, &b1, &b2],
+            tau: &tau_t,
+            eq: &eq_t,
+            scratch: &scratch_t,
+        };
+        let rows = RowTables {
+            words: &words_t,
+            patches: &row_patches,
+            eq: &row_eq_t,
+            window: row_window,
+        };
+        let producer = FoldedOuter::with_rows_prefix(&plan, tables, windows, rows, cycles).unwrap();
+        let prepared = lowered.prepare(&ctx).unwrap();
+
+        // Warm-up existing (captures CUDA graph; excluded from timing) + byte-identical check.
+        let warm_before = TelemetrySnapshot::now();
+        let ext_run = prepared
+            .run(spec.start, spec.vals, &producer, TailMode::Auto)
+            .unwrap();
+        let warm_delta = TelemetrySnapshot::now().since(warm_before);
+        assert_runs_byte_identical(spec.label, spec.sched, &eng_run, &ext_run);
+        ctx.sync().unwrap();
+
+        let mut ext_samples = Vec::with_capacity(iters);
+        let mut existing_launches = 0u64;
+        let mut existing_graph_nodes = warm_delta.graph_nodes;
+        let mut existing_syncs = 0u64;
+        for i in 0..iters {
+            let before = TelemetrySnapshot::now();
+            let t0 = Instant::now();
+            let _ = prepared
+                .run(spec.start, spec.vals, &producer, TailMode::Auto)
+                .unwrap();
+            let elapsed_ms = t0.elapsed().as_secs_f64() * 1e3;
+            if i == 0 {
+                let delta = TelemetrySnapshot::now().since(before);
+                existing_launches = delta.launches;
+                existing_graph_nodes = existing_graph_nodes.max(delta.graph_nodes);
+                existing_syncs = delta.waits;
+            }
+            ext_samples.push(elapsed_ms);
+        }
+        let (existing_ms, existing_min_ms) = median_and_min(&mut ext_samples);
+
+        OuterBenchResult {
+            engine_ms,
+            engine_min_ms,
+            engine_launches: eng_metrics.launches,
+            engine_syncs,
+            existing_ms,
+            existing_min_ms,
+            existing_launches,
+            existing_graph_nodes,
+            existing_syncs,
+            engine_vram_bytes,
+            existing_vram_bytes,
+            combined_vram_bytes,
+            fixture_ms,
+        }
+    }
+
+    // keep: (a) public contract: RTX 5090 side-by-side timing harness comparing the batch engine against existing spartan.outer and memory.read schedules on identical inputs up to production T26 block 26437503 geometry
     #[test]
     #[ignore = "device suite: engine spike (RTX 5090 rental)"]
     #[expect(
         clippy::print_stdout,
-        reason = "the rental benchmark harness prints timing and GO/NO-GO verdict JSON"
+        reason = "the rental benchmark harness prints one JSON line per shape with timings, telemetry, and GO/NO-GO verdict"
     )]
     fn device_bench_engine_vs_current() {
         let log_t: usize = env::var("ENGINE_SPIKE_LOG_T")
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(20);
+        let default_ram_bits = match log_t {
+            26.. => 25,
+            24..=25 => 23,
+            _ => 18,
+        };
         let ram_bits: usize = env::var("ENGINE_SPIKE_RAM_BITS")
             .ok()
             .and_then(|s| s.parse().ok())
-            .unwrap_or(18);
+            .unwrap_or(default_ram_bits);
+        let has_output: bool = env::var("ENGINE_SPIKE_HAS_OUTPUT")
+            .ok()
+            .is_some_and(|s| s == "1" || s.eq_ignore_ascii_case("true"));
         let iters: usize = env::var("ENGINE_SPIKE_ITERS")
             .ok()
             .and_then(|s| s.parse().ok())
-            .unwrap_or(5);
+            .unwrap_or(5)
+            .max(5);
+        let dry_run: bool = env::var("ENGINE_SPIKE_DRY_RUN")
+            .ok()
+            .is_some_and(|s| s == "1" || s.eq_ignore_ascii_case("true"));
+        let reg_bits = 5usize;
         let cycles = 1usize << log_t;
+        let ram_words = 1usize << ram_bits;
 
-        // --- 1. Benchmark `spartan.outer` (RowsFirst, 3-word apples-to-apples + 2-word resident) ---
-        let mut outer_fixture =
-            OuterFixture::regular_with_patches(0x5090_0001, log_t, cycles, false);
-        outer_fixture.irregular.clear();
-        for f in &mut outer_fixture.flags {
-            *f &= !IRREGULAR;
-        }
-        let resident_fixture = OuterFixture::resident_checked(0x5090_0011, log_t, cycles);
+        // --- 1. `spartan.outer` (3-word regular + 2-word resident checked, scoped separately) ---
         let (outer_sched, outer_vals) = build_outer_schedule_protocol(log_t);
         let outer_start =
             EndState::capture(&suite_transcript(HashSuite::Sha3_256, b"bench-outer")).unwrap();
         let outer_decl = spartan_outer_decl(log_t, BindOrder::RowsFirst);
         let outer_lowered = LoweredSchedule::lower(&outer_sched, &outer_decl).unwrap();
 
-        let (outer_engine_ms, outer_resident_ms, outer_launches, outer_run) = {
-            let mut shape = Shape::new(log_t as u32, 1, Vec::new());
-            let outer_shape = OuterShape::declare(
-                &mut shape,
-                &outer_lowered,
-                log_t,
-                BindOrder::RowsFirst,
-                0..=0,
-            )
-            .unwrap();
-            let w_id = shape
-                .table(outer_fixture.words_u64.len().div_ceil(2), 0..=0)
-                .unwrap();
-            let f_id = shape
-                .table(outer_fixture.flags.len().div_ceil(16), 0..=0)
-                .unwrap();
-            let p_id = shape.table(1, 0..=0).unwrap();
-            let dev = Device::new(0, &shape).unwrap();
-            let ctx = dev.begin().unwrap();
-            let (words, flags, patches) =
-                upload_outer_fixture(&ctx, [w_id, f_id, p_id], &outer_fixture);
-            let inputs = OuterInputs {
-                words: &words,
-                flags: &flags,
-                patches: patches.as_ref(),
-                patch_count: 0,
-                resident_words: false,
-                active_cycles: cycles,
-                tau: &outer_fixture.tau,
-                resident_zero_round0: false,
-            };
-            let (run, metrics) = run_spartan_outer(
-                &ctx,
-                &outer_shape,
-                &outer_sched,
-                &outer_start,
-                &outer_vals,
-                &inputs,
-            )
-            .unwrap();
-            ctx.sync().unwrap();
-            let mut best_ms = f64::MAX;
-            for _ in 0..iters {
-                let t0 = Instant::now();
-                let _ = run_spartan_outer(
-                    &ctx,
-                    &outer_shape,
-                    &outer_sched,
-                    &outer_start,
-                    &outer_vals,
-                    &inputs,
-                )
-                .unwrap();
-                ctx.sync().unwrap();
-                best_ms = best_ms.min(t0.elapsed().as_secs_f64() * 1e3);
-            }
-            drop((words, flags, patches));
+        let outer_3w = bench_outer_variant(&OuterBenchSpec {
+            label: "bench-outer-3word-parity",
+            log_t,
+            resident: false,
+            iters,
+            dry_run,
+            sched: &outer_sched,
+            vals: &outer_vals,
+            start: &outer_start,
+            lowered: &outer_lowered,
+        });
+        let outer_res = bench_outer_variant(&OuterBenchSpec {
+            label: "bench-outer-resident-parity",
+            log_t,
+            resident: true,
+            iters,
+            dry_run,
+            sched: &outer_sched,
+            vals: &outer_vals,
+            start: &outer_start,
+            lowered: &outer_lowered,
+        });
 
-            let (r_words, r_flags, r_patches) =
-                upload_outer_fixture(&ctx, [w_id, f_id, p_id], &resident_fixture);
-            let r_inputs = OuterInputs {
-                words: &r_words,
-                flags: &r_flags,
-                patches: r_patches.as_ref(),
-                patch_count: 0,
-                resident_words: true,
-                active_cycles: cycles,
-                tau: &resident_fixture.tau,
-                resident_zero_round0: true,
-            };
-            let _ = run_spartan_outer(
-                &ctx,
-                &outer_shape,
-                &outer_sched,
-                &outer_start,
-                &outer_vals,
-                &r_inputs,
-            )
-            .unwrap();
-            ctx.sync().unwrap();
-            let mut res_best_ms = f64::MAX;
-            for _ in 0..iters {
-                let t0 = Instant::now();
-                let _ = run_spartan_outer(
-                    &ctx,
-                    &outer_shape,
-                    &outer_sched,
-                    &outer_start,
-                    &outer_vals,
-                    &r_inputs,
-                )
-                .unwrap();
-                ctx.sync().unwrap();
-                res_best_ms = res_best_ms.min(t0.elapsed().as_secs_f64() * 1e3);
-            }
-            (best_ms, res_best_ms, metrics.launches, run)
-        };
+        // --- 2. `memory.read` (steady block 26437503 geometry: reg_bits=5, protected, optional output) ---
+        let t_mem_fix = Instant::now();
+        let mem_fixture =
+            BenchMemoryReadFixture::generate(0x5090_0002, log_t, reg_bits, ram_bits, has_output);
+        let mem_fixture_ms = t_mem_fix.elapsed().as_secs_f64() * 1e3;
 
-        let (outer_existing_ms, outer_existing_run) = {
-            let mut shape = Shape::new(log_t as u32, 1, Vec::new());
-            let plan = OuterPlan::new(&outer_sched, log_t).unwrap();
-            let lowered = SchedulePlan::new(&mut shape, outer_sched.clone()).unwrap();
-            let [a_len, b_len] = outer_bank_fields(log_t).unwrap();
-            let banks: [_; 6] = std::array::from_fn(|k| {
-                shape
-                    .table::<F128>(if k < 3 { a_len } else { b_len }, 0..=0)
-                    .unwrap()
-            });
-            let (cycle_eq_host, windows) = plan.cycle_equality(&outer_fixture.tau).unwrap();
-            let (row_eq_host, row_window) = plan.row_equality(&outer_fixture.tau).unwrap();
-            let tau_id = shape.table::<F128>(outer_fixture.tau.len(), 0..=0).unwrap();
-            let eq_id = shape.table::<F128>(cycle_eq_host.len(), 0..=0).unwrap();
-            let row_eq_id = shape.table::<F128>(row_eq_host.len(), 0..=0).unwrap();
-            let scratch_id = shape.table::<F128>(OUTER_SCRATCH_FIELDS, 0..=0).unwrap();
-            let [_c, word_fields, flag_fields, _p] = row_fields(log_t, 0).unwrap();
-            let words_id = shape.table::<F128>(word_fields, 0..=0).unwrap();
-            let flags_id = shape.table::<F128>(flag_fields, 0..=0).unwrap();
-            let patches_id = shape.table::<F128>(1, 0..=0).unwrap();
-
-            let dev = Device::new(0, &shape).unwrap();
-            let ctx = dev.begin().unwrap();
-            let words_t =
-                DeviceTable::from_host(&ctx, words_id, &pack_words(&outer_fixture.words_u64))
-                    .unwrap();
-            let row_patches =
-                RowPatches::upload(&ctx, [flags_id, patches_id], &outer_fixture.flags, &[])
-                    .unwrap();
-            let a0 = reserve_bank(&ctx, banks[0], a_len).unwrap();
-            let a1 = reserve_bank(&ctx, banks[1], a_len).unwrap();
-            let a2 = reserve_bank(&ctx, banks[2], a_len).unwrap();
-            let b0 = reserve_bank(&ctx, banks[3], b_len).unwrap();
-            let b1 = reserve_bank(&ctx, banks[4], b_len).unwrap();
-            let b2 = reserve_bank(&ctx, banks[5], b_len).unwrap();
-            let tau_t = DeviceTable::from_host(&ctx, tau_id, &outer_fixture.tau).unwrap();
-            let eq_t = DeviceTable::from_host(&ctx, eq_id, &cycle_eq_host).unwrap();
-            let row_eq_t = DeviceTable::from_host(&ctx, row_eq_id, &row_eq_host).unwrap();
-            let scratch_t =
-                DeviceTable::from_host(&ctx, scratch_id, &vec![F128::zero(); OUTER_SCRATCH_FIELDS])
-                    .unwrap();
-            let tables = OuterTables {
-                a: [&a0, &a1, &a2],
-                b: [&b0, &b1, &b2],
-                tau: &tau_t,
-                eq: &eq_t,
-                scratch: &scratch_t,
-            };
-            let rows = RowTables {
-                words: &words_t,
-                patches: &row_patches,
-                eq: &row_eq_t,
-                window: row_window,
-            };
-            let producer =
-                FoldedOuter::with_rows_prefix(&plan, tables, windows, rows, cycles).unwrap();
-            let prepared = lowered.prepare(&ctx).unwrap();
-            let run = prepared
-                .run(&outer_start, &outer_vals, &producer, TailMode::Auto)
-                .unwrap();
-            ctx.sync().unwrap();
-            let mut best_ms = f64::MAX;
-            for _ in 0..iters {
-                let t0 = Instant::now();
-                let _ = prepared
-                    .run(&outer_start, &outer_vals, &producer, TailMode::Auto)
-                    .unwrap();
-                ctx.sync().unwrap();
-                best_ms = best_ms.min(t0.elapsed().as_secs_f64() * 1e3);
-            }
-            (best_ms, run)
-        };
-        assert_runs_byte_identical(
-            "bench-outer-parity",
-            &outer_sched,
-            &outer_run,
-            &outer_existing_run,
-        );
-
-        // --- 2. Benchmark `memory.read` (3 members: registers + protected RAM + output check) ---
-        let mem_fixture = MemoryReadFixture::generate(0x5090_0002, log_t, 5, ram_bits, true, true);
-        let mem_claims = mem_fixture.streaming_claims();
-        let (mem_sched, _) = build_memory_read_schedule_protocol(log_t, ram_bits, true);
+        let (mem_sched, _) = build_memory_read_schedule_protocol(log_t, ram_bits, has_output);
         let mut mem_fields = vec![None; mem_sched.slot_counts().0 as usize];
         let mem_claim_range = mem_sched.batch_claim().unwrap().inputs;
-        for (i, &c) in mem_claims.iter().enumerate() {
+        for (i, &c) in mem_fixture.claims.iter().enumerate() {
             mem_fields[(mem_claim_range.start as usize) + i] = Some(c);
         }
         let mut mem_vals = Values::new(mem_fields, Vec::new());
         mem_vals.mark_derived(mem_claim_range).unwrap();
         let mem_start =
             EndState::capture(&suite_transcript(HashSuite::Sha3_256, b"bench-mem")).unwrap();
-        let mem_decl = memory_read_decl(log_t, 5, ram_bits, true, true);
+        let mem_decl = memory_read_decl(log_t, reg_bits, ram_bits, has_output, true);
         let mem_lowered = LoweredSchedule::lower(&mem_sched, &mem_decl).unwrap();
-        let ram_words = 1usize << ram_bits;
+        let init_len = mem_fixture.ram_initial.len().max(1);
+        let ranges_len = mem_fixture.ram_ranges.len().max(1);
 
-        let (mem_engine_ms, mem_launches, mem_existing_ms) = {
-            let mut shape = Shape::new(log_t as u32, 1, Vec::new());
-            let mem_shape = MemoryReadShape::declare(
-                &mut shape,
+        let mem_engine_vram_bytes = {
+            let mut s = Shape::new(1, 1, Vec::new());
+            let _ = MemoryReadShape::declare(
+                &mut s,
                 &mem_lowered,
                 log_t,
-                5,
+                reg_bits,
                 ram_bits,
-                mem_fixture.ram_initial.len().max(1),
-                true,
-                0..=0,
+                init_len,
+                has_output,
+                11..=11,
             )
             .unwrap();
-            let existing_shape = ExistingMemoryReadShape::declare(
-                &mut shape,
+            let _ = s.table::<F128>(cycles.div_ceil(4), 11..=11).unwrap();
+            let _ = s.table::<F128>(cycles, 11..=11).unwrap();
+            let _ = s.table::<F128>(cycles / 2, 11..=11).unwrap();
+            let _ = s.table::<F128>(cycles, 11..=11).unwrap();
+            let _ = s.table::<F128>(init_len, 11..=11).unwrap();
+            let _ = s.table::<F128>(64, 11..=11).unwrap();
+            if has_output {
+                let _ = s.table::<F128>((ram_words / 2).max(1), 11..=11).unwrap();
+                let _ = s.table::<F128>((ram_words / 2).max(1), 11..=11).unwrap();
+            }
+            arena_bytes(&s).unwrap()
+        };
+        let mem_existing_vram_bytes = {
+            let mut s = Shape::new(1, 1, Vec::new());
+            let _ = ExistingMemoryReadShape::declare(
+                &mut s,
                 mem_sched.clone(),
                 log_t,
-                5,
+                reg_bits,
                 ram_bits,
-                true,
-                1..=1,
+                has_output,
+                11..=11,
             )
             .unwrap();
-            let reg_ops_id = shape.table(cycles.div_ceil(4), 0..=1).unwrap();
-            let reg_inc_id = shape.table(cycles, 0..=1).unwrap();
-            let ram_trace_id = shape.table(cycles / 2, 0..=1).unwrap();
-            let ram_inc_id = shape.table(cycles, 0..=1).unwrap();
-            let ram_init_id = shape
-                .table(mem_fixture.ram_initial.len().max(1), 0..=1)
-                .unwrap();
-            let ram_lift_id = shape.table(64, 0..=1).unwrap();
-            let ram_ranges_id = shape
-                .table(mem_fixture.ram_ranges.len().max(1), 0..=1)
-                .unwrap();
-            let out_final_id = shape.table((ram_words / 2).max(1), 0..=1).unwrap();
-            let out_io_id = shape.table((ram_words / 2).max(1), 0..=1).unwrap();
+            let _ = s.table::<F128>(cycles.div_ceil(4), 11..=11).unwrap();
+            let _ = s.table::<F128>(cycles, 11..=11).unwrap();
+            let _ = s.table::<F128>(cycles / 2, 11..=11).unwrap();
+            let _ = s.table::<F128>(cycles, 11..=11).unwrap();
+            let _ = s.table::<F128>(init_len, 11..=11).unwrap();
+            let _ = s.table::<F128>(64, 11..=11).unwrap();
+            let _ = s.table::<F128>(ranges_len, 11..=11).unwrap();
+            if has_output {
+                let _ = s.table::<F128>((ram_words / 2).max(1), 11..=11).unwrap();
+                let _ = s.table::<F128>((ram_words / 2).max(1), 11..=11).unwrap();
+            }
+            arena_bytes(&s).unwrap()
+        };
 
-            let dev = Device::new(0, &shape).unwrap();
-            let ctx = dev.begin().unwrap();
-            let reg_ops_dev = DeviceTable::from_host(
-                &ctx,
-                reg_ops_id,
-                &pack_operands(mem_fixture.reg_ops.iter().copied()),
+        let mut shape = Shape::new(log_t.min(23) as u32, 1, Vec::new());
+        let mem_shape = MemoryReadShape::declare(
+            &mut shape,
+            &mem_lowered,
+            log_t,
+            reg_bits,
+            ram_bits,
+            init_len,
+            has_output,
+            11..=11,
+        )
+        .unwrap();
+        let existing_shape = ExistingMemoryReadShape::declare(
+            &mut shape,
+            mem_sched.clone(),
+            log_t,
+            reg_bits,
+            ram_bits,
+            has_output,
+            12..=12,
+        )
+        .unwrap();
+        let reg_ops_id = shape.table(cycles.div_ceil(4), 11..=12).unwrap();
+        let reg_inc_id = shape.table(cycles, 11..=12).unwrap();
+        let ram_trace_id = shape.table(cycles / 2, 11..=12).unwrap();
+        let ram_inc_id = shape.table(cycles, 11..=12).unwrap();
+        let ram_init_id = shape.table(init_len, 11..=12).unwrap();
+        let ram_lift_id = shape.table(64, 11..=12).unwrap();
+        let ram_ranges_id = shape.table(ranges_len, 11..=12).unwrap();
+        let out_ids = has_output.then(|| {
+            (
+                shape.table((ram_words / 2).max(1), 11..=12).unwrap(),
+                shape.table((ram_words / 2).max(1), 11..=12).unwrap(),
             )
-            .unwrap();
-            let reg_inc_dev =
-                DeviceTable::from_host(&ctx, reg_inc_id, &mem_fixture.reg_inc).unwrap();
-            let ram_trace = RamTrace::upload(
-                &ctx,
-                ram_trace_id,
-                &mem_fixture.ram_addrs,
-                &mem_fixture.ram_stores,
-                ram_bits,
-                log_t,
-            )
-            .unwrap();
-            let ram_inc_dev =
-                DeviceTable::from_host(&ctx, ram_inc_id, &mem_fixture.ram_inc).unwrap();
-            let ram_initial =
-                RamInitial::upload(&ctx, ram_init_id, &mem_fixture.ram_initial, ram_bits).unwrap();
-            let ram_lift_dev =
-                DeviceTable::from_host(&ctx, ram_lift_id, &mem_fixture.ram_lift).unwrap();
-            let ram_ranges =
-                RamRanges::upload(&ctx, ram_ranges_id, &mem_fixture.ram_ranges, ram_bits).unwrap();
-            let (fw_host, io_host, window, tau) = mem_fixture.output.as_ref().unwrap();
-            let fw_dev = DeviceTable::from_host(&ctx, out_final_id, &pack_words(fw_host)).unwrap();
-            let io_dev = DeviceTable::from_host(&ctx, out_io_id, &pack_words(io_host)).unwrap();
+        });
+        let mem_combined_vram_bytes = arena_bytes(&shape).unwrap();
 
-            let engine_inputs = MemoryReadInputs {
-                reg_operands: &reg_ops_dev,
-                reg_inc: &reg_inc_dev,
-                reg_coeffs: mem_fixture.reg_coeffs,
-                reg_initial: &mem_fixture.reg_initial,
-                ram_trace: ram_trace.table(),
-                ram_inc: &ram_inc_dev,
-                ram_initial: ram_initial.table(),
-                ram_initial_count: mem_fixture.ram_initial.len(),
-                ram_lift: &ram_lift_dev,
-                ram_ranges: &mem_fixture.ram_ranges,
-                ram_gamma: mem_fixture.ram_gamma,
-                r_cycle: &mem_fixture.r_cycle,
-                output: Some(RamOutputInputs {
-                    final_words: &fw_dev,
-                    io: &io_dev,
+        if dry_run {
+            println!(
+                "{{\"dry_run\":true,\"log_t\":{log_t},\"ram_bits\":{ram_bits},\"reg_bits\":{reg_bits},\
+                 \"has_output\":{has_output},\"iters\":{iters},\
+                 \"outer_3w_fixture_ms\":{:.1},\"outer_res_fixture_ms\":{:.1},\"mem_fixture_ms\":{mem_fixture_ms:.1},\
+                 \"outer_3w_engine_vram_bytes\":{},\"outer_3w_existing_vram_bytes\":{},\"outer_3w_combined_vram_bytes\":{},\
+                 \"outer_res_engine_vram_bytes\":{},\"outer_res_existing_vram_bytes\":{},\"outer_res_combined_vram_bytes\":{},\
+                 \"mem_engine_vram_bytes\":{mem_engine_vram_bytes},\"mem_existing_vram_bytes\":{mem_existing_vram_bytes},\
+                 \"mem_combined_vram_bytes\":{mem_combined_vram_bytes}}}",
+                outer_3w.fixture_ms,
+                outer_res.fixture_ms,
+                outer_3w.engine_vram_bytes,
+                outer_3w.existing_vram_bytes,
+                outer_3w.combined_vram_bytes,
+                outer_res.engine_vram_bytes,
+                outer_res.existing_vram_bytes,
+                outer_res.combined_vram_bytes,
+            );
+            return;
+        }
+
+        let dev = Device::new(0, &shape).unwrap();
+        let ctx = dev.begin().unwrap();
+        let reg_ops_dev =
+            DeviceTable::from_host(&ctx, reg_ops_id, &mem_fixture.reg_ops_packed).unwrap();
+        drop(mem_fixture.reg_ops_packed);
+        let reg_inc_dev = DeviceTable::from_host(&ctx, reg_inc_id, &mem_fixture.reg_inc).unwrap();
+        drop(mem_fixture.reg_inc);
+        let ram_trace = upload_packed_ram_trace(
+            &ctx,
+            ram_trace_id,
+            &mem_fixture.ram_trace_packed,
+            ram_bits,
+            log_t,
+        )
+        .unwrap();
+        drop(mem_fixture.ram_trace_packed);
+        let ram_inc_dev = DeviceTable::from_host(&ctx, ram_inc_id, &mem_fixture.ram_inc).unwrap();
+        drop(mem_fixture.ram_inc);
+        let ram_initial_count = mem_fixture.ram_initial.len();
+        let ram_initial =
+            RamInitial::upload(&ctx, ram_init_id, &mem_fixture.ram_initial, ram_bits).unwrap();
+        drop(mem_fixture.ram_initial);
+        let ram_lift_dev =
+            DeviceTable::from_host(&ctx, ram_lift_id, &mem_fixture.ram_lift).unwrap();
+        let ram_ranges =
+            RamRanges::upload(&ctx, ram_ranges_id, &mem_fixture.ram_ranges, ram_bits).unwrap();
+        let out_dev = mem_fixture.output.map(|(fw_host, io_host, window, tau)| {
+            let (fw_id, io_id) = out_ids.unwrap();
+            let fw_dev = DeviceTable::from_host(&ctx, fw_id, &fw_host).unwrap();
+            let io_dev = DeviceTable::from_host(&ctx, io_id, &io_host).unwrap();
+            (fw_dev, io_dev, window, tau)
+        });
+
+        let engine_inputs = MemoryReadInputs {
+            reg_operands: &reg_ops_dev,
+            reg_inc: &reg_inc_dev,
+            reg_coeffs: mem_fixture.reg_coeffs,
+            reg_initial: &mem_fixture.reg_initial,
+            ram_trace: ram_trace.table(),
+            ram_inc: &ram_inc_dev,
+            ram_initial: ram_initial.table(),
+            ram_initial_count,
+            ram_lift: &ram_lift_dev,
+            ram_ranges: &mem_fixture.ram_ranges,
+            ram_gamma: mem_fixture.ram_gamma,
+            r_cycle: &mem_fixture.r_cycle,
+            output: out_dev
+                .as_ref()
+                .map(|(fw_dev, io_dev, window, tau)| RamOutputInputs {
+                    final_words: fw_dev,
+                    io: io_dev,
                     window: window.clone(),
                     tau,
                 }),
-            };
-            let existing_inputs = ExistingMemoryReadInputs {
-                reg_operands: &reg_ops_dev,
-                reg_inc: &reg_inc_dev,
-                reg_coeffs: mem_fixture.reg_coeffs,
-                reg_initial: &mem_fixture.reg_initial,
-                ram_trace: &ram_trace,
-                ram_inc: &ram_inc_dev,
-                ram_initial: &ram_initial,
-                ram_lift: &ram_lift_dev,
-                ram_ranges: &ram_ranges,
-                ram_gamma: mem_fixture.ram_gamma,
-                r_cycle: &mem_fixture.r_cycle,
-                output: Some(RamOutputInputs {
-                    final_words: &fw_dev,
-                    io: &io_dev,
+        };
+        let existing_inputs = ExistingMemoryReadInputs {
+            reg_operands: &reg_ops_dev,
+            reg_inc: &reg_inc_dev,
+            reg_coeffs: mem_fixture.reg_coeffs,
+            reg_initial: &mem_fixture.reg_initial,
+            ram_trace: &ram_trace,
+            ram_inc: &ram_inc_dev,
+            ram_initial: &ram_initial,
+            ram_lift: &ram_lift_dev,
+            ram_ranges: &ram_ranges,
+            ram_gamma: mem_fixture.ram_gamma,
+            r_cycle: &mem_fixture.r_cycle,
+            output: out_dev
+                .as_ref()
+                .map(|(fw_dev, io_dev, window, tau)| RamOutputInputs {
+                    final_words: fw_dev,
+                    io: io_dev,
                     window: window.clone(),
                     tau,
                 }),
-            };
+        };
 
-            let (eng_run, metrics) = run_memory_read(
+        // Warm-up (excluded from timing) + byte-identical parity check.
+        let (eng_run, mem_metrics) = run_memory_read(
+            &ctx,
+            &mem_shape,
+            &mem_sched,
+            &mem_start,
+            &mem_vals,
+            &engine_inputs,
+        )
+        .unwrap();
+        let warm_ext_before = TelemetrySnapshot::now();
+        let ext_run = run_existing_memory_read(
+            &ctx,
+            &existing_shape,
+            &mem_start,
+            &mem_vals,
+            &existing_inputs,
+        )
+        .unwrap();
+        let warm_ext_delta = TelemetrySnapshot::now().since(warm_ext_before);
+        assert_runs_byte_identical("bench-memory-read-parity", &mem_sched, &eng_run, &ext_run);
+        ctx.sync().unwrap();
+
+        let mut mem_eng_samples = Vec::with_capacity(iters);
+        let mut mem_engine_syncs = 0u64;
+        for i in 0..iters {
+            let before = TelemetrySnapshot::now();
+            let t0 = Instant::now();
+            let _ = run_memory_read(
                 &ctx,
                 &mem_shape,
                 &mem_sched,
@@ -2819,7 +3495,23 @@ mod device_spike {
                 &engine_inputs,
             )
             .unwrap();
-            let ext_run = run_existing_memory_read(
+            let elapsed_ms = t0.elapsed().as_secs_f64() * 1e3;
+            if i == 0 {
+                mem_engine_syncs = TelemetrySnapshot::now().since(before).waits;
+            }
+            mem_eng_samples.push(elapsed_ms);
+        }
+        let (mem_engine_ms, mem_engine_min_ms) = median_and_min(&mut mem_eng_samples);
+        ctx.sync().unwrap();
+
+        let mut mem_ext_samples = Vec::with_capacity(iters);
+        let mut mem_existing_launches = 0u64;
+        let mut mem_existing_graph_nodes = warm_ext_delta.graph_nodes;
+        let mut mem_existing_syncs = 0u64;
+        for i in 0..iters {
+            let before = TelemetrySnapshot::now();
+            let t0 = Instant::now();
+            let _ = run_existing_memory_read(
                 &ctx,
                 &existing_shape,
                 &mem_start,
@@ -2827,60 +3519,68 @@ mod device_spike {
                 &existing_inputs,
             )
             .unwrap();
-            assert_runs_byte_identical("bench-memory-read-parity", &mem_sched, &eng_run, &ext_run);
-
-            ctx.sync().unwrap();
-            let mut eng_best = f64::MAX;
-            for _ in 0..iters {
-                let t0 = Instant::now();
-                let _ = run_memory_read(
-                    &ctx,
-                    &mem_shape,
-                    &mem_sched,
-                    &mem_start,
-                    &mem_vals,
-                    &engine_inputs,
-                )
-                .unwrap();
-                ctx.sync().unwrap();
-                eng_best = eng_best.min(t0.elapsed().as_secs_f64() * 1e3);
+            let elapsed_ms = t0.elapsed().as_secs_f64() * 1e3;
+            if i == 0 {
+                let delta = TelemetrySnapshot::now().since(before);
+                mem_existing_launches = delta.launches;
+                mem_existing_graph_nodes = mem_existing_graph_nodes.max(delta.graph_nodes);
+                mem_existing_syncs = delta.waits;
             }
-            let mut ext_best = f64::MAX;
-            for _ in 0..iters {
-                let t0 = Instant::now();
-                let _ = run_existing_memory_read(
-                    &ctx,
-                    &existing_shape,
-                    &mem_start,
-                    &mem_vals,
-                    &existing_inputs,
-                )
-                .unwrap();
-                ctx.sync().unwrap();
-                ext_best = ext_best.min(t0.elapsed().as_secs_f64() * 1e3);
-            }
-            (eng_best, metrics.launches, ext_best)
-        };
+            mem_ext_samples.push(elapsed_ms);
+        }
+        let (mem_existing_ms, mem_existing_min_ms) = median_and_min(&mut mem_ext_samples);
 
-        let outer_ratio = outer_engine_ms / outer_existing_ms;
+        let outer_ratio = outer_3w.engine_ms / outer_3w.existing_ms;
+        let outer_res_ratio = outer_res.engine_ms / outer_res.existing_ms;
         let mem_ratio = mem_engine_ms / mem_existing_ms;
-        let verdict = if outer_ratio <= 1.05 && mem_ratio <= 1.05 {
+        let verdict = if outer_ratio <= 1.05 && outer_res_ratio <= 1.05 && mem_ratio <= 1.05 {
             "GO"
         } else {
             "NO-GO"
         };
         println!(
-            "{{\"log_t\":{log_t},\"ram_bits\":{ram_bits},\"iters\":{iters},\
-             \"spartan_outer_engine_ms\":{outer_engine_ms:.3},\
-             \"spartan_outer_resident_ms\":{outer_resident_ms:.3},\
-             \"spartan_outer_existing_ms\":{outer_existing_ms:.3},\
+            "{{\"log_t\":{log_t},\"ram_bits\":{ram_bits},\"reg_bits\":{reg_bits},\
+             \"has_output\":{has_output},\"has_protection\":true,\
+             \"warmup_iters\":1,\"iters\":{iters},\
+             \"spartan_outer_engine_ms\":{:.3},\"spartan_outer_engine_min_ms\":{:.3},\
+             \"spartan_outer_existing_ms\":{:.3},\"spartan_outer_existing_min_ms\":{:.3},\
              \"spartan_outer_ratio\":{outer_ratio:.4},\
-             \"spartan_outer_launches\":{outer_launches},\
-             \"memory_read_engine_ms\":{mem_engine_ms:.3},\
-             \"memory_read_existing_ms\":{mem_existing_ms:.3},\
+             \"spartan_outer_engine_launches\":{},\"spartan_outer_engine_syncs\":{},\
+             \"spartan_outer_existing_launches\":{},\"spartan_outer_existing_graph_nodes\":{},\"spartan_outer_existing_syncs\":{},\
+             \"spartan_outer_resident_engine_ms\":{:.3},\"spartan_outer_resident_engine_min_ms\":{:.3},\
+             \"spartan_outer_resident_existing_ms\":{:.3},\"spartan_outer_resident_existing_min_ms\":{:.3},\
+             \"spartan_outer_resident_ratio\":{outer_res_ratio:.4},\
+             \"spartan_outer_resident_engine_launches\":{},\"spartan_outer_resident_engine_syncs\":{},\
+             \"spartan_outer_resident_existing_launches\":{},\"spartan_outer_resident_existing_graph_nodes\":{},\"spartan_outer_resident_existing_syncs\":{},\
+             \"memory_read_engine_ms\":{mem_engine_ms:.3},\"memory_read_engine_min_ms\":{mem_engine_min_ms:.3},\
+             \"memory_read_existing_ms\":{mem_existing_ms:.3},\"memory_read_existing_min_ms\":{mem_existing_min_ms:.3},\
              \"memory_read_ratio\":{mem_ratio:.4},\
-             \"memory_read_launches\":{mem_launches},\
-             \"verdict\":\"{verdict}\"}}"
+             \"memory_read_engine_launches\":{},\"memory_read_engine_kernels\":{},\"memory_read_engine_syncs\":{mem_engine_syncs},\
+             \"memory_read_existing_launches\":{mem_existing_launches},\"memory_read_existing_graph_nodes\":{mem_existing_graph_nodes},\"memory_read_existing_syncs\":{mem_existing_syncs},\
+             \"vram_outer_3w_combined_bytes\":{},\"vram_outer_res_combined_bytes\":{},\"vram_mem_combined_bytes\":{mem_combined_vram_bytes},\
+             \"verdict\":\"{verdict}\"}}",
+            outer_3w.engine_ms,
+            outer_3w.engine_min_ms,
+            outer_3w.existing_ms,
+            outer_3w.existing_min_ms,
+            outer_3w.engine_launches,
+            outer_3w.engine_syncs,
+            outer_3w.existing_launches,
+            outer_3w.existing_graph_nodes,
+            outer_3w.existing_syncs,
+            outer_res.engine_ms,
+            outer_res.engine_min_ms,
+            outer_res.existing_ms,
+            outer_res.existing_min_ms,
+            outer_res.engine_launches,
+            outer_res.engine_syncs,
+            outer_res.existing_launches,
+            outer_res.existing_graph_nodes,
+            outer_res.existing_syncs,
+            mem_metrics.launches,
+            mem_metrics.kernels,
+            outer_3w.combined_vram_bytes,
+            outer_res.combined_vram_bytes,
         );
     }
 
