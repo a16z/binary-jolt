@@ -214,17 +214,6 @@ impl ContinuationRows {
         self.rows.ctx.write_host(&self.rows, rows)?;
         Ok(PopulatedContinuationRows(self))
     }
-
-    #[cfg(all(test, not(feature = "cuda")))]
-    pub(crate) fn commit_stub_advice<T: FieldTranscript<F128>>(
-        self,
-        transcript: &mut T,
-    ) -> Result<(WhirCommitment, FoldedContinuationOracle), Failure> {
-        use crate::device::whir::tests::NoopStream;
-
-        PopulatedContinuationRows(self)
-            .commit_advice_on(Arc::new(NoopStream::default()), transcript)
-    }
 }
 
 pub(crate) struct PopulatedContinuationRows(ContinuationRows);
