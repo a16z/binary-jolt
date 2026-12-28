@@ -3,7 +3,7 @@
 use super::super::failure;
 use super::GatherTables;
 use binary_jolt_arith::BitLinearMap;
-use binary_jolt_kernels::packed::buckets::{project_words, NibbleBuckets};
+use binary_jolt_kernels::packed::buckets::NibbleBuckets;
 use binary_jolt_verifier::bitz::bridge::claims::SourceShape;
 use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, TableBits};
 use binary_jolt_verifier::points::{eq_index, equality_table};
@@ -13,22 +13,67 @@ use rayon::prelude::*;
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 pub(crate) mod cycle;
 
 const EQ_ENTRIES: usize = (2 << 20) / size_of::<F128>();
 const WORK_BYTES: usize = 6 << 20;
+const WORK_BYTES_PARALLEL: usize = 64 << 20;
 const TILE: usize = 1 << 12;
 const WORD_LEN: usize = u64::BITS as usize;
+const SHORT_WORD_ROWS: usize = 48;
 
-enum Equality<'a> {
-    Full(Vec<F128>),
-    Factored { low: Vec<F128>, high: Vec<F128> },
-    Streamed { low: Vec<F128>, high: &'a [F128] },
+#[derive(Clone)]
+enum Equality {
+    Full(Arc<Vec<F128>>),
+    Factored {
+        low: Arc<Vec<F128>>,
+        high: Arc<Vec<F128>>,
+        shift: usize,
+    },
+    Streamed {
+        low: Arc<Vec<F128>>,
+        high: Vec<F128>,
+        shift: usize,
+    },
+}
+
+impl Equality {
+    #[inline]
+    fn weight(&self, index: usize) -> F128 {
+        match self {
+            Self::Full(table) => table[index],
+            Self::Factored { low, high, shift } => {
+                let mask = (1usize << shift) - 1;
+                low[index & mask] * high[index >> shift]
+            }
+            Self::Streamed { low, high, shift } => {
+                // The plan checks the full domain when it interns a point.
+                let high = eq_index(high, index >> shift).unwrap_or_else(|_| unreachable!());
+                if low.is_empty() {
+                    high
+                } else {
+                    let mask = (1usize << shift) - 1;
+                    high * low[index & mask]
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+struct EqTables(Vec<Equality>);
+
+impl EqTables {
+    #[inline]
+    fn weight(&self, point: usize, index: usize) -> F128 {
+        self.0[point].weight(index)
+    }
 }
 
 pub(crate) struct EqPoints<'a> {
-    points: Vec<(&'a [F128], Equality<'a>)>,
+    points: Vec<(&'a [F128], Equality)>,
     available: usize,
 }
 
@@ -40,6 +85,10 @@ impl<'a> EqPoints<'a> {
         }
     }
 
+    fn tables(&self) -> EqTables {
+        EqTables(self.points.iter().map(|(_, eq)| eq.clone()).collect())
+    }
+
     pub(crate) fn intern(&mut self, point: &'a [F128]) -> Result<usize, VerifierError> {
         if let Some(id) = self.points.iter().position(|&(other, _)| other == point) {
             return Ok(id);
@@ -49,22 +98,27 @@ impl<'a> EqPoints<'a> {
         let available = self.available.min(EQ_ENTRIES);
         let values = if len <= available && (len <= 2 || len <= (available / 2).min(1 << 15)) {
             self.available -= len;
-            Equality::Full(make(point)?)
+            Equality::Full(Arc::new(make(point)?))
         } else {
             let (low, high) = point.split_at(point.len().div_ceil(2));
             let entries = domain(low.len())? + domain(high.len())?;
             if entries <= available {
                 self.available -= entries;
                 Equality::Factored {
-                    low: make(low)?,
-                    high: make(high)?,
+                    low: Arc::new(make(low)?),
+                    high: Arc::new(make(high)?),
+                    shift: low.len(),
                 }
             } else {
                 let bits = low.len().min(available.max(1).ilog2() as usize).min(8);
                 let (low, high) = point.split_at(bits);
                 let low = if bits == 0 { Vec::new() } else { make(low)? };
                 self.available -= low.len();
-                Equality::Streamed { low, high }
+                Equality::Streamed {
+                    low: Arc::new(low),
+                    high: high.to_vec(),
+                    shift: bits,
+                }
             }
         };
         let id = self.points.len();
@@ -78,20 +132,7 @@ impl<'a> EqPoints<'a> {
 
     #[inline]
     pub(crate) fn weight(&self, point: usize, index: usize) -> F128 {
-        match &self.points[point].1 {
-            Equality::Full(table) => table[index],
-            Equality::Factored { low, high } => low[index % low.len()] * high[index / low.len()],
-            Equality::Streamed { low, high } => {
-                let width = low.len().max(1);
-                // The plan checks the full domain when it interns a point.
-                let high = eq_index(high, index / width).unwrap_or_else(|_| unreachable!());
-                if low.is_empty() {
-                    high
-                } else {
-                    high * low[index % width]
-                }
-            }
-        }
+        self.points[point].1.weight(index)
     }
 
     fn range<'w>(
@@ -103,12 +144,14 @@ impl<'a> EqPoints<'a> {
         scratch.clear();
         match &self.points[point].1 {
             Equality::Full(table) => return &table[range],
-            Equality::Factored { low, high } => {
-                Self::factor_range(low, range, scratch, |i| high[i]);
+            Equality::Factored { low, high, shift } => {
+                Self::factor_range(low, *shift, range, scratch, |i| high[i]);
             }
-            Equality::Streamed { low, high } => Self::factor_range(low, range, scratch, |i| {
-                eq_index(high, i).unwrap_or_else(|_| unreachable!())
-            }),
+            Equality::Streamed { low, high, shift } => {
+                Self::factor_range(low, *shift, range, scratch, |i| {
+                    eq_index(high, i).unwrap_or_else(|_| unreachable!())
+                });
+            }
         }
         scratch
     }
@@ -120,11 +163,11 @@ impl<'a> EqPoints<'a> {
                     *dst += coefficient * weight;
                 }
             }
-            Equality::Factored { low, high } => {
-                Self::accumulate_factored(low, start, coefficient, output, |i| high[i]);
+            Equality::Factored { low, high, shift } => {
+                Self::accumulate_factored(low, *shift, start, coefficient, output, |i| high[i]);
             }
-            Equality::Streamed { low, high } => {
-                Self::accumulate_factored(low, start, coefficient, output, |i| {
+            Equality::Streamed { low, high, shift } => {
+                Self::accumulate_factored(low, *shift, start, coefficient, output, |i| {
                     eq_index(high, i).unwrap_or_else(|_| unreachable!())
                 });
             }
@@ -133,16 +176,18 @@ impl<'a> EqPoints<'a> {
 
     fn accumulate_factored(
         low: &[F128],
+        shift: usize,
         mut position: usize,
         coefficient: F128,
         mut remaining: &mut [F128],
         high: impl Fn(usize) -> F128,
     ) {
-        let width = low.len().max(1);
+        let width = 1usize << shift;
+        let mask = width - 1;
         while !remaining.is_empty() {
-            let offset = position % width;
+            let offset = position & mask;
             let count = remaining.len().min(width - offset);
-            let scale = coefficient * high(position / width);
+            let scale = coefficient * high(position >> shift);
             let (head, tail) = remaining.split_at_mut(count);
             if low.is_empty() {
                 head[0] += scale;
@@ -158,6 +203,7 @@ impl<'a> EqPoints<'a> {
 
     fn factor_range(
         low: &[F128],
+        shift: usize,
         range: Range<usize>,
         scratch: &mut Vec<F128>,
         high: impl Fn(usize) -> F128,
@@ -166,11 +212,13 @@ impl<'a> EqPoints<'a> {
             scratch.extend(range.map(high));
             return;
         }
+        let width = 1usize << shift;
+        let mask = width - 1;
         let mut head = range.start;
         while head < range.end {
-            let offset = head % low.len();
-            let count = (range.end - head).min(low.len() - offset);
-            let scale = high(head / low.len());
+            let offset = head & mask;
+            let count = (range.end - head).min(width - offset);
+            let scale = high(head >> shift);
             scratch.extend(low[offset..offset + count].iter().map(|&x| x * scale));
             head += count;
         }
@@ -303,7 +351,7 @@ struct Output<'a> {
     mode: OutputMode,
     maps: &'a [Vec<BitLinearMap<F128>>],
     values: &'a mut [Vec<F128>],
-    buckets: &'a mut [F128; NibbleBuckets::ELEMENTS_PER_WORD],
+    buckets: &'a mut [[F128; 16]; 16],
 }
 
 pub(crate) struct Request<'a> {
@@ -327,18 +375,19 @@ impl GatherTile<'_> {
         &mut column[records.start - self.range.start..records.end - self.range.start]
     }
 
-    pub(super) fn project(
+    pub(super) fn project<const N: usize>(
         &mut self,
         fields: &[(usize, usize)],
         records: Range<usize>,
-        rows: impl Iterator<Item = [u64; 3]>,
+        rows: impl Iterator<Item = [u64; N]>,
     ) {
         for &(source, _) in fields {
             let _ = self.column(source, records.clone());
         }
+        let base = records.start - self.range.start;
         for (i, row) in rows.enumerate() {
             for &(source, field) in fields {
-                self.words[source][records.start - self.range.start + i] = row[field];
+                self.words[source][base + i] = row[field];
             }
         }
     }
@@ -361,6 +410,14 @@ impl<'a> Projection<'a> {
     pub(crate) fn new(live: usize, requests: &[Request<'a>]) -> Result<Self, VerifierError> {
         let mut plan = Self::compile(live, requests, EqPoints::new())?;
         plan.groups.sort_unstable_by_key(|(window, _)| window.start);
+        for (_, jobs) in &mut plan.groups {
+            jobs.sort_unstable_by_key(|&id| {
+                (
+                    plan.jobs[id].source,
+                    usize::from(plan.jobs[id].shape == SourceShape::Scalar),
+                )
+            });
+        }
         Ok(plan)
     }
 
@@ -567,7 +624,7 @@ impl<'a> Projection<'a> {
         } else {
             self.scalar_entries
         };
-        (self.word_entries + scalar) * size_of::<F128>() + self.parts * size_of::<Vec<F128>>()
+        (self.word_entries + scalar) * size_of::<F128>()
     }
 
     // A split needs only the contracted value. For long windows, evaluate
@@ -599,10 +656,8 @@ impl<'a> Projection<'a> {
             + Sync,
     ) -> Result<Vec<Vec<F128>>, E> {
         let contract = mode == OutputMode::Split;
-        let collapse_scalar = mode == OutputMode::ContractScalars;
-        let empty = || self.scratch(mode);
         if self.live == 0 || self.jobs.is_empty() {
-            return Ok(empty());
+            return Ok(self.scratch(mode));
         }
         let tile_bound = (WORK_BYTES
             / (4 * (self.sources.max(1) * size_of::<u64>() + size_of::<F128>())))
@@ -618,24 +673,25 @@ impl<'a> Projection<'a> {
             + self.sources * (size_of::<Vec<u64>>() + size_of::<usize>())
             + self.groups.len() * (size_of::<ActiveWindow<'_>>() + size_of::<&WindowGroup>());
         let output_bytes = if contract {
-            self.jobs.len() * (size_of::<F128>() + size_of::<Vec<F128>>())
+            self.jobs.len() * (size_of::<Vec<F128>>() + size_of::<F128>())
         } else {
-            self.part_bytes(collapse_scalar)
+            self.part_bytes(mode == OutputMode::ContractScalars)
+                + self.parts * size_of::<Vec<F128>>()
         };
         let workers = rayon::current_num_threads()
             .min(self.live.div_ceil(tile))
-            .min((WORK_BYTES / (output_bytes + scratch_per_worker)).max(1));
+            .min((WORK_BYTES_PARALLEL / (output_bytes + scratch_per_worker)).max(1));
         let stripe = self.live.div_ceil(workers * tile) * tile;
         WindowCursor::stripes(&self.groups, self.live, stripe)
             .into_par_iter()
             .enumerate()
             .map(|(worker, mut cursor)| {
-                let mut output = empty();
+                let mut output = self.scratch(mode);
                 let mut words = vec![Vec::new(); self.sources];
                 let mut loaded_through = Vec::new();
                 let mut weights = Vec::new();
                 let mut active = Vec::new();
-                let mut buckets = [F128::zero(); NibbleBuckets::ELEMENTS_PER_WORD];
+                let mut buckets = [[F128::zero(); 16]; 16];
                 let start = worker * stripe;
                 let end = (start + stripe).min(self.live);
                 for start in (start..end).step_by(tile) {
@@ -686,12 +742,12 @@ impl<'a> Projection<'a> {
                 Ok(output)
             })
             .try_reduce_with(|mut left, right| {
-                for (left, right) in left.iter_mut().zip(right) {
-                    add(left, &right);
+                for (left, right) in left.iter_mut().zip(&right) {
+                    add(left, right);
                 }
                 Ok(left)
             })
-            .unwrap_or_else(|| Ok(empty()))
+            .unwrap_or_else(|| Ok(self.scratch(mode)))
     }
 
     /// One worker's output: one value per job when splitting, and otherwise one
@@ -726,15 +782,18 @@ impl<'a> Projection<'a> {
         let first = active.records.start;
         let last = active.records.end;
         let relative = first - window.start;
-        for &id in active.jobs {
+        let low_count = window.low.min(last - first);
+        let mut at = 0;
+        while at < active.jobs.len() {
+            let id = active.jobs[at];
             let job = &self.jobs[id];
-            for offset in 0..window.low.min(last - first) {
-                let first = first + offset;
-                let low = (relative + offset) % window.low;
-                let high = window.high_index(first) - tile.first_index;
-                let words = &tile.columns[job.source][first - tile.first..last - tile.first];
-                let weights = &tile.equality[high..];
-                if job.shape == SourceShape::Scalar {
+            if job.shape == SourceShape::Scalar {
+                for offset in 0..low_count {
+                    let row = first + offset;
+                    let low = (relative + offset) % window.low;
+                    let high = window.high_index(row) - tile.first_index;
+                    let words = &tile.columns[job.source][row - tile.first..last - tile.first];
+                    let weights = &tile.equality[high..];
                     let value = words
                         .iter()
                         .step_by(window.low)
@@ -745,66 +804,109 @@ impl<'a> Projection<'a> {
                     if output.mode == OutputMode::Factors {
                         output.values[job.slots[0]][low] += value;
                     } else {
-                        let at = if output.mode == OutputMode::Split {
+                        let slot = if output.mode == OutputMode::Split {
                             id
                         } else {
                             job.slots[0]
                         };
-                        output.values[at][0] += value * job.tensor.table()[low];
+                        output.values[slot][0] += value * job.tensor.table()[low];
                     }
-                } else if let Some(map) = output.maps.get(id).and_then(|maps| maps.get(low)) {
+                }
+                at += 1;
+                continue;
+            }
+            if output.maps.get(id).is_some_and(|maps| !maps.is_empty()) {
+                let maps = &output.maps[id];
+                for offset in 0..low_count {
+                    let row = first + offset;
+                    let low = (relative + offset) % window.low;
+                    let high = window.high_index(row) - tile.first_index;
+                    let words = &tile.columns[job.source][row - tile.first..last - tile.first];
+                    let weights = &tile.equality[high..];
+                    let map = &maps[low];
                     let mut sum = F128Accumulator::default();
                     for (&word, &weight) in words.iter().step_by(window.low).zip(weights) {
                         sum.fmadd(map.evaluate(word), weight);
                     }
                     output.values[id][0] += sum.reduce();
-                } else {
-                    let sums = word_sums(words, window.low, weights, output.buckets);
+                }
+                at += 1;
+                continue;
+            }
+            // Jobs in a window group are sorted by `(source, shape)`. Share one
+            // `word_sums` reduction across every word job reading this source.
+            let mut end = at + 1;
+            while end < active.jobs.len() {
+                let next_id = active.jobs[end];
+                let next = &self.jobs[next_id];
+                if next.source != job.source
+                    || next.shape != SourceShape::Word
+                    || output
+                        .maps
+                        .get(next_id)
+                        .is_some_and(|maps| !maps.is_empty())
+                {
+                    break;
+                }
+                end += 1;
+            }
+            let shared = &active.jobs[at..end];
+            for offset in 0..low_count {
+                let row = first + offset;
+                let low = (relative + offset) % window.low;
+                let high = window.high_index(row) - tile.first_index;
+                let words = &tile.columns[job.source][row - tile.first..last - tile.first];
+                let weights = &tile.equality[high..];
+                let sums = word_sums(words, window.low, weights, output.buckets);
+                for &member in shared {
+                    let member_job = &self.jobs[member];
                     if output.mode == OutputMode::Split {
-                        let at = low * WORD_LEN;
-                        output.values[id][0] += dot(&job.tensor.table()[at..at + WORD_LEN], &sums);
+                        let table_at = low * WORD_LEN;
+                        output.values[member][0] += dot(
+                            &member_job.tensor.table()[table_at..table_at + WORD_LEN],
+                            &sums,
+                        );
                     } else {
-                        let slot = &mut output.values[job.slots[low]];
-                        for (out, &value) in slot.iter_mut().zip(&sums) {
-                            *out += value * job.coefficient;
+                        let dst = &mut output.values[member_job.slots[low]];
+                        if member_job.coefficient == F128::one() {
+                            add(dst, &sums);
+                        } else {
+                            for (out, &value) in dst.iter_mut().zip(&sums) {
+                                *out += value * member_job.coefficient;
+                            }
                         }
                     }
                 }
             }
+            at = end;
         }
     }
 }
 
-fn word_sums(
-    words: &[u64],
-    stride: usize,
-    weights: &[F128],
-    scratch: &mut [F128; NibbleBuckets::ELEMENTS_PER_WORD],
-) -> [F128; WORD_LEN] {
-    let count = words.len().div_ceil(stride);
-    if count < 64 {
-        // The shared short-gather path avoids clearing and reading all buckets.
-        return project_words(
-            (0..count)
-                .into_par_iter()
-                .map(|row| (words[row * stride], weights[row])),
-            count.max(1),
-        );
+#[inline]
+pub(in crate::bitz::bridge) fn accumulate_nibble_word(
+    positions: &mut [[F128; 16]; 16],
+    word: u64,
+    weight: F128,
+) {
+    if word == 0 {
+        return;
     }
-    scratch.fill(F128::zero());
-    let mut buckets =
-        NibbleBuckets::new(scratch).unwrap_or_else(|_| unreachable!("one complete nibble word"));
-    let positions = buckets.positions_mut();
-    for (&word, &weight) in words.iter().step_by(stride).zip(weights) {
-        let mut word = word;
-        for position in positions.iter_mut() {
-            if word == 0 {
-                break;
-            }
-            position[(word & 15) as usize] += weight;
-            word >>= 4;
+    for chunk in 0..4 {
+        let part = ((word >> (chunk * 16)) & 0xffff) as usize;
+        if part != 0 {
+            let base = chunk * 4;
+            positions[base][part & 15] += weight;
+            positions[base + 1][(part >> 4) & 15] += weight;
+            positions[base + 2][(part >> 8) & 15] += weight;
+            positions[base + 3][part >> 12] += weight;
         }
     }
+}
+
+pub(in crate::bitz::bridge) fn collapse_nibble_word(
+    positions: &[[F128; 16]; 16],
+) -> [F128; WORD_LEN] {
     let mut sums = [F128::zero(); WORD_LEN];
     for (output, position) in sums
         .as_chunks_mut::<{ NibbleBuckets::BITS_PER_POSITION }>()
@@ -815,6 +917,43 @@ fn word_sums(
         output.copy_from_slice(&NibbleBuckets::position_bits(position));
     }
     sums
+}
+
+fn sum_words<'a>(
+    pairs: impl Iterator<Item = (&'a u64, &'a F128)>,
+    count: usize,
+    scratch: &mut [[F128; 16]; 16],
+) -> [F128; WORD_LEN] {
+    if count < SHORT_WORD_ROWS {
+        let mut sums = [F128::zero(); WORD_LEN];
+        for (&word, &weight) in pairs {
+            let mut word = word;
+            while word != 0 {
+                sums[word.trailing_zeros() as usize] += weight;
+                word &= word - 1;
+            }
+        }
+        return sums;
+    }
+    scratch.fill([F128::zero(); 16]);
+    for (&word, &weight) in pairs {
+        accumulate_nibble_word(scratch, word, weight);
+    }
+    collapse_nibble_word(scratch)
+}
+
+fn word_sums(
+    words: &[u64],
+    stride: usize,
+    weights: &[F128],
+    scratch: &mut [[F128; 16]; 16],
+) -> [F128; WORD_LEN] {
+    let count = words.len().div_ceil(stride);
+    if stride == 1 {
+        sum_words(words.iter().zip(weights), count, scratch)
+    } else {
+        sum_words(words.iter().step_by(stride).zip(weights), count, scratch)
+    }
 }
 
 fn add(output: &mut [F128], partial: &[F128]) {
