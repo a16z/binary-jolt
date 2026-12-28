@@ -32,7 +32,7 @@ use self::compile::{one_slot, slot_bits, Span, Tag, END_WORDS, FIELDS, NO_SLOT, 
 #[cfg(any(test, feature = "test-utils"))]
 pub use self::submit::receipts;
 #[cfg(feature = "cuda")]
-pub(crate) use self::submit::submit_graph;
+pub use self::submit::submit_graph;
 pub(crate) use self::submit::DenseTail;
 pub use self::submit::{Producer, ProducerStep};
 #[cfg(feature = "cuda")]

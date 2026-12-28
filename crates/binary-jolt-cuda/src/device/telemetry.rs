@@ -256,21 +256,21 @@ pub(crate) fn called(symbol: &str) {
         WAITS.set(WAITS.get().saturating_add(1));
     }
     if matches!(symbol, "cudaStreamSynchronize" | "cudaEventSynchronize") {
+        let _ = BLOCKING_SYNCS.fetch_add(1, Ordering::Relaxed);
         DeviceTelemetry {
             blocking_syncs: 1,
             ..Default::default()
         }
         .add_local();
-        let _ = BLOCKING_SYNCS.fetch_add(1, Ordering::Relaxed);
         return;
     }
     if symbol == "cudaGraphInstantiateWithFlags" {
+        let _ = GRAPH_INSTANTIATES.fetch_add(1, Ordering::Relaxed);
         DeviceTelemetry {
             graph_instantiates: 1,
             ..Default::default()
         }
         .add_local();
-        let _ = GRAPH_INSTANTIATES.fetch_add(1, Ordering::Relaxed);
         return;
     }
     let graph = if symbol == "cudaGraphLaunch" {

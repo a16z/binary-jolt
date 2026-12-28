@@ -47,8 +47,8 @@ struct ContextInner {
 /// sync and flush, bounding out-of-arena driver memory across long sessions.
 const MAX_DEFERRED_GRAPHS: usize = 64;
 
-/// Upper bound on cached reusable graph executables kept per device ordinal.
-const MAX_CACHED_GRAPHS: usize = 32;
+/// Upper bound on cached graph executables kept per device ordinal.
+const MAX_CACHED_GRAPHS: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CachedStep {
@@ -69,8 +69,51 @@ pub(crate) struct GraphCacheKey {
     pub(crate) dense: Option<(u64, [usize; 7])>,
 }
 
+#[cfg(feature = "cuda")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UpdateGraphKey {
+    pub(crate) ordinal: i32,
+    pub(crate) stream_addr: usize,
+    pub(crate) nodes: usize,
+}
+
+#[derive(PartialEq, Eq)]
+enum GraphKey {
+    Fixed(GraphCacheKey),
+    #[cfg(feature = "cuda")]
+    Update(UpdateGraphKey),
+}
+
+impl GraphKey {
+    fn ordinal(&self) -> i32 {
+        match self {
+            Self::Fixed(key) => key.ordinal,
+            #[cfg(feature = "cuda")]
+            Self::Update(key) => key.ordinal,
+        }
+    }
+
+    fn matches_fixed(&self, other: &GraphCacheKey) -> bool {
+        match self {
+            Self::Fixed(key) => key == other,
+            #[cfg(feature = "cuda")]
+            Self::Update(_) => false,
+        }
+    }
+
+    fn matches_device(&self, ordinal: i32, arena_addr: usize, compute_addr: usize) -> bool {
+        #[cfg(not(feature = "cuda"))]
+        let _ = compute_addr;
+        match self {
+            Self::Fixed(key) => key.ordinal == ordinal && key.arena_addr == arena_addr,
+            #[cfg(feature = "cuda")]
+            Self::Update(key) => key.ordinal == ordinal && key.stream_addr == compute_addr,
+        }
+    }
+}
+
 struct CachedGraph {
-    key: GraphCacheKey,
+    key: GraphKey,
     exec: usize,
 }
 
@@ -80,20 +123,34 @@ fn graph_cache() -> MutexGuard<'static, Vec<CachedGraph>> {
     lock(GRAPH_CACHE.get_or_init(|| Mutex::new(Vec::new())))
 }
 
-fn purge_arena_graphs(ordinal: i32, arena_addr: usize) {
-    let retired = {
-        let mut cache = graph_cache();
-        let mut retired = Vec::new();
-        let mut i = 0;
-        while i < cache.len() {
-            if cache[i].key.ordinal == ordinal && cache[i].key.arena_addr == arena_addr {
-                retired.push(cache.swap_remove(i).exec);
-            } else {
-                i += 1;
-            }
+fn store_graph_entry(key: GraphKey, exec: Handle, replace_exact: bool) -> Option<Handle> {
+    let ordinal = key.ordinal();
+    let mut cache = graph_cache();
+    let evicted_pos = replace_exact
+        .then(|| cache.iter().position(|entry| entry.key == key))
+        .flatten()
+        .or_else(|| {
+            (cache.iter().filter(|e| e.key.ordinal() == ordinal).count() >= MAX_CACHED_GRAPHS)
+                .then(|| cache.iter().position(|e| e.key.ordinal() == ordinal))
+                .flatten()
+        });
+    let evicted = evicted_pos.map(|pos| ptr::with_exposed_provenance_mut(cache.remove(pos).exec));
+    cache.push(CachedGraph {
+        key,
+        exec: exec.expose_provenance(),
+    });
+    evicted
+}
+
+fn purge_arena_graphs(ordinal: i32, arena_addr: usize, compute_addr: usize) {
+    let mut retired = Vec::new();
+    graph_cache().retain(|entry| {
+        let drop_it = entry.key.matches_device(ordinal, arena_addr, compute_addr);
+        if drop_it {
+            retired.push(entry.exec);
         }
-        retired
-    };
+        !drop_it
+    });
     if retired.is_empty() {
         return;
     }
@@ -705,33 +762,37 @@ impl ProofContext {
     pub(crate) fn cached_graph(key: &GraphCacheKey) -> Option<Handle> {
         graph_cache()
             .iter()
-            .find(|entry| entry.key == *key)
+            .find(|entry| entry.key.matches_fixed(key))
             .map(|entry| ptr::with_exposed_provenance_mut(entry.exec))
     }
 
     pub(crate) fn store_cached_graph(key: GraphCacheKey, exec: Handle) -> Option<Handle> {
-        let ordinal = key.ordinal;
+        store_graph_entry(GraphKey::Fixed(key), exec, true)
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn update_cached_graph(
+        key: UpdateGraphKey,
+        mut try_update: impl FnMut(Handle) -> Result<bool, Status>,
+    ) -> Result<Option<Handle>, Status> {
         let mut cache = graph_cache();
-        let mut evicted = None;
-        if let Some(pos) = cache.iter().position(|entry| entry.key == key) {
-            let old = cache.swap_remove(pos);
-            evicted = Some(ptr::with_exposed_provenance_mut(old.exec));
-        } else if cache
-            .iter()
-            .filter(|entry| entry.key.ordinal == ordinal)
-            .count()
-            >= MAX_CACHED_GRAPHS
-        {
-            if let Some(pos) = cache.iter().position(|entry| entry.key.ordinal == ordinal) {
-                let old = cache.remove(pos);
-                evicted = Some(ptr::with_exposed_provenance_mut(old.exec));
+        for index in (0..cache.len()).rev() {
+            if cache[index].key != GraphKey::Update(key) {
+                continue;
+            }
+            let handle = ptr::with_exposed_provenance_mut(cache[index].exec);
+            if try_update(handle)? {
+                let entry = cache.remove(index);
+                cache.push(entry);
+                return Ok(Some(handle));
             }
         }
-        cache.push(CachedGraph {
-            key,
-            exec: exec.expose_provenance(),
-        });
-        evicted
+        Ok(None)
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn store_update_graph(key: UpdateGraphKey, exec: Handle) -> Option<Handle> {
+        store_graph_entry(GraphKey::Update(key), exec, false)
     }
 
     pub(crate) fn destroy_graph(&self, graph: Handle) {
@@ -1142,7 +1203,7 @@ impl ProofContext {
                 return Err(GpuError::Busy { ordinal });
             }
         };
-        purge_arena_graphs(inner.ordinal, inner.arena.addr());
+        purge_arena_graphs(inner.ordinal, inner.arena.addr(), inner.compute.addr());
         let released = inner.release_resources();
         healthy?;
         released
@@ -1203,7 +1264,11 @@ impl Drop for ContextInner {
         let fenced = self.drain_locked(&mut state);
         self.flush_graphs_locked(&mut state, !fenced);
         if fenced && state.fault.is_some() {
-            purge_arena_graphs(self.device.ordinal, self.device.arena.addr());
+            purge_arena_graphs(
+                self.device.ordinal,
+                self.device.arena.addr(),
+                self.device.compute.addr(),
+            );
         }
         let whir_idle = state.whir_staged == 0 && !state.whir_readbacks_pending;
         if let Err(error) = state.healthy() {

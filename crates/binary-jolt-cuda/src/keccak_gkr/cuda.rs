@@ -136,6 +136,7 @@ impl Runtime for CudaRuntime {
     }
 
     fn synchronize(&mut self, stream: u64) -> i32 {
+        crate::device::telemetry::called("cudaStreamSynchronize");
         // SAFETY: waits on a stream; no memory is touched.
         unsafe { bjk_cuda_synchronize(stream) }
     }
@@ -151,6 +152,7 @@ impl Runtime for CudaRuntime {
     }
 
     unsafe fn download(&mut self, stream: u64, dst: *mut u8, src: Address, bytes: usize) -> i32 {
+        crate::device::telemetry::called("cudaStreamSynchronize");
         // SAFETY: the call synchronizes the stream before returning, so `dst` outlives the copy.
         unsafe { bjk_cuda_download(stream, dst.cast(), src, bytes as u64) }
     }
