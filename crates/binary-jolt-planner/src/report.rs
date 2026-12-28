@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use binary_jolt_verifier::whir::lanes::{crossing_pads, private_carry, CROSSING_CLASS_CAP};
+use binary_jolt_verifier::whir::lanes::{crossing_pads, private_carry};
 use binary_jolt_verifier::whir::params::LevelKind;
 use binary_jolt_verifier::whir::params::ParameterSet;
 use num::bigint::BigInt;
@@ -259,8 +259,8 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          Each carry takes ceil(W/128) + {base} + {slope} log T + crossing_pads(log T) fields: the \
          shape cells; the pads of the RV64I front and of a committed program at the largest \
          admitted bytecode, RAM and image exponents, an allowance of 70 residual cells and the 129 \
-         bridge fields; and the crossing pads of at most {CROSSING_CLASS_CAP} reserved crossing \
-         classes.\n\n{sites}\n\
+         bridge fields; and the crossing pads of the records host over the Classes allowance and \
+         of the straddle family stages.\n\n{sites}\n\
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \

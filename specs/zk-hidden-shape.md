@@ -623,7 +623,7 @@ bit first within a word. An absent range has length zero.
 |---|---:|---|
 | Endpoint | `64 + n` | `f` then `h`, one bit per scalar column |
 | Cycles | `T` per listed column | Role table above |
-| Classes | `(1+t) A_t` | Increasing global ID, then `a,b_1,...,b_t` of length `B_c` each, in the first `(1+t) Σ_c B_c` bits; zero after them |
+| Classes | `(1+t) A_t` | Columns `a,b_1,...,b_t` of `A_t` bits each, each holding the records in increasing global ID in its first `Σ_c B_c` bits and zero after them |
 | Advice | `A` only for advised genesis | `z` in byte order |
 | Hash witnesses | `U` per present side in the hash variant only | Local side order, with `U` defined below |
 
@@ -631,8 +631,9 @@ For `q_cyc` cycle columns, `g` the advised genesis flag and `v` present hash sid
 `W = 64 + n + q_cyc T + (1+t) A_t + g A + v U` bits. Compute the last term as zero
 outside the hash variant. The Classes range has the fixed length `(1+t) A_t` for the
 allowance `A_t = max(2^(t−4), 64)` of [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function),
-so `W` does not depend on the reservations. The classes occupy its first `(1+t) Σ_c B_c`
-bits. The entry refuses `Σ_c B_c > A_t` and more than 6 reserved crossing classes. Charge `W` separately from pads and masks. Reuse existing pointer,
+so `W` does not depend on the reservations. Class `c` occupies ranks `S_c` through
+`S_c + B_c − 1` of each column, with `S_c = Σ_(c' < c) B_(c')` over the classes before it in
+ID order. The entry refuses `Σ_c B_c > A_t`. Charge `W` separately from pads and masks. Reuse existing pointer,
 payload and Keccak flag cells. WHIR boundary tables and certificate inputs are separate sources
 under [S3, Flat continuations and a later root](zk-whir.md#flat-continuations-and-a-later-root).
 Use [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)
@@ -692,7 +693,7 @@ flag lanes (zero for other families) and `G_c` its packed payload groups below.
 | Endpoint, before `memory.bytecode` | No rounds | `64 [input] + 64 + n + [output]` | Incoming PC bits if present, `f,h` from the trace, then `e(r_3)` if outgoing |
 | Endpoint lookup, `n` rounds | 2 | `[committed program]` | The role's static `H` at the final point. In public mode derive it locally. Reuse `h,f`. |
 | Cycles, `t` rounds | `max(3,n+1)` | `2 [p present] + 2 [d present] + [e present] + n + 1` | In role column order read each current column followed by its shift for `p,d` only. Then read `x` from trace bytecode indicators and the packed trace increment. Reuse `h`. |
-| Records, one host per positive `B_c` in ID order, `ceil(log₂ B_c)` rounds | 3 | `2 + F_c + 3t + G_c` | `a,a⁺`, flags in flavour order, current pointer bits, next pointer bits, `b_1,...,b_t`, then stored payload groups. Activity and borrows use the new bits. Flags, pointers and payloads use the original record cells. |
+| Records, one host over every positive `B_c` in ID order, `log₂ A_t` rounds for the crossing classes | 3 | `2 + F_c + 3t + G_c` | `a,a⁺`, flags in flavour order, current pointer bits, next pointer bits, `b_1,...,b_t`, then stored payload groups. Activity and borrows use the new bits. Flags, pointers and payloads use the original record cells. |
 | Advice, only for advised genesis, `log₂ A` rounds | 3 | 3 | `z,z⁺` from the new trace bits, then the packed byte from the advice commitment |
 | Hash variant, one Keccak batch per present side in local order | S2 Keccak schedule for the admitted depth | 0 additional exit lanes | Hash reads below. The linear links add no rounds. |
 
@@ -761,12 +762,23 @@ The following lists fix the equation and source order. A bit check on `v` means 
   in turn check `(1−a)x_h=0`, the next borrow bit and its recurrence. Check the final borrow
   gate, then one neutral equality per payload group. Decode each pointer bit by summing the
   digit indicators whose value has that bit set. The family host still proves one-hotness.
-  The Zicclsm crossing classes are the first callers. Each class's host runs after the stall host
-  in increasing global ID, under one stage name, and its events carry the class's position as their member. Its
-  initial group `τ, c₀, …` has loss `ceil(log₂ B_c) + 1`, like the advice host's, and its exit
-  sends `a, a⁺`, the pointer bits `x_h`, the next pointer bits `x_h⁺` and the borrows
-  `b_1..b_t` in that order, with `b_0 = 0` and `b_(h+1)` the borrow out of pointer bit `h` of
-  `x − x⁺`, so the final gate makes active pointers strictly increase. A `k`-bit digit's blocks of `2^l` indicators, from `l = k − 1` down to 0, hold the values
+  The Zicclsm crossing classes are the first callers. One host proves all reserved crossing
+  classes over the global rank `j < A_t` of the Classes columns, where class `c` holds ranks
+  `S_c` through `S_c + B_c − 1`. It runs after the stall host when at least one crossing class
+  is reserved, and its events carry member 0. Its `log₂ A_t` rounds depend on `t` alone, so
+  they do not reveal `Σ_c B_c`. Its initial group `τ, c₀, …, c_(2+3t)` has loss
+  `log₂ A_t + 1`, like the advice host's, and its exit sends `a, a⁺`, the pointer bits `x_h`,
+  the next pointer bits `x_h⁺` and the borrows `b_1..b_t` in that order, with `b_0 = 0` and
+  `b_(h+1)` the borrow out of pointer bit `h` of `x − x⁺`. Every lane is zero from rank
+  `Σ_c B_c` on. The shift `a⁺(j) = a(j+1)` stays inside a class: it is zero at the last rank
+  `S_c + B_c − 1` of every class, so the prefix check makes each class's activity a prefix and
+  the final gate never compares two classes. The next pointer `x⁺(j) = x(j+1)` crosses class
+  boundaries, and there the borrows compare the last pointer of one class with the first of the
+  next, which the gate ignores. So the final gate makes each class's active pointers strictly
+  increase. The lanes `a`, `a⁺` and `b_h` read the Classes columns at the final point: `a⁺`
+  is the shifted read of `a` minus, for each class boundary `S_c > 0`, the bit `a(S_c)` at
+  weight `eq(ρ, S_c − 1)`. The lanes `x_h` and `x_h⁺` read the trace's pointer indicators of
+  rank `j` through the class that holds `j`, at its local rank `j − S_c`, as below. A `k`-bit digit's blocks of `2^l` indicators, from `l = k − 1` down to 0, hold the values
   `2^k − 2^(l+1) + 1` through `2^k − 2^l` in order, as in the clear pointer decoding, and value 0
   sets no indicator. Value 9 of a four-bit digit is indicator 0 of the second block. For both current and shifted reads map the **resulting local rank** through the capacity
   tiles before addressing a shared table. For class-local tables use
@@ -786,8 +798,8 @@ The following lists fix the equation and source order. A bit check on `v` means 
   without a draw or send. For convention 3 append `1−z=0` instead. Give it the next
   equation coefficient and omit both framed-byte checks. Keep the ordinary shifted read
   with `z_A = 0` and the same exit vector. Physical padding outside `A` never participates.
-  Until the cycles host exists, the advice host runs after the stall host and the records hosts
-  on Single, and after the cut host and the records hosts on First. Its
+  Until the cycles host exists, the advice host runs after the stall host and the records host
+  on Single, and after the cut host and the records host on First. Its
   initial group `τ, c₀, …, c₃` has loss `log₂ A + 1`, and its schedule difficulty comes before
   `τ`. Its exit is one vector send of `z, z⁺, byte` in that order. For raw bytes its terminal is
   the single final pair `(1−z) · eq(τ,r) [c₀z + c₁z⁺ + c₂eq(r,0) + c₃byte]` with the public

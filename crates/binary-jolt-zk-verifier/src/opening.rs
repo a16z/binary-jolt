@@ -20,6 +20,7 @@ use crate::residual::{Equation, Opening};
 use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::points::eq_index;
 use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::whir::lanes::{
@@ -224,6 +225,7 @@ impl Coordinates {
                 len,
                 point,
                 shift,
+                breaks,
             } => {
                 let first = self.classes.checked_add(*start);
                 let end = first.and_then(|first| first.checked_add(*len));
@@ -231,15 +233,37 @@ impl Coordinates {
                 let first = first
                     .zip(main)
                     .and_then(|(first, main)| first.checked_add(main));
-                match (first, end.is_some_and(|end| end <= self.shape_bits)) {
-                    (Some(first), true) if fits(point, *len) => Ok(stream(Stream::Run {
-                        first: first + u64::from(*shift),
-                        len: len.saturating_sub(u64::from(*shift)),
-                        point: point.clone(),
-                        scale: ONE,
-                    })),
-                    _ => Err(OpeningError::Layout),
+                let (Some(first), true) = (first, end.is_some_and(|end| end <= self.shape_bits))
+                else {
+                    return Err(OpeningError::Layout);
+                };
+                if !fits(point, *len) {
+                    return Err(OpeningError::Layout);
                 }
+                let mut streams = vec![Stream::Run {
+                    first: first + u64::from(*shift),
+                    len: len.saturating_sub(u64::from(*shift)),
+                    point: point.clone(),
+                    scale: ONE,
+                }];
+                // A shifted read drops the bit at each break by adding it again.
+                for &at in breaks.iter().filter(|_| *shift) {
+                    let before = at.checked_sub(1).filter(|_| at < *len);
+                    let before = before.and_then(|before| usize::try_from(before).ok());
+                    let before = before.ok_or(OpeningError::Layout)?;
+                    let scale = eq_index(point, before).map_err(|_| OpeningError::Layout)?;
+                    let point = Vec::new();
+                    streams.push(Stream::Run {
+                        first: first + at,
+                        len: 1,
+                        point,
+                        scale,
+                    });
+                }
+                Ok(Form {
+                    streams,
+                    ..Form::default()
+                })
             }
             TraceRead::Pointer {
                 cells,
