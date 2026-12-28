@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
 };
 
-use binary_jolt_arith::{family::capacity::RecordType, Bytecode};
+use binary_jolt_arith::Bytecode;
 use binary_jolt_isa::{DecodeMode, PortCall, PortWords, SourceExecutionError, SourceTraceError};
 use common::{constants::RAM_START_ADDRESS, protected_words::ProtectedWords};
 use jolt_program::execution::TraceInputs;
@@ -42,7 +42,6 @@ const MAX_PORT_WORDS: usize = 25;
 pub(crate) enum NativeOutcome {
     Finished,
     Budget,
-    Tail { ran: usize, block_rem: usize },
     Error(SourceTraceError),
 }
 
@@ -91,8 +90,6 @@ pub struct NativeSegmentProgram {
     lowest: u64,
     domains: usize,
     words_per_row: usize,
-    starts: Arc<[Option<u8>]>,
-    straddles: [u8; RecordType::STRADDLE_CLASSES],
 }
 
 impl NativeSegmentProgram {
@@ -331,12 +328,6 @@ impl NativeSegmentProgram {
                 .filter_map(|(index, _)| port_width(index))
                 .fold(2, usize::max),
         };
-        let mut starts = vec![None; native.program.instructions.len()];
-        for &(pc, domain) in domains.starts() {
-            if let Some(index) = native.program.table.lookup(pc) {
-                starts[index as usize] = domain;
-            }
-        }
         Self {
             timings,
             program: program.clone(),
@@ -344,17 +335,7 @@ impl NativeSegmentProgram {
             lowest: plan.lowest_address(),
             domains: domains.count(),
             words_per_row,
-            starts: Arc::from(starts),
-            straddles: domains.straddles(),
         }
-    }
-
-    pub(crate) fn starts(&self) -> &[Option<u8>] {
-        &self.starts
-    }
-
-    pub(crate) const fn straddles(&self) -> [u8; RecordType::STRADDLE_CLASSES] {
-        self.straddles
     }
 
     pub const fn timings(&self) -> CompileTimings {
@@ -470,7 +451,6 @@ pub(crate) struct NativeSegmentSession {
     store_bias: u64,
     store_word_bias: u64,
     ram_word_bias: u64,
-    tail_resume: Option<(u64, u8)>,
 }
 
 // SAFETY: transient raw pointers in `base` (`ram`, `segment`, `advice.bytes`)
@@ -504,27 +484,7 @@ impl NativeSegmentSession {
             store_bias: store_lo.saturating_sub(RAM_START_ADDRESS) >> 3,
             store_word_bias: store_lo.saturating_sub(lowest) >> 3,
             ram_word_bias: RAM_START_ADDRESS.saturating_sub(lowest) >> 3,
-            tail_resume: None,
         })
-    }
-
-    pub(crate) fn take_tail_resume(&mut self, pc: u64) -> Option<usize> {
-        match self.tail_resume.take() {
-            Some((expected_pc, left)) if expected_pc == pc && left != 0 => Some(usize::from(left)),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn set_tail_resume(&mut self, pc: u64, left: usize) {
-        self.tail_resume = u8::try_from(left).ok().filter(|&n| n != 0).map(|n| (pc, n));
-    }
-
-    pub(crate) fn starts(&self) -> &[Option<u8>] {
-        self.kernel.starts()
-    }
-
-    pub(crate) const fn straddles(&self) -> [u8; RecordType::STRADDLE_CLASSES] {
-        self.kernel.straddles()
     }
 
     #[expect(
@@ -616,7 +576,6 @@ impl NativeSegmentSession {
         match stop {
             Ok(NativeStop::Finished) => Ok(NativeOutcome::Finished),
             Ok(NativeStop::Budget) => Ok(NativeOutcome::Budget),
-            Ok(NativeStop::Tail(block_rem)) => Ok(NativeOutcome::Tail { ran, block_rem }),
             Err(TranspileError::Trace(SourceExecutionError::Source(error))) => {
                 Ok(NativeOutcome::Error(error))
             }

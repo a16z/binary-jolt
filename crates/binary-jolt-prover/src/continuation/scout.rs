@@ -498,7 +498,11 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
     }
 
     #[cfg(test)]
-    fn with_probe_test_hook(mut self, threads: usize, panic_jobs: usize) -> Self {
+    pub(in crate::continuation) fn with_probe_test_hook(
+        mut self,
+        threads: usize,
+        panic_jobs: usize,
+    ) -> Self {
         self.probe_test_hook = Some(ProbeTestHook {
             threads,
             panic_jobs: Arc::new(AtomicUsize::new(panic_jobs)),

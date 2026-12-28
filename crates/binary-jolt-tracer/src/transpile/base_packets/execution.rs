@@ -338,9 +338,6 @@ impl<'p, 'a> NativeBaseExecution<'p, 'a> {
                     return Err(TranspileError::RowLimit(self.max_source_rows));
                 }
                 NativeStop::Budget => break false,
-                NativeStop::Tail(_) => {
-                    return Err(TranspileError::TraceLog("unexpected native tail exit"));
-                }
                 NativeStop::Call => {}
             }
             let rows = 1;

@@ -7,8 +7,11 @@ int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
     port.input[1] = (PortInput){0};
     port.input[2] = (PortInput){0};
     const int fast = segment_fast_port(&base->common, bases, call, &port);
-    if (!fast && log->port(mem->ctx, log->scratch, pc, row, bases, &port, &base->common.ram)) {
-        return 1;
+    if (!fast) {
+        port = (SegmentPort){0};
+        if (log->port(mem->ctx, log->scratch, pc, row, bases, &port, &base->common.ram)) {
+            return 1;
+        }
     }
     Census *census = log->census;
     const uint64_t lowest = base->lowest;

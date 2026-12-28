@@ -554,9 +554,6 @@ impl TranspiledProgram {
                     return Err(TranspileError::RowLimit(request.max_source_rows));
                 }
                 NativeStop::Budget => {}
-                NativeStop::Tail(_) => {
-                    return Err(TranspileError::TraceLog("unexpected native tail exit"));
-                }
                 NativeStop::Call => {
                     let pc = cpu.read_pc();
                     let index = program

@@ -368,7 +368,6 @@ enum NativeStop {
     Finished,
     Budget,
     Call,
-    Tail(usize),
 }
 
 enum NativeOutput<'a> {
@@ -745,7 +744,6 @@ impl TranspiledProgram {
         match self.run_cpu(program, cpu, dimensions, window, budget)? {
             NativeStop::Finished => Ok(false),
             NativeStop::Budget => Ok(true),
-            NativeStop::Tail(_) => Err(TranspileError::TraceLog("unexpected native tail exit")),
             NativeStop::Call => {
                 // The C translation returns before the call. The source step
                 // updates the live CPU and retains its synthetic registers.
@@ -756,9 +754,6 @@ impl TranspiledProgram {
                     match self.run_cpu(program, cpu, dimensions, None, budget)? {
                         NativeStop::Finished => return Ok(false),
                         NativeStop::Budget => return Ok(true),
-                        NativeStop::Tail(_) => {
-                            return Err(TranspileError::TraceLog("unexpected native tail exit"));
-                        }
                         NativeStop::Call => {}
                     }
                 }

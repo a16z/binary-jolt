@@ -491,6 +491,7 @@ fn write_functions<'a>(
             seg_blocks.push((start, pos));
         }
     }
+    let has_multi_block = seg_blocks.iter().any(|&(start, end)| end - start > 1);
     let seg_has_mem = seg_has_loads || seg_has_stores || seg_has_ports;
     let seg_has_undo = seg_has_stores || seg_has_ports;
     let seg_has_segment = seg_has_mem || seg_has_counts;
@@ -537,6 +538,13 @@ fn write_functions<'a>(
         } else {
             ""
         };
+        if segment.is_some() && region.is_some() && has_multi_block {
+            writeln!(
+                output,
+                "SEGMENT_STEP_FN int {name}_step({REGION_PARAMETERS});"
+            )
+            .unwrap();
+        }
         writeln!(output, "{linkage}int {name}({REGION_PARAMETERS}{extra}) {{").unwrap();
         if scalar_registers {
             for r in locals() {
@@ -675,13 +683,11 @@ fn write_functions<'a>(
                     literal(start_inst.address())
                 )
                 .unwrap();
-                for (offset, &(_, mid_inst)) in ordinary[start + 1..end].iter().enumerate() {
-                    let left = (end - start) - (offset + 1);
+                for &(_, mid_inst) in &ordinary[start + 1..end] {
                     writeln!(
                         output,
-                        "case {}: RETURN({});",
+                        "case {}: goto tail_step;",
                         literal(mid_inst.address()),
-                        7 + left,
                     )
                     .unwrap();
                 }
@@ -775,8 +781,7 @@ fn write_functions<'a>(
                 } else {
                     writeln!(
                         output,
-                        "i{start_idx}: if(__builtin_expect(rem<{block_len},0)){{ip={start_pc_lit};RETURN(rem?{}:1);}}",
-                        7 + block_len,
+                        "i{start_idx}: if(__builtin_expect(rem<{block_len},0)){{ip={start_pc_lit};if(!rem)RETURN(1);goto tail_step;}}",
                     )
                     .unwrap();
                 }
@@ -1192,6 +1197,18 @@ fn write_functions<'a>(
                 (false, false) => "",
             };
             writeln!(output, "{flush}s->count=rem;s->pc=ip;return status;").unwrap();
+            if has_multi_block {
+                writeln!(
+                    output,
+                    "tail_step: {flush}s->pc=ip;\n\
+                     #if JOLT_MUSTTAIL\n\
+                     JOLT_TAIL_CALL({name}_step,s,rem,out,ctx,memory);\n\
+                     #else\n\
+                     return {name}_step(s,rem,out,ctx,memory);\n\
+                     #endif"
+                )
+                .unwrap();
+            }
             writeln!(
                 output,
                 "tail_dispatch: {flush}s->pc=ip;\n\
@@ -1227,7 +1244,246 @@ fn write_functions<'a>(
         if trace_log {
             output.push_str("#undef CAPTURE\n");
         }
+        if let (Some(seg), Some(region)) = (segment, region) {
+            if has_multi_block {
+                write_segment_step(output, &name, region, seg, &ordinary, &seg_blocks)?;
+            }
+        }
     }
+    Ok(())
+}
+
+#[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
+fn write_segment_step(
+    output: &mut String,
+    name: &str,
+    region: ExecutionRegion<'_>,
+    segment: &SegmentCodegen,
+    ordinary: &[(usize, &Instruction)],
+    seg_blocks: &[(usize, usize)],
+) -> Result<(), TranspileError> {
+    let mut step_has_mem = false;
+    let mut step_has_counts = false;
+    for &(start, end) in seg_blocks {
+        if end - start <= 1 {
+            continue;
+        }
+        for &(_, instruction) in &ordinary[start..end] {
+            let kind = instruction.source_instruction().kind();
+            let mem = matches!(
+                kind,
+                Kind::LB
+                    | Kind::LBU
+                    | Kind::LH
+                    | Kind::LHU
+                    | Kind::LW
+                    | Kind::LWU
+                    | Kind::LD
+                    | Kind::SB
+                    | Kind::SH
+                    | Kind::SW
+                    | Kind::SD
+            );
+            if mem {
+                step_has_mem = true;
+            } else if segment.domain(instruction.address()).is_some() {
+                step_has_counts = true;
+            }
+        }
+    }
+    let register = |r: u8| {
+        if r == 0 {
+            "UINT64_C(0)".to_owned()
+        } else {
+            format!("s->x[{r}]")
+        }
+    };
+    writeln!(
+        output,
+        "SEGMENT_STEP_FN int {name}_step({REGION_PARAMETERS}) {{"
+    )
+    .unwrap();
+    output.push_str("#define RETURN(code) do { status=(code); goto finish; } while(0)\n");
+    output.push_str("uint64_t rem=budget;\n");
+    if step_has_mem || step_has_counts {
+        output.push_str("BaseLog *const base=(BaseLog*)(void*)out;\n");
+    }
+    if step_has_counts {
+        output.push_str("SegmentLog *const segment=base->segment;\n");
+    }
+    if step_has_mem {
+        output.push_str("BaseMemory base_mem={base,ctx,memory}; uint64_t loaded=0;\n");
+    }
+    output.push_str("int status=0; uint64_t ip=s->pc,a=0,b=0,next=0;\nswitch(ip) {\n");
+    for &(start, end) in seg_blocks {
+        if end - start <= 1 {
+            continue;
+        }
+        for &(index, instruction) in &ordinary[start..end] {
+            writeln!(
+                output,
+                "case {}: goto s{index};",
+                literal(instruction.address())
+            )
+            .unwrap();
+        }
+    }
+    output.push_str("default: RETURN(2);\n}\n");
+    for &(start, end) in seg_blocks {
+        let block_len = end - start;
+        if block_len <= 1 {
+            continue;
+        }
+        for (j, &(index, instruction)) in ordinary[start..end].iter().enumerate() {
+            let is_last = j + 1 == block_len;
+            let source = instruction.source_instruction();
+            let kind = source.kind();
+            let o = source.row().operands;
+            let pc = instruction.address();
+            let pc_lit = literal(pc);
+            let imm = literal(o.imm as u64);
+            let fallthrough = pc.wrapping_add(INSTRUCTION_BYTES);
+            let fallthrough_lit = literal(fallthrough);
+            let target = pc.wrapping_add(o.imm as u64);
+            let target_lit = literal(target);
+            if j > 0 {
+                writeln!(output, "s{index}: if(rem==0){{ip={pc_lit};RETURN(1);}}").unwrap();
+            } else {
+                writeln!(output, "s{index}:").unwrap();
+            }
+            if region.native_call(instruction) {
+                if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key) {
+                    segment.binary(output, binary, pc, o)?;
+                    if is_last {
+                        writeln!(output, "--rem;ip={fallthrough_lit};goto resume_dispatch;")
+                            .unwrap();
+                    } else {
+                        output.push_str("--rem;\n");
+                    }
+                } else {
+                    writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                }
+                continue;
+            }
+            let load = matches!(
+                kind,
+                Kind::LB | Kind::LBU | Kind::LH | Kind::LHU | Kind::LW | Kind::LWU | Kind::LD
+            );
+            let store = matches!(kind, Kind::SB | Kind::SH | Kind::SW | Kind::SD);
+            let condition = branch_condition(kind);
+            let expr = instruction_expr(kind, pc, o.imm as u64, &imm);
+            if expr.is_none() && !load && !store && condition.is_none() && kind != Kind::FENCE {
+                writeln!(output, "ip={pc_lit};RETURN(3);").unwrap();
+                continue;
+            }
+            if let Some(rs1) = o.rs1 {
+                writeln!(output, "a={};", register(rs1)).unwrap();
+            }
+            if let Some(rs2) = o.rs2 {
+                writeln!(output, "b={};", register(rs2)).unwrap();
+            }
+            let repeats = instruction
+                .try_jolt_instruction_row()
+                .is_ok_and(|row| row.self_jump_repeats());
+            if load {
+                let size = width(kind);
+                let signed = u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW));
+                let site = index as u64
+                    | (u64::from(size.trailing_zeros()) << 32)
+                    | (u64::from(signed) << 34);
+                writeln!(
+                    output,
+                    "if(__builtin_expect(jolt_base_access(&base_mem,{},a,UINT64_C(0),{imm},base->source_row-rem,{},&loaded)!=0,0)){{ip={pc_lit};RETURN(BASE_ACCESS_ERROR);}}",
+                    literal(site),
+                    literal(segment.access_metadata(pc, kind, o.rd.unwrap_or(0))),
+                )
+                .unwrap();
+                if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                    writeln!(output, "{}=loaded;", register(rd)).unwrap();
+                }
+                if is_last {
+                    writeln!(output, "--rem;ip={fallthrough_lit};goto resume_dispatch;").unwrap();
+                } else {
+                    output.push_str("--rem;\n");
+                }
+            } else if store {
+                let size = width(kind);
+                let site = index as u64 | (u64::from(size.trailing_zeros()) << 32) | (1_u64 << 35);
+                writeln!(
+                    output,
+                    "if(__builtin_expect(jolt_base_access(&base_mem,{},a,b,{imm},base->source_row-rem,{},&loaded)!=0,0)){{ip={pc_lit};RETURN(BASE_ACCESS_ERROR);}}",
+                    literal(site),
+                    literal(segment.access_metadata(pc, kind, 0)),
+                )
+                .unwrap();
+                if is_last {
+                    writeln!(output, "--rem;ip={fallthrough_lit};goto resume_dispatch;").unwrap();
+                } else {
+                    output.push_str("--rem;\n");
+                }
+            } else if let Some(condition) = condition {
+                if repeats && target == pc {
+                    writeln!(output, "if({condition}){{ip={pc_lit};RETURN(6);}}").unwrap();
+                    segment.count(output, pc);
+                    writeln!(output, "--rem;ip={fallthrough_lit};goto resume_dispatch;").unwrap();
+                } else {
+                    segment.count(output, pc);
+                    writeln!(
+                        output,
+                        "--rem;ip=({condition})?{target_lit}:{fallthrough_lit};goto resume_dispatch;"
+                    )
+                    .unwrap();
+                }
+            } else if kind == Kind::JAL {
+                if repeats && target == pc {
+                    writeln!(output, "ip={pc_lit};RETURN(6);").unwrap();
+                } else {
+                    if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                        writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
+                    }
+                    segment.count(output, pc);
+                    writeln!(output, "--rem;ip={target_lit};goto resume_dispatch;").unwrap();
+                }
+            } else if kind == Kind::JALR {
+                writeln!(output, "next=(a+{imm})&~UINT64_C(1);").unwrap();
+                if repeats {
+                    writeln!(output, "if(next=={pc_lit}){{ip={pc_lit};RETURN(6);}}").unwrap();
+                }
+                if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                    writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
+                }
+                segment.count(output, pc);
+                output.push_str("--rem;ip=next;goto resume_dispatch;\n");
+            } else {
+                if let Some(expr) = expr {
+                    if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
+                        writeln!(output, "{}=(uint64_t)({expr});", register(rd)).unwrap();
+                    }
+                }
+                segment.count(output, pc);
+                if is_last {
+                    writeln!(output, "--rem;ip={fallthrough_lit};goto resume_dispatch;").unwrap();
+                } else {
+                    output.push_str("--rem;\n");
+                }
+            }
+        }
+    }
+    writeln!(
+        output,
+        "resume_dispatch: s->pc=ip;\n\
+         #if JOLT_MUSTTAIL\n\
+         if((ip>>{})=={}){{JOLT_TAIL_CALL({name},s,rem,out,ctx,memory);}}\n\
+         JOLT_TAIL_CALL(jolt_segment_dispatch,s,rem,out,ctx,memory);\n\
+         #else\n\
+         s->count=rem;return 5;\n\
+         #endif\n\
+         finish: s->count=rem;s->pc=ip;return status;\n\
+         }}\n#undef RETURN\n",
+        region.shift,
+        literal(region.id),
+    )
+    .unwrap();
     Ok(())
 }
 

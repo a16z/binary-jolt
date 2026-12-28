@@ -56,6 +56,12 @@ static inline void segment_word(BaseLog *base, uint64_t address, uint64_t before
 #define SEGMENT_COLD_CALL __attribute__((visibility("hidden"), cold, noinline))
 #endif
 
+#if defined(__clang__) && __has_attribute(minsize)
+#define SEGMENT_STEP_FN static __attribute__((cold, noinline, minsize))
+#else
+#define SEGMENT_STEP_FN static __attribute__((cold, noinline))
+#endif
+
 #if defined(__clang__) && __has_attribute(musttail)
 #define JOLT_MUSTTAIL 1
 #define JOLT_TAIL_CALL(fn, s, rem, out, ctx, mem) \
