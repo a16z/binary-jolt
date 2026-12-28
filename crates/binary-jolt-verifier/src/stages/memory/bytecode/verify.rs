@@ -462,7 +462,8 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     domain.receive(&event);
     let mut f = domain.private_vector(lanes)?.values;
     let p = f.pop().ok_or(ProofDecodeError::ProofShape)?;
-    let read = TraceRead::Stall {
+    let read = TraceRead::Cycle {
+        column: 0,
         point: r_3.to_vec(),
         shift: false,
     };
