@@ -122,4 +122,160 @@ impl ChunkPublication<'_> {
         .map_err(|code| format!("could not encode chunk {index} ({code})"))?;
         Ok(ChunkRequest { context, request })
     }
+
+    /// Encodes a non-last chunk with `chunk_cap` as a placeholder count so the
+    /// invariant wire body is built during the base stream and bound in place
+    /// once the final chunk count is known.
+    pub(crate) fn encode_invariant(
+        &self,
+        index: usize,
+        row: &RegistrationDescriptor,
+    ) -> PipelineResult<(ChunkRequest, u32)> {
+        let chunk_cap = self.advice.n_max();
+        let index_u32 = u32::try_from(index)?;
+        if chunk_cap < 2 || index_u32.saturating_add(1) >= chunk_cap {
+            return Err(
+                format!("chunk {index} cannot use invariant placeholder {chunk_cap}").into(),
+            );
+        }
+        let first = self.chunks.first().ok_or("missing first chunk")?;
+        let mask = u8::try_from(self.configuration.mask())?;
+        let request = self.encode_in_scope(index, chunk_cap, row)?;
+        verify_count_slots(&request, mask, first.log_K_ram, chunk_cap, index_u32)?;
+        Ok((request, chunk_cap))
+    }
+
+    /// Patches the final `chunk_count` into a pre-encoded non-last chunk request
+    /// and validates the resulting framed context and proof header.
+    pub(crate) fn bind_invariant_count(
+        request: &mut ChunkRequest,
+        index: usize,
+        chunk_cap: u32,
+        count: u32,
+    ) -> PipelineResult<()> {
+        if !(2..=chunk_cap).contains(&count) || index >= count as usize {
+            return Err(format!("chunk {index} cannot bind count {count}").into());
+        }
+        let bytes = count.to_le_bytes();
+        request
+            .context
+            .get_mut(CONTEXT_COUNT_OFFSET..CONTEXT_COUNT_OFFSET + 4)
+            .ok_or("missing context chunk_count slot")?
+            .copy_from_slice(&bytes);
+        request
+            .request
+            .get_mut(
+                REQUEST_CONTEXT_PREFIX + CONTEXT_COUNT_OFFSET
+                    ..REQUEST_CONTEXT_PREFIX + CONTEXT_COUNT_OFFSET + 4,
+            )
+            .ok_or("missing request chunk_count slot")?
+            .copy_from_slice(&bytes);
+        let _ = request
+            .parse()
+            .map_err(|code| format!("could not bind chunk {index} count ({code})"))?;
+        Ok(())
+    }
+}
+
+const CONTEXT_HEADER_START: usize = 8 + 32;
+const CONTEXT_COUNT_OFFSET: usize = CONTEXT_HEADER_START + 2 + 4;
+const REQUEST_CONTEXT_PREFIX: usize = 16;
+
+fn verify_count_slots(
+    request: &ChunkRequest,
+    mask: u8,
+    genesis_log_ram: u8,
+    chunk_cap: u32,
+    index: u32,
+) -> PipelineResult<()> {
+    let mut expected = [0_u8; 14];
+    expected[0] = mask;
+    expected[1] = genesis_log_ram;
+    expected[2..6].copy_from_slice(&chunk_cap.to_le_bytes());
+    expected[6..10].copy_from_slice(&chunk_cap.to_le_bytes());
+    expected[10..14].copy_from_slice(&index.to_le_bytes());
+    let context_len = u64::try_from(request.context.len())?.to_le_bytes();
+    let context_header = request
+        .context
+        .get(CONTEXT_HEADER_START..CONTEXT_HEADER_START + expected.len());
+    let request_header = request.request.get(
+        REQUEST_CONTEXT_PREFIX + CONTEXT_HEADER_START
+            ..REQUEST_CONTEXT_PREFIX + CONTEXT_HEADER_START + expected.len(),
+    );
+    if request.request.get(8..16) != Some(context_len.as_slice())
+        || context_header != Some(expected.as_slice())
+        || request_header != Some(expected.as_slice())
+    {
+        return Err("chunk request header layout disagrees with invariant patch offsets".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use binary_jolt_arith_test_support::asm;
+    use binary_jolt_verifier::admission::{
+        descriptor::rows::{self, RV64IM_ALL_XBIGINT},
+        Admission, DescriptorPolicy,
+    };
+    use common::jolt_device::MemoryConfig;
+    use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
+
+    use super::*;
+    use crate::block_stream::{ProgramRequest, RamPlan, StreamEvent, StreamPurpose, CHUNK_CAP};
+
+    // keep: (d) binding the final chunk count onto a pre-encoded request must match encode_in_scope byte-for-byte
+    #[test]
+    fn invariant_chunk_request_binds_byte_identical_to_encode_in_scope() -> PipelineResult<()> {
+        const LOG_T: u8 = 6;
+        let row = rows::scoped_eth_block(RV64IM_ALL_XBIGINT)?;
+        let admission = Admission::admit(
+            DescriptorPolicy::with_continuations(CHUNK_CAP),
+            &row.encode(),
+        )?;
+        let mut words = vec![asm::addi(0, 0, 0); (2 << LOG_T) + 2];
+        words.push(asm::jolt_success());
+        let program = ProgramRequest {
+            program: build_elf64(&words, &[], StrtabOrder::GnuLd),
+            public_input: Vec::new(),
+            advice: b"advised",
+            chunk_cap: CHUNK_CAP,
+            expected_output: Vec::new(),
+            memory: MemoryConfig {
+                max_input_size: 0,
+                max_output_size: 32,
+                max_trusted_advice_size: 0,
+                max_untrusted_advice_size: 256,
+                stack_size: 256,
+                heap_size: 0x20000,
+                program_size: Some(0),
+            },
+            configuration: row.fields().configuration,
+            log_T: LOG_T,
+            ram: RamPlan::Automatic,
+            replay_cuts: None,
+            native_scout: None,
+        };
+        let mut preencoded: Vec<(ChunkRequest, u32)> = Vec::new();
+        program.run_admitted(&admission, StreamPurpose::Recursive, |event| {
+            if let StreamEvent::Chunk(publication) = event {
+                if !publication.last {
+                    for index in preencoded.len()..publication.chunks.len() {
+                        preencoded.push(publication.encode_invariant(index, &row)?);
+                    }
+                } else {
+                    let count = u32::try_from(publication.chunks.len())?;
+                    assert_eq!(preencoded.len() + 1, publication.chunks.len());
+                    for (index, (mut bound, cap)) in preencoded.drain(..).enumerate() {
+                        ChunkPublication::bind_invariant_count(&mut bound, index, cap, count)?;
+                        let direct = publication.encode_in_scope(index, count, &row)?;
+                        assert_eq!(bound.context, direct.context);
+                        assert_eq!(bound.request, direct.request);
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
 }

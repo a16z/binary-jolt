@@ -1,20 +1,29 @@
 //! Dynamic recursion tree state and budget-retry transitions. Keep the grouping,
 //! not the old frames, when a parent consumes its children.
 
-use std::cmp::Reverse;
+use std::{cmp::Reverse, sync::Arc};
 
 use binary_jolt_verifier::join::union::MAX_NODE_CHILDREN;
 
 use super::{
+    attempt::{CachedChildAdvice, ChildAdvice},
     budget_midpoint, over_budget, Error, NodeProof, PipelineResult, Plan, PlanError, Range,
     WidePlan,
 };
+use crate::node_rows::{estimate_node_rows_lower_bound, ChildRowShape};
 
 pub(super) type NodeId = usize;
 
 pub(super) struct Output {
     pub(super) proof: NodeProof,
     shape: Shape,
+    pub(super) advice: Option<ChildAdvice>,
+}
+
+impl Output {
+    pub(super) fn resolve_advice(&mut self) -> Option<Arc<CachedChildAdvice>> {
+        self.advice.as_mut().and_then(ChildAdvice::resolve)
+    }
 }
 
 enum Shape {
@@ -242,14 +251,64 @@ impl TreeDag {
         Ok(Self { nodes, root: None })
     }
 
-    pub(super) fn planned_base_leaves(&self) -> impl Iterator<Item = (NodeId, Range<usize>)> + '_ {
-        self.nodes
+    pub(super) fn planned_base_leaves(&self) -> Vec<(NodeId, Range<usize>)> {
+        let mut leaves: Vec<_> = self
+            .nodes
             .iter()
             .enumerate()
             .filter(|(_, node)| {
                 matches!(node.kind, DagKind::Base { .. }) && matches!(node.state, DagState::Ready)
             })
             .map(|(id, node)| (id, node.interval.clone()))
+            .collect();
+        leaves.sort_by_key(|(_, range)| range.start);
+        leaves
+    }
+
+    pub(super) fn find_ready_base_leaf(&self, interval: &Range<usize>) -> Option<NodeId> {
+        self.planned_base_leaves()
+            .into_iter()
+            .find(|(_, range)| range == interval)
+            .map(|(id, _)| id)
+    }
+
+    pub(super) fn is_root_candidate(&self, id: NodeId) -> bool {
+        self.nodes[id].parent.is_none()
+    }
+
+    /// Pre-splits base leaves whose verified child shapes already lower-bound
+    /// above `row_cap`, using the same midpoint rule as runtime budget retries.
+    pub(super) fn pre_split_base_leaves(
+        &mut self,
+        shapes: &[Option<ChildRowShape>],
+        row_cap: usize,
+    ) -> PipelineResult<()> {
+        loop {
+            let over = self
+                .planned_base_leaves()
+                .into_iter()
+                .find(|(_, interval)| {
+                    if interval.len() < 2 {
+                        return false;
+                    }
+                    let Some(slice) = shapes.get(interval.clone()) else {
+                        return false;
+                    };
+                    let mut group = Vec::with_capacity(slice.len());
+                    for shape in slice {
+                        let Some(shape) = shape else {
+                            return false;
+                        };
+                        group.push(*shape);
+                    }
+                    estimate_node_rows_lower_bound(&group) > row_cap
+                })
+                .map(|(id, interval)| (id, interval.start + interval.len() / 2));
+            let Some((id, mid)) = over else {
+                return Ok(());
+            };
+            self.split_base_leaf(id, mid, false)?;
+        }
     }
 
     pub(super) fn is_complete(&self) -> bool {
@@ -327,6 +386,7 @@ impl TreeDag {
         id: NodeId,
         proof: NodeProof,
         children: Vec<Output>,
+        advice: Option<ChildAdvice>,
     ) -> PipelineResult<()> {
         let interval = self.nodes[id].interval.clone();
         let shape = match &self.nodes[id].kind {
@@ -335,7 +395,11 @@ impl TreeDag {
                 Shape::Join(children.into_iter().map(|child| child.shape).collect())
             }
         };
-        self.nodes[id].state = DagState::Done(Some(Output { proof, shape }));
+        self.nodes[id].state = DagState::Done(Some(Output {
+            proof,
+            shape,
+            advice,
+        }));
         match self.nodes[id].parent {
             None => self.root = Some(id),
             Some(parent) => match &mut self.nodes[parent].state {
@@ -351,73 +415,96 @@ impl TreeDag {
         Ok(())
     }
 
-    pub(super) fn fail_and_retry(
+    fn split_base_leaf(&mut self, id: NodeId, mid: usize, retry: bool) -> PipelineResult<()> {
+        let interval = self.nodes[id].interval.clone();
+        let DagKind::Base {
+            collect_into_parent,
+        } = self.nodes[id].kind
+        else {
+            return Err(PlanError::Order.into());
+        };
+        let left_range = interval.start..mid;
+        let right_range = mid..interval.end;
+        if collect_into_parent {
+            if let Some(parent_id) = self.nodes[id].parent {
+                self.nodes[id].state = DagState::Retired;
+                let left_id = self.push_base(left_range, Some(parent_id), retry, true);
+                let right_id = self.push_base(right_range, Some(parent_id), retry, true);
+                if let DagKind::Join {
+                    children: parent_children,
+                } = &mut self.nodes[parent_id].kind
+                {
+                    let position = parent_children
+                        .iter()
+                        .position(|&child| child == id)
+                        .ok_or(PlanError::Order)?;
+                    let _ = parent_children.splice(position..=position, [left_id, right_id]);
+                } else {
+                    return Err(PlanError::Order.into());
+                }
+                if retry {
+                    self.nodes[parent_id].retry = true;
+                }
+                match &mut self.nodes[parent_id].state {
+                    DagState::Waiting { remaining } => *remaining += 1,
+                    _ => return Err(PlanError::Order.into()),
+                }
+                return Ok(());
+            }
+        }
+        // All split leaves can share one parent if even singletons fit its arity.
+        let collect_children = interval.len() <= MAX_NODE_CHILDREN;
+        let left_id = self.push_base(left_range, Some(id), retry, collect_children);
+        let right_id = self.push_base(right_range, Some(id), retry, collect_children);
+        self.nodes[id].kind = DagKind::Join {
+            children: vec![left_id, right_id],
+        };
+        if retry {
+            self.nodes[id].retry = true;
+        }
+        self.nodes[id].state = DagState::Waiting { remaining: 2 };
+        Ok(())
+    }
+
+    pub(super) fn split_wide_join(
         &mut self,
         id: NodeId,
         mut children: Vec<Output>,
+        retry: bool,
+    ) -> PipelineResult<()> {
+        let right = children.split_off(children.len() / 2);
+        let (left_id, left_wait) = self.install_group(children, id, retry)?;
+        let (right_id, right_wait) = self.install_group(right, id, retry)?;
+        self.nodes[id].kind = DagKind::Join {
+            children: vec![left_id, right_id],
+        };
+        if retry {
+            self.nodes[id].retry = true;
+        }
+        self.nodes[id].state = DagState::Waiting {
+            remaining: left_wait + right_wait,
+        };
+        Ok(())
+    }
+
+    pub(super) fn fail_and_retry(
+        &mut self,
+        id: NodeId,
+        children: Vec<Output>,
         error: Box<dyn Error>,
     ) -> PipelineResult<()> {
         let interval = self.nodes[id].interval.clone();
         match self.nodes[id].kind {
-            DagKind::Base {
-                collect_into_parent,
-            } => {
+            DagKind::Base { .. } => {
                 let mid = budget_midpoint(&interval, error.as_ref()).ok_or(error)?;
-                let left_range = interval.start..mid;
-                let right_range = mid..interval.end;
-                if collect_into_parent {
-                    if let Some(parent_id) = self.nodes[id].parent {
-                        self.nodes[id].state = DagState::Retired;
-                        let left_id = self.push_base(left_range, Some(parent_id), true, true);
-                        let right_id = self.push_base(right_range, Some(parent_id), true, true);
-                        if let DagKind::Join {
-                            children: parent_children,
-                        } = &mut self.nodes[parent_id].kind
-                        {
-                            let position = parent_children
-                                .iter()
-                                .position(|&child| child == id)
-                                .ok_or(PlanError::Order)?;
-                            let _ =
-                                parent_children.splice(position..=position, [left_id, right_id]);
-                        } else {
-                            return Err(PlanError::Order.into());
-                        }
-                        self.nodes[parent_id].retry = true;
-                        match &mut self.nodes[parent_id].state {
-                            DagState::Waiting { remaining } => *remaining += 1,
-                            _ => return Err(PlanError::Order.into()),
-                        }
-                        return Ok(());
-                    }
-                }
-                // All split leaves can share one parent if even singletons fit its arity.
-                let collect_children = interval.len() <= MAX_NODE_CHILDREN;
-                let left_id = self.push_base(left_range, Some(id), true, collect_children);
-                let right_id = self.push_base(right_range, Some(id), true, collect_children);
-                self.nodes[id].kind = DagKind::Join {
-                    children: vec![left_id, right_id],
-                };
-                self.nodes[id].retry = true;
-                self.nodes[id].state = DagState::Waiting { remaining: 2 };
-                Ok(())
+                self.split_base_leaf(id, mid, true)
             }
             DagKind::Join { .. } => {
                 if !over_budget(error.as_ref()) {
                     return Err(error);
                 }
                 if children.len() > 2 {
-                    let right = children.split_off(children.len() / 2);
-                    let (left_id, left_wait) = self.install_group(children, id)?;
-                    let (right_id, right_wait) = self.install_group(right, id)?;
-                    self.nodes[id].kind = DagKind::Join {
-                        children: vec![left_id, right_id],
-                    };
-                    self.nodes[id].retry = true;
-                    self.nodes[id].state = DagState::Waiting {
-                        remaining: left_wait + right_wait,
-                    };
-                    return Ok(());
+                    return self.split_wide_join(id, children, true);
                 }
                 let mut changed = false;
                 let mut plan = Vec::with_capacity(children.len());
@@ -493,6 +580,7 @@ impl TreeDag {
         &mut self,
         mut group: Vec<Output>,
         parent: NodeId,
+        retry: bool,
     ) -> PipelineResult<(NodeId, usize)> {
         if group.len() == 1 {
             let output = group.pop().ok_or(PlanError::Shape)?;
@@ -504,7 +592,7 @@ impl TreeDag {
             start..end,
             Some(parent),
             Vec::new(),
-            true,
+            retry,
             DagState::Ready,
         ));
         let child_ids = group
@@ -559,7 +647,7 @@ impl TreeDag {
             let id = self.pick_next_ready().ok_or(PlanError::Order)?;
             let job = self.take_job(id)?;
             match attempt(job.interval, &job.children, job.retry) {
-                Ok(proof) => self.complete(id, proof, job.children)?,
+                Ok(proof) => self.complete(id, proof, job.children, None)?,
                 Err(error) => self.fail_and_retry(id, job.children, error)?,
             }
         }
@@ -575,7 +663,10 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::{
-        super::{Driver, Nodes, ProofEvent},
+        super::{
+            plan::{ChunkBudget, GroupBudget, Plan},
+            Driver, Nodes, ProofEvent,
+        },
         *,
     };
     use crate::{
@@ -1100,6 +1191,8 @@ mod tests {
                 driver: &mut driver,
                 image: &frame,
                 context,
+                base_advice: None,
+                node_admission: None,
             };
             let children = [0..1, 1..2, 2..3]
                 .into_iter()
@@ -1111,6 +1204,7 @@ mod tests {
                         expanded_rows: 1,
                     },
                     shape: Shape::Base(interval),
+                    advice: None,
                 })
                 .collect();
             let root = nodes.join(children, false)?;
@@ -1140,6 +1234,61 @@ mod tests {
                 ]
             );
         }
+        Ok(())
+    }
+
+    // keep: (c) pre-splitting overflowing base leaves yields the same midpoint tree shape as runtime retry
+    #[test]
+    fn pre_split_base_leaves_matches_midpoint_retry_topology() -> PipelineResult<()> {
+        let heavy = Some(ChildRowShape {
+            log_T: 26,
+            proof_bytes: 809_392,
+            certificate_bytes: 60_560,
+            keccak_capacity_sum: 24_576,
+            m_capacity_sum: 12_288,
+            bigint_flavours: 8,
+            bigint_capacity_sum: 2_176,
+            straddle_classes: 30,
+        });
+        let light = Some(ChildRowShape {
+            log_T: 21,
+            proof_bytes: 667_816,
+            certificate_bytes: 60_560,
+            keccak_capacity_sum: 1_024,
+            m_capacity_sum: 40,
+            bigint_flavours: 0,
+            bigint_capacity_sum: 0,
+            straddle_classes: 10,
+        });
+        let mut dag = TreeDag::from_base(0..4, false);
+        dag.pre_split_base_leaves(&[heavy, heavy, heavy, light], host_row_cap())?;
+        let leaves: Vec<_> = dag
+            .planned_base_leaves()
+            .into_iter()
+            .map(|(_, range)| range)
+            .collect();
+        assert_eq!(leaves, [0..2, 2..4]);
+
+        let mut three_one = TreeDag::from_plan(Plan::grouped(
+            &[ChunkBudget {
+                advice_bytes: 1_000,
+                estimated_rows: 10,
+            }; 4],
+            GroupBudget {
+                advice_cap: 100_000,
+                row_cap: 30,
+                fixed_advice: 0,
+                per_child_advice: 0,
+                fixed_rows: 0,
+            },
+        )?);
+        three_one.pre_split_base_leaves(&[heavy, heavy, heavy, heavy], host_row_cap())?;
+        let split_leaves: Vec<_> = three_one
+            .planned_base_leaves()
+            .into_iter()
+            .map(|(_, range)| range)
+            .collect();
+        assert_eq!(split_leaves, [0..1, 1..3, 3..4]);
         Ok(())
     }
 }

@@ -1,4 +1,9 @@
-use std::{error::Error, ops::Range, sync::Arc, time::Instant};
+use std::{
+    error::Error,
+    ops::Range,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use std::{sync::OnceLock, thread::Builder as ThreadBuilder};
 
@@ -70,6 +75,8 @@ use crate::{
 
 #[cfg(feature = "cuda-plan")]
 pub(crate) mod gpu;
+#[cfg(feature = "cuda-plan")]
+use gpu::ArenaKey;
 
 pub struct HostNode {
     program: Arc<BinaryJoltProgram>,
@@ -87,6 +94,13 @@ pub struct HostNode {
     image: Vec<(u64, u64)>,
     input_binding: InputBinding,
     bytecode_bits: u8,
+    entry_pc: u64,
+    #[cfg(feature = "cuda-plan")]
+    program_digest: [u8; 32],
+    validated_dims: Mutex<Vec<(u8, u8)>>,
+    narrow_ram_bits: Mutex<Vec<u8>>,
+    #[cfg(feature = "cuda-plan")]
+    live_arena: Mutex<Option<ArenaKey>>,
     key: Vec<u8>,
 }
 
@@ -309,14 +323,11 @@ impl HostNode {
         let key = preprocessing.key().ok_or("committed node has no key")?;
         let digest = *key.digest();
         let key = key.to_bytes();
-        let bytecode_bits = u8::try_from(
-            preprocessing
-                .verifier()
-                .program()
-                .metadata()
-                .geometry
-                .log_K_bytecode(),
-        )?;
+        let metadata = preprocessing.verifier().program().metadata();
+        let bytecode_bits = u8::try_from(metadata.geometry.log_K_bytecode())?;
+        let entry_pc = metadata.entry_pc;
+        #[cfg(feature = "cuda-plan")]
+        let program_digest = *preprocessing.program().binding_digest();
         let prepared = Self {
             key: key.clone(),
             program: Arc::new(BinaryJoltProgram::from_rv64_image_with_profile(
@@ -339,6 +350,13 @@ impl HostNode {
             memory,
             input_binding: guest.input_binding,
             bytecode_bits,
+            entry_pc,
+            #[cfg(feature = "cuda-plan")]
+            program_digest,
+            validated_dims: Mutex::new(Vec::new()),
+            narrow_ram_bits: Mutex::new(Vec::new()),
+            #[cfg(feature = "cuda-plan")]
+            live_arena: Mutex::new(None),
         };
         Ok(NodeImage {
             prepared,
@@ -534,7 +552,7 @@ impl HostNode {
     ) -> NodeResult<PreparedNodeTrace<KeccakTrace>> {
         const ROW_BOUND: &str = "recursion node exceeds the CPU trace bound";
         let mut trace = KeccakTrace::default();
-        let mut final_pc = self.preprocessing.verifier().program().metadata().entry_pc;
+        let mut final_pc = self.entry_pc;
         #[cfg(feature = "scoped-eth")]
         let mut counts = RecordCounts::default();
         #[cfg(feature = "scoped-eth")]
@@ -669,17 +687,7 @@ impl HostNode {
                 .map(|address| address.get()),
         )?;
         let log_T = node_rows::node_exponent(expanded_rows, max_rows)?;
-        self.row.validate_context::<WhirBits>(&DomainContext {
-            dimensions: Dimensions {
-                trace_bits: log_T,
-                ram_bits: log_K_ram,
-                bytecode_bits: self.bytecode_bits,
-            },
-            mode: ProgramMode::Committed,
-            role: Role::Single,
-            parameter_set: self.row.fields().parameter_set,
-            metadata,
-        })?;
+        self.validate_dimensions(log_T, log_K_ram)?;
         let mut device = captured.device;
         drop(captured.final_memory);
         let trace = captured.trace;
@@ -787,20 +795,14 @@ impl HostNode {
         let log_T = log_trace.get();
         let checked =
             CheckedInputs::of_statement(verifier, &statement, log_trace, log_K_ram, final_pc)?;
-        if TraceLayout::new(checked.layout())
-            .fields()
-            .packed::<u64>()
-            .is_err()
-        {
-            return Err("the advised node prover requires a narrow trace witness".into());
-        }
+        self.check_narrow_layout(&checked, log_K_ram)?;
         let started = Instant::now();
         let adapt = tracing::info_span!("recursion.node.adapt").entered();
         let mut execution = adapt_with_keccak_records(
             self.preprocessing.bytecode(),
             &self.image,
             &self.layout,
-            checked.entry_pc(),
+            self.entry_pc,
             trace,
         )?;
         node_rows::pad_execution(&mut execution, self.preprocessing.bytecode(), log_T)?;
@@ -985,6 +987,75 @@ impl HostNode {
         let verified =
             result.map_err(|code| format!("could not admit proved child ({code})"))??;
         Ok((verified, child.proof()))
+    }
+
+    #[expect(non_snake_case, reason = "dimension names follow the cycle layout")]
+    fn validate_dimensions(&self, log_T: u8, log_K_ram: u8) -> NodeResult<()> {
+        if let Ok(dims) = self.validated_dims.lock() {
+            if dims.contains(&(log_T, log_K_ram)) {
+                return Ok(());
+            }
+        }
+        let metadata = self.preprocessing.verifier().program().metadata();
+        self.row.validate_context::<WhirBits>(&DomainContext {
+            dimensions: Dimensions {
+                trace_bits: log_T,
+                ram_bits: log_K_ram,
+                bytecode_bits: self.bytecode_bits,
+            },
+            mode: ProgramMode::Committed,
+            role: Role::Single,
+            parameter_set: self.row.fields().parameter_set,
+            metadata,
+        })?;
+        if let Ok(mut dims) = self.validated_dims.lock() {
+            if !dims.contains(&(log_T, log_K_ram)) {
+                dims.push((log_T, log_K_ram));
+            }
+        }
+        Ok(())
+    }
+
+    #[expect(non_snake_case, reason = "dimension names follow the cycle layout")]
+    fn check_narrow_layout(
+        &self,
+        checked: &CheckedInputs<'_, WhirBits>,
+        log_K_ram: u8,
+    ) -> NodeResult<()> {
+        if let Ok(bits) = self.narrow_ram_bits.lock() {
+            if bits.contains(&log_K_ram) {
+                return Ok(());
+            }
+        }
+        if TraceLayout::new(checked.layout())
+            .fields()
+            .packed::<u64>()
+            .is_err()
+        {
+            return Err("the advised node prover requires a narrow trace witness".into());
+        }
+        if let Ok(mut bits) = self.narrow_ram_bits.lock() {
+            if !bits.contains(&log_K_ram) {
+                bits.push(log_K_ram);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "cuda-plan")]
+    fn matches_live_arena(&self, candidate: &ArenaKey) -> bool {
+        self.live_arena
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|live| live.holds(candidate)))
+            .unwrap_or(false)
+    }
+
+    #[cfg(feature = "cuda-plan")]
+    fn set_live_arena(&self, key: ArenaKey) {
+        if let Ok(mut guard) = self.live_arena.lock() {
+            *guard = Some(key);
+        }
     }
 }
 
