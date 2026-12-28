@@ -11,6 +11,7 @@ use crate::backend::bitz::{BitzError, BitzLayouts};
 use crate::backend::{JointBatch, MemoryLayouts, ReduceLayouts, RouterLayouts};
 use crate::device::advice::AdviceLayout;
 use crate::device::expand::{ExpandLayout, StreamInputs};
+#[cfg(feature = "cuda")]
 use crate::device::plan::TableId;
 use crate::device::schedule::router_cycles::ResidentProgram;
 use crate::device::schedule::ScheduleError;
