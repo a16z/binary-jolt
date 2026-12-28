@@ -729,11 +729,13 @@ impl<'a, T: Table> RecordCore<'a, T> {
             tracing::info_span!("cuda.hosted_records.round", round, pairs, blocks).entered();
         // SAFETY: every address is a leased table or this step's draw slot, sized
         // and disjoint as `new` checked, and the fused round writes `degree + 1` fields.
-        let status = match (&fold, fuse_fold) {
-            (Some(f), false) => unsafe {
-                launch_all(kernels, stream, &[Launch::Fold(f), Launch::Round(&args)])
-            },
-            _ => unsafe { launch_all(kernels, stream, &[Launch::Round(&args)]) },
+        let status = unsafe {
+            match (&fold, fuse_fold) {
+                (Some(f), false) => {
+                    launch_all(kernels, stream, &[Launch::Fold(f), Launch::Round(&args)])
+                }
+                _ => launch_all(kernels, stream, &[Launch::Round(&args)]),
+            }
         };
         Ok((
             status,
