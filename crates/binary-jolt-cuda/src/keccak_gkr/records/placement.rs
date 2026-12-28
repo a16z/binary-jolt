@@ -9,9 +9,6 @@ use binary_jolt_verifier::stages::reduce::ports::PortGeometry;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use std::rc::Rc;
 
-#[cfg(all(test, feature = "test-utils"))]
-mod tests;
-
 const BAD: KeccakGkrError = KeccakGkrError::Order("invalid Keccak PR14 placement");
 const SEGMENTS: usize = 128;
 
@@ -219,15 +216,11 @@ impl Chain<'_> {
             layout: *d.layout,
         };
         match stream {
-            #[cfg(feature = "cuda")]
             1.. => {
                 // SAFETY: the caller retains the checked ranges on the producing stream.
                 unsafe { projection.enqueue(stream) }
             }
-            _ => {
-                let _ = projection;
-                Err(BAD)
-            }
+            0 => Err(BAD),
         }
     }
 }
@@ -237,7 +230,6 @@ impl Projection {
     /// Stage A must retain all source ranges and the checked placement through
     /// stream completion. Run after checkpoint validation and before seed,
     /// or after restoration. The table and status must be initialized.
-    #[cfg(feature = "cuda")]
     unsafe fn enqueue(&self, stream: u64) -> Result<(), KeccakGkrError> {
         // SAFETY: the caller retains the device allocations through completion.
         // The launch copies the checked projection by value.
@@ -253,7 +245,6 @@ impl Projection {
     }
 }
 
-#[cfg(feature = "cuda")]
 // SAFETY: the C++ launch takes the repr(C) by pointer for the duration of the call.
 unsafe extern "C" {
     fn bjk_place_records_cuda(stream: u64, job: *const Projection) -> i32;

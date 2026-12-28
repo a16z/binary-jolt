@@ -1,14 +1,11 @@
 //! A capture fixes capacities and addresses. Each launch binds fresh proof
 //! identity, count prefixes, replay leases and the device invocation image.
-#[cfg(feature = "cuda")]
 use super::{
     links::{Hosted, Recording},
-    Progress, Routed, Writer, PROGRESS_OFFSET,
+    Chain, Declaration, KeccakGkrError, Progress, Records, Routed, Stage, Writer, BAD,
+    PROGRESS_OFFSET,
 };
-use super::{Chain, Declaration, KeccakGkrError, Records, Stage, BAD};
-#[cfg(feature = "cuda")]
 use crate::keccak_gkr::early::Batch;
-#[cfg(feature = "cuda")]
 use crate::keccak_gkr::resident::graph::Submission as NativeSubmission;
 use binary_jolt_verifier::HashSuite;
 
@@ -58,7 +55,6 @@ impl Chain<'_> {
         }
     }
 
-    #[cfg(feature = "cuda")]
     pub fn finish_recording(self, recording: Recording<'_>) -> Result<Submission, KeccakGkrError> {
         let hosted = recording.into_hosted();
         let route = hosted.routed;
@@ -95,7 +91,6 @@ impl Key {
     }
 }
 
-#[cfg(feature = "cuda")]
 pub struct Submission {
     key: Key,
     native: NativeSubmission,
@@ -107,20 +102,17 @@ pub struct Submission {
     state: Replay,
 }
 
-#[cfg(feature = "cuda")]
 struct Flight {
     writer: Writer,
     expected: Progress,
 }
 
-#[cfg(feature = "cuda")]
 enum Replay {
     Idle,
     Running(Flight),
     Completed(Flight),
 }
 
-#[cfg(feature = "cuda")]
 impl Submission {
     /// Include this range in the existing proof-wide status drain.
     pub fn completion_range(&self) -> (u64, usize) {

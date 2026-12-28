@@ -13,16 +13,8 @@ pub(super) const SOURCES: &[(&str, &str)] = &[
     ("whir_open", "cuda/whir/open.cu"),
     ("whir_affine", "cuda/whir/affine.cu"),
     ("bitz_sparse", "cuda/bitz/sparse/sparse.cu"),
-    ("bitz_witness", "cuda/bitz/witness/witness.cu"),
-    ("bitz_partials", "cuda/bitz/partials.cu"),
     ("bitz_tree", "cuda/bitz/tree/tree.cu"),
-    ("bitz_compact", "cuda/bitz/compact.cu"),
-    ("bitz_query", "cuda/bitz/query.cu"),
     ("bitz_aux_reduce", "cuda/bitz/aux_reduce/aux.cu"),
-    (
-        "bitz_records_projection",
-        "cuda/bitz/records_projection/projection.cu",
-    ),
     ("bitz_certificate", "cuda/bitz/certificate.cu"),
     ("bitz_pack", "cuda/bitz/pack.cu"),
     ("keccak_gkr", "cuda/keccak_gkr/device.cu"),
@@ -51,4 +43,6 @@ pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
         "cuda/device/hosted_records/compact_ports.cu",
     ),
     ("device_bigint_cycles", "cuda/device/bigint_cycles.cu"),
+    ("device_engine_eq", "cuda/engine/eq.cu"),
+    ("device_engine_round", "cuda/engine/round.cu"),
 ];
