@@ -1,6 +1,6 @@
-//! Single-pass device segment execution: executes 1,024-row scout segments on
-//! the GPU from checkpoints, static program descriptors, the RAM tape, and port
-//! records, checking replay invariants with a sticky device fault.
+//! Single-pass device segment execution: executes scout segments on the GPU
+//! from checkpoints, an immutable validated program table, the RAM tape, and
+//! port records, checking replay invariants with a sticky device fault.
 
 #[cfg(test)]
 mod tests;
@@ -33,13 +33,9 @@ pub const NO_RECORD_DOMAIN: u8 = 0xff;
 pub const MAX_ADDRESS_CHUNKS: usize = 12;
 pub const STRADDLE_KIND_SLOTS: usize = 12;
 pub const EXEC_WORDS: usize = 8;
-pub const ROW_CLASS_COUNT: usize = 9;
-pub const ALL_CLASSES_MASK: u32 = (1 << ROW_CLASS_COUNT) - 1;
 
 const INST_FLAG_STORE: u8 = 1 << 0;
-const INST_FLAG_ACCESS: u8 = 1 << 1;
 const INST_FLAG_SELF_JUMP_CONTINUES: u8 = 1 << 2;
-const INST_CLASS_SHIFT: u8 = 4;
 
 extern "C" {
     fn bjg_execute_segments(args: *const ExecArgs, stream: Handle) -> Status;
@@ -94,54 +90,8 @@ pub enum ExecOp {
     Clmul = 42,
     Gf128 = 43,
     PortCall = 44,
-    Unsupported = 45,
-}
-
-/// Row classes used for segment skip accounting and class-mask ablations.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExecRowClass {
-    Alu = 0,
-    Branch = 1,
-    Load = 2,
-    Store = 3,
-    Straddle = 4,
-    Rv64m = 5,
-    BinaryMul = 6,
-    PortCall = 7,
-    Unsupported = 8,
-}
-
-impl ExecRowClass {
-    pub const ALL: [Self; ROW_CLASS_COUNT] = [
-        Self::Alu,
-        Self::Branch,
-        Self::Load,
-        Self::Store,
-        Self::Straddle,
-        Self::Rv64m,
-        Self::BinaryMul,
-        Self::PortCall,
-        Self::Unsupported,
-    ];
-
-    pub const fn bit(self) -> u32 {
-        1_u32 << (self as u32)
-    }
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Alu => "alu",
-            Self::Branch => "branch",
-            Self::Load => "load",
-            Self::Store => "store",
-            Self::Straddle => "straddle",
-            Self::Rv64m => "rv64m",
-            Self::BinaryMul => "binary_mul",
-            Self::PortCall => "port_call",
-            Self::Unsupported => "unsupported",
-        }
-    }
+    Halt = 45,
+    Unsupported = 46,
 }
 
 /// Sticky fault codes mirroring `bjc::exec::ExecFaultCode`.
@@ -210,21 +160,21 @@ impl Display for ExecFaultCode {
 
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ExecInst {
-    pub imm: u64,
-    pub op: u8,
-    pub rs1: u8,
-    pub rs2: u8,
-    pub rd: u8,
-    pub selector: u8,
-    pub aux: u8,
-    pub record_domain: u8,
-    pub flags: u8,
+struct ExecInst {
+    imm: u64,
+    op: u8,
+    rs1: u8,
+    rs2: u8,
+    rd: u8,
+    selector: u8,
+    aux: u8,
+    record_domain: u8,
+    flags: u8,
 }
 const _: () = assert!(size_of::<ExecInst>() == 16);
 
 impl ExecInst {
-    pub const fn invalid() -> Self {
+    const fn invalid() -> Self {
         Self {
             imm: 0,
             op: ExecOp::Invalid as u8,
@@ -269,35 +219,35 @@ const _: () = assert!(size_of::<ExecRecordExpect>() == 4);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ExecSegment {
-    pub entry_ckpt: u32,
-    pub exit_ckpt: u32,
-    pub output_offset: u32,
-    pub port_start: u32,
-    pub port_end: u32,
-    pub rec_start: u32,
-    pub rec_end: u32,
-    pub rec_total: u32,
+struct ExecSegment {
+    entry_ckpt: u32,
+    exit_ckpt: u32,
+    output_offset: u32,
+    port_start: u32,
+    port_end: u32,
+    rec_start: u32,
+    rec_end: u32,
+    rec_total: u32,
 }
 const _: () = assert!(size_of::<ExecSegment>() == 32);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ExecBitChunk {
-    pub col_start: u16,
-    pub src_shift: u8,
-    pub mask: u8,
+struct ExecBitChunk {
+    col_start: u16,
+    src_shift: u8,
+    mask: u8,
 }
 const _: () = assert!(size_of::<ExecBitChunk>() == 4);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ExecBoundary {
-    pub last_addr: u64,
-    pub last_ft1: u64,
-    pub last_ft2: u64,
-    pub row_count: u32,
-    pub pad: u32,
+struct ExecBoundary {
+    last_addr: u64,
+    last_ft1: u64,
+    last_ft2: u64,
+    row_count: u32,
+    pad: u32,
 }
 const _: () = assert!(size_of::<ExecBoundary>() == 32);
 
@@ -311,35 +261,45 @@ pub struct ExecFault {
 }
 const _: () = assert!(size_of::<ExecFault>() == 24);
 
-impl ExecFault {
-    pub const fn fault_code(self) -> Option<ExecFaultCode> {
-        ExecFaultCode::from_raw(self.code)
-    }
-}
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExecStats {
     pub covered_segments: u64,
     pub covered_rows: u64,
-    pub skipped_segments: [u64; ROW_CLASS_COUNT],
-    pub skipped_rows: [u64; ROW_CLASS_COUNT],
 }
-const _: () = assert!(size_of::<ExecStats>() == 160);
+const _: () = assert!(size_of::<ExecStats>() == 16);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ExecPadding {
-    pub words: [u64; EXEC_WORDS],
-    pub digit_lo: u64,
-    pub digit_hi: u64,
-    pub bits0: [u64; 4],
-    pub bits1: [u64; 4],
-    pub ram_trace: u64,
-    pub bytecode_index: u32,
-    pub enabled: u32,
+struct ExecPadding {
+    words: [u64; EXEC_WORDS],
+    digit_lo: u64,
+    digit_hi: u64,
+    bits0: [u64; 4],
+    bits1: [u64; 4],
+    ram_trace: u64,
+    bytecode_index: u32,
+    enabled: u32,
 }
 const _: () = assert!(size_of::<ExecPadding>() == 160);
+
+/// Validated padding row bound to the [`ExecProgram`] and [`Layout`] that built it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckedPadding {
+    raw: ExecPadding,
+    layout: Layout,
+    pc_base: u64,
+    program_extent: usize,
+}
+
+impl CheckedPadding {
+    fn matches_program(&self, program: &ExecProgram) -> bool {
+        self.layout == program.layout
+            && self.pc_base == program.pc_base
+            && self.program_extent == program.instructions.len()
+            && self.raw.enabled == 1
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -384,7 +344,7 @@ struct ExecArgs {
     max_segment_rows: u32,
     domain_count: u32,
     record_scratch_stride: u32,
-    class_mask: u32,
+    reserved0: u32,
 
     ram_shift: u8,
     pos_shift: u8,
@@ -417,10 +377,20 @@ pub enum ExecError {
     Cuda { call: &'static str, status: Status },
     #[error("device replay fault {code:?} in segment {segment} at row {row} pc {pc:#x}")]
     Fault {
-        code: u32,
+        code: Option<ExecFaultCode>,
+        raw_code: u32,
         segment: u32,
         row: u64,
         pc: u64,
+    },
+    #[error(
+        "incomplete device coverage: segments {covered_segments}/{expected_segments}, rows {covered_rows}/{expected_rows}"
+    )]
+    IncompleteCoverage {
+        covered_segments: u64,
+        expected_segments: u64,
+        covered_rows: u64,
+        expected_rows: u64,
     },
 }
 
@@ -433,38 +403,29 @@ pub struct ExecRecordDomains {
     pub count: usize,
 }
 
-impl ExecRecordDomains {
-    pub const fn none() -> Self {
-        Self {
-            starts: Vec::new(),
-            straddles: [NO_RECORD_DOMAIN; RecordType::STRADDLE_CLASSES],
-            count: 0,
-        }
-    }
-}
-
-/// Static program table and layout geometry uploaded once per block.
+/// Immutable validated static program table and layout geometry.
 #[derive(Clone, Debug)]
 pub struct ExecProgram {
-    pub instructions: Vec<ExecInst>,
-    pub pc_base: u64,
-    pub lowest_address: u64,
-    pub ram_address_limit: u64,
-    pub ram_shift: u8,
-    pub pos_shift: u8,
-    pub keys_differ_shift: u8,
-    pub should_branch_shift: u8,
-    pub jalr_low_bit_shift: u8,
-    pub variant_shift: u8,
-    pub wide_digits: bool,
-    pub zicclsm: bool,
-    pub two_sheets: bool,
-    pub bc_chunk_count: u8,
-    pub ram_chunk_count: u8,
-    pub bc_chunks: [ExecBitChunk; MAX_ADDRESS_CHUNKS],
-    pub ram_chunks: [ExecBitChunk; MAX_ADDRESS_CHUNKS],
-    pub domain_count: u32,
-    pub straddle_domains: [[u8; 8]; STRADDLE_KIND_SLOTS],
+    layout: Layout,
+    instructions: Vec<ExecInst>,
+    pc_base: u64,
+    lowest_address: u64,
+    ram_address_limit: u64,
+    ram_shift: u8,
+    pos_shift: u8,
+    keys_differ_shift: u8,
+    should_branch_shift: u8,
+    jalr_low_bit_shift: u8,
+    variant_shift: u8,
+    wide_digits: bool,
+    zicclsm: bool,
+    two_sheets: bool,
+    bc_chunk_count: u8,
+    ram_chunk_count: u8,
+    bc_chunks: [ExecBitChunk; MAX_ADDRESS_CHUNKS],
+    ram_chunks: [ExecBitChunk; MAX_ADDRESS_CHUNKS],
+    domain_count: u32,
+    straddle_domains: [[u8; 8]; STRADDLE_KIND_SLOTS],
 }
 
 impl ExecProgram {
@@ -473,19 +434,40 @@ impl ExecProgram {
         layout: &Layout,
         domains: &ExecRecordDomains,
     ) -> Result<Self, ExecError> {
+        let _ = BitsBuilder::new(layout, bytecode)
+            .map_err(|_| ExecError::Geometry("BitsBuilder rejected layout"))?;
         if layout.should_branch() != 64 || layout.jalr_low_bit() != 65 || layout.keys_differ() != 80
         {
             return Err(ExecError::Geometry("fixed column indices mismatch"));
         }
+        if layout.log_K_bytecode() > 32 {
+            return Err(ExecError::Geometry("log_K_bytecode exceeds 32"));
+        }
         if layout.log_K_ram() > 32 {
             return Err(ExecError::Geometry("log_K_ram exceeds 32"));
         }
+        let decoded = bytecode.decoded_rows();
+        let bc_limit = 1_u64
+            .checked_shl(
+                u32::try_from(layout.log_K_bytecode())
+                    .map_err(|_| ExecError::Overflow("log_K_bytecode"))?,
+            )
+            .ok_or(ExecError::Overflow("bytecode capacity"))?;
+        if (decoded.len() as u64) > bc_limit {
+            return Err(ExecError::Geometry(
+                "bytecode rows exceed layout log_K_bytecode",
+            ));
+        }
+
         let bc_ra = layout.bytecode_ra();
         let ram_ra = layout.ram_ra();
         if bc_ra.len() > MAX_ADDRESS_CHUNKS || ram_ra.len() > MAX_ADDRESS_CHUNKS {
             return Err(ExecError::Geometry(
                 "address chunks exceed MAX_ADDRESS_CHUNKS",
             ));
+        }
+        if domains.count == 0 {
+            return Err(ExecError::Geometry("record domains are required"));
         }
         if domains.count > usize::from(NO_RECORD_DOMAIN) {
             return Err(ExecError::Geometry("record domain count exceeds 255"));
@@ -502,43 +484,38 @@ impl ExecProgram {
         let ram_chunks = pack_bit_chunks(ram_ra)?;
 
         let mut straddle_domains = [[NO_RECORD_DOMAIN; 8]; STRADDLE_KIND_SLOTS];
-        if domains.count != 0 {
-            for family in Family::ALL {
-                for &pair in family.pairs() {
-                    let ordinal = RecordType::straddle_ordinal(pair)
-                        .ok_or(ExecError::Geometry("straddle ordinal missing"))?;
-                    let kind_code = kind_code(pair.kind)
-                        .ok_or(ExecError::Geometry("straddle kind code missing"))?;
-                    let dom = *domains
-                        .straddles
-                        .get(ordinal)
-                        .ok_or(ExecError::Geometry("straddle ordinal out of bounds"))?;
-                    if usize::from(dom) >= domains.count {
-                        return Err(ExecError::Geometry("straddle domain out of bounds"));
-                    }
-                    let row = straddle_domains
-                        .get_mut(usize::from(kind_code))
-                        .ok_or(ExecError::Geometry("straddle kind slot out of bounds"))?;
-                    let slot = row
-                        .get_mut(usize::from(pair.offset))
-                        .ok_or(ExecError::Geometry("straddle offset out of bounds"))?;
-                    *slot = dom;
+        for family in Family::ALL {
+            for &pair in family.pairs() {
+                let ordinal = RecordType::straddle_ordinal(pair)
+                    .ok_or(ExecError::Geometry("straddle ordinal missing"))?;
+                let kind_code = kind_code(pair.kind)
+                    .ok_or(ExecError::Geometry("straddle kind code missing"))?;
+                let dom = *domains
+                    .straddles
+                    .get(ordinal)
+                    .ok_or(ExecError::Geometry("straddle ordinal out of bounds"))?;
+                if usize::from(dom) >= domains.count {
+                    return Err(ExecError::Geometry("straddle domain out of bounds"));
                 }
+                let row = straddle_domains
+                    .get_mut(usize::from(kind_code))
+                    .ok_or(ExecError::Geometry("straddle kind slot out of bounds"))?;
+                let slot = row
+                    .get_mut(usize::from(pair.offset))
+                    .ok_or(ExecError::Geometry("straddle offset out of bounds"))?;
+                *slot = dom;
             }
         }
 
-        let decoded = bytecode.decoded_rows();
         let mut pc_domains = vec![NO_RECORD_DOMAIN; decoded.len()];
-        if domains.count != 0 {
-            for &(pc, dom) in &domains.starts {
-                if let Some(d) = dom {
-                    if usize::from(d) >= domains.count {
-                        return Err(ExecError::Geometry("start domain out of bounds"));
-                    }
-                    if let Some(slot) = bytecode.index_of_pc(pc) {
-                        if let Some(dst) = pc_domains.get_mut(slot) {
-                            *dst = d;
-                        }
+        for &(pc, dom) in &domains.starts {
+            if let Some(d) = dom {
+                if usize::from(d) >= domains.count {
+                    return Err(ExecError::Geometry("start domain out of bounds"));
+                }
+                if let Some(slot) = bytecode.index_of_pc(pc) {
+                    if let Some(dst) = pc_domains.get_mut(slot) {
+                        *dst = d;
                     }
                 }
             }
@@ -552,6 +529,7 @@ impl ExecProgram {
         }
 
         Ok(Self {
+            layout: layout.clone(),
             instructions,
             pc_base: bytecode.pc_base(),
             lowest_address: bytecode.lowest_address(),
@@ -583,21 +561,55 @@ impl ExecProgram {
         })
     }
 
+    pub const fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    pub const fn instructions_len(&self) -> usize {
+        self.instructions.len()
+    }
+
     pub fn program_bytes(&self) -> usize {
         self.instructions
             .len()
             .saturating_mul(size_of::<ExecInst>())
     }
 
-    /// Encodes the constant padding tail row for a chunk with `admitted_rows < cycles`.
+    pub const fn lowest_address(&self) -> u64 {
+        self.lowest_address
+    }
+
+    pub const fn wide_digits(&self) -> bool {
+        self.wide_digits
+    }
+
+    pub const fn zicclsm(&self) -> bool {
+        self.zicclsm
+    }
+
+    pub const fn two_sheets(&self) -> bool {
+        self.two_sheets
+    }
+
+    pub const fn domain_count(&self) -> u32 {
+        self.domain_count
+    }
+
+    /// Encodes the constant padding tail row bound to this program's validated
+    /// layout for a short chunk (`planned_rows < cycles`).
     pub fn build_padding(
         &self,
         bytecode: &Bytecode,
-        layout: &Layout,
         fact: &CycleFacts,
         word_zero: u64,
-    ) -> Result<ExecPadding, ExecError> {
-        let builder = BitsBuilder::new(layout, bytecode)
+    ) -> Result<CheckedPadding, ExecError> {
+        if bytecode.pc_base() != self.pc_base
+            || bytecode.lowest_address() != self.lowest_address
+            || bytecode.decoded_rows().len() != self.instructions.len()
+        {
+            return Err(ExecError::Geometry("padding bytecode mismatches program"));
+        }
+        let builder = BitsBuilder::new(&self.layout, bytecode)
             .map_err(|_| ExecError::Geometry("BitsBuilder rejected layout"))?;
         let index = fact.bytecode_index as usize;
         let row = bytecode
@@ -607,7 +619,8 @@ impl ExecProgram {
         let variant = row
             .variant
             .ok_or(ExecError::Geometry("padding row has no variant"))?;
-        let selector = layout
+        let selector = self
+            .layout
             .configuration()
             .selector(variant)
             .ok_or(ExecError::Geometry("padding variant not in configuration"))?;
@@ -654,15 +667,20 @@ impl ExecProgram {
         digit |= u128::from(selector as u64) << self.variant_shift;
 
         let ram_trace = parts.ram_index | (u64::from(variant.is_store()) << 63);
-        Ok(ExecPadding {
-            words,
-            digit_lo: digit as u64,
-            digit_hi: (digit >> 64) as u64,
-            bits0: first.bits,
-            bits1,
-            ram_trace,
-            bytecode_index: fact.bytecode_index,
-            enabled: 1,
+        Ok(CheckedPadding {
+            raw: ExecPadding {
+                words,
+                digit_lo: digit as u64,
+                digit_hi: (digit >> 64) as u64,
+                bits0: first.bits,
+                bits1,
+                ram_trace,
+                bytecode_index: fact.bytecode_index,
+                enabled: 1,
+            },
+            layout: self.layout.clone(),
+            pc_base: self.pc_base,
+            program_extent: self.instructions.len(),
         })
     }
 }
@@ -761,69 +779,64 @@ fn lower_exec_inst(
     };
     let canonical_target = row.pc_plus_imm == row.pc.wrapping_add(row.imm);
 
-    let (op, aux, class) = match variant {
-        Variant::NOOP => (ExecOp::Noop, 0, ExecRowClass::Alu),
-        Variant::ADD => (ExecOp::Add, 0, ExecRowClass::Alu),
-        Variant::SUB => (ExecOp::Sub, 0, ExecRowClass::Alu),
-        Variant::ADDW => (ExecOp::Addw, 0, ExecRowClass::Alu),
-        Variant::SUBW => (ExecOp::Subw, 0, ExecRowClass::Alu),
-        Variant::AND => (ExecOp::And, 0, ExecRowClass::Alu),
-        Variant::OR => (ExecOp::Or, 0, ExecRowClass::Alu),
-        Variant::XOR => (ExecOp::Xor, 0, ExecRowClass::Alu),
-        Variant::SLT => (ExecOp::Slt, 0, ExecRowClass::Alu),
-        Variant::SLTU => (ExecOp::Sltu, 0, ExecRowClass::Alu),
-        Variant::SLL => (ExecOp::Sll, 0, ExecRowClass::Alu),
-        Variant::SRL => (ExecOp::Srl, 0, ExecRowClass::Alu),
-        Variant::SRA => (ExecOp::Sra, 0, ExecRowClass::Alu),
-        Variant::SLLW => (ExecOp::Sllw, 0, ExecRowClass::Alu),
-        Variant::SRLW => (ExecOp::Srlw, 0, ExecRowClass::Alu),
-        Variant::SRAW => (ExecOp::Sraw, 0, ExecRowClass::Alu),
-        Variant::AUIPC if canonical_target => (ExecOp::Auipc, 0, ExecRowClass::Alu),
-        Variant::BEQ if canonical_target => (ExecOp::Beq, 0, ExecRowClass::Branch),
-        Variant::BNE if canonical_target => (ExecOp::Bne, 0, ExecRowClass::Branch),
-        Variant::BLT if canonical_target => (ExecOp::Blt, 0, ExecRowClass::Branch),
-        Variant::BGE if canonical_target => (ExecOp::Bge, 0, ExecRowClass::Branch),
-        Variant::BLTU if canonical_target => (ExecOp::Bltu, 0, ExecRowClass::Branch),
-        Variant::BGEU if canonical_target => (ExecOp::Bgeu, 0, ExecRowClass::Branch),
-        Variant::JAL | Variant::JAL_X0 if canonical_target => {
-            (ExecOp::Jal, 0, ExecRowClass::Branch)
-        }
-        Variant::JALR | Variant::JALR_X0 => (ExecOp::Jalr, 0, ExecRowClass::Branch),
-        Variant::LB => (ExecOp::Lb, access_kind_code(), ExecRowClass::Load),
-        Variant::LH => (ExecOp::Lh, access_kind_code(), ExecRowClass::Load),
-        Variant::LW => (ExecOp::Lw, access_kind_code(), ExecRowClass::Load),
-        Variant::LD => (ExecOp::Ld, access_kind_code(), ExecRowClass::Load),
-        Variant::LBU => (ExecOp::Lbu, access_kind_code(), ExecRowClass::Load),
-        Variant::LHU => (ExecOp::Lhu, access_kind_code(), ExecRowClass::Load),
-        Variant::LWU => (ExecOp::Lwu, access_kind_code(), ExecRowClass::Load),
-        Variant::LOAD1_X0 => (ExecOp::Load1X0, access_kind_code(), ExecRowClass::Load),
-        Variant::LOAD2_X0 => (ExecOp::Load2X0, access_kind_code(), ExecRowClass::Load),
-        Variant::LOAD4_X0 => (ExecOp::Load4X0, access_kind_code(), ExecRowClass::Load),
-        Variant::LOAD8_X0 => (ExecOp::Load8X0, access_kind_code(), ExecRowClass::Load),
-        Variant::SB => (ExecOp::Sb, access_kind_code(), ExecRowClass::Store),
-        Variant::SH => (ExecOp::Sh, access_kind_code(), ExecRowClass::Store),
-        Variant::SW => (ExecOp::Sw, access_kind_code(), ExecRowClass::Store),
-        Variant::SD => (ExecOp::Sd, access_kind_code(), ExecRowClass::Store),
+    let (op, aux) = match variant {
+        Variant::NOOP => (ExecOp::Noop, 0),
+        Variant::ADD => (ExecOp::Add, 0),
+        Variant::SUB => (ExecOp::Sub, 0),
+        Variant::ADDW => (ExecOp::Addw, 0),
+        Variant::SUBW => (ExecOp::Subw, 0),
+        Variant::AND => (ExecOp::And, 0),
+        Variant::OR => (ExecOp::Or, 0),
+        Variant::XOR => (ExecOp::Xor, 0),
+        Variant::SLT => (ExecOp::Slt, 0),
+        Variant::SLTU => (ExecOp::Sltu, 0),
+        Variant::SLL => (ExecOp::Sll, 0),
+        Variant::SRL => (ExecOp::Srl, 0),
+        Variant::SRA => (ExecOp::Sra, 0),
+        Variant::SLLW => (ExecOp::Sllw, 0),
+        Variant::SRLW => (ExecOp::Srlw, 0),
+        Variant::SRAW => (ExecOp::Sraw, 0),
+        Variant::AUIPC if canonical_target => (ExecOp::Auipc, 0),
+        Variant::BEQ if canonical_target => (ExecOp::Beq, 0),
+        Variant::BNE if canonical_target => (ExecOp::Bne, 0),
+        Variant::BLT if canonical_target => (ExecOp::Blt, 0),
+        Variant::BGE if canonical_target => (ExecOp::Bge, 0),
+        Variant::BLTU if canonical_target => (ExecOp::Bltu, 0),
+        Variant::BGEU if canonical_target => (ExecOp::Bgeu, 0),
+        Variant::JAL | Variant::JAL_X0 if canonical_target => (ExecOp::Jal, 0),
+        Variant::JALR | Variant::JALR_X0 => (ExecOp::Jalr, 0),
+        Variant::LB => (ExecOp::Lb, access_kind_code()),
+        Variant::LH => (ExecOp::Lh, access_kind_code()),
+        Variant::LW => (ExecOp::Lw, access_kind_code()),
+        Variant::LD => (ExecOp::Ld, access_kind_code()),
+        Variant::LBU => (ExecOp::Lbu, access_kind_code()),
+        Variant::LHU => (ExecOp::Lhu, access_kind_code()),
+        Variant::LWU => (ExecOp::Lwu, access_kind_code()),
+        Variant::LOAD1_X0 => (ExecOp::Load1X0, access_kind_code()),
+        Variant::LOAD2_X0 => (ExecOp::Load2X0, access_kind_code()),
+        Variant::LOAD4_X0 => (ExecOp::Load4X0, access_kind_code()),
+        Variant::LOAD8_X0 => (ExecOp::Load8X0, access_kind_code()),
+        Variant::SB => (ExecOp::Sb, access_kind_code()),
+        Variant::SH => (ExecOp::Sh, access_kind_code()),
+        Variant::SW => (ExecOp::Sw, access_kind_code()),
+        Variant::SD => (ExecOp::Sd, access_kind_code()),
         Variant::ADVICE => match (row.mode, row.call) {
             (Some(Mode::Mul(opcode)), None) => {
                 let idx = MOpcode::ALL
                     .iter()
                     .position(|&candidate| candidate == opcode)
                     .ok_or(ExecError::Geometry("unknown MOpcode"))?;
-                (ExecOp::MulM, idx as u8, ExecRowClass::Rv64m)
+                (ExecOp::MulM, idx as u8)
             }
-            (Some(Mode::Cl(flavour)), None) if flavour < 3 => {
-                (ExecOp::Clmul, flavour, ExecRowClass::BinaryMul)
-            }
-            (Some(Mode::Gf(flavour)), None) if flavour < 3 => {
-                (ExecOp::Gf128, flavour, ExecRowClass::BinaryMul)
-            }
+            (Some(Mode::Cl(flavour)), None) if flavour < 3 => (ExecOp::Clmul, flavour),
+            (Some(Mode::Gf(flavour)), None) if flavour < 3 => (ExecOp::Gf128, flavour),
             (None, Some(call)) => match port_spec_id(call) {
-                Some(id) => (ExecOp::PortCall, id, ExecRowClass::PortCall),
-                None => (ExecOp::Unsupported, 0, ExecRowClass::Unsupported),
+                Some(id) => (ExecOp::PortCall, id),
+                None => (ExecOp::Unsupported, 0),
             },
-            _ => (ExecOp::Unsupported, 0, ExecRowClass::Unsupported),
+            _ => (ExecOp::Unsupported, 0),
         },
+        Variant::SUCCESS | Variant::EBREAK => (ExecOp::Halt, 0),
         Variant::AUIPC
         | Variant::BEQ
         | Variant::BNE
@@ -834,10 +847,8 @@ fn lower_exec_inst(
         | Variant::JAL
         | Variant::JAL_X0
         | Variant::ECALL
-        | Variant::EBREAK
-        | Variant::SUCCESS
         | Variant::CAPADDR
-        | Variant::CAPRET => (ExecOp::Unsupported, 0, ExecRowClass::Unsupported),
+        | Variant::CAPRET => (ExecOp::Unsupported, 0),
     };
 
     // Bytecode lowering moved JALR's source `rs1` into `row.rs2`.
@@ -846,12 +857,9 @@ fn lower_exec_inst(
         && row.rd == row.rs2
         && (row.fall_through_pc.wrapping_add(row.imm) & !1) != row.pc;
 
-    let mut flags = (class as u8) << INST_CLASS_SHIFT;
+    let mut flags = 0_u8;
     if variant.is_store() {
         flags |= INST_FLAG_STORE;
-    }
-    if variant.access().is_some() {
-        flags |= INST_FLAG_ACCESS;
     }
     if self_jump_continues {
         flags |= INST_FLAG_SELF_JUMP_CONTINUES;
@@ -868,70 +876,6 @@ fn lower_exec_inst(
         record_domain,
         flags,
     })
-}
-
-/// Host-side inputs for one chunk's device segment execution.
-#[derive(Clone, Debug)]
-pub struct ExecChunkInput {
-    pub checkpoints: Vec<ExecCheckpoint>,
-    pub segments: Vec<ExecSegment>,
-    pub tape: Vec<u64>,
-    pub tape_origin: u64,
-    pub ports: Vec<ExecPortRecord>,
-    pub post_words: Vec<u64>,
-    pub expected_records: Vec<ExecRecordExpect>,
-    pub word_zero_address: u64,
-    pub admitted_rows: u32,
-    pub cycles: u32,
-    pub max_segment_rows: u32,
-    pub padding: ExecPadding,
-}
-
-/// Exact byte breakdown of the per-chunk H2D upload.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ExecH2dBreakdown {
-    pub program_bytes: usize,
-    pub checkpoints_bytes: usize,
-    pub segments_bytes: usize,
-    pub tape_bytes: usize,
-    pub ports_bytes: usize,
-    pub post_words_bytes: usize,
-    pub expected_records_bytes: usize,
-}
-
-impl ExecH2dBreakdown {
-    pub const fn per_chunk_bytes(self) -> usize {
-        self.checkpoints_bytes
-            + self.segments_bytes
-            + self.tape_bytes
-            + self.ports_bytes
-            + self.post_words_bytes
-            + self.expected_records_bytes
-    }
-
-    pub const fn total_with_program_bytes(self) -> usize {
-        self.per_chunk_bytes() + self.program_bytes
-    }
-}
-
-impl ExecChunkInput {
-    pub fn h2d_breakdown(&self, program_bytes: usize) -> ExecH2dBreakdown {
-        ExecH2dBreakdown {
-            program_bytes,
-            checkpoints_bytes: self
-                .checkpoints
-                .len()
-                .saturating_mul(size_of::<ExecCheckpoint>()),
-            segments_bytes: self.segments.len().saturating_mul(size_of::<ExecSegment>()),
-            tape_bytes: self.tape.len().saturating_mul(size_of::<u64>()),
-            ports_bytes: self.ports.len().saturating_mul(size_of::<ExecPortRecord>()),
-            post_words_bytes: self.post_words.len().saturating_mul(size_of::<u64>()),
-            expected_records_bytes: self
-                .expected_records
-                .len()
-                .saturating_mul(size_of::<ExecRecordExpect>()),
-        }
-    }
 }
 
 /// CSR slice bounds and total expected records for one segment.
@@ -957,10 +901,7 @@ pub fn pack_expected_records(
     domain_count: usize,
 ) -> Result<PackedRecords, ExecError> {
     if domain_count == 0 {
-        return Ok(PackedRecords {
-            entries: Vec::new(),
-            spans: vec![ExecRecordSpan::default(); record_starts.len()],
-        });
+        return Err(ExecError::Geometry("record domains are required"));
     }
     let mut entries = Vec::new();
     let mut spans = Vec::with_capacity(record_starts.len());
@@ -1000,36 +941,448 @@ pub fn pack_expected_records(
     Ok(PackedRecords { entries, spans })
 }
 
-/// Selects which per-row outputs the device execution kernel materializes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExecOutputOptions {
-    pub write_words: bool,
-    pub write_delayed: bool,
-    pub write_digits: bool,
-    pub write_index: bool,
-    pub write_ram_trace: bool,
-    pub write_bits: bool,
-    pub check_records: bool,
-    pub class_mask: u32,
+/// Unchecked per-segment descriptor passed to [`ExecChunkInput::new`].
+/// Output row offsets are derived by the checked constructor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExecSegmentSpec {
+    pub entry_ckpt: u32,
+    pub exit_ckpt: u32,
+    pub port_start: u32,
+    pub port_end: u32,
+    pub rec_span: ExecRecordSpan,
 }
 
-impl Default for ExecOutputOptions {
-    fn default() -> Self {
-        Self {
-            write_words: true,
-            write_delayed: true,
-            write_digits: true,
-            write_index: true,
-            write_ram_trace: true,
-            write_bits: true,
-            check_records: true,
-            class_mask: ALL_CLASSES_MASK,
+/// Unchecked chunk specification validated by [`ExecChunkInput::new`].
+#[derive(Clone, Debug)]
+pub struct ExecChunkSpec {
+    pub checkpoints: Vec<ExecCheckpoint>,
+    pub segments: Vec<ExecSegmentSpec>,
+    pub tape: Vec<u64>,
+    pub tape_origin: u64,
+    pub ports: Vec<ExecPortRecord>,
+    pub post_words: Vec<u64>,
+    pub expected_records: Vec<ExecRecordExpect>,
+    pub planned_rows: u32,
+    pub cycles: u32,
+    pub max_segment_rows: u32,
+    pub padding: Option<CheckedPadding>,
+}
+
+/// Validated, immutable chunk partition ready for device segment execution.
+#[derive(Clone, Debug)]
+pub struct ExecChunkInput {
+    layout: Layout,
+    pc_base: u64,
+    program_extent: usize,
+    domain_count: u32,
+    checkpoints: Vec<ExecCheckpoint>,
+    segments: Vec<ExecSegment>,
+    tape: Vec<u64>,
+    tape_origin: u64,
+    ports: Vec<ExecPortRecord>,
+    post_words: Vec<u64>,
+    expected_records: Vec<ExecRecordExpect>,
+    admitted_rows: u32,
+    cycles: u32,
+    max_segment_rows: u32,
+    padding: ExecPadding,
+}
+
+/// Exact byte breakdown of the per-chunk H2D upload.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExecH2dBreakdown {
+    pub program_bytes: usize,
+    pub checkpoints_bytes: usize,
+    pub segments_bytes: usize,
+    pub tape_bytes: usize,
+    pub ports_bytes: usize,
+    pub post_words_bytes: usize,
+    pub expected_records_bytes: usize,
+}
+
+impl ExecH2dBreakdown {
+    pub const fn per_chunk_bytes(self) -> usize {
+        self.checkpoints_bytes
+            + self.segments_bytes
+            + self.tape_bytes
+            + self.ports_bytes
+            + self.post_words_bytes
+            + self.expected_records_bytes
+    }
+
+    pub const fn total_with_program_bytes(self) -> usize {
+        self.per_chunk_bytes() + self.program_bytes
+    }
+}
+
+impl ExecChunkInput {
+    /// Validates a single ordered partition of `spec.planned_rows` across
+    /// `spec.segments`, checking adjacent checkpoint states, monotone row and
+    /// tape cursors, contiguous port assignments, CSR record expectations,
+    /// final length, and padding for every short chunk. Output row offsets are
+    /// derived here and kept private.
+    pub fn new(program: &ExecProgram, spec: ExecChunkSpec) -> Result<Self, ExecError> {
+        if spec.segments.is_empty() {
+            return Err(ExecError::Geometry("segment list is empty"));
+        }
+        if spec.cycles == 0 {
+            return Err(ExecError::Geometry("cycles must be nonzero"));
+        }
+        if spec.max_segment_rows == 0 {
+            return Err(ExecError::Geometry("max_segment_rows must be nonzero"));
+        }
+        if spec.planned_rows > spec.cycles {
+            return Err(ExecError::Geometry("planned_rows exceeds cycles"));
+        }
+        let _ = u32::try_from(spec.checkpoints.len())
+            .map_err(|_| ExecError::Overflow("checkpoint_count"))?;
+        let _ =
+            u32::try_from(spec.segments.len()).map_err(|_| ExecError::Overflow("segment_count"))?;
+        let _ = u32::try_from(spec.ports.len()).map_err(|_| ExecError::Overflow("total_ports"))?;
+        let _ = u32::try_from(spec.expected_records.len())
+            .map_err(|_| ExecError::Overflow("expected_records_len"))?;
+
+        let padding = if spec.planned_rows < spec.cycles {
+            let pad = spec
+                .padding
+                .ok_or(ExecError::Geometry("short chunk requires padding"))?;
+            if !pad.matches_program(program) {
+                return Err(ExecError::Geometry("padding does not match program layout"));
+            }
+            pad.raw
+        } else {
+            if spec.padding.is_some() {
+                return Err(ExecError::Geometry("full chunk must not supply padding"));
+            }
+            ExecPadding::default()
+        };
+
+        let tape_len = spec.tape.len() as u64;
+        let post_words_len = spec.post_words.len() as u64;
+        let domain_count = program.domain_count;
+
+        let mut segments = Vec::with_capacity(spec.segments.len());
+        let mut offset = 0_u32;
+        let mut prev_exit: Option<ExecCheckpoint> = None;
+        let mut expected_port_start = 0_u32;
+
+        for seg in &spec.segments {
+            let entry = *spec
+                .checkpoints
+                .get(seg.entry_ckpt as usize)
+                .ok_or(ExecError::Geometry("entry checkpoint out of bounds"))?;
+            let exit = *spec
+                .checkpoints
+                .get(seg.exit_ckpt as usize)
+                .ok_or(ExecError::Geometry("exit checkpoint out of bounds"))?;
+            if entry.registers[31] != 0 || exit.registers[31] != 0 {
+                return Err(ExecError::Geometry("checkpoint slot 31 must be zero"));
+            }
+            if let Some(prev) = prev_exit {
+                if entry != prev {
+                    return Err(ExecError::Geometry("adjacent checkpoint state mismatch"));
+                }
+            }
+            let rows64 = exit
+                .row
+                .checked_sub(entry.row)
+                .ok_or(ExecError::Geometry("segment row underflow"))?;
+            if rows64 > u64::from(spec.max_segment_rows) {
+                return Err(ExecError::Geometry("segment exceeds max_segment_rows"));
+            }
+            let rows = u32::try_from(rows64).map_err(|_| ExecError::Overflow("segment rows"))?;
+
+            let tape_start = entry
+                .tape_cursor
+                .checked_sub(spec.tape_origin)
+                .ok_or(ExecError::Geometry("entry tape cursor before tape_origin"))?;
+            let tape_end = exit
+                .tape_cursor
+                .checked_sub(spec.tape_origin)
+                .ok_or(ExecError::Geometry("exit tape cursor before tape_origin"))?;
+            if tape_end < tape_start || tape_end > tape_len {
+                return Err(ExecError::Geometry("tape slice out of bounds"));
+            }
+
+            if seg.port_start != expected_port_start {
+                return Err(ExecError::Geometry("non-contiguous port range"));
+            }
+            if seg.port_start > seg.port_end || (seg.port_end as usize) > spec.ports.len() {
+                return Err(ExecError::Geometry("port range out of bounds"));
+            }
+            let mut prev_port_cycle: Option<u64> = None;
+            let port_slice = spec
+                .ports
+                .get(seg.port_start as usize..seg.port_end as usize)
+                .ok_or(ExecError::Geometry("port range out of bounds"))?;
+            for port in port_slice {
+                if port.cycle < entry.row || port.cycle >= exit.row {
+                    return Err(ExecError::Geometry("port cycle outside segment"));
+                }
+                if prev_port_cycle.is_some_and(|prev| port.cycle <= prev) {
+                    return Err(ExecError::Geometry("port cycles not strictly increasing"));
+                }
+                if port.post_start > post_words_len
+                    || port.post_count > post_words_len - port.post_start
+                {
+                    return Err(ExecError::Geometry("port post_words slice out of bounds"));
+                }
+                prev_port_cycle = Some(port.cycle);
+            }
+            expected_port_start = seg.port_end;
+
+            let rec_start = seg.rec_span.start as usize;
+            let rec_end = seg.rec_span.end as usize;
+            if rec_start > rec_end || rec_end > spec.expected_records.len() {
+                return Err(ExecError::Geometry("expected records slice out of bounds"));
+            }
+            let rec_slice = spec
+                .expected_records
+                .get(rec_start..rec_end)
+                .ok_or(ExecError::Geometry("expected records slice out of bounds"))?;
+            let mut prev_dom: Option<u16> = None;
+            let mut rec_sum = 0_u32;
+            for entry_rec in rec_slice {
+                if prev_dom.is_some_and(|prev| entry_rec.domain <= prev) {
+                    return Err(ExecError::Geometry(
+                        "expected record domains not strictly increasing",
+                    ));
+                }
+                if u32::from(entry_rec.domain) >= domain_count {
+                    return Err(ExecError::Geometry("expected record domain out of bounds"));
+                }
+                rec_sum = rec_sum
+                    .checked_add(u32::from(entry_rec.count))
+                    .ok_or(ExecError::Overflow("expected record sum"))?;
+                prev_dom = Some(entry_rec.domain);
+            }
+            if rec_sum != seg.rec_span.total || seg.rec_span.total > rows {
+                return Err(ExecError::Geometry("expected record total mismatch"));
+            }
+
+            segments.push(ExecSegment {
+                entry_ckpt: seg.entry_ckpt,
+                exit_ckpt: seg.exit_ckpt,
+                output_offset: offset,
+                port_start: seg.port_start,
+                port_end: seg.port_end,
+                rec_start: seg.rec_span.start,
+                rec_end: seg.rec_span.end,
+                rec_total: seg.rec_span.total,
+            });
+            offset = offset
+                .checked_add(rows)
+                .ok_or(ExecError::Overflow("admitted_rows"))?;
+            prev_exit = Some(exit);
+        }
+
+        if expected_port_start as usize != spec.ports.len() {
+            return Err(ExecError::Geometry("trailing unassigned ports"));
+        }
+        if offset != spec.planned_rows {
+            return Err(ExecError::Geometry(
+                "segment partition does not match planned_rows",
+            ));
+        }
+
+        Ok(Self {
+            layout: program.layout.clone(),
+            pc_base: program.pc_base,
+            program_extent: program.instructions.len(),
+            domain_count: program.domain_count,
+            checkpoints: spec.checkpoints,
+            segments,
+            tape: spec.tape,
+            tape_origin: spec.tape_origin,
+            ports: spec.ports,
+            post_words: spec.post_words,
+            expected_records: spec.expected_records,
+            admitted_rows: offset,
+            cycles: spec.cycles,
+            max_segment_rows: spec.max_segment_rows,
+            padding,
+        })
+    }
+
+    fn matches_program(&self, program: &ExecProgram) -> bool {
+        self.layout == program.layout
+            && self.pc_base == program.pc_base
+            && self.program_extent == program.instructions.len()
+            && self.domain_count == program.domain_count
+    }
+
+    pub const fn admitted_rows(&self) -> u32 {
+        self.admitted_rows
+    }
+
+    pub const fn cycles(&self) -> u32 {
+        self.cycles
+    }
+
+    pub const fn segment_count(&self) -> usize {
+        self.segments.len()
+    }
+
+    pub fn segment_output_offset(&self, index: usize) -> Option<u32> {
+        self.segments.get(index).map(|seg| seg.output_offset)
+    }
+
+    pub fn h2d_breakdown(&self, program_bytes: usize) -> ExecH2dBreakdown {
+        ExecH2dBreakdown {
+            program_bytes,
+            checkpoints_bytes: self
+                .checkpoints
+                .len()
+                .saturating_mul(size_of::<ExecCheckpoint>()),
+            segments_bytes: self.segments.len().saturating_mul(size_of::<ExecSegment>()),
+            tape_bytes: self.tape.len().saturating_mul(size_of::<u64>()),
+            ports_bytes: self.ports.len().saturating_mul(size_of::<ExecPortRecord>()),
+            post_words_bytes: self.post_words.len().saturating_mul(size_of::<u64>()),
+            expected_records_bytes: self
+                .expected_records
+                .len()
+                .saturating_mul(size_of::<ExecRecordExpect>()),
         }
     }
 }
 
-/// Host-downloaded outputs, counters, fault record, and CUDA event timing from
-/// one chunk execution.
+/// Device pointers assembled into a checked 680-byte [`ExecArgs`].
+struct ExecLaunchPointers {
+    program: *const ExecInst,
+    checkpoints: *const ExecCheckpoint,
+    segments: *const ExecSegment,
+    tape: *const u64,
+    ports: *const ExecPortRecord,
+    post_words: *const u64,
+    expected_records: *const ExecRecordExpect,
+    record_scratch: *mut u16,
+    boundaries: *mut ExecBoundary,
+    fault: *mut ExecFault,
+    stats: *mut ExecStats,
+    words: [*mut u64; EXEC_WORDS],
+    digits_lo: *mut u64,
+    digits_hi: *mut u64,
+    index: *mut u32,
+    ram_trace: *mut u64,
+    bits0: *mut u64,
+    bits1: *mut u64,
+}
+
+fn record_scratch_stride(domain_count: u32) -> u32 {
+    (domain_count + 7) & !7
+}
+
+/// Builds a checked 680-byte [`ExecArgs`] independently of allocation and
+/// benchmark timing.
+fn build_exec_args(
+    program: &ExecProgram,
+    chunk: &ExecChunkInput,
+    ptrs: &ExecLaunchPointers,
+) -> Result<ExecArgs, ExecError> {
+    if !chunk.matches_program(program) {
+        return Err(ExecError::Geometry("chunk does not match program"));
+    }
+    if ptrs.program.is_null()
+        || ptrs.checkpoints.is_null()
+        || ptrs.segments.is_null()
+        || ptrs.record_scratch.is_null()
+        || ptrs.fault.is_null()
+        || ptrs.stats.is_null()
+        || ptrs.index.is_null()
+        || ptrs.ram_trace.is_null()
+        || ptrs.bits0.is_null()
+    {
+        return Err(ExecError::Geometry("missing required device buffer"));
+    }
+    for ptr in &ptrs.words[..6] {
+        if ptr.is_null() {
+            return Err(ExecError::Geometry("missing core word output buffer"));
+        }
+    }
+    if program.zicclsm
+        && (ptrs.boundaries.is_null() || ptrs.words[6].is_null() || ptrs.words[7].is_null())
+    {
+        return Err(ExecError::Geometry("missing Zicclsm delayed buffers"));
+    }
+    if program.two_sheets && ptrs.bits1.is_null() {
+        return Err(ExecError::Geometry("missing second bit-sheet buffer"));
+    }
+    if !ptrs.digits_lo.is_null() && program.wide_digits && ptrs.digits_hi.is_null() {
+        return Err(ExecError::Geometry("missing wide digit output buffer"));
+    }
+
+    let scratch_stride = record_scratch_stride(program.domain_count);
+    Ok(ExecArgs {
+        program: ptrs.program,
+        checkpoints: ptrs.checkpoints,
+        segments: ptrs.segments,
+        tape: ptrs.tape,
+        ports: ptrs.ports,
+        post_words: ptrs.post_words,
+        expected_records: ptrs.expected_records,
+
+        record_scratch: ptrs.record_scratch,
+        boundaries: ptrs.boundaries,
+        fault: ptrs.fault,
+        stats: ptrs.stats,
+
+        words: ptrs.words,
+        digits_lo: ptrs.digits_lo,
+        digits_hi: ptrs.digits_hi,
+        index: ptrs.index,
+        ram_trace: ptrs.ram_trace,
+        bits0: ptrs.bits0,
+        bits1: ptrs.bits1,
+
+        pc_base: program.pc_base,
+        program_extent: program.instructions.len() as u64,
+        lowest_address: program.lowest_address,
+        ram_address_limit: program.ram_address_limit,
+        word_zero_address: program.lowest_address,
+        tape_origin: chunk.tape_origin,
+        tape_len: chunk.tape.len() as u64,
+        post_words_len: chunk.post_words.len() as u64,
+        clmad_zero: 0,
+
+        checkpoint_count: u32::try_from(chunk.checkpoints.len())
+            .map_err(|_| ExecError::Overflow("checkpoint_count"))?,
+        segment_count: u32::try_from(chunk.segments.len())
+            .map_err(|_| ExecError::Overflow("segment_count"))?,
+        total_ports: u32::try_from(chunk.ports.len())
+            .map_err(|_| ExecError::Overflow("total_ports"))?,
+        expected_records_len: u32::try_from(chunk.expected_records.len())
+            .map_err(|_| ExecError::Overflow("expected_records_len"))?,
+        admitted_rows: chunk.admitted_rows,
+        cycles: chunk.cycles,
+        max_segment_rows: chunk.max_segment_rows,
+        domain_count: program.domain_count,
+        record_scratch_stride: scratch_stride,
+        reserved0: 0,
+
+        ram_shift: program.ram_shift,
+        pos_shift: program.pos_shift,
+        keys_differ_shift: program.keys_differ_shift,
+        should_branch_shift: program.should_branch_shift,
+        jalr_low_bit_shift: program.jalr_low_bit_shift,
+        variant_shift: program.variant_shift,
+
+        zicclsm: u8::from(program.zicclsm),
+        two_sheets: u8::from(program.two_sheets),
+        bc_chunk_count: program.bc_chunk_count,
+        ram_chunk_count: program.ram_chunk_count,
+        pad0: [0; 6],
+
+        bc_chunks: program.bc_chunks,
+        ram_chunks: program.ram_chunks,
+        straddle_domains: program.straddle_domains,
+
+        padding: chunk.padding,
+    })
+}
+
+/// Host-downloaded outputs, completion counters, H2D accounting, and CUDA event
+/// timing from one validated chunk execution. Only returned when zero faults
+/// occurred and every segment and row completed.
 #[derive(Debug)]
 pub struct ExecRunOutput {
     pub words: [Vec<u64>; EXEC_WORDS],
@@ -1039,7 +1392,6 @@ pub struct ExecRunOutput {
     pub ram_trace: Vec<u64>,
     pub bits0: Vec<BitsRow>,
     pub bits1: Vec<BitsRow>,
-    pub fault: ExecFault,
     pub stats: ExecStats,
     pub h2d: ExecH2dBreakdown,
     pub best_kernel_ms: f32,
@@ -1231,14 +1583,10 @@ impl DeviceExecutor {
         &self,
         program: &ExecProgram,
         chunk: &ExecChunkInput,
-        opts: ExecOutputOptions,
         benchmark_iters: usize,
     ) -> Result<ExecRunOutput, ExecError> {
-        if chunk.segments.is_empty() {
-            return Err(ExecError::Geometry("segment list is empty"));
-        }
-        if chunk.admitted_rows > chunk.cycles {
-            return Err(ExecError::Geometry("admitted_rows exceeds cycles"));
+        if !chunk.matches_program(program) {
+            return Err(ExecError::Geometry("chunk does not match program"));
         }
         // SAFETY: bind the owning CUDA device on the calling thread.
         check_cuda("cudaSetDevice", unsafe { cuda_set_device(self.ordinal) })?;
@@ -1252,29 +1600,19 @@ impl DeviceExecutor {
         let d_post_words = DeviceBuf::from_slice(&chunk.post_words)?;
         let d_expected = DeviceBuf::from_slice(&chunk.expected_records)?;
 
-        let check_records = opts.check_records && program.domain_count != 0;
-        let scratch_stride = if check_records {
-            (program.domain_count + 7) & !7
-        } else {
-            0
-        };
-        let scratch_elems = if check_records {
-            chunk
-                .segments
-                .len()
-                .checked_mul(scratch_stride as usize)
-                .ok_or(ExecError::Overflow("record_scratch elements"))?
-        } else {
-            0
-        };
+        let scratch_stride = record_scratch_stride(program.domain_count);
+        let scratch_elems = chunk
+            .segments
+            .len()
+            .checked_mul(scratch_stride as usize)
+            .ok_or(ExecError::Overflow("record_scratch elements"))?;
         let d_record_scratch = DeviceBuf::alloc(
             scratch_elems
                 .checked_mul(size_of::<u16>())
                 .ok_or(ExecError::Overflow("record_scratch bytes"))?,
         )?;
 
-        let write_delayed = opts.write_words && opts.write_delayed && program.zicclsm;
-        let d_boundaries = if write_delayed {
+        let d_boundaries = if program.zicclsm {
             DeviceBuf::alloc(
                 chunk
                     .segments
@@ -1294,43 +1632,28 @@ impl DeviceExecutor {
             .ok_or(ExecError::Overflow("cycle u64 bytes"))?;
         let mut d_words = Vec::with_capacity(EXEC_WORDS);
         for w in 0..EXEC_WORDS {
-            let need = if w < 6 {
-                opts.write_words
-            } else {
-                write_delayed
-            };
+            let need = w < 6 || program.zicclsm;
             d_words.push(DeviceBuf::alloc(if need { u64_bytes } else { 0 })?);
         }
-        let d_digits_lo = DeviceBuf::alloc(if opts.write_digits { u64_bytes } else { 0 })?;
-        let d_digits_hi = DeviceBuf::alloc(if opts.write_digits && program.wide_digits {
-            u64_bytes
-        } else {
-            0
-        })?;
-        let d_index = DeviceBuf::alloc(if opts.write_index {
+        let d_digits_lo = DeviceBuf::alloc(u64_bytes)?;
+        let d_digits_hi = DeviceBuf::alloc(if program.wide_digits { u64_bytes } else { 0 })?;
+        let d_index = DeviceBuf::alloc(
             cycles
                 .checked_mul(size_of::<u32>())
-                .ok_or(ExecError::Overflow("index bytes"))?
-        } else {
-            0
-        })?;
-        let d_ram_trace = DeviceBuf::alloc(if opts.write_ram_trace { u64_bytes } else { 0 })?;
+                .ok_or(ExecError::Overflow("index bytes"))?,
+        )?;
+        let d_ram_trace = DeviceBuf::alloc(u64_bytes)?;
         let bits_bytes = cycles
             .checked_mul(size_of::<BitsRow>())
             .ok_or(ExecError::Overflow("bits bytes"))?;
-        let d_bits0 = DeviceBuf::alloc(if opts.write_bits { bits_bytes } else { 0 })?;
-        let d_bits1 = DeviceBuf::alloc(if opts.write_bits && program.two_sheets {
-            bits_bytes
-        } else {
-            0
-        })?;
+        let d_bits0 = DeviceBuf::alloc(bits_bytes)?;
+        let d_bits1 = DeviceBuf::alloc(if program.two_sheets { bits_bytes } else { 0 })?;
 
         let mut word_ptrs = [ptr::null_mut(); EXEC_WORDS];
         for (dst, buf) in word_ptrs.iter_mut().zip(&d_words) {
             *dst = buf.as_mut_ptr::<u64>();
         }
-
-        let args = ExecArgs {
+        let ptrs = ExecLaunchPointers {
             program: d_program.as_ptr(),
             checkpoints: d_checkpoints.as_ptr(),
             segments: d_segments.as_ptr(),
@@ -1338,12 +1661,10 @@ impl DeviceExecutor {
             ports: d_ports.as_ptr(),
             post_words: d_post_words.as_ptr(),
             expected_records: d_expected.as_ptr(),
-
             record_scratch: d_record_scratch.as_mut_ptr(),
             boundaries: d_boundaries.as_mut_ptr(),
             fault: d_fault.as_mut_ptr(),
             stats: d_stats.as_mut_ptr(),
-
             words: word_ptrs,
             digits_lo: d_digits_lo.as_mut_ptr(),
             digits_hi: d_digits_hi.as_mut_ptr(),
@@ -1351,61 +1672,16 @@ impl DeviceExecutor {
             ram_trace: d_ram_trace.as_mut_ptr(),
             bits0: d_bits0.as_mut_ptr(),
             bits1: d_bits1.as_mut_ptr(),
-
-            pc_base: program.pc_base,
-            program_extent: program.instructions.len() as u64,
-            lowest_address: program.lowest_address,
-            ram_address_limit: program.ram_address_limit,
-            word_zero_address: chunk.word_zero_address,
-            tape_origin: chunk.tape_origin,
-            tape_len: chunk.tape.len() as u64,
-            post_words_len: chunk.post_words.len() as u64,
-            clmad_zero: 0,
-
-            checkpoint_count: u32::try_from(chunk.checkpoints.len())
-                .map_err(|_| ExecError::Overflow("checkpoint_count"))?,
-            segment_count: u32::try_from(chunk.segments.len())
-                .map_err(|_| ExecError::Overflow("segment_count"))?,
-            total_ports: u32::try_from(chunk.ports.len())
-                .map_err(|_| ExecError::Overflow("total_ports"))?,
-            expected_records_len: u32::try_from(chunk.expected_records.len())
-                .map_err(|_| ExecError::Overflow("expected_records_len"))?,
-            admitted_rows: chunk.admitted_rows,
-            cycles: chunk.cycles,
-            max_segment_rows: chunk.max_segment_rows,
-            domain_count: if check_records {
-                program.domain_count
-            } else {
-                0
-            },
-            record_scratch_stride: scratch_stride,
-            class_mask: opts.class_mask,
-
-            ram_shift: program.ram_shift,
-            pos_shift: program.pos_shift,
-            keys_differ_shift: program.keys_differ_shift,
-            should_branch_shift: program.should_branch_shift,
-            jalr_low_bit_shift: program.jalr_low_bit_shift,
-            variant_shift: program.variant_shift,
-
-            zicclsm: u8::from(program.zicclsm),
-            two_sheets: u8::from(program.two_sheets),
-            bc_chunk_count: program.bc_chunk_count,
-            ram_chunk_count: program.ram_chunk_count,
-            pad0: [0; 6],
-
-            bc_chunks: program.bc_chunks,
-            ram_chunks: program.ram_chunks,
-            straddle_domains: program.straddle_domains,
-
-            padding: chunk.padding,
         };
+        let args = build_exec_args(program, chunk, &ptrs)?;
+
+        // Clear the sticky fault latch once before the first launch so a fault
+        // on warmup or any timed sample is preserved for the host check.
+        d_fault.zero_async(cuda.stream)?;
 
         let timed_iters = benchmark_iters.max(1);
-        // Warmup run populates instruction cache and lazy module load before timing.
         if benchmark_iters > 1 {
             d_record_scratch.zero_async(cuda.stream)?;
-            d_fault.zero_async(cuda.stream)?;
             d_stats.zero_async(cuda.stream)?;
             // SAFETY: all pointers inside `args` refer to live device allocations sized for `args`.
             check_cuda("bjg_execute_segments(warmup)", unsafe {
@@ -1427,7 +1703,6 @@ impl DeviceExecutor {
                     cuda_event_record(cuda.start, cuda.stream),
                 )?;
                 d_record_scratch.zero_async(cuda.stream)?;
-                d_fault.zero_async(cuda.stream)?;
                 d_stats.zero_async(cuda.stream)?;
                 check_cuda(
                     "bjg_execute_segments",
@@ -1451,44 +1726,43 @@ impl DeviceExecutor {
         }
 
         let fault: ExecFault = d_fault.download_pod()?;
+        if fault.code != 0 {
+            return Err(ExecError::Fault {
+                code: ExecFaultCode::from_raw(fault.code),
+                raw_code: fault.code,
+                segment: fault.segment,
+                row: fault.row,
+                pc: fault.pc,
+            });
+        }
         let stats: ExecStats = d_stats.download_pod()?;
+        let expected_segments = chunk.segments.len() as u64;
+        let expected_rows = u64::from(chunk.admitted_rows);
+        if stats.covered_segments != expected_segments || stats.covered_rows != expected_rows {
+            return Err(ExecError::IncompleteCoverage {
+                covered_segments: stats.covered_segments,
+                expected_segments,
+                covered_rows: stats.covered_rows,
+                expected_rows,
+            });
+        }
+
         let mut words: [Vec<u64>; EXEC_WORDS] = Default::default();
         for (w, (dst, buf)) in words.iter_mut().zip(&d_words).enumerate() {
-            let need = if w < 6 {
-                opts.write_words
-            } else {
-                write_delayed
-            };
-            if need {
+            if w < 6 || program.zicclsm {
                 *dst = buf.download_vec(cycles)?;
             }
         }
-        let digits_lo = if opts.write_digits {
-            d_digits_lo.download_vec(cycles)?
-        } else {
-            Vec::new()
-        };
-        let digits_hi = if opts.write_digits && program.wide_digits {
+        let digits_lo = d_digits_lo.download_vec(cycles)?;
+        let digits_hi = if program.wide_digits {
             d_digits_hi.download_vec(cycles)?
         } else {
             Vec::new()
         };
-        let index = if opts.write_index {
-            d_index.download_vec(cycles)?
-        } else {
-            Vec::new()
-        };
-        let ram_trace = if opts.write_ram_trace {
-            d_ram_trace.download_vec(cycles)?
-        } else {
-            Vec::new()
-        };
-        let bits0 = if opts.write_bits {
-            d_bits0.download_vec(cycles)?
-        } else {
-            Vec::new()
-        };
-        let bits1 = if opts.write_bits && program.two_sheets {
+        let index = d_index.download_vec(cycles)?;
+        let ram_trace = d_ram_trace.download_vec(cycles)?;
+        let bits0 = d_bits0.download_vec(cycles)?;
+        let bits1 = if program.two_sheets {
             d_bits1.download_vec(cycles)?
         } else {
             Vec::new()
@@ -1502,7 +1776,6 @@ impl DeviceExecutor {
             ram_trace,
             bits0,
             bits1,
-            fault,
             stats,
             h2d: chunk.h2d_breakdown(program.program_bytes()),
             best_kernel_ms: best_ms,

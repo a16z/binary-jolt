@@ -25,9 +25,9 @@ mod runner {
         BitsBuilder, BitsRow, Bytecode, CycleFacts, Layout, LOG_T_MAX, WORD_BYTES,
     };
     use binary_jolt_cuda::device::execute::{
-        pack_expected_records, DeviceExecutor, ExecCheckpoint, ExecChunkInput, ExecFaultCode,
-        ExecOutputOptions, ExecPadding, ExecPortRecord, ExecProgram, ExecRecordDomains,
-        ExecRowClass, ExecRunOutput, ExecSegment, ALL_CLASSES_MASK,
+        pack_expected_records, CheckedPadding, DeviceExecutor, ExecCheckpoint, ExecChunkInput,
+        ExecChunkSpec, ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRunOutput,
+        ExecSegmentSpec,
     };
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_kernels::source::layout::{DigitPacker, TraceLayout};
@@ -53,13 +53,14 @@ mod runner {
     use rayon::prelude::*;
 
     // Measured `nvcc V13.4.92 -arch=sm_120 -Xptxas=-v` register counts (0 spills, 0 B stack).
-    const PTXAS_REGS_BITS_DELAYED: u32 = 134;
-    const PTXAS_REGS_BITS_ONLY: u32 = 132;
-    const PTXAS_REGS_NOBITS_DELAYED: u32 = 105;
-    const PTXAS_REGS_NOBITS_ONLY: u32 = 106;
+    const PTXAS_REGS_DELAYED: u32 = 134;
+    const PTXAS_REGS_PLAIN: u32 = 126;
     const PTXAS_REGS_FILL_PADDING: u32 = 48;
     const PTXAS_REGS_FIXUP_DELAYED: u32 = 20;
-    const PTXAS_SMEM_BYTES: u32 = 16_032;
+    const PTXAS_SMEM_BYTES: u32 = 15_888;
+
+    const SKIPPED_BY_CLASS_ZERO: &str =
+        "alu=0 branch=0 load=0 store=0 straddle=0 rv64m=0 binary_mul=0 port_call=0 unsupported=0";
 
     #[derive(Parser)]
     #[command(
@@ -84,12 +85,6 @@ mod runner {
         /// CUDA device ordinal.
         #[arg(long, default_value_t = 0)]
         device: usize,
-        /// Bitmask of enabled `ExecRowClass` values (hex `0x...` or decimal; default all 9 classes).
-        #[arg(long)]
-        class_mask: Option<String>,
-        /// Skip writing `bits0`/`bits1` to time the non-`WriteBits` device path.
-        #[arg(long)]
-        no_bits: bool,
         /// Stop after this many chunks.
         #[arg(long)]
         max_chunks: Option<usize>,
@@ -101,18 +96,6 @@ mod runner {
         rs1_src: u8,
         rs2_src: u8,
         rd_src: u8,
-    }
-
-    fn parse_mask(raw: Option<&str>) -> Result<u32, Box<dyn Error>> {
-        let Some(text) = raw else {
-            return Ok(ALL_CLASSES_MASK);
-        };
-        let value = if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-            u32::from_str_radix(hex, 16)?
-        } else {
-            text.parse::<u32>()?
-        };
-        Ok(value & ALL_CLASSES_MASK)
     }
 
     fn resolve_reg(
@@ -276,16 +259,20 @@ mod runner {
         Ok((chunk_data, next_seg, next_data))
     }
 
-    fn build_chunk_input(
-        segments: &[Segment],
-        data: &SegmentData,
+    struct ChunkBuildArgs<'a> {
+        program: &'a ExecProgram,
+        segments: &'a [Segment],
+        data: &'a SegmentData,
         domain_count: usize,
-        word_zero_address: u64,
+        planned_rows: u32,
         cycles: u32,
         max_segment_rows: u32,
-        padding: ExecPadding,
-    ) -> Result<ExecChunkInput, Box<dyn Error>> {
-        let checkpoints: Vec<ExecCheckpoint> = data
+        padding: Option<CheckedPadding>,
+    }
+
+    fn build_chunk_input(args: ChunkBuildArgs<'_>) -> Result<ExecChunkInput, Box<dyn Error>> {
+        let checkpoints: Vec<ExecCheckpoint> = args
+            .data
             .checkpoints
             .iter()
             .map(|c| ExecCheckpoint {
@@ -296,7 +283,8 @@ mod runner {
                 word_zero: c.word_zero,
             })
             .collect();
-        let ports: Vec<ExecPortRecord> = data
+        let ports: Vec<ExecPortRecord> = args
+            .data
             .ports
             .iter()
             .map(|p| ExecPortRecord {
@@ -305,52 +293,39 @@ mod runner {
                 post_count: p.post_count,
             })
             .collect();
-        let record_starts: Vec<u64> = segments.iter().map(|s| s.census.record_start).collect();
-        let packed = pack_expected_records(&data.record_counts, &record_starts, domain_count)?;
+        let record_starts: Vec<u64> = args
+            .segments
+            .iter()
+            .map(|s| s.census.record_start)
+            .collect();
+        let packed =
+            pack_expected_records(&args.data.record_counts, &record_starts, args.domain_count)?;
 
-        let mut exec_segments = Vec::with_capacity(segments.len());
-        let mut offset = 0_u32;
-        for (seg, span) in segments.iter().zip(packed.spans) {
-            let entry = checkpoints
-                .get(usize::try_from(seg.entry)?)
-                .ok_or("entry checkpoint out of bounds")?;
-            let exit = checkpoints
-                .get(usize::try_from(seg.exit)?)
-                .ok_or("exit checkpoint out of bounds")?;
-            let rows = u32::try_from(
-                exit.row
-                    .checked_sub(entry.row)
-                    .ok_or("segment row underflow")?,
-            )?;
-            exec_segments.push(ExecSegment {
+        let mut exec_segments = Vec::with_capacity(args.segments.len());
+        for (seg, rec_span) in args.segments.iter().zip(packed.spans) {
+            exec_segments.push(ExecSegmentSpec {
                 entry_ckpt: u32::try_from(seg.entry)?,
                 exit_ckpt: u32::try_from(seg.exit)?,
-                output_offset: offset,
                 port_start: u32::try_from(seg.port_start)?,
                 port_end: u32::try_from(seg.port_end)?,
-                rec_start: span.start,
-                rec_end: span.end,
-                rec_total: span.total,
+                rec_span,
             });
-            offset = offset
-                .checked_add(rows)
-                .ok_or("admitted row count overflow")?;
         }
 
-        Ok(ExecChunkInput {
+        let spec = ExecChunkSpec {
             checkpoints,
             segments: exec_segments,
-            tape: data.tape.clone(),
-            tape_origin: data.tape_origin,
+            tape: args.data.tape.clone(),
+            tape_origin: args.data.tape_origin,
             ports,
-            post_words: data.post_words.clone(),
+            post_words: args.data.post_words.clone(),
             expected_records: packed.entries,
-            word_zero_address,
-            admitted_rows: offset,
-            cycles,
-            max_segment_rows,
-            padding,
-        })
+            planned_rows: args.planned_rows,
+            cycles: args.cycles,
+            max_segment_rows: args.max_segment_rows,
+            padding: args.padding,
+        };
+        Ok(ExecChunkInput::new(args.program, spec)?)
     }
 
     struct VerifyCtx<'a> {
@@ -362,7 +337,7 @@ mod runner {
         raw_segments: &'a [Segment],
         data: &'a SegmentData,
         chunk: &'a ExecChunkInput,
-        opts: ExecOutputOptions,
+        pad_filler: Option<(CycleFacts, u64)>,
     }
 
     fn verify_gpu_output(ctx: &VerifyCtx<'_>, out: &ExecRunOutput) -> Result<u64, Box<dyn Error>> {
@@ -375,15 +350,15 @@ mod runner {
             raw_segments,
             data,
             chunk,
-            opts,
+            pad_filler,
         } = *ctx;
         let trace_layout = TraceLayout::new(layout);
-        let packer_u64: Option<DigitPacker<u64>> = if program.wide_digits {
+        let packer_u64: Option<DigitPacker<u64>> = if program.wide_digits() {
             None
         } else {
             Some(trace_layout.fields().packed::<u64>()?.packer())
         };
-        let packer_u128: Option<DigitPacker<u128>> = if program.wide_digits {
+        let packer_u128: Option<DigitPacker<u128>> = if program.wide_digits() {
             Some(trace_layout.fields().packed::<u128>()?.packer())
         } else {
             None
@@ -391,10 +366,9 @@ mod runner {
         let bits_builder = BitsBuilder::new(layout, bytecode)?;
         let bc_rows = bytecode.rows();
         let lowest = bytecode.lowest_address();
-        let zicclsm = program.zicclsm && opts.write_words && opts.write_delayed;
-        let two_sheets = program.two_sheets;
-        let check_bits = opts.write_bits;
-        let all_covered = opts.class_mask == ALL_CLASSES_MASK;
+        let zicclsm = program.zicclsm();
+        let two_sheets = program.two_sheets();
+        let wide_digits = program.wide_digits();
 
         let mismatches = AtomicU64::new(0);
         let n_segs = raw_segments.len();
@@ -404,7 +378,10 @@ mod runner {
         let seg_bounds: Vec<Result<(u64, u64, u64, usize), String>> = (0..n_segs)
             .into_par_iter()
             .map_init(ReplayState::new, |replay_state, seg_idx| {
-                let base = chunk.segments[seg_idx].output_offset as usize;
+                let base = chunk
+                    .segment_output_offset(seg_idx)
+                    .ok_or_else(|| format!("missing segment offset {seg_idx}"))?
+                    as usize;
                 let fragment = Fragment::from_segment(&raw_segments[seg_idx], data)
                     .map_err(|e| format!("segment {seg_idx} fragment error: {e}"))?;
                 let mut local_row = 0_usize;
@@ -413,112 +390,96 @@ mod runner {
                 let mut prev_ft2 = 0_u64;
 
                 expander
-                    .visit_expand(replay_state, fragment, None, |step, event| -> Result<(), SegmentError> {
-                        let ref_entry = ref_table[step.instruction_index as usize];
-                        let bc_idx = ref_entry.bc_index as usize;
-                        let row = &bc_rows[bc_idx];
-                        let Some(variant) = row.variant else {
-                            return Err(SegmentError::Geometry);
-                        };
-                        let has_second = matches!(event, Some(ExpandEvent::Second(_)));
-                        let rs1_val = read_reg(ref_entry.rs1_src, &step);
-                        let rs2_val = read_reg(ref_entry.rs2_src, &step);
-                        let rd_pre = read_reg(ref_entry.rd_src, &step);
-                        let is_store = variant.is_store();
-                        let has_access = variant.access().is_some();
-                        let ram_word_index = if has_access {
-                            step.ram_address.saturating_sub(lowest) / WORD_BYTES
-                        } else {
-                            0
-                        };
-                        let facts = CycleFacts {
-                            bytecode_index: ref_entry.bc_index,
-                            rs1_value: rs1_val,
-                            rs2_value: rs2_val,
-                            rd_pre_value: rd_pre,
-                            rd_post_value: step.rd_post_value,
-                            ram_word_index,
-                            ram_pre_value: step.ram_pre_value,
-                            ram_post_value: if is_store && has_second {
+                    .visit_expand(
+                        replay_state,
+                        fragment,
+                        None,
+                        |step, event| -> Result<(), SegmentError> {
+                            let ref_entry = ref_table[step.instruction_index as usize];
+                            let bc_idx = ref_entry.bc_index as usize;
+                            let row = &bc_rows[bc_idx];
+                            let Some(variant) = row.variant else {
+                                return Err(SegmentError::Geometry);
+                            };
+                            let has_second = matches!(event, Some(ExpandEvent::Second(_)));
+                            let rs1_val = read_reg(ref_entry.rs1_src, &step);
+                            let rs2_val = read_reg(ref_entry.rs2_src, &step);
+                            let rd_pre = read_reg(ref_entry.rd_src, &step);
+                            let is_store = variant.is_store();
+                            let has_access = variant.access().is_some();
+                            let ram_word_index = if has_access {
+                                step.ram_address.saturating_sub(lowest) / WORD_BYTES
+                            } else {
+                                0
+                            };
+                            let facts = CycleFacts {
+                                bytecode_index: ref_entry.bc_index,
+                                rs1_value: rs1_val,
+                                rs2_value: rs2_val,
+                                rd_pre_value: rd_pre,
+                                rd_post_value: step.rd_post_value,
+                                ram_word_index,
+                                ram_pre_value: step.ram_pre_value,
+                                ram_post_value: if is_store && has_second {
+                                    step.ram_pre_value
+                                } else {
+                                    step.ram_post_value
+                                },
+                                next_pc: step.next_pc,
+                                ..CycleFacts::default()
+                            };
+                            let produced0 = bits_builder
+                                .bits_row_with_advice(&facts, 0)
+                                .map_err(|_| SegmentError::Geometry)?;
+                            let parts = produced0.parts;
+                            let ref_bits0 = produced0.bits;
+                            let ref_bits1 = if two_sheets {
+                                bits_builder
+                                    .bits_row_with_advice(&facts, 1)
+                                    .map_err(|_| SegmentError::Geometry)?
+                                    .bits
+                            } else {
+                                BitsRow::default()
+                            };
+                            let (ref_dlo, ref_dhi) = if let Some(packer) = packer_u64 {
+                                let d = packer
+                                    .pack(u64::from(ref_entry.bc_index), variant, &parts)
+                                    .ok_or(SegmentError::Geometry)?;
+                                (d, 0)
+                            } else if let Some(packer) = packer_u128 {
+                                let d = packer
+                                    .pack(u64::from(ref_entry.bc_index), variant, &parts)
+                                    .ok_or(SegmentError::Geometry)?;
+                                (d as u64, (d >> 64) as u64)
+                            } else {
+                                return Err(SegmentError::Geometry);
+                            };
+                            let ref_ram_read = if has_access {
                                 step.ram_pre_value
                             } else {
-                                step.ram_post_value
-                            },
-                            next_pc: step.next_pc,
-                            ..CycleFacts::default()
-                        };
-                        let produced0 = bits_builder
-                            .bits_row_with_advice(&facts, 0)
-                            .map_err(|_| SegmentError::Geometry)?;
-                        let parts = produced0.parts;
-                        let ref_bits0 = produced0.bits;
-                        let ref_bits1 = if check_bits && two_sheets {
-                            bits_builder
-                                .bits_row_with_advice(&facts, 1)
-                                .map_err(|_| SegmentError::Geometry)?
-                                .bits
-                        } else {
-                            BitsRow::default()
-                        };
-                        let (ref_dlo, ref_dhi) = if let Some(packer) = packer_u64 {
-                            let d = packer
-                                .pack(u64::from(ref_entry.bc_index), variant, &parts)
-                                .ok_or(SegmentError::Geometry)?;
-                            (d, 0)
-                        } else if let Some(packer) = packer_u128 {
-                            let d = packer
-                                .pack(u64::from(ref_entry.bc_index), variant, &parts)
-                                .ok_or(SegmentError::Geometry)?;
-                            (d as u64, (d >> 64) as u64)
-                        } else {
-                            return Err(SegmentError::Geometry);
-                        };
-                        let ref_ram_read = if has_access {
-                            step.ram_pre_value
-                        } else {
-                            step.word_zero
-                        };
-                        let ref_ram_trace = parts.ram_index | (u64::from(is_store) << 63);
-                        let own_addr = (parts.ram_index << 3) ^ (u64::from(parts.pos) & 7);
+                                step.word_zero
+                            };
+                            let ref_ram_trace = parts.ram_index | (u64::from(is_store) << 63);
+                            let own_addr = (parts.ram_index << 3) ^ (u64::from(parts.pos) & 7);
 
-                        if all_covered {
                             let c = base + local_row;
-                            let mut bad = false;
-                            if opts.write_words
-                                && (out.words[0][c] != rs1_val
-                                    || out.words[1][c] != rs2_val
-                                    || out.words[2][c] != rd_pre
-                                    || out.words[3][c] != ref_ram_read
-                                    || out.words[4][c] != step.next_pc
-                                    || out.words[5][c] != parts.inc)
-                            {
-                                bad = true;
-                            }
+                            let mut bad = out.words[0][c] != rs1_val
+                                || out.words[1][c] != rs2_val
+                                || out.words[2][c] != rd_pre
+                                || out.words[3][c] != ref_ram_read
+                                || out.words[4][c] != step.next_pc
+                                || out.words[5][c] != parts.inc
+                                || out.digits_lo[c] != ref_dlo
+                                || (wide_digits && out.digits_hi[c] != ref_dhi)
+                                || out.index[c] != ref_entry.bc_index
+                                || out.ram_trace[c] != ref_ram_trace
+                                || out.bits0[c] != ref_bits0
+                                || (two_sheets && out.bits1[c] != ref_bits1);
                             if zicclsm {
                                 if local_row >= 1 && out.words[6][c] != prev_addr {
                                     bad = true;
                                 }
                                 if local_row >= 2 && out.words[7][c] != prev_ft2 {
-                                    bad = true;
-                                }
-                            }
-                            if opts.write_digits
-                                && (out.digits_lo[c] != ref_dlo
-                                    || (program.wide_digits && out.digits_hi[c] != ref_dhi))
-                            {
-                                bad = true;
-                            }
-                            if opts.write_index && out.index[c] != ref_entry.bc_index {
-                                bad = true;
-                            }
-                            if opts.write_ram_trace && out.ram_trace[c] != ref_ram_trace {
-                                bad = true;
-                            }
-                            if check_bits {
-                                if out.bits0[c] != ref_bits0 {
-                                    bad = true;
-                                }
-                                if two_sheets && out.bits1[c] != ref_bits1 {
                                     bad = true;
                                 }
                             }
@@ -531,14 +492,14 @@ mod runner {
                                     );
                                 }
                             }
-                        }
 
-                        prev_addr = own_addr;
-                        prev_ft2 = prev_ft1;
-                        prev_ft1 = row.fall_through_pc;
-                        local_row += 1;
-                        Ok(())
-                    })
+                            prev_addr = own_addr;
+                            prev_ft2 = prev_ft1;
+                            prev_ft1 = row.fall_through_pc;
+                            local_row += 1;
+                            Ok(())
+                        },
+                    )
                     .map_err(|e| format!("segment {seg_idx} replay error: {e}"))?;
                 Ok((prev_addr, prev_ft1, prev_ft2, local_row))
             })
@@ -549,114 +510,148 @@ mod runner {
             bounds.push(item?);
         }
 
-        // Verify cross-segment Zicclsm delayed boundary words and padding tail.
-        if all_covered {
-            let mut prev_a = 0_u64;
-            let mut prev_f1 = 0_u64;
-            let mut prev_f2 = 0_u64;
-            for (seg_idx, &(last_a, last_f1, last_f2, rows)) in bounds.iter().enumerate() {
-                if rows == 0 {
-                    continue;
+        // Verify cross-segment Zicclsm delayed boundary words.
+        let mut prev_a = 0_u64;
+        let mut prev_f1 = 0_u64;
+        let mut prev_f2 = 0_u64;
+        for (seg_idx, &(last_a, last_f1, last_f2, rows)) in bounds.iter().enumerate() {
+            if rows == 0 {
+                continue;
+            }
+            if zicclsm {
+                let base = chunk
+                    .segment_output_offset(seg_idx)
+                    .ok_or("missing segment offset during boundary check")?
+                    as usize;
+                let exp_w6 = if base >= 1 { prev_a } else { 0 };
+                let exp_w7_0 = if base >= 2 { prev_f2 } else { 0 };
+                if out.words[6][base] != exp_w6 || out.words[7][base] != exp_w7_0 {
+                    let prev = mismatches.fetch_add(1, Ordering::Relaxed);
+                    if prev < 5 {
+                        eprintln!("DELAYED BOUNDARY MISMATCH seg={seg_idx} cycle={base}");
+                    }
                 }
-                if zicclsm {
-                    let base = chunk.segments[seg_idx].output_offset as usize;
-                    let exp_w6 = if base >= 1 { prev_a } else { 0 };
-                    let exp_w7_0 = if base >= 2 { prev_f2 } else { 0 };
-                    if out.words[6][base] != exp_w6 || out.words[7][base] != exp_w7_0 {
+                if rows >= 2 {
+                    let exp_w7_1 = if base + 1 >= 2 { prev_f1 } else { 0 };
+                    if out.words[7][base + 1] != exp_w7_1 {
                         let prev = mismatches.fetch_add(1, Ordering::Relaxed);
                         if prev < 5 {
-                            eprintln!("DELAYED BOUNDARY MISMATCH seg={seg_idx} cycle={base}");
+                            eprintln!("DELAYED BOUNDARY MISMATCH seg={seg_idx} cycle={}", base + 1);
                         }
                     }
-                    if rows >= 2 {
-                        let exp_w7_1 = if base + 1 >= 2 { prev_f1 } else { 0 };
-                        if out.words[7][base + 1] != exp_w7_1 {
-                            let prev = mismatches.fetch_add(1, Ordering::Relaxed);
-                            if prev < 5 {
-                                eprintln!(
-                                    "DELAYED BOUNDARY MISMATCH seg={seg_idx} cycle={}",
-                                    base + 1
-                                );
-                            }
-                        }
-                    }
-                }
-                prev_a = last_a;
-                if rows >= 2 {
-                    prev_f2 = last_f2;
-                    prev_f1 = last_f1;
-                } else {
-                    prev_f2 = prev_f1;
-                    prev_f1 = last_f1;
                 }
             }
+            prev_a = last_a;
+            if rows >= 2 {
+                prev_f2 = last_f2;
+                prev_f1 = last_f1;
+            } else {
+                prev_f2 = prev_f1;
+                prev_f1 = last_f1;
+            }
+        }
 
-            // Verify padding tail (including its first two delayed rows).
-            let admitted = chunk.admitted_rows as usize;
-            let cycles = chunk.cycles as usize;
-            if chunk.padding.enabled != 0 && admitted < cycles {
-                let pad = chunk.padding;
-                for c in admitted..cycles {
-                    let mut bad = false;
-                    for w in 0..6 {
-                        if opts.write_words && out.words[w][c] != pad.words[w] {
-                            bad = true;
-                        }
+        // Verify padding suffix independently against the CPU's chosen filler.
+        let admitted = chunk.admitted_rows() as usize;
+        let cycles = chunk.cycles() as usize;
+        if admitted < cycles {
+            let (pad_fact, pad_word_zero) =
+                pad_filler.ok_or("short chunk missing CPU padding filler")?;
+            let pad_row = &bc_rows[pad_fact.bytecode_index as usize];
+            let pad_variant = pad_row
+                .variant
+                .ok_or("CPU padding filler row has no variant")?;
+            let pad0 = bits_builder.bits_row_with_advice(&pad_fact, 0)?;
+            let pad_parts = pad0.parts;
+            let pad_bits0 = pad0.bits;
+            let pad_bits1 = if two_sheets {
+                bits_builder.bits_row_with_advice(&pad_fact, 1)?.bits
+            } else {
+                BitsRow::default()
+            };
+            let (pad_dlo, pad_dhi) = if let Some(packer) = packer_u64 {
+                let d = packer
+                    .pack(u64::from(pad_fact.bytecode_index), pad_variant, &pad_parts)
+                    .ok_or("CPU padding digit pack failed")?;
+                (d, 0)
+            } else if let Some(packer) = packer_u128 {
+                let d = packer
+                    .pack(u64::from(pad_fact.bytecode_index), pad_variant, &pad_parts)
+                    .ok_or("CPU padding digit pack failed")?;
+                (d as u64, (d >> 64) as u64)
+            } else {
+                return Err("missing digit packer for padding".into());
+            };
+            let pad_ram_read = if pad_variant.access().is_some() {
+                pad_fact.ram_pre_value
+            } else {
+                pad_word_zero
+            };
+            let pad_ram_trace = pad_parts.ram_index | (u64::from(pad_variant.is_store()) << 63);
+            let pad_words = [
+                pad_fact.rs1_value,
+                pad_fact.rs2_value,
+                pad_fact.rd_pre_value,
+                pad_ram_read,
+                pad_fact.next_pc,
+                pad_parts.inc,
+                if zicclsm {
+                    (pad_parts.ram_index << 3) ^ (u64::from(pad_parts.pos) & 7)
+                } else {
+                    0
+                },
+                if zicclsm { pad_row.fall_through_pc } else { 0 },
+            ];
+
+            for c in admitted..cycles {
+                let mut bad = false;
+                for (w, &expected) in pad_words.iter().enumerate().take(6) {
+                    if out.words[w][c] != expected {
+                        bad = true;
                     }
-                    if zicclsm {
-                        let exp_w6 = if c == admitted {
-                            if admitted >= 1 {
-                                prev_a
-                            } else {
-                                0
-                            }
+                }
+                if zicclsm {
+                    let exp_w6 = if c == admitted {
+                        if admitted >= 1 {
+                            prev_a
                         } else {
-                            pad.words[6]
-                        };
-                        let exp_w7 = if c == admitted {
-                            if admitted >= 2 {
-                                prev_f2
-                            } else {
-                                0
-                            }
-                        } else if c == admitted + 1 {
-                            if admitted + 1 >= 2 {
-                                prev_f1
-                            } else {
-                                0
-                            }
+                            0
+                        }
+                    } else {
+                        pad_words[6]
+                    };
+                    let exp_w7 = if c == admitted {
+                        if admitted >= 2 {
+                            prev_f2
                         } else {
-                            pad.words[7]
-                        };
-                        if out.words[6][c] != exp_w6 || out.words[7][c] != exp_w7 {
-                            bad = true;
+                            0
                         }
-                    }
-                    if opts.write_digits
-                        && (out.digits_lo[c] != pad.digit_lo
-                            || (program.wide_digits && out.digits_hi[c] != pad.digit_hi))
-                    {
+                    } else if c == admitted + 1 {
+                        if admitted + 1 >= 2 {
+                            prev_f1
+                        } else {
+                            0
+                        }
+                    } else {
+                        pad_words[7]
+                    };
+                    if out.words[6][c] != exp_w6 || out.words[7][c] != exp_w7 {
                         bad = true;
                     }
-                    if opts.write_index && out.index[c] != pad.bytecode_index {
-                        bad = true;
-                    }
-                    if opts.write_ram_trace && out.ram_trace[c] != pad.ram_trace {
-                        bad = true;
-                    }
-                    if check_bits {
-                        if out.bits0[c] != pad.bits0 {
-                            bad = true;
-                        }
-                        if two_sheets && out.bits1[c] != pad.bits1 {
-                            bad = true;
-                        }
-                    }
-                    if bad {
-                        let prev = mismatches.fetch_add(1, Ordering::Relaxed);
-                        if prev < 5 {
-                            eprintln!("PADDING MISMATCH cycle={c}");
-                        }
+                }
+                if out.digits_lo[c] != pad_dlo
+                    || (wide_digits && out.digits_hi[c] != pad_dhi)
+                    || out.index[c] != pad_fact.bytecode_index
+                    || out.ram_trace[c] != pad_ram_trace
+                    || out.bits0[c] != pad_bits0
+                    || (two_sheets && out.bits1[c] != pad_bits1)
+                {
+                    bad = true;
+                }
+                if bad {
+                    let prev = mismatches.fetch_add(1, Ordering::Relaxed);
+                    if prev < 5 {
+                        eprintln!("PADDING MISMATCH cycle={c}");
                     }
                 }
             }
@@ -665,18 +660,8 @@ mod runner {
         Ok(mismatches.into_inner())
     }
 
-    fn active_ptxas_regs(write_bits: bool, delayed: bool) -> u32 {
-        match (write_bits, delayed) {
-            (true, true) => PTXAS_REGS_BITS_DELAYED,
-            (true, false) => PTXAS_REGS_BITS_ONLY,
-            (false, true) => PTXAS_REGS_NOBITS_DELAYED,
-            (false, false) => PTXAS_REGS_NOBITS_ONLY,
-        }
-    }
-
     pub fn run() -> Result<(), Box<dyn Error>> {
         let cli = Cli::parse();
-        let class_mask = parse_mask(cli.class_mask.as_deref())?;
         let elf = fs::read(&cli.elf)?;
         let input_raw = fs::read(&cli.input)?;
         let expected_raw = fs::read(&cli.expected)?;
@@ -749,26 +734,29 @@ mod runner {
         let ref_table = build_ref_table(&expander, bytecode)?;
         let executor = DeviceExecutor::new(cli.device)?;
 
-        let write_bits = !cli.no_bits;
         let delayed = configuration.zicclsm();
-        let active_regs = active_ptxas_regs(write_bits, delayed);
+        let active_regs = if delayed {
+            PTXAS_REGS_DELAYED
+        } else {
+            PTXAS_REGS_PLAIN
+        };
         println!(
             "exec_device_segments producer={producer_name} log_t={} iters={} device={} \
-             write_bits={write_bits} delayed={delayed} class_mask={class_mask:#x} \
-             ptxas_sm120=[main<{write_bits},{delayed}>:{active_regs}r/0s/0B_stack/{PTXAS_SMEM_BYTES}B_smem \
+             delayed={delayed} \
+             ptxas_sm120=[main<{delayed}>:{active_regs}r/0s/0B_stack/{PTXAS_SMEM_BYTES}B_smem \
              fill_padding:{PTXAS_REGS_FILL_PADDING}r/0s fixup_delayed:{PTXAS_REGS_FIXUP_DELAYED}r/0s]",
             cli.log_t, cli.iters, cli.device,
         );
 
         let max_chunk_rows = 1_usize << cli.log_t;
-        let max_segment_rows = u32::try_from(SEGMENT_ROWS + scout.longest_unaligned_run().max(1))?;
+        // Match `tracer/source_trace/segment/replay.rs:154` exactly.
+        let max_segment_rows = u32::try_from(SEGMENT_ROWS + scout.longest_unaligned_run())?;
         let mut cached_program: Option<(usize, Layout, ExecProgram)> = None;
         let mut carried: Option<(Segment, SegmentData)> = None;
 
         let mut chunk_idx = 0_usize;
         let mut total_rows = 0_u64;
         let mut total_covered = 0_u64;
-        let mut total_skipped = 0_u64;
         let mut total_mismatches = 0_u64;
         let mut max_h2d_bytes = 0_usize;
         let mut max_kernel_ms = 0.0_f32;
@@ -876,17 +864,13 @@ mod runner {
             }
             let (_, layout, program) = cached_program.as_ref().ok_or("cached program missing")?;
 
-            let padding = if chunk_rows < max_chunk_rows {
+            let (padding, pad_filler) = if chunk_rows < max_chunk_rows {
                 let last_exit = data.checkpoints
                     [usize::try_from(chunk_segs.last().ok_or("empty chunk segments")?.exit)?];
-                let pad_fact = if hit_eof {
-                    CycleFacts::stall(bytecode, last_exit.pc).unwrap_or(CycleFacts {
-                        bytecode_index: u32::try_from(
-                            bytecode.pad_index().ok_or("missing pad_index")?,
-                        )?,
-                        next_pc: bytecode.pad_pc().ok_or("missing pad_pc")?,
-                        ..CycleFacts::default()
-                    })
+                let pad_fact = if hit_eof && carried.is_none() {
+                    // Terminal chunks require a valid halt stall, matching `prover/continuation.rs:1004-1010`.
+                    CycleFacts::stall(bytecode, last_exit.pc)
+                        .ok_or("missing valid terminal stall for final chunk")?
                 } else {
                     CycleFacts {
                         bytecode_index: u32::try_from(
@@ -896,37 +880,23 @@ mod runner {
                         ..CycleFacts::default()
                     }
                 };
-                program.build_padding(bytecode, layout, &pad_fact, last_exit.word_zero)?
+                let checked = program.build_padding(bytecode, &pad_fact, last_exit.word_zero)?;
+                (Some(checked), Some((pad_fact, last_exit.word_zero)))
             } else {
-                ExecPadding::default()
+                (None, None)
             };
 
-            let chunk_input = build_chunk_input(
-                &chunk_segs,
-                &data,
-                domains.count(),
-                bytecode.lowest_address(),
-                u32::try_from(max_chunk_rows)?,
+            let chunk_input = build_chunk_input(ChunkBuildArgs {
+                program,
+                segments: &chunk_segs,
+                data: &data,
+                domain_count: domains.count(),
+                planned_rows: u32::try_from(chunk_rows)?,
+                cycles: u32::try_from(max_chunk_rows)?,
                 max_segment_rows,
                 padding,
-            )?;
-            let opts = ExecOutputOptions {
-                write_bits,
-                class_mask,
-                ..ExecOutputOptions::default()
-            };
-            let out = executor.run_chunk(program, &chunk_input, opts, cli.iters)?;
-            if out.fault.code != 0 {
-                return Err(format!(
-                    "chunk {chunk_idx} device fault {:?} (code {}) in seg={} row={} pc={:#x}",
-                    ExecFaultCode::from_raw(out.fault.code),
-                    out.fault.code,
-                    out.fault.segment,
-                    out.fault.row,
-                    out.fault.pc
-                )
-                .into());
-            }
+            })?;
+            let out = executor.run_chunk(program, &chunk_input, cli.iters)?;
 
             let verify_ctx = VerifyCtx {
                 program,
@@ -937,23 +907,10 @@ mod runner {
                 raw_segments: &chunk_segs,
                 data: &data,
                 chunk: &chunk_input,
-                opts,
+                pad_filler,
             };
             let mismatches = verify_gpu_output(&verify_ctx, &out)?;
 
-            let skipped_rows_total: u64 = out.stats.skipped_rows.iter().sum();
-            let mut skipped_str = String::new();
-            for cls in ExecRowClass::ALL {
-                if !skipped_str.is_empty() {
-                    skipped_str.push(' ');
-                }
-                let _ = write!(
-                    skipped_str,
-                    "{}={}",
-                    cls.name(),
-                    out.stats.skipped_rows[cls as usize]
-                );
-            }
             let mut samples_str = String::new();
             for (i, &ms) in out.sample_ms.iter().enumerate() {
                 if i != 0 {
@@ -962,41 +919,14 @@ mod runner {
                 let _ = write!(samples_str, "{ms:.3}");
             }
             let h2d = out.h2d;
-            let h2d_chunk = h2d.per_chunk_bytes();
-            let word_cols = if opts.write_words {
-                if program.zicclsm && opts.write_delayed {
-                    8
-                } else {
-                    6
-                }
-            } else {
-                0
-            };
-            let digit_bytes = if opts.write_digits {
-                if program.wide_digits {
-                    16
-                } else {
-                    8
-                }
-            } else {
-                0
-            };
-            let bits_sheets = if opts.write_bits {
-                if program.two_sheets {
-                    2
-                } else {
-                    1
-                }
-            } else {
-                0
-            };
-            let device_w_bytes = max_chunk_rows
-                * (word_cols * 8
-                    + digit_bytes
-                    + usize::from(opts.write_index) * 4
-                    + usize::from(opts.write_ram_trace) * 8
-                    + bits_sheets * 32);
-            let device_rw_bytes = h2d_chunk + device_w_bytes;
+            // `run_chunk` uploads the program table per call until wired to resident storage.
+            let h2d_total = h2d.total_with_program_bytes();
+            let word_cols = if program.zicclsm() { 8 } else { 6 };
+            let digit_bytes = if program.wide_digits() { 16 } else { 8 };
+            let bits_sheets = if program.two_sheets() { 2 } else { 1 };
+            let device_w_bytes =
+                max_chunk_rows * (word_cols * 8 + digit_bytes + 4 + 8 + bits_sheets * 32);
+            let device_rw_bytes = h2d_total + device_w_bytes;
             let eff_gbps = if out.best_kernel_ms > 0.0 {
                 device_rw_bytes as f64 / (f64::from(out.best_kernel_ms) * 1e6)
             } else {
@@ -1004,15 +934,15 @@ mod runner {
             };
             println!(
                 "chunk={chunk_idx:02} rows={chunk_rows}/{max_chunk_rows} segs={} log_k_ram={log_k_ram} \
-                 sheets={bits_sheets} covered_rows={} skipped_rows={skipped_rows_total} \
-                 skipped_by_class=[{skipped_str}] mismatches={mismatches} \
-                 h2d_bytes={h2d_chunk} ({:.2} MB: tape={} ckpt={} seg={} port={} post={} rec={} prog={}) \
+                 sheets={bits_sheets} covered_rows={} skipped_rows=0 \
+                 skipped_by_class=[{SKIPPED_BY_CLASS_ZERO}] mismatches={mismatches} \
+                 h2d_bytes={h2d_total} ({:.2} MB: tape={} ckpt={} seg={} port={} post={} rec={} prog={}) \
                  device_rw_bytes={device_rw_bytes} ({:.2} GB: r={:.2} GB w={:.2} GB) \
                  eff_gbps={eff_gbps:.1} kernel_ms={:.3} samples_ms=[{samples_str}] \
                  ptxas_regs={active_regs} ptxas_spills=0",
                 chunk_segs.len(),
                 out.stats.covered_rows,
-                h2d_chunk as f64 / 1e6,
+                h2d_total as f64 / 1e6,
                 h2d.tape_bytes,
                 h2d.checkpoints_bytes,
                 h2d.segments_bytes,
@@ -1021,16 +951,15 @@ mod runner {
                 h2d.expected_records_bytes,
                 h2d.program_bytes,
                 device_rw_bytes as f64 / 1e9,
-                h2d_chunk as f64 / 1e9,
+                h2d_total as f64 / 1e9,
                 device_w_bytes as f64 / 1e9,
                 out.best_kernel_ms,
             );
 
             total_rows += chunk_rows as u64;
             total_covered += out.stats.covered_rows;
-            total_skipped += skipped_rows_total;
             total_mismatches += mismatches;
-            max_h2d_bytes = max_h2d_bytes.max(h2d_chunk);
+            max_h2d_bytes = max_h2d_bytes.max(h2d_total);
             if out.best_kernel_ms > max_kernel_ms {
                 max_kernel_ms = out.best_kernel_ms;
             }
@@ -1042,26 +971,28 @@ mod runner {
             }
         }
 
-        let verdict = if total_mismatches == 0 && max_kernel_ms <= 20.0 {
-            "PASS<=20ms"
-        } else if total_mismatches != 0 {
-            "FAIL_MISMATCH"
-        } else {
-            "MISS>20ms"
-        };
+        let verdict =
+            if total_mismatches == 0 && total_covered == total_rows && max_kernel_ms <= 20.0 {
+                "PASS<=20ms"
+            } else if total_mismatches != 0 || total_covered != total_rows {
+                "FAIL_MISMATCH"
+            } else {
+                "MISS>20ms"
+            };
         println!(
             "summary chunks={chunk_idx} total_rows={total_rows} covered_rows={total_covered} \
-             skipped_rows={total_skipped} total_mismatches={total_mismatches} \
+             skipped_rows=0 total_mismatches={total_mismatches} \
              max_h2d_bytes={max_h2d_bytes} ({:.2} MB) max_kernel_ms={max_kernel_ms:.3} \
              sum_kernel_ms={sum_kernel_ms:.3} verdict={verdict} \
              ptxas_regs={active_regs} ptxas_spills=0",
             max_h2d_bytes as f64 / 1e6,
         );
 
-        if total_mismatches != 0 {
-            return Err(
-                format!("byte-for-byte parity failed with {total_mismatches} mismatches").into(),
-            );
+        if total_mismatches != 0 || total_covered != total_rows {
+            return Err(format!(
+                "parity failed: mismatches={total_mismatches} covered={total_covered}/{total_rows}"
+            )
+            .into());
         }
         Ok(())
     }

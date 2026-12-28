@@ -10,14 +10,10 @@ constexpr uint32_t kNoRecordDomain = 0xffu;
 constexpr uint32_t kMaxAddressChunks = 12u;
 constexpr uint32_t kStraddleKindSlots = 12u;
 constexpr uint32_t kWords = 8u;
-constexpr uint32_t kClassCount = 9u;
-constexpr uint32_t kAllClassesMask = (1u << kClassCount) - 1u;
 
 // ExecInst::flags bits.
 constexpr uint8_t kInstFlagStore = 1u << 0;
-constexpr uint8_t kInstFlagAccess = 1u << 1;
 constexpr uint8_t kInstFlagSelfJumpContinues = 1u << 2;
-constexpr uint8_t kInstClassShift = 4u;
 
 // Dense opcodes covering every lowered RV64I, Zicclsm, RV64M, Zbc, Xgf128, and
 // port-call row in `Bytecode::decoded_rows()`.
@@ -67,20 +63,8 @@ enum ExecOp : uint8_t {
   kOpClmul,
   kOpGf128,
   kOpPortCall,
+  kOpHalt,
   kOpUnsupported,
-};
-
-// Row classes used for skip accounting and optional class-mask ablations.
-enum ExecRowClass : uint8_t {
-  kClassAlu = 0,
-  kClassBranch = 1,
-  kClassLoad = 2,
-  kClassStore = 3,
-  kClassStraddle = 4,
-  kClassRv64m = 5,
-  kClassBinaryMul = 6,
-  kClassPortCall = 7,
-  kClassUnsupported = 8,
 };
 
 enum ExecFaultCode : uint32_t {
@@ -181,14 +165,12 @@ struct ExecFault {
 };
 static_assert(sizeof(ExecFault) == 24);
 
-// Per-chunk coverage and skip counters written by the device kernel.
+// Per-chunk completion counters written by the device kernel.
 struct ExecStats {
   uint64_t covered_segments;
   uint64_t covered_rows;
-  uint64_t skipped_segments[kClassCount];
-  uint64_t skipped_rows[kClassCount];
 };
-static_assert(sizeof(ExecStats) == 160);
+static_assert(sizeof(ExecStats) == 16);
 
 // Constant tail row used when `admitted_rows < cycles`.
 struct ExecPadding {
@@ -248,7 +230,7 @@ struct ExecArgs {
   uint32_t max_segment_rows;
   uint32_t domain_count;
   uint32_t record_scratch_stride;
-  uint32_t class_mask;
+  uint32_t reserved0;
 
   // Digit packing shifts (matching `DigitFields`)
   uint8_t ram_shift;

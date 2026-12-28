@@ -1,51 +1,38 @@
-use std::mem::size_of;
+use std::ptr;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode};
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::integer::MOpcode;
-use binary_jolt_arith::{Addon, Bytecode, BytecodeRow, Configuration, Layout, Variant};
+use binary_jolt_arith::{Addon, Bytecode, BytecodeRow, Configuration, CycleFacts, Layout, Variant};
 use binary_jolt_isa::{BigintFlavour, KeccakCall};
 
 use super::{
-    pack_expected_records, ExecArgs, ExecBitChunk, ExecBoundary, ExecCheckpoint, ExecChunkInput,
-    ExecFault, ExecInst, ExecOp, ExecPadding, ExecPortRecord, ExecProgram, ExecRecordDomains,
-    ExecRecordExpect, ExecRecordSpan, ExecRowClass, ExecSegment, ExecStats, NO_RECORD_DOMAIN,
+    build_exec_args, pack_expected_records, ExecBoundary, ExecCheckpoint, ExecChunkInput,
+    ExecChunkSpec, ExecError, ExecFault, ExecInst, ExecLaunchPointers, ExecOp, ExecPortRecord,
+    ExecProgram, ExecRecordDomains, ExecRecordExpect, ExecRecordSpan, ExecSegment, ExecSegmentSpec,
+    ExecStats, EXEC_WORDS, NO_RECORD_DOMAIN,
 };
 
-// keep: (d) Rust and CUDA POD sizes must match `types.cuh` static_asserts byte-for-byte
-#[test]
-fn pod_sizes_match_cuda_header() {
-    assert_eq!(size_of::<ExecInst>(), 16);
-    assert_eq!(size_of::<ExecCheckpoint>(), 288);
-    assert_eq!(size_of::<ExecPortRecord>(), 24);
-    assert_eq!(size_of::<ExecRecordExpect>(), 4);
-    assert_eq!(size_of::<ExecSegment>(), 32);
-    assert_eq!(size_of::<ExecBitChunk>(), 4);
-    assert_eq!(size_of::<ExecBoundary>(), 32);
-    assert_eq!(size_of::<ExecFault>(), 24);
-    assert_eq!(size_of::<ExecStats>(), 160);
-    assert_eq!(size_of::<ExecPadding>(), 160);
-    assert_eq!(size_of::<ExecArgs>(), 680);
-}
-
-// keep: (a) ExecProgram lowers RV64I, Zicclsm, RV64M, Zbc, Xgf128, and port calls without unsupported holes
-#[test]
-#[expect(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    reason = "unit test fixture builds valid bytecode rows and checks exact lowered opcodes"
-)]
-fn program_builder_lowers_all_supported_instruction_classes() {
-    let config = Configuration::RV64I
+fn full_config() -> Configuration {
+    Configuration::RV64I
         .with(Addon::M)
         .with(Addon::Zicclsm)
         .with(Addon::Zbc)
         .with(Addon::Xgf128)
         .with(Addon::Xkeccak)
-        .with(Addon::Xbigint);
-    let layout = Layout::new_with_configuration(5, 16, 0x8000_0000, config).unwrap();
-    let base = 0x1000_u64;
-    let mk = |idx: u64, variant: Variant, rs1: u8, rs2: u8, rd: u8, imm: u64| BytecodeRow {
+        .with(Addon::Xbigint)
+}
+
+fn row_at(
+    base: u64,
+    idx: u64,
+    variant: Variant,
+    rs1: u8,
+    rs2: u8,
+    rd: u8,
+    imm: u64,
+) -> BytecodeRow {
+    BytecodeRow {
         variant: Some(variant),
         pc: base + idx * 4,
         fall_through_pc: base + idx * 4 + 4,
@@ -55,13 +42,34 @@ fn program_builder_lowers_all_supported_instruction_classes() {
         rs2,
         rd,
         ..BytecodeRow::default()
-    };
-    let mut rows = vec![
-        mk(0, Variant::ADD, 1, 2, 3, 0),
-        mk(1, Variant::BEQ, 1, 2, 0, 8),
-        mk(2, Variant::JALR, 0, 5, 5, 0),
-        mk(3, Variant::LD, 0, 2, 3, 0),
-        mk(4, Variant::SD, 0, 2, 3, 0),
+    }
+}
+
+fn sample_domains(base: u64) -> ExecRecordDomains {
+    ExecRecordDomains {
+        starts: vec![(base + 20, Some(3)), (base + 32, Some(7))],
+        straddles: [1; RecordType::STRADDLE_CLASSES],
+        count: 8,
+    }
+}
+
+// keep: (a) ExecProgram lowers RV64I, Zicclsm, RV64M, Zbc, Xgf128, port calls, and faulting halts
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "unit test fixture builds valid bytecode rows and checks exact lowered opcodes"
+)]
+fn program_builder_lowers_all_supported_instruction_classes() {
+    let config = full_config();
+    let layout = Layout::new_with_configuration(5, 16, 0x8000_0000, config).unwrap();
+    let base = 0x1000_u64;
+    let rows = vec![
+        row_at(base, 0, Variant::ADD, 1, 2, 3, 0),
+        row_at(base, 1, Variant::BEQ, 1, 2, 0, 8),
+        row_at(base, 2, Variant::JALR, 0, 5, 5, 0),
+        row_at(base, 3, Variant::LD, 0, 2, 3, 0),
+        row_at(base, 4, Variant::SD, 0, 2, 3, 0),
         BytecodeRow {
             variant: Some(Variant::ADVICE),
             mode: Some(Mode::Mul(MOpcode::DIVU)),
@@ -120,13 +128,12 @@ fn program_builder_lowers_all_supported_instruction_classes() {
             rd: 12,
             ..BytecodeRow::default()
         },
+        row_at(base, 10, Variant::SUCCESS, 0, 0, 0, 0),
+        row_at(base, 11, Variant::EBREAK, 0, 0, 0, 0),
+        row_at(base, 12, Variant::ECALL, 0, 0, 0, 0),
     ];
-    let bytecode = Bytecode::with_rows_for_test(std::mem::take(&mut rows), &layout);
-    let domains = ExecRecordDomains {
-        starts: vec![(base + 20, Some(3)), (base + 32, Some(7))],
-        straddles: [1; RecordType::STRADDLE_CLASSES],
-        count: 8,
-    };
+    let bytecode = Bytecode::with_rows_for_test(rows, &layout);
+    let domains = sample_domains(base);
     let prog = ExecProgram::build(&bytecode, &layout, &domains).unwrap();
     assert_eq!(prog.instructions[0].op, ExecOp::Add as u8);
     assert_eq!(prog.instructions[1].op, ExecOp::Beq as u8);
@@ -148,17 +155,245 @@ fn program_builder_lowers_all_supported_instruction_classes() {
     assert_eq!(prog.instructions[8].record_domain, 7);
     assert_eq!(prog.instructions[9].op, ExecOp::PortCall as u8);
     assert_eq!(prog.instructions[9].aux, 3);
+    assert_eq!(prog.instructions[10].op, ExecOp::Halt as u8);
+    assert_eq!(prog.instructions[11].op, ExecOp::Halt as u8);
+    assert_eq!(prog.instructions[12].op, ExecOp::Unsupported as u8);
     assert_eq!(prog.instructions[0].record_domain, NO_RECORD_DOMAIN);
-    assert_eq!(ExecRowClass::ALL.len(), 9);
+}
+
+// keep: (e) reject out-of-range register index 32, mismatched layout, and missing record domains
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    reason = "unit test verifies soundness rejections on crafted invalid programs"
+)]
+fn program_builder_rejects_register_index_32_and_bad_layout() {
+    let config = full_config();
+    let layout = Layout::new_with_configuration(5, 16, 0x8000_0000, config).unwrap();
+    let base = 0x1000_u64;
+    let domains = sample_domains(base);
+
+    for (rs1, rs2, rd) in [(32, 1, 2), (1, 32, 2), (1, 2, 32)] {
+        let bytecode = Bytecode::with_rows_for_test(
+            vec![row_at(base, 0, Variant::ADD, rs1, rs2, rd, 0)],
+            &layout,
+        );
+        let err = ExecProgram::build(&bytecode, &layout, &domains).unwrap_err();
+        assert!(matches!(
+            err,
+            ExecError::Geometry("register index exceeds x31")
+        ));
+    }
+
+    let valid_bytecode =
+        Bytecode::with_rows_for_test(vec![row_at(base, 0, Variant::ADD, 1, 2, 3, 0)], &layout);
+    let short_bc_layout = Layout::new_with_configuration(4, 16, 0x8000_0000, config).unwrap();
+    assert!(matches!(
+        ExecProgram::build(&valid_bytecode, &short_bc_layout, &domains),
+        Err(ExecError::Geometry("BitsBuilder rejected layout"))
+    ));
+    let wrong_base_layout = Layout::new_with_configuration(5, 16, 0x8000_1000, config).unwrap();
+    assert!(matches!(
+        ExecProgram::build(&valid_bytecode, &wrong_base_layout, &domains),
+        Err(ExecError::Geometry("BitsBuilder rejected layout"))
+    ));
+    let empty_domains = ExecRecordDomains {
+        starts: Vec::new(),
+        straddles: [0; RecordType::STRADDLE_CLASSES],
+        count: 0,
+    };
+    assert!(matches!(
+        ExecProgram::build(&valid_bytecode, &layout, &empty_domains),
+        Err(ExecError::Geometry("record domains are required"))
+    ));
+    assert!(matches!(
+        pack_expected_records(&[], &[0], 0),
+        Err(ExecError::Geometry("record domains are required"))
+    ));
+}
+
+// keep: (e) checked chunk constructor rejects truncated tape on a one-row final segment and invalid partitions
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    reason = "unit test verifies checked chunk partition and padding invariants"
+)]
+fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
+    let config = full_config();
+    let layout = Layout::new_with_configuration(5, 16, 0x8000_0000, config).unwrap();
+    let base = 0x1000_u64;
+    let rows = vec![
+        row_at(base, 0, Variant::ADD, 1, 2, 3, 0),
+        row_at(base, 1, Variant::LD, 0, 2, 3, 0),
+        row_at(base, 2, Variant::SUCCESS, 0, 0, 0, 0),
+    ];
+    let bytecode = Bytecode::with_rows_for_test(rows, &layout);
+    let domains = sample_domains(base);
+    let prog = ExecProgram::build(&bytecode, &layout, &domains).unwrap();
+
+    let ck0 = ExecCheckpoint {
+        pc: base,
+        row: 0,
+        tape_cursor: 10,
+        ..ExecCheckpoint::default()
+    };
+    let ck1 = ExecCheckpoint {
+        pc: base + 4,
+        row: 3,
+        tape_cursor: 12,
+        ..ExecCheckpoint::default()
+    };
+    let ck2 = ExecCheckpoint {
+        pc: base + 8,
+        row: 4,
+        tape_cursor: 13,
+        ..ExecCheckpoint::default()
+    };
+    let base_spec = || ExecChunkSpec {
+        checkpoints: vec![ck0, ck1, ck2],
+        segments: vec![
+            ExecSegmentSpec {
+                entry_ckpt: 0,
+                exit_ckpt: 1,
+                port_start: 0,
+                port_end: 0,
+                rec_span: ExecRecordSpan::default(),
+            },
+            ExecSegmentSpec {
+                entry_ckpt: 1,
+                exit_ckpt: 2,
+                port_start: 0,
+                port_end: 0,
+                rec_span: ExecRecordSpan::default(),
+            },
+        ],
+        tape: vec![0; 3],
+        tape_origin: 10,
+        ports: Vec::new(),
+        post_words: Vec::new(),
+        expected_records: Vec::new(),
+        planned_rows: 4,
+        cycles: 4,
+        max_segment_rows: 1024,
+        padding: None,
+    };
+
+    let valid = ExecChunkInput::new(&prog, base_spec()).unwrap();
+    assert_eq!(valid.segment_output_offset(0), Some(0));
+    assert_eq!(valid.segment_output_offset(1), Some(3));
+    assert_eq!(valid.admitted_rows(), 4);
+
+    // Blocker 1 host negative case: truncated tape on a one-row final segment at cycles - 1.
+    let mut trunc = base_spec();
+    trunc.tape.truncate(2);
+    assert!(matches!(
+        ExecChunkInput::new(&prog, trunc),
+        Err(ExecError::Geometry("tape slice out of bounds"))
+    ));
+
+    // Adjacent checkpoint mismatch (state discontinuity between segment 0 exit and segment 1 entry).
+    let mut bad_adj = base_spec();
+    let mut ck1_alt = ck1;
+    ck1_alt.registers[0] = 99;
+    bad_adj.checkpoints.push(ck1_alt);
+    bad_adj.segments[1].entry_ckpt = 3;
+    assert!(matches!(
+        ExecChunkInput::new(&prog, bad_adj),
+        Err(ExecError::Geometry("adjacent checkpoint state mismatch"))
+    ));
+
+    // Shortened final checkpoint disagrees with planned_rows.
+    let mut short_last = base_spec();
+    short_last.checkpoints[2].row = 3;
+    assert!(matches!(
+        ExecChunkInput::new(&prog, short_last),
+        Err(ExecError::Geometry(
+            "segment partition does not match planned_rows"
+        ))
+    ));
+
+    // Short chunk requires validated padding from the same layout.
+    let mut short_no_pad = base_spec();
+    short_no_pad.cycles = 8;
+    assert!(matches!(
+        ExecChunkInput::new(&prog, short_no_pad),
+        Err(ExecError::Geometry("short chunk requires padding"))
+    ));
+
+    let stall = CycleFacts::stall(&bytecode, base + 8).unwrap();
+    let good_pad = prog.build_padding(&bytecode, &stall, 0).unwrap();
+    let mut short_good_pad = base_spec();
+    short_good_pad.cycles = 8;
+    short_good_pad.padding = Some(good_pad);
+    assert!(ExecChunkInput::new(&prog, short_good_pad).is_ok());
+
+    let other_layout = Layout::new_with_configuration(5, 17, 0x8000_0000, config).unwrap();
+    let other_prog = ExecProgram::build(&bytecode, &other_layout, &domains).unwrap();
+    let wrong_pad = other_prog.build_padding(&bytecode, &stall, 0).unwrap();
+    let mut short_wrong_pad = base_spec();
+    short_wrong_pad.cycles = 8;
+    short_wrong_pad.padding = Some(wrong_pad);
+    assert!(matches!(
+        ExecChunkInput::new(&prog, short_wrong_pad),
+        Err(ExecError::Geometry("padding does not match program layout"))
+    ));
+
+    // Unassigned or out-of-range port fails validation.
+    let mut bad_port = base_spec();
+    bad_port.ports.push(ExecPortRecord {
+        cycle: 3,
+        post_start: 0,
+        post_count: 0,
+    });
+    assert!(matches!(
+        ExecChunkInput::new(&prog, bad_port),
+        Err(ExecError::Geometry("trailing unassigned ports"))
+    ));
+
+    // Checked arg builder rejects cross-program launch mismatch.
+    let dummy_inst = ExecInst::default();
+    let dummy_ckpt = ExecCheckpoint::default();
+    let dummy_seg = ExecSegment::default();
+    let mut dummy_u16 = 0_u16;
+    let mut dummy_u32 = 0_u32;
+    let mut dummy_u64 = 0_u64;
+    let mut dummy_bound = ExecBoundary::default();
+    let mut dummy_fault = ExecFault::default();
+    let mut dummy_stats = ExecStats::default();
+    let ptrs = ExecLaunchPointers {
+        program: &raw const dummy_inst,
+        checkpoints: &raw const dummy_ckpt,
+        segments: &raw const dummy_seg,
+        tape: &raw const dummy_u64,
+        ports: ptr::null(),
+        post_words: ptr::null(),
+        expected_records: ptr::null(),
+        record_scratch: &raw mut dummy_u16,
+        boundaries: &raw mut dummy_bound,
+        fault: &raw mut dummy_fault,
+        stats: &raw mut dummy_stats,
+        words: [&raw mut dummy_u64; EXEC_WORDS],
+        digits_lo: &raw mut dummy_u64,
+        digits_hi: &raw mut dummy_u64,
+        index: &raw mut dummy_u32,
+        ram_trace: &raw mut dummy_u64,
+        bits0: &raw mut dummy_u64,
+        bits1: &raw mut dummy_u64,
+    };
+    assert!(build_exec_args(&prog, &valid, &ptrs).is_ok());
+    assert!(matches!(
+        build_exec_args(&other_prog, &valid, &ptrs),
+        Err(ExecError::Geometry("chunk does not match program"))
+    ));
 }
 
 // keep: (c) CSR record-count compression preserves every nonzero domain count and segment sum
 #[test]
 #[expect(
     clippy::unwrap_used,
-    reason = "unit test verifies deterministic CSR packing and H2D accounting"
+    reason = "unit test verifies deterministic CSR packing"
 )]
-fn csr_record_packing_and_h2d_accounting() {
+fn csr_record_packing_preserves_nonzero_domains() {
     let dense = [0, 3, 0, 5, 0, 0, 0, 2];
     let packed = pack_expected_records(&dense, &[0, 4], 4).unwrap();
     assert_eq!(
@@ -193,25 +428,4 @@ fn csr_record_packing_and_h2d_accounting() {
             },
         ]
     );
-
-    let chunk = ExecChunkInput {
-        checkpoints: vec![ExecCheckpoint::default(); 3],
-        segments: vec![ExecSegment::default(); 2],
-        tape: vec![0; 10],
-        tape_origin: 0,
-        ports: vec![ExecPortRecord::default(); 1],
-        post_words: vec![0; 4],
-        expected_records: packed.entries,
-        word_zero_address: 0x8000_0000,
-        admitted_rows: 16,
-        cycles: 16,
-        max_segment_rows: 1024,
-        padding: ExecPadding::default(),
-    };
-    let h2d = chunk.h2d_breakdown(160);
-    assert_eq!(
-        h2d.per_chunk_bytes(),
-        3 * 288 + 2 * 32 + 10 * 8 + 24 + 4 * 8 + 3 * 4
-    );
-    assert_eq!(h2d.total_with_program_bytes(), h2d.per_chunk_bytes() + 160);
 }

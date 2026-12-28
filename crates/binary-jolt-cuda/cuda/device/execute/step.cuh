@@ -1,12 +1,10 @@
-// Single-segment replay and column encoding shared by device execution.
-// Define `EXEC_FN` before including this header (`__device__ __forceinline__`
-// in `execute.cu`).
+// Single-segment device replay and column encoding.
 
 #pragma once
 
 #include <cstdint>
 
-#define BITZ_M_FN EXEC_FN
+#define BITZ_M_FN __device__ __forceinline__
 #include "device_trace_m_generated.cuh"
 #undef BITZ_M_FN
 
@@ -18,8 +16,9 @@ namespace bjc::exec {
 // Checks port register alignment/bounds and extracts `(writer_base, writer_words, total_tape_words)`
 // for the four ISA port shapes without local-memory array indexing.
 template <typename RegFile>
-EXEC_FN bool resolve_port_call(uint8_t id, const RegFile& regs, uint64_t& writer_base,
-                               uint32_t& writer_words, uint32_t& total_tape_words) {
+__device__ __forceinline__ bool resolve_port_call(uint8_t id, const RegFile& regs,
+                                                  uint64_t& writer_base, uint32_t& writer_words,
+                                                  uint32_t& total_tape_words) {
   auto check = [](uint64_t base, uint32_t words) -> bool {
     const uint64_t last_off = static_cast<uint64_t>(words - 1u) * 8ull;
     return (base & 7ull) == 0 && base <= UINT64_MAX - last_off;
@@ -70,16 +69,11 @@ EXEC_FN bool resolve_port_call(uint8_t id, const RegFile& regs, uint64_t& writer
   }
 }
 
-EXEC_FN uint32_t clz64(uint64_t x) {
-#ifdef __CUDA_ARCH__
+__device__ __forceinline__ uint32_t clz64(uint64_t x) {
   return static_cast<uint32_t>(__clzll(static_cast<long long>(x)));
-#else
-  return static_cast<uint32_t>(__builtin_clzll(x));
-#endif
 }
 
-EXEC_FN ExecInst load_inst(const ExecInst* program, uint64_t slot) {
-#ifdef __CUDA_ARCH__
+__device__ __forceinline__ ExecInst load_inst(const ExecInst* program, uint64_t slot) {
   const uint4 raw = __ldg(reinterpret_cast<const uint4*>(program + slot));
   ExecInst inst;
   inst.imm = static_cast<uint64_t>(raw.x) | (static_cast<uint64_t>(raw.y) << 32);
@@ -92,20 +86,14 @@ EXEC_FN ExecInst load_inst(const ExecInst* program, uint64_t slot) {
   inst.record_domain = static_cast<uint8_t>((raw.w >> 16) & 0xffu);
   inst.flags = static_cast<uint8_t>((raw.w >> 24) & 0xffu);
   return inst;
-#else
-  return program[slot];
-#endif
 }
 
-EXEC_FN uint64_t load_u64_ro(const uint64_t* ptr, uint64_t idx) {
-#ifdef __CUDA_ARCH__
+__device__ __forceinline__ uint64_t load_u64_ro(const uint64_t* ptr, uint64_t idx) {
   return __ldg(ptr + idx);
-#else
-  return ptr[idx];
-#endif
 }
 
-EXEC_FN void or_shift128(uint64_t& lo, uint64_t& hi, uint64_t val, uint8_t shift) {
+__device__ __forceinline__ void or_shift128(uint64_t& lo, uint64_t& hi, uint64_t val,
+                                            uint8_t shift) {
   if (val == 0) return;
   if (shift == 0) {
     lo |= val;
@@ -117,9 +105,10 @@ EXEC_FN void or_shift128(uint64_t& lo, uint64_t& hi, uint64_t val, uint8_t shift
   }
 }
 
-EXEC_FN void apply_bit_chunks(const ExecBitChunk* chunks, uint8_t count, uint64_t index,
-                              uint64_t& b0_1, uint64_t& b0_2, uint64_t& b0_3, uint64_t& b1_0,
-                              uint64_t& b1_1, uint64_t& b1_2, uint64_t& b1_3, bool two_sheets) {
+__device__ __forceinline__ void apply_bit_chunks(const ExecBitChunk* chunks, uint8_t count,
+                                                 uint64_t index, uint64_t& b0_1, uint64_t& b0_2,
+                                                 uint64_t& b0_3, uint64_t& b1_0, uint64_t& b1_1,
+                                                 uint64_t& b1_2, uint64_t& b1_3, bool two_sheets) {
 #pragma unroll
   for (uint8_t i = 0; i < kMaxAddressChunks; ++i) {
     if (i < count) {
@@ -159,16 +148,28 @@ EXEC_FN void apply_bit_chunks(const ExecBitChunk* chunks, uint8_t count, uint64_
 
 struct SegmentOutcome {
   uint32_t fault_code;
-  uint32_t skipped_class;
   uint32_t rows;
-  uint8_t skipped;
   uint64_t fault_row;
   uint64_t fault_pc;
 };
 
-template <bool WriteBits, bool Delayed, typename RegFile>
-EXEC_FN SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx, RegFile& regs) {
-  SegmentOutcome out{kFaultNone, 0, 0, 0, 0, 0};
+template <bool Delayed, typename RegFile>
+__device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
+                                                               RegFile& regs) {
+  // Zero boundary before any early return so reused boundary memory never
+  // exposes a stale row_count to `bjg_exec_fixup_delayed_kernel`.
+  if constexpr (Delayed) {
+    if (a.boundaries != nullptr) {
+      a.boundaries[seg_idx] = ExecBoundary{0, 0, 0, 0, 0};
+    }
+  }
+
+  SegmentOutcome out{kFaultNone, 0, 0, 0};
+  if (a.record_scratch == nullptr || a.domain_count == 0 ||
+      a.record_scratch_stride < a.domain_count) {
+    out.fault_code = kFaultGeometry;
+    return out;
+  }
   const ExecSegment seg = a.segments[seg_idx];
   if (seg.entry_ckpt >= a.checkpoint_count || seg.exit_ckpt >= a.checkpoint_count) {
     out.fault_code = kFaultGeometry;
@@ -224,9 +225,7 @@ EXEC_FN SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
   uint32_t port_cursor = seg.port_start;
   uint32_t rec_total = 0;
   uint16_t* rec_counts =
-      (a.record_scratch != nullptr && a.domain_count != 0)
-          ? (a.record_scratch + static_cast<uint64_t>(seg_idx) * a.record_scratch_stride)
-          : nullptr;
+      a.record_scratch + static_cast<uint64_t>(seg_idx) * a.record_scratch_stride;
 
   uint64_t prev_addr = 0;
   uint64_t prev_ft1 = 0;
@@ -254,17 +253,17 @@ EXEC_FN SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
     }
 
     const ExecInst inst = load_inst(a.program, bc_index);
-    if (inst.op == kOpInvalid) {
-      out.fault_code = kFaultInvalidInstruction;
-      out.fault_row = abs_row;
+    if (inst.op == kOpHalt) {
+      out.fault_code = kFaultExitMismatch;
+      out.fault_row = exit_ck.row;
       out.fault_pc = pc;
       return out;
     }
-    const uint32_t base_class = static_cast<uint32_t>(inst.flags >> kInstClassShift);
-    if (inst.op == kOpUnsupported || ((a.class_mask >> base_class) & 1u) == 0) {
-      out.skipped = 1;
-      out.skipped_class =
-          inst.op == kOpUnsupported ? static_cast<uint32_t>(kClassUnsupported) : base_class;
+    if (inst.op == kOpInvalid || inst.op == kOpUnsupported ||
+        (inst.rs1 | inst.rs2 | inst.rd) >= 32u) {
+      out.fault_code = kFaultInvalidInstruction;
+      out.fault_row = abs_row;
+      out.fault_pc = pc;
       return out;
     }
 
@@ -492,14 +491,13 @@ EXEC_FN SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
       const uint32_t offset = static_cast<uint32_t>(relative_address & 7ull);
       const bool straddles = (offset + width) > 8u;
       if (straddles) {
-        if (((a.class_mask >> kClassStraddle) & 1u) == 0) {
-          out.skipped = 1;
-          out.skipped_class = kClassStraddle;
+        if (inst.aux == 0u || inst.aux >= kStraddleKindSlots) {
+          out.fault_code = kFaultInvalidInstruction;
+          out.fault_row = abs_row;
+          out.fault_pc = pc;
           return out;
         }
-        if (inst.aux < kStraddleKindSlots) {
-          rec_domain = a.straddle_domains[inst.aux][offset];
-        }
+        rec_domain = a.straddle_domains[inst.aux][offset];
       }
 
       const uint64_t need_words = straddles ? 2ull : 1ull;
@@ -673,15 +671,13 @@ EXEC_FN SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
     }
 
     if (rec_domain != kNoRecordDomain) {
-      if (rec_counts != nullptr) {
-        if (rec_domain >= a.domain_count) {
-          out.fault_code = kFaultRecordCountMismatch;
-          out.fault_row = abs_row;
-          out.fault_pc = pc;
-          return out;
-        }
-        rec_counts[rec_domain] = static_cast<uint16_t>(rec_counts[rec_domain] + 1u);
+      if (rec_domain >= a.domain_count) {
+        out.fault_code = kFaultRecordCountMismatch;
+        out.fault_row = abs_row;
+        out.fault_pc = pc;
+        return out;
       }
+      rec_counts[rec_domain] = static_cast<uint16_t>(rec_counts[rec_domain] + 1u);
       ++rec_total;
     }
 
@@ -738,47 +734,39 @@ EXEC_FN SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
       a.ram_trace[row_idx] = ram_index | (static_cast<uint64_t>(is_store) << 63);
     }
 
-    if constexpr (WriteBits) {
-      const uint32_t pos_lo = pos & 7u;
-      const uint32_t pos_hi = pos >> 3;
-      uint64_t b0_1 = static_cast<uint64_t>(should_branch) |
-                      (static_cast<uint64_t>(jalr_low_bit) << 1) |
-                      (static_cast<uint64_t>(keys_differ) << 16);
-      if (pos_lo != 0) b0_1 |= 1ull << (pos_lo + 1u);
-      if (pos_hi != 0) b0_1 |= 1ull << (pos_hi + 8u);
-      uint64_t b0_2 = 0;
-      uint64_t b0_3 = 0;
-      uint64_t b1_0 = 0;
-      uint64_t b1_1 = 0;
-      uint64_t b1_2 = 0;
-      uint64_t b1_3 = 0;
-      apply_bit_chunks(a.bc_chunks, a.bc_chunk_count, bc_index, b0_1, b0_2, b0_3, b1_0, b1_1, b1_2,
-                       b1_3, two_sheets);
-      if (ram_index != 0) {
-        apply_bit_chunks(a.ram_chunks, a.ram_chunk_count, ram_index, b0_1, b0_2, b0_3, b1_0, b1_1,
-                         b1_2, b1_3, two_sheets);
-      }
-      uint64_t* dst0 = a.bits0 + row_idx * 4ull;
-      dst0[0] = inc;
-      dst0[1] = b0_1;
-      dst0[2] = b0_2;
-      dst0[3] = b0_3;
-      if (two_sheets && a.bits1 != nullptr) {
-        uint64_t* dst1 = a.bits1 + row_idx * 4ull;
-        dst1[0] = b1_0;
-        dst1[1] = b1_1;
-        dst1[2] = b1_2;
-        dst1[3] = b1_3;
-      }
+    const uint32_t pos_lo = pos & 7u;
+    const uint32_t pos_hi = pos >> 3;
+    uint64_t b0_1 = static_cast<uint64_t>(should_branch) |
+                    (static_cast<uint64_t>(jalr_low_bit) << 1) |
+                    (static_cast<uint64_t>(keys_differ) << 16);
+    if (pos_lo != 0) b0_1 |= 1ull << (pos_lo + 1u);
+    if (pos_hi != 0) b0_1 |= 1ull << (pos_hi + 8u);
+    uint64_t b0_2 = 0;
+    uint64_t b0_3 = 0;
+    uint64_t b1_0 = 0;
+    uint64_t b1_1 = 0;
+    uint64_t b1_2 = 0;
+    uint64_t b1_3 = 0;
+    apply_bit_chunks(a.bc_chunks, a.bc_chunk_count, bc_index, b0_1, b0_2, b0_3, b1_0, b1_1, b1_2,
+                     b1_3, two_sheets);
+    if (ram_index != 0) {
+      apply_bit_chunks(a.ram_chunks, a.ram_chunk_count, ram_index, b0_1, b0_2, b0_3, b1_0, b1_1,
+                       b1_2, b1_3, two_sheets);
+    }
+    uint64_t* dst0 = a.bits0 + row_idx * 4ull;
+    dst0[0] = inc;
+    dst0[1] = b0_1;
+    dst0[2] = b0_2;
+    dst0[3] = b0_3;
+    if (two_sheets && a.bits1 != nullptr) {
+      uint64_t* dst1 = a.bits1 + row_idx * 4ull;
+      dst1[0] = b1_0;
+      dst1[1] = b1_1;
+      dst1[2] = b1_2;
+      dst1[3] = b1_3;
     }
 
     pc = next_pc;
-  }
-
-  if constexpr (Delayed) {
-    if (a.boundaries != nullptr) {
-      a.boundaries[seg_idx] = ExecBoundary{prev_addr, prev_ft1, prev_ft2, rows, 0};
-    }
   }
 
   // Exit state check: PC, tape cursor, word zero, port cursor, and x1..x31.
@@ -801,32 +789,37 @@ EXEC_FN SegmentOutcome execute_segment_body(const ExecArgs& a, uint32_t seg_idx,
 
   // Record-count check: exact sparse counts plus sum equality proves all
   // omitted domains have count 0.
-  if (rec_counts != nullptr) {
-    if (rec_total != seg.rec_total) {
+  if (rec_total != seg.rec_total) {
+    out.fault_code = kFaultRecordCountMismatch;
+    out.fault_row = exit_ck.row;
+    out.fault_pc = pc;
+    return out;
+  }
+  uint32_t checked_sum = 0;
+  int32_t prev_dom = -1;
+  for (uint32_t i = seg.rec_start; i < seg.rec_end; ++i) {
+    const ExecRecordExpect e = a.expected_records[i];
+    if (static_cast<int32_t>(e.domain) <= prev_dom || e.domain >= a.domain_count ||
+        rec_counts[e.domain] != e.count) {
       out.fault_code = kFaultRecordCountMismatch;
       out.fault_row = exit_ck.row;
       out.fault_pc = pc;
       return out;
     }
-    uint32_t checked_sum = 0;
-    int32_t prev_dom = -1;
-    for (uint32_t i = seg.rec_start; i < seg.rec_end; ++i) {
-      const ExecRecordExpect e = a.expected_records[i];
-      if (static_cast<int32_t>(e.domain) <= prev_dom || e.domain >= a.domain_count ||
-          rec_counts[e.domain] != e.count) {
-        out.fault_code = kFaultRecordCountMismatch;
-        out.fault_row = exit_ck.row;
-        out.fault_pc = pc;
-        return out;
-      }
-      prev_dom = static_cast<int32_t>(e.domain);
-      checked_sum += e.count;
-    }
-    if (checked_sum != seg.rec_total) {
-      out.fault_code = kFaultRecordCountMismatch;
-      out.fault_row = exit_ck.row;
-      out.fault_pc = pc;
-      return out;
+    prev_dom = static_cast<int32_t>(e.domain);
+    checked_sum += e.count;
+  }
+  if (checked_sum != seg.rec_total) {
+    out.fault_code = kFaultRecordCountMismatch;
+    out.fault_row = exit_ck.row;
+    out.fault_pc = pc;
+    return out;
+  }
+
+  // Publish boundary only after all exit and record-count checks succeed.
+  if constexpr (Delayed) {
+    if (a.boundaries != nullptr) {
+      a.boundaries[seg_idx] = ExecBoundary{prev_addr, prev_ft1, prev_ft2, rows, 0};
     }
   }
 
