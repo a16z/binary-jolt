@@ -354,19 +354,7 @@ mod device {
         (shape, job, words, index)
     }
 
-    /// Expected route-weight table built directly from `RouterShape::fold_index`.
-    fn expected_route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Vec<F128> {
-        let mut expected = Vec::new();
-        for shape in shapes {
-            let mut table = vec![F128::default(); shape.fold_len()];
-            for entry in shape.route() {
-                let at = shape.fold_index(entry.source, entry.selector);
-                table[at] += output_weights[entry.column];
-            }
-            expected.extend(table);
-        }
-        expected
-    }
+    const FOLD_THREADS: usize = 256;
 
     fn run_job_modes(
         case: &Case,
@@ -421,8 +409,16 @@ mod device {
         })
     }
 
-    fn check_device_fold(wide: bool) {
+    // Expansion only publishes power-of-two suffix starts. Supply the checked
+    // fold builder directly so the first cycle past the block is testable too.
+    fn check_suffix_fold(start: usize, groups: usize, warp: bool) {
         let case = case_for(Configuration::RV64I, Program::Separating);
+        assert!(case.device.index[start..]
+            .iter()
+            .all(|&i| i == case.device.index[start]));
+        for word in &case.device.words {
+            assert!(word[start..].iter().all(|&w| w == word[start]));
+        }
         let (mut shape, job, word_ids, index_id) = resident_shape(&case);
         let rows_id = shape
             .table::<u64>(case.device.rows.len(), ROUTER_SLOTS..=ROUTER_SLOTS)
@@ -436,24 +432,16 @@ mod device {
             .collect();
         let index = DeviceTable::from_host(&ctx, index_id, &case.device.index).unwrap();
         let rows = DeviceTable::from_host(&ctx, rows_id, &case.device.rows).unwrap();
-        let [fold_id, _, weight_id, _, scratch_id, eq_id, program_id] = job.layout().tables;
-        let eq = ctx
-            .reserve(eq_id, FoldProgram::equality_len(case.device.index.len()))
-            .unwrap();
+        let [fold_id, _, _, _, scratch_id, eq_id, program_id] = job.layout().tables;
+        let eq =
+            DeviceTable::from_host(&ctx, eq_id, &FoldProgram::equality(&case.device.r_1)).unwrap();
         let program =
             DeviceTable::from_host(&ctx, program_id, case.program.packed_fields()).unwrap();
         let fold = ctx.reserve(fold_id, case.program.fold_fields()).unwrap();
-        let weight = ctx.reserve(weight_id, case.program.fold_fields()).unwrap();
-        let output_weights =
-            DeviceTable::from_host(&ctx, job.layout().output_weights, &case.device.weights)
-                .unwrap();
         let scratch = ctx.reserve(scratch_id, SCRATCH_FIELDS).unwrap();
-        let len = FoldProgram::partial_fields(
-            case.device.index.len(),
-            fold.len(),
-            case.program.bytecode_rows(),
-        )
-        .unwrap();
+        let cycles = case.device.index.len();
+        let len =
+            FoldProgram::partial_fields(cycles, fold.len(), case.program.bytecode_rows()).unwrap();
         let partials = ctx.reserve(job.layout().partials, len).unwrap();
         let mut inputs: Vec<_> = words.iter().map(DeviceTable::ordered_fields).collect();
         inputs.extend([index.ordered_fields(), rows.ordered_fields()]);
@@ -466,68 +454,66 @@ mod device {
                 program: program.device(),
                 eq: eq.device(),
                 fold: fold.device(),
-                weight: weight.device(),
-                output_weights: output_weights.device(),
                 partials: partials.device(),
                 counter: counter(scratch.device()),
-                r_1: &case.device.r_1,
-                cycles: case.device.index.len(),
+                cycles,
+                constant_suffix: Some(start),
                 crossings_bound: false,
                 crossings: [ptr::null(); 2],
                 history_fault: ptr::null(),
             })
             .unwrap();
-        if wide {
-            let count = args.column_count as usize;
+        assert_eq!(args.blocks as usize, cycles.div_ceil(FOLD_THREADS));
+        assert_eq!(args.warp_only, u32::from(warp));
+        let count = args.column_count as usize;
+        assert!((1..=ROW_DIGITS).contains(&count));
+        if groups == 4 {
             let shift = MAX_COLUMNS - count;
             let filler = args.columns[0];
             args.columns[count..shift].fill(filler);
             args.columns.copy_within(..count, shift);
             args.column_count = MAX_COLUMNS as u32;
+            let mut moved = false;
             for pass in &mut args.passes[..args.pass_count as usize] {
                 for factor in &mut pass.factors[..pass.factor_count as usize] {
                     if (*factor & 0xff) as usize >= ROW_DIGITS {
                         *factor += shift as u32;
+                        moved = true;
                     }
                 }
             }
+            assert!(moved);
         }
-        let tables = inputs.iter().chain([
-            &fold,
-            &weight,
-            &output_weights,
-            &scratch,
-            &eq,
-            &program,
-            &partials,
-        ]);
+        assert_eq!((args.column_count as usize).div_ceil(ROW_DIGITS), groups);
+        let tables = inputs
+            .iter()
+            .chain([&fold, &scratch, &eq, &program, &partials]);
         ctx.launch("bjg_router_slots_fold", tables, |stream| {
             // SAFETY: the job sizes all fold buffers and the context tracks
-            // every input and output lease through the readbacks below.
+            // every input and output lease through the readback below.
             unsafe { Cuda.launch(Launch::Fold(&args), stream) }
         })
         .unwrap();
-        let (r_lo, r_hi) = case.device.r_1.split_at(case.device.r_1.len() / 2);
-        let mut expected_eq = eq_table(r_lo, None);
-        expected_eq.extend(eq_table(r_hi, None));
-        assert_eq!(eq.to_host().unwrap(), expected_eq);
-        assert_eq!(
-            weight.to_host().unwrap(),
-            expected_route_weights(&case.shapes, &case.device.weights)
-        );
         assert_eq!(
             fold.to_host().unwrap(),
             case.device.folds.concat(),
-            "wide={wide}"
+            "suffix={start} groups={groups} warp={warp}"
         );
     }
 
-    // keep: (c) the single-path device fold and GPU-expanded eq/weight must match CPU for both packed digit widths
+    // keep: (c) the warp and block device folds must match CPU across both packed widths and the suffix cutoff
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
     fn device_fold_matches_cpu() {
-        check_device_fold(false);
-        check_device_fold(true);
+        for (start, groups, warp) in [
+            (FOLD_THREADS / 2, 1, true),
+            (FOLD_THREADS / 2, 4, true),
+            (FOLD_THREADS, 1, true),
+            (FOLD_THREADS + 1, 1, false),
+            (FOLD_THREADS + 1, 4, false),
+        ] {
+            check_suffix_fold(start, groups, warp);
+        }
     }
 
     // keep: (c) placed straddle counts in the device router.slots fold add into VARIANT_COUNT_SOURCES and gate on history_fault
@@ -576,17 +562,12 @@ mod device {
         let load_table = DeviceTable::from_host(&ctx, load_id, &load_bits).unwrap();
         let store_table = DeviceTable::from_host(&ctx, store_id, &store_bits).unwrap();
         let fault_table = ctx.reserve(fault_id, 1).unwrap();
-        let [fold_id, _, weight_id, _, scratch_id, eq_id, program_id] = job.layout().tables;
-        let eq_buf = ctx
-            .reserve(eq_id, FoldProgram::equality_len(cycles))
-            .unwrap();
+        let [fold_id, _, _, _, scratch_id, eq_id, program_id] = job.layout().tables;
+        let eq_buf =
+            DeviceTable::from_host(&ctx, eq_id, &FoldProgram::equality(&case.device.r_1)).unwrap();
         let program =
             DeviceTable::from_host(&ctx, program_id, case.program.packed_fields()).unwrap();
         let fold = ctx.reserve(fold_id, case.program.fold_fields()).unwrap();
-        let weight = ctx.reserve(weight_id, case.program.fold_fields()).unwrap();
-        let output_weights =
-            DeviceTable::from_host(&ctx, job.layout().output_weights, &case.device.weights)
-                .unwrap();
         let scratch = ctx.reserve(scratch_id, SCRATCH_FIELDS).unwrap();
         let partials_len =
             FoldProgram::partial_fields(cycles, fold.len(), case.program.bytecode_rows()).unwrap();
@@ -621,12 +602,10 @@ mod device {
                     program: program.device(),
                     eq: eq_buf.device(),
                     fold: fold.device(),
-                    weight: weight.device(),
-                    output_weights: output_weights.device(),
                     partials: partials.device(),
                     counter: counter(scratch.device()),
-                    r_1: &case.device.r_1,
                     cycles,
+                    constant_suffix: None,
                     crossings_bound: true,
                     crossings: [
                         if has_load {
@@ -644,15 +623,9 @@ mod device {
                 })
                 .unwrap();
             assert_eq!(args.crossings_bound, 1);
-            let tables = inputs.iter().chain([
-                &fold,
-                &weight,
-                &output_weights,
-                &scratch,
-                &eq_buf,
-                &program,
-                &partials,
-            ]);
+            let tables = inputs
+                .iter()
+                .chain([&fold, &scratch, &eq_buf, &program, &partials]);
             ctx.launch("bjg_router_slots_fold", tables, |stream| {
                 // SAFETY: all fold, crossing bitmap, and fault buffers come from
                 // the shaped arena and stay leased through the readback below.
@@ -698,7 +671,7 @@ mod device {
         let contents = [
             case.device.folds.concat(),
             zero(plan.half_fields()),
-            expected_route_weights(&case.shapes, &case.device.weights),
+            route_weights(&case.shapes, &case.device.weights).unwrap(),
             zero(plan.half_fields()),
             zero(SCRATCH_FIELDS),
         ];
