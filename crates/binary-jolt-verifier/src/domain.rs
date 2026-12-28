@@ -8,6 +8,7 @@ use crate::bitz::front::BITZ;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::field::add_product;
 use crate::ids::{ChallengeId, DerivedId, FamilyExpr, OpeningId};
+use crate::statement::PointerCells;
 use binary_jolt_transcript::event::{Action, EventId};
 use jolt_field::F128;
 use jolt_protocol_traits::claims::{MapCells, SumcheckChallenges};
@@ -17,6 +18,7 @@ use jolt_verifier::VerifierError;
 use std::any::{Any, TypeId};
 use std::borrow::Cow;
 use std::convert::Infallible;
+use std::sync::Arc;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -38,6 +40,25 @@ pub enum TraceRead {
     },
     /// The packed increment word `Inc` at `point`.
     Increment { point: Vec<F128> },
+    /// `Σ_i eq(point, i) v_(i + shift)` over the `len` bits `v` of the shape
+    /// stream's Classes range from its bit `start`, zero from `v_len` on.
+    Classes {
+        start: u64,
+        len: u64,
+        point: Vec<F128>,
+        shift: bool,
+    },
+    /// `Σ_i eq(point, i) v_(i + shift)` over the ranks `v_r` of a crossing
+    /// class of `len` records, zero from `v_len` on: pointer bit `bit` of rank
+    /// `r`, the sum of the trace bits of `r`'s indicators in `cells` whose
+    /// digit value sets it.
+    Pointer {
+        cells: Arc<PointerCells>,
+        len: u64,
+        point: Vec<F128>,
+        bit: usize,
+        shift: bool,
+    },
     /// `Σ_c weights[c]·T(row_point, c)` over the columns `c` of the static
     /// face whose first row is `start` in a committed program's static table.
     Face {

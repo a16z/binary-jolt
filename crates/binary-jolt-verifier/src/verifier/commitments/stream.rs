@@ -45,7 +45,7 @@ use crate::{
     },
     whir::WhirVerifierState,
 };
-use binary_jolt_arith::family::capacity::RecordEntries;
+use binary_jolt_arith::family::capacity::Reservations;
 use jolt_field::F128;
 use jolt_transcript::{ClearDomain, FieldTranscript};
 
@@ -186,7 +186,7 @@ pub(in crate::verifier) fn read_body<
     let (outer, auxiliary, product, sparse) = outer_stream(
         checked.log_T(),
         front.as_mut().zip(shape),
-        checked.records()?,
+        checked.declared_capacities()?.as_ref(),
         &mut channel,
         &mut phases,
         domain,
@@ -232,7 +232,7 @@ pub(in crate::verifier) fn read_body<
         .filter(|g| g.family.lowering.straddle_family().is_some())
     {
         let point = phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
-            ValuePoint::draw(geometry, checked.records()?, t, v)
+            ValuePoint::draw(geometry, checked, t, v)
         })?;
         let (_, id) = straddle_value_event(point.slot);
         domain.receive(&id);
@@ -383,7 +383,7 @@ fn register_integer<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomai
 fn outer_stream<'a, S: Source<'a>, T: FieldTranscript<F128>, D: StageDomain>(
     log_T: usize,
     arithmetic: Option<(&mut IntegerFront<D::Value>, &ArithmeticShape)>,
-    records: &RecordEntries,
+    records: &Reservations,
     channel: &mut Channel<'a, S, T>,
     phases: &mut StreamPhases,
     domain: &mut D,
