@@ -637,6 +637,8 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
             .expect("inv terminal")
     );
     let _ = final_claim(&inv_red, &inv_outs, &[]);
+    drop(prepared_inv_rec);
+    drop(prepared_mul_rec);
 
     // Advice coverage + ResidentBridge zero host fallback.
     let z = F128::zero();
