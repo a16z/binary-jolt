@@ -426,6 +426,10 @@ Apply this rule at all of the following sites.
 - In `crates/binary-jolt-verifier/src/stages/reduce/ports/check.rs::MemberEnds::column_values` use
   capacity tiles for ordinary and joint masses. Keep lane masks public. Keep the enabled flag and pushed
   trace values private.
+- At the two straddle family hosts use the crossing activity `a(u)` as the selector factor in place
+  of the capacity tile, in the RAM members and in the link weights and table, whose class term is
+  the public code `K_T` of each tile times `a(u)`. Send `a(u)` after the endpoint fields and open it
+  as runs of the records host's activity column, one per tile.
 
 **Port traversal.** In
 `crates/binary-jolt-verifier/src/stages/reduce/ports/builder/terminal.rs::MemberPlan::evaluate_in` start the

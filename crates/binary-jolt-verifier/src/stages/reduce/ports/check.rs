@@ -44,6 +44,7 @@ pub fn port_terminal(
             .trace
             .as_ref()
             .map(|(omega, bits)| (omega, bits.as_slice())),
+        codes: None,
         member: &member.point,
         point,
     };
@@ -57,6 +58,8 @@ pub(super) struct MemberEnds<'p> {
     pub(super) slots: usize,
     pub(super) selector: &'p Selector,
     pub(super) trace: Option<(&'p Omega, &'p [F128])>,
+    /// The straddle codes at the endpoint record, under reservations.
+    pub(super) codes: Option<F128>,
     pub(super) member: &'p [F128],
     pub(super) point: &'p [F128],
 }
@@ -110,6 +113,8 @@ impl MemberEnds<'_> {
                         .map_err(|_| PortError::Geometry("a trace weight outside its cube"))?,
                     None => F128::default(),
                 },
+                PortColumn::Codes => (self.codes)
+                    .ok_or(PortError::Geometry("straddle codes need the family's draws"))?,
                 PortColumn::Pushed { port, view } => pushed.evaluate(port, view, self.point)?,
                 PortColumn::Read(functional) => read(functional)?,
             };

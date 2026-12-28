@@ -276,7 +276,7 @@ fn straddle_link_excludes_undeclared_and_zero_live_classes() {
             PointerLayout::affine(6, 3).unwrap(),
             PointerLayout::affine(8, 4).unwrap(),
             &Layout::new(1, 8, 0).unwrap(),
-            TileTable::straddle(&entries, kind).unwrap(),
+            TileTable::straddle(&entries, kind, false).unwrap(),
         )
         .unwrap();
         let mut points = random_points(&family, 13);

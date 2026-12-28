@@ -469,7 +469,8 @@ following coefficient sequence after the main block.
   `2 + 3t` fields, three fields for each of its `log₂ A_t` rounds, and the growth of the family
   stages with both straddle kinds present, `13 d_c + 146 + t + (d_c + d_b) r + 2(r − 1)`
   with `d_c = ceil(t/4)` cycle digits, `d_b = 8` base digits at `log_K_ram = 32` and
-  `r = log₂ A_t + 1` straddle table rounds. Every configuration outside BitZ shares the RV64I row: without
+  `r = log₂ A_t + 1` straddle table rounds, and 11 more for the straddle family hosts,
+  which read the host's private activity in place of their public tiles. Every configuration outside BitZ shares the RV64I row: without
   reservations, Xgf128, Xkeccak or both add one send pad to `G`, which `R` covers.
   Every admitted `n_bc` gives the same `ceil(W/128)`, and the trace rows price the
   padding-bit run at `n_bc = 1`, its longest. With `G + I` at the RV64I

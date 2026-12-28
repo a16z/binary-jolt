@@ -50,6 +50,10 @@ pub enum TraceRead {
         shift: bool,
         breaks: Vec<u64>,
     },
+    /// `Σ_k scale_k Σ_i eq(point_k, i) a_(start_k + i)` over the runs
+    /// `(start_k, point_k, scale_k)` of `2^|point_k|` bits of the activity `a`,
+    /// the first column of the Classes range.
+    Activity { runs: ActivityRuns },
     /// `Σ_i eq(point, i) v_(i + shift)` over the global ranks `v_r` of `len`
     /// crossing records, zero from `v_len` on: pointer bit `bit` of rank `r`,
     /// the sum of the trace bits of `r`'s indicators in `cells` whose digit
@@ -79,6 +83,9 @@ pub enum TraceRead {
     /// The advice source's bytes `Σ_x eq(point, x)·byte_x`, each byte packed on the raw basis.
     AdviceBytes { point: Vec<F128> },
 }
+
+/// Runs of the records host's activity: first rank, point and scale.
+pub type ActivityRuns = Vec<(u64, Vec<F128>, F128)>;
 
 /// A vector whose original wire message is absorbed after the terminal check.
 pub struct Bound<V> {

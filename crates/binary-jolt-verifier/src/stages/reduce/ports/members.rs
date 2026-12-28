@@ -31,6 +31,8 @@ pub enum PortColumn {
     JointTile { class: ClassId },
     /// The trace gather's already live-masked weight at the word-bit point.
     TraceWeight,
+    /// `K_T` on each record of a straddle tile `T`: its class code and offset.
+    Codes,
     /// The pushed weight of port `π`'s virtual view, before activity.
     Pushed { port: usize, view: PortView },
     /// A committed read at the endpoint.
@@ -70,6 +72,7 @@ impl PortMember {
             | PortColumn::Tile { .. }
             | PortColumn::TraceWeight
             | PortColumn::JointTile { .. }
+            | PortColumn::Codes
             | PortColumn::Pushed { .. } => None,
         })
     }
