@@ -1757,12 +1757,10 @@ BJC_CP_INLINE bool pushed_prebank_valid(const CompactPushedPrebankArgs& a, uint6
   return true;
 }
 
-BJC_CP_INLINE F128 eval_pushed_prebank_init(const CompactPushedPrebankArgs& a,
-                                            const CompactColDesc& col, const F128* eq_lane,
-                                            uint64_t j, bool* bad, uint64_t zero = 0) {
+BJC_CP_INLINE F128 eval_pushed_prebank_init(const CompactPushedPrebankArgs& a, uint32_t port,
+                                            bool is_output, uint64_t j, bool* bad,
+                                            uint64_t zero = 0) {
   const PortSourceDesc& s = a.source;
-  const uint32_t port = (col.lane_window >> 16) & 0xffu;
-  const bool is_output = ((col.lane_window >> 24) & 0xffu) != 0u;
   const uint32_t rem_lane = s.lane_bits - a.round;
   const uint32_t lane_hi = static_cast<uint32_t>(j & ((1ull << rem_lane) - 1ull));
   const uint32_t g = static_cast<uint32_t>(j >> rem_lane);
@@ -1776,7 +1774,7 @@ BJC_CP_UNROLL1
     const uint32_t lane = q | (lane_hi << a.round);
     const F128 v = eval_pushed_raw(s, port, is_output, lane, g, bad, zero);
     if ((v.lo | v.hi) != 0ull) {
-      acc = f128_add(acc, f128_mul(eq_lane[q], v, zero));
+      acc = f128_add(acc, f128_mul(cp_ldg_f128(a.fold_state + kStateEqLaneOffset + q), v, zero));
     }
   }
   return acc;

@@ -1372,19 +1372,20 @@ __device__ __forceinline__ uint32_t fill_unbanked_record_tile(RoundStaticStorage
       !filling ? 0u
                : (fill_dead ? uint32_t(shared->columns.dead_count)
                             : uint32_t(shared->columns.count));
-  const bjc::F128* lut =
-      (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr()) : nullptr;
-  const DecodedRecord* fill_recs =
-      reinterpret_cast<const DecodedRecord*>(dyn_smem_ptr() + fill_rec_off);
   bool fill_col_bad = false;
 #pragma unroll 1
   for (uint32_t idx = fill_lane; idx < fill_cols; idx += fill_step) {
+    const DecodedRecord* fill_recs = reinterpret_cast<const DecodedRecord*>(
+        dyn_smem_ptr() + uint32_t(L.recs_off) +
+        (w * Tile::pairs + fill_slot) * Tile::records * uint32_t(sizeof(DecodedRecord)));
     const uint32_t c = shared->columns.list[idx];
     const uint8_t gf = shared->columns.gate_flavour(c);
     if (gf < kMaxSkipFlavours && !pair_has_flavour(a, fill_pair, fill_dead, fill_recs, gf)) {
       continue;
     }
     const CompactColDesc col = load_col_desc(a.meta, a.cols_at, c);
+    const bjc::F128* lut =
+        (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr()) : nullptr;
     bjc::F128 lo{0, 0}, hi{0, 0};
     bool col_bad = false;
     const bool varies = eval_col_endpoints_record<false, true, false>(
@@ -2506,14 +2507,6 @@ __global__ void __launch_bounds__(kBlockThreads)
     return;
   }
 
-  __shared__ bjc::F128 s_eq[kCompactMaxLanes];
-  if (a.round > 0u) {
-    if (threadIdx.x < (1u << a.round)) {
-      s_eq[threadIdx.x] = cp_ldg_f128(a.fold_state + kStateEqLaneOffset + threadIdx.x);
-    }
-    __syncthreads();
-  }
-  const bool a16 = (reinterpret_cast<uintptr_t>(a.dst_bank) & 15u) == 0u;
   for (uint32_t p = 0u; p < a.num_pushed_cols && !any_bad; ++p) {
     const uint32_t col_idx = cp_ldg32(a.meta + a.pushed_cols_at + p);
     if (col_idx >= a.num_cols) {
@@ -2527,15 +2520,16 @@ __global__ void __launch_bounds__(kBlockThreads)
       any_bad = true;
       break;
     }
-    bjc::F128* dst_col = a.dst_bank + uint64_t(p) * a.dst_stride;
+    const uint32_t port = (col.lane_window >> 16) & 0xffu;
+    const bool is_output = ((col.lane_window >> 24) & 0xffu) != 0u;
     for (uint64_t j = global_thread(); j < dst_rows && !any_bad; j += grid_stride()) {
       bool bad = false;
-      const bjc::F128 val = eval_pushed_prebank_init(a, col, s_eq, j, &bad, zero);
+      const bjc::F128 val = eval_pushed_prebank_init(a, port, is_output, j, &bad, zero);
       if (bad) {
         any_bad = true;
         break;
       }
-      store_f128_opt(dst_col + j, val, a16);
+      a.dst_bank[uint64_t(p) * a.dst_stride + j] = val;
     }
   }
   if (any_bad) device_latch(a.fault);
