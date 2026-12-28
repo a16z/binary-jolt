@@ -24,7 +24,7 @@ use crate::device::{whir, DeviceTable, ExpandedTrace, ProofContext, Shape};
 pub(crate) use hosted::{validate_gather, PrefixPlan};
 pub use hosted::{validate_resident_gather_fields, ResidentGatherPlan, ResidentPrefixTables};
 pub(crate) use program::SelectorProgram;
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 pub(crate) use program::ROW_DIGITS;
 #[cfg(feature = "cuda")]
 pub(crate) use program::{Addresses, FoldArgs, MAX_TRACE_WORDS};
