@@ -64,7 +64,7 @@ use {
 };
 
 use crate::device::keccak::{Groups, BLOCK, LANES};
-#[cfg(any(test, feature = "cuda"))]
+#[cfg(feature = "cuda")]
 const MAX_ARENA_BYTES: usize = 31 << 30;
 
 /// A failed device call, or a backend call the GKR driver does not make.
