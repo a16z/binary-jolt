@@ -1,5 +1,5 @@
 use super::*;
-use crate::device::schedule::router_cycles::hosted::HostedCyclesLayout;
+use crate::device::schedule::router_cycles::hosted::CycleGroupLayout;
 use crate::device::schedule::router_cycles::{HostedCyclesCapacity, HostedCyclesProgram};
 use crate::device::schedule::router_slots::{validate_resident_gather_fields, ResidentGatherPlan};
 use binary_jolt_arith::straddle::Family;
@@ -230,7 +230,7 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
             .expect("flag program");
     assert_eq!(prog_f.wire_fields(), cap_f.wire_fields);
     // Multi-flavour attached `LinkGroup` (>= 8 raw terms) must group by distinct source
-    // and be accepted by a `HostedCyclesLayout` sized with `HostedCyclesCapacity::port_flag`.
+    // and be accepted by a `CycleGroupLayout` sized with `HostedCyclesCapacity::port_flag`.
     let flag_terms = flag
         .terms(&flag_draw, &[F128::from_raw(0x10), F128::from_raw(0x20)])
         .expect("flag terms");
@@ -249,15 +249,15 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
         HostedCyclesProgram::from_link_group(6, (&layout, &bytecode), &r_bit, &flag_group, None)
             .expect("grouped flag link");
     let mut shape = Shape::new(6, 1, Vec::new());
-    let arena_f = HostedCyclesLayout::declare(
+    let arena_f = CycleGroupLayout::declare(
         &mut shape,
         6,
         ROUTER_CYCLES..=ROUTER_CYCLES,
-        cap_f,
+        &[cap_f],
         bytecode.len(),
     )
     .expect("flag arena");
-    assert!(arena_f.accepts(&prog_group));
+    assert!(arena_f.accepts_member(0, &prog_group));
     assert_eq!(prog_group.wire_fields(), cap_f.wire_fields);
     assert!(
         HostedCyclesProgram::port_flag(6, &bytecode, &r_bit, &flag, &flag_draw, &[(2, 2)]).is_err()

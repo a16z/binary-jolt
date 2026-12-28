@@ -36,7 +36,7 @@ use binary_jolt_transcript::schedule::{
 use binary_jolt_verifier::public::routes::{Factor, SourceWord};
 use jolt_field::{Field, F128};
 
-use self::hosted::HostedCycles;
+use self::hosted::CycleGroup;
 pub use self::image::{
     digit_words, ImageError, ImageShape, RouterCyclesImage, FACTORS, MAX_DIGITS, MAX_WORDS, SHAPES,
 };
@@ -103,8 +103,10 @@ pub mod state {
     pub const FACTOR_CACHE: usize = PARTIALS + REPLY * MAX_BLOCKS;
     /// Precomputed inverses of `r_cycle[0..log_t]` (zero when `r_cycle[k] == 0`).
     pub const R_CYCLE_INV: usize = FACTOR_CACHE + FACTORS * FACTOR_CACHE_LEN;
+    /// Nonzero low limb when any cycle has an additive exit row.
+    pub const HAS_EXIT: usize = R_CYCLE_INV + LOG_T_MAX as usize;
     /// Every field a run writes.
-    pub const FIELDS: usize = R_CYCLE_INV + LOG_T_MAX as usize;
+    pub const FIELDS: usize = HAS_EXIT + 1;
 }
 
 /// What the folded producer does at one scheduled op.
@@ -570,7 +572,7 @@ pub(crate) struct EndpointArgs {
     pub words_len: u32,
     pub blocks: u32,
     pub log_t: u32,
-    pub pad: u32,
+    pub skip_word_mask: u32,
     pub layout: ImageArgs,
 }
 
@@ -834,13 +836,7 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
             .ok_or(ScheduleError::at(0, Failure::TableShape))
     }
 
-    /// Matches the step's op against the plan, checks that the step holds
-    /// exactly the draws the schedule has taken there, and enqueues its launches.
-    pub(crate) fn enqueue<S: Slots<T> + StatusField>(
-        &self,
-        step: &S,
-        kernels: &impl Kernels,
-    ) -> Result<(i32, u8), Failure> {
+    fn check_step_draws<S: Slots<T>>(&self, step: &S) -> Result<RouterCyclesStep, Failure> {
         let planned = self.plan.step_for(step.index(), step.op())?;
         let draws = self.plan.draws_at(planned);
         let last = draws.checked_sub(1).ok_or(Failure::TableShape)?;
@@ -849,7 +845,17 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
             (Ok(_), Ok(_)) => return Err(Failure::TableShape),
             (Ok(_), Err(_)) => {}
         }
-        match planned {
+        Ok(planned)
+    }
+
+    /// Matches the step's op against the plan, checks that the step holds
+    /// exactly the draws the schedule has taken there, and enqueues its launches.
+    pub(crate) fn enqueue<S: Slots<T> + StatusField>(
+        &self,
+        step: &S,
+        kernels: &impl Kernels,
+    ) -> Result<(i32, u8), Failure> {
+        match self.check_step_draws(step)? {
             RouterCyclesStep::Round { round, bind } => self.round(step, kernels, round, bind),
             RouterCyclesStep::Terminal { first, len, bind } => {
                 self.terminal(step, kernels, first, len, bind)
@@ -1027,7 +1033,55 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         })
     }
 
-    fn terminal(
+    fn enqueue_endpoint(
+        &self,
+        step: &impl Slots<T>,
+        kernels: &impl Kernels,
+        skip_word_mask: u32,
+    ) -> Result<i32, Failure> {
+        let plan = self.plan;
+        let (Some(_), Some(scratch), Some(resident)) =
+            (&plan.openings, self.tables.endpoint, self.tables.resident)
+        else {
+            return Ok(SUCCESS);
+        };
+        let a = plan.writes_a(plan.log_t - 1);
+        // The bank not written by the final round is dead once terminal openings begin
+        // and serves as zero-allocation scratch for the endpoint PC histogram.
+        let dead_bank = self.tables.banks[usize::from(a)];
+        let dead_fields = plan.bank_fields()[usize::from(a)] * COLUMNS;
+        let (_, stream) = step.destination();
+        let log_t = plan.log_t;
+        let mut draws = [0; LOG_T_MAX as usize];
+        for (i, dst) in draws[..log_t].iter_mut().enumerate() {
+            *dst = step.draw(plan.start + i)?.addr() as u64;
+        }
+        let endpoint_args = EndpointArgs {
+            words: resident.words,
+            index: resident.index,
+            image: Self::address(step, self.tables.image)?,
+            scratch: Self::address(step, scratch)?,
+            draws,
+            cycles: resident.cycles as u64,
+            prefix: resident.prefix as u64,
+            crossings: resident.crossings,
+            history_fault: resident.history_fault,
+            hist: Self::address(step, dead_bank)?,
+            hist_cap: dead_fields as u64,
+            words_len: resident.word_count as u32,
+            log_t: log_t as u32,
+            blocks: (resident.prefix + usize::from(resident.prefix < resident.cycles))
+                .div_ceil(THREADS as usize)
+                .min(MAX_BLOCKS) as u32,
+            skip_word_mask,
+            layout: self.image.args(),
+        };
+        // SAFETY: every address is a leased input or resident expansion table,
+        // sized and disjoint as `new` checked.
+        Ok(unsafe { kernels.launch(Launch::Endpoint(&endpoint_args), stream) })
+    }
+
+    fn enqueue_terminal_slice(
         &self,
         step: &impl Slots<T>,
         kernels: &impl Kernels,
@@ -1040,10 +1094,6 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         let a = plan.writes_a(plan.log_t - 1);
         let table = self.tables.banks[usize::from(!a)];
         let stride = plan.bank_fields()[usize::from(!a)];
-        // The bank not written by the final round is dead once terminal openings begin
-        // and serves as zero-allocation scratch for the endpoint PC histogram.
-        let dead_bank = self.tables.banks[usize::from(a)];
-        let dead_fields = plan.bank_fields()[usize::from(a)] * COLUMNS;
         let (out, stream) = step.destination();
         let mut args = TerminalArgs {
             bank: Self::address(step, table)?,
@@ -1055,55 +1105,40 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
             len: len as u32,
             ..TerminalArgs::default()
         };
-        let mut launches = Vec::with_capacity(2);
-        let endpoint_args;
-        if let (Some(openings), Some(scratch), Some(resident)) =
+        if let (Some(openings), Some(scratch), Some(_)) =
             (&plan.openings, self.tables.endpoint, self.tables.resident)
         {
-            let scratch = Self::address(step, scratch)?;
             args.image = Self::address(step, self.tables.image)?;
             args.layout = self.image.args();
-            args.endpoint = scratch;
+            args.endpoint = Self::address(step, scratch)?;
             for (code, &opening) in args.codes.iter_mut().zip(&openings[first..first + len]) {
                 *code = self
                     .image
                     .opening_code(opening)
                     .ok_or(Failure::TableShape)?;
             }
-            if first == 0 {
-                let log_t = plan.log_t;
-                let mut draws = [0; LOG_T_MAX as usize];
-                for (i, dst) in draws[..log_t].iter_mut().enumerate() {
-                    *dst = step.draw(plan.start + i)?.addr() as u64;
-                }
-                endpoint_args = EndpointArgs {
-                    words: resident.words,
-                    index: resident.index,
-                    image: args.image,
-                    scratch,
-                    draws,
-                    cycles: resident.cycles as u64,
-                    prefix: resident.prefix as u64,
-                    crossings: resident.crossings,
-                    history_fault: resident.history_fault,
-                    hist: Self::address(step, dead_bank)?,
-                    hist_cap: dead_fields as u64,
-                    words_len: resident.word_count as u32,
-                    log_t: log_t as u32,
-                    blocks: (resident.prefix + usize::from(resident.prefix < resident.cycles))
-                        .div_ceil(THREADS as usize)
-                        .min(MAX_BLOCKS) as u32,
-                    pad: 0,
-                    layout: args.layout,
-                };
-                launches.push(Launch::Endpoint(&endpoint_args));
-            }
         }
-        launches.push(Launch::Terminal(&args));
         // SAFETY: the bank holds two fields per column; the leased endpoint
         // scratch holds its reduced fields and every block partial.
-        let status = unsafe { launch_all(kernels, stream, &launches) };
+        let status = unsafe { kernels.launch(Launch::Terminal(&args), stream) };
         Ok((status, 0))
+    }
+
+    fn terminal(
+        &self,
+        step: &impl Slots<T>,
+        kernels: &impl Kernels,
+        first: usize,
+        len: usize,
+        bind: usize,
+    ) -> Result<(i32, u8), Failure> {
+        if first == 0 {
+            let status = self.enqueue_endpoint(step, kernels, 0)?;
+            if status != SUCCESS {
+                return Ok((status, 0));
+            }
+        }
+        self.enqueue_terminal_slice(step, kernels, first, len, bind)
     }
 }
 
@@ -1619,10 +1654,15 @@ pub(crate) trait CycleAttachmentProducer {
         degree: u8,
     ) -> Result<Status, Failure>;
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "forwards group context and terminal opening slice bounds"
+    )]
     fn enqueue_terminal(
         &self,
         step: &ProducerStep<'_>,
         resident: RouterCyclesResident,
+        group: Option<&CycleGroup>,
         first_round_draw: usize,
         first: usize,
         len: usize,
@@ -1630,41 +1670,10 @@ pub(crate) trait CycleAttachmentProducer {
     ) -> Result<Status, Failure>;
 }
 
-impl CycleAttachmentProducer for HostedCycles {
-    fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
-        inputs.extend(self.inputs());
-    }
-
-    fn enqueue_round(
-        &self,
-        step: &ProducerStep<'_>,
-        resident: RouterCyclesResident,
-        round: usize,
-        first_round_draw: usize,
-        coefficient_draw: usize,
-        degree: u8,
-    ) -> Result<Status, Failure> {
-        self.enqueue_round(
-            step,
-            resident,
-            round,
-            first_round_draw,
-            coefficient_draw,
-            degree,
-        )
-    }
-
-    fn enqueue_terminal(
-        &self,
-        step: &ProducerStep<'_>,
-        resident: RouterCyclesResident,
-        first_round_draw: usize,
-        first: usize,
-        len: usize,
-        offset: usize,
-    ) -> Result<Status, Failure> {
-        self.enqueue_terminal(step, resident, first_round_draw, first, len, offset)
-    }
+pub(crate) struct CycleGroupBinding<'a> {
+    pub(crate) group: &'a CycleGroup,
+    pub(crate) member_indices: Vec<usize>,
+    pub(crate) skip_word_mask: u32,
 }
 
 pub(crate) struct HostedCycleMember<'a> {
@@ -1709,6 +1718,7 @@ impl RouterCycles<'_, '_> {
         values: &Values,
         mode: TailMode,
         hosted: &[HostedCycleMember<'_>],
+        group: Option<&CycleGroupBinding<'_>>,
     ) -> Result<Run, ScheduleError> {
         let _span =
             tracing::info_span!("cuda.router_cycles.run", log_t = self.layout.plan.log_t).entered();
@@ -1741,13 +1751,30 @@ impl RouterCycles<'_, '_> {
         {
             return Err(refuse());
         }
+        let group_state = match group {
+            Some(binding) => {
+                if binding.member_indices.len() != binding.group.member_count() {
+                    return Err(refuse());
+                }
+                let mut coeff_draws = Vec::with_capacity(binding.member_indices.len());
+                for &idx in &binding.member_indices {
+                    coeff_draws.push(plan.coefficient_draw(idx).ok_or_else(refuse)?);
+                }
+                Some((binding.group, coeff_draws, binding.skip_word_mask))
+            }
+            None => None,
+        };
         let mut native = self.producer()?;
+        if let Some((group, _, _)) = &group_state {
+            native.inputs.extend(group.inputs());
+        }
         for member in hosted {
             member.producer.collect_inputs(&mut native.inputs);
         }
         let producer = CompositeCyclesProducer {
             native,
             hosted,
+            group: group_state,
             resident,
         };
         let pending = self
@@ -1818,6 +1845,7 @@ impl Producer for RouterCyclesProducer<'_> {
 struct CompositeCyclesProducer<'a, 'h> {
     native: RouterCyclesProducer<'a>,
     hosted: &'a [HostedCycleMember<'h>],
+    group: Option<(&'a CycleGroup, Vec<usize>, u32)>,
     resident: RouterCyclesResident,
 }
 
@@ -1828,8 +1856,62 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
 
     fn enqueue(&self, step: ProducerStep<'_>) -> Result<(i32, u8), Failure> {
         let plan = self.native.core.plan;
-        let planned = plan.step_for(step.index(), step.op())?;
-        let (mut status, degree) = self.native.core.enqueue(&step, &Cuda)?;
+        let planned = self.native.core.check_step_draws(&step)?;
+        let (mut status, degree) = match planned {
+            RouterCyclesStep::Round { round, bind } => {
+                let (mut status, degree) = self.native.core.round(&step, &Cuda, round, bind)?;
+                if status == SUCCESS {
+                    if let Some((group, coeff_draws, _)) = &self.group {
+                        status = group.enqueue_round(
+                            &step,
+                            self.resident,
+                            round,
+                            plan.first_round_draw(),
+                            coeff_draws,
+                            degree,
+                        )?;
+                    }
+                }
+                (status, degree)
+            }
+            RouterCyclesStep::Terminal { first, len, bind } => {
+                let mut status = SUCCESS;
+                if first == 0 {
+                    let skip_word_mask = self.group.as_ref().map_or(0, |(_, _, mask)| *mask);
+                    status = self
+                        .native
+                        .core
+                        .enqueue_endpoint(&step, &Cuda, skip_word_mask)?;
+                    if status == SUCCESS {
+                        if let Some((group, _, mask)) = &self.group {
+                            status = group.enqueue_finalize_sources(
+                                &step,
+                                self.resident,
+                                plan.first_round_draw(),
+                                *mask,
+                            )?;
+                        }
+                    }
+                }
+                if status == SUCCESS {
+                    (status, _) = self
+                        .native
+                        .core
+                        .enqueue_terminal_slice(&step, &Cuda, first, len, bind)?;
+                }
+                if first == 0 && status == SUCCESS {
+                    if let Some((group, _, _)) = &self.group {
+                        status = group.enqueue_endpoints(
+                            &step,
+                            self.resident,
+                            plan.first_round_draw(),
+                        )?;
+                    }
+                }
+                (status, 0)
+            }
+        };
+        let group_ref = self.group.as_ref().map(|(group, _, _)| *group);
         for member in self.hosted {
             if status != SUCCESS {
                 break;
@@ -1857,6 +1939,7 @@ impl Producer for CompositeCyclesProducer<'_, '_> {
                     member.producer.enqueue_terminal(
                         &step,
                         self.resident,
+                        group_ref,
                         plan.first_round_draw(),
                         start - member.openings.start,
                         end - start,

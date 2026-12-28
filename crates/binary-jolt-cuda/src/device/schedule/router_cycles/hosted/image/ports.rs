@@ -125,7 +125,9 @@ fn pack_factored_records(
         Source::Fields(fields.into())
     };
     let indices = narrow(image.push(pack(LANES, 32, |(cycle, _)| cycle as u128)))?;
-    let offsets = buckets(bucket_count(cycles, calls.len()), calls, |&(cycle, _)| cycle);
+    let offsets = buckets(bucket_count(cycles, calls.len()), calls, |&(cycle, _)| {
+        cycle
+    });
     let flags = if offsets.is_empty() { 0 } else { BUCKETED };
     let _ = image.push(Source::Fields(offsets.into()));
     let flavours = narrow(image.push(pack(PER_FIELD, 2, |(_, f)| u128::from(f))))?;
@@ -374,10 +376,12 @@ fn compile_link_terms<'a>(
         straddle_load,
     };
     let image = image.finish(projections, endpoints, wire_fields);
+    let r_bit: [F128; 6] = r_bit.try_into().map_err(|_| shape_error())?;
     Ok(HostedCyclesProgram {
         image,
         bytecode,
         geometry,
+        r_bit: Some(r_bit),
     })
 }
 
@@ -559,30 +563,31 @@ impl<'a> HostedCyclesProgram<'a> {
 
         // Cache packed cycle indices and buckets per distinct sorted support-index set.
         let mut merged_cache: Vec<(Vec<usize>, Vec<u32>, u32, u32)> = Vec::new();
-        let pack_cycles = |image: &mut Builder<'a>, cycles: &[u32]| -> Result<(u32, u32), ScheduleError> {
-            let len = cycles.len();
-            let _ = narrow(len)?;
-            let pack_chunk = |chunk: &[u32]| {
-                F128::from_raw(
-                    chunk
-                        .iter()
-                        .enumerate()
-                        .fold(0_u128, |acc, (i, &c)| acc | (u128::from(c) << (32 * i))),
-                )
+        let pack_cycles =
+            |image: &mut Builder<'a>, cycles: &[u32]| -> Result<(u32, u32), ScheduleError> {
+                let len = cycles.len();
+                let _ = narrow(len)?;
+                let pack_chunk = |chunk: &[u32]| {
+                    F128::from_raw(
+                        chunk
+                            .iter()
+                            .enumerate()
+                            .fold(0_u128, |acc, (i, &c)| acc | (u128::from(c) << (32 * i))),
+                    )
+                };
+                let packed_indices: Vec<F128> = if len >= PARALLEL_ENTRIES {
+                    cycles.par_chunks(LANES).map(pack_chunk).collect()
+                } else {
+                    cycles.chunks(LANES).map(pack_chunk).collect()
+                };
+                let cycles_at = narrow(image.push(Source::Fields(packed_indices.into())))?;
+                let offsets = buckets(bucket_count(image.cycles, len), cycles, |&cycle| {
+                    cycle as usize
+                });
+                let flags = if offsets.is_empty() { 0 } else { BUCKETED };
+                let _ = image.push(Source::Fields(offsets.into()));
+                Ok((cycles_at, flags))
             };
-            let packed_indices: Vec<F128> = if len >= PARALLEL_ENTRIES {
-                cycles.par_chunks(LANES).map(pack_chunk).collect()
-            } else {
-                cycles.chunks(LANES).map(pack_chunk).collect()
-            };
-            let cycles_at = narrow(image.push(Source::Fields(packed_indices.into())))?;
-            let offsets = buckets(bucket_count(image.cycles, len), cycles, |&cycle| {
-                cycle as usize
-            });
-            let flags = if offsets.is_empty() { 0 } else { BUCKETED };
-            let _ = image.push(Source::Fields(offsets.into()));
-            Ok((cycles_at, flags))
-        };
 
         // Preserve the source slot even if every term in it cancels.
         let mut distinct_sources: Vec<Option<LinkSource>> = Vec::new();
@@ -701,10 +706,12 @@ impl<'a> HostedCyclesProgram<'a> {
             straddle_load: false,
         };
         let image = image.finish(projections, endpoints, wire_fields);
+        let r_bit: [F128; 6] = r_bit.try_into().map_err(|_| shape_error())?;
         Ok(Self {
             image,
             bytecode,
             geometry,
+            r_bit: Some(r_bit),
         })
     }
 }

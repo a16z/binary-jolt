@@ -32,23 +32,23 @@ pub(super) const EMBED: u32 = 1 << 9;
 const BUCKETED: u32 = 1 << 10;
 const BUCKET_CYCLES: usize = 1 << 8;
 pub(super) const WORD: u32 = 1;
-const BIT: u32 = 2;
-const AFFINE: u32 = 3;
+pub(super) const BIT: u32 = 2;
+pub(super) const AFFINE: u32 = 3;
 pub(super) const FETCHED: u32 = 4;
-const POSITION: u32 = 5;
-const ONE_HOT: u32 = 6;
+pub(super) const POSITION: u32 = 5;
+pub(super) const ONE_HOT: u32 = 6;
 pub(super) const SPARSE_WORD: u32 = 7;
-const WEIGHTED: u32 = 8;
-const SOURCE_ENDPOINT: u32 = 9;
-const DENSE_WEIGHT: u32 = 10;
-const UNIT_WEIGHTS: u32 = 11;
-const ZERO: u32 = 14;
-const WEIGHT_ENDPOINT: u32 = 15;
-const STRADDLE_CODE: u32 = 16;
-const STRADDLE_ADDRESS: u32 = 17;
-const CONST_ONE: u32 = 18;
-const PROJECTED: u32 = 20;
-const PROJECTED_GATHER: u32 = 21;
+pub(super) const WEIGHTED: u32 = 8;
+pub(super) const SOURCE_ENDPOINT: u32 = 9;
+pub(super) const DENSE_WEIGHT: u32 = 10;
+pub(super) const UNIT_WEIGHTS: u32 = 11;
+pub(super) const ZERO: u32 = 14;
+pub(super) const WEIGHT_ENDPOINT: u32 = 15;
+pub(super) const STRADDLE_CODE: u32 = 16;
+pub(super) const STRADDLE_ADDRESS: u32 = 17;
+pub(super) const CONST_ONE: u32 = 18;
+pub(super) const PROJECTED: u32 = 20;
+pub(super) const PROJECTED_GATHER: u32 = 21;
 
 const OFFSET26_LIMIT: usize = 1 << 26;
 
@@ -421,10 +421,12 @@ pub(super) struct Builder<'a> {
     bytecode_rows: usize,
     pub(super) words: usize,
     pub(super) sheets: usize,
+    has_nibble: bool,
 }
 
 impl<'a> Builder<'a> {
     pub(super) fn new(cycles: usize, lift: Vec<F128>, bytecode_rows: usize) -> Self {
+        let has_nibble = lift.len() >= 2048;
         let mut image = Self {
             runs: Vec::new(),
             shared: Vec::new(),
@@ -436,6 +438,7 @@ impl<'a> Builder<'a> {
             bytecode_rows,
             words: 0,
             sheets: 0,
+            has_nibble,
         };
         let _ = image.push(Source::Fields(lift.into()));
         image
@@ -891,8 +894,8 @@ impl<'a> Builder<'a> {
             packed(self.push(Source::Fields(fields.into())) as u64, count)
         };
         let meta = vec![
-            table(projections),
-            table(endpoints),
+            table(projections.clone()),
+            table(endpoints.clone()),
             packed(wire_fields as u64, self.bytecode_rows as u64),
         ];
         self.runs.insert(
@@ -905,6 +908,9 @@ impl<'a> Builder<'a> {
         Image {
             runs: self.runs,
             len: self.len,
+            projections,
+            endpoints,
+            has_nibble: self.has_nibble,
         }
     }
 }
@@ -915,11 +921,36 @@ pub(super) struct Image<'a> {
     /// Nonempty and contiguous from field zero.
     runs: Vec<Run<'a>>,
     len: usize,
+    projections: Vec<F128>,
+    endpoints: Vec<F128>,
+    has_nibble: bool,
 }
 
 impl Image<'_> {
     pub(super) fn len(&self) -> usize {
         self.len
+    }
+
+    pub(super) fn projections(&self) -> &[F128] {
+        &self.projections
+    }
+
+    pub(super) fn endpoints(&self) -> &[F128] {
+        &self.endpoints
+    }
+
+    pub(super) fn has_nibble(&self) -> bool {
+        self.has_nibble
+    }
+
+    pub(super) fn read_fields(&self, at: usize, out: &mut [F128]) -> Result<(), ScheduleError> {
+        if at.checked_add(out.len()).is_none_or(|end| end > self.len) {
+            return Err(shape_error());
+        }
+        if !out.is_empty() {
+            self.write(at, out);
+        }
+        Ok(())
     }
 
     /// Writes fields `first..first + out.len()` on the host's threads.

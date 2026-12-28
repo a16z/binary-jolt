@@ -214,11 +214,13 @@ impl CudaSession<'_> {
                         }
                         self.take_resident_cycles(proof)
                     };
-                    CyclesLayout::prepare_hosted(self, &programs, None, resident).map_err(device)
+                    layout
+                        .prepare_hosted(self, &programs, resident)
+                        .map_err(device)
                 })
                 .transpose()
         });
-        let hosted = match hosted {
+        let (group, hosted) = match hosted {
             Ok(Some(hosted)) => hosted,
             fallback => {
                 kernels.apply_state(HostCycles(queued)).map_err(prover)?;
@@ -243,11 +245,17 @@ impl CudaSession<'_> {
                 self.with_router_trace(proof, |trace| {
                     for (member, producer) in members.iter().zip(&hosted) {
                         if let Some(HostedDeviceSpec::AttachedLink(spec)) = member.device_spec() {
-                            let CycleProducer::Hosted(hosted_producer) = producer else {
+                            let CycleProducer::GroupMember {
+                                member: group_member,
+                                ..
+                            } = producer
+                            else {
                                 return Err(shape_error());
                             };
-                            let claim =
-                                hosted_producer.compute_input_claim(self.context(), trace)?;
+                            let claim = group
+                                .as_ref()
+                                .ok_or_else(shape_error)?
+                                .compute_member_input_claim(*group_member, self.context(), trace)?;
                             if !links.set_device_claim(spec.group_key, claim) {
                                 return Err(shape_error());
                             }
@@ -325,16 +333,46 @@ impl CudaSession<'_> {
                         .bind_coefficient_draw(draw)
                         .map_err(|kind| ScheduleError::at(0, kind))?;
                 }
+                let group_binding = group.as_ref().map(|group| {
+                    let member_indices = hosted
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, producer)| match producer {
+                            CycleProducer::GroupMember { .. } | CycleProducer::Joined { .. } => {
+                                Some(ROUTERS.len() + i)
+                            }
+                            CycleProducer::Resident(_) => None,
+                        })
+                        .collect();
+                    let skip_word_mask = slots
+                        .x
+                        .get(..6)
+                        .and_then(|s| <[F128; 6]>::try_from(s).ok())
+                        .map_or(0, |r_bit| group.skip_word_mask_for(&r_bit));
+                    CycleGroupBinding {
+                        group,
+                        member_indices,
+                        skip_word_mask,
+                    }
+                });
                 let run = if limits.is_empty() {
                     unit.run(&start, &values, TailMode::Graph)?
                 } else {
-                    unit.run_hosted(&start, &values, TailMode::Graph, &limits)?
+                    unit.run_hosted(
+                        &start,
+                        &values,
+                        TailMode::Graph,
+                        &limits,
+                        group_binding.as_ref(),
+                    )?
                 };
                 // Check resident device fault latches immediately after the run, before
                 // computing terminals, publishing hosted claims, or writing proof bytes.
                 for producer in &hosted {
                     producer.check_fault()?;
                 }
+                let group_cache = group.as_ref().map(CycleGroup::read_cache).transpose()?;
+                let group_terminal = group.as_ref().zip(group_cache.as_deref());
                 let _replay = tracing::info_span!("cuda.router_cycles.host_endpoints").entered();
                 let native = run
                     .records
@@ -366,7 +404,7 @@ impl CudaSession<'_> {
                         if producer.is_straddle_load() {
                             straddle_load_incs.push(*fields.last().ok_or_else(shape_error)?);
                         }
-                        producer.terminal(coefficient, fields, Some(&native_wire))
+                        producer.terminal(group_terminal, coefficient, fields, Some(&native_wire))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok::<_, ScheduleError>((run, terminals, straddle_load_incs))

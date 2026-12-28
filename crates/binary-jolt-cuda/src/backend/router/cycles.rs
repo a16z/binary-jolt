@@ -64,10 +64,10 @@ use super::{device, finish_and_replay, mark_skipped, prover, seed, shape_error, 
 use crate::device::schedule::{
     router_cycles::{
         bridge::{BridgeError, ProjectedCycleWeights},
-        hosted::{HostedCycles, HostedCyclesCapacity, HostedCyclesLayout, HostedCyclesProgram},
-        CycleAttachmentProducer, HostedCycleMember, ResidentProgram, RouterCyclesImage,
-        RouterCyclesInputs, RouterCyclesLayout, RouterCyclesOpening, RouterCyclesResident, DEGREE,
-        ROUTER_CYCLES,
+        hosted::{CycleGroup, CycleGroupLayout, HostedCyclesCapacity, HostedCyclesProgram},
+        CycleAttachmentProducer, CycleGroupBinding, HostedCycleMember, ResidentProgram,
+        RouterCyclesImage, RouterCyclesInputs, RouterCyclesLayout, RouterCyclesOpening,
+        RouterCyclesResident, DEGREE, ROUTER_CYCLES,
     },
     router_slots::TraceOrigin,
     ProducerStep, ScheduleError, TailMode,
@@ -153,10 +153,16 @@ impl Debug for ResidentCycleAttachment {
 }
 
 enum CycleProducer {
-    Hosted(Box<HostedCycles>),
+    GroupMember {
+        member: usize,
+        wire_fields: usize,
+        straddle_load: bool,
+    },
     Resident(Arc<dyn ResidentCycleProducer>),
     Joined {
-        hosted: Box<HostedCycles>,
+        member: usize,
+        hosted_wire_fields: usize,
+        straddle_load: bool,
         producer: Arc<dyn ResidentCycleProducer>,
         hosted_before: usize,
     },
@@ -165,24 +171,28 @@ enum CycleProducer {
 impl CycleProducer {
     fn wire_fields(&self) -> usize {
         match self {
-            Self::Hosted(hosted) => hosted.wire_fields(),
+            Self::GroupMember { wire_fields, .. } => *wire_fields,
             Self::Resident(resident) => resident.wire_fields(),
             Self::Joined {
-                hosted, producer, ..
-            } => hosted.wire_fields() + producer.wire_fields(),
+                hosted_wire_fields,
+                producer,
+                ..
+            } => *hosted_wire_fields + producer.wire_fields(),
         }
     }
 
     fn is_straddle_load(&self) -> bool {
         match self {
-            Self::Hosted(hosted) | Self::Joined { hosted, .. } => hosted.is_straddle_load(),
+            Self::GroupMember { straddle_load, .. } | Self::Joined { straddle_load, .. } => {
+                *straddle_load
+            }
             Self::Resident(_) => false,
         }
     }
 
     fn bind_coefficient_draw(&self, draw_slot: usize) -> Result<(), Failure> {
         match self {
-            Self::Hosted(_) => Ok(()),
+            Self::GroupMember { .. } => Ok(()),
             Self::Resident(resident)
             | Self::Joined {
                 producer: resident, ..
@@ -192,7 +202,7 @@ impl CycleProducer {
 
     fn check_fault(&self) -> Result<(), ScheduleError> {
         match self {
-            Self::Hosted(_) => Ok(()),
+            Self::GroupMember { .. } => Ok(()),
             Self::Resident(resident)
             | Self::Joined {
                 producer: resident, ..
@@ -202,24 +212,35 @@ impl CycleProducer {
 
     fn terminal(
         &self,
+        group: Option<(&CycleGroup, &[F128])>,
         coefficient: F128,
         wire: &[F128],
         native_wire: Option<&RouterCycleValues>,
     ) -> Result<DeviceMemberTerminal, ScheduleError> {
         match self {
-            Self::Hosted(hosted) => hosted.terminal(coefficient, wire),
+            Self::GroupMember { member, .. } => {
+                let (group, cache) = group.ok_or_else(shape_error)?;
+                group.member_terminal(*member, cache, coefficient, wire)
+            }
             Self::Resident(resident) => resident.terminal(coefficient, wire, native_wire),
             Self::Joined {
-                hosted,
+                member,
                 producer,
                 hosted_before,
+                ..
             } => {
+                let (group, cache) = group.ok_or_else(shape_error)?;
                 let (before, rest) = wire
                     .split_at_checked(*hosted_before)
                     .ok_or_else(shape_error)?;
                 let (mid, after) =
                     (rest.split_at_checked(producer.wire_fields())).ok_or_else(shape_error)?;
-                let mut terminal = hosted.terminal(coefficient, &[before, after].concat())?;
+                let mut terminal = group.member_terminal(
+                    *member,
+                    cache,
+                    coefficient,
+                    &[before, after].concat(),
+                )?;
                 terminal.final_claim += producer
                     .terminal(coefficient, mid, native_wire)?
                     .final_claim;
@@ -237,14 +258,11 @@ impl CycleProducer {
 impl CycleAttachmentProducer for CycleProducer {
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
         match self {
-            Self::Hosted(hosted) => hosted.collect_inputs(inputs),
-            Self::Resident(resident) => resident.collect_inputs(inputs),
-            Self::Joined {
-                hosted, producer, ..
-            } => {
-                hosted.collect_inputs(inputs);
-                producer.collect_inputs(inputs);
-            }
+            Self::GroupMember { .. } => {}
+            Self::Resident(resident)
+            | Self::Joined {
+                producer: resident, ..
+            } => resident.collect_inputs(inputs),
         }
     }
 
@@ -258,7 +276,8 @@ impl CycleAttachmentProducer for CycleProducer {
         degree: u8,
     ) -> Result<c_int, Failure> {
         match self {
-            Self::Hosted(hosted) => hosted.enqueue_round(
+            Self::GroupMember { .. } => Ok(0),
+            Self::Resident(producer) | Self::Joined { producer, .. } => producer.enqueue_round(
                 step,
                 resident,
                 round,
@@ -266,37 +285,6 @@ impl CycleAttachmentProducer for CycleProducer {
                 coefficient_draw,
                 degree,
             ),
-            Self::Resident(producer) => producer.enqueue_round(
-                step,
-                resident,
-                round,
-                first_round_draw,
-                coefficient_draw,
-                degree,
-            ),
-            Self::Joined {
-                hosted, producer, ..
-            } => {
-                let status = hosted.enqueue_round(
-                    step,
-                    resident,
-                    round,
-                    first_round_draw,
-                    coefficient_draw,
-                    degree,
-                )?;
-                if status != 0 {
-                    return Ok(status);
-                }
-                producer.enqueue_round(
-                    step,
-                    resident,
-                    round,
-                    first_round_draw,
-                    coefficient_draw,
-                    degree,
-                )
-            }
         }
     }
 
@@ -304,23 +292,26 @@ impl CycleAttachmentProducer for CycleProducer {
         &self,
         step: &ProducerStep<'_>,
         resident: RouterCyclesResident,
+        group: Option<&CycleGroup>,
         first_round_draw: usize,
         first: usize,
         len: usize,
         offset: usize,
     ) -> Result<c_int, Failure> {
         match self {
-            Self::Hosted(hosted) => {
-                hosted.enqueue_terminal(step, resident, first_round_draw, first, len, offset)
-            }
+            Self::GroupMember { member, .. } => group
+                .ok_or(Failure::TableShape)?
+                .enqueue_copy(step, *member, first, len, offset),
             Self::Resident(producer) => {
                 producer.enqueue_terminal(step, resident, first_round_draw, first, len, offset)
             }
             Self::Joined {
-                hosted,
+                member,
                 producer,
                 hosted_before,
+                ..
             } => {
+                let group = group.ok_or(Failure::TableShape)?;
                 let before_end = *hosted_before;
                 let mid_end = before_end
                     .checked_add(producer.wire_fields())
@@ -328,14 +319,7 @@ impl CycleAttachmentProducer for CycleProducer {
                 let end = first.checked_add(len).ok_or(Failure::TableShape)?;
                 if first < before_end {
                     let before_len = end.min(before_end) - first;
-                    let status = hosted.enqueue_terminal(
-                        step,
-                        resident,
-                        first_round_draw,
-                        first,
-                        before_len,
-                        offset,
-                    )?;
+                    let status = group.enqueue_copy(step, *member, first, before_len, offset)?;
                     if status != 0 {
                         return Ok(status);
                     }
@@ -362,14 +346,7 @@ impl CycleAttachmentProducer for CycleProducer {
                     let after_first = before_end + (after_start - mid_end);
                     let after_offset = offset + (after_start - first);
                     let after_len = end - after_start;
-                    return hosted.enqueue_terminal(
-                        step,
-                        resident,
-                        first_round_draw,
-                        after_first,
-                        after_len,
-                        after_offset,
-                    );
+                    return group.enqueue_copy(step, *member, after_first, after_len, after_offset);
                 }
                 Ok(0)
             }
@@ -378,11 +355,11 @@ impl CycleAttachmentProducer for CycleProducer {
 }
 
 enum AdmittedCycleMember<'a> {
-    Native(HostedCyclesProgram<'a>, &'a HostedCyclesLayout),
+    Native(HostedCyclesProgram<'a>, usize),
     Resident(ResidentCycleKind, usize),
     Joined(
         HostedCyclesProgram<'a>,
-        &'a HostedCyclesLayout,
+        usize,
         ResidentCycleKind,
         usize,
         usize,
@@ -455,7 +432,8 @@ pub(crate) struct CyclesLayout {
     straddle_codes: OnceLock<Vec<F128>>,
     cached_plan: OnceLock<CachedPlan>,
     pub(super) binary: bool,
-    hosted: Vec<(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
+    hosted: Vec<(HostedCyclesCapacity, Option<usize>)>,
+    group: Option<CycleGroupLayout>,
 }
 
 impl CyclesLayout {
@@ -527,6 +505,7 @@ impl CyclesLayout {
         let live = ROUTER_CYCLES..=ROUTER_CYCLES;
         let mut schedule = schedule(&batch, openings.len())?;
         let mut hosted = Vec::new();
+        let mut group = None;
         let count = hosted_capacity.len();
         if count != 0 {
             let fields = hosted_capacity
@@ -541,19 +520,23 @@ impl CyclesLayout {
                 openings.len() + fields as usize,
                 RouterCyclesOpening::Hosted,
             );
+            let mut group_caps = Vec::new();
             for &capacity in hosted_capacity {
-                let layout = (!capacity.is_resident_only())
-                    .then(|| {
-                        HostedCyclesLayout::declare(
-                            shape,
-                            log_t,
-                            live.clone(),
-                            capacity,
-                            program.rows().len(),
-                        )
-                    })
-                    .transpose()?;
-                hosted.push((capacity, layout));
+                let group_idx = (!capacity.is_resident_only()).then(|| {
+                    let idx = group_caps.len();
+                    group_caps.push(capacity);
+                    idx
+                });
+                hosted.push((capacity, group_idx));
+            }
+            if !group_caps.is_empty() {
+                group = Some(CycleGroupLayout::declare(
+                    shape,
+                    log_t,
+                    live.clone(),
+                    &group_caps,
+                    program.rows().len(),
+                )?);
             }
         }
         let job = RouterCyclesLayout::declare(
@@ -576,6 +559,7 @@ impl CyclesLayout {
             cached_plan: OnceLock::new(),
             binary: !families.binary().is_empty(),
             hosted,
+            group,
         })
     }
 }
@@ -798,13 +782,18 @@ type CycleProjections<'a> = (
     &'a [(usize, &'a SparseCycleColumn)],
 );
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "matches compiled native cycle program against group capacity"
+)]
 fn admit_hosted_program_with_projections<'a>(
     spec: NativeCyclesSpec<'a>,
     terms: Option<CycleTermsSpec<'a>>,
     projections: Option<CycleProjections<'a>>,
     log_t: usize,
     rows: &'a [BytecodeRow],
-    target: Option<&(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
+    group: Option<&CycleGroupLayout>,
+    target: Option<&(HostedCyclesCapacity, Option<usize>)>,
     projected: Option<&ProjectedCycleWeights>,
 ) -> Result<Option<HostedCyclesProgram<'a>>, ScheduleError> {
     let terms = terms.ok_or_else(shape_error)?;
@@ -821,34 +810,46 @@ fn admit_hosted_program_with_projections<'a>(
         Err(error) => return Err(error),
     };
     Ok(target
-        .is_some_and(|(capacity, arena)| {
+        .is_some_and(|(capacity, group_idx)| {
             capacity.resident_wire_fields == 0
-                && arena.as_ref().is_some_and(|a| a.accepts(&program))
+                && group_idx
+                    .is_some_and(|idx| group.is_some_and(|g| g.accepts_member(idx, &program)))
                 && program.wire_fields() == capacity.wire_fields
         })
         .then_some(program))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "matches compiled attached link program against group capacity"
+)]
 fn admit_attached_link<'a>(
     spec: AttachedLinkSpec,
     links: Option<&'a CycleLinkSpec<'a>>,
     log_t: usize,
     layout: &Layout,
     rows: &'a [BytecodeRow],
-    target: Option<&(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
+    group: Option<&CycleGroupLayout>,
+    target: Option<&(HostedCyclesCapacity, Option<usize>)>,
     codes: Option<&'a [F128]>,
 ) -> Result<Option<HostedCyclesProgram<'a>>, ScheduleError> {
     let links = links.ok_or_else(shape_error)?;
-    let (_, group) = links
+    let (_, link_group) = links
         .groups()
         .find(|&(key, _)| key == spec.group_key)
         .ok_or_else(shape_error)?;
-    let program =
-        HostedCyclesProgram::from_link_group(log_t, (layout, rows), links.r_bit(), group, codes)?;
+    let program = HostedCyclesProgram::from_link_group(
+        log_t,
+        (layout, rows),
+        links.r_bit(),
+        link_group,
+        codes,
+    )?;
     Ok(target
-        .is_some_and(|(capacity, arena)| {
+        .is_some_and(|(capacity, group_idx)| {
             capacity.resident_wire_fields == 0
-                && arena.as_ref().is_some_and(|a| a.accepts(&program))
+                && group_idx
+                    .is_some_and(|idx| group.is_some_and(|g| g.accepts_member(idx, &program)))
                 && program.wire_fields() == capacity.wire_fields
         })
         .then_some(program))
@@ -929,11 +930,11 @@ impl CyclesLayout {
     }
 
     fn prepare_hosted(
+        &self,
         session: &CudaSession<'_>,
         programs: &[AdmittedCycleMember<'_>],
-        _projected: Option<&ProjectedCycleWeights>,
         resident: Option<Vec<ResidentCycleAttachment>>,
-    ) -> Result<Vec<CycleProducer>, ScheduleError> {
+    ) -> Result<(Option<CycleGroup>, Vec<CycleProducer>), ScheduleError> {
         let stream = session.stream.as_deref();
         let needs_resident = programs.iter().any(|member| {
             matches!(
@@ -951,12 +952,36 @@ impl CyclesLayout {
         } else {
             Vec::new().into_iter()
         };
+        let mut group_programs = Vec::new();
+        for member in programs {
+            match member {
+                AdmittedCycleMember::Native(program, group_idx)
+                | AdmittedCycleMember::Joined(program, group_idx, ..) => {
+                    if *group_idx != group_programs.len() {
+                        return Err(shape_error());
+                    }
+                    group_programs.push(program);
+                }
+                AdmittedCycleMember::Resident(..) => {}
+            }
+        }
+        let prepared_group = match (&self.group, group_programs.is_empty()) {
+            (Some(layout), false) => {
+                Some(layout.prepare(session.context(), &group_programs, stream)?)
+            }
+            (None, true) => None,
+            _ => return Err(shape_error()),
+        };
         let mut out = Vec::with_capacity(programs.len());
         for member in programs {
             match member {
-                AdmittedCycleMember::Native(program, arena) => {
-                    let hosted = arena.prepare(session.context(), program, stream)?;
-                    out.push(CycleProducer::Hosted(Box::new(hosted)));
+                AdmittedCycleMember::Native(_, group_idx) => {
+                    let group = prepared_group.as_ref().ok_or_else(shape_error)?;
+                    out.push(CycleProducer::GroupMember {
+                        member: *group_idx,
+                        wire_fields: group.member_wire_fields(*group_idx),
+                        straddle_load: group.member_is_straddle_load(*group_idx),
+                    });
                 }
                 AdmittedCycleMember::Resident(expected_kind, expected_fields) => {
                     let attachment = staged.next().ok_or(ScheduleError::Unsupported {
@@ -971,13 +996,13 @@ impl CyclesLayout {
                     out.push(CycleProducer::Resident(attachment.producer));
                 }
                 AdmittedCycleMember::Joined(
-                    program,
-                    arena,
+                    _,
+                    group_idx,
                     expected_kind,
                     expected_fields,
                     hosted_before,
                 ) => {
-                    let hosted = arena.prepare(session.context(), program, stream)?;
+                    let group = prepared_group.as_ref().ok_or_else(shape_error)?;
                     let attachment = staged.next().ok_or(ScheduleError::Unsupported {
                         op_index: 0,
                         op: "missing staged resident router.cycles producer",
@@ -988,7 +1013,9 @@ impl CyclesLayout {
                         return Err(shape_error());
                     }
                     out.push(CycleProducer::Joined {
-                        hosted: Box::new(hosted),
+                        member: *group_idx,
+                        hosted_wire_fields: group.member_wire_fields(*group_idx),
+                        straddle_load: group.member_is_straddle_load(*group_idx),
                         producer: attachment.producer,
                         hosted_before: *hosted_before,
                     });
@@ -998,7 +1025,7 @@ impl CyclesLayout {
         if staged.next().is_some() {
             return Err(shape_error());
         }
-        Ok(out)
+        Ok((prepared_group, out))
     }
 
     /// The programs of the batch's hosted `members`, or `None` when one of
@@ -1063,7 +1090,7 @@ impl CyclesLayout {
                 }
                 (
                     Some(HostedDeviceSpec::JoinedResidentBigintCycle(native_spec, spec, position)),
-                    Some((capacity, Some(arena))),
+                    Some((capacity, Some(group_idx))),
                 ) => {
                     let placement = families.bigint_placement().ok_or_else(shape_error)?;
                     let resident_wire_fields =
@@ -1103,7 +1130,10 @@ impl CyclesLayout {
                         }
                         _ => return Err(shape_error()),
                     };
-                    if !arena.accepts(&program)
+                    if !self
+                        .group
+                        .as_ref()
+                        .is_some_and(|g| g.accepts_member(*group_idx, &program))
                         || program.wire_fields() != capacity.wire_fields
                         || resident_wire_fields != capacity.resident_wire_fields
                     {
@@ -1111,7 +1141,7 @@ impl CyclesLayout {
                     }
                     admitted.push(AdmittedCycleMember::Joined(
                         program,
-                        arena,
+                        *group_idx,
                         ResidentCycleKind::BigintCycle {
                             log_t: spec.log_t,
                             ported_classes: spec.ported_classes,
@@ -1152,7 +1182,7 @@ impl CyclesLayout {
                         capacity.resident_wire_fields,
                     ));
                 }
-                (Some(HostedDeviceSpec::NativeCycles(spec)), Some((_, Some(arena))))
+                (Some(HostedDeviceSpec::NativeCycles(spec)), Some((_, Some(group_idx))))
                     if !member.exits()
                         && member.degrees().len() == log_t
                         && member.degrees().iter().all(|degree| *degree <= DEGREE) =>
@@ -1163,10 +1193,13 @@ impl CyclesLayout {
                         projections,
                         log_t,
                         self.program.rows(),
+                        self.group.as_ref(),
                         target,
                         projected,
                     )? {
-                        Some(program) => admitted.push(AdmittedCycleMember::Native(program, arena)),
+                        Some(program) => {
+                            admitted.push(AdmittedCycleMember::Native(program, *group_idx));
+                        }
                         None if has_resident => {
                             return Err(ScheduleError::Unsupported {
                                 op_index: 0,
@@ -1176,7 +1209,7 @@ impl CyclesLayout {
                         None => return Ok(None),
                     }
                 }
-                (Some(HostedDeviceSpec::AttachedLink(spec)), Some((_, Some(arena))))
+                (Some(HostedDeviceSpec::AttachedLink(spec)), Some((_, Some(group_idx))))
                     if !member.exits()
                         && member.degrees().len() == log_t
                         && member.degrees().iter().all(|degree| *degree <= DEGREE) =>
@@ -1187,10 +1220,13 @@ impl CyclesLayout {
                         log_t,
                         &self.origin.layout,
                         self.program.rows(),
+                        self.group.as_ref(),
                         target,
                         self.straddle_codes.get().map(Vec::as_slice),
                     )? {
-                        Some(program) => admitted.push(AdmittedCycleMember::Native(program, arena)),
+                        Some(program) => {
+                            admitted.push(AdmittedCycleMember::Native(program, *group_idx));
+                        }
                         None if has_resident => {
                             return Err(ScheduleError::Unsupported {
                                 op_index: 0,

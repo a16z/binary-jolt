@@ -47,6 +47,7 @@ constexpr int kMessage = 21;
 constexpr int kPartials = kMessage + 6;
 constexpr int kFactorCache = kPartials + kReply * kMaxBlocks;
 constexpr int kRCycleInv = kFactorCache + kFactors * kFactorCacheLen;
+constexpr int kHasExit = kRCycleInv + kMaxLogT;
 constexpr int kBivarFields = kReply * kReply;
 
 // `ImageArgs` in `router_cycles/image.rs`.
@@ -99,7 +100,7 @@ struct RcFinishArgs {
 struct RcEndpointArgs {
   uint64_t words[kMaxWords], index, image, scratch, draws[kMaxLogT], cycles, prefix;
   uint64_t crossings[2], history_fault, hist, hist_cap;
-  uint32_t words_len, blocks, log_t, pad;
+  uint32_t words_len, blocks, log_t, skip_word_mask;
   RcImage layout;
 };
 
@@ -123,6 +124,10 @@ static_assert(sizeof(RcEndpointArgs) == (kMaxWords + 10 + kMaxLogT) * 8 + 4 * 4 
               "RcEndpointArgs layout");
 
 __device__ __forceinline__ bool is_zero(F128 x) { return (x.lo | x.hi) == 0; }
+
+__device__ __forceinline__ F128 rc_mul_nz(F128 a, F128 b, F128Mul mul) {
+  return (is_zero(a) || is_zero(b)) ? F128{0, 0} : mul(a, b);
+}
 
 __device__ __forceinline__ F128 rc_bind(F128 lo, F128 hi, F128 r, F128Mul mul) {
   const F128 delta = f128_add(lo, hi);
@@ -480,7 +485,8 @@ __device__ __forceinline__ F128 rc_pair_weight(const RcRoundArgs& a, uint64_t p,
 
 template <int Halves>
 __device__ __forceinline__ uint32_t rc_active_roles_warp(const F128 (*wb)[Halves], unsigned q,
-                                                         const RcImage& L, uint32_t active) {
+                                                         const RcImage& L, uint32_t active,
+                                                         bool has_exit) {
   auto present = [&](uint32_t col) {
     return !is_zero(wb[col][2 * q]) || !is_zero(wb[col][2 * q + 1]);
   };
@@ -491,7 +497,7 @@ __device__ __forceinline__ uint32_t rc_active_roles_warp(const F128 (*wb)[Halves
   if (!factor(3)) active &= ~2u;
   if (!factor(4)) active &= ~4u;
   if (!factor(5)) active &= ~8u;
-  if (!(factor(6) && factor(7)) && !(L.additive && present(kColumns - 1))) active &= ~16u;
+  if (!(factor(6) && factor(7)) && !(has_exit && present(kColumns - 1))) active &= ~16u;
   return active;
 }
 
@@ -508,7 +514,7 @@ __device__ __forceinline__ F128 rc_at_warp(const F128 (*wb)[Halves], uint32_t co
 // One pair's reply slot `slot` in `{q(0), leading, q(α), q(α + 1), q(1)}`.
 template <int Halves>
 __device__ F128 rc_node_slot_warp(const F128 (*wb)[Halves], unsigned q, const RcImage& L,
-                                  uint32_t active, unsigned slot, F128Mul mul) {
+                                  uint32_t active, unsigned slot, bool has_exit, F128Mul mul) {
   if (slot == 1) {
     if (!(active & 6)) return {0, 0};
     auto slope = [&](uint32_t col) { return f128_add(wb[col][2 * q], wb[col][2 * q + 1]); };
@@ -535,7 +541,7 @@ __device__ F128 rc_node_slot_warp(const F128 (*wb)[Halves], unsigned q, const Rc
   }
   if (active & 16) {
     F128 selector = mul(at(kShapes + L.columns[6]), at(kShapes + L.columns[7]));
-    if (L.additive) selector = f128_add(selector, at(kColumns - 1));
+    if (has_exit) selector = f128_add(selector, at(kColumns - 1));
     total = f128_add(total, mul(at(L.sources[4]), selector));
   }
   return total;
@@ -588,6 +594,13 @@ __device__ __forceinline__ F128 rc_ldg_f128(uint64_t base, uint64_t index) {
   const F128* p = reinterpret_cast<const F128*>(base) + index;
   uint64_t lo, hi;
   asm("ld.global.nc.v2.u64 {%0, %1}, [%2];" : "=l"(lo), "=l"(hi) : "l"(p));
+  return {lo, hi};
+}
+
+__device__ __forceinline__ F128 rc_ld_f128_cs(uint64_t base, uint64_t index) {
+  const F128* p = reinterpret_cast<const F128*>(base) + index;
+  uint64_t lo, hi;
+  asm("ld.global.cs.v2.u64 {%0, %1}, [%2];" : "=l"(lo), "=l"(hi) : "l"(p));
   return {lo, hi};
 }
 
@@ -775,11 +788,24 @@ __device__ __forceinline__ bool rc_fac_is_nz96(const RcRoundArgs& a, int pos, ui
   return !is_zero(rc_factor_ldg(a, f, e, mul));
 }
 
+__device__ __forceinline__ void rc_stage_coeffs(F128 (&s_coeffs)[kShapes][kMaxWords],
+                                                const RcRoundArgs& a) {
+  const uint32_t words =
+      a.layout.words < uint32_t(kMaxWords) ? a.layout.words : uint32_t(kMaxWords);
+  for (uint32_t idx = threadIdx.x; idx < uint32_t(kShapes) * words; idx += blockDim.x) {
+    const uint32_t s = idx / words;
+    const uint32_t w = idx % words;
+    s_coeffs[s][w] = rc_ldg_f128(a.image, a.layout.coefficients + uint64_t(s) * a.layout.words + w);
+  }
+}
+
+template <bool IncludeWords = true>
 __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, RcRow row,
-                                    const RcSheet12& sr, const uint32_t (&s_meta)[4],
-                                    uint32_t mask, const F128* s_nibble,
-                                    const F128 (&s_digit_base)[kShapes], F128 (&v)[kShapes],
-                                    F128Mul mul) {
+                                        const RcSheet12& sr, const uint32_t (&s_meta)[4],
+                                        uint32_t mask, const F128* s_nibble,
+                                        const F128 (&s_digit_base)[kShapes],
+                                        const F128 (&s_coeffs)[kShapes][kMaxWords],
+                                        F128 (&v)[kShapes], F128Mul mul) {
   const RcImage& L = a.layout;
   const uint64_t img = a.image;
   uint32_t word_mask = 0u;
@@ -791,21 +817,21 @@ __device__ void rc_sources_regs_sheet12(const RcRoundArgs& a, uint64_t cycle, Rc
       if (row.index < L.row_count) v[s] = rc_ldg_f128(img, L.rows + uint64_t(row.index) * kShapes + s);
     }
   }
-  uint32_t wm = s_meta[0];
-  while (wm != 0u) {
-    const uint32_t w = uint32_t(__ffs(int(wm)) - 1);
-    wm &= wm - 1u;
-    const uint32_t terms = L.word_terms[w] & word_mask;
-    if (terms == 0u) continue;
-    const uint64_t word = rc_ld_u64(reinterpret_cast<const uint64_t*>(a.words[w]) + cycle);
-    if (word == 0ull) continue;
-    const F128 lifted = rc_lift_nibble(s_nibble, word);
+  if constexpr (IncludeWords) {
+    uint32_t wm = s_meta[0];
+    while (wm != 0u) {
+      const uint32_t w = uint32_t(__ffs(int(wm)) - 1);
+      wm &= wm - 1u;
+      const uint32_t terms = L.word_terms[w] & word_mask;
+      if (terms == 0u) continue;
+      const uint64_t word = rc_ld_u64(reinterpret_cast<const uint64_t*>(a.words[w]) + cycle);
+      if (word == 0ull) continue;
+      const F128 lifted = rc_lift_nibble(s_nibble, word);
 #pragma unroll
-    for (int s = 0; s < kShapes; ++s) {
-      const uint32_t term = (terms >> (2 * s)) & 3u;
-      if (term == 1u) v[s] = f128_add(v[s], lifted);
-      else if (term == 2u) {
-        v[s] = f128_add(v[s], mul(rc_ldg_f128(img, L.coefficients + s * L.words + w), lifted));
+      for (int s = 0; s < kShapes; ++s) {
+        const uint32_t term = (terms >> (2 * s)) & 3u;
+        if (term == 1u) v[s] = f128_add(v[s], lifted);
+        else if (term == 2u) v[s] = f128_add(v[s], mul(s_coeffs[s][w], lifted));
       }
     }
   }
@@ -952,7 +978,7 @@ __device__ __forceinline__ void rc_accum_quad9_inreg(F128* dst9, F128 a, F128 b,
 
 template <int Halves>
 __device__ F128 rc_node_slot_warp_nz(const F128 (*wb)[Halves], unsigned q, const RcImage& L,
-                                      uint32_t active, unsigned slot, F128Mul mul) {
+                                      uint32_t active, unsigned slot, bool has_exit, F128Mul mul) {
   if (slot == 1) {
     if (!(active & 6)) return {0, 0};
     auto slope = [&](uint32_t col) { return f128_add(wb[col][2 * q], wb[col][2 * q + 1]); };
@@ -1025,7 +1051,7 @@ __device__ F128 rc_node_slot_warp_nz(const F128 (*wb)[Halves], unsigned q, const
     const F128 f6 = at(kShapes + L.columns[6]);
     const F128 f7 = at(kShapes + L.columns[7]);
     F128 selector = (!is_zero(f6) && !is_zero(f7)) ? mul(f6, f7) : F128{0, 0};
-    if (L.additive) selector = f128_add(selector, at(kColumns - 1));
+    if (has_exit) selector = f128_add(selector, at(kColumns - 1));
     if (!is_zero(selector)) {
       const F128 s4 = at(L.sources[4]);
       if (!is_zero(s4)) total = f128_add(total, mul(s4, selector));
@@ -1041,6 +1067,7 @@ __global__ void __launch_bounds__(kRcThreads, 5)
 rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   __shared__ F128 s_nibble[256];
   __shared__ F128 s_digit_base[kShapes];
+  __shared__ F128 s_coeffs[kShapes][kMaxWords];
   __shared__ F128 s_additive_scale;
   __shared__ uint32_t s_fac_nz[kFactors][kFacNzWords];
   __shared__ uint32_t s_meta[4];
@@ -1059,6 +1086,7 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
 
   rc_stage_nibble(s_nibble, a.image, a.layout.bytes);
   rc_init_meta_and_base(s_meta, s_digit_base, a);
+  rc_stage_coeffs(s_coeffs, a);
   rc_stage_fac_nz96(s_fac_nz, a);
   if (threadIdx.x == 0) {
     s_additive_scale = a.layout.additive ? load(a.state, kAdditive) : F128{0, 0};
@@ -1081,6 +1109,7 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   const bool finite16 = (t0_16 != 4) && (t1_16 != 4);
 
   F128Accumulator acc16;
+  bool warp_has_exit = false;
   for (uint32_t tile = blockIdx.x * kRcWarps + warp; tile < total_tiles; tile += grid_warps) {
     const uint32_t base_q = tile << 3;
     const uint32_t q_lane = base_q + (lane >> 2);
@@ -1103,7 +1132,9 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       e_pack[pos >> 1] |= (e & 0xffffu) << (16 * (pos & 1));
       if (rc_fac_is_nz96(a, pos, e, s_fac_nz, mul)) nz |= 1u << pos;
     }
-    const bool is_exit = a.layout.additive && valid && row.exit && !is_zero(s_additive_scale);
+    const bool raw_exit = a.layout.additive && valid && row.exit;
+    if (__any_sync(0xffffffffu, raw_exit)) warp_has_exit = true;
+    const bool is_exit = raw_exit && !is_zero(s_additive_scale);
     if (is_exit) nz |= 1u << kFactors;
     uint32_t quad_nz = nz | __shfl_xor_sync(0xffffffffu, nz, 1);
     quad_nz |= __shfl_xor_sync(0xffffffffu, quad_nz, 2);
@@ -1128,8 +1159,8 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     }
     F128 v[kShapes] = {};
     if (valid && shapes_mask != 0u) {
-      rc_sources_regs_sheet12(a, cycle, row, sr, s_meta, shapes_mask, s_nibble, s_digit_base, v,
-                                mul);
+      rc_sources_regs_sheet12<true>(a, cycle, row, sr, s_meta, shapes_mask, s_nibble, s_digit_base,
+                                    s_coeffs, v, mul);
     }
 
     F128 w_tmp = {0, 0};
@@ -1333,6 +1364,10 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     }
   }
 
+  if (warp_has_exit && lane == 0u) {
+    atomicOr(reinterpret_cast<unsigned long long*>(reinterpret_cast<F128*>(a.state) + kHasExit),
+             1ull);
+  }
   F128 v16 = acc16.reduce();
   v16 = f128_add(v16, shuffle_xor(v16, 16));
   const F128 v25 = (lane < 25u) ? quartic[warp][lane] : F128{0, 0};
@@ -1434,12 +1469,14 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   constexpr int kPairs = 8;
   __shared__ F128 s_nibble[256];
   __shared__ F128 s_digit_base[kShapes];
+  __shared__ F128 s_coeffs[kShapes][kMaxWords];
   __shared__ uint32_t s_meta[4];
   __shared__ F128 warp_buf[kRcWarps][kColumns][kHalves];
   __shared__ F128 warp_sums[kReply][kRcWarps];
 
   rc_stage_nibble(s_nibble, a.image, a.layout.bytes);
   rc_init_meta_and_base(s_meta, s_digit_base, a);
+  rc_stage_coeffs(s_coeffs, a);
   const unsigned lane = threadIdx.x & 31u, warp = threadIdx.x >> 5;
   if (lane == 0u) warp_sums[4][warp] = {0, 0};
   __syncthreads();
@@ -1451,7 +1488,8 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   const F128 w3 = mul(draw0, draw1);
   const bool need_q1 = rc_need_q1<2>(a);
   const uint32_t active = uint32_t(load(a.state, kActive).lo);
-  const F128 additive_scale = a.layout.additive ? load(a.state, kAdditive) : F128{0, 0};
+  const bool has_exit = a.layout.additive && (load(a.state, kHasExit).lo != 0);
+  const F128 additive_scale = has_exit ? load(a.state, kAdditive) : F128{0, 0};
   const uint64_t lo_mask = (uint64_t(1) << a.lo_bits) - 1;
   const uint64_t work = a.prefix_pairs < a.pairs ? a.prefix_pairs + 1 : a.pairs;
   const uint64_t total_tiles = (work + kPairs - 1) >> 3;
@@ -1461,7 +1499,7 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   const F128 lane_w = (q_off == 1u) ? w1 : ((q_off == 2u) ? w2 : ((q_off == 3u) ? w3 : F128{0, 0}));
   const unsigned q_eval = lane & 7u;
   const unsigned slot_eval = lane >> 3;
-  const uint32_t n_cols = a.layout.additive ? uint32_t(kColumns) : uint32_t(kColumns - 1);
+  const uint32_t n_cols = has_exit ? uint32_t(kColumns) : uint32_t(kColumns - 1);
   const uint32_t half_lane = lane & 15u;
   const uint32_t col_off = lane >> 4;
   const uint32_t store_h = (half_lane & 3u) * 4u + (half_lane >> 2);
@@ -1508,7 +1546,7 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
         }
         if (write_half) warp_buf[warp][kShapes + f][half_idx] = bound_val;
       }
-      if (a.layout.additive) {
+      if (has_exit) {
         const bool ex = valid && row.exit;
         if (__all_sync(0xffffffffu, !ex)) {
           if (write_half) warp_buf[warp][kColumns - 1][half_idx] = {0, 0};
@@ -1519,13 +1557,42 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       }
       F128 v[kShapes] = {};
       if (valid) {
-        rc_sources_regs_sheet12(a, cycle, row, sr, s_meta, kAllShapes, s_nibble, s_digit_base,
-                                     v, mul);
+        rc_sources_regs_sheet12<false>(a, cycle, row, sr, s_meta, kAllShapes, s_nibble,
+                                       s_digit_base, s_coeffs, v, mul);
       }
 #pragma unroll
       for (int s = 0; s < kShapes; ++s) {
         const F128 bound_val = bind_quad(v[s]);
         if (write_half) warp_buf[warp][s][half_idx] = bound_val;
+      }
+      // Lift trace words via F2-linearity on quad deltas so each shape multiplies once per quad.
+      uint32_t wm = s_meta[0];
+      while (wm != 0u) {
+        const uint32_t w = uint32_t(__ffs(int(wm)) - 1);
+        wm &= wm - 1u;
+        const uint32_t terms = a.layout.word_terms[w];
+        if (terms == 0u) continue;
+        const uint64_t word =
+            valid ? rc_ld_u64(reinterpret_cast<const uint64_t*>(a.words[w]) + cycle) : 0ull;
+        if (__all_sync(0xffffffffu, word == 0ull)) continue;
+        const uint64_t w0 = __shfl_sync(0xffffffffu, word, quad_leader);
+        const uint64_t dw = (q_off == 0u) ? w0 : (word ^ w0);
+        F128 t = (dw == 0ull) ? F128{0, 0} : rc_lift_nibble(s_nibble, dw);
+        if (q_off != 0u && !is_zero(t)) t = mul(lane_w, t);
+        t = f128_add(t, shuffle_xor(t, 1));
+        t = f128_add(t, shuffle_xor(t, 2));
+        if (write_half && !is_zero(t)) {
+#pragma unroll
+          for (int s = 0; s < kShapes; ++s) {
+            const uint32_t term = (terms >> (2 * s)) & 3u;
+            if (term == 1u) {
+              warp_buf[warp][s][half_idx] = f128_add(warp_buf[warp][s][half_idx], t);
+            } else if (term == 2u) {
+              warp_buf[warp][s][half_idx] =
+                  f128_add(warp_buf[warp][s][half_idx], mul(s_coeffs[s][w], t));
+            }
+          }
+        }
       }
     }
     __syncwarp();
@@ -1546,18 +1613,19 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
 
     const uint64_t p = base_p + q_eval;
     const uint32_t pair_active =
-        p < work ? rc_active_roles_warp(warp_buf[warp], q_eval, a.layout, active) : 0u;
+        p < work ? rc_active_roles_warp(warp_buf[warp], q_eval, a.layout, active, has_exit) : 0u;
     const F128 w_mine = (slot_eval == 0u && pair_active != 0u)
         ? rc_pair_weight_ldg(a, p, lo_mask, mul) : F128{0, 0};
     const F128 weight = rc_shfl_f128(w_mine, int(q_eval));
     if (pair_active != 0u) {
-      const F128 node =
-          rc_node_slot_warp_nz(warp_buf[warp], q_eval, a.layout, pair_active, slot_eval, mul);
+      const F128 node = rc_node_slot_warp_nz(warp_buf[warp], q_eval, a.layout, pair_active,
+                                             slot_eval, has_exit, mul);
       if (!is_zero(node)) prod_sum = f128_add(prod_sum, mul(weight, node));
     }
     if (need_q1) {
       F128 q1_tile = (pair_active != 0u && slot_eval == 0u)
-          ? mul(weight, rc_node_slot_warp_nz(warp_buf[warp], q_eval, a.layout, pair_active, 4, mul))
+          ? mul(weight, rc_node_slot_warp_nz(warp_buf[warp], q_eval, a.layout, pair_active, 4,
+                                             has_exit, mul))
           : F128{0, 0};
 #pragma unroll
       for (int offset = 1; offset < kPairs; offset <<= 1) {
@@ -1603,6 +1671,7 @@ rc_round_r0_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   const bool is_odd = (lane & 1u) != 0;
 
   F128 r_end = {0, 0}, r_mid = {0, 0}, r_lead = {0, 0};
+  bool warp_has_exit = false;
   for (uint32_t tile = blockIdx.x * kRcWarps + warp; tile < total_tiles; tile += grid_warps) {
     const uint32_t base_p = tile << 4;
     const uint32_t p = base_p + (lane >> 1);
@@ -1619,7 +1688,9 @@ rc_round_r0_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       e_pack[pos >> 1] |= (e & 0xffffu) << (16 * (pos & 1));
       if (!is_zero(rc_factor_val(a, f, e, s_factors, s_fac_off[pos], mul))) nz |= 1u << pos;
     }
-    const bool has_add = a.layout.additive && valid && row.exit && !is_zero(s_additive_scale);
+    const bool raw_exit = a.layout.additive && valid && row.exit;
+    if (__any_sync(0xffffffffu, raw_exit)) warp_has_exit = true;
+    const bool has_add = raw_exit && !is_zero(s_additive_scale);
     if (has_add) nz |= 1u << kFactors;
     const uint32_t pair_nz = nz | __shfl_xor_sync(0xffffffffu, nz, 1);
 
@@ -1756,6 +1827,10 @@ rc_round_r0_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     }
   }
 
+  if (warp_has_exit && lane == 0u) {
+    atomicOr(reinterpret_cast<unsigned long long*>(reinterpret_cast<F128*>(a.state) + kHasExit),
+             1ull);
+  }
 #pragma unroll
   for (int offset = 16; offset >= 2; offset >>= 1) {
     r_end = f128_add(r_end, shuffle_xor(r_end, offset));
@@ -1809,7 +1884,8 @@ rc_round_warp_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   const F128 draw0 = bound < kDecoded ? load(a.draws[0], 0) : F128{0, 0};
   const bool need_q1 = rc_need_q1<bound>(a);
   const uint32_t active = uint32_t(load(a.state, kActive).lo);
-  const F128 additive_scale = a.layout.additive ? load(a.state, kAdditive) : F128{0, 0};
+  const bool has_exit = a.layout.additive && (load(a.state, kHasExit).lo != 0);
+  const F128 additive_scale = has_exit ? load(a.state, kAdditive) : F128{0, 0};
   const uint64_t lo_mask = (uint64_t(1) << a.lo_bits) - 1;
   const uint64_t work = a.prefix_pairs < a.pairs ? a.prefix_pairs + 1 : a.pairs;
   const uint64_t total_tiles = (work + kPairs - 1) >> kPairLog;
@@ -1856,7 +1932,7 @@ rc_round_warp_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
         if (a.write != 0) store(a.write, uint64_t(kShapes + f) * a.write_stride + w_idx, bound_val);
       }
     }
-    if (a.layout.additive) {
+    if (has_exit) {
       const F128 bound_val = bind_half((valid && row.exit) ? additive_scale : F128{0, 0}, write_half);
       if (write_half) {
         warp_buf[warp][kColumns - 1][half_idx] = bound_val;
@@ -1868,7 +1944,7 @@ rc_round_warp_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     if constexpr (sparse) {
       __syncwarp();
       const uint32_t pair_active =
-          valid ? rc_active_roles_warp(warp_buf[warp], q_lane, a.layout, active) : 0u;
+          valid ? rc_active_roles_warp(warp_buf[warp], q_lane, a.layout, active, has_exit) : 0u;
       if (__all_sync(0xffffffffu, pair_active == 0)) {
         __syncwarp();
         continue;
@@ -1895,14 +1971,18 @@ rc_round_warp_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     const uint64_t p = base_p + q_eval;
     const bool eval_lane = (bound == 1) ? true : (slot_eval < 4 || (slot_eval == 4 && need_q1));
     if (p < work && eval_lane) {
-      const uint32_t pair_active = rc_active_roles_warp(warp_buf[warp], q_eval, a.layout, active);
+      const uint32_t pair_active =
+          rc_active_roles_warp(warp_buf[warp], q_eval, a.layout, active, has_exit);
       if (pair_active != 0) {
         const F128 weight = rc_pair_weight(a, p, lo_mask, mul);
-        const F128 node = rc_node_slot_warp(warp_buf[warp], q_eval, a.layout, pair_active, slot_eval, mul);
+        const F128 node =
+            rc_node_slot_warp(warp_buf[warp], q_eval, a.layout, pair_active, slot_eval, has_exit,
+                              mul);
         prod.add(weight, node, mul.zero);
         if constexpr (bound == 1) {
           if (need_q1 && slot_eval == 0) {
-            const F128 n4 = rc_node_slot_warp(warp_buf[warp], q_eval, a.layout, pair_active, 4, mul);
+            const F128 n4 =
+                rc_node_slot_warp(warp_buf[warp], q_eval, a.layout, pair_active, 4, has_exit, mul);
             q1_sum = f128_add(q1_sum, mul(weight, n4));
           }
         }
@@ -1935,17 +2015,22 @@ __device__ __forceinline__ F128 rc_eval_b(F128 l, F128 h) {
   return f128_add(h, rc_mul_alpha(f128_add(l, h)));
 }
 
+template <bool Stream>
 __global__ void __launch_bounds__(kRcThreads, 4)
 rc_bank_round_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   __shared__ F128 s_draw0;
   __shared__ uint32_t s_active;
+  __shared__ uint32_t s_has_exit;
   if (threadIdx.x == 0) {
     s_draw0 = load(a.draws[0], 0);
     s_active = uint32_t(load(a.state, kActive).lo);
+    s_has_exit = (a.layout.additive && load(a.state, kHasExit).lo != 0) ? 1u : 0u;
   }
   __syncthreads();
   const bool need_q1 = rc_need_q1<-1>(a);
   const uint32_t work = uint32_t(a.prefix_pairs < a.pairs ? a.prefix_pairs + 1 : a.pairs);
+  const bool stream_w = Stream && (work >= (1u << 18));
+  const bool has_exit = s_has_exit != 0u;
   const RcImage& L = a.layout;
 
   F128 sums[kReply] = {};
@@ -1959,22 +2044,33 @@ rc_bank_round_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
     const uint32_t high0 = uint32_t(rc_bank_index(first0 + 1, a.read_stride));
     const uint32_t low1 = uint32_t(rc_bank_index(first1, a.read_stride));
     const uint32_t high1 = uint32_t(rc_bank_index(first1 + 1, a.read_stride));
+    const uint64_t w0 = a.write != 0 ? rc_bank_index(e0, a.write_stride) : 0;
+    const uint64_t w1 = a.write != 0 ? rc_bank_index(e1, a.write_stride) : 0;
 
+    auto ld = [&](uint64_t idx) -> F128 {
+      if constexpr (Stream) return rc_ld_f128_cs(a.read, idx);
+      else return load(a.read, idx);
+    };
     auto load_pair = [&](uint32_t col, F128& lo_out, F128& hi_out) {
       const uint64_t rcol = uint64_t(col) * a.read_stride;
       const F128 draw0 = s_draw0;
-      const F128 l0 = load(a.read, rcol + low0);
-      lo_out = repeat0 ? l0 : rc_bind(l0, load(a.read, rcol + high0), draw0, mul);
-      const F128 l1 = load(a.read, rcol + low1);
-      hi_out = repeat1 ? l1 : rc_bind(l1, load(a.read, rcol + high1), draw0, mul);
+      const F128 l0 = ld(rcol + low0);
+      lo_out = repeat0 ? l0 : rc_bind(l0, ld(rcol + high0), draw0, mul);
+      const F128 l1 = ld(rcol + low1);
+      hi_out = repeat1 ? l1 : rc_bind(l1, ld(rcol + high1), draw0, mul);
       if (a.write != 0) {
         const uint64_t wcol = uint64_t(col) * a.write_stride;
-        store(a.write, wcol + rc_bank_index(e0, a.write_stride), lo_out);
-        store(a.write, wcol + rc_bank_index(e1, a.write_stride), hi_out);
+        if (stream_w) {
+          rc_st_f128(a.write, wcol + w0, lo_out);
+          rc_st_f128(a.write, wcol + w1, hi_out);
+        } else {
+          store(a.write, wcol + w0, lo_out);
+          store(a.write, wcol + w1, hi_out);
+        }
       }
     };
 
-    const F128 weight = rc_pair_weight(a, p, (uint64_t(1) << a.lo_bits) - 1, mul);
+    const F128 weight = rc_pair_weight_ldg(a, p, (uint64_t(1) << a.lo_bits) - 1, mul);
     const uint32_t active = s_active;
 
     {
@@ -1991,35 +2087,38 @@ rc_bank_round_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
         load_pair(L.sources[role], sl, sh);
         load_pair(kShapes + L.columns[role + 2], fl, fh);
         if (f2_on && (active & (1u << role)) && (!is_zero(fl) || !is_zero(fh))) {
-          t0 = f128_add(t0, mul(sl, fl));
-          t1 = f128_add(t1, mul(sh, fh));
-          t2 = f128_add(t2, mul(f128_add(sl, sh), f128_add(fl, fh)));
+          t0 = f128_add(t0, rc_mul_nz(sl, fl, mul));
+          t1 = f128_add(t1, rc_mul_nz(sh, fh, mul));
+          t2 = f128_add(t2, rc_mul_nz(f128_add(sl, sh), f128_add(fl, fh), mul));
         }
       }
       F128 u0 = {}, u1 = {}, ua = {}, cubic = {};
-      if (f2_on) {
+      if (f2_on && (!is_zero(t0) || !is_zero(t1) || !is_zero(t2))) {
         const F128 linear = f128_add(f128_add(t0, t1), t2);
         const F128 ta = f128_add(t0, rc_mul_alpha(f128_add(linear, rc_mul_alpha(t2))));
-        u0 = mul(t0, f2_lo);
-        u1 = mul(t1, f2_hi);
-        ua = mul(ta, rc_eval_a(f2_lo, f2_hi));
-        cubic = mul(t2, f128_add(f2_lo, f2_hi));
+        u0 = rc_mul_nz(t0, f2_lo, mul);
+        u1 = rc_mul_nz(t1, f2_hi, mul);
+        ua = rc_mul_nz(ta, rc_eval_a(f2_lo, f2_hi), mul);
+        cubic = rc_mul_nz(t2, f128_add(f2_lo, f2_hi), mul);
       }
       F128 sl, sh, fl, fh;
       load_pair(L.sources[3], sl, sh);
       load_pair(kShapes + L.columns[5], fl, fh);
       if (f1_on && (active & 8) && (!is_zero(fl) || !is_zero(fh))) {
-        u0 = f128_add(u0, mul(sl, fl));
-        u1 = f128_add(u1, mul(sh, fh));
-        ua = f128_add(ua, mul(rc_eval_a(sl, sh), rc_eval_a(fl, fh)));
+        u0 = f128_add(u0, rc_mul_nz(sl, fl, mul));
+        u1 = f128_add(u1, rc_mul_nz(sh, fh, mul));
+        ua = f128_add(ua, rc_mul_nz(rc_eval_a(sl, sh), rc_eval_a(fl, fh), mul));
       }
-      if (f1_on) {
-        const F128 wf1_lo = mul(weight, f1_lo), wf1_hi = mul(weight, f1_hi);
-        sums[0] = f128_add(sums[0], mul(u0, wf1_lo));
-        sums[2] = f128_add(sums[2], mul(ua, rc_eval_a(wf1_lo, wf1_hi)));
-        sums[3] = f128_add(sums[3], mul(rc_extend_cubic(u0, u1, ua, cubic), rc_eval_b(wf1_lo, wf1_hi)));
-        if (need_q1) sums[4] = f128_add(sums[4], mul(u1, wf1_hi));
-        if (f2_on) sums[1] = f128_add(sums[1], mul(cubic, f128_add(wf1_lo, wf1_hi)));
+      if (f1_on && (!is_zero(u0) || !is_zero(u1) || !is_zero(ua) || !is_zero(cubic))) {
+        const F128 wf1_lo = rc_mul_nz(weight, f1_lo, mul);
+        const F128 wf1_hi = rc_mul_nz(weight, f1_hi, mul);
+        sums[0] = f128_add(sums[0], rc_mul_nz(u0, wf1_lo, mul));
+        sums[2] = f128_add(sums[2], rc_mul_nz(ua, rc_eval_a(wf1_lo, wf1_hi), mul));
+        sums[3] = f128_add(sums[3],
+                           rc_mul_nz(rc_extend_cubic(u0, u1, ua, cubic),
+                                     rc_eval_b(wf1_lo, wf1_hi), mul));
+        if (need_q1) sums[4] = f128_add(sums[4], rc_mul_nz(u1, wf1_hi, mul));
+        if (f2_on) sums[1] = f128_add(sums[1], rc_mul_nz(cubic, f128_add(wf1_lo, wf1_hi), mul));
       }
     }
 
@@ -2028,12 +2127,14 @@ rc_bank_round_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       F128 s_lo, s_hi, f_lo, f_hi;
       load_pair(L.sources[0], s_lo, s_hi);
       load_pair(kShapes + L.columns[0], f_lo, f_hi);
-      if ((active & 1) && (!is_zero(f_lo) || !is_zero(f_hi))) {
-        const F128 ws_lo = mul(weight, s_lo), ws_hi = mul(weight, s_hi);
-        sums[0] = f128_add(sums[0], mul(ws_lo, f_lo));
-        sums[2] = f128_add(sums[2], mul(rc_eval_a(ws_lo, ws_hi), rc_eval_a(f_lo, f_hi)));
-        sums[3] = f128_add(sums[3], mul(rc_eval_b(ws_lo, ws_hi), rc_eval_b(f_lo, f_hi)));
-        if (need_q1) sums[4] = f128_add(sums[4], mul(ws_hi, f_hi));
+      if ((active & 1) && (!is_zero(f_lo) || !is_zero(f_hi)) &&
+          (!is_zero(s_lo) || !is_zero(s_hi))) {
+        const F128 ws_lo = rc_mul_nz(weight, s_lo, mul);
+        const F128 ws_hi = rc_mul_nz(weight, s_hi, mul);
+        sums[0] = f128_add(sums[0], rc_mul_nz(ws_lo, f_lo, mul));
+        sums[2] = f128_add(sums[2], rc_mul_nz(rc_eval_a(ws_lo, ws_hi), rc_eval_a(f_lo, f_hi), mul));
+        sums[3] = f128_add(sums[3], rc_mul_nz(rc_eval_b(ws_lo, ws_hi), rc_eval_b(f_lo, f_hi), mul));
+        if (need_q1) sums[4] = f128_add(sums[4], rc_mul_nz(ws_hi, f_hi, mul));
       }
     }
 
@@ -2043,20 +2144,31 @@ rc_bank_round_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       load_pair(L.sources[4], s_lo, s_hi);
       load_pair(kShapes + L.columns[6], f6_lo, f6_hi);
       load_pair(kShapes + L.columns[7], f7_lo, f7_hi);
-      if (L.additive) load_pair(kColumns - 1, add_lo, add_hi);
+      if (has_exit) load_pair(kColumns - 1, add_lo, add_hi);
       const bool f6_nz = !is_zero(f6_lo) || !is_zero(f6_hi);
       const bool f7_nz = !is_zero(f7_lo) || !is_zero(f7_hi);
-      const bool add_nz = L.additive && (!is_zero(add_lo) || !is_zero(add_hi));
-      if ((active & 16) && ((f6_nz && f7_nz) || add_nz)) {
-        const F128 ws_lo = mul(weight, s_lo), ws_hi = mul(weight, s_hi);
-        sums[0] = f128_add(sums[0], mul(ws_lo, f128_add(mul(f6_lo, f7_lo), add_lo)));
-        sums[2] = f128_add(sums[2], mul(rc_eval_a(ws_lo, ws_hi),
-                                        f128_add(mul(rc_eval_a(f6_lo, f6_hi), rc_eval_a(f7_lo, f7_hi)),
-                                                 rc_eval_a(add_lo, add_hi))));
-        sums[3] = f128_add(sums[3], mul(rc_eval_b(ws_lo, ws_hi),
-                                        f128_add(mul(rc_eval_b(f6_lo, f6_hi), rc_eval_b(f7_lo, f7_hi)),
-                                                 rc_eval_b(add_lo, add_hi))));
-        if (need_q1) sums[4] = f128_add(sums[4], mul(ws_hi, f128_add(mul(f6_hi, f7_hi), add_hi)));
+      const bool add_nz = has_exit && (!is_zero(add_lo) || !is_zero(add_hi));
+      if ((active & 16) && ((f6_nz && f7_nz) || add_nz) && (!is_zero(s_lo) || !is_zero(s_hi))) {
+        const F128 ws_lo = rc_mul_nz(weight, s_lo, mul);
+        const F128 ws_hi = rc_mul_nz(weight, s_hi, mul);
+        sums[0] =
+            f128_add(sums[0], rc_mul_nz(ws_lo, f128_add(rc_mul_nz(f6_lo, f7_lo, mul), add_lo), mul));
+        sums[2] = f128_add(
+            sums[2],
+            rc_mul_nz(rc_eval_a(ws_lo, ws_hi),
+                      f128_add(rc_mul_nz(rc_eval_a(f6_lo, f6_hi), rc_eval_a(f7_lo, f7_hi), mul),
+                               rc_eval_a(add_lo, add_hi)),
+                      mul));
+        sums[3] = f128_add(
+            sums[3],
+            rc_mul_nz(rc_eval_b(ws_lo, ws_hi),
+                      f128_add(rc_mul_nz(rc_eval_b(f6_lo, f6_hi), rc_eval_b(f7_lo, f7_hi), mul),
+                               rc_eval_b(add_lo, add_hi)),
+                      mul));
+        if (need_q1) {
+          sums[4] = f128_add(
+              sums[4], rc_mul_nz(ws_hi, f128_add(rc_mul_nz(f6_hi, f7_hi, mul), add_hi), mul));
+        }
       }
     }
   }
@@ -2112,6 +2224,7 @@ __global__ void rc_configure_kernel(RcConfigureArgs a, F128Mul mul) {
 #pragma unroll
   for (int s = 0; s < kShapes; ++s) claim = f128_add(claim, mul(shape[s], load(a.claims, s)));
   store(a.state, kClaim, claim);
+  store(a.state, kHasExit, F128{0, 0});
   for (int k = 0; k < 6; ++k) store(a.state, kMessage + k, F128{0, 0});
 }
 
@@ -2247,24 +2360,24 @@ static_assert(kMaxWords == 2 * kEndpointWordGroup);
 
 template <bool Fetched, typename Product>
 __device__ __forceinline__ bool rc_endpoint_visit(const RcEndpointArgs& a, uint64_t cycle,
-                                                   uint32_t first_word, const F128* s_nibble,
-                                                   Product product) {
+                                                   const uint32_t (&slots)[kEndpointWordGroup],
+                                                   const F128* s_nibble, Product product) {
   if constexpr (Fetched) {
-    const uint32_t row = reinterpret_cast<const uint32_t*>(a.index)[cycle];
+    const uint32_t row = rc_ld_u32(reinterpret_cast<const uint32_t*>(a.index) + cycle);
     if (row >= a.layout.row_count) return false;
     const uint64_t base = rc_endpoint_row(a.layout, row);
 #pragma unroll
     for (uint32_t word = 0; word < kBytecodeWords; ++word) {
-      const F128 value = load(a.image, base + word);
+      const F128 value = rc_ldg_f128(a.image, base + word);
       if (!is_zero(value)) product(word, value);
     }
-    return (load(a.image, base + kBytecodeWords).hi & 2) != 0;
+    return (rc_ldg_f128(a.image, base + kBytecodeWords).hi & 2) != 0;
   } else {
 #pragma unroll
     for (uint32_t word = 0; word < kEndpointWordGroup; ++word) {
-      const uint32_t slot = first_word + word;
-      if (slot < a.words_len) {
-        const uint64_t value = reinterpret_cast<const uint64_t*>(a.words[slot])[cycle];
+      const uint32_t slot = slots[word];
+      if (slot < kMaxWords) {
+        const uint64_t value = rc_ld_u64(reinterpret_cast<const uint64_t*>(a.words[slot]) + cycle);
         if (value != 0) product(word, rc_lift_nibble(s_nibble, value));
       }
     }
@@ -2273,7 +2386,8 @@ __device__ __forceinline__ bool rc_endpoint_visit(const RcEndpointArgs& a, uint6
 }
 
 template <bool Fetched>
-__device__ void rc_endpoint_scan_group(const RcEndpointArgs& a, uint32_t first_word,
+__device__ void rc_endpoint_scan_group(const RcEndpointArgs& a,
+                                       const uint32_t (&slots)[kEndpointWordGroup],
                                        const F128* s_nibble, F128Mul mul) {
   constexpr uint32_t fields = Fetched ? (kBytecodeWords + 3) : kEndpointWordGroup;
   constexpr uint32_t products = Fetched ? kBytecodeWords : kEndpointWordGroup;
@@ -2288,17 +2402,22 @@ __device__ void rc_endpoint_scan_group(const RcEndpointArgs& a, uint32_t first_w
   if (low_blocks != 0) {
     const uint32_t partitions = a.blocks / low_blocks;
     const uint64_t low = uint64_t(blockIdx.x % low_blocks) * kRcThreads + threadIdx.x;
-    const uint32_t first_high = blockIdx.x / low_blocks;
-    if (low < active_low && first_high < partitions) {
+    const uint32_t part = blockIdx.x / low_blocks;
+    if (low < active_low && part < partitions) {
+      const uint64_t total_high = (a.prefix + low_len - 1) / low_len;
+      const uint64_t high_begin = (uint64_t(part) * total_high) / partitions;
+      const uint64_t high_end = (uint64_t(part + 1u) * total_high) / partitions;
       F128Accumulator accum[products];
       F128 advice = {0, 0};
       F128 straddle[2] = {{0, 0}, {0, 0}};
-      for (uint64_t high = first_high, cycle = low + high * low_len; cycle < a.prefix;
-           high += partitions, cycle += partitions * low_len) {
-        const F128 weight = load(a.scratch, kScannedFields + low_len + high);
-        if (rc_endpoint_visit<Fetched>(a, cycle, first_word, s_nibble, [&](uint32_t field, F128 value) {
-              accum[field].add(weight, value, mul.zero);
-            })) {
+      for (uint64_t high = high_begin; high < high_end; ++high) {
+        const uint64_t cycle = low + high * low_len;
+        if (cycle >= a.prefix) break;
+        const F128 weight = rc_ldg_f128(a.scratch, kScannedFields + low_len + high);
+        if (rc_endpoint_visit<Fetched>(a, cycle, slots, s_nibble,
+                                       [&](uint32_t field, F128 value) {
+                                         accum[field].add(weight, value, mul.zero);
+                                       })) {
           advice = f128_add(advice, weight);
         }
         if constexpr (Fetched) {
@@ -2306,14 +2425,16 @@ __device__ void rc_endpoint_scan_group(const RcEndpointArgs& a, uint32_t first_w
 #pragma unroll
             for (int f = 0; f < 2; ++f) {
               if (a.crossings[f] != 0 &&
-                  ((reinterpret_cast<const uint64_t*>(a.crossings[f])[cycle >> 6] >> (cycle & 63)) & 1ull) != 0) {
+                  ((rc_ld_u64(reinterpret_cast<const uint64_t*>(a.crossings[f]) + (cycle >> 6)) >>
+                    (cycle & 63)) &
+                   1ull) != 0) {
                 straddle[f] = f128_add(straddle[f], weight);
               }
             }
           }
         }
       }
-      const F128 weight = load(a.scratch, kScannedFields + low);
+      const F128 weight = rc_ldg_f128(a.scratch, kScannedFields + low);
 #pragma unroll
       for (uint32_t word = 0; word < products; ++word) sums[word] = mul(weight, accum[word].reduce());
       if constexpr (Fetched) {
@@ -2327,9 +2448,10 @@ __device__ void rc_endpoint_scan_group(const RcEndpointArgs& a, uint32_t first_w
   if (blockIdx.x == 0 && threadIdx.x == 0 && a.prefix < a.cycles) {
     const F128 weight = rc_suffix_mass(a.log_t, __ffsll(a.prefix) - 1,
                                      [&](uint32_t bit) { return load(a.draws[bit], 0); }, mul);
-    if (rc_endpoint_visit<Fetched>(a, a.prefix, first_word, s_nibble, [&](uint32_t field, F128 value) {
-          sums[field] = f128_add(sums[field], mul(weight, value));
-        })) {
+    if (rc_endpoint_visit<Fetched>(a, a.prefix, slots, s_nibble,
+                                   [&](uint32_t field, F128 value) {
+                                     sums[field] = f128_add(sums[field], mul(weight, value));
+                                   })) {
       if constexpr (Fetched) sums[kBytecodeWords] = f128_add(sums[kBytecodeWords], weight);
     }
     if constexpr (Fetched) {
@@ -2337,7 +2459,9 @@ __device__ void rc_endpoint_scan_group(const RcEndpointArgs& a, uint32_t first_w
 #pragma unroll
         for (int f = 0; f < 2; ++f) {
           if (a.crossings[f] != 0 &&
-              ((reinterpret_cast<const uint64_t*>(a.crossings[f])[a.prefix >> 6] >> (a.prefix & 63)) & 1ull) != 0) {
+              ((rc_ld_u64(reinterpret_cast<const uint64_t*>(a.crossings[f]) + (a.prefix >> 6)) >>
+                (a.prefix & 63)) &
+               1ull) != 0) {
             sums[kBytecodeWords + 1 + f] = f128_add(sums[kBytecodeWords + 1 + f], weight);
           }
         }
@@ -2346,9 +2470,20 @@ __device__ void rc_endpoint_scan_group(const RcEndpointArgs& a, uint32_t first_w
   }
   rc_block_reduce<fields>(sums);
   if (threadIdx.x == 0) {
+    if constexpr (Fetched) {
 #pragma unroll
-    for (uint32_t word = 0; word < fields; ++word) {
-      store(a.scratch, partials + uint64_t(blockIdx.x) * kScannedFields + first_word + word, sums[word]);
+      for (uint32_t word = 0; word < fields; ++word) {
+        store(a.scratch, partials + uint64_t(blockIdx.x) * kScannedFields + kMaxWords + word,
+              sums[word]);
+      }
+    } else {
+#pragma unroll
+      for (uint32_t word = 0; word < kEndpointWordGroup; ++word) {
+        if (slots[word] < kMaxWords) {
+          store(a.scratch, partials + uint64_t(blockIdx.x) * kScannedFields + slots[word],
+                sums[word]);
+        }
+      }
     }
   }
 }
@@ -2374,15 +2509,19 @@ __device__ void rc_endpoint_scan_fetched_hist(const RcEndpointArgs& a, F128* sme
   if (low_blocks != 0) {
     const uint32_t partitions = a.blocks / low_blocks;
     const uint64_t low = uint64_t(blockIdx.x % low_blocks) * kRcThreads + threadIdx.x;
-    const uint32_t first_high = blockIdx.x / low_blocks;
-    if (low < active_low && first_high < partitions) {
-      const F128 eq_lo = load(a.scratch, kScannedFields + low);
+    const uint32_t part = blockIdx.x / low_blocks;
+    if (low < active_low && part < partitions) {
+      const uint64_t total_high = (a.prefix + low_len - 1) / low_len;
+      const uint64_t high_begin = (uint64_t(part) * total_high) / partitions;
+      const uint64_t high_end = (uint64_t(part + 1u) * total_high) / partitions;
+      const F128 eq_lo = rc_ldg_f128(a.scratch, kScannedFields + low);
       uint32_t cached_row = 0xffffffffu;
       F128 cached_hi = {0, 0};
-      for (uint64_t high = first_high, cycle = low + high * low_len; cycle < a.prefix;
-           high += partitions, cycle += partitions * low_len) {
-        const F128 eq_hi = load(a.scratch, kScannedFields + low_len + high);
-        const uint32_t row = reinterpret_cast<const uint32_t*>(a.index)[cycle];
+      for (uint64_t high = high_begin; high < high_end; ++high) {
+        const uint64_t cycle = low + high * low_len;
+        if (cycle >= a.prefix) break;
+        const F128 eq_hi = rc_ldg_f128(a.scratch, kScannedFields + low_len + high);
+        const uint32_t row = rc_ld_u32(reinterpret_cast<const uint32_t*>(a.index) + cycle);
         if (row < row_count) {
           if (row == cached_row) {
             cached_hi = f128_add(cached_hi, eq_hi);
@@ -2398,7 +2537,9 @@ __device__ void rc_endpoint_scan_fetched_hist(const RcEndpointArgs& a, F128* sme
 #pragma unroll
           for (int f = 0; f < 2; ++f) {
             if (a.crossings[f] != 0 &&
-                ((reinterpret_cast<const uint64_t*>(a.crossings[f])[cycle >> 6] >> (cycle & 63)) & 1ull) != 0) {
+                ((rc_ld_u64(reinterpret_cast<const uint64_t*>(a.crossings[f]) + (cycle >> 6)) >>
+                  (cycle & 63)) &
+                 1ull) != 0) {
               straddle[f] = f128_add(straddle[f], eq_hi);
             }
           }
@@ -2414,13 +2555,15 @@ __device__ void rc_endpoint_scan_fetched_hist(const RcEndpointArgs& a, F128* sme
   if (blockIdx.x == 0 && threadIdx.x == 0 && a.prefix < a.cycles) {
     const F128 weight = rc_suffix_mass(a.log_t, __ffsll(a.prefix) - 1,
                                      [&](uint32_t bit) { return load(a.draws[bit], 0); }, mul);
-    const uint32_t row = reinterpret_cast<const uint32_t*>(a.index)[a.prefix];
+    const uint32_t row = rc_ld_u32(reinterpret_cast<const uint32_t*>(a.index) + a.prefix);
     if (row < row_count) rc_atomic_xor_f128(target + row, weight);
     if (history_ok) {
 #pragma unroll
       for (int f = 0; f < 2; ++f) {
         if (a.crossings[f] != 0 &&
-            ((reinterpret_cast<const uint64_t*>(a.crossings[f])[a.prefix >> 6] >> (a.prefix & 63)) & 1ull) != 0) {
+            ((rc_ld_u64(reinterpret_cast<const uint64_t*>(a.crossings[f]) + (a.prefix >> 6)) >>
+              (a.prefix & 63)) &
+             1ull) != 0) {
           straddle[f] = f128_add(straddle[f], weight);
         }
       }
@@ -2442,16 +2585,35 @@ __device__ void rc_endpoint_scan_fetched_hist(const RcEndpointArgs& a, F128* sme
 __global__ void __launch_bounds__(kRcThreads, 4)
 rc_endpoint_scan(const __grid_constant__ RcEndpointArgs a, F128Mul mul) {
   extern __shared__ F128 smem[];
-  if (blockIdx.y == 2) {
+  const uint32_t words_len = a.words_len < uint32_t(kMaxWords) ? a.words_len : uint32_t(kMaxWords);
+  const uint32_t active_mask = ((1u << words_len) - 1u) & ~a.skip_word_mask;
+  const uint32_t active_words = uint32_t(__popc(active_mask));
+  const uint32_t word_groups = (active_words + kEndpointWordGroup - 1u) / kEndpointWordGroup;
+  if (blockIdx.y == word_groups) {
     if (rc_use_endpoint_hist(a)) {
       rc_endpoint_scan_fetched_hist(a, smem, mul);
     } else {
-      rc_endpoint_scan_group<true>(a, kMaxWords, nullptr, mul);
+      const uint32_t unused[kEndpointWordGroup] = {};
+      rc_endpoint_scan_group<true>(a, unused, nullptr, mul);
     }
   } else {
+    uint32_t rem = active_mask;
+    for (uint32_t skip = 0; skip < blockIdx.y * kEndpointWordGroup && rem != 0u; ++skip) {
+      rem &= rem - 1u;
+    }
+    uint32_t slots[kEndpointWordGroup];
+#pragma unroll
+    for (uint32_t i = 0; i < kEndpointWordGroup; ++i) {
+      if (rem != 0u) {
+        slots[i] = uint32_t(__ffs(int(rem)) - 1);
+        rem &= rem - 1u;
+      } else {
+        slots[i] = uint32_t(kMaxWords);
+      }
+    }
     rc_stage_nibble(smem, a.image, a.layout.bytes);
     __syncthreads();
-    rc_endpoint_scan_group<false>(a, blockIdx.y * kEndpointWordGroup, smem, mul);
+    rc_endpoint_scan_group<false>(a, slots, smem, mul);
   }
 }
 
@@ -2461,6 +2623,11 @@ __global__ void rc_endpoint_reduce(RcEndpointArgs a) {
       kScannedFields + (uint64_t(1) << low_bits) + (uint64_t(1) << (a.log_t - low_bits));
   const uint32_t word = threadIdx.x;
   if (word >= kScannedFields) return;
+  if (word < kMaxWords &&
+      (word >= a.words_len || ((a.skip_word_mask >> word) & 1u) != 0u)) {
+    store(a.scratch, word, F128{0, 0});
+    return;
+  }
   F128 sum = {0, 0};
   for (uint32_t b = 0; b < a.blocks; ++b) {
     sum = f128_add(sum, load(a.scratch, partials + uint64_t(b) * kScannedFields + word));
@@ -2475,7 +2642,17 @@ rc_endpoint_reduce_hist(const __grid_constant__ RcEndpointArgs a, F128Mul mul) {
       kScannedFields + (uint64_t(1) << low_bits) + (uint64_t(1) << (a.log_t - low_bits));
   if (blockIdx.x == 0) {
     const uint32_t word = threadIdx.x;
-    if (word < kMaxWords || (word >= kEndpointWords + 1 && word < kScannedFields)) {
+    if (word < kMaxWords) {
+      if (word >= a.words_len || ((a.skip_word_mask >> word) & 1u) != 0u) {
+        store(a.scratch, word, F128{0, 0});
+      } else {
+        F128 sum = {0, 0};
+        for (uint32_t b = 0; b < a.blocks; ++b) {
+          sum = f128_add(sum, load(a.scratch, partials + uint64_t(b) * kScannedFields + word));
+        }
+        store(a.scratch, word, sum);
+      }
+    } else if (word >= kEndpointWords + 1 && word < kScannedFields) {
       F128 sum = {0, 0};
       for (uint32_t b = 0; b < a.blocks; ++b) {
         sum = f128_add(sum, load(a.scratch, partials + uint64_t(b) * kScannedFields + word));
@@ -2553,6 +2730,10 @@ __global__ void rc_terminal_kernel(RcTerminalArgs a, F128Mul mul) {
     column = code - (kScannedFields + 1) + kShapes;
   }
   if (column >= uint32_t(kColumns)) return;
+  if (column == uint32_t(kColumns - 1) && (!a.layout.additive || load(a.state, kHasExit).lo == 0)) {
+    store(a.out, lane, F128{0, 0});
+    return;
+  }
   F128 value = rc_bind(load(a.bank, column * a.stride), load(a.bank, column * a.stride + high), r, mul);
   if (column >= uint32_t(kShapes) && column < uint32_t(kShapes + kFactors)) {
     value = mul(value, load(a.state, kInverse + column - kShapes));
@@ -2602,7 +2783,16 @@ extern "C" int bjg_router_cycles_round(const RcRoundArgs* args, void* stream) {
       break;
     case 2: rc_round_r2_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
     case kDecoded: rc_round_warp_kernel<kDecoded><<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
-    default: rc_bank_round_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
+    default: {
+      const uint64_t work =
+          args->prefix_pairs < args->pairs ? args->prefix_pairs + 1 : args->pairs;
+      if (work >= (1ull << 17)) {
+        rc_bank_round_kernel<true><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
+      } else {
+        rc_bank_round_kernel<false><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
+      }
+      break;
+    }
   }
   return cudaGetLastError();
 }
@@ -2625,8 +2815,19 @@ extern "C" int bjg_router_cycles_endpoint(const RcEndpointArgs* args, void* stre
   int status = cudaGetLastError();
   if (status != 0) return status;
   const bool smem_hist = use_hist && args->layout.row_count <= kEndpointSmemHist;
-  const size_t smem_fields = smem_hist && args->layout.row_count > 256 ? size_t(args->layout.row_count) : 256;
-  rc_endpoint_scan<<<dim3(args->blocks, 3), kRcThreads, smem_fields * sizeof(F128), st>>>(*args, mul);
+  const uint32_t words_len =
+      args->words_len < uint32_t(kMaxWords) ? args->words_len : uint32_t(kMaxWords);
+  uint32_t active_words = 0u;
+  for (uint32_t w = 0; w < words_len; ++w) {
+    if (((args->skip_word_mask >> w) & 1u) == 0u) ++active_words;
+  }
+  const uint32_t word_groups = (active_words + kEndpointWordGroup - 1u) / kEndpointWordGroup;
+  size_t smem_fields = word_groups > 0u ? 256 : 0;
+  if (smem_hist && size_t(args->layout.row_count) > smem_fields) {
+    smem_fields = size_t(args->layout.row_count);
+  }
+  rc_endpoint_scan<<<dim3(args->blocks, word_groups + 1u), kRcThreads, smem_fields * sizeof(F128),
+                     st>>>(*args, mul);
   status = cudaGetLastError();
   if (status != 0) return status;
   if (use_hist) {

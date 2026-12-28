@@ -454,13 +454,13 @@ fn private_link_bank_bytes_includes_sparse_parent_keys() {
 }
 
 // keep: (a) T26 worst-case M + scalar straddle mixes fit the arena plan without a fixed 256 MiB cap,
-// and joined compilation obeys HostedCyclesLayout::accepts against the planned input_fields.
+// and joined compilation obeys CycleGroupLayout::accepts_member against the planned input_fields.
 #[test]
 fn t26_hosted_projection_plan_fit_and_joined_admission() {
     use std::mem::size_of;
     use std::slice;
 
-    use super::super::HostedCyclesLayout;
+    use super::super::CycleGroupLayout;
     use crate::continuation_plan::SNAPSHOT_SLOTS;
     use crate::device::budget::{fits, StreamArtifacts, ARENA_RESERVE_BYTES, DEVICE_BYTES};
     use crate::device::whir::trace_retains_codeword;
@@ -602,7 +602,7 @@ fn t26_hosted_projection_plan_fit_and_joined_admission() {
     assert!(plan_case(25, 25, 0, 1, false).unwrap().bytes() < DEVICE_BYTES);
 
     // Joined compile_compact admits an image exceeding 256 MiB (16,777,216 fields)
-    // and HostedCyclesLayout::accepts enforces only the planned input_fields reservation.
+    // and CycleGroupLayout::accepts_member enforces only the planned input_fields reservation.
     let (log_t, cycles, r_bit) = (4, 16, [F128::zero(); 6]);
     let sparse = SparseCycleColumn::new(log_t, vec![(3, value(77))]).unwrap();
     let chunk_records = (1usize << 20) * LANES;
@@ -658,13 +658,13 @@ fn t26_hosted_projection_plan_fit_and_joined_admission() {
         ..exact
     };
     assert!(
-        HostedCyclesLayout::declare(&mut shape, log_t, 0..=0, exact, 0)
+        CycleGroupLayout::declare(&mut shape, log_t, 0..=0, &[exact], 0)
             .unwrap()
-            .accepts(&program)
+            .accepts_member(0, &program)
     );
     assert!(
-        !HostedCyclesLayout::declare(&mut shape, log_t, 0..=0, short, 0)
+        !CycleGroupLayout::declare(&mut shape, log_t, 0..=0, &[short], 0)
             .unwrap()
-            .accepts(&program)
+            .accepts_member(0, &program)
     );
 }

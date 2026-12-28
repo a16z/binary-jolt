@@ -244,7 +244,9 @@ fn push_binary_base<'a>(
         Source::Fields(fields.into())
     };
     let indices = narrow(image.push(pack(LANES, 32, |(cycle, _)| cycle as u128)))?;
-    let offsets = buckets(bucket_count(cycles, calls.len()), calls, |&(cycle, _)| cycle);
+    let offsets = buckets(bucket_count(cycles, calls.len()), calls, |&(cycle, _)| {
+        cycle
+    });
     let flags = if offsets.is_empty() { 0 } else { BUCKETED };
     let _ = image.push(Source::Fields(offsets.into()));
     let flavours = narrow(image.push(pack(PER_FIELD, 2, |(_, f)| u128::from(f))))?;
@@ -363,10 +365,12 @@ impl<'a> HostedCyclesProgram<'a> {
         if image.len() > capacity.input_fields {
             return Err(shape_error());
         }
+        let r_bit: [F128; 6] = r_bit.try_into().map_err(|_| shape_error())?;
         Ok(Self {
             image,
             bytecode,
             geometry,
+            r_bit: Some(r_bit),
         })
     }
 
@@ -470,10 +474,12 @@ impl<'a> HostedCyclesProgram<'a> {
         if image.len() > capacity.input_fields {
             return Err(shape_error());
         }
+        let r_bit: [F128; 6] = r_bit.try_into().map_err(|_| shape_error())?;
         Ok(Self {
             image,
             bytecode,
             geometry,
+            r_bit: Some(r_bit),
         })
     }
 }
