@@ -584,18 +584,6 @@ fn commit_on<T: FieldTranscript<F128>>(
     commit_held(stream, arena, rows.rows, claim, shape, transcript, None)
 }
 
-#[cfg(test)]
-fn commit_claimed_on<T: FieldTranscript<F128>>(
-    stream: Arc<dyn WhirStream>,
-    plan: &ArenaPlan,
-    workspace: &Arc<WhirWorkspace>,
-    rows: ClaimedRows,
-    shape: CheckedCommitShape,
-    transcript: &mut T,
-) -> Result<(WhirCommitment, FoldedWhirOracle), Failure> {
-    commit_claimed_on_with(stream, plan, workspace, rows, shape, transcript, None)
-}
-
 fn commit_claimed_on_with<T: FieldTranscript<F128>>(
     stream: Arc<dyn WhirStream>,
     plan: &ArenaPlan,

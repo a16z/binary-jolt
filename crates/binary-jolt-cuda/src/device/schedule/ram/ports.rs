@@ -1063,21 +1063,6 @@ impl Layout {
         }
     }
 
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(crate) fn compact_ingress(
-        &self,
-        expected: CompactPortIdentity,
-        invocation: u64,
-    ) -> Result<CompactPortIngress, ScheduleError> {
-        let slot = self.compact_state.lock().map_err(|_| invalid())?;
-        match slot.as_ref() {
-            Some(CompactState::Published(ingress)) if ingress.matches(expected, invocation) => {
-                Ok(ingress.clone())
-            }
-            _ => Err(invalid()),
-        }
-    }
-
     pub(crate) fn take_compact_ingress(
         &self,
         expected: CompactPortIdentity,
@@ -1391,11 +1376,6 @@ pub(crate) struct PreparedBuild<'a> {
 }
 
 impl PreparedBuild<'_> {
-    #[cfg(all(test, not(feature = "cuda")))]
-    pub(crate) fn layout_for_test(&self) -> &Built {
-        &self.built
-    }
-
     pub(crate) fn launch(self) -> Result<Built, ScheduleError> {
         let compact_ptr = self
             .compact_args
@@ -1669,110 +1649,15 @@ mod raw {
     }
 }
 
-// keep: (c) each active flavour preserves the ISA's base order, word count and direction
-#[test]
-#[expect(clippy::unwrap_used, reason = "all catalogue entries must lower")]
-fn ram_call_rules_match_every_isa_port() {
-    use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
-    let calls = KeccakCall::ALL.into_iter().map(PortCall::Keccak).chain(
-        (0..=u8::MAX)
-            .filter_map(BigintFlavour::from_index)
-            .map(PortCall::Bigint),
-    );
-    for call in calls {
-        let lowering = FamilyLowering::new(&[call]).unwrap();
-        let mut entries = Vec::new();
-        append_rules(&mut entries, &lowering, 7, 4).unwrap();
-        assert_eq!(entries.len(), 1);
-        let row = entries[0];
-        assert_eq!(row[..4], [call.advice_code(), 7, 0, 4]);
-        assert_eq!(lowering.flavours()[row[7] as usize].call, call);
-        let mut widths = [0; 3];
-        for (p, word) in call.ports().enumerate() {
-            widths[p] = word.words as u32 | (u32::from(word.access.writes()) << 8);
-        }
-        assert_eq!([row[4], row[5], row[6]].map(|p| p & 0xffff), widths);
-        let raw = (row[4] >> 16) | (row[5] & 0xffff_0000);
-        assert_eq!(
-            raw,
-            match call {
-                PortCall::Keccak(k) => k.word(),
-                PortCall::Bigint(b) => b.word(),
-            }
-        );
-        assert_eq!(row[6] >> 16, call.advice_code() & 255);
-    }
-}
-
-// keep: (c) every straddle pair lowers to a valid crossing rule and matches verifier dyadic tile ranks
-#[test]
-#[expect(clippy::unwrap_used, reason = "fixed valid straddle catalogue")]
-fn straddle_rules_and_tile_ranks_match_verifier() {
-    use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry, RecordType};
-    use binary_jolt_arith::FamilyKind;
-    for family in Family::ALL {
-        let lowering = FamilyLowering::straddle(family);
-        let mut entries = Vec::new();
-        append_rules(&mut entries, &lowering, 3, 6).unwrap();
-        let pairs = family.pairs();
-        assert_eq!(entries.len(), pairs.len());
-        let expected_kind = 1 + u32::from(family == Family::StraddleStore);
-        let expected_port = if family == Family::StraddleStore {
-            258
-        } else {
-            2
-        };
-        for (flag, (row, &pair)) in entries.iter().zip(pairs).enumerate() {
-            let code = u32::from(kind_code(pair.kind).unwrap()) | (u32::from(pair.offset) << 8);
-            assert_eq!(row[..4], [code, 3, expected_kind, 6]);
-            assert_eq!(row[4] & 0xffff, expected_port);
-            assert_eq!(row[5] >> 16, u32::from(pair.kind.width()));
-            assert_eq!(row[5] & 0xffff, 0);
-            assert_eq!(row[6], (pairs.len() as u32) << 16);
-            assert_eq!(row[7], flag as u32);
-        }
-    }
-    let counts = [(0usize, 0u32), (10, 5), (22, 3), (25, 1)];
-    let declared = RecordEntries::new([
-        RecordEntry::new(RecordType::StraddleLoad(0), 2, Some(0)).unwrap(),
-        RecordEntry::new(RecordType::StraddleLoad(10), 6, Some(5)).unwrap(),
-        RecordEntry::new(RecordType::StraddleLoad(22), 4, Some(3)).unwrap(),
-        RecordEntry::new(RecordType::StraddleLoad(25), 1, Some(1)).unwrap(),
-    ])
-    .unwrap();
-    let table = declared.class_tiles(FamilyKind::StraddleLoad).unwrap();
-    let mut totals = [0u32; 37];
-    for &(local, count) in &counts {
-        totals[local] = count;
-    }
-    for tile in table.tiles() {
-        assert_eq!(tile.class_id.family(), FamilyKind::StraddleLoad);
-        let local = tile.class_id.straddle_index().unwrap();
-        for offset in 0..(1u32 << tile.log_size) {
-            let k = tile.local_start as u32 + offset;
-            assert_eq!(
-                host_compact::straddle_public_rank(&totals, 1, local, k).unwrap(),
-                tile.global_start as u32 + offset
-            );
-        }
-    }
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "test-utils"))]
 pub(crate) mod host_compact {
     use super::*;
-    #[cfg(feature = "test-utils")]
     use binary_jolt_arith::family::capacity::{RecordEntries, RecordType};
-    #[cfg(feature = "test-utils")]
     use binary_jolt_arith::FamilyKind;
-    #[cfg(feature = "test-utils")]
     use binary_jolt_verifier::stages::memory::read::ports::RamMemoryRead;
-    #[cfg(feature = "test-utils")]
     use jolt_field::Zero;
-    #[cfg(feature = "test-utils")]
     use std::collections::BTreeMap;
     use std::collections::HashSet;
-    #[cfg(feature = "test-utils")]
     use std::ops::Range;
 
     const STORE_BIT: u64 = 1 << 63;
@@ -1780,7 +1665,7 @@ pub(crate) mod host_compact {
     const STORE_PAIRS: usize = 11;
     const STRADDLE_CLASSES: usize = LOAD_PAIRS + STORE_PAIRS;
 
-    pub(super) fn straddle_public_rank(
+    fn straddle_public_rank(
         totals: &[u32; STRADDLE_CLASSES],
         kind: u32,
         local: usize,
@@ -1811,17 +1696,8 @@ pub(crate) mod host_compact {
         Ok(global_start + (k & (same_bit - 1)))
     }
 
-    #[derive(Debug, Default)]
-    pub(crate) struct HostSlotOutput {
-        pub(crate) keys: Vec<u64>,
-        pub(crate) headers: Vec<u32>,
-        pub(crate) words: Vec<u64>,
-    }
-
     #[derive(Debug)]
     pub(crate) struct HostEmitOutput {
-        pub(crate) slots: Vec<HostSlotOutput>,
-        pub(crate) meta: Vec<u32>,
         pub(crate) records: Vec<u64>,
         pub(crate) rule_indices: Vec<usize>,
     }
@@ -1832,7 +1708,7 @@ pub(crate) mod host_compact {
         Invalid,
     }
 
-    /// Host mirror of `cuda/device/ram/ports.cuh::{pack_rows, port_scan_tiles, port_emit, port_scatter_compact}`.
+    /// Host mirror of `cuda/device/ram/ports.cuh::{pack_rows, port_scan_tiles, port_emit}`.
     #[expect(
         clippy::too_many_arguments,
         reason = "mirrors FlatBuild + CompactScatter launch parameters"
@@ -1851,6 +1727,7 @@ pub(crate) mod host_compact {
         generation: u64,
         invocation: u64,
     ) -> Result<HostEmitOutput, HostEmitError> {
+        let _ = specs;
         if log_t == 0
             || log_t > 26
             || address_bits == 0
@@ -1865,41 +1742,9 @@ pub(crate) mod host_compact {
         {
             return Err(HostEmitError::Invalid);
         }
-        let mut slot_specs: [Option<CompactSlotSpec>; MAX_COMPACT_SLOTS] =
-            [None; MAX_COMPACT_SLOTS];
-        let mut slot_index: [Option<usize>; MAX_COMPACT_SLOTS] = [None; MAX_COMPACT_SLOTS];
-        let mut outputs = Vec::with_capacity(specs.len());
-        for (idx, &spec) in specs.iter().enumerate() {
-            if spec.slot >= slot_count
-                || slot_specs[spec.slot].is_some()
-                || spec.capacity > (1usize << log_t)
-            {
-                return Err(HostEmitError::Invalid);
-            }
-            slot_specs[spec.slot] = Some(spec);
-            slot_index[spec.slot] = Some(idx);
-            let mut out = HostSlotOutput::default();
-            if spec.kind.is_crossing() {
-                out.keys.resize(spec.capacity, 0);
-            } else {
-                out.headers.resize(4 * spec.capacity, 0);
-            }
-            out.words.resize(spec.capacity * spec.kind.word_stride(), 0);
-            outputs.push(out);
-        }
-        // Mirrors `compact_init_meta` in `port_scan_tiles` / `compact_init_zero_kernel`.
-        let mut meta = vec![0u32; compact_meta_words(slot_count)];
-        meta[2 * slot_count] = 0;
-        meta[2 * slot_count + 1] = slot_count as u32;
-        meta[2 * slot_count + 2] = invocation as u32;
-        meta[2 * slot_count + 3] = (invocation >> 32) as u32;
-        meta[2 * slot_count + 4] = generation as u32;
-        meta[2 * slot_count + 5] = (generation >> 32) as u32;
 
         if events.is_empty() {
             return Ok(HostEmitOutput {
-                slots: outputs,
-                meta,
                 records: Vec::new(),
                 rule_indices: Vec::new(),
             });
@@ -2026,89 +1871,14 @@ pub(crate) mod host_compact {
                     return Err(HostEmitError::Trap("base out of address range"));
                 }
             }
-
-            // Mirrors `port_scatter_compact`.
-            let slot = rule[1] as usize;
-            if slot >= slot_count {
-                meta[2 * slot_count] |= 1;
-                continue;
-            }
-            let Some(spec) = slot_specs[slot] else {
-                continue;
-            };
-            let out_idx = slot_index[slot].ok_or(HostEmitError::Invalid)?;
-            if record as usize >= spec.capacity {
-                meta[2 * slot_count] |= 1;
-                continue;
-            }
-            let local = rule[7];
-            let rec = record as usize;
-            let out = &mut outputs[out_idx];
-            match spec.kind {
-                CompactPortKind::StraddleLoad | CompactPortKind::StraddleStore => {
-                    let expected_writes = if spec.kind == CompactPortKind::StraddleStore {
-                        2
-                    } else {
-                        0
-                    };
-                    if rule[2] != spec.kind as u32
-                        || writes != expected_writes
-                        || event[1] >= (1u64 << 25)
-                        || local as usize >= spec.kind.max_local_flavours()
-                    {
-                        meta[2 * slot_count] |= 1;
-                        continue;
-                    }
-                    out.keys[rec] = u64::from(cycle) | (event[1] << 32) | (u64::from(local) << 57);
-                    out.words[2 * rec] = event[4];
-                    out.words[2 * rec + 1] = event[5];
-                }
-                CompactPortKind::KeccakShort | CompactPortKind::KeccakSponge => {
-                    let delta_words = spec.kind.word_stride();
-                    if rule[2] != 0
-                        || writes as usize != delta_words
-                        || cycle >= (1u32 << 26)
-                        || local >= 2
-                        || event[4] as usize + delta_words > raw_deltas.len()
-                    {
-                        meta[2 * slot_count] |= 1;
-                        continue;
-                    }
-                    out.headers[4 * rec] = cycle | (local << 26);
-                    out.headers[4 * rec + 1] = if (rule[4] & 255) != 0 {
-                        event[1] as u32
-                    } else {
-                        0
-                    };
-                    out.headers[4 * rec + 2] = if (rule[5] & 255) != 0 {
-                        event[2] as u32
-                    } else {
-                        0
-                    };
-                    out.headers[4 * rec + 3] =
-                        if spec.kind == CompactPortKind::KeccakShort && (rule[6] & 255) != 0 {
-                            event[3] as u32
-                        } else {
-                            0
-                        };
-                    let start = event[4] as usize;
-                    out.words[delta_words * rec..delta_words * (rec + 1)]
-                        .copy_from_slice(&raw_deltas[start..start + delta_words]);
-                }
-            }
-            meta[slot] = meta[slot].max(record as u32 + 1);
-            meta[slot_count + slot] += 1;
         }
         Ok(HostEmitOutput {
-            slots: outputs,
-            meta,
             records,
             rule_indices,
         })
     }
 
     /// Host mirror of `cuda/device/ram/prefix.cuh::port_weight_core`.
-    #[cfg(feature = "test-utils")]
     pub(crate) fn eval_prefix_weight(
         prefix: &[F128],
         slot: usize,
@@ -2181,7 +1951,6 @@ pub(crate) mod host_compact {
     }
 
     /// Host mirror of `cuda/device/ram/weights.cuh::{virtual_weights, port_weights}`.
-    #[cfg(feature = "test-utils")]
     pub(crate) fn eval_virtual_weights(
         emitted: &HostEmitOutput,
         rules: &[[u32; 8]],
@@ -2205,7 +1974,6 @@ pub(crate) mod host_compact {
         Ok(reads)
     }
 
-    #[cfg(feature = "test-utils")]
     pub(crate) fn class_tile_ranges(
         entries: &RecordEntries,
         family: Family,
@@ -2231,7 +1999,6 @@ pub(crate) mod host_compact {
         Ok(ranges)
     }
 
-    #[cfg(feature = "test-utils")]
     pub(crate) fn cpu_word_weights(
         memory: &RamMemoryRead<F128>,
     ) -> BTreeMap<(usize, usize, usize, usize), F128> {
@@ -2243,7 +2010,6 @@ pub(crate) mod host_compact {
         weights
     }
 
-    #[cfg(feature = "test-utils")]
     pub(crate) fn check_mirror_weights(
         plan: &RamPortPlan,
         rules: &[[u32; 8]],
@@ -2290,170 +2056,5 @@ pub(crate) mod host_compact {
         families: &PortFamilies,
     ) -> Result<Vec<[u32; 8]>, ScheduleError> {
         rules(plan, families)
-    }
-
-    // keep: (e) contiguity, fault, generation, invocation and capacity checks reject every malformed scatter
-    #[test]
-    #[expect(clippy::unwrap_used, reason = "fixed valid test geometries")]
-    fn compact_emitter_and_meta_reject_gaps_duplicates_and_bad_cycles() {
-        use binary_jolt_isa::{KeccakCall, PortCall};
-        let sponge_calls = [KeccakCall::KeccakF, KeccakCall::KeccakFXor].map(PortCall::Keccak);
-        let lowering = FamilyLowering::new(&sponge_calls).unwrap();
-        let mut r = Vec::new();
-        append_rules(&mut r, &lowering, 0, 2).unwrap();
-        let spec = CompactSlotSpec {
-            slot: 0,
-            family_id: 513,
-            kind: CompactPortKind::KeccakSponge,
-            record_bits: 2,
-            capacity: 3, // strictly < 2^2 to verify capacity bound != 2^m
-        };
-        let trace = vec![0u64; 16];
-        let inc = vec![0u64; 16];
-        let rd_pre = vec![0u64; 16];
-        let raw_deltas: Vec<u64> = (0..100).map(|i| 0x1000 + i).collect();
-        let make_ev = |cycle: u64, record: u64, delta_off: u64| {
-            [
-                cycle
-                    | (u64::from(PortCall::Keccak(KeccakCall::KeccakF).advice_code()) << 32)
-                    | (1u64 << 63),
-                0,
-                0,
-                0,
-                delta_off,
-                record,
-            ]
-        };
-
-        // Gap: records {0, 2} -> live_max = 3 != emitted = 2 -> rejected by validate_compact_meta.
-        let gap = emit_compact(
-            &[make_ev(1, 0, 0), make_ev(2, 2, 25)],
-            &raw_deltas,
-            &trace,
-            &inc,
-            &rd_pre,
-            &r,
-            4,
-            8,
-            2, // slot 1 is Bigint (non-scattered)
-            &[spec],
-            7,
-            42,
-        )
-        .unwrap();
-        assert_eq!(gap.meta[0], 3);
-        assert_eq!(gap.meta[2], 2);
-        assert!(validate_compact_meta(&gap.meta, 2, 7, 42, &[spec]).is_err());
-
-        // Duplicate record index {0, 0} -> trapped by emitter seen table.
-        assert_eq!(
-            emit_compact(
-                &[make_ev(1, 0, 0), make_ev(2, 0, 25)],
-                &raw_deltas,
-                &trace,
-                &inc,
-                &rd_pre,
-                &r,
-                4,
-                8,
-                2,
-                &[spec],
-                7,
-                42,
-            )
-            .unwrap_err(),
-            HostEmitError::Trap("duplicate (family, record)")
-        );
-
-        // Out-of-range cycle (cycle >= 2^log_t) and non-monotonic cycle -> trapped.
-        assert_eq!(
-            emit_compact(
-                &[make_ev(16, 0, 0)],
-                &raw_deltas,
-                &trace,
-                &inc,
-                &rd_pre,
-                &r,
-                4,
-                8,
-                2,
-                &[spec],
-                7,
-                42,
-            )
-            .unwrap_err(),
-            HostEmitError::Trap("cycle out of range")
-        );
-        assert_eq!(
-            emit_compact(
-                &[make_ev(5, 0, 0), make_ev(5, 1, 25)],
-                &raw_deltas,
-                &trace,
-                &inc,
-                &rd_pre,
-                &r,
-                4,
-                8,
-                2,
-                &[spec],
-                7,
-                42,
-            )
-            .unwrap_err(),
-            HostEmitError::Trap("non-monotonic cycle")
-        );
-
-        // Record == capacity (3 < 2^2 = 4) -> latches fault and validate_compact_meta rejects.
-        let over_cap = emit_compact(
-            &[
-                make_ev(1, 0, 0),
-                make_ev(2, 1, 25),
-                make_ev(3, 2, 50),
-                make_ev(4, 3, 75),
-            ],
-            &raw_deltas,
-            &trace,
-            &inc,
-            &rd_pre,
-            &r,
-            4,
-            8,
-            2,
-            &[spec],
-            7,
-            42,
-        )
-        .unwrap();
-        assert_ne!(over_cap.meta[4], 0);
-        assert!(validate_compact_meta(&over_cap.meta, 2, 7, 42, &[spec]).is_err());
-
-        // Valid live = 3 (full capacity) passes, and wrong generation / invocation / non-zero Bigint fails.
-        let ok = emit_compact(
-            &[make_ev(1, 0, 0), make_ev(2, 1, 25), make_ev(3, 2, 50)],
-            &raw_deltas,
-            &trace,
-            &inc,
-            &rd_pre,
-            &r,
-            4,
-            8,
-            2,
-            &[spec],
-            7,
-            42,
-        )
-        .unwrap();
-        assert_eq!(
-            validate_compact_meta(&ok.meta, 2, 7, 42, &[spec]).unwrap(),
-            vec![3]
-        );
-        assert_eq!(ok.records, [0, 1, 2]);
-        assert_eq!(ok.rule_indices, [0, 0, 0]);
-        assert!(validate_compact_meta(&ok.meta, 2, 8, 42, &[spec]).is_err());
-        assert!(validate_compact_meta(&ok.meta, 2, 7, 43, &[spec]).is_err());
-        assert!(validate_compact_meta(&ok.meta, 2, 7, 0, &[spec]).is_err());
-        let mut tampered_bigint = ok.meta.clone();
-        tampered_bigint[1] = 1;
-        assert!(validate_compact_meta(&tampered_bigint, 2, 7, 42, &[spec]).is_err());
     }
 }

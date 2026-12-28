@@ -1175,18 +1175,6 @@ impl CudaSession<'_> {
             .compact_port_reservation(proof)
     }
 
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(in crate::backend) fn compact_port_ingress(
-        &self,
-        families: &FamilyDescriptor,
-        expected: CompactPortIdentity,
-        invocation: u64,
-    ) -> Result<CompactPortIngress, ScheduleError> {
-        self.shape
-            .memory_layouts_for(families)
-            .compact_port_ingress(expected, invocation)
-    }
-
     pub(in crate::backend) fn take_compact_port_ingress(
         &self,
         families: &FamilyDescriptor,
