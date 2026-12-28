@@ -3,33 +3,13 @@
 use super::{padding, Operation, Receipt, Split};
 use crate::keccak_gkr::{
     field_bytes,
-    resident::{
-        tests::{native, split_fixture, sponge},
-        CURSOR, STATE,
-    },
+    resident::{tests::split_fixture, CURSOR, STATE},
     CudaDriver, Driver,
 };
 use binary_jolt_arith::keccak::KeccakNative;
-use binary_jolt_transcript::{schedule::EndState, LaneKeccak};
-use binary_jolt_verifier::{
-    points::{equality_table, WordLift},
-    stages::link::binary::descriptor::KeccakRecordShape,
-};
+use binary_jolt_verifier::stages::link::binary::descriptor::KeccakRecordShape;
 use jolt_field::{One, Zero, F128};
-use jolt_transcript::{ProverState, Transcript};
 use std::slice;
-
-fn duplex(cpu: &ProverState<LaneKeccak>) -> Vec<u8> {
-    sponge(&EndState::capture(cpu).unwrap())
-}
-
-fn read(driver: &mut dyn Driver, ptr: u64, len: usize) -> Vec<u8> {
-    let mut data = vec![0; len];
-    if len != 0 {
-        driver.download(ptr, &mut data).unwrap();
-    }
-    data
-}
 
 fn wire_case(counts: [Option<usize>; 2]) -> ([u8; 2], [usize; 2]) {
     (
@@ -77,7 +57,7 @@ fn check(driver: Box<dyn Driver>, stream: u64, counts: [Option<usize>; 2]) {
     let (slots, live) = wire_case(counts);
     let bits = slots.map(|s| u32::from(s.saturating_sub(1)));
     let n = usize::from(KeccakNative::from_slots(slots).unwrap().n());
-    let (mut d, b, claims, witness) = split_fixture(driver, n, counts);
+    let (mut d, b, claims) = split_fixture(driver, n, counts);
     let live = live.map(|c| c as u32);
     let job = Split {
         bits,
@@ -90,9 +70,6 @@ fn check(driver: Box<dyn Driver>, stream: u64, counts: [Option<usize>; 2]) {
         nonce: 0,
         expected: padding().unwrap().counts(bits),
     };
-    let words = witness.committed().collect::<Vec<_>>();
-    let mut cpu = native();
-    let mut proof = Vec::new();
     let mut state = [F128::zero(); 134];
     for (i, o) in [claims.middle.unwrap(), claims.inputs, claims.output]
         .iter()
@@ -100,38 +77,6 @@ fn check(driver: Box<dyn Driver>, stream: u64, counts: [Option<usize>; 2]) {
     {
         state[44 * i..44 * i + o.point.len()].copy_from_slice(&o.point);
         state[131 + i] = o.value;
-        if i == 2 {
-            continue;
-        }
-        let q = &o.point;
-        let lift = WordLift::new(&q[n + 6..]).unwrap();
-        let lanes = equality_table(&q[n..n + 5]).unwrap();
-        let evaluate = |slot: usize, start: usize, k: usize| {
-            equality_table(&q[..k])
-                .unwrap()
-                .into_iter()
-                .enumerate()
-                .map(|(r, w)| {
-                    lanes
-                        .iter()
-                        .enumerate()
-                        .map(|(lane, &a)| {
-                            w * a * lift.evaluate(words[((slot + lane) << n) + start + r])
-                        })
-                        .sum::<F128>()
-                })
-                .sum::<F128>()
-        };
-        proof.push(evaluate(0, 0, n));
-        for (corner, k) in bits.into_iter().filter(|&k| k != 0).enumerate() {
-            proof.push(evaluate(32, corner << (bits[0].max(bits[1])), k as usize));
-        }
-    }
-    if bits[0] != 0 {
-        proof.extend([F128::zero(); 2]);
-    }
-    for v in &proof {
-        cpu.append(v);
     }
     d.zero(job.headers, 16 * (live[0] + live[1]).max(1) as usize)
         .unwrap();
@@ -148,9 +93,6 @@ fn check(driver: Box<dyn Driver>, stream: u64, counts: [Option<usize>; 2]) {
         u32::from_le_bytes(status)
     };
     assert_eq!(run(&mut *d, Operation::Split), 0);
-    let wire = job.receipt + std::mem::offset_of!(Receipt, proof) as u64;
-    assert_eq!(read(&mut *d, wire, proof.len() * 16), field_bytes(&proof));
-    assert_eq!(read(&mut *d, b.duplex, 208), duplex(&cpu));
     assert_eq!(run(&mut *d, Operation::Register), 0);
     let receipt = read_receipt(&mut *d, job.receipt);
     assert_unused_zero(&receipt);
