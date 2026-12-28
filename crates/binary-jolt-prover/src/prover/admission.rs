@@ -693,10 +693,11 @@ fn scan_and_select<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
         .as_ref()
         .map(TraceCalls::counts)
         .unwrap_or_default();
-    let straddles = configuration
-        .zicclsm()
-        .then(|| straddle_counts(&inputs.straddles))
-        .unwrap_or([0; RecordType::STRADDLE_CLASSES]);
+    let straddles = if configuration.zicclsm() {
+        straddle_counts(&inputs.straddles)
+    } else {
+        [0; RecordType::STRADDLE_CLASSES]
+    };
     let counts = inputs.arithmetic_counts();
     let declared = calls
         .declare(
@@ -795,7 +796,7 @@ pub(super) fn admit_owned_with_base_in_pool<'a, 'w, S: BitsCommitmentDriver>(
                 }
                 if preallocate_rows {
                     scope.spawn(|_| {
-                        base_rows_res = family::prepare_base_rows(trace, families).map(Some)
+                        base_rows_res = family::prepare_base_rows(trace, families).map(Some);
                     });
                 }
                 if !routes.is_warm(&trace_layout, layout, straddle_load) {
@@ -1083,18 +1084,16 @@ fn program_words_match(
             .all(|(left, right)| left == right)
 }
 
+type WordSlice<'a> = &'a [(u64, u64)];
+
 fn split_advice_ram<'a>(
-    initial_ram: &'a [(u64, u64)],
-    input_words: &[(u64, u64)],
-    image_slice: &[(u64, u64)],
-) -> Result<(&'a [(u64, u64)], &'a [(u64, u64)]), AdviceError> {
-    let program_len = input_words
-        .len()
-        .checked_add(image_slice.len())
-        .ok_or(AdviceError::Replay)?;
-    let split = initial_ram
-        .len()
-        .checked_sub(program_len)
+    initial_ram: WordSlice<'a>,
+    input_words: WordSlice<'_>,
+    image_slice: WordSlice<'_>,
+) -> Result<(WordSlice<'a>, WordSlice<'a>), AdviceError> {
+    let program_len = input_words.len().checked_add(image_slice.len());
+    let split = program_len
+        .and_then(|len| initial_ram.len().checked_sub(len))
         .ok_or(AdviceError::Replay)?;
     Ok(initial_ram.split_at(split))
 }
