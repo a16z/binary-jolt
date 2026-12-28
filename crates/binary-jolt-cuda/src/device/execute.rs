@@ -13,8 +13,9 @@ use std::ptr;
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::integer::MOpcode;
+use binary_jolt_arith::straddle::{kind_code, Family};
 use binary_jolt_arith::{
-    straddle, BitsBuilder, BitsRow, Bytecode, BytecodeRow, Chunk, CycleFacts, Layout, Variant,
+    BitsBuilder, BitsRow, Bytecode, BytecodeRow, Chunk, Configuration, CycleFacts, Layout, Variant,
     WORD_BYTES,
 };
 use binary_jolt_isa::PortCall;
@@ -502,11 +503,11 @@ impl ExecProgram {
 
         let mut straddle_domains = [[NO_RECORD_DOMAIN; 8]; STRADDLE_KIND_SLOTS];
         if domains.count != 0 {
-            for family in straddle::Family::ALL {
+            for family in Family::ALL {
                 for &pair in family.pairs() {
                     let ordinal = RecordType::straddle_ordinal(pair)
                         .ok_or(ExecError::Geometry("straddle ordinal missing"))?;
-                    let kind_code = straddle::kind_code(pair.kind)
+                    let kind_code = kind_code(pair.kind)
                         .ok_or(ExecError::Geometry("straddle kind code missing"))?;
                     let dom = *domains
                         .straddles
@@ -733,7 +734,7 @@ fn port_spec_id(call: MemoryCall) -> Option<u8> {
 
 fn lower_exec_inst(
     row: &BytecodeRow,
-    config: binary_jolt_arith::Configuration,
+    config: Configuration,
     record_domain: u8,
 ) -> Result<ExecInst, ExecError> {
     let Some(variant) = row.variant else {
