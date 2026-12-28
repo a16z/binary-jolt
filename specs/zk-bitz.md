@@ -578,7 +578,8 @@ the next power of two of its partial bits and quotient digits as its
 auxiliary capacity. The prover's PIOP still discards `theta`, so no
 prover derives `u_*` and the `lambda_i` yet. Only a test derives them as the
 verifier does, by replaying the verifier's prime-field phase on the body of
-the PIOP component alone, since no admitted schedule has a pad block. The
+the PIOP component alone, since release admission selects no schedule with a pad
+block; only the experimental route does. The
 claims on the pad bits are dense weights on `J_bits`, with zero weight on
 every bit of the region that the pad block does not read. Before it draws
 the auxiliary coefficients, the verifier registers each pad-bit claim as a
