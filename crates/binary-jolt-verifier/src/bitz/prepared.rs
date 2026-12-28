@@ -65,11 +65,7 @@ impl PinnedArithmetic {
             || layout.shared_width() != plan.shared_width.map(usize::from)
             || layout.log_bits() != usize::from(plan.layout.log_N)
             || layout.log_slots() != usize::from(plan.log_records)
-            || plan
-                .schedule
-                .levels
-                .first()
-                .is_none_or(|level| usize::from(level.n()) != layout.log_bits())
+            || plan.schedule.levels.input_logs()[0].map(usize::from) != Some(layout.log_bits())
         {
             return Err(ProofDecodeError::ProofShape);
         }
