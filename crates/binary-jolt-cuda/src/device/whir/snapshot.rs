@@ -542,7 +542,6 @@ pub(crate) mod tests {
         use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
         use tracing_subscriber::registry::LookupSpan;
 
-        use crate::device::whir::LEVEL_ZERO_CHALLENGE_FOLD;
         use crate::DeviceTelemetry;
 
         struct Folds {
@@ -584,11 +583,7 @@ pub(crate) mod tests {
         let level = schedule.levels().first().unwrap();
         assert_eq!(level.kind.fold_form(), form);
         assert!(level.k > 0);
-        let (span, expected) = if cfg!(feature = "cuda") {
-            ("cuda.whir.open.level_zero_batch", 1)
-        } else {
-            (LEVEL_ZERO_CHALLENGE_FOLD, level.k)
-        };
+        let (span, expected) = ("cuda.whir.open.level_zero_batch", 1);
         let folds = Arc::new(AtomicUsize::new(0));
         let subscriber = tracing_subscriber::registry().with(Folds {
             span,

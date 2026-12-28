@@ -12,7 +12,7 @@ use binary_jolt_pcs::backend::{CheckedCommitShape, PcsExecutionError};
 #[cfg(feature = "cuda")]
 use binary_jolt_pcs::commit::commit_with_plan;
 #[cfg(feature = "cuda")]
-use binary_jolt_pcs::open::open;
+use binary_jolt_pcs::open::{open, open_stream};
 #[cfg(feature = "cuda")]
 use binary_jolt_pcs::opening_search::GrindSite;
 #[cfg(feature = "cuda")]
@@ -37,8 +37,8 @@ use jolt_field::F128;
 use super::grind::grind_reply;
 #[cfg(feature = "cuda")]
 use super::{
-    commit, commit_claimed_with, grind_on, ArenaLaunch, ArenaStream, ClaimedRows, FoldedWhirOracle,
-    WhirStream, WhirWorkspace, LANES, LEAF_BYTES,
+    commit_claimed_with, grind_on, stage_rows, ArenaLaunch, ArenaStream, ClaimedRows,
+    FoldedWhirOracle, WhirWorkspace, LANES, LEAF_BYTES,
 };
 use super::{FoldedWhirError, Span, WhirArena};
 #[cfg(feature = "cuda")]
@@ -105,14 +105,6 @@ fn columns(rows: &[[u64; 4]], point: &[F128]) -> Vec<F128> {
     columns
 }
 
-#[cfg(feature = "cuda")]
-fn proof_bytes(geometry: BitsGeometry, proof: &WhirOpeningProof) -> Vec<u8> {
-    let schedule = Schedule::public_trace(geometry, ParameterSet::default()).unwrap();
-    let mut bytes = Vec::new();
-    proof.write_for_schedule(&mut bytes, &schedule).unwrap();
-    bytes
-}
-
 /// One opening of fixed rows, with the CPU prover's commitment and proof bytes.
 #[cfg(feature = "cuda")]
 struct Case {
@@ -129,6 +121,8 @@ struct Case {
 #[cfg(feature = "cuda")]
 impl Case {
     fn with_suite(log_rows: usize, suite: HashSuite) -> Self {
+        use binary_jolt_transcript::schedule::Output as WireOutput;
+
         let rows = rows(log_rows);
         let row_point: Vec<F128> = (0..log_rows as u128)
             .map(|i| F128::from_raw(0x1234 + i))
@@ -144,7 +138,8 @@ impl Case {
             column_point: &column_point,
             columns: &columns,
         };
-        let proof = proof_bytes(geometry, &open(state, &opening, &mut cpu).unwrap());
+        let mut wire = WireOutput::default();
+        open_stream(state, &opening, &mut cpu, &mut wire).unwrap();
         Self {
             suite,
             geometry,
@@ -153,7 +148,7 @@ impl Case {
             column_point,
             columns,
             commitment,
-            proof,
+            proof: wire.into_bytes(),
         }
     }
 
@@ -173,14 +168,17 @@ impl Case {
         oracle: FoldedWhirOracle,
         transcript: &mut T,
     ) {
+        use binary_jolt_transcript::schedule::Output as WireOutput;
+        use binary_jolt_verifier::proof::stream::Stream;
+        use binary_jolt_verifier::whir::merkle::MerkleScratch;
+
         assert_eq!(*commitment, self.commitment);
-        let proof = oracle.open(&self.opening(), transcript).unwrap();
-        assert_eq!(
-            proof_bytes(self.geometry, &proof),
-            self.proof,
-            "{:?}",
-            self.geometry
-        );
+        let mut wire = WireOutput::default();
+        oracle
+            .open_stream(&self.opening(), transcript, &mut wire)
+            .unwrap();
+        let bytes = wire.into_bytes();
+        assert_eq!(bytes, self.proof, "{:?}", self.geometry);
         let mut verifier = recorded_fixture(b"folded-whir");
         let public = TraceOpening::Public;
         let verified = WhirBits::verify_commit(
@@ -192,7 +190,16 @@ impl Case {
             &mut verifier,
         )
         .unwrap();
-        WhirBits::verify_opening(&(), verified, &self.opening(), &proof, &mut verifier).unwrap();
+        let mut stream = Stream::new(&bytes, 0);
+        WhirBits::verify_opening_stream(
+            verified,
+            &self.opening(),
+            &mut stream,
+            &mut verifier,
+            &mut MerkleScratch::default(),
+        )
+        .unwrap();
+        stream.finish().unwrap();
     }
 }
 
@@ -281,18 +288,6 @@ fn assert_trace_refusals(
     // Mismatched plan: wrong row region on ctx and missing codeword on a bare plan.
     let bigger = commit_shape(log_rows + 1, suite);
     let mut transcript = recorded_fixture(b"folded-whir");
-    assert!(matches!(
-        commit(
-            ctx,
-            ctx.resident_rows(row_count * 2),
-            bigger.clone(),
-            &mut transcript
-        ),
-        Err(PcsExecutionError::Backend(FoldedWhirError::Region {
-            name: "committed rows",
-            ..
-        }))
-    ));
     let staged = ClaimedRows::claim(ctx.whir_workspace(), row_count * 2).unwrap();
     assert!(matches!(
         commit_claimed_with(ctx, staged, bigger, &mut transcript, None),
@@ -311,7 +306,7 @@ fn assert_trace_refusals(
         })
     ));
 
-    // Foreign claimed and resident rows are refused with Binding and release their claim.
+    // Foreign claimed rows are refused with Binding and release their claim.
     let foreign = Arc::<WhirWorkspace>::default();
     let foreign_claimed = ClaimedRows::claim(&foreign, row_count).unwrap();
     assert!(claimed(&foreign));
@@ -320,15 +315,6 @@ fn assert_trace_refusals(
         Err(PcsExecutionError::Backend(FoldedWhirError::Binding))
     ));
     assert!(!claimed(&foreign));
-    assert!(matches!(
-        commit(
-            ctx,
-            foreign.resident_rows(row_count),
-            shape.clone(),
-            &mut transcript
-        ),
-        Err(PcsExecutionError::Backend(FoldedWhirError::Binding))
-    ));
 
     // Wrong row count is refused with Rows and releases the claim.
     let short_claimed = ClaimedRows::claim(ctx.whir_workspace(), row_count / 2).unwrap();
@@ -340,18 +326,6 @@ fn assert_trace_refusals(
         })) if rows == row_count / 2 && expected == row_count
     ));
     assert!(!claimed(ctx.whir_workspace()));
-    assert!(matches!(
-        commit(
-            ctx,
-            ctx.resident_rows(row_count / 2),
-            shape.clone(),
-            &mut transcript
-        ),
-        Err(PcsExecutionError::Backend(FoldedWhirError::Rows {
-            rows,
-            expected
-        })) if rows == row_count / 2 && expected == row_count
-    ));
 
     // Spilled digest and regeneration outputs are refused by admit without launching.
     let digests = |output| ArenaLaunch::Digests {
@@ -415,30 +389,29 @@ fn device_trace_open_matches_cpu(log_t: u32, sheets: u32, log_rows: usize, retai
         assert_eq!(arena.retain_codeword, retained);
         assert_trace_refusals(&ctx, &arena, &commit_shape, log_t, sheets, log_rows, suite);
         let case = Case::with_suite(log_rows, suite);
-        let rows = ArenaStream(ctx.clone());
-        rows.upload(arena.rows.offset, case.rows.as_flattened())
-            .unwrap();
+        let staged = stage_rows(
+            &ctx,
+            arena.rows.offset,
+            case.rows.len(),
+            case.rows.as_flattened(),
+        )
+        .unwrap();
         let mut transcript = recorded_fixture(b"folded-whir");
-        let resident = ctx.resident_rows(case.rows.len());
-        let (commitment, oracle) =
-            commit(&ctx, resident, commit_shape.clone(), &mut transcript).unwrap();
+        let (commitment, oracle) = commit_claimed_with(
+            &ctx,
+            staged,
+            commit_shape,
+            transcript.integer_prover_transcript(),
+            None,
+        )
+        .unwrap();
         // Workspace stays claimed while the trace oracle lives, and reclaims after drop.
         assert!(oracle.belongs_to(ctx.whir_workspace()));
         assert!(matches!(
             ClaimedRows::claim(ctx.whir_workspace(), case.rows.len()),
             Err(FoldedWhirError::Claimed)
         ));
-        let mut extra = recorded_fixture(b"folded-whir");
-        assert!(matches!(
-            commit(
-                &ctx,
-                ctx.resident_rows(case.rows.len()),
-                commit_shape,
-                &mut extra,
-            ),
-            Err(PcsExecutionError::Backend(FoldedWhirError::Claimed))
-        ));
-        case.check(&commitment, oracle, &mut transcript);
+        case.check(&commitment, oracle, transcript.integer_prover_transcript());
         let reclaimed = ClaimedRows::claim(ctx.whir_workspace(), case.rows.len()).unwrap();
         assert!(reclaimed.belongs_to(ctx.whir_workspace()));
         drop(reclaimed);
