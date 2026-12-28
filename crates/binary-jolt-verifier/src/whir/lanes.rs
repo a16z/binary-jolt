@@ -7,6 +7,7 @@ use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
 use crate::commitment::StaticGeometry;
 use crate::grinding::GrindBits;
+use crate::stages::memory::records;
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 
@@ -424,8 +425,7 @@ pub fn classes_allowance(log_T: u32) -> Option<u64> {
 }
 
 /// The most pads that the reserved crossing classes of a private front at `log_T` add:
-/// the records host over the [`classes_allowance`] `A`, with an exit of `2 + 3 log_T`
-/// fields and three fields for each of its `log₂ A` rounds, and the growth of the family
+/// the [`records::pads`] of the records host over the [`classes_allowance`] `A`, and the growth of the family
 /// stages with both straddle kinds present. The straddle pointer has `d_c = ceil(log_T / 4)`
 /// cycle digits and `d_b = ceil(log_K_ram / 4)` base digits, and its table takes at most
 /// `r = log₂ A + 1` rounds, in which the bytecode batch rises from degree 2 to
@@ -433,10 +433,10 @@ pub fn classes_allowance(log_T: u32) -> Option<u64> {
 /// `log_K_bytecode ≥ 1` rounds (`specs/zk-whir.md`, "Ordinary layout").
 pub fn crossing_pads(log_T: u32) -> Option<u64> {
     let t = u64::from(log_T);
-    let rounds = u64::from(classes_allowance(log_T)?.ilog2());
+    let host = u64::try_from(records::pads(usize::try_from(log_T).ok()?)?).ok()?;
+    let r = u64::from(classes_allowance(log_T)?.ilog2()) + 1;
     let digits = t.div_ceil(4) + u64::try_from(MAX_LOG_K_RAM.div_ceil(4)).ok()?;
-    let r = rounds + 1;
-    Some(2 + 3 * t + 3 * rounds + 13 * t.div_ceil(4) + 146 + t + digits * r + 2 * rounds)
+    Some(host + 13 * t.div_ceil(4) + 146 + t + digits * r + 2 * (r - 1))
 }
 
 /// The first bit of the Classes range in the shape stream of a public Single:
@@ -449,9 +449,9 @@ pub fn classes_start(log_T: u32, n_bc: usize) -> Option<u64> {
 }
 
 /// `W`, the shape bits of a public Single without advice: the Classes range
-/// of `1 + log_T` bits for each of the [`classes_allowance`] records after
-/// [`classes_start`]. The reserved crossing classes fill the range from its
-/// start, and the integer stream is empty.
+/// of `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`].
+/// The reserved crossing classes fill a prefix of each column, and the integer
+/// stream is empty.
 pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
     let classes = classes_allowance(log_T)?.checked_mul(u64::from(log_T) + 1)?;
     classes_start(log_T, n_bc)?.checked_add(classes)

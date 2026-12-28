@@ -453,7 +453,8 @@ following coefficient sequence after the main block.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
   `Σ_c B_c > A_t` with a typed error before any payload, and it refuses a front that
-  reserves an M, Xbigint or Keccak class. It admits Xgf128 and Zbc classes, which stay
+  reserves a Keccak class. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
+  which release admission refuses. It admits Xgf128 and Zbc classes, which stay
   outside the Classes range and the records host for now: their family stages read the
   capacity tiles, and the prover refuses a class whose live count is below its capacity
   with a typed error, since no neutral record fills it yet. Their pads are not in the

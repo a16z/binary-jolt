@@ -20,9 +20,9 @@ native layout of `check_layout`. Rust keeps it when no record placement replaces
 Keccak family is live
 (`crates/binary-jolt-verifier/src/statement.rs::FamilyDescriptor::with_retained_layout`), and the M
 placement runs only under M without Xbigint
-(`crates/binary-jolt-verifier/src/statement/integer.rs:57`). Otherwise the retained search
+(`crates/binary-jolt-verifier/src/statement/integer.rs:59`). Otherwise the retained search
 (`crates/binary-jolt-verifier/src/stages/link/binary/descriptor.rs:741`) or the M placement
-(`crates/binary-jolt-verifier/src/statement/integer.rs:65`) may select other chunk counts. The
+(`crates/binary-jolt-verifier/src/statement/integer.rs:67`) may select other chunk counts. The
 placement's widths still pass the layout facts for every admitted header whose M and Xbigint
 placement keeps its base layout or takes a chunk-count candidate
 (`Shape.HeaderAdmitted.placementLayoutFacts`).

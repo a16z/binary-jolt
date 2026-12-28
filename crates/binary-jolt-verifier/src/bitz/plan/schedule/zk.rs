@@ -12,8 +12,9 @@ use super::super::layout::Present;
 use super::super::prime::{Charge, PrimeSource, ZkSites};
 use super::super::{check_trace_length, present_records, schedule_request, IntegerShape};
 use super::{expected_charge, fq_sends, weigh, BitzVersion, Counts, FqSites, PlanError};
-use super::{Pricing, ScheduleRequest};
+use super::{Pricing, Schedule, ScheduleRequest};
 use crate::bitz::piop::{IntegerPads, RESIDUAL_ROUNDS};
+use crate::bitz::plan::AuxRoot;
 
 /// The counts of the zero-knowledge price that no Rust code derives yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,18 +75,37 @@ impl ZkInputs {
     }
 }
 
-/// The selected zero-knowledge schedule: the least candidate in key order, the integer pads
-/// at its `r_max`, and its pad-block chain.
+/// The selected zero-knowledge schedule: the least candidate in key order whose pad-block
+/// chain has an auxiliary root, the integer pads at its `r_max`, that chain and its root, and
+/// the work cap it was priced under.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZkSchedule {
     pub candidate: ZkCandidate,
     pub pads: IntegerPads,
     pub levels: Levels,
+    pub aux: Option<AuxRoot>,
+    pub work_cap: u64,
+}
+
+impl ZkSchedule {
+    /// `clear`, the clear schedule of the same reservation, under this selection: its prime
+    /// source and work, and its pad-block chain with that chain's auxiliary root. The sites,
+    /// grind, byte and exponentiation estimates stay the clear schedule's.
+    pub fn schedule(&self, clear: &Schedule) -> Schedule {
+        Schedule {
+            prime: self.candidate.source,
+            sampler_work: self.candidate.sampler_work,
+            work: self.candidate.work,
+            aux: self.aux,
+            levels: self.levels.clone(),
+            ..clear.clone()
+        }
+    }
 }
 
 /// Selects the zero-knowledge schedule of a reservation, or `None` without reserved records.
 /// The caller checks the record law first, as admission does. [`PlanError::NoSchedule`] when
-/// no candidate fits.
+/// no candidate fits or no fitting candidate's chain has a feasible auxiliary root.
 pub fn zk_schedule(
     shape: &IntegerShape,
     version: &BitzVersion,
@@ -96,19 +116,26 @@ pub fn zk_schedule(
         return Ok(None);
     }
     let request = ZkRequest::new(&present, version)?;
-    let candidates = request.candidates(version, inputs, true)?;
-    let candidate = candidates.into_iter().next().ok_or(PlanError::NoSchedule)?;
-    let pads = request.pads(candidate.r_max)?;
-    let rows = (
-        candidate.witness.rows.as_slice(),
-        candidate.pad.rows.as_slice(),
-    );
-    let levels = Levels::blocks(request.request.log_N, rows, &pads, version)?;
-    Ok(Some(ZkSchedule {
-        candidate,
-        pads,
-        levels,
-    }))
+    for candidate in request.candidates(version, inputs, true)? {
+        let pads = request.pads(candidate.r_max)?;
+        let rows = (
+            candidate.witness.rows.as_slice(),
+            candidate.pad.rows.as_slice(),
+        );
+        let levels = Levels::blocks(request.request.log_N, rows, &pads, version)?;
+        let aux = AuxRoot::planned(&levels, version)?;
+        if aux.is_none() && levels.aux_layout().capacity_log().is_some() {
+            continue;
+        }
+        return Ok(Some(ZkSchedule {
+            candidate,
+            pads,
+            levels,
+            aux,
+            work_cap: inputs.work_cap,
+        }));
+    }
+    Err(PlanError::NoSchedule)
 }
 
 /// Every reserved M and Xbigint record of `shape`, after the trace and model checks of the

@@ -13,7 +13,8 @@ use crate::residual::{self, Grinds, ResidualError, ResidualProof};
 use crate::rows::{Counting, Plan, Recorded, Recording};
 use crate::scheme::{bind_trace, join_tags, ZkBits};
 use binary_jolt_arith::{
-    family::capacity::{RecordType, Reservations},
+    family::capacity::{RecordType, Reservation, Reservations},
+    integer::MOpcode,
     TraceExponent,
 };
 use binary_jolt_verifier::{
@@ -22,7 +23,9 @@ use binary_jolt_verifier::{
         RegistrationDescriptor,
     },
     admission::wire_bound::BackendWireBound,
+    admission::AdmissionError,
     advice::{AdviceError, AdvicePolicy, AdviceRegion},
+    bitz::plan::{IntegerClass, IntegerShape},
     commitment::{BitsCommitmentScheme, StaticGeometry},
     domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
@@ -32,6 +35,7 @@ use binary_jolt_verifier::{
     proof::{
         admit_declarations, at_field, check_length, format_error, padded, read_advice_binding,
         read_ram_exponent, read_trace_exponent, shape_header, stream::Stream,
+        Header as ClearHeader,
     },
     stages::memory::bytecode::lookup::wire_allowance,
     statement::CheckedInputs,
@@ -435,10 +439,12 @@ pub struct Front<'s> {
 
 impl<'s> Front<'s> {
     /// The front that `preprocessing` admits at `shape` with `reservations`.
-    /// Only the crossing classes have a records host, and more crossing
-    /// records than the Classes allowance are refused (`specs/zk-whir.md`,
-    /// "Ordinary layout"). Xgf128 and Zbc classes are checked by their
-    /// family stages over capacity tiles; any other reservation is refused.
+    /// The integer classes run the BitZ front under the row's ZK schedule
+    /// (`specs/zk-bitz.md`, "Planner and admission"). Only the crossing
+    /// classes have a records host, and more crossing records than the
+    /// Classes allowance are refused (`specs/zk-whir.md`, "Ordinary layout").
+    /// Xgf128 and Zbc classes are checked by their family stages over
+    /// capacity tiles; Keccak reservations are refused.
     pub fn new(
         preprocessing: &'s VerifierPreprocessing<ZkBits>,
         statement: &'s Statement,
@@ -446,13 +452,20 @@ impl<'s> Front<'s> {
         reservations: Reservations,
     ) -> Result<Self, EntryError> {
         let mut records = 0_u64;
+        let mut integer = IntegerShape {
+            counts: [0; IntegerClass::COUNT],
+            log_T: shape.0.get(),
+        };
         for reservation in &reservations {
+            let capacity = u64::from(reservation.capacity());
             match reservation.ty() {
-                RecordType::StraddleLoad(_) | RecordType::StraddleStore(_) => {
-                    records += u64::from(reservation.capacity());
+                RecordType::M(_) | RecordType::Bigint(_) => {
+                    let class = integer_class(reservation.ty()).ok_or_else(length)?;
+                    *integer.counts.get_mut(class).ok_or_else(length)? = capacity;
                 }
+                RecordType::StraddleLoad(_) | RecordType::StraddleStore(_) => records += capacity,
                 RecordType::GfMultiply(_) | RecordType::CarrylessMultiply(_) => {}
-                RecordType::M(_) | RecordType::Bigint(_) | RecordType::Keccak(_) => {
+                RecordType::Keccak(_) => {
                     return Err(DomainError::Context("reserved classes").into());
                 }
             }
@@ -461,10 +474,12 @@ impl<'s> Front<'s> {
         if records > allowance {
             return Err(EntryError::Classes { records, allowance });
         }
-        let (header, checked) = shape_header(preprocessing, statement, shape, reservations, None)?;
+        let (mut header, checked) =
+            shape_header(preprocessing, statement, shape, reservations, None)?;
         let row = checked.families().registration_digest();
         let row = row.ok_or(DomainError::NotAdmitted)?;
         let row = preprocessing.admission().resolve_row(&row)?;
+        let checked = with_bitz(row, checked, &integer, &mut header)?;
         let schedule = row.private_trace_schedule(checked.trace_exponent().get().into());
         let schedule = schedule.map_err(opening_error)?;
         let join = checked.static_geometry();
@@ -742,3 +757,41 @@ fn length() -> BinaryJoltVerifierError {
 
 #[cfg(test)]
 mod tests;
+
+/// The dense catalog position of an integer record class.
+fn integer_class(ty: RecordType) -> Option<usize> {
+    match ty {
+        RecordType::M(opcode) => Some(IntegerClass::of_opcode(opcode) as usize),
+        RecordType::Bigint(flavour) => Some(MOpcode::ALL.len() + usize::from(flavour.index())),
+        RecordType::GfMultiply(_)
+        | RecordType::Keccak(_)
+        | RecordType::CarrylessMultiply(_)
+        | RecordType::StraddleLoad(_)
+        | RecordType::StraddleStore(_) => None,
+    }
+}
+
+/// `checked` under the BitZ schedule that `row` selects for `shape`, with
+/// `header`'s bound repriced for it. Only the experimental route selects one,
+/// so release refuses integer records.
+fn with_bitz<'s>(
+    row: &RegistrationDescriptor,
+    checked: CheckedInputs<'s, ZkBits>,
+    shape: &IntegerShape,
+    header: &mut ClearHeader<'static, u64, Reservation>,
+) -> Result<CheckedInputs<'s, ZkBits>, BinaryJoltVerifierError> {
+    if shape.counts.iter().all(|&count| count == 0) {
+        return Ok(checked);
+    }
+    #[cfg(feature = "test-utils")]
+    if let Some(selected) = row
+        .bitz_zk_schedule(shape)
+        .map_err(ProofDecodeError::from)?
+    {
+        let checked = checked.with_zk_schedule(&selected)?;
+        header.reprice(&checked)?;
+        return Ok(checked);
+    }
+    let _ = (row, header);
+    Err(ProofDecodeError::from(AdmissionError::RouteUndefined).into())
+}
