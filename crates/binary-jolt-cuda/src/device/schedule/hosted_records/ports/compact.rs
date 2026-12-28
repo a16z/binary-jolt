@@ -4,10 +4,14 @@
 
 use std::ffi::c_void;
 use std::mem::size_of;
+use std::ptr;
 
 #[cfg(not(feature = "cuda"))]
 use crate::device::ffi::ERROR_NO_DEVICE;
-use crate::device::ffi::{Handle, Status};
+use crate::device::ffi::{
+    cuda_event_create_with_flags, cuda_event_destroy, cuda_event_elapsed_time,
+    cuda_event_record_with_flags, Handle, Status, EVENT_RECORD_EXTERNAL, SUCCESS,
+};
 #[cfg(feature = "cuda")]
 use crate::device::telemetry;
 
@@ -693,6 +697,37 @@ pub unsafe fn launch_compact_port_pushed_prebank(
     _: Handle,
 ) -> Status {
     ERROR_NO_DEVICE
+}
+
+/// Owned CUDA event recorded with `cudaEventRecordExternal` inside a captured batch graph.
+pub(crate) struct ExternalEvent(Handle);
+
+impl ExternalEvent {
+    pub(crate) fn new() -> Option<Self> {
+        let mut handle = ptr::null_mut();
+        // SAFETY: the caller has selected the active CUDA device and `&raw mut handle` is writable.
+        let status = unsafe { cuda_event_create_with_flags(&raw mut handle, 0) };
+        (status == SUCCESS && !handle.is_null()).then_some(Self(handle))
+    }
+
+    pub(crate) fn record_external(&self, stream: Handle) -> Status {
+        // SAFETY: `self.0` was created on the active device and `stream` belongs to it.
+        unsafe { cuda_event_record_with_flags(self.0, stream, EVENT_RECORD_EXTERNAL) }
+    }
+
+    pub(crate) fn elapsed_ms(start: &Self, end: &Self) -> Option<f64> {
+        let mut ms = 0.0_f32;
+        // SAFETY: both events were recorded on the completed stream before querying elapsed time.
+        let status = unsafe { cuda_event_elapsed_time(&raw mut ms, start.0, end.0) };
+        (status == SUCCESS && ms.is_finite()).then(|| f64::from(ms))
+    }
+}
+
+impl Drop for ExternalEvent {
+    fn drop(&mut self) {
+        // SAFETY: `self.0` is an owned non-null CUDA event handle.
+        let _ = unsafe { cuda_event_destroy(self.0) };
+    }
 }
 
 #[cfg(all(test, feature = "test-utils"))]

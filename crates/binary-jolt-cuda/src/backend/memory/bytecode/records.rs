@@ -1,5 +1,7 @@
+use std::cell::Cell;
 use std::mem::size_of;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use binary_jolt_arith::{BitsRow, MemoryFamily};
@@ -27,6 +29,8 @@ use binary_jolt_verifier::statement::{CheckedInputs, FamilyDescriptor};
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::F128;
 use jolt_transcript::ClearDomain;
+use tracing::field::Empty;
+use tracing::{Level, Span};
 
 use super::super::composite::{run_batch, shape_error};
 use super::{device, replay_verifier, CudaSession, Folded, ReceiptError, WireOutput, BATCH};
@@ -37,14 +41,18 @@ use crate::device::schedule::bytecode::projection::{
     ResidentProjection, Sources,
 };
 use crate::device::schedule::bytecode::{receipt_values, BytecodeJob, BytecodeLayout, Translation};
+use crate::device::schedule::hosted_records::ports::compact::ExternalEvent;
 use crate::device::schedule::hosted_records::ports::{
     interpolation_table, PortProjectionPlan, PortSourceBinding,
 };
 use crate::device::schedule::hosted_records::projection::HostedRecordProjectionPlan;
-use crate::device::schedule::ram::batch::Batch;
+use crate::device::schedule::outer::Slots;
+use crate::device::schedule::ram::batch::{Batch, BoundMember, LocalStep};
 use crate::device::schedule::record_check::{RecordLayout, RecordTables};
 use crate::device::schedule::ScheduleError;
-use crate::device::{DeviceTable, ExpandedTrace, Shape, TableId, MEMORY_BYTECODE};
+use crate::device::{
+    DeviceTable, ExpandedTrace, Handle, Shape, Status, TableId, MEMORY_BYTECODE, SUCCESS,
+};
 use crate::keccak_gkr::early::{
     Endpoint as K2Endpoint, Input as K2Input, Plan as K2EarlyPlan,
     WORKSPACE_BYTES as K2_WORKSPACE_BYTES,
@@ -90,6 +98,238 @@ impl Drop for BoundPortSourcesGuard {
 enum Prepared<'a> {
     Integer(RecordTables<'a>, RecordCheckSpec<'a>),
     Projection(Box<dyn ResidentProjection + 'a>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProducerKind {
+    Bytecode = 0,
+    IntegerM = 1,
+    HostedRecord = 2,
+    BigintRecord = 3,
+    PortKeccak = 4,
+    PortBigint = 5,
+    PortStraddle = 6,
+}
+
+struct TimedRun {
+    kind: ProducerKind,
+    start: ExternalEvent,
+    end: ExternalEvent,
+    started: Cell<bool>,
+    ended: Cell<bool>,
+}
+
+type RoundMarks = Vec<(Option<usize>, Option<usize>)>;
+
+struct TimedPlan {
+    timer: Rc<ProducerTimer>,
+    round_marks: Vec<RoundMarks>,
+    output_marks: Vec<Option<usize>>,
+}
+
+struct ProducerTimer {
+    runs: Vec<TimedRun>,
+    first_run: Cell<Option<usize>>,
+    last_run: Cell<Option<usize>>,
+}
+
+impl ProducerTimer {
+    fn push_run(runs: &mut Vec<TimedRun>, kind: ProducerKind) -> Option<usize> {
+        let id = runs.len();
+        runs.push(TimedRun {
+            kind,
+            start: ExternalEvent::new()?,
+            end: ExternalEvent::new()?,
+            started: Cell::new(false),
+            ended: Cell::new(false),
+        });
+        Some(id)
+    }
+
+    fn plan(schedule: &RecordSchedule, kinds: &[ProducerKind]) -> Option<TimedPlan> {
+        let spans: Vec<_> = schedule
+            .members()
+            .map(|(_, m)| (m.offset, m.degrees.len(), m.outputs))
+            .collect();
+        if spans.len() != kinds.len() {
+            return None;
+        }
+        let total_rounds = spans.iter().map(|&(o, r, _)| o + r).max().unwrap_or(0);
+        let mut round_marks: Vec<RoundMarks> = spans
+            .iter()
+            .map(|&(_, r, _)| vec![(None, None); r])
+            .collect();
+        let mut runs = Vec::new();
+        for round in 0..total_rounds {
+            let mut cur: Option<(ProducerKind, usize, usize, usize)> = None;
+            for (mi, &(off, len, _)) in spans.iter().enumerate() {
+                if round < off || round >= off + len {
+                    continue;
+                }
+                let local = round - off;
+                let kind = *kinds.get(mi)?;
+                if let Some((ck, id, pm, pl)) = cur {
+                    if ck == kind {
+                        cur = Some((ck, id, mi, local));
+                        continue;
+                    }
+                    round_marks[pm][pl].1 = Some(id);
+                }
+                let id = Self::push_run(&mut runs, kind)?;
+                round_marks[mi][local].0 = Some(id);
+                cur = Some((kind, id, mi, local));
+            }
+            if let Some((_, id, pm, pl)) = cur {
+                round_marks[pm][pl].1 = Some(id);
+            }
+        }
+        let mut output_marks = vec![None; spans.len()];
+        for (mi, &(_, _, outputs)) in spans.iter().enumerate() {
+            if outputs != 0 {
+                output_marks[mi] = Some(Self::push_run(&mut runs, *kinds.get(mi)?)?);
+            }
+        }
+        Some(TimedPlan {
+            timer: Rc::new(Self {
+                runs,
+                first_run: Cell::new(None),
+                last_run: Cell::new(None),
+            }),
+            round_marks,
+            output_marks,
+        })
+    }
+
+    fn record_edge(&self, run_id: usize, is_end: bool, stream: Handle) -> Status {
+        let Some(run) = self.runs.get(run_id) else {
+            return SUCCESS;
+        };
+        if is_end {
+            if !run.started.get() {
+                return SUCCESS;
+            }
+            let status = run.end.record_external(stream);
+            if status == SUCCESS {
+                run.ended.set(true);
+                self.last_run.set(Some(run_id));
+            }
+            status
+        } else {
+            if run.started.get() {
+                return SUCCESS;
+            }
+            let status = run.start.record_external(stream);
+            if status == SUCCESS {
+                run.started.set(true);
+                if self.first_run.get().is_none() {
+                    self.first_run.set(Some(run_id));
+                }
+            }
+            status
+        }
+    }
+
+    fn record_into(&self, span: &Span) {
+        let mut t = [0.0_f64; 7];
+        for run in &self.runs {
+            if run.started.get() && run.ended.get() {
+                if let Some(ms) = ExternalEvent::elapsed_ms(&run.start, &run.end) {
+                    t[run.kind as usize] += ms;
+                }
+            }
+        }
+        let [bytecode, integer_m, hosted_record, bigint_record, p_keccak, p_bigint, p_straddle] = t;
+        let port = p_keccak + p_bigint + p_straddle;
+        let producers = bytecode + integer_m + hosted_record + bigint_record + port;
+        let graph = self
+            .first_run
+            .get()
+            .zip(self.last_run.get())
+            .and_then(|(a, b)| {
+                ExternalEvent::elapsed_ms(&self.runs.get(a)?.start, &self.runs.get(b)?.end)
+            })
+            .unwrap_or(producers);
+        let other = (graph - producers).max(0.0);
+        for (name, val) in [
+            ("bytecode_gpu_ms", bytecode),
+            ("integer_m_gpu_ms", integer_m),
+            ("hosted_record_gpu_ms", hosted_record),
+            ("bigint_record_gpu_ms", bigint_record),
+            ("port_gpu_ms", port),
+            ("port_keccak_gpu_ms", p_keccak),
+            ("port_bigint_gpu_ms", p_bigint),
+            ("port_straddle_gpu_ms", p_straddle),
+            ("other_gpu_ms", other),
+            ("graph_gpu_ms", graph),
+        ] {
+            let _ = span.record(name, val);
+        }
+        tracing::info!(
+            target: "binary_jolt_cuda::record_check_timing",
+            bytecode_gpu_ms = bytecode,
+            integer_m_gpu_ms = integer_m,
+            hosted_record_gpu_ms = hosted_record,
+            bigint_record_gpu_ms = bigint_record,
+            port_gpu_ms = port,
+            port_keccak_gpu_ms = p_keccak,
+            port_bigint_gpu_ms = p_bigint,
+            port_straddle_gpu_ms = p_straddle,
+            other_gpu_ms = other,
+            graph_gpu_ms = graph,
+        );
+    }
+}
+
+fn wrap_timed_member(
+    member: BoundMember<'_>,
+    timer: Rc<ProducerTimer>,
+    rounds: RoundMarks,
+    output: Option<usize>,
+) -> BoundMember<'_> {
+    let inner = member.emit;
+    BoundMember {
+        inputs: member.inputs,
+        emit: Box::new(move |projection, step| {
+            let (start_id, end_id) = match step {
+                LocalStep::Round(local) => rounds.get(local).copied().unwrap_or((None, None)),
+                LocalStep::Outputs { .. } => (output, output),
+            };
+            let (_, stream) = projection.destination();
+            if let Some(id) = start_id {
+                let status = timer.record_edge(id, false, stream);
+                if status != SUCCESS {
+                    return Ok((status, 0));
+                }
+            }
+            let (status, width) = inner(projection, step)?;
+            if status != SUCCESS {
+                return Ok((status, width));
+            }
+            if let Some(id) = end_id {
+                let status = timer.record_edge(id, true, stream);
+                if status != SUCCESS {
+                    return Ok((status, width));
+                }
+            }
+            Ok((SUCCESS, width))
+        }),
+    }
+}
+
+fn plan_producer_kind(plan: &Planned) -> ProducerKind {
+    match plan.group.family {
+        Family::IntegerM => ProducerKind::IntegerM,
+        Family::Keccak(_) | Family::Binary { .. } => ProducerKind::HostedRecord,
+        Family::BigintRecord { .. } => ProducerKind::BigintRecord,
+        Family::Port { .. } => match &plan.producer {
+            Producer::Port(port_plan) => match port_plan.geometry().kind() {
+                Ok(MemoryFamily::Keccak) => ProducerKind::PortKeccak,
+                Ok(MemoryFamily::Bigint) => ProducerKind::PortBigint,
+                Err(_) => ProducerKind::PortStraddle,
+            },
+            Producer::Integer(_) | Producer::Projection(_) => ProducerKind::PortStraddle,
+        },
+    }
 }
 
 fn malformed() -> BinaryJoltProverError {
@@ -396,11 +636,18 @@ impl RecordBytecodeLayout {
             .map_err(device)?;
         let mut verifier = replay_verifier(transcript);
         let mut members = vec![native_tables.member().map_err(device)?];
+        let mut member_kinds = vec![ProducerKind::Bytecode];
         for (plan, producer) in self.groups.iter().zip(&prepared) {
+            let kind = plan_producer_kind(plan);
             match producer {
-                Prepared::Integer(record, _) => members.push(record.member()),
+                Prepared::Integer(record, _) => {
+                    members.push(record.member());
+                    member_kinds.push(kind);
+                }
                 Prepared::Projection(projection) => {
-                    members.extend(bind(projection.as_ref(), &plan.group, scratch.as_ref()));
+                    let bound = bind(projection.as_ref(), &plan.group, scratch.as_ref());
+                    member_kinds.extend(std::iter::repeat_n(kind, bound.len()));
+                    members.extend(bound);
                 }
             }
         }
@@ -409,15 +656,50 @@ impl RecordBytecodeLayout {
         let send = |rounds: &[F128], computed: &[F128]| {
             (translation.send(sends, (rounds, computed))).map_err(|_| malformed())
         };
+        let record_span = tracing::info_span!(
+            "cuda.memory.bytecode.record_check",
+            bytecode_gpu_ms = Empty,
+            integer_m_gpu_ms = Empty,
+            hosted_record_gpu_ms = Empty,
+            bigint_record_gpu_ms = Empty,
+            port_gpu_ms = Empty,
+            port_keccak_gpu_ms = Empty,
+            port_bigint_gpu_ms = Empty,
+            port_straddle_gpu_ms = Empty,
+            other_gpu_ms = Empty,
+            graph_gpu_ms = Empty,
+        );
+        let timing_enabled = !record_span.is_disabled()
+            || tracing::enabled!(target: "binary_jolt_cuda::record_check_timing", Level::INFO);
+        let producer_timer = if let Some(plan) = timing_enabled
+            .then(|| ProducerTimer::plan(&self.schedule, &member_kinds))
+            .flatten()
+        {
+            members = members
+                .into_iter()
+                .zip(plan.round_marks)
+                .zip(plan.output_marks)
+                .map(|((member, rounds), output)| {
+                    wrap_timed_member(member, Rc::clone(&plan.timer), rounds, output)
+                })
+                .collect();
+            Some(plan.timer)
+        } else {
+            None
+        };
         let (rounds, reduced, _) = run_batch(
             &self.batch,
             ctx,
             (transcript, out, send),
             &mut slots,
             &members,
-            tracing::info_span!("cuda.memory.bytecode.record_check"),
+            record_span.clone(),
             tracing::info_span!("cuda.memory.bytecode.record_check.replay"),
         )?;
+        if let Some(timer) = producer_timer {
+            timer.record_into(&record_span);
+        }
+        drop(record_span);
         drop(members);
         drop(native_tables);
         drop(scratch);
