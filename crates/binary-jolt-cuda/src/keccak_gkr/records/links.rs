@@ -45,7 +45,7 @@ pub struct EarlyView {
 }
 
 pub struct Hosted<'a> {
-    #[cfg(any(test, feature = "cuda"))]
+    #[cfg(feature = "cuda")]
     pub(super) batch: Batch,
     partitions: [Option<EarlyView>; 2],
     pub(super) routed: &'a Routed<'a>,
@@ -70,16 +70,9 @@ impl Hosted<'_> {
     /// # Safety
     /// Retain the driver and the proof inputs through the enclosing drain.
     /// Keep the enclosing capture active throughout the single CUDA enqueue.
-    /// Only synchronous fixture allocations may use the host test driver.
     pub unsafe fn enqueue(&self) -> Result<Recording<'_>, KeccakGkrError> {
         self.routed.check()?;
         match self.routed.writer.stream {
-            #[cfg(all(test, feature = "test-utils"))]
-            0 => {
-                // SAFETY: only a synchronous host fixture can produce this route.
-                unsafe { self.batch.host() };
-                Ok(())
-            }
             #[cfg(feature = "cuda")]
             s @ 1.. => {
                 if !self.routed.recording.replace(false) {
@@ -90,7 +83,6 @@ impl Hosted<'_> {
                 // SAFETY: the route fixes the capture stream, lease and driver.
                 unsafe { self.batch.enqueue(s) }.map_err(KeccakGkrError::from)
             }
-            #[cfg(not(all(test, feature = "test-utils", feature = "cuda")))]
             _ => Err(BAD),
         }
         .map(|()| Recording(self))
@@ -249,10 +241,10 @@ impl Plan {
         }
         let context = routed.bind_context(context)?;
         let batch = Batch::new(&parts, rounds, control + CURSOR, context)?;
-        #[cfg(not(any(test, feature = "cuda")))]
+        #[cfg(not(feature = "cuda"))]
         let _ = batch;
         Ok(Hosted {
-            #[cfg(any(test, feature = "cuda"))]
+            #[cfg(feature = "cuda")]
             batch,
             partitions,
             routed,

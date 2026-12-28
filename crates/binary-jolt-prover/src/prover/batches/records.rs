@@ -1,6 +1,6 @@
 //! The prover of a zero-knowledge row's records hosts, after the stall host.
 
-use super::prefix::grind;
+use super::lookup::grind;
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use binary_jolt_arith::family::capacity::{RecordType, Reservation};
@@ -20,7 +20,7 @@ use binary_jolt_verifier::transcript::{absorb_send, PreparedTranscript};
 use jolt_field::{One, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_prover::ProverError;
-use jolt_sumcheck::{compressed_wire, grind_round, SumcheckError};
+use jolt_sumcheck::{compressed_wire, SumcheckError};
 
 /// A reserved crossing class and the cycles of its live records in local
 /// rank order.
@@ -109,7 +109,7 @@ pub(super) fn prove(
     for (member, records) in classes.iter().enumerate() {
         let capacity = records.class.capacity() as usize;
         let variables = rounds(records.class.capacity());
-        grind(loss(variables), 0, STAGE, (transcript, wire))?;
+        grind(STAGE, (loss(variables), 0), (transcript, wire))?;
         let (tau, c) = draw(transcript, variables, t)?;
         let size = 1 << variables;
         let bit = |on: bool| if on { F128::one() } else { F128::zero() };
@@ -156,7 +156,7 @@ pub(super) fn prove(
         let mut products = products
             .map_err(SumcheckError::backend)
             .map_err(ProverError::from)?;
-        let (mut events, mut nonce) = (Numbered::new(STAGE), Vec::new());
+        let mut events = Numbered::new(STAGE);
         for round in 0..variables {
             let message = UnivariatePoly::new(products.message());
             let coefficients = compressed_wire(&message, DEGREE).map_err(ProverError::from)?;
@@ -165,12 +165,7 @@ pub(super) fn prove(
             let sent = sends.send(&event, &coefficients);
             wire.fields(STAGE, &sent);
             absorb_send(transcript, &sent);
-            nonce.clear();
-            grind_round::<F128, _>(DEGREE, round, &mut nonce, transcript)
-                .map_err(ProverError::from)?;
-            if let Some(word) = nonce.first() {
-                wire.append(STAGE, "nonce", &word.to_le_bytes());
-            }
+            grind(STAGE, (DEGREE, round), (transcript, wire))?;
             let challenge = (transcript.challenge()).map_err(BinaryJoltVerifierError::from)?;
             let bound = products.bind(challenge).map_err(SumcheckError::backend);
             bound.map_err(ProverError::from)?;

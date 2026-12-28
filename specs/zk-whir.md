@@ -1355,9 +1355,10 @@ For set 128's single public RV64I trace, version 1 names a record by
 Its logical and padded dimensions are `log_T+1` and `μ` variables at level 0
 and `k+c` at a transition. Its level-0 carry is provisional: version 1 takes it from the
 verifier's private trace carry law, which stays provisional until S4's hosts are
-recounted, and the records are regenerated when that law is fixed. Until S4's shape
-columns exist, the shape cells are zero, and the carried fields past the listed
-contents are zero. It writes
+recounted, and the records are regenerated when that law is fixed. On Single the
+last `2^t` bits of the shape cells hold the stall column `p`. Until S4's other shape
+columns exist, the rest of the shape cells is zero, and the carried fields past the
+listed contents are zero. It writes
 the encoding `coset-32` (lanes on `β_32 + S_d`), the tag rule `leaf-trace`
 (the private leaf tag with the trace object and side zero), the fold form
 `affine`, or `affine-base` where the level draws the base pair, and the

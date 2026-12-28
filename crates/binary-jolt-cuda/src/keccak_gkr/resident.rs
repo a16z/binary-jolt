@@ -12,7 +12,7 @@ mod schedule;
 pub(in crate::keccak_gkr) mod tests;
 
 use std::ops::{Range, RangeInclusive};
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 use std::{cell::Cell, time::Instant};
 
 use binary_jolt_keccak::{nonce, rmfe_embedding, Proof, Shape};
@@ -39,7 +39,7 @@ pub struct ResidentPlan {
     pub(super) corners: [Option<usize>; 2],
     embed_offset: u64,
     ones: u32,
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cuda"))]
     nonce_encode_ns: Cell<u128>,
 }
 
@@ -133,7 +133,7 @@ impl KeccakGkrBackend {
             corners: [short, sponge],
             embed_offset,
             ones,
-            #[cfg(test)]
+            #[cfg(all(test, feature = "cuda"))]
             nonce_encode_ns: Cell::new(0),
         }))
     }
@@ -201,13 +201,13 @@ impl ResidentPlan {
             return Err(INVALID);
         }
         let (messages, raw) = bytes.split_at(self.program.fields as usize * 16);
-        #[cfg(test)]
+        #[cfg(all(test, feature = "cuda"))]
         let start = Instant::now();
         let mut nonces = Vec::with_capacity(raw.len());
         for (&bits, &pair) in self.program.sites.iter().zip(raw.as_chunks::<2>().0) {
             nonce::write(&mut nonces, bits, u32::from(u16::from_le_bytes(pair))).ok_or(INVALID)?;
         }
-        #[cfg(test)]
+        #[cfg(all(test, feature = "cuda"))]
         self.nonce_encode_ns.set(start.elapsed().as_nanos());
         Ok(Proof {
             messages: bytes_field(messages),
@@ -354,10 +354,6 @@ impl ResidentPlan {
 impl BoundPlan<'_> {
     pub(super) fn check_generation(&self) -> Result<(), KeccakGkrError> {
         self.allocation.check(self.generation)
-    }
-    #[cfg(feature = "test-utils")]
-    pub(super) fn has_ticks(&self) -> bool {
-        self.binding.ticked != 0
     }
     pub fn phase(&self) -> Phase {
         self.phase

@@ -6,6 +6,7 @@
 )]
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::Mutex;
 
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -134,9 +135,19 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
     let plan = front.plan().unwrap();
     assert!(Grinds::of(plan.shape()).unwrap().rho.is_some());
     let rho = residual.start + 16 * plan.layout().unwrap().auxiliary.len();
-    let flip = |at: usize, mask: u8| {
+    let lower = |nonce: u64| {
+        assert_ne!(nonce, 0, "a zero winning nonce has no smaller candidate");
+        nonce & (nonce - 1)
+    };
+    let flip = |at: usize| {
         let mut bytes = hidden.clone();
-        bytes[at] ^= mask;
+        bytes[at] ^= 1;
+        bytes
+    };
+    let clear = |at: Range<usize>| {
+        let mut bytes = hidden.clone();
+        let nonce = u64::from_le_bytes(bytes[at.clone()].try_into().unwrap());
+        bytes[at].copy_from_slice(&lower(nonce).to_le_bytes());
         bytes
     };
     let stage = item("spartan.outer", "fields").start;
@@ -157,11 +168,11 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
             [&hidden[..], &[0]].concat(),
             wire(end, ProofDecodeError::TrailingBytes),
         ),
-        // A changed nonce passes a grind of b bits with probability 2^-b, so
-        // each nonce case changes a bit that this proof's grind rejects.
+        // Each nonce case clears a set bit of the winning nonce. The prover
+        // took the least passing nonce, so the smaller candidate fails.
         (
             "the batch nonce of spartan.outer",
-            flip(item("spartan.f2", "nonce").start + 1, 1),
+            clear(item("spartan.f2", "nonce")),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "spartan.outer", source })
                     if matches!(**source, Error::Grinding(GrindingError::PredicateFailed { site: 0 })))
@@ -169,7 +180,7 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         ),
         (
             "a stage round nonce",
-            flip(item("memory.value", "nonce").start + 1, 1),
+            clear(item("memory.value", "nonce")),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "memory.value", source })
                     if matches!(&**source, Error::Verifier(VerifierError::StageClaimSumcheckFailed { stage, reason })
@@ -178,14 +189,14 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         ),
         (
             "the residual nonce at rho",
-            flip(rho, 4),
+            clear(rho..rho + 8),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Residual(ResidualError::Grind(Site::Rho)))
             })),
         ),
         (
             "the finalizer nonce of the cells",
-            flip(opening.start, 1)[..opening.start + 8].to_vec(),
+            flip(opening.start)[..opening.start + 8].to_vec(),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Opening(OpeningError::Grind))
             })),
@@ -216,7 +227,7 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         // first WHIR rounds; no transcript draw follows a Merkle path byte.
         (
             "the opening proof",
-            flip(opening.start + 20_000, 1),
+            flip(opening.start + 20_000),
             Expect::Zk(Box::new(|e| {
                 matches!(whir(e), Some(WhirError::MerkleAuthentication { level: 0 }))
             })),

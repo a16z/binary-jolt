@@ -31,8 +31,8 @@ pub(super) enum Bank {
 /// dimensions again.
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(
-    not(any(feature = "cuda", test)),
-    expect(dead_code, reason = "read by the CUDA launch and the host model")
+    not(feature = "cuda"),
+    expect(dead_code, reason = "read by the CUDA launch")
 )]
 pub(super) enum ArenaLaunch {
     Transform {

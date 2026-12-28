@@ -179,10 +179,6 @@ impl RowPatches {
     }
 }
 
-#[cfg(test)]
-#[path = "lookup_tests.rs"]
-mod lookup_tests;
-
 impl<T> RowPatches<T> {
     /// Requires exactly one patch, of 64 rows per lane, for each cycle flagged
     /// [`IRREGULAR`] and no other bit, in increasing cycle order. Only then does

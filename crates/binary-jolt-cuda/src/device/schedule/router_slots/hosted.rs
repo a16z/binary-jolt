@@ -134,7 +134,7 @@ impl ResidentPrefixTables {
         self.pairs
     }
 
-    #[cfg(all(test, feature = "test-utils"))]
+    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     pub(crate) fn fields_table(&self) -> &DeviceTable<F128> {
         &self.fields
     }

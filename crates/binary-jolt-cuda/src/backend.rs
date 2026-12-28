@@ -83,9 +83,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::ThreadId;
 
-use self::bitz::{
-    AdmittedArithmetic, BitzError, ResidentBigintPayloads, StrictBigintState, StrictDispatch,
-};
+use self::bitz::{AdmittedArithmetic, BitzError, StrictBigintState, StrictDispatch};
 use self::continuation::SnapshotRegistry;
 use self::memory::{MemoryState, ReadPorts};
 use self::pcs::{scheme, CudaAuxiliaryCommitted, StagedRows};
@@ -180,8 +178,9 @@ impl CudaBackend {
         &mut self,
         shape: &Shape,
         plan: ArenaPlan,
+        max_capacity: u64,
     ) -> Result<(), GpuError> {
-        self.device.replan_in_place(shape, plan)
+        self.device.replan_in_place(shape, plan, max_capacity)
     }
 
     /// The arena size selected during device admission.
@@ -189,9 +188,8 @@ impl CudaBackend {
         self.device.plan().bytes()
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn open_high_water(&self) -> u64 {
-        self.device.plan().open_high_water()
+    pub(crate) fn arena_capacity(&self) -> u64 {
+        self.device.arena_capacity()
     }
 
     pub fn finish_idle(self) -> Result<(), GpuError> {
@@ -244,7 +242,6 @@ impl CudaBackend {
                 memory: MemoryState::default(),
                 bitz_runs: AtomicUsize::default(),
                 strict_bigint: Arc::default(),
-                strict_bigint_source: Mutex::default(),
                 placed_sparse: Mutex::default(),
                 placed_carry: Mutex::default(),
                 resident_slots_prefix: Mutex::default(),
@@ -277,6 +274,17 @@ impl CudaBackend {
                 release_completions: Mutex::default(),
             }),
         })
+    }
+}
+
+#[cfg(feature = "cuda")]
+impl CudaBackend {
+    pub(crate) fn open_high_water(&self) -> u64 {
+        self.device.plan().open_high_water()
+    }
+
+    pub(crate) fn arena_generation(&self) -> u64 {
+        self.device.arena_generation()
     }
 }
 
@@ -392,7 +400,6 @@ pub struct SessionResources<'a> {
     memory: MemoryState,
     bitz_runs: AtomicUsize,
     strict_bigint: Arc<Mutex<Option<StrictBigintState>>>,
-    strict_bigint_source: Mutex<Option<ResidentBigintPayloads>>,
     placed_sparse: Mutex<Option<PlacedLease>>,
     placed_carry: Mutex<Option<PlacedCarry>>,
     resident_slots_prefix: Mutex<Option<(ProofScope, ResidentPrefixTables)>>,

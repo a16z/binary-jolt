@@ -435,10 +435,10 @@ fn under_suite(
 }
 
 // keep: (e) a kind-8 public RV64I proof under each hash suite, proved with
-// the ZK driver, lays out the clear proof's stage items, with the endpoint and
-// lookup items that only it sends in their places, between its private trace
-// commitment and its residual, and verifies through `verify` and the planned
-// front. The verifier refuses a flipped root byte, a cut inside the second
+// the ZK driver, lays out the clear proof's stage items, with the endpoint,
+// lookup and stall items that only it sends in their places, between its
+// private trace commitment and its residual, and verifies through `verify` and
+// the planned front. The verifier refuses a flipped root byte, a cut inside the second
 // answer at that answer, a cut final residual byte at its piece, a cut inside
 // the opening's first nonce at that nonce, a flipped nonce at each positive
 // finalizer site, a packing message of nonzero trace, a cut before the bridge
@@ -674,14 +674,16 @@ fn trace(x: F128) -> F128 {
 
 /// The index, label and length of each stage item that only a kind-8 front
 /// sends: its private endpoint vector of 66 fields, the lookup round and its
-/// nonce, and the stall round, its nonce and its exit.
-const HIDDEN_ONLY: [(usize, &str, usize); 6] = [
+/// nonce, and the stall group's initial nonce, its round with its nonce and its
+/// exit.
+const HIDDEN_ONLY: [(usize, &str, usize); 7] = [
     (103, "endpoint", 1056),
     (365, "memory.lookup", 32),
     (366, "memory.lookup", 8),
-    (367, "memory.stall", 48),
-    (368, "memory.stall", 8),
-    (369, "memory.stall", 48),
+    (367, "memory.stall", 8),
+    (368, "memory.stall", 48),
+    (369, "memory.stall", 8),
+    (370, "memory.stall", 48),
 ];
 
 // keep: (c) at both ends of the admitted trace range, the plan of an RV64I

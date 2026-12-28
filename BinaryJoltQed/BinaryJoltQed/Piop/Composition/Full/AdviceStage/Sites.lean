@@ -21,7 +21,7 @@ The batch is `verify_stream` (`crates/binary-jolt-verifier/src/advice/reduction.
 1. The prover's evaluation is read and absorbed (`reduction.rs:327-330`).
 2. Sum-check runs over the advice words, one round per word variable, each of degree two
    (`reduction.rs:331`, `reduction.rs:332-333`). Each round grinds by the generic round law
-   `round_pow_bits` at its width (`crates/binary-jolt-verifier/src/sumcheck/stream.rs:152`).
+   `round_pow_bits` at its width (`crates/binary-jolt-verifier/src/sumcheck/stream.rs:149`).
 3. The 256 column values are read (`reduction.rs:334-337`), checked and absorbed (`finish`,
    `reduction.rs:298-304`).
 4. The eight column coordinates are one plain draw, with no nonce (`reduction.rs::finish`).
@@ -43,7 +43,7 @@ The advice commitment is bound before the trace commitment's draws
 opened last, after the auxiliary opening
 (`crates/binary-jolt-verifier/src/verifier/openings.rs::open`). That opening
 checks the batch's column claim with its own WHIR schedule
-(`crates/binary-jolt-verifier/src/verifier/openings.rs:261`). The WHIR analysis prices its draws,
+(`crates/binary-jolt-verifier/src/verifier/openings.rs:257`). The WHIR analysis prices its draws,
 not the phase ledger.
 
 ## Main definitions

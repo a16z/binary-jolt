@@ -690,16 +690,27 @@ flag lanes (zero for other families) and `G_c` its packed payload groups below.
 | Advice, only for advised genesis, `log₂ A` rounds | 3 | 3 | `z,z⁺` from the new trace bits, then the packed byte from the advice commitment |
 | Hash variant, one Keccak batch per present side in local order | S2 Keccak schedule for the admitted depth | 0 additional exit lanes | Hash reads below. The linear links add no rounds. |
 
+Single replaces the endpoint and cycles rows with the rows below and keeps the other rows.
+
+| Host and window | Individual degree | Exit width | Ordered terminal reads and opening sources |
+|---|---|---|---|
+| Endpoint, before `memory.bytecode` | No rounds | `64 + n + 1` | `f,h` from the trace, then `p(r_3)` from the shape cells at the router cycle point |
+| Stall, after the endpoint lookup, `t` rounds | 3 | 3 | `p,p⁺` from the shape cells, then the packed trace increment. It reads no `x`. |
+
 Apply these rules to produce the same events in the counter, prover and verifier.
 
 1. Send the register and endpoint vectors once at the sites above. Check `v(v−1)=0` on each
-   endpoint bit in vector order. Exclude the field evaluation `e(r_3)` from bit checks.
+   endpoint bit in vector order. Exclude the field evaluation `e(r_3)` from bit checks, and on
+   Single exclude `p(r_3)`, which follows `h`.
    Then record in S2 as affine rows the exact halt PC check and the no-PAD edge check,
    in that order when applicable.
    At the endpoint lookup the verifier draws `λ,μ,ν` in that order and uses the displayed sum and
    target. Evaluate `E` by left multiplication in increasing bit order, then multiply by the
    bracket. Use the static linear combination for `H`, even if the result is zero.
    The group `λ,μ,ν` has loss one, so its schedule difficulty is zero and it carries no nonce.
+   The Single stall group `τ, a, b, c` has loss `t + 1`, so its schedule difficulty, which
+   comes before `τ`, is positive for every `t ≥ 1` and it carries one nonce. The advice list
+   below prices the advice group.
 2. For each cycle, record and advice host draw a point `τ` of the window dimension from
    low variable to high,
    then one independent coefficient per equation below in list order, including the first.
@@ -728,6 +739,10 @@ The following lists fix the equation and source order. A bit check on `v` means 
   `eq(u,0)d=0`, `d(1−d⁺)=0`, the bit check on `e` and `e−(1−d)d⁺=0`. For Last append
   `d−p=0`. For First and Middle append `d−E(pad_index,x)=0` when PAD exists or `d=0`
   otherwise, then `d Inc=0`. Keep the normal instruction and state checks throughout.
+  On Single the stall host checks the bit `p`, `p(1−p⁺)=0` and `p Inc=0` with the coefficients
+  `a,b,c` in that order, and it has no `p−E(h,x)` term. The address batch of `memory.bytecode`
+  checks `p=E(h,x)` instead: it draws `ω` after its optional straddle draw, adds `ω p(r_3)` to
+  its input claim and adds `ω E(h,r)` at its address point `r` to the router fold.
   Form `E` in the lookup's order. Decode `x` by indicator parity as in
   `crates/binary-jolt-arith/src/layout.rs::Layout::bytecode_index` and pack the increment bits
   of `crates/binary-jolt-arith/src/layout.rs::Layout::inc`. These are linear reads.
@@ -761,7 +776,8 @@ The following lists fix the equation and source order. A bit check on `v` means 
   without a draw or send. For convention 3 append `1−z=0` instead. Give it the next
   equation coefficient and omit both framed-byte checks. Keep the ordinary shifted read
   with `z_A = 0` and the same exit vector. Physical padding outside `A` never participates.
-  The advice host runs after the stall host and the records hosts. Its
+  Until the cycles host exists, the advice host runs directly after the lookup, or on
+  Single after the stall host and the records hosts. Its
   initial group `τ, c₀, …, c₃` has loss `log₂ A + 1`, and its schedule difficulty comes before
   `τ`. Its exit is one vector send of `z, z⁺, byte` in that order. For raw bytes its terminal is
   the single final pair `(1−z) · eq(τ,r) [c₀z + c₁z⁺ + c₂eq(r,0) + c₃byte]` with the public

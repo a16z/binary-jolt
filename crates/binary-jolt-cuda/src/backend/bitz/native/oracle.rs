@@ -22,7 +22,7 @@ use binary_jolt_verifier::{
 };
 use jolt_field::F128;
 
-use crate::bitz::compact::{BigintPayloadLayout, CompactClassInput, PayloadLayout, RecordMetadata};
+use crate::bitz::compact::{BigintPayloadLayout, PayloadLayout, RecordMetadata};
 
 pub(in crate::backend) struct Case {
     pub log_t: u8,
@@ -135,30 +135,21 @@ fn build(
     let mut native = Vec::new();
     let (primary, wide) = if layout.has_m_blocks() {
         let slab = PayloadLayout::from_counts(layout.m_blocks().map(|(op, b)| (op, b.records)))?;
-        let entries = layout
-            .m_blocks()
-            .enumerate()
-            .map(|(i, (opcode, _))| {
-                let r = witness.records[opcode as usize][0];
-                native.push(r);
-                let class = opcode.class();
-                let bytes = logical_words(class, &r)
-                    .into_iter()
-                    .flat_map(u64::to_le_bytes)
-                    .take(class.logical_bits().div_ceil(8) as usize)
-                    .collect::<Vec<_>>();
-                (opcode, bytes, [i as u32])
-            })
-            .collect::<Vec<_>>();
-        let inputs = entries
-            .iter()
-            .map(|(op, bytes, cycles)| CompactClassInput {
-                opcode: *op,
-                logical: bytes,
-                cycles,
-            })
-            .collect::<Vec<_>>();
-        let m = slab.pack(1 << log_t, &inputs)?;
+        let mut m = vec![0u8; slab.bytes];
+        for (i, span) in slab.classes.iter().enumerate() {
+            let opcode = span.opcode;
+            let r = witness.records[opcode as usize][0];
+            native.push(r);
+            let bytes = logical_words(opcode.class(), &r)
+                .into_iter()
+                .flat_map(u64::to_le_bytes)
+                .take(span.stride)
+                .collect::<Vec<_>>();
+            assert_eq!(span.records, 1);
+            assert!(u64::from(i as u32) < (1u64 << log_t));
+            m[span.logical.clone()].copy_from_slice(&bytes);
+            m[span.pointers.clone()].copy_from_slice(&(i as u32).to_le_bytes());
+        }
         (words(&m), (!packed.is_empty()).then(|| words(&packed)))
     } else {
         (words(&packed), None)

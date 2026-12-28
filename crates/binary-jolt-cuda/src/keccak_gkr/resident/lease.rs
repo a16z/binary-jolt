@@ -39,16 +39,16 @@ impl ResidentPlan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Ready,
-    #[cfg(any(test, feature = "cuda"))]
+    #[cfg(feature = "cuda")]
     InFlight {
         id: u64,
         stream: u64,
     },
-    #[cfg(any(test, feature = "cuda"))]
+    #[cfg(feature = "cuda")]
     Poisoned {
         stream: u64,
     },
-    #[cfg(any(test, feature = "cuda"))]
+    #[cfg(feature = "cuda")]
     Initializing,
 }
 
@@ -193,13 +193,13 @@ impl AllocationSet {
     pub(in crate::keccak_gkr) fn check(&self, generation: u64) -> Result<(), KeccakGkrError> {
         match self.shared.state.get() {
             State::Ready if self.generation() == generation => Ok(()),
-            #[cfg(any(test, feature = "cuda"))]
+            #[cfg(feature = "cuda")]
             State::Poisoned { .. } => Err(KeccakGkrError::Poisoned),
             _ => Err(INVALID),
         }
     }
 
-    #[cfg(any(test, feature = "cuda"))]
+    #[cfg(feature = "cuda")]
     pub(super) fn captured(
         &self,
         generation: u64,
@@ -218,7 +218,7 @@ impl AllocationSet {
         })
     }
 
-    #[cfg(any(test, feature = "cuda"))]
+    #[cfg(feature = "cuda")]
     pub(super) fn recover_after(
         &self,
         next: u64,
@@ -238,7 +238,6 @@ impl AllocationSet {
             initialized.and(drained)
         });
         if result.is_ok() {
-            #[cfg(feature = "cuda")]
             let _retired = self.shared.retained.replace(None);
             self.shared.generation.set(next);
             self.shared.state.set(State::Ready);
@@ -249,7 +248,7 @@ impl AllocationSet {
     }
 }
 
-#[cfg(any(test, feature = "cuda"))]
+#[cfg(feature = "cuda")]
 pub(super) struct Ticket {
     shared: Rc<Shared>,
     id: u64,
@@ -258,14 +257,12 @@ pub(super) struct Ticket {
     stream: u64,
 }
 
-#[cfg(any(test, feature = "cuda"))]
+#[cfg(feature = "cuda")]
 impl Ticket {
-    #[cfg(feature = "cuda")]
     pub(super) fn belongs_to(&self, allocation: &AllocationSet) -> bool {
         Rc::ptr_eq(&self.shared, &allocation.shared)
     }
 
-    #[cfg(feature = "cuda")]
     pub(super) fn retain(&self, history: History) {
         let _retired = self.shared.retained.replace(Some(history));
     }
@@ -335,14 +332,13 @@ impl Ticket {
                 status: status as i32,
             });
         }
-        #[cfg(feature = "cuda")]
         let _retired = self.shared.retained.replace(None);
         self.shared.state.set(State::Ready);
         Ok(())
     }
 }
 
-#[cfg(any(test, feature = "cuda"))]
+#[cfg(feature = "cuda")]
 impl Drop for Ticket {
     fn drop(&mut self) {
         if self.owns_flight(self.generation) {

@@ -1,11 +1,12 @@
 use super::*;
 use crate::device::schedule::bytecode::projection::Piece;
+use crate::device::ROUTER_CYCLES;
 use binary_jolt_verifier::claims::router_cycle::ports::ClassLinkClaims;
 use jolt_transcript::ClearDomain;
 
 // keep: (c) C++17 device kernels, ResidentBridge, BigintRecordProjectionPlan (multi+singleton), and unified PortProjectionPlan match CPU oracles
 #[test]
-#[cfg_attr(feature = "cuda", ignore = "device suite: requires CUDA GPU")]
+#[ignore = "device suite: requires CUDA GPU"]
 fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
     let mul = BigintFlavour::from_index(0).expect("mul");
     let inv = BigintFlavour::from_index(1).expect("inv");
@@ -211,7 +212,8 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
     let id_rec_round_out = shape
         .table::<F128>(mul_red.degrees().first().copied().unwrap_or(0) + 1, 0..=10)
         .expect("rec round out");
-    let link_scratch = ClassLinkScratchLayout::declare(&mut shape, 1, 3, 11).expect("link scr");
+    let link_scratch =
+        ClassLinkScratchLayout::declare(&mut shape, 1, 3, ROUTER_CYCLES).expect("link scr");
 
     let group = |class, reduction: &BigintRecordReduction, placement| {
         let fields = BigintRecordReduction::planned_claim_count(placement);
@@ -635,6 +637,8 @@ fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
             .expect("inv terminal")
     );
     let _ = final_claim(&inv_red, &inv_outs, &[]);
+    drop(prepared_inv_rec);
+    drop(prepared_mul_rec);
 
     // Advice coverage + ResidentBridge zero host fallback.
     let z = F128::zero();

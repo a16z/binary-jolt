@@ -2,9 +2,6 @@
 
 // A cooperative launch seals the projection output after the last CTA finishes.
 // The wire node consumes that receipt once.
-#ifdef BJC_TREE_HOST
-extern "C" void binary_jolt_bitz_query_host(const BitzQueryArgs*);
-#endif
 
 #ifndef BJC_TREE_HOST
 __device__ __forceinline__ bjc::PrimeWord warp_reduce_prime(bjc::PrimeWord v,
@@ -291,36 +288,6 @@ struct StatisticsSource {
 
   BJC_BATCH bjc_bitz::Status columns(bjc_bitz::Arithmetic& front, const bjc_bitz::FqTiles& t) const {
     using namespace bjc_bitz;
-#ifdef BJC_TREE_HOST
-    const auto status = front.check(Step::Fq);
-    if (status != Status::Ok) return status;
-    if (t.phase != Phase::Inner || t.index || front.query_columns.owner ||
-        front.statistics.prepared.owner) return Status::Order;
-    if (!front.current_tiles(t) || !front.placed_tiles(t) || !valid(front,t)) return Status::BadPlan;
-    ResidentBlock grid;
-    if (!front.check_coordinates(grid,true)) return Status::Stale;
-    const U lane = grid.rank(), stride = grid.size();
-    auto a = inner;
-    if (a.p[11]) {
-      a.operation = 3;
-      a.reserved = 1;
-      for (U i = lane; i < bjc_query::prepare_tasks(a); i += stride) bjc_query::prepare_task(a,i);
-      grid.sync();
-      a.reserved = 0;
-    }
-    a.operation = 0;
-    binary_jolt_bitz_query_host(&a);
-    a.operation = 1;
-    binary_jolt_bitz_query_host(&a);
-    grid.sync();
-    const auto complete = front.check(Step::Fq);
-    if (complete != Status::Ok) return complete;
-    if (!front.check_coordinates(grid,false)) return Status::Stale;
-    if (!lane) front.query_columns = {&front,t.generation,front.rounds.claims.sequence,
-                                      inner.tiles*inner.columns,bjc_query::scratch(inner)};
-    grid.sync();
-    return Status::Ok;
-#else
     const auto status = columns_precheck(front, t);
     if (status != Status::Ok) return status;
     ResidentBlock grid;
@@ -343,7 +310,6 @@ struct StatisticsSource {
     query_column_sums_phase(sa);
     grid.sync();
     return columns_postcheck(front, t);
-#endif
   }
 
   BJC_BATCH static void query_state(BitzQueryArgs a, U index, Word previous, U lane, U stride) {

@@ -701,6 +701,34 @@ impl RecordBudget {
         if added.len() != self.counts.len() {
             return None;
         }
+        if stable_bucket {
+            if let Some(r) = &self.reservation {
+                let mut m_added = 0_u64;
+                for (domain, ((&count, &limit), &delta)) in self
+                    .counts
+                    .iter()
+                    .zip(&self.limits.domains)
+                    .zip(added)
+                    .enumerate()
+                {
+                    if delta == 0 {
+                        continue;
+                    }
+                    let total = count.checked_add(delta)?;
+                    if total > r.capacity(domain) || total > limit {
+                        return None;
+                    }
+                    if self.is_m(domain) {
+                        m_added = m_added.checked_add(delta)?;
+                    }
+                }
+                return self
+                    .m_records
+                    .checked_add(m_added)
+                    .filter(|&total| total <= self.limits.m_records)
+                    .map(|_| m_added);
+            }
+        }
         let mut m_added = 0_u64;
         let mut growth = 0;
         let mut m_growth = 0;
@@ -712,6 +740,9 @@ impl RecordBudget {
             .zip(added)
             .enumerate()
         {
+            if added == 0 {
+                continue;
+            }
             if count.checked_add(added).is_none_or(|total| total > limit)
                 || (stable_bucket
                     && self.reservation.is_none()
@@ -731,7 +762,7 @@ impl RecordBudget {
                 if delta != 0 && self.is_integer(domain) {
                     integer_grew = true;
                 }
-            } else if added != 0 && self.is_integer(domain) {
+            } else if self.is_integer(domain) {
                 integer_grew = true;
             }
             if self.is_m(domain) {
@@ -760,11 +791,21 @@ impl RecordBudget {
     }
 
     fn add_counts(&mut self, added: &[u64], m_added: u64) {
-        for (d, (count, added)) in self.counts.iter_mut().zip(added).enumerate() {
+        for (d, (count, &added)) in self.counts.iter_mut().zip(added).enumerate() {
+            if added == 0 {
+                continue;
+            }
             *count += added;
             if let Some(r) = &mut self.reservation {
                 r.commit(d, *count);
             }
+        }
+        self.m_records += m_added;
+    }
+
+    pub(super) fn add_counts_within_capacity(&mut self, added: &[u64], m_added: u64) {
+        for (count, &delta) in self.counts.iter_mut().zip(added) {
+            *count += delta;
         }
         self.m_records += m_added;
     }

@@ -204,7 +204,6 @@ impl Coordinates {
         }
     }
 
-    /// `point`, which must span the clear trace of `2^t` cycles.
     fn span<'p>(&self, point: &'p [F128]) -> Result<&'p [F128], OpeningError> {
         let rows = point.len();
         if u32::try_from(rows).ok() != Some(self.t) {
@@ -289,9 +288,8 @@ fn sparse(
         .collect())
 }
 
-/// A bit term of rank one: weight `cells[x]·bits[j]` on bit `j` of cell
-/// `start + x`, with the term `Ψ[m][k] = Σ_j d_k(β_m bits[j]) α_j` of the
-/// packing messages.
+/// A [`Bits`] term with its term `Ψ[m][k] = Σ_j d_k(β_m bits[j]) α_j` of
+/// the packing messages.
 struct Term {
     start: usize,
     cells: Vec<F128>,

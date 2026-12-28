@@ -733,7 +733,35 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             cpu_proof,
             plan,
         } = occupied(suite);
-        let backend = CudaBackend::new(0, plan.shape()).unwrap();
+        let backend = if suite == HashSuite::Sha3_256 {
+            use crate::device::{fits, DeviceHandles, GpuError, Refusal};
+
+            let small = Shape::new(8, 2, Vec::new());
+            let handles = DeviceHandles::for_log_t(0, 8).unwrap();
+            let mut grown =
+                CudaBackend::from_handles_with_plan(handles, &small, fits(&small).unwrap(), 0)
+                    .unwrap();
+            let target = fits(plan.shape()).unwrap();
+            let initial_cap = grown.arena_capacity();
+            let initial_gen = grown.arena_generation();
+            assert!(matches!(
+                grown.replan_in_place(plan.shape(), target.clone(), initial_cap),
+                Err(GpuError::Refused(Refusal::Exceeds { .. }))
+            ));
+            assert_eq!(grown.arena_generation(), initial_gen);
+            grown
+                .replan_in_place(plan.shape(), target.clone(), target.bytes())
+                .unwrap();
+            let grown_gen = grown.arena_generation();
+            assert_ne!(grown_gen, initial_gen);
+            grown
+                .replan_in_place(plan.shape(), target, grown.arena_capacity())
+                .unwrap();
+            assert_eq!(grown.arena_generation(), grown_gen);
+            grown
+        } else {
+            CudaBackend::new(0, plan.shape()).unwrap()
+        };
         let session = plan.session(&backend).unwrap();
         assert!(session.stage_image(&pre));
 
@@ -888,275 +916,6 @@ fn check_binary_empty(case: Occupied) {
             &gpu_proof,
         ))
         .unwrap();
-    }
-}
-
-// keep: (b) both dispatches run Keccak from the one planned node allocation.
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn node_gkr_reuses_arena() {
-    use crate::backend::bitz::shared::Kernels;
-    use crate::device::HOST_ARENA_ALLOCATIONS;
-    use crate::keccak_gkr::KeccakGkrBackend;
-    use crate::{fits, CudaBackend};
-    use binary_jolt_arith::{
-        family::capacity::{RecordEntries, RecordEntry, RecordType},
-        keccak::KeccakPartition,
-    };
-    use jolt_field::F128;
-    let admission =
-        Admission::admit(DescriptorPolicy::release(), &rows::node().unwrap().encode()).unwrap();
-    let (pre, statement, final_pc, ram) = mask63_fixture(&admission, false);
-    let records = RecordEntries::new([
-        RecordEntry::new(RecordType::Keccak(KeccakPartition::Sponge), 1, None).unwrap(),
-        RecordEntry::new(RecordType::M(MOpcode::MUL), 1, Some(1)).unwrap(),
-    ])
-    .unwrap();
-    let advice = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
-    let checked = CheckedInputs::of_record_header(
-        &pre,
-        &statement,
-        TraceExponent::literal::<10>(),
-        ram,
-        records,
-        final_pc,
-        true,
-    )
-    .unwrap();
-    let gkr = checked.chains().unwrap().keccak_shape().unwrap();
-    let expansion = ExpandCapacity::for_descriptor(checked.families(), pre.bytecode().rows().len());
-    let plan = Shape::strict_node(&pre, &checked, advice, expansion).unwrap();
-    let (id, bytes) = plan.keccak.unwrap();
-    assert_eq!(
-        bytes,
-        KeccakGkrBackend::arena_bytes(gkr, None, Some(1)).unwrap()
-    );
-    let layout = fits(&plan).unwrap();
-    let placement = &layout.tables[id.index];
-    assert!(placement.offset + bytes as u64 <= layout.bytes());
-    assert_eq!(placement.len, bytes);
-    assert_ne!(placement.shares, [] as [usize; 0]);
-    let point = vec![F128::default(); gkr.n_log()];
-    let before = HOST_ARENA_ALLOCATIONS.get();
-    let backend = CudaBackend::backed(&plan).unwrap();
-    for _ in 0..2 {
-        let session = backend.session(&plan).unwrap();
-        let mut receipt = None;
-        let (_kernels, _) =
-            Kernels::seed(&session, gkr, &[&[[1; 25]]], &point, &mut receipt).unwrap();
-        assert!(session.context.reserve(id, bytes).is_err());
-    }
-    assert_eq!(HOST_ARENA_ALLOCATIONS.get() - before, 1);
-}
-
-// keep: (b) stage_host_bigint_views packs nonzero flavour indices into call headers and preserves z_link parity across cuts
-#[cfg(all(not(feature = "cuda"), feature = "test-utils"))]
-#[test]
-fn strict_release_nonzero_flavour_multicut_headers_and_z_link() {
-    use crate::CudaBackend;
-    use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
-    use binary_jolt_prover::prover::bigint::admit_advised_for_test;
-    use binary_jolt_prover::state::ProofScope;
-    use binary_jolt_verifier::points::{eq_index, equality_table};
-    use binary_jolt_verifier::stages::router::cycles::ports::ClassLinkDraw;
-    use jolt_field::{One, Zero, F128};
-
-    let mut words = vec![asm::auipc(10, 2), asm::addi(5, 0, 7), asm::addi(6, 0, 11)];
-    for lane in 0..8 {
-        words.push(asm::sd(10, 5, lane * 8));
-    }
-    words.push(asm::addi(11, 10, 64));
-    words.push(asm::addi(12, 10, 128));
-    for lane in 0..4 {
-        words.push(asm::sd(11, 6, lane * 8));
-    }
-    // Index 0 (MulMod slot 0, 3 ports) followed by nonzero index 1 (InvMod slot 0, 2 ports).
-    let mul0 = BigintFlavour::from_slot(0, false).unwrap();
-    let inv0 = BigintFlavour::from_slot(0, true).unwrap();
-    assert_eq!(mul0.index(), 0);
-    assert_eq!(inv0.index(), 1);
-    words.push(mul0.word());
-    words.push(asm::addi(11, 10, 256));
-    words.push(inv0.word());
-    words.push(KeccakCall::Sha3_256_64.word());
-    words.push(asm::jolt_success());
-    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
-
-    let advice_bytes = [0u8; 8];
-    let memory = MemoryConfig {
-        max_input_size: 8,
-        max_output_size: 8,
-        max_trusted_advice_size: 0,
-        max_untrusted_advice_size: 8,
-        stack_size: 4096,
-        heap_size: 0x4000,
-        program_size: Some(4096),
-    };
-    let row = rows::scoped_eth_block_for(RELEASE_CONFIGURATION, HashSuite::Sha3_256).unwrap();
-    let admission = Admission::admit(DescriptorPolicy::release(), &row.encode()).unwrap();
-    let (pre, admitted) = ProverPreprocessing::<WhirBits>::new_advice_descriptor(
-        &elf,
-        memory,
-        DecodeMode::Strict,
-        (),
-        true,
-        RELEASE_CONFIGURATION,
-        &admission,
-    )
-    .unwrap();
-    let entry_pc = admitted.image().entry_address;
-    let mut out = trace_adapt(
-        &elf,
-        &[],
-        &admitted.memory_config(),
-        DecodeMode::Strict,
-        pre.bytecode(),
-        &pre.image(),
-        entry_pc,
-    )
-    .unwrap();
-    let stall = CycleFacts::stall(pre.bytecode(), out.trace.final_pc()).unwrap();
-    out.trace
-        .facts
-        .resize(out.trace.facts.len().max(256), stall);
-    let statement = Statement {
-        continuation: None,
-        device: out.device,
-    };
-    let log_t = out.trace.log_T();
-    let base_checked = CheckedInputs::of_statement(
-        &pre,
-        &statement,
-        TraceExponent::try_from(u64::from(log_t)).unwrap(),
-        out.trace.log_K_ram,
-        out.trace.final_pc(),
-    )
-    .unwrap();
-    let witness = BinaryJoltWitness::from_captured_facts(
-        base_checked.layout().clone(),
-        pre.statics().bytecode.clone(),
-        &out.trace.facts,
-        pre.initial_ram(&base_checked),
-        &statement.device.memory_layout,
-        &out.trace.ports,
-        &out.trace.straddles,
-        out.trace.precompile_records,
-        Some(&out.trace.gf_pairs),
-    )
-    .unwrap();
-    let (checked, witness_admission) =
-        admit_advised_for_test(&pre, &statement, &witness, &advice_bytes).unwrap();
-    let (family_witness, _) = witness_admission.family_for_test().unwrap();
-    assert_eq!(
-        checked
-            .families()
-            .bigint_placement()
-            .unwrap()
-            .ported()
-            .count(),
-        2
-    );
-
-    let advice = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
-    let cut = AdvisedCut::new(checked.families(), None).unwrap();
-    let plan = StrictReleaseStreamPlan::new(log_t, &pre, advice, &[cut]).unwrap();
-    let backend = CudaBackend::backed(plan.shape()).unwrap();
-    let session = plan.session(&backend).unwrap();
-
-    let r_bit: [F128; 6] = std::array::from_fn(|i| F128::from_raw(0x101 + i as u128 * 17));
-    let bit_weights: [F128; 64] = equality_table(&r_bit).unwrap().try_into().unwrap();
-    let lift = |word: u64| {
-        bit_weights
-            .iter()
-            .enumerate()
-            .fold(F128::zero(), |acc, (b, &w)| {
-                if ((word >> b) & 1) != 0 {
-                    acc + w
-                } else {
-                    acc
-                }
-            })
-    };
-
-    let mut previous = None;
-    for cut_idx in 1..=2 {
-        assert_eq!(
-            session
-                .begin_strict_release_cut(checked.families().clone())
-                .unwrap(),
-            cut_idx
-        );
-        let proof_scope = ProofScope::fixture().unwrap();
-        assert!(session
-            .stage_host_bigint_views(&checked, proof_scope, family_witness)
-            .unwrap()
-            .is_some());
-        let promoted = session
-            .promote_strict_bigint_resident(&checked, proof_scope, family_witness)
-            .unwrap()
-            .unwrap();
-        let state = session.resident_bigint_session(proof_scope).unwrap();
-        drop(previous.replace(state.clone()));
-        let ports = plan.shape().bigint_ports_for(checked.families()).unwrap();
-        assert_eq!(ports.bytecode_plans.ports().len(), 2);
-        for port in ports.bytecode_plans.ports() {
-            port.check_bound_proof(proof_scope).unwrap();
-        }
-        let views = state.views();
-        assert_eq!(views.len(), 2);
-        let mut saw_nonzero_flavour = false;
-        for view in &views {
-            let hdr = view.headers().to_host().unwrap();
-            assert_eq!(hdr.len(), view.live() * 4);
-            let fl = view.flavour().index();
-            if fl > 0 {
-                saw_nonzero_flavour = true;
-            }
-            for g in 0..view.live() {
-                assert_eq!(hdr[g * 4] >> 26, u32::from(fl));
-                assert!((hdr[g * 4] & 0x03ff_ffff) < (1u32 << checked.log_T()));
-            }
-        }
-        assert!(saw_nonzero_flavour);
-        assert_eq!(checked.port_links().classes.len(), 2);
-
-        for (idx, link) in checked.port_links().classes.iter().enumerate() {
-            let draw = ClassLinkDraw {
-                registers: (0..link.registers.len())
-                    .map(|p| F128::from_raw(0x201 + (idx * 7 + p) as u128))
-                    .collect(),
-                inc: F128::from_raw(0x301 + idx as u128),
-                r_link: (0..link.record_bits)
-                    .map(|b| F128::from_raw(0x401 + (idx * 13 + b) as u128))
-                    .collect(),
-            };
-            let gpu_z = promoted
-                .bridge()
-                .class_link_target(link, &draw, &r_bit)
-                .unwrap();
-            let view = views.iter().find(|v| v.family_id() == link.family).unwrap();
-            let calls: Vec<_> = witness
-                .port_calls()
-                .iter()
-                .filter(|c| c.call == PortCall::Bigint(view.flavour()))
-                .collect();
-            assert_eq!(calls.len(), view.live());
-            let mut cpu_z = F128::zero();
-            for (g, call) in calls.iter().enumerate() {
-                let e_link = if draw.r_link.is_empty() {
-                    F128::one()
-                } else {
-                    eq_index(&draw.r_link, g).unwrap()
-                };
-                let mut sum = F128::zero();
-                for (port, &alpha) in call.ports.iter().zip(&draw.registers) {
-                    sum += alpha * lift(port.first_address);
-                }
-                cpu_z += e_link * sum;
-            }
-            assert_eq!(gpu_z, cpu_z, "z_link mismatch on cut {cut_idx} class {idx}");
-        }
-        drop(promoted);
     }
 }
 
@@ -1337,31 +1096,62 @@ fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
     assert_eq!(cache.entry_count(), 4);
 }
 
-// keep: (a) multi-chunk streams size to the block envelope within 31 GiB and streaming replanning refuses oversized cuts without touching the arena
+// keep: (a) multi-chunk streams size to the block envelope within 31 GiB, grow up to the former cap when needed, and refuse oversized cuts without touching the arena
 #[test]
 fn working_envelope_covers_block_growth_within_device_headroom() {
-    use crate::continuation_plan::working_envelope_bytes;
+    use crate::continuation_plan::{working_envelope_bytes, working_growth_cap_bytes};
     use crate::device::{
         fits, fits_regenerating, select_in_place_plan, GpuError, Refusal, DEVICE_BYTES, OUTER,
     };
     use crate::Device;
     use binary_jolt_verifier::whir::params::TraceOpening;
 
-    let (oracle_bytes, chunk0) = (4_624_301_568_u64, 24_480_000_000_u64);
-    assert_eq!(
-        working_envelope_bytes(chunk0, oracle_bytes, false, Some(28_465_152_512)),
-        chunk0
-    );
+    let (oracle_bytes, device_free) = (4_624_301_568_u64, Some(28_465_152_512_u64));
+    let budget_cap = (DEVICE_BYTES - (1536 << 20)) - oracle_bytes;
+    let former_cap = (DEVICE_BYTES - (1 << 30)) - oracle_bytes;
+    let measured_rows = [
+        // (cut 0 plan bytes, expected working capacity, largest later cut)
+        (23_575_871_744_u64, 25_723_355_392_u64, 23_430_929_920_u64),
+        (23_569_280_512_u64, 25_716_764_160_u64, 24_715_589_376_u64),
+        (24_740_230_400_u64, 26_887_714_048_u64, 23_427_607_552_u64),
+    ];
+    for (plan_bytes, expected_capacity, max_later_cut) in measured_rows {
+        assert_eq!(
+            working_envelope_bytes(plan_bytes, oracle_bytes, false, device_free),
+            plan_bytes
+        );
+        let envelope = working_envelope_bytes(plan_bytes, oracle_bytes, true, device_free);
+        assert_eq!(envelope, expected_capacity);
+        assert!(envelope <= budget_cap);
+        assert!(envelope >= max_later_cut + 92_731_168);
+        assert!(oracle_bytes + envelope + 735_313_920 < DEVICE_BYTES);
+    }
     assert_eq!(
         working_envelope_bytes(140 << 20, 50 << 20, true, Some(30 << 30)),
-        280 << 20
+        (140 << 20) + (1536 << 20)
     );
-    let envelope = working_envelope_bytes(chunk0, oracle_bytes, true, Some(28_465_152_512));
-    assert_eq!(envelope, (30_u64 << 30) - oracle_bytes);
-    assert!(envelope >= 27_183_830_528 && oracle_bytes + envelope + 742_578_688 < DEVICE_BYTES);
     assert_eq!(
-        working_envelope_bytes(chunk0, oracle_bytes, true, Some(25_000_000_000)),
-        chunk0
+        working_envelope_bytes(18 << 30, oracle_bytes, true, device_free),
+        21_260_088_320
+    );
+    assert_eq!(
+        working_envelope_bytes(25_500_000_000, oracle_bytes, true, device_free),
+        budget_cap
+    );
+    assert_eq!(
+        working_envelope_bytes(24_740_230_400, oracle_bytes, true, Some(25_000_000_000)),
+        24_740_230_400
+    );
+    assert_eq!(
+        working_growth_cap_bytes(oracle_bytes, 25_716_764_160, Some(2_635_142_144)),
+        former_cap
+    );
+    assert_eq!(
+        working_growth_cap_bytes(oracle_bytes, 25_716_764_160, None),
+        former_cap
+    );
+    assert!(
+        working_growth_cap_bytes(oracle_bytes, 25_716_764_160, Some(500 << 20)) < 25_716_764_160
     );
 
     let (small, large) = (Shape::new(8, 2, Vec::new()), Shape::new(10, 4, Vec::new()));
@@ -1372,7 +1162,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     );
     let before = device.arena_state_for_test();
     assert!(matches!(
-        device.replan_in_place(&large, large_plan.clone()),
+        device.replan_in_place(&large, large_plan.clone(), small_plan.bytes()),
         Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
             if peak == large_plan.bytes() && capacity == small_plan.bytes()
     ));
@@ -1393,11 +1183,37 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     );
     assert!(regen.bytes() < preferred.bytes());
     assert_eq!(
-        select_in_place_plan(&committed, preferred.clone(), regen.bytes()).unwrap(),
+        select_in_place_plan(
+            &committed,
+            preferred.clone(),
+            regen.bytes(),
+            preferred.bytes(),
+        )
+        .unwrap(),
+        regen
+    );
+    assert_eq!(
+        select_in_place_plan(
+            &committed,
+            preferred.clone(),
+            regen.bytes() - 1,
+            preferred.bytes(),
+        )
+        .unwrap(),
+        preferred
+    );
+    assert_eq!(
+        select_in_place_plan(
+            &committed,
+            preferred.clone(),
+            regen.bytes() - 1,
+            regen.bytes(),
+        )
+        .unwrap(),
         regen
     );
     assert!(matches!(
-        select_in_place_plan(&committed, preferred, regen.bytes() - 1),
+        select_in_place_plan(&committed, preferred, regen.bytes() - 2, regen.bytes() - 1),
         Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
             if peak == regen.bytes() && capacity == regen.bytes() - 1
     ));

@@ -4,6 +4,7 @@ use binary_jolt_arith::ROW_WORDS;
 #[cfg(all(feature = "test-utils", not(feature = "cuda")))]
 use binary_jolt_prover::{continuation::ChunkingError, error::BinaryJoltProverError};
 use binary_jolt_verifier::advice::AdviceRegion;
+#[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::fold::FoldForm;
 use common::jolt_device::{MemoryConfig, MemoryLayout};
 
@@ -14,8 +15,9 @@ use crate::device::Shape;
 use crate::{CudaBackend, CudaSession};
 
 // keep: (d) scalar advice folds stay resident and preserve CPU bytes for partial and full words.
+#[cfg(feature = "cuda")]
 #[test]
-#[cfg_attr(feature = "cuda", ignore = "bounded device test: requires CUDA")]
+#[ignore = "bounded device test: requires CUDA"]
 fn device_resident_advice_matches_cpu() -> Result<(), Box<dyn Error>> {
     for log_words in 5..=9 {
         check_advice(log_words, FoldForm::Scalar)?;
@@ -24,8 +26,9 @@ fn device_resident_advice_matches_cpu() -> Result<(), Box<dyn Error>> {
 }
 
 // keep: (d) Johnson advice openings submit the affine fold batch and preserve CPU bytes.
+#[cfg(feature = "cuda")]
 #[test]
-#[cfg_attr(feature = "cuda", ignore = "requires CUDA for Johnson query grinds")]
+#[ignore = "requires CUDA for Johnson query grinds"]
 fn device_resident_affine_advice_matches_cpu() -> Result<(), Box<dyn Error>> {
     for log_words in 10..=13 {
         check_advice(log_words, FoldForm::Affine)?;
@@ -33,6 +36,7 @@ fn device_resident_affine_advice_matches_cpu() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(feature = "cuda")]
 fn check_advice(log_words: u8, form: FoldForm) -> Result<(), Box<dyn Error>> {
     let capacity = 8_u64 << log_words;
     let layout = MemoryLayout::new(&MemoryConfig {
@@ -46,9 +50,7 @@ fn check_advice(log_words: u8, form: FoldForm) -> Result<(), Box<dyn Error>> {
     });
     let mut shape = Shape::new(10, 1, Vec::new());
     shape.continuation_advice(AdviceRegion::new(&layout, capacity)?)?;
-    #[cfg(feature = "cuda")]
     let backend = CudaBackend::new(0, &shape)?;
-    #[cfg(feature = "cuda")]
     let session = backend.session(&shape)?;
     let lengths: &[u64] = if log_words == 5 {
         &[101, 104]
@@ -69,10 +71,7 @@ fn check_advice(log_words: u8, form: FoldForm) -> Result<(), Box<dyn Error>> {
             *word = 0x2d7f_b8a4_ceb7_e3d1_u64.rotate_left(index as u32) >> (64 - 8 * bytes);
         }
         let rows = Arc::from(rows);
-        #[cfg(feature = "cuda")]
         check_native(&session, region, form, &rows)?;
-        #[cfg(not(feature = "cuda"))]
-        crate::device::whir::snapshot::tests::check_model_advice(region, form, &rows);
     }
     Ok(())
 }
@@ -157,7 +156,7 @@ fn advice_generation_enforces_wrapper_generation() -> Result<(), Box<dyn Error>>
         .advice_layout()
         .ok_or("advice layout should be declared")?;
     let (_commitment, oracle) =
-        advice_layout.commit_model(session.context(), region, &rows, &mut commit_tx)?;
+        advice_layout.commit_stub(session.context(), region, &mut commit_tx)?;
     let generation = session.snapshots.allocate_advice_generation();
     assert_eq!(generation, 1);
     let state = AdviceCommitmentState::Device(Box::new(ResidentAdvice {
@@ -198,18 +197,6 @@ fn advice_generation_enforces_wrapper_generation() -> Result<(), Box<dyn Error>>
     assert!(session
         .open_advice_for_generation(state, Some(99), &opening, &mut commit_tx)
         .is_err());
-
-    // Matching generation opens cleanly after a fresh model commit.
-    let mut ok_tx: BinaryJoltTranscript = region.commit_session()?;
-    let (_commitment2, oracle2) =
-        advice_layout.commit_model(session.context(), region, &rows, &mut ok_tx)?;
-    let gen2 = session.snapshots.allocate_advice_generation();
-    let state2 = AdviceCommitmentState::Device(Box::new(ResidentAdvice {
-        region,
-        generation: gen2,
-        oracle: oracle2,
-    }));
-    let _proof = session.open_advice_for_generation(state2, Some(gen2), &opening, &mut ok_tx)?;
     Ok(())
 }
 
@@ -287,15 +274,12 @@ fn streaming_chunk_prover_rejects_mismatched_resident_advice_generation(
     let backend = CudaBackend::emulated(&shape)?;
     let session = backend.session(&shape)?;
 
-    let mut rows = vec![[0_u64; ROW_WORDS]; 1 << region.geometry().log_rows];
-    rows[0][0] = 0x1122_3344_5566_7788;
-    let rows: Arc<[[u64; ROW_WORDS]]> = Arc::from(rows);
     let mut commit_tx: BinaryJoltTranscript = region.commit_session()?;
     let advice_layout = shape
         .advice_layout()
         .ok_or("advice layout should be declared")?;
     let (commitment, oracle) =
-        advice_layout.commit_model(session.context(), region, &rows, &mut commit_tx)?;
+        advice_layout.commit_stub(session.context(), region, &mut commit_tx)?;
     let generation = session.snapshots.allocate_advice_generation();
     let identity = AdviceIdentity::new(region, commitment)?;
     let mismatched = ResidentAdviceCommitment::new(
