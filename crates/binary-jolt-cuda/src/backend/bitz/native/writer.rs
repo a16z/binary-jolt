@@ -6,6 +6,7 @@ use super::*;
 use crate::backend::bitz::shared::Shared;
 #[cfg(feature = "cuda")]
 use crate::backend::bitz::shared::SharedTickHandle;
+use crate::backend::memory::replay_verifier;
 use crate::backend::{outer::sparse::JointOuter, CudaAuxiliaryCommitted};
 use crate::bitz::aux_reduce::records_projection::PlacedM;
 use crate::bitz::tree::folded::{writer_basis, BatchPlan, ForestLease};
