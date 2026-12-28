@@ -605,17 +605,14 @@ impl BigintRecordProjectionPlan {
             )
             .map_err(gpu_err)?;
 
-        let ptr_of = |off, len| {
-            checked_device_ptr::<F128>(&meta, off, len)
-                .map_err(fail_err)
-                .map(<*const F128>::cast)
-        };
+        let ptr_of = |off, len| checked_device_ptr::<F128>(&meta, off, len).map_err(fail_err);
         let blocks_ptr = ptr_of(
             bound.blocks_off,
             (self.blocks.len() * BLOCK_DESC_FIELDS).max(1),
-        )?;
-        let f128_ptr = ptr_of(bound.f128_off, bound.u32_off - bound.f128_off)?;
-        let u32_ptr = ptr_of(bound.u32_off, bound.packed.len() - bound.u32_off)?;
+        )?
+        .cast();
+        let f128_ptr = ptr_of(bound.f128_off, bound.u32_off - bound.f128_off)?.cast();
+        let u32_ptr = ptr_of(bound.u32_off, bound.packed.len() - bound.u32_off)?.cast();
         let cov_raw = coverage.to_raw();
         let args = BigintProjectIndicatorArgs {
             committed_words: committed.device().cast(),
