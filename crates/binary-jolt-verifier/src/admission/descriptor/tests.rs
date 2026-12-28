@@ -1061,8 +1061,11 @@ fn experimental_routes_a_bitz_zk_row_to_its_selected_schedule() {
         log_T: 1,
     };
     bigint.counts[secp.unwrap()] = 1;
-    let plain = admit(Configuration::RV64I);
-    for (row, shape) in [(plain.descriptor(), &shape), (row, &bigint)] {
+    let (plain, m) = (
+        admit(Configuration::RV64I),
+        admit(Configuration::RV64I.with(Addon::M)),
+    );
+    for (row, shape) in [(plain.descriptor(), &shape), (m.descriptor(), &bigint)] {
         assert_eq!(row.bitz_zk_schedule(shape), absent);
     }
     let xbigint = admit(Configuration::RV64I.with(Addon::M).with(Addon::Xbigint));
