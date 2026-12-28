@@ -150,7 +150,7 @@ pub struct TraceState {
     values: (MainRows, Vec<F128>),
     join: Option<PrivateJoin>,
     later: Vec<FreshLevel>,
-    shape: (Schedule, (u32, usize), usize),
+    shape: (Schedule, (u32, usize, u64), usize),
     claims: (Vec<ObligationId>, Claims),
     #[cfg(feature = "test-utils")]
     pack: fn(&mut [F128]),
@@ -300,7 +300,7 @@ pub fn prove_changed<S: Sends<F128>>(
     let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
     let code = (witness.layout(), witness.bytecode().as_ref());
     let classes = crossing_records(&checked, code, witness.bits())?;
-    let layout = (shape.0.get().into(), n_bc);
+    let layout = (shape.0.get().into(), n_bc, front.integer_bits());
     let Secrets {
         pads,
         cells,
@@ -373,12 +373,14 @@ struct Secrets<'s> {
     carry: Vec<F128>,
 }
 
-/// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` from
-/// its session `stream`. The shape stream holds the `stall` column after the
-/// endpoint bits `f, h`, which stay zero because no check opens them, then
-/// the Classes range of the crossing records.
+/// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` and
+/// `integer` pad bits from its session `stream`. The shape stream holds the
+/// `stall` column after the endpoint bits `f, h`, which stay zero because no
+/// check opens them, then the Classes range of the crossing records. The
+/// integer pad bits after it stay zero until the prover masks its prime-field
+/// sends.
 fn secrets<'s>(
-    (log_T, n_bc): (u32, usize),
+    (log_T, n_bc, integer): (u32, usize, u64),
     (stall, classes): (&[bool], &CrossingRecords),
     plan: &Plan,
     stream: &mut Session<'s>,
@@ -386,7 +388,7 @@ fn secrets<'s>(
     let pads = pads(plan, stream)?;
     let cells = cells(plan, stream)?;
     let tree = stream.standalone(Object::Trace)?;
-    let W = shape_cells(log_T, n_bc).ok_or(BodyError::Layout)?;
+    let W = shape_cells(log_T, n_bc, integer).ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
     let bits = stall.iter().chain(&classes.block).copied().enumerate();
     for (i, _) in bits.filter(|&(_, on)| on) {

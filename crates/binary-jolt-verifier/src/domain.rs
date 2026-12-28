@@ -61,6 +61,9 @@ pub enum TraceRead {
         bit: usize,
         shift: bool,
     },
+    /// `Σ_j weights[j] v_j` over the bits `v` of the integer pad region
+    /// `J_bits` that follows the shape stream.
+    Integer { weights: Vec<F128> },
     /// `Σ_c weights[c]·T(row_point, c)` over the columns `c` of the static
     /// face whose first row is `start` in a committed program's static table.
     Face {

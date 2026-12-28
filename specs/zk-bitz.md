@@ -580,9 +580,11 @@ prover derives `u_*` and the `lambda_i` yet. Only a test derives them as the
 verifier does, by replaying the verifier's prime-field phase on the body of
 the PIOP component alone, since no admitted schedule has a pad block. The
 claims on the pad bits are dense weights on `J_bits`, with zero weight on
-every bit of the region that the pad block does not read. Until the private
-trace opens `J_bits`, the verifier refuses a front with pad-bit claims with
-its own error, before it draws the auxiliary coefficients.
+every bit of the region that the pad block does not read. Before it draws
+the auxiliary coefficients, the verifier registers each pad-bit claim as a
+deferred read of the private trace, which the trace's one joint opening
+proves with the other reads. Until the masked integer prover lands, the
+prover leaves the `J_bits` region zero.
 
 #### Committed quotient and binary opening
 

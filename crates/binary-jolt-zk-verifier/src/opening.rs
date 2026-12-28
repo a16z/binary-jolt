@@ -65,16 +65,18 @@ pub enum OpeningError {
 }
 
 /// The cells of the shape stream of a Single at `log_T` whose bytecode has
-/// exponent `n_bc`.
-pub fn shape_cells(log_T: u32, n_bc: usize) -> Option<usize> {
-    let bits = single_shape_bits(log_T, n_bc)?;
+/// exponent `n_bc`, followed by `integer` pad bits (`specs/zk-whir.md`,
+/// "Public layout and one offset function").
+pub fn shape_cells(log_T: u32, n_bc: usize, integer: u64) -> Option<usize> {
+    let bits = single_shape_bits(log_T, n_bc)?.checked_add(integer)?;
     usize::try_from(bits.div_ceil(BITS as u64)).ok()
 }
 
 /// Where level 0 of a private trace holds what the opening weighs: `main`
 /// cells, of which the clear trace of `2^t` cycles fills the first
 /// `2^(t + 1)`, then the carried fields, which are the shape cells of
-/// `shape_bits` bits whose Classes range starts at bit `classes`, the
+/// `shape_bits` bits whose Classes range starts at bit `classes` and the
+/// `integer` pad bits after them, the
 /// `private` pads and residual cells from `pads` on, and the bridge, all below
 /// `prefix`; the `statics` cells of a joined static table after `prefix`; and
 /// the finalizer's sites.
@@ -84,6 +86,7 @@ pub struct Coordinates {
     main: usize,
     shape_bits: u64,
     classes: u64,
+    integer: u64,
     pads: usize,
     private: usize,
     prefix: usize,
@@ -93,10 +96,11 @@ pub struct Coordinates {
 
 impl Coordinates {
     /// The coordinates of a Single at `log_T` with bytecode exponent `n_bc`
-    /// on `schedule`, whose stages and residual take `private` pads and cells.
+    /// and `integer` pad bits on `schedule`, whose stages and residual take
+    /// `private` pads and cells.
     pub fn new(
         schedule: &Schedule,
-        (log_T, n_bc): (u32, usize),
+        (log_T, n_bc, integer): (u32, usize, u64),
         private: usize,
     ) -> Result<Self, OpeningError> {
         let lanes = schedule.private_level(0).ok().flatten();
@@ -105,13 +109,14 @@ impl Coordinates {
         let bits = |n: u32| 1usize.checked_shl(n);
         let at = (|| {
             let main = lanes.main();
-            let pads = main.checked_add(shape_cells(log_T, n_bc)?)?;
+            let pads = main.checked_add(shape_cells(log_T, n_bc, integer)?)?;
             let end = pads.checked_add(private)?.checked_add(BRIDGE_CELLS)?;
             let at = Self {
                 t: log_T,
                 main,
                 shape_bits: single_shape_bits(log_T, n_bc)?,
                 classes: classes_start(log_T, n_bc)?,
+                integer,
                 pads,
                 private,
                 prefix: usize::try_from(lanes.prefix().get()).ok()?,
@@ -145,7 +150,9 @@ impl Coordinates {
 
     fn padding(&self) -> Result<Vec<PaddingRun>, OpeningError> {
         let mu = self.main.trailing_zeros();
-        padding_runs(self.t, mu, self.shape_bits).ok_or(OpeningError::Layout)
+        let bits = self.shape_bits.checked_add(self.integer);
+        let runs = bits.and_then(|bits| padding_runs(self.t, mu, bits));
+        runs.ok_or(OpeningError::Layout)
     }
 
     /// The square response `A = r_b + Σ_k δ_k t_k` of the bridge in level
@@ -285,6 +292,26 @@ impl Coordinates {
                     shift: *shift,
                     scales,
                 }))
+            }
+            TraceRead::Integer { weights } => {
+                if weights.len() as u64 != self.integer {
+                    return Err(OpeningError::Layout);
+                }
+                let first = (self.main as u64).checked_mul(BITS as u64);
+                let first = first.and_then(|main| main.checked_add(self.shape_bits));
+                let first = first.ok_or(OpeningError::Layout)?;
+                let mut terms: Vec<Bits> = Vec::new();
+                for (bit, &weight) in (first..).zip(weights) {
+                    let cell = usize::try_from(bit / BITS as u64);
+                    let cell = cell.map_err(|_| OpeningError::Layout)?;
+                    if terms.last().is_none_or(|(last, ..)| *last != cell) {
+                        terms.push((cell, vec![ONE], [ZERO; BITS]));
+                    }
+                    let at = (bit % BITS as u64) as usize;
+                    let slot = terms.last_mut().and_then(|(.., bits)| bits.get_mut(at));
+                    *slot.ok_or(OpeningError::Layout)? = weight;
+                }
+                Ok(bits(terms))
             }
             TraceRead::Face {
                 start,
