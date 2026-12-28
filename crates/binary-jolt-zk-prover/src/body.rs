@@ -11,6 +11,8 @@ use crate::hiding::{take, Claims, Hiding, HidingError, RecordError};
 use crate::pads::{pads, PadError};
 use crate::residual::cells;
 use crate::seed::{Seed, Session, StreamError, Streams, TreeLevel};
+use binary_jolt_arith::family::capacity::RecordEntry;
+use binary_jolt_arith::FamilyKind;
 use binary_jolt_pcs::commit::{commit_private_lanes, commit_static_on, PrivateTree, ProverState};
 use binary_jolt_pcs::open::{open_private, packed_rows, FreshLevel};
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -76,6 +78,11 @@ pub enum BodyError {
     /// The private cells or trace rows overrun the row's trace schedule.
     #[error("the private layout overruns the trace schedule")]
     Layout,
+    /// An Xgf128 or Zbc class holds fewer live records than its capacity;
+    /// its family stages read capacity tiles, and no neutral record fills the
+    /// rest yet.
+    #[error("class {class} holds {live} live records under capacity {capacity}")]
+    DeadRecords { class: u8, live: u32, capacity: u32 },
     /// The public fields that level 0 carries outnumber the schedule's carry.
     #[error("level 0 carries {needed} fields, and the trace schedule carries {scheduled}")]
     Carry { needed: usize, scheduled: usize },
@@ -289,6 +296,24 @@ pub fn prove_changed<S: Sends<F128>>(
         ram.map_err(|_| BodyError::Layout)?,
     );
     let records = checked.records().map_err(BinaryJoltVerifierError::from)?;
+    let binary = |e: &&RecordEntry| {
+        matches!(
+            e.ty().family(),
+            FamilyKind::GfMultiply | FamilyKind::CarrylessMultiply
+        )
+    };
+    if let Some(e) = records
+        .iter()
+        .filter(binary)
+        .find(|e| e.count() != Some(e.capacity()))
+    {
+        let (class, live, capacity) = (e.ty().id(), e.count().unwrap_or(0), e.capacity());
+        return Err(BodyError::DeadRecords {
+            class,
+            live,
+            capacity,
+        });
+    }
     let reservations = records.reservations();
     let front = Front::new(verifier, statement, shape, reservations.clone())?;
     let plan = front.plan()?;

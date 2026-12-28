@@ -435,9 +435,10 @@ pub struct Front<'s> {
 
 impl<'s> Front<'s> {
     /// The front that `preprocessing` admits at `shape` with `reservations`.
-    /// Only the crossing classes have a records host, so any other
-    /// reservation is refused, and so are more crossing records than the
-    /// Classes allowance (`specs/zk-whir.md`, "Ordinary layout").
+    /// Only the crossing classes have a records host, and more crossing
+    /// records than the Classes allowance are refused (`specs/zk-whir.md`,
+    /// "Ordinary layout"). Xgf128 and Zbc classes are checked by their
+    /// family stages over capacity tiles; any other reservation is refused.
     pub fn new(
         preprocessing: &'s VerifierPreprocessing<ZkBits>,
         statement: &'s Statement,
@@ -446,10 +447,15 @@ impl<'s> Front<'s> {
     ) -> Result<Self, EntryError> {
         let mut records = 0_u64;
         for reservation in &reservations {
-            if reservation.ty().straddle_index().is_none() {
-                return Err(DomainError::Context("reserved classes").into());
+            match reservation.ty() {
+                RecordType::StraddleLoad(_) | RecordType::StraddleStore(_) => {
+                    records += u64::from(reservation.capacity());
+                }
+                RecordType::GfMultiply(_) | RecordType::CarrylessMultiply(_) => {}
+                RecordType::M(_) | RecordType::Bigint(_) | RecordType::Keccak(_) => {
+                    return Err(DomainError::Context("reserved classes").into());
+                }
             }
-            records += u64::from(reservation.capacity());
         }
         let allowance = classes_allowance(shape.0.get().into()).ok_or_else(length)?;
         if records > allowance {

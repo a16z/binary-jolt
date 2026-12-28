@@ -453,8 +453,14 @@ following coefficient sequence after the main block.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
   `Σ_c B_c > A_t` with a typed error before any payload, and it refuses a front that
-  reserves any other record class. One records host covers the whole Classes range, so
-  its pads do not depend on how many classes the front reserves. The trace rows add the
+  reserves an M, Xbigint or Keccak class. It admits Xgf128 and Zbc classes, which stay
+  outside the Classes range and the records host for now: their family stages read the
+  capacity tiles, and the prover refuses a class whose live count is below its capacity
+  with a typed error, since no neutral record fills it yet. Their pads are not in the
+  carry law. A front whose Xgf128 and Zbc classes fill the trace beside one crossing load
+  and one store at `log_K_ram = 31` leaves 628, 607 and 595 cells of the scheduled
+  level-0 carry free at `log_T` 16, 22 and 28. One records host covers the whole Classes
+  range, so its pads do not depend on how many classes the front reserves. The trace rows add the
   most pads of the reserved crossing classes to `G`
   (`crates/binary-jolt-verifier/src/whir/lanes.rs::crossing_pads`): the host's exit of
   `2 + 3t` fields, three fields for each of its `log₂ A_t` rounds, and the growth of the family

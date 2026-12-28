@@ -13,7 +13,7 @@ use crate::{
     stages::memory::bytecode::verify::{AddressInputs, Sender, Shape},
     stages::memory::value::verify::SnapshotEvaluations,
     stages::reduce::ports::prepare_ports_stream,
-    statement::CheckedInputs,
+    statement::{records::Entries, CheckedInputs},
     transcript::SessionTranscript,
     verifier::{reduce::in_batch, CycleSession, RouterSession},
 };
@@ -147,14 +147,17 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
             &mut channel.transcript,
             |t, v| {
                 let inc_hi = value.claims.registers_val_evaluation.inc_hi.as_ref();
-                reg.prepare(
-                    &mut *domain,
-                    families,
-                    checked.records()?,
-                    (weights, count, inc_hi),
-                    (r_bit, r_3, value.r_5()),
-                    (t, v),
-                )
+                let pushed = (&weights[..], count, inc_hi);
+                let points = (r_bit, r_3, value.r_5());
+                match checked.entries()? {
+                    Entries::Clear(records) => {
+                        reg.prepare(&mut *domain, families, records, pushed, points, (t, v))
+                    }
+                    #[cfg(any(test, feature = "shape-replay"))]
+                    Entries::Reserved(records) => {
+                        reg.prepare(&mut *domain, families, records, pushed, points, (t, v))
+                    }
+                }
             },
         )?);
     }
