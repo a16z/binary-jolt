@@ -187,12 +187,12 @@ __device__ __forceinline__ void cap_const_mask(unsigned& const_mask, unsigned& v
 
 // Multiplies constant chunks in `const_mask` (up to 6 bits, held in lane `my_a`) into
 // the linear weight `smem_w[0..1]` in place using 3 cooperative lanes, then multiplies
-// the remaining varying chunks (`var_mask`, linear or quadratic) at each lane's point
-// x_pt and accumulates into `sa`.
-template <int P, bool Quad, unsigned ActiveLanes>
+// the remaining varying linear chunks (`var_mask`) at each lane's point x_pt and
+// accumulates into `sa`.
+template <int P, unsigned ActiveLanes>
 __device__ __forceinline__ void accumulate_side(bool side_active, unsigned lane, unsigned p_base,
                                                 unsigned pt, unsigned const_mask,
-                                                unsigned var_mask, F128 my_a, F128 my_b, F128 my_c,
+                                                unsigned var_mask, F128 my_a, F128 my_b,
                                                 F128* smem_w, SmemAcc<ActiveLanes>& sa,
                                                 F128Mul mul) {
   const unsigned cm = side_active ? const_mask : 0u;
@@ -231,12 +231,8 @@ __device__ __forceinline__ void accumulate_side(bool side_active, unsigned lane,
   bool has_prod = false;
   while (__any_sync(0xffffffffu, rem != 0u)) {
     const unsigned idx = rem ? (unsigned(__ffs(rem)) - 1u) : 0u;
-    F128 val = zero();
-    if constexpr (Quad) {
-      val = mul_pt(pt, shfl_lane(my_c, int(p_base + idx)));
-    }
-    val = mul_pt(pt, f128_add(shfl_lane(my_b, int(p_base + idx)), val));
-    val = f128_add(shfl_lane(my_a, int(p_base + idx)), val);
+    const F128 val =
+        f128_add(shfl_lane(my_a, int(p_base + idx)), mul_pt(pt, shfl_lane(my_b, int(p_base + idx))));
     if (rem != 0u) {
       prod = has_prod ? mul(prod, val) : val;
       has_prod = true;
@@ -251,55 +247,4 @@ __device__ __forceinline__ void accumulate_side(bool side_active, unsigned lane,
       smem_acc_add_reduced(sa, lane, w);
     }
   }
-}
-
-// Evaluates one chunk or an adjacent chunk pair in R0 from packed InitialDigits,
-// using kAdjacent on canonical pairs or falling back to initial_values_fast otherwise.
-__device__ __forceinline__ void initial_quad_from_digits(const Args& a, unsigned c, bool paired,
-                                                         InitialDigits l, InitialDigits r,
-                                                         const uint16_t* r16, F128Mul mul,
-                                                         F128& m0, F128& m1, F128& m2, F128& qa,
-                                                         F128& qb, F128& qc) {
-  if (paired && l.canonical() && r.canonical() && has_mirror_pairs<false>(a)) {
-    l.add_slope(a, c, m2);
-    r.add_slope(a, c + 1, m2);
-    const F128* table = a.scratch + kAdjacent + source(a).adjacent[c / 2];
-    const unsigned x = l.x() << a.widths[c + 1], y = l.y() << a.widths[c + 1];
-    const unsigned rx = r.x(), ry = r.y();
-    const F128 first = table[x + rx];
-    if (x == y && rx == ry) {
-      qa = first;
-      qb = zero();
-      qc = zero();
-      return;
-    }
-    const F128 delta = f128_add(first, table[y + ry]);
-    if (x == y || rx == ry) {
-      qa = first;
-      qb = delta;
-      qc = zero();
-      return;
-    }
-    const F128 linear = f128_add(table[x + ry], table[y + rx]);
-    qa = first;
-    qb = linear;
-    qc = f128_add(delta, linear);
-    return;
-  }
-  F128 x0 = zero(), x1 = zero();
-  initial_values_fast(a, c, l, r16, mul, m0, m1, m2, x0, x1);
-  if (!paired) {
-    qa = x0;
-    qb = f128_add(x0, x1);
-    qc = zero();
-    return;
-  }
-  F128 y0 = zero(), y1 = zero();
-  initial_values_fast(a, c + 1, r, r16, mul, m0, m1, m2, y0, y1);
-  qa = mul(x0, y0);
-  qb = mul(x1, y1);
-  x0 = f128_add(x0, x1);
-  y0 = f128_add(y0, y1);
-  qc = mul(x0, y0);
-  qb = f128_add(qb, f128_add(qa, qc));
 }

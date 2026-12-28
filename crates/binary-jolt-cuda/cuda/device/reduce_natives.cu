@@ -120,7 +120,6 @@ struct Source {
   uint16_t chunk[kMirrorChunks + 1];
   // Offsets in groups of four fields, the smallest possible pair table.
   uint16_t pairs4[kMirrorChunks + 1];
-  uint16_t adjacent[kProjectedDegree - 1];
 };
 static_assert(sizeof(Source) <= (kMirrorEndpoints - kSource) * sizeof(F128), "source metadata");
 
@@ -205,37 +204,9 @@ __device__ __forceinline__ uint64_t mirror_capacity(const Args& a) {
 
 #include "reduce/mirror_pairs.cuh"
 
-// Only slot zero of each nibble leg is live. For adjacent digit counts x,y,
-// xy <= kChunkTable * (x + y) / 2 and sum(digits) <= columns + chunks.
-constexpr uint64_t kAdjacent = kNibbleDecode + kNibbleTable;
-static_assert(kChunkTable * (kColumnsPerSheet + kMirrorChunks) / 2 <=
-              kNibbleLegFields - kNibbleTable);
-
-__device__ void prepare_adjacent_digits(const Args& a, F128Mul mul) {
-  auto& s = *reinterpret_cast<Source*>(a.scratch + kSource);
-  const F128* direct = chunk_decode(a, 1);
-  unsigned offset = 0;
-  for (unsigned side = 0; side < 2; ++side) {
-    const unsigned begin = side ? a.bytecode : 0;
-    const unsigned end = side ? a.bytecode + a.ram : a.bytecode;
-    for (unsigned c = begin; c + 1 < end; c += 2) {
-      if (global_thread() == 0) s.adjacent[c / 2] = offset;
-      const unsigned bits = a.widths[c + 1], entries = 1u << (a.widths[c] + bits);
-      const F128* left = direct + s.chunk[c];
-      const F128* right = direct + s.chunk[c + 1];
-      for (unsigned j = global_thread(); j < entries; j += grid_stride())
-        a.scratch[kAdjacent + offset + j] = mul(left[j >> bits], right[j & ((1u << bits) - 1)]);
-      offset += entries;
-    }
-  }
-}
-
 __global__ void equality_kernel(Args a, F128Mul mul) {
   prepare_equality(a, mul);
-  if (a.round == 0) {
-    prepare_mirror_pairs<false>(a, mul);
-    if (a.degree <= kProjectedDegree && has_mirror_pairs<false>(a)) prepare_adjacent_digits(a, mul);
-  }
+  if (a.round == 0) prepare_mirror_pairs<false>(a, mul);
 }
 
 template <bool Initial>
@@ -885,30 +856,18 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           const unsigned raw_n = side ? a.ram : a.bytecode;
           const unsigned c_base = side ? a.bytecode : 0u;
           const unsigned n_pos = a.chunks - (a.bytecode + a.ram);
-          const bool use_adj = (Mode == 0 && P == 10) && has_mirror_pairs<false>(a);
-          const unsigned n_factors = use_adj ? ((raw_n + 1u) >> 1) : raw_n;
-          F128 my_a = zero(), my_b = zero(), my_c = zero();
+          const unsigned n_tot = side ? raw_n : (raw_n + n_pos);
+          F128 my_a = zero(), my_b = zero();
 
           if constexpr (Mode == 0) {
             const uint16_t* r16 = reinterpret_cast<const uint16_t*>(&sh.row_buf[warp][4 * pair_id]);
-            InitialDigits l{0}, r{0};
-            bool paired = false, has_chunk = false, is_pos = false;
+            InitialDigits l{0};
             unsigned c = 0;
             bool lane_nz = false;
-            if (live) {
-              if (pt < n_factors) {
-                c = use_adj ? (c_base + 2u * pt) : (c_base + pt);
-                l = initial_digits_smem(a, c, i, r16, r16 + 16);
-                paired = use_adj && (c + 1u < c_base + raw_n);
-                if (paired) r = initial_digits_smem(a, c + 1u, i, r16, r16 + 16);
-                lane_nz = ((l.xy | r.xy) != 0u);
-                has_chunk = true;
-              } else if (side == 0u && pt < n_factors + n_pos) {
-                c = a.bytecode + a.ram + (pt - n_factors);
-                l = initial_digits_smem(a, c, i, r16, r16 + 16);
-                has_chunk = true;
-                is_pos = true;
-              }
+            if (live && pt < n_tot) {
+              c = (pt < raw_n) ? (c_base + pt) : (a.bytecode + a.ram + (pt - raw_n));
+              l = initial_digits_smem(a, c, i, r16, r16 + 16);
+              lane_nz = (l.xy != 0u);
             }
             if (side == 1u) {
               side_active = live && (pair_mask<P>(lane_nz, p_base) != 0u);
@@ -921,14 +880,10 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
               if (!__any_sync(0xffffffffu, side_active)) continue;
             }
             F128 lm0 = zero(), lm1 = zero(), lm2 = zero();
-            if (side_active && has_chunk) {
-              if (is_pos) {
-                F128 x0 = zero(), x1 = zero();
-                initial_values_fast(a, c, l, r16, mul, lm0, lm1, lm2, x0, x1);
-              } else {
-                initial_quad_from_digits(a, c, paired, l, r, r16, mul, lm0, lm1, lm2, my_a, my_b,
-                                         my_c);
-              }
+            if (side_active && pt < n_tot) {
+              F128 c1 = zero();
+              initial_values_fast(a, c, l, r16, mul, lm0, lm1, lm2, my_a, c1);
+              my_b = f128_add(my_a, c1);
             }
             if (__any_sync(0xffffffffu, nonzero(lm0)))
               warp_add_mirror<P>(lm0, 0u, side_active, a, low, lane, p_base, pt, sh.aux[warp], mul);
@@ -961,7 +916,6 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
               }
               if (!__any_sync(0xffffffffu, side_active)) continue;
             }
-            const unsigned n_tot = side ? raw_n : (raw_n + n_pos);
             F128 f0 = zero(), f1 = zero();
             F128 lm0 = zero(), lm1 = zero();
             bool can0 = true, can1 = true, need_slope = false;
@@ -1011,7 +965,6 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
             }
           } else {
             // Mode == -1: analytic folded rounds 5..11.
-            const unsigned n_tot = side ? raw_n : (raw_n + n_pos);
             F128 f0 = zero(), f1 = zero();
             bool flip = false;
             if (side_active && pt < n_tot) {
@@ -1039,15 +992,12 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
                                side_active, a, low, lane, p_base, pt, sh.aux[warp], mul);
           }
 
-          constexpr bool kQuad = (Mode == 0 && P == 10);
-          const bool varies =
-              side_active && pt < n_factors && (nonzero(my_b) || (kQuad && nonzero(my_c)));
+          const bool varies = side_active && pt < raw_n && nonzero(my_b);
           unsigned var_mask = pair_mask<P>(varies, p_base);
-          unsigned const_mask =
-              pair_mask<P>(side_active && pt < n_factors && !varies, p_base);
+          unsigned const_mask = pair_mask<P>(side_active && pt < raw_n && !varies, p_base);
           cap_const_mask(const_mask, var_mask, 6u);
-          accumulate_side<P, kQuad>(side_active, lane, p_base, pt, const_mask, var_mask, my_a, my_b,
-                                    my_c, pair_w + 2u * side, sh.acc[warp], mul);
+          accumulate_side<P>(side_active, lane, p_base, pt, const_mask, var_mask, my_a, my_b,
+                             pair_w + 2u * side, sh.acc[warp], mul);
         }
         __syncwarp();
       }
@@ -1135,8 +1085,8 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
         unsigned var_mask = pair_mask<P>(varies, p_base);
         unsigned const_mask = pair_mask<P>(live && pt < raw_n && !varies, p_base);
         cap_const_mask(const_mask, var_mask, 6u);
-        accumulate_side<P, false>(live, lane, p_base, pt, const_mask, var_mask, my_a, my_b, zero(),
-                                  &sh.w_folded[warp][pair_id][4u + 2u * side], sh.acc[warp], mul);
+        accumulate_side<P>(live, lane, p_base, pt, const_mask, var_mask, my_a, my_b,
+                           &sh.w_folded[warp][pair_id][4u + 2u * side], sh.acc[warp], mul);
       }
       // E3*(A3+mirror) + E5*A5 directly into sh.acc (0 shuffles!).
       __syncwarp();
