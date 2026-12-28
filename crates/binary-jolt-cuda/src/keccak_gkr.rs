@@ -16,7 +16,10 @@ mod launch;
 mod layer;
 #[cfg(all(test, feature = "cuda"))]
 mod receipt;
-#[expect(unsafe_code, reason = "record producer and ordered device handoffs")]
+#[cfg_attr(
+    feature = "cuda",
+    expect(unsafe_code, reason = "record producer and ordered device handoffs")
+)]
 pub mod records;
 #[cfg(feature = "cuda")]
 #[expect(
@@ -61,6 +64,7 @@ use {
 };
 
 use crate::device::keccak::{Groups, BLOCK, LANES};
+#[cfg(any(test, feature = "cuda"))]
 const MAX_ARENA_BYTES: usize = 31 << 30;
 
 /// A failed device call, or a backend call the GKR driver does not make.

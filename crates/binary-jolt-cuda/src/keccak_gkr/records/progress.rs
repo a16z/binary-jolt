@@ -13,13 +13,6 @@ pub struct Invocation {
     revision: u64,
 }
 
-impl Invocation {
-    pub fn bytes(&self) -> [u8; 48] {
-        // SAFETY: all fields are initialized little-endian integers, without padding.
-        unsafe { std::mem::transmute(*self) }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub(crate) struct Progress {
@@ -61,6 +54,13 @@ pub(super) mod device {
                 live,
                 revision,
             }
+        }
+    }
+
+    impl Invocation {
+        pub fn bytes(&self) -> [u8; 48] {
+            // SAFETY: all fields are initialized little-endian integers, without padding.
+            unsafe { std::mem::transmute(*self) }
         }
     }
 
