@@ -296,19 +296,6 @@ impl CudaBackend {
     }
 }
 
-#[cfg(all(test, not(feature = "cuda")))]
-impl CudaSession<'_> {
-    /// Publishes the shape's expansion tables as an expanded trace, without an
-    /// expansion, and returns their arena span.
-    pub(crate) fn publish_leased_trace(&self) -> Option<(u64, u64)> {
-        let layout = self.shape.expand_layout()?;
-        let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
-        drop(slot.take());
-        *slot = layout.lease(&self.context).ok();
-        slot.as_ref().map(ExpandedTrace::span)
-    }
-}
-
 /// Matches the allocated arena against either placement of the same shape,
 /// skipping a second `fits` pass when a streaming cut's cached placement
 /// matches both the shape's table identity and the installed plan.
