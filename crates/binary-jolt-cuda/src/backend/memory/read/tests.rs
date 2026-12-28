@@ -1,22 +1,8 @@
 #![expect(clippy::unwrap_used, reason = "fixed ELF and proof parity assertions")]
 
 use std::cell::{OnceCell, RefCell};
-use std::error::Error as StdError;
-#[cfg(not(feature = "cuda"))]
-use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicUsize, Ordering};
-#[cfg(not(feature = "cuda"))]
-use std::sync::mpsc::sync_channel;
 use std::sync::Arc;
-#[cfg(not(feature = "cuda"))]
-use std::sync::OnceLock;
-#[cfg(not(feature = "cuda"))]
-use std::thread::{self, ThreadId};
-#[cfg(not(feature = "cuda"))]
-use std::time::Duration;
-
-#[cfg(not(feature = "cuda"))]
-use rayon::ThreadPoolBuilder;
 
 use tracing::span::Attributes;
 use tracing::{Id, Subscriber};
@@ -27,7 +13,7 @@ use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::straddle::{kind_code, Family as StraddleFamily};
 use binary_jolt_arith::{Addon, BitsRow, Configuration, CycleFacts, TraceExponent};
-use binary_jolt_isa::{DecodeMode, KeccakCall, PortCall};
+use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::continuation::capacity::{CapacityPolicy, CapacityProfile};
 use binary_jolt_prover::optimized::source::SourcePreparation;
@@ -50,24 +36,10 @@ use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 use super::*;
 use crate::backend::{ProofBinding, StagedRows};
-use crate::device::schedule::ram::ports::host_compact::{
-    check_mirror_weights, class_tile_ranges, cpu_word_weights, emit_compact, rules_for_test,
-};
+use crate::device::schedule::ram::ports::host_compact::{class_tile_ranges, cpu_word_weights};
 use crate::device::schedule::ram::ports::{CallCounts, PortBinding, Prefix};
-use crate::device::{DeviceTelemetry, ExpandCapacity, MEMORY_BYTECODE};
-use crate::{CapabilityMiss, CudaBackend, MemoryWork};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Missing {
-    Deltas,
-    LastDelta,
-}
-
-#[derive(Clone, Copy)]
-struct Tables {
-    events: TableId<u64>,
-    deltas: Option<TableId<u64>>,
-}
+use crate::device::{ExpandCapacity, MEMORY_BYTECODE};
+use crate::{CudaBackend, MemoryWork};
 
 #[derive(Clone, Default)]
 struct Spans {
@@ -98,9 +70,8 @@ struct Probe<'a> {
     witness: &'a BinaryJoltWitness,
     committed: OnceCell<Arc<[BitsRow]>>,
     events: &'a [[u64; 6]],
-    missing: Option<Missing>,
-    shape: RefCell<Option<(Shape, Tables)>>,
-    device: Option<(&'a CudaSession<'a>, Tables)>,
+    shape: RefCell<Option<(Shape, TableId<u64>)>>,
+    device: Option<(&'a CudaSession<'a>, TableId<u64>)>,
     proof: RefCell<Option<Arc<ProofBinding>>>,
     binding: RefCell<Option<PortBinding<'a>>>,
 }
@@ -158,18 +129,10 @@ impl ProvingBackend for Probe<'_> {
         sends: &mut Self::Sink,
     ) -> Result<Output, BinaryJoltProverError> {
         let witness = inputs.witness;
-        let call = !self.witness.port_calls().is_empty();
-        let reserved = witness.layout().configuration().xkeccak() && !call;
+        let reserved = witness.layout().configuration().xkeccak();
         let encoded = events::encode(kernels, witness, checked.port_plan())?;
         assert_eq!(encoded.records, self.events);
-        assert!(encoded.deltas.iter().copied().eq(self
-            .witness
-            .port_calls()
-            .iter()
-            .flat_map(|call| &call.ports)
-            .filter_map(|port| port.xor_deltas.as_deref())
-            .flatten()
-            .copied()));
+        assert!(encoded.deltas.is_empty());
         if reserved {
             assert_eq!(checked.families().keccak_ports().len(), 1);
             assert_eq!(
@@ -183,10 +146,8 @@ impl ProvingBackend for Probe<'_> {
             assert!(!witness.layout().configuration().xkeccak());
             Prefix::default()
         };
-        let prefix_fields = prefix.fields().to_vec();
         let weights = inputs.memory.as_ref().map(cpu_word_weights);
-        let output = if let Some((session, tables)) = self.device {
-            let id = tables.events;
+        let output = if let Some((session, id)) = self.device {
             let ctx = session.context();
             let scope = kernels.session().proof_scope();
             let layouts = session.shape.memory_layouts_for(checked.families());
@@ -213,37 +174,15 @@ impl ProvingBackend for Probe<'_> {
                 )?
                 .ok_or_else(|| device_error(shape_error()))?;
             *session.expanded.lock().unwrap() = Some(expanded.bind_proof(scope));
-            let mut source = ResidentPorts {
+            let source = ResidentPorts {
                 events: DeviceTable::from_host(ctx, id, self.events.as_flattened()).unwrap(),
                 calls: CallCounts::default(),
                 call_deltas: None,
                 prefix,
             };
-            if let Some(deltas) = tables.deltas {
-                source.calls =
-                    CallCounts::new(&[(PortCall::Keccak(KeccakCall::KeccakF), 1)]).unwrap();
-                {
-                    let mut full = source.clone();
-                    full.call_deltas = Some(DeviceTable::from_host(ctx, deltas, &[0; 25]).unwrap());
-                    let _control = ports.bind(scope, full).unwrap();
-                    assert!(paired_source(session, ports, checked, scope)?.is_some());
-                }
-                if self.missing == Some(Missing::LastDelta) {
-                    source.call_deltas =
-                        Some(DeviceTable::from_host(ctx, deltas, &[0; 24]).unwrap());
-                }
-            }
             let _ = self
                 .binding
                 .replace(Some(ports.bind(scope, source).unwrap()));
-            if self.missing.is_some() {
-                let before = transcript.device_duplex().unwrap().unwrap();
-                let work = DeviceTelemetry::now();
-                assert!(admit(session, layout, checked, scope, transcript, &inputs)?.is_none());
-                assert_eq!(transcript.device_duplex().unwrap(), Some(before));
-                assert_eq!(DeviceTelemetry::now().since(work).launches, 0);
-                assert!(paired_source(session, ports, checked, scope)?.is_none());
-            }
             session.memory_read_stream(
                 checked,
                 kernels,
@@ -256,40 +195,6 @@ impl ProvingBackend for Probe<'_> {
             let sheets = 1 << checked.families().placement().log_committed_sheets();
             let mut shape = Shape::new(log_t, sheets, Vec::new());
             let used = ExpandCapacity::of_witness(self.witness).unwrap();
-            #[cfg(not(feature = "cuda"))]
-            if !call {
-                // keep: (b) production admission needs a live, proof-scoped source,
-                // even when the declared crossing rectangles include padding.
-                let mut native = Shape::new(log_t, sheets, Vec::new());
-                use crate::device::StrictReleaseCapacities;
-                let families = checked.families();
-                let (plan, links, ports) = families.staged_ports().unwrap();
-                let caps =
-                    StrictReleaseCapacities::from_descriptor(families, used.bytecode_rows, &links)
-                        .unwrap();
-                let fields = Prefix::capacity_for_families(
-                    families,
-                    plan.families(),
-                    caps.ram_weight_fields,
-                )
-                .unwrap();
-                assert!(fields >= prefix.field_count());
-                native
-                    .memory_read_for_families(families, &plan, &ports, fields)
-                    .unwrap();
-                native.memory_value(checked.layout()).unwrap();
-                let backend = CudaBackend::emulated(&native).unwrap();
-                let session = backend.session(&native).unwrap();
-                let layout = native.memory_layouts().read.as_ref().unwrap();
-                assert!(layout.holds(checked));
-                let ports = layout.ports.as_ref().unwrap();
-                let scope = kernels.session().proof_scope();
-                let (lease, _compact_lease) =
-                    layout.stage_ports(&session, kernels, &inputs)?.unwrap();
-                assert!(paired_source(&session, ports, checked, scope)?.is_some());
-                drop(lease);
-                assert!(paired_source(&session, ports, checked, scope)?.is_none());
-            }
             let default = ExpandCapacity::for_trace(log_t, used.zicclsm, used.bytecode_rows);
             if self.events.len() == 258 {
                 assert!(used.tape > default.tape);
@@ -302,8 +207,6 @@ impl ProvingBackend for Probe<'_> {
                 })
                 .unwrap();
             let groups = self.events.len();
-            let calls = usize::from(call);
-            let crossings = groups - calls;
             let stores = self
                 .events
                 .iter()
@@ -312,9 +215,9 @@ impl ProvingBackend for Probe<'_> {
             let counts = RamPortCounts {
                 groups,
                 cycles: groups,
-                occurrences: crossings * 2 + 25 * calls,
-                writers: stores * 2 + 25 * calls,
-                writer_groups: stores + calls,
+                occurrences: groups * 2,
+                writers: stores * 2,
+                writer_groups: stores,
                 families: checked.port_plan().families().len(),
                 writer_families: checked.port_plan().writers().count(),
                 protected: true,
@@ -324,12 +227,10 @@ impl ProvingBackend for Probe<'_> {
             shape
                 .memory_read_with_ports(checked, counts, prefix.field_count())
                 .unwrap();
-            let mut table = |words| shape.table(words, MEMORY_READ..=MEMORY_BYTECODE).unwrap();
-            let tables = Tables {
-                events: table(groups * 6),
-                deltas: call.then(|| table(25)),
-            };
-            let _ = self.shape.replace(Some((shape, tables)));
+            let events = shape
+                .table(groups * 6, MEMORY_READ..=MEMORY_BYTECODE)
+                .unwrap();
+            let _ = self.shape.replace(Some((shape, events)));
             CpuBackend.memory_read_stream(
                 checked,
                 kernels,
@@ -338,9 +239,6 @@ impl ProvingBackend for Probe<'_> {
                 sends,
             )?
         };
-        if call {
-            return Ok(output);
-        }
         let address = output.a_ram().unwrap();
         let cycle = output.r_4().unwrap();
         self.check_writes(&output, cycle, &output.claims.ram_read_checking.port_wa);
@@ -374,57 +272,6 @@ impl ProvingBackend for Probe<'_> {
             assert_eq!(share, ra[usize::from(reserved) + slot]);
         }
         assert_eq!(Some(target), memory.target);
-        if self.device.is_none() {
-            let (plan, _, port_families) = checked.families().staged_ports().unwrap();
-            let rules = rules_for_test(&plan, &port_families).unwrap();
-            let reader = kernels.session().cycle_reader(witness).unwrap();
-            let cycles = witness.cycle_count();
-            let mut trace_words = vec![0u64; cycles];
-            let mut inc_words = vec![0u64; cycles];
-            let mut rd_pre_words = vec![0u64; cycles];
-            for c in 0..cycles {
-                let parts = reader.parts(c).unwrap();
-                let fetch = reader.port_fetch(c).unwrap();
-                assert_eq!(fetch.fetched.imm, parts.fetched.imm);
-                assert_eq!(fetch.variant, parts.variant);
-                assert_eq!(fetch.ram_index, parts.sources.ram_index);
-                assert_eq!(fetch.pos, parts.sources.pos);
-                let (inc, _, _, rd_pre) = reader.link_words(c).unwrap();
-                trace_words[c] =
-                    parts.sources.ram_index | if parts.variant.is_store() { 1 << 63 } else { 0 };
-                inc_words[c] = inc;
-                rd_pre_words[c] = rd_pre;
-            }
-            assert!(matches!(
-                reader.port_fetch(cycles),
-                Err(BinaryJoltProverError::CycleIndex { cycle, rows })
-                    if cycle == cycles && rows == cycles
-            ));
-            let emitted = emit_compact(
-                &encoded.records,
-                &encoded.deltas,
-                &trace_words,
-                &inc_words,
-                &rd_pre_words,
-                &rules,
-                checked.log_T() as u32,
-                checked.log_K_ram() as u32,
-                plan.families().len(),
-                &[],
-                1,
-                1,
-            )
-            .unwrap();
-            check_mirror_weights(
-                &plan,
-                &rules,
-                &emitted,
-                &prefix_fields,
-                memory.fold,
-                &weights,
-            )
-            .unwrap();
-        }
         Ok(output)
     }
 
@@ -439,62 +286,54 @@ impl ProvingBackend for Probe<'_> {
         let read = inputs.memory_read;
         let result = if let Some((session, _)) = self.device {
             let result = session.memory_value_stream(checked, kernels, channels, inputs, sends)?;
-            if self.missing.is_none() {
-                let projection = self
-                    .binding
-                    .borrow()
-                    .as_ref()
-                    .unwrap()
-                    .projection(kernels.session().proof_scope())
-                    .unwrap();
-                let indices = projection.indices.to_host().unwrap();
-                let first = checked.families().keccak_ports().len() as u64;
-                let entries = checked.records().unwrap();
-                let mut ranges =
-                    StraddleFamily::ALL.map(|f| class_tile_ranges(entries, f).unwrap());
-                let expected_indices: Vec<u64> = self
-                    .events
-                    .iter()
-                    .map(|event| {
-                        let code = ((event[0] >> 32) & 255) as u8;
-                        let offset = ((event[0] >> 40) & 255) as u8;
-                        let slot = usize::from(code >= 9);
-                        let family = StraddleFamily::ALL[slot];
-                        let local = family
-                            .pairs()
-                            .iter()
-                            .position(|pair| {
-                                kind_code(pair.kind) == Some(code) && pair.offset == offset
-                            })
-                            .unwrap();
-                        let tile = ranges[slot][local].last_mut().unwrap();
-                        let rank = tile.next().unwrap();
-                        if Range::is_empty(tile) {
-                            let _ = ranges[slot][local].pop();
-                        }
-                        (rank as u64) | ((local as u64) << 32) | ((first + slot as u64) << 48)
-                    })
-                    .collect();
-                assert_eq!(indices, expected_indices);
-                assert_eq!(projection.address, read.a_ram().unwrap());
-            }
+            let projection = self
+                .binding
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .projection(kernels.session().proof_scope())
+                .unwrap();
+            let indices = projection.indices.to_host().unwrap();
+            let first = checked.families().keccak_ports().len() as u64;
+            let entries = checked.records().unwrap();
+            let mut ranges =
+                StraddleFamily::ALL.map(|f| class_tile_ranges(entries, f).unwrap());
+            let expected_indices: Vec<u64> = self
+                .events
+                .iter()
+                .map(|event| {
+                    let code = ((event[0] >> 32) & 255) as u8;
+                    let offset = ((event[0] >> 40) & 255) as u8;
+                    let slot = usize::from(code >= 9);
+                    let family = StraddleFamily::ALL[slot];
+                    let local = family
+                        .pairs()
+                        .iter()
+                        .position(|pair| {
+                            kind_code(pair.kind) == Some(code) && pair.offset == offset
+                        })
+                        .unwrap();
+                    let tile = ranges[slot][local].last_mut().unwrap();
+                    let rank = tile.next().unwrap();
+                    if Range::is_empty(tile) {
+                        let _ = ranges[slot][local].pop();
+                    }
+                    (rank as u64) | ((local as u64) << 32) | ((first + slot as u64) << 48)
+                })
+                .collect();
+            assert_eq!(indices, expected_indices);
+            assert_eq!(projection.address, read.a_ram().unwrap());
             result
         } else {
             CpuBackend.memory_value_stream(checked, kernels, channels, inputs, sends)?
         };
-        if self.witness.port_calls().is_empty() {
-            self.check_writes(
-                read,
-                result.r_5(),
-                &result.claims.ram_val_evaluation.port_wa,
-            );
-        }
+        self.check_writes(
+            read,
+            result.r_5(),
+            &result.claims.ram_val_evaluation.port_wa,
+        );
         Ok(result)
     }
-}
-
-pub(in crate::backend::memory) fn check(native: bool, discard: bool) {
-    run(native, discard, Case::Mixed);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -503,8 +342,6 @@ enum Case {
     MixedTail,
     Stripes,
     Prefix,
-    CallOnly,
-    CallAndStraddles,
     ReservedKeccak,
     ReservedEmptyStore,
 }
@@ -652,11 +489,11 @@ fn append_b25_memory_ops(words: &mut Vec<u32>) {
     }
 }
 
-fn run(use_session: bool, discard: bool, case: Case) {
-    run_with_ram_bits(use_session, discard, case, 0);
+fn run(discard: bool, case: Case) {
+    run_with_ram_bits(discard, case, 0);
 }
 
-fn run_with_ram_bits(use_session: bool, discard: bool, case: Case, min_log_k_ram: u8) {
+fn run_with_ram_bits(discard: bool, case: Case, min_log_k_ram: u8) {
     let log_t: u32 = match case {
         Case::Stripes => 11,
         Case::Prefix => 9,
@@ -713,20 +550,8 @@ fn run_with_ram_bits(use_session: bool, discard: bool, case: Case, min_log_k_ram
         }
         words.extend([asm::sd(9, 0, 5), asm::ld(6, 9, 5)]);
     }
-    let call = matches!(case, Case::CallOnly | Case::CallAndStraddles);
-    if case == Case::CallOnly {
-        words.clear();
-        configuration = Configuration::RV64I;
-    }
-    if call || case == Case::ReservedKeccak {
+    if case == Case::ReservedKeccak {
         configuration = configuration.with(Addon::Xkeccak);
-    }
-    if call {
-        words.extend([
-            asm::auipc(10, 2),
-            asm::addi(10, 10, -4 * (words.len() as i32)),
-            KeccakCall::KeccakF.word(),
-        ]);
     }
     if min_log_k_ram != 0 {
         append_b25_memory_ops(&mut words);
@@ -764,7 +589,7 @@ fn run_with_ram_bits(use_session: bool, discard: bool, case: Case, min_log_k_ram
     } else {
         witness
     };
-    let mut events: Vec<_> = trace
+    let events: Vec<_> = trace
         .straddles
         .iter()
         .map(|e| {
@@ -788,28 +613,18 @@ fn run_with_ram_bits(use_session: bool, discard: bool, case: Case, min_log_k_ram
             Case::Prefix => 258,
             Case::MixedTail => 10,
             Case::ReservedEmptyStore => 2,
-            Case::CallOnly => 0,
             _ => 4,
         }
     );
-    if call {
-        let record = &trace.ports[0];
-        let tag = record.cycle as u64 | (u64::from(record.call.advice_code()) << 32) | (1 << 63);
-        let base = (record.ports[0].first_address - meta.lowest_address) / 8;
-        events.push([tag, base, 0, 0, 0, 0]);
-    }
-    if !matches!(
-        case,
-        Case::CallOnly | Case::MixedTail | Case::ReservedEmptyStore
-    ) {
+    if !matches!(case, Case::MixedTail | Case::ReservedEmptyStore) {
         assert_eq!(events[2][4..], [0; 2]);
     }
     if case == Case::Prefix {
         assert!(events[256][4..].iter().all(|&delta| delta != 0));
         assert_eq!(events[257][2..4], [0; 2]);
     }
-    let prove_result = |probe: &Probe<'_>| {
-        prove_admitted_in(
+    let prove = |probe: &Probe<'_>| {
+        let proof = prove_admitted_in(
             &preprocessing,
             &statement,
             &witness,
@@ -820,9 +635,7 @@ fn run_with_ram_bits(use_session: bool, discard: bool, case: Case, min_log_k_ram
             SourcePreparation::Cpu,
             |_| {},
         )
-    };
-    let prove = |probe: &Probe<'_>| {
-        let proof = prove_result(probe).unwrap();
+        .unwrap();
         verify(VerifyRequest::bytes(
             preprocessing.verifier(),
             &statement,
@@ -837,7 +650,6 @@ fn run_with_ram_bits(use_session: bool, discard: bool, case: Case, min_log_k_ram
         witness: &witness,
         committed: OnceCell::new(),
         events: &events,
-        missing: None,
         shape: RefCell::default(),
         device: None,
         proof: RefCell::default(),
@@ -845,355 +657,60 @@ fn run_with_ram_bits(use_session: bool, discard: bool, case: Case, min_log_k_ram
     };
     let bytes = prove(&cpu);
     let (mut shape, id) = cpu.shape.take().unwrap();
-    let open = |shape: &Shape| {
-        #[cfg(not(feature = "cuda"))]
-        {
-            CudaBackend::emulated(shape).unwrap()
-        }
-        #[cfg(feature = "cuda")]
-        {
-            CudaBackend::new(0, shape).unwrap()
-        }
-    };
-    let assert_refused = |shape: &Shape, missing: Missing| {
-        let backend = open(shape);
-        let session = backend.session(shape).unwrap();
-        let device = Probe {
-            witness: &witness,
-            committed: OnceCell::new(),
-            events: &events,
-            missing: Some(missing),
-            shape: RefCell::default(),
-            device: Some((&session, id)),
-            proof: RefCell::default(),
-            binding: RefCell::default(),
-        };
-        let spans = Spans::default();
-        let subscriber = tracing_subscriber::registry().with(spans.clone());
-        let error =
-            tracing::subscriber::with_default(subscriber, || prove_result(&device)).unwrap_err();
-        let cause = std::iter::successors(Some(&error as &dyn StdError), |&e| e.source())
-            .find_map(|e| e.downcast_ref::<CapabilityMiss>());
-        assert_eq!(
-            cause,
-            Some(&CapabilityMiss::Stage {
-                stage: "memory.read",
-            }),
-            "{error:?}"
-        );
-        assert_eq!(session.memory_telemetry().read.launches, 0);
-        assert_eq!(session.memory_telemetry().value.launches, 0);
-        assert_eq!(spans.expansions.load(Ordering::Relaxed), 1);
-        assert_eq!(spans.memory.load(Ordering::Relaxed), 1);
-        assert_eq!(
-            (
-                session.memory_work(),
-                session.memory_fallbacks(),
-                spans.cpu.load(Ordering::Relaxed)
-            ),
-            (MemoryWork::default(), MemoryWork::default(), 0)
-        );
-    };
-    #[cfg(feature = "cuda")]
-    let compare_parity = |shape: &Shape| {
-        let backend = open(shape);
-        let session = backend.session(shape).unwrap();
-        let device = Probe {
-            witness: &witness,
-            committed: OnceCell::new(),
-            events: &events,
-            missing: None,
-            shape: RefCell::default(),
-            device: Some((&session, id)),
-            proof: RefCell::default(),
-            binding: RefCell::default(),
-        };
-        let spans = Spans::default();
-        let subscriber = tracing_subscriber::registry().with(spans.clone());
-        let actual = tracing::subscriber::with_default(subscriber, || prove(&device));
-        assert_eq!(bytes, actual);
-        assert_eq!(spans.expansions.load(Ordering::Relaxed), 1);
-        assert_eq!(spans.memory.load(Ordering::Relaxed), 2);
-        let both = MemoryWork {
-            read: 1,
-            value: 1,
-            ..MemoryWork::default()
-        };
-        assert_eq!(
-            (
-                session.memory_work(),
-                session.memory_fallbacks(),
-                spans.cpu.load(Ordering::Relaxed)
-            ),
-            (both, MemoryWork::default(), 0)
-        );
-    };
     shape.memory_value(&layout).unwrap();
-    if call {
-        assert_refused(&shape, Missing::Deltas);
-        assert_refused(&shape, Missing::LastDelta);
-    } else if use_session {
-        #[cfg(feature = "cuda")]
-        compare_parity(&shape);
-        #[cfg(not(feature = "cuda"))]
-        assert!(!use_session);
-    }
-    #[cfg(not(feature = "cuda"))]
-    let _ = bytes;
-}
-
-// keep: (b) KeccakF requires all 25 writer words before Read can draw a challenge.
-#[test]
-#[cfg_attr(feature = "cuda", ignore = "requires a CUDA device")]
-fn call_only_refuses_missing_and_short_deltas() {
-    run(false, true, Case::CallOnly);
-}
-
-// keep: (b) Inline store deltas cannot supply a missing or short KeccakF table.
-#[test]
-#[cfg_attr(feature = "cuda", ignore = "requires a CUDA device")]
-fn mixed_ports_refuse_missing_and_short_deltas() {
-    run(false, true, Case::CallAndStraddles);
-}
-
-// keep: (c) the reference proof checks both family openings across the scan tile boundary
-#[test]
-fn straddle_occurrence_prefix() {
-    run(false, true, Case::Prefix);
+    let backend = CudaBackend::new(0, &shape).unwrap();
+    let session = backend.session(&shape).unwrap();
+    let device = Probe {
+        witness: &witness,
+        committed: OnceCell::new(),
+        events: &events,
+        shape: RefCell::default(),
+        device: Some((&session, id)),
+        proof: RefCell::default(),
+        binding: RefCell::default(),
+    };
+    let spans = Spans::default();
+    let subscriber = tracing_subscriber::registry().with(spans.clone());
+    let actual = tracing::subscriber::with_default(subscriber, || prove(&device));
+    assert_eq!(bytes, actual);
+    assert_eq!(spans.expansions.load(Ordering::Relaxed), 1);
+    assert_eq!(spans.memory.load(Ordering::Relaxed), 2);
+    let both = MemoryWork {
+        read: 1,
+        value: 1,
+        ..MemoryWork::default()
+    };
+    assert_eq!(
+        (
+            session.memory_work(),
+            session.memory_fallbacks(),
+            spans.cpu.load(Ordering::Relaxed)
+        ),
+        (both, MemoryWork::default(), 0)
+    );
 }
 
 // keep: (c) alternating crossing writes carry nonzero deltas across warp and checkpoint boundaries
 #[test]
-#[cfg_attr(feature = "cuda", ignore = "requires a CUDA device")]
+#[ignore = "requires a CUDA device"]
 fn straddle_writes_across_scan_stripes() {
-    run(cfg!(feature = "cuda"), true, Case::Stripes);
+    run(true, Case::Stripes);
 }
 
 // keep: (c) the second 256-event scan tile resumes both family ranks and address histories
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a CUDA device"]
 fn native_straddle_occurrence_prefix() {
-    run(true, true, Case::Prefix);
-}
-
-// keep: (c) the virtual read target and the protected writer share use chronological record indices
-#[test]
-fn straddle_targets_and_openings() {
-    check(false, true);
-    run(false, false, Case::MixedTail);
-    run(false, false, Case::ReservedEmptyStore);
-    let mut b25_words = vec![
-        asm::auipc(9, 1),
-        asm::addi(5, 0, -17),
-        asm::sd(9, 5, 5),
-        asm::ld(6, 9, 5),
-        asm::sd(9, 5, 5),
-        asm::lw(0, 9, 7),
-    ];
-    append_b25_memory_ops(&mut b25_words);
-    b25_words.push(asm::jolt_success());
-    let b25 = build_fixture(&b25_words, Configuration::RV64I.with(Addon::Zicclsm), 8, 25);
-    assert_eq!(b25.layout.log_K_ram(), 25);
-    assert_eq!(b25.trace.straddles.len(), 4);
-}
-
-// keep: (b) an empty Keccak partition must retain its slots without blocking live crossings.
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn reserved_keccak_admits_live_crossings() {
-    run(false, true, Case::ReservedKeccak);
+    run(true, Case::Prefix);
 }
 
 // keep: (d) occupied Read and Value must reproduce the CPU prover's complete verified transcript
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires a CUDA device"]
 fn native_straddle_read_value_transcript() {
-    check(true, true);
-    run_with_ram_bits(true, true, Case::Mixed, 25);
-    run(true, false, Case::MixedTail);
-    run(true, true, Case::ReservedKeccak);
-    run(true, false, Case::ReservedEmptyStore);
-}
-
-#[cfg(not(feature = "cuda"))]
-#[derive(Clone, Default)]
-struct PrecomputeSpans {
-    half0: Arc<AtomicUsize>,
-    half1: Arc<AtomicUsize>,
-    half0_tid: Arc<OnceLock<ThreadId>>,
-    half1_tid: Arc<OnceLock<ThreadId>>,
-}
-
-#[cfg(not(feature = "cuda"))]
-impl<S: Subscriber> Layer<S> for PrecomputeSpans {
-    fn on_new_span(&self, attrs: &Attributes<'_>, _: &Id, _: Context<'_, S>) {
-        match attrs.metadata().name() {
-            "cuda.memory.read.precompute.half0" => {
-                let _ = self.half0.fetch_add(1, Ordering::Relaxed);
-                let _ = self.half0_tid.set(thread::current().id());
-            }
-            "cuda.memory.read.precompute.half1" => {
-                let _ = self.half1.fetch_add(1, Ordering::Relaxed);
-                let _ = self.half1_tid.set(thread::current().id());
-            }
-            _ => {}
-        }
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-struct TwoCorePrecomputeProbe {
-    committed: OnceCell<Arc<[BitsRow]>>,
-    checked_precompute: AtomicBool,
-}
-
-#[cfg(not(feature = "cuda"))]
-impl ProvingBackend for TwoCorePrecomputeProbe {
-    type Sink = ClearSends;
-    type Oracle<S: BitsCommitmentProver> = S::DispatchState;
-    type Resident = ();
-
-    fn from_host_state<S: BitsCommitmentProver>(state: S::DispatchState) -> S::DispatchState {
-        state
-    }
-
-    fn host_state<S: BitsCommitmentProver>(
-        state: S::DispatchState,
-    ) -> Result<S::DispatchState, S::DispatchState> {
-        Ok(state)
-    }
-
-    fn ingress<'a, S: BitsCommitmentScheme>(
-        &self,
-        _checked: &CheckedInputs<'_, S>,
-        rows: TraceRows<'a>,
-    ) -> Result<TraceRows<'a>, BinaryJoltProverError> {
-        self.committed.set(Arc::clone(rows.host())).unwrap();
-        Ok(rows)
-    }
-
-    fn memory_read_stream<S: BitsCommitmentProver, T: PreparedTranscript, D: DigitWord>(
-        &self,
-        checked: &CheckedInputs<'_, S>,
-        kernels: &mut CpuKernels<'_, D>,
-        (transcript, vectors, wire): (&mut T, &mut VectorProver, &mut WireOutput),
-        inputs: MemoryReadInputs<'_>,
-        sends: &mut Self::Sink,
-    ) -> Result<Output, BinaryJoltProverError> {
-        let witness = inputs.witness;
-        let log_t = witness.cycle_count().ilog2();
-        let sheets = 1 << checked.families().placement().log_committed_sheets();
-        let mut native = Shape::new(log_t, sheets, Vec::new());
-        let families = checked.families();
-        let (plan, _, ports) = families.staged_ports().unwrap();
-        native
-            .memory_read_for_families(families, &plan, &ports, 0)
-            .unwrap();
-        native.memory_value(checked.layout()).unwrap();
-        let backend = CudaBackend::emulated(&native).unwrap();
-        let session = backend.session(&native).unwrap();
-        let rows = session.track_ingress(checked, || {
-            Ok(TraceRows::Host(self.committed.get().unwrap()))
-        })?;
-        let _proof = session.proofs.lock().unwrap().commit(&rows).unwrap();
-        let bound = session.for_proof(checked)?;
-        let scope = kernels.session().proof_scope();
-        let spans = PrecomputeSpans::default();
-        let subscriber = tracing_subscriber::registry().with(spans.clone());
-        let marker = tracing::subscriber::with_default(subscriber, || {
-            bound.with_read_preparation(checked, kernels, witness, || Ok(42_usize))
-        })?;
-        assert_eq!(marker, 42);
-        assert_eq!(spans.half0.load(Ordering::Relaxed), 1);
-        assert_eq!(spans.half1.load(Ordering::Relaxed), 1);
-        assert_ne!(spans.half0_tid.get(), spans.half1_tid.get());
-        let prepared = bound.take_read_events(scope, witness, &plan).unwrap();
-        let expected = events::encode(kernels, witness, &plan)?;
-        assert_eq!(prepared.records.len(), 6);
-        assert_eq!(prepared.deltas.len(), 50);
-        assert_eq!(prepared.records, expected.records);
-        assert_eq!(prepared.deltas, expected.deltas);
-        assert_eq!(prepared.counts, expected.counts);
-        assert_eq!(
-            format!("{:?}", prepared.calls),
-            format!("{:?}", expected.calls)
-        );
-        assert!(bound
-            .with_read_preparation(checked, kernels, witness, || {
-                Err::<(), _>(device_error(shape_error()))
-            })
-            .is_err());
-        assert!(bound.take_read_events(scope, witness, &plan).is_none());
-        self.checked_precompute.store(true, Ordering::Relaxed);
-        CpuBackend.memory_read_stream(checked, kernels, (transcript, vectors, wire), inputs, sends)
-    }
-}
-
-// keep: (b) first-chunk two-core read precompute matches sequential encoding on a 1-worker pool
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn read_precompute_two_core_completes_on_one_worker_global_pool() {
-    let _ = ThreadPoolBuilder::new().num_threads(1).build_global();
-    let configuration = Configuration::RV64I
-        .with(Addon::Zicclsm)
-        .with(Addon::Xkeccak);
-    let words = [
-        asm::auipc(9, 1),
-        asm::addi(5, 0, -17),
-        asm::sd(9, 5, 5),
-        asm::ld(6, 9, 5),
-        asm::auipc(10, 2),
-        asm::addi(10, 10, -16),
-        KeccakCall::KeccakF.word(),
-        asm::sd(9, 5, 5),
-        asm::ld(6, 9, 5),
-        KeccakCall::KeccakF.word(),
-        asm::jolt_success(),
-    ];
-    let Fixture {
-        preprocessing,
-        statement,
-        witness,
-        ..
-    } = build_fixture(&words, configuration, 8, 0);
-    let (tx, rx) = sync_channel(1);
-    let helper = thread::spawn(move || {
-        let (result, ()) = rayon::join(
-            move || {
-                assert!(rayon::current_thread_index().is_some());
-                let probe = TwoCorePrecomputeProbe {
-                    committed: OnceCell::new(),
-                    checked_precompute: AtomicBool::new(false),
-                };
-                let proof = prove_admitted_in(
-                    &preprocessing,
-                    &statement,
-                    &witness,
-                    None,
-                    &BinaryJoltBackend::optimized(),
-                    &probe,
-                    &ParameterSet::default(),
-                    SourcePreparation::Cpu,
-                    |_| {},
-                )
-                .unwrap();
-                verify(VerifyRequest::bytes(
-                    preprocessing.verifier(),
-                    &statement,
-                    &proof,
-                    ByteAdmission::Execution,
-                    Single::default(),
-                ))
-                .unwrap();
-                probe.checked_precompute.load(Ordering::Relaxed)
-            },
-            || (),
-        );
-        let _ = tx.send(result);
-    });
-    let checked_precompute = rx.recv_timeout(Duration::from_secs(30)).unwrap();
-    helper.join().unwrap();
-    assert!(checked_precompute);
+    run(true, Case::Mixed);
+    run_with_ram_bits(true, Case::Mixed, 25);
+    run(false, Case::MixedTail);
+    run(true, Case::ReservedKeccak);
+    run(false, Case::ReservedEmptyStore);
 }

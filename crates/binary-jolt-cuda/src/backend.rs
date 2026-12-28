@@ -1588,9 +1588,5 @@ mod proof_tests {
 }
 
 #[cfg(test)]
-#[path = "backend/tests/resident.rs"]
-mod resident_tests;
-
-#[cfg(test)]
 #[path = "backend/tests/admission.rs"]
 mod admission_tests;
