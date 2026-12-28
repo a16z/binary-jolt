@@ -207,8 +207,13 @@ __device__ __forceinline__ F128 bind_half_32_raw(const uint64_t* from, uint64_t 
 __device__ __forceinline__ F128 bind_quarter_32_raw(const uint64_t* from, uint64_t base, F128 r0,
                                                     F128 r1, unsigned lane,
                                                     const F128 (&lut)[16][16], F128Mul mul) {
-  const F128 h0 = bind_half_32_raw(from, base, r0, lane, lut, mul);
-  const F128 h1 = bind_half_32_raw(from, base + 64, r0, lane, lut, mul);
+  F128 h0 = {0, 0}, h1 = {0, 0};
+#pragma unroll 1
+  for (unsigned k = 0; k < 2; ++k) {
+    const F128 v = bind_half_32_raw(from, base + 64u * k, r0, lane, lut, mul);
+    if (k == 0) h0 = v;
+    else h1 = v;
+  }
   return bind_pair_32(h0, h1, r1, lane, mul);
 }
 
