@@ -165,19 +165,55 @@ impl PointerTable {
                 } else {
                     0
                 };
-                let mut digits = vec![F128::zero(); radix * width];
-                for (d, row) in digits.chunks_exact_mut(width).enumerate() {
-                    for (lane_idx, dst) in row.iter_mut().enumerate() {
-                        let sum = d + incoming + ((key.lane(lane_idx) >> lo) & lane_mask);
-                        if outgoing == 0 {
-                            if let Some(&v) = eq.get(sum) {
-                                *dst = v;
+                let digits = if lane_mask == 0 {
+                    let mut vals = vec![F128::zero(); radix];
+                    if outgoing == 0 {
+                        vals[..radix - incoming].copy_from_slice(&eq[incoming..]);
+                    } else if incoming > 0 {
+                        vals[radix - incoming..].copy_from_slice(&eq[..incoming]);
+                    }
+                    vals
+                } else {
+                    let mut digits = vec![F128::zero(); radix * width];
+                    if key.lanes.0 == 0 && lo == 0 && width <= lane_mask + 1 {
+                        for (d, row) in digits.chunks_exact_mut(width).enumerate() {
+                            let base = d + incoming;
+                            if outgoing == 0 {
+                                if base < radix {
+                                    let n = width.min(radix - base);
+                                    row[..n].copy_from_slice(&eq[base..base + n]);
+                                }
+                            } else {
+                                let start = radix.saturating_sub(base);
+                                if start < width {
+                                    let eq_start = (base + start) - radix;
+                                    let n = (width - start).min(radix - eq_start);
+                                    row[start..start + n]
+                                        .copy_from_slice(&eq[eq_start..eq_start + n]);
+                                }
                             }
-                        } else if let Some(&v) = sum.checked_sub(radix).and_then(|i| eq.get(i)) {
-                            *dst = v;
+                        }
+                    } else if outgoing == 0 {
+                        for (d, row) in digits.chunks_exact_mut(width).enumerate() {
+                            for (lane_idx, dst) in row.iter_mut().enumerate() {
+                                let sum = d + incoming + ((key.lane(lane_idx) >> lo) & lane_mask);
+                                if let Some(&v) = eq.get(sum) {
+                                    *dst = v;
+                                }
+                            }
+                        }
+                    } else {
+                        for (d, row) in digits.chunks_exact_mut(width).enumerate() {
+                            for (lane_idx, dst) in row.iter_mut().enumerate() {
+                                let sum = d + incoming + ((key.lane(lane_idx) >> lo) & lane_mask);
+                                if let Some(&v) = sum.checked_sub(radix).and_then(|i| eq.get(i)) {
+                                    *dst = v;
+                                }
+                            }
                         }
                     }
-                }
+                    digits
+                };
                 (chunk, digits)
             }
             Functional::Carry {

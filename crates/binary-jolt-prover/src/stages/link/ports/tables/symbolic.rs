@@ -24,12 +24,6 @@ const MAX_MASK_COLUMNS: usize = 256;
 struct Mask([u64; 4]);
 
 impl Mask {
-    fn bit(col: usize) -> Self {
-        let mut mask = Self::default();
-        mask.set(col);
-        mask
-    }
-
     fn has(self, col: usize) -> bool {
         (self.0[col >> 6] >> (col & 63)) & 1 != 0
     }
@@ -61,6 +55,15 @@ impl Mask {
                 word &= word - 1;
             }
         }
+    }
+
+    fn first(self) -> usize {
+        for (i, word) in self.0.into_iter().enumerate() {
+            if word != 0 {
+                return (i << 6) + word.trailing_zeros() as usize;
+            }
+        }
+        0
     }
 
     fn pair(self) -> (usize, usize) {
@@ -104,8 +107,7 @@ impl MaskDag {
         }
         common.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1 .0.cmp(&b.1 .0)));
         common.dedup();
-        let mut products = HashMap::with_capacity(columns + unique.len() + common.len());
-        products.extend((0..columns).map(|i| (Mask::bit(i), i)));
+        let products = HashMap::with_capacity(unique.len() + common.len());
         Self {
             nodes: (0..columns).map(RecordProductNode::Column).collect(),
             products,
@@ -114,10 +116,13 @@ impl MaskDag {
     }
 
     fn insert(&mut self, mask: Mask) -> usize {
+        let len = mask.len();
+        if len == 1 {
+            return mask.first();
+        }
         if let Some(&node) = self.products.get(&mask) {
             return node;
         }
-        let len = mask.len();
         let node = if len == 2 {
             let (a, b) = mask.pair();
             RecordProductNode::Product2(a, b)
@@ -254,7 +259,6 @@ impl PortWitness<'_> {
         live: usize,
         lane0: Option<&PortReads>,
     ) -> Result<SymbolicFamilyTables, RecordPrepareError> {
-        let _span = tracing::info_span!("mext.record_check.setup.symbolic").entered();
         let lanes = self.family.lane_bits();
         let records = self.family.records;
         let variables =

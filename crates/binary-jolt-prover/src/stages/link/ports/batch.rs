@@ -40,7 +40,6 @@ use jolt_transcript::FieldTranscript;
 use jolt_transcript::ProverTranscript;
 use rayon::prelude::*;
 use std::sync::{Arc, OnceLock};
-use tracing::{dispatcher, Span};
 
 /// Host or device-resident record source for one occupied port family.
 pub(crate) enum FamilyPortRecords {
@@ -249,9 +248,8 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
             },
         )
         .collect::<Result<Vec<_>, BinaryJoltProverError>>()?;
-    let parent = Span::current();
-    let dispatch = dispatcher::get_default(Clone::clone);
-    let built_families: Vec<Result<_, BinaryJoltProverError>> = jobs
+    let _setup = tracing::info_span!("mext.ports.setup").entered();
+    let prepared: Vec<_> = jobs
         .into_par_iter()
         .map(
             |(
@@ -267,19 +265,12 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
             )| {
                 #[cfg(target_os = "zkvm")]
                 let _ = replay_slot;
-                let _dispatch = dispatcher::set_default(&dispatch);
                 let family = &geometry.family;
                 let family_code = family
                     .lowering
                     .straddle_family()
                     .map(|kind| kind.kind())
                     .or_else(|| geometry.kind().ok().map(|kind| u16::from(kind.kind())));
-                let _setup = tracing::info_span!(
-                    parent: parent.id(),
-                    "mext.ports.setup",
-                    family = family_code
-                )
-                .entered();
                 let lane = lane_point(family.lane_bits(), 0);
                 let reads = PortReads::compile(family, points, &lane, Some(&draws.mirror))
                     .map_err(super::port)?;
@@ -290,6 +281,52 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
                         family.link_members(&reads, points, link)
                     })
                     .map_err(super::port)?;
+                Ok((
+                    geometry,
+                    family_code,
+                    reads,
+                    built,
+                    link,
+                    targets,
+                    family_records,
+                    pushed,
+                    factored_weights,
+                    draws,
+                    replay_slot,
+                ))
+            },
+        )
+        .collect::<Vec<Result<_, BinaryJoltProverError>>>()
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    let has_resident = prepared
+        .iter()
+        .any(|p| matches!(p.6, FamilyPortRecords::Resident { .. }));
+    let has_host = prepared
+        .iter()
+        .any(|p| matches!(p.6, FamilyPortRecords::Host(_)));
+    let _symbolic =
+        has_resident.then(|| tracing::info_span!("mext.record_check.setup.symbolic").entered());
+    let _kernel = has_host.then(|| tracing::info_span!("mext.record_check.setup.kernel").entered());
+    let built_families: Vec<Result<_, BinaryJoltProverError>> = prepared
+        .into_par_iter()
+        .map(
+            |(
+                geometry,
+                family_code,
+                reads,
+                built,
+                link,
+                targets,
+                family_records,
+                pushed,
+                factored_weights,
+                draws,
+                replay_slot,
+            )| {
+                #[cfg(target_os = "zkvm")]
+                let _ = replay_slot;
+                let family = &geometry.family;
                 let (built, inputs): (Vec<_>, Vec<_>) = built
                     .iter()
                     .zip(targets)

@@ -164,6 +164,7 @@ impl PortWitness<'_> {
     /// the family's lane variables, so some member must have as many lane
     /// bits as the family; `FamilyKernel::build` rejects a set without one.
     pub fn family(&self, members: &[&PortMember]) -> Result<FamilyTables, RecordPrepareError> {
+        let _span = tracing::info_span!("mext.record_check.setup.kernel").entered();
         self.family_inner(members, None, None)
     }
 
@@ -174,6 +175,7 @@ impl PortWitness<'_> {
         members: &[&PortMember],
         factored: Option<&FactoredPortWeights>,
     ) -> Result<FamilyTables, RecordPrepareError> {
+        let _span = tracing::info_span!("mext.record_check.setup.kernel").entered();
         self.family_inner(members, factored, None)
     }
 
@@ -187,6 +189,7 @@ impl PortWitness<'_> {
         members: &[&PortMember],
         live: usize,
     ) -> Result<SymbolicFamilyTables, RecordPrepareError> {
+        let _span = tracing::info_span!("mext.record_check.setup.symbolic").entered();
         self.family_symbolic_inner(members, live, None)
     }
 
@@ -224,7 +227,6 @@ impl PortWitness<'_> {
         factored: Option<&FactoredPortWeights>,
         lane0: Option<&PortReads>,
     ) -> Result<FamilyTables, RecordPrepareError> {
-        let _span = tracing::info_span!("mext.record_check.setup.kernel").entered();
         let compiled = lane0.is_none().then(|| self.compile_lane0()).transpose()?;
         let lane0 = lane0
             .or(compiled.as_ref())
