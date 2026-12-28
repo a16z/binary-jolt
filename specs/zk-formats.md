@@ -1201,7 +1201,8 @@ independent of the unsalted leaf construction. The salt and state stay private.
 
 - Boundary instance = `commitment_nonce || R || K || E || T_i ||
   W(side,object,logical_words,bit_coordinates,row_coordinates)`. Use the
-  dimensions of S6's logical tables. Append that object's commitment, including
+  dimensions of S6's logical tables: `2^a` words, `a+6` bit and `a−2` row
+  coordinates for RAM, and 64 words, 12 bit and 4 row coordinates for state. Append that object's commitment, including
   all sample exchanges, before using its identity. Keep its original nonce
   for both openings. Use the two precommitted blocks from
   [Seed streams and grinding](#seed-streams-and-grinding). Never add a

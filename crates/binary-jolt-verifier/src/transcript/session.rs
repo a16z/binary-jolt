@@ -299,6 +299,10 @@ impl PayloadBuffer {
     pub fn into_bytes(self) -> Vec<u8> {
         self.0
     }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
 }
 impl Encoding for PayloadBuffer {
     fn encode(&self) -> impl AsRef<[u8]> {

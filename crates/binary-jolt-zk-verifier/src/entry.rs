@@ -53,7 +53,7 @@ use binary_jolt_zk_common::{domain, Profile, Role, CATALOGUE, F128, ZK_BACKEND};
 use instance::Inputs;
 use thiserror::Error;
 
-mod instance;
+pub(crate) mod instance;
 
 /// Runs `read` on a stream over `bytes` from offset `at`. The guest's stream
 /// reads whole words and S7's gapless frames leave the stages and the residual
