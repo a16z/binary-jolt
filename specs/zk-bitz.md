@@ -993,6 +993,27 @@ reads the table as follows.
   `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::RegistrationDescriptor::bitz_zk_schedule`
   enforces the row's record law first, as admission does.
 
+**Readings in the kind-8 front.** On the experimental route the ZK entry selects the schedule
+of its integer reservations with `bitz_zk_schedule`.
+
+- Selection skips a candidate whose pad-block chain needs an auxiliary root that no rate fits,
+  and refuses the reservation when no candidate remains.
+- The selected candidate replaces the clear schedule's prime source, sampler work, work and pad
+  levels. The sites, expected grind, bytes and exponentiations remain the clear schedule's
+  estimates.
+- The auxiliary root is P6's root for the selected chain, not the provisional pricing. Step 3
+  prices every candidate at the provisional capacity exponent `a = max(17, ceil(log2(128P+r)))`,
+  but the committed root has the chain's own capacity. For one MUL on Xbigint the priced
+  exponent is 17 and the root's is 13.
+- Prime replay meters work against the selector's work cap (160,000 with Xbigint), not the
+  clear cap.
+- The entry reprices the clear byte bound from the rebuilt arithmetic, and on an M+Xbigint row
+  it rebuilds the M preparation and its hosting from the swapped arithmetic too.
+- The hidden stage domains run the prime-field phase over the selected pads and record no
+  prime-field row of their own, so the front's pad weights reach the batched target.
+
+Release admission selects no ZK schedule and refuses integer reservations.
+
 **Independent selector vectors (c).** Use the worked MUL geometry under the
 Xbigint model with only M reserved. Restrict this component test to two
 pad chains and no witness splits. Stub the external prices with test
