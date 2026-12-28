@@ -4,6 +4,7 @@ mod terminals;
 use crate::device::telemetry::Phase;
 use binary_jolt_transcript::event::{Action, ClearSends, Message, Sends};
 use binary_jolt_transcript::schedule::Output as WireOutput;
+use std::borrow::Cow;
 use std::ffi::c_int;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::sync::{Arc, OnceLock};
@@ -45,7 +46,10 @@ use binary_jolt_verifier::public::routes::{
 };
 use binary_jolt_verifier::stages::router::{
     cycles::ports::{IncOwner, PortLinks},
-    cycles::{output_claims, verify, CycleMember, CyclesShape, Output, RouterCyclesBatchSumchecks},
+    cycles::{
+        output_claims, verify, CycleMember, CyclesShape, GatherReads, Output,
+        RouterCyclesBatchSumchecks,
+    },
     slots::Output as Slots,
 };
 use binary_jolt_verifier::stages::spartan::lane::Output as Outer;
@@ -423,6 +427,23 @@ fn all_port_links_resident(port_links: &PortLinks, records: &[PortLinkRecords]) 
             })
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PlanCacheKey {
+    log_t: usize,
+    presence: LinkPresence,
+    exit: bool,
+    sends_advice: bool,
+    port_links: PortLinks,
+    gather: Option<Vec<usize>>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct CachedPlan {
+    key: PlanCacheKey,
+    pub(super) members: Vec<CycleMember>,
+    pub(super) translation: Option<Translation>,
+}
+
 #[derive(Debug)]
 pub(crate) struct CyclesLayout {
     pub(super) origin: TraceOrigin,
@@ -432,6 +453,7 @@ pub(crate) struct CyclesLayout {
     job: RouterCyclesLayout,
     pub(crate) program: Arc<ResidentProgram>,
     straddle_codes: OnceLock<Vec<F128>>,
+    cached_plan: OnceLock<CachedPlan>,
     pub(super) binary: bool,
     hosted: Vec<(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
 }
@@ -551,6 +573,7 @@ impl CyclesLayout {
             job,
             program,
             straddle_codes: OnceLock::new(),
+            cached_plan: OnceLock::new(),
             binary: !families.binary().is_empty(),
             hosted,
         })
@@ -591,6 +614,7 @@ fn cells(steps: &[Step], message: Message) -> Vec<Action> {
 /// the link draws: each schedule slot's action, the plan's events, and each
 /// hosted member's device fields with whether its last field is the
 /// device-only Inc copy of a straddle load.
+#[derive(Clone, Debug)]
 pub(super) struct Translation {
     slots: Vec<Action>,
     events: Vec<Step>,
@@ -831,6 +855,41 @@ fn admit_attached_link<'a>(
 }
 
 impl CyclesLayout {
+    pub(super) fn cached_plan<S: BitsCommitmentScheme>(
+        &self,
+        batch: &RouterCyclesBatchSumchecks<F128>,
+        checked: &CheckedInputs<'_, S>,
+        reads: Option<&GatherReads>,
+    ) -> Result<Cow<'_, CachedPlan>, BinaryJoltProverError> {
+        let key = PlanCacheKey {
+            log_t: checked.log_T(),
+            presence: LinkPresence::of_families(checked.families()),
+            exit: checked.layout().configuration().ap(),
+            sends_advice: batch.variant.sends_advice(),
+            port_links: checked.port_links().clone(),
+            gather: reads.and_then(GatherReads::widths),
+        };
+        if let Some(cached) = self.cached_plan.get().filter(|c| c.key == key) {
+            return Ok(Cow::Borrowed(cached));
+        }
+        let shape = PreparedRouterCycles::shape(batch, checked, reads)?;
+        let plan = shape.plan(batch, checked.log_T())?;
+        let translation = self.translate(&shape, &plan).map_err(device)?;
+        let built = CachedPlan {
+            key,
+            members: shape.members().collect(),
+            translation,
+        };
+        match self.cached_plan.set(built) {
+            Ok(()) => self
+                .cached_plan
+                .get()
+                .map(Cow::Borrowed)
+                .ok_or_else(|| device(shape_error())),
+            Err(built) => Ok(Cow::Owned(built)),
+        }
+    }
+
     /// The translation of `plan` onto the declared schedule and hosted
     /// widths, or `None` when the declared members are not the shape's.
     fn translate(

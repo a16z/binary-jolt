@@ -244,9 +244,7 @@ fn push_binary_base<'a>(
         Source::Fields(fields.into())
     };
     let indices = narrow(image.push(pack(LANES, 32, |(cycle, _)| cycle as u128)))?;
-    let offsets = buckets(bucket_count(cycles, calls.len()), |first| {
-        calls.partition_point(|&(cycle, _)| cycle < first)
-    });
+    let offsets = buckets(bucket_count(cycles, calls.len()), calls, |&(cycle, _)| cycle);
     let flags = if offsets.is_empty() { 0 } else { BUCKETED };
     let _ = image.push(Source::Fields(offsets.into()));
     let flavours = narrow(image.push(pack(PER_FIELD, 2, |(_, f)| u128::from(f))))?;
@@ -434,9 +432,11 @@ impl<'a> HostedCyclesProgram<'a> {
                 .map(|&(cycle, word)| packed(cycle as u64, word))
                 .collect();
             let start = image.push(Source::Fields(packed_entries.into())) as u64;
-            let offsets = buckets(bucket_count(cycles, entries.len()), |first| {
-                entries.partition_point(|&(cycle, _)| cycle < first)
-            });
+            let offsets = buckets(
+                bucket_count(cycles, entries.len()),
+                &entries,
+                |&(cycle, _)| cycle,
+            );
             let layout = if offsets.is_empty() { 0 } else { BUCKETED };
             let _ = image.push(Source::Fields(offsets.into()));
             let slot = narrow(projections.len())?;

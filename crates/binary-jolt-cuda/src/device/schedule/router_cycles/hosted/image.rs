@@ -77,21 +77,39 @@ pub(super) fn bucket_fields(cycles: usize, count: usize) -> usize {
     }
 }
 
-fn buckets(buckets: usize, lower: impl Fn(usize) -> usize + Sync) -> Vec<F128> {
+const BUCKET_FIELDS_CHUNK: usize = 1024;
+
+fn buckets<T: Sync>(
+    buckets: usize,
+    items: &[T],
+    cycle_of: impl Fn(&T) -> usize + Sync,
+) -> Vec<F128> {
     if buckets == 0 {
         return Vec::new();
     }
-    (0..(buckets + 1).div_ceil(LANES))
-        .into_par_iter()
-        .map(|field| {
-            let mut packed = 0_u128;
-            for lane in 0..LANES {
-                let bucket = (field * LANES + lane).min(buckets);
-                packed |= (lower(bucket * BUCKET_CYCLES) as u128) << (32 * lane);
+    let fields = (buckets + 1).div_ceil(LANES);
+    let mut out = vec![F128::zero(); fields];
+    out.par_chunks_mut(BUCKET_FIELDS_CHUNK)
+        .enumerate()
+        .for_each(|(chunk_idx, chunk)| {
+            let first_field = chunk_idx * BUCKET_FIELDS_CHUNK;
+            let first_target = (first_field * LANES).min(buckets) * BUCKET_CYCLES;
+            let mut pos = items.partition_point(|item| cycle_of(item) < first_target);
+            for (offset, field) in chunk.iter_mut().enumerate() {
+                let base_bucket = (first_field + offset) * LANES;
+                let mut packed = 0_u128;
+                for lane in 0..LANES {
+                    let bucket = (base_bucket + lane).min(buckets);
+                    let target = bucket * BUCKET_CYCLES;
+                    while pos < items.len() && cycle_of(&items[pos]) < target {
+                        pos += 1;
+                    }
+                    packed |= (pos as u128) << (32 * lane);
+                }
+                *field = F128::from_raw(packed);
             }
-            F128::from_raw(packed)
-        })
-        .collect()
+        });
+    out
 }
 
 pub(super) fn zero_descriptor() -> F128 {
@@ -231,13 +249,50 @@ impl<'a, T: Copy> CycleList<'a, T> {
 }
 
 impl CycleList<'_, u32> {
-    fn lower(&self, cycle: usize) -> usize {
-        let part = self
-            .slices
-            .partition_point(|(_, slice)| (slice[slice.len() - 1] as usize) < cycle);
-        self.slices.get(part).map_or(self.len, |(start, slice)| {
-            start + slice.partition_point(|&index| (index as usize) < cycle)
-        })
+    fn buckets(&self, buckets: usize) -> Vec<F128> {
+        if buckets == 0 {
+            return Vec::new();
+        }
+        let fields = (buckets + 1).div_ceil(LANES);
+        let mut out = vec![F128::zero(); fields];
+        out.par_chunks_mut(BUCKET_FIELDS_CHUNK)
+            .enumerate()
+            .for_each(|(chunk_idx, chunk)| {
+                let first_field = chunk_idx * BUCKET_FIELDS_CHUNK;
+                let first_target = (first_field * LANES).min(buckets) * BUCKET_CYCLES;
+                let mut part = self
+                    .slices
+                    .partition_point(|(_, slice)| (slice[slice.len() - 1] as usize) < first_target);
+                let mut seg_pos = self.slices.get(part).map_or(0, |(_, slice)| {
+                    slice.partition_point(|&index| (index as usize) < first_target)
+                });
+                let mut pos = self
+                    .slices
+                    .get(part)
+                    .map_or(self.len, |(start, _)| start + seg_pos);
+                for (offset, field) in chunk.iter_mut().enumerate() {
+                    let base_bucket = (first_field + offset) * LANES;
+                    let mut packed = 0_u128;
+                    for lane in 0..LANES {
+                        let bucket = (base_bucket + lane).min(buckets);
+                        let target = bucket * BUCKET_CYCLES;
+                        while let Some(&(_, slice)) = self.slices.get(part) {
+                            while seg_pos < slice.len() && (slice[seg_pos] as usize) < target {
+                                seg_pos += 1;
+                                pos += 1;
+                            }
+                            if seg_pos < slice.len() {
+                                break;
+                            }
+                            part += 1;
+                            seg_pos = 0;
+                        }
+                        packed |= (pos as u128) << (32 * lane);
+                    }
+                    *field = F128::from_raw(packed);
+                }
+            });
+        out
     }
 
     fn same(&self, other: &Self) -> bool {
@@ -458,9 +513,11 @@ impl<'a> Builder<'a> {
                 }
                 let len = narrow(entries.len())?;
                 let start = self.push(Source::Entries(entries)) as u64;
-                let buckets = buckets(bucket_count(cycles, entries.len()), |start| {
-                    entries.partition_point(|&(index, _)| index < start)
-                });
+                let buckets = buckets(
+                    bucket_count(cycles, entries.len()),
+                    entries,
+                    |&(index, _)| index,
+                );
                 let layout = if buckets.is_empty() { 0 } else { BUCKETED };
                 let _ = self.push(Source::Fields(buckets.into()));
                 Ok(Some(descriptor(SPARSE_WORD | flags | layout, len, start)))
@@ -482,7 +539,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        let buckets = buckets(count, |start| indices.lower(start));
+        let buckets = indices.buckets(count);
         let start = narrow(self.push(Source::Indices(indices)))?;
         let _ = self.push(Source::Fields(buckets.into()));
         Ok((start, layout))

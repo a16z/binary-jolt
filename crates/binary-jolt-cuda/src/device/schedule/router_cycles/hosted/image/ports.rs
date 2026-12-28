@@ -125,9 +125,7 @@ fn pack_factored_records(
         Source::Fields(fields.into())
     };
     let indices = narrow(image.push(pack(LANES, 32, |(cycle, _)| cycle as u128)))?;
-    let offsets = buckets(bucket_count(cycles, calls.len()), |first| {
-        calls.partition_point(|&(cycle, _)| cycle < first)
-    });
+    let offsets = buckets(bucket_count(cycles, calls.len()), calls, |&(cycle, _)| cycle);
     let flags = if offsets.is_empty() { 0 } else { BUCKETED };
     let _ = image.push(Source::Fields(offsets.into()));
     let flavours = narrow(image.push(pack(PER_FIELD, 2, |(_, f)| u128::from(f))))?;
@@ -559,10 +557,9 @@ impl<'a> HostedCyclesProgram<'a> {
             Builder::weighted(len, cycles_at, values_at, flags)
         };
 
-        let push_merged = |image: &mut Builder<'a>,
-                           cycles: &[u32],
-                           vals: Vec<F128>|
-         -> Result<F128, ScheduleError> {
+        // Cache packed cycle indices and buckets per distinct sorted support-index set.
+        let mut merged_cache: Vec<(Vec<usize>, Vec<u32>, u32, u32)> = Vec::new();
+        let pack_cycles = |image: &mut Builder<'a>, cycles: &[u32]| -> Result<(u32, u32), ScheduleError> {
             let len = cycles.len();
             let _ = narrow(len)?;
             let pack_chunk = |chunk: &[u32]| {
@@ -579,13 +576,12 @@ impl<'a> HostedCyclesProgram<'a> {
                 cycles.chunks(LANES).map(pack_chunk).collect()
             };
             let cycles_at = narrow(image.push(Source::Fields(packed_indices.into())))?;
-            let offsets = buckets(bucket_count(image.cycles, len), |first| {
-                cycles.partition_point(|&cycle| (cycle as usize) < first)
+            let offsets = buckets(bucket_count(image.cycles, len), cycles, |&cycle| {
+                cycle as usize
             });
             let flags = if offsets.is_empty() { 0 } else { BUCKETED };
             let _ = image.push(Source::Fields(offsets.into()));
-            let values_at = image.push(Source::Fields(vals.into()));
-            Builder::weighted(len, cycles_at, values_at, flags)
+            Ok((cycles_at, flags))
         };
 
         // Preserve the source slot even if every term in it cancels.
@@ -622,12 +618,13 @@ impl<'a> HostedCyclesProgram<'a> {
                 }
             }
             active_terms.retain(|&(_, coeff)| coeff != F128::zero());
+            active_terms.sort_unstable_by_key(|&(support_idx, _)| support_idx);
             let column = projections.len() / 2;
             let slot = narrow(projections.len())?;
             source_slots.push((source, slot));
             projections.push(link_source_descriptor(&mut image, source, straddle_cells)?);
             let weight_desc = match active_terms.as_slice() {
-                [] => push_merged(&mut image, &[], Vec::new())?,
+                [] => Builder::weighted(0, narrow(image.len)?, image.len, 0)?,
                 [(support_idx, coeff)] => {
                     if let Some(inverse) = coeff.inverse() {
                         single_weight_slots.push((*support_idx, column, inverse));
@@ -635,13 +632,29 @@ impl<'a> HostedCyclesProgram<'a> {
                     push_support(&mut image, *support_idx, *coeff)?
                 }
                 terms => {
-                    let mut cycles = Vec::new();
-                    let mut vals = Vec::new();
+                    let key: Vec<usize> = terms.iter().map(|&(idx, _)| idx).collect();
+                    let cache_pos = if let Some(pos) =
+                        merged_cache.iter().position(|(cached, ..)| *cached == key)
+                    {
+                        pos
+                    } else {
+                        let supports: Vec<&CycleSupport> = key
+                            .iter()
+                            .map(|&idx| group.weights.get(idx).ok_or_else(shape_error))
+                            .collect::<Result<_, _>>()?;
+                        let cycles = union_support_cycles(&supports);
+                        let (cycles_at, flags) = pack_cycles(&mut image, &cycles)?;
+                        merged_cache.push((key, cycles, cycles_at, flags));
+                        merged_cache.len() - 1
+                    };
+                    let (_, ref cycles, cycles_at, flags) = merged_cache[cache_pos];
+                    let mut vals = vec![F128::zero(); cycles.len()];
                     for &(support_idx, coeff) in terms {
                         let support = group.weights.get(support_idx).ok_or_else(shape_error)?;
-                        (cycles, vals) = merge_support(&cycles, &vals, support, coeff);
+                        accumulate_support_into(cycles, &mut vals, support, coeff);
                     }
-                    push_merged(&mut image, &cycles, vals)?
+                    let values_at = image.push(Source::Fields(vals.into()));
+                    Builder::weighted(cycles.len(), cycles_at, values_at, flags)?
                 }
             };
             projections.push(weight_desc);
@@ -696,66 +709,83 @@ impl<'a> HostedCyclesProgram<'a> {
     }
 }
 
-fn merge_support(
-    left_cycles: &[u32],
-    left_vals: &[F128],
+fn union_support_cycles(supports: &[&CycleSupport]) -> Vec<u32> {
+    let mut union: Vec<u32> = Vec::new();
+    for support in supports {
+        let right_len: usize = support.segments().map(|(c, _)| c.len()).sum();
+        if right_len == 0 {
+            continue;
+        }
+        if union.is_empty() {
+            union.reserve(right_len);
+            for (r_cycles, _) in support.segments() {
+                union.extend_from_slice(r_cycles);
+            }
+            continue;
+        }
+        let mut next = Vec::with_capacity(union.len() + right_len);
+        let mut li = 0_usize;
+        for (r_cycles, _) in support.segments() {
+            for &rc in r_cycles {
+                while li < union.len() && union[li] < rc {
+                    next.push(union[li]);
+                    li += 1;
+                }
+                if li < union.len() && union[li] == rc {
+                    li += 1;
+                }
+                next.push(rc);
+            }
+        }
+        next.extend_from_slice(&union[li..]);
+        union = next;
+    }
+    union
+}
+
+fn accumulate_support_into(
+    union_cycles: &[u32],
+    vals: &mut [F128],
     support: &CycleSupport,
     scale: F128,
-) -> (Vec<u32>, Vec<F128>) {
-    let right_len: usize = support.segments().map(|(cycles, _)| cycles.len()).sum();
-    let mut cycles = Vec::with_capacity(left_cycles.len() + right_len);
-    let mut vals = Vec::with_capacity(left_vals.len() + right_len);
-    let mut li = 0_usize;
+) {
+    let mut pos = 0_usize;
     for (r_cycles, r_vals) in support.segments() {
         for (&rc, &raw_v) in r_cycles.iter().zip(r_vals) {
-            let rv = scale * raw_v;
-            while li < left_cycles.len() && left_cycles[li] < rc {
-                cycles.push(left_cycles[li]);
-                vals.push(left_vals[li]);
-                li += 1;
+            while pos < union_cycles.len() && union_cycles[pos] < rc {
+                pos += 1;
             }
-            if li < left_cycles.len() && left_cycles[li] == rc {
-                let sum = left_vals[li] + rv;
-                if sum != F128::zero() {
-                    cycles.push(rc);
-                    vals.push(sum);
-                }
-                li += 1;
-            } else if rv != F128::zero() {
-                cycles.push(rc);
-                vals.push(rv);
+            if pos < union_cycles.len() && union_cycles[pos] == rc {
+                vals[pos] += scale * raw_v;
+                pos += 1;
             }
         }
     }
-    if li < left_cycles.len() {
-        cycles.extend_from_slice(&left_cycles[li..]);
-        vals.extend_from_slice(&left_vals[li..]);
-    }
-    (cycles, vals)
 }
 
 #[cfg(test)]
 mod tests {
     use binary_jolt_kernels::router::cycle::CycleSupport;
-    use jolt_field::{One, F128};
+    use jolt_field::{One, Zero, F128};
 
-    use super::merge_support;
+    use super::{accumulate_support_into, union_support_cycles};
 
-    // keep: (c) linear support merge interleaves cycles, sums overlaps, and drops cancellations
+    // keep: (c) shared union support merge interleaves cycles and sums overlaps exactly
     #[test]
     #[expect(clippy::unwrap_used, reason = "valid sorted cycle fixture")]
-    fn merge_support_interleaves_and_drops_zero_cancellations() {
+    fn union_support_interleaves_and_accumulates_overlaps() {
         let a = F128::from_raw(3);
         let b = F128::from_raw(5);
         let c = F128::from_raw(7);
         let scale = F128::from_raw(11);
-        let support = CycleSupport::from_entries(vec![(1, b), (4, a), (6, c)]).unwrap();
-        let (cycles, vals) = merge_support(&[1, 3, 4, 9], &[a, b, scale * a, c], &support, scale);
-        assert_eq!(cycles, vec![1, 3, 6, 9]);
-        assert_eq!(vals, vec![a + scale * b, b, scale * c, c]);
-        let unit = CycleSupport::from_entries(vec![(2, F128::one())]).unwrap();
-        let (empty_cycles, empty_vals) = merge_support(&[], &[], &unit, scale);
-        assert_eq!(empty_cycles, vec![2]);
-        assert_eq!(empty_vals, vec![scale]);
+        let left =
+            CycleSupport::from_entries(vec![(1, a), (3, b), (4, scale * a), (9, c)]).unwrap();
+        let right = CycleSupport::from_entries(vec![(1, b), (4, a), (6, c)]).unwrap();
+        let cycles = union_support_cycles(&[&left, &right]);
+        assert_eq!(cycles, vec![1, 3, 4, 6, 9]);
+        let mut vals = vec![F128::zero(); cycles.len()];
+        accumulate_support_into(&cycles, &mut vals, &left, F128::one());
+        accumulate_support_into(&cycles, &mut vals, &right, scale);
+        assert_eq!(vals, vec![a + scale * b, b, F128::zero(), scale * c, c]);
     }
 }

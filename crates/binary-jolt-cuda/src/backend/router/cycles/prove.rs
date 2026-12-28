@@ -66,17 +66,12 @@ impl CudaSession<'_> {
         if !PreparedRouterCycles::admits_reads(checked, reads.as_ref(), false)? {
             return Err(device(shape_error()));
         }
-        let shape = PreparedRouterCycles::shape(&upstream.batch, checked, reads.as_ref())?;
-        let plan = shape.plan(&upstream.batch, checked.log_T())?;
-        let Some(translation) = layout
-            .translate(&shape, &plan)
-            .map_err(device)?
-            .filter(|_| {
-                !(layout.binary && self.shape.outer_products_for(checked.families()).is_none())
-                    && upstream.batch.variant.sends_advice() == layout.terminals.advice
-                    && (checked.port_links().is_empty() || all_resident_ports)
-            })
-        else {
+        let cached = layout.cached_plan(&upstream.batch, checked, reads.as_ref())?;
+        let Some(translation) = cached.translation.as_ref().filter(|_| {
+            !(layout.binary && self.shape.outer_products_for(checked.families()).is_none())
+                && upstream.batch.variant.sends_advice() == layout.terminals.advice
+                && (checked.port_links().is_empty() || all_resident_ports)
+        }) else {
             drop(admission);
             if let Some(error) = refuse_if_resident(kernels)? {
                 return Err(error);
@@ -122,7 +117,11 @@ impl CudaSession<'_> {
         )?;
         crate::device::telemetry::phase(Phase::Drawn);
         let queued = kernels.apply_state(TakeCycles);
-        if !queued.identities().iter().copied().eq(shape.members())
+        if !queued
+            .identities()
+            .iter()
+            .copied()
+            .eq(cached.members.iter().copied())
             || queued.reads() != reads.as_ref()
         {
             return Err(device(shape_error()));
