@@ -783,6 +783,7 @@ dependencies = [
  "binary-jolt-zk-prover",
  "binary-jolt-zk-verifier",
  "common",
+ "jolt-verifier",
  "num-bigint",
  "tracer",
 ]
