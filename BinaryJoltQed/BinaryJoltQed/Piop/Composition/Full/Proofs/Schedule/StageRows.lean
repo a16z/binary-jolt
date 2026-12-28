@@ -384,8 +384,8 @@ stream (`FullShape.memoryStreamRows`, by `streamAtRead_stageRows_memoryRead`), t
 image, the advice reduction and `memory.value` list none (`streamAtRead_of_mem`), and every other
 stage's segments list its stage rows (`streamAtRead_of_ne`). It gives the `ledger_eq` premise of
 `FullProtocolParts.fullPathErrorLe_of_segments` for the host `Schedule.HostBatches.withJoinSteps`.
-`crates/binary-jolt-verifier/src/verifier.rs:141` (the stage mark `memory.read`),
-`crates/binary-jolt-verifier/src/verifier.rs:142` (the call of `memory::stream::verify`) -/
+`crates/binary-jolt-verifier/src/verifier.rs:143` (the stage mark `memory.read`),
+`crates/binary-jolt-verifier/src/verifier.rs:144` (the call of `memory::stream::verify`) -/
 theorem schedule_eq_streamSegments {α : Type*}
     (segs : Stage → List (List Ledger.Full.Event × α)) (k : ℕ)
     (rows : ∀ st ∈ Stage.body.take k,

@@ -282,7 +282,7 @@ pub struct PrivateBounds {
 /// target needs. The root and duplex terms join it when the full account is certified
 /// (milestone M8).
 fn certify_recorded(recorded: &RecordedRow) -> Result<(Row, PrivateBounds), CertificateError> {
-    let RowId::Private { t, carry } = recorded.id else {
+    let RowId::Private { t, carry, .. } = recorded.id else {
         return Err(CertificateError {
             row: recorded.id,
             what: "not a private row".into(),

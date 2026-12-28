@@ -184,7 +184,7 @@ true endpoints, class membership and true arithmetic claims it outputs one gathe
 with a true summed claim, and the arithmetic claims; its error is $m/q + 1/q$. Rust keeps the
 gathers whenever M has reserved ranks, even with zero live records: it tests the record pointer
 (`FamilyDescriptor::has_integer_records`,
-`crates/binary-jolt-verifier/src/statement/integer.rs:21-26`), which the placement keeps when
+`crates/binary-jolt-verifier/src/statement/integer.rs:23-28`), which the placement keeps when
 the live counts drop to zero (`RecordPlacement::pointer`,
 `crates/binary-jolt-arith/src/integer/placement.rs:368-371`). Without reserved ranks it draws
 nothing, rejects any endpoint (`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:124-128`)

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::stages::memory::read::verify::ReadInputs;
 use crate::{
-    advice::AdvisedExecutionBinding,
+    advice::AdviceRegion,
     commitment::BitsCommitmentScheme,
     domain::{clear, clear_all, StageDomain},
     error::{BinaryJoltVerifierError, ProofDecodeError},
@@ -27,7 +27,7 @@ type Read<T> = Result<T, BinaryJoltVerifierError>;
 )]
 pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
-    binding: Option<AdvisedExecutionBinding<'_>>,
+    region: Option<AdviceRegion>,
     router: &mut RouterSession<'_, '_, T, S::VerifierState, D::Value>,
     cycles: &CycleSession<D::Value>,
     domain: &mut D,
@@ -60,7 +60,6 @@ pub(in crate::verifier) fn verify<S: BitsCommitmentScheme, T: SessionTranscript,
         .map_err(|error| in_batch(error, "memory.image"))?;
     let address = read.a_ram().map_err(|_| ProofDecodeError::ProofShape)?;
     record!(read_points(&read, address));
-    let region = (binding.filter(|_| router.genesis.is_some())).map(|a| a.identity.region());
     let advice_eval = match &region {
         Some(region) => Some(advice::reduction::verify_stream(
             region, address, r_bit, channel, domain,

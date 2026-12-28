@@ -4,8 +4,9 @@
 //! an affine row in the pads. The sends follow the shape's events in order.
 
 use binary_jolt_integer::{ProofPrime, Residue};
+use binary_jolt_verifier::bitz::front::FrontError;
 use binary_jolt_verifier::bitz::piop::{IntegerPads, PiopError, PiopSend};
-use binary_jolt_verifier::domain::{BatchedTarget, PrimeDomain};
+use binary_jolt_verifier::domain::{BatchedTarget, PrimeDomain, PrimeWork};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::ClaimDomain;
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar};
@@ -21,6 +22,27 @@ pub enum PrimeError {
     Order(usize),
     #[error("send {0} of the prime-field phase reads other than its planned lanes")]
     Width(usize),
+}
+
+/// Runs `work` over the [`PrimeRecording`] of its schedule's pads, the prime-field phase of a
+/// stage domain that hides values. Every check of the phase batches into the bit query, so it
+/// records no row (`specs/zk-bitz.md`, "From prime-field checks to the exponent circuit").
+pub(crate) fn record<'q, W: PrimeWork<'q>>(work: W) -> Result<W::Output, BinaryJoltVerifierError> {
+    let (fq, pads) = work.pads();
+    let mut recording = PrimeRecording::new(fq, pads.ok_or(FrontError::Shape)?).map_err(front)?;
+    let output = work.run(&mut recording)?;
+    let rows = recording.finish().map_err(front)?;
+    rows.is_empty()
+        .then_some(output)
+        .ok_or_else(|| FrontError::Shape.into())
+}
+
+fn front(error: PrimeError) -> BinaryJoltVerifierError {
+    match error {
+        PrimeError::Pads(error) => FrontError::Piop(error),
+        PrimeError::Product | PrimeError::Order(_) | PrimeError::Width(_) => FrontError::Shape,
+    }
+    .into()
 }
 
 /// The rows of one prime-field phase over the pads of an [`IntegerPads`].

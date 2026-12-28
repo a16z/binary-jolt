@@ -7,6 +7,7 @@ use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
 use crate::commitment::StaticGeometry;
 use crate::grinding::GrindBits;
+use crate::stages::memory::records;
 use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 
@@ -35,23 +36,31 @@ pub enum Lanes {
 
 /// The difficulties of a private level 0's finalizer sites before the bridge
 /// (`specs/zk-whir.md`, "Opening event order", steps 1 and 2): the point of
-/// the padding run in whole cells and of the run in one cell's bits, the
-/// joint weights and `δ`. A zero-bit site carries no nonce.
+/// the padding run in whole cells and of the run in one cell's bits, the same
+/// two of an advice source, the joint weights and `δ`. A zero-bit site carries
+/// no nonce.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FinalizerSites {
     pub cells: Option<GrindBits>,
     pub bits: Option<GrindBits>,
+    pub advice_cells: Option<GrindBits>,
+    pub advice_bits: Option<GrindBits>,
     pub joint: Option<GrindBits>,
     pub delta: Option<GrindBits>,
 }
 
 impl FinalizerSites {
-    /// The difficulty of the site of `run`'s point.
-    pub fn padding(&self, run: &PaddingRun) -> Option<GrindBits> {
-        if run.bits {
-            self.bits
-        } else {
-            self.cells
+    /// The difficulty of the site of `run`'s point, on the trace or on an `advice` source.
+    pub fn padding(mut self, run: &PaddingRun, advice: bool) -> Option<GrindBits> {
+        *self.padding_mut(run, advice)
+    }
+
+    pub fn padding_mut(&mut self, run: &PaddingRun, advice: bool) -> &mut Option<GrindBits> {
+        match (advice, run.bits) {
+            (false, false) => &mut self.cells,
+            (false, true) => &mut self.bits,
+            (true, false) => &mut self.advice_cells,
+            (true, true) => &mut self.advice_bits,
         }
     }
 }
@@ -60,6 +69,10 @@ impl FinalizerSites {
 /// every admitted `n_bc` fills the same shape cells with the same padding sites, and
 /// `n_bc = 1` leaves the longest padding-bit run.
 pub const PRICED_BYTECODE_EXPONENT: usize = 1;
+
+/// The largest advice capacity `A`, in bytes, that the advised private trace rows price.
+/// An advised ZK row whose statement cap exceeds it is refused.
+pub const PRICED_ADVICE_BYTES: u64 = 1 << 12;
 
 /// The fields of the private packing message: `U_0, …, U_127` and `A`.
 pub const PACKING_FIELDS: usize = 129;
@@ -99,6 +112,66 @@ pub fn padding_runs(t: u32, mu: u32, stream_bits: u64) -> Option<Vec<PaddingRun>
     };
     let runs = [cells, bits].into_iter().filter(|run| run.len > 0);
     Some(runs.collect())
+}
+
+/// The least advice capacity in bytes. Its padding runs draw the most of each kind, so the
+/// advised private trace rows price its [`advice_padding_runs`].
+pub const LEAST_ADVICE_BYTES: u64 = 8;
+
+/// The nonempty padding runs of an advice source of `capacity` bytes on its main block of
+/// `2^ADVICE_MU` cells (`specs/zk-whir.md`, "Physical padding"), from the source's start
+/// in increasing bit address: the unused high bits of the last cell that the capacity
+/// fills, then the whole cells after it.
+pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
+    let bits = capacity.checked_mul(8)?;
+    let cells = bits.div_ceil(128);
+    let partial = PaddingRun {
+        bits: true,
+        start: bits,
+        len: cells.checked_mul(128)?.checked_sub(bits)?,
+    };
+    let whole = PaddingRun {
+        bits: false,
+        start: cells,
+        len: (1u64 << Schedule::ADVICE_MU).checked_sub(cells)?,
+    };
+    let runs = [partial, whole].into_iter().filter(|run| run.len > 0);
+    Some(runs.collect())
+}
+
+/// The padding runs that a private trace row of `mode` prices at `log_T` on a level 0 of
+/// `mu` variables, each with whether it is an advice source's: the trace's at
+/// [`PRICED_BYTECODE_EXPONENT`], whose shape stream on an advised row ends with the prefix
+/// column `z` of the capacity whose runs draw the most, then on an advised row those of
+/// [`LEAST_ADVICE_BYTES`].
+pub fn priced_padding_runs(
+    log_T: u32,
+    mu: u32,
+    mode: CarryMode,
+) -> Option<Vec<(bool, PaddingRun)>> {
+    let stream = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
+    let (prefixes, advice) = match mode {
+        CarryMode::General => (vec![0], Vec::new()),
+        CarryMode::Advised => {
+            let capacities = LEAST_ADVICE_BYTES.ilog2()..=PRICED_ADVICE_BYTES.ilog2();
+            let prefixes = capacities.map(|a| 1 << a).collect();
+            (prefixes, advice_padding_runs(LEAST_ADVICE_BYTES)?)
+        }
+    };
+    let runs = prefixes
+        .into_iter()
+        .map(|z: u64| padding_runs(log_T, mu, stream + z));
+    let trace = runs
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
+        .max_by_key(|runs| runs.iter().map(PaddingRun::draws).sum::<u32>())?
+        .into_iter()
+        .map(|run| (false, run));
+    Some(
+        trace
+            .chain(advice.into_iter().map(|run| (true, run)))
+            .collect(),
+    )
 }
 
 impl Lanes {
@@ -423,44 +496,19 @@ pub fn classes_allowance(log_T: u32) -> Option<u64> {
     Some(allowance.max(floor.checked_next_power_of_two()?))
 }
 
-/// The most crossing classes that a private front may reserve (`specs/zk-whir.md`,
-/// "Ordinary layout").
-pub const CROSSING_CLASS_CAP: u64 = 6;
-
 /// The most pads that the reserved crossing classes of a private front at `log_T` add:
-/// the records hosts of [`CROSSING_CLASS_CAP`] classes sharing the [`classes_allowance`]
-/// `A`, each with an exit of `2 + 3 log_T` fields and three fields per round, and the
-/// growth of the family stages with both straddle kinds present. The straddle pointer
-/// has `d_c = ceil(log_T / 4)` cycle digits and `d_b = ceil(log_K_ram / 4)` base digits,
-/// and its table takes at most `r = log₂ A + 1` rounds, in which the bytecode batch rises
-/// from degree 2 to `d_c + d_b + 2`, and two more fields for each of those rounds beyond
-/// the bytecode's `log_K_bytecode ≥ 1` rounds (`specs/zk-whir.md`, "Ordinary layout").
+/// the [`records::pads`] of the records host over the [`classes_allowance`] `A`, and the growth of the family
+/// stages with both straddle kinds present. The straddle pointer has `d_c = ceil(log_T / 4)`
+/// cycle digits and `d_b = ceil(log_K_ram / 4)` base digits, and its table takes at most
+/// `r = log₂ A + 1` rounds, in which the bytecode batch rises from degree 2 to
+/// `d_c + d_b + 2`, and two more fields for each of those rounds beyond the bytecode's
+/// `log_K_bytecode ≥ 1` rounds (`specs/zk-whir.md`, "Ordinary layout").
 pub fn crossing_pads(log_T: u32) -> Option<u64> {
     let t = u64::from(log_T);
-    let allowance = classes_allowance(log_T)?;
-    let hosts = CROSSING_CLASS_CAP.checked_mul(2 + 3 * t)?;
-    let hosts = hosts.checked_add(3 * crossing_rounds(allowance, CROSSING_CLASS_CAP)?)?;
+    let host = u64::try_from(records::pads(usize::try_from(log_T).ok()?)?).ok()?;
+    let r = u64::from(classes_allowance(log_T)?.ilog2()) + 1;
     let digits = t.div_ceil(4) + u64::try_from(MAX_LOG_K_RAM.div_ceil(4)).ok()?;
-    let r = u64::from(allowance.ilog2()) + 1;
-    hosts.checked_add(13 * t.div_ceil(4) + 146 + t + digits * r + 2 * (r - 1))
-}
-
-/// The most rounds of `classes` records hosts over at most `allowance` records: a class of
-/// `2^(k−1) + 1` records takes `k` rounds, so its `k`-th round costs `max(1, 2^(k−2))`
-/// records after its first.
-fn crossing_rounds(allowance: u64, classes: u64) -> Option<u64> {
-    let mut left = allowance.checked_sub(classes)?;
-    let mut rounds = 0;
-    for level in 0..u64::BITS {
-        let cost = 1 << level.saturating_sub(1);
-        let raised = (left / cost).min(classes);
-        rounds += raised;
-        left -= raised * cost;
-        if raised < classes {
-            break;
-        }
-    }
-    Some(rounds)
+    Some(host + 13 * t.div_ceil(4) + 146 + t + digits * r + 2 * (r - 1))
 }
 
 /// The first bit of the Classes range in the shape stream of a public Single:
@@ -472,10 +520,20 @@ pub fn classes_start(log_T: u32, n_bc: usize) -> Option<u64> {
         .checked_add(u64::try_from(n_bc).ok()?)
 }
 
+/// The cells priced for an advised genesis of capacity `capacity` bytes, `2^a`, at level 0
+/// (`specs/zk-hidden-shape.md`, "Private halt and advice"), `A/128 + 6a + 251`. The genesis
+/// uses the `A / 128` cells of the prefix `z`, the advice host's `a` rounds of 3 fields and
+/// its 3 exit lanes, and the advice reduction's claim, 256 columns and `max(5, a − 3)`
+/// rounds of 2 fields: 346 of the 355 cells at the 4 KiB cap.
+pub fn advice_cells(capacity: u64) -> Option<u64> {
+    let a = u64::from(capacity.checked_ilog2()?);
+    Some(capacity / 128 + 6 * a + 251)
+}
+
 /// `W`, the shape bits of a public Single without advice: the Classes range
-/// of `1 + log_T` bits for each of the [`classes_allowance`] records after
-/// [`classes_start`]. The reserved crossing classes fill the range from its
-/// start, and the integer stream is empty.
+/// of `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`].
+/// The reserved crossing classes fill a prefix of each column, and the integer
+/// stream is empty.
 pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
     let classes = classes_allowance(log_T)?.checked_mul(u64::from(log_T) + 1)?;
     classes_start(log_T, n_bc)?.checked_add(classes)
@@ -496,10 +554,33 @@ pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
         .checked_add(pads + committed + 70 + 129)
 }
 
+/// The private trace rows a carry prices: the general rows, or the advised rows of a
+/// single with advice, which also carry the [`advice_cells`] at [`PRICED_ADVICE_BYTES`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum CarryMode {
+    General,
+    Advised,
+}
+
+impl CarryMode {
+    pub const ALL: [CarryMode; 2] = [CarryMode::General, CarryMode::Advised];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            CarryMode::General => "general",
+            CarryMode::Advised => "advised",
+        }
+    }
+}
+
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
-/// exponent [`PRICED_BYTECODE_EXPONENT`].
-pub fn private_trace_carry(log_T: u32) -> Option<u64> {
-    private_carry(log_T, single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?)
+/// exponent [`PRICED_BYTECODE_EXPONENT`], plus the advice cells of `mode`.
+pub fn private_trace_carry(log_T: u32, mode: CarryMode) -> Option<u64> {
+    let carry = private_carry(log_T, single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?)?;
+    match mode {
+        CarryMode::General => Some(carry),
+        CarryMode::Advised => carry.checked_add(advice_cells(PRICED_ADVICE_BYTES)?),
+    }
 }
 
 /// `pow2ceil(D)`: the span a transform zero-extends a lane of `D`
