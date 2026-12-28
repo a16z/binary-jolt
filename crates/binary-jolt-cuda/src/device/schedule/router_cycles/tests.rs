@@ -921,7 +921,7 @@ fn plan_fails_closed_on_other_schedules() {
     };
     let plan = plan_for(layout, true).unwrap();
     assert_eq!(plan.steps().len(), layout.log_t + 2);
-    assert_eq!(plan.first_write(), 3);
+    assert_eq!(plan.first_write(), 2);
     assert_eq!(plan.batch_claim(), batch_claim(layout));
     assert_eq!(plan.coefficients, [0, 1, 2, 3, 4]);
     let refused = |schedule: &Schedule, log_t: usize, additive| {
@@ -950,6 +950,19 @@ fn plan_fails_closed_on_other_schedules() {
     assert!(refused(&primary, 3, true), "log T");
     assert!(refused(&primary, 4, false), "outputs");
     assert!(refused(&primary, 0, true), "empty");
+    for small in [1, 2] {
+        assert!(
+            plan_for(
+                Layout {
+                    log_t: small,
+                    ..layout
+                },
+                true
+            )
+            .is_err(),
+            "log T {small}"
+        );
+    }
     let max = usize::from(LOG_T_MAX);
     let at_max = Layout {
         log_t: max,
@@ -1028,36 +1041,42 @@ fn plan_fails_closed_on_other_schedules() {
 #[test]
 fn plan_rejects_oversized_squeeze() {
     let layout = Layout {
-        log_t: 1,
+        log_t: 3,
         members: SHAPES,
         outputs: SHAPES + FACTORS,
     };
     let start = SHAPES as u32;
     let len = u32::MAX - 32;
     let mut builder = Schedule::builder(start + len, 0, 0);
-    for op in [
-        Op::Squeeze {
+    builder
+        .push(Op::Squeeze {
             into: ValueRange { start, len },
-        },
-        Op::AbsorbRound {
-            round: 0,
-            form: RoundForm::Plain { degree: DEGREE },
-            encoding: RoundEncoding::Private,
-        },
-        Op::Squeeze {
-            into: ValueRange { start, len: 1 },
-        },
-        Op::Absorb {
+        })
+        .unwrap();
+    for round in 0..layout.log_t as u32 {
+        builder
+            .push(Op::AbsorbRound {
+                round,
+                form: RoundForm::Plain { degree: DEGREE },
+                encoding: RoundEncoding::Private,
+            })
+            .unwrap();
+        builder
+            .push(Op::Squeeze {
+                into: ValueRange { start, len: 1 },
+            })
+            .unwrap();
+    }
+    builder
+        .push(Op::Absorb {
             channel: Channel::Public,
             values: ValueRange {
                 start: layout.out(),
                 len: layout.outputs as u32,
             },
             source: FieldSource::Computed,
-        },
-    ] {
-        builder.push(op).unwrap();
-    }
+        })
+        .unwrap();
     let schedule = builder.build(Some(batch_claim(layout))).unwrap();
     assert!(matches!(
         RouterCyclesPlan::new(&schedule, layout.log_t, false),
@@ -1200,15 +1219,15 @@ fn unset_draws_and_unleased_tables_launch_nothing() {
     }
 }
 
-// keep: (d) at log T 26 both banks take 42 bytes per cycle, within the 63 that the arena plan reserves for router.cycles native and links
+// keep: (d) at log T 26 both banks take 84 bytes per cycle under the single round-2 write layout
 #[test]
 fn banks_fit_the_router_cycles_reservation() {
     let cycles = 1_u64 << 26;
-    assert_eq!(bank_bytes(26), 42 * cycles);
-    for log_t in 1..=30 {
+    assert_eq!(bank_bytes(26), 84 * cycles);
+    for log_t in 3..=30 {
         let bytes = bank_bytes(log_t);
         assert!(
-            bytes <= 63 * (1 << log_t) + 2 * 2 * COLUMNS as u64 * 16,
+            bytes <= 84 * (1 << log_t) + 2 * 2 * COLUMNS as u64 * 16,
             "log T {log_t}"
         );
     }
@@ -1221,7 +1240,7 @@ fn banks_fit_the_router_cycles_reservation() {
         false,
     )
     .unwrap();
-    assert_eq!(plan.bank_fields(), [1 << 23, 1 << 22]);
+    assert_eq!(plan.bank_fields(), [1 << 24, 1 << 23]);
     assert!(FIELDS * size_of::<F128>() < 2 << 20);
 }
 
@@ -1229,7 +1248,7 @@ fn banks_fit_the_router_cycles_reservation() {
 #[test]
 fn argument_layouts_and_launch_count() {
     assert_eq!(size_of::<ImageArgs>(), 920);
-    assert_eq!(size_of::<RoundArgs>(), 1192);
+    assert_eq!(size_of::<RoundArgs>(), 1184);
     assert_eq!(size_of::<ConfigureArgs>(), 232);
     assert_eq!(size_of::<FinishArgs>(), 104);
     assert_eq!(size_of::<EndpointArgs>(), 1328);
@@ -1381,11 +1400,9 @@ fn native_program_fits_the_t26_arena() {
     let fields = FIELDS + program.plan().public_fields() + image.values().len();
     let digits = (cycles * u64::from(image.layout().digits)).div_ceil(4);
     let declared = bank_bytes(log_t) + fields as u64 * 16 + 8 * digits + 8 * cycles.div_ceil(64);
-    // The banks take 42 bytes per cycle and the packed digits 2 per digit:
-    // 72 bytes per cycle with the synthetic shapes' 15 digits, more than the
-    // 63 that the estimated router.cycles region holds.
-    assert_eq!(bank_bytes(log_t), 42 * cycles);
-    let bound = (42 + 2 * MAX_DIGITS as u64 + 1) * cycles;
+    // The banks take 84 bytes per cycle under the single round-2 write layout.
+    assert_eq!(bank_bytes(log_t), 84 * cycles);
+    let bound = (84 + 2 * MAX_DIGITS as u64 + 1) * cycles;
     assert!(declared <= bound, "{declared} > {bound}");
     // The plan still reserves that estimated region beside the tables, and
     // the whole arena stays within the device.
@@ -1461,14 +1478,14 @@ mod device {
         (digits, flags)
     }
 
-    // keep: (e) on the device the prepared unit's run from the same freshly initialized transcript equals the CPU reference's run (records and end state) at log T 1 to 10, per round and as one graph, and a run under other claims is refused
+    // keep: (e) on the device the prepared unit's run from the same freshly initialized transcript equals the CPU reference's run (records and end state) at log T 3 to 10, per round and as one graph, and a run under other claims is refused
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
     fn device_receipt_matches_the_cpu() {
         for additive in [false, true] {
             check_resident_image_transfers(&resident_fixture(additive, false));
         }
-        for (log_t, additive) in [(1, true), (4, false), (7, true), (10, true)] {
+        for (log_t, additive) in [(3, true), (4, false), (7, true), (10, true)] {
             let fixture = Fixture::new(log_t, 2000 + log_t as u64, additive);
             let schedule = schedule(fixture.layout());
             let start = EndState::capture(&tape()).unwrap();

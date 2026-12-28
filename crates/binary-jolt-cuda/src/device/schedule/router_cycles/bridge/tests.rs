@@ -9,12 +9,9 @@ use binary_jolt_kernels::router::cycle::CycleSupport;
 use binary_jolt_prover::stages::hosted::device::LinkGroup;
 use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId};
 use binary_jolt_verifier::bitz::bridge::weights::OmegaTensor;
-use binary_jolt_verifier::claims::router_cycle::ports::{
-    ClassLink, ClassLinkDraw, FlagLink, FlagLinkDraw,
-};
+use binary_jolt_verifier::claims::router_cycle::ports::{ClassLink, FlagLink, FlagLinkDraw};
 use binary_jolt_verifier::proof::LinkPresence;
 use binary_jolt_verifier::stages::router::cycles::ports::{IncOwner, PortLinks};
-use binary_jolt_verifier::stages::router::cycles::straddle::LinkDraws;
 use jolt_field::{One, Zero};
 
 fn make_gather(source: SourceId, term_count: usize, seed: u128) -> SourceGather {
@@ -143,10 +140,6 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
         },
     ];
     let r_bit = [F128::from_raw(3); 6];
-    let straddle_draw = LinkDraws {
-        alpha: [F128::from_raw(5), F128::from_raw(7)],
-        u: vec![F128::from_raw(13), F128::from_raw(17)],
-    };
     let cap_s = HostedCyclesCapacity::straddle(
         6,
         bytecode.len(),
@@ -156,16 +149,7 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
         layout.ram_ra().len(),
     )
     .expect("straddle capacity");
-    let prog_s = HostedCyclesProgram::straddle(
-        6,
-        (&layout, &bytecode),
-        &r_bit,
-        (Family::StraddleLoad, &straddle_draw, true),
-        &[1, 5, 9],
-    )
-    .expect("straddle program");
     assert_eq!(cap_s.wire_fields, 3);
-    assert_eq!(prog_s.wire_fields(), cap_s.wire_fields);
     let cap_store = HostedCyclesCapacity::straddle(
         6,
         bytecode.len(),
@@ -198,15 +182,6 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
     assert!(validate_resident_gather_fields(&two_member, 2, 1, 0, 2).is_ok());
     two_member[2 + 6 + 1] = F128::from_raw(0);
     assert!(validate_resident_gather_fields(&two_member, 2, 1, 0, 2).is_err());
-    // Non-increasing cycle pointers must fail closed.
-    assert!(HostedCyclesProgram::straddle(
-        6,
-        (&layout, &bytecode),
-        &r_bit,
-        (Family::StraddleLoad, &straddle_draw, true),
-        &[5, 5],
-    )
-    .is_err());
 
     let flag = FlagLink::new(
         256,
@@ -225,10 +200,6 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
         r_link: vec![F128::from_raw(13), F128::from_raw(17)],
     };
     let cap_f = HostedCyclesCapacity::port_flag(6, bytecode.len(), 4, &flag).unwrap();
-    let prog_f =
-        HostedCyclesProgram::port_flag(6, &bytecode, &r_bit, &flag, &flag_draw, &[(2, 0), (8, 1)])
-            .expect("flag program");
-    assert_eq!(prog_f.wire_fields(), cap_f.wire_fields);
     // Multi-flavour attached `LinkGroup` (>= 8 raw terms) must group by distinct source
     // and be accepted by a `CycleGroupLayout` sized with `HostedCyclesCapacity::port_flag`.
     let flag_terms = flag
@@ -259,21 +230,9 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
     .expect("flag arena");
     assert!(arena_f.accepts_member(0, &prog_group));
     assert_eq!(prog_group.wire_fields(), cap_f.wire_fields);
-    assert!(
-        HostedCyclesProgram::port_flag(6, &bytecode, &r_bit, &flag, &flag_draw, &[(2, 2)]).is_err()
-    );
 
     let class =
         ClassLink::new(BigintFlavour::from_index(0).expect("flavour"), 2).expect("class link");
-    let class_draw = ClassLinkDraw {
-        registers: vec![F128::from_raw(19); class.registers.len()],
-        inc: F128::from_raw(23),
-        r_link: vec![F128::from_raw(29), F128::from_raw(31)],
-    };
-    let prog_c =
-        HostedCyclesProgram::port_class(6, &bytecode, &r_bit, &class, &class_draw, &[3, 10])
-            .expect("class program");
-    assert_eq!(prog_c.wire_fields(), class.output_slots().len());
 
     let links = PortLinks {
         flags: vec![flag],

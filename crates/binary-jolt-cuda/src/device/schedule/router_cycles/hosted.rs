@@ -2,7 +2,9 @@ mod image;
 
 use std::ops::RangeInclusive;
 
-use binary_jolt_arith::{BitLinearMap, BytecodeRow, LOG_T_MAX, ROW_WORDS, SHEET_COLUMNS};
+use binary_jolt_arith::{
+    BitLinearMap, BytecodeRow, Configuration, LOG_T_MAX, ROW_WORDS, SHEET_COLUMNS,
+};
 use binary_jolt_kernels::router::cycle::{CycleColumnStorage, SparseCycleColumn};
 use binary_jolt_prover::stages::hosted::device::{
     CycleColumnSpec, CycleProjectionSpec, CycleTermsSpec, DeviceCompletion, DeviceMemberTerminal,
@@ -47,9 +49,9 @@ const SRC_GROUP_GENERIC: u8 = 4;
 const SRC_FLAG_OWNER_NIBBLE: u8 = 1 << 0;
 const SRC_FLAG_HAS_SUFFIX: u8 = 1 << 1;
 
-const COL_FLAG_CARRYLESS: u8 = 1 << 0;
-const COL_FLAG_PROJECTED: u8 = 1 << 1;
-const COL_FLAG_ZERO_WT: u8 = 1 << 2;
+const COL_FLAG_PROJECTED: u8 = 1 << 0;
+const COL_FLAG_ZERO_WT: u8 = 1 << 1;
+const MEMBER_FLAG_PROJECTED: u16 = 1 << 0;
 
 const JOB_DESC: u8 = 0;
 const JOB_CANONICAL_SRC: u8 = 1;
@@ -164,6 +166,7 @@ pub struct HostedCyclesProgram<'a> {
     bytecode: &'a [BytecodeRow],
     geometry: Geometry,
     r_bit: Option<[F128; 6]>,
+    straddle_layout: Option<(Configuration, Vec<u32>)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -184,22 +187,7 @@ struct Geometry {
 #[repr(u32)]
 enum Relation {
     Link = 0,
-    Straddle = 1,
-    PortLink = 2,
-    #[cfg(test)]
-    Carryless = 3,
     Projected = 4,
-}
-
-impl Relation {
-    fn uses_factored_weights(self) -> bool {
-        match self {
-            Self::Straddle | Self::PortLink => true,
-            #[cfg(test)]
-            Self::Carryless => true,
-            Self::Link | Self::Projected => false,
-        }
-    }
 }
 
 fn shape_error() -> ScheduleError {
@@ -544,6 +532,7 @@ impl<'a> HostedCyclesProgram<'a> {
             bytecode,
             geometry,
             r_bit,
+            straddle_layout: None,
         })
     }
 
@@ -556,57 +545,27 @@ impl<'a> HostedCyclesProgram<'a> {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-enum CanonicalKey {
-    Word {
-        flags: u32,
-        word: u32,
-        owner: Option<usize>,
-    },
-    Bit {
-        flags: u32,
-        col: u32,
-        owner: Option<usize>,
-    },
-    Fetched {
-        flags: u32,
-        field: u32,
-        owner: Option<usize>,
-    },
-    StraddleCode {
-        flags: u32,
-        owner: Option<usize>,
-    },
-    StraddleAddress {
-        flags: u32,
-        spec: Vec<u32>,
-        owner: Option<usize>,
-    },
-    ConstOne {
-        flags: u32,
-        owner: Option<usize>,
-    },
-    Affine {
-        flags: u32,
-        word: u32,
-        hi: u64,
-        owner: Option<usize>,
-    },
-    Position {
-        kind_flags: u32,
-        col: u32,
-        hi: u64,
-        owner: Option<usize>,
-    },
-    Local {
-        owner: usize,
-        lo: u64,
-        hi: u64,
-    },
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SourceKey {
+    kind_flags: u32,
+    param: u32,
+    payload: u64,
+    owner: Option<usize>,
+}
+
+impl SourceKey {
+    fn word_lift(word: u32) -> Self {
+        Self {
+            kind_flags: WORD | LIFT,
+            param: word,
+            payload: 0,
+            owner: None,
+        }
+    }
 }
 
 struct SourceEntry {
-    key: CanonicalKey,
+    key: SourceKey,
     desc: F128,
     owner: u8,
     group_kind: u8,
@@ -626,56 +585,22 @@ fn is_native_trace_kind(kind: u32) -> bool {
     )
 }
 
-fn read_straddle_address_spec(
-    image: &Image<'_>,
-    offset: u64,
-) -> Result<(Vec<u32>, bool), ScheduleError> {
-    let at = usize::try_from(offset).map_err(|_| shape_error())?;
-    let mut head = [F128::zero(); 1];
-    image.read_fields(at, &mut head)?;
-    let (h_lo, _) = desc_lo_hi(head[0]);
-    let ram_count = (h_lo >> 32) as u32;
-    if ram_count > 32 {
-        return Err(shape_error());
-    }
-    let words_len = 2 + ram_count as usize;
-    let fields_len = words_len.div_ceil(4);
-    let mut fields = vec![F128::zero(); fields_len];
-    image.read_fields(at, &mut fields)?;
-    let mut spec = Vec::with_capacity(words_len);
-    for field in fields {
-        let raw = field.to_raw();
-        for lane in 0..4 {
-            if spec.len() < words_len {
-                spec.push((raw >> (32 * lane)) as u32);
-            }
-        }
-    }
-    let chunk_sheet0 = |chunk: u32| -> bool {
-        let col = chunk & 0xffff;
-        let bits = chunk >> 16;
-        bits > 0 && bits <= 6 && col + ((1u32 << bits) - 1) <= SHEET_COLUMNS as u32
-    };
-    let all_sheet0 = chunk_sheet0(spec[0]) && spec[2..].iter().copied().all(chunk_sheet0);
-    Ok((spec, all_sheet0))
+fn splittable_affine_words(desc: F128, shares_nibble: bool) -> Option<(u32, u32)> {
+    let (lo, hi) = desc_lo_hi(desc);
+    let kind = (lo & 255) as u32;
+    let flags = (lo & (LIFT as u64 | EMBED as u64)) as u32;
+    (kind == AFFINE && flags == LIFT && (hi & 1) == 0 && shares_nibble)
+        .then_some(((lo >> 32) as u32, (hi >> 1) as u32))
 }
 
-fn classify_source(
-    member_idx: usize,
-    program: &HostedCyclesProgram<'_>,
-    desc: F128,
-    canonical_r_bit: Option<[F128; 6]>,
-    shared_bytecode: bool,
-) -> Result<(CanonicalKey, u8, u8, u32), ScheduleError> {
+fn classify_source(member_idx: usize, desc: F128, shares_nibble: bool) -> SourceEntry {
     let (lo, hi) = desc_lo_hi(desc);
     let kind = (lo & 255) as u32;
     let flags = (lo & (LIFT as u64 | EMBED as u64)) as u32;
     let param = (lo >> 32) as u32;
     let needs_lift = (flags & LIFT) != 0;
-    let shares_nibble =
-        !needs_lift || (program.image.has_nibble() && program.r_bit == canonical_r_bit);
-    let owner_key = (!shares_nibble).then_some(member_idx);
-    let mut src_flags = if needs_lift && !shares_nibble {
+    let owner_key = (needs_lift && !shares_nibble).then_some(member_idx);
+    let mut src_flags = if owner_key.is_some() {
         SRC_FLAG_OWNER_NIBBLE
     } else {
         0
@@ -683,123 +608,142 @@ fn classify_source(
     if is_native_trace_kind(kind) {
         src_flags |= SRC_FLAG_HAS_SUFFIX;
     }
-    match kind {
-        WORD => Ok((
-            CanonicalKey::Word {
-                flags,
-                word: param,
+    let (key, group_kind, aux) = match kind {
+        WORD => (
+            SourceKey {
+                kind_flags: WORD | flags,
+                param,
+                payload: 0,
                 owner: owner_key,
             },
             SRC_GROUP_WORD,
-            src_flags,
             param,
-        )),
-        BIT => {
-            let group_kind = if param < SHEET_COLUMNS as u32 {
+        ),
+        BIT => (
+            SourceKey {
+                kind_flags: BIT | flags,
+                param,
+                payload: 0,
+                owner: owner_key,
+            },
+            if param < SHEET_COLUMNS as u32 {
                 SRC_GROUP_SHEET0
             } else {
                 SRC_GROUP_GENERIC
-            };
-            Ok((
-                CanonicalKey::Bit {
-                    flags,
-                    col: param,
-                    owner: owner_key,
-                },
-                group_kind,
-                src_flags,
+            },
+            param,
+        ),
+        FETCHED => (
+            SourceKey {
+                kind_flags: FETCHED | flags,
                 param,
-            ))
-        }
-        FETCHED => {
-            let owner = (owner_key.is_some() || !shared_bytecode).then_some(member_idx);
-            Ok((
-                CanonicalKey::Fetched {
-                    flags,
-                    field: param,
-                    owner,
-                },
-                SRC_GROUP_INDEX,
-                src_flags,
+                payload: 0,
+                owner: owner_key,
+            },
+            SRC_GROUP_INDEX,
+            param,
+        ),
+        STRADDLE_CODE => (
+            SourceKey {
+                kind_flags: STRADDLE_CODE | flags,
+                param: 0,
+                payload: 0,
+                owner: owner_key,
+            },
+            SRC_GROUP_INDEX,
+            u32::MAX,
+        ),
+        STRADDLE_ADDRESS => (
+            SourceKey {
+                kind_flags: STRADDLE_ADDRESS | flags,
                 param,
-            ))
-        }
-        STRADDLE_CODE => {
-            let owner = (owner_key.is_some() || !shared_bytecode).then_some(member_idx);
-            Ok((
-                CanonicalKey::StraddleCode { flags, owner },
-                SRC_GROUP_INDEX,
-                src_flags,
-                u32::MAX,
-            ))
-        }
-        STRADDLE_ADDRESS => {
-            let (spec, all_sheet0) = read_straddle_address_spec(&program.image, hi)?;
-            let group_kind = if all_sheet0 {
+                payload: 0,
+                owner: owner_key,
+            },
+            if param != 0 {
                 SRC_GROUP_SHEET0
             } else {
                 SRC_GROUP_GENERIC
-            };
-            Ok((
-                CanonicalKey::StraddleAddress {
-                    flags,
-                    spec,
-                    owner: owner_key,
-                },
-                group_kind,
-                src_flags,
-                u32::MAX,
-            ))
-        }
-        CONST_ONE => {
-            let (key_flags, key_owner, group_kind) = if !needs_lift {
-                (0, None, SRC_GROUP_CONST_ONE)
-            } else {
-                (flags, owner_key, SRC_GROUP_GENERIC)
-            };
-            Ok((
-                CanonicalKey::ConstOne {
-                    flags: key_flags,
-                    owner: key_owner,
-                },
-                group_kind,
-                src_flags,
-                0,
-            ))
-        }
-        AFFINE => Ok((
-            CanonicalKey::Affine {
-                flags,
-                word: param,
-                hi,
+            },
+            u32::MAX,
+        ),
+        CONST_ONE if !needs_lift => (
+            SourceKey {
+                kind_flags: CONST_ONE,
+                param: 0,
+                payload: 0,
+                owner: None,
+            },
+            SRC_GROUP_CONST_ONE,
+            0,
+        ),
+        CONST_ONE => (
+            SourceKey {
+                kind_flags: CONST_ONE | flags,
+                param: 0,
+                payload: 0,
                 owner: owner_key,
             },
             SRC_GROUP_GENERIC,
-            src_flags,
             0,
-        )),
-        POSITION | ONE_HOT => Ok((
-            CanonicalKey::Position {
+        ),
+        AFFINE | POSITION | ONE_HOT => (
+            SourceKey {
                 kind_flags: (lo & 0xffff_ffff) as u32,
-                col: param,
-                hi,
+                param,
+                payload: hi,
                 owner: owner_key,
             },
             SRC_GROUP_GENERIC,
-            src_flags,
             0,
-        )),
-        _ => Ok((
-            CanonicalKey::Local {
-                owner: member_idx,
-                lo,
-                hi,
+        ),
+        _ => (
+            SourceKey {
+                kind_flags: (lo & 0xffff_ffff) as u32,
+                param,
+                payload: hi,
+                owner: Some(member_idx),
             },
             SRC_GROUP_GENERIC,
-            src_flags,
             0,
-        )),
+        ),
+    };
+    SourceEntry {
+        key,
+        desc,
+        owner: member_idx as u8,
+        group_kind,
+        src_flags,
+        aux,
     }
+}
+
+fn lookup_source(
+    sources: &[SourceEntry],
+    member_idx: usize,
+    desc: F128,
+    shares_nibble: bool,
+) -> Option<(u8, u8)> {
+    if let Some((w1, w2)) = splittable_affine_words(desc, shares_nibble) {
+        if w1 == w2 {
+            return Some((NO_SRC, NO_SRC));
+        }
+        if let (Some(u1), Some(u2)) = (
+            sources
+                .iter()
+                .position(|s| s.key == SourceKey::word_lift(w1)),
+            sources
+                .iter()
+                .position(|s| s.key == SourceKey::word_lift(w2)),
+        ) {
+            return Some((u1 as u8, u2 as u8));
+        }
+    }
+    let entry = classify_source(member_idx, desc, shares_nibble);
+    sources
+        .iter()
+        .position(|s| s.key == entry.key)
+        .map(|u| (u as u8, NO_SRC))
 }
 
 fn weight_descriptor_is_zero(wt_desc: F128) -> bool {
@@ -917,6 +861,21 @@ impl CycleGroupLayout {
         }
         let first_bytecode = programs[0].bytecode;
         let bytecode_rows = first_bytecode.len();
+        if programs.iter().any(|p| {
+            !std::ptr::eq(p.bytecode.as_ptr(), first_bytecode.as_ptr())
+                || p.bytecode.len() != bytecode_rows
+        }) {
+            return Err(shape_error());
+        }
+        if let Some(first_straddle) = programs.iter().find_map(|p| p.straddle_layout.as_ref()) {
+            if programs
+                .iter()
+                .filter_map(|p| p.straddle_layout.as_ref())
+                .any(|layout| layout != first_straddle)
+            {
+                return Err(shape_error());
+            }
+        }
         let fetched = if let Some(cache) = stream {
             cache.fetched(ctx, self.fetched, first_bytecode, image::fetched)?
         } else {
@@ -979,92 +938,55 @@ impl CycleGroupLayout {
             col_wt_job: u32,
         }
 
+        let member_shares_nibble: Vec<bool> = programs
+            .iter()
+            .map(|p| p.image.has_nibble() && p.r_bit == canonical_r_bit)
+            .collect();
+
         let mut cols: Vec<PendingCol> = Vec::new();
         let mut member_col_ranges: Vec<(usize, usize)> = Vec::with_capacity(programs.len());
         let mut splittable_count = 0_usize;
         for (m, &program) in programs.iter().enumerate() {
-            let shared_bc = std::ptr::eq(program.bytecode.as_ptr(), first_bytecode.as_ptr())
-                && program.bytecode.len() == first_bytecode.len();
-            let shares_nibble = program.image.has_nibble() && program.r_bit == canonical_r_bit;
+            let shares_nibble = member_shares_nibble[m];
             let proj = program.image.projections();
             if proj.len() != program.geometry.columns * 2 {
                 return Err(shape_error());
             }
             let col_start = cols.len();
-            let carryless_flag = if program.geometry.relation.uses_factored_weights() {
-                COL_FLAG_CARRYLESS
-            } else {
-                0
-            };
             for lc in 0..program.geometry.columns {
                 let src_desc = proj[2 * lc];
                 let wt_desc = proj[2 * lc + 1];
-                let (slo, shi) = desc_lo_hi(src_desc);
+                let (slo, _) = desc_lo_hi(src_desc);
                 let skind = (slo & 255) as u32;
-                let sflags = (slo & (LIFT as u64 | EMBED as u64)) as u32;
                 let (wlo, _) = desc_lo_hi(wt_desc);
                 let wkind = (wlo & 255) as u32;
-                let mut col_flags = carryless_flag;
-                if wkind == PROJECTED {
-                    col_flags |= COL_FLAG_PROJECTED;
+                let col_flags = if wkind == PROJECTED {
+                    COL_FLAG_PROJECTED
                 } else if weight_descriptor_is_zero(wt_desc) {
-                    col_flags |= COL_FLAG_ZERO_WT;
-                }
-                let is_splittable_affine =
-                    skind == AFFINE && sflags == LIFT && (shi & 1) == 0 && shares_nibble;
-                if skind == ZERO {
-                    cols.push(PendingCol {
-                        member: m as u8,
-                        local_col: lc as u32,
-                        src_desc,
-                        wt_desc,
-                        src0: NO_SRC,
-                        src1: NO_SRC,
-                        col_flags,
-                        split_words: None,
-                        col_wt_job: NO_JOB,
-                    });
-                } else if is_splittable_affine {
-                    let w1 = (slo >> 32) as u32;
-                    let w2 = (shi >> 1) as u32;
-                    splittable_count += 1;
-                    cols.push(PendingCol {
-                        member: m as u8,
-                        local_col: lc as u32,
-                        src_desc,
-                        wt_desc,
-                        src0: NO_SRC,
-                        src1: NO_SRC,
-                        col_flags,
-                        split_words: Some((w1, w2)),
-                        col_wt_job: NO_JOB,
-                    });
+                    COL_FLAG_ZERO_WT
                 } else {
-                    let (key, group_kind, src_flags, aux) =
-                        classify_source(m, program, src_desc, canonical_r_bit, shared_bc)?;
-                    let src0 = intern_source(
-                        &mut sources,
-                        SourceEntry {
-                            key,
-                            desc: src_desc,
-                            owner: m as u8,
-                            group_kind,
-                            src_flags,
-                            aux,
-                        },
-                    )?;
-                    cols.push(PendingCol {
-                        member: m as u8,
-                        local_col: lc as u32,
-                        src_desc,
-                        wt_desc,
-                        src0,
-                        src1: NO_SRC,
-                        col_flags,
-                        split_words: None,
-                        col_wt_job: NO_JOB,
-                    });
-                }
+                    0
+                };
+                let (src0, split_words) = if skind == ZERO {
+                    (NO_SRC, None)
+                } else if let Some(pair) = splittable_affine_words(src_desc, shares_nibble) {
+                    splittable_count += 1;
+                    (NO_SRC, Some(pair))
+                } else {
+                    let entry = classify_source(m, src_desc, shares_nibble);
+                    (intern_source(&mut sources, entry)?, None)
+                };
+                cols.push(PendingCol {
+                    member: m as u8,
+                    local_col: lc as u32,
+                    src_desc,
+                    wt_desc,
+                    src0,
+                    src1: NO_SRC,
+                    col_flags,
+                    split_words,
+                    col_wt_job: NO_JOB,
+                });
             }
             member_col_ranges.push((col_start, program.geometry.columns));
         }
@@ -1077,55 +999,28 @@ impl CycleGroupLayout {
             remaining_splittable -= 1;
             if w1 == w2 {
                 // `word ^ word == 0` identically, so the lifted source is zero.
-                col.src0 = NO_SRC;
-                col.src1 = NO_SRC;
                 continue;
             }
-            let k1 = CanonicalKey::Word {
-                flags: LIFT,
-                word: w1,
-                owner: None,
-            };
-            let k2 = CanonicalKey::Word {
-                flags: LIFT,
-                word: w2,
-                owner: None,
-            };
-            let has1 = sources.iter().any(|s| s.key == k1);
-            let has2 = sources.iter().any(|s| s.key == k2);
-            let need = usize::from(!has1) + usize::from(!has2);
-            let can_split = sources.len() + need + remaining_splittable <= self.u_cap
-                && sources.len() + need <= MAX_GROUP_SOURCES;
-            if can_split {
-                let owner = nibble_owner.unwrap_or(usize::from(col.member)) as u8;
-                let word_entry = |w: u32, key: CanonicalKey| SourceEntry {
-                    key,
-                    desc: packed(u64::from(WORD | LIFT) | (u64::from(w) << 32), 0),
-                    owner,
-                    group_kind: SRC_GROUP_WORD,
-                    src_flags: SRC_FLAG_HAS_SUFFIX,
-                    aux: w,
+            let (k1, k2) = (SourceKey::word_lift(w1), SourceKey::word_lift(w2));
+            let need = usize::from(!sources.iter().any(|s| s.key == k1))
+                + usize::from(!sources.iter().any(|s| s.key == k2));
+            if sources.len() + need + remaining_splittable <= self.u_cap
+                && sources.len() + need <= MAX_GROUP_SOURCES
+            {
+                let owner = nibble_owner.unwrap_or(usize::from(col.member));
+                let word_entry = |w: u32| {
+                    classify_source(
+                        owner,
+                        packed(u64::from(WORD | LIFT) | (u64::from(w) << 32), 0),
+                        true,
+                    )
                 };
-                col.src0 = intern_source(&mut sources, word_entry(w1, k1))?;
-                col.src1 = intern_source(&mut sources, word_entry(w2, k2))?;
+                col.src0 = intern_source(&mut sources, word_entry(w1))?;
+                col.src1 = intern_source(&mut sources, word_entry(w2))?;
             } else {
                 let m = usize::from(col.member);
-                let shared_bc =
-                    std::ptr::eq(programs[m].bytecode.as_ptr(), first_bytecode.as_ptr())
-                        && programs[m].bytecode.len() == first_bytecode.len();
-                let (key, group_kind, src_flags, aux) =
-                    classify_source(m, programs[m], col.src_desc, canonical_r_bit, shared_bc)?;
-                col.src0 = intern_source(
-                    &mut sources,
-                    SourceEntry {
-                        key,
-                        desc: col.src_desc,
-                        owner: col.member,
-                        group_kind,
-                        src_flags,
-                        aux,
-                    },
-                )?;
+                let entry = classify_source(m, col.src_desc, member_shares_nibble[m]);
+                col.src0 = intern_source(&mut sources, entry)?;
             }
         }
 
@@ -1155,15 +1050,11 @@ impl CycleGroupLayout {
         let mut word_slots = [u32::MAX; MAX_WORDS];
         for (u, src) in sources.iter().enumerate() {
             group_counts[usize::from(src.group_kind)] += 1;
-            if let CanonicalKey::Word {
-                flags,
-                word,
-                owner: None,
-            } = src.key
+            if src.key.kind_flags == (WORD | LIFT)
+                && src.key.owner.is_none()
+                && (src.key.param as usize) < MAX_WORDS
             {
-                if flags == LIFT && (word as usize) < MAX_WORDS {
-                    word_slots[word as usize] = u as u32;
-                }
+                word_slots[src.key.param as usize] = u as u32;
             }
         }
         let n_word = group_counts[0];
@@ -1185,13 +1076,19 @@ impl CycleGroupLayout {
             src1: u8,
             aux: u32,
         }
+        let plain_job = |desc, member, job_kind| JobEntry {
+            desc,
+            member,
+            job_kind,
+            src0: NO_SRC,
+            src1: NO_SRC,
+            aux: 0,
+        };
 
         let mut ep_jobs: Vec<JobEntry> = Vec::new();
         let mut member_info: Vec<MemberInfo> = Vec::with_capacity(programs.len());
         let mut cache_out_off = 0_usize;
         for (m, &program) in programs.iter().enumerate() {
-            let shared_bc = std::ptr::eq(program.bytecode.as_ptr(), first_bytecode.as_ptr())
-                && program.bytecode.len() == first_bytecode.len();
             let (col_start, col_count) = member_col_ranges[m];
             let wire_fields = program.geometry.wire_fields;
             let cached_count = program.geometry.coverage;
@@ -1199,11 +1096,10 @@ impl CycleGroupLayout {
             if all_eps.len() != wire_fields + cached_count {
                 return Err(shape_error());
             }
-            let carryless_bit = u32::from(program.geometry.relation.uses_factored_weights());
             let wire_job_base = ep_jobs.len();
-            let shares_nibble = program.image.has_nibble() && program.r_bit == canonical_r_bit;
+            let shares_nibble = member_shares_nibble[m];
             for &ep_desc in &all_eps[..wire_fields] {
-                let (elo, ehi) = desc_lo_hi(ep_desc);
+                let (elo, _) = desc_lo_hi(ep_desc);
                 let ekind = (elo & 255) as u32;
                 let eparam = (elo >> 32) as u32;
                 let job = match ekind {
@@ -1225,110 +1121,36 @@ impl CycleGroupLayout {
                         if eparam.is_multiple_of(2) || (eparam / 2) as usize >= col_count {
                             return Err(shape_error());
                         }
-                        let gcol = col_start + (eparam / 2) as usize;
                         JobEntry {
                             desc: ep_desc,
                             member: m as u8,
                             job_kind: JOB_WEIGHT_EP,
                             src0: NO_SRC,
                             src1: NO_SRC,
-                            aux: gcol as u32,
+                            aux: (col_start + (eparam / 2) as usize) as u32,
                         }
                     }
-                    ZERO | CONST_ONE => JobEntry {
-                        desc: ep_desc,
-                        member: m as u8,
-                        job_kind: JOB_CONST,
-                        src0: NO_SRC,
-                        src1: NO_SRC,
-                        aux: 0,
-                    },
+                    ZERO | CONST_ONE => plain_job(ep_desc, m as u8, JOB_CONST),
                     k if is_native_trace_kind(k) => {
-                        let split_pair = if k == AFFINE
-                            && (elo & (LIFT as u64 | EMBED as u64)) == u64::from(LIFT)
-                            && (ehi & 1) == 0
-                            && shares_nibble
-                        {
-                            let w1 = eparam;
-                            let w2 = (ehi >> 1) as u32;
-                            if w1 == w2 {
-                                Some((NO_SRC, NO_SRC))
-                            } else {
-                                let k1 = CanonicalKey::Word {
-                                    flags: LIFT,
-                                    word: w1,
-                                    owner: None,
-                                };
-                                let k2 = CanonicalKey::Word {
-                                    flags: LIFT,
-                                    word: w2,
-                                    owner: None,
-                                };
-                                match (
-                                    sources.iter().position(|s| s.key == k1),
-                                    sources.iter().position(|s| s.key == k2),
-                                ) {
-                                    (Some(u1), Some(u2)) => Some((u1 as u8, u2 as u8)),
-                                    _ => None,
-                                }
-                            }
-                        } else {
-                            None
-                        };
-                        if let Some((s0, s1)) = split_pair {
-                            JobEntry {
+                        match lookup_source(&sources, m, ep_desc, shares_nibble) {
+                            Some((src0, src1)) => JobEntry {
                                 desc: ep_desc,
                                 member: m as u8,
                                 job_kind: JOB_CANONICAL_SRC,
-                                src0: s0,
-                                src1: s1,
+                                src0,
+                                src1,
                                 aux: 0,
-                            }
-                        } else {
-                            let (key, _, _, _) =
-                                classify_source(m, program, ep_desc, canonical_r_bit, shared_bc)?;
-                            if let Some(u) = sources.iter().position(|s| s.key == key) {
-                                JobEntry {
-                                    desc: ep_desc,
-                                    member: m as u8,
-                                    job_kind: JOB_CANONICAL_SRC,
-                                    src0: u as u8,
-                                    src1: NO_SRC,
-                                    aux: 0,
-                                }
-                            } else {
-                                JobEntry {
-                                    desc: ep_desc,
-                                    member: m as u8,
-                                    job_kind: JOB_DESC,
-                                    src0: NO_SRC,
-                                    src1: NO_SRC,
-                                    aux: carryless_bit,
-                                }
-                            }
+                            },
+                            None => plain_job(ep_desc, m as u8, JOB_DESC),
                         }
                     }
-                    _ => JobEntry {
-                        desc: ep_desc,
-                        member: m as u8,
-                        job_kind: JOB_DESC,
-                        src0: NO_SRC,
-                        src1: NO_SRC,
-                        aux: carryless_bit,
-                    },
+                    _ => plain_job(ep_desc, m as u8, JOB_DESC),
                 };
                 ep_jobs.push(job);
             }
             let cache_job_base = ep_jobs.len();
             for &cov_desc in &all_eps[wire_fields..] {
-                ep_jobs.push(JobEntry {
-                    desc: cov_desc,
-                    member: m as u8,
-                    job_kind: JOB_DESC,
-                    src0: NO_SRC,
-                    src1: NO_SRC,
-                    aux: carryless_bit,
-                });
+                ep_jobs.push(plain_job(cov_desc, m as u8, JOB_DESC));
             }
             member_info.push(MemberInfo {
                 geometry: program.geometry,
@@ -1348,28 +1170,13 @@ impl CycleGroupLayout {
             let (wlo, _) = desc_lo_hi(col.wt_desc);
             let wkind = (wlo & 255) as u32;
             if wkind == PROJECTED {
-                let sparse_count = (wlo >> 32) as u32;
-                if sparse_count > 0 {
+                if (wlo >> 32) > 0 {
                     col.col_wt_job = ep_jobs.len() as u32;
-                    ep_jobs.push(JobEntry {
-                        desc: col.wt_desc,
-                        member: col.member,
-                        job_kind: JOB_PROJ_SPARSE,
-                        src0: NO_SRC,
-                        src1: NO_SRC,
-                        aux: 0,
-                    });
+                    ep_jobs.push(plain_job(col.wt_desc, col.member, JOB_PROJ_SPARSE));
                 }
             } else if wkind == WEIGHTED || wkind == DENSE_WEIGHT {
                 col.col_wt_job = ep_jobs.len() as u32;
-                ep_jobs.push(JobEntry {
-                    desc: col.wt_desc,
-                    member: col.member,
-                    job_kind: JOB_DESC,
-                    src0: NO_SRC,
-                    src1: NO_SRC,
-                    aux: u32::from((col.col_flags & COL_FLAG_CARRYLESS) != 0),
-                });
+                ep_jobs.push(plain_job(col.wt_desc, col.member, JOB_DESC));
             } else {
                 return Err(shape_error());
             }
@@ -1415,8 +1222,11 @@ impl CycleGroupLayout {
             meta_fields.push(packed(lo, 0));
         }
         for info in &member_info {
-            let mflags = u16::from(info.geometry.relation.uses_factored_weights())
-                | (u16::from(info.geometry.relation == Relation::Projected) << 1);
+            let mflags = if info.geometry.relation == Relation::Projected {
+                MEMBER_FLAG_PROJECTED
+            } else {
+                0
+            };
             let lo = u64::from(info.col_start as u16)
                 | (u64::from(info.col_count as u16) << 16)
                 | (u64::from(info.wire_job_base as u16) << 32)

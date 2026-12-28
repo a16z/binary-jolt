@@ -53,8 +53,7 @@ use crate::device::{
 };
 
 /// Last round that can lift from the trace words rather than read a bank.
-pub const DECODED_ROUNDS: usize = 3;
-const RESIDENT_DECODED_ROUND: usize = 2;
+pub const DECODED_ROUNDS: usize = 2;
 /// Degree of a round message: a quartic product times the equality factor.
 pub const DEGREE: usize = 5;
 /// Bank columns: the sources, the selector factors and the additive column.
@@ -164,7 +163,7 @@ impl RouterCyclesPlan {
         openings: Option<&[RouterCyclesOpening]>,
     ) -> Result<Self, ScheduleError> {
         let refuse = || ScheduleError::at(schedule.ops().len(), Failure::TableShape);
-        if !(1..=usize::from(LOG_T_MAX)).contains(&log_t) {
+        if !(3..=usize::from(LOG_T_MAX)).contains(&log_t) {
             return Err(refuse());
         }
         let claim = schedule
@@ -367,17 +366,12 @@ impl RouterCyclesPlan {
 
     /// The first round that writes a bank: the last decoded round.
     pub fn first_write(&self) -> usize {
-        let last = if self.openings.is_some() {
-            RESIDENT_DECODED_ROUND
-        } else {
-            DECODED_ROUNDS
-        };
-        last.min(self.log_t - 1)
+        DECODED_ROUNDS
     }
 
     /// Fields per column of banks `a` and `b`.
     pub fn bank_fields(&self) -> [usize; 2] {
-        bank_fields_at(self.log_t, self.first_write())
+        bank_fields(self.log_t)
     }
 
     /// Whether round `round` writes bank `a`; rounds before the first write
@@ -419,10 +413,6 @@ impl RouterCyclesPlan {
 /// writes `a` with its pairs' halves, the next round `b` at half that.
 pub fn bank_fields(log_t: usize) -> [usize; 2] {
     let first = DECODED_ROUNDS.min(log_t.saturating_sub(1));
-    bank_fields_at(log_t, first)
-}
-
-fn bank_fields_at(log_t: usize, first: usize) -> [usize; 2] {
     let a = (1_usize << log_t.min(usize::BITS as usize - 1)) >> first;
     [a.max(2), (a / 2).max(2)]
 }
@@ -513,7 +503,7 @@ pub(crate) struct RoundArgs {
     pub layout: ImageArgs,
 }
 
-const _: () = assert!(size_of::<RoundArgs>() == 32 * 8 + 4 * 4 + size_of::<ImageArgs>());
+const _: () = assert!(size_of::<RoundArgs>() == 31 * 8 + 4 * 4 + size_of::<ImageArgs>());
 
 /// `RcConfigureArgs` in `cuda/device/router_cycles.cu`.
 #[repr(C)]
@@ -945,7 +935,7 @@ impl<'a, T: Table> RouterCyclesCore<'a, T> {
         let plan = self.plan;
         let tables = &self.tables;
         // Both fused launches address the same quads and the same per-block grid.
-        let fused = plan.log_t >= 3 && round < 2;
+        let fused = round < 2;
         let window = if fused { 1 } else { round };
         let [lo_offset, lo_bits, hi_offset] =
             *self.windows.get(window).ok_or(Failure::TableShape)?;

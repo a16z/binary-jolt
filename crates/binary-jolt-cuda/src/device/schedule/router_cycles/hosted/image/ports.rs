@@ -1,5 +1,5 @@
-//! Degree-2 quadratic straddle and port cycle links sharing the factored
-//! split-equality weight representation in `router_cycles/hosted.cuh`.
+//! Degree-2 quadratic straddle and port cycle links sharing the grouped sparse
+//! weight representation in `router_cycles/hosted.cuh`.
 
 use binary_jolt_arith::straddle::{kind_code, Family};
 use binary_jolt_arith::{
@@ -10,8 +10,7 @@ use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_prover::bitz::bridge::sources::{Fetched, NativeKind};
 use binary_jolt_prover::stages::hosted::device::{CycleWeightOpening, LinkGroup};
 use binary_jolt_verifier::claims::router_cycle::ports::{
-    ClassLink, ClassLinkDraw, FlagLink, FlagLinkDraw, LinkOutput, LinkSource, LinkTerm,
-    PortRegister,
+    FlagLink, LinkOutput, LinkSource, PortRegister,
 };
 use binary_jolt_verifier::stages::router::cycles::straddle::LinkDraws;
 use jolt_field::{Field, One, Zero, F128};
@@ -19,13 +18,12 @@ use rayon::prelude::*;
 use std::borrow::Cow;
 
 use super::super::{
-    equality, equality_fields, packed, shape_error, Geometry, HostedCyclesCapacity,
-    HostedCyclesProgram, Relation,
+    equality, equality_fields, shape_error, Geometry, HostedCyclesCapacity, HostedCyclesProgram,
+    Relation,
 };
 use super::{
     bucket_count, bucket_fields, buckets, descriptor, narrow, Builder, CycleList, Source, BUCKETED,
     CONST_ONE, EMBED, LANES, LIFT, META_FIELDS, SOURCE_ENDPOINT, STRADDLE_ADDRESS, STRADDLE_CODE,
-    UNIT_WEIGHTS,
 };
 use crate::device::schedule::ScheduleError;
 
@@ -85,74 +83,6 @@ fn factored_record_fields(
     })
 }
 
-fn validate_calls(
-    calls: &[(usize, u8)],
-    cycles: usize,
-    records: usize,
-    flavours: usize,
-) -> Result<(), ScheduleError> {
-    if calls.len() > records
-        || calls
-            .par_iter()
-            .any(|&(cycle, flavour)| cycle >= cycles || usize::from(flavour) >= flavours)
-        || calls.par_windows(2).any(|pair| pair[0].0 >= pair[1].0)
-    {
-        return Err(shape_error());
-    }
-    Ok(())
-}
-
-/// Packs sorted `(cycle, flavour)` records and the split equality table of
-/// `point` into `image`, returning `(indices_offset, flags, meta_field)`.
-fn pack_factored_records(
-    image: &mut Builder<'_>,
-    cycles: usize,
-    point: &[F128],
-    calls: &[(usize, u8)],
-) -> Result<(u32, u32, F128), ScheduleError> {
-    let pack = |width: usize, bits: usize, value: fn((usize, u8)) -> u128| {
-        let fields: Vec<_> = calls
-            .par_chunks(width)
-            .map(|chunk| {
-                F128::from_raw(
-                    chunk
-                        .iter()
-                        .enumerate()
-                        .fold(0, |acc, (i, &entry)| acc | value(entry) << (bits * i)),
-                )
-            })
-            .collect();
-        Source::Fields(fields.into())
-    };
-    let indices = narrow(image.push(pack(LANES, 32, |(cycle, _)| cycle as u128)))?;
-    let offsets = buckets(bucket_count(cycles, calls.len()), calls, |&(cycle, _)| {
-        cycle
-    });
-    let flags = if offsets.is_empty() { 0 } else { BUCKETED };
-    let _ = image.push(Source::Fields(offsets.into()));
-    let flavours = narrow(image.push(pack(PER_FIELD, 2, |(_, f)| u128::from(f))))?;
-    let low = point.len() / 2;
-    let eq = image.push(Source::Fields(equality(&point[..low]).into()));
-    let _ = image.push(Source::Fields(equality(&point[low..]).into()));
-    let meta = packed(low as u64 | (u64::from(flavours) << 32), eq as u64);
-    Ok((indices, flags, meta))
-}
-
-fn push_factored_weight(
-    image: &mut Builder<'_>,
-    calls_len: usize,
-    indices: u32,
-    flags: u32,
-    meta: F128,
-    coeffs: &[F128],
-) -> Result<F128, ScheduleError> {
-    let mut fields = Vec::with_capacity(1 + coeffs.len());
-    fields.push(meta);
-    fields.extend_from_slice(coeffs);
-    let at = image.push(Source::Fields(fields.into()));
-    Builder::weighted(calls_len, indices, at, flags)
-}
-
 impl HostedCyclesProgram<'_> {
     pub(crate) fn straddle_codes(
         configuration: Configuration,
@@ -203,12 +133,17 @@ fn pack_chunk(image: &mut Builder<'_>, chunk: Chunk) -> Result<u32, ScheduleErro
     Ok(u32::from(chunk.start()) | (bits << 16))
 }
 
-fn pack_straddle_address(image: &mut Builder<'_>, layout: &Layout) -> Result<F128, ScheduleError> {
+fn pack_straddle_address(
+    image: &mut Builder<'_>,
+    layout: &Layout,
+) -> Result<(F128, Vec<u32>), ScheduleError> {
     let [pos, _] = layout.pos_ra();
     if pos.bits() != 3 {
         return Err(shape_error());
     }
     let ram = layout.ram_ra();
+    let in_sheet0 = |chunk: Chunk| usize::from(chunk.start()) + chunk.indicators() <= SHEET_COLUMNS;
+    let all_sheet0 = in_sheet0(pos) && ram.iter().copied().all(in_sheet0);
     let mut words = Vec::with_capacity(2 + ram.len());
     words.push(pack_chunk(image, pos)?);
     words.push(narrow(ram.len())?);
@@ -226,7 +161,10 @@ fn pack_straddle_address(image: &mut Builder<'_>, layout: &Layout) -> Result<F12
         })
         .collect();
     let offset = image.push(Source::Fields(fields.into())) as u64;
-    Ok(descriptor(STRADDLE_ADDRESS | LIFT, 0, offset))
+    Ok((
+        descriptor(STRADDLE_ADDRESS | LIFT, u32::from(all_sheet0), offset),
+        words,
+    ))
 }
 
 fn link_source_descriptor(
@@ -251,138 +189,6 @@ fn link_source_descriptor(
         Some(LinkSource::Code) => straddle_cells.map(|(code, _)| code).ok_or_else(shape_error),
         Some(LinkSource::Address) => straddle_cells.map(|(_, addr)| addr).ok_or_else(shape_error),
     }
-}
-
-struct LinkSpec<'a, 'b> {
-    log_t: usize,
-    bytecode: &'a [BytecodeRow],
-    r_bit: &'b [F128],
-    point: &'b [F128],
-    flavours: usize,
-    calls: &'b [(usize, u8)],
-    terms: &'b [LinkTerm],
-    outputs: &'b [LinkOutput],
-    straddle_layout: Option<&'b Layout>,
-    relation: Relation,
-    straddle_load: bool,
-}
-
-/// Groups verifier `LinkTerm`s by distinct source so each distinct source gets
-/// one quadratic column paired with a per-flavour factored weight vector.
-fn compile_link_terms<'a>(
-    spec: LinkSpec<'a, '_>,
-) -> Result<HostedCyclesProgram<'a>, ScheduleError> {
-    let LinkSpec {
-        log_t,
-        bytecode,
-        r_bit,
-        point,
-        flavours,
-        calls,
-        terms,
-        outputs,
-        straddle_layout,
-        relation,
-        straddle_load,
-    } = spec;
-    if point.len() > LOG_T_MAX as usize || r_bit.len() != 6 || bytecode.is_empty() {
-        return Err(shape_error());
-    }
-    let cycles = 1_usize << log_t;
-    let records = 1_usize << point.len();
-    validate_calls(calls, cycles, records, flavours)?;
-
-    let weights: [F128; 64] = equality(r_bit).try_into().map_err(|_| shape_error())?;
-    let lift = BitLinearMap::new(&weights).tables().as_flattened().to_vec();
-    let mut image = Builder::new(cycles, lift, bytecode.len());
-    let straddle_cells = match straddle_layout {
-        Some(layout) => Some((
-            pack_straddle_codes(&mut image, layout.configuration(), bytecode, None),
-            pack_straddle_address(&mut image, layout)?,
-        )),
-        None => None,
-    };
-    let (indices, flags, meta) = pack_factored_records(&mut image, cycles, point, calls)?;
-
-    // Preserve first-appearance order of distinct sources and sum coefficients per flavour.
-    let mut grouped: Vec<(Option<LinkSource>, Vec<F128>)> = Vec::new();
-    for term in terms {
-        if term.weight >= flavours {
-            return Err(shape_error());
-        }
-        if let Some((_, coeffs)) = grouped.iter_mut().find(|(src, _)| *src == term.source) {
-            coeffs[term.weight] += term.coefficient;
-        } else {
-            let mut coeffs = vec![F128::zero(); flavours];
-            coeffs[term.weight] = term.coefficient;
-            grouped.push((term.source, coeffs));
-        }
-    }
-    if grouped.is_empty() {
-        return Err(shape_error());
-    }
-
-    let mut projections = Vec::with_capacity(2 * grouped.len());
-    let mut source_slots: Vec<(Option<LinkSource>, u32)> = Vec::with_capacity(grouped.len());
-    for (source, coeffs) in &grouped {
-        let slot = narrow(projections.len())?;
-        source_slots.push((*source, slot));
-        projections.push(link_source_descriptor(&mut image, *source, straddle_cells)?);
-        projections.push(push_factored_weight(
-            &mut image,
-            calls.len(),
-            indices,
-            flags,
-            meta,
-            coeffs,
-        )?);
-    }
-
-    let mut endpoints = Vec::with_capacity(outputs.len());
-    for &output in outputs {
-        let desc = match output {
-            LinkOutput::Weight(slot) if slot < flavours => {
-                let mut unit = vec![F128::zero(); flavours];
-                unit[slot] = F128::one();
-                push_factored_weight(&mut image, calls.len(), indices, flags, meta, &unit)?
-            }
-            // Flag links use `Weight(flavours)` for `count_P(r_3) = Σ_{g live} eq(r_3, σ(g))`.
-            LinkOutput::Weight(slot) if slot == flavours => {
-                descriptor(UNIT_WEIGHTS, narrow(calls.len())?, u64::from(indices))
-            }
-            LinkOutput::Weight(_) => return Err(shape_error()),
-            LinkOutput::Source(source) => {
-                if let Some(&(_, slot)) = source_slots.iter().find(|(s, _)| *s == Some(source)) {
-                    descriptor(SOURCE_ENDPOINT, slot, 0)
-                } else {
-                    link_source_descriptor(&mut image, Some(source), straddle_cells)?
-                }
-            }
-        };
-        endpoints.push(desc);
-    }
-
-    let wire_fields = endpoints.len();
-    let geometry = Geometry {
-        log_t,
-        columns: grouped.len(),
-        before_last: wire_fields,
-        wire_fields,
-        coverage: 0,
-        words: image.words,
-        sheets: image.sheets,
-        relation,
-        wire_completion: true,
-        straddle_load,
-    };
-    let image = image.finish(projections, endpoints, wire_fields);
-    let r_bit: [F128; 6] = r_bit.try_into().map_err(|_| shape_error())?;
-    Ok(HostedCyclesProgram {
-        image,
-        bytecode,
-        geometry,
-        r_bit: Some(r_bit),
-    })
 }
 
 impl HostedCyclesCapacity {
@@ -421,89 +227,6 @@ impl HostedCyclesCapacity {
 }
 
 impl<'a> HostedCyclesProgram<'a> {
-    /// Compiles one occupied Zicclsm straddle link member directly from
-    /// verifier-owned `LinkDraws::terms` and `LinkDraws::output_slots`.
-    pub fn straddle(
-        log_t: usize,
-        (layout, bytecode): (&Layout, &'a [BytecodeRow]),
-        r_bit: &[F128],
-        (_family, draw, first): (Family, &LinkDraws, bool),
-        cycles: &[usize],
-    ) -> Result<Self, ScheduleError> {
-        let calls: Vec<(usize, u8)> = cycles.iter().map(|&c| (c, 0)).collect();
-        let terms = draw.terms();
-        let outputs = LinkDraws::output_slots(first);
-        compile_link_terms(LinkSpec {
-            log_t,
-            bytecode,
-            r_bit,
-            point: &draw.u,
-            flavours: 1,
-            calls: &calls,
-            terms: &terms,
-            outputs: &outputs,
-            straddle_layout: Some(layout),
-            relation: Relation::Straddle,
-            straddle_load: false,
-        })
-    }
-
-    /// Compiles one occupied advice port flag link member (`LinkCycle_P`)
-    /// directly from verifier-owned `FlagLink::{codes, terms, output_slots}`.
-    pub fn port_flag(
-        log_t: usize,
-        bytecode: &'a [BytecodeRow],
-        r_bit: &[F128],
-        link: &FlagLink,
-        draw: &FlagLinkDraw,
-        calls: &[(usize, u8)],
-    ) -> Result<Self, ScheduleError> {
-        let codes = link.codes(r_bit).map_err(|_| shape_error())?;
-        let terms = link.terms(draw, &codes).map_err(|_| shape_error())?;
-        let outputs = link.output_slots();
-        compile_link_terms(LinkSpec {
-            log_t,
-            bytecode,
-            r_bit,
-            point: &draw.r_link,
-            flavours: link.flavours.len(),
-            calls,
-            terms: &terms,
-            outputs: &outputs,
-            straddle_layout: None,
-            relation: Relation::PortLink,
-            straddle_load: false,
-        })
-    }
-
-    /// Compiles one occupied Xbigint class link member (`LinkCycle_{B,c}`)
-    /// directly from verifier-owned `ClassLink::{terms, output_slots}`.
-    pub fn port_class(
-        log_t: usize,
-        bytecode: &'a [BytecodeRow],
-        r_bit: &[F128],
-        link: &ClassLink,
-        draw: &ClassLinkDraw,
-        cycles: &[usize],
-    ) -> Result<Self, ScheduleError> {
-        let calls: Vec<(usize, u8)> = cycles.iter().map(|&c| (c, 0)).collect();
-        let terms = link.terms(draw).map_err(|_| shape_error())?;
-        let outputs = link.output_slots();
-        compile_link_terms(LinkSpec {
-            log_t,
-            bytecode,
-            r_bit,
-            point: &draw.r_link,
-            flavours: 1,
-            calls: &calls,
-            terms: &terms,
-            outputs: &outputs,
-            straddle_layout: None,
-            relation: Relation::PortLink,
-            straddle_load: false,
-        })
-    }
-
     /// Compiles an attached `LinkGroup` (port flag, port class, or straddle link)
     /// into a quadratic hosted program using the group's sparse cycle supports.
     pub(crate) fn from_link_group(
@@ -531,13 +254,12 @@ impl<'a> HostedCyclesProgram<'a> {
                     LinkOutput::Source(LinkSource::Code | LinkSource::Address)
                 )
             });
-        let straddle_cells = if needs_straddle {
-            Some((
-                pack_straddle_codes(&mut image, layout.configuration(), bytecode, codes),
-                pack_straddle_address(&mut image, layout)?,
-            ))
+        let (straddle_cells, straddle_layout) = if needs_straddle {
+            let code = pack_straddle_codes(&mut image, layout.configuration(), bytecode, codes);
+            let (addr, spec) = pack_straddle_address(&mut image, layout)?;
+            (Some((code, addr)), Some((layout.configuration(), spec)))
         } else {
-            None
+            (None, None)
         };
 
         let push_support = |image: &mut Builder<'a>,
@@ -712,6 +434,7 @@ impl<'a> HostedCyclesProgram<'a> {
             bytecode,
             geometry,
             r_bit: Some(r_bit),
+            straddle_layout,
         })
     }
 }
@@ -767,32 +490,5 @@ fn accumulate_support_into(
                 pos += 1;
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use binary_jolt_kernels::router::cycle::CycleSupport;
-    use jolt_field::{One, Zero, F128};
-
-    use super::{accumulate_support_into, union_support_cycles};
-
-    // keep: (c) shared union support merge interleaves cycles and sums overlaps exactly
-    #[test]
-    #[expect(clippy::unwrap_used, reason = "valid sorted cycle fixture")]
-    fn union_support_interleaves_and_accumulates_overlaps() {
-        let a = F128::from_raw(3);
-        let b = F128::from_raw(5);
-        let c = F128::from_raw(7);
-        let scale = F128::from_raw(11);
-        let left =
-            CycleSupport::from_entries(vec![(1, a), (3, b), (4, scale * a), (9, c)]).unwrap();
-        let right = CycleSupport::from_entries(vec![(1, b), (4, a), (6, c)]).unwrap();
-        let cycles = union_support_cycles(&[&left, &right]);
-        assert_eq!(cycles, vec![1, 3, 4, 6, 9]);
-        let mut vals = vec![F128::zero(); cycles.len()];
-        accumulate_support_into(&cycles, &mut vals, &left, F128::one());
-        accumulate_support_into(&cycles, &mut vals, &right, scale);
-        assert_eq!(vals, vec![a + scale * b, b, F128::zero(), scale * c, c]);
     }
 }

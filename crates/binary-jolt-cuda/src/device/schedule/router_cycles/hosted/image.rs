@@ -2,8 +2,6 @@
 //! pinned upload slots take them. A T26 M batch describes about a gigabyte of
 //! record weights, so nothing here copies them.
 
-#[cfg(test)]
-pub(super) mod carryless;
 mod ports;
 #[cfg(test)]
 mod tests;
@@ -941,16 +939,6 @@ impl Image<'_> {
 
     pub(super) fn has_nibble(&self) -> bool {
         self.has_nibble
-    }
-
-    pub(super) fn read_fields(&self, at: usize, out: &mut [F128]) -> Result<(), ScheduleError> {
-        if at.checked_add(out.len()).is_none_or(|end| end > self.len) {
-            return Err(shape_error());
-        }
-        if !out.is_empty() {
-            self.write(at, out);
-        }
-        Ok(())
     }
 
     /// Writes fields `first..first + out.len()` on the host's threads.

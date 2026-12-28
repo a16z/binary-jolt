@@ -22,7 +22,7 @@ constexpr int kFactors = 8;
 constexpr int kColumns = kShapes + kFactors + 1;
 constexpr int kMaxWords = 8;
 constexpr int kMaxDigits = 32;
-constexpr int kDecoded = 3;
+constexpr int kDecoded = 2;
 constexpr int kReply = 5;
 constexpr int kMaxLogT = 31;
 constexpr int kOpeningsPerOp = 32;
@@ -31,7 +31,6 @@ constexpr int kEndpointWords = kMaxWords + kBytecodeWords;
 constexpr int kScannedFields = kEndpointWords + 3;
 constexpr int kEndpointRowStride = kBytecodeWords + 1;
 constexpr int kFactorCacheLen = 257;
-constexpr uint32_t kRcSmemFactors = 256;
 constexpr uint64_t kEndpointSmemHist = 2048;
 // `Failure::RoundSum` in the schedule receipt (`SchedulePlan::receipt`).
 constexpr uint64_t kRoundSum = 2;
@@ -114,7 +113,7 @@ struct RcTerminalArgs {
 static_assert(sizeof(RcImage) == (6 + kMaxDigits + kFactors) * 8 +
               (5 + kShapes + 3 * kFactors + kMaxWords + 3 * kMaxDigits) * 4,
               "RcImage layout");
-static_assert(sizeof(RcRoundArgs) == 32 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
+static_assert(sizeof(RcRoundArgs) == 31 * 8 + 4 * 4 + sizeof(RcImage), "RcRoundArgs layout");
 static_assert(sizeof(RcConfigureArgs) == (4 + kShapes + kFactors) * 8 + (16 + kFactors) * 4,
               "RcConfigureArgs layout");
 static_assert(sizeof(RcFinishArgs) == 6 * 8 + 2 * 4 + 6 * 8, "RcFinishArgs layout");
@@ -336,125 +335,7 @@ struct RcRow {
   bool exit;
 };
 
-__device__ __forceinline__ RcRow rc_row(const RcRoundArgs& a, uint64_t cycle) {
-  const RcImage& L = a.layout;
-  const uint32_t row = reinterpret_cast<const uint32_t*>(a.index)[cycle];
-  const bool resident = L.endpoints && row < L.row_count;
-  const uint64_t base = rc_endpoint_row(L, row);
-  const F128 meta = resident ? load(a.image, base + kBytecodeWords) : F128{0, 0};
-  const bool exit = L.additive && (L.endpoints
-      ? (meta.hi & 1)
-      : ((reinterpret_cast<const uint64_t*>(a.flags)[cycle >> 6] >> (cycle & 63)) & 1));
-  return {row, meta.lo, exit};
-}
-
-__device__ __forceinline__ void rc_stage_factors(const RcRoundArgs& a, F128* s_factors,
-                                                 uint32_t* s_fac_off, bool by_role) {
-  if (threadIdx.x == 0) {
-    uint32_t total = 0;
-#pragma unroll
-    for (int i = 0; i < kFactors; ++i) {
-      const uint32_t f = by_role ? a.layout.columns[i] : uint32_t(i);
-      const uint32_t len = a.layout.factor_lens[f];
-      if (len <= kFactorCacheLen && total + len <= kRcSmemFactors) {
-        s_fac_off[i] = total;
-        total += len;
-      } else {
-        s_fac_off[i] = 0xffffffffu;
-      }
-    }
-  }
-  __syncthreads();
-#pragma unroll
-  for (int i = 0; i < kFactors; ++i) {
-    const uint32_t off = s_fac_off[i];
-    if (off != 0xffffffffu) {
-      const uint32_t f = by_role ? a.layout.columns[i] : uint32_t(i);
-      const uint32_t len = a.layout.factor_lens[f];
-      for (uint32_t e = threadIdx.x; e < len; e += blockDim.x) {
-        s_factors[off + e] = load(a.state, kFactorCache + uint64_t(f) * kFactorCacheLen + e);
-      }
-    }
-  }
-}
-
-__device__ __forceinline__ F128 rc_factor_val(const RcRoundArgs& a, uint32_t f, uint32_t e,
-                                              const F128* s_factors, uint32_t off, F128Mul mul) {
-  const uint32_t len = a.layout.factor_lens[f];
-  if (e == 0 || e >= len) return {0, 0};
-  if (off != 0xffffffffu) return s_factors[off + e];
-  return len <= kFactorCacheLen
-      ? load(a.state, kFactorCache + uint64_t(f) * kFactorCacheLen + e)
-      : mul(load(a.image, a.layout.factor_tables[f] + e), load(a.state, kScale + f));
-}
-
-__device__ __forceinline__ F128 rc_factor_cached(const RcRoundArgs& a, uint64_t cycle, RcRow row,
-                                                 uint32_t f, const F128* s_factors, uint32_t off,
-                                                 F128Mul mul) {
-  const uint32_t e = rc_digit(a, cycle, a.layout.factor_digit[f], row.digits);
-  return rc_factor_val(a, f, e, s_factors, off, mul);
-}
-
 constexpr uint32_t kAllShapes = (1u << kShapes) - 1;
-
-__device__ void rc_sources_regs(const RcRoundArgs& a, uint64_t cycle, RcRow row, uint32_t mask,
-                                const F128* s_nibble, F128 (&v)[kShapes], F128Mul mul) {
-  const RcImage& L = a.layout;
-  const uint64_t img = a.image;
-  uint32_t word_mask = 0;
-#pragma unroll
-  for (int s = 0; s < kShapes; ++s) {
-    v[s] = {0, 0};
-    if (mask & (1u << s)) {
-      word_mask |= 3u << (2 * s);
-      if (row.index < L.row_count) v[s] = load(img, L.rows + uint64_t(row.index) * kShapes + s);
-    }
-  }
-  for (uint32_t w = 0; w < L.words && w < kMaxWords; ++w) {
-    const uint32_t terms = L.word_terms[w] & word_mask;
-    if (terms == 0) continue;
-    const uint64_t word = reinterpret_cast<const uint64_t*>(a.words[w])[cycle];
-    if (word == 0) continue;
-    const F128 lifted = rc_lift_nibble(s_nibble, word);
-#pragma unroll
-    for (int s = 0; s < kShapes; ++s) {
-      const uint32_t term = (terms >> (2 * s)) & 3;
-      if (term == 1) v[s] = f128_add(v[s], lifted);
-      if (term == 2) v[s] = f128_add(v[s], mul(load(img, L.coefficients + s * L.words + w), lifted));
-    }
-  }
-  for (uint32_t k = 0; k < L.digits && k < kMaxDigits; ++k) {
-    const uint32_t len = L.digit_lens[k];
-    const uint32_t shapes = L.digit_shapes[k] & mask;
-    if (shapes == 0) continue;
-    const uint32_t e = rc_digit(a, cycle, k, row.digits);
-    if (e >= len) continue;
-#pragma unroll
-    for (int s = 0; s < kShapes; ++s) {
-      if (shapes & (1u << s)) {
-        v[s] = f128_add(v[s], load(img, L.digit_tables[k] + uint64_t(s) * len + e));
-      }
-    }
-  }
-  if (L.count_weights != 0 && (mask & (1u << L.sources[0])) != 0 &&
-      (a.history_fault == 0 || *reinterpret_cast<const uint32_t*>(a.history_fault) == 0)) {
-    const uint32_t variant = L.sources[0];
-    F128 delta = {0, 0};
-#pragma unroll
-    for (int f = 0; f < 2; ++f) {
-      if (a.crossings[f] != 0 &&
-          ((reinterpret_cast<const uint64_t*>(a.crossings[f])[cycle >> 6] >> (cycle & 63)) & 1ull) != 0) {
-        delta = f128_add(delta, load(img, L.count_weights + f));
-      }
-    }
-    if (!is_zero(delta)) {
-#pragma unroll
-      for (int s = 0; s < kShapes; ++s) {
-        if (variant == uint32_t(s)) v[s] = f128_add(v[s], delta);
-      }
-    }
-  }
-}
 
 // Four consecutive fields of a later bind use separate 32-pair stripes.
 __host__ __device__ __forceinline__ uint64_t rc_bank_index(uint64_t entry, uint64_t stride) {
@@ -473,14 +354,6 @@ __device__ __forceinline__ bool rc_need_q1(const RcRoundArgs& a) {
     need_q1 |= is_zero(f128_add(f128_add(prev, F128{1, 0}), load(a.draws[last], 0)));
   }
   return need_q1;
-}
-
-__device__ __forceinline__ F128 rc_pair_weight(const RcRoundArgs& a, uint64_t p, uint64_t lo_mask,
-                                               F128Mul mul, uint32_t first = 1) {
-  return p == a.prefix_pairs
-      ? rc_suffix_mass(__ffsll(a.pairs) - 1, __ffsll(p) - 1,
-                       [&](uint32_t bit) { return load(a.r_cycle, first + bit); }, mul)
-      : mul(load(a.eq, a.lo_offset + (p & lo_mask)), load(a.eq, a.hi_offset + (p >> a.lo_bits)));
 }
 
 template <int Halves>
@@ -509,42 +382,6 @@ __device__ __forceinline__ F128 rc_at_warp(const F128 (*wb)[Halves], uint32_t co
   const F128 d = f128_add(l, h);
   const F128 at_alpha = f128_add(l, rc_mul_alpha(d));
   return t == 2 ? at_alpha : f128_add(at_alpha, d);
-}
-
-// One pair's reply slot `slot` in `{q(0), leading, q(α), q(α + 1), q(1)}`.
-template <int Halves>
-__device__ F128 rc_node_slot_warp(const F128 (*wb)[Halves], unsigned q, const RcImage& L,
-                                  uint32_t active, unsigned slot, bool has_exit, F128Mul mul) {
-  if (slot == 1) {
-    if (!(active & 6)) return {0, 0};
-    auto slope = [&](uint32_t col) { return f128_add(wb[col][2 * q], wb[col][2 * q + 1]); };
-    const F128 pair = mul(slope(kShapes + L.columns[1]), slope(kShapes + L.columns[2]));
-    F128 trio = {0, 0};
-    if (active & 2) trio = mul(slope(L.sources[1]), slope(kShapes + L.columns[3]));
-    if (active & 4) trio = f128_add(trio, mul(slope(L.sources[2]), slope(kShapes + L.columns[4])));
-    return mul(pair, trio);
-  }
-  const int t = slot == 0 ? 0 : (slot == 2 ? 2 : (slot == 3 ? 3 : 1));
-  auto at = [&](uint32_t col) { return rc_at_warp(wb, col, q, t); };
-  F128 total = {0, 0};
-  if (active & 1) total = mul(at(L.sources[0]), at(kShapes + L.columns[0]));
-  if (active & 14) {
-    F128 inner = {0, 0};
-    if (active & 6) {
-      F128 trio = {0, 0};
-      if (active & 2) trio = mul(at(L.sources[1]), at(kShapes + L.columns[3]));
-      if (active & 4) trio = f128_add(trio, mul(at(L.sources[2]), at(kShapes + L.columns[4])));
-      inner = mul(trio, at(kShapes + L.columns[2]));
-    }
-    if (active & 8) inner = f128_add(inner, mul(at(L.sources[3]), at(kShapes + L.columns[5])));
-    total = f128_add(total, mul(inner, at(kShapes + L.columns[1])));
-  }
-  if (active & 16) {
-    F128 selector = mul(at(kShapes + L.columns[6]), at(kShapes + L.columns[7]));
-    if (has_exit) selector = f128_add(selector, at(kColumns - 1));
-    total = f128_add(total, mul(at(L.sources[4]), selector));
-  }
-  return total;
 }
 
 __device__ __forceinline__ void rc_store_partials(const RcRoundArgs& a,
@@ -1643,370 +1480,6 @@ rc_round_r2_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
   rc_store_partials(a, warp_sums);
 }
 
-// Round 0: 1 warp loads 32 consecutive cycles (16 pairs). Even lanes hold lo
-// and evaluate q(0), q(α), leading; odd lanes hold hi and evaluate q(1), q(α+1)
-// via the characteristic-2 identity hi ^ α(lo ^ hi) = lo ^ (α + 1)(lo ^ hi).
-template <bool sparse>
-__global__ void __launch_bounds__(kRcThreads, 4)
-rc_round_r0_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
-  __shared__ F128 s_nibble[256];
-  __shared__ F128 s_factors[kRcSmemFactors];
-  __shared__ F128 s_additive_scale;
-  __shared__ uint32_t s_fac_off[kFactors];
-  __shared__ uint32_t s_active;
-  __shared__ F128 warp_sums[kReply][kRcWarps];
-  rc_stage_nibble(s_nibble, a.image, a.layout.bytes);
-  rc_stage_factors(a, s_factors, s_fac_off, true);
-  if (threadIdx.x == 0) {
-    s_active = uint32_t(load(a.state, kActive).lo);
-    s_additive_scale = a.layout.additive ? load(a.state, kAdditive) : F128{0, 0};
-  }
-  __syncthreads();
-
-  const bool need_q1 = rc_need_q1<0>(a);
-  const uint32_t work = uint32_t(a.prefix_pairs < a.pairs ? a.prefix_pairs + 1 : a.pairs);
-  const uint32_t total_tiles = (work + 15u) >> 4;
-  const uint32_t grid_warps = gridDim.x * kRcWarps;
-  const unsigned lane = threadIdx.x & 31u, warp = threadIdx.x >> 5;
-  const bool is_odd = (lane & 1u) != 0;
-
-  F128 r_end = {0, 0}, r_mid = {0, 0}, r_lead = {0, 0};
-  bool warp_has_exit = false;
-  for (uint32_t tile = blockIdx.x * kRcWarps + warp; tile < total_tiles; tile += grid_warps) {
-    const uint32_t base_p = tile << 4;
-    const uint32_t p = base_p + (lane >> 1);
-    const bool valid = p < work;
-    const uint32_t cycle = (base_p << 1) + lane;
-    const RcRow row = valid ? rc_row(a, cycle) : RcRow{0, 0, false};
-
-    uint32_t e_pack[kFactors / 2] = {};
-    uint32_t nz = 0;
-#pragma unroll
-    for (int pos = 0; pos < kFactors; ++pos) {
-      const uint32_t f = a.layout.columns[pos];
-      const uint32_t e = valid ? rc_digit(a, cycle, a.layout.factor_digit[f], row.digits) : 0u;
-      e_pack[pos >> 1] |= (e & 0xffffu) << (16 * (pos & 1));
-      if (!is_zero(rc_factor_val(a, f, e, s_factors, s_fac_off[pos], mul))) nz |= 1u << pos;
-    }
-    const bool raw_exit = a.layout.additive && valid && row.exit;
-    if (__any_sync(0xffffffffu, raw_exit)) warp_has_exit = true;
-    const bool has_add = raw_exit && !is_zero(s_additive_scale);
-    if (has_add) nz |= 1u << kFactors;
-    const uint32_t pair_nz = nz | __shfl_xor_sync(0xffffffffu, nz, 1);
-
-    uint32_t pair_active = valid ? s_active : 0u;
-    if (!(pair_nz & (1u << 0))) pair_active &= ~1u;
-    if (!(pair_nz & (1u << 1))) pair_active &= ~14u;
-    if (!(pair_nz & (1u << 2))) pair_active &= ~6u;
-    if (!(pair_nz & (1u << 3))) pair_active &= ~2u;
-    if (!(pair_nz & (1u << 4))) pair_active &= ~4u;
-    if (!(pair_nz & (1u << 5))) pair_active &= ~8u;
-    if (!((pair_nz & (1u << 6)) && (pair_nz & (1u << 7))) && !(pair_nz & (1u << kFactors))) {
-      pair_active &= ~16u;
-    }
-    if constexpr (sparse) {
-      if (__all_sync(0xffffffffu, pair_active == 0)) continue;
-    }
-
-    uint32_t shapes_mask = kAllShapes;
-    if constexpr (sparse) {
-      shapes_mask = 0;
-#pragma unroll
-      for (int role = 0; role < kShapes; ++role) {
-        if (pair_active & (1u << role)) shapes_mask |= 1u << a.layout.sources[role];
-      }
-    }
-    F128 v[kShapes] = {};
-    if (valid && shapes_mask != 0) rc_sources_regs(a, cycle, row, shapes_mask, s_nibble, v, mul);
-
-    auto fac_at = [&](int pos) {
-      const uint32_t e = (e_pack[pos >> 1] >> (16 * (pos & 1))) & 0xffffu;
-      return rc_factor_val(a, a.layout.columns[pos], e, s_factors, s_fac_off[pos], mul);
-    };
-    if (a.write != 0 && valid) {
-      const uint64_t w_idx = rc_bank_index(cycle, a.write_stride);
-#pragma unroll
-      for (int s = 0; s < kShapes; ++s) store(a.write, uint64_t(s) * a.write_stride + w_idx, v[s]);
-#pragma unroll
-      for (int pos = 0; pos < kFactors; ++pos) {
-        store(a.write, uint64_t(kShapes + a.layout.columns[pos]) * a.write_stride + w_idx, fac_at(pos));
-      }
-      if (a.layout.additive) {
-        store(a.write, uint64_t(kColumns - 1) * a.write_stride + w_idx,
-              has_add ? s_additive_scale : F128{0, 0});
-      }
-    }
-
-    auto pair_mid = [](F128 mine) {
-      return f128_add(mine, rc_mul_alpha(f128_add(mine, shuffle_xor(mine, 1))));
-    };
-    auto pair_eval = [](F128 mine, F128& mid, F128& slope) {
-      slope = f128_add(mine, shuffle_xor(mine, 1));
-      mid = f128_add(mine, rc_mul_alpha(slope));
-    };
-
-    F128 end_val = {0, 0}, mid_val = {0, 0}, lead_val = {0, 0};
-    {
-      const F128 s0 = rc_role(v, a.layout.sources[0]), f0 = fac_at(0);
-      const F128 s0_m = pair_mid(s0), f0_m = pair_mid(f0);
-      if (pair_active & 1) {
-        if (!is_odd || need_q1) end_val = mul(s0, f0);
-        mid_val = mul(s0_m, f0_m);
-      }
-    }
-    {
-      const F128 s4 = rc_role(v, a.layout.sources[4]), f6 = fac_at(6), f7 = fac_at(7);
-      const F128 add_v = has_add ? s_additive_scale : F128{0, 0};
-      if ((pair_active & 16) && (!is_odd || need_q1)) {
-        end_val = f128_add(end_val, mul(s4, f128_add(mul(f6, f7), add_v)));
-      }
-      const F128 inner_m = f128_add(mul(pair_mid(f6), pair_mid(f7)), pair_mid(add_v));
-      const F128 s4_m = pair_mid(s4);
-      if (pair_active & 16) mid_val = f128_add(mid_val, mul(s4_m, inner_m));
-    }
-    {
-      F128 trio_end = {0, 0}, trio_mid = {0, 0}, trio_d = {0, 0};
-      {
-        const F128 s1 = rc_role(v, a.layout.sources[1]), f3 = fac_at(3);
-        F128 s1_m, s1_d, f3_m, f3_d;
-        pair_eval(s1, s1_m, s1_d);
-        pair_eval(f3, f3_m, f3_d);
-        if (pair_active & 2) {
-          if (!is_odd || need_q1) trio_end = mul(s1, f3);
-          trio_mid = mul(s1_m, f3_m);
-          if (!is_odd) trio_d = mul(s1_d, f3_d);
-        }
-      }
-      {
-        const F128 s2 = rc_role(v, a.layout.sources[2]), f4 = fac_at(4);
-        F128 s2_m, s2_d, f4_m, f4_d;
-        pair_eval(s2, s2_m, s2_d);
-        pair_eval(f4, f4_m, f4_d);
-        if (pair_active & 4) {
-          if (!is_odd || need_q1) trio_end = f128_add(trio_end, mul(s2, f4));
-          trio_mid = f128_add(trio_mid, mul(s2_m, f4_m));
-          if (!is_odd) trio_d = f128_add(trio_d, mul(s2_d, f4_d));
-        }
-      }
-      F128 inner_end = {0, 0}, inner_mid = {0, 0};
-      {
-        const F128 f2 = fac_at(2);
-        F128 f2_m, f2_d;
-        pair_eval(f2, f2_m, f2_d);
-        if (pair_active & 6) {
-          if (!is_odd || need_q1) inner_end = mul(trio_end, f2);
-          inner_mid = mul(trio_mid, f2_m);
-          if (!is_odd) lead_val = mul(f2_d, trio_d);
-        }
-      }
-      {
-        const F128 s3 = rc_role(v, a.layout.sources[3]), f5 = fac_at(5);
-        const F128 s3_m = pair_mid(s3), f5_m = pair_mid(f5);
-        if (pair_active & 8) {
-          if (!is_odd || need_q1) inner_end = f128_add(inner_end, mul(s3, f5));
-          inner_mid = f128_add(inner_mid, mul(s3_m, f5_m));
-        }
-      }
-      {
-        const F128 f1 = fac_at(1);
-        F128 f1_m, f1_d;
-        pair_eval(f1, f1_m, f1_d);
-        if (pair_active & 14) {
-          if (!is_odd || need_q1) end_val = f128_add(end_val, mul(inner_end, f1));
-          mid_val = f128_add(mid_val, mul(inner_mid, f1_m));
-          if (!is_odd && (pair_active & 6)) lead_val = mul(f1_d, lead_val);
-        }
-      }
-    }
-
-    if (pair_active != 0) {
-      const F128 weight = rc_pair_weight(a, p, (uint64_t(1) << a.lo_bits) - 1, mul);
-      if (!is_odd || need_q1) r_end = f128_add(r_end, mul(weight, end_val));
-      r_mid = f128_add(r_mid, mul(weight, mid_val));
-      if (!is_odd && !is_zero(lead_val)) r_lead = f128_add(r_lead, mul(weight, lead_val));
-    }
-  }
-
-  if (warp_has_exit && lane == 0u) {
-    atomicOr(reinterpret_cast<unsigned long long*>(reinterpret_cast<F128*>(a.state) + kHasExit),
-             1ull);
-  }
-#pragma unroll
-  for (int offset = 16; offset >= 2; offset >>= 1) {
-    r_end = f128_add(r_end, shuffle_xor(r_end, offset));
-    r_mid = f128_add(r_mid, shuffle_xor(r_mid, offset));
-    r_lead = f128_add(r_lead, shuffle_xor(r_lead, offset));
-  }
-  if (lane == 0) {
-    warp_sums[0][warp] = r_end;
-    warp_sums[1][warp] = r_lead;
-    warp_sums[2][warp] = r_mid;
-  } else if (lane == 1) {
-    warp_sums[3][warp] = r_mid;
-    warp_sums[4][warp] = r_end;
-  }
-  rc_store_partials(a, warp_sums);
-}
-
-// Decoded rounds 1 and 3: 1 warp loads 32 consecutive cycles (`32 >> (bound + 1)`
-// pairs), binds `2^bound` cycles per half via warp shuffles, writes `a.write`
-// when active, and evaluates pairs x reply slots in parallel across the warp.
-template <int bound, bool sparse = false>
-__global__ void __launch_bounds__(kRcThreads, 4)
-rc_round_warp_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
-  static_assert(bound == 1 || bound == kDecoded);
-  constexpr int kCyclesPerHalf = 1 << bound;
-  constexpr int kHalves = 32 / kCyclesPerHalf;
-  constexpr int kPairs = kHalves / 2;
-  constexpr int kPairLog = 4 - bound;
-  constexpr int kCycleLog = bound + 1;
-
-  __shared__ F128 s_nibble[256];
-  __shared__ F128 s_factors[kRcSmemFactors];
-  __shared__ F128 weights[bound == kDecoded ? (1 << kDecoded) : 1];
-  __shared__ F128 warp_buf[kRcWarps][kColumns][kHalves];
-  __shared__ F128 warp_sums[kReply][kRcWarps];
-  __shared__ uint32_t s_fac_off[kFactors];
-  rc_stage_nibble(s_nibble, a.image, a.layout.bytes);
-  rc_stage_factors(a, s_factors, s_fac_off, false);
-  if constexpr (bound == kDecoded) {
-    if (threadIdx.x < (1u << kDecoded)) {
-      F128 w = {1, 0};
-      for (uint32_t j = 0; j < kDecoded; ++j) {
-        const F128 r = load(a.draws[j], 0);
-        w = mul(w, ((threadIdx.x >> j) & 1) ? r : f128_add(r, F128{1, 0}));
-      }
-      weights[threadIdx.x] = w;
-    }
-  }
-  __syncthreads();
-
-  const F128 draw0 = bound < kDecoded ? load(a.draws[0], 0) : F128{0, 0};
-  const bool need_q1 = rc_need_q1<bound>(a);
-  const uint32_t active = uint32_t(load(a.state, kActive).lo);
-  const bool has_exit = a.layout.additive && (load(a.state, kHasExit).lo != 0);
-  const F128 additive_scale = has_exit ? load(a.state, kAdditive) : F128{0, 0};
-  const uint64_t lo_mask = (uint64_t(1) << a.lo_bits) - 1;
-  const uint64_t work = a.prefix_pairs < a.pairs ? a.prefix_pairs + 1 : a.pairs;
-  const uint64_t total_tiles = (work + kPairs - 1) >> kPairLog;
-  const uint64_t grid_warps = uint64_t(gridDim.x) * kRcWarps;
-  const unsigned lane = threadIdx.x & 31u, warp = threadIdx.x >> 5;
-  const F128 lane_w = bound == kDecoded ? weights[lane & 7u] : F128{0, 0};
-  const unsigned half_idx = lane >> bound;
-  const unsigned q_lane = lane >> kCycleLog;
-  const unsigned q_eval = lane & (kPairs - 1);
-  const unsigned slot_eval = lane >> kPairLog;
-
-  auto bind_half = [&](F128 x, bool write_half) {
-    if constexpr (bound == 1) {
-      const F128 x1 = shuffle_xor(x, 1);
-      return write_half ? rc_bind(x, x1, draw0, mul) : F128{0, 0};
-    } else {
-      x = is_zero(x) ? x : mul(lane_w, x);
-      x = f128_add(x, shuffle_xor(x, 1));
-      x = f128_add(x, shuffle_xor(x, 2));
-      return f128_add(x, shuffle_xor(x, 4));
-    }
-  };
-
-  F128Accumulator prod;
-  F128 q1_sum = {0, 0};
-  for (uint64_t tile = uint64_t(blockIdx.x) * kRcWarps + warp; tile < total_tiles;
-       tile += grid_warps) {
-    const uint64_t base_p = tile << kPairLog;
-    const uint64_t p_lane = base_p + q_lane;
-    const bool valid = p_lane < work;
-    const bool write_half = (lane & (kCyclesPerHalf - 1)) == 0 && valid;
-    const uint64_t cycle = (base_p << kCycleLog) + lane;
-    const uint64_t w_idx = (a.write != 0 && write_half)
-        ? rc_bank_index((base_p << 1) + half_idx, a.write_stride)
-        : 0;
-    const RcRow row = valid ? rc_row(a, cycle) : RcRow{0, 0, false};
-
-#pragma unroll 1
-    for (int f = 0; f < kFactors; ++f) {
-      const F128 raw = valid ? rc_factor_cached(a, cycle, row, f, s_factors, s_fac_off[f], mul) : F128{0, 0};
-      const F128 bound_val = bind_half(raw, write_half);
-      if (write_half) {
-        warp_buf[warp][kShapes + f][half_idx] = bound_val;
-        if (a.write != 0) store(a.write, uint64_t(kShapes + f) * a.write_stride + w_idx, bound_val);
-      }
-    }
-    if (has_exit) {
-      const F128 bound_val = bind_half((valid && row.exit) ? additive_scale : F128{0, 0}, write_half);
-      if (write_half) {
-        warp_buf[warp][kColumns - 1][half_idx] = bound_val;
-        if (a.write != 0) store(a.write, uint64_t(kColumns - 1) * a.write_stride + w_idx, bound_val);
-      }
-    }
-
-    uint32_t shapes_mask = kAllShapes;
-    if constexpr (sparse) {
-      __syncwarp();
-      const uint32_t pair_active =
-          valid ? rc_active_roles_warp(warp_buf[warp], q_lane, a.layout, active, has_exit) : 0u;
-      if (__all_sync(0xffffffffu, pair_active == 0)) {
-        __syncwarp();
-        continue;
-      }
-      shapes_mask = 0;
-#pragma unroll
-      for (int role = 0; role < kShapes; ++role) {
-        if (pair_active & (1u << role)) shapes_mask |= 1u << a.layout.sources[role];
-      }
-    }
-
-    F128 v[kShapes] = {};
-    if (valid && shapes_mask != 0) rc_sources_regs(a, cycle, row, shapes_mask, s_nibble, v, mul);
-#pragma unroll
-    for (int s = 0; s < kShapes; ++s) {
-      const F128 bound_val = bind_half(v[s], write_half);
-      if (write_half) {
-        warp_buf[warp][s][half_idx] = bound_val;
-        if (a.write != 0) store(a.write, uint64_t(s) * a.write_stride + w_idx, bound_val);
-      }
-    }
-    __syncwarp();
-
-    const uint64_t p = base_p + q_eval;
-    const bool eval_lane = (bound == 1) ? true : (slot_eval < 4 || (slot_eval == 4 && need_q1));
-    if (p < work && eval_lane) {
-      const uint32_t pair_active =
-          rc_active_roles_warp(warp_buf[warp], q_eval, a.layout, active, has_exit);
-      if (pair_active != 0) {
-        const F128 weight = rc_pair_weight(a, p, lo_mask, mul);
-        const F128 node =
-            rc_node_slot_warp(warp_buf[warp], q_eval, a.layout, pair_active, slot_eval, has_exit,
-                              mul);
-        prod.add(weight, node, mul.zero);
-        if constexpr (bound == 1) {
-          if (need_q1 && slot_eval == 0) {
-            const F128 n4 =
-                rc_node_slot_warp(warp_buf[warp], q_eval, a.layout, pair_active, 4, has_exit, mul);
-            q1_sum = f128_add(q1_sum, mul(weight, n4));
-          }
-        }
-      }
-    }
-    __syncwarp();
-  }
-
-  F128 val = prod.reduce();
-#pragma unroll
-  for (int offset = 1; offset < kPairs; offset <<= 1) val = f128_add(val, shuffle_xor(val, offset));
-  if ((lane & (kPairs - 1)) == 0 && slot_eval < (bound == 1 ? 4u : uint32_t(kReply))) {
-    warp_sums[slot_eval][warp] = val;
-  }
-  if constexpr (bound == 1) {
-#pragma unroll
-    for (int offset = 1; offset < kPairs; offset <<= 1) {
-      q1_sum = f128_add(q1_sum, shuffle_xor(q1_sum, offset));
-    }
-    if (lane == 0) warp_sums[4][warp] = q1_sum;
-  }
-  rc_store_partials(a, warp_sums);
-}
-
 __device__ __forceinline__ F128 rc_eval_a(F128 l, F128 h) {
   return f128_add(l, rc_mul_alpha(f128_add(l, h)));
 }
@@ -2304,15 +1777,16 @@ __host__ __device__ __forceinline__ bool rc_use_endpoint_hist(const RcEndpointAr
   return a.hist != 0 && rows > 0 && rows <= a.hist_cap && a.prefix >= 256 && a.prefix >= 4 * rows;
 }
 
-__device__ __forceinline__ void rc_hist_add(F128* hist, uint32_t row, F128 val) {
+__device__ __forceinline__ void rc_warp_atomic_xor_f128(F128* base, uint32_t key, uint64_t off,
+                                                        F128 val) {
   const unsigned active = __activemask();
-  const unsigned peers = __match_any_sync(active, row);
+  const unsigned peers = __match_any_sync(active, key);
   const unsigned leader = __ffs(peers) - 1;
   const unsigned lane = threadIdx.x & 31u;
   if (peers != (1u << lane)) {
     uint64_t lo = val.lo, hi = val.hi;
     unsigned mask = peers & ~(1u << leader);
-    while (mask != 0) {
+    while (mask != 0u) {
       const unsigned src = __ffs(mask) - 1;
       const unsigned a_lo = __shfl_sync(peers, unsigned(val.lo), src);
       const unsigned b_lo = __shfl_sync(peers, unsigned(val.lo >> 32), src);
@@ -2322,12 +1796,17 @@ __device__ __forceinline__ void rc_hist_add(F128* hist, uint32_t row, F128 val) 
         lo ^= uint64_t(a_lo) | (uint64_t(b_lo) << 32);
         hi ^= uint64_t(a_hi) | (uint64_t(b_hi) << 32);
       }
-      mask &= mask - 1;
+      mask &= mask - 1u;
     }
     if (lane != leader) return;
     val = {lo, hi};
   }
-  rc_atomic_xor_f128(hist + row, val);
+  if (is_zero(val)) return;
+  rc_atomic_xor_f128(base + off, val);
+}
+
+__device__ __forceinline__ void rc_hist_add(F128* hist, uint32_t row, F128 val) {
+  rc_warp_atomic_xor_f128(hist, row, row, val);
 }
 
 __global__ void rc_endpoint_equality(const __grid_constant__ RcEndpointArgs a, F128Mul mul) {
@@ -2761,38 +2240,29 @@ extern "C" int bjg_router_cycles_configure(const RcConfigureArgs* args, void* st
 extern "C" int bjg_router_cycles_round(const RcRoundArgs* args, void* stream) {
   const auto st = cudaStream_t(stream);
   const auto mul = multiplier();
-  if (args->decoded && args->bound < 2 && args->cycles >= 8) {
-    if (!args->read || args->blocks > kMaxBlocks ||
-        args->blocks * kBivarFields > args->read_stride * kColumns) return cudaErrorInvalidValue;
-    if (args->bound == 0) {
-      rc_round_r01_fused_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
+  if (args->decoded) {
+    if (args->cycles < 8 || args->bound > kDecoded) return cudaErrorInvalidValue;
+    if (args->bound < 2) {
+      if (!args->read || args->blocks > kMaxBlocks ||
+          args->blocks * kBivarFields > args->read_stride * kColumns) {
+        return cudaErrorInvalidValue;
+      }
+      if (args->bound == 0) {
+        rc_round_r01_fused_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
+      } else {
+        const unsigned grid = (args->blocks * kReply + kRcThreads - 1) / kRcThreads;
+        rc_round_r1_from_bivar_kernel<<<grid, kRcThreads, 0, st>>>(*args, mul);
+      }
     } else {
-      const unsigned grid = (args->blocks * kReply + kRcThreads - 1) / kRcThreads;
-      rc_round_r1_from_bivar_kernel<<<grid, kRcThreads, 0, st>>>(*args, mul);
+      rc_round_r2_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
     }
     return cudaGetLastError();
   }
-  switch (args->decoded ? int(args->bound) : -1) {
-    case 0:
-      if (args->write) rc_round_r0_kernel<false><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
-      else rc_round_r0_kernel<true><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
-      break;
-    case 1:
-      if (args->write) rc_round_warp_kernel<1, false><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
-      else rc_round_warp_kernel<1, true><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
-      break;
-    case 2: rc_round_r2_kernel<<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
-    case kDecoded: rc_round_warp_kernel<kDecoded><<<args->blocks, kRcThreads, 0, st>>>(*args, mul); break;
-    default: {
-      const uint64_t work =
-          args->prefix_pairs < args->pairs ? args->prefix_pairs + 1 : args->pairs;
-      if (work >= (1ull << 17)) {
-        rc_bank_round_kernel<true><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
-      } else {
-        rc_bank_round_kernel<false><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
-      }
-      break;
-    }
+  const uint64_t work = args->prefix_pairs < args->pairs ? args->prefix_pairs + 1 : args->pairs;
+  if (work >= (1ull << 17)) {
+    rc_bank_round_kernel<true><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
+  } else {
+    rc_bank_round_kernel<false><<<args->blocks, kRcThreads, 0, st>>>(*args, mul);
   }
   return cudaGetLastError();
 }
