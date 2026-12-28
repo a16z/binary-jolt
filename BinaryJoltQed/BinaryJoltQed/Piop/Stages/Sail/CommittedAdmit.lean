@@ -32,14 +32,14 @@ checks it models are the registration digest
 (`crates/binary-jolt-verifier/src/key.rs:477-493`) and the descriptor compatibility of the
 metadata (`crates/binary-jolt-verifier/src/key.rs:494`). The header's checks are the
 registration digest the header carries, the trace exponent and the RAM exponent
-(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:526-551`). The registration
+(`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:539-564`). The registration
 checks are `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:185-192`),
-`validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:173-205`)
+`validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:178-210`)
 and `validate_statement_caps`
 (`crates/binary-jolt-verifier/src/admission/descriptor/production.rs:95-132`) of
 `validate_registration_header`
 (`crates/binary-jolt-verifier/src/statement/registration.rs:521-617`). The binding is
-`check_compiled_geometry` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:386-418`)
+`check_compiled_geometry` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:391-423`)
 on the compiled geometry of the admitted layout. The two checks accept the same inputs under four
 conditions (`committedAdmitRegistered_eq_ok_iff`): the device and header lie within the row's
 limits (`WithinCommittedRow`), the key names the selected registration
@@ -65,11 +65,11 @@ The model omits these Rust checks:
 * on the native stream, the family exponent and record checks of
   `validate_registration_header`, which Rust runs only when the stream supplies no record entries
   (`crates/binary-jolt-verifier/src/statement/registration.rs:611-615`); the stream reader
-  supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:688-691`),
+  supplies them (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:701-704`),
   since it checked the record block when it read it;
 * after the registration binding, the comparison of the proof's total byte length with a budget
   derived from the checked geometry
-  (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:616-617`), since the model
+  (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:629-630`), since the model
   does not carry the encoded length of the proof.
 
 `StaticEncodes` is a premise about the static table at the stage. The equivalence

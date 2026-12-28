@@ -9,7 +9,7 @@ description = "Zero-knowledge verifier for Binary Jolt"
 workspace = true
 
 [features]
-test-utils = []
+test-utils = ["binary-jolt-verifier/test-utils"]
 
 [dependencies]
 binary-jolt-arith.workspace = true
