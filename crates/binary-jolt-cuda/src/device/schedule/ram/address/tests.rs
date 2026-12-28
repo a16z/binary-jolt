@@ -73,8 +73,10 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
     let ctx = Device::new(0, &shape)?.begin()?;
     let old_table = DeviceTable::from_host(&ctx, old_id?, &old)?;
     let packed_inc: Vec<_> = delta
-        .chunks_exact(2)
-        .map(|c| F128::from_raw(u128::from(c[0]) | (u128::from(c[1]) << 64)))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[lo, hi]| F128::from_raw(u128::from(lo) | (u128::from(hi) << 64)))
         .collect();
     let delta = DeviceTable::from_host(&ctx, raw_id?, &delta)?;
     let fault = DeviceTable::from_host(&ctx, fault_id?, &[ZERO])?;

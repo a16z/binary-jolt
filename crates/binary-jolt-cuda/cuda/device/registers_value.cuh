@@ -300,7 +300,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   if (lane < 8u) warp_totals[warp][lane] = {0, 0};
   build_nibble_lut_map(a.inc_map, inc_lut);
   __syncthreads();
-  const F128 c_val = a.constants[0], c_final = a.constants[1];
   const F128 r0 = CYCLE > 0 ? *a.bound[0] : F128{0, 0};
   const F128 r1 = CYCLE > 1 ? *a.bound[1] : F128{0, 0};
   const uint64_t lo_len = uint64_t(1) << a.lo_bits;
@@ -315,7 +314,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   const uint64_t pair_offset = ((lane & 1u) ? 16u : 0u) + (lane >> 1);
   for (uint64_t chunk = warp_id; chunk < num_chunks; chunk += total_warps) {
     const uint64_t first_pair = (chunk * chunk_tiles) << 5;
-    const uint64_t hi_idx = first_pair >> a.lo_bits;
     F128 gp[4] = {}, ga[4] = {}, gb[4] = {};
     for (uint64_t step = 0; step < chunk_tiles; ++step) {
       const uint64_t pair_base = first_pair + (step << 5);
@@ -334,29 +332,36 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
                                           gb, mul);
         }
       } else if constexpr (CYCLE == 1) {
-        const auto* op_pairs = reinterpret_cast<const uint2*>(a.operands);
         const uint64_t out_base = 2 * pair_base;
         const uint64_t elem_base = 4 * pair_base;
+        F128 low[3], high[3];
+        pair_32(bind_half_32_raw(a.inc, elem_base, r0, lane, inc_lut, mul),
+                bind_half_32_raw(a.inc, elem_base + 64, r0, lane, inc_lut, mul), lane, low[2],
+                high[2]);
+        const auto* op_pairs = reinterpret_cast<const uint2*>(a.operands);
         const uint2 op0 = op_pairs[out_base + lane];
         const uint2 op1 = op_pairs[out_base + 32 + lane];
-        F128 low[3], high[3];
         pair_32(bind_rd_pair<BITS>(op0.x, op0.y, weights, r0, mul),
                 bind_rd_pair<BITS>(op1.x, op1.y, weights, r0, mul), lane, low[0], high[0]);
         pair_32(bind_store_pair(!writes(op0.x), !writes(op0.y), r0),
                 bind_store_pair(!writes(op1.x), !writes(op1.y), r0), lane, low[1], high[1]);
-        pair_32(bind_half_32_raw(a.inc, elem_base, r0, lane, inc_lut, mul),
-                bind_half_32_raw(a.inc, elem_base + 64, r0, lane, inc_lut, mul), lane, low[2],
-                high[2]);
         const uint64_t lo = a.lo_offset + 2 * (i & lo_mask);
         value_pair_hoisted(low, high, a.lt[lo], a.lt[lo + 1], gp, ga, gb, mul);
       } else {
-        const auto* op_quads = reinterpret_cast<const uint4*>(a.operands);
         const uint64_t out_base = 2 * pair_base;
         const uint64_t elem_base = 8 * pair_base;
         const bool store_out = a.out[0] != nullptr;
+        F128 low[3], high[3];
+        const F128 u0 = bind_quarter_32_raw(a.inc, elem_base, r0, r1, lane, inc_lut, mul);
+        const F128 u1 = bind_quarter_32_raw(a.inc, elem_base + 128, r0, r1, lane, inc_lut, mul);
+        if (store_out) {
+          a.out[2][out_base + lane] = u0;
+          a.out[2][out_base + 32 + lane] = u1;
+        }
+        pair_32(u0, u1, lane, low[2], high[2]);
+        const auto* op_quads = reinterpret_cast<const uint4*>(a.operands);
         const uint4 q0 = op_quads[out_base + lane];
         const uint4 q1 = op_quads[out_base + 32 + lane];
-        F128 low[3], high[3];
         const F128 rd0 = bind_if_diff(bind_rd_pair<BITS>(q0.x, q0.y, weights, r0, mul),
                                       bind_rd_pair<BITS>(q0.z, q0.w, weights, r0, mul), r1, mul);
         const F128 rd1 = bind_if_diff(bind_rd_pair<BITS>(q1.x, q1.y, weights, r0, mul),
@@ -375,13 +380,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
           a.out[1][out_base + 32 + lane] = s1;
         }
         pair_32(s0, s1, lane, low[1], high[1]);
-        const F128 u0 = bind_quarter_32_raw(a.inc, elem_base, r0, r1, lane, inc_lut, mul);
-        const F128 u1 = bind_quarter_32_raw(a.inc, elem_base + 128, r0, r1, lane, inc_lut, mul);
-        if (store_out) {
-          a.out[2][out_base + lane] = u0;
-          a.out[2][out_base + 32 + lane] = u1;
-        }
-        pair_32(u0, u1, lane, low[2], high[2]);
         const uint64_t lo = a.lo_offset + 2 * (i & lo_mask);
         value_pair_hoisted(low, high, a.lt[lo], a.lt[lo + 1], gp, ga, gb, mul);
       }
@@ -393,6 +391,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       gb[k] = warp_sum(gb[k]);
     }
     if (lane == 0) {
+      const F128 c_val = a.constants[0], c_final = a.constants[1];
+      const uint64_t hi_idx = first_pair >> a.lo_bits;
       const F128 a_hi = a.lt[a.hi_offset + 2 * hi_idx];
       const F128 b_hi = a.lt[a.hi_offset + 2 * hi_idx + 1];
       const F128 k_p = f128_add(mul(c_val, a_hi), c_final);

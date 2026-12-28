@@ -172,27 +172,25 @@ __device__ __forceinline__ void build_nibble_lut_map(const F128* map, F128 (&lut
 
 __device__ __forceinline__ F128 lift_nibble_lut(const F128 (&lut)[16][16], uint64_t raw) {
   F128 acc{};
-  const uint32_t lo = uint32_t(raw);
+  uint32_t lo = uint32_t(raw);
   if (lo) {
-    acc = add(acc, lut[0][lo & 15u]);
-    acc = add(acc, lut[1][(lo >> 4) & 15u]);
-    acc = add(acc, lut[2][(lo >> 8) & 15u]);
-    acc = add(acc, lut[3][(lo >> 12) & 15u]);
-    acc = add(acc, lut[4][(lo >> 16) & 15u]);
-    acc = add(acc, lut[5][(lo >> 20) & 15u]);
-    acc = add(acc, lut[6][(lo >> 24) & 15u]);
-    acc = add(acc, lut[7][lo >> 28]);
+#pragma unroll 1
+    for (unsigned i = 0; i < 8; i += 2) {
+      const F128 a0 = lut[i][lo & 15u];
+      const F128 a1 = lut[i + 1][(lo >> 4) & 15u];
+      acc = add(acc, add(a0, a1));
+      lo >>= 8;
+    }
   }
-  const uint32_t hi = uint32_t(raw >> 32);
+  uint32_t hi = uint32_t(raw >> 32);
   if (hi) {
-    acc = add(acc, lut[8][hi & 15u]);
-    acc = add(acc, lut[9][(hi >> 4) & 15u]);
-    acc = add(acc, lut[10][(hi >> 8) & 15u]);
-    acc = add(acc, lut[11][(hi >> 12) & 15u]);
-    acc = add(acc, lut[12][(hi >> 16) & 15u]);
-    acc = add(acc, lut[13][(hi >> 20) & 15u]);
-    acc = add(acc, lut[14][(hi >> 24) & 15u]);
-    acc = add(acc, lut[15][hi >> 28]);
+#pragma unroll 1
+    for (unsigned i = 8; i < 16; i += 2) {
+      const F128 a0 = lut[i][hi & 15u];
+      const F128 a1 = lut[i + 1][(hi >> 4) & 15u];
+      acc = add(acc, add(a0, a1));
+      hi >>= 8;
+    }
   }
   return acc;
 }
@@ -1413,16 +1411,16 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     auto flush = [&](unsigned count) {
       if (lane < count) {
         const uint64_t idx = q_idx[warp][lane];
-        const F128 t0 = q_t0[warp][lane], t1 = q_t1[warp][lane];
-        const F128 ra0 = bind_ra_pair(args, mul, t0.lo, t0.hi, r, w_zero);
-        const F128 ra1 = bind_ra_pair(args, mul, t1.lo, t1.hi, r, w_zero);
-        const F128 s0 = bind_store_pair(t0.lo, t0.hi, r);
-        const F128 s1 = bind_store_pair(t1.lo, t1.hi, r);
         const F128 u0 = bind_u64_pair(mul, args.inc[4 * idx], args.inc[4 * idx + 1], r, inc_lut);
         const F128 u1 =
             bind_u64_pair(mul, args.inc[4 * idx + 2], args.inc[4 * idx + 3], r, inc_lut);
+        const F128 t0 = q_t0[warp][lane], t1 = q_t1[warp][lane];
+        const F128 s0 = bind_store_pair(t0.lo, t0.hi, r);
+        const F128 s1 = bind_store_pair(t1.lo, t1.hi, r);
         F128 su[3];
         quadratic(mul, s0, s1, u0, u1, su);
+        const F128 ra0 = bind_ra_pair(args, mul, t0.lo, t0.hi, r, w_zero);
+        const F128 ra1 = bind_ra_pair(args, mul, t1.lo, t1.hi, r, w_zero);
         value_quartic_su(args, vc, mul, idx, ra0, ra1, su, sums);
       }
     };
@@ -1476,19 +1474,19 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     if (queued > 0) flush(queued);
   } else {
     for (uint64_t i = global_thread(); i < args.pairs; i += grid_stride()) {
-      const F128 p0 = args.trace[2 * i], p1 = args.trace[2 * i + 1];
-      const F128 ra0 = bind_ra_pair(args, mul, p0.lo, p0.hi, r, w_zero);
-      const F128 ra1 = bind_ra_pair(args, mul, p1.lo, p1.hi, r, w_zero);
-      const F128 s0 = bind_store_pair(p0.lo, p0.hi, r);
-      const F128 s1 = bind_store_pair(p1.lo, p1.hi, r);
       const F128 u0 = bind_u64_pair(mul, args.inc[4 * i], args.inc[4 * i + 1], r, inc_lut);
       const F128 u1 = bind_u64_pair(mul, args.inc[4 * i + 2], args.inc[4 * i + 3], r, inc_lut);
-      args.a[0][2 * i] = ra0;
-      args.a[0][2 * i + 1] = ra1;
-      args.a[1][2 * i] = s0;
-      args.a[1][2 * i + 1] = s1;
       args.a[2][2 * i] = u0;
       args.a[2][2 * i + 1] = u1;
+      const F128 p0 = args.trace[2 * i], p1 = args.trace[2 * i + 1];
+      const F128 s0 = bind_store_pair(p0.lo, p0.hi, r);
+      const F128 s1 = bind_store_pair(p1.lo, p1.hi, r);
+      args.a[1][2 * i] = s0;
+      args.a[1][2 * i + 1] = s1;
+      const F128 ra0 = bind_ra_pair(args, mul, p0.lo, p0.hi, r, w_zero);
+      const F128 ra1 = bind_ra_pair(args, mul, p1.lo, p1.hi, r, w_zero);
+      args.a[0][2 * i] = ra0;
+      args.a[0][2 * i + 1] = ra1;
       if ((s0.lo | s0.hi | s1.lo | s1.hi) == 0) continue;
       F128 su[3];
       quadratic(mul, s0, s1, u0, u1, su);

@@ -51,27 +51,25 @@ __device__ __forceinline__ void build_nibble_lut_map(const F128* map, F128 (&lut
 
 __device__ __forceinline__ F128 lift_nibble_lut(const F128 (&lut)[16][16], uint64_t word) {
   F128 acc = {0, 0};
-  const uint32_t lo = uint32_t(word);
+  uint32_t lo = uint32_t(word);
   if (lo) {
-    acc = f128_add(acc, lut[0][lo & 15u]);
-    acc = f128_add(acc, lut[1][(lo >> 4) & 15u]);
-    acc = f128_add(acc, lut[2][(lo >> 8) & 15u]);
-    acc = f128_add(acc, lut[3][(lo >> 12) & 15u]);
-    acc = f128_add(acc, lut[4][(lo >> 16) & 15u]);
-    acc = f128_add(acc, lut[5][(lo >> 20) & 15u]);
-    acc = f128_add(acc, lut[6][(lo >> 24) & 15u]);
-    acc = f128_add(acc, lut[7][lo >> 28]);
+#pragma unroll 1
+    for (unsigned i = 0; i < 8; i += 2) {
+      const F128 a0 = lut[i][lo & 15u];
+      const F128 a1 = lut[i + 1][(lo >> 4) & 15u];
+      acc = f128_add(acc, f128_add(a0, a1));
+      lo >>= 8;
+    }
   }
-  const uint32_t hi = uint32_t(word >> 32);
+  uint32_t hi = uint32_t(word >> 32);
   if (hi) {
-    acc = f128_add(acc, lut[8][hi & 15u]);
-    acc = f128_add(acc, lut[9][(hi >> 4) & 15u]);
-    acc = f128_add(acc, lut[10][(hi >> 8) & 15u]);
-    acc = f128_add(acc, lut[11][(hi >> 12) & 15u]);
-    acc = f128_add(acc, lut[12][(hi >> 16) & 15u]);
-    acc = f128_add(acc, lut[13][(hi >> 20) & 15u]);
-    acc = f128_add(acc, lut[14][(hi >> 24) & 15u]);
-    acc = f128_add(acc, lut[15][hi >> 28]);
+#pragma unroll 1
+    for (unsigned i = 8; i < 16; i += 2) {
+      const F128 a0 = lut[i][hi & 15u];
+      const F128 a1 = lut[i + 1][(hi >> 4) & 15u];
+      acc = f128_add(acc, f128_add(a0, a1));
+      hi >>= 8;
+    }
   }
   return acc;
 }
@@ -1093,7 +1091,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
 }
 
 // General 3-bit packed address scan for `BITS = 5, bit = 2` on small shapes.
-__global__ void __launch_bounds__(kBlockThreads, 3)
+__global__ void __launch_bounds__(kBlockThreads, 2)
     registers_scan_packed3(RegistersScanArgs a, F128Mul mul) {
   __shared__ F128 control[4][4];
   __shared__ F128 running[kWarps][8];
