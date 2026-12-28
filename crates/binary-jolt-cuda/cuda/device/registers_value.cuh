@@ -169,11 +169,10 @@ __device__ __forceinline__ void value_pair_cycle0(uint32_t packed0, uint32_t pac
 
 // Evaluates pair `i`'s cubic `F_i` and accumulates `p_k`, `a_lo * p_k`, `b_lo * p_k`
 // so `(a_hi, b_hi)` are applied once per `hi`-group.
-template <bool Gp3Shared = false, typename Ga, typename Gb>
+template <typename Ga, typename Gb>
 __device__ __forceinline__ void value_pair_hoisted(const F128 (&low)[3], const F128 (&high)[3],
-                                                   const F128* lt_lo, F128 (&gp)[4],
-                                                   F128* gp3_smem, Ga& ga, Gb& gb, uint32_t t,
-                                                   F128Mul mul) {
+                                                   const F128* lt_lo, F128 (&gp)[4], Ga& ga, Gb& gb,
+                                                   uint32_t t, F128Mul mul) {
   const F128 flat = mul(low[0], f128_add(one(), low[1]));
   const F128 steep = mul(f128_add(low[0], high[0]), f128_add(low[1], high[1]));
   const F128 at1 = mul(high[0], f128_add(one(), high[1]));
@@ -185,17 +184,15 @@ __device__ __forceinline__ void value_pair_hoisted(const F128 (&low)[3], const F
   const F128 p1 = f128_add(mul(mixed, low[2]), mul(flat, u_slope));
   const F128 p2 = f128_add(f128_add(f128_add(v1, p0), p3), p1);
   const F128 p[4] = {p0, p1, p2, p3};
+  // Keep live ranges separated between the cubic evaluation and the `a_lo`/`b_lo` passes.
+  __syncwarp();
   const F128 a_lo = lt_lo[0];
 #pragma unroll
   for (int k = 0; k < 4; ++k) {
-    if constexpr (Gp3Shared) {
-      if (k < 3) gp[k] = f128_add(gp[k], p[k]);
-      else gp3_smem[t] = f128_add(gp3_smem[t], p[k]);
-    } else {
-      gp[k] = f128_add(gp[k], p[k]);
-    }
+    gp[k] = f128_add(gp[k], p[k]);
     ga.add(k, t, mul(a_lo, p[k]));
   }
+  __syncwarp();
   const F128 b_lo = lt_lo[1];
 #pragma unroll
   for (int k = 0; k < 4; ++k) {
@@ -248,13 +245,11 @@ __device__ __forceinline__ void value_pair_cycle0_hoisted(
 template <bool Shared>
 struct ValueSlotStorage {
   uint32_t unused;
-  __device__ __forceinline__ F128* ptr() { return nullptr; }
 };
 
 template <>
 struct ValueSlotStorage<true> {
   F128 data[kBlockThreads];
-  __device__ __forceinline__ F128* ptr() { return data; }
 };
 
 template <bool Shared>
@@ -362,7 +357,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   __shared__ ValueVecStorage<CYCLE >= 1> ga_storage;
   __shared__ ValueVecStorage<true> gb_storage;
   __shared__ ValueSlotStorage<CYCLE == 2> slot_storage;
-  __shared__ ValueSlotStorage<CYCLE == 2> gp3_storage;
   __shared__ ValueBoundStorage<CYCLE == 2> bound_storage;
   const uint32_t t = threadIdx.x, warp = t >> 5, lane = t & 31;
   if (t < File<BITS>::REGISTERS) weights[t] = a.constants[2 + t];
@@ -393,7 +387,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   for (uint32_t chunk = warp_id; chunk < num_chunks; chunk += total_warps) {
     const uint32_t first_tile = chunk * chunk_tiles;
     F128 gp[4] = {};
-    if constexpr (CYCLE == 2) gp3_storage.data[t] = {0, 0};
     ValueVecAcc<CYCLE >= 1> ga(ga_storage, t);
     ValueVecAcc<true> gb(gb_storage, t);
     for (uint32_t step = 0; step < chunk_tiles; ++step) {
@@ -428,8 +421,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
                 bind_store_pair(!writes(op1.x), !writes(op1.y), r0), lane, low[1], high[1]);
         const uint32_t lo_idx =
             (uint32_t(pair_base) + ((lane & 1u) ? 16u : 0u) + (lane >> 1)) & lo_mask;
-        value_pair_hoisted<false>(low, high, a.lt + a.lo_offset + 2ull * lo_idx, gp, nullptr, ga,
-                                  gb, t, mul);
+        value_pair_hoisted(low, high, a.lt + a.lo_offset + 2ull * lo_idx, gp, ga, gb, t, mul);
       } else {
         const uint64_t out_base = 2 * pair_base;
         const uint64_t elem_base = 8 * pair_base;
@@ -477,8 +469,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         pair_32(s0, s1, lane, low[1], high[1]);
         const uint32_t lo_idx =
             (uint32_t(pair_base) + ((lane & 1u) ? 16u : 0u) + (lane >> 1)) & lo_mask;
-        value_pair_hoisted<true>(low, high, a.lt + a.lo_offset + 2ull * lo_idx, gp,
-                                 gp3_storage.ptr(), ga, gb, t, mul);
+        __syncwarp();
+        value_pair_hoisted(low, high, a.lt + a.lo_offset + 2ull * lo_idx, gp, ga, gb, t, mul);
       }
     }
     if (lane == 0) {
@@ -493,11 +485,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     __syncwarp();
 #pragma unroll
     for (int k = 0; k < 4; ++k) {
-      F128 gp_val = gp[k];
-      if constexpr (CYCLE == 2) {
-        if (k == 3) gp_val = gp3_storage.data[t];
-      }
-      const F128 sp = warp_sum(gp_val);
+      const F128 sp = warp_sum(gp[k]);
       const F128 sa = warp_sum(ga.load(k, t));
       const F128 sb = warp_sum(gb.load(k, t));
       if (lane == 0) {
