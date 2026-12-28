@@ -15,7 +15,7 @@ use binary_jolt_verifier::{
     proof::inspect,
 };
 use serde_json::Value;
-use std::{collections::VecDeque, error::Error, time::Instant};
+use std::{collections::VecDeque, error::Error, fmt::Display, thread, time::Instant};
 
 use crate::{guest::AcceptedChunk, PipelineResult};
 
@@ -41,6 +41,13 @@ pub(super) struct MarkerOutput<'a, 'm> {
 struct ActiveMarkers<'m> {
     ledger: RunnerMarkerLedger,
     sink: MarkerSink<'m>,
+}
+
+impl ActiveMarkers<'_> {
+    fn fail(&mut self, stage: &'static str, cut: u32, err: &dyn Display) {
+        self.ledger
+            .record_failure(stage, cut, &err.to_string(), self.sink);
+    }
 }
 
 #[cfg(test)]
@@ -179,8 +186,7 @@ pub(super) fn prove_inner<'m>(
                              (cut, declared): (ChunkCut, Option<CapacityProfile>),
                              common: &CheckedAdvisedExecution,
                              failure_stage: &mut &'static str,
-                             failure_cut: &mut u32,
-                             marker_state: &mut Option<ActiveMarkers<'m>>|
+                             failure_cut: &mut u32|
      -> StreamResult<()> {
         let StreamChunk {
             proven: mut output,
@@ -393,7 +399,7 @@ pub(super) fn prove_inner<'m>(
     #[cfg(feature = "test-utils")]
     let count_flags = !matches!(purpose, StreamPurpose::Flat(_)) || replay_cuts.is_some();
     let mut dropper = None;
-    let proved = (|| -> StreamResult<()> {
+    let proved = (|| -> StreamResult<_> {
         let (source, protected) = match (&owned_source, borrowed_program) {
             (Some((source, protected)), _) => (source, protected),
             (None, Some(borrowed)) => (&borrowed.source, &borrowed.protected),
@@ -458,7 +464,6 @@ pub(super) fn prove_inner<'m>(
                     common,
                     &mut failure_stage,
                     &mut failure_cut,
-                    &mut marker_state,
                 )?;
             }
             failure_stage = "continuation.block.stream";
@@ -467,9 +472,7 @@ pub(super) fn prove_inner<'m>(
         };
         let expected = replay_cuts.map(|(_, cuts)| cuts);
         let plans = (plans, planner);
-        // Host sealing and expansion share Rayon and each needs a full witness slab.
-        // Keep only the compact scout plan ahead. Resident snapshots can overlap both.
-        let run = if proving.continuation_snapshots().is_none() {
+        let assemble = move |publish: &mut dyn FnMut(PreparedChunk<_>) -> StreamResult<()>| {
             trace.assemble(
                 builder,
                 start,
@@ -478,25 +481,17 @@ pub(super) fn prove_inner<'m>(
                 prestarted,
                 purpose,
                 expected,
-                &mut consume,
+                publish,
             )
+        };
+        // Host sealing and expansion share Rayon and each needs a full witness slab.
+        // Keep only the compact scout plan ahead. Resident snapshots can overlap both.
+        let run = if proving.continuation_snapshots().is_none() {
+            assemble(&mut consume)
         } else {
             let dispatch = tracing::dispatcher::get_default(Clone::clone);
             handoff::run(
-                move |publish| {
-                    tracing::dispatcher::with_default(&dispatch, || {
-                        trace.assemble(
-                            builder,
-                            start,
-                            plans,
-                            #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
-                            prestarted,
-                            purpose,
-                            expected,
-                            publish,
-                        )
-                    })
-                },
+                move |publish| tracing::dispatcher::with_default(&dispatch, || assemble(publish)),
                 consume,
             )
         };
@@ -516,7 +511,6 @@ pub(super) fn prove_inner<'m>(
                 common,
                 &mut failure_stage,
                 &mut failure_cut,
-                &mut marker_state,
             ) {
                 stream.cancel(&mut sealer);
                 return Err(error);
@@ -525,33 +519,25 @@ pub(super) fn prove_inner<'m>(
         if !planned.is_empty() {
             return Err("unpublished planned cut".into());
         }
-        tracing::info_span!("continuation.block.teardown", part = "stream")
-            .in_scope(|| drop((planned, stream, sealer)));
-        Ok(())
+        Ok((stream, sealer))
     })();
     tracing::info_span!("continuation.block.teardown", part = "source")
         .in_scope(|| drop(owned_source.take()));
-    if let Err(error) = proved.map_err(CutRefusal::from_boundary) {
-        if let Some(active) = marker_state.as_mut() {
-            active.ledger.record_failure(
-                failure_stage,
-                failure_cut,
-                &error.to_string(),
-                active.sink,
-            );
+    let stream_teardown = match proved.map_err(CutRefusal::from_boundary) {
+        Ok(teardown) => teardown,
+        Err(error) => {
+            if let Some(m) = marker_state.as_mut() {
+                m.fail(failure_stage, failure_cut, &error);
+            }
+            return Err(error);
         }
-        return Err(error);
-    }
+    };
     let release = tracing::info_span!("continuation.block.release").entered();
     drop(chunks);
+    let cut_count = u32::try_from(proofs.len()).unwrap_or(u32::MAX);
     if let Err(error) = publish(StreamEvent::Released).map_err(|error| error.to_string()) {
-        if let Some(active) = marker_state.as_mut() {
-            active.ledger.record_failure(
-                "continuation.block.release",
-                u32::try_from(proofs.len()).unwrap_or(u32::MAX),
-                &error,
-                active.sink,
-            );
+        if let Some(m) = marker_state.as_mut() {
+            m.fail("continuation.block.release", cut_count, &error);
         }
         return Err(error.into());
     }
@@ -577,29 +563,32 @@ pub(super) fn prove_inner<'m>(
         n_max: chunk_cap,
     };
     drop(release);
-    let join_start = Instant::now();
-    let joined = tracing::info_span!("continuation.block.join").in_scope(|| {
-        compose(
-            FlatDecoded {
-                preprocessing: verifier,
-                execution: &execution,
-                chunks: &proofs,
-                certificates: &certificates,
-                policy: AdvicePolicy::Require,
-                expected_halt_pc: None,
-            },
-            NoObserver,
-        )
-    });
-    let join_end = Instant::now();
+    let request = FlatDecoded {
+        preprocessing: verifier,
+        execution: &execution,
+        chunks: &proofs,
+        certificates: &certificates,
+        policy: AdvicePolicy::Require,
+        expected_halt_pc: None,
+    };
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    let (join_start, joined, join_end) = thread::scope(|scope| {
+        let join = scope.spawn(move || {
+            tracing::dispatcher::with_default(&dispatch, || {
+                let start = Instant::now();
+                let result = tracing::info_span!("continuation.block.join")
+                    .in_scope(|| compose(request, NoObserver));
+                (start, result, Instant::now())
+            })
+        });
+        tracing::info_span!("continuation.block.teardown", part = "stream")
+            .in_scope(|| drop(stream_teardown));
+        join.join()
+    })
+    .map_err(|_| "block join worker panicked")?;
     if let Err(error) = joined {
-        if let Some(active) = marker_state.as_mut() {
-            active.ledger.record_failure(
-                "continuation.block.join",
-                u32::try_from(proofs.len()).unwrap_or(u32::MAX),
-                &error.to_string(),
-                active.sink,
-            );
+        if let Some(m) = marker_state.as_mut() {
+            m.fail("continuation.block.join", cut_count, &error);
         }
         return Err(error.into());
     }
