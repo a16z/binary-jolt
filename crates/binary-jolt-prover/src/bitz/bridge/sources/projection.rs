@@ -830,13 +830,12 @@ impl<'a> Projection<'a> {
                 },
             )
             .map(|res| res.map(|worker| worker.output))
-            .try_reduce(
-                || vec![F128::zero(); total],
-                |mut left, right| {
-                    add(&mut left, &right);
-                    Ok(left)
-                },
-            )?;
+            .try_reduce_with(|mut left, right| {
+                add(&mut left, &right);
+                Ok(left)
+            })
+            .transpose()?
+            .unwrap_or_else(|| vec![F128::zero(); total]);
         Ok((values, offsets))
     }
 

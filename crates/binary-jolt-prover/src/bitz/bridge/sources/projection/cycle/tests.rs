@@ -937,8 +937,7 @@ fn deferred_projected_join_matches_eager_take_attachment_and_device_projections(
             })
             .collect()
     };
-    let mk_proj = |srcs: &[SourceId], cycles: &[usize], sep: bool, deferred: bool| {
-        let pointers = Pointers::sparse(cycles.to_vec(), domain).unwrap();
+    let mk_fixture = |srcs: &[SourceId], seed: u128| {
         let gathers: Vec<_> = srcs
             .iter()
             .enumerate()
@@ -948,7 +947,12 @@ fn deferred_projected_join_matches_eager_take_attachment_and_device_projections(
                 value: F128::zero(),
             })
             .collect();
-        let alphas: Vec<_> = (0..srcs.len()).map(|i| element(50 + i as u128)).collect();
+        let alphas: Vec<_> = (0..srcs.len()).map(|i| element(seed + i as u128)).collect();
+        (gathers, alphas)
+    };
+    let mk_proj = |srcs: &[SourceId], cycles: &[usize], seed: u128, sep: bool, deferred: bool| {
+        let pointers = Pointers::sparse(cycles.to_vec(), domain).unwrap();
+        let (gathers, alphas) = mk_fixture(srcs, seed);
         let scales: Vec<_> = alphas
             .iter()
             .enumerate()
@@ -1014,14 +1018,54 @@ fn deferred_projected_join_matches_eager_take_attachment_and_device_projections(
         [SourceId::Rs1Value, SourceId::Rs1Hi],
     );
     let (m_cyc, gf_cyc) = ([1, 5, 1, 11, 7], [2, 5, 8, 11, 14]);
-    let check = |mut def: RegisterCycleTerms, mut eag: RegisterCycleTerms, mask: &[bool]| {
-        let (regs, unproj) = def.device_projections().unwrap();
-        assert_eq!(regs.iter().map(Option::is_some).collect::<Vec<_>>(), mask);
-        assert_eq!(unproj.len(), 2);
-        let ((dw, dg), (ew, eg)) = (
-            def.take_attachment().unwrap(),
-            eag.take_attachment().unwrap(),
+    let join_check = |steps: &[(bool, bool, bool)], straddle_slots: [usize; 2]| {
+        let build = |deferred: bool| {
+            let mut it = steps.iter().map(|&(proj, gf, sep)| {
+                if !proj {
+                    mk_straddle()
+                } else if gf {
+                    mk_proj(&gf_src, &gf_cyc, 70, sep, deferred)
+                } else {
+                    mk_proj(&m_src, &m_cyc, 50, sep, deferred)
+                }
+            });
+            let mut acc = it.next().unwrap();
+            let joins: Vec<_> = it.map(|t| acc.join(t).unwrap()).collect();
+            (acc, joins)
+        };
+        let ((mut d, dj), (mut e, ej)) = (build(true), build(false));
+        assert_eq!(dj, ej);
+        let (regs, unproj) = d.device_projections().unwrap();
+        assert_eq!(regs.len(), steps.len());
+        for (reg, &(proj, gf, _)) in regs.iter().zip(steps) {
+            if !proj {
+                assert!(reg.is_none());
+            } else {
+                let (srcs, cyc, seed) = if gf {
+                    (&gf_src[..], &gf_cyc[..], 70)
+                } else {
+                    (&m_src[..], &m_cyc[..], 50)
+                };
+                let (gathers, alphas) = mk_fixture(srcs, seed);
+                let spec = reg.as_ref().unwrap();
+                assert_eq!(
+                    (spec.gathers, spec.alphas, spec.record_cycles),
+                    (&gathers[..], &alphas[..], cyc)
+                );
+            }
+        }
+        let expected_unproj: Vec<_> = straddle_slots
+            .into_iter()
+            .zip(mk_straddle().weights.iter().map(flat))
+            .collect();
+        assert_eq!(
+            unproj
+                .iter()
+                .map(|&(s, c)| (s, flat(c)))
+                .collect::<Vec<_>>(),
+            expected_unproj
         );
+        let ((dw, dg), (ew, eg)) = (d.take_attachment().unwrap(), e.take_attachment().unwrap());
         assert_eq!(
             (terms(&dg), dg.endpoints.len()),
             (terms(&eg), eg.endpoints.len())
@@ -1031,39 +1075,14 @@ fn deferred_projected_join_matches_eager_take_attachment_and_device_projections(
             ew.iter().map(flat).collect::<Vec<_>>()
         );
     };
-    let join_check = |steps: &[(bool, bool, bool)], mask: &[bool]| {
-        let build = |deferred: bool| {
-            let mut it = steps.iter().map(|&(proj, gf, sep)| {
-                if !proj {
-                    mk_straddle()
-                } else if gf {
-                    mk_proj(&gf_src, &gf_cyc, sep, deferred)
-                } else {
-                    mk_proj(&m_src, &m_cyc, sep, deferred)
-                }
-            });
-            let mut acc = it.next().unwrap();
-            let joins: Vec<_> = it.map(|t| acc.join(t).unwrap()).collect();
-            (acc, joins)
-        };
-        let ((d, dj), (e, ej)) = (build(true), build(false));
-        assert_eq!(dj, ej);
-        check(d, e, mask);
-    };
-    join_check(
-        &[(true, false, false), (false, false, false)],
-        &[true, false],
-    );
+    join_check(&[(true, false, false), (false, false, false)], [1, 2]);
     join_check(
         &[
             (true, false, false),
             (true, true, true),
             (false, false, false),
         ],
-        &[true, true, false],
+        [1, 3],
     );
-    join_check(
-        &[(false, false, false), (true, false, false)],
-        &[false, true],
-    );
+    join_check(&[(false, false, false), (true, false, false)], [0, 1]);
 }

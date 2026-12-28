@@ -515,7 +515,7 @@ impl Run {
                     gather_runs(&cycles, &tile_ranges, |rank, sums| {
                         sums[0] += alpha * unscaled[rank];
                     })
-                    .map_err(error)?
+                    .ok_or_else(shape)?
                 };
                 let weight = SparseCycleColumn::from_support(log_t, support)
                     .map_err(SumcheckError::backend)

@@ -1,6 +1,6 @@
 use super::{failure, CycleSupport, DyadicTile, MOpcode};
 use binary_jolt_kernels::router::cycle::Gathered;
-use jolt_field::{Zero, F128};
+use jolt_field::F128;
 use jolt_utils::par_collect_windows;
 use jolt_verifier::VerifierError;
 use rayon::prelude::*;
@@ -286,30 +286,18 @@ pub(in crate::bitz::bridge) fn gather_runs(
     cycles: &[usize],
     ranges: &[Range<usize>],
     accumulate: impl Fn(usize, &mut [F128]) + Sync,
-) -> Result<CycleSupport, VerifierError> {
+) -> Option<CycleSupport> {
     if cycles.is_empty() {
-        return Ok(CycleSupport::default());
+        return Some(CycleSupport::default());
     }
-    if let Some((runs, last)) = sorted_runs(cycles, ranges, 4096) {
-        let (buckets, width) = bucket_plan(cycles.len(), last);
-        let jobs = (0..buckets).into_par_iter().map(|b| {
-            BucketMerge::for_bucket(&runs, b, width).map(|key| ((key >> 32) as u32, record(key)))
-        });
-        return CycleSupport::gather_sorted(jobs, 1, accumulate)
-            .pop()
-            .map(Gathered::into_support)
-            .ok_or_else(|| failure("missing gathered cycle support"));
-    }
-    let entries: Vec<_> = cycles
-        .iter()
-        .enumerate()
-        .map(|(rank, &cycle)| {
-            let mut sum = [F128::zero()];
-            accumulate(rank, &mut sum);
-            (cycle, sum[0])
-        })
-        .collect();
-    CycleSupport::from_entries(entries).map_err(|e| failure(e.to_string()))
+    let (runs, last) = sorted_runs(cycles, ranges, 0)?;
+    let (buckets, width) = bucket_plan(cycles.len(), last);
+    let jobs = (0..buckets).into_par_iter().map(|b| {
+        BucketMerge::for_bucket(&runs, b, width).map(|key| ((key >> 32) as u32, record(key)))
+    });
+    CycleSupport::gather_sorted(jobs, 1, accumulate)
+        .pop()
+        .map(Gathered::into_support)
 }
 
 type CycleRun<'a> = (usize, &'a [usize]);
