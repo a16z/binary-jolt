@@ -24,8 +24,8 @@ use super::{
     markers::{
         instant_range_ns, monotonic_ns, ChunkIntervals, RunnerMarkerLedger, RunnerMarkerSession,
     },
-    BlockChunkTiming, BlockProgram, BlockSource, ChunkCut, ChunkPublication, CutPlanner,
-    CutRefusal, PreparedBlock, PreparedChunk, PreparedProgram, ProgramRequest, RamPlan,
+    BaseCounters, BlockChunkTiming, BlockProgram, BlockSource, ChunkCut, ChunkPublication,
+    CutPlanner, CutRefusal, PreparedBlock, PreparedChunk, PreparedProgram, ProgramRequest, RamPlan,
     ScoutSource, StreamEvent, StreamPurpose, StreamResult,
 };
 
@@ -65,6 +65,7 @@ pub(super) fn prove_inner<'m>(
     admission: &Admission,
     (proving, planner): (&impl ProvingBackend<Sink = ClearSends>, &impl CutPlanner),
     purpose: StreamPurpose<'_>,
+    counters: Option<&BaseCounters>,
     start: impl FnOnce(&BlockSource<'_>, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
     mut publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
     markers: Option<MarkerOutput<'_, 'm>>,
@@ -85,11 +86,11 @@ pub(super) fn prove_inner<'m>(
         replay_cuts,
         native_scout,
     } = request;
-    #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+    #[cfg(feature = "cuda-plan")]
     let prestarted;
     let (mut owned_program, borrowed_program, plans, request_program) =
         if let Some(prepared) = prepared {
-            #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+            #[cfg(feature = "cuda-plan")]
             {
                 prestarted = prepared.prestarted;
             }
@@ -107,7 +108,7 @@ pub(super) fn prove_inner<'m>(
                 }
             }
         } else {
-            #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+            #[cfg(feature = "cuda-plan")]
             {
                 prestarted = None;
             }
@@ -447,6 +448,9 @@ pub(super) fn prove_inner<'m>(
             planned.push_back((cut, declared));
             failure_stage = "continuation.seal";
             failure_cut = index;
+            if let Some(counters) = counters {
+                counters.record_seal_start();
+            }
             let ready = planner.push(plan, preprocessing, &mut stream, &mut sealer, witness)?;
             if let Some(ready) = ready {
                 let common = sealer
@@ -470,14 +474,15 @@ pub(super) fn prove_inner<'m>(
         // Host sealing and expansion share Rayon and each needs a full witness slab.
         // Keep only the compact scout plan ahead. Resident snapshots can overlap both.
         let run = if proving.continuation_snapshots().is_none() {
-            trace.assemble(
+            trace.assemble_stream(
                 builder,
                 start,
                 plans,
-                #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+                #[cfg(feature = "cuda-plan")]
                 prestarted,
                 purpose,
                 expected,
+                counters,
                 &mut consume,
             )
         } else {
@@ -485,14 +490,15 @@ pub(super) fn prove_inner<'m>(
             handoff::run(
                 move |publish| {
                     tracing::dispatcher::with_default(&dispatch, || {
-                        trace.assemble(
+                        trace.assemble_stream(
                             builder,
                             start,
                             plans,
-                            #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+                            #[cfg(feature = "cuda-plan")]
                             prestarted,
                             purpose,
                             expected,
+                            counters,
                             publish,
                         )
                     })

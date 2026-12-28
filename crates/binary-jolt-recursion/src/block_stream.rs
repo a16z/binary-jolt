@@ -26,11 +26,11 @@ use common::{
 use jolt_program::execution::TraceInputs;
 use serde_json::Value;
 #[cfg(any(
-    all(feature = "cuda-plan", feature = "test-utils"),
+    feature = "cuda-plan",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 use std::fmt::{Display, Formatter, Result as FmtResult};
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(feature = "cuda-plan")]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc::Receiver,
@@ -70,7 +70,9 @@ use driver::{prove_inner, MarkerOutput};
 use guest_layout::check_guest_layout;
 pub use guest_layout::BlockGuestLayoutError;
 use markers::monotonic_ns;
-pub(crate) use types::{advised_block_memory, ChunkPublication, StreamEvent, StreamPurpose};
+pub(crate) use types::{
+    advised_block_memory, BaseCounters, ChunkPublication, StreamEvent, StreamPurpose,
+};
 pub use types::{BlockChunkTiming, BlockChunkWire, ChunkProfile, RamPlan};
 use types::{CutPlanner, Fixed};
 
@@ -78,14 +80,14 @@ type StreamResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 type PreparedChunk<P> = (AssembledChunk, ChunkCut, Option<CapacityProfile>, P);
 
 #[cfg(any(
-    all(feature = "cuda-plan", feature = "test-utils"),
+    feature = "cuda-plan",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 #[derive(Debug)]
 pub(super) struct ScoutWorkerPanic(pub(super) &'static str);
 
 #[cfg(any(
-    all(feature = "cuda-plan", feature = "test-utils"),
+    feature = "cuda-plan",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 impl Display for ScoutWorkerPanic {
@@ -95,7 +97,7 @@ impl Display for ScoutWorkerPanic {
 }
 
 #[cfg(any(
-    all(feature = "cuda-plan", feature = "test-utils"),
+    feature = "cuda-plan",
     all(unix, any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 impl Error for ScoutWorkerPanic {}
@@ -163,19 +165,6 @@ impl<'a> BlockChunksRequest<'a> {
         self.program().scout_chunks(admission, observe)
     }
 
-    pub fn scout_chunks_with_preprocessing(
-        self,
-        admission: &Admission,
-        observe: impl FnMut(
-            &ProverPreprocessing<WhirBits>,
-            &Statement,
-            &PlannedChunk,
-        ) -> PipelineResult<()>,
-    ) -> PipelineResult<(ScoutedExecution, Duration, ProverPreprocessing<WhirBits>)> {
-        self.program()
-            .scout_chunks_with_preprocessing(admission, observe)
-    }
-
     pub fn prove_with_backend_wire(
         self,
         admission: &Admission,
@@ -184,33 +173,6 @@ impl<'a> BlockChunksRequest<'a> {
     ) -> PipelineResult<()> {
         self.program()
             .prove_with_backend_wire(admission, proving, observe)
-    }
-
-    /// Runs the shared overlapped continuation stream and `FlatDecoded` join,
-    /// emitting standalone marker rows alongside chunk wire callbacks.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "forwards runner session metadata and both observer callbacks"
-    )]
-    pub fn prove_with_backend_markers(
-        self,
-        admission: &Admission,
-        proving: &impl ProvingBackend<Sink = ClearSends>,
-        run: &str,
-        workload: &str,
-        route: &str,
-        observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
-        emit_marker: impl FnMut(Value) -> PipelineResult<()>,
-    ) -> PipelineResult<()> {
-        self.program().prove_with_backend_markers(
-            admission,
-            proving,
-            run,
-            workload,
-            route,
-            observe,
-            emit_marker,
-        )
     }
 }
 
@@ -229,14 +191,14 @@ pub struct AdmittedBlockProgram {
     configuration: Configuration,
 }
 
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(feature = "cuda-plan")]
 pub(super) struct PreStartedScout {
     pub(super) receive: Option<Receiver<PlannedChunk>>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) done: Receiver<StreamResult<()>>,
 }
 
-#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+#[cfg(feature = "cuda-plan")]
 impl Drop for PreStartedScout {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
@@ -247,26 +209,16 @@ impl Drop for PreStartedScout {
 pub(super) enum PreparedProgram<'a> {
     Owned(Box<AdmittedBlockProgram>),
     #[cfg_attr(
-        not(all(feature = "cuda-plan", feature = "test-utils")),
+        not(feature = "cuda-plan"),
         expect(dead_code, reason = "only used by the CUDA release stream pre-scout")
     )]
     Borrowed(&'a AdmittedBlockProgram),
 }
 
-impl PreparedProgram<'_> {
-    #[cfg(any(feature = "test-utils", feature = "cuda-plan"))]
-    fn preprocessing(&self) -> &ProverPreprocessing<WhirBits> {
-        match self {
-            Self::Owned(admitted) => admitted.preprocessing(),
-            Self::Borrowed(admitted) => admitted.preprocessing(),
-        }
-    }
-}
-
 pub(super) struct PreparedBlock<'a> {
     pub(super) admitted: PreparedProgram<'a>,
     pub(super) plans: Option<Vec<PlannedChunk>>,
-    #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+    #[cfg(feature = "cuda-plan")]
     pub(super) prestarted: Option<PreStartedScout>,
 }
 
@@ -275,16 +227,9 @@ impl PreparedBlock<'static> {
         Self {
             admitted: PreparedProgram::Owned(Box::new(admitted)),
             plans,
-            #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+            #[cfg(feature = "cuda-plan")]
             prestarted: None,
         }
-    }
-}
-
-impl PreparedBlock<'_> {
-    #[cfg(feature = "cuda-plan")]
-    pub(super) fn preprocessing(&self) -> &ProverPreprocessing<WhirBits> {
-        self.admitted.preprocessing()
     }
 }
 
@@ -372,8 +317,6 @@ impl RetentionState {
 
 enum RetentionCollector {
     Live,
-    #[cfg(feature = "cuda-plan")]
-    Stream(Vec<PlannedChunk>),
     #[cfg(feature = "test-utils")]
     Active(RetentionState),
     #[cfg(feature = "test-utils")]
@@ -385,8 +328,6 @@ impl RetentionCollector {
         let chunk = cut.index();
         let plans: Option<&mut Vec<PlannedChunk>> = match self {
             Self::Live => None,
-            #[cfg(feature = "cuda-plan")]
-            Self::Stream(plans) => Some(plans),
             #[cfg(feature = "test-utils")]
             Self::Fallback(_) => None,
             #[cfg(feature = "test-utils")]
@@ -423,17 +364,13 @@ enum ScoutPurpose {
     Sizing,
     #[cfg(feature = "test-utils")]
     Proof(ScoutRetention),
-    #[cfg(feature = "cuda-plan")]
-    Stream {
-        retain_cuts: bool,
-    },
 }
 
 struct ScoutResult {
     execution: ScoutedExecution,
     elapsed: Duration,
     admitted: AdmittedBlockProgram,
-    #[cfg(any(feature = "cuda-plan", feature = "test-utils"))]
+    #[cfg(feature = "test-utils")]
     plans: Option<Vec<PlannedChunk>>,
     #[cfg(feature = "test-utils")]
     retention: ScoutRetentionOutcome,
@@ -454,7 +391,10 @@ pub struct ScoutedBlock<'a> {
 #[cfg(feature = "test-utils")]
 impl ScoutedBlock<'_> {
     pub fn preprocessing(&self) -> &ProverPreprocessing<WhirBits> {
-        self.prepared.admitted.preprocessing()
+        match &self.prepared.admitted {
+            PreparedProgram::Owned(admitted) => admitted.preprocessing(),
+            PreparedProgram::Borrowed(admitted) => admitted.preprocessing(),
+        }
     }
 
     pub const fn retention(&self) -> ScoutRetentionOutcome {
@@ -630,25 +570,10 @@ impl ProgramRequest<'_> {
         mut observe: impl FnMut(usize, &PlannedChunk) -> PipelineResult<()>,
     ) -> PipelineResult<(ScoutedExecution, Duration)> {
         let (execution, elapsed, _) = self
-            .scout_chunks_with_preprocessing(admission, |prep, _, cut| {
+            .scout_chunks_with_program(admission, |prep, _, cut| {
                 observe(prep.bytecode().log_K(), cut)
             })?;
         Ok((execution, elapsed))
-    }
-
-    /// Scouts the execution with the admitted program and statement available for sizing.
-    #[cfg(feature = "test-utils")]
-    pub fn scout_chunks_with_preprocessing(
-        self,
-        admission: &Admission,
-        observe: impl FnMut(
-            &ProverPreprocessing<WhirBits>,
-            &Statement,
-            &PlannedChunk,
-        ) -> PipelineResult<()>,
-    ) -> PipelineResult<(ScoutedExecution, Duration, ProverPreprocessing<WhirBits>)> {
-        let (execution, elapsed, admitted) = self.scout_chunks_with_program(admission, observe)?;
-        Ok((execution, elapsed, admitted.program.preprocessing))
     }
 
     /// Scouts the execution and returns the full admitted program so a subsequent
@@ -664,26 +589,6 @@ impl ProgramRequest<'_> {
     ) -> PipelineResult<(ScoutedExecution, Duration, AdmittedBlockProgram)> {
         let result = self.scout(admission, observe, ScoutPurpose::Sizing)?;
         Ok((result.execution, result.elapsed, result.admitted))
-    }
-
-    /// Size a stream proof, optionally retaining the planned cuts so the subsequent
-    /// proving pass does not re-execute the guest.
-    #[cfg(feature = "cuda-plan")]
-    pub(super) fn scout_for_stream(
-        self,
-        admission: &Admission,
-        retain_cuts: bool,
-        observe: impl FnMut(
-            &ProverPreprocessing<WhirBits>,
-            &Statement,
-            &PlannedChunk,
-        ) -> PipelineResult<()>,
-    ) -> PipelineResult<(ScoutedExecution, PreparedBlock<'static>)> {
-        let result = self.scout(admission, observe, ScoutPurpose::Stream { retain_cuts })?;
-        Ok((
-            result.execution,
-            PreparedBlock::owned(result.admitted, result.plans),
-        ))
     }
 }
 
@@ -770,15 +675,6 @@ impl ProgramRequest<'_> {
         drop(setup);
         let (mut retention, require_output) = match purpose {
             ScoutPurpose::Sizing => (RetentionCollector::Live, !genesis.device.outputs.is_empty()),
-            #[cfg(feature = "cuda-plan")]
-            ScoutPurpose::Stream { retain_cuts } => {
-                let collector = if retain_cuts {
-                    RetentionCollector::Stream(Vec::new())
-                } else {
-                    RetentionCollector::Live
-                };
-                (collector, true)
-            }
             #[cfg(feature = "test-utils")]
             ScoutPurpose::Proof(ScoutRetention::Disabled) => (RetentionCollector::Live, true),
             #[cfg(feature = "test-utils")]
@@ -848,20 +744,13 @@ impl ProgramRequest<'_> {
             },
             RetentionCollector::Fallback(outcome) => *outcome,
             RetentionCollector::Live => ScoutRetentionOutcome::Disabled,
-            #[cfg(feature = "cuda-plan")]
-            RetentionCollector::Stream(_) => ScoutRetentionOutcome::Disabled,
         };
-        #[cfg(any(feature = "cuda-plan", feature = "test-utils"))]
+        #[cfg(feature = "test-utils")]
         let plans: Option<Vec<PlannedChunk>> = match retention {
-            RetentionCollector::Live => None,
-            #[cfg(feature = "cuda-plan")]
-            RetentionCollector::Stream(plans) => Some(plans),
-            #[cfg(feature = "test-utils")]
+            RetentionCollector::Live | RetentionCollector::Fallback(_) => None,
             RetentionCollector::Active(state) => Some(state.plans),
-            #[cfg(feature = "test-utils")]
-            RetentionCollector::Fallback(_) => None,
         };
-        #[cfg(any(feature = "cuda-plan", feature = "test-utils"))]
+        #[cfg(feature = "test-utils")]
         if let Some(cuts) = &plans {
             let last = cuts.len().checked_sub(1).ok_or_else(|| CutRefusal {
                 index: 0,
@@ -881,7 +770,7 @@ impl ProgramRequest<'_> {
             execution,
             elapsed,
             admitted,
-            #[cfg(any(feature = "cuda-plan", feature = "test-utils"))]
+            #[cfg(feature = "test-utils")]
             plans,
             #[cfg(feature = "test-utils")]
             retention: outcome,
@@ -897,18 +786,7 @@ impl ProgramRequest<'_> {
         admission: &Admission,
         proving: &impl ProvingBackend<Sink = ClearSends>,
     ) -> PipelineResult<()> {
-        self.prove_with_backend_observed(admission, proving, |_| Ok(()))
-    }
-
-    /// Like `prove_with_backend`, with a callback after each verified chunk.
-    /// Successful return also requires verification of the full block join.
-    pub fn prove_with_backend_observed(
-        self,
-        admission: &Admission,
-        proving: &impl ProvingBackend<Sink = ClearSends>,
-        mut observe: impl FnMut(BlockChunkTiming) -> PipelineResult<()>,
-    ) -> PipelineResult<()> {
-        self.prove_with_backend_wire(admission, proving, |timing, _| observe(timing))
+        self.prove_with_backend_wire(admission, proving, |_, _| Ok(()))
     }
 
     /// Publishes canonical proof and certificate bytes alongside the chunk timing.
@@ -919,10 +797,12 @@ impl ProgramRequest<'_> {
         proving: &impl ProvingBackend<Sink = ClearSends>,
         mut observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
-        self.run_with_backend(
+        self.run_stream(
+            None,
             admission,
-            proving,
+            (proving, &Fixed),
             StreamPurpose::Flat(None),
+            None,
             |event| match event {
                 StreamEvent::Chunk(publication) => {
                     let index = publication.timing.index;
@@ -1021,6 +901,7 @@ impl ProgramRequest<'_> {
             admission,
             proving,
             StreamPurpose::Flat(None),
+            None,
             |source, domains, image| source.start(domains, image),
             |event| match event {
                 StreamEvent::Chunk(publication) => {
@@ -1053,17 +934,33 @@ impl ProgramRequest<'_> {
         purpose: StreamPurpose<'_>,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
-        self.run_with_backend(admission, &CpuBackend, purpose, publish)
+        self.run_admitted_with_counters(admission, purpose, None, publish)
     }
 
-    #[cfg(feature = "cuda-plan")]
-    fn run_with_backend_prepared(
+    pub(crate) fn run_admitted_with_counters(
         self,
-        prepared: PreparedBlock<'_>,
         admission: &Admission,
-        proving: &impl ProvingBackend<Sink = ClearSends>,
-        planner: &impl CutPlanner,
         purpose: StreamPurpose<'_>,
+        counters: Option<&BaseCounters>,
+        publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
+    ) -> PipelineResult<()> {
+        self.run_stream(
+            None,
+            admission,
+            (&CpuBackend, &Fixed),
+            purpose,
+            counters,
+            publish,
+        )
+    }
+
+    fn run_stream(
+        self,
+        prepared: Option<PreparedBlock<'_>>,
+        admission: &Admission,
+        proving: (&impl ProvingBackend<Sink = ClearSends>, &impl CutPlanner),
+        purpose: StreamPurpose<'_>,
+        counters: Option<&BaseCounters>,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
         if rayon::current_thread_index().is_some() {
@@ -1071,10 +968,11 @@ impl ProgramRequest<'_> {
         }
         prove_inner(
             self,
-            Some(prepared),
+            prepared,
             admission,
-            (proving, planner),
+            proving,
             purpose,
+            counters,
             |source, domains, image| source.start(domains, image),
             publish,
             None,
@@ -1084,6 +982,7 @@ impl ProgramRequest<'_> {
         .map_err(|error| -> Box<dyn Error> { error })
     }
 
+    #[cfg(all(test, feature = "test-utils"))]
     fn run_with_backend(
         self,
         admission: &Admission,
@@ -1091,19 +990,10 @@ impl ProgramRequest<'_> {
         purpose: StreamPurpose<'_>,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
-        if rayon::current_thread_index().is_some() {
-            return Err("the CPU continuation stream must run outside Rayon workers".into());
-        }
-        self.prove(
-            admission,
-            proving,
-            purpose,
-            |source, domains, image| source.start(domains, image),
-            publish,
-        )
-        .map_err(|error| -> Box<dyn Error> { error })
+        self.run_stream(None, admission, (proving, &Fixed), purpose, None, publish)
     }
 
+    #[cfg(test)]
     fn prove(
         self,
         admission: &Admission,
@@ -1118,10 +1008,10 @@ impl ProgramRequest<'_> {
             admission,
             (proving, &Fixed),
             purpose,
+            None,
             start,
             publish,
             None,
-            #[cfg(test)]
             TestFault::None,
         )
     }
@@ -1142,6 +1032,7 @@ impl ProgramRequest<'_> {
             admission,
             (proving, &Fixed),
             StreamPurpose::Flat(None),
+            None,
             |source, domains, image| source.start(domains, image),
             publish,
             Some(MarkerOutput {
@@ -1283,23 +1174,54 @@ impl BlockSource<'_> {
         }
     }
 
+    #[cfg(test)]
     #[cfg_attr(
         all(feature = "cuda-plan", feature = "test-utils"),
         expect(
             clippy::too_many_arguments,
-            reason = "stream assembly keeps builder, start callback, optional prestarted scout, planner, and publisher explicit"
+            reason = "test wrapper keeps the legacy assemble signature for public block tests"
         )
     )]
     fn assemble<P: CutPlanner>(
         self,
         builder: ChunkBuilder<'_, WhirBits>,
         start: impl FnOnce(&Self, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
-        (plans, planner): (Option<Vec<PlannedChunk>>, &P),
+        plans: (Option<Vec<PlannedChunk>>, &P),
         #[cfg(all(feature = "cuda-plan", feature = "test-utils"))] prestarted: Option<
             PreStartedScout,
         >,
         purpose: StreamPurpose<'_>,
         expected: Option<&[ChunkCut]>,
+        publish: &mut dyn FnMut(PreparedChunk<P::Plan>) -> StreamResult<()>,
+    ) -> StreamResult<()> {
+        #[cfg(all(feature = "cuda-plan", not(feature = "test-utils")))]
+        let prestarted = None;
+        self.assemble_stream(
+            builder,
+            start,
+            plans,
+            #[cfg(feature = "cuda-plan")]
+            prestarted,
+            purpose,
+            expected,
+            None,
+            publish,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "stream assembly keeps builder, start callback, optional prestarted scout, planner, counters, and publisher explicit"
+    )]
+    fn assemble_stream<P: CutPlanner>(
+        self,
+        builder: ChunkBuilder<'_, WhirBits>,
+        start: impl FnOnce(&Self, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
+        (plans, planner): (Option<Vec<PlannedChunk>>, &P),
+        #[cfg(feature = "cuda-plan")] prestarted: Option<PreStartedScout>,
+        purpose: StreamPurpose<'_>,
+        expected: Option<&[ChunkCut]>,
+        counters: Option<&BaseCounters>,
         publish: &mut dyn FnMut(PreparedChunk<P::Plan>) -> StreamResult<()>,
     ) -> StreamResult<()> {
         let (cutter, mut assembler) = builder.into_scout_stages()?;
@@ -1352,7 +1274,7 @@ impl BlockSource<'_> {
             }
             return Ok(());
         }
-        #[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
+        #[cfg(feature = "cuda-plan")]
         if let Some(mut prestarted) = prestarted {
             drop(cutter);
             drop(start);
@@ -1404,9 +1326,18 @@ impl BlockSource<'_> {
                         .entered();
                         let execution = RefCell::new(execution);
                         cutter.plan_execution(
-                            |domains, image| start(&self, domains, image),
+                            |domains, image| {
+                                let scout = start(&self, domains, image)?;
+                                if let Some(counters) = counters {
+                                    counters.record_execution_start();
+                                }
+                                Ok(scout)
+                            },
                             |scout| self.check_halt(scout, execution.borrow_mut().as_deref_mut()),
                             |cut| {
+                                if let Some(counters) = counters {
+                                    counters.record_cut_ready(cut.admitted_rows() as u64);
+                                }
                                 if let Some(execution) = execution
                                     .borrow_mut()
                                     .as_deref_mut()

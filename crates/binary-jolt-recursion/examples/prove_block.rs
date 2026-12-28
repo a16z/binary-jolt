@@ -91,16 +91,14 @@ fn main() -> PipelineResult<()> {
     }
     let args = Args::parse();
     if args.cuda {
+        if args.retain_scout {
+            return Err(
+                "recursive CUDA proving streams in one pass; --retain-scout is unsupported".into(),
+            );
+        }
         #[cfg(feature = "cuda")]
         {
-            return run_recursive(
-                ChunkBackend::Cuda {
-                    ordinal: 0,
-                    retain_scout: args.retain_scout,
-                },
-                args,
-                GpuNodeProver::default(),
-            );
+            return run_recursive(ChunkBackend::cuda(0), args, GpuNodeProver::default());
         }
         #[cfg(not(feature = "cuda"))]
         return Err("prove_block --cuda requires building with --features cuda".into());
@@ -253,12 +251,11 @@ fn run_recursive(
         chunk_backend.route()
     };
     let node_route = prover.route();
-    let retained_scout = args.retain_scout && args.export.is_none();
     let mut run = json!({
         "kind": "run",
         "cuda_chunks": args.cuda && args.export.is_none(),
         "cuda_nodes": args.cuda,
-        "retained_scout": retained_scout,
+        "retained_scout": false,
         "chunk_route": chunk_route,
         "node_route": node_route,
         "experimental": args.row == Row::Benchmark,
@@ -368,7 +365,7 @@ fn run_recursive(
     fs::write(output.join("root.frame"), &root.root.frame)?;
     let mut summary = json!({
         "kind": "block", "root_verified": true, "nodes": nodes,
-        "retained_scout": retained_scout,
+        "retained_scout": false,
         "chunk_route": chunk_route, "node_route": node_route,
         "threads": rayon::current_num_threads(),
         "experimental": args.row == Row::Benchmark,
