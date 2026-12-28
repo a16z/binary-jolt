@@ -486,6 +486,12 @@ pub(crate) fn derive_from_bytecode_descriptor<S: BitsCommitmentDriver>(
     Ok((key, ProverStatic::new(bytecode, image, rows, Some(state))?))
 }
 
+type StaticCommit<S> = (
+    StaticKey<S>,
+    Arc<Vec<BitsRow>>,
+    <S as BitsCommitmentDriver>::StaticProverState,
+);
+
 fn commit_static_rows<S: BitsCommitmentDriver>(
     setup: &S::ProverSetup,
     suite: HashSuite,
@@ -493,8 +499,7 @@ fn commit_static_rows<S: BitsCommitmentDriver>(
     image: &[(u64, u64)],
     metadata: &ProgramMetadata,
     mut transcript: BinaryJoltTranscript,
-) -> Result<(StaticKey<S>, Arc<Vec<BitsRow>>, S::StaticProverState), ProgramKeyError<SchemeError<S>>>
-{
+) -> Result<StaticCommit<S>, ProgramKeyError<SchemeError<S>>> {
     let rows = fill_static_rows(metadata.geometry, metadata.image_start, image, |rows| {
         encode_bytecode(bytecode, rows)
     })?;

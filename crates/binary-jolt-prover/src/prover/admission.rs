@@ -695,10 +695,13 @@ fn ram_exponent(witness: &BinaryJoltWitness) -> Result<u8, BinaryJoltProverError
     })
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "shared scan and header selection for owned and borrowed admission"
-)]
+type ScannedHeader<'a, 'w, S> = (
+    CheckedInputs<'a, <S as BitsCommitmentDriver>::Scheme>,
+    u8,
+    FamilyInputs<'w>,
+    Selection,
+);
+
 fn scan_and_select<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
     preprocessing: &'a ProverPreprocessing<S>,
     statement: &'a Statement,
@@ -707,15 +710,7 @@ fn scan_and_select<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
     purpose: IntegerAdmission<'_>,
     records: Option<RecordInput>,
     pool: Option<&ThreadPool>,
-) -> Result<
-    (
-        CheckedInputs<'a, S::Scheme>,
-        u8,
-        FamilyInputs<'w>,
-        Selection,
-    ),
-    BinaryJoltProverError,
-> {
+) -> Result<ScannedHeader<'a, 'w, S>, BinaryJoltProverError> {
     let log_K_ram = ram_exponent(witness)?;
     let log_T = witness.trace_exponent()?;
     let configuration = preprocessing.program().metadata().profile.configuration();
@@ -927,7 +922,7 @@ fn admit_counted_in_pool<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
 enum BigintInput {
     None,
     Resident(ResidentBigintSource),
-    Placed(Result<BigintRecords, BinaryJoltProverError>),
+    Placed(Result<Box<BigintRecords>, BinaryJoltProverError>),
 }
 
 /// Live records needed to select the header, before any family is padded or encoded.
@@ -967,7 +962,9 @@ impl<'w> FamilyInputs<'w> {
         let mut straddles = Ok(StraddleEvents::default());
         rayon::in_place_scope(|scope| {
             if let Some(input) = place_input {
-                scope.spawn(|_| bigint = BigintInput::Placed(BigintRecords::place(witness, input)));
+                scope.spawn(|_| {
+                    bigint = BigintInput::Placed(BigintRecords::place(witness, input).map(Box::new))
+                });
             }
             if configuration.zicclsm() {
                 scope.spawn(|_| straddles = StraddleEvents::scan(&reader));
@@ -1052,7 +1049,7 @@ impl<'w> FamilyInputs<'w> {
             }
             BigintInput::Placed(placed) if bigint => {
                 let placed = placed?;
-                live.then_some(BigintRecordSource::Host(Box::new(placed)))
+                live.then_some(BigintRecordSource::Host(placed))
             }
             _ => None,
         };
