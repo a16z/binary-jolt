@@ -25,6 +25,9 @@ use std::{
 };
 
 const MIN_HEIGHT: u8 = FamilyKind::Keccak.spec().records.n_min();
+// Cap Cartesian multi-domain ladder probing to 16 non-entry combinations (17 total states)
+// so small multi-domain crossings avoid exact segment replay without combinatorial blow-up.
+const MAX_MULTI_DOMAIN_LADDER_STATES: usize = 17;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct DeclaredKey {
@@ -265,7 +268,11 @@ impl RecordBudget {
                     }
                 };
                 if ram_ok {
-                    self.add_counts(added, m_added);
+                    if self.reservation.is_some() {
+                        self.add_counts_within_capacity(added, m_added);
+                    } else {
+                        self.add_counts(added, m_added);
+                    }
                     return true;
                 }
             }
@@ -287,7 +294,7 @@ impl RecordBudget {
         }
         let transitions = self.segment_transitions(added, m_added, joint, census.highest_word);
         if transitions > 1 {
-            if !self.accept_single_domain_ladder(added, joint, verifier, ram_after) {
+            if !self.accept_domain_ladder(added, joint, verifier, ram_after) {
                 return false;
             }
             if let JointRam::Dynamic(ram) = &mut joint.ram {
@@ -333,61 +340,22 @@ impl RecordBudget {
         true
     }
 
-    /// When only one reserved domain crosses multiple ladder rungs and RAM stays
-    /// in the same exponent, the sequence of intermediate declared shapes is
-    /// uniquely determined. Checking every intermediate rung preserves exact
-    /// non-monotonic cut positions without replaying all segment rows.
-    fn accept_single_domain_ladder<S: BitsCommitmentScheme>(
+    /// When reserved domains cross ladder rungs and RAM stays in the same
+    /// exponent, checking every reachable intermediate rung combination preserves
+    /// exact non-monotonic cut positions without replaying all segment rows.
+    fn accept_domain_ladder<S: BitsCommitmentScheme>(
         &self,
         added: &[u64],
         joint: &mut JointBudget,
         verifier: &VerifierPreprocessing<S>,
         ram_after: u8,
     ) -> bool {
-        if !joint.checked || joint.ram.exponent() != Some(ram_after) {
-            return false;
-        }
-        let Some(r) = &self.reservation else {
+        let Some(probes) = self.collect_domain_ladder(added, joint, ram_after) else {
             return false;
         };
-        let mut active: Option<(usize, u64, u64)> = None;
-        for (d, (&old, &delta)) in self.counts.iter().zip(added).enumerate() {
-            if delta == 0 {
-                continue;
-            }
-            let Some(new_total) = old.checked_add(delta) else {
-                return false;
-            };
-            let cap = r.capacity(d);
-            if new_total > cap {
-                if active.is_some() {
-                    return false;
-                }
-                active = Some((d, old, new_total));
-            }
-        }
-        let Some((domain, old, target)) = active else {
-            return false;
-        };
-        let mut step_cap = r.capacity(domain);
-        let mut step_added = vec![0_u64; self.counts.len()];
-        while step_cap < target {
-            let Some(next_rung) = step_cap.checked_add(1).and_then(rounded) else {
-                return false;
-            };
-            step_added[domain] = next_rung.saturating_sub(old);
-            let Ok(projected) = self
-                .project_segment(&step_added)
-                .and_then(|projection| projection.reserved().census())
-            else {
-                return false;
-            };
-            if !joint.admits_exact(verifier, &projected, Some(ram_after)) {
-                return false;
-            }
-            step_cap = next_rung;
-        }
-        true
+        probes
+            .into_iter()
+            .all(|(projected, ram)| joint.admits_exact(verifier, &projected, Some(ram)))
     }
 
     /// Classifies one segment for off-thread joint admission checking without
@@ -410,7 +378,11 @@ impl RecordBudget {
                     }
                 };
                 if ram_ok {
-                    self.add_counts(added, m_added);
+                    if self.reservation.is_some() {
+                        self.add_counts_within_capacity(added, m_added);
+                    } else {
+                        self.add_counts(added, m_added);
+                    }
                     return DeferredSegment::FastAccepted;
                 }
             }
@@ -442,7 +414,7 @@ impl RecordBudget {
             return DeferredSegment::FastAccepted;
         }
         if transitions > 1 {
-            if let Some(probes) = self.collect_single_domain_ladder(added, joint, ram_after) {
+            if let Some(probes) = self.collect_domain_ladder(added, joint, ram_after) {
                 return DeferredSegment::NeedProbes {
                     joint: Box::new(joint.clone()),
                     probes,
@@ -473,7 +445,7 @@ impl RecordBudget {
         }
     }
 
-    fn collect_single_domain_ladder(
+    fn collect_domain_ladder(
         &self,
         added: &[u64],
         joint: &JointBudget,
@@ -483,33 +455,56 @@ impl RecordBudget {
             return None;
         }
         let r = self.reservation.as_ref()?;
-        let mut active: Option<(usize, u64, u64)> = None;
+        let mut crossing: Vec<(usize, Vec<u64>)> = Vec::new();
+        let mut total_states = 1_usize;
         for (d, (&old, &delta)) in self.counts.iter().zip(added).enumerate() {
             if delta == 0 {
                 continue;
             }
-            let new_total = old.checked_add(delta)?;
-            let cap = r.capacity(d);
-            if new_total > cap {
-                if active.is_some() {
-                    return None;
-                }
-                active = Some((d, old, new_total));
+            let target = old.checked_add(delta)?;
+            let mut step_cap = r.capacity(d);
+            if target <= step_cap {
+                continue;
+            }
+            let mut deltas = vec![0_u64];
+            while step_cap < target {
+                let next_rung = step_cap.checked_add(1).and_then(rounded)?;
+                deltas.push(next_rung.saturating_sub(old));
+                step_cap = next_rung;
+            }
+            total_states = total_states.checked_mul(deltas.len())?;
+            crossing.push((d, deltas));
+            if crossing.len() > 1 && total_states > MAX_MULTI_DOMAIN_LADDER_STATES {
+                return None;
             }
         }
-        let (domain, old, target) = active?;
-        let mut step_cap = r.capacity(domain);
+        if crossing.is_empty() {
+            return None;
+        }
         let mut step_added = vec![0_u64; self.counts.len()];
-        let mut probes = Vec::new();
-        while step_cap < target {
-            let next_rung = step_cap.checked_add(1).and_then(rounded)?;
-            step_added[domain] = next_rung.saturating_sub(old);
+        let mut indices = vec![0_usize; crossing.len()];
+        let mut probes = Vec::with_capacity(total_states - 1);
+        loop {
+            let mut pos = 0;
+            while pos < indices.len() {
+                indices[pos] += 1;
+                let (domain, ref deltas) = crossing[pos];
+                if indices[pos] < deltas.len() {
+                    step_added[domain] = deltas[indices[pos]];
+                    break;
+                }
+                indices[pos] = 0;
+                step_added[domain] = 0;
+                pos += 1;
+            }
+            if pos == indices.len() {
+                break;
+            }
             let projected = self
                 .project_segment(&step_added)
                 .and_then(|projection| projection.reserved().census())
                 .ok()?;
             probes.push((projected, ram_after));
-            step_cap = next_rung;
         }
         Some(probes)
     }
