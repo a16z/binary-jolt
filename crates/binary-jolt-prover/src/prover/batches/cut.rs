@@ -9,8 +9,8 @@ use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::continuation::Continuation;
+use binary_jolt_verifier::stages::memory::cut::exit_event;
 pub(super) use binary_jolt_verifier::stages::memory::cut::host;
-use binary_jolt_verifier::stages::memory::cut::STAGE;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::F128;
@@ -71,13 +71,8 @@ pub(super) fn prove(
             term(c4, &[0, 2]),
         ]
     };
-    prove_host(
-        (STAGE, log_T, 4),
-        vec![d, next, e, inc, first],
-        terms,
-        at,
-        sends,
-    )
+    let tables = vec![d, next, e, inc, first];
+    prove_host((exit_event(), log_T), tables, terms, at, sends)
 }
 
 #[cfg(all(test, feature = "test-utils"))]
@@ -87,7 +82,7 @@ mod tests {
     use binary_jolt_transcript::event::ClearSends;
     use binary_jolt_verifier::error::BinaryJoltVerifierError;
     use binary_jolt_verifier::proof::stream::{ProofChannel, Stream};
-    use binary_jolt_verifier::stages::memory::cut::verify_stream;
+    use binary_jolt_verifier::stages::memory::cut::{verify_stream, STAGE};
     use binary_jolt_verifier::transcript::recorded_fixture;
     use jolt_transcript::ClearDomain;
     use jolt_verifier::VerifierError;

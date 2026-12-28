@@ -9,12 +9,12 @@ use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::BinaryJoltVerifierError;
 use crate::points::eq_index;
 use crate::proof::stream::{Channel, Source};
-use crate::stages::memory::bytecode::stall::{reduce, wire_bytes};
+use crate::stages::memory::bytecode::stall::{exit, failure, reduce, wire_bytes};
 use crate::statement::CheckedInputs;
 use binary_jolt_arith::TraceExponent;
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
-use jolt_verifier::VerifierError;
+use binary_jolt_transcript::event::EventId;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -25,6 +25,11 @@ const LANES: usize = 4;
 /// The trace exponent of `checked`'s row if it runs the host.
 pub fn host<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Option<TraceExponent> {
     (checked.is_zero_knowledge() && checked.role().has_output()).then(|| checked.trace_exponent())
+}
+
+/// The host's exit event, with its private width.
+pub fn exit_event() -> EventId<'static> {
+    exit(STAGE, LANES)
 }
 
 pub(crate) fn wire_allowance(log_T: TraceExponent) -> usize {
@@ -47,16 +52,8 @@ pub fn verify_stream<'a, D: StageDomain>(
         [cycle(0, rho, false), cycle(0, rho, true), cycle(1, rho, false), increment]
     };
     let host = reduce::<6, LANES, D>((STAGE, log_T), reads, channel, domain)?;
-    let first = eq_index(&host.rho, 0).map_err(failure)?;
+    let first = eq_index(&host.rho, 0).map_err(|error| failure(STAGE, error))?;
     check(domain, (host.weight, first), host.coefficients, &host.lanes, &host.claim)
-}
-
-fn failure(reason: impl ToString) -> BinaryJoltVerifierError {
-    VerifierError::StageClaimSumcheckFailed {
-        stage: STAGE.to_owned(),
-        reason: reason.to_string(),
-    }
-    .into()
 }
 
 /// Checks `claim = eq(τ,ρ) {d [c₀ + c₂ + c₁eq(ρ,0) + c₀d + (c₂ + c₄)d⁺ + c₅Inc]
@@ -75,5 +72,5 @@ fn check<D: StageDomain>(
     sum.add_chain(domain, [d.clone(), cut].into_iter(), weight)?;
     sum.add_chain(domain, [e.clone(), edge].into_iter(), weight)?;
     sum.check(domain, claim)
-        .map_err(|error| D::error(error, || failure("the cut host's final claim disagrees")))
+        .map_err(|error| D::error(error, || failure(STAGE, "the cut host's final claim disagrees")))
 }

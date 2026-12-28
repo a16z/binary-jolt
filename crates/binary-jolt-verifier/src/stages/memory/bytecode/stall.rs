@@ -56,7 +56,12 @@ pub fn draw<const K: usize>(
     Ok((tau, coefficients))
 }
 
-pub fn exit_event(stage: &'static str, lanes: usize) -> EventId<'static> {
+/// The host's exit event, with its private width.
+pub fn exit_event() -> EventId<'static> {
+    exit(STAGE, EXIT)
+}
+
+pub(crate) fn exit(stage: &'static str, lanes: usize) -> EventId<'static> {
     Numbered::new(stage).next(Message::Output, Encoding::Vector, lanes)
 }
 
@@ -78,12 +83,8 @@ pub(crate) fn reduce<'a, const K: usize, const N: usize, D: StageDomain>(
     channel: &mut Channel<'a, impl Source<'a>, impl FieldTranscript<F128>>,
     domain: &mut D,
 ) -> Read<Reduced<K, N, D::Value>> {
-    let failure = |reason: String| VerifierError::StageClaimSumcheckFailed {
-        stage: stage.to_owned(),
-        reason,
-    };
     if log_T.get() == 0 {
-        return Err(failure("the trace exponent is zero".to_owned()).into());
+        return Err(failure(stage, "the trace exponent is zero"));
     }
     grind_group(channel, (stage, loss(log_T)))?;
     let (tau, coefficients) = draw(&mut channel.transcript, log_T)?;
@@ -92,12 +93,12 @@ pub(crate) fn reduce<'a, const K: usize, const N: usize, D: StageDomain>(
     let (rho, claim) = channel.reduce_framed_in(stage, true, &schedule, zero, domain)?;
     let sent = channel.stream.values::<N>()?;
     absorb_send(&mut channel.transcript, &sent);
-    domain.receive(&exit_event(stage, N));
+    domain.receive(&exit(stage, N));
     let lanes = domain.private_array(sent)?;
     for (lane, read) in lanes.iter().zip(reads(&rho)) {
         domain.oblige_trace(|_| (lane.clone(), read));
     }
-    let weight = points::eq(&tau, &rho).map_err(|error| failure(error.to_string()))?;
+    let weight = points::eq(&tau, &rho).map_err(|error| failure(stage, error))?;
     Ok(Reduced { weight, coefficients, rho, lanes, claim })
 }
 
@@ -118,9 +119,9 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     check(domain, host.weight, host.coefficients, &host.lanes, &host.claim)
 }
 
-fn failure(reason: impl ToString) -> BinaryJoltVerifierError {
+pub(crate) fn failure(stage: &str, reason: impl ToString) -> BinaryJoltVerifierError {
     VerifierError::StageClaimSumcheckFailed {
-        stage: STAGE.to_owned(),
+        stage: stage.to_owned(),
         reason: reason.to_string(),
     }
     .into()
@@ -140,7 +141,7 @@ fn check<D: StageDomain>(
     let mut sum = Sum::new(domain.constant(F128::zero()));
     sum.add_chain(domain, [p.clone(), bracket].into_iter(), weight)?;
     sum.check(domain, claim)
-        .map_err(|error| D::error(error, || failure("the stall host's final claim disagrees")))
+        .map_err(|error| D::error(error, || failure(STAGE, "the stall host's final claim disagrees")))
 }
 
 #[cfg(test)]

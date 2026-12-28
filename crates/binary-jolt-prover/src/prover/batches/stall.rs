@@ -5,13 +5,11 @@ use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use binary_jolt_arith::{BitsRow, Layout, TraceExponent};
 use binary_jolt_kernels::round::{DenseProducts, ProductTerm};
-use binary_jolt_transcript::event::{Numbered, Sends};
+use binary_jolt_transcript::event::{EventId, Numbered, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::points::equality_table;
-use binary_jolt_verifier::stages::memory::bytecode::stall::{
-    draw, exit_event, loss, DEGREE, STAGE,
-};
+use binary_jolt_verifier::stages::memory::bytecode::stall::{draw, exit_event, loss, DEGREE};
 use binary_jolt_verifier::stages::memory::bytecode::verify::final_index;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::{absorb_send, PreparedTranscript};
@@ -71,7 +69,7 @@ pub(super) fn prove<S: BitsCommitmentScheme>(
             term(c, &[0, 1, 3]),
         ]
     };
-    let host = (STAGE, checked.trace_exponent(), 3);
+    let host = (exit_event(), checked.trace_exponent());
     prove_host(host, tables, terms, at, sends)
 }
 
@@ -83,18 +81,19 @@ pub(super) fn term(coefficient: F128, factors: &[usize]) -> ProductTerm {
 }
 
 /// Grinds a cycles host's initial group at `log_T` and draws `τ` and its coefficients, then sends
-/// `log_T` rounds of `terms` over `eq(τ,·)` and `tables`, low variable first, then the exit of
-/// the first `lanes` tables at the final point. Factor 0 of a term is `eq(τ,·)`.
+/// `log_T` rounds of `terms` over `eq(τ,·)` and `tables`, low variable first, then the exit
+/// `event` of the first `event.width` tables at the final point. Factor 0 of a term is `eq(τ,·)`.
 pub(super) fn prove_host<const K: usize>(
-    (stage, log_T, lanes): (&'static str, TraceExponent, usize),
-    tables: Vec<Vec<F128>>,
+    (event, log_T): (EventId<'static>, TraceExponent),
+    mut tables: Vec<Vec<F128>>,
     terms: impl FnOnce([F128; K]) -> Vec<ProductTerm>,
     (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
     sends: &mut impl Sends<F128>,
 ) -> Result<(), BinaryJoltProverError> {
+    let stage = event.stage;
     grind(stage, (loss(log_T), 0), (transcript, wire))?;
     let (tau, coefficients) = draw(transcript, log_T)?;
-    let tables = [vec![equality_table(&tau)?], tables].concat();
+    tables.insert(0, equality_table(&tau)?);
     let rounds = usize::from(log_T.get());
     let products = DenseProducts::<{ DEGREE + 1 }>::new(tables, terms(coefficients), rounds);
     let mut products = products
@@ -110,8 +109,8 @@ pub(super) fn prove_host<const K: usize>(
         bound.map_err(ProverError::from)?;
     }
     let values = products.values();
-    let exit = values.get(1..=lanes).ok_or_else(shape)?;
-    let sent = sends.send(&exit_event(stage, lanes), exit);
+    let exit = values.get(1..=event.width).ok_or_else(shape)?;
+    let sent = sends.send(&event, exit);
     wire.fields(stage, &sent);
     absorb_send(transcript, &sent);
     Ok(())
