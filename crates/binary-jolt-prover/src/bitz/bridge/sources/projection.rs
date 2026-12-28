@@ -10,6 +10,8 @@ use binary_jolt_verifier::points::{eq_index, equality_table};
 use jolt_field::{Accumulator, F128Accumulator, One, Zero, F128};
 use jolt_verifier::VerifierError;
 use rayon::prelude::*;
+#[cfg(all(test, not(target_os = "zkvm")))]
+use cycle::TILE_SCRATCH;
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -230,6 +232,121 @@ fn domain(bits: usize) -> Result<usize, VerifierError> {
         .ok()
         .and_then(|bits| 1usize.checked_shl(bits))
         .ok_or_else(|| failure("record equality is too wide"))
+}
+
+fn prefix_pyramid(point: &[F128]) -> Result<Vec<F128>, VerifierError> {
+    let top = domain(point.len())?;
+    let total = top
+        .checked_mul(2)
+        .ok_or_else(|| failure("record equality is too wide"))?
+        - 1;
+    let mut table = Vec::with_capacity(total);
+    table.push(F128::one());
+    for (level, &coord) in point.iter().enumerate() {
+        let len = 1usize << level;
+        let start = len - 1;
+        let dst = table.len();
+        table.resize(dst + 2 * len, F128::zero());
+        for i in 0..len {
+            let prev = table[start + i];
+            let hi = prev * coord;
+            table[dst + i] = prev + hi;
+            table[dst + len + i] = hi;
+        }
+    }
+    Ok(table)
+}
+
+#[derive(Clone)]
+pub(in crate::bitz::bridge) struct PrefixEq {
+    low: Arc<Vec<F128>>,
+    high: Arc<Vec<F128>>,
+    mid: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::bitz::bridge) enum PrefixSlice<'a> {
+    Full(&'a [F128]),
+    Factored {
+        low: &'a [F128],
+        high: &'a [F128],
+        shift: usize,
+    },
+}
+
+impl PrefixEq {
+    pub(in crate::bitz::bridge) fn new(point: &[F128]) -> Result<Self, VerifierError> {
+        let _ = domain(point.len())?;
+        let mid = point.len().div_ceil(2);
+        let (lo, hi) = point.split_at(mid);
+        let low = prefix_pyramid(lo)?;
+        let high = prefix_pyramid(hi)?;
+        #[cfg(all(test, not(target_os = "zkvm")))]
+        TILE_SCRATCH.with(|peak| peak.set(peak.get().max(low.capacity() + high.capacity())));
+        Ok(Self {
+            low: Arc::new(low),
+            high: Arc::new(high),
+            mid,
+        })
+    }
+
+    pub(in crate::bitz::bridge) fn prefix(&self, bits: usize) -> PrefixSlice<'_> {
+        if bits <= self.mid {
+            let start = (1usize << bits) - 1;
+            PrefixSlice::Full(&self.low[start..start + (1usize << bits)])
+        } else {
+            let lo_start = (1usize << self.mid) - 1;
+            let hi_bits = bits - self.mid;
+            let hi_start = (1usize << hi_bits) - 1;
+            PrefixSlice::Factored {
+                low: &self.low[lo_start..lo_start + (1usize << self.mid)],
+                high: &self.high[hi_start..hi_start + (1usize << hi_bits)],
+                shift: self.mid,
+            }
+        }
+    }
+}
+
+impl PrefixSlice<'_> {
+    #[inline]
+    pub(in crate::bitz::bridge) fn try_for_each<E>(
+        self,
+        range: Range<usize>,
+        scale: F128,
+        mut f: impl FnMut(usize, F128) -> Result<(), E>,
+    ) -> Result<(), E> {
+        match self {
+            Self::Full(table) if scale == F128::one() => {
+                for (offset, &w) in table[range.clone()].iter().enumerate() {
+                    f(range.start + offset, w)?;
+                }
+            }
+            Self::Full(table) => {
+                for (offset, &w) in table[range.clone()].iter().enumerate() {
+                    f(range.start + offset, scale * w)?;
+                }
+            }
+            Self::Factored { low, high, shift } => {
+                let width = 1usize << shift;
+                let mask = width - 1;
+                let mut pos = range.start;
+                while pos < range.end {
+                    let offset = pos & mask;
+                    let count = (range.end - pos).min(width - offset);
+                    let hi = if scale == F128::one() {
+                        high[pos >> shift]
+                    } else {
+                        scale * high[pos >> shift]
+                    };
+                    for (i, &lo) in low[offset..offset + count].iter().enumerate() {
+                        f(pos + i, hi * lo)?;
+                    }
+                    pos += count;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

@@ -1,6 +1,6 @@
 use super::{failure, CycleSupport, DyadicTile, MOpcode};
 use binary_jolt_kernels::router::cycle::Gathered;
-use jolt_field::F128;
+use jolt_field::{Zero, F128};
 use jolt_utils::par_collect_windows;
 use jolt_verifier::VerifierError;
 use rayon::prelude::*;
@@ -67,28 +67,7 @@ impl<'a> CycleOrder<'a> {
         cycles: &'a [usize],
         ranges: &[Range<usize>],
     ) -> Result<Self, VerifierError> {
-        if cycles.len() <= Self::CHUNK || ranges.is_empty() {
-            return Self::new(cycles);
-        }
-        let mut runs = Vec::with_capacity(ranges.len());
-        let mut next = 0;
-        for range in ranges {
-            let Some(run) = cycles.get(range.clone()).filter(|_| range.start == next) else {
-                return Self::new(cycles);
-            };
-            if !run.is_empty() {
-                runs.push((range.start, run));
-            }
-            next = range.end;
-        }
-        if next != cycles.len()
-            || !runs.par_iter().all(|(_, run)| is_sorted_par(run))
-            || u32::try_from(cycles.len() - 1).is_err()
-        {
-            return Self::new(cycles);
-        }
-        let last = runs.iter().filter_map(|(_, run)| run.last()).copied().max();
-        let Some(last) = last.and_then(|cycle| u32::try_from(cycle).ok()) else {
+        let Some((runs, last)) = sorted_runs(cycles, ranges, Self::CHUNK) else {
             return Self::new(cycles);
         };
         // Each run is ordered within one producer tile, so each bucket merges
@@ -101,17 +80,11 @@ impl<'a> CycleOrder<'a> {
         let keys = (0..buckets)
             .into_par_iter()
             .map(|bucket| {
-                let first = (bucket as u64) * width;
-                let end = first + width;
-                let pieces: Vec<(usize, &[usize])> = runs
-                    .iter()
-                    .filter_map(|&(base, run)| {
-                        let lo = run.partition_point(|&cycle| (cycle as u64) < first);
-                        let hi = lo + run[lo..].partition_point(|&cycle| (cycle as u64) < end);
-                        (lo != hi).then_some((base + lo, &run[lo..hi]))
-                    })
-                    .collect();
-                merge_bucket_keys(&pieces)
+                let pieces = bucket_pieces(&runs, bucket, width);
+                let total: usize = pieces.iter().map(|(_, part)| part.len()).sum();
+                let mut out = Vec::with_capacity(total);
+                out.extend(BucketMerge::new(pieces));
+                out
             })
             .collect();
         Ok(Self {
@@ -317,35 +290,121 @@ fn sift_down(heap: &mut [(u64, usize, &[usize])], mut i: usize) {
     }
 }
 
-fn merge_bucket_keys(pieces: &[(usize, &[usize])]) -> Vec<u64> {
-    let total: usize = pieces.iter().map(|(_, part)| part.len()).sum();
-    let mut keys = Vec::with_capacity(total);
-    if let [(base, part)] = pieces {
-        keys.extend(
-            part.iter()
-                .enumerate()
-                .map(|(o, &c)| (c as u64) << 32 | (*base + o) as u64),
-        );
-        return keys;
+/// Gathers one sparse cycle support directly from per-tile sorted cycle runs,
+/// avoiding a separate `CycleOrder` key buffer.
+pub(in crate::bitz::bridge) fn gather_runs(
+    cycles: &[usize],
+    ranges: &[Range<usize>],
+    accumulate: impl Fn(usize, &mut [F128]) + Sync,
+) -> Result<CycleSupport, VerifierError> {
+    if cycles.is_empty() {
+        return Ok(CycleSupport::default());
     }
-    let mut heap: Vec<(u64, usize, &[usize])> = pieces
+    if let Some((runs, last)) = sorted_runs(cycles, ranges, 4096) {
+        let buckets = cycles
+            .len()
+            .div_ceil(CycleOrder::CHUNK)
+            .min(4 * rayon::current_num_threads())
+            .max(1);
+        let width = (u64::from(last) + 1).div_ceil(buckets as u64);
+        let jobs = (0..buckets).into_par_iter().map(|bucket| {
+            BucketMerge::new(bucket_pieces(&runs, bucket, width))
+                .map(|key| ((key >> 32) as u32, record(key)))
+        });
+        return CycleSupport::gather_sorted(jobs, 1, accumulate)
+            .pop()
+            .map(Gathered::into_support)
+            .ok_or_else(|| failure("missing gathered cycle support"));
+    }
+    let entries: Vec<_> = cycles
         .iter()
-        .map(|&(base, part)| ((part[0] as u64) << 32 | base as u64, base, part))
+        .enumerate()
+        .map(|(rank, &cycle)| {
+            let mut sum = [F128::zero()];
+            accumulate(rank, &mut sum);
+            (cycle, sum[0])
+        })
         .collect();
-    for i in (0..heap.len() / 2).rev() {
-        sift_down(&mut heap, i);
+    CycleSupport::from_entries(entries).map_err(|e| failure(e.to_string()))
+}
+
+fn sorted_runs<'a>(
+    cycles: &'a [usize],
+    ranges: &[Range<usize>],
+    min_len: usize,
+) -> Option<(Vec<(usize, &'a [usize])>, u32)> {
+    if cycles.len() <= min_len || ranges.is_empty() || u32::try_from(cycles.len() - 1).is_err() {
+        return None;
     }
-    while let Some(&(head, base, part)) = heap.first() {
-        keys.push(head);
+    let mut runs = Vec::with_capacity(ranges.len());
+    let mut next = 0;
+    for range in ranges {
+        let run = cycles.get(range.clone()).filter(|_| range.start == next)?;
+        if !run.is_empty() {
+            runs.push((range.start, run));
+        }
+        next = range.end;
+    }
+    if next != cycles.len() || !runs.par_iter().all(|(_, run)| is_sorted_par(run)) {
+        return None;
+    }
+    let last = runs
+        .iter()
+        .filter_map(|(_, run)| run.last())
+        .copied()
+        .max()
+        .and_then(|cycle| u32::try_from(cycle).ok())?;
+    Some((runs, last))
+}
+
+fn bucket_pieces<'a>(
+    runs: &[(usize, &'a [usize])],
+    bucket: usize,
+    width: u64,
+) -> Vec<(usize, &'a [usize])> {
+    let first = (bucket as u64) * width;
+    let end = first + width;
+    runs.iter()
+        .filter_map(|&(base, run)| {
+            let lo = run.partition_point(|&cycle| (cycle as u64) < first);
+            let hi = lo + run[lo..].partition_point(|&cycle| (cycle as u64) < end);
+            (lo != hi).then_some((base + lo, &run[lo..hi]))
+        })
+        .collect()
+}
+
+struct BucketMerge<'a> {
+    heap: Vec<(u64, usize, &'a [usize])>,
+}
+
+impl<'a> BucketMerge<'a> {
+    fn new(pieces: Vec<(usize, &'a [usize])>) -> Self {
+        let mut heap: Vec<_> = pieces
+            .into_iter()
+            .map(|(base, part)| ((part[0] as u64) << 32 | base as u64, base, part))
+            .collect();
+        for i in (0..heap.len() / 2).rev() {
+            sift_down(&mut heap, i);
+        }
+        Self { heap }
+    }
+}
+
+impl Iterator for BucketMerge<'_> {
+    type Item = u64;
+
+    #[inline]
+    fn next(&mut self) -> Option<u64> {
+        let &(head, base, part) = self.heap.first()?;
         if part.len() > 1 {
             let rest = &part[1..];
-            heap[0] = ((rest[0] as u64) << 32 | (base + 1) as u64, base + 1, rest);
+            self.heap[0] = ((rest[0] as u64) << 32 | (base + 1) as u64, base + 1, rest);
         } else {
-            let _ = heap.swap_remove(0);
+            let _ = self.heap.swap_remove(0);
         }
-        if heap.len() > 1 {
-            sift_down(&mut heap, 0);
+        if self.heap.len() > 1 {
+            sift_down(&mut self.heap, 0);
         }
+        Some(head)
     }
-    keys
 }

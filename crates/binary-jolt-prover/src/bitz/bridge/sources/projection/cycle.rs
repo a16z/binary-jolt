@@ -1,5 +1,6 @@
 mod order;
 
+pub(in crate::bitz::bridge) use self::order::gather_runs;
 use self::order::CycleOrder;
 #[cfg(test)]
 use self::order::CycleView;
@@ -993,26 +994,13 @@ impl<'a> Weights<'a> {
         full_live: bool,
     ) -> Result<(Vec<PushedRead>, Vec<CycleSupport>), VerifierError> {
         let ranges = CycleOrder::tile_ranges(tiles).unwrap_or_default();
-        self.push_ranges(pointers, &ranges, scales, sources, full_live)
-    }
-
-    pub(in crate::bitz::bridge) fn push_ranges(
-        &self,
-        pointers: &Pointers,
-        tile_ranges: &[Range<usize>],
-        scales: &[Option<CycleScale>],
-        sources: usize,
-        full_live: bool,
-    ) -> Result<(Vec<PushedRead>, Vec<CycleSupport>), VerifierError> {
         let (compiled, pushed) = self.compile_pushed(pointers, scales, sources, full_live)?;
         let entries = compiled.build_supports(
             &pointers.cycles,
-            tile_ranges,
+            &ranges,
             scales,
             sources,
-            #[cfg(test)]
             Some(&self.visits),
-            #[cfg(test)]
             Some(&self.touched),
         )?;
         Ok((pushed, entries))

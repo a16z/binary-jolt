@@ -3,9 +3,9 @@ use super::cycles::{CycleRegistration, NativeCycles};
 use super::error;
 use super::members::BridgeMember;
 use super::native::NativeColumns;
-use super::sources::projection::cycle::{tile_equalities, tile_weights, CycleScale, Weights};
-use super::sources::projection::{accumulate_nibble_word, collapse_nibble_word};
-use super::sources::{GatherTables, Pointers};
+use super::sources::projection::cycle::{gather_runs, tile_equalities, tile_weights};
+use super::sources::projection::{accumulate_nibble_word, collapse_nibble_word, PrefixEq};
+use super::sources::{GatherTables, PushedRead};
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use crate::family::FamilyWitness;
@@ -16,7 +16,7 @@ use crate::stages::link::ports::{straddle::StraddleRead, PortRecord};
 use crate::state::{
     BinaryProofState, GatherSource, HostMembers, MemberGroup, TakeGatherPiece, TakeHostedOutcomes,
 };
-use binary_jolt_kernels::router::cycle::SparseCycleColumn;
+use binary_jolt_kernels::router::cycle::{CycleSupport, SparseCycleColumn};
 use binary_jolt_transcript::event::Sends;
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::bitz::bridge::straddle::{
@@ -382,87 +382,136 @@ impl Run {
             return Err(shape());
         }
         self.target = Some(*first.exit_fields.first().ok_or_else(shape)?);
-        let sources = self
+        let r_bit_eq = equality_table(r_bit).map_err(|_| shape())?;
+        let sources: Vec<_> = self
             .registrations
             .0
             .iter()
             .map(|r| r.trace.source)
-            .collect::<Vec<_>>();
+            .collect();
         let plan = self.registrations.plan();
         let native = NativeColumns::new(witness, log_t, &sources, plan.reads())?;
-        let mut weights = Vec::new();
-        let mut pushed = Vec::new();
-        let mut residual = F128::default();
-        for (registration, [source, ram]) in
-            self.registrations.0.iter().zip(outcomes.as_chunks::<2>().0)
-        {
-            residual += source.residual();
-            self.ram_residual += ram.residual();
-            let records = &family.straddles[registration.slot];
-            let reads = &family.straddle_reads[registration.slot];
-            if records.len() != reads.len() {
-                return Err(shape());
-            }
-            let cycles = records
-                .par_iter()
-                .with_min_len(4096)
-                .map(|record| record.cycle)
-                .collect();
-            let pointers = Pointers::sparse(cycles, 1 << log_t).map_err(error)?;
-            if reads
-                .par_iter()
-                .with_min_len(4096)
-                .any(|read| read.ordinal >= reads.len())
-            {
-                return Err(shape());
-            }
-            let mut rank = 0;
-            let mut tile_ranges = Vec::with_capacity(registration.trace.omega.term_count());
-            for tensor in registration.trace.omega.table_tensors() {
-                if tensor.start() != rank
-                    || tensor.low_log() != 0
-                    || tensor.table().len() != 1 << WORD_BITS
-                    || !tensor.fits(registration.geometry.records)
+        let trace = 1usize << log_t;
+        let alpha = self.alpha;
+        let built = self
+            .registrations
+            .0
+            .par_iter()
+            .zip(outcomes.as_chunks::<2>().0.par_iter())
+            .map(|(registration, [source, ram])| {
+                let records = &family.straddles[registration.slot];
+                let reads = &family.straddle_reads[registration.slot];
+                let live = reads.len();
+                if records.len() != live {
+                    return Err(shape());
+                }
+                let mut rank = 0;
+                let mut tile_ranges = Vec::with_capacity(registration.trace.omega.term_count());
+                let mut tile_meta = Vec::with_capacity(registration.trace.omega.term_count());
+                let mut max_point: &[F128] = &[];
+                for tensor in registration.trace.omega.table_tensors() {
+                    if tensor.start() != rank
+                        || tensor.low_log() != 0
+                        || tensor.table().len() != 1 << WORD_BITS
+                        || !tensor.fits(registration.geometry.records)
+                    {
+                        return Err(shape());
+                    }
+                    let bits = tensor.point().len();
+                    let end = u32::try_from(bits)
+                        .ok()
+                        .and_then(|b| 1usize.checked_shl(b))
+                        .and_then(|len| rank.checked_add(len))
+                        .filter(|&end| end <= live)
+                        .ok_or_else(shape)?;
+                    if bits > max_point.len() {
+                        max_point = tensor.point();
+                    }
+                    let scale = tensor.coefficient
+                        * tensor
+                            .table()
+                            .iter()
+                            .zip(&r_bit_eq)
+                            .map(|(&a, &b)| a * b)
+                            .sum::<F128>();
+                    tile_ranges.push(rank..end);
+                    tile_meta.push((bits, scale));
+                    rank = end;
+                }
+                if rank != live
+                    || registration
+                        .trace
+                        .omega
+                        .table_tensors()
+                        .iter()
+                        .any(|t| !max_point.starts_with(t.point()))
                 {
                     return Err(shape());
                 }
-                let end = u32::try_from(tensor.point().len())
-                    .ok()
-                    .and_then(|bits| 1usize.checked_shl(bits))
-                    .and_then(|len| rank.checked_add(len))
-                    .filter(|&end| end <= reads.len())
-                    .ok_or_else(shape)?;
-                tile_ranges.push(rank..end);
-                rank = end;
-            }
-            if rank != reads.len() {
-                return Err(shape());
-            }
-            let plan = Weights::new(
-                &[&registration.trace.omega],
-                registration.geometry.records,
-                r_bit,
-            )
-            .map_err(error)?;
-            let (mut reads_pushed, mut supports) = plan
-                .push_ranges(
-                    &pointers,
-                    &tile_ranges,
-                    &[Some(CycleScale {
-                        source: 0,
-                        alpha: self.alpha,
-                    })],
-                    1,
-                    false,
-                )
-                .map_err(error)?;
-            let support = supports.pop().ok_or_else(shape)?;
-            weights.push(
-                SparseCycleColumn::from_support(log_t, support)
+                let (cycles, unscaled) = if live == 0 {
+                    (Vec::new(), Vec::new())
+                } else {
+                    const CHUNK: usize = 4096;
+                    let prefix_eq = PrefixEq::new(max_point).map_err(error)?;
+                    let mut cycles = vec![0usize; live];
+                    let mut unscaled = vec![F128::zero(); live];
+                    cycles
+                        .par_chunks_mut(CHUNK)
+                        .zip(unscaled.par_chunks_mut(CHUNK))
+                        .enumerate()
+                        .try_for_each(|(chunk, (cyc_out, w_out))| {
+                            let start = chunk * CHUNK;
+                            let end = start + cyc_out.len();
+                            let mut tile = tile_ranges.partition_point(|r| r.end <= start);
+                            let mut pos = start;
+                            while pos < end {
+                                let range = &tile_ranges[tile];
+                                let seg_end = end.min(range.end);
+                                let (bits, scale) = tile_meta[tile];
+                                prefix_eq.prefix(bits).try_for_each(
+                                    pos - range.start..seg_end - range.start,
+                                    scale,
+                                    |local, weight| {
+                                        let rank = range.start + local;
+                                        let cycle = records[rank].cycle;
+                                        if cycle >= trace || reads[rank].ordinal >= live {
+                                            return Err(shape());
+                                        }
+                                        cyc_out[rank - start] = cycle;
+                                        w_out[rank - start] = weight;
+                                        Ok(())
+                                    },
+                                )?;
+                                pos = seg_end;
+                                tile += 1;
+                            }
+                            Ok::<_, BinaryJoltProverError>(())
+                        })?;
+                    (cycles, unscaled)
+                };
+                let support = if alpha.is_zero() || live == 0 {
+                    CycleSupport::default()
+                } else {
+                    gather_runs(&cycles, &tile_ranges, |rank, sums| {
+                        sums[0] += alpha * unscaled[rank];
+                    })
+                    .map_err(error)?
+                };
+                let weight = SparseCycleColumn::from_support(log_t, support)
                     .map_err(SumcheckError::backend)
-                    .map_err(ProverError::from)?,
-            );
-            pushed.push(reads_pushed.pop().ok_or_else(shape)?);
+                    .map_err(ProverError::from)?;
+                let pushed = PushedRead::from_checked(Arc::new(cycles), unscaled);
+                Ok((source.residual(), ram.residual(), weight, pushed))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut weights = Vec::with_capacity(built.len());
+        let mut pushed = Vec::with_capacity(built.len());
+        let mut residual = F128::default();
+        for (src_res, ram_res, weight, read) in built {
+            residual += src_res;
+            self.ram_residual += ram_res;
+            weights.push(weight);
+            pushed.push(read);
         }
         let completion = Arc::new(CycleCompletion::default());
         let terms = RegisterCycleTerms {
