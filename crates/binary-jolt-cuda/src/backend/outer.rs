@@ -3818,7 +3818,8 @@ mod tests {
     fn check_crossing_and_engine_parity() {
         const T: usize = 1 << 15;
         let cfg = Configuration::RV64I.with(Addon::Zicclsm);
-        let layout = Layout::new_with_configuration(T.ilog2(), cfg.min_log_ram(), 0, cfg).unwrap();
+        let layout =
+            Layout::new_with_configuration(T.ilog2() as usize, cfg.min_log_ram(), 0, cfg).unwrap();
         let mut code = vec![
             BytecodeRow {
                 variant: Some(Variant::SUCCESS),
