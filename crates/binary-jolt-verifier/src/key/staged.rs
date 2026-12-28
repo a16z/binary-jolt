@@ -7,7 +7,12 @@ use crate::admission::descriptor::{
 use crate::commitment::BitsCommitmentScheme;
 use crate::format::{FormatError, KeyKind};
 use crate::program::ProgramMode;
-use crate::transcript::{static_descriptor_session, SessionTranscript};
+use crate::transcript::{static_descriptor_session, Session, SessionTranscript};
+
+/// The guest advice convention `c` of a ZK key: 0, since no ZK row admits advice yet.
+/// A ZK static session absorbs `W(c)` after the registration digest, and the key's
+/// static slot starts with `byte(c)` (`specs/zk-formats.md`, S7).
+pub const ZK_KEY_CONVENTION: u8 = 0;
 
 pub(crate) fn check_metadata<S: BitsCommitmentScheme>(
     admission: &Admission,
@@ -93,6 +98,14 @@ pub(super) fn static_transcript_admitted<T: SessionTranscript>(
     program_digest: &[u8; 32],
     metadata: &ProgramMetadata,
 ) -> Result<T, KeyError> {
+    static_session(descriptor, program_digest, metadata).map(|session| T::from_session(&session))
+}
+
+pub(super) fn static_session(
+    descriptor: &RegistrationDescriptor,
+    program_digest: &[u8; 32],
+    metadata: &ProgramMetadata,
+) -> Result<Session, KeyError> {
     if descriptor.fields().configuration != metadata.profile.configuration()
         || descriptor.fields().program_modes & 2 == 0
     {
@@ -104,6 +117,11 @@ pub(super) fn static_transcript_admitted<T: SessionTranscript>(
         descriptor.digest(),
         descriptor.hash_suite(),
         metadata.profile.configuration(),
+        descriptor
+            .is_zero_knowledge()
+            .then(|| u8::try_from(descriptor.fields().parameter_set))
+            .transpose()
+            .map_err(|_| DomainError::Context("static transcript"))?,
         [
             profile,
             pc_base,
