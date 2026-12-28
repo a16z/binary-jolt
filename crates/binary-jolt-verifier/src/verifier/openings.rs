@@ -197,10 +197,20 @@ pub(super) fn finish_stages<
             )
         });
     }
+    if let Some((_, claim)) = &memory.advice_eval {
+        let weights = column_weights(&claim.column_point);
+        domain.oblige_trace(|domain| {
+            let value = read_claim(domain, &claim.columns, &weights);
+            let read = TraceRead::Advice {
+                row_point: claim.row_point.clone(),
+                column_point: claim.column_point.clone(),
+            };
+            (value, read)
+        });
+    }
     memory_bytecode::lookup::verify_stream(checked, memory.endpoint.take(), &mut channel, domain)?;
     memory_bytecode::stall::verify_stream(checked, &mut channel, domain)?;
     cut::verify_stream(cut::host(checked), &mut channel, domain)?;
-    // No joint opening binds the advice host's exit yet.
     memory_prefix::verify_stream(memory.prefix.take(), &mut channel, domain)?;
     Ok(Stages {
         channel,

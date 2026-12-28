@@ -60,8 +60,8 @@ impl FinalizerSites {
 /// `n_bc = 1` leaves the longest padding-bit run.
 pub const PRICED_BYTECODE_EXPONENT: usize = 1;
 
-/// The largest advice capacity `A`, in bytes, that the private trace rows price. An
-/// advised ZK row whose statement cap exceeds it is refused.
+/// The largest advice capacity `A`, in bytes, that the advised private trace rows price.
+/// An advised ZK row whose statement cap exceeds it is refused.
 pub const PRICED_ADVICE_BYTES: u64 = 1 << 12;
 
 /// The fields of the private packing message: `U_0, …, U_127` and `A`.
@@ -437,24 +437,45 @@ pub fn advice_cells(capacity: u64) -> Option<u64> {
 
 /// The public fields a version-1 private single carries at level 0: the shape cells of its
 /// `shape_bits` shape bits, the [`front_pads`] and [`committed_pads`] at the largest
-/// bytecode, RAM and image exponents that descriptor validation admits, the
-/// [`advice_cells`] at [`PRICED_ADVICE_BYTES`], an assumed allowance of 70 residual cells
-/// and the 129 bridge fields (`specs/zk-whir.md`, "Ordinary layout"). A smaller program,
-/// or one without advice, zero-fills the cells it does not use.
+/// bytecode, RAM and image exponents that descriptor validation admits, an assumed
+/// allowance of 70 residual cells and the 129 bridge fields (`specs/zk-whir.md`, "Ordinary
+/// layout"). A smaller program zero-fills the cells it does not use.
 pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
     let pads = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
-    let advice = advice_cells(PRICED_ADVICE_BYTES)?;
     shape_bits
         .div_ceil(128)
-        .checked_add(pads + committed + advice + 70 + 129)
+        .checked_add(pads + committed + 70 + 129)
+}
+
+/// The private trace rows a carry prices: the general rows, or the advised rows of a
+/// single with advice, which also carry the [`advice_cells`] at [`PRICED_ADVICE_BYTES`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum CarryMode {
+    General,
+    Advised,
+}
+
+impl CarryMode {
+    pub const ALL: [CarryMode; 2] = [CarryMode::General, CarryMode::Advised];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            CarryMode::General => "general",
+            CarryMode::Advised => "advised",
+        }
+    }
 }
 
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
-/// exponent [`PRICED_BYTECODE_EXPONENT`].
-pub fn private_trace_carry(log_T: u32) -> Option<u64> {
-    private_carry(log_T, single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?)
+/// exponent [`PRICED_BYTECODE_EXPONENT`], plus the advice cells of `mode`.
+pub fn private_trace_carry(log_T: u32, mode: CarryMode) -> Option<u64> {
+    let carry = private_carry(log_T, single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?)?;
+    match mode {
+        CarryMode::General => Some(carry),
+        CarryMode::Advised => carry.checked_add(advice_cells(PRICED_ADVICE_BYTES)?),
+    }
 }
 
 /// `pow2ceil(D)`: the span a transform zero-extends a lane of `D`

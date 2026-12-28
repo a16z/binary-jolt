@@ -9,10 +9,15 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Mutex;
 
+use binary_jolt_arith::Configuration;
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::prover::{self, wire_log::capture};
-use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program};
+use binary_jolt_prover::test_programs::{
+    asm, program_words_fixture_advised, program_words_fixture_with_facts, Program,
+};
+use binary_jolt_verifier::admission::descriptor::{ContinuationScope, RegistrationDescriptor};
+use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::advice::AdvicePolicy;
 use binary_jolt_verifier::error::{BinaryJoltVerifierError as Error, ProofDecodeError};
 use binary_jolt_verifier::format::FormatError;
@@ -24,7 +29,9 @@ use binary_jolt_zk_common::{EventId, Message, Sends, F128};
 use binary_jolt_zk_prover::{prove_changed, Seed, ZkDriver};
 use binary_jolt_zk_verifier::opening::OpeningError;
 use binary_jolt_zk_verifier::residual::{Grinds, Site};
-use binary_jolt_zk_verifier::{verify, Context, EntryError, Front, ResidualError, ResidualProof};
+use binary_jolt_zk_verifier::{
+    verify, Context, EntryError, Front, ResidualError, ResidualProof, ZkBits,
+};
 
 const ONE: F128 = F128::from_raw(1);
 
@@ -323,7 +330,8 @@ fn wire_classes(byte: u8) -> bool {
             hit: false,
         };
         let changes = (&mut change, zero_traces as fn(&mut [F128]));
-        let joint = prove_changed(&zk, &statement, &witness, &backend, seed(), changes);
+        let secret = (seed(), None);
+        let joint = prove_changed(&zk, &statement, &witness, &backend, secret, changes);
         let joint = joint.unwrap();
         assert!(change.hit, "{class}");
         let error = verify(&joint, &context, verifier).unwrap_err();
@@ -342,4 +350,73 @@ fn wire_classes(byte: u8) -> bool {
         assert!(first, "{class}: {error:?}");
     }
     true
+}
+
+// keep: (e) an advised kind-8 Single verifies, its proof's layout and length do
+// not depend on the advice length below the cap, and a changed advice claim,
+// which only the advice source of the joint opening binds, fails there.
+#[test]
+fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
+    let backend = BinaryJoltBackend::optimized();
+    let (mode, configuration) = (ProgramMode::Committed, Configuration::RV64I);
+    let fixture = Admission::fixture::<ZkBits>(configuration, mode);
+    let mut fields = fixture.selected_row().fields().clone();
+    fields.continuation_scope = ContinuationScope::SingleAdvised;
+    fields.statement_caps.advice_bytes_max = 1 << 12;
+    let admission = Admission::admit(
+        DescriptorPolicy::experimental(),
+        &RegistrationDescriptor::new(fields).unwrap().encode(),
+    )
+    .unwrap();
+    let words = [vec![asm::addi(5, 0, 1); 15], vec![asm::jolt_success()]].concat();
+    let fixture = |advice: &[u8]| {
+        let program = (Program::ShiftXor, 4);
+        let advised = (&admission, advice);
+        program_words_fixture_advised::<ZkDriver>(
+            program,
+            words.clone(),
+            (mode, configuration),
+            advised,
+        )
+    };
+    let prove = |advice: &[u8], change: &mut Change| {
+        let (statement, zk, witness, _) = fixture(advice);
+        let secret = (Seed::new([7; 32]), Some(advice));
+        let changes = (change, zero_traces as fn(&mut [F128]));
+        let run = || prove_changed(&zk, &statement, &witness, &backend, secret, changes);
+        let (proof, mut items) = capture(run);
+        let verifier = zk.verifier();
+        let digest = verifier.admission().selected_row().digest();
+        let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Require, 1);
+        let verified = verify(&proof.unwrap(), &context.unwrap(), verifier);
+        let items = items.pop().unwrap().into_iter();
+        (
+            verified,
+            items
+                .map(|item| (item.label, item.range))
+                .collect::<Vec<_>>(),
+        )
+    };
+    // The advice reduction sends its columns once, so this change never hits.
+    let honest = || Change {
+        at: ("advice.reduction", Message::Output, 1),
+        field: 0,
+        hit: false,
+    };
+    let (short, long) = (
+        prove(&[3; 5], &mut honest()),
+        prove(&[9; 3000], &mut honest()),
+    );
+    short.0.unwrap();
+    long.0.unwrap();
+    assert_eq!(short.1, long.1);
+    let mut change = Change {
+        at: ("advice.reduction", Message::Output, 0),
+        ..honest()
+    };
+    let (error, _) = prove(&[3; 5], &mut change);
+    assert!(change.hit);
+    let error = error.unwrap_err();
+    let joint_opening = matches!(whir(&error), Some(WhirError::ClosingIdentityMismatch));
+    assert!(joint_opening, "{error:?}");
 }

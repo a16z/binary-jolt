@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use binary_jolt_arith::LOG_T_MAX;
 use binary_jolt_verifier::grinding::policy::DEFAULT_MAX_BITS;
-use binary_jolt_verifier::whir::lanes::private_trace_carry;
+use binary_jolt_verifier::whir::lanes::{private_trace_carry, CarryMode};
 use binary_jolt_verifier::whir::params::LevelKind;
 use binary_jolt_verifier::whir::params::{ParameterSet, MAX_DOMAIN_VARIABLES};
 use num::bigint::BigUint;
@@ -329,14 +329,15 @@ pub fn search_row(id: RowId, max_bits: u32) -> Option<Row> {
     finish(id, max_bits, best)
 }
 
-/// The smallest private (zero-knowledge) trace row at logical size `t` with `carry` fields
-/// after the trace at level 0, over every root width `3 <= k_0 <= LEAF_WIDTH_MAX`, the
+/// The smallest private (zero-knowledge) trace row at logical size `t` with the carry of
+/// `mode` after the trace at level 0, over every root width `3 <= k_0 <= LEAF_WIDTH_MAX`, the
 /// geometry and the agreement grid of the first trace set's rate and shrink: every level
 /// folds at least three variables, samples fewer positions than it has leaves and sizes
 /// its lanes from its queries. Ties in bytes and bits go to the lexicographically least
 /// fields.
-pub fn search_private_row(t: u32, carry: u64) -> Option<Row> {
-    let id = RowId::Private { t, carry };
+pub fn search_private_row(t: u32, mode: CarryMode) -> Option<Row> {
+    let carry = private_trace_carry(t, mode)?;
+    let id = RowId::Private { t, carry, mode };
     let (r0, step) = rates(id);
     let mu = id.mu();
     let roots: Vec<Shape> = (3..=LEAF_WIDTH_MAX.min(mu - 1))
@@ -386,14 +387,15 @@ pub fn has_row(t: u32, set: ParameterSet) -> bool {
 
 /// Every row of the manifest of `candidates`, in manifest order: trace-role rows by
 /// (t, set), statics by `b_s`, snapshots by `s`; or, for the zero-knowledge list, one
-/// private trace row per `log T` in `1..=LOG_T_MAX` at its ordinary carry, which each has.
+/// private trace row per carry mode and `log T` in `1..=LOG_T_MAX`, which each has.
 pub fn jobs(candidates: &Candidates) -> Vec<RowId> {
     if candidates.zk_set().is_some() {
-        return (1..=u32::from(LOG_T_MAX))
-            .filter_map(|t| {
-                Some(RowId::Private {
-                    t,
-                    carry: private_trace_carry(t)?,
+        return CarryMode::ALL
+            .into_iter()
+            .flat_map(|mode| {
+                (1..=u32::from(LOG_T_MAX)).filter_map(move |t| {
+                    let carry = private_trace_carry(t, mode)?;
+                    Some(RowId::Private { t, carry, mode })
                 })
             })
             .collect();
@@ -438,7 +440,7 @@ pub fn generate(
         .map(|&i| {
             let id = ids[i];
             let row = match id {
-                RowId::Private { t, carry } => search_private_row(t, carry),
+                RowId::Private { t, mode, .. } => search_private_row(t, mode),
                 _ => search_row(id, DEFAULT_MAX_BITS),
             }
             .ok_or(NoSchedule(id))?;
@@ -548,7 +550,7 @@ mod tests {
         assert_eq!(padding_draws(15, 17, 383), [(false, 16), (true, 0)]);
         assert_eq!(padding_draws(16, 17, 0), []);
         for t in [11, 12, 15, 16] {
-            let row = search_private_row(t, private_trace_carry(t).unwrap()).unwrap();
+            let row = search_private_row(t, CarryMode::General).unwrap();
             let level0 = &row.levels[0].level;
             assert_eq!(level0.k + level0.c, 17, "t={t}");
             let (phases, _) = entry_phases(level0, 0, None, row.id);

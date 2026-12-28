@@ -1,10 +1,10 @@
 use super::{
-    check, ComponentMapError, ZkLevel, ZkSite, ZkTraceRow, ZK_SCHEDULED_SET, ZK_TRACE_ROWS,
-    ZK_TRACE_SITES,
+    check, ComponentMapError, ZkLevel, ZkSite, ZkTraceRow, ZK_ADVISED_ROWS, ZK_ADVISED_SITES,
+    ZK_SCHEDULED_SET, ZK_TRACE_ROWS, ZK_TRACE_SITES,
 };
-use crate::whir::lanes::LaneRows;
+use crate::whir::lanes::{CarryMode, LaneRows};
 
-// keep: (e) a map that misses, repeats or swaps one record, has an empty row, meets a suite no record admits, or keeps a record's ID over a narrow fold, no queries, another row's carry or another row's geometry refuses
+// keep: (e) a map that misses, repeats or swaps one record, has an empty row, meets a suite no record admits, or keeps a record's ID over a narrow fold, no queries, another row's carry, another row's geometry or another mode's carry refuses
 #[test]
 #[expect(
     clippy::expect_used,
@@ -120,10 +120,12 @@ fn a_missing_repeated_or_swapped_record_refuses() {
         (&recarried_rows, &recarried, sha3, incompatible(1, 0)),
         (&relabelled_rows, &relabelled, sha3, incompatible(17, 0)),
     ];
+    let check = |rows, sites, mode, suite| check((rows, sites), mode, ZK_SCHEDULED_SET, suite, 2);
     for (rows, sites, suite, expected) in cases {
-        assert_eq!(
-            check(rows, sites, ZK_SCHEDULED_SET, suite, 1 << 1),
-            expected
-        );
+        assert_eq!(check(rows, sites, CarryMode::General, suite), expected);
     }
+    let advised = (ZK_ADVISED_ROWS, ZK_ADVISED_SITES);
+    assert_eq!(check(advised.0, advised.1, CarryMode::Advised, sha3), Ok(true));
+    let general = check(advised.0, advised.1, CarryMode::General, sha3);
+    assert_eq!(general, incompatible(1, 0));
 }

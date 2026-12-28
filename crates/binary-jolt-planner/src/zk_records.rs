@@ -4,6 +4,7 @@
 //! (`specs/zk-whir.md`, "Catalogue and certification").
 
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
+use binary_jolt_verifier::whir::lanes::CarryMode;
 use binary_jolt_verifier::HashSuite;
 use serde_json::{json, Value};
 
@@ -20,16 +21,17 @@ const ZK_SCHEDULE_VERSION: u32 = 1;
 /// prices.
 const ZK_SUITES: [HashSuite; 2] = [HashSuite::Sha3_256, HashSuite::Keccak256];
 
-/// A record's identity: its set, role, logical trace exponent and level.
-fn id(t: u32, level: usize) -> Value {
-    json!({ "set": ZK_TRACE_SET, "role": Role::Trace.name(), "t": t, "level": level })
+/// A record's identity: its set, role, carry mode, logical trace exponent and level.
+fn id(mode: CarryMode, t: u32, level: usize) -> Value {
+    let role = Role::Trace.name();
+    json!({ "set": ZK_TRACE_SET, "role": role, "mode": mode.name(), "t": t, "level": level })
 }
 
 /// The records of `certified`, row by row and level by level.
 pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, ManifestError> {
     let mut records = Vec::new();
     for (row, _) in certified.rows() {
-        let RowId::Private { t, .. } = row.id else {
+        let RowId::Private { t, mode, .. } = row.id else {
             return Err(ManifestError::new(format!(
                 "{} is not a private row",
                 row.id
@@ -54,12 +56,12 @@ pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, Manifest
             let neighbour = |other: Option<usize>| {
                 let other = other.filter(|&other| other <= last);
                 other
-                    .map(|other| id(t, other))
+                    .map(|other| id(mode, t, other))
                     .into_iter()
                     .collect::<Vec<_>>()
             };
             records.push(json!({
-                "id": id(t, index),
+                "id": id(mode, t, index),
                 "suites": ZK_SUITES.map(HashSuite::id),
                 "model": "none",
                 "placement_rule_version": PLACEMENT_RULE_VERSION,

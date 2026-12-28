@@ -1,5 +1,5 @@
 #[cfg(any(test, feature = "test-utils"))]
-use super::component_map::{covers, joins};
+use super::component_map::{carry_mode, covers, joins};
 use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor, ZK_BACKEND};
 #[cfg(any(test, feature = "test-utils"))]
 use crate::admission::AdmissionError;
@@ -100,8 +100,9 @@ impl DescriptorFields {
             return Err(AdmissionError::AdviceUnpriced { cap, limit });
         }
         let trace_bits = self.sizes.trace_bits;
-        let joined = !self.joins_static() || joins(trace_bits);
-        Ok((covers(set, self.hash_suite, trace_bits)? && joined).then_some(route))
+        let mode = carry_mode(route);
+        let joined = !self.joins_static() || joins(mode, trace_bits);
+        Ok((covers(mode, set, self.hash_suite, trace_bits)? && joined).then_some(route))
     }
 }
 

@@ -84,19 +84,20 @@ impl StaticWire for StaticSlot {
     }
 }
 
-/// Binds the private trace commitment `root || answers` of `row` on its
-/// private trace `schedule`: `W(set)` in place of the wire prefix, then the
-/// root, the sample draws and the answers (`specs/zk-formats.md`, "Standalone
-/// commitment C"). The trace's level `ℓ` is the Single session's commitment
-/// `ℓ`; a join's tail trees follow it ([`join_tags`]).
+/// Binds the private commitment `root || answers` of `row` on its private
+/// `schedule`: `W(set)` in place of the wire prefix, then the root, the sample
+/// draws and the answers (`specs/zk-formats.md`, "Standalone commitment C").
+/// The tree of `object` is the first that the session of `role` with `nonce`
+/// creates, and its level `ℓ` is the session's commitment `ℓ`; a join's tail
+/// trees follow the trace's ([`join_tags`]).
 pub(crate) fn bind_trace<T: SessionTranscript>(
     row: &RegistrationDescriptor,
     schedule: Schedule,
-    nonce: &[u8; 16],
+    (nonce, role, object): (&[u8; 16], Role, Object),
     (root, samples): ([u8; 32], Vec<F128>),
     transcript: &mut T,
 ) -> Result<PrivateTrace, WhirError> {
-    let (role, object) = (Role::Single.code(), Object::Trace.code());
+    let (role, object) = (role.code(), object.code());
     let levels = 0..schedule.levels().len() as u64;
     let tags = levels.map(|l| tree_tag(nonce, [role, 0, object, l, l]));
     transcript.append(&u64::from(row.fields().parameter_set));

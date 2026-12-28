@@ -3,7 +3,11 @@
 
 mod owned;
 
-use super::{advice::AdviceReplay, bigint::RecordInput, ProverPreprocessing};
+use super::{
+    advice::{AdviceReplay, HiddenAdvice},
+    bigint::RecordInput,
+    ProverPreprocessing,
+};
 use crate::bitz::front::shape;
 use crate::continuation::capacity::CapacityPolicy;
 use crate::family::{
@@ -270,6 +274,24 @@ impl WitnessAdmission {
         witness: &BinaryJoltWitness,
     ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
         Self::new_with_advice(preprocessing, statement, witness, None)
+    }
+
+    /// Admits `witness` under `statement` with the zero-knowledge genesis `advice`, whose
+    /// words open the initial RAM.
+    pub fn new_hidden<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &BinaryJoltWitness,
+        advice: &HiddenAdvice,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        let purpose = IntegerAdmission::Hidden(advice);
+        Self::with_rows(
+            preprocessing,
+            statement,
+            witness,
+            AdmissionRows::Supplied,
+            purpose,
+        )
     }
 
     /// Admits a narrow witness with a device-resident bigint source, keeping
@@ -631,6 +653,15 @@ pub(super) enum IntegerAdmission<'a> {
     Untrusted(&'a AdviceReplay),
     ResidentGenesis(&'a AdviceIdentity),
     Imported,
+    /// A zero-knowledge genesis, whose advice binds no clear identity.
+    Hidden(&'a HiddenAdvice),
+}
+
+impl IntegerAdmission<'_> {
+    /// Whether the header carries a clear advice identity.
+    fn advised(self) -> bool {
+        !matches!(self, Self::Full | Self::Hidden(_))
+    }
 }
 
 fn admit_with_purpose<'a, 'w, S: BitsCommitmentDriver>(
@@ -770,7 +801,7 @@ pub(super) fn admit_owned_with_base_in_pool<'a, 'w, S: BitsCommitmentDriver>(
             log_T,
             log_K_ram,
             witness.final_pc,
-            !matches!(purpose, IntegerAdmission::Full),
+            purpose.advised(),
         )
     })?;
     validate_witness_geometry(&checked, witness, packed)?;
@@ -968,7 +999,7 @@ fn admit_counted_in_pool<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
             log_T,
             log_K_ram,
             witness.final_pc,
-            !matches!(purpose, IntegerAdmission::Full),
+            purpose.advised(),
         )
     })?;
     catch_worker_panic("witness admission validate", || {
@@ -1278,6 +1309,14 @@ fn validate_witness_initial_ram<S: BitsCommitmentDriver>(
                     .words()
                     .chain(preprocessing.initial_ram_words(checked)))
                 {
+                    return Err(AdviceError::Replay.into());
+                }
+            }
+            IntegerAdmission::Hidden(advice) => {
+                let words = advice
+                    .words()
+                    .chain(preprocessing.initial_ram_words(checked));
+                if !witness.initial_ram.iter().copied().eq(words) {
                     return Err(AdviceError::Replay.into());
                 }
             }

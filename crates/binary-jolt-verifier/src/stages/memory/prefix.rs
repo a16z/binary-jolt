@@ -3,7 +3,7 @@
 
 use crate::advice::AdviceRegion;
 use crate::commitment::BitsCommitmentScheme;
-use crate::domain::{StageDomain, Sum};
+use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::grinding::GrindBits;
 use crate::points::{eq, eq_index};
@@ -47,7 +47,8 @@ pub fn draw(
     Ok((tau, [draw()?, draw()?, draw()?, draw()?]))
 }
 
-/// Runs the host on `region`.
+/// Runs the host on `region` and obliges its exit lanes: `z` and `z⁺` on the shape
+/// stream's prefix column, the byte on the advice source.
 pub fn verify_stream<'a, T: FieldTranscript<F128>, D: StageDomain>(
     region: Option<AdviceRegion>,
     channel: &mut Channel<'a, impl Source<'a>, T>,
@@ -66,7 +67,16 @@ pub fn verify_stream<'a, T: FieldTranscript<F128>, D: StageDomain>(
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&Numbered::new(STAGE).next(Message::Output, Encoding::Vector, LANES));
     let lanes = domain.private_array(sent)?;
-    check(domain, (&tau, &point), coefficients, &lanes, &claim)
+    check(domain, (&tau, &point), coefficients, &lanes, &claim)?;
+    let [z, next, byte] = lanes;
+    let prefix = |shift| TraceRead::Prefix {
+        point: point.clone(),
+        shift,
+    };
+    domain.oblige_trace(|_| (z, prefix(false)));
+    domain.oblige_trace(|_| (next, prefix(true)));
+    domain.oblige_trace(|_| (byte, TraceRead::AdviceBytes { point: point.clone() }));
+    Ok(())
 }
 
 /// Checks the schedule difficulty of an initial host draw group of `loss`

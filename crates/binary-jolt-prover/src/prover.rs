@@ -8,8 +8,8 @@
 //! [`CpuBackend`].
 mod admission;
 pub(crate) mod advice;
-pub use advice::advice_identity;
 use advice::ProverAdvice;
+pub use advice::{advice_identity, HiddenAdvice};
 pub mod backend;
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;

@@ -1,5 +1,5 @@
 //! The component map of the one scheduled zero-knowledge source, the single trace outside
-//! BitZ: its rows and the component ID and schedule record of each commitment site, all
+//! BitZ: its general and advised rows and the component ID and schedule record of each commitment site, all
 //! generated from the certified manifest and its records. A committed program's join with
 //! its static table derives its sites from these records ([`joins`]) until joined-site
 //! records come with the joint certificate. Advice records attach with the advised routes
@@ -11,8 +11,8 @@ use thiserror::Error;
 use super::{contains, RegistrationDescriptor, Route, ZkProfile, ZK_BACKEND, ZK_SETS};
 use crate::whir::error::WhirError;
 use crate::whir::lanes::{
-    padding_runs, private_trace_carry, private_trace_mu, single_shape_bits, FinalizerSites,
-    LaneDimensions, LaneRows, PRICED_BYTECODE_EXPONENT,
+    padding_runs, private_trace_carry, private_trace_mu, single_shape_bits, CarryMode,
+    FinalizerSites, LaneDimensions, LaneRows, PRICED_BYTECODE_EXPONENT,
 };
 use crate::whir::params::{
     schedule_grind_bits, Level, LevelKind, LevelParameters, Queries, Schedule,
@@ -146,25 +146,49 @@ fn row(rows: &[ZkTraceRow], log_T: u32) -> Result<Option<&ZkTraceRow>, Component
     }
 }
 
-/// Whether the schedule has a row for every trace exponent of `trace_bits` (one bit per
-/// `log T`) under hash suite `suite`, after checking the map for `set`.
-pub(super) fn covers(set: u8, suite: u16, trace_bits: u64) -> Result<bool, ComponentMapError> {
-    check(ZK_TRACE_ROWS, ZK_TRACE_SITES, set, suite, trace_bits)
+/// The rows and sites of `mode`'s private trace schedule.
+fn schedule(mode: CarryMode) -> (&'static [ZkTraceRow], &'static [ZkSite]) {
+    match mode {
+        CarryMode::General => (ZK_TRACE_ROWS, ZK_TRACE_SITES),
+        CarryMode::Advised => (ZK_ADVISED_ROWS, ZK_ADVISED_SITES),
+    }
+}
+
+/// The carry mode of `route`: a single with advice opens the advised rows.
+pub(super) fn carry_mode(route: Route) -> CarryMode {
+    if route == Route::SingleAdvice {
+        CarryMode::Advised
+    } else {
+        CarryMode::General
+    }
+}
+
+/// Whether `mode`'s schedule has a row for every trace exponent of `trace_bits` (one bit
+/// per `log T`) under hash suite `suite`, after checking the map for `set`.
+pub(super) fn covers(
+    mode: CarryMode,
+    set: u8,
+    suite: u16,
+    trace_bits: u64,
+) -> Result<bool, ComponentMapError> {
+    let (rows, sites) = schedule(mode);
+    check((rows, sites), mode, set, suite, trace_bits)
 }
 
 /// Whether a committed row can derive its join's sites from the trace schedule at every
 /// trace exponent of `trace_bits`: level 0 folds [`Schedule::PRIVATE_STATIC_K`], and a
 /// later level's entry gives the tail's (`specs/zk-whir.md`, "Joint entrance").
 #[cfg(any(test, feature = "test-utils"))]
-pub(super) fn joins(trace_bits: u64) -> bool {
+pub(super) fn joins(mode: CarryMode, trace_bits: u64) -> bool {
+    let (rows, sites) = schedule(mode);
     let mut requested = (0..u64::BITS).filter(|bit| trace_bits >> bit & 1 == 1);
     requested.all(|log_T| {
         let width = |s: &ZkSite| usize::try_from(s.record.k) == Ok(Schedule::PRIVATE_STATIC_K);
         let first = |s: &&ZkSite| (s.log_T, s.level) == (log_T, 0);
-        let levels = ZK_TRACE_ROWS
+        let levels = rows
             .iter()
             .any(|row| row.log_T == log_T && row.levels >= 2);
-        levels && ZK_TRACE_SITES.iter().find(first).is_some_and(width)
+        levels && sites.iter().find(first).is_some_and(width)
     })
 }
 
@@ -184,15 +208,19 @@ impl RegistrationDescriptor {
             parameter_set: set.unwrap_or(u8::MAX),
         };
         // The row admits the exponent, and the map schedules it for the row's set and suite.
+        let route = self.route.filter(|r| matches!(r, Route::Single | Route::SingleAdvice));
+        let mode = route.map_or(CarryMode::General, carry_mode);
+        let (rows, sites) = schedule(mode);
         let admitted = fields.commitment_backend == ZK_BACKEND
-            && self.route == Some(Route::Single)
+            && route.is_some()
             && contains(fields.sizes.trace_bits, log_rows);
+        let covered = |set| covers(mode, set, fields.hash_suite, 1 << log_T) == Ok(true);
         let row = set
-            .filter(|&set| admitted && covers(set, fields.hash_suite, 1 << log_T) == Ok(true))
-            .and_then(|_| row(ZK_TRACE_ROWS, log_T).ok().flatten())
+            .filter(|&set| admitted && covered(set))
+            .and_then(|_| row(rows, log_T).ok().flatten())
             .ok_or(missing)?;
         let record = |level| {
-            let site = ZK_TRACE_SITES
+            let site = sites
                 .iter()
                 .find(|s| (s.log_T, s.level) == (log_T, level));
             site.map(|site| &site.record)
@@ -266,8 +294,8 @@ impl RegistrationDescriptor {
 /// `set`, at most once, and every level of every row has a site whose record [`follows`]
 /// the level before it.
 fn check(
-    rows: &[ZkTraceRow],
-    sites: &[ZkSite],
+    (rows, sites): (&[ZkTraceRow], &[ZkSite]),
+    mode: CarryMode,
     set: u8,
     suite: u16,
     trace_bits: u64,
@@ -297,7 +325,7 @@ fn check(
         for level in 0..row.levels.max(1) {
             let site = sites.iter().find(|s| (s.log_T, s.level) == (log_T, level));
             let site = site.ok_or(ComponentMapError::Absent { log_T, level })?;
-            if !follows(row, records.last().copied(), site, suite) {
+            if !follows((row, mode), records.last().copied(), site, suite) {
                 return Err(incompatible(level));
             }
             records.push(&site.record);
@@ -311,9 +339,14 @@ fn check(
 /// The record of `site` names its site and its neighbours, admits `suite` and the current
 /// versions, and has lanes in the layout of its stored carry, with `last` and the base pair
 /// on the row's last level only. Level 0 opens the `mu` variables and carries the fields
-/// of its trace exponent at the set's rate; each later level shrinks the domain by the
+/// of its trace exponent and carry mode at the set's rate; each later level shrinks the domain by the
 /// set's shrink.
-fn follows(row: &ZkTraceRow, previous: Option<&ZkLevel>, site: &ZkSite, suite: u16) -> bool {
+fn follows(
+    (row, mode): (&ZkTraceRow, CarryMode),
+    previous: Option<&ZkLevel>,
+    site: &ZkSite,
+    suite: u16,
+) -> bool {
     let (record, level) = (&site.record, site.level);
     let last = level + 1 == row.levels;
     let id = |level| ZkRecordId {
@@ -339,7 +372,7 @@ fn follows(row: &ZkTraceRow, previous: Option<&ZkLevel>, site: &ZkSite, suite: u
                     && d.checked_sub(c) == Some(rate)
                     && k + c == row.mu
                     && row.mu == private_trace_mu(row.log_T)
-                    && private_trace_carry(row.log_T) == Some(row.carry)
+                    && private_trace_carry(row.log_T, mode) == Some(row.carry)
             }
             Some(p) => {
                 record.entry == ZkEntry::Shrink(shrink) && p.d.checked_sub(d) == Some(shrink)

@@ -242,7 +242,7 @@ of the private router fold with the chunk product of `reduce.cycles` when
 `d_bc ≥ 2`.
 Both are largest at the largest exponents that descriptor validation admits,
 `n_bc = 28` and `log_K_ram = 32`, where `d_bc = d_ram = 9` and
-`G + I = 770 + 28 log_T`. One row per `log_T`
+`G + I = 770 + 28 log_T`. One general row per `log_T`
 prices every program at that maximum, and a smaller program zero-fills
 the pads it does not use. A committed program's front adds at most
 `515 + 2m + 4 [d_bc ≥ 2]` pads over `2^m` image words, exactly that many when
@@ -255,13 +255,13 @@ it at `m = 26` and `d_bc = 9`, which gives 571. An advised genesis of capacity
 `A = 2^a` bytes adds `A/128 + 6a + 251` cells: the `A` bits of its `z` prefix in
 the shape stream, the advice host's `a` rounds of degree 3 and its three exit
 lanes, and the advice reduction's evaluation, `a − 3` rounds of degree 3 and 256
-columns. The row prices a 4 KiB cap (`a = 12`), which gives 355, and admission
-refuses a zero-knowledge advised row whose `advice_bytes_max` exceeds the cap; an
-unadvised row pays the same 355 cells. The trace carry is
-`ceil(W/128) + 770 + 28 log_T + 571 + 355 + 70 + 129`, which is 2,455, 2,511 and 2,567
-fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
-checked against the plan of the real front at 40 shapes up to
-`n_bc = 24`). The `(n_bc, log_K_ram) = (2, 5)` case of the front's
+columns. The general trace carry is `ceil(W/128) + 770 + 28 log_T + 571 + 70 + 129`,
+which is 2,100, 2,156 and 2,212 fields before shape cells at `log_T` 20, 22 and 24
+(computed from source and checked against the plan of the real front at 40 shapes up
+to `n_bc = 24`). The schedule also has one advised row per `log_T`, which a single
+with advice opens: it prices a 4 KiB cap (`a = 12`) and carries 355 cells more, and
+admission refuses a zero-knowledge advised row whose `advice_bytes_max` exceeds the
+cap. A general row carries no advice cells. The `(n_bc, log_K_ram) = (2, 5)` case of the front's
 one-instruction carry test uses 35 residual cells at `log_T = 1`; its
 fixture caps differ from the full experimental mask. At the maximum, the
 92 endpoint checks and 120 definitions alone need `k ≥ 8` residual rounds
@@ -456,8 +456,8 @@ following coefficient sequence after the main block.
   Every admitted `n_bc` gives the same `ceil(W/128)`, and the trace rows price the
   padding-bit run at `n_bc = 1`, its longest. With `G + I` at the RV64I
   maximum (see "Ordinary layout") plus 70 cells, which the extra Exit send, if
-  present, and the residual share, one row per `log_T` prices the shape stream
-  and the carry of every program.
+  present, and the residual share, one general row per `log_T` prices the shape
+  stream and the carry of every program without advice.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical
@@ -1386,8 +1386,8 @@ witnesses, all grinding bits and retry caps. Include closing rounds, permissible
 predecessors and successors, source maps, byte ceilings, expected bytes,
 work, memory and the error ledger. Store actual dimensions for each rate.
 For set 128's single public RV64I trace, version 1 names a record by
-`(set, role, t, level)`, where the role is the opening role `trace` and `t` is
-`log_T`, and lists its permissible predecessors and successors by these IDs.
+`(set, role, mode, t, level)`, where the role is the opening role `trace`, the
+mode is `general` or `advised` (the carry law's mode) and `t` is `log_T`, and lists its permissible predecessors and successors by these IDs.
 Its logical and padded dimensions are `log_T+1` and `μ` variables at level 0
 and `k+c` at a transition. Its level-0 carry is provisional: version 1 takes it from the
 verifier's private trace carry law, which stays provisional until S4's hosts are

@@ -5,7 +5,7 @@
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
 use binary_jolt_arith::Configuration;
-use binary_jolt_verifier::advice::AdvisedExecutionError;
+use binary_jolt_verifier::advice::{AdviceRegion, AdvisedExecutionError};
 use binary_jolt_verifier::bitz::plan::BitzVersion;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::format::ProofKind;
@@ -202,6 +202,22 @@ fn push_advice(
         answers,
     }
     .push(out, roots)
+}
+
+/// The advice instance `advice_nonce || R || K || M` of raw-bytes advice in `region`
+/// committed at `set`, for registration `R` and program `K`.
+pub(crate) fn advice(
+    nonce: &[u8; NONCE_BYTES],
+    (registration, program): ([u8; 32], &[u8; 32]),
+    region: AdviceRegion,
+    set: u8,
+) -> Result<PayloadBuffer, PayloadError> {
+    let mut out = PayloadBuffer::new();
+    push_raw(&mut out, nonce)?;
+    out.push(&Digest256(registration));
+    out.push(&Digest256(*program));
+    push_words(&mut out, &region.metadata_words(set, RAW_BYTES))?;
+    Ok(out)
 }
 
 /// Raw bytes in 16-byte pieces, as the header carries the nonces and answers.

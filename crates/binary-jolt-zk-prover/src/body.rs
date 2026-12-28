@@ -20,8 +20,8 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::{
-    prove_with_front, stall_column, ProverPreprocessing, TraceCommit, TraceOpeningRequest,
-    WitnessAdmission,
+    prove_with_front, stall_column, HiddenAdvice, ProverPreprocessing, TraceCommit,
+    TraceOpeningRequest, WitnessAdmission,
 };
 use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescriptor};
 use binary_jolt_verifier::advice::AdvicePolicy;
@@ -43,8 +43,8 @@ use binary_jolt_zk_common::{ClearSends, Object, Profile, Role, Sends, CATALOGUE,
 use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
-    session, write_header, Context, EntryError, Front, ResidualError, StaticSlot, ZkBits,
-    COMMITMENT_MARKER,
+    advice_session, execution_digest, session, write_header, Context, EntryError, Front,
+    ResidualError, StaticSlot, ZkBits, COMMITMENT_MARKER,
 };
 use std::sync::Arc;
 
@@ -139,18 +139,22 @@ impl BitsCommitmentDriver for ZkDriver {
 
 type MainRows = Arc<[[u64; 4]]>;
 
+/// A committed private source of the joint opening: its state and main rows.
+type Source = (ProverState, MainRows);
+
 /// A committed private trace and what its opening needs: level 0's main rows
 /// and carried fields, a committed program's join with the static table, the
-/// later levels of the trace or the join's tail, the shape that places the
-/// private fields, the plan's obligations and the residual's claims, which the
-/// hiding sink sets. Only tests set `pack`, which changes the packing
-/// messages; it is the identity otherwise.
+/// later levels of the trace or the join's tail, an advised genesis's advice
+/// source, the shape that places the private fields, the plan's obligations and
+/// the residual's claims, which the hiding sink sets. Only tests set `pack`,
+/// which changes the packing messages; it is the identity otherwise.
 pub struct TraceState {
     state: ProverState,
     values: (MainRows, Vec<F128>),
     join: Option<PrivateJoin>,
     later: Vec<FreshLevel>,
-    shape: (Schedule, (u32, usize), usize),
+    advice: Option<Source>,
+    shape: (Schedule, (u32, usize, u64), usize),
     claims: (Vec<ObligationId>, Claims),
     pack: fn(&mut [F128]),
 }
@@ -189,6 +193,11 @@ impl TraceState {
             }
             None => at,
         };
+        let mut sources = vec![self.state];
+        if let Some((state, main)) = self.advice {
+            values.extend(packed_rows(&main));
+            sources.push(state);
+        }
         let mut bytes = Vec::new();
         let joint = submit(
             take(&claims)?,
@@ -209,20 +218,13 @@ impl TraceState {
         if let Some(join) = &self.join {
             let entrance = later.next().ok_or(BodyError::Layout)?;
             let join_in = Some((join, entrance, statics.map(|(state, _)| state)));
-            let opened = open_private(
-                vec![self.state],
-                join_in,
-                later.collect(),
-                claim,
-                transcript,
-            )?;
+            let opened = open_private(sources, join_in, later.collect(), claim, transcript)?;
             let (entrance, proof) = opened;
             entrance
                 .ok_or(BodyError::Layout)?
                 .write_ordered(&mut bytes, join, &proof)?;
         } else {
-            let (_, proof) =
-                open_private(vec![self.state], None, later.collect(), claim, transcript)?;
+            let (_, proof) = open_private(sources, None, later.collect(), claim, transcript)?;
             proof.write_ordered(&mut bytes, &schedule)?;
         }
         wire.send("opening", &bytes);
@@ -254,11 +256,32 @@ pub fn prove(
     seed: Seed,
 ) -> Result<Vec<u8>, BodyError> {
     let identity: (_, fn(&mut [F128])) = (ClearSends, |_| {});
-    prove_sending(preprocessing, statement, witness, backend, seed, identity)
+    prove_sending(
+        preprocessing,
+        statement,
+        witness,
+        backend,
+        (seed, None),
+        identity,
+    )
 }
 
-/// [`prove`] under `changes`: the sink changes each padded send, and the
-/// function the packing messages, before the proof writes and binds them.
+/// [`prove`] on an advised row, with the genesis's private `advice` bytes.
+pub fn prove_advised(
+    preprocessing: &ProverPreprocessing<ZkDriver>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
+    backend: &BinaryJoltBackend,
+    (seed, advice): (Seed, &[u8]),
+) -> Result<Vec<u8>, BodyError> {
+    let identity: (_, fn(&mut [F128])) = (ClearSends, |_| {});
+    let secret = (seed, Some(advice));
+    prove_sending(preprocessing, statement, witness, backend, secret, identity)
+}
+
+/// [`prove`], or [`prove_advised`] with `advice`, under `changes`: the sink
+/// changes each padded send, and the function the packing messages, before
+/// the proof writes and binds them.
 /// Rejection tests send a wrong field this way and finish the proof honestly,
 /// with every later grind and opening on the changed transcript.
 #[cfg(feature = "test-utils")]
@@ -267,10 +290,10 @@ pub fn prove_changed<S: Sends<F128>>(
     statement: &Statement,
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend,
-    seed: Seed,
+    secret: (Seed, Option<&[u8]>),
     changes: (S, fn(&mut [F128])),
 ) -> Result<Vec<u8>, BodyError> {
-    prove_sending(preprocessing, statement, witness, backend, seed, changes)
+    prove_sending(preprocessing, statement, witness, backend, secret, changes)
 }
 
 fn prove_sending<S: Sends<F128>>(
@@ -278,15 +301,28 @@ fn prove_sending<S: Sends<F128>>(
     statement: &Statement,
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend,
-    seed: Seed,
+    (seed, advice): (Seed, Option<&[u8]>),
     (after, pack): (S, fn(&mut [F128])),
 ) -> Result<Vec<u8>, BodyError> {
     let verifier = preprocessing.verifier();
     let row = verifier.admission().selected_row();
     let digest = row.digest();
-    let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0);
+    let policy = advice.map_or(AdvicePolicy::Forbid, |_| AdvicePolicy::Require);
+    let context = Context::new(
+        verifier,
+        &digest,
+        statement,
+        policy,
+        advice.map_or(0, |_| 1),
+    );
     let context = context.map_err(EntryError::from)?;
-    let (checked, admission) = WitnessAdmission::new(preprocessing, statement, witness)?;
+    let layout = &statement.device.memory_layout;
+    let hidden = advice.map(|bytes| HiddenAdvice::new(layout, bytes));
+    let hidden = hidden.transpose().map_err(BinaryJoltVerifierError::from)?;
+    let (checked, admission) = match &hidden {
+        Some(hidden) => WitnessAdmission::new_hidden(preprocessing, statement, witness, hidden)?,
+        None => WitnessAdmission::new(preprocessing, statement, witness)?,
+    };
     let log_K_ram = checked.log_K_ram();
     let ram = u8::try_from(log_K_ram);
     let shape = (
@@ -300,7 +336,23 @@ fn prove_sending<S: Sends<F128>>(
     let streams = Streams::new(seed, digest);
     let mut stream = streams.session(Role::Single, 0)?;
     let nonce = stream.proof_nonce();
-    let header = write_header(row, shape, &reservations, &nonce);
+    let schedule = front.advice_schedule();
+    let committed = hidden
+        .as_ref()
+        .zip(schedule)
+        .map(|(hidden, schedule)| commit_advice(row, schedule, (&context, &streams), hidden));
+    let committed = committed.transpose()?;
+    let header = |e| {
+        let advised = committed.as_ref().zip(hidden.as_ref());
+        let advised =
+            advised.map(|((nonce, frame, _), hidden)| (e, hidden.capacity(), nonce, &frame[..]));
+        write_header(row, shape, &reservations, &nonce, advised)
+    };
+    let header = if committed.is_some() {
+        header(&execution_digest(&header(&[0; 32]), &context)?)
+    } else {
+        header(&[0; 32])
+    };
     let transcript = BinaryJoltTranscript::from_session(&session(&header, &context)?.1);
     let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
     let Secrets {
@@ -310,10 +362,15 @@ fn prove_sending<S: Sends<F128>>(
         carry,
     } = secrets(
         (n_bc, shape.0.get()),
-        &stall_column(&checked, witness.layout(), witness.bits())?,
+        (
+            &stall_column(&checked, witness.layout(), witness.bits())?,
+            hidden.as_ref().map(|h| (h.capacity(), h.length())),
+        ),
         &plan,
         &mut stream,
     )?;
+    let capacity = hidden.as_ref().map_or(0, HiddenAdvice::capacity);
+    let advice = committed.map(|(_, _, source)| source);
     let join = front.join().cloned();
     let opened = join.as_ref().map_or(front.schedule(), PrivateJoin::tail);
     let later = later(opened, join.is_some(), &tree, &mut stream, &nonce)?;
@@ -327,8 +384,7 @@ fn prove_sending<S: Sends<F128>>(
         let committed = commit_trace(
             row,
             schedule.clone(),
-            rows,
-            &carry,
+            (rows, &carry),
             (&tree, &nonce),
             transcript,
         );
@@ -340,14 +396,15 @@ fn prove_sending<S: Sends<F128>>(
             values: (main, carry),
             join,
             later,
-            shape: (schedule, (shape.0.get().into(), n_bc), private),
+            advice,
+            shape: (schedule, (shape.0.get().into(), n_bc, capacity), private),
             claims: (obligations, claims),
             pack,
         };
         Ok((frame, state))
     };
     let front = (header, transcript);
-    let admitted = (statement, &admission);
+    let admitted = (statement, &admission, hidden);
     let proof = prove_with_front(
         preprocessing,
         admitted,
@@ -373,19 +430,29 @@ struct Secrets<'s> {
 
 /// The [`Secrets`] of a front with bytecode exponent `n_bc` at `log_T` from
 /// its session `stream`. The shape stream holds the `stall` column after the
-/// endpoint bits `f, h`, which stay zero because no check opens them.
+/// endpoint bits `f, h`, which stay zero because no check opens them, then on
+/// an advised genesis of `A` bytes with `length` of them the prefix column
+/// `z_x = [x < length]`.
 fn secrets<'s>(
     (n_bc, log_T): (usize, u8),
-    stall: &[bool],
+    (stall, prefix): (&[bool], Option<(u64, u64)>),
     plan: &Plan,
     stream: &mut Session<'s>,
 ) -> Result<Secrets<'s>, BodyError> {
     let pads = pads(plan, stream)?;
     let cells = cells(plan, stream)?;
     let tree = stream.standalone(Object::Trace)?;
-    let W = shape_cells(log_T.into(), n_bc).ok_or(BodyError::Layout)?;
+    let (A, length) = prefix.unwrap_or_default();
+    let W = shape_cells(log_T.into(), n_bc, A).ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
-    for (i, _) in stall.iter().enumerate().filter(|(_, &p)| p) {
+    let z = (0..length as usize).map(|x| stall.len() + x);
+    for i in stall
+        .iter()
+        .enumerate()
+        .filter(|(_, &p)| p)
+        .map(|(i, _)| i)
+        .chain(z)
+    {
         let bit = 64 + n_bc + i;
         *carry.get_mut(bit / 128).ok_or(BodyError::Layout)? += F128::from_raw(1 << (bit % 128));
     }
@@ -398,6 +465,32 @@ fn secrets<'s>(
     })
 }
 
+/// Commits `advice` privately on its advice `schedule` in the advice session of
+/// `streams` under `context`, with a fresh advice nonce. Returns the nonce, the
+/// frame and the source.
+fn commit_advice(
+    row: &RegistrationDescriptor,
+    schedule: &Schedule,
+    (context, streams): (&Context<'_>, &Streams),
+    advice: &HiddenAdvice,
+) -> Result<([u8; 16], Vec<u8>, Source), BodyError> {
+    let mut stream = streams.session(Role::AdviceCommit, 0)?;
+    let nonce = stream.proof_nonce();
+    let tree = stream.standalone(Object::Advice)?;
+    let session = advice_session(context, &nonce)?;
+    let mut transcript = BinaryJoltTranscript::from_session(&session);
+    let rows = (advice.rows(), &[][..]);
+    let committed = commit_trace(
+        row,
+        schedule.clone(),
+        rows,
+        (&tree, &nonce),
+        &mut transcript,
+    );
+    let (frame, state, main) = committed?;
+    Ok((nonce, frame, (state, main)))
+}
+
 /// Commits `rows` privately on `transcript` under the row's trace `schedule`:
 /// the rows zero-extended to the main block, then `carry`, the
 /// sample pads and each lane's opening masks and seeds from `tree`, all else
@@ -406,8 +499,7 @@ fn secrets<'s>(
 fn commit_trace<T: PreparedTranscript>(
     row: &RegistrationDescriptor,
     schedule: Schedule,
-    rows: &[[u64; 4]],
-    carry: &[F128],
+    (rows, carry): (&[[u64; 4]], &[F128]),
     (tree, nonce): (&TreeLevel<'_>, &[u8; 16]),
     transcript: &mut T,
 ) -> Result<(Vec<u8>, ProverState, MainRows), BodyError> {
