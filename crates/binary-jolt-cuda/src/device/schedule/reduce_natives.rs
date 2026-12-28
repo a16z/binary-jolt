@@ -94,6 +94,9 @@ pub const CHUNK_TABLE: usize = 64;
 pub const NIBBLES: usize = SHEET_COLUMNS / 4;
 /// Entries of one nibble weight table.
 pub const NIBBLE_TABLE: usize = NIBBLES * 16;
+/// Maximum combined live 16-bit words across both Bits legs in shared memory
+/// (`<= 16` in `A3` + `<= 4` in `A5` `inc`, matching `kMaxSmemNibbleWords`).
+const MAX_SMEM_NIBBLE_WORDS: usize = 20;
 /// Factors before the chunk pairs: `E3, A3, E5, A5, Wb, Wr`.
 pub const LEADING_FACTORS: usize = 6;
 /// Round-challenge pointers a launch carries: `r_0..r_{log T - 1}`.
@@ -651,6 +654,20 @@ impl NativesBufferIds {
         layout: &NativesLayout,
         consts: &[F128],
     ) -> Result<NativesBuffers, ScheduleError> {
+        let mut live_words = 0usize;
+        for start in layout.offsets.nibbles {
+            let start = start as usize;
+            let table = consts
+                .get(start..start + NIBBLE_TABLE)
+                .ok_or(ScheduleError::at(0, Failure::TableShape))?;
+            live_words += table
+                .chunks_exact(64)
+                .filter(|word| word.iter().any(|&v| v != F128::default()))
+                .count();
+        }
+        if live_words > MAX_SMEM_NIBBLE_WORDS {
+            return Err(ScheduleError::at(0, Failure::TableShape));
+        }
         let [a, b] = layout.bank_fields();
         Ok(NativesBuffers {
             consts: DeviceTable::from_host(ctx, self.consts, consts)?.into_read_only(),

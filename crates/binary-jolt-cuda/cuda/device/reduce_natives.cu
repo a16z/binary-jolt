@@ -164,19 +164,6 @@ __device__ void setup_source(const Args& a, F128Mul mul) {
   s.zero_prod[1] = zp1;
 }
 
-__device__ __forceinline__ F128 nibble_sum_word(const F128* table, unsigned bits) {
-  F128 v = zero();
-  while (bits != 0) {
-    const unsigned shift = (unsigned(__ffs(bits)) - 1) & ~3u;
-    const ulonglong2 e = __ldg(
-        reinterpret_cast<const ulonglong2*>(table + 4 * shift + ((bits >> shift) & 15)));
-    v.lo ^= e.x;
-    v.hi ^= e.y;
-    bits &= ~(15u << shift);
-  }
-  return v;
-}
-
 __device__ __forceinline__ const F128* chunk_decode(const Args& a, unsigned slot) {
   return a.scratch + kChunkDecode + uint64_t(slot) * source(a).chunk[a.chunks];
 }
@@ -375,26 +362,6 @@ __device__ __forceinline__ void fold_pair(const Args& a, unsigned f, uint64_t i,
   const F128 d1 = f128_add(v1, src[bank_index(base + 3, a.src_stride)]);
   if (nonzero(d0)) v0 = f128_add(v0, mul(r, d0));
   if (nonzero(d1)) v1 = f128_add(v1, mul(r, d1));
-}
-
-// L1 Bits fallback when combined live words exceed 20 (unused on mask-63).
-template <bool XorSecond>
-__device__ __forceinline__ void bits_l1_pair_lane(const Args& a, unsigned leg, const uint16_t* row0,
-                                                  const uint16_t* row1, unsigned pt,
-                                                  unsigned stride_p, F128& b0, F128& b1) {
-  const Source& s = source(a);
-  const F128* base_tbl = nibble_decode(a, leg, 0);
-  unsigned live_idx = 0;
-  for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, ++live_idx) {
-    if (live_idx % stride_p != pt) continue;
-    const unsigned w = unsigned(__ffs(words)) - 1u;
-    const unsigned m = s.nibble_mask[leg][w];
-    const F128* tbl = base_tbl + live_idx * 64u;
-    const unsigned bits0 = row0[w] & m;
-    const unsigned bits1 = (XorSecond ? (row0[w] ^ row1[w]) : row1[w]) & m;
-    if (bits0) b0 = f128_add(b0, nibble_sum_word(tbl, bits0));
-    if (bits1) b1 = f128_add(b1, nibble_sum_word(tbl, bits1));
-  }
 }
 
 template <int P>
@@ -633,35 +600,31 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
   __shared__ RoundShared<Mode, P> sh;
 
   unsigned live0 = 0, live1 = 0;
-  bool use_smem_bits = false;
   if constexpr (kDecodeRows) {
     const Source& s = source(a);
     live0 = unsigned(__popc(s.nibble_words[0]));
     live1 = unsigned(__popc(s.nibble_words[1]));
-    use_smem_bits = (live0 + live1) <= kMaxSmemNibbleWords;
-    if (use_smem_bits) {
-      const F128* const tbl0 = nibble_decode(a, 0, 0);
-      const F128* const tbl1 = nibble_decode(a, 1, 0);
-      const unsigned total_bits = (live0 + live1) * 16u;
-      for (unsigned idx = threadIdx.x; idx < total_bits; idx += kBlockThreads) {
-        const unsigned slot = idx >> 4;
-        const unsigned bit = idx & 15u;
-        const unsigned nib = bit >> 2;
-        const unsigned in_nib = 1u << (bit & 3u);
-        const F128* src = slot < live0 ? (tbl0 + slot * 64u) : (tbl1 + (slot - live0) * 64u);
-        sh.bits_buf[slot][bit] = src[16u * nib + in_nib];
-      }
-      if (threadIdx.x < 2u) {
-        const unsigned leg = threadIdx.x;
-        unsigned k = 0;
-        for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1u, ++k) {
-          const unsigned w = unsigned(__ffs(words)) - 1u;
-          sh.word_id[leg][k] = uint8_t(w);
-          sh.word_mask[leg][k] = s.nibble_mask[leg][w];
-        }
-      }
-      __syncthreads();
+    const F128* const tbl0 = nibble_decode(a, 0, 0);
+    const F128* const tbl1 = nibble_decode(a, 1, 0);
+    const unsigned total_bits = (live0 + live1) * 16u;
+    for (unsigned idx = threadIdx.x; idx < total_bits; idx += kBlockThreads) {
+      const unsigned slot = idx >> 4;
+      const unsigned bit = idx & 15u;
+      const unsigned nib = bit >> 2;
+      const unsigned in_nib = 1u << (bit & 3u);
+      const F128* src = slot < live0 ? (tbl0 + slot * 64u) : (tbl1 + (slot - live0) * 64u);
+      sh.bits_buf[slot][bit] = src[16u * nib + in_nib];
     }
+    if (threadIdx.x < 2u) {
+      const unsigned leg = threadIdx.x;
+      unsigned k = 0;
+      for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1u, ++k) {
+        const unsigned w = unsigned(__ffs(words)) - 1u;
+        sh.word_id[leg][k] = uint8_t(w);
+        sh.word_mask[leg][k] = s.nibble_mask[leg][w];
+      }
+    }
+    __syncthreads();
   }
 
   if (lane < unsigned(P)) sh.block_evals[warp][lane] = zero();
@@ -776,17 +739,12 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           for (unsigned leg = 0; leg < 2u; ++leg) {
             F128 b0 = zero(), b1 = zero();
             if (live) {
-              if (use_smem_bits) {
-                const unsigned n_live = leg ? live1 : live0;
-                const unsigned off = leg ? live0 : 0u;
-                for (unsigned idx = pt; idx < n_live; idx += unsigned(P)) {
-                  const unsigned w = sh.word_id[leg][idx];
-                  const unsigned m = sh.word_mask[leg][idx];
-                  smem_bits_word_pair<P>(sh.bits_buf[off + idx], r16[w] & m, r16[16 + w] & m, b0,
-                                         b1);
-                }
-              } else {
-                bits_l1_pair_lane<false>(a, leg, r16, r16 + 16, pt, unsigned(P), b0, b1);
+              const unsigned n_live = leg ? live1 : live0;
+              const unsigned off = leg ? live0 : 0u;
+              for (unsigned idx = pt; idx < n_live; idx += unsigned(P)) {
+                const unsigned w = sh.word_id[leg][idx];
+                const unsigned m = sh.word_mask[leg][idx];
+                smem_bits_word_pair<P>(sh.bits_buf[off + idx], r16[w] & m, r16[16 + w] & m, b0, b1);
               }
             }
             b0 = pair_xor_reduce<P>(b0, p_base, pt);
@@ -803,17 +761,13 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
               F128 a0 = zero(), d0 = zero();
               const uint16_t* base_r = r16 + 32u * side_b;
               if (live) {
-                if (use_smem_bits) {
-                  const unsigned n_live = leg ? live1 : live0;
-                  const unsigned off = leg ? live0 : 0u;
-                  for (unsigned idx = pt; idx < n_live; idx += unsigned(P)) {
-                    const unsigned w = sh.word_id[leg][idx];
-                    const unsigned m = sh.word_mask[leg][idx];
-                    smem_bits_word_pair<P>(sh.bits_buf[off + idx], base_r[w] & m,
-                                           (base_r[w] ^ base_r[16 + w]) & m, a0, d0);
-                  }
-                } else {
-                  bits_l1_pair_lane<true>(a, leg, base_r, base_r + 16, pt, unsigned(P), a0, d0);
+                const unsigned n_live = leg ? live1 : live0;
+                const unsigned off = leg ? live0 : 0u;
+                for (unsigned idx = pt; idx < n_live; idx += unsigned(P)) {
+                  const unsigned w = sh.word_id[leg][idx];
+                  const unsigned m = sh.word_mask[leg][idx];
+                  smem_bits_word_pair<P>(sh.bits_buf[off + idx], base_r[w] & m,
+                                         (base_r[w] ^ base_r[16 + w]) & m, a0, d0);
                 }
               }
               a0 = pair_xor_reduce<P>(a0, p_base, pt);

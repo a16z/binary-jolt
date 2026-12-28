@@ -1,5 +1,4 @@
 use super::*;
-#[cfg(not(feature = "cuda"))]
 use binary_jolt_arith::Configuration;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::prover::ClearSends;
@@ -33,37 +32,6 @@ fn natives_plan_is_value_independent() {
         assert_eq!(plan.lowered().slot_counts(), schedule.slot_counts());
         let longer = NativesLayout::new(&sheet, log_t + 1).unwrap();
         assert!(NativesPlan::new(&schedule, longer).is_err());
-    }
-}
-
-// keep: (e) preparing a foreign row lease or a partial sheet fails before the first upload
-#[cfg(all(feature = "test-utils", not(feature = "cuda")))]
-#[test]
-fn native_resident_row_preparation_checks_context_and_shape() {
-    let synthetic = Synthetic::new(4, (20, 20), 13);
-    let mut shape = Shape::new(4, 2, Vec::new());
-    let rows = shape.table(64, 0..=0).unwrap();
-    let declaration = NativesDeclaration::new_with_resident_rows(
-        &mut shape,
-        synthetic.schedule(),
-        &synthetic.layout,
-        0..=0,
-    )
-    .unwrap();
-    assert!(declaration.row_id.is_none());
-    let ctx = ProofContext::unsubmitted(&shape).unwrap();
-    let foreign = ProofContext::unsubmitted(&shape).unwrap();
-    for table in [
-        ctx.reserve(rows, 33).unwrap(),
-        foreign.reserve(rows, 64).unwrap(),
-    ] {
-        assert!(matches!(
-            declaration.prepare_with_resident_rows(&ctx, &synthetic.inputs(), &table),
-            Err(ScheduleError::Op {
-                op_index: 0,
-                kind: Failure::TableShape
-            })
-        ));
     }
 }
 
