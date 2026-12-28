@@ -150,6 +150,7 @@ fn combined_opened_leaves_bind_parity_at_the_shared_split() {
             tensor: &tensor,
             target: prime.one(),
             levels: &levels,
+            pads: None,
         };
         let opened = OpenedLeaves {
             point: vec![zero; batch.column_log() + batch.row_log() + batch.slot_log()],

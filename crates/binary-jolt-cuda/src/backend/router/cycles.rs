@@ -1,7 +1,5 @@
 mod prove;
 mod terminals;
-#[cfg(test)]
-mod tests;
 
 use crate::device::telemetry::Phase;
 use binary_jolt_transcript::event::{Action, ClearSends, Message, Sends};

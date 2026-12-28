@@ -199,6 +199,7 @@ pub(super) fn forest(
                 tensor: &tensor.tensor,
                 target: tensor.target,
                 levels,
+                pads: None,
             };
             exponent::verify(&input, &partials, &exponent, transcript).map_err(BitzError::from)
         })
@@ -388,6 +389,7 @@ pub(super) fn forest_tail(
                 tensor: &tensor.tensor,
                 target: tensor.target,
                 levels,
+                pads: None,
             };
             let level_tensors = input.level_tensors()?;
             let row_bases = input

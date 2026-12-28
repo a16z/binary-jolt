@@ -107,6 +107,14 @@ impl IntegerPads {
         self.width
     }
 
+    /// The pad block's axes (`specs/zk-bitz.md`, "Reduction to one column"):
+    /// `ceil(log2 L)` pad-index and `ceil(log2(b + 136))` bit-position
+    /// coordinates.
+    pub fn block_logs(&self) -> [u8; 2] {
+        let log = |x: usize| x.next_power_of_two().trailing_zeros() as u8;
+        [log(self.residues()), log(self.width.get() as usize)]
+    }
+
     /// `J_bits = L(b+136)`, bit `j` of pad `i` at `i(b+136) + j`. A proof
     /// without arithmetic has no integer pads.
     pub fn bits(&self) -> u64 {
