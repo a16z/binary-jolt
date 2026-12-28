@@ -296,8 +296,7 @@ impl ProvingBackend for Probe<'_> {
             let indices = projection.indices.to_host().unwrap();
             let first = checked.families().keccak_ports().len() as u64;
             let entries = checked.records().unwrap();
-            let mut ranges =
-                StraddleFamily::ALL.map(|f| class_tile_ranges(entries, f).unwrap());
+            let mut ranges = StraddleFamily::ALL.map(|f| class_tile_ranges(entries, f).unwrap());
             let expected_indices: Vec<u64> = self
                 .events
                 .iter()
