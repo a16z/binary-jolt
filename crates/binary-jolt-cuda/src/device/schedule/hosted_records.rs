@@ -1005,5 +1005,5 @@ impl Producer for Bound<'_> {
     }
 }
 
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 pub(in crate::device::schedule) mod tests;
