@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use binary_jolt_verifier::whir::lanes::{
-    advice_cells, crossing_pads, private_carry, PRICED_ADVICE_BYTES,
+    advice_cells, crossing_pads, private_carry, private_trace_carry, CarryMode, PRICED_ADVICE_BYTES,
 };
 use binary_jolt_verifier::whir::params::LevelKind;
 use binary_jolt_verifier::whir::params::ParameterSet;
@@ -253,6 +253,8 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
     };
     let (base, slope) = (carry(0)?, carry(1)? - carry(0)?);
     let advice = advice_cells(PRICED_ADVICE_BYTES).ok_or_else(|| ReportError::new("advice"))?;
+    let at = |mode| private_trace_carry(1, mode).ok_or_else(|| ReportError::new("carry"));
+    let committed = at(CarryMode::Committed)? - at(CarryMode::Public)?;
     Ok(format!(
         "{rows}\nOpening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, \
          paths rounded per level) and on the fixed wire of private rows (8-byte nonces, inferred \
@@ -261,12 +263,13 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          hiding bits cover only the unopened-leaf term of the per-query account \
          Adv(Q) <= Q / 2^128; the root and duplex terms are added when the full account is \
          certified (milestone M8). Prover time is unavailable. \
-         Each general carry takes ceil(W/128) + {base} + {slope} log T + crossing_pads(log T) fields: the \
-         shape cells; the pads of the RV64I front and of a committed program at the largest \
-         admitted bytecode, RAM and image exponents, an allowance of 70 residual cells and the 129 \
-         bridge fields; and the crossing pads of the records host over the Classes allowance and \
-         of the straddle family stages. An advised carry adds the {advice} cells of a genesis \
-         with 4 KiB of advice.\n\n{sites}\n\
+         Each public carry takes ceil(W/128) + {base} + {slope} log T + crossing_pads(log T) fields: the \
+         shape cells; the pads of the RV64I front at the largest admitted bytecode and RAM \
+         exponents, an allowance of 70 residual cells and the 129 bridge fields; and the crossing \
+         pads of the records host over the Classes allowance and of the straddle family stages. A \
+         committed carry adds the {committed} pads of a committed program at the largest admitted \
+         image, and an advised carry adds those and the {advice} cells of a genesis with 4 KiB of \
+         advice.\n\n{sites}\n\
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \
