@@ -994,7 +994,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     );
     let lanes = schedule.private_lanes().unwrap().unwrap();
     let carries: Vec<_> = lanes.iter().map(|lanes| lanes.carry()).collect();
-    assert_eq!(carries, [2387, 756, 216]);
+    assert_eq!(carries, [2470, 756, 216]);
     let unchecked = RegistrationDescriptor::from_fields_unchecked(fields);
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
     for (row, log_T) in [

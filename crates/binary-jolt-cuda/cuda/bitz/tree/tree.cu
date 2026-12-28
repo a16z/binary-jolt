@@ -1,5 +1,4 @@
 #include "tree.cuh"
-#include "preload.cuh"
 #include "reduce.cuh"
 
 using namespace bjc_tree;
@@ -25,10 +24,6 @@ __global__ void forest_apply_selector_dev_kernel(bjc_tree::ForestWriter* w, unsi
 }
 
 extern "C" {
-int binary_jolt_preload_bitz_tree() {
-  return int(cudaSuccess);
-}
-
 int binary_jolt_bitz_forest_round_dev(cudaStream_t stream, void* workspace,
                                       unsigned* fault, const bjc_tree::BatchPlan* plan,
                                       uint64_t index, unsigned max_blocks, unsigned count,

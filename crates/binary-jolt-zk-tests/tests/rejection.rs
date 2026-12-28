@@ -6,6 +6,7 @@
 )]
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::Mutex;
 
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -141,15 +142,25 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         &grinds,
     );
     let sent = sent.unwrap();
-    let residual_nonce = |nonce: usize, mask: u64| {
+    let lower = |nonce: u64| {
+        assert_ne!(nonce, 0, "a zero winning nonce has no smaller candidate");
+        nonce & (nonce - 1)
+    };
+    let residual_nonce = |nonce: usize| {
         let mut changed = sent.clone();
-        changed.nonces[nonce] ^= mask;
+        changed.nonces[nonce] = lower(changed.nonces[nonce]);
         let bytes = changed.to_bytes(&recorded, &grinds).unwrap();
         [&hidden[..residual.start], &bytes, &hidden[residual.end..]].concat()
     };
     let flip = |at: usize| {
         let mut bytes = hidden.clone();
         bytes[at] ^= 1;
+        bytes
+    };
+    let clear = |at: Range<usize>| {
+        let mut bytes = hidden.clone();
+        let nonce = u64::from_le_bytes(bytes[at.clone()].try_into().unwrap());
+        bytes[at].copy_from_slice(&lower(nonce).to_le_bytes());
         bytes
     };
     let stage = item("spartan.outer", "fields").start;
@@ -170,9 +181,11 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
             [&hidden[..], &[0]].concat(),
             wire(end, ProofDecodeError::TrailingBytes),
         ),
+        // Each nonce case clears a set bit of the winning nonce. The prover
+        // took the least passing nonce, so the smaller candidate fails.
         (
             "the batch nonce of spartan.outer",
-            flip(item("spartan.f2", "nonce").start),
+            clear(item("spartan.f2", "nonce")),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "spartan.outer", source })
                     if matches!(**source, Error::Grinding(GrindingError::PredicateFailed { site: 0 })))
@@ -182,7 +195,7 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         // dependencies, so its Debug form stands in.
         (
             "a stage round nonce",
-            flip(item("memory.value", "nonce").start),
+            clear(item("memory.value", "nonce")),
             Expect::Zk(Box::new(|e| {
                 let pow = r#"StageClaimSumcheckFailed { stage: "memory.value", reason: "round 0: proof of work rejected" }"#;
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "memory.value", source })
@@ -191,7 +204,7 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         ),
         (
             "the residual nonce at rho",
-            residual_nonce(0, 2),
+            residual_nonce(0),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Residual(ResidualError::Grind(Site::Rho)))
             })),

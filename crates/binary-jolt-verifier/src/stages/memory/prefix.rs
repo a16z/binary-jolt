@@ -57,9 +57,7 @@ pub fn verify_stream<'a, T: FieldTranscript<F128>, D: StageDomain>(
         return Ok(());
     };
     let variables = region.capacity_bytes().trailing_zeros() as usize;
-    let bits = round_pow_bits::<F128, T>(loss(variables)).map_err(failure)?;
-    let grind = GrindBits::new(bits).ok_or(ProofDecodeError::GrindingDifficulty { bits });
-    channel.grind((bits > 0).then_some(grind).transpose()?)?;
+    grind_group(channel, (STAGE, loss(variables)))?;
     let (tau, coefficients) = draw(&mut channel.transcript, variables)?;
     let schedule = DegreeSchedule::binary_uniform(variables, DEGREE);
     let zero = domain.constant(F128::zero());
@@ -69,6 +67,20 @@ pub fn verify_stream<'a, T: FieldTranscript<F128>, D: StageDomain>(
     domain.receive(&Numbered::new(STAGE).next(Message::Output, Encoding::Vector, LANES));
     let lanes = domain.private_array(sent)?;
     check(domain, (&tau, &point), coefficients, &lanes, &claim)
+}
+
+/// Checks the schedule difficulty of an initial host draw group of `loss`
+/// before its first draw, with no nonce at difficulty zero.
+pub(crate) fn grind_group<'a, T: FieldTranscript<F128>>(
+    channel: &mut Channel<'a, impl Source<'a>, T>,
+    (stage, loss): (&str, usize),
+) -> Read<()> {
+    let bits = round_pow_bits::<F128, T>(loss).map_err(|error| VerifierError::StageClaimSumcheckFailed {
+        stage: stage.to_owned(),
+        reason: error.to_string(),
+    })?;
+    let grind = GrindBits::new(bits).ok_or(ProofDecodeError::GrindingDifficulty { bits });
+    channel.grind((bits > 0).then_some(grind).transpose()?)
 }
 
 /// Checks `claim = eq(τ,r) (1+z) [c₀z + c₁z⁺ + c₂eq(r,0) + c₃byte]` as one final pair.

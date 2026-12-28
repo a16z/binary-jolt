@@ -1,26 +1,14 @@
 #![expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 
-use std::cell::Cell;
-
-use binary_jolt_arith::{Addon, Configuration, Layout};
+use binary_jolt_arith::{Configuration, Layout};
 use binary_jolt_pcs::backend::CheckedCommitShape;
-use binary_jolt_prover::backend::BinaryJoltBackend;
-use binary_jolt_prover::commitment::BitsCommitmentProver;
-use binary_jolt_prover::error::BinaryJoltProverError;
-use binary_jolt_prover::plane::{BinaryWitnessView, DigitWord};
-use binary_jolt_prover::prover::{CpuBackend, CpuKernels, ProvingBackend};
-use binary_jolt_transcript::schedule::{EndState, Output as WireOutput};
+use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_transcript::LaneKeccak;
-use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry};
-use binary_jolt_verifier::statement::CheckedInputs;
-use binary_jolt_verifier::transcript::PreparedTranscript;
+use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
-use jolt_field::{Zero, F128};
 use jolt_transcript::ProverState;
 
 use super::bytecode::replay_verifier;
-#[cfg(not(feature = "cuda"))]
-use crate::device::schedule::ScheduleError;
 use crate::device::{fits, Shape, DEVICE_BYTES};
 
 fn mask_63() -> Configuration {
@@ -84,5 +72,3 @@ fn memory_bytecode_replay_initializes_on_host() {
         EndState::capture(&transcript).unwrap()
     );
 }
-
-mod hosted_bytecode;

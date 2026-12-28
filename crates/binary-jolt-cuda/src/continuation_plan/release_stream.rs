@@ -48,10 +48,19 @@ use crate::{
     CudaSession, GpuError, Refusal, Shape,
 };
 
-// Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~743 MiB on 5090).
-const STREAM_WORKING_HEADROOM: u64 = 1 << 30;
+// Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~701 MiB on 5090).
+const STREAM_WORKING_HEADROOM: u64 = 1536 << 20;
+// Former headroom ceiling for mid-block growth so no streamed block that fit on main is refused.
+const STREAM_GROWTH_HEADROOM: u64 = 1 << 30;
 // Free VRAM kept below live cudaMemGetInfo after snapshot pre-allocation.
 const STREAM_FREE_RESERVE: u64 = 512 << 20;
+
+fn aligned_cap(budget_cap: u64, device_free: Option<u64>) -> u64 {
+    let cap = device_free.map_or(budget_cap, |free| {
+        budget_cap.min(free.saturating_sub(STREAM_FREE_RESERVE))
+    });
+    cap - (cap % ALIGN)
+}
 
 pub(crate) fn working_envelope_bytes(
     plan_bytes: u64,
@@ -63,14 +72,22 @@ pub(crate) fn working_envelope_bytes(
         return plan_bytes;
     }
     let budget_cap = (DEVICE_BYTES - STREAM_WORKING_HEADROOM).saturating_sub(oracle_bytes);
-    let cap = device_free.map_or(budget_cap, |free| {
-        budget_cap.min(free.saturating_sub(STREAM_FREE_RESERVE))
-    });
-    let cap_aligned = cap - (cap % ALIGN);
-    plan_bytes
-        .saturating_mul(2)
-        .min(cap_aligned)
-        .max(plan_bytes)
+    let cap_aligned = aligned_cap(budget_cap, device_free);
+    let target = plan_bytes.saturating_add((plan_bytes / 10).clamp(1536 << 20, 2 << 30));
+    let target_aligned = target
+        .checked_next_multiple_of(ALIGN)
+        .unwrap_or(cap_aligned);
+    target_aligned.min(cap_aligned).max(plan_bytes)
+}
+
+pub(crate) fn working_growth_cap_bytes(
+    oracle_bytes: u64,
+    current_capacity: u64,
+    device_free: Option<u64>,
+) -> u64 {
+    let budget_cap = (DEVICE_BYTES - STREAM_GROWTH_HEADROOM).saturating_sub(oracle_bytes);
+    let available_free = device_free.map(|free| free.saturating_add(current_capacity));
+    aligned_cap(budget_cap, available_free)
 }
 
 // Excludes index, role, and snapshot, which are validated per cut without changing the working layout.
@@ -744,15 +761,22 @@ impl ReleaseStream<'_> {
             }
         };
         #[cfg(feature = "cuda")]
-        let staged = match self.staging.take_pending(false) {
-            Some(pending) => match pending.join() {
-                Ok(staged) => staged,
-                Err(error) => {
-                    let _ = working.close_live(live);
-                    return Err(error.into());
-                }
-            },
-            None => None,
+        let (staged, prior_generation) = {
+            let staged = match self.staging.take_pending(false) {
+                Some(pending) => match pending.join() {
+                    Ok(staged) => staged,
+                    Err(error) => {
+                        let _ = working.close_live(live);
+                        return Err(error.into());
+                    }
+                },
+                None => None,
+            };
+            let prior_generation = match &live {
+                LiveWorking::Parked(backend) => Some(backend.arena_generation()),
+                LiveWorking::Handles(_) => None,
+            };
+            (staged, prior_generation)
         };
         let oracle_budget = match self.oracle_budget(cut.role) {
             Ok(budget) => budget,
@@ -766,9 +790,21 @@ impl ReleaseStream<'_> {
             return Err(CapabilityMiss::Continuation.into());
         }
         let backend = match live {
-            LiveWorking::Parked(mut backend) => backend
-                .replan_in_place(&cut.compiled.shape, cut.compiled.arena.clone())
-                .map(|()| backend),
+            LiveWorking::Parked(mut backend) => {
+                let capacity = backend.arena_capacity();
+                let max_capacity = if cut.compiled.arena.bytes() > capacity {
+                    working_growth_cap_bytes(cut.oracle_bytes, capacity, device_free_bytes(0))
+                } else {
+                    capacity
+                };
+                backend
+                    .replan_in_place(
+                        &cut.compiled.shape,
+                        cut.compiled.arena.clone(),
+                        max_capacity,
+                    )
+                    .map(|()| backend)
+            }
             LiveWorking::Handles(handles) => {
                 let envelope = working_envelope_bytes(
                     cut.compiled.arena.bytes(),
@@ -809,10 +845,16 @@ impl ReleaseStream<'_> {
                 return CutRun::StageImage;
             }
             #[cfg(feature = "cuda")]
-            let expand_gate =
-                (staged.is_some() && cut.role.has_output()).then(|| Arc::new(ReduceGate::new()));
-            #[cfg(feature = "cuda")]
-            session.set_staged_ingress(staged, expand_gate.clone());
+            let expand_gate = {
+                // Discard staging unless the parked arena kept the same allocation generation.
+                let staged = staged.filter(|_| {
+                    prior_generation.is_some_and(|prior| backend.arena_generation() == prior)
+                });
+                let expand_gate = (staged.is_some() && cut.role.has_output())
+                    .then(|| Arc::new(ReduceGate::new()));
+                session.set_staged_ingress(staged, expand_gate.clone());
+                expand_gate
+            };
             #[cfg(feature = "cuda")]
             let active_guard = if cut.role.has_output() {
                 let gate = Arc::new(ReduceGate::new());
