@@ -756,7 +756,7 @@ fn lower_exec_inst(
             .line_for(config)
             .access
             .and_then(|access| access.kind)
-            .and_then(straddle::kind_code)
+            .and_then(kind_code)
             .unwrap_or(0)
     };
     let canonical_target = row.pc_plus_imm == row.pc.wrapping_add(row.imm);
