@@ -425,7 +425,6 @@ pub(crate) struct BigintCyclesGroup {
     class_links: Vec<Option<ClassLinkHostMeta>>,
     has_cycle_join: bool,
     bound_draws: Mutex<BoundDraws>,
-    absorbed: AtomicBool,
     terminal_done: AtomicBool,
 }
 
@@ -460,6 +459,7 @@ impl BigintCyclesGroup {
                     role,
                     is_leader: idx == last_idx,
                 }),
+                bigint_group: (idx == last_idx).then(|| Arc::clone(&group)),
             })
             .collect())
     }
@@ -652,7 +652,6 @@ impl BigintCyclesGroup {
                 cyc_draw: None,
                 link_draws: [None; MAX_BIGINT_CLASSES],
             }),
-            absorbed: AtomicBool::new(false),
             terminal_done: AtomicBool::new(false),
         });
 
@@ -886,13 +885,11 @@ impl BigintCyclesGroup {
             return Ok(unsafe { launch_finish(&finish_args, stream) });
         }
 
-        if self.absorbed.load(Ordering::Acquire) {
-            return Ok(SUCCESS);
-        }
-        Err(Failure::TableShape)
+        // Dense rounds `>= DENSE_ROUND` run inside the shared `CycleGroup`.
+        Ok(SUCCESS)
     }
 
-    fn enqueue_scatter_unified(
+    pub(crate) fn enqueue_scatter_unified(
         &self,
         step: &ProducerStep<'_>,
         w_bank: u64,
@@ -1057,30 +1054,6 @@ impl ResidentCycleProducer for ResidentBigintCycleMember {
             inputs.push(&self.group.fault_ordered);
             inputs.extend(self.group.header_tables.iter());
         }
-    }
-
-    fn absorb_into_cycle_group(&self) -> bool {
-        if self.is_leader {
-            self.group.absorbed.store(true, Ordering::Release);
-            true
-        } else {
-            false
-        }
-    }
-
-    fn enqueue_cycle_group_scatter(
-        &self,
-        step: &ProducerStep<'_>,
-        w_bank: u64,
-        stride: u64,
-        first_round_draw: usize,
-        dst_slots: [u32; 6],
-    ) -> Result<c_int, Failure> {
-        if !self.is_leader {
-            return Ok(SUCCESS);
-        }
-        self.group
-            .enqueue_scatter_unified(step, w_bank, stride, first_round_draw, dst_slots)
     }
 
     fn enqueue_round(

@@ -48,7 +48,7 @@ pub(super) const STRADDLE_CODE: u32 = 16;
 pub(super) const STRADDLE_ADDRESS: u32 = 17;
 pub(super) const CONST_ONE: u32 = 18;
 pub(super) const PROJECTED: u32 = 20;
-pub(super) const PROJECTED_GATHER: u32 = 21;
+const PROJECTED_GATHER: u32 = 21;
 
 const OFFSET26_LIMIT: usize = 1 << 26;
 

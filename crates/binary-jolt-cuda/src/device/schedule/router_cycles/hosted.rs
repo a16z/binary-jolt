@@ -19,12 +19,12 @@ use jolt_field::{Zero, F128};
 
 use self::image::{
     Builder, Image, AFFINE, BIT, CONST_ONE, EMBED, FETCHED, LIFT, ONE_HOT, POSITION, PROJECTED,
-    PROJECTED_GATHER, SOURCE_ENDPOINT, SPARSE_WORD, STRADDLE_ADDRESS, STRADDLE_CODE, WORD, ZERO,
+    SOURCE_ENDPOINT, SPARSE_WORD, STRADDLE_ADDRESS, STRADDLE_CODE, WORD, ZERO,
 };
 use super::bridge::ProjectedCycleWeights;
 use super::{RouterCyclesResident, MAX_WORDS};
-use crate::backend::ResidentCycleProducer;
 use crate::device::ffi::{Handle, Status, SUCCESS};
+use crate::device::schedule::bigint::cycles::BigintCyclesGroup;
 use crate::device::schedule::outer::equality;
 use crate::device::schedule::{ProducerStep, ScheduleError};
 use crate::device::{
@@ -39,9 +39,8 @@ const BIGINT_DENSE_ROUND: usize = 4;
 // Matches `kScannedFields = kMaxWords + kBytecodeWords + 3` in `router_cycles.cu`.
 const SCANNED_FIELDS: usize = MAX_WORDS + 4 + 3;
 // Only M, GF and carryless register a cached coverage endpoint.
-pub(crate) const MAX_COVERAGE: usize = 3;
-pub(crate) const CG_MAX_SLOTS: usize = 64;
-const HEAVY_M_THRESHOLD: usize = 500_000;
+const MAX_COVERAGE: usize = 3;
+const CG_MAX_SLOTS: usize = 64;
 
 #[derive(Clone, Copy, Debug)]
 pub struct HostedCyclesCapacity {
@@ -116,7 +115,6 @@ pub(crate) struct HostedCyclesLayout {
     log_t: usize,
     input: TableId<F128>,
     fetched: TableId<F128>,
-    work: TableId<F128>,
     cache: TableId<F128>,
 }
 
@@ -125,14 +123,16 @@ pub(crate) struct CycleGroupLayout {
     log_t: usize,
     max_slots: usize,
     meta_fields: usize,
+    work_fields: usize,
+    members: Vec<(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
     banks: [TableId<F128>; 2],
+    work: TableId<F128>,
     meta: TableId<F128>,
     final_sources: TableId<F128>,
-    partials: TableId<F128>,
 }
 
 /// A compiled member. Its image borrows the member's host data until
-/// [`HostedCyclesLayout::prepare`] uploads it.
+/// [`CycleGroupLayout::prepare`] uploads it.
 #[derive(Debug)]
 pub struct HostedCyclesProgram<'a> {
     image: Image<'a>,
@@ -529,30 +529,6 @@ impl<'a> HostedCyclesProgram<'a> {
     fn endpoint_descriptor(&self, ep: usize) -> F128 {
         self.image.read_at(self.endpoints_base() + ep)
     }
-
-    fn projected_live(&self) -> usize {
-        if self.geometry.relation != Relation::Projected {
-            return 0;
-        }
-        let ep_base = self.endpoints_base();
-        let mut max_end = 0usize;
-        for ep in 0..self.geometry.wire_fields {
-            let desc = self.image.read_at(ep_base + ep);
-            let lo = desc.to_raw() as u64;
-            if (lo & 255) as u32 != PROJECTED_GATHER {
-                continue;
-            }
-            let hi = (desc.to_raw() >> 64) as u64;
-            let terms_count = ((lo >> 8) & 0xff_ffff) as usize;
-            let terms_off = (hi as u32) as usize;
-            for t in 0..terms_count {
-                let w0 = self.image.read_at(terms_off + 2 * t).to_raw() as u64;
-                let end = (w0 as u32 as usize).saturating_add((w0 >> 32) as u32 as usize);
-                max_end = max_end.max(end);
-            }
-        }
-        max_end
-    }
 }
 
 impl Geometry {
@@ -577,14 +553,12 @@ impl HostedCyclesLayout {
                 shape.static_input(StaticInput::Fetched, bytecode_rows.max(1), live.clone())?;
             let mut table = |len| shape.table::<F128>(len, live.clone());
             let input = table(capacity.input_fields.max(1))?;
-            let work = table(work_fields(capacity.wire_fields)?)?;
             let cache = table(1 + MAX_COVERAGE)?;
             Ok(Self {
                 capacity,
                 log_t,
                 input,
                 fetched,
-                work,
                 cache,
             })
         })
@@ -630,13 +604,11 @@ impl HostedCyclesLayout {
         ctx.stage_with(&input, image.len(), |first, fields: &mut [F128]| {
             image.fill(first, fields)
         })?;
-        let work = ctx.reserve(self.work, work_fields(geometry.wire_fields)?)?;
         let cache = ctx.reserve(self.cache, geometry.cache_fields())?;
         Ok(UploadedMember {
             geometry: *geometry,
             input,
             fetched,
-            work,
             cache,
         })
     }
@@ -646,7 +618,6 @@ struct UploadedMember {
     geometry: Geometry,
     input: DeviceTable<F128>,
     fetched: DeviceTable<F128>,
-    work: DeviceTable<F128>,
     cache: DeviceTable<F128>,
 }
 
@@ -775,13 +746,28 @@ impl CycleGroupLayout {
         shape: &mut Shape,
         log_t: usize,
         live: RangeInclusive<u32>,
-        max_slots: usize,
-        meta_fields: usize,
+        hosted_capacity: &[HostedCyclesCapacity],
+        bytecode_rows: usize,
+        has_bigint: bool,
     ) -> Result<Self, ScheduleError> {
         if !(1..=LOG_T_MAX as usize).contains(&log_t) {
             return Err(shape_error());
         }
-        let max_slots = max_slots.clamp(1, CG_MAX_SLOTS);
+        let sum_hosted_cols: usize = hosted_capacity.iter().map(|c| c.columns).sum();
+        let max_slots = (sum_hosted_cols + usize::from(has_bigint) * 6).clamp(1, CG_MAX_SLOTS);
+        let meta_fields = (2 * max_slots
+            + max_slots.div_ceil(4)
+            + hosted_capacity
+                .iter()
+                .map(|c| 2 * c.columns.div_ceil(4) + (c.wire_fields + MAX_COVERAGE).div_ceil(4))
+                .sum::<usize>())
+        .max(1);
+        let max_wire = hosted_capacity
+            .iter()
+            .map(|c| c.wire_fields)
+            .max()
+            .unwrap_or(0);
+        let work_len = work_fields(max_wire)?;
         let first = DECODED_ROUNDS.min(log_t - 1);
         let a = 1_usize << (log_t - first);
         let bank0 = max_slots
@@ -790,30 +776,50 @@ impl CycleGroupLayout {
             .ok_or_else(shape_error)?
             .max(1);
         let bank1 = max_slots.checked_mul(a).ok_or_else(shape_error)?.max(1);
-        let meta_fields = meta_fields.max(1);
         shape.declaring(|shape| {
+            let mut members = Vec::with_capacity(hosted_capacity.len());
+            for &capacity in hosted_capacity {
+                let layout = (!capacity.is_resident_only())
+                    .then(|| {
+                        HostedCyclesLayout::declare(
+                            shape,
+                            log_t,
+                            live.clone(),
+                            capacity,
+                            bytecode_rows,
+                        )
+                    })
+                    .transpose()?;
+                members.push((capacity, layout));
+            }
             let mut table = |len| shape.table::<F128>(len, live.clone());
             let banks = [table(bank0)?, table(bank1)?];
+            let work = table(work_len)?;
             let meta = table(meta_fields)?;
             let final_sources = table(max_slots)?;
-            let partials = table(ROUND_BLOCKS * 3)?;
             Ok(Self {
                 log_t,
                 max_slots,
                 meta_fields,
+                work_fields: work_len,
+                members,
                 banks,
+                work,
                 meta,
                 final_sources,
-                partials,
             })
         })
+    }
+
+    pub(crate) fn members(&self) -> &[(HostedCyclesCapacity, Option<HostedCyclesLayout>)] {
+        &self.members
     }
 
     pub(crate) fn prepare(
         &self,
         ctx: &ProofContext,
         hosted_specs: &[(&HostedCyclesProgram<'_>, &HostedCyclesLayout)],
-        resident_producers: &[Arc<dyn ResidentCycleProducer>],
+        bigint: Option<Arc<BigintCyclesGroup>>,
         stream: Option<&StreamInputs>,
     ) -> Result<(Arc<CycleGroup>, Vec<HostedCycles>), ScheduleError> {
         let mut uploaded = Vec::with_capacity(hosted_specs.len());
@@ -824,16 +830,8 @@ impl CycleGroupLayout {
         let log_t = self.log_t;
         let first = DECODED_ROUNDS.min(log_t - 1);
         let a = 1_usize << (log_t - first);
-
         // Bigint dense rounds start at DENSE_ROUND = 4, so absorb only when `log_t > 4`.
-        let absorbed_bigint = if log_t > BIGINT_DENSE_ROUND {
-            resident_producers
-                .iter()
-                .find(|leader| leader.absorb_into_cycle_group())
-                .cloned()
-        } else {
-            None
-        };
+        let bigint = (log_t > BIGINT_DENSE_ROUND).then_some(bigint).flatten();
 
         let mut canon_map: HashMap<CanonKey, u32> = HashMap::new();
         let mut canon_entries: Vec<(F128, u64, u64)> = Vec::new();
@@ -864,7 +862,7 @@ impl CycleGroupLayout {
         let mut member_col_maps: Vec<Vec<u32>> = Vec::with_capacity(hosted_specs.len());
         let mut max_words = 0usize;
         let mut max_sheets = 0usize;
-        let mut heavy_m: Option<(usize, Vec<u32>, Vec<u32>)> = None;
+        let mut projected_r3: Option<(usize, Vec<u32>, Vec<u32>)> = None;
 
         for (m, ((program, _), up)) in hosted_specs.iter().zip(&uploaded).enumerate() {
             let own_in = up.input.device().addr() as u64;
@@ -880,11 +878,7 @@ impl CycleGroupLayout {
                 };
                 col_map.push(slot);
             }
-            if heavy_m.is_none()
-                && log_t >= 6
-                && up.geometry.relation == Relation::Projected
-                && program.projected_live() > HEAVY_M_THRESHOLD
-            {
+            if projected_r3.is_none() && log_t >= 6 && up.geometry.relation == Relation::Projected {
                 let mut m_slots = Vec::new();
                 let mut m_col_map = vec![u32::MAX; up.geometry.columns];
                 for (col, &u) in col_map.iter().enumerate() {
@@ -905,14 +899,14 @@ impl CycleGroupLayout {
                     }
                 }
                 if !m_slots.is_empty() && 2 * m_slots.len() <= self.max_slots {
-                    heavy_m = Some((m, m_slots, m_col_map));
+                    projected_r3 = Some((m, m_slots, m_col_map));
                 }
             }
             member_col_maps.push(col_map);
         }
 
         let mut bigint_dst_slots = [u32::MAX; 6];
-        if absorbed_bigint.is_some() {
+        if bigint.is_some() {
             let bigint_sources: [(u32, u32); 6] = [
                 (WORD | LIFT, TraceLayout::inc_word() as u32),
                 (WORD | LIFT, TraceLayout::rs1_value() as u32),
@@ -947,8 +941,8 @@ impl CycleGroupLayout {
             meta_host.push(packed(own_in, own_fe));
         }
 
-        let (heavy_m_member, m_slots_off, m_slots_count, heavy_m_col_map_off) =
-            if let Some((m, m_slots, m_col_map)) = heavy_m {
+        let (projected_r3_member, m_slots_off, m_slots_count, projected_r3_col_map_off) =
+            if let Some((m, m_slots, m_col_map)) = projected_r3 {
                 let slots_off = push_u32s(&mut meta_host, &m_slots);
                 let map_off = push_u32s(&mut meta_host, &m_col_map);
                 (Some(m), slots_off, m_slots.len(), map_off)
@@ -983,7 +977,8 @@ impl CycleGroupLayout {
                 relation: up.geometry.relation,
                 col_map_off,
                 ep_canon_off,
-                heavy_m_col_map_off: (heavy_m_member == Some(m)).then_some(heavy_m_col_map_off),
+                projected_r3_col_map_off: (projected_r3_member == Some(m))
+                    .then_some(projected_r3_col_map_off),
             });
         }
 
@@ -1003,10 +998,10 @@ impl CycleGroupLayout {
             ctx.reserve(self.banks[0], bank0_len.max(1))?,
             ctx.reserve(self.banks[1], bank1_len.max(1))?,
         ];
+        let work = ctx.reserve(self.work, self.work_fields)?;
         let meta = ctx.reserve(self.meta, meta_host.len())?;
         ctx.stage_table(&meta, &meta_host)?;
         let final_sources = ctx.reserve(self.final_sources, num_slots.max(1))?;
-        let partials = ctx.reserve(self.partials, ROUND_BLOCKS * 3)?;
 
         let member_count = uploaded.len();
         let group = Arc::new(CycleGroup {
@@ -1017,15 +1012,15 @@ impl CycleGroupLayout {
             max_sheets,
             skip_word_mask,
             banks,
+            work,
             meta,
             final_sources,
-            partials,
-            heavy_m_member,
+            projected_r3_member,
             m_slots_off,
             m_slots_count,
             members: group_members,
             coeff_draws: Mutex::new(vec![None; member_count]),
-            bigint: absorbed_bigint.map(|leader| (leader, bigint_dst_slots)),
+            bigint: bigint.map(|group| (group, bigint_dst_slots)),
         });
 
         let hosted = uploaded
@@ -1038,7 +1033,6 @@ impl CycleGroupLayout {
                 geometry: up.geometry,
                 input: up.input,
                 fetched: up.fetched,
-                work: up.work,
                 cache: up.cache,
             })
             .collect();
@@ -1065,7 +1059,7 @@ struct CycleGroupMember {
     relation: Relation,
     col_map_off: usize,
     ep_canon_off: usize,
-    heavy_m_col_map_off: Option<usize>,
+    projected_r3_col_map_off: Option<usize>,
 }
 
 pub(crate) struct CycleGroup {
@@ -1076,15 +1070,15 @@ pub(crate) struct CycleGroup {
     max_sheets: usize,
     skip_word_mask: u32,
     banks: [DeviceTable<F128>; 2],
+    work: DeviceTable<F128>,
     meta: DeviceTable<F128>,
     final_sources: DeviceTable<F128>,
-    partials: DeviceTable<F128>,
-    heavy_m_member: Option<usize>,
+    projected_r3_member: Option<usize>,
     m_slots_off: usize,
     m_slots_count: usize,
     members: Vec<CycleGroupMember>,
     coeff_draws: Mutex<Vec<Option<usize>>>,
-    bigint: Option<(Arc<dyn ResidentCycleProducer>, [u32; 6])>,
+    bigint: Option<(Arc<BigintCyclesGroup>, [u32; 6])>,
 }
 
 pub(crate) struct HostedCycles {
@@ -1094,7 +1088,6 @@ pub(crate) struct HostedCycles {
     geometry: Geometry,
     input: DeviceTable<F128>,
     fetched: DeviceTable<F128>,
-    work: DeviceTable<F128>,
     cache: DeviceTable<F128>,
 }
 
@@ -1270,9 +1263,9 @@ impl CycleGroup {
     pub(crate) fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
         inputs.push(&self.banks[0]);
         inputs.push(&self.banks[1]);
+        inputs.push(&self.work);
         inputs.push(&self.meta);
         inputs.push(&self.final_sources);
-        inputs.push(&self.partials);
     }
 
     pub(crate) fn pre_terminal_skip_words(&self) -> u32 {
@@ -1308,23 +1301,48 @@ impl CycleGroup {
         )
     }
 
-    fn zero_bank(stream: Handle, dst: u64, num_slots: usize, stride: usize) -> Status {
-        let args = CgBindArgs {
-            src: 0,
-            dst,
-            slot_map: 0,
-            challenge: 0,
-            src_stride: 0,
-            dst_stride: stride as u64,
-            num_slots: num_slots as u32,
-            extra_count: 0,
-            mode: 3,
-            pad: 0,
-        };
+    fn load_draws(
+        step: &ProducerStep<'_>,
+        first_round_draw: usize,
+        count: usize,
+    ) -> Result<[u64; DECODED_ROUNDS], Failure> {
+        let mut draws = [0u64; DECODED_ROUNDS];
+        for (i, slot) in draws.iter_mut().take(count).enumerate() {
+            *slot = draw(step, first_round_draw + i)?;
+        }
+        Ok(draws)
+    }
+
+    fn launch_bind(stream: Handle, args: CgBindArgs) -> Status {
         #[cfg(feature = "cuda")]
         crate::device::telemetry::called("bjg_router_cycles_cg_bind");
-        // SAFETY: `dst` references a leased bank slice of `num_slots * stride` fields on `stream`.
+        // SAFETY: source/destination bank slices and metadata remain leased on `stream`.
         unsafe { raw::cg_bind(&raw const args, stream) }
+    }
+
+    fn zero_bank(stream: Handle, dst: u64, num_slots: usize, stride: usize) -> Status {
+        Self::launch_bind(
+            stream,
+            CgBindArgs {
+                src: 0,
+                dst,
+                slot_map: 0,
+                challenge: 0,
+                src_stride: 0,
+                dst_stride: stride as u64,
+                num_slots: num_slots as u32,
+                extra_count: 0,
+                mode: 3,
+                pad: 0,
+            },
+        )
+    }
+
+    fn launch_cg_round(stream: Handle, args: CgRoundArgs) -> Status {
+        #[cfg(feature = "cuda")]
+        crate::device::telemetry::called("bjg_router_cycles_cg_round");
+        // SAFETY: all banks, metadata, trace buffers, and output remain leased on `stream`.
+        unsafe { raw::cg_round(&raw const args, stream) }
     }
 
     #[expect(
@@ -1375,6 +1393,54 @@ impl CycleGroup {
         Ok(unsafe { raw::cg_scatter(&raw const args, stream) })
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "scatters every hosted member plus absorbed Bigint into the shared W bank"
+    )]
+    fn scatter_all(
+        &self,
+        step: &ProducerStep<'_>,
+        stream: Handle,
+        w_bank: u64,
+        stride: usize,
+        draws: [u64; DECODED_ROUNDS],
+        first_round_draw: usize,
+        bound: usize,
+        skip_projected_member: Option<usize>,
+    ) -> Result<Status, Failure> {
+        for m_idx in 0..self.members.len() {
+            let mode = if skip_projected_member == Some(m_idx) {
+                2
+            } else {
+                0
+            };
+            let status = self.scatter_member(
+                step,
+                stream,
+                m_idx,
+                w_bank,
+                stride,
+                self.members[m_idx].col_map_off,
+                draws,
+                bound,
+                mode,
+            )?;
+            if status != SUCCESS {
+                return Ok(status);
+            }
+        }
+        if let Some((ref group, dst_slots)) = self.bigint {
+            return group.enqueue_scatter_unified(
+                step,
+                w_bank,
+                stride as u64,
+                first_round_draw,
+                dst_slots,
+            );
+        }
+        Ok(SUCCESS)
+    }
+
     pub(crate) fn enqueue_group_round(
         &self,
         step: &ProducerStep<'_>,
@@ -1394,11 +1460,33 @@ impl CycleGroup {
         let bank1 = step.input(&self.banks[1])?.addr() as u64;
         let bank_addrs = [bank0, bank1];
         let meta_base = step.input(&self.meta)?.addr() as u64;
-        let partials = step.input(&self.partials)?.addr() as u64;
+        let partials = step.input(&self.work)?.addr() as u64;
         let a = 1_usize << (self.log_t - self.first);
+        let base_round = || -> Result<CgRoundArgs, Failure> {
+            Ok(CgRoundArgs {
+                trace: self.trace(step, resident)?,
+                slots_meta: meta_base,
+                slot_filter: 0,
+                read_s: 0,
+                read_w: 0,
+                write_s: 0,
+                write_w: 0,
+                partials,
+                out: out.addr() as u64,
+                draws: [0u64; DECODED_ROUNDS],
+                read_stride: 0,
+                write_stride: 0,
+                pairs: 0,
+                num_slots: self.num_slots as u32,
+                bound: 0,
+                blocks: 1,
+                degree: u32::from(degree),
+                mode: 0,
+                pad: 0,
+            })
+        };
 
-        // Small traces (`log_t <= 5`): scatter at `round == first` into banks[1] (stride 2)
-        // and materialize `S_first` into banks[0] (stride 2) in one kernel.
+        // Small traces (`log_t <= 5`): scatter at `round == first` and materialize `S_first`.
         if self.log_t <= DECODED_ROUNDS {
             if round < self.first {
                 return Ok(SUCCESS);
@@ -1407,69 +1495,39 @@ impl CycleGroup {
             if status != SUCCESS {
                 return Ok(status);
             }
-            let mut draws = [0u64; DECODED_ROUNDS];
-            for (i, slot) in draws.iter_mut().take(self.first).enumerate() {
-                *slot = draw(step, first_round_draw + i)?;
-            }
-            for m_idx in 0..self.members.len() {
-                let status = self.scatter_member(
-                    step,
-                    stream,
-                    m_idx,
-                    bank1,
-                    2,
-                    self.members[m_idx].col_map_off,
-                    draws,
-                    self.first,
-                    0,
-                )?;
-                if status != SUCCESS {
-                    return Ok(status);
-                }
-            }
-            if let Some((ref leader, dst_slots)) = self.bigint {
-                let status = leader.enqueue_cycle_group_scatter(
-                    step,
-                    bank1,
-                    2,
-                    first_round_draw,
-                    dst_slots,
-                )?;
-                if status != SUCCESS {
-                    return Ok(status);
-                }
-            }
-            let args = CgRoundArgs {
-                trace: self.trace(step, resident)?,
-                slots_meta: meta_base,
-                slot_filter: 0,
-                read_s: 0,
-                read_w: bank1,
-                write_s: bank0,
-                write_w: 0,
-                partials,
-                out: out.addr() as u64,
+            let draws = Self::load_draws(step, first_round_draw, self.first)?;
+            let status = self.scatter_all(
+                step,
+                stream,
+                bank1,
+                2,
                 draws,
-                read_stride: 2,
-                write_stride: 2,
-                pairs: 1,
-                num_slots: self.num_slots as u32,
-                bound: self.first as u32,
-                blocks: 1,
-                degree: u32::from(degree),
-                mode: 3,
-                pad: 0,
-            };
-            #[cfg(feature = "cuda")]
-            crate::device::telemetry::called("bjg_router_cycles_cg_round");
-            // SAFETY: all banks, metadata, trace buffers, and output are leased on `stream`.
-            return Ok(unsafe { raw::cg_round(&raw const args, stream) });
+                first_round_draw,
+                self.first,
+                None,
+            )?;
+            if status != SUCCESS {
+                return Ok(status);
+            }
+            return Ok(Self::launch_cg_round(
+                stream,
+                CgRoundArgs {
+                    read_w: bank1,
+                    write_s: bank0,
+                    draws,
+                    read_stride: 2,
+                    write_stride: 2,
+                    pairs: 1,
+                    bound: self.first as u32,
+                    mode: 3,
+                    ..base_round()?
+                },
+            ));
         }
 
-        // Standard traces (`log_t >= 6`, `first == 5`):
-        // Round 3: optional heavy-M scatter into W_3 (banks[0], stride 4*a) + coalesced eval.
+        // Round 3 (`log_t >= 6`): scatter Projected columns into idle Bank 0 (`W_3`) + eval.
         if round == 3 {
-            let Some(m_idx) = self.heavy_m_member else {
+            let Some(m_idx) = self.projected_r3_member else {
                 return Ok(SUCCESS);
             };
             let stride_r3 = 4 * a;
@@ -1477,12 +1535,9 @@ impl CycleGroup {
             if status != SUCCESS {
                 return Ok(status);
             }
-            let mut draws = [0u64; DECODED_ROUNDS];
-            for (i, slot) in draws.iter_mut().take(3).enumerate() {
-                *slot = draw(step, first_round_draw + i)?;
-            }
+            let draws = Self::load_draws(step, first_round_draw, 3)?;
             let col_map_off = self.members[m_idx]
-                .heavy_m_col_map_off
+                .projected_r3_col_map_off
                 .ok_or(Failure::TableShape)?;
             let status = self.scatter_member(
                 step,
@@ -1499,73 +1554,60 @@ impl CycleGroup {
                 return Ok(status);
             }
             let pairs = 2 * a;
-            let blocks = pairs.div_ceil(16).min(ROUND_BLOCKS);
-            let args = CgRoundArgs {
-                trace: self.trace(step, resident)?,
-                slots_meta: meta_base,
-                slot_filter: field_addr(meta_base, self.m_slots_off),
-                read_s: 0,
-                read_w: bank0,
-                write_s: 0,
-                write_w: 0,
-                partials,
-                out: out.addr() as u64,
-                draws,
-                read_stride: stride_r3 as u64,
-                write_stride: 0,
-                pairs: pairs as u64,
-                num_slots: self.m_slots_count as u32,
-                bound: 3,
-                blocks: blocks as u32,
-                degree: u32::from(degree),
-                mode: 0,
-                pad: 0,
-            };
-            #[cfg(feature = "cuda")]
-            crate::device::telemetry::called("bjg_router_cycles_cg_round");
-            // SAFETY: all banks, metadata, trace buffers, and output are leased on `stream`.
-            return Ok(unsafe { raw::cg_round(&raw const args, stream) });
+            return Ok(Self::launch_cg_round(
+                stream,
+                CgRoundArgs {
+                    slot_filter: field_addr(meta_base, self.m_slots_off),
+                    read_w: bank0,
+                    draws,
+                    read_stride: stride_r3 as u64,
+                    pairs: pairs as u64,
+                    num_slots: self.m_slots_count as u32,
+                    bound: 3,
+                    blocks: pairs.div_ceil(16).min(ROUND_BLOCKS) as u32,
+                    mode: 0,
+                    ..base_round()?
+                },
+            ));
         }
 
-        // Round 4: bind heavy-M W_3 -> W_4 (or zero W_4), scatter remaining hosted + Bigint, eval R4.
+        // Round 4: bind `W_3 -> W_4` (or zero `W_4`), scatter remaining hosted + Bigint, eval R4.
         if round == 4 {
             let stride_r4 = 2 * a;
-            if self.heavy_m_member.is_some() {
-                let bind_to_temp = CgBindArgs {
-                    src: bank0,
-                    dst: bank1,
-                    slot_map: 0,
-                    challenge: draw(step, first_round_draw + 3)?,
-                    src_stride: (4 * a) as u64,
-                    dst_stride: stride_r4 as u64,
-                    num_slots: self.m_slots_count as u32,
-                    extra_count: 0,
-                    mode: 0,
-                    pad: 0,
-                };
-                #[cfg(feature = "cuda")]
-                crate::device::telemetry::called("bjg_router_cycles_cg_bind");
-                // SAFETY: bank0 and bank1 hold W_3 and W_4_temp extents on `stream`.
-                let status = unsafe { raw::cg_bind(&raw const bind_to_temp, stream) };
+            if self.projected_r3_member.is_some() {
+                let status = Self::launch_bind(
+                    stream,
+                    CgBindArgs {
+                        src: bank0,
+                        dst: bank1,
+                        slot_map: 0,
+                        challenge: draw(step, first_round_draw + 3)?,
+                        src_stride: (4 * a) as u64,
+                        dst_stride: stride_r4 as u64,
+                        num_slots: self.m_slots_count as u32,
+                        extra_count: 0,
+                        mode: 0,
+                        pad: 0,
+                    },
+                );
                 if status != SUCCESS {
                     return Ok(status);
                 }
-                let expand = CgBindArgs {
-                    src: bank1,
-                    dst: bank0,
-                    slot_map: field_addr(meta_base, self.m_slots_off),
-                    challenge: 0,
-                    src_stride: stride_r4 as u64,
-                    dst_stride: stride_r4 as u64,
-                    num_slots: self.num_slots as u32,
-                    extra_count: self.m_slots_count as u32,
-                    mode: 1,
-                    pad: 0,
-                };
-                #[cfg(feature = "cuda")]
-                crate::device::telemetry::called("bjg_router_cycles_cg_bind");
-                // SAFETY: bank1, bank0, and m_slots are leased on `stream`.
-                let status = unsafe { raw::cg_bind(&raw const expand, stream) };
+                let status = Self::launch_bind(
+                    stream,
+                    CgBindArgs {
+                        src: bank1,
+                        dst: bank0,
+                        slot_map: field_addr(meta_base, self.m_slots_off),
+                        challenge: 0,
+                        src_stride: stride_r4 as u64,
+                        dst_stride: stride_r4 as u64,
+                        num_slots: self.num_slots as u32,
+                        extra_count: self.m_slots_count as u32,
+                        mode: 1,
+                        pad: 0,
+                    },
+                );
                 if status != SUCCESS {
                     return Ok(status);
                 }
@@ -1575,124 +1617,71 @@ impl CycleGroup {
                     return Ok(status);
                 }
             }
-            let mut draws = [0u64; DECODED_ROUNDS];
-            for (i, slot) in draws.iter_mut().take(4).enumerate() {
-                *slot = draw(step, first_round_draw + i)?;
-            }
-            for m_idx in 0..self.members.len() {
-                let mode = if self.heavy_m_member == Some(m_idx) {
-                    2
-                } else {
-                    0
-                };
-                let status = self.scatter_member(
-                    step,
-                    stream,
-                    m_idx,
-                    bank0,
-                    stride_r4,
-                    self.members[m_idx].col_map_off,
-                    draws,
-                    4,
-                    mode,
-                )?;
-                if status != SUCCESS {
-                    return Ok(status);
-                }
-            }
-            if let Some((ref leader, dst_slots)) = self.bigint {
-                let status = leader.enqueue_cycle_group_scatter(
-                    step,
-                    bank0,
-                    stride_r4 as u64,
-                    first_round_draw,
-                    dst_slots,
-                )?;
-                if status != SUCCESS {
-                    return Ok(status);
-                }
-            }
-            let pairs = a;
-            let blocks = pairs.div_ceil(8).min(ROUND_BLOCKS);
-            let args = CgRoundArgs {
-                trace: self.trace(step, resident)?,
-                slots_meta: meta_base,
-                slot_filter: 0,
-                read_s: 0,
-                read_w: bank0,
-                write_s: 0,
-                write_w: 0,
-                partials,
-                out: out.addr() as u64,
+            let draws = Self::load_draws(step, first_round_draw, 4)?;
+            let status = self.scatter_all(
+                step,
+                stream,
+                bank0,
+                stride_r4,
                 draws,
-                read_stride: stride_r4 as u64,
-                write_stride: 0,
-                pairs: pairs as u64,
-                num_slots: self.num_slots as u32,
-                bound: 4,
-                blocks: blocks as u32,
-                degree: u32::from(degree),
-                mode: 1,
-                pad: 0,
-            };
-            #[cfg(feature = "cuda")]
-            crate::device::telemetry::called("bjg_router_cycles_cg_round");
-            // SAFETY: all banks, metadata, trace buffers, and output are leased on `stream`.
-            return Ok(unsafe { raw::cg_round(&raw const args, stream) });
-        }
-
-        // Round 5: bind linear W_4 -> swizzled W_5 (banks[1]), then spill-free materialize S_5 -> banks[0]+0.
-        if round == self.first {
-            let bind_w5 = CgBindArgs {
-                src: bank0,
-                dst: bank1,
-                slot_map: 0,
-                challenge: draw(step, first_round_draw + 4)?,
-                src_stride: (2 * a) as u64,
-                dst_stride: a as u64,
-                num_slots: self.num_slots as u32,
-                extra_count: 0,
-                mode: 2,
-                pad: 0,
-            };
-            #[cfg(feature = "cuda")]
-            crate::device::telemetry::called("bjg_router_cycles_cg_bind");
-            // SAFETY: bank0 (W_4) and bank1 (W_5) remain leased on `stream`.
-            let status = unsafe { raw::cg_bind(&raw const bind_w5, stream) };
+                first_round_draw,
+                4,
+                self.projected_r3_member,
+            )?;
             if status != SUCCESS {
                 return Ok(status);
             }
-            let mut draws = [0u64; DECODED_ROUNDS];
-            for (i, slot) in draws.iter_mut().enumerate() {
-                *slot = draw(step, first_round_draw + i)?;
+            return Ok(Self::launch_cg_round(
+                stream,
+                CgRoundArgs {
+                    read_w: bank0,
+                    draws,
+                    read_stride: stride_r4 as u64,
+                    pairs: a as u64,
+                    bound: 4,
+                    blocks: a.div_ceil(8).min(ROUND_BLOCKS) as u32,
+                    mode: 1,
+                    ..base_round()?
+                },
+            ));
+        }
+
+        // Round 5: bind linear `W_4 -> swizzled W_5` (banks[1]), spill-free materialize `S_5`.
+        if round == self.first {
+            let status = Self::launch_bind(
+                stream,
+                CgBindArgs {
+                    src: bank0,
+                    dst: bank1,
+                    slot_map: 0,
+                    challenge: draw(step, first_round_draw + 4)?,
+                    src_stride: (2 * a) as u64,
+                    dst_stride: a as u64,
+                    num_slots: self.num_slots as u32,
+                    extra_count: 0,
+                    mode: 2,
+                    pad: 0,
+                },
+            );
+            if status != SUCCESS {
+                return Ok(status);
             }
-            let tiles = a.div_ceil(32);
-            let blocks = tiles.div_ceil(4).min(ROUND_BLOCKS);
-            let args = CgRoundArgs {
-                trace: self.trace(step, resident)?,
-                slots_meta: meta_base,
-                slot_filter: 0,
-                read_s: 0,
-                read_w: bank1,
-                write_s: bank0,
-                write_w: 0,
-                partials,
-                out: out.addr() as u64,
-                draws,
-                read_stride: a as u64,
-                write_stride: a as u64,
-                pairs: (a / 2) as u64,
-                num_slots: self.num_slots as u32,
-                bound: DECODED_ROUNDS as u32,
-                blocks: blocks as u32,
-                degree: u32::from(degree),
-                mode: 2,
-                pad: 0,
-            };
-            #[cfg(feature = "cuda")]
-            crate::device::telemetry::called("bjg_router_cycles_cg_round");
-            // SAFETY: all banks, metadata, trace buffers, and output are leased on `stream`.
-            return Ok(unsafe { raw::cg_round(&raw const args, stream) });
+            let draws = Self::load_draws(step, first_round_draw, DECODED_ROUNDS)?;
+            return Ok(Self::launch_cg_round(
+                stream,
+                CgRoundArgs {
+                    read_w: bank1,
+                    write_s: bank0,
+                    draws,
+                    read_stride: a as u64,
+                    write_stride: a as u64,
+                    pairs: (a / 2) as u64,
+                    bound: DECODED_ROUNDS as u32,
+                    blocks: a.div_ceil(32).div_ceil(4).min(ROUND_BLOCKS) as u32,
+                    mode: 2,
+                    ..base_round()?
+                },
+            ));
         }
 
         // Rounds 6..log_t-1: coalesced bank fold with zero-weight skip.
@@ -1701,36 +1690,27 @@ impl CycleGroup {
             let read_stride = 1_usize << (self.log_t - round + 1);
             let write_stride = 1_usize << (self.log_t - round);
             let pairs = write_stride >> 1;
-            let blocks = pairs.div_ceil(THREADS).min(ROUND_BLOCKS);
             let mut draws = [0u64; DECODED_ROUNDS];
             draws[0] = draw(step, first_round_draw + round - 1)?;
-            let args = CgRoundArgs {
-                trace: self.trace(step, resident)?,
-                slots_meta: meta_base,
-                slot_filter: 0,
-                read_s: field_addr(bank_addrs[fold.read_s_bank], fold.read_s_off),
-                read_w: field_addr(bank_addrs[fold.read_w_bank], fold.read_w_off),
-                write_s: field_addr(bank_addrs[fold.write_s_bank], fold.write_s_off),
-                write_w: fold
-                    .write_w_bank
-                    .map_or(0, |(b, off)| field_addr(bank_addrs[b], off)),
-                partials,
-                out: out.addr() as u64,
-                draws,
-                read_stride: read_stride as u64,
-                write_stride: write_stride as u64,
-                pairs: pairs as u64,
-                num_slots: self.num_slots as u32,
-                bound: 1,
-                blocks: blocks as u32,
-                degree: u32::from(degree),
-                mode: 4,
-                pad: 0,
-            };
-            #[cfg(feature = "cuda")]
-            crate::device::telemetry::called("bjg_router_cycles_cg_round");
-            // SAFETY: disjoint ping-pong bank slices and output remain leased on `stream`.
-            return Ok(unsafe { raw::cg_round(&raw const args, stream) });
+            return Ok(Self::launch_cg_round(
+                stream,
+                CgRoundArgs {
+                    read_s: field_addr(bank_addrs[fold.read_s_bank], fold.read_s_off),
+                    read_w: field_addr(bank_addrs[fold.read_w_bank], fold.read_w_off),
+                    write_s: field_addr(bank_addrs[fold.write_s_bank], fold.write_s_off),
+                    write_w: fold
+                        .write_w_bank
+                        .map_or(0, |(b, off)| field_addr(bank_addrs[b], off)),
+                    draws,
+                    read_stride: read_stride as u64,
+                    write_stride: write_stride as u64,
+                    pairs: pairs as u64,
+                    bound: 1,
+                    blocks: pairs.div_ceil(THREADS).min(ROUND_BLOCKS) as u32,
+                    mode: 4,
+                    ..base_round()?
+                },
+            ));
         }
 
         Ok(SUCCESS)
@@ -1788,7 +1768,6 @@ impl HostedCycles {
     pub(crate) fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
         inputs.push(&self.input);
         inputs.push(&self.fetched);
-        inputs.push(&self.work);
         inputs.push(&self.cache);
         if self.is_group_leader {
             self.group.collect_inputs(inputs);
@@ -1877,10 +1856,10 @@ impl HostedCycles {
         let args = RoundArgs {
             trace: trace_args,
             input: self.input.device().addr() as u64,
-            work: self.work.device().addr() as u64,
-            // `coefficient` reads zero from `self.cache[0]`, so targeting `self.work[0..3]`
+            work: self.group.work.device().addr() as u64,
+            // `coefficient` reads zero from `self.cache[0]`, so targeting `self.group.work[0..3]`
             // keeps `out[0..3]` strictly in-bounds and leaves `work[0..3]` unchanged.
-            out: self.work.device().addr() as u64,
+            out: self.group.work.device().addr() as u64,
             coefficient: self.cache.device().addr() as u64,
             draws: [0; DECODED_ROUNDS],
             pairs: pairs as u64,
@@ -1900,14 +1879,14 @@ impl HostedCycles {
         let tables = ordered_words
             .iter()
             .chain(std::iter::once(&ordered_index))
-            .chain([&self.input, &self.fetched, &self.work, &self.cache]);
+            .chain([&self.input, &self.fetched, &self.group.work, &self.cache]);
         ctx.launch("bjg_router_cycles_hosted_claim", tables, |stream| {
             #[cfg(feature = "cuda")]
             crate::device::telemetry::called("bjg_router_cycles_hosted_round");
             // SAFETY: every table is leased in `ctx` and `bound == 0` reads no draw pointers.
             unsafe { raw::round(&raw const args, stream) }
         })?;
-        let head = DeviceTable::<F128>::new(ctx.clone(), self.work.lease.clone(), 3);
+        let head = DeviceTable::<F128>::new(ctx.clone(), self.group.work.lease.clone(), 3);
         let sums = head.to_host()?;
         Ok(sums[1] + sums[2])
     }
@@ -1940,17 +1919,14 @@ impl HostedCycles {
                 .div_ceil(THREADS)
                 .max(self.geometry.columns.max(1))
                 .min(ROUND_BLOCKS);
-            let mut draws = [0; DECODED_ROUNDS];
-            for (i, slot) in draws.iter_mut().take(round).enumerate() {
-                *slot = draw(step, first_round_draw + i)?;
-            }
+            let draws = CycleGroup::load_draws(step, first_round_draw, round)?;
             let skip_projected =
-                u32::from(round == 3 && self.group.heavy_m_member == Some(self.member_idx));
+                u32::from(round == 3 && self.group.projected_r3_member == Some(self.member_idx));
             let (out, stream) = step.destination();
             let args = RoundArgs {
                 trace: self.trace(resident)?,
                 input: step.input(&self.input)?.addr() as u64,
-                work: step.input(&self.work)?.addr() as u64,
+                work: step.input(&self.group.work)?.addr() as u64,
                 out: out.addr() as u64,
                 coefficient: draw(step, coefficient_draw)?,
                 draws,
@@ -1997,7 +1973,7 @@ impl HostedCycles {
         }
         let log_t = self.geometry.log_t;
         let (out, stream) = step.destination();
-        let work = step.input(&self.work)?.addr() as u64;
+        let work = step.input(&self.group.work)?.addr() as u64;
         if first == 0 {
             let mut draws = [0; LOG_T_MAX as usize];
             for (i, slot) in draws.iter_mut().take(log_t).enumerate() {
