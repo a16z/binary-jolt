@@ -707,8 +707,11 @@ impl ReleaseStream<'_> {
                 return;
             }
             if let Some(source) = chunk.compact_ingress_source() {
-                self.staging
-                    .spawn_if_matching(cut, source, chunk.precomputed_expand_input().cloned());
+                self.staging.spawn_if_matching(
+                    cut,
+                    source,
+                    chunk.precomputed_expand_input().cloned(),
+                );
             }
         }
         #[cfg(not(feature = "cuda"))]
