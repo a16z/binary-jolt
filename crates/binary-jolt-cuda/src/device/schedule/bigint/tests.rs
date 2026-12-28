@@ -52,7 +52,7 @@ use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use binary_jolt_verifier::HashSuite;
 use common::constants::RAM_START_ADDRESS;
-use jolt_field::{Field, Zero, F128};
+use jolt_field::{Field, One, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{ProveRounds, RoundGroupKey, SumcheckError};
 use jolt_transcript::ClearDomain;
