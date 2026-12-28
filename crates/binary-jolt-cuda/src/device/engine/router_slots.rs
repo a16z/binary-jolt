@@ -533,6 +533,7 @@ impl RouterSlotsBatch {
     #[cfg(not(feature = "cuda"))]
     #[expect(
         clippy::too_many_arguments,
+        clippy::unused_self,
         reason = "matches the CUDA engine entry signature"
     )]
     pub(crate) fn run_resident(
@@ -1251,15 +1252,12 @@ mod tests {
         let shapes = state.router_shapes();
         let layout = witness.layout();
         let bytecode = witness.bytecode().rows();
+        let r_0 = (0..6).map(field).collect();
         let r_1: Vec<F128> = (0..u64::from(LOG_T)).map(|k| field(k + 10)).collect();
+        #[cfg(feature = "cuda")]
+        let cuda_r_1 = r_1.clone();
         let routes = Arc::new(RouteTensors::lane(layout, false).unwrap());
-        let batch = RouterSlotsBatchSumchecks::new(
-            (0..6).map(field).collect(),
-            r_1.clone(),
-            routes,
-            layout,
-        )
-        .unwrap();
+        let batch = RouterSlotsBatchSumchecks::new(r_0, r_1, routes, layout).unwrap();
         #[cfg(feature = "cuda")]
         let (words, index, weights, folds) = {
             let mut state = state;
@@ -1298,8 +1296,8 @@ mod tests {
                 .unwrap()
                 .columns()
                 .unwrap();
-            state.share_fold(trace.plane_view(), &r_1).unwrap();
-            let folds = state.take_fold(&r_1).unwrap().folds;
+            state.share_fold(trace.plane_view(), &cuda_r_1).unwrap();
+            let folds = state.take_fold(&cuda_r_1).unwrap().folds;
             (words, index, weights, folds)
         };
         let trace_layout = TraceLayout::new(layout);
@@ -1334,7 +1332,7 @@ mod tests {
             cuda: CudaCase {
                 folds,
                 weights,
-                r_1,
+                r_1: cuda_r_1,
                 bytecode: bytecode.to_vec(),
                 words,
                 index,
