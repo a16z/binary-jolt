@@ -1149,5 +1149,5 @@ pub(crate) fn receipt_values(
     Some((values, claims))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 mod tests;
