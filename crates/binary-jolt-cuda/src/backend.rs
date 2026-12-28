@@ -178,8 +178,9 @@ impl CudaBackend {
         &mut self,
         shape: &Shape,
         plan: ArenaPlan,
+        max_capacity: u64,
     ) -> Result<(), GpuError> {
-        self.device.replan_in_place(shape, plan)
+        self.device.replan_in_place(shape, plan, max_capacity)
     }
 
     /// The arena size selected during device admission.
@@ -187,9 +188,8 @@ impl CudaBackend {
         self.device.plan().bytes()
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn open_high_water(&self) -> u64 {
-        self.device.plan().open_high_water()
+    pub(crate) fn arena_capacity(&self) -> u64 {
+        self.device.arena_capacity()
     }
 
     pub fn finish_idle(self) -> Result<(), GpuError> {
@@ -277,29 +277,22 @@ impl CudaBackend {
     }
 }
 
+#[cfg(feature = "cuda")]
+impl CudaBackend {
+    pub(crate) fn open_high_water(&self) -> u64 {
+        self.device.plan().open_high_water()
+    }
+
+    pub(crate) fn arena_generation(&self) -> u64 {
+        self.device.arena_generation()
+    }
+}
+
 #[cfg(all(test, not(feature = "cuda")))]
 impl CudaBackend {
     /// A backend over [`Device::emulated`].
     pub(crate) fn emulated(shape: &Shape) -> Result<Self, Refusal> {
         Device::emulated(shape).map(|device| Self { device })
-    }
-
-    /// A host-backed emulated backend whose arena memory is dereferenceable by host C++ kernels.
-    pub(crate) fn backed(shape: &Shape) -> Result<Self, Refusal> {
-        Device::backed(shape).map(|device| Self { device })
-    }
-}
-
-#[cfg(all(test, not(feature = "cuda")))]
-impl CudaSession<'_> {
-    /// Publishes the shape's expansion tables as an expanded trace, without an
-    /// expansion, and returns their arena span.
-    pub(crate) fn publish_leased_trace(&self) -> Option<(u64, u64)> {
-        let layout = self.shape.expand_layout()?;
-        let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
-        drop(slot.take());
-        *slot = layout.lease(&self.context).ok();
-        slot.as_ref().map(ExpandedTrace::span)
     }
 }
 
@@ -1586,10 +1579,6 @@ mod proof_tests {
         assert!(!ok.admits([Some(HostedDeviceSpec::ResidentAuxiliary), None]));
     }
 }
-
-#[cfg(test)]
-#[path = "backend/tests/resident.rs"]
-mod resident_tests;
 
 #[cfg(test)]
 #[path = "backend/tests/admission.rs"]

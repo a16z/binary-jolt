@@ -2,6 +2,7 @@
 //! "Private halt and advice"), after the last column reduction:
 //! `Σ_k E(h,k) [λV(k) + μW(k) + νH(k)] = λ + μ pack(f) + ν`.
 
+use super::stall;
 use super::verify::{endpoint_width, HaltEndpoint};
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{Factor, StageDomain, Sum};
@@ -23,12 +24,14 @@ type Read<T> = Result<T, BinaryJoltVerifierError>;
 pub const STAGE: &str = "memory.lookup";
 pub const DEGREE: usize = 2;
 
-/// The most bytes that a zero-knowledge row's endpoint vector and lookup send,
-/// with every round's nonce and a committed program's `H(r)`.
+/// The most bytes that a zero-knowledge row's endpoint vector, lookup and stall
+/// host send, with every round's nonce and a committed program's `H(r)`.
 pub fn wire_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<Option<usize>> {
     let vector = endpoint_width(checked)?.checked_mul(16);
     let rounds = checked.bytecode_view()?.log_K().checked_mul(16 * DEGREE + 8);
-    Ok(vector.zip(rounds).and_then(|(v, r)| v.checked_add(r)?.checked_add(16)))
+    let stall = stall::wire_allowance(checked.log_T());
+    let lookup = vector.zip(rounds).and_then(|(v, r)| v.checked_add(r)?.checked_add(16));
+    Ok(lookup.zip(stall).and_then(|(lookup, stall)| lookup.checked_add(stall)))
 }
 
 /// The lookup tables of `checked`, with `H` from the public rows or else from
@@ -65,7 +68,7 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     channel: &mut Channel<'a, impl Source<'a>, impl FieldTranscript<F128>>,
     domain: &mut D,
 ) -> Read<()> {
-    let Some(HaltEndpoint { f, h }) = endpoint else {
+    let Some(HaltEndpoint { f, h, .. }) = endpoint else {
         return Ok(());
     };
     let (tables, _) = tables(checked, None)?;

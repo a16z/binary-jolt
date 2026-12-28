@@ -8,7 +8,7 @@
     reason = "protocol dimensions retain their mathematical names"
 )]
 
-use crate::opening::{self, Coordinates, OpeningError, TraceRead};
+use crate::opening::{self, Coordinates, OpeningError};
 use crate::residual::{self, Grinds, ResidualError, ResidualProof};
 use crate::rows::{Counting, Plan, Recorded, Recording};
 use crate::scheme::{bind_trace, ZkBits};
@@ -513,7 +513,6 @@ impl<'s> Front<'s> {
         let Read {
             mut transcript,
             trace,
-            points: [row_point, column_point],
             ..
         } = read;
         let grinds = Grinds::of(recorded.shape())?;
@@ -528,10 +527,6 @@ impl<'s> Front<'s> {
             context.metadata.geometry.log_K_bytecode(),
         );
         let coordinates = Coordinates::new(&self.schedule, shape, private)?;
-        let reads = [TraceRead {
-            row_point: &row_point,
-            column_point: &column_point,
-        }];
         let start = at + len;
         let opening = rest.get(len..).unwrap_or_default();
         with_stream(opening, start, |mut stream| -> Result<(), EntryError> {
@@ -539,7 +534,6 @@ impl<'s> Front<'s> {
             let joint = opening::submit(
                 claims,
                 obligations,
-                &reads,
                 coordinates,
                 &mut transcript,
                 |_: &_, bits| Ok::<_, EntryError>(stream.nonce(Some(bits))?.map(u64::from)),
@@ -644,7 +638,6 @@ impl<'s> Front<'s> {
                 end: r.stream.position() - at,
                 transcript: r.transcript,
                 trace: r.trace,
-                points: [r.row_point, r.column_point],
             })
         })?;
         Ok(read)
@@ -652,13 +645,11 @@ impl<'s> Front<'s> {
 }
 
 /// The stages read by [`Front::read`]: the transcript after them, their
-/// bytes, the trace commitment's state and the trace claim's row and column
-/// points.
+/// bytes and the trace commitment's state.
 struct Read<T> {
     transcript: T,
     end: usize,
     trace: PrivateTrace,
-    points: [Vec<F128>; 2],
 }
 
 fn length() -> BinaryJoltVerifierError {
