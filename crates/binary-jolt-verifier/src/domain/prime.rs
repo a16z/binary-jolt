@@ -1,8 +1,8 @@
 //! The integer PIOP's sent residues as values of a domain over its prime field.
 
-use crate::bitz::piop::PiopSend;
+use crate::bitz::piop::{IntegerPads, PiopSend};
 use crate::error::BinaryJoltVerifierError;
-use binary_jolt_integer::Residue;
+use binary_jolt_integer::{ProofPrime, Residue};
 use jolt_field::Ring;
 use jolt_transcript::{ClaimDomain, ClearDomain};
 
@@ -71,8 +71,14 @@ impl<'q> PrimeDomain<'q> for ClearDomain {
 }
 
 /// Work over the prime-field domain that a stage domain pairs with.
-pub trait PrimeWork {
+pub trait PrimeWork<'q> {
     type Output;
 
-    fn run<P: for<'q> PrimeDomain<'q>>(self, prime: &mut P) -> Self::Output;
+    /// The proof's prime and the integer pads of a zero-knowledge schedule.
+    fn pads(&self) -> (ProofPrime<'q>, Option<&IntegerPads>);
+
+    fn run<P: PrimeDomain<'q>>(
+        self,
+        prime: &mut P,
+    ) -> Result<Self::Output, BinaryJoltVerifierError>;
 }

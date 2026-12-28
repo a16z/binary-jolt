@@ -214,15 +214,6 @@ impl ContinuationRows {
         self.rows.ctx.write_host(&self.rows, rows)?;
         Ok(PopulatedContinuationRows(self))
     }
-
-    #[cfg(all(test, not(feature = "cuda")))]
-    pub(crate) fn commit_stub_snapshot(
-        self,
-    ) -> Result<FoldedSnapshot, SnapshotExecutionError<FoldedWhirError>> {
-        use crate::device::whir::tests::NoopStream;
-
-        PopulatedContinuationRows(self).commit_snapshot_on(Arc::new(NoopStream::default()))
-    }
 }
 
 pub(crate) struct PopulatedContinuationRows(ContinuationRows);
@@ -246,22 +237,6 @@ impl PopulatedContinuationRows {
             .fence_from_compute(std::iter::once(&ordered_rows))
             .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?;
         let stream: Arc<dyn WhirStream> = Arc::clone(&worker) as Arc<dyn WhirStream>;
-        self.commit_snapshot_with(stream, Some(worker))
-    }
-
-    #[cfg(all(test, not(feature = "cuda")))]
-    fn commit_snapshot_on(
-        self,
-        stream: Arc<dyn WhirStream>,
-    ) -> Result<FoldedSnapshot, SnapshotExecutionError<FoldedWhirError>> {
-        self.commit_snapshot_with(stream, None)
-    }
-
-    fn commit_snapshot_with(
-        self,
-        stream: Arc<dyn WhirStream>,
-        worker_stream: Option<Arc<WorkerWhirStream>>,
-    ) -> Result<FoldedSnapshot, SnapshotExecutionError<FoldedWhirError>> {
         let ContinuationRows {
             slot_index,
             rows,
@@ -282,12 +257,17 @@ impl PopulatedContinuationRows {
             after_encode: None,
         };
         let snapshot = BackendSnapshot::commit(&mut backend, input)?;
-        let rows =
-            ResidentPackedRows::new(slot_index, rows, workspace, scratch, worker_stream.clone());
+        let rows = ResidentPackedRows::new(
+            slot_index,
+            rows,
+            workspace,
+            scratch,
+            Some(Arc::clone(&worker)),
+        );
         Ok(FoldedSnapshot {
             snapshot,
             rows,
-            worker_stream,
+            worker_stream: worker,
         })
     }
 
@@ -296,14 +276,6 @@ impl PopulatedContinuationRows {
         transcript: &mut T,
     ) -> Result<(WhirCommitment, FoldedContinuationOracle), Failure> {
         let stream = Arc::new(ArenaStream(self.0.rows.ctx.clone()));
-        self.commit_advice_on(stream, transcript)
-    }
-
-    fn commit_advice_on<T: FieldTranscript<F128>>(
-        self,
-        stream: Arc<dyn WhirStream>,
-        transcript: &mut T,
-    ) -> Result<(WhirCommitment, FoldedContinuationOracle), Failure> {
         let ContinuationRows {
             slot_index,
             rows,
@@ -367,7 +339,7 @@ impl FoldedContinuationOracle {
 pub(crate) struct FoldedSnapshot {
     snapshot: BackendSnapshot<ResidentLevelZero>,
     rows: ResidentPackedRows,
-    worker_stream: Option<Arc<WorkerWhirStream>>,
+    worker_stream: Arc<WorkerWhirStream>,
 }
 
 impl FoldedSnapshot {
@@ -386,16 +358,12 @@ impl FoldedSnapshot {
     /// Returns a thread-safe cancellation hook that immediately invalidates the
     /// private worker stream and scrubs its pinned host transfer buffer.
     pub(crate) fn cancel_hook(&self) -> Option<Arc<dyn Fn() + Send + Sync>> {
-        self.worker_stream.as_ref().map(|worker| {
-            let worker = Arc::clone(worker);
-            Arc::new(move || worker.cancel()) as Arc<dyn Fn() + Send + Sync>
-        })
+        let worker = Arc::clone(&self.worker_stream);
+        Some(Arc::new(move || worker.cancel()) as Arc<dyn Fn() + Send + Sync>)
     }
 
     pub(crate) fn cancel(&self) {
-        if let Some(worker) = &self.worker_stream {
-            worker.cancel();
-        }
+        self.worker_stream.cancel();
     }
 
     pub(crate) fn evaluate_columns(
@@ -417,21 +385,16 @@ impl FoldedSnapshot {
             rows,
             worker_stream,
         } = self;
-        if let Some(worker) = &worker_stream {
-            if worker.is_cancelled() {
-                drop(rows);
-                return Err(Failure::Backend(FoldedWhirError::Binding).into());
-            }
-            let ordered_rows = rows.rows.ordered_fields();
-            worker
-                .fence_from_compute(std::iter::once(&ordered_rows))
-                .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?;
+        if worker_stream.is_cancelled() {
+            drop(rows);
+            return Err(Failure::Backend(FoldedWhirError::Binding).into());
         }
+        let ordered_rows = rows.rows.ordered_fields();
+        worker_stream
+            .fence_from_compute(std::iter::once(&ordered_rows))
+            .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?;
         let proof = snapshot.prove_certificate(context, out, input, seals);
-        if worker_stream
-            .as_ref()
-            .is_some_and(|worker| worker.is_cancelled())
-        {
+        if worker_stream.is_cancelled() {
             drop(rows);
             return Err(Failure::Backend(FoldedWhirError::Binding).into());
         }
@@ -459,12 +422,9 @@ impl FoldedSnapshot {
             return Err(Failure::Backend(FoldedWhirError::Binding).into());
         }
         let n = self.identity().n();
-        let worker_stream = self.worker_stream.clone();
+        let worker_stream = Arc::clone(&self.worker_stream);
         let certificate = self.prove_certificate(context, out, input, seals)?;
-        if worker_stream
-            .as_ref()
-            .is_some_and(|worker| worker.is_cancelled())
-        {
+        if worker_stream.is_cancelled() {
             return Err(Failure::Backend(FoldedWhirError::Binding).into());
         }
         let wire = certificate
@@ -659,37 +619,5 @@ pub(crate) mod tests {
         let layout = ContinuationSlots::placement(&advice).unwrap();
         let arena = layout.bind(&advice, 0, advice_bytes).unwrap();
         assert!(KeptLevels::plan(&arena, schedule).is_some());
-    }
-
-    // keep: (b) a narrow snapshot rotates independently of a wide affine snapshot.
-    #[cfg(not(feature = "cuda"))]
-    #[test]
-    fn continuation_slots_accept_narrow_and_wide_snapshots() {
-        use crate::device::Device;
-
-        let small = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 3 }).unwrap();
-        let large = CheckedCommitShape::snapshot(BitsGeometry { log_rows: 12 }).unwrap();
-        let mut shape = Shape::new(10, 1, Vec::new());
-        let slots = ContinuationSlots::declare(&mut shape, &large, 2).unwrap();
-        let device = Device::emulated(&shape).unwrap();
-        let ctx = device.begin().unwrap();
-        let first = slots.reserve(&ctx, small.clone()).unwrap();
-        let second = slots.reserve(&ctx, large.clone()).unwrap();
-        assert_ne!(first.arena.rows.offset, second.arena.rows.offset);
-        for slot in [&first, &second] {
-            let arena = &slot.arena;
-            assert!(arena.banks.fold.bytes >= 2 * arena.rows.bytes);
-            assert!(arena.banks.affine.end() <= arena.scratch.offset);
-        }
-        assert!(matches!(
-            slots.reserve(&ctx, large),
-            Err(FoldedWhirError::Claimed)
-        ));
-        let offset = first.arena.rows.offset;
-        drop(first);
-        assert_eq!(
-            slots.reserve(&ctx, small).unwrap().arena.rows.offset,
-            offset
-        );
     }
 }

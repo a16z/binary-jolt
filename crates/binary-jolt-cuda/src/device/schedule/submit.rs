@@ -104,6 +104,12 @@ pub trait Producer {
         None
     }
 
+    /// Leading rounds to stream directly in [`TailMode::Auto`] when not using
+    /// [`Self::fused_dense`]; returning `Some(rounds)` streams the whole schedule.
+    fn auto_stream_rounds(&self, _rounds: usize) -> Option<usize> {
+        None
+    }
+
     /// Refuses a schedule this producer cannot run. [`PreparedSchedule::run`]
     /// calls it before it enqueues anything.
     fn check_schedule(&self, _: &Schedule) -> Result<(), ScheduleError> {
@@ -179,6 +185,11 @@ impl<'a> ProducerStep<'a> {
     /// Output address and compute stream. A round may write 256 fields including its linear term.
     pub fn destination(&self) -> (*mut c_void, *mut c_void) {
         (self.out, self.stream)
+    }
+
+    /// Context reduction scratch (`SCRATCH_PARTIALS` entries followed by its reset counter).
+    pub(crate) fn scratch(&self) -> Handle {
+        self.data.ctx.scratch()
     }
 
     pub fn input(&self, table: &DeviceTable<F128>) -> Result<*const c_void, Failure> {
@@ -350,6 +361,7 @@ impl PreparedSchedule<'_> {
     fn partition(
         &self,
         dense: Option<Dense<'_>>,
+        stream_rounds: Option<usize>,
         mode: TailMode,
     ) -> Result<Dispatch, ScheduleError> {
         let plan = self.plan;
@@ -373,6 +385,15 @@ impl PreparedSchedule<'_> {
             pairs = Some(n.div_ceil(2));
             large += 1;
         }
+        if let (TailMode::Auto, None, Some(streamed)) = (mode, dense, stream_rounds) {
+            if streamed >= plan.rounds.len() {
+                return Ok(Dispatch {
+                    cut: plan.spans.len(),
+                    tail: TailMode::PerRound,
+                });
+            }
+            large = streamed;
+        }
         if matches!(mode, TailMode::PerRound) || (large != 0 && large == plan.rounds.len()) {
             return Ok(Dispatch {
                 cut: plan.spans.len(),
@@ -392,7 +413,11 @@ impl PreparedSchedule<'_> {
         producer: &impl Producer,
         mode: TailMode,
     ) -> Result<usize, ScheduleError> {
-        let route = self.partition(producer.fused_dense(), mode)?;
+        let route = self.partition(
+            producer.fused_dense(),
+            producer.auto_stream_rounds(self.plan.rounds.len()),
+            mode,
+        )?;
         Ok(route.cut + usize::from(!matches!(route.tail, TailMode::PerRound)))
     }
 
@@ -504,7 +529,7 @@ impl PreparedSchedule<'_> {
         let plan = self.plan;
         producer.check_schedule(&plan.schedule)?;
         let job = producer.fused_dense();
-        let dispatch = self.partition(job, mode)?;
+        let dispatch = self.partition(job, producer.auto_stream_rounds(plan.rounds.len()), mode)?;
         let timing = timing && dispatch.cut == 0 && matches!(dispatch.tail, TailMode::Graph);
         let upload =
             timing.then(|| tracing::info_span!("cuda.router_cycles.schedule_upload").entered());

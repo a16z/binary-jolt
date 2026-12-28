@@ -145,19 +145,19 @@
       "path": "crates/binary-jolt-planner/data/zk-schedule-records.json",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-planner/data\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\"\ncp crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json \"$REGEN_OUT/crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json\"\ncp crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs\"\ncp crates/binary-jolt-planner/data/zk-schedule-records.json \"$REGEN_OUT/crates/binary-jolt-planner/data/zk-schedule-records.json\"",
-      "sha256": "dce8d8c02401e0429b6940c716a0a2a72db422df2e47f0035471b60ab0a533f4"
+      "sha256": "fe61a00855cc3f099b7dfa9bb3e23abd57167d879cda8a3bc0d02438594f5129"
     },
     {
       "path": "crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-planner/data\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\"\ncp crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json \"$REGEN_OUT/crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json\"\ncp crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs\"\ncp crates/binary-jolt-planner/data/zk-schedule-records.json \"$REGEN_OUT/crates/binary-jolt-planner/data/zk-schedule-records.json\"",
-      "sha256": "12b7224ffefe75d270bf772545523f69a3034bdd54b277d75b39bfbe7bf23ffa"
+      "sha256": "9df48c66b43d437a4defd23d858df461c7d791cebbae790eab3a79ca17fba731"
     },
     {
       "path": "crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-planner/data\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\"\ncp crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json \"$REGEN_OUT/crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json\"\ncp crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs\"\ncp crates/binary-jolt-planner/data/zk-schedule-records.json \"$REGEN_OUT/crates/binary-jolt-planner/data/zk-schedule-records.json\"",
-      "sha256": "cd329cda2ca223515a9640cd227f7c6413b0d340b3858889aee18bc6ee446a44"
+      "sha256": "2f03c0adf91ad9b6742613059b77495a6ad64f1f4265911b0bf24eaa6e972a7b"
     },
     {
       "path": "crates/binary-jolt-verifier/src/admission/descriptor/zk_generated.rs",
@@ -892,7 +892,7 @@
       "path": "crates/binary-jolt-keccak/rv-census/guest/profiling-traps.json",
       "stage": "guests",
       "generator": "mkdir -p \"$REGEN_OUT/crates/binary-jolt-keccak/rv-census/guest\"\nllvm=\"$(rustc +1.99.1 --print target-libdir)/../bin\"\n(cd \"$REGEN_SOURCE\" && cargo build --locked --release -p binary-jolt-prover --features test-utils,trace-timing --example keccak_native_verifier_census)\nhost=\"$CARGO_TARGET_DIR/release/examples/keccak_native_verifier_census\"\n\"$host\" generate-recursion \"$REGEN_OUT/corpus\"\nmkdir -p \"$REGEN_OUT/images\"\nfor profile in maintained profiling; do\n    cargo_flags=(--no-default-features --features \"$profile\")\n    if [[ \"$profile\" == maintained ]]; then\n        export BINARY_JOLT_CENSUS_TRUSTED_CONTEXT=\"$REGEN_OUT/corpus/context.bin\"\n    else\n        unset BINARY_JOLT_CENSUS_TRUSTED_CONTEXT\n    fi\n    (cd \"$REGEN_SOURCE\" && bash crates/binary-jolt-keccak/rv-census/build-guest.sh \"${cargo_flags[@]}\")\n    python3 -B crates/binary-jolt-trace/tests/gf128/inventory-runtime.py \"$CARGO_TARGET_DIR/rv64im-census/release/keccak-rv-verifier-guest\" --objdump \"$llvm/llvm-objdump\" --write-baseline \"$REGEN_OUT/crates/binary-jolt-keccak/rv-census/guest/$profile-traps.json\" --write-manifest \"$REGEN_OUT/$profile-traps.json\"\n    cp \"$CARGO_TARGET_DIR/rv64im-census/release/keccak-rv-verifier-guest\" \"$REGEN_OUT/images/$profile.elf\"\ndone\n\"$host\" check-recursion \"$REGEN_OUT/images/maintained.elf\" \"$REGEN_OUT/maintained-traps.json\" \"$REGEN_OUT/corpus\" > \"$REGEN_OUT/maintained-census.jsonl\"\n\"$host\" generate \"$REGEN_OUT/profiling-k9.bin\" 9 1\n\"$host\" census \"$REGEN_OUT/images/profiling.elf\" \"$REGEN_OUT/profiling-k9.bin\" data-holes \"$REGEN_OUT/profiling-traps.json\" > \"$REGEN_OUT/profiling-census.jsonl\"",
-      "sha256": "962e703339d9d8dde5e6c83344fe2cf9b2c24326aba32c505081c20003c808cd"
+      "sha256": "2b074418f6fb43c083dcee78c7d9933292909d4cf5147b4b5235be9fe4c45bcf"
     },
     {
       "path": "crates/binary-jolt-prover/tests/fixtures/recursion-root/joint-aggregator-key.bin",

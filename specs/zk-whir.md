@@ -242,20 +242,32 @@ of the private router fold with the chunk product of `reduce.cycles` when
 `d_bc ≥ 2`.
 Both are largest at the largest exponents that descriptor validation admits,
 `n_bc = 28` and `log_K_ram = 32`, where `d_bc = d_ram = 9` and
-`G + I = 770 + 28 log_T`. One row per `log_T`
-prices every program at that maximum, and a smaller program zero-fills
+`G + I = 770 + 28 log_T`. One row per `log_T` and program kind
+prices every program of that kind at that maximum, and a smaller program zero-fills
 the pads it does not use. A committed program's front adds at most
 `515 + 2m + 4 [d_bc ≥ 2]` pads over `2^m` image words, exactly that many when
 `n_bc ≥ 2` and one fewer otherwise, since the lookup then adds no product: the 256 columns of
 each static face, the image batch's input claim and `2m` round fields, the
 lookup's private `H(r)` with its product in the `E(h, r)` chain, and one
 product of the chunk product of `reduce.cycles` with each of the four
-bytecode folds that only a committed program keeps private; the row prices
-it at `m = 26` and `d_bc = 9`, which gives 571. The trace carry is
-`ceil(W/128) + 770 + 28 log_T + 571 + 70 + 129`, which is 2,100, 2,156 and 2,212
-fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
-checked against the plan of the real front at 40 shapes up to
-`n_bc = 24`). The `(n_bc, log_K_ram) = (2, 5)` case of the front's
+bytecode folds that only a committed program keeps private; a committed row prices
+it at `m = 26` and `d_bc = 9`, which gives 571, and a public row leaves it out. An advised genesis of capacity
+`A = 2^a` bytes is priced at `A/128 + 6a + 251` cells. It uses the `A` bits of its `z`
+prefix at the end of the shape stream, the advice host's `a` rounds of degree 3 and its
+three exit lanes, and the advice reduction's claim, 256 columns and `max(5, a − 3)`
+rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which leaves
+9 spare. The public trace carry is
+`ceil(W/128) + 770 + 28 log_T + 70 + 129 + crossing_pads(log_T)`, that is
+`ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, and the committed trace carry adds 571, with the crossing pads of
+"Public layout and one offset function". Without the crossing pads the committed carry is 2,100, 2,156
+and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
+checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
+crossing pads add 594, 670 and 716. The schedule also has one advised row per
+`log_T`, which a single with advice of a committed program opens: it prices a 4 KiB cap (`a = 12`) and
+carries 355 cells more than the committed row, and admission refuses a zero-knowledge advised row whose
+`advice_bytes_max` exceeds the cap. Public and committed rows carry no advice cells, and
+admission selects the row from the statement's program kind and advice route. The
+`(n_bc, log_K_ram) = (2, 5)` case of the front's
 one-instruction carry test uses 35 residual cells at `log_T = 1`; its
 fixture caps differ from the full experimental mask. At the maximum, the
 92 endpoint checks and 120 definitions alone need `k ≥ 8` residual rounds
@@ -365,7 +377,9 @@ trace prefix of `C = 2 T P_C` cells in global row order. A row contains
 256 bit columns. Columns `128h+j` at global row `v` map to bit `j` of
 cell `2v+h`. Preserve scheduled growth sheets. Append S4's witness bits
 to the trace data, then the private randomness. Count the additional
-witness separately from pad overhead.
+witness separately from pad overhead. The private opening reads one sheet for
+now: the entry refuses a placement with `P_C > 1` with a typed error before any
+draw (see "Ordinary layout").
 
 Implement one pure function `layout(shape, geometry, schedule)`. It returns
 typed half-open **logical bit ranges**, the map to **field coefficients**
@@ -442,16 +456,47 @@ following coefficient sequence after the main block.
   then the bridge fields in logical order. Thus
   `carry_0 = ceil((W+J_bits)/128) + G + I + R + 129`. This gives
   `G+129` for the certificate. Advice, auxiliary and boundary sources
-  have `carry_0=0`. A version 1 public Single without advice or reserved
-  classes has `W = 64 + n_bc + T` and `J_bits = 0`, with `n_bc = log_K_bytecode`.
-  The entry refuses a front that reserves any record class, since this layout
-  prices none. Every configuration outside BitZ shares the RV64I row: without
+  have `carry_0=0`. A version 1 public Single without advice has
+  `W = 64 + n_bc + T + (1+t) A_t` and `J_bits = 0`, with `n_bc = log_K_bytecode`
+  and the Classes allowance `A_t = max(2^(t−4), 64)`.
+  The Classes range of `(1+t) A_t` bits follows the stall bits. It holds the columns
+  `a, b_1, …, b_t` of `A_t` bits each, and the reserved Zicclsm crossing classes fill the
+  first `Σ_c B_c` bits of each column in increasing global ID; the rest is zero. Until
+  Xgf128 and Zbc classes join the records host, the sum `Σ_c B_c` runs over the crossing
+  classes only.
+  Every trace row prices this allowance; 64 is the least power of two that admits one
+  record for each of the 37 crossing classes. The entry refuses a reservation with
+  `Σ_c B_c > A_t` with a typed error before any payload, and it refuses a front that
+  reserves a Keccak class. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
+  which release admission refuses. It admits Xgf128 and Zbc classes, which stay
+  outside the Classes range and the records host for now: their family stages read the
+  capacity tiles, and the prover refuses a class whose live count is below its capacity
+  with a typed error, since no neutral record fills it yet. Their pads are not in the
+  carry law, so until they are, the shared plan refuses a front whose counted shape
+  cells, pads, residual cells and bridge exceed the scheduled level-0 carry, with a typed
+  error on both sides before any private draw or proof allocation. The committed front at
+  `(log_T, n_bc, log_image_words, log_K_ram) = (16, 20, 16, 31)` with 8,192 records in
+  each Xgf128 class, 2,048 in each Zbc class, 2,048 crossing loads and 1,024 crossing
+  stores needs 3,529 of the 3,525 scheduled cells and is refused. The public front at
+  `n_bc = 2` and `log_K_ram = 31` with `2^(t−3)` records in each Xgf128 class, `2^(t−5)`
+  in each Zbc class and one crossing load and one store of about half the allowance each
+  fits one sheet and the carry at `log_T` 16, 22 and 28; it is not a maximal front. The
+  entry also refuses a placement of more than one sheet: two full Xgf128 multiplies
+  beside full crossing classes at `(log_T, n_bc, log_K_ram) = (6, 6, 20)` take a second
+  sheet, and so do `2^(t−2)` records in each Xgf128 class at `log_T` 22 and 28. One records host covers the whole Classes
+  range, so its pads do not depend on how many classes the front reserves. The trace rows add the
+  most pads of the reserved crossing classes to `G`
+  (`crates/binary-jolt-verifier/src/whir/lanes.rs::crossing_pads`): the host's exit of
+  `2 + 3t` fields, three fields for each of its `log₂ A_t` rounds, and the growth of the family
+  stages with both straddle kinds present, `13 d_c + 146 + t + (d_c + d_b) r + 2(r − 1)`
+  with `d_c = ceil(t/4)` cycle digits, `d_b = 8` base digits at `log_K_ram = 32` and
+  `r = log₂ A_t + 1` straddle table rounds. Every configuration outside BitZ shares the RV64I row: without
   reservations, Xgf128, Xkeccak or both add one send pad to `G`, which `R` covers.
   Every admitted `n_bc` gives the same `ceil(W/128)`, and the trace rows price the
   padding-bit run at `n_bc = 1`, its longest. With `G + I` at the RV64I
   maximum (see "Ordinary layout") plus 70 cells, which the extra Exit send, if
-  present, and the residual share, one row per `log_T` prices the shape stream
-  and the carry of every program.
+  present, and the residual share, one public and one committed row per `log_T` price the
+  shape stream and the carry of every program of that kind without advice.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical
@@ -1380,15 +1425,15 @@ witnesses, all grinding bits and retry caps. Include closing rounds, permissible
 predecessors and successors, source maps, byte ceilings, expected bytes,
 work, memory and the error ledger. Store actual dimensions for each rate.
 For set 128's single public RV64I trace, version 1 names a record by
-`(set, role, t, level)`, where the role is the opening role `trace` and `t` is
-`log_T`, and lists its permissible predecessors and successors by these IDs.
+`(set, role, mode, t, level)`, where the role is the opening role `trace`, the
+mode is `general` or `advised` (the carry law's mode) and `t` is `log_T`, and lists its permissible predecessors and successors by these IDs.
 Its logical and padded dimensions are `log_T+1` and `μ` variables at level 0
 and `k+c` at a transition. Its level-0 carry is provisional: version 1 takes it from the
 verifier's private trace carry law, which stays provisional until S4's hosts are
 recounted, and the records are regenerated when that law is fixed. On Single
-bits `[64+n_bc, 64+n_bc+T)` of the logical shape stream hold the stall column `p`. Until
-S4's other shape columns exist, the rest of the shape cells is zero, and the carried fields past the
-listed contents are zero. It writes
+bits `[64+n_bc, 64+n_bc+T)` of the logical shape stream hold the stall column `p`, and the
+Classes range of `(1+t) A_t` bits follows them. Until S4's other shape columns exist, the rest
+of the shape cells is zero, and the carried fields past the listed contents are zero. It writes
 the encoding `coset-32` (lanes on `β_32 + S_d`), the tag rule `leaf-trace`
 (the private leaf tag with the trace object and side zero), the fold form
 `affine`, or `affine-base` where the level draws the base pair, and the

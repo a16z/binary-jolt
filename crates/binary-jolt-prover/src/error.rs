@@ -146,6 +146,17 @@ pub enum BinaryJoltProverError {
         bits: usize,
         words: usize,
     },
+    /// A zero-knowledge proof has no neutral records for a crossing class's
+    /// ranks past its live prefix yet.
+    #[error("crossing class {class} has {live} live records of its capacity {capacity}")]
+    DeadCrossings {
+        class: u8,
+        live: usize,
+        capacity: u32,
+    },
+    /// The crossing classes reserve more records than the Classes allowance `A_t`.
+    #[error("the crossing classes hold {records} records, above the allowance of {allowance}")]
+    CrossingAllowance { records: usize, allowance: usize },
     #[error("cycle {cycle} selects an invalid bytecode index {index}")]
     InvalidBytecode { cycle: usize, index: u64 },
     #[error("cycle {cycle} has multiple stored indicators in chunk {start}")]
