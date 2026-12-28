@@ -235,10 +235,6 @@ fn sessions_match_the_spec_probes() {
     let committed = row(SingleOnly, |_| {});
     for (role, id) in [
         (
-            Role::StaticKey,
-            "e4acc1fe299926ccf9d5c157c359b571e5932a30a09abca632718bd92fa22d2d",
-        ),
-        (
             Role::AdviceCommit,
             "eeeef29d845b12eebce76578150ceded8ca3e3470d31f69b95f54ed14ea36435",
         ),

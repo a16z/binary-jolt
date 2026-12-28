@@ -22,7 +22,7 @@ use binary_jolt_verifier::{
 };
 use jolt_field::F128;
 
-use crate::bitz::compact::{BigintPayloadLayout, PayloadLayout, RecordMetadata};
+use crate::bitz::compact::{BigintPayloadLayout, PayloadLayout};
 
 pub(in crate::backend) struct Case {
     pub log_t: u8,
@@ -32,9 +32,7 @@ pub(in crate::backend) struct Case {
     pub primary: Vec<u64>,
     pub wide: Option<Vec<u64>>,
     pub native: Vec<Record>,
-    #[cfg(feature = "cuda")]
     pub witness: Witness,
-    pub metadata: RecordMetadata,
     pub seed: BinaryJoltTranscript,
     pub final_state: BinaryJoltTranscript,
     pub run: IntegerRun,
@@ -178,9 +176,6 @@ fn build(
         })
         .ok_or("missing retry fixture")?;
     let selected = selected?;
-    let metadata = selected
-        .modulus
-        .with_proof_prime(|fq| RecordMetadata::new(&fq, &layout))?;
     let mut final_state = tape.inner_at(0);
     let run = prove_bigint_fixture(&layout, &plan, &rows, &witness, &mut final_state)?;
     assert_eq!(run.fixture_arithmetic()?.prime_nonce, selected.nonce);
@@ -192,9 +187,7 @@ fn build(
         primary,
         wide,
         native,
-        #[cfg(feature = "cuda")]
         witness,
-        metadata,
         seed: tape.inner_at(0),
         final_state,
         run,

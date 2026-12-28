@@ -1,8 +1,9 @@
-//! The component map of the one scheduled zero-knowledge source, the public single trace
-//! outside BitZ: its rows and the component ID and schedule record of each commitment site, all
-//! generated from the certified manifest and its records. The static key entrance attaches
-//! with the committed program, advice records with the advised routes, BitZ records with
-//! the integer auxiliary commitments and join records with the first multi-source row.
+//! The component map of the one scheduled zero-knowledge source, the single trace outside
+//! BitZ: its rows and the component ID and schedule record of each commitment site, all
+//! generated from the certified manifest and its records. A committed program's join with
+//! its static table derives its sites from these records ([`joins`]) until joined-site
+//! records come with the joint certificate. Advice records attach with the advised routes
+//! and BitZ records with the integer auxiliary commitments.
 
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
 use thiserror::Error;
@@ -149,6 +150,22 @@ fn row(rows: &[ZkTraceRow], log_T: u32) -> Result<Option<&ZkTraceRow>, Component
 /// `log T`) under hash suite `suite`, after checking the map for `set`.
 pub(super) fn covers(set: u8, suite: u16, trace_bits: u64) -> Result<bool, ComponentMapError> {
     check(ZK_TRACE_ROWS, ZK_TRACE_SITES, set, suite, trace_bits)
+}
+
+/// Whether a committed row can derive its join's sites from the trace schedule at every
+/// trace exponent of `trace_bits`: level 0 folds [`Schedule::PRIVATE_STATIC_K`], and a
+/// later level's entry gives the tail's (`specs/zk-whir.md`, "Joint entrance").
+#[cfg(any(test, feature = "test-utils"))]
+pub(super) fn joins(trace_bits: u64) -> bool {
+    let mut requested = (0..u64::BITS).filter(|bit| trace_bits >> bit & 1 == 1);
+    requested.all(|log_T| {
+        let width = |s: &ZkSite| usize::try_from(s.record.k) == Ok(Schedule::PRIVATE_STATIC_K);
+        let first = |s: &&ZkSite| (s.log_T, s.level) == (log_T, 0);
+        let levels = ZK_TRACE_ROWS
+            .iter()
+            .any(|row| row.log_T == log_T && row.levels >= 2);
+        levels && ZK_TRACE_SITES.iter().find(first).is_some_and(width)
+    })
 }
 
 impl RegistrationDescriptor {

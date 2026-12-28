@@ -524,7 +524,10 @@ and Last require
 `p_j = E(h,x(j))`, a suffix of stalls and zero increment on a stall. On Single the endpoint
 vector sends `p(r_3)` after `f` and `h`, and the address batch of `memory.bytecode` checks
 `p = E(h,x)` by adding `ω p(r_3)` to its input claim and `ω E(h,r)` at its address point `r` to
-the router fold of `reduce.cycles`. `p(r_3)` is read at the router cycle point, and no separate
+the router fold of `reduce.cycles`. For a committed program the endpoint lookup obliges the
+private `H(r_lookup)`, the halt table's linear form in the bytecode face at the lookup's final point
+`r_lookup`, to the joint opening before the stall host's exit. This point is not the address batch's
+point `r`. `p(r_3)` is read at the router cycle point, and no separate
 bit check is sent for `p` outside the stall host. After the endpoint lookup the stall host runs
 `log_T` rounds of `Σ_u eq(τ,u)[a p(1+p) + b p(1+p⁺) + c p Inc] = 0`, with `p_T = 1` in `p⁺`, and
 obliges its exit `p(ρ)`, `p⁺(ρ)` and `Inc(ρ)` to the trace opening. The normal fetch, transition,
