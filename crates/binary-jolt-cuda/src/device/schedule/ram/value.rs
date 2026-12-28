@@ -685,13 +685,13 @@ mod tests {
                     let (half_lt, tail) = rest.split_at(2 * eq.len());
                     rest = tail;
                     let mut above = F128::default();
-                    for (pair, &weight) in half_lt.chunks_exact(2).zip(&eq).rev() {
-                        assert_eq!(pair, [above, weight].as_slice());
+                    for (&pair, &weight) in half_lt.as_chunks::<2>().0.iter().zip(&eq).rev() {
+                        assert_eq!(pair, [above, weight]);
                         above += weight;
                     }
                 }
             }
-            assert!(rest.is_empty());
+            assert_eq!(rest, []);
             assert_eq!(weights.to_host().unwrap(), point_table(&point[1..]));
         }
     }
