@@ -28,7 +28,7 @@ and the registration binding that Rust runs after it
 `Piop/Stages/Sail/Registration.lean` models all of them for the committed RV64I row and defines
 `committedAdmitRegistered`, which adds them to this check in Rust's order. The key reader's
 checks it models are the registration digest
-(`crates/binary-jolt-verifier/src/key/staged.rs:58-69`), the continuation padding
+(`crates/binary-jolt-verifier/src/key/staged.rs:63-74`), the continuation padding
 (`crates/binary-jolt-verifier/src/key.rs:477-493`) and the descriptor compatibility of the
 metadata (`crates/binary-jolt-verifier/src/key.rs:494`). The header's checks are the
 registration digest the header carries, the trace exponent and the RAM exponent
@@ -114,7 +114,7 @@ image: the image order, nonzero words, address bounds and start of `describe`
 both digests. It recomputes neither the inner digest
 (`crates/binary-jolt-verifier/src/program.rs:148-177`) nor the outer digest of the public program
 (`crates/binary-jolt-verifier/src/program.rs:227-241`), and it compares no program digest. The
-transcript binds the key digest instead (`crates/binary-jolt-verifier/src/transcript.rs:128-129`).
+transcript binds the key digest instead (`crates/binary-jolt-verifier/src/transcript.rs:129-130`).
 The key reader hashes a domain tag, the format epoch, the envelope version and the registration
 digest, in that order (`crates/binary-jolt-verifier/src/key.rs:379-383`), then the key: the inner
 digest, the metadata words, the static key and, for a padded key, the continuation extension
@@ -443,7 +443,7 @@ inductive CommittedAdmitError where
 /-- **Committed admission without the registration checks**: the key checks that Rust runs when it
 reads the key words (`crates/binary-jolt-verifier/src/key.rs:453-473`), then the admission checks on
 the key's metadata, the device and the header. It omits the key reader's registration, padding and
-descriptor checks (`crates/binary-jolt-verifier/src/key/staged.rs:58-69`,
+descriptor checks (`crates/binary-jolt-verifier/src/key/staged.rs:63-74`,
 `crates/binary-jolt-verifier/src/key.rs:477-494`), the proof header's checks, the registration
 checks of `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`) and
 the registration binding, which `committedAdmitRegistered` adds, and it reads no static key bytes,

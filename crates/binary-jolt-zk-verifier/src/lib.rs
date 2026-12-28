@@ -29,6 +29,7 @@ pub mod opening;
 pub mod prime;
 pub mod residual;
 pub mod rows;
+pub mod run;
 mod scheme;
 
 pub use entry::{
@@ -38,7 +39,7 @@ pub use entry::{
 pub use prime::{PrimeError, PrimeRecording};
 pub use residual::{Equation, Opening, ResidualError, ResidualProof};
 pub use rows::{Counting, Recording};
-pub use scheme::{tree_tag, ZkBits};
+pub use scheme::{tree_tag, StaticSlot, ZkBits};
 
 #[cfg(test)]
 mod tests {

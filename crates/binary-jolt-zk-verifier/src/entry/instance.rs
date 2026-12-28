@@ -1,6 +1,6 @@
-//! The execution instance of a Single: `proof_nonce || W(8,role) || S || W(c) || Q || cuts ||
-//! native_R || V || integer_R || B || Ablock` with empty `Q` and `cuts`, and `Ablock` only
-//! when advised.
+//! The execution instance `proof_nonce || W(8,role) || S || W(c) || Q || cuts || native_R || V
+//! || integer_R || B || Ablock`. `Q` and `cuts` are empty on a Single, and `Ablock` is present
+//! only when advised, as on every chunk.
 
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
@@ -15,6 +15,7 @@ use binary_jolt_verifier::transcript::{Digest256, Integers128, PayloadBuffer, Pa
 use binary_jolt_zk_common::Role;
 
 use super::{AdvisedHeader, Context, Header, NONCE_BYTES};
+use crate::run::{Chunk, Identity, Roots};
 
 /// The provisional work cap of the Xbigint model (`specs/zk-bitz.md`, "Planner and admission").
 const XBIGINT_CAP: u64 = 160_000;
@@ -34,6 +35,8 @@ pub(crate) struct Inputs<'a> {
     pub reservations: &'a Reservations,
     /// The advised header and the component set of its commitment.
     pub advice: Option<(&'a AdvisedHeader<'a>, u8)>,
+    /// The chunk of a flat run, or `None` on a Single.
+    pub chunk: Option<&'a Chunk<'a>>,
 }
 
 impl<'a> Inputs<'a> {
@@ -56,20 +59,37 @@ impl<'a> Inputs<'a> {
             suite: context.row.hash_suite(),
             reservations: &header.reservations,
             advice: header.advice.as_ref().zip(set),
+            chunk: None,
         }
     }
 
-    /// The instance, after checking that an advised header carries the recomputed `E`.
+    /// The instance, after checking that an advised header carries the recomputed `E` and
+    /// that a chunk is advised, within the horizon and between its own cuts.
     pub(crate) fn instance(&self) -> Result<PayloadBuffer, BinaryJoltVerifierError> {
         let mut out = PayloadBuffer::new();
+        let mut roots = Roots::default();
+        let role = match (self.chunk, self.advice) {
+            (None, _) => Some(Role::Single),
+            (Some(chunk), Some((advised, _))) => chunk.role(advised.horizon),
+            (Some(_), None) => None,
+        };
+        let role = role.ok_or(AdvisedExecutionError::Cap)?;
         push_raw(&mut out, self.nonce)?;
-        push_words(
-            &mut out,
-            &[ProofKind::ZkExecution as u64, Role::Single.code()],
-        )?;
+        push_words(&mut out, &[ProofKind::ZkExecution as u64, role.code()])?;
         out.push_statement(self.dimensions, &self.statement.device, self.program)?;
         let convention = self.advice.map_or(0, |_| RAW_BYTES);
         push_words(&mut out, &[convention])?;
+        let mut digest = None;
+        if let (Some(chunk), Some((advised, set))) = (self.chunk, self.advice) {
+            let e = *digest.insert(self.checked_digest(advised, set)?);
+            push_words(&mut out, &chunk.run.q())?;
+            push_words(&mut out, &[chunk.index.into(), chunk.run.chunks.into()])?;
+            out.push(&Digest256(e));
+            let [_, _, log_ram, ..] = self.dimensions;
+            for cut in [chunk.input, chunk.output].iter().flatten() {
+                cut.push(&mut out, log_ram, &mut roots)?;
+            }
+        }
         let integer = self.configuration.m() || self.configuration.xbigint();
         let r = Digest256(self.registration);
         if !integer {
@@ -81,18 +101,28 @@ impl<'a> Inputs<'a> {
         }
         self.push_model(&mut out)?;
         if let Some((advised, set)) = self.advice {
-            let digest = self.common_digest(advised, set)?;
-            if digest != *advised.execution_digest {
-                return Err(AdvisedExecutionError::Binding.into());
-            }
+            let digest = digest.map_or_else(|| self.checked_digest(advised, set), Ok)?;
             out.push(&Digest256(digest));
-            push_advice(&mut out, advised, set)?;
+            push_advice(&mut out, advised, set, Some(&mut roots))?;
         }
         Ok(out)
     }
 
-    /// `E = H(Tag(common) || R || S || V || Q || W(N,n_max) || M || J(advice))` with empty `Q`
-    /// and `N = 1`.
+    /// `E`, which must equal the digest that `advised` carries.
+    fn checked_digest(
+        &self,
+        advised: &AdvisedHeader<'_>,
+        set: u8,
+    ) -> Result<[u8; 32], BinaryJoltVerifierError> {
+        let digest = self.common_digest(advised, set)?;
+        if digest != *advised.execution_digest {
+            return Err(AdvisedExecutionError::Binding.into());
+        }
+        Ok(digest)
+    }
+
+    /// `E = H(Tag(common) || R || S || V || Q || W(N,n_max) || M || J(advice))`, with empty `Q`
+    /// and `N = 1` on a Single.
     pub(crate) fn common_digest(
         &self,
         advised: &AdvisedHeader<'_>,
@@ -103,8 +133,11 @@ impl<'a> Inputs<'a> {
         common.push(&Digest256(self.registration));
         common.push_statement(self.dimensions, &self.statement.device, self.program)?;
         common.push_records(self.reservations)?;
-        push_words(&mut common, &[1, advised.horizon.into()])?;
-        push_advice(&mut common, advised, set)?;
+        let run = self.chunk.map(|chunk| (chunk.run.q(), chunk.run.chunks));
+        let (q, chunks) = run.unwrap_or((Vec::new(), 1));
+        push_words(&mut common, &q)?;
+        push_words(&mut common, &[chunks.into(), advised.horizon.into()])?;
+        push_advice(&mut common, advised, set, None)?;
         Ok(self.suite.digest(&common.into_bytes()))
     }
 
@@ -146,28 +179,33 @@ impl<'a> Inputs<'a> {
     }
 }
 
-fn push_words(out: &mut PayloadBuffer, values: &[u64]) -> Result<(), PayloadError> {
+pub(crate) fn push_words(out: &mut PayloadBuffer, values: &[u64]) -> Result<(), PayloadError> {
     for &value in values {
         out.push(&Word::new(value, u64::MAX)?);
     }
     Ok(())
 }
 
-/// `M || J(advice)` with `J = commitment_nonce || W(component_set) || root || answers`.
+/// `M || J(advice)`, with the root of `J` spaced by `roots` in an instance.
 fn push_advice(
     out: &mut PayloadBuffer,
     advised: &AdvisedHeader<'_>,
     set: u8,
+    roots: Option<&mut Roots>,
 ) -> Result<(), PayloadError> {
     push_words(out, &advised.region.metadata_words(set, RAW_BYTES))?;
-    push_raw(out, advised.nonce)?;
-    push_words(out, &[set.into()])?;
-    out.push(&Digest256(*advised.root));
-    push_raw(out, advised.answers)
+    let (nonce, root, answers) = (advised.nonce, advised.root, advised.answers);
+    Identity {
+        nonce,
+        set,
+        root,
+        answers,
+    }
+    .push(out, roots)
 }
 
 /// Raw bytes in 16-byte pieces, as the header carries the nonces and answers.
-fn push_raw(out: &mut PayloadBuffer, bytes: &[u8]) -> Result<(), PayloadError> {
+pub(crate) fn push_raw(out: &mut PayloadBuffer, bytes: &[u8]) -> Result<(), PayloadError> {
     let (pieces, []) = bytes.as_chunks::<16>() else {
         return Err(PayloadError::Length);
     };
