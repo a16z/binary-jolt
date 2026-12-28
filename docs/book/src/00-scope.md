@@ -94,7 +94,7 @@ paper are missing or limited:
 | Item | Status |
 | --- | --- |
 | Zero knowledge | Not implemented: a proof can reveal information about the trace and the advice ([Zero knowledge](future/zero-knowledge.md)) |
-| Atomic, compressed, floating-point, CSR and privileged instructions | Not supported ([Atomic, compressed and system instructions](future/isa.md)) |
+| Bit-manipulation (`B`), atomic, compressed, floating-point, CSR and privileged instructions | Not supported ([Bit manipulation, atomic, compressed and system instructions](future/isa.md)) |
 | Trusted advice | Not implemented |
 | Recursive aggregation | Experimental, sound only under a heuristic instantiation of the hash functions, with no certified level |
 | GPU proving | One GPU per proof, with the same proof bytes as the CPU prover ([CUDA backend](implementation/cuda.md)) |

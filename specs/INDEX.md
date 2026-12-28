@@ -32,3 +32,4 @@ Every specification directly under `specs/` uses a closed status vocabulary:
 | [Zero knowledge for BitZ integer arithmetic](zk-bitz.md) | `proposed` | Integer pads, residual zero-check, committed quotient, exponent circuit and capacity-based admission | — |
 | [Private continuations and a zero-knowledge recursion root](zk-continuations.md) | `proposed` | Flat ZK hand-offs, certified profiles and a later ZK root over private non-ZK children | — |
 | [Hiding commitments and joint openings with ZkWhir](zk-whir.md) | `proposed` | Private trace coordinates, affine WHIR, packing, joint openings and ZK schedule certification | — |
+| [Post-Epoch-1 ISA extensions: B, A, Zca and system instructions](binary-jolt-epoch2-isa.md) | `proposed` | Unified post-Epoch-1 design for RV64 B (`Zba`, `Zbb`, `Zbs`), RV64 A (`Zaamo`, `Zalrsc`), `Zca`, `Zicsr`, `ECALL`/`MRET`, `BitCircuit`, ZK harmonization and per-family wire formats | — |

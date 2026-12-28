@@ -3,8 +3,9 @@
 This chapter collects the future work outside the four main directions of the
 [Roadmap](roadmap.md): extensions of BitZ and Xbigint, prover and GPU work, formal verification,
 open protocol and soundness questions, and the measurements that the cost models still need.
-Items that change proof or key bytes ship together in a new format version
-([Formats and epochs](../08-formats.md)).
+Changes assigned to a given format epoch ship together in that cut
+([Formats and epochs](../08-formats.md)); epoch assignment and ordering across post-Epoch-1
+format changes remain undecided.
 
 ## BitZ and Xbigint
 
@@ -129,7 +130,7 @@ Several smaller changes would also change the format:
 | Degree-aware pointer allocation and one-bit pointer tails | smaller M placements, if a better cost model confirms the gain |
 | A joint degree rule for port products | a global degree cap of 14, with wider pointer digits |
 | One concatenated Keccak GKR domain | a domain sized by the sum of the partitions, not twice the larger |
-| Compacting retired wire identifiers | dense numbering |
+| Compacting retired wire identifiers | dense numbering (addressed for `Variant` slots and per-family record headers in [ISA](isa.md)) |
 
 ## Measurements
 
