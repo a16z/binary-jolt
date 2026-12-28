@@ -963,7 +963,8 @@ impl<'w> FamilyInputs<'w> {
         rayon::in_place_scope(|scope| {
             if let Some(input) = place_input {
                 scope.spawn(|_| {
-                    bigint = BigintInput::Placed(BigintRecords::place(witness, input).map(Box::new))
+                    bigint =
+                        BigintInput::Placed(BigintRecords::place(witness, input).map(Box::new));
                 });
             }
             if configuration.zicclsm() {
