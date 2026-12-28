@@ -3,21 +3,12 @@
 use super::lower::{JOB_WORDS, TERM_WORDS};
 use super::*;
 use binary_jolt_arith::keccak::KeccakPartition;
-#[cfg(feature = "cuda")]
-use binary_jolt_kernels::round::{DenseProducts, ProductTerm as DenseTerm};
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::stages::hosted::device::BigintRecordSpec;
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_transcript::LaneKeccak;
-#[cfg(feature = "cuda")]
-use binary_jolt_verifier::points::equality_table;
-#[cfg(feature = "cuda")]
-use jolt_poly::UnivariatePoly;
-#[cfg(feature = "cuda")]
-use jolt_sumcheck::{ProveRounds, SumcheckError};
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
+
+#[cfg(feature = "cuda")]
+pub(in crate::device::schedule) use device_fixtures::Bigint;
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"hosted record rounds");
 const ZERO: F128 = F128::from_raw(0);
@@ -35,135 +26,134 @@ fn fields(seed: u64, len: usize) -> Vec<F128> {
     (0..len as u64).map(|k| field(seed << 20 | k)).collect()
 }
 
-/// A bigint record member: products up to degree 14 over six tables and an
-/// indicator bank of `count` indicators, as `bitz::bridge::bigint_record`.
-#[cfg(feature = "cuda")]
-pub(in crate::device::schedule) struct Bigint {
-    products: DenseProducts<15>,
-    degrees: Vec<usize>,
-    input: F128,
-    derived_input: bool,
-    bank: Vec<u64>,
-    count: usize,
-    point: Vec<F128>,
-}
-
-#[cfg(feature = "cuda")]
-impl Bigint {
-    pub(in crate::device::schedule) fn new(rounds: usize, count: usize) -> Self {
-        let records = 1usize << rounds;
-        let tables = (0..6).map(|table| fields(40 + table, records)).collect();
-        let term = |seed, factors: &[usize]| DenseTerm {
-            coefficient: field(seed),
-            factors: factors.to_vec(),
-        };
-        let terms = vec![
-            term(41, &[0, 1, 2]),
-            term(42, &[0, 3]),
-            term(43, &[0, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3]),
-            term(44, &[0, 1, 5]),
-            term(45, &[]),
-        ];
-        let products = DenseProducts::new(tables, terms, rounds).unwrap();
-        let words = count.div_ceil(64);
-        let bank = (0..(records * words) as u64)
-            .map(|k| field(k).to_raw() as u64)
-            .collect();
-        Self {
-            input: products.sum(),
-            derived_input: false,
-            products,
-            degrees: vec![14; rounds],
-            bank,
-            count,
-            point: Vec::new(),
-        }
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(in crate::device::schedule) fn with_derived_input(mut self) -> Self {
-        self.derived_input = true;
-        self
-    }
-}
-
-#[cfg(feature = "cuda")]
-impl ProveRounds<F128> for Bigint {
-    fn num_rounds(&self) -> usize {
-        self.degrees.len()
-    }
-
-    fn prove_round(
-        &mut self,
-        bind: Option<F128>,
-        _: usize,
-        _: F128,
-    ) -> Result<UnivariatePoly<F128>, SumcheckError<F128>> {
-        if let Some(bind) = bind {
-            self.products.bind(bind).map_err(SumcheckError::backend)?;
-            self.point.push(bind);
-        }
-        Ok(UnivariatePoly::new(self.products.message()))
-    }
-
-    fn finish_rounds(&mut self, bind: F128) -> Result<(), SumcheckError<F128>> {
-        self.point.push(bind);
-        self.products.bind(bind).map_err(SumcheckError::backend)
-    }
-}
-
-#[cfg(feature = "cuda")]
-impl HostedProver for Bigint {
-    fn absorbs_input(&self) -> bool {
-        !self.derived_input
-    }
-
-    fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
-        let (tables, products) = self.products.device_view();
-        Some(HostedDeviceSpec::BigintRecord(BigintRecordSpec {
-            tables,
-            products,
-            indicators: &self.bank,
-            indicator_count: self.count,
-            words_per_record: self.count.div_ceil(64),
-            reduction: None,
-        }))
-    }
-
-    fn degrees(&self) -> &[usize] {
-        &self.degrees
-    }
-
-    fn input_claim(&self) -> F128 {
-        self.input
-    }
-
-    fn output_claims(&self) -> Result<Vec<F128>, SumcheckError<F128>> {
-        let weights = equality_table(&self.point).unwrap();
-        let words = self.count.div_ceil(64);
-        let mut sums = vec![ZERO; self.count];
-        for (record, weight) in self.bank.chunks(words).zip(weights) {
-            for (c, sum) in sums.iter_mut().enumerate() {
-                if record[c / 64] >> (c % 64) & 1 != 0 {
-                    *sum += weight;
-                }
-            }
-        }
-        Ok(sums)
-    }
-}
-
 #[cfg(feature = "cuda")]
 mod device_fixtures {
     use super::*;
     use binary_jolt_kernels::link::{
         PendingFolds, ProductTerm, RecordKernel, SharedColumnTable, SharedRecordTable,
     };
-    use binary_jolt_prover::stages::hosted::device::KeccakLinkSpec;
-    use binary_jolt_prover::stages::hosted::{prove_standalone, HostedOutcome};
+    use binary_jolt_kernels::round::{DenseProducts, ProductTerm as DenseTerm};
+    use binary_jolt_prover::stages::hosted::device::{BigintRecordSpec, KeccakLinkSpec};
+    use binary_jolt_prover::stages::hosted::{prove_standalone, HostedOutcome, HostedProver};
     use binary_jolt_transcript::schedule::{EndState, Values};
+    use binary_jolt_verifier::points::equality_table;
     use binary_jolt_verifier::stages::link::record::{RecordCheck, RecordGeometry};
     use jolt_field::One;
+    use jolt_poly::UnivariatePoly;
+    use jolt_sumcheck::{ProveRounds, SumcheckError};
+
+    /// A bigint record member: products up to degree 14 over six tables and an
+    /// indicator bank of `count` indicators, as `bitz::bridge::bigint_record`.
+    pub(in crate::device::schedule) struct Bigint {
+        products: DenseProducts<15>,
+        degrees: Vec<usize>,
+        input: F128,
+        derived_input: bool,
+        bank: Vec<u64>,
+        count: usize,
+        point: Vec<F128>,
+    }
+
+    impl Bigint {
+        pub(in crate::device::schedule) fn new(rounds: usize, count: usize) -> Self {
+            let records = 1usize << rounds;
+            let tables = (0..6).map(|table| fields(40 + table, records)).collect();
+            let term = |seed, factors: &[usize]| DenseTerm {
+                coefficient: field(seed),
+                factors: factors.to_vec(),
+            };
+            let terms = vec![
+                term(41, &[0, 1, 2]),
+                term(42, &[0, 3]),
+                term(43, &[0, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3]),
+                term(44, &[0, 1, 5]),
+                term(45, &[]),
+            ];
+            let products = DenseProducts::new(tables, terms, rounds).unwrap();
+            let words = count.div_ceil(64);
+            let bank = (0..(records * words) as u64)
+                .map(|k| field(k).to_raw() as u64)
+                .collect();
+            Self {
+                input: products.sum(),
+                derived_input: false,
+                products,
+                degrees: vec![14; rounds],
+                bank,
+                count,
+                point: Vec::new(),
+            }
+        }
+
+        pub(in crate::device::schedule) fn with_derived_input(mut self) -> Self {
+            self.derived_input = true;
+            self
+        }
+    }
+
+    impl ProveRounds<F128> for Bigint {
+        fn num_rounds(&self) -> usize {
+            self.degrees.len()
+        }
+
+        fn prove_round(
+            &mut self,
+            bind: Option<F128>,
+            _: usize,
+            _: F128,
+        ) -> Result<UnivariatePoly<F128>, SumcheckError<F128>> {
+            if let Some(bind) = bind {
+                self.products.bind(bind).map_err(SumcheckError::backend)?;
+                self.point.push(bind);
+            }
+            Ok(UnivariatePoly::new(self.products.message()))
+        }
+
+        fn finish_rounds(&mut self, bind: F128) -> Result<(), SumcheckError<F128>> {
+            self.point.push(bind);
+            self.products.bind(bind).map_err(SumcheckError::backend)
+        }
+    }
+
+    impl HostedProver for Bigint {
+        fn absorbs_input(&self) -> bool {
+            !self.derived_input
+        }
+
+        fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
+            let (tables, products) = self.products.device_view();
+            Some(HostedDeviceSpec::BigintRecord(BigintRecordSpec {
+                tables,
+                products,
+                indicators: &self.bank,
+                indicator_count: self.count,
+                words_per_record: self.count.div_ceil(64),
+                reduction: None,
+            }))
+        }
+
+        fn degrees(&self) -> &[usize] {
+            &self.degrees
+        }
+
+        fn input_claim(&self) -> F128 {
+            self.input
+        }
+
+        fn output_claims(&self) -> Result<Vec<F128>, SumcheckError<F128>> {
+            let weights = equality_table(&self.point).unwrap();
+            let words = self.count.div_ceil(64);
+            let mut sums = vec![ZERO; self.count];
+            for (record, weight) in self.bank.chunks(words).zip(weights) {
+                for (c, sum) in sums.iter_mut().enumerate() {
+                    if record[c / 64] >> (c % 64) & 1 != 0 {
+                        *sum += weight;
+                    }
+                }
+            }
+            Ok(sums)
+        }
+    }
 
     const SLOTS: usize = 5;
     const CALLS: usize = 3;

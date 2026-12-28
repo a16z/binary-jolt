@@ -7,7 +7,6 @@
 // without penalizing every `clmad` across the TU.
 #define BJC_CLMAD_UNIT_GUARD
 #include "keccak_gkr/kernels.cuh"
-#include "preload.cuh"
 #include "keccak_gkr/resident.cuh"
 
 namespace bjk {
@@ -1018,22 +1017,3 @@ extern "C" int bjk_cuda_shared_tick_finish(uint64_t stream, uint64_t state) {
 #include "records.cuh"
 #include "split.cuh"
 #include "early.cuh"
-#ifdef BJK_TEST_UTILS
-#include "records/large.cuh"
-#include "records/fixture.cuh"
-#endif
-
-extern "C" int binary_jolt_preload_keccak_gkr() {
-  return int(binary_jolt_preload(witness_kernel, walk_kernel<false>, walk_kernel<true>, eq_kernel,
-                                 middle_kernel, products_kernel, skip_kernel, build_kernel, fold_kernel,
-                                 inputs_kernel, start_native, finish_head, finalize<PRODUCT_BITS>, finalize<POINTS>,
-                                 resident_prepare, resident_products, resident_skip, resident_build,
-                                 resident_table, local_position, finish_layer, advance_layer, open_middle,
-                                 input_equality, input_partials, open_inputs,
-                                 k2::records::headers, k2::records::checkpoints, k2::placement::merge,
-                                 k2::records::draw_low, k2::records::seed_groups, k2::records::publish,
-                                 k2::split::split_kernel, k2::split::register_kernel,
-                                 early::shares, early::prepare, early::rounds, early::endpoints,
-                                 shared_tick_init_kernel, shared_tick_nibbles_kernel,
-                                 shared_tick_step_kernel, shared_tick_finish_kernel));
-}

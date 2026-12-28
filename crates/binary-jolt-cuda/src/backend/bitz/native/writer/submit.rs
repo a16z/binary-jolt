@@ -93,16 +93,10 @@ struct CompletionKey {
 #[repr(u32)]
 #[derive(Clone, Copy)]
 pub(super) enum Op {
-    #[cfg(all(test, feature = "test-utils"))]
-    Columns = 1,
     Roots = 2,
     Compile = 4,
     Project = 5,
     Normalize = 6,
-    #[cfg(all(test, feature = "test-utils"))]
-    PrepareStatistics = 7,
-    #[cfg(all(test, feature = "test-utils"))]
-    QueryColumns = 9,
 }
 
 #[expect(
@@ -118,15 +112,6 @@ unsafe extern "C" {
         fault: *mut u32,
         prime: &PrimeParameters,
         plan: &FrontPlan,
-    ) -> i32;
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(super) fn binary_jolt_bitz_front_packet(
-        stream: Ptr,
-        node: Ptr,
-        front: Ptr,
-        fault: *mut u32,
-        op: u32,
-        index: u64,
     ) -> i32;
     pub(super) fn binary_jolt_bitz_front_run(
         stream: Ptr,

@@ -540,13 +540,3 @@ extern "C" int binary_jolt_launch_whir_sample_coefficients(cudaStream_t stream,
   binary_jolt_whir_sample_coefficients<<<args->blocks, THREADS, 0, stream>>>(*args, *samples);
   return int(cudaGetLastError());
 }
-
-extern "C" int binary_jolt_preload_whir_affine() {
-  return binary_jolt_preload(
-      binary_jolt_whir_affine_coefficients,
-      binary_jolt_whir_affine_fold,
-      binary_jolt_whir_affine_fold_coefficients,
-      binary_jolt_whir_bridge_coefficients<1>,
-      binary_jolt_whir_bridge_coefficients<2>,
-      binary_jolt_whir_sample_coefficients);
-}

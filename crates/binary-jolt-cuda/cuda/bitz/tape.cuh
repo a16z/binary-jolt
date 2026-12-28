@@ -128,17 +128,6 @@ struct Tape {
     ++sequence;
     return Status::Ok;
   }
-  template<class Search>
-  BJC_TAPE Status round(const PrimeWord* wire, Site site, const PrimeConstants& p, PrimeWord* x,
-                        Search& search) {
-    auto status = send(wire,2);
-    if (status == Status::Ok) status = grind(site,search);
-    return status == Status::Ok ? challenge_vector(x,1,p) : status;
-  }
-  BJC_TAPE Status round(const PrimeWord* wire, Site site, const PrimeConstants& p, PrimeWord* x) {
-    NonceSearch search{};
-    return round(wire,site,p,x,search);
-  }
   BJC_TAPE Status point(Field* x, unsigned n) {
     if (!n) return Status::Ok;
     if (!x || !sites || next >= draws) return Status::Order;
