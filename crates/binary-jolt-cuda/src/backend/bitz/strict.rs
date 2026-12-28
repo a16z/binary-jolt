@@ -42,7 +42,6 @@ use super::native::writer::submit::Input as SubmitInput;
 use super::native::MissingPlacement;
 #[cfg(feature = "cuda")]
 use super::shared::Shared;
-use super::tree::{Front, JointPlan};
 use super::{device_error, BitzError};
 use crate::backend::CudaSession;
 #[cfg(feature = "cuda")]
@@ -1404,18 +1403,6 @@ impl CudaSession<'_> {
         vectors: Option<&mut VectorProver>,
         wire: &mut Output,
     ) -> Result<IntegerRun, BinaryJoltProverError> {
-        if let Some(driver) = keccak.as_deref() {
-            let chains = driver.plan();
-            if chains.has_shared_ticks() {
-                let plan = admitted.plan().ok_or_else(|| device(BitzError::Shape))?;
-                let front = Front {
-                    mixed: checked.families().keccak_ports().len() > 1,
-                    registration: checked.families().has_bigint_records(),
-                };
-                let _ = JointPlan::lower(chains, &plan.schedule.levels, front, 0, false)
-                    .map_err(device)?;
-            }
-        }
         let shared = keccak
             .as_deref()
             .is_some_and(|driver| driver.plan().has_shared_ticks());
