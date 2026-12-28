@@ -169,9 +169,10 @@ __device__ __forceinline__ void value_pair_cycle0(uint32_t packed0, uint32_t pac
 
 // Evaluates pair `i`'s cubic `F_i` and accumulates `p_k`, `a_lo * p_k`, `b_lo * p_k`
 // into plain F128 registers so `(a_hi, b_hi)` are applied once per `hi`-group.
+template <typename Gb>
 __device__ __forceinline__ void value_pair_hoisted(const F128 (&low)[3], const F128 (&high)[3],
-                                                   F128 a_lo, F128 b_lo, F128 (&gp)[4],
-                                                   F128 (&ga)[4], F128 (&gb)[4], F128Mul mul) {
+                                                   const F128* lt_lo, F128 (&gp)[4],
+                                                   F128 (&ga)[4], Gb& gb, F128Mul mul) {
   const F128 st0 = f128_add(one(), low[1]), st1 = f128_add(one(), high[1]);
   const F128 rd_slope = f128_add(low[0], high[0]);
   const F128 st_slope = f128_add(low[1], high[1]);
@@ -185,20 +186,21 @@ __device__ __forceinline__ void value_pair_hoisted(const F128 (&low)[3], const F
   const F128 v1 = mul(at1, high[2]);
   const F128 p1 = f128_add(mul(mixed, low[2]), mul(flat, u_slope));
   const F128 p2 = f128_add(f128_add(f128_add(v1, p0), p3), p1);
+  const F128 a_lo = lt_lo[0], b_lo = lt_lo[1];
   const F128 p[4] = {p0, p1, p2, p3};
 #pragma unroll
   for (int k = 0; k < 4; ++k) {
     gp[k] = f128_add(gp[k], p[k]);
     ga[k] = f128_add(ga[k], mul(a_lo, p[k]));
-    gb[k] = f128_add(gb[k], mul(b_lo, p[k]));
+    gb.add(k, mul(b_lo, p[k]));
   }
 }
 
 // Round 0 specialization with `hi`-group hoisting and zero-`inc` skip.
-template <uint32_t BITS>
+template <uint32_t BITS, typename Gb>
 __device__ __forceinline__ void value_pair_cycle0_hoisted(
-    uint32_t packed0, uint32_t packed1, F128 u0, F128 u1, const F128* weights, F128 a_lo,
-    F128 b_lo, F128 (&gp)[4], F128 (&ga)[4], F128 (&gb)[4], F128Mul mul) {
+    uint32_t packed0, uint32_t packed1, F128 u0, F128 u1, const F128* weights, const F128* lt_lo,
+    F128 (&gp)[4], F128 (&ga)[4], Gb& gb, F128Mul mul) {
   const bool w0 = writes(packed0), w1 = writes(packed1);
   if ((!w0 && !w1) || ((u0.lo | u0.hi | u1.lo | u1.hi) == 0)) return;
   const uint32_t rd0 = reg<BITS>(packed0, 2), rd1 = reg<BITS>(packed1, 2);
@@ -214,10 +216,11 @@ __device__ __forceinline__ void value_pair_cycle0_hoisted(
     q2 = mul(f128_add(r0, r1), f128_add(u0, u1));
     q1 = f128_add(f128_add(q1_raw, q0), q2);
   }
+  const F128 a_lo = lt_lo[0], b_lo = lt_lo[1];
   auto acc = [&](int k, F128 pk) {
     gp[k] = f128_add(gp[k], pk);
     ga[k] = f128_add(ga[k], mul(a_lo, pk));
-    gb[k] = f128_add(gb[k], mul(b_lo, pk));
+    gb.add(k, mul(b_lo, pk));
   };
   if (w0 && w1) {
     acc(0, q0);
@@ -234,6 +237,51 @@ __device__ __forceinline__ void value_pair_cycle0_hoisted(
     if (rd0 != rd1) acc(3, q2);
   }
 }
+
+template <uint32_t CYCLE>
+struct ValueGbStorage {
+  uint32_t unused;
+};
+
+template <>
+struct ValueGbStorage<2> {
+  uint32_t data[4][4][kBlockThreads];
+};
+
+template <uint32_t CYCLE>
+struct ValueGbAcc {
+  F128 v[4];
+  __device__ __forceinline__ ValueGbAcc(ValueGbStorage<CYCLE>&, uint32_t) : v{} {}
+  __device__ __forceinline__ void add(int k, F128 x) { v[k] = f128_add(v[k], x); }
+  __device__ __forceinline__ F128 load(int k) const { return v[k]; }
+};
+
+template <>
+struct ValueGbAcc<2> {
+  ValueGbStorage<2>& s;
+  uint32_t tid;
+  __device__ __forceinline__ ValueGbAcc(ValueGbStorage<2>& storage, uint32_t t)
+      : s(storage), tid(t) {
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+      s.data[k][0][tid] = 0;
+      s.data[k][1][tid] = 0;
+      s.data[k][2][tid] = 0;
+      s.data[k][3][tid] = 0;
+    }
+  }
+  __device__ __forceinline__ void add(int k, F128 x) {
+    s.data[k][0][tid] ^= uint32_t(x.lo);
+    s.data[k][1][tid] ^= uint32_t(x.lo >> 32);
+    s.data[k][2][tid] ^= uint32_t(x.hi);
+    s.data[k][3][tid] ^= uint32_t(x.hi >> 32);
+  }
+  __device__ __forceinline__ F128 load(int k) const {
+    const uint64_t lo = uint64_t(s.data[k][0][tid]) | (uint64_t(s.data[k][1][tid]) << 32);
+    const uint64_t hi = uint64_t(s.data[k][2][tid]) | (uint64_t(s.data[k][3][tid]) << 32);
+    return {lo, hi};
+  }
+};
 
 __device__ __forceinline__ void write_value_partials(F128Accumulator (&sums)[8],
                                                      F128* partials) {
@@ -295,6 +343,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   __shared__ F128 weights[File<BITS>::REGISTERS];
   __shared__ F128 warp_totals[kWarps][8];
   __shared__ F128 inc_lut[16][16];
+  __shared__ ValueGbStorage<CYCLE> gb_storage;
   const uint32_t t = threadIdx.x, warp = t >> 5, lane = t & 31;
   if (t < File<BITS>::REGISTERS) weights[t] = a.constants[2 + t];
   if (lane < 8u) warp_totals[warp][lane] = {0, 0};
@@ -302,22 +351,25 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   __syncthreads();
   const F128 r0 = CYCLE > 0 ? *a.bound[0] : F128{0, 0};
   const F128 r1 = CYCLE > 1 ? *a.bound[1] : F128{0, 0};
-  const uint64_t lo_len = uint64_t(1) << a.lo_bits;
-  const uint64_t lo_mask = lo_len - 1u;
-  const uint64_t warp_id = (uint64_t(blockIdx.x) * blockDim.x + t) >> 5;
-  const uint64_t total_warps = (uint64_t(gridDim.x) * blockDim.x) >> 5;
-  const uint64_t total_tiles = a.pairs >> 5;
-  const uint64_t tiles_per_hi = lo_len >> 5;
-  const uint64_t chunk_tiles =
-      total_tiles < total_warps * tiles_per_hi ? (total_tiles / total_warps) : tiles_per_hi;
-  const uint64_t num_chunks = total_tiles / chunk_tiles;
-  const uint64_t pair_offset = ((lane & 1u) ? 16u : 0u) + (lane >> 1);
-  for (uint64_t chunk = warp_id; chunk < num_chunks; chunk += total_warps) {
-    const uint64_t first_pair = (chunk * chunk_tiles) << 5;
-    F128 gp[4] = {}, ga[4] = {}, gb[4] = {};
-    for (uint64_t step = 0; step < chunk_tiles; ++step) {
-      const uint64_t pair_base = first_pair + (step << 5);
-      const uint64_t i = pair_base + pair_offset;
+  const uint32_t lo_len = uint32_t(1) << a.lo_bits;
+  const uint32_t lo_mask = lo_len - 1u;
+  const uint32_t warp_id = (blockIdx.x * blockDim.x + t) >> 5;
+  const uint32_t total_warps = (gridDim.x * blockDim.x) >> 5;
+  const uint32_t total_tiles = uint32_t(a.pairs >> 5);
+  const uint32_t tiles_per_hi = lo_len >> 5;
+  const uint32_t chunk_tiles = uint64_t(total_tiles) < uint64_t(total_warps) * tiles_per_hi
+                                   ? (total_tiles / total_warps)
+                                   : tiles_per_hi;
+  const uint32_t num_chunks = total_tiles / chunk_tiles;
+  const uint32_t pair_offset = ((lane & 1u) ? 16u : 0u) + (lane >> 1);
+  for (uint32_t chunk = warp_id; chunk < num_chunks; chunk += total_warps) {
+    const uint32_t first_tile = chunk * chunk_tiles;
+    F128 gp[4] = {}, ga[4] = {};
+    ValueGbAcc<CYCLE> gb(gb_storage, t);
+    for (uint32_t step = 0; step < chunk_tiles; ++step) {
+      const uint64_t pair_base = uint64_t(first_tile + step) << 5;
+      const uint32_t lo_idx = (uint32_t(pair_base) + pair_offset) & lo_mask;
+      const F128* lt_lo = a.lt + a.lo_offset + 2ull * lo_idx;
       if constexpr (CYCLE == 0) {
         const uint64_t elem_base = 2 * pair_base;
         uint32_t p0, p1;
@@ -325,11 +377,9 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         uint64_t w0, w1;
         pair_32_u64(a.inc[elem_base + lane], a.inc[elem_base + 32 + lane], lane, w0, w1);
         if ((writes(p0) || writes(p1)) && (w0 | w1) != 0) {
-          const F128 u0 = lift_nibble_lut(inc_lut, w0);
-          const F128 u1 = lift_nibble_lut(inc_lut, w1);
-          const uint64_t lo = a.lo_offset + 2 * (i & lo_mask);
-          value_pair_cycle0_hoisted<BITS>(p0, p1, u0, u1, weights, a.lt[lo], a.lt[lo + 1], gp, ga,
-                                          gb, mul);
+          const F128 u0 = w0 ? lift_nibble_lut(inc_lut, w0) : F128{0, 0};
+          const F128 u1 = w1 ? lift_nibble_lut(inc_lut, w1) : F128{0, 0};
+          value_pair_cycle0_hoisted<BITS>(p0, p1, u0, u1, weights, lt_lo, gp, ga, gb, mul);
         }
       } else if constexpr (CYCLE == 1) {
         const uint64_t out_base = 2 * pair_base;
@@ -345,8 +395,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
                 bind_rd_pair<BITS>(op1.x, op1.y, weights, r0, mul), lane, low[0], high[0]);
         pair_32(bind_store_pair(!writes(op0.x), !writes(op0.y), r0),
                 bind_store_pair(!writes(op1.x), !writes(op1.y), r0), lane, low[1], high[1]);
-        const uint64_t lo = a.lo_offset + 2 * (i & lo_mask);
-        value_pair_hoisted(low, high, a.lt[lo], a.lt[lo + 1], gp, ga, gb, mul);
+        value_pair_hoisted(low, high, lt_lo, gp, ga, gb, mul);
       } else {
         const uint64_t out_base = 2 * pair_base;
         const uint64_t elem_base = 8 * pair_base;
@@ -380,19 +429,19 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
           a.out[1][out_base + 32 + lane] = s1;
         }
         pair_32(s0, s1, lane, low[1], high[1]);
-        const uint64_t lo = a.lo_offset + 2 * (i & lo_mask);
-        value_pair_hoisted(low, high, a.lt[lo], a.lt[lo + 1], gp, ga, gb, mul);
+        value_pair_hoisted(low, high, lt_lo, gp, ga, gb, mul);
       }
     }
+    F128 gb_sum[4];
 #pragma unroll
     for (int k = 0; k < 4; ++k) {
       gp[k] = warp_sum(gp[k]);
       ga[k] = warp_sum(ga[k]);
-      gb[k] = warp_sum(gb[k]);
+      gb_sum[k] = warp_sum(gb.load(k));
     }
     if (lane == 0) {
       const F128 c_val = a.constants[0], c_final = a.constants[1];
-      const uint64_t hi_idx = first_pair >> a.lo_bits;
+      const uint64_t hi_idx = (uint64_t(first_tile) << 5) >> a.lo_bits;
       const F128 a_hi = a.lt[a.hi_offset + 2 * hi_idx];
       const F128 b_hi = a.lt[a.hi_offset + 2 * hi_idx + 1];
       const F128 k_p = f128_add(mul(c_val, a_hi), c_final);
@@ -401,7 +450,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       for (int k = 0; k < 4; ++k) {
         warp_totals[warp][k] = f128_add(warp_totals[warp][k],
                                         f128_add(mul(k_p, gp[k]), mul(k_a, ga[k])));
-        warp_totals[warp][4 + k] = f128_add(warp_totals[warp][4 + k], mul(b_hi, gb[k]));
+        warp_totals[warp][4 + k] = f128_add(warp_totals[warp][4 + k], mul(b_hi, gb_sum[k]));
       }
     }
   }

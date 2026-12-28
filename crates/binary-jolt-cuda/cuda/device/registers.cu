@@ -196,7 +196,7 @@ __device__ __forceinline__ F128 bind_half_32_raw(const uint64_t* from, uint64_t 
   const uint64_t lo_w = odd ? recv : v0;
   const uint64_t hi_w = odd ? v1 : recv;
   const uint64_t diff_w = lo_w ^ hi_w;
-  F128 bound = lift_nibble_lut(lut, lo_w);
+  F128 bound = lo_w ? lift_nibble_lut(lut, lo_w) : F128{0, 0};
   if (__any_sync(kFull, diff_w != 0)) {
     if (diff_w != 0) bound = f128_add(bound, mul(r, lift_nibble_lut(lut, diff_w)));
   }
@@ -2505,7 +2505,8 @@ extern "C" int bjg_registers_value_decode(const ValueDecodeArgs* args, void* str
     chunk_tiles = total_tiles / total_warps;
   }
   const bool use_fast = (args->cycle == 2u || args->out[0] == nullptr) &&
-                        args->lo_bits >= 5u && args->pairs >= lo_len &&
+                        args->lo_bits >= 5u && args->lo_bits <= 30u &&
+                        total_tiles <= 0xffffffffull && args->pairs >= lo_len &&
                         (args->pairs & (lo_len - 1u)) == 0u && chunk_tiles > 0u &&
                         tiles_per_hi > 0u && (tiles_per_hi % chunk_tiles) == 0u;
   if (use_fast) {
