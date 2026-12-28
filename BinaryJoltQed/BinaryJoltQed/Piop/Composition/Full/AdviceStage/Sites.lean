@@ -12,7 +12,7 @@ The memory stream runs the batch right after `memory.image` and before the conti
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify`). It runs only when
 the proof has advice and the run starts from genesis. Its input point is the RAM address point of
 `memory.read` and the first six router coordinates (`stream.rs::verify`, `:36`, `:61`). Its
-evaluation goes to `memory.value` as the advice part of the genesis term (`:95`).
+evaluation goes to `memory.value` as the advice part of the genesis term (`:94`).
 
 ## The transcript positions of its draws
 
@@ -43,7 +43,7 @@ The advice commitment is bound before the trace commitment's draws
 opened last, after the auxiliary opening
 (`crates/binary-jolt-verifier/src/verifier/openings.rs::open`). That opening
 checks the batch's column claim with its own WHIR schedule
-(`crates/binary-jolt-verifier/src/verifier/openings.rs:298`). The WHIR analysis prices its draws,
+(`crates/binary-jolt-verifier/src/verifier/openings.rs:308`). The WHIR analysis prices its draws,
 not the phase ledger.
 
 ## Main definitions
