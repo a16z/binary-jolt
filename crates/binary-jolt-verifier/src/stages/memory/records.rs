@@ -117,7 +117,7 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, T: FieldTranscript<F128
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&exit_event(t));
     let lanes = domain.private_vector(sent)?.values;
-    let cells = Arc::new(checked.families().pointer_cells(&classes)?);
+    let cells = Arc::new(checked.families().pointer_cells()?);
     for (lane, read) in lanes.iter().zip(reads(&classes, t, &cells, &rho)) {
         domain.oblige_trace(|_| (lane.clone(), read));
     }

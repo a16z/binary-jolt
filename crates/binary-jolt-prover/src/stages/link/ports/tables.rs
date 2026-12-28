@@ -14,6 +14,8 @@ use super::weights::FactoredPortWeights;
 use super::{lane_point, port, port_error, PortProver, PortRecord, PortWitness};
 use crate::stages::hosted::device::{PortTableSpec, SymbolicPortFamily};
 use crate::stages::link::RecordPrepareError;
+use binary_jolt_arith::family::capacity::RecordType;
+use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
 use binary_jolt_arith::BitLinearMap;
 use binary_jolt_kernels::link::{FamilyFactor, FamilyMember, FamilyShape, ProductTerm};
 use binary_jolt_kernels::round::eq::eq_table;
@@ -21,7 +23,7 @@ use binary_jolt_verifier::bitz::bridge::ports::PortView;
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::reduce::ports::{
     ClassId, Functional, Pointer, PortColumn, PortError, PortMember, PortReads, Selector,
-    TileTable, WordForm,
+    StraddleRead, TileTable, WordForm,
 };
 use jolt_field::{One, Zero, F128};
 use jolt_utils::unsafe_allocate_zero_vec;
@@ -117,6 +119,8 @@ impl TableKey {
 /// How one record fills a table's lanes.
 enum Cell<'a> {
     Tile(Option<(&'a TileTable, ClassId)>),
+    /// Each straddle tile's code on its records.
+    Codes(Vec<(DyadicTile<RecordType>, F128)>),
     Mask(usize),
     Pushed(usize, PortView),
     Flag(usize),
@@ -714,6 +718,11 @@ impl PortWitness<'_> {
                     }
                 }
             }
+            Cell::Codes(codes) => {
+                for (offset, lanes) in rows.chunks_exact_mut(width).enumerate() {
+                    lanes.fill(code(codes, start + offset));
+                }
+            }
             Cell::Mask(words) => {
                 for lanes in rows.chunks_exact_mut(width) {
                     for (index, cell) in lanes.iter_mut().enumerate() {
@@ -792,6 +801,17 @@ impl PortWitness<'_> {
         };
         Ok(match key.column {
             PortColumn::Tile { class } => Cell::Tile(tiles(class)),
+            // Until neutral records, the activity is the class tiles.
+            PortColumn::Read(Functional::Straddle(StraddleRead::Activity)) => {
+                match &family.selector {
+                    Selector::Tiles(table) => Cell::Tile(tiles(table.class())),
+                    Selector::Flags => return Err(port_error("an activity read without tiles")),
+                }
+            }
+            PortColumn::Codes => {
+                let reads = self.lane0(lane0, compiled_lane0)?;
+                Cell::Codes(reads.straddle_codes().map_err(port)?.to_vec())
+            }
             PortColumn::JointTile { .. } | PortColumn::TraceWeight => {
                 return Err(port_error("missing scalar table"))
             }
@@ -810,17 +830,28 @@ impl PortWitness<'_> {
                     Pointer::Base(port) => (family.bases.get(port))
                         .ok_or_else(|| port_error("a read of an absent pointer"))?,
                 };
-                if lane0.is_none() && compiled_lane0.is_none() {
-                    *compiled_lane0 = Some(self.compile_lane0()?);
-                }
-                let reads = lane0
-                    .or(compiled_lane0.as_ref())
-                    .ok_or_else(|| port_error("missing lane-0 reads"))?;
+                let reads = self.lane0(lane0, compiled_lane0)?;
                 let table =
                     PointerTable::new(layout, key, family, self.points, functional, reads, cache)?;
                 Cell::Pointer { pointer, table }
             }
         })
+    }
+
+    fn lane0<'r>(
+        &self,
+        lane0: Option<&'r PortReads>,
+        compiled: &'r mut Option<PortReads>,
+    ) -> Result<&'r PortReads, RecordPrepareError> {
+        if let Some(reads) = lane0 {
+            return Ok(reads);
+        }
+        if compiled.is_none() {
+            *compiled = Some(self.compile_lane0()?);
+        }
+        compiled
+            .as_ref()
+            .ok_or_else(|| port_error("missing lane-0 reads"))
     }
 
     /// Equalities at one record point share two half tables.
@@ -901,6 +932,7 @@ impl PortWitness<'_> {
                     lanes.fill(F128::one());
                 }
             }
+            Cell::Codes(codes) => lanes.fill(code(codes, call)),
             Cell::Mask(words) => {
                 for (_, cell) in key.cells(lanes).filter(|(lane, _)| lane < words) {
                     *cell = F128::one();
@@ -934,6 +966,16 @@ impl PortWitness<'_> {
         }
         Ok(())
     }
+}
+
+/// The code of the tile that holds record `g`, zero outside the tiles.
+fn code(codes: &[(DyadicTile<RecordType>, F128)], g: usize) -> F128 {
+    let inside = |tile: &DyadicTile<RecordType>| {
+        (g as u64).wrapping_sub(tile.global_start) >> tile.log_size == 0
+    };
+    (codes.iter())
+        .find(|(tile, _)| inside(tile))
+        .map_or(F128::zero(), |&(_, code)| code)
 }
 
 fn pointer_value(record: &PortRecord, pointer: Pointer) -> usize {
