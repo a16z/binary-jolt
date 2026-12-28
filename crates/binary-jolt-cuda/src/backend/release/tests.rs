@@ -7,7 +7,7 @@ use crate::device::{ExpandCapacity, Rv64iPlanError, Shape, StrictReleaseCapaciti
 use binary_jolt_arith::{
     integer::MOpcode, Addon, Configuration, CycleFacts, FamilyKind, TraceExponent,
 };
-use binary_jolt_isa::DecodeMode;
+use binary_jolt_isa::{BigintFlavour, DecodeMode, KeccakCall};
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::backend::BinaryJoltBackend;
 use binary_jolt_prover::optimized::source::SourcePreparation;
@@ -459,8 +459,10 @@ fn strict_release_multicut_differing_descriptors_both_suites() {
 }
 
 fn build_mask63_elf(include_gf: bool, read_gf_hi: bool, include_sponge: bool) -> Vec<u8> {
-    use binary_jolt_isa::{BigintFlavour, KeccakCall};
+    mask63_elf(include_gf, read_gf_hi, 1, include_sponge)
+}
 
+fn mask63_elf(include_gf: bool, read_gf_hi: bool, shorts: i32, include_sponge: bool) -> Vec<u8> {
     let mut words = vec![asm::auipc(10, 2), asm::addi(5, 0, 7), asm::addi(6, 0, 11)];
     for lane in 0..8 {
         words.push(asm::sd(10, 5, lane * 8));
@@ -492,7 +494,9 @@ fn build_mask63_elf(include_gf: bool, read_gf_hi: bool, include_sponge: bool) ->
         words.push(asm::sd(11, 6, lane * 8));
     }
     words.push(BigintFlavour::from_slot(0, false).unwrap().word());
+    words.push(asm::addi(13, 0, shorts));
     words.push(KeccakCall::Sha3_256_64.word());
+    words.extend([asm::addi(13, 13, -1), asm::bne(13, 0, -8)]);
     if include_sponge {
         words.push(KeccakCall::KeccakF.word());
     }
@@ -520,8 +524,6 @@ fn crossings(words: &mut Vec<u32>) {
 
 #[cfg(feature = "cuda")]
 fn build_mask63_multi_provider_elf(with_crossings: bool, mul_blocks: i32) -> Vec<u8> {
-    use binary_jolt_isa::{BigintFlavour, KeccakCall};
-
     let mut words = vec![asm::auipc(10, 2), asm::addi(5, 0, 7), asm::addi(6, 0, 11)];
     for lane in 0..8 {
         words.push(asm::sd(10, 5, lane * 8));
@@ -568,6 +570,8 @@ enum Occupancy {
     Crossings,
     #[cfg(feature = "cuda")]
     Mixed,
+    #[cfg(feature = "cuda")]
+    Keccak,
 }
 
 fn occupied(suite: HashSuite) -> Occupied {
@@ -587,6 +591,8 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
         Occupancy::Crossings => (false, true, false),
         #[cfg(feature = "cuda")]
         Occupancy::Mixed => (false, true, true),
+        #[cfg(feature = "cuda")]
+        Occupancy::Keccak => (false, false, false),
     };
     let advice_bytes = [0u8; 8];
     let memory = MemoryConfig {
@@ -693,11 +699,10 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
         assert_eq!(family.is_some(), straddles);
     }
     assert_eq!(checked.families().has_bigint_records(), providers);
-    assert_eq!(!checked.families().keccak_ports().is_empty(), providers);
+    let ports = checked.families().keccak_ports();
+    assert_eq!(ports.is_empty(), straddles && !providers);
     assert_eq!(checked.families().has_integer_records(), providers);
-    if providers {
-        assert!(checked.chains().unwrap().has_shared_ticks());
-    }
+    assert_eq!(checked.chains().unwrap().has_shared_ticks(), providers);
     let advice = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
     let cut = AdvisedCut::new(checked.families(), None).unwrap();
     let plan = StrictReleaseStreamPlan::new(log_t, &pre, advice, &[cut]).unwrap();
@@ -807,6 +812,23 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             ))
             .unwrap();
         }
+        let m = occupied_with_elf(suite, mask63_elf(true, false, 513, true));
+        let p = m.plan.cuts()[0].keccak_ports();
+        assert!(p.iter().map(|f| f.shape.capacity()).eq([513, 1]));
+        check_binary_empty(m);
+    }
+}
+
+// keep: (b) Keccak-only mask-63 cut without BitZ proves byte-equal on CUDA in both suites.
+#[cfg(feature = "cuda")]
+#[test]
+#[ignore = "requires CUDA"]
+fn strict_release_keccak_only_matches_cpu_both_suites() {
+    let k = KeccakCall::KeccakF.word();
+    let words = [asm::auipc(10, 2), k, asm::jolt_success()];
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    for suite in HashSuite::ALL {
+        check_binary_empty(occupied_from_elf(elf.clone(), suite, Occupancy::Keccak));
     }
 }
 

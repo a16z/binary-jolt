@@ -158,12 +158,32 @@ pub fn prove_device_shards<T, B>(
     events: &RamPortEvents,
     channels: (&mut T, ShardDraws<'_, impl VectorChallenges<T>>),
     seed: impl FnOnce(Shape, &[&[[u64; 25]]], &[F128]) -> Result<(B, Vec<Lanes>), BinaryJoltProverError>,
+    mut before_layer: impl FnMut(&mut T, usize) -> Result<(), BinaryJoltProverError>,
 ) -> Result<(Proof, RoutedClaims), KeccakProverError>
 where
     T: ProverTranscript + FieldTranscript<F128>,
     B: ProverBackend<Error = ProveError>,
 {
-    prove_shards(partitions, events, channels, DeviceShards(seed))
+    let (proof, claims, ()) = prove_link_shards_with(
+        partitions,
+        events,
+        channels,
+        DeviceShards(seed),
+        |t, stmt, b, wire| {
+            let shape = b.shape();
+            let sched = binary_jolt_keccak::gkr_schedule(shape)?;
+            let mut claim = stmt.prove_ticked_head_stream(t, &sched, b, wire)?;
+            for layer in 0..shape.depth() {
+                before_layer(t, layer)?;
+                claim
+                    .prove_layer(t)
+                    .map_err(binary_jolt_keccak::cpu_error)?;
+            }
+            let (p, c) = binary_jolt_keccak::prove_ticked_tail(t, &sched, claim)?;
+            Ok((p, c, ()))
+        },
+    )?;
+    Ok((proof, claims))
 }
 
 fn prove_shards<T>(

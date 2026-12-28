@@ -23,12 +23,38 @@ impl CudaSession<'_> {
         {
             use super::bitz::shared::Kernels;
             use binary_jolt_prover::stages::link::keccak::port_link;
+            #[cfg(feature = "cuda")]
+            use std::cell::RefCell;
             let mut receipt = None;
+            #[cfg(feature = "cuda")]
+            let handle_slot = RefCell::new(None);
             let proof = port_link::prove_device_shards(
                 partitions,
                 events,
                 channels,
-                |shape, inputs, point| Kernels::seed(self, shape, inputs, point, &mut receipt),
+                |shape, inputs, point| {
+                    let (kernels, lanes) = Kernels::seed(self, shape, inputs, point, &mut receipt)?;
+                    #[cfg(feature = "cuda")]
+                    {
+                        *handle_slot.borrow_mut() =
+                            Some(kernels.handle(self.context.device().compute));
+                    }
+                    Ok((kernels, lanes))
+                },
+                |transcript, layer| {
+                    let _ = (&transcript, layer);
+                    #[cfg(feature = "cuda")]
+                    {
+                        let slot = handle_slot.borrow();
+                        let handle = slot
+                            .as_ref()
+                            .ok_or_else(|| device(BitzError::ScheduleReceipt))?;
+                        handle
+                            .arm_unshared_keccak_tick(transcript.integer_prover_transcript(), layer)
+                            .map_err(device)?;
+                    }
+                    Ok(())
+                },
             )?;
             if receipt.is_none() {
                 return Err(device(BitzError::ScheduleReceipt).into());

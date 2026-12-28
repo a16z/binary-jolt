@@ -6,12 +6,15 @@ use crate::keccak_gkr::KeccakGkrBackend;
 #[cfg(feature = "cuda")]
 use crate::{
     backend::bitz::native::writer::submit::EventLog,
+    backend::memory::replay_verifier,
     device::{DeviceTable, Handle},
     keccak_gkr::{
         DeviceTickTable, SharedTickPlan, SharedTickReceipt, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS,
         SHARED_MAX_Y_VARS,
     },
 };
+#[cfg(feature = "cuda")]
+use binary_jolt_keccak::{difficulty as keccak_difficulty, Phase as KeccakPhase};
 use binary_jolt_keccak::{LayerChallenge, ProveError, ProverBackend, RoundEvaluations, Shape};
 use binary_jolt_prover::error::BinaryJoltProverError;
 #[cfg(feature = "cuda")]
@@ -19,7 +22,7 @@ use binary_jolt_prover::prover::bigint::SharedKeccakDriver;
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::Output;
 #[cfg(feature = "cuda")]
-use binary_jolt_verifier::grinding::VectorProver;
+use binary_jolt_verifier::grinding::{GrindBits, VectorProver};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::F128;
@@ -54,7 +57,7 @@ struct SharedKeccakState {
 
 /// Handle to the resident Keccak GKR backend shared with [`Kernels`] on one stream.
 #[cfg(feature = "cuda")]
-pub(super) struct SharedTickHandle {
+pub(in crate::backend) struct SharedTickHandle {
     state: Rc<RefCell<SharedKeccakState>>,
     stream: Handle,
     timing: RefCell<(EventLog, usize, bool)>,
@@ -89,16 +92,69 @@ impl SharedTickHandle {
         self.state.borrow().device.shared_tick_y_vars()
     }
 
-    pub(super) fn arm_unshared_tick(
+    pub(in crate::backend) fn arm_unshared_keccak_tick(
         &self,
-        layer: usize,
-        transcript: BinaryJoltTranscript,
-        plan: Box<SharedTickPlan>,
-    ) {
-        self.state
-            .borrow_mut()
-            .device
-            .arm_unshared_tick(layer, transcript, plan);
+        transcript: &BinaryJoltTranscript,
+        keccak_layer: usize,
+    ) -> Result<(), BitzError> {
+        let y = self.y_vars();
+        if y <= 4 || y > SHARED_MAX_Y_VARS {
+            return Err(BitzError::Shape);
+        }
+        let child_bits = keccak_difficulty(KeccakPhase::Product {
+            layer: keccak_layer,
+        });
+        let mut round_bits = [0u32; SHARED_MAX_ROUNDS];
+        let mut round_bounds = [0u64; SHARED_MAX_ROUNDS];
+        for (r, (slot_bits, slot_bound)) in round_bits
+            .iter_mut()
+            .zip(&mut round_bounds)
+            .enumerate()
+            .take(y)
+        {
+            let bits = keccak_difficulty(KeccakPhase::PackSegment {
+                layer: keccak_layer,
+                round: r,
+            });
+            *slot_bits = bits;
+            *slot_bound = if bits == 0 {
+                0
+            } else {
+                GrindBits::new(bits).ok_or(BitzError::Shape)?.nonce_bound()
+            };
+        }
+        let plan = Box::new(SharedTickPlan {
+            duplex_lanes: [0; 25],
+            absorb_pos: 0,
+            squeeze_pos: 0,
+            bitz_rounds: 0,
+            keccak_y_vars: 0,
+            keccak_rounds: 0,
+            child_bits,
+            child_bound: 0,
+            bitz_global: 0,
+            bitz_slots: 0,
+            bitz_fault: 0,
+            keccak_point: 0,
+            keccak_weights: 0,
+            keccak_out: 0,
+            keccak_sums: 0,
+            keccak_nibbles: 0,
+            keccak_endpoint_row: 0,
+            claims: [[0; 2]; 2],
+            coeffs: [[0; 2]; 2],
+            kappa: [0; 2],
+            mu: [[0; 2]; 16],
+            bitz_point: [[0; 2]; SHARED_MAX_BITZ],
+            round_bits,
+            round_bounds,
+        });
+        self.state.borrow_mut().device.arm_unshared_tick(
+            keccak_layer,
+            replay_verifier(transcript),
+            plan,
+        );
+        Ok(())
     }
 
     pub(super) fn start_device_tick(
@@ -266,7 +322,7 @@ pub(in crate::backend) struct Kernels<'a> {
 
 impl<'a> Kernels<'a> {
     #[cfg(feature = "cuda")]
-    fn handle(&self, stream: Handle) -> SharedTickHandle {
+    pub(in crate::backend) fn handle(&self, stream: Handle) -> SharedTickHandle {
         SharedTickHandle {
             state: Rc::clone(&self.state),
             stream,
@@ -283,22 +339,7 @@ impl<'a> Kernels<'a> {
     ) -> Result<(Self, Vec<[F128; 25]>), BinaryJoltProverError> {
         #[cfg(feature = "cuda")]
         {
-            let ctx = &session.context;
-            let arena = reserve_keccak_arena(session)?;
-            if arena.is_some() {
-                // Earlier users of the same range may have queued copies.
-                ctx.sync().map_err(device)?;
-            }
-            let (device, lanes) =
-                KeccakGkrBackend::shared(ctx.device().ordinal, shape, inputs, point, arena)
-                    .map_err(device)?;
-            Ok((
-                Self {
-                    state: Rc::new(RefCell::new(SharedKeccakState { device, layers: 0 })),
-                    completion,
-                },
-                lanes,
-            ))
+            Self::seed_with_mask(session, shape, inputs, point, completion, 0)
         }
         #[cfg(not(feature = "cuda"))]
         {

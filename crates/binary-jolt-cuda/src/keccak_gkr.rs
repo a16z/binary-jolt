@@ -376,8 +376,7 @@ impl KeccakGkrBackend {
             ones: self.ones,
             pad: 0,
         });
-        if self.ticked_layers == 0
-            || !self.can_device_tick()
+        if !self.can_device_tick()
             || self.geometry.y_vars <= SKIP
             || self.geometry.y_vars > SHARED_MAX_Y_VARS
         {
@@ -771,9 +770,6 @@ impl ProverBackend for KeccakGkrBackend {
         });
         // The uploads below overwrite the current layer's point, weights and tables.
         self.layer = None;
-        if self.ticked_layers == 0 {
-            return Err(KeccakGkrError::Order("products"));
-        }
         let paired = step < 32 && ((self.ticked_layers >> step) & 1) != 0;
         match (&self.pending_unshared, paired) {
             (None, true) => {}

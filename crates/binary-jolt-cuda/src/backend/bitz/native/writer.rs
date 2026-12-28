@@ -6,7 +6,6 @@ use super::*;
 use crate::backend::bitz::shared::Shared;
 #[cfg(feature = "cuda")]
 use crate::backend::bitz::shared::SharedTickHandle;
-use crate::backend::memory::replay_verifier;
 use crate::backend::{outer::sparse::JointOuter, CudaAuxiliaryCommitted};
 use crate::bitz::aux_reduce::records_projection::PlacedM;
 use crate::bitz::tree::folded::{writer_basis, BatchPlan, ForestLease};
@@ -17,13 +16,11 @@ use crate::device::telemetry::{self, Producer, Stage};
 use crate::{
     device::{schedule::submit_graph, SUCCESS},
     keccak_gkr::{
-        SharedTickPlan, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS, SHARED_MAX_Y_VARS,
-        SHARED_RECEIPT_CHALLENGES_OFFSET, SHARED_RECEIPT_SELECTOR_OFFSET,
+        SharedTickPlan, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS, SHARED_RECEIPT_CHALLENGES_OFFSET,
+        SHARED_RECEIPT_SELECTOR_OFFSET,
     },
 };
 use binary_jolt_integer::SMALL_PRIMES;
-#[cfg(feature = "cuda")]
-use binary_jolt_keccak::{difficulty as keccak_difficulty, Phase as KeccakPhase};
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::bitz::exponent::lent;
 use binary_jolt_prover::bitz::front::{AuxiliaryCommitted, IntegerRun, PlacedGeometry};
@@ -535,7 +532,7 @@ impl ArithmeticWriter<'_, '_> {
                         let ticks: Vec<_> = driver.plan().ticks().collect();
                         for tick in ticks {
                             if let (None, Some(keccak_layer)) = (tick.bitz, tick.keccak) {
-                                arm_unshared_keccak_tick(shared_handle, transcript, keccak_layer)?;
+                                shared_handle.arm_unshared_keccak_tick(transcript, keccak_layer)?;
                                 driver.prove_layer(transcript).map_err(device_error)?;
                                 continue;
                             }
@@ -665,68 +662,6 @@ fn round_groups(batch: Batch<'_>, parent_vars: usize) -> impl Iterator<Item = (u
         .map(|round| (round, 1))
         .chain(rows)
         .chain((slots != 0).then_some((axes + 1, slots as u32)))
-}
-
-#[cfg(feature = "cuda")]
-fn arm_unshared_keccak_tick(
-    handle: &SharedTickHandle,
-    transcript: &BinaryJoltTranscript,
-    keccak_layer: usize,
-) -> Result<(), BitzError> {
-    let y = handle.y_vars();
-    if y <= 4 || y > SHARED_MAX_Y_VARS {
-        return Err(BitzError::Shape);
-    }
-    let child_bits = keccak_difficulty(KeccakPhase::Product {
-        layer: keccak_layer,
-    });
-    let mut round_bits = [0u32; SHARED_MAX_ROUNDS];
-    let mut round_bounds = [0u64; SHARED_MAX_ROUNDS];
-    for (r, (slot_bits, slot_bound)) in round_bits
-        .iter_mut()
-        .zip(&mut round_bounds)
-        .enumerate()
-        .take(y)
-    {
-        let bits = keccak_difficulty(KeccakPhase::PackSegment {
-            layer: keccak_layer,
-            round: r,
-        });
-        *slot_bits = bits;
-        *slot_bound = if bits == 0 {
-            0
-        } else {
-            GrindBits::new(bits).ok_or(BitzError::Shape)?.nonce_bound()
-        };
-    }
-    let plan = Box::new(SharedTickPlan {
-        duplex_lanes: [0; 25],
-        absorb_pos: 0,
-        squeeze_pos: 0,
-        bitz_rounds: 0,
-        keccak_y_vars: 0,
-        keccak_rounds: 0,
-        child_bits,
-        child_bound: 0,
-        bitz_global: 0,
-        bitz_slots: 0,
-        bitz_fault: 0,
-        keccak_point: 0,
-        keccak_weights: 0,
-        keccak_out: 0,
-        keccak_sums: 0,
-        keccak_nibbles: 0,
-        keccak_endpoint_row: 0,
-        claims: [[0; 2]; 2],
-        coeffs: [[0; 2]; 2],
-        kappa: [0; 2],
-        mu: [[0; 2]; 16],
-        bitz_point: [[0; 2]; SHARED_MAX_BITZ],
-        round_bits,
-        round_bounds,
-    });
-    handle.arm_unshared_tick(keccak_layer, replay_verifier(transcript), plan);
-    Ok(())
 }
 
 #[cfg(feature = "cuda")]
