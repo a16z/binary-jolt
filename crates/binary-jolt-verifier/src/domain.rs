@@ -71,6 +71,16 @@ pub enum TraceRead {
         row_point: Vec<F128>,
         weights: Vec<F128>,
     },
+    /// An advised genesis's prefix column `z` of the shape stream at `point`, or with
+    /// `shift` its successor with value 0 past the capacity.
+    Prefix { point: Vec<F128>, shift: bool },
+    /// The advice source's tensor evaluation at `row_point` and `column_point`.
+    Advice {
+        row_point: Vec<F128>,
+        column_point: Vec<F128>,
+    },
+    /// The advice source's bytes `Σ_x eq(point, x)·byte_x`, each byte packed on the raw basis.
+    AdviceBytes { point: Vec<F128> },
 }
 
 /// A vector whose original wire message is absorbed after the terminal check.

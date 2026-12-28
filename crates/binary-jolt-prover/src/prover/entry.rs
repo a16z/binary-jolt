@@ -56,7 +56,8 @@ pub fn prove_staged<S: BitsCommitmentProver>(
 /// front: `header` holds the bytes before the trace commitment, `classes` the
 /// row's crossing classes, and `transcript` binds them, `commit` commits the trace rows on it and returns
 /// the commitment's bytes and the trace state, and every stage send passes
-/// through `sends`. `S` writes the openings.
+/// through `sends`. The hidden advice of a zero-knowledge genesis's admission runs its
+/// host and reduction, and `S` opens it with the trace. `S` writes the openings.
 pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: StageSink>(
     preprocessing: &ProverPreprocessing<S>,
     (statement, admission): (&Statement, &WitnessAdmission),
@@ -66,7 +67,7 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
     (header, classes, transcript): (Vec<u8>, CrossingRecords, T),
     commit: impl FnOnce(&[BitsRow], &mut T) -> Result<(Vec<u8>, S::TraceState), BinaryJoltProverError>,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    if !admission.admits(preprocessing, statement, witness)? {
+    if !admission.admits_hidden(preprocessing, statement, witness)? {
         return Err(BinaryJoltProverError::AdmissionMismatch);
     }
     let checked = admission.checked(preprocessing, statement, witness)?;
@@ -93,7 +94,7 @@ pub fn prove_with_front<S: BitsCommitmentDriver, T: PreparedTranscript, E: Stage
             &parameters,
             execution,
             (Some(transcript), Some(front)),
-            (),
+            admission.hidden().cloned(),
             |_| {},
         )
     });

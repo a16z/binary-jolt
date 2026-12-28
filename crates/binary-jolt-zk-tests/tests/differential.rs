@@ -53,7 +53,8 @@ use binary_jolt_verifier::program::{MachineConfig, ProgramMode, PublicProgram};
 use binary_jolt_verifier::proof::inspect;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{
-    BinaryJoltVerifierTranscript, PreparedTranscript, RecordedTranscript, SessionTranscript,
+    BinaryJoltTranscript, BinaryJoltVerifierTranscript, PreparedTranscript, RecordedTranscript,
+    SessionTranscript,
 };
 use binary_jolt_verifier::verifier::{
     replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
@@ -572,7 +573,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let t = u32::from(header.log_T.get());
         let span = t as usize;
         let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
-        let at = Coordinates::new(front.schedule(), (t, n_bc, 0), 0).unwrap();
+        let at = Coordinates::new(front.schedule(), (t, n_bc, 0, 0), 0).unwrap();
         let zero = F128::from_raw(0);
         let (points, column) = (vec![zero; span + 1], [zero; 8]);
         let read = |len: usize| TraceRead::Columns {
@@ -588,16 +589,21 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let mut swapped = Equation::SUFFIX;
         swapped.swap(0, 1);
         let (_, session) = session(&hidden, &context).unwrap();
-        let mut transcript = BinaryJoltVerifierTranscript::from_session(&session);
+        let mut transcript = BinaryJoltTranscript::from_session(&session);
         let mut submit = |opening| {
-            let none = |_: &_, _| Ok::<_, OpeningError>(None);
+            let grind = |t: &BinaryJoltTranscript, bits: GrindBits| {
+                Ok::<_, OpeningError>(t.prepare_pow().unwrap().search(bits.get().into()).unwrap())
+            };
             let planned = plan.obligations();
-            opening::submit(opening, planned, at, &mut transcript, none).err()
+            opening::submit(opening, planned, at, &mut transcript, grind)
         };
-        let swapped = submit(list(swapped, span));
+        let swapped = submit(list(swapped, span)).err();
         assert!(matches!(swapped, Some(OpeningError::Order)));
-        let off = submit(list(Equation::SUFFIX, span + 1));
+        let off = submit(list(Equation::SUFFIX, span + 1)).err();
         assert!(matches!(off, Some(OpeningError::Row(n)) if n == span + 1));
+        // Without advice the native weights stop at the trace prefix.
+        let joint = submit(list(Equation::SUFFIX, span)).unwrap();
+        assert_eq!(joint.native_len(), at.prefix());
     }
     let public = ProgramMode::Public;
     for configuration in Configuration::ALL {
@@ -653,7 +659,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let read =
             ProgramKey::<ZkBits>::from_bytes_descriptor(&(), digest, &key.to_bytes(), admission);
         assert_eq!(read.unwrap().to_bytes(), key.to_bytes());
-        let slot = [&[0, 0xff, StaticSlot::SET][..], &key.static_key().0].concat();
+        let slot = [&[0, 0xff, StaticSlot::SET][..], &key.static_key().root].concat();
         assert!(key.to_bytes().windows(35).any(|w| w == slot));
         let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
         verify(&proof, &context, verifier).unwrap();
