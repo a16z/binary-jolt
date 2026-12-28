@@ -125,6 +125,11 @@ pub(super) struct CompactCommitInput<'a, D: DigitWord> {
     pub(super) reader: Option<CycleReader<'a, D>>,
 }
 
+type StagedIngressOutcome<'a> = (
+    TraceRows<'a, CudaResidentRows>,
+    Option<[DeviceTable<u64>; 4]>,
+);
+
 impl CudaSession<'_> {
     pub(super) fn record_rows_lease(&self) -> Option<Arc<RecordRows>> {
         self.record_rows
@@ -184,13 +189,7 @@ impl CudaSession<'_> {
         compact: Option<CompactIngressInputs<'_>>,
         rects: &[Rect],
         d2d_expand: Option<([TableId<u64>; 4], &Arc<PrecomputedExpandInput>)>,
-    ) -> Result<
-        (
-            TraceRows<'a, CudaResidentRows>,
-            Option<[DeviceTable<u64>; 4]>,
-        ),
-        BinaryJoltProverError,
-    > {
+    ) -> Result<StagedIngressOutcome<'a>, BinaryJoltProverError> {
         let workspace = self.context.whir_workspace();
         let host = match rows {
             TraceRows::Host(host) => host,

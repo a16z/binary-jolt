@@ -262,7 +262,7 @@ impl TaskExpandEmitter {
         let m_rs1 = self.model_regs[rs1];
         let m_rs2 = self.model_regs[rs2];
         let m_rd = self.model_regs[rd];
-        if (m_rs1 != rs1_value) | (m_rs2 != rs2_value) | (m_rd != rd_pre_value) {
+        if ((m_rs1 ^ rs1_value) | (m_rs2 ^ rs2_value) | (m_rd ^ rd_pre_value)) != 0 {
             self.record_reg_patches(
                 cycle,
                 (m_rs1, rs1_value),
@@ -679,6 +679,7 @@ pub(in crate::continuation) const MAX_RECYCLE_EXPAND_PATCHES: usize = (64 << 20)
 #[expect(
     clippy::unwrap_used,
     clippy::expect_used,
+    clippy::panic,
     reason = "parity assertions unwrap deterministic test fixtures"
 )]
 mod tests {
@@ -731,11 +732,11 @@ mod tests {
         reader.trace_words_into(0, &mut truth).unwrap();
 
         let mut patch_map: BTreeMap<(usize, usize), u64> = BTreeMap::new();
-        for pair in pre.patches.chunks_exact(2) {
-            let cycle = (pair[0] >> 3) as usize;
-            let word = (pair[0] & 7) as usize;
+        for &[key, val] in pre.patches.as_chunks::<2>().0 {
+            let cycle = (key >> 3) as usize;
+            let word = (key & 7) as usize;
             assert!(
-                patch_map.insert((cycle, word), pair[1]).is_none(),
+                patch_map.insert((cycle, word), val).is_none(),
                 "duplicate patch at cycle {cycle} word {word}"
             );
         }
@@ -800,11 +801,11 @@ mod tests {
 
         if let Some(suffix) = pre.suffix {
             assert_eq!(suffix.start, pre.prefix);
-            for c in suffix.start..cycles {
+            for (c, truth_row) in truth.iter().enumerate().take(cycles).skip(suffix.start) {
                 assert_eq!(bc_at(c) as u32, suffix.index, "suffix index at cycle {c}");
                 assert_eq!(
                     suffix.words[..word_count],
-                    truth[c][..word_count],
+                    truth_row[..word_count],
                     "suffix words at cycle {c}"
                 );
             }

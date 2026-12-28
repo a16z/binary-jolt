@@ -2171,7 +2171,6 @@ pub(crate) fn spawn_staged_ingress(
                 let waited_reduce = sink.cursor.waited_reduce;
                 let gate_wait_ms = sink.cursor.gate_wait_time.as_secs_f64() * 1e3;
                 let cuda_bound = sink.cursor.cuda_bound;
-                drop(sink);
                 let rebase_failed = stage_len != 0
                     && h2d_bytes != 0
                     && rebase_op_offsets(&mut meta.ops, stage_offset).is_none();
@@ -2347,14 +2346,14 @@ fn try_expand_staged_ingress(
         }
         let mut reserved = Vec::with_capacity(4);
         let mut copies = Vec::with_capacity(4);
-        for idx in 0..4 {
+        for (idx, &id) in ids.iter().enumerate() {
             let src_start = tail.offsets[idx] as u64;
             let bytes = (tail.word_lens[idx] as u64).checked_mul(size_of::<u64>() as u64)?;
             let src_end = src_start.checked_add(bytes)?;
             if src_start < stage_start || src_end > stage_end {
                 return None;
             }
-            let table = ctx.reserve(ids[idx], tail.word_lens[idx]).ok()?;
+            let table = ctx.reserve(id, tail.word_lens[idx]).ok()?;
             if bytes > 0 {
                 let dst_start = table.device().addr().checked_sub(device.arena.addr())? as u64;
                 let dst_end = dst_start.checked_add(bytes)?;
@@ -3796,7 +3795,6 @@ mod tests {
             (plan_end, open_end, capacity),
             None,
         );
-        let expand_tail = sink.write_expand(&pre).unwrap();
         let mut meta = pack_compact_ingress_into(
             &rows,
             &compact,
@@ -3806,6 +3804,7 @@ mod tests {
         )
         .unwrap()
         .unwrap();
+        let expand_tail = sink.write_expand(&pre).unwrap();
         sink.finish().unwrap();
         assert!(!sink.cursor.waited_reduce);
         assert_eq!(sink.engine.h2d_bytes_paced, 0);
@@ -3815,7 +3814,6 @@ mod tests {
         let h2d_bytes = sink.engine.total_h2d_bytes();
         assert!(stage_offset >= plan_end);
         rebase_op_offsets(&mut meta.ops, stage_offset).unwrap();
-        drop(sink);
 
         let staged = StagedIngress {
             arena_addr: device_k.arena.addr(),
@@ -3858,9 +3856,8 @@ mod tests {
             .whir_download(&mut [(offset, &mut got_words)])
             .unwrap();
         assert_eq!(got_words.as_chunks::<4>().0, rows.as_ref());
-        let d2d_tables = result
-            .expand_tables
-            .expect("above-plan staged expand must D2D-copy into expand layout inputs");
+        assert!(result.expand_tables.is_some());
+        let d2d_tables = result.expand_tables.unwrap();
         let expected = [
             pre.checkpoints.as_slice(),
             pre.explicit.as_slice(),

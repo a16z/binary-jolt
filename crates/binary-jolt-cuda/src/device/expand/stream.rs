@@ -258,6 +258,10 @@ pub(crate) struct StreamInputs {
 }
 
 impl StreamInputs {
+    #[expect(
+        clippy::unused_self,
+        reason = "no-op compatibility hook for unowned backend callers"
+    )]
     pub(crate) fn set_host_quiet(&self, _: bool) {}
 
     pub(crate) fn take_prepared(&self, rows: &Arc<[BitsRow]>) -> Option<Prebuilt> {

@@ -21,6 +21,10 @@ mod tests;
 #[derive(Debug)]
 pub(crate) struct EarlyPrebuildSlot;
 
+impl Drop for EarlyPrebuildSlot {
+    fn drop(&mut self) {}
+}
+
 impl EarlyPrebuildSlot {
     pub(crate) fn clear(slot: &Mutex<Option<Self>>) {
         *slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
