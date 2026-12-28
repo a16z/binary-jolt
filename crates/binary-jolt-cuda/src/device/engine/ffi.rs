@@ -281,7 +281,6 @@ mod launch {
         pub(crate) round: u32,
         pub(crate) regular_blocks: u32,
         pub(crate) patch_blocks: u32,
-        pub(crate) resident_words: u32,
         pub(crate) bound_slots: [u32; ROW_VARS - 1],
         pub(crate) sink: RoundSink,
     }
@@ -304,7 +303,6 @@ mod launch {
         pub(crate) eq_lo_bits: u32,
         pub(crate) cycle_round: u32,
         pub(crate) challenge_slot: u32,
-        pub(crate) resident_words: u32,
         pub(crate) bound_slots: [u32; ROW_VARS],
         pub(crate) sink: RoundSink,
     }

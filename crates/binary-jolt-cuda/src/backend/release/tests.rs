@@ -533,7 +533,17 @@ fn build_mask63_multi_provider_elf(with_crossings: bool, mul_blocks: i32) -> Vec
         words.push(asm::addi(13, 13, -1));
         words.push(asm::bne(13, 0, -4 * (UNROLL + 1)));
     } else {
-        words.push(0x0262_83b3); // MUL x7, x5, x6
+        words.extend([
+            0x0262_83b3, // MUL x7, x5, x6
+            asm::addi(14, 0, -11),
+            asm::addi(15, 0, -123),
+            0x02e2_c3b3, // DIV x7, x5, x14
+            0x02e7_c3b3, // DIV x7, x15, x14
+            0x0202_c3b3, // DIV x7, x5, x0
+            0x02e2_e3b3, // REM x7, x5, x14
+            0x02e7_e3b3, // REM x7, x15, x14
+            0x0202_e3b3, // REM x7, x5, x0
+        ]);
     }
     if with_crossings {
         crossings(&mut words);
@@ -816,11 +826,19 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
 #[ignore = "requires CUDA"]
 fn strict_release_multi_provider_prefix_matches_cpu() {
     for suite in HashSuite::ALL {
-        check_binary_empty(occupied_from_elf(
+        let case = occupied_from_elf(
             build_mask63_multi_provider_elf(false, 0),
             suite,
             Occupancy::Providers,
-        ));
+        );
+        let bitz = case
+            .plan
+            .shape()
+            .bitz_layouts_for(&case.plan.cuts()[0])
+            .unwrap();
+        let has_degree = |d: usize| bitz.sparse.iter().any(|s| s.member.degrees().contains(&d));
+        assert!(has_degree(5) && has_degree(4));
+        check_binary_empty(case);
     }
 }
 

@@ -9,8 +9,6 @@ use std::ops::RangeInclusive;
 #[cfg(feature = "cuda")]
 use std::ptr;
 
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-use binary_jolt_kernels::outer::lane_rows::{IrregularRows, IRREGULAR};
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::schedule::{EndState, Run, Values};
 #[cfg(feature = "cuda")]
@@ -39,8 +37,6 @@ use super::runner::{
     BatchSession, EqMode, EqSource, ExternalLaunch, ExternalSinkMode, ExternalSinkSpec,
     FusedGruenSpec, FusedRoundSpec, TableAccess, TailGruenSpec, TailMemberSpec, TailTerminalSpec,
 };
-#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-use crate::device::encoding::from_limbs;
 #[cfg(feature = "cuda")]
 use crate::device::ProofContext;
 use crate::device::{DeviceTable, Shape, TableId};
@@ -243,7 +239,6 @@ pub struct RowPatches {
     patches: DeviceTable<F128>,
     cycles: usize,
     count: usize,
-    resident_words: bool,
 }
 
 impl RowPatches {
@@ -274,55 +269,6 @@ impl RowPatches {
             patches: patches.into_read_only(),
             cycles,
             count,
-            resident_words: true,
-        })
-    }
-
-    /// Uploads host-built flags and irregular patches for 3-word non-resident tests.
-    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-    pub(crate) fn upload(
-        ctx: &ProofContext,
-        [flag_id, patch_id]: [TableId<F128>; 2],
-        flags_bytes: &[u8],
-        irregular: &[IrregularRows],
-    ) -> Result<Self, EngineError> {
-        let cycles = flags_bytes.len();
-        let mut packed_flags = vec![F128::zero(); cycles.div_ceil(16)];
-        for (dst, chunk) in packed_flags.iter_mut().zip(flags_bytes.chunks(16)) {
-            let mut bytes = [0u8; 16];
-            bytes[..chunk.len()].copy_from_slice(chunk);
-            *dst = from_limbs([
-                u64::from_le_bytes(bytes[..8].try_into().unwrap_or([0; 8])),
-                u64::from_le_bytes(bytes[8..].try_into().unwrap_or([0; 8])),
-            ]);
-        }
-        let mut prev = None;
-        let mut patch_fields = Vec::with_capacity(irregular.len() * ROW_PATCH_FIELDS);
-        for (cycle, rows) in irregular {
-            let cycle = *cycle;
-            if cycle >= cycles
-                || prev.is_some_and(|p| cycle <= p)
-                || flags_bytes.get(cycle).copied().unwrap_or(0) & IRREGULAR == 0
-                || rows.iter().any(|lane| lane.len() != LANE_ROWS)
-            {
-                return Err(EngineError::Shape("invalid host irregular patch table"));
-            }
-            prev = Some(cycle);
-            patch_fields.push(F128::from_raw(cycle as u128));
-            patch_fields.extend(rows.iter().flatten().copied());
-        }
-        let flags = DeviceTable::from_host(ctx, flag_id, &packed_flags)?.into_read_only();
-        let patches = if patch_fields.is_empty() {
-            ctx.reserve(patch_id, 0)?.into_read_only()
-        } else {
-            DeviceTable::from_host(ctx, patch_id, &patch_fields)?.into_read_only()
-        };
-        Ok(Self {
-            flags,
-            patches,
-            cycles,
-            count: irregular.len(),
-            resident_words: false,
         })
     }
 
@@ -340,10 +286,6 @@ impl RowPatches {
 
     pub fn count(&self) -> usize {
         self.count
-    }
-
-    pub fn resident_words(&self) -> bool {
-        self.resident_words
     }
 }
 
@@ -443,12 +385,7 @@ impl<'a> OuterStepper<'a> {
         offset: usize,
     ) -> Result<Self, EngineError> {
         let active = tables.active_cycles;
-        let min_word_fields = if patches.resident_words() {
-            active
-        } else {
-            active.saturating_mul(3).div_ceil(2)
-        };
-        if patches.cycles() < active || words.len() < min_word_fields {
+        if patches.cycles() < active || words.len() < active {
             return Err(EngineError::Shape(
                 "spartan.outer words or patches shorter than active_cycles",
             ));
@@ -524,8 +461,7 @@ impl<'a> OuterStepper<'a> {
         if local < ROW_VARS {
             let mut bound5 = [ABSENT; ROW_VARS - 1];
             bound5[..local].copy_from_slice(&self.bound_row_slots[..local]);
-            let resident_zero =
-                local == 0 && self.patches.resident_words() && self.patches.count() == 0;
+            let resident_zero = local == 0 && self.patches.count() == 0;
             let need_at_one = !resident_zero && self.tables.tau_host[local] == F128::zero();
             let total_blocks = self.regular_blocks + self.patch_blocks;
             let sink_spec = ExternalSinkSpec {
@@ -546,11 +482,6 @@ impl<'a> OuterStepper<'a> {
                 TableAccess::read(self.patches.patches()),
                 TableAccess::read(&self.tables.cycle_point_eq),
             ];
-            let resident_words = if resident_zero {
-                2
-            } else {
-                u32::from(self.patches.resident_words())
-            };
             // SAFETY: every pointer in `OuterRowsArgs` comes from `ext` over verified tables.
             unsafe {
                 session.launch_external("bje_outer_rows", Some(sink_spec), &accesses, |ext| {
@@ -575,7 +506,6 @@ impl<'a> OuterStepper<'a> {
                         round: local as u32,
                         regular_blocks: self.regular_blocks,
                         patch_blocks: self.patch_blocks,
-                        resident_words,
                         bound_slots: bound5,
                         sink,
                     };
@@ -668,7 +598,6 @@ impl<'a> OuterStepper<'a> {
                         eq_lo_bits: win.lo_bits,
                         cycle_round: c as u32,
                         challenge_slot,
-                        resident_words: u32::from(self.patches.resident_words()),
                         bound_slots: self.bound_row_slots,
                         sink,
                     };

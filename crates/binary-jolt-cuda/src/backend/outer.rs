@@ -30,7 +30,7 @@ use binary_jolt_prover::stages::hosted::{HostedOutcome, HostedProver, HostedReco
 use binary_jolt_prover::state::ProofScope;
 use binary_jolt_transcript::schedule::{
     extract, replay_stream, Channel, ClaimChannels, EndState, Failure, Op, Output as WireOutput,
-    Run, Schedule, ValueRange, Values,
+    ReducedClaim, Run, Schedule, ValueRange, Values,
 };
 use binary_jolt_transcript::LaneKeccak;
 use binary_jolt_verifier::bitz::auxiliary::{reduce::AuxDraw, AuxSource};
@@ -2560,43 +2560,8 @@ impl JointBatch {
                 &values,
             )?
         };
-        let reduced = {
-            let _span = tracing::info_span!("cuda.outer.joint.replay").entered();
-            let wire = run
-                .records
-                .rounds
-                .iter()
-                .flat_map(|round| round.compressed.iter().copied())
-                .collect::<Vec<_>>();
-            let mut computed = self
-                .schedule
-                .schedule()
-                .computed_slots()
-                .zip(run.records.computed.iter().copied());
-            replay_stream(
-                self.schedule.schedule(),
-                transcript,
-                &mut values,
-                &run,
-                &wire,
-                |slot, _| {
-                    let (at, value) = computed.next().ok_or(Failure::UnsetValue)?;
-                    (slot == at).then_some(value).ok_or(Failure::UnsetValue)
-                },
-                out,
-            )
-            .map_err(|mismatch| OuterError::Replay(mismatch.0.op_index))?
-            .ok_or(OuterError::Relation)?
-        };
-        let rounds = CompressedSumcheckProof {
-            round_polynomials: run
-                .records
-                .rounds
-                .into_iter()
-                .map(|round| CompressedPoly::new(round.compressed))
-                .collect(),
-            pow_nonces: run.records.nonces.into_iter().flatten().collect(),
-        };
+        let (reduced, rounds) =
+            replay_outer_run(&self.schedule, &mut values, run, transcript, out)?;
         if let Some((w, _, expected)) = stamp {
             w.validate_stamp(expected)?;
         }
@@ -2669,32 +2634,14 @@ impl JointBatch {
             .zip(product_wires)
             .enumerate()
             .map(|(index, ((endpoint, member), wire))| {
-                let product = member.outer_product().ok_or(OuterError::Relation)?;
-                let host = ProductHost {
-                    tau: product.tau,
-                    degrees: &[],
-                    index: 0,
-                };
-                let final_claim = Hosted::<ClearDomain, (), Vec<F128>>::terminal(
-                    &host,
-                    &wire.to_vec(),
+                let outcome = complete_product_member(
+                    member,
+                    wire.to_vec(),
+                    coefficient(placed + index)?,
                     &endpoint.point,
-                    &mut ClearDomain,
-                )
-                .and_then(|sum| sum.ok_or_else(|| ProofDecodeError::ProofShape.into()))
-                .map_err(SumcheckError::backend)?
-                .affine;
-                let coefficient = coefficient(placed + index)?;
-                let terminal = DeviceMemberTerminal {
-                    coefficient,
-                    final_claim,
-                    output_claims: wire.to_vec(),
-                    completion: DeviceCompletion::Wire,
-                };
-                let outcome = terminal.complete(member, &reduced.point, None)?;
-                if outcome.point != endpoint.point
-                    || outcome.coefficient * outcome.scale != endpoint.weight
-                {
+                    &reduced.point,
+                )?;
+                if outcome.coefficient * outcome.scale != endpoint.weight {
                     return Err(OuterError::Relation);
                 }
                 Ok(outcome)
@@ -2732,27 +2679,13 @@ impl JointBatch {
     }
 }
 
-/// Replays a joint `spartan.outer` engine run whose non-native members are
-/// hosted auxiliary and/or GF/carryless products, verifies the reduced sumcheck
-/// claim, and completes every member's [`HostedOutcome`].
-#[expect(
-    clippy::too_many_arguments,
-    reason = "replays one joint outer batch and completes every hosted member outcome"
-)]
-fn finish_hosted_replay(
+fn replay_outer_run(
     schedule: &RecordSchedule,
     values: &mut Values,
     run: Run,
-    hosted_final_claims: Vec<F128>,
-    tau: &[F128],
-    hosted_members: Vec<Box<dyn HostedProver>>,
-    product_members: Vec<Box<dyn HostedProver>>,
     transcript: &mut BinaryJoltTranscript,
     out: &mut WireOutput,
-) -> Result<DeviceOuterProof, OuterError> {
-    if hosted_final_claims.len() != hosted_members.len() {
-        return Err(OuterError::Relation);
-    }
+) -> Result<(ReducedClaim, CompressedSumcheckProof<F128>), OuterError> {
     let reduced = {
         let _span = tracing::info_span!("cuda.outer.joint.replay").entered();
         let wire = run
@@ -2789,6 +2722,62 @@ fn finish_hosted_replay(
             .collect(),
         pow_nonces: run.records.nonces.into_iter().flatten().collect(),
     };
+    Ok((reduced, rounds))
+}
+
+fn complete_product_member(
+    member: Box<dyn HostedProver>,
+    wire: Vec<F128>,
+    coefficient: F128,
+    point: &[F128],
+    reduced_point: &[F128],
+) -> Result<HostedOutcome, OuterError> {
+    let product = member.outer_product().ok_or(OuterError::Relation)?;
+    let host = ProductHost {
+        tau: product.tau,
+        degrees: &[],
+        index: 0,
+    };
+    let final_claim =
+        Hosted::<ClearDomain, (), Vec<F128>>::terminal(&host, &wire, point, &mut ClearDomain)
+            .and_then(|sum| sum.ok_or_else(|| ProofDecodeError::ProofShape.into()))
+            .map_err(SumcheckError::backend)?
+            .affine;
+    let outcome = DeviceMemberTerminal {
+        coefficient,
+        final_claim,
+        output_claims: wire,
+        completion: DeviceCompletion::Wire,
+    }
+    .complete(member, reduced_point, None)?;
+    if outcome.point != point {
+        return Err(OuterError::Relation);
+    }
+    Ok(outcome)
+}
+
+/// Replays a joint `spartan.outer` engine run whose non-native members are
+/// hosted auxiliary and/or GF/carryless products, verifies the reduced sumcheck
+/// claim, and completes every member's [`HostedOutcome`].
+#[expect(
+    clippy::too_many_arguments,
+    reason = "replays one joint outer batch and completes every hosted member outcome"
+)]
+fn finish_hosted_replay(
+    schedule: &RecordSchedule,
+    values: &mut Values,
+    run: Run,
+    hosted_final_claims: Vec<F128>,
+    tau: &[F128],
+    hosted_members: Vec<Box<dyn HostedProver>>,
+    product_members: Vec<Box<dyn HostedProver>>,
+    transcript: &mut BinaryJoltTranscript,
+    out: &mut WireOutput,
+) -> Result<DeviceOuterProof, OuterError> {
+    if hosted_final_claims.len() != hosted_members.len() {
+        return Err(OuterError::Relation);
+    }
+    let (reduced, rounds) = replay_outer_run(schedule, values, run, transcript, out)?;
     let slots = schedule
         .schedule()
         .batch_claim()
@@ -2850,11 +2839,6 @@ fn finish_hosted_replay(
     let product_offset = outcomes.len();
     for (p_idx, member) in product_members.into_iter().enumerate() {
         let record_idx = product_offset + p_idx;
-        let output_claims = schedule
-            .outputs(ScheduleSource::Record(record_idx), values)?
-            .to_vec();
-        let coefficient = coeff(ScheduleSource::Record(record_idx))?;
-        let product = member.outer_product().ok_or(OuterError::Relation)?;
         let member_offset = members_meta
             .get(1 + record_idx)
             .ok_or(OuterError::Relation)?
@@ -2864,30 +2848,15 @@ fn finish_hosted_replay(
             .point
             .get(member_offset..)
             .ok_or(OuterError::Relation)?;
-        let host = ProductHost {
-            tau: product.tau,
-            degrees: &[],
-            index: 0,
-        };
-        let final_claim = Hosted::<ClearDomain, (), Vec<F128>>::terminal(
-            &host,
-            &output_claims,
+        let outcome = complete_product_member(
+            member,
+            schedule
+                .outputs(ScheduleSource::Record(record_idx), values)?
+                .to_vec(),
+            coeff(ScheduleSource::Record(record_idx))?,
             point,
-            &mut ClearDomain,
-        )
-        .and_then(|sum| sum.ok_or_else(|| ProofDecodeError::ProofShape.into()))
-        .map_err(SumcheckError::backend)?
-        .affine;
-        let outcome = DeviceMemberTerminal {
-            coefficient,
-            final_claim,
-            output_claims,
-            completion: DeviceCompletion::Wire,
-        }
-        .complete(member, &reduced.point, None)?;
-        if outcome.point != point {
-            return Err(OuterError::Relation);
-        }
+            &reduced.point,
+        )?;
         expected += outcome.coefficient * outcome.scale * outcome.final_claim;
         outcomes.push(outcome);
     }
@@ -3847,9 +3816,9 @@ mod tests {
 
     #[expect(unsafe_code, reason = "leases resident crossing inputs and outputs")]
     fn check_crossing_and_engine_parity() {
-        const T: usize = 128;
+        const T: usize = 1 << 15;
         let cfg = Configuration::RV64I.with(Addon::Zicclsm);
-        let layout = Layout::new_with_configuration(7, cfg.min_log_ram(), 0, cfg).unwrap();
+        let layout = Layout::new_with_configuration(T.ilog2(), cfg.min_log_ram(), 0, cfg).unwrap();
         let mut code = vec![
             BytecodeRow {
                 variant: Some(Variant::SUCCESS),
@@ -3857,9 +3826,9 @@ mod tests {
             };
             T
         ];
-        let mut bit_rows: [BitsRow; T] = [[0; 4]; T];
-        let mut rs2 = [0; T];
-        let mut masks = [[0_u64; T / 64]; 2];
+        let mut bit_rows: Vec<BitsRow> = vec![[0; 4]; T];
+        let mut rs2 = vec![0_u64; T];
+        let mut masks = [vec![0_u64; T / 64], vec![0_u64; T / 64]];
         for ((family, mask), first) in Family::ALL.into_iter().zip(&mut masks).zip([20, 60]) {
             for (i, pair) in family.pairs().iter().enumerate() {
                 let c = first + i;
@@ -3877,41 +3846,69 @@ mod tests {
         let d = Descriptor::new(&layout, &code).unwrap();
         let mut shape = Shape::new(T.ilog2(), 1, Vec::new());
         shape.outer(2).unwrap();
-        let ids = [T * 2, T / 4, T / 2, T / 2, d.words().len().div_ceil(2), 1]
+        let ids = [T * 2, d.words().len().div_ceil(2), 1]
             .map(|n| (shape.table::<F128>(n, OUTER..=OUTER).unwrap(), n));
+        let index_id = shape.table::<u32>(T, OUTER..=OUTER).unwrap();
+        let other_index_id = shape.table::<u32>(1, OUTER..=OUTER).unwrap();
+        let zero_id = shape.table::<u64>(T, OUTER..=OUTER).unwrap();
+        let rs2_id = shape.table::<u64>(T, OUTER..=OUTER).unwrap();
+        let other_word_id = shape.table::<u64>(1, OUTER..=OUTER).unwrap();
         let map_ids = [(); 2].map(|()| shape.table::<u64>(T / 64, OUTER..=OUTER).unwrap());
         let fault_id = shape.table::<u32>(4, OUTER..=OUTER).unwrap();
         let outer_layout = shape.outer_layout().unwrap();
         let ctx = Device::new(0, &shape).unwrap().begin().unwrap();
         let inputs = ids.map(|(id, n)| ctx.reserve(id, n).unwrap());
-        let [rows, index, zero, rs2_dev, code_dev, status] = &inputs;
+        let [rows, code_dev, status] = &inputs;
+        let index = DeviceTable::from_host(&ctx, index_id, &(0..T as u32).collect::<Vec<_>>())
+            .unwrap()
+            .into_read_only();
+        let other_index = ctx.reserve(other_index_id, 1).unwrap().into_read_only();
+        let zero = DeviceTable::from_host(&ctx, zero_id, &vec![0_u64; T])
+            .unwrap()
+            .into_read_only();
+        let rs2_dev = DeviceTable::from_host(&ctx, rs2_id, &rs2)
+            .unwrap()
+            .into_read_only();
+        let other_word = ctx.reserve(other_word_id, 1).unwrap().into_read_only();
         let words = ctx.reserve(outer_layout.shape.words, 3 * T / 2).unwrap();
         let flags = ctx.reserve(outer_layout.shape.flags, T / 16).unwrap();
         let patches = ctx
             .reserve(outer_layout.shape.patches, 2 * ROW_PATCH_FIELDS)
             .unwrap();
         ctx.stage_table(rows, &bit_rows).unwrap();
-        ctx.stage_table(index, &(0..T as u32).collect::<Vec<_>>())
-            .unwrap();
-        ctx.stage_table(zero, &[0_u64; T]).unwrap();
-        ctx.stage_table(rs2_dev, &rs2).unwrap();
         ctx.stage_table(code_dev, d.words()).unwrap();
-        let addr = |t: &DeviceTable<F128>| t.device().addr() as u64;
-        let mut trace = [addr(zero); 8];
-        trace[1] = addr(rs2_dev);
+        let trace_views: [DeviceTable<u64>; 8] = std::array::from_fn(|i| {
+            if i == 1 {
+                rs2_dev.clone()
+            } else {
+                zero.clone()
+            }
+        });
         let buffers = ResidentBuffers {
-            rows: addr(rows),
-            trace,
-            index: addr(index),
-            descriptor: addr(code_dev),
-            words: addr(&words),
-            flags: addr(&flags),
-            status: addr(status),
-            patches: addr(&patches),
+            rows: rows.device().addr() as u64,
+            trace: std::array::from_fn(|i| trace_views[i].device().addr() as u64),
+            index: index.device().addr() as u64,
+            descriptor: code_dev.device().addr() as u64,
+            words: words.device().addr() as u64,
+            flags: flags.device().addr() as u64,
+            status: status.device().addr() as u64,
+            patches: patches.device().addr() as u64,
         };
-        let submit = |masks: Option<[[u64; T / 64]; 2]>, failed: u32, capacity| {
+        assert!(buffers.matches_trace(&index, &trace_views));
+        assert!(!buffers.matches_trace(&other_index, &trace_views));
+        for i in 0..8 {
+            let mut swapped = trace_views.clone();
+            swapped[i] = other_word.clone();
+            assert!(!buffers.matches_trace(&index, &swapped));
+        }
+        let trace_leases = [
+            index.ordered_fields(),
+            zero.ordered_fields(),
+            rs2_dev.ordered_fields(),
+        ];
+        let submit = |masks: Option<&[Vec<u64>; 2]>, failed: u32, capacity| {
             let maps: [Option<DeviceTable<u64>>; 2] = std::array::from_fn(|i| {
-                masks.as_ref().map(|m| {
+                masks.map(|m| {
                     DeviceTable::from_host(&ctx, map_ids[i], &m[i])
                         .unwrap()
                         .into_read_only()
@@ -3927,6 +3924,7 @@ mod tests {
                 .unwrap();
             let tables = inputs
                 .iter()
+                .chain(&trace_leases)
                 .chain([&words, &flags, &patches])
                 .chain(&leases);
             // SAFETY: every buffer covers T cycles and includes masks and fault.
@@ -3936,11 +3934,22 @@ mod tests {
             .unwrap();
             resident_count(&status.to_host().unwrap())
         };
+        let no_crossings = Descriptor::new(&layout, &vec![code[0]; T]).unwrap();
+        ctx.stage_table(code_dev, no_crossings.words()).unwrap();
+        for capacity in [0, 2] {
+            assert_eq!(submit(None, 1, capacity), None);
+            assert_eq!(submit(None, 0, capacity), Some(0));
+        }
+        ctx.stage_table(code_dev, d.words()).unwrap();
+        assert_eq!(submit(Some(&masks), 1, 2), None);
+        let mut overlap = masks.clone();
+        overlap[1][0] |= 1 << 31;
+        assert_eq!(submit(Some(&overlap), 0, 2), None);
         let mut wrong = masks;
         wrong[1][0] ^= 1 << 63;
         wrong[0][1] ^= 1 << 63;
-        assert_eq!(submit(Some(wrong), 0, 2), Some(2));
-        // Exercise non-zero patches AND a fused zero tau coordinate (SINK_AT_ONE).
+        assert_eq!(submit(Some(&wrong), 0, 2), Some(2));
+        // Exercise non-zero patches AND a fused zero tau coordinate (SINK_AT_ONE) above the tail limit.
         // SAFETY: receipt certified T cycles and 2 irregular patches.
         let row_patches = unsafe { RowPatches::on_device(flags, patches, T, 2) }.unwrap();
         let mut tau: Vec<_> = (0..outer_layout.log_t + LANE_ROW_VARIABLES)
@@ -3970,7 +3979,7 @@ mod tests {
                 ..BaseWords::default()
             };
             let mut lane = LaneWitness::compute(&layout, &code[c], &base, &bit_rows[c]);
-            for mask in wrong {
+            for mask in &wrong {
                 let placed = (mask[c / 64] >> (c % 64)) & 1;
                 lane.0[0] ^= placed << (CONTROL_RESIDUAL + CrossingControl::BIT);
             }
@@ -4044,6 +4053,10 @@ mod tests {
         Ok(())
     }
 
+    #[expect(
+        unsafe_code,
+        reason = "admits resident test words and flags for joint outer"
+    )]
     fn joint_outer(records: Option<&RecordEntries>) -> Result<(), Box<dyn Error>> {
         for (log, levels, x_count) in [(3usize, 1, 1), (9, 2, 2)] {
             let case = oracle::case(x_count, true, false, levels)?;
@@ -4252,14 +4265,35 @@ mod tests {
             )?;
             let expected = core.final_values()?;
             let (recorded, mut outcomes) = recorder.finish_hosted(&expected, &mut cpu)?;
-            let words_dev =
-                DeviceTable::from_host(ctx, lane.shape.words, &pack(lane_rows.as_flattened()))?;
-            let patches = RowPatches::upload(
-                ctx,
-                [lane.shape.flags, lane.shape.patches],
-                &vec![0; cycles],
-                &[],
-            )?;
+            let ab_words: Vec<_> = lane_rows
+                .iter()
+                .map(|&[a, b, _]| from_limbs([a, b]))
+                .collect();
+            let words_dev = DeviceTable::from_host(ctx, lane.shape.words, &ab_words)?;
+            let mut flag_bytes = vec![0u8; cycles];
+            for (dst, &[a, b, _]) in flag_bytes.iter_mut().zip(&lane_rows) {
+                *dst = if (a | b) == 0 {
+                    8
+                } else {
+                    u8::from(a == 0 || a == u64::MAX) * 16 + u8::from(b == 0 || b == u64::MAX) * 32
+                };
+            }
+            let packed_flags: Vec<_> = flag_bytes
+                .chunks(16)
+                .map(|chunk| {
+                    let mut bytes = [0u8; 16];
+                    bytes[..chunk.len()].copy_from_slice(chunk);
+                    from_limbs([
+                        u64::from_le_bytes(bytes[..8].try_into().unwrap()),
+                        u64::from_le_bytes(bytes[8..].try_into().unwrap()),
+                    ])
+                })
+                .collect();
+            let flags_dev = DeviceTable::from_host(ctx, lane.shape.flags, &packed_flags)?;
+            let patches_dev = ctx.reserve(lane.shape.patches, 0)?;
+            // SAFETY: `ab_words` satisfies `C = A & B`, `flag_bytes` holds exact resident flags,
+            // and there are zero irregular patches.
+            let patches = unsafe { RowPatches::on_device(flags_dev, patches_dev, cycles, 0) }?;
             let mut device_wire = WireOutput::default();
             let actual = writer.joint().prove(
                 ctx,

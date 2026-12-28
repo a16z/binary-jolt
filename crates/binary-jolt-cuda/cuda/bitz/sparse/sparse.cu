@@ -822,24 +822,3 @@ extern "C" int binary_jolt_launch_bitz_sparse_step(void* stream, const Packet* p
         Args{*packet, *placed, 0, 0}, *terminal, challenge);
     return int(cudaGetLastError());
 }
-
-struct Interpolation { F128 entry[Nodes][Nodes]; };
-
-__global__ void __launch_bounds__(32, 1)
-binary_jolt_sparse_interpolate(const F128* src, F128* dst, const F128* coefficient,
-                               const __grid_constant__ Interpolation matrix, U width) {
-    const U i = threadIdx.x;
-    if (i >= width) return;
-    const U row = !i ? 0 : (i + 1 == width ? 1 : i + 1);
-    F128 sum{};
-    for (U j = 0; j < width; ++j) sum = f128_add(sum, f128_mul(matrix.entry[row][j], src[j]));
-    dst[i] = f128_mul(*coefficient, sum);
-}
-
-extern "C" int binary_jolt_launch_bitz_sparse_reply(void* stream, const F128* src, F128* dst,
-        const F128* coefficient, const Interpolation* matrix, U width) {
-    if (width < 2 || width > Nodes) return int(cudaErrorInvalidValue);
-    binary_jolt_sparse_interpolate<<<1, 32, 0, static_cast<cudaStream_t>(stream)>>>(
-        src, dst, coefficient, *matrix, width);
-    return int(cudaGetLastError());
-}

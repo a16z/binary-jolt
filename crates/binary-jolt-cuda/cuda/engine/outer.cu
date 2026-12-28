@@ -173,7 +173,7 @@ __device__ __forceinline__ uint32_t triangle_index(uint32_t s, uint32_t t) {
 
 template <uint32_t ROUND>
 __device__ __forceinline__ F128 pair_entry(const F128* low, const F128* scratch, F128 high_theta,
-                                           uint32_t e, bool resident) {
+                                           uint32_t e) {
   using P = RowPairs<ROUND>;
   constexpr uint32_t W = P::WIDTH;
   F128 value = {0, 0};
@@ -185,8 +185,7 @@ __device__ __forceinline__ F128 pair_entry(const F128* low, const F128* scratch,
         const uint32_t y = per * p + h;
         const F128 left = scratch[(y << W) + ((u >> (W * h)) & mask)];
         value = f128_add(value, f128_mul(left, nibble_lift(low, 0u, W, (v >> (W * h)) & mask)));
-        if (resident)
-          value = f128_add(value, scratch[(y << W) + (((u & v) >> (W * h)) & mask)]);
+        value = f128_add(value, scratch[(y << W) + (((u & v) >> (W * h)) & mask)]);
       }
     } else {
       const uint32_t y = e / P::PER_Y, r = e % P::PER_Y;
@@ -196,7 +195,7 @@ __device__ __forceinline__ F128 pair_entry(const F128* low, const F128* scratch,
         while ((t + 1u) * (t + 2u) / 2u <= at) ++t;
         const uint32_t s = at - t * (t + 1u) / 2u;
         value = f128_mul(scratch[64u * half + 16u * y + s], nibble_lift(low, 4u * half, W, t));
-        if (resident) value = f128_add(value, scratch[64u * half + 16u * y + (s & t)]);
+        value = f128_add(value, scratch[64u * half + 16u * y + (s & t)]);
       } else {
         const uint32_t s = (r - 2u * P::TRIANGLE) & 15u, t = (r - 2u * P::TRIANGLE) >> 4;
         value = f128_mul(scratch[16u * y + s], nibble_lift(low, 4u, W, t));
@@ -258,22 +257,15 @@ __device__ __forceinline__ F128 pair_theta(const F128* tables, uint32_t u) {
 
 template <uint32_t ROUND, bool AT_ONE>
 __device__ __forceinline__ void row_cycle_pairs(const F128* tables, F128 high_theta, uint64_t a,
-                                                uint64_t b, uint64_t c, bool right_key,
-                                                bool less_than, F128* out, bool resident) {
+                                                uint64_t b, bool right_key, bool less_than,
+                                                F128* out) {
   constexpr uint32_t W = RowPairs<ROUND>::WIDTH;
   const uint32_t a0 = alternate_groups<ROUND>(a), a1 = alternate_groups<ROUND>(a >> W);
   const uint32_t b0 = alternate_groups<ROUND>(b), b1 = alternate_groups<ROUND>(b >> W);
   const uint32_t da = a0 ^ a1, db = b0 ^ b1;
   out[0] = pair_moment<ROUND>(tables, a0, b0);
-  out[1] = pair_moment<ROUND>(tables, da, db);
+  out[1] = f128_add(pair_moment<ROUND>(tables, da, db), pair_c<ROUND>(tables, da & db));
   if constexpr (AT_ONE) out[2] = pair_moment<ROUND>(tables, a1, b1);
-  if (resident) {
-    out[1] = f128_add(out[1], pair_c<ROUND>(tables, da & db));
-  } else {
-    out[0] = f128_add(out[0], pair_c<ROUND>(tables, alternate_groups<ROUND>(c)));
-    if constexpr (AT_ONE)
-      out[2] = f128_add(out[2], pair_c<ROUND>(tables, alternate_groups<ROUND>(c >> W)));
-  }
   if (right_key) {
     out[0] = f128_add(out[0], pair_theta<ROUND>(tables, a0));
     out[1] = f128_add(out[1], pair_theta<ROUND>(tables, da));
@@ -386,18 +378,12 @@ __device__ __forceinline__ void build_eq_small(F128* dst, const F128* coords, ui
   }
 }
 
-__device__ __forceinline__ void row_words(const uint64_t* words, uint64_t cycle, bool resident,
+__device__ __forceinline__ void row_words(const uint64_t* words, uint64_t cycle,
                                           uint64_t (&out)[3]) {
-  if (resident) {
-    const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(words) + cycle);
-    out[0] = uint64_t(ab.x);
-    out[1] = uint64_t(ab.y);
-    out[2] = uint64_t(ab.x) & uint64_t(ab.y);
-  } else {
-    const uint64_t* src = words + 3u * cycle;
-#pragma unroll
-    for (int lane = 0; lane < 3; ++lane) out[lane] = __ldg(src + lane);
-  }
+  const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(words) + cycle);
+  out[0] = uint64_t(ab.x);
+  out[1] = uint64_t(ab.y);
+  out[2] = uint64_t(ab.x) & uint64_t(ab.y);
 }
 
 struct OuterRowsArgs {
@@ -413,11 +399,10 @@ struct OuterRowsArgs {
   uint32_t round;
   uint32_t regular_blocks;
   uint32_t patch_blocks;
-  uint32_t resident_words;
   uint32_t bound_slots[kRowVars - 1];
   RoundSink sink;
 };
-static_assert(sizeof(OuterRowsArgs) == offsetof(OuterRowsArgs, sink) + sizeof(RoundSink));
+static_assert(sizeof(OuterRowsArgs) == 192 && offsetof(OuterRowsArgs, sink) == 104);
 
 // Barrier follows `w.high_theta` so every thread sees initialized shared weights.
 __device__ __forceinline__ void init_row_weights(const OuterRowsArgs& args, RowWeights& w) {
@@ -434,7 +419,7 @@ __device__ __forceinline__ void init_row_weights(const OuterRowsArgs& args, RowW
 
 template <uint32_t ROUND>
 __device__ __forceinline__ void build_row_tables(const RowWeights& w, F128 high_theta, F128* scaled,
-                                                 F128* tables, bool resident) {
+                                                 F128* tables) {
   if constexpr (ROUND == 0u) {
     for (uint32_t e = threadIdx.x; e < kRowLookupFields; e += blockDim.x)
       tables[e] = high_byte_entry(w.high, e);
@@ -444,7 +429,7 @@ __device__ __forceinline__ void build_row_tables(const RowWeights& w, F128 high_
       scaled[k] = pair_scratch_entry<ROUND>(w.low, w.high, k);
     __syncthreads();
     for (uint32_t e = threadIdx.x; e < P::FIELDS; e += blockDim.x)
-      tables[e] = pair_entry<ROUND>(w.low, scaled, high_theta, e, resident);
+      tables[e] = pair_entry<ROUND>(w.low, scaled, high_theta, e);
   } else if constexpr (ROUND == 4u) {
     using C = RowChunks<4>;
     for (uint32_t row = threadIdx.x; row < kLaneRows / 2u; row += blockDim.x)
@@ -574,9 +559,7 @@ static __device__ __noinline__ void outer_rows_untiled_pass(const OuterRowsArgs*
                                                             F128* s_sums) {
   constexpr int kAccs = AT_ONE ? 3 : 2;
   const OuterRowsArgs& args = *args_ptr;
-  const bool resident = args.resident_words != 0u;
-  const uint8_t skip =
-      kFlagIrregular | (resident ? (kFlagZero | kFlagConstA | kFlagConstB) : 0u);
+  constexpr uint8_t skip = kFlagIrregular | kFlagZero | kFlagConstA | kFlagConstB;
   F128 acc[kAccs];
 #pragma unroll
   for (int k = 0; k < kAccs; ++k) acc[k] = {0, 0};
@@ -586,7 +569,7 @@ static __device__ __noinline__ void outer_rows_untiled_pass(const OuterRowsArgs*
     const uint8_t flag = __ldg(args.flags + c);
     if (flag & skip) continue;
     uint64_t words[3];
-    row_words(args.words, c, resident, words);
+    row_words(args.words, c, words);
     const uint64_t a = words[0], b = words[1], cw = words[2];
     const bool rk = (flag & kFlagRightKey) != 0u;
     const bool lt = (flag & kFlagLessThan) != 0u;
@@ -594,7 +577,7 @@ static __device__ __noinline__ void outer_rows_untiled_pass(const OuterRowsArgs*
     if constexpr (ROUND == 0u) {
       row_cycle_first<AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m);
     } else if constexpr (ROUND <= 3u) {
-      row_cycle_pairs<ROUND, AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m, resident);
+      row_cycle_pairs<ROUND, AT_ONE>(tables, high_theta, a, b, rk, lt, m);
     } else if constexpr (ROUND == 4u) {
       row_cycle_chunks<4, AT_ONE>(tables, tables + RowChunks<4>::SCALED, weights->theta,
                                   high_theta, a, b, cw, rk, lt, m);
@@ -645,7 +628,7 @@ __global__ void __launch_bounds__(kBlockThreads, AT_ONE ? 1 : 2)
   if (threadIdx.x < uint32_t(kAccs)) s_sums[threadIdx.x] = {0, 0};
   const bool is_patch_block = blockIdx.x >= args.regular_blocks;
   if (!is_patch_block) {
-    build_row_tables<ROUND>(weights, weights.high_theta, scaled, tables, args.resident_words != 0u);
+    build_row_tables<ROUND>(weights, weights.high_theta, scaled, tables);
   } else {
     __syncthreads();
   }
@@ -653,9 +636,7 @@ __global__ void __launch_bounds__(kBlockThreads, AT_ONE ? 1 : 2)
   if (!is_patch_block) {
     const uint64_t lo_size = uint64_t(1) << args.eq_lo_bits;
     if (args.eq_lo_bits >= 8u && (args.cycles & (lo_size - 1ull)) == 0ull) {
-      const bool resident = args.resident_words != 0u;
-      const uint8_t skip =
-          kFlagIrregular | (resident ? (kFlagZero | kFlagConstA | kFlagConstB) : 0u);
+      constexpr uint8_t skip = kFlagIrregular | kFlagZero | kFlagConstA | kFlagConstB;
       const uint64_t hi_tiles = args.cycles >> args.eq_lo_bits;
       for (uint64_t h = blockIdx.x; h < hi_tiles; h += args.regular_blocks) {
         TileAcc tile_acc[kAccs];
@@ -665,7 +646,7 @@ __global__ void __launch_bounds__(kBlockThreads, AT_ONE ? 1 : 2)
           const uint8_t flag = __ldg(args.flags + c);
           if (flag & skip) continue;
           uint64_t words[3];
-          row_words(args.words, c, resident, words);
+          row_words(args.words, c, words);
           const uint64_t a = words[0], b = words[1], cw = words[2];
           const bool rk = (flag & kFlagRightKey) != 0u;
           const bool lt = (flag & kFlagLessThan) != 0u;
@@ -673,8 +654,7 @@ __global__ void __launch_bounds__(kBlockThreads, AT_ONE ? 1 : 2)
           if constexpr (ROUND == 0u) {
             row_cycle_first<AT_ONE>(tables, weights.high_theta, a, b, cw, rk, lt, m);
           } else if constexpr (ROUND <= 3u) {
-            row_cycle_pairs<ROUND, AT_ONE>(tables, weights.high_theta, a, b, cw, rk, lt, m,
-                                           resident);
+            row_cycle_pairs<ROUND, AT_ONE>(tables, weights.high_theta, a, b, rk, lt, m);
           } else if constexpr (ROUND == 4u) {
             row_cycle_chunks<4, AT_ONE>(tables, tables + RowChunks<4>::SCALED, weights.theta,
                                         weights.high_theta, a, b, cw, rk, lt, m);
@@ -729,11 +709,10 @@ struct OuterDecodeArgs {
   uint32_t eq_lo_bits;
   uint32_t cycle_round;
   uint32_t challenge_slot;
-  uint32_t resident_words;
   uint32_t bound_slots[kRowVars];
   RoundSink sink;
 };
-static_assert(sizeof(OuterDecodeArgs) == offsetof(OuterDecodeArgs, sink) + sizeof(RoundSink));
+static_assert(sizeof(OuterDecodeArgs) == 224 && offsetof(OuterDecodeArgs, sink) == 136);
 
 struct DecodeWeights {
   F128 low[kLaneRows];
@@ -785,20 +764,12 @@ __device__ __forceinline__ void decode_cycle(const OuterDecodeArgs& args, const 
       return;
     }
   }
-  if (args.resident_words) {
-    if (flag & kFlagZero) {
-      out[0] = out[1] = out[2] = {0, 0};
-      return;
-    }
-    const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(args.words) + c);
-    lift_resident(w.bytes, w.theta, uint64_t(ab.x), uint64_t(ab.y), flag, out);
+  if (flag & kFlagZero) {
+    out[0] = out[1] = out[2] = {0, 0};
     return;
   }
-  const uint64_t* src = args.words + 3u * c;
-#pragma unroll
-  for (int lane = 0; lane < 3; ++lane) out[lane] = lift64(w.bytes, __ldg(src + lane));
-  if (flag & kFlagRightKey) out[1] = f128_add(out[1], w.theta);
-  if (flag & kFlagLessThan) out[2] = f128_add(out[2], w.theta);
+  const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(args.words) + c);
+  lift_resident(w.bytes, w.theta, uint64_t(ab.x), uint64_t(ab.y), flag, out);
 }
 
 template <bool BIND, bool PATCHES, bool AT_ONE>
@@ -819,7 +790,7 @@ static __device__ __noinline__ void outer_decode_untiled_pass(const OuterDecodeA
     const uint32_t fl = BIND ? __ldg(reinterpret_cast<const uint32_t*>(args.flags + first))
                              : __ldg(reinterpret_cast<const uint16_t*>(args.flags + first));
     constexpr uint32_t zero_mask = (BIND ? 0x01010101u : 0x0101u) * kFlagZero;
-    const bool all_zero = (args.resident_words != 0u) && ((fl & zero_mask) == zero_mask);
+    const bool all_zero = (fl & zero_mask) == zero_mask;
     F128 z[3], o[3];
     if (all_zero) {
 #pragma unroll
@@ -886,7 +857,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2) bje_outer_decode_kernel(Oute
         const uint32_t fl = BIND ? __ldg(reinterpret_cast<const uint32_t*>(args.flags + first))
                                  : __ldg(reinterpret_cast<const uint16_t*>(args.flags + first));
         constexpr uint32_t zero_mask = (BIND ? 0x01010101u : 0x0101u) * kFlagZero;
-        const bool all_zero = (args.resident_words != 0u) && ((fl & zero_mask) == zero_mask);
+        const bool all_zero = (fl & zero_mask) == zero_mask;
         F128 z[3], o[3];
         if (all_zero) {
 #pragma unroll
@@ -1030,7 +1001,7 @@ extern "C" int bje_outer_rows(const bje::OuterRowsArgs* args, void* stream) {
   const auto s = cudaStream_t(stream);
   const unsigned blocks = unsigned(total_blocks);
   const bool at_one = (args->sink.flags & bje::kSinkAtOne) != 0u;
-  if (args->round == 0u && args->resident_words == 2u && args->patch_blocks == 0u &&
+  if (args->round == 0u && args->patch_count == 0u && args->patch_blocks == 0u &&
       args->sink.mode == bje::kSinkGruenCubic) {
     bje::bje_outer_rows0_resident_kernel<<<blocks, bje::kBlockThreads, 0, s>>>(*args);
     return int(cudaGetLastError());
