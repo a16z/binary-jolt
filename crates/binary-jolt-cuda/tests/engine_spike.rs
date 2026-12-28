@@ -2494,8 +2494,8 @@ mod device_spike {
         F128::from_raw(lo | (hi << 64))
     }
 
-    fn build_byte_lift(lift: &[F128; 64]) -> [[F128; 256]; 8] {
-        let mut table = [[F128::zero(); 256]; 8];
+    fn build_byte_lift(lift: &[F128; 64]) -> Box<[[F128; 256]]> {
+        let mut table = vec![[F128::zero(); 256]; 8].into_boxed_slice();
         for (byte_idx, slot) in table.iter_mut().enumerate() {
             let base = byte_idx * 8;
             for v in 1..256usize {
@@ -2507,7 +2507,7 @@ mod device_spike {
     }
 
     #[inline]
-    fn lift_u64_fast(table: &[[F128; 256]; 8], word: u64) -> F128 {
+    fn lift_u64_fast(table: &[[F128; 256]], word: u64) -> F128 {
         let bytes = word.to_le_bytes();
         table[0][usize::from(bytes[0])]
             + table[1][usize::from(bytes[1])]
@@ -2526,7 +2526,7 @@ mod device_spike {
         let median = if (n & 1) == 1 {
             samples[n / 2]
         } else {
-            0.5 * (samples[n / 2 - 1] + samples[n / 2])
+            f64::midpoint(samples[n / 2 - 1], samples[n / 2])
         };
         (median, min)
     }
@@ -2688,7 +2688,7 @@ mod device_spike {
             let ram_lift: [F128; 64] = std::array::from_fn(|_| splitmix_f128(&mut meta_s));
             let byte_lift = build_byte_lift(&ram_lift);
 
-            let init_count = (ram_words / 2).min(65_536).max(1);
+            let init_count = (ram_words / 2).clamp(1, 65_536);
             let init_step = (ram_words / init_count).max(1) as u64;
             let ram_initial: Vec<(u64, u64)> = (0..init_count)
                 .map(|i| ((i as u64) * init_step, splitmix64(&mut meta_s)))
@@ -2705,7 +2705,7 @@ mod device_spike {
                     (11 * step)..(12 * step),
                 ]
             } else {
-                vec![0..1]
+                std::iter::once(0..1).collect()
             };
             let ram_gamma = splitmix_f128(&mut meta_s);
             let r_cycle: Vec<F128> = (0..log_t).map(|_| splitmix_f128(&mut meta_s)).collect();
@@ -2866,7 +2866,7 @@ mod device_spike {
                             let rs1 = (u as u32) & reg_mask;
                             let rs2 = ((u >> 6) as u32) & reg_mask;
                             let rd = ((u >> 12) as u32) & reg_mask;
-                            let store = ((u >> 18) & 3) == 0;
+                            let store = (u >> 18).trailing_zeros() >= 2;
                             let word = rs1 | (rs2 << 6) | (rd << 12) | (u32::from(store) << 18);
                             field_raw |= u128::from(word) << (32 * lane);
                             inc_chunk[4 * q + lane] = if store {
@@ -3207,16 +3207,14 @@ mod device_spike {
             .and_then(|s| s.parse().ok())
             .unwrap_or(default_ram_bits);
         let has_output: bool = env::var("ENGINE_SPIKE_HAS_OUTPUT")
-            .ok()
-            .is_some_and(|s| s == "1" || s.eq_ignore_ascii_case("true"));
+            .is_ok_and(|s| s == "1" || s.eq_ignore_ascii_case("true"));
         let iters: usize = env::var("ENGINE_SPIKE_ITERS")
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(5)
             .max(5);
         let dry_run: bool = env::var("ENGINE_SPIKE_DRY_RUN")
-            .ok()
-            .is_some_and(|s| s == "1" || s.eq_ignore_ascii_case("true"));
+            .is_ok_and(|s| s == "1" || s.eq_ignore_ascii_case("true"));
         let reg_bits = 5usize;
         let cycles = 1usize << log_t;
         let ram_words = 1usize << ram_bits;
