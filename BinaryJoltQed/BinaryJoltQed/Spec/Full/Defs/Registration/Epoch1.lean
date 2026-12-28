@@ -306,9 +306,10 @@ def Registration.recordForm (r : Registration) : RecordForm :=
 
 /-- `DescriptorFields::classify_route`. `none` rejects the descriptor.
 
-This mirrors Rust only on rows of backend 1, the only backend `Registration.valid` admits. Rust
-gives no row of the zero-knowledge backend 3 a route; this definition does not test the backend,
-so on a backend-3 row it returns the route of the scope where Rust returns `none`
+This mirrors Rust only on rows of backend 1, the only backend `Registration.valid` admits. Rust's
+`classify_route` gives no row of the zero-knowledge backend 3 a route (the experimental policy's
+fallback through the row's schedule is separate); this definition does not test the backend, so
+on a backend-3 row it returns the route of the scope where `classify_route` returns `none`
 (`crates/binary-jolt-verifier/src/admission/descriptor/route.rs:42-46`).
 `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::DescriptorFields::classify_route` -/
 def Registration.route (r : Registration) : Option Route :=
