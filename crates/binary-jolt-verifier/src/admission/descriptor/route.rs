@@ -1,6 +1,12 @@
 #[cfg(any(test, feature = "test-utils"))]
 use super::component_map::{covers, joins, ComponentMapError};
+#[cfg(any(test, feature = "test-utils"))]
+use super::contains;
 use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor, ZK_BACKEND};
+#[cfg(any(test, feature = "test-utils"))]
+use crate::admission::AdmissionError;
+#[cfg(any(test, feature = "test-utils"))]
+use crate::bitz::plan::{zk_schedule, BitzVersion, IntegerShape, ZkInputs, ZkSchedule};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -71,8 +77,9 @@ impl DescriptorFields {
         self.commitment_backend == ZK_BACKEND && self.program_modes & 2 != 0
     }
 
-    /// The Single route of a single ZK row of the scheduled set outside BitZ (no M or
-    /// Xbigint) whose trace exponents all have a checked schedule row.
+    /// The Single route of a single ZK row of the scheduled set whose trace exponents all
+    /// have a checked schedule row. With M or Xbigint each proof's BitZ schedule comes from
+    /// [`RegistrationDescriptor::bitz_zk_schedule`].
     #[cfg(any(test, feature = "test-utils"))]
     pub(super) fn scheduled_zk_route(&self) -> Result<Option<Route>, ComponentMapError> {
         let Ok(set) = u8::try_from(self.parameter_set) else {
@@ -81,8 +88,6 @@ impl DescriptorFields {
         if self.commitment_backend != ZK_BACKEND
             || self.continuation_scope != ContinuationScope::SingleOnly
             || !matches!(self.program_modes, 1 | 2)
-            || self.configuration.m()
-            || self.configuration.xbigint()
         {
             return Ok(None);
         }
@@ -130,6 +135,33 @@ impl RegistrationDescriptor {
 
     pub(crate) fn is_zero_knowledge(&self) -> bool {
         self.fields.commitment_backend == ZK_BACKEND
+    }
+
+    /// The BitZ schedule of one proof of this admitted ZK row at a trace exponent it admits:
+    /// the row's record law on `shape`, then [`zk_schedule`] under the provisional inputs.
+    /// `None` without records.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub fn bitz_zk_schedule(
+        &self,
+        shape: &IntegerShape,
+    ) -> Result<Option<ZkSchedule>, AdmissionError> {
+        let log_T = usize::from(shape.log_T);
+        let scheduled =
+            self.route == Some(Route::Single) && contains(self.fields.sizes.trace_bits, log_T);
+        if !self.is_zero_knowledge() || !scheduled {
+            return Err(AdmissionError::RouteUndefined);
+        }
+        self.validate_reserved_counts(&shape.counts, shape.log_T)?;
+        let version = if self.fields.configuration.xbigint() {
+            BitzVersion::XBIGINT
+        } else {
+            BitzVersion::DEFAULT
+        };
+        Ok(zk_schedule(
+            shape,
+            &version,
+            &ZkInputs::provisional(&version),
+        )?)
     }
 }
 

@@ -502,7 +502,7 @@ impl Session {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "test-utils"))]
     pub(crate) fn id(&self) -> &[u8] {
         self.id.as_ref()
     }

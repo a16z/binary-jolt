@@ -1023,12 +1023,57 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     assert!(capped.descriptor().private_trace_schedule(28).is_ok());
 }
 
-// keep: (e) a ZK single never takes the clear M chunk exception, so a present-only record domain stays valid
+// keep: (e) only experimental routes a ZK single with M, whose present-only record domain stays valid without the clear chunk exception; its BitZ schedule passes the record law (a domain for every nonzero count, the aggregate Xbigint law), then the selector; release refuses the row
 #[test]
-fn zk_single_ignores_the_clear_chunk_exception() {
+fn experimental_routes_a_bitz_zk_row_to_its_selected_schedule() {
+    use crate::bitz::plan::{IntegerClass, IntegerShape};
     let mut fields = zk_row(Configuration::RV64I.with(Addon::M), 3, 128);
     fields.record_domains[0].allow_absent = false;
-    assert_refused(&fields, FormatError::UnsupportedPolicy.into());
+    let bytes = fields.encode();
+    let unrouted = Err(FormatError::UnsupportedPolicy.into());
+    assert_eq!(RegistrationDescriptor::decode(&bytes), unrouted);
+    let refused = AdmissionError::RouteUndefined;
+    assert_eq!(
+        DescriptorPolicy::release().admit(&bytes),
+        Err(refused.clone())
+    );
+    let admitted = DescriptorPolicy::experimental().admit(&bytes).unwrap();
+    let row = admitted.descriptor();
+    let mut shape = IntegerShape {
+        counts: [0; IntegerClass::COUNT],
+        log_T: 1,
+    };
+    let absent = Err(DomainError::Declarations.into());
+    assert_eq!(row.bitz_zk_schedule(&shape), absent);
+    shape.counts[usize::from(fields.record_domains[0].key.class_id)] = 1;
+    let selected = row.bitz_zk_schedule(&shape).unwrap().unwrap().candidate;
+    let splits = (selected.witness.rows, selected.pad.rows, selected.r);
+    assert_eq!(splits, (vec![], vec![8, 9, 9], 9));
+    let admit = |configuration| {
+        let bytes = zk_row(configuration, 3, 128).encode();
+        DescriptorPolicy::experimental().admit(&bytes).unwrap()
+    };
+    let secp = IntegerClass::ALL
+        .iter()
+        .position(|&c| c == IntegerClass::Secp256k1MulMod);
+    let mut bigint = IntegerShape {
+        counts: [0; IntegerClass::COUNT],
+        log_T: 1,
+    };
+    bigint.counts[secp.unwrap()] = 1;
+    let (plain, m) = (
+        admit(Configuration::RV64I),
+        admit(Configuration::RV64I.with(Addon::M)),
+    );
+    for (row, shape) in [(plain.descriptor(), &shape), (m.descriptor(), &bigint)] {
+        assert_eq!(row.bitz_zk_schedule(shape), absent);
+    }
+    let xbigint = admit(Configuration::RV64I.with(Addon::M).with(Addon::Xbigint));
+    (bigint.counts[secp.unwrap()], bigint.log_T) = (1 << 25, 25);
+    let law = Err(DomainError::Resource("bigint records").into());
+    assert_eq!(xbigint.descriptor().bitz_zk_schedule(&bigint), law);
+    let clear = rows::fixture(Configuration::RV64I.with(Addon::M), 1).unwrap();
+    assert_eq!(clear.bitz_zk_schedule(&shape), Err(refused));
 }
 
 // keep: (e) a scheme with no backend identity cannot use an admitted WHIR row

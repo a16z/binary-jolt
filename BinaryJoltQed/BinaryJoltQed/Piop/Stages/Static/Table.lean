@@ -64,7 +64,7 @@ script here models, among them the code range of the statement
 `Bytecode::check_aperture` in the bytecode read relation
 (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:57-59`) and in the
 bytecode geometry (`crates/binary-jolt-verifier/src/public/bytecode.rs:574`), and the extent bound
-of registration (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:198-202`). These
+of registration (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:203-207`). These
 are deterministic admission or geometry checks. `CodeOutsideRam` reads `log_K_ram` from the
 execution proof header (`crates/binary-jolt-verifier/src/proof/execution_header.rs:113`,
 `crates/binary-jolt-verifier/src/statement.rs:726-727`), but none of them reads a later stage

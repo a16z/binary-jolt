@@ -25,7 +25,9 @@ use binary_jolt_verifier::bitz::piop::{
     Window, BATCH_LOSS, INNER_DEGREE, MAX_LOG_BITS, OUTER_DEGREE, RESIDUAL_LOSS, RESIDUAL_ROUNDS,
     RESIDUAL_SLOTS,
 };
-use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion, Levels, PlanError};
+use binary_jolt_verifier::bitz::plan::{
+    zk_schedule, AuxRoot, BitzVersion, IntegerClass, IntegerShape, ZkInputs,
+};
 use binary_jolt_verifier::bitz::tensor::CoefficientTensor;
 use binary_jolt_verifier::domain::{PrimeDomain, StageDomain};
 use binary_jolt_verifier::grinding::GrindBits;
@@ -311,11 +313,13 @@ fn prime_rows_hold_at_the_pads() {
 
             let [pad_log, bit_log] = shape9.block_logs();
             let version = BitzVersion::DEFAULT;
-            for rows in [(&[8][..], &[10, 10][..]), (&[][..], &[9, 9, 9][..])] {
-                let refused = Levels::blocks(9, rows, &shape9, &version);
-                assert_eq!(refused, Err(PlanError::NoSchedule));
-            }
-            let levels = Levels::blocks(9, (&[8], &[9, 9, 9]), &shape9, &version).unwrap();
+            let mut counts = [0; IntegerClass::COUNT];
+            counts[MOpcode::MUL as usize] = 2;
+            let reserved = IntegerShape { counts, log_T: 1 };
+            let inputs = ZkInputs::provisional(&version);
+            let selected = zk_schedule(&reserved, &version, &inputs).unwrap().unwrap();
+            assert_eq!(selected.pads, shape9);
+            let levels = selected.levels;
             let weights = CoefficientTensor::pads(&fq, &batched.weights, &shape9).unwrap();
             let input = PublicInput {
                 prime: fq,
@@ -416,7 +420,7 @@ fn prime_rows_hold_at_the_pads() {
                 .filter_map(|(w, &bit)| bit.then_some(w));
             assert_eq!(read.sum::<F128>(), pad.value);
             let endpoints = normalized.auxiliary;
-            assert_eq!(endpoints.len(), 5);
+            assert_eq!(endpoints.len(), levels.len());
             let member = committed.member(&endpoints, &mut *prover).unwrap();
             let schedule = HostSchedule::standalone(&[member.degrees()]).unwrap();
             let schedule = schedule.into_schedule();

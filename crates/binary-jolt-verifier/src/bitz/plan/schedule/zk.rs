@@ -1,13 +1,13 @@
 //! Zero-knowledge BitZ candidates (`specs/zk-bitz.md`, "Planner and admission"): steps 1 to 3
 //! with the scaled work of "Scaled work". Step 4 does not exist yet, so neither do the key's
-//! score, bytes `B`, symbols `Z` and S3 rank, and [`zk_candidates`] orders by its other fields.
+//! score, bytes `B`, symbols `Z` and S3 rank, and [`zk_schedule`] orders by its other fields.
 
 use std::collections::BTreeMap;
 
 use binary_jolt_arith::integer::MOpcode;
 
 use super::super::catalog::IntegerClass;
-use super::super::geometry::{ceil_log2, merged_rows, Level, PadBlock, PARTIAL_ROW_LOG};
+use super::super::geometry::{ceil_log2, merged_rows, Level, Levels, PadBlock, PARTIAL_ROW_LOG};
 use super::super::layout::Present;
 use super::super::prime::{Charge, PrimeSource, ZkSites};
 use super::super::{check_trace_length, present_records, schedule_request, IntegerShape};
@@ -55,18 +55,60 @@ pub struct ZkCandidate {
     pub work: u64,
 }
 
-/// The priced zero-knowledge candidates of a reservation in key order, or none without
-/// reserved records. The caller checks the record law first, as admission does.
-pub fn zk_candidates(
+impl ZkInputs {
+    /// The spec's selector-vector stubs (`a = 17`, `J = 100`, four `X0` pieces, no sparse
+    /// endpoints) under the provisional work cap of `version`'s configuration, until S3, S4
+    /// and S7 derive them.
+    pub const fn provisional(version: &BitzVersion) -> Self {
+        Self {
+            work_cap: if version.includes_xbigint() {
+                160_000
+            } else {
+                262_144
+            },
+            permutations: 100,
+            aux_floor: 17,
+            witness_pieces: 4,
+            sparse_endpoints: 0,
+        }
+    }
+}
+
+/// The selected zero-knowledge schedule: the least candidate in key order, the integer pads
+/// at its `r_max`, and its pad-block chain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZkSchedule {
+    pub candidate: ZkCandidate,
+    pub pads: IntegerPads,
+    pub levels: Levels,
+}
+
+/// Selects the zero-knowledge schedule of a reservation, or `None` without reserved records.
+/// The caller checks the record law first, as admission does. [`PlanError::NoSchedule`] when
+/// no candidate fits.
+pub fn zk_schedule(
     shape: &IntegerShape,
     version: &BitzVersion,
     inputs: &ZkInputs,
-) -> Result<Vec<ZkCandidate>, PlanError> {
+) -> Result<Option<ZkSchedule>, PlanError> {
     let present = reserved(shape, version)?;
     if present.is_empty() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
-    ZkRequest::new(&present, version)?.candidates(version, inputs, true)
+    let request = ZkRequest::new(&present, version)?;
+    let candidates = request.candidates(version, inputs, true)?;
+    let candidate = candidates.into_iter().next().ok_or(PlanError::NoSchedule)?;
+    let pads = request.pads(candidate.r_max)?;
+    let rows = (
+        candidate.witness.rows.as_slice(),
+        candidate.pad.rows.as_slice(),
+    );
+    let levels = Levels::blocks(request.request.log_N, rows, &pads, version)?;
+    Ok(Some(ZkSchedule {
+        candidate,
+        pads,
+        levels,
+    }))
 }
 
 /// Every reserved M and Xbigint record of `shape`, after the trace and model checks of the
@@ -515,7 +557,7 @@ mod tests {
         });
         // The small vectors also go through the offline entry: M only, InvMod only and mixed.
         if log_N <= 14 {
-            assert_ne!(zk_candidates(&shape, &base, &OPEN).unwrap().len(), 0);
+            assert!(zk_schedule(&shape, &base, &OPEN).unwrap().is_some());
         }
         match plan {
             Ok(plan) => (log_N, Some(plan.unwrap().schedule.work)),
@@ -741,10 +783,10 @@ mod tests {
         let mut version = BitzVersion::XBIGINT;
         version.weights.h.den = 0;
         let shape = IntegerShape::secp256k1_mulmod(1, 1);
-        let refusal = zk_candidates(&shape, &version, &OPEN);
+        let refusal = zk_schedule(&shape, &version, &OPEN);
         assert!(matches!(refusal, Err(PlanError::InvalidVersion(_))));
         let long = IntegerShape::secp256k1_mulmod(1, 64);
-        let refusal = zk_candidates(&long, &BitzVersion::XBIGINT, &OPEN);
+        let refusal = zk_schedule(&long, &BitzVersion::XBIGINT, &OPEN);
         assert!(matches!(
             refusal,
             Err(PlanError::TraceExponentTooLarge { log_T: 64 })
@@ -755,18 +797,12 @@ mod tests {
     // reservation, one MULW record, selects an unsplit witness and three pad splits.
     #[test]
     fn selector_vectors_and_the_smallest_reservation() {
-        // The selector vectors' stubs: `a = 17`, `J = 100`, four `X0` pieces and a front end of
-        // 100 prime products, for one MUL record without witness splits.
-        let stubs = ZkInputs {
-            work_cap: 160_000,
-            permutations: 100,
-            aux_floor: 17,
-            witness_pieces: 4,
-            sparse_endpoints: 0,
-        };
+        // The selector vectors take a front end of 100 prime products, for one MUL record
+        // without witness splits.
+        let version = BitzVersion::XBIGINT;
+        let stubs = ZkInputs::provisional(&version);
         let mut mul = request(8, 0, 64);
         mul.request.fq_multiplications = 100;
-        let version = BitzVersion::XBIGINT;
         let pricing = Pricing::new(&version.weights).unwrap();
         let pad = PadBlock::new(&mul.pads(9).unwrap()).unwrap();
         let pads = Chain::block(pad.start, pad.least_split, 9, &pricing, None).unwrap();
@@ -794,11 +830,11 @@ mod tests {
             ..
         } = zk.request;
         assert_eq!((log_N, log_records, guards, zk.equations), (7, 0, false, 1));
-        let inputs = ZkInputs {
-            work_cap: 262_144,
-            ..stubs
-        };
-        let selected = zk_candidates(&shape, &version, &inputs).unwrap().remove(0);
+        let inputs = ZkInputs::provisional(&version);
+        let selected = zk_schedule(&shape, &version, &inputs)
+            .unwrap()
+            .unwrap()
+            .candidate;
         let splits = |rows: &[u8], stop| Splits {
             rows: rows.to_vec(),
             stop,
