@@ -163,7 +163,7 @@ pub fn table(certified: &Certified, sets: &[ParameterSet]) -> Result<String, Rep
 }
 
 /// The certified private (zero-knowledge) trace rows of `zk`, priced next to the certified
-/// default-set row of `clear` at the same size, and their grinding sites level by level.
+/// default-set row of `clear` at the same row exponent, and their grinding sites level by level.
 pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, ReportError> {
     let (mut rows, mut sites) = (String::new(), String::new());
     let _ = writeln!(
@@ -176,11 +176,21 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
     );
     let milli = |m: u64| format!("{}.{:03}", m / 1000, m % 1000);
     for (private, bounds) in zk.rows() {
-        let RowId::Private { t, carry, mode } = private.id else {
+        let RowId::Private {
+            t,
+            carry,
+            mode,
+            sheets,
+        } = private.id
+        else {
             unreachable!("a certified private row")
         };
-        let clear = trace_row(clear, t, ParameterSet::default())?;
-        let (_, clear_milli) = public_floor(clear, &public_front_ends(t));
+        let mode = match sheets {
+            0 => mode.name().to_owned(),
+            _ => format!("{} on 2^{sheets} sheets", mode.name()),
+        };
+        let clear = trace_row(clear, t + sheets, ParameterSet::default())?;
+        let (_, clear_milli) = public_floor(clear, &public_front_ends(t + sheets));
         let clear_fixed = bytes(clear.bytes_on(Wire::Fixed));
         let each = |row: &Row, f: &dyn Fn(usize, &Level) -> String| {
             let values: Vec<String> = row
@@ -199,7 +209,7 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
         let _ = writeln!(
             rows,
             "| {t} | {} | {carry} | {} | {} | {} | {} | {} | {} | {} → {} | {} | {} | {} | {} | {} → {} | {} |",
-            mode.name(),
+            mode,
             each(private, &|_, v| v.k.to_string()),
             each(private, &|_, v| v.big_k().to_string()),
             each(private, &|_, v| v.extra().to_string()),
@@ -237,7 +247,7 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
         let _ = writeln!(
             sites,
             "| {t} | {} | {carry} | {} | {} | {} | {} | {base_bits} | ({m}, {big_d}, {b}) | {} |",
-            mode.name(),
+            mode,
             each(private, &entry),
             each(private, &folds).replace(',', " / "),
             each(private, &|_, v| v.gq.to_string()),

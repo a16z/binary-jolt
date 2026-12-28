@@ -77,9 +77,9 @@ pub const PRICED_ADVICE_BYTES: u64 = 1 << 12;
 /// The fields of the private packing message: `U_0, …, U_127` and `A`.
 pub const PACKING_FIELDS: usize = 129;
 
-/// A nonempty padding run of a one-sheet private trace (`specs/zk-whir.md`, "Physical
-/// padding"): `len` whole cells from cell `start`, or, when `bits`, `len` bits of one
-/// cell from the absolute bit `start`.
+/// A nonempty padding run of a private trace (`specs/zk-whir.md`, "Physical padding"):
+/// `len` whole cells from cell `start`, or, when `bits`, `len` bits of one cell from the
+/// absolute bit `start`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaddingRun {
     pub bits: bool,
@@ -94,12 +94,14 @@ impl PaddingRun {
     }
 }
 
-/// The nonempty padding runs of a one-sheet private trace of `2^t` cycles at a level 0
-/// of `mu` variables whose shape stream of `stream_bits` bits starts at cell `2^mu`, in
-/// increasing bit address: the whole cells `[C, 2^mu)` after the clear prefix of
-/// `C = 2^(t + 1)` cells, then the unused high bits of the stream's last cell.
-pub fn padding_runs(t: u32, mu: u32, stream_bits: u64) -> Option<Vec<PaddingRun>> {
-    let (clear, main) = (1u64.checked_shl(t.checked_add(1)?)?, 1u64.checked_shl(mu)?);
+/// The nonempty padding runs of a private trace of `2^log_rows` committed rows, `2^t`
+/// cycles on each of its sheets, at a level 0 of `mu` variables whose shape stream of
+/// `stream_bits` bits starts at cell `2^mu`, in increasing bit address: the whole cells
+/// `[C, 2^mu)` after the clear prefix of `C = 2^(log_rows + 1)` cells, then the unused high
+/// bits of the stream's last cell.
+pub fn padding_runs(log_rows: u32, mu: u32, stream_bits: u64) -> Option<Vec<PaddingRun>> {
+    let clear = 1u64.checked_shl(log_rows.checked_add(1)?)?;
+    let main = 1u64.checked_shl(mu)?;
     let cells = PaddingRun {
         bits: false,
         start: clear,
@@ -139,16 +141,17 @@ pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
     Some(runs.collect())
 }
 
-/// The padding runs that a private trace row of `mode` prices at `log_T` on a level 0 of
-/// `mu` variables, each with whether it is an advice source's: the trace's at
-/// [`PRICED_BYTECODE_EXPONENT`], whose shape stream on an advised row ends with the prefix
-/// column `z` of the capacity whose runs draw the most, then on an advised row those of
-/// [`LEAST_ADVICE_BYTES`].
+/// The padding runs that a private trace row of `mode` prices at `log_T` on `2^log_sheets`
+/// committed sheets and a level 0 of `mu` variables, each with whether it is an advice
+/// source's: the trace's at [`PRICED_BYTECODE_EXPONENT`], whose shape stream on an advised
+/// row ends with the prefix column `z` of the capacity whose runs draw the most, then on an
+/// advised row those of [`LEAST_ADVICE_BYTES`].
 pub fn priced_padding_runs(
-    log_T: u32,
+    (log_T, log_sheets): (u32, u32),
     mu: u32,
     mode: CarryMode,
 ) -> Option<Vec<(bool, PaddingRun)>> {
+    let log_rows = log_T.checked_add(log_sheets)?;
     let stream = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
     let (prefixes, advice) = match mode {
         CarryMode::General => (vec![0], Vec::new()),
@@ -160,7 +163,7 @@ pub fn priced_padding_runs(
     };
     let runs = prefixes
         .into_iter()
-        .map(|z: u64| padding_runs(log_T, mu, stream + z));
+        .map(|z: u64| padding_runs(log_rows, mu, stream + z));
     let trace = runs
         .collect::<Option<Vec<_>>>()?
         .into_iter()
@@ -450,13 +453,32 @@ impl LaneRows {
     }
 }
 
-/// `μ` of the version-1 private single trace at `log_T`: the `t_enc + 1` variables of
-/// the cutoff `t_enc = max(log_T, 16)` (`specs/zk-whir.md`, "Version 1 trace cutoff").
-pub const fn private_trace_mu(log_T: u32) -> u32 {
-    if log_T > 16 {
-        log_T + 1
+/// `μ` of the version-1 private single trace of `2^log_rows` committed rows: the
+/// `t_enc + 1` variables of the cutoff `t_enc = max(log_rows, 16)` (`specs/zk-whir.md`,
+/// "Version 1 trace cutoff"). A trace of `2^log_T` cycles on `2^s` sheets has
+/// `log_rows = log_T + s`.
+pub const fn private_trace_mu(log_rows: u32) -> u32 {
+    if log_rows > 16 {
+        log_rows + 1
     } else {
         17
+    }
+}
+
+/// The most committed sheets, as a power of two, that a private trace row prices beyond
+/// the one-sheet rows.
+pub const PRICED_LOG_SHEETS: u32 = 1;
+
+/// The sheets, as a power of two, of the private trace rows that a Single at `log_T` whose
+/// placement takes `2^log_sheets` committed sheets opens (`specs/zk-whir.md`, "Committed
+/// sheets"): the one-sheet row while its level 0 holds the `2^(log_T + log_sheets + 1)`
+/// cells of the committed trace, else the row of `log_sheets` up to [`PRICED_LOG_SHEETS`].
+pub fn private_trace_sheets(log_T: u32, log_sheets: u32) -> Option<u32> {
+    let log_rows = log_T.checked_add(log_sheets)?;
+    if private_trace_mu(log_rows) == private_trace_mu(log_T) {
+        Some(0)
+    } else {
+        (log_sheets <= PRICED_LOG_SHEETS).then_some(log_sheets)
     }
 }
 

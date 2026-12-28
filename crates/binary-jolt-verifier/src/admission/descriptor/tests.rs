@@ -974,7 +974,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         .admit(&advised.encode())
         .unwrap();
     let level0 = |row: &RegistrationDescriptor| {
-        let lanes = row.private_trace_schedule(17).unwrap().private_lanes();
+        let lanes = row.private_trace_schedule(17, 0).unwrap().private_lanes();
         lanes.unwrap().unwrap()[0].carry() as u64
     };
     assert_eq!(
@@ -988,7 +988,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         .unwrap();
     let row = full.descriptor();
     let ram_max = 63 - fields.sizes.ram_bits.leading_zeros() as usize;
-    let first = row.private_trace_schedule(1).unwrap().private_lanes();
+    let first = row.private_trace_schedule(1, 0).unwrap().private_lanes();
     let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap()
         + committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, 2).unwrap()
         + crossing_pads(1).unwrap();
@@ -997,9 +997,12 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         2 + pads + 70 + 129
     );
     for log_T in 1..=31 {
-        assert!(row.private_trace_schedule(log_T).is_ok(), "log T = {log_T}");
+        assert!(
+            row.private_trace_schedule(log_T, 0).is_ok(),
+            "log T = {log_T}"
+        );
     }
-    let schedule = row.private_trace_schedule(17).unwrap();
+    let schedule = row.private_trace_schedule(17, 0).unwrap();
     let bits = GrindBits::new;
     let levels = schedule.levels();
     let shape = (
@@ -1042,11 +1045,11 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         (&clear, 1),
     ] {
         assert!(
-            row.private_trace_schedule(log_T).is_err(),
+            row.private_trace_schedule(log_T, 0).is_err(),
             "log T = {log_T}"
         );
     }
-    assert!(capped.descriptor().private_trace_schedule(28).is_ok());
+    assert!(capped.descriptor().private_trace_schedule(28, 0).is_ok());
 }
 
 // keep: (e) only experimental routes a ZK single with M, whose present-only record domain stays valid without the clear chunk exception; its BitZ schedule passes the record law (a domain for every nonzero count, the aggregate Xbigint law), then the selector; release refuses the row
