@@ -101,6 +101,7 @@ __global__ void __launch_bounds__(kBlockThreads, 4) bje_eq_build_kernel(EqJob jo
 extern "C" int bje_eq_build(const bje::EqJob* job, void* stream) {
   if (!job || job->bits > bje::kMaxPointBits || !job->out) return int(cudaErrorInvalidValue);
   if (job->mode == 0u && job->lo_bits > job->bits) return int(cudaErrorInvalidValue);
+  if (job->pw_out != nullptr && job->bits == 0u) return int(cudaErrorInvalidValue);
   uint64_t work = 1;
   if (job->mode == 0u) {
     work = (uint64_t(1) << job->lo_bits) + (uint64_t(1) << (job->bits - job->lo_bits));

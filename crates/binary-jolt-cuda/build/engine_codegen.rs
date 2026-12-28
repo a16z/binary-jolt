@@ -167,32 +167,6 @@ fn pair_quad_moments_at_one<O: Arithmetic>(
     [q0, lead, q1]
 }
 
-/// `[c0, c1, c2, c3]` of the cubic `Val(X) * (Lo(X) + Pair(X) * Hi(X))` for paired registers.
-fn paired_reg_cubic_monomials<O: Arithmetic>(
-    ops: &O,
-    lo: [O::Value; 2],
-    val: [O::Value; 2],
-    pair: [O::Value; 2],
-    hi: [O::Value; 2],
-) -> [O::Value; 4] {
-    let dlo = ops.add(lo[0], lo[1]);
-    let dv = ops.add(val[0], val[1]);
-    let dp = ops.add(pair[0], pair[1]);
-    let dh = ops.add(hi[0], hi[1]);
-    let ph0 = ops.mul(pair[0], hi[0]);
-    let s2 = ops.mul(dp, dh);
-    let ph1 = ops.mul(pair[1], hi[1]);
-    let s0 = ops.add(lo[0], ph0);
-    let s1 = ops.add(dlo, ops.add(ops.add(ph1, ph0), s2));
-    let s_at1 = ops.add(lo[1], ph1);
-    let c0 = ops.mul(val[0], s0);
-    let c3 = ops.mul(dv, s2);
-    let v_at1 = ops.mul(val[1], s_at1);
-    let c1 = ops.add(ops.mul(val[0], s1), ops.mul(dv, s0));
-    let c2 = ops.add(ops.add(ops.add(v_at1, c0), c3), c1);
-    [c0, c1, c2, c3]
-}
-
 /// Recovers `q(1) = (claim + l0 * q0) * inv_l1` from the running unscaled claim.
 fn gruen_recover_q1<O: Arithmetic>(
     ops: &O,
@@ -223,24 +197,6 @@ fn gruen_cubic_unscaled<O: Arithmetic + Constants>(
     let p2 = ops.add(ops.mul(l0, a), ops.mul(scalar, b));
     let p3 = ops.mul(scalar, a);
     [p0, p1, p2, p3]
-}
-
-/// Unscaled monomials `[p0, p1, p2, p3, p4]` of `l(X) * (c0 + c1 X + c2 X^2 + c3 X^3)`.
-fn gruen_quartic_unscaled<O: Arithmetic + Constants>(
-    ops: &O,
-    coeffs: [O::Value; 4],
-    scalar: O::Value,
-    tau: O::Value,
-) -> [O::Value; 5] {
-    let [c0, c1, c2, c3] = coeffs;
-    let one = ops.one();
-    let l0 = ops.mul(scalar, ops.add(one, tau));
-    let p0 = ops.mul(l0, c0);
-    let p1 = ops.add(ops.mul(l0, c1), ops.mul(scalar, c0));
-    let p2 = ops.add(ops.mul(l0, c2), ops.mul(scalar, c1));
-    let p3 = ops.add(ops.mul(l0, c3), ops.mul(scalar, c2));
-    let p4 = ops.mul(scalar, c3);
-    [p0, p1, p2, p3, p4]
 }
 
 /// Prefix-equality padding weight `weight * (1 + challenge)` in characteristic 2.
@@ -291,20 +247,6 @@ fn header() -> Result<String, Box<dyn Error>> {
         |ops, v| pair_quad_moments_at_one(ops, [v[0][0], v[0][1]], [v[1][0], v[1][1]]).to_vec(),
     )?);
     text.push_str(&Emitter::function(
-        "paired_reg_cubic_monomials",
-        &[("lo", 2), ("val", 2), ("pair", 2), ("hi", 2)],
-        |ops, v| {
-            paired_reg_cubic_monomials(
-                ops,
-                [v[0][0], v[0][1]],
-                [v[1][0], v[1][1]],
-                [v[2][0], v[2][1]],
-                [v[3][0], v[3][1]],
-            )
-            .to_vec()
-        },
-    )?);
-    text.push_str(&Emitter::function(
         "gruen_recover_q1",
         &[("claim", 1), ("l0", 1), ("q0", 1), ("inv_l1", 1)],
         |ops, v| vec![gruen_recover_q1(ops, v[0][0], v[1][0], v[2][0], v[3][0])],
@@ -313,14 +255,6 @@ fn header() -> Result<String, Box<dyn Error>> {
         "gruen_cubic_unscaled",
         &[("moments", 3), ("scalar", 1), ("tau", 1)],
         |ops, v| gruen_cubic_unscaled(ops, [v[0][0], v[0][1], v[0][2]], v[1][0], v[2][0]).to_vec(),
-    )?);
-    text.push_str(&Emitter::function(
-        "gruen_quartic_unscaled",
-        &[("coeffs", 4), ("scalar", 1), ("tau", 1)],
-        |ops, v| {
-            gruen_quartic_unscaled(ops, [v[0][0], v[0][1], v[0][2], v[0][3]], v[1][0], v[2][0])
-                .to_vec()
-        },
     )?);
     text.push_str(&Emitter::function(
         "batch_pad_weight",

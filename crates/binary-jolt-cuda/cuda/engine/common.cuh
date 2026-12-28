@@ -1,8 +1,8 @@
 // Shared device runtime for the Phase P2 declaration-driven batch engine:
 // F128 arithmetic, 11-mul Itoh-Tsujii inversion, single-pass `grid_xor_cta`
-// reduction, inline `LaneKeccak` sponge ops, and `RoundSink` (Gruen without
-// `at_one`, degree-2 address, 2-bit packed cache, leading/trailing batch
-// padding).
+// reduction, inline `LaneKeccak` sponge ops, and `RoundSink` (Gruen cubic,
+// direct quadratic, general degree 1..=5 monomials, leading/trailing batch
+// padding, and prefix retirement at restart).
 #pragma once
 
 #define BJC_CLMAD_UNIT_GUARD
@@ -24,7 +24,8 @@ static_assert(sizeof(F128) == 16 && alignof(F128) == 16);
 constexpr unsigned kBlockThreads = 256;
 constexpr unsigned kWarps = kBlockThreads / 32;
 constexpr uint32_t kMaxBlocks = 4096;
-constexpr uint32_t kMaxMembers = 3;
+constexpr uint32_t kMaxDegree = 5;
+constexpr uint32_t kWireSlots = 8;
 constexpr uint32_t kTailPairs = 2048;
 constexpr uint32_t kMaxPointBits = 32;
 constexpr uint32_t kAbsent = UINT32_MAX;
@@ -88,23 +89,11 @@ __device__ __forceinline__ F128 load_nc(const F128* p) {
   return {uint64_t(v.x), uint64_t(v.y)};
 }
 
-__device__ __forceinline__ uint64_t ldg_u64(const uint64_t* p) {
-  return uint64_t(__ldg(reinterpret_cast<const unsigned long long*>(p)));
-}
-
 __device__ __forceinline__ F128 shuffle_from(F128 v, unsigned lane) {
   const unsigned a = __shfl_sync(kFullWarp, unsigned(v.lo), lane);
   const unsigned b = __shfl_sync(kFullWarp, unsigned(v.lo >> 32), lane);
   const unsigned c = __shfl_sync(kFullWarp, unsigned(v.hi), lane);
   const unsigned d = __shfl_sync(kFullWarp, unsigned(v.hi >> 32), lane);
-  return {uint64_t(a) | (uint64_t(b) << 32), uint64_t(c) | (uint64_t(d) << 32)};
-}
-
-__device__ __forceinline__ F128 shuffle_up(F128 v, unsigned offset) {
-  const unsigned a = __shfl_up_sync(kFullWarp, unsigned(v.lo), offset);
-  const unsigned b = __shfl_up_sync(kFullWarp, unsigned(v.lo >> 32), offset);
-  const unsigned c = __shfl_up_sync(kFullWarp, unsigned(v.hi), offset);
-  const unsigned d = __shfl_up_sync(kFullWarp, unsigned(v.hi >> 32), offset);
   return {uint64_t(a) | (uint64_t(b) << 32), uint64_t(c) | (uint64_t(d) << 32)};
 }
 
@@ -114,29 +103,6 @@ __device__ __forceinline__ F128 warp_xor(F128 v) {
     v = f128_add(v, bjc::shuffle_xor(v, offset));
   }
   return v;
-}
-
-__device__ __forceinline__ F128 peer_xor(F128 v, unsigned peers) {
-  const uint64_t lo = uint64_t(__reduce_xor_sync(peers, unsigned(v.lo))) |
-                      (uint64_t(__reduce_xor_sync(peers, unsigned(v.lo >> 32))) << 32);
-  const uint64_t hi = uint64_t(__reduce_xor_sync(peers, unsigned(v.hi))) |
-                      (uint64_t(__reduce_xor_sync(peers, unsigned(v.hi >> 32))) << 32);
-  return {lo, hi};
-}
-
-// Pointer-jumping inclusive XOR prefix over non-adjacent `peers` in lockstep.
-__device__ __forceinline__ F128 peer_prefix(F128 value, unsigned peers) {
-  const unsigned lane = threadIdx.x & 31u;
-  const unsigned lower = peers & ((1u << lane) - 1u);
-  unsigned prev_pack = lower ? ((31u - __clz(lower)) | 32u) : lane;
-  const unsigned count = __reduce_max_sync(kFullWarp, __popc(peers));
-  for (unsigned offset = 1u; offset < count; offset <<= 1) {
-    const unsigned src = prev_pack & 31u;
-    const F128 tail = shuffle_from(value, src);
-    if (prev_pack & 32u) value = f128_add(value, tail);
-    if ((offset << 1) < count) prev_pack = __shfl_sync(kFullWarp, prev_pack, src);
-  }
-  return value;
 }
 
 __device__ __forceinline__ F128 bind_linear(F128 lo, F128 hi, F128 r) {
@@ -178,31 +144,6 @@ __device__ __forceinline__ F128 split_weight(const F128* eq, uint64_t lo_offset,
 // Safe eq factor avoiding compile-time unit constant products.
 __device__ __forceinline__ F128 eq_bit(F128 r, unsigned bit) {
   return bit ? r : F128{r.lo ^ 1u, r.hi};
-}
-
-// Exclusive CTA prefix sum of `v`, returning the block total in `total`.
-__device__ __forceinline__ F128 block_exclusive_xor(F128 v, F128& total) {
-  __shared__ F128 warp_totals[kWarps];
-  const unsigned lane = threadIdx.x & 31u;
-  const unsigned warp = threadIdx.x >> 5;
-  F128 inc = v;
-#pragma unroll
-  for (unsigned o = 1; o < 32; o <<= 1) {
-    const F128 up = shuffle_up(inc, o);
-    if (lane >= o) inc = f128_add(inc, up);
-  }
-  if (lane == 31u) warp_totals[warp] = inc;
-  __syncthreads();
-  F128 prefix = f128_add(inc, v);
-  F128 sum = {0, 0};
-#pragma unroll
-  for (unsigned w = 0; w < kWarps; ++w) {
-    if (w < warp) prefix = f128_add(prefix, warp_totals[w]);
-    sum = f128_add(sum, warp_totals[w]);
-  }
-  __syncthreads();
-  total = sum;
-  return prefix;
 }
 
 template <int N>
@@ -275,7 +216,7 @@ enum OpTag : uint32_t {
   kOpGrind = 4,
   kOpSqueeze = 5,
   kOpIndices = 6,
-  kOpSkip = 7,
+  kOpRestart = 7,
   kOpFinish = 8,
 };
 
@@ -445,11 +386,49 @@ static __device__ __noinline__ void inline_cta_grind(const Command& op, uint32_t
   }
 }
 
+// `MemberState::flags` bits.
+enum MemberFlags : uint32_t {
+  kMemberRetired = 1u << 0,
+  kMemberClaimKnown = 1u << 1,
+};
+
+// Device-resident state for one batch member (allocated dynamically per schedule).
+struct MemberState {
+  F128 scalar;
+  F128 claim;
+  F128 prev_poly[kMaxDegree + 1];
+  F128 weight;
+  F128 initial_claim;
+  uint32_t coeff_slot;
+  uint32_t offset;
+  uint32_t end;
+  uint32_t prev_degree;
+  uint32_t gruen_start;
+  uint32_t flags;
+  uint32_t pad0;
+  uint32_t pad1;
+};
+static_assert(sizeof(MemberState) == 192);
+
+// Device-resident state for one batch execution (lives in workspace arena).
+struct BatchState {
+  Sponge sponge;
+  F128 wire[kWireSlots];
+  MemberState* members;
+  uint32_t member_count;
+  uint32_t batch_round;
+  uint32_t sponge_initialized;
+  uint32_t arrival_counter;
+  uint64_t reserved;
+};
+static_assert(sizeof(BatchState) == 368);
+
 // Executes one schedule op across a CTA.
 static __device__ __noinline__ void execute_op(const Command& op, uint32_t index, F128* data,
-                                               Sponge& sponge, const F128* round,
-                                               uint32_t native_width) {
+                                               BatchState& st, uint32_t native_width) {
   const unsigned t = threadIdx.x;
+  Sponge& sponge = st.sponge;
+  const F128* round = st.wire;
   switch (op.tag) {
     case kOpLabel:
       if (t < 32u) sponge_absorb(sponge, op.words, 4);
@@ -478,14 +457,18 @@ static __device__ __noinline__ void execute_op(const Command& op, uint32_t index
     }
     case kOpRound:
       if (t == 0u) {
-        for (uint32_t i = op.b; i < native_width; ++i) {
-          const F128 coeff = round[i];
-          if ((coeff.lo | coeff.hi) != 0) {
-            data[0] = {uint64_t(index) + 1ull, 3ull};
-            break;
+        if (native_width == 0u || native_width >= kWireSlots) {
+          data[0] = {uint64_t(index) + 1ull, 3ull};
+        } else {
+          for (uint32_t i = op.b; i < native_width; ++i) {
+            const F128 coeff = round[i];
+            if ((coeff.lo | coeff.hi) != 0) {
+              data[0] = {uint64_t(index) + 1ull, 3ull};
+              break;
+            }
           }
+          data[op.a + op.b] = round[native_width];
         }
-        data[op.a + op.b] = round[native_width];
       }
       for (unsigned i = t; i < op.b; i += blockDim.x)
         data[op.a + i] = i < native_width ? round[i] : F128{0, 0};
@@ -517,7 +500,13 @@ static __device__ __noinline__ void execute_op(const Command& op, uint32_t index
     case kOpGrind:
       if (op.a != 0u) inline_cta_grind(op, index, data, sponge);
       break;
-    case kOpSkip:
+    case kOpRestart:
+      if (t == 0u) {
+        const uint32_t cutoff = op.b;
+        for (uint32_t mi = 0u; mi < st.member_count; ++mi) {
+          if (st.members[mi].end <= cutoff) st.members[mi].flags |= kMemberRetired;
+        }
+      }
       break;
     case kOpFinish:
       if (t < 32u) sponge_snapshot(sponge, data + op.out);
@@ -526,47 +515,11 @@ static __device__ __noinline__ void execute_op(const Command& op, uint32_t index
   __syncthreads();
 }
 
-// Device-resident state for one batch member.
-struct MemberState {
-  F128 scalar;
-  F128 claim;
-  F128 prev_poly[5];
-  F128 weight;
-  F128 initial_claim;
-  F128 cached9[9];
-  F128 pw;
-  F128 base_val;
-  uint32_t coeff_slot;
-  uint32_t offset;
-  uint32_t end;
-  uint32_t prev_degree;
-  uint32_t gruen_start;
-  uint32_t flags;
-  uint32_t reserved0;
-  uint32_t reserved1;
-};
-static_assert(sizeof(MemberState) == 352);
-
-// Device-resident state for one batch execution (lives in workspace arena).
-struct BatchState {
-  MemberState members[kMaxMembers];
-  Sponge sponge;
-  F128 wire[8];
-  uint32_t member_count;
-  uint32_t batch_round;
-  uint32_t sponge_initialized;
-  uint32_t arrival_counter;
-};
-static_assert(sizeof(BatchState) == 1408);
-
 // `RoundSink::mode` values.
 enum SinkMode : uint32_t {
   kSinkGruenCubic = 0,
-  kSinkGruenQuartic = 1,
-  kSinkDeg2Direct = 2,
-  kSinkDeg2Packed = 3,
-  kSinkDeg2Cached = 4,
-  kSinkGruenResidentZero = 5,
+  kSinkDeg2Direct = 1,
+  kSinkDirectPoly = 2,
 };
 
 // `RoundSink::flags` bits.
@@ -633,12 +586,22 @@ __device__ __forceinline__ void update_active_weight(MemberState& m, const F128*
   }
 }
 
+__device__ __forceinline__ F128 member_claim_at(const MemberState& m, uint32_t challenge_round,
+                                                F128 r) {
+  if ((m.flags & kMemberRetired) != 0u) return {0, 0};
+  const F128 one_plus_r = {r.lo ^ 1u, r.hi};
+  if (challenge_round < m.offset) return f128_mul(f128_mul(m.weight, one_plus_r), m.initial_claim);
+  if (challenge_round >= m.end) return f128_mul(m.weight, one_plus_r);
+  return f128_mul(m.weight, eval_poly_horner(m.prev_poly, m.prev_degree, r));
+}
+
 __device__ __forceinline__ void apply_inactive_padding(BatchState& st, const F128* data,
                                                        uint32_t batch_round, uint32_t joint_degree,
                                                        F128 r_prev) {
   const FieldOps ops{};
   for (uint32_t i = 0; i < st.member_count; ++i) {
     MemberState& m = st.members[i];
+    if ((m.flags & kMemberRetired) != 0u) continue;
     if (batch_round < m.offset) {
       if (batch_round == 0u) {
         m.weight = data[m.coeff_slot];
@@ -666,9 +629,9 @@ __device__ __forceinline__ void apply_inactive_padding(BatchState& st, const F12
 }
 
 // Single-CTA round finalizer shared by every producer kernel (row, decode,
-// scan, fused round). Kept `__noinline__` with shared-memory pointer arguments
-// so the once-per-grid epilogue never adds register or call-stack pressure to
-// hot sumcheck inner loops.
+// fused round, direct monomial producer). Kept `__noinline__` with
+// shared-memory pointer arguments so the once-per-grid epilogue never adds
+// register or call-stack pressure to hot sumcheck inner loops.
 static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink_ptr,
                                                            const F128* sums, int count) {
   const RoundSink& sink = *sink_ptr;
@@ -676,17 +639,17 @@ static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink
   if (threadIdx.x == 0u) {
     if (sink.flags & kSinkResetWire) {
 #pragma unroll
-      for (int k = 0; k < 8; ++k) st.wire[k] = {0, 0};
+      for (unsigned k = 0; k < kWireSlots; ++k) st.wire[k] = {0, 0};
     }
     const F128 r_prev =
         sink.prev_challenge_slot != kAbsent ? sink.data[sink.prev_challenge_slot] : F128{0, 0};
     MemberState& m = st.members[sink.member_idx];
     update_active_weight(m, sink.data, sink.batch_round, r_prev);
     const FieldOps ops{};
-    F128 poly[5] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+    F128 poly[kMaxDegree + 1] = {};
     unsigned deg = sink.member_degree;
 
-    if (sink.mode == kSinkGruenCubic || sink.mode == kSinkGruenResidentZero) {
+    if (sink.mode == kSinkGruenCubic) {
       const uint32_t g_idx = sink.local_round - m.gruen_start;
       const bool first_g = (sink.flags & kSinkGruenFirst) != 0u;
       F128 s = {1, 0};
@@ -695,7 +658,6 @@ static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink
         s = f128_mul(m.scalar, eq_prev);
         m.claim = eval_poly_horner(m.prev_poly, m.prev_degree, r_prev);
       } else if (sink.local_round > 0u) {
-        // Address -> cycle handoff: evaluate last address polynomial at last address challenge.
         m.claim = eval_poly_horner(m.prev_poly, m.prev_degree, r_prev);
       } else if ((sink.flags & kSinkClaimKnown) != 0u) {
         m.claim = m.initial_claim;
@@ -704,24 +666,23 @@ static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink
       const F128 tau_j = sink.tau[g_idx];
       if ((s.lo | s.hi) != 0) {
         F128 moments[3];
-        if (sink.mode == kSinkGruenResidentZero) {
-          moments[0] = {0, 0};
-          moments[1] = sums[0];
-          moments[2] = {0, 0};
-        } else {
-          moments[0] = sums[0];
-          moments[1] = sums[1];
-          const bool use_summed_q1 =
-              ((sink.flags & kSinkAtOne) != 0u) || ((tau_j.lo | tau_j.hi) == 0);
-          if (use_summed_q1) {
-            moments[2] = (count >= 3) ? sums[2] : F128{0, 0};
+        moments[0] = sums[0];
+        moments[1] = sums[1];
+        const bool use_summed_q1 =
+            ((sink.flags & kSinkAtOne) != 0u) || ((tau_j.lo | tau_j.hi) == 0);
+        if (use_summed_q1) {
+          if (count < 3) {
+            sink.data[0] = {uint64_t(sink.op_begin) + 1ull, 2ull};
+            moments[2] = {0, 0};
           } else {
-            const F128 l0 = first_g ? F128{tau_j.lo ^ 1u, tau_j.hi}
-                                    : f128_mul(s, F128{tau_j.lo ^ 1u, tau_j.hi});
-            const F128 l1 = first_g ? tau_j : f128_mul(s, tau_j);
-            const F128 inv_l1 = f128_inv(l1);
-            bje_recipe::gruen_recover_q1(ops, &m.claim, &l0, &moments[0], &inv_l1, &moments[2]);
+            moments[2] = sums[2];
           }
+        } else {
+          const F128 l0 = first_g ? F128{tau_j.lo ^ 1u, tau_j.hi}
+                                  : f128_mul(s, F128{tau_j.lo ^ 1u, tau_j.hi});
+          const F128 l1 = first_g ? tau_j : f128_mul(s, tau_j);
+          const F128 inv_l1 = f128_inv(l1);
+          bje_recipe::gruen_recover_q1(ops, &m.claim, &l0, &moments[0], &inv_l1, &moments[2]);
         }
         if (first_g) {
           const F128 l0 = {tau_j.lo ^ 1u, tau_j.hi};
@@ -735,76 +696,35 @@ static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink
         }
       }
       deg = 3u;
-    } else if (sink.mode == kSinkGruenQuartic) {
-      const uint32_t g_idx = sink.local_round - m.gruen_start;
-      const bool first_g = (sink.flags & kSinkGruenFirst) != 0u;
-      F128 s = {1, 0};
-      if (!first_g) {
-        const F128 eq_prev = f128_add(F128{1, 0}, f128_add(sink.tau[g_idx - 1u], r_prev));
-        s = f128_mul(m.scalar, eq_prev);
-        m.claim = eval_poly_horner(m.prev_poly, m.prev_degree, r_prev);
-      } else if (sink.local_round > 0u) {
-        m.claim = eval_poly_horner(m.prev_poly, m.prev_degree, r_prev);
-      }
-      m.scalar = s;
-      const F128 tau_j = sink.tau[g_idx];
-      if ((s.lo | s.hi) != 0 && count >= 4) {
-        const F128 coeffs[4] = {sums[0], sums[1], sums[2], sums[3]};
-        if (first_g) {
-          const F128 l0 = {tau_j.lo ^ 1u, tau_j.hi};
-          poly[0] = f128_mul(l0, coeffs[0]);
-          poly[1] = f128_add(f128_mul(l0, coeffs[1]), coeffs[0]);
-          poly[2] = f128_add(f128_mul(l0, coeffs[2]), coeffs[1]);
-          poly[3] = f128_add(f128_mul(l0, coeffs[3]), coeffs[2]);
-          poly[4] = coeffs[3];
-        } else {
-          bje_recipe::gruen_quartic_unscaled(ops, coeffs, &s, &tau_j, poly);
-        }
-      }
-      deg = 4u;
     } else if (sink.mode == kSinkDeg2Direct) {
-      // sums = [even, cross, diag] -> p0 = even, p1 = cross, p2 = diag ^ cross.
-      const F128 even = sums[0];
-      const F128 cross = (count >= 2) ? sums[1] : F128{0, 0};
-      const F128 diag = (count >= 3) ? sums[2] : F128{0, 0};
-      poly[0] = even;
-      poly[1] = cross;
-      poly[2] = f128_add(diag, cross);
-      deg = 2u;
-    } else if (sink.mode == kSinkDeg2Packed) {
-      // sums = [D00, D10, D01, D11, EX0, EX1, EY0, EY1, CROSS].
-      if (count >= 9) {
-#pragma unroll
-        for (int k = 0; k < 9; ++k) m.cached9[k] = sums[k];
-        const F128 even = f128_add(sums[0], sums[2]);
-        const F128 cross = f128_add(sums[4], sums[5]);
-        const F128 diag = f128_add(f128_add(sums[0], sums[1]), f128_add(sums[2], sums[3]));
+      if (count < 3) {
+        sink.data[0] = {uint64_t(sink.op_begin) + 1ull, 3ull};
+      } else {
+        // sums = [even, cross, diag] -> p0 = even, p1 = cross, p2 = diag ^ cross.
+        const F128 even = sums[0];
+        const F128 cross = sums[1];
+        const F128 diag = sums[2];
         poly[0] = even;
         poly[1] = cross;
         poly[2] = f128_add(diag, cross);
       }
       deg = 2u;
-    } else if (sink.mode == kSinkDeg2Cached) {
-      const F128* c = m.cached9;
-      const F128 sq = f128_sq(r_prev);
-      auto bind2 = [&](F128 lo, F128 hi, F128 cross) {
-        const F128 top = f128_add(f128_add(lo, hi), cross);
-        return f128_add(lo, f128_add(f128_mul(r_prev, cross), f128_mul(sq, top)));
-      };
-      const F128 even = bind2(c[0], c[1], c[4]);
-      const F128 odd = bind2(c[2], c[3], c[5]);
-      const F128 cross = bind2(c[6], c[7], c[8]);
-      const F128 diag = f128_add(even, odd);
-      poly[0] = even;
-      poly[1] = cross;
-      poly[2] = f128_add(diag, cross);
-      deg = 2u;
+    } else if (sink.mode == kSinkDirectPoly) {
+      if (deg == 0u || deg > kMaxDegree || count < int(deg + 1u)) {
+        sink.data[0] = {uint64_t(sink.op_begin) + 1ull, 3ull};
+      } else {
+        for (unsigned k = 0; k <= deg; ++k) poly[k] = sums[k];
+      }
     }
 
 #pragma unroll
-    for (int k = 0; k < 5; ++k) m.prev_poly[k] = poly[k];
+    for (unsigned k = 0; k <= kMaxDegree; ++k) m.prev_poly[k] = poly[k];
     m.prev_degree = deg;
-    wire_add_monomials(st.wire, sink.joint_degree, m.prev_poly, deg, m.weight);
+    if (sink.joint_degree == 0u || sink.joint_degree >= kWireSlots || deg > sink.joint_degree) {
+      sink.data[0] = {uint64_t(sink.op_begin) + 1ull, 3ull};
+    } else {
+      wire_add_monomials(st.wire, sink.joint_degree, m.prev_poly, deg, m.weight);
+    }
 
     if (sink.flags & kSinkFinishRound) {
       apply_inactive_padding(st, sink.data, sink.batch_round, sink.joint_degree, r_prev);
@@ -821,7 +741,7 @@ static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink
     }
     for (uint32_t i = sink.op_begin; i < sink.op_end; ++i) {
       if (__syncthreads_or(threadIdx.x == 0u && sink.data[0].lo != 0)) return;
-      execute_op(sink.ops[i], i, sink.data, st.sponge, st.wire, sink.joint_degree);
+      execute_op(sink.ops[i], i, sink.data, st, sink.joint_degree);
     }
   }
 }
@@ -843,8 +763,8 @@ __device__ __forceinline__ void finish_round_sink(const RoundSink& sink, const F
 // Out-of-line and guarded on zero `lt` so no compile-time 0 or 1 reaches `clmad`.
 static __device__ __noinline__ F128 less_than_point(const F128* point, uint32_t bits,
                                                     uint64_t end) {
-  if (bits == 0u) return {0, 0};
   if (bits < 64u && (end >> bits) != 0) return {1, 0};
+  if (bits == 0u) return {0, 0};
   F128 lt = (end & 1u) ? F128{point[0].lo ^ 1u, point[0].hi} : F128{0, 0};
   for (uint32_t k = 1u; k < bits; ++k) {
     const F128 a = point[k];

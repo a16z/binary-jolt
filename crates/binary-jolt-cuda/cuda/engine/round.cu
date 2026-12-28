@@ -1,5 +1,5 @@
 // Generic fused bind-and-evaluate round kernel, universal single-CTA tail
-// kernel, and schedule op / cached-round / cooperative-grind driver.
+// kernel, and schedule op / direct-sink / cooperative-grind driver.
 #include "common.cuh"
 #include "../whir/grind.cuh"
 #include <cooperative_groups.h>
@@ -9,7 +9,7 @@ namespace bje {
 enum SummandKind : uint32_t {
   kSummandSpartanOuter = 0,
   kSummandPairQuad = 1,
-  kSummandPairedReg = 2,
+  kSummandPlainQuad = 2,
 };
 
 enum FusedFlags : uint32_t {
@@ -18,8 +18,8 @@ enum FusedFlags : uint32_t {
 };
 
 struct FusedRoundArgs {
-  const F128* from[4];
-  F128* to[4];
+  const F128* from[3];
+  F128* to[3];
   const F128* eq;
   uint64_t lo_offset;
   uint64_t hi_offset;
@@ -30,37 +30,24 @@ struct FusedRoundArgs {
   uint32_t flags;
   RoundSink sink;
 };
-static_assert(sizeof(FusedRoundArgs) == 200);
-
-struct DirectF128Acc {
-  F128 v{0, 0};
-  __device__ __forceinline__ void add(F128 w, F128 x) { v = f128_add(v, f128_mul(w, x)); }
-  __device__ __forceinline__ F128 reduce() const { return v; }
-};
-
-template <bool DEFERRED>
-struct RoundAccSelect {
-  using Type = F128Accumulator;
-};
-
-template <>
-struct RoundAccSelect<false> {
-  using Type = DirectF128Acc;
-};
+static_assert(sizeof(FusedRoundArgs) == 184);
 
 template <uint32_t SUMMAND, bool AT_ONE, bool ZERO_HIGH>
 __global__ void __launch_bounds__(kBlockThreads, 2)
     bje_round_fused_kernel(FusedRoundArgs args) {
-  constexpr unsigned kCols = (SUMMAND == kSummandSpartanOuter) ? 3u
-                             : (SUMMAND == kSummandPairQuad)   ? 2u
-                                                               : 4u;
-  constexpr int kAccs = (SUMMAND == kSummandPairedReg) ? 4 : (AT_ONE ? 3 : 2);
-  using Acc = typename RoundAccSelect<SUMMAND != kSummandPairedReg>::Type;
+  constexpr unsigned kCols = (SUMMAND == kSummandSpartanOuter) ? 3u : 2u;
+  constexpr int kAccs = (SUMMAND == kSummandPlainQuad) ? 3 : (AT_ONE ? 3 : 2);
   const FieldOps ops{};
   const bool do_bind = args.challenge_slot != kAbsent;
   const F128 r = do_bind ? load_nc(args.sink.data + args.challenge_slot) : F128{0, 0};
   const bool write_out = (args.flags & kFusedWriteOut) != 0u;
-  Acc acc[kAccs];
+  F128Accumulator acc[kAccs];
+  F128 plain_acc[3] = {{0, 0}, {0, 0}, {0, 0}};
+  if constexpr (SUMMAND == kSummandPlainQuad) {
+    (void)acc;
+  } else {
+    (void)plain_acc;
+  }
 
   auto accumulate_pair = [&](F128 w, const F128 (&z)[kCols], const F128 (&o)[kCols]) {
     if constexpr (SUMMAND == kSummandSpartanOuter) {
@@ -95,16 +82,14 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         acc[1].add(w, m[1]);
       }
     } else {
-      const F128 lo_p[2] = {z[0], o[0]};
-      const F128 v_p[2] = {z[1], o[1]};
-      const F128 p_p[2] = {z[2], o[2]};
-      const F128 hi_p[2] = {z[3], o[3]};
-      F128 c[4];
-      bje_recipe::paired_reg_cubic_monomials(ops, lo_p, v_p, p_p, hi_p, c);
-      acc[0].add(w, c[0]);
-      acc[1].add(w, c[1]);
-      acc[2].add(w, c[2]);
-      acc[3].add(w, c[3]);
+      (void)w;
+      const F128 x_p[2] = {z[0], o[0]};
+      const F128 y_p[2] = {z[1], o[1]};
+      F128 m[3];
+      bje_recipe::pair_quad_moments_at_one(ops, x_p, y_p, m);
+      plain_acc[0] = f128_add(plain_acc[0], m[0]);
+      plain_acc[1] = f128_add(plain_acc[1], m[1]);
+      plain_acc[2] = f128_add(plain_acc[2], m[2]);
     }
   };
 
@@ -130,15 +115,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         const F128 xy = f128_mul(z[0], z[1]);
         acc[0].add(w, xy);
         acc[1].add(w, xy);
-      } else {
-        const F128 hi_p = f128_mul(z[3], z[2]);
-        const F128 lo_v = f128_mul(z[0], z[1]);
-        const F128 hp_v = f128_mul(hi_p, z[1]);
-        const F128 c02 = f128_add(lo_v, hp_v);
-        acc[0].add(w, c02);
-        acc[1].add(w, hp_v);
-        acc[2].add(w, c02);
-        acc[3].add(w, hp_v);
       }
     }
   } else if (do_bind && args.pairs >= 32u && (args.pairs & 31u) == 0u) {
@@ -162,8 +138,10 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         }
         pair_32(b0, b1, lane, z[k], o[k]);
       }
-      const F128 w = split_weight(args.eq, args.lo_offset, args.hi_offset, args.lo_bits,
-                                  pair_base + pair_offset);
+      const F128 w = SUMMAND == kSummandPlainQuad
+                         ? F128{0, 0}
+                         : split_weight(args.eq, args.lo_offset, args.hi_offset, args.lo_bits,
+                                        pair_base + pair_offset);
       accumulate_pair(w, z, o);
     }
   } else {
@@ -187,22 +165,41 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
           args.to[k][2u * i + 1u] = o[k];
         }
       }
-      const F128 w = split_weight(args.eq, args.lo_offset, args.hi_offset, args.lo_bits, i);
+      const F128 w = SUMMAND == kSummandPlainQuad
+                         ? F128{0, 0}
+                         : split_weight(args.eq, args.lo_offset, args.hi_offset, args.lo_bits, i);
       accumulate_pair(w, z, o);
     }
   }
 
   F128 sums[kAccs];
+  if constexpr (SUMMAND == kSummandPlainQuad) {
+    sums[0] = plain_acc[0];
+    sums[1] = plain_acc[1];
+    sums[2] = plain_acc[2];
+  } else {
 #pragma unroll
-  for (int k = 0; k < kAccs; ++k) sums[k] = acc[k].reduce();
+    for (int k = 0; k < kAccs; ++k) sums[k] = acc[k].reduce();
+  }
   if (grid_xor_cta<kAccs>(sums, args.sink.partials, &args.sink.state->arrival_counter)) {
+    if constexpr (SUMMAND == kSummandPlainQuad) {
+      // Convert `[q0, lead, q1]` to `kSinkDeg2Direct`'s `[even, cross, diag]`.
+      const F128 even = sums[0];
+      const F128 lead = sums[1];
+      const F128 odd = sums[2];
+      const F128 diag = f128_add(even, odd);
+      sums[0] = even;
+      sums[1] = f128_add(diag, lead);
+      sums[2] = diag;
+    }
     finish_round_sink<kAccs>(args.sink, sums);
   }
 }
 
 // Universal single-CTA tail kernel: finishes all remaining small rounds
-// (`pairs <= kTailPairs`, `<= 12` rounds) for 1..3 members simultaneously,
-// including padding, inline sponge advancement, terminal binds, and Finish.
+// (`pairs <= kTailPairs`, `<= 12` rounds) for an arbitrary number of banked
+// members simultaneously, including padding, inline sponge advancement,
+// terminal binds, and Finish.
 constexpr uint32_t kMaxTailRounds = 12;
 
 enum TailMemberFlags : uint32_t {
@@ -211,8 +208,8 @@ enum TailMemberFlags : uint32_t {
 };
 
 struct TailMember {
-  F128* bank_a[4];
-  F128* bank_b[4];
+  F128* bank_a[3];
+  F128* bank_b[3];
   const F128* tau;
   const F128* eq;
   const F128* terminal_extra;
@@ -223,7 +220,7 @@ struct TailMember {
   uint32_t cols;
   uint32_t summand;
   uint32_t active_in_a;
-  uint32_t first_local_round;
+  uint32_t local_step;
   uint32_t active_log_t;
   uint32_t terminal_out_slot;
   uint32_t terminal_lanes;
@@ -232,13 +229,13 @@ struct TailMember {
   uint32_t flags;
   uint32_t terminal_challenge_slot;
 };
-static_assert(sizeof(TailMember) == 376);
+static_assert(sizeof(TailMember) == 360);
 
 struct TailArgs {
   const Command* ops;
   F128* data;
   BatchState* state;
-  TailMember members[kMaxMembers];
+  TailMember* members;
   uint32_t round_op_begin[kMaxTailRounds];
   uint32_t round_op_end[kMaxTailRounds];
   uint32_t round_joint_degree[kMaxTailRounds];
@@ -250,7 +247,7 @@ struct TailArgs {
   uint32_t post_op_end;
   uint32_t reserved;
 };
-static_assert(sizeof(TailArgs) == 1368);
+static_assert(sizeof(TailArgs) == 248);
 
 __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs args) {
   BatchState& st = *args.state;
@@ -262,19 +259,6 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
   }
   if (__syncthreads_or(threadIdx.x == 0u && args.data[0].lo != 0)) return;
 
-  __shared__ uint32_t active_a[kMaxMembers];
-  __shared__ uint32_t cur_pairs[kMaxMembers];
-  __shared__ uint32_t need_bind[kMaxMembers];
-  __shared__ uint32_t local_step[kMaxMembers];
-  if (threadIdx.x < kMaxMembers) {
-    const uint32_t m = threadIdx.x;
-    active_a[m] = args.members[m].active_in_a;
-    cur_pairs[m] = args.members[m].pairs;
-    need_bind[m] = args.members[m].needs_entry_bind;
-    local_step[m] = 0u;
-  }
-  __syncthreads();
-
   for (uint32_t step = 0u; step < args.num_tail_rounds; ++step) {
     const uint32_t batch_round = args.start_batch_round + step;
     const uint32_t joint_deg = args.round_joint_degree[step];
@@ -283,37 +267,41 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
 
     if (threadIdx.x == 0u) {
 #pragma unroll
-      for (int k = 0; k < 8; ++k) st.wire[k] = {0, 0};
+      for (unsigned k = 0; k < kWireSlots; ++k) st.wire[k] = {0, 0};
     }
     __syncthreads();
 
     for (uint32_t mi = 0u; mi < st.member_count; ++mi) {
-      const TailMember& tm = args.members[mi];
+      TailMember& tm = args.members[mi];
       MemberState& ms = st.members[mi];
-      if ((tm.flags & kTailPresent) == 0u) continue;
+      if ((tm.flags & kTailPresent) == 0u || (ms.flags & kMemberRetired) != 0u) continue;
       if (batch_round < ms.offset || batch_round >= ms.end) continue;
 
       const uint32_t local_round = batch_round - ms.offset;
-      const uint32_t g_idx = local_round - ms.gruen_start;
-      const bool first_g = (local_round == ms.gruen_start) && ((tm.flags & kTailStartsGruen) != 0u);
-      const bool zero_high = g_idx >= tm.active_log_t;
-      const uint32_t w_idx = local_step[mi];
-      const uint64_t lo_off = tm.lo_offsets[w_idx];
-      const uint64_t hi_off = tm.hi_offsets[w_idx];
-      const uint32_t lb = tm.lo_bits[w_idx];
-      const uint32_t pairs = zero_high ? 1u : cur_pairs[mi];
-      const F128 tau_j = tm.tau[g_idx];
-      const bool need_at_one = ((tau_j.lo | tau_j.hi) == 0) ||
-                               (first_g && local_round == 0u && ((ms.flags & 2u) == 0u));
+      const bool is_plain = tm.summand == kSummandPlainQuad;
+      const uint32_t g_idx = is_plain ? 0u : (local_round - ms.gruen_start);
+      const bool first_g =
+          !is_plain && (local_round == ms.gruen_start) && ((tm.flags & kTailStartsGruen) != 0u);
+      const bool zero_high = !is_plain && (g_idx >= tm.active_log_t);
+      const uint32_t w_idx = tm.local_step;
+      const uint64_t lo_off = is_plain ? 0ull : tm.lo_offsets[w_idx];
+      const uint64_t hi_off = is_plain ? 0ull : tm.hi_offsets[w_idx];
+      const uint32_t lb = is_plain ? 0u : tm.lo_bits[w_idx];
+      const uint32_t pairs = zero_high ? 1u : tm.pairs;
+      const F128 tau_j = is_plain ? F128{0, 0} : tm.tau[g_idx];
+      const bool need_at_one = !is_plain && (((tau_j.lo | tau_j.hi) == 0) ||
+                                             (first_g && local_round == 0u &&
+                                              ((ms.flags & kMemberClaimKnown) == 0u)));
 
-      F128* const* src = active_a[mi] ? tm.bank_a : tm.bank_b;
-      F128* const* dst = active_a[mi] ? tm.bank_b : tm.bank_a;
-      const bool do_bind = need_bind[mi] != 0u;
+      F128* const* src = tm.active_in_a ? tm.bank_a : tm.bank_b;
+      F128* const* dst = tm.active_in_a ? tm.bank_b : tm.bank_a;
+      const bool do_bind = tm.needs_entry_bind != 0u;
 
-      F128Accumulator acc[4];
+      F128Accumulator acc[3];
+      F128 plain_acc[3] = {{0, 0}, {0, 0}, {0, 0}};
       if (zero_high) {
         if (threadIdx.x == 0u) {
-          F128 z[4] = {};
+          F128 z[3] = {};
           for (uint32_t k = 0; k < tm.cols; ++k) {
             const F128 v0 = src[k][0];
             const F128 v1 = src[k][1];
@@ -326,24 +314,15 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
             const F128 ab = f128_mul(z[0], z[1]);
             acc[0].add(w, f128_add(ab, z[2]));
             acc[1].add(w, ab);
-          } else if (tm.summand == kSummandPairQuad) {
+          } else {
             const F128 xy = f128_mul(z[0], z[1]);
             acc[0].add(w, xy);
             acc[1].add(w, xy);
-          } else {
-            const F128 hi_p = f128_mul(z[3], z[2]);
-            const F128 lo_v = f128_mul(z[0], z[1]);
-            const F128 hp_v = f128_mul(hi_p, z[1]);
-            const F128 c02 = f128_add(lo_v, hp_v);
-            acc[0].add(w, c02);
-            acc[1].add(w, hp_v);
-            acc[2].add(w, c02);
-            acc[3].add(w, hp_v);
           }
         }
       } else {
         for (uint32_t i = threadIdx.x; i < pairs; i += kBlockThreads) {
-          F128 z[4] = {}, o[4] = {};
+          F128 z[3] = {}, o[3] = {};
           for (uint32_t k = 0; k < tm.cols; ++k) {
             if (do_bind) {
               const F128* s = src[k] + 4u * i;
@@ -357,76 +336,79 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
               o[k] = s[1];
             }
           }
-          const F128 w = split_weight(tm.eq, lo_off, hi_off, lb, i);
-          if (tm.summand == kSummandSpartanOuter) {
-            const F128 a_p[2] = {z[0], o[0]}, b_p[2] = {z[1], o[1]}, c_p[2] = {z[2], o[2]};
-            if (need_at_one) {
-              F128 m[3];
-              bje_recipe::spartan_outer_moments_at_one(ops, a_p, b_p, c_p, m);
-              acc[0].add(w, m[0]);
-              acc[1].add(w, m[1]);
-              acc[2].add(w, m[2]);
-            } else {
-              F128 m[2];
-              bje_recipe::spartan_outer_moments(ops, a_p, b_p, c_p, m);
-              acc[0].add(w, m[0]);
-              acc[1].add(w, m[1]);
-            }
-          } else if (tm.summand == kSummandPairQuad) {
+          if (is_plain) {
             const F128 x_p[2] = {z[0], o[0]}, y_p[2] = {z[1], o[1]};
-            if (need_at_one) {
-              F128 m[3];
-              bje_recipe::pair_quad_moments_at_one(ops, x_p, y_p, m);
-              acc[0].add(w, m[0]);
-              acc[1].add(w, m[1]);
-              acc[2].add(w, m[2]);
-            } else {
-              F128 m[2];
-              bje_recipe::pair_quad_moments(ops, x_p, y_p, m);
-              acc[0].add(w, m[0]);
-              acc[1].add(w, m[1]);
-            }
+            F128 m[3];
+            bje_recipe::pair_quad_moments_at_one(ops, x_p, y_p, m);
+            plain_acc[0] = f128_add(plain_acc[0], m[0]);
+            plain_acc[1] = f128_add(plain_acc[1], m[1]);
+            plain_acc[2] = f128_add(plain_acc[2], m[2]);
           } else {
-            const F128 lo_p[2] = {z[0], o[0]}, v_p[2] = {z[1], o[1]},
-                       p_p[2] = {z[2], o[2]}, hi_p[2] = {z[3], o[3]};
-            F128 c[4];
-            bje_recipe::paired_reg_cubic_monomials(ops, lo_p, v_p, p_p, hi_p, c);
-            for (int q = 0; q < 4; ++q) acc[q].add(w, c[q]);
+            const F128 w = split_weight(tm.eq, lo_off, hi_off, lb, i);
+            if (tm.summand == kSummandSpartanOuter) {
+              const F128 a_p[2] = {z[0], o[0]}, b_p[2] = {z[1], o[1]}, c_p[2] = {z[2], o[2]};
+              if (need_at_one) {
+                F128 m[3];
+                bje_recipe::spartan_outer_moments_at_one(ops, a_p, b_p, c_p, m);
+                acc[0].add(w, m[0]);
+                acc[1].add(w, m[1]);
+                acc[2].add(w, m[2]);
+              } else {
+                F128 m[2];
+                bje_recipe::spartan_outer_moments(ops, a_p, b_p, c_p, m);
+                acc[0].add(w, m[0]);
+                acc[1].add(w, m[1]);
+              }
+            } else {
+              const F128 x_p[2] = {z[0], o[0]}, y_p[2] = {z[1], o[1]};
+              if (need_at_one) {
+                F128 m[3];
+                bje_recipe::pair_quad_moments_at_one(ops, x_p, y_p, m);
+                acc[0].add(w, m[0]);
+                acc[1].add(w, m[1]);
+                acc[2].add(w, m[2]);
+              } else {
+                F128 m[2];
+                bje_recipe::pair_quad_moments(ops, x_p, y_p, m);
+                acc[0].add(w, m[0]);
+                acc[1].add(w, m[1]);
+              }
+            }
           }
         }
       }
 
-      F128 sums[4] = {acc[0].reduce(), acc[1].reduce(), acc[2].reduce(), acc[3].reduce()};
-      block_reduce<4>(sums);
+      F128 sums[3] = {
+          is_plain ? plain_acc[0] : acc[0].reduce(),
+          is_plain ? plain_acc[1] : acc[1].reduce(),
+          is_plain ? plain_acc[2] : acc[2].reduce(),
+      };
+      block_reduce<3>(sums);
 
       if (threadIdx.x == 0u) {
         update_active_weight(ms, args.data, batch_round, r_prev);
-        F128 s = {1, 0};
-        if (!first_g) {
-          const F128 eq_prev = f128_add(F128{1, 0}, f128_add(tm.tau[g_idx - 1u], r_prev));
-          s = f128_mul(ms.scalar, eq_prev);
-          ms.claim = eval_poly_horner(ms.prev_poly, ms.prev_degree, r_prev);
-        } else if (local_round > 0u) {
-          ms.claim = eval_poly_horner(ms.prev_poly, ms.prev_degree, r_prev);
-        } else if ((ms.flags & 2u) != 0u) {
-          ms.claim = ms.initial_claim;
-        }
-        ms.scalar = s;
-        F128 poly[5] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
-        unsigned deg = (tm.summand == kSummandPairedReg) ? 4u : 3u;
-        if ((s.lo | s.hi) != 0) {
-          if (tm.summand == kSummandPairedReg) {
-            if (first_g) {
-              const F128 l0 = {tau_j.lo ^ 1u, tau_j.hi};
-              poly[0] = f128_mul(l0, sums[0]);
-              poly[1] = f128_add(f128_mul(l0, sums[1]), sums[0]);
-              poly[2] = f128_add(f128_mul(l0, sums[2]), sums[1]);
-              poly[3] = f128_add(f128_mul(l0, sums[3]), sums[2]);
-              poly[4] = sums[3];
-            } else {
-              bje_recipe::gruen_quartic_unscaled(ops, sums, &s, &tau_j, poly);
-            }
-          } else {
+        F128 poly[kMaxDegree + 1] = {};
+        unsigned deg = is_plain ? 2u : 3u;
+        if (is_plain) {
+          const F128 even = sums[0];
+          const F128 lead = sums[1];
+          const F128 odd = sums[2];
+          poly[0] = even;
+          poly[1] = f128_add(f128_add(even, odd), lead);
+          poly[2] = lead;
+        } else {
+          F128 s = {1, 0};
+          if (!first_g) {
+            const F128 eq_prev = f128_add(F128{1, 0}, f128_add(tm.tau[g_idx - 1u], r_prev));
+            s = f128_mul(ms.scalar, eq_prev);
+            ms.claim = eval_poly_horner(ms.prev_poly, ms.prev_degree, r_prev);
+          } else if (local_round > 0u) {
+            ms.claim = eval_poly_horner(ms.prev_poly, ms.prev_degree, r_prev);
+          } else if ((ms.flags & kMemberClaimKnown) != 0u) {
+            ms.claim = ms.initial_claim;
+          }
+          ms.scalar = s;
+          if ((s.lo | s.hi) != 0) {
             F128 moments[3] = {sums[0], sums[1], sums[2]};
             if (!need_at_one) {
               const F128 l0 = first_g ? F128{tau_j.lo ^ 1u, tau_j.hi}
@@ -448,13 +430,13 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
           }
         }
 #pragma unroll
-        for (int k = 0; k < 5; ++k) ms.prev_poly[k] = poly[k];
+        for (unsigned k = 0; k <= kMaxDegree; ++k) ms.prev_poly[k] = poly[k];
         ms.prev_degree = deg;
         wire_add_monomials(st.wire, joint_deg, ms.prev_poly, deg, ms.weight);
-        if (do_bind || zero_high) active_a[mi] ^= 1u;
-        need_bind[mi] = 1u;
-        cur_pairs[mi] = (pairs > 1u) ? (pairs >> 1) : 1u;
-        local_step[mi] += 1u;
+        if (do_bind || zero_high) tm.active_in_a ^= 1u;
+        tm.needs_entry_bind = 1u;
+        tm.pairs = (pairs > 1u) ? (pairs >> 1) : 1u;
+        tm.local_step += 1u;
       }
       __syncthreads();
     }
@@ -467,7 +449,7 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
 
     for (uint32_t i = args.round_op_begin[step]; i < args.round_op_end[step]; ++i) {
       if (__syncthreads_or(threadIdx.x == 0u && args.data[0].lo != 0)) return;
-      execute_op(args.ops[i], i, args.data, st.sponge, st.wire, joint_deg);
+      execute_op(args.ops[i], i, args.data, st, joint_deg);
     }
   }
 
@@ -483,7 +465,7 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
                                   : args.final_challenge_slot;
       if (c_slot == kAbsent) continue;
       const F128 r_final = args.data[c_slot];
-      F128* const* src = active_a[mi] ? tm.bank_a : tm.bank_b;
+      F128* const* src = tm.active_in_a ? tm.bank_a : tm.bank_b;
       for (uint32_t lane = 0u; lane < tm.terminal_lanes; ++lane) {
         const uint32_t col = tm.terminal_first_col + lane;
         F128 val = bind_linear(src[col][0], src[col][1], r_final);
@@ -498,23 +480,33 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
 
   for (uint32_t i = args.post_op_begin; i < args.post_op_end; ++i) {
     if (__syncthreads_or(threadIdx.x == 0u && args.data[0].lo != 0)) return;
-    execute_op(args.ops[i], i, args.data, st.sponge, st.wire, 0u);
+    execute_op(args.ops[i], i, args.data, st, 0u);
   }
 }
 
-// Schedule op helper: runs prefix/postfix ops, cached 2-bit address rounds,
-// and single-CTA terminal binds when tail is external.
+// Schedule op helper actions: prefix/exit/postfix ops, direct polynomial sink,
+// device-side member claim evaluation, and receipt output copy.
+enum ScheduleOpsAction : uint32_t {
+  kActionOps = 0,
+  kActionDirectSink = 1,
+  kActionWriteClaim = 2,
+  kActionCopyOutput = 3,
+};
+
 struct ScheduleOpsArgs {
   const Command* ops;
   F128* data;
   BatchState* state;
-  RoundSink cached_sink;
+  const F128* src;
+  RoundSink direct_sink;
   uint32_t op_begin;
   uint32_t op_end;
   uint32_t native_width;
-  uint32_t has_cached_sink;
+  uint32_t action;
+  uint32_t aux;
+  uint32_t reserved;
 };
-static_assert(sizeof(ScheduleOpsArgs) == 128);
+static_assert(sizeof(ScheduleOpsArgs) == 144);
 
 __global__ void __launch_bounds__(kBlockThreads, 1)
     bje_schedule_ops_kernel(ScheduleOpsArgs args) {
@@ -525,14 +517,40 @@ __global__ void __launch_bounds__(kBlockThreads, 1)
     __syncthreads();
   }
   if (__syncthreads_or(threadIdx.x == 0u && args.data[0].lo != 0)) return;
-  if (args.has_cached_sink != 0u) {
-    const F128 zero_sums[1] = {{0, 0}};
-    finish_round_sink<1>(args.cached_sink, zero_sums);
+  if (args.action == kActionDirectSink) {
+    __shared__ RoundSink s_sink;
+    __shared__ F128 s_vals[kMaxDegree + 1];
+    if (threadIdx.x == 0u) {
+      s_sink = args.direct_sink;
+      const uint32_t count = args.native_width <= (kMaxDegree + 1u) ? args.native_width
+                                                                    : (kMaxDegree + 1u);
+      for (uint32_t k = 0u; k < count; ++k) s_vals[k] = args.src[k];
+    }
+    __syncthreads();
+    finish_round_sink_impl(&s_sink, s_vals, int(args.native_width));
+    return;
+  }
+  if (args.action == kActionWriteClaim) {
+    if (threadIdx.x == 0u) {
+      if (st.batch_round != args.aux + 1u) {
+        args.data[0] = {1ull, 2ull};
+      } else {
+        const MemberState& m = st.members[args.op_begin];
+        const F128 r = args.data[args.op_end];
+        args.data[args.native_width] = member_claim_at(m, args.aux, r);
+      }
+    }
+    return;
+  }
+  if (args.action == kActionCopyOutput) {
+    for (uint32_t i = threadIdx.x; i < args.op_end; i += kBlockThreads) {
+      args.data[args.op_begin + i] = args.src[i];
+    }
     return;
   }
   for (uint32_t i = args.op_begin; i < args.op_end; ++i) {
     if (__syncthreads_or(threadIdx.x == 0u && args.data[0].lo != 0)) return;
-    execute_op(args.ops[i], i, args.data, st.sponge, st.wire, args.native_width);
+    execute_op(args.ops[i], i, args.data, st, args.native_width);
   }
 }
 
@@ -583,8 +601,8 @@ struct EngineGrindSearch {
 constexpr unsigned kGrindThreads = 128;
 constexpr unsigned kGrindBlocksPerSm = 2;
 
-__global__ __launch_bounds__(kGrindThreads, kGrindBlocksPerSm)
-void bje_grind_kernel(const Command* ops, uint32_t begin, uint32_t index, F128* data,
+__global__ void __launch_bounds__(kGrindThreads, kGrindBlocksPerSm)
+    bje_grind_kernel(const Command* ops, uint32_t begin, uint32_t index, F128* data,
                       BatchState* state, uint32_t native_width, void* scratch) {
   if (blockIdx.x == 0u) {
     if (!state->sponge_initialized) {
@@ -594,7 +612,7 @@ void bje_grind_kernel(const Command* ops, uint32_t begin, uint32_t index, F128* 
     }
     for (uint32_t i = begin; i < index; ++i) {
       if (__syncthreads_or(threadIdx.x == 0u && data[0].lo != 0)) break;
-      execute_op(ops[i], i, data, state->sponge, state->wire, native_width);
+      execute_op(ops[i], i, data, *state, native_width);
     }
   }
   auto grid = cooperative_groups::this_grid();
@@ -634,7 +652,11 @@ void bje_grind_kernel(const Command* ops, uint32_t begin, uint32_t index, F128* 
 }  // namespace bje
 
 extern "C" int bje_round_fused(const bje::FusedRoundArgs* args, void* stream) {
-  if (!args || !args->sink.state || args->sink.blocks == 0u) return int(cudaErrorInvalidValue);
+  if (!args || !args->sink.state || args->sink.blocks == 0u ||
+      args->sink.blocks > bje::kMaxBlocks || args->sink.joint_degree == 0u ||
+      args->sink.joint_degree >= bje::kWireSlots) {
+    return int(cudaErrorInvalidValue);
+  }
   const auto s = cudaStream_t(stream);
   const unsigned blocks = args->sink.blocks;
   const bool at_one = (args->sink.flags & bje::kSinkAtOne) != 0u;
@@ -657,12 +679,9 @@ extern "C" int bje_round_fused(const bje::FusedRoundArgs* args, void* stream) {
     } else {
       bje::bje_round_fused_kernel<1, false, false><<<blocks, bje::kBlockThreads, 0, s>>>(*args);
     }
-  } else if (args->summand == bje::kSummandPairedReg) {
-    if (zero_hi) {
-      bje::bje_round_fused_kernel<2, true, true><<<1, bje::kBlockThreads, 0, s>>>(*args);
-    } else {
-      bje::bje_round_fused_kernel<2, true, false><<<blocks, bje::kBlockThreads, 0, s>>>(*args);
-    }
+  } else if (args->summand == bje::kSummandPlainQuad) {
+    if (zero_hi) return int(cudaErrorInvalidValue);
+    bje::bje_round_fused_kernel<2, false, false><<<blocks, bje::kBlockThreads, 0, s>>>(*args);
   } else {
     return int(cudaErrorInvalidValue);
   }
@@ -670,15 +689,20 @@ extern "C" int bje_round_fused(const bje::FusedRoundArgs* args, void* stream) {
 }
 
 extern "C" int bje_tail_run(const bje::TailArgs* args, void* stream) {
-  if (!args || !args->state || args->num_tail_rounds > bje::kMaxTailRounds) {
+  if (!args || !args->state || !args->members || args->num_tail_rounds > bje::kMaxTailRounds) {
     return int(cudaErrorInvalidValue);
+  }
+  for (uint32_t step = 0u; step < args->num_tail_rounds; ++step) {
+    if (args->round_joint_degree[step] == 0u || args->round_joint_degree[step] >= bje::kWireSlots) {
+      return int(cudaErrorInvalidValue);
+    }
   }
   bje::bje_tail_run_kernel<<<1, bje::kBlockThreads, 0, cudaStream_t(stream)>>>(*args);
   return int(cudaGetLastError());
 }
 
 extern "C" int bje_schedule_ops(const bje::ScheduleOpsArgs* args, void* stream) {
-  if (!args || !args->state) return int(cudaErrorInvalidValue);
+  if (!args || !args->state || !args->data) return int(cudaErrorInvalidValue);
   bje::bje_schedule_ops_kernel<<<1, bje::kBlockThreads, 0, cudaStream_t(stream)>>>(*args);
   return int(cudaGetLastError());
 }

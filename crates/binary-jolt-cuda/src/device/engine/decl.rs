@@ -1,9 +1,8 @@
 //! Declarative sumcheck batch model ([`BatchDecl`], [`MemberDecl`], [`PhaseDecl`], [`Expr`]).
 //!
 //! Each batch declares its members, phase schedule, per-round algebraic expression,
-//! bind order (`RowsFirst` vs `BitsLate`), evaluation strategy, and terminal openings.
-//! The planner validates and lowers these declarations into a single device launch
-//! sequence without per-family schedule state machines.
+//! and terminal output counts. The planner validates and lowers these declarations
+//! into one device launch sequence without per-stage transcript runners.
 
 use std::iter::repeat_n;
 
@@ -11,8 +10,21 @@ use jolt_field::F128;
 
 use super::error::EngineError;
 
-/// Maximum members handled by one device `BatchState`.
-pub const MAX_MEMBERS: usize = 3;
+/// Maximum per-member or native joint polynomial degree supported by the engine.
+pub const MAX_DEGREE: usize = 5;
+
+/// Wire buffer capacity in `bje::BatchState::wire` (compressed terms + omitted linear slot).
+pub const WIRE_SLOTS: usize = 8;
+
+const _: () = assert!(MAX_DEGREE < WIRE_SLOTS);
+
+fn require(cond: bool, msg: &'static str) -> Result<(), EngineError> {
+    if cond {
+        Ok(())
+    } else {
+        Err(EngineError::InvalidDecl(msg))
+    }
+}
 
 /// Identifies an input or intermediate column table in an [`Expr`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -35,48 +47,16 @@ pub struct ScalarRef {
     pub name: &'static str,
 }
 
-/// Order in which a multi-dimensional member binds its variables.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BindOrder {
-    /// Bind inner/row variables first, then cycle variables (default `spartan.outer`).
-    RowsFirst,
-    /// Bind cycle variables first, then the 6 row/bit variables last.
-    BitsLate,
-}
-
-/// Physical execution strategy selected for a phase.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Strategy {
-    /// Packed 64-row lookup kernel for `spartan.outer` row rounds (`0..6`), followed by
-    /// 2 decoded cycle rounds and fused ping-pong bank rounds.
-    OuterPackedRows,
-    /// Streaming cycle-first kernel for `spartan.outer` under [`BindOrder::BitsLate`],
-    /// ending with `[3][64]` in the universal tail kernel.
-    OuterBitsLate,
-    /// Dual telescoping 2-bit packed register address scan (`BITS` in `{5, 6}`).
-    RegistersAddressScan,
-    /// Coalesced register cycle decode (`0..2`) feeding fused ping-pong banks.
-    RegistersCycleDecode,
-    /// Zero-atomic stable radix-sorted segmented RAM address scan (2-bit packed).
-    RamAddressScan,
-    /// Coalesced RAM cycle decode (`0..2`) feeding fused ping-pong banks.
-    RamCycleDecode,
-    /// Coalesced RAM output check decode (`0..2`) feeding fused ping-pong banks.
-    RamOutputDecode,
-    /// Generic fused bind-and-evaluate kernel (`bje_round_fused`).
-    FusedBank,
-}
-
 /// Codegen summand family matching `cuda/engine/round.cu::SummandKind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum SummandKind {
-    /// `A * B + C` (degree 2 inner product -> degree 3 with Gruen `eq`).
+    /// `eq(tau) * (A * B + C)` (degree 2 inner product, degree 3 with Gruen `eq`).
     SpartanOuter = 0,
-    /// `X * Y` (degree 2 inner product -> degree 3 with Gruen `eq`).
+    /// `eq(tau) * (X * Y)` (degree 2 inner product, degree 3 with Gruen `eq`).
     PairQuad = 1,
-    /// `(lo + hi * p) * val` (degree 3 inner product -> degree 4 with Gruen `eq`).
-    PairedReg = 2,
+    /// `X * Y` without Gruen `eq` (degree 2 bilinear sum routed through `kSinkDeg2Direct`).
+    PlainQuad = 2,
 }
 
 impl SummandKind {
@@ -84,16 +64,23 @@ impl SummandKind {
     pub const fn cols(self) -> usize {
         match self {
             Self::SpartanOuter => 3,
-            Self::PairQuad => 2,
-            Self::PairedReg => 4,
+            Self::PairQuad | Self::PlainQuad => 2,
         }
     }
 
-    /// Gruen round polynomial degree (`inner_degree + 1`).
-    pub const fn gruen_degree(self) -> u8 {
+    /// Univariate round polynomial degree emitted by this summand.
+    pub const fn degree(self) -> u8 {
         match self {
             Self::SpartanOuter | Self::PairQuad => 3,
-            Self::PairedReg => 4,
+            Self::PlainQuad => 2,
+        }
+    }
+
+    /// Whether this summand uses Gruen equality factoring (`eq(tau) * q`).
+    pub const fn is_gruen(self) -> bool {
+        match self {
+            Self::SpartanOuter | Self::PairQuad => true,
+            Self::PlainQuad => false,
         }
     }
 }
@@ -101,25 +88,12 @@ impl SummandKind {
 /// Algebraic expression tree for a phase's per-entry summand.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expr {
-    /// Multilinear table value at the current index.
     Table(TableRef),
-    /// Equality weight `eq(point, index)`.
     Eq(PointRef),
-    /// Runtime scalar factor.
     Scalar(ScalarRef),
-    /// Compile-time field constant (`0`, `1`, or arbitrary `F128`).
     Const(F128),
-    /// Characteristic-2 sum (`a ^ b`).
     Add(Box<Expr>, Box<Expr>),
-    /// Field product (`a * b`).
     Mul(Box<Expr>, Box<Expr>),
-    /// Sparse address-then-cycle read-checking summand `eq(r_cycle) * Sel(addr, j) * Val(addr, j)`.
-    ReadChecking {
-        selector: TableRef,
-        value: TableRef,
-        cycle_point: PointRef,
-        has_protection: bool,
-    },
 }
 
 impl Expr {
@@ -158,12 +132,10 @@ impl Expr {
             Self::Scalar(_) | Self::Const(_) => 0,
             Self::Add(a, b) => a.univariate_degree().max(b.univariate_degree()),
             Self::Mul(a, b) => a.univariate_degree().saturating_add(b.univariate_degree()),
-            Self::ReadChecking { .. } => 2,
         }
     }
 
-    /// Infers the generated CUDA summand recipe when this expression is a Gruen cycle
-    /// phase `eq(tau) * inner`.
+    /// Infers the generated CUDA summand recipe for a Gruen phase `eq(tau) * inner`.
     pub fn gruen_summand(&self) -> Option<SummandKind> {
         let Self::Mul(lhs, rhs) = self else {
             return None;
@@ -173,7 +145,6 @@ impl Expr {
             _ => return None,
         };
         match inner {
-            // A * B + C
             Self::Add(a, b) => match (a.as_ref(), b.as_ref()) {
                 (Self::Mul(x, y), Self::Table(_)) | (Self::Table(_), Self::Mul(x, y))
                     if matches!((x.as_ref(), y.as_ref()), (Self::Table(_), Self::Table(_))) =>
@@ -182,24 +153,23 @@ impl Expr {
                 }
                 _ => None,
             },
-            // X * Y or (lo + hi * p) * val
-            Self::Mul(x, y) => match (x.as_ref(), y.as_ref()) {
-                (Self::Table(_), Self::Table(_)) => Some(SummandKind::PairQuad),
-                (Self::Add(a, b), Self::Table(_)) | (Self::Table(_), Self::Add(a, b)) => {
-                    match (a.as_ref(), b.as_ref()) {
-                        (Self::Table(_), Self::Mul(u, v)) | (Self::Mul(u, v), Self::Table(_))
-                            if matches!(
-                                (u.as_ref(), v.as_ref()),
-                                (Self::Table(_), Self::Table(_))
-                            ) =>
-                        {
-                            Some(SummandKind::PairedReg)
-                        }
-                        _ => None,
-                    }
-                }
-                _ => None,
-            },
+            Self::Mul(x, y)
+                if matches!((x.as_ref(), y.as_ref()), (Self::Table(_), Self::Table(_))) =>
+            {
+                Some(SummandKind::PairQuad)
+            }
+            _ => None,
+        }
+    }
+
+    /// Infers the non-Gruen banked summand recipe when this expression is `X * Y`.
+    pub fn plain_summand(&self) -> Option<SummandKind> {
+        match self {
+            Self::Mul(x, y)
+                if matches!((x.as_ref(), y.as_ref()), (Self::Table(_), Self::Table(_))) =>
+            {
+                Some(SummandKind::PlainQuad)
+            }
             _ => None,
         }
     }
@@ -208,13 +178,12 @@ impl Expr {
 /// Kind of phase within a [`MemberDecl`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhaseKind {
-    /// Degree-2 address rounds with 2-bit packed scan and cached odd rounds.
-    AddressScan,
+    /// Non-Gruen rounds of degree `1..=MAX_DEGREE`: either backed by a banked
+    /// non-Gruen summand (`Some(SummandKind::PlainQuad)`) or fed directly as
+    /// monomials or degree-2 sums (`None`).
+    Plain { summand: Option<SummandKind> },
     /// Gruen-factored equality rounds (`eq(tau, X) * q(X)`) with running-claim recovery.
-    Gruen {
-        summand: SummandKind,
-        decoded_rounds: usize,
-    },
+    Gruen { summand: SummandKind },
 }
 
 /// One contiguous phase of a sumcheck member.
@@ -224,48 +193,42 @@ pub struct PhaseDecl {
     pub rounds: usize,
     pub degree: u8,
     pub kind: PhaseKind,
-    pub strategy: Strategy,
-    pub expr: Expr,
+    pub expr: Option<Expr>,
 }
 
-/// Terminal evaluation emitted by a member after its final round.
+/// Terminal or exit output count emitted by a member.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EvalDecl {
     pub name: &'static str,
     pub count: usize,
-    pub requires_operand_claims: bool,
-    pub adds_io_extra: bool,
 }
 
 /// Declaration of one sumcheck member inside a batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemberDecl {
     pub name: &'static str,
-    /// Batch round at which this member starts (`0` for the longest member).
+    /// Batch round at which this member starts (`total_rounds` for a zero-round scalar).
     pub offset: usize,
-    /// Bind order for multi-dimensional members.
-    pub bind_order: BindOrder,
-    /// Ordered phases (e.g. `[AddressScan, Gruen]` for memory read checks).
+    /// Ordered phases; empty for a zero-round scalar member.
     pub phases: Vec<PhaseDecl>,
-    /// Terminal opening specification.
     pub eval: EvalDecl,
-    /// Whether the honest initial claim is known to the device at round 0
-    /// (allows dropping `at_one` even on the member's very first Gruen round).
+    /// Whether the honest initial claim is known to the device at round 0.
     pub initial_claim_known: bool,
 }
 
 impl MemberDecl {
-    /// Total active rounds across all phases.
+    pub fn is_scalar(&self) -> bool {
+        self.phases.is_empty()
+    }
+
     pub fn total_rounds(&self) -> usize {
         self.phases.iter().map(|p| p.rounds).sum()
     }
 
-    /// Batch round at which this member finishes (exclusive).
     pub fn end(&self) -> usize {
         self.offset + self.total_rounds()
     }
 
-    /// Per-round polynomial degree vector in local round order.
     pub fn degrees(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.total_rounds());
         for phase in &self.phases {
@@ -274,7 +237,16 @@ impl MemberDecl {
         out
     }
 
-    /// First local round index at which Gruen factoring begins (or `total_rounds()` if none).
+    pub fn phase_at(&self, mut local_round: usize) -> Option<&PhaseDecl> {
+        for phase in &self.phases {
+            if local_round < phase.rounds {
+                return Some(phase);
+            }
+            local_round -= phase.rounds;
+        }
+        None
+    }
+
     pub fn gruen_start(&self) -> usize {
         let mut idx = 0;
         for phase in &self.phases {
@@ -286,11 +258,17 @@ impl MemberDecl {
         idx
     }
 
-    /// Returns the Gruen summand kind if this member has a Gruen phase.
     pub fn gruen_summand(&self) -> Option<SummandKind> {
         self.phases.iter().find_map(|p| match p.kind {
-            PhaseKind::Gruen { summand, .. } => Some(summand),
-            PhaseKind::AddressScan => None,
+            PhaseKind::Gruen { summand } => Some(summand),
+            PhaseKind::Plain { .. } => None,
+        })
+    }
+
+    pub fn banked_summand(&self) -> Option<SummandKind> {
+        self.phases.iter().find_map(|p| match p.kind {
+            PhaseKind::Gruen { summand } => Some(summand),
+            PhaseKind::Plain { summand } => summand,
         })
     }
 }
@@ -303,108 +281,113 @@ pub struct BatchDecl {
 }
 
 impl BatchDecl {
-    /// Total rounds across the batch.
     pub fn total_rounds(&self) -> usize {
-        self.members.iter().map(MemberDecl::end).max().unwrap_or(0)
+        self.members
+            .iter()
+            .filter(|m| !m.is_scalar())
+            .map(MemberDecl::end)
+            .max()
+            .unwrap_or(0)
     }
 
-    /// Total terminal outputs emitted across all members in order.
     pub fn total_outputs(&self) -> usize {
         self.members.iter().map(|m| m.eval.count).sum()
     }
 
-    /// Joint degree of batch round `round`.
+    /// Native joint degree of batch round `round`.
     pub fn joint_degree(&self, round: usize) -> u8 {
         self.members
             .iter()
-            .filter_map(|m| {
-                let local = round.checked_sub(m.offset)?;
-                let mut rem = local;
-                for phase in &m.phases {
-                    if rem < phase.rounds {
-                        return Some(phase.degree);
-                    }
-                    rem -= phase.rounds;
-                }
-                None
-            })
+            .filter_map(|m| m.phase_at(round.checked_sub(m.offset)?).map(|p| p.degree))
             .max()
             .unwrap_or(1)
     }
 
     /// Validates structural and algebraic invariants of the batch declaration.
     pub fn validate(&self) -> Result<(), EngineError> {
-        if self.members.is_empty() || self.members.len() > MAX_MEMBERS {
-            return Err(EngineError::InvalidDecl(
-                "batch must contain between 1 and 3 members",
-            ));
-        }
+        require(
+            !self.members.is_empty() && u32::try_from(self.members.len()).is_ok(),
+            "batch must contain at least one member",
+        )?;
         let total = self.total_rounds();
-        if total == 0 {
-            return Err(EngineError::InvalidDecl(
-                "batch must contain at least one round",
-            ));
-        }
+        require(
+            total > 0 && u32::try_from(total).is_ok(),
+            "batch must contain at least one round",
+        )?;
         for member in &self.members {
-            if member.phases.is_empty() {
-                return Err(EngineError::InvalidDecl(
-                    "member must declare at least one phase",
-                ));
+            let end = member
+                .offset
+                .checked_add(member.total_rounds())
+                .ok_or(EngineError::InvalidDecl("member round range overflows"))?;
+            if member.is_scalar() {
+                require(
+                    member.offset == total,
+                    "scalar member offset must equal batch total rounds",
+                )?;
+                require(
+                    member.eval.count > 0,
+                    "scalar member must emit at least one output",
+                )?;
+                continue;
             }
             let mut saw_gruen = false;
             for phase in &member.phases {
-                if phase.rounds == 0 {
-                    return Err(EngineError::InvalidDecl(
-                        "phase must declare at least one round",
-                    ));
-                }
-                if phase.degree == 0 {
-                    return Err(EngineError::InvalidDecl("phase degree must be positive"));
-                }
-                let expr_deg = phase.expr.univariate_degree();
-                if expr_deg > phase.degree {
-                    return Err(EngineError::InvalidDecl(
+                require(phase.rounds > 0, "phase must declare at least one round")?;
+                require(
+                    phase.degree > 0 && usize::from(phase.degree) <= MAX_DEGREE,
+                    "phase degree must be in 1..=MAX_DEGREE",
+                )?;
+                if let Some(expr) = &phase.expr {
+                    require(
+                        expr.univariate_degree() <= phase.degree,
                         "expression univariate degree exceeds declared phase degree",
-                    ));
+                    )?;
                 }
                 match phase.kind {
-                    PhaseKind::AddressScan => {
-                        if saw_gruen {
-                            return Err(EngineError::InvalidDecl(
-                                "address phase cannot follow a Gruen phase",
-                            ));
-                        }
-                        if phase.degree != 2 {
-                            return Err(EngineError::InvalidDecl(
-                                "address scan phase must have degree 2",
-                            ));
+                    PhaseKind::Plain { summand } => {
+                        require(!saw_gruen, "plain phase cannot follow a Gruen phase")?;
+                        if let Some(kind) = summand {
+                            require(!kind.is_gruen(), "plain phase cannot use a Gruen summand")?;
+                            require(
+                                phase.degree == kind.degree(),
+                                "plain phase degree does not match summand recipe",
+                            )?;
+                            if let Some(expr) = &phase.expr {
+                                require(
+                                    expr.plain_summand() == Some(kind),
+                                    "plain phase expression does not match summand recipe",
+                                )?;
+                            }
                         }
                     }
-                    PhaseKind::Gruen { summand, .. } => {
+                    PhaseKind::Gruen { summand } => {
                         saw_gruen = true;
-                        if phase.degree != summand.gruen_degree() {
-                            return Err(EngineError::InvalidDecl(
-                                "Gruen phase degree does not match summand recipe",
-                            ));
-                        }
-                        if phase.expr.gruen_summand() != Some(summand) {
-                            return Err(EngineError::InvalidDecl(
-                                "Gruen phase expression does not match summand recipe",
-                            ));
-                        }
+                        require(summand.is_gruen(), "Gruen phase requires a Gruen summand")?;
+                        require(
+                            phase.degree == summand.degree(),
+                            "Gruen phase degree does not match summand recipe",
+                        )?;
+                        require(
+                            phase.expr.as_ref().and_then(Expr::gruen_summand) == Some(summand),
+                            "Gruen phase expression does not match summand recipe",
+                        )?;
                     }
                 }
             }
-            if member.eval.count == 0 {
-                return Err(EngineError::InvalidDecl(
-                    "member must emit at least one terminal evaluation",
-                ));
-            }
-            if member.end() > total {
-                return Err(EngineError::InvalidDecl(
-                    "member end exceeds batch round count",
-                ));
-            }
+            require(end <= total, "member end exceeds batch round count")?;
+        }
+        for round in 0..total {
+            require(
+                self.members
+                    .iter()
+                    .any(|m| round >= m.offset && round < m.end()),
+                "every batch round must have at least one active member",
+            )?;
+            let jd = self.joint_degree(round);
+            require(
+                jd > 0 && usize::from(jd) <= MAX_DEGREE && usize::from(jd) < WIRE_SLOTS,
+                "batch round native degree exceeds wire capacity",
+            )?;
         }
         Ok(())
     }
