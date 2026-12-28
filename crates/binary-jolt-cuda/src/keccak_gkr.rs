@@ -49,6 +49,11 @@ use launch::{
     Address, BuildLaunch, Driver, EqLaunch, Extent, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
     ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
 };
+#[cfg(feature = "cuda")]
+pub(crate) use launch::{
+    SharedTickPlan, SharedTickReceipt, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS, SHARED_MAX_Y_VARS,
+    SHARED_RECEIPT_BYTES, SHARED_RECEIPT_CHALLENGES_OFFSET, SHARED_RECEIPT_SELECTOR_OFFSET,
+};
 use layer::{
     bytes_field, constants, embed_tables, field_bytes, nibble_table, power_table, Skips, BITS,
     POINTS, PRODUCT_BITS, SKIP,
@@ -159,8 +164,16 @@ enum Stage {
         rhos: Vec<F128>,
         mu: Box<[F128; 16]>,
     },
+    #[cfg(feature = "cuda")]
+    DeviceTicked {
+        kappa: F128,
+        mu: Box<[F128; 16]>,
+    },
     Table(Table),
 }
+
+#[cfg(feature = "cuda")]
+pub(crate) struct DeviceTickTable(Option<Table>);
 
 struct Layer {
     step: usize,
@@ -180,6 +193,8 @@ pub struct KeccakGkrBackend {
     geometry: Geometry,
     buffers: Buffers,
     ones: u32,
+    #[cfg(feature = "cuda")]
+    ticked_layers: u32,
     layer: Option<Layer>,
     position: Option<u32>,
 }
@@ -274,6 +289,8 @@ impl KeccakGkrBackend {
             geometry,
             buffers,
             ones,
+            #[cfg(feature = "cuda")]
+            ticked_layers: 0,
             layer: None,
             position: Some(0),
         })
@@ -384,6 +401,21 @@ impl KeccakGkrBackend {
         self.upload_field(self.buffers.constants, &constants)?;
         self.driver.zero(self.buffers.out, POINTS * FIELD_BYTES)?;
         self.driver.launch(&launch)?;
+        #[cfg(feature = "cuda")]
+        if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
+            if !self.can_device_tick()
+                || self.geometry.y_vars <= SKIP
+                || self.geometry.y_vars > SHARED_MAX_Y_VARS
+            {
+                return Err(KeccakGkrError::Order("prepare_layer"));
+            }
+            layer.stage = Stage::DeviceTicked {
+                kappa,
+                mu: Box::new(mu),
+            };
+            self.layer = Some(layer);
+            return Ok(());
+        }
         layer.stage = Stage::Skip {
             skips: Skips(self.download_field(self.buffers.out, POINTS)?),
             rhos: Vec::with_capacity(SKIP),
@@ -393,9 +425,8 @@ impl KeccakGkrBackend {
         Ok(())
     }
 
-    /// Builds the table from the bound skip challenges and sums its first round.
-    fn build(&mut self, rhos: &[F128], mu: &[F128; 16]) -> Result<Table, KeccakGkrError> {
-        let launch = Launch::Build(BuildLaunch {
+    fn build_descriptor(&self) -> (BuildLaunch, Table) {
+        let launch = BuildLaunch {
             extent: self.geometry.extent,
             nibbles: self.buffers.nibbles,
             weights: self.buffers.weights,
@@ -403,17 +434,60 @@ impl KeccakGkrBackend {
             eq_high: self.buffers.eq + (self.geometry.suffix(SKIP + 1) * FIELD_BYTES) as u64,
             rows: self.buffers.rows[0],
             sums: self.buffers.sums,
-        });
-        self.upload_field(self.buffers.nibbles, &nibble_table(rhos, mu))?;
-        self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
-        self.driver.launch(&launch)?;
-        Ok(Table {
+        };
+        let table = Table {
             bound: SKIP,
             rows: self.geometry.table_rows(),
             current: 0,
             groups: self.geometry.extent.groups,
             sums_ready: true,
-        })
+        };
+        (launch, table)
+    }
+
+    fn fold_descriptor(
+        &self,
+        table: Table,
+        rho: F128,
+    ) -> Result<(FoldLaunch, Table), KeccakGkrError> {
+        let with_round = table.bound + 1 < self.geometry.y_vars;
+        let eq = if with_round {
+            self.buffers.eq + (self.geometry.suffix(table.bound + 2) * FIELD_BYTES) as u64
+        } else {
+            0
+        };
+        let raw = rho.to_raw();
+        let launch = FoldLaunch {
+            src: self.buffers.rows[table.current],
+            dst: self.buffers.rows[1 - table.current],
+            weights: self.buffers.weights,
+            constants: self.buffers.constants,
+            eq,
+            sums: self.buffers.sums,
+            rho_lo: raw as u64,
+            rho_hi: (raw >> 64) as u64,
+            source: table.groups,
+            target: table.groups.folded(),
+            src_rows: u32_of(table.rows)?,
+            with_round: u32::from(with_round),
+        };
+        let next = Table {
+            bound: table.bound + 1,
+            rows: table.rows.div_ceil(2),
+            current: 1 - table.current,
+            groups: table.groups.folded(),
+            sums_ready: with_round,
+        };
+        Ok((launch, next))
+    }
+
+    /// Builds the table from the bound skip challenges and sums its first round.
+    fn build(&mut self, rhos: &[F128], mu: &[F128; 16]) -> Result<Table, KeccakGkrError> {
+        let (launch, table) = self.build_descriptor();
+        self.upload_field(self.buffers.nibbles, &nibble_table(rhos, mu))?;
+        self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
+        self.driver.launch(&Launch::Build(launch))?;
+        Ok(table)
     }
 
     /// Checks a round call against the layer, and answers the skip rounds the host evaluates.
@@ -422,6 +496,8 @@ impl KeccakGkrBackend {
         let layer = self.layer.as_ref().ok_or(KeccakGkrError::Order("round"))?;
         let bound = match &layer.stage {
             Stage::Products => return Err(KeccakGkrError::Order("round")),
+            #[cfg(feature = "cuda")]
+            Stage::DeviceTicked { .. } => return Err(KeccakGkrError::Order("round")),
             Stage::Skip { rhos, .. } => rhos.len(),
             Stage::Table(table) => table.bound,
         };
@@ -439,38 +515,125 @@ impl KeccakGkrBackend {
 
     /// Binds the table's leading variable; with a variable left, also sums its round.
     fn fold(&mut self, table: Table, rho: F128) -> Result<Table, KeccakGkrError> {
-        let with_round = table.bound + 1 < self.geometry.y_vars;
-        let eq = if with_round {
-            self.buffers.eq + (self.geometry.suffix(table.bound + 2) * FIELD_BYTES) as u64
-        } else {
-            0
-        };
-        let raw = rho.to_raw();
-        let launch = Launch::Fold(FoldLaunch {
-            src: self.buffers.rows[table.current],
-            dst: self.buffers.rows[1 - table.current],
-            weights: self.buffers.weights,
-            constants: self.buffers.constants,
-            eq,
-            sums: self.buffers.sums,
-            rho_lo: raw as u64,
-            rho_hi: (raw >> 64) as u64,
-            source: table.groups,
-            target: table.groups.folded(),
-            src_rows: u32_of(table.rows)?,
-            with_round: u32::from(with_round),
-        });
-        if with_round {
+        let (launch, next) = self.fold_descriptor(table, rho)?;
+        if next.sums_ready {
             self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
         }
-        self.driver.launch(&launch)?;
-        Ok(Table {
-            bound: table.bound + 1,
-            rows: table.rows.div_ceil(2),
-            current: 1 - table.current,
-            groups: table.groups.folded(),
-            sums_ready: with_round,
-        })
+        self.driver.launch(&Launch::Fold(launch))?;
+        Ok(next)
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn set_ticked_layers(&mut self, mask: u32) {
+        self.ticked_layers = mask;
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn can_device_tick(&self) -> bool {
+        self.driver.arena().is_some()
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn shared_tick_state_addr(&self) -> Address {
+        self.buffers.shared_tick
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn shared_tick_y_vars(&self) -> usize {
+        self.geometry.y_vars
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn start_device_tick(
+        &mut self,
+        plan: &mut SharedTickPlan,
+    ) -> Result<DeviceTickTable, KeccakGkrError> {
+        let Some(Layer {
+            stage: Stage::DeviceTicked { kappa, mu },
+            ..
+        }) = &self.layer
+        else {
+            return Err(KeccakGkrError::Order("start_device_tick"));
+        };
+        let to_limbs = |v: F128| {
+            let raw = v.to_raw();
+            [raw as u64, (raw >> 64) as u64]
+        };
+        plan.keccak_y_vars = u32_of(self.geometry.y_vars)?;
+        plan.keccak_rounds = u32_of(self.geometry.y_vars + 11)?;
+        plan.keccak_point = self.buffers.point;
+        plan.keccak_weights = self.buffers.weights;
+        plan.keccak_out = self.buffers.out;
+        plan.keccak_sums = self.buffers.sums;
+        plan.keccak_nibbles = self.buffers.nibbles;
+        plan.keccak_endpoint_row = self.buffers.rows[(self.geometry.y_vars - SKIP) % 2];
+        plan.kappa = to_limbs(*kappa);
+        for (dst, &src) in plan.mu.iter_mut().zip(mu.iter()) {
+            *dst = to_limbs(src);
+        }
+        self.driver
+            .shared_tick_init(self.buffers.shared_tick, plan)?;
+        Ok(DeviceTickTable(None))
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn enqueue_device_tick_round_work(
+        &mut self,
+        round: usize,
+        state: &mut DeviceTickTable,
+        rho_prev_dev: Address,
+    ) -> Result<(), KeccakGkrError> {
+        if round == SKIP {
+            self.driver.shared_tick_nibbles(self.buffers.shared_tick)?;
+            self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
+            let (launch, table) = self.build_descriptor();
+            self.driver.launch(&Launch::Build(launch))?;
+            state.0 = Some(table);
+            return Ok(());
+        }
+        if round > SKIP && round <= self.geometry.y_vars {
+            let table = state
+                .0
+                .ok_or(KeccakGkrError::Order("enqueue_device_tick_round_work"))?;
+            let (launch, next) = self.fold_descriptor(table, F128::default())?;
+            if next.sums_ready {
+                self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
+            }
+            self.driver.shared_tick_fold(&launch, rho_prev_dev)?;
+            state.0 = Some(next);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn enqueue_device_tick_step(&mut self, round: usize) -> Result<(), KeccakGkrError> {
+        self.driver
+            .shared_tick_step(self.buffers.shared_tick, u32_of(round)?)
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn enqueue_device_tick_finish(&mut self) -> Result<(), KeccakGkrError> {
+        self.driver.shared_tick_finish(self.buffers.shared_tick)
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn download_shared_tick_receipt(
+        &mut self,
+    ) -> Result<SharedTickReceipt, KeccakGkrError> {
+        let mut bytes = vec![0u8; SHARED_RECEIPT_BYTES];
+        self.driver.download(self.buffers.shared_tick, &mut bytes)?;
+        SharedTickReceipt::decode(&bytes)
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn finish_device_tick_layer(&mut self) -> Result<(), KeccakGkrError> {
+        match self.layer.take() {
+            Some(Layer {
+                stage: Stage::DeviceTicked { .. },
+                ..
+            }) => Ok(()),
+            _ => Err(KeccakGkrError::Order("finish_device_tick_layer")),
+        }
     }
 }
 

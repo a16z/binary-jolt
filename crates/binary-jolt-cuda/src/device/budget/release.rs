@@ -388,11 +388,7 @@ impl Shape {
             false,
         )?;
         shape.continuation_advice(advice)?;
-        let chains = checked
-            .chains()
-            .map_err(BinaryJoltVerifierError::ProofShape)?;
-        let bytes = keccak::capacity(chains, checked.families())?;
-        shape.finish_node(bytes).map_err(Into::into)
+        shape.finish_node(None).map_err(Into::into)
     }
 
     pub(super) fn finish_node(mut self, gkr: Option<usize>) -> Result<Self, Refusal> {
@@ -558,6 +554,7 @@ impl Shape {
         }
         shape.reduce_cycles(layout, capacities.reduce_family)?;
         shape.expand(capacity)?;
+        shape.declare_keccak(keccak::capacity(chains, families)?)?;
         check_whir_close(checked, &admitted, commit, &shape).map_err(|error| match error {
             BitzError::Capacity(refusal) => Rv64iPlanError::Capacity(refusal),
             _ => Rv64iPlanError::Geometry,
@@ -656,9 +653,7 @@ impl Shape {
         let arith = families.record_arithmetic(prepared.as_ref());
         let chains = Chains::of_families(arith.map(|a| &a.plan().schedule.levels), families)
             .map_err(|_| Rv64iPlanError::Geometry)?;
-        if matches!(self.storage, Storage::Working { .. }) {
-            self.declare_keccak(keccak::capacity(chains, families)?)?;
-        }
+        self.declare_keccak(keccak::capacity(chains, families)?)?;
         let hosting =
             Hosting::for_staged_descriptor(families).map_err(|_| Rv64iPlanError::Geometry)?;
         let (plan, links, ports) = families
@@ -730,6 +725,7 @@ impl Shape {
             routers: mem::take(&mut self.routers),
             reduce: mem::take(&mut self.reduce),
             bitz: self.bitz.take(),
+            keccak: self.keccak.take(),
         };
         let binding = StrictReleaseCutBinding {
             families: families.clone(),

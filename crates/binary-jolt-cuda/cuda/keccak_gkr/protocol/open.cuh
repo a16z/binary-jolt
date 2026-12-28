@@ -24,8 +24,8 @@ BJK_LOCAL OpeningPair opening_rounds(Resident r, OpeningPair src, OpeningPair ds
     }
     F128 terms[] = {lo.reduce(), inf.reduce()};
     sum_many(terms);
-    const F128 a0 = f128_mul(scale, terms[0]);
-    const F128 a2 = f128_mul(scale, terms[1]);
+    const F128 a0 = f128_mul_guarded(scale, terms[0]);
+    const F128 a2 = f128_mul_guarded(scale, terms[1]);
     if (!tid()) {
       // Keep status and fields loads inside this guard. Otherwise nvcc
       // can hoist a shared 64-bit load while thread zero advances fields.

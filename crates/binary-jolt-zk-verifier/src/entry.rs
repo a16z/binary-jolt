@@ -44,14 +44,11 @@ use binary_jolt_verifier::{
     whir::{
         error::WhirError,
         params::Schedule,
-        verify::{PrivateClaim, PrivateTrace},
+        verify::{JointClaim, PrivateTrace},
     },
 };
-use binary_jolt_zk_common::{
-    domain, residual::eq_table, Profile, Role, CATALOGUE, F128, ZK_BACKEND,
-};
+use binary_jolt_zk_common::{domain, Profile, Role, CATALOGUE, F128, ZK_BACKEND};
 use instance::Inputs;
-use std::cell::OnceCell;
 use thiserror::Error;
 
 mod instance;
@@ -535,7 +532,7 @@ impl<'s> Front<'s> {
             row_point: &row_point,
             column_point: &column_point,
         }];
-        let (start, main) = (at + len, coordinates.main());
+        let start = at + len;
         let opening = rest.get(len..).unwrap_or_default();
         with_stream(opening, start, |mut stream| -> Result<(), EntryError> {
             let obligations = plan.obligations();
@@ -553,23 +550,12 @@ impl<'s> Front<'s> {
             })?;
             let [a] = stream.values()?;
             let packed = packing.bind(a, &mut transcript);
-            let weights = OnceCell::new();
             let claim = |eta| {
                 let (sigma, w) = packed.claim(eta);
-                let w = weights.get_or_init(|| w);
-                PrivateClaim {
-                    sigma,
-                    carried: w.get(main..).unwrap_or_default(),
-                    main: move |q: &[F128]| {
-                        let eq = eq_table(q);
-                        if eq.len() != main {
-                            return Err(WhirError::ClosingIdentityMismatch);
-                        }
-                        Ok(eq.iter().zip(w).map(|(e, w)| *e * *w).sum())
-                    },
-                }
+                let weights = vec![w];
+                JointClaim { sigma, weights }
             };
-            let opened = trace.open(&mut stream, claim, &mut transcript);
+            let opened = PrivateTrace::open(vec![trace], None, &mut stream, claim, &mut transcript);
             opened.map_err(WhirError::into_verifier)?;
             Ok(stream.finish()?)
         })

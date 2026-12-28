@@ -584,7 +584,7 @@ fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
         block_stream::cuda::run_strict_release_stream, prove_program_with_backends, ChunkBackend,
         ChunkSource, CudaChunkError, GpuNodeProver,
     };
-    use binary_jolt_cuda::GpuError;
+    use binary_jolt_cuda::{CapabilityMiss, GpuError};
     use binary_jolt_verifier::admission::{descriptor::RegistrationDescriptor, AdmissionError};
 
     const LOG_CUDA_T: u8 = 8;
@@ -610,27 +610,34 @@ fn cuda_chunks_refuse_uncertified_and_missing_device_without_cpu_fallback() {
         .unwrap()
     };
 
-    let mut uncertified_fields = rows::continuation_advice_benchmark(MIXED)
-        .unwrap()
-        .fields()
-        .clone();
-    uncertified_fields.parameter_set = 1;
-    let uncertified_row = RegistrationDescriptor::new(uncertified_fields).unwrap();
-    let uncertified_admission =
-        Admission::admit(DescriptorPolicy::experimental(), &uncertified_row.encode()).unwrap();
-    assert!(refuse(
-        ChunkSource::Stream(BlockGuest::new().request(MIXED, LOG_CUDA_T, &advice)),
-        &uncertified_admission,
-    )
-    .downcast_ref::<AdmissionError>()
-    .is_some());
-
     let production_row = rows::scoped_eth_block(RV64IM_ALL_XBIGINT).unwrap();
     let admission = Admission::admit(
         DescriptorPolicy::with_continuations(CHUNK_CAP),
         &production_row.encode(),
     )
     .unwrap();
+    assert_eq!(
+        refuse(
+            ChunkSource::Stream(BlockGuest::new().request(MIXED, LOG_CUDA_T, &advice)),
+            &admission,
+        )
+        .downcast_ref::<CapabilityMiss>(),
+        Some(&CapabilityMiss::Configuration {
+            configuration: MIXED,
+        })
+    );
+
+    let mut uncertified_fields = production_row.fields().clone();
+    uncertified_fields.parameter_set = 1;
+    let uncertified_row = RegistrationDescriptor::new(uncertified_fields).unwrap();
+    let uncertified_admission =
+        Admission::admit(DescriptorPolicy::experimental(), &uncertified_row.encode()).unwrap();
+    assert!(refuse(
+        ChunkSource::Stream(BlockGuest::new().request(RV64IM_ALL_XBIGINT, LOG_CUDA_T, &advice)),
+        &uncertified_admission,
+    )
+    .downcast_ref::<AdmissionError>()
+    .is_some());
     let layout = MemoryLayout::default();
     let mut replay_request = cuda_two_chunk_request(&advice);
     replay_request.replay_cuts = Some((&layout, &[]));

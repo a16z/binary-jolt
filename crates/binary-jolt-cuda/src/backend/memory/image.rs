@@ -259,11 +259,6 @@ impl ImageLayout {
         self.tables.geometry()
     }
 
-    #[cfg(test)]
-    pub(crate) fn device(&self) -> &Schedule {
-        &self.device
-    }
-
     /// The batch of `checked` when this layout holds it: its image size and
     /// schedule match. `None` leaves the batch to the CPU, which also reports
     /// any upstream refusal.
