@@ -145,19 +145,19 @@
       "path": "crates/binary-jolt-planner/data/zk-schedule-records.json",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-planner/data\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\"\ncp crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json \"$REGEN_OUT/crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json\"\ncp crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs\"\ncp crates/binary-jolt-planner/data/zk-schedule-records.json \"$REGEN_OUT/crates/binary-jolt-planner/data/zk-schedule-records.json\"",
-      "sha256": "31ee36a727c947e0224974a069992eb686a56ece1ea312d6dac4bf9d97ffd7b5"
+      "sha256": "edcd02ef63b02250cf1cf64055af520e66d7b8c5d8402ab3cda8a93038789548"
     },
     {
       "path": "crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-planner/data\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\"\ncp crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json \"$REGEN_OUT/crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json\"\ncp crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs\"\ncp crates/binary-jolt-planner/data/zk-schedule-records.json \"$REGEN_OUT/crates/binary-jolt-planner/data/zk-schedule-records.json\"",
-      "sha256": "8360e92086913604b46bd9c64a39c785ef638784ec3b1f175b32d0047ab434d4"
+      "sha256": "0e69825af2661c28cf7b27b8283ac3aa73a4d7ae46efcf69def0e09fd0dd0689"
     },
     {
       "path": "crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs",
       "stage": "cpu",
       "generator": "cargo run --locked --profile ci -p binary-jolt-planner --features test-utils --bin gen_verifier_data -- --stage catalogue --write\nmkdir -p \"$REGEN_OUT/crates/binary-jolt-planner/data\" \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor\"\ncp crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json \"$REGEN_OUT/crates/binary-jolt-planner/data/binary-jolt-verifier-data-manifest.json\"\ncp crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs \"$REGEN_OUT/crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs\"\ncp crates/binary-jolt-planner/data/zk-schedule-records.json \"$REGEN_OUT/crates/binary-jolt-planner/data/zk-schedule-records.json\"",
-      "sha256": "c7e0b6b4042f092dfa2e356522e54bf0371173a4377f9e63f6b49df741e3e06a"
+      "sha256": "6d97e006e6def0a6ca5b858d0e429667fa1d09dd6769f42730d882a1b284266e"
     },
     {
       "path": "crates/binary-jolt-verifier/src/admission/descriptor/zk_generated.rs",

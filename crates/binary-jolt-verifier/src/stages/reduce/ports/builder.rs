@@ -194,6 +194,7 @@ impl MemberPlan {
             point: point.to_vec(),
             selector: family.selector.clone(),
             trace: None,
+            codes: None,
         })
     }
 }

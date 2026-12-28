@@ -262,7 +262,7 @@ rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which 
 "Public layout and one offset function". Without the crossing pads it is 2,100, 2,156
 and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
-crossing pads add 594, 670 and 716. The schedule also has one advised row per
+crossing pads add 605, 681 and 727. The schedule also has one advised row per
 `log_T`, which a single with advice opens: it prices a 4 KiB cap (`a = 12`) and
 carries 355 cells more, and admission refuses a zero-knowledge advised row whose
 `advice_bytes_max` exceeds the cap. A general row carries no advice cells. The
@@ -476,7 +476,7 @@ following coefficient sequence after the main block.
   error on both sides before any private draw or proof allocation. The committed front at
   `(log_T, n_bc, log_image_words, log_K_ram) = (16, 20, 16, 31)` with 8,192 records in
   each Xgf128 class, 2,048 in each Zbc class, 2,048 crossing loads and 1,024 crossing
-  stores needs 3,529 of the 3,525 scheduled cells and is refused. The public front at
+  stores needs 3,540 of the 3,536 scheduled cells and is refused. The public front at
   `n_bc = 2` and `log_K_ram = 31` with `2^(t−3)` records in each Xgf128 class, `2^(t−5)`
   in each Zbc class and one crossing load and one store of about half the allowance each
   fits one sheet and the carry at `log_T` 16, 22 and 28; it is not a maximal front. The

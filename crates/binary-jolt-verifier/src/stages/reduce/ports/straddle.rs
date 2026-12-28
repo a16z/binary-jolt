@@ -117,7 +117,6 @@ pub(super) struct StraddleReads {
     /// Each public tile with its code `K_T`, the class code and offset that
     /// the link draws weigh.
     pub(super) codes: Vec<(DyadicTile<RecordType>, F128)>,
-    pub(super) class_sum: F128,
     pub(super) trace: Option<(Omega, Vec<F128>)>,
     /// `lift_b(8A)`: the sum of the base's per-digit byte-address reads.
     base: AuxRead,
@@ -197,7 +196,6 @@ impl StraddleReads {
                 code * kind_projection(pair.kind) + address * lift.evaluate(u64::from(pair.offset));
             codes.push((*tile, value));
         }
-        let class_sum = code_mass(&codes, &draws.u)?;
         let trace = straddle
             .trace_weight(kind)
             .map(|weight| (weight.clone(), points.r_bit.clone()));
@@ -206,7 +204,6 @@ impl StraddleReads {
             certificate,
             draws,
             codes,
-            class_sum,
             trace,
             base,
         }))
@@ -215,6 +212,12 @@ impl StraddleReads {
     /// `Σ_T K_T·Σ_{g ∈ T} eq(point, g)`, the extension of the tiles' codes.
     pub(super) fn codes_at(&self, point: &[F128]) -> Result<F128, PortError> {
         code_mass(&self.codes, point)
+    }
+
+    /// The clear class sum, the codes at `u`; a gated family reads its codes
+    /// per record instead.
+    pub(super) fn class_sum(&self) -> Result<F128, PortError> {
+        self.codes_at(&self.draws.u)
     }
 
     pub(super) fn certificate(&self) -> Result<&MirrorCertificate, PortError> {
@@ -244,7 +247,7 @@ impl StraddleReads {
     }
 }
 
-fn code_mass(codes: &[(DyadicTile<RecordType>, F128)], point: &[F128]) -> Result<F128, PortError> {
+pub(super) fn code_mass(codes: &[(DyadicTile<RecordType>, F128)], point: &[F128]) -> Result<F128, PortError> {
     (codes.iter())
         .map(|(tile, code)| {
             let high = (point.get(tile.log_size as usize..))
