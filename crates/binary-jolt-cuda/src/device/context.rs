@@ -780,15 +780,16 @@ impl ProofContext {
     ) -> Option<Handle> {
         let owner = DeviceOwner::of(self.device());
         let mut cache = graph_cache();
-        let entries = if let Some(pos) = cache.iter().position(|bucket| bucket.owner == owner) {
-            &mut cache[pos].entries
+        let pos = if let Some(pos) = cache.iter().position(|bucket| bucket.owner == owner) {
+            pos
         } else {
             cache.push(DeviceGraphBucket {
                 owner,
                 entries: Vec::new(),
             });
-            &mut cache[cache.len() - 1].entries
+            cache.len() - 1
         };
+        let entries = &mut cache[pos].entries;
         let evicted_pos = entries
             .iter()
             .position(|entry| entry.key == key)
