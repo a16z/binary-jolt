@@ -513,16 +513,16 @@ macro_rules! launchers {
         $(
             #[cfg(feature = "cuda")]
             unsafe fn $name(
-                args: *const $args,
+                args: &$args,
                 stream: $crate::device::ffi::Handle,
             ) -> $crate::device::ffi::Status {
                 $crate::device::telemetry::called($symbol);
                 // SAFETY: forwarded from the caller; the launcher copies `args`.
-                unsafe { raw::$name(args, stream) }
+                unsafe { raw::$name(std::ptr::from_ref(args), stream) }
             }
             #[cfg(not(feature = "cuda"))]
             unsafe fn $name(
-                _: *const $args,
+                _: &$args,
                 _: $crate::device::ffi::Handle,
             ) -> $crate::device::ffi::Status {
                 $crate::device::ffi::ERROR_NO_DEVICE
