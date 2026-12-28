@@ -97,7 +97,7 @@ error of `open.columns`. The static openings draw nothing and add no error.
 
 Rust opens the trace claim and the two face claims together, in one call of
 `verify_trace_stream` at the end of `open`
-(`crates/binary-jolt-verifier/src/verifier/openings.rs:199-206`). The model stands an
+(`crates/binary-jolt-verifier/src/verifier/openings.rs:211-218`). The model stands an
 oracle for each opening, `TraceOracle` for the trace and `StaticFaceOracle` for the static
 commitment, and checks the two face claims in a stage of their own after `open.columns`. That
 stage draws nothing, so its place changes no challenge and its error is zero; the WHIR proof of
@@ -110,7 +110,7 @@ the joint opening is outside the model, as for the trace. The claims that the st
 * `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-268) runs
   `memory.read` (lines 42-54), `memory.image` (55-60), `memory.value` (81-104) and
   `memory.bytecode` (106-241).
-* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:61-67` (`BytecodeFolds`) and
+* `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:61-68` (`BytecodeFolds`) and
   `finish` (lines 460-494): a committed program outputs the folds of the sent columns as
   `BytecodeFolds::Sent` (lines 484-487), which
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`

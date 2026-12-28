@@ -966,7 +966,8 @@ impl<'a, S: BitsCommitmentScheme> CheckedInputs<'a, S> {
         self.final_pc
     }
 
-    pub(crate) fn is_zero_knowledge(&self) -> bool {
+    /// Whether the admitted row is a zero-knowledge row.
+    pub fn is_zero_knowledge(&self) -> bool {
         (self.admitted_registration.as_ref()).is_some_and(RegistrationDescriptor::is_zero_knowledge)
     }
 
