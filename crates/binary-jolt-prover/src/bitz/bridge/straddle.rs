@@ -24,7 +24,6 @@ use binary_jolt_verifier::bitz::bridge::straddle::{
 };
 use binary_jolt_verifier::bitz::bridge::weights::{Omega, WORD_BITS};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
-use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
 use binary_jolt_verifier::points::equality_table;
 use binary_jolt_verifier::stages::memory::read::ports::{RamMemoryRead, RamMemoryWord};
@@ -302,7 +301,7 @@ impl Run {
         {
             let point = ValuePoint::draw(
                 geometry,
-                checked.records().map_err(BinaryJoltVerifierError::from)?,
+                checked,
                 transcript,
                 &mut vectors
                     .writing(|nonce| wire.append("straddle.value", "nonce", &nonce.to_le_bytes())),

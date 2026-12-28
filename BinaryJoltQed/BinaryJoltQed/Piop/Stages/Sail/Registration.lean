@@ -300,7 +300,7 @@ inductive HeaderError where
 
 /-! ## The checks -/
 
-/-- `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:184-191`) for a
+/-- `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:185-192`) for a
 single execution, which `admit_geometry` runs first
 (`crates/binary-jolt-verifier/src/statement/registration.rs:463`): a proof needs at least two
 cycles. -/

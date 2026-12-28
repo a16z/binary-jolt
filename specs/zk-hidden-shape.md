@@ -737,7 +737,13 @@ The following lists fix the equation and source order. A bit check on `v` means 
   in turn check `(1−a)x_h=0`, the next borrow bit and its recurrence. Check the final borrow
   gate, then one neutral equality per payload group. Decode each pointer bit by summing the
   digit indicators whose value has that bit set. The family host still proves one-hotness.
-  For both current and shifted reads map the **resulting local rank** through the capacity
+  The Zicclsm crossing classes are the first callers. Each class's host runs after the stall host
+  in increasing global ID, under one stage name, and its events carry the class's position as their member. Its
+  initial group `τ, c₀, …` has loss `ceil(log₂ B_c) + 1`, like the advice host's, and its exit
+  sends `a, a⁺`, the pointer bits `x_h`, the next pointer bits `x_h⁺` and the borrows
+  `b_1..b_t` in that order, with `b_0 = 0` and `b_(h+1)` the borrow out of pointer bit `h` of
+  `x − x⁺`, so the final gate makes active pointers strictly increase. Digit value `v` has indicator `v − 1` within its block, as in the clear pointer
+  decoding. For both current and shifted reads map the **resulting local rank** through the capacity
   tiles before addressing a shared table. For class-local tables use
   `crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable::pieces`.
   Extend all local columns by zero beyond `B_c`. Use `D P_B(u)` for a constant dummy group
@@ -755,7 +761,7 @@ The following lists fix the equation and source order. A bit check on `v` means 
   without a draw or send. For convention 3 append `1−z=0` instead. Give it the next
   equation coefficient and omit both framed-byte checks. Keep the ordinary shifted read
   with `z_A = 0` and the same exit vector. Physical padding outside `A` never participates.
-  Until the cycles and records hosts exist, the advice host runs directly after the lookup. Its
+  The advice host runs after the stall host and the records hosts. Its
   initial group `τ, c₀, …, c₃` has loss `log₂ A + 1`, and its schedule difficulty comes before
   `τ`. Its exit is one vector send of `z, z⁺, byte` in that order. For raw bytes its terminal is
   the single final pair `(1−z) · eq(τ,r) [c₀z + c₁z⁺ + c₂eq(r,0) + c₃byte]` with the public

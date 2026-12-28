@@ -23,7 +23,8 @@ use binary_jolt_zk_common::{EventId, Message, Sends, F128};
 use binary_jolt_zk_prover::{prove_changed, Seed, ZkDriver};
 use binary_jolt_zk_verifier::opening::OpeningError;
 use binary_jolt_zk_verifier::residual::{Grinds, Site};
-use binary_jolt_zk_verifier::{verify, Context, EntryError, Front, ResidualError, ResidualProof};
+use binary_jolt_zk_verifier::{verify, Context, EntryError, Front, ResidualError};
+use jolt_verifier::error::VerifierError;
 
 const ONE: F128 = F128::from_raw(1);
 
@@ -130,26 +131,12 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
     let header = binary_jolt_zk_verifier::inspect(&hidden, &context).unwrap();
     let shape = (header.log_T, header.log_K_ram);
     let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
-    let recorded = front
-        .rows(&front.plan().unwrap(), &hidden, &context)
-        .unwrap();
-    let grinds = Grinds::of(recorded.shape()).unwrap();
-    let sent = ResidualProof::read(
-        &hidden[residual.clone()],
-        residual.start,
-        &recorded,
-        &grinds,
-    );
-    let sent = sent.unwrap();
-    let residual_nonce = |nonce: usize, mask: u64| {
-        let mut changed = sent.clone();
-        changed.nonces[nonce] ^= mask;
-        let bytes = changed.to_bytes(&recorded, &grinds).unwrap();
-        [&hidden[..residual.start], &bytes, &hidden[residual.end..]].concat()
-    };
-    let flip = |at: usize| {
+    let plan = front.plan().unwrap();
+    assert!(Grinds::of(plan.shape()).unwrap().rho.is_some());
+    let rho = residual.start + 16 * plan.layout().unwrap().auxiliary.len();
+    let flip = |at: usize, mask: u8| {
         let mut bytes = hidden.clone();
-        bytes[at] ^= 1;
+        bytes[at] ^= mask;
         bytes
     };
     let stage = item("spartan.outer", "fields").start;
@@ -170,35 +157,35 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
             [&hidden[..], &[0]].concat(),
             wire(end, ProofDecodeError::TrailingBytes),
         ),
+        // A changed nonce passes a grind of b bits with probability 2^-b, so
+        // each nonce case changes a bit that this proof's grind rejects.
         (
             "the batch nonce of spartan.outer",
-            flip(item("spartan.f2", "nonce").start),
+            flip(item("spartan.f2", "nonce").start + 1, 1),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "spartan.outer", source })
                     if matches!(**source, Error::Grinding(GrindingError::PredicateFailed { site: 0 })))
             })),
         ),
-        // The upstream sum-check error has no type in this crate's
-        // dependencies, so its Debug form stands in.
         (
             "a stage round nonce",
-            flip(item("memory.value", "nonce").start),
+            flip(item("memory.value", "nonce").start + 1, 1),
             Expect::Zk(Box::new(|e| {
-                let pow = r#"StageClaimSumcheckFailed { stage: "memory.value", reason: "round 0: proof of work rejected" }"#;
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "memory.value", source })
-                    if matches!(&**source, Error::Verifier(error) if format!("{error:?}") == pow))
+                    if matches!(&**source, Error::Verifier(VerifierError::StageClaimSumcheckFailed { stage, reason })
+                        if stage == "memory.value" && reason == "round 0: proof of work rejected"))
             })),
         ),
         (
             "the residual nonce at rho",
-            residual_nonce(0, 2),
+            flip(rho, 4),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Residual(ResidualError::Grind(Site::Rho)))
             })),
         ),
         (
             "the finalizer nonce of the cells",
-            flip(opening.start),
+            flip(opening.start, 1)[..opening.start + 8].to_vec(),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Opening(OpeningError::Grind))
             })),
@@ -229,7 +216,7 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         // first WHIR rounds; no transcript draw follows a Merkle path byte.
         (
             "the opening proof",
-            flip(opening.start + 20_000),
+            flip(opening.start + 20_000, 1),
             Expect::Zk(Box::new(|e| {
                 matches!(whir(e), Some(WhirError::MerkleAuthentication { level: 0 }))
             })),

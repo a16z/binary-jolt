@@ -956,7 +956,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap();
     assert_eq!(
         first.unwrap().unwrap()[0].carry() as u64,
-        1 + pads + 70 + 129
+        2 + pads + 70 + 129
     );
     for log_T in 1..=31 {
         assert!(row.private_trace_schedule(log_T).is_ok(), "log T = {log_T}");

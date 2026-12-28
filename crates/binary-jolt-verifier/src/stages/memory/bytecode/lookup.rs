@@ -9,6 +9,7 @@ use crate::domain::{Factor, StageDomain, Sum};
 use crate::error::BinaryJoltVerifierError;
 use crate::proof::stream::{Channel, Source};
 use crate::public::bytecode::{endpoint_target, HaltTables};
+use crate::stages::memory::records;
 use crate::statement::CheckedInputs;
 use crate::transcript::absorb_send;
 use binary_jolt_arith::{BitsRow, Grid};
@@ -24,12 +25,14 @@ type Read<T> = Result<T, BinaryJoltVerifierError>;
 pub const STAGE: &str = "memory.lookup";
 pub const DEGREE: usize = 2;
 
-/// The most bytes that a zero-knowledge row's endpoint vector, lookup and stall
-/// host send, with every round's nonce and a committed program's `H(r)`.
+/// The most bytes that a zero-knowledge row's endpoint vector, lookup, stall
+/// and records hosts send, with every nonce and a committed program's `H(r)`.
 pub fn wire_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<Option<usize>> {
     let vector = endpoint_width(checked)?.checked_mul(16);
     let rounds = checked.bytecode_view()?.log_K().checked_mul(16 * DEGREE + 8);
-    let stall = stall::wire_allowance(checked.log_T());
+    let records = records::wire_allowance(checked.log_T(), &records::classes(checked)?);
+    let stall = stall::wire_allowance(checked.log_T()).zip(records);
+    let stall = stall.and_then(|(stall, records)| stall.checked_add(records));
     let lookup = vector.zip(rounds).and_then(|(v, r)| v.checked_add(r)?.checked_add(16));
     Ok(lookup.zip(stall).and_then(|(lookup, stall)| lookup.checked_add(stall)))
 }
@@ -75,7 +78,7 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     let coefficients = draw(&mut channel.transcript)?;
     let target = endpoint_target(domain, &f, coefficients);
     let schedule = DegreeSchedule::binary_uniform(h.len(), DEGREE);
-    let (r, claim) = channel.reduce_framed_in(STAGE, true, &schedule, target, domain)?;
+    let (r, claim) = channel.reduce_framed_in(STAGE, Some(0), &schedule, target, domain)?;
     let (public, halt) = tables.at(&r).map_err(failure)?;
     let halt = if let Some(halt) = halt {
         Factor::Public(halt)

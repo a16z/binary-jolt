@@ -34,6 +34,16 @@ pub enum TraceRead {
     Stall { point: Vec<F128>, shift: bool },
     /// The packed increment word `Inc` at `point`.
     Increment { point: Vec<F128> },
+    /// `Σ_i eq(point, i) v_(i + shift)` over the `len` bits `v` of the shape
+    /// stream's Classes range from its bit `start`, zero from `v_len` on.
+    Classes {
+        start: u64,
+        len: u64,
+        point: Vec<F128>,
+        shift: bool,
+    },
+    /// The sum of the weighted trace bits, each at its `(column, row)`.
+    Cells(Vec<((usize, u64), F128)>),
 }
 
 /// A vector whose original wire message is absorbed after the terminal check.

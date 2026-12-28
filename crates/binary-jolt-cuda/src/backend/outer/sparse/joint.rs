@@ -743,10 +743,11 @@ impl JointBatch {
             .map(|member| Some(member.outer_product()?.tau.to_vec()))
             .collect::<Option<Vec<_>>>()
             .ok_or(OuterError::Relation)?;
+        let reservations = self.records.reservations();
         let shape = OuterShape {
             sparse: prologue.map_or(&[][..], SparsePrologue::members),
             auxiliary: draw.as_ref(),
-            records: &self.records,
+            records: &reservations,
         };
         let outer = Outer::new(batch.clone(), challenges.clone(), taus, shape)
             .map_err(SumcheckError::backend)?;

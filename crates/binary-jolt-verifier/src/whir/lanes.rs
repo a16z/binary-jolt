@@ -6,6 +6,7 @@ use super::error::{try_vec, WhirError, WhirPart};
 use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
 use crate::grinding::GrindBits;
+use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 
 /// What each level's lanes hold besides their messages, and on which domain.
@@ -307,13 +308,31 @@ pub fn front_pads(log_T: u32, log_K_bytecode: usize, log_K_ram: usize) -> Option
     Some(pads + 17 + chains + b.saturating_sub(1) + u64::from(d_b >= 2))
 }
 
-/// `W`, the shape bits of a public Single without advice or reserved classes: the
-/// endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p` of `2^log_T` bits
-/// (`specs/zk-whir.md`, "Ordinary layout"). Its integer stream is empty.
-pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
+/// `A_t`, the crossing records that a private trace row at `log_T` prices:
+/// `2^(log_T − 4)`, and at least the least power of two that admits one record
+/// per crossing class (`specs/zk-whir.md`, "Ordinary layout").
+pub fn classes_allowance(log_T: u32) -> Option<u64> {
+    let floor = u64::try_from(RecordType::STRADDLE_CLASSES).ok()?;
+    let allowance = 1u64.checked_shl(log_T.saturating_sub(4))?;
+    Some(allowance.max(floor.checked_next_power_of_two()?))
+}
+
+/// The first bit of the Classes range in the shape stream of a public Single:
+/// after the endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p`
+/// of `2^log_T` bits (`specs/zk-whir.md`, "Ordinary layout").
+pub fn classes_start(log_T: u32, n_bc: usize) -> Option<u64> {
     1u64.checked_shl(log_T)?
         .checked_add(64)?
         .checked_add(u64::try_from(n_bc).ok()?)
+}
+
+/// `W`, the shape bits of a public Single without advice: the Classes range
+/// of `1 + log_T` bits for each of the [`classes_allowance`] records after
+/// [`classes_start`]. The reserved crossing classes fill the range from its
+/// start, and the integer stream is empty.
+pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
+    let classes = classes_allowance(log_T)?.checked_mul(u64::from(log_T) + 1)?;
+    classes_start(log_T, n_bc)?.checked_add(classes)
 }
 
 /// The public fields a version-1 public private single carries at level 0: the shape

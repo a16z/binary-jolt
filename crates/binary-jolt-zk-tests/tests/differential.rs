@@ -22,7 +22,7 @@ mod binary_fixture;
 use binary_jolt_trace as segment_replay;
 
 use bigint_fixture::Call;
-use binary_jolt_arith::family::capacity::Reservations;
+use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::{Addon, Bytecode, Configuration, Layout, TraceExponent};
 use binary_jolt_isa::decode_instruction;
 use binary_jolt_prover::backend::BinaryJoltBackend;
@@ -74,6 +74,7 @@ use binary_jolt_zk_verifier::{
 use common::constants::RAM_START_ADDRESS;
 use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
 use std::borrow::Cow;
+use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 type Fixture<'a, S = TransparentBits> = (&'a ProverPreprocessing<S>, &'a Statement);
 
@@ -449,8 +450,9 @@ fn under_suite(
 // In every public configuration outside BitZ, a second seed changes the bytes
 // of one trace, a second trace of the same shape keeps every section's offset
 // through the start of the opening, whose length follows its distinct query
-// positions, and both verify. In the configurations with Zbc, Xgf128 or
-// Zicclsm, the Zbc, Xgf128 and straddle guests reserve a record class and are
+// positions, and both verify. The Zicclsm guest with four crossing loads and
+// four stores proves and verifies, and two of its traces keep equal offsets. In the configurations
+// with Zbc or Xgf128, the guest reserves a class without a records host and is
 // refused.
 #[test]
 fn kind_8_proof_verifies_and_refuses_tampered_openings() {
@@ -604,37 +606,62 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         if configuration.m() || configuration.xbigint() {
             continue;
         }
-        let prove = |immediate, seed| {
-            let words = vec![asm::addi(5, 0, immediate), asm::jolt_success()];
-            let (statement, zk, witness, _) =
-                fixture(Program::ShiftXor, 1, words, 0, public, configuration);
+        let verified = |zk: &ProverPreprocessing<ZkDriver>,
+                        statement: &Statement,
+                        witness: &BinaryJoltWitness,
+                        seed| {
             let seed = Seed::new([seed; 32]);
-            let run = || binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
+            let run = || binary_jolt_zk_prover::prove(zk, statement, witness, &backend, seed);
             let (proof, mut items) = capture(run);
             let (proof, verifier) = (proof.unwrap(), zk.verifier());
             let digest = verifier.admission().selected_row().digest();
-            let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0);
+            let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0);
             verify(&proof, &context.unwrap(), verifier).unwrap();
             let items = items.pop().unwrap().into_iter();
             let layout = items.map(|item| (item.label, item.range.start));
             (proof, layout.collect::<Vec<_>>())
+        };
+        let prove = |immediate, seed| {
+            let words = vec![asm::addi(5, 0, immediate), asm::jolt_success()];
+            let (statement, zk, witness, _) =
+                fixture(Program::ShiftXor, 1, words, 0, public, configuration);
+            verified(&zk, &statement, &witness, seed)
         };
         let (proof, layout) = prove(1, 7);
         assert_ne!(prove(1, 8).0, proof);
         assert_eq!(prove(2, 7).1, layout);
         if configuration.zbc() || configuration.xgf128() || configuration.zicclsm() {
             let admission = Admission::fixture::<ZkBits>(configuration, public);
-            let prepare = binary_fixture::prepare_with_scheme::<ZkDriver>;
-            let guest = prepare(configuration, public, (), &admission);
-            let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
-            let seed = Seed::new([7; 32]);
-            let refused = binary_jolt_zk_prover::prove(zk, statement, witness, &backend, seed);
-            assert!(matches!(
-                refused,
-                Err(BodyError::Entry(EntryError::Verifier(
-                    BinaryJoltVerifierError::Descriptor(DomainError::Context("reserved classes"))
-                )))
-            ));
+            let guest = |stored| {
+                let mut words = binary_fixture::guest_words(configuration);
+                if let Some(at) = words.iter().position(|w| *w == asm::addi(19, 0, 7)) {
+                    words[at] = asm::addi(19, 0, stored);
+                    let crossings = [asm::sd(18, 19, 7), asm::ld(19, 18, 7)].repeat(3);
+                    let _ = words.splice(at + 3..at + 3, crossings);
+                }
+                let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+                let prepare = binary_fixture::prepare_elf_with_scheme::<ZkDriver>;
+                prepare(&elf, configuration, public, &[], (), &admission)
+            };
+            let (seven, nine) = (guest(7), guest(9));
+            let (zk, statement, witness) = (&seven.preprocessing, &seven.statement, &seven.witness);
+            if configuration.zbc() || configuration.xgf128() {
+                let seed = Seed::new([7; 32]);
+                let refused = binary_jolt_zk_prover::prove(zk, statement, witness, &backend, seed);
+                assert!(matches!(
+                    refused,
+                    Err(BodyError::Entry(EntryError::Verifier(
+                        BinaryJoltVerifierError::Descriptor(DomainError::Context(
+                            "reserved classes"
+                        ))
+                    )))
+                ));
+            } else {
+                let (_, layout) = verified(zk, statement, witness, 7);
+                assert!(layout.iter().any(|(label, _)| *label == "memory.records"));
+                let other = verified(&nine.preprocessing, &nine.statement, &nine.witness, 7);
+                assert_eq!(other.1, layout);
+            }
         }
     }
 }
@@ -660,7 +687,7 @@ const HIDDEN_ONLY: [(usize, &str, usize); 6] = [
 // keep: (c) at both ends of the admitted trace range, the plan of an RV64I
 // front without records has the closed form's pads and intermediates, and the
 // scheduled level-0 carry holds them with the shape, residual and bridge cells.
-// The ZK row admits only public programs, whose bytecode, encoded rows and
+// The entry refuses more crossing records than the Classes allowance. The ZK row admits only public programs, whose bytecode, encoded rows and
 // halt table each hold `2^n` entries: this one-instruction front peaks at
 // 2.6 GB at `n = 24`, so the admitted 28 would need about 41 GB.
 #[test]
@@ -698,6 +725,21 @@ fn private_trace_carry_covers_the_front() {
         let verifier = verifier.with_descriptor(digest).unwrap();
         for t in [1, 28] {
             let shape = (TraceExponent::try_from(t).unwrap(), ram as u8);
+            let over = Reservation::new(RecordType::StraddleLoad(0), 128).unwrap();
+            let over = Front::new(
+                &verifier,
+                &statement,
+                shape,
+                Reservations::new([over]).unwrap(),
+            );
+            let refused = matches!(
+                over,
+                Err(EntryError::Classes {
+                    records: 128,
+                    allowance: 64
+                })
+            );
+            assert_eq!(refused, t == 1);
             let front = Front::new(&verifier, &statement, shape, Reservations::default()).unwrap();
             let plan = front.plan().unwrap();
             let pads = plan.layout().unwrap().num_pads;

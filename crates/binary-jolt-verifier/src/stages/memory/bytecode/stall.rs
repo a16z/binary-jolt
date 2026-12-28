@@ -56,7 +56,7 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     let (tau, coefficients) = draw(&mut channel.transcript, checked.log_T())?;
     let schedule = DegreeSchedule::binary_uniform(tau.len(), DEGREE);
     let zero = domain.constant(F128::zero());
-    let (rho, claim) = channel.reduce_framed_in(STAGE, true, &schedule, zero, domain)?;
+    let (rho, claim) = channel.reduce_framed_in(STAGE, Some(0), &schedule, zero, domain)?;
     let sent = channel.stream.values::<EXIT>()?;
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&exit_event());

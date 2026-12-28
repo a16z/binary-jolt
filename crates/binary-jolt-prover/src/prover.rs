@@ -673,6 +673,7 @@ fn prove_in_execution_with<
 }
 
 mod batches;
+pub use batches::records::{classes as crossing_records, ClassRecords};
 pub use batches::stall::column as stall_column;
 use batches::Start;
 #[cfg(feature = "test-utils")]

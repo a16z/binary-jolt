@@ -22,12 +22,13 @@ use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::whir::lanes::{
-    padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
+    classes_start, padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
 };
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_zk_common::residual::eq_table;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{AffineRow, PadIndex, ResidualVar, F128};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
 const BITS: usize = 128;
@@ -67,13 +68,15 @@ pub fn shape_cells(log_T: u32, n_bc: usize) -> Option<usize> {
 /// Where level 0 of a private trace holds what the opening weighs: `main`
 /// cells, of which the clear trace of `2^t` cycles fills the first
 /// `2^(t + 1)`, then the carried fields, which are the shape cells of
-/// `shape_bits` bits, the `private` pads and residual cells from `pads` on,
-/// and the bridge, all below `prefix`; and the finalizer's sites.
+/// `shape_bits` bits whose Classes range starts at bit `classes`, the
+/// `private` pads and residual cells from `pads` on, and the bridge, all below
+/// `prefix`; and the finalizer's sites.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Coordinates {
     t: u32,
     main: usize,
     shape_bits: u64,
+    classes: u64,
     pads: usize,
     private: usize,
     prefix: usize,
@@ -100,6 +103,7 @@ impl Coordinates {
                 t: log_T,
                 main,
                 shape_bits: single_shape_bits(log_T, n_bc)?,
+                classes: classes_start(log_T, n_bc)?,
                 pads,
                 private,
                 prefix: usize::try_from(lanes.prefix().get()).ok()?,
@@ -148,7 +152,7 @@ impl Coordinates {
         })
     }
 
-    /// The bit terms of `read` on the clear span or the stall column, and the
+    /// The bit terms of `read` on the clear span or the shape stream, and the
     /// public constant that its substitutions move to the target.
     fn read(&self, read: &TraceRead) -> Result<(Vec<Bits>, F128), OpeningError> {
         match read {
@@ -165,6 +169,38 @@ impl Coordinates {
                 Ok((vec![(0, cells, bits)], ZERO))
             }
             TraceRead::Stall { point, shift } => self.stall(self.span(point)?, *shift),
+            TraceRead::Classes {
+                start,
+                len,
+                point,
+                shift,
+            } => {
+                let weights = eq_table(point);
+                let first = self.classes.checked_add(*start);
+                let end = first.and_then(|first| first.checked_add(*len));
+                let (Some(first), true) = (first, end.is_some_and(|end| end <= self.shape_bits))
+                else {
+                    return Err(OpeningError::Layout);
+                };
+                let main = self.main as u64 * BITS as u64;
+                let bits = (u64::from(*shift)..*len).map(|j| {
+                    let weight = usize::try_from(j - u64::from(*shift)).ok();
+                    let weight = weight.and_then(|i| weights.get(i).copied());
+                    Ok((main + first + j, weight.ok_or(OpeningError::Layout)?))
+                });
+                Ok((sparse(bits)?, ZERO))
+            }
+            TraceRead::Cells(cells) => {
+                let rows = 1u64.checked_shl(self.t).ok_or(OpeningError::Layout)?;
+                let bits = cells.iter().map(|&((column, row), weight)| {
+                    let column = u64::try_from(column).ok().filter(|&c| c < 2 * BITS as u64);
+                    match column.filter(|_| row < rows) {
+                        Some(column) => Ok((2 * BITS as u64 * row + column, weight)),
+                        None => Err(OpeningError::Layout),
+                    }
+                });
+                Ok((sparse(bits)?, ZERO))
+            }
         }
     }
 
@@ -178,7 +214,7 @@ impl Coordinates {
     }
 
     /// The read `Σ_i eq(r, i) p_(i + shift)` of the stall column, whose bit
-    /// `p_i` is shape stream bit `W − 2^t + i`, with `p_T = 1`. The weight
+    /// `p_i` is shape stream bit `64 + n_bc + i`, with `p_T = 1`. The weight
     /// `eq(r_lo, i_lo)·eq(r_hi, i_hi)` of a stream run splits into two rank-one
     /// terms at the cell boundary; a shifted read cancels the bit past `p` and
     /// moves `eq(r, T − 1)` to the target.
@@ -189,10 +225,7 @@ impl Coordinates {
         let low = eq_table(&low);
         let cells = eq_table(high);
         let rows = 1u64.checked_shl(self.t).ok_or(OpeningError::Layout)?;
-        let first = self
-            .shape_bits
-            .checked_sub(rows)
-            .ok_or(OpeningError::Layout)?;
+        let first = self.classes.checked_sub(rows).ok_or(OpeningError::Layout)?;
         let first = first + u64::from(shift);
         let at = |bit: u64| {
             let cell = usize::try_from(bit / BITS as u64).ok();
@@ -235,6 +268,26 @@ impl Coordinates {
 /// A bit term of rank one: weight `cells[x]·bits[j]` on bit `j` of cell
 /// `start + x`.
 type Bits = (usize, Vec<F128>, [F128; BITS]);
+
+/// One bit term per cell of the weights on single bits, each at the level-0
+/// bit `128·cell + j`, in increasing cell order.
+fn sparse(
+    weights: impl IntoIterator<Item = Result<(u64, F128), OpeningError>>,
+) -> Result<Vec<Bits>, OpeningError> {
+    let mut cells = BTreeMap::<usize, [F128; BITS]>::new();
+    for weight in weights {
+        let (bit, weight) = weight?;
+        let cell = usize::try_from(bit / BITS as u64).map_err(|_| OpeningError::Layout)?;
+        let bits = cells.entry(cell).or_insert([ZERO; BITS]);
+        if let Some(slot) = bits.get_mut((bit % BITS as u64) as usize) {
+            *slot += weight;
+        }
+    }
+    Ok(cells
+        .into_iter()
+        .map(|(cell, bits)| (cell, vec![ONE], bits))
+        .collect())
+}
 
 /// A bit term of rank one: weight `cells[x]·bits[j]` on bit `j` of cell
 /// `start + x`, with the term `Ψ[m][k] = Σ_j d_k(β_m bits[j]) α_j` of the

@@ -26,7 +26,7 @@ pub(super) fn prove(
         return Ok(());
     };
     let variables = advice.len().trailing_zeros() as usize;
-    grind(loss(variables), 0, (transcript, wire))?;
+    grind(loss(variables), 0, STAGE, (transcript, wire))?;
     let (tau, [c0, c1, c2, c3]) = draw(transcript, variables)?;
     let next = |i: usize| advice.get(i + 1).map_or(F128::zero(), |[z, _]| *z);
     let mut rows: Vec<[F128; 5]> = (equality_table(&tau)?.into_iter().zip(&advice).enumerate())
@@ -52,7 +52,7 @@ pub(super) fn prove(
         let sent = sends.send(&event, &coefficients);
         wire.fields(STAGE, &sent);
         absorb_send(transcript, &sent);
-        grind(DEGREE, round, (transcript, wire))?;
+        grind(DEGREE, round, STAGE, (transcript, wire))?;
         let r = (transcript.challenge()).map_err(BinaryJoltVerifierError::from)?;
         rows = (rows.as_chunks::<2>().0.iter())
             .map(|[low, high]| std::array::from_fn(|k| bind_pair(low[k], high[k], r)))
@@ -69,16 +69,18 @@ pub(super) fn prove(
     Ok(())
 }
 
-/// Grinds a site of `loss` and writes its nonce when the difficulty is positive.
-fn grind(
+/// Grinds a site of `loss` and writes its nonce under `stage` when the
+/// difficulty is positive.
+pub(super) fn grind(
     loss: usize,
     round: usize,
+    stage: &'static str,
     (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
 ) -> Result<(), BinaryJoltProverError> {
     let mut nonce = Vec::new();
     grind_round::<F128, _>(loss, round, &mut nonce, transcript).map_err(ProverError::from)?;
     for word in nonce {
-        wire.append(STAGE, "nonce", &word.to_le_bytes());
+        wire.append(stage, "nonce", &word.to_le_bytes());
     }
     Ok(())
 }

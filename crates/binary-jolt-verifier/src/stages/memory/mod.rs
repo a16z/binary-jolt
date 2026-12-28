@@ -9,3 +9,4 @@ pub mod value;
 pub mod bytecode;
 #[rustfmt::skip]
 pub mod prefix;
+pub mod records;

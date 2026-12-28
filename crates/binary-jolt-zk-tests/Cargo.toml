@@ -26,5 +26,6 @@ binary-jolt-zk-prover = { path = "../binary-jolt-zk-prover", features = [
 ] }
 binary-jolt-zk-verifier = { path = "../binary-jolt-zk-verifier" }
 common.workspace = true
+jolt-verifier.workspace = true
 num-bigint = { workspace = true, features = ["std"] }
 tracer = { workspace = true, features = ["std", "test-utils"] }

@@ -33,7 +33,7 @@ checks it models are the registration digest
 metadata (`crates/binary-jolt-verifier/src/key.rs:494`). The header's checks are the
 registration digest the header carries, the trace exponent and the RAM exponent
 (`crates/binary-jolt-verifier/src/proof/execution_header/stream.rs:526-551`). The registration
-checks are `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:184-191`),
+checks are `Statement::check_cycles` (`crates/binary-jolt-verifier/src/statement.rs:185-192`),
 `validate_context` (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:173-205`)
 and `validate_statement_caps`
 (`crates/binary-jolt-verifier/src/admission/descriptor/production.rs:95-132`) of
@@ -81,7 +81,7 @@ says nothing about Rust's error values.
 The verifier holds a `ProgramKey` (`crates/binary-jolt-verifier/src/key.rs:344-352`): the inner
 program digest, the eight metadata words and the static commitment. Both modes run the same
 admission (`CheckedInputs::check_header_geometry` and `check_finish`,
-`crates/binary-jolt-verifier/src/statement.rs:649-752`) on `preprocessing.program().metadata()`,
+`crates/binary-jolt-verifier/src/statement.rs:650-753`) on `preprocessing.program().metadata()`,
 which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.rs:281-286`).
 `committedAdmit` runs, in Rust's order:
 
@@ -92,15 +92,15 @@ which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.r
   (`crates/binary-jolt-verifier/src/key.rs:247-257`,
   `crates/binary-jolt-arith/src/bytecode/table.rs:96-115`);
 * the header and layout checks of public admission, at the key's `b` and lowest address
-  (`crates/binary-jolt-verifier/src/statement.rs:665-671`);
+  (`crates/binary-jolt-verifier/src/statement.rs:666-672`);
 * the device checks, against the key's lowest address: no trusted or untrusted advice
   (`committedAdviceCheck`), then the checks of `Verifier.checkMemoryBounds`
-  (`crates/binary-jolt-verifier/src/statement.rs:132-170`);
+  (`crates/binary-jolt-verifier/src/statement.rs:133-171`);
 * the I/O range and the image region of the key
-  (`crates/binary-jolt-verifier/src/statement.rs:96-117`);
+  (`crates/binary-jolt-verifier/src/statement.rs:97-118`);
 * the code range of the key's PC base and extent
-  (`crates/binary-jolt-verifier/src/statement.rs:118-125`);
-* `check_final_pc` on the key's grid (`crates/binary-jolt-verifier/src/statement.rs:553-585`);
+  (`crates/binary-jolt-verifier/src/statement.rs:119-126`);
+* `check_final_pc` on the key's grid (`crates/binary-jolt-verifier/src/statement.rs:554-586`);
 * the advice regions and the protected words, which Rust computes in `memory.read`
   (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`), as
   `Verifier.admitChecks` does.
@@ -318,7 +318,7 @@ with no program. The advice enters admission only through its lengths: the state
 the untrusted advice length
 (`crates/binary-jolt-verifier/src/admission/descriptor/production.rs:109-114`), and
 `Statement::check_device` rejects nonempty advice
-(`crates/binary-jolt-verifier/src/statement.rs:137-140`). -/
+(`crates/binary-jolt-verifier/src/statement.rs:138-141`). -/
 structure CommittedDevice where
   /-- `device.memory_layout`. -/
   memoryLayout : BinaryJoltQed.Verifier.Transcript.MemoryLayout
@@ -347,7 +347,7 @@ inductive CommittedCheckError where
   | admission (e : AdmissionError)
 
 /-- **The advice check** of `Statement::check_device`
-(`crates/binary-jolt-verifier/src/statement.rs:137-140`): the single-execution statement carries
+(`crates/binary-jolt-verifier/src/statement.rs:138-141`): the single-execution statement carries
 no trusted and no untrusted advice. -/
 def committedAdviceCheck (dev : CommittedDevice) : Except CommittedCheckError Unit :=
   if dev.trustedAdviceLen = 0 ∧ dev.untrustedAdviceLen = 0 then .ok () else .error .adviceNotEmpty
@@ -366,7 +366,7 @@ theorem committedAdviceCheck_ofStatement (st : Statement) :
   rfl
 
 /-- **The device checks at the key's lowest address** (`Statement::check_device`,
-`crates/binary-jolt-verifier/src/statement.rs:141-170`, after the advice check at lines 137-140,
+`crates/binary-jolt-verifier/src/statement.rs:142-171`, after the advice check at lines 137-140,
 `committedAdviceCheck`):
 the checks of `Verifier.checkMemoryBounds`, with the lowest address of the key in place of the
 program's. -/
@@ -384,7 +384,7 @@ def committedMemoryBounds (key : CommittedKey) (dev : CommittedDevice) (logKRam 
 /-- **The admission checks of the committed verifier after registration** on a key, a device
 and a header: the checks of `Verifier.admitChecks`, in the same order, with every program field
 read from the key's metadata (`CheckedInputs::check_header_geometry`, `check_finish`,
-`crates/binary-jolt-verifier/src/statement.rs:649-752`), with the advice check of
+`crates/binary-jolt-verifier/src/statement.rs:650-753`), with the advice check of
 `Statement::check_device` before the device checks. Rust runs the registration checks of
 `admit_geometry` first (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`,
 called at `crates/binary-jolt-verifier/src/statement/registration/native.rs:113-122`); this
