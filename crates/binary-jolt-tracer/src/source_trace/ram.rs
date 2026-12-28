@@ -401,6 +401,32 @@ impl SourceMemory {
         )
     }
 
+    /// Writable RAM window below `store_floor` (`.data`/`.bss`) that clears
+    /// program text, protected words, and the stack canary.
+    #[cfg(feature = "transpile-experimental")]
+    pub(crate) fn data_store_window(&self, code_end: u64, ram_end: u64) -> (u64, u64) {
+        let layout = &self.jolt_device.memory_layout;
+        let protected_end = self
+            .source_protected_words
+            .as_ref()
+            .and_then(|words| words.ranges().last())
+            .map_or(0, |range| range.end);
+        let protected_end = u128::from(layout.get_lowest_address()) + u128::from(protected_end) * 8;
+        let Some(lo) = code_end
+            .max(u64::try_from(protected_end).unwrap_or(u64::MAX))
+            .max(RAM_START_ADDRESS)
+            .checked_next_multiple_of(8)
+        else {
+            return (0, 0);
+        };
+        let hi = (layout.stack_end & !7).min(ram_end);
+        if lo < hi {
+            (lo, hi)
+        } else {
+            (0, 0)
+        }
+    }
+
     fn source_word_is_protected(&self, address: u64) -> bool {
         protected_word(
             &self.jolt_device.memory_layout,
