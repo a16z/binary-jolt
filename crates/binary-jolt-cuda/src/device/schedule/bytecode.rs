@@ -971,11 +971,6 @@ impl Translation {
         Ok(Self { events, written })
     }
 
-    #[cfg(test)]
-    pub(crate) fn events(&self) -> &[(Action, EventId<'static>)] {
-        &self.events
-    }
-
     /// Checks that the plan skips every input slot of `schedule`, which the
     /// schedule's values derive, and marks as derived each computed slot
     /// whose cell the plan skips.

@@ -132,7 +132,7 @@ impl ProvingBackend for Probe<'_> {
         let reserved = witness.layout().configuration().xkeccak();
         let encoded = events::encode(kernels, witness, checked.port_plan())?;
         assert_eq!(encoded.records, self.events);
-        assert!(encoded.deltas.is_empty());
+        assert_eq!(encoded.deltas, [] as [u64; 0]);
         if reserved {
             assert_eq!(checked.families().keccak_ports().len(), 1);
             assert_eq!(
