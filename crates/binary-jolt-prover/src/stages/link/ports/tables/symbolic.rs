@@ -131,7 +131,10 @@ impl PortWitness<'_> {
         if self.points.r_bit.len() != 6 {
             return Err(port_error("r_bit must have 6 coordinates"));
         }
-        let (keys, sent) = self.collect_keys(members)?;
+        let (keys, sent) = {
+            let _span = tracing::info_span!("mext.ports.symbolic.collect_keys").entered();
+            self.collect_keys(members)?
+        };
         let all_keys: Vec<&TableKey> = (keys.iter().flatten().chain(&sent))
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -142,17 +145,23 @@ impl PortWitness<'_> {
             .map(|(index, &key)| (key, index))
             .collect();
 
-        let reads = self.lane_reads(&all_keys)?;
+        let reads = {
+            let _span = tracing::info_span!("mext.ports.symbolic.lane_reads").entered();
+            self.lane_reads(&all_keys)?
+        };
         let mut symbolic_tables = Vec::with_capacity(all_keys.len());
         let mut table_specs = Vec::with_capacity(all_keys.len());
-        for &key in &all_keys {
-            let table = self.lower_symbolic_table(key, &reads, lanes, records, calls)?;
-            table_specs.push(PortTableSpec {
-                column: key.column,
-                lane_start: table.lane_start,
-                lane_end: table.lane_end,
-            });
-            symbolic_tables.push(table);
+        {
+            let _span = tracing::info_span!("mext.ports.symbolic.lower_tables").entered();
+            for &key in &all_keys {
+                let table = self.lower_symbolic_table(key, &reads, lanes, records, calls)?;
+                table_specs.push(PortTableSpec {
+                    column: key.column,
+                    lane_start: table.lane_start,
+                    lane_end: table.lane_end,
+                });
+                symbolic_tables.push(table);
+            }
         }
 
         let mut offsets = Vec::with_capacity(members.len());
@@ -220,30 +229,34 @@ impl PortWitness<'_> {
             }
         }
 
-        let all_lists: Vec<Vec<usize>> = raw_member_terms
-            .iter()
-            .flat_map(|terms| terms.iter().map(|(_, factors)| factors.clone()))
-            .collect();
-        let mut dag = SymbolicDagBuilder::new(symbolic_tables.len(), &all_lists);
-        let mut built_members = Vec::with_capacity(members.len());
-        for (((member, offset), columns), raw_terms) in members
-            .iter()
-            .zip(offsets)
-            .zip(member_columns)
-            .zip(raw_member_terms)
-        {
-            let terms = raw_terms
-                .into_iter()
-                .map(|(coeff, factors)| (coeff, dag.insert(&factors)))
+        let (nodes, built_members) = {
+            let _span = tracing::info_span!("mext.ports.symbolic.dag_build").entered();
+            let all_lists: Vec<Vec<usize>> = raw_member_terms
+                .iter()
+                .flat_map(|terms| terms.iter().map(|(_, factors)| factors.clone()))
                 .collect();
-            built_members.push(SymbolicPortMember {
-                relation: member.check().relation(),
-                degrees: member.check().degrees(),
-                offset,
-                columns,
-                terms,
-            });
-        }
+            let mut dag = SymbolicDagBuilder::new(symbolic_tables.len(), &all_lists);
+            let mut built_members = Vec::with_capacity(members.len());
+            for (((member, offset), columns), raw_terms) in members
+                .iter()
+                .zip(offsets)
+                .zip(member_columns)
+                .zip(raw_member_terms)
+            {
+                let terms = raw_terms
+                    .into_iter()
+                    .map(|(coeff, factors)| (coeff, dag.insert(&factors)))
+                    .collect();
+                built_members.push(SymbolicPortMember {
+                    relation: member.check().relation(),
+                    degrees: member.check().degrees(),
+                    offset,
+                    columns,
+                    terms,
+                });
+            }
+            (dag.into_nodes(), built_members)
+        };
 
         let mut opened = BTreeMap::new();
         for (key, &table) in &distinct {
@@ -264,7 +277,7 @@ impl PortWitness<'_> {
             records,
             live,
             symbolic_tables,
-            dag.into_nodes(),
+            nodes,
             opened.clone(),
             built_members,
         ));
