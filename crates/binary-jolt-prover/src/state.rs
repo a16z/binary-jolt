@@ -271,9 +271,8 @@ impl<D: DigitWord> BinaryProofState<D> {
         static_rows: Option<StaticRows>,
     ) -> Result<Self, KernelError<F128>> {
         let common = trace.plane_view();
-        let view = trace.replay();
         Ok(Self {
-            trace: view,
+            trace: trace.replay(),
             source: SharedSource::default(),
             preparation: SourcePreparation::Cpu,
             scope: ProofScope::issue()?,
@@ -357,15 +356,8 @@ impl<D: DigitWord> BinaryProofState<D> {
             violation: LifecycleViolation::Unwritten,
         })
     }
-}
-
-impl<D: DigitWord> BinaryProofState<D> {
     pub(crate) fn prover_self_checks(&self) -> bool {
-        match &self.trace {
-            ReplayInput::Host(_) => true,
-            #[cfg(any(test, feature = "test-utils"))]
-            ReplayInput::DeviceOnly { .. } => false,
-        }
+        matches!(self.trace, ReplayInput::Host(_))
     }
 
     pub fn with_preparation(mut self, preparation: SourcePreparation) -> Self {
@@ -422,11 +414,7 @@ impl<D: DigitWord> BinaryProofState<D> {
             self.prepare_source().map(|_| ())
         }
     }
-}
 
-/// Batch `reduce.cycles`'s inputs for a backend that proves its chunk members.
-/// The RAM chunks come from [`BinaryProofState::take_ram_group`].
-impl<D: DigitWord> BinaryProofState<D> {
     /// The source's bytecode chunks, given out once, after [`Self::prepare_source`].
     pub fn take_bytecode_group(&mut self) -> Result<PresentGroup, KernelError<F128>> {
         self.source.take_bytecode_group()

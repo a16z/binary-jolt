@@ -55,6 +55,57 @@ pub struct ProgramSource<'a> {
 pub type CachedRoutes = (Arc<RouteTensors>, Arc<[RouterShape]>);
 type RouteCacheEntry = ((Layout, Layout, bool), CachedRoutes);
 
+#[derive(Default)]
+pub(crate) struct RouteCache(Mutex<Vec<RouteCacheEntry>>);
+
+impl RouteCache {
+    fn get_or_build<E>(
+        &self,
+        columns: &TraceLayout,
+        layout: &Layout,
+        straddle_load: bool,
+        build: impl FnOnce() -> Result<CachedRoutes, E>,
+    ) -> Result<CachedRoutes, E> {
+        #[cfg(feature = "test-utils")]
+        if straddle_control_disabled_for_test() {
+            return build();
+        }
+        let key = (columns.layout(), layout, straddle_load);
+        let find = |cache: &[RouteCacheEntry]| {
+            cache
+                .iter()
+                .find(|((t, d, l), _)| (t, d, *l) == key)
+                .map(|(_, v)| v.clone())
+        };
+        if let Some(hit) = find(&self.0.lock().unwrap_or_else(PoisonError::into_inner)) {
+            return Ok(hit);
+        }
+        let built = build()?;
+        let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hit) = find(&cache) {
+            return Ok(hit);
+        }
+        cache.push(((key.0.clone(), key.1.clone(), key.2), built.clone()));
+        Ok(built)
+    }
+
+    pub(crate) fn route_shapes(
+        &self,
+        columns: &TraceLayout,
+        layout: &Layout,
+        straddle_load: bool,
+    ) -> Result<CachedRoutes, BinaryJoltProverError> {
+        self.get_or_build(columns, layout, straddle_load, || {
+            let routes = Arc::new(RouteTensors::lane(layout, straddle_load)?);
+            let shapes = tracing::info_span!("router.shapes")
+                .in_scope(|| router_shapes(columns, layout, &routes))
+                .map_err(|error| BinaryJoltProverError::Prover(error.into()))?
+                .into();
+            Ok((routes, shapes))
+        })
+    }
+}
+
 /// Immutable preprocessing shared by proofs of one program.
 /// Proofs borrow the rows, retained scheme state and witness bytecode. A committed
 /// program's rows are the whole static table and its scheme state is present; a public
@@ -64,7 +115,7 @@ pub struct ProverStatic<S: BitsCommitmentDriver> {
     pub state: Option<S::StaticProverState>,
     pub bytecode: StaticBytecode,
     pub(crate) image: Arc<Vec<(u64, u64)>>,
-    routes: Mutex<Vec<RouteCacheEntry>>,
+    pub(crate) routes: RouteCache,
 }
 
 /// A program's bytecode and its column-major view, built together once so a
@@ -180,27 +231,26 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
         program: &PublicProgram,
         bytecode: Arc<Bytecode>,
     ) -> Result<Self, ProgramKeyError<SchemeError<S>>> {
-        Ok(Self {
-            rows: Arc::clone(program.rows()),
-            state: None,
-            bytecode: static_bytecode(bytecode)?,
-            image: clone_image(program.image())?,
-            routes: Mutex::default(),
-        })
+        Self::new(
+            bytecode,
+            clone_image(program.image())?,
+            Arc::clone(program.rows()),
+            None,
+        )
     }
 
-    fn committed(
+    fn new(
         bytecode: Arc<Bytecode>,
         image: Arc<Vec<(u64, u64)>>,
         rows: Arc<Vec<BitsRow>>,
-        state: S::StaticProverState,
+        state: Option<S::StaticProverState>,
     ) -> Result<Self, ProgramKeyError<SchemeError<S>>> {
         Ok(Self {
             rows,
-            state: Some(state),
+            state,
             bytecode: static_bytecode(bytecode)?,
             image,
-            routes: Mutex::default(),
+            routes: RouteCache::default(),
         })
     }
 
@@ -212,7 +262,7 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
             state: None,
             bytecode,
             image,
-            routes: Mutex::default(),
+            routes: RouteCache::default(),
         }
     }
 
@@ -252,37 +302,7 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
         if key.static_key() != &static_key {
             return Err(ProgramKeyError::CachedCommitment);
         }
-        Self::committed(bytecode, Arc::new(image), rows, state)
-    }
-
-    fn route_cache<E>(
-        &self,
-        columns: &TraceLayout,
-        layout: &Layout,
-        straddle_load: bool,
-        build: impl FnOnce() -> Result<CachedRoutes, E>,
-    ) -> Result<CachedRoutes, E> {
-        #[cfg(feature = "test-utils")]
-        if straddle_control_disabled_for_test() {
-            return build();
-        }
-        let key = (columns.layout(), layout, straddle_load);
-        let find = |cache: &[RouteCacheEntry]| {
-            cache
-                .iter()
-                .find(|((t, d, l), _)| (t, d, *l) == key)
-                .map(|(_, v)| v.clone())
-        };
-        if let Some(hit) = find(&self.routes.lock().unwrap_or_else(PoisonError::into_inner)) {
-            return Ok(hit);
-        }
-        let built = build()?;
-        let mut cache = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(hit) = find(&cache) {
-            return Ok(hit);
-        }
-        cache.push(((key.0.clone(), key.1.clone(), key.2), built.clone()));
-        Ok(built)
+        Self::new(bytecode, Arc::new(image), rows, Some(state))
     }
 
     /// Cached `(RouteTensors, Arc<[RouterShape]>)` keyed by
@@ -293,14 +313,7 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
         layout: &Layout,
         straddle_load: bool,
     ) -> Result<CachedRoutes, BinaryJoltProverError> {
-        self.route_cache(columns, layout, straddle_load, || {
-            let routes = Arc::new(RouteTensors::lane(layout, straddle_load)?);
-            let shapes = tracing::info_span!("router.shapes")
-                .in_scope(|| router_shapes(columns, layout, &routes))
-                .map_err(|error| BinaryJoltProverError::Prover(error.into()))?
-                .into();
-            Ok((routes, shapes))
-        })
+        self.routes.route_shapes(columns, layout, straddle_load)
     }
 
     pub(crate) fn proof_state_with_shapes<D: DigitWord>(
@@ -329,7 +342,7 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
     ) -> Result<BinaryProofState<D>, KernelError<F128>> {
         let replay = trace.replay();
         let layout = trace.plane_view().layout;
-        let (_, shapes) = self.route_cache::<KernelError<F128>>(
+        let (_, shapes) = self.routes.get_or_build::<KernelError<F128>>(
             replay.layout(),
             layout,
             routes.straddle_load(),
@@ -470,7 +483,7 @@ pub(crate) fn derive_from_bytecode_descriptor<S: BitsCommitmentDriver>(
         static_key,
         admission,
     )?;
-    Ok((key, ProverStatic::committed(bytecode, image, rows, state)?))
+    Ok((key, ProverStatic::new(bytecode, image, rows, Some(state))?))
 }
 
 fn commit_static_rows<S: BitsCommitmentDriver>(

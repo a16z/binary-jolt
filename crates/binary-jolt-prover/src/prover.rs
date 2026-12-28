@@ -37,8 +37,7 @@ pub mod mutant;
 
 #[cfg(feature = "test-utils")]
 use crate::commitment::driver::VerifierSetup;
-use crate::key::ProverStatic;
-use crate::key::StaticBytecode;
+use crate::key::{ProverStatic, StaticBytecode};
 use crate::optimized::source::SourcePreparation;
 use crate::plane::clear_spare_columns;
 use crate::{
@@ -352,8 +351,7 @@ fn proof_preamble<S: BitsCommitmentDriver, T: PreparedTranscript>(
                 S::transcript_parameter_set(parameters),
             )
         })
-        .map_err(BinaryJoltVerifierError::from)
-        .map_err(BinaryJoltProverError::from)
+        .map_err(|error| BinaryJoltVerifierError::from(error).into())
 }
 
 /// Commits and proves an admitted trace; admission has fixed its digit width.

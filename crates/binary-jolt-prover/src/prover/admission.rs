@@ -826,6 +826,9 @@ pub(super) fn admit_owned_with_base_in_pool<'a, 'w, S: BitsCommitmentDriver>(
     let preallocate_rows = has_family
         && !preserve_native_bits
         && (witness.bits().len() != rows_needed || (layout_changed && !can_reuse_in_place));
+    let routes = &preprocessing.statics.routes;
+    let layout = checked.layout();
+    let straddle_load = families.has_straddle_load();
     let (ram_res, family_res, base_rows_res) =
         run_in_pool(pool, "witness admission build", || {
             let (mut ram_res, mut family_res, mut base_rows_res) = (Ok(()), Ok(None), Ok(None));
@@ -839,11 +842,7 @@ pub(super) fn admit_owned_with_base_in_pool<'a, 'w, S: BitsCommitmentDriver>(
                     });
                 }
                 scope.spawn(|_| {
-                    let _ = preprocessing.statics.route_shapes(
-                        &trace_layout,
-                        checked.layout(),
-                        families.has_straddle_load(),
-                    );
+                    let _ = routes.route_shapes(&trace_layout, layout, straddle_load);
                 });
                 if has_family {
                     family_res = inputs.build_checked(families, bigint);
