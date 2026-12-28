@@ -105,11 +105,13 @@ impl Pair {
     fn parity(
         &self,
         ctx: &ProofContext,
-        stream: Arc<dyn WhirStream>,
         aux_first: bool,
         after_trace_commit: impl FnOnce(),
         after_aux_open: impl FnOnce(),
     ) {
+        use binary_jolt_transcript::schedule::Output as WireOutput;
+        use binary_jolt_transcript::ScriptedLaneInspection;
+
         let plan = &ctx.device().plan;
         let trace_log_rows = self.trace.plan().geometry().log_rows;
         let trace_rows = rows(trace_log_rows);
@@ -141,17 +143,20 @@ impl Pair {
             commit_with_plan(aux_shape.plan().clone(), &aux_rows, &mut cpu).unwrap();
 
         let mut gpu = recorded_fixture(b"concurrent-whir");
+        let gpu_t = gpu.integer_prover_transcript();
         let arena = WhirArena::new(plan, &self.trace).unwrap();
-        stream
-            .upload(arena.rows.offset, trace_rows.as_flattened())
-            .unwrap();
-        let resident = ctx.resident_rows(trace_rows.len());
+        let staged = stage_rows(
+            ctx,
+            arena.rows.offset,
+            trace_rows.len(),
+            trace_rows.as_flattened(),
+        )
+        .unwrap();
         let (trace_commitment, gpu_trace) =
-            crate::device::whir::commit(ctx, resident, self.trace.clone(), &mut gpu).unwrap();
+            commit_claimed_with(ctx, staged, self.trace.clone(), gpu_t, None).unwrap();
         after_trace_commit();
         let staging = self.auxiliary.reserve(ctx).unwrap();
-        let (aux_commitment, gpu_aux) =
-            staging.upload(&aux_rows).unwrap().commit(&mut gpu).unwrap();
+        let (aux_commitment, gpu_aux) = staging.upload(&aux_rows).unwrap().commit(gpu_t).unwrap();
         let commit_bytes = |commitment: &WhirCommitment| {
             let mut bytes = Vec::new();
             commitment.write(&mut bytes);
@@ -167,36 +172,54 @@ impl Pair {
             Err(FoldedWhirError::Gpu(GpuError::Op(OpError::Taken { .. })))
         ));
 
-        let (trace, aux, expected_trace, expected_aux) = if aux_first {
-            let aux = gpu_aux.open(&aux_opening, &mut gpu).unwrap();
+        let (mut trace_wire, mut expected_trace_wire) =
+            (WireOutput::default(), WireOutput::default());
+        let (aux, expected_aux) = if aux_first {
+            let aux = gpu_aux.open(&aux_opening, gpu_t).unwrap();
             after_aux_open();
-            let trace = gpu_trace.open(&trace_opening, &mut gpu).unwrap();
+            gpu_trace
+                .open_stream(&trace_opening, gpu_t, &mut trace_wire)
+                .unwrap();
             let expected_aux = open(cpu_aux, &aux_opening, &mut cpu).unwrap();
-            let expected_trace = open(cpu_trace, &trace_opening, &mut cpu).unwrap();
-            (trace, aux, expected_trace, expected_aux)
+            open_stream(
+                cpu_trace,
+                &trace_opening,
+                &mut cpu,
+                &mut expected_trace_wire,
+            )
+            .unwrap();
+            (aux, expected_aux)
         } else {
-            let trace = gpu_trace.open(&trace_opening, &mut gpu).unwrap();
-            let aux = gpu_aux.open(&aux_opening, &mut gpu).unwrap();
-            let expected_trace = open(cpu_trace, &trace_opening, &mut cpu).unwrap();
+            gpu_trace
+                .open_stream(&trace_opening, gpu_t, &mut trace_wire)
+                .unwrap();
+            let aux = gpu_aux.open(&aux_opening, gpu_t).unwrap();
+            open_stream(
+                cpu_trace,
+                &trace_opening,
+                &mut cpu,
+                &mut expected_trace_wire,
+            )
+            .unwrap();
             let expected_aux = open(cpu_aux, &aux_opening, &mut cpu).unwrap();
-            (trace, aux, expected_trace, expected_aux)
+            (aux, expected_aux)
         };
+        let trace_bytes = trace_wire.into_bytes();
+        assert_eq!(trace_bytes, expected_trace_wire.into_bytes());
         let encode = |proof: &WhirOpeningProof, schedule: &Schedule| {
             let mut bytes = Vec::new();
             proof.write_for_schedule(&mut bytes, schedule).unwrap();
             bytes
         };
-        for (proof, expected, shape) in [
-            (&trace, &expected_trace, &self.trace),
-            (&aux, &expected_aux, &aux_shape),
-        ] {
-            let schedule = shape.plan().schedule();
-            assert_eq!(encode(proof, schedule), encode(expected, schedule));
-        }
-        assert_eq!(gpu.events(), cpu.events());
+        let aux_schedule = aux_shape.plan().schedule();
+        assert_eq!(
+            encode(&aux, aux_schedule),
+            encode(&expected_aux, aux_schedule)
+        );
+        assert_eq!(gpu.state(), cpu.state());
         assert!(self.auxiliary.reserve(ctx).is_ok());
         self.check_auxiliary(
-            (&trace_commitment, &trace_opening, &trace),
+            (&trace_commitment, &trace_opening, &trace_bytes),
             (&aux_commitment, &aux_opening, &aux),
             aux_first,
         );
@@ -204,14 +227,13 @@ impl Pair {
 
     fn check_auxiliary(
         &self,
-        (trace_commitment, trace_opening, trace): (
-            &WhirCommitment,
-            &BitsOpening<'_>,
-            &WhirOpeningProof,
-        ),
+        (trace_commitment, trace_opening, trace): (&WhirCommitment, &BitsOpening<'_>, &[u8]),
         (aux_commitment, aux_opening, aux): (&WhirCommitment, &BitsOpening<'_>, &WhirOpeningProof),
         aux_first: bool,
     ) {
+        use binary_jolt_verifier::proof::stream::Stream;
+        use binary_jolt_verifier::whir::merkle::MerkleScratch;
+
         let verify = |proof| {
             let mut transcript = recorded_fixture(b"concurrent-whir");
             let trace_state = WhirBits::verify_commit(
@@ -233,8 +255,16 @@ impl Pair {
             )
             .unwrap();
             if !aux_first {
-                WhirBits::verify_opening(&(), trace_state, trace_opening, trace, &mut transcript)
-                    .unwrap();
+                let mut stream = Stream::new(trace, 0);
+                WhirBits::verify_opening_stream(
+                    trace_state,
+                    trace_opening,
+                    &mut stream,
+                    &mut transcript,
+                    &mut MerkleScratch::default(),
+                )
+                .unwrap();
+                stream.finish().unwrap();
             }
             WhirBits::verify_opening(&(), aux_state, aux_opening, proof, &mut transcript)
         };
@@ -256,20 +286,13 @@ impl Pair {
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_concurrent_auxiliary_and_trace_match_cpu() {
-    use crate::device::whir::ArenaStream;
     use crate::device::{Device, DeviceTelemetry};
 
     for (log_bits, rate, aux_first) in AUX_CASES {
         let pair = Pair::new(log_bits, rate);
         let device = Device::new(0, &pair.shape).unwrap();
         let ctx = device.begin().unwrap();
-        pair.parity(
-            &ctx,
-            Arc::new(ArenaStream(ctx.clone())),
-            aux_first,
-            || {},
-            || {},
-        );
+        pair.parity(&ctx, aux_first, || {}, || {});
     }
     // A one-lane bridge has no level batch before the closing window.
     let pair = Pair::new(9, 3);
@@ -312,11 +335,10 @@ fn device_concurrent_auxiliary_and_trace_match_cpu() {
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_concurrent_folded_auxiliary_and_trace_match_cpu() {
-    use crate::device::whir::ArenaStream;
     use crate::device::Device;
 
     let pair = Pair::folded();
     let device = Device::new(0, &pair.shape).unwrap();
     let ctx = device.begin().unwrap();
-    pair.parity(&ctx, Arc::new(ArenaStream(ctx.clone())), true, || {}, || {});
+    pair.parity(&ctx, true, || {}, || {});
 }

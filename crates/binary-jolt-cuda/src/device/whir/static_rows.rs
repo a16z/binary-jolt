@@ -266,7 +266,7 @@ mod tests {
     use binary_jolt_verifier::commitment::{
         BitsGeometry, BitsOpening, FaceClaim, StaticGeometry, StaticOpening,
     };
-    use binary_jolt_verifier::transcript::recorded_fixture;
+    use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript};
     use binary_jolt_verifier::whir::join::CommittedOpeningProof;
     use binary_jolt_verifier::whir::join_schedule::Selection;
     use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
@@ -276,8 +276,8 @@ mod tests {
     use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
     use tracing_subscriber::registry::LookupSpan;
 
-    use super::super::{commit, FoldedWhirOracle, WhirArena};
-    use super::{ArenaStream, BitsRow, StaticRows, WhirStream};
+    use super::super::{commit_claimed_with, stage_rows, FoldedWhirOracle, WhirArena};
+    use super::{BitsRow, StaticRows};
     use crate::device::budget::OPEN;
     use crate::device::{Device, DeviceTelemetry, Shape};
 
@@ -429,9 +429,13 @@ mod tests {
         let commit_shape = case.commit_shape();
         let ctx = device.begin().unwrap();
         let arena = WhirArena::new(device.plan(), &commit_shape).unwrap();
-        ArenaStream(ctx.clone())
-            .upload(arena.rows.offset, case.trace_rows.as_flattened())
-            .unwrap();
+        let staged_trace = stage_rows(
+            &ctx,
+            arena.rows.offset,
+            case.trace_rows.len(),
+            case.trace_rows.as_flattened(),
+        )
+        .unwrap();
         ctx.whir_workspace()
             .bind_program(
                 case.program_digest,
@@ -448,8 +452,14 @@ mod tests {
         let (proof, state) = tracing::subscriber::with_default(subscriber, || {
             let _image = staged.borrow_image(&ctx, case.program_digest).unwrap();
             let mut transcript = recorded_fixture(b"device-static-reuse-open");
-            let resident = ctx.resident_rows(case.trace_rows.len());
-            let (_, oracle) = commit(&ctx, resident, commit_shape, &mut transcript).unwrap();
+            let (_, oracle) = commit_claimed_with(
+                &ctx,
+                staged_trace,
+                commit_shape,
+                transcript.integer_prover_transcript(),
+                None,
+            )
+            .unwrap();
             let FoldedWhirOracle { state, claim, .. } = oracle;
             let (trace, statics) = case.opening();
             let proof = open_committed_backend_oracle_with_selection(
@@ -458,7 +468,7 @@ mod tests {
                 &trace,
                 &statics,
                 case.selection.clone(),
-                &mut transcript,
+                transcript.integer_prover_transcript(),
             )
             .unwrap();
             drop(claim);
