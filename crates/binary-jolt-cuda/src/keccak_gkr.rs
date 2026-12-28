@@ -192,7 +192,7 @@ pub struct KeccakGkrBackend {
     buffers: Buffers,
     ones: u32,
     ticked_layers: u32,
-    pending_unshared: Option<(usize, BinaryJoltTranscript, SharedTickPlan)>,
+    pending_unshared: Option<(usize, BinaryJoltTranscript, Box<SharedTickPlan>)>,
     layer: Option<Layer>,
     position: Option<u32>,
 }
@@ -444,7 +444,7 @@ impl KeccakGkrBackend {
         &mut self,
         stream: Handle,
         mut replay: BinaryJoltTranscript,
-        mut plan: SharedTickPlan,
+        mut plan: Box<SharedTickPlan>,
         products: &[F128; PRODUCT_BITS],
         value: F128,
         kappa: F128,
@@ -679,7 +679,7 @@ impl KeccakGkrBackend {
         &mut self,
         layer: usize,
         transcript: BinaryJoltTranscript,
-        plan: SharedTickPlan,
+        plan: Box<SharedTickPlan>,
     ) {
         self.pending_unshared = Some((layer, transcript, plan));
     }

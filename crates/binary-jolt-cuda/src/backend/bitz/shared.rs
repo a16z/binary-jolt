@@ -93,7 +93,7 @@ impl SharedTickHandle {
         &self,
         layer: usize,
         transcript: BinaryJoltTranscript,
-        plan: SharedTickPlan,
+        plan: Box<SharedTickPlan>,
     ) {
         self.state
             .borrow_mut()

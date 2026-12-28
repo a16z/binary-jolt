@@ -699,7 +699,7 @@ fn arm_unshared_keccak_tick(
             GrindBits::new(bits).ok_or(BitzError::Shape)?.nonce_bound()
         };
     }
-    let plan = SharedTickPlan {
+    let plan = Box::new(SharedTickPlan {
         duplex_lanes: [0; 25],
         absorb_pos: 0,
         squeeze_pos: 0,
@@ -724,7 +724,7 @@ fn arm_unshared_keccak_tick(
         bitz_point: [[0; 2]; SHARED_MAX_BITZ],
         round_bits,
         round_bounds,
-    };
+    });
     handle.arm_unshared_tick(keccak_layer, replay_verifier(transcript), plan);
     Ok(())
 }
