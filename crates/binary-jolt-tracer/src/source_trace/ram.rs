@@ -86,33 +86,29 @@ impl AccessWidth {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn advise_hugepage(words: &mut [u64]) {
+pub(crate) fn advise_hugepage<T>(buffer: &mut [T]) {
     use std::ffi::{c_int, c_void};
 
     const MADV_HUGEPAGE: c_int = 14;
-    const MIN_BYTES: usize = 4 << 20;
-    const PAGE_SIZE: usize = 4096;
+    const HUGE_PAGE_BYTES: usize = 2 << 20;
+    const MIN_BYTES: usize = 2 * HUGE_PAGE_BYTES;
 
     unsafe extern "C" {
         fn madvise(addr: *mut c_void, length: usize, advice: c_int) -> c_int;
     }
 
-    let bytes = size_of_val(words);
+    let bytes = size_of_val(buffer);
     if bytes < MIN_BYTES {
         return;
     }
-    let base = words.as_mut_ptr();
-    let start = base.addr();
-    let aligned_start = start.next_multiple_of(PAGE_SIZE);
-    let end = start.saturating_add(bytes);
-    if aligned_start < end {
-        let len = (end - aligned_start) & !(PAGE_SIZE - 1);
-        if len >= MIN_BYTES {
-            let aligned_ptr = base.with_addr(aligned_start).cast::<c_void>();
-            // SAFETY: `[aligned_start, aligned_start + len)` lies inside the
-            // uniquely owned `words` slice and `MADV_HUGEPAGE` is an advisory hint.
-            let _ = unsafe { madvise(aligned_ptr, len, MADV_HUGEPAGE) };
-        }
+    let base = buffer.as_mut_ptr().cast::<u8>();
+    let offset = base.align_offset(HUGE_PAGE_BYTES);
+    let len = bytes.saturating_sub(offset) & !(HUGE_PAGE_BYTES - 1);
+    if len != 0 {
+        // SAFETY: `[base + offset, base + offset + len)` is a 2 MiB-aligned
+        // interior of the uniquely owned `buffer` slice, and `MADV_HUGEPAGE`
+        // preserves all bytes and initialization invariants.
+        let _ = unsafe { madvise(base.add(offset).cast::<c_void>(), len, MADV_HUGEPAGE) };
     }
 }
 
@@ -120,7 +116,7 @@ fn advise_hugepage(words: &mut [u64]) {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 )))]
-fn advise_hugepage(_words: &mut [u64]) {}
+pub(crate) fn advise_hugepage<T>(_buffer: &mut [T]) {}
 
 #[derive(Default)]
 pub(crate) struct RamWords {

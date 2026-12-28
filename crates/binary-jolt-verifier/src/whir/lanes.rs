@@ -532,8 +532,8 @@ pub fn advice_cells(capacity: u64) -> Option<u64> {
 
 /// `W`, the shape bits of a public Single without advice: the Classes range
 /// of `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`].
-/// The reserved crossing classes fill a prefix of each column, and the integer
-/// stream is empty.
+/// The reserved crossing classes fill a prefix of each column. A BitZ front's
+/// integer pad bits `J_bits` follow these bits separately and are not counted here.
 pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
     let classes = classes_allowance(log_T)?.checked_mul(u64::from(log_T) + 1)?;
     classes_start(log_T, n_bc)?.checked_add(classes)

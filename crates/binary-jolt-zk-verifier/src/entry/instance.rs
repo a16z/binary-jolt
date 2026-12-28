@@ -18,9 +18,6 @@ use binary_jolt_zk_common::Role;
 use super::{AdvisedHeader, Context, Header, NONCE_BYTES};
 use crate::run::{Chunk, Identity, Roots};
 
-/// The provisional work cap of the Xbigint model (`specs/zk-bitz.md`, "Planner and admission").
-const XBIGINT_CAP: u64 = 160_000;
-
 /// The public inputs of one execution instance.
 pub(crate) struct Inputs<'a> {
     pub nonce: &'a [u8; NONCE_BYTES],
@@ -150,13 +147,14 @@ impl<'a> Inputs<'a> {
         reason = "a subsequence of ordered reservations is ordered"
     )]
     fn push_model(&self, out: &mut PayloadBuffer) -> Result<(), PayloadError> {
-        let (model, cap) = if self.configuration.xbigint() {
-            ("bitz/xbigint", XBIGINT_CAP)
+        let (model, version) = if self.configuration.xbigint() {
+            ("bitz/xbigint", BitzVersion::XBIGINT)
         } else if self.configuration.m() {
-            ("bitz/m", BitzVersion::DEFAULT.work_budget)
+            ("bitz/m", BitzVersion::DEFAULT)
         } else {
             return Ok(());
         };
+        let cap = version.zk_work_cap();
         let integer = self.reservations.iter().filter(|e| e.ty().is_integer());
         let u = Reservations::new(integer.copied()).expect("a subsequence keeps the order");
         let bigint = |e: &Reservation| matches!(e.ty(), RecordType::Bigint(_));
