@@ -11,3 +11,4 @@ pub mod bytecode;
 pub mod prefix;
 #[rustfmt::skip]
 pub mod cut;
+pub mod records;
