@@ -251,25 +251,17 @@ impl TreeDag {
         Ok(Self { nodes, root: None })
     }
 
-    pub(super) fn planned_base_leaves(&self) -> Vec<(NodeId, Range<usize>)> {
-        let mut leaves: Vec<_> = self
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, node)| {
-                matches!(node.kind, DagKind::Base { .. }) && matches!(node.state, DagState::Ready)
-            })
-            .map(|(id, node)| (id, node.interval.clone()))
-            .collect();
-        leaves.sort_by_key(|(_, range)| range.start);
-        leaves
+    pub(super) fn first_ready_base_leaf(&self) -> Option<Range<usize>> {
+        let id = self.pick_next_ready()?;
+        matches!(self.nodes[id].kind, DagKind::Base { .. }).then(|| self.nodes[id].interval.clone())
     }
 
     pub(super) fn find_ready_base_leaf(&self, interval: &Range<usize>) -> Option<NodeId> {
-        self.planned_base_leaves()
-            .into_iter()
-            .find(|(_, range)| range == interval)
-            .map(|(id, _)| id)
+        self.nodes.iter().position(|node| {
+            matches!(node.kind, DagKind::Base { .. })
+                && matches!(node.state, DagState::Ready)
+                && &node.interval == interval
+        })
     }
 
     pub(super) fn is_root_candidate(&self, id: NodeId) -> bool {
@@ -285,26 +277,25 @@ impl TreeDag {
     ) -> PipelineResult<()> {
         loop {
             let over = self
-                .planned_base_leaves()
-                .into_iter()
-                .find(|(_, interval)| {
-                    if interval.len() < 2 {
-                        return false;
-                    }
-                    let Some(slice) = shapes.get(interval.clone()) else {
-                        return false;
-                    };
-                    let mut group = Vec::with_capacity(slice.len());
-                    for shape in slice {
-                        let Some(shape) = shape else {
-                            return false;
-                        };
-                        group.push(*shape);
-                    }
-                    estimate_node_rows_lower_bound(&group) > row_cap
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(_, node)| {
+                    matches!(node.kind, DagKind::Base { .. })
+                        && matches!(node.state, DagState::Ready)
+                        && node.interval.len() >= 2
                 })
-                .map(|(id, interval)| (id, interval.start + interval.len() / 2));
-            let Some((id, mid)) = over else {
+                .filter_map(|(id, node)| {
+                    let group: Option<Vec<_>> =
+                        shapes.get(node.interval.clone())?.iter().copied().collect();
+                    (estimate_node_rows_lower_bound(&group?) > row_cap).then_some((
+                        id,
+                        node.interval.start,
+                        node.interval.start + node.interval.len() / 2,
+                    ))
+                })
+                .min_by_key(|&(_, start, _)| start);
+            let Some((id, _, mid)) = over else {
                 return Ok(());
             };
             self.split_base_leaf(id, mid, false)?;
@@ -670,7 +661,7 @@ mod tests {
         *,
     };
     use crate::{
-        aggregator::{NodeScopes, PackError},
+        aggregator::PackError,
         guest::GuestImage,
         node::{NodeImage, NodeProver, NodeResult},
         node_rows::{host_row_cap, node_exponent, ram_exponent, NodeRowsError},
@@ -1165,8 +1156,6 @@ mod tests {
         for (refuse_at, expected_phase) in
             [(RefuseAt::Dispatch, "prove"), (RefuseAt::Verify, "verify")]
         {
-            let scopes = NodeScopes::new(&admission, &node_row)
-                .map_err(|code| format!("NodeScopes::new failed ({code})"))?;
             let mut log = Vec::new();
             let mut driver = Driver {
                 prover: PostPrepareRefusal {
@@ -1185,14 +1174,14 @@ mod tests {
                     Ok(())
                 },
                 chunks: Vec::new(),
-                scopes,
             };
             let mut nodes = Nodes {
                 driver: &mut driver,
                 image: &frame,
                 context,
-                base_advice: None,
-                node_admission: None,
+                base_admission: &admission,
+                node_admission: &admission,
+                advice_worker: None,
             };
             let children = [0..1, 1..2, 2..3]
                 .into_iter()
@@ -1260,14 +1249,22 @@ mod tests {
             bigint_capacity_sum: 0,
             straddle_classes: 10,
         });
+        let ready_base = |dag: &TreeDag| -> Vec<Range<usize>> {
+            let mut leaves: Vec<_> = dag
+                .nodes
+                .iter()
+                .filter(|node| {
+                    matches!(node.kind, DagKind::Base { .. })
+                        && matches!(node.state, DagState::Ready)
+                })
+                .map(|node| node.interval.clone())
+                .collect();
+            leaves.sort_by_key(|range| range.start);
+            leaves
+        };
         let mut dag = TreeDag::from_base(0..4, false);
         dag.pre_split_base_leaves(&[heavy, heavy, heavy, light], host_row_cap())?;
-        let leaves: Vec<_> = dag
-            .planned_base_leaves()
-            .into_iter()
-            .map(|(_, range)| range)
-            .collect();
-        assert_eq!(leaves, [0..2, 2..4]);
+        assert_eq!(ready_base(&dag), [0..2, 2..4]);
 
         let mut three_one = TreeDag::from_plan(Plan::grouped(
             &[ChunkBudget {
@@ -1283,12 +1280,7 @@ mod tests {
             },
         )?);
         three_one.pre_split_base_leaves(&[heavy, heavy, heavy, heavy], host_row_cap())?;
-        let split_leaves: Vec<_> = three_one
-            .planned_base_leaves()
-            .into_iter()
-            .map(|(_, range)| range)
-            .collect();
-        assert_eq!(split_leaves, [0..1, 1..3, 3..4]);
+        assert_eq!(ready_base(&three_one), [0..1, 1..3, 3..4]);
         Ok(())
     }
 }

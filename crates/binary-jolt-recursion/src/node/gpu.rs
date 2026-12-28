@@ -33,37 +33,26 @@ pub struct GpuNodeProver {
     retiring: Option<JoinHandle<()>>,
 }
 
-#[derive(Clone)]
-pub(super) struct ArenaKey {
+struct Arena {
     program: [u8; 32],
     advice_log_words: u8,
     expansion: ExpandCapacity,
     families: FamilyDescriptor,
-}
-
-impl ArenaKey {
-    pub(super) fn holds(&self, plan: &Self) -> bool {
-        self.program == plan.program
-            && self.advice_log_words == plan.advice_log_words
-            && self.expansion.holds(plan.expansion)
-            && self.families == plan.families
-    }
-}
-
-struct Arena {
-    key: ArenaKey,
     shape: Shape,
     backend: CudaBackend,
 }
 
 struct GpuNodePlan {
-    key: ArenaKey,
-    region: AdviceRegion,
-    shape: Option<Shape>,
+    program: [u8; 32],
+    advice_log_words: u8,
+    expansion: ExpandCapacity,
+    families: FamilyDescriptor,
+    shape: Shape,
 }
 
 pub struct GpuNodeRequest {
     prepared: PreparedNode,
+    #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
     records: RecordEntries,
     plan: GpuNodePlan,
 }
@@ -214,13 +203,15 @@ impl NodeProver for GpuNodeProver {
             }
         }
         let records = RecordEntries::new(entries)?;
+        #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+        let saved_records = records.clone();
         let pre = &node.preprocessing;
         let checked = CheckedInputs::of_record_header(
             pre,
             &prepared.statement,
             prepared.witness.trace_exponent()?,
             u8::try_from(prepared.witness.layout().log_K_ram())?,
-            records.clone(),
+            records,
             prepared.witness.final_pc(),
             true,
         )?;
@@ -229,21 +220,18 @@ impl NodeProver for GpuNodeProver {
             prepared.advice.len() as u64,
         )?;
         let expansion = ExpandCapacity::of_witness(&prepared.witness).map_err(device)?;
-        let key = ArenaKey {
+        let shape = Shape::strict_node(pre, &checked, region, expansion).map_err(device)?;
+        let plan = GpuNodePlan {
             program: node.program_digest,
             advice_log_words: region.log_words(),
             expansion,
             families: checked.families().clone(),
+            shape,
         };
-        let shape = if node.matches_live_arena(&key) {
-            None
-        } else {
-            Some(Shape::strict_node(pre, &checked, region, expansion).map_err(device)?)
-        };
-        let plan = GpuNodePlan { key, region, shape };
         Ok(GpuNodeRequest {
             prepared,
-            records,
+            #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+            records: saved_records,
             plan,
         })
     }
@@ -261,34 +249,21 @@ impl NodeProver for GpuNodeProver {
                     advice,
                     expanded_rows,
                 },
-            records,
+            #[cfg(all(test, unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
+                records: _,
             plan,
         } = request;
         let pre = &node.preprocessing;
-        let matches_arena = self
-            .arena
-            .as_ref()
-            .is_some_and(|arena| arena.key.holds(&plan.key));
+        let matches_arena = self.arena.as_ref().is_some_and(|arena| {
+            arena.program == plan.program
+                && arena.advice_log_words == plan.advice_log_words
+                && arena.expansion.holds(plan.expansion)
+                && arena.families == plan.families
+        });
         if !matches_arena {
             if !cfg!(feature = "cuda") {
                 return Err(device("GpuNodeProver requires the cuda feature").into());
             }
-            let shape = match plan.shape {
-                Some(shape) => shape,
-                None => {
-                    let checked = CheckedInputs::of_record_header(
-                        pre,
-                        &statement,
-                        witness.trace_exponent()?,
-                        u8::try_from(witness.layout().log_K_ram())?,
-                        records,
-                        witness.final_pc(),
-                        true,
-                    )?;
-                    Shape::strict_node(pre, &checked, plan.region, plan.key.expansion)
-                        .map_err(device)?
-                }
-            };
             // Sessions borrow their original shape. Replan the idle backend when one exists.
             let existing = self
                 .arena
@@ -296,13 +271,15 @@ impl NodeProver for GpuNodeProver {
                 .map(|arena| arena.backend)
                 .or_else(|| self.idle.take());
             let backend = match existing {
-                Some(backend) => backend.replan(&shape).map_err(device)?,
-                None => CudaBackend::new(self.ordinal, &shape).map_err(device)?,
+                Some(backend) => backend.replan(&plan.shape).map_err(device)?,
+                None => CudaBackend::new(self.ordinal, &plan.shape).map_err(device)?,
             };
-            node.set_live_arena(plan.key.clone());
             self.arena = Some(Arena {
-                key: plan.key,
-                shape,
+                program: plan.program,
+                advice_log_words: plan.advice_log_words,
+                expansion: plan.expansion,
+                families: plan.families,
+                shape: plan.shape,
                 backend,
             });
         }
