@@ -303,10 +303,6 @@ __device__ __forceinline__ void affine_coefficients(WhirAffineArgs args, const W
   finish_affine_record(args, values);
 }
 
-__global__ void __launch_bounds__(THREADS) binary_jolt_whir_affine_coefficients(WhirAffineArgs args) {
-  affine_coefficients(args, BankWeights(args));
-}
-
 // The fold of message lane pairs, then of the held overflow and its new row.
 __global__ void __launch_bounds__(THREADS) binary_jolt_whir_affine_fold(WhirAffineArgs args) {
   const BankWeights weights(args);
@@ -481,13 +477,6 @@ static bool affine_record(const WhirAffineArgs* args) {
   return args->record != nullptr && (args->blocks == 1 || args->partials != nullptr);
 }
 
-extern "C" int binary_jolt_launch_whir_affine_coefficients(cudaStream_t stream,
-                                                           const WhirAffineArgs* args) {
-  if (!affine_input(args, 2) || !tiled_grid(args, 2) || !affine_record(args))
-    return int(cudaErrorInvalidValue);
-  binary_jolt_whir_affine_coefficients<<<args->blocks, THREADS, 0, stream>>>(*args);
-  return int(cudaGetLastError());
-}
 extern "C" int binary_jolt_launch_whir_affine_fold(cudaStream_t stream,
                                                    const WhirAffineArgs* args) {
   if (!affine_folds(args, 2) || !tiled_grid(args, 2))

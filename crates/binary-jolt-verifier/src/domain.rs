@@ -38,6 +38,13 @@ pub enum TraceRead {
     },
     /// The packed increment word `Inc` at `point`.
     Increment { point: Vec<F128> },
+    /// `Σ_c weights[c]·T(row_point, c)` over the columns `c` of the static
+    /// face whose first row is `start` in a committed program's static table.
+    Face {
+        start: usize,
+        row_point: Vec<F128>,
+        weights: Vec<F128>,
+    },
 }
 
 /// A vector whose original wire message is absorbed after the terminal check.

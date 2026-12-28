@@ -30,7 +30,7 @@ mod plan;
 pub(in crate::device) use plan::OpeningPlan;
 use plan::{JoinPlace, LevelPlace};
 
-use super::fold::{read, record, DeviceFold, FoldPlace, ScalarFold};
+use super::fold::{read, DeviceFold, FoldPlace, ScalarFold};
 use super::stream::QueryReads;
 use super::{
     backend, geometry, refuse, run, ArenaLaunch, Bank, Failure, FoldedWhirError, Span, WhirArena,
@@ -522,18 +522,6 @@ impl KeptLevels {
             }
             .gather(stream, arena, request, kept_bank),
         )
-    }
-
-    /// Induces level `request.index()`'s weight and starts its fold.
-    pub(super) fn begin(
-        &mut self,
-        stream: &dyn WhirStream,
-        arena: &WhirArena,
-        request: &LevelInduction,
-    ) -> Result<(DeviceFold, [F128; 4]), Failure> {
-        let (fold, launches) = self.prepare(stream, arena, request)?;
-        run(stream, &launches)?;
-        Ok((fold, record(stream, &arena.banks)?))
     }
 
     pub(super) fn prepare(
