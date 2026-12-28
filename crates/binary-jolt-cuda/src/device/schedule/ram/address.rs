@@ -437,6 +437,10 @@ pub(crate) struct FoldedAddress<'a> {
 }
 
 impl FoldedAddress<'_> {
+    pub(crate) fn checkpoints(&self) -> &DeviceTable<F128> {
+        &self.work[Work::Checkpoints as usize]
+    }
+
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &DeviceTable<F128>> {
         self.work
             .iter()

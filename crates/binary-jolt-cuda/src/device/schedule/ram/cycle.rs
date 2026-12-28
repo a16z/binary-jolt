@@ -212,13 +212,16 @@ impl<'a> FoldedCycle<'a> {
         ports: &'a Projected,
         built: &'a Built,
         q: Option<&'a DeviceTable<F128>>,
+        dense: &'a DeviceTable<F128>,
     ) -> Result<(i32, u8), Failure> {
-        let kernels = ports.kernels(
-            step,
-            local,
-            Some((built, q)),
-            self.core.plan.member().rounds,
-        )?;
+        let kernels = ports
+            .kernels(
+                step,
+                local,
+                Some((built, q)),
+                self.core.plan.member().rounds,
+            )?
+            .with_dense(step.input(dense)?.cast_mut(), dense.len() as u64);
         self.core.emit(step, &kernels, local)
     }
 

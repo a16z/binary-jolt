@@ -270,7 +270,14 @@ impl ReadLayout {
                                 },
                             };
                             if let Some((ports, b)) = projected.as_ref().zip(built.as_ref()) {
-                                ram_cycle.emit_ports(projection, local, ports, b, q.as_ref())
+                                ram_cycle.emit_ports(
+                                    projection,
+                                    local,
+                                    ports,
+                                    b,
+                                    q.as_ref(),
+                                    address.checkpoints(),
+                                )
                             } else {
                                 ram_cycle.emit_batch(projection, local)
                             }

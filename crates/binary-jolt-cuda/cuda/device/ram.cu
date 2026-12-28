@@ -33,6 +33,12 @@ struct PortHistory {
   uint64_t count;
   const uint32_t* fault;
   __device__ bool failed() const { return fault && *fault; }
+  __device__ __forceinline__ F128* read_arr() const { return groups; }
+  __device__ __forceinline__ F128* write_arr() const { return groups + count; }
+  __device__ __forceinline__ F128* prefix_arr() const { return groups + 2 * count; }
+  __device__ __forceinline__ F128* val0_arr() const { return groups + 3 * count; }
+  __device__ __forceinline__ F128* val1_arr() const { return groups + 4 * count; }
+  __device__ __forceinline__ F128& protect_slot() const { return groups[5 * count]; }
 };
 
 struct RamSource {
@@ -533,6 +539,8 @@ __device__ F128 block_exclusive_total(F128 v, F128& total) {
   return prefix;
 }
 
+constexpr uint32_t kChunkBmpWords = uint32_t(kChunk / 32);
+
 __device__ uint64_t port_lower_bound(const PortHistory& h, uint64_t cycle, uint64_t lo, uint64_t hi) {
   while (lo < hi) {
     const uint64_t mid = lo + (hi - lo) / 2;
@@ -542,10 +550,41 @@ __device__ uint64_t port_lower_bound(const PortHistory& h, uint64_t cycle, uint6
   return lo;
 }
 
-__device__ F128* port_group_range(const PortHistory& h, uint64_t cycle, uint64_t lo, uint64_t hi) {
-  if (h.failed() || lo >= hi) return nullptr;
-  const uint64_t at = port_lower_bound(h, cycle, lo, hi);
-  return at < hi && h.directory[4 * at] == cycle ? h.groups + 5 * at : nullptr;
+__device__ __forceinline__ void build_chunk_port_bitmap(
+    const PortHistory& ports, uint64_t chunk_start, uint64_t port_lo, uint64_t port_hi,
+    uint32_t (&port_bmp)[kChunkBmpWords], uint32_t (&port_base)[kChunkBmpWords]) {
+  __shared__ uint32_t warp_totals[4];
+  if (threadIdx.x < kChunkBmpWords) port_bmp[threadIdx.x] = 0u;
+  __syncthreads();
+  for (uint64_t p = port_lo + threadIdx.x; p < port_hi; p += kBlockThreads) {
+    const uint32_t rel = uint32_t(ports.directory[4 * p] - chunk_start);
+    atomicOr(&port_bmp[rel >> 5], 1u << (rel & 31u));
+  }
+  __syncthreads();
+  if (threadIdx.x < kChunkBmpWords) {
+    const uint32_t lane = threadIdx.x & 31u;
+    const uint32_t warp = threadIdx.x >> 5;
+    const uint32_t cnt = __popc(port_bmp[threadIdx.x]);
+    uint32_t inc = cnt;
+#pragma unroll
+    for (uint32_t o = 1; o < 32; o <<= 1) {
+      const uint32_t up = __shfl_up_sync(0xffffffffu, inc, o);
+      if (lane >= o) inc += up;
+    }
+    if (lane == 31u) warp_totals[warp] = inc;
+    port_base[threadIdx.x] = inc - cnt;
+  }
+  __syncthreads();
+  if (threadIdx.x < kChunkBmpWords) {
+    const uint32_t warp = threadIdx.x >> 5;
+    uint32_t prefix = 0u;
+#pragma unroll
+    for (uint32_t w = 0; w < 4u; ++w) {
+      if (w < warp) prefix += warp_totals[w];
+    }
+    port_base[threadIdx.x] += prefix;
+  }
+  __syncthreads();
 }
 
 __device__ __forceinline__ void output_pair(const RamSource& s, const F128* weights,
@@ -585,12 +624,11 @@ __device__ __forceinline__ F128 pair_weight(const F128Mul& mul, const RamPairArg
   return mul(args.eq[args.lo_offset + low], args.eq[args.hi_offset + (i >> args.lo_bits)]);
 }
 
-__device__ __forceinline__ void decode_cycle_word(const RamSource& s, const F128Mul& mul,
-                                                  const F128 (&inc_lut)[16][16], F128 w_zero,
-                                                  F128 pw, bool has_pw, uint64_t port_lo,
-                                                  uint64_t port_hi, uint64_t k, uint64_t w,
-                                                  bool reuse_ra, F128 prev_ra, F128& ra,
-                                                  F128& pw_term, F128& delta, F128*& pgroup) {
+__device__ __forceinline__ void decode_cycle_word(
+    const RamSource& s, const F128Mul& mul, const F128 (&inc_lut)[16][16], F128 w_zero, F128 pw,
+    bool has_pw, uint64_t port_lo, bool has_port, uint32_t bmp_word, uint32_t bmp_base,
+    uint32_t bmp_bit, uint64_t k, uint64_t w, bool reuse_ra, F128 prev_ra, F128& ra,
+    F128& pw_term, F128& delta, uint64_t& p_idx) {
   ra = reuse_ra ? prev_ra
                 : point_weight_cached(mul, s.weights, s.point_lo, s.point_bits, w & ~kStore,
                                       w_zero);
@@ -604,10 +642,10 @@ __device__ __forceinline__ void decode_cycle_word(const RamSource& s, const F128
       if (has_pw) pw_term = mul(pw, inc);
     }
   }
-  pgroup = nullptr;
-  if (port_lo < port_hi) {
-    pgroup = port_group_range(s.ports, k, port_lo, port_hi);
-    if (pgroup) delta = add(delta, pgroup[1]);
+  p_idx = ~uint64_t(0);
+  if (has_port) {
+    p_idx = port_lo + bmp_base + __popc(bmp_word & ((1u << bmp_bit) - 1u));
+    delta = add(delta, s.ports.write_arr()[p_idx]);
   }
 }
 
@@ -717,6 +755,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   F128Accumulator idle_acc;
   const RamSource& s = args.source;
   __shared__ uint64_t s_ports[2];
+  __shared__ uint32_t port_bmp[kChunkBmpWords];
+  __shared__ uint32_t port_base[kChunkBmpWords];
   __shared__ F128 inc_lut[16][16];
   build_nibble_lut_64(reinterpret_cast<const F128*>(s.start), inc_lut);
   __syncthreads();
@@ -730,7 +770,9 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     const uint64_t chunk_start = c * kChunk;
     const uint64_t chunk_end = chunk_start + kChunk < s.entries ? chunk_start + kChunk : s.entries;
     uint64_t port_lo = 0, port_hi = 0;
+    bool has_ports = false;
     if (s.ports.count && !failed) {
+      __syncthreads();
       if (threadIdx.x == 0) {
         const uint64_t lo = port_lower_bound(s.ports, chunk_start, 0, s.ports.count);
         s_ports[0] = lo;
@@ -739,6 +781,10 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       __syncthreads();
       port_lo = s_ports[0];
       port_hi = s_ports[1];
+      has_ports = port_lo < port_hi;
+      if (has_ports) {
+        build_chunk_port_bitmap(s.ports, chunk_start, port_lo, port_hi, port_bmp, port_base);
+      }
     }
     F128 running = s.chunks[c];
     const uint64_t pair_start = chunk_start >> 1, pair_end = chunk_end >> 1;
@@ -746,20 +792,25 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       const uint64_t i = p_base + threadIdx.x;
       const bool active = i < pair_end;
       F128 ra0{}, ra1{}, pw0{}, pw1{}, d0{}, d1{}, pair_delta{};
-      F128 *pg0 = nullptr, *pg1 = nullptr;
+      uint64_t p_idx0 = ~uint64_t(0), p_idx1 = ~uint64_t(0);
       bool idle_pair = false;
       if (active && !failed) {
         const F128 tw = s.words[i];
-        if ((tw.lo | tw.hi) == 0 && port_lo == port_hi) {
+        const uint32_t rel = uint32_t((2 * i) - chunk_start);
+        const uint32_t bw = has_ports ? port_bmp[rel >> 5] : 0u;
+        const uint32_t bit0 = rel & 31u;
+        const uint32_t pbits = (bw >> bit0) & 3u;
+        if ((tw.lo | tw.hi) == 0 && pbits == 0u) {
           ra0 = ra1 = w_zero;
           idle_pair = true;
         } else {
-          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, port_hi, 2 * i, tw.lo,
-                            false, F128{0, 0}, ra0, pw0, d0, pg0);
-          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, port_hi, 2 * i + 1, tw.hi,
-                            (tw.lo & ~kStore) == (tw.hi & ~kStore), ra0, ra1, pw1, d1, pg1);
+          const uint32_t bbase = pbits ? port_base[rel >> 5] : 0u;
+          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, (pbits & 1u) != 0, bw,
+                            bbase, bit0, 2 * i, tw.lo, false, F128{0, 0}, ra0, pw0, d0, p_idx0);
+          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, (pbits & 2u) != 0, bw,
+                            bbase, bit0 + 1u, 2 * i + 1, tw.hi,
+                            (tw.lo & ~kStore) == (tw.hi & ~kStore), ra0, ra1, pw1, d1, p_idx1);
           pair_delta = add(d0, d1);
-          idle_pair = (tw.lo | tw.hi) == 0 && !pg0 && !pg1;
         }
       }
       F128 step_total;
@@ -778,13 +829,13 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         } else {
           const F128 val0 = add(v_start, pw0);
           const F128 val1 = add(v_start, add(d0, pw1));
-          if (pg0) {
-            pg0[3] = val0;
-            pg0[4] = val1;
+          if (p_idx0 != ~uint64_t(0)) {
+            s.ports.val0_arr()[p_idx0] = val0;
+            s.ports.val1_arr()[p_idx0] = val1;
           }
-          if (pg1) {
-            pg1[3] = val0;
-            pg1[4] = val1;
+          if (p_idx1 != ~uint64_t(0)) {
+            s.ports.val0_arr()[p_idx1] = val0;
+            s.ports.val1_arr()[p_idx1] = val1;
           }
           if (args.write != 0) {
             args.a[0][2 * i] = ra0;
@@ -811,6 +862,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   F128Accumulator idle_acc;
   const RamSource& s = args.source;
   __shared__ uint64_t s_ports[2];
+  __shared__ uint32_t port_bmp[kChunkBmpWords];
+  __shared__ uint32_t port_base[kChunkBmpWords];
   __shared__ F128 inc_lut[16][16];
   build_nibble_lut_64(reinterpret_cast<const F128*>(s.start), inc_lut);
   __syncthreads();
@@ -824,7 +877,9 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     const uint64_t chunk_start = c * kChunk;
     const uint64_t chunk_end = chunk_start + kChunk < s.entries ? chunk_start + kChunk : s.entries;
     uint64_t port_lo = 0, port_hi = 0;
+    bool has_ports = false;
     if (s.ports.count && !failed) {
+      __syncthreads();
       if (threadIdx.x == 0) {
         const uint64_t lo = port_lower_bound(s.ports, chunk_start, 0, s.ports.count);
         s_ports[0] = lo;
@@ -833,6 +888,10 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       __syncthreads();
       port_lo = s_ports[0];
       port_hi = s_ports[1];
+      has_ports = port_lo < port_hi;
+      if (has_ports) {
+        build_chunk_port_bitmap(s.ports, chunk_start, port_lo, port_hi, port_bmp, port_base);
+      }
     }
     F128 running = s.chunks[c];
     const uint64_t quad_start = chunk_start >> 2, quad_end = chunk_end >> 2;
@@ -843,27 +902,34 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       bool idle_quad = false;
       if (active && !failed) {
         const F128 tw0 = s.words[2 * i], tw1 = s.words[2 * i + 1];
-        if ((tw0.lo | tw0.hi | tw1.lo | tw1.hi) == 0 && port_lo == port_hi) {
+        const uint32_t rel = uint32_t((4 * i) - chunk_start);
+        const uint32_t bw = has_ports ? port_bmp[rel >> 5] : 0u;
+        const uint32_t bit0 = rel & 31u;
+        const uint32_t pbits = (bw >> bit0) & 15u;
+        if ((tw0.lo | tw0.hi | tw1.lo | tw1.hi) == 0 && pbits == 0u) {
           x_ra = y_ra = w_zero;
           idle_quad = true;
         } else {
-          F128 ra0, ra1, pw0, pw1, d0, d1, *pg_unused;
-          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, port_hi, 4 * i, tw0.lo,
-                            false, F128{0, 0}, ra0, pw0, d0, pg_unused);
-          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, port_hi, 4 * i + 1,
-                            tw0.hi, (tw0.lo & ~kStore) == (tw0.hi & ~kStore), ra0, ra1, pw1, d1,
-                            pg_unused);
+          const uint32_t bbase = pbits ? port_base[rel >> 5] : 0u;
+          F128 ra0, ra1, pw0, pw1, d0, d1;
+          uint64_t p_unused;
+          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, (pbits & 1u) != 0, bw,
+                            bbase, bit0, 4 * i, tw0.lo, false, F128{0, 0}, ra0, pw0, d0, p_unused);
+          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, (pbits & 2u) != 0, bw,
+                            bbase, bit0 + 1u, 4 * i + 1, tw0.hi,
+                            (tw0.lo & ~kStore) == (tw0.hi & ~kStore), ra0, ra1, pw1, d1, p_unused);
           x_ra = (tw0.lo & ~kStore) == (tw0.hi & ~kStore) ? ra0 : bind(mul, ra0, ra1, r);
           const F128 d0_pw = add(d0, add(pw0, pw1));
           x_val_rel = (d0_pw.lo | d0_pw.hi) != 0 ? add(pw0, mul(r, d0_pw)) : pw0;
           const F128 d01 = add(d0, d1);
 
           F128 ra2, ra3, pw2, pw3, d2, d3;
-          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, port_hi, 4 * i + 2,
-                            tw1.lo, false, F128{0, 0}, ra2, pw2, d2, pg_unused);
-          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, port_hi, 4 * i + 3,
-                            tw1.hi, (tw1.lo & ~kStore) == (tw1.hi & ~kStore), ra2, ra3, pw3, d3,
-                            pg_unused);
+          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, (pbits & 4u) != 0, bw,
+                            bbase, bit0 + 2u, 4 * i + 2, tw1.lo, false, F128{0, 0}, ra2, pw2, d2,
+                            p_unused);
+          decode_cycle_word(s, mul, inc_lut, w_zero, pw, has_pw, port_lo, (pbits & 8u) != 0, bw,
+                            bbase, bit0 + 3u, 4 * i + 3, tw1.hi,
+                            (tw1.lo & ~kStore) == (tw1.hi & ~kStore), ra2, ra3, pw3, d3, p_unused);
           y_ra = (tw1.lo & ~kStore) == (tw1.hi & ~kStore) ? ra2 : bind(mul, ra2, ra3, r);
           const F128 d2_pw = add(d2, add(pw2, pw3));
           const F128 y_local = (d2_pw.lo | d2_pw.hi) != 0 ? add(pw2, mul(r, d2_pw)) : pw2;
@@ -1021,7 +1087,7 @@ __device__ void chunk_sums(const RamChunkArgs& args, const F128Mul& mul) {
         }
         __syncthreads();
         for (uint64_t p = s_ports[0] + threadIdx.x; p < s_ports[1]; p += kBlockThreads)
-          total[0] = add(total[0], s.ports.groups[5 * p + 1]);
+          total[0] = add(total[0], s.ports.write_arr()[p]);
       }
     }
     block_reduce<1>(total);
