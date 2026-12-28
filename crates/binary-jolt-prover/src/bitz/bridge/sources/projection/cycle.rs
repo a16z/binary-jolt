@@ -1,5 +1,6 @@
 mod order;
 
+pub(in crate::bitz::bridge) use self::order::gather_runs;
 use self::order::CycleOrder;
 #[cfg(test)]
 use self::order::CycleView;
@@ -8,17 +9,13 @@ use crate::bitz::bridge::failure;
 use crate::bitz::bridge::sources::{Pointers, PushedRead, WeightSpan};
 use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
 use binary_jolt_arith::integer::MOpcode;
-use binary_jolt_kernels::router::cycle::CycleSupport;
+use binary_jolt_kernels::router::cycle::{CycleSupport, SparseCycleColumn};
 use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
 use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, WORD_BITS};
-#[cfg(not(target_os = "zkvm"))]
-use binary_jolt_verifier::points::equality_table;
 use jolt_field::{One, Zero, F128};
 use jolt_poly::TensorEqTable;
 use jolt_verifier::VerifierError;
 use rayon::prelude::*;
-#[cfg(all(test, not(target_os = "zkvm")))]
-use std::cell::Cell;
 use std::ops::Range;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,37 +23,6 @@ use std::sync::{Arc, OnceLock};
 
 const TILE_RECORDS: usize = 1024;
 const FOLD_CACHE_BYTES: usize = 2 << 20;
-
-#[cfg(all(test, not(target_os = "zkvm")))]
-thread_local! {
-    pub(in crate::bitz::bridge) static TILE_SCRATCH: Cell<usize> = const { Cell::new(0) };
-}
-
-/// Stream one dyadic tile in low-bit-first rank order, with two square-root tables.
-#[cfg(not(target_os = "zkvm"))]
-pub(in crate::bitz::bridge) fn tile_equalities(
-    point: &[F128],
-) -> Result<impl Iterator<Item = F128>, VerifierError> {
-    let (len, weight) = tile_weights(point)?;
-    Ok((0..len).map(weight))
-}
-
-#[cfg(not(target_os = "zkvm"))]
-pub(in crate::bitz::bridge) fn tile_weights(
-    point: &[F128],
-) -> Result<(usize, impl Fn(usize) -> F128 + Sync), VerifierError> {
-    let bits = point.len() / 2;
-    let (low, high) = point.split_at(bits);
-    let table = |p: &[F128]| equality_table(p).map_err(|e| failure(e.to_string()));
-    let low = table(low)?;
-    let high = table(high)?;
-    #[cfg(test)]
-    TILE_SCRATCH.with(|peak| peak.set(peak.get().max(low.capacity() + high.capacity())));
-    let mask = low.len() - 1;
-    Ok((low.len() * high.len(), move |rank: usize| {
-        low[rank & mask] * high[rank >> bits]
-    }))
-}
 
 fn records_per_job(records: usize) -> usize {
     records
@@ -93,7 +59,62 @@ struct WindowEval<T> {
     terms: Vec<T>,
 }
 
-struct CompiledWeights {
+pub(crate) struct DeferredCycleWeights {
+    compiled: Arc<CompiledWeights>,
+    tile_ranges: Vec<Range<usize>>,
+    scales: Vec<Option<CycleScale>>,
+    slot_map: Vec<usize>,
+    log_t: usize,
+}
+
+impl DeferredCycleWeights {
+    pub(in crate::bitz::bridge) fn new(
+        compiled: Arc<CompiledWeights>,
+        tiles: &[DyadicTile<MOpcode>],
+        scales: Vec<Option<CycleScale>>,
+        sources: usize,
+        log_t: usize,
+    ) -> Self {
+        Self {
+            compiled,
+            tile_ranges: CycleOrder::tile_ranges(tiles).unwrap_or_default(),
+            scales,
+            slot_map: (0..sources).collect(),
+            log_t,
+        }
+    }
+
+    pub(crate) fn remap_slots(&mut self, slots: &[usize]) {
+        for slot in &mut self.slot_map {
+            *slot = slots[*slot];
+        }
+    }
+
+    pub(crate) fn materialize(
+        self,
+        cycles: &[usize],
+    ) -> Result<Vec<(usize, SparseCycleColumn)>, VerifierError> {
+        let supports = self.compiled.build_supports(
+            cycles,
+            &self.tile_ranges,
+            &self.scales,
+            self.slot_map.len(),
+            #[cfg(test)]
+            None,
+        )?;
+        self.slot_map
+            .into_iter()
+            .zip(supports)
+            .map(|(slot, support)| {
+                SparseCycleColumn::from_support(self.log_t, support)
+                    .map(|column| (slot, column))
+                    .map_err(|source| failure(source.to_string()))
+            })
+            .collect()
+    }
+}
+
+pub(in crate::bitz::bridge) struct CompiledWeights {
     points: EqTables,
     bounds: Vec<usize>,
     seg_offsets: Vec<usize>,
@@ -199,6 +220,83 @@ impl CompiledWeights {
                 }
             })
             .collect()
+    }
+    fn build_supports(
+        &self,
+        cycles: &[usize],
+        tile_ranges: &[Range<usize>],
+        scales: &[Option<CycleScale>],
+        sources: usize,
+        #[cfg(test)] stats: Option<(&AtomicUsize, &AtomicUsize)>,
+    ) -> Result<Vec<CycleSupport>, VerifierError> {
+        let mut sourced = vec![Vec::new(); sources];
+        for (gather, scale) in scales.iter().enumerate() {
+            if let Some(scale) = scale.as_ref().filter(|s| !s.alpha.is_zero()) {
+                sourced[scale.source].push(gather);
+            }
+        }
+        let live = cycles.len();
+        let mut dense_support = Vec::new();
+        let mut dense_group = Vec::new();
+        let mut groups: Vec<(Vec<Range<usize>>, Vec<usize>)> = Vec::new();
+        for (source, gathers) in sourced.iter().enumerate() {
+            let mut ranges = Vec::new();
+            for &gather in gathers {
+                ranges.extend(self.supports[gather].iter().cloned());
+            }
+            let support = merge_ranges(ranges);
+            if support.is_empty() {
+                continue;
+            }
+            let covered: usize = support.iter().map(Range::len).sum();
+            if covered * (covered.bit_width() as usize) < live && covered * 8 < live {
+                if let Some((_, group)) = groups.iter_mut().find(|(covered, _)| *covered == support)
+                {
+                    group.push(source);
+                } else {
+                    groups.push((support, vec![source]));
+                }
+            } else {
+                dense_support.extend(support);
+                dense_group.push(source);
+            }
+        }
+        if !dense_group.is_empty() {
+            groups.push((merge_ranges(dense_support), dense_group));
+        }
+        let mut entries = (0..sources)
+            .map(|_| CycleSupport::default())
+            .collect::<Vec<_>>();
+        if !groups.is_empty() {
+            let order = tracing::info_span!("bitz.bridge.cycle_record_order")
+                .in_scope(|| CycleOrder::from_ranges(cycles, tile_ranges))?;
+            let _supports = tracing::info_span!("bitz.bridge.cycle_source_supports").entered();
+            for (support, group) in groups {
+                let mut outputs = vec![None; sources];
+                for (column, &source) in group.iter().enumerate() {
+                    outputs[source] = Some(column);
+                }
+                let Some(scaled) = ScaledCompiled::new(self, scales, &outputs) else {
+                    continue;
+                };
+                let view = order.view(&support)?;
+                let columns = view.gather(group.len(), |record, sums| {
+                    let _evaluated = scaled.accumulate(record, sums);
+                    #[cfg(test)]
+                    if let Some((visits, _)) = stats {
+                        let _ = visits.fetch_add(_evaluated, Ordering::Relaxed);
+                    }
+                });
+                for (source, column) in group.into_iter().zip(columns) {
+                    entries[source] = column;
+                }
+            }
+            #[cfg(test)]
+            if let Some((_, touched)) = stats {
+                let _ = touched.fetch_add(order.touched.load(Ordering::Relaxed), Ordering::Relaxed);
+            }
+        }
+        Ok(entries)
     }
 }
 
@@ -821,7 +919,34 @@ impl<'a> Weights<'a> {
         }))
     }
 
+    /// Returns each gather's compiled weights and factored record reads.
+    pub(in crate::bitz::bridge) fn compile_pushed(
+        &self,
+        pointers: &Pointers,
+        scales: &[Option<CycleScale>],
+        sources: usize,
+        full_live: bool,
+    ) -> Result<(Arc<CompiledWeights>, Vec<PushedRead>), VerifierError> {
+        if self.gathers != scales.len()
+            || pointers.live() > self.records
+            || scales.iter().flatten().any(|scale| scale.source >= sources)
+        {
+            return Err(failure("integer cycle gather output shape mismatch"));
+        }
+        let _storage = tracing::info_span!("bitz.bridge.cycle_weight_storage").entered();
+        let compiled = self.build_compiled(pointers.live(), full_live)?;
+        let pushed = (0..self.gathers)
+            .map(|gather| PushedRead {
+                cycles: Arc::clone(&pointers.cycles),
+                spans: Vec::new(),
+                factored: Some(FactoredRead::new(Arc::clone(&compiled), gather)),
+            })
+            .collect::<Vec<_>>();
+        Ok((compiled, pushed))
+    }
+
     /// Returns each gather's factored record weights and each source's sparse cycle support.
+    #[cfg(test)]
     pub(in crate::bitz::bridge) fn push(
         &self,
         pointers: &Pointers,
@@ -831,98 +956,14 @@ impl<'a> Weights<'a> {
         full_live: bool,
     ) -> Result<(Vec<PushedRead>, Vec<CycleSupport>), VerifierError> {
         let ranges = CycleOrder::tile_ranges(tiles).unwrap_or_default();
-        self.push_ranges(pointers, &ranges, scales, sources, full_live)
-    }
-
-    pub(in crate::bitz::bridge) fn push_ranges(
-        &self,
-        pointers: &Pointers,
-        tile_ranges: &[Range<usize>],
-        scales: &[Option<CycleScale>],
-        sources: usize,
-        full_live: bool,
-    ) -> Result<(Vec<PushedRead>, Vec<CycleSupport>), VerifierError> {
-        if self.gathers != scales.len()
-            || pointers.live() > self.records
-            || scales.iter().flatten().any(|scale| scale.source >= sources)
-        {
-            return Err(failure("integer cycle gather output shape mismatch"));
-        }
-        let storage = tracing::info_span!("bitz.bridge.cycle_weight_storage").entered();
-        let compiled = self.build_compiled(pointers.live(), full_live)?;
-        let pushed = (0..self.gathers)
-            .map(|gather| PushedRead {
-                cycles: Arc::clone(&pointers.cycles),
-                spans: Vec::new(),
-                factored: Some(FactoredRead::new(Arc::clone(&compiled), gather)),
-            })
-            .collect::<Vec<_>>();
-        drop(storage);
-        let mut sourced = vec![Vec::new(); sources];
-        for (gather, scale) in scales.iter().enumerate() {
-            if let Some(scale) = scale.as_ref().filter(|s| !s.alpha.is_zero()) {
-                sourced[scale.source].push(gather);
-            }
-        }
-        let live = pointers.live();
-        let mut dense_support = Vec::new();
-        let mut dense_group = Vec::new();
-        let mut groups: Vec<(Vec<Range<usize>>, Vec<usize>)> = Vec::new();
-        for (source, gathers) in sourced.iter().enumerate() {
-            let mut ranges = Vec::new();
-            for &gather in gathers {
-                ranges.extend(compiled.supports[gather].iter().cloned());
-            }
-            let support = merge_ranges(ranges);
-            if support.is_empty() {
-                continue;
-            }
-            let covered: usize = support.iter().map(Range::len).sum();
-            if covered * (covered.bit_width() as usize) < live && covered * 8 < live {
-                if let Some((_, group)) = groups.iter_mut().find(|(covered, _)| *covered == support)
-                {
-                    group.push(source);
-                } else {
-                    groups.push((support, vec![source]));
-                }
-            } else {
-                dense_support.extend(support);
-                dense_group.push(source);
-            }
-        }
-        if !dense_group.is_empty() {
-            groups.push((merge_ranges(dense_support), dense_group));
-        }
-        let mut entries = (0..sources)
-            .map(|_| CycleSupport::default())
-            .collect::<Vec<_>>();
-        if !groups.is_empty() {
-            let order = tracing::info_span!("bitz.bridge.cycle_record_order")
-                .in_scope(|| CycleOrder::from_ranges(&pointers.cycles, tile_ranges))?;
-            let _supports = tracing::info_span!("bitz.bridge.cycle_source_supports").entered();
-            for (support, group) in groups {
-                let mut outputs = vec![None; sources];
-                for (column, &source) in group.iter().enumerate() {
-                    outputs[source] = Some(column);
-                }
-                let Some(scaled) = ScaledCompiled::new(&compiled, scales, &outputs) else {
-                    continue;
-                };
-                let view = order.view(&support)?;
-                let columns = view.gather(group.len(), |record, sums| {
-                    let _evaluated = scaled.accumulate(record, sums);
-                    #[cfg(test)]
-                    let _ = self.visits.fetch_add(_evaluated, Ordering::Relaxed);
-                });
-                for (source, column) in group.into_iter().zip(columns) {
-                    entries[source] = column;
-                }
-            }
-            #[cfg(test)]
-            let _ = self
-                .touched
-                .fetch_add(order.touched.load(Ordering::Relaxed), Ordering::Relaxed);
-        }
+        let (compiled, pushed) = self.compile_pushed(pointers, scales, sources, full_live)?;
+        let entries = compiled.build_supports(
+            &pointers.cycles,
+            &ranges,
+            scales,
+            sources,
+            Some((&self.visits, &self.touched)),
+        )?;
         Ok((pushed, entries))
     }
 

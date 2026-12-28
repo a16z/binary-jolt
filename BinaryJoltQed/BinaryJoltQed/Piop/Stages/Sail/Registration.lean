@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Stages.Sail.CommittedAdmit
 
 When it reads the program key at preprocessing, the committed verifier checks the key against
 the registration it selected (`ProgramKey::from_bytes_descriptor`,
-`crates/binary-jolt-verifier/src/key/staged.rs:58-69`). Before the admission checks that
+`crates/binary-jolt-verifier/src/key/staged.rs:63-74`). Before the admission checks that
 `committedAdmit` models, it checks the header and the statement against that registration row.
 Rust runs these checks
 in `admit_geometry` (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`), which
@@ -37,7 +37,7 @@ decoded key. `expected` stands for a digest that the verifier resolved for the s
 row beforehand: Rust resolves the expected digest against the admitted descriptor
 (`Admission::resolve_row`,
 `crates/binary-jolt-verifier/src/admission/descriptor/admission.rs:135-144`) before it compares
-the key's digest with the row's (`crates/binary-jolt-verifier/src/key/staged.rs:64-67`), while
+the key's digest with the row's (`crates/binary-jolt-verifier/src/key/staged.rs:69-72`), while
 the model accepts any common vector for `expected`, `env.descriptor` and `digest`. The model
 omits these checks:
 
@@ -79,9 +79,9 @@ which the model omits since it does not hold the proof bytes.
 
 The key reader also decodes the static key and replays its commitment. The static key is a WHIR
 commitment under the static schedule (`Schedule::static_table`,
-`crates/binary-jolt-verifier/src/whir/params.rs:719-736`), whose only level is of kind `Static0`
+`crates/binary-jolt-verifier/src/whir/params.rs:721-770`), whose only level is of kind `Static0`
 and so has no commit-phase out-of-domain samples (`commit_samples`,
-`crates/binary-jolt-verifier/src/whir/params.rs:1067-1081`). Its payload is therefore exactly the
+`crates/binary-jolt-verifier/src/whir/params.rs:1108-1122`). Its payload is therefore exactly the
 32-byte root: the decoder checks only the byte length
 (`crates/binary-jolt-verifier/src/whir/wire.rs:439-451`,
 `crates/binary-jolt-verifier/src/whir/wire.rs:277-289`). The replay starts a static transcript
@@ -89,18 +89,19 @@ whose session binds the configuration, committed mode and the row's hash suite, 
 instance binds the envelope version, the registration digest, seven metadata words (profile, PC
 base, `b`, extent, lowest address, image start, `m`), the static row exponent `log_rows` in place
 of the eighth word (the entry PC is not bound), and the inner digest
-(`static_transcript_admitted`, `crates/binary-jolt-verifier/src/key/staged.rs:91-120`, words at
-`crates/binary-jolt-verifier/src/key/staged.rs:102-117`; `static_descriptor_session`,
-`crates/binary-jolt-verifier/src/transcript.rs:149-165`). It then checks the schedule and the
+(`static_transcript_admitted` and `static_session`,
+`crates/binary-jolt-verifier/src/key/staged.rs:96-138`, words at
+`crates/binary-jolt-verifier/src/key/staged.rs:115-135`; `static_descriptor_session`,
+`crates/binary-jolt-verifier/src/transcript.rs:149-179`). It then checks the schedule and the
 sample count against the static geometry and absorbs the root, and draws no sample point
-(`verify_static_commit`, `crates/binary-jolt-verifier/src/whir/verify.rs:362-378`;
-`crates/binary-jolt-verifier/src/whir/verify.rs:683-716`). Neither step reads the static table.
+(`verify_static_commit`, `crates/binary-jolt-verifier/src/whir/verify.rs:362-371`;
+`crates/binary-jolt-verifier/src/whir/verify.rs:688-721`). Neither step reads the static table.
 The model reads no static key bytes.
 
 The full key digest is a different value: a hash of a domain tag, the format epoch, the envelope
 version, the registration digest, the inner digest, all eight metadata words, the static key and
 any continuation extension (`crates/binary-jolt-verifier/src/key.rs:379-389`). The proof
-transcript binds this digest (`crates/binary-jolt-verifier/src/transcript.rs:128-129`).
+transcript binds this digest (`crates/binary-jolt-verifier/src/transcript.rs:129-130`).
 
 A passing replay therefore does not determine the static table. The smallest counterexample: replace
 the root of an honest key by any other 32 bytes. The key still decodes and passes the replay, which
@@ -502,7 +503,7 @@ def CommittedMeta.compiledGeometry (cm : CommittedMeta) : CompiledGeometry where
 
 /-- **A committed RV64I program key as the key reader parses it**: the registration digest that
 follows the kind byte (`registered_key_prefix`,
-`crates/binary-jolt-verifier/src/key/staged.rs:24-30`), the inner digest and the metadata words,
+`crates/binary-jolt-verifier/src/key/staged.rs:29-35`), the inner digest and the metadata words,
 and the pad index of the continuation extension, which the reader takes from the last 40 bytes of
 the payload when they start with the continuation tag
 (`crates/binary-jolt-verifier/src/key.rs:477-492`). The static key bytes are not part of it. -/
@@ -515,9 +516,9 @@ structure KeyEnvelope where
   padIndex : Option UInt64
 
 /-- The registration check of `ProgramKey::from_bytes_descriptor`
-(`crates/binary-jolt-verifier/src/key/staged.rs:58-69`): the key names the registration that the
+(`crates/binary-jolt-verifier/src/key/staged.rs:63-74`): the key names the registration that the
 verifier selected, whose digest is `expected`. Rust first resolves `expected` against the admitted
-descriptor (`crates/binary-jolt-verifier/src/key/staged.rs:65`); the model takes it as given. -/
+descriptor (`crates/binary-jolt-verifier/src/key/staged.rs:70`); the model takes it as given. -/
 def KeyEnvelope.checkRegistration (expected : Vector UInt8 32) (env : KeyEnvelope) :
     Except RegistrationError Unit :=
   if env.descriptor = expected then .ok () else .error .keyRegistration
@@ -531,7 +532,7 @@ def KeyEnvelope.checkPadding (env : KeyEnvelope) : Except CommittedKeyError Unit
   if env.padIndex = none then .ok () else .error .padPredecessor
 
 /-- **The key reader's checks on the key words**, in Rust's order: the registration digest
-(`crates/binary-jolt-verifier/src/key/staged.rs:65-67`), the key checks of `CommittedKey.validate`
+(`crates/binary-jolt-verifier/src/key/staged.rs:70-72`), the key checks of `CommittedKey.validate`
 (`crates/binary-jolt-verifier/src/key.rs:453-473`), the padding check of `metadata.validate()`
 (`crates/binary-jolt-verifier/src/key.rs:493`) and the descriptor compatibility of the metadata,
 `validate_metadata` (`crates/binary-jolt-verifier/src/key.rs:494`,

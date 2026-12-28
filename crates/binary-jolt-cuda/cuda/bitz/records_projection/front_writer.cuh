@@ -331,12 +331,11 @@ struct FrontStorage {
     }
     node.statistics = {plan.generation,rounds.phase,unsigned(index),
         index ? (outer ? rho : point)+index-1 : nullptr,outer ? tau+index : nullptr,
-        pairs,count,count > 1 ? reduction : nullptr,wire+3*(index + (outer ? 0 : plan.slots)),
+        pairs,count,wire+3*(index + (outer ? 0 : plan.slots)),
         count == 1 ? Statistics::Final : Statistics::BlockSums,&front.prime_receipt};
     return Status::Ok;
   }
 
-#ifndef BJC_TREE_HOST
   struct FixedNonceSearch {
     bjc_bitz::SearchResult result;
     template<class T>
@@ -801,10 +800,8 @@ struct FrontStorage {
     const auto result = columns(lvl);
     if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
   }
-#endif
 };
 
-#ifndef BJC_TREE_HOST
 struct CoopGrindRunner {
   cooperative_groups::grid_group grid;
   FrontStorage::GrindState* state;
@@ -1126,4 +1123,3 @@ extern "C" int binary_jolt_bitz_front_setup(cudaStream_t stream, void* node, voi
   void* args[] = {&n,&s,&fault,&p,&c};
   return launch_cooperative_grind(stream,reinterpret_cast<const void*>(setup_front_coop),args);
 }
-#endif

@@ -5,11 +5,11 @@
 use super::stall;
 use crate::stages::memory::cut;
 use super::verify::{endpoint_width, HaltEndpoint};
-use crate::commitment::BitsCommitmentScheme;
-use crate::domain::{Factor, StageDomain, Sum};
+use crate::commitment::{BitsCommitmentScheme, Face};
+use crate::domain::{Factor, StageDomain, Sum, TraceRead};
 use crate::error::BinaryJoltVerifierError;
 use crate::proof::stream::{Channel, Source};
-use crate::public::bytecode::{endpoint_target, HaltTables};
+use crate::public::bytecode::{endpoint_target, HaltSuccessor, HaltTables};
 use crate::stages::memory::records;
 use crate::statement::CheckedInputs;
 use crate::transcript::absorb_send;
@@ -84,10 +84,18 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     let halt = if let Some(halt) = halt {
         Factor::Public(halt)
     } else {
+        let geometry = checked.static_geometry().ok_or_else(|| failure("no static table"))?;
         let [sent] = channel.stream.values()?;
         absorb_send(&mut channel.transcript, &[sent]);
         domain.receive(&Numbered::new(STAGE).next(Message::Output, Encoding::Vector, 1));
-        Factor::Private(domain.private(sent)?)
+        let halt = domain.private(sent)?;
+        let panic = checked.statement().device.panic;
+        let weights = HaltSuccessor::weights(checked.bytecode_view()?.configuration(), panic);
+        let start = geometry.face_offset(Face::Bytecode);
+        let row_point = r.clone();
+        let read = TraceRead::Face { start, row_point, weights };
+        domain.oblige_trace(|_| (halt.clone(), read));
+        Factor::Private(halt)
     };
     check(domain, (&h, &r), coefficients, (public, halt), &claim)
 }
