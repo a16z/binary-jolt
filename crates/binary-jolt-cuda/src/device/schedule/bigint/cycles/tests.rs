@@ -265,8 +265,6 @@ fn run_fault_latch_cases() {
             history_fault: 0,
         };
         let mut round_tables = vec![
-            group.banks[0].clone(),
-            group.banks[1].clone(),
             group.split_eq.clone(),
             group.partials.clone(),
             group.config.clone(),

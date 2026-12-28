@@ -135,49 +135,6 @@ struct BigintCyclesFinishArgs {
   uint32_t pad;
 };
 
-struct BigintCyclesZeroArgs {
-  uint64_t bank;
-  uint64_t stride;
-};
-
-struct BigintCyclesScatterArgs {
-  uint64_t config;
-  uint64_t split_eq;
-  uint64_t partials;
-  uint64_t bank;
-  uint64_t fault;
-  uint64_t draws[kDenseRound];
-  uint64_t stride;
-  uint32_t num_classes;
-  uint32_t total_live;
-  uint32_t log_t;
-  uint32_t pad;
-};
-
-struct BigintCyclesMaterializeArgs {
-  BigintCyclesTraceArgs trace;
-  uint64_t bank;
-  uint64_t partials;
-  uint64_t fault;
-  uint64_t draws[kDenseRound];
-  uint64_t stride;
-  uint32_t blocks;
-  uint32_t pad;
-};
-
-struct BigintCyclesDenseArgs {
-  uint64_t read_bank;
-  uint64_t write_bank;
-  uint64_t partials;
-  uint64_t fault;
-  uint64_t challenge;
-  uint64_t read_stride;
-  uint64_t write_stride;
-  uint64_t pairs;
-  uint32_t blocks;
-  uint32_t pad;
-};
-
 struct BigintCyclesTerminalArgs {
   uint64_t config;
   uint64_t split_eq;
@@ -210,10 +167,6 @@ static_assert(sizeof(BigintCyclesSetupArgs) == 304, "BigintCyclesSetupArgs ABI s
 static_assert(sizeof(BigintCyclesValidateArgs) == 32, "BigintCyclesValidateArgs ABI size");
 static_assert(sizeof(BigintCyclesSparseArgs) == 176, "BigintCyclesSparseArgs ABI size");
 static_assert(sizeof(BigintCyclesFinishArgs) == 32, "BigintCyclesFinishArgs ABI size");
-static_assert(sizeof(BigintCyclesZeroArgs) == 16, "BigintCyclesZeroArgs ABI size");
-static_assert(sizeof(BigintCyclesScatterArgs) == 96, "BigintCyclesScatterArgs ABI size");
-static_assert(sizeof(BigintCyclesMaterializeArgs) == 168, "BigintCyclesMaterializeArgs ABI size");
-static_assert(sizeof(BigintCyclesDenseArgs) == 72, "BigintCyclesDenseArgs ABI size");
 static_assert(sizeof(BigintCyclesTerminalArgs) == 56, "BigintCyclesTerminalArgs ABI size");
 static_assert(sizeof(BigintCyclesCopyArgs) == 64, "BigintCyclesCopyArgs ABI size");
 

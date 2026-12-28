@@ -3,12 +3,10 @@
 //! All placed Xbigint classes (`0..C`) and actual class links (`0..K`, `K <= C`) share
 //! one [`BigintCyclesLayout`] and one [`BigintCyclesGroup`]. Rounds `0..min(log_t, 4)`
 //! scan Z2's cycle-sorted `headers` directly on device; at round `DENSE_ROUND = 4`
-//! (`log_t > 4`), the combined 6-source weights scatter into Bank A and one streaming
-//! pass over `0..prefix` materializes the 6 shared trace sources (`Inc`, `Rs1`, `Rs2`,
-//! `RdPre`, `Advice`, `Imm`, reading `Advice`, pre-lifted `Imm`, and the `r_bit` byte
-//! table from native `RouterCycles::image`). Rounds `5..log_t - 1` ping-pong 12 columns
-//! between Bank A and Bank B, and terminals reuse native `bjg_router_cycles_endpoint`'s
-//! 6 source openings and split `eq(r_3)` table.
+//! (`log_t > 4`), the combined 6-source weights scatter into the shared `CycleGroup`
+//! `W_4` bank so rounds `4..log_t - 1` run inside one unified R4/R5/fold pass with all
+//! hosted members. Terminals reuse native `bjg_router_cycles_endpoint`'s source openings
+//! and split `eq(r_3)` table.
 
 use std::ffi::{c_int, c_void};
 use std::mem::size_of;
@@ -50,12 +48,6 @@ pub(crate) fn split_eq_fields(bits: usize) -> usize {
 
 fn grid_128(work: usize, cap: usize) -> u32 {
     work.div_ceil(ROUND_THREADS).clamp(1, cap) as u32
-}
-
-fn materialize_blocks(stride: usize) -> u32 {
-    let pairs = stride >> 1;
-    // 4 warps per 128-thread block, 1 warp per pair-block.
-    pairs.div_ceil(4).clamp(1, MAX_ROUND_BLOCKS) as u32
 }
 
 #[repr(C)]
@@ -140,49 +132,18 @@ struct BigintCyclesFinishArgs {
 }
 
 #[repr(C)]
-struct BigintCyclesZeroArgs {
-    bank: u64,
-    stride: u64,
-}
-
-#[repr(C)]
-struct BigintCyclesScatterArgs {
+struct BigintCyclesUnifiedScatterArgs {
     config: u64,
     split_eq: u64,
     partials: u64,
-    bank: u64,
+    w_bank: u64,
     fault: u64,
     draws: [u64; DENSE_ROUND],
     stride: u64,
+    dst_slots: [u32; NUM_SOURCES],
     num_classes: u32,
     total_live: u32,
     log_t: u32,
-    pad: u32,
-}
-
-#[repr(C)]
-struct BigintCyclesMaterializeArgs {
-    trace: BigintCyclesTraceArgs,
-    bank: u64,
-    partials: u64,
-    fault: u64,
-    draws: [u64; DENSE_ROUND],
-    stride: u64,
-    blocks: u32,
-    pad: u32,
-}
-
-#[repr(C)]
-struct BigintCyclesDenseArgs {
-    read_bank: u64,
-    write_bank: u64,
-    partials: u64,
-    fault: u64,
-    challenge: u64,
-    read_stride: u64,
-    write_stride: u64,
-    pairs: u64,
-    blocks: u32,
     pad: u32,
 }
 
@@ -221,10 +182,7 @@ const _: () = {
     assert!(size_of::<BigintCyclesValidateArgs>() == 32);
     assert!(size_of::<BigintCyclesSparseArgs>() == 176);
     assert!(size_of::<BigintCyclesFinishArgs>() == 32);
-    assert!(size_of::<BigintCyclesZeroArgs>() == 16);
-    assert!(size_of::<BigintCyclesScatterArgs>() == 96);
-    assert!(size_of::<BigintCyclesMaterializeArgs>() == 168);
-    assert!(size_of::<BigintCyclesDenseArgs>() == 72);
+    assert!(size_of::<BigintCyclesUnifiedScatterArgs>() == 120);
     assert!(size_of::<BigintCyclesTerminalArgs>() == 56);
     assert!(size_of::<BigintCyclesCopyArgs>() == 64);
 };
@@ -256,20 +214,8 @@ mod raw {
             args: *const BigintCyclesFinishArgs,
             stream: Handle,
         ) -> Status;
-        pub(super) fn bjg_bigint_cycles_zero_weights(
-            args: *const BigintCyclesZeroArgs,
-            stream: Handle,
-        ) -> Status;
-        pub(super) fn bjg_bigint_cycles_scatter_weights(
-            args: *const BigintCyclesScatterArgs,
-            stream: Handle,
-        ) -> Status;
-        pub(super) fn bjg_bigint_cycles_materialize_round(
-            args: *const BigintCyclesMaterializeArgs,
-            stream: Handle,
-        ) -> Status;
-        pub(super) fn bjg_bigint_cycles_dense_round(
-            args: *const BigintCyclesDenseArgs,
+        pub(super) fn bjg_bigint_cycles_scatter_unified(
+            args: *const BigintCyclesUnifiedScatterArgs,
             stream: Handle,
         ) -> Status;
         pub(super) fn bjg_bigint_cycles_terminal_sparse(
@@ -335,28 +281,10 @@ define_cycle_launcher!(
     "bjg_bigint_cycles_finish"
 );
 define_cycle_launcher!(
-    launch_zero_weights,
-    BigintCyclesZeroArgs,
-    bjg_bigint_cycles_zero_weights,
-    "bjg_bigint_cycles_zero_weights"
-);
-define_cycle_launcher!(
-    launch_scatter_weights,
-    BigintCyclesScatterArgs,
-    bjg_bigint_cycles_scatter_weights,
-    "bjg_bigint_cycles_scatter_weights"
-);
-define_cycle_launcher!(
-    launch_materialize_round,
-    BigintCyclesMaterializeArgs,
-    bjg_bigint_cycles_materialize_round,
-    "bjg_bigint_cycles_materialize_round"
-);
-define_cycle_launcher!(
-    launch_dense_round,
-    BigintCyclesDenseArgs,
-    bjg_bigint_cycles_dense_round,
-    "bjg_bigint_cycles_dense_round"
+    launch_scatter_unified,
+    BigintCyclesUnifiedScatterArgs,
+    bjg_bigint_cycles_scatter_unified,
+    "bjg_bigint_cycles_scatter_unified"
 );
 define_cycle_launcher!(
     launch_terminal_sparse,
@@ -374,15 +302,12 @@ define_cycle_launcher!(
 /// Shared compact device layout for all resident Xbigint members in `router.cycles`.
 #[derive(Clone, Copy, Debug)]
 pub struct BigintCyclesLayout {
-    pub banks: [TableId<F128>; 2],
     pub split_eq: TableId<F128>,
     pub partials: TableId<F128>,
     pub config: TableId<F128>,
     pub fault: TableId<u32>,
     pub log_t: usize,
     pub num_classes: usize,
-    pub bank_a_stride: usize,
-    pub bank_b_stride: usize,
     pub split_eq_fields: usize,
     pub partials_fields: usize,
     pub config_fields: usize,
@@ -393,9 +318,9 @@ impl BigintCyclesLayout {
         MAX_ROUND_BLOCKS * 3 + TERM_BLOCKS * 3 * num_classes + 3 * num_classes + 6 * num_classes
     }
 
-    /// Declares one shared 12-column dense bank at `DENSE_ROUND = 4` plus compact
-    /// split-eq, partials, config, and fault tables for `class_specs`
-    /// (`(record_bits, has_link)` per placed class).
+    /// Declares compact split-eq, partials, config, and fault tables for `class_specs`
+    /// (`(record_bits, has_link)` per placed class). Dense rounds `>= DENSE_ROUND` run
+    /// inside the shared `CycleGroup` banks.
     pub fn declare(
         shape: &mut Shape,
         log_t: usize,
@@ -410,19 +335,6 @@ impl BigintCyclesLayout {
         {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }
-        let bank_a_stride = 1usize
-            .checked_shl(
-                u32::try_from(log_t.saturating_sub(DENSE_ROUND))
-                    .map_err(|_| ScheduleError::at(0, Failure::TableShape))?,
-            )
-            .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
-        let bank_b_stride = (bank_a_stride / 2).max(1);
-        let bank_a_fields = (2 * NUM_SOURCES)
-            .checked_mul(bank_a_stride)
-            .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
-        let bank_b_fields = (2 * NUM_SOURCES)
-            .checked_mul(bank_b_stride)
-            .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
 
         let mut split_eq_len = 0usize;
         let mut point_fields = 0usize;
@@ -444,18 +356,12 @@ impl BigintCyclesLayout {
 
         let range = stage..=stage;
         Ok(Self {
-            banks: [
-                shape.table::<F128>(bank_a_fields, range.clone())?,
-                shape.table::<F128>(bank_b_fields, range.clone())?,
-            ],
             split_eq: shape.table::<F128>(split_eq_len, range.clone())?,
             partials: shape.table::<F128>(partials_len, range.clone())?,
             config: shape.table::<F128>(config_len, range.clone())?,
             fault: shape.table::<u32>(2, range)?,
             log_t,
             num_classes,
-            bank_a_stride,
-            bank_b_stride,
             split_eq_fields: split_eq_len,
             partials_fields: partials_len,
             config_fields: config_len,
@@ -464,10 +370,7 @@ impl BigintCyclesLayout {
 
     /// Total declared bytes for this shared Xbigint cycle layout.
     pub fn total_bytes(&self) -> usize {
-        let f128_fields = 2 * NUM_SOURCES * (self.bank_a_stride + self.bank_b_stride)
-            + self.split_eq_fields
-            + self.partials_fields
-            + self.config_fields;
+        let f128_fields = self.split_eq_fields + self.partials_fields + self.config_fields;
         f128_fields * size_of::<F128>() + 2 * size_of::<u32>()
     }
 }
@@ -511,8 +414,6 @@ pub(crate) struct BigintCyclesGroup {
     num_classes: usize,
     total_live: usize,
     address_bits: u32,
-    bank_a_stride: usize,
-    banks: [DeviceTable<F128>; 2],
     split_eq: DeviceTable<F128>,
     partials: DeviceTable<F128>,
     config: DeviceTable<F128>,
@@ -558,6 +459,7 @@ impl BigintCyclesGroup {
                     role,
                     is_leader: idx == last_idx,
                 }),
+                bigint_group: (idx == last_idx).then(|| Arc::clone(&group)),
             })
             .collect())
     }
@@ -725,8 +627,6 @@ impl BigintCyclesGroup {
             (log_t as u64) | (u64::from(address_bits) << 32),
         );
 
-        let bank_a = ctx.reserve(layout.banks[0], 2 * NUM_SOURCES * layout.bank_a_stride)?;
-        let bank_b = ctx.reserve(layout.banks[1], 2 * NUM_SOURCES * layout.bank_b_stride)?;
         let split_eq = ctx.reserve(layout.split_eq, layout.split_eq_fields)?;
         let partials = ctx.reserve(layout.partials, layout.partials_fields)?;
         let config = DeviceTable::from_host(ctx, layout.config, &config_host)?.into_read_only();
@@ -738,8 +638,6 @@ impl BigintCyclesGroup {
             num_classes,
             total_live,
             address_bits,
-            bank_a_stride: layout.bank_a_stride,
-            banks: [bank_a, bank_b],
             split_eq,
             partials,
             config,
@@ -987,104 +885,42 @@ impl BigintCyclesGroup {
             return Ok(unsafe { launch_finish(&finish_args, stream) });
         }
 
-        let bank_a_addr = table_addr(&self.banks[0])?;
-        if round == DENSE_ROUND {
-            let stride = self.bank_a_stride as u64;
-            let zero_args = BigintCyclesZeroArgs {
-                bank: bank_a_addr,
-                stride,
-            };
-            // SAFETY: ordered on `stream` before scatter_weights.
-            let status = unsafe { launch_zero_weights(&zero_args, stream) };
-            if status != SUCCESS {
-                return Ok(status);
-            }
-            let mut draws = [0u64; DENSE_ROUND];
-            for (i, dst) in draws.iter_mut().enumerate() {
-                *dst = draw_ptr(first_round_draw + i)?;
-            }
-            if self.total_live > 0 {
-                let scatter_args = BigintCyclesScatterArgs {
-                    config: config_addr,
-                    split_eq: split_eq_addr,
-                    partials: partials_addr,
-                    bank: bank_a_addr,
-                    fault: fault_addr,
-                    draws,
-                    stride,
-                    num_classes: self.num_classes as u32,
-                    total_live: self.total_live as u32,
-                    log_t: self.log_t as u32,
-                    pad: 0,
-                };
-                // SAFETY: ordered on `stream` after zero_weights and before materialize_round.
-                let status = unsafe { launch_scatter_weights(&scatter_args, stream) };
-                if status != SUCCESS {
-                    return Ok(status);
-                }
-            }
-            let blocks = materialize_blocks(self.bank_a_stride);
-            let mat_args = BigintCyclesMaterializeArgs {
-                trace: self.trace_args(resident)?,
-                bank: bank_a_addr,
-                partials: partials_addr,
-                fault: fault_addr,
-                draws,
-                stride,
-                blocks,
-                pad: 0,
-            };
-            // SAFETY: ordered on `stream` after scatter_weights.
-            let status = unsafe { launch_materialize_round(&mat_args, stream) };
-            if status != SUCCESS {
-                return Ok(status);
-            }
-            let finish_args = BigintCyclesFinishArgs {
-                partials: partials_addr,
-                fault: fault_addr,
-                out: out.addr() as u64,
-                blocks,
-                pad: 0,
-            };
-            // SAFETY: partials and out remain leased on `stream`.
-            return Ok(unsafe { launch_finish(&finish_args, stream) });
-        }
+        // Dense rounds `>= DENSE_ROUND` run inside the shared `CycleGroup`.
+        Ok(SUCCESS)
+    }
 
-        let read_idx = (round - DENSE_ROUND - 1) % 2;
-        let write_idx = (round - DENSE_ROUND) % 2;
-        let read_bank = table_addr(&self.banks[read_idx])?;
-        let write_bank = table_addr(&self.banks[write_idx])?;
-        let read_stride = 1usize << (self.log_t - (round - 1));
-        let write_stride = read_stride >> 1;
-        let pairs = write_stride >> 1;
-        let blocks = grid_128(pairs, MAX_ROUND_BLOCKS);
-        let challenge = draw_ptr(first_round_draw + round - 1)?;
-        let dense_args = BigintCyclesDenseArgs {
-            read_bank,
-            write_bank,
-            partials: partials_addr,
-            fault: fault_addr,
-            challenge,
-            read_stride: read_stride as u64,
-            write_stride: write_stride as u64,
-            pairs: pairs as u64,
-            blocks,
-            pad: 0,
-        };
-        // SAFETY: banks, partials, and challenge remain leased on `stream`.
-        let status = unsafe { launch_dense_round(&dense_args, stream) };
-        if status != SUCCESS {
-            return Ok(status);
+    pub(crate) fn enqueue_scatter_unified(
+        &self,
+        step: &ProducerStep<'_>,
+        w_bank: u64,
+        stride: u64,
+        first_round_draw: usize,
+        dst_slots: [u32; NUM_SOURCES],
+    ) -> Result<c_int, Failure> {
+        if self.total_live == 0 {
+            return Ok(SUCCESS);
         }
-        let finish_args = BigintCyclesFinishArgs {
-            partials: partials_addr,
-            fault: fault_addr,
-            out: out.addr() as u64,
-            blocks,
+        let (_, stream) = step.destination();
+        let mut draws = [0u64; DENSE_ROUND];
+        for (i, dst) in draws.iter_mut().enumerate() {
+            *dst = draw_addr(step, first_round_draw + i)?;
+        }
+        let args = BigintCyclesUnifiedScatterArgs {
+            config: step.input(&self.config)?.addr() as u64,
+            split_eq: step.input(&self.split_eq)?.addr() as u64,
+            partials: step.input(&self.partials)?.addr() as u64,
+            w_bank,
+            fault: step.input(&self.fault_ordered)?.addr() as u64,
+            draws,
+            stride,
+            dst_slots,
+            num_classes: self.num_classes as u32,
+            total_live: self.total_live as u32,
+            log_t: self.log_t as u32,
             pad: 0,
         };
-        // SAFETY: partials and out remain leased on `stream`.
-        Ok(unsafe { launch_finish(&finish_args, stream) })
+        // SAFETY: group tables and target CycleGroup W_4 bank remain leased on `stream`.
+        Ok(unsafe { launch_scatter_unified(&args, stream) })
     }
 
     fn enqueue_member_terminal(
@@ -1212,8 +1048,6 @@ impl ResidentCycleProducer for ResidentBigintCycleMember {
 
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
         if self.is_leader {
-            inputs.push(&self.group.banks[0]);
-            inputs.push(&self.group.banks[1]);
             inputs.push(&self.group.split_eq);
             inputs.push(&self.group.partials);
             inputs.push(&self.group.config);

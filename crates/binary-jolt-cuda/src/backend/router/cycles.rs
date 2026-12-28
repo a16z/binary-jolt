@@ -6,6 +6,7 @@ use binary_jolt_transcript::event::{Action, ClearSends, Message, Sends};
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use std::ffi::c_int;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::ops::Deref;
 use std::sync::{Arc, OnceLock};
 
 use binary_jolt_arith::straddle::Family;
@@ -58,9 +59,13 @@ use jolt_sumcheck::GroupMemberInput;
 use super::schedule::{error, hosted_schedule, HostedWindow};
 use super::{device, finish_and_replay, mark_skipped, prover, seed, shape_error, values, CYCLES};
 use crate::device::schedule::{
+    bigint::cycles::BigintCyclesGroup,
     router_cycles::{
         bridge::{BridgeError, ProjectedCycleWeights},
-        hosted::{HostedCycles, HostedCyclesCapacity, HostedCyclesLayout, HostedCyclesProgram},
+        hosted::{
+            CycleGroup, CycleGroupLayout, HostedCycles, HostedCyclesCapacity, HostedCyclesLayout,
+            HostedCyclesProgram,
+        },
         CycleAttachmentProducer, HostedCycleMember, ResidentProgram, RouterCyclesImage,
         RouterCyclesInputs, RouterCyclesLayout, RouterCyclesOpening, RouterCyclesResident, DEGREE,
         ROUTER_CYCLES,
@@ -137,6 +142,7 @@ pub trait ResidentCycleProducer: Send + Sync {
 pub struct ResidentCycleAttachment {
     pub kind: ResidentCycleKind,
     pub producer: Arc<dyn ResidentCycleProducer>,
+    pub(crate) bigint_group: Option<Arc<BigintCyclesGroup>>,
 }
 
 impl Debug for ResidentCycleAttachment {
@@ -144,13 +150,17 @@ impl Debug for ResidentCycleAttachment {
         f.debug_struct("ResidentCycleAttachment")
             .field("kind", &self.kind)
             .field("wire_fields", &self.producer.wire_fields())
+            .field("bigint_group", &self.bigint_group.is_some())
             .finish()
     }
 }
 
 enum CycleProducer {
     Hosted(Box<HostedCycles>),
-    Resident(Arc<dyn ResidentCycleProducer>),
+    Resident {
+        producer: Arc<dyn ResidentCycleProducer>,
+        group_leader: Option<Arc<CycleGroup>>,
+    },
     Joined {
         hosted: Box<HostedCycles>,
         producer: Arc<dyn ResidentCycleProducer>,
@@ -162,7 +172,7 @@ impl CycleProducer {
     fn wire_fields(&self) -> usize {
         match self {
             Self::Hosted(hosted) => hosted.wire_fields(),
-            Self::Resident(resident) => resident.wire_fields(),
+            Self::Resident { producer, .. } => producer.wire_fields(),
             Self::Joined {
                 hosted, producer, ..
             } => hosted.wire_fields() + producer.wire_fields(),
@@ -172,27 +182,29 @@ impl CycleProducer {
     fn is_straddle_load(&self) -> bool {
         match self {
             Self::Hosted(hosted) | Self::Joined { hosted, .. } => hosted.is_straddle_load(),
-            Self::Resident(_) => false,
+            Self::Resident { .. } => false,
         }
     }
 
     fn bind_coefficient_draw(&self, draw_slot: usize) -> Result<(), Failure> {
         match self {
-            Self::Hosted(_) => Ok(()),
-            Self::Resident(resident)
-            | Self::Joined {
-                producer: resident, ..
-            } => resident.bind_coefficient_draw(draw_slot),
+            Self::Hosted(hosted) => hosted.bind_coefficient_draw(draw_slot),
+            Self::Resident { producer, .. } => producer.bind_coefficient_draw(draw_slot),
+            Self::Joined {
+                hosted, producer, ..
+            } => {
+                hosted.bind_coefficient_draw(draw_slot)?;
+                producer.bind_coefficient_draw(draw_slot)
+            }
         }
     }
 
     fn check_fault(&self) -> Result<(), ScheduleError> {
         match self {
             Self::Hosted(_) => Ok(()),
-            Self::Resident(resident)
-            | Self::Joined {
-                producer: resident, ..
-            } => resident.check_fault(),
+            Self::Resident { producer, .. } | Self::Joined { producer, .. } => {
+                producer.check_fault()
+            }
         }
     }
 
@@ -204,7 +216,7 @@ impl CycleProducer {
     ) -> Result<DeviceMemberTerminal, ScheduleError> {
         match self {
             Self::Hosted(hosted) => hosted.terminal(coefficient, wire),
-            Self::Resident(resident) => resident.terminal(coefficient, wire, native_wire),
+            Self::Resident { producer, .. } => producer.terminal(coefficient, wire, native_wire),
             Self::Joined {
                 hosted,
                 producer,
@@ -234,13 +246,47 @@ impl CycleAttachmentProducer for CycleProducer {
     fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
         match self {
             Self::Hosted(hosted) => hosted.collect_inputs(inputs),
-            Self::Resident(resident) => resident.collect_inputs(inputs),
+            Self::Resident {
+                producer,
+                group_leader,
+            } => {
+                producer.collect_inputs(inputs);
+                if let Some(group) = group_leader {
+                    group.collect_inputs(inputs);
+                }
+            }
             Self::Joined {
                 hosted, producer, ..
             } => {
                 hosted.collect_inputs(inputs);
                 producer.collect_inputs(inputs);
             }
+        }
+    }
+
+    fn pre_terminal_skip_words(&self) -> u32 {
+        match self {
+            Self::Hosted(hosted) | Self::Joined { hosted, .. } => hosted.pre_terminal_skip_words(),
+            Self::Resident { group_leader, .. } => group_leader
+                .as_ref()
+                .map_or(0, |group| group.pre_terminal_skip_words()),
+        }
+    }
+
+    fn enqueue_pre_terminal(
+        &self,
+        step: &ProducerStep<'_>,
+        resident: RouterCyclesResident,
+        first_round_draw: usize,
+    ) -> Result<c_int, Failure> {
+        match self {
+            Self::Hosted(hosted) | Self::Joined { hosted, .. } => {
+                hosted.enqueue_pre_terminal(step, resident, first_round_draw)
+            }
+            Self::Resident { group_leader, .. } => match group_leader {
+                Some(group) => group.enqueue_pre_terminal(step, resident, first_round_draw),
+                None => Ok(0),
+            },
         }
     }
 
@@ -262,18 +308,11 @@ impl CycleAttachmentProducer for CycleProducer {
                 coefficient_draw,
                 degree,
             ),
-            Self::Resident(producer) => producer.enqueue_round(
-                step,
-                resident,
-                round,
-                first_round_draw,
-                coefficient_draw,
-                degree,
-            ),
-            Self::Joined {
-                hosted, producer, ..
+            Self::Resident {
+                producer,
+                group_leader,
             } => {
-                let status = hosted.enqueue_round(
+                let status = producer.enqueue_round(
                     step,
                     resident,
                     round,
@@ -284,7 +323,28 @@ impl CycleAttachmentProducer for CycleProducer {
                 if status != 0 {
                     return Ok(status);
                 }
-                producer.enqueue_round(
+                match group_leader {
+                    Some(group) => {
+                        group.enqueue_group_round(step, resident, round, first_round_draw, degree)
+                    }
+                    None => Ok(0),
+                }
+            }
+            Self::Joined {
+                hosted, producer, ..
+            } => {
+                let status = producer.enqueue_round(
+                    step,
+                    resident,
+                    round,
+                    first_round_draw,
+                    coefficient_draw,
+                    degree,
+                )?;
+                if status != 0 {
+                    return Ok(status);
+                }
+                hosted.enqueue_round(
                     step,
                     resident,
                     round,
@@ -309,7 +369,7 @@ impl CycleAttachmentProducer for CycleProducer {
             Self::Hosted(hosted) => {
                 hosted.enqueue_terminal(step, resident, first_round_draw, first, len, offset)
             }
-            Self::Resident(producer) => {
+            Self::Resident { producer, .. } => {
                 producer.enqueue_terminal(step, resident, first_round_draw, first, len, offset)
             }
             Self::Joined {
@@ -385,6 +445,19 @@ enum AdmittedCycleMember<'a> {
     ),
 }
 
+struct CycleBatch<'a> {
+    members: Vec<AdmittedCycleMember<'a>>,
+    cycle_group: Option<&'a CycleGroupLayout>,
+}
+
+impl<'a> Deref for CycleBatch<'a> {
+    type Target = [AdmittedCycleMember<'a>];
+
+    fn deref(&self) -> &Self::Target {
+        &self.members
+    }
+}
+
 fn has_resident_cycle(members: &[Box<dyn HostedProver>]) -> bool {
     members.iter().any(|member| {
         matches!(
@@ -433,7 +506,7 @@ pub(crate) struct CyclesLayout {
     pub(crate) program: Arc<ResidentProgram>,
     straddle_codes: OnceLock<Vec<F128>>,
     pub(super) binary: bool,
-    hosted: Vec<(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
+    hosted: Option<CycleGroupLayout>,
 }
 
 impl CyclesLayout {
@@ -504,7 +577,7 @@ impl CyclesLayout {
         let mut openings = terminals.openings();
         let live = ROUTER_CYCLES..=ROUTER_CYCLES;
         let mut schedule = schedule(&batch, openings.len())?;
-        let mut hosted = Vec::new();
+        let mut hosted = None;
         let count = hosted_capacity.len();
         if count != 0 {
             let fields = hosted_capacity
@@ -519,20 +592,16 @@ impl CyclesLayout {
                 openings.len() + fields as usize,
                 RouterCyclesOpening::Hosted,
             );
-            for &capacity in hosted_capacity {
-                let layout = (!capacity.is_resident_only())
-                    .then(|| {
-                        HostedCyclesLayout::declare(
-                            shape,
-                            log_t,
-                            live.clone(),
-                            capacity,
-                            program.rows().len(),
-                        )
-                    })
-                    .transpose()?;
-                hosted.push((capacity, layout));
-            }
+            let has_bigint = families.has_bigint_records()
+                || hosted_capacity.iter().any(|c| c.resident_wire_fields > 0);
+            hosted = Some(CycleGroupLayout::declare(
+                shape,
+                log_t,
+                live.clone(),
+                hosted_capacity,
+                program.rows().len(),
+                has_bigint,
+            )?);
         }
         let job = RouterCyclesLayout::declare(
             shape,
@@ -838,10 +907,14 @@ impl CyclesLayout {
         shape: &CyclesShape<'_>,
         plan: &Plan,
     ) -> Result<Option<Translation>, ScheduleError> {
-        if self.hosted.len() != shape.members().count() {
+        let declared = self
+            .hosted
+            .as_ref()
+            .map_or(&[][..], CycleGroupLayout::members);
+        if declared.len() != shape.members().count() {
             return Ok(None);
         }
-        let device: Vec<_> = (self.hosted.iter())
+        let device: Vec<_> = (declared.iter())
             .map(|(capacity, _)| capacity.total_wire_fields())
             .collect();
         Translation::new(self.job.schedule(), (shape, plan), &device).map(Some)
@@ -871,10 +944,15 @@ impl CyclesLayout {
 
     fn prepare_hosted(
         session: &CudaSession<'_>,
-        programs: &[AdmittedCycleMember<'_>],
+        batch: &CycleBatch<'_>,
         _projected: Option<&ProjectedCycleWeights>,
         resident: Option<Vec<ResidentCycleAttachment>>,
     ) -> Result<Vec<CycleProducer>, ScheduleError> {
+        let programs = &batch.members;
+        if programs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let group_layout = batch.cycle_group.ok_or_else(shape_error)?;
         let stream = session.stream.as_deref();
         let needs_resident = programs.iter().any(|member| {
             matches!(
@@ -892,52 +970,80 @@ impl CyclesLayout {
         } else {
             Vec::new().into_iter()
         };
-        let mut out = Vec::with_capacity(programs.len());
+
+        let mut hosted_specs = Vec::new();
+        let mut resident_producers = Vec::new();
+        let mut bigint_group = None;
         for member in programs {
-            match member {
+            let expected = match member {
                 AdmittedCycleMember::Native(program, arena) => {
-                    let hosted = arena.prepare(session.context(), program, stream)?;
-                    out.push(CycleProducer::Hosted(Box::new(hosted)));
+                    hosted_specs.push((program, *arena));
+                    None
                 }
-                AdmittedCycleMember::Resident(expected_kind, expected_fields) => {
-                    let attachment = staged.next().ok_or(ScheduleError::Unsupported {
-                        op_index: 0,
-                        op: "missing staged resident router.cycles producer",
-                    })?;
-                    if attachment.kind != *expected_kind
-                        || attachment.producer.wire_fields() != *expected_fields
-                    {
+                AdmittedCycleMember::Resident(kind, fields) => Some((*kind, *fields)),
+                AdmittedCycleMember::Joined(program, arena, kind, fields, _) => {
+                    hosted_specs.push((program, *arena));
+                    Some((*kind, *fields))
+                }
+            };
+            if let Some((expected_kind, expected_fields)) = expected {
+                let attachment = staged.next().ok_or(ScheduleError::Unsupported {
+                    op_index: 0,
+                    op: "missing staged resident router.cycles producer",
+                })?;
+                if attachment.kind != expected_kind
+                    || attachment.producer.wire_fields() != expected_fields
+                {
+                    return Err(shape_error());
+                }
+                if let Some(group) = attachment.bigint_group {
+                    if bigint_group.replace(group).is_some() {
                         return Err(shape_error());
                     }
-                    out.push(CycleProducer::Resident(attachment.producer));
                 }
-                AdmittedCycleMember::Joined(
-                    program,
-                    arena,
-                    expected_kind,
-                    expected_fields,
-                    hosted_before,
-                ) => {
-                    let hosted = arena.prepare(session.context(), program, stream)?;
-                    let attachment = staged.next().ok_or(ScheduleError::Unsupported {
-                        op_index: 0,
-                        op: "missing staged resident router.cycles producer",
-                    })?;
-                    if attachment.kind != *expected_kind
-                        || attachment.producer.wire_fields() != *expected_fields
-                    {
-                        return Err(shape_error());
-                    }
-                    out.push(CycleProducer::Joined {
-                        hosted: Box::new(hosted),
-                        producer: attachment.producer,
-                        hosted_before: *hosted_before,
-                    });
-                }
+                resident_producers.push(attachment.producer);
             }
         }
         if staged.next().is_some() {
             return Err(shape_error());
+        }
+
+        let (group, hosted_list) =
+            group_layout.prepare(session.context(), &hosted_specs, bigint_group, stream)?;
+        let mut hosted_iter = hosted_list.into_iter();
+        let mut resident_iter = resident_producers.into_iter();
+        let last_idx = programs.len() - 1;
+        let mut out = Vec::with_capacity(programs.len());
+        for (idx, member) in programs.iter().enumerate() {
+            let is_last = idx == last_idx;
+            match member {
+                AdmittedCycleMember::Native(..) => {
+                    let mut hosted = hosted_iter.next().ok_or_else(shape_error)?;
+                    if is_last {
+                        hosted.set_group_leader();
+                    }
+                    out.push(CycleProducer::Hosted(Box::new(hosted)));
+                }
+                AdmittedCycleMember::Resident(..) => {
+                    let producer = resident_iter.next().ok_or_else(shape_error)?;
+                    out.push(CycleProducer::Resident {
+                        producer,
+                        group_leader: is_last.then(|| Arc::clone(&group)),
+                    });
+                }
+                AdmittedCycleMember::Joined(_, _, _, _, hosted_before) => {
+                    let mut hosted = hosted_iter.next().ok_or_else(shape_error)?;
+                    if is_last {
+                        hosted.set_group_leader();
+                    }
+                    let producer = resident_iter.next().ok_or_else(shape_error)?;
+                    out.push(CycleProducer::Joined {
+                        hosted: Box::new(hosted),
+                        producer,
+                        hosted_before: *hosted_before,
+                    });
+                }
+            }
         }
         Ok(out)
     }
@@ -959,9 +1065,13 @@ impl CyclesLayout {
         projected: Option<&ProjectedCycleWeights>,
         families: &FamilyDescriptor,
         port_links: &PortLinks,
-    ) -> Result<Option<Vec<AdmittedCycleMember<'a>>>, ScheduleError> {
+    ) -> Result<Option<CycleBatch<'a>>, ScheduleError> {
         let has_resident = has_resident_cycle(members);
-        if members.len() != self.hosted.len() {
+        let declared = self
+            .hosted
+            .as_ref()
+            .map_or(&[][..], CycleGroupLayout::members);
+        if members.len() != declared.len() {
             if has_resident {
                 return Err(ScheduleError::Unsupported {
                     op_index: 0,
@@ -972,7 +1082,7 @@ impl CyclesLayout {
         }
         let mut admitted = Vec::with_capacity(members.len());
         for (index, member) in members.iter().enumerate() {
-            let target = self.hosted.get(index);
+            let target = declared.get(index);
             match (member.device_spec(), target) {
                 (Some(HostedDeviceSpec::ResidentBigintCycle(spec)), Some((capacity, None))) => {
                     let placement = families.bigint_placement().ok_or_else(shape_error)?;
@@ -1160,6 +1270,9 @@ impl CyclesLayout {
                 }
             }
         }
-        Ok(Some(admitted))
+        Ok(Some(CycleBatch {
+            members: admitted,
+            cycle_group: self.hosted.as_ref(),
+        }))
     }
 }

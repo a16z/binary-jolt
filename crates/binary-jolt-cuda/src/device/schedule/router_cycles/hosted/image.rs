@@ -32,22 +32,22 @@ pub(super) const EMBED: u32 = 1 << 9;
 const BUCKETED: u32 = 1 << 10;
 const BUCKET_CYCLES: usize = 1 << 8;
 pub(super) const WORD: u32 = 1;
-const BIT: u32 = 2;
-const AFFINE: u32 = 3;
+pub(super) const BIT: u32 = 2;
+pub(super) const AFFINE: u32 = 3;
 pub(super) const FETCHED: u32 = 4;
-const POSITION: u32 = 5;
-const ONE_HOT: u32 = 6;
+pub(super) const POSITION: u32 = 5;
+pub(super) const ONE_HOT: u32 = 6;
 pub(super) const SPARSE_WORD: u32 = 7;
 const WEIGHTED: u32 = 8;
-const SOURCE_ENDPOINT: u32 = 9;
+pub(super) const SOURCE_ENDPOINT: u32 = 9;
 const DENSE_WEIGHT: u32 = 10;
 const UNIT_WEIGHTS: u32 = 11;
-const ZERO: u32 = 14;
+pub(super) const ZERO: u32 = 14;
 const WEIGHT_ENDPOINT: u32 = 15;
-const STRADDLE_CODE: u32 = 16;
-const STRADDLE_ADDRESS: u32 = 17;
-const CONST_ONE: u32 = 18;
-const PROJECTED: u32 = 20;
+pub(super) const STRADDLE_CODE: u32 = 16;
+pub(super) const STRADDLE_ADDRESS: u32 = 17;
+pub(super) const CONST_ONE: u32 = 18;
+pub(super) const PROJECTED: u32 = 20;
 const PROJECTED_GATHER: u32 = 21;
 
 const OFFSET26_LIMIT: usize = 1 << 26;
@@ -77,6 +77,7 @@ pub(super) fn bucket_fields(cycles: usize, count: usize) -> usize {
     }
 }
 
+#[cfg(test)]
 fn buckets(buckets: usize, lower: impl Fn(usize) -> usize + Sync) -> Vec<F128> {
     if buckets == 0 {
         return Vec::new();
@@ -92,6 +93,43 @@ fn buckets(buckets: usize, lower: impl Fn(usize) -> usize + Sync) -> Vec<F128> {
             F128::from_raw(packed)
         })
         .collect()
+}
+
+pub(super) fn buckets_linear<T: Sync>(
+    count: usize,
+    items: &[T],
+    cycle_of: impl Fn(&T) -> usize + Sync,
+) -> Vec<F128> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let fields = (count + 1).div_ceil(LANES);
+    const CHUNK_FIELDS: usize = 1024;
+    let fill_chunk = |field_start: usize, out: &mut [F128]| {
+        let mut idx =
+            items.partition_point(|item| cycle_of(item) < field_start * LANES * BUCKET_CYCLES);
+        for (off, slot) in out.iter_mut().enumerate() {
+            let base = (field_start + off) * LANES;
+            let mut packed = 0_u128;
+            for lane in 0..LANES {
+                let target = (base + lane).min(count) * BUCKET_CYCLES;
+                while idx < items.len() && cycle_of(&items[idx]) < target {
+                    idx += 1;
+                }
+                packed |= (idx as u128) << (32 * lane);
+            }
+            *slot = F128::from_raw(packed);
+        }
+    };
+    let mut out = vec![F128::zero(); fields];
+    if fields >= 2 * CHUNK_FIELDS {
+        out.par_chunks_mut(CHUNK_FIELDS)
+            .enumerate()
+            .for_each(|(chunk, slice)| fill_chunk(chunk * CHUNK_FIELDS, slice));
+    } else {
+        fill_chunk(0, &mut out);
+    }
+    out
 }
 
 pub(super) fn zero_descriptor() -> F128 {
@@ -231,13 +269,54 @@ impl<'a, T: Copy> CycleList<'a, T> {
 }
 
 impl CycleList<'_, u32> {
-    fn lower(&self, cycle: usize) -> usize {
-        let part = self
-            .slices
-            .partition_point(|(_, slice)| (slice[slice.len() - 1] as usize) < cycle);
-        self.slices.get(part).map_or(self.len, |(start, slice)| {
-            start + slice.partition_point(|&index| (index as usize) < cycle)
-        })
+    fn buckets_linear(&self, count: usize) -> Vec<F128> {
+        if count == 0 {
+            return Vec::new();
+        }
+        let fields = (count + 1).div_ceil(LANES);
+        const CHUNK_FIELDS: usize = 1024;
+        let fill_chunk = |field_start: usize, out: &mut [F128]| {
+            let first_target = field_start * LANES * BUCKET_CYCLES;
+            let mut part = self
+                .slices
+                .partition_point(|(_, slice)| (slice[slice.len() - 1] as usize) < first_target);
+            let mut pos = self.slices.get(part).map_or(0, |(_, slice)| {
+                slice.partition_point(|&index| (index as usize) < first_target)
+            });
+            for (off, slot) in out.iter_mut().enumerate() {
+                let base = (field_start + off) * LANES;
+                let mut packed = 0_u128;
+                for lane in 0..LANES {
+                    let target = (base + lane).min(count) * BUCKET_CYCLES;
+                    while let Some(&(_, slice)) = self.slices.get(part) {
+                        if (slice[slice.len() - 1] as usize) < target {
+                            part += 1;
+                            pos = 0;
+                        } else {
+                            while pos < slice.len() && (slice[pos] as usize) < target {
+                                pos += 1;
+                            }
+                            break;
+                        }
+                    }
+                    let idx = self
+                        .slices
+                        .get(part)
+                        .map_or(self.len, |&(start, _)| start + pos);
+                    packed |= (idx as u128) << (32 * lane);
+                }
+                *slot = F128::from_raw(packed);
+            }
+        };
+        let mut out = vec![F128::zero(); fields];
+        if fields >= 2 * CHUNK_FIELDS {
+            out.par_chunks_mut(CHUNK_FIELDS)
+                .enumerate()
+                .for_each(|(chunk, slice)| fill_chunk(chunk * CHUNK_FIELDS, slice));
+        } else {
+            fill_chunk(0, &mut out);
+        }
+        out
     }
 
     fn same(&self, other: &Self) -> bool {
@@ -458,9 +537,11 @@ impl<'a> Builder<'a> {
                 }
                 let len = narrow(entries.len())?;
                 let start = self.push(Source::Entries(entries)) as u64;
-                let buckets = buckets(bucket_count(cycles, entries.len()), |start| {
-                    entries.partition_point(|&(index, _)| index < start)
-                });
+                let buckets = buckets_linear(
+                    bucket_count(cycles, entries.len()),
+                    entries,
+                    |&(index, _)| index,
+                );
                 let layout = if buckets.is_empty() { 0 } else { BUCKETED };
                 let _ = self.push(Source::Fields(buckets.into()));
                 Ok(Some(descriptor(SPARSE_WORD | flags | layout, len, start)))
@@ -482,7 +563,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        let buckets = buckets(count, |start| indices.lower(start));
+        let buckets = indices.buckets_linear(count);
         let start = narrow(self.push(Source::Indices(indices)))?;
         let _ = self.push(Source::Fields(buckets.into()));
         Ok((start, layout))
@@ -863,6 +944,12 @@ pub(super) struct Image<'a> {
 impl Image<'_> {
     pub(super) fn len(&self) -> usize {
         self.len
+    }
+
+    pub(super) fn read_at(&self, at: usize) -> F128 {
+        let mut out = [F128::zero()];
+        self.write(at, &mut out);
+        out[0]
     }
 
     /// Writes fields `first..first + out.len()` on the host's threads.

@@ -28,14 +28,6 @@ __device__ __forceinline__ void dev_latch(uint32_t* fault) {
   if (fault != nullptr) atomicOr(fault, 1u);
 }
 
-__device__ __forceinline__ bjc::F128 shuffle_lane(bjc::F128 v, int src_lane) {
-  unsigned a = __shfl_sync(0xffffffffu, unsigned(v.lo), src_lane);
-  unsigned b = __shfl_sync(0xffffffffu, unsigned(v.lo >> 32), src_lane);
-  unsigned c = __shfl_sync(0xffffffffu, unsigned(v.hi), src_lane);
-  unsigned d = __shfl_sync(0xffffffffu, unsigned(v.hi >> 32), src_lane);
-  return {uint64_t(a) | (uint64_t(b) << 32), uint64_t(c) | (uint64_t(d) << 32)};
-}
-
 __device__ __forceinline__ void atomic_xor_f128(bjc::F128* dst, bjc::F128 v) {
   if (v.lo != 0ull) {
     atomicXor(reinterpret_cast<unsigned long long*>(&dst->lo),
@@ -450,19 +442,28 @@ __global__ void finish_kernel(BigintCyclesFinishArgs a) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Round 4 Dense Switch: Zero Weights -> Scatter Weights -> Materialize + Round 4
+// 4. Unified Round-4 Weight Scatter into Shared CycleGroup W_4 Bank
 // ---------------------------------------------------------------------------
 
-__global__ void zero_weights_kernel(BigintCyclesZeroArgs a) {
-  bjc::F128* dst = ptr_rw<bjc::F128>(a.bank) + uint64_t(kNumSources) * a.stride;
-  const uint64_t total = uint64_t(kNumSources) * a.stride;
-  for (uint64_t i = global_thread(); i < total; i += grid_stride()) {
-    dst[i] = {0, 0};
-  }
-}
+struct BigintCyclesUnifiedScatterArgs {
+  uint64_t config;
+  uint64_t split_eq;
+  uint64_t partials;
+  uint64_t w_bank;
+  uint64_t fault;
+  uint64_t draws[kDenseRound];
+  uint64_t stride;
+  uint32_t dst_slots[kNumSources];
+  uint32_t num_classes;
+  uint32_t total_live;
+  uint32_t log_t;
+  uint32_t pad;
+};
+static_assert(sizeof(BigintCyclesUnifiedScatterArgs) == 120,
+              "BigintCyclesUnifiedScatterArgs ABI size");
 
 __global__ void __launch_bounds__(kRoundThreads)
-scatter_weights_kernel(BigintCyclesScatterArgs a, uint64_t zero) {
+scatter_unified_kernel(BigintCyclesUnifiedScatterArgs a, uint64_t zero) {
   __shared__ bjc::F128 s_eq_round[1u << kDenseRound];
   uint32_t* fault = ptr_rw<uint32_t>(a.fault);
   if (block_faulted(fault)) return;
@@ -482,7 +483,7 @@ scatter_weights_kernel(BigintCyclesScatterArgs a, uint64_t zero) {
   const bjc::F128* config = ptr_ro<bjc::F128>(a.config);
   const bjc::F128* split_eq = ptr_ro<bjc::F128>(a.split_eq);
   const bjc::F128* kscal = ptr_ro<bjc::F128>(a.partials) + k_scalars_offset(a.num_classes);
-  bjc::F128* bank = ptr_rw<bjc::F128>(a.bank);
+  bjc::F128* w_bank = ptr_rw<bjc::F128>(a.w_bank);
   const uint64_t max_cycle = uint64_t(1) << a.log_t;
 
   for (uint64_t idx = global_thread(); idx < a.total_live; idx += grid_stride()) {
@@ -505,378 +506,21 @@ scatter_weights_kernel(BigintCyclesScatterArgs a, uint64_t zero) {
           bjc::f128_mul(eval_split_eq(split_eq + d.eq_link_off, d.record_bits, g, zero), eq_r, zero);
 #pragma unroll
       for (int s = 0; s < 4; ++s) {
-        if (kc[s].lo != 0ull || kc[s].hi != 0ull) {
-          atomic_xor_f128(bank + uint64_t(kNumSources + s) * a.stride + j,
+        const uint32_t dst = a.dst_slots[s];
+        if (dst != 0xffffffffu && (kc[s].lo != 0ull || kc[s].hi != 0ull)) {
+          atomic_xor_f128(w_bank + uint64_t(dst) * a.stride + j,
                           bjc::f128_mul(kc[s], wl, zero));
         }
       }
     }
+#pragma unroll
     for (int s = 4; s < 6; ++s) {
-      if (kc[s].lo != 0ull || kc[s].hi != 0ull) {
-        atomic_xor_f128(bank + uint64_t(kNumSources + s) * a.stride + j,
+      const uint32_t dst = a.dst_slots[s];
+      if (dst != 0xffffffffu && (kc[s].lo != 0ull || kc[s].hi != 0ull)) {
+        atomic_xor_f128(w_bank + uint64_t(dst) * a.stride + j,
                         bjc::f128_mul(kc[s], wt, zero));
       }
     }
-  }
-}
-
-__device__ __forceinline__ bjc::F128 ld_f128_cs(const bjc::F128* p) {
-  uint64_t lo, hi;
-  asm("ld.global.cs.v2.u64 {%0, %1}, [%2];" : "=l"(lo), "=l"(hi) : "l"(p));
-  return {lo, hi};
-}
-
-__device__ __forceinline__ bjc::F128 ld_f128_nc(const bjc::F128* p) {
-  uint64_t lo, hi;
-  asm("ld.global.nc.v2.u64 {%0, %1}, [%2];" : "=l"(lo), "=l"(hi) : "l"(p));
-  return {lo, hi};
-}
-
-__device__ __forceinline__ void st_f128_cs(bjc::F128* p, bjc::F128 v) {
-  asm volatile("st.global.cs.v2.u64 [%0], {%1, %2};" :: "l"(p), "l"(v.lo), "l"(v.hi) : "memory");
-}
-
-__device__ __forceinline__ ulonglong2 ld_u64x2_cs(const uint64_t* p) {
-  uint64_t a, b;
-  asm("ld.global.cs.v2.u64 {%0, %1}, [%2];" : "=l"(a), "=l"(b) : "l"(p));
-  return {a, b};
-}
-
-__device__ __forceinline__ uint2 ld_u32x2_cs(const uint32_t* p) {
-  uint32_t a, b;
-  asm("ld.global.cs.v2.u32 {%0, %1}, [%2];" : "=r"(a), "=r"(b) : "l"(p));
-  return {a, b};
-}
-
-__device__ __forceinline__ bjc::F128 lift_nibble_16(const bjc::F128Lanes<16>* s_nibble,
-                                                    uint64_t word) {
-  uint64_t lo = 0, hi = 0;
-  if (uint32_t w0 = static_cast<uint32_t>(word)) {
-#pragma unroll
-    for (int n = 0; n < 8; ++n) {
-      const bjc::F128Lanes<16> e = s_nibble[16 * n + ((w0 >> (4 * n)) & 15u)];
-      lo ^= e.lo;
-      hi ^= e.hi;
-    }
-  }
-  if (uint32_t w1 = static_cast<uint32_t>(word >> 32)) {
-#pragma unroll
-    for (int n = 0; n < 8; ++n) {
-      const bjc::F128Lanes<16> e = s_nibble[128 + 16 * n + ((w1 >> (4 * n)) & 15u)];
-      lo ^= e.lo;
-      hi ^= e.hi;
-    }
-  }
-  return {lo, hi};
-}
-
-// Each warp tiles 16 pairs (32 halves = 512 cycles), one source column at a time:
-// 8 lanes own each 16-cycle half (2 cycles/lane via 128-bit streaming loads and
-// one F128ProductSum), flushing 32 halves coalesced and pairing weights in parallel.
-__global__ void __launch_bounds__(kRoundThreads)
-materialize_round_kernel(const __grid_constant__ BigintCyclesMaterializeArgs a, uint64_t zero) {
-  __shared__ bjc::F128Lanes<16> s_nibble[256];
-  __shared__ bjc::F128 s_eq_round[1u << kDenseRound];
-  __shared__ bjc::F128 s_suffix[kNumSources];
-
-  bjc::F128* partials = ptr_rw<bjc::F128>(a.partials);
-  uint32_t* fault = ptr_rw<uint32_t>(a.fault);
-  if (block_faulted(fault)) {
-    if (threadIdx.x == 0) {
-      partials[uint64_t(blockIdx.x) * 3ull + 0] = {0, 0};
-      partials[uint64_t(blockIdx.x) * 3ull + 1] = {0, 0};
-      partials[uint64_t(blockIdx.x) * 3ull + 2] = {0, 0};
-    }
-    return;
-  }
-
-  const bjc::F128* img = ptr_ro<bjc::F128>(a.trace.image);
-  for (unsigned i = threadIdx.x; i < 256u; i += blockDim.x) {
-    const unsigned b = i >> 5;
-    const unsigned hi = (i >> 4) & 1u;
-    const unsigned v = i & 15u;
-    const bjc::F128 e =
-        ld_f128_nc(img + a.trace.image_bytes + uint64_t(b) * 256ull + (hi ? (v << 4) : v));
-    s_nibble[i] = {e.lo, e.hi};
-  }
-  constexpr uint32_t width = 1u << kDenseRound;
-  if (threadIdx.x < width) {
-    bjc::F128 w{1, 0};
-    const bjc::F128 one{1, 0};
-    for (uint32_t bit = 0; bit < kDenseRound; ++bit) {
-      const bjc::F128 r = *ptr_ro<bjc::F128>(a.draws[bit]);
-      w = bjc::f128_mul(w, ((threadIdx.x >> bit) & 1u) ? r : bjc::f128_add(r, one), zero);
-    }
-    s_eq_round[threadIdx.x] = w;
-  }
-  __syncthreads();
-
-  if (a.trace.prefix < a.trace.cycles) {
-    if (threadIdx.x == 0) {
-      for (int w = 0; w < 4; ++w) {
-        const uint64_t word = ptr_ro<uint64_t>(a.trace.words[w])[a.trace.prefix];
-        s_suffix[w] = lift_nibble_16(s_nibble, word);
-      }
-      const uint32_t row = ptr_ro<uint32_t>(a.trace.index)[a.trace.prefix];
-      if (uint64_t(row) < a.trace.row_count) {
-        const uint64_t base = a.trace.image_endpoints + 1ull + uint64_t(row) * kEndpointRowStride;
-        s_suffix[4] = ((img[base + 4].hi & 2ull) != 0ull) ? bjc::F128{1, 0} : bjc::F128{0, 0};
-        s_suffix[5] = img[base + 0];
-      } else {
-        s_suffix[4] = {0, 0};
-        s_suffix[5] = {0, 0};
-      }
-    }
-    __syncthreads();
-  }
-
-  bjc::F128* bank = ptr_rw<bjc::F128>(a.bank);
-  const unsigned lane = threadIdx.x & 31u;
-  const unsigned warp = threadIdx.x >> 5;
-  const unsigned group = lane >> 3;
-  const unsigned k = lane & 7u;
-  const int group_leader = int(group << 3);
-  const int pull_src = int((lane & 3u) << 3);
-  const bjc::F128 eq_even = s_eq_round[2u * k];
-  const bjc::F128 eq_odd = s_eq_round[2u * k + 1u];
-  const uint64_t total_tiles = (a.stride + 31ull) >> 5;
-  const uint64_t warps_per_grid = uint64_t(gridDim.x) * 4ull;
-
-  bjc::F128 sum_q0{0, 0}, sum_q1{0, 0}, sum_c2{0, 0};
-  for (uint64_t tile = uint64_t(blockIdx.x) * 4ull + warp; tile < total_tiles;
-       tile += warps_per_grid) {
-    const uint64_t base_half = tile << 5;
-    const uint64_t base_cycle = base_half << kDenseRound;
-    const bool valid_out = (base_half + lane) < a.stride;
-
-    auto flush_and_accum = [&](int s, bjc::F128 s_out) {
-      if (valid_out) {
-        st_f128_cs(bank + uint64_t(s) * a.stride + base_half + lane, s_out);
-      }
-      const bjc::F128 w_mine =
-          valid_out ? ld_f128_cs(bank + uint64_t(kNumSources + s) * a.stride + base_half + lane)
-                    : bjc::F128{0, 0};
-      if (__any_sync(0xffffffffu, (w_mine.lo | w_mine.hi) != 0ull)) {
-        const bjc::F128 s_other = bjc::shuffle_xor(s_out, 1);
-        const bjc::F128 w_other = bjc::shuffle_xor(w_mine, 1);
-        if ((lane & 1u) == 0u) {
-          if ((w_mine.lo | w_mine.hi) != 0ull && (s_out.lo | s_out.hi) != 0ull) {
-            sum_q0 = bjc::f128_add(sum_q0, bjc::f128_mul(w_mine, s_out, zero));
-          }
-          if ((w_other.lo | w_other.hi) != 0ull && (s_other.lo | s_other.hi) != 0ull) {
-            sum_q1 = bjc::f128_add(sum_q1, bjc::f128_mul(w_other, s_other, zero));
-          }
-          const bjc::F128 dw = bjc::f128_add(w_mine, w_other);
-          const bjc::F128 ds = bjc::f128_add(s_out, s_other);
-          if ((dw.lo | dw.hi) != 0ull && (ds.lo | ds.hi) != 0ull) {
-            sum_c2 = bjc::f128_add(sum_c2, bjc::f128_mul(dw, ds, zero));
-          }
-        }
-      }
-    };
-
-    if (base_cycle >= a.trace.prefix) {
-#pragma unroll
-      for (int s = 0; s < int(kNumSources); ++s) {
-        flush_and_accum(s, s_suffix[s]);
-      }
-      continue;
-    }
-
-    const bool full_prefix =
-        (base_cycle + 512ull <= a.trace.prefix) && (base_half + 32ull <= a.stride);
-
-    for (int w = 0; w < 4; ++w) {
-      const uint64_t* wptr = ptr_ro<uint64_t>(a.trace.words[w]);
-      bjc::F128 s_out{0, 0};
-#pragma unroll 1
-      for (uint32_t iter = 0; iter < 8u; ++iter) {
-        if (!full_prefix && base_half + uint64_t(iter) * 4ull >= a.stride) break;
-        const uint64_t h_abs = base_half + uint64_t(iter) * 4ull + group;
-        const bool h_valid = full_prefix || (h_abs < a.stride);
-        uint64_t w0 = 0ull, w1 = 0ull;
-        if (h_valid) {
-          const uint64_t c0 = (h_abs << kDenseRound) + uint64_t(2u * k);
-          if (full_prefix) {
-            const ulonglong2 pair_w = ld_u64x2_cs(wptr + c0);
-            w0 = pair_w.x;
-            w1 = pair_w.y;
-          } else {
-            const uint64_t p0 = c0 < a.trace.prefix ? c0 : a.trace.prefix;
-            const uint64_t p1 = (c0 + 1ull) < a.trace.prefix ? (c0 + 1ull) : a.trace.prefix;
-            w0 = wptr[p0];
-            w1 = wptr[p1];
-          }
-        }
-        const uint64_t ref_w = __shfl_sync(0xffffffffu, w0, group_leader);
-        const bool same_lane = (w0 == ref_w) && (w1 == ref_w);
-        const unsigned diff_mask = __ballot_sync(0xffffffffu, !same_lane);
-        const bool half_const = ((diff_mask >> group_leader) & 0xffu) == 0u;
-        bjc::F128 v{0, 0};
-        if (__all_sync(0xffffffffu, half_const)) {
-          if (k == 0u && h_valid && ref_w != 0ull) {
-            v = lift_nibble_16(s_nibble, ref_w);
-          }
-        } else {
-          if (half_const) {
-            if (k == 0u && h_valid && ref_w != 0ull) {
-              v = lift_nibble_16(s_nibble, ref_w);
-            }
-          } else if (h_valid) {
-            bjc::F128ProductSum<bjc::F128> acc;
-            if (w0 != 0ull) acc.add(lift_nibble_16(s_nibble, w0), eq_even, zero);
-            if (w1 != 0ull) acc.add(lift_nibble_16(s_nibble, w1), eq_odd, zero);
-            v = acc.reduce();
-          }
-          v = bjc::f128_add(v, bjc::shuffle_xor(v, 4));
-          v = bjc::f128_add(v, bjc::shuffle_xor(v, 2));
-          v = bjc::f128_add(v, bjc::shuffle_xor(v, 1));
-        }
-        const bjc::F128 pulled = shuffle_lane(v, pull_src);
-        if ((lane >> 2) == iter) s_out = pulled;
-      }
-      flush_and_accum(w, s_out);
-    }
-
-    const uint32_t* idx_ptr = ptr_ro<uint32_t>(a.trace.index);
-    bjc::F128 s_adv{0, 0}, s_imm{0, 0};
-#pragma unroll 1
-    for (uint32_t iter = 0; iter < 8u; ++iter) {
-      if (!full_prefix && base_half + uint64_t(iter) * 4ull >= a.stride) break;
-      const uint64_t h_abs = base_half + uint64_t(iter) * 4ull + group;
-      const bool h_valid = full_prefix || (h_abs < a.stride);
-      uint32_t r0 = 0u, r1 = 0u;
-      if (h_valid) {
-        const uint64_t c0 = (h_abs << kDenseRound) + uint64_t(2u * k);
-        if (full_prefix) {
-          const uint2 pair_r = ld_u32x2_cs(idx_ptr + c0);
-          r0 = pair_r.x;
-          r1 = pair_r.y;
-        } else {
-          const uint64_t p0 = c0 < a.trace.prefix ? c0 : a.trace.prefix;
-          const uint64_t p1 = (c0 + 1ull) < a.trace.prefix ? (c0 + 1ull) : a.trace.prefix;
-          r0 = idx_ptr[p0];
-          r1 = idx_ptr[p1];
-        }
-      }
-      bjc::F128 a_v{0, 0};
-      bjc::F128 imm0{0, 0}, imm1{0, 0};
-      bool adv0 = false;
-      if (h_valid && uint64_t(r0) < a.trace.row_count) {
-        const uint64_t b0 = a.trace.image_endpoints + 1ull + uint64_t(r0) * kEndpointRowStride;
-        adv0 = (ld_f128_nc(img + b0 + 4).hi & 2ull) != 0ull;
-        if (adv0) a_v = eq_even;
-        imm0 = ld_f128_nc(img + b0);
-      }
-      if (h_valid && r1 == r0) {
-        if (adv0) a_v = bjc::f128_add(a_v, eq_odd);
-        imm1 = imm0;
-      } else if (h_valid && uint64_t(r1) < a.trace.row_count) {
-        const uint64_t b1 = a.trace.image_endpoints + 1ull + uint64_t(r1) * kEndpointRowStride;
-        if ((ld_f128_nc(img + b1 + 4).hi & 2ull) != 0ull) a_v = bjc::f128_add(a_v, eq_odd);
-        imm1 = ld_f128_nc(img + b1);
-      }
-      if (__any_sync(0xffffffffu, (a_v.lo | a_v.hi) != 0ull)) {
-        a_v = bjc::f128_add(a_v, bjc::shuffle_xor(a_v, 4));
-        a_v = bjc::f128_add(a_v, bjc::shuffle_xor(a_v, 2));
-        a_v = bjc::f128_add(a_v, bjc::shuffle_xor(a_v, 1));
-        const bjc::F128 pulled_a = shuffle_lane(a_v, pull_src);
-        if ((lane >> 2) == iter) s_adv = pulled_a;
-      }
-      const bjc::F128 ref_i = shuffle_lane(imm0, group_leader);
-      const bool same_i = (imm0.lo == ref_i.lo) && (imm0.hi == ref_i.hi) &&
-                          (imm1.lo == ref_i.lo) && (imm1.hi == ref_i.hi);
-      const unsigned diff_i = __ballot_sync(0xffffffffu, !same_i);
-      const bool imm_const = ((diff_i >> group_leader) & 0xffu) == 0u;
-      bjc::F128 i_v{0, 0};
-      if (__all_sync(0xffffffffu, imm_const)) {
-        if (k == 0u) i_v = ref_i;
-      } else {
-        if (imm_const) {
-          if (k == 0u) i_v = ref_i;
-        } else {
-          bjc::F128ProductSum<bjc::F128> acc;
-          if ((imm0.lo | imm0.hi) != 0ull) acc.add(imm0, eq_even, zero);
-          if ((imm1.lo | imm1.hi) != 0ull) acc.add(imm1, eq_odd, zero);
-          i_v = acc.reduce();
-        }
-        i_v = bjc::f128_add(i_v, bjc::shuffle_xor(i_v, 4));
-        i_v = bjc::f128_add(i_v, bjc::shuffle_xor(i_v, 2));
-        i_v = bjc::f128_add(i_v, bjc::shuffle_xor(i_v, 1));
-      }
-      const bjc::F128 pulled_i = shuffle_lane(i_v, pull_src);
-      if ((lane >> 2) == iter) s_imm = pulled_i;
-    }
-    flush_and_accum(4, s_adv);
-    flush_and_accum(5, s_imm);
-  }
-
-  bjc::F128 vals[3] = {sum_q0, sum_q1, sum_c2};
-  reduce_128<3>(vals);
-  if (threadIdx.x == 0) {
-    partials[uint64_t(blockIdx.x) * 3ull + 0] = vals[0];
-    partials[uint64_t(blockIdx.x) * 3ull + 1] = vals[1];
-    partials[uint64_t(blockIdx.x) * 3ull + 2] = vals[2];
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 5. Dense Tail Rounds (rounds 5..log_t - 1, fused bind + degree-2 round eval)
-// ---------------------------------------------------------------------------
-
-__global__ void __launch_bounds__(kRoundThreads)
-dense_round_kernel(BigintCyclesDenseArgs a, uint64_t zero) {
-  bjc::F128* partials = ptr_rw<bjc::F128>(a.partials);
-  uint32_t* fault = ptr_rw<uint32_t>(a.fault);
-  if (block_faulted(fault)) {
-    if (threadIdx.x == 0) {
-      partials[uint64_t(blockIdx.x) * 3ull + 0] = {0, 0};
-      partials[uint64_t(blockIdx.x) * 3ull + 1] = {0, 0};
-      partials[uint64_t(blockIdx.x) * 3ull + 2] = {0, 0};
-    }
-    return;
-  }
-
-  const bjc::F128* rbank = ptr_ro<bjc::F128>(a.read_bank);
-  bjc::F128* wbank = ptr_rw<bjc::F128>(a.write_bank);
-  const bjc::F128 r = *ptr_ro<bjc::F128>(a.challenge);
-
-  bjc::F128ProductSum<bjc::F128> acc_q0, acc_q1, acc_c2;
-  for (uint64_t p = global_thread(); p < a.pairs; p += grid_stride()) {
-    const uint64_t j0 = 2ull * p;
-    const uint64_t j1 = j0 + 1ull;
-    const uint64_t r0 = 4ull * p;
-#pragma unroll
-    for (int s = 0; s < int(kNumSources); ++s) {
-      const bjc::F128* rs = rbank + uint64_t(s) * a.read_stride;
-      const bjc::F128* rw = rbank + uint64_t(kNumSources + s) * a.read_stride;
-      bjc::F128* ws = wbank + uint64_t(s) * a.write_stride;
-      bjc::F128* ww = wbank + uint64_t(kNumSources + s) * a.write_stride;
-
-      const bjc::F128 s0 =
-          bjc::f128_add(rs[r0 + 0], bjc::f128_mul(r, bjc::f128_add(rs[r0 + 0], rs[r0 + 1]), zero));
-      const bjc::F128 s1 =
-          bjc::f128_add(rs[r0 + 2], bjc::f128_mul(r, bjc::f128_add(rs[r0 + 2], rs[r0 + 3]), zero));
-      const bjc::F128 w0 =
-          bjc::f128_add(rw[r0 + 0], bjc::f128_mul(r, bjc::f128_add(rw[r0 + 0], rw[r0 + 1]), zero));
-      const bjc::F128 w1 =
-          bjc::f128_add(rw[r0 + 2], bjc::f128_mul(r, bjc::f128_add(rw[r0 + 2], rw[r0 + 3]), zero));
-      ws[j0] = s0;
-      ws[j1] = s1;
-      ww[j0] = w0;
-      ww[j1] = w1;
-      acc_q0.add(w0, s0, zero);
-      acc_q1.add(w1, s1, zero);
-      acc_c2.add(bjc::f128_add(w0, w1), bjc::f128_add(s0, s1), zero);
-    }
-  }
-
-  bjc::F128 vals[3] = {acc_q0.reduce(), acc_q1.reduce(), acc_c2.reduce()};
-  reduce_128<3>(vals);
-  if (threadIdx.x == 0) {
-    partials[uint64_t(blockIdx.x) * 3ull + 0] = vals[0];
-    partials[uint64_t(blockIdx.x) * 3ull + 1] = vals[1];
-    partials[uint64_t(blockIdx.x) * 3ull + 2] = vals[2];
   }
 }
 
@@ -1094,39 +738,13 @@ extern "C" int bjg_bigint_cycles_finish(const BigintCyclesFinishArgs* args, void
   return int(cudaGetLastError());
 }
 
-extern "C" int bjg_bigint_cycles_zero_weights(const BigintCyclesZeroArgs* args, void* stream) {
-  if (!args || args->stride == 0) return int(cudaErrorInvalidValue);
-  const uint64_t total = uint64_t(kNumSources) * args->stride;
-  const unsigned blocks = grid_128(total, kMaxRoundBlocks);
-  bjg::bigint_cycles::zero_weights_kernel<<<blocks, kRoundThreads, 0,
-                                            static_cast<cudaStream_t>(stream)>>>(*args);
-  return int(cudaGetLastError());
-}
-
-extern "C" int bjg_bigint_cycles_scatter_weights(const BigintCyclesScatterArgs* args,
-                                                 void* stream) {
+extern "C" int bjg_bigint_cycles_scatter_unified(
+    const bjg::bigint_cycles::BigintCyclesUnifiedScatterArgs* args, void* stream) {
   if (!args || args->stride == 0) return int(cudaErrorInvalidValue);
   if (args->total_live == 0) return int(cudaSuccess);
   const unsigned blocks = grid_128(args->total_live, kMaxRoundBlocks);
-  bjg::bigint_cycles::scatter_weights_kernel<<<blocks, kRoundThreads, 0,
+  bjg::bigint_cycles::scatter_unified_kernel<<<blocks, kRoundThreads, 0,
                                                static_cast<cudaStream_t>(stream)>>>(*args, 0ull);
-  return int(cudaGetLastError());
-}
-
-extern "C" int bjg_bigint_cycles_materialize_round(const BigintCyclesMaterializeArgs* args,
-                                                   void* stream) {
-  if (!args || args->stride < 2) return int(cudaErrorInvalidValue);
-  if (args->blocks == 0 || args->blocks > kMaxRoundBlocks) return int(cudaErrorInvalidValue);
-  bjg::bigint_cycles::materialize_round_kernel<<<args->blocks, kRoundThreads, 0,
-                                                 static_cast<cudaStream_t>(stream)>>>(*args, 0ull);
-  return int(cudaGetLastError());
-}
-
-extern "C" int bjg_bigint_cycles_dense_round(const BigintCyclesDenseArgs* args, void* stream) {
-  if (!args || args->pairs == 0) return int(cudaErrorInvalidValue);
-  if (args->blocks == 0 || args->blocks > kMaxRoundBlocks) return int(cudaErrorInvalidValue);
-  bjg::bigint_cycles::dense_round_kernel<<<args->blocks, kRoundThreads, 0,
-                                           static_cast<cudaStream_t>(stream)>>>(*args, 0ull);
   return int(cudaGetLastError());
 }
 
