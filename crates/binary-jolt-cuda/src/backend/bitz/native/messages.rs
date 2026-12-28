@@ -11,15 +11,12 @@ use binary_jolt_prover::bitz::exponent::Stream;
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::{event::ClearSends, schedule::Output};
 #[cfg(feature = "cuda")]
-use binary_jolt_verifier::bitz::{
-    exponent::{
-        batch::{BatchLayer, ARITY_LOG},
-        bind_terminal_partials,
-        gkr::{child_point, combine_children},
-        proof::ExponentSend,
-        terminal_root,
-    },
-    generator::RowBases,
+use binary_jolt_verifier::bitz::exponent::{
+    batch::{BatchLayer, ARITY_LOG},
+    bind_terminal_partials,
+    gkr::{child_point, combine_children},
+    proof::ExponentSend,
+    terminal_root, Terminal,
 };
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::{absorb, bind_derived_clear_hook, Fields128};
@@ -391,19 +388,9 @@ pub(super) fn forest_tail(
                 levels,
                 pads: None,
             };
-            let level_tensors = input.level_tensors()?;
-            let row_bases = input
-                .levels
-                .as_slice()
-                .iter()
-                .zip(&level_tensors)
-                .zip(input.row_sources())
-                .map(|((level, t), source)| {
-                    RowBases::new(&input.prime, t, usize::from(level.r()), source)
-                })
-                .collect::<Vec<_>>();
+            let row_bases = input.row_bases(&input.level_tensors()?);
             batch
-                .bit_claims(point, leaves, &partials, &row_bases)
+                .bit_claims(point, leaves, Terminal::Disclosed(&partials), &row_bases)
                 .map_err(BitzError::from)
         })
         .map_err(device_error)??;

@@ -15,7 +15,7 @@ use super::{
     bridge::weights::{Omega, TableBits},
     exponent::{
         self, batch::Batch, claims::planned_claim_tables, gkr::keccak_values, proof::ExponentSend,
-        BitzError, PublicInput,
+        BitzError, PublicInput, Terminal,
     },
     leaves::{self, AdviceKind, BoundPiece, LeavesError, NormalizedLeaves},
     piop::{LayoutError, PiopError},
@@ -482,11 +482,13 @@ fn verify_exponent<'q, T: SessionTranscript, D: StageDomain>(
     let ArithmeticShape { layout, leaves, .. } = shape;
     let levels = &shape.plan.schedule.levels;
     let batch = Batch::new(levels);
+    // `check_instance` refused a chain with a pad block, since the front has no pad weights.
+    let terminal = Terminal::Disclosed(partials);
     let keccak_error = |error| FrontError::Keccak(Box::new(error));
     let finish = |opened, (reader, domain): (&mut Stream<'_>, &mut D), transcript: &mut T| {
         let (terms, value) = if let Some(opened) = opened {
             let coefficients = leaves::draw_combination(&planned_claim_tables(levels), transcript)?;
-            batch.combine_opened(&*domain, &prime, &opened, partials, coefficients)?
+            batch.combine_opened(&*domain, &prime, &opened, terminal, coefficients)?
         } else {
             (Vec::new(), domain.constant(F128::zero()))
         };
@@ -511,7 +513,7 @@ fn verify_exponent<'q, T: SessionTranscript, D: StageDomain>(
     let opened = if let Some((plan, chain, phases)) = chains {
         let tensors = tensors.ok_or(FrontError::Shape)?;
         let reads = (&mut *reader, &mut *domain);
-        let root = exponent::open_root(levels, partials, reads, transcript)?;
+        let root = exponent::open_root(levels, terminal, reads, transcript)?;
         let routing = phases
             .with(reader, transcript, |t, vectors| chain.routing((t, vectors)))
             .map_err(keccak_error)?;
@@ -574,7 +576,7 @@ fn verify_exponent<'q, T: SessionTranscript, D: StageDomain>(
         });
     } else if let Some(tensors) = tensors {
         let reads = (&mut *reader, &mut *domain);
-        let root = exponent::open_root(levels, partials, reads, transcript)?;
+        let root = exponent::open_root(levels, terminal, reads, transcript)?;
         let reads = (&mut *reader, &mut *domain);
         let leaf = exponent::gkr::verify_forest(batch, root, reads, transcript)?;
         let reads = (&mut *reader, &mut *domain);
