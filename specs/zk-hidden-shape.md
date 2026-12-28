@@ -326,6 +326,9 @@ in local rank order.
   Boolean borrow `b_(h+1) = (1 − x_h)y_h + (1 + x_h + y_h)b_h`. Require
   `a_(i+1)(1 − b_log_T) = 0`. Thus adjacent live ranks have strictly increasing cycles. Beyond
   the class use zero for the next activity and pointer. The recurrence still runs at the last rank.
+  The crossing classes share one host (Records below): there only the next activity is zero at
+  a class's last rank, and the next pointer is the first pointer of the following class, or zero
+  after the last class.
 
 The existing trace and family hosts check the following links over the entire reservation.
 

@@ -240,7 +240,9 @@ impl PointerCells {
     }
 
     /// Whether every rank below `len` has its indicators, all inside a trace
-    /// of `columns` columns and `rows` rows.
+    /// of `columns` columns and `rows` rows: the tiles cover the ranks below
+    /// `len`, and each tile's shared ranks lie in its family's spans. It reads
+    /// intervals, so its cost does not grow with `len`.
     pub fn covers(&self, len: u64, (columns, rows): (usize, u64)) -> bool {
         let inside = |rect: &Rect| {
             let width = 1_usize.checked_shl(rect.log_columns);
@@ -251,7 +253,35 @@ impl PointerCells {
         };
         let blocks = self.families.iter().flat_map(|family| &family.blocks);
         let mut rects = blocks.flat_map(|block| &block.rects);
-        rects.all(inside) && (0..len).all(|rank| self.locate(rank).is_some())
+        let end = |start: u64, log: u32| 1_u64.checked_shl(log).and_then(|n| start.checked_add(n));
+        let spanned = |(tile, family): &(DyadicTile<RecordType>, usize)| {
+            let spans = self
+                .families
+                .get(*family)
+                .map_or(&[][..], |f| f.spans.as_slice());
+            let (mut at, last) = (tile.global_start, end(tile.global_start, tile.log_size));
+            while last.is_some_and(|last| at < last) {
+                let span = spans.iter().find(|&&(first, log)| {
+                    first <= at && end(first, log).is_some_and(|end| at < end)
+                });
+                match span.and_then(|&(first, log)| end(first, log)) {
+                    Some(next) => at = next,
+                    None => return false,
+                }
+            }
+            last.is_some()
+        };
+        let mut tiles: Vec<_> = (self.tiles.iter())
+            .map(|(tile, _)| (tile.local_start, end(tile.local_start, tile.log_size)))
+            .collect();
+        tiles.sort_unstable();
+        let mut covered = 0;
+        for (start, end) in tiles {
+            if let Some(end) = end.filter(|_| start <= covered) {
+                covered = covered.max(end);
+            }
+        }
+        rects.all(inside) && self.tiles.iter().all(spanned) && covered >= len
     }
 }
 

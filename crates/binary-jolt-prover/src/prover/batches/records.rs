@@ -87,7 +87,12 @@ pub fn classes<S: BitsCommitmentScheme>(
     }
     let cycles = cycles.concat();
     let t = checked.log_T();
-    let block = block(&cycles, 1 << rounds(t).ok_or_else(shape)?, t);
+    let allowance = 1 << rounds(t).ok_or_else(shape)?;
+    if cycles.len() > allowance {
+        let records = cycles.len();
+        return Err(BinaryJoltProverError::CrossingAllowance { records, allowance });
+    }
+    let block = block(&cycles, allowance, t);
     Ok(CrossingRecords {
         classes,
         cycles,
