@@ -20,18 +20,6 @@ impl ProofContext {
     /// filled on the copy stream after verifying every tail row.
     pub(crate) fn stage_region(&self, offset: u64, words: &[u64]) -> Result<(), GpuError> {
         let bytes = bytes_of(words);
-        #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-        if !self.device().host_arena.is_empty() {
-            let state = lock(&self.inner.state);
-            state.healthy()?;
-            let arena = self.arena_address(offset, bytes.len())?;
-            // SAFETY: `arena_address` validated `offset..offset + bytes.len()` within `host_arena`.
-            unsafe {
-                ptr::copy_nonoverlapping(bytes.as_ptr(), arena.cast::<u8>(), bytes.len());
-            }
-            crate::device::telemetry::copied(MEMCPY_HOST_TO_DEVICE, bytes.len());
-            return Ok(());
-        }
         if let Some((tail_start_rows, tail_row)) = detect_constant_row_tail(words) {
             return self.stage_region_with_constant_tail(offset, bytes, tail_start_rows, tail_row);
         }
@@ -279,18 +267,6 @@ impl ProofContext {
         }
         if total == 0 {
             return Ok(lock(&self.inner.state).healthy()?);
-        }
-        #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-        if !device.host_arena.is_empty() {
-            lock(&self.inner.state).healthy()?;
-            let arena = self.arena_address(offset, total)?;
-            // SAFETY: `arena_address` validated `offset..offset + total` within `host_arena`.
-            let bytes = unsafe { std::slice::from_raw_parts_mut(arena.cast::<u8>(), total) };
-            let (values, zero) = bytes.split_at_mut(filled);
-            fill(0, values)?;
-            zero.fill(0);
-            crate::device::telemetry::copied(MEMCPY_HOST_TO_DEVICE, total);
-            return Ok(());
         }
         let limit = device.upload_slot_bytes().min(STAGE_CHUNK_BYTES.max(unit));
         let chunk = limit / unit * unit;

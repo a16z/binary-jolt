@@ -37,46 +37,19 @@ use jolt_field::F128;
 use super::grind::grind_reply;
 #[cfg(feature = "cuda")]
 use super::{
-    commit, commit_claimed_with, grind_on, ArenaStream, ClaimedRows, FoldedWhirOracle,
-    WhirWorkspace, LANES, LEAF_BYTES,
+    commit, commit_claimed_with, grind_on, ArenaLaunch, ArenaStream, ClaimedRows, FoldedWhirOracle,
+    WhirStream, WhirWorkspace, LANES, LEAF_BYTES,
 };
-use super::{ArenaLaunch, FoldedWhirError, Span, WhirArena, WhirStream};
+use super::{FoldedWhirError, Span, WhirArena};
 #[cfg(feature = "cuda")]
 use crate::device::budget::fits_regenerating;
-use crate::device::{fits, GpuError, Shape};
+use crate::device::{fits, Shape};
 #[cfg(feature = "cuda")]
-use crate::device::{ArenaPlan, Device, OpError, ProofContext};
+use crate::device::{ArenaPlan, Device, GpuError, OpError, ProofContext};
 
 mod auxiliary;
 mod join;
 mod levels;
-
-/// No-op stream retained for unowned non-CUDA `snapshot::commit_stub_snapshot` tests.
-#[cfg(not(feature = "cuda"))]
-#[derive(Default)]
-pub(super) struct NoopStream {
-    _private: (),
-}
-
-#[cfg(not(feature = "cuda"))]
-impl WhirStream for NoopStream {
-    fn upload(&self, _: u64, _: &[u64]) -> Result<(), GpuError> {
-        Ok(())
-    }
-
-    fn download(&self, _: u64, words: &mut [u64]) -> Result<(), GpuError> {
-        words.fill(0);
-        Ok(())
-    }
-
-    fn zero(&self, _: u64, _: u64) -> Result<(), GpuError> {
-        Ok(())
-    }
-
-    fn launch(&self, _: &ArenaLaunch) -> Result<(), GpuError> {
-        Ok(())
-    }
-}
 
 #[cfg(feature = "cuda")]
 fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
