@@ -20,7 +20,7 @@ use crate::device::ffi::{
     cuda_stream_end_capture, Handle, Status, SUCCESS,
 };
 use crate::device::plan::{SCRATCH_PARTIALS, SPONGE_OFFSET};
-use crate::device::{telemetry, DeviceTable, GpuError, ProofContext, Scalar};
+use crate::device::{telemetry, DeviceTable, DeviceTelemetry, GpuError, ProofContext, Scalar};
 
 mod timing;
 #[cfg(any(test, feature = "test-utils"))]
@@ -698,7 +698,11 @@ fn launch_graph(
         if status != SUCCESS {
             return Ok(status);
         }
+        let before_nodes = DeviceTelemetry::local().graph_nodes;
         let queued = telemetry::capturing(enqueue);
+        let captured_launches = DeviceTelemetry::local()
+            .graph_nodes
+            .saturating_sub(before_nodes);
         let ended = cuda_stream_end_capture(stream, &raw mut graph);
         #[cfg(all(feature = "test-utils", feature = "cuda"))]
         drop(capture);
@@ -717,9 +721,12 @@ fn launch_graph(
         }
         if status == SUCCESS && !exec.is_null() {
             status = cuda_graph_launch(exec, stream);
+            if status == SUCCESS {
+                telemetry::graph_executed(captured_launches);
+            }
         }
         if status == SUCCESS && !exec.is_null() {
-            *evicted = ctx.store_cached_graph(key, exec);
+            *evicted = ctx.store_cached_graph(key, exec, captured_launches);
         } else if !exec.is_null() {
             let destroyed = cuda_graph_exec_destroy(exec);
             if status == SUCCESS {

@@ -26,6 +26,7 @@ use crate::device::ffi::{
 };
 use crate::device::plan::{Placement, TableId, WhirReadbackOracle, SCRATCH_PARTIALS};
 use crate::device::table::{byte_len, bytes_of, DeviceCopy, DeviceTable};
+use crate::device::telemetry;
 use crate::device::whir::WhirWorkspace;
 use crate::device::DeviceInner;
 
@@ -110,6 +111,7 @@ impl DeviceOwner {
 struct CachedGraph {
     key: GraphCacheKey,
     exec: usize,
+    captured_launches: u64,
 }
 
 struct DeviceGraphBucket {
@@ -123,7 +125,16 @@ fn graph_cache() -> MutexGuard<'static, Vec<DeviceGraphBucket>> {
     lock(GRAPH_CACHE.get_or_init(|| Mutex::new(Vec::new())))
 }
 
-fn destroy_retired_graphs(ordinal: i32, retired: Vec<usize>) {
+fn purge_graphs(ordinal: i32, mut should_drop: impl FnMut(&DeviceOwner) -> bool) {
+    let mut retired = Vec::new();
+    graph_cache().retain_mut(|bucket| {
+        if should_drop(&bucket.owner) {
+            retired.extend(bucket.entries.drain(..).map(|entry| entry.exec));
+            false
+        } else {
+            true
+        }
+    });
     if retired.is_empty() {
         return;
     }
@@ -136,29 +147,6 @@ fn destroy_retired_graphs(ordinal: i32, retired: Vec<usize>) {
             }
         }
     }
-}
-
-fn purge_graphs(ordinal: i32, mut should_drop: impl FnMut(&DeviceOwner) -> bool) {
-    let mut retired = Vec::new();
-    graph_cache().retain_mut(|bucket| {
-        if should_drop(&bucket.owner) {
-            retired.extend(bucket.entries.drain(..).map(|entry| entry.exec));
-            false
-        } else {
-            true
-        }
-    });
-    destroy_retired_graphs(ordinal, retired);
-}
-
-fn purge_owner_graphs(owner: DeviceOwner) {
-    purge_graphs(owner.ordinal, |candidate| *candidate == owner);
-}
-
-fn purge_stale_owner_graphs(owner: DeviceOwner) {
-    purge_graphs(owner.ordinal, |candidate| {
-        *candidate != owner && candidate.conflicts_live_resource(&owner)
-    });
 }
 
 #[derive(Debug)]
@@ -602,7 +590,10 @@ impl ProofContext {
                 ordinal: device.ordinal as usize,
             });
         }
-        purge_stale_owner_graphs(DeviceOwner::of(&device));
+        let owner = DeviceOwner::of(&device);
+        purge_graphs(owner.ordinal, |candidate| {
+            *candidate != owner && candidate.conflicts_live_resource(&owner)
+        });
         let ctx = Self {
             inner: Arc::new(ContextInner {
                 state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
@@ -767,29 +758,37 @@ impl ProofContext {
         let bucket = cache.iter_mut().find(|bucket| bucket.owner == owner)?;
         let pos = bucket.entries.iter().position(|entry| entry.key == *key)?;
         let entry = bucket.entries.remove(pos);
-        let exec = ptr::with_exposed_provenance_mut(entry.exec);
+        let exec: Handle = ptr::with_exposed_provenance_mut(entry.exec);
+        let captured_launches = entry.captured_launches;
         bucket.entries.push(entry);
         #[cfg(all(feature = "test-utils", feature = "cuda"))]
         super::ffi::vram::mark("reuse", stream.addr(), exec.addr(), 0);
         // SAFETY: holding `cache` keeps `exec` alive in this device's bucket
         // through `cudaGraphLaunch`; caller holds exclusive stream submission.
-        Some(unsafe { cuda_graph_launch(exec, stream) })
+        let status = unsafe { cuda_graph_launch(exec, stream) };
+        if status == SUCCESS {
+            telemetry::graph_executed(captured_launches);
+        }
+        Some(status)
     }
 
-    pub(crate) fn store_cached_graph(&self, key: GraphCacheKey, exec: Handle) -> Option<Handle> {
+    pub(crate) fn store_cached_graph(
+        &self,
+        key: GraphCacheKey,
+        exec: Handle,
+        captured_launches: u64,
+    ) -> Option<Handle> {
         let owner = DeviceOwner::of(self.device());
         let mut cache = graph_cache();
-        let pos = match cache.iter().position(|bucket| bucket.owner == owner) {
-            Some(pos) => pos,
-            None => {
-                cache.push(DeviceGraphBucket {
-                    owner,
-                    entries: Vec::new(),
-                });
-                cache.len() - 1
-            }
+        let entries = if let Some(pos) = cache.iter().position(|bucket| bucket.owner == owner) {
+            &mut cache[pos].entries
+        } else {
+            cache.push(DeviceGraphBucket {
+                owner,
+                entries: Vec::new(),
+            });
+            &mut cache[cache.len() - 1].entries
         };
-        let entries = &mut cache[pos].entries;
         let evicted_pos = entries
             .iter()
             .position(|entry| entry.key == key)
@@ -799,6 +798,7 @@ impl ProofContext {
         entries.push(CachedGraph {
             key,
             exec: exec.expose_provenance(),
+            captured_launches,
         });
         evicted
     }
@@ -1212,7 +1212,7 @@ impl ProofContext {
                 return Err(GpuError::Busy { ordinal });
             }
         };
-        purge_owner_graphs(owner);
+        purge_graphs(owner.ordinal, |candidate| *candidate == owner);
         let released = inner.release_resources();
         healthy?;
         released
@@ -1273,7 +1273,8 @@ impl Drop for ContextInner {
         let fenced = self.drain_locked(&mut state);
         self.flush_graphs_locked(&mut state, !fenced);
         if fenced && state.fault.is_some() {
-            purge_owner_graphs(DeviceOwner::of(&self.device));
+            let owner = DeviceOwner::of(&self.device);
+            purge_graphs(owner.ordinal, |candidate| *candidate == owner);
         }
         let whir_idle = state.whir_staged == 0 && !state.whir_readbacks_pending;
         if let Err(error) = state.healthy() {
