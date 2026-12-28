@@ -9,6 +9,8 @@
 #include "f128.cuh"
 
 #ifdef __CUDACC__
+#include "device/sponge.cu"
+#include "whir/grind.cuh"
 #define BJK_FN __host__ __device__ __forceinline__
 // Independent zero-initialized constants prevent nvcc from canceling
 // `lo ^ hi` (`(1 ^ z0) ^ z1`) or `guarded_one()` into `f128_mul_guarded()` back to 1.
@@ -498,6 +500,96 @@ BJK_FN uint32_t gather_packs(uint64_t shifted) {
 }
 
 #include "walk.cuh"
+
+#ifdef __CUDACC__
+#define BJK_LOCAL static __device__ inline
+using Duplex = bjg::Sponge;
+static_assert(sizeof(Duplex) == 208);
+
+BJK_LOCAL unsigned tid() { return threadIdx.x; }
+BJK_LOCAL unsigned width() { return blockDim.x; }
+BJK_LOCAL void sync() { __syncthreads(); }
+
+BJK_LOCAL void absorb(Duplex& s, const uint64_t* words, unsigned n) {
+  if (tid() < 32) bjg::sponge_absorb(s, words, n);
+  sync();
+}
+
+BJK_LOCAL F128 squeeze(Duplex& s) {
+  if (tid() < 32) {
+    const auto f = bjg::sponge_squeeze(s, 2);
+    return {f.lo, f.hi};
+  }
+  return zero();
+}
+
+namespace local {
+
+using bjc::f128_add;
+using bjc::f128_mul;
+
+BJK_LOCAL F128 warp_sum(F128 v) {
+  const unsigned a = __reduce_xor_sync(0xffffffffu, unsigned(v.lo));
+  const unsigned b = __reduce_xor_sync(0xffffffffu, unsigned(v.lo >> 32));
+  const unsigned c = __reduce_xor_sync(0xffffffffu, unsigned(v.hi));
+  const unsigned d = __reduce_xor_sync(0xffffffffu, unsigned(v.hi >> 32));
+  return {uint64_t(a) | (uint64_t(b) << 32), uint64_t(c) | (uint64_t(d) << 32)};
+}
+
+// Share the two block barriers across the entire polynomial. Only thread
+// zero consumes the result.
+template <unsigned N>
+BJK_LOCAL void sum_many(F128 (&v)[N]) {
+  __shared__ F128 partial[N][32];
+#pragma unroll
+  for (unsigned k = 0; k < N; ++k) {
+    const F128 total = warp_sum(v[k]);
+    if (tid() % 32 == 0) partial[k][tid() / 32] = total;
+  }
+  sync();
+  if (tid() < 32) {
+#pragma unroll
+    for (unsigned k = 0; k < N; ++k)
+      v[k] = warp_sum(tid() < width() / 32 ? partial[k][tid()] : zero());
+  }
+  sync();
+}
+
+BJK_LOCAL uint32_t ternary(uint32_t b) {
+  return (b & 1) + 3 * ((b >> 1) & 1) + 9 * ((b >> 2) & 1);
+}
+
+struct PositionPair {
+  F128 low[4], delta[4];
+};
+
+BJK_LOCAL void position_terms(const PositionPair& p, F128 kappa, F128 h[4]) {
+  const F128 w = p.low[0], dw = p.delta[0];
+  const F128 t0 = p.low[1], dt0 = p.delta[1];
+  const F128 t1 = p.low[2], dt1 = p.delta[2];
+  const F128 t2 = p.low[3], dt2 = p.delta[3];
+  const F128 u = f128_add(kappa, t1);
+  F128Accumulator constant, linear, first, second;
+  constant.add(kappa, t0);
+  constant.add(u, t2);
+  linear.add(kappa, dt0);
+  linear.add(u, dt2);
+  linear.add(dt1, t2);
+  const F128 a = constant.reduce(), b = linear.reduce();
+  const F128 c = f128_mul(dt1, dt2);
+  h[0] = f128_add(h[0], f128_mul(w, a));
+  first.add(w, b);
+  first.add(dw, a);
+  second.add(w, c);
+  second.add(dw, b);
+  h[1] = f128_add(h[1], first.reduce());
+  h[2] = f128_add(h[2], second.reduce());
+  h[3] = f128_add(h[3], f128_mul(dw, c));
+}
+
+}  // namespace local
+#undef BJK_LOCAL
+#endif
 
 }  // namespace bjk
 #undef BJK_FN
