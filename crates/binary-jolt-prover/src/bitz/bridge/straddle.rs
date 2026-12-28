@@ -50,11 +50,11 @@ struct Bank {
     _pad: F128,
 }
 
-fn tile_layout<'a>(
-    omega: &'a Omega,
+fn tile_layout(
+    omega: &Omega,
     live: usize,
     records_log: Option<usize>,
-) -> ResultOf<(Vec<Range<usize>>, &'a [F128])> {
+) -> ResultOf<(Vec<Range<usize>>, &[F128])> {
     let tensors = omega.table_tensors();
     let (mut ranges, mut max_point, mut rank) = (Vec::with_capacity(tensors.len()), &[][..], 0);
     for tensor in tensors {

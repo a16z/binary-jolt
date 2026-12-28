@@ -312,11 +312,13 @@ pub(in crate::bitz::bridge) fn gather_runs(
     CycleSupport::from_entries(entries).map_err(|e| failure(e.to_string()))
 }
 
+type CycleRun<'a> = (usize, &'a [usize]);
+
 fn sorted_runs<'a>(
     cycles: &'a [usize],
     ranges: &[Range<usize>],
     min_len: usize,
-) -> Option<(Vec<(usize, &'a [usize])>, u32)> {
+) -> Option<(Vec<CycleRun<'a>>, u32)> {
     if cycles.len() <= min_len || ranges.is_empty() || u32::try_from(cycles.len() - 1).is_err() {
         return None;
     }
@@ -355,7 +357,7 @@ struct BucketMerge<'a> {
 }
 
 impl<'a> BucketMerge<'a> {
-    fn for_bucket(runs: &[(usize, &'a [usize])], bucket: usize, width: u64) -> Self {
+    fn for_bucket(runs: &[CycleRun<'a>], bucket: usize, width: u64) -> Self {
         let (first, end) = ((bucket as u64) * width, (bucket as u64 + 1) * width);
         let mut remaining = 0;
         let mut heap: Vec<_> = runs
