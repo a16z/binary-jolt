@@ -4,6 +4,8 @@ pub(crate) mod advice;
 mod budget;
 mod context;
 pub(crate) mod encoding;
+#[cfg(feature = "cuda")]
+pub mod engine;
 mod error;
 mod expand;
 mod ffi;
