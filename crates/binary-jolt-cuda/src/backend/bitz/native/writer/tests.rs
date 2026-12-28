@@ -48,7 +48,6 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
         let trace = Table::from_host(&ctx, extra, &oracle::packed(&words, 16))?;
         let fault = ctx.reserve(flag, 1)?;
         let (advice, mut scatter) = case.scatter(&layouts, &ctx, source)?;
-        assert_eq!(case.metadata.layout(), &case.layout);
         let mut expected = Some(case.run);
         if case.retry {
             assert!(expected

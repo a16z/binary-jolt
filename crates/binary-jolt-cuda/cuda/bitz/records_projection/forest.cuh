@@ -6,13 +6,9 @@
 struct ForestGeneration { uint64_t work, representatives, spans, reserved; };
 
 BJC_BATCH bool forest_block() {
-#ifdef BJC_TREE_HOST
-  return true;
-#else
   return blockDim.x == bjc::REDUCE_THREADS && blockDim.y == 1 && blockDim.z == 1 &&
       gridDim.x <= 4096 && gridDim.y == 1 && gridDim.z == 1 &&
       cooperative_groups::this_grid().is_valid();
-#endif
 }
 
 struct ForestBank {
@@ -103,19 +99,7 @@ struct ForestBank {
     bjc_intervals::Equality eq{};
     if (!subsets(height) || !weights(b,0,0,eq)) return BatchStatus::Geometry;
     F128 sum[1]{};
-#ifdef BJC_TREE_HOST
-    bjc::BitzBitReader reader{nullptr,~U(0)};
-    for (U i = 0; i < initial.work; ++i) {
-      const auto& span = initial.find<true>(i);
-      const U col = span.first+i-span.base;
-      const F128 value = column_product(col,width,reader);
-      roots[i] = value;
-      const auto mass = eq.mass(col,span.recipe == 1 ? col+1 : span.end);
-      sum[0] = f128_add(sum[0],f128_mul(mass,f128_add(value,BatchOne)));
-    }
-#else
     start_roots_dev(eq,width,sum);
-#endif
     if (!forest_rank()) sum[0] = f128_add(sum[0],BatchOne);
     if (!forest_sum(sum,partials,partial_capacity,initial.work,out)) return BatchStatus::Geometry;
     return BatchStatus::Ok;
@@ -182,7 +166,6 @@ struct ForestBank {
     return result;
   }
 
-#ifndef BJC_TREE_HOST
   __device__ __noinline__ void start_roots_dev(const bjc_intervals::Equality& eq,
                                                unsigned width, F128 (&sum)[1]) const {
     __shared__ uint64_t staged_runs[128 * bjc::BITZ_RUN_WORDS];
@@ -210,7 +193,6 @@ struct ForestBank {
       }
     }
   }
-#endif
 
   template<unsigned A>
   struct Reader {
