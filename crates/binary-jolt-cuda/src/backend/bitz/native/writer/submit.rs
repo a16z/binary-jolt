@@ -182,6 +182,8 @@ unsafe extern "C" {
     fn cuda_event_record(event: Handle, stream: Handle) -> Status;
     #[link_name = "cudaEventElapsedTime"]
     fn cuda_event_elapsed_time(milliseconds: *mut f32, start: Handle, end: Handle) -> Status;
+    #[link_name = "cudaGetLastError"]
+    fn cuda_get_last_error() -> Status;
 }
 
 pub(super) struct Launch<'a> {
@@ -204,6 +206,7 @@ fn checked(symbol: &'static str, f: impl FnOnce() -> i32) -> Result<(), i32> {
     }
 }
 
+const ERROR_MEMORY_ALLOCATION: Status = 2;
 #[derive(Default)]
 pub(in crate::backend::bitz) struct EventLog {
     pool: Vec<Handle>,
@@ -234,7 +237,12 @@ impl EventLog {
         if idx == self.pool.len() {
             let mut event = ptr::null_mut();
             // SAFETY: caller selected the stream's device and provided writable storage.
-            if unsafe { cuda_event_create_with_flags(&raw mut event, 0) } != SUCCESS {
+            let status = unsafe { cuda_event_create_with_flags(&raw mut event, 0) };
+            if status != SUCCESS {
+                if status == ERROR_MEMORY_ALLOCATION {
+                    // SAFETY: clear only the optional event OOM before disabling timing.
+                    let _ = unsafe { cuda_get_last_error() };
+                }
                 self.active = false;
                 return;
             }
