@@ -30,7 +30,7 @@ use binary_jolt_verifier::{
     HashSuite,
 };
 
-use super::{trace_commits, AdvisedCut, SNAPSHOT_SLOTS};
+use super::{trace_commits, AdvisedCut};
 #[cfg(feature = "cuda")]
 use crate::device::{
     whir::{PendingIngress, ReduceGate, StagedIngressTarget},
@@ -279,17 +279,23 @@ fn compile_working(
 pub struct ReleaseOracles {
     shape: Shape,
     backend: CudaBackend,
+    max_log_words: u8,
 }
 
 impl ReleaseOracles {
     pub fn new(
         preprocessing: &ProverPreprocessing<WhirBits>,
         advice: AdviceRegion,
+        max_log_words: u8,
     ) -> Result<Self, Box<dyn Error>> {
         check_program(preprocessing)?;
         let shape = Shape::release_oracles(preprocessing, advice)?;
         let backend = CudaBackend::new(0, &shape)?;
-        Ok(Self { shape, backend })
+        Ok(Self {
+            shape,
+            backend,
+            max_log_words,
+        })
     }
 
     #[cfg(all(test, feature = "cuda"))]
@@ -301,6 +307,7 @@ impl ReleaseOracles {
         Ok(ReleaseStream {
             oracles: self.backend.session(&self.shape)?,
             oracle_bytes: self.backend.arena_bytes(),
+            max_log_words: self.max_log_words,
             plans: Mutex::default(),
             #[cfg(feature = "cuda")]
             staging: IngressStagingSlot::default(),
@@ -455,25 +462,11 @@ impl Drop for ActiveArenaGuard<'_> {
     }
 }
 
-#[derive(Default)]
-struct StreamPlanState {
-    cache: CutPlanCache,
-    max_snapshot_words: Option<u8>,
-}
-
-fn needed_snapshot_slots(index: usize, role: Role) -> usize {
-    match role {
-        Role::Single => 0,
-        Role::First => 1,
-        Role::Middle => (index + 1).min(SNAPSHOT_SLOTS),
-        Role::Last => index.min(SNAPSHOT_SLOTS),
-    }
-}
-
 pub struct ReleaseStream<'a> {
     oracles: CudaSession<'a>,
     oracle_bytes: u64,
-    plans: Mutex<StreamPlanState>,
+    max_log_words: u8,
+    plans: Mutex<CutPlanCache>,
     // Declared before `working` so any staging worker is cancelled and joined
     // before `working` drops its parked `CudaBackend` or unused `DeviceHandles`.
     #[cfg(feature = "cuda")]
@@ -523,12 +516,8 @@ impl LiveWorking {
 pub struct WorkingCut {
     index: usize,
     role: Role,
-    log_t: u8,
-    snapshot_slots: usize,
-    snapshot_words: Option<u8>,
     compiled: Arc<CompiledCut>,
     oracle_bytes: u64,
-    envelope_oracle_bytes: u64,
     inputs: Option<Arc<StreamInputs>>,
 }
 
@@ -589,6 +578,38 @@ impl ReleaseStream<'_> {
         Ok(parked)
     }
 
+    fn oracle_budget(&self, role: Role) -> Result<u64, GpuError> {
+        let snapshots = self
+            .oracles
+            .stream_snapshot_budget(role, self.max_log_words)?;
+        self.oracle_bytes
+            .checked_add(snapshots)
+            .ok_or_else(|| Refusal::Overflow.into())
+    }
+
+    fn checked_oracle_budget(&self, role: Role, cut: &AdvisedCut) -> Result<u64, Box<dyn Error>> {
+        virtual_operand_capability(&cut.families)?;
+        if let Some(words) = cut.snapshot.filter(|&n| n > self.max_log_words) {
+            return Err(format!(
+                "snapshot exponent {words} exceeds the streaming limit {}",
+                self.max_log_words
+            )
+            .into());
+        }
+        self.oracle_budget(role).map_err(Into::into)
+    }
+
+    /// Validates the cut's streaming limits and installs the stream's rotating
+    /// snapshot arenas up front so later chunks never allocate mid-block.
+    pub fn prepare_snapshot_slots(
+        &self,
+        role: Role,
+        cut: &AdvisedCut,
+    ) -> Result<(), Box<dyn Error>> {
+        let _ = self.checked_oracle_budget(role, cut)?;
+        Ok(())
+    }
+
     pub fn plan_cut(
         &self,
         preprocessing: &ProverPreprocessing<WhirBits>,
@@ -597,70 +618,19 @@ impl ReleaseStream<'_> {
         role: Role,
         cut: &AdvisedCut,
     ) -> Result<WorkingCut, Box<dyn Error>> {
-        virtual_operand_capability(&cut.families)?;
-        let snapshot_slots = needed_snapshot_slots(index, role);
-        let mut plans = self.plans.lock().unwrap_or_else(PoisonError::into_inner);
-        let snapshot_words = match role {
-            Role::Single => None,
-            Role::First | Role::Middle => {
-                let words = cut
-                    .snapshot
-                    .ok_or(ContinuationPlanError::CutGeometry { index })?;
-                Some(
-                    plans
-                        .max_snapshot_words
-                        .map_or(words, |prior| prior.max(words)),
-                )
-            }
-            Role::Last => Some(
-                plans
-                    .max_snapshot_words
-                    .ok_or(ContinuationPlanError::CutGeometry { index })?,
-            ),
-        };
-        let (snapshot_bytes, envelope_snapshot_bytes) = match snapshot_words {
-            None => (0, 0),
-            Some(words) => {
-                let slot_bytes = CudaSession::stream_snapshot_slot_bytes(words)?;
-                let cut_bytes = slot_bytes
-                    .checked_mul(snapshot_slots as u64)
-                    .ok_or(Refusal::Overflow)?;
-                let envelope_slots = if role.has_output() {
-                    SNAPSHOT_SLOTS
-                } else {
-                    snapshot_slots
-                };
-                let envelope_bytes = slot_bytes
-                    .checked_mul(envelope_slots as u64)
-                    .ok_or(Refusal::Overflow)?;
-                (cut_bytes, envelope_bytes)
-            }
-        };
-        let oracle_bytes = self
-            .oracle_bytes
-            .checked_add(snapshot_bytes)
-            .ok_or(Refusal::Overflow)?;
-        let envelope_oracle_bytes = self
-            .oracle_bytes
-            .checked_add(envelope_snapshot_bytes)
-            .ok_or(Refusal::Overflow)?;
-        let compiled =
-            plans
-                .cache
-                .plan_working(preprocessing, log_t, index, role, cut, oracle_bytes)?;
-        plans.max_snapshot_words = snapshot_words;
-        drop(plans);
+        let oracle_bytes = self.checked_oracle_budget(role, cut)?;
+        let compiled = self
+            .plans
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .plan_working(preprocessing, log_t, index, role, cut, oracle_bytes)?;
         let inputs = self.oracles.working_inputs(&compiled.shape);
         let _ = self.oracles.early_prebuild_slot();
         Ok(WorkingCut {
             index,
             role,
-            log_t,
-            snapshot_slots,
-            snapshot_words,
             compiled,
             oracle_bytes,
-            envelope_oracle_bytes,
             inputs,
         })
     }
@@ -713,7 +683,7 @@ impl ReleaseStream<'_> {
             }
         };
         #[cfg(feature = "cuda")]
-        let (staged, mut prior_generation) = {
+        let (staged, prior_generation) = {
             let staged = match self.staging.take_pending(false) {
                 Some(pending) => match pending.join() {
                     Ok(staged) => staged,
@@ -730,71 +700,17 @@ impl ReleaseStream<'_> {
             };
             (staged, prior_generation)
         };
-        let allocated_oracle = self
-            .oracle_bytes
-            .saturating_add(self.oracles.snapshots().allocated_stream_snapshot_bytes());
-        let additional_snapshot = cut.oracle_bytes.saturating_sub(allocated_oracle);
-        let release_working_first = match &live {
-            LiveWorking::Parked(backend) if additional_snapshot > 0 => {
-                backend.arena_capacity().saturating_add(cut.oracle_bytes)
-                    > DEVICE_BYTES - STREAM_GROWTH_HEADROOM
-                    || device_free_bytes(0).is_some_and(|free| {
-                        free < additional_snapshot.saturating_add(STREAM_FREE_RESERVE)
-                    })
+        let oracle_budget = match self.oracle_budget(cut.role) {
+            Ok(budget) => budget,
+            Err(error) => {
+                working.close_live(live)?;
+                return Err(error.into());
             }
-            _ => false,
         };
-        let mut live = if release_working_first {
+        if cut.oracle_bytes != oracle_budget {
             working.close_live(live)?;
-            #[cfg(feature = "cuda")]
-            {
-                prior_generation = None;
-            }
-            None
-        } else {
-            Some(live)
-        };
-        let actual_snapshots = match self.oracles.ensure_stream_snapshots(
-            cut.role,
-            cut.snapshot_slots,
-            cut.snapshot_words,
-        ) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                working.record_fault(&error);
-                if let Some(live) = live.take() {
-                    let _ = working.close_live(live);
-                }
-                return Err(error.into());
-            }
-        };
-        let actual_oracle = match self
-            .oracle_bytes
-            .checked_add(actual_snapshots)
-            .ok_or_else(|| GpuError::from(Refusal::Overflow))
-        {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                working.record_fault(&error);
-                if let Some(live) = live.take() {
-                    let _ = working.close_live(live);
-                }
-                return Err(error.into());
-            }
-        };
-        if actual_oracle > cut.oracle_bytes {
-            if let Some(live) = live.take() {
-                let _ = working.close_live(live);
-            }
             return Err(CapabilityMiss::Continuation.into());
         }
-        let live = match live {
-            Some(live) => live,
-            None => LiveWorking::Handles(
-                DeviceHandles::for_log_t(0, cut.log_t)
-                    .inspect_err(|error| working.record_fault(error))?,
-            ),
-        };
         let backend = match live {
             LiveWorking::Parked(mut backend) => {
                 let capacity = backend.arena_capacity();
@@ -812,14 +728,11 @@ impl ReleaseStream<'_> {
                     .map(|()| backend)
             }
             LiveWorking::Handles(handles) => {
-                let unallocated_slots = cut.envelope_oracle_bytes.saturating_sub(cut.oracle_bytes);
-                let adjusted_free =
-                    device_free_bytes(0).map(|free| free.saturating_sub(unallocated_slots));
                 let envelope = working_envelope_bytes(
                     cut.compiled.arena.bytes(),
-                    cut.envelope_oracle_bytes,
+                    cut.oracle_bytes,
                     cut.role.has_output(),
-                    adjusted_free,
+                    device_free_bytes(0),
                 );
                 CudaBackend::from_handles_with_plan(
                     handles,
@@ -883,6 +796,7 @@ impl ReleaseStream<'_> {
                 None
             };
             drop(setup);
+            // All non-single roles reserve the same snapshot rotation, even on a smaller cut.
             let capacity = session.context().arena_capacity();
             let arenas = tracing::info_span!(
                 "continuation.cut.arenas",

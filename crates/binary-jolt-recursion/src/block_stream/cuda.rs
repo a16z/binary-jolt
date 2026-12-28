@@ -56,6 +56,8 @@ use super::{
 use super::{BlockChunkTiming, BlockChunkWire, ScoutedBlock};
 use crate::{tree::check_chunks, ChunkSource, PipelineResult};
 
+const STREAM_MAX_SNAPSHOT_LOG_WORDS: u8 = 25;
+
 fn run_scoped_pair<A, B>(
     background_panic: &'static str,
     foreground_panic: &'static str,
@@ -202,6 +204,9 @@ impl CutPlanner for Streaming<'_> {
         };
         let descriptor =
             AdvisedCut::new(&families, cut.snapshot_out_log_words()?).map_err(refusal)?;
+        self.session
+            .prepare_snapshot_slots(role, &descriptor)
+            .map_err(refusal)?;
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
         let (release, wait) = self.hold_plan_until_assemble.then(channel::<()>).unzip();
@@ -585,6 +590,7 @@ fn run_with_oracles<T>(
 fn run_fresh_release_stream<T>(
     request: ProgramRequest<'_>,
     admission: &Admission,
+    max_log_words: Option<u8>,
     counters: Option<&BaseCounters>,
     run: impl FnOnce(
         ProgramRequest<'_>,
@@ -655,9 +661,14 @@ fn run_fresh_release_stream<T>(
         }
         check_context(scout_program.preprocessing.verifier(), &genesis, trace)
             .map_err(|error| ChunkingError::from(BinaryJoltProverError::from(error)))?;
-        Ok((region, trace, genesis, parameters))
+        let max_log_words = match max_log_words {
+            Some(words) => words,
+            None => u8::try_from(genesis.device.memory_layout.max_ram_k()?.ilog2())?
+                .clamp(5, STREAM_MAX_SNAPSHOT_LOG_WORDS),
+        };
+        Ok((region, trace, genesis, parameters, max_log_words))
     })();
-    let (region, trace, genesis, parameters) = match prechecked {
+    let (region, trace, genesis, parameters, max_log_words) = match prechecked {
         Ok(prechecked) => prechecked,
         Err(error) => {
             return combine_worker_panic(
@@ -722,7 +733,7 @@ fn run_fresh_release_stream<T>(
                 .join()
                 .map_err(|_| -> Box<dyn Error> { "CUDA device warmup thread panicked".into() })??;
             let oracles = tracing::info_span!("continuation.block.pre.oracles")
-                .in_scope(|| ReleaseOracles::new(program.preprocessing(), region))?;
+                .in_scope(|| ReleaseOracles::new(program.preprocessing(), region, max_log_words))?;
             let prestarted = prestarted.take();
             run_with_oracles(oracles, handles, trace, |planner, session| {
                 let prepared = PreparedBlock {
@@ -760,6 +771,7 @@ impl ProgramRequest<'_> {
     pub fn with_release_stream<T>(
         self,
         admission: &Admission,
+        max_log_words: u8,
         run: impl FnOnce(ScoutedBlock<'_>, &CudaSession<'_>) -> PipelineResult<T>,
     ) -> PipelineResult<T> {
         let (value, backend) = if self.replay_cuts.is_some() {
@@ -780,7 +792,7 @@ impl ProgramRequest<'_> {
                 .join()
                 .map_err(|_| "CUDA device warmup thread panicked")??;
             let oracles = tracing::info_span!("continuation.block.pre.oracles")
-                .in_scope(|| ReleaseOracles::new(program.preprocessing(), region))?;
+                .in_scope(|| ReleaseOracles::new(program.preprocessing(), region, max_log_words))?;
             let trace = TraceExponent::try_from(u64::from(log_t))?;
             run_with_oracles(oracles, handles, trace, |planner, session| {
                 let block = ScoutedBlock {
@@ -797,6 +809,7 @@ impl ProgramRequest<'_> {
             run_fresh_release_stream(
                 self,
                 admission,
+                Some(max_log_words),
                 None,
                 |request, prepared, planner, session| {
                     let block = ScoutedBlock {
@@ -830,7 +843,7 @@ pub(super) fn check_seam(request: ProgramRequest<'_>, admission: &Admission) -> 
     let mut wrong = request.clone();
     wrong.expected_output.clear();
     let mut expected = expected.into_iter();
-    request.with_release_stream(admission, |block, proving| {
+    request.with_release_stream(admission, 16, |block, proving| {
         block.prove_with_backend_markers(
             admission,
             proving,
@@ -850,7 +863,7 @@ pub(super) fn check_seam(request: ProgramRequest<'_>, admission: &Admission) -> 
 
     let mut prefix = Vec::new();
     let mut failed = false;
-    let result = wrong.with_release_stream(admission, |block, proving| {
+    let result = wrong.with_release_stream(admission, 16, |block, proving| {
         block.prove_with_backend_markers(
             admission,
             proving,
@@ -1030,6 +1043,7 @@ pub(crate) fn run_strict_release_stream_with_counters(
     let ((), backend) = run_fresh_release_stream(
         request,
         &release_admission,
+        None,
         counters,
         |request, prepared, planner, session| {
             request.run_stream(

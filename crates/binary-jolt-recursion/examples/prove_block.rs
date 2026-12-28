@@ -678,7 +678,7 @@ fn run_flat_cuda(
     admission: &Admission,
     run: FlatRun<'_>,
 ) -> PipelineResult<()> {
-    let completed = scout_request.with_release_stream(admission, |block, proving| {
+    let completed = scout_request.with_release_stream(admission, 25, |block, proving| {
         prove_flat_with_backend(
             FlatSource::Scouted(Box::new(block)),
             admission,
