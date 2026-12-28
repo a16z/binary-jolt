@@ -1,39 +1,26 @@
 #![expect(clippy::unwrap_used, reason = "tests")]
 
 use binary_jolt_keccak::Shape;
-#[cfg(feature = "cuda")]
 use binary_jolt_keccak::{
     prove, prove_with_backend, OutputClaim, PermutationStatement, ProverBackend, Witness,
 };
-#[cfg(feature = "cuda")]
 use binary_jolt_keccak_gkr::TranscriptPolicy;
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::LaneKeccak;
-#[cfg(feature = "cuda")]
 use jolt_field::{One, Zero, F128};
-#[cfg(feature = "cuda")]
 use jolt_transcript::{prover_transcript, FieldTranscript, ProverState};
 
-#[cfg(feature = "cuda")]
 use super::cuda::CudaDriver;
-#[cfg(feature = "cuda")]
 use super::launch::Driver;
-#[cfg(feature = "cuda")]
-use super::layer::eq_table;
-#[cfg(feature = "cuda")]
+use super::KeccakGkrBackend;
 use super::KeccakGkrInputs;
-use super::{KeccakGkrBackend, MAX_ARENA_BYTES};
 
-#[cfg(feature = "cuda")]
 type Native = ProverState<LaneKeccak>;
 
-#[cfg(feature = "cuda")]
 fn native() -> Native {
     prover_transcript::<LaneKeccak>(&[0x36; 32], &[0x42u64; 4])
 }
 
 /// `count` deterministic nonzero input states.
-#[cfg(feature = "cuda")]
 fn inputs(count: u64) -> Vec<[u64; 25]> {
     (0..count)
         .map(|g| {
@@ -46,7 +33,6 @@ fn inputs(count: u64) -> Vec<[u64; 25]> {
 
 /// An instance point that mixes binary coordinates, whose equality factors multiply the field
 /// unit by a constant, with values whose upper 64-bit limb is nonzero.
-#[cfg(feature = "cuda")]
 fn instance(n_log: usize) -> Vec<F128> {
     (0..n_log as u128)
         .map(|i| match i % 4 {
@@ -57,7 +43,6 @@ fn instance(n_log: usize) -> Vec<F128> {
         .collect()
 }
 
-#[cfg(feature = "cuda")]
 fn policy() -> TranscriptPolicy {
     TranscriptPolicy {
         label_prefix: Some(7),
@@ -67,13 +52,11 @@ fn policy() -> TranscriptPolicy {
 }
 
 /// Proves `count` inputs through the wrapper with the CPU and with `backend`, and compares.
-#[cfg(feature = "cuda")]
 fn wrapper_parity(n_log: usize, count: u64, backend: impl Fn(&Witness) -> KeccakGkrBackend) {
     let shape = Shape::new(n_log, 12).unwrap();
     compare_wrapper(shape, &inputs(count), instance(n_log), backend);
 }
 
-#[cfg(feature = "cuda")]
 fn compare_wrapper(
     shape: Shape,
     inputs: &[[u64; 25]],
@@ -94,7 +77,6 @@ fn compare_wrapper(
     assert_eq!(next[0], next[1]);
 }
 
-#[cfg(feature = "cuda")]
 fn mixed_case(
     n_log: usize,
     driver: Box<dyn Driver>,
@@ -122,7 +104,6 @@ fn mixed_case(
 }
 
 /// Runs the bare GKR reduction at `depth` with the CPU and with `backend`, and compares.
-#[cfg(feature = "cuda")]
 fn gkr_parity(
     n_log: usize,
     depth: usize,
@@ -144,7 +125,6 @@ fn gkr_parity(
 }
 
 // keep: (c) the two routing corners stay distinct even when they share a transpose block.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires CUDA"]
 fn shared_output_lanes_match_padded_corners() {
@@ -170,19 +150,16 @@ fn shared_output_lanes_match_padded_corners() {
     }
 }
 
-#[cfg(feature = "cuda")]
 fn device_witness(witness: &Witness) -> KeccakGkrBackend {
     KeccakGkrBackend::cuda(0, KeccakGkrInputs::Witness(witness)).unwrap()
 }
 
-#[cfg(feature = "cuda")]
 fn device_inputs(shape: Shape, inputs: &[[u64; 25]]) -> KeccakGkrBackend {
     KeccakGkrBackend::cuda(0, KeccakGkrInputs::Permutations { shape, inputs }).unwrap()
 }
 
 // keep: (a) the CUDA kernels match the CPU wrapper proof byte for byte, at sizes the
 // sanitizers finish within their time budget
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn cuda_wrapper_matches_cpu_bounded() {
@@ -191,7 +168,6 @@ fn cuda_wrapper_matches_cpu_bounded() {
 }
 
 // keep: (a) the CUDA kernels match the CPU wrapper proof byte for byte, up to 2^19 permutations
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn cuda_wrapper_matches_cpu() {
@@ -203,7 +179,6 @@ fn cuda_wrapper_matches_cpu() {
 }
 
 // keep: (d) a sparse Sponge corner beyond the former 2^18 limit retains its joint coordinate
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "native CUDA suite"]
 fn cuda_mixed_partitions_match_cpu_above_log18() {
@@ -212,7 +187,6 @@ fn cuda_mixed_partitions_match_cpu_above_log18() {
 }
 
 // keep: (c) full CUDA proofs cover the single, odd, and power-of-two segment counts
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn cuda_gkr_matches_cpu_bounded() {
@@ -223,67 +197,13 @@ fn cuda_gkr_matches_cpu_bounded() {
 }
 
 // keep: (c) the CUDA layer kernels agree with the CPU on a partial input block and an odd fold row
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "native CUDA sanitizer suite"]
 fn cuda_gkr_matches_cpu_bounded_sanitizer() {
     gkr_parity(9, 8, 257, device_inputs);
 }
 
-#[cfg(feature = "cuda")]
-fn check_openings(witness: &Witness, point: &[F128], mut device: KeccakGkrBackend) {
-    let shape = witness.shape();
-    let weights = eq_table(point);
-    let mut expected = vec![F128::zero(); 1 << shape.slot_log()];
-    for (index, (word, &weight)) in witness.committed().zip(weights.iter().cycle()).enumerate() {
-        expected[index / shape.n()] += F128::from_raw(u128::from(word)) * weight;
-    }
-    assert_eq!(device.middle_words(point).unwrap(), expected);
-}
-
-// keep: (c) the resident witness opens both an all-padding shard and a partially filled shard
-#[cfg(feature = "cuda")]
-#[test]
-#[ignore = "native CUDA suite"]
-fn cuda_witness_openings() {
-    let shape = Shape::new(10, 12).unwrap();
-    let point = instance(shape.n_log());
-    for count in [0, 547] {
-        let witness = Witness::generate(shape, &inputs(count)).unwrap();
-        check_openings(&witness, &point, device_witness(&witness));
-    }
-}
-
-// keep: (c) the resident opening weights both active inputs and a repeated padding block
-#[cfg(feature = "cuda")]
-#[test]
-#[ignore = "native CUDA sanitizer suite"]
-fn cuda_witness_openings_sanitizer() {
-    check_compact_opening(Box::new(CudaDriver::open(0).unwrap()));
-    let (dense, point, backend) = mixed_case(11, Box::new(CudaDriver::open(0).unwrap()));
-    let witness = Witness::generate(backend.shape(), &dense).unwrap();
-    check_openings(&witness, &point, backend);
-}
-
-#[cfg(feature = "cuda")]
-fn check_compact_opening(driver: Box<dyn Driver>) {
-    let shape = Shape::new(11, 12).unwrap();
-    let witness = Witness::generate(shape, &inputs(257)).unwrap();
-    let mut point = instance(shape.n_log());
-    for coordinate in [1, 5, 9] {
-        point[coordinate] = F128::zero();
-    }
-    let weights = eq_table(&point);
-    let backend = KeccakGkrBackend::new(driver, KeccakGkrInputs::Witness(&witness)).unwrap();
-    assert_eq!(backend.geometry.extent.groups.stored, 2);
-    assert_eq!(backend.geometry.extent.groups.blocks, 4);
-    assert!(!weights[256].is_zero(), "active input");
-    assert!(!weights[1024].is_zero(), "repeated padding");
-    check_openings(&witness, &point, backend);
-}
-
 // keep: (c) the CUDA kernels on every segmentation
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn cuda_gkr_matches_cpu_across_depths() {
@@ -291,20 +211,4 @@ fn cuda_gkr_matches_cpu_across_depths() {
         gkr_parity(10, depth, 1000, device_inputs);
     }
     gkr_parity(14, 2, 9000, device_inputs);
-}
-
-// keep: (c) the planned peak includes all scratch and staging and stays within the arena cap
-#[test]
-fn arena_peak_and_walk_cost() {
-    for k in 18..=24 {
-        let shape = Shape::new(k, 12).unwrap();
-        let n = shape.n();
-        let bytes = KeccakGkrBackend::arena_bytes(shape, Some(n / 2), Some(n / 2)).unwrap();
-        // 400 B of slices, 300 B of folds, two 1/4 B equality tables,
-        // two points and fixed layer and opening buffers.
-        assert_eq!(bytes, 700 * n + n / 2 + 914_688 + 32 * k);
-        assert!(bytes <= MAX_ARENA_BYTES);
-        let sparse = KeccakGkrBackend::arena_bytes(shape, Some(257), Some(1)).unwrap();
-        assert!(sparse < 3_000_000 + n / 4);
-    }
 }

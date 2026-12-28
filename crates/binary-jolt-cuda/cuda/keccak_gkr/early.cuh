@@ -204,7 +204,3 @@ extern "C" int bjk_early_cuda(uint64_t stream, const Batch* batch) {
 }
 #endif
 } // namespace bjk::early
-
-#ifdef BJK_TEST_UTILS
-#include "early/fixture.cuh"
-#endif

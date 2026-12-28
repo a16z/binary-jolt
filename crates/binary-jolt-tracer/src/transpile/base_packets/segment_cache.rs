@@ -25,8 +25,8 @@ use super::{
 use crate::{
     segment::{RecordDomains, PAGE_WORDS, SEGMENT_ROWS},
     transpile::{
-        generate::BASE_REGION_SHIFT, node::cache::TranslationCache, CompileTimings, Optimization,
-        TranspileError, TranspiledProgram,
+        generate::SEGMENT_REGION_SHIFT, node::cache::TranslationCache, CompileTimings,
+        Optimization, TranspileError, TranspiledProgram,
     },
     BinaryJoltProgram,
 };
@@ -130,7 +130,7 @@ impl NativeSegmentOptions<'_> {
         let mut regions: Vec<_> = self
             .hot_pcs
             .iter()
-            .map(|pc| pc >> BASE_REGION_SHIFT)
+            .map(|pc| pc >> SEGMENT_REGION_SHIFT)
             .collect();
         regions.sort_unstable();
         regions.dedup();

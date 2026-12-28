@@ -668,6 +668,7 @@ impl RouterSlotsBatch {
                 counter: live.round_counter.device(),
                 r_1: call.r_1,
                 cycles,
+                constant_suffix: resident.constant_suffix(),
                 crossings_bound: maps.is_some(),
                 crossings: maps.map_or([ptr::null(); 2], |c| c.addresses),
                 history_fault: maps.map_or(ptr::null(), |c| c.fault_address),
@@ -1393,9 +1394,11 @@ mod tests {
 
         use super::*;
         use crate::device::expand::{ExpandCapacity, ExpandSource};
-        use crate::device::schedule::router_slots::ROW_DIGITS;
+        use crate::device::schedule::router_slots::{MAX_COLUMNS, ROW_DIGITS};
         use crate::device::{whir, Device};
         use crate::CudaBackend;
+
+        const FOLD_THREADS: usize = 256;
 
         fn expected_route_weights(shapes: &[RouterShape], output_weights: &[F128]) -> Vec<F128> {
             let mut out = Vec::new();
@@ -1482,6 +1485,7 @@ mod tests {
             fn fold_args(
                 &self,
                 case: &Case,
+                constant_suffix: Option<usize>,
                 crossings_bound: bool,
                 crossings: [*const c_void; 2],
                 history_fault: *const c_void,
@@ -1500,6 +1504,7 @@ mod tests {
                         counter: ptr::null(),
                         r_1: &case.cuda.r_1,
                         cycles: case.cuda.index.len(),
+                        constant_suffix,
                         crossings_bound,
                         crossings,
                         history_fault,
@@ -1806,35 +1811,63 @@ mod tests {
             DeviceTable::to_host(table).unwrap()
         }
 
-        // keep: (c) device fold and GPU-expanded eq/weight match CPU for both packed digit widths
+        // keep: (c) warp and block device folds plus GPU-expanded eq/weight match CPU across both packed widths and the suffix cutoff
         #[test]
         #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
         fn device_fold_matches_cpu() {
             let case = case_for(Configuration::RV64I, Program::Separating);
+            let cycles = case.cuda.index.len();
             let (r_lo, r_hi) = case.cuda.r_1.split_at(case.cuda.r_1.len() / 2);
             let mut expected_eq = eq_table(r_lo, None);
             expected_eq.extend(eq_table(r_hi, None));
             let expected_w = expected_route_weights(&case.shapes, &case.cuda.weights);
             let expected_f = case.cuda.folds.concat();
-            for wide in [false, true] {
+            for (start, groups, warp) in [
+                (FOLD_THREADS / 2, 1, true),
+                (FOLD_THREADS / 2, 4, true),
+                (FOLD_THREADS, 1, true),
+                (FOLD_THREADS + 1, 1, false),
+                (FOLD_THREADS + 1, 4, false),
+            ] {
+                assert!(case.cuda.index[start..]
+                    .iter()
+                    .all(|&i| i == case.cuda.index[start]));
+                for word in &case.cuda.words {
+                    assert!(word[start..].iter().all(|&w| w == word[start]));
+                }
                 let (fix, _) = FoldFixture::new(&case, |_| {});
-                let mut args = fix.fold_args(&case, false, [ptr::null(); 2], ptr::null());
-                if wide {
-                    let count = args.column_count as usize;
-                    args.columns.copy_within(0..count, ROW_DIGITS);
-                    args.column_count = (count + ROW_DIGITS) as u32;
+                let mut args =
+                    fix.fold_args(&case, Some(start), false, [ptr::null(); 2], ptr::null());
+                assert_eq!(args.blocks as usize, cycles.div_ceil(FOLD_THREADS));
+                assert_eq!(args.warp_only, u32::from(warp));
+                let count = args.column_count as usize;
+                assert!((1..=ROW_DIGITS).contains(&count));
+                if groups == 4 {
+                    let shift = MAX_COLUMNS - count;
+                    let filler = args.columns[0];
+                    args.columns[count..shift].fill(filler);
+                    args.columns.copy_within(..count, shift);
+                    args.column_count = MAX_COLUMNS as u32;
+                    let mut moved = false;
                     for pass in &mut args.passes[..args.pass_count as usize] {
                         for factor in &mut pass.factors[..pass.factor_count as usize] {
                             if (*factor & 0xff) as usize >= ROW_DIGITS {
-                                *factor += ROW_DIGITS as u32;
+                                *factor += shift as u32;
+                                moved = true;
                             }
                         }
                     }
+                    assert!(moved);
                 }
+                assert_eq!((args.column_count as usize).div_ceil(ROW_DIGITS), groups);
                 fix.launch(&args, &[]);
                 assert_eq!(read_fields(&fix.eq), expected_eq);
                 assert_eq!(read_fields(&fix.weight), expected_w);
-                assert_eq!(read_fields(&fix.fold), expected_f, "wide={wide}");
+                assert_eq!(
+                    read_fields(&fix.fold),
+                    expected_f,
+                    "suffix={start} groups={groups} warp={warp}"
+                );
             }
         }
 
@@ -1885,6 +1918,7 @@ mod tests {
                 }
                 let args = fix.fold_args(
                     &case,
+                    None,
                     true,
                     [
                         if has_load {

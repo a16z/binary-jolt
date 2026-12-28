@@ -1,9 +1,9 @@
 use std::fmt::Write;
 
-use super::{literal, BASE_REGION_SHIFT, REGION_PARAMETERS, TEXT_ALIGN_MASK};
+use super::{literal, REGION_PARAMETERS, SHARD_LINKAGE, TEXT_ALIGN_MASK};
 
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
-pub(super) fn write_base_dispatch(output: &mut String, ids: &[u64], segment: bool) {
+pub(super) fn write_base_dispatch(output: &mut String, ids: &[u64], shift: u32, segment: bool) {
     writeln!(output, "typedef int (*Region)({REGION_PARAMETERS});").unwrap();
     match ids {
         [first, .., last] if last - first < 2 * ids.len() as u64 => {
@@ -38,21 +38,66 @@ pub(super) fn write_base_dispatch(output: &mut String, ids: &[u64], segment: boo
             );
         }
     }
-    let aligned = if segment {
-        format!("&& !(s->pc&{TEXT_ALIGN_MASK})")
+    if segment {
+        writeln!(
+            output,
+            "{SHARD_LINKAGE}int jolt_segment_dispatch({REGION_PARAMETERS}){{\n\
+             Region run=find_region(s->pc>>{shift});\n\
+             if(__builtin_expect(!run,0)){{\n\
+             s->count=budget;return budget==0&&!(s->pc&{TEXT_ALIGN_MASK})?1:2;\n}}\n\
+             #if JOLT_MUSTTAIL\n\
+             JOLT_TAIL_CALL(run,s,budget,out,ctx,memory);\n\
+             #else\n\
+             return run(s,budget,out,ctx,memory);\n\
+             #endif\n}}\n\
+             int jolt_execute({REGION_PARAMETERS}){{\n\
+             BaseLog *const base=(BaseLog*)(void*)out;\n\
+             NodeLog *const node=&base->common;\n\
+             SegmentLog *const seg=base->segment;\n\
+             const Undo *const undo_start=seg->undo;\n\
+             const uint64_t start_row=base->source_row;\n\
+             base->source_row=start_row+budget;\n\
+             uint64_t rem=budget;\n\
+             int status;\n\
+             for(;;){{\n\
+             status=jolt_segment_dispatch(s,rem,out,ctx,memory);\n\
+             rem=s->count;\n\
+             if(status!=5)break;\n}}\n\
+             const uint64_t count=budget-rem;\n\
+             base->source_row=start_row+count;\n\
+             const Undo *const undo_end=seg->undo;\n\
+             if(undo_start<undo_end){{\n\
+             uint64_t *const bits=seg->dirty_bits;\n\
+             uint64_t *pages=seg->dirty_pages;\n\
+             uint64_t last0=UINT64_MAX;\n\
+             uint64_t last1=UINT64_MAX;\n\
+             for(const Undo *u=undo_start;u<undo_end;++u){{\n\
+             const uint64_t page=u->word>>SCOUT_PAGE_WORD_SHIFT;\n\
+             if(__builtin_expect(page!=last0&&page!=last1,0)){{\n\
+             last1=last0;last0=page;\n\
+             const uint64_t mask=UINT64_C(1)<<(page&63);\n\
+             uint64_t *const slot=bits+(page>>6);\n\
+             if(__builtin_expect(!(*slot&mask),0)){{\n\
+             *slot|=mask;*pages++=page;\n}}\n}}\n}}\n\
+             seg->dirty_pages=pages;\n}}\n\
+             if(node->max_address!=0&&node->max_address>=base->lowest){{\n\
+             const uint64_t hi_word=(node->max_address-base->lowest)>>3;\n\
+             if(hi_word>seg->census->highest_word)seg->census->highest_word=hi_word;\n}}\n\
+             s->count=count;return status;\n}}"
+        )
+        .unwrap();
     } else {
-        String::new()
-    };
-    writeln!(
-        output,
-        "int jolt_execute({REGION_PARAMETERS}){{\n\
-         uint64_t count=0;\n\
-         for(;;){{\n\
-         Region run=find_region(s->pc>>{BASE_REGION_SHIFT});\n\
-         if(!run){{s->count=count;return count>=budget{aligned}?1:2;}}\n\
-         int status=run(s,count<budget?budget-count:0,out,ctx,memory);\n\
-         count+=s->count;\n\
-         if(status!=5){{s->count=count;return status;}}\n}}\n}}"
-    )
-    .unwrap();
+        writeln!(
+            output,
+            "int jolt_execute({REGION_PARAMETERS}){{\n\
+             uint64_t count=0;\n\
+             for(;;){{\n\
+             Region run=find_region(s->pc>>{shift});\n\
+             if(!run){{s->count=count;return count>=budget?1:2;}}\n\
+             int status=run(s,count<budget?budget-count:0,out,ctx,memory);\n\
+             count+=s->count;\n\
+             if(status!=5){{s->count=count;return status;}}\n}}\n}}"
+        )
+        .unwrap();
+    }
 }

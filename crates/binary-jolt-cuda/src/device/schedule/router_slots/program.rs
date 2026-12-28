@@ -34,6 +34,7 @@ const SOURCE_BITS: usize = 6;
 const FACTORS: usize = 3;
 /// Columns of one committed sheet, `kSheetColumns` in the CUDA file.
 const SHEET_COLUMNS: usize = 256;
+/// Threads per fold block and the fold grid's cap, as in the CUDA file.
 const FOLD_THREADS: usize = 256;
 #[cfg(feature = "cuda")]
 const FOLD_BLOCKS: usize = 2048;
@@ -111,8 +112,10 @@ pub(crate) struct FoldArgs {
     pub(crate) pass_count: u32,
     pub(crate) shards: u32,
     pub(crate) route_runs: u32,
+    pub(crate) warp_only: u32,
     pub(crate) crossings_bound: u32,
     pub(crate) crossing_src: [u32; 2],
+    pub(crate) pad: u32,
     pub(crate) columns: [u32; MAX_COLUMNS],
     pub(crate) passes: [Pass; PASSES],
 }
@@ -120,7 +123,7 @@ pub(crate) struct FoldArgs {
 const _: () = assert!(size_of::<Pass>() == 28 * 4);
 #[cfg(feature = "cuda")]
 const _: () =
-    assert!(size_of::<FoldArgs>() == 26 * 8 + 64 * 8 + 10 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
+    assert!(size_of::<FoldArgs>() == 26 * 8 + 64 * 8 + 12 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
 
 /// The device addresses of one fold.
 #[cfg(feature = "cuda")]
@@ -137,9 +140,20 @@ pub(crate) struct Addresses<'a> {
     pub(crate) counter: *const c_void,
     pub(crate) r_1: &'a [F128],
     pub(crate) cycles: usize,
+    pub(crate) constant_suffix: Option<usize>,
     pub(crate) crossings_bound: bool,
     pub(crate) crossings: [*const c_void; 2],
     pub(crate) history_fault: *const c_void,
+}
+
+// Constant blocks skip aggregation but still reserve its registers and shared
+// memory. At T26, scaling the ~33 ms gain on SHA-2 to 1/128 of the trace gives
+// ~0.26 ms, below the ~0.54 ms slowdown on a padded trace. Keep the one-block
+// minimum and cap the prefix at one grid stride.
+#[cfg(feature = "cuda")]
+fn warp_only(cycles: usize, constant_suffix: Option<usize>) -> bool {
+    let prefix_limit = (cycles / 128).clamp(FOLD_THREADS, FOLD_THREADS * FOLD_BLOCKS);
+    constant_suffix.is_some_and(|start| start <= prefix_limit)
 }
 
 /// The value-independent fold description of one program and layout, bound to
@@ -402,13 +416,15 @@ impl FoldProgram {
             r_1,
             log_t,
             lo_bits: log_t / 2,
-            blocks: (at.cycles / FOLD_THREADS).clamp(1, FOLD_BLOCKS) as u32,
+            blocks: at.cycles.div_ceil(FOLD_THREADS).min(FOLD_BLOCKS) as u32,
             column_count: self.columns.len() as u32,
             pass_count: self.passes.len() as u32,
             shards: shards(at.cycles) as u32,
             route_runs: self.route_runs,
+            warp_only: u32::from(!at.crossings_bound && warp_only(at.cycles, at.constant_suffix)),
             crossings_bound: u32::from(at.crossings_bound),
             crossing_src: self.crossing_src,
+            pad: 0,
             columns,
             passes,
         })

@@ -71,19 +71,36 @@ pub(super) fn ceil_log2(x: u128) -> Result<u8, PlanError> {
 const ROOT_VALUES: u64 = 1;
 
 /// One BitZ level over `2^n` bits with `2^r` rows and `C = 2^(n-r)` columns. A terminal level
-/// discloses its C column partials; a nonterminal level commits them as the next level's input.
+/// discloses its C column partials, or for a chain with a pad block commits the quotient of its
+/// one partial; a nonterminal level commits them as the next level's input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Level {
     n: u8,
     r: u8,
     terminal: bool,
+    quotient: bool,
 }
 
 impl Level {
     /// A level of the planner's search, with `1 <= r <= n`; a nonterminal one has a
     /// [`Self::continuation`].
     pub(super) const fn new(n: u8, r: u8, terminal: bool) -> Self {
-        Self { n, r, terminal }
+        Self {
+            n,
+            r,
+            terminal,
+            quotient: false,
+        }
+    }
+
+    /// The merged terminal of a chain with a pad block: one column whose forest also holds the
+    /// `r` digits of the committed quotient.
+    #[cfg(any(test, feature = "test-utils"))]
+    const fn with_quotient(r: u8) -> Self {
+        Self {
+            quotient: true,
+            ..Self::new(r, r, true)
+        }
     }
 
     /// P5: the next level's `n`, `n - r + 7`, when a level of `2^n` bits and `2^r` rows may be
@@ -139,9 +156,24 @@ impl Level {
         1 << self.column_log()
     }
 
-    /// The forest over `L(i,j) = 1 + (beta_i + 1) x_ij`.
+    pub const fn has_quotient(self) -> bool {
+        self.quotient
+    }
+
+    /// The partials a terminal level discloses: none when the committed quotient replaces them.
+    pub const fn disclosed_columns(self) -> usize {
+        if self.quotient {
+            0
+        } else {
+            self.columns()
+        }
+    }
+
+    /// The forest over `L(i,j) = 1 + (beta_i + 1) x_ij`. The quotient digits follow the `2^r`
+    /// rows, and since `r < 2^r` the `2^(r+1)` leaves hold both.
     pub const fn left(self) -> TreeShape {
-        TreeShape::quaternary(self.r, self.column_log())
+        let rows = if self.quotient { self.r + 1 } else { self.r };
+        TreeShape::quaternary(rows, self.column_log())
     }
 
     /// The forest over the partial bits `t_kj`, absent at the terminal level.
@@ -294,7 +326,7 @@ impl TreeShape {
 /// A level chain that P5 admitted under a version: each nonterminal level's partial table is
 /// the next level's input, and only the last level is terminal. The empty chain is an absent
 /// integer family, which skips the whole prelude. A chain with a pad block
-/// ([`Self::blocks`]) starts its pad block on the pad bits, and the remainders of both
+/// (`Self::blocks`) starts its pad block on the pad bits, and the remainders of both
 /// blocks form its terminal; the serialized form carries only a single chain.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "(u8, Vec<u8>)", into = "(u8, Vec<u8>)")]
@@ -407,7 +439,7 @@ impl Levels {
         if pads.is_empty() || r > cap {
             return Err(PlanError::NoSchedule);
         }
-        levels.push(Level::new(r, r, true));
+        levels.push(Level::with_quotient(r));
         let first = witness.len();
         let pad = Some(PadSplit { first, stops });
         Ok(Self { levels, pad })
@@ -443,6 +475,13 @@ impl Levels {
             .and_then(|pad| self.levels.get(pad.first))
             .map(|level| level.n);
         [witness, pads]
+    }
+
+    /// The committed quotient of a chain with a pad block: its bit table, the one after the pad
+    /// bits, and its `r` digits.
+    pub fn quotient(&self) -> Option<(usize, u8)> {
+        let terminal = self.terminal().filter(|level| level.quotient)?;
+        Some((self.levels.len() + 1, terminal.r))
     }
 
     /// The index of the pad block's first level; none for a chain without a pad block.
@@ -500,11 +539,11 @@ impl Levels {
     }
 
     /// The auxiliary payload: nonterminal partial tables in level order, each `2^(c+7)`
-    /// bits with the bit position as its low seven coordinates, in one power-of-two capacity
-    /// (P6).
+    /// bits with the bit position as its low seven coordinates, then the quotient's digits, in
+    /// one power-of-two capacity (P6).
     pub fn aux_layout(&self) -> AuxLayout {
         let mut offset = 0u64;
-        let tables = self
+        let mut tables = self
             .levels
             .iter()
             .filter_map(|level| level.partial_log())
@@ -514,6 +553,12 @@ impl Levels {
                 table
             })
             .collect::<Vec<_>>();
+        let quotient = self.quotient().map(|(table, digits)| {
+            let log_bits = digits.next_power_of_two().trailing_zeros() as u8;
+            tables.push(AuxTable { offset, log_bits });
+            offset += u64::from(digits);
+            table
+        });
         let capacity_log = match self.pad {
             None => {
                 (tables.first()).map(|first| aux_log_capacity(first.log_bits, tables.len() > 1))
@@ -522,6 +567,8 @@ impl Levels {
         };
         AuxLayout {
             tables,
+            quotient,
+            live_bits: offset,
             capacity_log,
         }
     }
@@ -648,17 +695,40 @@ impl AuxTable {
     }
 }
 
-/// Bit offsets of every nonterminal table and the payload capacity; no capacity when every
-/// partial is disclosed and nothing is committed.
+/// Bit offsets of every nonterminal table and of the quotient, and the payload capacity; no
+/// capacity when every partial is disclosed and nothing is committed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuxLayout {
     tables: Vec<AuxTable>,
+    /// The quotient's bit table, held by the last auxiliary table.
+    quotient: Option<usize>,
+    live_bits: u64,
     capacity_log: Option<u8>,
 }
 
 impl AuxLayout {
     pub fn tables(&self) -> &[AuxTable] {
         &self.tables
+    }
+
+    /// The nonterminal partial tables, without the quotient.
+    pub fn partials(&self) -> &[AuxTable] {
+        let count = self.tables.len() - usize::from(self.quotient.is_some());
+        self.tables.get(..count).unwrap_or_default()
+    }
+
+    /// The auxiliary table of bit table `index`: table `k + 1` holds level k's partials, and
+    /// the quotient's table holds its digits.
+    pub fn table(&self, index: usize) -> Option<AuxTable> {
+        if self.quotient == Some(index) {
+            return self.tables.last().copied();
+        }
+        self.partials().get(index.checked_sub(1)?).copied()
+    }
+
+    /// The committed bits before padding: every partial table and the quotient's digits.
+    pub const fn live_bits(&self) -> u64 {
+        self.live_bits
     }
 
     pub const fn capacity_log(&self) -> Option<u8> {

@@ -9,7 +9,7 @@ use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
 use binary_jolt_verifier::bitz::exponent::{
-    claims::{BitClaim, TensorTerm},
+    claims::{BitClaim, ClaimKind, TensorTerm},
     PublicInput,
 };
 use binary_jolt_verifier::bitz::leaves::query_tensor;
@@ -18,7 +18,7 @@ use binary_jolt_verifier::bitz::piop::{
     Window, BATCH_LOSS, INNER_DEGREE, MAX_LOG_BITS, OUTER_DEGREE, RESIDUAL_LOSS, RESIDUAL_ROUNDS,
     RESIDUAL_SLOTS,
 };
-use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion, Levels};
+use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion, Levels, PlanError};
 use binary_jolt_verifier::bitz::tensor::CoefficientTensor;
 use binary_jolt_verifier::domain::{PrimeDomain, StageDomain};
 use binary_jolt_verifier::grinding::GrindBits;
@@ -183,7 +183,7 @@ fn replayed<'q, T: FieldTranscript<Residue<'q>> + FieldTranscript<Window>>(
 }
 
 /// The value of `claim`'s linear form on the bit tables of `tables`.
-fn claimed(claim: &BitClaim, tables: &BitzWitness<'_>) -> F128 {
+fn claimed(claim: &BitClaim, tables: &BitzWitness<'_>, flip: Option<(usize, usize)>) -> F128 {
     let one = F128::from_raw(1);
     let term = |term: &TensorTerm| {
         let words = tables.table(term.table).unwrap();
@@ -194,7 +194,10 @@ fn claimed(claim: &BitClaim, tables: &BitzWitness<'_>) -> F128 {
                 .product::<F128>()
         };
         (0..rows << term.columns.len())
-            .filter(|&s| words.get(s / 64).is_some_and(|w| w >> (s % 64) & 1 == 1))
+            .filter(|&s| {
+                let bit = words.get(s / 64).is_some_and(|w| w >> (s % 64) & 1 == 1);
+                bit != (flip == Some((term.table, s)))
+            })
             .map(|s| term.rows[s % rows] * eq(s / rows))
             .sum::<F128>()
     };
@@ -206,8 +209,11 @@ fn claimed(claim: &BitClaim, tables: &BitzWitness<'_>) -> F128 {
 // pad, P_a and P_b breaks it, whose weights are theta^3 eq(rho, 14) and
 // theta^4 eq(rho, 15) for the replayed rho and theta; a send off by one breaks
 // it; both transcripts agree after the batch, and the exponent circuit proves
-// the batched target from the witness and pad blocks at n = 9 and r_max = 9,
-// with claims that hold on the bits; (e) the recording refuses an omitted
+// the batched target from the witness and pad blocks at n = 9 and r_max = 9
+// through the committed quotient, with claims that hold on the bits; (e) each
+// flipped quotient digit breaks the terminal leaf claim, and k_0 also the
+// parity claim; the split cap and the merged terminal's cap refuse a schedule;
+// the recording refuses an omitted
 // endpoint, two exchanged sends of equal width and a modulus not below 2^b,
 // and the shape refuses each log past MAX_LOG_BITS, E outside 1..=12 and
 // r_max of 128.
@@ -307,6 +313,10 @@ fn prime_rows_hold_at_the_pads() {
 
             let [pad_log, bit_log] = shape9.block_logs();
             let version = BitzVersion::DEFAULT;
+            for rows in [(&[8][..], &[10, 10][..]), (&[][..], &[9, 9, 9][..])] {
+                let refused = Levels::blocks(9, rows, &shape9, &version);
+                assert_eq!(refused, Err(PlanError::NoSchedule));
+            }
             let levels = Levels::blocks(9, (&[8], &[9, 9, 9]), &shape9, &version).unwrap();
             let weights = CoefficientTensor::pads(&fq, &batched.weights, &shape9).unwrap();
             let input = PublicInput {
@@ -342,10 +352,20 @@ fn prime_rows_hold_at_the_pads() {
                 verifier,
             )
             .unwrap();
+            assert_eq!(partials, []);
             assert_eq!(claims, proof.claims);
-            assert!(claims
-                .iter()
-                .all(|claim| claimed(claim, &tables) == claim.value));
+            let on_bits = |claim: &BitClaim, flip| claimed(claim, &tables, flip) == claim.value;
+            assert!(claims.iter().all(|claim| on_bits(claim, None)));
+            let (quotient, digits) = levels.quotient().unwrap();
+            for digit in 0..usize::from(digits) {
+                let refused = (claims.iter())
+                    .filter(|claim| !on_bits(claim, Some((quotient, digit))))
+                    .map(|claim| (claim.kind, claim.level));
+                let terminal = levels.len() - 1;
+                let parity = (digit == 0).then_some((ClaimKind::Parity, terminal));
+                let expected = [Some((ClaimKind::LeftLeaf, terminal)), parity];
+                assert!(refused.eq(expected.into_iter().flatten()));
+            }
 
             let replay = |events: &[(PiopSend, usize)]| {
                 let mut recording = PrimeRecording::new(fq, &shape9).unwrap();

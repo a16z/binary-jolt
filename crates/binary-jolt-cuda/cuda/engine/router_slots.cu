@@ -108,8 +108,10 @@ struct RouterFoldArgs {
   uint32_t pass_count;
   uint32_t shards;
   uint32_t route_runs;
+  uint32_t warp_only;
   uint32_t crossings_bound;
   uint32_t crossing_src[2];
+  uint32_t pad;
   uint32_t columns[kColumns];
   RouterPass passes[kPasses];
 };
@@ -176,7 +178,7 @@ struct RouterSlotsGatherExitArgs {
 
 static_assert(sizeof(RouterPass) == 112);
 static_assert(sizeof(RouterFoldArgs) ==
-              26 * 8 + 64 * 8 + 10 * 4 + kColumns * 4 + kPasses * 112);
+              26 * 8 + 64 * 8 + 12 * 4 + kColumns * 4 + kPasses * 112);
 static_assert(sizeof(RouterSlotsShapeRound) == 56);
 static_assert(sizeof(RouterSlotsRoundArgs) == kShapes * 56 + 5 * 8 + 2 * 4);
 static_assert(sizeof(RouterSlotsTerminalArgs) == (kShapes + 2) * 8 + 2 * 4);
@@ -589,6 +591,12 @@ __global__ void __launch_bounds__(kFoldThreads)
   fold_tiles<Groups, Groups != 0>(a, mul);
 }
 
+template <unsigned Groups>
+__global__ void __launch_bounds__(kFoldThreads, 4)
+    router_fold_warp(const __grid_constant__ RouterFoldArgs a, F128Mul mul) {
+  fold_tiles<Groups, false>(a, mul);
+}
+
 __global__ void router_fold_merge(const __grid_constant__ RouterFoldArgs a) {
   for (uint64_t i = global_thread(); i < a.fold_fields; i += grid_stride()) {
     F128 value{0, 0};
@@ -821,6 +829,15 @@ __global__ void __launch_bounds__(kRoundThreads)
 
 }  // namespace
 
+template <unsigned Groups>
+static void launch_cycle_fold(const RouterFoldArgs& args, F128Mul mul, cudaStream_t stream) {
+  if (args.warp_only) {
+    router_fold_warp<Groups><<<args.blocks, kFoldThreads, 0, stream>>>(args, mul);
+  } else {
+    router_fold<Groups><<<args.blocks, kFoldThreads, 0, stream>>>(args, mul);
+  }
+}
+
 // Zeroes partials and weight, expands `eq` and route weights, then runs the
 // cycle fold, statics fold, and shard merge in one stream sequence.
 extern "C" int bje_router_slots_fold(const RouterFoldArgs* args, void* stream) {
@@ -849,9 +866,9 @@ extern "C" int bje_router_slots_fold(const RouterFoldArgs* args, void* stream) {
   if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
 
   if (args->column_count <= kDigitsPerWord) {
-    router_fold<1><<<args->blocks, kFoldThreads, 0, s>>>(*args, mul);
+    launch_cycle_fold<1>(*args, mul, s);
   } else {
-    router_fold<4><<<args->blocks, kFoldThreads, 0, s>>>(*args, mul);
+    launch_cycle_fold<4>(*args, mul, s);
   }
   if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
 

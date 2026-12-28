@@ -136,20 +136,6 @@ impl BytecodeJob {
             .ok_or(ScheduleError::at(0, Failure::TableShape))
     }
 
-    /// A job whose host tables are left unchecked, so a test can count the
-    /// launches of a geometry too large to fill.
-    #[cfg(test)]
-    pub(super) fn unfilled(plan: BytecodePlan, inputs: BytecodeInputs) -> Self {
-        Self {
-            id: JOBS.fetch_add(1, Ordering::Relaxed),
-            plan,
-            inputs,
-            input_claim: F128::from_raw(0),
-            claims: Values::new([], Vec::new()),
-            compact: None,
-        }
-    }
-
     pub(super) fn compact_public(&self) -> Option<&CompactPublic> {
         self.compact.as_ref()
     }

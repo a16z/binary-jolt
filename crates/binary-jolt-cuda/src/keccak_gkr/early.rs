@@ -6,13 +6,12 @@ use std::mem::offset_of;
 #[cfg(test)]
 mod tests;
 
-use super::records::{Invocation, Progress};
 use binary_jolt_prover::stages::link::keccak::framework::ShardPlan;
 use binary_jolt_verifier::stages::link::keccak_port::link::{
     LinkColumn, LinkGeometry, LinkOutput, LINK_MEMBER_COUNT,
 };
 use binary_jolt_verifier::stages::link::keccak_port::KeccakPortShape;
-use jolt_field::{Field, F128};
+use jolt_field::F128;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
@@ -243,31 +242,8 @@ impl Plan {
         Ok(plan)
     }
 
-    pub fn bind(
-        self,
-        headers: u64,
-        input: u64,
-        result: u64,
-        banks: [u64; 2],
-        workspace: u64,
-    ) -> Part {
-        Part {
-            plan: self,
-            headers,
-            input,
-            result,
-            banks,
-            workspace,
-            receipt: 0,
-        }
-    }
-
     pub fn outputs(&self) -> usize {
         self.columns as usize
-    }
-
-    pub fn degrees(&self) -> [usize; LINK_MEMBER_COUNT] {
-        self.degrees.map(usize::from)
     }
 
     /// Alternating banks are sized to the captured capacity, including a partial pair.
@@ -276,162 +252,207 @@ impl Plan {
     }
 }
 
-/// The shared bit and cycle points come from the enclosing proof driver.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(C)]
-pub struct Context {
-    pub driver: u64,
-    pub r_bit: u64,
-    pub r_3: u64,
-    pub receipt: u64,
-    pub invocation: u64,
-}
-
 pub const WORKSPACE_BYTES: usize = 368 * 1024;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(C)]
-pub struct Part {
-    pub plan: Plan,
-    pub headers: u64,
-    pub input: u64,
-    pub result: u64,
-    pub banks: [u64; 2],
-    pub workspace: u64,
-    receipt: u64,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(C)]
-pub struct Batch {
-    parts: [Part; 2],
-    count: u32,
-    rounds: u32,
-    status: u64,
-    context: Context,
-    inverse: [Element; 16],
-}
 
 const _: () = {
     assert!(size_of::<Plan>() == 472);
     assert!(offset_of!(Plan, terms) == 312);
     assert!(size_of::<Input>() == 68 * 16 + 8);
     assert!(size_of::<Endpoint>() == 665 * 16);
-    assert!(size_of::<Part>() == 528);
-    assert!(offset_of!(Part, headers) == 472);
-    assert!(size_of::<Batch>() == 1368);
-    assert!(offset_of!(Batch, count) == 1056);
-    assert!(offset_of!(Batch, context) == 1072);
-    assert!(offset_of!(Context, invocation) == 32);
-    assert!(offset_of!(Batch, inverse) == 1112);
 };
 
-impl Batch {
-    /// The caller reserves the descriptor sizes, 16 bytes per header, both
-    /// bank lengths and WORKSPACE_BYTES per declared partition.
-    pub fn new(parts: &[Part], rounds: u32, status: u64, context: Context) -> Result<Self, Error> {
-        let [first, others @ ..] = parts else {
-            return Err(Error::Schedule);
-        };
-        let cycle_bits = |p: &Plan| {
-            let last = p.digits as usize - 1;
-            u32::from(p.shift[last]) + p.radix[last].ilog2()
-        };
-        if parts.len() > 2
-            || others
-                .first()
-                .is_some_and(|p| p.plan.corner <= first.plan.corner)
-            || parts.iter().any(|p| {
-                p.plan.offset.checked_add(p.plan.records) != Some(rounds)
-                    || cycle_bits(&p.plan) != cycle_bits(&first.plan)
-            })
-        {
-            return Err(Error::Schedule);
-        }
-        let mut ranges = Vec::new();
-        let mut add = |start: u64, size: usize, align: u64| {
-            if size == 0 {
-                return Ok(());
-            }
-            if start == 0 || !start.is_multiple_of(align) {
-                return Err(Error::Storage);
-            }
-            ranges.push(start..start.checked_add(size as u64).ok_or(Error::Storage)?);
-            Ok(())
-        };
-        add(status, 4, 4)?;
-        add(context.driver, 40, 8)?;
-        add(context.r_bit, 6 * 16, 8)?;
-        add(context.r_3, cycle_bits(&first.plan) as usize * 16, 8)?;
-        if context.receipt != 0 {
-            add(context.receipt, size_of::<Progress>(), 8)?;
-            add(context.invocation, size_of::<Invocation>(), 8)?;
-            if parts.iter().any(|p| p.headers != first.headers) {
-                return Err(Error::Storage);
-            }
-            let rows: usize = parts.iter().map(|p| p.plan.capacity as usize).sum();
-            add(first.headers, rows * 16, 4)?;
-        } else if !cfg!(test) || context.invocation != 0 {
-            return Err(Error::Storage);
-        }
-        for p in parts {
-            if context.receipt == 0 {
-                add(p.headers, p.plan.capacity as usize * 16, 4)?;
-            }
-            add(p.input, size_of::<Input>(), 8)?;
-            add(p.result, size_of::<Endpoint>(), 8)?;
-            add(p.workspace, WORKSPACE_BYTES, 8)?;
-            for (bank, n) in p.banks.into_iter().zip(p.plan.bank_bytes()?) {
-                add(bank, n, 8)?;
-            }
-        }
-        ranges.sort_unstable_by_key(|r| r.start);
-        if ranges.windows(2).any(|pair| pair[0].end > pair[1].start) {
-            return Err(Error::Storage);
-        }
-        let mut inverse = [[0; 2]; 16];
-        for (j, v) in inverse.iter_mut().enumerate().skip(1) {
-            let x = F128::from_raw(j as u128)
-                .inverse()
-                .ok_or(Error::Shape)?
-                .to_raw();
-            *v = [x as u64, (x >> 64) as u64];
-        }
-        Ok(Self {
-            parts: [*first, *others.first().unwrap_or(first)].map(|mut p| {
-                p.receipt = context.receipt;
-                p
-            }),
-            count: parts.len() as u32,
-            rounds,
-            status,
-            context,
-            inverse,
-        })
-    }
-
-    /// Enqueues all four nodes. Z can instead embed round_samples and publish
-    /// in its own cooperative grid.
-    ///
-    /// # Safety
-    /// All addresses must name initialized device allocations of the specified
-    /// sizes on the stream's device. Install a compatible early::Driver and
-    /// keep its callbacks, buffers and exclusive proof lease live through drain.
-    #[cfg(feature = "cuda")]
-    pub(in crate::keccak_gkr) unsafe fn enqueue(&self, stream: u64) -> Result<(), Error> {
-        // SAFETY: the caller owns the live stream and regions. The launch copies
-        // the checked descriptor by value.
-        let code = unsafe { bjk_early_cuda(stream, self) };
-        if code == 0 {
-            Ok(())
-        } else {
-            Err(Error::Launch(code))
-        }
-    }
-}
+#[cfg(feature = "cuda")]
+pub use device::{Batch, Context};
 
 #[cfg(feature = "cuda")]
-// SAFETY: early.cuh takes a pointer to this exact repr(C) descriptor for the duration of the launch.
-unsafe extern "C" {
-    fn bjk_early_cuda(stream: u64, batch: *const Batch) -> i32;
+mod device {
+    use std::mem::offset_of;
+
+    use binary_jolt_verifier::stages::link::keccak_port::link::LINK_MEMBER_COUNT;
+    use jolt_field::{Field, F128};
+
+    use super::super::records::{Invocation, Progress};
+    use super::{Element, Endpoint, Error, Input, Plan, WORKSPACE_BYTES};
+
+    impl Plan {
+        pub fn bind(
+            self,
+            headers: u64,
+            input: u64,
+            result: u64,
+            banks: [u64; 2],
+            workspace: u64,
+        ) -> Part {
+            Part {
+                plan: self,
+                headers,
+                input,
+                result,
+                banks,
+                workspace,
+                receipt: 0,
+            }
+        }
+
+        pub fn degrees(&self) -> [usize; LINK_MEMBER_COUNT] {
+            self.degrees.map(usize::from)
+        }
+    }
+
+    /// The shared bit and cycle points come from the enclosing proof driver.
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    #[repr(C)]
+    pub struct Context {
+        pub driver: u64,
+        pub r_bit: u64,
+        pub r_3: u64,
+        pub receipt: u64,
+        pub invocation: u64,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    #[repr(C)]
+    pub struct Part {
+        pub plan: Plan,
+        pub headers: u64,
+        pub input: u64,
+        pub result: u64,
+        pub banks: [u64; 2],
+        pub workspace: u64,
+        receipt: u64,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    #[repr(C)]
+    pub struct Batch {
+        parts: [Part; 2],
+        count: u32,
+        rounds: u32,
+        status: u64,
+        context: Context,
+        inverse: [Element; 16],
+    }
+
+    const _: () = {
+        assert!(size_of::<Part>() == 528);
+        assert!(offset_of!(Part, headers) == 472);
+        assert!(size_of::<Batch>() == 1368);
+        assert!(offset_of!(Batch, count) == 1056);
+        assert!(offset_of!(Batch, context) == 1072);
+        assert!(offset_of!(Context, invocation) == 32);
+        assert!(offset_of!(Batch, inverse) == 1112);
+    };
+
+    impl Batch {
+        /// The caller reserves the descriptor sizes, 16 bytes per header, both
+        /// bank lengths and WORKSPACE_BYTES per declared partition.
+        pub fn new(
+            parts: &[Part],
+            rounds: u32,
+            status: u64,
+            context: Context,
+        ) -> Result<Self, Error> {
+            let [first, others @ ..] = parts else {
+                return Err(Error::Schedule);
+            };
+            let cycle_bits = |p: &Plan| {
+                let last = p.digits as usize - 1;
+                u32::from(p.shift[last]) + p.radix[last].ilog2()
+            };
+            if parts.len() > 2
+                || others
+                    .first()
+                    .is_some_and(|p| p.plan.corner <= first.plan.corner)
+                || parts.iter().any(|p| {
+                    p.plan.offset.checked_add(p.plan.records) != Some(rounds)
+                        || cycle_bits(&p.plan) != cycle_bits(&first.plan)
+                })
+            {
+                return Err(Error::Schedule);
+            }
+            let mut ranges = Vec::new();
+            let mut add = |start: u64, size: usize, align: u64| {
+                if size == 0 {
+                    return Ok(());
+                }
+                if start == 0 || !start.is_multiple_of(align) {
+                    return Err(Error::Storage);
+                }
+                ranges.push(start..start.checked_add(size as u64).ok_or(Error::Storage)?);
+                Ok(())
+            };
+            add(status, 4, 4)?;
+            add(context.driver, 40, 8)?;
+            add(context.r_bit, 6 * 16, 8)?;
+            add(context.r_3, cycle_bits(&first.plan) as usize * 16, 8)?;
+            if context.receipt != 0 {
+                add(context.receipt, size_of::<Progress>(), 8)?;
+                add(context.invocation, size_of::<Invocation>(), 8)?;
+                if parts.iter().any(|p| p.headers != first.headers) {
+                    return Err(Error::Storage);
+                }
+                let rows: usize = parts.iter().map(|p| p.plan.capacity as usize).sum();
+                add(first.headers, rows * 16, 4)?;
+            } else if !cfg!(test) || context.invocation != 0 {
+                return Err(Error::Storage);
+            }
+            for p in parts {
+                if context.receipt == 0 {
+                    add(p.headers, p.plan.capacity as usize * 16, 4)?;
+                }
+                add(p.input, size_of::<Input>(), 8)?;
+                add(p.result, size_of::<Endpoint>(), 8)?;
+                add(p.workspace, WORKSPACE_BYTES, 8)?;
+                for (bank, n) in p.banks.into_iter().zip(p.plan.bank_bytes()?) {
+                    add(bank, n, 8)?;
+                }
+            }
+            ranges.sort_unstable_by_key(|r| r.start);
+            if ranges.windows(2).any(|pair| pair[0].end > pair[1].start) {
+                return Err(Error::Storage);
+            }
+            let mut inverse = [[0; 2]; 16];
+            for (j, v) in inverse.iter_mut().enumerate().skip(1) {
+                let x = F128::from_raw(j as u128)
+                    .inverse()
+                    .ok_or(Error::Shape)?
+                    .to_raw();
+                *v = [x as u64, (x >> 64) as u64];
+            }
+            Ok(Self {
+                parts: [*first, *others.first().unwrap_or(first)].map(|mut p| {
+                    p.receipt = context.receipt;
+                    p
+                }),
+                count: parts.len() as u32,
+                rounds,
+                status,
+                context,
+                inverse,
+            })
+        }
+
+        /// Enqueues all four nodes. Z can instead embed round_samples and publish
+        /// in its own cooperative grid.
+        ///
+        /// # Safety
+        /// All addresses must name initialized device allocations of the specified
+        /// sizes on the stream's device. Install a compatible early::Driver and
+        /// keep its callbacks, buffers and exclusive proof lease live through drain.
+        pub unsafe fn enqueue(&self, stream: u64) -> Result<(), Error> {
+            // SAFETY: the caller owns the live stream and regions. The launch copies
+            // the checked descriptor by value.
+            let code = unsafe { bjk_early_cuda(stream, self) };
+            if code == 0 {
+                Ok(())
+            } else {
+                Err(Error::Launch(code))
+            }
+        }
+    }
+
+    // SAFETY: early.cuh takes a pointer to this exact repr(C) descriptor for the duration of the launch.
+    unsafe extern "C" {
+        fn bjk_early_cuda(stream: u64, batch: *const Batch) -> i32;
+    }
 }

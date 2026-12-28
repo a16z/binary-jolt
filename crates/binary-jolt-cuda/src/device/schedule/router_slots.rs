@@ -128,14 +128,11 @@ impl CrossingUploadLayout {
             _ => self.prepare_input(ram_ports)?,
         };
         let records = [0, 1].map(|i| declared[i].map(|exp| (exp, input.counts[i])));
-        let fault = ctx.reserve(self.fault, 1)?;
-        ctx.stage_table(&fault, &[0_u32])?;
-        let fault = fault.into_read_only();
+        let fault = DeviceTable::from_host(ctx, self.fault, &[0_u32])?.into_read_only();
         let mut masks: [Option<DeviceTable<u64>>; 2] = [None, None];
         for i in 0..2 {
             if records[i].is_some() {
-                let map = ctx.reserve(self.maps[i], self.words)?;
-                ctx.stage_table(&map, &input.bitmaps[i])?;
+                let map = DeviceTable::from_host(ctx, self.maps[i], &input.bitmaps[i])?;
                 masks[i] = Some(map.into_read_only());
             }
         }
@@ -312,6 +309,8 @@ pub(crate) struct Resident<'a> {
     words: &'a [DeviceTable<u64>],
     index: &'a DeviceTable<u32>,
     rows: &'a TraceRows,
+    #[cfg(feature = "cuda")]
+    constant_suffix: Option<usize>,
 }
 
 /// The device addresses of a [`Resident`] that one fold reads.
@@ -330,6 +329,8 @@ impl<'a> Resident<'a> {
             words: trace.words(),
             index: trace.index(),
             rows: trace.rows()?,
+            #[cfg(feature = "cuda")]
+            constant_suffix: trace.constant_suffix(),
         })
     }
 
@@ -388,6 +389,10 @@ impl<'a> Resident<'a> {
 
     pub(crate) fn rows(&self) -> &'a TraceRows {
         self.rows
+    }
+
+    pub(crate) fn constant_suffix(&self) -> Option<usize> {
+        self.constant_suffix
     }
 
     /// The addresses a fold of `program` over `cycles` cycles reads on `ctx`.

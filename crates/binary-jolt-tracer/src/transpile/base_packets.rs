@@ -24,6 +24,7 @@ pub use execution::{
     NativeBaseExecution, NativeSegmentOptimization, NativeSegmentOptions, NativeSegmentProgram,
     PrebuiltScoutArtifact,
 };
+pub(crate) use execution::{NativeOutcome, NativeSegmentSession};
 pub(super) use native::memory_base;
 pub use producer::NativeBaseProgram;
 pub use release::{NativeBaseBinary, NativeBasePreload};
