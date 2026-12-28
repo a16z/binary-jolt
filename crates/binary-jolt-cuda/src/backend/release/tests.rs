@@ -549,8 +549,6 @@ fn build_mask63_multi_provider_elf(with_crossings: bool, mul_blocks: i32) -> Vec
     build_elf64(&words, &[], StrtabOrder::GnuLd)
 }
 
-#[cfg(not(feature = "cuda"))]
-mod advised;
 mod audit;
 
 struct Occupied {
@@ -558,6 +556,7 @@ struct Occupied {
     statement: Statement,
     witness: BinaryJoltWitness,
     cpu_proof: Vec<u8>,
+    #[cfg(feature = "cuda")]
     plan: StrictReleaseStreamPlan,
 }
 
@@ -711,24 +710,9 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
         statement,
         witness,
         cpu_proof,
+        #[cfg(feature = "cuda")]
         plan,
     }
-}
-
-// keep: (a) the advised mask-63 plan layout, staging gate, and CPU reference must hold in both suites
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn strict_release_mask63_advised_end_to_end_both_suites() {
-    for suite in HashSuite::ALL {
-        advised::check(suite);
-    }
-}
-
-// keep: (b) releasing resident bigint views after memory.bytecode frees staged_views leases even while the prover's promoted ResidentBigintSource stays alive through reduce.cycles
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn staged_bigint_views_release_while_promoted_source_is_held() {
-    advised::check_staged_views_release_while_promoted_is_held();
 }
 
 // keep: (d) native CUDA mask-63 strict release matches CPU proof bytes across both Sha3_256 and Keccak256

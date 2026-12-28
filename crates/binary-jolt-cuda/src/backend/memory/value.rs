@@ -324,19 +324,6 @@ impl ValueLayout {
         self.holds_descriptor(checked.families())
     }
 
-    /// The device schedule and its values for one batch, as a proof captures them.
-    #[cfg(test)]
-    pub(super) fn capture(
-        &self,
-        batch: &VerifierBatch<F128>,
-        claims: &MemoryValueBatchInputClaims<F128>,
-        challenges: &MemoryValueBatchChallenges<F128>,
-    ) -> Option<(Schedule, Values)> {
-        let kind = self.registers.member();
-        let candidate = schedule(batch, claims, challenges, self.log_t, kind).ok()??;
-        Some((candidate.schedule, candidate.values))
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "the device batch and its canonical inputs"

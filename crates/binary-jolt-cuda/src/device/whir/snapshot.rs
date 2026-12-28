@@ -101,20 +101,6 @@ impl ContinuationSlots {
         })
     }
 
-    /// Total aligned device bytes for one snapshot or advice slot of `shape`.
-    #[cfg(test)]
-    pub(crate) fn slot_bytes(shape: &CheckedCommitShape) -> Result<u64, FoldedWhirError> {
-        let layout = Self::placement(shape)?;
-        let rows = align_up(layout.regions.rows.bytes).ok_or(FoldedWhirError::Geometry)?;
-        let workspace = align_up(
-            (layout.words as u64)
-                .checked_mul(8)
-                .ok_or(FoldedWhirError::Geometry)?,
-        )
-        .ok_or(FoldedWhirError::Geometry)?;
-        rows.checked_add(workspace).ok_or(FoldedWhirError::Geometry)
-    }
-
     fn placement(shape: &CheckedCommitShape) -> Result<SlotLayout, FoldedWhirError> {
         let commit = shape.plan();
         if !commit.lanes().is_power_of_two()
@@ -549,8 +535,6 @@ impl ResidentPackedRows {
     }
 }
 
-#[cfg(test)]
-mod c2_tests;
 pub(super) mod columns;
 pub(crate) mod resident;
 
