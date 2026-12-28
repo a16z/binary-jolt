@@ -1,37 +1,25 @@
-int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
-                      const uint64_t *bases, unsigned call) {
-    BaseLog *base = mem->log;
-    SegmentLog *log = base->segment;
-    SegmentPort port;
-    port.input[0] = (PortInput){0};
-    port.input[1] = (PortInput){0};
-    port.input[2] = (PortInput){0};
-    const int fast = segment_fast_port(&base->common, bases, call, &port);
-    if (!fast) {
-        port = (SegmentPort){0};
-        if (log->port(mem->ctx, log->scratch, pc, row, bases, &port, &base->common.ram)) {
-            return 1;
-        }
-    }
-    Census *census = log->census;
+static inline void segment_commit_port(BaseLog *base, uint64_t row,
+                                       const PortInput inputs[3], size_t writer,
+                                       uint64_t *__restrict post, int write_ram) {
+    SegmentLog *const log = base->segment;
+    Census *const census = log->census;
     const uint64_t lowest = base->lowest;
     for (size_t index = 0; index < 3; ++index) {
-        const PortInput input = port.input[index];
+        const PortInput input = inputs[index];
         if (!input.len) continue;
         observe_ram(&base->common, input.address, input.address + 8 * (input.len - 1));
         const uint64_t first_word = (input.address - lowest) >> 3;
         const uint64_t last_word = first_word + input.len - 1;
         if (last_word > census->highest_word) census->highest_word = last_word;
-        if (index != port.writer) {
+        if (index != writer) {
             __builtin_memcpy(log->tape, input.words, input.len * sizeof(uint64_t));
             log->tape += input.len;
             continue;
         }
-        uint64_t *tape = log->tape;
-        Undo *undo = log->undo;
+        uint64_t *__restrict tape = log->tape;
+        Undo *__restrict undo = log->undo;
         const size_t tape_idx = (size_t)(tape - log->tape_start);
-        const uint64_t *pre = input.words;
-        const uint64_t *post = port.post;
+        const uint64_t *__restrict pre = input.words;
         const unsigned first_width = first_word ? 64 - __builtin_clzll(first_word) : 0;
         const unsigned last_width = last_word ? 64 - __builtin_clzll(last_word) : 0;
         if (__builtin_expect(first_width == last_width, 1)) {
@@ -60,15 +48,46 @@ int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
         log->tape = tape + input.len;
         log->undo = undo + input.len;
     }
-    if (fast) {
-        const PortInput output = port.input[port.writer];
+    const PortInput output = inputs[writer];
+    if (write_ram) {
         __builtin_memcpy(base->common.ram + (output.address - BASE_RAM_START) / 8,
-                         port.post, output.len * sizeof(uint64_t));
+                         post, output.len * sizeof(uint64_t));
     }
-    const uint64_t count = port.input[port.writer].len;
-    *log->ports++ = (PortRecord){row, log->post_origin + (uint64_t)(log->post - log->post_start), count};
-    __builtin_memcpy(log->post, port.post, count * sizeof(uint64_t));
-    log->post += count;
+    *log->ports++ = (PortRecord){row, log->post_origin + (uint64_t)(post - log->post_start), output.len};
+    log->post = post + output.len;
     ++census->ports;
+}
+
+static __attribute__((cold, noinline))
+int jolt_segment_port_slow(BaseMemory *mem, uint64_t pc, uint64_t row, const uint64_t *bases) {
+    BaseLog *const base = mem->log;
+    SegmentLog *const log = base->segment;
+    SegmentPort port = {0};
+    if (log->port(mem->ctx, log->scratch, pc, row, bases, &port, &base->common.ram)) {
+        return 1;
+    }
+    const size_t count = port.input[port.writer].len;
+    uint64_t *const post = log->post;
+    __builtin_memcpy(post, port.post, count * sizeof(uint64_t));
+    segment_commit_port(base, row, port.input, port.writer, post, 0);
+    segment_refresh_bounds(base);
+    return 0;
+}
+
+int jolt_segment_port(BaseMemory *mem, uint64_t pc, uint64_t row,
+                      const uint64_t *bases, unsigned call) {
+    BaseLog *const base = mem->log;
+    SegmentLog *const log = base->segment;
+    PortInput inputs[3] = {{0}, {0}, {0}};
+    size_t writer = 0;
+    uint64_t *const post = log->post;
+    if (__builtin_expect(!segment_fast_port(&base->common, bases, call, inputs, &writer, post), 0)) {
+        return jolt_segment_port_slow(mem, pc, row, bases);
+    }
+    const uint64_t old_min = base->common.min_address;
+    segment_commit_port(base, row, inputs, writer, post, 1);
+    if (__builtin_expect(base->common.min_address < old_min, 0)) {
+        segment_refresh_bounds(base);
+    }
     return 0;
 }

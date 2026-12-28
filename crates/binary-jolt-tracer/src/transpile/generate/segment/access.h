@@ -9,13 +9,15 @@ typedef struct { PortInput input[3]; size_t writer; uint64_t post[25]; } Segment
 
 typedef struct { uint64_t keccak[4], bigint; } CallCounts;
 typedef struct SegmentLog {
-    uint64_t ram_words, ram_span, obs_min_idx, obs_span_idx;
-    uint64_t store_lo, store_words, store_span;
-    const uint64_t *tape_start;
-    uint64_t store_bias, store_word_bias, ram_word_bias;
-    uint64_t *counts;
+    uint64_t obs_min, obs_span;
+    uint64_t store_fast_min, store_fast_span;
+    int64_t obs_max;
     uint64_t *tape;
     Undo *undo;
+    uint64_t loaded;
+    uint64_t ram_words, store_min_idx, store_words, ram_word_bias;
+    uint64_t *tape_start;
+    uint64_t *counts;
     Census *census;
     CallCounts *calls;
     PortRecord *ports;
@@ -25,6 +27,19 @@ typedef struct SegmentLog {
     int (*port)(void*,void*,uint64_t,size_t,const uint64_t*,SegmentPort*,uint64_t**);
     void *scratch;
 } SegmentLog;
+
+typedef struct {
+    uint64_t ram_words;
+    uint64_t store_min_idx;
+    uint64_t store_words;
+    uint64_t ram_word_bias;
+    uint64_t *tape_start;
+    uint64_t *counts;
+    int64_t *nonzero_delta;
+    uint64_t source_end;
+    SegmentLog *seg;
+    BaseMemory *mem;
+} SegmentRO;
 
 _Static_assert(sizeof(Census)==568 && sizeof(SegmentLog)==192 &&
                sizeof(SegmentPort)==280 && sizeof(Undo)==16 &&
@@ -62,10 +77,16 @@ static inline void segment_word(BaseLog *base, uint64_t address, uint64_t before
 #define SEGMENT_STEP_FN static __attribute__((cold, noinline))
 #endif
 
+#if defined(__clang__) && __has_attribute(noescape)
+#define JOLT_NOESCAPE __attribute__((noescape))
+#else
+#define JOLT_NOESCAPE
+#endif
+
 #if defined(__clang__) && __has_attribute(musttail)
 #define JOLT_MUSTTAIL 1
-#define JOLT_TAIL_CALL(fn, s, rem, out, ctx, mem) \
-    __attribute__((musttail)) return (fn)((s), (rem), (out), (ctx), (mem))
+#define JOLT_SEG_TAIL(fn, s, rem, ip, ro, ram, tape_idx) \
+    __attribute__((musttail)) return (fn)((s), (rem), (ip), (ro), (ram), (tape_idx))
 #else
 #define JOLT_MUSTTAIL 0
 #endif
@@ -73,9 +94,36 @@ static inline void segment_word(BaseLog *base, uint64_t address, uint64_t before
 SEGMENT_COLD_CALL
 int jolt_segment_access_cold(BaseMemory*,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t*);
 SEGMENT_COLD_CALL
-void jolt_segment_observe_cold(BaseLog*,uint64_t);
+void jolt_segment_observe_cold(BaseMemory*,uint64_t);
 SEGMENT_COLD_CALL
-void jolt_segment_nz_cold(SegmentLog*,uint64_t,uint64_t);
+void jolt_segment_nz_cold(int64_t*,uint64_t,uint64_t);
+
+static inline void segment_refresh_bounds(BaseLog *base) {
+    const NodeLog *const node = &base->common;
+    SegmentLog *const seg = base->segment;
+    const uint64_t ram_end = BASE_RAM_START + (seg->ram_words << 3);
+    if (node->min_address >= ram_end) {
+        seg->obs_min = 0;
+        seg->obs_span = 0;
+        seg->store_fast_min = 0;
+        seg->store_fast_span = 0;
+        return;
+    }
+    const uint64_t lo = (node->min_address <= BASE_RAM_START)
+        ? 0
+        : ((node->min_address - BASE_RAM_START + 7) >> 3);
+    seg->obs_min = lo;
+    seg->obs_span = seg->ram_words - lo;
+    const uint64_t s_lo = lo > seg->store_min_idx ? lo : seg->store_min_idx;
+    const uint64_t s_end = seg->store_min_idx + seg->store_words;
+    if (s_lo < s_end) {
+        seg->store_fast_min = s_lo;
+        seg->store_fast_span = s_end - s_lo;
+    } else {
+        seg->store_fast_min = 0;
+        seg->store_fast_span = 0;
+    }
+}
 
 static inline __attribute__((always_inline))
 uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int is_signed) {
@@ -90,92 +138,82 @@ uint64_t segment_extract_load(uint64_t pre, unsigned shift, unsigned width, int 
     return is_signed ? (uint64_t)(int64_t)(int8_t)shifted : (uint64_t)(uint8_t)shifted;
 }
 
-#define SEGMENT_LOAD(W, SIGNED, SITE, A, IMM, PC, META, ROW_OFF) do { \
-    const uint64_t _ea = (A) + (IMM); \
-    const uint64_t _off = _ea - BASE_RAM_START; \
+#define SEGMENT_ADDR(W, A, IMM) \
+    const uint64_t _off = (A) + ((IMM) - BASE_RAM_START); \
     uint64_t _idx; \
-    int _miss; \
+    int _bad = 0; \
     if ((W) == 8) { \
         _idx = (_off >> 3) | (_off << 61); \
-        _miss = (_idx >= segment->ram_words); \
     } else { \
-        const int _bad = ((W) == 1) ? 0 \
-            : BASE_MISALIGNED ? ((_ea & 7) > (8 - (W))) \
-            : ((_ea & ((W) - 1)) != 0); \
+        _bad = ((W) == 1) ? 0 \
+            : BASE_MISALIGNED ? ((_off & 7) > (8 - (W))) \
+            : ((_off & ((W) - 1)) != 0); \
         _idx = _off >> 3; \
-        _miss = (_off >= segment->ram_span || _bad); \
+    }
+
+#define SEGMENT_LOAD(W, SIGNED, SITE, A, IMM, PC, META, ROW_OFF) do { \
+    SEGMENT_ADDR((W), (A), (IMM)) \
+    if (__builtin_expect((_idx - seg->obs_min >= seg->obs_span) | _bad, 0)) { \
+        if (__builtin_expect(!_bad && _idx < ro->ram_words, 1)) { \
+            jolt_segment_observe_cold(ro->mem, _idx); \
+        } else { \
+            seg->tape = tape_start + tape_idx; \
+            const int _rc = jolt_segment_access_cold( \
+                ro->mem, (SITE), (A), UINT64_C(0), (IMM), (ro->source_end - rem) + (ROW_OFF), (META), &seg->loaded); \
+            ram = ro->mem->log->common.ram; \
+            tape_idx = (size_t)(seg->tape - tape_start); \
+            if (__builtin_expect(_rc != 0, 0)) { rem -= (ROW_OFF); ip = (PC); RETURN(BASE_ACCESS_ERROR); } \
+            loaded = seg->loaded; \
+            break; \
+        } \
     } \
-    if (__builtin_expect(_miss, 0)) { \
-        segment->tape = tape; \
-        const int _rc = jolt_segment_access_cold( \
-            &base_mem, (SITE), (A), UINT64_C(0), (IMM), (base->source_row - rem) + (ROW_OFF), (META), &m.loaded); \
-        ram = node->ram; \
-        tape = segment->tape; \
-        if (__builtin_expect(_rc != 0, 0)) { rem -= (ROW_OFF); ip = (PC); RETURN(BASE_ACCESS_ERROR); } \
-    } else { \
-        if (__builtin_expect(_idx - segment->obs_min_idx > segment->obs_span_idx, 0)) { \
-            jolt_segment_observe_cold(base, _idx); \
-        } \
-        const uint64_t _pre = ram[_idx]; \
-        *tape++ = _pre; \
-        m.loaded = segment_extract_load(_pre, (unsigned)(_off & 7) * 8, (W), (SIGNED)); \
-        if ((unsigned)(META) != NO_DOMAIN) { \
-            ++segment->counts[(unsigned)(META)]; \
-        } \
+    if ((int64_t)_idx > obs_max) obs_max = (int64_t)_idx; \
+    const uint64_t _pre = ram[_idx]; \
+    tape_start[tape_idx++] = _pre; \
+    loaded = segment_extract_load(_pre, (unsigned)(_off & 7) * 8, (W), (SIGNED)); \
+    if ((unsigned)(META) != NO_DOMAIN) { \
+        ++counts[(unsigned)(META)]; \
     } \
 } while (0)
 
 #define SEGMENT_STORE(W, SITE, A, B, IMM, PC, META, ROW_OFF) do { \
-    const uint64_t _ea = (A) + (IMM); \
-    uint64_t _idx, _word; \
-    int _miss; \
-    if ((W) == 8) { \
-        const uint64_t _soff = _ea - segment->store_lo; \
-        const uint64_t _sidx = (_soff >> 3) | (_soff << 61); \
-        _miss = (_sidx >= segment->store_words); \
-        _idx = _sidx + segment->store_bias; \
-        _word = _sidx + segment->store_word_bias; \
-    } else { \
-        const int _bad = ((W) == 1) ? 0 \
-            : BASE_MISALIGNED ? ((_ea & 7) > (8 - (W))) \
-            : ((_ea & ((W) - 1)) != 0); \
-        _miss = (_ea - segment->store_lo >= segment->store_span || _bad); \
-        _idx = (_ea - BASE_RAM_START) >> 3; \
-        _word = _idx + segment->ram_word_bias; \
-    } \
-    if (__builtin_expect(_miss, 0)) { \
-        segment->tape = tape; \
-        segment->undo = undo; \
-        const int _rc = jolt_segment_access_cold( \
-            &base_mem, (SITE), (A), (B), (IMM), (base->source_row - rem) + (ROW_OFF), (META), &m.loaded); \
-        ram = node->ram; \
-        tape = segment->tape; \
-        undo = segment->undo; \
-        if (__builtin_expect(_rc != 0, 0)) { rem -= (ROW_OFF); ip = (PC); RETURN(BASE_ACCESS_ERROR); } \
-    } else { \
-        if (__builtin_expect(_idx - segment->obs_min_idx > segment->obs_span_idx, 0)) { \
-            jolt_segment_observe_cold(base, _idx); \
-        } \
-        uint64_t *const _slot = ram + _idx; \
-        const uint64_t _pre = *_slot; \
-        uint64_t _post; \
-        if ((W) == 8) { \
-            _post = (B); \
+    SEGMENT_ADDR((W), (A), (IMM)) \
+    if (__builtin_expect((_idx - seg->store_fast_min >= seg->store_fast_span) | _bad, 0)) { \
+        if (__builtin_expect(!_bad && (_idx - ro->store_min_idx < ro->store_words), 1)) { \
+            jolt_segment_observe_cold(ro->mem, _idx); \
         } else { \
-            const unsigned _shift = (unsigned)(_ea & 7) * 8; \
-            const uint64_t _mask = UINT64_MAX >> (64 - (W) * 8); \
-            _post = (_pre & ~(_mask << _shift)) | (((B) & _mask) << _shift); \
+            seg->tape = tape_start + tape_idx; \
+            seg->undo = undo; \
+            const int _rc = jolt_segment_access_cold( \
+                ro->mem, (SITE), (A), (B), (IMM), (ro->source_end - rem) + (ROW_OFF), (META), &seg->loaded); \
+            ram = ro->mem->log->common.ram; \
+            tape_idx = (size_t)(seg->tape - tape_start); \
+            undo = seg->undo; \
+            if (__builtin_expect(_rc != 0, 0)) { rem -= (ROW_OFF); ip = (PC); RETURN(BASE_ACCESS_ERROR); } \
+            break; \
         } \
-        *_slot = _post; \
-        const size_t _tidx = (size_t)(tape - segment->tape_start); \
-        *tape++ = _pre; \
-        *undo++ = (Undo){_word, _tidx}; \
-        if (__builtin_expect((_pre == 0) != (_post == 0), 0)) { \
-            jolt_segment_nz_cold(segment, _word, _post); \
-        } \
-        if ((unsigned)(META) != NO_DOMAIN) { \
-            ++segment->counts[(unsigned)(META)]; \
-        } \
+    } \
+    if ((int64_t)_idx > obs_max) obs_max = (int64_t)_idx; \
+    uint64_t *const _slot = ram + _idx; \
+    const uint64_t _pre = *_slot; \
+    uint64_t _post; \
+    if ((W) == 8) { \
+        _post = (B); \
+    } else { \
+        const unsigned _shift = (unsigned)(_off & 7) * 8; \
+        const uint64_t _mask = UINT64_MAX >> (64 - (W) * 8); \
+        _post = (_pre & ~(_mask << _shift)) | (((B) & _mask) << _shift); \
+    } \
+    *_slot = _post; \
+    const uint64_t _word = _idx + ro->ram_word_bias; \
+    const size_t _tidx = tape_idx++; \
+    tape_start[_tidx] = _pre; \
+    *undo++ = (Undo){_word, _tidx}; \
+    if (__builtin_expect((_pre == 0) != (_post == 0), 0)) { \
+        jolt_segment_nz_cold(ro->nonzero_delta, _word, _post); \
+    } \
+    if ((unsigned)(META) != NO_DOMAIN) { \
+        ++counts[(unsigned)(META)]; \
     } \
 } while (0)
 

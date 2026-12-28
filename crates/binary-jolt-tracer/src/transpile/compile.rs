@@ -464,7 +464,11 @@ impl Source {
                 let object = source.with_extension("o");
                 let mut cmd = object_command(compiler, level, native_tuning, &source, &object);
                 if segment {
-                    let _ = cmd.args(["-fno-asynchronous-unwind-tables", "-fno-unwind-tables"]);
+                    let _ = cmd.args([
+                        "-fno-asynchronous-unwind-tables",
+                        "-fno-unwind-tables",
+                        "-fno-slp-vectorize",
+                    ]);
                 }
                 invoke(&mut cmd)?;
                 Ok(object)
@@ -486,7 +490,7 @@ pub(super) fn compiler_command(compiler: &str) -> Command {
 }
 
 #[cfg(target_arch = "x86_64")]
-const PORTABLE_ARCH_FLAGS: &[&str] = &["-march=x86-64-v3", "-mpclmul"];
+const PORTABLE_ARCH_FLAGS: &[&str] = &["-march=x86-64-v3", "-mpclmul", "-madx"];
 #[cfg(not(target_arch = "x86_64"))]
 const PORTABLE_ARCH_FLAGS: &[&str] = &[];
 

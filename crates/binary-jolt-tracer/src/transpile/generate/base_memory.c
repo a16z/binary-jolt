@@ -1,34 +1,33 @@
 int jolt_base_access(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b,
                      uint64_t imm, uint64_t row, uint64_t metadata, uint64_t *loaded) {
-    return jolt_base_access_inline(mem, site, a, b, imm, row, metadata, loaded);
+    const int rc = jolt_base_access_inline(mem, site, a, b, imm, row, metadata, loaded);
+#ifdef JOLT_SEGMENT
+    if (rc == 0) segment_refresh_bounds(mem->log);
+#endif
+    return rc;
 }
 
 #ifdef JOLT_SEGMENT
 SEGMENT_COLD_CALL
 int jolt_segment_access_cold(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b,
                              uint64_t imm, uint64_t row, uint64_t metadata, uint64_t *loaded) {
-    return jolt_base_access_inline(mem, site, a, b, imm, row, metadata, loaded);
+    const int rc = jolt_base_access_inline(mem, site, a, b, imm, row, metadata, loaded);
+    if (rc == 0) segment_refresh_bounds(mem->log);
+    return rc;
 }
 
 SEGMENT_COLD_CALL
-void jolt_segment_observe_cold(BaseLog *base, uint64_t idx) {
-    NodeLog *node = &base->common;
+void jolt_segment_observe_cold(BaseMemory *mem, uint64_t idx) {
+    BaseLog *const base = mem->log;
     const uint64_t addr = BASE_RAM_START + (idx << 3);
-    if (addr < node->min_address) node->min_address = addr;
-    if (addr > node->max_address) node->max_address = addr;
-    if (node->min_address >= BASE_RAM_START) {
-        base->segment->obs_min_idx = (node->min_address - BASE_RAM_START) >> 3;
-        base->segment->obs_span_idx = (node->max_address - node->min_address) >> 3;
-    } else {
-        base->segment->obs_min_idx = 0;
-        base->segment->obs_span_idx = (node->max_address - BASE_RAM_START) >> 3;
-    }
+    observe_ram(&base->common, addr, addr);
+    segment_refresh_bounds(base);
 }
 
 SEGMENT_COLD_CALL
-void jolt_segment_nz_cold(SegmentLog *segment, uint64_t word, uint64_t after) {
+void jolt_segment_nz_cold(int64_t *nonzero_delta, uint64_t word, uint64_t after) {
     const unsigned width = word ? 64 - __builtin_clzll(word) : 0;
-    segment->census->nonzero_delta[width] += (after != 0) ? 1 : -1;
+    nonzero_delta[width] += (after != 0) ? 1 : -1;
 }
 #endif
 

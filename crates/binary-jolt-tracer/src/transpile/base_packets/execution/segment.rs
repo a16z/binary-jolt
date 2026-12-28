@@ -101,6 +101,7 @@ impl NativeSegmentProgram {
             .collect();
         flags.push("-fno-asynchronous-unwind-tables");
         flags.push("-fno-unwind-tables");
+        flags.push("-fno-slp-vectorize");
         flags
     }
 
@@ -385,20 +386,20 @@ impl NativeSegmentProgram {
 
 #[repr(C)]
 struct SegmentLog {
-    ram_words: u64,
-    ram_span: u64,
-    obs_min_idx: u64,
-    obs_span_idx: u64,
-    store_lo: u64,
-    store_words: u64,
-    store_span: u64,
-    tape_start: *const u64,
-    store_bias: u64,
-    store_word_bias: u64,
-    ram_word_bias: u64,
-    counts: *mut u64,
+    obs_min: u64,
+    obs_span: u64,
+    store_fast_min: u64,
+    store_fast_span: u64,
+    obs_max: i64,
     tape: *mut u64,
     undo: *mut SegmentUndo,
+    loaded: u64,
+    ram_words: u64,
+    store_min_idx: u64,
+    store_words: u64,
+    ram_word_bias: u64,
+    tape_start: *mut u64,
+    counts: *mut u64,
     census: *mut Census,
     calls: *mut CallCounts,
     ports: *mut PortRecord,
@@ -444,12 +445,8 @@ pub(crate) struct NativeSegmentSession {
     kernel: NativeSegmentProgram,
     base: NativeBaseLog,
     ram_words: u64,
-    ram_span: u64,
-    store_lo: u64,
+    store_min_idx: u64,
     store_words: u64,
-    store_span: u64,
-    store_bias: u64,
-    store_word_bias: u64,
     ram_word_bias: u64,
 }
 
@@ -477,12 +474,8 @@ impl NativeSegmentSession {
             kernel,
             base,
             ram_words: ram_span >> 3,
-            ram_span,
-            store_lo,
+            store_min_idx: store_lo.saturating_sub(RAM_START_ADDRESS) >> 3,
             store_words: store_span >> 3,
-            store_span,
-            store_bias: store_lo.saturating_sub(RAM_START_ADDRESS) >> 3,
-            store_word_bias: store_lo.saturating_sub(lowest) >> 3,
             ram_word_bias: RAM_START_ADDRESS.saturating_sub(lowest) >> 3,
         })
     }
@@ -521,22 +514,25 @@ impl NativeSegmentSession {
         self.base.common.reset_bounds(min_address);
         let first_row = execution.dimensions.trace_length;
         self.base.source_row = first_row;
+        let tape_len = data.tape.len();
+        let tape_start = data.tape.as_mut_ptr();
+        let tape = tape_start.wrapping_add(tape_len);
         let post = spare(&mut data.post_words);
         let mut log = SegmentLog {
-            ram_words: self.ram_words,
-            ram_span: self.ram_span,
-            obs_min_idx: u64::MAX,
-            obs_span_idx: 0,
-            store_lo: self.store_lo,
-            store_words: self.store_words,
-            store_span: self.store_span,
-            tape_start: data.tape.as_ptr(),
-            store_bias: self.store_bias,
-            store_word_bias: self.store_word_bias,
-            ram_word_bias: self.ram_word_bias,
-            counts: data.record_counts[census.record_start as usize..].as_mut_ptr(),
-            tape: spare(&mut data.tape),
+            obs_min: 0,
+            obs_span: 0,
+            store_fast_min: 0,
+            store_fast_span: 0,
+            obs_max: -1,
+            tape,
             undo: spare(undo),
+            loaded: 0,
+            ram_words: self.ram_words,
+            store_min_idx: self.store_min_idx,
+            store_words: self.store_words,
+            ram_word_bias: self.ram_word_bias,
+            tape_start,
+            counts: data.record_counts[census.record_start as usize..].as_mut_ptr(),
             census,
             calls,
             ports: spare(&mut data.ports),

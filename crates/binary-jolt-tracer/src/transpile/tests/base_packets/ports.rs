@@ -552,7 +552,17 @@ fn native_segment_bigint_all_slots_match_interpreter() {
             ]);
         }
     }
-    words.push(JOLT_SUCCESS_WORD);
+    // Exercise in-place aliasing (inv: x11 == x10; mul: x12 == x11 == x10) on slot 0.
+    let inv0 = BigintFlavour::from_slot(0, true).unwrap().word();
+    let mul0 = BigintFlavour::from_slot(0, false).unwrap().word();
+    words.extend([
+        immediate(0x13, 0, 11, 10, 0),
+        inv0,
+        immediate(0x13, 0, 12, 10, 0),
+        mul0,
+        JOLT_SUCCESS_WORD,
+    ]);
+    cases.push([0x1234_5678_9abc_def1, 7, 11, 13]);
 
     let configuration = Configuration::RV64I.with(Addon::Xbigint);
     let mode = DecodeMode::Strict;
@@ -600,7 +610,7 @@ fn native_segment_bigint_all_slots_match_interpreter() {
         native_scout.take_dirty_pages(),
         interp_scout.take_dirty_pages()
     );
-    for pair in native_scout.data().post_words.as_chunks::<8>().0 {
+    for pair in native_scout.data().post_words[..280].as_chunks::<8>().0 {
         assert_eq!(&pair[4..8], &[1, 0, 0, 0]);
     }
 
@@ -729,5 +739,116 @@ fn native_segment_partial_block_and_mid_block_jalr_match_interpreter() {
     assert_eq!(
         native_scout.take_dirty_pages(),
         interp_scout.take_dirty_pages()
+    );
+}
+
+// keep: (c) native segment Keccak flavours, decreasing min_address observe path, Zicclsm straddles, and OOB faults match the interpreter.
+#[test]
+fn native_segment_keccak_observe_straddle_and_fault_match_interpreter() {
+    let mut inputs = Fixture::new().inputs;
+    inputs.memory_config.heap_size = 1 << 16;
+    let ld = |rd: u8, rs1: u8, imm: i32| -> u32 { immediate(0x03, 3, rd, rs1, imm) };
+    let sd = |rs2: u8, rs1: u8, imm: i32| -> u32 { store(3, rs1, rs2, imm) };
+    let addi = |rd: u8, rs1: u8, imm: i32| -> u32 { immediate(0x13, 0, rd, rs1, imm) };
+    let words = [
+        (0x4000_u32) | (10 << 7) | 0x17,
+        addi(11, 10, 256),
+        addi(12, 10, 512),
+        addi(5, 0, 0x123),
+        sd(5, 10, 0),
+        ld(6, 10, 0),
+        sd(5, 10, -256),
+        ld(7, 10, -512),
+        sd(5, 10, 3),
+        ld(8, 10, 3),
+        KeccakCall::KeccakF.word(),
+        KeccakCall::KeccakFXor.word(),
+        KeccakCall::Sha3_256_64.word(),
+        KeccakCall::Keccak256_64.word(),
+        addi(12, 10, 0),
+        KeccakCall::Keccak256_64.word(),
+        JOLT_SUCCESS_WORD,
+    ];
+    let configuration = Configuration::RV64I
+        .with(Addon::Zicclsm)
+        .with(Addon::Xkeccak);
+    let mode = DecodeMode::Strict;
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let registered =
+        preprocess_with_configuration(&elf, inputs.memory_config, mode, configuration).unwrap();
+    inputs.memory_config = registered.memory_config;
+    let program =
+        BinaryJoltProgram::from_elf_bytes_with_profile(elf, configuration.source_profile());
+    let domains = RecordDomains::new(Vec::new(), [0; RecordType::STRADDLE_CLASSES], 1).unwrap();
+    let native = NativeSegmentProgram::compile(
+        &program,
+        mode,
+        &registered.bytecode,
+        None,
+        &domains,
+        NativeSegmentOptions::default(),
+    )
+    .unwrap();
+    let mut native_scout = native
+        .start_with_ram(inputs.clone(), Some(&registered.image))
+        .unwrap();
+    let mut interp_scout = SourceTracerBackend::for_bytecode(&registered.bytecode, mode)
+        .start_interpreter_scout(
+            &program,
+            inputs.clone(),
+            domains.clone(),
+            Some(&registered.image),
+        )
+        .unwrap();
+    while let Some(i_seg) = interp_scout.next_segment().unwrap() {
+        let n_seg = native_scout.next_segment().unwrap().unwrap();
+        assert_eq!(n_seg, i_seg);
+    }
+    assert!(native_scout.next_segment().unwrap().is_none());
+    assert_eq!(native_scout.checkpoint(), interp_scout.checkpoint());
+    assert_eq!(native_scout.dimensions(), interp_scout.dimensions());
+    assert_eq!(native_scout.data().tape, interp_scout.data().tape);
+    assert_eq!(
+        native_scout.data().post_words,
+        interp_scout.data().post_words
+    );
+    assert_eq!(
+        native_scout.take_dirty_pages(),
+        interp_scout.take_dirty_pages()
+    );
+
+    // Out-of-bounds load fails with the same error as the interpreter.
+    let fault_words = [
+        addi(10, 0, -64), // 0xffff_ffff_ffff_ffc0 -> out of RAM bounds
+        ld(11, 10, 0),
+        JOLT_SUCCESS_WORD,
+    ];
+    let fault_elf = build_elf64(&fault_words, &[], StrtabOrder::GnuLd);
+    let fault_reg =
+        preprocess_with_configuration(&fault_elf, inputs.memory_config, mode, configuration)
+            .unwrap();
+    let mut fault_inputs = inputs;
+    fault_inputs.memory_config = fault_reg.memory_config;
+    let fault_prog =
+        BinaryJoltProgram::from_elf_bytes_with_profile(fault_elf, configuration.source_profile());
+    let fault_native = NativeSegmentProgram::compile(
+        &fault_prog,
+        mode,
+        &fault_reg.bytecode,
+        None,
+        &domains,
+        NativeSegmentOptions::default(),
+    )
+    .unwrap();
+    let mut nf = fault_native
+        .start_with_ram(fault_inputs.clone(), Some(&fault_reg.image))
+        .unwrap();
+    let mut inf = SourceTracerBackend::for_bytecode(&fault_reg.bytecode, mode)
+        .start_interpreter_scout(&fault_prog, fault_inputs, domains, Some(&fault_reg.image))
+        .unwrap();
+    assert_eq!(nf.next_segment().unwrap(), inf.next_segment().unwrap());
+    assert_eq!(
+        nf.next_segment().unwrap_err().to_string(),
+        inf.next_segment().unwrap_err().to_string(),
     );
 }

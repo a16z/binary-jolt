@@ -46,6 +46,8 @@ pub(super) struct Shards {
 }
 
 const REGION_PARAMETERS: &str = "State*__restrict s,uint64_t budget,Row*out,void*ctx,Memory memory";
+const SEGMENT_REGION_PARAMETERS: &str =
+    "State*__restrict JOLT_NOESCAPE s,uint64_t rem,uint64_t ip,const SegmentRO*__restrict JOLT_NOESCAPE ro,uint64_t*ram,size_t tape_idx";
 const SHARD_LINKAGE: &str = "__attribute__((visibility(\"hidden\"))) ";
 
 #[derive(Clone, Copy)]
@@ -245,10 +247,15 @@ _Static_assert(sizeof(Mem)=={memory_bytes},"native memory ABI");
         let mut offsets = Vec::new();
         let mut region_ids = Vec::new();
         let mut declarations = String::new();
+        let region_params = if segment.is_some() {
+            SEGMENT_REGION_PARAMETERS
+        } else {
+            REGION_PARAMETERS
+        };
         if segment.is_some() {
             writeln!(
                 declarations,
-                "{SHARD_LINKAGE}int jolt_segment_dispatch({REGION_PARAMETERS});"
+                "{SHARD_LINKAGE}int jolt_segment_dispatch({SEGMENT_REGION_PARAMETERS});"
             )
             .unwrap();
         }
@@ -259,7 +266,7 @@ _Static_assert(sizeof(Mem)=={memory_bytes},"native memory ABI");
                 region_ids.push(id);
                 writeln!(
                     declarations,
-                    "{SHARD_LINKAGE}int jolt_region_{id}({REGION_PARAMETERS});"
+                    "{SHARD_LINKAGE}int jolt_region_{id}({region_params});"
                 )
                 .unwrap();
             }
@@ -405,10 +412,9 @@ fn write_functions<'a>(
     let mut seg_has_loads = false;
     let mut seg_has_stores = false;
     let mut seg_has_ports = false;
-    let mut seg_has_counts = false;
     let mut seg_blocks: Vec<(usize, usize)> = Vec::new();
     let mut seg_block_starts: HashMap<u64, usize> = HashMap::new();
-    if let Some(seg) = segment {
+    if segment.is_some() {
         let is_standalone = |inst: &Instruction| -> bool {
             let source = inst.source_instruction();
             let kind = source.kind();
@@ -446,9 +452,6 @@ fn write_functions<'a>(
         for &(_, instruction) in &ordinary {
             let source = instruction.source_instruction();
             let kind = source.kind();
-            if seg.domain(instruction.address()).is_some() {
-                seg_has_counts = true;
-            }
             if region.is_some_and(|r| r.native_call(instruction)) {
                 if source.row().inline.and_then(PortCall::from_key).is_some() {
                     seg_has_ports = true;
@@ -492,9 +495,9 @@ fn write_functions<'a>(
         }
     }
     let has_multi_block = seg_blocks.iter().any(|&(start, end)| end - start > 1);
-    let seg_has_mem = seg_has_loads || seg_has_stores || seg_has_ports;
+    let seg_has_mem = seg_has_loads || seg_has_stores;
+    let seg_has_log = seg_has_mem || seg_has_ports;
     let seg_has_undo = seg_has_stores || seg_has_ports;
-    let seg_has_segment = seg_has_mem || seg_has_counts;
     let halts: Vec<_> = ordinary
         .iter()
         .filter(|(_, instruction)| {
@@ -538,14 +541,19 @@ fn write_functions<'a>(
         } else {
             ""
         };
+        let fn_params = if segment.is_some() {
+            SEGMENT_REGION_PARAMETERS
+        } else {
+            REGION_PARAMETERS
+        };
         if segment.is_some() && region.is_some() && has_multi_block {
             writeln!(
                 output,
-                "SEGMENT_STEP_FN int {name}_step({REGION_PARAMETERS});"
+                "SEGMENT_STEP_FN int {name}_step({SEGMENT_REGION_PARAMETERS});"
             )
             .unwrap();
         }
-        writeln!(output, "{linkage}int {name}({REGION_PARAMETERS}{extra}) {{").unwrap();
+        writeln!(output, "{linkage}int {name}({fn_params}{extra}) {{").unwrap();
         if scalar_registers {
             for r in locals() {
                 writeln!(output, "uint64_t r{r}=s->x[{r}];").unwrap();
@@ -597,24 +605,21 @@ fn write_functions<'a>(
             output.push_str("uint64_t *x=s->x;\n");
         }
         if segment.is_some() {
-            output.push_str("BaseLog *const base=(BaseLog*)(void*)out; uint64_t rem=budget;\n");
-            if seg_has_segment {
-                output.push_str("SegmentLog *const segment=base->segment;\n");
-            }
-            if seg_has_mem {
+            if seg_has_log {
                 output.push_str(
-                    "NodeLog *const node=&base->common;\
-                     BaseMemory base_mem={base,ctx,memory};\
-                     uint64_t *ram=node->ram;\
-                     uint64_t *tape=segment->tape;\n",
+                    "SegmentLog *const seg=ro->seg; uint64_t *const tape_start=ro->tape_start;\n",
                 );
             }
             if seg_has_undo {
-                output.push_str("Undo *undo=segment->undo;\n");
+                output.push_str("Undo *__restrict undo=seg->undo;\n");
             }
-            output.push_str("int status=0; uint64_t ip=s->pc,a=0,b=0,next=0;");
-            if seg_has_loads || seg_has_stores {
-                output.push_str(" Mem m;");
+            if seg_has_mem {
+                output.push_str("int64_t obs_max=seg->obs_max;\n");
+            }
+            output.push_str("uint64_t *const counts=ro->counts;(void)counts;\n");
+            output.push_str("int status=0; uint64_t a=0,b=0,next=0;");
+            if seg_has_loads {
+                output.push_str(" uint64_t loaded=0;");
             }
             output.push_str(" goto dispatch;\n");
         } else {
@@ -759,6 +764,26 @@ fn write_functions<'a>(
                     format!("ip={};goto dispatch;", literal(dest))
                 }
             };
+            let mut pending_counts: Vec<(u8, u32)> = Vec::new();
+            let add_pending = |pending: &mut Vec<(u8, u32)>, domain: Option<u8>| {
+                if let Some(d) = domain {
+                    if let Some(entry) = pending.iter_mut().find(|(existing, _)| *existing == d) {
+                        entry.1 += 1;
+                    } else {
+                        pending.push((d, 1));
+                    }
+                }
+            };
+            let flush_pending = |out: &mut String, pending: &mut Vec<(u8, u32)>| {
+                for &(d, n) in pending.iter() {
+                    if n == 1 {
+                        writeln!(out, "++counts[{d}];").unwrap();
+                    } else {
+                        writeln!(out, "counts[{d}]+={n};").unwrap();
+                    }
+                }
+                pending.clear();
+            };
             for &(start, end) in &seg_blocks {
                 let block_len = end - start;
                 let (start_idx, start_inst) = ordinary[start];
@@ -785,6 +810,7 @@ fn write_functions<'a>(
                     )
                     .unwrap();
                 }
+                pending_counts.clear();
                 for (j, &(index, instruction)) in ordinary[start..end].iter().enumerate() {
                     let is_last = j + 1 == block_len;
                     let source = instruction.source_instruction();
@@ -799,8 +825,10 @@ fn write_functions<'a>(
                     if region.is_some_and(|region| region.native_call(instruction)) {
                         if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key)
                         {
-                            segment.binary(output, binary, pc, o)?;
+                            segment.binary(output, binary, o)?;
+                            add_pending(&mut pending_counts, segment.domain(pc));
                             if is_last {
+                                flush_pending(output, &mut pending_counts);
                                 writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough))
                                     .unwrap();
                             }
@@ -815,11 +843,12 @@ fn write_functions<'a>(
                             writeln!(
                                 output,
                                 "{{const uint64_t bases[3]={{s->x[10],s->x[11],s->x[12]}};\
-                                 segment->tape=tape;segment->undo=undo;\
-                                 const int port_rc=jolt_segment_port(&base_mem,{pc_lit},base->source_row-rem,bases,{});\
-                                 ram=node->ram;tape=segment->tape;undo=segment->undo;\
+                                 seg->tape=tape_start+tape_idx;seg->undo=undo;\
+                                 const int port_rc=jolt_segment_port(ro->mem,{pc_lit},ro->source_end-rem,bases,{});\
+                                 ram=ro->mem->log->common.ram;\
+                                 tape_idx=(size_t)(seg->tape-tape_start);undo=seg->undo;\
                                  if(__builtin_expect(port_rc!=0,0)){{ip={pc_lit};RETURN(4);}}\
-                                 ++segment->calls->{call_field};}}",
+                                 ++seg->calls->{call_field};}}",
                                 call.advice_code(),
                             )
                             .unwrap();
@@ -866,6 +895,7 @@ fn write_functions<'a>(
                         .try_jolt_instruction_row()
                         .is_ok_and(|row| row.self_jump_repeats());
                     if load {
+                        flush_pending(output, &mut pending_counts);
                         let size = width(kind);
                         let signed = u8::from(matches!(kind, Kind::LB | Kind::LH | Kind::LW));
                         let site = index as u64
@@ -879,12 +909,13 @@ fn write_functions<'a>(
                         )
                         .unwrap();
                         if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
-                            writeln!(output, "{}=m.loaded;", register(rd)).unwrap();
+                            writeln!(output, "{}=loaded;", register(rd)).unwrap();
                         }
                         if is_last {
                             writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough)).unwrap();
                         }
                     } else if store {
+                        flush_pending(output, &mut pending_counts);
                         let size = width(kind);
                         let site =
                             index as u64 | (u64::from(size.trailing_zeros()) << 32) | (1_u64 << 35);
@@ -900,6 +931,7 @@ fn write_functions<'a>(
                         }
                     } else if let Some(condition) = condition {
                         if repeats && target == pc {
+                            flush_pending(output, &mut pending_counts);
                             if j > 0 {
                                 writeln!(
                                     output,
@@ -913,7 +945,8 @@ fn write_functions<'a>(
                             segment.count(output, pc);
                             writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough)).unwrap();
                         } else {
-                            segment.count(output, pc);
+                            add_pending(&mut pending_counts, segment.domain(pc));
+                            flush_pending(output, &mut pending_counts);
                             let taken = seg_edge(target);
                             let fall = seg_edge(fallthrough);
                             writeln!(output, "rem-={block_len};if({condition}){{{taken}}}{fall}")
@@ -921,6 +954,7 @@ fn write_functions<'a>(
                         }
                     } else if kind == Kind::JAL {
                         if repeats && target == pc {
+                            flush_pending(output, &mut pending_counts);
                             if j > 0 {
                                 writeln!(output, "rem-={j};ip={pc_lit};RETURN(6);").unwrap();
                             } else {
@@ -930,12 +964,14 @@ fn write_functions<'a>(
                             if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
                                 writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
                             }
-                            segment.count(output, pc);
+                            add_pending(&mut pending_counts, segment.domain(pc));
+                            flush_pending(output, &mut pending_counts);
                             writeln!(output, "rem-={block_len};{}", seg_edge(target)).unwrap();
                         }
                     } else if kind == Kind::JALR {
                         writeln!(output, "next=(a+{imm})&~UINT64_C(1);").unwrap();
                         if repeats {
+                            flush_pending(output, &mut pending_counts);
                             if j > 0 {
                                 writeln!(
                                     output,
@@ -950,7 +986,8 @@ fn write_functions<'a>(
                         if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
                             writeln!(output, "{}={fallthrough_lit};", register(rd)).unwrap();
                         }
-                        segment.count(output, pc);
+                        add_pending(&mut pending_counts, segment.domain(pc));
+                        flush_pending(output, &mut pending_counts);
                         writeln!(output, "rem-={block_len};ip=next;goto dispatch;").unwrap();
                     } else {
                         if let Some(expr) = expr {
@@ -958,8 +995,9 @@ fn write_functions<'a>(
                                 writeln!(output, "{}=(uint64_t)({expr});", register(rd)).unwrap();
                             }
                         }
-                        segment.count(output, pc);
+                        add_pending(&mut pending_counts, segment.domain(pc));
                         if is_last {
+                            flush_pending(output, &mut pending_counts);
                             writeln!(output, "rem-={block_len};{}", seg_edge(fallthrough)).unwrap();
                         }
                     }
@@ -1190,44 +1228,53 @@ fn write_functions<'a>(
             output.push_str("node->next=words;node->ram=ram;node->min_address=min_address;node->max_address=max_address;");
         }
         if segment.is_some() {
-            let flush = match (seg_has_mem, seg_has_undo) {
-                (true, true) => "segment->tape=tape;segment->undo=undo;",
-                (true, false) => "segment->tape=tape;",
-                (false, true) => "segment->undo=undo;",
+            let flush = match (seg_has_undo, seg_has_mem) {
+                (true, true) => "seg->undo=undo;seg->obs_max=obs_max;",
+                (true, false) => "seg->undo=undo;",
+                (false, true) => "seg->obs_max=obs_max;",
                 (false, false) => "",
             };
-            writeln!(output, "{flush}s->count=rem;s->pc=ip;return status;").unwrap();
+            let flush_tape = if seg_has_log {
+                "seg->tape=tape_start+tape_idx;"
+            } else {
+                "ro->seg->tape=ro->tape_start+tape_idx;"
+            };
+            writeln!(
+                output,
+                "{flush}{flush_tape}s->count=rem;s->pc=ip;return status;"
+            )
+            .unwrap();
             if has_multi_block {
                 writeln!(
                     output,
-                    "tail_step: {flush}s->pc=ip;\n\
+                    "tail_step: {{{flush}\n\
                      #if JOLT_MUSTTAIL\n\
-                     JOLT_TAIL_CALL({name}_step,s,rem,out,ctx,memory);\n\
+                     JOLT_SEG_TAIL({name}_step,s,rem,ip,ro,ram,tape_idx);\n\
                      #else\n\
-                     return {name}_step(s,rem,out,ctx,memory);\n\
-                     #endif"
+                     return {name}_step(s,rem,ip,ro,ram,tape_idx);\n\
+                     #endif\n}}"
                 )
                 .unwrap();
             }
             writeln!(
                 output,
-                "tail_dispatch: {flush}s->pc=ip;\n\
+                "tail_dispatch: {{{flush}\n\
                  #if JOLT_MUSTTAIL\n\
-                 JOLT_TAIL_CALL(jolt_segment_dispatch,s,rem,out,ctx,memory);\n\
+                 JOLT_SEG_TAIL(jolt_segment_dispatch,s,rem,ip,ro,ram,tape_idx);\n\
                  #else\n\
-                 s->count=rem;return 5;\n\
-                 #endif"
+                 {flush_tape}s->count=rem;s->pc=ip;return 5;\n\
+                 #endif\n}}"
             )
             .unwrap();
             for dest_id in tail_targets {
                 writeln!(
                     output,
-                    "tail_r{dest_id}: {flush}s->pc=ip;\n\
+                    "tail_r{dest_id}: {{{flush}\n\
                      #if JOLT_MUSTTAIL\n\
-                     JOLT_TAIL_CALL(jolt_region_{dest_id},s,rem,out,ctx,memory);\n\
+                     JOLT_SEG_TAIL(jolt_region_{dest_id},s,rem,ip,ro,ram,tape_idx);\n\
                      #else\n\
-                     s->count=rem;return 5;\n\
-                     #endif"
+                     {flush_tape}s->count=rem;s->pc=ip;return 5;\n\
+                     #endif\n}}"
                 )
                 .unwrap();
             }
@@ -1262,35 +1309,6 @@ fn write_segment_step(
     ordinary: &[(usize, &Instruction)],
     seg_blocks: &[(usize, usize)],
 ) -> Result<(), TranspileError> {
-    let mut step_has_mem = false;
-    let mut step_has_counts = false;
-    for &(start, end) in seg_blocks {
-        if end - start <= 1 {
-            continue;
-        }
-        for &(_, instruction) in &ordinary[start..end] {
-            let kind = instruction.source_instruction().kind();
-            let mem = matches!(
-                kind,
-                Kind::LB
-                    | Kind::LBU
-                    | Kind::LH
-                    | Kind::LHU
-                    | Kind::LW
-                    | Kind::LWU
-                    | Kind::LD
-                    | Kind::SB
-                    | Kind::SH
-                    | Kind::SW
-                    | Kind::SD
-            );
-            if mem {
-                step_has_mem = true;
-            } else if segment.domain(instruction.address()).is_some() {
-                step_has_counts = true;
-            }
-        }
-    }
     let register = |r: u8| {
         if r == 0 {
             "UINT64_C(0)".to_owned()
@@ -1300,21 +1318,11 @@ fn write_segment_step(
     };
     writeln!(
         output,
-        "SEGMENT_STEP_FN int {name}_step({REGION_PARAMETERS}) {{"
+        "SEGMENT_STEP_FN int {name}_step({SEGMENT_REGION_PARAMETERS}) {{"
     )
     .unwrap();
     output.push_str("#define RETURN(code) do { status=(code); goto finish; } while(0)\n");
-    output.push_str("uint64_t rem=budget;\n");
-    if step_has_mem || step_has_counts {
-        output.push_str("BaseLog *const base=(BaseLog*)(void*)out;\n");
-    }
-    if step_has_counts {
-        output.push_str("SegmentLog *const segment=base->segment;\n");
-    }
-    if step_has_mem {
-        output.push_str("BaseMemory base_mem={base,ctx,memory}; uint64_t loaded=0;\n");
-    }
-    output.push_str("int status=0; uint64_t ip=s->pc,a=0,b=0,next=0;\nswitch(ip) {\n");
+    output.push_str("int status=0; uint64_t a=0,b=0,next=0;\nswitch(ip) {\n");
     for &(start, end) in seg_blocks {
         if end - start <= 1 {
             continue;
@@ -1353,7 +1361,8 @@ fn write_segment_step(
             }
             if region.native_call(instruction) {
                 if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key) {
-                    segment.binary(output, binary, pc, o)?;
+                    segment.binary(output, binary, o)?;
+                    segment.count(output, pc);
                     if is_last {
                         writeln!(output, "--rem;ip={fallthrough_lit};goto resume_dispatch;")
                             .unwrap();
@@ -1393,13 +1402,16 @@ fn write_segment_step(
                     | (u64::from(signed) << 34);
                 writeln!(
                     output,
-                    "if(__builtin_expect(jolt_base_access(&base_mem,{},a,UINT64_C(0),{imm},base->source_row-rem,{},&loaded)!=0,0)){{ip={pc_lit};RETURN(BASE_ACCESS_ERROR);}}",
+                    "{{SegmentLog *const _seg=ro->seg;_seg->tape=ro->tape_start+tape_idx;\
+                     const int _rc=jolt_base_access(ro->mem,{},a,UINT64_C(0),{imm},ro->source_end-rem,{},&_seg->loaded);\
+                     ram=ro->mem->log->common.ram;tape_idx=(size_t)(_seg->tape-ro->tape_start);\
+                     if(__builtin_expect(_rc!=0,0)){{ip={pc_lit};RETURN(BASE_ACCESS_ERROR);}}}}",
                     literal(site),
                     literal(segment.access_metadata(pc, kind, o.rd.unwrap_or(0))),
                 )
                 .unwrap();
                 if let Some(rd) = o.rd.filter(|&rd| rd != 0) {
-                    writeln!(output, "{}=loaded;", register(rd)).unwrap();
+                    writeln!(output, "{}=ro->seg->loaded;", register(rd)).unwrap();
                 }
                 if is_last {
                     writeln!(output, "--rem;ip={fallthrough_lit};goto resume_dispatch;").unwrap();
@@ -1411,7 +1423,10 @@ fn write_segment_step(
                 let site = index as u64 | (u64::from(size.trailing_zeros()) << 32) | (1_u64 << 35);
                 writeln!(
                     output,
-                    "if(__builtin_expect(jolt_base_access(&base_mem,{},a,b,{imm},base->source_row-rem,{},&loaded)!=0,0)){{ip={pc_lit};RETURN(BASE_ACCESS_ERROR);}}",
+                    "{{SegmentLog *const _seg=ro->seg;_seg->tape=ro->tape_start+tape_idx;\
+                     const int _rc=jolt_base_access(ro->mem,{},a,b,{imm},ro->source_end-rem,{},&_seg->loaded);\
+                     ram=ro->mem->log->common.ram;tape_idx=(size_t)(_seg->tape-ro->tape_start);\
+                     if(__builtin_expect(_rc!=0,0)){{ip={pc_lit};RETURN(BASE_ACCESS_ERROR);}}}}",
                     literal(site),
                     literal(segment.access_metadata(pc, kind, 0)),
                 )
@@ -1471,14 +1486,14 @@ fn write_segment_step(
     }
     writeln!(
         output,
-        "resume_dispatch: s->pc=ip;\n\
+        "resume_dispatch:\n\
          #if JOLT_MUSTTAIL\n\
-         if((ip>>{})=={}){{JOLT_TAIL_CALL({name},s,rem,out,ctx,memory);}}\n\
-         JOLT_TAIL_CALL(jolt_segment_dispatch,s,rem,out,ctx,memory);\n\
+         if((ip>>{})=={}){{JOLT_SEG_TAIL({name},s,rem,ip,ro,ram,tape_idx);}}\n\
+         JOLT_SEG_TAIL(jolt_segment_dispatch,s,rem,ip,ro,ram,tape_idx);\n\
          #else\n\
-         s->count=rem;return 5;\n\
+         ro->seg->tape=ro->tape_start+tape_idx;s->count=rem;s->pc=ip;return 5;\n\
          #endif\n\
-         finish: s->count=rem;s->pc=ip;return status;\n\
+         finish: ro->seg->tape=ro->tape_start+tape_idx;s->count=rem;s->pc=ip;return status;\n\
          }}\n#undef RETURN\n",
         region.shift,
         literal(region.id),

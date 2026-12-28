@@ -29,14 +29,18 @@ fn odd_inv_mod_2_62(low: u64) -> u64 {
 #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
 pub(super) fn write_segment_bigint(output: &mut String) {
     output.push_str(
-        "static const struct { uint64_t value[4], reciprocal[5]; int64_t mod62[5]; uint64_t modinv62; } segment_moduli[]={\n",
+        "static const struct { uint64_t value[4], barrett_mu[4]; int64_t mod62[5]; uint64_t modinv62; unsigned barrett_shift; } segment_moduli[]={\n",
     );
-    let radix_squared = BigUint::from(1_u8) << (2 * BigintFlavour::WORDS * u64::BITS as usize);
     for flavour in BigintFlavour::all().filter(|flavour| !flavour.is_inverse()) {
         let modulus = flavour.modulus();
+        let shift = modulus[BigintFlavour::WORDS - 1].leading_zeros();
+        let dividend =
+            BigUint::from(1_u8) << (2 * BigintFlavour::WORDS * u64::BITS as usize - shift as usize);
         let bytes: Vec<_> = modulus.into_iter().flat_map(u64::to_le_bytes).collect();
-        let mut reciprocal = (&radix_squared / BigUint::from_bytes_le(&bytes)).to_u64_digits();
-        reciprocal.resize(BigintFlavour::WORDS + 1, 0);
+        let mut mu = (dividend / BigUint::from_bytes_le(&bytes)).to_u64_digits();
+        debug_assert_eq!(mu.len(), BigintFlavour::WORDS + 1);
+        debug_assert_eq!(mu[BigintFlavour::WORDS], 1);
+        mu.truncate(BigintFlavour::WORDS);
         let mod62 = modulus_signed62(modulus);
         let modinv62 = odd_inv_mod_2_62(modulus[0]);
         let literal_words = |words: &[u64]| {
@@ -54,10 +58,10 @@ pub(super) fn write_segment_bigint(output: &mut String) {
             .join(",");
         writeln!(
             output,
-            "[{}]={{{{{}}},{{{}}},{{{}}},{}}},",
+            "[{}]={{{{{}}},{{{}}},{{{}}},{},{shift}U}},",
             flavour.prime_slot(),
             literal_words(&modulus),
-            literal_words(&reciprocal),
+            literal_words(&mu),
             signed_words,
             literal(modinv62),
         )
