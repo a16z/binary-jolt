@@ -149,22 +149,7 @@ fn build_dag(
     member_columns: Vec<Vec<usize>>,
     const_one: Option<usize>,
 ) -> Result<(Vec<RecordProductNode>, Vec<SymbolicPortMember>), RecordPrepareError> {
-    let finish = |nodes, terms_per_member: Vec<Vec<(F128, usize)>>| {
-        let built = members
-            .iter()
-            .zip(offsets)
-            .zip(member_columns)
-            .zip(terms_per_member)
-            .map(|(((&member, &offset), cols), terms)| SymbolicPortMember {
-                relation: member.check().relation(),
-                degrees: member.check().degrees(),
-                offset,
-                columns: cols,
-                terms,
-            })
-            .collect();
-        (nodes, built)
-    };
+    let mut masked: Option<(Vec<RecordProductNode>, Vec<Vec<(F128, usize)>>)> = None;
     if columns <= MAX_MASK_COLUMNS {
         let mut member_masks = Vec::with_capacity(members.len());
         let mut unique = Vec::new();
@@ -204,42 +189,64 @@ fn build_dag(
                         .collect()
                 })
                 .collect();
-            return Ok(finish(dag.nodes, terms));
+            masked = Some((dag.nodes, terms));
         }
     }
-    let mut nodes: Vec<_> = (0..columns).map(RecordProductNode::Column).collect();
-    let mut products: HashMap<Vec<usize>, usize> = (0..columns).map(|i| (vec![i], i)).collect();
-    let mut all_terms = Vec::with_capacity(members.len());
-    for (member, cols) in members.iter().zip(&member_columns) {
-        let mut terms = Vec::with_capacity(member.check().terms().len());
-        for term in member.check().terms() {
-            let mut factors: Vec<usize> = term
-                .factors
-                .iter()
-                .map(|&c| {
-                    cols.get(c)
-                        .copied()
-                        .ok_or_else(|| port_error("term factor out of bounds"))
-                })
-                .collect::<Result<_, _>>()?;
-            if factors.is_empty() {
-                factors.push(const_one.ok_or_else(|| port_error("missing constant one table"))?);
-            } else {
-                factors.sort_unstable();
+    let (nodes, all_terms) = match masked {
+        Some(pair) => pair,
+        None => {
+            let mut nodes: Vec<_> = (0..columns).map(RecordProductNode::Column).collect();
+            let mut products: HashMap<Vec<usize>, usize> =
+                (0..columns).map(|i| (vec![i], i)).collect();
+            let mut all_terms = Vec::with_capacity(members.len());
+            for (member, cols) in members.iter().zip(&member_columns) {
+                let mut terms = Vec::with_capacity(member.check().terms().len());
+                for term in member.check().terms() {
+                    let mut factors: Vec<usize> = term
+                        .factors
+                        .iter()
+                        .map(|&c| {
+                            cols.get(c)
+                                .copied()
+                                .ok_or_else(|| port_error("term factor out of bounds"))
+                        })
+                        .collect::<Result<_, _>>()?;
+                    if factors.is_empty() {
+                        factors.push(
+                            const_one.ok_or_else(|| port_error("missing constant one table"))?,
+                        );
+                    } else {
+                        factors.sort_unstable();
+                    }
+                    let node = *products.entry(factors.clone()).or_insert_with(|| {
+                        let idx = nodes.len();
+                        nodes.push(match factors.as_slice() {
+                            &[a, b] => RecordProductNode::Product2(a, b),
+                            _ => RecordProductNode::Product(factors),
+                        });
+                        idx
+                    });
+                    terms.push((term.coefficient, node));
+                }
+                all_terms.push(terms);
             }
-            let node = *products.entry(factors.clone()).or_insert_with(|| {
-                let idx = nodes.len();
-                nodes.push(match factors.as_slice() {
-                    &[a, b] => RecordProductNode::Product2(a, b),
-                    _ => RecordProductNode::Product(factors),
-                });
-                idx
-            });
-            terms.push((term.coefficient, node));
+            (nodes, all_terms)
         }
-        all_terms.push(terms);
-    }
-    Ok(finish(nodes, all_terms))
+    };
+    let built = members
+        .iter()
+        .zip(offsets)
+        .zip(member_columns)
+        .zip(all_terms)
+        .map(|(((&member, &offset), cols), terms)| SymbolicPortMember {
+            relation: member.check().relation(),
+            degrees: member.check().degrees(),
+            offset,
+            columns: cols,
+            terms,
+        })
+        .collect();
+    Ok((nodes, built))
 }
 
 impl PortWitness<'_> {
