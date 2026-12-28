@@ -22,15 +22,21 @@ use crate::{
         budget::RecordOffsets,
         padding_fact,
         port_events::{append_call_words, append_straddle_words},
-        ChunkingError,
+        ChunkingError, PrecomputedExpandInput,
     },
     error::BinaryJoltProverError,
     key::StaticBytecode,
     plane::{BinaryJoltWitness, CommittedBits, PrecompileCycles, Witness, WitnessTrace},
 };
 
+mod emit;
 mod records;
 mod table;
+use emit::{finalize_expand_input, PaddingEmitInfo, TaskExpandEmitter};
+pub(in crate::continuation) use emit::{
+    ExpandInputScratch, MAX_RECYCLE_EXPAND_CHECKPOINTS, MAX_RECYCLE_EXPAND_EXPLICIT,
+    MAX_RECYCLE_EXPAND_PATCHES, MAX_RECYCLE_EXPAND_TAPE,
+};
 use records::{
     check_and_rebase_fragment, merge_execution_records_reusing, preallocate_task_records,
     recycle_slab, IntegerBuffers, SpareExpansion,
@@ -48,6 +54,7 @@ type ExpandedChunk<D> = (
     Records,
     Option<ExecutionRecords>,
     u64,
+    Option<Arc<PrecomputedExpandInput>>,
 );
 
 pub(super) struct Expansion<'a> {
@@ -55,6 +62,7 @@ pub(super) struct Expansion<'a> {
     pub(super) port_starts: Vec<(usize, usize)>,
     pub(super) port_words: Vec<RamPortWord>,
     pub(super) precompile_records: Option<ExecutionRecords>,
+    pub(super) expand_scratch: ExpandInputScratch,
     pub(super) record_precompiles: bool,
     pub(super) layout: Layout,
     pub(super) bytecode: StaticBytecode,
@@ -69,12 +77,14 @@ pub(super) struct Expansion<'a> {
 
 pub(super) struct FusedWitness {
     pub(super) witness: BinaryJoltWitness,
+    pub(super) expand_input: Option<Arc<PrecomputedExpandInput>>,
 }
 
 pub(super) struct CommittedRow<D> {
     pub(super) words: [u64; TraceLayout::TRACE_WORDS],
     pub(super) digit: D,
     pub(super) bits: [BitsRow; 2],
+    emit: PaddingEmitInfo,
 }
 
 struct Records {
@@ -182,6 +192,7 @@ impl PlannedChunk {
             port_starts,
             port_words,
             precompile_records,
+            expand_scratch,
             record_precompiles,
             layout,
             bytecode,
@@ -196,7 +207,7 @@ impl PlannedChunk {
         let admitted_rows = self.admitted_rows();
         let end_registers = self.end.registers;
         let trace_layout = Arc::new(TraceLayout::new(&layout));
-        let (trace, bits, summary, precompiles, final_pc) =
+        let (trace, bits, summary, precompiles, final_pc, expand_input) =
             if let Ok(fields) = trace_layout.fields().packed::<u64>() {
                 let spare = SpareExpansion {
                     columns: spare,
@@ -204,15 +215,22 @@ impl PlannedChunk {
                     port_words,
                     precompile_records,
                 };
-                let (witness, bits, summary, records, pc) = self.expand_columns(
+                let (witness, bits, summary, records, pc, expand_input) = self.expand_columns(
                     &bytecode,
                     &trace_layout,
                     fields,
-                    (cycles, spare),
+                    (cycles, spare, expand_scratch),
                     io,
                     record_precompiles,
                 )?;
-                (WitnessTrace::Narrow(witness), bits, summary, records, pc)
+                (
+                    WitnessTrace::Narrow(witness),
+                    bits,
+                    summary,
+                    records,
+                    pc,
+                    expand_input,
+                )
             } else {
                 drop(spare);
                 let fields = trace_layout
@@ -226,15 +244,22 @@ impl PlannedChunk {
                     port_words,
                     precompile_records,
                 };
-                let (witness, bits, summary, records, pc) = self.expand_columns(
+                let (witness, bits, summary, records, pc, expand_input) = self.expand_columns(
                     &bytecode,
                     &trace_layout,
                     fields,
-                    (cycles, spare),
+                    (cycles, spare, expand_scratch),
                     io,
                     record_precompiles,
                 )?;
-                (WitnessTrace::Wide(witness), bits, summary, records, pc)
+                (
+                    WitnessTrace::Wide(witness),
+                    bits,
+                    summary,
+                    records,
+                    pc,
+                    expand_input,
+                )
             };
         // Release tape and fragment storage before building port events and admission.
         drop(self);
@@ -265,7 +290,10 @@ impl PlannedChunk {
         if admitted_rows < cycles {
             witness.trace.set_constant_tail(admitted_rows)?;
         }
-        Ok(FusedWitness { witness })
+        Ok(FusedWitness {
+            witness,
+            expand_input,
+        })
     }
 
     fn expand_columns<D: ExpandCacheSlot>(
@@ -273,7 +301,7 @@ impl PlannedChunk {
         bytecode: &StaticBytecode,
         trace_layout: &Arc<TraceLayout>,
         fields: PackedFields<'_, D>,
-        (cycles, spare): (usize, SpareExpansion<D>),
+        (cycles, spare, expand_scratch): (usize, SpareExpansion<D>, ExpandInputScratch),
         io: &MemoryLayout,
         record_precompiles: bool,
     ) -> Result<ExpandedChunk<D>, ChunkingError> {
@@ -328,6 +356,7 @@ impl PlannedChunk {
                     offsets,
                     end_offsets,
                     next,
+                    count,
                     ports,
                 ),
             ));
@@ -345,7 +374,7 @@ impl PlannedChunk {
             ..Records::default()
         };
         summary.starts.clear();
-        let padding = if next < cycles {
+        let (padding, padding_emit) = if next < cycles {
             let filler = padding_fact(code, self.cut.ending, final_pc)?;
             final_pc = filler.next_pc;
             let row = encoder.encode_padding(
@@ -358,10 +387,11 @@ impl PlannedChunk {
             for count in &mut summary.selectors {
                 *count *= (cycles - next) as u64;
             }
-            Some((row.words, row.digit, row.bits))
+            (Some((row.words, row.digit, row.bits)), Some(row.emit))
         } else {
-            None
+            (None, None)
         };
+        let emit_expand = encoder.can_emit_expand();
         let fragment_offsets = self.fragment_record_offsets.as_slice();
         let bulk_data = &self.data;
         let classes = self.classes;
@@ -379,6 +409,7 @@ impl PlannedChunk {
                 mut offsets,
                 end_offsets,
                 start,
+                count,
                 ports,
             ),
              destination| {
@@ -390,6 +421,7 @@ impl PlannedChunk {
                 let mut task_records = record_precompiles
                     .then(|| preallocate_task_records(&offsets, &end_offsets))
                     .transpose()?;
+                let mut emitter = emit_expand.then(|| TaskExpandEmitter::new(start, count, cycles));
                 let mut replay_state = expander.replay_state();
                 let mut cycle = start;
                 for (local_idx, item) in items.iter().enumerate() {
@@ -415,6 +447,9 @@ impl PlannedChunk {
                         ]
                     });
                     let fragment = item.fragment(bulk_data)?;
+                    if let Some(emitter) = &mut emitter {
+                        emitter.begin_fragment(&fragment.entry.registers, fragment.entry.word_zero);
+                    }
                     expander.visit_expand(
                         &mut replay_state,
                         fragment,
@@ -428,6 +463,7 @@ impl PlannedChunk {
                                 destination,
                                 &mut records.selectors,
                                 &mut records.positions,
+                                emitter.as_mut(),
                             )?;
                             if let Some((opcode, word)) = advice {
                                 fragment_records.advice(cycle, opcode, word)?;
@@ -481,7 +517,7 @@ impl PlannedChunk {
                 }
                 record_destination.finish()?;
                 records.precompiles = task_records;
-                Ok::<_, ChunkingError>(records)
+                Ok::<_, ChunkingError>((records, emitter.map(TaskExpandEmitter::finish)))
             },
         )?;
         // Recycle or release tape and fragments before merging records and building the witness view.
@@ -494,8 +530,9 @@ impl PlannedChunk {
         let integer_records = buffers.finish();
         let mut port_words = Vec::with_capacity(results.len());
         let mut precompile_parts = record_precompiles.then(|| Vec::with_capacity(results.len()));
+        let mut expand_tasks = Vec::with_capacity(if emit_expand { results.len() } else { 0 });
         let mut next_word = 0_usize;
-        for result in results {
+        for (result, expand_part) in results {
             let next = next_word
                 .checked_add(result.words.len())
                 .ok_or(ChunkingError::Dimension)?;
@@ -504,8 +541,28 @@ impl PlannedChunk {
             if let (Some(parts), Some(part)) = (&mut precompile_parts, precompiles) {
                 parts.push(part);
             }
+            if let Some(part) = expand_part {
+                expand_tasks.push(part);
+            }
             next_word = next;
         }
+        let expand_input = if emit_expand {
+            finalize_expand_input(
+                cycles,
+                next,
+                layout.configuration().zicclsm(),
+                expand_tasks,
+                padding_emit.as_ref(),
+                &words,
+                &digits,
+                fields,
+                code,
+                expand_scratch,
+            )
+        } else {
+            drop(expand_scratch);
+            None
+        };
         let precompiles = precompile_parts
             .map(|parts| merge_execution_records_reusing(&totals, parts, spare_precompiles))
             .transpose()?;
@@ -527,7 +584,7 @@ impl PlannedChunk {
             witness.integer_records = Some(Arc::new(integer_records));
         }
         witness.precompile_cycles = Some(Arc::new(std::mem::take(&mut summary.positions)));
-        Ok((witness, bits, summary, precompiles, final_pc))
+        Ok((witness, bits, summary, precompiles, final_pc, expand_input))
     }
 }
 
@@ -571,6 +628,7 @@ pub(super) mod stream {
     use tracing::{info_span, warn};
 
     use super::{
+        emit::{finalize_expand_input, ExpandInputScratch, TaskExpandEmitter, TaskExpandOutput},
         records::{
             check_and_rebase_fragment, merge_execution_records, preallocate_task_records,
             recycle_slab, IntegerBuffers,
@@ -585,7 +643,7 @@ pub(super) mod stream {
             padding_fact,
             port_events::{append_call_words, append_straddle_words},
             scout::{max_worker_threads, PlannedFragment},
-            ChunkEnd, ChunkingError,
+            ChunkEnd, ChunkingError, PrecomputedExpandInput,
         },
         error::BinaryJoltProverError,
         integer::{IntegerRecords, OPCODES},
@@ -654,6 +712,7 @@ pub(super) mod stream {
         summary: Records,
         precompiles: Option<ExecutionRecords>,
         final_pc: u64,
+        expand_input: Option<Arc<PrecomputedExpandInput>>,
     }
 
     /// Handle to chunk-0 expansion finishing asynchronously after scout handoff.
@@ -845,6 +904,8 @@ pub(super) mod stream {
         summary: Records,
         port_words: Vec<Vec<RamPortWord>>,
         precompile_parts: Vec<ExecutionRecords>,
+        expand_tasks: Vec<TaskExpandOutput>,
+        can_emit_expand: bool,
         next_word: usize,
     }
 
@@ -1010,6 +1071,8 @@ pub(super) mod stream {
             summary: Records::default(),
             port_words: Vec::new(),
             precompile_parts: Vec::new(),
+            expand_tasks: Vec::new(),
+            can_emit_expand: true,
             next_word: 0,
         });
         Ok(())
@@ -1096,6 +1159,7 @@ pub(super) mod stream {
                     offsets,
                     group_end_offsets,
                     next,
+                    count,
                     ports,
                 ),
             ));
@@ -1107,6 +1171,12 @@ pub(super) mod stream {
         if next != end_row {
             return Err(ChunkingError::Dimension);
         }
+        if !encoder.can_emit_expand() {
+            state.can_emit_expand = false;
+            state.expand_tasks.clear();
+        }
+        let emit_expand = state.can_emit_expand;
+        let cycles = cfg.cycles;
         let classes = cfg.classes;
         let expander = &cfg.expander;
         let io = &cfg.io;
@@ -1119,6 +1189,7 @@ pub(super) mod stream {
                 mut offsets,
                 group_end_offsets,
                 start,
+                count,
                 ports,
             ),
              destination| {
@@ -1128,6 +1199,7 @@ pub(super) mod stream {
                     ..Records::default()
                 };
                 let mut task_records = preallocate_task_records(&offsets, &group_end_offsets)?;
+                let mut emitter = emit_expand.then(|| TaskExpandEmitter::new(start, count, cycles));
                 let mut replay_state = expander.replay_state();
                 let mut cycle = start;
                 for (local_idx, item) in items.iter().enumerate() {
@@ -1151,6 +1223,9 @@ pub(super) mod stream {
                         task_records.carryless.len(),
                     ];
                     let fragment = item.fragment(bulk_data)?;
+                    if let Some(emitter) = &mut emitter {
+                        emitter.begin_fragment(&fragment.entry.registers, fragment.entry.word_zero);
+                    }
                     expander.visit_expand(
                         &mut replay_state,
                         fragment,
@@ -1164,6 +1239,7 @@ pub(super) mod stream {
                                 destination,
                                 &mut records.selectors,
                                 &mut records.positions,
+                                emitter.as_mut(),
                             )?;
                             if let Some((opcode, word)) = advice {
                                 fragment_records.advice(cycle, opcode, word)?;
@@ -1214,11 +1290,11 @@ pub(super) mod stream {
                 }
                 record_destination.finish()?;
                 records.precompiles = Some(task_records);
-                Ok::<_, ChunkingError>(records)
+                Ok::<_, ChunkingError>((records, emitter.map(TaskExpandEmitter::finish)))
             },
         )?;
         state.integer_parts.push(batch_integers);
-        for result in results {
+        for (result, expand_part) in results {
             let next_word = state
                 .next_word
                 .checked_add(result.words.len())
@@ -1227,6 +1303,9 @@ pub(super) mod stream {
             state.port_words.push(words);
             if let Some(part) = precompiles {
                 state.precompile_parts.push(part);
+            }
+            if let Some(part) = expand_part {
+                state.expand_tasks.push(part);
             }
             state.next_word = next_word;
         }
@@ -1324,7 +1403,7 @@ pub(super) mod stream {
                             return Err(ChunkingError::Dimension);
                         }
                         let mut final_pc = end_pc;
-                        let padding = if admitted_rows < cfg.cycles {
+                        let (padding, padding_emit) = if admitted_rows < cfg.cycles {
                             let fields = active
                                 .trace_layout
                                 .fields()
@@ -1356,11 +1435,32 @@ pub(super) mod stream {
                             }
                             pad_positions.append(mem::take(&mut active.summary.positions));
                             active.summary.positions = pad_positions;
-                            Some((row.words, row.digit, row.bits))
+                            (Some((row.words, row.digit, row.bits)), Some(row.emit))
                         } else {
-                            None
+                            (None, None)
                         };
                         let (words, digits, bits) = active.columns.finish(padding)?;
+                        let expand_input =
+                            if active.can_emit_expand {
+                                active.trace_layout.fields().packed::<u64>().ok().and_then(
+                                    |fields| {
+                                        finalize_expand_input(
+                                            cfg.cycles,
+                                            admitted_rows,
+                                            active.layout.configuration().zicclsm(),
+                                            active.expand_tasks,
+                                            padding_emit.as_ref(),
+                                            &words,
+                                            &digits,
+                                            fields,
+                                            cfg.bytecode.bytecode(),
+                                            ExpandInputScratch::default(),
+                                        )
+                                    },
+                                )
+                            } else {
+                                None
+                            };
                         let integer_records = IntegerBuffers::merge(&totals, active.integer_parts)?;
                         let precompiles =
                             Some(merge_execution_records(&totals, active.precompile_parts)?);
@@ -1384,6 +1484,7 @@ pub(super) mod stream {
                             summary: active.summary,
                             precompiles,
                             final_pc,
+                            expand_input,
                         })
                     });
                 }
@@ -1581,6 +1682,7 @@ pub(super) mod stream {
                 port_starts,
                 port_words,
                 precompile_records,
+                expand_scratch,
                 record_precompiles,
                 layout,
                 bytecode,
@@ -1592,7 +1694,13 @@ pub(super) mod stream {
                 final_ram_words,
                 defer_relayout,
             } = request;
-            drop((spare, port_starts, port_words, precompile_records));
+            drop((
+                spare,
+                port_starts,
+                port_words,
+                precompile_records,
+                expand_scratch,
+            ));
             if self.digits.len() != cycles {
                 return Err(ChunkingError::Dimension);
             }
@@ -1701,7 +1809,10 @@ pub(super) mod stream {
             if admitted_rows < cycles {
                 witness.trace.set_constant_tail(admitted_rows)?;
             }
-            Ok(FusedWitness { witness })
+            Ok(FusedWitness {
+                witness,
+                expand_input: self.expand_input,
+            })
         }
     }
 }

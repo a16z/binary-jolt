@@ -59,7 +59,7 @@ use super::{
     port_events::PortEvent,
     resources, set_statement_snapshot_out, AssembledChunk, BuiltChunk, ChunkAssembler,
     ChunkBuilder, ChunkCaps, ChunkCutter, ChunkEnd, ChunkingError, CutChunk, EdgeQuery, PlannedCut,
-    RecycledChunkBuffers, ResidentSnapshot, SealSnapshot,
+    PrecomputedExpandInput, RecycledChunkBuffers, ResidentSnapshot, SealSnapshot,
 };
 use crate::{
     commitment::BitsCommitmentProver,
@@ -71,6 +71,10 @@ use crate::{
 use expand::{
     Chunk0StreamConfig, Chunk0StreamExpander, ExpandTableCache, Expansion, PendingPreExpandedChunk,
     STREAM_BATCH_SEGMENTS,
+};
+pub(in crate::continuation) use expand::{
+    ExpandInputScratch, MAX_RECYCLE_EXPAND_CHECKPOINTS, MAX_RECYCLE_EXPAND_EXPLICIT,
+    MAX_RECYCLE_EXPAND_PATCHES, MAX_RECYCLE_EXPAND_TAPE,
 };
 
 mod expand;
@@ -1959,6 +1963,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             port_starts,
             port_words,
             precompile_records,
+            expand_scratch,
         ) = if let Some(RecycledChunkBuffers {
             columns,
             final_ram,
@@ -1966,6 +1971,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             port_starts,
             port_words,
             precompile_records,
+            expand_scratch,
         }) = self.retirement.as_ref().and_then(|slot| slot.recycle())
         {
             (
@@ -1975,9 +1981,18 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                 port_starts,
                 port_words,
                 precompile_records,
+                expand_scratch,
             )
         } else {
-            (None, None, None, Vec::new(), Vec::new(), None)
+            (
+                None,
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                None,
+                ExpandInputScratch::default(),
+            )
         };
         // Expand directly at the admitted family layout when admitting so admission skips recoding.
         let layout = if self.admit {
@@ -2011,7 +2026,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                 .ok()
                 .and_then(|value| value.parse::<usize>().ok());
             let pool = if self.expansion_pool.is_none() {
-                let default_workers = (rayon::current_num_threads() / 4).clamp(1, 4);
+                let default_workers = (rayon::current_num_threads() / 2).clamp(1, 16);
                 let workers = env_workers
                     .filter(|&w| w != 0)
                     .unwrap_or(default_workers)
@@ -2032,7 +2047,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                 let workers = env::var("BINARY_JOLT_EXPANSION_POOL_THREADS")
                     .ok()
                     .and_then(|value| value.parse::<usize>().ok())
-                    .unwrap_or_else(|| (rayon::current_num_threads() / 4).clamp(1, 4))
+                    .unwrap_or_else(|| (rayon::current_num_threads() / 2).clamp(1, 16))
                     .min(max_worker_threads());
                 if workers != 0 {
                     self.expansion_pool = Some(build_pool(workers)?);
@@ -2113,6 +2128,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             port_starts,
             port_words,
             precompile_records,
+            expand_scratch,
             record_precompiles,
             layout,
             bytecode: self.preprocessing.shared_bytecode().clone(),
@@ -2145,6 +2161,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                 struct AdmittedChunk0 {
                     statement: Statement,
                     witness: BinaryJoltWitness,
+                    expand_input: Option<Arc<PrecomputedExpandInput>>,
                     admission: Option<WitnessAdmission>,
                     r_out: Vec<u64>,
                     sparse: Vec<(u64, u64)>,
@@ -2239,6 +2256,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                                                     }
                                                 };
                                             let mut witness = expanded.witness;
+                                            let expand_input = expanded.expand_input;
                                             witness.final_ram = final_ram;
                                             if let Some(profile) = declared {
                                                 witness = witness.with_capacity_policy(
@@ -2272,6 +2290,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                                                         AdmittedChunk0 {
                                                             statement,
                                                             witness,
+                                                            expand_input,
                                                             admission,
                                                             r_out,
                                                             sparse,
@@ -2444,6 +2463,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                                 let AdmittedChunk0 {
                                     mut statement,
                                     witness,
+                                    expand_input,
                                     admission,
                                     r_out,
                                     sparse,
@@ -2489,6 +2509,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                                     witness,
                                     snapshot_out: Some(SealSnapshot::Resident(resident)),
                                     admission,
+                                    expand_input,
                                 }
                             }
                             MainOutcome::AdmitErr { error, initial_ram } => {
@@ -2510,9 +2531,6 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             }
             BoundaryMode::Materialized { snapshot, sparse } => {
                 let expanded = plan.expand(request, self.expansion_pool.as_ref())?;
-                if let Some(snapshots) = self.snapshots.filter(|_| index > 0) {
-                    snapshots.on_trace_expanded(index, &expanded.witness);
-                }
                 let (identity, snapshot) = match snapshot {
                     Some(snapshot) => snapshot,
                     None => info_span!("continuation.snapshot.total")
@@ -2522,6 +2540,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                 let r_in = mem::take(&mut self.registers);
                 self.finish_built(
                     expanded.witness,
+                    expanded.expand_input,
                     declared,
                     r_in,
                     pc_out,
@@ -2531,11 +2550,16 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             }
             BoundaryMode::Terminal => {
                 let expanded = plan.expand(request, self.expansion_pool.as_ref())?;
-                if let Some(snapshots) = self.snapshots.filter(|_| index > 0) {
-                    snapshots.on_trace_expanded(index, &expanded.witness);
-                }
                 let r_in = mem::take(&mut self.registers);
-                self.finish_built(expanded.witness, declared, r_in, pc_out, None, true)?
+                self.finish_built(
+                    expanded.witness,
+                    expanded.expand_input,
+                    declared,
+                    r_in,
+                    pc_out,
+                    None,
+                    true,
+                )?
             }
         };
         Ok(AssembledChunk(built))
