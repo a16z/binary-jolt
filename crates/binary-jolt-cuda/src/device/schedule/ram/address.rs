@@ -169,7 +169,7 @@ pub(crate) fn address_tables(
         (Work::Records, rank_fields),
         (Work::RankA, rank_fields),
         (Work::RankB, rank_fields),
-        (Work::Tickets, (plan.entry_chunks() + 1).div_ceil(2)),
+        (Work::Tickets, (plan.entry_chunks() + 1).div_ceil(2) + 2),
         (Work::Blocks, (3 * plan.blocks()).div_ceil(2)),
         (Work::Groups, (plan.groups() + 1).div_ceil(2)),
         (Work::Checkpoints, plan.checkpoint_entries()),
