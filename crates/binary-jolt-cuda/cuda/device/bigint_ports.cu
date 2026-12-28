@@ -191,11 +191,11 @@ __global__ void project_indicator_kernel(ArgsProjInd a, uint64_t zero) {
     }
   } else if (col <= a.read_len) {
     const uint32_t idx = col - 1u;
-    const uint32_t off = meta[4u + 2u * idx];
-    const uint32_t len = meta[5u + 2u * idx];
-    const bjc::F128 c0 = f128_base[meta[2] + idx];
-    const uint32_t* ids = meta + 4u + 2u * a.read_len + off;
-    const bjc::F128* ws = f128_base + meta[3] + off;
+    const uint32_t off = meta[3u + 2u * idx];
+    const uint32_t len = meta[4u + 2u * idx];
+    const bjc::F128 c0 = f128_base[meta[1] + idx];
+    const uint32_t* ids = meta + 3u + 2u * a.read_len + off;
+    const bjc::F128* ws = f128_base + meta[2] + off;
     for (uint64_t r = global_thread(); r < a.records; r += grid_stride()) {
       bool bad = false;
       bjc::F128 acc = c0;
@@ -213,19 +213,13 @@ __global__ void project_indicator_kernel(ArgsProjInd a, uint64_t zero) {
       dst[r] = (r < live) ? bjc::F128{1, 0} : bjc::F128{0, 0};
     }
   } else {
-    const uint32_t weight_mode = meta[1];
-    const bjc::F128* w_lo =
-        (weight_mode == 1u) ? (f128_base + eq_lo_len + (a.records >> lo_bits)) : nullptr;
-    const bjc::F128* w_hi = (weight_mode == 1u) ? (w_lo + eq_lo_len) : nullptr;
+    const bjc::F128* w_lo = f128_base + eq_lo_len + (a.records >> lo_bits);
+    const bjc::F128* w_hi = w_lo + eq_lo_len;
     for (uint64_t r = global_thread(); r < a.records; r += grid_stride()) {
-      if (r >= live) {
-        dst[r] = bjc::F128{0, 0};
-      } else if (weight_mode == 0u) {
-        dst[r] = a.constant;
-      } else if (weight_mode == 1u) {
-        dst[r] = bjc::f128_add(a.constant,
-                               bjc::f128_mul(w_lo[r & lo_mask], w_hi[r >> lo_bits], zero));
-      }
+      dst[r] = (r < live)
+                   ? bjc::f128_add(a.constant,
+                                   bjc::f128_mul(w_lo[r & lo_mask], w_hi[r >> lo_bits], zero))
+                   : bjc::F128{0, 0};
     }
   }
 }

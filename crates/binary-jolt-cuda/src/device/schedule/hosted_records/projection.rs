@@ -28,7 +28,6 @@ use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, GpuError, Shape, TableId};
 
 const ZERO: F128 = F128::from_raw(0);
-const STREAM_THRESHOLD_FIELDS: usize = 16_384;
 
 fn invalid() -> ScheduleError {
     ScheduleError::at(0, Failure::TableShape)
@@ -308,13 +307,10 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
                             "lowered hosted record exceeds declared arena caps",
                         ));
                     }
-                    let dev = ctx.device();
-                    let can_stage = input_slices.len() > STREAM_THRESHOLD_FIELDS
-                        && dev.upload_slot_bytes() >= std::mem::size_of::<F128>()
-                        && dev.uploads.iter().all(|s| !s.host.is_null());
                     let inputs = if input_slices.len() == 0 {
                         DeviceTable::from_host(ctx, slot.inputs, std::slice::from_ref(&ZERO))
-                    } else if can_stage {
+                            .map_err(to_err)?
+                    } else {
                         let table = ctx
                             .reserve(slot.inputs, input_slices.len())
                             .map_err(to_err)?;
@@ -323,11 +319,8 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
                             Ok::<_, GpuError>(())
                         })
                         .map_err(to_err)?;
-                        Ok(table)
-                    } else {
-                        DeviceTable::from_host(ctx, slot.inputs, &input_slices.materialize())
+                        table
                     }
-                    .map_err(to_err)?
                     .into_read_only();
                     let meta_slice = if image.meta.is_empty() {
                         std::slice::from_ref(&ZERO)

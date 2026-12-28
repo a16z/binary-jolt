@@ -9,7 +9,6 @@ use std::ptr;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use binary_jolt_arith::MemoryFamily;
-use binary_jolt_prover::bitz::bridge::sources::record_weights;
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::stages::hosted::device::HostedDeviceSpec;
 use binary_jolt_prover::stages::hosted::HostedProver;
@@ -250,7 +249,6 @@ struct BoundRecordReduction {
     blocks_off: usize,
     f128_off: usize,
     u32_off: usize,
-    weight_mode: u32,
     packed: Arc<[F128]>,
 }
 
@@ -337,7 +335,7 @@ impl BigintRecordProjectionPlan {
             2 * eq_split_fields,
             max_reads,
             max_read_entries,
-            (4 + 2 * max_reads + max_read_entries).div_ceil(4),
+            (3 + 2 * max_reads + max_read_entries).div_ceil(4),
         ] {
             meta_fields = meta_fields.checked_add(term).ok_or_else(invalid)?;
         }
@@ -447,24 +445,25 @@ impl BigintRecordProjectionPlan {
         let f128_off = packed.len();
         packed.extend_from_slice(&eq_tau_lo);
         packed.extend_from_slice(&eq_tau_hi);
-        let weight_mode = match split_rank1_omega(omega, self.log_records, reduction.r_bit())? {
-            Rank1Omega::Empty => 0u32,
-            Rank1Omega::Split(point, coeff) => {
+        match rank1_omega(omega, self.log_records, reduction.r_bit())? {
+            Some((point, coeff)) => {
                 let w_lo = equality_table(&point[..lo_bits]).map_err(|_| invalid())?;
                 let w_hi = equality_table(&point[lo_bits..]).map_err(|_| invalid())?;
                 packed.extend(w_lo.into_iter().map(|v| coeff * v));
                 packed.extend_from_slice(&w_hi);
-                1u32
             }
-            Rank1Omega::General => 2u32,
-        };
+            None => packed.resize(
+                packed.len() + eq_tau_lo.len() + eq_tau_hi.len(),
+                F128::zero(),
+            ),
+        }
         let consts_off = u32_of(packed.len() - f128_off)?;
         packed.extend_from_slice(&col_consts);
         let weights_off = u32_of(packed.len() - f128_off)?;
         packed.extend_from_slice(&read_weights);
         let u32_off = packed.len();
-        let mut u32_meta = Vec::with_capacity(4 + col_descs.len() + read_cols.len());
-        u32_meta.extend_from_slice(&[lo_bits as u32, weight_mode, consts_off, weights_off]);
+        let mut u32_meta = Vec::with_capacity(3 + col_descs.len() + read_cols.len());
+        u32_meta.extend_from_slice(&[lo_bits as u32, consts_off, weights_off]);
         u32_meta.extend_from_slice(&col_descs);
         u32_meta.extend_from_slice(&read_cols);
         push_u32_slice(&mut packed, &u32_meta);
@@ -478,7 +477,6 @@ impl BigintRecordProjectionPlan {
             blocks_off,
             f128_off,
             u32_off,
-            weight_mode,
             packed: packed.into(),
         })
     }
@@ -584,20 +582,6 @@ impl BigintRecordProjectionPlan {
         let bank0 = ctx
             .reserve(self.banks_id[0], (bound.num_cols * self.records).max(1))
             .map_err(gpu_err)?;
-        if bound.weight_mode == 2 && live > 0 {
-            let [omega] = reduction.offset_weights() else {
-                return Err(shape_err());
-            };
-            let weights = record_weights(omega, self.log_records, reduction.r_bit())
-                .map_err(BinaryJoltVerifierError::from)?;
-            let weights_live: Vec<F128> = weights
-                .into_iter()
-                .take(live)
-                .map(|val| val + coverage)
-                .collect();
-            ctx.write_host_at(&bank0, (bound.num_reads + 2) * self.records, &weights_live)
-                .map_err(gpu_err)?;
-        }
         let bank1 = ctx
             .reserve(
                 self.banks_id[1],
@@ -688,34 +672,30 @@ impl ProjectionPlan for Arc<BigintRecordProjectionPlan> {
     }
 }
 
-enum Rank1Omega<'a> {
-    Empty,
-    Split(&'a [F128], F128),
-    General,
-}
-
-fn split_rank1_omega<'a>(
+fn rank1_omega<'a>(
     omega: &'a Omega,
     log_records: usize,
     r_bit: &[F128],
-) -> Result<Rank1Omega<'a>, BinaryJoltVerifierError> {
+) -> Result<Option<(&'a [F128], F128)>, BigintScheduleError> {
     let mut point: Option<&'a [F128]> = None;
     let mut coeff = F128::zero();
     for tensor in omega.table_tensors() {
-        if tensor.start() != 0 || tensor.low_log() != 0 || tensor.point().len() != log_records {
-            return Ok(Rank1Omega::General);
-        }
-        if point.is_some_and(|prev| prev != tensor.point()) {
-            return Ok(Rank1Omega::General);
+        if tensor.start() != 0
+            || tensor.low_log() != 0
+            || tensor.point().len() != log_records
+            || point.is_some_and(|prev| prev != tensor.point())
+        {
+            return Err(BigintScheduleError::Shape(
+                "incompatible bigint record omega window",
+            ));
         }
         point = Some(tensor.point());
-        let folded = tensor.fold_bits(r_bit)?;
+        let folded = tensor
+            .fold_bits(r_bit)
+            .map_err(BinaryJoltVerifierError::from)?;
         coeff += folded.first().copied().unwrap_or_default();
     }
-    Ok(match point {
-        Some(pt) if !coeff.is_zero() => Rank1Omega::Split(pt, coeff),
-        _ => Rank1Omega::Empty,
-    })
+    Ok(point.filter(|_| !coeff.is_zero()).map(|pt| (pt, coeff)))
 }
 
 pub(super) struct PreparedBigintRecord<'a> {
