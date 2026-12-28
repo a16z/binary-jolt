@@ -970,9 +970,9 @@ fn prove_from_outer<
         let trace = (witness.layout(), witness.host_bits()?);
         stall::prove(checked, column, trace, (&mut transcript, &mut wire), sends)?;
     }
-    if cut::host(checked).is_some() {
-        let columns = cut::columns(checked, witness.layout(), witness.host_bits()?)?;
-        cut::prove(columns, (&mut transcript, &mut wire), sends)?;
+    if let Some(log_T) = cut::host(checked) {
+        let columns = cut::columns(checked, log_T, witness.layout(), witness.host_bits()?)?;
+        cut::prove(log_T, columns, (&mut transcript, &mut wire), sends)?;
     }
     prefix::prove(prefix, (&mut transcript, &mut wire), sends)?;
     sends.conclude(&mut transcript, &mut wire)?;

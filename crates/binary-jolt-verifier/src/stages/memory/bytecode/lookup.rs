@@ -30,10 +30,10 @@ pub const DEGREE: usize = 2;
 pub fn wire_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<Option<usize>> {
     let vector = endpoint_width(checked)?.checked_mul(16);
     let rounds = checked.bytecode_view()?.log_K().checked_mul(16 * DEGREE + 8);
-    let cut = cut::host(checked).map_or(Some(0), cut::wire_allowance);
-    let stall = stall::wire_allowance(checked.log_T()).zip(cut).and_then(|(s, c)| s.checked_add(c));
+    let cut = cut::host(checked).map_or(0, cut::wire_allowance);
+    let cycles = stall::wire_allowance(checked.trace_exponent()) + cut;
     let lookup = vector.zip(rounds).and_then(|(v, r)| v.checked_add(r)?.checked_add(16));
-    Ok(lookup.zip(stall).and_then(|(lookup, stall)| lookup.checked_add(stall)))
+    Ok(lookup.and_then(|lookup| lookup.checked_add(cycles)))
 }
 
 /// The lookup tables of `checked`, with `H` from the public rows or else from

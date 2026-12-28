@@ -745,8 +745,8 @@ The following lists fix the equation and source order. A bit check on `v` means 
   Form `E` in the lookup's order. Decode `x` by indicator parity as in
   `crates/binary-jolt-arith/src/layout.rs::Layout::bytecode_index` and pack the increment bits
   of `crates/binary-jolt-arith/src/layout.rs::Layout::inc`. These are linear reads.
-  Until the cycles host exists, a First or Middle chunk runs the cut host after the stall host.
-  It checks the five equations for roles with `d`, then `d Inc=0`, with the coefficients `c₀,…,c₅`,
+  Until the cycles host exists, a First or Middle chunk runs the cut host after the stall host,
+  `t` rounds of degree three whatever `n` is. It checks the five equations for roles with `d`, then `d Inc=0`, with the coefficients `c₀,…,c₅`,
   and it has no `d−E(pad_index,x)` term. Its initial group `τ, c₀, …, c₅` has loss `log_T + 1`,
   and its exit is one vector send of `d, d⁺, e, Inc`.
 - **Records.** Check the bit `a`, the prefix, then for Keccak the flag bits, flag pairs in
@@ -773,8 +773,8 @@ The following lists fix the equation and source order. A bit check on `v` means 
   without a draw or send. For convention 3 append `1−z=0` instead. Give it the next
   equation coefficient and omit both framed-byte checks. Keep the ordinary shifted read
   with `z_A = 0` and the same exit vector. Physical padding outside `A` never participates.
-  Until the cycles and records hosts exist, the advice host runs directly after the lookup, or
-  after the stall host on Single. Its
+  Until the cycles and records hosts exist, the advice host runs after the stall host on Single
+  and after the cut host on First. Its
   initial group `τ, c₀, …, c₃` has loss `log₂ A + 1`, and its schedule difficulty comes before
   `τ`. Its exit is one vector send of `z, z⁺, byte` in that order. For raw bytes its terminal is
   the single final pair `(1−z) · eq(τ,r) [c₀z + c₁z⁺ + c₂eq(r,0) + c₃byte]` with the public

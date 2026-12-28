@@ -11,7 +11,7 @@ the bytecode face (`verify`,
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:1136-1159`). After its batch is
 accepted, each draws a column point `ρ_col` of eight coordinates (`static_columns`,
 `crates/binary-jolt-verifier/src/transcript.rs:169-174`, `challenge_vector(LOG_SHEET_COLUMNS)`,
-called at `image/verify.rs:266` and `bytecode/verify.rs:1144-1146`) and records the face claim.
+called at `image/verify.rs:266` and `bytecode/verify.rs:1145-1147`) and records the face claim.
 The opening checks the claim against the static commitment
 (`crates/binary-jolt-verifier/src/verifier/openings.rs:202-222`, with the face claims gathered
 by `request`, `openings.rs:296-326`): it receives the 128 partials
