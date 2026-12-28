@@ -4,10 +4,12 @@
 //! (`specs/zk-whir.md`, "Catalogue and certification").
 
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::whir::lanes::CarryMode;
 use binary_jolt_verifier::HashSuite;
 use serde_json::{json, Value};
 
+use crate::candidates::private_set;
 use crate::certificate::CertifiedZk;
 use crate::emit::ManifestError;
 use crate::row::{Role, RowId};
@@ -22,16 +24,16 @@ const ZK_SCHEDULE_VERSION: u32 = 1;
 const ZK_SUITES: [HashSuite; 2] = [HashSuite::Sha3_256, HashSuite::Keccak256];
 
 /// A record's identity: its set, role, carry mode, logical trace exponent and level.
-fn id(mode: CarryMode, t: u32, level: usize) -> Value {
-    let role = Role::Trace.name();
-    json!({ "set": ZK_TRACE_SET, "role": role, "mode": mode.name(), "t": t, "level": level })
+fn id((chunk, mode): (Chunk, CarryMode), t: u32, level: usize) -> Value {
+    let (set, role) = (private_set(chunk), Role::Trace.name());
+    json!({ "set": set, "role": role, "mode": mode.name(), "t": t, "level": level })
 }
 
 /// The records of `certified`, row by row and level by level.
 pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, ManifestError> {
     let mut records = Vec::new();
     for (row, _) in certified.rows() {
-        let RowId::Private { t, mode, .. } = row.id else {
+        let RowId::Private { t, kind, .. } = row.id else {
             return Err(ManifestError::new(format!(
                 "{} is not a private row",
                 row.id
@@ -56,12 +58,12 @@ pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, Manifest
             let neighbour = |other: Option<usize>| {
                 let other = other.filter(|&other| other <= last);
                 other
-                    .map(|other| id(mode, t, other))
+                    .map(|other| id(kind, t, other))
                     .into_iter()
                     .collect::<Vec<_>>()
             };
             records.push(json!({
-                "id": id(mode, t, index),
+                "id": id(kind, t, index),
                 "suites": ZK_SUITES.map(HashSuite::id),
                 "model": "none",
                 "placement_rule_version": PLACEMENT_RULE_VERSION,

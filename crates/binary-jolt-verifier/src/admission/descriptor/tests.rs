@@ -17,7 +17,7 @@ use crate::preprocessing::VerifierPreprocessing;
 use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
 use crate::whir::lanes::{
-    advice_cells, committed_pads, crossing_pads, front_pads, PRICED_ADVICE_BYTES,
+    advice_cells, committed_pads, crossing_pads, front_pads, role_pads, PRICED_ADVICE_BYTES,
 };
 use crate::whir::WhirBits;
 use admission::Admission;
@@ -974,7 +974,10 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         .admit(&advised.encode())
         .unwrap();
     let level0 = |row: &RegistrationDescriptor| {
-        let lanes = row.private_trace_schedule(17).unwrap().private_lanes();
+        let lanes = row
+            .private_trace_schedule(Role::Single, 17)
+            .unwrap()
+            .private_lanes();
         lanes.unwrap().unwrap()[0].carry() as u64
     };
     assert_eq!(
@@ -990,16 +993,22 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         .unwrap();
     let row = full.descriptor();
     let ram_max = 63 - fields.sizes.ram_bits.leading_zeros() as usize;
-    let first = row.private_trace_schedule(1).unwrap().private_lanes();
+    let first = row
+        .private_trace_schedule(Role::Single, 1)
+        .unwrap()
+        .private_lanes();
     let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap() + crossing_pads(1).unwrap();
     assert_eq!(
         first.unwrap().unwrap()[0].carry() as u64,
         2 + pads + 70 + 129
     );
     for log_T in 1..=31 {
-        assert!(row.private_trace_schedule(log_T).is_ok(), "log T = {log_T}");
+        assert!(
+            row.private_trace_schedule(Role::Single, log_T).is_ok(),
+            "log T = {log_T}"
+        );
     }
-    let schedule = row.private_trace_schedule(17).unwrap();
+    let schedule = row.private_trace_schedule(Role::Single, 17).unwrap();
     let bits = GrindBits::new;
     let levels = schedule.levels();
     let shape = (
@@ -1042,11 +1051,50 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         (&clear, 1),
     ] {
         assert!(
-            row.private_trace_schedule(log_T).is_err(),
+            row.private_trace_schedule(Role::Single, log_T).is_err(),
             "log T = {log_T}"
         );
     }
-    assert!(capped.descriptor().private_trace_schedule(28).is_ok());
+    assert!(capped
+        .descriptor()
+        .private_trace_schedule(Role::Single, 28)
+        .is_ok());
+}
+
+// keep: (e) experimental admits a committed advised Zicclsm ZK chunk row on set 130 with First rows whose carry adds the d, e columns over p and the First pads; set 129, Single schedules and release refuse
+#[test]
+fn experimental_admits_a_first_chunk_row_on_the_tables_set() {
+    let configuration = Configuration::RV64I.with(Addon::Zicclsm);
+    let mut fields = rows::advised_fields(configuration, SHA3_HASH_SUITE).unwrap();
+    (fields.commitment_backend, fields.parameter_set) = (3, 130);
+    fields.statement_caps.advice_bytes_max = PRICED_ADVICE_BYTES;
+    let admitted = DescriptorPolicy::experimental()
+        .admit(&fields.encode())
+        .unwrap();
+    let row = admitted.descriptor();
+    assert_eq!(row.route, Some(Route::AdvisedChunks));
+    assert!(row.private_trace_schedule(Role::Single, 17).is_err());
+    let mut single = fields.clone();
+    single.continuation_scope = ContinuationScope::SingleAdvised;
+    single.parameter_set = 128;
+    let single = DescriptorPolicy::experimental()
+        .admit(&single.encode())
+        .unwrap();
+    let level0 = |row: &RegistrationDescriptor, role| {
+        let lanes = row
+            .private_trace_schedule(role, 17)
+            .unwrap()
+            .private_lanes();
+        lanes.unwrap().unwrap()[0].carry() as u64
+    };
+    let first = level0(row, Role::First) - level0(single.descriptor(), Role::Single);
+    assert_eq!(first, (1 << 17) / 128 + role_pads(Role::First).unwrap());
+    let release = DescriptorPolicy::release().admit(&fields.encode());
+    assert!(release.is_err());
+    fields.parameter_set = 129;
+    assert!(DescriptorPolicy::experimental()
+        .admit(&fields.encode())
+        .is_err());
 }
 
 // keep: (e) only experimental routes a ZK single with M, whose present-only record domain stays valid without the clear chunk exception; its BitZ schedule passes the record law (a domain for every nonzero count, the aggregate Xbigint law), then the selector; release refuses the row

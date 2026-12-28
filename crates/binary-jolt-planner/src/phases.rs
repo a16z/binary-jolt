@@ -3,6 +3,7 @@
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::whir::lanes::{priced_padding_runs, CarryMode, PACKING_FIELDS};
 use binary_jolt_verifier::whir::params::{LevelKind, CLOSING_BITS, TERMINAL_CLOSING_BITS};
 
@@ -183,8 +184,8 @@ pub fn entry_phases(
                 separation_error(ell, level.prefix(), samples),
             ));
         }
-        if let RowId::Private { t, mode, .. } = id {
-            out.extend(private_entry(level, (t, mode), ell, samples));
+        if let RowId::Private { t, kind, .. } = id {
+            out.extend(private_entry(level, (t, kind), ell, samples));
             return (out, samples);
         }
         let (units, site) = match (role, level.kind) {
@@ -244,9 +245,14 @@ pub fn entry_phases(
     clippy::expect_used,
     reason = "a private row has t <= LOG_T_MAX, so its shape bits fit u64"
 )]
-fn private_entry(level: &Level, (t, mode): (u32, CarryMode), ell: u64, samples: u32) -> Vec<Phase> {
+fn private_entry(
+    level: &Level,
+    (t, kind): (u32, (Chunk, CarryMode)),
+    ell: u64,
+    samples: u32,
+) -> Vec<Phase> {
     let units = |x: u64| Dyadic::units(x);
-    let runs = priced_padding_runs(t, level.k + level.c, mode).expect("t <= LOG_T_MAX");
+    let runs = priced_padding_runs(t, level.k + level.c, kind).expect("t <= LOG_T_MAX");
     let padding = runs
         .into_iter()
         .map(|(_, run)| run)

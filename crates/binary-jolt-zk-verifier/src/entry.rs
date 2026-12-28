@@ -542,7 +542,8 @@ impl<'s> Front<'s> {
         if sheets != 0 {
             return Err(EntryError::Sheets(sheets));
         }
-        let schedule = row.private_trace_schedule(checked.trace_exponent().get().into());
+        let t = checked.trace_exponent().get().into();
+        let schedule = row.private_trace_schedule(checked.role(), t);
         let schedule = schedule.map_err(opening_error)?;
         let advice = if row.fields().continuation_scope == ContinuationScope::SingleAdvised {
             let layout = &statement.device.memory_layout;
@@ -626,7 +627,7 @@ impl<'s> Front<'s> {
         let plan = counting.finish().map_err(ResidualError::from)?;
         let private = plan.private().map_err(ResidualError::from)?;
         let t = self.checked.trace_exponent().get().into();
-        let shape = (t, self.n_bc, self.capacity());
+        let shape = (self.checked.role(), t, self.n_bc, self.capacity());
         let _ = Coordinates::new(&self.schedule, shape, private)?;
         Ok(plan)
     }
@@ -690,6 +691,7 @@ impl<'s> Front<'s> {
         let claims = residual::verify(&recorded, &proof, &grinds, &mut transcript)?;
         let private = recorded.relation().layout.num_pads + recorded.cells().count();
         let shape = (
+            self.checked.role(),
             self.checked.trace_exponent().get().into(),
             context.metadata.geometry.log_K_bytecode(),
             capacity,

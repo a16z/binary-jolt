@@ -4,6 +4,7 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 
 use std::sync::Arc;
 
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::whir::lanes::{private_trace_mu, CarryMode};
 use binary_jolt_verifier::whir::params::{ParameterSet, SetRole};
 
@@ -66,13 +67,13 @@ pub enum RowId {
         t: u32,
         rate: u32,
     },
-    /// A planner-only private (zero-knowledge) trace candidate at logical size `t` with
-    /// `carry` fields after the trace at level 0, the carry of `mode`, on the first trace
-    /// set's rate and shrink `(1, 2)`. It names no verifier set.
+    /// A private (zero-knowledge) trace row at logical size `t` with `carry` fields after
+    /// the trace at level 0, the carry of its kind's chunk role and mode, on the first trace
+    /// set's rate and shrink `(1, 2)`.
     Private {
         t: u32,
         carry: u64,
-        mode: CarryMode,
+        kind: (Chunk, CarryMode),
     },
 }
 
@@ -117,12 +118,20 @@ impl Display for RowId {
         match self {
             RowId::Trace { t, set } => write!(f, "trace t={t} {}", set.name()),
             RowId::AuxiliaryPricing { t, rate } => write!(f, "auxiliary price t={t} r{rate}-s1"),
-            RowId::Private { t, carry, mode } => {
-                write!(f, "private {} trace t={t} carry={carry}", mode.name())
+            RowId::Private { t, carry, kind } => {
+                write!(f, "private {} trace t={t} carry={carry}", kind_name(*kind))
             }
             RowId::Static { b_s } => write!(f, "static b_s={b_s}"),
             RowId::Snapshot { s } => write!(f, "snapshot s={s}"),
         }
+    }
+}
+
+/// The name of a private row's kind: its carry mode, after its chunk role outside Single.
+pub(crate) fn kind_name((role, mode): (Chunk, CarryMode)) -> String {
+    match role {
+        Chunk::Single => mode.name().to_owned(),
+        Chunk::First | Chunk::Middle | Chunk::Last => format!("{role:?} {}", mode.name()),
     }
 }
 

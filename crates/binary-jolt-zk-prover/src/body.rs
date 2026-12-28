@@ -28,6 +28,7 @@ use binary_jolt_prover::prover::{
 use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescriptor};
 use binary_jolt_verifier::advice::AdvicePolicy;
 use binary_jolt_verifier::commitment::{StaticGeometry, StaticWire};
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
@@ -36,13 +37,13 @@ use binary_jolt_verifier::transcript::{
     BinaryJoltTranscript, PreparedTranscript, SessionTranscript,
 };
 use binary_jolt_verifier::whir::error::WhirError;
-use binary_jolt_verifier::whir::lanes::{single_shape_bits, LaneRows, PrivateJoin};
+use binary_jolt_verifier::whir::lanes::{shape_bits, LaneRows, PrivateJoin};
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::WhirBits;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{ClearSends, Object, Profile, Role, Sends, CATALOGUE, F128};
-use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError};
+use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError, Shape};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
     advice_session, execution_digest, session, write_header, Context, EntryError, Front,
@@ -165,7 +166,7 @@ pub struct TraceState {
     join: Option<PrivateJoin>,
     later: Vec<FreshLevel>,
     advice: Option<Source>,
-    shape: (Schedule, (u32, usize, u64), usize),
+    shape: (Schedule, Shape, usize),
     claims: (Vec<ObligationId>, Claims),
     #[cfg(feature = "test-utils")]
     pack: fn(&mut [F128]),
@@ -428,7 +429,11 @@ pub fn prove_changed<S: Sends<F128>>(
             join,
             later,
             advice,
-            shape: (schedule, (layout.0, layout.1, capacity), private),
+            shape: (
+                schedule,
+                (Chunk::Single, layout.0, layout.1, capacity),
+                private,
+            ),
             claims: (obligations, claims),
             #[cfg(feature = "test-utils")]
             pack: changes.1,
@@ -475,8 +480,8 @@ fn secrets<'s>(
     let cells = cells(plan, stream)?;
     let tree = stream.standalone(Object::Trace)?;
     let (A, length) = prefix.unwrap_or_default();
-    let W = shape_cells(log_T, n_bc, A).ok_or(BodyError::Layout)?;
-    let z = single_shape_bits(log_T, n_bc).and_then(|z| usize::try_from(z).ok());
+    let W = shape_cells((Chunk::Single, log_T, n_bc, A)).ok_or(BodyError::Layout)?;
+    let z = shape_bits(log_T, n_bc, Chunk::Single).and_then(|z| usize::try_from(z).ok());
     let z = z.ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
     let bits = stall.iter().chain(&classes.block).copied().enumerate();

@@ -212,7 +212,11 @@ pub(super) fn finish_stages<
         });
     }
     memory_bytecode::lookup::verify_stream(checked, memory.endpoint.take(), &mut channel, domain)?;
-    memory_bytecode::stall::verify_stream(checked, &mut channel, domain)?;
+    memory_bytecode::stall::verify_stream(
+        memory_bytecode::stall::host(checked),
+        &mut channel,
+        domain,
+    )?;
     cut::verify_stream(cut::host(checked), &mut channel, domain)?;
     memory_records::verify_stream(checked, &mut channel, domain)?;
     memory_prefix::verify_stream(memory.prefix.take(), &mut channel, domain)?;

@@ -266,7 +266,14 @@ crossing pads add 594, 670 and 716. The schedule also has one advised row per
 `log_T`, which a single with advice of a committed program opens: it prices a 4 KiB cap (`a = 12`) and
 carries 355 cells more than the committed row, and admission refuses a zero-knowledge advised row whose
 `advice_bytes_max` exceeds the cap. Public and committed rows carry no advice cells, and
-admission selects the row from the statement's program kind and advice route. The
+admission selects the row from the statement's program kind and advice route. Set 130
+also has a First row of each kind per `log_T`, which the First chunk of an advised
+continuation opens under `DescriptorPolicy::experimental()` until the certified
+profiles exist. Its shape stream holds the cycle columns `d, e` in place of `p`, so `W`
+grows by `2^log_T` bits, and it carries 259 more cells: the 256 output snapshot columns,
+the register evaluation, the cut host's fourth exit lane and the FinalPc product. The 259
+is an upper bound that the plan of the First front must confirm once that front exists.
+Set 129 has no rows until its hash witness `U` is priced. The
 `(n_bc, log_K_ram) = (2, 5)` case of the front's
 one-instruction carry test uses 35 residual cells at `log_T = 1`; its
 fixture caps differ from the full experimental mask. At the maximum, the

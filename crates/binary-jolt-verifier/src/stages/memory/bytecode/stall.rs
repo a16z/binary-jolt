@@ -42,6 +42,12 @@ pub(super) fn wire_allowance(log_T: TraceExponent) -> usize {
     wire_bytes(log_T, EXIT)
 }
 
+/// The trace exponent of `checked`'s row if it runs the host: a zero-knowledge
+/// Single or Last, the roles whose shape holds the stall column `p`.
+pub fn host<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Option<TraceExponent> {
+    (checked.is_zero_knowledge() && !checked.role().has_output()).then(|| checked.trace_exponent())
+}
+
 /// Draws `τ` of `log_T` variables, low first, then a cycles host's `K` coefficients in the order
 /// of its checks.
 pub fn draw<const K: usize>(
@@ -102,20 +108,20 @@ pub(crate) fn reduce<'a, const K: usize, const N: usize, D: StageDomain>(
     Ok(Reduced { weight, coefficients, rho, lanes, claim })
 }
 
-/// Runs the host on a zero-knowledge row and obliges its exit lanes to the
-/// stall column, its shift and the increment word at the final point.
-pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
-    checked: &CheckedInputs<'_, S>,
+/// Runs the host at `log_T` and obliges its exit lanes to the stall column,
+/// its shift and the increment word at the final point.
+pub(crate) fn verify_stream<'a, D: StageDomain>(
+    log_T: Option<TraceExponent>,
     channel: &mut Channel<'a, impl Source<'a>, impl FieldTranscript<F128>>,
     domain: &mut D,
 ) -> Read<()> {
-    if !checked.is_zero_knowledge() {
+    let Some(log_T) = log_T else {
         return Ok(());
-    }
+    };
     let stall = |point: &[F128], shift| TraceRead::Cycle { column: 0, point: point.to_vec(), shift };
     let increment = |point: &[F128]| TraceRead::Increment { point: point.to_vec() };
     let reads = |rho: &[F128]| [stall(rho, false), stall(rho, true), increment(rho)];
-    let host = reduce((STAGE, checked.trace_exponent()), reads, channel, domain)?;
+    let host = reduce((STAGE, log_T), reads, channel, domain)?;
     check(domain, host.weight, host.coefficients, &host.lanes, &host.claim)
 }
 

@@ -1,6 +1,7 @@
 //! The explicit candidate lists of the generators. A generation sees only the sets of its
 //! list, so a set registered later cannot change a table generated from an older list.
 
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::whir::params::{ParameterSet, SetRole};
 use thiserror::Error;
 
@@ -10,6 +11,17 @@ pub const LEGACY_IDS: [u8; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 /// native private source on the first trace set's rate and shrink `(1, 2)`. The verifier's
 /// clear registry does not hold it.
 pub const ZK_TRACE_SET: u8 = 128;
+/// The zero-knowledge set of flat chunks with state tables, whose private trace rows share
+/// the trace set's rate and shrink.
+pub const ZK_CHUNK_SET: u8 = 130;
+
+/// The set whose component a private trace row of `role` names.
+pub fn private_set(role: Chunk) -> u8 {
+    match role {
+        Chunk::Single => ZK_TRACE_SET,
+        Chunk::First | Chunk::Middle | Chunk::Last => ZK_CHUNK_SET,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum CandidatesError {

@@ -45,6 +45,7 @@ use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::advice::AdvicePolicy;
 use binary_jolt_verifier::bitz::front::FrontError;
 use binary_jolt_verifier::commitment::StaticGeometry;
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::domain::{StageDomain, TraceRead};
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::GrindBits;
@@ -575,7 +576,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let t = u32::from(header.log_T.get());
         let span = t as usize;
         let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
-        let at = Coordinates::new(front.schedule(), (t, n_bc, 0), 0).unwrap();
+        let at = Coordinates::new(front.schedule(), (Chunk::Single, t, n_bc, 0), 0).unwrap();
         let zero = F128::from_raw(0);
         let (points, column) = (vec![zero; span + 1], [zero; 8]);
         let read = |len: usize| TraceRead::Columns {
