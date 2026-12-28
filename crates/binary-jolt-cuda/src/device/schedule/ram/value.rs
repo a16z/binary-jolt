@@ -648,8 +648,9 @@ mod tests {
     #[test]
     #[ignore = "requires a CUDA device"]
     fn device_value_setup_matches_both_split_layouts() {
+        use binary_jolt_kernels::round::eq::eq_table;
+
         use crate::device::schedule::ram::point_table;
-        use crate::device::schedule::registers::value_less_than;
         use crate::device::{Device, Shape};
         let mut shape = Shape::new(0, 1, Vec::new());
         let fields = suffix_fields(26).unwrap();
@@ -674,7 +675,23 @@ mod tests {
             assert!(setup.launch(&ctx, 26).is_err());
             let windows = setup.launch(&ctx, 25).unwrap();
             assert_eq!((suffix.to_host().unwrap(), windows), value_suffix(&point));
-            assert_eq!(register_lt.to_host().unwrap(), value_less_than(&point));
+            let actual_lt = register_lt.to_host().unwrap();
+            let mut rest = actual_lt.as_slice();
+            for round in 0..point.len() {
+                let suffix = &point[round + 1..];
+                let (low, high) = suffix.split_at(suffix.len() / 2);
+                for half in [low, high] {
+                    let eq = eq_table(half, None);
+                    let (half_lt, tail) = rest.split_at(2 * eq.len());
+                    rest = tail;
+                    let mut above = F128::default();
+                    for (pair, &weight) in half_lt.chunks_exact(2).zip(&eq).rev() {
+                        assert_eq!(pair, [above, weight].as_slice());
+                        above += weight;
+                    }
+                }
+            }
+            assert!(rest.is_empty());
             assert_eq!(weights.to_host().unwrap(), point_table(&point[1..]));
         }
     }

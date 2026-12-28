@@ -11,7 +11,7 @@ use std::ffi::c_void;
 use std::ptr;
 
 use binary_jolt_transcript::schedule::Failure;
-use jolt_field::{One, F128};
+use jolt_field::F128;
 
 use super::launch::{
     bjg_registers_paired_value_decode, bjg_registers_paired_value_round,
@@ -49,7 +49,7 @@ pub struct ValueSizes {
     pub inc: usize,
     /// [`value_constants`].
     pub constants: usize,
-    /// [`value_less_than`].
+    /// Split `(lt, eq)` suffix tables per cycle round.
     pub lt: usize,
     /// Block partials, the running `lt` prefix, then the last decoded level of a
     /// shape with no fused round.
@@ -87,37 +87,6 @@ fn windows(log_t: usize) -> Vec<[usize; 4]> {
 /// `[c_val, c_final]`, `eq(a_reg, k)` for every register `k`, then `r_cycle`.
 pub fn value_constants(coefficients: [F128; 2], a_reg: &[F128], r_cycle: &[F128]) -> Vec<F128> {
     [&coefficients[..], &equality(a_reg), r_cycle].concat()
-}
-
-/// Each cycle round `c`'s split `lt` steps over the bits above it: for the low half
-/// of `r_cycle[c + 1..]` and then the high half, entry `x` is the pair `(A, B)` with
-/// `lt(x', y) = A + B lt(x'', y'')` over those bits, `x''` the bits below.
-pub fn value_less_than(r_cycle: &[F128]) -> Vec<F128> {
-    let steps = |point: &[F128]| -> Vec<F128> {
-        (0..1usize << point.len())
-            .flat_map(|x| {
-                let (mut a, mut b) = (F128::default(), F128::one());
-                for (k, &y) in point.iter().enumerate() {
-                    let bit = (x >> k) & 1 == 1;
-                    let (shift, scale) = if bit {
-                        (F128::default(), y)
-                    } else {
-                        (y, F128::one() + y)
-                    };
-                    (a, b) = (shift + scale * a, scale * b);
-                }
-                [a, b]
-            })
-            .collect()
-    };
-    let mut table = Vec::new();
-    for cycle in 0..r_cycle.len() {
-        let suffix = &r_cycle[cycle + 1..];
-        let (lo, hi) = suffix.split_at(suffix.len() / 2);
-        table.extend(steps(lo));
-        table.extend(steps(hi));
-    }
-    table
 }
 
 /// The tables of a value evaluation, each of at least its [`ValueSizes`] fields and

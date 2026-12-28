@@ -28,8 +28,8 @@ pub(crate) use source::{
     directory_from, gather_operands, increments_from, lift_inc, INC_MAP_FIELDS,
 };
 pub use value::{
-    value_constants, value_less_than, PairedRegistersValue, PairedValueSizes, PairedValueTables,
-    RegistersValue, ValueSizes, ValueTables,
+    value_constants, PairedRegistersValue, PairedValueSizes, PairedValueTables, RegistersValue,
+    ValueSizes, ValueTables,
 };
 
 use binary_jolt_transcript::schedule::Failure;
