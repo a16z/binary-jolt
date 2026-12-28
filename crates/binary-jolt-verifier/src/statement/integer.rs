@@ -3,10 +3,10 @@
 use super::straddle::segments as straddle_segments;
 use super::*;
 use crate::admission::descriptor::RegistrationDescriptor;
+#[cfg(feature = "test-utils")]
+use crate::bitz::plan::ZkSchedule;
 use crate::bitz::proof::IntegerContext;
 use crate::bitz::sparse::SparseGeometry;
-#[cfg(feature = "test-utils")]
-use crate::bitz::{front::FrontError, plan::ZkSchedule};
 use crate::stages::link::binary::descriptor::RetainedFamily;
 use crate::stages::reduce::ports::PortSchedule;
 use binary_jolt_arith::integer::placement::{PrefixEntry, PrefixSegment};
@@ -321,16 +321,22 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
     ) -> Result<Self, BinaryJoltVerifierError> {
         let shape = self.families.record_arithmetic(self.integer.as_deref());
         let shape = shape.ok_or(ProofDecodeError::ProofShape)?;
-        let (layout, mut plan) = (shape.layout.clone(), (*shape.plan).clone());
-        let version = self.families.bitz_version();
-        let schedule = selected.schedule(&plan.schedule, &version);
-        plan.schedule = schedule.map_err(FrontError::from)?;
+        let mut plan = (*shape.plan).clone();
+        plan.schedule = selected.schedule(&plan.schedule);
+        let mut arithmetic = ArithmeticShape::from_layout(shape.layout.clone(), plan)?;
+        arithmetic.zk_work_cap = Some(selected.work_cap);
+        let arithmetic = Arc::new(arithmetic);
         let _ = self.structural_hosting.take();
         if self.families.bigint_arithmetic.is_some() {
-            let arithmetic = ArithmeticShape::from_layout(layout, plan)?;
-            self.families.bigint_arithmetic = Some(Arc::new(arithmetic));
+            self.families.bigint_arithmetic = Some(arithmetic);
+            if self.integer.is_some() {
+                let prepared = PreparedInteger::for_bigint_records(&self.families)?;
+                self.integer = Some(Box::new(prepared));
+            }
         } else {
-            let prepared = self.prepared_integer()?.with_plan(&self.families, plan)?;
+            let prepared = self
+                .prepared_integer()?
+                .with_shape(&self.families, arithmetic)?;
             self.integer = Some(Box::new(prepared));
         }
         Ok(self)

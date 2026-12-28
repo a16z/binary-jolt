@@ -13,7 +13,7 @@ use crate::residual::{self, Grinds, ResidualError, ResidualProof};
 use crate::rows::{Counting, Plan, Recorded, Recording};
 use crate::scheme::{bind_trace, join_tags, ZkBits};
 use binary_jolt_arith::{
-    family::capacity::{RecordType, Reservations},
+    family::capacity::{RecordType, Reservation, Reservations},
     integer::MOpcode,
     TraceExponent,
 };
@@ -35,6 +35,7 @@ use binary_jolt_verifier::{
     proof::{
         admit_declarations, at_field, check_length, format_error, padded, read_advice_binding,
         read_ram_exponent, read_trace_exponent, shape_header, stream::Stream,
+        Header as ClearHeader,
     },
     stages::memory::bytecode::lookup::wire_allowance,
     statement::CheckedInputs,
@@ -468,11 +469,12 @@ impl<'s> Front<'s> {
         if records > allowance {
             return Err(EntryError::Classes { records, allowance });
         }
-        let (header, checked) = shape_header(preprocessing, statement, shape, reservations, None)?;
+        let (mut header, checked) =
+            shape_header(preprocessing, statement, shape, reservations, None)?;
         let row = checked.families().registration_digest();
         let row = row.ok_or(DomainError::NotAdmitted)?;
         let row = preprocessing.admission().resolve_row(&row)?;
-        let checked = with_bitz(row, checked, &integer)?;
+        let checked = with_bitz(row, checked, &integer, &mut header)?;
         let schedule = row.private_trace_schedule(checked.trace_exponent().get().into());
         let schedule = schedule.map_err(opening_error)?;
         let join = checked.static_geometry();
@@ -764,12 +766,14 @@ fn integer_class(ty: RecordType) -> Option<usize> {
     }
 }
 
-/// `checked` under the BitZ schedule that `row` selects for `shape`. Only the
-/// experimental route selects one, so release refuses integer records.
+/// `checked` under the BitZ schedule that `row` selects for `shape`, with
+/// `header`'s bound repriced for it. Only the experimental route selects one,
+/// so release refuses integer records.
 fn with_bitz<'s>(
     row: &RegistrationDescriptor,
     checked: CheckedInputs<'s, ZkBits>,
     shape: &IntegerShape,
+    header: &mut ClearHeader<'static, u64, Reservation>,
 ) -> Result<CheckedInputs<'s, ZkBits>, BinaryJoltVerifierError> {
     if shape.counts.iter().all(|&count| count == 0) {
         return Ok(checked);
@@ -779,8 +783,10 @@ fn with_bitz<'s>(
         .bitz_zk_schedule(shape)
         .map_err(ProofDecodeError::from)?
     {
-        return checked.with_zk_schedule(&selected);
+        let checked = checked.with_zk_schedule(&selected)?;
+        header.reprice(&checked)?;
+        return Ok(checked);
     }
-    let _ = row;
+    let _ = (row, header);
     Err(ProofDecodeError::from(AdmissionError::RouteUndefined).into())
 }

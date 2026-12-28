@@ -144,6 +144,8 @@ pub struct ArithmeticShape {
     pub(crate) exponent: Arc<ExponentWire>,
     pub sparse: SparseGeometry,
     endpoints: Arc<[(MOpcode, SourceId)]>,
+    /// The work cap of a zero-knowledge schedule, which replaces the version's in replay.
+    pub(crate) zk_work_cap: Option<u64>,
 }
 
 impl ArithmeticShape {
@@ -165,6 +167,13 @@ impl ArithmeticShape {
 
     pub fn auxiliary(&self) -> Option<&AuxSource> {
         self.auxiliary.as_ref()
+    }
+
+    /// `version` under this schedule's work cap.
+    pub(crate) fn version(&self, version: &BitzVersion) -> BitzVersion {
+        let mut version = *version;
+        version.work_budget = self.zk_work_cap.unwrap_or(version.work_budget);
+        version
     }
 
     fn new(placement: &RecordPlacement, plan: BitzPlan) -> Result<Self, ProofDecodeError> {
@@ -267,6 +276,7 @@ impl ArithmeticShape {
             exponent: Arc::new(exponent),
             sparse,
             endpoints: Arc::from(endpoints),
+            zk_work_cap: None,
         })
     }
 }
@@ -581,22 +591,16 @@ impl PreparedInteger {
         self.arithmetic.as_deref()
     }
 
-    /// This preparation with its arithmetic under `plan` on the same layout.
+    /// This preparation with `arithmetic` in place of its own.
     #[cfg(feature = "test-utils")]
-    pub(crate) fn with_plan(
+    pub(crate) fn with_shape(
         &self,
         families: &FamilyDescriptor,
-        plan: BitzPlan,
+        arithmetic: Arc<ArithmeticShape>,
     ) -> Result<Self, ProofDecodeError> {
-        let arithmetic = self
-            .arithmetic
-            .as_ref()
-            .ok_or(ProofDecodeError::ProofShape)?;
-        let arithmetic = ArithmeticShape::from_layout(arithmetic.layout.clone(), plan)?;
         let (placement, _) = Self::placement(families)?;
         let (version, shape) = (self.version, self.shape);
-        let arithmetic = Some(Arc::new(arithmetic));
-        Self::with_arithmetic(families, placement, version, shape, arithmetic, None)
+        Self::with_arithmetic(families, placement, version, shape, Some(arithmetic), None)
     }
 
     #[cfg(feature = "test-utils")]

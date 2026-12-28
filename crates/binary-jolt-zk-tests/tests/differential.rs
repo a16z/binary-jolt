@@ -770,29 +770,32 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     }
 }
 
-// keep: (a) a kind-8 proof of one MUL runs the BitZ front under the row's ZK
-// schedule with its pads, up to the pad-bit claims that wait on `J_bits`.
+// keep: (a) a kind-8 proof of one MUL, with and without Xbigint, runs the BitZ
+// front under the row's ZK schedule and work cap with its pads, in the counting
+// pass before any proof byte, up to the pad-bit claims that wait on `J_bits`.
 #[test]
 fn kind_8_mul_runs_the_bitz_front_with_pads() {
-    let configuration = Configuration::RV64I.with(Addon::M);
-    // MUL x10, x6, x7.
-    let words = vec![0x0273_0533, asm::jolt_success()];
-    let fixture = program_words_fixture_with_facts::<ZkDriver>;
-    let public = ProgramMode::Public;
-    let (statement, zk, witness, _) =
-        fixture(Program::ShiftXor, 1, words, 0, public, configuration);
-    let backend = BinaryJoltBackend::optimized();
-    let seed = Seed::new([7; 32]);
-    let refused = binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
-    assert!(
-        matches!(
-            &refused,
-            Err(BodyError::Entry(EntryError::Verifier(
-                BinaryJoltVerifierError::Integer(FrontError::PadBits)
-            )))
-        ),
-        "{refused:?}"
-    );
+    let m = Configuration::RV64I.with(Addon::M);
+    for configuration in [m, m.with(Addon::Xbigint)] {
+        // MUL x10, x6, x7.
+        let words = vec![0x0273_0533, asm::jolt_success()];
+        let fixture = program_words_fixture_with_facts::<ZkDriver>;
+        let public = ProgramMode::Public;
+        let (statement, zk, witness, _) =
+            fixture(Program::ShiftXor, 1, words, 0, public, configuration);
+        let backend = BinaryJoltBackend::optimized();
+        let seed = Seed::new([7; 32]);
+        let refused = binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
+        assert!(
+            matches!(
+                &refused,
+                Err(BodyError::Entry(EntryError::Verifier(
+                    BinaryJoltVerifierError::Integer(FrontError::PadBits)
+                )))
+            ),
+            "{configuration:?}: {refused:?}"
+        );
+    }
 }
 
 /// The absolute trace `x + x² + … + x^(2^127)`.

@@ -329,6 +329,7 @@ pub(crate) fn verify_arithmetic<B: AsRef<[u8]>, T: SessionTranscript>(
     if !version.includes_xbigint() && layout.is_bigint() {
         return Err(FrontError::Shape);
     }
+    let version = &shape.version(version);
     let modulus =
         prime::verify_planned(transcript, &plan.schedule, version, arithmetic.prime_nonce)?;
     modulus.with_lease(|fq| {
@@ -379,6 +380,7 @@ pub fn verify_arithmetic_stream<T: SessionTranscript, D: StageDomain>(
         return Err(FrontError::Shape.into());
     }
     let schedule = &shape.plan.schedule;
+    let version = &shape.version(version);
     let modulus = prime::verify_stream(transcript, schedule, version, stream)?;
     modulus
         .with_lease(|fq| {
