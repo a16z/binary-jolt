@@ -39,7 +39,7 @@ key derived locally or supplied by that pipeline
   (`Verifier/Admit.lean`), which builds the admitted context from a `Verifier.Statement` whose
   `TrustedProgram` holds the program rows and image. In committed mode the Rust verifier holds the
   program key and its metadata, not the rows. The transcript binds the key digest
-  (`crates/binary-jolt-verifier/src/transcript.rs:128-129`), which `ProgramKey::new_under` hashes
+  (`crates/binary-jolt-verifier/src/transcript.rs:129-130`), which `ProgramKey::new_under` hashes
   over the registration descriptor, the program digest, the metadata and the static key
   (`crates/binary-jolt-verifier/src/key.rs:379-390`, through `write_key`, `key.rs:293-305`). The
   program digest of the key (`ProgramKey::program_digest`,

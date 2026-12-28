@@ -6,9 +6,8 @@
 use crate::sample::SampleWeight;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::whir::challenge::draw_element;
-use binary_jolt_verifier::whir::code::Domain;
 use binary_jolt_verifier::whir::error::{WhirError, WhirPart};
-use binary_jolt_verifier::whir::lanes::{LaneDimensions, Slots};
+use binary_jolt_verifier::whir::lanes::{LaneDimensions, Slots, SourceLanes};
 use binary_jolt_verifier::whir::mask::{absorb_claim, draw_nonzero};
 use binary_jolt_verifier::whir::merkle::check_positions;
 use binary_jolt_verifier::whir::params::Schedule;
@@ -55,7 +54,7 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
             extra: 0,
         };
         [Queries {
-            lanes,
+            lanes: SourceLanes::Private(lanes),
             positions,
             slots,
         }]
@@ -68,7 +67,7 @@ pub fn enter_private_level<T: FieldTranscript<F128> + ProverTranscript>(
 /// A predecessor's positions on its tree, whose `D` coefficients the next
 /// level holds at `slots`.
 pub(crate) struct Queries<'a> {
-    pub(crate) lanes: LaneDimensions,
+    pub(crate) lanes: SourceLanes,
     pub(crate) positions: &'a [usize],
     pub(crate) slots: Slots,
 }
@@ -230,7 +229,7 @@ fn add_queries(
         ];
         for &x in *positions {
             let functional =
-                SampleWeight::new(Domain::Shifted.point(x)?, scale, lanes.transform_log())?;
+                SampleWeight::new(lanes.domain().point(x)?, scale, lanes.transform_log())?;
             for (start, from, n) in runs {
                 let rows = start
                     .checked_add(n)
