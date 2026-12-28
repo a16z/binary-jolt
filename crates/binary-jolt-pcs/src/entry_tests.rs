@@ -531,7 +531,7 @@ fn an_admitted_private_row_opens_through_the_stream() {
         .1;
     let mut ordered = Vec::new();
     proof.write_ordered(&mut ordered, &schedule).unwrap();
-    let bound = BackendWireBound::private(&schedule).unwrap();
+    let bound = BackendWireBound::private(&schedule, None).unwrap();
     assert!(ordered.len() as u64 <= bound.framed_opening_bytes);
     let bridge = u64::from(proof.bridge_nonce.unwrap());
     assert_eq!(ordered[..8], bridge.to_le_bytes());
@@ -586,8 +586,8 @@ fn private_sources_and_the_static_table_open_through_one_join() {
         entry,
         rounds,
     };
-    let geometry = StaticGeometry::new(10, 2).unwrap();
-    let statics = Schedule::static_entrance(12, Queries::Count(3), None).unwrap();
+    let geometry = StaticGeometry::new(9, 2).unwrap();
+    let statics = Schedule::static_entrance(11, 5, Queries::Count(3), None).unwrap();
     let joined = [&sources[..], &[statics]].concat();
     let join = PrivateJoin::new(joined, sites, tail.clone()).unwrap();
     let main = lanes[0].coefficients() - lanes[0].extra();
@@ -597,7 +597,8 @@ fn private_sources_and_the_static_table_open_through_one_join() {
         main: 2 * main,
         extra,
     };
-    assert!(3 * main < 512 && lanes[0].extra() != lanes[1].extra() && join.slots()[2] == slots);
+    let messages = 3 * main + (1 << 6);
+    assert!(messages < 512 && lanes[0].extra() != lanes[1].extra() && join.slots()[2] == slots);
     let (mut rng, initial, suite) = (
         Words(0x3c6e_f372_fe94_f82b),
         Recorded::new(b"join"),
@@ -626,7 +627,7 @@ fn private_sources_and_the_static_table_open_through_one_join() {
         commitments.push(commitment);
         messages.push([packed_rows(&words), extras].concat());
     }
-    let keys = [rng.rows(11), rng.rows(11)].map(|rows| {
+    let keys = [rng.rows(10), rng.rows(10)].map(|rows| {
         let rows = Arc::new(rows.to_vec());
         let (key, state) = commit_static(geometry, &rows, &mut Recorded::new(b"key")).unwrap();
         (key, state, packed_rows(&rows))
@@ -634,7 +635,7 @@ fn private_sources_and_the_static_table_open_through_one_join() {
     messages.push(keys[0].2.clone());
     let prefix = lanes[0].prefix().get() as usize;
     let mut weights: Vec<_> = (0..3).map(|_| rng.elements(prefix)).collect();
-    weights.push(rng.elements(1 << 12));
+    weights.push(rng.elements(1 << 11));
     let weighed = |eta: F128| {
         let shifted = weights
             .iter()

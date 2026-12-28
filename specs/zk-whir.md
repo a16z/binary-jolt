@@ -244,8 +244,15 @@ Both are largest at the largest exponents that descriptor validation admits,
 `n_bc = 28` and `log_K_ram = 32`, where `d_bc = d_ram = 9` and
 `G + I = 770 + 28 log_T`. One row per `log_T`
 prices every program at that maximum, and a smaller program zero-fills
-the pads it does not use. The trace carry is
-`ceil(W/128) + 770 + 28 log_T + 70 + 129`, which is 1,529, 1,585 and 1,641
+the pads it does not use. A committed program's front adds at most
+`515 + 2m + 4 [d_bc ≥ 2]` pads over `2^m` image words, exactly that many when
+`n_bc ≥ 2` and one fewer otherwise, since the lookup then adds no product: the 256 columns of
+each static face, the image batch's input claim and `2m` round fields, the
+lookup's private `H(r)` with its product in the `E(h, r)` chain, and one
+product of the chunk product of `reduce.cycles` with each of the four
+bytecode folds that only a committed program keeps private; the row prices
+it at `m = 26` and `d_bc = 9`, which gives 571. The trace carry is
+`ceil(W/128) + 770 + 28 log_T + 571 + 70 + 129`, which is 2,100, 2,156 and 2,212
 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to
 `n_bc = 24`). The `(n_bc, log_K_ram) = (2, 5)` case of the front's
@@ -767,11 +774,13 @@ At key creation take `μ_s` from
 `crates/binary-jolt-verifier/src/commitment.rs::StaticGeometry::packed_variables`.
 Use `μ_enc=max(5,μ_s)`, appending zero cells after both faces up to
 `2^μ_enc`. This proposed minimum leaves room for the private entrance.
-Apply the width rule of
-`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::static_table`
-to that padded exponent. Fix `k=min(5,μ_enc−2)`, `l=2^k`,
-`K=D=2^(μ_enc−k)` and `n=8K`. Neither the trace horizon nor its
-schedule can change this width. Use cell `l s+u` as coefficient `s`
+Commit the table at the private trace's width
+(`crates/binary-jolt-verifier/src/whir/params.rs::Schedule::private_static`),
+not at the clear width of `Schedule::static_table`: fix `k=3`, `l=8`,
+`K=D=2^(μ_enc−3)` and `n=8K`. A ZK key has its own static slot (S7), so
+the clear static root and clear proofs keep their bytes. Neither the
+trace horizon nor its schedule can change this width, and a trace row
+whose level 0 does not fold 3 variables refuses a committed ZK key. Use cell `l s+u` as coefficient `s`
 of lane `u`. At position `x` hash the evaluations at `β(x)` in
 increasing lane order with the clear static leaf and node rules under
 the key suite. Store leaves in increasing `x` order. Require the
@@ -845,7 +854,11 @@ structural zeros. Only the verifier appends the following checks.
 An imported affine row with terms `a` and constant `b` is the equation
 `⟨a, p⟩ + b = 0`, so its target is `b`. The stages register the trace's tensor
 read as one stage obligation, produced by the last tape event when the stages
-form the trace claim.
+form the trace claim. A committed program's static reads are obligations too,
+in stage order. The lookup obliges its private `H(r)` as a weighted read of the
+bytecode face at its point `r`, with the halt table's lane coefficients, before
+the stall host's exit. The face claims follow the trace read, bytecode before
+image.
 
 **Physical padding.** At each use enumerate the initial private sources
 in source order. Use flat physical cell indices `t=l s+u` before folding.
@@ -1153,8 +1166,10 @@ keeps its selection between a two-source join and two recursions. The
 following is a proposed synchronized entrance for M5, subject to P2 and
 fresh certification. `crates/binary-jolt-verifier/src/whir/verify/private.rs::PrivateTrace::open`
 and `crates/binary-jolt-pcs/src/open/private.rs::open_private` build it
-for private sources and at most one trusted static table, and no
-admitted row carries a join yet.
+for private sources and at most one trusted static table. A committed
+row under the experimental policy joins its trace with its key's static
+table, and release refuses it with `AdmissionError::JoinUncertified`
+until a joint certificate covers it.
 
 1. Require a common entrance width `k` for the sources. Each private
    source has its own `K,D,n,Q` and a nonfinal layout. Fix the static
@@ -1195,12 +1210,24 @@ come from its own `JoinSites`, and its tail has no bridge site. The
 join's wire has the ordered stream form only, in the event order above,
 followed by the tail's ordered opening. The static source's schedule is
 `crates/binary-jolt-verifier/src/whir/params.rs::Schedule::static_entrance`
-of `μ_enc` variables under the row's query rule, and the opening refuses a
+of `μ_enc` variables at the trace's width under the row's query rule, and
+the opening refuses a
 key whose `μ_s` differs from it, so a key with `μ_s < 5` cannot enter until
 the key carries the padded commitment. The static source sends no mask
 claim, draws no `γ` or `ε`, and sends an empty overflow. It folds by each
 common round's `a`, and its leaves authenticate under the clear rule at
 level 0 with no tag.
+
+Until generated joined-site records come with the joint certificate, a
+committed row derives its join's sites from its trace schedule
+(`crates/binary-jolt-verifier/src/whir/synthetic_schedule.rs::Schedule::committed_join`).
+The join's bridge, entry and round sites are the trace's level-0 bridge,
+entry and fold sites. The tail's entry is the trace's first transition, so
+the tail's later sites are the trace's later sites. The experimental policy
+admits a committed row only when every requested trace exponent has a
+level-0 width of 3 and a second level
+(`crates/binary-jolt-verifier/src/admission/descriptor/component_map.rs::joins`).
+This derivation is experimental: release keeps refusing committed rows.
 
 Require certification of shared challenges, including the simultaneous
 candidate lists, static consistency, extra zero padding and all source

@@ -9,7 +9,7 @@ use crate::advice::AdviceError;
 use crate::bitz::auxiliary::{self, AuxError, AuxPending};
 use crate::bitz::front::FrontError;
 use crate::commitment::{
-    BitsCommitmentScheme, BitsGeometry, BitsOpening, OpeningRequest, StaticOpening,
+    BitsCommitmentScheme, BitsGeometry, BitsOpening, Face, OpeningRequest, StaticOpening,
 };
 use crate::continuation::{self, Requests};
 use crate::domain::{StageDomain, TraceRead};
@@ -54,6 +54,20 @@ impl<'wire, T, St, V> Stages<'wire, T, St, V> {
             trace: self.state,
         }
     }
+}
+
+/// The weights `eq(column_point, c)` of the sheet's columns `c`.
+fn column_weights(column_point: &[F128]) -> Vec<F128> {
+    let weight = |c| points::eq_bits(column_point, c);
+    (0..SHEET_COLUMNS).map(weight).collect()
+}
+
+/// The read claim `Σ_c weights[c]·columns[c]` on `domain`.
+fn read_claim<D: StageDomain>(domain: &D, columns: &[D::Value], weights: &[F128]) -> D::Value {
+    let zero = domain.constant(F128::zero());
+    (columns.iter().zip(weights)).fold(zero, |sum, (column, &weight)| {
+        domain.add_scaled(&sum, column, weight)
+    })
 }
 
 /// The trace opening's points and its column values.
@@ -150,18 +164,39 @@ pub(super) fn finish_stages<
         }
     };
     domain.oblige_trace(|domain| {
-        let weight = |c| points::eq_bits(&trace.column_point, c);
-        let zero = domain.constant(F128::zero());
-        let columns = (0..SHEET_COLUMNS).zip(&trace.columns);
-        let value = columns.fold(zero, |sum, (c, column)| {
-            domain.add_scaled(&sum, column, weight(c))
-        });
+        let value = read_claim(domain, &trace.columns, &column_weights(&trace.column_point));
         let read = TraceRead::Columns {
             row_point: trace.row_point.clone(),
             column_point: trace.column_point.clone(),
         };
         (value, read)
     });
+    let geometry = checked.static_geometry();
+    let bytecode = memory
+        .bytecode
+        .face_claim()
+        .map(|claim| (Face::Bytecode, claim));
+    let image = memory
+        .image
+        .as_ref()
+        .map(|image| (Face::Image, image.face_claim()));
+    let faces = bytecode.into_iter().chain(image);
+    let faces = faces.filter_map(|(face, claim)| Some((geometry?.face_offset(face), claim)));
+    for (start, claim) in faces {
+        let weights = column_weights(claim.column_point);
+        domain.oblige_trace(|domain| {
+            let value = read_claim(domain, claim.columns, &weights);
+            let row_point = claim.row_point.to_vec();
+            (
+                value,
+                TraceRead::Face {
+                    start,
+                    row_point,
+                    weights,
+                },
+            )
+        });
+    }
     memory_bytecode::lookup::verify_stream(checked, memory.endpoint.take(), &mut channel, domain)?;
     memory_bytecode::stall::verify_stream(checked, &mut channel, domain)?;
     cut::verify_stream(cut::host(checked), &mut channel, domain)?;

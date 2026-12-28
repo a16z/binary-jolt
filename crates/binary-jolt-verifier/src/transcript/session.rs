@@ -18,9 +18,9 @@ use binary_jolt_integer::Residue;
 use binary_jolt_keccak::{Adapter, Error as KeccakError, Values, VerificationClaim};
 #[cfg(any(test, feature = "test-utils"))]
 use binary_jolt_transcript::RegrindingTranscript;
+use binary_jolt_transcript::{event::domain, LaneKeccak, LaneTranscript};
 #[cfg(feature = "prover")]
 use binary_jolt_transcript::{prepare_public_grind, PreparedPow};
-use binary_jolt_transcript::{LaneKeccak, LaneTranscript};
 use jolt_field::F128;
 #[cfg(feature = "test-utils")]
 use jolt_transcript::IdentityHasher as Shake128;
@@ -486,6 +486,21 @@ impl Session {
             #[cfg(any(test, feature = "test-utils"))]
             public_program: false,
         }
+    }
+
+    /// The `static-key` session of the ZK registry (`specs/zk-formats.md`).
+    pub(crate) fn zk_static_key(identity: Identity, instance: PayloadBuffer) -> Self {
+        Self {
+            id: SessionId::from_bytes(identity.id_for_domain(&domain("static-key"))),
+            instance,
+            #[cfg(any(test, feature = "test-utils"))]
+            public_program: false,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn id(&self) -> &[u8] {
+        self.id.as_ref()
     }
 
     #[cfg(test)]

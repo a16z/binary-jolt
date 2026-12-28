@@ -38,7 +38,7 @@ pub use entry::{
 pub use prime::{PrimeError, PrimeRecording};
 pub use residual::{Equation, Opening, ResidualError, ResidualProof};
 pub use rows::{Counting, Recording};
-pub use scheme::{tree_tag, ZkBits};
+pub use scheme::{tree_tag, StaticSlot, ZkBits};
 
 #[cfg(test)]
 mod tests {

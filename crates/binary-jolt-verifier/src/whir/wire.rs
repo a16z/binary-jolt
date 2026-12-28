@@ -145,7 +145,7 @@ impl JoinEntrance {
         Ok(())
     }
 
-    /// Every site's nonce, the common rounds, each source's mask claim,
+    /// Every site's nonce, the common rounds, each private source's mask claim,
     /// overflow and leaf and sibling counts against `join`.
     fn check_shape(&self, join: &PrivateJoin) -> Result<(), WhirError> {
         let (sites, sources) = (join.sites(), join.sources().len());

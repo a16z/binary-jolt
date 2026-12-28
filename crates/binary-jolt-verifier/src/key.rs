@@ -4,7 +4,7 @@
 //! authenticates a cache supplied by an untrusted party.
 
 pub(crate) mod staged;
-pub use staged::{registered_key_prefix, static_transcript_descriptor};
+pub use staged::{registered_key_prefix, static_transcript_descriptor, ZK_KEY_CONVENTION};
 
 use crate::admission::descriptor::{DescriptorDigest, RegistrationDescriptor, ENVELOPE_VERSION};
 pub use crate::error::KeyError;
