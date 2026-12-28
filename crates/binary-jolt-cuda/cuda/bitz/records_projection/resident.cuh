@@ -1,18 +1,12 @@
 #pragma once
 #include "bitz/schedule.cuh"
-#ifdef __CUDACC__
 #include "bitz/tape.cuh"
-#endif
 #include "bitz/query.cuh"
 #include "bitz/partials.cuh"
 #include "projection.cuh"
 #include "intervals.cuh"
 
-#ifdef __CUDACC__
 #define BJC_FRONT __device__ inline
-#else
-#define BJC_FRONT inline
-#endif
 
 namespace bjc_bitz {
 using U = uint64_t;
@@ -174,10 +168,6 @@ struct TensorTerm {
       value = bjc::f128_mul(value,bjc::f128_add(columns[i],{1^((col >> i)&1),0}));
     return value;
   }
-
-  BJC_FRONT bjc::F128 weight(U bit) const {
-    return bjc::f128_mul(rows[bit & ((U(1) << row_log)-1)],column_weight(bit >> row_log));
-  }
 };
 
 struct PartialTable {
@@ -245,17 +235,9 @@ struct FqTiles {
   const PrimeWord *previous, *tau;
   PrimeWord* pairs;
   U count;
-  PrimeWord *scratch, *wire;
+  PrimeWord* wire;
   Statistics encoding;
   const PrimeReceipt* receipt;
-};
-
-struct StatisticsReceipt {
-  Completion prepared, produced;
-  PrimeWord previous, tau;
-  Phase phase;
-  Statistics encoding;
-  PrimeReceipt prime;
 };
 
 enum class Step { Fresh, Fq, Columns, Forest, Splits, Complete, Failed };
@@ -284,7 +266,6 @@ struct Arithmetic {
   Completion done;
   // Published by the projection columns producer after the metadata and weights passes.
   Completion query_columns;
-  StatisticsReceipt statistics;
   PrimeWord coordinates[48 + 3*AbsorbedClaims::MaxEquations];
   unsigned split_table;
   U split_scratch_fields;
@@ -453,7 +434,6 @@ struct Arithmetic {
     return Status::Ok;
   }
 
-#ifdef __CUDACC__
   __device__ __noinline__ static void run_partials_subsets(
       const BitzTensorSubsetArgs& table, U rank, U stride) {
     const U count = table.rows / table.width;
@@ -476,7 +456,6 @@ struct Arithmetic {
       bjc::bitz_store_partial(columns, run.first + i - run.base, staged_runs);
     }
   }
-#endif
 
   template<class Group>
   BJC_FRONT Status run_partials(const BitzTensorSubsetArgs& t, const BitzResidentColumnArgs& c,
@@ -504,19 +483,9 @@ struct Arithmetic {
     if (end != c.columns || work != map.work || reps != map.representatives)
       return Status::BadPlan;
     // Consume the sealed packets. External views cannot redirect the worker.
-#ifdef __CUDACC__
     run_partials_subsets(table, workers.rank(), workers.size());
     workers.sync();
     run_partials_columns(columns, map, work, workers.rank(), workers.size());
-#else
-    for (U i = workers.rank(); i < table.rows/table.width; i += workers.size())
-      bjc::bitz_tensor_subsets(table,i);
-    workers.sync();
-    for (U i = workers.rank(); i < work; i += workers.size()) {
-      const auto& run = map.find<true>(i);
-      bjc::bitz_store_partial(columns,run.first+i-run.base,nullptr);
-    }
-#endif
     workers.sync();
     // Only the canonical auxiliary payload needs the skipped columns.
     for (U i = 0; i < map.length; ++i) {
@@ -589,11 +558,7 @@ struct Arithmetic {
     const U row_mask = (U(1) << term.row_log) - 1;
     bjc::F128 row_acc{};
     while (bits) {
-#ifdef __CUDACC__
       const unsigned tz = unsigned(__ffsll(static_cast<long long>(bits)) - 1);
-#else
-      const unsigned tz = unsigned(__builtin_ctzll(bits));
-#endif
       bits &= bits - 1;
       const U j = base + tz;
       const U col = j >> term.row_log;
@@ -705,56 +670,40 @@ struct Arithmetic {
         U(aux[split_table-1].data) != a.p[Packed])) return Status::Stale;
     // A bad placed cycle can latch a fault on the first read.
     workers.sync();
-#ifdef __CUDACC__
-    if (blockDim.x == bjc::REDUCE_THREADS && gridDim.x <= split_scratch_fields) {
-      const auto* ends = a.words(Descriptors) + a.count*(sizeof(SplitTerm)/sizeof(U));
-      const U lane = workers.rank(), stride = workers.size();
-      const U capacity = split_scratch_fields/gridDim.x;
-      for (U first = 0; first < a.jobs;) {
-        const U count = a.jobs-first < capacity ? a.jobs-first : capacity;
-        for (U j = 0; j < count; ++j) {
-          const U job = first+j;
-          const U begin = job ? ends[job-1] : 0;
-          bjc::F128 local[1]{};
-          for (U i = begin; i < ends[job]; ++i)
-            local[0] = bjc::f128_add(local[0],weighted_range(a,i,lane,stride));
-          bjc::block_reduce(local,a.scratch()+j*gridDim.x+blockIdx.x);
-          __syncthreads();
-        }
-        workers.sync();
-        const auto complete = input.check();
-        if (complete != Status::Ok) return complete;
-        for (U j = blockIdx.x; j < count; j += gridDim.x) {
-          bjc::F128 total[1]{};
-          for (U b = threadIdx.x; b < gridDim.x; b += blockDim.x)
-            total[0] = bjc::f128_add(total[0],a.scratch()[j*gridDim.x+b]);
-          bjc::F128 out{};
-          bjc::block_reduce(total,&out);
-          if (!threadIdx.x) {
-            projected[completed+first+j].result = out;
-            a.replies()[first+j] = out;
-          }
-          __syncthreads();
-        }
-        workers.sync();
-        first += count;
+    if (blockDim.x != bjc::REDUCE_THREADS || gridDim.x > split_scratch_fields)
+      return Status::BadPlan;
+    const auto* ends = a.words(Descriptors) + a.count*(sizeof(SplitTerm)/sizeof(U));
+    const U lane = workers.rank(), stride = workers.size();
+    const U capacity = split_scratch_fields/gridDim.x;
+    for (U first = 0; first < a.jobs;) {
+      const U count = a.jobs-first < capacity ? a.jobs-first : capacity;
+      for (U j = 0; j < count; ++j) {
+        const U job = first+j;
+        const U begin = job ? ends[job-1] : 0;
+        bjc::F128 local[1]{};
+        for (U i = begin; i < ends[job]; ++i)
+          local[0] = bjc::f128_add(local[0],weighted_range(a,i,lane,stride));
+        bjc::block_reduce(local,a.scratch()+j*gridDim.x+blockIdx.x);
+        __syncthreads();
       }
-      if (!workers.rank()) done = {this,input.expected.generation,completed,a.jobs,packet};
       workers.sync();
-      return input.check();
+      const auto complete = input.check();
+      if (complete != Status::Ok) return complete;
+      for (U j = blockIdx.x; j < count; j += gridDim.x) {
+        bjc::F128 total[1]{};
+        for (U b = threadIdx.x; b < gridDim.x; b += blockDim.x)
+          total[0] = bjc::f128_add(total[0],a.scratch()[j*gridDim.x+b]);
+        bjc::F128 out{};
+        bjc::block_reduce(total,&out);
+        if (!threadIdx.x) {
+          projected[completed+first+j].result = out;
+          a.replies()[first+j] = out;
+        }
+        __syncthreads();
+      }
+      workers.sync();
+      first += count;
     }
-#endif
-    for (U i = workers.rank(); i < a.count*a.tiles; i += workers.size())
-      a.scratch()[i] = weighted_range(a,i/a.tiles,i%a.tiles,a.tiles);
-    workers.sync();
-    const auto complete = input.check();
-    if (complete != Status::Ok) return complete;
-    for (U i = workers.rank(); i < a.jobs; i += workers.size()) {
-      const auto value = split_reply(a,i,0,1);
-      projected[completed+i].result = value;
-      a.replies()[i] = value;
-    }
-    workers.sync();
     if (!workers.rank()) done = {this,input.expected.generation,completed,a.jobs,packet};
     workers.sync();
     return input.check();

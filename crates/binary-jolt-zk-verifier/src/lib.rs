@@ -29,6 +29,7 @@ pub mod opening;
 pub mod prime;
 pub mod residual;
 pub mod rows;
+pub mod run;
 mod scheme;
 
 pub use entry::{
