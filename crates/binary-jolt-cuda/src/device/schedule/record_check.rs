@@ -18,12 +18,13 @@ use crate::bitz::certificate::launch::{CertificateArgs, Operation};
 use crate::bitz::certificate::ScheduledPacket;
 #[cfg(not(feature = "cuda"))]
 use crate::device::ffi::ERROR_NO_DEVICE;
-use crate::device::ffi::{Handle, Status, SUCCESS};
+use crate::device::ffi::{Handle, Status};
+use crate::device::plan::SCRATCH_PARTIALS;
 use crate::device::{DeviceTable, ProofContext, Shape, TableId};
 
 const THREADS: usize = 256;
-const BLOCKS: usize = 1024;
-const COEFFICIENTS: usize = RecordRelation::MAX_DEGREE + 1;
+const BLOCKS: usize = 512;
+const MAX_CACHED_READS: usize = 9;
 const PACKET_FIELDS: usize = 1 << 20;
 
 #[derive(Debug)]
@@ -35,7 +36,6 @@ pub(crate) struct RecordLayout {
     spans: Vec<RecordSpan>,
     packet: TableId<F128>,
     banks: [Option<TableId<F128>>; 2],
-    partials: Option<TableId<F128>>,
 }
 
 fn shape_error() -> ScheduleError {
@@ -69,9 +69,6 @@ impl RecordLayout {
             spans: rects.spans().to_vec(),
             packet: shape.table(PACKET_FIELDS, live.clone())?,
             banks: [bank(shape, 1)?, bank(shape, 2)?],
-            partials: (rounds != 0)
-                .then(|| shape.table(blocks(rows / 2) * COEFFICIENTS, live))
-                .transpose()?,
         })
     }
 
@@ -144,7 +141,6 @@ impl RecordLayout {
                 reserve(a, self.columns * (original_rows >> 1))?,
                 reserve(b, self.columns * (original_rows >> 2))?,
             ],
-            partials: reserve(self.partials, blocks(original_rows / 2) * COEFFICIENTS)?,
         })
     }
 }
@@ -159,7 +155,6 @@ pub(crate) struct RecordTables<'a> {
     packet: DeviceTable<F128>,
     offsets: [usize; 4],
     banks: [Option<DeviceTable<F128>>; 2],
-    partials: Option<DeviceTable<F128>>,
 }
 
 #[derive(Clone, Copy)]
@@ -169,17 +164,19 @@ struct ScheduledCertificate {
     expression: CertificateArgs,
     source: *const c_void,
     target: *mut c_void,
+    cache_aux: *mut c_void,
     challenge: *const c_void,
     coefficient: *const c_void,
     out: *mut c_void,
-    partials: *mut c_void,
+    scratch: Handle,
+    scratch_partials: u64,
     blocks: u32,
     degree: u32,
     first: u32,
     count: u32,
 }
 
-const _: () = assert!(size_of::<ScheduledCertificate>() == 240);
+const _: () = assert!(size_of::<ScheduledCertificate>() == 256);
 
 impl ScheduledCertificate {
     fn new(
@@ -189,6 +186,7 @@ impl ScheduledCertificate {
         columns: u32,
         degree: u8,
         source: *const c_void,
+        expr_table: u64,
     ) -> Self {
         Self {
             projection: CertificateArgs {
@@ -199,7 +197,7 @@ impl ScheduledCertificate {
                 columns,
             },
             expression: CertificateArgs {
-                p: [source.addr() as u64, e_index, e_values, 0],
+                p: [expr_table, e_index, e_values, 0],
                 n: [rows as u64, 0, 0, 0],
                 challenge: [0; 2],
                 operation: Operation::Round,
@@ -207,10 +205,12 @@ impl ScheduledCertificate {
             },
             source,
             target: ptr::null_mut(),
+            cache_aux: ptr::null_mut(),
             challenge: ptr::null(),
             coefficient: ptr::null(),
             out: ptr::null_mut(),
-            partials: ptr::null_mut(),
+            scratch: ptr::null_mut(),
+            scratch_partials: SCRATCH_PARTIALS,
             blocks: blocks(rows / 2) as u32,
             degree: u32::from(degree),
             first: 0,
@@ -222,7 +222,6 @@ impl ScheduledCertificate {
 #[derive(Clone, Copy)]
 #[repr(u32)]
 enum ScheduledOp {
-    Bind,
     Round,
     Outputs,
 }
@@ -231,7 +230,6 @@ impl RecordTables<'_> {
     pub(crate) fn member(&self) -> BoundMember<'_> {
         let mut inputs = vec![self.committed_rows, &self.packet];
         inputs.extend(self.banks.iter().flatten());
-        inputs.extend(self.partials.as_ref());
         BoundMember {
             inputs,
             emit: Box::new(|slots, step| self.emit(slots, step)),
@@ -253,7 +251,7 @@ impl RecordTables<'_> {
                 slots.input(self.banks[index % 2].as_ref().ok_or(Failure::TableShape)?)
             })
         };
-        let args = |rows, source| {
+        let make_args = |rows, source: *const c_void, expr_table| {
             let mut args = ScheduledCertificate::new(
                 committed,
                 [p_index, p_values, e_index, e_values],
@@ -261,32 +259,45 @@ impl RecordTables<'_> {
                 columns,
                 self.layout.degree,
                 source,
+                expr_table,
             );
             args.coefficient = coefficient;
             args.out = out;
+            args.scratch = slots.scratch();
             args
         };
+        let can_cache = self.layout.rounds >= 3 && self.layout.outputs() <= MAX_CACHED_READS;
         match step {
             LocalStep::Round(round) => {
                 if round >= self.layout.rounds {
                     return Err(Failure::TableShape);
                 }
                 let rows = original >> round;
-                let source = bank(round)?;
-                if let Some(previous) = round.checked_sub(1) {
-                    let mut bind = args(rows * 2, bank(previous)?);
-                    bind.target = source.cast_mut();
-                    bind.challenge = slots.draw(round)?;
-                    let status = launch(&bind, ScheduledOp::Bind, stream);
-                    if status != SUCCESS {
-                        return Ok((status, self.layout.degree));
+                let mut args = if round == 0 {
+                    let mut args = make_args(rows, ptr::null(), 0);
+                    if can_cache {
+                        args.target = bank(1)?.cast_mut();
+                        args.cache_aux = bank(2)?.cast_mut();
                     }
-                }
-                let mut round = args(rows, source);
-                let partials = self.partials.as_ref().ok_or(Failure::TableShape)?;
-                round.partials = slots.input(partials)?.cast_mut();
+                    args
+                } else {
+                    let target = bank(round)?;
+                    let source = if round == 1 {
+                        ptr::null()
+                    } else {
+                        bank(round - 1)?
+                    };
+                    let mut args = make_args(rows, source, target.addr() as u64);
+                    args.target = target.cast_mut();
+                    args.challenge = slots.draw(round)?;
+                    if round == 1 && can_cache {
+                        args.cache_aux = bank(2)?.cast_mut();
+                    }
+                    args
+                };
+                args.blocks = blocks(rows / 2) as u32;
                 Ok((
-                    launch(&round, ScheduledOp::Round, stream),
+                    launch(&args, ScheduledOp::Round, stream),
                     self.layout.degree,
                 ))
             }
@@ -298,11 +309,12 @@ impl RecordTables<'_> {
                     return Err(Failure::TableShape);
                 }
                 let mut reply = if let Some(last) = self.layout.rounds.checked_sub(1) {
-                    let mut reply = args(2, bank(last)?);
+                    let source = bank(last)?;
+                    let mut reply = make_args(2, source, source.addr() as u64);
                     reply.challenge = slots.draw(last + 1)?;
                     reply
                 } else {
-                    args(1, ptr::null())
+                    make_args(1, ptr::null(), 0)
                 };
                 reply.first = first as u32;
                 reply.count = len as u32;
