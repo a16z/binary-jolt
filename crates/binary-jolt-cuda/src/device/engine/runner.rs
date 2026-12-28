@@ -44,6 +44,27 @@ fn ensure_slice(
     ensure(offset.checked_add(len).is_some_and(|e| e <= cap), msg)
 }
 
+fn ensure_pending_outputs(
+    pending: &Range<usize>,
+    tail_written: &[(usize, usize)],
+    first_output: usize,
+    len: usize,
+) -> Result<(), EngineError> {
+    let end = first_output
+        .checked_add(len)
+        .ok_or(EngineError::Shape("output range overflow"))?;
+    ensure(
+        len > 0 && first_output >= pending.start && end <= pending.end,
+        "output write outside pending absorption span",
+    )?;
+    ensure(
+        !tail_written
+            .iter()
+            .any(|&(s, e)| first_output < e && s < end),
+        "output write overlaps tail terminal outputs",
+    )
+}
+
 fn check_phase_summand(phase: &PhaseDecl, summand: SummandKind) -> Result<(), EngineError> {
     let ok = match phase.kind {
         PhaseKind::Gruen { summand: s } => summand.is_gruen() && s == summand,
@@ -127,6 +148,8 @@ pub struct ExternalLaunch<'a> {
     lowered: &'a LoweredSchedule,
     data_base: *mut c_void,
     tables: &'a [VerifiedTable],
+    pending_outputs: Range<usize>,
+    tail_written: &'a [(usize, usize)],
     sink: Option<RoundSink>,
 }
 
@@ -188,12 +211,14 @@ impl ExternalLaunch<'_> {
             .cast_const())
     }
 
-    /// Writable device pointer to `len` contiguous computed output slots starting at `first_output`.
+    /// Writable device pointer to `len` contiguous computed output slots starting at `first_output`
+    /// within the currently pending output absorption span.
     pub fn output_slot_ptr(
         &self,
         first_output: usize,
         len: usize,
     ) -> Result<*mut c_void, EngineError> {
+        ensure_pending_outputs(&self.pending_outputs, self.tail_written, first_output, len)?;
         let slot = self.lowered.contiguous_output_slot(first_output, len)?;
         Ok(self
             .data_base
@@ -504,6 +529,10 @@ pub struct BatchSession<'a> {
     members: DeviceTable<MemberState>,
     tail_members: DeviceTable<TailMember>,
     partials: DeviceTable<F128>,
+    next_exit: usize,
+    post_absorbed: bool,
+    tail_ran: bool,
+    tail_terminals: Vec<(usize, usize)>,
 }
 
 impl<'a> BatchSession<'a> {
@@ -549,7 +578,22 @@ impl<'a> BatchSession<'a> {
             members,
             tail_members,
             partials,
+            next_exit: 0,
+            post_absorbed: false,
+            tail_ran: false,
+            tail_terminals: Vec::new(),
         })
+    }
+
+    fn pending_output_range(&self) -> Range<usize> {
+        if let Some(exit) = self.lowered.exits.get(self.next_exit) {
+            exit.first_output..exit.first_output + exit.output_count
+        } else if !self.post_absorbed {
+            self.lowered.post_first_output()..self.lowered.output_count()
+        } else {
+            let end = self.lowered.output_count();
+            end..end
+        }
     }
 
     pub fn decl(&self) -> &BatchDecl {
@@ -609,7 +653,7 @@ impl<'a> BatchSession<'a> {
             self.run_ops_internal(0..self.lowered.prefix_end, 0)?;
         }
         let grinds = self.lowered.prefix_grinds.clone();
-        self.run_grinds(&grinds, 0)
+        self.run_grinds(&grinds)
     }
 
     /// Runs any cooperative grinds that follow a completed round's `RoundSink` span.
@@ -623,10 +667,11 @@ impl<'a> BatchSession<'a> {
             return Ok(());
         }
         let grinds = plan.grinds.clone();
-        self.run_grinds(&grinds, u32::from(plan.native_degree))
+        self.run_grinds(&grinds)
     }
 
-    /// Runs a mid-batch exit span (computed absorbs, optional `RestartClaim`, and any grinds).
+    /// Runs a mid-batch exit span (computed absorbs, optional `RestartClaim`, and any grinds)
+    /// and closes that exit's pending output span.
     pub fn run_exit(&mut self, exit_idx: usize) -> Result<(), EngineError> {
         let exit = self
             .lowered
@@ -634,14 +679,26 @@ impl<'a> BatchSession<'a> {
             .get(exit_idx)
             .ok_or(EngineError::Shape("exit index out of bounds"))?
             .clone();
+        ensure(
+            exit_idx == self.next_exit,
+            "exit index out of order or already absorbed",
+        )?;
         if exit.op_begin < exit.op_end {
             self.run_ops_internal(exit.op_begin..exit.op_end, 0)?;
         }
-        self.run_grinds(&exit.grinds, 0)
+        self.run_grinds(&exit.grinds)?;
+        self.next_exit += 1;
+        Ok(())
     }
 
-    /// Runs the schedule postfix ops (`Op::Absorb` of computed outputs through `Finish`).
+    /// Runs the schedule postfix ops (`Op::Absorb` of computed outputs through `Finish`)
+    /// and closes the postfix output span.
     pub fn run_post(&mut self) -> Result<(), EngineError> {
+        ensure(
+            self.next_exit == self.lowered.exits.len(),
+            "cannot absorb postfix before pending mid-batch exits",
+        )?;
+        ensure(!self.post_absorbed, "postfix outputs already absorbed")?;
         let total = self.lowered.commands.len() as u32;
         let stop = self
             .lowered
@@ -652,7 +709,9 @@ impl<'a> BatchSession<'a> {
             self.run_ops_internal(self.lowered.post_begin..stop, 0)?;
         }
         let grinds = self.lowered.post_grinds.clone();
-        self.run_grinds(&grinds, 0)
+        self.run_grinds(&grinds)?;
+        self.post_absorbed = true;
+        Ok(())
     }
 
     /// Writes `member_idx`'s scaled running claim after `challenge_round` into computed
@@ -666,6 +725,12 @@ impl<'a> BatchSession<'a> {
         ensure(
             member_idx < self.decl.members.len(),
             "member index out of bounds",
+        )?;
+        ensure_pending_outputs(
+            &self.pending_output_range(),
+            &self.tail_terminals,
+            output_index,
+            1,
         )?;
         let challenge_slot =
             self.lowered
@@ -696,7 +761,7 @@ impl<'a> BatchSession<'a> {
     }
 
     /// Copies `len` device fields from `source[offset..offset + len]` into contiguous computed
-    /// output slots starting at `first_output`.
+    /// output slots starting at `first_output` within the pending output absorption span.
     pub fn write_output_from_table(
         &mut self,
         first_output: usize,
@@ -707,6 +772,12 @@ impl<'a> BatchSession<'a> {
         ensure(
             len > 0 && u32::try_from(len).is_ok(),
             "invalid output copy length",
+        )?;
+        ensure_pending_outputs(
+            &self.pending_output_range(),
+            &self.tail_terminals,
+            first_output,
+            len,
         )?;
         ensure_slice(
             offset,
@@ -1147,15 +1218,9 @@ impl<'a> BatchSession<'a> {
                 let phase = member
                     .phase_at(local_round)
                     .ok_or(EngineError::Shape("missing phase for active round"))?;
-                ensure(
-                    s.blocks > 0
-                        && s.blocks <= MAX_BLOCKS
-                        && (s.blocks as usize) * 3 <= self.partials.len(),
-                    "external sink block count exceeds partials scratch capacity",
-                )?;
                 let mut flags = if s.reset_wire { SINK_RESET_WIRE } else { 0 }
                     | if s.finish_round { SINK_FINISH_ROUND } else { 0 };
-                let (tau_ptr, mode) = match s.mode {
+                let (tau_ptr, mode, fields_per_block) = match s.mode {
                     ExternalSinkMode::GruenCubic { tau, at_one } => {
                         ensure(
                             matches!(phase.kind, PhaseKind::Gruen { .. }) && s.member_degree == 3,
@@ -1175,7 +1240,7 @@ impl<'a> BatchSession<'a> {
                         if member.initial_claim_known {
                             flags |= SINK_CLAIM_KNOWN;
                         }
-                        (tau.device(), SINK_GRUEN_CUBIC)
+                        (tau.device(), SINK_GRUEN_CUBIC, 3usize)
                     }
                     ExternalSinkMode::Deg2Direct => {
                         ensure(
@@ -1184,7 +1249,7 @@ impl<'a> BatchSession<'a> {
                                 && s.member_degree == 2,
                             "Deg2Direct sink requires a Plain phase with degree >= 2",
                         )?;
-                        (ptr::null(), SINK_DEG2_DIRECT)
+                        (ptr::null(), SINK_DEG2_DIRECT, 3usize)
                     }
                     ExternalSinkMode::DirectPoly => {
                         ensure(
@@ -1194,9 +1259,21 @@ impl<'a> BatchSession<'a> {
                                 && s.member_degree <= phase.degree,
                             "DirectPoly sink degree outside declared phase bound",
                         )?;
-                        (ptr::null(), SINK_DIRECT_POLY)
+                        (
+                            ptr::null(),
+                            SINK_DIRECT_POLY,
+                            usize::from(s.member_degree) + 1,
+                        )
                     }
                 };
+                ensure(
+                    s.blocks > 0
+                        && s.blocks <= MAX_BLOCKS
+                        && (s.blocks as usize)
+                            .checked_mul(fields_per_block)
+                            .is_some_and(|n| n <= self.partials.len()),
+                    "external sink block count exceeds partials scratch capacity",
+                )?;
                 Some(self.make_sink(
                     tau_ptr,
                     s.member_idx,
@@ -1230,6 +1307,8 @@ impl<'a> BatchSession<'a> {
         let ctx = self.ctx;
         let lowered = self.lowered;
         let data_base = self.data.device_mut();
+        let pending_outputs = self.pending_output_range();
+        let tail_written = &self.tail_terminals;
         let mut callback_err = None;
         let submit = self.ctx.launch_leases(call, all.iter().copied(), |stream| {
             let view = ExternalLaunch {
@@ -1238,6 +1317,8 @@ impl<'a> BatchSession<'a> {
                 lowered,
                 data_base,
                 tables: &verified,
+                pending_outputs: pending_outputs.clone(),
+                tail_written,
                 sink: checked_sink,
             };
             match launch(&view) {
@@ -1263,6 +1344,12 @@ impl<'a> BatchSession<'a> {
         specs: &[TailMemberSpec<'_>],
         inline_post: bool,
     ) -> Result<(), EngineError> {
+        ensure(!self.post_absorbed, "postfix outputs already absorbed")?;
+        ensure(!self.tail_ran, "tail already executed for this session")?;
+        ensure(
+            self.next_exit == self.lowered.exits.len(),
+            "cannot run tail before absorbing pending mid-batch exits",
+        )?;
         let total_rounds = self.lowered.rounds.len();
         ensure(
             start_batch_round < total_rounds,
@@ -1309,8 +1396,9 @@ impl<'a> BatchSession<'a> {
         let mut guard = LaunchGuard::new(self)?;
         let mut host_members = vec![TailMember::empty(); self.decl.members.len()];
         let mut seen = vec![false; self.decl.members.len()];
+        let mut terminal_ranges = Vec::with_capacity(specs.len());
         for spec in specs {
-            let tm = self.encode_tail_member(
+            let (tm, term_range) = self.encode_tail_member(
                 start_batch_round,
                 total_rounds,
                 spec,
@@ -1318,6 +1406,9 @@ impl<'a> BatchSession<'a> {
                 &mut guard,
             )?;
             host_members[spec.member_idx] = tm;
+            if let Some(range) = term_range {
+                terminal_ranges.push(range);
+            }
         }
         for (mi, member) in self.decl.members.iter().enumerate() {
             ensure(
@@ -1325,15 +1416,16 @@ impl<'a> BatchSession<'a> {
                 "missing tail specification for active member",
             )?;
         }
+        terminal_ranges.sort_unstable();
+        for pair in terminal_ranges.windows(2) {
+            ensure(
+                pair[0].1 <= pair[1].0,
+                "overlapping tail terminal output intervals",
+            )?;
+        }
         let leases = guard.finish()?;
         self.ctx.write_host(&self.tail_members, &host_members)?;
 
-        let final_challenge_slot = self
-            .lowered
-            .rounds
-            .last()
-            .and_then(|plan| plan.challenge_slot)
-            .unwrap_or(ABSENT);
         let (post_op_begin, post_op_end) = if inline_post {
             (self.lowered.post_begin(), self.lowered.command_count())
         } else {
@@ -1350,17 +1442,21 @@ impl<'a> BatchSession<'a> {
             round_prev_challenge,
             start_batch_round: start_batch_round as u32,
             num_tail_rounds: num_tail_rounds as u32,
-            final_challenge_slot,
             post_op_begin,
             post_op_end,
-            reserved: 0,
         };
         // SAFETY: member banks, eq/tau tables, outputs, and dynamic TailMember table are validated.
         unsafe {
             self.submit_raw("bje_tail_run", &leases, |s| {
                 ops::bje_tail_run(&raw const args, s)
-            })
+            })?;
         }
+        self.tail_ran = true;
+        self.tail_terminals = terminal_ranges;
+        if inline_post {
+            self.post_absorbed = true;
+        }
+        Ok(())
     }
 
     /// Performs the single batch-boundary receipt readback and decodes the [`Run`].
@@ -1431,7 +1527,7 @@ impl<'a> BatchSession<'a> {
         spec: &TailMemberSpec<'b>,
         seen: &mut [bool],
         guard: &mut LaunchGuard<'b>,
-    ) -> Result<TailMember, EngineError> {
+    ) -> Result<(TailMember, Option<(usize, usize)>), EngineError> {
         let member = self
             .decl
             .members
@@ -1590,7 +1686,7 @@ impl<'a> BatchSession<'a> {
             bank_b[k] = spec.bank_b[k].device_mut().addr() as u64;
         }
 
-        let (out_slot, lanes, first_col, extra_addr, chal) = match spec.terminal {
+        let (out_slot, lanes, first_col, extra_addr, chal, term_range) = match spec.terminal {
             Some(t) => {
                 ensure(
                     t.lanes > 0
@@ -1599,6 +1695,8 @@ impl<'a> BatchSession<'a> {
                             .is_some_and(|e| e <= cols),
                     "tail terminal column slice out of bounds",
                 )?;
+                let post_range = self.lowered.post_first_output()..self.lowered.output_count();
+                ensure_pending_outputs(&post_range, &[], t.first_output, t.lanes as usize)?;
                 let out_slot = self
                     .lowered
                     .contiguous_output_slot(t.first_output, t.lanes as usize)?;
@@ -1616,33 +1714,43 @@ impl<'a> BatchSession<'a> {
                     }
                     None => 0u64,
                 };
-                (out_slot, t.lanes, t.first_col, extra_addr, chal)
+                (
+                    out_slot,
+                    t.lanes,
+                    t.first_col,
+                    extra_addr,
+                    chal,
+                    Some((t.first_output, t.first_output + t.lanes as usize)),
+                )
             }
-            None => (ABSENT, 0, 0, 0, ABSENT),
+            None => (ABSENT, 0, 0, 0, ABSENT, None),
         };
 
-        Ok(TailMember {
-            bank_a,
-            bank_b,
-            tau: tau_addr,
-            eq: eq_addr,
-            terminal_extra: extra_addr,
-            lo_offsets,
-            hi_offsets,
-            lo_bits,
-            pairs: spec.pairs,
-            cols: cols as u32,
-            summand: spec.summand as u32,
-            active_in_a: u32::from(spec.active_in_a),
-            local_step: 0,
-            active_log_t,
-            terminal_out_slot: out_slot,
-            terminal_lanes: lanes,
-            terminal_first_col: first_col,
-            needs_entry_bind: u32::from(spec.needs_entry_bind),
-            flags,
-            terminal_challenge_slot: chal,
-        })
+        Ok((
+            TailMember {
+                bank_a,
+                bank_b,
+                tau: tau_addr,
+                eq: eq_addr,
+                terminal_extra: extra_addr,
+                lo_offsets,
+                hi_offsets,
+                lo_bits,
+                pairs: spec.pairs,
+                cols: cols as u32,
+                summand: spec.summand as u32,
+                active_in_a: u32::from(spec.active_in_a),
+                local_step: 0,
+                active_log_t,
+                terminal_out_slot: out_slot,
+                terminal_lanes: lanes,
+                terminal_first_col: first_col,
+                needs_entry_bind: u32::from(spec.needs_entry_bind),
+                flags,
+                terminal_challenge_slot: chal,
+            },
+            term_range,
+        ))
     }
 
     fn run_ops_internal(
@@ -1674,11 +1782,7 @@ impl<'a> BatchSession<'a> {
         }
     }
 
-    fn run_grinds(
-        &mut self,
-        grinds: &[(PositiveGrind, Range<u32>)],
-        native_width: u32,
-    ) -> Result<(), EngineError> {
+    fn run_grinds(&mut self, grinds: &[(PositiveGrind, Range<u32>)]) -> Result<(), EngineError> {
         for &(grind, ref after) in grinds {
             let ops_ptr = self.commands.device().cast::<EngineCommand>();
             let data_ptr = self.data_ptr();
@@ -1691,10 +1795,8 @@ impl<'a> BatchSession<'a> {
                     ops::bje_schedule_grind(
                         ops_ptr,
                         grind.op_index,
-                        grind.op_index,
                         data_ptr,
                         state_ptr,
-                        native_width,
                         scratch_ptr,
                         sms,
                         grind.bits,
@@ -1703,7 +1805,7 @@ impl<'a> BatchSession<'a> {
                 })?;
             }
             if !after.is_empty() {
-                self.run_ops_internal(after.clone(), native_width)?;
+                self.run_ops_internal(after.clone(), 0)?;
             }
         }
         Ok(())

@@ -31,9 +31,10 @@ use crate::{
 
 mod records;
 mod table;
+pub(super) use records::recycle_slab;
 use records::{
     check_and_rebase_fragment, merge_execution_records_reusing, preallocate_task_records,
-    recycle_slab, IntegerBuffers, SpareExpansion,
+    IntegerBuffers, SpareExpansion,
 };
 pub(super) use stream::{
     Chunk0StreamConfig, Chunk0StreamExpander, PendingPreExpandedChunk, STREAM_BATCH_SEGMENTS,
@@ -490,7 +491,13 @@ impl PlannedChunk {
             self.slab_recycle.take().as_ref(),
         );
         self.fragments = Vec::new();
-        self.fragment_record_offsets = Vec::new();
+        let mut offsets = std::mem::take(&mut self.fragment_record_offsets);
+        if let Some(tx) = self.offsets_recycle.take() {
+            if offsets.capacity() != 0 {
+                offsets.clear();
+                let _ = tx.try_send(offsets);
+            }
+        }
         let integer_records = buffers.finish();
         let mut port_words = Vec::with_capacity(results.len());
         let mut precompile_parts = record_precompiles.then(|| Vec::with_capacity(results.len()));

@@ -34,32 +34,51 @@ pub(super) fn prove<S: BitsCommitmentScheme>(
     let (tables, committed) = tables(checked, Some(rows))?;
     let mut a = equality_table(&h)?;
     let mut b = tables.weighted(draw(transcript)?);
-    let (mut r, mut nonce) = (Vec::with_capacity(h.len()), Vec::new());
+    let mut r = Vec::with_capacity(h.len());
     let mut events = Numbered::new(STAGE);
     for round in 0..h.len() {
         let coefficients = pair_sums(&mut a, &mut b, r.last().copied())
             .map_err(SumcheckError::backend)
             .map_err(ProverError::from)?;
-        let event = events.next(Message::Round, Encoding::Vector, DEGREE);
-        let sent = sends.send(&event, &coefficients);
-        wire.fields(STAGE, &sent);
-        absorb_send(transcript, &sent);
-        nonce.clear();
-        grind_round::<F128, _>(DEGREE, round, &mut nonce, transcript).map_err(ProverError::from)?;
-        if let Some(word) = nonce.first() {
-            wire.append(STAGE, "nonce", &word.to_le_bytes());
-        }
-        r.push(
-            transcript
-                .challenge()
-                .map_err(BinaryJoltVerifierError::from)?,
-        );
+        let at = (&mut events, DEGREE, round);
+        r.push(send_round(at, &coefficients, (transcript, wire), sends)?);
     }
     if committed {
         let halt = [tables.at(&r)?.1.ok_or_else(shape)?];
         let sent = sends.send(&events.next(Message::Output, Encoding::Vector, 1), &halt);
         wire.fields(STAGE, &sent);
         absorb_send(transcript, &sent);
+    }
+    Ok(())
+}
+
+/// Sends one round of compressed coefficients, grinds its site and draws its challenge.
+pub(super) fn send_round(
+    (events, degree, round): (&mut Numbered<'static>, usize, usize),
+    coefficients: &[F128],
+    (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
+    sends: &mut impl Sends<F128>,
+) -> Result<F128, BinaryJoltProverError> {
+    let event = events.next(Message::Round, Encoding::Vector, degree);
+    let sent = sends.send(&event, coefficients);
+    wire.fields(event.stage, &sent);
+    absorb_send(transcript, &sent);
+    grind(event.stage, (degree, round), (transcript, wire))?;
+    Ok(transcript
+        .challenge()
+        .map_err(BinaryJoltVerifierError::from)?)
+}
+
+/// Grinds a site of `loss` and writes its nonce when the difficulty is positive.
+pub(super) fn grind(
+    stage: &'static str,
+    (loss, round): (usize, usize),
+    (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
+) -> Result<(), BinaryJoltProverError> {
+    let mut nonce = Vec::new();
+    grind_round::<F128, _>(loss, round, &mut nonce, transcript).map_err(ProverError::from)?;
+    for word in nonce {
+        wire.append(stage, "nonce", &word.to_le_bytes());
     }
     Ok(())
 }

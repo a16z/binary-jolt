@@ -20,6 +20,26 @@ use std::convert::Infallible;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
+/// The private trace read that a deferred opening claim names
+/// (`specs/zk-hidden-shape.md`, "Shape columns and check order", rule 4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TraceRead {
+    /// The trace's tensor evaluation at `row_point` and `column_point`.
+    Columns {
+        row_point: Vec<F128>,
+        column_point: Vec<F128>,
+    },
+    /// Cycle column `column` of the role's shape columns at `point`, or with
+    /// `shift` its successor with value 1 at row `T`.
+    Cycle {
+        column: usize,
+        point: Vec<F128>,
+        shift: bool,
+    },
+    /// The packed increment word `Inc` at `point`.
+    Increment { point: Vec<F128> },
+}
+
 /// A vector whose original wire message is absorbed after the terminal check.
 pub struct Bound<V> {
     pub values: Vec<V>,
@@ -98,10 +118,10 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
     /// that undoes per-element transformations keys them by this identity.
     fn receive(&mut self, _event: &EventId<'_>) {}
 
-    /// Registers the trace claim `Σ_c eq(column_point, c)·columns[c]` as the
-    /// next deferred opening claim, produced by the last event on the tape.
-    /// The clear verifier opens the claim itself.
-    fn oblige_trace(&mut self, _columns: &[Self::Value], _column_point: &[F128]) {}
+    /// Registers the value and trace read that `obligation` gives as the next
+    /// deferred opening claim, produced by the last event on the tape. The
+    /// clear verifier opens its claims itself and never calls `obligation`.
+    fn oblige_trace(&mut self, _obligation: impl FnOnce(&Self) -> (Self::Value, TraceRead)) {}
 
     /// Notes a planned skip or absorb in tape order; it takes no read.
     fn step(&mut self, _event: &EventId<'_>, _action: Action) {}

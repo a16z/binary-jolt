@@ -12,13 +12,15 @@ use crate::commitment::{
     BitsCommitmentScheme, BitsGeometry, BitsOpening, OpeningRequest, StaticOpening,
 };
 use crate::continuation::{self, Requests};
-use crate::domain::StageDomain;
+use crate::domain::{StageDomain, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
+use crate::points;
 use crate::proof::stream::ProofChannel;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use crate::proof::stream::{ProofReads, ReadSection};
+use crate::stages::memory::cut;
 use crate::stages::{
     memory::{bytecode as memory_bytecode, image as memory_image, prefix as memory_prefix},
     reduce::cycles::{
@@ -30,8 +32,8 @@ use crate::stages::{
 use crate::statement::CheckedInputs;
 use crate::transcript::SessionTranscript;
 use crate::whir::{error::WhirError, merkle::MerkleScratch, verify::WhirVerifierState, WhirBits};
-use binary_jolt_arith::LOG_SHEET_COLUMNS;
-use jolt_field::F128;
+use binary_jolt_arith::{LOG_SHEET_COLUMNS, SHEET_COLUMNS};
+use jolt_field::{Zero, F128};
 
 /// The trace claim and the memory claims that the stages leave for the
 /// openings, with the rest of the session.
@@ -50,8 +52,6 @@ impl<'wire, T, St, V> Stages<'wire, T, St, V> {
             transcript: self.channel.transcript,
             stream: self.channel.stream,
             trace: self.state,
-            row_point: self.trace.row_point,
-            column_point: self.trace.column_point,
         }
     }
 }
@@ -82,8 +82,8 @@ pub(super) fn verify_stream<
     open(checked, stages, scratch)
 }
 
-/// `reduce.cycles`, the column continuation or sheet fold and a zero-knowledge
-/// row's endpoint lookup and advice host, through the last draw before the openings.
+/// `reduce.cycles`, the column continuation or sheet fold and a zero-knowledge row's
+/// endpoint lookup and stall, cut and advice hosts, through the last draw before the openings.
 pub(super) fn finish_stages<
     'wire,
     S: BitsCommitmentScheme,
@@ -149,8 +149,22 @@ pub(super) fn finish_stages<
             columns: folded.columns.into_owned(),
         }
     };
-    domain.oblige_trace(&trace.columns, &trace.column_point);
+    domain.oblige_trace(|domain| {
+        let weight = |c| points::eq_bits(&trace.column_point, c);
+        let zero = domain.constant(F128::zero());
+        let columns = (0..SHEET_COLUMNS).zip(&trace.columns);
+        let value = columns.fold(zero, |sum, (c, column)| {
+            domain.add_scaled(&sum, column, weight(c))
+        });
+        let read = TraceRead::Columns {
+            row_point: trace.row_point.clone(),
+            column_point: trace.column_point.clone(),
+        };
+        (value, read)
+    });
     memory_bytecode::lookup::verify_stream(checked, memory.endpoint.take(), &mut channel, domain)?;
+    memory_bytecode::stall::verify_stream(checked, &mut channel, domain)?;
+    cut::verify_stream(cut::host(checked), &mut channel, domain)?;
     // No joint opening binds the advice host's exit yet.
     memory_prefix::verify_stream(memory.prefix.take(), &mut channel, domain)?;
     Ok(Stages {

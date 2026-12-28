@@ -153,13 +153,13 @@ pub struct PositiveGrind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoundOpPlan {
     pub batch_round: usize,
-    pub round_op_index: u32,
     /// Native joint degree (`1..=MAX_DEGREE`), selecting the wire's omitted slot.
     pub native_degree: u8,
     /// Scheduled compressed wire width (`>= native_degree`), stored in `cmd.b`.
     pub scheduled_width: u32,
-    /// Ops `[round_op_index, op_end)` executed after this round's polynomial is ready,
-    /// stopping before any positive grind, mid-batch exit, next round, or postfix boundary.
+    /// Ops `[op_begin, op_end)` starting at `Op::AbsorbRound` executed after this round's
+    /// polynomial is ready, stopping before any positive grind, mid-batch exit, next round,
+    /// or postfix boundary.
     pub op_begin: u32,
     pub op_end: u32,
     /// Cooperative grinds between `op_end` and the round's stop boundary, each paired
@@ -520,7 +520,6 @@ impl LoweredSchedule {
             let (op_end, grinds) = split_grinds(round_op..round_stop, &positive_grinds);
             rounds.push(RoundOpPlan {
                 batch_round: r,
-                round_op_index: round_op,
                 native_degree,
                 scheduled_width,
                 op_begin: round_op,

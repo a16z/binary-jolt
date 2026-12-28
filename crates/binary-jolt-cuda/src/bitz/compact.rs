@@ -94,9 +94,8 @@ impl Geometry {
     }
 }
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 pub(crate) mod test_support {
-    #[cfg(feature = "cuda")]
     use super::CompactSource;
 
     pub(crate) const SOURCE: CompactSource = CompactSource {

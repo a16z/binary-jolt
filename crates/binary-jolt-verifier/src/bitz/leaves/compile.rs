@@ -248,7 +248,7 @@ pub(super) fn classes_for_tables(
                 .map(|source| source.class)
                 .collect()
         } else {
-            if auxiliary.tables().get(table - 1).is_none() {
+            if auxiliary.table(table).is_none() {
                 return Err(LeavesError::Table);
             }
             vec![PieceClass::Auxiliary(table)]
@@ -717,8 +717,7 @@ fn claim<R: AsRef<[F128]> + Into<Vec<F128>>, C: AsRef<[F128]> + Into<Vec<F128>>,
             layout.log_bits()
         } else {
             auxiliary
-                .tables()
-                .get(term.table - 1)
+                .table(term.table)
                 .map(|table| usize::from(table.log_bits()))
                 .ok_or(LeavesError::Table)?
         };

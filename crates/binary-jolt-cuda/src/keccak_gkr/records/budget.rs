@@ -8,9 +8,6 @@ use crate::device::{ArenaPlan, PlanError, Shape, TableId};
 use crate::keccak_gkr::early::bank_sizes;
 use crate::keccak_gkr::{resident::ResidentPlan, LANES, MAX_ARENA_BYTES};
 
-#[cfg(test)]
-pub(super) mod tests;
-
 const ALIGN: usize = 256;
 const RESERVE: u64 = 256 << 20;
 

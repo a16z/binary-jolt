@@ -244,12 +244,10 @@ mod launch {
         pub(crate) round_prev_challenge: [u32; MAX_TAIL_ROUNDS],
         pub(crate) start_batch_round: u32,
         pub(crate) num_tail_rounds: u32,
-        pub(crate) final_challenge_slot: u32,
         pub(crate) post_op_begin: u32,
         pub(crate) post_op_end: u32,
-        pub(crate) reserved: u32,
     }
-    const _: () = assert!(size_of::<TailArgs>() == 248);
+    const _: () = assert!(size_of::<TailArgs>() == 240);
 
     #[repr(C)]
     #[derive(Clone, Copy, Debug)]
@@ -362,11 +360,9 @@ mod launch {
             pub(crate) fn bje_schedule_ops(args: *const ScheduleOpsArgs, stream: Handle) -> Status;
             pub(crate) fn bje_schedule_grind(
                 ops: *const EngineCommand,
-                begin: u32,
                 index: u32,
                 data: *mut c_void,
                 state: *mut BatchState,
-                native_width: u32,
                 scratch: *mut c_void,
                 sms: u32,
                 bits: u32,
