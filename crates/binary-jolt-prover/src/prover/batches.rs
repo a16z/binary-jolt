@@ -31,6 +31,7 @@ pub(crate) mod gf;
 mod lookup;
 pub(super) mod openings;
 mod prefix;
+pub(super) mod stall;
 
 pub(crate) mod family_inputs;
 mod header;
@@ -533,6 +534,12 @@ fn prove_from_outer<
     #[cfg(not(target_os = "zkvm"))]
     let mut prepared_ports = None;
     let mut endpoint = None;
+    let stall_column = (checked.is_zero_knowledge())
+        .then(|| stall::column(checked, witness.layout(), witness.host_bits()?))
+        .transpose()?;
+    let stall_read = (stall_column.as_deref())
+        .map(|column| stall::read(column, router_cycles_output.r_3()))
+        .transpose()?;
     let mut staged = || {
         tracing::info_span!("rv64i.take_bytecode")
             .in_scope(|| kernels.apply_state(TakeBytecode))
@@ -540,12 +547,15 @@ fn prove_from_outer<
         step!("memory.bytecode");
         observe("memory.bytecode");
         let result = tracing::info_span!("rv64i.memory.bytecode").in_scope(|| {
-            endpoint = exchange_endpoint(checked, &mut transcript, &mut ClearDomain, |event| {
-                let lanes = endpoint_bits(checked)?;
-                let sent = sends.send(event, &lanes).into_owned();
-                wire.fields("endpoint", &sent);
-                Ok((lanes, sent))
-            })?;
+            let r_3 = router_cycles_output.r_3();
+            endpoint =
+                exchange_endpoint(checked, r_3, &mut transcript, &mut ClearDomain, |event| {
+                    let mut lanes = endpoint_bits(checked)?;
+                    lanes.extend(stall_read);
+                    let sent = sends.send(event, &lanes).into_owned();
+                    wire.fields("endpoint", &sent);
+                    Ok((lanes, sent))
+                })?;
             let stage = proving.memory_bytecode_stream(
                 checked,
                 kernels,
@@ -557,6 +567,7 @@ fn prove_from_outer<
                     memory_read: &memory_read_output,
                     memory_value: &memory_value_output,
                     bigint_lanes,
+                    stall: stall_read,
                 },
                 |_transcript, kernels, _wire, _sends| {
                     #[cfg(not(target_os = "zkvm"))]
@@ -954,6 +965,10 @@ fn prove_from_outer<
     drop(sheet_fold);
     let rows = &preprocessing.statics.rows;
     lookup::prove(checked, endpoint, rows, (&mut transcript, &mut wire), sends)?;
+    if let Some(column) = &stall_column {
+        let trace = (witness.layout(), witness.host_bits()?);
+        stall::prove(checked, column, trace, (&mut transcript, &mut wire), sends)?;
+    }
     prefix::prove(prefix, (&mut transcript, &mut wire), sends)?;
     sends.conclude(&mut transcript, &mut wire)?;
     step!("request");

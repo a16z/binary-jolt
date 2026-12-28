@@ -39,32 +39,14 @@ pub enum CompactError {
     Shape,
     #[error("the trace domain must be a power of two addressable by u32 cycle pointers")]
     TraceDomain,
-    #[cfg(all(test, feature = "test-utils"))]
-    #[error("cycle pointer {pointer} is outside trace domain {trace_rows}")]
-    Pointer { pointer: u32, trace_rows: u64 },
     #[error("a compact allocation size exceeds the supported address space")]
     Overflow,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "constructed by host fixture packers in tests")
-    )]
-    #[error("the compact ingress host allocation failed")]
-    HostAllocation,
     #[error("a catalogue left or right form can reach 2^126")]
     IntegerBound,
     #[error("the compact record epoch or native source identity differs")]
     Identity,
     #[error("the compact record layout or modulus differs")]
     Binding,
-}
-
-/// Live rows in little-endian logical-bit order, with one cycle pointer per row.
-#[cfg(all(test, feature = "test-utils"))]
-#[derive(Clone, Copy)]
-pub struct CompactClassInput<'a> {
-    pub opcode: MOpcode,
-    pub logical: &'a [u8],
-    pub cycles: &'a [u32],
 }
 
 /// The caller's native-source binding for one proof execution. The host adapter
@@ -132,62 +114,6 @@ impl PayloadLayout {
             .filter(|&n| n <= isize::MAX as usize)
             .ok_or(CompactError::Overflow)?;
         Ok(offset..*end)
-    }
-
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(crate) fn pack(
-        &self,
-        trace_rows: u64,
-        inputs: &[CompactClassInput<'_>],
-    ) -> Result<Vec<u8>, CompactError> {
-        check_trace_domain(trace_rows)?;
-        if inputs.len() != self.classes.len() {
-            return Err(CompactError::Shape);
-        }
-        let mut classes = [None; MOpcode::ALL.len()];
-        for input in inputs {
-            if classes[input.opcode as usize].replace(input).is_some() {
-                return Err(CompactError::Shape);
-            }
-        }
-        for span in &self.classes {
-            let input = classes[span.opcode as usize].ok_or(CompactError::Shape)?;
-            if input.cycles.len() != span.records || input.logical.len() != span.logical.len() {
-                return Err(CompactError::Shape);
-            }
-        }
-        let mut payload = Vec::new();
-        payload
-            .try_reserve_exact(self.bytes)
-            .map_err(|_| CompactError::HostAllocation)?;
-        payload.resize(self.bytes, 0);
-        for span in &self.classes {
-            let input = classes[span.opcode as usize].ok_or(CompactError::Shape)?;
-            let used = span.opcode.class().logical_bits() % 8;
-            if used != 0
-                && input
-                    .logical
-                    .chunks_exact(span.stride)
-                    .any(|row| row.last().is_some_and(|byte| byte >> used != 0))
-            {
-                return Err(CompactError::Shape);
-            }
-            payload[span.logical.clone()].copy_from_slice(input.logical);
-            for (&pointer, output) in input
-                .cycles
-                .iter()
-                .zip(payload[span.pointers.clone()].as_chunks_mut::<4>().0)
-            {
-                if u64::from(pointer) >= trace_rows {
-                    return Err(CompactError::Pointer {
-                        pointer,
-                        trace_rows,
-                    });
-                }
-                output.copy_from_slice(&pointer.to_le_bytes());
-            }
-        }
-        Ok(payload)
     }
 }
 

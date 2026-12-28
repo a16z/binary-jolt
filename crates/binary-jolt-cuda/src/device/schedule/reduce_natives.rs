@@ -39,25 +39,17 @@ use std::ops::RangeInclusive;
 use std::ptr;
 
 mod composite;
-#[cfg(any(test, feature = "test-utils"))]
-mod host;
 mod inputs;
 mod launch;
-#[cfg(any(test, feature = "test-utils"))]
-mod model;
 #[cfg(feature = "cuda")]
 pub(crate) use composite::PrelaunchedRound0;
 pub use composite::{
     CompositeDeclaration, CompositeFamily, CompositeMembers, PreparedComposite, ReduceComposite,
 };
-#[cfg(any(test, feature = "test-utils"))]
-pub use host::NativesHost;
 pub(crate) use inputs::constants;
 pub use inputs::NativesInputs;
 pub(crate) use launch::{Cuda, NativesCore, NativesRegions};
 pub use launch::{Kernels, Launch, NativesArgs};
-#[cfg(any(test, feature = "test-utils"))]
-pub use model::{Emulator, Memory};
 
 use binary_jolt_arith::{BitsRow, Chunk, Layout, MAX_CHUNKS, SHEET_COLUMNS};
 use binary_jolt_transcript::schedule::{

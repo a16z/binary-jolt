@@ -19,7 +19,8 @@ use binary_jolt_kernels::router::claims::{
     MAX_PACKED_READ_BITS,
 };
 use binary_jolt_kernels::router::cycle::{
-    AttachmentGroup, AttachmentTerm, CycleAttachmentChannel, CycleAttachments, SparseCycleColumn,
+    AttachmentGroup, AttachmentTerm, CycleAttachmentChannel, CycleAttachments, CycleColumnStorage,
+    SparseCycleColumn,
 };
 use binary_jolt_kernels::router::lift::{
     source_lift_deferred, source_lift_deferred_with, DeferredCycleLift, RetainedWordLifts, WordTile,
@@ -37,10 +38,17 @@ use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::sync::Weak;
 
+pub(crate) struct JoinedProjections {
+    registrations: Vec<Option<CycleProjectionData>>,
+    unprojected_weights: Vec<(usize, SparseCycleColumn)>,
+    has_any_projection: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct CycleCompletion {
     channel: OnceLock<CompletionChannel>,
     extraction: OnceLock<CycleReadClaims>,
+    joined: OnceLock<JoinedProjections>,
 }
 
 enum CompletionChannel {
@@ -77,12 +85,53 @@ impl CycleCompletion {
             .get()
             .ok_or_else(|| RouterAdapterError::Unfinished.into())
     }
+
+    pub(crate) fn publish_joined_projections(
+        &self,
+        joined: JoinedProjections,
+    ) -> Result<(), KernelError<F128>> {
+        self.joined.set(joined).map_err(|_| KernelError::Lifecycle {
+            resource: "router cycle terms",
+            violation: LifecycleViolation::AlreadyTaken,
+        })
+    }
 }
 
 pub(crate) struct CycleProjectionData {
     pub gathers: Vec<SourceGather>,
     pub alphas: Vec<F128>,
     pub record_cycles: Arc<Vec<usize>>,
+}
+
+impl CycleProjectionData {
+    fn as_spec(&self) -> CycleProjectionSpec<'_> {
+        CycleProjectionSpec {
+            gathers: &self.gathers,
+            alphas: &self.alphas,
+            record_cycles: &self.record_cycles,
+        }
+    }
+}
+
+fn clone_sparse_column(column: &SparseCycleColumn) -> Result<SparseCycleColumn, KernelError<F128>> {
+    let log_t = column.domain_len().trailing_zeros() as usize;
+    let entries = match column.storage() {
+        CycleColumnStorage::Sparse(support) => support
+            .segments()
+            .flat_map(|(indices, values)| {
+                indices
+                    .iter()
+                    .zip(values)
+                    .map(|(&index, &value)| (index as usize, value))
+            })
+            .collect(),
+        CycleColumnStorage::Dense(values) => values
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &value)| (!value.is_zero()).then_some((index, value)))
+            .collect(),
+    };
+    SparseCycleColumn::new(log_t, entries).map_err(KernelError::backend)
 }
 
 pub(crate) struct RegisterCycleTerms {
@@ -106,6 +155,40 @@ impl<D: DigitWord> CycleState<D> {
                 resource: "router cycle terms",
                 violation: LifecycleViolation::AlreadyTaken,
             })
+        }
+    }
+}
+
+/// Borrowed per-registration projection specs and isolated unprojected weights
+/// for a router-cycle batch (joined or unjoined).
+pub type DeviceCycleProjections<'a> = (
+    Vec<Option<CycleProjectionSpec<'a>>>,
+    Vec<(usize, &'a SparseCycleColumn)>,
+);
+
+impl RegisterCycleTerms {
+    /// Returns the bridge's mapped-gather projections across all joined
+    /// registrations, together with any unprojected sparse cycle weights
+    /// sharing this batch.
+    pub(crate) fn device_projections(&self) -> Option<DeviceCycleProjections<'_>> {
+        if let Some(joined) = self.completion.joined.get() {
+            if !joined.has_any_projection {
+                return None;
+            }
+            let registrations = joined
+                .registrations
+                .iter()
+                .map(|proj| proj.as_ref().map(CycleProjectionData::as_spec))
+                .collect();
+            let unprojected = joined
+                .unprojected_weights
+                .iter()
+                .map(|(slot, weight)| (*slot, weight))
+                .collect();
+            Some((registrations, unprojected))
+        } else {
+            let proj = self.projection.as_ref()?;
+            Some((vec![Some(proj.as_spec())], Vec::new()))
         }
     }
 }
@@ -142,12 +225,16 @@ impl<D: DigitWord> BinaryProofState<D> {
         let CycleState::Registered(terms) = &self.cycle else {
             return None;
         };
-        let proj = terms.projection.as_ref()?;
-        Some(CycleProjectionSpec {
-            gathers: &proj.gathers,
-            alphas: &proj.alphas,
-            record_cycles: &proj.record_cycles,
-        })
+        terms.projection.as_ref().map(CycleProjectionData::as_spec)
+    }
+
+    /// The bridge's mapped-gather projections across all joined registrations,
+    /// together with any unprojected sparse cycle weights sharing this batch.
+    pub fn device_cycle_projections(&self) -> Option<DeviceCycleProjections<'_>> {
+        let CycleState::Registered(terms) = &self.cycle else {
+            return None;
+        };
+        terms.device_projections()
     }
 }
 
@@ -330,7 +417,26 @@ impl RegisterCycleTerms {
 
     /// Return the source slots for the appended registration and the number
     /// of reads preceding it in the wire stream.
+    #[cfg(test)]
     pub(crate) fn join(&mut self, other: Self) -> Result<(Vec<usize>, usize), KernelError<F128>> {
+        self.join_inner(other, None)
+    }
+
+    /// Joins `other` into `self` while preserving per-registration device
+    /// projection metadata in `joined`.
+    pub(crate) fn join_with_projections(
+        &mut self,
+        other: Self,
+        joined: &mut Option<JoinedProjections>,
+    ) -> Result<(Vec<usize>, usize), KernelError<F128>> {
+        self.join_inner(other, Some(joined))
+    }
+
+    fn join_inner(
+        &mut self,
+        other: Self,
+        joined: Option<&mut Option<JoinedProjections>>,
+    ) -> Result<(Vec<usize>, usize), KernelError<F128>> {
         if self.r_bit != other.r_bit {
             return Err(KernelError::Lifecycle {
                 resource: "router cycle terms",
@@ -340,33 +446,81 @@ impl RegisterCycleTerms {
         if other.has_extra_weights()
             || other.columns.len() != other.weights.len()
             || self.columns.len() != self.weights.len()
+            || self.completion.joined.get().is_some()
+            || other.completion.joined.get().is_some()
         {
             return Err(KernelError::InvariantViolation {
                 reason: "expected an unjoined router cycle registration",
             });
         }
+        let index = SourceIndex::new(self.columns.iter().map(|column| column.source))
+            .map_err(KernelError::backend)?;
+        for (column, weights) in other.columns.iter().zip(&other.weights) {
+            if index
+                .lookup(column.source)
+                .is_some_and(|slot| self.weights[slot].domain_len() != weights.domain_len())
+            {
+                return Err(KernelError::InvariantViolation {
+                    reason: "joined cycle weight domain mismatch",
+                });
+            }
+        }
+        let self_projection = self.projection.take();
+        let other_projection = other.projection;
+        let mut joined_entry = if let Some(slot) = joined {
+            let entry = slot.get_or_insert_with(|| {
+                let has_any = self_projection.is_some();
+                JoinedProjections {
+                    registrations: vec![self_projection],
+                    unprojected_weights: Vec::new(),
+                    has_any_projection: has_any,
+                }
+            });
+            if !entry.has_any_projection && other_projection.is_some() {
+                for (col_slot, weight) in self.weights.iter().enumerate() {
+                    entry
+                        .unprojected_weights
+                        .push((col_slot, clone_sparse_column(weight)?));
+                }
+                if let Some(extra) = &self.extra_weights {
+                    for (col_slot, weight) in extra {
+                        entry
+                            .unprojected_weights
+                            .push((*col_slot, clone_sparse_column(weight)?));
+                    }
+                }
+                entry.has_any_projection = true;
+            }
+            Some(entry)
+        } else {
+            None
+        };
+        let record_other_unprojected = joined_entry
+            .as_deref()
+            .is_some_and(|entry| entry.has_any_projection)
+            && other_projection.is_none();
         if other.extra_weights.is_some() && self.extra_weights.is_none() {
             self.extra_weights = Some(Vec::new());
         }
-        self.projection = None;
         let reads = self.reads.order.len();
         let read_columns = self.reads.columns.len();
-        let index = SourceIndex::new(self.columns.iter().map(|column| column.source))
-            .map_err(KernelError::backend)?;
         let mut slots = Vec::with_capacity(other.columns.len());
         for (column, weights) in other.columns.into_iter().zip(other.weights) {
             if let Some(slot) = index.lookup(column.source) {
+                if let Some(entry) = joined_entry
+                    .as_deref_mut()
+                    .filter(|_| record_other_unprojected)
+                {
+                    entry
+                        .unprojected_weights
+                        .push((slot, clone_sparse_column(&weights)?));
+                }
                 // Both columns hold the same trace values; keep the one
                 // already read, so the lift fetches no row twice.
                 if column.values.retained_bytes() > self.columns[slot].values.retained_bytes() {
                     self.columns[slot] = column;
                 }
                 if let Some(extra) = &mut self.extra_weights {
-                    if self.weights[slot].domain_len() != weights.domain_len() {
-                        return Err(KernelError::InvariantViolation {
-                            reason: "joined cycle weight domain mismatch",
-                        });
-                    }
                     extra.push((slot, weights));
                 } else {
                     self.weights[slot]
@@ -375,10 +529,22 @@ impl RegisterCycleTerms {
                 }
                 slots.push(slot);
             } else {
-                slots.push(self.columns.len());
+                let slot = self.columns.len();
+                if let Some(entry) = joined_entry
+                    .as_deref_mut()
+                    .filter(|_| record_other_unprojected)
+                {
+                    entry
+                        .unprojected_weights
+                        .push((slot, clone_sparse_column(&weights)?));
+                }
+                slots.push(slot);
                 self.columns.push(column);
                 self.weights.push(weights);
             }
+        }
+        if let Some(entry) = joined_entry {
+            entry.registrations.push(other_projection);
         }
         self.reads.columns.extend(other.reads.columns);
         self.reads.order.extend(

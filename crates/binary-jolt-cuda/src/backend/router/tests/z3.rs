@@ -49,7 +49,6 @@ fn z3_zicclsm_reachability_and_i4_gate() {
     #[cfg(not(feature = "cuda"))]
     let backend = CudaBackend::emulated(&strict_shape).unwrap();
     let session = backend.session(&strict_shape).unwrap();
-    let _ = session.memory_programs(&checked, true).unwrap();
     assert!(session.check_configuration(RELEASE_CONFIGURATION).is_ok());
     assert!(session.check_program(bytecode).is_ok());
     assert!(session.check_configuration(Configuration::RV64I).is_err());

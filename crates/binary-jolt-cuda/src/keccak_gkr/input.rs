@@ -1,21 +1,20 @@
 //! Map a joint domain to two block-aligned prefixes without materializing the gap.
 
-use binary_jolt_keccak::{Shape, Witness};
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+use binary_jolt_keccak::Shape;
+#[cfg(feature = "cuda")]
+use binary_jolt_keccak::Witness;
+#[cfg(feature = "cuda")]
 use jolt_field::F128;
 
 #[cfg(feature = "cuda")]
-use super::CudaDriver;
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use super::HostDriver;
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
-use super::KeccakGkrBackend;
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+use super::launch::{Address, Driver};
+#[cfg(feature = "cuda")]
+use super::{CudaDriver, KeccakGkrBackend, KeccakGkrInputs, LANES};
+use super::{Groups, KeccakGkrError, BLOCK};
+#[cfg(feature = "cuda")]
 use crate::device::DeviceTable;
 
-use super::launch::{Address, Driver};
-use super::{Groups, KeccakGkrError, KeccakGkrInputs, BLOCK, LANES};
-
+#[cfg(feature = "cuda")]
 type State = [u64; LANES];
 
 pub(super) fn partition_counts(
@@ -30,17 +29,20 @@ pub(super) fn partition_counts(
     }
 }
 
+#[cfg(feature = "cuda")]
 enum Source<'a> {
     Committed(&'a Witness),
     Slices([&'a [State]; 2]),
 }
 
+#[cfg(feature = "cuda")]
 pub(super) struct Lanes<'a> {
     pub shape: Shape,
     pub counts: [usize; 2],
     source: Source<'a>,
 }
 
+#[cfg(feature = "cuda")]
 impl<'a> Lanes<'a> {
     pub(super) fn new(inputs: KeccakGkrInputs<'a>) -> Result<Self, KeccakGkrError> {
         match inputs {
@@ -128,7 +130,7 @@ impl<'a> Lanes<'a> {
     }
 }
 
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 impl KeccakGkrBackend {
     /// Seed the joint table and open the final permutation lanes at the low routing point.
     pub(crate) fn shared(
@@ -167,16 +169,10 @@ impl KeccakGkrBackend {
             },
             _ => return Err(KeccakGkrError::Partitions),
         };
-        #[cfg(feature = "cuda")]
         let driver = Box::new(match arena {
             Some(table) => CudaDriver::in_arena(table),
             None => CudaDriver::open(ordinal)?,
         });
-        #[cfg(not(feature = "cuda"))]
-        let driver = {
-            let _ = ordinal;
-            Box::new(HostDriver::new(arena)?)
-        };
         let mut backend = Self::seed(driver, source, Some(point))?;
         let outputs = backend.download_field(
             backend.buffers.opening + size_of::<[F128; LANES]>() as u64,

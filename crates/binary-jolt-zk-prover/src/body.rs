@@ -20,7 +20,8 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::{
-    prove_with_front, ProverPreprocessing, TraceCommit, TraceOpeningRequest, WitnessAdmission,
+    prove_with_front, stall_column, ProverPreprocessing, TraceCommit, TraceOpeningRequest,
+    WitnessAdmission,
 };
 use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescriptor};
 use binary_jolt_verifier::advice::AdvicePolicy;
@@ -38,8 +39,8 @@ use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::WhirBits;
 use binary_jolt_zk_common::rows::ObligationId;
-use binary_jolt_zk_common::{Object, Profile, Role, CATALOGUE, F128};
-use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError, TraceRead};
+use binary_jolt_zk_common::{ClearSends, Object, Profile, Role, Sends, CATALOGUE, F128};
+use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
     session, write_header, Context, EntryError, Front, ResidualError, ZkBits, COMMITMENT_MARKER,
@@ -136,26 +137,29 @@ type MainRows = Arc<[[u64; 4]]>;
 /// A committed private trace and what its opening needs: level 0's main rows
 /// and carried fields, the later levels, the shape that places the private
 /// fields, the plan's obligations and the residual's claims, which the
-/// hiding sink sets.
+/// hiding sink sets. Only tests set `pack`, which changes the packing
+/// messages; it is the identity otherwise.
 pub struct TraceState {
     state: ProverState,
     values: (MainRows, Vec<F128>),
     later: Vec<FreshLevel>,
     shape: (Schedule, (u32, usize), usize),
     claims: (Vec<ObligationId>, Claims),
+    pack: fn(&mut [F128]),
 }
 
 impl TraceState {
-    /// Runs the finalizer and the packing reduction on the trace claim of
-    /// `request`, opens the trace from the packing claim, and sends the
-    /// opening section (`specs/zk-whir.md`, "Opening event order").
+    /// Runs the finalizer and the packing reduction on the recorded
+    /// obligations, opens the trace from the packing claim, and sends the
+    /// opening section (`specs/zk-whir.md`, "Opening event order"). The
+    /// request only selects the public opening.
     fn open<T: PreparedTranscript>(
         self,
         request: TraceOpeningRequest<'_, '_, ZkDriver>,
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), BodyError> {
-        let TraceOpeningRequest::Public(trace) = request else {
+        let TraceOpeningRequest::Public(_) = request else {
             return Err(BodyError::Layout);
         };
         let (obligations, claims) = self.claims;
@@ -164,20 +168,16 @@ impl TraceState {
         let (main, carried) = self.values;
         let mut values = packed_rows(&main);
         values.extend(carried);
-        let reads = [TraceRead {
-            row_point: trace.row_point,
-            column_point: trace.column_point,
-        }];
         let mut bytes = Vec::new();
         let joint = submit(
             take(&claims)?,
             &obligations,
-            &reads,
             at,
             transcript,
             grind(&mut bytes),
         )?;
-        let u = joint.messages(&values);
+        let mut u = joint.messages(&values);
+        (self.pack)(&mut u);
         bytes.extend(u.iter().flat_map(|f| f.to_raw().to_le_bytes()));
         let packing = joint.pack(u, transcript, grind(&mut bytes))?;
         let a = at.response(&values, packing.delta());
@@ -214,6 +214,34 @@ pub fn prove(
     backend: &BinaryJoltBackend,
     seed: Seed,
 ) -> Result<Vec<u8>, BodyError> {
+    let identity: (_, fn(&mut [F128])) = (ClearSends, |_| {});
+    prove_sending(preprocessing, statement, witness, backend, seed, identity)
+}
+
+/// [`prove`] under `changes`: the sink changes each padded send, and the
+/// function the packing messages, before the proof writes and binds them.
+/// Rejection tests send a wrong field this way and finish the proof honestly,
+/// with every later grind and opening on the changed transcript.
+#[cfg(feature = "test-utils")]
+pub fn prove_changed<S: Sends<F128>>(
+    preprocessing: &ProverPreprocessing<ZkDriver>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
+    backend: &BinaryJoltBackend,
+    seed: Seed,
+    changes: (S, fn(&mut [F128])),
+) -> Result<Vec<u8>, BodyError> {
+    prove_sending(preprocessing, statement, witness, backend, seed, changes)
+}
+
+fn prove_sending<S: Sends<F128>>(
+    preprocessing: &ProverPreprocessing<ZkDriver>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
+    backend: &BinaryJoltBackend,
+    seed: Seed,
+    (after, pack): (S, fn(&mut [F128])),
+) -> Result<Vec<u8>, BodyError> {
     let verifier = preprocessing.verifier();
     let row = verifier.admission().selected_row();
     let digest = row.digest();
@@ -241,11 +269,16 @@ pub fn prove(
         cells,
         tree,
         carry,
-    } = secrets((n_bc, shape.0.get()), &plan, &mut stream)?;
+    } = secrets(
+        (n_bc, shape.0.get()),
+        &stall_column(&checked, witness.layout(), witness.bits())?,
+        &plan,
+        &mut stream,
+    )?;
     let later = later(front.schedule(), &tree, &mut stream, &nonce)?;
     let record =
         |bytes: &[u8]| -> Result<Recorded, RecordError> { Ok(front.rows(&plan, bytes, &context)?) };
-    let mut hiding = Hiding::new(record, &plan, (&pads, &cells));
+    let mut hiding = Hiding::with(record, &plan, (&pads, &cells), after);
     let private = (pads.len() + cells.len(), hiding.claims());
     let obligations = plan.obligations().to_vec();
     let commit = |rows: &[[u64; 4]], transcript: &mut BinaryJoltTranscript| {
@@ -267,6 +300,7 @@ pub fn prove(
             later,
             shape: (schedule, (shape.0.get().into(), n_bc), private),
             claims: (obligations, claims),
+            pack,
         };
         Ok((frame, state))
     };
@@ -296,18 +330,23 @@ struct Secrets<'s> {
 }
 
 /// The [`Secrets`] of a front with bytecode exponent `n_bc` at `log_T` from
-/// its session `stream`.
+/// its session `stream`. The shape stream holds the `stall` column after the
+/// endpoint bits `f, h`, which stay zero because no check opens them.
 fn secrets<'s>(
     (n_bc, log_T): (usize, u8),
+    stall: &[bool],
     plan: &Plan,
     stream: &mut Session<'s>,
 ) -> Result<Secrets<'s>, BodyError> {
     let pads = pads(plan, stream)?;
     let cells = cells(plan, stream)?;
     let tree = stream.standalone(Object::Trace)?;
-    // S4's shape columns do not exist yet, so the shape stream is zero.
     let W = shape_cells(log_T.into(), n_bc).ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
+    for (i, _) in stall.iter().enumerate().filter(|(_, &p)| p) {
+        let bit = 64 + n_bc + i;
+        *carry.get_mut(bit / 128).ok_or(BodyError::Layout)? += F128::from_raw(1 << (bit % 128));
+    }
     carry.extend([&pads[..], &cells, &tree.bridge()?].concat());
     Ok(Secrets {
         pads,

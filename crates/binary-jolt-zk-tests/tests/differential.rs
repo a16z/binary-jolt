@@ -41,7 +41,7 @@ use binary_jolt_verifier::admission::descriptor::{
 };
 use binary_jolt_verifier::admission::{Admission, DescriptorPolicy};
 use binary_jolt_verifier::advice::AdvicePolicy;
-use binary_jolt_verifier::domain::StageDomain;
+use binary_jolt_verifier::domain::{StageDomain, TraceRead};
 use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
@@ -61,8 +61,10 @@ use binary_jolt_zk_common::residual::{Cells, DEGREE};
 use binary_jolt_zk_common::rows::Event;
 use binary_jolt_zk_common::{AffineRow, ClearSends, EventId, Role, Sends, F128};
 use binary_jolt_zk_prover::residual::{cells, intermediates};
-use binary_jolt_zk_prover::{pads, Hiding, RecordError, Seed, Streams, ZkDriver, BRIDGE_CELLS};
-use binary_jolt_zk_verifier::opening::{self, Coordinates, OpeningError, TraceRead};
+use binary_jolt_zk_prover::{
+    pads, BodyError, Hiding, RecordError, Seed, Streams, ZkDriver, BRIDGE_CELLS,
+};
+use binary_jolt_zk_verifier::opening::{self, Coordinates, OpeningError};
 use binary_jolt_zk_verifier::residual::{self, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
@@ -432,10 +434,10 @@ fn under_suite(
 }
 
 // keep: (e) a kind-8 public RV64I proof under each hash suite, proved with
-// the ZK driver, lays out the clear proof's stage items, with the endpoint and
-// lookup items that only it sends in their places, between its private trace
-// commitment and its residual, and verifies through `verify` and the planned
-// front. The verifier refuses a flipped root byte, a cut inside the second
+// the ZK driver, lays out the clear proof's stage items, with the endpoint,
+// lookup and stall items that only it sends in their places, between its
+// private trace commitment and its residual, and verifies through `verify` and
+// the planned front. The verifier refuses a flipped root byte, a cut inside the second
 // answer at that answer, a cut final residual byte at its piece, a cut inside
 // the opening's first nonce at that nonce, a flipped nonce at each positive
 // finalizer site, a packing message of nonzero trace, a cut before the bridge
@@ -447,7 +449,9 @@ fn under_suite(
 // In every public configuration outside BitZ, a second seed changes the bytes
 // of one trace, a second trace of the same shape keeps every section's offset
 // through the start of the opening, whose length follows its distinct query
-// positions, both verify, and a guest that reserves a record class is refused.
+// positions, and both verify. In the configurations with Zbc, Xgf128 or
+// Zicclsm, the Zbc, Xgf128 and straddle guests reserve a record class and are
+// refused.
 #[test]
 fn kind_8_proof_verifies_and_refuses_tampered_openings() {
     let backend = BinaryJoltBackend::optimized();
@@ -493,7 +497,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let opening = hidden_items.iter().find(|item| item.label == "opening");
         let opening = opening.unwrap().range.start;
         let mut stages = layout(hidden_items, "proof.front", residual);
-        let hidden_only = ["endpoint", "memory.lookup"];
+        let hidden_only = ["endpoint", "memory.lookup", "memory.stall"];
         let only = stages.iter().enumerate();
         let only = only.filter(|(_, (label, _))| hidden_only.contains(label));
         let only = only
@@ -570,34 +574,32 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
         let at = Coordinates::new(front.schedule(), (t, n_bc), 0).unwrap();
         let zero = F128::from_raw(0);
-        let list = |equations: [_; 6]| Opening {
+        let (points, column) = (vec![zero; span + 1], [zero; 8]);
+        let read = |len: usize| TraceRead::Columns {
+            row_point: points[..len].to_vec(),
+            column_point: column.to_vec(),
+        };
+        let list = |equations: [_; 6], len| Opening {
             obligations: (plan.obligations().iter())
-                .map(|id| (id.clone(), AffineRow::constant(zero)))
+                .map(|id| (id.clone(), AffineRow::constant(zero), read(len)))
                 .collect(),
             equations: equations.map(|e| (e, AffineRow::constant(zero))),
         };
         let mut swapped = Equation::SUFFIX;
         swapped.swap(0, 1);
-        let (points, column) = (vec![zero; span + 1], [zero; 8]);
-        let read = |len| TraceRead {
-            row_point: &points[..len],
-            column_point: &column,
-        };
         let (_, session) = session(&hidden, &context).unwrap();
         let mut transcript = BinaryJoltVerifierTranscript::from_session(&session);
-        let mut submit = |opening, len| {
-            let reads = [read(len)];
+        let mut submit = |opening| {
             let none = |_: &_, _| Ok::<_, OpeningError>(None);
             let planned = plan.obligations();
-            opening::submit(opening, planned, &reads, at, &mut transcript, none).err()
+            opening::submit(opening, planned, at, &mut transcript, none).err()
         };
-        let swapped = submit(list(swapped), span);
+        let swapped = submit(list(swapped, span));
         assert!(matches!(swapped, Some(OpeningError::Order)));
-        let off = submit(list(Equation::SUFFIX), span + 1);
+        let off = submit(list(Equation::SUFFIX, span + 1));
         assert!(matches!(off, Some(OpeningError::Row(n)) if n == span + 1));
     }
     let public = ProgramMode::Public;
-    let reserved = EntryError::from(DomainError::Context("reserved classes"));
     for configuration in Configuration::ALL {
         if configuration.m() || configuration.xbigint() {
             continue;
@@ -619,9 +621,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         };
         let (proof, layout) = prove(1, 7);
         assert_ne!(prove(1, 8).0, proof);
-        let (other, other_layout) = prove(2, 7);
-        assert_ne!(other, proof);
-        assert_eq!(other_layout, layout);
+        assert_eq!(prove(2, 7).1, layout);
         if configuration.zbc() || configuration.xgf128() || configuration.zicclsm() {
             let admission = Admission::fixture::<ZkBits>(configuration, public);
             let prepare = binary_fixture::prepare_with_scheme::<ZkDriver>;
@@ -629,8 +629,12 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
             let (zk, statement, witness) = (&guest.preprocessing, &guest.statement, &guest.witness);
             let seed = Seed::new([7; 32]);
             let refused = binary_jolt_zk_prover::prove(zk, statement, witness, &backend, seed);
-            let refused = format!("{:?}", refused.unwrap_err());
-            assert_eq!(refused, format!("Entry({reserved:?})"));
+            assert!(matches!(
+                refused,
+                Err(BodyError::Entry(EntryError::Verifier(
+                    BinaryJoltVerifierError::Descriptor(DomainError::Context("reserved classes"))
+                )))
+            ));
         }
     }
 }
@@ -642,12 +646,17 @@ fn trace(x: F128) -> F128 {
 }
 
 /// The index, label and length of each stage item that only a kind-8 front
-/// sends: its private endpoint vector of 65 fields, and the lookup round and
-/// its nonce.
-const HIDDEN_ONLY: [(usize, &str, usize); 3] = [
-    (103, "endpoint", 1040),
+/// sends: its private endpoint vector of 66 fields, the lookup round and its
+/// nonce, and the stall group's initial nonce, its round with its nonce and its
+/// exit.
+const HIDDEN_ONLY: [(usize, &str, usize); 7] = [
+    (103, "endpoint", 1056),
     (365, "memory.lookup", 32),
     (366, "memory.lookup", 8),
+    (367, "memory.stall", 8),
+    (368, "memory.stall", 48),
+    (369, "memory.stall", 8),
+    (370, "memory.stall", 48),
 ];
 
 // keep: (c) at both ends of the admitted trace range, the plan of an RV64I

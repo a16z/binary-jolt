@@ -3,8 +3,6 @@
 mod layout;
 mod records;
 pub(crate) use layout::CompactLayout;
-#[cfg(all(test, feature = "test-utils"))]
-pub(crate) use records::CompactClassInput;
 pub(crate) use records::{
     BigintPayloadLayout, CompactError, CompactSource, FoldedRecordLayout, PayloadLayout,
     PayloadWriter, RecordError, RecordMetadata, RecordTables, ScatterReceipt,
@@ -98,6 +96,7 @@ impl Geometry {
 
 #[cfg(all(test, feature = "test-utils"))]
 pub(crate) mod test_support {
+    #[cfg(feature = "cuda")]
     use binary_jolt_verifier::bitz::piop::BigintCounts;
 
     use super::CompactSource;
@@ -108,5 +107,6 @@ pub(crate) mod test_support {
         trace_rows: 1 << 16,
     };
 
+    #[cfg(feature = "cuda")]
     pub(crate) const B: BigintCounts = [5, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 }

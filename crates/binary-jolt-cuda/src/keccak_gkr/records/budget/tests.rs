@@ -8,7 +8,7 @@ use super::{Events, PlacementError, RecordOffsets, ResidentPlan, Shape, RESERVE}
 use crate::device::fits;
 use crate::keccak_gkr::{resident::AllocationSet, KeccakGkrBackend, MAX_ARENA_BYTES};
 
-pub(in crate::keccak_gkr::records) const EVENTS: Events = Events {
+const EVENTS: Events = Events {
     checkpoint: 100,
     seed: 101,
     first_bind: 102,

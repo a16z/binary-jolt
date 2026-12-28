@@ -11,6 +11,8 @@ mod pads;
 pub mod residual;
 mod seed;
 
+#[cfg(feature = "test-utils")]
+pub use body::prove_changed;
 pub use body::{prove, BodyError, ZkDriver};
 pub use hiding::{Hiding, HidingError, RecordError};
 pub use pads::{integer_pads, pads, PadError, Padding};
