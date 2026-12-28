@@ -39,6 +39,7 @@ pub(crate) use budget::{
 #[cfg(all(test, feature = "cuda"))]
 pub(crate) use budget::{OPEN, REDUCE_CYCLES};
 pub use context::ProofContext;
+#[cfg(feature = "cuda")]
 pub(crate) use context::RegionLease;
 pub use error::{CudaFault, GpuError, OpError};
 #[cfg(all(test, feature = "cuda"))]
