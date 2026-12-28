@@ -173,18 +173,64 @@ __global__ void committed_indicators_kernel(ArgsCommittedInd a, uint64_t zero) {
   if (threadIdx.x == 0) a.out[col] = to_wire(acc[0]);
 }
 
-__global__ void project_indicator_kernel(ArgsProjInd a) {
-  for (uint64_t r = global_thread(); r < a.records; r += grid_stride()) {
-    bool bad = false;
-    bjc::F128 acc = a.constant;
-    for (uint32_t k = 0; k < a.read_len && !bad; ++k) {
-      if (bjc::bigint_ports::read_committed_indicator(a.committed_words, a.committed_rows, a.blocks,
-                                                      a.block_count, static_cast<uint32_t>(r),
-                                                      a.read_cols[k], &bad)) {
-        acc = bjc::f128_add(acc, a.read_weights[k]);
+__global__ void project_indicator_kernel(ArgsProjInd a, uint64_t zero) {
+  const uint32_t col = blockIdx.y;
+  if (col >= a.read_len + 3u) return;
+  const uint32_t* meta = a.read_cols;
+  const uint32_t lo_bits = meta[0];
+  if (lo_bits > 15u) return;
+  const uint32_t weight_mode = meta[1];
+  const uint32_t consts_off = meta[2];
+  const uint32_t weights_off = meta[3];
+  const uint32_t eq_lo_len = 1u << lo_bits;
+  const uint32_t lo_mask = eq_lo_len - 1u;
+  const uint32_t live = a.reserved;
+  const bjc::F128* f128_base = a.read_weights;
+  bjc::F128* dst = a.dest + uint64_t(col) * a.records;
+  if (col == 0u) {
+    const bjc::F128* eq_lo = f128_base;
+    const bjc::F128* eq_hi = f128_base + eq_lo_len;
+    for (uint64_t r = global_thread(); r < a.records; r += grid_stride()) {
+      dst[r] = bjc::f128_mul(eq_lo[r & lo_mask], eq_hi[r >> lo_bits], zero);
+    }
+  } else if (col <= a.read_len) {
+    const uint32_t idx = col - 1u;
+    const uint32_t off = meta[4u + 2u * idx];
+    const uint32_t len = meta[5u + 2u * idx];
+    const bjc::F128 c0 = f128_base[consts_off + idx];
+    const uint32_t* ids = meta + 4u + 2u * a.read_len + off;
+    const bjc::F128* ws = f128_base + weights_off + off;
+    for (uint64_t r = global_thread(); r < a.records; r += grid_stride()) {
+      bool bad = false;
+      bjc::F128 acc = c0;
+      for (uint32_t k = 0; k < len && !bad; ++k) {
+        if (bjc::bigint_ports::read_committed_indicator(
+                a.committed_words, a.committed_rows, a.blocks, a.block_count,
+                static_cast<uint32_t>(r), ids[k], &bad)) {
+          acc = bjc::f128_add(acc, ws[k]);
+        }
+      }
+      dst[r] = bad ? bjc::F128{0, 0} : acc;
+    }
+  } else if (col == a.read_len + 1u) {
+    for (uint64_t r = global_thread(); r < a.records; r += grid_stride()) {
+      dst[r] = (r < live) ? bjc::F128{1, 0} : bjc::F128{0, 0};
+    }
+  } else {
+    const bjc::F128* w_lo = f128_base + eq_lo_len + (a.records >> lo_bits);
+    const bjc::F128* w_hi = w_lo + eq_lo_len;
+    for (uint64_t r = global_thread(); r < a.records; r += grid_stride()) {
+      if (r < live) {
+        if (weight_mode == 0u) {
+          dst[r] = a.constant;
+        } else if (weight_mode == 1u) {
+          dst[r] = bjc::f128_add(
+              a.constant, bjc::f128_mul(w_lo[r & lo_mask], w_hi[r >> lo_bits], zero));
+        }
+      } else {
+        dst[r] = bjc::F128{0, 0};
       }
     }
-    a.dest[r] = bad ? bjc::F128{0, 0} : acc;
   }
 }
 
@@ -364,10 +410,15 @@ extern "C" int bjg_bigint_committed_indicators(
 
 extern "C" int bjg_bigint_project_indicator(
     const bjc::bigint_ports::BigintProjectIndicatorArgs* args, void* stream) {
-  if (!args || !args->dest) return int(cudaErrorInvalidValue);
+  if (!args || !args->dest || !args->read_cols || !args->read_weights) {
+    return int(cudaErrorInvalidValue);
+  }
   if (args->records == 0) return int(cudaSuccess);
-  bjg::bigint_ports::project_indicator_kernel<<<bjg::grid_for(args->records), bjg::kBlockThreads, 0,
-                                                static_cast<cudaStream_t>(stream)>>>(*args);
+  const uint32_t num_cols = args->read_len + 3u;
+  if (num_cols < 3u || num_cols > 65535u) return int(cudaErrorInvalidValue);
+  const dim3 grid(bjg::grid_for(args->records), num_cols, 1u);
+  bjg::bigint_ports::project_indicator_kernel<<<grid, bjg::kBlockThreads, 0,
+                                                static_cast<cudaStream_t>(stream)>>>(*args, 0ull);
   return int(cudaGetLastError());
 }
 
