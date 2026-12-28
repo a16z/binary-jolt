@@ -67,7 +67,7 @@ bytecode geometry (`crates/binary-jolt-verifier/src/public/bytecode.rs:574`), an
 of registration (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:203-207`). These
 are deterministic admission or geometry checks. `CodeOutsideRam` reads `log_K_ram` from the
 execution proof header (`crates/binary-jolt-verifier/src/proof/execution_header.rs:113`,
-`crates/binary-jolt-verifier/src/statement.rs:726-727`), but none of them reads a later stage
+`crates/binary-jolt-verifier/src/statement.rs:733-734`), but none of them reads a later stage
 message or challenge, so leaving them out of the stage scripts does not change the modeled
 error. Public admission makes the code range check from the extent of the trusted program
 (`Verifier/Admit.lean:712-714`), and `TrustedProgram.ofRows` makes the aperture check when it lowers
