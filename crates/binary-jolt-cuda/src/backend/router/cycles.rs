@@ -150,6 +150,7 @@ impl Debug for ResidentCycleAttachment {
         f.debug_struct("ResidentCycleAttachment")
             .field("kind", &self.kind)
             .field("wire_fields", &self.producer.wire_fields())
+            .field("bigint_group", &self.bigint_group.is_some())
             .finish()
     }
 }
