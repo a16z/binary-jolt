@@ -150,9 +150,7 @@ pub(super) fn encode_term(coeff: F128, factors: &[usize]) -> Result<BigintProduc
     })
 }
 
-fn pointer_blocks_from_pointer(
-    pointer: &BigintPointer,
-) -> Result<Vec<BigintBlockDesc>, ScheduleError> {
+fn pointer_blocks(pointer: &BigintPointer) -> Result<Vec<BigintBlockDesc>, ScheduleError> {
     let invalid = || ScheduleError::at(0, Failure::TableShape);
     pointer
         .blocks()
@@ -174,12 +172,6 @@ fn pointer_blocks_from_pointer(
             })
         })
         .collect()
-}
-
-fn pointer_blocks(
-    reduction: &BigintRecordReduction,
-) -> Result<Vec<BigintBlockDesc>, ScheduleError> {
-    pointer_blocks_from_pointer(reduction.pointer())
 }
 
 /// Evaluates resident committed indicator MLEs directly from `committed` (`BitsRow = [u64; 4]`
@@ -206,7 +198,7 @@ pub fn eval_committed_indicators(
             "invalid committed indicator dimensions or context",
         ));
     }
-    let blocks = pointer_blocks(reduction)?;
+    let blocks = pointer_blocks(reduction.pointer())?;
     let mut packed_blocks = Vec::with_capacity((blocks.len() * BLOCK_DESC_FIELDS).max(1));
     push_blocks(&mut packed_blocks, &blocks);
     let blocks_table = DeviceTable::from_host(ctx, blocks_id, &packed_blocks)?;
@@ -323,7 +315,7 @@ impl BigintRecordProjectionPlan {
             return Err(invalid());
         }
         let records = 1usize.checked_shl(log_records as u32).ok_or_else(invalid)?;
-        let blocks = pointer_blocks_from_pointer(&pointer)?;
+        let blocks = pointer_blocks(&pointer)?;
         let log_t = pointer.pointer().log_t() as usize;
         let ones_t = vec![F128::one(); log_t];
         let coeffs =
@@ -339,30 +331,28 @@ impl BigintRecordProjectionPlan {
 
         let lo_bits = log_records / 2;
         let eq_split_fields = (1usize << lo_bits) + (1usize << (log_records - lo_bits));
-        let blocks_fields = (blocks.len() * BLOCK_DESC_FIELDS).max(1);
-        let terms_fields = (max_terms * PRODUCT_TERM_FIELDS).max(1);
-        let u32_fields = (4 + 2 * max_reads + max_read_entries).div_ceil(4);
-        let meta_fields = terms_fields
-            .checked_add(blocks_fields)
-            .and_then(|n| n.checked_add(2 * eq_split_fields))
-            .and_then(|n| n.checked_add(max_reads))
-            .and_then(|n| n.checked_add(max_read_entries))
-            .and_then(|n| n.checked_add(u32_fields))
-            .ok_or_else(invalid)?;
+        let mut meta_fields = (max_terms * PRODUCT_TERM_FIELDS).max(1);
+        for term in [
+            (blocks.len() * BLOCK_DESC_FIELDS).max(1),
+            2 * eq_split_fields,
+            max_reads,
+            max_read_entries,
+            (4 + 2 * max_reads + max_read_entries).div_ceil(4),
+        ] {
+            meta_fields = meta_fields.checked_add(term).ok_or_else(invalid)?;
+        }
         let bank0_fields = max_cols.checked_mul(records).ok_or_else(invalid)?.max(1);
         let bank1_fields = max_cols
             .checked_mul((records / 2).max(1))
             .ok_or_else(invalid)?
             .max(1);
-        let meta_id = shape
-            .table::<F128>(meta_fields, stage..=stage)
-            .map_err(|_| invalid())?;
-        let bank0_id = shape
-            .table::<F128>(bank0_fields, stage..=stage)
-            .map_err(|_| invalid())?;
-        let bank1_id = shape
-            .table::<F128>(bank1_fields, stage..=stage)
-            .map_err(|_| invalid())?;
+        let mut alloc = |len| {
+            shape
+                .table::<F128>(len, stage..=stage)
+                .map_err(|_| invalid())
+        };
+        let meta_id = alloc(meta_fields)?;
+        let banks_id = [alloc(bank0_fields)?, alloc(bank1_fields)?];
         Ok(Self {
             class: class_placement.ordinal(),
             fields: expected_fields,
@@ -376,7 +366,7 @@ impl BigintRecordProjectionPlan {
             pointer,
             blocks,
             meta_id,
-            banks_id: [bank0_id, bank1_id],
+            banks_id,
             bound: Mutex::new(None),
         })
     }
@@ -416,22 +406,25 @@ impl BigintRecordProjectionPlan {
         terms.push(encode_term(F128::one(), &factors).map_err(|_| invalid())?);
 
         let relation = certificate.relation();
-        let mut col_consts = Vec::with_capacity(num_reads);
-        let mut read_cols = Vec::new();
-        let mut read_weights = Vec::new();
+        let u32_of = |n: usize| u32::try_from(n).map_err(|_| invalid());
+        let (mut col_consts, mut read_cols, mut read_weights) =
+            (Vec::with_capacity(num_reads), Vec::new(), Vec::new());
         let mut col_descs = Vec::with_capacity(2 * num_reads);
         for read in relation.reads() {
             let offset = read_cols.len();
-            let weights = relation.indicator_weights(read).map_err(|_| invalid())?;
-            for (col, &weight) in weights.iter().enumerate() {
+            for (col, &weight) in relation
+                .indicator_weights(read)
+                .map_err(|_| invalid())?
+                .iter()
+                .enumerate()
+            {
                 if !weight.is_zero() {
-                    read_cols.push(u32::try_from(col).map_err(|_| invalid())?);
+                    read_cols.push(u32_of(col)?);
                     read_weights.push(weight);
                 }
             }
             col_consts.push(read.constant());
-            col_descs.push(u32::try_from(offset).map_err(|_| invalid())?);
-            col_descs.push(u32::try_from(read_cols.len() - offset).map_err(|_| invalid())?);
+            col_descs.extend([u32_of(offset)?, u32_of(read_cols.len() - offset)?]);
         }
         if num_cols > self.max_cols
             || terms.len() > self.max_terms
@@ -465,9 +458,9 @@ impl BigintRecordProjectionPlan {
             }
             Rank1Omega::General => 2u32,
         };
-        let consts_off = u32::try_from(packed.len() - f128_off).map_err(|_| invalid())?;
+        let consts_off = u32_of(packed.len() - f128_off)?;
         packed.extend_from_slice(&col_consts);
-        let weights_off = u32::try_from(packed.len() - f128_off).map_err(|_| invalid())?;
+        let weights_off = u32_of(packed.len() - f128_off)?;
         packed.extend_from_slice(&read_weights);
         let u32_off = packed.len();
         let mut u32_meta = Vec::with_capacity(4 + col_descs.len() + read_cols.len());
@@ -539,27 +532,25 @@ impl BigintRecordProjectionPlan {
             class = self.class
         )
         .entered();
-        let shape_err =
-            || BinaryJoltProverError::Device(Box::new(ScheduleError::at(0, Failure::TableShape)));
+        let dev_err = |e: BigintScheduleError| BinaryJoltProverError::Device(Box::new(e));
+        let fail_err = |f| BinaryJoltProverError::Device(Box::new(ScheduleError::at(0, f)));
+        let shape_err = || fail_err(Failure::TableShape);
         let gpu_err = |e| BinaryJoltProverError::Device(Box::new(ScheduleError::Gpu(e)));
         let bound = {
-            let slot = self.bound.lock().map_err(|_| {
-                BinaryJoltProverError::Device(Box::new(BigintScheduleError::DeviceFault))
-            })?;
+            let slot = self
+                .bound
+                .lock()
+                .map_err(|_| dev_err(BigintScheduleError::DeviceFault))?;
             slot.as_ref()
                 .ok_or_else(|| {
-                    BinaryJoltProverError::Device(Box::new(BigintScheduleError::Shape(
+                    dev_err(BigintScheduleError::Shape(
                         "record projection requires a proof-time bound BigintRecordReduction",
-                    )))
+                    ))
                 })?
                 .clone()
         };
-        if let Some(proof) = expected_proof {
-            if bound.proof != proof {
-                return Err(BinaryJoltProverError::Device(Box::new(
-                    BigintScheduleError::GenerationMismatch,
-                )));
-            }
+        if expected_proof.is_some_and(|proof| bound.proof != proof) {
+            return Err(dev_err(BigintScheduleError::GenerationMismatch));
         }
         let reduction = bound.reduction;
         let [member] = members else {
@@ -614,22 +605,17 @@ impl BigintRecordProjectionPlan {
             )
             .map_err(gpu_err)?;
 
-        let ptr_err = |f| BinaryJoltProverError::Device(Box::new(ScheduleError::at(0, f)));
-        let blocks_ptr = checked_device_ptr::<F128>(
-            &meta,
+        let ptr_of = |off, len| {
+            checked_device_ptr::<F128>(&meta, off, len)
+                .map_err(fail_err)
+                .map(<*const F128>::cast)
+        };
+        let blocks_ptr = ptr_of(
             bound.blocks_off,
             (self.blocks.len() * BLOCK_DESC_FIELDS).max(1),
-        )
-        .map_err(ptr_err)?
-        .cast();
-        let f128_ptr =
-            checked_device_ptr::<F128>(&meta, bound.f128_off, bound.u32_off - bound.f128_off)
-                .map_err(ptr_err)?
-                .cast();
-        let u32_ptr =
-            checked_device_ptr::<F128>(&meta, bound.u32_off, bound.packed.len() - bound.u32_off)
-                .map_err(ptr_err)?
-                .cast();
+        )?;
+        let f128_ptr = ptr_of(bound.f128_off, bound.u32_off - bound.f128_off)?;
+        let u32_ptr = ptr_of(bound.u32_off, bound.packed.len() - bound.u32_off)?;
         let cov_raw = coverage.to_raw();
         let args = BigintProjectIndicatorArgs {
             committed_words: committed.device().cast(),
@@ -842,10 +828,42 @@ impl PreparedBigintRecord<'_> {
         // SAFETY: the final bank, certificate terms and output are leased on this stream.
         Ok(unsafe { launch_sumcheck_outputs(&args, stream) })
     }
+}
 
-    /// Executes one device sumcheck round using device-resident challenge/coefficient/output
-    /// tables on `ctx`'s stream and returns synchronized host values.
-    #[cfg(all(test, feature = "cuda"))]
+#[cfg(all(test, feature = "cuda"))]
+impl PreparedBigintRecord<'_> {
+    fn dispatch_test_step(
+        &self,
+        ctx: &ProofContext,
+        name: &'static str,
+        tables: &[DeviceTable<F128>],
+        challenges: Option<&DeviceTable<F128>>,
+        run: impl FnOnce(
+            [*const c_void; 2],
+            &dyn Fn(usize) -> Result<*const c_void, Failure>,
+            *mut c_void,
+        ) -> Result<i32, Failure>,
+    ) -> Result<(), BigintScheduleError> {
+        let mut inner_err = None;
+        let challenge_ptr = |b| {
+            let ch = challenges.ok_or(Failure::UnsetValue)?;
+            checked_device_ptr::<F128>(ch, b, 1)
+                .map(|p| p.cast())
+                .map_err(|_| Failure::UnsetValue)
+        };
+        let banks = [self.banks[0].device(), self.banks[1].device()];
+        dispatch_kernel(ctx, name, tables.iter(), |stream| {
+            match run(banks, &challenge_ptr, stream) {
+                Ok(status) => status,
+                Err(fail) => {
+                    inner_err = Some(fail);
+                    SUCCESS
+                }
+            }
+        })?;
+        inner_err.map_or(Ok(()), |fail| Err(ScheduleError::at(0, fail).into()))
+    }
+
     pub(super) fn run_round_for_test(
         &self,
         ctx: &ProofContext,
@@ -863,8 +881,7 @@ impl PreparedBigintRecord<'_> {
                 "invalid device round test table context or length",
             ));
         }
-        let width = usize::from(degree) + 1;
-        let out = ctx.reserve(out_id, width)?;
+        let out = ctx.reserve(out_id, usize::from(degree) + 1)?;
         let mut tables = vec![
             self.meta.clone(),
             self.banks[0].clone(),
@@ -872,43 +889,28 @@ impl PreparedBigintRecord<'_> {
             coeff.clone(),
             out.clone(),
         ];
-        if let Some(ch) = challenges {
-            tables.push(ch.clone());
-        }
-        let mut inner_err = None;
-        dispatch_kernel(ctx, "bjg_bigint_sumcheck_round", tables.iter(), |stream| {
-            let res = self.exec_round(
-                [self.banks[0].device(), self.banks[1].device()],
-                self.meta.device(),
-                round,
-                degree,
-                |b| {
-                    let ch = challenges.ok_or(Failure::UnsetValue)?;
-                    checked_device_ptr::<F128>(ch, b, 1)
-                        .map(|p| p.cast())
-                        .map_err(|_| Failure::UnsetValue)
-                },
-                coeff.device(),
-                out.device_mut(),
-                stream,
-            );
-            match res {
-                Ok(status) => status,
-                Err(fail) => {
-                    inner_err = Some(fail);
-                    SUCCESS
-                }
-            }
-        })?;
-        if let Some(fail) = inner_err {
-            return Err(ScheduleError::at(0, fail).into());
-        }
+        tables.extend(challenges.cloned());
+        self.dispatch_test_step(
+            ctx,
+            "bjg_bigint_sumcheck_round",
+            &tables,
+            challenges,
+            |banks, ch, stream| {
+                self.exec_round(
+                    banks,
+                    self.meta.device(),
+                    round,
+                    degree,
+                    ch,
+                    coeff.device(),
+                    out.device_mut(),
+                    stream,
+                )
+            },
+        )?;
         Ok(out.to_host()?)
     }
 
-    /// Evaluates the folded direct digits and J using device-resident challenge/output
-    /// tables on `ctx`'s stream and returns synchronized host values.
-    #[cfg(all(test, feature = "cuda"))]
     pub(super) fn run_outputs_for_test(
         &self,
         ctx: &ProofContext,
@@ -931,40 +933,23 @@ impl PreparedBigintRecord<'_> {
             self.meta.clone(),
             out.clone(),
         ];
-        if let Some(ch) = challenges {
-            tables.push(ch.clone());
-        }
-        let mut inner_err = None;
-        dispatch_kernel(
+        tables.extend(challenges.cloned());
+        self.dispatch_test_step(
             ctx,
             "bjg_bigint_sumcheck_outputs",
-            tables.iter(),
-            |stream| {
-                let res = self.exec_outputs(
-                    self.banks.each_ref().map(|bank| bank.device()),
+            &tables,
+            challenges,
+            |banks, ch, stream| {
+                self.exec_outputs(
+                    banks,
                     self.meta.device(),
                     self.plan.fields,
-                    |b| {
-                        let ch = challenges.ok_or(Failure::UnsetValue)?;
-                        checked_device_ptr::<F128>(ch, b, 1)
-                            .map(|p| p.cast())
-                            .map_err(|_| Failure::UnsetValue)
-                    },
+                    ch,
                     out.device_mut(),
                     stream,
-                );
-                match res {
-                    Ok(status) => status,
-                    Err(fail) => {
-                        inner_err = Some(fail);
-                        SUCCESS
-                    }
-                }
+                )
             },
         )?;
-        if let Some(fail) = inner_err {
-            return Err(ScheduleError::at(0, fail).into());
-        }
         let mut vals = out.to_host()?;
         vals.truncate(self.plan.fields);
         Ok(vals)
