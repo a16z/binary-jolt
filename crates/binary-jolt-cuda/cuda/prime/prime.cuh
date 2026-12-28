@@ -4,12 +4,8 @@
 #pragma once
 #include <cstdint>
 
-#ifdef __CUDACC__
 #include <cuda_runtime.h>
 #define BJC_PRIME_INLINE __host__ __device__ __forceinline__
-#else
-#define BJC_PRIME_INLINE inline
-#endif
 
 namespace bjc {
 

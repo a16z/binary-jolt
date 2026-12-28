@@ -3,7 +3,6 @@
 // A cooperative launch seals the projection output after the last CTA finishes.
 // The wire node consumes that receipt once.
 
-#ifndef BJC_TREE_HOST
 __device__ __forceinline__ bjc::PrimeWord warp_reduce_prime(bjc::PrimeWord v,
                                                             const bjc::PrimeConstants& p) {
 #pragma unroll
@@ -186,7 +185,6 @@ __device__ __noinline__ void inner_round_phase(
   }
   block_reduce_prime2(sum, warp_sums, p, reduction + 2 * blockIdx.x);
 }
-#endif
 
 struct StatisticsSource {
   using U = uint64_t;
@@ -249,14 +247,12 @@ struct StatisticsSource {
     return true;
   }
 
-#ifndef BJC_TREE_HOST
   __device__ __noinline__ bjc_bitz::Status columns_precheck(
       bjc_bitz::Arithmetic& front, const bjc_bitz::FqTiles& t) const {
     using namespace bjc_bitz;
     const auto status = front.check(Step::Fq);
     if (status != Status::Ok) return status;
-    if (t.phase != Phase::Inner || t.index || front.query_columns.owner ||
-        front.statistics.prepared.owner) return Status::Order;
+    if (t.phase != Phase::Inner || t.index || front.query_columns.owner) return Status::Order;
     if (!front.current_tiles(t) || !front.placed_tiles(t) || !valid(front,t)) return Status::BadPlan;
     ResidentBlock grid;
     if (!front.check_coordinates(grid,true)) return Status::Stale;
@@ -275,7 +271,6 @@ struct StatisticsSource {
     grid.sync();
     return Status::Ok;
   }
-#endif
 
   BJC_BATCH bjc_bitz::Status columns(bjc_bitz::Arithmetic& front, const bjc_bitz::FqTiles& t) const {
     using namespace bjc_bitz;
@@ -321,7 +316,6 @@ struct StatisticsSource {
     }
   }
 
-#ifndef BJC_TREE_HOST
   __device__ __noinline__ static void query_state_cached(
       const BitzQueryArgs& base, U index, const Word* point,
       const QueryRectOffsets* cache, unsigned cached_count) {
@@ -344,5 +338,4 @@ struct StatisticsSource {
     __syncthreads();
     query_pieces_cached_phase(sa, lane, stride, cache, cached_count);
   }
-#endif
 };
