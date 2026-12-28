@@ -1142,8 +1142,9 @@ fn compute_pushed_start_r(
     }
     let nu = image.lane_bits;
     let total_bits = nu + image.record_bits;
-    // Keep small cubes on the direct path to avoid additional graph nodes.
-    if total_bits < 15 {
+    // Keep tiny cubes on the direct path to avoid additional graph nodes while
+    // ensuring real Straddle/Keccak/Bigint cubes prebank pushed columns before r = nu.
+    if total_bits < 10 {
         return None;
     }
     for sr in 0..=nu {

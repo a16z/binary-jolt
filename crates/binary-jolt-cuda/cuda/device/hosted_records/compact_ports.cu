@@ -1004,9 +1004,11 @@ struct FastColSampler<Tile, true> {
 template <typename Tile>
 struct DeviceSlotFile {
   bjc::F128 r0{0, 0}, r1{0, 0}, r2{0, 0}, r3{0, 0}, r4{0, 0}, r5{0, 0}, r6{0, 0}, r7{0, 0};
-  uint16_t cold_off;
+  const RoundStaticStorage<Tile::is_lane>* shared;
 
-  __device__ __forceinline__ explicit DeviceSlotFile(uint16_t off) : cold_off(off) {}
+  __device__ __forceinline__ explicit DeviceSlotFile(
+      const RoundStaticStorage<Tile::is_lane>* storage)
+      : shared(storage) {}
 
   __device__ __forceinline__ bjc::F128 get(uint32_t idx) const {
     switch (idx) {
@@ -1015,7 +1017,8 @@ struct DeviceSlotFile {
       default:
         if constexpr (Tile::has_cold) {
           const bjg::F128 v = reinterpret_cast<const bjg::F128*>(
-              dyn_smem_ptr() + cold_off)[(idx - kCompactHotSlots) * Tile::threads + threadIdx.x];
+              dyn_smem_ptr() +
+              shared->layout.cold_off)[(idx - kCompactHotSlots) * Tile::threads + threadIdx.x];
           return {v.lo, v.hi};
         }
         return {0, 0};
@@ -1029,7 +1032,8 @@ struct DeviceSlotFile {
       default:
         if constexpr (Tile::has_cold) {
           reinterpret_cast<bjg::F128*>(
-              dyn_smem_ptr() + cold_off)[(idx - kCompactHotSlots) * Tile::threads + threadIdx.x] = {
+              dyn_smem_ptr() +
+              shared->layout.cold_off)[(idx - kCompactHotSlots) * Tile::threads + threadIdx.x] = {
               v.lo, v.hi};
         }
         break;
@@ -1048,7 +1052,7 @@ struct DeviceSlotFile {
       case 7: r7 = bjc::f128_add(r7, v); break;
       default:
         if constexpr (Tile::has_cold) {
-          bjg::F128* slot = reinterpret_cast<bjg::F128*>(dyn_smem_ptr() + cold_off) +
+          bjg::F128* slot = reinterpret_cast<bjg::F128*>(dyn_smem_ptr() + shared->layout.cold_off) +
                             (idx - kCompactHotSlots) * Tile::threads + threadIdx.x;
           const bjg::F128 prev = *slot;
           *slot = {prev.lo ^ v.lo, prev.hi ^ v.hi};
@@ -1063,7 +1067,7 @@ __device__ __forceinline__ bjc::F128 run_cached_program(const RoundStaticStorage
                                                         const RoundProgram& program,
                                                         uint32_t eval_x,
                                                         const Sampler& col_sampler) {
-  DeviceSlotFile<Tile> slots(shared->layout.cold_off);
+  DeviceSlotFile<Tile> slots(shared);
   return eval_member_program_cached(shared->args.meta, shared->args.pub_tables, program.prog,
                                     eval_x, slots, col_sampler, shared->zero, program.words);
 }
@@ -1386,7 +1390,7 @@ __device__ __forceinline__ uint32_t fill_unbanked_record_tile(RoundStaticStorage
     const CompactColDesc col = load_col_desc(a.meta, a.cols_at, c);
     bjc::F128 lo{0, 0}, hi{0, 0};
     bool col_bad = false;
-    const bool varies = eval_col_endpoints_record<false, true>(
+    const bool varies = eval_col_endpoints_record<false, true, false>(
         a, col, lut, fill_pair, fill_recs, &col_bad, &lo, &hi, shared->zero);
     const uint32_t off = idx * Tile::pairs;
     dyn_smem_align[lo_slot_base + off] = {lo.lo, lo.hi};
@@ -1420,7 +1424,7 @@ __device__ __noinline__ void add_dead_tail_contributions(RoundStaticStorage<fals
   const uint32_t dead_lin_mask = shared->dead_lin_mask;
   const uint64_t live_limit = shared->live_limit;
   const uint64_t dead_pairs = a.pairs - live_limit;
-  DeviceSlotFile<Tile> slots(L.cold_off);
+  DeviceSlotFile<Tile> slots(shared);
   bool bad = false;
   for (uint32_t mi = 0u; mi < a.num_members && !bad; ++mi) {
     const bool is_lin = ((dead_lin_mask >> mi) & 1u) != 0u;

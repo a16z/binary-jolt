@@ -1118,8 +1118,9 @@ BJC_CP_UNROLL1
 
 // Evaluates `(lo, hi)` endpoints of `col` on a record round (`a.round >= a.source.lane_bits`).
 // `BankedOnly` omits the `k < 2` unbanked path; `UnbankedOnly` omits the `k >= 2` banked witness
-// path (still reading prebanked pushed columns when `a.active_bank != nullptr`).
-template <bool BankedOnly = false, bool UnbankedOnly = false>
+// path (still reading prebanked pushed columns when `a.active_bank != nullptr`);
+// `AllowUnbankedPushed = false` delegates rare unbanked pushed columns to the fallback path.
+template <bool BankedOnly = false, bool UnbankedOnly = false, bool AllowUnbankedPushed = true>
 BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
                                              const CompactColDesc& col, const F128* word_lut,
                                              uint64_t pair, const DecodedRecord* pair_recs,
@@ -1185,17 +1186,23 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
     return true;
   }
 
-  if (col.kind == kFactorPushed &&
-      (BankedOnly || k >= 2u || (a.active_bank != nullptr && a.bank_pushed_stride != 0ull))) {
-    if (a.active_bank == nullptr || pair >= a.bank_pushed_stride / 2ull) {
+  if (col.kind == kFactorPushed) {
+    if (BankedOnly || k >= 2u || (a.active_bank != nullptr && a.bank_pushed_stride != 0ull)) {
+      if (a.active_bank == nullptr || pair >= a.bank_pushed_stride / 2ull) {
+        *bad = true;
+        *lo_out = {0, 0};
+        return false;
+      }
+      const uint64_t off = a.bank_pushed_base + uint64_t(col.bank_col) * a.bank_pushed_stride;
+      *lo_out = cp_ldg_f128(a.active_bank + off + 2ull * pair);
+      *hi_out = cp_ldg_f128(a.active_bank + off + 2ull * pair + 1ull);
+      return true;
+    }
+    if constexpr (!AllowUnbankedPushed) {
       *bad = true;
       *lo_out = {0, 0};
       return false;
     }
-    const uint64_t off = a.bank_pushed_base + uint64_t(col.bank_col) * a.bank_pushed_stride;
-    *lo_out = cp_ldg_f128(a.active_bank + off + 2ull * pair);
-    *hi_out = cp_ldg_f128(a.active_bank + off + 2ull * pair + 1ull);
-    return true;
   }
 
   if constexpr (!UnbankedOnly) {
@@ -1222,7 +1229,7 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
 
   if constexpr (!BankedOnly) {
     const uint32_t base = static_cast<uint32_t>(pair << (k + 1u));
-    if (col.kind != kFactorPushed && base >= s.live) {
+    if ((!AllowUnbankedPushed || col.kind != kFactorPushed) && base >= s.live) {
       *lo_out = witness_tail(col, a.pub_tables, a.meta, a.fold_state);
       return false;
     }
@@ -1231,8 +1238,8 @@ BJC_CP_INLINE bool eval_col_endpoints_record(const CompactFamilyRoundArgs& a,
 BJC_CP_UNROLL1
     for (uint32_t t = 0u; t < count; ++t) {
       const DecodedRecord* rec_t = (pair_recs != nullptr) ? (pair_recs + t) : nullptr;
-      const F128 v = eval_bound_record_col<true>(s, col, a.pub_tables, a.meta, a.fold_state,
-                                                 word_lut, base + t, rec_t, bad, zero);
+      const F128 v = eval_bound_record_col<AllowUnbankedPushed>(
+          s, col, a.pub_tables, a.meta, a.fold_state, word_lut, base + t, rec_t, bad, zero);
       if (k == 0u || (t & 1u) == 0u) {
         if (t == 0u) lo = v;
         else hi = v;
