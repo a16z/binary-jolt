@@ -77,7 +77,6 @@ use crate::device::expand::Prebuilt;
 use crate::device::ffi::vram::{self, ENABLED as VRAM_ENABLED};
 #[cfg(all(feature = "test-utils", any(feature = "cuda", test)))]
 use crate::device::ffi::vram::{oracle as audit_oracle, OracleEvent};
-use crate::device::plan::WhirReadbackOracle;
 use crate::device::{ExpandedTrace, GpuError, ProofContext};
 
 pub(super) use self::auxiliary::auxiliary_shape;

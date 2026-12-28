@@ -37,15 +37,15 @@ use jolt_field::F128;
 use super::grind::grind_reply;
 #[cfg(feature = "cuda")]
 use super::{
-    commit_claimed_with, grind_on, stage_rows, ArenaStream, ClaimedRows, FoldedWhirOracle,
-    WhirWorkspace, LANES, LEAF_BYTES,
+    commit_claimed_with, grind_on, stage_rows, ArenaLaunch, ArenaStream, ClaimedRows,
+    FoldedWhirOracle, WhirWorkspace, LANES, LEAF_BYTES,
 };
-use super::{ArenaLaunch, FoldedWhirError, Span, WhirArena};
+use super::{FoldedWhirError, Span, WhirArena};
 #[cfg(feature = "cuda")]
 use crate::device::budget::fits_regenerating;
-use crate::device::{fits, GpuError, Shape};
+use crate::device::{fits, Shape};
 #[cfg(feature = "cuda")]
-use crate::device::{ArenaPlan, Device, OpError, ProofContext};
+use crate::device::{ArenaPlan, Device, GpuError, OpError, ProofContext};
 
 mod auxiliary;
 mod join;
