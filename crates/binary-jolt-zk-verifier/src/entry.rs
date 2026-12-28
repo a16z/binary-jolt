@@ -33,7 +33,7 @@ use binary_jolt_verifier::{
         admit_declarations, at_field, check_length, format_error, padded, read_advice_binding,
         read_ram_exponent, read_trace_exponent, shape_header, stream::Stream,
     },
-    stages::memory::bytecode::lookup::wire_allowance,
+    stages::memory::{bytecode::lookup::wire_allowance, prefix},
     statement::CheckedInputs,
     statement::Statement,
     transcript::{
@@ -346,6 +346,9 @@ fn read_advised<'a>(
 }
 
 /// A frame's root and answers, and the bytes after it.
+/// An advised header's execution digest, capacity, advice nonce and advice frame.
+type AdvisedFields<'a> = (&'a [u8; 32], u64, &'a [u8; NONCE_BYTES], &'a [u8]);
+
 type Framed<'a> = (&'a [u8; 32], &'a [u8], &'a [u8]);
 
 /// Reads the commitment frame `ff || byte(set) || root || answers` that
@@ -377,7 +380,7 @@ pub fn write_header(
     (log_T, log_K_ram): (TraceExponent, u8),
     reservations: &Reservations,
     nonce: &[u8; NONCE_BYTES],
-    advised: Option<(&[u8; 32], u64, &[u8; NONCE_BYTES], &[u8])>,
+    advised: Option<AdvisedFields<'_>>,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     ProofKind::ZkExecution.write(&mut out);
@@ -515,9 +518,10 @@ impl<'s> Front<'s> {
             return Err(DomainError::Context("advice join").into());
         }
         let clear = usize::try_from(header.byte_bound()).ok();
+        let hidden = advice.as_ref().map_or(0, |(region, _)| prefix::wire_allowance(*region));
         let allowance = wire_allowance(&checked)?
             .zip(clear)
-            .and_then(|(zk, clear)| zk.checked_add(clear));
+            .and_then(|(zk, clear)| zk.checked_add(clear)?.checked_add(hidden));
         Ok(Self {
             program: preprocessing.program().binding_digest(),
             row,

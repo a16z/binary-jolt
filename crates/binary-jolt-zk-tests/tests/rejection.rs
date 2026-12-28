@@ -352,7 +352,7 @@ fn wire_classes(byte: u8) -> bool {
     true
 }
 
-// keep: (e) an advised kind-8 Single verifies, its proof's layout and length do
+// keep: (e) an advised kind-8 Single verifies, where each message starts does
 // not depend on the advice length below the cap, and a changed advice claim,
 // which only the advice source of the joint opening binds, fails there.
 #[test]
@@ -365,7 +365,7 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
     fields.statement_caps.advice_bytes_max = 1 << 12;
     let admission = Admission::admit(
         DescriptorPolicy::experimental(),
-        &RegistrationDescriptor::new(fields).unwrap().encode(),
+        &RegistrationDescriptor::from_fields_unchecked(fields).encode(),
     )
     .unwrap();
     let words = [vec![asm::addi(5, 0, 1); 15], vec![asm::jolt_success()]].concat();
@@ -393,7 +393,7 @@ fn advised_kind_8_hides_the_advice_length_and_opens_the_advice() {
         (
             verified,
             items
-                .map(|item| (item.label, item.range))
+                .map(|item| (item.label, item.range.start))
                 .collect::<Vec<_>>(),
         )
     };

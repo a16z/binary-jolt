@@ -1,7 +1,7 @@
 //! The raw-byte advice host of a zero-knowledge advised genesis, after the endpoint
 //! lookup (`specs/zk-hidden-shape.md`, "Shape columns and check order").
 
-use crate::advice::AdviceRegion;
+use crate::advice::{reduction, AdviceRegion};
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
@@ -10,6 +10,7 @@ use crate::points::{eq, eq_index};
 use crate::proof::stream::{Channel, Source};
 use crate::statement::CheckedInputs;
 use crate::transcript::absorb_send;
+use binary_jolt_arith::SHEET_COLUMNS;
 use binary_jolt_transcript::event::{Encoding, Message, Numbered};
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
 use jolt_field::{One, Zero, F128};
@@ -30,6 +31,16 @@ pub fn host<S: BitsCommitmentScheme>(
     advice: Option<AdviceRegion>,
 ) -> Option<AdviceRegion> {
     advice.filter(|_| checked.is_zero_knowledge())
+}
+
+/// The most bytes that the host on `region` and its advice reduction send: the host's
+/// initial nonce, rounds with their nonces and exit lanes, then the reduction's
+/// evaluation, rounds with their nonces and columns.
+pub fn wire_allowance(region: AdviceRegion) -> usize {
+    let variables = region.capacity_bytes().trailing_zeros() as usize;
+    let host = 8 + (16 * DEGREE + 8) * variables + 16 * LANES;
+    let rounds = usize::from(region.log_words());
+    host + 16 * (1 + SHEET_COLUMNS) + (16 * reduction::DEGREE + 8) * rounds
 }
 
 /// The loss of the initial group: `τ` of `variables` coordinates and the linear `c₀..c₃`.

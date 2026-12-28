@@ -624,12 +624,12 @@ impl AdviceSource {
             wire,
             sends,
         )?;
-        Ok(StreamAdvice::Clear(PendingAdvice {
+        Ok(StreamAdvice::Clear(Box::new(PendingAdvice {
             state: committed.state,
             generation,
             evaluation,
             claim,
-        }))
+        })))
     }
 }
 
@@ -644,7 +644,7 @@ pub(super) struct PendingAdvice {
 /// evaluation of a zero-knowledge genesis, whose joint opening proves its claim.
 pub(super) enum StreamAdvice {
     Absent,
-    Clear(PendingAdvice),
+    Clear(Box<PendingAdvice>),
     Hidden(F128),
 }
 
@@ -665,6 +665,7 @@ impl StreamAdvice {
         sends: &mut B::Sink,
     ) -> Result<(), BinaryJoltProverError> {
         if let Self::Clear(pending) = self {
+            let pending = *pending;
             let _span = tracing::info_span!("rv64i.advice.opening").entered();
             backend.open_advice_stream_for_generation(
                 pending.state,
