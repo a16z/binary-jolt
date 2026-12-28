@@ -118,8 +118,8 @@ const MAX_POSITION_BITS: u32 = 33;
 const REGENERATE_BLOCKS: u64 = 2048;
 /// Queries per direct sum block (8 warps of 4 queries each).
 const REGENERATE_GROUP: u32 = 32;
-/// Below 16,384 cycles (512 KiB of `BitsRow`s), raw H2D is faster than pipelining.
-const MIN_COMPACT_CYCLES: usize = 1 << 14;
+/// Minimum power-of-two trace cycle count accepted by compact on-card ingress.
+const MIN_COMPACT_CYCLES: usize = 2;
 /// Maximum rows per compact tile (16 MiB compact input, 32 MiB expanded output).
 const MAX_TILE_ROWS: usize = 1 << 20;
 const MIN_TILE_ROWS: usize = 1024;
@@ -477,13 +477,14 @@ fn tile_rows_for(cycles: usize, upload_bytes: usize) -> Option<usize> {
     if cycles < MIN_COMPACT_CYCLES || !cycles.is_power_of_two() {
         return None;
     }
+    let min_tile = if cycles < 1 << 14 { 1 } else { MIN_TILE_ROWS };
     let max_by_upload = upload_bytes / 16;
-    if max_by_upload < MIN_TILE_ROWS {
+    if max_by_upload < min_tile {
         return None;
     }
     let upload_pow2 = 1_usize << max_by_upload.ilog2();
-    let tile = (cycles / 4).min(MAX_TILE_ROWS).min(upload_pow2);
-    (tile >= MIN_TILE_ROWS).then_some(tile)
+    let tile = (cycles / 4).clamp(1, MAX_TILE_ROWS).min(upload_pow2);
+    (tile >= min_tile).then_some(tile)
 }
 
 /// Number of `tile_rows`-sized tiles per native sheet when compact on-card
