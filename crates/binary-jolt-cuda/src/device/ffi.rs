@@ -58,17 +58,9 @@ pub(crate) mod emulation {
         CALLS.set(Some(0));
     }
 
-    pub(crate) fn disable() {
-        CALLS.set(None);
-    }
-
     pub(super) fn record_call() -> bool {
         CALLS.update(|count| count.map(|n| n + 1));
         CALLS.get().is_some()
-    }
-
-    pub(crate) fn calls() -> Option<usize> {
-        CALLS.get()
     }
 }
 
