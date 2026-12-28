@@ -27,7 +27,7 @@ use {
 #[cfg(feature = "cuda")]
 pub use {
     history::{History, HistoryIdentity},
-    native::{Chain, Header, Identity, Pending, Plan, Records, Routed, Source, Writer},
+    native::{Chain, Header, Identity, Plan, Records, Routed, Source, Writer},
 };
 
 #[cfg(feature = "cuda")]

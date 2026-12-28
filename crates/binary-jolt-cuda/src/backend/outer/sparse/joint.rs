@@ -1055,9 +1055,11 @@ impl ResidentMember<'_> {
 }
 
 #[cfg(feature = "cuda")]
-fn matrix(degree: usize) -> Result<&'static [[[u64; 2]; NODES]; NODES], Failure> {
+type Matrix = [[[u64; 2]; NODES]; NODES];
+
+#[cfg(feature = "cuda")]
+fn matrix(degree: usize) -> Result<&'static Matrix, Failure> {
     use std::sync::OnceLock;
-    type Matrix = [[[u64; 2]; NODES]; NODES];
     static MATRICES: [OnceLock<Matrix>; NODES] = [const { OnceLock::new() }; NODES];
     if degree == 0 {
         return Err(Failure::RoundWidth);
