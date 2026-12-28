@@ -671,11 +671,9 @@ impl<D: DigitWord> ExpandTable<'_, D> {
     ) -> Result<EncodedSidecar, ChunkingError> {
         let data = &*self.data;
         let idx = step.instruction_index as usize;
-        let entry = data
-            .entries
-            .get(idx)
-            .filter(|e| e.is_valid())
-            .ok_or(ChunkingError::Dimension)?;
+        let Some(entry) = data.entries.get(idx).filter(|e| e.is_valid()) else {
+            return Err(ChunkingError::Dimension);
+        };
         let rs1_value = read_reg_code(entry.rs1_code(), &step);
         let rs2_value = read_reg_code(entry.rs2_code(), &step);
         let rd_pre_value = read_reg_code(entry.rd_code(), &step);

@@ -20,7 +20,8 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::{
-    prove_with_front, ProverPreprocessing, TraceCommit, TraceOpeningRequest, WitnessAdmission,
+    prove_with_front, stall_column, ProverPreprocessing, TraceCommit, TraceOpeningRequest,
+    WitnessAdmission,
 };
 use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescriptor};
 use binary_jolt_verifier::advice::AdvicePolicy;
@@ -39,7 +40,7 @@ use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::WhirBits;
 use binary_jolt_zk_common::rows::ObligationId;
 use binary_jolt_zk_common::{ClearSends, Object, Profile, Role, Sends, CATALOGUE, F128};
-use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError, TraceRead};
+use binary_jolt_zk_verifier::opening::{shape_cells, submit, Coordinates, OpeningError};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
     session, write_header, Context, EntryError, Front, ResidualError, ZkBits, COMMITMENT_MARKER,
@@ -148,16 +149,17 @@ pub struct TraceState {
 }
 
 impl TraceState {
-    /// Runs the finalizer and the packing reduction on the trace claim of
-    /// `request`, opens the trace from the packing claim, and sends the
-    /// opening section (`specs/zk-whir.md`, "Opening event order").
+    /// Runs the finalizer and the packing reduction on the recorded
+    /// obligations, opens the trace from the packing claim, and sends the
+    /// opening section (`specs/zk-whir.md`, "Opening event order"). The
+    /// request only selects the public opening.
     fn open<T: PreparedTranscript>(
         self,
         request: TraceOpeningRequest<'_, '_, ZkDriver>,
         transcript: &mut T,
         wire: &mut Output,
     ) -> Result<(), BodyError> {
-        let TraceOpeningRequest::Public(trace) = request else {
+        let TraceOpeningRequest::Public(_) = request else {
             return Err(BodyError::Layout);
         };
         let (obligations, claims) = self.claims;
@@ -166,15 +168,10 @@ impl TraceState {
         let (main, carried) = self.values;
         let mut values = packed_rows(&main);
         values.extend(carried);
-        let reads = [TraceRead {
-            row_point: trace.row_point,
-            column_point: trace.column_point,
-        }];
         let mut bytes = Vec::new();
         let joint = submit(
             take(&claims)?,
             &obligations,
-            &reads,
             at,
             transcript,
             grind(&mut bytes),
@@ -272,7 +269,12 @@ fn prove_sending<S: Sends<F128>>(
         cells,
         tree,
         carry,
-    } = secrets((n_bc, shape.0.get()), &plan, &mut stream)?;
+    } = secrets(
+        (n_bc, shape.0.get()),
+        &stall_column(&checked, witness.layout(), witness.bits())?,
+        &plan,
+        &mut stream,
+    )?;
     let later = later(front.schedule(), &tree, &mut stream, &nonce)?;
     let record =
         |bytes: &[u8]| -> Result<Recorded, RecordError> { Ok(front.rows(&plan, bytes, &context)?) };
@@ -328,18 +330,23 @@ struct Secrets<'s> {
 }
 
 /// The [`Secrets`] of a front with bytecode exponent `n_bc` at `log_T` from
-/// its session `stream`.
+/// its session `stream`. The shape stream holds the `stall` column after the
+/// endpoint bits `f, h`, which stay zero because no check opens them.
 fn secrets<'s>(
     (n_bc, log_T): (usize, u8),
+    stall: &[bool],
     plan: &Plan,
     stream: &mut Session<'s>,
 ) -> Result<Secrets<'s>, BodyError> {
     let pads = pads(plan, stream)?;
     let cells = cells(plan, stream)?;
     let tree = stream.standalone(Object::Trace)?;
-    // S4's shape columns do not exist yet, so the shape stream is zero.
     let W = shape_cells(log_T.into(), n_bc).ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
+    for (i, _) in stall.iter().enumerate().filter(|(_, &p)| p) {
+        let bit = 64 + n_bc + i;
+        *carry.get_mut(bit / 128).ok_or(BodyError::Layout)? += F128::from_raw(1 << (bit % 128));
+    }
     carry.extend([&pads[..], &cells, &tree.bridge()?].concat());
     Ok(Secrets {
         pads,

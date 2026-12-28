@@ -803,5 +803,5 @@ where
     Err(session.fail_device_stage(BATCH))
 }
 
-#[cfg(all(test, feature = "test-utils"))]
-pub(super) mod tests;
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
+mod tests;
