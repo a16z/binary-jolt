@@ -23,7 +23,7 @@ use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, P
 use binary_jolt_trace::preprocess_with_configuration;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::admission::{
-    descriptor::{rows, ContinuationScope},
+    descriptor::{rows, ContinuationScope, RegistrationDescriptor, ZBC_SLOT},
     Admission, DescriptorPolicy,
 };
 use binary_jolt_verifier::commitment::BitsGeometry;
@@ -216,6 +216,16 @@ const fn r_type_m(funct3: u32, rd: u8, rs1: u8, rs2: u8) -> u32 {
 }
 
 #[cfg(feature = "test-utils")]
+const fn clmul(rd: u8, rs1: u8, rs2: u8) -> u32 {
+    (0x05 << 25)
+        | ((rs2 as u32) << 20)
+        | ((rs1 as u32) << 15)
+        | (1 << 12)
+        | ((rd as u32) << 7)
+        | 0x33
+}
+
+#[cfg(feature = "test-utils")]
 fn push_u32_const(words: &mut Vec<u32>, rd: u8, value: u64) {
     assert!(value <= u64::from(u32::MAX));
     let top = ((value >> 21) & 0x7ff) as i32;
@@ -229,19 +239,14 @@ fn push_u32_const(words: &mut Vec<u32>, rd: u8, value: u64) {
 }
 
 #[cfg(feature = "test-utils")]
-fn scout_words(
+fn scout_words_with_row(
     words: &[u32],
     memory: MemoryConfig,
-    configuration: Configuration,
+    row: &RegistrationDescriptor,
     log_t: u8,
 ) -> Vec<AssembledChunk> {
+    let configuration = row.fields().configuration;
     let elf = build_elf64(words, &[], StrtabOrder::GnuLd);
-    let row = rows::fixture_for_scope(
-        configuration,
-        ProgramMode::Committed,
-        ContinuationScope::TestChunks,
-    )
-    .unwrap();
     let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
     let program =
         preprocess_with_configuration(&elf, memory, DecodeMode::Strict, configuration).unwrap();
@@ -266,6 +271,22 @@ fn scout_words(
     };
     let trace = TraceExponent::try_from(u64::from(log_t)).unwrap();
     scout_elf_chunks(&prep, &statement, elf, mem_cfg, trace, None).unwrap()
+}
+
+#[cfg(feature = "test-utils")]
+fn scout_words(
+    words: &[u32],
+    memory: MemoryConfig,
+    configuration: Configuration,
+    log_t: u8,
+) -> Vec<AssembledChunk> {
+    let row = rows::fixture_for_scope(
+        configuration,
+        ProgramMode::Committed,
+        ContinuationScope::TestChunks,
+    )
+    .unwrap();
+    scout_words_with_row(words, memory, &row, log_t)
 }
 
 /// Real two-chunk scout fixture (`log_T = 12`, `mask_63`):
@@ -370,6 +391,121 @@ fn scout_growth_chunk() -> AssembledChunk {
     chunks.remove(0)
 }
 
+/// Real two-chunk scout fixture (`log_T = 17`, `mask_63`) with Zbc capped at 1
+/// record so chunk 0 cuts inside global segment 0 (`t_c = 501`), pushing chunk
+/// 1's second expansion task (`SEGMENTS_PER_TASK = 64` fragments) to start
+/// mid-segment at local cycle `split = 64 * 1024 - t_c = 65,035`.
+///
+/// Inside segment 63 across the task boundary:
+/// - `split - 3` (task 0): observes `x9 = 0x111`
+/// - `split - 2` (task 0): `FMUL128` high write changes `x9`
+/// - `split - 1` (task 0): stores `0x333` to RAM word 0 (carry stays `0x222`)
+/// - `split` (task 1): first plain row reads `x9` and RAM word 0 (`0x333`)
+#[cfg(feature = "test-utils")]
+fn scout_cross_task_chunk() -> (AssembledChunk, usize) {
+    let base = rows::fixture_for_scope(
+        mask_63(),
+        ProgramMode::Committed,
+        ContinuationScope::TestChunks,
+    )
+    .unwrap();
+    let mut fields = base.fields().clone();
+    let mut narrowed = 0_usize;
+    for domain in &mut fields.record_domains {
+        if domain.key.component_slot == ZBC_SLOT {
+            domain.present_log_rows = 1;
+            domain.key_log_rows_max = 0;
+            domain.max_real_records = 1;
+            narrowed += 1;
+        }
+    }
+    assert!(narrowed > 0, "expected Zbc domains in mask_63 descriptor");
+    let row = RegistrationDescriptor::new(fields).unwrap();
+
+    let memory = MemoryConfig {
+        max_input_size: 0,
+        max_output_size: 16,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        stack_size: 256,
+        heap_size: 1 << 16,
+        program_size: Some(4096),
+    };
+    let mem_layout = MemoryLayout::try_new(&memory).unwrap();
+    assert_eq!(mem_layout.get_lowest_address(), mem_layout.output_start);
+    let mut words = Vec::new();
+    // Global cycles 0..5: load RAM word 0 address (`output_start`) into `x6`.
+    push_u32_const(&mut words, 6, mem_layout.output_start);
+    // Global cycles 5..14: operands for FMUL128, initial `x9`, and word-0 A/B values.
+    words.extend([
+        asm::addi(2, 0, 0x321),
+        asm::addi(3, 0, 0x654),
+        asm::addi(4, 0, 0x777),
+        asm::addi(5, 0, 0x555),
+        asm::addi(9, 0, 0x111),
+        asm::addi(11, 0, 0x222),
+        asm::addi(12, 0, 0x333),
+        asm::sd(6, 11, 0),
+        asm::ld(13, 6, 0),
+        // Global cycles 14..500: 1 + 2 * 242 + 1 = 486 cycles -> clmul #1 at 500, #2 at 501.
+        asm::addi(21, 0, 242),
+        asm::addi(21, 21, -1),
+        asm::bne(21, 0, -4),
+        asm::addi(0, 0, 0),
+        clmul(15, 2, 3),
+        clmul(15, 2, 3),
+    ]);
+    // Global cycles 502..65,533: 5 + 2 * 32,513 = 65,031 cycles -> lands task 1 at global 65,536.
+    push_u32_const(&mut words, 21, 32_513);
+    words.extend([
+        asm::addi(21, 21, -1),
+        asm::bne(21, 0, -4),
+        // Global 65,533 (chunk 1 local `split - 3`, task 0): observe `x9 = 0x111`.
+        asm::addi(17, 9, 1),
+        // Global 65,534 (chunk 1 local `split - 2`, task 0): FMUL128 high write changes `x9`.
+        FMUL128_X8_X9,
+        // Global 65,535 (chunk 1 local `split - 1`, task 0): store 0x333 to RAM word 0.
+        asm::sd(6, 12, 0),
+        // Global 65,536 (chunk 1 local `split`, task 1): plain row reading changed `x9` and word 0.
+        asm::addi(18, 9, 2),
+        // Run past local segment 64 (`65,536`) so task 1 owns both a leading partial segment and a full segment.
+        asm::addi(21, 0, 260),
+        asm::addi(21, 21, -1),
+        asm::bne(21, 0, -4),
+        asm::jolt_success(),
+    ]);
+
+    let mut chunks = scout_words_with_row(&words, memory, &row, 17);
+    assert_eq!(chunks.len(), 2, "expected 2 chunks from Zbc cap=1 cut");
+    let chunk1 = chunks.pop().unwrap();
+    let chunk0 = chunks.pop().unwrap();
+    let t_c = chunk0
+        .statement()
+        .continuation
+        .as_ref()
+        .unwrap()
+        .t_c()
+        .unwrap() as usize;
+    assert!(
+        t_c > 0 && t_c < SEGMENT,
+        "expected mid-segment cut in global segment 0, got t_c={t_c}"
+    );
+    let split = 64 * SEGMENT - t_c;
+    assert_ne!(
+        split % SEGMENT,
+        0,
+        "expected task 1 to start inside a 1,024-cycle segment, got split={split}"
+    );
+    let admitted = chunk1
+        .constant_tail()
+        .unwrap_or(chunk1.witness().cycle_count());
+    assert!(
+        admitted > split,
+        "expected chunk 1 task 1 rows past split={split}, got admitted={admitted}"
+    );
+    (chunk1, split)
+}
+
 #[cfg(feature = "test-utils")]
 fn native_len(witness: &BinaryJoltWitness) -> usize {
     witness.cycle_count() << witness.layout().log_sheets()
@@ -388,6 +524,7 @@ fn scout_precomputed_input_matches_pack_across_chunk0_growth_and_short_suffix() 
     let chunk1 = chunks.pop().unwrap();
     let chunk0 = chunks.pop().unwrap();
     let growth = scout_growth_chunk();
+    let (cross_task, split) = scout_cross_task_chunk();
 
     // Verify chunk 0 hits all three edge cases (unused nonzero x14, word-0 store at 1,023, FMUL128 x9).
     let truth0 = Truth::of(chunk0.witness());
@@ -445,10 +582,63 @@ fn scout_precomputed_input_matches_pack_across_chunk0_growth_and_short_suffix() 
         "growth fixture must have committed rows beyond native sheets"
     );
 
+    // Verify the cross-task chunk exercises carry repair and x9 reconciliation across the split.
+    let truth_ct = Truth::of(cross_task.witness());
+    let pre_ct = cross_task.precomputed_expand_input().unwrap();
+    let layout_ct = cross_task.witness().layout();
+    let bits_ct = cross_task.committed_bits();
+    assert_eq!(
+        truth_ct.words[split - 3][0],
+        0x111,
+        "expected x9 observed as 0x111 before FMUL128 at split={split}"
+    );
+    assert_eq!(layout_ct.ram_index(&bits_ct[split - 1]), 0);
+    assert_eq!(layout_ct.ram_index(&bits_ct[split]), 0);
+    assert_eq!(
+        truth_ct.words[split - 1][3],
+        0x222,
+        "expected word-0 store at split-1 to read pre-value 0x222 (split={split})"
+    );
+    assert_eq!(
+        truth_ct.words[split][3], 0x333,
+        "expected plain row at split to read stored word-0 value 0x333 (split={split})"
+    );
+    assert_ne!(
+        truth_ct.words[split][0], 0x111,
+        "expected x9 at split={split} to reflect FMUL128 high write"
+    );
+    assert_eq!(
+        (pre_ct.explicit[split / 64] >> (split % 64)) & 1,
+        1,
+        "expected explicit RAM bit at split={split}"
+    );
+    let tape_index = pre_ct.explicit[..split / 64]
+        .iter()
+        .map(|word| word.count_ones() as usize)
+        .sum::<usize>()
+        + (pre_ct.explicit[split / 64] & ((1_u64 << (split % 64)) - 1)).count_ones() as usize;
+    assert_eq!(
+        pre_ct.tape[tape_index], 0x333,
+        "expected explicit RAM tape value 0x333 at split={split}"
+    );
+    let want_key = (split as u64) << 3;
+    let patch_val = pre_ct
+        .patches
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .find_map(|&[key, val]| (key == want_key).then_some(val));
+    assert_eq!(
+        patch_val,
+        Some(truth_ct.words[split][0]),
+        "expected x9 patch at split={split}"
+    );
+
     for (label, chunk) in [
         ("chunk0", &chunk0),
         ("chunk1", &chunk1),
         ("growth", &growth),
+        ("cross_task", &cross_task),
     ] {
         let witness = chunk.witness();
         let committed = chunk.committed_bits();
@@ -497,6 +687,31 @@ fn scout_precomputed_input_matches_pack_across_chunk0_growth_and_short_suffix() 
         assert_eq!(geometry.suffix, expected_suffix, "{label}: suffix adoption");
         let (expected_input, _) =
             pack_for_shape(witness, committed, &reader, &shape, expected_suffix).unwrap();
+        assert_eq!(
+            built.input.checkpoints(),
+            expected_input.checkpoints(),
+            "{label}: checkpoints must match pack.rs"
+        );
+        assert_eq!(
+            built.input.explicit(),
+            expected_input.explicit(),
+            "{label}: explicit bitmap must match pack.rs"
+        );
+        assert_eq!(
+            built.input.tape(),
+            expected_input.tape(),
+            "{label}: tape must match pack.rs"
+        );
+        assert_eq!(
+            built.input.patches(),
+            expected_input.patches(),
+            "{label}: patches must match pack.rs"
+        );
+        assert_eq!(
+            built.input.last_next_pc(),
+            expected_input.last_next_pc(),
+            "{label}: final PC must match pack.rs"
+        );
         assert_eq!(
             built.input, expected_input,
             "{label}: single-pass scout input must match pack.rs byte-for-byte"
@@ -1156,13 +1371,16 @@ fn device_expansion_matches_the_cpu_words() {
         let chunk1 = chunks.pop().unwrap();
         let chunk0 = chunks.pop().unwrap();
         let growth = scout_growth_chunk();
+        let (cross_task, _) = scout_cross_task_chunk();
         for (label, chunk) in [
             ("scout.chunk0", &chunk0),
             ("scout.chunk1.suffix", &chunk1),
             ("scout.growth", &growth),
+            ("scout.cross_task", &cross_task),
         ] {
             let truth = Truth::of(chunk.witness());
             let (words, index) = device_expansion_scout_chunk(chunk);
+            assert_eq!(words.len(), MAX_WORDS, "{label}: expected 8 Zicclsm words");
             for (word, values) in words.iter().enumerate() {
                 for (cycle, &value) in values.iter().enumerate() {
                     assert_eq!(

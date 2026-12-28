@@ -2833,8 +2833,9 @@ unsafe fn bjg_ingress_overlay_sparse(
 #[expect(clippy::unwrap_used, reason = "fixture failures fail the test")]
 mod tests {
     use super::*;
+    use crate::device::{ArenaPlan, Shape, INGRESS_STAGING_SLOT_BYTES};
     use crate::RELEASE_CONFIGURATION;
-    use binary_jolt_prover::plane::WitnessTraceRef;
+    use binary_jolt_prover::plane::{BinaryJoltWitness, WitnessTraceRef};
     use binary_jolt_prover::test_programs::{program_words_fixture_with_facts, Program};
     use binary_jolt_verifier::program::ProgramMode;
     use binary_jolt_verifier::whir::WhirBits;
@@ -2882,7 +2883,6 @@ mod tests {
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda"]
     fn device_compact_ingress_matches_host_rows() {
-        use crate::device::Shape;
         use crate::CudaBackend;
 
         let (_, _, witness, _) = program_words_fixture_with_facts::<WhirBits>(
@@ -2913,14 +2913,24 @@ mod tests {
         assert_eq!(got_words.as_chunks::<4>().0, with_growth.as_slice());
     }
 
-    // keep: (c) strict-layout arena-tail staging in production order covers both above-plan (gate closed) and forced-spill (waits reduce), matching all 4 D2D expand tables and CPU committed rows after Open traffic
-    #[test]
-    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda"]
-    fn device_arena_tail_staging_strict_layout_above_plan_and_spill_matches_cpu() {
+    struct StrictLayoutStagingFixture {
+        witness: BinaryJoltWitness,
+        shape_k: Shape,
+        plan_k: ArenaPlan,
+        shape_next: Shape,
+        plan_next: ArenaPlan,
+        reduce_id: TableId<u64>,
+        reduce_words: usize,
+        open_id: TableId<u64>,
+        open_words: usize,
+        rects: Vec<Rect>,
+        pre: Arc<PrecomputedExpandInput>,
+    }
+
+    fn strict_layout_staging_fixture() -> StrictLayoutStagingFixture {
         use binary_jolt_arith::{integer::MOpcode, TraceExponent};
         use binary_jolt_isa::DecodeMode;
         use binary_jolt_pcs::backend::CheckedCommitShape;
-        use binary_jolt_prover::plane::BinaryJoltWitness;
         use binary_jolt_prover::prover::{
             admit_resident_statement, ProverPreprocessing, ResidentAdmissionSpec,
         };
@@ -2935,12 +2945,8 @@ mod tests {
         use common::jolt_device::MemoryConfig;
         use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
-        use crate::device::telemetry::{Producer, Stage};
-        use crate::device::{
-            fits, DeviceHandles, ExpandCapacity, Shape, StrictReleaseCapacities, OPEN,
-            REDUCE_CYCLES,
-        };
-        use crate::CudaBackend;
+        use crate::device::budget::StreamArtifacts;
+        use crate::device::{fits, ExpandCapacity, OPEN, REDUCE_CYCLES};
 
         let row = rows::scoped_eth_block_for(RELEASE_CONFIGURATION, HashSuite::Sha3_256).unwrap();
         let admission = Admission::admit(DescriptorPolicy::release(), &row.encode()).unwrap();
@@ -2989,7 +2995,7 @@ mod tests {
         let stall = *out.trace.facts.last().unwrap();
         out.trace
             .facts
-            .resize(out.trace.facts.len().max(4096), stall);
+            .resize(out.trace.facts.len().max(1 << 14), stall);
         let statement = Statement {
             continuation: None,
             device: out.device,
@@ -3016,7 +3022,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let checked = admit_resident_statement(
+        let checked_next = admit_resident_statement(
             &prep,
             ResidentAdmissionSpec {
                 statement: &statement,
@@ -3033,52 +3039,114 @@ mod tests {
             },
         )
         .unwrap();
-        let geometry = BitsGeometry {
-            log_rows: checked.families().placement().log_rows(),
-        };
-        let commit =
-            CheckedCommitShape::trace(geometry, ParameterSet::default(), checked.trace_opening())
-                .unwrap()
-                .with_hash_suite(prep.hash_suite());
-        let capacities = StrictReleaseCapacities::from_checked(&checked).unwrap();
+        // Populated cut `k` declares per-cut BitZ and router tables in variant 0
+        // above `open_high_water`, matching the production release-stream layout.
+        let mut counts_k = [0_u64; MOpcode::ALL.len()];
+        counts_k[0] = 1 << 12;
+        let checked_k = admit_resident_statement(
+            &prep,
+            ResidentAdmissionSpec {
+                statement: &statement,
+                log_T: TraceExponent::try_from(u64::from(log_t)).unwrap(),
+                log_K_ram: out.trace.log_K_ram,
+                exponents: &[0; 8],
+                final_pc,
+                integer_counts: None,
+                bigint_header: Some(BigintHeader {
+                    integer_counts: counts_k,
+                    counts: [0; 10],
+                }),
+                require_release_policy: true,
+            },
+        )
+        .unwrap();
+
         let cycles = witness.cycle_count();
+        assert!(cycles >= 1 << 14);
         let expand_cap = ExpandCapacity {
             zicclsm: true,
             bytecode_rows: prep.bytecode().rows().len(),
             tape: cycles,
             patches: 64,
         };
-
-        let mut shape_k = Shape::strict_release(
-            &prep,
-            &checked,
-            &commit,
-            expand_cap,
-            64,
-            capacities.clone(),
-            true,
-        )
-        .unwrap();
-        const REDUCE_WORDS: usize = 1 << 20;
-        const OPEN_WORDS: usize = 1 << 14;
-        let reduce_id = shape_k
-            .table::<u64>(REDUCE_WORDS, REDUCE_CYCLES..=REDUCE_CYCLES)
-            .unwrap();
-        let open_id = shape_k.table::<u64>(OPEN_WORDS, OPEN..=OPEN).unwrap();
-        let shape_next =
-            Shape::strict_release(&prep, &checked, &commit, expand_cap, 64, capacities, true)
+        let program_digest = *prep.verifier().program().binding_digest();
+        let descriptor_digest = prep.key().map(|key| key.descriptor_digest());
+        let log_image_words = prep
+            .verifier()
+            .program()
+            .metadata()
+            .geometry
+            .log_image_words();
+        let build_stream_shape = |checked: &CheckedInputs<'_, WhirBits>| {
+            let log_rows = checked.families().placement().log_rows();
+            let geometry = BitsGeometry { log_rows };
+            let commit = CheckedCommitShape::trace(
+                geometry,
+                ParameterSet::default(),
+                checked.trace_opening(),
+            )
+            .unwrap()
+            .with_hash_suite(prep.hash_suite());
+            let sheets = 1_u32 << (log_rows - usize::from(log_t));
+            let mut artifacts = StreamArtifacts::default();
+            let mut shape = Shape::new(u32::from(log_t), sheets, Vec::new());
+            shape
+                .commit_shapes_with_artifacts(std::slice::from_ref(&commit), Some(&mut artifacts))
                 .unwrap();
-
-        let plan_k = fits(&shape_k).unwrap();
-        let plan_next = fits(&shape_next).unwrap();
-        assert!(plan_k.bytes() >= plan_next.bytes());
-
-        let WitnessTraceRef::Narrow(trace) = witness.trace() else {
-            unreachable!("strict-release fixture layout fits 64-bit digits");
+            shape.outer(64).unwrap();
+            shape
+                .declare_strict_release_stream(
+                    &[checked.families()],
+                    prep.bytecode(),
+                    program_digest,
+                    descriptor_digest,
+                    prep.hash_suite(),
+                    RELEASE_CONFIGURATION,
+                    &mut artifacts,
+                )
+                .unwrap();
+            shape.expand(expand_cap).unwrap();
+            shape.memory_image(log_image_words).unwrap();
+            shape
         };
-        let rows = Arc::clone(witness.bits());
-        let compact = trace.compact_ingress_inputs(&rows).unwrap();
-        let rects = checked.families().placement().rects().to_vec();
+
+        let shape_next = build_stream_shape(&checked_next);
+        let plan_next = fits(&shape_next).unwrap();
+        let reduce_words = 1 << 14;
+        let open_words = 1 << 14;
+        let mut shape_k = build_stream_shape(&checked_k);
+        let reduce_id = shape_k
+            .table::<u64>(reduce_words, REDUCE_CYCLES..=REDUCE_CYCLES)
+            .unwrap();
+        let open_id = shape_k.table::<u64>(open_words, OPEN..=OPEN).unwrap();
+        let plan_k = fits(&shape_k).unwrap();
+
+        assert!(
+            plan_k.bytes() >= plan_next.bytes() + (2 << 20),
+            "expected plan_k ({}) >= plan_next ({}) + 2 MiB (open_hw={})",
+            plan_k.bytes(),
+            plan_next.bytes(),
+            plan_k.open_high_water()
+        );
+        let plan_k_end = align_up_usize(plan_k.bytes() as usize, STAGED_PAYLOAD_ALIGN).unwrap();
+        let open_k_end =
+            align_up_usize(plan_k.open_high_water() as usize, STAGED_PAYLOAD_ALIGN).unwrap();
+        assert!(
+            plan_k_end > open_k_end + (1 << 20),
+            "expected plan_k_end ({plan_k_end}) > open_k_end ({open_k_end}) + 1 MiB"
+        );
+        assert!(tile_rows_for(
+            cycles,
+            plan_k.upload_bytes().min(INGRESS_STAGING_SLOT_BYTES)
+        )
+        .is_some());
+        assert!(tile_rows_for(
+            cycles,
+            plan_next.upload_bytes().min(INGRESS_STAGING_SLOT_BYTES)
+        )
+        .is_some());
+
+        let rects = checked_next.families().placement().rects().to_vec();
         let segments = cycles.div_ceil(1024);
         let pre = Arc::new(PrecomputedExpandInput {
             checkpoints: (0_u64..(segments * 34) as u64)
@@ -3093,19 +3161,170 @@ mod tests {
             prefix: cycles,
             word_count: 8,
         });
+        assert_ne!(pre.checkpoints.len(), 0);
+        assert_ne!(pre.explicit.len(), 0);
+        assert_ne!(pre.tape.len(), 0);
+        assert_ne!(pre.patches.len(), 0);
+
+        StrictLayoutStagingFixture {
+            witness,
+            shape_k,
+            plan_k,
+            shape_next,
+            plan_next,
+            reduce_id,
+            reduce_words,
+            open_id,
+            open_words,
+            rects,
+            pre,
+        }
+    }
+
+    struct CountingSink {
+        top: usize,
+        floor: usize,
+        scratch: Vec<u8>,
+    }
+
+    impl IngressPayloadSink for CountingSink {
+        fn max_chunk_bytes(&self) -> usize {
+            INGRESS_STAGING_SLOT_BYTES
+        }
+
+        fn run_parallel<R: Send>(&self, work: impl FnOnce() -> R + Send) -> R {
+            work()
+        }
+
+        fn write_op<M: Send>(
+            &mut self,
+            max_bytes: usize,
+            fill: impl FnOnce(&mut [u8]) -> Result<Option<(usize, M)>, StageAbort> + Send,
+        ) -> Result<Option<(usize, M)>, StageAbort> {
+            if self.scratch.len() < max_bytes {
+                self.scratch.resize(max_bytes, 0);
+            }
+            let Some((actual_bytes, meta)) = fill(&mut self.scratch[..max_bytes])? else {
+                return Ok(None);
+            };
+            if actual_bytes == 0 {
+                return Ok(None);
+            }
+            let offset = reserve_top_down(&mut self.top, self.floor, actual_bytes)?;
+            Ok(Some((offset, meta)))
+        }
+
+        fn write_verbatim(&mut self, bytes: &[u8]) -> Result<usize, StageAbort> {
+            reserve_top_down(&mut self.top, self.floor, bytes.len())
+        }
+    }
+
+    // keep: (c) strict-layout staging fixture satisfies tile_rows_for, packs compact rows plus 4 expand tables, and keeps above-plan and spill ranges disjoint from next-cut commit and expand inputs
+    #[test]
+    fn strict_layout_staging_fixture_admits_compact_tiles_and_tail_bounds() {
+        let fixture = strict_layout_staging_fixture();
+        let WitnessTraceRef::Narrow(trace) = fixture.witness.trace() else {
+            unreachable!("strict-release fixture layout fits 64-bit digits");
+        };
+        let rows = fixture.witness.bits();
+        let compact = trace.compact_ingress_inputs(rows).unwrap();
+        let initial_top = 1 << 28;
+        let mut sink = CountingSink {
+            top: initial_top,
+            floor: 0,
+            scratch: Vec::new(),
+        };
+        let meta = pack_compact_ingress_into(
+            rows,
+            &compact,
+            &fixture.rects,
+            fixture.plan_k.upload_bytes(),
+            &mut sink,
+        )
+        .unwrap()
+        .unwrap();
+        assert_ne!(meta.ops.len(), 0);
+        let ingress_bytes = initial_top - sink.top;
+        assert!(ingress_bytes > 0);
+        let expand_bytes = expand_tail_bytes(&fixture.pre).unwrap();
+        assert!(expand_bytes > 0);
+        let total_staged_bytes = ingress_bytes + expand_bytes;
+
+        let plan_end =
+            align_up_usize(fixture.plan_k.bytes() as usize, STAGED_PAYLOAD_ALIGN).unwrap();
+        let open_end = align_up_usize(
+            fixture.plan_k.open_high_water() as usize,
+            STAGED_PAYLOAD_ALIGN,
+        )
+        .unwrap();
+        assert!(
+            plan_end > open_end + total_staged_bytes,
+            "expected plan_end ({plan_end}) > open_end ({open_end}) + staged ({total_staged_bytes}), plan_next={}",
+            fixture.plan_next.bytes()
+        );
+
+        let committed_start = rows_offset(&fixture.plan_next, rows.len()).unwrap() as usize;
+        let committed_end = committed_start + rows.len() * size_of::<BitsRow>();
+        let layout_next = fixture.shape_next.expand_layout().unwrap();
 
         for spill in [false, true] {
-            let max_plan = plan_k.bytes().max(plan_next.bytes());
+            let max_plan = fixture.plan_k.bytes().max(fixture.plan_next.bytes());
+            let capacity = if spill {
+                max_plan as usize
+            } else {
+                (max_plan + (4 << 20)) as usize
+            };
+            assert!(capacity >= fixture.plan_next.bytes() as usize);
+            let stage_end = capacity & !(STAGED_PAYLOAD_ALIGN - 1);
+            let stage_start = stage_end.checked_sub(total_staged_bytes).unwrap();
+            if spill {
+                assert!(stage_start < plan_end && stage_start >= open_end);
+            } else {
+                assert!(stage_start >= plan_end);
+            }
+            assert!(committed_end <= stage_start || stage_end <= committed_start);
+            for id in layout_next.d2d_input_tables() {
+                let table = &fixture.plan_next.tables[id.index];
+                let dst_start = table.offset as usize;
+                let dst_end = dst_start + table.len * size_of::<u64>();
+                assert!(dst_end <= stage_start || stage_end <= dst_start);
+                assert!(dst_end <= committed_start || committed_end <= dst_start);
+            }
+        }
+    }
+
+    // keep: (c) strict-layout arena-tail staging in production order covers both above-plan (gate closed) and forced-spill (waits reduce), matching all 4 D2D expand tables and CPU committed rows after Open traffic
+    #[test]
+    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda"]
+    fn device_arena_tail_staging_strict_layout_above_plan_and_spill_matches_cpu() {
+        use crate::device::telemetry::{Producer, Stage};
+        use crate::device::DeviceHandles;
+        use crate::CudaBackend;
+
+        let fixture = strict_layout_staging_fixture();
+        let cycles = fixture.witness.cycle_count();
+        let WitnessTraceRef::Narrow(trace) = fixture.witness.trace() else {
+            unreachable!("strict-release fixture layout fits 64-bit digits");
+        };
+        let rows = Arc::clone(fixture.witness.bits());
+        let compact = trace.compact_ingress_inputs(&rows).unwrap();
+
+        for spill in [false, true] {
+            let max_plan = fixture.plan_k.bytes().max(fixture.plan_next.bytes());
             let envelope = if spill {
                 max_plan
             } else {
                 max_plan + (4 << 20)
             };
             let handles = DeviceHandles::for_log_t(0, cycles.ilog2() as u8).unwrap();
-            let backend =
-                CudaBackend::from_handles_with_plan(handles, &shape_k, plan_k.clone(), envelope)
-                    .unwrap();
-            let session_k = backend.session(&shape_k).unwrap();
+            let backend = CudaBackend::from_handles_with_plan(
+                handles,
+                &fixture.shape_k,
+                fixture.plan_k.clone(),
+                envelope,
+            )
+            .unwrap();
+            let session_k = backend.session(&fixture.shape_k).unwrap();
             let ctx_k = session_k.context();
             let device_k = ctx_k.device_inner();
             let capacity = device_k.arena_capacity();
@@ -3113,8 +3332,17 @@ mod tests {
                 align_up_usize(backend.arena_bytes() as usize, STAGED_PAYLOAD_ALIGN).unwrap();
             let open_end =
                 align_up_usize(backend.open_high_water() as usize, STAGED_PAYLOAD_ALIGN).unwrap();
-            assert!(capacity >= plan_next.bytes() as usize);
+            assert!(capacity >= fixture.plan_k.bytes() as usize);
+            assert!(capacity >= fixture.plan_next.bytes() as usize);
             assert!(plan_end > open_end + (1 << 20));
+            assert!(tile_rows_for(
+                cycles,
+                device_k
+                    .plan
+                    .upload_bytes()
+                    .min(device_k.staging.slot_bytes)
+            )
+            .is_some());
 
             let (stage_offset, stage_len, h2d_bytes, meta, expand_tail) = if !spill {
                 // Leave `gate` closed: above-plan staging completes without waiting on reduce.
@@ -3132,13 +3360,13 @@ mod tests {
                 let mut meta = pack_compact_ingress_into(
                     &rows,
                     &compact,
-                    &rects,
+                    &fixture.rects,
                     device_k.plan.upload_bytes(),
                     &mut sink,
                 )
                 .unwrap()
                 .unwrap();
-                let expand_tail = sink.write_expand(&pre).unwrap();
+                let expand_tail = sink.write_expand(&fixture.pre).unwrap();
                 sink.finish().unwrap();
                 assert!(!sink.cursor.waited_reduce);
                 let stage_offset = sink.stage_offset();
@@ -3148,15 +3376,17 @@ mod tests {
                 assert!(h2d_bytes > 0);
                 rebase_op_offsets(&mut meta.ops, stage_offset).unwrap();
 
-                let reduce_tbl = ctx_k.reserve(reduce_id, REDUCE_WORDS).unwrap();
+                let reduce_tbl = ctx_k
+                    .reserve(fixture.reduce_id, fixture.reduce_words)
+                    .unwrap();
                 ctx_k
-                    .write_host(&reduce_tbl, &vec![0xa5a5_5a5a_u64; REDUCE_WORDS])
+                    .write_host(&reduce_tbl, &vec![0xa5a5_5a5a_u64; fixture.reduce_words])
                     .unwrap();
                 drop(reduce_tbl);
                 ctx_k.record_after_reduce().unwrap();
-                let open_tbl = ctx_k.reserve(open_id, OPEN_WORDS).unwrap();
+                let open_tbl = ctx_k.reserve(fixture.open_id, fixture.open_words).unwrap();
                 ctx_k
-                    .write_host(&open_tbl, &vec![0xdead_beef_u64; OPEN_WORDS])
+                    .write_host(&open_tbl, &vec![0xdead_beef_u64; fixture.open_words])
                     .unwrap();
                 drop(open_tbl);
                 (stage_offset, stage_len, h2d_bytes, meta, expand_tail)
@@ -3177,13 +3407,13 @@ mod tests {
                         let mut meta = pack_compact_ingress_into(
                             &rows,
                             &compact,
-                            &rects,
+                            &fixture.rects,
                             device_k.plan.upload_bytes(),
                             &mut sink,
                         )
                         .unwrap()
                         .unwrap();
-                        let expand_tail = sink.write_expand(&pre).unwrap();
+                        let expand_tail = sink.write_expand(&fixture.pre).unwrap();
                         sink.finish().unwrap();
                         assert!(sink.cursor.waited_reduce);
                         let stage_offset = sink.stage_offset();
@@ -3195,16 +3425,18 @@ mod tests {
                         (stage_offset, stage_len, h2d_bytes, meta, expand_tail)
                     });
 
-                    let reduce_tbl = ctx_k.reserve(reduce_id, REDUCE_WORDS).unwrap();
+                    let reduce_tbl = ctx_k
+                        .reserve(fixture.reduce_id, fixture.reduce_words)
+                        .unwrap();
                     ctx_k
-                        .write_host(&reduce_tbl, &vec![0xa5a5_5a5a_u64; REDUCE_WORDS])
+                        .write_host(&reduce_tbl, &vec![0xa5a5_5a5a_u64; fixture.reduce_words])
                         .unwrap();
                     drop(reduce_tbl);
                     ctx_k.record_after_reduce().unwrap();
                     gate.signal_ready();
-                    let open_tbl = ctx_k.reserve(open_id, OPEN_WORDS).unwrap();
+                    let open_tbl = ctx_k.reserve(fixture.open_id, fixture.open_words).unwrap();
                     ctx_k
-                        .write_host(&open_tbl, &vec![0xdead_beef_u64; OPEN_WORDS])
+                        .write_host(&open_tbl, &vec![0xdead_beef_u64; fixture.open_words])
                         .unwrap();
                     drop(open_tbl);
                     gate.mark_uncontended();
@@ -3224,7 +3456,7 @@ mod tests {
                 cycles: meta.cycles,
                 expand_end: meta.expand_end,
                 spec: meta.spec,
-                rects: rects.clone(),
+                rects: fixture.rects.clone(),
                 ops: meta.ops,
                 expand: Some(expand_tail),
             };
@@ -3233,10 +3465,10 @@ mod tests {
             drop(session_k);
             ctx_k.finish_cut().unwrap();
 
-            let backend = backend.replan(&shape_next).unwrap();
-            let session_next = backend.session(&shape_next).unwrap();
+            let backend = backend.replan(&fixture.shape_next).unwrap();
+            let session_next = backend.session(&fixture.shape_next).unwrap();
             let ctx_next = session_next.context();
-            let layout = shape_next.expand_layout().unwrap();
+            let layout = fixture.shape_next.expand_layout().unwrap();
             let offset = rows_offset(&ctx_next.device().plan, rows.len()).unwrap();
             let (result, events) = telemetry::observe(Stage::Ingress, Producer::Batch, || {
                 stage_rows_compact_or_staged(
@@ -3244,21 +3476,22 @@ mod tests {
                     offset,
                     &rows,
                     compact,
-                    &rects,
+                    &fixture.rects,
                     Some(staged),
-                    Some((layout.d2d_input_tables(), &pre)),
+                    Some((layout.d2d_input_tables(), &fixture.pre)),
                 )
             });
             let result = result.unwrap().unwrap();
+            assert!(result.claimed.claim.staged);
             assert_eq!(events.len(), 1);
             assert_eq!(events[0].traffic.h2d_bytes, h2d_bytes);
             assert!(events[0].traffic.launches > 0);
             let d2d_tables = result.expand_tables.unwrap();
             let expected = [
-                pre.checkpoints.as_slice(),
-                pre.explicit.as_slice(),
-                pre.tape.as_slice(),
-                pre.patches.as_slice(),
+                fixture.pre.checkpoints.as_slice(),
+                fixture.pre.explicit.as_slice(),
+                fixture.pre.tape.as_slice(),
+                fixture.pre.patches.as_slice(),
             ];
             for (table, want) in d2d_tables.iter().zip(expected) {
                 assert_ne!(want.len(), 0);
