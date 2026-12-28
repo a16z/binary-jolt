@@ -214,15 +214,6 @@ impl ContinuationRows {
         self.rows.ctx.write_host(&self.rows, rows)?;
         Ok(PopulatedContinuationRows(self))
     }
-
-    #[cfg(all(test, not(feature = "cuda")))]
-    pub(crate) fn commit_stub_snapshot(
-        self,
-    ) -> Result<FoldedSnapshot, SnapshotExecutionError<FoldedWhirError>> {
-        use crate::device::whir::tests::NoopStream;
-
-        PopulatedContinuationRows(self).commit_snapshot_on(Arc::new(NoopStream::default()))
-    }
 }
 
 pub(crate) struct PopulatedContinuationRows(ContinuationRows);
@@ -247,14 +238,6 @@ impl PopulatedContinuationRows {
             .map_err(|error| Failure::Backend(FoldedWhirError::from(error)))?;
         let stream: Arc<dyn WhirStream> = Arc::clone(&worker) as Arc<dyn WhirStream>;
         self.commit_snapshot_with(stream, Some(worker))
-    }
-
-    #[cfg(all(test, not(feature = "cuda")))]
-    fn commit_snapshot_on(
-        self,
-        stream: Arc<dyn WhirStream>,
-    ) -> Result<FoldedSnapshot, SnapshotExecutionError<FoldedWhirError>> {
-        self.commit_snapshot_with(stream, None)
     }
 
     fn commit_snapshot_with(
