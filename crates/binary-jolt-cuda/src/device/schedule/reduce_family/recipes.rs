@@ -6,6 +6,7 @@ use binary_jolt_prover::stages::hosted::device::FamilyBankRecipe;
 use binary_jolt_verifier::stages::reduce::cycles::family::{FamilyMember, TensorRead, Window};
 use jolt_field::F128;
 use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroUsize;
 use std::sync::{OnceLock, PoisonError, RwLock};
 
 const HEADER: usize = 4;
@@ -78,7 +79,8 @@ fn read_len(read: &TensorRead) -> Option<usize> {
 /// reads contributing to those same banks can change.
 pub(super) struct RecipeLayout {
     pub(super) fields: usize,
-    offsets: Vec<Vec<Option<usize>>>,
+    claim_starts: Vec<usize>,
+    offsets: Vec<Option<NonZeroUsize>>,
 }
 
 impl RecipeLayout {
@@ -89,11 +91,16 @@ impl RecipeLayout {
         let mut fields = HEADER
             .checked_mul(recipes.len())
             .ok_or(ProgramError::Overflow)?;
-        let mut offsets: Vec<Vec<Option<usize>>> = member
-            .claims()
-            .iter()
-            .map(|claim| vec![None; claim.reads.len()])
-            .collect();
+        let claims = member.claims();
+        let mut claim_starts = Vec::with_capacity(claims.len());
+        let mut total_reads = 0usize;
+        for claim in claims {
+            claim_starts.push(total_reads);
+            total_reads = total_reads
+                .checked_add(claim.reads.len())
+                .ok_or(ProgramError::Overflow)?;
+        }
+        let mut offsets: Vec<Option<NonZeroUsize>> = vec![None; total_reads];
         for recipe in recipes {
             fields = recipe
                 .reads
@@ -103,16 +110,23 @@ impl RecipeLayout {
                 .and_then(|n| fields.checked_add(n))
                 .ok_or(ProgramError::Overflow)?;
             for &(claim, id) in &recipe.reads {
-                let slot = &mut offsets[claim][id];
+                let slot = &mut offsets[claim_starts[claim] + id];
                 if slot.is_none() {
-                    *slot = Some(fields);
-                    let added = read_len(&member.claims()[claim].reads[id])
-                        .ok_or(ProgramError::Overflow)?;
+                    *slot = Some(NonZeroUsize::new(fields).ok_or(ProgramError::Overflow)?);
+                    let added = read_len(&claims[claim].reads[id]).ok_or(ProgramError::Overflow)?;
                     fields = fields.checked_add(added).ok_or(ProgramError::Overflow)?;
                 }
             }
         }
-        Ok(Self { fields, offsets })
+        Ok(Self {
+            fields,
+            claim_starts,
+            offsets,
+        })
+    }
+
+    fn offset(&self, claim: usize, id: usize) -> Option<usize> {
+        self.offsets[self.claim_starts[claim] + id].map(NonZeroUsize::get)
     }
 }
 
@@ -208,11 +222,9 @@ impl FamilyProgram {
                 if read.variables() >= u64::BITS as usize {
                     return Err(ProgramError::Geometry(index));
                 }
-                let at = layout.offsets[claim][id].ok_or(ProgramError::Overflow)?;
+                let at = layout.offset(claim, id).ok_or(ProgramError::Overflow)?;
                 if at == image.len() {
-                    visit_read(read, member.gammas()[claim], |part| {
-                        image.extend_from_slice(part);
-                    });
+                    write_read(read, member.gammas()[claim], &mut image);
                 }
                 let word = recipe.rect.column;
                 let width = 1usize << rect.log_columns;
@@ -259,8 +271,9 @@ impl FamilyProgram {
     }
 }
 
-fn visit_read(read: &TensorRead, gamma: F128, mut emit: impl FnMut(&[F128])) {
-    emit(&[gamma, pair(read.windows.len(), 0)]);
+fn write_read(read: &TensorRead, gamma: F128, out: &mut Vec<F128>) {
+    out.push(gamma);
+    out.push(pair(read.windows.len(), 0));
     for window in &read.windows {
         let bits = window.variables();
         let kind = match window {
@@ -268,23 +281,19 @@ fn visit_read(read: &TensorRead, gamma: F128, mut emit: impl FnMut(&[F128])) {
             Window::AffineEq { .. } => 2,
             _ => 1,
         };
-        emit(&[pair(kind, bits)]);
+        out.push(pair(kind, bits));
         match window {
             Window::Table(_) | Window::SharedTable(_) => {
-                emit(window.table_entries().unwrap_or_default());
+                out.extend_from_slice(window.table_entries().unwrap_or_default());
             }
             Window::AffineEq { point, constant } => {
-                emit(&[*constant]);
-                emit(point);
+                out.push(*constant);
+                out.extend_from_slice(point);
             }
-            Window::Eq(point) => emit(point),
-            Window::SharedEq(point) => emit(point),
-            Window::PlacedEq(eq) => emit(eq.point()),
-            Window::Vertex(vertex) => {
-                for coordinate in vertex.coordinates() {
-                    emit(&[coordinate]);
-                }
-            }
+            Window::Eq(point) => out.extend_from_slice(point),
+            Window::SharedEq(point) => out.extend_from_slice(point),
+            Window::PlacedEq(eq) => out.extend_from_slice(eq.point()),
+            Window::Vertex(vertex) => out.extend(vertex.coordinates()),
         }
     }
 }

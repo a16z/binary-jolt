@@ -333,10 +333,19 @@ __device__ __forceinline__ const F128* nibble_decode(const Args& a, unsigned leg
          uint64_t(slot) * nibble_leg_stride(s, leg);
 }
 
-// The two Bits legs occupy the tail of A until the first challenge is bound.
+__host__ __device__ inline uint64_t bank_a_fields(const Args& a, unsigned mirrors) {
+  uint64_t fields = uint64_t(kLeading + a.chunks + mirrors + 4) * a.dst_stride;
+  if (a.degree == kProjectedDegree && a.log_t >= 3) {
+    const uint64_t floor = uint64_t(3) << (a.log_t - 1);
+    if (fields < floor) fields = floor;
+  }
+  return fields;
+}
+
+// The two R1 Bits legs occupy the tail of A from R1 until R2 consumes them.
 __host__ __device__ inline uint64_t mirror_capacity(const Args& a, unsigned mirrors) {
-  const uint64_t fields = (kLeading + a.chunks + mirrors + 4) * a.dst_stride;
-  return a.degree == kProjectedDegree ? fields - (uint64_t(2) << a.log_t) : fields;
+  const uint64_t fields = bank_a_fields(a, mirrors);
+  return (a.degree == kProjectedDegree && a.log_t > 2) ? fields - (uint64_t(1) << a.log_t) : fields;
 }
 
 __device__ __forceinline__ uint64_t mirror_capacity(const Args& a) {
@@ -521,7 +530,7 @@ __device__ __forceinline__ void read_equality(const Args& a, unsigned f, uint64_
   }
 }
 
-template <int Decoded>
+template <int Decoded, int SourceRound = Decoded, bool WritePair = true>
 __device__ __forceinline__ void nibble_pair(const Args& a, unsigned leg, uint64_t i, F128 r,
                                             const F128* eq_w, const F128 (*smem_bits)[16],
                                             unsigned smem_leg_off, bool use_smem_bits,
@@ -541,35 +550,55 @@ __device__ __forceinline__ void nibble_pair(const Args& a, unsigned leg, uint64_
 #if BJC_NATIVES_NIBBLE_DECODE_VARIANT == 0
     if (use_smem_bits) {
       const unsigned lane_mask = __activemask();
-      unsigned live_idx = 0;
+      if constexpr (Decoded == 1) {
+        F128 d0 = zero(), d1 = zero();
+        unsigned live_idx = 0;
 #pragma unroll 1
-      for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, ++live_idx) {
-        const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
-        unsigned cycle_stride;
-        const uint16_t* base = source_word_base<Decoded>(a, first, word, cycle_stride);
-        accumulate_bits_smem(smem_bits[smem_leg_off + live_idx], lane_mask,
-                             base[0] & mask, base[span * cycle_stride] & mask, v0, v1);
-      }
-      if constexpr (Decoded > 0) {
+        for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, ++live_idx) {
+          const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
+          unsigned cycle_stride;
+          const uint16_t* base = source_word_base<SourceRound>(a, first, word, cycle_stride);
+          const unsigned w0 = base[0] & mask;
+          const unsigned w1 = base[cycle_stride] & mask;
+          const unsigned w2 = base[2 * cycle_stride] & mask;
+          const unsigned w3 = base[3 * cycle_stride] & mask;
+          accumulate_bits_smem(smem_bits[smem_leg_off + live_idx], lane_mask, w0, w2, v0, v1);
+          accumulate_bits_smem(smem_bits[smem_leg_off + live_idx], lane_mask, w0 ^ w1, w2 ^ w3, d0,
+                               d1);
+        }
+        if (nonzero(d0)) v0 = f128_add(v0, mul(eq_w[1], d0));
+        if (nonzero(d1)) v1 = f128_add(v1, mul(eq_w[1], d1));
+      } else {
+        unsigned live_idx = 0;
 #pragma unroll 1
-        for (unsigned b = 1; b < span; ++b) {
-          F128 d0 = zero(), d1 = zero();
-          unsigned idx = 0;
+        for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, ++live_idx) {
+          const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
+          unsigned cycle_stride;
+          const uint16_t* base = source_word_base<SourceRound>(a, first, word, cycle_stride);
+          accumulate_bits_smem(smem_bits[smem_leg_off + live_idx], lane_mask, base[0] & mask,
+                               base[span * cycle_stride] & mask, v0, v1);
+        }
+        if constexpr (Decoded > 0) {
 #pragma unroll 1
-          for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, ++idx) {
-            const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
-            unsigned cycle_stride;
-            const uint16_t* base = source_word_base<Decoded>(a, first, word, cycle_stride);
-            const unsigned diff0 = (base[0] ^ base[b * cycle_stride]) & mask;
-            const unsigned diff1 =
-                (base[span * cycle_stride] ^ base[(span + b) * cycle_stride]) & mask;
-            accumulate_bits_smem(smem_bits[smem_leg_off + idx], lane_mask, diff0, diff1, d0, d1);
+          for (unsigned b = 1; b < span; ++b) {
+            F128 d0 = zero(), d1 = zero();
+            unsigned idx = 0;
+#pragma unroll 1
+            for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, ++idx) {
+              const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
+              unsigned cycle_stride;
+              const uint16_t* base = source_word_base<SourceRound>(a, first, word, cycle_stride);
+              const unsigned diff0 = (base[0] ^ base[b * cycle_stride]) & mask;
+              const unsigned diff1 =
+                  (base[span * cycle_stride] ^ base[(span + b) * cycle_stride]) & mask;
+              accumulate_bits_smem(smem_bits[smem_leg_off + idx], lane_mask, diff0, diff1, d0, d1);
+            }
+            if (nonzero(d0)) v0 = f128_add(v0, mul(eq_w[b], d0));
+            if (nonzero(d1)) v1 = f128_add(v1, mul(eq_w[b], d1));
           }
-          if (nonzero(d0)) v0 = f128_add(v0, mul(eq_w[b], d0));
-          if (nonzero(d1)) v1 = f128_add(v1, mul(eq_w[b], d1));
         }
       }
-      put_pair(a, leg, i, v0, v1);
+      if constexpr (WritePair) put_pair(a, leg, i, v0, v1);
       return;
     }
 #else
@@ -577,40 +606,61 @@ __device__ __forceinline__ void nibble_pair(const Args& a, unsigned leg, uint64_
     (void)smem_leg_off;
     (void)use_smem_bits;
 #endif
-    const F128* base_table = nibble_decode(a, leg, 0);
+    if constexpr (Decoded == 1) {
+      F128 d0 = zero(), d1 = zero();
+      const F128* base_table = nibble_decode(a, leg, 0);
 #pragma unroll 1
-    for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, base_table += 64u) {
-      const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
-      unsigned cycle_stride;
-      const uint16_t* base = source_word_base<Decoded>(a, first, word, cycle_stride);
-      v0 = f128_add(v0, nibble_sum_word(base_table, base[0] & mask));
-      v1 = f128_add(v1, nibble_sum_word(base_table, base[span * cycle_stride] & mask));
-    }
-    // A nibble table is linear in its four bits. The binding weights sum to one.
-    if constexpr (Decoded > 0) {
-#pragma unroll 1
-      for (unsigned b = 1; b < span; ++b) {
-        F128 d0 = zero(), d1 = zero();
-        const F128* tbl = nibble_decode(a, leg, 0);
-#pragma unroll 1
-        for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, tbl += 64u) {
-          const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
-          unsigned cycle_stride;
-          const uint16_t* base = source_word_base<Decoded>(a, first, word, cycle_stride);
-          const unsigned diff0 = (base[0] ^ base[b * cycle_stride]) & mask;
-          const unsigned diff1 =
-              (base[span * cycle_stride] ^ base[(span + b) * cycle_stride]) & mask;
-          if (diff0 != 0) d0 = f128_add(d0, nibble_sum_word(tbl, diff0));
-          if (diff1 != 0) d1 = f128_add(d1, nibble_sum_word(tbl, diff1));
-        }
-        if (nonzero(d0)) v0 = f128_add(v0, mul(eq_w[b], d0));
-        if (nonzero(d1)) v1 = f128_add(v1, mul(eq_w[b], d1));
+      for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, base_table += 64u) {
+        const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
+        unsigned cycle_stride;
+        const uint16_t* base = source_word_base<SourceRound>(a, first, word, cycle_stride);
+        const unsigned w0 = base[0] & mask;
+        const unsigned w1 = base[cycle_stride] & mask;
+        const unsigned w2 = base[2 * cycle_stride] & mask;
+        const unsigned w3 = base[3 * cycle_stride] & mask;
+        v0 = f128_add(v0, nibble_sum_word(base_table, w0));
+        v1 = f128_add(v1, nibble_sum_word(base_table, w2));
+        if ((w0 ^ w1) != 0) d0 = f128_add(d0, nibble_sum_word(base_table, w0 ^ w1));
+        if ((w2 ^ w3) != 0) d1 = f128_add(d1, nibble_sum_word(base_table, w2 ^ w3));
       }
+      if (nonzero(d0)) v0 = f128_add(v0, mul(eq_w[1], d0));
+      if (nonzero(d1)) v1 = f128_add(v1, mul(eq_w[1], d1));
     } else {
-      (void)eq_w;
+      const F128* base_table = nibble_decode(a, leg, 0);
+#pragma unroll 1
+      for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, base_table += 64u) {
+        const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
+        unsigned cycle_stride;
+        const uint16_t* base = source_word_base<SourceRound>(a, first, word, cycle_stride);
+        v0 = f128_add(v0, nibble_sum_word(base_table, base[0] & mask));
+        v1 = f128_add(v1, nibble_sum_word(base_table, base[span * cycle_stride] & mask));
+      }
+      // A nibble table is linear in its four bits. The binding weights sum to one.
+      if constexpr (Decoded > 0) {
+#pragma unroll 1
+        for (unsigned b = 1; b < span; ++b) {
+          F128 d0 = zero(), d1 = zero();
+          const F128* tbl = nibble_decode(a, leg, 0);
+#pragma unroll 1
+          for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1, tbl += 64u) {
+            const unsigned word = unsigned(__ffs(words)) - 1, mask = s.nibble_mask[leg][word];
+            unsigned cycle_stride;
+            const uint16_t* base = source_word_base<SourceRound>(a, first, word, cycle_stride);
+            const unsigned diff0 = (base[0] ^ base[b * cycle_stride]) & mask;
+            const unsigned diff1 =
+                (base[span * cycle_stride] ^ base[(span + b) * cycle_stride]) & mask;
+            if (diff0 != 0) d0 = f128_add(d0, nibble_sum_word(tbl, diff0));
+            if (diff1 != 0) d1 = f128_add(d1, nibble_sum_word(tbl, diff1));
+          }
+          if (nonzero(d0)) v0 = f128_add(v0, mul(eq_w[b], d0));
+          if (nonzero(d1)) v1 = f128_add(v1, mul(eq_w[b], d1));
+        }
+      } else {
+        (void)eq_w;
+      }
     }
   }
-  put_pair(a, leg, i, v0, v1);
+  if constexpr (WritePair) put_pair(a, leg, i, v0, v1);
 }
 
 #include "reduce/decoded_projection.cuh"
@@ -620,7 +670,7 @@ __device__ __forceinline__ void chunk_pair(const Args& a, unsigned c, uint64_t i
                                            F128Mul mul, F128 (&mirror)[3], F128& c0, F128& c1) {
   const unsigned f = kLeading + c;
   const unsigned flip = kLeading + a.chunks + mirror_index(a, c);
-  F128 f0, f1;
+  F128 f0 = zero(), f1 = zero();
   if constexpr (Decoded < 0) {
     fold_pair(a, f, i, r, mul, c0, c1);
     put_pair(a, f, i, c0, c1);
@@ -642,16 +692,15 @@ __device__ __forceinline__ void chunk_pair(const Args& a, unsigned c, uint64_t i
     constexpr unsigned span = 1u << Decoded;
     const uint64_t first = i * (2 * span);
     bool canonical0, canonical1;
-    if constexpr (Projected && Decoded > 1) {
+    if constexpr (Projected) {
+      if constexpr (Decoded == 1) {
+        if (bound_pair(a, c, i, mul, mirror, c0, c1)) return;
+      }
       canonical0 = projected_endpoint<Decoded>(a, c, first, c0, f0);
       canonical1 = projected_endpoint<Decoded>(a, c, first + span, c1, f1);
     } else {
-      if constexpr (Projected) {
-        if (bound_pair(a, c, i, mul, mirror, c0, c1)) return;
-      }
-      constexpr int source_round = Projected ? 0 : Decoded;
-      canonical0 = chunk_endpoint<Decoded, source_round>(a, c, first, c0, f0);
-      canonical1 = chunk_endpoint<Decoded, source_round>(a, c, first + span, c1, f1);
+      canonical0 = chunk_endpoint<Decoded, Decoded>(a, c, first, c0, f0);
+      canonical1 = chunk_endpoint<Decoded, Decoded>(a, c, first + span, c1, f1);
     }
     put_pair(a, f, i, c0, c1);
     if (!certified(a, c)) return;
@@ -688,6 +737,35 @@ __device__ __forceinline__ void cubic(F128 q0, F128 q1, F128 q2, F128 a0, F128 a
 
 #include "reduce/decoded_product.cuh"
 
+__device__ __forceinline__ void flush_aux_scaled(const F128 (&q)[3], const F128 (&a5)[2],
+                                                 F128 ram4_v, F128 ram5_v, const F128 (&ram4)[2],
+                                                 const F128 (&ram5)[2], F128 r3_r, F128 r5_r,
+                                                 F128Mul mul, F128 (&eval_lo)[kLow],
+                                                 F128 (&eval_hi)[10 - kLow][kBlockThreads]) {
+  const F128 r3_0 = one_plus(r3_r);
+  const F128 qm = f128_add(f128_add(q[0], q[1]), q[2]);
+  F128 c0 = mul(q[0], r3_0);
+  F128 c1 = f128_add(q[0], mul(qm, r3_0));
+  F128 c2 = f128_add(qm, mul(q[2], r3_0));
+  const F128 c3 = q[2];
+
+  const F128 r5_0 = one_plus(r5_r);
+  const F128 ad = f128_add(a5[0], a5[1]);
+  c0 = f128_add(c0, mul(a5[0], r5_0));
+  c1 = f128_add(c1, f128_add(a5[0], mul(ad, r5_0)));
+  c2 = f128_add(c2, ad);
+
+  if (nonzero(ram4_v)) {
+    c0 = f128_add(c0, mul(ram4_v, ram4[0]));
+    c1 = f128_add(c1, mul(ram4_v, ram4[1]));
+  }
+  if (nonzero(ram5_v)) {
+    c0 = f128_add(c0, mul(ram5_v, ram5[0]));
+    c1 = f128_add(c1, mul(ram5_v, ram5[1]));
+  }
+  accum_poly9(Quartic{mul_S(c0), mul_S(c1), mul_S(c2), mul_S(c3), zero()}, eval_lo, eval_hi);
+}
+
 template <int Decoded, int N>
 __global__ void __launch_bounds__(
     kBlockThreads, (N <= 6 ? 2 : (N <= 10 ? BJC_NATIVES_HIGH_N_MIN_BLOCKS : 1)))
@@ -698,9 +776,10 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
   if constexpr (Decoded < 0) r = *a.draws[a.round - 1];
   const unsigned bytecode = a.bytecode, products = a.bytecode + a.ram;
   constexpr bool projected = N == kProjectedDegree + 1 && Decoded >= 0;
-  constexpr bool decode_bits = Decoded >= 0 && (!projected || Decoded == 0);
+  constexpr bool decode_bits = Decoded >= 0 && (!projected || Decoded <= 1);
   __shared__ F128 high[(N > kLow ? N - kLow : 1)][kBlockThreads];
   __shared__ F128 eq_w[decode_bits && Decoded > 0 ? (1u << Decoded) : 1];
+  __shared__ TileEq teq;
 #if BJC_NATIVES_NIBBLE_DECODE_VARIANT == 0
   __shared__ F128 smem_bits_buf[decode_bits ? kMaxSmemNibbleWords : 1][16];
   const F128 (*const smem_bits)[16] = smem_bits_buf;
@@ -745,100 +824,350 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
   F128 acc[kLow] = {};
 #pragma unroll
   for (int k = kLow; k < N; ++k) high[k - kLow][threadIdx.x] = zero();
-  for (uint64_t i = global_thread(); i < a.pairs; i += grid_stride()) {
-    if constexpr (Decoded == 0 && !projected) {
-      if (a.log_t > 1) {
-        if (uses_tiled_projection(a)) {
-          project_tiled_pair(a, i);
-        } else if (source(a).words < 16) {
-          project(a, 2 * i);
-          project(a, 2 * i + 1);
+
+  if constexpr (N == kProjectedDegree + 1) {
+    if constexpr (Decoded >= 0) {
+      const EqualityHeader& hdr = *equality_header(a);
+      const unsigned low_bits = equality_low_bits(a);
+      const unsigned width = 1u << low_bits;
+      const uint64_t hi_len = a.pairs >> low_bits;
+      unsigned splits = 1u;
+      const unsigned max_splits = width / kBlockThreads;
+      while (splits < max_splits && uint64_t(splits) * hi_len < gridDim.x) splits <<= 1;
+      const unsigned slice = width / splits;
+      const uint64_t total_tiles = hi_len * splits;
+      for (uint64_t u = blockIdx.x; u < total_tiles; u += gridDim.x) {
+        const uint64_t hi_idx = u / splits;
+        const unsigned low_start = unsigned(u % splits) * slice;
+        const unsigned low_end = low_start + slice;
+        __syncthreads();
+        if (threadIdx.x == 0) load_tile_eq(a, hi_idx, mul, teq);
+        __syncthreads();
+        F128 tile_m[3] = {};
+        F128 tile_a5[2] = {};
+        F128 ram_q4 = zero(), ram_q5 = zero();
+        for (unsigned low = low_start + threadIdx.x; low < low_end; low += kBlockThreads) {
+          const uint64_t i = (hi_idx << low_bits) | low;
+          const EqualityLow& eq = equality_low(a)[low];
+          F128 mirror[3] = {};
+          if constexpr (Decoded == 0) {
+            const RowPair rp = load_row_pair(a, i);
+            F128 x0, x1;
+            nibble_pair0_reg(a, 1, rp, smem_bits, live0, use_smem_bits, x0, x1);
+            if (nonzero(x0)) tile_a5[0] = f128_add(tile_a5[0], mul(eq.q5, x0));
+            if (nonzero(x1)) tile_a5[1] = f128_add(tile_a5[1], mul(eq.q5, x1));
+            nibble_pair0_reg(a, 0, rp, smem_bits, 0u, use_smem_bits, x0, x1);
+            mirror[0] = x0;
+            mirror[1] = x1;
+          }
+#pragma unroll 1
+          for (unsigned side = 0; side < 3; ++side) {
+            ChunkProduct state;
+            const unsigned begin = side == 0 ? 0 : side == 1 ? bytecode : products;
+            const unsigned end = side == 0 ? bytecode : side == 1 ? products : a.chunks;
+            if constexpr (Decoded == 0) {
+              const RowPair rp = load_row_pair(a, i);
+#pragma unroll 1
+              for (unsigned c = begin; c < end; ++c) {
+                const bool paired = side < 2 && c + 1 < end;
+                const Quadratic q = initial_product_reg(a, c, i, rp, paired, mul, mirror);
+                if (side < 2) state.push(q, mul);
+                c += paired;
+              }
+            } else {
+#pragma unroll 1
+              for (unsigned c = begin; c < end; ++c) {
+                F128 c0, c1;
+                chunk_pair<Decoded, true>(a, c, i, r, mul, mirror, c0, c1);
+                if (side < 2) state.push(c0, c1, mul);
+              }
+            }
+            Line w{};
+            bool run_finish = false;
+            if (side == 0) {
+              tile_wb(teq, eq, low, mul, w.a, w.b);
+              run_finish = true;
+            } else if (side == 1) {
+              if (state.degree == 0) {
+                if (nonzero(state.scale)) {
+                  if (nonzero(one_plus(state.scale))) {
+                    ram_q4 = f128_add(ram_q4, mul(eq.q4, state.scale));
+                    ram_q5 = f128_add(ram_q5, mul(eq.q5, state.scale));
+                  } else {
+                    ram_q4 = f128_add(ram_q4, eq.q4);
+                    ram_q5 = f128_add(ram_q5, eq.q5);
+                  }
+                }
+              } else {
+                tile_wr(teq, eq, mul, w.a, w.b);
+                run_finish = true;
+              }
+            }
+            if (run_finish) state.finish_eval(w, mul, acc, high);
+          }
+          if constexpr (Decoded > 0) {
+            F128 x0, x1;
+            bits_pair<Decoded, true>(a, 0, i, r, eq_w, smem_bits, 0u, use_smem_bits, mul, x0, x1);
+            mirror[0] = f128_add(mirror[0], x0);
+            mirror[1] = f128_add(mirror[1], x1);
+            bits_pair<Decoded, true>(a, 1, i, r, eq_w, smem_bits, live0, use_smem_bits, mul, x0,
+                                     x1);
+            if (nonzero(x0)) tile_a5[0] = f128_add(tile_a5[0], mul(eq.q5, x0));
+            if (nonzero(x1)) tile_a5[1] = f128_add(tile_a5[1], mul(eq.q5, x1));
+          }
+          if (nonzero(mirror[0])) tile_m[0] = f128_add(tile_m[0], mul(eq.q3, mirror[0]));
+          if (nonzero(mirror[1])) tile_m[1] = f128_add(tile_m[1], mul(eq.q3, mirror[1]));
+          if (nonzero(mirror[2])) tile_m[2] = f128_add(tile_m[2], mul(eq.q3, mirror[2]));
         }
+        const F128 q[3] = {mul(tile_m[0], teq.q3_hi), mul(tile_m[1], teq.q3_hi),
+                           mul(tile_m[2], teq.q3_hi)};
+        const F128 a5[2] = {mul(tile_a5[0], teq.q5_hi), mul(tile_a5[1], teq.q5_hi)};
+        flush_aux_scaled(q, a5, ram_q4, ram_q5, teq.ram4, teq.ram5, hdr.r3_r, hdr.r5_r, mul, acc,
+                         high);
+      }
+    } else {
+      const bool analytic = a.round < kAnalyticRounds;
+      const bool write_eq = a.round + 1 == kAnalyticRounds;
+      const unsigned low_bits = equality_low_bits(a);
+      const unsigned low_mask = (1u << low_bits) - 1u;
+      const unsigned eq_base = kLeading + chunk_tables(a);
+      const EqualityHeader& hdr = *equality_header(a);
+      F128 loc_m[3] = {};
+      F128 loc_a5[2] = {};
+      F128 loc_ram4 = zero(), loc_ram5 = zero();
+      for (uint64_t i = global_thread(); i < a.pairs; i += grid_stride()) {
+        unsigned low = 0;
+        uint64_t hi_idx = 0;
+        const EqualityLow* eq = nullptr;
+        F128 s4 = zero(), s5 = zero();
+        if (analytic) {
+          low = unsigned(i) & low_mask;
+          hi_idx = i >> low_bits;
+          eq = equality_low(a) + low;
+          s4 = mul(eq->q4, equality_high_at(a, 1, hi_idx));
+          s5 = mul(eq->q5, equality_high_at(a, 2, hi_idx));
+        }
+        F128 mirror[3] = {};
+#pragma unroll 1
+        for (unsigned side = 0; side < 3; ++side) {
+          ChunkProduct state;
+          const unsigned begin = side == 0 ? 0 : side == 1 ? bytecode : products;
+          const unsigned end = side == 0 ? bytecode : side == 1 ? products : a.chunks;
+#pragma unroll 1
+          for (unsigned c = begin; c < end; ++c) {
+            F128 c0, c1;
+            chunk_pair<-1, false>(a, c, i, r, mul, mirror, c0, c1);
+            if (side < 2) state.push(c0, c1, mul);
+          }
+          Line w{};
+          bool run_finish = false;
+          if (side == 0) {
+            if (analytic) {
+              const F128 q3_hi = equality_high_at(a, 0, hi_idx);
+              F128Accumulator a0, ad;
+              a0.add(s4, hdr.bc4[0], mul.zero);
+              a0.add(s5, hdr.bc5[0], mul.zero);
+              a0.add(eq->bc3_0, q3_hi, mul.zero);
+              ad.add(s4, hdr.bc4[1], mul.zero);
+              ad.add(s5, hdr.bc5[1], mul.zero);
+              ad.add(eq->bc3_d, q3_hi, mul.zero);
+              w.a = a0.reduce();
+              w.b = ad.reduce();
+              if (low == 0) {
+                const F128 shifted =
+                    hi_idx == 0 ? hdr.entry
+                                : mul(hdr.previous, equality_high_at(a, 0, hi_idx - 1));
+                w.a = f128_add(w.a, shifted);
+                w.b = f128_add(w.b, shifted);
+              }
+              if (write_eq) put_pair(a, eq_base + 2, i, w.a, f128_add(w.a, w.b));
+            } else {
+              F128 w1;
+              fold_pair(a, eq_base + 2, i, r, mul, w.a, w1);
+              put_pair(a, eq_base + 2, i, w.a, w1);
+              w.b = f128_add(w.a, w1);
+            }
+            run_finish = true;
+          } else if (side == 1) {
+            if (analytic && !write_eq && state.degree == 0) {
+              if (nonzero(state.scale)) {
+                if (nonzero(one_plus(state.scale))) {
+                  loc_ram4 = f128_add(loc_ram4, mul(s4, state.scale));
+                  loc_ram5 = f128_add(loc_ram5, mul(s5, state.scale));
+                } else {
+                  loc_ram4 = f128_add(loc_ram4, s4);
+                  loc_ram5 = f128_add(loc_ram5, s5);
+                }
+              }
+            } else {
+              if (analytic) {
+                F128Accumulator a0, ad;
+                a0.add(s4, hdr.ram4[0], mul.zero);
+                a0.add(s5, hdr.ram5[0], mul.zero);
+                ad.add(s4, hdr.ram4[1], mul.zero);
+                ad.add(s5, hdr.ram5[1], mul.zero);
+                w.a = a0.reduce();
+                w.b = ad.reduce();
+                if (write_eq) put_pair(a, eq_base + 3, i, w.a, f128_add(w.a, w.b));
+              } else {
+                F128 w1;
+                fold_pair(a, eq_base + 3, i, r, mul, w.a, w1);
+                put_pair(a, eq_base + 3, i, w.a, w1);
+                w.b = f128_add(w.a, w1);
+              }
+              run_finish = true;
+            }
+          }
+          if (run_finish) state.finish_eval(w, mul, acc, high);
+        }
+        F128 x0, x1;
+        bits_pair<-1, false>(a, 0, i, r, eq_w, smem_bits, 0u, use_smem_bits, mul, x0, x1);
+        mirror[0] = f128_add(mirror[0], x0);
+        mirror[1] = f128_add(mirror[1], x1);
+        if (analytic) {
+          const F128 s3 = mul(eq->q3, equality_high_at(a, 0, hi_idx));
+          if (nonzero(mirror[0])) loc_m[0] = f128_add(loc_m[0], mul(s3, mirror[0]));
+          if (nonzero(mirror[1])) loc_m[1] = f128_add(loc_m[1], mul(s3, mirror[1]));
+          if (nonzero(mirror[2])) loc_m[2] = f128_add(loc_m[2], mul(s3, mirror[2]));
+          if (write_eq) {
+            const F128 e1 = mul(s3, hdr.r3_r);
+            put_pair(a, eq_base + 0, i, f128_add(s3, e1), e1);
+          }
+          bits_pair<-1, false>(a, 1, i, r, eq_w, smem_bits, live0, use_smem_bits, mul, x0, x1);
+          if (nonzero(x0)) loc_a5[0] = f128_add(loc_a5[0], mul(s5, x0));
+          if (nonzero(x1)) loc_a5[1] = f128_add(loc_a5[1], mul(s5, x1));
+          if (write_eq) {
+            const F128 e1 = mul(s5, hdr.r5_r);
+            put_pair(a, eq_base + 1, i, f128_add(s5, e1), e1);
+          }
+        } else {
+          F128 e0, e1, coefficients[4];
+          fold_pair(a, eq_base + 0, i, r, mul, e0, e1);
+          put_pair(a, eq_base + 0, i, e0, e1);
+          cubic(mirror[0], mirror[1], mirror[2], e0, e1, mul, coefficients);
+          loc_m[0] = f128_add(loc_m[0], coefficients[0]);
+          loc_m[1] = f128_add(loc_m[1], coefficients[1]);
+          loc_m[2] = f128_add(loc_m[2], coefficients[2]);
+          loc_a5[0] = f128_add(loc_a5[0], coefficients[3]);
+          F128 bits[3] = {};
+          fold_pair(a, eq_base + 1, i, r, mul, e0, e1);
+          put_pair(a, eq_base + 1, i, e0, e1);
+          bits_pair<-1, false>(a, 1, i, r, eq_w, smem_bits, live0, use_smem_bits, mul, x0, x1);
+          add_quadratic(bits, e0, e1, x0, x1, mul);
+          loc_m[0] = f128_add(loc_m[0], bits[0]);
+          loc_m[1] = f128_add(loc_m[1], f128_add(bits[0], f128_add(bits[1], bits[2])));
+          loc_m[2] = f128_add(loc_m[2], bits[2]);
+        }
+      }
+      if (analytic) {
+        flush_aux_scaled(loc_m, loc_a5, loc_ram4, loc_ram5, hdr.ram4, hdr.ram5, hdr.r3_r, hdr.r5_r,
+                         mul, acc, high);
+      } else {
+        accum_poly9(
+            Quartic{mul_S(loc_m[0]), mul_S(loc_m[1]), mul_S(loc_m[2]), mul_S(loc_a5[0]), zero()},
+            acc, high);
       }
     }
-    F128 mirror[3] = {};
-    if constexpr (Decoded >= 0)
-      mirror[0] = mirror[1] = a.scratch[kMirrorEndpoints + kMirrorChunks];
-#pragma unroll 1
-    for (unsigned side = 0; side < 3; ++side) {
-      SideState<N, projected> state;
-      if (!projected && side < 2) {
-        F128 x0, x1;
-        read_equality<Decoded>(a, 4 + side, i, r, mul, x0, x1);
-        if constexpr (N == kLow) {
-          state.p[0] = x0;
-          state.p[1] = x1;
-          state.p[2] = zero();
-          state.p[3] = zero();
-        } else if constexpr (!projected) {
-          state.address.start(x0, x1);
-        }
-      }
-      const unsigned begin = side == 0 ? 0 : side == 1 ? bytecode : products;
-      const unsigned end = side == 0 ? bytecode : side == 1 ? products : a.chunks;
-#pragma unroll 1
-      for (unsigned c = begin; c < end; ++c) {
-        if constexpr (projected && Decoded == 0) {
-          const bool paired = side < 2 && c + 1 < end;
-          const Quadratic q = initial_product(a, c, i, paired, mul, mirror);
-          if (side < 2) state.address.push(q, mul);
-          c += paired;
-          continue;
-        }
-        F128 c0, c1;
-        chunk_pair<Decoded, projected>(a, c, i, r, mul, mirror, c0, c1);
-        if (side < 2) {
-          if constexpr (N == kLow) {
-            if (c == begin) {
-              state.p[2] = mul(f128_add(state.p[0], state.p[1]), f128_add(c0, c1));
-              state.p[0] = mul(state.p[0], c0);
-              state.p[1] = mul(state.p[1], c1);
-            } else {
-              cubic(state.p[0], state.p[1], state.p[2], c0, c1, mul, state.p);
-            }
-          } else {
-            state.address.push(c0, c1, mul);
+  } else {
+    for (uint64_t i = global_thread(); i < a.pairs; i += grid_stride()) {
+      if constexpr (Decoded == 0) {
+        if (a.log_t > 1) {
+          if (uses_tiled_projection(a)) {
+            project_tiled_pair(a, i);
+          } else if (source(a).words < 16) {
+            project(a, 2 * i);
+            project(a, 2 * i + 1);
           }
         }
       }
-      if (side < 2) {
-        if constexpr (N == kLow) {
-          if (end - begin == 1)
-            state.p[1] = f128_add(state.p[1], f128_add(state.p[0], state.p[2]));
+      F128 mirror[3] = {};
+#pragma unroll 1
+      for (unsigned side = 0; side < 3; ++side) {
+        SideState<N, false> state;
+        if (side < 2) {
+          F128 x0, x1;
+          read_equality<Decoded>(a, 4 + side, i, r, mul, x0, x1);
+          if constexpr (N == kLow) {
+            state.p[0] = x0;
+            state.p[1] = x1;
+            state.p[2] = zero();
+            state.p[3] = zero();
+          } else {
+            state.address.start(x0, x1);
+          }
+        }
+        const unsigned begin = side == 0 ? 0 : side == 1 ? bytecode : products;
+        const unsigned end = side == 0 ? bytecode : side == 1 ? products : a.chunks;
+#pragma unroll 1
+        for (unsigned c = begin; c < end; ++c) {
+          F128 c0, c1;
+          chunk_pair<Decoded, false>(a, c, i, r, mul, mirror, c0, c1);
+          if (side < 2) {
+            if constexpr (N == kLow) {
+              if (c == begin) {
+                state.p[2] = mul(f128_add(state.p[0], state.p[1]), f128_add(c0, c1));
+                state.p[0] = mul(state.p[0], c0);
+                state.p[1] = mul(state.p[1], c1);
+              } else {
+                cubic(state.p[0], state.p[1], state.p[2], c0, c1, mul, state.p);
+              }
+            } else {
+              state.address.push(c0, c1, mul);
+            }
+          }
+        }
+        if (side < 2) {
+          if constexpr (N == kLow) {
+            if (end - begin == 1)
+              state.p[1] = f128_add(state.p[1], f128_add(state.p[0], state.p[2]));
 #pragma unroll
-          for (int k = 0; k < kLow; ++k) acc[k] = f128_add(acc[k], state.p[k]);
-        } else if constexpr (projected) {
-          state.finish(a, 4 + side, i, mul, acc, high);
-        } else {
-          state.address.finish(acc, high, mul);
+            for (int k = 0; k < kLow; ++k) acc[k] = f128_add(acc[k], state.p[k]);
+          } else {
+            state.address.finish(acc, high, mul);
+          }
         }
       }
-    }
-    F128 e0, e1;
-    read_equality<Decoded>(a, 0, i, r, mul, e0, e1);
-    F128 x0, x1;
-    bits_pair<Decoded, projected>(a, 0, i, r, eq_w, smem_bits, 0u, use_smem_bits, mul, x0, x1);
-    mirror[0] = f128_add(mirror[0], x0);
-    mirror[1] = f128_add(mirror[1], x1);
-    F128 coefficients[4];
-    cubic(mirror[0], mirror[1], mirror[2], e0, e1, mul, coefficients);
+      F128 e0, e1;
+      read_equality<Decoded>(a, 0, i, r, mul, e0, e1);
+      F128 x0, x1;
+      bits_pair<Decoded, false>(a, 0, i, r, eq_w, smem_bits, 0u, use_smem_bits, mul, x0, x1);
+      mirror[0] = f128_add(mirror[0], x0);
+      mirror[1] = f128_add(mirror[1], x1);
+      F128 coefficients[4];
+      cubic(mirror[0], mirror[1], mirror[2], e0, e1, mul, coefficients);
 #pragma unroll
-    for (int k = 0; k < kLow; ++k) acc[k] = f128_add(acc[k], coefficients[k]);
+      for (int k = 0; k < kLow; ++k) acc[k] = f128_add(acc[k], coefficients[k]);
 
-    F128 bits[3] = {};
-    read_equality<Decoded>(a, 2, i, r, mul, e0, e1);
-    bits_pair<Decoded, projected>(a, 1, i, r, eq_w, smem_bits, live0, use_smem_bits, mul, x0, x1);
-    add_quadratic(bits, e0, e1, x0, x1, mul);
-    acc[0] = f128_add(acc[0], bits[0]);
-    acc[1] = f128_add(acc[1], f128_add(bits[0], f128_add(bits[1], bits[2])));
-    acc[2] = f128_add(acc[2], bits[2]);
+      F128 bits[3] = {};
+      read_equality<Decoded>(a, 2, i, r, mul, e0, e1);
+      bits_pair<Decoded, false>(a, 1, i, r, eq_w, smem_bits, live0, use_smem_bits, mul, x0, x1);
+      add_quadratic(bits, e0, e1, x0, x1, mul);
+      acc[0] = f128_add(acc[0], bits[0]);
+      acc[1] = f128_add(acc[1], f128_add(bits[0], f128_add(bits[1], bits[2])));
+      acc[2] = f128_add(acc[2], bits[2]);
+    }
   }
   F128 sums[N];
 #pragma unroll
   for (int k = 0; k < kLow; ++k) sums[k] = acc[k];
 #pragma unroll
   for (int k = kLow; k < N; ++k) sums[k] = high[k - kLow][threadIdx.x];
-  if (grid_xor<N>(sums, scratch_at(a.scratch, kCounter))) wire::stage(a.out, sums, a.degree);
+  if (grid_xor<N>(sums, scratch_at(a.scratch, kCounter))) {
+    if constexpr (N == kProjectedDegree + 1) {
+#pragma unroll
+      for (int k = 0; k < N; ++k) high[0][k] = sums[k];
+      interpolate10(&high[0][0], &high[1][0], mul);
+#pragma unroll
+      for (int k = 0; k < N; ++k) sums[k] = high[0][k];
+    }
+    if constexpr (Decoded >= 0) {
+      const EqualityHeader& hdr = *equality_header(a);
+      const F128 cb = mul(a.scratch[kMirrorEndpoints + kMirrorChunks], hdr.bound_eq3);
+      sums[0] = f128_add(sums[0], mul(cb, one_plus(hdr.r3_r)));
+      sums[1] = f128_add(sums[1], cb);
+    }
+    wire::stage(a.out, sums, a.degree);
+  }
 }
 
 #include "reduce/reduce_natives_columns.cuh"
@@ -953,7 +1282,7 @@ int launch_native_round(const Args& a, cudaStream_t stream) {
     natives::round_kernel<2, N><<<a.blocks, kBlockThreads, 0, stream>>>(a, multiplier());
   else if (a.round == 3)
     natives::round_kernel<3, N><<<a.blocks, kBlockThreads, 0, stream>>>(a, multiplier());
-  else if constexpr (N <= 6)
+  else if constexpr (N <= 6 || N == natives::kProjectedDegree + 1)
     natives::round_kernel<natives::kDecodedRounds - 1, N><<<a.blocks, kBlockThreads, 0, stream>>>(
         a, multiplier());
   else

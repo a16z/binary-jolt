@@ -141,8 +141,10 @@ const THREADS: u64 = 256;
 /// [`NativesLayout::log_t`], below [`MAX_ROUNDS`].
 fn scratch_fields(log_t: usize) -> usize {
     let (lo, hi) = split(log_t);
-    // Two carry terms, seven pairs of low factors, and three high equality tables.
-    let equality = 2 + 14 * (1 << lo.saturating_sub(1)) + 3 * (1 << hi.saturating_sub(1));
+    // Header terms, five-field low equality entries, and three high tables;
+    // point_kernel reuses this region for its 4 * 2^lo subset-XOR table.
+    let equality =
+        (13 + 5 * (1 << lo.saturating_sub(1)) + 3 * (1 << hi.saturating_sub(1))).max(4 << lo);
     SCRATCH_POINT + (1 << lo) + (1 << hi) + equality
 }
 
@@ -499,9 +501,10 @@ impl NativesLayout {
         fields >= sheet && fields.is_multiple_of(sheet)
     }
 
-    // Wider products bind into the factor banks a round earlier.
+    // Wider products bind into the factor banks a round earlier, except degree 9
+    // which projects digits into bank B across all five decoded rounds.
     fn decoded_rounds(&self) -> usize {
-        DECODED - usize::from(self.bytecode.max(self.ram) > 3)
+        DECODED - usize::from(self.bytecode.max(self.ram) > 3 && self.degree() != 9)
     }
 
     // The first folded round binds one more variable than the last decode.
@@ -512,9 +515,13 @@ impl NativesLayout {
     }
 
     fn bank_fields_at(&self, log_t: usize) -> [usize; 2] {
-        let [a, b] = self
+        let [mut a, b] = self
             .bank_columns(log_t)
             .map(|column| column * self.factors());
+        // Degree-9 decoding ping-pongs R1 and R2 Bits in bank A (16 + 8 B/cycle).
+        if self.degree() == 9 && log_t >= 3 {
+            a = a.max(3 << (log_t - 1));
+        }
         // Bank B holds up to one complete 32-byte row per cycle during decoding.
         [a, b.max(2 << log_t)]
     }

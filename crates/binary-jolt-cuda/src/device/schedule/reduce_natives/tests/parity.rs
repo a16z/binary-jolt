@@ -546,6 +546,26 @@ fn bank_budget_refuses_extreme_layouts() {
         assert!(layout.bank_bytes() <= layout.bank_bytes_per_cycle() * cycles);
         assert!(layout.bank_bytes() <= BANK_BYTES_PER_CYCLE * cycles);
     }
+    // Degree-9 layouts decode five rounds (4.5 GiB at T26 for 40 factors) and
+    // keep a 24 B/cycle Bank A floor when factor counts are small.
+    let deg9 = Layout::new(20, 28, 0)
+        .unwrap()
+        .with_read_address_counts(7, 8)
+        .unwrap();
+    let deg9_layout = NativesLayout::for_arena(&deg9, 26).unwrap();
+    assert_eq!(deg9_layout.degree(), 9);
+    assert_eq!(deg9_layout.decoded_rounds(), 5);
+    assert_eq!(deg9_layout.factors(), 40);
+    assert_eq!(deg9_layout.bank_bytes_per_cycle(), 72);
+    assert_eq!(deg9_layout.bank_bytes(), 72 << 26);
+    let deg9_small = Layout::new(1, 8, 0)
+        .unwrap()
+        .with_read_address_counts(1, 8)
+        .unwrap();
+    let deg9_small_layout = NativesLayout::for_arena(&deg9_small, 10).unwrap();
+    assert_eq!(deg9_small_layout.degree(), 9);
+    assert_eq!(deg9_small_layout.bank_fields()[0], 3 << 9);
+
     let schedule = Synthetic::new(4, (20, 20), 12).schedule();
     for sizes in [(24, 31), (24, 32)] {
         let sheet = Layout::new(sizes.0, sizes.1, 0).unwrap();
