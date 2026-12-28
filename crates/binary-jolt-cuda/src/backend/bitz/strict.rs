@@ -927,7 +927,7 @@ impl CudaSession<'_> {
                                  (x_scratch, x_plan, views): (
                         ResidentXPackScratch,
                         XIngressPlan,
-                        Vec<_>,
+                        Vec<ResidentBigintPortView>,
                     )|
                      -> Result<(), BitzError> {
                         let mut streams = Vec::with_capacity(views.len());

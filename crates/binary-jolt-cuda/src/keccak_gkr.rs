@@ -144,6 +144,14 @@ struct Table {
 }
 
 #[cfg(feature = "cuda")]
+struct UnsharedCached {
+    round_msgs: [[F128; 5]; SHARED_MAX_ROUNDS],
+    challenges: [F128; SHARED_MAX_ROUNDS],
+    endpoints: Vec<F128>,
+    cursor: usize,
+}
+
+#[cfg(feature = "cuda")]
 enum Stage {
     Products,
     Skip {
@@ -155,12 +163,7 @@ enum Stage {
         kappa: F128,
         mu: Box<[F128; 16]>,
     },
-    UnsharedCached {
-        round_msgs: Box<[[F128; 5]; SHARED_MAX_ROUNDS]>,
-        challenges: [F128; SHARED_MAX_ROUNDS],
-        endpoints: Vec<F128>,
-        cursor: usize,
-    },
+    UnsharedCached(Box<UnsharedCached>),
     Table(Table),
 }
 
@@ -172,7 +175,7 @@ struct Layer {
     step: usize,
     point: Vec<F128>,
     weights: Vec<F128>,
-    products: Option<[F128; PRODUCT_BITS]>,
+    products: Option<Box<[F128; PRODUCT_BITS]>>,
     stage: Stage,
 }
 
@@ -414,10 +417,10 @@ impl KeccakGkrBackend {
             {
                 if let (Some(stream), Some(products)) = (
                     self.driver.arena().map(|t| t.ctx.device().compute),
-                    layer.products,
+                    layer.products.as_deref(),
                 ) {
                     layer.stage = self.run_unshared_tick_graph(
-                        stream, replay, plan, &products, value, kappa, &mu,
+                        stream, replay, plan, products, value, kappa, &mu,
                     )?;
                     self.layer = Some(layer);
                     return Ok(());
@@ -452,7 +455,7 @@ impl KeccakGkrBackend {
             replay.append_values(std::slice::from_ref(&coeff));
         }
         if plan.child_bits != 0 {
-            replay
+            let _ = replay
                 .public_grind(plan.child_bits)
                 .map_err(|_| KeccakGkrError::Order("prepare_layer"))?;
         }
@@ -554,12 +557,12 @@ impl KeccakGkrBackend {
             });
         }
         let endpoints = self.download_field(self.buffers.rows[final_table.current], BITS)?;
-        Ok(Stage::UnsharedCached {
-            round_msgs: Box::new(receipt.round_msgs),
+        Ok(Stage::UnsharedCached(Box::new(UnsharedCached {
+            round_msgs: receipt.round_msgs,
             challenges: receipt.challenges,
             endpoints,
             cursor: 0,
-        })
+        })))
     }
 
     fn build_descriptor(&self) -> (BuildLaunch, Table) {
@@ -634,7 +637,7 @@ impl KeccakGkrBackend {
         let bound = match &layer.stage {
             Stage::Products => return Err(KeccakGkrError::Order("round")),
             Stage::DeviceTicked { .. } => return Err(KeccakGkrError::Order("round")),
-            Stage::UnsharedCached { cursor, .. } => *cursor,
+            Stage::UnsharedCached(cached) => cached.cursor,
             Stage::Skip { rhos, .. } => rhos.len(),
             Stage::Table(table) => table.bound,
         };
@@ -642,15 +645,14 @@ impl KeccakGkrBackend {
             return Err(KeccakGkrError::Order("round"));
         }
         match &layer.stage {
-            Stage::UnsharedCached {
-                round_msgs, cursor, ..
-            } if *cursor < self.geometry.y_vars => {
-                let msg = round_msgs
-                    .get(*cursor)
+            Stage::UnsharedCached(cached) if cached.cursor < self.geometry.y_vars => {
+                let msg = cached
+                    .round_msgs
+                    .get(cached.cursor)
                     .ok_or(KeccakGkrError::Order("round"))?;
                 Ok(Some(RoundEvaluations::Full([msg[0], msg[1], msg[2]])))
             }
-            Stage::UnsharedCached { .. } => Err(KeccakGkrError::Order("round")),
+            Stage::UnsharedCached(_) => Err(KeccakGkrError::Order("round")),
             Stage::Skip { skips, .. } if bound < SKIP => {
                 Ok(Some(skips.round(&later[..SKIP - bound - 1])))
             }
@@ -865,7 +867,7 @@ impl ProverBackend for KeccakGkrBackend {
             step,
             point: point.to_vec(),
             weights: weights.to_vec(),
-            products: Some(coefficients),
+            products: Some(Box::new(coefficients)),
             stage: Stage::Products,
         });
         Ok(coefficients)
@@ -902,13 +904,11 @@ impl ProverBackend for KeccakGkrBackend {
         let _span = tracing::info_span!("cuda.keccak.bind").entered();
         let mut layer = self.layer.take().ok_or(KeccakGkrError::Order("bind"))?;
         let result = match &mut layer.stage {
-            Stage::UnsharedCached {
-                challenges, cursor, ..
-            } if *cursor < self.geometry.y_vars => {
-                if challenges.get(*cursor).copied() != Some(rho) {
+            Stage::UnsharedCached(cached) if cached.cursor < self.geometry.y_vars => {
+                if cached.challenges.get(cached.cursor).copied() != Some(rho) {
                     return Err(KeccakGkrError::Order("bind"));
                 }
-                *cursor += 1;
+                cached.cursor += 1;
                 Ok(())
             }
             Stage::Skip { skips, rhos, .. } if rhos.len() < SKIP => {
@@ -937,13 +937,10 @@ impl ProverBackend for KeccakGkrBackend {
                 self.download_field(self.buffers.rows[table.current], BITS)
             }
             Some(Layer {
-                stage:
-                    Stage::UnsharedCached {
-                        endpoints, cursor, ..
-                    },
+                stage: Stage::UnsharedCached(cached),
                 ..
-            }) if *cursor == self.geometry.y_vars && endpoints.len() == BITS => {
-                Ok(endpoints.clone())
+            }) if cached.cursor == self.geometry.y_vars && cached.endpoints.len() == BITS => {
+                Ok(cached.endpoints.clone())
             }
             _ => Err(KeccakGkrError::Order("finish_layer")),
         }
