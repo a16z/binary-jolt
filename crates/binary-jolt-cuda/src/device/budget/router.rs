@@ -1,33 +1,16 @@
-use std::mem::size_of;
-
 use binary_jolt_arith::{Bytecode, Layout};
 use binary_jolt_transcript::schedule::Failure;
 use binary_jolt_verifier::bitz::bridge::slots::SlotsShape;
 use binary_jolt_verifier::statement::FamilyDescriptor;
-use jolt_field::F128;
 
 use super::{Shape, StreamArtifacts};
 use crate::backend::{CyclesLayout, RouterLayouts, SlotsLayout};
 use crate::device::schedule::router_cycles::bridge::{
     BridgeProjectionCapacity, BridgeProjectionLayout, CompactBridgeLayout,
 };
-use crate::device::schedule::router_cycles::hosted::MAX_COMPACT_BRIDGE_PROJECTION_BYTES;
 use crate::device::schedule::router_cycles::HostedCyclesCapacity;
 use crate::device::schedule::router_slots::CrossingUploadLayout;
 use crate::device::schedule::ScheduleError;
-
-fn compact_projection_bytes(cap: BridgeProjectionCapacity) -> Option<usize> {
-    let cycles_fields = cap.live_records.div_ceil(4);
-    let meta_fields = cap
-        .gathers
-        .checked_add(cap.sources)?
-        .checked_add(cap.terms.checked_mul(2)?)?
-        .checked_add(cap.tables)?
-        .checked_add(cap.points)?;
-    cycles_fields
-        .checked_add(meta_fields)?
-        .checked_mul(size_of::<F128>())
-}
 
 /// The exit fields after `c_native` of the slot shape's exit (`c_mem`, then
 /// one delta per ported Xbigint class and Keccak partition).
@@ -240,15 +223,14 @@ impl Shape {
         Ok(())
     }
 
-    /// Declares compact L2 bridge tables and checks the planner's lower bound
-    /// against `MAX_COMPACT_BRIDGE_PROJECTION_BYTES` when present (no dense
-    /// cycle-length projection tables are allocated; `HostedCyclesProgram`
-    /// enforces the exact cap on the real image across joins and when
-    /// `projection` is `None`).
+    /// Declares the fixed-size compact L2 bridge tables. The hosted cycle image
+    /// (including M, GF, carryless, and joined or standalone straddles) is
+    /// reserved directly in `HostedCyclesLayout::input` by [`Self::router_cycles`]
+    /// and bounded against `DEVICE_BYTES` by `fits(&shape)`.
     pub(super) fn declare_router_bridge_if_fits(
         &mut self,
         prefix_members: usize,
-        projection: Option<BridgeProjectionCapacity>,
+        _projection: Option<BridgeProjectionCapacity>,
     ) -> Result<(), ScheduleError> {
         if prefix_members == 0 {
             return Ok(());
@@ -256,13 +238,6 @@ impl Shape {
         let cycles = 1_usize
             .checked_shl(self.log_t())
             .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
-        if let Some(cap) = projection {
-            let bytes = compact_projection_bytes(cap)
-                .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
-            if bytes > MAX_COMPACT_BRIDGE_PROJECTION_BYTES {
-                return Err(ScheduleError::at(0, Failure::TableShape));
-            }
-        }
         let tile_cycles = cycles.clamp(4, 512);
         self.router_bridge_compact(tile_cycles, 256)?;
         Ok(())

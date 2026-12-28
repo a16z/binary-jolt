@@ -9,7 +9,6 @@ mod ports;
 mod tests;
 
 use std::borrow::Cow;
-use std::mem::size_of;
 
 use binary_jolt_arith::{BytecodeRow, Variant, SHEET_COLUMNS};
 use binary_jolt_kernels::router::cycle::{CycleColumnStorage, SparseCycleColumn};
@@ -24,7 +23,7 @@ use binary_jolt_verifier::bitz::bridge::weights::{OmegaTensor, TableBits};
 use jolt_field::{One, Zero, F128};
 use rayon::prelude::*;
 
-use super::{equality, packed, shape_error, MAX_COMPACT_BRIDGE_PROJECTION_BYTES, MAX_WORDS};
+use super::{equality, packed, shape_error, MAX_WORDS};
 use crate::device::schedule::ScheduleError;
 
 // Descriptors are consumed by router_cycles/hosted.cuh.
@@ -52,8 +51,6 @@ const PROJECTED: u32 = 20;
 const PROJECTED_GATHER: u32 = 21;
 
 const OFFSET26_LIMIT: usize = 1 << 26;
-pub(super) const MAX_COMPACT_BRIDGE_PROJECTION_FIELDS: usize =
-    MAX_COMPACT_BRIDGE_PROJECTION_BYTES / size_of::<F128>();
 
 /// Fields the image reserves in front for [`Image::finish`].
 const META_FIELDS: usize = 3;
@@ -294,8 +291,6 @@ struct SharedCycles<'a> {
     spans: Vec<(usize, usize)>,
     /// The packed cycles' first field.
     at: u32,
-    /// Whether this unique cycle map has already been charged to the compact projection cap.
-    charged: bool,
 }
 
 struct BitFoldEntry {
@@ -368,7 +363,6 @@ pub(super) struct Builder<'a> {
     stored_eqs: Vec<StoredSplitEq>,
     pub(super) cycles: usize,
     len: usize,
-    projected_fields: usize,
     bytecode_rows: usize,
     pub(super) words: usize,
     pub(super) sheets: usize,
@@ -384,40 +378,12 @@ impl<'a> Builder<'a> {
             stored_eqs: Vec::new(),
             cycles,
             len: META_FIELDS,
-            projected_fields: 0,
             bytecode_rows,
             words: 0,
             sheets: 0,
         };
         let _ = image.push(Source::Fields(lift.into()));
         image
-    }
-
-    pub(super) fn charge_projected(&mut self, fields: usize) -> Result<(), ScheduleError> {
-        let next = self
-            .projected_fields
-            .checked_add(fields)
-            .ok_or_else(shape_error)?;
-        if next > MAX_COMPACT_BRIDGE_PROJECTION_FIELDS {
-            return Err(shape_error());
-        }
-        self.projected_fields = next;
-        Ok(())
-    }
-
-    pub(super) fn charge_projected_delta(
-        &mut self,
-        before_len: usize,
-        extra_fields: usize,
-    ) -> Result<(), ScheduleError> {
-        for shared in &mut self.shared {
-            shared.charged = true;
-        }
-        self.charge_projected((self.len - before_len) + extra_fields)
-    }
-
-    pub(super) fn len(&self) -> usize {
-        self.len
     }
 
     /// Appends `source` and returns its first field.
@@ -563,24 +529,17 @@ impl<'a> Builder<'a> {
 
     /// The first field of `spans` (first record and count) of a cycle map,
     /// packed once for every read that names them.
-    fn pushed_cycles_inner(
+    pub(super) fn pushed_cycles(
         &mut self,
         cycles: &'a [usize],
         spans: Vec<(usize, usize)>,
-        charge: bool,
     ) -> Result<u32, ScheduleError> {
-        if let Some(pos) = self
+        if let Some(shared) = self
             .shared
             .iter()
-            .position(|shared| std::ptr::eq(shared.cycles, cycles) && shared.spans == spans)
+            .find(|shared| std::ptr::eq(shared.cycles, cycles) && shared.spans == spans)
         {
-            let at = self.shared[pos].at;
-            if charge && !self.shared[pos].charged {
-                let len: usize = spans.iter().map(|&(_, len)| len).sum();
-                self.charge_projected(len.div_ceil(LANES))?;
-                self.shared[pos].charged = true;
-            }
-            return Ok(at);
+            return Ok(shared.at);
         }
         let slices = spans
             .iter()
@@ -597,32 +556,9 @@ impl<'a> Builder<'a> {
             return Err(shape_error());
         }
         let list = CycleList::new(slices.into_iter());
-        if charge {
-            self.charge_projected(list.len.div_ceil(LANES))?;
-        }
         let at = narrow(self.push(Source::Cycles(list)))?;
-        self.shared.push(SharedCycles {
-            cycles,
-            spans,
-            at,
-            charged: charge,
-        });
+        self.shared.push(SharedCycles { cycles, spans, at });
         Ok(at)
-    }
-
-    pub(super) fn pushed_cycles(
-        &mut self,
-        cycles: &'a [usize],
-        spans: Vec<(usize, usize)>,
-    ) -> Result<u32, ScheduleError> {
-        self.pushed_cycles_inner(cycles, spans, false)
-    }
-
-    pub(super) fn pushed_projected_cycles(
-        &mut self,
-        cycles: &'a [usize],
-    ) -> Result<u32, ScheduleError> {
-        self.pushed_cycles_inner(cycles, vec![(0, cycles.len())], true)
     }
 
     pub(super) fn pushed(&mut self, read: &'a PushedRead) -> Result<F128, ScheduleError> {
@@ -645,27 +581,11 @@ impl<'a> Builder<'a> {
         Ok(descriptor(UNIT_WEIGHTS, narrow(len)?, u64::from(at)))
     }
 
-    pub(super) fn unit_weights_projected(
-        &mut self,
-        cycles: &'a [usize],
-    ) -> Result<F128, ScheduleError> {
-        let len = cycles.len();
-        let at = self.pushed_projected_cycles(cycles)?;
-        self.charge_projected(1)?;
-        Ok(descriptor(UNIT_WEIGHTS, narrow(len)?, u64::from(at)))
-    }
-
-    pub(super) fn zero_weight(&mut self) -> Result<F128, ScheduleError> {
-        self.charge_projected(1)?;
-        Ok(zero_descriptor())
-    }
-
     pub(super) fn projected_weight(
         &mut self,
         sparse_descs: Vec<F128>,
     ) -> Result<F128, ScheduleError> {
         let count = narrow(sparse_descs.len())?;
-        self.charge_projected(1 + sparse_descs.len())?;
         let off = if sparse_descs.is_empty() {
             0
         } else {
@@ -718,7 +638,6 @@ impl<'a> Builder<'a> {
         {
             return Ok(entry.at);
         }
-        self.charge_projected(slice.len())?;
         let values = slice.to_vec();
         let at = self.push_offset26(Source::Fields(values.clone().into()))?;
         self.stored_folds.push(StoredBitFold { values, at });
@@ -741,7 +660,6 @@ impl<'a> Builder<'a> {
             split.extend(equality(&point[lo_bits..]));
             split
         };
-        self.charge_projected(table.len())?;
         let at = self.push_offset26(Source::Fields(table.into()))?;
         self.stored_eqs.push(StoredSplitEq {
             point: point.to_vec(),
@@ -830,14 +748,12 @@ impl<'a> Builder<'a> {
         cycles_off: u32,
     ) -> Result<F128, ScheduleError> {
         if compiled.drafts.is_empty() {
-            self.charge_projected(1)?;
             return Ok(zero_descriptor());
         }
         let terms_count = compiled.drafts.len();
         if terms_count >= (1 << 24) {
             return Err(shape_error());
         }
-        self.charge_projected(1 + 1 + 2 * terms_count)?;
         let mut fields = Vec::with_capacity(1 + 2 * terms_count);
         fields.push(compiled.alpha);
         for draft in compiled.drafts {
@@ -932,7 +848,6 @@ impl<'a> Builder<'a> {
         Image {
             runs: self.runs,
             len: self.len,
-            projected_fields: self.projected_fields,
         }
     }
 }
@@ -943,16 +858,11 @@ pub(super) struct Image<'a> {
     /// Nonempty and contiguous from field zero.
     runs: Vec<Run<'a>>,
     len: usize,
-    projected_fields: usize,
 }
 
 impl Image<'_> {
     pub(super) fn len(&self) -> usize {
         self.len
-    }
-
-    pub(super) fn projected_fields(&self) -> usize {
-        self.projected_fields
     }
 
     /// Writes fields `first..first + out.len()` on the host's threads.

@@ -15,7 +15,7 @@ use binary_jolt_verifier::bitz::bridge::claims::{SourceId, SourceShape};
 use binary_jolt_verifier::bitz::bridge::reads::Read;
 use jolt_field::{Zero, F128};
 
-use self::image::{Builder, Image, EMBED, LIFT, MAX_COMPACT_BRIDGE_PROJECTION_FIELDS};
+use self::image::{Builder, Image, EMBED, LIFT};
 #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
 use self::image::{FETCHED, SPARSE_WORD, WORD};
 use super::bridge::ProjectedCycleWeights;
@@ -33,8 +33,6 @@ const END_BLOCKS: usize = 128;
 const DECODED_ROUNDS: usize = 5;
 // Only M, GF and carryless register a cached coverage endpoint.
 const MAX_COVERAGE: usize = 3;
-/// Hard cap on the compact hosted cycle projection image (maps, tables, terms, descriptors).
-pub(crate) const MAX_COMPACT_BRIDGE_PROJECTION_BYTES: usize = 256 << 20;
 
 #[derive(Clone, Copy, Debug)]
 pub struct HostedCyclesCapacity {
@@ -311,24 +309,15 @@ impl<'a> HostedCyclesProgram<'a> {
     ) -> Result<Self, ScheduleError> {
         let log_t = image.cycles.trailing_zeros() as usize;
         let columns = sources.len();
-        image.charge_projected(columns)?;
-        let mut source_ids = Vec::with_capacity(columns);
-        let mut source_descs = Vec::with_capacity(columns);
-        let mut empty_source = Vec::with_capacity(columns);
-        for (source_id, view) in sources {
-            let flags = match source_id.shape() {
-                SourceShape::Word => LIFT,
-                SourceShape::Scalar if source_id == SourceId::GlobalTag => 0,
-                SourceShape::Scalar => EMBED,
-            };
-            source_ids.push(source_id);
-            empty_source.push(matches!(view, CycleColumnSpec::Sparse { entries: [], .. }));
-            source_descs.push(image.projection(view, flags)?);
-        }
+        let source_ids: Vec<SourceId> = sources.iter().map(|(id, _)| *id).collect();
+        let empty_source: Vec<bool> = sources
+            .iter()
+            .map(|(_, view)| matches!(view, CycleColumnSpec::Sparse { entries: [], .. }))
+            .collect();
         let mut col_has_projected = vec![false; columns];
         let groups = std::iter::once(&member.first).chain(member.joined.iter().map(|(_, g)| g));
-        // Compile all gather tables before pushing any cycle maps so every
-        // 26-bit folded/split-eq offset stays below `OFFSET26_LIMIT`.
+        // Compile all gather tables before pushing sparse sources or cycle maps so
+        // every 26-bit folded/split-eq offset stays below `OFFSET26_LIMIT`.
         let mut precompiled = Vec::with_capacity(regs.len());
         for (group, reg_proj) in groups.clone().zip(regs.iter()) {
             let Some(spec) = reg_proj else {
@@ -357,6 +346,15 @@ impl<'a> HostedCyclesProgram<'a> {
             }
             precompiled.push(Some((spec.record_cycles, compiled_gathers)));
         }
+        let mut source_descs = Vec::with_capacity(columns);
+        for (source_id, view) in sources {
+            let flags = match source_id.shape() {
+                SourceShape::Word => LIFT,
+                SourceShape::Scalar if source_id == SourceId::GlobalTag => 0,
+                SourceShape::Scalar => EMBED,
+            };
+            source_descs.push(image.projection(view, flags)?);
+        }
         let mut endpoints = Vec::new();
         let mut cached = Vec::new();
         let mut start = 0;
@@ -370,31 +368,23 @@ impl<'a> HostedCyclesProgram<'a> {
             let slice = reads.get(start..end).ok_or_else(shape_error)?;
             before_last = endpoints.len();
             if let Some((record_cycles, compiled_gathers)) = compiled_reg {
-                let cycles_off = image.pushed_projected_cycles(record_cycles)?;
+                let cycles_off =
+                    image.pushed_cycles(record_cycles, vec![(0, record_cycles.len())])?;
                 for compiled in compiled_gathers {
                     endpoints.push(Some(image.finish_projected_gather(compiled, cycles_off)?));
                 }
                 endpoints.extend_from_slice(slice);
-                image.charge_projected(slice.len())?;
                 for &slot in group.scalar_slots {
                     endpoints.push(Some(image::source_endpoint(slot, columns)?));
-                    image.charge_projected(1)?;
                 }
                 for coverage in group.coverage {
-                    let before = image.len();
                     endpoints.push(Some(image.pushed(coverage)?));
-                    image.charge_projected_delta(before, 1)?;
                 }
                 if let Some(cycles) = group.cached_coverage_cycles {
-                    cached.push(image.unit_weights_projected(cycles)?);
+                    cached.push(image.unit_weights(cycles)?);
                 }
             } else {
-                let before_len = image.len();
-                let before_ep = endpoints.len();
-                let unit = image.endpoints(group, slice, &mut endpoints, columns)?;
-                let extra = (endpoints.len() - before_ep) + usize::from(unit.is_some());
-                image.charge_projected_delta(before_len, extra)?;
-                cached.extend(unit);
+                cached.extend(image.endpoints(group, slice, &mut endpoints, columns)?);
             }
             start = end;
         }
@@ -416,18 +406,13 @@ impl<'a> HostedCyclesProgram<'a> {
         {
             projections.push(src_desc);
             let weight_desc = if !has_proj && sparse_weights.is_empty() {
-                image.zero_weight()?
+                image::zero_descriptor()
             } else if !has_proj && sparse_weights.len() == 1 {
-                let before = image.len();
-                let desc = image.weights(sparse_weights[0])?;
-                image.charge_projected(1 + (image.len() - before))?;
-                desc
+                image.weights(sparse_weights[0])?
             } else {
                 let mut sparse_descs = Vec::with_capacity(sparse_weights.len());
                 for &weight in sparse_weights {
-                    let before = image.len();
                     sparse_descs.push(image.weights(weight)?);
-                    image.charge_projected(image.len() - before)?;
                 }
                 any_projected_weight = true;
                 image.projected_weight(sparse_descs)?
@@ -497,10 +482,6 @@ impl<'a> HostedCyclesProgram<'a> {
             bytecode,
             geometry,
         })
-    }
-
-    fn projected_fields(&self) -> usize {
-        self.image.projected_fields()
     }
 
     pub fn wire_fields(&self) -> usize {
@@ -656,11 +637,11 @@ impl HostedCyclesLayout {
 
     pub(crate) fn accepts(&self, program: &HostedCyclesProgram<'_>) -> bool {
         let geometry = &program.geometry;
+        // Internal-consistency check against the arena reservation bounded by `fits(&shape)`.
         self.log_t == geometry.log_t
             && self.capacity.columns >= geometry.columns
             && self.capacity.input_fields >= program.image.len()
             && self.capacity.wire_fields >= geometry.wire_fields
-            && program.projected_fields() <= MAX_COMPACT_BRIDGE_PROJECTION_FIELDS
     }
 
     /// Reserves the run's tables and streams the image through the pinned

@@ -453,202 +453,218 @@ fn private_link_bank_bytes_includes_sparse_parent_keys() {
     assert!(private_link_bank_bytes(10, FamilyKind::GfMultiply, 1025, 4).is_err());
 }
 
-// keep: (e) compact hosted projection admits a joined batch at the exact 256 MiB cap
-// and rejects one field over with TableShape, including when the planner supplies None.
+// keep: (a) T26 worst-case M + scalar straddle mixes fit the arena plan without a fixed 256 MiB cap,
+// and joined compilation obeys HostedCyclesLayout::accepts against the planned input_fields.
 #[test]
-fn compact_projection_budget_admits_joined_cap_and_rejects_over() {
-    use super::super::HostedCyclesLayout;
-    use crate::device::Shape;
-    use binary_jolt_prover::bitz::bridge::sources::SourceColumn;
-    use binary_jolt_prover::stages::hosted::device::{
-        CycleOutputSpec, CycleProjectionSpec, CycleTermsSpec, NativeCyclesSpec,
-    };
-    use binary_jolt_transcript::schedule::Failure;
-    use binary_jolt_verifier::bitz::bridge::claims::SourceId;
-    use binary_jolt_verifier::bitz::bridge::weights::Omega;
+fn t26_hosted_projection_plan_fit_and_joined_admission() {
+    use std::mem::size_of;
+    use std::slice;
 
-    let log_t = 4;
-    let cycles = 1usize << log_t;
-    let r_bit = [F128::zero(); 6];
+    use super::super::HostedCyclesLayout;
+    use crate::continuation_plan::SNAPSHOT_SLOTS;
+    use crate::device::budget::{fits, StreamArtifacts, ARENA_RESERVE_BYTES, DEVICE_BYTES};
+    use crate::device::whir::trace_retains_codeword;
+    use crate::device::{ExpandCapacity, Refusal, Shape};
+    use binary_jolt_arith::{Addon, Bytecode, Configuration, FamilyKind, Layout};
+    use binary_jolt_pcs::backend::CheckedCommitShape;
+    use binary_jolt_prover::stages::hosted::device::{
+        CycleOutputSpec, CycleProjectionSpec, NativeCyclesSpec,
+    };
+    use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
+    use binary_jolt_verifier::advice::AdviceRegion;
+    use binary_jolt_verifier::bitz::bigint::BigintHeader;
+    use binary_jolt_verifier::bitz::bridge::claims::SourceId;
+    use binary_jolt_verifier::commitment::BitsGeometry;
+    use binary_jolt_verifier::continuation::Role;
+    use binary_jolt_verifier::key::{FamilyEntry, ProgramKey};
+    use binary_jolt_verifier::preprocessing::VerifierPreprocessing;
+    use binary_jolt_verifier::statement::FamilyDescriptor;
+    use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
+    use binary_jolt_verifier::whir::WhirBits;
+    use binary_jolt_verifier::HashSuite;
+    use common::jolt_device::{MemoryConfig, MemoryLayout};
+
+    let config = Configuration::ALL_ON.with(Addon::Xbigint);
+    let row = rows::scoped_eth_block_for(config, HashSuite::Sha3_256).unwrap();
+    let admission = Admission::admit(DescriptorPolicy::release(), &row.encode()).unwrap();
+    let bytes = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../binary-jolt-verifier/src/statement/bigint/shapes/block-key.bin"
+    ));
+    let key = ProgramKey::<WhirBits>::from_bytes_descriptor(&(), row.digest(), bytes, &admission)
+        .unwrap();
+    let preprocessing = VerifierPreprocessing::committed(key, (), &admission);
+    let meta = preprocessing.program().metadata();
+    let layout = Layout::new_with_configuration(
+        meta.geometry.log_K_bytecode(),
+        25,
+        meta.lowest_address,
+        meta.profile.configuration(),
+    )
+    .unwrap();
+    let bytecode = Bytecode::with_rows_for_test(Vec::new(), &layout);
+    let memory = MemoryLayout::new(&MemoryConfig {
+        max_input_size: 0,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 32 << 20,
+        max_output_size: 80,
+        stack_size: 32 << 20,
+        heap_size: 1536 << 20,
+        program_size: Some(0),
+    });
+    let mut advice_shape = Shape::new(0, 1, Vec::new());
+    advice_shape
+        .continuation_advice(AdviceRegion::new(&memory, 32 << 20).unwrap())
+        .unwrap();
+    let oracle_bytes = fits(&advice_shape).unwrap().bytes()
+        + fits(&Shape::release_snapshot_slot(25).unwrap())
+            .unwrap()
+            .bytes()
+            * SNAPSHOT_SLOTS as u64;
+
+    let plan_case = |sl_exp: u8, ss_exp: u8, k_exp: u8, mul: u64, working: bool| {
+        let exponents: Vec<u8> = FamilyEntry::exponent_slots(&meta.families)
+            .map(|(entry, slot)| match FamilyKind::from_code(entry.kind) {
+                Some(FamilyKind::StraddleLoad) => sl_exp,
+                Some(FamilyKind::StraddleStore) => ss_exp,
+                Some(FamilyKind::Keccak) if slot == 1 => k_exp,
+                _ => 0,
+            })
+            .collect();
+        let mut integer_counts = [0u64; 13];
+        integer_counts[0] = mul;
+        let families = FamilyDescriptor::new(&layout, 26, &meta.families, &exponents)
+            .unwrap()
+            .with_bigint_counts(
+                &preprocessing,
+                &BigintHeader {
+                    counts: [0; 10],
+                    integer_counts,
+                },
+                Some(Role::Middle),
+            )
+            .unwrap();
+        let log_rows = families.placement().log_rows();
+        let commit = CheckedCommitShape::trace(
+            BitsGeometry { log_rows },
+            ParameterSet::default(),
+            TraceOpening::Committed {
+                statics: meta.geometry,
+            },
+        )
+        .unwrap()
+        .with_hash_suite(HashSuite::Sha3_256);
+        let mut artifacts = StreamArtifacts::default();
+        let mut shape = Shape::new(26, 1_u32 << (log_rows - 26), Vec::new());
+        shape
+            .commit_shapes_with_artifacts(slice::from_ref(&commit), Some(&mut artifacts))
+            .unwrap();
+        if working {
+            shape.external_oracles(oracle_bytes);
+        }
+        let cut_families = [&families];
+        let capacity =
+            ExpandCapacity::for_stream_descriptors(26, config.zicclsm(), 0, &cut_families);
+        shape.outer(1 << (26 - 12)).unwrap();
+        shape
+            .declare_strict_release_stream(
+                &cut_families,
+                &bytecode,
+                *preprocessing.program().binding_digest(),
+                Some(preprocessing.key().unwrap().descriptor_digest()),
+                HashSuite::Sha3_256,
+                config,
+                &mut artifacts,
+            )
+            .unwrap();
+        shape.expand(capacity).unwrap();
+        shape.memory_image(meta.geometry.log_image_words()).unwrap();
+        fits(&shape)
+    };
+
+    // Review R2's 2^24 straddle load joined to M (641 MiB gather input) fits with retained codeword.
+    let m1_sl24 = plan_case(25, 0, 0, 1, true).unwrap();
+    assert!(trace_retains_codeword(&m1_sl24));
+    assert!(m1_sl24.bytes() + oracle_bytes <= DEVICE_BYTES - ARENA_RESERVE_BYTES);
+    // 2^25 straddle loads joined to M (1,281 MiB) and 2^23 M + 2^24 loads + 2^14 Keccak both fit.
+    assert!(
+        plan_case(26, 0, 0, 1, true).unwrap().bytes() + oracle_bytes
+            <= DEVICE_BYTES - ARENA_RESERVE_BYTES
+    );
+    let m23_sl24 = plan_case(25, 0, 15, 1 << 23, true).unwrap();
+    assert!(trace_retains_codeword(&m23_sl24));
+    assert!(m23_sl24.bytes() + oracle_bytes <= DEVICE_BYTES - ARENA_RESERVE_BYTES);
+    // 2^24 loads + 2^24 stores exceeds the working ceiling at admission, and fits on an integrated cut.
+    assert!(matches!(
+        plan_case(25, 25, 0, 1, true),
+        Err(Refusal::Exceeds { .. })
+    ));
+    assert!(plan_case(25, 25, 0, 1, false).unwrap().bytes() < DEVICE_BYTES);
+
+    // Joined compile_compact admits an image exceeding 256 MiB (16,777,216 fields)
+    // and HostedCyclesLayout::accepts enforces only the planned input_fields reservation.
+    let (log_t, cycles, r_bit) = (4, 16, [F128::zero(); 6]);
     let sparse = SparseCycleColumn::new(log_t, vec![(3, value(77))]).unwrap();
-    let empty_weight = [SparseCycleColumn::new(log_t, Vec::new()).unwrap()];
-    let chunk_fields = 1usize << 20;
-    let chunk_records = chunk_fields * LANES;
-    // Distinct sub-slice start addresses produce unique shared cycle maps with 32 MiB host RAM.
-    let buf = vec![0usize; chunk_records + 16];
-    let head_maps: Vec<&[usize]> = (0..15).map(|i| &buf[i..i + chunk_records]).collect();
-    let empty_out = |scalars: &'static [usize], cached| CycleOutputSpec {
+    let chunk_records = (1usize << 20) * LANES;
+    let buf = vec![0usize; chunk_records + 17];
+    let regs: Vec<Option<CycleProjectionSpec<'_>>> = (0..17)
+        .map(|i| {
+            Some(CycleProjectionSpec {
+                gathers: &[],
+                alphas: &[],
+                record_cycles: &buf[i..i + chunk_records],
+            })
+        })
+        .collect();
+    let empty_out = |scalars: &'static [usize]| CycleOutputSpec {
         pushed_reads: &[],
         weight_openings: &[],
         scalar_slots: scalars,
         coverage: &[],
-        cached_coverage_cycles: cached,
+        cached_coverage_cycles: None,
+    };
+    let member = NativeCyclesSpec {
+        group_key: 7,
+        first: empty_out(&[0]),
+        joined: (1..17).map(|_| (0, empty_out(&[]))).collect(),
     };
     let unprojected = [(0usize, &sparse)];
-
-    // Joined 16-registration admission through HostedCyclesProgram::compile_compact +
-    // HostedCyclesLayout::accepts, with an attached unprojected sparse weight:
-    // 1 source desc + 15 * chunk_fields + 1 scalar desc + 1 cached-coverage desc (shared map)
-    // + (chunk_fields - 6) + 3 sparse weight (desc + index + value) = 16,777,216 fields.
-    let compile = |last_records: usize| {
-        let mut regs: Vec<Option<CycleProjectionSpec<'_>>> = head_maps
-            .iter()
-            .map(|&record_cycles| {
-                Some(CycleProjectionSpec {
-                    gathers: &[],
-                    alphas: &[],
-                    record_cycles,
-                })
-            })
-            .collect();
-        regs.push(Some(CycleProjectionSpec {
-            gathers: &[],
-            alphas: &[],
-            record_cycles: &buf[15..15 + last_records],
-        }));
-        let member = NativeCyclesSpec {
-            group_key: 7,
-            first: empty_out(&[0], Some(head_maps[0])),
-            joined: (1..16).map(|_| (0, empty_out(&[], None))).collect(),
-        };
-        let program = HostedCyclesProgram::compile_compact(
-            Builder::new(cycles, Vec::new(), 0),
-            member,
-            &r_bit,
-            vec![(
-                SourceId::Rs1Value,
-                CycleColumnSpec::Native {
-                    cycles,
-                    kind: NativeKind::Word(0),
-                },
-            )],
-            &[],
-            (&regs, &unprojected),
-            &[],
-        )?;
-        let mut shape = Shape::new(log_t as u32, 1, Vec::new());
-        let capacity = HostedCyclesCapacity {
-            columns: 1,
-            input_fields: program.image.len(),
-            wire_fields: program.wire_fields(),
-            resident_wire_fields: 0,
-        };
-        let arena = HostedCyclesLayout::declare(&mut shape, log_t, 0..=0, capacity, 0)?;
-        assert!(arena.accepts(&program));
-        Ok::<_, ScheduleError>(program.projected_fields())
-    };
-    let cap_last = (chunk_fields - 6) * LANES;
-    assert_eq!(
-        compile(cap_last).unwrap(),
-        MAX_COMPACT_BRIDGE_PROJECTION_FIELDS
-    );
-    assert!(matches!(
-        compile(cap_last + 1),
-        Err(ScheduleError::Op {
-            kind: Failure::TableShape,
-            ..
-        })
-    ));
-
-    // Confirm compile_with_projected enforces the cap before staging when projected is None.
-    let dense_col = [SourceColumn {
-        source: SourceId::Rs1Value,
-        values: vec![0u64; cycles].into(),
-    }];
-    let terms = CycleTermsSpec {
-        group_key: 7,
-        r_bit: &r_bit,
-        columns: &dense_col,
-        weights: &empty_weight,
-        extra_weights: &[],
-        read_columns: &[],
-        read_order: &[],
-    };
-    let mut over_regs: Vec<Option<CycleProjectionSpec<'_>>> = head_maps
-        .iter()
-        .map(|&record_cycles| {
-            Some(CycleProjectionSpec {
-                gathers: &[],
-                alphas: &[],
-                record_cycles,
-            })
-        })
-        .collect();
-    over_regs.push(Some(CycleProjectionSpec {
-        gathers: &[],
-        alphas: &[],
-        record_cycles: &buf[15..=(15 + cap_last)],
-    }));
-    let over_member = NativeCyclesSpec {
-        group_key: 7,
-        first: empty_out(&[0], Some(head_maps[0])),
-        joined: (1..16).map(|_| (0, empty_out(&[], None))).collect(),
-    };
-    assert!(matches!(
-        HostedCyclesProgram::compile_with_projected(
-            over_member,
-            terms,
-            log_t,
-            &[],
-            None,
-            Some((&over_regs, &unprojected)),
-        ),
-        Err(ScheduleError::Op {
-            kind: Failure::TableShape,
-            ..
-        })
-    ));
-
-    // Verify factored gather tables (folded + split-eq + term payload + descriptors) and a joined
-    // unprojected sparse weight count against the exact same 256 MiB cap.
-    let table4: Vec<F128> = (0..4 * 64).map(|i| value(100 + i)).collect();
-    let tensor = OmegaTensor::new(
-        0,
-        vec![value(1), value(2), value(3), value(4)],
-        TableBits::Word,
-        table4,
+    let program = HostedCyclesProgram::compile_compact(
+        Builder::new(cycles, Vec::new(), 0),
+        member,
+        &r_bit,
+        vec![(
+            SourceId::Rs1Value,
+            CycleColumnSpec::Native {
+                cycles,
+                kind: NativeKind::Word(0),
+            },
+        )],
+        &[],
+        (&regs, &unprojected),
+        &[],
     )
     .unwrap();
-    let gather = SourceGather {
-        source: SourceId::RdOut,
-        omega: Omega::tensors(vec![tensor]).unwrap(),
-        value: F128::zero(),
+    assert!(program.image.len() > (256 << 20) / size_of::<F128>());
+    let mut shape = Shape::new(log_t as u32, 1, Vec::new());
+    let exact = HostedCyclesCapacity {
+        columns: 1,
+        input_fields: program.image.len(),
+        wire_fields: program.wire_fields(),
+        resident_wire_fields: 0,
     };
-    // 4 (folded) + 8 (split-eq for 4 bits) + 4 (desc + alpha + 2 term fields)
-    // + 2 (sparse indices + weight) + 2 (projected_weight desc + 1 sparse desc) = 20.
-    let rem_fields = chunk_fields - 20;
-    let build_with = |last_records: usize| -> Result<usize, ScheduleError> {
-        let mut builder = Builder::new(cycles, Vec::new(), 0);
-        let compiled = builder.compile_projected_gather(
-            &gather,
-            value(11),
-            &r_bit,
-            head_maps[0].len(),
-            Some(0),
-        )?;
-        let cyc0 = builder.pushed_projected_cycles(head_maps[0])?;
-        for &map in &head_maps[1..] {
-            let _ = builder.pushed_projected_cycles(map)?;
-        }
-        let _ = builder.pushed_projected_cycles(&buf[15..15 + last_records])?;
-        let ep = builder.finish_projected_gather(compiled, cyc0)?;
-        let before = builder.len();
-        let sparse_desc = builder.weights(&sparse)?;
-        builder.charge_projected(builder.len() - before)?;
-        let wt = builder.projected_weight(vec![sparse_desc])?;
-        Ok(builder
-            .finish(vec![zero_descriptor(), wt], vec![ep], 1)
-            .projected_fields())
+    let short = HostedCyclesCapacity {
+        input_fields: program.image.len() - 1,
+        ..exact
     };
-    assert_eq!(
-        build_with(rem_fields * LANES).unwrap(),
-        MAX_COMPACT_BRIDGE_PROJECTION_FIELDS
+    assert!(
+        HostedCyclesLayout::declare(&mut shape, log_t, 0..=0, exact, 0)
+            .unwrap()
+            .accepts(&program)
     );
-    assert!(matches!(
-        build_with(rem_fields * LANES + 1),
-        Err(ScheduleError::Op {
-            kind: Failure::TableShape,
-            ..
-        })
-    ));
+    assert!(
+        !HostedCyclesLayout::declare(&mut shape, log_t, 0..=0, short, 0)
+            .unwrap()
+            .accepts(&program)
+    );
 }
