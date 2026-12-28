@@ -11,6 +11,7 @@
 
 #include "ram/wire.cuh"
 #include <cooperative_groups.h>
+#include <mutex>
 
 namespace bjg {
 
@@ -134,6 +135,59 @@ __device__ __forceinline__ F128 bind(const F128Mul& mul, F128 low, F128 high, F1
 __device__ __forceinline__ uint64_t word_at(const F128* words, uint64_t i) {
   const F128 pair = words[i >> 1];
   return (i & 1) ? pair.hi : pair.lo;
+}
+
+// 4 KB shared nibble LUT built from 64 bit weights (`lift[0..63]`).
+__device__ __forceinline__ void build_nibble_lut_64(const F128* weights, F128 (&lut)[16][16]) {
+  for (unsigned t = threadIdx.x; t < 256u; t += blockDim.x) {
+    const unsigned nib = t >> 4;
+    const unsigned val = t & 15u;
+    const F128* w = weights + 4u * nib;
+    F128 acc{};
+    if (val & 1u) acc = add(acc, w[0]);
+    if (val & 2u) acc = add(acc, w[1]);
+    if (val & 4u) acc = add(acc, w[2]);
+    if (val & 8u) acc = add(acc, w[3]);
+    lut[nib][val] = acc;
+  }
+}
+
+// 4 KB shared nibble LUT extracted from an 8x256 `BitLinearMap` byte table.
+__device__ __forceinline__ void build_nibble_lut_map(const F128* map, F128 (&lut)[16][16]) {
+  for (unsigned t = threadIdx.x; t < 256u; t += blockDim.x) {
+    const unsigned nib = t >> 4;
+    const unsigned val = t & 15u;
+    const unsigned byte = nib >> 1;
+    const unsigned idx = (nib & 1u) ? (val << 4) : val;
+    lut[nib][val] = map[256u * byte + idx];
+  }
+}
+
+__device__ __forceinline__ F128 lift_nibble_lut(const F128 (&lut)[16][16], uint64_t raw) {
+  F128 acc{};
+  const uint32_t lo = uint32_t(raw);
+  if (lo) {
+    acc = add(acc, lut[0][lo & 15u]);
+    acc = add(acc, lut[1][(lo >> 4) & 15u]);
+    acc = add(acc, lut[2][(lo >> 8) & 15u]);
+    acc = add(acc, lut[3][(lo >> 12) & 15u]);
+    acc = add(acc, lut[4][(lo >> 16) & 15u]);
+    acc = add(acc, lut[5][(lo >> 20) & 15u]);
+    acc = add(acc, lut[6][(lo >> 24) & 15u]);
+    acc = add(acc, lut[7][lo >> 28]);
+  }
+  const uint32_t hi = uint32_t(raw >> 32);
+  if (hi) {
+    acc = add(acc, lut[8][hi & 15u]);
+    acc = add(acc, lut[9][(hi >> 4) & 15u]);
+    acc = add(acc, lut[10][(hi >> 8) & 15u]);
+    acc = add(acc, lut[11][(hi >> 12) & 15u]);
+    acc = add(acc, lut[12][(hi >> 16) & 15u]);
+    acc = add(acc, lut[13][(hi >> 20) & 15u]);
+    acc = add(acc, lut[14][(hi >> 24) & 15u]);
+    acc = add(acc, lut[15][hi >> 28]);
+  }
+  return acc;
 }
 
 __device__ __forceinline__ void xor_ram(unsigned long long* words, uint64_t entries,
