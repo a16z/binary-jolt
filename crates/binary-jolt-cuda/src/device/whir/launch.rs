@@ -30,10 +30,6 @@ pub(super) enum Bank {
 /// One operation over arena byte offsets. Each launcher in `cuda/whir/*.cu` checks its
 /// dimensions again.
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "read by the CUDA launch")
-)]
 pub(super) enum ArenaLaunch {
     Transform {
         codeword: u64,
@@ -732,6 +728,82 @@ impl ArenaLaunch {
                 ),
                 (Bank::OpenFold, weight, len * 16),
             ],
+        }
+    }
+
+    /// Whether the launch dimensions that are not checked via `spans` are well-formed.
+    pub(super) fn valid(&self) -> bool {
+        match *self {
+            Self::Transform {
+                code_log,
+                lanes_log,
+                count,
+                blocks,
+                ..
+            } => code_log > 0 && lanes_log < 32 && count > 0 && blocks > 0,
+            Self::TransformMerkle {
+                code_log,
+                lanes_log,
+                count,
+                blocks,
+                suite,
+                ..
+            } => {
+                code_log > 0 && lanes_log < 32 && count > 0 && blocks > 0 && suite.domain_pad() != 0
+            }
+            Self::MerkleBottom { blocks, suite, .. } => blocks > 0 && suite.domain_pad() != 0,
+            Self::MerkleBand {
+                children,
+                blocks,
+                suite,
+                ..
+            } => children > 0 && blocks > 0 && suite.domain_pad() != 0,
+            Self::Regenerate { domain, slabs, .. } => domain > 0 && slabs > 0,
+            Self::Digests {
+                indices_len,
+                first,
+                count,
+                blocks,
+                ..
+            } => {
+                blocks > 0
+                    && first
+                        .checked_add(count)
+                        .is_some_and(|end| end <= indices_len)
+            }
+            Self::Grind {
+                bound,
+                mask,
+                nonce_word,
+                blocks,
+                ..
+            } => bound > 0 && mask != 0 && nonce_word < 17 && blocks > 0,
+            Self::Affine { overflow_len, .. } => overflow_len > 0,
+            Self::Scatter {
+                code_log,
+                layers,
+                blocks,
+                ..
+            } => code_log > 0 && layers > 0 && blocks > 0,
+            Self::Transpose {
+                code_log,
+                high,
+                count,
+                blocks,
+                ..
+            } => code_log > 0 && high < code_log && count > 0 && blocks > 0,
+            Self::BridgeWeight { blocks, .. }
+            | Self::ExpandSamples { blocks, .. }
+            | Self::GatherOracle { blocks, .. }
+            | Self::Zero { blocks, .. }
+            | Self::Merge { blocks, .. }
+            | Self::Interleave { blocks, .. }
+            | Self::SampleWeight { blocks, .. } => blocks > 0,
+            Self::Samples { .. }
+            | Self::Reduce { .. }
+            | Self::BridgeTables { .. }
+            | Self::Scalar { .. }
+            | Self::ScalarReduce { .. } => true,
         }
     }
 

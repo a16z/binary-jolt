@@ -189,35 +189,14 @@ pub(in crate::device::whir) fn evaluate_resident_sheet(
 #[cfg(not(feature = "cuda"))]
 pub(in crate::device::whir) fn evaluate_resident_sheet(
     _ctx: &ProofContext,
-    rows_addr: u64,
-    cycles: usize,
-    point: &[F128],
+    _rows_addr: u64,
+    _cycles: usize,
+    _point: &[F128],
 ) -> Result<[F128; SHEET_COLUMNS], FoldedWhirError> {
-    use binary_jolt_arith::BitsRow;
-    use binary_jolt_verifier::points::equality_table;
-    use jolt_field::Zero;
-    use std::ptr;
+    use crate::device::ffi::ERROR_NO_DEVICE;
+    use crate::device::GpuError;
 
-    let weights = equality_table(point).map_err(|_| FoldedWhirError::Geometry)?;
-    if weights.len() != cycles {
-        return Err(FoldedWhirError::Geometry);
-    }
-    let ptr = ptr::with_exposed_provenance::<BitsRow>(rows_addr as usize);
-    // SAFETY: under `not(feature = "cuda")`, `rows_addr` comes from the host-backed arena in
-    // `ResidentTraceRows`, whose bounds were checked against `claim.rows()` by the caller.
-    let rows = unsafe { std::slice::from_raw_parts(ptr, cycles) };
-    let mut out = [F128::zero(); SHEET_COLUMNS];
-    for (row, &weight) in rows.iter().zip(&weights) {
-        for (word_idx, &word) in row.iter().enumerate() {
-            let mut bits = word;
-            while bits != 0 {
-                let bit = bits.trailing_zeros() as usize;
-                out[word_idx * 64 + bit] += weight;
-                bits &= bits - 1;
-            }
-        }
-    }
-    Ok(out)
+    Err(GpuError::from_status("resident column pass", ERROR_NO_DEVICE).into())
 }
 
 #[cfg(feature = "cuda")]

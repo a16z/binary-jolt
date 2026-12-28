@@ -4,23 +4,27 @@
 //! The transcript drives each operation through [`ProverBackend`].
 
 mod arena;
-#[cfg(any(feature = "cuda", test))]
+#[cfg(feature = "cuda")]
 #[expect(unsafe_code, reason = "the CUDA runtime FFI")]
 mod cuda;
 #[cfg_attr(feature = "cuda", expect(unsafe_code, reason = "early batch launch"))]
 pub mod early;
 mod input;
+#[cfg(feature = "cuda")]
 mod launch;
+#[cfg(feature = "cuda")]
 mod layer;
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 mod receipt;
 #[expect(unsafe_code, reason = "record producer and ordered device handoffs")]
 pub mod records;
+#[cfg(feature = "cuda")]
 #[expect(
     unsafe_code,
     reason = "resident graph FFI and exclusive arena ownership"
 )]
 pub mod resident;
+#[cfg(feature = "cuda")]
 #[expect(unsafe_code, reason = "split and registration kernel bindings")]
 pub mod split;
 #[cfg(all(test, feature = "test-utils"))]
@@ -29,37 +33,34 @@ mod tests;
 #[cfg(not(feature = "cuda"))]
 use std::convert::Infallible;
 
-#[cfg(feature = "cuda")]
-use binary_jolt_arith::records::KeccakRecord;
-#[cfg(feature = "cuda")]
-use binary_jolt_keccak::rmfe_embedding;
 use binary_jolt_keccak::{LayerChallenge, ProverBackend, RoundEvaluations, Shape, Witness};
 use jolt_field::F128;
 
-#[cfg(feature = "cuda")]
-use cuda::CudaDriver;
 use early::Error;
 use input::partition_counts;
-#[cfg(feature = "cuda")]
-use input::Lanes;
-use launch::Extent;
-#[cfg(feature = "cuda")]
-use launch::{
-    Address, BuildLaunch, Driver, EqLaunch, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
-    ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
-};
 #[cfg(feature = "cuda")]
 pub(crate) use launch::{
     SharedTickPlan, SharedTickReceipt, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS, SHARED_MAX_Y_VARS,
     SHARED_RECEIPT_BYTES, SHARED_RECEIPT_CHALLENGES_OFFSET, SHARED_RECEIPT_SELECTOR_OFFSET,
 };
-use layer::{bytes_field, embed_tables, PRODUCT_BITS, SKIP};
 #[cfg(feature = "cuda")]
-use layer::{constants, field_bytes, nibble_table, power_table, Skips, BITS, POINTS};
+use {
+    crate::device::keccak::{Buffers, BLOCK_WORDS, FIELD_BYTES},
+    binary_jolt_arith::records::KeccakRecord,
+    binary_jolt_keccak::rmfe_embedding,
+    cuda::CudaDriver,
+    input::Lanes,
+    launch::{
+        Address, BuildLaunch, Driver, EqLaunch, Extent, FoldLaunch, InputsLaunch, Launch,
+        MiddleLaunch, ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
+    },
+    layer::{
+        bytes_field, constants, embed_tables, field_bytes, nibble_table, power_table, Skips, BITS,
+        POINTS, PRODUCT_BITS, SKIP,
+    },
+};
 
-use crate::device::keccak::{Buffers, Groups, BLOCK, LANES};
-#[cfg(feature = "cuda")]
-use crate::device::keccak::{BLOCK_WORDS, FIELD_BYTES};
+use crate::device::keccak::{Groups, BLOCK, LANES};
 const MAX_ARENA_BYTES: usize = 31 << 30;
 
 /// A failed device call, or a backend call the GKR driver does not make.
@@ -121,14 +122,15 @@ pub enum KeccakGkrInputs<'a> {
     },
 }
 
+#[cfg(feature = "cuda")]
 struct Geometry {
     shape: Shape,
     extent: Extent,
     y_vars: usize,
 }
 
+#[cfg(feature = "cuda")]
 impl Geometry {
-    #[cfg(feature = "cuda")]
     fn blocks(&self) -> usize {
         self.shape.n() / BLOCK
     }
@@ -138,13 +140,11 @@ impl Geometry {
     }
 
     /// Logical row count before coalescing repeated padding in each segment.
-    #[cfg(feature = "cuda")]
     fn table_rows(&self) -> usize {
         2 * self.blocks() * self.segments()
     }
 
     /// Offset of `eq(point[k..])` among the layer's suffix tables, `k` in `SKIP..=y_vars`.
-    #[cfg(feature = "cuda")]
     fn suffix(&self, k: usize) -> usize {
         (1 << (self.y_vars - SKIP + 1)) - (1 << (self.y_vars - k + 1))
     }
@@ -169,7 +169,6 @@ enum Stage {
         rhos: Vec<F128>,
         mu: Box<[F128; 16]>,
     },
-    #[cfg(feature = "cuda")]
     DeviceTicked {
         kappa: F128,
         mu: Box<[F128; 16]>,
@@ -194,25 +193,24 @@ struct Layer {
 /// that fails after it starts writing device buffers drops the layer, so later calls cannot
 /// pair its host state with partly overwritten buffers. A failed in-place walk can also
 /// invalidate the witness. In that case the caller must construct a new backend.
+#[cfg(feature = "cuda")]
 pub struct KeccakGkrBackend {
-    #[cfg(feature = "cuda")]
     driver: Box<dyn Driver>,
-    #[cfg(feature = "cuda")]
     geometry: Geometry,
-    #[cfg(feature = "cuda")]
     buffers: Buffers,
-    #[cfg(feature = "cuda")]
     ones: u32,
-    #[cfg(feature = "cuda")]
     ticked_layers: u32,
-    #[cfg(feature = "cuda")]
     layer: Option<Layer>,
-    #[cfg(feature = "cuda")]
     position: Option<u32>,
-    #[cfg(not(feature = "cuda"))]
+}
+
+/// Uninhabited placeholder without the `cuda` feature for `arena_bytes` and trait bounds.
+#[cfg(not(feature = "cuda"))]
+pub struct KeccakGkrBackend {
     _uninhabited: Infallible,
 }
 
+#[cfg(feature = "cuda")]
 fn u32_of(value: usize) -> Result<u32, KeccakGkrError> {
     u32::try_from(value).map_err(|_| KeccakGkrError::Size(value))
 }
@@ -295,7 +293,6 @@ impl KeccakGkrBackend {
             geometry,
             buffers,
             ones,
-            #[cfg(feature = "cuda")]
             ticked_layers: 0,
             layer: None,
             position: Some(0),
@@ -407,7 +404,6 @@ impl KeccakGkrBackend {
         self.upload_field(self.buffers.constants, &constants)?;
         self.driver.zero(self.buffers.out, POINTS * FIELD_BYTES)?;
         self.driver.launch(&launch)?;
-        #[cfg(feature = "cuda")]
         if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
             if !self.can_device_tick()
                 || self.geometry.y_vars <= SKIP
@@ -502,7 +498,6 @@ impl KeccakGkrBackend {
         let layer = self.layer.as_ref().ok_or(KeccakGkrError::Order("round"))?;
         let bound = match &layer.stage {
             Stage::Products => return Err(KeccakGkrError::Order("round")),
-            #[cfg(feature = "cuda")]
             Stage::DeviceTicked { .. } => return Err(KeccakGkrError::Order("round")),
             Stage::Skip { rhos, .. } => rhos.len(),
             Stage::Table(table) => table.bound,
@@ -529,27 +524,22 @@ impl KeccakGkrBackend {
         Ok(next)
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn set_ticked_layers(&mut self, mask: u32) {
         self.ticked_layers = mask;
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn can_device_tick(&self) -> bool {
         self.driver.arena().is_some()
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn shared_tick_state_addr(&self) -> Address {
         self.buffers.shared_tick
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn shared_tick_y_vars(&self) -> usize {
         self.geometry.y_vars
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn start_device_tick(
         &mut self,
         plan: &mut SharedTickPlan,
@@ -582,7 +572,6 @@ impl KeccakGkrBackend {
         Ok(DeviceTickTable(None))
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn enqueue_device_tick_round_work(
         &mut self,
         round: usize,
@@ -611,18 +600,15 @@ impl KeccakGkrBackend {
         Ok(())
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn enqueue_device_tick_step(&mut self, round: usize) -> Result<(), KeccakGkrError> {
         self.driver
             .shared_tick_step(self.buffers.shared_tick, u32_of(round)?)
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn enqueue_device_tick_finish(&mut self) -> Result<(), KeccakGkrError> {
         self.driver.shared_tick_finish(self.buffers.shared_tick)
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn download_shared_tick_receipt(
         &mut self,
     ) -> Result<SharedTickReceipt, KeccakGkrError> {
@@ -631,7 +617,6 @@ impl KeccakGkrBackend {
         SharedTickReceipt::decode(&bytes)
     }
 
-    #[cfg(feature = "cuda")]
     pub(crate) fn finish_device_tick_layer(&mut self) -> Result<(), KeccakGkrError> {
         match self.layer.take() {
             Some(Layer {
@@ -815,12 +800,7 @@ impl ProverBackend for KeccakGkrBackend {
         match self._uninhabited {}
     }
 
-    fn products(
-        &mut self,
-        _: usize,
-        _: &[F128],
-        _: &[F128],
-    ) -> Result<[F128; PRODUCT_BITS], Self::Error> {
+    fn products(&mut self, _: usize, _: &[F128], _: &[F128]) -> Result<[F128; 47], Self::Error> {
         match self._uninhabited {}
     }
 

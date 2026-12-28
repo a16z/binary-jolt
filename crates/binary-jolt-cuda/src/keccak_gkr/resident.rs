@@ -2,7 +2,6 @@
 //! The standalone fixtures own their seed staging separately from the graph.
 pub mod diagnostics;
 use diagnostics::Diagnostics;
-#[cfg(feature = "cuda")]
 pub mod graph;
 mod lease;
 pub use lease::AllocationSet;
@@ -12,7 +11,7 @@ mod schedule;
 pub(in crate::keccak_gkr) mod tests;
 
 use std::ops::{Range, RangeInclusive};
-#[cfg(all(test, feature = "cuda"))]
+#[cfg(test)]
 use std::{cell::Cell, time::Instant};
 
 use binary_jolt_keccak::{nonce, rmfe_embedding, Proof, Shape};
@@ -39,7 +38,7 @@ pub struct ResidentPlan {
     pub(super) corners: [Option<usize>; 2],
     embed_offset: u64,
     ones: u32,
-    #[cfg(all(test, feature = "cuda"))]
+    #[cfg(test)]
     nonce_encode_ns: Cell<u128>,
 }
 
@@ -133,7 +132,7 @@ impl KeccakGkrBackend {
             corners: [short, sponge],
             embed_offset,
             ones,
-            #[cfg(all(test, feature = "cuda"))]
+            #[cfg(test)]
             nonce_encode_ns: Cell::new(0),
         }))
     }
@@ -201,13 +200,13 @@ impl ResidentPlan {
             return Err(INVALID);
         }
         let (messages, raw) = bytes.split_at(self.program.fields as usize * 16);
-        #[cfg(all(test, feature = "cuda"))]
+        #[cfg(test)]
         let start = Instant::now();
         let mut nonces = Vec::with_capacity(raw.len());
         for (&bits, &pair) in self.program.sites.iter().zip(raw.as_chunks::<2>().0) {
             nonce::write(&mut nonces, bits, u32::from(u16::from_le_bytes(pair))).ok_or(INVALID)?;
         }
-        #[cfg(all(test, feature = "cuda"))]
+        #[cfg(test)]
         self.nonce_encode_ns.set(start.elapsed().as_nanos());
         Ok(Proof {
             messages: bytes_field(messages),
