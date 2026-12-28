@@ -178,23 +178,23 @@ __device__ __forceinline__ void value_pair_hoisted(const F128 (&low)[3], const F
   const F128 at1 = mul(high[0], f128_add(one(), high[1]));
   const F128 mixed = f128_add(f128_add(at1, flat), steep);
   const F128 u_slope = f128_add(low[2], high[2]);
-  const F128 a_lo = lt_lo[0], b_lo = lt_lo[1];
-  auto acc = [&](int k, F128 pk) {
-    gp[k] = f128_add(gp[k], pk);
-    ga.add(k, t, mul(a_lo, pk));
-    gb.add(k, t, mul(b_lo, pk));
-  };
-  F128 p2 = mul(at1, high[2]);
   const F128 p0 = mul(flat, low[2]);
-  p2 = f128_add(p2, p0);
-  acc(0, p0);
   const F128 p3 = mul(steep, u_slope);
-  p2 = f128_add(p2, p3);
-  acc(3, p3);
+  const F128 v1 = mul(at1, high[2]);
   const F128 p1 = f128_add(mul(mixed, low[2]), mul(flat, u_slope));
-  p2 = f128_add(p2, p1);
-  acc(1, p1);
-  acc(2, p2);
+  const F128 p2 = f128_add(f128_add(f128_add(v1, p0), p3), p1);
+  const F128 p[4] = {p0, p1, p2, p3};
+  const F128 a_lo = lt_lo[0];
+#pragma unroll
+  for (int k = 0; k < 4; ++k) {
+    gp[k] = f128_add(gp[k], p[k]);
+    ga.add(k, t, mul(a_lo, p[k]));
+  }
+  const F128 b_lo = lt_lo[1];
+#pragma unroll
+  for (int k = 0; k < 4; ++k) {
+    gb.add(k, t, mul(b_lo, p[k]));
+  }
 }
 
 // Round 0 specialization with `hi`-group hoisting and zero-`inc` skip.
@@ -238,6 +238,16 @@ __device__ __forceinline__ void value_pair_cycle0_hoisted(
     if (rd0 != rd1) acc(3, q2);
   }
 }
+
+template <bool Shared>
+struct ValueSlotStorage {
+  uint32_t unused;
+};
+
+template <>
+struct ValueSlotStorage<true> {
+  F128 data[kBlockThreads];
+};
 
 template <bool Shared>
 struct ValueVecStorage {
@@ -331,13 +341,16 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   __shared__ F128 warp_totals[kWarps][8];
   __shared__ F128 warp_hi[kWarps][3];
   __shared__ F128 inc_lut[16][16];
-  __shared__ ValueVecStorage<CYCLE == 2> ga_storage;
+  __shared__ ValueVecStorage<CYCLE >= 1> ga_storage;
   __shared__ ValueVecStorage<true> gb_storage;
+  __shared__ ValueSlotStorage<CYCLE == 2> u0_storage;
   const uint32_t t = threadIdx.x, warp = t >> 5, lane = t & 31;
   if (t < File<BITS>::REGISTERS) weights[t] = a.constants[2 + t];
   if (lane < 8u) warp_totals[warp][lane] = {0, 0};
   build_nibble_lut_map(a.inc_map, inc_lut);
   __syncthreads();
+  const F128 r0 = CYCLE > 0 ? *a.bound[0] : F128{0, 0};
+  const F128 r1 = CYCLE > 1 ? *a.bound[1] : F128{0, 0};
   const uint32_t lo_len = uint32_t(1) << a.lo_bits;
   const uint32_t lo_mask = lo_len - 1u;
   const uint32_t warp_id = (blockIdx.x * blockDim.x + t) >> 5;
@@ -351,7 +364,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   for (uint32_t chunk = warp_id; chunk < num_chunks; chunk += total_warps) {
     const uint32_t first_tile = chunk * chunk_tiles;
     F128 gp[4] = {};
-    ValueVecAcc<CYCLE == 2> ga(ga_storage, t);
+    ValueVecAcc<CYCLE >= 1> ga(ga_storage, t);
     ValueVecAcc<true> gb(gb_storage, t);
     for (uint32_t step = 0; step < chunk_tiles; ++step) {
       const uint64_t pair_base = uint64_t(first_tile + step) << 5;
@@ -370,7 +383,6 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
                                           a.lt + a.lo_offset + 2ull * lo_idx, gp, ga, gb, t, mul);
         }
       } else if constexpr (CYCLE == 1) {
-        const F128 r0 = *a.bound[0];
         const uint64_t out_base = 2 * pair_base;
         const uint64_t elem_base = 4 * pair_base;
         F128 low[3], high[3];
@@ -388,17 +400,17 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
             (uint32_t(pair_base) + ((lane & 1u) ? 16u : 0u) + (lane >> 1)) & lo_mask;
         value_pair_hoisted(low, high, a.lt + a.lo_offset + 2ull * lo_idx, gp, ga, gb, t, mul);
       } else {
-        const F128 r0 = *a.bound[0], r1 = *a.bound[1];
         const uint64_t out_base = 2 * pair_base;
         const uint64_t elem_base = 8 * pair_base;
         F128 low[3], high[3];
-        const F128 u0 = bind_quarter_32_raw(a.inc, elem_base, r0, r1, lane, inc_lut, mul);
-        const F128 u1 = bind_quarter_32_raw(a.inc, elem_base + 128, r0, r1, lane, inc_lut, mul);
-        if (a.out[0] != nullptr) {
-          a.out[2][out_base + lane] = u0;
-          a.out[2][out_base + 32 + lane] = u1;
+        {
+          const F128 u0 = bind_quarter_32_raw(a.inc, elem_base, r0, r1, lane, inc_lut, mul);
+          if (a.out[0] != nullptr) a.out[2][out_base + lane] = u0;
+          u0_storage.data[t] = u0;
         }
-        pair_32(u0, u1, lane, low[2], high[2]);
+        const F128 u1 = bind_quarter_32_raw(a.inc, elem_base + 128, r0, r1, lane, inc_lut, mul);
+        if (a.out[0] != nullptr) a.out[2][out_base + 32 + lane] = u1;
+        pair_32(u0_storage.data[t], u1, lane, low[2], high[2]);
         const auto* op_quads = reinterpret_cast<const uint4*>(a.operands);
         const uint4 q0 = op_quads[out_base + lane];
         const uint4 q1 = op_quads[out_base + 32 + lane];
