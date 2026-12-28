@@ -180,8 +180,9 @@ impl CudaBackend {
         &mut self,
         shape: &Shape,
         plan: ArenaPlan,
-    ) -> Result<(), GpuError> {
-        self.device.replan_in_place(shape, plan)
+        max_capacity: impl FnOnce(u64) -> u64,
+    ) -> Result<bool, GpuError> {
+        self.device.replan_in_place(shape, plan, max_capacity)
     }
 
     /// The arena size selected during device admission.

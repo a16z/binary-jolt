@@ -812,18 +812,31 @@ impl Device {
         Ok(self)
     }
 
-    /// Rebinds this idle streaming device to `plan` without freeing or growing
-    /// the installed VRAM arena. Uses `fits_regenerating(shape)` only when it
-    /// fits in place; otherwise refuses before touching CUDA.
+    /// Rebinds this idle streaming device to `plan`, keeping the installed VRAM
+    /// arena whenever `plan` or `fits_regenerating(shape)` fits in place. When
+    /// neither fits, grows the idle arena up to `max_capacity(current_capacity)`
+    /// through the standard growth path; otherwise refuses before touching CUDA.
+    /// Returns `true` when the VRAM arena was reallocated.
     pub(crate) fn replan_in_place(
         &mut self,
         shape: &Shape,
         plan: ArenaPlan,
-    ) -> Result<(), GpuError> {
+        max_capacity: impl FnOnce(u64) -> u64,
+    ) -> Result<bool, GpuError> {
         let inner = self.idle_inner_mut()?;
         let capacity = u64::try_from(inner.arena_capacity).map_err(|_| OpError::Address)?;
-        let plan = select_in_place_plan(shape, plan, capacity)?;
-        Self::replan_with(inner, plan, false)
+        let selected = select_in_place_plan(shape, plan, capacity, max_capacity)?;
+        let grows = selected.bytes() > capacity;
+        let selected_bytes = selected.bytes();
+        let first = Self::replan_with(inner, selected, grows);
+        if grows {
+            retry_regenerating(shape, Some(selected_bytes), first, |retry| {
+                Self::replan_with(inner, retry, true)
+            })?;
+        } else {
+            first?;
+        }
+        Ok(grows)
     }
 
     fn replan_with(
@@ -913,18 +926,32 @@ pub(crate) fn select_in_place_plan(
     shape: &Shape,
     plan: ArenaPlan,
     capacity: u64,
+    max_capacity: impl FnOnce(u64) -> u64,
 ) -> Result<ArenaPlan, GpuError> {
     if plan.bytes() <= capacity {
         return Ok(plan);
     }
     let retry = tracing::info_span!("continuation.block.pre.arena_refit")
         .in_scope(|| fits_regenerating(shape));
+    if let Ok(regen) = &retry {
+        if regen.bytes() <= capacity {
+            return Ok(regen.clone());
+        }
+    }
+    let limit = capacity.max(max_capacity(capacity));
+    if plan.bytes() <= limit {
+        return Ok(plan);
+    }
     let peak = match retry {
-        Ok(regen) if regen.bytes() <= capacity => return Ok(regen),
+        Ok(regen) if regen.bytes() <= limit => return Ok(regen),
         Ok(regen) => plan.bytes().min(regen.bytes()),
         Err(_) => plan.bytes(),
     };
-    Err(Refusal::Exceeds { peak, capacity }.into())
+    Err(Refusal::Exceeds {
+        peak,
+        capacity: limit,
+    }
+    .into())
 }
 
 fn upload_slot_bytes(plan: &ArenaPlan) -> usize {
@@ -1395,6 +1422,8 @@ mod tests {
     #[test]
     #[expect(clippy::unwrap_used, reason = "emulated setup and replan must succeed")]
     fn replan_reuses_fitting_buffers_and_rejects_busy() {
+        use super::OUTER;
+
         let _guard = EmulationGuard;
         let large = Shape::new(10, 4, Vec::new());
         let small = Shape::new(8, 2, Vec::new());
@@ -1420,16 +1449,33 @@ mod tests {
 
         let (small_plan, large_plan) = (fits(&small).unwrap(), fits(&large).unwrap());
         let mut device = Device::emulated(&large).unwrap();
-        device.replan_in_place(&small, small_plan.clone()).unwrap();
+        assert!(!device
+            .replan_in_place(&small, small_plan.clone(), |cap| cap)
+            .unwrap());
         assert_eq!(device.plan(), &small_plan);
 
         let mut device = Device::emulated(&small).unwrap();
         super::ffi::emulation::enable();
         assert!(matches!(
-            device.replan_in_place(&large, large_plan),
+            device.replan_in_place(&large, large_plan, |cap| cap),
             Err(GpuError::Refused(_))
         ));
         assert_eq!(super::ffi::emulation::calls(), Some(0));
+
+        let mut small_plus = Shape::new(8, 2, Vec::new());
+        let _ = small_plus.table::<u64>(1 << 16, OUTER..=OUTER + 5);
+        let small_plus_plan = fits(&small_plus).unwrap();
+        assert!(small_plus_plan.bytes() > small_plan.bytes());
+        assert!(device
+            .replan_in_place(&small_plus, small_plus_plan.clone(), |_| {
+                small_plus_plan.bytes()
+            })
+            .unwrap());
+        assert_eq!(device.plan(), &small_plus_plan);
+        assert_eq!(
+            device.inner.arena_capacity,
+            usize::try_from(small_plus_plan.bytes()).unwrap()
+        );
     }
 
     // keep: (b) teardown withholds arena and slabs when unfenced and latches a typed fault

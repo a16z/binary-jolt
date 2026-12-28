@@ -733,7 +733,29 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             cpu_proof,
             plan,
         } = occupied(suite);
-        let backend = CudaBackend::new(0, plan.shape()).unwrap();
+        let backend = if suite == HashSuite::Sha3_256 {
+            use crate::device::{fits, DeviceHandles, GpuError, Refusal};
+
+            let small = Shape::new(8, 2, Vec::new());
+            let handles = DeviceHandles::for_log_t(0, 8).unwrap();
+            let mut grown =
+                CudaBackend::from_handles_with_plan(handles, &small, fits(&small).unwrap(), 0)
+                    .unwrap();
+            let target = fits(plan.shape()).unwrap();
+            assert!(matches!(
+                grown.replan_in_place(plan.shape(), target.clone(), |cap| cap),
+                Err(GpuError::Refused(Refusal::Exceeds { .. }))
+            ));
+            assert!(grown
+                .replan_in_place(plan.shape(), target.clone(), |_| target.bytes())
+                .unwrap());
+            assert!(!grown
+                .replan_in_place(plan.shape(), target, |cap| cap)
+                .unwrap());
+            grown
+        } else {
+            CudaBackend::new(0, plan.shape()).unwrap()
+        };
         let session = plan.session(&backend).unwrap();
         assert!(session.stage_image(&pre));
 
@@ -1337,10 +1359,10 @@ fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
     assert_eq!(cache.entry_count(), 4);
 }
 
-// keep: (a) multi-chunk streams size to the block envelope within 31 GiB and streaming replanning refuses oversized cuts without touching the arena
+// keep: (a) multi-chunk streams size to the block envelope within 31 GiB, grow up to the former cap when needed, and refuse oversized cuts without touching the arena
 #[test]
 fn working_envelope_covers_block_growth_within_device_headroom() {
-    use crate::continuation_plan::working_envelope_bytes;
+    use crate::continuation_plan::{working_envelope_bytes, working_growth_cap_bytes};
     use crate::device::{
         fits, fits_regenerating, select_in_place_plan, GpuError, Refusal, DEVICE_BYTES, OUTER,
     };
@@ -1349,6 +1371,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
 
     let (oracle_bytes, device_free) = (4_624_301_568_u64, Some(28_465_152_512_u64));
     let budget_cap = (DEVICE_BYTES - (1536 << 20)) - oracle_bytes;
+    let former_cap = (DEVICE_BYTES - (1 << 30)) - oracle_bytes;
     let measured_rows = [
         // (cut 0 plan bytes, expected working capacity, largest later cut)
         (23_575_871_744_u64, 25_723_355_392_u64, 23_430_929_920_u64),
@@ -1382,6 +1405,17 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
         working_envelope_bytes(24_740_230_400, oracle_bytes, true, Some(25_000_000_000)),
         24_740_230_400
     );
+    assert_eq!(
+        working_growth_cap_bytes(oracle_bytes, 25_716_764_160, Some(2_635_142_144)),
+        former_cap
+    );
+    assert_eq!(
+        working_growth_cap_bytes(oracle_bytes, 25_716_764_160, None),
+        former_cap
+    );
+    assert!(
+        working_growth_cap_bytes(oracle_bytes, 25_716_764_160, Some(500 << 20)) < 25_716_764_160
+    );
 
     let (small, large) = (Shape::new(8, 2, Vec::new()), Shape::new(10, 4, Vec::new()));
     let (small_plan, large_plan) = (fits(&small).unwrap(), fits(&large).unwrap());
@@ -1391,7 +1425,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     );
     let before = device.arena_state_for_test();
     assert!(matches!(
-        device.replan_in_place(&large, large_plan.clone()),
+        device.replan_in_place(&large, large_plan.clone(), |cap| cap),
         Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
             if peak == large_plan.bytes() && capacity == small_plan.bytes()
     ));
@@ -1411,12 +1445,32 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
         fits_regenerating(&committed).unwrap(),
     );
     assert!(regen.bytes() < preferred.bytes());
+    let mut queried = false;
     assert_eq!(
-        select_in_place_plan(&committed, preferred.clone(), regen.bytes()).unwrap(),
+        select_in_place_plan(&committed, preferred.clone(), regen.bytes(), |_| {
+            queried = true;
+            0
+        })
+        .unwrap(),
+        regen
+    );
+    assert!(!queried);
+    assert_eq!(
+        select_in_place_plan(&committed, preferred.clone(), regen.bytes() - 1, |_| {
+            preferred.bytes()
+        })
+        .unwrap(),
+        preferred
+    );
+    assert_eq!(
+        select_in_place_plan(&committed, preferred.clone(), regen.bytes() - 1, |_| {
+            regen.bytes()
+        })
+        .unwrap(),
         regen
     );
     assert!(matches!(
-        select_in_place_plan(&committed, preferred, regen.bytes() - 1),
+        select_in_place_plan(&committed, preferred, regen.bytes() - 2, |_| regen.bytes() - 1),
         Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
             if peak == regen.bytes() && capacity == regen.bytes() - 1
     ));

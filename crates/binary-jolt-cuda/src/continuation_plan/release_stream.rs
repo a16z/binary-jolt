@@ -50,8 +50,17 @@ use crate::{
 
 // Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~701 MiB on 5090).
 const STREAM_WORKING_HEADROOM: u64 = 1536 << 20;
+// Former headroom ceiling for mid-block growth so no streamed block that fit on main is refused.
+const STREAM_GROWTH_HEADROOM: u64 = 1 << 30;
 // Free VRAM kept below live cudaMemGetInfo after snapshot pre-allocation.
 const STREAM_FREE_RESERVE: u64 = 512 << 20;
+
+fn aligned_cap(budget_cap: u64, device_free: Option<u64>) -> u64 {
+    let cap = device_free.map_or(budget_cap, |free| {
+        budget_cap.min(free.saturating_sub(STREAM_FREE_RESERVE))
+    });
+    cap - (cap % ALIGN)
+}
 
 pub(crate) fn working_envelope_bytes(
     plan_bytes: u64,
@@ -63,15 +72,22 @@ pub(crate) fn working_envelope_bytes(
         return plan_bytes;
     }
     let budget_cap = (DEVICE_BYTES - STREAM_WORKING_HEADROOM).saturating_sub(oracle_bytes);
-    let cap = device_free.map_or(budget_cap, |free| {
-        budget_cap.min(free.saturating_sub(STREAM_FREE_RESERVE))
-    });
-    let cap_aligned = cap - (cap % ALIGN);
+    let cap_aligned = aligned_cap(budget_cap, device_free);
     let target = plan_bytes.saturating_add((plan_bytes / 10).clamp(1536 << 20, 2 << 30));
     let target_aligned = target
         .checked_next_multiple_of(ALIGN)
         .unwrap_or(cap_aligned);
     target_aligned.min(cap_aligned).max(plan_bytes)
+}
+
+pub(crate) fn working_growth_cap_bytes(
+    oracle_bytes: u64,
+    current_capacity: u64,
+    device_free: Option<u64>,
+) -> u64 {
+    let budget_cap = (DEVICE_BYTES - STREAM_GROWTH_HEADROOM).saturating_sub(oracle_bytes);
+    let available_free = device_free.map(|free| free.saturating_add(current_capacity));
+    aligned_cap(budget_cap, available_free)
 }
 
 // Excludes index, role, and snapshot, which are validated per cut without changing the working layout.
@@ -745,7 +761,7 @@ impl ReleaseStream<'_> {
             }
         };
         #[cfg(feature = "cuda")]
-        let staged = match self.staging.take_pending(false) {
+        let mut staged = match self.staging.take_pending(false) {
             Some(pending) => match pending.join() {
                 Ok(staged) => staged,
                 Err(error) => {
@@ -768,8 +784,23 @@ impl ReleaseStream<'_> {
         }
         let backend = match live {
             LiveWorking::Parked(mut backend) => backend
-                .replan_in_place(&cut.compiled.shape, cut.compiled.arena.clone())
-                .map(|()| backend),
+                .replan_in_place(
+                    &cut.compiled.shape,
+                    cut.compiled.arena.clone(),
+                    |capacity| {
+                        working_growth_cap_bytes(cut.oracle_bytes, capacity, device_free_bytes(0))
+                    },
+                )
+                .map(|grew| {
+                    #[cfg(feature = "cuda")]
+                    if grew {
+                        // Old arena was drained and freed; discard staging tied to it.
+                        staged = None;
+                    }
+                    #[cfg(not(feature = "cuda"))]
+                    let _ = grew;
+                    backend
+                }),
             LiveWorking::Handles(handles) => {
                 let envelope = working_envelope_bytes(
                     cut.compiled.arena.bytes(),
