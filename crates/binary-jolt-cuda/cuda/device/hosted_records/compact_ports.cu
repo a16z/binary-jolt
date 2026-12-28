@@ -1372,9 +1372,6 @@ __device__ __forceinline__ uint32_t fill_unbanked_record_tile(RoundStaticStorage
       !filling ? 0u
                : (fill_dead ? uint32_t(shared->columns.dead_count)
                             : uint32_t(shared->columns.count));
-  const uint32_t lo_slot_base = (L.lo_off >> 4) + w * L.lo_entries_per_warp + fill_slot;
-  const uint32_t hi_slot_base =
-      (L.hi_off >> 4) + w * uint32_t(L.vary_cols) * Tile::pairs + fill_slot;
   const bjc::F128* lut =
       (L.flags & kLayoutWordLut) ? reinterpret_cast<const bjc::F128*>(dyn_smem_ptr()) : nullptr;
   const DecodedRecord* fill_recs =
@@ -1392,9 +1389,9 @@ __device__ __forceinline__ uint32_t fill_unbanked_record_tile(RoundStaticStorage
     bool col_bad = false;
     const bool varies = eval_col_endpoints_record<false, true, false>(
         a, col, lut, fill_pair, fill_recs, &col_bad, &lo, &hi, shared->zero);
-    const uint32_t off = idx * Tile::pairs;
-    dyn_smem_align[lo_slot_base + off] = {lo.lo, lo.hi};
-    dyn_smem_align[hi_slot_base + off] =
+    const uint32_t off = idx * Tile::pairs + fill_slot;
+    dyn_smem_align[(L.lo_off >> 4) + w * L.lo_entries_per_warp + off] = {lo.lo, lo.hi};
+    dyn_smem_align[(L.hi_off >> 4) + w * uint32_t(L.vary_cols) * Tile::pairs + off] =
         varies ? bjg::F128{lo.lo ^ hi.lo, lo.hi ^ hi.hi} : bjg::F128{0, 0};
     if (col_bad) fill_col_bad = true;
   }

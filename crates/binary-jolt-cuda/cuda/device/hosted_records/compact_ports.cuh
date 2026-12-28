@@ -434,27 +434,18 @@ static_assert(kCompactWordNibbles == 16u && kCompactNibblePatterns == 16u &&
 
 BJC_CP_INLINE F128 lift_word_nibble(const F128* lut, uint64_t word) {
   F128 acc{0, 0};
-  const uint32_t lo32 = static_cast<uint32_t>(word);
-  if (lo32 != 0u) {
-    acc = lut[lo32 & 15u];
-    acc = f128_add(acc, lut[16u + ((lo32 >> 4) & 15u)]);
-    acc = f128_add(acc, lut[32u + ((lo32 >> 8) & 15u)]);
-    acc = f128_add(acc, lut[48u + ((lo32 >> 12) & 15u)]);
-    acc = f128_add(acc, lut[64u + ((lo32 >> 16) & 15u)]);
-    acc = f128_add(acc, lut[80u + ((lo32 >> 20) & 15u)]);
-    acc = f128_add(acc, lut[96u + ((lo32 >> 24) & 15u)]);
-    acc = f128_add(acc, lut[112u + (lo32 >> 28)]);
-  }
-  const uint32_t hi32 = static_cast<uint32_t>(word >> 32);
-  if (hi32 != 0u) {
-    acc = f128_add(acc, lut[128u + (hi32 & 15u)]);
-    acc = f128_add(acc, lut[144u + ((hi32 >> 4) & 15u)]);
-    acc = f128_add(acc, lut[160u + ((hi32 >> 8) & 15u)]);
-    acc = f128_add(acc, lut[176u + ((hi32 >> 12) & 15u)]);
-    acc = f128_add(acc, lut[192u + ((hi32 >> 16) & 15u)]);
-    acc = f128_add(acc, lut[208u + ((hi32 >> 20) & 15u)]);
-    acc = f128_add(acc, lut[224u + ((hi32 >> 24) & 15u)]);
-    acc = f128_add(acc, lut[240u + (hi32 >> 28)]);
+  uint32_t base = 0u;
+BJC_CP_UNROLL1
+  while (word != 0ull) {
+    const uint32_t chunk = static_cast<uint32_t>(word) & 0xffffu;
+    if (chunk != 0u) {
+      acc = f128_add(acc, lut[base + (chunk & 15u)]);
+      acc = f128_add(acc, lut[base + 16u + ((chunk >> 4) & 15u)]);
+      acc = f128_add(acc, lut[base + 32u + ((chunk >> 8) & 15u)]);
+      acc = f128_add(acc, lut[base + 48u + (chunk >> 12)]);
+    }
+    word >>= 16;
+    base += 64u;
   }
   return acc;
 }
@@ -603,16 +594,13 @@ BJC_CP_INLINE F128 eval_word_slice(const PortSourceDesc& s, const CompactColDesc
   }
   const uint64_t* row =
       s.words + uint64_t(g) * s.word_stride + s.word_offset + first + base_lane;
-  if (bound_bits == 0u) {
-    const uint64_t w = cp_ldg64(row);
-    return (w == 0ull) ? F128{0, 0} : lift_word_nibble(word_lut, w);
-  }
   F128 acc{0, 0};
-  BJC_CP_UNROLL1
+BJC_CP_UNROLL1
   for (uint32_t p = 0u; p < p_limit; ++p) {
     const uint64_t w = cp_ldg64(row + (uint64_t(p) << ls));
     if (w == 0ull) continue;
     const F128 lifted = lift_word_nibble(word_lut, w);
+    if (bound_bits == 0u) return lifted;
     const F128 eq_w = eq_lane_weight(fold_state, ls, bound_bits, total_bound_lanes, p, zero);
     acc = f128_add(acc, f128_mul(eq_w, lifted, zero));
   }
@@ -1782,16 +1770,16 @@ BJC_CP_INLINE F128 eval_pushed_prebank_init(const CompactPushedPrebankArgs& a,
     return eval_pushed_raw(s, port, is_output, lane_hi, g, bad, zero);
   }
   const uint32_t bound_cnt = 1u << a.round;
-  F128Accumulator acc{};
-  BJC_CP_UNROLL1
+  F128 acc{0, 0};
+BJC_CP_UNROLL1
   for (uint32_t q = 0u; q < bound_cnt; ++q) {
     const uint32_t lane = q | (lane_hi << a.round);
     const F128 v = eval_pushed_raw(s, port, is_output, lane, g, bad, zero);
     if ((v.lo | v.hi) != 0ull) {
-      acc.add(eq_lane[q], v, zero);
+      acc = f128_add(acc, f128_mul(eq_lane[q], v, zero));
     }
   }
-  return acc.reduce();
+  return acc;
 }
 
 // Evaluates one column row in `port_materialize_fold2` (`fold_steps` in {0, 1, 2}),
