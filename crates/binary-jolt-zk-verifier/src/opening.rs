@@ -227,6 +227,16 @@ impl Coordinates {
         })
     }
 
+    /// The level-0 bit of bit `start` of the Classes range, whose `len` bits
+    /// from there lie in the shape stream before the advice.
+    fn classes_bit(&self, start: u64, len: u64) -> Option<u64> {
+        let first = self.classes.checked_add(start)?;
+        if first.checked_add(len)? > self.shape_bits.checked_sub(self.advice)? {
+            return None;
+        }
+        first.checked_add((self.main as u64).checked_mul(BITS as u64)?)
+    }
+
     /// The bit terms and streams of `read` on the clear span, the shape stream
     /// or a static face, and the public constant that its substitutions move to the
     /// target.
@@ -314,6 +324,24 @@ impl Coordinates {
                 Ok(bits(vec![(start, eq_table(high), weights)]))
             }
             TraceRead::Cycle { .. } => Err(OpeningError::Layout),
+            TraceRead::Activity { runs } => {
+                let run = |(start, point, scale): &(u64, Vec<F128>, F128)| {
+                    let len = u32::try_from(point.len())
+                        .ok()
+                        .and_then(|n| 1u64.checked_shl(n));
+                    Some(Stream::Run {
+                        first: self.classes_bit(*start, len?)?,
+                        len: len?,
+                        point: point.clone(),
+                        scale: *scale,
+                    })
+                };
+                let streams = runs.iter().map(run).collect::<Option<_>>();
+                Ok(Form {
+                    streams: streams.ok_or(OpeningError::Layout)?,
+                    ..Form::default()
+                })
+            }
             TraceRead::Classes {
                 start,
                 len,
@@ -321,14 +349,7 @@ impl Coordinates {
                 shift,
                 breaks,
             } => {
-                let first = self.classes.checked_add(*start);
-                let end = first.and_then(|first| first.checked_add(*len));
-                let main = (self.main as u64).checked_mul(BITS as u64);
-                let first = first
-                    .zip(main)
-                    .and_then(|(first, main)| first.checked_add(main));
-                let classes_end = self.shape_bits - self.advice;
-                let (Some(first), true) = (first, end.is_some_and(|end| end <= classes_end)) else {
+                let Some(first) = self.classes_bit(*start, *len) else {
                     return Err(OpeningError::Layout);
                 };
                 if !fits(point, *len) {

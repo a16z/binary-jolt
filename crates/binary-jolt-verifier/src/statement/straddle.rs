@@ -2,7 +2,7 @@ use super::{Declarations, FamilyDescriptor};
 use crate::error::ProofDecodeError;
 use crate::stages::link::pointer::PointerLayout;
 use crate::stages::reduce::ports::{straddle_family, PortGeometry, TileTable};
-use binary_jolt_arith::family::capacity::{RecordTable, RecordType, Reservation};
+use binary_jolt_arith::family::capacity::{RecordTable, RecordType};
 use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::straddle::{Family, Segment};
@@ -63,17 +63,19 @@ impl FamilyDescriptor {
     fn straddle_tiles(&self, family: Family) -> Result<TileTable, ProofDecodeError> {
         let tiles = match &self.declarations {
             #[cfg(any(test, feature = "shape-replay"))]
-            Some(Declarations::Reserved(records)) => TileTable::straddle(records.as_ref(), family),
+            Some(Declarations::Reserved(records)) => {
+                TileTable::straddle(records.as_ref(), family, self.hides_crossings())
+            }
             Some(Declarations::Clear(_)) | None => {
-                TileTable::straddle(self.records()?.as_ref(), family)
+                TileTable::straddle(self.records()?.as_ref(), family, self.hides_crossings())
             }
         };
         tiles.map_err(|_| ProofDecodeError::ProofShape)
     }
 
-    /// The trace cells of the cycle-pointer indicators of the crossing `classes` in order, with
-    /// class `c`'s local rank `i` at global rank `S_c + i` for `S_c` the capacities before it.
-    pub fn pointer_cells(&self, classes: &[Reservation]) -> Result<PointerCells, ProofDecodeError> {
+    /// The trace cells of the cycle-pointer indicators of the reserved crossing classes, each
+    /// tile at its records-host ranks.
+    pub fn pointer_cells(&self) -> Result<PointerCells, ProofDecodeError> {
         let shape = || ProofDecodeError::ProofShape;
         let (cycle, base) = digit_widths((self.log_T(), self.layout.log_K_ram()))?;
         let placed = self.straddle_rectangles()?;
@@ -101,21 +103,9 @@ impl FamilyDescriptor {
             let spans = placed.table.rank_spans().collect();
             cells.families.push(FamilyCells { spans, blocks });
         }
-        let mut first = 0_u64;
-        for class in classes {
-            let ty = class.ty();
-            let kind = ty.family().code();
-            let index = placed
-                .iter()
-                .position(|placed| placed.family.kind() == kind);
-            let index = index
-                .filter(|_| ty.straddle_index().is_some())
-                .ok_or_else(shape)?;
-            let family = placed.get(index).ok_or_else(shape)?.family;
-            let tiles = self.straddle_tiles(family)?;
-            let tiles = tiles.scalar_tiles(family).map_err(|_| shape())?;
-            for tile in tiles.iter().filter(|tile| tile.class_id == ty) {
-                let local_start = tile.local_start.checked_add(first).ok_or_else(shape)?;
+        for (index, placed) in placed.iter().enumerate() {
+            let tiles = self.straddle_tiles(placed.family)?;
+            for (tile, local_start) in tiles.hosted().into_iter().flatten() {
                 cells.tiles.push((
                     DyadicTile {
                         local_start,
@@ -124,9 +114,6 @@ impl FamilyDescriptor {
                     index,
                 ));
             }
-            first = first
-                .checked_add(class.capacity().into())
-                .ok_or_else(shape)?;
         }
         Ok(cells)
     }
