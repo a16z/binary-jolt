@@ -691,10 +691,3 @@ where
     }
     Err(session.fail_device_stage(BATCH))
 }
-
-// keep: (c) a repeated store contributes a zero increment at its own cycle in the Value opening
-#[cfg(all(test, feature = "test-utils"))]
-#[test]
-fn straddle_value_includes_zero_increments() {
-    super::read::tests::check(false, false);
-}

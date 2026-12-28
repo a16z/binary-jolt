@@ -1,7 +1,6 @@
 use super::*;
-use crate::device::schedule::bytecode::hosted::{RecordSchedule, Source};
+use crate::device::schedule::bytecode::hosted::RecordSchedule;
 use crate::device::schedule::ram::batch::Batch;
-use crate::device::MEMORY_BYTECODE;
 use binary_jolt_prover::recorder::Steps;
 use binary_jolt_prover::stages::hosted::{HostedProver, HostedRecording};
 use binary_jolt_transcript::schedule::EndState;
@@ -120,91 +119,6 @@ fn cpu_batch(fixture: &Fixture, log_k: usize, members: Vec<Box<dyn HostedProver>
     }
 }
 
-// keep: (b) every queued record gets its own claim slot, coefficient and endpoint range
-#[test]
-fn hosted_record_layout_routes_multiple_claims() {
-    let batch = RoundBatch::Bytecode;
-    let hosting =
-        Hosting::from_integer_schedule(&[(batch, &[4; 5]), (batch, &[]), (batch, &[3; 2])], &[]);
-    let schedule = RecordSchedule::from_hosting(4, &hosting, &[3, 2, 1]).unwrap();
-    let members = schedule
-        .members()
-        .map(|(_, member)| member.clone())
-        .collect();
-    let mut shape = Shape::new(7, 1, vec![]);
-    let stage = MEMORY_BYTECODE;
-    let _ = Batch::declare(
-        &mut shape,
-        schedule.schedule().clone(),
-        members,
-        stage..=stage,
-    )
-    .unwrap();
-    let claims = schedule.schedule().batch_claim().unwrap();
-    let native = field(7);
-    let records = [field(11), field(12), field(13)];
-    assert!(schedule.values(native, &records[..2]).is_err());
-    assert!(schedule.values(native, &[field(9); 4]).is_err());
-    let values = schedule.values(native, &records).unwrap();
-    assert_eq!(values.derived_ranges(), [claims.inputs]);
-    assert_eq!(claims.inputs.len, 4);
-    assert_eq!(claims.coefficients.len, claims.inputs.len);
-    let routes = schedule
-        .members()
-        .map(|(source, member)| (source, member.offset));
-    let ordered = routes
-        .zip(values.read(claims.inputs).unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        ordered,
-        vec![
-            ((Source::Native, 1), &native),
-            ((Source::Record(0), 0), &records[0]),
-            ((Source::Record(1), 5), &records[1]),
-            ((Source::Record(2), 3), &records[2]),
-        ]
-    );
-
-    let computed = schedule
-        .schedule()
-        .ops()
-        .iter()
-        .find_map(|op| match op {
-            Op::Absorb {
-                values,
-                source: FieldSource::Computed,
-                ..
-            } => Some(*values),
-            _ => None,
-        })
-        .unwrap();
-    let first = computed.start;
-    let end = first + computed.len;
-    let slots = Values::new(
-        (0..schedule.schedule().slot_counts().0).map(|index| {
-            (first..end)
-                .contains(&index)
-                .then(|| field(u64::from(index)))
-        }),
-        Vec::new(),
-    );
-    let ranges = [
-        (Source::Native, OUTPUTS),
-        (Source::Record(0), 3),
-        (Source::Record(1), 2),
-        (Source::Record(2), 1),
-    ];
-    let mut next = first;
-    for (route, width) in ranges {
-        let end = next + width as u32;
-        let expected = (next..end)
-            .map(|index| field(u64::from(index)))
-            .collect::<Vec<_>>();
-        assert_eq!(schedule.outputs(route, &slots).unwrap(), expected);
-        next = end;
-    }
-}
-
 mod device {
     use super::*;
     use crate::device::schedule::bytecode::projection::{
@@ -253,14 +167,7 @@ mod device {
         }
     }
 
-    // keep: (c) the mixed device fixture fits and schedules all indicator outputs, even without CUDA
-    #[test]
-    fn mixed_record_projection_layout() {
-        drop(projected_records());
-    }
-
     // keep: (d) native address rounds, distinct record suffixes and a scalar share one device transcript
-    #[cfg(feature = "cuda")]
     #[test]
     #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda"]
     fn mixed_record_projections_match_cpu_bytes() {

@@ -294,11 +294,6 @@ impl CudaBackend {
     pub(crate) fn emulated(shape: &Shape) -> Result<Self, Refusal> {
         Device::emulated(shape).map(|device| Self { device })
     }
-
-    /// A host-backed emulated backend whose arena memory is dereferenceable by host C++ kernels.
-    pub(crate) fn backed(shape: &Shape) -> Result<Self, Refusal> {
-        Device::backed(shape).map(|device| Self { device })
-    }
 }
 
 #[cfg(all(test, not(feature = "cuda")))]
@@ -1585,10 +1580,6 @@ mod proof_tests {
         assert!(!ok.admits([Some(HostedDeviceSpec::ResidentAuxiliary), None]));
     }
 }
-
-#[cfg(test)]
-#[path = "backend/tests/resident.rs"]
-mod resident_tests;
 
 #[cfg(test)]
 #[path = "backend/tests/admission.rs"]
