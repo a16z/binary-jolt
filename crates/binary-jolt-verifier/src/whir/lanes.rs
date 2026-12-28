@@ -491,7 +491,9 @@ pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
     let pads = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)? + crossing_pads(log_T)?;
     let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
-    shape_bits.div_ceil(128).checked_add(pads + committed + 70 + 129)
+    shape_bits
+        .div_ceil(128)
+        .checked_add(pads + committed + 70 + 129)
 }
 
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode

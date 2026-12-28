@@ -242,7 +242,9 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
         );
     }
     let carry = |t| {
-        let front = private_carry(t, 0).zip(crossing_pads(t)).map(|(c, x)| c - x);
+        let front = private_carry(t, 0)
+            .zip(crossing_pads(t))
+            .map(|(c, x)| c - x);
         front.ok_or_else(|| ReportError::new("private carry"))
     };
     let (base, slope) = (carry(0)?, carry(1)? - carry(0)?);

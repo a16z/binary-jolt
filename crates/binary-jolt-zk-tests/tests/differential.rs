@@ -849,7 +849,7 @@ fn private_trace_carry_covers_the_front() {
             let shape = (TraceExponent::try_from(t).unwrap(), ram as u8);
             let front = |reservations| Front::new(&verifier, &statement, shape, reservations);
             let a = classes_allowance(t as u32).unwrap() as u32;
-            let k = (1..)
+            let k = (1..u32::BITS)
                 .take_while(|k| 14 * ((1 << (k - 1)) + 1) <= a)
                 .last()
                 .unwrap();

@@ -456,7 +456,10 @@ impl<'s> Front<'s> {
             classes += 1;
         }
         if classes > CROSSING_CLASS_CAP {
-            return Err(EntryError::ClassCount { classes, cap: CROSSING_CLASS_CAP });
+            return Err(EntryError::ClassCount {
+                classes,
+                cap: CROSSING_CLASS_CAP,
+            });
         }
         let allowance = classes_allowance(shape.0.get().into()).ok_or_else(length)?;
         if records > allowance {
