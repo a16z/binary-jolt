@@ -9,7 +9,7 @@ mod scalar;
 mod symbolic;
 
 use super::engine::{FactorInput, PortFamilyEngine};
-use super::pointer::PointerTable;
+use super::pointer::{PointerCache, PointerTable};
 use super::weights::FactoredPortWeights;
 use super::{port, port_error, PortProver, PortRecord, PortWitness};
 use crate::stages::hosted::device::{PortTableSpec, SymbolicPortFamily};
@@ -55,10 +55,10 @@ impl TableKey {
         let slots = geometry.slots();
         (member.columns().iter().enumerate())
             .map(|(index, &column)| {
-                let lanes: Vec<_> = (0..slots).filter(|&r| check.depends(index, r)).collect();
-                let lanes = match (lanes.first(), lanes.last()) {
-                    (Some(&first), Some(&last)) => (first, last + 1),
-                    _ => (0, 0),
+                let mut dep = (0..slots).filter(|&r| check.depends(index, r));
+                let lanes = match dep.next() {
+                    Some(first) => (first, dep.next_back().unwrap_or(first) + 1),
+                    None => (0, 0),
                 };
                 let pointed = matches!(column, PortColumn::Equality | PortColumn::JointTile { .. });
                 let indexed = matches!(column, PortColumn::Pushed { .. });
@@ -254,7 +254,7 @@ impl PortWitness<'_> {
             .map(|(index, &key)| (key, index))
             .collect();
         let live = self.live();
-        let (mut factors, mut tables) = self.build(&normal_keys, Some(live), factored)?;
+        let (mut factors, mut tables) = self.build(&normal_keys, Some(live), factored, lane0)?;
         let mut table_specs: Vec<PortTableSpec> = normal_keys
             .iter()
             .map(|key| PortTableSpec {
@@ -376,7 +376,8 @@ impl PortWitness<'_> {
     #[cfg(test)]
     pub fn tables(&self, member: &PortMember) -> Result<Vec<Vec<F128>>, RecordPrepareError> {
         let keys = TableKey::of(member);
-        let (factors, tables) = self.build(&keys.iter().collect::<Vec<_>>(), None, None)?;
+        let lane0 = self.compile_lane0()?;
+        let (factors, tables) = self.build(&keys.iter().collect::<Vec<_>>(), None, None, &lane0)?;
         let geometry = member.check().geometry();
         let offset = self.family.lane_bits() - geometry.slots();
         Ok((tables.iter())
@@ -426,6 +427,7 @@ impl PortWitness<'_> {
         keys: &[&TableKey],
         live: Option<usize>,
         factored: Option<&FactoredPortWeights>,
+        reads: &PortReads,
     ) -> Result<(Vec<FactorInput>, Vec<Vec<usize>>), RecordPrepareError> {
         let family = self.family;
         let calls = 1usize << family.records;
@@ -447,7 +449,7 @@ impl PortWitness<'_> {
             .try_into()
             .map_err(|_| port_error("r_bit must have 6 coordinates"))?;
         let lift = BitLinearMap::new(&bit_weights);
-        let reads = self.lane_reads(keys)?;
+        let mut cache = PointerCache::default();
         let mut equalities = Vec::new();
         let mut filled = Vec::new();
         let mut factors = Vec::with_capacity(keys.len());
@@ -471,7 +473,7 @@ impl PortWitness<'_> {
         let lanes = family.lane_bits();
         let records = lanes..lanes + family.records;
         let cells = (filled.iter())
-            .map(|&(_, key)| self.cell(key, &reads))
+            .map(|&(_, key)| self.cell(key, reads, &mut cache))
             .collect::<Result<Vec<_>, _>>()?;
         let empty = PortRecord {
             flavour: None,
@@ -780,29 +782,12 @@ impl PortWitness<'_> {
         Ok(())
     }
 
-    /// The compiled reads at each member lane a pointer table reads.
-    fn lane_reads(
-        &self,
-        keys: &[&TableKey],
-    ) -> Result<BTreeMap<usize, PortReads>, RecordPrepareError> {
-        let lanes: BTreeSet<usize> = (keys.iter())
-            .filter(|key| matches!(key.column, PortColumn::Read(f) if f.pointer().is_some()))
-            .flat_map(|key| (0..1usize << key.width()).map(|index| key.lane(index)))
-            .collect();
-        (lanes.into_par_iter())
-            .map(|lane| {
-                let point = super::lane_point(self.family.lane_bits(), lane);
-                let reads = PortReads::compile(self.family, self.points, &point, self.mirror);
-                Ok((lane, reads.map_err(port)?))
-            })
-            .collect()
-    }
-
     /// The record fill of `key`, which is no equality.
     fn cell<'a>(
         &'a self,
         key: &TableKey,
-        reads: &BTreeMap<usize, PortReads>,
+        reads: &PortReads,
+        cache: &mut PointerCache,
     ) -> Result<Cell<'a>, RecordPrepareError> {
         let family = self.family;
         let tiles = |class| match &family.selector {
@@ -829,7 +814,8 @@ impl PortWitness<'_> {
                     Pointer::Base(port) => (family.bases.get(port))
                         .ok_or_else(|| port_error("a read of an absent pointer"))?,
                 };
-                let table = PointerTable::new(layout, key, family, functional, reads)?;
+                let table =
+                    PointerTable::new(layout, key, family, self.points, functional, reads, cache)?;
                 Cell::Pointer { pointer, table }
             }
         })

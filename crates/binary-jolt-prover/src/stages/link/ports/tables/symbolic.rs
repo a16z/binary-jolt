@@ -6,7 +6,7 @@ use crate::stages::hosted::device::{
     PortTableSpec, SymbolicPortFactor, SymbolicPortFamily, SymbolicPortMember, SymbolicPortTable,
     SymbolicPtrChunk,
 };
-use crate::stages::link::ports::pointer::PointerTable;
+use crate::stages::link::ports::pointer::{PointerCache, PointerTable};
 use crate::stages::link::RecordPrepareError;
 use binary_jolt_kernels::link::{RecordKernelError, RecordProductNode};
 use binary_jolt_verifier::stages::reduce::ports::{
@@ -150,16 +150,14 @@ impl PortWitness<'_> {
             .map(|(index, &key)| (key, index))
             .collect();
 
-        let reads = {
-            let _span = tracing::info_span!("mext.ports.symbolic.lane_reads").entered();
-            self.lane_reads(&all_keys)?
-        };
+        let mut cache = PointerCache::default();
         let mut symbolic_tables = Vec::with_capacity(all_keys.len());
         let mut table_specs = Vec::with_capacity(all_keys.len());
         {
             let _span = tracing::info_span!("mext.ports.symbolic.lower_tables").entered();
             for &key in &all_keys {
-                let table = self.lower_symbolic_table(key, &reads, lanes, records, calls)?;
+                let table =
+                    self.lower_symbolic_table(key, lane0, &mut cache, lanes, records, calls)?;
                 table_specs.push(PortTableSpec {
                     column: key.column,
                     lane_start: table.lane_start,
@@ -296,7 +294,8 @@ impl PortWitness<'_> {
     fn lower_symbolic_table(
         &self,
         key: &TableKey,
-        reads: &BTreeMap<usize, PortReads>,
+        reads: &PortReads,
+        cache: &mut PointerCache,
         lanes: usize,
         records: usize,
         calls: usize,
@@ -488,7 +487,15 @@ impl PortWitness<'_> {
                         .get(port)
                         .ok_or_else(|| port_error("a read of an absent pointer"))?,
                 };
-                let table = PointerTable::new(layout, key, self.family, functional, reads)?;
+                let table = PointerTable::new(
+                    layout,
+                    key,
+                    self.family,
+                    self.points,
+                    functional,
+                    reads,
+                    cache,
+                )?;
                 if let Some(row) = table.constant_row() {
                     return Ok(SymbolicPortTable {
                         column: Some(key.column),
