@@ -2,12 +2,8 @@
 #include <cstddef>
 #include "bitz/schedule.cuh"
 #include "f128.cuh"
-#ifdef __CUDACC__
 #include "whir/grind.cuh"
 #define BJC_TAPE __device__ inline
-#else
-#define BJC_TAPE inline
-#endif
 
 namespace bjc_bitz {
 // The prefix matches the schedule EndState, including its pre-permuted full rate.

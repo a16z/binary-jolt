@@ -274,8 +274,6 @@ extern "C" {
         log_rows: u32,
         points: u32,
     ) -> Status;
-    fn binary_jolt_launch_whir_bridge_weight(stream: Handle, args: *const WhirBridgeArgs)
-        -> Status;
     fn binary_jolt_launch_whir_bridge_coefficients(
         stream: Handle,
         args: *const WhirAffineArgs,
@@ -284,10 +282,6 @@ extern "C" {
     fn binary_jolt_launch_whir_expand_samples(
         stream: Handle,
         args: *const WhirExpandSampleArgs,
-    ) -> Status;
-    fn binary_jolt_launch_whir_affine_coefficients(
-        stream: Handle,
-        args: *const WhirAffineArgs,
     ) -> Status;
     fn binary_jolt_launch_whir_affine_fold(stream: Handle, args: *const WhirAffineArgs) -> Status;
     fn binary_jolt_launch_whir_oracle_gather(
@@ -302,10 +296,6 @@ extern "C" {
     fn binary_jolt_launch_whir_interleave(
         stream: Handle,
         args: *const WhirInterleaveArgs,
-    ) -> Status;
-    fn binary_jolt_launch_whir_sample_weight(
-        stream: Handle,
-        args: *const WhirSampleWeightArgs,
     ) -> Status;
     fn binary_jolt_launch_whir_sample_coefficients(
         stream: Handle,
@@ -712,12 +702,7 @@ fn enqueue_pass(
                 log_rows,
                 points,
             ),
-            ArenaLaunch::BridgeWeight { .. } => {
-                let Some(args) = bridge_args(base, launch) else {
-                    return INVALID_VALUE;
-                };
-                binary_jolt_launch_whir_bridge_weight(stream, &raw const args)
-            }
+            ArenaLaunch::BridgeWeight { .. } | ArenaLaunch::SampleWeight { .. } => INVALID_VALUE,
             ArenaLaunch::Affine {
                 message,
                 weight,
@@ -775,7 +760,7 @@ fn enqueue_pass(
                     );
                 }
                 let launcher = match (folded, record) {
-                    (None, _) => binary_jolt_launch_whir_affine_coefficients,
+                    (None, _) => return INVALID_VALUE,
                     (Some(_), None) => binary_jolt_launch_whir_affine_fold,
                     (Some(_), Some(_)) => binary_jolt_launch_whir_affine_fold_coefficients,
                 };
@@ -992,12 +977,6 @@ fn enqueue_pass(
                     reserved: 0,
                 };
                 binary_jolt_launch_whir_interleave(stream, &raw const args)
-            }
-            ArenaLaunch::SampleWeight { .. } => {
-                let Some(args) = sample_args(base, launch) else {
-                    return INVALID_VALUE;
-                };
-                binary_jolt_launch_whir_sample_weight(stream, &raw const args)
             }
         }
     }
