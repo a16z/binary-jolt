@@ -146,13 +146,13 @@ These caveats bound what this certificate says.
   (`crates/binary-jolt-verifier/src/statement.rs:965-967`, `final_pc`), which is fixed before the
   stages begin, so it reads no message and no challenge of the stages. The model assumes
   `FinalRowHalts`, the condition under which it passes (`haltCheck_iff`;
-  `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:19-24`). So soundness and completeness
+  `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:21-26`). So soundness and completeness
   both carry over for the halt check.
 * **The commitment opening stays outside the model.** `open.columns` runs every draw that Rust
   makes up to the trace claim (the sheet challenges `π` and `ρ_col`,
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:138-151`) and checks the claim against
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:152-165`) and checks the claim against
   an ideal oracle of the packed trace rows (`BitsClaimOracle`). The soundness of the WHIR opening
-  that replaces the oracle (`openings.rs:213-220`) is not in `rv64iStage_errBound`. On plain
+  that replaces the oracle (`openings.rs:248-255`) is not in `rv64iStage_errBound`. On plain
   RV64I no family is present, so Rust expects a row point of `log_rows = log T + log P_T`
   coordinates (`crates/binary-jolt-verifier/src/verifier/commitments.rs:28-32`), the length of
   the fold's row point. The oracle answers the partials of the packed trace rows, while WHIR
@@ -169,11 +169,11 @@ These caveats bound what this certificate says.
 * **Grinding and the wire format sit below the model.** Rust reads and checks a proof-of-work
   nonce before `τ` and with each round message of a sum-check
   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), and
-  `phases.finish()` (`crates/binary-jolt-verifier/src/verifier/openings.rs:126`;
+  `phases.finish()` (`crates/binary-jolt-verifier/src/verifier/openings.rs:140`;
   `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::StreamPhases::finish`, lines 24-26,
   through `crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseCursor::finish`, lines
   142-148) rejects a proof unless every planned grinding phase has run.
-  `channel.stream.finish()` (`openings.rs:277`) rejects trailing proof bytes. These checks harden
+  `channel.stream.finish()` (`openings.rs:312`) rejects trailing proof bytes. These checks harden
   the Fiat-Shamir transform and the proof encoding; the PIOP has no counterpart, and leaving them
   out does not weaken its soundness (`Spartan/Outer.lean` states the omission of the nonces).
 * **The configuration is plain RV64I.** The model is the `Configuration::RV64I` instance
