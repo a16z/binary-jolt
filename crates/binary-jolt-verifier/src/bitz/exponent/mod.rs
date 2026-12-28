@@ -33,7 +33,7 @@ use crate::{
         plan::{Level, Levels},
         tensor::CoefficientTensor,
     },
-    domain::{PrimeDomain, StageDomain},
+    domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     grinding::GrindBits,
     points::{equality_table, PointsError},
@@ -59,6 +59,8 @@ pub enum BitzError {
     AbsentFamily,
     #[error("the disclosed partials miss the target")]
     Target,
+    #[error("the pad block and the pad weights disagree")]
+    PadBlock,
     #[error("layer {layer}: the child product differs from the reduced claim")]
     LayerProduct { layer: usize },
     #[error("layer {layer}: the BitZ and Keccak terminals differ from the shared claim")]
@@ -116,25 +118,43 @@ fn difficulty(bits: u32) -> Result<Option<GrindBits>, BitzError> {
 }
 
 /// Everything the verifier knows before the BitZ phase: the proof prime, the
-/// first level's coefficient tensor `a (x) c`, the target u as a value of the
-/// prime domain, and the planned level chain.
+/// first level's coefficient tensor `a (x) c`, the public target u, the
+/// planned level chain and, for a chain with a pad block, the pad block's
+/// tensor from [`CoefficientTensor::pads`].
 #[derive(Clone, Copy, Debug)]
-pub struct PublicInput<'a, 'q, U = Residue<'q>> {
+pub struct PublicInput<'a, 'q> {
     pub prime: ProofPrime<'q>,
     pub tensor: &'a CoefficientTensor<'q>,
-    pub target: U,
+    pub target: Residue<'q>,
     pub levels: &'a Levels,
+    pub pads: Option<&'a CoefficientTensor<'q>>,
 }
 
-impl<'q, U> PublicInput<'_, 'q, U> {
-    /// Checks the instance shape and returns every level's tensor.
+impl<'q> PublicInput<'_, 'q> {
+    /// Checks the instance shape and returns every level's tensor. The pad
+    /// block's first level takes the pad tensor, and the merged terminal's
+    /// rows are the full coefficients of the witness block's remaining terms,
+    /// then the pad block's, then zeros.
     pub fn level_tensors(&self) -> Result<Vec<CoefficientTensor<'q>>, BitzError> {
         if !self.levels.admits_modulus(self.prime.modulus().value()) {
             return Err(BitzError::Modulus);
         }
+        let merged = self.levels.merged();
+        if merged.is_some() != self.pads.is_some() {
+            return Err(BitzError::PadBlock);
+        }
         let mut tensors = Vec::with_capacity(self.levels.len());
         let mut tensor = self.tensor.clone();
-        for level in self.levels.as_slice() {
+        let mut rest = Vec::new();
+        let pad_first = self.levels.pad_first();
+        for (index, level) in self.levels.as_slice().iter().enumerate() {
+            if let (Some(pads), true) = (self.pads, pad_first == Some(index)) {
+                rest.push(std::mem::replace(&mut tensor, pads.clone()));
+            }
+            if let (Some(merged), true) = (merged, level.is_terminal()) {
+                rest.push(tensor);
+                tensor = self.merged_tensor(&rest, merged, level.r())?;
+            }
             if tensor.len_log() != usize::from(level.n()) {
                 return Err(BitzError::Tensor {
                     expected: usize::from(level.n()),
@@ -147,13 +167,32 @@ impl<'q, U> PublicInput<'_, 'q, U> {
         Ok(tensors)
     }
 
+    fn merged_tensor(
+        &self,
+        rest: &[CoefficientTensor<'q>],
+        merged: [(usize, u8); 2],
+        r: u8,
+    ) -> Result<CoefficientTensor<'q>, BitzError> {
+        let mut rows = Vec::with_capacity(1 << r);
+        for (block, (_, log)) in rest.iter().zip(merged) {
+            if block.len_log() != usize::from(log) {
+                return Err(BitzError::PadBlock);
+            }
+            rows.extend(block.table(&self.prime, 0..usize::from(log)));
+        }
+        if rows.len() > 1 << r {
+            return Err(BitzError::PadBlock);
+        }
+        rows.resize(1 << r, self.prime.zero());
+        CoefficientTensor::with_head(rows, Vec::new()).ok_or(BitzError::PadBlock)
+    }
+
     /// `sum_j c_j (T_j mod q) = u` in Fq at the terminal level.
-    pub fn check_target<P: PrimeDomain<'q, Value = U>>(
+    pub fn check_target(
         &self,
         terminal: Level,
         tensor: &CoefficientTensor<'q>,
         partials: &[u128],
-        prime: &mut P,
     ) -> Result<(), BitzError> {
         if partials.len() != terminal.columns() {
             return Err(BitzError::Partials {
@@ -173,25 +212,23 @@ impl<'q, U> PublicInput<'_, 'q, U> {
             .prime
             .sum_of_products(&columns, &reduced)
             .map_err(|_| BitzError::Target)?;
-        prime
-            .check_constant(&self.target, sum)
-            .map_err(|_| BitzError::Target)
+        (sum == self.target).then_some(()).ok_or(BitzError::Target)
     }
 
     /// How each level's row bases are evaluated; `g^(-q)` is one
     /// exponentiation shared by every later level.
     pub fn row_sources(&self) -> Vec<RowSource> {
-        row_source_iter(&self.prime, self.levels.len()).collect()
+        row_source_iter(&self.prime, self.levels).collect()
     }
 }
 
-pub(super) fn row_source_iter(
+pub(super) fn row_source_iter<'a>(
     prime: &ProofPrime<'_>,
-    count: usize,
-) -> impl ExactSizeIterator<Item = RowSource> {
-    let inverse_q = (count > 1).then(|| inverse_q_power(prime.modulus().value()));
-    (0..count).map(move |level| {
-        if let (true, Some(inverse_q)) = (level > 0, inverse_q) {
+    levels: &'a Levels,
+) -> impl ExactSizeIterator<Item = RowSource> + 'a {
+    let inverse_q = (levels.len() > 1).then(|| inverse_q_power(prime.modulus().value()));
+    (0..levels.len()).map(move |level| {
+        if let (false, Some(inverse_q)) = (levels.starts_block(level), inverse_q) {
             RowSource::Doubling { inverse_q }
         } else {
             RowSource::Direct
@@ -251,7 +288,7 @@ impl<'q> OpenedLeaves<'q> {
             .as_slice()
             .iter()
             .zip(&self.tensors)
-            .zip(row_source_iter(&input.prime, input.levels.len()))
+            .zip(row_source_iter(&input.prime, input.levels))
             .map(|((level, tensor), source)| {
                 RowBases::new(&input.prime, tensor, usize::from(level.r()), source)
             })
@@ -267,7 +304,7 @@ pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
     transcript: &mut T,
 ) -> Result<Option<OpenedLeaves<'q>>, BitzError> {
     let mut reader = Stream::new(proof, 0);
-    let Some(tensors) = check_instance(input, partials, &mut ClearDomain)? else {
+    let Some(tensors) = check_instance(input, partials)? else {
         return if proof.is_empty() {
             Ok(None)
         } else {
@@ -293,10 +330,9 @@ pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
 
 /// Every level's tensor after the instance and target checks; none for an
 /// absent family, which must come with no partials.
-pub(super) fn check_instance<'q, P: PrimeDomain<'q>>(
-    input: &PublicInput<'_, 'q, P::Value>,
+pub(super) fn check_instance<'q>(
+    input: &PublicInput<'_, 'q>,
     partials: &[u128],
-    prime: &mut P,
 ) -> Result<Option<Vec<CoefficientTensor<'q>>>, BitzError> {
     let Some(terminal) = input.levels.terminal() else {
         return if partials.is_empty() {
@@ -307,7 +343,7 @@ pub(super) fn check_instance<'q, P: PrimeDomain<'q>>(
     };
     let tensors = input.level_tensors()?;
     let terminal_tensor = tensors.last().ok_or(BitzError::PointShape)?;
-    input.check_target(terminal, terminal_tensor, partials, prime)?;
+    input.check_target(terminal, terminal_tensor, partials)?;
     Ok(Some(tensors))
 }
 

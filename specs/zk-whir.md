@@ -441,9 +441,10 @@ following coefficient sequence after the main block.
   prices none. Every configuration outside BitZ shares the RV64I row: without
   reservations, Xgf128, Xkeccak or both add one send pad to `G`, which `R` covers.
   Every admitted `n_bc` gives the same `ceil(W/128)`, and the trace rows price the
-  padding-bit run at `n_bc = 1`, its longest. With `G + I` at its admitted
-  maximum (see "Ordinary layout") and `R = 70`, one row per `log_T` prices the
-  shape stream and the carry of every program.
+  padding-bit run at `n_bc = 1`, its longest. With `G + I` at the RV64I
+  maximum (see "Ordinary layout") plus 70 cells, which the extra Exit send, if
+  present, and the residual share, one row per `log_T` prices the shape stream
+  and the carry of every program.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical
