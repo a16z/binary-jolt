@@ -755,7 +755,7 @@ fn interleaved_binary_joins_share_indices_across_binds() {
     let (slots, _) = terms.join(zbc).unwrap();
     assert_eq!(slots, [0, 1, 3, 4, 5]);
     assert_eq!(terms.columns.len(), SOURCES.len());
-    let (mut weights, group) = terms.take_attachment();
+    let (mut weights, group) = terms.take_attachment().unwrap();
     assert_eq!(group.endpoints.len(), SOURCES.len());
     assert_eq!(group.terms.len(), SOURCES.len() + ZBC_SOURCES.len());
     for (i, (term, source)) in group
@@ -919,4 +919,139 @@ fn multi_tile_kway_merge_matches_sort() {
         merged.keys.iter().flatten().copied().collect::<Vec<_>>(),
         sorted.keys[0],
     );
+}
+
+// keep: (c) deferred-vs-eager take_attachment parity
+#[test]
+fn deferred_projected_join_matches_eager_take_attachment_and_device_projections() {
+    use crate::optimized::routers::attached::{CycleProjection, CycleProjectionData};
+    use binary_jolt_kernels::router::cycle::AttachmentGroup;
+    use binary_jolt_verifier::bitz::bridge::claims::SourceId;
+
+    let (log_t, domain, r_bit, omegas) = (4, 16, [element(3); WORD_BITS], weights());
+    let mk_cols = |srcs: &[SourceId]| -> Vec<_> {
+        srcs.iter()
+            .map(|&source| SourceColumn {
+                source,
+                values: ColumnValues::sparse(domain, Vec::new()),
+            })
+            .collect()
+    };
+    let mk_proj = |srcs: &[SourceId], cycles: &[usize], sep: bool, deferred: bool| {
+        let pointers = Pointers::sparse(cycles.to_vec(), domain).unwrap();
+        let gathers: Vec<_> = srcs
+            .iter()
+            .enumerate()
+            .map(|(i, &source)| SourceGather {
+                source,
+                omega: omegas[i % omegas.len()].clone(),
+                value: F128::zero(),
+            })
+            .collect();
+        let alphas: Vec<_> = (0..srcs.len()).map(|i| element(50 + i as u128)).collect();
+        let scales: Vec<_> = alphas
+            .iter()
+            .enumerate()
+            .map(|(source, &alpha)| Some(CycleScale { source, alpha }))
+            .collect();
+        let plan = Weights::for_gathers(&gathers, 3, &r_bit).unwrap();
+        let (weights, projection) = if deferred {
+            let (compiled, _) = plan
+                .compile_pushed(&pointers, &scales, srcs.len(), sep)
+                .unwrap();
+            let empty = (0..srcs.len())
+                .map(|_| SparseCycleColumn::from_support(log_t, CycleSupport::default()).unwrap())
+                .collect();
+            let data = CycleProjectionData {
+                gathers,
+                alphas,
+                record_cycles: pointers.shared_cycles(),
+                deferred: DeferredCycleWeights::new(compiled, &[], scales, srcs.len(), log_t),
+            };
+            (empty, Some(CycleProjection::Single(data)))
+        } else {
+            let (_, sup) = plan.push(&pointers, &[], &scales, srcs.len(), sep).unwrap();
+            let cols = sup
+                .into_iter()
+                .map(|s| SparseCycleColumn::from_support(log_t, s).unwrap())
+                .collect();
+            (cols, None)
+        };
+        RegisterCycleTerms {
+            columns: mk_cols(srcs),
+            weights,
+            extra_weights: sep.then(Vec::new),
+            reads: ReadColumns::default(),
+            completion: Arc::new(CycleCompletion::default()),
+            r_bit: r_bit.to_vec(),
+            projection,
+        }
+    };
+    let mk_straddle = || RegisterCycleTerms {
+        columns: mk_cols(&[SourceId::RdOut, SourceId::RdPreValue]),
+        weights: vec![
+            SparseCycleColumn::new(log_t, vec![(1, element(91)), (7, element(92))]).unwrap(),
+            SparseCycleColumn::new(log_t, vec![(2, element(93)), (9, element(94))]).unwrap(),
+        ],
+        extra_weights: None,
+        reads: ReadColumns::default(),
+        completion: Arc::new(CycleCompletion::default()),
+        r_bit: r_bit.to_vec(),
+        projection: None,
+    };
+    let flat = |c: &SparseCycleColumn| match c.storage() {
+        CycleColumnStorage::Sparse(s) => (c.domain_len(), s.flatten()),
+        CycleColumnStorage::Dense(_) => unreachable!(),
+    };
+    let terms = |g: &AttachmentGroup| -> Vec<_> {
+        g.terms
+            .iter()
+            .map(|t| (t.source, t.weight, t.coefficient))
+            .collect()
+    };
+    let (m_src, gf_src) = (
+        [SourceId::Rs1Value, SourceId::RdOut],
+        [SourceId::Rs1Value, SourceId::Rs1Hi],
+    );
+    let (m_cyc, gf_cyc) = ([1, 5, 1, 11, 7], [2, 5, 8, 11, 14]);
+    let check = |mut def: RegisterCycleTerms, mut eag: RegisterCycleTerms, mask: &[bool]| {
+        let (regs, unproj) = def.device_projections().unwrap();
+        assert_eq!(
+            regs.iter().map(Option::is_some).collect::<Vec<_>>(),
+            mask
+        );
+        assert_eq!(unproj.len(), 2);
+        let (dw, dg) = def.take_attachment().unwrap();
+        let (ew, eg) = eag.take_attachment().unwrap();
+        assert_eq!(terms(&dg), terms(&eg));
+        assert_eq!(dg.endpoints.len(), eg.endpoints.len());
+        assert_eq!(
+            dw.iter().map(flat).collect::<Vec<_>>(),
+            ew.iter().map(flat).collect::<Vec<_>>()
+        );
+    };
+    let (mut d, mut e) = (
+        mk_proj(&m_src, &m_cyc, false, true),
+        mk_proj(&m_src, &m_cyc, false, false),
+    );
+    assert_eq!(d.join(mk_straddle()).unwrap(), e.join(mk_straddle()).unwrap());
+    check(d, e, &[true, false]);
+
+    let (mut d, mut e) = (
+        mk_proj(&m_src, &m_cyc, false, true),
+        mk_proj(&m_src, &m_cyc, false, false),
+    );
+    assert_eq!(
+        d.join(mk_proj(&gf_src, &gf_cyc, true, true)).unwrap(),
+        e.join(mk_proj(&gf_src, &gf_cyc, true, false)).unwrap()
+    );
+    assert_eq!(d.join(mk_straddle()).unwrap(), e.join(mk_straddle()).unwrap());
+    check(d, e, &[true, true, false]);
+
+    let (mut d, mut e) = (mk_straddle(), mk_straddle());
+    assert_eq!(
+        d.join(mk_proj(&m_src, &m_cyc, false, true)).unwrap(),
+        e.join(mk_proj(&m_src, &m_cyc, false, false)).unwrap()
+    );
+    check(d, e, &[false, true]);
 }
