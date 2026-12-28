@@ -950,8 +950,10 @@ impl CycleGroupLayout {
                 (None, 0, 0, 0)
             };
 
-        let mut group_members = Vec::with_capacity(uploaded.len());
-        for (m, ((program, _), up)) in hosted_specs.iter().zip(&uploaded).enumerate() {
+        let member_count = uploaded.len();
+        let mut group_members = Vec::with_capacity(member_count);
+        let mut hosted_meta = Vec::with_capacity(member_count);
+        for (m, ((program, _), up)) in hosted_specs.iter().zip(uploaded).enumerate() {
             let col_map = &member_col_maps[m];
             let col_map_off = push_u32s(&mut meta_host, col_map);
             let total_eps = up.geometry.wire_fields + up.geometry.coverage;
@@ -971,8 +973,8 @@ impl CycleGroupLayout {
             }
             let ep_canon_off = push_u32s(&mut meta_host, &ep_canon);
             group_members.push(CycleGroupMember {
-                input: up.input.clone(),
-                fetched: up.fetched.clone(),
+                input: up.input,
+                fetched: up.fetched,
                 columns: up.geometry.columns,
                 relation: up.geometry.relation,
                 col_map_off,
@@ -980,6 +982,7 @@ impl CycleGroupLayout {
                 projected_r3_col_map_off: (projected_r3_member == Some(m))
                     .then_some(projected_r3_col_map_off),
             });
+            hosted_meta.push((up.geometry, up.cache));
         }
 
         if meta_host.is_empty() {
@@ -1003,7 +1006,6 @@ impl CycleGroupLayout {
         ctx.stage_table(&meta, &meta_host)?;
         let final_sources = ctx.reserve(self.final_sources, num_slots.max(1))?;
 
-        let member_count = uploaded.len();
         let group = Arc::new(CycleGroup {
             log_t,
             first,
@@ -1023,17 +1025,15 @@ impl CycleGroupLayout {
             bigint: bigint.map(|group| (group, bigint_dst_slots)),
         });
 
-        let hosted = uploaded
+        let hosted = hosted_meta
             .into_iter()
             .enumerate()
-            .map(|(member_idx, up)| HostedCycles {
+            .map(|(member_idx, (geometry, cache))| HostedCycles {
                 member_idx,
                 is_group_leader: false,
                 group: Arc::clone(&group),
-                geometry: up.geometry,
-                input: up.input,
-                fetched: up.fetched,
-                cache: up.cache,
+                geometry,
+                cache,
             })
             .collect();
 
@@ -1086,8 +1086,6 @@ pub(crate) struct HostedCycles {
     is_group_leader: bool,
     group: Arc<CycleGroup>,
     geometry: Geometry,
-    input: DeviceTable<F128>,
-    fetched: DeviceTable<F128>,
     cache: DeviceTable<F128>,
 }
 
@@ -1765,9 +1763,17 @@ impl HostedCycles {
         self.group.bind_member_draw(self.member_idx, draw_slot)
     }
 
+    fn input(&self) -> &DeviceTable<F128> {
+        &self.group.members[self.member_idx].input
+    }
+
+    fn fetched(&self) -> &DeviceTable<F128> {
+        &self.group.members[self.member_idx].fetched
+    }
+
     pub(crate) fn collect_inputs<'a>(&'a self, inputs: &mut Vec<&'a DeviceTable<F128>>) {
-        inputs.push(&self.input);
-        inputs.push(&self.fetched);
+        inputs.push(self.input());
+        inputs.push(self.fetched());
         inputs.push(&self.cache);
         if self.is_group_leader {
             self.group.collect_inputs(inputs);
@@ -1796,13 +1802,17 @@ impl HostedCycles {
         }
     }
 
-    fn trace(&self, resident: RouterCyclesResident) -> Result<TraceArgs, Failure> {
+    fn trace(
+        &self,
+        step: &ProducerStep<'_>,
+        resident: RouterCyclesResident,
+    ) -> Result<TraceArgs, Failure> {
         build_trace(
             resident,
             self.geometry.log_t,
             self.geometry.words,
             self.geometry.sheets,
-            self.fetched.device().addr() as u64,
+            step.input(self.fetched())?.addr() as u64,
         )
     }
 
@@ -1841,7 +1851,7 @@ impl HostedCycles {
             rows,
             cycles: cycles as u64,
             prefix: cycles as u64,
-            fetched: self.fetched.device().addr() as u64,
+            fetched: self.fetched().device().addr() as u64,
             image: 0,
             image_bytes: 0,
             image_endpoints: 0,
@@ -1855,7 +1865,7 @@ impl HostedCycles {
             .min(ROUND_BLOCKS);
         let args = RoundArgs {
             trace: trace_args,
-            input: self.input.device().addr() as u64,
+            input: self.input().device().addr() as u64,
             work: self.group.work.device().addr() as u64,
             // `coefficient` reads zero from `self.cache[0]`, so targeting `self.group.work[0..3]`
             // keeps `out[0..3]` strictly in-bounds and leaves `work[0..3]` unchanged.
@@ -1879,7 +1889,7 @@ impl HostedCycles {
         let tables = ordered_words
             .iter()
             .chain(std::iter::once(&ordered_index))
-            .chain([&self.input, &self.fetched, &self.group.work, &self.cache]);
+            .chain([self.input(), self.fetched(), &self.group.work, &self.cache]);
         ctx.launch("bjg_router_cycles_hosted_claim", tables, |stream| {
             #[cfg(feature = "cuda")]
             crate::device::telemetry::called("bjg_router_cycles_hosted_round");
@@ -1924,8 +1934,8 @@ impl HostedCycles {
                 u32::from(round == 3 && self.group.projected_r3_member == Some(self.member_idx));
             let (out, stream) = step.destination();
             let args = RoundArgs {
-                trace: self.trace(resident)?,
-                input: step.input(&self.input)?.addr() as u64,
+                trace: self.trace(step, resident)?,
+                input: step.input(self.input())?.addr() as u64,
                 work: step.input(&self.group.work)?.addr() as u64,
                 out: out.addr() as u64,
                 coefficient: draw(step, coefficient_draw)?,
@@ -1982,8 +1992,8 @@ impl HostedCycles {
             let meta_base = step.input(&self.group.meta)?.addr() as u64;
             let gm = &self.group.members[self.member_idx];
             let args = EndpointArgs {
-                trace: self.trace(resident)?,
-                input: step.input(&self.input)?.addr() as u64,
+                trace: self.trace(step, resident)?,
+                input: step.input(self.input())?.addr() as u64,
                 work,
                 cache: step.input(&self.cache)?.addr() as u64,
                 equality: field_addr(resident.endpoint, SCANNED_FIELDS),

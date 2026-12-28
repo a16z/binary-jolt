@@ -1021,6 +1021,7 @@ rc_hosted_projected_fused_kernel(const __grid_constant__ RcHostedRound a, F128Mu
     const auto* cycles_ptr = reinterpret_cast<const uint32_t*>(a.input) + 4ull * group_cycles_off;
     for (uint64_t r_base = uint64_t(min_start) + warp_id * 32ull; r_base < max_end;
          r_base += total_warps * 32ull) {
+      __syncwarp();
       const uint64_t r = r_base + lane;
       const bool active = r < max_end;
       const uint32_t cycle = active ? cycles_ptr[r] : 0u;
@@ -1324,35 +1325,6 @@ rc_cg_scatter_kernel(const __grid_constant__ RcCgScatterArgs a, F128Mul mul) {
     if (wt_kind == HostedProjection::Weighted || wt_kind == HostedProjection::DenseWeight) {
       rc_cg_scatter_weight_desc<Carryless>(a, dst, wt_desc, beta, equality, width, tid, gstride,
                                            mul);
-    } else if (wt_kind == HostedProjection::UnitWeights) {
-      const uint32_t count = uint32_t(wt_desc.lo >> 32);
-      for (uint64_t i = tid; i < count; i += gstride) {
-        rc_cg_scatter_cell(a.w_bank, a.stride, dst, rc_hosted_index(a.input, wt_desc, uint32_t(i)),
-                           beta, equality, a.bound, width, mul);
-      }
-    } else if (wt_kind == HostedProjection::ConstOne) {
-      const F128 val = mul(rc_hosted_embed(a.input, wt_desc, 1), beta);
-      for (uint64_t e = tid; e < a.stride; e += gstride) {
-        rc_atomic_xor_f128(reinterpret_cast<F128*>(a.w_bank) + uint64_t(dst) * a.stride + e, val);
-      }
-    } else if (wt_kind == HostedProjection::CoverageMask || wt_kind == HostedProjection::SplitEq) {
-      const uint32_t param = uint32_t(wt_desc.lo >> 32);
-      for (uint64_t c = tid; c < a.cycles; c += gstride) {
-        F128 w = {0, 0};
-        if (wt_kind == HostedProjection::CoverageMask) {
-          const F128 packed = load(a.input, wt_desc.hi + (c >> 4));
-          const uint64_t half = (c & 8) ? packed.hi : packed.lo;
-          if ((half >> (8 * (c & 7) + param)) & 1) w = beta;
-        } else {
-          const uint64_t split = uint64_t(1) << param;
-          w = mul(beta, mul(load(a.input, wt_desc.hi + (c & (split - 1))),
-                            load(a.input, wt_desc.hi + split + (c >> param))));
-        }
-        if (!is_zero(w)) {
-          rc_cg_scatter_cell(a.w_bank, a.stride, dst, uint32_t(c), w, equality, a.bound, width,
-                             mul);
-        }
-      }
     }
   }
 }
@@ -1998,6 +1970,7 @@ rc_cg_materialize_r5_kernel(const __grid_constant__ RcCgRoundArgs a, F128Mul mul
       for (uint32_t b = 0; b < n_p3_bits; ++b) {
         flush_slot(s_p3_bit_slots[b], s_s0_out[warp][b][lane]);
       }
+      __syncwarp();
       if (slot_saddr != 0xffffffffu) flush_slot(slot_saddr, out_saddr);
     }
 

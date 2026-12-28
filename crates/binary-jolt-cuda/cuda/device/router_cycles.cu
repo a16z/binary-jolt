@@ -1184,8 +1184,8 @@ rc_round_r01_fused_kernel(const __grid_constant__ RcRoundArgs a, F128Mul mul) {
       if (lane < 25u && idx < total) {
         quartic[warp][pt] = f128_add(quartic[warp][pt], prod);
       }
+      __syncwarp();
     }
-    __syncwarp();
     deg4_n = 0u;
   };
 
@@ -2798,19 +2798,11 @@ __device__ void rc_endpoint_scan_fetched_hist(const RcEndpointArgs& a, F128* sme
             bool placed = false;
             for (uint32_t probe = 0u; probe < 16u; ++probe) {
               const uint32_t slot = (h + probe) & kEpHashMask;
-              const uint32_t cur = *static_cast<volatile uint32_t*>(&s_keys[slot]);
-              if (cur == row) {
+              const uint32_t prev = atomicCAS(&s_keys[slot], 0xffffffffu, row);
+              if (prev == 0xffffffffu || prev == row) {
                 rc_atomic_xor_f128(&s_vals[slot], val);
                 placed = true;
                 break;
-              }
-              if (cur == 0xffffffffu) {
-                const uint32_t prev = atomicCAS(&s_keys[slot], 0xffffffffu, row);
-                if (prev == 0xffffffffu || prev == row) {
-                  rc_atomic_xor_f128(&s_vals[slot], val);
-                  placed = true;
-                  break;
-                }
               }
             }
             if (!placed) rc_atomic_xor_f128(global_hist + row, mul(eq_hi, val));
