@@ -547,6 +547,7 @@ fn single_instance_matches_the_spec_vector() {
         configuration: Configuration::RV64I.with(Addon::M).with(Addon::Xbigint),
         suite: HashSuite::Sha3_256,
         reservations: &reservations,
+        convention: 0,
         advice: None,
         chunk: None,
     };
@@ -602,6 +603,7 @@ fn single_instance_matches_the_spec_vector() {
         let advice = Some((&advised, 128));
         let inputs = Inputs {
             reservations: &reservations,
+            convention: 1,
             advice,
             ..inputs
         };
@@ -684,7 +686,7 @@ fn roots_follow_the_spacing_probe() {
     assert_eq!(hex, expected);
 }
 
-// keep: (d) the spec's bytes of a run's First chunk under the state hash and its Last under the state tables, with E computed independently; a chunk outside its run is refused
+// keep: (d) the spec's bytes of a run's First chunk under the state hash and a Middle and Last under the state tables, with E computed independently; a chunk outside its run is refused
 #[test]
 fn chunk_instances_match_the_spec_bytes() {
     let mut device = JoltDevice::default();
@@ -737,6 +739,7 @@ fn chunk_instances_match_the_spec_bytes() {
             configuration: Configuration::RV64I.with(Addon::Zicclsm),
             suite: HashSuite::Sha3_256,
             reservations: &reservations,
+            convention: 1,
             advice: Some((&advised, set)),
             chunk: Some(&chunk),
         };
@@ -756,9 +759,14 @@ fn chunk_instances_match_the_spec_bytes() {
     let p = |n, set| (0..n).flat_map(|b| j_bytes(b, set)).collect::<Vec<_>>();
     let hash_cut = [words(&[1, 12, 1]), keys[8].to_vec(), p(2, 129)].concat();
     let tables_cut = [words(&[2, 12, 2]), p(4, 130)].concat();
+    // First and Last belong to separate runs: their profiles, and so their E, differ.
+    // Middle shares Last's run, and its two cuts differ only in their index.
     let first = ((0, 3, None, hash), 1, 129, e[0], hash_cut);
+    let tables_in = cut(1, tables.unwrap().pair);
+    let middle_cut = [words(&[1, 12, 2]), p(4, 130), tables_cut.clone()].concat();
+    let middle = ((1, 3, tables_in, tables), 2, 130, e[1], middle_cut);
     let last = ((2, 3, tables, None), 3, 130, e[1], tables_cut);
-    for (place, role, set, e, cut) in [first, last] {
+    for (place, role, set, e, cut) in [first, middle, last] {
         let run = words(&[1, 1, 0x8000_0000, 1, place.0.into(), 3]);
         let m = words(&[1, 2, 1, set.into(), 5, 0, 256, 1]);
         let advice = [vec![0x44; 16], words(&[set.into()]), vec![0x55; 32]].concat();
@@ -776,7 +784,7 @@ fn chunk_instances_match_the_spec_bytes() {
     let cap = of(AdvisedExecutionError::Cap);
     let wrong = [3, u32::MAX].map(|j| (j, 3, tables, None));
     let more = [
-        (2, 5, tables, None),
+        (0, 5, None, hash),
         (2, 3, hash, None),
         (2, 3, tables, tables),
         (0, 3, None, None),

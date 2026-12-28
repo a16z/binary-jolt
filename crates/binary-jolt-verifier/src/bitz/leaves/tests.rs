@@ -16,7 +16,7 @@ use crate::bitz::bridge::claims::SourceId;
 use crate::bitz::exponent::claims::{parity_claim, ClaimKind, PartialParity};
 use crate::bitz::exponent::Terminal;
 use crate::bitz::piop::IntegerPads;
-use crate::bitz::plan::{BitzVersion, Levels};
+use crate::bitz::plan::{BitzVersion, Levels, PlanError};
 use crate::points::equality_table;
 use crate::snapshot::SnapshotIdentity;
 use crate::transcript::BinaryJoltTranscript;
@@ -833,7 +833,9 @@ fn combined_splits_match_defining_sums_and_reject_cross_table_cancellation() {
 mod normalization;
 
 // keep: (b) the spec's one-MUL chain sends `X0` straight to the terminal: its eleven equations
-// combine and split as `P0`, `P1..P3`, the MUL sources and `K`, in the planned order.
+// combine and split as `P0`, `P1..P3`, the MUL sources and `K`, in the planned order. Two MUL
+// records refuse a pad split above the row cap, and an unsplit witness whose merged column
+// exceeds it.
 #[test]
 fn one_mul_pad_chain_splits_in_protocol_order() {
     let layout = layout(MOpcode::MUL, 1);
@@ -844,6 +846,13 @@ fn one_mul_pad_chain_splits_in_protocol_order() {
     );
     let shape = IntegerPads::new(m, e, n, 9).unwrap();
     let levels = Levels::blocks(8, (&[], &[9, 9, 8]), &shape, &BitzVersion::DEFAULT).unwrap();
+    let two = self::layout(MOpcode::MUL, 2);
+    let (m, e, n) = (two.log_slots(), two.equation_slots(), two.log_bits());
+    let two = IntegerPads::new(m, e, n, 9).unwrap();
+    for rows in [(&[8][..], &[10, 10][..]), (&[][..], &[9, 9, 9][..])] {
+        let refused = Levels::blocks(9, rows, &two, &BitzVersion::DEFAULT);
+        assert_eq!(refused, Err(PlanError::NoSchedule));
+    }
     let layout_aux = levels.aux_layout();
     let offsets = layout_aux.tables().iter().map(|table| table.offset());
     assert!(offsets.eq([0, 2048, 2560, 2816]));

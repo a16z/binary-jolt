@@ -22,10 +22,10 @@ use binary_jolt_verifier::admission::descriptor::{
     DescriptorDigest, DomainError, RegistrationDescriptor,
 };
 use binary_jolt_verifier::admission::Admission;
-use binary_jolt_verifier::commitment::{Face, StaticGeometry};
+use binary_jolt_verifier::commitment::{Face, StaticGeometry, StaticWire};
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::key::{
-    static_transcript_descriptor, KeyError, ProgramKey, ProgramMetadata,
+    static_transcript_descriptor, zk_key_convention, KeyError, ProgramKey, ProgramMetadata,
 };
 use binary_jolt_verifier::points::PointsError;
 use binary_jolt_verifier::program::{
@@ -320,7 +320,9 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
             &metadata,
             transcript,
         )?;
-        if key.static_key() != &static_key {
+        let row = admission.resolve_row(&descriptor).ok();
+        let static_key = row.and_then(|row| static_key.under_convention(zk_key_convention(row)));
+        if static_key.as_ref() != Some(key.static_key()) {
             return Err(ProgramKeyError::CachedCommitment);
         }
         Self::new(bytecode, Arc::new(image), rows, Some(state))

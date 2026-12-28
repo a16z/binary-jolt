@@ -3,7 +3,11 @@
 
 mod owned;
 
-use super::{advice::AdviceReplay, bigint::RecordInput, ProverPreprocessing};
+use super::{
+    advice::{AdviceReplay, HiddenAdvice},
+    bigint::RecordInput,
+    ProverPreprocessing,
+};
 use crate::bitz::front::shape;
 use crate::continuation::capacity::CapacityPolicy;
 use crate::family::{
@@ -31,7 +35,7 @@ use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_kernels::BinaryJoltKernelError;
 use binary_jolt_verifier::{
     admission::{
-        descriptor::{rows, DescriptorDigest},
+        descriptor::{rows, DescriptorDigest, DomainError, Route},
         DescriptorPolicy,
     },
     advice::{AdviceError, AdviceIdentity, AdviceRegion, CheckedAdvisedExecution},
@@ -166,6 +170,8 @@ pub(super) type AdmittedFamily<'a> = (&'a FamilyWitness, Option<&'a Arc<[BitsRow
 pub struct WitnessAdmission {
     statement: Statement,
     advice_digest: Option<[u8; 32]>,
+    /// A zero-knowledge genesis's advice, which only [`super::prove_with_front`] proves.
+    hidden: Option<HiddenAdvice>,
     witness: WitnessId,
     basis: Basis,
     log_K_ram: u8,
@@ -267,6 +273,29 @@ impl WitnessAdmission {
         Self::new_with_advice(preprocessing, statement, witness, None)
     }
 
+    /// Admits `witness` under `statement` with the zero-knowledge genesis `advice`, whose
+    /// words open the initial RAM, on an advised ZK row whose layout gives `advice` its
+    /// region. The admission keeps `advice`.
+    pub fn new_hidden<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &BinaryJoltWitness,
+        advice: HiddenAdvice,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        let row = preprocessing.verifier().admission().selected_row();
+        let advised = row.is_zero_knowledge() && row.route() == Some(Route::SingleAdvice);
+        if !advised || !advice.fits(&statement.device.memory_layout) {
+            let scope = DomainError::Context("hidden advice");
+            return Err(BinaryJoltVerifierError::Descriptor(scope).into());
+        }
+        let purpose = IntegerAdmission::Hidden(&advice);
+        let rows = AdmissionRows::Supplied;
+        let (checked, mut admission) =
+            Self::with_rows_and_records(preprocessing, statement, witness, rows, purpose, None)?;
+        admission.hidden = Some(advice);
+        Ok((checked, admission))
+    }
+
     /// Admits a narrow witness with a device-resident bigint source, keeping
     /// bigint records resident instead of placing host `BigintRecords`.
     pub fn new_with_resident_bigint<'a, S: BitsCommitmentDriver>(
@@ -348,6 +377,7 @@ impl WitnessAdmission {
             Self {
                 statement: statement.clone(),
                 advice_digest: None,
+                hidden: None,
                 witness: witness.id.clone(),
                 basis: Basis::of(preprocessing)?,
                 log_K_ram,
@@ -449,8 +479,24 @@ impl WitnessAdmission {
         self.matches_basis(Some(*context.digest()), preprocessing, statement, witness)
     }
 
-    /// Whether this admission was computed for `witness` under `statement` and `preprocessing`.
+    /// The hidden advice of a zero-knowledge genesis.
+    pub(super) fn hidden(&self) -> Option<&HiddenAdvice> {
+        self.hidden.as_ref()
+    }
+
+    /// Whether this admission was computed for `witness` under `statement` and
+    /// `preprocessing`, with no advice.
     pub(super) fn admits<S: BitsCommitmentDriver>(
+        &self,
+        preprocessing: &ProverPreprocessing<S>,
+        statement: &Statement,
+        witness: &BinaryJoltWitness,
+    ) -> Result<bool, BinaryJoltProverError> {
+        Ok(self.hidden.is_none() && self.admits_hidden(preprocessing, statement, witness)?)
+    }
+
+    /// [`Self::admits`], where a zero-knowledge genesis may keep its hidden advice.
+    pub(super) fn admits_hidden<S: BitsCommitmentDriver>(
         &self,
         preprocessing: &ProverPreprocessing<S>,
         statement: &Statement,
@@ -619,6 +665,15 @@ pub(super) enum IntegerAdmission<'a> {
     Untrusted(&'a AdviceReplay),
     ResidentGenesis(&'a AdviceIdentity),
     Imported,
+    /// A zero-knowledge genesis, whose advice binds no clear identity.
+    Hidden(&'a HiddenAdvice),
+}
+
+impl IntegerAdmission<'_> {
+    /// Whether the header carries a clear advice identity.
+    fn advised(self) -> bool {
+        !matches!(self, Self::Full | Self::Hidden(_))
+    }
 }
 
 fn admit_with_purpose<'a, 'w, S: BitsCommitmentDriver>(
@@ -720,7 +775,7 @@ fn scan_and_select<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
             log_T,
             log_K_ram,
             witness.final_pc,
-            !matches!(purpose, IntegerAdmission::Full),
+            purpose.advised(),
         )
     })?;
     Ok((checked, log_K_ram, inputs, selection))
@@ -1144,6 +1199,22 @@ fn validate_witness_initial_ram_resident(
         .ok_or_else(|| AdviceError::Replay.into())
 }
 
+fn check_advised_ram<I: Iterator<Item = (u64, u64)>>(
+    initial_ram: &[(u64, u64)],
+    input_words: &[(u64, u64)],
+    image_slice: &[(u64, u64)],
+    words: impl FnOnce() -> I + Send,
+) -> Result<(), BinaryJoltProverError> {
+    let (advice_words, program_words) = split_advice_ram(initial_ram, input_words, image_slice)?;
+    let (a, p) = rayon::join(
+        || advice_words.iter().copied().eq(words()),
+        || program_words_match(program_words, input_words, image_slice),
+    );
+    (a && p)
+        .then_some(())
+        .ok_or_else(|| AdviceError::Replay.into())
+}
+
 fn check_initial_ram(
     initial_ram: &[(u64, u64)],
     input_words: &[(u64, u64)],
@@ -1157,15 +1228,10 @@ fn check_initial_ram(
                 .ok_or(BinaryJoltProverError::InitialRamMismatch)
         }
         IntegerAdmission::Untrusted(advice) => {
-            let (advice_words, program_words) =
-                split_advice_ram(initial_ram, input_words, image_slice)?;
-            let (a, p) = rayon::join(
-                || advice_words.iter().copied().eq(advice.words()),
-                || program_words_match(program_words, input_words, image_slice),
-            );
-            (a && p)
-                .then_some(())
-                .ok_or_else(|| AdviceError::Replay.into())
+            check_advised_ram(initial_ram, input_words, image_slice, || advice.words())
+        }
+        IntegerAdmission::Hidden(advice) => {
+            check_advised_ram(initial_ram, input_words, image_slice, || advice.words())
         }
         IntegerAdmission::ResidentGenesis(id) => validate_witness_initial_ram_resident(
             initial_ram,

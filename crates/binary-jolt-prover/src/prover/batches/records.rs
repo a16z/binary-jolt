@@ -1,4 +1,4 @@
-//! The prover of a zero-knowledge row's records hosts, after the stall host.
+//! The prover of a zero-knowledge row's records host, after the stall host.
 
 use super::lookup::grind;
 use super::stall::{prove_rounds, term};
@@ -17,29 +17,30 @@ use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::PreparedTranscript;
 use jolt_field::{One, Zero, F128};
 
-/// A reserved crossing class, the cycles of its live records in local rank
-/// order, and its Classes block: the activity `a` (the live prefix) and the
-/// borrows `b_1, …, b_t` of comparing each pointer with the next, each of `B`
-/// bits.
-pub struct ClassRecords {
-    pub class: Reservation,
+/// The reserved crossing classes in increasing ID order, the cycles of their
+/// live records class by class, and the Classes range: the columns `a` (each
+/// class's live prefix) and `b_1, …, b_t` (the borrows of comparing each
+/// pointer with the next), each of `A_t` bits.
+#[derive(Default)]
+pub struct CrossingRecords {
+    pub classes: Vec<Reservation>,
     pub cycles: Vec<u64>,
     pub block: Vec<bool>,
 }
 
-fn block(class: &Reservation, cycles: &[u64], t: usize) -> Vec<bool> {
-    let capacity = class.capacity() as usize;
-    let cycle = |i: usize| cycles.get(i).copied().unwrap_or(0);
-    let mut block = vec![false; (1 + t) * capacity];
-    let live = block.iter_mut().take(cycles.len().min(capacity));
-    live.for_each(|active| *active = true);
-    for i in 0..capacity {
-        let (x, y) = (cycle(i), cycle(i + 1));
+fn block(cycles: &[u64], allowance: usize, t: usize) -> Vec<bool> {
+    let mut block = vec![false; (1 + t) * allowance];
+    block
+        .iter_mut()
+        .take(cycles.len())
+        .for_each(|active| *active = true);
+    for (i, &x) in cycles.iter().enumerate() {
+        let y = cycles.get(i + 1).copied().unwrap_or(0);
         let mut borrow = false;
         for h in 0..t {
             let (x, y) = (x >> h & 1 == 1, y >> h & 1 == 1);
             borrow = (!x && y) || (x == y && borrow);
-            if let Some(bit) = block.get_mut((1 + h) * capacity + i) {
+            if let Some(bit) = block.get_mut((1 + h) * allowance + i) {
                 *bit = borrow;
             }
         }
@@ -53,13 +54,12 @@ pub fn classes<S: BitsCommitmentScheme>(
     checked: &CheckedInputs<'_, S>,
     (layout, bytecode): (&Layout, &Bytecode),
     rows: &[BitsRow],
-) -> Result<Vec<ClassRecords>, BinaryJoltProverError> {
-    let mut classes: Vec<_> = (reserved(checked)?.into_iter())
-        .map(|class| (class, Vec::new()))
-        .collect();
+) -> Result<CrossingRecords, BinaryJoltProverError> {
+    let classes = reserved(checked)?;
     if classes.is_empty() {
-        return Ok(Vec::new());
+        return Ok(CrossingRecords::default());
     }
+    let mut cycles = vec![Vec::new(); classes.len()];
     for (cycle, row) in (0_u64..).zip(rows) {
         let variant = usize::try_from(layout.bytecode_index(row)).ok();
         let variant = variant.and_then(|index| bytecode.rows().get(index)?.variant);
@@ -72,11 +72,11 @@ pub fn classes<S: BitsCommitmentScheme>(
             continue;
         }
         let ty = RecordType::straddle(Pair { kind, offset }).ok_or_else(shape)?;
-        let class = classes.iter_mut().find(|(class, _)| class.ty() == ty);
-        class.ok_or_else(shape)?.1.push(cycle);
+        let class = classes.iter().position(|class| class.ty() == ty);
+        let class = class.and_then(|class| cycles.get_mut(class));
+        class.ok_or_else(shape)?.push(cycle);
     }
-    let t = checked.log_T();
-    let records = |(class, cycles): (Reservation, Vec<u64>)| {
+    for (class, cycles) in classes.iter().zip(&cycles) {
         if cycles.len() != class.capacity() as usize {
             return Err(BinaryJoltProverError::DeadCrossings {
                 class: class.ty().id(),
@@ -84,67 +84,88 @@ pub fn classes<S: BitsCommitmentScheme>(
                 capacity: class.capacity(),
             });
         }
-        let block = block(&class, &cycles, t);
-        Ok(ClassRecords {
-            class,
-            cycles,
-            block,
-        })
-    };
-    classes.into_iter().map(records).collect()
+    }
+    let cycles = cycles.concat();
+    let t = checked.log_T();
+    let allowance = 1 << rounds(t).ok_or_else(shape)?;
+    if cycles.len() > allowance {
+        let records = cycles.len();
+        return Err(BinaryJoltProverError::CrossingAllowance { records, allowance });
+    }
+    let block = block(&cycles, allowance, t);
+    Ok(CrossingRecords {
+        classes,
+        cycles,
+        block,
+    })
 }
 
-/// Sends each class's host: the initial grind, `ceil(log₂ B)` rounds of
-/// `eq(τ,·) Σ_k c_k E_k`, low variable first, then the exit.
+/// Sends the host when the row reserves a crossing class: the initial grind,
+/// `log₂ A_t` rounds of `eq(τ,·) Σ_k c_k E_k`, low variable first, then the
+/// exit.
 pub(super) fn prove(
-    classes: &[ClassRecords],
+    records: &CrossingRecords,
     t: usize,
     (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
     sends: &mut impl Sends<F128>,
 ) -> Result<(), BinaryJoltProverError> {
-    for (member, records) in classes.iter().enumerate() {
-        let capacity = records.class.capacity() as usize;
-        let variables = rounds(records.class.capacity());
-        grind(STAGE, (loss(variables), 0), (transcript, wire))?;
-        let (tau, c) = draw(transcript, variables, t)?;
-        let bit = |on: bool| if on { F128::one() } else { F128::zero() };
-        let column = |at: usize| {
-            let on = |i: usize| i < capacity && records.block.get(at + i) == Some(&true);
-            (0..1 << variables).map(|i| bit(on(i))).collect::<Vec<_>>()
-        };
-        let pointer = |h: usize, shift: usize| {
-            let cycle = |i: usize| records.cycles.get(i + shift).copied().unwrap_or(0);
-            (0..1 << variables)
-                .map(|i| bit(cycle(i) >> h & 1 == 1))
-                .collect::<Vec<_>>()
-        };
-        let next = |lane: Vec<F128>| lane.into_iter().skip(1).chain([F128::zero()]).collect();
-        let mut tables = vec![column(0), next(column(0))];
-        tables.extend((0..t).map(|h| pointer(h, 0)));
-        tables.extend((0..t).map(|h| pointer(h, 1)));
-        tables.extend((1..=t).map(|j| column(j * capacity)));
-        let (a, next, x, y, b) = (1, 2, |h| 3 + h, |h| 3 + t + h, |j| 2 + 2 * t + j);
-        let term = |coefficient, factors: &[usize]| term(coefficient, &[&[0], factors].concat());
-        let mut terms = vec![term(c[0], &[a]), term(c[0], &[a, a])];
-        terms.extend([term(c[1], &[next]), term(c[1], &[next, a])]);
-        for h in 0..t {
-            let (cx, cb, cr) = (c[2 + 3 * h], c[3 + 3 * h], c[4 + 3 * h]);
-            terms.extend([term(cx, &[x(h)]), term(cx, &[a, x(h)])]);
-            terms.extend([term(cb, &[b(h + 1)]), term(cb, &[b(h + 1), b(h + 1)])]);
-            terms.extend([
-                term(cr, &[b(h + 1)]),
-                term(cr, &[y(h)]),
-                term(cr, &[x(h), y(h)]),
-            ]);
-            if h > 0 {
-                terms.extend([term(cr, &[b(h)]), term(cr, &[x(h), b(h)])]);
-                terms.push(term(cr, &[y(h), b(h)]));
-            }
-        }
-        let gate = c[2 + 3 * t];
-        terms.extend([term(gate, &[next]), term(gate, &[next, b(t)])]);
-        let host = (exit_event(t, member), tau.as_slice());
-        prove_rounds(host, tables, terms, (transcript, wire), sends)?;
+    if records.classes.is_empty() {
+        return Ok(());
     }
+    let variables = rounds(t).ok_or_else(shape)?;
+    grind(STAGE, (loss(variables), 0), (transcript, wire))?;
+    let (tau, c) = draw(transcript, variables, t)?;
+    let bit = |on: bool| if on { F128::one() } else { F128::zero() };
+    let column = |at: usize| {
+        let on = |i: usize| records.block.get(at + i) == Some(&true);
+        (0..1 << variables).map(|i| bit(on(i))).collect::<Vec<_>>()
+    };
+    let pointer = |h: usize, shift: usize| {
+        let on = |i: usize| {
+            records
+                .cycles
+                .get(i + shift)
+                .is_some_and(|cycle| cycle >> h & 1 == 1)
+        };
+        (0..1 << variables).map(|i| bit(on(i))).collect::<Vec<_>>()
+    };
+    let mut next: Vec<F128> = column(0)
+        .into_iter()
+        .skip(1)
+        .chain([F128::zero()])
+        .collect();
+    let mut end = 0;
+    for class in &records.classes {
+        end += class.capacity() as usize;
+        next.get_mut(end - 1)
+            .into_iter()
+            .for_each(|last| *last = F128::zero());
+    }
+    let mut tables = vec![column(0), next];
+    tables.extend((0..t).map(|h| pointer(h, 0)));
+    tables.extend((0..t).map(|h| pointer(h, 1)));
+    tables.extend((1..=t).map(|j| column(j << variables)));
+    let (a, next, x, y, b) = (1, 2, |h| 3 + h, |h| 3 + t + h, |j| 2 + 2 * t + j);
+    let term = |coefficient, factors: &[usize]| term(coefficient, &[&[0], factors].concat());
+    let mut terms = vec![term(c[0], &[a]), term(c[0], &[a, a])];
+    terms.extend([term(c[1], &[next]), term(c[1], &[next, a])]);
+    for h in 0..t {
+        let (cx, cb, cr) = (c[2 + 3 * h], c[3 + 3 * h], c[4 + 3 * h]);
+        terms.extend([term(cx, &[x(h)]), term(cx, &[a, x(h)])]);
+        terms.extend([term(cb, &[b(h + 1)]), term(cb, &[b(h + 1), b(h + 1)])]);
+        terms.extend([
+            term(cr, &[b(h + 1)]),
+            term(cr, &[y(h)]),
+            term(cr, &[x(h), y(h)]),
+        ]);
+        if h > 0 {
+            terms.extend([term(cr, &[b(h)]), term(cr, &[x(h), b(h)])]);
+            terms.push(term(cr, &[y(h), b(h)]));
+        }
+    }
+    let gate = c[2 + 3 * t];
+    terms.extend([term(gate, &[next]), term(gate, &[next, b(t)])]);
+    let host = (exit_event(t), tau.as_slice());
+    prove_rounds(host, tables, terms, (transcript, wire), sends)?;
     Ok(())
 }
