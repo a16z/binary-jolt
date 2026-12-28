@@ -262,7 +262,7 @@ const _: () = {
 };
 
 #[cfg(feature = "cuda")]
-pub(in crate::keccak_gkr) use device::{Batch, Context};
+pub use device::{Batch, Context};
 
 #[cfg(feature = "cuda")]
 mod device {
@@ -275,7 +275,7 @@ mod device {
     use super::{Element, Endpoint, Error, Input, Plan, WORKSPACE_BYTES};
 
     impl Plan {
-        pub(in crate::keccak_gkr) fn bind(
+        pub fn bind(
             self,
             headers: u64,
             input: u64,
@@ -294,7 +294,7 @@ mod device {
             }
         }
 
-        pub(in crate::keccak_gkr) fn degrees(&self) -> [usize; LINK_MEMBER_COUNT] {
+        pub fn degrees(&self) -> [usize; LINK_MEMBER_COUNT] {
             self.degrees.map(usize::from)
         }
     }
@@ -302,7 +302,7 @@ mod device {
     /// The shared bit and cycle points come from the enclosing proof driver.
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     #[repr(C)]
-    pub(in crate::keccak_gkr) struct Context {
+    pub struct Context {
         pub driver: u64,
         pub r_bit: u64,
         pub r_3: u64,
@@ -312,7 +312,7 @@ mod device {
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     #[repr(C)]
-    pub(in crate::keccak_gkr) struct Part {
+    pub struct Part {
         pub plan: Plan,
         pub headers: u64,
         pub input: u64,
@@ -324,7 +324,7 @@ mod device {
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     #[repr(C)]
-    pub(in crate::keccak_gkr) struct Batch {
+    pub struct Batch {
         parts: [Part; 2],
         count: u32,
         rounds: u32,
@@ -346,7 +346,7 @@ mod device {
     impl Batch {
         /// The caller reserves the descriptor sizes, 16 bytes per header, both
         /// bank lengths and WORKSPACE_BYTES per declared partition.
-        pub(in crate::keccak_gkr) fn new(
+        pub fn new(
             parts: &[Part],
             rounds: u32,
             status: u64,
@@ -439,7 +439,7 @@ mod device {
         /// All addresses must name initialized device allocations of the specified
         /// sizes on the stream's device. Install a compatible early::Driver and
         /// keep its callbacks, buffers and exclusive proof lease live through drain.
-        pub(in crate::keccak_gkr) unsafe fn enqueue(&self, stream: u64) -> Result<(), Error> {
+        pub unsafe fn enqueue(&self, stream: u64) -> Result<(), Error> {
             // SAFETY: the caller owns the live stream and regions. The launch copies
             // the checked descriptor by value.
             let code = unsafe { bjk_early_cuda(stream, self) };
