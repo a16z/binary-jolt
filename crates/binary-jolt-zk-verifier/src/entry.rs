@@ -92,6 +92,8 @@ pub enum EntryError {
     Opening(#[from] OpeningError),
     #[error("the crossing classes reserve {records} records, above the allowance of {allowance}")]
     Classes { records: u64, allowance: u64 },
+    #[error("the placement takes 2^{0} sheets; the private trace opens one")]
+    Sheets(usize),
 }
 
 impl From<DomainError> for EntryError {
@@ -435,6 +437,7 @@ pub struct Front<'s> {
     stage_allowance: usize,
     schedule: Schedule,
     join: Option<PrivateJoin>,
+    n_bc: usize,
 }
 
 impl<'s> Front<'s> {
@@ -444,7 +447,9 @@ impl<'s> Front<'s> {
     /// classes have a records host, and more crossing records than the
     /// Classes allowance are refused (`specs/zk-whir.md`, "Ordinary layout").
     /// Xgf128 and Zbc classes are checked by their family stages over
-    /// capacity tiles; Keccak reservations are refused.
+    /// capacity tiles; Keccak reservations are refused, and so is a placement
+    /// of more than one sheet, whose sheet selector the private opening does
+    /// not read.
     pub fn new(
         preprocessing: &'s VerifierPreprocessing<ZkBits>,
         statement: &'s Statement,
@@ -480,6 +485,10 @@ impl<'s> Front<'s> {
         let row = row.ok_or(DomainError::NotAdmitted)?;
         let row = preprocessing.admission().resolve_row(&row)?;
         let checked = with_bitz(row, checked, &integer, &mut header)?;
+        let sheets = checked.families().placement().log_committed_sheets();
+        if sheets != 0 {
+            return Err(EntryError::Sheets(sheets));
+        }
         let schedule = row.private_trace_schedule(checked.trace_exponent().get().into());
         let schedule = schedule.map_err(opening_error)?;
         let join = checked.static_geometry();
@@ -496,6 +505,7 @@ impl<'s> Front<'s> {
             checked,
             schedule,
             join,
+            n_bc: preprocessing.program().metadata().geometry.log_K_bytecode(),
         })
     }
 
@@ -527,7 +537,8 @@ impl<'s> Front<'s> {
     }
 
     /// The counting pass over zero stages after a private trace commitment
-    /// with zero root and answers.
+    /// with zero root and answers, refused when level 0 cannot carry the shape
+    /// cells, its pads and residual cells and the bridge.
     pub fn plan(&self) -> Result<Plan, EntryError> {
         let samples = self.schedule.commit_samples();
         let commitment = ([0; 32], vec![F128::default(); samples]);
@@ -538,7 +549,11 @@ impl<'s> Front<'s> {
         // round nonces and its end is not the end of the stages.
         let nonce = [0; NONCE_BYTES];
         let _ = self.read(&nonce, commitment, zeros, transcript, &mut counting)?;
-        Ok(counting.finish().map_err(ResidualError::from)?)
+        let plan = counting.finish().map_err(ResidualError::from)?;
+        let private = plan.private().map_err(ResidualError::from)?;
+        let t = self.checked.trace_exponent().get().into();
+        let _ = Coordinates::new(&self.schedule, (t, self.n_bc), private)?;
+        Ok(plan)
     }
 
     /// The rows that the stages of `bytes` record against `plan`, this front's

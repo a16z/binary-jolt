@@ -58,6 +58,8 @@ pub enum OpeningError {
     TraceWidth(usize),
     #[error("the private coordinates overrun the trace schedule")]
     Layout,
+    #[error("level 0 carries {needed} fields, and the trace schedule carries {carry}")]
+    Carry { needed: usize, carry: usize },
     #[error("packing message {0} has nonzero trace")]
     Trace(usize),
     #[error(transparent)]
@@ -103,23 +105,28 @@ impl Coordinates {
         let lanes = lanes.ok_or(OpeningError::Layout)?;
         let sites = schedule.finalizer_sites().ok_or(OpeningError::Layout)?;
         let bits = |n: u32| 1usize.checked_shl(n);
+        let main = lanes.main();
+        let shape = shape_cells(log_T, n_bc).ok_or(OpeningError::Layout)?;
+        let needed = (shape.checked_add(private))
+            .and_then(|cells| cells.checked_add(BRIDGE_CELLS))
+            .ok_or(OpeningError::Layout)?;
+        let carry = lanes.carry();
+        if needed > carry {
+            return Err(OpeningError::Carry { needed, carry });
+        }
         let at = (|| {
-            let main = lanes.main();
-            let pads = main.checked_add(shape_cells(log_T, n_bc)?)?;
-            let end = pads.checked_add(private)?.checked_add(BRIDGE_CELLS)?;
             let at = Self {
                 t: log_T,
                 main,
                 shape_bits: single_shape_bits(log_T, n_bc)?,
                 classes: classes_start(log_T, n_bc)?,
-                pads,
+                pads: main.checked_add(shape)?,
                 private,
                 prefix: usize::try_from(lanes.prefix().get()).ok()?,
                 statics: 0,
                 sites,
             };
-            let clear = bits(log_T.checked_add(1)?)?;
-            (clear <= main && end <= main.checked_add(lanes.carry())?).then_some(at)
+            (bits(log_T.checked_add(1)?)? <= main).then_some(at)
         })();
         at.ok_or(OpeningError::Layout)
     }

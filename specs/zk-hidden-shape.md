@@ -636,7 +636,10 @@ outside the hash variant. The Classes range has the fixed length `(1+t) A_t` for
 allowance `A_t = max(2^(t−4), 64)` of [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function),
 so `W` does not depend on the reservations. Class `c` occupies ranks `S_c` through
 `S_c + B_c − 1` of each column, with `S_c = Σ_(c' < c) B_(c')` over the classes before it in
-ID order. The entry refuses `Σ_c B_c > A_t`. Charge `W` separately from pads and masks. Reuse existing pointer,
+ID order. The entry refuses `Σ_c B_c > A_t`. Until Xgf128 and Zbc classes join the records
+host, `Σ_c B_c` and the Classes range cover the reserved Zicclsm crossing classes only, and the
+record host's activity and order checks run over those classes; Xgf128 and Zbc classes stay
+outside them at full capacity ([S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)). Charge `W` separately from pads and masks. Reuse existing pointer,
 payload and Keccak flag cells. WHIR boundary tables and certificate inputs are separate sources
 under [S3, Flat continuations and a later root](zk-whir.md#flat-continuations-and-a-later-root).
 Use [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)

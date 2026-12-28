@@ -367,7 +367,9 @@ trace prefix of `C = 2 T P_C` cells in global row order. A row contains
 256 bit columns. Columns `128h+j` at global row `v` map to bit `j` of
 cell `2v+h`. Preserve scheduled growth sheets. Append S4's witness bits
 to the trace data, then the private randomness. Count the additional
-witness separately from pad overhead.
+witness separately from pad overhead. The private opening reads one sheet for
+now: the entry refuses a placement with `P_C > 1` with a typed error before any
+draw (see "Ordinary layout").
 
 Implement one pure function `layout(shape, geometry, schedule)`. It returns
 typed half-open **logical bit ranges**, the map to **field coefficients**
@@ -449,7 +451,9 @@ following coefficient sequence after the main block.
   and the Classes allowance `A_t = max(2^(t−4), 64)`.
   The Classes range of `(1+t) A_t` bits follows the stall bits. It holds the columns
   `a, b_1, …, b_t` of `A_t` bits each, and the reserved Zicclsm crossing classes fill the
-  first `Σ_c B_c` bits of each column in increasing global ID; the rest is zero.
+  first `Σ_c B_c` bits of each column in increasing global ID; the rest is zero. Until
+  Xgf128 and Zbc classes join the records host, the sum `Σ_c B_c` runs over the crossing
+  classes only.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
   `Σ_c B_c > A_t` with a typed error before any payload, and it refuses a front that
@@ -458,9 +462,18 @@ following coefficient sequence after the main block.
   outside the Classes range and the records host for now: their family stages read the
   capacity tiles, and the prover refuses a class whose live count is below its capacity
   with a typed error, since no neutral record fills it yet. Their pads are not in the
-  carry law. A front whose Xgf128 and Zbc classes fill the trace beside one crossing load
-  and one store at `log_K_ram = 31` leaves 628, 607 and 595 cells of the scheduled
-  level-0 carry free at `log_T` 16, 22 and 28. One records host covers the whole Classes
+  carry law, so until they are, the shared plan refuses a front whose counted shape
+  cells, pads, residual cells and bridge exceed the scheduled level-0 carry, with a typed
+  error on both sides before any private draw or proof allocation. The committed front at
+  `(log_T, n_bc, log_image_words, log_K_ram) = (16, 20, 16, 31)` with 8,192 records in
+  each Xgf128 class, 2,048 in each Zbc class, 2,048 crossing loads and 1,024 crossing
+  stores needs 3,529 of the 3,525 scheduled cells and is refused. The public front at
+  `n_bc = 2` and `log_K_ram = 31` with `2^(t−3)` records in each Xgf128 class, `2^(t−5)`
+  in each Zbc class and one crossing load and one store of about half the allowance each
+  fits one sheet and the carry at `log_T` 16, 22 and 28; it is not a maximal front. The
+  entry also refuses a placement of more than one sheet: two full Xgf128 multiplies
+  beside full crossing classes at `(log_T, n_bc, log_K_ram) = (6, 6, 20)` take a second
+  sheet, and so do `2^(t−2)` records in each Xgf128 class at `log_T` 22 and 28. One records host covers the whole Classes
   range, so its pads do not depend on how many classes the front reserves. The trace rows add the
   most pads of the reserved crossing classes to `G`
   (`crates/binary-jolt-verifier/src/whir/lanes.rs::crossing_pads`): the host's exit of
