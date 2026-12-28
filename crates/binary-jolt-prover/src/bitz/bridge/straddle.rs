@@ -3,7 +3,8 @@ use super::cycles::{CycleRegistration, NativeCycles};
 use super::error;
 use super::members::BridgeMember;
 use super::native::NativeColumns;
-use super::sources::projection::cycle::{tile_equalities, tile_weights};
+use super::sources::projection::cycle::{tile_equalities, tile_weights, CycleScale, Weights};
+use super::sources::projection::{accumulate_nibble_word, collapse_nibble_word};
 use super::sources::{GatherTables, Pointers};
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
@@ -30,7 +31,7 @@ use binary_jolt_verifier::stages::memory::read::ports::{RamMemoryRead, RamMemory
 use binary_jolt_verifier::stages::router::cycles::GatherReads;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use jolt_field::F128;
+use jolt_field::{Zero, F128};
 use jolt_kernels::KernelContext;
 use jolt_prover::ProverError;
 use jolt_sumcheck::SumcheckError;
@@ -42,6 +43,13 @@ use std::sync::Arc;
 type ResultOf<T> = Result<T, BinaryJoltProverError>;
 type TileSums = [Vec<Vec<F128>>; 3];
 
+// Padding keeps consecutive bucket banks off a 4 KiB stride.
+#[derive(Clone, Copy)]
+struct Bank {
+    positions: [[F128; 16]; 16],
+    _pad: F128,
+}
+
 /// One pass over the live prefix. All three sources share the tile's record
 /// equality. Retain their bit sums for the slot rounds, before drawing lambdas.
 fn fold_tiles(
@@ -50,71 +58,88 @@ fn fold_tiles(
     records: &[PortRecord],
     resident: bool,
 ) -> ResultOf<(Vec<F128>, TileSums)> {
+    const CHUNK: usize = 2048;
     let mut values = vec![F128::default(); 3 + point.slot];
     let mut sums = [Vec::new(), Vec::new(), Vec::new()];
     let delta = (point.slot == 1)
         .then(|| equality_table(&point.theta))
         .transpose()
         .map_err(|_| shape())?;
+    let banks = 3 + delta.as_ref().map_or(0, |d| d.len() / 64);
+    let empty = || {
+        vec![
+            Bank {
+                positions: [[F128::zero(); 16]; 16],
+                _pad: F128::zero(),
+            };
+            banks
+        ]
+    };
     let mut next = 0;
     for (tile, tensor) in point.terms[0].table_tensors().iter().enumerate() {
         if tensor.start() != next {
             return Err(shape());
         }
         let (len, weight) = tile_weights(tensor.point()).map_err(error)?;
-        let fold = |range: Range<usize>| {
-            let mut bits = std::array::from_fn::<_, 3, _>(|_| vec![F128::default(); 64]);
-            let mut increment = F128::default();
+        let fold_range = |mut acc: Vec<Bank>, range: Range<usize>| {
             for rank in range {
                 let weight = weight(rank);
                 let read = reads.get(next + rank).ok_or_else(shape)?;
-                let words = [read.source, read.old[0], read.old[1]];
-                for (column, mut word) in bits.iter_mut().zip(words) {
-                    while word != 0 {
-                        column[word.trailing_zeros() as usize] += weight;
-                        word &= word - 1;
-                    }
-                }
+                accumulate_nibble_word(&mut acc[0].positions, read.source, weight);
+                accumulate_nibble_word(&mut acc[1].positions, read.old[0], weight);
+                accumulate_nibble_word(&mut acc[2].positions, read.old[1], weight);
                 if let Some(delta) = &delta {
                     let record = records.get(next + rank).ok_or_else(shape)?;
                     let [(_, lanes)] = record.words.as_slice() else {
                         return Err(shape());
                     };
-                    let mut lifted = F128::default();
-                    for (lane, &word) in lanes.iter().enumerate() {
-                        let mut word = word;
-                        while word != 0 {
-                            lifted += delta[lane * 64 + word.trailing_zeros() as usize];
-                            word &= word - 1;
-                        }
+                    if lanes.len() * 64 > delta.len() {
+                        return Err(shape());
                     }
-                    increment += tensor.coefficient * weight * lifted;
+                    for (lane, &word) in lanes.iter().enumerate() {
+                        accumulate_nibble_word(&mut acc[3 + lane].positions, word, weight);
+                    }
                 }
             }
-            Ok::<_, BinaryJoltProverError>((bits, increment))
+            Ok::<_, BinaryJoltProverError>(acc)
         };
-        const CHUNK: usize = 4096;
-        let (bits, increment) = if resident && len > CHUNK {
+        let buckets = if resident && len > CHUNK {
             (0..len.div_ceil(CHUNK))
                 .into_par_iter()
-                .map(|i| fold(i * CHUNK..len.min((i + 1) * CHUNK)))
-                .try_reduce_with(|(mut left, a), (right, b)| {
+                .try_fold(empty, |acc, i| {
+                    fold_range(acc, i * CHUNK..len.min((i + 1) * CHUNK))
+                })
+                .try_reduce(empty, |mut left, right| {
                     for (dst, src) in left.iter_mut().zip(right) {
-                        for (sum, term) in dst.iter_mut().zip(src) {
-                            *sum += term;
+                        for (a, b) in dst
+                            .positions
+                            .iter_mut()
+                            .flatten()
+                            .zip(src.positions.into_iter().flatten())
+                        {
+                            *a += b;
                         }
                     }
-                    Ok((left, a + b))
-                })
-                .ok_or_else(shape)??
+                    Ok(left)
+                })?
         } else {
-            fold(0..len)?
+            fold_range(empty(), 0..len)?
         };
-        if delta.is_some() {
-            values[3] += increment;
+        if let Some(delta) = &delta {
+            let mut delta_sum = F128::zero();
+            for (lane, bank) in buckets[3..].iter().enumerate() {
+                let collapsed = collapse_nibble_word(&bank.positions);
+                delta_sum += delta[lane * 64..(lane + 1) * 64]
+                    .iter()
+                    .zip(&collapsed)
+                    .map(|(&a, &b)| a * b)
+                    .sum::<F128>();
+            }
+            values[3] += tensor.coefficient * delta_sum;
         }
         next += len;
-        for (k, column) in bits.into_iter().enumerate() {
+        for (k, bank) in buckets[..3].iter().enumerate() {
+            let column = collapse_nibble_word(&bank.positions).to_vec();
             let map = &point.terms[k].table_tensors()[tile];
             values[k] += map.coefficient
                 * map
@@ -373,34 +398,69 @@ impl Run {
             self.ram_residual += ram.residual();
             let records = &family.straddles[registration.slot];
             let reads = &family.straddle_reads[registration.slot];
-            let pointers = Pointers::sparse(
-                records.iter().map(|record| record.cycle).collect(),
-                1 << log_t,
-            )
-            .map_err(error)?;
             if records.len() != reads.len() {
                 return Err(shape());
             }
-            let mut trace = Vec::with_capacity(records.len());
-            let mut entries = vec![(0, F128::default()); records.len()];
-            project(
-                [&registration.trace.omega],
+            let cycles = records
+                .par_iter()
+                .with_min_len(4096)
+                .map(|record| record.cycle)
+                .collect();
+            let pointers = Pointers::sparse(cycles, 1 << log_t).map_err(error)?;
+            if reads
+                .par_iter()
+                .with_min_len(4096)
+                .any(|read| read.ordinal >= reads.len())
+            {
+                return Err(shape());
+            }
+            let mut rank = 0;
+            let mut tile_ranges = Vec::with_capacity(registration.trace.omega.term_count());
+            for tensor in registration.trace.omega.table_tensors() {
+                if tensor.start() != rank
+                    || tensor.low_log() != 0
+                    || tensor.table().len() != 1 << WORD_BITS
+                    || !tensor.fits(registration.geometry.records)
+                {
+                    return Err(shape());
+                }
+                let end = u32::try_from(tensor.point().len())
+                    .ok()
+                    .and_then(|bits| 1usize.checked_shl(bits))
+                    .and_then(|len| rank.checked_add(len))
+                    .filter(|&end| end <= reads.len())
+                    .ok_or_else(shape)?;
+                tile_ranges.push(rank..end);
+                rank = end;
+            }
+            if rank != reads.len() {
+                return Err(shape());
+            }
+            let plan = Weights::new(
+                &[&registration.trace.omega],
                 registration.geometry.records,
                 r_bit,
-                reads.len(),
-                |rank, [weight]| {
-                    trace.push(weight);
-                    *entries.get_mut(reads[rank].ordinal).ok_or_else(shape)? =
-                        (records[rank].cycle, self.alpha * weight);
-                    Ok(())
-                },
-            )?;
+            )
+            .map_err(error)?;
+            let (mut reads_pushed, mut supports) = plan
+                .push_ranges(
+                    &pointers,
+                    &tile_ranges,
+                    &[Some(CycleScale {
+                        source: 0,
+                        alpha: self.alpha,
+                    })],
+                    1,
+                    false,
+                )
+                .map_err(error)?;
+            let support = supports.pop().ok_or_else(shape)?;
             weights.push(
-                SparseCycleColumn::new(log_t, entries)
+                SparseCycleColumn::from_support(log_t, support)
                     .map_err(SumcheckError::backend)
                     .map_err(ProverError::from)?,
             );
-            pushed.push(pointers.read(trace).map_err(error)?);
+            pushed.push(reads_pushed.pop().ok_or_else(shape)?);
         }
         let completion = Arc::new(CycleCompletion::default());
         let terms = RegisterCycleTerms {

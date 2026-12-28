@@ -759,13 +759,6 @@ static int launch_cooperative_bitz(cudaStream_t stream, const void* kernel, void
   return int(cudaLaunchCooperativeKernel(kernel,blocks,bjc::REDUCE_THREADS,args,0,stream));
 }
 
-__global__ void forest_apply_selector_kernel(bjc_tree::ForestWriter* w, unsigned* fault,
-                                             bjc_tree::F128 s0, bjc_tree::F128 s1) {
-  if (*fault) return;
-  const auto status = w->apply_shared_selector(s0, s1);
-  if (status) bjc_records::latch(fault, status);
-}
-
 extern "C" int binary_jolt_bitz_forest_round(cudaStream_t stream, void* workspace,
                                              unsigned* fault, const bjc_tree::BatchPlan* plan,
                                              uint64_t index, unsigned max_blocks, unsigned count,
@@ -775,18 +768,6 @@ extern "C" int binary_jolt_bitz_forest_round(cudaStream_t stream, void* workspac
       uint64_t(fault)%alignof(unsigned)) return int(cudaErrorInvalidValue);
   return launch_forest_round(stream,static_cast<ForestWriter*>(workspace),fault,*plan,
                              index,max_blocks,F128{rho_lo,rho_hi},count);
-}
-
-extern "C" int binary_jolt_bitz_forest_apply_selector(cudaStream_t stream, void* workspace,
-                                                      unsigned* fault, uint64_t s0_lo,
-                                                      uint64_t s0_hi, uint64_t s1_lo,
-                                                      uint64_t s1_hi) {
-  using namespace bjc_tree;
-  if (!workspace || !fault || uint64_t(workspace) % alignof(ForestWriter) ||
-      uint64_t(fault) % alignof(unsigned)) return int(cudaErrorInvalidValue);
-  forest_apply_selector_kernel<<<1, 1, 0, stream>>>(
-      static_cast<ForestWriter*>(workspace), fault, F128{s0_lo, s0_hi}, F128{s1_lo, s1_hi});
-  return int(cudaGetLastError());
 }
 
 extern "C" int binary_jolt_bitz_forest_step(cudaStream_t stream, void* workspace, unsigned* fault,
