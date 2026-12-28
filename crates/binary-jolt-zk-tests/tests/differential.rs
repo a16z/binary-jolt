@@ -1034,21 +1034,14 @@ fn kind_8_proves_a_second_sheet() {
 }
 
 // keep: (e) a placement on more sheets than the private schedules price is refused
-// at entry: at log_T 16, Xgf128 and Zbc classes of 2^15 records each take four
+// at entry: at log_T 16, 2^15 records of the first Xbigint flavour take four
 // sheets, and no private trace schedule opens 2^18 rows.
 #[test]
 fn kind_8_refuses_unpriced_sheets() {
-    let configuration = Configuration::RV64I.with(Addon::Zbc).with(Addon::Xgf128);
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
     let (verifier, statement) = public_front(configuration, 2, 31);
-    let gf = (0..3).map(RecordType::GfMultiply);
-    let mut classes: Vec<_> = gf
-        .chain((0..3).map(RecordType::CarrylessMultiply))
-        .collect();
-    classes.sort_by_key(|ty| ty.id());
-    let classes = classes
-        .into_iter()
-        .map(|ty| Reservation::new(ty, 1 << 15).unwrap());
-    let reservations = Reservations::new(classes).unwrap();
+    let bigint = Reservation::new(RecordType::from_id(19).unwrap(), 1 << 15);
+    let reservations = Reservations::new([bigint.unwrap()]).unwrap();
     let shape = (TraceExponent::try_from(16_u64).unwrap(), 31);
     let refused = Front::new(&verifier, &statement, shape, reservations).err();
     let missing = |e: &EntryError| {
@@ -1056,7 +1049,7 @@ fn kind_8_refuses_unpriced_sheets() {
             return false;
         };
         let e = e.downcast_ref::<WhirError>();
-        matches!(e, Some(WhirError::MissingParameters { log_rows, .. }) if *log_rows >= 18)
+        matches!(e, Some(WhirError::MissingParameters { log_rows: 18, .. }))
     };
     let refused_unpriced = refused.as_ref().is_some_and(missing);
     assert!(refused_unpriced, "{refused:?}");

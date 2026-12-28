@@ -547,9 +547,12 @@ its carry, schedule and bytes unchanged; that row's padding runs draw at least a
 the smaller tail needs. Otherwise the catalogue holds one row for each `t ≥ 16` with
 `s = 1` and `t + 1 ≤ 31`, for each carry mode, in tables of their own. The carry law
 (`crates/binary-jolt-verifier/src/whir/lanes.rs::priced_padding_runs`) prices its padding
-runs over the main block past `2^(t+2)` clear cells, and the certificate checks it against
-the public front ends at `t`. No row prices `s ≥ 2` with `t + s > 16`, and the entry refuses
-such a placement with a typed error before any draw. `P_C` follows from the public
+runs over the main block past `2^(t+2)` clear cells, and the certificate composes the row
+with the public front ends at `t + s`, as it composes the clear row of that row exponent.
+No row prices `s ≥ 2` with `t + s > 16`, and the entry refuses such a placement with a
+typed error before any draw. For example, 2^15 Xbigint records at `log_T` 16 take four
+sheets. In a measurement, `2^16` Xgf128 records at `log_T` 16 and 20 and a mixed Xgf128,
+Zbc and crossing front at `log_T` 20 took at most two. `P_C` follows from the public
 reservations through the clear placement rule, so both sides select the table from the
 statement, as they select the carry mode. The opening reads the committed columns at a row
 point of `t + s` variables, whose top `s` variables select the sheet. The increment, stall

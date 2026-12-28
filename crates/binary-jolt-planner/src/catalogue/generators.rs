@@ -156,7 +156,10 @@ pub fn zk_schedule(root: &Path, mode: Mode) -> Result<Generated, CatalogueError>
          /// The set's starting rate exponent and its domain shrink at each transition.\n\
          const ZK_RATES: (u32, u32) = ({rate}, {shrink});\n",
     );
-    for (carry, sheets) in [0, PRICED_LOG_SHEETS].map(|s| CarryMode::ALL.map(|c| (c, s))).concat() {
+    for (carry, sheets) in [0, PRICED_LOG_SHEETS]
+        .map(|s| CarryMode::ALL.map(|c| (c, s)))
+        .concat()
+    {
         let (rows, sites) = lists.remove(&(carry, sheets)).unwrap_or_default();
         let (mut name, mut upper) = (carry.name().to_owned(), carry.name().to_uppercase());
         if sheets > 0 {
