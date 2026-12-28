@@ -221,8 +221,14 @@ pub(crate) fn prove<P: NodeProver>(
     let buffered = {
         let mut execute = |stream: ProgramRequest<'_>, purpose: StreamPurpose<'_>| {
             if chunk_backend == ChunkBackend::Cpu && stream.replay_cuts.is_some() {
-                return replay_requests(stream, admission, purpose, &mut driver.observe)
-                    .map(|requests| Some((requests, false)));
+                return replay_requests_with_counters(
+                    stream,
+                    admission,
+                    purpose,
+                    Some(&base_counters),
+                    &mut driver.observe,
+                )
+                .map(|requests| Some((requests, false)));
             }
             let route = chunk_backend.route();
             let publish = |event: StreamEvent<'_>| match event {
@@ -237,7 +243,7 @@ pub(crate) fn prove<P: NodeProver>(
                     publish,
                 )?,
                 #[cfg(feature = "cuda-plan")]
-                ChunkBackend::Cuda { ordinal, .. } => {
+                ChunkBackend::Cuda { ordinal } => {
                     let backend = cuda::run_strict_release_stream_with_counters(
                         ordinal,
                         stream,
@@ -318,17 +324,28 @@ pub(crate) fn prove<P: NodeProver>(
 
 // The control supplies the final count, so each verified request can be observed
 // immediately. Only return requests for Node dispatch after the whole replay agrees.
+#[cfg(all(test, feature = "test-utils"))]
 pub(crate) fn replay_requests(
     stream: ProgramRequest<'_>,
     admission: &Admission,
     purpose: StreamPurpose<'_>,
+    observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
+) -> PipelineResult<Vec<ChunkRequest>> {
+    replay_requests_with_counters(stream, admission, purpose, None, observe)
+}
+
+fn replay_requests_with_counters(
+    stream: ProgramRequest<'_>,
+    admission: &Admission,
+    purpose: StreamPurpose<'_>,
+    counters: Option<&BaseCounters>,
     mut observe: impl FnMut(ProofEvent<'_>) -> PipelineResult<()>,
 ) -> PipelineResult<Vec<ChunkRequest>> {
     let (_, cuts) = stream.replay_cuts.ok_or("missing replay cuts")?;
     check_chunks(cuts.len())?;
     let count = u32::try_from(cuts.len())?;
     let mut requests = Vec::with_capacity(cuts.len());
-    stream.run_admitted(admission, purpose, |event| match event {
+    stream.run_admitted_with_counters(admission, purpose, counters, |event| match event {
         StreamEvent::Chunk(mut chunk) => {
             let index = requests.len();
             requests.push(observe_request(

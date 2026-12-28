@@ -83,11 +83,6 @@ fn main() -> PipelineResult<()> {
     }
     let args = Args::parse();
     if args.cuda {
-        if args.retain_scout {
-            return Err(
-                "recursive CUDA proving streams in one pass; --retain-scout is unsupported".into(),
-            );
-        }
         #[cfg(feature = "cuda")]
         {
             return run_recursive(ChunkBackend::cuda(0), args, GpuNodeProver::default());
@@ -666,13 +661,14 @@ fn try_run_flat(argv: &[OsString], started: Instant) -> PipelineResult<bool> {
         return Err("prove_block --flat --cuda requires building with --features cuda".into());
     }
 
-    run_flat_with_backend(
+    let completed = prove_flat_with_backend(
         FlatSource::Live(Box::new(request)),
         &admission,
         &CpuBackend,
         "cpu_stream",
         run,
     )?;
+    finish_flat_run(completed)?;
     Ok(true)
 }
 
@@ -682,24 +678,37 @@ fn run_flat_cuda(
     admission: &Admission,
     run: FlatRun<'_>,
 ) -> PipelineResult<()> {
-    scout_request.with_release_stream(admission, 25, |block, proving| {
-        run_flat_with_backend(
+    let completed = scout_request.with_release_stream(admission, |block, proving| {
+        prove_flat_with_backend(
             FlatSource::Scouted(Box::new(block)),
             admission,
             proving,
             "strict_release_cuda_stream",
             run,
         )
-    })
+    })?;
+    finish_flat_run(completed)
 }
 
-fn run_flat_with_backend(
+struct FlatCompleted<'a> {
+    main_start: Instant,
+    startup: SpanProfiler,
+    started: Instant,
+    profiler: SpanProfiler,
+    perfetto: Option<&'a Path>,
+    baseline: Option<VecDeque<BaselineChunk>>,
+    route: &'static str,
+    chunks: usize,
+    certificates: usize,
+}
+
+fn prove_flat_with_backend<'a>(
     source: FlatSource<'_>,
     admission: &Admission,
     proving: &impl ProvingBackend<Sink = ClearSends>,
-    route: &str,
-    run: FlatRun<'_>,
-) -> PipelineResult<()> {
+    route: &'static str,
+    run: FlatRun<'a>,
+) -> PipelineResult<FlatCompleted<'a>> {
     let FlatRun {
         started: main_start,
         startup,
@@ -758,6 +767,31 @@ fn run_flat_with_backend(
             &mut emit_marker,
         )?,
     }
+    Ok(FlatCompleted {
+        main_start,
+        startup,
+        started,
+        profiler,
+        perfetto,
+        baseline,
+        route,
+        chunks,
+        certificates,
+    })
+}
+
+fn finish_flat_run(completed: FlatCompleted<'_>) -> PipelineResult<()> {
+    let FlatCompleted {
+        main_start,
+        startup,
+        started,
+        profiler,
+        perfetto,
+        baseline,
+        route,
+        chunks,
+        certificates,
+    } = completed;
     let elapsed = started.elapsed();
     let profile = profiler.finish(elapsed);
     if let Some(remaining) = baseline {

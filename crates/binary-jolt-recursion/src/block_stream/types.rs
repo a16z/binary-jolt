@@ -246,6 +246,7 @@ pub(super) trait CutPlanner: Sync {
         stream: &mut OverlappedStream,
         sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend<Sink = ClearSends>>,
         witness: AssembledChunk,
+        counters: Option<&BaseCounters>,
     ) -> StreamResult<Option<StreamChunk>>;
 }
 
@@ -271,7 +272,11 @@ impl CutPlanner for Fixed {
         stream: &mut OverlappedStream,
         sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend<Sink = ClearSends>>,
         witness: AssembledChunk,
+        counters: Option<&BaseCounters>,
     ) -> StreamResult<Option<StreamChunk>> {
+        if let Some(counters) = counters {
+            counters.record_seal_start();
+        }
         Ok(stream.push(sealer, witness)?)
     }
 }

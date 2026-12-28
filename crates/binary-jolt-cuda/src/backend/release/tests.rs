@@ -774,7 +774,7 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             compiled,
             ..
         } = occupied(suite);
-        let oracles = ReleaseOracles::new(&pre, advice, 5).unwrap();
+        let oracles = ReleaseOracles::new(&pre, advice).unwrap();
         let oracle_session = oracles.session().unwrap();
         let backend = if suite == HashSuite::Sha3_256 {
             use crate::device::{DeviceHandles, GpuError, Refusal};
@@ -957,7 +957,7 @@ fn check_binary_empty(case: Occupied) {
         compiled,
         ..
     } = case;
-    let oracles = ReleaseOracles::new(&pre, advice, 5).unwrap();
+    let oracles = ReleaseOracles::new(&pre, advice).unwrap();
     let oracle_session = oracles.session().unwrap();
     let backend = CudaBackend::new(0, &compiled.shape).unwrap();
     let session = backend

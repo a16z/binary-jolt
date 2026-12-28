@@ -88,42 +88,38 @@ pub(super) fn prove_inner<'m>(
     } = request;
     #[cfg(feature = "cuda-plan")]
     let prestarted;
-    let (mut owned_program, borrowed_program, plans, request_program) =
-        if let Some(prepared) = prepared {
-            #[cfg(feature = "cuda-plan")]
-            {
-                prestarted = prepared.prestarted;
-            }
-            let plans = prepared.plans;
-            match prepared.admitted {
-                PreparedProgram::Owned(admitted) => (
-                    Some((*admitted).into_matched(&program, memory, configuration, admission)?),
-                    None,
-                    plans,
-                    Some(program),
-                ),
-                PreparedProgram::Borrowed(admitted) => {
-                    admitted.check_match(&program, memory, configuration, admission)?;
-                    (None, Some(&admitted.program), plans, Some(program))
-                }
-            }
-        } else {
-            #[cfg(feature = "cuda-plan")]
-            {
-                prestarted = None;
-            }
-            (
-                Some(BlockProgram::admit(
-                    program,
-                    memory,
-                    configuration,
-                    admission,
-                )?),
+    let (mut owned_program, borrowed_program, request_program) = if let Some(prepared) = prepared {
+        #[cfg(feature = "cuda-plan")]
+        {
+            prestarted = prepared.prestarted;
+        }
+        match prepared.admitted {
+            PreparedProgram::Owned(admitted) => (
+                Some((*admitted).into_matched(&program, memory, configuration, admission)?),
                 None,
-                None,
-                None,
-            )
-        };
+                Some(program),
+            ),
+            PreparedProgram::Borrowed(admitted) => {
+                admitted.check_match(&program, memory, configuration, admission)?;
+                (None, Some(&admitted.program), Some(program))
+            }
+        }
+    } else {
+        #[cfg(feature = "cuda-plan")]
+        {
+            prestarted = None;
+        }
+        (
+            Some(BlockProgram::admit(
+                program,
+                memory,
+                configuration,
+                admission,
+            )?),
+            None,
+            None,
+        )
+    };
     let (mut owned_source, owned_statics, memory) = if let Some(owned) = owned_program.take() {
         let BlockProgram {
             source,
@@ -448,10 +444,14 @@ pub(super) fn prove_inner<'m>(
             planned.push_back((cut, declared));
             failure_stage = "continuation.seal";
             failure_cut = index;
-            if let Some(counters) = counters {
-                counters.record_seal_start();
-            }
-            let ready = planner.push(plan, preprocessing, &mut stream, &mut sealer, witness)?;
+            let ready = planner.push(
+                plan,
+                preprocessing,
+                &mut stream,
+                &mut sealer,
+                witness,
+                counters,
+            )?;
             if let Some(ready) = ready {
                 let common = sealer
                     .advised_execution()
@@ -470,14 +470,13 @@ pub(super) fn prove_inner<'m>(
             Ok(())
         };
         let expected = replay_cuts.map(|(_, cuts)| cuts);
-        let plans = (plans, planner);
         // Host sealing and expansion share Rayon and each needs a full witness slab.
         // Keep only the compact scout plan ahead. Resident snapshots can overlap both.
         let run = if proving.continuation_snapshots().is_none() {
             trace.assemble_stream(
                 builder,
                 start,
-                plans,
+                planner,
                 #[cfg(feature = "cuda-plan")]
                 prestarted,
                 purpose,
@@ -493,7 +492,7 @@ pub(super) fn prove_inner<'m>(
                         trace.assemble_stream(
                             builder,
                             start,
-                            plans,
+                            planner,
                             #[cfg(feature = "cuda-plan")]
                             prestarted,
                             purpose,

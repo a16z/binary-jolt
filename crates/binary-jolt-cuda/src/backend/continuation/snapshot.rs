@@ -88,68 +88,189 @@ struct LiveLease {
     lease: Weak<SnapshotLease>,
 }
 
-enum StreamSlots {
+struct StreamSlot<C = ProofContext> {
+    words: u8,
+    shape: Box<Shape>,
+    slot_bytes: u64,
+    context: C,
+}
+
+impl<C> StreamSlot<C> {
+    fn new(
+        words: u8,
+        slot: usize,
+        allocate: &mut impl FnMut(&Shape) -> Result<C, GpuError>,
+    ) -> Result<Self, GpuError> {
+        let shape = Box::new(Shape::release_snapshot_slot(words)?);
+        let slot_bytes = fits(&shape)?.bytes();
+        let _span = tracing::info_span!("continuation.snapshot.allocate", slot, words).entered();
+        let context = allocate(&shape)?;
+        Ok(Self {
+            words,
+            shape,
+            slot_bytes,
+            context,
+        })
+    }
+}
+
+enum StreamSlots<C = ProofContext> {
     Single,
     Rotating {
-        shape: Box<Shape>,
-        slot_bytes: u64,
-        contexts: Vec<ProofContext>,
+        max_words: u8,
+        slots: [Option<StreamSlot<C>>; SNAPSHOT_SLOTS],
     },
 }
 
-impl StreamSlots {
-    fn new(
-        role: Role,
-        words: u8,
-        mut allocate: impl FnMut(&Shape) -> Result<Device, GpuError>,
-    ) -> Result<Self, GpuError> {
-        if role == Role::Single {
-            return Ok(Self::Single);
-        }
-        let shape = Box::new(Shape::release_snapshot_slot(words)?);
-        let slot_bytes = fits(&shape)?.bytes();
-        let mut contexts = Vec::with_capacity(SNAPSHOT_SLOTS);
-        for slot in 0..SNAPSHOT_SLOTS {
-            let _span = tracing::info_span!("continuation.snapshot.allocate", slot).entered();
-            contexts.push(allocate(&shape)?.begin()?);
-        }
-        Ok(Self::Rotating {
-            shape,
-            slot_bytes,
-            contexts,
-        })
-    }
-
-    fn budget(&self, role: Role) -> Result<u64, Refusal> {
-        match (self, role) {
-            (Self::Single, Role::Single) => Ok(0),
-            (Self::Rotating { slot_bytes, .. }, Role::First | Role::Middle | Role::Last) => {
-                slot_bytes
-                    .checked_mul(SNAPSHOT_SLOTS as u64)
-                    .ok_or(Refusal::Overflow)
+impl<C> StreamSlots<C> {
+    fn allocated_bytes(&self) -> Result<u64, Refusal> {
+        match self {
+            Self::Single => Ok(0),
+            Self::Rotating { slots, .. } => {
+                let mut total = 0_u64;
+                for slot in slots.iter().flatten() {
+                    total = total
+                        .checked_add(slot.slot_bytes)
+                        .ok_or(Refusal::Overflow)?;
+                }
+                Ok(total)
             }
-            _ => Err(Refusal::ContinuationSnapshotShape),
         }
     }
 
+    fn needs_upgrade(
+        stream: Option<&Self>,
+        role: Role,
+        needed_slots: usize,
+        target_words: u8,
+    ) -> bool {
+        match stream {
+            Some(Self::Rotating { max_words, slots }) => {
+                role.has_output()
+                    && (target_words > *max_words
+                        || slots
+                            .iter()
+                            .take(needed_slots)
+                            .flatten()
+                            .any(|slot| slot.words < target_words.max(*max_words)))
+            }
+            None | Some(Self::Single) => false,
+        }
+    }
+
+    fn ensure(
+        stream: &mut Option<Self>,
+        role: Role,
+        needed_slots: usize,
+        target_words: Option<u8>,
+        live_slot: [bool; SNAPSHOT_SLOTS],
+        allocate: &mut impl FnMut(&Shape) -> Result<C, GpuError>,
+        finish: &mut impl FnMut(C) -> Result<(), GpuError>,
+    ) -> Result<u64, GpuError> {
+        if role == Role::Single {
+            if needed_slots != 0 || target_words.is_some() {
+                return Err(Refusal::ContinuationSnapshotShape.into());
+            }
+            match stream {
+                None => *stream = Some(Self::Single),
+                Some(Self::Single) => {}
+                Some(Self::Rotating { .. }) => {
+                    return Err(Refusal::ContinuationSnapshotShape.into());
+                }
+            }
+            return Ok(0);
+        }
+        let target_words = target_words.ok_or(Refusal::ContinuationSnapshotShape)?;
+        if needed_slots == 0 || needed_slots > SNAPSHOT_SLOTS {
+            return Err(Refusal::ContinuationSnapshotShape.into());
+        }
+        let rotating = stream.get_or_insert_with(|| Self::Rotating {
+            max_words: target_words,
+            slots: [None, None, None],
+        });
+        let Self::Rotating { max_words, slots } = rotating else {
+            return Err(Refusal::ContinuationSnapshotShape.into());
+        };
+        let next_max = (*max_words).max(target_words);
+        *max_words = next_max;
+        for (index, slot) in slots.iter_mut().enumerate().take(needed_slots) {
+            let replace = match slot.as_ref() {
+                None => true,
+                Some(existing) => {
+                    role.has_output()
+                        && !live_slot.get(index).copied().unwrap_or(false)
+                        && existing.words < next_max
+                }
+            };
+            if !replace {
+                continue;
+            }
+            if let Some(old) = slot.take() {
+                finish(old.context)?;
+            }
+            *slot = Some(StreamSlot::new(next_max, index, allocate)?);
+        }
+        rotating.allocated_bytes().map_err(Into::into)
+    }
+
+    fn finish_all(
+        self,
+        finish: &mut impl FnMut(C) -> Result<(), GpuError>,
+    ) -> Result<(), GpuError> {
+        let Self::Rotating { slots, .. } = self else {
+            return Ok(());
+        };
+        let mut first_error = None;
+        for slot in slots.into_iter().flatten() {
+            if let Err(error) = finish(slot.context) {
+                let _ = first_error.get_or_insert(error);
+            }
+        }
+        match first_error {
+            None => Ok(()),
+            Some(error) => Err(error),
+        }
+    }
+}
+
+impl StreamSlots<ProofContext> {
     fn reserve(&self, commit: CheckedCommitShape) -> Result<ContinuationRows, FoldedWhirError> {
-        let Self::Rotating {
-            shape, contexts, ..
-        } = self
-        else {
+        let Self::Rotating { slots, .. } = self else {
             return Err(FoldedWhirError::Geometry);
         };
-        let slots = shape
-            .continuation_snapshot_slots()
-            .ok_or(FoldedWhirError::Geometry)?;
-        for (index, context) in contexts.iter().enumerate() {
-            match slots.reserve(context, commit.clone()) {
+        let commit_words = u8::try_from(
+            commit
+                .plan()
+                .geometry()
+                .log_rows
+                .checked_add(LOG_ROW_WORDS)
+                .ok_or(FoldedWhirError::Geometry)?,
+        )
+        .map_err(|_| FoldedWhirError::Geometry)?;
+        let mut matched_capacity = false;
+        for (index, slot) in slots.iter().enumerate() {
+            let Some(slot) = slot else {
+                continue;
+            };
+            if slot.words < commit_words {
+                continue;
+            }
+            matched_capacity = true;
+            let layout = slot
+                .shape
+                .continuation_snapshot_slots()
+                .ok_or(FoldedWhirError::Geometry)?;
+            match layout.reserve(&slot.context, commit.clone()) {
                 Ok(rows) => return Ok(rows.in_physical_slot(index)),
                 Err(FoldedWhirError::Claimed) => {}
                 Err(error) => return Err(error),
             }
         }
-        Err(FoldedWhirError::Claimed)
+        if matched_capacity {
+            Err(FoldedWhirError::Claimed)
+        } else {
+            Err(FoldedWhirError::Geometry)
+        }
     }
 }
 
@@ -171,21 +292,18 @@ impl Debug for SnapshotRegistry {
 }
 
 impl SnapshotRegistry {
+    pub(crate) fn allocated_stream_snapshot_bytes(&self) -> u64 {
+        match &lock(&self.state).stream {
+            Some(stream) => stream.allocated_bytes().unwrap_or(0),
+            None => 0,
+        }
+    }
+
     pub(crate) fn finish_checked(&self) -> Result<(), GpuError> {
-        let stream = lock(&self.state).stream.take();
-        let Some(StreamSlots::Rotating { contexts, .. }) = stream else {
+        let Some(stream) = lock(&self.state).stream.take() else {
             return Ok(());
         };
-        let mut first_error = None;
-        for context in contexts {
-            if let Err(error) = context.finish_owned_device() {
-                let _ = first_error.get_or_insert(error);
-            }
-        }
-        match first_error {
-            None => Ok(()),
-            Some(error) => Err(error),
-        }
+        stream.finish_all(&mut ProofContext::finish_owned_device)
     }
 
     pub(super) fn allocate_advice_generation(&self) -> u64 {
@@ -460,16 +578,21 @@ impl ResidentSnapshot for CudaSnapshot {
 }
 
 impl CudaSession<'_> {
-    // Allocate the full rotation when the stream installs so no later cut allocates mid-block.
-    pub(crate) fn stream_snapshot_budget(&self, role: Role, words: u8) -> Result<u64, GpuError> {
-        let mut registry = lock(&self.snapshots.state);
-        if let Some(stream) = &registry.stream {
-            return stream.budget(role).map_err(Into::into);
-        }
-        let stream = StreamSlots::new(role, words, |slot| Device::new(0, slot))?;
-        let bytes = stream.budget(role)?;
-        registry.stream = Some(stream);
-        Ok(bytes)
+    pub(crate) fn stream_snapshot_slot_bytes(words: u8) -> Result<u64, Refusal> {
+        Ok(fits(&Shape::release_snapshot_slot(words)?)?.bytes())
+    }
+
+    /// Ensures the stream owns `needed_slots` snapshot arenas sized for
+    /// `target_words`, freeing any non-live smaller slot before allocating its
+    /// replacement while leaving live incoming leases untouched.
+    pub(crate) fn ensure_stream_snapshots(
+        &self,
+        role: Role,
+        needed_slots: usize,
+        target_words: Option<u8>,
+    ) -> Result<u64, GpuError> {
+        self.snapshots
+            .ensure_stream_snapshots(role, needed_slots, target_words)
     }
 
     /// Reserves one physical snapshot slot, waiting outside any device work
@@ -667,4 +790,222 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn device(error: impl Error + Send + Sync + 'static) -> BinaryJoltProverError {
     BinaryJoltProverError::Device(Box::new(error))
+}
+
+impl SnapshotRegistry {
+    fn ensure_stream_snapshots(
+        &self,
+        role: Role,
+        needed_slots: usize,
+        target_words: Option<u8>,
+    ) -> Result<u64, GpuError> {
+        let mut registry = lock(&self.state);
+        if role != Role::Single {
+            let target = target_words.ok_or(Refusal::ContinuationSnapshotShape)?;
+            if StreamSlots::needs_upgrade(registry.stream.as_ref(), role, needed_slots, target) {
+                while registry.retiring != 0 {
+                    registry = tracing::info_span!("continuation.snapshot.wait").in_scope(|| {
+                        self.released
+                            .wait(registry)
+                            .unwrap_or_else(PoisonError::into_inner)
+                    });
+                }
+            }
+        }
+        registry
+            .live
+            .retain(|entry| entry.lease.strong_count() != 0);
+        let mut live_slot = [false; SNAPSHOT_SLOTS];
+        for entry in &registry.live {
+            if let Some(flag) = live_slot.get_mut(entry.key.physical_slot) {
+                *flag = true;
+            }
+        }
+        StreamSlots::ensure(
+            &mut registry.stream,
+            role,
+            needed_slots,
+            target_words,
+            live_slot,
+            &mut |slot| Device::new(0, slot)?.begin(),
+            &mut ProofContext::finish_owned_device,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "unit tests unwrap fixed stream slot shapes and budgets"
+    )]
+
+    use std::cell::RefCell;
+
+    use super::{fits, CudaSession, GpuError, Refusal, Role, Shape, StreamSlots, SNAPSHOT_SLOTS};
+    use crate::device::DEVICE_BYTES;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum SlotEvent {
+        Alloc(u64),
+        Free(u64),
+    }
+
+    fn slot_bytes(words: u8) -> u64 {
+        CudaSession::stream_snapshot_slot_bytes(words).unwrap()
+    }
+
+    // keep: (a) stream snapshot slots start at cut 0's actual exponent, grow across a power of two without disturbing live incoming slots, free smaller slots before allocating replacements, and admit exponent 26 through fits
+    #[test]
+    fn stream_snapshot_slots_grow_across_power_of_two_and_admit_exponent_26() {
+        let events: RefCell<Vec<SlotEvent>> = RefCell::new(Vec::new());
+        let mut alloc = |shape: &Shape| -> Result<u64, GpuError> {
+            let bytes = fits(shape)?.bytes();
+            events.borrow_mut().push(SlotEvent::Alloc(bytes));
+            Ok(bytes)
+        };
+        let mut finish = |bytes: u64| -> Result<(), GpuError> {
+            events.borrow_mut().push(SlotEvent::Free(bytes));
+            Ok(())
+        };
+
+        let (s5, s6) = (slot_bytes(5), slot_bytes(6));
+        let mut slots: Option<StreamSlots<u64>> = None;
+        let bytes0 = StreamSlots::ensure(
+            &mut slots,
+            Role::First,
+            1,
+            Some(5),
+            [false; SNAPSHOT_SLOTS],
+            &mut alloc,
+            &mut finish,
+        )
+        .unwrap();
+        assert_eq!(bytes0, s5);
+        assert_eq!(*events.borrow(), vec![SlotEvent::Alloc(s5)]);
+
+        assert!(StreamSlots::needs_upgrade(
+            slots.as_ref(),
+            Role::Middle,
+            2,
+            6
+        ));
+        let bytes1 = StreamSlots::ensure(
+            &mut slots,
+            Role::Middle,
+            2,
+            Some(6),
+            [true, false, false],
+            &mut alloc,
+            &mut finish,
+        )
+        .unwrap();
+        assert_eq!(bytes1, s5 + s6);
+        assert_eq!(
+            *events.borrow(),
+            vec![SlotEvent::Alloc(s5), SlotEvent::Alloc(s6)]
+        );
+
+        assert!(StreamSlots::needs_upgrade(
+            slots.as_ref(),
+            Role::Middle,
+            3,
+            6
+        ));
+        let bytes2 = StreamSlots::ensure(
+            &mut slots,
+            Role::Middle,
+            3,
+            Some(6),
+            [false, true, false],
+            &mut alloc,
+            &mut finish,
+        )
+        .unwrap();
+        assert_eq!(bytes2, 3 * s6);
+        assert_eq!(
+            *events.borrow(),
+            vec![
+                SlotEvent::Alloc(s5),
+                SlotEvent::Alloc(s6),
+                SlotEvent::Free(s5),
+                SlotEvent::Alloc(s6),
+                SlotEvent::Alloc(s6),
+            ]
+        );
+
+        assert!(!StreamSlots::needs_upgrade(
+            slots.as_ref(),
+            Role::Last,
+            3,
+            6
+        ));
+        let bytes3 = StreamSlots::ensure(
+            &mut slots,
+            Role::Last,
+            3,
+            Some(6),
+            [false, false, true],
+            &mut alloc,
+            &mut finish,
+        )
+        .unwrap();
+        assert_eq!(bytes3, 3 * s6);
+        assert_eq!(events.borrow().len(), 5);
+
+        slots.take().unwrap().finish_all(&mut finish).unwrap();
+        assert_eq!(
+            *events.borrow(),
+            vec![
+                SlotEvent::Alloc(s5),
+                SlotEvent::Alloc(s6),
+                SlotEvent::Free(s5),
+                SlotEvent::Alloc(s6),
+                SlotEvent::Alloc(s6),
+                SlotEvent::Free(s6),
+                SlotEvent::Free(s6),
+                SlotEvent::Free(s6),
+            ]
+        );
+
+        let mut busy_slots: Option<StreamSlots<u64>> = None;
+        assert_eq!(
+            StreamSlots::ensure(
+                &mut busy_slots,
+                Role::First,
+                1,
+                Some(5),
+                [false; SNAPSHOT_SLOTS],
+                &mut alloc,
+                &mut finish,
+            )
+            .unwrap(),
+            s5
+        );
+        let events_before_busy = events.borrow().len();
+        let mut fail_busy = |_: u64| -> Result<(), GpuError> { Err(GpuError::Busy { ordinal: 0 }) };
+        assert!(matches!(
+            StreamSlots::ensure(
+                &mut busy_slots,
+                Role::Middle,
+                2,
+                Some(6),
+                [false; SNAPSHOT_SLOTS],
+                &mut alloc,
+                &mut fail_busy,
+            ),
+            Err(GpuError::Busy { ordinal: 0 })
+        ));
+        assert_eq!(events.borrow().len(), events_before_busy);
+        busy_slots.take().unwrap().finish_all(&mut finish).unwrap();
+
+        let slot26 = slot_bytes(26);
+        let mut small_cut = Shape::new(12, 2, Vec::new());
+        small_cut.external_oracles(slot26 * SNAPSHOT_SLOTS as u64);
+        assert!(fits(&small_cut).is_ok());
+
+        let mut oversized_cut = Shape::new(12, 2, Vec::new());
+        oversized_cut.external_oracles(DEVICE_BYTES);
+        assert!(matches!(fits(&oversized_cut), Err(Refusal::Exceeds { .. })));
+    }
 }

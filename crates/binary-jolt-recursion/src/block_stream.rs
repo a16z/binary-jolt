@@ -8,8 +8,6 @@ use binary_jolt_prover::{
     },
     prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
 };
-#[cfg(feature = "test-utils")]
-use binary_jolt_tracer::segment::{Checkpoint, ScoutFootprint};
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 use binary_jolt_tracer::transpile::{NativeSegmentOptions, NativeSegmentProgram, TranspileError};
 use binary_jolt_tracer::{
@@ -217,190 +215,37 @@ pub(super) enum PreparedProgram<'a> {
 
 pub(super) struct PreparedBlock<'a> {
     pub(super) admitted: PreparedProgram<'a>,
-    pub(super) plans: Option<Vec<PlannedChunk>>,
     #[cfg(feature = "cuda-plan")]
     pub(super) prestarted: Option<PreStartedScout>,
 }
 
 impl PreparedBlock<'static> {
-    fn owned(admitted: AdmittedBlockProgram, plans: Option<Vec<PlannedChunk>>) -> Self {
+    fn owned(admitted: AdmittedBlockProgram) -> Self {
         Self {
             admitted: PreparedProgram::Owned(Box::new(admitted)),
-            plans,
             #[cfg(feature = "cuda-plan")]
             prestarted: None,
         }
     }
 }
 
-/// Default host-memory ceiling for retaining scouted cuts across device setup (8 GiB).
-#[cfg(feature = "test-utils")]
-pub const DEFAULT_SCOUT_RETENTION_MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
-
-/// Host-memory policy for keeping scouted cuts across device setup.
-#[cfg(feature = "test-utils")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScoutRetention {
-    /// Keep scouted cuts while their accounted host footprint stays within `max_bytes`.
-    /// When any cut would exceed `max_bytes` (or host reservation fails), release all
-    /// retained cuts immediately and finish sizing for live two-pass proving.
-    Bounded { max_bytes: u64 },
-    /// Drop each cut immediately after sizing and re-execute on the live stream.
-    Disabled,
-}
-
-#[cfg(feature = "test-utils")]
-impl Default for ScoutRetention {
-    fn default() -> Self {
-        Self::Bounded {
-            max_bytes: DEFAULT_SCOUT_RETENTION_MAX_BYTES,
-        }
-    }
-}
-
-/// Typed result of applying a [`ScoutRetention`] policy during scouting.
-#[cfg(feature = "test-utils")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScoutRetentionOutcome {
-    /// Every cut stayed within `limit_bytes` and is retained for single-pass proving.
-    Retained { bytes: u64, limit_bytes: u64 },
-    /// Proving uses the live stream without retaining scout plans.
-    Disabled,
-    /// The first cut that exceeded the budget. Missing bytes mean accounting
-    /// or allocation failed before a total could be established.
-    FallbackToLive {
-        cut: usize,
-        bytes: Option<u64>,
-        limit_bytes: u64,
-    },
-}
-
-#[cfg(feature = "test-utils")]
-impl ScoutRetentionOutcome {
-    pub const fn is_retained(self) -> bool {
-        matches!(self, Self::Retained { .. })
-    }
-}
-
-#[cfg(feature = "test-utils")]
-struct RetentionState {
-    plans: Vec<PlannedChunk>,
-    footprint: ScoutFootprint,
-    metadata: usize,
-    bytes: u64,
-    limit_bytes: u64,
-}
-
-#[cfg(feature = "test-utils")]
-impl RetentionState {
-    fn charge(&mut self, cut: &PlannedChunk) -> Option<u64> {
-        self.plans.try_reserve(1).ok()?;
-        let mut offsets = cut.fragment_offsets();
-        let (_, first) = offsets.next()?;
-        // Budget a checkpoint per descriptor and double the logical offset
-        // storage for vector growth. Split tails share a slab across cuts.
-        let fragments = offsets.count().checked_add(1)?.max(4);
-        let per_fragment = size_of::<Checkpoint>().checked_add(size_of_val(first))?;
-        let metadata = fragments.checked_mul(2)?.checked_mul(per_fragment)?;
-        self.metadata = self
-            .metadata
-            .checked_add(metadata)?
-            .checked_add(size_of::<PlannedChunk>())?;
-        let plans = self
-            .plans
-            .capacity()
-            .checked_mul(size_of::<PlannedChunk>())?;
-        let bytes = self.footprint.bytes(self.plans.len() + 1)?;
-        u64::try_from(bytes.checked_add(self.metadata)?.checked_add(plans)?).ok()
-    }
-}
-
-enum RetentionCollector {
-    Live,
-    #[cfg(feature = "test-utils")]
-    Active(RetentionState),
-    #[cfg(feature = "test-utils")]
-    Fallback(ScoutRetentionOutcome),
-}
-
-impl RetentionCollector {
-    fn collect(&mut self, cut: PlannedChunk) {
-        let chunk = cut.index();
-        let plans: Option<&mut Vec<PlannedChunk>> = match self {
-            Self::Live => None,
-            #[cfg(feature = "test-utils")]
-            Self::Fallback(_) => None,
-            #[cfg(feature = "test-utils")]
-            Self::Active(state) => {
-                let bytes = tracing::info_span!("continuation.block.pre.account_cut", chunk)
-                    .in_scope(|| state.charge(&cut));
-                let limit_bytes = state.limit_bytes;
-                let Some(total) = bytes.filter(|&n| n <= limit_bytes) else {
-                    let _span =
-                        tracing::info_span!("continuation.block.pre.release_retained", chunk)
-                            .entered();
-                    drop(cut);
-                    *self = Self::Fallback(ScoutRetentionOutcome::FallbackToLive {
-                        cut: chunk,
-                        bytes,
-                        limit_bytes,
-                    });
-                    return;
-                };
-                state.bytes = total;
-                Some(&mut state.plans)
-            }
-        };
-        if let Some(plans) = plans {
-            tracing::info_span!("continuation.block.pre.retain_cut", chunk)
-                .in_scope(|| plans.push(cut));
-        } else {
-            tracing::info_span!("continuation.block.pre.release_cut", chunk).in_scope(|| drop(cut));
-        }
-    }
-}
-
-enum ScoutPurpose {
-    Sizing,
-    #[cfg(feature = "test-utils")]
-    Proof(ScoutRetention),
-}
-
 struct ScoutResult {
     execution: ScoutedExecution,
     elapsed: Duration,
     admitted: AdmittedBlockProgram,
-    #[cfg(feature = "test-utils")]
-    plans: Option<Vec<PlannedChunk>>,
-    #[cfg(feature = "test-utils")]
-    retention: ScoutRetentionOutcome,
 }
 
 /// The original request owns the inputs and borrows the same advice and RAM
-/// schedule through assembly. Plans cannot be paired with another request and
-/// drop when this block is proved or dropped.
-#[cfg(feature = "test-utils")]
+/// schedule through live streaming assembly.
+#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
 pub struct ScoutedBlock<'a> {
     request: ProgramRequest<'a>,
     prepared: PreparedBlock<'a>,
-    retention: ScoutRetentionOutcome,
-    #[cfg(feature = "cuda-plan")]
-    streaming: Option<Streaming<'a>>,
+    streaming: Streaming<'a>,
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(all(feature = "cuda-plan", feature = "test-utils"))]
 impl ScoutedBlock<'_> {
-    pub fn preprocessing(&self) -> &ProverPreprocessing<WhirBits> {
-        match &self.prepared.admitted {
-            PreparedProgram::Owned(admitted) => admitted.preprocessing(),
-            PreparedProgram::Borrowed(admitted) => admitted.preprocessing(),
-        }
-    }
-
-    pub const fn retention(&self) -> ScoutRetentionOutcome {
-        self.retention
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "same backend, marker session and observers as the live stream"
@@ -408,31 +253,18 @@ impl ScoutedBlock<'_> {
     pub fn prove_with_backend_markers(
         self,
         admission: &Admission,
-        proving: &impl ProvingBackend<Sink = ClearSends>,
+        _proving: &impl ProvingBackend<Sink = ClearSends>,
         run: &str,
         workload: &str,
         route: &str,
         observe: impl FnMut(BlockChunkTiming, BlockChunkWire<'_>) -> PipelineResult<()>,
         emit_marker: impl FnMut(Value) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
-        #[cfg(feature = "cuda-plan")]
-        if let Some(planner) = self.streaming {
-            return planner.prove(
-                self.request,
-                self.prepared,
-                admission,
-                (run, workload, route),
-                observe,
-                emit_marker,
-            );
-        }
-        self.request.prove_markers_inner(
-            Some(self.prepared),
+        self.streaming.prove(
+            self.request,
+            self.prepared,
             admission,
-            (proving, &Fixed),
-            run,
-            workload,
-            route,
+            (run, workload, route),
             observe,
             emit_marker,
         )
@@ -587,39 +419,8 @@ impl ProgramRequest<'_> {
             &PlannedChunk,
         ) -> PipelineResult<()>,
     ) -> PipelineResult<(ScoutedExecution, Duration, AdmittedBlockProgram)> {
-        let result = self.scout(admission, observe, ScoutPurpose::Sizing)?;
+        let result = self.scout(admission, observe)?;
         Ok((result.execution, result.elapsed, result.admitted))
-    }
-}
-
-#[cfg(feature = "test-utils")]
-impl<'a> ProgramRequest<'a> {
-    /// Size a flat proof, retaining scouted cuts while their accounted host
-    /// footprint stays within `retention`'s ceiling. If any cut would exceed
-    /// that ceiling (or host reservation fails), all retained cuts are dropped
-    /// immediately and proving falls back to the live backpressured stream.
-    pub fn scout_for_proof(
-        self,
-        admission: &Admission,
-        retention: ScoutRetention,
-        observe: impl FnMut(
-            &ProverPreprocessing<WhirBits>,
-            &Statement,
-            &PlannedChunk,
-        ) -> PipelineResult<()>,
-    ) -> PipelineResult<(ScoutedExecution, ScoutedBlock<'a>)> {
-        let request = tracing::info_span!("continuation.block.pre.clone").in_scope(|| self.clone());
-        let result = request.scout(admission, observe, ScoutPurpose::Proof(retention))?;
-        Ok((
-            result.execution,
-            ScoutedBlock {
-                request: self,
-                prepared: PreparedBlock::owned(result.admitted, result.plans),
-                retention: result.retention,
-                #[cfg(feature = "cuda-plan")]
-                streaming: None,
-            },
-        ))
     }
 }
 
@@ -632,7 +433,6 @@ impl ProgramRequest<'_> {
             &Statement,
             &PlannedChunk,
         ) -> PipelineResult<()>,
-        purpose: ScoutPurpose,
     ) -> PipelineResult<ScoutResult> {
         let ProgramRequest {
             program,
@@ -673,27 +473,7 @@ impl ProgramRequest<'_> {
             .with_untrusted_advice(advice, chunk_cap)?;
         let (cutter, _) = builder.into_scout_stages()?;
         drop(setup);
-        let (mut retention, require_output) = match purpose {
-            ScoutPurpose::Sizing => (RetentionCollector::Live, !genesis.device.outputs.is_empty()),
-            #[cfg(feature = "test-utils")]
-            ScoutPurpose::Proof(ScoutRetention::Disabled) => (RetentionCollector::Live, true),
-            #[cfg(feature = "test-utils")]
-            ScoutPurpose::Proof(ScoutRetention::Bounded { max_bytes }) => (
-                RetentionCollector::Active(RetentionState {
-                    plans: Vec::new(),
-                    footprint: ScoutFootprint::default(),
-                    metadata: 0,
-                    bytes: 0,
-                    limit_bytes: max_bytes,
-                }),
-                true,
-            ),
-        };
-        #[cfg(feature = "test-utils")]
-        let footprint = match &retention {
-            RetentionCollector::Active(state) => Some(state.footprint.clone()),
-            _ => None,
-        };
+        let require_output = !genesis.device.outputs.is_empty();
         let _span = tracing::info_span!("continuation.block.pre.scout").entered();
         let next_cut =
             |chunk: usize| tracing::info_span!("continuation.block.pre.scout_cut", chunk).entered();
@@ -701,16 +481,9 @@ impl ProgramRequest<'_> {
         let started = Instant::now();
         let traced = cutter.plan_execution(
             |domains, image| -> PipelineResult<Scout> {
-                let scout = tracing::info_span!("continuation.block.pre.scout_start")
+                tracing::info_span!("continuation.block.pre.scout_start")
                     .in_scope(|| source.start(domains, image))
-                    .map_err(|error| -> Box<dyn Error> { error })?;
-                #[cfg(feature = "test-utils")]
-                if let Some(observer) = footprint {
-                    let mut scout = scout;
-                    scout.track_retention(&observer);
-                    return Ok(scout);
-                }
-                Ok(scout)
+                    .map_err(|error| -> Box<dyn Error> { error })
             },
             |scout| {
                 let _span = tracing::info_span!("continuation.block.pre.halt_io").entered();
@@ -726,7 +499,8 @@ impl ProgramRequest<'_> {
                 let terminal = cut.is_terminal();
                 tracing::info_span!("continuation.block.pre.size_cut", chunk)
                     .in_scope(|| observe(&program.preprocessing, &genesis, &cut))?;
-                retention.collect(cut);
+                tracing::info_span!("continuation.block.pre.release_cut", chunk)
+                    .in_scope(|| drop(cut));
                 drop(active.take());
                 if !terminal {
                     active = Some(next_cut(chunk + 1));
@@ -736,44 +510,10 @@ impl ProgramRequest<'_> {
         );
         let elapsed = started.elapsed();
         let execution = traced?.ok_or("block scout stopped before the terminal cut")?;
-        #[cfg(feature = "test-utils")]
-        let outcome = match &retention {
-            RetentionCollector::Active(state) => ScoutRetentionOutcome::Retained {
-                bytes: state.bytes,
-                limit_bytes: state.limit_bytes,
-            },
-            RetentionCollector::Fallback(outcome) => *outcome,
-            RetentionCollector::Live => ScoutRetentionOutcome::Disabled,
-        };
-        #[cfg(feature = "test-utils")]
-        let plans: Option<Vec<PlannedChunk>> = match retention {
-            RetentionCollector::Live | RetentionCollector::Fallback(_) => None,
-            RetentionCollector::Active(state) => Some(state.plans),
-        };
-        #[cfg(feature = "test-utils")]
-        if let Some(cuts) = &plans {
-            let last = cuts.len().checked_sub(1).ok_or_else(|| CutRefusal {
-                index: 0,
-                check: "missing terminal scout cut".into(),
-            })?;
-            for (index, cut) in cuts.iter().enumerate() {
-                if cut.index() != index || cut.is_terminal() != (index == last) {
-                    return Err(CutRefusal {
-                        index,
-                        check: "scout cut order or terminal position".into(),
-                    }
-                    .into());
-                }
-            }
-        }
         Ok(ScoutResult {
             execution,
             elapsed,
             admitted,
-            #[cfg(feature = "test-utils")]
-            plans,
-            #[cfg(feature = "test-utils")]
-            retention: outcome,
         })
     }
 }
@@ -865,7 +605,7 @@ impl ProgramRequest<'_> {
         emit_marker: impl FnMut(Value) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
         self.prove_markers_inner(
-            Some(PreparedBlock::owned(admitted, None)),
+            Some(PreparedBlock::owned(admitted)),
             admission,
             (proving, &Fixed),
             run,
@@ -1174,41 +914,6 @@ impl BlockSource<'_> {
         }
     }
 
-    #[cfg(test)]
-    #[cfg_attr(
-        all(feature = "cuda-plan", feature = "test-utils"),
-        expect(
-            clippy::too_many_arguments,
-            reason = "test wrapper keeps the legacy assemble signature for public block tests"
-        )
-    )]
-    fn assemble<P: CutPlanner>(
-        self,
-        builder: ChunkBuilder<'_, WhirBits>,
-        start: impl FnOnce(&Self, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
-        plans: (Option<Vec<PlannedChunk>>, &P),
-        #[cfg(all(feature = "cuda-plan", feature = "test-utils"))] prestarted: Option<
-            PreStartedScout,
-        >,
-        purpose: StreamPurpose<'_>,
-        expected: Option<&[ChunkCut]>,
-        publish: &mut dyn FnMut(PreparedChunk<P::Plan>) -> StreamResult<()>,
-    ) -> StreamResult<()> {
-        #[cfg(all(feature = "cuda-plan", not(feature = "test-utils")))]
-        let prestarted = None;
-        self.assemble_stream(
-            builder,
-            start,
-            plans,
-            #[cfg(feature = "cuda-plan")]
-            prestarted,
-            purpose,
-            expected,
-            None,
-            publish,
-        )
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "stream assembly keeps builder, start callback, optional prestarted scout, planner, counters, and publisher explicit"
@@ -1217,7 +922,7 @@ impl BlockSource<'_> {
         self,
         builder: ChunkBuilder<'_, WhirBits>,
         start: impl FnOnce(&Self, RecordDomains, &[(u64, u64)]) -> StreamResult<Scout> + Send,
-        (plans, planner): (Option<Vec<PlannedChunk>>, &P),
+        planner: &P,
         #[cfg(feature = "cuda-plan")] prestarted: Option<PreStartedScout>,
         purpose: StreamPurpose<'_>,
         expected: Option<&[ChunkCut]>,
@@ -1267,13 +972,6 @@ impl BlockSource<'_> {
             drop(active);
             publish((witness, geometry, declared, plan))
         };
-        if let Some(plans) = plans {
-            drop(cutter);
-            for cut in plans {
-                assemble(cut, &mut || {})?;
-            }
-            return Ok(());
-        }
         #[cfg(feature = "cuda-plan")]
         if let Some(mut prestarted) = prestarted {
             drop(cutter);
