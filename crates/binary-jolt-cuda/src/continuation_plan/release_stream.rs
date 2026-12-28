@@ -68,7 +68,9 @@ pub(crate) fn working_envelope_bytes(
     });
     let cap_aligned = cap - (cap % ALIGN);
     let target = plan_bytes.saturating_add((plan_bytes / 10).clamp(1536 << 20, 2 << 30));
-    let target_aligned = target.checked_next_multiple_of(ALIGN).unwrap_or(cap_aligned);
+    let target_aligned = target
+        .checked_next_multiple_of(ALIGN)
+        .unwrap_or(cap_aligned);
     target_aligned.min(cap_aligned).max(plan_bytes)
 }
 
