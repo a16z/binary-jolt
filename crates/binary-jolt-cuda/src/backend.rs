@@ -109,8 +109,6 @@ use crate::device::whir::{
 #[cfg(feature = "cuda")]
 use crate::device::whir::{ReduceGate, StagedIngress};
 use crate::device::DeviceTable;
-#[cfg(all(test, not(feature = "cuda")))]
-use crate::device::Refusal;
 use crate::device::{
     fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
     GpuError, HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs,
@@ -285,14 +283,6 @@ impl CudaBackend {
 
     pub(crate) fn arena_generation(&self) -> u64 {
         self.device.arena_generation()
-    }
-}
-
-#[cfg(all(test, not(feature = "cuda")))]
-impl CudaBackend {
-    /// A backend over [`Device::emulated`].
-    pub(crate) fn emulated(shape: &Shape) -> Result<Self, Refusal> {
-        Device::emulated(shape).map(|device| Self { device })
     }
 }
 

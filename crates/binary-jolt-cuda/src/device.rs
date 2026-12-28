@@ -16,8 +16,6 @@ mod plan;
 pub mod schedule;
 mod table;
 pub mod telemetry;
-#[cfg(all(test, not(feature = "cuda")))]
-pub(crate) use ffi::emulation;
 #[cfg(not(feature = "cuda"))]
 pub(crate) use ffi::unlinked as resident_unlinked;
 #[cfg(feature = "cuda")]
@@ -993,37 +991,6 @@ impl DeviceInner {
         self.uploads[1]
             .host
             .wrapping_byte_add(self.upload_slot_bytes())
-    }
-}
-
-#[cfg(all(test, not(feature = "cuda")))]
-impl Device {
-    /// A device that holds `shape`'s plan but no CUDA resources, for tests of
-    /// code that names a device and never submits work to it.
-    pub(crate) fn unallocated(shape: &Shape) -> Result<Self, Refusal> {
-        let inner = Arc::new(DeviceInner::empty(0, 0, fits(shape)?));
-        Ok(Self { inner })
-    }
-
-    /// A device for host tests of sessions: this thread's runtime calls succeed
-    /// ([`ffi::emulation`]), and the upload slots are leaked host memory. The
-    /// arena starts at address zero and holds nothing.
-    pub(crate) fn emulated(shape: &Shape) -> Result<Self, Refusal> {
-        ffi::emulation::enable();
-        let mut inner = DeviceInner::empty(0, 0, fits(shape)?);
-        let needed_uploads = upload_slab_bytes(&inner.plan, inner.whir_transfer_bytes);
-        let needed_uploads = needed_uploads.map_err(|_| Refusal::Overflow)?;
-        inner.arena_capacity =
-            usize::try_from(inner.plan.bytes()).map_err(|_| Refusal::Overflow)?;
-        for (index, slot) in inner.uploads.iter_mut().enumerate() {
-            let bytes = needed_uploads[index];
-            let words = bytes.div_ceil(8);
-            slot.host = vec![0_u64; words].leak().as_mut_ptr().cast();
-            inner.upload_capacities[index] = bytes;
-        }
-        Ok(Self {
-            inner: Arc::new(inner),
-        })
     }
 }
 
