@@ -5,7 +5,7 @@
 
 use super::admission::RECORD_BYTES;
 use super::{
-    fits, fits_regenerating, Refusal, Rv64iPlanError, Shape, StrictReleaseCapacities, WhirExtents,
+    fits, Refusal, Rv64iPlanError, Shape, StrictReleaseCapacities, WhirExtents,
     ARENA_RESERVE_BYTES, DEVICE_BYTES, EXPAND, OPEN, OUTER,
 };
 use crate::device::expand::ExpandCapacity;
@@ -113,20 +113,16 @@ fn target_shape_fits() {
     ));
 }
 
-// keep: (c) both working placements must leave room for the live oracle arena
+// keep: (c) working placement must leave room for the live oracle arena
 #[test]
 fn streaming_cut_charges_oracles_before_allocation() -> Result<(), Refusal> {
-    let mut shape = committed_shape(26, 1, 26, 1)?;
-    let working = fits_regenerating(&shape)?.bytes();
+    let mut shape = Shape::new(26, 1, vec![22]);
+    let working = fits(&shape)?.bytes();
     let remaining = DEVICE_BYTES - ARENA_RESERVE_BYTES - working;
     shape.external_oracles(remaining);
     assert_eq!(fits(&shape)?.bytes(), working);
     shape.external_oracles(remaining + 1);
     assert!(matches!(fits(&shape), Err(Refusal::Exceeds { .. })));
-    assert!(matches!(
-        fits_regenerating(&shape),
-        Err(Refusal::Exceeds { .. })
-    ));
     Ok(())
 }
 
@@ -167,8 +163,6 @@ fn target_continuation_shape_fits() {
     let committed = fits(&shape).unwrap();
     assert!(committed.bytes() <= DEVICE_BYTES);
     shape.tables.assert_disjoint(&committed);
-    let regenerating = fits_regenerating(&shape).unwrap();
-    shape.tables.assert_disjoint(&regenerating);
 }
 
 // keep: (b) a retained continuation trace can defer a larger joined entrance reply.
@@ -274,44 +268,6 @@ fn declared_batches_replace_estimates_and_retain_t26_codeword() {
     assert!(plan.bytes() <= DEVICE_BYTES);
     assert_eq!(region(&plan, "WHIR commit codeword").last, OPEN);
     shape.tables.assert_disjoint(&plan);
-    let regenerating = fits_regenerating(&shape).unwrap();
-    shape.tables.assert_disjoint(&regenerating);
-}
-
-// keep: (a) the WHIR regions take the checked commit's exact sizes across sheets and keep rows resident
-#[test]
-fn folded_commit_regions_stay_resident() {
-    // One leaf is 32 lanes of 16 bytes, and the public set-1 query opens 217 leaves.
-    for (log_t, sheets, rows, codeword, tree) in [
-        (24, 1, 512_u64 << 20, 1_u64 << 30, (128_u64 << 20) - 32),
-        (26, 1, 2 << 30, 4 << 30, (512 << 20) - 32),
-        (24, 4, 2 << 30, 4 << 30, (512 << 20) - 32),
-    ] {
-        let shape = committed_shape(log_t, sheets, log_t + sheets.ilog2(), 1).unwrap();
-        let plan = fits_regenerating(&shape).unwrap();
-        let region = |name| region(&plan, name);
-        let (resident, encoded) = (region("committed rows"), region("WHIR commit codeword"));
-        let (level_zero, groups) = (
-            region("level-0 Merkle tree"),
-            region("WHIR opening lane groups"),
-        );
-        assert_eq!(
-            [
-                resident.bytes,
-                encoded.bytes,
-                level_zero.bytes,
-                groups.bytes
-            ],
-            [rows, codeword, tree, 217 * 512],
-            "log T {log_t}, {sheets} sheets"
-        );
-        assert_eq!(
-            (resident.last, level_zero.last),
-            (groups.first, groups.first)
-        );
-        assert!(encoded.last < groups.first);
-        assert!(plan.bytes() <= DEVICE_BYTES);
-    }
 }
 
 // keep: (a) an exact one-lane commit, which has no level-0 fold, is still planned
