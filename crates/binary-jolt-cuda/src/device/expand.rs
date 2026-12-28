@@ -425,8 +425,13 @@ impl ExpandLayout {
         self.staged_at_commit
     }
 
-    pub(crate) fn input_tables(&self) -> [TableId<u64>; INPUTS] {
-        self.inputs
+    pub(crate) fn d2d_input_tables(&self) -> [TableId<u64>; 4] {
+        [
+            self.inputs[1],
+            self.inputs[2],
+            self.inputs[3],
+            self.inputs[4],
+        ]
     }
 
     /// The bytes of every expansion table.

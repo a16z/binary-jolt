@@ -7,7 +7,7 @@ use binary_jolt_verifier::{HashSuite, SuiteHasher};
 use rayon::prelude::*;
 use std::any::Any;
 use std::cmp::Reverse;
-#[cfg(test)]
+#[cfg(all(test, not(feature = "cuda")))]
 use std::error::Error;
 use std::mem::{self, size_of};
 use std::ptr;
@@ -291,8 +291,7 @@ impl StreamInputs {
         let Ok(origin) = self.origin(witness.layout(), bytecode) else {
             return false;
         };
-        let Ok(mut geometry) =
-            Geometry::new(witness.layout(), witness.cycle_count(), rows.len())
+        let Ok(mut geometry) = Geometry::new(witness.layout(), witness.cycle_count(), rows.len())
         else {
             return false;
         };

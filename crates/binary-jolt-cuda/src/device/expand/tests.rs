@@ -9,7 +9,9 @@ use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::continuation::{PrecomputedConstantSuffix, PrecomputedExpandInput};
 use binary_jolt_prover::plane::{BinaryJoltWitness, TraceRef, WitnessTraceRef};
 use binary_jolt_prover::state::BinaryProofState;
-use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program, PROGRAMS};
+#[cfg(feature = "cuda")]
+use binary_jolt_prover::test_programs::PROGRAMS;
+use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program};
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::statement::FamilyDescriptor;
@@ -1007,36 +1009,122 @@ fn stream_descriptor_bound_covers_canonical_and_gf_cuts() {
 #[cfg(not(feature = "cuda"))]
 #[test]
 fn commit_staged_expansion_inputs_stay_disjoint_and_release_leases() {
-    use crate::device::budget::fits_regenerating;
-    use crate::device::Device;
-
-    let (_, preprocessing, witness, _) = program_words_fixture_with_facts::<WhirBits>(
-        Program::ByteCopy,
-        10,
-        Program::ByteCopy.words(),
-        3,
-        ProgramMode::Committed,
-        Configuration::RV64I,
-    );
-    let families = FamilyDescriptor::new(witness.layout(), 10, &[], &[]).unwrap();
-    let geometry = BitsGeometry {
-        log_rows: families.placement().log_rows(),
+    use binary_jolt_arith::{integer::MOpcode, TraceExponent};
+    use binary_jolt_isa::DecodeMode;
+    use binary_jolt_prover::prover::{
+        admit_resident_statement, ProverPreprocessing, ResidentAdmissionSpec,
     };
-    let statics = preprocessing.verifier().program().metadata().geometry;
-    let commit = CheckedCommitShape::trace(
-        geometry,
-        ParameterSet::default(),
-        TraceOpening::Committed { statics },
+    use binary_jolt_trace::trace_adapt;
+    use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
+    use binary_jolt_verifier::bitz::bigint::BigintHeader;
+    use binary_jolt_verifier::statement::{CheckedInputs, Statement};
+    use binary_jolt_verifier::HashSuite;
+    use common::jolt_device::MemoryConfig;
+    use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
+
+    use crate::capability::RELEASE_CONFIGURATION;
+    use crate::device::budget::fits_regenerating;
+    use crate::device::{Device, StrictReleaseCapacities};
+
+    let row = rows::scoped_eth_block_for(RELEASE_CONFIGURATION, HashSuite::Sha3_256).unwrap();
+    let admission = Admission::admit(DescriptorPolicy::release(), &row.encode()).unwrap();
+    let words = [asm::addi(10, 0, 7), asm::jolt_success()];
+    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
+    let memory = MemoryConfig {
+        max_input_size: 8,
+        max_output_size: 8,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 8,
+        stack_size: 4096,
+        heap_size: 0x4000,
+        program_size: Some(4096),
+    };
+    let (pre, admitted) = ProverPreprocessing::<WhirBits>::new_advice_descriptor(
+        &elf,
+        memory,
+        DecodeMode::Strict,
+        (),
+        true,
+        RELEASE_CONFIGURATION,
+        &admission,
     )
-    .unwrap()
-    .with_hash_suite(preprocessing.hash_suite());
-    let mut shape = Shape::new(
-        10,
-        u32::try_from(families.placement().committed_sheets()).unwrap(),
-        Vec::new(),
-    );
-    shape.commit(&commit).unwrap();
-    shape.expand(ample(&witness)).unwrap();
+    .unwrap();
+    let entry_pc = admitted.image().entry_address;
+    let mut out = trace_adapt(
+        &elf,
+        &[],
+        &admitted.memory_config(),
+        DecodeMode::Strict,
+        pre.bytecode(),
+        &pre.image(),
+        entry_pc,
+    )
+    .unwrap();
+    let stall = *out.trace.facts.last().unwrap();
+    out.trace
+        .facts
+        .resize(out.trace.facts.len().max(256), stall);
+    let statement = Statement {
+        continuation: None,
+        device: out.device,
+    };
+    let log_t = out.trace.log_T();
+    let final_pc = out.trace.final_pc();
+    let base_checked = CheckedInputs::of_statement(
+        &pre,
+        &statement,
+        TraceExponent::try_from(u64::from(log_t)).unwrap(),
+        out.trace.log_K_ram,
+        final_pc,
+    )
+    .unwrap();
+    let witness = BinaryJoltWitness::from_captured_facts(
+        base_checked.layout().clone(),
+        pre.statics().bytecode.clone(),
+        &out.trace.facts,
+        pre.initial_ram(&base_checked),
+        &statement.device.memory_layout,
+        &out.trace.ports,
+        &out.trace.straddles,
+        out.trace.precompile_records,
+        None,
+    )
+    .unwrap();
+    let checked = admit_resident_statement(
+        &pre,
+        ResidentAdmissionSpec {
+            statement: &statement,
+            log_T: TraceExponent::try_from(u64::from(log_t)).unwrap(),
+            log_K_ram: out.trace.log_K_ram,
+            exponents: &[0; 8],
+            final_pc,
+            integer_counts: None,
+            bigint_header: Some(BigintHeader {
+                integer_counts: [0; MOpcode::ALL.len()],
+                counts: [0; 10],
+            }),
+            require_release_policy: true,
+        },
+    )
+    .unwrap();
+    let geometry = BitsGeometry {
+        log_rows: checked.families().placement().log_rows(),
+    };
+    let commit =
+        CheckedCommitShape::trace(geometry, ParameterSet::default(), checked.trace_opening())
+            .unwrap()
+            .with_hash_suite(pre.hash_suite());
+    let capacities = StrictReleaseCapacities::from_checked(&checked).unwrap();
+    let shape = Shape::strict_release(
+        &pre,
+        &checked,
+        &commit,
+        ample(&witness),
+        64,
+        capacities,
+        true,
+    )
+    .unwrap();
     let layout = shape.expand_layout().unwrap();
     assert!(layout.can_stage_at_commit());
 

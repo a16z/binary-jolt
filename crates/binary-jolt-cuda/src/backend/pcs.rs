@@ -31,8 +31,9 @@ use crate::device::whir::{
     self, FoldedAuxiliaryOracle, FoldedWhirError, RecordRows, RecordRowsLease, RowsClaim,
     WhirWorkspace,
 };
-use crate::device::expand::{ExpandLayout, Prebuilt};
-use crate::device::{expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, OpError};
+use crate::device::{
+    expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, OpError, TableId,
+};
 #[cfg(all(test, feature = "cuda"))]
 use crate::device::{CpuWords, GpuError};
 
@@ -182,9 +183,14 @@ impl CudaSession<'_> {
         rows: TraceRows<'a, CudaResidentRows>,
         compact: Option<CompactIngressInputs<'_>>,
         rects: &[Rect],
-        d2d_expand: Option<(&ExpandLayout, &Arc<PrecomputedExpandInput>)>,
-    ) -> Result<(TraceRows<'a, CudaResidentRows>, Option<[DeviceTable<u64>; 4]>), BinaryJoltProverError>
-    {
+        d2d_expand: Option<([TableId<u64>; 4], &Arc<PrecomputedExpandInput>)>,
+    ) -> Result<
+        (
+            TraceRows<'a, CudaResidentRows>,
+            Option<[DeviceTable<u64>; 4]>,
+        ),
+        BinaryJoltProverError,
+    > {
         let workspace = self.context.whir_workspace();
         let host = match rows {
             TraceRows::Host(host) => host,
@@ -308,10 +314,20 @@ impl CudaSession<'_> {
                     && (!self.shape.has_bitz_layouts()
                         || (self.is_strict() && checked.families().has_integer_records()))
             });
-        let d2d_expand = stage_layout.zip(prepared.as_ref().and_then(Prebuilt::precomputed));
-        let (staged, mut d2d_tables) = self
+        let d2d_expand = stage_layout
+            .zip(prepared.as_ref().and_then(|built| built.precomputed()))
+            .map(|(layout, pre)| (layout.d2d_input_tables(), pre));
+        let mut d2d_tables = None;
+        let staged = self
             .checked_ingress(checked, || {
-                self.stage_ingress_compact_with(TraceRows::Host(rows), compact, rects, d2d_expand)
+                let (staged, tables) = self.stage_ingress_compact_with(
+                    TraceRows::Host(rows),
+                    compact,
+                    rects,
+                    d2d_expand,
+                )?;
+                d2d_tables = tables;
+                Ok(staged)
             })
             .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
         let mut built = None;

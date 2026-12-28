@@ -396,28 +396,30 @@ impl Default for ExpandPayload {
 
 impl PartialEq for ExpandPayload {
     fn eq(&self, other: &Self) -> bool {
-        let parts = |payload: &Self| match payload {
-            Self::Owned {
-                checkpoints,
-                explicit,
-                tape,
-                patches,
-                last_next_pc,
-            } => (
-                checkpoints.as_slice(),
-                explicit.as_slice(),
-                tape.as_slice(),
-                patches.as_slice(),
-                *last_next_pc,
-            ),
-            Self::Precomputed(pre) => (
-                pre.checkpoints.as_slice(),
-                pre.explicit.as_slice(),
-                pre.tape.as_slice(),
-                pre.patches.as_slice(),
-                pre.last_next_pc,
-            ),
-        };
+        fn parts(payload: &ExpandPayload) -> (&[u64], &[u64], &[u64], &[u64], u64) {
+            match payload {
+                ExpandPayload::Owned {
+                    checkpoints,
+                    explicit,
+                    tape,
+                    patches,
+                    last_next_pc,
+                } => (
+                    checkpoints.as_slice(),
+                    explicit.as_slice(),
+                    tape.as_slice(),
+                    patches.as_slice(),
+                    *last_next_pc,
+                ),
+                ExpandPayload::Precomputed(pre) => (
+                    pre.checkpoints.as_slice(),
+                    pre.explicit.as_slice(),
+                    pre.tape.as_slice(),
+                    pre.patches.as_slice(),
+                    pre.last_next_pc,
+                ),
+            }
+        }
         parts(self) == parts(other)
     }
 }
