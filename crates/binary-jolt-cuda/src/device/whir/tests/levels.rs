@@ -125,7 +125,7 @@ fn admitted_trace_static_pairs_keep_the_selected_chain() {
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
 fn device_kept_levels_open_like_cpu_large() {
-    use super::super::{commit, ArenaStream, WhirStream};
+    use super::super::{commit_claimed_with, stage_rows};
     use super::commit_shape;
     use crate::device::{Device, DeviceTelemetry};
 
@@ -146,25 +146,28 @@ fn device_kept_levels_open_like_cpu_large() {
             assert_eq!(schedule.levels().len(), levels, "{log_rows}");
             assert!(KeptLevels::plan(&arena, schedule).is_some(), "{log_rows}");
             let case = Case::with_suite(log_rows, suite);
-            let rows = ArenaStream(ctx.clone());
-            rows.upload(arena.rows.offset, case.rows.as_flattened())
-                .unwrap();
-            for scheduled in [false, true] {
-                use binary_jolt_verifier::transcript::PreparedTranscript;
-                let mut transcript = recorded_fixture(b"folded-whir");
-                let resident = ctx.resident_rows(case.rows.len());
-                let (commitment, oracle) =
-                    commit(&ctx, resident, commit_shape.clone(), &mut transcript).unwrap();
-                if scheduled {
-                    let before = DeviceTelemetry::now();
-                    case.check(&commitment, oracle, transcript.integer_prover_transcript());
-                    let delta = DeviceTelemetry::now().since(before);
-                    assert_eq!(delta.whir_query_waits, 1);
-                    assert!(delta.whir_scalar_windows > 0);
-                } else {
-                    case.check(&commitment, oracle, &mut transcript);
-                }
-            }
+            use binary_jolt_verifier::transcript::PreparedTranscript;
+            let staged = stage_rows(
+                &ctx,
+                arena.rows.offset,
+                case.rows.len(),
+                case.rows.as_flattened(),
+            )
+            .unwrap();
+            let mut transcript = recorded_fixture(b"folded-whir");
+            let (commitment, oracle) = commit_claimed_with(
+                &ctx,
+                staged,
+                commit_shape,
+                transcript.integer_prover_transcript(),
+                None,
+            )
+            .unwrap();
+            let before = DeviceTelemetry::now();
+            case.check(&commitment, oracle, transcript.integer_prover_transcript());
+            let delta = DeviceTelemetry::now().since(before);
+            assert_eq!(delta.whir_query_waits, 1);
+            assert!(delta.whir_scalar_windows > 0);
         }
     }
 }

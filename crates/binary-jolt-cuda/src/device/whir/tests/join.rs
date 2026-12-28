@@ -31,7 +31,7 @@ use jolt_field::F128;
 use super::super::levels::KeptLevels;
 use super::super::WhirArena;
 #[cfg(feature = "cuda")]
-use super::super::{FoldedWhirError, FoldedWhirOracle, WhirStream};
+use super::super::{FoldedWhirError, FoldedWhirOracle};
 #[cfg(feature = "cuda")]
 use super::rows;
 use crate::device::{fits, Shape};
@@ -213,7 +213,7 @@ fn device_resident_static_prefixes() {
 
 #[cfg(feature = "cuda")]
 fn device_join_case(log_rows: usize, bytecode_log: usize) {
-    use super::super::{commit, ArenaStream};
+    use super::super::{commit_claimed_with, stage_rows};
     use crate::device::{Device, DeviceTelemetry};
 
     let (log_t, sheets) = (log_rows as u32 - 2, 4);
@@ -225,24 +225,29 @@ fn device_join_case(log_rows: usize, bytecode_log: usize) {
     let device = Device::new(0, &shape).unwrap();
     let ctx = device.begin().unwrap();
     let arena = WhirArena::new(device.plan(), &commit_shape).unwrap();
-    ArenaStream(ctx.clone())
-        .upload(arena.rows.offset, case.rows.as_flattened())
+    let staged = stage_rows(
+        &ctx,
+        arena.rows.offset,
+        case.rows.len(),
+        case.rows.as_flattened(),
+    )
+    .unwrap();
+    let mut transcript = recorded_fixture(b"committed-trace");
+    let (_, oracle) = commit_claimed_with(
+        &ctx,
+        staged,
+        commit_shape,
+        transcript.integer_prover_transcript(),
+        None,
+    )
+    .unwrap();
+    let before = DeviceTelemetry::now();
+    let proof = case
+        .open(oracle, transcript.integer_prover_transcript())
         .unwrap();
-    for scheduled in [false, true] {
-        let mut transcript = recorded_fixture(b"committed-trace");
-        let resident = ctx.resident_rows(case.rows.len());
-        let (_, oracle) = commit(&ctx, resident, commit_shape.clone(), &mut transcript).unwrap();
-        let before = DeviceTelemetry::now();
-        let proof = if scheduled {
-            case.open(oracle, transcript.integer_prover_transcript())
-        } else {
-            case.open(oracle, &mut transcript)
-        }
-        .unwrap();
-        let delta = DeviceTelemetry::now().since(before);
-        assert_eq!(delta.whir_query_waits, 1);
-        assert_eq!(delta.whir_scalar_windows > 0, scheduled);
-        assert_eq!(proof, expected, "t{log_rows}");
-        assert_eq!(transcript.state(), state, "t{log_rows}");
-    }
+    let delta = DeviceTelemetry::now().since(before);
+    assert_eq!(delta.whir_query_waits, 1);
+    assert!(delta.whir_scalar_windows > 0);
+    assert_eq!(proof, expected, "t{log_rows}");
+    assert_eq!(transcript.state(), state, "t{log_rows}");
 }

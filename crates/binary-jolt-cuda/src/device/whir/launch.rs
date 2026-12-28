@@ -338,9 +338,9 @@ impl ArenaLaunch {
             Self::Digests { .. } => "binary_jolt_launch_whir_digest_gather",
             Self::Grind { .. } => "binary_jolt_launch_whir_grind",
             Self::BridgeTables { .. } => "binary_jolt_launch_whir_bridge_tables",
-            Self::BridgeWeight { .. } => "binary_jolt_launch_whir_bridge_weight",
+            Self::BridgeWeight { .. } => "whir_fused_bridge_weight",
             Self::ExpandSamples { .. } => "binary_jolt_launch_whir_expand_samples",
-            Self::Affine { folded: None, .. } => "binary_jolt_launch_whir_affine_coefficients",
+            Self::Affine { folded: None, .. } => "whir_fused_affine_coefficients",
             Self::Affine { record: None, .. } => "binary_jolt_launch_whir_affine_fold",
             Self::Affine { .. } => "binary_jolt_launch_whir_affine_fold_coefficients",
             Self::Scalar {
@@ -359,7 +359,7 @@ impl ArenaLaunch {
             Self::Transpose { .. } => "binary_jolt_launch_whir_transpose",
             Self::Merge { .. } => "binary_jolt_launch_whir_merge",
             Self::Interleave { .. } => "binary_jolt_launch_whir_interleave",
-            Self::SampleWeight { .. } => "binary_jolt_launch_whir_sample_weight",
+            Self::SampleWeight { .. } => "whir_fused_sample_weight",
         }
     }
 
