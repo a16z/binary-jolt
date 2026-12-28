@@ -1057,11 +1057,12 @@ impl ProgramRequest<'_> {
     }
 
     #[cfg(feature = "cuda-plan")]
-    pub(crate) fn run_with_backend_prepared(
+    fn run_with_backend_prepared(
         self,
         prepared: PreparedBlock<'_>,
         admission: &Admission,
         proving: &impl ProvingBackend<Sink = ClearSends>,
+        planner: &impl CutPlanner,
         purpose: StreamPurpose<'_>,
         publish: impl FnMut(StreamEvent<'_>) -> PipelineResult<()>,
     ) -> PipelineResult<()> {
@@ -1072,7 +1073,7 @@ impl ProgramRequest<'_> {
             self,
             Some(prepared),
             admission,
-            (proving, &Fixed),
+            (proving, planner),
             purpose,
             |source, domains, image| source.start(domains, image),
             publish,
