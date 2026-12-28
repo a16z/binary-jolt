@@ -140,18 +140,6 @@ impl AdviceLayout {
         })
     }
 
-    #[cfg(all(test, not(feature = "cuda")))]
-    pub(crate) fn commit_stub<T: PreparedTranscript>(
-        &self,
-        ctx: &ProofContext,
-        region: AdviceRegion,
-        transcript: &mut T,
-    ) -> Result<(WhirCommitment, FoldedContinuationOracle), AdviceDeviceError> {
-        let shape = oracle_shape(region)?;
-        let slot = self.slots.reserve(ctx, shape)?;
-        Ok(slot.commit_stub_advice(transcript)?)
-    }
-
     pub(crate) fn commit<T: PreparedTranscript>(
         &self,
         ctx: &ProofContext,

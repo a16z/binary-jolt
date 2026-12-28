@@ -177,7 +177,7 @@ impl CudaSession<'_> {
             .map_err(device)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
     pub(super) fn stage_ingress<'a>(
         &self,
         rows: TraceRows<'a, CudaResidentRows>,

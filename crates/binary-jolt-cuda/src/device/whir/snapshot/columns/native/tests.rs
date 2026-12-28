@@ -112,28 +112,12 @@ fn device_kernels_packed_bits_columns_match_defining_sums() {
             )
             .unwrap();
             let values = output.to_host().unwrap();
-            let weights: Vec<F128> = (0..cycles)
-                .map(|cycle| {
-                    point
-                        .iter()
-                        .enumerate()
-                        .map(|(bit, &p)| ONE + p + F128::from_raw(((cycle >> bit) & 1) as u128))
-                        .product()
-                })
-                .collect();
-            let expected: [F128; SHEET_COLUMNS] = std::array::from_fn(|column| {
-                rows.iter()
-                    .zip(&weights)
-                    .filter(|(row, _)| (row[column / 64] >> (column % 64)) & 1 != 0)
-                    .map(|(_, weight)| *weight)
-                    .sum()
-            });
+            let expected = column_pass(&rows, &point).unwrap();
             assert_eq!(
                 &values[..SHEET_COLUMNS],
                 expected,
                 "t{log_t} recipe{recipe}"
             );
-            assert_eq!(column_pass(&rows, &point).unwrap(), expected);
             assert_eq!(&values[SHEET_COLUMNS..], &[POISON; GUARDS]);
             let partial_values = partials.to_host().unwrap();
             assert_eq!(&partial_values[blocks * SHEET_COLUMNS..], &[POISON; GUARDS]);

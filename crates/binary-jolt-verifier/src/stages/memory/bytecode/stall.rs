@@ -11,6 +11,7 @@ use crate::proof::stream::{Channel, Source};
 use crate::stages::memory::prefix::grind_group;
 use crate::statement::CheckedInputs;
 use crate::transcript::absorb_send;
+use binary_jolt_arith::TraceExponent;
 use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered};
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
 use jolt_field::{Zero, F128};
@@ -21,32 +22,84 @@ use jolt_verifier::VerifierError;
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
 pub const STAGE: &str = "memory.stall";
+/// The degree of every cycles host's rounds: this host's and the cut host's.
 pub const DEGREE: usize = 3;
 /// The exit lanes `p(ρ), p⁺(ρ), Inc(ρ)`.
 const EXIT: usize = 3;
 
-/// The loss of the initial group: `τ` of `log_T` coordinates and the linear `a, b, c`.
-pub const fn loss(log_T: usize) -> usize {
-    log_T + 1
+/// The loss of a cycles host's initial group: `τ` of `log_T` coordinates and the linear coefficients.
+pub fn loss(log_T: TraceExponent) -> usize {
+    usize::from(log_T.get()) + 1
 }
 
-/// The most bytes that the host sends at `log_T`: the initial nonce, every
-/// round with its nonce, then the exit.
-pub(super) fn wire_allowance(log_T: usize) -> Option<usize> {
-    log_T.checked_mul(16 * DEGREE + 8)?.checked_add(8 + 16 * EXIT)
+/// The most bytes that a cycles host with `lanes` exit lanes sends at `log_T`: the initial nonce,
+/// every round with its nonce, then the exit.
+pub(crate) fn wire_bytes(log_T: TraceExponent, lanes: usize) -> usize {
+    8 + (16 * DEGREE + 8) * usize::from(log_T.get()) + 16 * lanes
 }
 
-/// Draws `τ` of `log_T` variables, low first, then the coefficients of the
-/// bit, suffix and increment checks in that order.
-pub fn draw(transcript: &mut impl FieldTranscript<F128>, log_T: usize) -> Read<(Vec<F128>, [F128; 3])> {
-    let tau = (0..log_T).map(|_| transcript.challenge()).collect::<Result<_, _>>()?;
-    let mut draw = || transcript.challenge();
-    Ok((tau, [draw()?, draw()?, draw()?]))
+pub(super) fn wire_allowance(log_T: TraceExponent) -> usize {
+    wire_bytes(log_T, EXIT)
 }
 
-/// The exit event, which follows the rounds.
+/// Draws `τ` of `log_T` variables, low first, then a cycles host's `K` coefficients in the order
+/// of its checks.
+pub fn draw<const K: usize>(
+    transcript: &mut impl FieldTranscript<F128>,
+    log_T: TraceExponent,
+) -> Read<(Vec<F128>, [F128; K])> {
+    let tau = (0..log_T.get()).map(|_| transcript.challenge()).collect::<Result<_, _>>()?;
+    let mut coefficients = [F128::zero(); K];
+    for coefficient in &mut coefficients {
+        *coefficient = transcript.challenge()?;
+    }
+    Ok((tau, coefficients))
+}
+
+/// The host's exit event, with its private width.
 pub fn exit_event() -> EventId<'static> {
-    Numbered::new(STAGE).next(Message::Output, Encoding::Vector, EXIT)
+    exit(STAGE, EXIT)
+}
+
+pub(crate) fn exit(stage: &'static str, lanes: usize) -> EventId<'static> {
+    Numbered::new(stage).next(Message::Output, Encoding::Vector, lanes)
+}
+
+/// A cycles host after its rounds: `eq(τ,ρ)`, its coefficients, `ρ`, its exit lanes and the
+/// reduced claim.
+pub(crate) struct Reduced<const K: usize, const N: usize, V> {
+    pub weight: F128,
+    pub coefficients: [F128; K],
+    pub rho: Vec<F128>,
+    pub lanes: [V; N],
+    pub claim: V,
+}
+
+/// Runs a cycles host at a positive `log_T`: its initial group, `log_T` rounds from a zero claim
+/// and one exit send, whose lanes it obliges to `reads` at the final point `ρ`.
+pub(crate) fn reduce<'a, const K: usize, const N: usize, D: StageDomain>(
+    (stage, log_T): (&'static str, TraceExponent),
+    reads: impl FnOnce(&[F128]) -> [TraceRead; N],
+    channel: &mut Channel<'a, impl Source<'a>, impl FieldTranscript<F128>>,
+    domain: &mut D,
+) -> Read<Reduced<K, N, D::Value>> {
+    if log_T.get() == 0 {
+        return Err(failure(stage, "the trace exponent is zero"));
+    }
+    grind_group(channel, (stage, loss(log_T)))?;
+    let (tau, coefficients) = draw(&mut channel.transcript, log_T)?;
+    let schedule = DegreeSchedule::binary_uniform(tau.len(), DEGREE);
+    let zero = domain.constant(F128::zero());
+    let (rho, claim) = channel.reduce_framed_in(stage, true, &schedule, zero, domain)?;
+    let sent = channel.stream.values::<N>()?;
+    absorb_send(&mut channel.transcript, &sent);
+    domain.receive(&exit(stage, N));
+    let lanes = domain.private_array(sent)?;
+    for (lane, read) in lanes.iter().zip(reads(&rho)) {
+        domain.oblige_trace(|_| (lane.clone(), read));
+    }
+    let weight = points::eq(&tau, &rho).map_err(|error| failure(stage, error))?;
+    Ok(Reduced { weight, coefficients, rho, lanes, claim })
 }
 
 /// Runs the host on a zero-knowledge row and obliges its exit lanes to the
@@ -59,30 +112,16 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     if !checked.is_zero_knowledge() {
         return Ok(());
     }
-    grind_group(channel, (STAGE, loss(checked.log_T())))?;
-    let (tau, coefficients) = draw(&mut channel.transcript, checked.log_T())?;
-    let schedule = DegreeSchedule::binary_uniform(tau.len(), DEGREE);
-    let zero = domain.constant(F128::zero());
-    let (rho, claim) = channel.reduce_framed_in(STAGE, true, &schedule, zero, domain)?;
-    let sent = channel.stream.values::<EXIT>()?;
-    absorb_send(&mut channel.transcript, &sent);
-    domain.receive(&exit_event());
-    let lanes = domain.private_array(sent)?;
-    let stall = |shift| TraceRead::Stall {
-        point: rho.clone(),
-        shift,
-    };
-    let reads = [stall(false), stall(true), TraceRead::Increment { point: rho.clone() }];
-    for (lane, read) in lanes.iter().zip(reads) {
-        domain.oblige_trace(|_| (lane.clone(), read));
-    }
-    let weight = points::eq(&tau, &rho).map_err(failure)?;
-    check(domain, weight, coefficients, &lanes, &claim)
+    let stall = |point: &[F128], shift| TraceRead::Cycle { column: 0, point: point.to_vec(), shift };
+    let increment = |point: &[F128]| TraceRead::Increment { point: point.to_vec() };
+    let reads = |rho: &[F128]| [stall(rho, false), stall(rho, true), increment(rho)];
+    let host = reduce((STAGE, checked.trace_exponent()), reads, channel, domain)?;
+    check(domain, host.weight, host.coefficients, &host.lanes, &host.claim)
 }
 
-fn failure(reason: impl ToString) -> BinaryJoltVerifierError {
+pub(crate) fn failure(stage: &str, reason: impl ToString) -> BinaryJoltVerifierError {
     VerifierError::StageClaimSumcheckFailed {
-        stage: STAGE.to_owned(),
+        stage: stage.to_owned(),
         reason: reason.to_string(),
     }
     .into()
@@ -101,8 +140,8 @@ fn check<D: StageDomain>(
     let bracket = domain.add_scaled(&bracket, inc, c);
     let mut sum = Sum::new(domain.constant(F128::zero()));
     sum.add_chain(domain, [p.clone(), bracket].into_iter(), weight)?;
-    (sum.check(domain, claim))
-        .map_err(|error| D::error(error, || failure("the stall host's final claim disagrees")))
+    sum.check(domain, claim)
+        .map_err(|error| D::error(error, || failure(STAGE, "the stall host's final claim disagrees")))
 }
 
 #[cfg(test)]
