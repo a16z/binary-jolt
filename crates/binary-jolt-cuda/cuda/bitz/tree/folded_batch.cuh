@@ -466,12 +466,6 @@ BJC_BATCH BatchStatus batch_begin_live_layer(BatchCursor& b, BatchStep step) {
   return BatchStatus::Ok;
 }
 
-#ifdef BJC_TREE_HOST
-BJC_BATCH BatchStatus batch_begin_layer(BatchCursor& b, BatchStep step) {
-  return batch_live(b) ? batch_begin_live_layer(b,step) : BatchStatus::Stale;
-}
-#endif
-
 BJC_BATCH unsigned batch_parent_bits(const BatchCursor& b, unsigned forest) {
   return b.layer ? b.shapes[forest].children[b.layer-1].bits : 0;
 }
@@ -609,15 +603,6 @@ BJC_BATCH BatchStatus batch_reduce_step(BatchCursor& b, BatchStep step,
   return status;
 }
 
-#ifdef BJC_TREE_HOST
-BJC_BATCH BatchStatus batch_reduce_checked(BatchCursor& b, BatchStep step,
-                                           const FoldedBatchRound& a, BatchReplies replies,
-                                           F128* slot_tile = nullptr) {
-  const auto status = batch_check_step(b,step,a,replies);
-  return status == BatchStatus::Ok ? batch_reduce_step(b,step,a,replies.written,slot_tile) : status;
-}
-#endif
-
 BJC_BATCH bool batch_publish_step(const BatchCursor& b, BatchStep step) {
 #ifdef BJC_TREE_HOST
   // Host callers can interleave other operations between reduction and publication.
@@ -731,9 +716,6 @@ BJC_BATCH BatchStatus batch_finish_leaves(BatchCursor& b, BatchStep step) {
 #include "bitz/records_projection/worker.cuh"
 #include "bitz/records_projection/forest/writer.cuh"
 
-#if defined(BJC_TREE_HOST) || defined(BJC_BITZ_TREE_TEST)
-#include "bitz/records_projection/forest/slot_test.cuh"
-#endif
 #undef BJC_BATCH
 } // namespace bjc_tree
 #ifndef BJC_TREE_HOST
@@ -751,10 +733,7 @@ static int launch_cooperative_bitz(cudaStream_t stream, const void* kernel, void
   if (status != cudaSuccess) return int(status);
   if (per_sm <= 0 || sms <= 0) return int(cudaErrorInvalidConfiguration);
   const unsigned limit = unsigned(per_sm)*unsigned(sms);
-  const bool parallel = op == unsigned(ResidentOp::PrepareStatistics) || op == unsigned(ResidentOp::ProduceStatistics) ||
-      op == unsigned(ResidentOp::Roots) ||
-      op == unsigned(ResidentOp::Columns) || op == unsigned(ResidentOp::Project) ||
-      op == unsigned(ResidentOp::QueryColumns);
+  const bool parallel = op == unsigned(ResidentOp::Roots) || op == unsigned(ResidentOp::Project);
   const unsigned blocks = !parallel ? 1 : max_blocks < limit ? max_blocks : limit;
   return int(cudaLaunchCooperativeKernel(kernel,blocks,bjc::REDUCE_THREADS,args,0,stream));
 }
@@ -797,36 +776,6 @@ extern "C" int binary_jolt_bitz_forest_step(cudaStream_t stream, void* workspace
   }
   auto* w = static_cast<ForestWriter*>(workspace);
   void* args[] = {&w,&fault,&index};
-  return launch_cooperative_bitz(stream,kernel,args,op,max_blocks);
-}
-
-extern "C" int binary_jolt_launch_bitz_resident(cudaStream_t stream, void* packet,
-                                                unsigned* fault, unsigned op, unsigned max_blocks) {
-  using namespace bjc_tree;
-  if (!packet || !fault || uint64_t(packet) % alignof(ResidentNode) ||
-      uint64_t(fault) % alignof(unsigned)) return int(cudaErrorInvalidValue);
-  const void* kernel = nullptr;
-  switch (ResidentOp(op)) {
-    case ResidentOp::Statistics:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::Statistics>);
-      break;
-    case ResidentOp::Columns:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::Columns>);
-      break;
-    case ResidentOp::PrepareStatistics:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::PrepareStatistics>);
-      break;
-    case ResidentOp::ProduceStatistics:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::ProduceStatistics>);
-      break;
-    case ResidentOp::QueryColumns:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::QueryColumns>);
-      break;
-    default:
-      return int(cudaErrorInvalidValue);
-  }
-  auto* node = static_cast<ResidentNode*>(packet);
-  void* args[] = {&node,&fault};
   return launch_cooperative_bitz(stream,kernel,args,op,max_blocks);
 }
 #endif
