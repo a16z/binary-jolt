@@ -62,7 +62,7 @@ words, which `Admitted` keeps already computed. Rust reads the extent in checks 
 script here models, among them the code range of the statement
 (`crates/binary-jolt-verifier/src/statement.rs:118-125`, `CodeOutsideRam`),
 `Bytecode::check_aperture` in the bytecode read relation
-(`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:56-58`) and in the
+(`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:57-59`) and in the
 bytecode geometry (`crates/binary-jolt-verifier/src/public/bytecode.rs:574`), and the extent bound
 of registration (`crates/binary-jolt-verifier/src/admission/descriptor/domain.rs:198-202`). These
 are deterministic admission or geometry checks. `CodeOutsideRam` reads `log_K_ram` from the

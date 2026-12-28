@@ -787,5 +787,5 @@ macro_rules! producer {
 }
 use producer;
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 mod tests;

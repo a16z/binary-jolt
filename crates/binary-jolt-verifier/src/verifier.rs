@@ -146,14 +146,12 @@ fn verify_stages<'a, 'wire, S: BitsCommitmentScheme, T: SessionTranscript, D: St
 }
 
 /// What the stages leave a private opening: the transcript through the last
-/// draw before the openings, the stream at the first byte after the stages,
-/// the trace commitment's state and the trace claim's points.
+/// draw before the openings, the stream at the first byte after the stages
+/// and the trace commitment's state.
 pub struct Replayed<'w, T, St> {
     pub transcript: T,
     pub stream: Stream<'w>,
     pub trace: St,
-    pub row_point: Vec<F128>,
-    pub column_point: Vec<F128>,
 }
 
 /// The stages after a bound trace commitment, from the first byte of `stream`
