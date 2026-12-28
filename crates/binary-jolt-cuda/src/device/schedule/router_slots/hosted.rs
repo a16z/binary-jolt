@@ -133,11 +133,6 @@ impl ResidentPrefixTables {
     pub fn pairs(&self) -> u32 {
         self.pairs
     }
-
-    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-    pub(crate) fn fields_table(&self) -> &DeviceTable<F128> {
-        &self.fields
-    }
 }
 
 #[derive(Debug)]

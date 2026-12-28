@@ -14,6 +14,7 @@ use jolt_transcript::ScriptedTranscript;
 use super::*;
 use crate::bitz::bridge::claims::SourceId;
 use crate::bitz::exponent::claims::{parity_claim, ClaimKind, PartialParity};
+use crate::bitz::exponent::Terminal;
 use crate::bitz::plan::{BitzVersion, Levels};
 use crate::points::equality_table;
 use crate::snapshot::SnapshotIdentity;
@@ -654,8 +655,8 @@ fn parity_routes_by_table_in_one_and_multiple_levels() {
         0,
         &parities,
         &kappa,
-        PartialParity::Disclosed {
-            partials: &partials,
+        PartialParity::Terminal {
+            terminal: Terminal::Disclosed(&partials),
             column_weights: &columns,
         },
     );

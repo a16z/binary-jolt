@@ -17,7 +17,7 @@ use binary_jolt_verifier::bitz::{
         reads::ReadPlan,
         weights::{Omega, TableBits, WORD_BITS},
     },
-    exponent::batch::Batch,
+    exponent::{batch::Batch, Terminal},
     front::advice_claims,
     generator::RowBases,
     leaves::{self, NormalizedLeaves},
@@ -501,7 +501,8 @@ pub(crate) fn arithmetic_endpoints_with(
         })
         .collect();
     let point = next_point(batch.column_log() + batch.row_log() + batch.slot_log());
-    let claims = batch.bit_claims(&point, &vec![F128::one(); batch.forest_count()], &[], &rows)?;
+    let leaves = vec![F128::one(); batch.forest_count()];
+    let claims = batch.bit_claims(&point, &leaves, Terminal::Disclosed(&[]), &rows)?;
     let compiled = leaves::combine(layout, levels, &claims, transcript)?;
     let mut splits = Vec::new();
     for claim in compiled.claims() {

@@ -252,7 +252,7 @@ impl ArithmeticShape {
             .levels
             .terminal()
             .ok_or(ProofDecodeError::ProofShape)?
-            .columns();
+            .disclosed_columns();
         let prime_nonce_bits = prime::projection_bits(plan.schedule.prime)
             .map_err(|_| ProofDecodeError::ProofShape)?
             .map_or(0, |bits| u32::from(bits.get()));
