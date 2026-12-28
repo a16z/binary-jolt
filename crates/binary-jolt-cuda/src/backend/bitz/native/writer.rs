@@ -1,5 +1,4 @@
 //! One device transcript, interrupted only to commit the WHIR rows.
-#[cfg(feature = "cuda")]
 use self::submit::Launch;
 #[cfg(feature = "cuda")]
 use super::messages::ForestWriter;
@@ -8,7 +7,6 @@ use crate::backend::bitz::shared::Shared;
 #[cfg(feature = "cuda")]
 use crate::backend::bitz::shared::SharedTickHandle;
 use crate::backend::memory::replay_verifier;
-#[cfg(feature = "cuda")]
 use crate::backend::{outer::sparse::JointOuter, CudaAuxiliaryCommitted};
 use crate::bitz::aux_reduce::records_projection::PlacedM;
 use crate::bitz::tree::folded::{writer_basis, BatchPlan, ForestLease};
@@ -23,10 +21,7 @@ use crate::keccak_gkr::{
 use binary_jolt_integer::SMALL_PRIMES;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::bitz::exponent::lent;
-#[cfg(feature = "cuda")]
-use binary_jolt_prover::bitz::front::PlacedGeometry;
-use binary_jolt_prover::bitz::front::{AuxiliaryCommitted, IntegerRun};
-#[cfg(feature = "cuda")]
+use binary_jolt_prover::bitz::front::{AuxiliaryCommitted, IntegerRun, PlacedGeometry};
 use binary_jolt_prover::prover::bigint::SharedKeccakDriver;
 #[cfg(feature = "cuda")]
 use binary_jolt_transcript::event::ClearSends;
@@ -54,15 +49,8 @@ use binary_jolt_verifier::{
     },
     transcript::BinaryJoltTranscript,
 };
-#[cfg(feature = "cuda")]
 use jolt_field::{One, Zero};
-#[cfg(feature = "cuda")]
 use jolt_transcript::{FieldTranscript, Transcript};
-#[cfg(not(feature = "cuda"))]
-use std::ffi::c_void;
-#[cfg(not(feature = "cuda"))]
-use std::sync::Arc;
-#[cfg(feature = "cuda")]
 pub(in crate::backend) mod submit;
 #[cfg(all(test, feature = "test-utils"))]
 mod tests;
@@ -117,28 +105,10 @@ struct ForestArgs {
     basis: u64,
     bytes: u64,
 }
-#[expect(
-    unsafe_code,
-    reason = "native storage sizes and host numerical fixture"
-)]
+#[expect(unsafe_code, reason = "query compiled CUDA storage sizes")]
 unsafe extern "C" {
-    #[cfg_attr(not(feature = "cuda"), link_name = "binary_jolt_bitz_front_size_host")]
     fn binary_jolt_bitz_front_size() -> u64;
-    #[cfg_attr(not(feature = "cuda"), link_name = "binary_jolt_bitz_forest_size_host")]
     fn binary_jolt_bitz_forest_size(pieces: u32) -> u64;
-    #[cfg(not(feature = "cuda"))]
-    fn binary_jolt_bitz_front_host(
-        node: *mut c_void,
-        front: *mut c_void,
-        fault: *mut u32,
-        prime: &PrimeParameters,
-        plan: &FrontPlan,
-        batch: &BatchPlan,
-        leases: *const ForestLease,
-        args: &ForestArgs,
-    ) -> u32;
-    #[cfg(not(feature = "cuda"))]
-    fn binary_jolt_bitz_replay_forest_host(node: *mut c_void, fault: *mut u32) -> u32;
 }
 #[cfg(feature = "cuda")]
 const OP_ROOTS: u32 = 2;
@@ -379,13 +349,6 @@ impl ArithmeticWriter<'_, '_> {
         })
     }
 
-    #[cfg_attr(
-        not(feature = "cuda"),
-        expect(
-            unsafe_code,
-            reason = "host replay pins the same checked leases as the device"
-        )
-    )]
     fn run(
         &mut self,
         (records, bits): (RecordTables<'_>, BitzBitViewArgs),
@@ -458,7 +421,6 @@ impl ArithmeticWriter<'_, '_> {
         if tables.iter().any(|t| !ctx.same_context(&t.ctx)) {
             return Err(BitzError::Shape);
         }
-        #[cfg(feature = "cuda")]
         let launch = Launch {
             ctx,
             tables,
@@ -470,25 +432,7 @@ impl ArithmeticWriter<'_, '_> {
             fault,
             completion: &workspace.partials[0],
         };
-        #[cfg(feature = "cuda")]
         let status = launch.front(&prepared.prime)?;
-        #[cfg(not(feature = "cuda"))]
-        let status = {
-            telemetry::called("binary_jolt_launch_bitz_resident");
-            // SAFETY: the backed test arena retains every table in this call through normalization.
-            unsafe {
-                binary_jolt_bitz_front_host(
-                    node.device_mut(),
-                    front.device_mut(),
-                    fault.device_mut().cast(),
-                    &prepared.prime,
-                    &prepared.config,
-                    &banks.schedule,
-                    banks.leases.as_ptr(),
-                    &prepared.args,
-                )
-            }
-        };
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }
@@ -677,22 +621,7 @@ impl ArithmeticWriter<'_, '_> {
             )
             .map_err(device_error);
         }
-        if let Some(Shared {
-            session,
-            driver,
-            receipt,
-        }) = self.keccak.take()
-        {
-            let _ = (session, driver, receipt, self.vectors.take());
-            return Err(BitzError::Shape);
-        }
-        #[cfg(feature = "cuda")]
         let status = launch.forest(plan)?;
-        #[cfg(not(feature = "cuda"))]
-        // SAFETY: the same forest and all its inputs remain leased, including the committed rows.
-        let status = unsafe {
-            binary_jolt_bitz_replay_forest_host(node.device_mut(), fault.device_mut().cast())
-        };
         if status != 0 {
             return Err(crate::backend::bitz::resident_fault(status));
         }
@@ -949,7 +878,6 @@ fn run_device_shared_tick(
     let next_point = child_point(&receipt.challenges[..b], batch.column_log(), &selector);
     Ok((next_point, next_claim))
 }
-#[cfg(feature = "cuda")]
 fn commit(
     source: &AuxSource,
     reduction: &FoldedReduction,
@@ -974,21 +902,5 @@ fn commit(
                 .member(&rows, source, claims, gammas, input)
                 .map_err(|e| BinaryJoltProverError::Device(Box::new(e)))
         }),
-    })
-}
-#[cfg(not(feature = "cuda"))]
-fn commit(
-    source: &AuxSource,
-    _: &FoldedReduction,
-    rows: AuxiliaryRows,
-    t: &mut BinaryJoltTranscript,
-) -> Result<AuxiliaryCommitted, BitzError> {
-    use binary_jolt_prover::bitz::auxiliary;
-    let data: Arc<[[u64; 4]]> = rows.table().to_host()?.into();
-    let (root, state) = auxiliary::commit(source.clone(), data.clone(), t).map_err(device_error)?;
-    Ok(AuxiliaryCommitted::Device {
-        commitment: root,
-        state: Box::new(state),
-        rows: data,
     })
 }

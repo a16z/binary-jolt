@@ -3,6 +3,9 @@
 
 use std::mem::offset_of;
 
+#[cfg(test)]
+mod tests;
+
 use super::records::{Invocation, Progress};
 use binary_jolt_prover::stages::link::keccak::framework::ShardPlan;
 use binary_jolt_verifier::stages::link::keccak_port::link::{
@@ -10,11 +13,6 @@ use binary_jolt_verifier::stages::link::keccak_port::link::{
 };
 use binary_jolt_verifier::stages::link::keccak_port::KeccakPortShape;
 use jolt_field::{Field, F128};
-
-#[cfg(all(test, feature = "test-utils"))]
-mod tests;
-#[cfg(all(test, feature = "test-utils"))]
-pub(crate) use tests::Fixture;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
@@ -412,14 +410,6 @@ impl Batch {
         })
     }
 
-    /// # Safety
-    /// All host regions and callbacks are valid until this synchronous fixture returns.
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(crate) unsafe fn host(&self) {
-        // SAFETY: the test caller owns the complete binding and its callback script.
-        unsafe { bjk_early_host(self) };
-    }
-
     /// Enqueues all four nodes. Z can instead embed round_samples and publish
     /// in its own cooperative grid.
     ///
@@ -444,10 +434,4 @@ impl Batch {
 // SAFETY: early.cuh takes a pointer to this exact repr(C) descriptor for the duration of the launch.
 unsafe extern "C" {
     fn bjk_early_cuda(stream: u64, batch: *const Batch) -> i32;
-}
-
-#[cfg(all(test, feature = "test-utils"))]
-// SAFETY: the synchronous host implementation borrows this exact repr(C) batch.
-unsafe extern "C" {
-    fn bjk_early_host(batch: *const Batch);
 }

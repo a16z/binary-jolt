@@ -6,11 +6,11 @@ use std::collections::BTreeSet;
 #[cfg(feature = "cuda")]
 use std::ffi::c_void;
 
-use super::launch::{Address, Driver, Launch};
+use super::launch::{Address, Driver};
 #[cfg(feature = "cuda")]
 use super::launch::{
-    BuildLaunch, EqLaunch, FoldLaunch, InputsLaunch, MiddleLaunch, ProductsLaunch, SharedTickPlan,
-    SkipLaunch, WalkLaunch, WitnessLaunch,
+    BuildLaunch, EqLaunch, FoldLaunch, InputsLaunch, Launch, MiddleLaunch, ProductsLaunch,
+    SharedTickPlan, SkipLaunch, WalkLaunch, WitnessLaunch,
 };
 use super::KeccakGkrError;
 use crate::device::DeviceTable;
@@ -71,12 +71,15 @@ pub(super) trait Runtime: Send {
     ///
     /// # Safety
     /// `dst` is writable for `bytes` bytes, and `src` holds them.
+    #[cfg(feature = "cuda")]
     unsafe fn download(&mut self, stream: u64, dst: *mut u8, src: Address, bytes: usize) -> i32;
     /// # Safety
     /// `dst` holds `bytes` bytes.
+    #[cfg(feature = "cuda")]
     unsafe fn zero(&mut self, stream: u64, dst: Address, bytes: usize) -> i32;
     /// # Safety
     /// Every address in `launch` lies in a live allocation sized for the kernel.
+    #[cfg(feature = "cuda")]
     unsafe fn launch(&mut self, stream: u64, launch: &Launch) -> i32;
     #[cfg(feature = "cuda")]
     /// # Safety
@@ -284,6 +287,7 @@ impl<R: Runtime> CudaDriver<R> {
 }
 
 impl<R: Runtime> Driver for CudaDriver<R> {
+    #[cfg(feature = "cuda")]
     fn arena(&self) -> Option<&DeviceTable<u8>> {
         self.arena.as_ref()
     }
@@ -327,6 +331,7 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         })
     }
 
+    #[cfg(feature = "cuda")]
     fn download(&mut self, src: Address, out: &mut [u8]) -> Result<(), KeccakGkrError> {
         self.bind()?;
         // SAFETY: the call synchronizes the stream before returning, so `out` outlives the copy.
@@ -338,6 +343,7 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         Ok(())
     }
 
+    #[cfg(feature = "cuda")]
     fn zero(&mut self, dst: Address, bytes: usize) -> Result<(), KeccakGkrError> {
         self.bind()?;
         // SAFETY: the engine sizes `dst` for `bytes`.
@@ -346,6 +352,7 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         })
     }
 
+    #[cfg(feature = "cuda")]
     fn launch(&mut self, launch: &Launch) -> Result<(), KeccakGkrError> {
         self.bind()?;
         // SAFETY: the engine builds every launch from live allocations of this driver.
@@ -448,7 +455,9 @@ impl<R: Runtime> Drop for CudaDriver<R> {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use super::{Address, CudaDriver, Driver, Launch, Runtime};
+    #[cfg(feature = "cuda")]
+    use super::Launch;
+    use super::{Address, CudaDriver, Driver, Runtime};
 
     #[derive(Default)]
     struct Log {
@@ -511,14 +520,17 @@ mod tests {
             0
         }
 
+        #[cfg(feature = "cuda")]
         unsafe fn download(&mut self, stream: u64, _: *mut u8, _: Address, _: usize) -> i32 {
             self.synchronize(stream)
         }
 
+        #[cfg(feature = "cuda")]
         unsafe fn zero(&mut self, _: u64, _: Address, _: usize) -> i32 {
             0
         }
 
+        #[cfg(feature = "cuda")]
         unsafe fn launch(&mut self, _: u64, _: &Launch) -> i32 {
             0
         }

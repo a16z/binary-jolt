@@ -6,7 +6,7 @@ use jolt_transcript::ClearDomain;
 
 // keep: (c) C++17 device kernels, ResidentBridge, BigintRecordProjectionPlan (multi+singleton), and unified PortProjectionPlan match CPU oracles
 #[test]
-#[cfg_attr(feature = "cuda", ignore = "device suite: requires CUDA GPU")]
+#[ignore = "device suite: requires CUDA GPU"]
 fn device_prefix_cycle_ram_record_and_port_projections_match_cpu() {
     let mul = BigintFlavour::from_index(0).expect("mul");
     let inv = BigintFlavour::from_index(1).expect("inv");

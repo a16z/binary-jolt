@@ -21,7 +21,6 @@ use binary_jolt_prover::stages::reduce::cycles as reduce_cycles;
 use binary_jolt_prover::stages::reduce::cycles::family::prove_column_values_stream;
 use binary_jolt_prover::state::{Host, PublishHosted, TakeHosted};
 use binary_jolt_transcript::event::{ClearSends, Sends};
-#[cfg(any(not(test), feature = "cuda"))]
 use binary_jolt_transcript::schedule::EndState;
 use binary_jolt_transcript::schedule::Output as WireOutput;
 use binary_jolt_transcript::schedule::{Failure, Run, Values};
@@ -48,8 +47,6 @@ use crate::device::schedule::ScheduleError;
 use crate::device::whir::{ResidentTraceRows, RowsClaim};
 #[cfg(feature = "test-utils")]
 use crate::device::Shape;
-#[cfg(all(test, not(feature = "cuda")))]
-use layout::scratch_transcript;
 use layout::{CyclesLayout, CyclesSchedule};
 
 type Proved = (BitsColumns, Output);
@@ -468,29 +465,10 @@ impl CudaSession<'_> {
                     .map_err(device_error)?
             };
             drop(span);
-            #[cfg(all(test, not(feature = "cuda")))]
-            {
-                let mut tape = scratch_transcript(Some(transcript));
-                let result = schedule
-                    .composite
-                    .run_host(
-                        native,
-                        host_rows,
-                        family.map(|(_, program)| program),
-                        &mut tape,
-                        values,
-                    )
-                    .map_err(device_error);
-                drop(prepared);
-                result
-            }
-            #[cfg(not(all(test, not(feature = "cuda"))))]
-            {
-                let _ = host_rows;
-                let start = EndState::capture(transcript)
-                    .map_err(|kind| device_error(ScheduleError::Op { op_index: 0, kind }))?;
-                prepared.run(&start, values).map_err(device_error)
-            }
+            let _ = host_rows;
+            let start = EndState::capture(transcript)
+                .map_err(|kind| device_error(ScheduleError::Op { op_index: 0, kind }))?;
+            prepared.run(&start, values).map_err(device_error)
         })
     }
 }

@@ -55,18 +55,6 @@ pub(crate) fn byte_len<T>(len: usize) -> Result<usize, OpError> {
     })
 }
 
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-impl DeviceTable<u8> {
-    pub(crate) fn host_address(&self) -> Option<*mut c_void> {
-        let device = self.ctx.device();
-        if device.host_arena.is_empty() {
-            return None;
-        }
-        let offset = self.device().addr().checked_sub(device.arena.addr())?;
-        self.ctx.arena_address(offset as u64, self.len()).ok()
-    }
-}
-
 impl<T> DeviceTable<T> {
     pub(crate) fn new(ctx: ProofContext, lease: RegionLease, len: usize) -> Self {
         Self {
