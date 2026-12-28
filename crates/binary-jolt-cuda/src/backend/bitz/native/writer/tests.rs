@@ -2,20 +2,15 @@ use super::*;
 use std::error::Error;
 
 use crate::bitz::compact::test_support::SOURCE;
-#[cfg(feature = "cuda")]
 use crate::{
     backend::CudaAuxiliaryCommitted,
     device::{telemetry::DeviceTelemetry, Device},
 };
-#[cfg(feature = "cuda")]
 use std::time::Duration;
 
 // keep: (d) Replay resident writes for M, X, mixed, retry and a single level, including arena reuse.
 #[test]
-#[cfg_attr(
-    feature = "cuda",
-    ignore = "device suite: resident arithmetic requires sm_120"
-)]
+#[ignore = "device suite: resident arithmetic requires sm_120"]
 fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
     for case in oracle::fixtures()? {
         let source = CompactSource {
@@ -32,9 +27,6 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
         )?;
         let extra = shape.table(16, BITZ_FRONT..=BITZ_FRONT)?;
         let flag = shape.table(1, BITZ_FRONT..=BITZ_FRONT)?;
-        #[cfg(not(feature = "cuda"))]
-        let ctx = ProofContext::backed(&shape)?;
-        #[cfg(feature = "cuda")]
         let ctx = Device::new(0, &shape)?.begin()?;
         let n = case.native.len();
         let (layout, rows) = case.sheet()?;
@@ -75,48 +67,23 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
                 let rows = aux.whir.reserve(&ctx)?;
                 ctx.write_host(rows.table(), &vec![[u64::MAX; 4]; rows.table().len()])?;
             }
-            #[cfg(feature = "cuda")]
             let before = DeviceTelemetry::local();
             let mut transcript = replay_verifier(&case.seed);
             let mut wire = Output::default();
             let run = if n == 0 {
-                #[cfg(feature = "cuda")]
-                {
-                    use super::submit::Input;
-                    layouts.submit_placed(
-                        &ctx,
-                        Some(Input {
-                            source,
-                            native: None,
-                            transcript: &mut transcript,
-                            wire: &mut wire,
-                            scatter: scatter.as_mut(),
-                            keccak: None,
-                            vectors: None,
-                        }),
-                    )?
-                }
-                #[cfg(not(feature = "cuda"))]
-                {
-                    let mut writer = ArithmeticWriter {
-                        ctx: &ctx,
-                        layouts: &layouts,
+                use super::submit::Input;
+                layouts.submit_placed(
+                    &ctx,
+                    Some(Input {
                         source,
+                        native: None,
                         transcript: &mut transcript,
                         wire: &mut wire,
                         scatter: scatter.as_mut(),
                         keccak: None,
                         vectors: None,
-                    };
-                    layouts.produce(
-                        &ctx,
-                        BorrowedArithmetic {
-                            source,
-                            native: None,
-                            writer: &mut writer,
-                        },
-                    )?
-                }
+                    }),
+                )?
             } else {
                 let mut writer = ArithmeticWriter {
                     ctx: &ctx,
@@ -168,7 +135,6 @@ fn borrowed_proof_parity() -> Result<(), Box<dyn Error>> {
                 }
                 result?
             };
-            #[cfg(feature = "cuda")]
             if case.source.is_none() {
                 let levels = &case.plan.schedule.levels;
                 let batch = Batch::new(levels);
@@ -267,29 +233,17 @@ fn opening(
         a.output_claims.try_into().map_err(|_| BitzError::Shape)?,
     );
     let expected = auxiliary::open(committed.into_pending(claim.clone()), cpu)?;
-    #[cfg(feature = "cuda")]
-    let bytes = {
-        let state = actual
-            .state
-            .downcast::<CudaAuxiliaryCommitted>()
-            .map_err(|_| BitzError::Shape)?;
-        auxiliary::open_with(resident, |t| state.oracle.open(&claim.opening(), t))?
-    };
-    #[cfg(not(feature = "cuda"))]
-    let bytes = {
-        let state = actual
-            .state
-            .downcast::<AuxProverCommitted>()
-            .map_err(|_| BitzError::Shape)?;
-        auxiliary::open(state.into_pending(claim), resident)?
-    };
+    let state = actual
+        .state
+        .downcast::<CudaAuxiliaryCommitted>()
+        .map_err(|_| BitzError::Shape)?;
+    let bytes = auxiliary::open_with(resident, |t| state.oracle.open(&claim.opening(), t))?;
     assert_eq!(expected, bytes);
     assert_eq!(checkpoint(cpu)?, checkpoint(resident)?);
     Ok(())
 }
 
 // keep: (b) A clear latch with a rejected setup or stale packet must return the fault and drain on a multi-block grid.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires CUDA"]
 #[expect(
@@ -440,7 +394,6 @@ fn coop_front_fault_drains_without_stranding() -> Result<(), Box<dyn Error>> {
 }
 
 // keep: (b) Rejected two-level plans and mid-loop tape faults must drain without stranding.
-#[cfg(feature = "cuda")]
 #[test]
 #[ignore = "requires CUDA"]
 fn coop_front_rejected_plan_and_mid_loop_fault_drain() -> Result<(), Box<dyn Error>> {
@@ -464,7 +417,6 @@ fn coop_front_rejected_plan_and_mid_loop_fault_drain() -> Result<(), Box<dyn Err
     }
 }
 
-#[cfg(feature = "cuda")]
 #[expect(
     unsafe_code,
     reason = "exercise the fused cooperative front launcher directly on a multi-block grid"

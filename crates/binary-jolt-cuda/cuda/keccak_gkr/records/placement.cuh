@@ -114,15 +114,5 @@ extern "C" int bjk_place_records_cuda(uint64_t stream, const Projection* job) {
   merge<<<dim3(blocks,job->count),256,0,reinterpret_cast<cudaStream_t>(stream)>>>(*job);
   return int(cudaGetLastError());
 }
-#else
-extern "C" void bjk_place_records_host(const Projection* job) {
-  if (*at<const uint32_t>(job->status)) return;
-  const auto rows = population(job->records);
-  placed(job->records);
-  for (unsigned i=0; i<job->count; ++i) {
-    const auto& s = job->segments[i];
-    for (uint64_t w=0; w<word_count(*job,s); ++w) project(*job,rows,s,w);
-  }
-}
 #endif
 } // namespace bjk::k2::placement

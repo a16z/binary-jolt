@@ -27,7 +27,7 @@ pub(crate) struct Groups {
 }
 
 #[cfg_attr(
-    not(any(feature = "cuda", feature = "test-utils")),
+    not(feature = "cuda"),
     expect(dead_code, reason = "planning needs only the final extent")
 )]
 /// Preallocated device buffers, by role.

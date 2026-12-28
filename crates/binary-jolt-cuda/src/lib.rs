@@ -11,7 +11,7 @@ pub mod device;
 mod error;
 #[cfg(any(feature = "cuda", feature = "test-utils"))]
 mod keccak_gkr;
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 mod native_suite;
 #[path = "prime/word.rs"]
 mod prime_word;

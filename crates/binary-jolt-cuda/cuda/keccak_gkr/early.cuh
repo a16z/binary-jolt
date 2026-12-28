@@ -202,39 +202,9 @@ extern "C" int bjk_early_cuda(uint64_t stream, const Batch* batch) {
   endpoints<<<1,128,0,s>>>(b);
   return int(cudaGetLastError());
 }
-
-#else
-extern "C" void bjk_early_host(const Batch* batch) {
-  const Batch& b = *batch;
-  begin(b);
-  if (*b.status) return;
-  for (unsigned i=0; i<b.count; ++i) {
-    const auto& p = b.parts[i];
-    setup(p,0,1);
-    for (unsigned j=0; j<p.input->live; ++j)
-      if (!address(p,j,p.result->address)) { *b.status = malformed; return; }
-  }
-  open_members(b);
-  for (unsigned t=0; t<b.rounds && !*b.status; ++t) {
-    for (unsigned i=0; i<b.count; ++i) {
-      const auto& p = b.parts[i];
-      const unsigned k = t - p.plan.offset;
-      if (k >= p.plan.records) continue;
-      Samples sum{};
-      for (unsigned j=0; j<rows(p.input->live,k+1); ++j) pair(p,k,j,sum);
-      for (unsigned m=0; m<members; ++m)
-        for (unsigned j=0; j<=p.plan.degrees[m]; ++j)
-          scratch(p).samples[m][j] = sum.value[j*members+m];
-      complete_samples(p);
-    }
-    F128 x{};
-    bind_members(b,t,&x);
-  }
-  if (!*b.status) close_members(b);
-}
 #endif
 } // namespace bjk::early
 
-#if !defined(__CUDACC__) || defined(BJK_TEST_UTILS)
+#ifdef BJK_TEST_UTILS
 #include "early/fixture.cuh"
 #endif

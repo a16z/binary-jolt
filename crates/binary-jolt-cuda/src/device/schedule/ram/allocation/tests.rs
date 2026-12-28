@@ -69,34 +69,3 @@ fn port_capacity_and_overflow() {
         ));
     }
 }
-
-// keep: (c) radix pass widths cover every address phase and fit the priced checkpoint allocation
-#[test]
-fn radix_widths_cover_each_phase_and_fit_the_priced_arena() {
-    for bits in 1..=ADDRESS_BITS {
-        for log_cycles in [1, 12, 13, 26, 31] {
-            let plan =
-                RamAllocationPlan::with_ports(1 << log_cycles, bits, 0, RamPortCounts::default())
-                    .unwrap();
-            assert_eq!(plan.checkpoint_entries(), plan.blocks() * PHASE_CELLS);
-            assert!(plan.checkpoint_entries() > plan.groups());
-            for phase in (0..bits).step_by(PHASE_BITS) {
-                let end = (phase + PHASE_BITS).min(bits);
-                let sort = RadixSort::new(bits as u32, end as u32);
-                let mut next = end as u32;
-                for pass in 0..sort.passes() {
-                    let width = sort.width(pass);
-                    assert!(width <= 10);
-                    assert_eq!(sort.shift(pass), next);
-                    assert!(
-                        (1 << width) * (plan.cycles().div_ceil(4096) + 1)
-                            <= 4 * plan.checkpoint_entries()
-                    );
-                    next += width;
-                }
-                assert_eq!(next, bits as u32);
-                assert_eq!(sort.passes() as usize, (bits - end).div_ceil(10));
-            }
-        }
-    }
-}

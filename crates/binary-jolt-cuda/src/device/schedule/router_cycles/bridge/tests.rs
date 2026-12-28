@@ -1,6 +1,4 @@
 use super::*;
-#[cfg(feature = "test-utils")]
-use crate::device::schedule::router_cycles::bridge::host::{CompactR0Inputs, BYTE_TABLE_FIELDS};
 use crate::device::schedule::router_cycles::hosted::HostedCyclesLayout;
 use crate::device::schedule::router_cycles::{HostedCyclesCapacity, HostedCyclesProgram};
 use crate::device::schedule::router_slots::{validate_resident_gather_fields, ResidentGatherPlan};
@@ -85,52 +83,9 @@ fn mapped_gathers_uncapped_and_zero_alpha_projection() {
     let mut bad_src = dir.clone();
     bad_src.gather_sources[0] = bad_src.sources.len() as u32;
     assert!(bad_src.validate_buffers().is_err());
-
-    #[cfg(feature = "test-utils")]
-    {
-        use crate::device::schedule::outer::equality;
-        use binary_jolt_verifier::bitz::bridge::weights::WORD_BITS;
-        let r_bit = [
-            F128::from_raw(3),
-            F128::from_raw(5),
-            F128::from_raw(7),
-            F128::from_raw(11),
-            F128::from_raw(13),
-            F128::from_raw(17),
-        ];
-        let eq_bit: [F128; 1 << WORD_BITS] = equality(&r_bit).try_into().unwrap();
-        let record_cycles = [0_u32, 3, 5, 3, 7, 1, 2, 7, 4, 6, 0, 5, 2, 1, 4, 6];
-        let cycles = 8;
-        let (unscaled, combined) =
-            host::project_mapped_gathers(&dir, &eq_bit, &record_cycles, cycles)
-                .expect("host projection");
-
-        let mut exp_unscaled = vec![F128::zero(); 3 * cycles];
-        let mut exp_combined = vec![F128::zero(); dir.sources.len() * cycles];
-        for (g_idx, gather) in [&g_e, &g_d, &g_e_eq].into_iter().enumerate() {
-            let src_idx = dir.gather_sources[g_idx] as usize;
-            for (rank, &cycle) in record_cycles.iter().enumerate() {
-                let rec_bits: [F128; 4] =
-                    std::array::from_fn(|bit| F128::from_raw(((rank >> bit) & 1) as u128));
-                let w = gather
-                    .omega
-                    .evaluate(&rec_bits, &r_bit)
-                    .expect("omega eval");
-                exp_unscaled[g_idx * cycles + cycle as usize] += w;
-                exp_combined[src_idx * cycles + cycle as usize] += alphas[g_idx] * w;
-            }
-        }
-        assert_eq!(unscaled, exp_unscaled);
-        assert_eq!(combined, exp_combined);
-        // Distinct equal-weight sources (Rs2Value vs Rs1Value) stay separate and never cancel.
-        assert_eq!(combined[..cycles], combined[cycles..2 * cycles]);
-        assert!(combined[..cycles].iter().any(|&v| v != F128::zero()));
-        // Zero-alpha gather still preserves nonzero unscaled pushed weights.
-        assert!(unscaled[..cycles].iter().any(|&v| v != F128::zero()));
-    }
 }
 
-// keep: (c) sparse-to-dense switch, missing-sibling gap evaluation, and compact R0/R1/R2 packing via C++17 host kernels
+// keep: (c) sparse-to-dense switch and compact weighted role bit packing bounds
 #[test]
 fn sparse_gap_and_compact_weighted_packing_parity() {
     assert!(!SparseSwitchPolicy::should_switch(4, 100, 100, 1000, 500));
@@ -155,183 +110,6 @@ fn sparse_gap_and_compact_weighted_packing_parity() {
         assert_eq!(inv[perm[i]], i);
     }
     assert!(WeightedPacking::invert_roles([0, 0, 2, 3, 4, 5, 6, 7]).is_err());
-
-    #[cfg(feature = "test-utils")]
-    {
-        assert_eq!(host::pack_code(codes, true), Some(packed));
-        assert_eq!(host::unpack_code(packed), Some((codes, true)));
-        assert_eq!(host::unpack_code(packed | (1 << RESERVED_BIT)), None);
-
-        // Missing-sibling sparse round: index 0 has missing odd sibling 1; index 5 has missing even sibling 4;
-        // indices 6 and 7 are a complete pair.
-        let s = [1, 2, 3, 4, 5, 6, 7, 8].map(|v| F128::from_raw(v * 17));
-        let w0 = F128::from_raw(101);
-        let w5 = F128::from_raw(203);
-        let w6 = F128::from_raw(307);
-        let w7 = F128::from_raw(409);
-        let entries = [
-            SparseEntry {
-                index: 0,
-                pad: 0,
-                source: s[0],
-                weight: w0,
-            },
-            SparseEntry {
-                index: 5,
-                pad: 0,
-                source: s[5],
-                weight: w5,
-            },
-            SparseEntry {
-                index: 6,
-                pad: 0,
-                source: s[6],
-                weight: w6,
-            },
-            SparseEntry {
-                index: 7,
-                pad: 0,
-                source: s[7],
-                weight: w7,
-            },
-        ];
-        let missing = [s[1], s[4], F128::zero(), F128::zero()];
-        let r = F128::from_raw(0x99);
-        let (sums, next) = host::sparse_round(&entries, &missing, r).expect("sparse round");
-        let bind = |lo: F128, hi: F128, c: F128| lo + c * (lo + hi);
-        assert_eq!(sums[0], s[0] * w0 + s[6] * w6);
-        assert_eq!(sums[1], s[5] * w5 + s[7] * w7);
-        assert_eq!(
-            sums[2],
-            (s[0] + s[1]) * w0 + (s[4] + s[5]) * w5 + (s[6] + s[7]) * (w6 + w7)
-        );
-        assert_eq!(next.len(), 3);
-        assert_eq!(next[0].index, 0);
-        assert_eq!(next[0].source, bind(s[0], s[1], r));
-        assert_eq!(next[1].index, 2);
-        assert_eq!(next[1].source, bind(s[4], s[5], r));
-        assert_eq!(next[2].index, 3);
-        assert_eq!(next[2].weight, bind(w6, w7, r));
-
-        let (dense_s, dense_w) = host::sparse_materialize(&entries, &s).expect("materialize");
-        assert_eq!(dense_s, s.to_vec());
-        assert_eq!(
-            dense_w,
-            vec![
-                w0,
-                F128::zero(),
-                F128::zero(),
-                F128::zero(),
-                F128::zero(),
-                w5,
-                w6,
-                w7
-            ]
-        );
-        assert!(host::sparse_materialize(&[entries[1], entries[0]], &s).is_err());
-        assert!(host::sparse_materialize(&entries, &s[..4]).is_err());
-
-        // 52-byte planar CompactR0Tile -> R1 -> R2 parity against full 14-column binds.
-        let byte_tables: Vec<F128> = (0..BYTE_TABLE_FIELDS)
-            .map(|i| F128::from_raw((i as u128) * 97 + 13))
-            .collect();
-        let mut factor_tables = Vec::new();
-        let mut factor_offsets = [0_u32; FACTORS];
-        for role in 0..FACTORS {
-            factor_offsets[role] = factor_tables.len() as u32;
-            for c in 0..ROLE_COUNTS[role] {
-                factor_tables.push(F128::from_raw(((role as u128) << 16) + u128::from(c) + 1));
-            }
-        }
-        let cycle_codes = [
-            ([1, 2, 3, 4, 5, 6, 1, 0], true),
-            ([10, 1, 2, 3, 4, 12, 0, 1], false),
-            ([64, 8, 7, 6, 8, 16, 1, 1], true),
-            ([0, 0, 1, 2, 3, 0, 0, 0], false),
-        ];
-        let packed_codes = cycle_codes.map(|(c, e)| WeightedPacking::pack(c, e).unwrap());
-        let rs2 = [
-            0x0102_0304_0506_0708_u64,
-            0x1122_3344_5566_7788,
-            0xdead_beef_cafe_babe,
-            0x00ff_00ff_1234_5678,
-        ];
-        let lift = |word: u64| -> F128 {
-            (0..8).fold(F128::zero(), |acc, b| {
-                acc + byte_tables[b * 256 + ((word >> (b * 8)) & 0xff) as usize]
-            })
-        };
-        let inputs = CompactR0Inputs {
-            variant: std::array::from_fn(|i| F128::from_raw((i as u128 + 1) * 31)),
-            memory: std::array::from_fn(|i| F128::from_raw((i as u128 + 1) * 37)),
-            compare: std::array::from_fn(|i| F128::from_raw((i as u128 + 1) * 41)),
-            codes: packed_codes,
-            rs2,
-            branch: std::array::from_fn(|i| F128::from_raw((i as u128 + 1) * 43)),
-        };
-        let exit_scale = F128::from_raw(0x555);
-        let r0 = F128::from_raw(0x1234);
-        let r1 = F128::from_raw(0x5678);
-        let (r1_even, r1_odd, r2) = host::compact_r0_r1_r2(
-            &inputs,
-            &byte_tables,
-            &factor_tables,
-            factor_offsets,
-            exit_scale,
-            r0,
-            r1,
-        )
-        .expect("compact R0->R1->R2");
-        assert!(host::compact_r0_r1_r2(
-            &inputs,
-            &byte_tables[..16],
-            &factor_tables,
-            factor_offsets,
-            exit_scale,
-            r0,
-            r1,
-        )
-        .is_err());
-        assert!(host::compact_r0_r1_r2(
-            &inputs,
-            &byte_tables,
-            &factor_tables[..4],
-            factor_offsets,
-            exit_scale,
-            r0,
-            r1,
-        )
-        .is_err());
-        let full_cycle = |i: usize| -> [F128; SHAPES + FACTORS + 1] {
-            let mut col = [F128::zero(); SHAPES + FACTORS + 1];
-            col[0] = inputs.variant[i];
-            col[1] = lift(inputs.rs2[i]);
-            col[2] = inputs.memory[i];
-            col[3] = inputs.compare[i];
-            col[4] = inputs.branch[i];
-            for role in 0..FACTORS {
-                col[SHAPES + role] = factor_tables
-                    [factor_offsets[role] as usize + usize::from(cycle_codes[i].0[role])];
-            }
-            col[SHAPES + FACTORS] = if cycle_codes[i].1 {
-                exit_scale
-            } else {
-                F128::zero()
-            };
-            col
-        };
-        let c0 = full_cycle(0);
-        let c1 = full_cycle(1);
-        let c2 = full_cycle(2);
-        let c3 = full_cycle(3);
-        for k in 0..=(SHAPES + FACTORS) {
-            let e0 = bind(c0[k], c1[k], r0);
-            let e1 = bind(c2[k], c3[k], r0);
-            assert_eq!(r1_even[k], e0);
-            assert_eq!(r1_odd[k], e1);
-            assert_eq!(r2[k], bind(e0, e1, r1));
-        }
-    }
 }
 
 // keep: (a) L2-1 owner-set pricing and quadratic straddle/port link compilation
@@ -588,11 +366,10 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
     }
 }
 
-// keep: (e) aliased projection outputs and out-of-bounds compact factor offsets are rejected.
+// keep: (e) aliased projection outputs are rejected.
 #[test]
 #[cfg_attr(feature = "cuda", ignore = "device suite: native CUDA runner")]
 fn aliased_projection_and_oob_factor_offsets_are_rejected() {
-    use super::host::CompactR0Inputs;
     use crate::CudaBackend;
     let mut shape = Shape::new(6, 1, Vec::new());
     let live = ROUTER_CYCLES..=ROUTER_CYCLES;
@@ -639,21 +416,4 @@ fn aliased_projection_and_oob_factor_offsets_are_rejected() {
         dir.launch_project_device(ctx, &dev, 4, 4),
         Err(BridgeError::InvalidBuffer(_))
     ));
-    let oob = host::compact_r0_r1_r2(
-        &CompactR0Inputs {
-            variant: [F128::zero(); 4],
-            memory: [F128::zero(); 4],
-            compare: [F128::zero(); 4],
-            codes: [0; 4],
-            rs2: [0; 4],
-            branch: [F128::zero(); 4],
-        },
-        &vec![F128::zero(); BYTE_TABLE_FIELDS],
-        &[F128::zero(); 4],
-        [0; FACTORS],
-        F128::one(),
-        F128::one(),
-        F128::one(),
-    );
-    assert!(matches!(oob, Err(BridgeError::InvalidBuffer(_))));
 }

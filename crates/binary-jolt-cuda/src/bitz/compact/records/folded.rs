@@ -5,8 +5,6 @@ use thiserror::Error;
 mod witness;
 use self::witness::NativeLayout;
 use super::binding::PlacedLayout;
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use super::{binding::Descriptors, CompactSource};
 use crate::bitz::aux_reduce::records_projection::RecordProjectionError;
 use crate::device::{DeviceTable, GpuError, PlanError, ProofContext, Shape};
 
@@ -82,25 +80,6 @@ pub(super) fn pack_words(words: &[u64]) -> Vec<F128> {
             F128::from_raw(u128::from(*lo) | u128::from(rest.first().copied().unwrap_or(0)) << 64)
         })
         .collect()
-}
-
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-impl FoldedRecordLayout {
-    pub(crate) fn fixture_payloads(
-        &self,
-        ctx: &ProofContext,
-        source: CompactSource,
-    ) -> Result<Descriptors, RecordError> {
-        use crate::bitz::compact::test_support::SOURCE;
-        self.prepare_placed(ctx, source, 1, |primary, secondary, _, _| {
-            for writer in [Some(primary), secondary].into_iter().flatten() {
-                let fields = vec![F128::default(); writer.capacity()];
-                writer.write_payload(ctx, SOURCE, &fields)?;
-            }
-            Ok(())
-        })
-        .map(|(tables, _, _, _)| tables)
-    }
 }
 
 #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
