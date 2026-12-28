@@ -408,6 +408,7 @@ pub(crate) struct Projection<'a> {
 
 impl<'a> Projection<'a> {
     pub(crate) fn new(live: usize, requests: &[Request<'a>]) -> Result<Self, VerifierError> {
+        let _span = tracing::info_span!("bitz.bridge.prefix_intern").entered();
         let mut plan = Self::compile(live, requests, EqPoints::new())?;
         plan.groups.sort_unstable_by_key(|(window, _)| window.start);
         for (_, jobs) in &mut plan.groups {
@@ -655,6 +656,7 @@ impl<'a> Projection<'a> {
         load: impl Fn(Range<usize>, &mut [Vec<u64>], &[ActiveWindow<'_>], &mut Vec<usize>) -> Result<(), E>
             + Sync,
     ) -> Result<Vec<Vec<F128>>, E> {
+        let _span = tracing::info_span!("bitz.bridge.prefix_run").entered();
         let contract = mode == OutputMode::Split;
         if self.live == 0 || self.jobs.is_empty() {
             return Ok(self.scratch(mode));

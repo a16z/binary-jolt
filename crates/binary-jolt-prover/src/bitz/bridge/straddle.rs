@@ -292,6 +292,7 @@ impl Run {
         wire: &mut Output,
         sends: &mut impl Sends<F128>,
     ) -> ResultOf<Self> {
+        let _span = tracing::info_span!("bitz.bridge.straddle_prefix").entered();
         let mut run = Self::default();
         let mut members: Vec<Box<dyn HostedProver>> = Vec::new();
         for geometry in checked
@@ -366,6 +367,7 @@ impl Run {
         if self.registrations.0.is_empty() {
             return Ok(None);
         }
+        let _span = tracing::info_span!("bitz.bridge.straddle_cycles").entered();
         let outcomes = kernels.apply_state(TakeHostedOutcomes(MemberGroup::StraddlePrefix));
         let family = family.ok_or_else(shape)?;
         let witness = family.straddle_witness.as_deref().ok_or_else(shape)?;

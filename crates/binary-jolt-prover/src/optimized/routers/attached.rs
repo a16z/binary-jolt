@@ -429,6 +429,7 @@ impl RegisterCycleTerms {
         other: Self,
         joined: &mut Option<JoinedProjections>,
     ) -> Result<(Vec<usize>, usize), KernelError<F128>> {
+        let _span = tracing::info_span!("bitz.bridge.cycle_join").entered();
         self.join_inner(other, Some(joined))
     }
 
