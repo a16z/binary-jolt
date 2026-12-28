@@ -968,7 +968,7 @@ impl CudaSession<'_> {
     /// it kept the CPU's words, or after they were released.
     ///
     /// Every write that may reuse the memory releases them: an opening,
-    /// including [`FoldedWhirOracle::open`] called directly, a new WHIR claim
+    /// including a direct [`FoldedWhirOracle`] opening, a new WHIR claim
     /// and the outer override. Each waits for `read` to return first. The
     /// expanded trace holds the staged rows claim for the duration of `read`.
     /// Starting any of these operations, or calling this method, from `read`
@@ -1155,18 +1155,6 @@ impl CudaSession<'_> {
         self.shape
             .memory_layouts_for(families)
             .compact_port_reservation(proof)
-    }
-
-    #[cfg(all(test, feature = "test-utils"))]
-    pub(in crate::backend) fn compact_port_ingress(
-        &self,
-        families: &FamilyDescriptor,
-        expected: CompactPortIdentity,
-        invocation: u64,
-    ) -> Result<CompactPortIngress, ScheduleError> {
-        self.shape
-            .memory_layouts_for(families)
-            .compact_port_ingress(expected, invocation)
     }
 
     pub(in crate::backend) fn take_compact_port_ingress(

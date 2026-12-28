@@ -83,9 +83,9 @@ impl<V: Clone> BytecodeFolds<V> {
     }
 }
 
-impl Output {
+impl<V> Output<V> {
     /// Borrows a committed program's checked bytecode face for the joint opening request.
-    pub fn face_claim(&self) -> Option<FaceClaim<'_>> {
+    pub fn face_claim(&self) -> Option<FaceClaim<'_, V>> {
         self.column_point.as_ref().map(|column_point| FaceClaim {
             row_point: &self.points.bytecode_read_address.address_claim,
             column_point,
@@ -462,7 +462,8 @@ pub fn exchange_endpoint<S: BitsCommitmentScheme, D: StageDomain>(
     domain.receive(&event);
     let mut f = domain.private_vector(lanes)?.values;
     let p = f.pop().ok_or(ProofDecodeError::ProofShape)?;
-    let read = TraceRead::Stall {
+    let read = TraceRead::Cycle {
+        column: 0,
         point: r_3.to_vec(),
         shift: false,
     };

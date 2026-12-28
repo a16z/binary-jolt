@@ -101,9 +101,20 @@ fn whir(error: &EntryError) -> Option<&WhirError> {
 // keep: (e) each wire class of a kind-8 Single fails at its first check:
 // decoding, a grind and dispatch on changed bytes, and for each class of send
 // that a prover changes and then finishes honestly, the packing relation, or
-// the joint opening once the prover hides the relation's failure
+// the joint opening once the prover hides the relation's failure. It takes the
+// first seed byte whose proof has positive nonces at the sites it lowers.
 #[test]
 fn kind_8_wire_classes_fail_at_their_first_check() {
+    assert!(
+        (0..16).any(wire_classes),
+        "no seed byte below 16 has positive nonces"
+    );
+}
+
+/// Whether the proof under seed `[byte; 32]` has positive nonces at the sites
+/// that [`kind_8_wire_classes_fail_at_their_first_check`] lowers; if so, each
+/// wire class fails at its first check.
+fn wire_classes(byte: u8) -> bool {
     let backend = BinaryJoltBackend::optimized();
     let words = vec![asm::addi(5, 0, 1), asm::jolt_success()];
     let mode = ProgramMode::Public;
@@ -114,7 +125,7 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
     let cleartext = prover::prove(&plain, &statement, &witness, &backend).unwrap();
     let fixture = program_words_fixture_with_facts::<ZkDriver>;
     let (_, zk, witness, _) = fixture(Program::ShiftXor, 1, words, 0, mode, config);
-    let seed = || Seed::new([7; 32]);
+    let seed = || Seed::new([byte; 32]);
     let prove = || binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed());
     let (hidden, mut items) = capture(prove);
     let (hidden, items) = (hidden.unwrap(), items.pop().unwrap());
@@ -142,6 +153,18 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         &grinds,
     );
     let sent = sent.unwrap();
+    let nonce = |at: Range<usize>| u64::from_le_bytes(hidden[at].try_into().unwrap());
+    let cells = opening.start..opening.start + 8;
+    let sites = [
+        item("spartan.f2", "nonce"),
+        item("memory.value", "nonce"),
+        cells.clone(),
+    ];
+    if sent.nonces[0] == 0 || sites.into_iter().any(|at| nonce(at) == 0) {
+        return false;
+    }
+    // The four nonce cases below clear a set bit of the winning nonce. The
+    // prover took the least passing nonce, so the smaller candidate fails.
     let lower = |nonce: u64| {
         assert_ne!(nonce, 0, "a zero winning nonce has no smaller candidate");
         nonce & (nonce - 1)
@@ -181,8 +204,6 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
             [&hidden[..], &[0]].concat(),
             wire(end, ProofDecodeError::TrailingBytes),
         ),
-        // Each nonce case clears a set bit of the winning nonce. The prover
-        // took the least passing nonce, so the smaller candidate fails.
         (
             "the batch nonce of spartan.outer",
             clear(item("spartan.f2", "nonce")),
@@ -211,7 +232,7 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         ),
         (
             "the finalizer nonce of the cells",
-            flip(opening.start),
+            clear(cells),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Opening(OpeningError::Grind))
             })),
@@ -320,4 +341,5 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
             matches!(error, EntryError::Opening(OpeningError::Trace(k)) if k == corrected[0]);
         assert!(first, "{class}: {error:?}");
     }
+    true
 }

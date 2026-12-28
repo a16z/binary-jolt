@@ -9,16 +9,18 @@ use crate::advice::AdviceError;
 use crate::bitz::auxiliary::{self, AuxError, AuxPending};
 use crate::bitz::front::FrontError;
 use crate::commitment::{
-    BitsCommitmentScheme, BitsGeometry, BitsOpening, OpeningRequest, StaticOpening,
+    BitsCommitmentScheme, BitsGeometry, BitsOpening, Face, OpeningRequest, StaticOpening,
 };
 use crate::continuation::{self, Requests};
 use crate::domain::{StageDomain, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
+use crate::points;
 use crate::proof::stream::ProofChannel;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use crate::proof::stream::{ProofReads, ReadSection};
+use crate::stages::memory::cut;
 use crate::stages::{
     memory::{bytecode as memory_bytecode, image as memory_image, prefix as memory_prefix},
     reduce::cycles::{
@@ -30,8 +32,8 @@ use crate::stages::{
 use crate::statement::CheckedInputs;
 use crate::transcript::SessionTranscript;
 use crate::whir::{error::WhirError, merkle::MerkleScratch, verify::WhirVerifierState, WhirBits};
-use binary_jolt_arith::LOG_SHEET_COLUMNS;
-use jolt_field::{One, Zero, F128};
+use binary_jolt_arith::{LOG_SHEET_COLUMNS, SHEET_COLUMNS};
+use jolt_field::{Zero, F128};
 
 /// The trace claim and the memory claims that the stages leave for the
 /// openings, with the rest of the session.
@@ -52,6 +54,20 @@ impl<'wire, T, St, V> Stages<'wire, T, St, V> {
             trace: self.state,
         }
     }
+}
+
+/// The weights `eq(column_point, c)` of the sheet's columns `c`.
+fn column_weights(column_point: &[F128]) -> Vec<F128> {
+    let weight = |c| points::eq_bits(column_point, c);
+    (0..SHEET_COLUMNS).map(weight).collect()
+}
+
+/// The read claim `Σ_c weights[c]·columns[c]` on `domain`.
+fn read_claim<D: StageDomain>(domain: &D, columns: &[D::Value], weights: &[F128]) -> D::Value {
+    let zero = domain.constant(F128::zero());
+    (columns.iter().zip(weights)).fold(zero, |sum, (column, &weight)| {
+        domain.add_scaled(&sum, column, weight)
+    })
 }
 
 /// The trace opening's points and its column values.
@@ -80,8 +96,8 @@ pub(super) fn verify_stream<
     open(checked, stages, scratch)
 }
 
-/// `reduce.cycles`, the column continuation or sheet fold and a zero-knowledge
-/// row's endpoint lookup and advice host, through the last draw before the openings.
+/// `reduce.cycles`, the column continuation or sheet fold and a zero-knowledge row's
+/// endpoint lookup and stall, cut and advice hosts, through the last draw before the openings.
 pub(super) fn finish_stages<
     'wire,
     S: BitsCommitmentScheme,
@@ -148,22 +164,42 @@ pub(super) fn finish_stages<
         }
     };
     domain.oblige_trace(|domain| {
-        let point = trace.column_point.iter().enumerate();
-        let bit = |c: usize, i: usize, r: F128| if c >> i & 1 == 1 { r } else { r + F128::one() };
-        let weight = |c| point.clone().map(|(i, &r)| bit(c, i, r)).product();
-        let zero = domain.constant(F128::zero());
-        let columns = (0..1 << LOG_SHEET_COLUMNS).zip(&trace.columns);
-        let value = columns.fold(zero, |sum, (c, column)| {
-            domain.add_scaled(&sum, column, weight(c))
-        });
+        let value = read_claim(domain, &trace.columns, &column_weights(&trace.column_point));
         let read = TraceRead::Columns {
             row_point: trace.row_point.clone(),
             column_point: trace.column_point.clone(),
         };
         (value, read)
     });
+    let geometry = checked.static_geometry();
+    let bytecode = memory
+        .bytecode
+        .face_claim()
+        .map(|claim| (Face::Bytecode, claim));
+    let image = memory
+        .image
+        .as_ref()
+        .map(|image| (Face::Image, image.face_claim()));
+    let faces = bytecode.into_iter().chain(image);
+    let faces = faces.filter_map(|(face, claim)| Some((geometry?.face_offset(face), claim)));
+    for (start, claim) in faces {
+        let weights = column_weights(claim.column_point);
+        domain.oblige_trace(|domain| {
+            let value = read_claim(domain, claim.columns, &weights);
+            let row_point = claim.row_point.to_vec();
+            (
+                value,
+                TraceRead::Face {
+                    start,
+                    row_point,
+                    weights,
+                },
+            )
+        });
+    }
     memory_bytecode::lookup::verify_stream(checked, memory.endpoint.take(), &mut channel, domain)?;
     memory_bytecode::stall::verify_stream(checked, &mut channel, domain)?;
+    cut::verify_stream(cut::host(checked), &mut channel, domain)?;
     // No joint opening binds the advice host's exit yet.
     memory_prefix::verify_stream(memory.prefix.take(), &mut channel, domain)?;
     Ok(Stages {

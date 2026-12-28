@@ -223,17 +223,6 @@ impl ContinuationRows {
 
         PopulatedContinuationRows(self).commit_snapshot_on(Arc::new(NoopStream::default()))
     }
-
-    #[cfg(all(test, not(feature = "cuda")))]
-    pub(crate) fn commit_stub_advice<T: FieldTranscript<F128>>(
-        self,
-        transcript: &mut T,
-    ) -> Result<(WhirCommitment, FoldedContinuationOracle), Failure> {
-        use crate::device::whir::tests::NoopStream;
-
-        PopulatedContinuationRows(self)
-            .commit_advice_on(Arc::new(NoopStream::default()), transcript)
-    }
 }
 
 pub(crate) struct PopulatedContinuationRows(ContinuationRows);
@@ -570,7 +559,6 @@ pub(crate) mod tests {
         use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
         use tracing_subscriber::registry::LookupSpan;
 
-        use crate::device::whir::LEVEL_ZERO_CHALLENGE_FOLD;
         use crate::DeviceTelemetry;
 
         struct Folds {
@@ -612,11 +600,7 @@ pub(crate) mod tests {
         let level = schedule.levels().first().unwrap();
         assert_eq!(level.kind.fold_form(), form);
         assert!(level.k > 0);
-        let (span, expected) = if cfg!(feature = "cuda") {
-            ("cuda.whir.open.level_zero_batch", 1)
-        } else {
-            (LEVEL_ZERO_CHALLENGE_FOLD, level.k)
-        };
+        let (span, expected) = ("cuda.whir.open.level_zero_batch", 1);
         let folds = Arc::new(AtomicUsize::new(0));
         let subscriber = tracing_subscriber::registry().with(Folds {
             span,

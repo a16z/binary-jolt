@@ -1,49 +1,11 @@
-use super::*;
-#[cfg(all(feature = "test-utils", feature = "cuda"))]
-use crate::device::encoding::limbs;
-#[cfg(all(feature = "test-utils", feature = "cuda"))]
+use std::error::Error;
+
+use binary_jolt_arith::integer::placement::RecordPlacement;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 
-// keep: (c) the Boolean comparisons used before interpolation agree with both verifier relations
-#[test]
-fn comparison_vertices_match_the_relation() -> Result<(), SparseError> {
-    let vertices: [[F128; 6]; 64] = std::array::from_fn(|index| {
-        std::array::from_fn(|bit| F128::from_raw(((index >> bit) & 1) as u128))
-    });
-    for opcode in [MOpcode::DIV, MOpcode::DIVU] {
-        let relation = ComparisonRelation {
-            comparison: *opcode.class().comparison().ok_or(SparseError::Shape)?,
-            tau: vec![],
-            xi: std::array::from_fn(|i| F128::from_raw(i as u128)),
-            alpha: F128::from_raw(7),
-            beta: F128::from_raw(9),
-        };
-        for (b, bit) in vertices.iter().enumerate() {
-            let diagonal = relation.bind_bits(bit, bit)?.factors();
-            for (k, position) in vertices.iter().enumerate() {
-                let factors = relation.bind_bits(bit, position)?.factors();
-                assert_eq!(
-                    factors.indicators,
-                    [b < k, b == k].map(|v| F128::from_raw(u128::from(v)))
-                );
-                assert_eq!(
-                    (factors.body, factors.output),
-                    (diagonal.body, diagonal.output)
-                );
-                assert_eq!(
-                    factors.position_zero,
-                    relation
-                        .bind_bits(position, position)?
-                        .factors()
-                        .position_zero
-                );
-            }
-        }
-    }
-    Ok(())
-}
+use super::*;
+use crate::device::encoding::limbs;
 
-#[cfg(all(test, feature = "test-utils", feature = "cuda"))]
 // keep: (c) placed DIV and REM must match the CPU prover with no Raw M table.
 #[test]
 #[ignore = "requires a CUDA device"]

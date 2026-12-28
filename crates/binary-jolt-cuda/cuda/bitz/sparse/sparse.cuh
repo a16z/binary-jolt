@@ -9,15 +9,11 @@ using bjc::F128;
 using bjc::f128_add;
 using bjc::f128_mul;
 
-#ifdef __CUDACC__
 #define SPARSE_HD __host__ __device__ inline
 // Independent zero-initialized constants prevent nvcc from canceling
 // `lo ^ hi` (`(1 ^ z0) ^ z1`) or `guarded_one()` into `f128_mul_guarded()` back to 1.
 __constant__ uint64_t bitz_sparse_clmad_zero;
 __constant__ uint64_t bitz_sparse_clmad_one_zero[2];
-#else
-#define SPARSE_HD inline
-#endif
 
 SPARSE_HD F128 guarded_one() {
 #ifdef __CUDA_ARCH__

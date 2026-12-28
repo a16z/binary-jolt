@@ -3,7 +3,6 @@
 // A cooperative launch seals the projection output after the last CTA finishes.
 // The wire node consumes that receipt once.
 
-#ifndef BJC_TREE_HOST
 __device__ __forceinline__ bjc::PrimeWord warp_reduce_prime(bjc::PrimeWord v,
                                                             const bjc::PrimeConstants& p) {
 #pragma unroll
@@ -91,15 +90,6 @@ __device__ __noinline__ void query_column_weights_phase(const BitzQueryArgs& a) 
 
 __device__ __noinline__ void query_column_sums_phase(const BitzQueryArgs& a) {
   bjc_query::column_sums<bjc::REDUCE_THREADS>(a);
-}
-
-__device__ __noinline__ void query_pieces_phase(
-    const BitzQueryArgs& a, uint64_t lane, uint64_t stride) {
-  for (uint64_t k = 0; k < a.rectangles; ++k) {
-    const auto piece = bjc_query::piece(a, k);
-    const uint64_t tasks = bjc_query::piece_tasks(a, piece);
-    for (uint64_t i = lane; i < tasks; i += stride) bjc_query::piece_task(a, piece, i);
-  }
 }
 
 __device__ __noinline__ void query_pieces_cached_phase(
@@ -195,7 +185,6 @@ __device__ __noinline__ void inner_round_phase(
   }
   block_reduce_prime2(sum, warp_sums, p, reduction + 2 * blockIdx.x);
 }
-#endif
 
 struct StatisticsSource {
   using U = uint64_t;
@@ -258,14 +247,12 @@ struct StatisticsSource {
     return true;
   }
 
-#ifndef BJC_TREE_HOST
   __device__ __noinline__ bjc_bitz::Status columns_precheck(
       bjc_bitz::Arithmetic& front, const bjc_bitz::FqTiles& t) const {
     using namespace bjc_bitz;
     const auto status = front.check(Step::Fq);
     if (status != Status::Ok) return status;
-    if (t.phase != Phase::Inner || t.index || front.query_columns.owner ||
-        front.statistics.prepared.owner) return Status::Order;
+    if (t.phase != Phase::Inner || t.index || front.query_columns.owner) return Status::Order;
     if (!front.current_tiles(t) || !front.placed_tiles(t) || !valid(front,t)) return Status::BadPlan;
     ResidentBlock grid;
     if (!front.check_coordinates(grid,true)) return Status::Stale;
@@ -284,7 +271,6 @@ struct StatisticsSource {
     grid.sync();
     return Status::Ok;
   }
-#endif
 
   BJC_BATCH bjc_bitz::Status columns(bjc_bitz::Arithmetic& front, const bjc_bitz::FqTiles& t) const {
     using namespace bjc_bitz;
@@ -330,7 +316,6 @@ struct StatisticsSource {
     }
   }
 
-#ifndef BJC_TREE_HOST
   __device__ __noinline__ static void query_state_cached(
       const BitzQueryArgs& base, U index, const Word* point,
       const QueryRectOffsets* cache, unsigned cached_count) {
@@ -352,156 +337,5 @@ struct StatisticsSource {
     if (!threadIdx.x) sa.operation = index ? 4 : 2;
     __syncthreads();
     query_pieces_cached_phase(sa, lane, stride, cache, cached_count);
-  }
-#endif
-
-  // Execute the final projection write here so an enqueued or omitted bind cannot
-  // certify a reused bank. The grid barrier precedes publication by lane zero.
-  BJC_BATCH bjc_bitz::Status prepare(bjc_bitz::Arithmetic& front, const bjc_bitz::FqTiles& t) const {
-    using namespace bjc_bitz;
-    const auto status = front.check(Step::Fq);
-    if (status != Status::Ok) return status;
-    if (front.statistics.prepared.owner) return Status::Order;
-    if (!front.current_tiles(t) || !front.placed_tiles(t) || !valid(front,t)) return Status::BadPlan;
-    ResidentBlock block;
-    if (t.phase == Phase::Inner && !t.index &&
-        !front.query_columns.matches(&front,t.generation,front.rounds.claims.sequence,
-                                     inner.tiles*inner.columns,t.pairs)) return Status::Stale;
-    if (!front.check_coordinates(block,t.phase == Phase::Outer && !t.index)) return Status::Stale;
-    const auto& w = front.input.workspace;
-    const U lane = forest_rank(), stride = forest_size();
-    const Word previous = t.previous ? *t.previous : Word{}, tau = t.tau ? *t.tau : Word{};
-    if (prime_ge(previous,front.selected.prime.q) || prime_ge(tau,front.selected.prime.q)) return Status::BadPlan;
-    if (t.phase == Phase::Outer) {
-#ifdef BJC_TREE_HOST
-      auto a = outer;
-      const U inner_size = a.n[6], size = U(1) << (a.n[5]-t.index-1);
-      a.operation = CompactOperation::Equality;
-      for (U i = lane; i < inner_size+size/inner_size; i += stride) bjc_compact::task(a,i);
-      a.operation = t.index ? CompactOperation::Bind : CompactOperation::WideForms;
-      a.endpoint_one = 0;
-      a.p[10] = front.input.bits.p[3];
-      a.p[11] = w.forms;
-      if (t.index) {
-        --a.n[4];
-        a.p[6] = outer.p[5];
-        a.p[5] = t.index%2 ? w.even : w.odd;
-        a.challenge = previous;
-      }
-      U tasks = 0;
-      for (U i = 0; i < a.n[1]; ++i) {
-        const auto* c = bjc_compact::cls(a,i);
-        if (t.index || bjc_bigint::wide(c))
-          tasks += c[8]*(1+(t.index ? bjc_compact::next_prefix(c,a.n[4]) : c[2]));
-      }
-      for (U i = lane; i < tasks; i += stride) bjc_compact::task(a,i);
-#else
-      outer_prepare_phase(outer, w, front.input.bits.p[3], t.index, t.previous);
-#endif
-    } else {
-#ifdef BJC_TREE_HOST
-      query_state(inner,t.index,previous,lane,stride);
-#else
-      __shared__ BitzQueryArgs sa;
-      if (!threadIdx.x) {
-        sa = inner;
-        if (t.index) {
-          sa.bound = t.index - 1;
-          sa.challenge = previous;
-          sa.operation = 3;
-        }
-      }
-      __syncthreads();
-      if (t.index && sa.bound < 64 && (U(1) << sa.bound) < sa.max_width) {
-        query_prepare_phase(sa, lane, stride);
-        if (stride > 1) forest_sync();
-      }
-      if (!threadIdx.x) sa.operation = t.index ? 4 : 2;
-      __syncthreads();
-      query_pieces_phase(sa, lane, stride);
-#endif
-    }
-    forest_sync();
-    const auto complete = front.check(Step::Fq);
-    if (complete != Status::Ok) return complete;
-    if (!lane) {
-      front.statistics = {{&front,t.generation,t.index,t.count,t.pairs},{},
-          previous,tau,t.phase,t.encoding,front.prime_receipt};
-      if (t.phase == Phase::Inner) front.query_columns = {};
-    }
-    forest_sync();
-    return Status::Ok;
-  }
-
-  BJC_BATCH void accumulate(Word (&sum)[2], const Word (&value)[2],
-                             const bjc::PrimeConstants& p) const {
-    for (unsigned j = 0; j < 2; ++j) sum[j] = prime_add(sum[j],value[j],p);
-  }
-
-  BJC_BATCH bjc_bitz::Status produce(bjc_bitz::Arithmetic& front, const bjc_bitz::FqTiles& t) const {
-    using namespace bjc_bitz;
-    const auto status = front.check(Step::Fq);
-    if (status != Status::Ok) return status;
-    if (front.statistics.produced.owner) return Status::Order;
-    if (!front.current_tiles(t) || !front.placed_tiles(t) || !valid(front,t)) return Status::BadPlan;
-    ResidentBlock grid;
-    if (!front.prepared(t) || !front.check_coordinates(grid,false)) return Status::Stale;
-    const auto& p = front.selected.prime;
-    const U lane = batch_lane(), width = batch_width();
-    const U block = forest_rank()/width, blocks = forest_size()/width;
-#ifdef BJC_TREE_HOST
-    for (U packet = block; packet < t.count; packet += blocks) {
-      Word sum[2]{};
-      if (t.phase == Phase::Outer) {
-        for (U i = packet*width+lane; i < outer.n[0]; i += t.count*width) {
-          Word value[2];
-          bjc_compact::round_task(outer,i,value);
-          accumulate(sum,value,p);
-        }
-      } else {
-        bjc_query::round_packet(inner,packet,lane,width,sum);
-      }
-      for (unsigned j = 0; j < 2; ++j)
-        t.pairs[2*packet+j] = t.encoding == Statistics::Final ? prime_decode(sum[j],p) : sum[j];
-    }
-#else
-    __shared__ Word warp_sums[bjc::REDUCE_WARPS][2];
-    for (U packet = block; packet < t.count; packet += blocks) {
-      if (t.phase == Phase::Outer) {
-        if (packet*width >= outer.n[0]) {
-          if (!lane) t.pairs[2*packet] = t.pairs[2*packet+1] = {};
-          continue;
-        }
-      } else if (packet < inner.rectangles*inner.tiles) {
-        const auto* r = bjc_query::rectangle(inner,packet/inner.tiles);
-        if (bjc_query::phase(r,inner.bound) == bjc_query::QueryPhase::Point) {
-          if (!lane) t.pairs[2*packet] = t.pairs[2*packet+1] = {};
-          continue;
-        }
-      }
-      Word sum[2]{};
-      if (t.phase == Phase::Outer) {
-        for (U i = packet*width+lane; i < outer.n[0]; i += t.count*width) {
-          Word value[2];
-          bjc_compact::round_task(outer,i,value);
-          accumulate(sum,value,p);
-        }
-      } else {
-        bjc_query::round_packet(inner,packet,lane,width,sum);
-      }
-      Word out[2]{};
-      block_reduce_prime2(sum,warp_sums,p,out);
-      if (!lane)
-        for (unsigned j = 0; j < 2; ++j)
-          t.pairs[2*packet+j] = t.encoding == Statistics::Final ? prime_decode(out[j],p) : out[j];
-    }
-#endif
-    forest_sync();
-    const auto complete = front.check(Step::Fq);
-    if (complete != Status::Ok) return complete;
-    if (!forest_rank())
-      front.statistics.produced = front.statistics.prepared;
-    forest_sync();
-    return Status::Ok;
   }
 };

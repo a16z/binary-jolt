@@ -60,7 +60,6 @@ whir_counter!(whir_query_waits, WHIR_QUERY_WAITS);
 whir_counter!(whir_scalar_windows, WHIR_SCALAR_WINDOWS);
 whir_counter!(whir_query_d2h, WHIR_QUERY_D2H);
 whir_counter!(whir_terminal_d2h, WHIR_TERMINAL_D2H);
-whir_counter!(whir_fold_export_d2h, WHIR_FOLD_EXPORT_D2H);
 whir_counter!(whir_interleaves, WHIR_INTERLEAVES);
 
 thread_local! {
@@ -134,7 +133,6 @@ pub struct DeviceTelemetry {
     /// Bytes copied from device to host.
     pub d2h_bytes: u64,
     pub whir_interleaves: u64,
-    pub whir_fold_export_d2h: u64,
     pub whir_terminal_d2h: u64,
     pub whir_level_zero_rounds: u64,
     pub whir_query_waits: u64,
@@ -171,7 +169,6 @@ impl DeviceTelemetry {
             whir_scalar_windows: WHIR_SCALAR_WINDOWS.load(Ordering::Relaxed),
             whir_query_d2h: WHIR_QUERY_D2H.load(Ordering::Relaxed),
             whir_terminal_d2h: WHIR_TERMINAL_D2H.load(Ordering::Relaxed),
-            whir_fold_export_d2h: WHIR_FOLD_EXPORT_D2H.load(Ordering::Relaxed),
             whir_interleaves: WHIR_INTERLEAVES.load(Ordering::Relaxed),
             d2h_bytes: D2H_BYTES.load(Ordering::Relaxed),
         }
@@ -198,9 +195,6 @@ impl DeviceTelemetry {
             whir_terminal_d2h: self
                 .whir_terminal_d2h
                 .saturating_add(other.whir_terminal_d2h),
-            whir_fold_export_d2h: self
-                .whir_fold_export_d2h
-                .saturating_add(other.whir_fold_export_d2h),
             whir_interleaves: self.whir_interleaves.saturating_add(other.whir_interleaves),
             d2h_bytes: self.d2h_bytes.saturating_add(other.d2h_bytes),
         }
@@ -229,9 +223,6 @@ impl DeviceTelemetry {
             whir_terminal_d2h: self
                 .whir_terminal_d2h
                 .saturating_sub(earlier.whir_terminal_d2h),
-            whir_fold_export_d2h: self
-                .whir_fold_export_d2h
-                .saturating_sub(earlier.whir_fold_export_d2h),
             whir_interleaves: self
                 .whir_interleaves
                 .saturating_sub(earlier.whir_interleaves),
@@ -241,7 +232,7 @@ impl DeviceTelemetry {
 }
 
 /// Counts one call of the runtime or launcher `symbol`: `cudaGraphLaunch` is a
-/// launch, and every `bjg_*` and `binary_jolt_launch_*` launcher is a launch,
+/// launch, and every `bjg_*`, `bje_*`, and `binary_jolt_launch_*` launcher is a launch,
 /// or a captured launcher call when this thread is [`capturing`].
 #[cfg_attr(
     not(any(feature = "cuda", test)),
@@ -259,7 +250,10 @@ pub(crate) fn called(symbol: &str) {
     }
     let graph = if symbol == "cudaGraphLaunch" {
         false
-    } else if symbol.starts_with("bjg_") || symbol.starts_with("binary_jolt_launch_") {
+    } else if symbol.starts_with("bjg_")
+        || symbol.starts_with("bje_")
+        || symbol.starts_with("binary_jolt_launch_")
+    {
         CAPTURING.get()
     } else {
         return;
@@ -660,7 +654,6 @@ mod tests {
         super::whir_scalar_windows(5);
         super::whir_query_d2h(6);
         super::whir_terminal_d2h(7);
-        super::whir_fold_export_d2h(8);
         super::whir_interleaves(9);
         assert_eq!(
             DeviceTelemetry::local().since(before),
@@ -672,7 +665,6 @@ mod tests {
                 whir_scalar_windows: 5,
                 whir_query_d2h: 6,
                 whir_terminal_d2h: 7,
-                whir_fold_export_d2h: 8,
                 whir_interleaves: 9,
                 ..DeviceTelemetry::default()
             }

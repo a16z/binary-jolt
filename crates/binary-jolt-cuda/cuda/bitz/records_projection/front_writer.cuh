@@ -225,23 +225,6 @@ struct FrontStorage {
     return Status::Ok;
   }
 
-  template<class Tape, class Search>
-  BJC_BATCH Status begin(ResidentNode& node, unsigned* fault, const bjc_bitz::PrimePlan& prime,
-                         Tape& tape, Search& search) {
-    using namespace bjc_bitz;
-    PrimeMeter meter{};
-    bool empty = false;
-    auto result = begin_prepare(node,fault,prime,meter,empty);
-    if (result != Status::Ok || empty) return result;
-    result = select_prime(tape,meter,search,prime,front.ledger,front.selected,front.single_cause);
-    if (result != Status::Ok) return result;
-    result = front.finish_begin(tape,plan.jobs);
-    if (result != Status::Ok) return result;
-    node.source.outer.constants = node.source.inner.constants = front.selected.prime;
-    if (front.selected.joint.bits) result = tape.grind(front.selected.joint);
-    return result == Status::Ok ? setup_draw_tau(tape) : result;
-  }
-
   template<class Tape>
   BJC_BATCH Status finish_outer_prepare(StatisticsSource& source, Tape& tape,
                                         bjc_bitz::FormConstant* terms, unsigned& count) {
@@ -291,15 +274,6 @@ struct FrontStorage {
       }
     }
     return Status::Ok;
-  }
-
-  template<class Tape>
-  BJC_BATCH Status finish_outer(StatisticsSource& source, Tape& tape) {
-    bjc_bitz::FormConstant terms[3*bjc_bitz::AbsorbedClaims::MaxEquations]{};
-    unsigned count = 0;
-    const auto result = finish_outer_prepare(source,tape,terms,count);
-    if (result != Status::Ok) return result;
-    return front.rounds.start_inner(plan.generation,tape,rho+plan.slots,count,terms,count,unsigned(plan.bits_log));
   }
 
   template<class Tape>
@@ -357,44 +331,11 @@ struct FrontStorage {
     }
     node.statistics = {plan.generation,rounds.phase,unsigned(index),
         index ? (outer ? rho : point)+index-1 : nullptr,outer ? tau+index : nullptr,
-        pairs,count,count > 1 ? reduction : nullptr,wire+3*(index + (outer ? 0 : plan.slots)),
+        pairs,count,wire+3*(index + (outer ? 0 : plan.slots)),
         count == 1 ? Statistics::Final : Statistics::BlockSums,&front.prime_receipt};
     return Status::Ok;
   }
 
-  template<class Tape>
-  BJC_BATCH Status packet(ResidentNode& node, unsigned* fault, ResidentOp op, U index, Tape& tape) {
-    using namespace bjc_bitz;
-    if (node.front != &front || node.generation != plan.generation || scatter.fault != fault ||
-        front.prime_receipt.cursor != &tape) return Status::Stale;
-    const auto valid = front.check(op == ResidentOp::Columns && index ? Step::Columns : Step::Fq);
-    if (valid != Status::Ok) return valid;
-    if (node.op == ResidentOp::Statistics) {
-      const bool outer = front.rounds.phase == Phase::Outer;
-      if (front.rounds.index != node.index+1 || node.statistics.index != node.index ||
-          node.statistics.phase != front.rounds.phase) return Status::Order;
-      const auto result = tape.round(node.statistics.wire,outer ? front.selected.outer : front.selected.inner,
-                                     front.selected.prime,(outer ? rho : point)+node.index);
-      if (result != Status::Ok) return result;
-    }
-    node.op = op;
-    node.index = index;
-    if (op == ResidentOp::QueryColumns) {
-      if (index) return Status::Order;
-      const auto result = finish_outer(node.source,tape);
-      if (result != Status::Ok) return result;
-    } else if (op == ResidentOp::Columns) {
-      if (!index) {
-        const auto result = finish_inner(node.source.inner,tape);
-        if (result != Status::Ok) return result;
-      }
-      return columns(index);
-    } else if (op != ResidentOp::PrepareStatistics && op != ResidentOp::ProduceStatistics &&
-               op != ResidentOp::Statistics) return Status::Order;
-    return statistics(node,index);
-  }
-
-#ifndef BJC_TREE_HOST
   struct FixedNonceSearch {
     bjc_bitz::SearchResult result;
     template<class T>
@@ -497,83 +438,6 @@ struct FrontStorage {
     if (result == Status::Ok) result = tape.save({tape.nonce,0});
     if (result == Status::Ok) result = setup_draw_tau(tape);
     if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
-  }
-
-  __device__ __noinline__ void packet_mid(ResidentNode& node, unsigned* fault,
-                                          ResidentOp op, U index, bjc_bitz::Tape& tape) {
-    node.op = op;
-    node.index = index;
-    if (op == ResidentOp::QueryColumns) {
-      if (index) { bjc_records::latch(fault,unsigned(Status::Order)); return; }
-      auto result = finish_outer_prepare(node.source,tape,grind.terms,grind.term_count);
-      if (result != Status::Ok) { bjc_records::latch(fault,unsigned(result)); return; }
-      if (!front.rounds.lambda.bits) { bjc_records::latch(fault,unsigned(Status::BadPlan)); return; }
-      result = post_grind(tape,0,front.rounds.lambda,grind.next_active);
-      if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
-      return;
-    }
-    if (op == ResidentOp::Columns) {
-      if (!index) {
-        const auto result = finish_inner(node.source.inner,tape);
-        if (result != Status::Ok) { bjc_records::latch(fault,unsigned(result)); return; }
-      }
-      const auto result = columns(index);
-      if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
-      return;
-    }
-    if (op != ResidentOp::PrepareStatistics && op != ResidentOp::ProduceStatistics &&
-        op != ResidentOp::Statistics) {
-      bjc_records::latch(fault,unsigned(Status::Order));
-      return;
-    }
-    const auto result = statistics(node,index);
-    if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
-  }
-
-  __device__ __noinline__ void packet_phase1(ResidentNode& node, unsigned* fault,
-                                             ResidentOp op, U index, bjc_bitz::Tape* tape) {
-    using namespace bjc_bitz;
-    if (!tape || node.front != &front || node.generation != plan.generation ||
-        scatter.fault != fault || front.prime_receipt.cursor != tape) {
-      bjc_records::latch(fault,unsigned(Status::Stale));
-      return;
-    }
-    const auto valid = front.check(op == ResidentOp::Columns && index ? Step::Columns : Step::Fq);
-    if (valid != Status::Ok) { bjc_records::latch(fault,unsigned(valid)); return; }
-    if (node.op == ResidentOp::Statistics) {
-      const bool outer = front.rounds.phase == Phase::Outer;
-      if (front.rounds.index != node.index+1 || node.statistics.index != node.index ||
-          node.statistics.phase != front.rounds.phase) {
-        bjc_records::latch(fault,unsigned(Status::Order));
-        return;
-      }
-      auto result = tape->send(node.statistics.wire,2);
-      if (result != Status::Ok) { bjc_records::latch(fault,unsigned(result)); return; }
-      const auto site = outer ? front.selected.outer : front.selected.inner;
-      if (site.bits) {
-        result = post_grind(*tape,0,site,grind.active);
-        if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
-        return;
-      }
-      result = tape->challenge_vector((outer ? rho : point)+node.index,1,front.selected.prime);
-      if (result != Status::Ok) { bjc_records::latch(fault,unsigned(result)); return; }
-    }
-    packet_mid(node,fault,op,index,*tape);
-  }
-
-  __device__ __noinline__ void packet_after_round(ResidentNode& node, unsigned* fault,
-                                                  ResidentOp op, U index, bjc_bitz::Tape& tape) {
-    using namespace bjc_bitz;
-    grind.active = 0;
-    if (!grind_found) { bjc_records::latch(fault,unsigned(Status::GrindFailed)); return; }
-    const bool outer = front.rounds.phase == Phase::Outer;
-    const auto site = outer ? front.selected.outer : front.selected.inner;
-    auto result = tape.check_nonce(site.bits,grind_nonce);
-    if (result == Status::Ok) result = tape.save({tape.nonce,0});
-    if (result == Status::Ok)
-      result = tape.challenge_vector((outer ? rho : point)+node.index,1,front.selected.prime);
-    if (result != Status::Ok) { bjc_records::latch(fault,unsigned(result)); return; }
-    packet_mid(node,fault,op,index,tape);
   }
 
   __device__ __noinline__ void packet_after_lambda(ResidentNode& node, unsigned* fault,
@@ -936,10 +800,8 @@ struct FrontStorage {
     const auto result = columns(lvl);
     if (result != Status::Ok) bjc_records::latch(fault,unsigned(result));
   }
-#endif
 };
 
-#ifndef BJC_TREE_HOST
 struct CoopGrindRunner {
   cooperative_groups::grid_group grid;
   FrontStorage::GrindState* state;
@@ -1039,45 +901,6 @@ setup_front_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault,
     }
     grid.sync();
   }
-}
-
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
-issue_front_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault,
-                 ResidentOp op, uint64_t index) {
-  auto grid = cooperative_groups::this_grid();
-  if (!blockIdx.x && !threadIdx.x) {
-    storage->grind.active = 0;
-    storage->grind.next_active = 0;
-    if (!*fault) {
-      storage->packet_phase1(*node,fault,op,index,
-          reinterpret_cast<bjc_bitz::Tape*>(storage->plan.tape));
-    }
-  }
-  grid.sync();
-  if (__ldcg(&storage->grind.active)) {
-    run_coop_grind(grid,&storage->grind,storage->grind_nonce,storage->grind_found);
-    if (!blockIdx.x && !threadIdx.x) {
-      auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(storage->plan.tape);
-      storage->packet_after_round(*node,fault,op,index,tape);
-    }
-    grid.sync();
-  }
-  if (__ldcg(&storage->grind.next_active)) {
-    run_coop_grind(grid,&storage->grind,storage->grind_nonce,storage->grind_found);
-    if (!blockIdx.x && !threadIdx.x) {
-      auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(storage->plan.tape);
-      storage->packet_after_lambda(*node,fault,index,tape);
-    }
-    grid.sync();
-  }
-}
-
-__global__ void issue_front(ResidentNode* node, FrontStorage* storage, unsigned* fault,
-                            ResidentOp op, uint64_t index) {
-  if (*fault) return;
-  const auto result = storage->packet(*node,fault,op,index,
-      *reinterpret_cast<bjc_bitz::Tape*>(storage->plan.tape));
-  if (result != bjc_bitz::Status::Ok) bjc_records::latch(fault,unsigned(result));
 }
 
 static int launch_cooperative_grind(cudaStream_t stream, const void* kernel, void** args) {
@@ -1300,21 +1123,3 @@ extern "C" int binary_jolt_bitz_front_setup(cudaStream_t stream, void* node, voi
   void* args[] = {&n,&s,&fault,&p,&c};
   return launch_cooperative_grind(stream,reinterpret_cast<const void*>(setup_front_coop),args);
 }
-
-extern "C" int binary_jolt_bitz_front_packet(cudaStream_t stream, void* node, void* front,
-    unsigned* fault, unsigned op, uint64_t index) {
-  if (!node || !front || !fault || op > unsigned(ResidentOp::QueryColumns)) return int(cudaErrorInvalidValue);
-  auto* n = static_cast<ResidentNode*>(node);
-  auto* s = static_cast<FrontStorage*>(front);
-  auto rop = ResidentOp(op);
-  const bool may_grind = (rop == ResidentOp::PrepareStatistics && index > 0) ||
-                         rop == ResidentOp::QueryColumns ||
-                         (rop == ResidentOp::Columns && index == 0);
-  if (!may_grind) {
-    issue_front<<<1,1,0,stream>>>(n,s,fault,rop,index);
-    return int(cudaGetLastError());
-  }
-  void* args[] = {&n,&s,&fault,&rop,&index};
-  return launch_cooperative_grind(stream,reinterpret_cast<const void*>(issue_front_coop),args);
-}
-#endif

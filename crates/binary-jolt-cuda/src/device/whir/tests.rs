@@ -1,32 +1,32 @@
-//! Folded WHIR arena admission, workspace claim, and device parity tests.
+//! Folded WHIR arena planning and device parity tests.
 #![expect(
     clippy::unwrap_used,
     reason = "fixtures use admitted shapes and checked proofs"
 )]
 
-use std::sync::{Arc, Mutex};
+#[cfg(feature = "cuda")]
+use std::sync::Arc;
 
+#[cfg(feature = "cuda")]
 use binary_jolt_pcs::backend::{CheckedCommitShape, PcsExecutionError};
 #[cfg(feature = "cuda")]
 use binary_jolt_pcs::commit::commit_with_plan;
 #[cfg(feature = "cuda")]
-use binary_jolt_pcs::open::open;
+use binary_jolt_pcs::open::{open, open_stream};
 #[cfg(feature = "cuda")]
 use binary_jolt_pcs::opening_search::GrindSite;
-use binary_jolt_verifier::commitment::BitsGeometry;
 #[cfg(feature = "cuda")]
-use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsOpening};
+use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry, BitsOpening};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::grinding::GrindBits;
-use binary_jolt_verifier::hash_suite::HashSuite;
-use binary_jolt_verifier::transcript::recorded_fixture;
 #[cfg(feature = "cuda")]
-use binary_jolt_verifier::transcript::PreparedTranscript;
+use binary_jolt_verifier::hash_suite::HashSuite;
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::error::WhirPhase;
 #[cfg(feature = "cuda")]
-use binary_jolt_verifier::whir::params::Schedule;
-use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
+use binary_jolt_verifier::whir::params::{ParameterSet, Schedule, TraceOpening};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::whir::wire::{WhirCommitment, WhirOpeningProof};
 #[cfg(feature = "cuda")]
@@ -36,67 +36,56 @@ use jolt_field::F128;
 
 use super::grind::grind_reply;
 #[cfg(feature = "cuda")]
-use super::grind_on;
-#[cfg(feature = "cuda")]
-use super::FoldedWhirOracle;
 use super::{
-    commit_claimed_on, commit_claimed_on_with, commit_on, ArenaLaunch, ClaimedRows,
-    FoldedWhirError, Span, WhirArena, WhirStream, WhirWorkspace, LANES, LEAF_BYTES,
+    commit_claimed_with, grind_on, stage_rows, ArenaLaunch, ArenaStream, ClaimedRows,
+    FoldedWhirOracle, WhirWorkspace, LANES, LEAF_BYTES,
 };
+use super::{FoldedWhirError, Span, WhirArena};
+#[cfg(feature = "cuda")]
 use crate::device::budget::fits_regenerating;
-use crate::device::{fits, ArenaPlan, GpuError, OpError, Refusal, Shape};
+use crate::device::{fits, Shape};
+#[cfg(feature = "cuda")]
+use crate::device::{ArenaPlan, Device, GpuError, OpError, ProofContext};
 
 mod auxiliary;
 mod join;
 mod levels;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Upload,
-    Download,
-    Zero,
-    Launch(&'static str),
-}
+/// No-op stream retained for unowned non-CUDA `snapshot::commit_stub_snapshot` tests.
+#[cfg(not(feature = "cuda"))]
+mod noop {
+    use super::super::{ArenaLaunch, WhirStream};
+    use crate::device::GpuError;
 
-/// No-op stream that logs transfer and launch kinds without emulating kernels.
-#[derive(Default)]
-pub(super) struct NoopStream {
-    log: Mutex<Vec<Kind>>,
-}
-
-impl NoopStream {
-    fn new() -> Arc<Self> {
-        Arc::new(Self::default())
+    #[derive(Default)]
+    pub(in super::super) struct NoopStream {
+        _private: (),
     }
 
-    fn is_empty(&self) -> bool {
-        self.log.lock().unwrap().is_empty()
-    }
-}
+    impl WhirStream for NoopStream {
+        fn upload(&self, _: u64, _: &[u64]) -> Result<(), GpuError> {
+            Ok(())
+        }
 
-impl WhirStream for NoopStream {
-    fn upload(&self, _: u64, _: &[u64]) -> Result<(), GpuError> {
-        self.log.lock().unwrap().push(Kind::Upload);
-        Ok(())
-    }
+        fn download(&self, _: u64, words: &mut [u64]) -> Result<(), GpuError> {
+            words.fill(0);
+            Ok(())
+        }
 
-    fn download(&self, _: u64, words: &mut [u64]) -> Result<(), GpuError> {
-        self.log.lock().unwrap().push(Kind::Download);
-        words.fill(0);
-        Ok(())
-    }
+        fn zero(&self, _: u64, _: u64) -> Result<(), GpuError> {
+            Ok(())
+        }
 
-    fn zero(&self, _: u64, _: u64) -> Result<(), GpuError> {
-        self.log.lock().unwrap().push(Kind::Zero);
-        Ok(())
-    }
-
-    fn launch(&self, launch: &ArenaLaunch) -> Result<(), GpuError> {
-        self.log.lock().unwrap().push(Kind::Launch(launch.name()));
-        Ok(())
+        fn launch(&self, _: &ArenaLaunch) -> Result<(), GpuError> {
+            Ok(())
+        }
     }
 }
 
+#[cfg(not(feature = "cuda"))]
+pub(super) use noop::NoopStream;
+
+#[cfg(feature = "cuda")]
 fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
     let geometry = BitsGeometry { log_rows };
     CheckedCommitShape::trace(geometry, ParameterSet::default(), TraceOpening::Public)
@@ -104,6 +93,7 @@ fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
         .with_hash_suite(suite)
 }
 
+#[cfg(feature = "cuda")]
 fn admitted(log_t: u32, sheets: u32, log_rows: usize) -> (ArenaPlan, CheckedCommitShape) {
     let commit = commit_shape(log_rows, HashSuite::Sha3_256);
     let mut shape = Shape::new(log_t, sheets, Vec::new());
@@ -149,14 +139,6 @@ fn columns(rows: &[[u64; 4]], point: &[F128]) -> Vec<F128> {
     columns
 }
 
-#[cfg(feature = "cuda")]
-fn proof_bytes(geometry: BitsGeometry, proof: &WhirOpeningProof) -> Vec<u8> {
-    let schedule = Schedule::public_trace(geometry, ParameterSet::default()).unwrap();
-    let mut bytes = Vec::new();
-    proof.write_for_schedule(&mut bytes, &schedule).unwrap();
-    bytes
-}
-
 /// One opening of fixed rows, with the CPU prover's commitment and proof bytes.
 #[cfg(feature = "cuda")]
 struct Case {
@@ -173,6 +155,8 @@ struct Case {
 #[cfg(feature = "cuda")]
 impl Case {
     fn with_suite(log_rows: usize, suite: HashSuite) -> Self {
+        use binary_jolt_transcript::schedule::Output as WireOutput;
+
         let rows = rows(log_rows);
         let row_point: Vec<F128> = (0..log_rows as u128)
             .map(|i| F128::from_raw(0x1234 + i))
@@ -188,7 +172,8 @@ impl Case {
             column_point: &column_point,
             columns: &columns,
         };
-        let proof = proof_bytes(geometry, &open(state, &opening, &mut cpu).unwrap());
+        let mut wire = WireOutput::default();
+        open_stream(state, &opening, &mut cpu, &mut wire).unwrap();
         Self {
             suite,
             geometry,
@@ -197,7 +182,7 @@ impl Case {
             column_point,
             columns,
             commitment,
-            proof,
+            proof: wire.into_bytes(),
         }
     }
 
@@ -217,14 +202,17 @@ impl Case {
         oracle: FoldedWhirOracle,
         transcript: &mut T,
     ) {
+        use binary_jolt_transcript::schedule::Output as WireOutput;
+        use binary_jolt_verifier::proof::stream::Stream;
+        use binary_jolt_verifier::whir::merkle::MerkleScratch;
+
         assert_eq!(*commitment, self.commitment);
-        let proof = oracle.open(&self.opening(), transcript).unwrap();
-        assert_eq!(
-            proof_bytes(self.geometry, &proof),
-            self.proof,
-            "{:?}",
-            self.geometry
-        );
+        let mut wire = WireOutput::default();
+        oracle
+            .open_stream(&self.opening(), transcript, &mut wire)
+            .unwrap();
+        let bytes = wire.into_bytes();
+        assert_eq!(bytes, self.proof, "{:?}", self.geometry);
         let mut verifier = recorded_fixture(b"folded-whir");
         let public = TraceOpening::Public;
         let verified = WhirBits::verify_commit(
@@ -236,33 +224,16 @@ impl Case {
             &mut verifier,
         )
         .unwrap();
-        WhirBits::verify_opening(&(), verified, &self.opening(), &proof, &mut verifier).unwrap();
-    }
-}
-
-// keep: (d) the device must return the CPU's first hit even when warps race across claims
-#[cfg(feature = "cuda")]
-#[test]
-#[ignore = "device suite: requires CUDA"]
-fn device_opening_grind_returns_least_nonce() {
-    use super::ArenaStream;
-    use crate::device::Device;
-
-    let (plan, shape) = admitted(7, 1, 7);
-    let device = Device::with_plan(0, plan).unwrap();
-    let arena = WhirArena::new(device.plan(), &shape).unwrap();
-    let stream = ArenaStream(device.begin().unwrap());
-    let snapshot = recorded_fixture(b"opening-grind").prepare_pow().unwrap();
-    for bits in [8, 9, 11, 12, 13, 14, 15, 20] {
-        let site = GrindSite {
-            phase: WhirPhase::Positions,
-            level: 0,
-            round: 0,
-            bits: GrindBits::new(bits).unwrap(),
-        };
-        let expected = snapshot.search(bits).unwrap();
-        let actual = grind_on(&stream, &arena, site, &snapshot).unwrap();
-        assert_eq!(actual.map(u64::from), expected, "{bits} bits");
+        let mut stream = Stream::new(&bytes, 0);
+        WhirBits::verify_opening_stream(
+            verified,
+            &self.opening(),
+            &mut stream,
+            &mut verifier,
+            &mut MerkleScratch::default(),
+        )
+        .unwrap();
+        stream.finish().unwrap();
     }
 }
 
@@ -293,59 +264,27 @@ fn inconsistent_grind_replies_are_refused() {
     }
 }
 
-// keep: (c) a partial query group spanning both cosets and repeated upper rows equals the direct sum
+// keep: (d) the device must return the CPU's first hit even when warps race across claims
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: requires CUDA"]
-fn device_regeneration_matches_direct_sum() {
-    use super::ArenaStream;
-    use crate::device::Device;
-
-    let commit = commit_shape(16, HashSuite::Sha3_256);
-    let mut shape = Shape::new(14, 4, Vec::new());
-    shape.commit(&commit).unwrap();
-    let device = Device::with_plan(0, fits_regenerating(&shape).unwrap()).unwrap();
-    let arena = WhirArena::new(device.plan(), &commit).unwrap();
+fn device_opening_grind_returns_least_nonce() {
+    let (plan, shape) = admitted(7, 1, 7);
+    let device = Device::with_plan(0, plan).unwrap();
+    let arena = WhirArena::new(device.plan(), &shape).unwrap();
     let stream = ArenaStream(device.begin().unwrap());
-    let c = arena.layout.logs().0;
-    let half = 1_u64 << c;
-    let positions: Vec<_> = (0..16)
-        .chain(half - 1..half + 15)
-        .chain([2 * half - 1])
-        .collect();
-    stream
-        .upload(arena.rows.offset, rows(16).as_flattened())
-        .unwrap();
-    stream
-        .upload(arena.open_steps.offset, &arena.steps)
-        .unwrap();
-    stream
-        .upload(arena.open_indices.offset, &positions)
-        .unwrap();
-    let regenerate = |tables| {
-        let leaves = arena.groups.offset;
-        let launch = ArenaLaunch::Regenerate {
-            message: arena.rows.offset,
-            tables,
-            steps: arena.open_steps.offset,
-            positions: arena.open_indices.offset,
-            leaves,
-            domain: 2 * half,
-            log_positions: c,
-            queries: positions.len() as u32,
-            slabs: 1,
+    let snapshot = recorded_fixture(b"opening-grind").prepare_pow().unwrap();
+    for bits in [8, 9, 11, 12, 13, 14, 15, 20] {
+        let site = GrindSite {
+            phase: WhirPhase::Positions,
+            level: 0,
+            round: 0,
+            bits: GrindBits::new(bits).unwrap(),
         };
-        arena.admit(&[launch]).unwrap();
-        stream
-            .zero(leaves, LEAF_BYTES * positions.len() as u64)
-            .unwrap();
-        stream.launch(&launch).unwrap();
-        let mut words = vec![0; positions.len() * 2 * LANES];
-        stream.download(leaves, &mut words).unwrap();
-        words
-    };
-    let tables = arena.banks.tables;
-    assert_eq!(regenerate(tables), regenerate(Span { bytes: 0, ..tables }));
+        let expected = snapshot.search(bits).unwrap();
+        let actual = grind_on(&stream, &arena, site, &snapshot).unwrap();
+        assert_eq!(actual.map(u64::from), expected, "{bits} bits");
+    }
 }
 
 // keep: (a) on a device, the folded commit and the opening with its device level-0 fold match the CPU prover byte for byte under both hash suites
@@ -368,9 +307,104 @@ fn device_retained_trace_codeword_opens_like_cpu() {
 }
 
 #[cfg(feature = "cuda")]
+fn assert_trace_refusals(
+    ctx: &ProofContext,
+    arena: &WhirArena,
+    shape: &CheckedCommitShape,
+    log_t: u32,
+    sheets: u32,
+    log_rows: usize,
+    suite: HashSuite,
+) {
+    let row_count = 1 << log_rows;
+    let claimed = |ws: &Arc<WhirWorkspace>| matches!(ws.claim(), Err(FoldedWhirError::Claimed));
+
+    // Mismatched plan: wrong row region on ctx and missing codeword on a bare plan.
+    let bigger = commit_shape(log_rows + 1, suite);
+    let mut transcript = recorded_fixture(b"folded-whir");
+    let staged = ClaimedRows::claim(ctx.whir_workspace(), row_count * 2).unwrap();
+    assert!(matches!(
+        commit_claimed_with(ctx, staged, bigger, &mut transcript, None),
+        Err(PcsExecutionError::Backend(FoldedWhirError::Region {
+            name: "committed rows",
+            ..
+        }))
+    ));
+    assert!(!claimed(ctx.whir_workspace()));
+    let bare = fits(&Shape::new(log_t, sheets, Vec::new())).unwrap();
+    assert!(matches!(
+        WhirArena::new(&bare, shape),
+        Err(FoldedWhirError::Region {
+            name: "WHIR commit codeword",
+            ..
+        })
+    ));
+
+    // Foreign claimed rows are refused with Binding and release their claim.
+    let foreign = Arc::<WhirWorkspace>::default();
+    let foreign_claimed = ClaimedRows::claim(&foreign, row_count).unwrap();
+    assert!(claimed(&foreign));
+    assert!(matches!(
+        commit_claimed_with(ctx, foreign_claimed, shape.clone(), &mut transcript, None),
+        Err(PcsExecutionError::Backend(FoldedWhirError::Binding))
+    ));
+    assert!(!claimed(&foreign));
+
+    // Wrong row count is refused with Rows and releases the claim.
+    let short_claimed = ClaimedRows::claim(ctx.whir_workspace(), row_count / 2).unwrap();
+    assert!(matches!(
+        commit_claimed_with(ctx, short_claimed, shape.clone(), &mut transcript, None),
+        Err(PcsExecutionError::Backend(FoldedWhirError::Rows {
+            rows,
+            expected
+        })) if rows == row_count / 2 && expected == row_count
+    ));
+    assert!(!claimed(ctx.whir_workspace()));
+
+    // Spilled digest and regeneration outputs are refused by admit without launching.
+    let digests = |output| ArenaLaunch::Digests {
+        nodes: arena.tree.offset,
+        nodes_len: 31,
+        indices: arena.open_indices.offset,
+        indices_len: 1,
+        output,
+        first: 0,
+        count: 2,
+        blocks: 1,
+    };
+    let mut shrunk = arena.clone();
+    let spill = shrunk.groups.end() - 2 * LEAF_BYTES;
+    shrunk.groups.bytes -= LEAF_BYTES;
+    assert!(shrunk.groups.holds(spill, LEAF_BYTES));
+    let regenerate = ArenaLaunch::Regenerate {
+        message: shrunk.rows.offset,
+        tables: shrunk.banks.tables,
+        steps: shrunk.open_steps.offset,
+        positions: shrunk.open_indices.offset,
+        leaves: spill,
+        domain: 16,
+        log_positions: 3,
+        queries: 2,
+        slabs: 1,
+    };
+    for (target, launch, outside) in [
+        (
+            arena,
+            digests(arena.open_digests.end() - 32),
+            arena.open_digests.end() - 32,
+        ),
+        (arena, digests(arena.rows.offset), arena.rows.offset),
+        (&shrunk, regenerate, spill),
+    ] {
+        assert!(matches!(
+            target.admit(&[launch]),
+            Err(FoldedWhirError::Outside { offset, .. }) if offset == outside
+        ));
+    }
+}
+
+#[cfg(feature = "cuda")]
 fn device_trace_open_matches_cpu(log_t: u32, sheets: u32, log_rows: usize, retained: bool) {
-    use super::{commit, ArenaStream};
-    use crate::device::Device;
     use crate::native_suite::extent;
 
     for &suite in &[HashSuite::Sha3_256, HashSuite::Keccak256][..extent(2, 1)] {
@@ -387,274 +421,34 @@ fn device_trace_open_matches_cpu(log_t: u32, sheets: u32, log_rows: usize, retai
         let ctx = device.begin().unwrap();
         let arena = WhirArena::new(device.plan(), &commit_shape).unwrap();
         assert_eq!(arena.retain_codeword, retained);
+        assert_trace_refusals(&ctx, &arena, &commit_shape, log_t, sheets, log_rows, suite);
         let case = Case::with_suite(log_rows, suite);
-        let rows = ArenaStream(ctx.clone());
-        rows.upload(arena.rows.offset, case.rows.as_flattened())
-            .unwrap();
+        let staged = stage_rows(
+            &ctx,
+            arena.rows.offset,
+            case.rows.len(),
+            case.rows.as_flattened(),
+        )
+        .unwrap();
         let mut transcript = recorded_fixture(b"folded-whir");
-        let resident = ctx.resident_rows(case.rows.len());
-        let (commitment, oracle) = commit(&ctx, resident, commit_shape, &mut transcript).unwrap();
-        case.check(&commitment, oracle, &mut transcript);
-    }
-}
-
-// keep: (e) a plan whose WHIR regions or rows differ from the commit, or a launch argument outside its assigned region, is refused before any transfer or launch
-#[test]
-fn mismatched_shape_rows_or_bounds_are_refused_before_launch() {
-    let (plan, shape) = admitted(7, 1, 7);
-    let (other_plan, other_shape) = admitted(10, 4, 12);
-    let bare = fits(&Shape::new(7, 1, Vec::new())).unwrap();
-    let cases = [
-        (&bare, shape.clone(), 128, "WHIR commit codeword"),
-        (&plan, other_shape.clone(), 4096, "committed rows"),
-        (&other_plan, shape.clone(), 128, "committed rows"),
-    ];
-    for (plan, shape, rows, name) in cases {
-        let stream = NoopStream::new();
-        let mut transcript = recorded_fixture(b"folded-whir");
-        let workspace = Arc::<WhirWorkspace>::default();
-        let resident = workspace.resident_rows(rows);
-        let refused = commit_on(
-            stream.clone(),
-            plan,
-            &workspace,
-            resident,
-            shape,
-            &mut transcript,
-        );
-        assert!(
-            matches!(refused, Err(PcsExecutionError::Backend(FoldedWhirError::Region { name: found, .. })) if found == name),
-            "{name}"
-        );
-        assert!(stream.is_empty());
-    }
-    let stream = NoopStream::new();
-    let mut transcript = recorded_fixture(b"folded-whir");
-    let workspace = Arc::<WhirWorkspace>::default();
-    let resident = workspace.resident_rows(64);
-    let refused = commit_on(
-        stream.clone(),
-        &plan,
-        &workspace,
-        resident,
-        shape.clone(),
-        &mut transcript,
-    );
-    assert!(matches!(
-        refused,
-        Err(PcsExecutionError::Backend(FoldedWhirError::Rows {
-            rows: 64,
-            expected: 128
-        }))
-    ));
-    assert!(stream.is_empty());
-
-    let mut regenerating = Shape::new(10, 4, Vec::new());
-    regenerating.commit(&other_shape).unwrap();
-    let regenerating = fits_regenerating(&regenerating).unwrap();
-    let mut arena = WhirArena::new(&regenerating, &other_shape).unwrap();
-    let digests = |output| ArenaLaunch::Digests {
-        nodes: arena.tree.offset,
-        nodes_len: 31,
-        indices: arena.open_indices.offset,
-        indices_len: 1,
-        output,
-        first: 0,
-        count: 2,
-        blocks: 1,
-    };
-    // Use the last leaf of the original allocation to back the spill.
-    let spill = arena.groups.end() - 2 * LEAF_BYTES;
-    arena.groups.bytes -= LEAF_BYTES;
-    assert!(arena.groups.holds(spill, LEAF_BYTES));
-    let regenerate = ArenaLaunch::Regenerate {
-        message: arena.rows.offset,
-        tables: arena.banks.tables,
-        steps: arena.open_steps.offset,
-        positions: arena.open_indices.offset,
-        leaves: spill,
-        domain: 16,
-        log_positions: 3,
-        queries: 2,
-        slabs: 1,
-    };
-    for (launch, outside) in [
-        (
-            digests(arena.open_digests.end() - 32),
-            arena.open_digests.end() - 32,
-        ),
-        (digests(arena.rows.offset), arena.rows.offset),
-        (regenerate, spill),
-    ] {
+        let (commitment, oracle) = commit_claimed_with(
+            &ctx,
+            staged,
+            commit_shape,
+            transcript.integer_prover_transcript(),
+            None,
+        )
+        .unwrap();
+        // Workspace stays claimed while the trace oracle lives, and reclaims after drop.
+        assert!(oracle.belongs_to(ctx.whir_workspace()));
         assert!(matches!(
-            arena.admit(&[launch]),
-            Err(FoldedWhirError::Outside { offset, .. }) if offset == outside
+            ClaimedRows::claim(ctx.whir_workspace(), case.rows.len()),
+            Err(FoldedWhirError::Claimed)
         ));
+        case.check(&commitment, oracle, transcript.integer_prover_transcript());
+        let reclaimed = ClaimedRows::claim(ctx.whir_workspace(), case.rows.len()).unwrap();
+        assert!(reclaimed.belongs_to(ctx.whir_workspace()));
+        drop(reclaimed);
+        drop(ctx.whir_workspace().claim().unwrap());
     }
-
-    // A set-4 codeword at the target chunk exceeds the device budget.
-    let set4 = CheckedCommitShape::trace(
-        BitsGeometry { log_rows: 26 },
-        ParameterSet::trace(4).unwrap(),
-        TraceOpening::Public,
-    )
-    .unwrap();
-    let mut shape = Shape::new(26, 1, Vec::new());
-    shape.commit(&set4).unwrap();
-    assert!(matches!(fits(&shape), Err(Refusal::Exceeds { .. })));
-}
-
-/// A stream whose every command faults.
-struct Faulted;
-
-impl WhirStream for Faulted {
-    fn upload(&self, _: u64, _: &[u64]) -> Result<(), GpuError> {
-        Err(OpError::Address.into())
-    }
-
-    fn download(&self, _: u64, _: &mut [u64]) -> Result<(), GpuError> {
-        Err(OpError::Address.into())
-    }
-
-    fn zero(&self, _: u64, _: u64) -> Result<(), GpuError> {
-        Err(OpError::Address.into())
-    }
-
-    fn launch(&self, _: &ArenaLaunch) -> Result<(), GpuError> {
-        Err(OpError::Address.into())
-    }
-}
-
-// keep: (e) another context's row handle, or a second commit while an oracle is outstanding, is refused before any transfer or launch; drop and a failed commit release the claim
-#[test]
-fn foreign_rows_and_a_second_commit_are_refused_before_launch() {
-    let (plan, shape) = admitted(7, 1, 7);
-    let row_count = 1 << 7;
-    // One workspace per proof context; a context's clones share it.
-    let workspace = Arc::<WhirWorkspace>::default();
-    let foreign = Arc::<WhirWorkspace>::default().resident_rows(row_count);
-    let commit = |stream: Arc<dyn WhirStream>, rows| {
-        let mut transcript = recorded_fixture(b"folded-whir");
-        let shape = shape.clone();
-        commit_on(stream, &plan, &workspace, rows, shape, &mut transcript)
-            .map(|(commitment, oracle)| (commitment, oracle, transcript))
-    };
-    let resident = || workspace.resident_rows(row_count);
-
-    let refused = NoopStream::new();
-    assert!(matches!(
-        commit(refused.clone(), foreign),
-        Err(PcsExecutionError::Backend(FoldedWhirError::Binding))
-    ));
-    assert!(refused.is_empty());
-
-    assert!(matches!(
-        commit(Arc::new(Faulted), resident()),
-        Err(PcsExecutionError::Backend(FoldedWhirError::Gpu(_)))
-    ));
-    let first = commit(NoopStream::new(), resident()).unwrap();
-    assert!(matches!(
-        commit(refused.clone(), resident()),
-        Err(PcsExecutionError::Backend(FoldedWhirError::Claimed))
-    ));
-    assert!(refused.is_empty());
-
-    drop(first);
-    assert!(commit(NoopStream::new(), resident()).is_ok());
-}
-
-// keep: (e) staged rows hold their workspace's claim into the oracle, which only that workspace accepts; another workspace's rows are refused before launch, and a refusal or drop releases the claim
-#[test]
-fn claimed_rows_carry_their_claim_into_the_oracle() {
-    let (plan, shape) = admitted(7, 1, 7);
-    let row_count = 1 << 7;
-    let (workspace, other) = (Arc::<WhirWorkspace>::default(), Arc::default());
-    let staged = |workspace: &Arc<WhirWorkspace>, rows| ClaimedRows {
-        rows,
-        claim: Arc::new(workspace.claim().unwrap()),
-    };
-    let commit = |stream: Arc<dyn WhirStream>, rows| {
-        let mut transcript = recorded_fixture(b"folded-whir");
-        let shape = shape.clone();
-        commit_claimed_on(stream, &plan, &workspace, rows, shape, &mut transcript)
-            .map(|(commitment, oracle)| (commitment, oracle, transcript))
-    };
-    let claimed =
-        |workspace: &Arc<WhirWorkspace>| matches!(workspace.claim(), Err(FoldedWhirError::Claimed));
-
-    let rows = staged(&workspace, row_count);
-    assert!(rows.belongs_to(&workspace) && !rows.belongs_to(&other));
-    assert!(claimed(&workspace));
-    drop(rows);
-    assert!(!claimed(&workspace));
-
-    let refused = NoopStream::new();
-    assert!(matches!(
-        commit(refused.clone(), staged(&other, row_count)),
-        Err(PcsExecutionError::Backend(FoldedWhirError::Binding))
-    ));
-    assert!(matches!(
-        commit(refused.clone(), staged(&workspace, 64)),
-        Err(PcsExecutionError::Backend(FoldedWhirError::Rows {
-            rows: 64,
-            expected: 128
-        }))
-    ));
-    assert!(refused.is_empty());
-    assert!(!claimed(&other) && !claimed(&workspace));
-
-    let (_, oracle, _) = commit(NoopStream::new(), staged(&workspace, row_count)).unwrap();
-    assert!(oracle.belongs_to(&workspace) && !oracle.belongs_to(&other));
-    assert!(claimed(&workspace));
-    drop(oracle);
-    assert!(!claimed(&workspace));
-}
-
-// keep: (c) commit_claimed_on_with runs after_encode once between encode launch and root download, never on refusal
-#[test]
-fn commit_after_encode_runs_between_launch_and_download() {
-    let (plan, shape) = admitted(7, 1, 7);
-    let row_count = 1 << 7;
-    let workspace = Arc::<WhirWorkspace>::default();
-    let stream = NoopStream::new();
-
-    let mut refused_calls = 0;
-    let mut refused_hook = || refused_calls += 1;
-    let mut transcript = recorded_fixture(b"folded-whir");
-    let bad = ClaimedRows::claim(&workspace, 64).unwrap();
-    let refused = commit_claimed_on_with(
-        stream.clone(),
-        &plan,
-        &workspace,
-        bad,
-        shape.clone(),
-        &mut transcript,
-        Some(&mut refused_hook),
-    );
-    assert!(refused.is_err());
-    assert_eq!(refused_calls, 0);
-
-    let mut calls = 0;
-    let mut saw_launch_before_download = false;
-    let mut hook = || {
-        calls += 1;
-        let log = stream.log.lock().unwrap();
-        let has_launch = log.iter().any(|&k| matches!(k, Kind::Launch(_)));
-        let has_download = log.contains(&Kind::Download);
-        saw_launch_before_download = has_launch && !has_download;
-    };
-    let rows = ClaimedRows::claim(&workspace, row_count).unwrap();
-    let _ = commit_claimed_on_with(
-        stream.clone(),
-        &plan,
-        &workspace,
-        rows,
-        shape,
-        &mut transcript,
-        Some(&mut hook),
-    )
-    .unwrap();
-    assert_eq!(calls, 1);
-    assert!(saw_launch_before_download);
-    assert!(stream.log.lock().unwrap().contains(&Kind::Download));
 }

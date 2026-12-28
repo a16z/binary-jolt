@@ -5,6 +5,7 @@ use super::code::Domain;
 use super::error::{try_vec, WhirError, WhirPart};
 use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
+use crate::commitment::StaticGeometry;
 use crate::grinding::GrindBits;
 use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 
@@ -111,7 +112,7 @@ impl Lanes {
 }
 
 /// The difficulties of a private join's shared sites (`specs/zk-whir.md`,
-/// "Opening event order"): `η`, the entry after every source's mask claim,
+/// "Opening event order"): `η`, the entry after every private source's mask claim,
 /// and each of the `k` common rounds. A zero-bit site carries no nonce.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JoinSites {
@@ -139,24 +140,90 @@ impl Slots {
     }
 }
 
-/// A synchronized entrance of private sources into one tail
-/// (`specs/zk-whir.md`, "Joint entrance for several sources"). Each source's
-/// level 0 is nonfinal and folds the common `k`. The tail's level 0 holds the
-/// sources' message rows in source order, zeros up to its `2^μ` main rows,
-/// then their extra rows in the same order as its carry.
+/// A synchronized entrance of private sources and the trusted static table
+/// into one tail (`specs/zk-whir.md`, "Joint entrance for several sources").
+/// Each private source's level 0 is nonfinal, and every source folds the
+/// common `k`. The tail's level 0 holds the sources' message rows in source
+/// order, zeros up to its `2^μ` main rows, then their extra rows in the same
+/// order as its carry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrivateJoin {
     sources: Vec<Schedule>,
+    lanes: Vec<SourceLanes>,
     slots: Vec<Slots>,
     sites: JoinSites,
     tail: Schedule,
 }
 
+/// A join source's level 0: a private code's lanes, or the static table's
+/// `2^k` lanes of `K = D = 2^c` coefficients on the clear domain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceLanes {
+    Private(LaneDimensions),
+    Static { k: usize, c: usize },
+}
+
+impl SourceLanes {
+    /// `D`.
+    pub fn coefficients(&self) -> usize {
+        match self {
+            Self::Private(lanes) => lanes.coefficients(),
+            Self::Static { c, .. } => 1 << c,
+        }
+    }
+
+    /// `E = D − K`, none for the static table.
+    pub fn extra(&self) -> usize {
+        self.private().map_or(0, LaneDimensions::extra)
+    }
+
+    /// `l·D`.
+    pub fn values(&self) -> usize {
+        match self {
+            Self::Private(lanes) => lanes.values(),
+            Self::Static { k, c } => 1 << (k + c),
+        }
+    }
+
+    /// The flat coefficients a packing weight may weigh: `N` of a private
+    /// code, every coefficient of the static table.
+    pub fn weighed(&self) -> usize {
+        match self {
+            Self::Private(lanes) => usize::try_from(lanes.prefix().get()).unwrap_or(usize::MAX),
+            Self::Static { .. } => self.values(),
+        }
+    }
+
+    /// `log2 pow2ceil(D)`.
+    pub fn transform_log(&self) -> usize {
+        match self {
+            Self::Private(lanes) => lanes.transform_log(),
+            Self::Static { c, .. } => *c,
+        }
+    }
+
+    pub fn domain(&self) -> Domain {
+        match self {
+            Self::Private(_) => Domain::Shifted,
+            Self::Static { .. } => Domain::Clear,
+        }
+    }
+
+    pub fn private(&self) -> Option<&LaneDimensions> {
+        match self {
+            Self::Private(lanes) => Some(lanes),
+            Self::Static { .. } => None,
+        }
+    }
+}
+
 impl PrivateJoin {
-    /// Refuses fewer than two sources, a clear or a one-level source, a fold
-    /// count of zero or other than the sites' rounds, and a tail with a bridge site, on
-    /// another domain, or whose level 0 is not the least power of two of main
-    /// rows over the sources' messages with their extra rows as carry.
+    /// Refuses fewer than two sources, a one-level private source or one on
+    /// another domain than the tail, a clear source other than one static
+    /// entrance ([`Schedule::static_entrance`]) of at least 5 variables, a fold
+    /// count of zero or other than the sites' rounds, and a tail with a bridge
+    /// site or whose level 0 is not the least power of two of main rows over
+    /// the sources' messages with their extra rows as carry.
     pub fn new(
         sources: Vec<Schedule>,
         sites: JoinSites,
@@ -166,38 +233,64 @@ impl PrivateJoin {
         let lanes = tail.private_level(0)?.ok_or(invalid.clone())?;
         let main = lanes.main();
         let (mut at, mut extra) = (0usize, main);
-        let mut slots = Vec::with_capacity(sources.len());
+        let (mut slots, mut entering) = (Vec::with_capacity(sources.len()), Vec::new());
         for source in &sources {
-            let lanes = source.private_level(0)?.ok_or(invalid.clone())?;
-            let first = source
-                .levels()
-                .first()
-                .filter(|_| source.levels().len() > 1);
-            if first.map(|level| level.k) != Some(sites.rounds.len())
-                || source.domain() != tail.domain()
-            {
+            let Some(first) = source.levels().first() else {
+                return Err(invalid);
+            };
+            let statics =
+                Schedule::static_entrance(source.mu(), first.k, first.queries, first.grind_bits);
+            let source_lanes = match source.private_level(0)? {
+                Some(lanes) if source.levels().len() > 1 && source.domain() == tail.domain() => {
+                    SourceLanes::Private(lanes)
+                }
+                None if source.mu() >= 5 && statics.ok().as_ref() == Some(source) => {
+                    SourceLanes::Static {
+                        k: first.k,
+                        c: first.c,
+                    }
+                }
+                _ => return Err(invalid),
+            };
+            if first.k != sites.rounds.len() {
                 return Err(invalid);
             }
-            let message = lanes.coefficients() - lanes.extra();
+            let message = source_lanes.coefficients() - source_lanes.extra();
             slots.push(Slots {
                 message,
                 main: at,
                 extra,
             });
+            entering.push(source_lanes);
             at = at.checked_add(message).ok_or(invalid.clone())?;
-            extra = extra.checked_add(lanes.extra()).ok_or(invalid.clone())?;
+            extra = extra
+                .checked_add(source_lanes.extra())
+                .ok_or(invalid.clone())?;
         }
         let exact = at.checked_next_power_of_two() == Some(main) && extra - main == lanes.carry();
         let bridged = tail.parameters().bridge_grind_bits.is_some();
-        if sources.len() < 2 || sites.rounds.is_empty() || !exact || bridged {
+        let statics = entering.iter().filter(|lanes| lanes.private().is_none());
+        if sources.len() < 2 || sites.rounds.is_empty() || !exact || bridged || statics.count() > 1
+        {
             return Err(invalid);
         }
         Ok(Self {
             sources,
+            lanes: entering,
             slots,
             sites,
             tail,
         })
+    }
+
+    /// Each source's level-0 lanes, in source order.
+    pub fn lanes(&self) -> &[SourceLanes] {
+        &self.lanes
+    }
+
+    /// The mask claims of the entrance, one per private source.
+    pub fn masks(&self) -> usize {
+        self.lanes.iter().filter_map(SourceLanes::private).count()
     }
 
     pub fn sources(&self) -> &[Schedule] {
@@ -307,6 +400,19 @@ pub fn front_pads(log_T: u32, log_K_bytecode: usize, log_K_ram: usize) -> Option
     Some(pads + 17 + chains + b.saturating_sub(1) + u64::from(d_b >= 2))
 }
 
+/// The pads that a committed program's front adds to [`front_pads`] with `2^m` image words
+/// and `d_bc` bytecode chunks (`specs/zk-whir.md`, "Ordinary layout"): the bytecode face's
+/// 256 columns; the image batch's input claim, 256 columns and `2m` round fields; the
+/// lookup's private `H(r)` with the product it adds to the `E(h, r)` chain; and, when
+/// `d_bc ≥ 2`, a product of the chunk product of `reduce.cycles` with each of the four
+/// bytecode folds that only a committed program keeps private. It is an upper bound, exact
+/// when the bytecode has `n_bc ≥ 2` variables: below that the lookup adds no product, and
+/// the row prices at the maximum.
+pub fn committed_pads(m: usize, d_bc: usize) -> Option<u64> {
+    let m = u64::try_from(m).ok()?;
+    Some(515 + 2 * m + 4 * u64::from(d_bc >= 2))
+}
+
 /// `W`, the shape bits of a public Single without advice or reserved classes: the
 /// endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p` of `2^log_T` bits
 /// (`specs/zk-whir.md`, "Ordinary layout"). Its integer stream is empty.
@@ -316,14 +422,18 @@ pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
         .checked_add(u64::try_from(n_bc).ok()?)
 }
 
-/// The public fields a version-1 public private single carries at level 0: the shape
-/// cells of its `shape_bits` shape bits, the [`front_pads`] at the largest bytecode and
-/// RAM exponents that descriptor validation admits, an assumed allowance of 70 residual
-/// cells and the 129 bridge fields (`specs/zk-whir.md`, "Ordinary layout"). A smaller
-/// program zero-fills the pads it does not use.
+/// The public fields a version-1 private single carries at level 0: the shape cells of its
+/// `shape_bits` shape bits, the [`front_pads`] and [`committed_pads`] at the largest
+/// bytecode, RAM and image exponents that descriptor validation admits, an assumed
+/// allowance of 70 residual cells and the 129 bridge fields (`specs/zk-whir.md`, "Ordinary
+/// layout"). A public or smaller program zero-fills the pads it does not use.
 pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
     let pads = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
-    shape_bits.div_ceil(128).checked_add(pads + 70 + 129)
+    let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
+    let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
+    shape_bits
+        .div_ceil(128)
+        .checked_add(pads + committed + 70 + 129)
 }
 
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode

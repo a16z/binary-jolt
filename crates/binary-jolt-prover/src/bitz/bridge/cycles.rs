@@ -2,7 +2,7 @@ use super::failure;
 use super::sources::projection::cycle::EndpointBatch;
 use super::sources::PushedRead;
 use crate::error::BinaryJoltProverError;
-use crate::optimized::routers::attached::{CycleCompletion, JoinedProjections, RegisterCycleTerms};
+use crate::optimized::routers::attached::{CycleCompletion, RegisterCycleTerms};
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::device::{
     missing_completion, CycleOutputSpec, DeviceCompletion, HostedDeviceSpec, NativeCyclesSpec,
@@ -41,7 +41,6 @@ pub(crate) struct CycleRegistration {
     terms: RegisterCycleTerms,
     member: NativeCycles,
     reads: GatherReads,
-    joined_projections: Option<JoinedProjections>,
 }
 
 impl CycleRegistration {
@@ -50,20 +49,16 @@ impl CycleRegistration {
             terms,
             member,
             reads,
-            joined_projections: None,
         }
     }
 
     pub(crate) fn join(mut self, other: Self) -> Result<Self, BinaryJoltProverError> {
-        if self.member.degrees != other.member.degrees
-            || !other.member.joined.is_empty()
-            || other.joined_projections.is_some()
-        {
+        if self.member.degrees != other.member.degrees || !other.member.joined.is_empty() {
             return Err(ProverError::from(failure("joined cycle member shape")).into());
         }
         let (slots, left_reads) = self
             .terms
-            .join_with_projections(other.terms, &mut self.joined_projections)
+            .join(other.terms)
             .map_err(SumcheckError::backend)
             .map_err(ProverError::from)?;
         let mut right = other.member.output;
@@ -91,13 +86,6 @@ impl CycleRegistration {
         self,
         kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
     ) -> Result<(), BinaryJoltProverError> {
-        if let Some(joined) = self.joined_projections {
-            self.terms
-                .completion
-                .publish_joined_projections(joined)
-                .map_err(SumcheckError::backend)
-                .map_err(ProverError::from)?;
-        }
         kernels
             .apply_state(self.terms)
             .map_err(SumcheckError::backend)
@@ -146,13 +134,6 @@ impl CycleRegistration {
         };
         if resident.exits() || self.member.degrees != resident.degrees() {
             return Err(ProverError::from(failure("joined resident cycle shape")).into());
-        }
-        if let Some(joined) = self.joined_projections {
-            self.terms
-                .completion
-                .publish_joined_projections(joined)
-                .map_err(SumcheckError::backend)
-                .map_err(ProverError::from)?;
         }
         kernels
             .apply_state(self.terms)
