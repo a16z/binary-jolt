@@ -1343,17 +1343,14 @@ extern "C" int bjg_natives_copy(const Args* args, void* stream) {
   return cudaGetLastError();
 }
 
-extern "C" int bjg_natives_add_round(F128* out, const F128* source, unsigned degree,
-                                     unsigned source_degree, void* stream) {
-  natives::add_round_kernel<<<1, source_degree + 1, 0, cudaStream_t(stream)>>>(out, source, degree,
-                                                                               source_degree);
+extern "C" int bjg_reduce_add_round(F128* out, const F128* source, uint32_t degree,
+                                    uint32_t source_degree, void* stream) {
+  natives::add_round_kernel<<<1, kBlockThreads, 0, cudaStream_t(stream)>>>(
+      out, source, degree, source_degree);
   return cudaGetLastError();
 }
 
-extern "C" int bjg_natives_scale_round(const F128* coefficient, const F128* challenge, F128* weight,
-                                       F128* out, uint64_t claim_lo, uint64_t claim_hi,
-                                       void* stream) {
-  natives::ScaleRound args{coefficient, challenge, weight, out, {claim_lo, claim_hi}};
-  natives::scale_round_kernel<<<1, 1, 0, cudaStream_t(stream)>>>(args, multiplier());
+extern "C" int bjg_reduce_scale_round(const natives::ScaleRound* args, void* stream) {
+  natives::scale_round_kernel<<<1, 1, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return cudaGetLastError();
 }
