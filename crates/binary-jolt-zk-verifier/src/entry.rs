@@ -93,6 +93,8 @@ pub enum EntryError {
     Opening(#[from] OpeningError),
     #[error("the crossing classes reserve {records} records, above the allowance of {allowance}")]
     Classes { records: u64, allowance: u64 },
+    #[error("the placement takes 2^{0} sheets; the private trace opens one")]
+    Sheets(usize),
 }
 
 impl From<DomainError> for EntryError {
@@ -488,15 +490,19 @@ pub struct Front<'s> {
     schedule: Schedule,
     advice: Option<(AdviceRegion, Schedule)>,
     join: Option<PrivateJoin>,
+    n_bc: usize,
 }
 
 impl<'s> Front<'s> {
     /// The front that `preprocessing` admits at `shape` with `reservations`.
     /// The integer classes run the BitZ front under the row's ZK schedule
-    /// (`specs/zk-bitz.md`, "Planner and admission"), and only the crossing
-    /// classes have a records host, so any other reservation is refused, and
-    /// so are more crossing records than the Classes allowance
-    /// (`specs/zk-whir.md`, "Ordinary layout").
+    /// (`specs/zk-bitz.md`, "Planner and admission"). Only the crossing
+    /// classes have a records host, and more crossing records than the
+    /// Classes allowance are refused (`specs/zk-whir.md`, "Ordinary layout").
+    /// Xgf128 and Zbc classes are checked by their family stages over
+    /// capacity tiles; Keccak reservations are refused, and so is a placement
+    /// of more than one sheet, whose sheet selector the private opening does
+    /// not read.
     pub fn new(
         preprocessing: &'s VerifierPreprocessing<ZkBits>,
         statement: &'s Statement,
@@ -510,12 +516,16 @@ impl<'s> Front<'s> {
         };
         for reservation in &reservations {
             let capacity = u64::from(reservation.capacity());
-            if let Some(class) = integer_class(reservation.ty()) {
-                *integer.counts.get_mut(class).ok_or_else(length)? = capacity;
-            } else if reservation.ty().straddle_index().is_some() {
-                records += capacity;
-            } else {
-                return Err(DomainError::Context("reserved classes").into());
+            match reservation.ty() {
+                RecordType::M(_) | RecordType::Bigint(_) => {
+                    let class = integer_class(reservation.ty()).ok_or_else(length)?;
+                    *integer.counts.get_mut(class).ok_or_else(length)? = capacity;
+                }
+                RecordType::StraddleLoad(_) | RecordType::StraddleStore(_) => records += capacity,
+                RecordType::GfMultiply(_) | RecordType::CarrylessMultiply(_) => {}
+                RecordType::Keccak(_) => {
+                    return Err(DomainError::Context("reserved classes").into());
+                }
             }
         }
         let allowance = classes_allowance(shape.0.get().into()).ok_or_else(length)?;
@@ -528,6 +538,10 @@ impl<'s> Front<'s> {
         let row = row.ok_or(DomainError::NotAdmitted)?;
         let row = preprocessing.admission().resolve_row(&row)?;
         let checked = with_bitz(row, checked, &integer, &mut header)?;
+        let sheets = checked.families().placement().log_committed_sheets();
+        if sheets != 0 {
+            return Err(EntryError::Sheets(sheets));
+        }
         let schedule = row.private_trace_schedule(checked.trace_exponent().get().into());
         let schedule = schedule.map_err(opening_error)?;
         let advice = if row.fields().continuation_scope == ContinuationScope::SingleAdvised {
@@ -560,6 +574,7 @@ impl<'s> Front<'s> {
             schedule,
             advice,
             join,
+            n_bc: preprocessing.program().metadata().geometry.log_K_bytecode(),
         })
     }
 
@@ -602,7 +617,8 @@ impl<'s> Front<'s> {
     }
 
     /// The counting pass over zero stages after a private trace commitment
-    /// with zero root and answers.
+    /// with zero root and answers, refused when level 0 cannot carry the shape
+    /// cells, its pads and residual cells and the bridge.
     pub fn plan(&self) -> Result<Plan, EntryError> {
         let samples = self.schedule.commit_samples();
         let commitment = ([0; 32], vec![F128::default(); samples]);
@@ -613,7 +629,18 @@ impl<'s> Front<'s> {
         // round nonces and its end is not the end of the stages.
         let nonce = [0; NONCE_BYTES];
         let _ = self.read(&nonce, commitment, zeros, transcript, &mut counting)?;
-        Ok(counting.finish().map_err(ResidualError::from)?)
+        let plan = counting.finish().map_err(ResidualError::from)?;
+        let private = plan.private().map_err(ResidualError::from)?;
+        let t = self.checked.trace_exponent().get().into();
+        let shape = (t, self.n_bc, self.capacity(), self.integer_bits());
+        let _ = Coordinates::new(&self.schedule, shape, private)?;
+        Ok(plan)
+    }
+
+    /// An advised row's advice capacity `A` in bytes, else zero.
+    fn capacity(&self) -> u64 {
+        let region = self.advice.as_ref().map(|(region, _)| region);
+        region.map_or(0, |region| region.capacity_bytes())
     }
 
     /// The rows that the stages of `bytes` record against `plan`, this front's
@@ -654,10 +681,7 @@ impl<'s> Front<'s> {
     ) -> Result<(), EntryError> {
         let nonce = *header.nonce;
         let advice = self.bind_advice(context, &header)?;
-        let capacity = self
-            .advice
-            .as_ref()
-            .map_or(0, |(region, _)| region.capacity_bytes());
+        let capacity = self.capacity();
         let (recorded, at, read) = self.record_header(plan, bytes, context, header)?;
         let Read {
             mut transcript,
