@@ -81,7 +81,7 @@ says nothing about Rust's error values.
 The verifier holds a `ProgramKey` (`crates/binary-jolt-verifier/src/key.rs:344-352`): the inner
 program digest, the eight metadata words and the static commitment. Both modes run the same
 admission (`CheckedInputs::check_header_geometry` and `check_finish`,
-`crates/binary-jolt-verifier/src/statement.rs:650-753`) on `preprocessing.program().metadata()`,
+`crates/binary-jolt-verifier/src/statement.rs:657-760`) on `preprocessing.program().metadata()`,
 which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.rs:281-286`).
 `committedAdmit` runs, in Rust's order:
 
@@ -92,7 +92,7 @@ which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.r
   (`crates/binary-jolt-verifier/src/key.rs:247-257`,
   `crates/binary-jolt-arith/src/bytecode/table.rs:96-115`);
 * the header and layout checks of public admission, at the key's `b` and lowest address
-  (`crates/binary-jolt-verifier/src/statement.rs:666-672`);
+  (`crates/binary-jolt-verifier/src/statement.rs:673-679`);
 * the device checks, against the key's lowest address: no trusted or untrusted advice
   (`committedAdviceCheck`), then the checks of `Verifier.checkMemoryBounds`
   (`crates/binary-jolt-verifier/src/statement.rs:133-171`);
@@ -100,7 +100,7 @@ which in committed mode is the key's (`crates/binary-jolt-verifier/src/program.r
   (`crates/binary-jolt-verifier/src/statement.rs:97-118`);
 * the code range of the key's PC base and extent
   (`crates/binary-jolt-verifier/src/statement.rs:119-126`);
-* `check_final_pc` on the key's grid (`crates/binary-jolt-verifier/src/statement.rs:554-586`);
+* `check_final_pc` on the key's grid (`crates/binary-jolt-verifier/src/statement.rs:561-593`);
 * the advice regions and the protected words, which Rust computes in `memory.read`
   (`crates/binary-jolt-verifier/src/stages/memory/read/verify.rs::RamProtection::draw`), as
   `Verifier.admitChecks` does.
@@ -384,7 +384,7 @@ def committedMemoryBounds (key : CommittedKey) (dev : CommittedDevice) (logKRam 
 /-- **The admission checks of the committed verifier after registration** on a key, a device
 and a header: the checks of `Verifier.admitChecks`, in the same order, with every program field
 read from the key's metadata (`CheckedInputs::check_header_geometry`, `check_finish`,
-`crates/binary-jolt-verifier/src/statement.rs:650-753`), with the advice check of
+`crates/binary-jolt-verifier/src/statement.rs:657-760`), with the advice check of
 `Statement::check_device` before the device checks. Rust runs the registration checks of
 `admit_geometry` first (`crates/binary-jolt-verifier/src/statement/registration.rs:454-484`,
 called at `crates/binary-jolt-verifier/src/statement/registration/native.rs:113-122`); this

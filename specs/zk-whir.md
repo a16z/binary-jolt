@@ -464,7 +464,7 @@ following coefficient sequence after the main block.
   `carry_0 = ceil((W+J_bits)/128) + G + I + R + 129`. This gives
   `G+129` for the certificate. Advice, auxiliary and boundary sources
   have `carry_0=0`. A version 1 public Single without advice has
-  `W = 64 + n_bc + T + (1+t) A_t` and `J_bits = 0`, with `n_bc = log_K_bytecode`
+  `W = 64 + n_bc + T + (1+t) A_t`, and `J_bits = 0` without arithmetic, with `n_bc = log_K_bytecode`
   and the Classes allowance `A_t = max(2^(t−4), 64)`.
   The Classes range of `(1+t) A_t` bits follows the stall bits. It holds the columns
   `a, b_1, …, b_t` of `A_t` bits each, and the reserved Zicclsm crossing classes fill the
@@ -503,7 +503,10 @@ following coefficient sequence after the main block.
   padding-bit run at `n_bc = 1`, its longest. With `G + I` at the RV64I
   maximum (see "Ordinary layout") plus 70 cells, which the extra Exit send, if
   present, and the residual share, one public and one committed row per `log_T` price the
-  shape stream and the carry of every program of that kind without advice.
+  shape stream and the carry of every program of that kind without advice outside BitZ.
+  The rows do not yet price `J_bits`: a BitZ front stores it in the carry that a smaller
+  front leaves unused, and the verifier refuses a proof whose carried fields overrun the
+  row's carry.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical

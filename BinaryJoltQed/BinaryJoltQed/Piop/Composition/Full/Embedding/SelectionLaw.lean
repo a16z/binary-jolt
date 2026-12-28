@@ -46,9 +46,9 @@ a header with one MUL entry of capacity 1 makes the mirror skip the M step, whil
 reserves an M rank.
 
 Both sides model the same Rust calls. Without a crossing family Rust keeps the default layout
-and places nothing (`crates/binary-jolt-verifier/src/statement.rs:385-386`); with one it runs the
-retained search (`crates/binary-jolt-verifier/src/statement.rs:371-381`,
-`crates/binary-jolt-verifier/src/statement.rs:440-453`). With M,
+and places nothing (`crates/binary-jolt-verifier/src/statement.rs:392-393`); with one it runs the
+retained search (`crates/binary-jolt-verifier/src/statement.rs:378-388`,
+`crates/binary-jolt-verifier/src/statement.rs:447-460`). With M,
 `statement/integer.rs::FamilyDescriptor::with_integer_capacities` runs
 `crates/binary-jolt-arith/src/integer/placement.rs::RecordPlacement::place` over the
 retained layout: zero capacities re-place the prefix on that layout, and otherwise

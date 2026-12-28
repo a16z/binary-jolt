@@ -604,6 +604,12 @@ impl<'s> Front<'s> {
         self.join.as_ref()
     }
 
+    /// `J_bits`, the integer pad bits that the trace stores after its shape
+    /// stream.
+    pub fn integer_bits(&self) -> u64 {
+        self.checked.integer_pad_bits()
+    }
+
     /// The cells of a committed program's static table, which a joined claim
     /// weighs after the trace's.
     pub fn static_cells(&self) -> usize {
@@ -627,7 +633,13 @@ impl<'s> Front<'s> {
         let plan = counting.finish().map_err(ResidualError::from)?;
         let private = plan.private().map_err(ResidualError::from)?;
         let t = self.checked.trace_exponent().get().into();
-        let shape = (self.checked.role(), t, self.n_bc, self.capacity());
+        let shape = (
+            self.checked.role(),
+            t,
+            self.n_bc,
+            self.capacity(),
+            self.integer_bits(),
+        );
         let _ = Coordinates::new(&self.schedule, shape, private)?;
         Ok(plan)
     }
@@ -695,6 +707,7 @@ impl<'s> Front<'s> {
             self.checked.trace_exponent().get().into(),
             context.metadata.geometry.log_K_bytecode(),
             capacity,
+            self.integer_bits(),
         );
         let coordinates = Coordinates::new(&self.schedule, shape, private)?;
         let coordinates = coordinates.with_statics(self.static_cells());

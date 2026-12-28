@@ -69,21 +69,22 @@ pub enum OpeningError {
     Transcript(#[from] BinaryJoltVerifierError),
 }
 
-/// A chunk role at `log_T` whose bytecode has exponent `n_bc` and whose genesis
-/// has advice capacity `A` bytes.
-pub type Shape = (Role, u32, usize, u64);
+/// A chunk role at `log_T` whose bytecode has exponent `n_bc`, whose genesis
+/// has advice capacity `A` bytes, and whose BitZ front has `integer` pad bits.
+pub type Shape = (Role, u32, usize, u64, u64);
 
-/// The bits of the shape stream of `shape`: the role's
-/// [`lanes::shape_bits`](binary_jolt_verifier::whir::lanes::shape_bits), then
-/// on an advised genesis the prefix column `z` of `A` bits after the Classes
-/// range.
-fn shape_bits((role, log_T, n_bc, A): Shape) -> Option<u64> {
+/// The bits of the shape stream of `shape` before its integer pad bits: the
+/// role's [`lanes::shape_bits`](binary_jolt_verifier::whir::lanes::shape_bits),
+/// then on an advised genesis the prefix column `z` of `A` bits after the
+/// Classes range.
+fn shape_bits((role, log_T, n_bc, A, _): Shape) -> Option<u64> {
     lanes::shape_bits(log_T, n_bc, role)?.checked_add(A)
 }
 
-/// The cells of the shape stream of [`shape_bits`].
+/// The cells of the shape stream of [`shape_bits`] followed by the `integer` pad
+/// bits (`specs/zk-whir.md`, "Public layout and one offset function").
 pub fn shape_cells(shape: Shape) -> Option<usize> {
-    let bits = shape_bits(shape)?;
+    let bits = shape_bits(shape)?.checked_add(shape.4)?;
     usize::try_from(bits.div_ceil(BITS as u64)).ok()
 }
 
@@ -91,7 +92,7 @@ pub fn shape_cells(shape: Shape) -> Option<usize> {
 /// cells, of which the clear trace of `2^t` cycles fills the first
 /// `2^(t + 1)`, then the carried fields, which are the shape cells of
 /// `shape_bits` bits whose `cycles` cycle columns end where its Classes range
-/// starts, at bit `classes`, the
+/// starts, at bit `classes`, and the `integer` pad bits after them, the
 /// `private` pads and residual cells from `pads` on, and the bridge, all below
 /// `prefix`; the `statics` cells of a joined static table after `prefix`; the
 /// cells of an advised genesis's advice source of `advice` bytes after those;
@@ -103,6 +104,7 @@ pub struct Coordinates {
     shape_bits: u64,
     cycles: u64,
     classes: u64,
+    integer: u64,
     pads: usize,
     private: usize,
     prefix: usize,
@@ -115,7 +117,7 @@ impl Coordinates {
     /// The coordinates of `shape` on `schedule`, whose stages and residual
     /// take `private` pads and cells.
     pub fn new(schedule: &Schedule, shape: Shape, private: usize) -> Result<Self, OpeningError> {
-        let (role, log_T, n_bc, A) = shape;
+        let (role, log_T, n_bc, A, integer) = shape;
         let lanes = schedule.private_level(0).ok().flatten();
         let lanes = lanes.ok_or(OpeningError::Layout)?;
         let sites = schedule.finalizer_sites().ok_or(OpeningError::Layout)?;
@@ -136,6 +138,7 @@ impl Coordinates {
                 shape_bits: shape_bits(shape)?,
                 cycles: cycle_columns(role),
                 classes: classes_start(log_T, n_bc, role)?,
+                integer,
                 pads: main.checked_add(cells)?,
                 private,
                 prefix: usize::try_from(lanes.prefix().get()).ok()?,
@@ -182,7 +185,9 @@ impl Coordinates {
     /// which its source starts in the joint weights and its site's difficulty.
     fn padding(&self) -> Result<Vec<(usize, PaddingRun, Option<GrindBits>)>, OpeningError> {
         let mu = self.main.trailing_zeros();
-        let trace = padding_runs(self.t, mu, self.shape_bits).ok_or(OpeningError::Layout)?;
+        let bits = self.shape_bits.checked_add(self.integer);
+        let trace = bits.and_then(|bits| padding_runs(self.t, mu, bits));
+        let trace = trace.ok_or(OpeningError::Layout)?;
         let advice = match self.advice {
             0 => Some(Vec::new()),
             A => advice_padding_runs(A),
@@ -379,6 +384,26 @@ impl Coordinates {
                     shift: *shift,
                     scales,
                 }))
+            }
+            TraceRead::Integer { weights } => {
+                if weights.len() as u64 != self.integer {
+                    return Err(OpeningError::Layout);
+                }
+                let first = (self.main as u64).checked_mul(BITS as u64);
+                let first = first.and_then(|main| main.checked_add(self.shape_bits));
+                let first = first.ok_or(OpeningError::Layout)?;
+                let mut terms: Vec<Bits> = Vec::new();
+                for (bit, &weight) in (first..).zip(weights) {
+                    let cell = usize::try_from(bit / BITS as u64);
+                    let cell = cell.map_err(|_| OpeningError::Layout)?;
+                    if terms.last().is_none_or(|(last, ..)| *last != cell) {
+                        terms.push((cell, vec![ONE], [ZERO; BITS]));
+                    }
+                    let at = (bit % BITS as u64) as usize;
+                    let slot = terms.last_mut().and_then(|(.., bits)| bits.get_mut(at));
+                    *slot.ok_or(OpeningError::Layout)? = weight;
+                }
+                Ok(bits(terms))
             }
             TraceRead::Face {
                 start,

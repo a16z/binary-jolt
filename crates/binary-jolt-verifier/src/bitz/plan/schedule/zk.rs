@@ -58,15 +58,10 @@ pub struct ZkCandidate {
 
 impl ZkInputs {
     /// The spec's selector-vector stubs (`a = 17`, `J = 100`, four `X0` pieces, no sparse
-    /// endpoints) under the provisional work cap of `version`'s configuration, until S3, S4
-    /// and S7 derive them.
+    /// endpoints) under [`BitzVersion::zk_work_cap`], until S3, S4 and S7 derive them.
     pub const fn provisional(version: &BitzVersion) -> Self {
         Self {
-            work_cap: if version.includes_xbigint() {
-                160_000
-            } else {
-                262_144
-            },
+            work_cap: version.zk_work_cap(),
             permutations: 100,
             aux_floor: 17,
             witness_pieces: 4,
@@ -83,7 +78,7 @@ pub struct ZkSchedule {
     pub candidate: ZkCandidate,
     pub pads: IntegerPads,
     pub levels: Levels,
-    pub aux: Option<AuxRoot>,
+    pub aux: AuxRoot,
     pub work_cap: u64,
 }
 
@@ -96,7 +91,7 @@ impl ZkSchedule {
             prime: self.candidate.source,
             sampler_work: self.candidate.sampler_work,
             work: self.candidate.work,
-            aux: self.aux,
+            aux: Some(self.aux),
             levels: self.levels.clone(),
             ..clear.clone()
         }
@@ -105,7 +100,8 @@ impl ZkSchedule {
 
 /// Selects the zero-knowledge schedule of a reservation, or `None` without reserved records.
 /// The caller checks the record law first, as admission does. [`PlanError::NoSchedule`] when
-/// no candidate fits or no fitting candidate's chain has a feasible auxiliary root.
+/// no candidate fits or no fitting candidate's chain has a feasible auxiliary root; every
+/// pad-block chain commits a quotient, so each needs one.
 pub fn zk_schedule(
     shape: &IntegerShape,
     version: &BitzVersion,
@@ -123,10 +119,9 @@ pub fn zk_schedule(
             candidate.pad.rows.as_slice(),
         );
         let levels = Levels::blocks(request.request.log_N, rows, &pads, version)?;
-        let aux = AuxRoot::planned(&levels, version)?;
-        if aux.is_none() && levels.aux_layout().capacity_log().is_some() {
+        let Some(aux) = AuxRoot::planned(&levels, version)? else {
             continue;
-        }
+        };
         return Ok(Some(ZkSchedule {
             candidate,
             pads,
@@ -804,7 +799,8 @@ mod tests {
     }
 
     // keep: (e) The offline entry refuses an invalid model and an oversized trace with the
-    // clear planner's typed errors instead of dividing by zero or overflowing a shift.
+    // clear planner's typed errors instead of dividing by zero or overflowing a shift, and a
+    // reservation whose fitting candidates have no feasible auxiliary root with `NoSchedule`.
     #[test]
     fn offline_entry_checks_the_trace_and_the_model() {
         let mut version = BitzVersion::XBIGINT;
@@ -818,6 +814,16 @@ mod tests {
             refusal,
             Err(PlanError::TraceExponentTooLarge { log_T: 64 })
         ));
+        let wide = IntegerShape::secp256k1_mulmod(1 << 23, 23);
+        let mut version = BitzVersion::XBIGINT;
+        version.r_log_cap = 9;
+        let request = ZkRequest::new(&reserved(&wide, &version).unwrap(), &version).unwrap();
+        let candidates = request.candidates(&version, &OPEN, true).unwrap();
+        assert_ne!(candidates, []);
+        let refusal = zk_schedule(&wide, &version, &OPEN);
+        assert!(matches!(refusal, Err(PlanError::NoSchedule)));
+        version.r_log_cap = 10;
+        assert!(zk_schedule(&wide, &version, &OPEN).unwrap().is_some());
     }
 
     // keep: (c) The price table reproduces the spec's two selector vectors, and the smallest

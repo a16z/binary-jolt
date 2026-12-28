@@ -13,6 +13,7 @@ use rayon::prelude::{
 };
 
 use super::{FragmentExpander, SegmentError};
+use crate::source_trace::ram::advise_hugepage;
 
 const SHEETS: usize = 1 << MAX_LOG_SHEETS;
 const PAD_ROWS: usize = 1 << 16;
@@ -192,7 +193,10 @@ impl<D: Copy + Send + Sync> StreamingColumns<D> {
             return Err(SegmentError::Geometry);
         }
         let total_bits = cycles.checked_mul(sheets).ok_or(SegmentError::Geometry)?;
-        let bits = Arc::<[BitsRow]>::new_uninit_slice(total_bits);
+        let mut bits = Arc::<[BitsRow]>::new_uninit_slice(total_bits);
+        if let Some(slots) = Arc::get_mut(&mut bits) {
+            advise_hugepage(slots);
+        }
         let mut words: [Vec<u64>; TRACE_ROW_WORDS] = std::array::from_fn(|_| Vec::new());
         for column in &mut words {
             *column = zeroed_word_capacity(cycles)?;
@@ -201,6 +205,7 @@ impl<D: Copy + Send + Sync> StreamingColumns<D> {
         digits
             .try_reserve_exact(cycles)
             .map_err(|_| SegmentError::Geometry)?;
+        advise_hugepage(digits.spare_capacity_mut());
         Ok(Self {
             words,
             digits,
@@ -361,7 +366,9 @@ fn zeroed_word_capacity(cycles: usize) -> Result<Vec<u64>, SegmentError> {
     let ptr = NonNull::new(unsafe { alloc_zeroed(layout) }).ok_or(SegmentError::Geometry)?;
     // SAFETY: The global allocator returned exactly the layout for this capacity.
     // Keep length zero so the writer sees the whole allocation as spare capacity.
-    Ok(unsafe { Vec::from_raw_parts(ptr.cast::<u64>().as_ptr(), 0, cycles) })
+    let mut column = unsafe { Vec::from_raw_parts(ptr.cast::<u64>().as_ptr(), 0, cycles) };
+    advise_hugepage(column.spare_capacity_mut());
+    Ok(column)
 }
 
 impl FragmentExpander {
@@ -429,7 +436,11 @@ impl FragmentExpander {
             unsafe { Arc::from_raw(raw) }
         } else {
             drop(bits);
-            Arc::<[BitsRow]>::new_uninit_slice(rows)
+            let mut fresh = Arc::<[BitsRow]>::new_uninit_slice(rows);
+            if let Some(slots) = Arc::get_mut(&mut fresh) {
+                advise_hugepage(slots);
+            }
+            fresh
         };
         let mut fills = padding
             .as_ref()
@@ -447,12 +458,16 @@ impl FragmentExpander {
                 column
                     .try_reserve_exact(cycles)
                     .map_err(|_| SegmentError::Geometry)?;
+                advise_hugepage(column.spare_capacity_mut());
             }
         }
         digits.clear();
-        digits
-            .try_reserve_exact(cycles)
-            .map_err(|_| SegmentError::Geometry)?;
+        if digits.capacity() < cycles {
+            digits
+                .try_reserve_exact(cycles)
+                .map_err(|_| SegmentError::Geometry)?;
+            advise_hugepage(digits.spare_capacity_mut());
+        }
         drop(allocation);
         let mut out = ColumnRows {
             words: words
@@ -524,6 +539,7 @@ pub fn copy_zeroed_bits(source: &[BitsRow], rows_needed: usize) -> Arc<[BitsRow]
     const COPY_CHUNK: usize = 8192;
     let mut out = Arc::<[BitsRow]>::new_zeroed_slice(rows_needed);
     if let Some(slots) = Arc::get_mut(&mut out) {
+        advise_hugepage(slots);
         let copy_len = source.len().min(rows_needed);
         if copy_len < COPY_CHUNK * 2 {
             let _ = slots[..copy_len].write_copy_of_slice(&source[..copy_len]);
