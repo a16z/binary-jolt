@@ -70,7 +70,6 @@ impl SegmentCodegen {
 
     #[expect(clippy::unwrap_used, reason = "writing into a String cannot fail")]
     pub(super) fn binary(
-        &self,
         out: &mut String,
         binary: BinaryMultiply,
         operands: NormalizedOperands,

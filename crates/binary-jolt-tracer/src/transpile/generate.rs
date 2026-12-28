@@ -825,7 +825,7 @@ fn write_functions<'a>(
                     if region.is_some_and(|region| region.native_call(instruction)) {
                         if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key)
                         {
-                            segment.binary(output, binary, o)?;
+                            SegmentCodegen::binary(output, binary, o)?;
                             add_pending(&mut pending_counts, segment.domain(pc));
                             if is_last {
                                 flush_pending(output, &mut pending_counts);
@@ -1361,7 +1361,7 @@ fn write_segment_step(
             }
             if region.native_call(instruction) {
                 if let Some(binary) = source.row().inline.and_then(BinaryMultiply::from_key) {
-                    segment.binary(output, binary, o)?;
+                    SegmentCodegen::binary(output, binary, o)?;
                     segment.count(output, pc);
                     if is_last {
                         writeln!(output, "--rem;ip={fallthrough_lit};goto resume_dispatch;")
