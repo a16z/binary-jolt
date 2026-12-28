@@ -3,7 +3,6 @@
 
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::Arc;
 
 use binary_jolt_arith::{BitsRow, SHEET_COLUMNS};
 use binary_jolt_pcs::backend::{
@@ -27,7 +26,7 @@ use super::static_rows::StaticSpans;
 use super::stream::{QueryQueue, QueryReads};
 use super::{
     backend, geometry, grind_on, refuse, rows_offset, run, ArenaLaunch, DeviceFold, Failure,
-    FoldedWhirError, RowsClaim, WhirArena, WhirStream,
+    FoldedWhirError, RowsClaim, Stream, WhirArena,
 };
 use super::{StaticCache, StaticKey, DIGEST_BYTES};
 use crate::device::context::lock;
@@ -123,7 +122,7 @@ impl<'a> ResidentTraceRows<'a> {
 /// The rows and tree that survive COMMIT, level 0's fold while it runs and
 /// the kept later levels. Opening needs nothing else.
 pub(super) struct ResidentLevelZero {
-    stream: Arc<dyn WhirStream>,
+    stream: Stream,
     arena: WhirArena,
     binding: OracleBinding,
     fold: Option<OpeningFold>,
@@ -141,14 +140,8 @@ enum OpeningFold {
 }
 
 impl ResidentLevelZero {
-    pub(super) fn new(
-        stream: Arc<dyn WhirStream>,
-        arena: WhirArena,
-        binding: OracleBinding,
-    ) -> Self {
-        if let Some(ctx) = stream.context() {
-            StaticCache::reconcile_plan(ctx);
-        }
+    pub(super) fn new(stream: Stream, arena: WhirArena, binding: OracleBinding) -> Self {
+        StaticCache::reconcile_plan(stream.context());
         Self {
             stream,
             arena,
@@ -168,7 +161,7 @@ impl ResidentLevelZero {
         if self.fold.is_some() {
             return refuse(FoldedWhirError::Binding);
         }
-        let stream = &*self.stream;
+        let stream = &self.stream;
         match input {
             AffineLevelInput::Zero(request) if request.is_for(&self.binding) => {
                 ScalarFold::prepare_zero(stream, &self.arena, &request)
@@ -185,9 +178,7 @@ impl ResidentLevelZero {
                     .as_mut()
                     .ok_or_else(|| backend(FoldedWhirError::Binding))?
                     .prepare_scalar_join(stream, &self.arena, &request)?;
-                if stream.context().is_some() {
-                    telemetry::whir_interleaves(1);
-                }
+                telemetry::whir_interleaves(1);
                 Ok(fold)
             }
         }
@@ -232,7 +223,7 @@ impl ResidentLevelZero {
             let kept = self
                 .levels
                 .as_ref()
-                .and_then(|levels| levels.gather(&*self.stream, &self.arena, request));
+                .and_then(|levels| levels.gather(&self.stream, &self.arena, request));
             return kept.unwrap_or_else(|| refuse(FoldedWhirError::Binding));
         }
         let arena = &self.arena;
@@ -243,7 +234,7 @@ impl ResidentLevelZero {
             tree: arena.tree.offset,
             capacity: arena.capacity,
         }
-        .gather(&*self.stream, arena, request, |bank| bank)
+        .gather(&self.stream, arena, request, |bank| bank)
     }
 }
 
@@ -299,20 +290,18 @@ impl LevelZeroQueries for ResidentLevelZero {
             tree: arena.tree,
         };
         let mut cache = lock(&layout.cache);
-        if let Some(ctx) = self.stream.context() {
-            let _ = StaticCache::try_reuse(
-                &mut cache,
-                &*self.stream,
-                &ctx.device().plan,
-                &key,
-                state.rows(),
-                arena.rows.offset,
-                Some(spans),
-            );
-        }
+        let _ = StaticCache::try_reuse(
+            &mut cache,
+            &self.stream,
+            &self.stream.context().device().plan,
+            &key,
+            state.rows(),
+            arena.rows.offset,
+            Some(spans),
+        );
         StaticCache::stage(
             &mut cache,
-            &*self.stream,
+            &self.stream,
             arena.rows.offset,
             &key,
             state.rows(),
@@ -327,7 +316,7 @@ impl LevelZeroQueries for ResidentLevelZero {
             self.stream
                 .upload(arena.scratch.offset, &layout.bases)
                 .map_err(backend)?;
-            run(&*self.stream, &launches)?;
+            run(&self.stream, &launches)?;
             let mut root = [0; 4];
             self.stream
                 .download(arena.tree.end() - DIGEST_BYTES, &mut root)
@@ -337,13 +326,13 @@ impl LevelZeroQueries for ResidentLevelZero {
                 StaticCache::invalidate_context(self.stream.context());
                 return refuse(FoldedWhirError::Binding);
             }
-            StaticCache::record_authenticated(&*self.stream, spans, &key);
+            StaticCache::record_authenticated(&self.stream, spans, &key);
             *cache = Some(StaticCache::Authenticated(key));
         }
         let binding = layout.binding.clone();
         self.other = Some(Box::new(Self {
             static_active: true,
-            ..Self::new(Arc::clone(&self.stream), arena.clone(), binding.clone())
+            ..Self::new(self.stream.clone(), arena.clone(), binding.clone())
         }));
         Ok(Some(binding))
     }
@@ -361,16 +350,16 @@ impl LevelZeroQueries for ResidentLevelZero {
     }
 
     fn compact_bridges(&self) -> bool {
-        self.keeps_scalar_levels()
+        true
     }
 
     fn keeps_scalar_levels(&self) -> bool {
-        self.other.is_some() || self.stream.context().is_some()
+        true
     }
 
     fn gather(&mut self, request: LevelZeroQueryRequest) -> Result<QueryReadback, Failure> {
         let _span = self.query_span(&request).entered();
-        self.submit_query(&request)?.download(&*self.stream)
+        self.submit_query(&request)?.download(&self.stream)
     }
 
     fn enqueue_gather(&mut self, request: LevelZeroQueryRequest) -> Result<QueryReply, Failure> {
@@ -386,7 +375,7 @@ impl LevelZeroQueries for ResidentLevelZero {
         {
             Ok(QueryReply::Deferred(index))
         } else {
-            Ok(QueryReply::Ready(reads.download(&*self.stream)?))
+            Ok(QueryReply::Ready(reads.download(&self.stream)?))
         }
     }
 
@@ -419,7 +408,7 @@ impl LevelZeroQueries for ResidentLevelZero {
             self.stream.sync_compute().map_err(backend)?;
         }
         let _span = span.entered();
-        grind_on(&*self.stream, &self.arena, site, snapshot).map(GrindSearch::Answered)
+        grind_on(&self.stream, &self.arena, site, snapshot).map(GrindSearch::Answered)
     }
 
     fn folds_level_zero(&self) -> bool {
@@ -431,9 +420,7 @@ impl LevelZeroQueries for ResidentLevelZero {
     }
 
     fn batches_affine_levels(&self) -> bool {
-        self.stream
-            .context()
-            .is_some_and(|ctx| ctx.device().plan.whir_schedule.is_some())
+        self.stream.context().device().plan.whir_schedule.is_some()
     }
 
     fn run_affine_level(
@@ -442,27 +429,28 @@ impl LevelZeroQueries for ResidentLevelZero {
         schedule: &TranscriptSchedule,
         start: &EndState,
     ) -> Result<Run, Failure> {
-        let Some(ctx) = self.stream.context().filter(|_| self.fold.is_none()) else {
+        if self.fold.is_some() {
             return refuse(FoldedWhirError::Binding);
-        };
+        }
+        let ctx = self.stream.context();
         let joined = matches!(&input, AffineLevelInput::Joined(_));
         let zero = matches!(&input, AffineLevelInput::Zero(_));
         let _span = self.window_span(zero);
         let (fold, launches) = match input {
             AffineLevelInput::Zero(request) if request.is_for(&self.binding) => {
-                DeviceFold::prepare_zero(&*self.stream, &self.arena, &request)?
+                DeviceFold::prepare_zero(&self.stream, &self.arena, &request)?
             }
             AffineLevelInput::Induced(request) => {
                 let Some(levels) = self.levels.as_mut() else {
                     return refuse(FoldedWhirError::Binding);
                 };
-                levels.prepare(&*self.stream, &self.arena, &request)?
+                levels.prepare(&self.stream, &self.arena, &request)?
             }
             AffineLevelInput::Joined(request) => {
                 let Some(levels) = self.levels.as_mut() else {
                     return refuse(FoldedWhirError::Binding);
                 };
-                levels.prepare_join(&*self.stream, &self.arena, &request)?
+                levels.prepare_join(&self.stream, &self.arena, &request)?
             }
             AffineLevelInput::Zero(_) => return refuse(FoldedWhirError::Binding),
         };
@@ -523,10 +511,7 @@ impl LevelZeroQueries for ResidentLevelZero {
         if closing != fold.closing_window() {
             return refuse(FoldedWhirError::Geometry);
         }
-        let ctx = self
-            .stream
-            .context()
-            .ok_or_else(|| backend(FoldedWhirError::Binding))?;
+        let ctx = self.stream.context();
         let rounds = fold.rounds();
         self.stream.fence_into_compute().map_err(backend)?;
         let _batch = (zero && !self.static_active)
@@ -560,7 +545,7 @@ impl LevelZeroQueries for ResidentLevelZero {
         if request.rounds() != 0 || !request.is_for(&self.binding) || self.fold.is_some() {
             return refuse(FoldedWhirError::Binding);
         }
-        let (fold, setup) = ScalarFold::prepare_zero(&*self.stream, &self.arena, &request)?;
+        let (fold, setup) = ScalarFold::prepare_zero(&self.stream, &self.arena, &request)?;
         self.fold = Some(OpeningFold::Scalar(fold, setup));
         Ok(None)
     }
@@ -570,9 +555,6 @@ impl LevelZeroQueries for ResidentLevelZero {
         rounds: usize,
         scheduled: bool,
     ) -> Result<Option<TerminalFold>, Failure> {
-        if !self.keeps_scalar_levels() {
-            return Ok(None);
-        }
         if !scheduled {
             return refuse(FoldedWhirError::Binding);
         }
@@ -586,18 +568,16 @@ impl LevelZeroQueries for ResidentLevelZero {
         }
         let (fold, terminal, setup) = match self.fold.take() {
             Some(OpeningFold::Affine(fold)) => {
-                let (fold, terminal) = fold.finish_terminal(&*self.stream, &self.arena, rounds)?;
+                let (fold, terminal) = fold.finish_terminal(&self.stream, &self.arena, rounds)?;
                 (fold, terminal, Vec::new())
             }
             Some(OpeningFold::Scalar(fold, setup)) => {
-                let (fold, terminal) = fold.finish_terminal(&*self.stream, &self.arena, rounds)?;
+                let (fold, terminal) = fold.finish_terminal(&self.stream, &self.arena, rounds)?;
                 (fold, terminal, setup)
             }
             _ => return refuse(FoldedWhirError::Binding),
         };
-        if self.stream.context().is_some() {
-            telemetry::whir_terminal_d2h(size_of_val(terminal.message.as_slice()) as u64);
-        }
+        telemetry::whir_terminal_d2h(size_of_val(terminal.message.as_slice()) as u64);
         self.fold = Some(OpeningFold::Closing(fold, setup));
         Ok(Some(terminal))
     }
@@ -639,11 +619,9 @@ impl LevelZeroQueries for ResidentLevelZero {
     }
 
     fn induces_static_join(&self) -> bool {
-        self.stream.context().is_some()
-            && self
-                .levels
-                .as_ref()
-                .is_some_and(KeptLevels::induces_static_join)
+        self.levels
+            .as_ref()
+            .is_some_and(KeptLevels::induces_static_join)
     }
 
     /// Interleaves and encodes the joined message. Span
@@ -659,7 +637,7 @@ impl LevelZeroQueries for ResidentLevelZero {
             .filter(|other| other.static_active && other.fold.is_none())
             .and_then(|other| other.levels.as_ref())
             .and_then(KeptLevels::entrance);
-        levels.encode_join(&*self.stream, &self.arena, &request)
+        levels.encode_join(&self.stream, &self.arena, &request)
     }
 
     fn finish_kept_level(&mut self) -> Result<Vec<F128>, Failure> {
@@ -686,7 +664,7 @@ impl LevelZeroQueries for ResidentLevelZero {
         let Some(levels) = self.levels.as_mut().filter(|_| self.fold.is_none()) else {
             return refuse(FoldedWhirError::Binding);
         };
-        levels.encode(&*self.stream, &self.arena, &request)
+        levels.encode(&self.stream, &self.arena, &request)
     }
 
     fn level_samples(&mut self, request: LevelSamples) -> Result<Vec<F128>, Failure> {
@@ -694,6 +672,6 @@ impl LevelZeroQueries for ResidentLevelZero {
         let Some(levels) = self.levels.as_ref().filter(|_| self.fold.is_none()) else {
             return refuse(FoldedWhirError::Binding);
         };
-        levels.samples(&*self.stream, &self.arena, &request)
+        levels.samples(&self.stream, &self.arena, &request)
     }
 }

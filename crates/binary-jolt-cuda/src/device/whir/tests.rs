@@ -37,7 +37,7 @@ use jolt_field::F128;
 use super::grind::grind_reply;
 #[cfg(feature = "cuda")]
 use super::{
-    commit_claimed_with, grind_on, stage_rows, ArenaStream, ClaimedRows, FoldedWhirOracle,
+    commit_claimed_with, grind_on, stage_rows, ClaimedRows, FoldedWhirOracle, Stream,
     WhirWorkspace, LANES,
 };
 use super::{FoldedWhirError, Span, WhirArena};
@@ -230,7 +230,7 @@ fn device_opening_grind_returns_least_nonce() {
     shape.commit(&commit).unwrap();
     let device = Device::new(0, &shape).unwrap();
     let arena = WhirArena::new(device.plan(), &commit).unwrap();
-    let stream = ArenaStream(device.begin().unwrap());
+    let stream = Stream::Arena(device.begin().unwrap());
     let snapshot = recorded_fixture(b"opening-grind").prepare_pow().unwrap();
     for bits in [8, 9, 11, 12, 13, 14, 15, 20] {
         let site = GrindSite {

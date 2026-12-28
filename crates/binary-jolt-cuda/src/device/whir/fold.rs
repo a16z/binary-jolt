@@ -20,7 +20,7 @@ use super::launch::{
 use super::levels::OpeningPlan;
 use super::{
     backend, bytes, element, geometry, refuse, run, ArenaLaunch, Failure, FoldedWhirError, Span,
-    WhirArena, WhirStream, OOD_SAMPLES,
+    Stream, WhirArena, OOD_SAMPLES,
 };
 use crate::device::encoding::limbs;
 use crate::device::launch::blocks_for;
@@ -212,7 +212,7 @@ pub(super) struct DeviceFold {
 impl DeviceFold {
     /// Initializes the parameter table and plans the first round.
     pub(super) fn prepare(
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         place: FoldPlace,
         (rounds, log_rows): (usize, u32),
@@ -241,7 +241,7 @@ impl DeviceFold {
     }
 
     pub(super) fn prepare_zero(
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         request: &LevelZeroFold,
     ) -> Result<(Self, Vec<ArenaLaunch>), Failure> {
@@ -331,7 +331,7 @@ impl DeviceFold {
 
     pub(super) fn finish_terminal(
         self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         arena: &WhirArena,
         rounds: usize,
     ) -> Result<(ScalarFold, TerminalFold), Failure> {
@@ -351,7 +351,7 @@ impl DeviceFold {
 
 /// Prepares the bridge weight shared by both fold forms.
 fn bridge(
-    stream: &dyn WhirStream,
+    stream: &Stream,
     arena: &WhirArena,
     request: &LevelZeroFold,
 ) -> Result<(FoldPlace, ArenaLaunch), Failure> {
@@ -449,7 +449,7 @@ fn bridge(
 
 /// `count` elements from `offset`.
 pub(super) fn read(
-    stream: &dyn WhirStream,
+    stream: &Stream,
     offset: u64,
     count: usize,
 ) -> Result<Vec<F128>, Failure> {

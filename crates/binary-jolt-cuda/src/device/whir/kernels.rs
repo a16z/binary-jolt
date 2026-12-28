@@ -4,7 +4,7 @@
 use super::launch::{ScalarPass, PHI_ELEMENTS};
 use super::{ArenaLaunch, DIGEST_BYTES, OOD_SAMPLES};
 use crate::device::ffi::{Handle, Status, SUCCESS};
-use crate::device::whir::nonce_search::GRIND_BATCH;
+use super::grind::GRIND_BATCH;
 
 #[repr(C)]
 struct WhirTransformArgs {
