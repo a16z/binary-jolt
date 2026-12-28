@@ -1,13 +1,6 @@
 #pragma once
 
-#ifndef __CUDACC__
-#ifndef BJC_TREE_HOST
-#define BJC_TREE_HOST
-#endif
-#define BJC_INTERVAL inline
-#else
 #define BJC_INTERVAL __device__ __forceinline__
-#endif
 #include "bitz/tree/tree.cuh"
 
 namespace bjc_intervals {

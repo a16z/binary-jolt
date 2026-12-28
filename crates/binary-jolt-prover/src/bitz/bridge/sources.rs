@@ -253,6 +253,19 @@ impl WeightSpan {
 }
 
 impl PushedRead {
+    pub(super) fn from_checked(cycles: Arc<Vec<usize>>, weights: Vec<F128>) -> Self {
+        let spans = if weights.is_empty() {
+            Vec::new()
+        } else {
+            vec![WeightSpan { start: 0, weights }]
+        };
+        Self {
+            cycles,
+            spans,
+            factored: None,
+        }
+    }
+
     /// Shared live-record cycle indices in record order.
     pub fn cycles(&self) -> &[usize] {
         &self.cycles

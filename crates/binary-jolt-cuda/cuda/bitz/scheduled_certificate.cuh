@@ -1,11 +1,7 @@
 #pragma once
 #include "certificate.cuh"
 
-#ifdef __CUDACC__
 #define BJC_CHECK_INLINE __device__ __forceinline__
-#else
-#define BJC_CHECK_INLINE inline
-#endif
 
 namespace bjc_certificate {
 constexpr unsigned FACTORS = 2 * (COEFFICIENTS - 3) + 4;

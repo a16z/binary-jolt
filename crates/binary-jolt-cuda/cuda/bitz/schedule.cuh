@@ -2,11 +2,7 @@
 #include "prime.cuh"
 #include "round/recipe_fields.cuh"
 
-#ifdef __CUDACC__
 #define BITZ_STEP __device__ inline
-#else
-#define BITZ_STEP inline
-#endif
 
 namespace bjc_bitz {
 enum class Phase { Outer, Lambdas, Inner, Done, Failed };
