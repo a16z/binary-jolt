@@ -702,14 +702,14 @@ impl ProofContext {
         Ok(self.device().arena.wrapping_byte_add(offset))
     }
 
-    pub(crate) fn cached_graph(&self, key: &GraphCacheKey) -> Option<Handle> {
+    pub(crate) fn cached_graph(key: &GraphCacheKey) -> Option<Handle> {
         graph_cache()
             .iter()
             .find(|entry| entry.key == *key)
             .map(|entry| ptr::with_exposed_provenance_mut(entry.exec))
     }
 
-    pub(crate) fn store_cached_graph(&self, key: GraphCacheKey, exec: Handle) -> Option<Handle> {
+    pub(crate) fn store_cached_graph(key: GraphCacheKey, exec: Handle) -> Option<Handle> {
         let ordinal = key.ordinal;
         let mut cache = graph_cache();
         let mut evicted = None;

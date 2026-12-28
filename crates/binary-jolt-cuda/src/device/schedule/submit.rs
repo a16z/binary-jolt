@@ -652,7 +652,7 @@ impl PreparedSchedule<'_> {
                                 .collect(),
                             dense: dense.as_ref().map(DenseTail::key),
                         };
-                        launch_graph(ctx, key, stream, &mut evicted, || enqueue(&mut dense, tail))
+                        launch_graph(key, stream, &mut evicted, || enqueue(&mut dense, tail))
                     }
                     TailMode::Persistent | TailMode::Auto => {
                         let begin = tail.first().map_or(0, |span| span.ops.start);
@@ -680,7 +680,6 @@ impl PreparedSchedule<'_> {
 }
 
 fn launch_graph(
-    ctx: &ProofContext,
     key: GraphCacheKey,
     stream: Handle,
     evicted: &mut Option<Handle>,
@@ -691,7 +690,7 @@ fn launch_graph(
     let mut exec = ptr::null_mut();
     // SAFETY: the context locks submission and selects this stream's device.
     unsafe {
-        if let Some(handle) = ctx.cached_graph(&key) {
+        if let Some(handle) = ProofContext::cached_graph(&key) {
             #[cfg(all(feature = "test-utils", feature = "cuda"))]
             vram::mark("reuse", stream.addr(), handle.addr(), 0);
             return Ok(cuda_graph_launch(handle, stream));
@@ -729,7 +728,7 @@ fn launch_graph(
             status = cuda_graph_launch(exec, stream);
         }
         if status == SUCCESS && !exec.is_null() {
-            *evicted = ctx.store_cached_graph(key, exec);
+            *evicted = ProofContext::store_cached_graph(key, exec);
         } else {
             status = close(exec, cuda_graph_exec_destroy, status);
         }
