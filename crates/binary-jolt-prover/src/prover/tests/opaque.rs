@@ -81,8 +81,11 @@ impl StageDomain for Opaque {
     ) -> BinaryJoltVerifierError {
         mismatch()
     }
-    fn prime<W: PrimeWork>(&mut self, work: W) -> Result<W::Output, BinaryJoltVerifierError> {
-        Ok(work.run(&mut self.prime))
+    fn prime<'q, W: PrimeWork<'q>>(
+        &mut self,
+        work: W,
+    ) -> Result<W::Output, BinaryJoltVerifierError> {
+        work.run(&mut self.prime)
     }
     fn coefficients<'a>(
         &mut self,

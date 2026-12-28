@@ -193,43 +193,6 @@ pub(crate) struct BigintProductTerm {
 }
 
 #[repr(C)]
-pub(crate) struct BigintSumcheckBindArgs {
-    pub src: *const c_void,
-    pub dst: *mut c_void,
-    pub challenge: *const c_void,
-    pub num_cols: u32,
-    pub src_stride: u32,
-    pub dst_stride: u32,
-    pub pairs: u32,
-}
-
-#[repr(C)]
-pub(crate) struct BigintSumcheckRoundArgs {
-    pub bank: *const c_void,
-    pub terms: *const BigintProductTerm,
-    pub coefficient: *const c_void,
-    pub out: *mut c_void,
-    pub col_stride: u32,
-    pub pairs: u32,
-    pub num_terms: u32,
-    pub degree: u32,
-    pub accumulate: u32,
-    pub reserved: u32,
-}
-
-#[repr(C)]
-pub(crate) struct BigintSumcheckOutputsArgs {
-    pub certificate: *const BigintProductTerm,
-    pub certificate_len: u64,
-    pub bank: *const c_void,
-    pub col_indices: *const u32,
-    pub constants: *const c_void,
-    pub out: *mut c_void,
-    pub col_stride: u32,
-    pub count: u32,
-}
-
-#[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(crate) struct BigintPrefixBitSumsJob {
     pub word_offset: u32,
@@ -256,9 +219,6 @@ const _: () = assert!(size_of::<BigintBlockDesc>() == 32);
 const _: () = assert!(size_of::<BigintCommittedIndicatorArgs>() == 256);
 const _: () = assert!(size_of::<BigintProjectIndicatorArgs>() == 80);
 const _: () = assert!(size_of::<BigintProductTerm>() == 128);
-const _: () = assert!(size_of::<BigintSumcheckBindArgs>() == 40);
-const _: () = assert!(size_of::<BigintSumcheckRoundArgs>() == 56);
-const _: () = assert!(size_of::<BigintSumcheckOutputsArgs>() == 56);
 const _: () = assert!(size_of::<BigintPrefixBitSumsJob>() == 8);
 const _: () = assert!(size_of::<BigintPrefixBitSumsArgs>() == 56 + PREFIX_BIT_SUMS_MAX_BATCH * 8);
 const _: () = assert!(PREFIX_BIT_SUMS_LEN == 1 << GATHER_DEGREES.len());
@@ -281,18 +241,6 @@ mod raw {
         ) -> Status;
         pub(super) fn bjg_bigint_project_indicator(
             args: *const BigintProjectIndicatorArgs,
-            stream: Handle,
-        ) -> Status;
-        pub(super) fn bjg_bigint_sumcheck_bind(
-            args: *const BigintSumcheckBindArgs,
-            stream: Handle,
-        ) -> Status;
-        pub(super) fn bjg_bigint_sumcheck_round(
-            args: *const BigintSumcheckRoundArgs,
-            stream: Handle,
-        ) -> Status;
-        pub(super) fn bjg_bigint_sumcheck_outputs(
-            args: *const BigintSumcheckOutputsArgs,
             stream: Handle,
         ) -> Status;
         pub(super) fn bjg_bigint_prefix_bit_sums(
@@ -355,24 +303,6 @@ define_launcher!(
     BigintProjectIndicatorArgs,
     bjg_bigint_project_indicator,
     "bjg_bigint_project_indicator"
-);
-define_launcher!(
-    launch_sumcheck_bind,
-    BigintSumcheckBindArgs,
-    bjg_bigint_sumcheck_bind,
-    "bjg_bigint_sumcheck_bind"
-);
-define_launcher!(
-    launch_sumcheck_round,
-    BigintSumcheckRoundArgs,
-    bjg_bigint_sumcheck_round,
-    "bjg_bigint_sumcheck_round"
-);
-define_launcher!(
-    launch_sumcheck_outputs,
-    BigintSumcheckOutputsArgs,
-    bjg_bigint_sumcheck_outputs,
-    "bjg_bigint_sumcheck_outputs"
 );
 define_launcher!(
     launch_prefix_bit_sums,

@@ -14,8 +14,7 @@ use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 
 use super::{
-    bytes, commit_state, ArenaStream, Failure, FoldedWhirError, ResidentLevelZero, Span, WhirArena,
-    WhirStream, LANES,
+    bytes, commit_state, ArenaStream, FoldedWhirError, ResidentLevelZero, Span, WhirArena, LANES,
 };
 use crate::device::{DeviceTable, ProofContext, Refusal, TableId};
 
@@ -107,22 +106,6 @@ impl AuxiliaryRows {
         &self.rows
     }
 
-    /// Uploads every packed row and releases the lease on failure.
-    pub fn upload(self, rows: &[[u64; 4]]) -> Result<PopulatedAuxiliaryRows, FoldedWhirError> {
-        let expected = self.rows.len();
-        if rows.len() != expected {
-            return Err(FoldedWhirError::Rows {
-                rows: rows.len(),
-                expected,
-            });
-        }
-        self.rows
-            .ctx
-            .whir_upload(self.arena.rows.offset, rows.as_flattened())?;
-        super::super::telemetry::auxiliary_rows_h2d(size_of_val(rows) as u64);
-        Ok(PopulatedAuxiliaryRows(self))
-    }
-
     /// Transitions the lease after a device producer submits its writes.
     ///
     /// # Safety
@@ -145,14 +128,6 @@ impl PopulatedAuxiliaryRows {
         transcript: &mut T,
     ) -> Result<(WhirCommitment, FoldedAuxiliaryOracle), PcsExecutionError<FoldedWhirError>> {
         let stream = Arc::new(ArenaStream(self.0.rows.ctx.clone()));
-        self.commit_on(stream, transcript)
-    }
-
-    pub(super) fn commit_on<T: FieldTranscript<F128>>(
-        self,
-        stream: Arc<dyn WhirStream>,
-        transcript: &mut T,
-    ) -> Result<(WhirCommitment, FoldedAuxiliaryOracle), Failure> {
         let Self(AuxiliaryRows { rows, arena, shape }) = self;
         let _span = tracing::info_span!("cuda.whir.auxiliary.commit").entered();
         let (commitment, state) = commit_state(stream, arena, rows.len(), shape, transcript, None)?;

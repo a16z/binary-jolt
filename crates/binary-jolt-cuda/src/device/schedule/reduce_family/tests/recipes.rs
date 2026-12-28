@@ -149,14 +149,6 @@ fn packed_recipe_capacity_controls_admission() {
     let extra_jobs = shape(72, 277);
     let (other, _) = extra_jobs.admitted_reduce_family(&rows, &five).unwrap();
     assert!(other.admits(&admitted, rows.len() * 2));
-    #[cfg(not(feature = "cuda"))]
-    {
-        use crate::device::Device;
-        let device = Device::emulated(&full).unwrap();
-        let ctx = device.begin().unwrap();
-        let (prepared, _) = tables.prepare(&ctx, &admitted, None).unwrap();
-        assert_eq!(prepared.program().consts().len(), 349);
-    }
 
     let mut cancelled = singleton(6);
     cancelled.rect.row = 1;

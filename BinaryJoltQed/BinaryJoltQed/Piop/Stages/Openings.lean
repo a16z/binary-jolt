@@ -172,9 +172,9 @@ by the WHIR commitment and its opening proof is outside this model. In particula
   (`columns.rs:283-285`) and a cycle point or column vector of the wrong length
   (`columns.rs:286-290`). Here the types fix the lengths.
 * Rust's `open` stage (`crates/binary-jolt-verifier/src/verifier/openings.rs::open`,
-  lines 220-318) also puts the static faces of `memory.bytecode` and of the memory image into the
-  same opening request (line 241, `request` at lines 335-365), and then runs the auxiliary
-  opening (lines 265-288) and the advice opening (lines 289-315). This stage models only the
+  lines 230-328) also puts the static faces of `memory.bytecode` and of the memory image into the
+  same opening request (line 251, `request` at lines 345-375), and then runs the auxiliary
+  opening (lines 275-298) and the advice opening (lines 299-325). This stage models only the
   trace columns.
 
 ## References
@@ -298,7 +298,7 @@ columns `t_i = ∑_{j, v} eq(u, (j, v)) Trace(j, i + 256 v)` (`foldedTrueColumns
 derives from the 256 folded columns (`BitsOpening::claim`,
 `crates/binary-jolt-verifier/src/commitment.rs:296-318`) carries the same data: the row point,
 the last column coordinate and the 128 partials (`commitment.rs:270-276`), which
-`S::verify_trace_stream` checks (`crates/binary-jolt-verifier/src/verifier/openings.rs:252-259`).
+`S::verify_trace_stream` checks (`crates/binary-jolt-verifier/src/verifier/openings.rs:262-269`).
 The answers are those of the packed trace rows, not of the packed committed rows that the WHIR
 opening authenticates. Without growth sheets the two agree, and `BitsClaimOracle.ofCommitted`
 (`OpeningsCert.lean`) builds this oracle from an oracle of the packed committed rows
@@ -342,7 +342,7 @@ def bitsClaimCheck (oracle : BitsClaimOracle view) : Stage O (BitsClaim view) Un
 opening with a deferred family queries, and the oracle of the packed trace rows, which the
 direct opening queries. The two paths open the trace commitment at different kinds of point, so
 the model has one oracle per path. On each path Rust opens the commitment once
-(`crates/binary-jolt-verifier/src/verifier/openings.rs:233-261`), and the oracle of that path
+(`crates/binary-jolt-verifier/src/verifier/openings.rs:243-271`), and the oracle of that path
 stands for that opening. -/
 structure TraceOracle where
   /-- The oracle of the committed table. -/
@@ -407,7 +407,7 @@ theorem bitsOpening_eq_script (oracle : BitsClaimOracle view) :
 
 Its error is `(s + 1) / |F|`, one `1 / |F|` per draw (`directOpeningStage_errBound`).
 `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 155-168, and
-`open`, lines 252-259 -/
+`open`, lines 262-269 (`verify_trace_stream`) -/
 def directOpeningStage (oracle : BitsClaimOracle view) : Stage O (CycleOutput view shape) Unit :=
   (endpointAbsent view shape).seq (bitsOpeningStage view oracle) id
 

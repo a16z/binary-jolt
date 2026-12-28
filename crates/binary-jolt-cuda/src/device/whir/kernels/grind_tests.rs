@@ -8,9 +8,10 @@ use jolt_transcript::{ProverState, Transcript};
 use spongefish::SessionId;
 
 use super::{binary_jolt_launch_whir_grind, WhirGrindArgs};
-use crate::device::{
-    whir::nonce_search::GrindPlan, Device, DeviceTable, ProofContext, Shape, TableId,
-};
+use crate::device::launch::blocks_for;
+use crate::device::whir::grind::grind_reply;
+use crate::device::whir::nonce_search::{grind_cursor_bound, GRIND_BATCH, GRIND_BLOCKS};
+use crate::device::{Device, DeviceTable, ProofContext, Shape, TableId};
 
 const SESSION_WORDS: [u64; 4] = [
     742_471_801_862_748_132,
@@ -86,12 +87,16 @@ fn search(
 ) -> Option<u32> {
     let mask = (1u64 << bits.get()) - 1;
     let nonce_word = snapshot.nonce_word_index();
-    let plan = GrindPlan::new(range.clone(), mask, nonce_word, batch).unwrap();
+    let blocks = blocks_for(range.end - range.start)
+        .unwrap()
+        .min(GRIND_BLOCKS);
     let proof = &ctx.proof;
     let predicate = proof.reserve(ctx.predicate, LANES).unwrap();
     let control = proof.reserve(ctx.control, 3).unwrap();
     proof.write_host(&predicate, snapshot.lanes()).unwrap();
-    proof.write_host(&control, &plan.control_words()).unwrap();
+    proof
+        .write_host(&control, &[range.start, range.end, 0])
+        .unwrap();
     let args = WhirGrindArgs {
         predicate: predicate.device().addr() as u64,
         control: control.device_mut().addr() as u64,
@@ -99,7 +104,7 @@ fn search(
         mask,
         nonce_word: nonce_word as u32,
         count_hashes: 1,
-        blocks: plan.blocks().unwrap(),
+        blocks,
         batch,
     };
     let leases = [&predicate, &control]
@@ -112,9 +117,25 @@ fn search(
             unsafe { binary_jolt_launch_whir_grind(stream, &raw const args) }
         })
         .unwrap();
-    let stats = control.to_host().unwrap().try_into().unwrap();
-    let (nonce, _checks) = plan.validate_reply(stats).unwrap();
-    nonce.map(|n| u32::try_from(n).unwrap())
+    let stats: [u64; 3] = control.to_host().unwrap().try_into().unwrap();
+    if range.start == 0 && batch == GRIND_BATCH {
+        return grind_reply(range.end, blocks, stats)
+            .unwrap()
+            .map(|n| u32::try_from(n).unwrap());
+    }
+    let [cursor, minimum, checks] = stats;
+    let checked = range.end - range.start;
+    assert!((range.start..=range.end).contains(&minimum));
+    assert!(checks <= checked);
+    let cursor_bound = grind_cursor_bound(range.clone(), blocks, batch);
+    assert!((minimum..=cursor_bound).contains(&cursor));
+    if minimum == range.end {
+        assert_eq!(checks, checked);
+        None
+    } else {
+        assert!(checks > minimum - range.start);
+        Some(u32::try_from(minimum).unwrap())
+    }
 }
 fn check_interval(
     ctx: &Tables,

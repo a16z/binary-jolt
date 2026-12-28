@@ -18,7 +18,6 @@ use crate::{
     commitment::{BitsCommitmentScheme, Face},
     continuation::Continuation,
     hash_suite::HashSuite,
-    key::ZK_KEY_CONVENTION,
     statement::CheckedInputs,
     whir::params::ParameterSet,
 };
@@ -147,32 +146,33 @@ pub(crate) fn statement_instance<S: BitsCommitmentScheme>(
 }
 
 /// Initializes staged static commitment with registration binding before scheme messages.
-/// A zero-knowledge key (`zk_set` is its admitted trace set) takes the `static-key`
-/// purpose of the ZK session registry and binds the key convention.
+/// A zero-knowledge key (`zk` is its admitted trace set and key convention) takes the
+/// `static-key` purpose of the ZK session registry and binds the convention.
 pub(crate) fn static_descriptor_session(
     registration: DescriptorDigest,
     suite: HashSuite,
     configuration: Configuration,
-    zk_set: Option<u8>,
+    zk: Option<(u8, u8)>,
     metadata: [u64; 8],
     digest: [u8; 32],
 ) -> Result<Session, PayloadError> {
-    let identity = Identity::new(configuration, ProgramMode::Committed, zk_set.unwrap_or(1))
-        .with_hash_suite(suite);
+    let identity = Identity::new(
+        configuration,
+        ProgramMode::Committed,
+        zk.map_or(1, |(set, _)| set),
+    )
+    .with_hash_suite(suite);
     let mut instance = PayloadBuffer::new();
     instance.push(&Word::new(u64::from(ENVELOPE_VERSION), u64::from(u8::MAX))?);
     instance.push(&Digest256(registration.0));
-    if zk_set.is_some() {
-        instance.push(&Word::new(
-            u64::from(ZK_KEY_CONVENTION),
-            u64::from(u8::MAX),
-        )?);
+    if let Some((_, convention)) = zk {
+        instance.push(&Word::new(u64::from(convention), u64::from(u8::MAX))?);
     }
     for word in metadata {
         instance.push(&Word::new(word, u64::MAX)?);
     }
     instance.push(&Digest256(digest));
-    Ok(match zk_set {
+    Ok(match zk {
         Some(_) => Session::zk_static_key(identity, instance),
         None => Session::new(identity, true, instance),
     })

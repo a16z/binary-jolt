@@ -17,13 +17,15 @@
 )]
 
 use crate::residual::{Equation, Opening};
+use binary_jolt_verifier::advice::MIN_LOG_WORDS;
 use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
+use binary_jolt_verifier::points::eq_index;
 use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::whir::lanes::{
-    classes_start, padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
+    advice_padding_runs, classes_start, padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
 };
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_zk_common::residual::eq_table;
@@ -57,16 +59,25 @@ pub enum OpeningError {
     TraceWidth(usize),
     #[error("the private coordinates overrun the trace schedule")]
     Layout,
+    #[error("level 0 carries {needed} fields, and the trace schedule carries {carry}")]
+    Carry { needed: usize, carry: usize },
     #[error("packing message {0} has nonzero trace")]
     Trace(usize),
     #[error(transparent)]
     Transcript(#[from] BinaryJoltVerifierError),
 }
 
-/// The cells of the shape stream of a Single at `log_T` whose bytecode has
-/// exponent `n_bc`.
-pub fn shape_cells(log_T: u32, n_bc: usize) -> Option<usize> {
-    let bits = single_shape_bits(log_T, n_bc)?;
+/// The bits of the shape stream of a Single at `log_T` whose bytecode has
+/// exponent `n_bc` and whose genesis has advice capacity `A` bytes: the
+/// [`single_shape_bits`], then on an advised genesis the prefix column `z` of
+/// `A` bits after the Classes range.
+fn shape_bits(log_T: u32, n_bc: usize, A: u64) -> Option<u64> {
+    single_shape_bits(log_T, n_bc)?.checked_add(A)
+}
+
+/// The cells of the shape stream of [`shape_bits`].
+pub fn shape_cells(log_T: u32, n_bc: usize, A: u64) -> Option<usize> {
+    let bits = shape_bits(log_T, n_bc, A)?;
     usize::try_from(bits.div_ceil(BITS as u64)).ok()
 }
 
@@ -75,8 +86,9 @@ pub fn shape_cells(log_T: u32, n_bc: usize) -> Option<usize> {
 /// `2^(t + 1)`, then the carried fields, which are the shape cells of
 /// `shape_bits` bits whose Classes range starts at bit `classes`, the
 /// `private` pads and residual cells from `pads` on, and the bridge, all below
-/// `prefix`; the `statics` cells of a joined static table after `prefix`; and
-/// the finalizer's sites.
+/// `prefix`; the `statics` cells of a joined static table after `prefix`; the
+/// cells of an advised genesis's advice source of `advice` bytes after those;
+/// and the finalizer's sites.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Coordinates {
     t: u32,
@@ -87,38 +99,48 @@ pub struct Coordinates {
     private: usize,
     prefix: usize,
     statics: usize,
+    advice: u64,
     sites: FinalizerSites,
 }
 
 impl Coordinates {
     /// The coordinates of a Single at `log_T` with bytecode exponent `n_bc`
-    /// on `schedule`, whose stages and residual take `private` pads and cells.
+    /// and advice capacity `A` bytes on `schedule`, whose stages and residual
+    /// take `private` pads and cells.
     pub fn new(
         schedule: &Schedule,
-        (log_T, n_bc): (u32, usize),
+        (log_T, n_bc, A): (u32, usize, u64),
         private: usize,
     ) -> Result<Self, OpeningError> {
         let lanes = schedule.private_level(0).ok().flatten();
         let lanes = lanes.ok_or(OpeningError::Layout)?;
         let sites = schedule.finalizer_sites().ok_or(OpeningError::Layout)?;
         let bits = |n: u32| 1usize.checked_shl(n);
+        let main = lanes.main();
+        let shape = shape_cells(log_T, n_bc, A).ok_or(OpeningError::Layout)?;
+        let needed = (shape.checked_add(private))
+            .and_then(|cells| cells.checked_add(BRIDGE_CELLS))
+            .ok_or(OpeningError::Layout)?;
+        let carry = lanes.carry();
+        if needed > carry {
+            return Err(OpeningError::Carry { needed, carry });
+        }
         let at = (|| {
-            let main = lanes.main();
-            let pads = main.checked_add(shape_cells(log_T, n_bc)?)?;
-            let end = pads.checked_add(private)?.checked_add(BRIDGE_CELLS)?;
             let at = Self {
                 t: log_T,
                 main,
-                shape_bits: single_shape_bits(log_T, n_bc)?,
+                shape_bits: shape_bits(log_T, n_bc, A)?,
                 classes: classes_start(log_T, n_bc)?,
-                pads,
+                pads: main.checked_add(shape)?,
                 private,
                 prefix: usize::try_from(lanes.prefix().get()).ok()?,
                 statics: 0,
+                advice: A,
                 sites,
             };
             let clear = bits(log_T.checked_add(1)?)?;
-            (clear <= main && end <= main.checked_add(lanes.carry())?).then_some(at)
+            let fits = A.div_ceil(16) <= at.advice_cells() as u64;
+            (clear <= main && fits).then_some(at)
         })();
         at.ok_or(OpeningError::Layout)
     }
@@ -142,9 +164,33 @@ impl Coordinates {
         self.pads + self.private
     }
 
-    fn padding(&self) -> Result<Vec<PaddingRun>, OpeningError> {
+    /// The cells of the advice source, which a joined claim weighs after the static table's.
+    fn advice_cells(&self) -> usize {
+        if self.advice == 0 {
+            0
+        } else {
+            1 << Schedule::ADVICE_MU
+        }
+    }
+
+    /// The padding runs of level 0 and then of an advice source, each with the cell at
+    /// which its source starts in the joint weights and its site's difficulty.
+    fn padding(&self) -> Result<Vec<(usize, PaddingRun, Option<GrindBits>)>, OpeningError> {
         let mu = self.main.trailing_zeros();
-        padding_runs(self.t, mu, self.shape_bits).ok_or(OpeningError::Layout)
+        let trace = padding_runs(self.t, mu, self.shape_bits).ok_or(OpeningError::Layout)?;
+        let advice = match self.advice {
+            0 => Some(Vec::new()),
+            A => advice_padding_runs(A),
+        };
+        let advice = advice.ok_or(OpeningError::Layout)?;
+        let trace = trace
+            .into_iter()
+            .map(|run| (0, run, self.sites.padding(&run, false)));
+        let start = self.prefix + self.statics;
+        let advice = advice
+            .into_iter()
+            .map(|run| (start, run, self.sites.padding(&run, true)));
+        Ok(trace.chain(advice).collect())
     }
 
     /// The square response `A = r_b + Σ_k δ_k t_k` of the bridge in level
@@ -212,11 +258,54 @@ impl Coordinates {
                 point,
                 shift,
             } => {
-                let (terms, target) = self.stall(self.span(point)?, *shift)?;
+                let rows = 1u64.checked_shl(self.t);
+                let first = rows.and_then(|rows| self.classes.checked_sub(rows));
+                let (terms, target) = self.run(self.span(point)?, first, *shift, ONE)?;
                 Ok(Form {
                     target,
                     ..bits(terms)
                 })
+            }
+            TraceRead::Prefix { point, shift } => {
+                if 1u64.checked_shl(point.len() as u32) != Some(self.advice) {
+                    return Err(OpeningError::Row(point.len()));
+                }
+                let first = self.shape_bits.checked_sub(self.advice);
+                let (terms, target) = self.run(point, first, *shift, ZERO)?;
+                Ok(Form {
+                    target,
+                    ..bits(terms)
+                })
+            }
+            TraceRead::Advice {
+                row_point,
+                column_point,
+            } => {
+                // A row holds 32 advice bytes, and the reduction's rows span at least
+                // `2^MIN_LOG_WORDS` words.
+                let bytes = 1u64.checked_shl(row_point.len() as u32 + 5);
+                if bytes != Some(self.advice.max(8 << MIN_LOG_WORDS)) {
+                    return Err(OpeningError::Row(row_point.len()));
+                }
+                let (_, cells, weights) = tensor(row_point, column_point)?;
+                Ok(bits(vec![(self.prefix + self.statics, cells, weights)]))
+            }
+            TraceRead::AdviceBytes { point } => {
+                if 1u64.checked_shl(point.len() as u32) != Some(self.advice) {
+                    return Err(OpeningError::Row(point.len()));
+                }
+                // Byte `16·cell + q` holds bits `8q..8q + 8` of its cell on the raw basis; a
+                // capacity below 16 bytes fills part of one cell.
+                let (low, high) = point.split_at(point.len().min(4));
+                let mut low = low.to_vec();
+                low.resize(4, ZERO);
+                let mut weights = [ZERO; BITS];
+                for (q, weight) in eq_table(&low).into_iter().enumerate() {
+                    let byte = weights.iter_mut().skip(8 * q).take(8).enumerate();
+                    byte.for_each(|(b, bit)| *bit = weight * F128::from_raw(1 << b));
+                }
+                let start = self.prefix + self.statics;
+                Ok(bits(vec![(start, eq_table(high), weights)]))
             }
             TraceRead::Cycle { .. } => Err(OpeningError::Layout),
             TraceRead::Classes {
@@ -224,6 +313,7 @@ impl Coordinates {
                 len,
                 point,
                 shift,
+                breaks,
             } => {
                 let first = self.classes.checked_add(*start);
                 let end = first.and_then(|first| first.checked_add(*len));
@@ -231,15 +321,37 @@ impl Coordinates {
                 let first = first
                     .zip(main)
                     .and_then(|(first, main)| first.checked_add(main));
-                match (first, end.is_some_and(|end| end <= self.shape_bits)) {
-                    (Some(first), true) if fits(point, *len) => Ok(stream(Stream::Run {
-                        first: first + u64::from(*shift),
-                        len: len.saturating_sub(u64::from(*shift)),
-                        point: point.clone(),
-                        scale: ONE,
-                    })),
-                    _ => Err(OpeningError::Layout),
+                let classes_end = self.shape_bits - self.advice;
+                let (Some(first), true) = (first, end.is_some_and(|end| end <= classes_end)) else {
+                    return Err(OpeningError::Layout);
+                };
+                if !fits(point, *len) {
+                    return Err(OpeningError::Layout);
                 }
+                let mut streams = vec![Stream::Run {
+                    first: first + u64::from(*shift),
+                    len: len.saturating_sub(u64::from(*shift)),
+                    point: point.clone(),
+                    scale: ONE,
+                }];
+                // A shifted read drops the bit at each break by adding it again.
+                for &at in breaks.iter().filter(|_| *shift) {
+                    let before = at.checked_sub(1).filter(|_| at < *len);
+                    let before = before.and_then(|before| usize::try_from(before).ok());
+                    let before = before.ok_or(OpeningError::Layout)?;
+                    let scale = eq_index(point, before).map_err(|_| OpeningError::Layout)?;
+                    let point = Vec::new();
+                    streams.push(Stream::Run {
+                        first: first + at,
+                        len: 1,
+                        point,
+                        scale,
+                    });
+                }
+                Ok(Form {
+                    streams,
+                    ..Form::default()
+                })
             }
             TraceRead::Pointer {
                 cells,
@@ -303,20 +415,28 @@ impl Coordinates {
         Ok(point)
     }
 
-    /// The read `Σ_i eq(r, i) p_(i + shift)` of the stall column, whose bit
-    /// `p_i` is shape stream bit `64 + n_bc + i`, with `p_T = 1`. The weight
-    /// `eq(r_lo, i_lo)·eq(r_hi, i_hi)` of a stream run splits into two rank-one
-    /// terms at the cell boundary; a shifted read cancels the bit past `p` and
-    /// moves `eq(r, T − 1)` to the target.
-    fn stall(&self, point: &[F128], shift: bool) -> Result<(Vec<Bits>, F128), OpeningError> {
+    /// The read `Σ_i eq(r, i) c_(i + shift)` of a shape stream column `c` of
+    /// `2^|r|` bits from bit `first`, with `c` past its end equal to `past`:
+    /// the stall column `p`, past which `p_T = 1`, or the prefix column `z`,
+    /// past which `z_A = 0`. The weight `eq(r_lo, i_lo)·eq(r_hi, i_hi)` of a
+    /// stream run splits into two rank-one terms at the cell boundary; a
+    /// shifted read cancels the bit past `c` and moves `eq(r, last)·past` to
+    /// the target.
+    fn run(
+        &self,
+        point: &[F128],
+        first: Option<u64>,
+        shift: bool,
+        past: F128,
+    ) -> Result<(Vec<Bits>, F128), OpeningError> {
         let (low, high) = point.split_at(point.len().min(7));
         let mut low = low.to_vec();
         low.resize(7, ZERO);
         let low = eq_table(&low);
         let cells = eq_table(high);
-        let rows = 1u64.checked_shl(self.t).ok_or(OpeningError::Layout)?;
-        let first = self.classes.checked_sub(rows).ok_or(OpeningError::Layout)?;
-        let first = first + u64::from(shift);
+        let rows = 1u64.checked_shl(point.len() as u32);
+        let rows = rows.ok_or(OpeningError::Layout)?;
+        let first = first.ok_or(OpeningError::Layout)? + u64::from(shift);
         let at = |bit: u64| {
             let cell = usize::try_from(bit / BITS as u64).ok();
             let cell = cell.and_then(|cell| self.main.checked_add(cell));
@@ -351,7 +471,7 @@ impl Coordinates {
             *bit = ONE;
         }
         terms.push((cell, vec![last], bits));
-        Ok((terms, last))
+        Ok((terms, last * past))
     }
 }
 
@@ -487,7 +607,9 @@ pub struct Joint {
     basis: Basis,
     packed: Vec<Term>,
     streams: Vec<Stream>,
-    native: Vec<F128>,
+    /// The native weights from each slice's first cell: the trace prefix, and the
+    /// advice cells after the static table, empty without advice.
+    native: [(usize, Vec<F128>); 2],
     target: F128,
 }
 
@@ -525,23 +647,22 @@ pub fn submit<T: SessionTranscript, E: From<OpeningError>>(
     for (_, row) in &equations {
         list.push(at.native(row)?);
     }
-    for run in at.padding()? {
+    for (offset, run, site) in at.padding()? {
         let h = run.draws();
-        let site = at.sites.padding(&run).filter(|_| h > 0);
-        grind(transcript, site, &mut nonce)?;
+        grind(transcript, site.filter(|_| h > 0), &mut nonce)?;
         let point = draws(transcript, h as usize)?;
         let len = usize::try_from(run.len).map_err(|_| OpeningError::Layout)?;
         let start = usize::try_from(run.start).map_err(|_| OpeningError::Layout)?;
         let weights = eq_table(&point).into_iter().take(len);
         let mut form = Form::default();
         if run.bits {
-            let (cell, first) = (start / BITS, start % BITS);
+            let (cell, first) = (offset + start / BITS, start % BITS);
             let mut bits = [ZERO; BITS];
             let high = bits.iter_mut().skip(first);
             high.zip(weights).for_each(|(bit, weight)| *bit = weight);
             form.bits = vec![(cell, vec![ONE], bits)];
         } else {
-            form.native = (start..).zip(weights).collect();
+            form.native = (offset + start..).zip(weights).collect();
         }
         list.push(form);
     }
@@ -586,12 +707,15 @@ fn tensor(row_point: &[F128], column: &[F128]) -> Result<Bits, OpeningError> {
 impl Joint {
     fn new(at: Coordinates, equations: Vec<Form>, lambda: &[F128]) -> Self {
         let basis = Basis::new();
-        let mut native = vec![ZERO; at.prefix];
+        let advice = (at.prefix + at.statics, vec![ZERO; at.advice_cells()]);
+        let mut native = [(0, vec![ZERO; at.prefix]), advice];
         let (mut packed, mut streams, mut target) = (Vec::new(), Vec::<Stream>::new(), ZERO);
         for (equation, &lambda) in equations.into_iter().zip(lambda) {
             target += lambda * equation.target;
             for (x, coefficient) in equation.native {
-                if let Some(weight) = native.get_mut(x) {
+                let slice = native.iter_mut().rev().find(|(start, _)| x >= *start);
+                let weight = slice.and_then(|(start, weights)| weights.get_mut(x - *start));
+                if let Some(weight) = weight {
                     *weight += lambda * coefficient;
                 }
             }
@@ -620,6 +744,12 @@ impl Joint {
         }
     }
 
+    /// The number of native weights: the trace prefix, and the advice cells on an
+    /// advised genesis.
+    pub fn native_len(&self) -> usize {
+        self.native.iter().map(|(_, native)| native.len()).sum()
+    }
+
     /// The prover's packing messages `U_k = Σ_i Q[i,k] X_i + α_k p_Y + ρ c_k
     /// + t_k² + t_k` on level 0's `values`.
     pub fn messages(&self, values: &[F128]) -> [F128; BITS] {
@@ -646,7 +776,11 @@ impl Joint {
         for (row, alpha) in sums.iter().zip(&self.basis.dual) {
             u.iter_mut().zip(row).for_each(|(u, s)| *u += *alpha * *s);
         }
-        let p_Y: F128 = self.native.iter().zip(values).map(|(n, x)| *n * *x).sum();
+        let slices = self.native.iter();
+        let p_Y: F128 = slices
+            .flat_map(|(start, native)| native.iter().zip(values.iter().skip(*start)))
+            .map(|(n, x)| *n * *x)
+            .sum();
         let (t, _) = bridge(values.get(self.at.bridge()..).unwrap_or_default());
         let rho = self.basis.dual[0];
         for (k, ((u, alpha), t)) in u.iter_mut().zip(&self.basis.dual).zip(t).enumerate() {
@@ -710,7 +844,7 @@ pub struct Packed {
 impl Packed {
     /// The target `σ` and the weights of `Σ_k γ_k (U_k + ρ c_k) + A² + η A`,
     /// the second packing equation plus `η` times the first: on level 0, then
-    /// on a joined static table.
+    /// on a joined static table, then on an advice source.
     pub fn claim(&self, eta: F128) -> (F128, Vec<Vec<F128>>) {
         let Packing { joint, u, delta } = &self.packing;
         let Joint {
@@ -721,7 +855,7 @@ impl Packed {
             ..
         } = joint;
         let gamma = delta.map(square);
-        let mut w = vec![ZERO; at.prefix + at.statics];
+        let mut w = vec![ZERO; at.prefix + at.statics + at.advice_cells()];
         for term in packed {
             let phi = term
                 .psi
@@ -742,8 +876,10 @@ impl Packed {
             });
         }
         let g = dot(&gamma, &basis.dual);
-        let native = w.iter_mut().zip(&joint.native);
-        native.for_each(|(w, n)| *w += g * *n);
+        for (start, native) in &joint.native {
+            let native = w.iter_mut().skip(*start).zip(native);
+            native.for_each(|(w, n)| *w += g * *n);
+        }
         let (gamma_0, delta_0) = (gamma[0], delta[0]);
         let bridge = w.iter_mut().skip(at.bridge());
         let pairs = gamma.iter().zip(delta).enumerate().skip(1);
@@ -760,12 +896,10 @@ impl Packed {
             .enumerate()
             .map(|(k, &u)| u + if c >> k & 1 == 1 { rho } else { ZERO });
         let sigma = gamma.iter().zip(sums).map(|(g, s)| *g * s).sum::<F128>();
-        let statics = w.split_off(at.prefix);
-        let weights = if at.statics > 0 {
-            vec![w, statics]
-        } else {
-            vec![w]
-        };
+        let mut statics = w.split_off(at.prefix);
+        let advice = statics.split_off(at.statics);
+        let joined = [statics, advice].into_iter().filter(|w| !w.is_empty());
+        let weights = [w].into_iter().chain(joined).collect();
         (sigma + square(self.a) + eta * self.a, weights)
     }
 }

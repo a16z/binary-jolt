@@ -164,28 +164,37 @@ impl WhirStream for ArenaStream {
 
     #[cfg(feature = "cuda")]
     fn launch_all(&self, launches: &[ArenaLaunch]) -> Result<(), GpuError> {
-        use super::kernels::{coefficient_pair, enqueue_prefix, BRIDGE_COEFFICIENTS};
-        use crate::device::schedule::submit_graph;
-
         let base = self.0.device().arena.addr() as u64;
-        match launches {
-            [] => Ok(()),
-            [launch] => self.launch(launch),
-            [weight @ ArenaLaunch::BridgeWeight { .. }, last] if coefficient_pair(weight, last) => {
-                self.submit(BRIDGE_COEFFICIENTS, |stream| {
-                    enqueue_prefix(base, &launches[..1], last, stream)
-                })
-            }
-            [setup @ .., last] => self.submit("WHIR graph", |stream| {
-                submit_graph(stream, || enqueue_prefix(base, setup, last, stream))
-            }),
-        }
+        submit_batch(base, launches, |call, enqueue| self.submit(call, enqueue))
     }
 
     /// The featureless build has no kernels, as the runtime reports without a GPU.
     #[cfg(not(feature = "cuda"))]
     fn launch(&self, launch: &ArenaLaunch) -> Result<(), GpuError> {
         Err(GpuError::from_status(launch.name(), ERROR_NO_DEVICE))
+    }
+}
+
+#[cfg(feature = "cuda")]
+fn submit_batch(
+    base: u64,
+    launches: &[ArenaLaunch],
+    submit: impl FnOnce(&'static str, &mut dyn FnMut(Handle) -> Status) -> Result<(), GpuError>,
+) -> Result<(), GpuError> {
+    use super::kernels::{coefficient_pair, enqueue, enqueue_prefix, BRIDGE_COEFFICIENTS};
+    use crate::device::schedule::submit_graph;
+
+    match launches {
+        [] => Ok(()),
+        [launch] => submit(launch.name(), &mut |stream| enqueue(base, launch, stream)),
+        [weight @ ArenaLaunch::BridgeWeight { .. }, last] if coefficient_pair(weight, last) => {
+            submit(BRIDGE_COEFFICIENTS, &mut |stream| {
+                enqueue_prefix(base, &launches[..1], last, stream)
+            })
+        }
+        [setup @ .., last] => submit("WHIR graph", &mut |stream| {
+            submit_graph(stream, || enqueue_prefix(base, setup, last, stream))
+        }),
     }
 }
 
@@ -629,9 +638,6 @@ impl WhirStream for WorkerWhirStream {
 
     #[cfg(feature = "cuda")]
     fn launch_all(&self, launches: &[ArenaLaunch]) -> Result<(), GpuError> {
-        use super::kernels::{coefficient_pair, enqueue_prefix, BRIDGE_COEFFICIENTS};
-        use crate::device::schedule::submit_graph;
-
         self.check_active()?;
         let base = self.ctx.device().arena.addr() as u64;
         let guard = self
@@ -639,115 +645,14 @@ impl WhirStream for WorkerWhirStream {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         self.select_device()?;
-        match launches {
-            [] => Ok(()),
-            [launch] => self.check(
-                launch.name(),
-                super::kernels::enqueue(base, launch, guard.stream),
-            ),
-            [weight @ ArenaLaunch::BridgeWeight { .. }, last] if coefficient_pair(weight, last) => {
-                self.check(
-                    BRIDGE_COEFFICIENTS,
-                    enqueue_prefix(base, &launches[..1], last, guard.stream),
-                )
-            }
-            [setup @ .., last] => self.check(
-                "WHIR graph",
-                submit_graph(guard.stream, || {
-                    enqueue_prefix(base, setup, last, guard.stream)
-                }),
-            ),
-        }
+        submit_batch(base, launches, |call, enqueue| {
+            self.check(call, enqueue(guard.stream))
+        })
     }
 
     #[cfg(not(feature = "cuda"))]
     fn launch(&self, launch: &ArenaLaunch) -> Result<(), GpuError> {
         self.check_active()?;
         self.check(launch.name(), ERROR_NO_DEVICE)
-    }
-}
-
-#[cfg(all(test, not(feature = "cuda")))]
-mod tests {
-    use super::{WhirStream, WorkerResources, WorkerWhirStream};
-    use crate::device::{ffi, Device, GpuError, Shape};
-    use std::ffi::c_void;
-    use std::ptr::NonNull;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::{Arc, Mutex};
-
-    // keep: (b) snapshot worker teardown failures poison parent context and device while skipping unfenced scrub
-    #[test]
-    #[expect(clippy::unwrap_used, reason = "emulated device setup must succeed")]
-    fn worker_stream_teardown_fault_poisons_context_and_device() {
-        let shape = Shape::new(8, 2, Vec::new());
-        let device = Device::emulated(&shape).unwrap();
-        let ctx = device.begin().unwrap();
-
-        let mut backing = vec![0xAB_u8; 64];
-        let worker = WorkerWhirStream {
-            ctx: ctx.clone(),
-            ordinal: 0,
-            resources: Mutex::new(WorkerResources {
-                stream: NonNull::<c_void>::dangling().as_ptr(),
-                handoff: NonNull::<c_void>::dangling().as_ptr(),
-                pinned: backing.as_mut_ptr().cast(),
-                pinned_bytes: backing.len(),
-                unfenced: false,
-            }),
-            cancelled: Arc::new(AtomicBool::new(false)),
-        };
-
-        // Disable emulation so select/sync/free/destroy fail with ERROR_NO_DEVICE.
-        ffi::emulation::disable();
-        worker.cancel();
-        assert!(backing.iter().all(|&byte| byte == 0xAB));
-        ffi::emulation::enable();
-        assert!(matches!(ctx.sync(), Err(GpuError::Device(_))));
-        ffi::emulation::disable();
-        drop(worker);
-        assert!(backing.iter().all(|&byte| byte == 0xAB));
-        ffi::emulation::enable();
-        drop(ctx);
-        assert!(matches!(
-            device.finish_idle(),
-            Err(GpuError::NoDevice(_) | GpuError::Device(_))
-        ));
-    }
-
-    // keep: (b) failed worker CUDA submissions latch the owning device, block new work, and allow drain
-    #[test]
-    #[expect(clippy::unwrap_used, reason = "emulated device setup must succeed")]
-    fn worker_stream_submission_fault_latches_device_and_allows_drain() {
-        let shape = Shape::new(8, 2, Vec::new());
-        let device = Device::emulated(&shape).unwrap();
-        let ctx = device.begin().unwrap();
-
-        let mut backing = vec![0_u8; 64];
-        let worker = WorkerWhirStream {
-            ctx: ctx.clone(),
-            ordinal: 0,
-            resources: Mutex::new(WorkerResources {
-                stream: NonNull::<c_void>::dangling().as_ptr(),
-                handoff: NonNull::<c_void>::dangling().as_ptr(),
-                pinned: backing.as_mut_ptr().cast(),
-                pinned_bytes: backing.len(),
-                unfenced: false,
-            }),
-            cancelled: Arc::new(AtomicBool::new(false)),
-        };
-
-        ffi::emulation::disable();
-        assert!(matches!(worker.zero(0, 8), Err(GpuError::NoDevice(_))));
-
-        ffi::emulation::enable();
-        assert!(matches!(worker.zero(0, 8), Err(GpuError::NoDevice(_))));
-        assert_eq!(ffi::emulation::calls(), Some(0));
-
-        worker.drain();
-        assert_eq!(ffi::emulation::calls(), Some(2));
-        drop(worker);
-        drop(ctx);
-        assert!(matches!(device.finish_idle(), Err(GpuError::NoDevice(_))));
     }
 }

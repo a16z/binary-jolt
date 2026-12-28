@@ -337,20 +337,20 @@ pub fn verify<T: FieldTranscript<F128>>(
     proof: &[u8],
     transcript: &mut T,
 ) -> Result<Vec<BitClaim>, BitzError> {
-    let Some(opened) = open_leaves(input, partials, proof, transcript)? else {
+    let Some((opened, terminal)) = open_leaves(input, partials, proof, transcript)? else {
         return Ok(Vec::new());
     };
     let rows = input.row_bases(&opened.tensors);
-    let terminal = input.terminal(partials)?;
     Batch::new(input.levels).bit_claims(&opened.point, &opened.values, terminal, &rows)
 }
 
-pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
+/// The opened leaves with the checked terminal.
+pub(super) fn open_leaves<'q, 'p, T: FieldTranscript<F128>>(
     input: &PublicInput<'_, 'q>,
-    partials: &[u128],
+    partials: &'p [u128],
     proof: &[u8],
     transcript: &mut T,
-) -> Result<Option<OpenedLeaves<'q>>, BitzError> {
+) -> Result<Option<(OpenedLeaves<'q>, Terminal<'p>)>, BitzError> {
     let mut reader = Stream::new(proof, 0);
     let Some((tensors, terminal)) = check_instance(input, partials)? else {
         return if proof.is_empty() {
@@ -373,7 +373,7 @@ pub(super) fn open_leaves<'q, T: FieldTranscript<F128>>(
     reader
         .finish()
         .map_err(|_| BitzError::Decode(ProofDecodeError::TrailingBytes))?;
-    Ok(Some(opened))
+    Ok(Some((opened, terminal)))
 }
 
 /// Every level's tensor after the instance and target checks; none for an

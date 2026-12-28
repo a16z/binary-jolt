@@ -51,40 +51,6 @@ mod auxiliary;
 mod join;
 mod levels;
 
-/// No-op stream retained for unowned non-CUDA `snapshot::commit_stub_snapshot` tests.
-#[cfg(not(feature = "cuda"))]
-mod noop {
-    use super::super::{ArenaLaunch, WhirStream};
-    use crate::device::GpuError;
-
-    #[derive(Default)]
-    pub(in super::super) struct NoopStream {
-        _private: (),
-    }
-
-    impl WhirStream for NoopStream {
-        fn upload(&self, _: u64, _: &[u64]) -> Result<(), GpuError> {
-            Ok(())
-        }
-
-        fn download(&self, _: u64, words: &mut [u64]) -> Result<(), GpuError> {
-            words.fill(0);
-            Ok(())
-        }
-
-        fn zero(&self, _: u64, _: u64) -> Result<(), GpuError> {
-            Ok(())
-        }
-
-        fn launch(&self, _: &ArenaLaunch) -> Result<(), GpuError> {
-            Ok(())
-        }
-    }
-}
-
-#[cfg(not(feature = "cuda"))]
-pub(super) use noop::NoopStream;
-
 #[cfg(feature = "cuda")]
 fn commit_shape(log_rows: usize, suite: HashSuite) -> CheckedCommitShape {
     let geometry = BitsGeometry { log_rows };

@@ -36,7 +36,7 @@ use crate::{
         router::slots::Output as RouterOutput,
         spartan::lane::{verify::OutputClaims, Output as SpartanOutput},
     },
-    statement::CheckedInputs,
+    statement::{records::Entries, CheckedInputs},
     transcript::SessionTranscript,
     verifier::{
         outer::{verify_outer_stream, OuterShape},
@@ -210,9 +210,19 @@ pub(in crate::verifier) fn read_body<
     let products = product
         .iter()
         .map(|endpoint| {
-            phases.with(&mut channel.stream, &mut channel.transcript, |t, v| {
-                RegisteredProduct::register(domain, checked.records()?, endpoint, (t, v))
-            })
+            phases.with(
+                &mut channel.stream,
+                &mut channel.transcript,
+                |t, v| match checked.entries()? {
+                    Entries::Clear(records) => {
+                        RegisteredProduct::register(domain, records, endpoint, (t, v))
+                    }
+                    #[cfg(any(test, feature = "shape-replay"))]
+                    Entries::Reserved(records) => {
+                        RegisteredProduct::register(domain, records, endpoint, (t, v))
+                    }
+                },
+            )
         })
         .collect::<Result<Vec<_>, _>>()?;
     for registered in &products {
