@@ -24,7 +24,6 @@ use crate::device::{DeviceTable, ProofContext, Shape, TableId};
 
 const THREADS: usize = 256;
 const BLOCKS: usize = 512;
-const MAX_CACHED_READS: usize = 9;
 const PACKET_FIELDS: usize = 1 << 20;
 
 #[derive(Debug)]
@@ -42,6 +41,26 @@ fn shape_error() -> ScheduleError {
     ScheduleError::at(0, Failure::TableShape)
 }
 
+fn bank_lens(rounds: usize, columns: usize) -> Result<[usize; 2], ScheduleError> {
+    let rows = 1_usize.checked_shl(rounds as u32).ok_or_else(shape_error)?;
+    if rounds == 0 {
+        return Ok([0, 0]);
+    }
+    let half = rows >> 1;
+    let reads = columns - 3;
+    let bank0 = columns.checked_mul(half).ok_or_else(shape_error)?;
+    let fold1 = if rounds > 2 {
+        columns.checked_mul(rows >> 2).ok_or_else(shape_error)?
+    } else {
+        0
+    };
+    let cache_aux = reads
+        .saturating_sub(3)
+        .checked_mul(half)
+        .ok_or_else(shape_error)?;
+    Ok([bank0, fold1.max(cache_aux)])
+}
+
 impl RecordLayout {
     pub(crate) fn declare(
         shape: &mut Shape,
@@ -52,14 +71,12 @@ impl RecordLayout {
         let digits = placement.pointer().ok_or_else(shape_error)?.widths().len();
         let relation = RecordRelation::new(digits).map_err(|_| shape_error())?;
         let (_, rects) = placement.record_rects().ok_or_else(shape_error)?;
-        let rows = 1_usize.checked_shl(rounds as u32).ok_or_else(shape_error)?;
         let columns = PointerCertificate::planned_read_count(placement) + 3;
-        let bank = |shape: &mut Shape, shift| -> Result<_, ScheduleError> {
-            if rounds > shift {
-                let len = columns.checked_mul(rows >> shift).ok_or_else(shape_error)?;
-                return Ok(Some(shape.table(len, live.clone())?));
-            }
-            Ok(None)
+        let [bank0_len, bank1_len] = bank_lens(rounds, columns)?;
+        let alloc = |shape: &mut Shape, len| -> Result<_, ScheduleError> {
+            (len > 0)
+                .then(|| shape.table(len, live.clone()))
+                .transpose()
         };
         Ok(Self {
             rounds,
@@ -68,7 +85,7 @@ impl RecordLayout {
             degree: relation.masked_degree() as u8,
             spans: rects.spans().to_vec(),
             packet: shape.table(PACKET_FIELDS, live.clone())?,
-            banks: [bank(shape, 1)?, bank(shape, 2)?],
+            banks: [alloc(shape, bank0_len)?, alloc(shape, bank1_len)?],
         })
     }
 
@@ -128,7 +145,7 @@ impl RecordLayout {
         if packet.fields.len() > PACKET_FIELDS {
             return Err(shape_error());
         }
-        let original_rows = 1 << self.rounds;
+        let [bank0_len, bank1_len] = bank_lens(self.rounds, self.columns)?;
         let reserve =
             |bank: Option<TableId<F128>>, len| bank.map(|id| ctx.reserve(id, len)).transpose();
         let [a, b] = self.banks;
@@ -137,10 +154,7 @@ impl RecordLayout {
             committed_rows,
             packet: DeviceTable::from_host(ctx, self.packet, &packet.fields)?.into_read_only(),
             offsets: packet.offsets,
-            banks: [
-                reserve(a, self.columns * (original_rows >> 1))?,
-                reserve(b, self.columns * (original_rows >> 2))?,
-            ],
+            banks: [reserve(a, bank0_len)?, reserve(b, bank1_len)?],
         })
     }
 }
@@ -266,7 +280,15 @@ impl RecordTables<'_> {
             args.scratch = slots.scratch();
             args
         };
-        let can_cache = self.layout.rounds >= 3 && self.layout.outputs() <= MAX_CACHED_READS;
+        let cache_aux = || -> Result<*mut c_void, Failure> {
+            if self.layout.outputs() > 3 {
+                Ok(slots
+                    .input(self.banks[1].as_ref().ok_or(Failure::TableShape)?)?
+                    .cast_mut())
+            } else {
+                Ok(ptr::null_mut())
+            }
+        };
         match step {
             LocalStep::Round(round) => {
                 if round >= self.layout.rounds {
@@ -275,24 +297,22 @@ impl RecordTables<'_> {
                 let rows = original >> round;
                 let mut args = if round == 0 {
                     let mut args = make_args(rows, ptr::null(), 0);
-                    if can_cache {
-                        args.target = bank(1)?.cast_mut();
-                        args.cache_aux = bank(2)?.cast_mut();
-                    }
+                    args.target = bank(1)?.cast_mut();
+                    args.cache_aux = cache_aux()?;
+                    args
+                } else if round == 1 {
+                    let target = bank(1)?;
+                    let mut args = make_args(rows, ptr::null(), target.addr() as u64);
+                    args.target = target.cast_mut();
+                    args.cache_aux = cache_aux()?;
+                    args.challenge = slots.draw(1)?;
                     args
                 } else {
                     let target = bank(round)?;
-                    let source = if round == 1 {
-                        ptr::null()
-                    } else {
-                        bank(round - 1)?
-                    };
+                    let source = bank(round - 1)?;
                     let mut args = make_args(rows, source, target.addr() as u64);
                     args.target = target.cast_mut();
                     args.challenge = slots.draw(round)?;
-                    if round == 1 && can_cache {
-                        args.cache_aux = bank(2)?.cast_mut();
-                    }
                     args
                 };
                 args.blocks = blocks(rows / 2) as u32;
@@ -308,13 +328,21 @@ impl RecordTables<'_> {
                 {
                     return Err(Failure::TableShape);
                 }
-                let mut reply = if let Some(last) = self.layout.rounds.checked_sub(1) {
-                    let source = bank(last)?;
-                    let mut reply = make_args(2, source, source.addr() as u64);
-                    reply.challenge = slots.draw(last + 1)?;
-                    reply
-                } else {
-                    make_args(1, ptr::null(), 0)
+                let mut reply = match self.layout.rounds {
+                    0 => make_args(1, ptr::null(), 0),
+                    1 => {
+                        let mut reply = make_args(2, ptr::null(), 0);
+                        reply.target = bank(1)?.cast_mut();
+                        reply.cache_aux = cache_aux()?;
+                        reply.challenge = slots.draw(1)?;
+                        reply
+                    }
+                    rounds => {
+                        let source = bank(rounds - 1)?;
+                        let mut reply = make_args(2, source, source.addr() as u64);
+                        reply.challenge = slots.draw(rounds)?;
+                        reply
+                    }
                 };
                 reply.first = first as u32;
                 reply.count = len as u32;

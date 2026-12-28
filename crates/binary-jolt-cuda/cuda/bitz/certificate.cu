@@ -65,22 +65,30 @@ __global__ void scheduled_outputs_kernel(ScheduledCertificate a, uint64_t zero) 
 
 extern "C" int bjg_record_check(const ScheduledCertificate* args, ScheduledOp op,
                                 cudaStream_t stream) {
-  if (args == nullptr) return int(cudaErrorInvalidValue);
+  if (args == nullptr || args->expression.columns < 3u) return int(cudaErrorInvalidValue);
+  const bool need_cache_aux = args->expression.columns > 6u;
   if (op == ScheduledOp::Round) {
-    if (args->scratch == nullptr || args->scratch_partials < COEFFICIENTS) {
+    if (args->scratch == nullptr || args->scratch_partials < COEFFICIENTS ||
+        args->target == nullptr) {
       return int(cudaErrorInvalidValue);
     }
     const uint64_t pairs = args->expression.n[0] / 2;
     uint32_t blocks = bjg::reduction_grid(pairs, args->scratch_partials, COEFFICIENTS);
     if (args->blocks < blocks && args->blocks != 0u) blocks = args->blocks;
     if (args->challenge == nullptr) {
+      if (need_cache_aux && args->cache_aux == nullptr) return int(cudaErrorInvalidValue);
       scheduled_round0_kernel<<<blocks, bjg::kBlockThreads, 0, stream>>>(*args, 0ull);
-    } else if (args->source == nullptr && args->cache_aux != nullptr) {
+    } else if (args->source == nullptr) {
+      if (need_cache_aux && args->cache_aux == nullptr) return int(cudaErrorInvalidValue);
       scheduled_round1_cached_kernel<<<blocks, bjg::kBlockThreads, 0, stream>>>(*args, 0ull);
     } else {
       scheduled_round_bank_kernel<<<blocks, bjg::kBlockThreads, 0, stream>>>(*args, 0ull);
     }
   } else {
+    if (args->expression.n[0] != 1u && args->source == nullptr &&
+        (args->target == nullptr || (need_cache_aux && args->cache_aux == nullptr))) {
+      return int(cudaErrorInvalidValue);
+    }
     scheduled_outputs_kernel<<<1, 1, 0, stream>>>(*args, 0ull);
   }
   return int(cudaGetLastError());

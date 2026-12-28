@@ -308,12 +308,19 @@ impl Producer for Composite<'_, '_> {
         let bytes = size_of::<F128>();
         match planned {
             Step::Round { round, degree } => {
-                let direct_idx = batch.members.iter().position(|member| {
-                    round >= member.offset
-                        && round < member.end()
-                        && member.degrees[round - member.offset] == degree
-                        && (round + 1 < member.end() || member.end() == batch.challenges.len())
-                });
+                // Limit the direct writer to the first `BATCH_MAX_JOBS` members so it always
+                // initializes `out` before the first `add_round` flush; otherwise the first
+                // flush initializes `out` (`overwrite = 1`) and later flushes accumulate.
+                let direct_idx = batch
+                    .members
+                    .iter()
+                    .take(BATCH_MAX_JOBS)
+                    .position(|member| {
+                        round >= member.offset
+                            && round < member.end()
+                            && member.degrees[round - member.offset] == degree
+                            && (round + 1 < member.end() || member.end() == batch.challenges.len())
+                    });
                 let previous_opt = round
                     .checked_sub(1)
                     .map(|idx| Slots::<&DeviceTable<F128>>::draw(&step, batch.challenges[idx]))
