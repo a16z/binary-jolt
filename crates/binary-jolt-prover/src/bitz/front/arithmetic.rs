@@ -384,6 +384,7 @@ impl IntegerRun {
                     tensor: &tensor.tensor,
                     target: tensor.target,
                     levels: &plan.schedule.levels,
+                    pads: None,
                 };
                 let tables = tracing::info_span!("bitz.exponent_tables")
                     .in_scope(|| BitzWitness::new_with_source(&input, logical.words(), source))
@@ -620,6 +621,7 @@ mod tests {
                         tensor: &tensor,
                         target,
                         levels: &plan.schedule.levels,
+                        pads: None,
                     };
                     let a = BitzWitness::new_with_source(&input, logical.words(), source.as_ref())
                         .unwrap();

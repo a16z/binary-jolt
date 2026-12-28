@@ -2,7 +2,7 @@
 
 mod prime;
 
-pub use prime::{PrimeDomain, PrimeWork};
+pub use prime::{BatchedTarget, PrimeDomain, PrimeWork};
 
 use crate::bitz::front::BITZ;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
