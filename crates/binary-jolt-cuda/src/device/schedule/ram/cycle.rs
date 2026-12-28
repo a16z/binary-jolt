@@ -121,9 +121,7 @@ impl<T: Table> CycleRegions<T> {
             && fields(self.trace)
                 .checked_mul(2)
                 .is_some_and(|n| n >= cycles)
-            && fields(self.inc)
-                .checked_mul(2)
-                .is_some_and(|n| n >= cycles)
+            && fields(self.inc).checked_mul(2).is_some_and(|n| n >= cycles)
             && fields(self.lift) == 64
             && fields(self.gamma) >= 1
             && u32::try_from(fields(self.ranges)).is_ok()

@@ -24,9 +24,7 @@ use super::registers::{gf_capacity, PairLayout, PairSource};
 use super::CudaSession;
 use crate::device::schedule::ram::batch::{Batch, BoundMember};
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
-use crate::device::schedule::registers::{
-    gather_operands, pack_paired_operands, INC_MAP_FIELDS,
-};
+use crate::device::schedule::registers::{gather_operands, pack_paired_operands, INC_MAP_FIELDS};
 use crate::device::schedule::ScheduleError;
 use crate::device::{
     DeviceTable, ExpandedTrace, GpuError, ProofContext, Shape, StaticInput, TableId,

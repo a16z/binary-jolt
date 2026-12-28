@@ -306,9 +306,7 @@ impl<T: Table> ValueRegions<T> {
             && fields(self.trace)
                 .checked_mul(2)
                 .is_some_and(|n| n >= cycles)
-            && fields(self.inc)
-                .checked_mul(2)
-                .is_some_and(|n| n >= cycles)
+            && fields(self.inc).checked_mul(2).is_some_and(|n| n >= cycles)
             && fields(self.inc_map) == INC_MAP_FIELDS
             && (1..=MAX_POINT_BITS).contains(&self.address_bits)
             && fields(self.weights) >= point_fields(self.address_bits)
