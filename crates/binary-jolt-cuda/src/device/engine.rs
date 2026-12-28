@@ -9,6 +9,8 @@
 
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub mod baseline;
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
+pub mod bisect;
 mod decl;
 mod error;
 mod ffi;

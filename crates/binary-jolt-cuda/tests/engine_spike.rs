@@ -467,49 +467,23 @@ fn pure_rust_field_and_gruen_reference_parity() {
     }
 }
 
-#[cfg(all(feature = "cuda", feature = "test-utils"))]
-mod device_spike {
-    use std::env;
+mod cpu_ref {
     use std::ops::Range;
-    use std::time::Instant;
 
     use binary_jolt_arith::word_mask::WordMask;
-    use binary_jolt_cuda::device::engine::baseline::{
-        reserve_bank, run_existing_memory_read, upload_bytes, ExistingMemoryReadInputs,
-        ExistingMemoryReadShape,
-    };
-    use binary_jolt_cuda::device::engine::{
-        memory_read_decl, run_memory_read, run_spartan_outer, spartan_outer_decl, BindOrder,
-        LoweredSchedule, MemoryReadInputs, MemoryReadShape, OuterInputs, OuterShape,
-        RamOutputInputs,
-    };
-    use binary_jolt_cuda::device::schedule::outer::{
-        bank_fields as outer_bank_fields, replay_outer, row_fields, FoldedOuter, OuterPlan,
-        OuterTables, RowPatches, RowTables, ROW_PATCH_FIELDS,
-        SCRATCH_FIELDS as OUTER_SCRATCH_FIELDS,
-    };
-    use binary_jolt_cuda::device::schedule::ram::output::pack_words;
-    use binary_jolt_cuda::device::schedule::ram::{RamInitial, RamRanges, RamTrace};
-    use binary_jolt_cuda::device::schedule::registers::pack_operands;
-    use binary_jolt_cuda::device::schedule::{SchedulePlan, TailMode};
-    use binary_jolt_cuda::{Device, DeviceTable, ProofContext, Shape, TableId};
+    use binary_jolt_cuda::device::engine::BindOrder;
     use binary_jolt_kernels::outer::lane_rows::{IrregularRows, IRREGULAR};
     use binary_jolt_transcript::schedule::{
-        run_host, EndState, Failure, OpSink, Output as WireOutput, ProducerInputs, RoundMessage,
-        Run, Schedule, Values,
+        Failure, FieldSource, Op, OpSink, ProducerInputs, RoundMessage, Run, Schedule,
     };
-    use binary_jolt_verifier::hash_suite::HashSuite;
     use binary_jolt_verifier::stages::spartan::lane::LANE_ROW_VARIABLES;
     use jolt_field::{One, Zero, F128};
     use rand_chacha::rand_core::{RngCore, SeedableRng};
     use rand_chacha::ChaCha20Rng;
 
-    use super::{
-        build_memory_read_schedule_protocol, build_outer_schedule_protocol,
-        build_synthetic_batch_schedule, rng_f128, suite_transcript,
-    };
+    use super::rng_f128;
 
-    const LANE_ROWS: usize = 1 << LANE_ROW_VARIABLES;
+    pub(crate) const LANE_ROWS: usize = 1 << LANE_ROW_VARIABLES;
     const THETA_4: F128 = F128::from_raw(1u128 << 4);
     const FLAG_RIGHT_KEY: u8 = 1;
     const FLAG_LESS_THAN: u8 = 2;
@@ -517,21 +491,23 @@ mod device_spike {
     const FLAG_CONST_A: u8 = 16;
     const FLAG_CONST_B: u8 = 32;
 
-    fn eq_table_cpu(point: &[F128]) -> Vec<F128> {
+    /// LSB-first multilinear equality table: `point[k]` selects bit `k` of the index.
+    pub(crate) fn eq_table_cpu(point: &[F128]) -> Vec<F128> {
         let mut table = vec![F128::one()];
         for &x in point {
             let one_minus_x = F128::one() + x;
-            let mut next = Vec::with_capacity(table.len() * 2);
-            for &v in &table {
-                next.push(v * one_minus_x);
-                next.push(v * x);
+            let half = table.len();
+            table.resize(half * 2, F128::zero());
+            for i in 0..half {
+                let v = table[i];
+                table[i] = v * one_minus_x;
+                table[i + half] = v * x;
             }
-            table = next;
         }
         table
     }
 
-    fn lift_u64_cpu(lift: &[F128; 64], word: u64) -> F128 {
+    pub(crate) fn lift_u64_cpu(lift: &[F128; 64], word: u64) -> F128 {
         let mut acc = F128::zero();
         for (bit, &weight) in lift.iter().enumerate() {
             if ((word >> bit) & 1) != 0 {
@@ -541,7 +517,7 @@ mod device_spike {
         acc
     }
 
-    fn bind_low_cpu(table: &mut Vec<F128>, r: F128) {
+    pub(crate) fn bind_low_cpu(table: &mut Vec<F128>, r: F128) {
         let half = table.len() / 2;
         let mut next = Vec::with_capacity(half);
         for i in 0..half {
@@ -552,7 +528,15 @@ mod device_spike {
         *table = next;
     }
 
-    fn compressed_round_msg(coeffs: &[F128], degree: usize) -> RoundMessage {
+    pub(crate) fn eval_poly_horner_cpu(poly: &[F128; 4], degree: usize, r: F128) -> F128 {
+        let mut v = poly[degree];
+        for k in (0..degree).rev() {
+            v = v * r + poly[k];
+        }
+        v
+    }
+
+    pub(crate) fn compressed_round_msg(coeffs: &[F128], degree: usize) -> RoundMessage {
         let mut c = vec![F128::zero(); degree + 1];
         for (dst, &src) in c.iter_mut().zip(coeffs) {
             *dst = src;
@@ -566,40 +550,201 @@ mod device_spike {
         }
     }
 
-    fn assert_runs_byte_identical(label: &str, actual: &Run, expected: &Run) {
-        assert_eq!(
-            actual.records.rounds, expected.records.rounds,
-            "{label}: rounds"
-        );
-        assert_eq!(
-            actual.records.squeezed, expected.records.squeezed,
-            "{label}: squeezed"
-        );
-        assert_eq!(
-            actual.records.computed, expected.records.computed,
-            "{label}: computed"
-        );
-        assert_eq!(
-            actual.records.nonces, expected.records.nonces,
-            "{label}: nonces"
-        );
-        assert_eq!(actual.end_state, expected.end_state, "{label}: end_state");
+    fn round_op_index(schedule: &Schedule, target_round: usize) -> Option<usize> {
+        let mut seen = 0usize;
+        for (op_idx, op) in schedule.ops().iter().enumerate() {
+            if matches!(op, Op::AbsorbRound { .. }) {
+                if seen == target_round {
+                    return Some(op_idx);
+                }
+                seen += 1;
+            }
+        }
+        None
     }
 
-    // --- CPU dense ground truth for `spartan.outer` (`RowsFirst` and `BitsLate`) ---
+    fn squeeze_op_index(schedule: &Schedule, target_idx: usize) -> Option<(usize, usize)> {
+        let mut seen = 0usize;
+        for (op_idx, op) in schedule.ops().iter().enumerate() {
+            if let Op::Squeeze { into } = op {
+                let len = into.len as usize;
+                if target_idx < seen + len {
+                    return Some((op_idx, target_idx - seen));
+                }
+                seen += len;
+            }
+        }
+        None
+    }
 
-    struct OuterFixture {
-        log_t: usize,
-        active_cycles: usize,
-        resident_words: bool,
-        words_u64: Vec<u64>,
-        flags: Vec<u8>,
-        irregular: Vec<IrregularRows>,
-        tau: Vec<F128>,
+    fn computed_op_index(schedule: &Schedule, target_idx: usize) -> Option<(usize, usize)> {
+        let mut seen = 0usize;
+        for (op_idx, op) in schedule.ops().iter().enumerate() {
+            if let Op::Absorb {
+                values,
+                source: FieldSource::Computed,
+                ..
+            } = op
+            {
+                let len = values.len as usize;
+                if target_idx < seen + len {
+                    return Some((op_idx, target_idx - seen));
+                }
+                seen += len;
+            }
+        }
+        None
+    }
+
+    fn grind_op_index(schedule: &Schedule, target_idx: usize) -> Option<usize> {
+        let mut seen = 0usize;
+        for (op_idx, op) in schedule.ops().iter().enumerate() {
+            if matches!(op, Op::Grind { .. }) {
+                if seen == target_idx {
+                    return Some(op_idx);
+                }
+                seen += 1;
+            }
+        }
+        None
+    }
+
+    pub(crate) fn assert_runs_byte_identical(
+        label: &str,
+        schedule: &Schedule,
+        actual: &Run,
+        expected: &Run,
+    ) {
+        assert_eq!(
+            actual.records.rounds.len(),
+            expected.records.rounds.len(),
+            "{label}: round count mismatch (actual={} expected={})",
+            actual.records.rounds.len(),
+            expected.records.rounds.len()
+        );
+        for (round_idx, (act, exp)) in actual
+            .records
+            .rounds
+            .iter()
+            .zip(&expected.records.rounds)
+            .enumerate()
+        {
+            let op_idx = round_op_index(schedule, round_idx);
+            assert_eq!(
+                act.compressed.len(),
+                exp.compressed.len(),
+                "{label}: op={op_idx:?} round={round_idx} compressed len mismatch"
+            );
+            for (eval_idx, (&a, &e)) in act.compressed.iter().zip(&exp.compressed).enumerate() {
+                assert_eq!(
+                    a,
+                    e,
+                    "{label}: round mismatch at op={op_idx:?} round={round_idx} eval=compressed[{eval_idx}]: \
+                     actual=0x{:032x} ({}) expected=0x{:032x} ({})",
+                    a.to_raw(),
+                    a.to_raw(),
+                    e.to_raw(),
+                    e.to_raw()
+                );
+            }
+            assert_eq!(
+                act.omitted,
+                exp.omitted,
+                "{label}: round mismatch at op={op_idx:?} round={round_idx} eval=omitted: \
+                 actual=0x{:032x} ({}) expected=0x{:032x} ({})",
+                act.omitted.to_raw(),
+                act.omitted.to_raw(),
+                exp.omitted.to_raw(),
+                exp.omitted.to_raw()
+            );
+        }
+        assert_eq!(
+            actual.records.squeezed.len(),
+            expected.records.squeezed.len(),
+            "{label}: squeezed count mismatch"
+        );
+        for (idx, (&a, &e)) in actual
+            .records
+            .squeezed
+            .iter()
+            .zip(&expected.records.squeezed)
+            .enumerate()
+        {
+            assert_eq!(
+                a,
+                e,
+                "{label}: squeezed mismatch at op/offset={:?} squeeze_idx={idx}: \
+                 actual=0x{:032x} ({}) expected=0x{:032x} ({})",
+                squeeze_op_index(schedule, idx),
+                a.to_raw(),
+                a.to_raw(),
+                e.to_raw(),
+                e.to_raw()
+            );
+        }
+        assert_eq!(
+            actual.records.computed.len(),
+            expected.records.computed.len(),
+            "{label}: computed eval count mismatch"
+        );
+        for (eval_idx, (&a, &e)) in actual
+            .records
+            .computed
+            .iter()
+            .zip(&expected.records.computed)
+            .enumerate()
+        {
+            assert_eq!(
+                a,
+                e,
+                "{label}: computed eval mismatch at op/offset={:?} eval_idx={eval_idx}: \
+                 actual=0x{:032x} ({}) expected=0x{:032x} ({})",
+                computed_op_index(schedule, eval_idx),
+                a.to_raw(),
+                a.to_raw(),
+                e.to_raw(),
+                e.to_raw()
+            );
+        }
+        assert_eq!(
+            actual.records.nonces.len(),
+            expected.records.nonces.len(),
+            "{label}: nonce count mismatch"
+        );
+        for (idx, (&a, &e)) in actual
+            .records
+            .nonces
+            .iter()
+            .zip(&expected.records.nonces)
+            .enumerate()
+        {
+            assert_eq!(
+                a,
+                e,
+                "{label}: nonce mismatch at op={:?} grind_idx={idx}: actual={a:?} expected={e:?}",
+                grind_op_index(schedule, idx),
+            );
+        }
+        assert_eq!(
+            actual.end_state, expected.end_state,
+            "{label}: end_state mismatch after all ops"
+        );
+    }
+
+    // --- CPU dense and sparse ground truth for `spartan.outer` (`RowsFirst` and `BitsLate`) ---
+
+    pub(crate) struct OuterFixture {
+        pub(crate) log_t: usize,
+        pub(crate) active_cycles: usize,
+        pub(crate) resident_words: bool,
+        pub(crate) words_u64: Vec<u64>,
+        pub(crate) flags: Vec<u8>,
+        pub(crate) irregular: Vec<IrregularRows>,
+        pub(crate) tau: Vec<F128>,
     }
 
     impl OuterFixture {
-        fn regular_with_patches(
+        pub(crate) fn regular_with_patches(
             seed: u64,
             log_t: usize,
             active_cycles: usize,
@@ -661,7 +806,7 @@ mod device_spike {
             }
         }
 
-        fn resident_checked(seed: u64, log_t: usize, active_cycles: usize) -> Self {
+        pub(crate) fn resident_checked(seed: u64, log_t: usize, active_cycles: usize) -> Self {
             let mut rng = ChaCha20Rng::seed_from_u64(seed);
             let mut words_u64 = vec![0u64; 2 * active_cycles];
             let mut flags = vec![0u8; active_cycles];
@@ -672,23 +817,13 @@ mod device_spike {
                         flags[c] = FLAG_ZERO;
                     }
                     1 => {
-                        let b = rng.next_u64();
-                        words_u64[2 * c] = u64::MAX;
-                        words_u64[2 * c + 1] = b;
-                        flags[c] = FLAG_CONST_A;
-                    }
-                    2 => {
-                        let a = rng.next_u64();
-                        words_u64[2 * c] = a;
-                        words_u64[2 * c + 1] = u64::MAX;
-                        flags[c] = FLAG_CONST_B;
-                    }
-                    _ => {
-                        let a = rng.next_u64();
+                        // Resident-word invariant (`cuda/outer/resident.cu`): `FLAG_RIGHT_KEY`
+                        // is valid only when `a == 0` or `a == u64::MAX` (`FLAG_CONST_A`).
+                        let a = if ((c / 5) & 1) == 0 { u64::MAX } else { 0 };
                         let b = rng.next_u64();
                         let right_key = (rng.next_u32() & 1) != 0;
                         let less_than = right_key && ((a & 1) != 0);
-                        let mut flag = 0u8;
+                        let mut flag = FLAG_CONST_A;
                         if right_key {
                             flag |= FLAG_RIGHT_KEY;
                         }
@@ -698,6 +833,20 @@ mod device_spike {
                         words_u64[2 * c] = a;
                         words_u64[2 * c + 1] = b;
                         flags[c] = flag;
+                    }
+                    2 => {
+                        let a = rng.next_u64();
+                        let b = if ((c / 5) & 1) == 0 { u64::MAX } else { 0 };
+                        words_u64[2 * c] = a;
+                        words_u64[2 * c + 1] = b;
+                        flags[c] = FLAG_CONST_B;
+                    }
+                    _ => {
+                        let a = rng.next_u64();
+                        let b = rng.next_u64();
+                        words_u64[2 * c] = a;
+                        words_u64[2 * c + 1] = b;
+                        flags[c] = 0;
                     }
                 }
             }
@@ -715,9 +864,8 @@ mod device_spike {
             }
         }
 
-        fn expand_dense(&self, order: BindOrder) -> [Vec<F128>; 3] {
-            let logical = 1usize << self.log_t;
-            let total = logical * LANE_ROWS;
+        fn expand_cycles(&self, order: BindOrder, cycle_capacity: usize) -> [Vec<F128>; 3] {
+            let total = cycle_capacity * LANE_ROWS;
             let mut az = vec![F128::zero(); total];
             let mut bz = vec![F128::zero(); total];
             let mut cz = vec![F128::zero(); total];
@@ -737,7 +885,7 @@ mod device_spike {
                     {
                         let idx = match order {
                             BindOrder::RowsFirst => c * LANE_ROWS + r,
-                            BindOrder::BitsLate => r * logical + c,
+                            BindOrder::BitsLate => r * cycle_capacity + c,
                         };
                         az[idx] = a;
                         bz[idx] = b;
@@ -780,7 +928,7 @@ mod device_spike {
                     }
                     let idx = match order {
                         BindOrder::RowsFirst => c * LANE_ROWS + r,
-                        BindOrder::BitsLate => r * logical + c,
+                        BindOrder::BitsLate => r * cycle_capacity + c,
                     };
                     az[idx] = a_val;
                     bz[idx] = b_val;
@@ -790,7 +938,14 @@ mod device_spike {
             [az, bz, cz]
         }
 
-        fn pack_patches_host(&self) -> Vec<F128> {
+        pub(crate) fn expand_dense(&self, order: BindOrder) -> [Vec<F128>; 3] {
+            self.expand_cycles(order, 1usize << self.log_t)
+        }
+
+        #[cfg(all(feature = "cuda", feature = "test-utils"))]
+        pub(crate) fn pack_patches_host(&self) -> Vec<F128> {
+            use binary_jolt_cuda::device::schedule::outer::ROW_PATCH_FIELDS;
+
             let mut out = Vec::with_capacity(self.irregular.len() * ROW_PATCH_FIELDS);
             for (cycle, lanes) in &self.irregular {
                 out.push(F128::from_raw(*cycle as u128));
@@ -802,7 +957,7 @@ mod device_spike {
         }
     }
 
-    struct CpuOuterSink {
+    pub(crate) struct CpuOuterSink {
         eq: Vec<F128>,
         az: Vec<F128>,
         bz: Vec<F128>,
@@ -813,7 +968,7 @@ mod device_spike {
     }
 
     impl CpuOuterSink {
-        fn new(fixture: &OuterFixture, order: BindOrder) -> Self {
+        pub(crate) fn new(fixture: &OuterFixture, order: BindOrder) -> Self {
             let [az, bz, cz] = fixture.expand_dense(order);
             let eq = eq_table_cpu(&fixture.tau);
             Self {
@@ -898,31 +1053,166 @@ mod device_spike {
         }
     }
 
+    /// Zero-padded `RowsFirst` CPU reference sink that allocates only `active_cycles * 64`
+    /// entries, enabling fast CPU ground truth for tiled `log_t = 16, active_cycles = 256` shapes.
+    pub(crate) struct SparseCpuOuterSink {
+        active_rounds: usize,
+        eq_active: Vec<F128>,
+        eq_tail: Vec<F128>,
+        az: Vec<F128>,
+        bz: Vec<F128>,
+        cz: Vec<F128>,
+        round_idx: usize,
+        out_idx: usize,
+        bound_last: bool,
+    }
+
+    impl SparseCpuOuterSink {
+        pub(crate) fn new(fixture: &OuterFixture) -> Self {
+            let active_log_t = fixture.active_cycles.ilog2() as usize;
+            let active_rounds = LANE_ROW_VARIABLES + active_log_t;
+            let [az, bz, cz] = fixture.expand_cycles(BindOrder::RowsFirst, fixture.active_cycles);
+            let eq_active = eq_table_cpu(&fixture.tau[..active_rounds]);
+            let eq_tail = eq_table_cpu(&fixture.tau[active_rounds..]);
+            Self {
+                active_rounds,
+                eq_active,
+                eq_tail,
+                az,
+                bz,
+                cz,
+                round_idx: 0,
+                out_idx: 0,
+                bound_last: false,
+            }
+        }
+    }
+
+    impl OpSink for SparseCpuOuterSink {
+        fn round_message(
+            &mut self,
+            round: u32,
+            inputs: ProducerInputs<'_>,
+        ) -> Result<RoundMessage, Failure> {
+            assert_eq!(round as usize, self.round_idx);
+            let alpha = inputs.recorded.squeezed[0];
+            if self.round_idx > 0 {
+                let prev_r = inputs.recorded.squeezed[self.round_idx];
+                if self.round_idx <= self.active_rounds {
+                    bind_low_cpu(&mut self.eq_active, prev_r);
+                    bind_low_cpu(&mut self.az, prev_r);
+                    bind_low_cpu(&mut self.bz, prev_r);
+                    bind_low_cpu(&mut self.cz, prev_r);
+                } else {
+                    let scale = F128::one() + prev_r;
+                    self.az[0] *= scale;
+                    self.bz[0] *= scale;
+                    self.cz[0] *= scale;
+                    bind_low_cpu(&mut self.eq_tail, prev_r);
+                }
+            }
+            let (c0, c1, c2, c3) = if self.round_idx < self.active_rounds {
+                let half = self.eq_active.len() / 2;
+                let mut s0 = F128::zero();
+                let mut s1 = F128::zero();
+                let mut s2 = F128::zero();
+                let mut s3 = F128::zero();
+                for i in 0..half {
+                    let e0 = self.eq_active[2 * i];
+                    let de = e0 + self.eq_active[2 * i + 1];
+                    let a0 = self.az[2 * i];
+                    let da = a0 + self.az[2 * i + 1];
+                    let b0 = self.bz[2 * i];
+                    let db = b0 + self.bz[2 * i + 1];
+                    let cc0 = self.cz[2 * i];
+                    let dc = cc0 + self.cz[2 * i + 1];
+                    let q0 = a0 * b0 + cc0;
+                    let q1 = a0 * db + da * b0 + dc;
+                    let q2 = da * db;
+                    s0 += e0 * q0;
+                    s1 += e0 * q1 + de * q0;
+                    s2 += e0 * q2 + de * q1;
+                    s3 += de * q2;
+                }
+                let tail0 = self.eq_tail[0];
+                (s0 * tail0, s1 * tail0, s2 * tail0, s3 * tail0)
+            } else {
+                let e_act = self.eq_active[0];
+                let e0 = e_act * self.eq_tail[0];
+                let de = e0 + e_act * self.eq_tail[1];
+                let a0 = self.az[0];
+                let b0 = self.bz[0];
+                let cc0 = self.cz[0];
+                let ab = a0 * b0;
+                let q0 = ab + cc0;
+                let q1 = cc0;
+                let q2 = ab;
+                (e0 * q0, e0 * q1 + de * q0, e0 * q2 + de * q1, de * q2)
+            };
+            self.round_idx += 1;
+            Ok(compressed_round_msg(
+                &[alpha * c0, alpha * c1, alpha * c2, alpha * c3],
+                3,
+            ))
+        }
+
+        fn computed_field(
+            &mut self,
+            _slot: u32,
+            inputs: ProducerInputs<'_>,
+        ) -> Result<F128, Failure> {
+            if !self.bound_last {
+                let last_r = inputs.recorded.squeezed[self.round_idx];
+                if self.round_idx <= self.active_rounds {
+                    bind_low_cpu(&mut self.eq_active, last_r);
+                    bind_low_cpu(&mut self.az, last_r);
+                    bind_low_cpu(&mut self.bz, last_r);
+                    bind_low_cpu(&mut self.cz, last_r);
+                } else {
+                    let scale = F128::one() + last_r;
+                    self.az[0] *= scale;
+                    self.bz[0] *= scale;
+                    self.cz[0] *= scale;
+                    bind_low_cpu(&mut self.eq_tail, last_r);
+                }
+                self.bound_last = true;
+            }
+            let val = match self.out_idx {
+                0 => self.az[0],
+                1 => self.bz[0],
+                2 => self.cz[0],
+                _ => return Err(Failure::Sink),
+            };
+            self.out_idx += 1;
+            Ok(val)
+        }
+    }
+
     // --- CPU dense ground truth for `memory.read` (3 members) ---
 
-    type OutputFixtureData = (Vec<u64>, Vec<u64>, Range<u64>, Vec<F128>);
+    pub(crate) type OutputFixtureData = (Vec<u64>, Vec<u64>, Range<u64>, Vec<F128>);
 
-    struct MemoryReadFixture {
-        log_t: usize,
-        reg_bits: usize,
-        ram_bits: usize,
-        reg_ops: Vec<([usize; 3], bool)>,
-        reg_inc: Vec<F128>,
-        reg_coeffs: [F128; 3],
-        reg_initial: Vec<F128>,
-        ram_addrs: Vec<u64>,
-        ram_stores: Vec<bool>,
-        ram_inc: Vec<F128>,
-        ram_initial: Vec<(u64, u64)>,
-        ram_lift: [F128; 64],
-        ram_ranges: Vec<Range<u64>>,
-        ram_gamma: F128,
-        r_cycle: Vec<F128>,
-        output: Option<OutputFixtureData>,
+    pub(crate) struct MemoryReadFixture {
+        pub(crate) log_t: usize,
+        pub(crate) reg_bits: usize,
+        pub(crate) ram_bits: usize,
+        pub(crate) reg_ops: Vec<([usize; 3], bool)>,
+        pub(crate) reg_inc: Vec<F128>,
+        pub(crate) reg_coeffs: [F128; 3],
+        pub(crate) reg_initial: Vec<F128>,
+        pub(crate) ram_addrs: Vec<u64>,
+        pub(crate) ram_stores: Vec<bool>,
+        pub(crate) ram_inc: Vec<F128>,
+        pub(crate) ram_initial: Vec<(u64, u64)>,
+        pub(crate) ram_lift: [F128; 64],
+        pub(crate) ram_ranges: Vec<Range<u64>>,
+        pub(crate) ram_gamma: F128,
+        pub(crate) r_cycle: Vec<F128>,
+        pub(crate) output: Option<OutputFixtureData>,
     }
 
     impl MemoryReadFixture {
-        fn generate(
+        pub(crate) fn generate(
             seed: u64,
             log_t: usize,
             reg_bits: usize,
@@ -1030,7 +1320,7 @@ mod device_spike {
             }
         }
 
-        fn streaming_claims(&self) -> Vec<F128> {
+        pub(crate) fn streaming_claims(&self) -> Vec<F128> {
             let ram_words = 1usize << self.ram_bits;
             let eq_cycle = eq_table_cpu(&self.r_cycle);
 
@@ -1072,7 +1362,7 @@ mod device_spike {
             claims
         }
 
-        fn build_dense_members(
+        pub(crate) fn build_dense_members(
             &self,
         ) -> (
             DenseReadMember,
@@ -1196,14 +1486,14 @@ mod device_spike {
         }
     }
 
-    struct DenseReadMember {
+    pub(crate) struct DenseReadMember {
         offset: usize,
         eq: Vec<F128>,
         ra: Vec<F128>,
         val: Vec<F128>,
     }
 
-    struct DenseOutputMember {
+    pub(crate) struct DenseOutputMember {
         eq: Vec<F128>,
         m: Vec<F128>,
         d: Vec<F128>,
@@ -1232,11 +1522,15 @@ mod device_spike {
         s
     }
 
-    struct CpuMemoryReadSink<'a> {
+    pub(crate) struct CpuMemoryReadSink<'a> {
         fixture: &'a MemoryReadFixture,
         reg: DenseReadMember,
         ram: DenseReadMember,
         out: Option<DenseOutputMember>,
+        reg_initial_claim: F128,
+        reg_weight: F128,
+        out_prev_poly: [F128; 4],
+        out_tail_claim: F128,
         total_rounds: usize,
         round_idx: usize,
         outputs: Option<Vec<F128>>,
@@ -1244,17 +1538,22 @@ mod device_spike {
     }
 
     impl<'a> CpuMemoryReadSink<'a> {
-        fn new(
+        pub(crate) fn new(
             fixture: &'a MemoryReadFixture,
             reg: DenseReadMember,
             ram: DenseReadMember,
             out: Option<DenseOutputMember>,
+            reg_initial_claim: F128,
         ) -> Self {
             Self {
                 fixture,
                 reg,
                 ram,
                 out,
+                reg_initial_claim,
+                reg_weight: F128::zero(),
+                out_prev_poly: [F128::zero(); 4],
+                out_tail_claim: F128::zero(),
                 total_rounds: fixture.ram_bits + fixture.log_t,
                 round_idx: 0,
                 outputs: None,
@@ -1273,9 +1572,13 @@ mod device_spike {
             assert_eq!(r, self.round_idx);
             let n_members = if self.out.is_some() { 3 } else { 2 };
             let coeffs = &inputs.recorded.squeezed[..n_members];
+            let prev = if r > 0 {
+                inputs.recorded.squeezed[n_members + r - 1]
+            } else {
+                F128::zero()
+            };
 
             if r > 0 {
-                let prev = inputs.recorded.squeezed[n_members + r - 1];
                 if r > self.reg.offset {
                     bind_low_cpu(&mut self.reg.eq, prev);
                     bind_low_cpu(&mut self.reg.ra, prev);
@@ -1300,27 +1603,53 @@ mod device_spike {
                 3
             };
 
-            // Member 0: registers (idle before offset contributes 0 in char 2).
-            if r >= self.reg.offset {
+            // Member 0: registers, padded with `(1 + X)` on leading idle rounds `r < offset`.
+            if r < self.reg.offset {
+                self.reg_weight = if r == 0 {
+                    coeffs[0]
+                } else {
+                    self.reg_weight * (F128::one() + prev)
+                };
+                let v = self.reg_weight * self.reg_initial_claim;
+                total[0] += v;
+                total[1] += v;
+            } else {
+                if r == 0 {
+                    self.reg_weight = coeffs[0];
+                } else if r == self.reg.offset {
+                    self.reg_weight *= F128::one() + prev;
+                }
                 let poly = triple_round_poly(&self.reg.eq, &self.reg.ra, &self.reg.val);
                 for k in 0..4 {
-                    total[k] += coeffs[0] * poly[k];
+                    total[k] += self.reg_weight * poly[k];
                 }
             }
-            // Member 1: ram.
+
+            // Member 1: RAM (active across all rounds).
             {
                 let poly = triple_round_poly(&self.ram.eq, &self.ram.ra, &self.ram.val);
                 for k in 0..4 {
                     total[k] += coeffs[1] * poly[k];
                 }
             }
-            // Member 2: ram_output_check (active on 0..ram_bits, trailing idle contributes 0 in char 2).
+
+            // Member 2: ram_output_check, active on `0..ram_bits`, padded with `(1 + X)` thereafter.
             if let Some(out) = self.out.as_ref() {
                 if r < self.fixture.ram_bits {
                     let poly = triple_round_poly(&out.eq, &out.m, &out.d);
+                    self.out_prev_poly = poly;
                     for k in 0..4 {
                         total[k] += coeffs[2] * poly[k];
                     }
+                } else {
+                    let v = if r == self.fixture.ram_bits {
+                        coeffs[2] * eval_poly_horner_cpu(&self.out_prev_poly, 3, prev)
+                    } else {
+                        self.out_tail_claim * (F128::one() + prev)
+                    };
+                    self.out_tail_claim = v;
+                    total[0] += v;
+                    total[1] += v;
                 }
             }
 
@@ -1426,6 +1755,164 @@ mod device_spike {
             Ok(val)
         }
     }
+}
+
+// keep: (b) bug regression: verify CPU reference sinks (`eq_table_cpu` LSB-first, sparse outer, and `(1+X)` batch padding in `CpuMemoryReadSink`) satisfy `run_host` without a GPU
+#[test]
+fn cpu_reference_sinks_satisfy_run_host() {
+    use binary_jolt_transcript::schedule::run_host;
+    use cpu_ref::{
+        assert_runs_byte_identical, eq_table_cpu, CpuMemoryReadSink, CpuOuterSink,
+        MemoryReadFixture, OuterFixture, SparseCpuOuterSink,
+    };
+
+    // 1. LSB-first `eq_table_cpu` check: bit `k` selects `point[k]`.
+    let mut rng = ChaCha20Rng::seed_from_u64(0x9090);
+    let pt: Vec<F128> = (0..5).map(|_| rng_f128(&mut rng)).collect();
+    let eq = eq_table_cpu(&pt);
+    for (idx, &val) in eq.iter().enumerate() {
+        let mut expected = F128::one();
+        for (bit, &x) in pt.iter().enumerate() {
+            expected *= if ((idx >> bit) & 1) != 0 {
+                x
+            } else {
+                F128::one() + x
+            };
+        }
+        assert_eq!(
+            val, expected,
+            "eq_table_cpu LSB-first mismatch at idx={idx}"
+        );
+    }
+
+    // 2. Dense vs sparse `CpuOuterSink` byte parity on padded `RowsFirst` + `BitsLate`.
+    for suite in [HashSuite::Sha3_256, HashSuite::Keccak256] {
+        let fixture = OuterFixture::resident_checked(0x202, 8, 64);
+        let (schedule, values) = build_outer_schedule_protocol(8);
+        let mut t_dense = suite_transcript(suite, b"cpu-ref-outer-sparse");
+        let mut t_sparse = suite_transcript(suite, b"cpu-ref-outer-sparse");
+        let mut dense_sink = CpuOuterSink::new(&fixture, BindOrder::RowsFirst);
+        let mut sparse_sink = SparseCpuOuterSink::new(&fixture);
+        let dense_run = run_host(
+            &schedule,
+            &mut t_dense,
+            &mut values.clone(),
+            &mut dense_sink,
+        )
+        .unwrap();
+        let sparse_run = run_host(
+            &schedule,
+            &mut t_sparse,
+            &mut values.clone(),
+            &mut sparse_sink,
+        )
+        .unwrap();
+        assert_runs_byte_identical(
+            "cpu-ref-dense-vs-sparse",
+            &schedule,
+            &sparse_run,
+            &dense_run,
+        );
+
+        let reg_fixture = OuterFixture::regular_with_patches(0x101, 6, 64, true);
+        let (reg_sched, reg_vals) = build_outer_schedule_protocol(6);
+        let mut t_bl = suite_transcript(suite, b"cpu-ref-bits-late");
+        let mut bl_sink = CpuOuterSink::new(&reg_fixture, BindOrder::BitsLate);
+        let _ = run_host(&reg_sched, &mut t_bl, &mut reg_vals.clone(), &mut bl_sink).unwrap();
+    }
+
+    // 3. `CpuMemoryReadSink` with leading/trailing `(1 + X)` padding passes `run_host`.
+    for &(name, log_t, reg_bits, ram_bits, has_output, has_protection, use_protocol) in &[
+        (
+            "mask63-3member-prot",
+            6usize,
+            5usize,
+            8usize,
+            true,
+            true,
+            true,
+        ),
+        ("reg6-2phase-prot", 7, 6, 10, false, true, false),
+        ("3phase-output-unprot", 6, 5, 8, true, false, true),
+    ] {
+        let fixture = MemoryReadFixture::generate(
+            0x400 + log_t as u64 + ram_bits as u64,
+            log_t,
+            reg_bits,
+            ram_bits,
+            has_output,
+            has_protection,
+        );
+        let (reg_dense, ram_dense, out_dense, claims) = fixture.build_dense_members();
+        assert_eq!(
+            claims,
+            fixture.streaming_claims(),
+            "{name}: streaming vs dense claims"
+        );
+        let decl = memory_read_decl(log_t, reg_bits, ram_bits, has_output, has_protection);
+        let (schedule, values) = if use_protocol {
+            let (sched, _) = build_memory_read_schedule_protocol(log_t, ram_bits, has_output);
+            let mut fields = vec![None; sched.slot_counts().0 as usize];
+            let claim = sched.batch_claim().unwrap();
+            for (i, &c) in claims.iter().enumerate() {
+                fields[(claim.inputs.start as usize) + i] = Some(c);
+            }
+            let mut vals = Values::new(fields, Vec::new());
+            vals.mark_derived(claim.inputs).unwrap();
+            (sched, vals)
+        } else {
+            build_synthetic_batch_schedule(&decl, &claims)
+        };
+        let mut transcript = suite_transcript(HashSuite::Sha3_256, name.as_bytes());
+        let mut sink = CpuMemoryReadSink::new(&fixture, reg_dense, ram_dense, out_dense, claims[0]);
+        let _ = run_host(&schedule, &mut transcript, &mut values.clone(), &mut sink).unwrap();
+    }
+}
+
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
+mod device_spike {
+    use std::env;
+    use std::time::Instant;
+
+    use binary_jolt_cuda::device::engine::baseline::{
+        reserve_bank, run_existing_memory_read, upload_bytes, ExistingMemoryReadInputs,
+        ExistingMemoryReadShape,
+    };
+    use binary_jolt_cuda::device::engine::bisect::{
+        bisect_eq_split, bisect_eq_suffix, bisect_fused_round, bisect_ram_addr_fold,
+    };
+    use binary_jolt_cuda::device::engine::{
+        memory_read_decl, protected_mask_cpu, run_memory_read, run_spartan_outer,
+        spartan_outer_decl, split_point_layout, suffix_windows, BindOrder, LoweredSchedule,
+        MemoryReadInputs, MemoryReadShape, OuterInputs, OuterShape, RamOutputInputs, SummandKind,
+    };
+    use binary_jolt_cuda::device::schedule::outer::{
+        bank_fields as outer_bank_fields, replay_outer, row_fields, FoldedOuter, OuterPlan,
+        OuterTables, RowPatches, RowTables, ROW_PATCH_FIELDS,
+        SCRATCH_FIELDS as OUTER_SCRATCH_FIELDS,
+    };
+    use binary_jolt_cuda::device::schedule::ram::output::pack_words;
+    use binary_jolt_cuda::device::schedule::ram::{RamInitial, RamRanges, RamTrace};
+    use binary_jolt_cuda::device::schedule::registers::pack_operands;
+    use binary_jolt_cuda::device::schedule::{SchedulePlan, TailMode};
+    use binary_jolt_cuda::{Device, DeviceTable, ProofContext, Shape, TableId};
+    use binary_jolt_kernels::outer::lane_rows::IRREGULAR;
+    use binary_jolt_transcript::schedule::{
+        run_host, EndState, Output as WireOutput, Run, Schedule, Values,
+    };
+    use binary_jolt_verifier::hash_suite::HashSuite;
+    use jolt_field::{One, Zero, F128};
+    use rand_chacha::rand_core::SeedableRng;
+    use rand_chacha::ChaCha20Rng;
+
+    use super::cpu_ref::{
+        assert_runs_byte_identical, bind_low_cpu, eq_table_cpu, CpuMemoryReadSink, CpuOuterSink,
+        MemoryReadFixture, OuterFixture, SparseCpuOuterSink,
+    };
+    use super::{
+        build_memory_read_schedule_protocol, build_outer_schedule_protocol,
+        build_synthetic_batch_schedule, rng_f128, suite_transcript,
+    };
 
     fn run_existing_outer_device(
         schedule: &Schedule,
@@ -1585,12 +2072,18 @@ mod device_spike {
                 )
                 .unwrap();
                 assert_eq!(metrics.readbacks, 1);
-                assert_runs_byte_identical(&format!("outer-regular-{suite:?}"), &actual, &expected);
+                assert_runs_byte_identical(
+                    &format!("outer-regular-{suite:?}"),
+                    &schedule,
+                    &actual,
+                    &expected,
+                );
 
                 // Cross-check against existing `FoldedOuter` and `replay_outer`.
                 let existing = run_existing_outer_device(&schedule, &start, &values, &fixture);
                 assert_runs_byte_identical(
                     &format!("outer-vs-existing-{suite:?}"),
+                    &schedule,
                     &actual,
                     &existing,
                 );
@@ -1637,7 +2130,7 @@ mod device_spike {
             for resident_zero_round0 in [false, true] {
                 let fixture = OuterFixture::resident_checked(0x202, 8, 64);
                 let (schedule, values) = build_outer_schedule_protocol(8);
-                let mut cpu_transcript = suite_transcript(suite, b"outer-resident-padded");
+                let mut cpu_transcript = suite_transcript(suite, b"outer-res-pad");
                 let start = EndState::capture(&cpu_transcript).unwrap();
                 let mut cpu_sink = CpuOuterSink::new(&fixture, BindOrder::RowsFirst);
                 let expected = run_host(
@@ -1687,6 +2180,7 @@ mod device_spike {
                 assert_eq!(metrics.readbacks, 1);
                 assert_runs_byte_identical(
                     &format!("outer-resident-r0={resident_zero_round0}-{suite:?}"),
+                    &schedule,
                     &actual,
                     &expected,
                 );
@@ -1749,6 +2243,7 @@ mod device_spike {
                 assert_eq!(metrics.readbacks, 1);
                 assert_runs_byte_identical(
                     &format!("outer-bits-late-T{log_t}-{suite:?}"),
+                    &schedule,
                     &actual,
                     &expected,
                 );
@@ -1813,7 +2308,7 @@ mod device_spike {
                 let mut cpu_transcript = suite_transcript(suite, name.as_bytes());
                 let start = EndState::capture(&cpu_transcript).unwrap();
                 let mut cpu_sink =
-                    CpuMemoryReadSink::new(&fixture, reg_dense, ram_dense, out_dense);
+                    CpuMemoryReadSink::new(&fixture, reg_dense, ram_dense, out_dense, claims[0]);
                 let expected = run_host(
                     &schedule,
                     &mut cpu_transcript,
@@ -1934,6 +2429,7 @@ mod device_spike {
                 assert_eq!(metrics.readbacks, 1);
                 assert_runs_byte_identical(
                     &format!("memory_read-{name}-{suite:?}-vs-cpu"),
+                    &schedule,
                     &actual,
                     &expected,
                 );
@@ -1968,6 +2464,7 @@ mod device_spike {
                 .unwrap();
                 assert_runs_byte_identical(
                     &format!("memory_read-{name}-{suite:?}-vs-existing"),
+                    &schedule,
                     &actual,
                     &existing,
                 );
@@ -2181,7 +2678,12 @@ mod device_spike {
             }
             (best_ms, run)
         };
-        assert_runs_byte_identical("bench-outer-parity", &outer_run, &outer_existing_run);
+        assert_runs_byte_identical(
+            "bench-outer-parity",
+            &outer_sched,
+            &outer_run,
+            &outer_existing_run,
+        );
 
         // --- 2. Benchmark `memory.read` (3 members: registers + protected RAM + output check) ---
         let mem_fixture = MemoryReadFixture::generate(0x5090_0002, log_t, 5, ram_bits, true, true);
@@ -2325,7 +2827,7 @@ mod device_spike {
                 &existing_inputs,
             )
             .unwrap();
-            assert_runs_byte_identical("bench-memory-read-parity", &eng_run, &ext_run);
+            assert_runs_byte_identical("bench-memory-read-parity", &mem_sched, &eng_run, &ext_run);
 
             ctx.sync().unwrap();
             let mut eng_best = f64::MAX;
@@ -2380,5 +2882,594 @@ mod device_spike {
              \"memory_read_launches\":{mem_launches},\
              \"verdict\":\"{verdict}\"}}"
         );
+    }
+
+    // keep: (c) ground-truth invariant: bisecting probe verifying bje_eq_build (split point, protected-range weight, and suffix windows) against pure-Rust LSB-first eq_table_cpu
+    #[test]
+    #[ignore = "device suite: engine spike (RTX 5090 rental)"]
+    fn device_bisect_eq_build() {
+        let mut rng = ChaCha20Rng::seed_from_u64(0xB15E_0001);
+        for bits in [5usize, 8, 13] {
+            let point: Vec<F128> = (0..bits).map(|_| rng_f128(&mut rng)).collect();
+            let (lo_bits, _, _) = split_point_layout(bits, false);
+            let lo_len = 1usize << lo_bits;
+            let ranges = [2u64..7u64, 12u64..19u64];
+            let gamma = rng_f128(&mut rng);
+            let (split_actual, pw_actual) =
+                bisect_eq_split(&point, lo_bits, &ranges, gamma).unwrap();
+            let expected_lo = eq_table_cpu(&point[..lo_bits as usize]);
+            let expected_hi = eq_table_cpu(&point[lo_bits as usize..]);
+            for (i, (&a, &e)) in split_actual[..lo_len].iter().zip(&expected_lo).enumerate() {
+                assert_eq!(
+                    a,
+                    e,
+                    "bje_eq_build(split bits={bits}) lo[{i}]: actual=0x{:032x} expected=0x{:032x}",
+                    a.to_raw(),
+                    e.to_raw()
+                );
+            }
+            for (i, (&a, &e)) in split_actual[lo_len..].iter().zip(&expected_hi).enumerate() {
+                assert_eq!(
+                    a,
+                    e,
+                    "bje_eq_build(split bits={bits}) hi[{i}]: actual=0x{:032x} expected=0x{:032x}",
+                    a.to_raw(),
+                    e.to_raw()
+                );
+            }
+            let expected_pw = protected_mask_cpu(&point, &ranges, gamma, 0);
+            assert_eq!(
+                pw_actual,
+                expected_pw,
+                "bje_eq_build(split bits={bits}) pw_out: actual=0x{:032x} expected=0x{:032x}",
+                pw_actual.to_raw(),
+                expected_pw.to_raw()
+            );
+
+            let suffix_actual = bisect_eq_suffix(&point).unwrap();
+            let windows = suffix_windows(bits);
+            for (round, win) in windows.iter().enumerate() {
+                let tail = &point[round + 1..];
+                let lb = win.lo_bits as usize;
+                let exp_lo = eq_table_cpu(&tail[..lb]);
+                let exp_hi = eq_table_cpu(&tail[lb..]);
+                for (i, &e) in exp_lo.iter().enumerate() {
+                    let a = suffix_actual[win.lo_offset as usize + i];
+                    assert_eq!(
+                        a,
+                        e,
+                        "bje_eq_build(suffix bits={bits} round={round}) lo[{i}]: actual=0x{:032x} expected=0x{:032x}",
+                        a.to_raw(),
+                        e.to_raw()
+                    );
+                }
+                for (i, &e) in exp_hi.iter().enumerate() {
+                    let a = suffix_actual[win.hi_offset as usize + i];
+                    assert_eq!(
+                        a,
+                        e,
+                        "bje_eq_build(suffix bits={bits} round={round}) hi[{i}]: actual=0x{:032x} expected=0x{:032x}",
+                        a.to_raw(),
+                        e.to_raw()
+                    );
+                }
+            }
+        }
+    }
+
+    // keep: (c) ground-truth invariant: bisecting probe verifying single fold (bje_ram_addr_fold) and single bind+round (bje_round_fused scalar and warp-32 coalesced paths) against pure-Rust references
+    #[test]
+    #[ignore = "device suite: engine spike (RTX 5090 rental)"]
+    fn device_bisect_bind_and_round() {
+        let mut rng = ChaCha20Rng::seed_from_u64(0xB15E_0002);
+
+        // 1. Single fold: `bje_ram_addr_fold` (1-step and 2-step).
+        let slices = 6usize;
+        let stride = 64u32;
+        let r0 = rng_f128(&mut rng);
+        let r1 = rng_f128(&mut rng);
+        for steps in [1u32, 2u32] {
+            let input: Vec<F128> = (0..slices * stride as usize)
+                .map(|_| rng_f128(&mut rng))
+                .collect();
+            let folded =
+                bisect_ram_addr_fold(&input, slices, stride, stride, r0, r1, steps).unwrap();
+            let new_w = (stride >> steps) as usize;
+            for s in 0..slices {
+                let mut expected = input[s * stride as usize..(s + 1) * stride as usize].to_vec();
+                bind_low_cpu(&mut expected, r0);
+                if steps == 2 {
+                    bind_low_cpu(&mut expected, r1);
+                }
+                for j in 0..new_w {
+                    let a = folded[s * stride as usize + j];
+                    let e = expected[j];
+                    assert_eq!(
+                        a,
+                        e,
+                        "bje_ram_addr_fold(steps={steps}) slice={s} slot={j}: actual=0x{:032x} expected=0x{:032x}",
+                        a.to_raw(),
+                        e.to_raw()
+                    );
+                }
+            }
+        }
+
+        // 2. Single bind + round: `bje_round_fused` (scalar pairs=8 and warp-32 coalesced pairs=64).
+        let cases = [
+            (SummandKind::SpartanOuter, 8usize, None, false, false),
+            (
+                SummandKind::SpartanOuter,
+                8,
+                Some(rng_f128(&mut rng)),
+                false,
+                true,
+            ),
+            (
+                SummandKind::SpartanOuter,
+                64,
+                Some(rng_f128(&mut rng)),
+                false,
+                false,
+            ),
+            (
+                SummandKind::PairQuad,
+                64,
+                Some(rng_f128(&mut rng)),
+                true,
+                false,
+            ),
+        ];
+        for (idx, &(summand, pairs, challenge, at_one, zero_tau)) in cases.iter().enumerate() {
+            let cols = match summand {
+                SummandKind::SpartanOuter => 3,
+                SummandKind::PairQuad => 2,
+                SummandKind::PairedReg => 4,
+            };
+            let in_len = if challenge.is_some() {
+                4 * pairs
+            } else {
+                2 * pairs
+            };
+            let from: Vec<Vec<F128>> = (0..cols)
+                .map(|_| (0..in_len).map(|_| rng_f128(&mut rng)).collect())
+                .collect();
+            let pair_bits = pairs.ilog2() as usize;
+            let pair_pt: Vec<F128> = (0..pair_bits).map(|_| rng_f128(&mut rng)).collect();
+            let (lo_bits, _, _) = split_point_layout(pair_bits, false);
+            let eq_lo = eq_table_cpu(&pair_pt[..lo_bits as usize]);
+            let eq_hi = eq_table_cpu(&pair_pt[lo_bits as usize..]);
+            let tau = if zero_tau {
+                F128::zero()
+            } else {
+                rng_f128(&mut rng)
+            };
+
+            let mut bound_ref = from.clone();
+            if let Some(r) = challenge {
+                for col in &mut bound_ref {
+                    bind_low_cpu(col, r);
+                }
+            }
+            let lo_mask = (1usize << lo_bits) - 1;
+            let (mut q0, mut q1, mut q2) = (F128::zero(), F128::zero(), F128::zero());
+            for i in 0..pairs {
+                let w = eq_lo[i & lo_mask] * eq_hi[i >> lo_bits];
+                match summand {
+                    SummandKind::SpartanOuter => {
+                        let (a0, a1) = (bound_ref[0][2 * i], bound_ref[0][2 * i + 1]);
+                        let (b0, b1) = (bound_ref[1][2 * i], bound_ref[1][2 * i + 1]);
+                        let (c0, c1) = (bound_ref[2][2 * i], bound_ref[2][2 * i + 1]);
+                        q0 += w * (a0 * b0 + c0);
+                        q1 += w * (a1 * b1 + c1);
+                        q2 += w * ((a0 + a1) * (b0 + b1));
+                    }
+                    SummandKind::PairQuad => {
+                        let (x0, x1) = (bound_ref[0][2 * i], bound_ref[0][2 * i + 1]);
+                        let (y0, y1) = (bound_ref[1][2 * i], bound_ref[1][2 * i + 1]);
+                        q0 += w * (x0 * y0);
+                        q1 += w * (x1 * y1);
+                        q2 += w * ((x0 + x1) * (y0 + y1));
+                    }
+                    SummandKind::PairedReg => unreachable!(),
+                }
+            }
+            let l0 = F128::one() + tau;
+            let initial_claim = l0 * q0 + tau * q1;
+            let b = q0 + q1 + q2;
+            let expected_poly = [l0 * q0, l0 * b + q0, l0 * q2 + b, q2];
+
+            let (out_banks, actual_poly) = bisect_fused_round(
+                summand,
+                &from,
+                &eq_lo,
+                &eq_hi,
+                lo_bits,
+                tau,
+                initial_claim,
+                challenge,
+                at_one,
+            )
+            .unwrap();
+            for k in 0..cols {
+                for (i, (&a, &e)) in out_banks[k].iter().zip(&bound_ref[k]).enumerate() {
+                    assert_eq!(
+                        a,
+                        e,
+                        "bje_round_fused(case={idx} pairs={pairs}) bank[{k}][{i}]: actual=0x{:032x} expected=0x{:032x}",
+                        a.to_raw(),
+                        e.to_raw()
+                    );
+                }
+            }
+            for k in 0..4 {
+                assert_eq!(
+                    actual_poly[k],
+                    expected_poly[k],
+                    "bje_round_fused(case={idx} pairs={pairs}) poly[{k}]: actual=0x{:032x} expected=0x{:032x}",
+                    actual_poly[k].to_raw(),
+                    expected_poly[k].to_raw()
+                );
+            }
+        }
+    }
+
+    // keep: (c) ground-truth invariant: bisecting probe running every spartan.outer engine kernel path (untiled + tiled rows, resident round-0 fast path, decode, fused, BitsLate, tail) solely against pure-Rust CPU ground truth
+    #[test]
+    #[ignore = "device suite: engine spike (RTX 5090 rental)"]
+    fn device_bisect_outer_cpu_only() {
+        // 1. Untiled regular + irregular patches + tau=0 (RowsFirst, log_t=6).
+        for suite in [HashSuite::Sha3_256, HashSuite::Keccak256] {
+            let fixture = OuterFixture::regular_with_patches(0x101, 6, 64, true);
+            let (schedule, values) = build_outer_schedule_protocol(6);
+            let mut cpu_transcript = suite_transcript(suite, b"bisect-outer-reg");
+            let start = EndState::capture(&cpu_transcript).unwrap();
+            let mut cpu_sink = CpuOuterSink::new(&fixture, BindOrder::RowsFirst);
+            let expected = run_host(
+                &schedule,
+                &mut cpu_transcript,
+                &mut values.clone(),
+                &mut cpu_sink,
+            )
+            .unwrap();
+
+            let decl = spartan_outer_decl(6, BindOrder::RowsFirst);
+            let lowered = LoweredSchedule::lower(&schedule, &decl).unwrap();
+            let mut shape = Shape::new(6, 1, Vec::new());
+            let outer_shape =
+                OuterShape::declare(&mut shape, &lowered, 6, BindOrder::RowsFirst, 0..=0).unwrap();
+            let w_id = shape
+                .table(fixture.words_u64.len().div_ceil(2), 0..=0)
+                .unwrap();
+            let f_id = shape
+                .table(fixture.flags.len().div_ceil(16), 0..=0)
+                .unwrap();
+            let p_id = shape
+                .table((fixture.irregular.len() * ROW_PATCH_FIELDS).max(1), 0..=0)
+                .unwrap();
+            let dev = Device::new(0, &shape).unwrap();
+            let ctx = dev.begin().unwrap();
+            let (words, flags, patches) = upload_outer_fixture(&ctx, [w_id, f_id, p_id], &fixture);
+            let (actual, _) = run_spartan_outer(
+                &ctx,
+                &outer_shape,
+                &schedule,
+                &start,
+                &values,
+                &OuterInputs {
+                    words: &words,
+                    flags: &flags,
+                    patches: patches.as_ref(),
+                    patch_count: fixture.irregular.len(),
+                    resident_words: false,
+                    active_cycles: fixture.active_cycles,
+                    tau: &fixture.tau,
+                    resident_zero_round0: false,
+                },
+            )
+            .unwrap();
+            assert_runs_byte_identical(
+                &format!("bisect-outer-untiled-{suite:?}"),
+                &schedule,
+                &actual,
+                &expected,
+            );
+        }
+
+        // 2. Tiled row rounds (`log_t = 16, active_cycles = 256` -> `eq_lo_bits == 8`,
+        //    exercising the exact tiled `bje_outer_rows` / `bje_outer_rows0_resident` loops).
+        for &(label, resident, r0_fast) in &[
+            ("tiled-regular", false, false),
+            ("tiled-resident-std", true, false),
+            ("tiled-resident-r0", true, true),
+        ] {
+            let fixture = if resident {
+                OuterFixture::resident_checked(0x711E, 16, 256)
+            } else {
+                OuterFixture::regular_with_patches(0x711F, 16, 256, false)
+            };
+            let (schedule, values) = build_outer_schedule_protocol(16);
+            let mut cpu_transcript = suite_transcript(HashSuite::Sha3_256, label.as_bytes());
+            let start = EndState::capture(&cpu_transcript).unwrap();
+            let mut cpu_sink = SparseCpuOuterSink::new(&fixture);
+            let expected = run_host(
+                &schedule,
+                &mut cpu_transcript,
+                &mut values.clone(),
+                &mut cpu_sink,
+            )
+            .unwrap();
+
+            let decl = spartan_outer_decl(16, BindOrder::RowsFirst);
+            let lowered = LoweredSchedule::lower(&schedule, &decl).unwrap();
+            let mut shape = Shape::new(16, 1, Vec::new());
+            let outer_shape =
+                OuterShape::declare(&mut shape, &lowered, 16, BindOrder::RowsFirst, 0..=0).unwrap();
+            let w_id = shape
+                .table(fixture.words_u64.len().div_ceil(2), 0..=0)
+                .unwrap();
+            let f_id = shape
+                .table(fixture.flags.len().div_ceil(16), 0..=0)
+                .unwrap();
+            let p_id = shape
+                .table((fixture.irregular.len() * ROW_PATCH_FIELDS).max(1), 0..=0)
+                .unwrap();
+            let dev = Device::new(0, &shape).unwrap();
+            let ctx = dev.begin().unwrap();
+            let (words, flags, patches) = upload_outer_fixture(&ctx, [w_id, f_id, p_id], &fixture);
+            let (actual, _) = run_spartan_outer(
+                &ctx,
+                &outer_shape,
+                &schedule,
+                &start,
+                &values,
+                &OuterInputs {
+                    words: &words,
+                    flags: &flags,
+                    patches: patches.as_ref(),
+                    patch_count: fixture.irregular.len(),
+                    resident_words: resident,
+                    active_cycles: fixture.active_cycles,
+                    tau: &fixture.tau,
+                    resident_zero_round0: r0_fast,
+                },
+            )
+            .unwrap();
+            assert_runs_byte_identical(
+                &format!("bisect-outer-{label}"),
+                &schedule,
+                &actual,
+                &expected,
+            );
+        }
+
+        // 3. `BindOrder::BitsLate` (regular + patches, unpadded `log_t=6` and padded `log_t=8`).
+        for &(log_t, active) in &[(6usize, 64usize), (8, 64)] {
+            let bl_fixture =
+                OuterFixture::regular_with_patches(0x309 + log_t as u64, log_t, active, false);
+            let (bl_sched, bl_vals) = build_outer_schedule_protocol(log_t);
+            let mut bl_t = suite_transcript(HashSuite::Keccak256, b"bisect-bits-late");
+            let bl_start = EndState::capture(&bl_t).unwrap();
+            let mut bl_sink = CpuOuterSink::new(&bl_fixture, BindOrder::BitsLate);
+            let bl_expected =
+                run_host(&bl_sched, &mut bl_t, &mut bl_vals.clone(), &mut bl_sink).unwrap();
+            let bl_decl = spartan_outer_decl(log_t, BindOrder::BitsLate);
+            let bl_lowered = LoweredSchedule::lower(&bl_sched, &bl_decl).unwrap();
+            let mut bl_shape_arena = Shape::new(log_t as u32, 1, Vec::new());
+            let bl_shape = OuterShape::declare(
+                &mut bl_shape_arena,
+                &bl_lowered,
+                log_t,
+                BindOrder::BitsLate,
+                0..=0,
+            )
+            .unwrap();
+            let w_id = bl_shape_arena
+                .table(bl_fixture.words_u64.len().div_ceil(2), 0..=0)
+                .unwrap();
+            let f_id = bl_shape_arena
+                .table(bl_fixture.flags.len().div_ceil(16), 0..=0)
+                .unwrap();
+            let p_id = bl_shape_arena
+                .table(
+                    (bl_fixture.irregular.len() * ROW_PATCH_FIELDS).max(1),
+                    0..=0,
+                )
+                .unwrap();
+            let dev = Device::new(0, &bl_shape_arena).unwrap();
+            let ctx = dev.begin().unwrap();
+            let (words, flags, patches) =
+                upload_outer_fixture(&ctx, [w_id, f_id, p_id], &bl_fixture);
+            let (bl_actual, _) = run_spartan_outer(
+                &ctx,
+                &bl_shape,
+                &bl_sched,
+                &bl_start,
+                &bl_vals,
+                &OuterInputs {
+                    words: &words,
+                    flags: &flags,
+                    patches: patches.as_ref(),
+                    patch_count: bl_fixture.irregular.len(),
+                    resident_words: false,
+                    active_cycles: bl_fixture.active_cycles,
+                    tau: &bl_fixture.tau,
+                    resident_zero_round0: false,
+                },
+            )
+            .unwrap();
+            assert_runs_byte_identical(
+                &format!("bisect-outer-bits-late-T{log_t}"),
+                &bl_sched,
+                &bl_actual,
+                &bl_expected,
+            );
+        }
+    }
+
+    // keep: (c) ground-truth invariant: bisecting probe running every memory.read engine kernel path (reg checkpoints/scan/decode slow+fast/claims untiled+tiled, ram radix/checkpoints/fold/scan prot+unprot/cycle multi-chunk, ram_output_check, tail) solely against pure-Rust CPU ground truth
+    #[test]
+    #[ignore = "device suite: engine spike (RTX 5090 rental)"]
+    fn device_bisect_memory_read_cpu_only() {
+        let cases = [
+            (
+                "mask63-3member-prot",
+                6usize,
+                5usize,
+                8usize,
+                true,
+                true,
+                true,
+            ),
+            ("reg6-2phase-prot", 7, 6, 10, false, true, false),
+            ("3phase-output-unprot", 8, 5, 13, true, false, true),
+            // `log_t = 13, ram_bits = 5`: hits `reg_decode` fast path (`chunk_len == 128`),
+            // tiled `reg_claims` (`lo_bits == 7`), multi-chunk `ram_cycle` (2 chunks of 4096),
+            // and warp-32 coalesced `bje_round_fused` (`pairs >= 32`).
+            ("fast-decode-2chunk", 13, 5, 5, false, false, false),
+        ];
+
+        for &(name, log_t, reg_bits, ram_bits, has_output, has_protection, use_protocol_sched) in
+            &cases
+        {
+            let suite = if use_protocol_sched {
+                HashSuite::Sha3_256
+            } else {
+                HashSuite::Keccak256
+            };
+            let fixture = MemoryReadFixture::generate(
+                0x510 + log_t as u64 + ram_bits as u64,
+                log_t,
+                reg_bits,
+                ram_bits,
+                has_output,
+                has_protection,
+            );
+            let (reg_dense, ram_dense, out_dense, claims) = fixture.build_dense_members();
+            let decl = memory_read_decl(log_t, reg_bits, ram_bits, has_output, has_protection);
+            let (schedule, values) = if use_protocol_sched {
+                let (sched, _) = build_memory_read_schedule_protocol(log_t, ram_bits, has_output);
+                let mut fields = vec![None; sched.slot_counts().0 as usize];
+                let claim = sched.batch_claim().unwrap();
+                for (i, &c) in claims.iter().enumerate() {
+                    fields[(claim.inputs.start as usize) + i] = Some(c);
+                }
+                let mut vals = Values::new(fields, Vec::new());
+                vals.mark_derived(claim.inputs).unwrap();
+                (sched, vals)
+            } else {
+                build_synthetic_batch_schedule(&decl, &claims)
+            };
+
+            let mut cpu_transcript = suite_transcript(suite, name.as_bytes());
+            let start = EndState::capture(&cpu_transcript).unwrap();
+            let mut cpu_sink =
+                CpuMemoryReadSink::new(&fixture, reg_dense, ram_dense, out_dense, claims[0]);
+            let expected = run_host(
+                &schedule,
+                &mut cpu_transcript,
+                &mut values.clone(),
+                &mut cpu_sink,
+            )
+            .unwrap();
+
+            let lowered = LoweredSchedule::lower(&schedule, &decl).unwrap();
+            let mut shape = Shape::new(log_t as u32, 1, Vec::new());
+            let mem_shape = MemoryReadShape::declare(
+                &mut shape,
+                &lowered,
+                log_t,
+                reg_bits,
+                ram_bits,
+                fixture.ram_initial.len().max(1),
+                has_output,
+                0..=0,
+            )
+            .unwrap();
+
+            let cycles = 1usize << log_t;
+            let ram_words = 1usize << ram_bits;
+            let reg_ops_id = shape.table(cycles.div_ceil(4), 0..=0).unwrap();
+            let reg_inc_id = shape.table(cycles, 0..=0).unwrap();
+            let ram_trace_id = shape.table(cycles / 2, 0..=0).unwrap();
+            let ram_inc_id = shape.table(cycles, 0..=0).unwrap();
+            let ram_init_id = shape
+                .table(fixture.ram_initial.len().max(1), 0..=0)
+                .unwrap();
+            let ram_lift_id = shape.table(64, 0..=0).unwrap();
+            let out_final_id = shape.table((ram_words / 2).max(1), 0..=0).unwrap();
+            let out_io_id = shape.table((ram_words / 2).max(1), 0..=0).unwrap();
+
+            let dev = Device::new(0, &shape).unwrap();
+            let ctx = dev.begin().unwrap();
+            let reg_ops_dev = DeviceTable::from_host(
+                &ctx,
+                reg_ops_id,
+                &pack_operands(fixture.reg_ops.iter().copied()),
+            )
+            .unwrap();
+            let reg_inc_dev = DeviceTable::from_host(&ctx, reg_inc_id, &fixture.reg_inc).unwrap();
+            let ram_trace = RamTrace::upload(
+                &ctx,
+                ram_trace_id,
+                &fixture.ram_addrs,
+                &fixture.ram_stores,
+                ram_bits,
+                log_t,
+            )
+            .unwrap();
+            let ram_inc_dev = DeviceTable::from_host(&ctx, ram_inc_id, &fixture.ram_inc).unwrap();
+            let ram_initial =
+                RamInitial::upload(&ctx, ram_init_id, &fixture.ram_initial, ram_bits).unwrap();
+            let ram_lift_dev =
+                DeviceTable::from_host(&ctx, ram_lift_id, &fixture.ram_lift).unwrap();
+            let out_tables = fixture
+                .output
+                .as_ref()
+                .map(|(final_words, io, window, tau)| {
+                    let fw = DeviceTable::from_host(&ctx, out_final_id, &pack_words(final_words))
+                        .unwrap();
+                    let io_t = DeviceTable::from_host(&ctx, out_io_id, &pack_words(io)).unwrap();
+                    (fw, io_t, window.clone(), tau.as_slice())
+                });
+
+            let (actual, metrics) = run_memory_read(
+                &ctx,
+                &mem_shape,
+                &schedule,
+                &start,
+                &values,
+                &MemoryReadInputs {
+                    reg_operands: &reg_ops_dev,
+                    reg_inc: &reg_inc_dev,
+                    reg_coeffs: fixture.reg_coeffs,
+                    reg_initial: &fixture.reg_initial,
+                    ram_trace: ram_trace.table(),
+                    ram_inc: &ram_inc_dev,
+                    ram_initial: ram_initial.table(),
+                    ram_initial_count: fixture.ram_initial.len(),
+                    ram_lift: &ram_lift_dev,
+                    ram_ranges: &fixture.ram_ranges,
+                    ram_gamma: fixture.ram_gamma,
+                    r_cycle: &fixture.r_cycle,
+                    output: out_tables
+                        .as_ref()
+                        .map(|(fw, io_t, window, tau)| RamOutputInputs {
+                            final_words: fw,
+                            io: io_t,
+                            window: window.clone(),
+                            tau,
+                        }),
+                },
+            )
+            .unwrap();
+            assert_eq!(metrics.readbacks, 1);
+            assert_runs_byte_identical(
+                &format!("bisect-memory-read-{name}-{suite:?}"),
+                &schedule,
+                &actual,
+                &expected,
+            );
+        }
     }
 }

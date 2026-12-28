@@ -374,6 +374,7 @@ struct RowWeights {
   F128 low[kLaneRows / 2];
   F128 high[kLaneRows / 2];
   F128 theta;
+  F128 high_theta;
 };
 
 __device__ __forceinline__ void build_eq_small(F128* dst, const F128* coords, uint32_t count) {
@@ -438,6 +439,7 @@ __device__ __forceinline__ void init_row_weights(const OuterRowArgs& args, RowWe
     build_eq_small(w.low, bound, args.round);
     build_eq_small(w.high, args.sink.tau + args.round + 1u, kRowVars - 1u - args.round);
     w.theta = f128_mul(w.low[0], F128{kTheta4, 0});
+    w.high_theta = f128_mul(w.high[0], w.theta);
   }
   __syncthreads();
 }
@@ -475,9 +477,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     bje_outer_rows0_resident_kernel(OuterRowArgs args) {
   __shared__ RowWeights weights;
   __shared__ F128 tables[kRowLookupFields];
-  __shared__ F128 high_theta;
   init_row_weights(args, weights);
-  if (threadIdx.x == 0u) high_theta = f128_mul(weights.high[0], weights.theta);
   for (uint32_t e = threadIdx.x; e < kRowLookupFields; e += blockDim.x)
     tables[e] = high_byte_entry(weights.high, e);
   __syncthreads();
@@ -496,7 +496,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         if (flag & skip) continue;
         const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(args.words) + c);
         const F128 e_lo = load_nc(args.cycle_eq + args.eq_lo_offset + lo);
-        acc.add(e_lo, checked_row_leading(tables, high_theta, uint64_t(ab.x), uint64_t(ab.y),
+        acc.add(e_lo, checked_row_leading(tables, weights.high_theta, uint64_t(ab.x), uint64_t(ab.y),
                                           (flag & kFlagRightKey) != 0u));
       }
       const F128 tile = acc.reduce();
@@ -515,7 +515,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       const ulonglong2 ab = __ldg(reinterpret_cast<const ulonglong2*>(args.words) + c);
       const F128 w = split_weight(args.cycle_eq, args.eq_lo_offset, args.eq_hi_offset,
                                   args.eq_lo_bits, c);
-      acc.add(w, checked_row_leading(tables, high_theta, uint64_t(ab.x), uint64_t(ab.y),
+      acc.add(w, checked_row_leading(tables, weights.high_theta, uint64_t(ab.x), uint64_t(ab.y),
                                      (flag & kFlagRightKey) != 0u));
     }
     sums[0] = acc.reduce();
@@ -650,7 +650,6 @@ __global__ void __launch_bounds__(kBlockThreads, AT_ONE ? 1 : 2)
   __shared__ RowWeights weights;
   __shared__ F128 scaled[row_scratch_fields(ROUND)];
   __shared__ F128 tables[row_table_fields(ROUND)];
-  __shared__ F128 high_theta;
   __shared__ OuterRowArgs s_args;
   __shared__ F128 s_sums[kAccs];
   init_row_weights(args, weights);
@@ -658,8 +657,7 @@ __global__ void __launch_bounds__(kBlockThreads, AT_ONE ? 1 : 2)
   if (threadIdx.x < uint32_t(kAccs)) s_sums[threadIdx.x] = {0, 0};
   const bool is_patch_block = blockIdx.x >= args.regular_blocks;
   if (!is_patch_block) {
-    if (threadIdx.x == 0u) high_theta = f128_mul(weights.high[0], weights.theta);
-    build_row_tables<ROUND>(weights, high_theta, scaled, tables, args.resident_words != 0u);
+    build_row_tables<ROUND>(weights, weights.high_theta, scaled, tables, args.resident_words != 0u);
   } else {
     __syncthreads();
   }
@@ -685,12 +683,13 @@ __global__ void __launch_bounds__(kBlockThreads, AT_ONE ? 1 : 2)
           const bool lt = (flag & kFlagLessThan) != 0u;
           F128 m[kAccs];
           if constexpr (ROUND == 0u) {
-            row_cycle_first<AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m);
+            row_cycle_first<AT_ONE>(tables, weights.high_theta, a, b, cw, rk, lt, m);
           } else if constexpr (ROUND <= 3u) {
-            row_cycle_pairs<ROUND, AT_ONE>(tables, high_theta, a, b, cw, rk, lt, m, resident);
+            row_cycle_pairs<ROUND, AT_ONE>(tables, weights.high_theta, a, b, cw, rk, lt, m,
+                                           resident);
           } else if constexpr (ROUND == 4u) {
             row_cycle_chunks<4, AT_ONE>(tables, tables + RowChunks<4>::SCALED, weights.theta,
-                                        high_theta, a, b, cw, rk, lt, m);
+                                        weights.high_theta, a, b, cw, rk, lt, m);
           } else {
             row_cycle_chunks<5, AT_ONE>(tables, tables, weights.theta, weights.theta, a, b, cw, rk,
                                         lt, m);
@@ -712,7 +711,7 @@ __global__ void __launch_bounds__(kBlockThreads, AT_ONE ? 1 : 2)
         }
       }
     } else {
-      outer_rows_untiled_pass<ROUND, AT_ONE>(&s_args, &weights, tables, high_theta, s_sums);
+      outer_rows_untiled_pass<ROUND, AT_ONE>(&s_args, &weights, tables, weights.high_theta, s_sums);
     }
   } else {
     outer_rows_patch_pass<ROUND, AT_ONE>(&s_args, &weights, s_sums);
