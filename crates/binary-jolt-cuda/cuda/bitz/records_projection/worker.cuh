@@ -111,21 +111,7 @@ struct ResidentNode {
     using bjc_bitz::Status;
     ResidentBlock block;
     if (const auto status = validate()) return status;
-    if constexpr (Op == ResidentOp::QueryColumns) {
-      if (index != statistics.index) return unsigned(Status::Order);
-      return unsigned(source.columns(*front,statistics));
-    } else if constexpr (Op == ResidentOp::PrepareStatistics) {
-      if (index != statistics.index) return unsigned(Status::Order);
-      return unsigned(source.prepare(*front,statistics));
-    } else if constexpr (Op == ResidentOp::ProduceStatistics) {
-      if (index != statistics.index) return unsigned(Status::Order);
-      return unsigned(source.produce(*front,statistics));
-    } else if constexpr (Op == ResidentOp::Statistics) {
-      if (index != statistics.index) return unsigned(Status::Order);
-      if (!front->current_tiles(statistics) || !source.valid(*front,statistics))
-        return unsigned(Status::Stale);
-      return unsigned(front->fold_statistics(statistics,block));
-    } else if constexpr (Op == ResidentOp::Columns) {
+    if constexpr (Op == ResidentOp::Columns) {
       if (index != front->level || index >= front->input.shape.levels)
         return unsigned(Status::Order);
       if (leases && !attach(2*index,front->dimensions-front->pending_rows))
@@ -228,23 +214,3 @@ struct ResidentNode {
 
 #include "front_writer.cuh"
 #include "completion.cuh"
-
-#ifndef BJC_TREE_HOST
-template<ResidentOp Op>
-__global__ void __launch_bounds__(bjc::REDUCE_THREADS)
-resident_worker_op(ResidentNode* node, unsigned* fault) {
-  if (!forest_rank()) {
-    node->accepted = node->admit(fault,unsigned(Op));
-  }
-  forest_sync();
-  const bool admitted = node->accepted;
-  forest_sync();
-  if (!admitted) return;
-  const unsigned result = node->run_op<Op>();
-  forest_sync();
-  if (!forest_rank()) {
-    const unsigned status = Op == ResidentOp::Columns ? node->complete(result) : result;
-    if (status) bjc_records::latch(fault,status);
-  }
-}
-#endif

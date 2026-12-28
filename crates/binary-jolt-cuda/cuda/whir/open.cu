@@ -654,22 +654,3 @@ extern "C" int binary_jolt_launch_whir_regenerate(cudaStream_t stream,
   binary_jolt_whir_regenerate<<<args->blocks, THREADS, 0, stream>>>(*args);
   return int(cudaGetLastError());
 }
-
-extern "C" int binary_jolt_preload_whir_open() {
-  return binary_jolt_preload(
-      binary_jolt_whir_dense_fold,
-      binary_jolt_whir_dense_fold_coefficients,
-      binary_jolt_whir_coefficients,
-      binary_jolt_whir_scalar_bridge_coefficients<1>,
-      binary_jolt_whir_scalar_bridge_coefficients<2>,
-      binary_jolt_whir_reduce,
-      binary_jolt_whir_bridge_tables,
-      binary_jolt_whir_bridge_weight<1>,
-      binary_jolt_whir_bridge_weight<2>,
-      binary_jolt_whir_expand_samples,
-      binary_jolt_whir_sample_weight,
-      binary_jolt_whir_sample_answers,
-      binary_jolt_whir_query_tables,
-      binary_jolt_whir_query_tiles,
-      binary_jolt_whir_regenerate);
-}

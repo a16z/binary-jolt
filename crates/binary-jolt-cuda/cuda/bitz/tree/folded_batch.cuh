@@ -731,9 +731,6 @@ BJC_BATCH BatchStatus batch_finish_leaves(BatchCursor& b, BatchStep step) {
 #include "bitz/records_projection/worker.cuh"
 #include "bitz/records_projection/forest/writer.cuh"
 
-#if defined(BJC_TREE_HOST) || defined(BJC_BITZ_TREE_TEST)
-#include "bitz/records_projection/forest/slot_test.cuh"
-#endif
 #undef BJC_BATCH
 } // namespace bjc_tree
 #ifndef BJC_TREE_HOST
@@ -797,36 +794,6 @@ extern "C" int binary_jolt_bitz_forest_step(cudaStream_t stream, void* workspace
   }
   auto* w = static_cast<ForestWriter*>(workspace);
   void* args[] = {&w,&fault,&index};
-  return launch_cooperative_bitz(stream,kernel,args,op,max_blocks);
-}
-
-extern "C" int binary_jolt_launch_bitz_resident(cudaStream_t stream, void* packet,
-                                                unsigned* fault, unsigned op, unsigned max_blocks) {
-  using namespace bjc_tree;
-  if (!packet || !fault || uint64_t(packet) % alignof(ResidentNode) ||
-      uint64_t(fault) % alignof(unsigned)) return int(cudaErrorInvalidValue);
-  const void* kernel = nullptr;
-  switch (ResidentOp(op)) {
-    case ResidentOp::Statistics:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::Statistics>);
-      break;
-    case ResidentOp::Columns:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::Columns>);
-      break;
-    case ResidentOp::PrepareStatistics:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::PrepareStatistics>);
-      break;
-    case ResidentOp::ProduceStatistics:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::ProduceStatistics>);
-      break;
-    case ResidentOp::QueryColumns:
-      kernel = reinterpret_cast<const void*>(resident_worker_op<ResidentOp::QueryColumns>);
-      break;
-    default:
-      return int(cudaErrorInvalidValue);
-  }
-  auto* node = static_cast<ResidentNode*>(packet);
-  void* args[] = {&node,&fault};
   return launch_cooperative_bitz(stream,kernel,args,op,max_blocks);
 }
 #endif
