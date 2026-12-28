@@ -1,8 +1,6 @@
 #[cfg(any(test, feature = "test-utils"))]
 use super::component_map::{covers, ComponentMapError};
 use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor, ZK_BACKEND};
-#[cfg(any(test, feature = "test-utils"))]
-use binary_jolt_arith::Configuration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -67,8 +65,8 @@ impl DescriptorFields {
         }
     }
 
-    /// The Single route of a public single RV64I row of the scheduled ZK set whose trace
-    /// exponents all have a checked schedule row.
+    /// The Single route of a public single ZK row of the scheduled set outside BitZ (no M
+    /// or Xbigint) whose trace exponents all have a checked schedule row.
     #[cfg(any(test, feature = "test-utils"))]
     pub(super) fn scheduled_zk_route(&self) -> Result<Option<Route>, ComponentMapError> {
         let Ok(set) = u8::try_from(self.parameter_set) else {
@@ -77,7 +75,8 @@ impl DescriptorFields {
         if self.commitment_backend != ZK_BACKEND
             || self.continuation_scope != ContinuationScope::SingleOnly
             || self.program_modes != 1
-            || self.configuration != Configuration::RV64I
+            || self.configuration.m()
+            || self.configuration.xbigint()
         {
             return Ok(None);
         }

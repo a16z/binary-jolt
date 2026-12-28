@@ -433,6 +433,9 @@ following coefficient sequence after the main block.
   `G+129` for the certificate. Advice, auxiliary and boundary sources
   have `carry_0=0`. A version 1 public Single without advice or reserved
   classes has `W = 64 + n_bc + T` and `J_bits = 0`, with `n_bc = log_K_bytecode`.
+  The entry refuses a front that reserves any record class, since this layout
+  prices none. Every configuration outside BitZ shares the RV64I row: without
+  reservations, Xgf128, Xkeccak or both add one send pad to `G`, which `R` covers.
   Every admitted `n_bc` gives the same `ceil(W/128)`, and the trace rows price the
   padding-bit run at `n_bc = 1`, its longest. With `G + I` at its admitted
   maximum (see "Ordinary layout") and `R = 70`, one row per `log_T` prices the

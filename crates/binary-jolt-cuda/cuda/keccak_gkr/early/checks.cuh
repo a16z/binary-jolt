@@ -144,7 +144,7 @@ BJK_LOCAL bool address(const Part& p, unsigned row, F128& sum) {
 
 BJK_LOCAL F128 coefficient(const Part& p, unsigned selector) {
   if (selector == 0) return p.input->lane;
-  if (selector == 1) return {1,0};
+  if (selector == 1) return guarded_one();
   if (selector == 2) return scratch(p).constant;
   return p.result->draws[selector-3];
 }
@@ -177,7 +177,7 @@ BJK_LOCAL void tables(const Part& p) {
   }
   if (!tid()) {
     s.constant = constant;
-    s.prefix = {1,0};
+    s.prefix = guarded_one();
     const auto& in = *p.input;
     const F128 source[] = {zero(),in.weights[0],in.weights[1],in.count,in.link,r.address};
     for (unsigned m=0; m<members; ++m) {
@@ -243,6 +243,7 @@ BJK_LOCAL void bind_row(const Part& p, unsigned k, unsigned i, Row& r) {
 
 // Raw nodes are polynomial-basis integers, not powers or repeated additions.
 BJK_LOCAL F128 small(F128 a, unsigned x) {
+  if (x == 1) return a;
   return f128_mul(a, F128{x, 0});
 }
 
