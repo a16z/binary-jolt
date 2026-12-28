@@ -51,19 +51,27 @@ pub(super) struct CachedChildAdvice {
     pub(super) row_shape: ChildRowShape,
 }
 
+pub(super) type AdviceResult = Result<Arc<CachedChildAdvice>, u64>;
+
+pub(super) enum AdviceLookup {
+    NotQueued,
+    Ready(AdviceResult),
+    Disconnected,
+}
+
 pub(super) enum ChildAdvice {
-    Pending(Receiver<Option<Arc<CachedChildAdvice>>>),
-    Resolved(Option<Arc<CachedChildAdvice>>),
+    Pending(Receiver<AdviceResult>),
+    Resolved(Option<AdviceResult>),
 }
 
 impl ChildAdvice {
-    pub(super) fn resolve(&mut self) -> Option<Arc<CachedChildAdvice>> {
+    pub(super) fn resolve(&mut self) -> AdviceLookup {
         if let Self::Pending(rx) = self {
-            *self = Self::Resolved(rx.recv().ok().flatten());
+            *self = Self::Resolved(rx.recv().ok());
         }
         match self {
-            Self::Resolved(entry) => entry.clone(),
-            Self::Pending(_) => None,
+            Self::Resolved(Some(result)) => AdviceLookup::Ready(result.clone()),
+            Self::Resolved(None) | Self::Pending(_) => AdviceLookup::Disconnected,
         }
     }
 }
@@ -158,6 +166,7 @@ fn compute_recursive_child_advice(
 pub(super) struct BaseAdviceCache {
     slots: Mutex<Vec<Option<Arc<Mutex<ChildAdvice>>>>>,
     panicked: Arc<AtomicBool>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl BaseAdviceCache {
@@ -172,14 +181,24 @@ impl BaseAdviceCache {
         }
     }
 
-    pub(super) fn get(&self, index: usize) -> Option<Arc<CachedChildAdvice>> {
-        let cell = self.slots.lock().ok()?.get(index)?.clone()?;
-        let entry = cell.lock().ok()?.resolve();
-        entry
+    pub(super) fn get(&self, index: usize) -> AdviceLookup {
+        let Ok(slots) = self.slots.lock() else {
+            return AdviceLookup::Disconnected;
+        };
+        let Some(cell) = slots.get(index).and_then(Option::as_ref).cloned() else {
+            return AdviceLookup::NotQueued;
+        };
+        drop(slots);
+        cell.lock()
+            .map_or(AdviceLookup::Disconnected, |mut entry| entry.resolve())
     }
 
     pub(super) fn is_panicked(&self) -> bool {
         self.panicked.load(Ordering::Acquire)
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
     }
 }
 
@@ -200,7 +219,7 @@ fn join_or_unwind<T>(handle: Option<ScopedJoinHandle<'_, T>>) {
     }
 }
 
-type AdviceJob = (bool, Vec<u8>, SyncSender<Option<Arc<CachedChildAdvice>>>);
+type AdviceJob = (bool, Vec<u8>, SyncSender<AdviceResult>);
 
 /// Single background worker pre-computing base and recursive child advice off the critical path.
 pub(super) struct AdviceWorker<'scope> {
@@ -218,23 +237,24 @@ impl<'scope> AdviceWorker<'scope> {
     ) -> Self {
         Self::spawn_with(scope, move |is_base, bytes| {
             if is_base {
-                compute_base_child_advice(bytes, base_admission).ok()
+                compute_base_child_advice(bytes, base_admission)
             } else {
-                compute_recursive_child_advice(bytes, node_admission).ok()
+                compute_recursive_child_advice(bytes, node_admission)
             }
         })
     }
 
     fn spawn_with<'env>(
         scope: &'scope Scope<'scope, 'env>,
-        compute: impl Fn(bool, &[u8]) -> Option<CachedChildAdvice> + Send + 'env,
+        compute: impl Fn(bool, &[u8]) -> Result<CachedChildAdvice, u64> + Send + 'env,
     ) -> Self {
         let panicked = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
         let cache = Arc::new(BaseAdviceCache {
             slots: Mutex::new(Vec::new()),
             panicked: Arc::clone(&panicked),
+            stopped: Arc::clone(&stop),
         });
-        let stop = Arc::new(AtomicBool::new(false));
         let (tx, handle) = rayon::current_thread_index()
             .is_none()
             .then(|| {
@@ -293,16 +313,12 @@ impl<'scope> AdviceWorker<'scope> {
         self.stop.store(true, Ordering::Release);
         drop(self.tx.take());
     }
-
-    pub(super) fn finish(&mut self) {
-        self.cancel();
-        join_or_unwind(self.handle.take());
-    }
 }
 
 impl Drop for AdviceWorker<'_> {
     fn drop(&mut self) {
-        self.finish();
+        self.cancel();
+        join_or_unwind(self.handle.take());
     }
 }
 
@@ -489,18 +505,9 @@ impl<R> PreparedHandle<'_, R> {
         self.cancel.store(true, Ordering::Release);
     }
 
-    fn join(mut self) -> PreparedWork<R> {
-        match self.handle.take() {
-            Some(h) => h.join().unwrap_or_else(|p| resume_unwind(p)),
-            None => PreparedWork {
-                attempt: NodeAttempt {
-                    interval: self.interval.clone(),
-                    ..NodeAttempt::default()
-                },
-                children: Vec::new(),
-                outcome: PreparedOutcome::Failed("cancelled", "prepared node cancelled".into()),
-            },
-        }
+    fn join(mut self) -> Result<PreparedWork<R>, PlanError> {
+        let handle = self.handle.take().ok_or(PlanError::Order)?;
+        Ok(handle.join().unwrap_or_else(|p| resume_unwind(p)))
     }
 }
 
@@ -536,11 +543,21 @@ pub(super) struct EarlyContext<'env, I> {
     pub(super) parent_span: Span,
 }
 
-fn predict_base_overflow(shapes: &[ChildRowShape], interval: &Range<usize>) -> bool {
-    interval.len() >= 2
+fn base_dag_job(interval: Range<usize>) -> DagJob {
+    DagJob {
+        interval,
+        retry: false,
+        children: Vec::new(),
+        can_split: false,
+    }
+}
+
+fn predicted_left_job(shapes: &[ChildRowShape], interval: &Range<usize>) -> Option<DagJob> {
+    (interval.len() >= 2
         && shapes
             .get(interval.clone())
-            .is_some_and(|group| estimate_node_rows(group) > host_row_cap())
+            .is_some_and(|group| estimate_node_rows(group) > host_row_cap()))
+    .then(|| base_dag_job(interval.start..(interval.start + interval.len() / 2)))
 }
 
 fn spawn_worker<'scope, 'env, P: NodeProver>(
@@ -591,19 +608,13 @@ where
         .is_none()
         .then(|| P::prepare_ahead(None))
         .flatten()?;
-    let spawn_one = |name: &str, range: Range<usize>| {
+    let spawn_one = |name: &str, job: DagJob| {
         let requests: Vec<Vec<u8>> = chunks
-            .get(range.clone())?
+            .get(job.interval.clone())?
             .iter()
             .map(|c| c.request.clone())
             .collect();
         let (owned_ctx, advice) = (context.to_vec(), Arc::clone(&ctx.base_advice));
-        let job = DagJob {
-            interval: range,
-            retry: false,
-            children: Vec::new(),
-            can_split: false,
-        };
         spawn_worker::<P>(
             scope,
             name,
@@ -617,16 +628,10 @@ where
             },
         )
     };
-    let first = spawn_one("jolt-node-early", interval.clone())?;
-    let spec = predict_base_overflow(shapes, &interval)
-        .then(|| {
-            spawn_one(
-                "jolt-node-spec",
-                interval.start..(interval.start + interval.len() / 2),
-            )
-            .map(|h| (interval, h))
-        })
-        .flatten();
+    let first = spawn_one("jolt-node-early", base_dag_job(interval.clone()))?;
+    let spec = predicted_left_job(shapes, &interval)
+        .and_then(|job| spawn_one("jolt-node-spec", job))
+        .map(|h| (interval, h));
     Some(EarlyStart { first, spec })
 }
 
@@ -649,16 +654,22 @@ impl<I> Clone for SharedInputs<'_, I> {
 impl<I> Copy for SharedInputs<'_, I> {}
 
 fn resolve_advice(
-    cached: Option<Arc<CachedChildAdvice>>,
+    cached: AdviceLookup,
     base_advice: Option<&BaseAdviceCache>,
     compute: impl FnOnce() -> Result<CachedChildAdvice, u64>,
 ) -> NodeResult<Arc<CachedChildAdvice>> {
     match cached {
-        Some(entry) => Ok(entry),
-        None if base_advice.is_some_and(BaseAdviceCache::is_panicked) => {
+        AdviceLookup::Ready(result) => Ok(result.map_err(PackError::from)?),
+        AdviceLookup::NotQueued | AdviceLookup::Disconnected
+            if base_advice.is_some_and(BaseAdviceCache::is_panicked) =>
+        {
             Err("advice worker panicked".into())
         }
-        None => Ok(Arc::new(compute().map_err(PackError::from)?)),
+        AdviceLookup::NotQueued => Ok(Arc::new(compute().map_err(PackError::from)?)),
+        AdviceLookup::Disconnected if base_advice.is_some_and(BaseAdviceCache::is_stopped) => {
+            Err("advice worker cancelled".into())
+        }
+        AdviceLookup::Disconnected => Err("advice worker disconnected".into()),
     }
 }
 
@@ -680,7 +691,7 @@ fn pack_base_slice(
         let index = start + offset;
         attempt.child_intervals[offset] = [index, index + 1];
         entries.push(resolve_advice(
-            base_advice.and_then(|c| c.get(index)),
+            base_advice.map_or(AdviceLookup::NotQueued, |c| c.get(index)),
             base_advice,
             || compute_base_child_advice(body, base_admission),
         )?);
@@ -795,19 +806,10 @@ fn spawn_spec_for<'scope, 'env, P: NodeProver>(
 where
     P::Request: 'scope,
 {
-    if !predict_base_overflow(shared.chunk_shapes, parent) {
-        return None;
-    }
-    let job = DagJob {
-        interval: parent.start..(parent.start + parent.len() / 2),
-        retry: false,
-        children: Vec::new(),
-        can_split: false,
-    };
     spawn_worker::<P>(
         scope,
         "jolt-node-spec",
-        job,
+        predicted_left_job(shared.chunk_shapes, parent)?,
         shared.image,
         shared.tree.clone(),
         P::prepare_ahead(None)?,
@@ -921,7 +923,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     tracing::info_span!("recursion.node", start = iv.start, end = iv.end, retry);
                 let work = match pending {
                     Ok(Pending(_, _, _, handle)) => {
-                        let mut w = handle.join();
+                        let mut w = handle.join()?;
                         w.attempt.retry = retry;
                         w
                     }
@@ -1017,7 +1019,7 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_
                     Err((_, error)) => {
                         if let Some(Pending(aid, _, _, handle)) = ahead.take() {
                             handle.cancel();
-                            let w = handle.join();
+                            let w = handle.join()?;
                             drop(w.outcome);
                             dag.restore_job(aid, w.children);
                         }
@@ -1103,12 +1105,12 @@ mod tests {
         let entered_worker = Arc::clone(&entered);
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             thread::scope(|scope| {
-                let mut worker = AdviceWorker::spawn_with(scope, move |is_base, _| {
+                let worker = AdviceWorker::spawn_with(scope, move |is_base, _| {
                     if is_base {
                         let _ = entered_worker.wait();
                         panic!("advice worker boom");
                     }
-                    None
+                    Err(FRAME)
                 });
                 let cache = worker.base_cache();
                 worker.submit_base(0, b"first".to_vec());
@@ -1121,16 +1123,15 @@ mod tests {
                     let second = cache.get(1);
                     let rec_entry = rec.resolve();
                     (
-                        first.is_none(),
-                        second.is_none(),
-                        rec_entry.is_none(),
+                        matches!(first, AdviceLookup::Disconnected),
+                        matches!(second, AdviceLookup::Disconnected),
+                        matches!(rec_entry, AdviceLookup::Disconnected),
                         cache.is_panicked(),
                     )
                 });
                 let _ = entered.wait();
                 let result = waiter.join().expect("waiter must not hang");
                 assert_eq!(result, (true, true, true, true));
-                worker.finish();
             });
         }));
         let payload = outcome.expect_err("advice worker panic must propagate");
@@ -1143,6 +1144,120 @@ mod tests {
             message.contains("advice worker boom"),
             "unexpected panic: {message}"
         );
+    }
+
+    // keep: (b) a returned advice worker error reaches the caller via PackError::from without
+    // repeating the work inline, while unqueued children compute inline and cancellation stays distinct
+    #[test]
+    #[expect(
+        clippy::expect_used,
+        reason = "assert worker error caching, inline-only fallback, and cancel distinction"
+    )]
+    fn advice_worker_error_propagates_without_repeating_work() -> PipelineResult<()> {
+        const BASE_ERR: u64 = 0x1234;
+        const REC_ERR: u64 = 0x5678;
+        const INLINE_ERR: u64 = 0x9ABC;
+        let base_row = rows::scoped_eth_block(RV64IM_ALL_XBIGINT)?;
+        let base_admission = Admission::admit(
+            DescriptorPolicy::with_continuations(CHUNK_CAP),
+            &base_row.encode(),
+        )?;
+        let base_calls = Arc::new(AtomicUsize::new(0));
+        let rec_calls = Arc::new(AtomicUsize::new(0));
+        let inline_calls = AtomicUsize::new(0);
+        let hold = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+
+        thread::scope(|scope| {
+            let (bc, rc, h, r) = (
+                Arc::clone(&base_calls),
+                Arc::clone(&rec_calls),
+                Arc::clone(&hold),
+                Arc::clone(&release),
+            );
+            let mut worker = AdviceWorker::spawn_with(scope, move |is_base, bytes| {
+                if !is_base {
+                    let _ = rc.fetch_add(1, Ordering::AcqRel);
+                    return Err(REC_ERR);
+                }
+                if bytes == b"hold" {
+                    let _ = h.wait();
+                    let _ = r.wait();
+                    return Err(BASE_ERR);
+                }
+                let _ = bc.fetch_add(1, Ordering::AcqRel);
+                Err(BASE_ERR)
+            });
+            let cache = worker.base_cache();
+            worker.submit_base(0, b"bad-base".to_vec());
+            let mut rec = worker
+                .submit_recursive(b"bad-rec".to_vec())
+                .expect("recursive job submitted");
+
+            for _ in 0..2 {
+                let mut attempt = NodeAttempt {
+                    interval: 0..1,
+                    ..NodeAttempt::default()
+                };
+                let err = pack_base_slice(
+                    &[b"bad-base"],
+                    &base_admission,
+                    Some(&cache),
+                    b"ctx",
+                    &mut attempt,
+                )
+                .err()
+                .expect("cached base worker error must surface");
+                assert_eq!(
+                    err.downcast_ref::<PackError>(),
+                    Some(&PackError::Invalid(BASE_ERR))
+                );
+                let rec_err = resolve_advice(rec.resolve(), Some(&cache), || {
+                    let _ = inline_calls.fetch_add(1, Ordering::AcqRel);
+                    Err(INLINE_ERR)
+                })
+                .err()
+                .expect("cached recursive worker error must surface");
+                assert_eq!(
+                    rec_err.downcast_ref::<PackError>(),
+                    Some(&PackError::Invalid(REC_ERR))
+                );
+            }
+            assert_eq!(base_calls.load(Ordering::Acquire), 1);
+            assert_eq!(rec_calls.load(Ordering::Acquire), 1);
+            assert_eq!(inline_calls.load(Ordering::Acquire), 0);
+
+            // An unqueued child computes inline once.
+            let inline_err = resolve_advice(cache.get(99), Some(&cache), || {
+                let _ = inline_calls.fetch_add(1, Ordering::AcqRel);
+                Err(INLINE_ERR)
+            })
+            .err()
+            .expect("unqueued child must compute inline");
+            assert_eq!(
+                inline_err.downcast_ref::<PackError>(),
+                Some(&PackError::Invalid(INLINE_ERR))
+            );
+            assert_eq!(inline_calls.load(Ordering::Acquire), 1);
+
+            // A cancelled queued child returns a distinct non-PackError without running inline.
+            worker.submit_base(1, b"hold".to_vec());
+            let _ = hold.wait();
+            worker.submit_base(2, b"dropped".to_vec());
+            worker.cancel();
+            let _ = release.wait();
+            let cancel_err = resolve_advice(cache.get(2), Some(&cache), || {
+                let _ = inline_calls.fetch_add(1, Ordering::AcqRel);
+                Err(INLINE_ERR)
+            })
+            .err()
+            .expect("cancelled queued child must fail without inline fallback");
+            assert!(cancel_err.downcast_ref::<PackError>().is_none());
+            assert!(cancel_err.to_string().contains("cancelled"));
+            assert_eq!(base_calls.load(Ordering::Acquire), 1);
+            assert_eq!(inline_calls.load(Ordering::Acquire), 1);
+        });
+        Ok(())
     }
 
     type DispatchRecord = (Range<usize>, ChildKind, Vec<Range<usize>>);
@@ -1604,7 +1719,7 @@ mod tests {
         let mut observed_events = 0_usize;
         let mut saw_attempt_counters = false;
         thread::scope(|scope| -> PipelineResult<()> {
-            let mut worker = AdviceWorker::spawn(scope, &base_admission, &node_admission);
+            let worker = AdviceWorker::spawn(scope, &base_admission, &node_admission);
             for (index, bytes) in chunk_requests.iter().enumerate() {
                 worker.submit_base(index, bytes.clone());
             }
@@ -1659,7 +1774,6 @@ mod tests {
             };
             let root = nodes.run_dag(TreeDag::from_plan(plan), early)?;
             assert_eq!(root.proof.interval, 0..4);
-            worker.finish();
             Ok(())
         })?;
         // [0, 2] adopted from early and [2, 4] prepared ahead; only root [0, 4] used full prepare.
@@ -1725,7 +1839,7 @@ mod tests {
             let mut node_callbacks = Vec::new();
             let mut failed_overflows = Vec::new();
             chunks = thread::scope(|scope| -> PipelineResult<Vec<ChunkRequest>> {
-                let mut worker = AdviceWorker::spawn(scope, &base_admission, &node_admission);
+                let worker = AdviceWorker::spawn(scope, &base_admission, &node_admission);
                 for (index, bytes) in chunk_requests.iter().enumerate() {
                     worker.submit_base(index, bytes.clone());
                 }
@@ -1770,7 +1884,6 @@ mod tests {
                 };
                 let root = nodes.run_dag(TreeDag::from_plan(plan_five()?), early)?;
                 assert_eq!(root.proof.interval, 0..5);
-                worker.finish();
                 Ok(driver.chunks)
             })?;
             assert_eq!(node_callbacks, expected_nodes);

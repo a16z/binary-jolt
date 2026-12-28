@@ -329,7 +329,6 @@ where
     }
     drop(base);
     let root = tracing::info_span!("recursion.nodes").in_scope(|| run.dispatch(&mut driver))?;
-    run.advice_worker.finish();
     let count = run.chunk_count.ok_or("missing recursion schedule")?;
     Ok((root, count, driver))
 }
@@ -530,7 +529,6 @@ impl<P: NodeProver> Drop for Run<'_, '_, P> {
         }
         self.advice_worker.cancel();
         drop(self.early.take());
-        self.advice_worker.finish();
     }
 }
 

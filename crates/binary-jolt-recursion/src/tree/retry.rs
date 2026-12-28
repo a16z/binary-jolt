@@ -1,12 +1,12 @@
 //! Dynamic recursion tree state and budget-retry transitions. Keep the grouping,
 //! not the old frames, when a parent consumes its children.
 
-use std::{cmp::Reverse, sync::Arc};
+use std::cmp::Reverse;
 
 use binary_jolt_verifier::join::union::MAX_NODE_CHILDREN;
 
 use super::{
-    attempt::{CachedChildAdvice, ChildAdvice},
+    attempt::{AdviceLookup, ChildAdvice},
     budget_midpoint, over_budget, Error, NodeProof, PipelineResult, Plan, PlanError, Range,
     WidePlan,
 };
@@ -20,8 +20,10 @@ pub(super) struct Output {
 }
 
 impl Output {
-    pub(super) fn resolve_advice(&mut self) -> Option<Arc<CachedChildAdvice>> {
-        self.advice.as_mut().and_then(ChildAdvice::resolve)
+    pub(super) fn resolve_advice(&mut self) -> AdviceLookup {
+        self.advice
+            .as_mut()
+            .map_or(AdviceLookup::NotQueued, ChildAdvice::resolve)
     }
 }
 
