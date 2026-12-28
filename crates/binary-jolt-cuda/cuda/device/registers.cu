@@ -74,6 +74,27 @@ __device__ __forceinline__ F128 lift_nibble_lut(const F128 (&lut)[16][16], uint6
   return acc;
 }
 
+__device__ __forceinline__ F128 lift_nibble_lut_narrow(const F128 (&lut)[16][16], uint64_t word) {
+  F128 acc = {0, 0};
+  uint32_t lo = uint32_t(word);
+  if (lo) {
+#pragma unroll 1
+    for (unsigned i = 0; i < 8; ++i) {
+      acc = f128_add(acc, lut[i][lo & 15u]);
+      lo >>= 4;
+    }
+  }
+  uint32_t hi = uint32_t(word >> 32);
+  if (hi) {
+#pragma unroll 1
+    for (unsigned i = 8; i < 16; ++i) {
+      acc = f128_add(acc, lut[i][hi & 15u]);
+      hi >>= 4;
+    }
+  }
+  return acc;
+}
+
 __device__ __forceinline__ F128 load_inc_hi(const F128* directory, const uint64_t* inc_hi,
                                             const F128 (&lut)[16][16], uint64_t cycle,
                                             uint32_t live_gf) {
@@ -186,6 +207,7 @@ __device__ __forceinline__ F128 bind_u64_pair(uint64_t w0, uint64_t w1, F128 r,
   return f128_add(lo, mul(r, lift_nibble_lut(lut, diff_w)));
 }
 
+template <bool Narrow = false>
 __device__ __forceinline__ F128 bind_half_32_raw(const uint64_t* from, uint64_t base, F128 r,
                                                  unsigned lane, const F128 (&lut)[16][16],
                                                  F128Mul mul) {
@@ -196,9 +218,13 @@ __device__ __forceinline__ F128 bind_half_32_raw(const uint64_t* from, uint64_t 
   const uint64_t lo_w = odd ? recv : v0;
   const uint64_t hi_w = odd ? v1 : recv;
   const uint64_t diff_w = lo_w ^ hi_w;
-  F128 bound = lo_w ? lift_nibble_lut(lut, lo_w) : F128{0, 0};
+  F128 bound =
+      lo_w ? (Narrow ? lift_nibble_lut_narrow(lut, lo_w) : lift_nibble_lut(lut, lo_w)) : F128{0, 0};
   if (__any_sync(kFull, diff_w != 0)) {
-    if (diff_w != 0) bound = f128_add(bound, mul(r, lift_nibble_lut(lut, diff_w)));
+    if (diff_w != 0) {
+      const F128 d = Narrow ? lift_nibble_lut_narrow(lut, diff_w) : lift_nibble_lut(lut, diff_w);
+      bound = f128_add(bound, mul(r, d));
+    }
   }
   const unsigned src = lane < 16 ? 2 * lane : 2 * (lane - 16) + 1;
   return shuffle_from(bound, src);
@@ -207,13 +233,8 @@ __device__ __forceinline__ F128 bind_half_32_raw(const uint64_t* from, uint64_t 
 __device__ __forceinline__ F128 bind_quarter_32_raw(const uint64_t* from, uint64_t base, F128 r0,
                                                     F128 r1, unsigned lane,
                                                     const F128 (&lut)[16][16], F128Mul mul) {
-  F128 h0 = {0, 0}, h1 = {0, 0};
-#pragma unroll 1
-  for (unsigned k = 0; k < 2; ++k) {
-    const F128 v = bind_half_32_raw(from, base + 64u * k, r0, lane, lut, mul);
-    if (k == 0) h0 = v;
-    else h1 = v;
-  }
+  const F128 h0 = bind_half_32_raw<true>(from, base, r0, lane, lut, mul);
+  const F128 h1 = bind_half_32_raw<true>(from, base + 64, r0, lane, lut, mul);
   return bind_pair_32(h0, h1, r1, lane, mul);
 }
 

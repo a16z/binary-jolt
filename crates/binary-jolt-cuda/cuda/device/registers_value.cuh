@@ -240,6 +240,16 @@ __device__ __forceinline__ void value_pair_cycle0_hoisted(
 }
 
 template <bool Shared>
+struct ValueSlotStorage {
+  uint32_t unused;
+};
+
+template <>
+struct ValueSlotStorage<true> {
+  F128 data[kBlockThreads];
+};
+
+template <bool Shared>
 struct ValueVecStorage {
   uint32_t unused;
 };
@@ -333,6 +343,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   __shared__ F128 inc_lut[16][16];
   __shared__ ValueVecStorage<CYCLE >= 1> ga_storage;
   __shared__ ValueVecStorage<true> gb_storage;
+  __shared__ ValueSlotStorage<CYCLE == 2> slot_storage;
   const uint32_t t = threadIdx.x, warp = t >> 5, lane = t & 31;
   if (t < File<BITS>::REGISTERS) weights[t] = a.constants[2 + t];
   if (lane < 8u) warp_totals[warp][lane] = {0, 0};
@@ -375,14 +386,9 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         const uint64_t out_base = 2 * pair_base;
         const uint64_t elem_base = 4 * pair_base;
         F128 low[3], high[3];
-        F128 u0 = {0, 0}, u1 = {0, 0};
-#pragma unroll 1
-        for (unsigned k = 0; k < 2; ++k) {
-          const F128 u = bind_half_32_raw(a.inc, elem_base + 64u * k, r0, lane, inc_lut, mul);
-          if (k == 0) u0 = u;
-          else u1 = u;
-        }
-        pair_32(u0, u1, lane, low[2], high[2]);
+        pair_32(bind_half_32_raw(a.inc, elem_base, r0, lane, inc_lut, mul),
+                bind_half_32_raw(a.inc, elem_base + 64, r0, lane, inc_lut, mul), lane, low[2],
+                high[2]);
         const auto* op_pairs = reinterpret_cast<const uint2*>(a.operands);
         const uint2 op0 = op_pairs[out_base + lane];
         const uint2 op1 = op_pairs[out_base + 32 + lane];
@@ -397,32 +403,34 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         const uint64_t out_base = 2 * pair_base;
         const uint64_t elem_base = 8 * pair_base;
         F128 low[3], high[3];
-        F128 u0 = {0, 0}, u1 = {0, 0};
-#pragma unroll 1
-        for (unsigned k = 0; k < 2; ++k) {
-          const F128 u =
-              bind_quarter_32_raw(a.inc, elem_base + 128u * k, r0, r1, lane, inc_lut, mul);
-          if (a.out[0] != nullptr) a.out[2][out_base + 32u * k + lane] = u;
-          if (k == 0) u0 = u;
-          else u1 = u;
+        {
+          const F128 u0 = bind_quarter_32_raw(a.inc, elem_base, r0, r1, lane, inc_lut, mul);
+          if (a.out[0] != nullptr) a.out[2][out_base + lane] = u0;
+          slot_storage.data[t] = u0;
         }
-        pair_32(u0, u1, lane, low[2], high[2]);
+        const F128 u1 = bind_quarter_32_raw(a.inc, elem_base + 128, r0, r1, lane, inc_lut, mul);
+        if (a.out[0] != nullptr) a.out[2][out_base + 32 + lane] = u1;
+        pair_32(slot_storage.data[t], u1, lane, low[2], high[2]);
         const auto* op_quads = reinterpret_cast<const uint4*>(a.operands);
-        const uint4 q0 = op_quads[out_base + lane];
-        uint32_t sbits = (!writes(q0.x)) | ((!writes(q0.y)) << 1) | ((!writes(q0.z)) << 2) |
-                         ((!writes(q0.w)) << 3);
-        const F128 rd0 = bind_if_diff(bind_rd_pair<BITS>(q0.x, q0.y, weights, r0, mul),
-                                      bind_rd_pair<BITS>(q0.z, q0.w, weights, r0, mul), r1, mul);
-        const uint4 q1 = op_quads[out_base + 32 + lane];
-        sbits |= ((!writes(q1.x)) << 4) | ((!writes(q1.y)) << 5) | ((!writes(q1.z)) << 6) |
-                 ((!writes(q1.w)) << 7);
-        const F128 rd1 = bind_if_diff(bind_rd_pair<BITS>(q1.x, q1.y, weights, r0, mul),
-                                      bind_rd_pair<BITS>(q1.z, q1.w, weights, r0, mul), r1, mul);
-        if (a.out[0] != nullptr) {
-          a.out[0][out_base + lane] = rd0;
-          a.out[0][out_base + 32 + lane] = rd1;
+        uint32_t sbits;
+        {
+          const uint4 q0 = op_quads[out_base + lane];
+          sbits = (!writes(q0.x)) | ((!writes(q0.y)) << 1) | ((!writes(q0.z)) << 2) |
+                  ((!writes(q0.w)) << 3);
+          const F128 rd0 = bind_if_diff(bind_rd_pair<BITS>(q0.x, q0.y, weights, r0, mul),
+                                        bind_rd_pair<BITS>(q0.z, q0.w, weights, r0, mul), r1, mul);
+          if (a.out[0] != nullptr) a.out[0][out_base + lane] = rd0;
+          slot_storage.data[t] = rd0;
         }
-        pair_32(rd0, rd1, lane, low[0], high[0]);
+        {
+          const uint4 q1 = op_quads[out_base + 32 + lane];
+          sbits |= ((!writes(q1.x)) << 4) | ((!writes(q1.y)) << 5) | ((!writes(q1.z)) << 6) |
+                   ((!writes(q1.w)) << 7);
+          const F128 rd1 = bind_if_diff(bind_rd_pair<BITS>(q1.x, q1.y, weights, r0, mul),
+                                        bind_rd_pair<BITS>(q1.z, q1.w, weights, r0, mul), r1, mul);
+          if (a.out[0] != nullptr) a.out[0][out_base + 32 + lane] = rd1;
+          pair_32(slot_storage.data[t], rd1, lane, low[0], high[0]);
+        }
         const F128 s0 =
             bind_if_diff(bind_store_pair((sbits & 1u) != 0, (sbits & 2u) != 0, r0),
                          bind_store_pair((sbits & 4u) != 0, (sbits & 8u) != 0, r0), r1, mul);
