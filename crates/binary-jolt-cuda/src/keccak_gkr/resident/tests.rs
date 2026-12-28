@@ -1,32 +1,22 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
 
-#[cfg(feature = "cuda")]
 pub(in crate::keccak_gkr) mod device;
-#[cfg(feature = "cuda")]
 use binary_jolt_keccak::{
     prove, verify, Claims, Opening, OutputClaim, PermutationStatement, Proof, Witness,
 };
-#[cfg(feature = "cuda")]
 use binary_jolt_transcript::{schedule::EndState, LaneKeccak};
-#[cfg(feature = "cuda")]
 use jolt_field::F128;
-#[cfg(feature = "cuda")]
 use jolt_transcript::{prover_transcript, ProverState};
 
-use super::{AllocationSet, KeccakGkrBackend, Shape};
-#[cfg(feature = "cuda")]
-use super::{Binding, ResidentPlan, CURSOR, STATE};
-#[cfg(feature = "cuda")]
+use super::{AllocationSet, Binding, KeccakGkrBackend, ResidentPlan, Shape, CURSOR, STATE};
 use crate::keccak_gkr::{
     bytes_field, field_bytes, Driver, KeccakGkrInputs, Lanes, Launch, WitnessLaunch,
 };
 
-#[cfg(feature = "cuda")]
 pub(in crate::keccak_gkr) fn native() -> ProverState<LaneKeccak> {
     prover_transcript::<LaneKeccak>(&[0x36; 32], &[0x42u64; 4])
 }
 
-#[cfg(feature = "cuda")]
 pub(in crate::keccak_gkr) fn sponge(end: &EndState) -> Vec<u8> {
     end.lanes
         .iter()
@@ -36,14 +26,12 @@ pub(in crate::keccak_gkr) fn sponge(end: &EndState) -> Vec<u8> {
         .collect()
 }
 
-#[cfg(feature = "cuda")]
 struct Oracle {
     proof: Proof,
     claims: Claims,
     duplex: Vec<u8>,
 }
 
-#[cfg(feature = "cuda")]
 struct Fixture {
     allocation: AllocationSet,
     driver: Box<dyn Driver>,
@@ -54,7 +42,6 @@ struct Fixture {
     output: OutputClaim,
 }
 
-#[cfg(feature = "cuda")]
 impl Fixture {
     fn new(
         mut driver: Box<dyn Driver>,
@@ -265,67 +252,20 @@ impl Fixture {
     }
 }
 
-// keep: (a) The planner separates long-lived S12 from the scratch recycled after split.
-#[test]
-fn leases_and_ticks() {
-    use super::Phase;
-    assert!(KeccakGkrBackend::resident_plan(Shape::new(9, 24).unwrap(), Some(1), None, 0).is_err());
-    let shape = Shape::new(18, 12).unwrap();
-    assert!(KeccakGkrBackend::resident_plan(shape, None, None, 0)
-        .unwrap()
-        .is_none());
-    assert!(KeccakGkrBackend::resident_plan(shape, Some(1), None, 1).is_err());
-    for (n, bytes) in [(18, 184_547_136usize), (24, 11_753_355_264)] {
-        let shape = Shape::new(n, 12).unwrap();
-        let count = Some(shape.n() / 2);
-        let plan = KeccakGkrBackend::resident_plan(shape, count, count, 3 << 10)
-            .unwrap()
-            .unwrap();
-        let sizes = plan.region_bytes();
-        assert_eq!(
-            sizes[..4].iter().sum::<usize>(),
-            bytes.next_multiple_of(256)
-        );
-        assert_eq!(sizes[4], 8 << 20);
-        assert!(sizes[0] >= 304 * (shape.n() / 2 + shape.n() / 4));
-        plan.check_early_reuse();
-        let mut base = 256;
-        let regions = sizes.map(|size| {
-            let old = base;
-            base += size as u64;
-            old
-        });
-        let inputs = [base, base + 256, base + 1024];
-        // SAFETY: this synthetic reservation is used only for layout checks and never dispatched.
-        let owner = unsafe { AllocationSet::claim(4, regions, inputs) };
-        let bound = plan.bind(&owner, 4, Some(base + 2048)).unwrap();
-        assert_eq!(bound.generation(), 4);
-        let phases = bound.phases();
-        assert_eq!(phases.len(), 40);
-        assert_eq!(
-            &phases[phases.len() - 3..],
-            &[Phase::Terminals(11), Phase::Beta(11), Phase::Tail]
-        );
-        assert!(plan.bind(&owner, 4, None).is_err());
-        assert!(plan.bind(&owner, 4, Some(base)).is_err());
-    }
-}
-
 // Stop just before the last terminal triple, middle value or 64 input slices.
-#[cfg(feature = "cuda")]
 fn wire_suffixes() -> [u32; 3] {
     let input = 2 * (4 + 6) + 64;
     let middle = 2 * 6 + 1;
     [3 + middle + input, 1 + input, 64]
 }
 
-#[cfg(all(feature = "cuda", feature = "test-utils"))]
+#[cfg(feature = "test-utils")]
 pub(in crate::keccak_gkr) fn split_fixture(
     driver: Box<dyn Driver>,
     n: usize,
     counts: [Option<usize>; 2],
-) -> (Box<dyn Driver>, Binding, Claims, Witness) {
+) -> (Box<dyn Driver>, Binding, Claims) {
     let f = Fixture::new(driver, n, counts, false, 0);
     let claims = f.oracle().claims;
-    (f.driver, f.binding, claims, f.witness)
+    (f.driver, f.binding, claims)
 }

@@ -1,6 +1,5 @@
 #undef BJC_CLMAD_OPERAND_BARRIER
 #include "round.cuh"
-#include "preload.cuh"
 #include "reduce.cuh"
 
 using namespace bjc_sparse;
@@ -843,19 +842,4 @@ extern "C" int binary_jolt_launch_bitz_sparse_reply(void* stream, const F128* sr
     binary_jolt_sparse_interpolate<<<1, 32, 0, static_cast<cudaStream_t>(stream)>>>(
         src, dst, coefficient, *matrix, width);
     return int(cudaGetLastError());
-}
-
-extern "C" int binary_jolt_preload_bitz_sparse() {
-    return int(binary_jolt_preload(
-        binary_jolt_bitz_sparse_clear,
-        binary_jolt_bitz_sparse_initialize<true>, binary_jolt_bitz_sparse_initialize<false>,
-        binary_jolt_bitz_sparse_prepare<true>, binary_jolt_bitz_sparse_prepare<false>,
-        binary_jolt_bitz_sparse_cmp_bit<false>, binary_jolt_bitz_sparse_cmp_bit<true>,
-        binary_jolt_bitz_sparse_cmp_pos<false>, binary_jolt_bitz_sparse_cmp_pos<true>,
-        binary_jolt_bitz_sparse_cmp_body<true, false>, binary_jolt_bitz_sparse_cmp_body<true, true>,
-        binary_jolt_bitz_sparse_cmp_body<false, false>, binary_jolt_bitz_sparse_cmp_body<false, true>,
-        binary_jolt_bitz_sparse_dec_bit, binary_jolt_bitz_sparse_dec_pos,
-        binary_jolt_bitz_sparse_dec_body<true>, binary_jolt_bitz_sparse_dec_body<false>,
-        binary_jolt_bitz_sparse_reduce, binary_jolt_bitz_sparse_finish,
-        binary_jolt_sparse_draw, binary_jolt_sparse_interpolate));
 }
