@@ -224,7 +224,7 @@ __device__ __forceinline__ F128 pair_moment(const F128* tables, uint32_t u, uint
       value = f128_add(
           value, tables[256u * p + (((u >> (4u * p)) & 15u) | (((v >> (4u * p)) & 15u) << 4))]);
   } else {
-#pragma unroll
+#pragma unroll 1
     for (uint32_t y = 0; y < P::ABOVE; ++y) {
       const F128* table = tables + y * P::PER_Y;
       const uint32_t ul = (u >> (8u * y)) & 15u, uh = (u >> (8u * y + 4u)) & 15u;
