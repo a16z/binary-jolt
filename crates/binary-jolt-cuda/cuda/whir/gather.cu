@@ -3,8 +3,6 @@
 #include <cstdint>
 #include <cuda_runtime.h>
 
-#include "preload.cuh"
-
 constexpr unsigned THREADS = 256;
 constexpr uint64_t MAX_BLOCKS = 4096;
 constexpr uint64_t DIGEST_WORDS = 4;
@@ -97,15 +95,4 @@ extern "C" int binary_jolt_launch_whir_oracle_gather(cudaStream_t stream,
     default: return int(cudaErrorInvalidValue);
   }
   return int(cudaGetLastError());
-}
-
-extern "C" int binary_jolt_preload_whir_gather() {
-  return binary_jolt_preload(
-      binary_jolt_whir_digest_gather,
-      binary_jolt_whir_oracle_gather<2>,
-      binary_jolt_whir_oracle_gather<4>,
-      binary_jolt_whir_oracle_gather<8>,
-      binary_jolt_whir_oracle_gather<16>,
-      binary_jolt_whir_oracle_gather<32>,
-      binary_jolt_whir_oracle_gather<64>);
 }

@@ -201,18 +201,6 @@ impl Shape {
         self.declare_auxiliary_whir(source)
     }
 
-    /// Declares one slot that each of the stream's auxiliary sources can use in turn.
-    #[cfg(test)]
-    pub(crate) fn auxiliary_whir_sources(&mut self, sources: &[AuxSource]) -> Result<(), Refusal> {
-        if let Some((first, rest)) = sources.split_first() {
-            if self.continuation_auxiliary.is_some() || !self.continuation_cuts.is_empty() {
-                return Err(Refusal::AuxiliaryWhirDeclared);
-            }
-            let _ = self.declare_auxiliary_slots(first, rest)?;
-        }
-        Ok(())
-    }
-
     pub(crate) fn declare_auxiliary_whir(
         &mut self,
         source: &AuxSource,

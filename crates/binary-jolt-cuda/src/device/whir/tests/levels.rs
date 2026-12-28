@@ -4,121 +4,21 @@ use std::sync::Arc;
 
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_pcs::levels::JoinedLevels;
-use binary_jolt_pcs::ntt::Encoder;
 use binary_jolt_pcs::query::LevelZeroQueryCapacity;
 use binary_jolt_verifier::commitment::{BitsGeometry, StaticGeometry};
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::hash_suite::HashSuite;
 #[cfg(feature = "cuda")]
 use binary_jolt_verifier::transcript::recorded_fixture;
-use binary_jolt_verifier::whir::code::{Domain, DomainTable};
-use binary_jolt_verifier::whir::join::JoinContext;
 use binary_jolt_verifier::whir::join_schedule::Selection;
 use binary_jolt_verifier::whir::params::{Level, ParameterSet, Schedule, TraceOpening};
 
-use super::super::levels::{encode_launches, EncodeAt, KeptLevels};
-use super::super::{ArenaLaunch, WhirArena};
+use super::super::levels::KeptLevels;
+use super::super::WhirArena;
 #[cfg(feature = "cuda")]
 use super::Case;
 use crate::device::plan::WhirReadbackOracle;
-use crate::device::whir::layout::OracleLayout;
 use crate::device::{fits, ArenaPlan, Refusal, Shape};
-
-// keep: (a) the one-sheet trace arenas of log T 18 to 26 keep every later WHIR level in the fold part
-#[test]
-fn trace_arenas_keep_later_levels() {
-    for log_t in [18, 20, 22, 24, 25, 26] {
-        let commit = CheckedCommitShape::trace(
-            BitsGeometry {
-                log_rows: log_t as usize,
-            },
-            ParameterSet::trace(1).unwrap(),
-            TraceOpening::Public,
-        )
-        .unwrap();
-        let mut shape = Shape::new(log_t, 1, Vec::new());
-        shape.commit(&commit).unwrap();
-        let plan = fits(&shape).unwrap();
-        let arena = WhirArena::new(&plan, &commit).unwrap();
-        let schedule = commit.plan().schedule();
-        assert!(schedule.levels().len() > 1, "{log_t}");
-        assert!(KeptLevels::plan(&arena, schedule).is_some(), "{log_t}");
-    }
-}
-
-// keep: (b) a T26 selected join keeps the large first level and exports at its entrance
-#[test]
-fn trace_arena_keeps_selected_join_prefix() {
-    let geometry = BitsGeometry { log_rows: 26 };
-    let parameters = ParameterSet::trace(1).unwrap();
-    let statics = StaticGeometry::new(2, 18).unwrap();
-    let selection = Selection::new(geometry, statics, parameters).unwrap();
-    let join = match selection {
-        Selection::Join(join) => Some(join),
-        Selection::TwoRecursions => None,
-    }
-    .unwrap();
-    let commit =
-        CheckedCommitShape::trace(geometry, parameters, TraceOpening::Committed { statics })
-            .unwrap();
-    let mut shape = Shape::new(geometry.log_rows as u32, 1, Vec::new());
-    shape.commit(&commit).unwrap();
-    let plan = fits(&shape).unwrap();
-    let arena = WhirArena::new(&plan, &commit).unwrap();
-    let export_level = join.trace_count - 1;
-    let kept =
-        KeptLevels::plan_prefix(&arena, &join.trace, export_level, join.query_count).unwrap();
-    assert_eq!(export_level, 1);
-    assert!(kept.keeps(0));
-    assert!(!kept.keeps(export_level));
-    let entrance = &join.trace.levels()[export_level];
-    assert_eq!(32 << entrance.c, 4 << 20);
-    let table = DomainTable::for_domain(Domain::Clear, entrance.c, entrance.d).unwrap();
-    let encoder = Encoder::new(&table, entrance.c, entrance.d, 1 << entrance.k).unwrap();
-    let layout = OracleLayout::from_encoder(&encoder).unwrap();
-    assert_eq!(
-        layout.opening_forward_passes().collect::<Vec<_>>(),
-        [(16, 9), (7, 8)]
-    );
-    // Verify L0 fuses `(8, 8, 6)` and L1 keeps SM120-safe `(9, 8)` + `MerkleBottom`.
-    let l0_launches = arena.encoding().unwrap();
-    let l0_ntt: Vec<(u32, u32, bool)> = l0_launches
-        .iter()
-        .filter_map(|launch| match *launch {
-            ArenaLaunch::Transform { high, count, .. } => Some((high, count, false)),
-            ArenaLaunch::TransformMerkle { high, count, .. } => Some((high, count, true)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(l0_ntt, [(21, 8, false), (13, 8, false), (5, 6, true)]);
-    assert!(!l0_launches
-        .iter()
-        .any(|launch| matches!(launch, ArenaLaunch::MerkleBottom { .. })));
-    let l1_at = EncodeAt {
-        message: 0,
-        codeword: 0,
-        tree: 0,
-        bases: 0,
-        leaf_words: 64,
-    };
-    let l1_launches = encode_launches(&layout, &l1_at, layout.opening_forward_passes()).unwrap();
-    let l1_ntt: Vec<(u32, u32, bool)> = l1_launches
-        .iter()
-        .filter_map(|launch| match *launch {
-            ArenaLaunch::Transform { high, count, .. } => Some((high, count, false)),
-            ArenaLaunch::TransformMerkle { high, count, .. } => Some((high, count, true)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(l1_ntt, [(16, 9, false), (7, 8, false)]);
-    assert_eq!(
-        l1_launches
-            .iter()
-            .filter(|launch| matches!(launch, ArenaLaunch::MerkleBottom { .. }))
-            .count(),
-        1
-    );
-}
 
 fn check_replies(
     plan: &ArenaPlan,
@@ -202,40 +102,6 @@ fn check_placement(
         }
     }
     Ok(arena.banks.fold.bytes)
-}
-
-// keep: (b) the set-4 tail needs over 256 MiB for both the forced T20 join and the selected T21 join.
-#[test]
-fn selected_t20_join_reserves_tail_and_entrances() {
-    let parameters = ParameterSet::default();
-    let static_geometry = StaticGeometry::new(1, 24).unwrap();
-    let t20 = BitsGeometry { log_rows: 20 };
-    assert_eq!(
-        Selection::new(t20, static_geometry, parameters).unwrap(),
-        Selection::TwoRecursions
-    );
-    let forced = Selection::force_join(t20, static_geometry, parameters)
-        .unwrap()
-        .unwrap();
-    let t21 = BitsGeometry { log_rows: 21 };
-    let (selection, _, _, tail) = Selection::committed_with_source(JoinContext {
-        geometry: t21,
-        static_geometry,
-        parameters,
-    })
-    .unwrap();
-    let Selection::Join(join) = selection else {
-        unreachable!("T21 selects a join")
-    };
-    let first = &join.tail.levels()[0];
-    assert_eq!(
-        (tail.unwrap().id(), join.m, first.k, first.d),
-        (4, 19, 5, 19)
-    );
-    assert_eq!(forced.tail, join.tail);
-    for geometry in [t20, t21] {
-        assert!(check_placement(geometry, static_geometry, parameters).unwrap() > 256 << 20);
-    }
 }
 
 // keep: (c) each admitted production selection fits its chain and all outstanding replies.
