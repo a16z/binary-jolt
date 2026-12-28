@@ -780,6 +780,10 @@ const _: () = assert!(size_of::<UpdateResultInfo>() == 24);
 /// Captures `enqueue` on `stream` and reuses an instantiated graph via
 /// `cudaGraphExecUpdate` when topology matches, instantiating only on a miss.
 #[cfg(feature = "cuda")]
+#[expect(
+    clippy::not_unsafe_ptr_arg_deref,
+    reason = "opaque CUDA stream handle owned by the caller's device context"
+)]
 pub fn submit_graph(stream: *mut c_void, enqueue: impl FnOnce() -> c_int) -> c_int {
     const UPDATE_FAILURE: Status = 910;
     // SAFETY: caller selected this stream's device and owns exclusive submission on `stream`.
