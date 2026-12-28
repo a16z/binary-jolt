@@ -2,7 +2,7 @@
 
 use super::{
     claims::{
-        disclosed_parity, leaf_claim, level_parity, route_terms, BitClaim, ClaimKind, LeafPoint,
+        disclosed_parity, leaf_claim, level_parity, route_term, BitClaim, ClaimKind, LeafPoint,
         TensorTerm,
     },
     row_source_iter, BitzError, OpenedLeaves,
@@ -347,7 +347,13 @@ impl<'a> Batch<'a> {
     }
 
     fn routed(self, level: usize, claim: BitClaim) -> Result<BitClaim, BitzError> {
-        let terms = route_terms(self.levels, level, claim.terms).ok_or(BitzError::PointShape)?;
+        if self.levels.pad_first().is_none() {
+            return Ok(claim);
+        }
+        let mut terms = Vec::with_capacity(claim.terms.len() + 1);
+        for term in claim.terms {
+            route_term(self.levels, level, term, &mut terms).ok_or(BitzError::PointShape)?;
+        }
         Ok(BitClaim { terms, ..claim })
     }
 
@@ -417,7 +423,7 @@ impl<'a> Batch<'a> {
                 rows: weights,
                 columns: column_point.to_vec(),
             };
-            terms.extend(route_terms(self.levels, index, vec![term]).ok_or(BitzError::PointShape)?);
+            route_term(self.levels, index, term, &mut terms).ok_or(BitzError::PointShape)?;
             add_leaf(&mut value, left)?;
 
             if let Some((shape, right)) = right {

@@ -99,11 +99,13 @@ fn cpu_forests<'w>(
                 weights = root_weights(columns, request.shape)?;
                 previous = Some(request.level);
             }
+            let level = match request.leaves {
+                Leaves::Table(index) => index,
+                Leaves::Merged => request.level,
+            };
             let table = witness
                 .live_leaves(request.leaves)
-                .ok_or(BitzProveError::Table {
-                    level: request.level,
-                })?;
+                .ok_or(BitzProveError::Table { level })?;
             let leaves = BitLeaves::new(
                 table,
                 request.bases,

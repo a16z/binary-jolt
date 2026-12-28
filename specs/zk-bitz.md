@@ -571,12 +571,16 @@ the merged terminal. Tables keep their numbering, and the pad bits are the
 table after the last partial table. The first level of each block and the
 merged terminal take direct row weights, and every other level takes the
 doubling recurrence. The merged terminal's coefficients are the witness
-remainder's, then the pad remainder's, then zeros. The auxiliary input of a
-chain with a pad block has the next power of two of its partial bits as its
-capacity. The prover derives `u_*` and the `lambda_i` as the verifier does,
-by replaying the verifier's prime-field phase on its own body. Until the
-committed quotient lands, the merged terminal discloses its partial `T` as
-the clear terminal does, and the verifier checks `T = u_*` modulo `q`. Until
+remainder's, then the pad remainder's, then zeros. Until the committed
+quotient lands, the auxiliary input of a chain with a pad block has the next
+power of two of its partial bits as its capacity, without the `r` quotient
+bits of step 4 below. The prover's PIOP still discards `theta`, so no
+prover derives `u_*` and the `lambda_i` yet. Only a test derives them as the
+verifier does, by replaying the verifier's prime-field phase on the body of
+the PIOP component alone, since the admitted front rejects a value with pad
+weights. Until the committed quotient lands, the merged terminal
+discloses its partial `T` as the clear terminal does, and the verifier
+checks `T = u_*` modulo `q`. Until
 the pad region of the private trace lands, the claims on the pad bits leave
 the exponent circuit unrouted, and the verifier rejects a bit query value
 with pad weights, since no admitted schedule has a pad block.

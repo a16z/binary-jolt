@@ -123,16 +123,14 @@ fn input_tables(levels: &Levels, index: usize) -> Vec<TableIndex> {
 /// at the tables that `levels` routes it to. The merged terminal's `2^r` rows
 /// split into the witness block's terms, then the pad block's; the rows past
 /// both are virtual zeros with no term.
-pub(super) fn route_terms(
+pub(super) fn route_term(
     levels: &Levels,
     level: usize,
-    terms: Vec<TensorTerm>,
-) -> Option<Vec<TensorTerm>> {
-    let mut routed = Vec::with_capacity(terms.len() + 1);
-    for mut term in terms {
-        if term.table != level {
-            routed.push(term);
-        } else if let (Some(merged), true) = (levels.merged(), level + 1 == levels.len()) {
+    mut term: TensorTerm,
+    routed: &mut Vec<TensorTerm>,
+) -> Option<()> {
+    match levels.merged() {
+        Some(merged) if term.table == level && level + 1 == levels.len() => {
             let mut start = 0usize;
             for (table, log) in merged {
                 let end = start.checked_add(1usize.checked_shl(log.into())?)?;
@@ -145,12 +143,15 @@ pub(super) fn route_terms(
                 });
                 start = end;
             }
-        } else {
-            term.table = levels.input_table(level);
+        }
+        _ => {
+            if term.table == level {
+                term.table = levels.input_table(level);
+            }
             routed.push(term);
         }
     }
-    Some(routed)
+    Some(())
 }
 
 /// `sum of terms = value`. Each claim is a fixed polynomial before its

@@ -11,7 +11,7 @@ use super::{BitzVersion, PlanError};
 use crate::bitz::exponent::batch::Batch;
 #[cfg(test)]
 use crate::bitz::exponent::batch::BatchGeometry;
-#[cfg(any(test, feature = "fixture-generation"))]
+#[cfg(any(test, feature = "test-utils"))]
 use crate::bitz::piop::IntegerPads;
 
 /// Row exponent of a nonterminal level's partial table: a partial is a 128-bit integer, so its
@@ -33,14 +33,14 @@ pub(super) const fn max_levels(n: u8) -> usize {
 /// The pad block of `specs/zk-bitz.md` ("Reduction to one column"): `L` pads of `b + 136` bits,
 /// the pad index on the low axis, both axes rounded up to powers of two. The first split keeps
 /// the whole pad index in its rows.
-#[cfg(any(test, feature = "fixture-generation"))]
+#[cfg(any(test, feature = "test-utils"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PadBlock {
     pub start: u8,
     pub least_split: u8,
 }
 
-#[cfg(any(test, feature = "fixture-generation"))]
+#[cfg(any(test, feature = "test-utils"))]
 impl PadBlock {
     pub(super) fn new(pads: &IntegerPads) -> Result<Self, PlanError> {
         let [least_split, bits] = pads.block_logs();
@@ -373,38 +373,42 @@ impl Levels {
     }
 
     /// A zero-knowledge chain (`specs/zk-bitz.md`, "Reduction to one column"): the witness
-    /// block's splits from `2^n` terms, the pad block's from `2^m` terms with a first split
-    /// of at least `least` rows, then the merged terminal of `2^r` rows, `r` from
-    /// [`merged_rows`]. Every row exponent is at most the version's cap.
+    /// block's splits `witness` from `2^n` terms, the pad block's splits `pads` from the pad
+    /// rectangle of `shape`, then the merged terminal. The pad block splits at least once,
+    /// first with at least `ceil(log2 L)` rows, and every row exponent, the terminal's
+    /// included, is at most `r_log_cap_for(n)`.
     #[cfg(any(test, feature = "test-utils"))]
     pub fn blocks(
-        (n, witness): (u8, &[u8]),
-        (m, pads): (u8, &[u8]),
-        least: u8,
+        n: u8,
+        (witness, pads): (&[u8], &[u8]),
+        shape: &IntegerPads,
         version: &BitzVersion,
     ) -> Result<Self, PlanError> {
+        version.check()?;
         if n > version.log_n_max {
             return Err(PlanError::LayoutTooLarge {
                 needed: n,
                 limit: version.log_n_max,
             });
         }
-        let (mut levels, mut stops) = (Vec::new(), [n, m]);
-        let first = witness.len();
+        let cap = version.r_log_cap_for(n);
+        let PadBlock { start, least_split } = PadBlock::new(shape)?;
+        let (mut levels, mut stops) = (Vec::new(), [n, start]);
         let [witness_stop, pad_stop] = &mut stops;
-        for (stop, rows, least) in [(witness_stop, witness, 1), (pad_stop, pads, least)] {
+        for (stop, rows, least) in [(witness_stop, witness, 1), (pad_stop, pads, least_split)] {
             for (index, &r) in rows.iter().enumerate() {
                 let least = if index == 0 { least } else { 1 };
-                let next = Level::split(*stop, r, least, version.r_log_cap);
+                let next = Level::split(*stop, r, least, cap);
                 levels.push(Level::new(*stop, r, false));
                 *stop = next.ok_or(PlanError::NoSchedule)?;
             }
         }
         let r = merged_rows(stops[0], stops[1])?;
-        if r > version.r_log_cap {
+        if pads.is_empty() || r > cap {
             return Err(PlanError::NoSchedule);
         }
         levels.push(Level::new(r, r, true));
+        let first = witness.len();
         let pad = Some(PadSplit { first, stops });
         Ok(Self { levels, pad })
     }
@@ -414,7 +418,7 @@ impl Levels {
     /// merged terminal reads [`Self::merged`] instead.
     pub fn input_table(&self, index: usize) -> usize {
         match self.pad {
-            Some(pad) if index == pad.first && index + 1 < self.levels.len() => self.levels.len(),
+            Some(pad) if index == pad.first => self.levels.len(),
             _ => index,
         }
     }
@@ -424,16 +428,24 @@ impl Levels {
     pub fn merged(&self) -> Option<[(usize, u8); 2]> {
         let pad = self.pad?;
         let terminal = self.levels.len().checked_sub(1)?;
-        let pads = if pad.first == terminal {
-            self.levels.len()
-        } else {
-            terminal
-        };
-        Some([(pad.first, pad.stops[0]), (pads, pad.stops[1])])
+        Some([(pad.first, pad.stops[0]), (terminal, pad.stops[1])])
     }
 
-    /// The index of the pad block's first level, the merged terminal's when the block has
-    /// no split; none for a chain without a pad block.
+    /// The term exponents of the input tables: the witness block's, then the pad block's for
+    /// a chain with a pad block.
+    pub fn input_logs(&self) -> [Option<u8>; 2] {
+        let witness = match self.pad {
+            Some(pad) if pad.first == 0 => Some(pad.stops[0]),
+            _ => self.first().map(Level::n),
+        };
+        let pads = self
+            .pad
+            .and_then(|pad| self.levels.get(pad.first))
+            .map(|level| level.n);
+        [witness, pads]
+    }
+
+    /// The index of the pad block's first level; none for a chain without a pad block.
     pub fn pad_first(&self) -> Option<usize> {
         self.pad.map(|pad| pad.first)
     }

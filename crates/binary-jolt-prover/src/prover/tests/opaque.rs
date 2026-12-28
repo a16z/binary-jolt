@@ -24,19 +24,20 @@ use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 struct Hidden;
 
 /// Counts the wire values it reads, its auxiliary products and the product
-/// pairs of its terminal checks, and runs the BitZ front over `P`. With
-/// `reject`, it rejects the width-two reads of Keccak GKR events.
+/// pairs of its terminal checks, and runs the BitZ front over a
+/// [`Recording`]. With `reject`, it rejects the width-two reads of Keccak GKR
+/// events.
 #[derive(Default)]
-struct Opaque<P> {
+struct Opaque {
     reads: usize,
     auxiliary: usize,
     pairs: usize,
-    prime: P,
+    prime: Recording,
     reject: bool,
     keccak: bool,
 }
 
-impl<P> ClaimDomain<F128> for Opaque<P> {
+impl ClaimDomain<F128> for Opaque {
     type Value = Hidden;
     type Error = ();
     fn constant(&self, _: F128) -> Hidden {
@@ -69,7 +70,7 @@ impl<P> ClaimDomain<F128> for Opaque<P> {
     }
 }
 
-impl<P: for<'q> PrimeDomain<'q>> StageDomain for Opaque<P> {
+impl StageDomain for Opaque {
     fn private(&mut self, _: F128) -> Result<Hidden, BinaryJoltVerifierError> {
         self.reads += 1;
         Ok(Hidden)
@@ -257,12 +258,8 @@ enum End {
 /// Replays the stages of an honest proof of `prepared` over an opaque domain
 /// and checks that they end at the column-point draw if `column_draw`, and
 /// otherwise at the end of the full clear transcript.
-fn reaches_the_openings<P: for<'q> PrimeDomain<'q> + Default>(
-    prepared: &Prepared,
-    proof: &[u8],
-    column_draw: bool,
-) -> Opaque<P> {
-    let mut opaque = Opaque::<P>::default();
+fn reaches_the_openings(prepared: &Prepared, proof: &[u8], column_draw: bool) -> Opaque {
+    let mut opaque = Opaque::default();
     let (hidden, _) =
         replay_stages_in::<RecordedTranscript, _, _>(request(prepared, proof), &mut opaque)
             .unwrap();
@@ -358,8 +355,8 @@ fn stages_run_over_an_opaque_domain() {
         let prepared = program(configuration, mode, body);
         let proof = proof(&prepared);
         let opaque = match end {
-            End::ColumnDraw => reaches_the_openings::<Recording>(&prepared, &proof, true),
-            End::ColumnPartials => reaches_the_openings::<Recording>(&prepared, &proof, false),
+            End::ColumnDraw => reaches_the_openings(&prepared, &proof, true),
+            End::ColumnPartials => reaches_the_openings(&prepared, &proof, false),
         };
         if let Some(counts) = counts {
             assert_eq!((opaque.reads, opaque.auxiliary, opaque.pairs), counts);
@@ -368,7 +365,7 @@ fn stages_run_over_an_opaque_domain() {
             let verifier = prepared.preprocessing.verifier();
             let checked = inspect_checked(&proof, verifier, &prepared.statement).unwrap();
             assert!(checked.chains().unwrap().has_shared_ticks());
-            let mut rejects = Opaque::<Recording> {
+            let mut rejects = Opaque {
                 reject: true,
                 ..Opaque::default()
             };

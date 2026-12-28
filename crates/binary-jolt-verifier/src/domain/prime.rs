@@ -4,7 +4,7 @@ use crate::bitz::piop::PiopSend;
 use crate::error::BinaryJoltVerifierError;
 use binary_jolt_integer::Residue;
 use jolt_field::Ring;
-use jolt_transcript::{ClaimDomain, ClaimMismatch, ClearDomain};
+use jolt_transcript::{ClaimDomain, ClearDomain};
 
 /// The counterpart of [`StageDomain`](super::StageDomain) under the proof's
 /// modulus: a sent residue is a value that the checks add, scale by public
@@ -33,12 +33,6 @@ pub trait PrimeDomain<'q>: ClaimDomain<Residue<'q>> {
 
     fn sub(&self, x: &Self::Value, y: &Self::Value) -> Self::Value {
         self.add(x, &self.scale(y, -Residue::from_u64(1)))
-    }
-
-    /// `x = c` for a public `c`.
-    fn check_constant(&mut self, x: &Self::Value, c: Residue<'q>) -> Result<(), Self::Error> {
-        let difference = self.sub(x, &self.constant(c));
-        self.check_zero(difference)
     }
 }
 
@@ -73,15 +67,6 @@ impl<'q> PrimeDomain<'q> for ClearDomain {
 
     fn sub(&self, x: &Residue<'q>, y: &Residue<'q>) -> Residue<'q> {
         *x - *y
-    }
-
-    /// Compares without residue operators, so it needs no modulus lease.
-    fn check_constant(&mut self, x: &Residue<'q>, c: Residue<'q>) -> Result<(), ClaimMismatch> {
-        if *x == c {
-            Ok(())
-        } else {
-            Err(ClaimMismatch)
-        }
     }
 }
 

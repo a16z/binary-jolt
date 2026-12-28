@@ -1,9 +1,10 @@
 use super::{integer_pads, pads, Padding};
 use crate::seed::{EventOrdinal, Seed, Streams};
 use binary_jolt_arith::integer::MOpcode;
-use binary_jolt_integer::{Modulus, Residue};
+use binary_jolt_integer::{Modulus, ProofPrime, Residue};
 use binary_jolt_prover::bitz::exponent::{self, BitzWitness};
 use binary_jolt_prover::bitz::piop::{prove_masked, Witness};
+use binary_jolt_prover::bitz::witness::packed_bits;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_verifier::admission::descriptor::DescriptorDigest;
 use binary_jolt_verifier::bitz::auxiliary::AuxSource;
@@ -11,21 +12,26 @@ use binary_jolt_verifier::bitz::exponent::{
     claims::{BitClaim, TensorTerm},
     PublicInput,
 };
+use binary_jolt_verifier::bitz::leaves::query_tensor;
 use binary_jolt_verifier::bitz::piop::{
-    IntegerLayout, IntegerPads, PiopError, PiopSend, MAX_LOG_BITS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS,
+    draw_bits, eq_at_index, sample, IntegerLayout, IntegerPads, PiopError, PiopSend, Support,
+    Window, BATCH_LOSS, INNER_DEGREE, MAX_LOG_BITS, OUTER_DEGREE, RESIDUAL_LOSS, RESIDUAL_ROUNDS,
+    RESIDUAL_SLOTS,
 };
 use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion, Levels};
 use binary_jolt_verifier::bitz::tensor::CoefficientTensor;
-use binary_jolt_verifier::domain::{BatchedTarget, PrimeDomain, StageDomain};
-use binary_jolt_verifier::error::BinaryJoltVerifierError;
+use binary_jolt_verifier::domain::{PrimeDomain, StageDomain};
+use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::proof::stream::Stream;
-use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript, SessionTranscript};
-use binary_jolt_verifier::{ClaimDomain, FieldTranscript};
+use binary_jolt_verifier::transcript::{
+    absorb, absorb_send, absorb_tag, recorded_fixture, Integers128, PreparedTranscript,
+    SessionTranscript,
+};
+use binary_jolt_verifier::FieldTranscript;
 use binary_jolt_zk_common::rows::RowError;
 use binary_jolt_zk_common::{Action, AffineRow, Encoding, EventId, Message, Role, Sends, F128};
 use binary_jolt_zk_verifier::rows::Plan;
-use binary_jolt_zk_verifier::{Counting, PrimeError, PrimeRecording};
-use std::cell::RefCell;
+use binary_jolt_zk_verifier::{Counting, PrimeRecording};
 
 fn event(occurrence: usize, width: usize) -> EventId<'static> {
     EventId {
@@ -106,67 +112,74 @@ fn padding_walks_every_planned_step() {
     assert_eq!(passed.finish(), Err(RowError::Order { ordinal: 0 }));
 }
 
-/// A [`PrimeRecording`] that logs the factors it scales by after the endpoints:
-/// the free cells' weights `eq(rho, 14)` and `eq(rho, 15)` first, and `theta`.
-struct Logged<'q> {
-    inner: PrimeRecording<'q>,
-    factors: RefCell<Vec<Residue<'q>>>,
-}
-
-impl<'q> ClaimDomain<Residue<'q>> for Logged<'q> {
-    type Value = AffineRow<Residue<'q>>;
-    type Error = PrimeError;
-    fn constant(&self, value: Residue<'q>) -> Self::Value {
-        self.inner.constant(value)
-    }
-    fn add(&self, x: &Self::Value, y: &Self::Value) -> Self::Value {
-        self.inner.add(x, y)
-    }
-    fn scale(&self, x: &Self::Value, factor: Residue<'q>) -> Self::Value {
-        self.factors.borrow_mut().push(factor);
-        self.inner.scale(x, factor)
-    }
-    fn define_auxiliary(&mut self, x: Self::Value) -> Result<Self::Value, PrimeError> {
-        self.inner.define_auxiliary(x)
-    }
-    fn product(&mut self, x: Self::Value, y: Self::Value) -> Result<Self::Value, PrimeError> {
-        self.inner.product(x, y)
-    }
-    fn products_into(
-        &mut self,
-        first: (Self::Value, Self::Value),
-        rest: Vec<(Self::Value, Self::Value)>,
-        output: Self::Value,
-    ) -> Result<(), PrimeError> {
-        self.inner.products_into(first, rest, output)
-    }
-    fn check_zero(&mut self, x: Self::Value) -> Result<(), PrimeError> {
-        self.inner.check_zero(x)
-    }
-}
-
-impl<'q> PrimeDomain<'q> for Logged<'q> {
-    fn private(&mut self, wire: Residue<'q>) -> Self::Value {
-        self.inner.private(wire)
-    }
-    fn error(
-        error: PrimeError,
-        mismatch: impl FnOnce() -> BinaryJoltVerifierError,
-    ) -> BinaryJoltVerifierError {
-        PrimeRecording::error(error, mismatch)
-    }
-    fn receive(&mut self, send: PiopSend) {
-        if send == PiopSend::Endpoint {
-            self.factors.borrow_mut().clear();
-        }
-        self.inner.receive(send);
-    }
-    fn free_cells(&self) -> Option<[Self::Value; 2]> {
-        self.inner.free_cells()
-    }
-    fn batched_target(&self, value: &Self::Value) -> Option<BatchedTarget<'q>> {
-        self.inner.batched_target(value)
-    }
+/// `rho` and `theta` of the ZK body `body`, drawn on a fresh fixture
+/// transcript in the order of `specs/zk-bitz.md`: the outer and inner sends,
+/// the residual rounds and endpoints, then the batch.
+fn replayed<'q, T: FieldTranscript<Residue<'q>> + FieldTranscript<Window>>(
+    fq: &ProofPrime<'q>,
+    layout: &IntegerLayout,
+    body: &[u8],
+    t: &mut T,
+) -> (Vec<Residue<'q>>, Residue<'q>) {
+    let mut stream = Stream::new(body, 0);
+    let grind = |t: &mut T, stream: &mut Stream, bits| {
+        let nonce = stream.nonce(GrindBits::new(bits)).unwrap();
+        t.check_public_grind(bits, nonce.map(u64::from)).unwrap();
+    };
+    let draw = |t: &mut T, support| {
+        sample(fq, support, || FieldTranscript::<Window>::challenge(t)).unwrap()
+    };
+    let canonical = |values: &[Residue<'q>]| values.iter().map(|&v| fq.to_canonical(v)).collect();
+    let send = |t: &mut T, stream: &mut Stream, count| {
+        let words: Vec<_> = canonical(&stream.residues(fq, count).unwrap());
+        absorb(t, &Integers128::new(&words, count).unwrap());
+    };
+    let rounds = |t: &mut T, stream: &mut Stream, (count, support, bits)| {
+        (0..count)
+            .map(|_| {
+                let (wire, nonce) = stream.residue_round(fq, GrindBits::new(bits)).unwrap();
+                if support == Support::Restricted {
+                    absorb_send(t, &canonical(&wire));
+                } else {
+                    t.append_values(&wire);
+                }
+                t.check_public_grind(bits, nonce.map(u64::from)).unwrap();
+                draw(t, support)
+            })
+            .collect::<Vec<_>>()
+    };
+    let (slots, field) = (layout.equation_slots(), Support::Field);
+    let price = |loss| draw_bits::<T>(loss).unwrap();
+    grind(t, &mut stream, price(layout.outer_draw_loss()));
+    let _ = (1..layout.log_slots() + slots)
+        .map(|_| draw(t, field))
+        .count();
+    let outer = layout.zerocheck_rounds().unwrap_or(0);
+    let _ = rounds(t, &mut stream, (outer, field, price(OUTER_DEGREE)));
+    send(t, &mut stream, 3 * slots);
+    grind(t, &mut stream, price(1));
+    let _ = (0..3 * slots).map(|_| draw(t, field)).count();
+    let _ = rounds(
+        t,
+        &mut stream,
+        (layout.log_bits(), field, price(INNER_DEGREE)),
+    );
+    send(t, &mut stream, 1);
+    absorb_tag(t, "prime-residual");
+    let restricted = (
+        Support::Restricted,
+        Support::Restricted.bits(fq, RESIDUAL_LOSS),
+    );
+    let rho = rounds(
+        t,
+        &mut stream,
+        (RESIDUAL_ROUNDS, restricted.0, restricted.1.unwrap()),
+    );
+    absorb_send(t, &canonical(&stream.residues(fq, 2).unwrap()));
+    grind(t, &mut stream, field.bits(fq, BATCH_LOSS).unwrap());
+    let theta = draw(t, field);
+    stream.finish().unwrap();
+    (rho, theta)
 }
 
 /// The value of `claim`'s linear form on the bit tables of `tables`.
@@ -188,14 +201,16 @@ fn claimed(claim: &BitClaim, tables: &BitzWitness<'_>) -> F128 {
     claim.terms.iter().map(term).sum()
 }
 
-// keep: (c) an M proof records one batched equation, zero at its sampled pads
-// and broken by each of the last inner pad, P_u, the first residual pad, P_a
-// and P_b, whose weights are theta^3 eq(rho, 14) and theta^4 eq(rho, 15); a
-// send off by one breaks it; both transcripts agree after the batch, and the
-// exponent circuit proves the batched target from the witness and pad blocks
-// with claims that hold on the pad bits; (e) the recording refuses an omitted endpoint, two
-// exchanged sends of equal width and a modulus not below 2^b, and the shape
-// refuses each log past MAX_LOG_BITS, E outside 1..=12 and r_max of 128.
+// keep: (c) an M proof records no row: its bit query equals the clear value
+// at its sampled pads, and each of the last inner pad, P_u, the first residual
+// pad, P_a and P_b breaks it, whose weights are theta^3 eq(rho, 14) and
+// theta^4 eq(rho, 15) for the replayed rho and theta; a send off by one breaks
+// it; both transcripts agree after the batch, and the exponent circuit proves
+// the batched target from the witness and pad blocks at n = 9 and r_max = 9,
+// with claims that hold on the bits; (e) the recording refuses an omitted
+// endpoint, two exchanged sends of equal width and a modulus not below 2^b,
+// and the shape refuses each log past MAX_LOG_BITS, E outside 1..=12 and
+// r_max of 128.
 #[test]
 fn prime_rows_hold_at_the_pads() {
     let mut witness = Witness::default();
@@ -210,7 +225,7 @@ fn prime_rows_hold_at_the_pads() {
         );
         IntegerPads::new(m, e, n, r_max).unwrap()
     };
-    let shape10 = shape(10);
+    let shape9 = shape(9);
     let bound = |(m, e, n, r): (usize, usize, usize, u8)| IntegerPads::new(m, e, n, r).map(drop);
     let (top, slots) = (MAX_LOG_BITS, RESIDUAL_SLOTS);
     for dims in [(top, 1, top, 10), (0, slots, 0, 10), (0, 1, 0, 127)] {
@@ -230,10 +245,10 @@ fn prime_rows_hold_at_the_pads() {
         .unwrap()
         .with_lease(|fq| {
             let mut session = streams.session(Role::Single, 0).unwrap();
-            let events: Vec<_> = shape10.events().collect();
+            let events: Vec<_> = shape9.events().collect();
             let ordinals: Vec<_> = (0..events.len() as u64).map(EventOrdinal::new).collect();
             assert!(integer_pads(&fq, &shape(11), &mut session, &ordinals).is_err());
-            let pads = integer_pads(&fq, &shape10, &mut session, &ordinals).unwrap();
+            let pads = integer_pads(&fq, &shape9, &mut session, &ordinals).unwrap();
             let pool = fq.lease_pool(1).unwrap();
             let run = |sent: &[_]| {
                 let (mut prover, mut output) = (recorded_fixture(b"zk-prime"), Output::default());
@@ -246,76 +261,67 @@ fn prime_rows_hold_at_the_pads() {
                     &mut output,
                 )
                 .unwrap();
-                let mut logged = Logged {
-                    inner: PrimeRecording::new(fq, &shape10).unwrap(),
-                    factors: RefCell::default(),
-                };
+                let mut recording = PrimeRecording::new(fq, &shape9).unwrap();
                 let body = output.into_bytes();
                 let mut stream = Stream::new(&body, 0);
                 let mut verifier = recorded_fixture(b"zk-prime");
                 let query = verifier
-                    .integer_query_stream(&fq, &layout, &mut stream, &mut logged)
+                    .integer_query_stream(&fq, &layout, &mut stream, &mut recording)
                     .unwrap();
                 stream.finish().unwrap();
                 assert_eq!(query.point, proved.point);
-                let batched = logged.batched_target(&query.value).unwrap();
-                let factors = logged.factors.take();
-                logged.check_constant(&query.value, proved.value).unwrap();
-                let rows = logged.inner.finish().unwrap();
-                (rows, (batched, factors, proved.value), [prover, verifier])
+                let batched = recording.batched_target(&query.value).unwrap();
+                assert_eq!(recording.finish().unwrap(), []);
+                let tensor = query_tensor(&fq, &layout, &query).unwrap().tensor;
+                let value = (query.value, proved.value);
+                (value, (batched, tensor, body), [prover, verifier])
             };
-            let at = |rows: &[AffineRow<_>], pads: &[_]| {
-                rows.iter()
-                    .map(|row| row.evaluate(pads, &[]).unwrap() != fq.zero())
-                    .collect::<Vec<_>>()
+            let holds = |(row, value): &(AffineRow<_>, _), pads: &[_]| {
+                row.evaluate(pads, &[]).unwrap() == *value
             };
-            let (honest, (batched, factors, u_value), [mut prover, mut verifier]) =
+            let (honest, (batched, tensor, body), [mut prover, mut verifier]) =
                 run(pads.as_slice());
             let [prover, verifier] =
                 [&mut prover, &mut verifier].map(|t| t.integer_prover_transcript());
             let draw = |t: &mut _| FieldTranscript::<F128>::challenge(t).unwrap();
             assert_eq!(draw(&mut *prover), draw(&mut *verifier));
-            assert_eq!(at(&honest, &pads), [false]);
-            let [pa, pb] = shape10.free_cells();
+            assert!(holds(&honest, &pads));
+            let [pa, pb] = shape9.free_cells();
             let u = pa - 2 * RESIDUAL_ROUNDS - 1;
             for pad in [u - 1, u, u + 1, pa, pb] {
                 let mut moved = pads.clone();
                 moved[pad] = fq.add(moved[pad], fq.one());
-                assert_eq!(at(&honest, &moved), [true]);
+                assert!(!holds(&honest, &moved));
             }
-            let minus_one = fq.sub(fq.zero(), fq.one());
-            let theta = (factors.windows(4).rev())
-                .find(|w| w[0] != minus_one && w.iter().all(|&f| f == w[0]))
-                .unwrap()[0];
+            let mut fixture = recorded_fixture(b"zk-prime");
+            let (rho, theta) = replayed(&fq, &layout, &body, fixture.integer_prover_transcript());
             let power = |k| (0..k).fold(fq.one(), |x, _| fq.mul(x, theta));
+            let cell = |k, cell| fq.mul(power(k), eq_at_index(&fq, &rho, cell));
             assert_eq!(
                 [batched.weights[pa], batched.weights[pb]],
-                [fq.mul(power(3), factors[0]), fq.mul(power(4), factors[1])]
+                [cell(3, 14), cell(4, 15)]
             );
             let mut shifted = pads.clone();
             shifted[0] = fq.add(shifted[0], fq.one());
-            assert_eq!(at(&run(shifted.as_slice()).0, &pads), [true]);
+            assert!(!holds(&run(shifted.as_slice()).0, &pads));
 
-            let [pad_log, bit_log] = shape10.block_logs();
-            let m = pad_log + bit_log;
+            let [pad_log, bit_log] = shape9.block_logs();
             let version = BitzVersion::DEFAULT;
-            let pad_rows = [10, 10];
-            let levels = Levels::blocks((1, &[]), (m, &pad_rows), pad_log, &version).unwrap();
-            let tensor = CoefficientTensor::with_head(vec![u_value, fq.zero()], Vec::new());
-            let weights = CoefficientTensor::pads(&fq, &batched.weights, &shape10).unwrap();
+            let levels = Levels::blocks(9, (&[8], &[9, 9, 9]), &shape9, &version).unwrap();
+            let weights = CoefficientTensor::pads(&fq, &batched.weights, &shape9).unwrap();
             let input = PublicInput {
                 prime: fq,
-                tensor: &tensor.unwrap(),
+                tensor: &tensor,
                 target: batched.target,
                 levels: &levels,
                 pads: Some(&weights),
             };
-            let mut bits = vec![0u64; 1 << (m - 6)];
+            let mut bits = vec![0u64; 1 << (pad_log + bit_log - 6)];
             let mut again = streams.session(Role::Single, 0).unwrap();
             let lanes =
-                (ordinals.iter().zip(shape10.events())).flat_map(|(&ordinal, (_, lanes))| {
+                (ordinals.iter().zip(shape9.events())).flat_map(|(&ordinal, (_, lanes))| {
                     let event = again.event(ordinal).unwrap();
-                    event.integer_pads(shape10.width(), lanes as u64).unwrap()
+                    event.integer_pads(shape9.width(), lanes as u64).unwrap()
                 });
             for (i, lane) in lanes.enumerate() {
                 for j in (0..8 * lane.len()).filter(|j| lane[j / 8] >> (j % 8) & 1 == 1) {
@@ -325,7 +331,8 @@ fn prime_rows_hold_at_the_pads() {
             }
             let root = AuxRoot::planned(&levels, &version).unwrap();
             let source = AuxSource::new(&levels, root.as_ref()).unwrap();
-            let tables = BitzWitness::with_pads(&input, (&[1], &bits), source.as_ref()).unwrap();
+            let x = packed_bits(&layout, &witness).unwrap();
+            let tables = BitzWitness::with_pads(&input, (&x, &bits), source.as_ref()).unwrap();
             let proof = exponent::prove(&input, &tables, prover).unwrap();
             let partials = tables.terminal_partials();
             let claims = binary_jolt_verifier::bitz::exponent::verify(
@@ -341,7 +348,7 @@ fn prime_rows_hold_at_the_pads() {
                 .all(|claim| claimed(claim, &tables) == claim.value));
 
             let replay = |events: &[(PiopSend, usize)]| {
-                let mut recording = PrimeRecording::new(fq, &shape10).unwrap();
+                let mut recording = PrimeRecording::new(fq, &shape9).unwrap();
                 for &(send, lanes) in events {
                     recording.receive(send);
                     for _ in 0..lanes * usize::from(send != PiopSend::Endpoint) {

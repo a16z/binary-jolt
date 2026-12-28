@@ -22,16 +22,20 @@ impl<'q> CoefficientTensor<'q> {
         }
     }
 
-    /// The explicit table `head`, of power-of-two length, on the low
-    /// coordinates; none for an empty one.
-    pub fn with_head(head: Vec<Residue<'q>>, factors: Vec<[Residue<'q>; 2]>) -> Option<Self> {
-        (head.is_empty() || head.len().is_power_of_two()).then_some(Self { head, factors })
+    /// The explicit table `head` on the low coordinates; none unless its
+    /// length is a power of two of at least two.
+    pub(super) fn with_head(
+        head: Vec<Residue<'q>>,
+        factors: Vec<[Residue<'q>; 2]>,
+    ) -> Option<Self> {
+        (head.len() >= 2 && head.len().is_power_of_two()).then_some(Self { head, factors })
     }
 
     /// The pad block of `specs/zk-bitz.md` ("Reduction to one column"): the
     /// pad weights `lambda_i`, zero-extended over the pad-index coordinates
     /// of [`IntegerPads::block_logs`], on the low axis and `2^j mod q` for
-    /// the bit position j on the high axis. None unless `lambda` fits.
+    /// the bit position j on the high axis. None unless `lambda` has one
+    /// weight per pad.
     pub fn pads(
         prime: &ProofPrime<'q>,
         lambda: &[Residue<'q>],
@@ -40,7 +44,7 @@ impl<'q> CoefficientTensor<'q> {
         let [pad_log, bit_log] = pads.block_logs();
         let len = 1usize.checked_shl(pad_log.into())?;
         let mut head = lambda.to_vec();
-        (len >= head.len()).then(|| head.resize(len, prime.zero()))?;
+        (head.len() == pads.residues()).then(|| head.resize(len, prime.zero()))?;
         let mut factors = Vec::with_capacity(bit_log.into());
         let mut power = prime.add(prime.one(), prime.one());
         for _ in 0..bit_log {

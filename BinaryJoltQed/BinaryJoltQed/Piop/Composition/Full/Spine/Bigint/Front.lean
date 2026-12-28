@@ -17,7 +17,7 @@ parts:
    which this file runs on the host's bundle in a front context with no earlier claim
    (`bundleContext`), so the head's proved soundness
    (`Integer.frontContext_bitzFront_round_by_round_sound`) is its certificate there.
-2. **The tail**: the auxiliary commitment (`front.rs:439`), the terminal partials and the
+2. **The tail**: the auxiliary commitment (`front.rs:451`), the terminal partials and the
    exponent forest (`front.rs::verify_exponent`), in shared ticks with the Keccak GKR when
    both run (`chains`). The tail stays an exchange given by the caller: the auxiliary commitment
    adds an oracle that the host's bundle does not hold, so the library's whole front
