@@ -63,7 +63,7 @@ pub struct CycleTables<'a> {
     /// The checked trace: per cycle, the word address with [`STORE`] set at
     /// a store, over the plan's address bits and cycle count.
     pub trace: &'a RamTrace,
-    /// The lifted increment per cycle.
+    /// Packed raw 64-bit increments, two cycles a field (earlier cycle in the low half).
     pub inc: &'a DeviceTable<F128>,
     /// The checked initial words over the plan's address bits.
     pub initial: &'a RamInitial,
@@ -121,7 +121,7 @@ impl<T: Table> CycleRegions<T> {
             && fields(self.trace)
                 .checked_mul(2)
                 .is_some_and(|n| n >= cycles)
-            && fields(self.inc) >= cycles
+            && fields(self.inc).checked_mul(2).is_some_and(|n| n >= cycles)
             && fields(self.lift) == 64
             && fields(self.gamma) >= 1
             && u32::try_from(fields(self.ranges)).is_ok()
@@ -141,7 +141,7 @@ impl<T: Table> CycleRegions<T> {
             weights: step.input(self.table)?,
             chunks: step.input(self.chunks)?,
             entries: 1 << rounds,
-            start: 0,
+            start: step.input(self.lift)?.addr() as u64,
             end: 0,
             point_lo: point_lo_bits(self.address_bits) as u32,
             kind: CYCLE,
@@ -210,13 +210,16 @@ impl<'a> FoldedCycle<'a> {
         ports: &'a Projected,
         built: &'a Built,
         q: Option<&'a DeviceTable<F128>>,
+        dense: &'a DeviceTable<F128>,
     ) -> Result<(i32, u8), Failure> {
-        let kernels = ports.kernels(
-            step,
-            local,
-            Some((built, q)),
-            self.core.plan.member().rounds,
-        )?;
+        let kernels = ports
+            .kernels(
+                step,
+                local,
+                Some((built, q)),
+                self.core.plan.member().rounds,
+            )?
+            .with_dense(step.input(dense)?.cast_mut(), dense.len() as u64);
         self.core.emit(step, &kernels, local)
     }
 

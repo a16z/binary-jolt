@@ -44,6 +44,8 @@ struct PortRound {
     values: *const c_void,
     out: Handle,
     suffix: *const c_void,
+    dense: Handle,
+    dense_cap: u64,
     low_offset: u64,
     high_offset: u64,
     low_bits: u32,
@@ -53,6 +55,8 @@ struct PortRound {
     families: u32,
     value: u32,
 }
+
+const _: () = assert!(size_of::<PortRound>() == 168);
 
 #[derive(Clone, Debug)]
 pub(crate) struct Projected {
@@ -130,6 +134,8 @@ impl Projected {
             project,
             rules: step.input(&self.rules)?,
             shares: step.input(&self.shares)?.cast_mut(),
+            dense: ptr::null_mut(),
+            dense_cap: 0,
             families: (self.shares.len() / 2) as u32,
             log_t: log_t as u32,
             terminal: matches!(local, RamStep::Terminal { first: 0, .. }),
@@ -142,9 +148,19 @@ pub(crate) struct PortKernels {
     project: Option<Project>,
     rules: *const c_void,
     shares: Handle,
+    dense: Handle,
+    dense_cap: u64,
     families: u32,
     log_t: u32,
     terminal: bool,
+}
+
+impl PortKernels {
+    pub(crate) fn with_dense(mut self, dense: Handle, dense_cap: u64) -> Self {
+        self.dense = dense;
+        self.dense_cap = dense_cap;
+        self
+    }
 }
 
 impl Kernels for PortKernels {
@@ -162,6 +178,8 @@ impl Kernels for PortKernels {
             values: ptr::null(),
             out: ptr::null_mut(),
             suffix: ptr::null(),
+            dense: self.dense,
+            dense_cap: self.dense_cap,
             low_offset: 0,
             high_offset: 0,
             low_bits: 0,

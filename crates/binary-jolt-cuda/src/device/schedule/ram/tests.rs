@@ -319,6 +319,7 @@ impl CycleSource for Trace {
 struct Fixture {
     trace: Arc<Trace>,
     memory: Arc<MemoryTrace>,
+    inc_words: Vec<u64>,
     inc: Vec<F128>,
     initial: Vec<(u64, u64)>,
     weights: [F128; 64],
@@ -333,15 +334,17 @@ impl Fixture {
     fn new(bits: usize, log_t: usize, protected: bool, seed: u64) -> Self {
         let trace = Arc::new(Trace::new(bits, log_t, seed));
         let memory = trace.memory();
-        let inc = (0..1u64 << log_t)
+        let weights: [F128; 64] = std::array::from_fn(|b| field(seed << 8 | b as u64));
+        let inc_words: Vec<u64> = (0..1u64 << log_t)
             .map(|j| {
                 if trace.stores[j as usize] {
-                    field(seed << 48 | j)
+                    word(seed << 48 | j)
                 } else {
-                    ZERO
+                    0
                 }
             })
             .collect();
+        let inc = inc_words.iter().map(|&w| lift(&weights, w)).collect();
         let top = 1u64 << bits;
         let mut initial: Vec<_> = [0, 1, top / 2, top - 1]
             .into_iter()
@@ -356,9 +359,10 @@ impl Fixture {
         Self {
             trace,
             memory,
+            inc_words,
             inc,
             initial,
-            weights: std::array::from_fn(|b| field(seed << 8 | b as u64)),
+            weights,
             r_cycle: (0..log_t as u64).map(|k| field(seed << 20 | k)).collect(),
             ranges,
             gamma: field(seed ^ 0xA5),

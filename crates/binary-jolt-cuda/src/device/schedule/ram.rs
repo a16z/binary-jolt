@@ -221,7 +221,8 @@ pub struct SourceArgs {
     /// Output: the final words; cycle: the trace words. Both pack two `u64`
     /// per field, low first.
     words: *const c_void,
-    /// Output: the window's I/O words, packed alike; cycle: `Inc` per cycle.
+    /// Output: the window's I/O words, packed alike; cycle: packed raw 64-bit
+    /// `Inc` words, two per field, low first.
     extra: *const c_void,
     /// Output: the 64 bit-lift weights; cycle: the address point table.
     weights: *const c_void,
@@ -229,6 +230,7 @@ pub struct SourceArgs {
     chunks: *const c_void,
     ports: History,
     entries: u64,
+    /// Output: window start; cycle: device address of the 64 bit-lift weights.
     start: u64,
     end: u64,
     point_lo: u32,
@@ -341,6 +343,7 @@ pub struct ValueArgs {
     params: *const c_void,
     trace: *const c_void,
     inc: *const c_void,
+    inc_map: *const c_void,
     weights: *const c_void,
     challenge0: *const c_void,
     shared_su: [*const c_void; 2],
@@ -373,7 +376,7 @@ const _: () = assert!(size_of::<TerminalArgs>() == 6 * 8 + 2 * 4);
 const _: () = assert!(size_of::<PointArgs>() == (MAX_POINT_BITS + 4) * 8 + 4 * 4);
 const _: () = assert!(size_of::<WordsArgs>() == 7 * 8 + 4 * 4);
 const _: () = assert!(size_of::<ChunkArgs>() == size_of::<SourceArgs>() + 2 * 8 + 2 * 4);
-const _: () = assert!(size_of::<ValueArgs>() == 19 * 8 + 4 * 8 + 8 * 4);
+const _: () = assert!(size_of::<ValueArgs>() == 20 * 8 + 4 * 8 + 8 * 4);
 const _: () = assert!(size_of::<ResetArgs>() == 8);
 
 /// One kernel launch of a RAM step.

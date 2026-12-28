@@ -25,10 +25,13 @@ struct AddressArgs {
 static_assert(sizeof(AddressArgs) == 1848 + 6 * 8);
 
 enum : uint32_t {
-  kFlagWeightsMat = 1u << 0,
+  kFlagExtReadMat = 1u << 0,
   kFlagIncMat = 1u << 1,
   kFlagProtTable = 1u << 2,
+  kFlagProtPortTable = 1u << 3,
 };
+
+using IncLut = F128[16][16];
 
 __host__ __device__ __forceinline__ bool is_occupied(const RamArgs& a) {
   return a.ports.cycles != 0 || a.ports.read_count != 0;
@@ -47,6 +50,13 @@ __device__ __forceinline__ uint64_t live_entries(const RamArgs& a) {
 }
 __device__ __forceinline__ uint64_t live_blocks(const RamArgs& a) {
   return u64(a, 5)[1ull << (a.x[24] - a.x[0] - a.x[1])];
+}
+constexpr uint64_t kBlockHasCkpt = 1ull << 63;
+__device__ __forceinline__ uint64_t block_group(const RamArgs& a, uint64_t b) {
+  return u64(a, 4)[3 * b + 2] & ~kBlockHasCkpt;
+}
+__device__ __forceinline__ bool block_has_ckpt(const RamArgs& a, uint64_t b) {
+  return (u64(a, 4)[3 * b + 2] & kBlockHasCkpt) != 0;
 }
 __device__ __forceinline__ uint64_t* records_mut(const RamArgs& a) {
   const uint32_t bits = a.x[24], phase = a.x[0], phase_end = phase + a.x[1];
@@ -109,8 +119,16 @@ __device__ __forceinline__ F128 global16(const RamArgs& a, uint64_t address, con
 }
 __device__ __forceinline__ F128 delta16(const RamArgs& a, uint64_t r) {
   const bool port = is_occupied(a) && ((r & TAGGED_ROW) != 0);
-  const F128* deltas = port ? reinterpret_cast<const F128*>(a.ports.deltas) : f16(a, 8);
-  return deltas[rec_ref(r)];
+  if (port) return reinterpret_cast<const F128*>(a.ports.deltas)[rec_ref(r)];
+  const uint64_t raw = u64(a, 8)[rec_ref(r)];
+  return raw ? lift(f16(a, 13), raw) : F128{0, 0};
+}
+__device__ __forceinline__ F128 delta16_lut(const RamArgs& a, uint64_t r,
+                                            const F128 (&inc_lut)[16][16]) {
+  const bool port = is_occupied(a) && ((r & TAGGED_ROW) != 0);
+  if (port) return reinterpret_cast<const F128*>(a.ports.deltas)[rec_ref(r)];
+  const uint64_t raw = u64(a, 8)[rec_ref(r)];
+  return raw ? lift_nibble_lut(inc_lut, raw) : F128{0, 0};
 }
 
 __device__ __forceinline__ void atomic_xor_u64(uint64_t* out, uint64_t value) {
@@ -191,55 +209,76 @@ __device__ uint32_t block_exclusive_u32(uint32_t value, uint32_t& total) {
   return before + inclusive - value;
 }
 
-__device__ __forceinline__ F128 load_base_w(const AddressArgs& ext, uint64_t i) {
-  return i < ext.cap_w0 ? ext.buf_w0[i] : ext.buf_w1[i - ext.cap_w0];
-}
-__device__ __forceinline__ void store_base_w(const AddressArgs& ext, uint64_t i, F128 v) {
-  if (i < ext.cap_w0) ext.buf_w0[i] = v;
-  else ext.buf_w1[i - ext.cap_w0] = v;
-}
-
-__device__ __forceinline__ F128 row_cycle_w(const RamArgs& a, uint64_t rec, const F128Mul& mul) {
-  const uint64_t c = rec_ref(rec);
-  const bool stored = rec_store(rec);
-  if (is_occupied(a)) {
-    if (rec & TAGGED_ROW)
-      return stored ? F128{0, 0} : reinterpret_cast<const F128*>(a.ports.reads)[c];
-    return (!stored && (rec & COMPACT_ROW)) ? f16(a, 17)[c] : eq16(a, 9, a.x[5], c, mul);
-  }
-  return (!stored && (rec & TAGGED_ROW)) ? f16(a, 17)[c] : eq16(a, 9, a.x[5], c, mul);
-}
-
 __device__ __forceinline__ F128 load_row_weight(const AddressArgs& ext, const RamArgs& a,
-                                                uint64_t row_idx, uint64_t rec, uint64_t addr,
-                                                bool w_mat, unsigned r_shift, unsigned bit,
-                                                F128 beq, const F128Mul& mul) {
-  if (w_mat) {
-    const F128 bw = load_base_w(ext, row_idx);
-    return bit ? mul(bw, beq) : bw;
+                                                uint64_t rec, uint64_t addr, bool ext_w_mat,
+                                                bool i_mat, unsigned bit, F128 beq,
+                                                const F128Mul& mul) {
+  const bool occ = is_occupied(a);
+  const bool stored = rec_store(rec);
+  const bool port = occ && ((rec & TAGGED_ROW) != 0);
+  const bool phase0 = (a.x[0] == 0);
+  if (stored) {
+    if (port) return {0, 0};
+    if (i_mat) {
+      if (phase0) {
+        const uint32_t c = reinterpret_cast<const uint32_t*>(ext.buf_w0)[rec_ref(rec)];
+        const F128 cw = eq16(a, 9, a.x[5], c, mul);
+        return bit ? mul(cw, beq) : cw;
+      }
+      const F128 bw = ext.buf_w0[rec_ref(rec)];
+      return bit ? mul(bw, beq) : bw;
+    }
+    const F128 cw = eq16(a, 9, a.x[5], rec_ref(rec), mul);
+    return phase0 ? (bit ? mul(cw, beq) : cw) : mul(cw, global16(a, addr, mul));
   }
-  const F128 cw = row_cycle_w(a, rec, mul);
-  return r_shift ? mul(cw, global16(a, addr, mul)) : cw;
+  const uint64_t compact_flag = occ ? COMPACT_ROW : TAGGED_ROW;
+  const bool is_ext_read = port || ((rec & compact_flag) != 0);
+  if (is_ext_read) {
+    if (ext_w_mat) {
+      const F128 bw = ext.buf_w1[rec_ref(rec)];
+      return bit ? mul(bw, beq) : bw;
+    }
+    const F128 cw = port ? reinterpret_cast<const F128*>(a.ports.reads)[rec_ref(rec)]
+                         : f16(a, 17)[rec_ref(rec)];
+    return phase0 ? (bit ? mul(cw, beq) : cw) : mul(cw, global16(a, addr, mul));
+  }
+  const F128 cw = eq16(a, 9, a.x[5], rec_ref(rec), mul);
+  return phase0 ? (bit ? mul(cw, beq) : cw) : mul(cw, global16(a, addr, mul));
 }
 
 __device__ __forceinline__ F128 load_row_delta(const AddressArgs& ext, const RamArgs& a,
                                                uint64_t rec, uint64_t addr, bool i_mat,
-                                               unsigned r_shift, unsigned bit, F128 beq,
+                                               unsigned bit, F128 beq, const IncLut* inc_lut,
                                                const F128Mul& mul) {
+  const bool port = is_occupied(a) && ((rec & TAGGED_ROW) != 0);
+  const bool phase0 = (a.x[0] == 0);
   if (i_mat) {
+    if (phase0) {
+      if (port) {
+        const F128 bi = reinterpret_cast<const F128*>(a.ports.deltas)[rec_ref(rec)];
+        return bit ? mul(bi, beq) : bi;
+      }
+      const uint64_t raw_inc = reinterpret_cast<const uint64_t*>(ext.buf_inc)[rec_ref(rec)];
+      if (!raw_inc) return {0, 0};
+      const F128 bi = lift_nibble_lut(*inc_lut, raw_inc);
+      return bit ? mul(bi, beq) : bi;
+    }
     const F128 bi = ext.buf_inc[rec_ref(rec)];
     return bit ? mul(bi, beq) : bi;
   }
-  const F128 inc = delta16(a, rec);
-  return r_shift ? mul(inc, global16(a, addr, mul)) : inc;
+  const F128 inc = inc_lut ? delta16_lut(a, rec, *inc_lut) : delta16(a, rec);
+  return phase0 ? (bit ? mul(inc, beq) : inc) : mul(inc, global16(a, addr, mul));
 }
 
 __device__ __forceinline__ F128 bind_cells_16(const F128* cells, const F128* b, unsigned binds,
                                               const F128Mul& mul, bool lift_raw,
-                                              const F128* weights) {
+                                              const F128* weights,
+                                              const IncLut* inc_lut = nullptr) {
   auto cell = [&](unsigned i) -> F128 {
     const F128 c = cells[i];
-    return lift_raw ? (c.lo ? lift(weights, c.lo) : F128{0, 0}) : c;
+    if (!lift_raw) return c;
+    if (!c.lo) return {0, 0};
+    return inc_lut ? lift_nibble_lut(*inc_lut, c.lo) : lift(weights, c.lo);
   };
   F128 v = cell(0);
   if (binds == 0) return v;
@@ -252,10 +291,24 @@ __device__ __forceinline__ F128 bind_cells_16(const F128* cells, const F128* b, 
   return bind(mul, v, bind(mul, hi0, hi1, b[1]), b[2]);
 }
 
-__device__ __forceinline__ F128 protected_mask_16(const RamArgs& a, uint64_t key) {
-  const F128* controls = f16(a, 10) + a.x[19];
+constexpr unsigned kMaxProtBounds = 10u;
+constexpr unsigned kMaxProtFields = 1u + 2u * kMaxProtBounds;
+
+__device__ __forceinline__ const F128* load_prot_controls(const RamArgs& a,
+                                                          F128 (&s_ctrl)[kMaxProtFields]) {
+  const F128* global = f16(a, 10) + a.x[19];
+  const unsigned count = a.x[20];
+  if (count > kMaxProtBounds) return global;
+  const unsigned fields = 1u + 2u * count;
+  for (unsigned i = threadIdx.x; i < fields; i += blockDim.x) s_ctrl[i] = global[i];
+  __syncthreads();
+  return s_ctrl;
+}
+
+__device__ __forceinline__ F128 protected_mask_from(const F128* controls, unsigned count,
+                                                    uint64_t key) {
   F128 sum = {0, 0};
-  for (unsigned b = 0; b < a.x[20]; ++b) {
+  for (unsigned b = 0; b < count; ++b) {
     const uint64_t high = controls[1 + 2 * b].lo;
     if (key < high) sum = add(sum, controls[0]);
     else if (key == high) sum = add(sum, controls[2 + 2 * b]);
@@ -263,24 +316,91 @@ __device__ __forceinline__ F128 protected_mask_16(const RamArgs& a, uint64_t key
   return sum;
 }
 
-__device__ void protected_port_writes_16(const RamArgs& a, const F128Mul& mul, F128 (&pw)[4]) {
+__device__ __forceinline__ void protected_mask_pair(const F128* controls, unsigned count,
+                                                    uint64_t base, F128& mask_low,
+                                                    F128& mask_high) {
+  mask_low = {0, 0};
+  mask_high = {0, 0};
+  const F128 gamma = controls[0];
+  const uint64_t base1 = base + 1;
+  for (unsigned b = 0; b < count; ++b) {
+    const uint64_t high = controls[1 + 2 * b].lo;
+    if (base < high) {
+      mask_low = add(mask_low, gamma);
+      if (base1 < high) mask_high = add(mask_high, gamma);
+      else if (base1 == high) mask_high = add(mask_high, controls[2 + 2 * b]);
+    } else if (base == high) {
+      mask_low = add(mask_low, controls[2 + 2 * b]);
+    }
+  }
+}
+
+__device__ void protected_port_writes_16(const AddressArgs& ext, const F128Mul& mul,
+                                         F128 (&pw)[4]) {
+  const auto& a = ext.stage.args;
   if (!a.ports.q || !a.x[20]) return;
-  const auto* occurrences = reinterpret_cast<const uint32_t*>(a.ports.occurrences);
-  const auto* writers = reinterpret_cast<const uint32_t*>(a.ports.writers);
-  const auto* deltas = reinterpret_cast<const F128*>(a.ports.deltas);
+  __shared__ F128 s_ctrl[kMaxProtFields];
+  __shared__ F128 s_ch[10];
+  const unsigned count = a.x[20];
+  const F128* ctrl = load_prot_controls(a, s_ctrl);
   const auto* q = reinterpret_cast<const F128*>(a.ports.q);
   const unsigned bound = a.x[2];
   const F128 q_low = add(F128{1, 0}, q[bound]);
   const uint32_t suffix_lo = (a.x[24] - bound - 1) / 2;
+
+  if (meta_ptr(a)[3] & kFlagProtPortTable) {
+    const unsigned phase_start = a.x[0];
+    const unsigned bit = bound - phase_start;
+    if (bit > 0) {
+      if (threadIdx.x < bit) s_ch[threadIdx.x] = *ext.stage.controls.draws[phase_start + threadIdx.x];
+      __syncthreads();
+    }
+    const uint64_t n_entries = 1ull << (a.x[24] - phase_start);
+    const F128* table = ext.buf_inc + (ext.cap_inc - n_entries);
+    for (uint64_t u = global_thread(); u < n_entries; u += grid_stride()) {
+      const uint64_t suffix = u >> bit, base = suffix & ~1ull;
+      F128 mask_low, mask_high;
+      protected_mask_pair(ctrl, count, base, mask_low, mask_high);
+      if (((mask_low.lo | mask_low.hi) | (mask_high.lo | mask_high.hi)) == 0) continue;
+      const F128 val = table[u];
+      if (!(val.lo | val.hi)) continue;
+      F128 beq{1, 0};
+      for (unsigned m = 0; m < bit; ++m) {
+        const F128 r = s_ch[m];
+        beq = mul(beq, ((u >> m) & 1ull) ? r : add(F128{1, 0}, r));
+      }
+      const F128 q_suffix = eq16(a, 10, suffix_lo, u >> (bit + 1), mul);
+      const F128 scale = mul(bit ? mul(val, beq) : val, q_suffix);
+      const F128 mask_diff = add(mask_low, mask_high);
+      const F128 coeffs[3] = {mul(q_low, mask_low), add(mask_low, mul(q_low, mask_diff)),
+                              mask_diff};
+#pragma unroll
+      for (unsigned i = 0; i < 3; ++i) {
+        const F128 term = mul(scale, coeffs[i]);
+        if (!(suffix & 1)) pw[i] = add(pw[i], term);
+        pw[1 + i] = add(pw[1 + i], term);
+      }
+    }
+    return;
+  }
+
+  const auto* occurrences = reinterpret_cast<const uint32_t*>(a.ports.occurrences);
+  const auto* writers = reinterpret_cast<const uint32_t*>(a.ports.writers);
+  const auto* deltas = reinterpret_cast<const F128*>(a.ports.deltas);
   for (uint64_t w = global_thread(); w < a.ports.writer_count; w += grid_stride()) {
     const uint64_t occurrence = 2ull * writers[w];
-    const uint32_t cycle = occurrences[occurrence], address = occurrences[occurrence + 1];
+    const uint32_t address = occurrences[occurrence + 1];
+    const uint32_t suffix = address >> bound, base = suffix & ~1u;
+    F128 mask_low, mask_high;
+    protected_mask_pair(ctrl, count, base, mask_low, mask_high);
+    if (((mask_low.lo | mask_low.hi) | (mask_high.lo | mask_high.hi)) == 0) continue;
+    const F128 delta = deltas[w];
+    if (!(delta.lo | delta.hi)) continue;
+    const uint32_t cycle = occurrences[occurrence];
     const F128 q_suffix = eq16(a, 10, suffix_lo, address >> (bound + 1), mul);
     const F128 weight = mul(eq16(a, 9, a.x[5], cycle, mul), global16(a, address, mul));
-    const F128 scale = mul(deltas[w], mul(weight, q_suffix));
-    const uint32_t suffix = address >> bound, base = suffix & ~1u;
-    const F128 mask_low = protected_mask_16(a, base);
-    const F128 mask_diff = add(mask_low, protected_mask_16(a, base + 1));
+    const F128 scale = mul(delta, mul(weight, q_suffix));
+    const F128 mask_diff = add(mask_low, mask_high);
     const F128 coeffs[3] = {mul(q_low, mask_low), add(mask_low, mul(q_low, mask_diff)), mask_diff};
 #pragma unroll
     for (unsigned i = 0; i < 3; ++i) {
@@ -291,19 +411,45 @@ __device__ void protected_port_writes_16(const RamArgs& a, const F128Mul& mul, F
   }
 }
 
-template <unsigned Slots, unsigned Stride>
-__device__ __forceinline__ void finish_scan_moments(const RamArgs& a, const F128Mul& mul,
+template <int N, unsigned Warps>
+__device__ __forceinline__ void block_reduce_warps(F128 (&v)[N]) {
+  __shared__ F128 warp_sums[N][Warps];
+  const unsigned lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+#pragma unroll
+  for (int k = 0; k < N; ++k) {
+#pragma unroll
+    for (int offset = 16; offset > 0; offset >>= 1)
+      v[k] = f128_add(v[k], shuffle_xor(v[k], offset));
+  }
+  __syncthreads();
+  if (lane == 0) {
+#pragma unroll
+    for (int k = 0; k < N; ++k) warp_sums[k][warp] = v[k];
+  }
+  __syncthreads();
+  if (warp != 0) return;
+#pragma unroll
+  for (int k = 0; k < N; ++k) {
+    F128 s = lane < Warps ? warp_sums[k][lane] : F128{0, 0};
+#pragma unroll
+    for (int offset = 16; offset > 0; offset >>= 1) s = f128_add(s, shuffle_xor(s, offset));
+    v[k] = s;
+  }
+}
+
+template <unsigned Slots, unsigned Stride, unsigned Warps = kWarps>
+__device__ __forceinline__ void finish_scan_moments(const AddressArgs& ext, const F128Mul& mul,
                                                     const F128* all_sums, F128* out) {
   const unsigned tid = threadIdx.x;
   for (unsigned s = tid; s < Slots; s += blockDim.x) {
     F128 total = {0, 0};
 #pragma unroll
-    for (unsigned w = 0; w < kWarps; ++w) total = add(total, all_sums[w * Stride + s]);
+    for (unsigned w = 0; w < Warps; ++w) total = add(total, all_sums[w * Stride + s]);
     out[s] = total;
   }
   F128 pw[4] = {};
-  protected_port_writes_16(a, mul, pw);
-  block_reduce<4>(pw);
+  protected_port_writes_16(ext, mul, pw);
+  block_reduce_warps<4, Warps>(pw);
   if (tid == 0) {
 #pragma unroll
     for (unsigned i = 0; i < 4; ++i) out[Slots + i] = pw[i];
@@ -487,17 +633,9 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
         open_weight = {0, 0};
       };
 
-      for (uint64_t at = first; at < chunk_end; at += 32) {
-        const uint64_t step_end = at + 32 < chunk_end ? at + 32 : chunk_end;
-        if (occ && g_cur < g_end && directory[4ull * g_cur] < step_end) {
-          close_open();
-          emit_port_range(a, raw, directory, occurrences, writers, stage_buf, stage_base, at,
-                          step_end, g_cur, g_end, count, lane);
-          continue;
-        }
-
-        const uint64_t c = at + lane;
-        const bool active = c < chunk_end;
+      auto compact_native_span = [&](uint64_t span_start, uint64_t span_end) {
+        const uint64_t c = span_start + lane;
+        const bool active = c < span_end;
         const uint64_t native = active ? load_native_rec(a, raw, c) : 0;
         const uint64_t address = rec_addr(a, native);
         const bool stored = active && rec_store(native);
@@ -520,14 +658,14 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
             open = true;
             open_slot = count;
             count += 1;
-            open_first_c = at;
+            open_first_c = span_start;
             open_len = n_act;
             open_weight = step_w;
           } else {
             open_len += n_act;
             open_weight = add(open_weight, step_w);
           }
-          continue;
+          return;
         }
 
         const unsigned prior = stores & below;
@@ -613,6 +751,38 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
 
         count += unsigned(__popc(emits));
         weight_count += unsigned(__popc(leaders));
+      };
+
+      for (uint64_t at = first; at < chunk_end; at += 32) {
+        const uint64_t step_end = at + 32 < chunk_end ? at + 32 : chunk_end;
+        if (occ && g_cur < g_end && directory[4ull * g_cur] < step_end) {
+          uint64_t j = at;
+          while (g_cur < g_end) {
+            const uint32_t* grp = directory + 4ull * g_cur;
+            const uint32_t cyc = grp[0];
+            if (cyc >= step_end) break;
+            if (j < cyc) compact_native_span(j, cyc);
+            const uint32_t r0 = grp[1], r1 = grp[5];
+            for (uint64_t r = uint64_t(r0) + lane; r < r1; r += 32)
+              stage_buf[stage_base + count + (r - r0)] =
+                  make_rec(a, r, occurrences[2ull * r + 1], false, true);
+            count += (r1 - r0);
+            compact_native_span(cyc, uint64_t(cyc) + 1);
+            const uint32_t w0 = grp[2], w1 = grp[6];
+            if (w0 < w1) {
+              close_open();
+              for (uint64_t w = uint64_t(w0) + lane; w < w1; w += 32)
+                stage_buf[stage_base + count + (w - w0)] =
+                    make_rec(a, w, occurrences[2ull * writers[w] + 1], true, true);
+              count += (w1 - w0);
+            }
+            j = uint64_t(cyc) + 1;
+            g_cur += 1;
+          }
+          if (j < step_end) compact_native_span(j, step_end);
+        } else {
+          compact_native_span(at, step_end);
+        }
       }
       close_open();
     }
@@ -622,11 +792,15 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
       for (unsigned k = lane; k < top_buckets; k += 32) w_hist[k] = 0;
       __syncwarp();
     }
-    unsigned chunk_stores = 0;
+    unsigned chunk_stores = 0, chunk_ext_reads = 0;
     for (unsigned j = 0; j < count; j += 32) {
       const bool act = j + lane < count;
       const uint64_t r = act ? stage_buf[stage_base + j + lane] : 0;
-      chunk_stores += unsigned(__popc(__ballot_sync(full, act && rec_store(r))));
+      const bool st = act && rec_store(r);
+      const bool pt = occ && ((r & TAGGED_ROW) != 0);
+      const bool ex = act && !st && (pt || ((r & compact_flag) != 0));
+      chunk_stores += unsigned(__popc(__ballot_sync(full, st)));
+      chunk_ext_reads += unsigned(__popc(__ballot_sync(full, ex)));
       if (top_buckets > 1) {
         const unsigned key = act ? (unsigned(rec_addr(a, r) >> top_shift) & bucket_mask) : ~0u;
         const unsigned peers = __match_any_sync(full, key);
@@ -641,6 +815,7 @@ __global__ void msd_entries_stage(const __grid_constant__ RamArgs a,
     if (lane == 0) {
       counts_out[chunk] = count;
       stores_out[chunk] = chunk_stores;
+      meta_ptr(a)[8 + chunk] = chunk_ext_reads;
       u64(a, 4)[chunk] = stage_base;
     }
   }
@@ -673,7 +848,8 @@ __global__ void msd_entries_prefix(RamArgs a, uint32_t top_buckets, uint32_t wri
   grid.sync();
   if (blockIdx.x != 0) return;
 
-  uint32_t live_sum = 0, store_sum = 0;
+  uint32_t live_sum = 0, store_sum = 0, ext_read_sum = 0;
+  uint32_t* ext_reads = meta_ptr(a) + 8;
   for (uint64_t first = 0; first < cycle_chunks; first += blockDim.x) {
     const uint64_t chunk = first + threadIdx.x;
     const uint32_t c_val = chunk < cycle_chunks ? counts[chunk] : 0;
@@ -686,11 +862,17 @@ __global__ void msd_entries_prefix(RamArgs a, uint32_t top_buckets, uint32_t wri
     uint32_t s_tot;
     (void)block_exclusive_u32(s_val, s_tot);
     store_sum += s_tot;
+
+    const uint32_t e_val = chunk < cycle_chunks ? ext_reads[chunk] : 0;
+    uint32_t e_tot;
+    (void)block_exclusive_u32(e_val, e_tot);
+    ext_read_sum += e_tot;
   }
   if (threadIdx.x == 0) {
     counts[cycle_chunks] = live_sum;
     meta_ptr(a)[0] = live_sum;
     meta_ptr(a)[1] = store_sum;
+    meta_ptr(a)[4] = ext_read_sum;
   }
   if (top_buckets <= 1) return;
 
@@ -955,14 +1137,17 @@ __global__ void msd_pass2_prefix(RamArgs a, uint32_t top_buckets) {
   }
 }
 
-// Per-warp uint16 counts (16 KB) + mid_base (4 KB) = 20 KB SMEM, single read of RankB -> RankA.
+// Stable SMEM-bucket-sorted coalesced scatter (40 KB SMEM, 2 tiles of 2048 records per chunk).
 __global__ void __launch_bounds__(kBlockThreads, 2)
     msd_pass2_scatter(RamArgs a, uint32_t top_buckets) {
   const uint64_t total_m = pass2_total_m(a, top_buckets);
   if (total_m == 0) return;
 
   __shared__ uint16_t wcounts[kWarps][1024];
+  __shared__ uint64_t smem_recs[2048];
   __shared__ uint32_t mid_base[1024];
+  __shared__ uint16_t bucket_off[1024];
+  __shared__ uint16_t tile_cnt[1024];
   __shared__ uint64_t s_desc[3];
   constexpr unsigned full = 0xffffffffu;
   const unsigned lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
@@ -979,57 +1164,92 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       pass2_chunk_bounds(a, top_buckets, m, s_desc[0], s_desc[1], t);
       s_desc[2] = uint64_t(t);
     }
-    auto* wc_u64 = reinterpret_cast<uint64_t*>(wcounts);
-    for (unsigned i = threadIdx.x; i < 2048; i += blockDim.x) wc_u64[i] = 0;
     __syncthreads();
 
     const uint64_t start = s_desc[0], end = s_desc[1];
     const uint32_t t = uint32_t(s_desc[2]);
-    const uint64_t w_first = start + uint64_t(warp) * 512;
-    uint64_t recs[16];
-#pragma unroll
-    for (unsigned step = 0; step < 16; ++step) {
-      const uint64_t idx = w_first + step * 32 + lane;
-      const bool act = idx < end;
-      const uint64_t r = act ? src[idx] : 0;
-      recs[step] = r;
-      const unsigned key = act ? (unsigned(rec_addr(a, r) >> shift) & mask) : ~0u;
-      const unsigned peers = __match_any_sync(full, key);
-      if (act && !(peers & below)) wcounts[warp][key] += uint16_t(__popc(peers));
-      __syncwarp();
-    }
-    __syncthreads();
-
     const uint32_t* g_row = group_bases + uint64_t(t) * buckets;
-    for (unsigned mid = threadIdx.x; mid < buckets; mid += blockDim.x) {
+    for (unsigned mid = threadIdx.x; mid < buckets; mid += blockDim.x)
       mid_base[mid] = g_row[mid] + p2_counts[uint64_t(mid) * total_m + m];
-      uint16_t run = 0;
-#pragma unroll
-      for (unsigned w = 0; w < kWarps; ++w) {
-        const uint16_t c = wcounts[w][mid];
-        wcounts[w][mid] = run;
-        run += c;
-      }
-    }
     __syncthreads();
 
+    for (uint64_t tile_start = start; tile_start < end; tile_start += 2048) {
+      const uint64_t tile_end = tile_start + 2048 < end ? tile_start + 2048 : end;
+      const unsigned tile_len = unsigned(tile_end - tile_start);
+
+      auto* wc_u64 = reinterpret_cast<uint64_t*>(wcounts);
+      for (unsigned i = threadIdx.x; i < 2048; i += blockDim.x) wc_u64[i] = 0;
+      __syncthreads();
+
+      const uint64_t w_first = tile_start + uint64_t(warp) * 256;
+      uint64_t recs[8];
 #pragma unroll
-    for (unsigned step = 0; step < 16; ++step) {
-      const uint64_t idx = w_first + step * 32 + lane;
-      const bool act = idx < end;
-      const uint64_t r = recs[step];
-      const unsigned key = act ? (unsigned(rec_addr(a, r) >> shift) & mask) : ~0u;
-      const unsigned peers = __match_any_sync(full, key);
-      if (act) {
-        const uint32_t pos =
-            mid_base[key] + uint32_t(wcounts[warp][key]) + unsigned(__popc(peers & below));
-        dst[pos] = r;
+      for (unsigned step = 0; step < 8; ++step) {
+        const uint64_t idx = w_first + step * 32 + lane;
+        const bool act = idx < tile_end;
+        const uint64_t r = act ? src[idx] : 0;
+        recs[step] = r;
+        const unsigned key = act ? (unsigned(rec_addr(a, r) >> shift) & mask) : ~0u;
+        const unsigned peers = __match_any_sync(full, key);
+        if (act && !(peers & below)) wcounts[warp][key] += uint16_t(__popc(peers));
+        __syncwarp();
       }
-      __syncwarp();
-      if (act && !(peers & below)) wcounts[warp][key] += uint16_t(__popc(peers));
-      __syncwarp();
+      __syncthreads();
+
+      for (unsigned mid = threadIdx.x; mid < buckets; mid += blockDim.x) {
+        uint16_t run = 0;
+#pragma unroll
+        for (unsigned w = 0; w < kWarps; ++w) {
+          const uint16_t c = wcounts[w][mid];
+          wcounts[w][mid] = run;
+          run += c;
+        }
+        tile_cnt[mid] = run;
+      }
+      __syncthreads();
+
+      uint32_t smem_sum = 0;
+      for (unsigned first = 0; first < buckets; first += blockDim.x) {
+        const unsigned mid = first + threadIdx.x;
+        uint32_t total = 0;
+        const uint32_t before = block_exclusive_u32(uint32_t(tile_cnt[mid]), total);
+        bucket_off[mid] = uint16_t(smem_sum + before);
+        smem_sum += total;
+      }
+      __syncthreads();
+
+#pragma unroll
+      for (unsigned step = 0; step < 8; ++step) {
+        const uint64_t idx = w_first + step * 32 + lane;
+        const bool act = idx < tile_end;
+        const uint64_t r = recs[step];
+        const unsigned key = act ? (unsigned(rec_addr(a, r) >> shift) & mask) : ~0u;
+        const unsigned peers = __match_any_sync(full, key);
+        if (act) {
+          const uint32_t pos = uint32_t(bucket_off[key]) + uint32_t(wcounts[warp][key]) +
+                               unsigned(__popc(peers & below));
+          smem_recs[pos] = r;
+        }
+        __syncwarp();
+        if (act && !(peers & below)) wcounts[warp][key] += uint16_t(__popc(peers));
+        __syncwarp();
+      }
+      __syncthreads();
+
+      for (unsigned p = threadIdx.x; p < tile_len; p += blockDim.x) {
+        const uint64_t r = smem_recs[p];
+        const unsigned key = unsigned(rec_addr(a, r) >> shift) & mask;
+        const uint32_t local_off = p - uint32_t(bucket_off[key]);
+        dst[mid_base[key] + local_off] = r;
+      }
+      __syncthreads();
+
+      if (tile_end < end) {
+        for (unsigned mid = threadIdx.x; mid < buckets; mid += blockDim.x)
+          mid_base[mid] += uint32_t(tile_cnt[mid]);
+        __syncthreads();
+      }
     }
-    __syncthreads();
   }
 }
 
@@ -1079,15 +1299,28 @@ __global__ void phase_blocks_fast(AddressArgs ext, F128Mul mul) {
       u64(a, 5)[groups] = uint64_t(sum);
       uint32_t* meta = meta_ptr(a);
       meta[2] = 0;
+      meta[5] = 0;
       const bool raw_phase0 = (raw.native_old != 0) && (a.x[0] == 0);
       const uint64_t total_stores = uint64_t(meta[1]);
+      const uint64_t total_ext_reads = uint64_t(meta[4]);
       const uint64_t prot_entries = (a.x[20] != 0 && a.x[0] > 0) ? (groups << a.x[1]) : 0;
-      const bool w_mat = !raw_phase0 && (live <= ext.cap_w0 + ext.cap_w1);
+      const uint64_t pw_port_entries =
+          (a.x[0] > 0 && a.x[20] != 0 && a.ports.q != 0 && a.ports.writer_count > 0 &&
+           (a.x[24] - a.x[0]) <= 16u)
+              ? (groups << a.x[1])
+              : 0;
+      const bool pw_tab = (pw_port_entries > 0) && (pw_port_entries <= ext.cap_inc);
+      const uint64_t inc_avail = ext.cap_inc - (pw_tab ? pw_port_entries : 0);
+      const bool ext_w_mat =
+          !raw_phase0 && (total_ext_reads < (1ull << 31)) && (total_ext_reads <= ext.cap_w1);
       const bool i_mat =
-          w_mat && (total_stores < (1ull << 31)) && (total_stores + prot_entries <= ext.cap_inc);
+          !raw_phase0 && (total_stores < (1ull << 31)) &&
+          (a.x[0] == 0
+               ? (total_stores <= 2 * ext.cap_inc && total_stores <= 4 * ext.cap_w0)
+               : (total_stores <= ext.cap_w0 && total_stores + prot_entries <= inc_avail));
       const bool p_tab = (prot_entries > 0) && i_mat;
-      meta[3] = (w_mat ? kFlagWeightsMat : 0u) | (i_mat ? kFlagIncMat : 0u) |
-                (p_tab ? kFlagProtTable : 0u);
+      meta[3] = (ext_w_mat ? kFlagExtReadMat : 0u) | (i_mat ? kFlagIncMat : 0u) |
+                (p_tab ? kFlagProtTable : 0u) | (pw_tab ? kFlagProtPortTable : 0u);
     }
   }
   grid.sync();
@@ -1117,20 +1350,48 @@ __global__ void phase_blocks_fast(AddressArgs ext, F128Mul mul) {
     F128* prot_phase = ext.buf_inc + uint64_t(meta_ptr(a)[1]);
     for (uint64_t i = global_thread(); i < prot_entries; i += grid_stride()) prot_phase[i] = {0, 0};
   }
+  if (meta_ptr(a)[3] & kFlagProtPortTable) {
+    const uint64_t pw_port_entries = groups << a.x[1];
+    F128* pw_phase = ext.buf_inc + (ext.cap_inc - pw_port_entries);
+    for (uint64_t i = global_thread(); i < pw_port_entries; i += grid_stride()) pw_phase[i] = {0, 0};
+  }
   if (controls.phase_eq)
     ram_address_eq(mul, [&](unsigned bit) { return *controls.draws[bit]; }, controls.phase,
                    controls.phase_eq);
 }
 
-// Single pass over the phase's sorted records: builds checkpoint deltas,
-// materializes coalesced `base_w[i] = cycle_w * lower(addr)` and
-// `base_inc[slot] = inc * lower(addr)`, and (for Phase 1+) accumulates `prot_phase`.
+__global__ void build_prot_port_table(const __grid_constant__ AddressArgs ext, F128Mul mul) {
+  const auto& a = ext.stage.args;
+  if (!(meta_ptr(a)[3] & kFlagProtPortTable)) return;
+  const uint64_t n_entries = 1ull << (a.x[24] - a.x[0]);
+  F128* table = ext.buf_inc + (ext.cap_inc - n_entries);
+  const auto* occurrences = reinterpret_cast<const uint32_t*>(a.ports.occurrences);
+  const auto* writers = reinterpret_cast<const uint32_t*>(a.ports.writers);
+  const auto* deltas = reinterpret_cast<const F128*>(a.ports.deltas);
+  const unsigned phase_start = a.x[0];
+  for (uint64_t w = global_thread(); w < a.ports.writer_count; w += grid_stride()) {
+    const uint64_t occ_idx = 2ull * writers[w];
+    const uint32_t cycle = occurrences[occ_idx], address = occurrences[occ_idx + 1];
+    const F128 d = deltas[w];
+    if (!(d.lo | d.hi)) continue;
+    const F128 weight = mul(eq16(a, 9, a.x[5], cycle, mul), lower16(a, address, mul));
+    const F128 val = mul(d, weight);
+    const uint64_t u = uint64_t(address) >> phase_start;
+    if (u < n_entries && (val.lo | val.hi)) xor_f128(table + u, val);
+  }
+}
+
+// Builds checkpoint deltas, materializes coalesced ext-read weights (`buf_w1`),
+// store deltas/weights (`buf_inc`/`buf_w0`; 8 B raw u64 + 4 B cycle in Phase 0),
+// and Phase 1+ `prot_phase`, using one global atomic per CTA per counter.
 __global__ void __launch_bounds__(kBlockThreads, 3)
     deltas_materialize(const __grid_constant__ AddressArgs ext, F128Mul mul) {
   const auto& a = ext.stage.args;
   const auto& raw = ext.stage.raw;
 
   __shared__ F128 sums[1024];
+  __shared__ F128 inc_lut[16][16];
+  __shared__ uint32_t s_bases[2];
   constexpr unsigned full = 0xffffffffu;
   const unsigned tid = threadIdx.x, lane = tid & 31;
   const unsigned below = (1u << lane) - 1;
@@ -1139,76 +1400,140 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   uint64_t* records = records_mut(a);
   uint32_t* meta = meta_ptr(a);
   const uint32_t flags = meta[3];
-  const bool w_mat = (flags & kFlagWeightsMat) != 0;
+  const bool ext_w_mat = (flags & kFlagExtReadMat) != 0;
   const bool i_mat = (flags & kFlagIncMat) != 0;
   const bool p_tab = (flags & kFlagProtTable) != 0;
   const bool occ = is_occupied(a);
-  const bool raw_phase0 = (raw.native_old != 0) && (a.x[0] == 0);
+  const bool phase0 = (a.x[0] == 0);
+  const uint64_t compact_flag = occ ? COMPACT_ROW : TAGGED_ROW;
+  const bool raw_phase0 = (raw.native_old != 0) && phase0;
+  if (!raw_phase0) {
+    build_nibble_lut_64(f16(a, 13), inc_lut);
+    __syncthreads();
+  }
   F128* prot_phase = p_tab ? (ext.buf_inc + uint64_t(meta[1])) : nullptr;
+  auto* inc_u64 = reinterpret_cast<uint64_t*>(ext.buf_inc);
+  auto* w0_u32 = reinterpret_cast<uint32_t*>(ext.buf_w0);
 
   for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
-    const uint64_t g = u64(a, 4)[3 * b + 2];
+    const uint64_t g = block_group(a, b);
     const bool is_first = b == u64(a, 5)[g];
     const bool has_next = b + 1 < u64(a, 5)[g + 1];
     if (is_first) {
       for (unsigned cell = tid; cell < width; cell += blockDim.x)
         f16(a, 6)[b * 1024 + cell] = {0, 0};
     }
-    if (!has_next && !w_mat && !i_mat && !p_tab) continue;
+    if (!has_next && !ext_w_mat && !i_mat && !p_tab) continue;
+
+    const uint64_t start = u64(a, 4)[3 * b], end = u64(a, 4)[3 * b + 1];
+    uint32_t blk_stores = 0, blk_exts = 0;
+    uint32_t cur_store = 0, cur_ext = 0;
+    if (i_mat || ext_w_mat) {
+      uint32_t my_stores = 0, my_exts = 0;
+      for (uint64_t i = start + tid; i < end; i += blockDim.x) {
+        const uint64_t r = records[i];
+        const bool st = rec_store(r);
+        const bool pt = occ && ((r & TAGGED_ROW) != 0);
+        if (i_mat && st && (!phase0 || !pt)) ++my_stores;
+        else if (ext_w_mat && !st && (pt || ((r & compact_flag) != 0))) ++my_exts;
+      }
+      if (i_mat) (void)block_exclusive_u32(my_stores, blk_stores);
+      if (ext_w_mat) (void)block_exclusive_u32(my_exts, blk_exts);
+      if (tid == 0) {
+        s_bases[0] = (i_mat && blk_stores) ? atomicAdd(&meta[2], blk_stores) : 0;
+        s_bases[1] = (ext_w_mat && blk_exts) ? atomicAdd(&meta[5], blk_exts) : 0;
+      }
+      __syncthreads();
+      cur_store = s_bases[0];
+      cur_ext = s_bases[1];
+      if (!has_next && blk_stores == 0 && blk_exts == 0) continue;
+    }
+
     if (has_next) {
       for (unsigned cell = tid; cell < width; cell += blockDim.x) sums[cell] = {0, 0};
       __syncthreads();
     }
-    const uint64_t start = u64(a, 4)[3 * b], end = u64(a, 4)[3 * b + 1];
+
     for (uint64_t at = start; at < end; at += blockDim.x) {
       const uint64_t i = at + tid;
       const bool active = i < end;
       const uint64_t rec = active ? records[i] : 0;
-      const uint64_t addr = active ? rec_addr(a, rec) : 0;
       const bool stored = active && rec_store(rec);
       const bool port = occ && ((rec & TAGGED_ROW) != 0);
-      const F128 low_eq = (active && a.x[0]) ? lower16(a, addr, mul) : F128{1, 0};
+      const bool need_ext = ext_w_mat && active && !stored && (port || ((rec & compact_flag) != 0));
+      const bool need_store = i_mat && stored && (!phase0 || !port);
 
-      F128 base_w = {0, 0};
-      if (active && (w_mat || (p_tab && stored && !port))) {
-        const F128 cyc_w = row_cycle_w(a, rec, mul);
-        base_w = a.x[0] ? mul(cyc_w, low_eq) : cyc_w;
-        if (w_mat) store_base_w(ext, i, base_w);
+      if (blk_exts && __syncthreads_or(need_ext)) {
+        uint32_t step_exts = 0;
+        const uint32_t ex_off = block_exclusive_u32(need_ext ? 1u : 0u, step_exts);
+        if (need_ext) {
+          const uint32_t slot = cur_ext + ex_off;
+          const F128 cw = port ? reinterpret_cast<const F128*>(a.ports.reads)[rec_ref(rec)]
+                               : f16(a, 17)[rec_ref(rec)];
+          ext.buf_w1[slot] = phase0 ? cw : mul(cw, lower16(a, rec_addr(a, rec), mul));
+          records[i] = (rec & ~0x7fffffffULL) | uint64_t(slot);
+        }
+        cur_ext += step_exts;
+      }
+
+      uint32_t store_slot = 0;
+      if (blk_stores && __syncthreads_or(need_store)) {
+        uint32_t step_stores = 0;
+        const uint32_t st_off = block_exclusive_u32(need_store ? 1u : 0u, step_stores);
+        store_slot = cur_store + st_off;
+        cur_store += step_stores;
       }
 
       const unsigned store_ballot = __ballot_sync(full, stored);
       if (store_ballot) {
-        uint32_t store_slot = 0;
-        if (i_mat) {
-          uint32_t base_slot = 0;
-          if (lane == 0) base_slot = atomicAdd(&meta[2], unsigned(__popc(store_ballot)));
-          base_slot = __shfl_sync(full, base_slot, 0);
-          store_slot = base_slot + unsigned(__popc(store_ballot & below));
-        }
-        const F128 inc = stored
-                             ? (raw_phase0 ? F128{native_delta_at(raw, rec_ref(rec)), 0}
-                                           : delta16(a, rec))
-                             : F128{0, 0};
-        const F128 base_inc = (stored && a.x[0]) ? mul(inc, low_eq) : inc;
-        if (stored && i_mat) {
-          ext.buf_inc[store_slot] = base_inc;
-          records[i] = (rec & ~0x7fffffffULL) | uint64_t(store_slot);
-        }
+        const uint64_t addr = stored ? rec_addr(a, rec) : 0;
+        const uint64_t ref = stored ? rec_ref(rec) : 0;
         const unsigned cell = unsigned(addr >> a.x[0]) & (width - 1u);
-        if (has_next) {
-          const unsigned peers = stored ? __match_any_sync(store_ballot, cell) : 0u;
-          const F128 total = stored ? peer_f128(base_inc, peers) : F128{0, 0};
-          if (stored && !(peers & below) && (total.lo | total.hi)) xor_f128(sums + cell, total);
-        }
-        if (p_tab) {
-          const bool prot_nat = stored && !port;
-          const unsigned pm = __ballot_sync(full, prot_nat);
-          if (pm) {
-            const F128 pt = prot_nat ? mul(inc, base_w) : F128{0, 0};
-            const unsigned pp = prot_nat ? __match_any_sync(pm, cell) : 0u;
-            const F128 ps = prot_nat ? peer_f128(pt, pp) : F128{0, 0};
-            if (prot_nat && !(pp & below) && (ps.lo | ps.hi))
-              xor_f128(prot_phase + g * width + cell, ps);
+
+        if (phase0) {
+          F128 base_inc = {0, 0};
+          if (need_store) {
+            const uint64_t raw_inc = u64(a, 8)[ref];
+            inc_u64[store_slot] = raw_inc;
+            w0_u32[store_slot] = uint32_t(ref);
+            records[i] = (rec & ~0x7fffffffULL) | uint64_t(store_slot);
+            if (has_next && raw_inc) base_inc = lift_nibble_lut(inc_lut, raw_inc);
+          } else if (has_next && stored) {
+            base_inc = raw_phase0 ? F128{native_delta_at(raw, ref), 0}
+                                  : delta16_lut(a, rec, inc_lut);
+          }
+          if (has_next) {
+            const unsigned peers = stored ? __match_any_sync(store_ballot, cell) : 0u;
+            const F128 total = stored ? peer_f128(base_inc, peers) : F128{0, 0};
+            if (stored && !(peers & below) && (total.lo | total.hi)) xor_f128(sums + cell, total);
+          }
+        } else {
+          const F128 low_eq = stored ? lower16(a, addr, mul) : F128{0, 0};
+          const F128 inc = stored ? delta16_lut(a, rec, inc_lut) : F128{0, 0};
+          const F128 base_inc = stored ? mul(inc, low_eq) : F128{0, 0};
+          F128 base_w = {0, 0};
+          if (stored && !port && (i_mat || p_tab))
+            base_w = mul(eq16(a, 9, a.x[5], ref, mul), low_eq);
+          if (need_store) {
+            ext.buf_inc[store_slot] = base_inc;
+            if (!port) ext.buf_w0[store_slot] = base_w;
+            records[i] = (rec & ~0x7fffffffULL) | uint64_t(store_slot);
+          }
+          if (has_next) {
+            const unsigned peers = stored ? __match_any_sync(store_ballot, cell) : 0u;
+            const F128 total = stored ? peer_f128(base_inc, peers) : F128{0, 0};
+            if (stored && !(peers & below) && (total.lo | total.hi)) xor_f128(sums + cell, total);
+          }
+          if (p_tab) {
+            const bool prot_nat = stored && !port;
+            const unsigned pm = __ballot_sync(full, prot_nat);
+            if (pm) {
+              const F128 pt = prot_nat ? mul(inc, base_w) : F128{0, 0};
+              const unsigned pp = prot_nat ? __match_any_sync(pm, cell) : 0u;
+              const F128 ps = prot_nat ? peer_f128(pt, pp) : F128{0, 0};
+              if (prot_nat && !(pp & below) && (ps.lo | ps.hi))
+                xor_f128(prot_phase + g * width + cell, ps);
+            }
           }
         }
       }
@@ -1356,6 +1681,18 @@ __global__ void phase_checkpoints_fast(RamArgs a, RawHistory raw, F128Mul mul) {
     prefix_down_fast(a, stride);
     grid.sync();
   }
+  const unsigned width = 1u << a.x[1];
+  const uint64_t live = live_blocks(a);
+  const F128* ckpt = f16(a, 6);
+  for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
+    uint64_t nz = 0;
+    const F128* row = ckpt + b * 1024;
+    for (unsigned cell = threadIdx.x; cell < width; cell += blockDim.x) {
+      const F128 c = row[cell];
+      nz |= c.lo | c.hi;
+    }
+    if (__syncthreads_or(nz != 0) && threadIdx.x == 0) u64(a, 4)[3 * b + 2] |= kBlockHasCkpt;
+  }
 }
 
 // Forward chronological raw-word validation (launched only when `raw.native_old != 0 && bound == 0`).
@@ -1479,13 +1816,18 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   uint64_t* starts = reinterpret_cast<uint64_t*>(later + projected);
   F128* tails = reinterpret_cast<F128*>(starts + projected);
   F128* all_sums = tails + kBlockThreads;
+  IncLut* inc_lut = (a.x[0] == 0) ? reinterpret_cast<IncLut*>(all_sums + kWarps * 27) : nullptr;
+  if (inc_lut) {
+    build_nibble_lut_64(f16(a, 13), *inc_lut);
+    __syncthreads();
+  }
   F128* warp_sums = all_sums + warp * 27;
   if (lane < 27) warp_sums[lane] = {0, 0};
   __syncwarp();
 
   F128Accumulator cross_all;
   const uint32_t flags = meta_ptr(a)[3];
-  const bool w_mat = (flags & kFlagWeightsMat) != 0;
+  const bool ext_w_mat = (flags & kFlagExtReadMat) != 0;
   const bool i_mat = (flags & kFlagIncMat) != 0;
   const bool lift_raw = (raw.native_old != 0) && (a.x[2] == 0);
   const uint64_t live = live_blocks(a);
@@ -1517,7 +1859,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       const unsigned own = target & 7u, base = target - own;
       const bool is_store = active && rec_store(rec);
       const F128 weight =
-          active ? load_row_weight(ext, a, row_idx, rec, addr, w_mat, r_shift, 0, {1, 0}, mul)
+          active ? load_row_weight(ext, a, rec, addr, ext_w_mat, i_mat, 0, {1, 0}, mul)
                  : F128{0, 0};
 
       const unsigned store_lanes = __ballot_sync(full, is_store);
@@ -1540,7 +1882,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       F128 delta = {0, 0};
       uint32_t first_lo = 0xffffffffu, first_hi = 0xffffffffu;
       if (store_lanes) {
-        if (is_store) delta = load_row_delta(ext, a, rec, addr, i_mat, r_shift, 0, {1, 0}, mul);
+        if (is_store)
+          delta = load_row_delta(ext, a, rec, addr, i_mat, 0, {1, 0}, inc_lut, mul);
         const unsigned neighbours = __match_any_sync(full, active ? base : ~0u) & rows & above;
 #pragma unroll
         for (unsigned k = 0; k < 8; ++k) {
@@ -1556,6 +1899,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 
       unsigned rem = __ballot_sync(full, is_store && ((delta.lo | delta.hi) != 0));
       while (rem) {
+        const unsigned n_batch = unsigned(__popc(rem));
         unsigned src = 32u, tmp = rem;
 #pragma unroll
         for (unsigned j = 0; j < 4; ++j) {
@@ -1590,7 +1934,19 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
             }
           }
         }
-        accumulate_warp_slots(warp_sums, slot, 27u, prod, below);
+        if (s_idx == 0 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+        if (n_batch > 1u) {
+          __syncwarp();
+          if (s_idx == 1 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+          if (n_batch > 2u) {
+            __syncwarp();
+            if (s_idx == 2 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+            if (n_batch > 3u) {
+              __syncwarp();
+              if (s_idx == 3 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+            }
+          }
+        }
         __syncwarp();
       }
       __syncthreads();
@@ -1601,30 +1957,35 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     }
     __syncthreads();
 
-    const F128* checkpoint = f16(a, 6) + b * 1024;
-    const unsigned sub_base = lane & ~7u;
-    for (unsigned first = 0; first < projected; first += kBlockThreads) {
-      const unsigned y = first + tid;
-      const F128 lat_me = later[y];
-      const unsigned grp_nz = (__ballot_sync(full, (lat_me.lo | lat_me.hi) != 0) >> sub_base) & 0xffu;
-      F128 val = grp_nz ? checkpoint[y] : F128{0, 0};
-      if (lift_raw && val.lo) val = lift(f16(a, 13), val.lo);
-      const bool has_val = (val.lo | val.hi) != 0;
+    if (block_has_ckpt(a, b)) {
+      const F128* checkpoint = f16(a, 6) + b * 1024;
+      const unsigned sub_base = lane & ~7u;
+      for (unsigned first = 0; first < projected; first += kBlockThreads) {
+        const unsigned y = first + tid;
+        const F128 lat_me = later[y];
+        const unsigned grp_nz =
+            (__ballot_sync(full, (lat_me.lo | lat_me.hi) != 0) >> sub_base) & 0xffu;
+        F128 val = grp_nz ? checkpoint[y] : F128{0, 0};
+        if (lift_raw && val.lo)
+          val = inc_lut ? lift_nibble_lut(*inc_lut, val.lo) : lift(f16(a, 13), val.lo);
+        const bool has_val = (val.lo | val.hi) != 0;
+        if (!__any_sync(full, has_val)) continue;
 #pragma unroll
-      for (unsigned d = 0; d < 8; ++d) {
-        const F128 lat_k = lane_f128(lat_me, sub_base + (k_lane ^ d));
-        F128 prod = {0, 0};
-        unsigned slot = 31u;
-        if (has_val && (lat_k.lo | lat_k.hi)) {
-          if (d == 7u) cross_all.add(val, lat_k, mul.zero);
-          else {
-            prod = mul(val, lat_k);
-            slot = slot3(k_lane, d);
+        for (unsigned d = 0; d < 8; ++d) {
+          const F128 lat_k = lane_f128(lat_me, sub_base + (k_lane ^ d));
+          F128 prod = {0, 0};
+          unsigned slot = 31u;
+          if (has_val && (lat_k.lo | lat_k.hi)) {
+            if (d == 7u) cross_all.add(val, lat_k, mul.zero);
+            else {
+              prod = mul(val, lat_k);
+              slot = slot3(k_lane, d);
+            }
           }
-        }
-        if (d < 7u) {
-          accumulate_warp_slots(warp_sums, slot, 27u, prod, below);
-          __syncwarp();
+          if (d < 7u) {
+            accumulate_warp_slots(warp_sums, slot, 27u, prod, below);
+            __syncwarp();
+          }
         }
       }
     }
@@ -1636,49 +1997,57 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[26] = add(warp_sums[26], cross_v);
   __syncthreads();
-  finish_scan_moments<27, 27>(a, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<27, 27>(ext, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
 }
 
-// 3-bit warp-striped scan (`projected in {8, 16, 32, 64, 128}`).
-__global__ void __launch_bounds__(kBlockThreads, 2)
+// 3-bit warp-striped scan (`projected in {8, 16, 32, 64, 128}`, 192 threads = 3 CTAs/SM).
+constexpr unsigned kScan3Warps = 6u;
+constexpr unsigned kScan3Threads = kScan3Warps * 32u;
+
+__global__ void __launch_bounds__(kScan3Threads, 3)
     scan_stripes3_fast(const __grid_constant__ AddressArgs ext, F128Mul mul, unsigned projected) {
   const auto& a = ext.stage.args;
   const auto& raw = ext.stage.raw;
   if (__syncthreads_or(history_failed(raw))) return;
 
-  __shared__ F128 bit_eq[128];
-  build_bit_eq(ext.stage.controls, a, mul, bit_eq);
-
   constexpr unsigned full = 0xffffffffu;
   const unsigned tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
   const unsigned below = (1u << lane) - 1, above = above_mask(lane);
   const unsigned s_idx = lane >> 3, k_lane = lane & 7u;
-  const unsigned span = kWarps * projected;
+  const unsigned span = kScan3Warps * projected;
+  const unsigned phase_start = a.x[0], r_shift = a.x[2];
+  const unsigned bit = r_shift - phase_start;
+  const unsigned bit_mask = (1u << bit) - 1u;
+  const unsigned proj_mask = projected - 1u;
 
   extern __shared__ F128 scratch[];
   F128* later = scratch + warp * projected;
   F128* changes = later + span;
   F128* all_sums = scratch + 2 * span;
+  F128* bit_eq = all_sums + kScan3Warps * 27;
+  IncLut* inc_lut =
+      (phase_start == 0) ? reinterpret_cast<IncLut*>(bit_eq + (1u << bit)) : nullptr;
+  build_bit_eq(ext.stage.controls, a, mul, bit_eq);
+  if (inc_lut) {
+    build_nibble_lut_64(f16(a, 13), *inc_lut);
+    __syncthreads();
+  }
   F128* warp_sums = all_sums + warp * 27;
   if (lane < 27) warp_sums[lane] = {0, 0};
   __syncwarp();
 
   F128Accumulator cross_all;
   const uint32_t flags = meta_ptr(a)[3];
-  const bool w_mat = (flags & kFlagWeightsMat) != 0;
+  const bool ext_w_mat = (flags & kFlagExtReadMat) != 0;
   const bool i_mat = (flags & kFlagIncMat) != 0;
   const bool lift_raw = (raw.native_old != 0) && (a.x[2] == a.x[7]);
   const uint64_t live = live_blocks(a);
   const uint64_t* records = records_mut(a);
-  const unsigned phase_start = a.x[0], r_shift = a.x[2];
-  const unsigned bit = r_shift - phase_start;
-  const unsigned bit_mask = (1u << bit) - 1u;
-  const unsigned proj_mask = projected - 1u;
 
   for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
     const uint64_t start = u64(a, 4)[3 * b], end = u64(a, 4)[3 * b + 1];
     const unsigned rows = unsigned(end - start);
-    const unsigned first = (rows * warp) / kWarps, last = (rows * (warp + 1)) / kWarps;
+    const unsigned first = (rows * warp) / kScan3Warps, last = (rows * (warp + 1)) / kScan3Warps;
     for (unsigned y = lane; y < projected; y += 32) {
       later[y] = {0, 0};
       changes[y] = {0, 0};
@@ -1696,7 +2065,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       const bool store = active && rec_store(rec);
       const F128 beq = (active && bit) ? bit_eq[(addr >> phase_start) & bit_mask] : F128{1, 0};
       const F128 weight =
-          active ? load_row_weight(ext, a, row_idx, rec, addr, w_mat, r_shift, bit, beq, mul)
+          active ? load_row_weight(ext, a, rec, addr, ext_w_mat, i_mat, bit, beq, mul)
                  : F128{0, 0};
 
       const unsigned stores = __ballot_sync(full, store);
@@ -1707,7 +2076,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 
       if (stores) {
         const F128 delta =
-            store ? load_row_delta(ext, a, rec, addr, i_mat, r_shift, bit, beq, mul) : F128{0, 0};
+            store ? load_row_delta(ext, a, rec, addr, i_mat, bit, beq, inc_lut, mul) : F128{0, 0};
         const unsigned neighbours = __match_any_sync(full, active ? base : ~0u) & rows_m & above;
         uint32_t first_lo = 0xffffffffu, first_hi = 0xffffffffu;
 #pragma unroll
@@ -1721,6 +2090,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         }
         unsigned rem = __ballot_sync(full, store && ((delta.lo | delta.hi) != 0));
         while (rem) {
+          const unsigned n_batch = unsigned(__popc(rem));
           unsigned src = 32u, tmp = rem;
 #pragma unroll
           for (unsigned j = 0; j < 4; ++j) {
@@ -1753,7 +2123,19 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
               }
             }
           }
-          accumulate_warp_slots(warp_sums, slot, 27u, prod, below);
+          if (s_idx == 0 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+          if (n_batch > 1u) {
+            __syncwarp();
+            if (s_idx == 1 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+            if (n_batch > 2u) {
+              __syncwarp();
+              if (s_idx == 2 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+              if (n_batch > 3u) {
+                __syncwarp();
+                if (s_idx == 3 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+              }
+            }
+          }
           __syncwarp();
         }
         if (peers & stores) {
@@ -1766,13 +2148,14 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       __syncwarp();
     }
 
+    const bool has_ckpt = block_has_ckpt(a, b);
     F128* checkpoint = f16(a, 6) + b * 1024;
     const unsigned binds = a.x[7];
-    if (binds) {
+    if (binds && has_ckpt) {
       F128 value = {0, 0};
       if (tid < projected)
         value = bind_cells_16(checkpoint + (tid << binds), f16(a, 11), binds, mul, lift_raw,
-                              f16(a, 13));
+                              f16(a, 13), inc_lut);
       __syncthreads();
       if (tid < projected) checkpoint[tid] = value;
     }
@@ -1782,14 +2165,16 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     for (unsigned y_base = 0; y_base < projected; y_base += 32) {
       const unsigned y = y_base + lane;
       const bool act_y = y < projected;
-      F128 initial = act_y ? checkpoint[y] : F128{0, 0};
-      if (!binds && lift_raw && initial.lo) initial = lift(f16(a, 13), initial.lo);
+      F128 initial = (act_y && has_ckpt) ? checkpoint[y] : F128{0, 0};
+      if (!binds && lift_raw && initial.lo)
+        initial = inc_lut ? lift_nibble_lut(*inc_lut, initial.lo) : lift(f16(a, 13), initial.lo);
       if (act_y) {
         for (unsigned w = 0; w < warp; ++w)
           initial = add(initial, scratch[span + w * projected + y]);
       }
       const F128 lat_me = act_y ? later[y] : F128{0, 0};
       const bool has_init = act_y && ((initial.lo | initial.hi) != 0);
+      if (!__any_sync(full, has_init)) continue;
 #pragma unroll
       for (unsigned d = 0; d < 8; ++d) {
         const F128 lat_k = lane_f128(lat_me, sub_base + (k_lane ^ d));
@@ -1816,7 +2201,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[26] = add(warp_sums[26], cross_v);
   __syncthreads();
-  finish_scan_moments<27, 27>(a, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<27, 27, kScan3Warps>(ext, mul, all_sums,
+                                           f16(a, 14) + uint64_t(blockIdx.x) * 32);
 }
 
 // 4-bit warp-striped scan (`projected == 16`, 81 quadrilinear moments at stride 96 in Partials).
@@ -1832,7 +2218,13 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   __shared__ uint32_t s_wmask[kWarps][16];
   __shared__ F128 s_sums[kWarps][81];
   __shared__ F128 s_ckpt[16];
+  extern __shared__ F128 lut_buf[];
+  IncLut* inc_lut = (a.x[0] == 0) ? reinterpret_cast<IncLut*>(lut_buf) : nullptr;
   build_bit_eq(ext.stage.controls, a, mul, bit_eq);
+  if (inc_lut) {
+    build_nibble_lut_64(f16(a, 13), *inc_lut);
+    __syncthreads();
+  }
 
   constexpr unsigned full = 0xffffffffu;
   const unsigned tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
@@ -1847,7 +2239,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
 
   F128Accumulator cross_all;
   const uint32_t flags = meta_ptr(a)[3];
-  const bool w_mat = (flags & kFlagWeightsMat) != 0;
+  const bool ext_w_mat = (flags & kFlagExtReadMat) != 0;
   const bool i_mat = (flags & kFlagIncMat) != 0;
   const bool lift_raw = (raw.native_old != 0) && (a.x[2] == a.x[7]);
   const uint64_t live = live_blocks(a);
@@ -1876,7 +2268,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
       const bool store = active && rec_store(rec);
       const F128 beq = (active && bit) ? bit_eq[(addr >> phase_start) & bit_mask] : F128{1, 0};
       const F128 weight =
-          active ? load_row_weight(ext, a, row_idx, rec, addr, w_mat, r_shift, bit, beq, mul)
+          active ? load_row_weight(ext, a, rec, addr, ext_w_mat, i_mat, bit, beq, mul)
                  : F128{0, 0};
 
       const unsigned stores = __ballot_sync(full, store);
@@ -1887,7 +2279,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
 
       if (stores) {
         const F128 delta =
-            store ? load_row_delta(ext, a, rec, addr, i_mat, r_shift, bit, beq, mul) : F128{0, 0};
+            store ? load_row_delta(ext, a, rec, addr, i_mat, bit, beq, inc_lut, mul) : F128{0, 0};
         if (lane < 16) wmask[lane] = 0;
         __syncwarp();
         if (leader) wmask[target] = peers;
@@ -1920,7 +2312,11 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
               }
             }
           }
-          accumulate_warp_slots(warp_sums, slot, 81u, prod, below);
+          if (s_idx == 0 && slot < 81u) warp_sums[slot] = add(warp_sums[slot], prod);
+          if (s1 < 32u) {
+            __syncwarp();
+            if (s_idx == 1 && slot < 81u) warp_sums[slot] = add(warp_sums[slot], prod);
+          }
           __syncwarp();
         }
         if (peers & stores) {
@@ -1933,36 +2329,41 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
       __syncwarp();
     }
 
-    const F128* checkpoint = f16(a, 6) + b * 1024;
-    const unsigned binds = a.x[7];
-    if (tid < 16)
-      s_ckpt[tid] = bind_cells_16(checkpoint + (tid << binds), f16(a, 11), binds, mul, lift_raw,
-                                  f16(a, 13));
+    const bool has_ckpt = block_has_ckpt(a, b);
+    if (has_ckpt) {
+      const F128* checkpoint = f16(a, 6) + b * 1024;
+      const unsigned binds = a.x[7];
+      if (tid < 16)
+        s_ckpt[tid] = bind_cells_16(checkpoint + (tid << binds), f16(a, 11), binds, mul, lift_raw,
+                                    f16(a, 13), inc_lut);
+    }
     __syncthreads();
 
     F128 initial = {0, 0};
     if (lane < 16) {
-      initial = s_ckpt[lane];
+      if (has_ckpt) initial = s_ckpt[lane];
       for (unsigned w = 0; w < warp; ++w) initial = add(initial, s_changes[w][lane]);
     }
     initial = lane_f128(initial, k_lane);
     const F128 lat_me = later[k_lane];
     const bool has_init = (initial.lo | initial.hi) != 0;
+    if (__any_sync(full, has_init)) {
 #pragma unroll
-    for (unsigned d0 = 0; d0 < 8; ++d0) {
-      const unsigned d = (s_idx << 3) | d0;
-      const F128 lat_k = lane_f128(lat_me, k_lane ^ d);
-      F128 prod = {0, 0};
-      unsigned slot = 127u;
-      if (has_init && (lat_k.lo | lat_k.hi)) {
-        if (d == 15u) cross_all.add(initial, lat_k, mul.zero);
-        else {
-          prod = mul(initial, lat_k);
-          slot = slot4(k_lane, d);
+      for (unsigned d0 = 0; d0 < 8; ++d0) {
+        const unsigned d = (s_idx << 3) | d0;
+        const F128 lat_k = lane_f128(lat_me, k_lane ^ d);
+        F128 prod = {0, 0};
+        unsigned slot = 127u;
+        if (has_init && (lat_k.lo | lat_k.hi)) {
+          if (d == 15u) cross_all.add(initial, lat_k, mul.zero);
+          else {
+            prod = mul(initial, lat_k);
+            slot = slot4(k_lane, d);
+          }
         }
+        accumulate_warp_slots(warp_sums, slot, 81u, prod, below);
+        __syncwarp();
       }
-      accumulate_warp_slots(warp_sums, slot, 81u, prod, below);
-      __syncwarp();
     }
     __syncthreads();
   }
@@ -1972,7 +2373,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[80] = add(warp_sums[80], cross_v);
   __syncthreads();
-  finish_scan_moments<81, 81>(a, mul, &s_sums[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 96);
+  finish_scan_moments<81, 81>(ext, mul, &s_sums[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 96);
 }
 
 // 2-bit warp-striped scan (`projected <= 64`, 9 bilinear moments).
@@ -1997,8 +2398,15 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   F128* later = scratch + warp * projected;
   F128* changes = later + span;
   F128* bit_eq = scratch + 2 * span;
-  uint32_t* wmask = reinterpret_cast<uint32_t*>(bit_eq + (1u << bit)) + warp * projected;
+  F128* after_beq = bit_eq + (1u << bit);
+  IncLut* inc_lut = (a.x[0] == 0) ? reinterpret_cast<IncLut*>(after_beq) : nullptr;
+  uint32_t* wmask =
+      reinterpret_cast<uint32_t*>(after_beq + (a.x[0] == 0 ? 256u : 0u)) + warp * projected;
   build_bit_eq(ext.stage.controls, a, mul, bit_eq);
+  if (inc_lut) {
+    build_nibble_lut_64(f16(a, 13), *inc_lut);
+    __syncthreads();
+  }
 
   __shared__ F128 s_sums2[kWarps][9];
   if (lane < 9) s_sums2[warp][lane] = {0, 0};
@@ -2006,7 +2414,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   F128Accumulator opp_acc;
 
   const uint32_t flags = meta_ptr(a)[3];
-  const bool w_mat = (flags & kFlagWeightsMat) != 0;
+  const bool ext_w_mat = (flags & kFlagExtReadMat) != 0;
   const bool i_mat = (flags & kFlagIncMat) != 0;
   const bool lift_raw = (raw.native_old != 0) && (a.x[2] == a.x[7]);
   const uint64_t live = live_blocks(a);
@@ -2032,7 +2440,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
       const bool store = active && rec_store(rec);
       const F128 beq = (active && bit) ? bit_eq[(addr >> phase_start) & bit_mask] : F128{1, 0};
       const F128 weight =
-          active ? load_row_weight(ext, a, row_idx, rec, addr, w_mat, r_shift, bit, beq, mul)
+          active ? load_row_weight(ext, a, rec, addr, ext_w_mat, i_mat, bit, beq, mul)
                  : F128{0, 0};
 
       const unsigned stores = __ballot_sync(full, store);
@@ -2043,7 +2451,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
 
       if (stores) {
         const F128 delta =
-            store ? load_row_delta(ext, a, rec, addr, i_mat, r_shift, bit, beq, mul) : F128{0, 0};
+            store ? load_row_delta(ext, a, rec, addr, i_mat, bit, beq, inc_lut, mul) : F128{0, 0};
         for (unsigned y = lane; y < projected; y += 32) wmask[y] = 0;
         __syncwarp();
         if (leader) wmask[target] = peers;
@@ -2095,13 +2503,14 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
       __syncwarp();
     }
 
+    const bool has_ckpt = block_has_ckpt(a, b);
     F128* checkpoint = f16(a, 6) + b * 1024;
     const unsigned binds = a.x[7];
-    if (binds) {
+    if (binds && has_ckpt) {
       F128 value = {0, 0};
       if (tid < projected)
         value = bind_cells_16(checkpoint + (tid << binds), f16(a, 11), binds, mul, lift_raw,
-                              f16(a, 13));
+                              f16(a, 13), inc_lut);
       __syncthreads();
       if (tid < projected) checkpoint[tid] = value;
     }
@@ -2111,14 +2520,16 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
     for (unsigned y_base = 0; y_base < projected; y_base += 32) {
       const unsigned y = y_base + lane;
       const bool act_y = y < projected;
-      F128 initial = act_y ? checkpoint[y] : F128{0, 0};
-      if (!binds && lift_raw && initial.lo) initial = lift(f16(a, 13), initial.lo);
+      F128 initial = (act_y && has_ckpt) ? checkpoint[y] : F128{0, 0};
+      if (!binds && lift_raw && initial.lo)
+        initial = inc_lut ? lift_nibble_lut(*inc_lut, initial.lo) : lift(f16(a, 13), initial.lo);
       if (act_y) {
         for (unsigned w = 0; w < warp; ++w)
           initial = add(initial, scratch[span + w * projected + y]);
       }
       const F128 lat_me = act_y ? later[y] : F128{0, 0};
       const bool has_init = act_y && ((initial.lo | initial.hi) != 0);
+      if (!__any_sync(full, has_init)) continue;
 #pragma unroll
       for (unsigned d = 0; d < corners; ++d) {
         const F128 lat_k = lane_f128(lat_me, sub_base + (k_lane ^ d));
@@ -2146,7 +2557,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   for (unsigned offset = 16; offset; offset >>= 1) opp_v = add(opp_v, shuffle_xor(opp_v, offset));
   if (lane == 0) s_sums2[warp][7] = add(s_sums2[warp][7], opp_v);
   __syncthreads();
-  finish_scan_moments<9, 9>(a, mul, &s_sums2[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<9, 9>(ext, mul, &s_sums2[0][0], f16(a, 14) + uint64_t(blockIdx.x) * 32);
 }
 
 __device__ __forceinline__ void add_prot_slot(F128* s_sums, unsigned pack_bits, unsigned own,
@@ -2165,7 +2576,7 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
 
   const uint32_t* meta = meta_ptr(a);
   const uint32_t flags = meta[3];
-  const bool w_mat = (flags & kFlagWeightsMat) != 0;
+  const bool ext_w_mat = (flags & kFlagExtReadMat) != 0;
   const bool i_mat = (flags & kFlagIncMat) != 0;
   const bool p_tab = (flags & kFlagProtTable) != 0;
   const uint64_t groups = 1ull << (a.x[24] - a.x[0] - a.x[1]);
@@ -2173,6 +2584,9 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
 
   __shared__ F128 s_sums[81];
   __shared__ F128 s_buf[1024];
+  __shared__ F128 s_ctrl[kMaxProtFields];
+  const F128* ctrl = load_prot_controls(a, s_ctrl);
+  const unsigned prot_count = a.x[20];
   const unsigned tid = threadIdx.x;
   const unsigned slots = pack_bits == 4u ? 81u : pack_bits == 3u ? 27u : 9u;
   const unsigned corners = 1u << pack_bits;
@@ -2186,7 +2600,7 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
         const unsigned own = target & (corners - 1u);
         const uint64_t base = group_key + target - own;
         for (unsigned d = 0; d < corners; ++d) {
-          const F128 pm = protected_mask_16(a, base + (own ^ d));
+          const F128 pm = protected_mask_from(ctrl, prot_count, base + (own ^ d));
           if (pm.lo | pm.hi) add_prot_slot(s_sums, pack_bits, own, d, mul(change, pm));
         }
       }
@@ -2216,26 +2630,28 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
     }
   } else {
     extern __shared__ F128 bit_eq[];
+    __shared__ F128 inc_lut[16][16];
     build_bit_eq(ext.stage.controls, a, mul, bit_eq);
+    build_nibble_lut_64(f16(a, 13), inc_lut);
+    __syncthreads();
     const uint64_t live = live_blocks(a);
     const uint64_t* records = records_mut(a);
     const unsigned phase_start = a.x[0], r_shift = a.x[2];
     const unsigned bit = r_shift - phase_start;
     const unsigned bit_mask = (1u << bit) - 1u;
     const unsigned proj_mask = projected - 1u;
-    const F128* ctrl = f16(a, 10) + a.x[19];
     const bool occ = is_occupied(a);
 
     for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
-      const uint64_t g = u64(a, 4)[3 * b + 2];
+      const uint64_t g = block_group(a, b);
       const uint64_t group_key = g * projected;
       bool active_group = false;
-      const F128 pm0 = protected_mask_16(a, group_key);
+      const F128 pm0 = protected_mask_from(ctrl, prot_count, group_key);
       if (pm0.lo | pm0.hi) {
         active_group = true;
       } else {
         const uint64_t group_end = group_key + projected;
-        for (unsigned k = 0; k < a.x[20]; ++k) {
+        for (unsigned k = 0; k < prot_count; ++k) {
           const uint64_t high = ctrl[1 + 2 * k].lo;
           if (high >= group_key && high < group_end) {
             active_group = true;
@@ -2253,9 +2669,15 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
         if (!rec_store(rec) || (occ && (rec & TAGGED_ROW))) continue;
         const uint64_t addr = rec_addr(a, rec);
         const unsigned target = unsigned(addr >> r_shift) & proj_mask;
-        const F128 inc = (phase_start == 0 && i_mat) ? ext.buf_inc[rec_ref(rec)] : delta16(a, rec);
+        F128 inc = {0, 0};
+        if (phase_start == 0 && i_mat) {
+          const uint64_t raw_inc = reinterpret_cast<const uint64_t*>(ext.buf_inc)[rec_ref(rec)];
+          if (raw_inc) inc = lift_nibble_lut(inc_lut, raw_inc);
+        } else {
+          inc = delta16_lut(a, rec, inc_lut);
+        }
         const F128 beq = bit ? bit_eq[(addr >> phase_start) & bit_mask] : F128{1, 0};
-        const F128 weight = load_row_weight(ext, a, i, rec, addr, w_mat, r_shift, bit, beq, mul);
+        const F128 weight = load_row_weight(ext, a, rec, addr, ext_w_mat, i_mat, bit, beq, mul);
         const F128 term = mul(inc, weight);
         if (term.lo | term.hi) xor_f128(s_buf + target, term);
       }
@@ -2272,11 +2694,11 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
   }
 }
 
-__global__ void port_writes_only_fast(const __grid_constant__ RamArgs a,
-                                      const __grid_constant__ RawHistory raw, F128Mul mul) {
-  if (__syncthreads_or(history_failed(raw))) return;
+__global__ void port_writes_only_fast(const __grid_constant__ AddressArgs ext, F128Mul mul) {
+  const auto& a = ext.stage.args;
+  if (__syncthreads_or(history_failed(ext.stage.raw))) return;
   F128 pw[4] = {};
-  protected_port_writes_16(a, mul, pw);
+  protected_port_writes_16(ext, mul, pw);
   block_reduce<4>(pw);
   if (threadIdx.x == 0) {
     F128* out = f16(a, 14) + uint64_t(blockIdx.x) * 32;
@@ -2348,6 +2770,11 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
     if (int e = resident_ram(stream, phase_blocks_fast, grid, ext, m)) return e;
     deltas_materialize<<<grid, kBlockThreads, 0, stream>>>(ext, m);
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
+    if (phase > 0 && a.x[20] != 0 && a.ports.q != 0 && a.ports.writer_count > 0 &&
+        (bits - phase) <= 16u) {
+      build_prot_port_table<<<grid, kBlockThreads, 0, stream>>>(ext, m);
+      if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
+    }
     return resident_ram(stream, phase_checkpoints_fast, grid, a, raw, m);
   }
 
@@ -2361,24 +2788,27 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
       validate_history_fast<<<grid, kBlockThreads, 0, stream>>>(a, raw);
       if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
     }
+    const size_t lut_smem = (phase == 0) ? 256 * sizeof(F128) : 0;
     if (pack_bits == 4u) {
       if (projected != 16u || bit > 6u || grid < 3u) return int(cudaErrorInvalidValue);
       const unsigned grid4 = (32u * grid) / 96u;
-      scan_stripes4_fast<<<grid4, kBlockThreads, 0, stream>>>(ext, m);
+      scan_stripes4_fast<<<grid4, kBlockThreads, lut_smem, stream>>>(ext, m);
     } else if (pack_bits == 3u && projected >= 256u) {
       if (bit != 0 || a.x[7] != 0) return int(cudaErrorInvalidValue);
       const size_t smem = size_t(projected) * (sizeof(F128) + sizeof(uint64_t)) +
                           size_t(kBlockThreads) * sizeof(F128) +
-                          size_t(kWarps) * 27 * sizeof(F128);
+                          size_t(kWarps) * 27 * sizeof(F128) + lut_smem;
       scan_cta3<<<grid, kBlockThreads, smem, stream>>>(ext, m, projected);
     } else if (pack_bits == 3u) {
       if (projected > 128u || projected < 8u || bit > 7u) return int(cudaErrorInvalidValue);
-      const size_t smem = size_t(kWarps) * (2 * size_t(projected) + 27) * sizeof(F128);
-      scan_stripes3_fast<<<grid, kBlockThreads, smem, stream>>>(ext, m, projected);
+      const size_t smem =
+          (size_t(kScan3Warps) * (2 * size_t(projected) + 27) + (size_t(1) << bit)) * sizeof(F128) +
+          lut_smem;
+      scan_stripes3_fast<<<grid, kScan3Threads, smem, stream>>>(ext, m, projected);
     } else {
       if (projected > 64u || projected < 4u || bit > 8u) return int(cudaErrorInvalidValue);
       const size_t smem = (2 * size_t(kWarps) * projected + (size_t(1) << bit)) * sizeof(F128) +
-                          size_t(kWarps) * projected * sizeof(uint32_t);
+                          lut_smem + size_t(kWarps) * projected * sizeof(uint32_t);
       scan_stripes2_fast<<<grid, kBlockThreads, smem, stream>>>(ext, m, projected);
     }
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
@@ -2394,7 +2824,7 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
 
   if (kind == 3) {
     if (!occ || a.x[3] != 0 || a.x[7] != 0) return int(cudaErrorInvalidValue);
-    port_writes_only_fast<<<grid, kBlockThreads, 0, stream>>>(a, raw, m);
+    port_writes_only_fast<<<grid, kBlockThreads, 0, stream>>>(ext, m);
     return int(cudaGetLastError());
   }
 

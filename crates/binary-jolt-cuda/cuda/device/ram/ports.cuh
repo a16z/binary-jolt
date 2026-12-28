@@ -126,12 +126,12 @@ __device__ PortPrefix port_exclusive(PortPrefix v) {
   return prefix;
 }
 
-__device__ unsigned port_rule(const PortBuild& a, uint64_t header) {
+__device__ unsigned port_rule(const PortBuild& a, const uint32_t* rules, uint64_t header) {
   // Advice codes overlap some (offset, kind) pairs. Only calls set bit 63.
   const bool call = header >> 63;
   const unsigned code = unsigned((header & ~(1ull << 63)) >> 32);
   for (unsigned i = 0; i < a.rules_count; ++i) {
-    const uint32_t* rule = a.rules + 8ull * i;
+    const uint32_t* rule = rules + 8ull * i;
     if (rule[0] == code && (rule[2] == 0) == call) return i;
   }
   __trap();
@@ -171,13 +171,13 @@ __device__ unsigned stream_rule(const Slot& s, unsigned r, const uint32_t* rules
   return UINT32_MAX;
 }
 
-__device__ unsigned packed_rule(const PortBuild& a, unsigned i) {
-  if (!a.indexed.local) return port_rule(a,a.events[6ull*i]);
-  const uint64_t key=a.records[i];
-  const auto& s=a.indexed.families.at(key>>48);
-  const unsigned index=stream_rule(s,uint32_t(key),a.rules);
-  const uint32_t* rule=a.rules+8ull*index;
-  if (rule[1]!=(key>>48) || rule[7]!=uint16_t(key>>32)) __trap();
+__device__ unsigned packed_rule(const PortBuild& a, const uint32_t* rules, unsigned i) {
+  if (!a.indexed.local) return port_rule(a, rules, a.events[6ull * i]);
+  const uint64_t key = a.records[i];
+  const auto& s = a.indexed.families.at(key >> 48);
+  const unsigned index = stream_rule(s, uint32_t(key), rules);
+  const uint32_t* rule = rules + 8ull * index;
+  if (rule[1] != (key >> 48) || rule[7] != uint16_t(key >> 32)) __trap();
   return index;
 }
 
@@ -212,8 +212,39 @@ constexpr unsigned kLoadPairs = 26u;
 constexpr unsigned kStorePairs = 11u;
 constexpr unsigned kStraddleClasses = kLoadPairs + kStorePairs;
 
-__device__ uint32_t* class_tiles_ptr(const PortBuild& a, unsigned tiles) {
-  return reinterpret_cast<uint32_t*>(a.seen + 2ull * a.count + tiles);
+// Scratch layout in `a.seen + 2 * a.count` (projected table has 20 * count + 4 u32s):
+//   [0, 5*B)                                 : per-block PortPrefix (words, writes, loads, stores, writer_groups)
+//   [5*B, 5*B + tiles*37)                    : per-tile intra-block exclusive straddle prefix (tiles > 1 only)
+//   [5*B + tiles*37, 5*B + (tiles+B)*37)     : per-block straddle total -> exclusive prefix
+//   [5*B + (tiles+B)*37, +37)                : global straddle class totals
+__device__ uint32_t* port_part_blocks_ptr(const PortBuild& a) {
+  return reinterpret_cast<uint32_t*>(a.seen + 2ull * a.count);
+}
+
+__device__ uint32_t* port_ct_ptr(const PortBuild& a, unsigned blocks) {
+  return port_part_blocks_ptr(a) + 5ull * blocks;
+}
+
+__device__ uint32_t* port_part_cls_ptr(const PortBuild& a, unsigned tiles, unsigned blocks) {
+  return port_ct_ptr(a, blocks) + uint64_t(tiles) * kStraddleClasses;
+}
+
+__device__ uint32_t* port_totals_ptr(const PortBuild& a, unsigned tiles, unsigned blocks) {
+  return port_part_cls_ptr(a, tiles, blocks) + uint64_t(blocks) * kStraddleClasses;
+}
+
+__device__ PortPrefix load_part_block(const uint32_t* pb, unsigned b) {
+  const uint32_t* p = pb + 5ull * b;
+  return {p[0], p[1], p[2], p[3], p[4]};
+}
+
+__device__ void store_part_block(uint32_t* pb, unsigned b, PortPrefix v) {
+  uint32_t* p = pb + 5ull * b;
+  p[0] = v.words;
+  p[1] = v.writes;
+  p[2] = v.loads;
+  p[3] = v.stores;
+  p[4] = v.writer_groups;
 }
 
 __device__ uint32_t straddle_public_rank(const uint32_t* totals, unsigned kind,
@@ -284,10 +315,11 @@ __device__ void port_scatter_compact(const PortBuild& a, const CompactScatter& c
   atomicAdd(compact.meta + compact.slot_count + slot, 1u);
 }
 
-__device__ void port_emit(const PortBuild& a, unsigned i, unsigned index, PortPrefix start,
-                          PortPrefix count, uint32_t straddle_rank,
+__device__ void port_emit(const PortBuild& a, const uint32_t* rules,
+                          const F128 (&lift_lut)[16][16], unsigned i, unsigned index,
+                          PortPrefix start, PortPrefix count, uint32_t straddle_rank,
                           const CompactScatter& compact = {}) {
-  const uint32_t* rule = a.rules + 8ull * index;
+  const uint32_t* rule = rules + 8ull * index;
   uint64_t gathered[6];
   const auto* event = packed_event(a,i,rule,gathered);
   const uint32_t cycle = uint32_t(event[0]);
@@ -339,7 +371,7 @@ __device__ void port_emit(const PortBuild& a, unsigned i, unsigned index, PortPr
         const uint64_t raw = straddle ? event[4 + w] : a.indexed.local ?
              a.indexed.families.at(rule[1]).delta(uint32_t(record),w) : a.raw_deltas[event[4] + w];
         a.writers[writer] = occurrence;
-        a.deltas[writer++] = lift(a.lift, raw);
+        a.deltas[writer++] = lift_nibble_lut(lift_lut, raw);
       }
     }
   }
@@ -351,28 +383,49 @@ __device__ void port_emit(const PortBuild& a, unsigned i, unsigned index, PortPr
 template <bool Emit>
 __device__ void port_tiles(const PortBuild& a, unsigned tiles,
                            const CompactScatter& compact = {}) {
+  const unsigned blocks = gridDim.x < tiles ? gridDim.x : tiles;
+  if (blockIdx.x >= blocks) return;
+  constexpr unsigned kCachedRules = 64u;
+  __shared__ uint32_t s_rules[kCachedRules * 8u];
   __shared__ uint8_t warp_cls[kWarps][kStraddleClasses];
   __shared__ uint32_t s_totals[kStraddleClasses];
+  __shared__ uint32_t s_block_cls[kStraddleClasses];
+  __shared__ F128 lift_lut[16][16];
   const unsigned lane = threadIdx.x & 31u;
   const unsigned warp = threadIdx.x >> 5;
   const bool flat_classes = !a.indexed.local && (Emit || tiles > 1u);
-  if constexpr (Emit) {
-    if (!a.indexed.local && tiles > 1u) {
-      if (threadIdx.x < kStraddleClasses) {
-        s_totals[threadIdx.x] =
-            class_tiles_ptr(a, tiles)[uint64_t(tiles) * kStraddleClasses + threadIdx.x];
-      }
-      __syncthreads();
-    }
+  const uint32_t* rules = a.rules;
+  if (a.rules_count <= kCachedRules) {
+    const unsigned n_words = a.rules_count * 8u;
+    for (unsigned idx = threadIdx.x; idx < n_words; idx += kBlockThreads) s_rules[idx] = a.rules[idx];
+    rules = s_rules;
   }
-  for (unsigned tile = blockIdx.x; tile < tiles; tile += gridDim.x) {
+  PortPrefix b_prefix{};
+  if constexpr (Emit) {
+    b_prefix = load_part_block(port_part_blocks_ptr(a), blockIdx.x);
+    if (!a.indexed.local && tiles > 1u && threadIdx.x < kStraddleClasses) {
+      s_totals[threadIdx.x] = port_totals_ptr(a, tiles, blocks)[threadIdx.x];
+      s_block_cls[threadIdx.x] =
+          port_part_cls_ptr(a, tiles, blocks)[uint64_t(blockIdx.x) * kStraddleClasses + threadIdx.x];
+    }
+    if (a.writes) build_nibble_lut_64(a.lift, lift_lut);
+  }
+  __syncthreads();
+
+  const unsigned t0 = unsigned((uint64_t(blockIdx.x) * tiles) / blocks);
+  const unsigned t1 = unsigned((uint64_t(blockIdx.x + 1u) * tiles) / blocks);
+  PortPrefix block_sum{};
+  uint32_t running_cls = 0u;
+  uint32_t* ct = (!a.indexed.local && tiles > 1u) ? port_ct_ptr(a, blocks) : nullptr;
+
+  for (unsigned tile = t0; tile < t1; ++tile) {
     const unsigned i = tile * kBlockThreads + threadIdx.x;
     unsigned index = 0;
     unsigned cls = kStraddleClasses;
     PortPrefix count{};
     if (i < a.count) {
-      index = packed_rule(a,i);
-      const uint32_t* rule = a.rules + 8ull * index;
+      index = packed_rule(a, rules, i);
+      const uint32_t* rule = rules + 8ull * index;
       count = port_count(rule);
       if (!count.words || rule[2]>ranked::Store || (rule[2] && !ranked::valid_crossing(rule))) __trap();
       if (rule[2] == ranked::Load) {
@@ -411,59 +464,90 @@ __device__ void port_tiles(const PortBuild& a, unsigned tiles,
           uint32_t in_tile = in_warp_rank;
           for (unsigned w = 0; w < warp; ++w) in_tile += warp_cls[w][cls];
           const uint32_t base_k =
-              tiles > 1u ? class_tiles_ptr(a, tiles)[uint64_t(tile) * kStraddleClasses + cls]
-                         : 0u;
-          const uint32_t* rule = a.rules + 8ull * index;
+              tiles > 1u ? (s_block_cls[cls] + ct[uint64_t(tile) * kStraddleClasses + cls]) : 0u;
+          const uint32_t* rule = rules + 8ull * index;
           straddle_rank = straddle_public_rank(s_totals, rule[2], rule[7], base_k + in_tile);
         }
       } else if (threadIdx.x < kStraddleClasses) {
         uint32_t sum = 0u;
 #pragma unroll
         for (unsigned w = 0; w < kWarps; ++w) sum += warp_cls[w][threadIdx.x];
-        class_tiles_ptr(a, tiles)[uint64_t(tile) * kStraddleClasses + threadIdx.x] = sum;
+        ct[uint64_t(tile) * kStraddleClasses + threadIdx.x] = running_cls;
+        running_cls += sum;
       }
       __syncthreads();
     }
     if constexpr (Emit) {
       if (i < a.count) {
         start.append(port_unpack(a.blocks[tile]));
+        start.append(b_prefix);
         if (a.indexed.local) {
           straddle_rank = count.stores ? start.stores : start.loads;
         }
-        port_emit(a, i, index, start, count, straddle_rank, compact);
+        port_emit(a, rules, lift_lut, i, index, start, count, straddle_rank, compact);
       }
     } else if (threadIdx.x == kBlockThreads - 1) {
       start.append(count);
-      a.blocks[tile] = start.packed();
-      a.seen[2ull*a.count+tile] = start.writer_groups;
+      a.blocks[tile] = block_sum.packed();
+      block_sum.append(start);
+    }
+  }
+  if constexpr (!Emit) {
+    if (threadIdx.x == kBlockThreads - 1) {
+      store_part_block(port_part_blocks_ptr(a), blockIdx.x, block_sum);
+    }
+    if (flat_classes && threadIdx.x < kStraddleClasses) {
+      port_part_cls_ptr(a, tiles, blocks)[uint64_t(blockIdx.x) * kStraddleClasses + threadIdx.x] =
+          running_cls;
     }
   }
 }
 
 __device__ void port_scan_tiles(const PortBuild& a, unsigned tiles,
                                 const CompactScatter& compact = {}) {
+  const unsigned blocks = gridDim.x < tiles ? gridDim.x : tiles;
   if (compact.enabled && threadIdx.x == 0) compact_init_meta(compact);
-  const unsigned per = (tiles + kBlockThreads - 1) / kBlockThreads;
-  const unsigned first = threadIdx.x * per, end = first + per < tiles ? first + per : tiles;
+  uint32_t* pb = port_part_blocks_ptr(a);
+  const unsigned per = (blocks + kBlockThreads - 1) / kBlockThreads;
+  const unsigned first = threadIdx.x * per;
+  const unsigned end = first + per < blocks ? first + per : blocks;
   PortPrefix total{};
-  for (unsigned i = first; i < end; ++i) total.append(port_unpack(a.blocks[i], a.seen[2ull*a.count+i]));
+  for (unsigned b = first; b < end; ++b) total.append(load_part_block(pb, b));
   PortPrefix prefix = port_exclusive(total);
-  for (unsigned i = first; i < end; ++i) {
-    const PortPrefix next = port_unpack(a.blocks[i], a.seen[2ull*a.count+i]);
-    a.blocks[i] = prefix.packed();
+  for (unsigned b = first; b < end; ++b) {
+    const PortPrefix next = load_part_block(pb, b);
+    store_part_block(pb, b, prefix);
     prefix.append(next);
   }
-  if (!a.indexed.local && tiles > 1u && threadIdx.x < kStraddleClasses) {
-    uint32_t* ct = class_tiles_ptr(a, tiles);
-    uint32_t* totals = ct + uint64_t(tiles) * kStraddleClasses;
-    uint32_t acc = 0u;
-    for (unsigned t = 0; t < tiles; ++t) {
-      const uint64_t idx = uint64_t(t) * kStraddleClasses + threadIdx.x;
-      const uint32_t val = ct[idx];
-      ct[idx] = acc;
-      acc += val;
+  if (!a.indexed.local && tiles > 1u) {
+    constexpr unsigned kGroups = kBlockThreads / kStraddleClasses;  // 6 groups of 37 threads
+    __shared__ uint32_t g_sum[kGroups][kStraddleClasses];
+    uint32_t* pcls = port_part_cls_ptr(a, tiles, blocks);
+    uint32_t* totals = port_totals_ptr(a, tiles, blocks);
+    const unsigned grp = threadIdx.x / kStraddleClasses;
+    const unsigned cls = threadIdx.x % kStraddleClasses;
+    if (grp < kGroups) {
+      const unsigned b0 = (grp * blocks) / kGroups;
+      const unsigned b1 = ((grp + 1u) * blocks) / kGroups;
+      uint32_t acc = 0u;
+      for (unsigned b = b0; b < b1; ++b) acc += pcls[uint64_t(b) * kStraddleClasses + cls];
+      g_sum[grp][cls] = acc;
     }
-    totals[threadIdx.x] = acc;
+    __syncthreads();
+    if (grp < kGroups) {
+      uint32_t base = 0u;
+      for (unsigned g = 0; g < grp; ++g) base += g_sum[g][cls];
+      const unsigned b0 = (grp * blocks) / kGroups;
+      const unsigned b1 = ((grp + 1u) * blocks) / kGroups;
+      uint32_t acc = base;
+      for (unsigned b = b0; b < b1; ++b) {
+        const uint64_t idx = uint64_t(b) * kStraddleClasses + cls;
+        const uint32_t val = pcls[idx];
+        pcls[idx] = acc;
+        acc += val;
+      }
+      if (grp == kGroups - 1u) totals[cls] = acc;
+    }
   }
   if (threadIdx.x == kBlockThreads - 1) {
     if (prefix.words != a.words || prefix.writes != a.writes ||
