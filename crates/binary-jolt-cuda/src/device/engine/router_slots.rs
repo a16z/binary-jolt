@@ -1981,7 +1981,7 @@ mod tests {
             let session = backend.session(&shape).unwrap();
             let ctx = session.context();
             let (rows, rem) = case.cuda.rows.as_chunks::<4>();
-            assert_eq!(rem, []);
+            assert_eq!(rem, [] as [u64; 0]);
             let offset = whir::rows_offset(&ctx.device().plan, rows.len()).unwrap();
             let claimed = whir::stage_rows(ctx, offset, rows.len(), &case.cuda.rows).unwrap();
             let claim = claimed.share();
