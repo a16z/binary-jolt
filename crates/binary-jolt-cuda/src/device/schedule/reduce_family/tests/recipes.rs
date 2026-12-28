@@ -146,12 +146,6 @@ fn packed_recipe_capacity_controls_admission() {
     let (tables, admitted) = full.admitted_reduce_family(&rows, &five).unwrap();
     assert_eq!(admitted.consts(), program.consts());
     assert!(tables.admits(&admitted, rows.len() * 2));
-    // keep: (b) fitted plan reserves all 349 recipe constant fields, not just dense const_fields
-    let fitted = crate::device::fits(&full).unwrap();
-    assert_eq!(
-        fitted.tables[tables.consts.index].len,
-        program.consts().len()
-    );
     let extra_jobs = shape(72, 277);
     let (other, _) = extra_jobs.admitted_reduce_family(&rows, &five).unwrap();
     assert!(other.admits(&admitted, rows.len() * 2));

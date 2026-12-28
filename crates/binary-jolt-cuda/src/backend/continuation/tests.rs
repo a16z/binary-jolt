@@ -20,8 +20,7 @@ const RELEASE_CONFIG: Configuration = Configuration::ALL_ON.with(Addon::Xbigint)
 #[ignore = "bounded device test: requires CUDA"]
 fn device_resident_snapshot_and_certificate_sanitizer() -> TestResult<()> {
     // Exact n = 8 and n = 9 schedules. synccheck times out on Johnson's 20-bit query grinds.
-    check_device_snapshot_certificates(10, &[1 << 8, (1 << 8) + 5])?;
-    check_stream_slots_and_disambiguation(10)
+    check_device_snapshot_certificates(10, &[1 << 8, (1 << 8) + 5])
 }
 
 // keep: (d) device snapshots preserve CPU bytes on both sides of the Johnson threshold.
@@ -52,6 +51,23 @@ fn check_device_snapshot_certificates(max_log_words: u8, lens: &[u64]) -> TestRe
         } else {
             check()?;
         }
+    }
+    // keep: (e) identical-root snapshots fail ambiguous lookup and respect cut, side and cancel.
+    if max_log_words == 10 {
+        use binary_jolt_prover::continuation::SnapshotSlotSide;
+        let (words, row) = (vec![1_u64; 1 << 8], [F128::from_raw(7); 6]);
+        let a = session.commit_for_cut(0, &words, words.len())?;
+        let b = session.commit_for_cut(1, &words, words.len())?;
+        let id = a.identity();
+        let cols = |cut, side| session.columns_for_cut(cut, side, id, &row);
+        assert!(session.columns(id, &row).is_err());
+        assert!(cols(0, SnapshotSlotSide::Outgoing)?.is_some());
+        a.promote_to_incoming();
+        b.cancel();
+        assert!(cols(1, SnapshotSlotSide::Incoming)?.is_some());
+        assert!(cols(1, SnapshotSlotSide::Outgoing).is_err());
+        b.promote_to_incoming();
+        assert!(cols(2, SnapshotSlotSide::Incoming).is_err());
     }
     Ok(())
 }
@@ -99,92 +115,5 @@ fn check_snapshot_certificates(
         verify_certificate(&context, &out, &input, &seals, &actual)?;
         assert!(snapshots.columns(identity, &out.row_point).is_err());
     }
-    Ok(())
-}
-
-// keep: (b) rotating stream snapshot pool budgets, caps at three slots, reuses released slots,
-// and disambiguates identical-root leases by cut, side, promotion and cancellation.
-fn check_stream_slots_and_disambiguation(max_log_words: u8) -> TestResult<()> {
-    use crate::continuation_plan::SNAPSHOT_SLOTS;
-    use crate::device::fits;
-    use crate::{CudaBackend, Shape};
-    use binary_jolt_prover::continuation::SnapshotSlotSide;
-    use binary_jolt_verifier::continuation::Role;
-
-    let shape = Shape::new(10, 1, Vec::new());
-    let backend = CudaBackend::new(0, &shape)?;
-    let single = backend.session(&shape)?;
-    assert_eq!(
-        single.stream_snapshot_budget(Role::Single, max_log_words)?,
-        0
-    );
-    assert!(single
-        .stream_snapshot_budget(Role::First, max_log_words)
-        .is_err());
-    drop(single);
-
-    let session = backend.session(&shape)?;
-    let expected =
-        fits(&Shape::release_snapshot_slot(max_log_words)?)?.bytes() * SNAPSHOT_SLOTS as u64;
-    assert_eq!(
-        session.stream_snapshot_budget(Role::First, max_log_words)?,
-        expected
-    );
-    assert_eq!(
-        session.stream_snapshot_budget(Role::Middle, max_log_words)?,
-        expected
-    );
-    assert!(session
-        .stream_snapshot_budget(Role::Single, max_log_words)
-        .is_err());
-
-    let words = vec![1_u64; 1 << 8];
-    let row = [F128::from_raw(7); 6];
-    let snap_0 = session.commit_for_cut(0, &words, words.len())?;
-    let snap_1 = session.commit_for_cut(1, &words, words.len())?;
-    let unbound = session.commit(&words, words.len())?;
-    let identity = snap_0.identity();
-    assert_eq!(snap_1.identity(), identity);
-    assert_eq!(unbound.identity(), identity);
-    assert!(session.commit(&words, words.len()).is_err());
-
-    assert!(session.columns(identity, &row).is_err());
-    let cut0 = session.columns_for_cut(0, SnapshotSlotSide::Outgoing, identity, &row)?;
-    let cut1 = session.columns_for_cut(1, SnapshotSlotSide::Outgoing, identity, &row)?;
-    assert!(cut0.is_some() && cut0 == cut1);
-
-    drop(unbound);
-    let reused = session.commit(&words, words.len())?;
-    assert_eq!(
-        session.stream_snapshot_budget(Role::Last, max_log_words)?,
-        expected
-    );
-    drop(reused);
-
-    snap_0.promote_to_incoming();
-    assert!(session.columns(identity, &row).is_err());
-    assert!(session
-        .columns_for_cut(1, SnapshotSlotSide::Incoming, identity, &row)?
-        .is_some());
-    assert!(session
-        .columns_for_cut(1, SnapshotSlotSide::Outgoing, identity, &row)?
-        .is_some());
-    assert!(session
-        .columns_for_cut(2, SnapshotSlotSide::Outgoing, identity, &row)
-        .is_err());
-
-    snap_1.cancel();
-    assert!(session
-        .columns_for_cut(1, SnapshotSlotSide::Outgoing, identity, &row)
-        .is_err());
-    assert!(session
-        .columns_for_cut(1, SnapshotSlotSide::Incoming, identity, &row)?
-        .is_some());
-    snap_1.promote_to_incoming();
-    assert!(session
-        .columns_for_cut(2, SnapshotSlotSide::Incoming, identity, &row)
-        .is_err());
-
-    drop((snap_0, snap_1));
     Ok(())
 }

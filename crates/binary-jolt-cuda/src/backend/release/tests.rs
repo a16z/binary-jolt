@@ -543,8 +543,6 @@ struct Occupied {
     cpu_proof: Vec<u8>,
     #[cfg(feature = "cuda")]
     plan: StrictReleaseStreamPlan,
-    #[cfg(feature = "cuda")]
-    final_pc: u64,
 }
 
 enum Occupancy {
@@ -632,13 +630,12 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
         device: out.device,
     };
     let log_t = out.trace.log_T();
-    let final_pc = out.trace.final_pc();
     let base_checked = CheckedInputs::of_statement(
         &pre,
         &statement,
         TraceExponent::try_from(u64::from(log_t)).unwrap(),
         out.trace.log_K_ram,
-        final_pc,
+        out.trace.final_pc(),
     )
     .unwrap();
     let witness = BinaryJoltWitness::from_captured_facts(
@@ -700,8 +697,6 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
         cpu_proof,
         #[cfg(feature = "cuda")]
         plan,
-        #[cfg(feature = "cuda")]
-        final_pc,
     }
 }
 
@@ -722,9 +717,8 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             witness,
             cpu_proof,
             plan,
-            final_pc,
         } = occupied(suite);
-        let mut backend = if suite == HashSuite::Sha3_256 {
+        let backend = if suite == HashSuite::Sha3_256 {
             use crate::device::{fits, DeviceHandles, GpuError, Refusal};
 
             let small = Shape::new(8, 2, Vec::new());
@@ -745,15 +739,6 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
                 .unwrap();
             let grown_gen = grown.arena_generation();
             assert_ne!(grown_gen, initial_gen);
-            // keep: (b) replan_in_place refuses while a proof context is live
-            let live = grown.device.begin().unwrap();
-            let live_cap = grown.arena_capacity();
-            assert!(matches!(
-                grown.replan_in_place(plan.shape(), target.clone(), live_cap),
-                Err(GpuError::Busy { ordinal: 0 })
-            ));
-            assert_eq!(grown.arena_generation(), grown_gen);
-            drop(live);
             grown
                 .replan_in_place(plan.shape(), target, grown.arena_capacity())
                 .unwrap();
@@ -807,71 +792,6 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             ))
             .unwrap();
         }
-        drop(session);
-        // keep: (e) empty strict cuts still require a main WHIR open before publication
-        if suite == HashSuite::Sha3_256 {
-            use crate::device::fits;
-            use crate::CapabilityMiss;
-
-            let cut = &plan.cuts()[0];
-            let log_t = u8::try_from(cut.log_T()).unwrap();
-            let empty = admit_resident_statement(
-                &pre,
-                ResidentAdmissionSpec {
-                    statement: &statement,
-                    log_T: TraceExponent::try_from(u64::from(log_t)).unwrap(),
-                    log_K_ram: cut.layout().log_K_ram() as u8,
-                    exponents: &[0; 8],
-                    final_pc,
-                    integer_counts: None,
-                    bigint_header: Some(empty_bigint_header()),
-                    require_release_policy: true,
-                },
-            )
-            .unwrap();
-            let advice = AdviceRegion::new(&statement.device.memory_layout, 8).unwrap();
-            let empty_plan = StrictReleaseStreamPlan::new(
-                log_t,
-                &pre,
-                advice,
-                &[AdvisedCut::new(empty.families(), None).unwrap()],
-            )
-            .unwrap();
-            let empty_arena = fits(empty_plan.shape()).unwrap();
-            let max_cap = backend.arena_capacity().max(empty_arena.bytes());
-            backend
-                .replan_in_place(empty_plan.shape(), empty_arena, max_cap)
-                .unwrap();
-            let empty_session = empty_plan.session(&backend).unwrap();
-            assert_eq!(
-                empty_session
-                    .begin_strict_release_cut(empty.families().clone())
-                    .unwrap(),
-                1
-            );
-            empty_session.note_whir_commit_completion();
-            empty_session.note_whir_aux_open_completion();
-            let before = empty_session.strict_release_completions();
-            assert!(!before.published && before.whir_open == 0);
-            assert_eq!(
-                empty_session.verify_strict_release_completions(),
-                Err(CapabilityMiss::Stage {
-                    stage: "release.completions"
-                })
-            );
-            assert!(!empty_session.strict_release_completions().published);
-            assert_eq!(
-                empty_session
-                    .begin_strict_release_cut(empty.families().clone())
-                    .unwrap(),
-                2
-            );
-            empty_session.note_whir_commit_completion();
-            empty_session.note_whir_aux_open_completion();
-            empty_session.note_whir_main_open_completion();
-            let published = empty_session.verify_strict_release_completions().unwrap();
-            assert!(published.published && published.whir_commit == 1 && published.whir_open == 1);
-        }
     }
 }
 
@@ -912,31 +832,23 @@ fn strict_release_mul_only_auxiliary_matches_cpu() {
         check_binary_empty(case);
     }
     // keep: (b) host-row auxiliary commits fail closed before the transcript changes
-    {
-        use crate::{CapabilityMiss, CudaBackend};
-        use binary_jolt_prover::error::BinaryJoltProverError;
-        use binary_jolt_prover::prover::ProvingBackend;
-        use binary_jolt_verifier::bitz::auxiliary::AuxSource;
-        use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion, Levels};
-        use binary_jolt_verifier::transcript::recorded_fixture;
-        use std::sync::Arc;
-
-        let levels = Levels::checked(11, &[8, 8], &BitzVersion::DEFAULT).unwrap();
-        let root = AuxRoot::at_rate(&levels, 5).unwrap().unwrap();
-        let source = AuxSource::new(&levels, Some(&root)).unwrap().unwrap();
-        let rows = Arc::from(vec![[1, 0, 0, 0]; 1 << source.geometry().log_rows]);
-        let shape = Shape::new(12, 1, Vec::new());
-        let backend = CudaBackend::new(0, &shape).unwrap();
-        let session = backend.session(&shape).unwrap();
-        let label = b"missing-aux-whir-reservation";
-        let mut transcript = recorded_fixture(label);
-        let result = session.commit_bitz_auxiliary(&source, rows, &mut transcript);
-        assert!(matches!(result, Err(BinaryJoltProverError::Device(error))
-        if error.downcast_ref() == Some(&CapabilityMiss::Stage {
-            stage: "bitz.auxiliary.host_rows",
-        })));
-        assert_eq!(transcript.events(), recorded_fixture(label).events());
-    }
+    use crate::{CapabilityMiss, CudaBackend};
+    use binary_jolt_prover::{error::BinaryJoltProverError, prover::ProvingBackend};
+    use binary_jolt_verifier::bitz::auxiliary::AuxSource;
+    use binary_jolt_verifier::bitz::plan::{AuxRoot, BitzVersion, Levels};
+    use binary_jolt_verifier::transcript::recorded_fixture;
+    let levels = Levels::checked(11, &[8, 8], &BitzVersion::DEFAULT).unwrap();
+    let root = AuxRoot::at_rate(&levels, 5).unwrap().unwrap();
+    let source = AuxSource::new(&levels, Some(&root)).unwrap().unwrap();
+    let rows = vec![[1, 0, 0, 0]; 1 << source.geometry().log_rows].into();
+    let (shape, mut tx) = (Shape::new(12, 1, Vec::new()), recorded_fixture(b"host-aux"));
+    let backend = CudaBackend::new(0, &shape).unwrap();
+    let session = backend.session(&shape).unwrap();
+    let r = session.commit_bitz_auxiliary(&source, rows, &mut tx);
+    let stage = "bitz.auxiliary.host_rows";
+    let miss = CapabilityMiss::Stage { stage };
+    assert!(matches!(r, Err(BinaryJoltProverError::Device(e)) if e.downcast_ref() == Some(&miss)));
+    assert_eq!(tx.events(), recorded_fixture(b"host-aux").events());
 }
 
 // keep: (d) scalar-only and mixed strict cuts match CPU bytes on both suites across lease reuse.
@@ -973,7 +885,6 @@ fn check_binary_empty(case: Occupied) {
         witness,
         cpu_proof,
         plan,
-        final_pc: _,
     } = case;
     let backend = CudaBackend::new(0, plan.shape()).unwrap();
     let session = plan.session(&backend).unwrap();

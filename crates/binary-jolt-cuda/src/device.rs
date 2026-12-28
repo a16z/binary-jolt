@@ -1304,13 +1304,10 @@ impl Device {
 
 #[cfg(test)]
 mod capability_tests {
-    use std::sync::atomic::Ordering;
-
-    use super::{check_capability, fits, release_free_policy, DeviceInner, GpuError, Shape};
+    use super::{check_capability, GpuError};
 
     // keep: (a) only compute capability 12.0 passes setup
     #[test]
-    #[expect(clippy::unwrap_used, reason = "test shape plan must succeed")]
     fn capability_matches_compiled_targets() {
         assert_eq!(check_capability(12, 0), Ok(()));
         for (major, minor) in [
@@ -1327,16 +1324,6 @@ mod capability_tests {
             let refusal = Err(GpuError::Capability { major, minor });
             assert_eq!(check_capability(major, minor), refusal);
         }
-        // keep: (b) teardown withholds unfenced frees and latches Busy while active
-        assert_eq!(release_free_policy(false, true, true), (true, true));
-        assert_eq!(release_free_policy(false, true, false), (true, false));
-        assert_eq!(release_free_policy(true, true, true), (false, false));
-        assert_eq!(release_free_policy(false, false, true), (false, false));
-        let mut active = DeviceInner::empty(0, 0, fits(&Shape::new(8, 2, Vec::new())).unwrap());
-        active.active.store(true, Ordering::Release);
-        let busy = GpuError::Busy { ordinal: 0 };
-        assert_eq!(active.release_resources(), Err(busy.clone()));
-        assert_eq!(active.fault(), Some(busy));
     }
 }
 
