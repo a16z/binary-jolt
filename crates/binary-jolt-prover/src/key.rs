@@ -40,7 +40,7 @@ use jolt_field::{JoltField, F128};
 use jolt_kernels::KernelError;
 use jolt_riscv::SourceInstruction;
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use thiserror::Error;
 
 /// Canonical decoded program and nonzero image words, relative to the layout's lowest address.
@@ -59,29 +59,42 @@ type RouteCacheEntry = ((Layout, Layout, bool), CachedRoutes);
 pub(crate) struct RouteCache(Mutex<Vec<RouteCacheEntry>>);
 
 impl RouteCache {
+    fn lock(&self) -> MutexGuard<'_, Vec<RouteCacheEntry>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn is_warm(&self, columns: &TraceLayout, layout: &Layout, load: bool) -> bool {
+        #[cfg(feature = "test-utils")]
+        if straddle_control_disabled_for_test() {
+            return true;
+        }
+        let key = (columns.layout(), layout, load);
+        self.lock().iter().any(|((t, d, l), _)| (t, d, *l) == key)
+    }
+
     fn get_or_build<E>(
         &self,
         columns: &TraceLayout,
         layout: &Layout,
-        straddle_load: bool,
+        load: bool,
         build: impl FnOnce() -> Result<CachedRoutes, E>,
     ) -> Result<CachedRoutes, E> {
         #[cfg(feature = "test-utils")]
         if straddle_control_disabled_for_test() {
             return build();
         }
-        let key = (columns.layout(), layout, straddle_load);
-        let find = |cache: &[RouteCacheEntry]| {
-            cache
+        let key = (columns.layout(), layout, load);
+        let find = |entries: &[RouteCacheEntry]| {
+            entries
                 .iter()
                 .find(|((t, d, l), _)| (t, d, *l) == key)
                 .map(|(_, v)| v.clone())
         };
-        if let Some(hit) = find(&self.0.lock().unwrap_or_else(PoisonError::into_inner)) {
+        if let Some(hit) = find(&self.lock()) {
             return Ok(hit);
         }
         let built = build()?;
-        let mut cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut cache = self.lock();
         if let Some(hit) = find(&cache) {
             return Ok(hit);
         }
@@ -89,18 +102,26 @@ impl RouteCache {
         Ok(built)
     }
 
+    fn shapes(
+        columns: &TraceLayout,
+        layout: &Layout,
+        routes: &RouteTensors,
+    ) -> Result<Arc<[RouterShape]>, KernelError<F128>> {
+        tracing::info_span!("router.shapes")
+            .in_scope(|| router_shapes(columns, layout, routes))
+            .map(Into::into)
+    }
+
     pub(crate) fn route_shapes(
         &self,
         columns: &TraceLayout,
         layout: &Layout,
-        straddle_load: bool,
+        load: bool,
     ) -> Result<CachedRoutes, BinaryJoltProverError> {
-        self.get_or_build(columns, layout, straddle_load, || {
-            let routes = Arc::new(RouteTensors::lane(layout, straddle_load)?);
-            let shapes = tracing::info_span!("router.shapes")
-                .in_scope(|| router_shapes(columns, layout, &routes))
-                .map_err(|error| BinaryJoltProverError::Prover(error.into()))?
-                .into();
+        self.get_or_build(columns, layout, load, || {
+            let routes = Arc::new(RouteTensors::lane(layout, load)?);
+            let shapes = Self::shapes(columns, layout, &routes)
+                .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
             Ok((routes, shapes))
         })
     }
@@ -342,17 +363,14 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
     ) -> Result<BinaryProofState<D>, KernelError<F128>> {
         let replay = trace.replay();
         let layout = trace.plane_view().layout;
-        let (_, shapes) = self.routes.get_or_build::<KernelError<F128>>(
-            replay.layout(),
-            layout,
-            routes.straddle_load(),
-            || {
-                let shapes = tracing::info_span!("router.shapes")
-                    .in_scope(|| router_shapes(replay.layout(), layout, routes))?
-                    .into();
-                Ok((Arc::new(routes.clone()), shapes))
-            },
-        )?;
+        let (_, shapes) =
+            self.routes
+                .get_or_build(replay.layout(), layout, routes.straddle_load(), || {
+                    Ok((
+                        Arc::new(routes.clone()),
+                        RouteCache::shapes(replay.layout(), layout, routes)?,
+                    ))
+                })?;
         self.proof_state_with_shapes(trace, shapes)
     }
 }

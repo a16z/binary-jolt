@@ -21,7 +21,7 @@ use binary_jolt_arith::family::Call;
 use binary_jolt_arith::family::{capacity::RecordType, FamilyError};
 use binary_jolt_arith::integer::{placement::RecordPlacement, MOpcode, Record};
 use binary_jolt_arith::keccak::KeccakPartition;
-use binary_jolt_arith::records::{ExecutionRecords, KeccakRecord};
+use binary_jolt_arith::records::{BinaryRecord, ExecutionRecords, KeccakRecord};
 use binary_jolt_arith::{BitsRow, BytecodeRow, Layout, MemoryFamily};
 use binary_jolt_isa::{KeccakCall, PortCall, PortCycle};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -280,25 +280,18 @@ fn check_binary_records(
     Result<(), PrecompileReplayError>,
     Result<(), PrecompileReplayError>,
 ) {
+    let check = |stream, pos: &[(usize, u8)], recs: &[BinaryRecord]| {
+        check_slice_positions(
+            stream,
+            pos,
+            recs,
+            |&(c, f), r| r.cycle == c as u64 && r.class() == Some(usize::from(f)),
+            |&(c, _)| c,
+        )
+    };
     rayon::join(
-        || {
-            check_slice_positions(
-                PrecompileStream::Gf,
-                gf_pos,
-                &records.gf,
-                |&(c, f), r| r.cycle == c as u64 && r.class() == Some(usize::from(f)),
-                |&(c, _)| c,
-            )
-        },
-        || {
-            check_slice_positions(
-                PrecompileStream::Carryless,
-                cl_pos,
-                &records.carryless,
-                |&(c, f), r| r.cycle == c as u64 && r.class() == Some(usize::from(f)),
-                |&(c, _)| c,
-            )
-        },
+        || check(PrecompileStream::Gf, gf_pos, &records.gf),
+        || check(PrecompileStream::Carryless, cl_pos, &records.carryless),
     )
 }
 
@@ -320,32 +313,31 @@ fn extract_ports<D: DigitWord>(
             (keccak, bigint)
         })
         .collect();
-    let (mut calls, mut bigint_counts) = (
-        Vec::with_capacity(parts.iter().map(|(k, _)| k.len()).sum()),
-        [0; BIGINT_CLASSES],
-    );
+    let mut calls = Vec::with_capacity(parts.iter().map(|(k, _)| k.len()).sum());
+    let mut bigint_counts = [0; BIGINT_CLASSES];
     for (keccak, counts) in parts {
         calls.extend(keccak);
-        for (dst, src) in bigint_counts.iter_mut().zip(counts) {
-            *dst += src;
-        }
+        bigint_counts
+            .iter_mut()
+            .zip(counts)
+            .for_each(|(d, s)| *d += s);
     }
     let rows = reader
         .common()
         .precompile_cycles()
         .map_or(&[][..], |rows| rows.keccak_calls());
     let common_len = calls.len().min(rows.len());
-    let mismatch = (0..common_len)
+    if let Some(at) = (0..common_len)
         .into_par_iter()
         .find_first(|&i| calls[i].0 != rows[i])
-        .or_else(|| (calls.len() != rows.len()).then_some(common_len));
-    if let Some(at) = mismatch {
+        .or_else(|| (calls.len() != rows.len()).then_some(common_len))
+    {
         return Err(PrecompileReplayError::Row {
             stream: PrecompileStream::KeccakCall,
             cycle: rows
                 .get(at)
                 .copied()
-                .or_else(|| calls.get(at).map(|&(cycle, _)| cycle))
+                .or_else(|| calls.get(at).map(|&(c, _)| c))
                 .unwrap_or_default(),
         });
     }
@@ -425,39 +417,30 @@ pub(crate) fn scan_family<D: DigitWord>(
     rayon::in_place_scope(|scope| {
         if let Some(pos) = positions.filter(|_| check_cycles) {
             scope.spawn(|_| {
+                use CheckSlice as Cs;
+                use MemoryFamily as Mf;
+                use PrecompileStream as Ps;
                 let jobs = [
+                    (Ps::Advice, Cs::Cycles(pos.advice(), None)),
+                    (Ps::Gf, Cs::Binary(pos.gf(), Mode::Gf)),
+                    (Ps::Carryless, Cs::Binary(pos.carryless(), Mode::Cl)),
                     (
-                        PrecompileStream::Advice,
-                        CheckSlice::Cycles(pos.advice(), None),
+                        Ps::KeccakCall,
+                        Cs::Cycles(pos.keccak_calls(), Some(Mf::Keccak)),
                     ),
-                    (PrecompileStream::Gf, CheckSlice::Binary(pos.gf(), Mode::Gf)),
+                    (Ps::KeccakLane, Cs::Lanes(pos.keccak_lanes(), Mf::Keccak)),
                     (
-                        PrecompileStream::Carryless,
-                        CheckSlice::Binary(pos.carryless(), Mode::Cl),
+                        Ps::BigintCall,
+                        Cs::Cycles(pos.bigint_calls(), Some(Mf::Bigint)),
                     ),
-                    (
-                        PrecompileStream::KeccakCall,
-                        CheckSlice::Cycles(pos.keccak_calls(), Some(MemoryFamily::Keccak)),
-                    ),
-                    (
-                        PrecompileStream::KeccakLane,
-                        CheckSlice::Lanes(pos.keccak_lanes(), MemoryFamily::Keccak),
-                    ),
-                    (
-                        PrecompileStream::BigintCall,
-                        CheckSlice::Cycles(pos.bigint_calls(), Some(MemoryFamily::Bigint)),
-                    ),
-                    (
-                        PrecompileStream::BigintLane,
-                        CheckSlice::Lanes(pos.bigint_lanes(), MemoryFamily::Bigint),
-                    ),
+                    (Ps::BigintLane, Cs::Lanes(pos.bigint_lanes(), Mf::Bigint)),
                 ];
                 stream_res = jobs
                     .into_par_iter()
                     .map(|(s, slice)| match slice {
-                        CheckSlice::Cycles(items, fam) => check_stream_with(
+                        Cs::Cycles(xs, fam) => check_stream_with(
                             s,
-                            items,
+                            xs,
                             |&c| c,
                             |&c| {
                                 fam.is_none_or(|f| {
@@ -468,16 +451,16 @@ pub(crate) fn scan_family<D: DigitWord>(
                             },
                             |_| None,
                         ),
-                        CheckSlice::Binary(items, mode) => check_stream_with(
+                        Cs::Binary(xs, mode) => check_stream_with(
                             s,
-                            items,
+                            xs,
                             |&(c, _)| c,
                             |&(c, f)| family_row(reader, c).and_then(|r| r.mode) == Some(mode(f)),
                             |&(_, f)| Some(usize::from(f)),
                         ),
-                        CheckSlice::Lanes(items, fam) => check_stream_with(
+                        Cs::Lanes(xs, fam) => check_stream_with(
                             s,
-                            items,
+                            xs,
                             |&(c, _)| c,
                             |&(c, tag)| {
                                 family_row(reader, c)
@@ -655,9 +638,7 @@ impl FamilyWitness {
     ) -> Self {
         let mut family = family.unwrap_or_default();
         family.bigint = Some(BigintRecordSource::Resident(resident));
-        if integer.is_some() {
-            family.integer = integer;
-        }
+        family.integer = integer.or(family.integer);
         family
     }
 
@@ -724,29 +705,27 @@ impl FamilyWitness {
         self.bigint.as_ref()
     }
 
+    fn retained_witnesses_mut(&mut self) -> impl Iterator<Item = &mut BinaryJoltWitness> {
+        let bigint = match &mut self.bigint {
+            Some(BigintRecordSource::Host(records)) => Some(Arc::make_mut(&mut records.witness)),
+            _ => None,
+        };
+        let straddle = self.straddle_witness.as_mut().map(Arc::make_mut);
+        bigint.into_iter().chain(straddle)
+    }
+
     pub(crate) fn detach_bigint_bits(&mut self) {
-        if let Some(BigintRecordSource::Host(records)) = &mut self.bigint {
-            let retained = Arc::make_mut(&mut records.witness);
-            let _ = retained.bits.take_backing();
-        }
-        if let Some(straddle_witness) = &mut self.straddle_witness {
-            let retained = Arc::make_mut(straddle_witness);
+        for retained in self.retained_witnesses_mut() {
             let _ = retained.bits.take_backing();
         }
     }
 
     pub(crate) fn bind_bigint_witness(&mut self, witness: &BinaryJoltWitness) {
-        let rebind = |retained: &mut BinaryJoltWitness| {
+        for retained in self.retained_witnesses_mut() {
             retained.layout = witness.layout.clone();
             retained.bits = witness.bits.clone();
             retained.trace = witness.trace.clone();
             retained.id = witness.id.clone();
-        };
-        if let Some(BigintRecordSource::Host(records)) = &mut self.bigint {
-            rebind(Arc::make_mut(&mut records.witness));
-        }
-        if let Some(straddle_witness) = &mut self.straddle_witness {
-            rebind(Arc::make_mut(straddle_witness));
         }
     }
 
@@ -799,10 +778,8 @@ impl FamilyWitness {
                 "the trace sheet is taller than the committed table",
             ));
         }
-        let allocation =
-            tracing::info_span!("mext.witness.committed_rows.allocate", rows_needed).entered();
-        let rows = copy_zeroed_bits_advised(bits, rows_needed);
-        drop(allocation);
+        let rows = tracing::info_span!("mext.witness.committed_rows.allocate", rows_needed)
+            .in_scope(|| copy_zeroed_bits_advised(bits, rows_needed));
         self.write_committed_rows(rows, descriptor, false)
     }
 
@@ -1011,10 +988,12 @@ impl FamilyWitness {
         }
         let prepare = tracing::info_span!("mext.witness.committed_rows.prepare").entered();
         let shapes = binary_records::shapes(descriptor).map_err(BinaryJoltVerifierError::from)?;
-        let mut bitz_res = Ok(Vec::new());
-        let mut bigint_res = Ok(Vec::new());
-        let mut keccak_res = Ok(Vec::new());
-        let mut straddle_res = Ok(Vec::new());
+        let (mut bitz_res, mut bigint_res, mut keccak_res, mut straddle_res) = (
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+            Ok(Vec::new()),
+        );
         // Keep binary job prep on the calling thread so mext.binary.write keeps its parent span.
         let binary_res = rayon::in_place_scope(|scope| {
             if rectangles_clear {

@@ -3,12 +3,11 @@ use crate::continuation::capacity::CapacityPolicy;
 use binary_jolt_arith::family::capacity::{CapacityError, RecordEntries, RecordEntry};
 use binary_jolt_arith::{keccak::KeccakPartition, FamilyKind};
 use binary_jolt_kernels::memory::ports::RamPortError;
-use binary_jolt_kernels::router::cycle::CycleSupport;
+use binary_jolt_kernels::router::cycle::{CycleSupport, Gathered, SparseCycleError};
 use binary_jolt_verifier::bitz::piop::RecordCounts;
 use jolt_field::{One, F128};
 use jolt_kernels::KernelError;
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 impl FamilyWitness {
     pub(crate) fn straddle_counts(&self) -> Result<[CycleSupport; 2], KernelError<F128>> {
@@ -22,38 +21,90 @@ impl FamilyWitness {
     }
 }
 
-/// Scatter rank-ordered pointers back to replay order so `CycleSupport`
-/// coalesces them in linear time across interleaved classes.
+/// Partition rank-ordered records into L2-sized ordinal buckets without
+/// atomics, scatter each bucket locally, and gather into `CycleSupport`.
 fn count_slice(
     records: &[PortRecord],
     reads: &[StraddleRead],
 ) -> Result<CycleSupport, KernelError<F128>> {
-    const EMPTY: u64 = u64::MAX;
     let shape = || KernelError::backend(RamPortError::Shape);
-    if records.len() != reads.len() {
+    let n = reads.len();
+    if records.len() != n {
         return Err(shape());
     }
-    let slots: Vec<AtomicU64> = (0..reads.len())
-        .into_par_iter()
-        .map(|_| AtomicU64::new(EMPTY))
-        .collect();
-    records
-        .par_iter()
-        .zip(reads)
-        .try_for_each(|(record, read)| {
-            let _ = record.flavour.ok_or(())?;
-            let slot = slots.get(read.ordinal).ok_or(())?;
-            let cycle = (record.cycle as u64).min(EMPTY - 1);
-            (slot.swap(cycle, Ordering::Relaxed) == EMPTY)
-                .then_some(())
-                .ok_or(())
+    if n == 0 {
+        return Ok(CycleSupport::default());
+    }
+    let bucket_size = (n / 32).clamp(1 << 14, 1 << 30).next_power_of_two();
+    let (shift, mask, num_buckets) = (
+        bucket_size.trailing_zeros(),
+        bucket_size - 1,
+        n.div_ceil(bucket_size),
+    );
+    let chunk_len = n
+        .div_ceil(rayon::current_num_threads().clamp(1, 24))
+        .max(1 << 14);
+    let parts = records
+        .par_chunks(chunk_len)
+        .zip(reads.par_chunks(chunk_len))
+        .map(|(recs, rds)| {
+            let cap = recs.len().div_ceil(num_buckets) + 16;
+            let mut local: Vec<_> = (0..num_buckets).map(|_| Vec::with_capacity(cap)).collect();
+            let mut overflow: Option<(usize, usize)> = None;
+            for (record, read) in recs.iter().zip(rds) {
+                if record.flavour.is_none() || read.ordinal >= n {
+                    return Err(());
+                }
+                let cycle = u32::try_from(record.cycle).unwrap_or_else(|_| {
+                    if overflow.is_none_or(|(ord, _)| read.ordinal < ord) {
+                        overflow = Some((read.ordinal, record.cycle));
+                    }
+                    0
+                });
+                local[read.ordinal >> shift].push(((read.ordinal & mask) as u32, cycle));
+            }
+            Ok((local, overflow))
         })
+        .collect::<Result<Vec<_>, ()>>()
         .map_err(|()| shape())?;
-    let entries: Vec<_> = slots
+    let buckets = (0..num_buckets)
         .into_par_iter()
-        .map(|slot| (slot.into_inner() as usize, F128::one()))
-        .collect();
-    CycleSupport::from_entries(entries).map_err(KernelError::backend)
+        .map(|b| {
+            let len = (n - b * bucket_size).min(bucket_size);
+            let (mut slots, mut seen) = (vec![0_u32; len], vec![0_u64; len.div_ceil(64)]);
+            for (local, _) in &parts {
+                for &(at, cycle) in &local[b] {
+                    let (at, bit) = (at as usize, 1_u64 << (at & 63));
+                    let word = &mut seen[at >> 6];
+                    if (*word & bit) != 0 {
+                        return Err(());
+                    }
+                    *word |= bit;
+                    slots[at] = cycle;
+                }
+            }
+            Ok(slots)
+        })
+        .collect::<Result<Vec<_>, ()>>()
+        .map_err(|()| shape())?;
+    let overflow = parts
+        .iter()
+        .filter_map(|(_, ov)| *ov)
+        .min_by_key(|&(ord, _)| ord);
+    parts.into_par_iter().for_each(drop);
+    if let Some((_, index)) = overflow {
+        return Err(KernelError::backend(SparseCycleError::Index {
+            index,
+            domain: u32::MAX as usize + 1,
+        }));
+    }
+    let mut gathered = CycleSupport::gather(n, 1, |ordinal, pushes| {
+        pushes.push(0, buckets[ordinal >> shift][ordinal & mask], F128::one());
+        Ok::<(), KernelError<F128>>(())
+    })?;
+    Ok(gathered
+        .pop()
+        .map_or_else(CycleSupport::default, Gathered::into_support))
 }
 
 #[cfg(all(test, feature = "test-utils"))]

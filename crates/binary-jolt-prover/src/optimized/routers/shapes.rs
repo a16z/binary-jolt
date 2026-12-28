@@ -60,15 +60,10 @@ pub fn router_shapes(
         .into_par_iter()
         .map(|router| {
             let route = tensors.entries(router).map_err(KernelError::backend)?;
-            Ok(router_shape(
-                columns,
-                layout,
-                router,
-                route,
-                COLUMN_VARIABLES,
-                tensors.straddle_load(),
+            Ok(
+                router_shape(columns, layout, router, route, tensors.straddle_load())
+                    .map_err(BinaryJoltKernelError::from)?,
             )
-            .map_err(BinaryJoltKernelError::from)?)
         })
         .collect::<Vec<_>>()
         .into_iter()
@@ -120,7 +115,6 @@ fn router_shape(
     layout: &Layout,
     router: Router,
     route: Vec<RouteEntry>,
-    log_outputs: usize,
     straddle_load: bool,
 ) -> Result<RouterShape, RouterError> {
     let description = source_list(router, layout, straddle_load);
@@ -154,7 +148,7 @@ fn router_shape(
         sources: words,
         factors,
         word_slots: word_slots.collect(),
-        log_outputs,
+        log_outputs: COLUMN_VARIABLES,
         route,
     })
 }

@@ -134,17 +134,13 @@ impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
         }
     }
 
-    fn image_words(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
-        self.statics.image.iter().copied()
-    }
-
     /// Initial witness words: public inputs followed by the program image.
     pub fn initial_ram(&self, checked: &CheckedInputs<'_, S::Scheme>) -> Vec<(u64, u64)> {
         checked
             .input_words()
             .iter()
+            .chain(self.statics.image.iter())
             .copied()
-            .chain(self.image_words())
             .collect()
     }
     pub fn bytecode(&self) -> &Bytecode {
@@ -164,12 +160,28 @@ pub fn prove<S: BitsCommitmentDriver>(
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend<F128>,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    prove_with_parameters(
+    let parameters = preprocessing.registered_parameters()?;
+    prove_with_parameters(preprocessing, statement, witness, backend, &parameters)
+}
+
+fn prove_cpu<S: BitsCommitmentDriver, T: PreparedTranscript>(
+    preprocessing: &ProverPreprocessing<S>,
+    statement: &Statement,
+    witness: &BinaryJoltWitness,
+    backend: &BinaryJoltBackend,
+    parameters: &S::TraceParameters,
+    observe: impl FnMut(&'static str),
+) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
+    prove_inner(
         preprocessing,
         statement,
         witness,
+        None,
         backend,
-        &preprocessing.registered_parameters()?,
+        (SinkBackend::default(), &mut ClearSends),
+        parameters,
+        SourcePreparation::Cpu,
+        observe,
     )
 }
 
@@ -181,15 +193,12 @@ pub fn prove_with_parameters<S: BitsCommitmentDriver>(
     backend: &BinaryJoltBackend<F128>,
     parameters: &S::TraceParameters,
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    prove_inner::<S, BinaryJoltTranscript, _>(
+    prove_cpu::<S, BinaryJoltTranscript>(
         preprocessing,
         statement,
         witness,
-        None,
         backend,
-        (SinkBackend::default(), &mut ClearSends),
         parameters,
-        SourcePreparation::Cpu,
         |_| {},
     )
     .map(|(proof, _)| proof)
@@ -204,15 +213,13 @@ pub fn prove_with_transcript<S: BitsCommitmentDriver, T: PreparedTranscript>(
     witness: &BinaryJoltWitness,
     backend: &BinaryJoltBackend,
 ) -> Result<(Vec<u8>, T), BinaryJoltProverError> {
-    prove_inner(
+    let parameters = preprocessing.registered_parameters()?;
+    prove_cpu(
         preprocessing,
         statement,
         witness,
-        None,
         backend,
-        (SinkBackend::default(), &mut ClearSends),
-        &preprocessing.registered_parameters()?,
-        SourcePreparation::Cpu,
+        &parameters,
         |_| {},
     )
 }
@@ -229,15 +236,13 @@ pub fn prove_observed<S: BitsCommitmentDriver>(
     backend: &BinaryJoltBackend,
     observe: impl FnMut(&'static str),
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
-    prove_inner::<S, BinaryJoltTranscript, _>(
+    let parameters = preprocessing.registered_parameters()?;
+    prove_cpu::<S, BinaryJoltTranscript>(
         preprocessing,
         statement,
         witness,
-        None,
         backend,
-        (SinkBackend::default(), &mut ClearSends),
-        &preprocessing.registered_parameters()?,
-        SourcePreparation::Cpu,
+        &parameters,
         observe,
     )
     .map(|(proof, _)| proof)
@@ -532,23 +537,14 @@ fn prove_in_execution_with<
         } else {
             checked.layout().log_sheets()
         };
-    let mut transcript = match transcript {
-        Some(transcript) => transcript,
-        None => proof_preamble::<S, T>(&checked, parameters)?,
-    };
+    let mut transcript =
+        transcript.map_or_else(|| proof_preamble::<S, T>(&checked, parameters), Ok)?;
     advice.bind_identity(
         &checked,
         S::transcript_parameter_set(parameters),
         &mut transcript,
     )?;
     let geometry = BitsGeometry { log_rows };
-    let trace_commit = || TraceCommit::<S> {
-        setup: &preprocessing.scheme,
-        suite: preprocessing.hash_suite(),
-        parameters,
-        geometry,
-        trace_opening: checked.trace_opening(),
-    };
     observe("commit");
     let setup = tracing::info_span!("rv64i.proof_state").entered();
     let mut straddle_res = Ok(None);
@@ -570,10 +566,7 @@ fn prove_in_execution_with<
             state.and_then(|state| execution.preparation.step_fault("setup").map(|()| state));
         state.map_err(|error| BinaryJoltProverError::Prover(error.into()))
     })?;
-    proof_state.straddle_present = checked
-        .families()
-        .straddle_records()
-        .map(|count| count.is_some());
+    proof_state.straddle_present = checked.families().straddle_records().map(Option::is_some);
     if let Some(straddle_counts) =
         straddle_res.map_err(|error| BinaryJoltProverError::Prover(error.into()))?
     {
@@ -598,11 +591,18 @@ fn prove_in_execution_with<
             return Ok((Start::Written(bytes), state));
         }
         let replay = proving.prepare_batch_replay(&checked, scope, witness, rows)?;
+        let trace_commit = TraceCommit::<S> {
+            setup: &preprocessing.scheme,
+            suite: preprocessing.hash_suite(),
+            parameters,
+            geometry,
+            trace_opening: checked.trace_opening(),
+        };
         tracing::info_span!("commit.pcs")
             .in_scope(|| {
                 dispatch.commit(
                     &checked,
-                    trace_commit(),
+                    trace_commit,
                     TraceSource {
                         rows,
                         trace,
