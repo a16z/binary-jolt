@@ -306,7 +306,7 @@ pub fn prove_changed<S: Sends<F128>>(
         };
         Ok((frame, state))
     };
-    let front = (header, transcript);
+    let front = (header, classes, transcript);
     let admitted = (statement, &admission);
     let proof = prove_with_front(
         preprocessing,
@@ -346,7 +346,7 @@ fn secrets<'s>(
     let tree = stream.standalone(Object::Trace)?;
     let W = shape_cells(log_T, n_bc).ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
-    let blocks = classes.iter().flat_map(|class| class.block(log_T as usize));
+    let blocks = classes.iter().flat_map(|class| class.block.iter().copied());
     let bits = stall.iter().copied().chain(blocks).enumerate();
     for (i, _) in bits.filter(|&(_, on)| on) {
         let bit = 64 + n_bc + i;

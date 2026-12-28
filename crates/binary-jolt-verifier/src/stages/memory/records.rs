@@ -11,18 +11,19 @@
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
-use crate::grinding::GrindBits;
-use crate::points::{self, equality_table};
+use crate::points;
 use crate::proof::stream::{Channel, Source};
+use crate::stages::memory::bytecode::stall::{exit, failure};
+use crate::stages::memory::prefix::grind_group;
 use crate::statement::{CheckedInputs, PointerCells};
 use crate::transcript::absorb_send;
 use binary_jolt_arith::family::capacity::Reservation;
-use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered};
+use binary_jolt_transcript::event::EventId;
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
 use jolt_field::{Zero, F128};
-use jolt_sumcheck::{round_pow_bits, DegreeSchedule};
+use jolt_sumcheck::DegreeSchedule;
 use jolt_transcript::FieldTranscript;
-use jolt_verifier::VerifierError;
+use std::sync::Arc;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -67,11 +68,6 @@ pub fn wire_allowance(log_T: usize, classes: &[Reservation]) -> Option<usize> {
     })
 }
 
-/// The initial difficulty of a host of `variables` rounds.
-pub fn initial_bits<T: FieldTranscript<F128>>(variables: usize) -> Read<u32> {
-    round_pow_bits::<F128, T>(loss(variables)).map_err(failure)
-}
-
 /// Draws `τ` of `variables` coordinates, low first, then the `3 + 3t`
 /// coefficients in equation order.
 pub fn draw(
@@ -86,8 +82,10 @@ pub fn draw(
 /// The exit event of host `member` at pointer width `t`, which follows its
 /// rounds.
 pub fn exit_event(t: usize, member: usize) -> EventId<'static> {
-    let event = Numbered::new(STAGE).next(Message::Output, Encoding::Vector, lanes(t));
-    EventId { member, ..event }
+    EventId {
+        member,
+        ..exit(STAGE, lanes(t))
+    }
 }
 
 /// Runs the host of each reserved crossing class and obliges its exit lanes
@@ -101,11 +99,9 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, T: FieldTranscript<F128
     let t = checked.log_T();
     let mut start = 0_u64;
     for (member, class) in classes(checked)?.into_iter().enumerate() {
-        let capacity = class.capacity();
-        let variables = rounds(capacity);
-        let bits = initial_bits::<T>(variables)?;
-        let grind = GrindBits::new(bits).ok_or(ProofDecodeError::GrindingDifficulty { bits });
-        channel.grind((bits > 0).then_some(grind).transpose()?)?;
+        let capacity = u64::from(class.capacity());
+        let variables = rounds(class.capacity());
+        grind_group(channel, (STAGE, loss(variables)))?;
         let (tau, coefficients) = draw(&mut channel.transcript, variables, t)?;
         let schedule = DegreeSchedule::binary_uniform(variables, DEGREE);
         let zero = domain.constant(F128::zero());
@@ -114,60 +110,39 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, T: FieldTranscript<F128
         absorb_send(&mut channel.transcript, &sent);
         domain.receive(&exit_event(t, member));
         let lanes = domain.private_vector(sent)?.values;
-        let cells = checked.families().pointer_cells(class.ty())?;
-        let reads = reads((start, u64::from(capacity), t), &cells, &rho)?;
-        for (lane, read) in lanes.iter().zip(reads) {
+        let cells = Arc::new(checked.families().pointer_cells(class.ty())?);
+        for (lane, read) in lanes.iter().zip(reads((start, capacity, t), &cells, &rho)) {
             domain.oblige_trace(|_| (lane.clone(), read));
         }
-        let weight = points::eq(&tau, &rho).map_err(failure)?;
+        let weight = points::eq(&tau, &rho).map_err(|error| failure(STAGE, error))?;
         check(domain, (weight, t), &coefficients, &lanes, &claim)?;
-        start += (1 + t as u64) * u64::from(capacity);
+        start += (1 + t as u64) * capacity;
     }
     Ok(())
 }
 
 /// The reads of a class whose Classes block starts at bit `start`, with
 /// `capacity` ranks and pointer width `t`, at `rho`, in lane order.
-fn reads(
+fn reads<'r>(
     (start, capacity, t): (u64, u64, usize),
-    cells: &PointerCells,
-    rho: &[F128],
-) -> Read<Vec<TraceRead>> {
-    let run = |column: u64, shift| TraceRead::Classes {
+    cells: &'r Arc<PointerCells>,
+    rho: &'r [F128],
+) -> impl Iterator<Item = TraceRead> + 'r {
+    let run = move |column: u64, shift| TraceRead::Classes {
         start: start + column * capacity,
         len: capacity,
         point: rho.to_vec(),
         shift,
     };
-    let weights = equality_table(rho).map_err(|_| ProofDecodeError::ProofShape)?;
-    let mut current = vec![Vec::new(); t];
-    let mut next = vec![Vec::new(); t];
-    for rank in 0..capacity {
-        let cells = cells.cells(rank).ok_or(ProofDecodeError::ProofShape)?;
-        let at = |i: u64| weights.get(usize::try_from(i).ok()?).copied();
-        for (h, cell) in cells {
-            let shape = || ProofDecodeError::ProofShape;
-            let weight = at(rank).ok_or_else(shape)?;
-            current.get_mut(h).ok_or_else(shape)?.push((cell, weight));
-            if let Some(previous) = rank.checked_sub(1) {
-                let weight = at(previous).ok_or_else(shape)?;
-                next.get_mut(h).ok_or_else(shape)?.push((cell, weight));
-            }
-        }
-    }
-    let mut reads = vec![run(0, false), run(0, true)];
-    reads.extend(current.into_iter().map(TraceRead::Cells));
-    reads.extend(next.into_iter().map(TraceRead::Cells));
-    reads.extend((1..=t as u64).map(|column| run(column, false)));
-    Ok(reads)
-}
-
-fn failure(reason: impl ToString) -> BinaryJoltVerifierError {
-    VerifierError::StageClaimSumcheckFailed {
-        stage: STAGE.to_owned(),
-        reason: reason.to_string(),
-    }
-    .into()
+    let pointer = move |bit, shift| TraceRead::Pointer {
+        cells: Arc::clone(cells),
+        len: capacity,
+        point: rho.to_vec(),
+        bit,
+        shift,
+    };
+    let (current, next) = ((0..t).map(move |h| pointer(h, false)), (0..t).map(move |h| pointer(h, true)));
+    [run(0, false), run(0, true)].into_iter().chain(current).chain(next).chain((1..=t as u64).map(move |c| run(c, false)))
 }
 
 /// Checks `claim = eq(τ,ρ) Σ_k c_k E_k` as the linear part and `1 + 2t`
@@ -219,7 +194,7 @@ fn check<D: StageDomain>(
         sum.add_chain(domain, [b(j)?.clone(), right].into_iter(), weight)?;
     }
     (sum.check(domain, claim))
-        .map_err(|error| D::error(error, || failure("the records host's final claim disagrees")))
+        .map_err(|error| D::error(error, || failure(STAGE, "the records host's final claim disagrees")))
 }
 
 #[cfg(test)]

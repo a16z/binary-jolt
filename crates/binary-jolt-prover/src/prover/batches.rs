@@ -88,6 +88,7 @@ fn prove_from_outer<
         execution,
         mut integer_run,
         mut bigint,
+        classes,
     }: OuterSetup<'_>,
     witness: BinaryWitnessView<'_>,
     advice: impl ProverAdvice,
@@ -970,19 +971,17 @@ fn prove_from_outer<
     if let Some(column) = &stall_column {
         let trace = (witness.layout(), witness.host_bits()?);
         stall::prove(checked, column, trace, (&mut transcript, &mut wire), sends)?;
-        let code = (witness.layout(), witness.bytecode().as_ref());
-        let classes = records::classes(checked, code, witness.host_bits()?)?;
-        records::prove(
-            &classes,
-            checked.log_T(),
-            (&mut transcript, &mut wire),
-            sends,
-        )?;
     }
     if let Some(log_T) = cut::host(checked) {
         let columns = cut::columns(checked, log_T, witness.layout(), witness.host_bits()?)?;
         cut::prove(log_T, columns, (&mut transcript, &mut wire), sends)?;
     }
+    records::prove(
+        &classes,
+        checked.log_T(),
+        (&mut transcript, &mut wire),
+        sends,
+    )?;
     prefix::prove(prefix, (&mut transcript, &mut wire), sends)?;
     sends.conclude(&mut transcript, &mut wire)?;
     step!("request");

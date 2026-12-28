@@ -81,17 +81,16 @@ impl Declarations {
 /// An entry type of the declarations that a header binds.
 pub(crate) trait HeaderEntry: Declared {
     fn declarations(records: Arc<RecordEntries<Self>>) -> Declarations;
-    /// The view that admission reads, or the refusal, before any port is built, of the
-    /// declarations whose ports read live counts.
-    fn entries(records: &RecordEntries<Self>) -> Result<Entries<'_>, BinaryJoltVerifierError>;
+    /// The view that admission reads.
+    fn entries(records: &RecordEntries<Self>) -> Entries<'_>;
 }
 
 impl HeaderEntry for RecordEntry {
     fn declarations(records: Arc<RecordEntries>) -> Declarations {
         Declarations::Clear(records)
     }
-    fn entries(records: &RecordEntries) -> Result<Entries<'_>, BinaryJoltVerifierError> {
-        Ok(Entries::Clear(records))
+    fn entries(records: &RecordEntries) -> Entries<'_> {
+        Entries::Clear(records)
     }
 }
 
@@ -109,8 +108,8 @@ impl HeaderEntry for Reservation {
         }
     }
     /// Straddle tiles come from capacities.
-    fn entries(records: &Reservations) -> Result<Entries<'_>, BinaryJoltVerifierError> {
-        Ok(Entries::Reserved(records))
+    fn entries(records: &Reservations) -> Entries<'_> {
+        Entries::Reserved(records)
     }
 }
 

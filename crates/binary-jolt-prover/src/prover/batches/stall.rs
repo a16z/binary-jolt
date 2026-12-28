@@ -5,7 +5,7 @@ use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
 use binary_jolt_arith::{BitsRow, Layout, TraceExponent};
 use binary_jolt_kernels::round::{DenseProducts, ProductTerm};
-use binary_jolt_transcript::event::{EventId, Numbered, Sends};
+use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered, Sends};
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::points::equality_table;
@@ -80,30 +80,49 @@ pub(super) fn term(coefficient: F128, factors: &[usize]) -> ProductTerm {
     }
 }
 
-/// Grinds a cycles host's initial group at `log_T` and draws `τ` and its coefficients, then sends
-/// `log_T` rounds of `terms` over `eq(τ,·)` and `tables`, low variable first, then the exit
-/// `event` of the first `event.width` tables at the final point. Factor 0 of a term is `eq(τ,·)`.
+/// Grinds a cycles host's initial group at `log_T` and draws `τ` and its coefficients, then runs
+/// [`prove_rounds`] over `log_T` variables.
 pub(super) fn prove_host<const K: usize>(
     (event, log_T): (EventId<'static>, TraceExponent),
-    mut tables: Vec<Vec<F128>>,
+    tables: Vec<Vec<F128>>,
     terms: impl FnOnce([F128; K]) -> Vec<ProductTerm>,
     (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
     sends: &mut impl Sends<F128>,
 ) -> Result<(), BinaryJoltProverError> {
-    let stage = event.stage;
-    grind(stage, (loss(log_T), 0), (transcript, wire))?;
+    grind(event.stage, (loss(log_T), 0), (transcript, wire))?;
     let (tau, coefficients) = draw(transcript, log_T)?;
-    tables.insert(0, equality_table(&tau)?);
-    let rounds = usize::from(log_T.get());
-    let products = DenseProducts::<{ DEGREE + 1 }>::new(tables, terms(coefficients), rounds);
+    let host = (event, tau.as_slice());
+    prove_rounds(host, tables, terms(coefficients), (transcript, wire), sends)
+}
+
+/// Sends `|τ|` rounds of `terms` over `eq(τ,·)` and `tables` as host `event.member`, low variable
+/// first, then the exit `event` of the first `event.width` tables at the final point. Factor 0 of a
+/// term is `eq(τ,·)`.
+pub(super) fn prove_rounds(
+    (event, tau): (EventId<'static>, &[F128]),
+    mut tables: Vec<Vec<F128>>,
+    terms: Vec<ProductTerm>,
+    (transcript, wire): (&mut impl PreparedTranscript, &mut Wire),
+    sends: &mut impl Sends<F128>,
+) -> Result<(), BinaryJoltProverError> {
+    let stage = event.stage;
+    tables.insert(0, equality_table(tau)?);
+    let products = DenseProducts::<{ DEGREE + 1 }>::new(tables, terms, tau.len());
     let mut products = products
         .map_err(SumcheckError::backend)
         .map_err(ProverError::from)?;
     let mut events = Numbered::new(stage);
-    for round in 0..rounds {
+    for round in 0..tau.len() {
         let message = UnivariatePoly::new(products.message());
         let coefficients = compressed_wire(&message, DEGREE).map_err(ProverError::from)?;
-        let at = (&mut events, DEGREE, round);
+        let next = events.next(Message::Round, Encoding::Vector, DEGREE);
+        let at = (
+            EventId {
+                member: event.member,
+                ..next
+            },
+            round,
+        );
         let challenge = send_round(at, &coefficients, (transcript, wire), sends)?;
         let bound = products.bind(challenge).map_err(SumcheckError::backend);
         bound.map_err(ProverError::from)?;

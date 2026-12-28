@@ -166,14 +166,14 @@ impl FamilyDescriptor {
 /// Where a crossing class's records store their cycle-pointer indicators:
 /// the class's tiles, the family's rank spans and each pointer block, whose
 /// indicator `j` holds digit value `first + j` and has one rectangle per span.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PointerCells {
     tiles: Vec<DyadicTile<RecordType>>,
     spans: Vec<(u64, u32)>,
     blocks: Vec<PointerBlock>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct PointerBlock {
     low: usize,
     first: u64,
@@ -182,11 +182,25 @@ struct PointerBlock {
 }
 
 impl PointerCells {
-    /// Each pointer bit `h` and trace cell `(column, row)` of an indicator of
-    /// local rank `rank` whose digit value has bit `h` set: the bit is the sum
-    /// of its cells (`specs/zk-hidden-shape.md`, "Shape columns and check
-    /// order", Records).
-    pub fn cells(&self, rank: u64) -> Option<Vec<(usize, (usize, u64))>> {
+    /// Calls `f` with the pointer bits that each indicator of local rank
+    /// `rank` sets, as a mask, and its trace cell `(column, row)`: pointer
+    /// bit `h` is the sum of the cells whose mask has bit `h`
+    /// (`specs/zk-hidden-shape.md`, "Shape columns and check order",
+    /// Records). `None` when no tile holds the rank.
+    pub fn indicators(&self, rank: u64, mut f: impl FnMut(u64, (usize, u64))) -> Option<()> {
+        let (span, offset) = self.locate(rank)?;
+        for block in &self.blocks {
+            let rect = block.rects.get(span)?;
+            for j in 0..1_u64 << block.log_block {
+                let mask = (block.first + j).checked_shl(u32::try_from(block.low).ok()?)?;
+                f(mask, rect.cell((offset << block.log_block) + j));
+            }
+        }
+        Some(())
+    }
+
+    /// The family span and the offset in it of local rank `rank`.
+    fn locate(&self, rank: u64) -> Option<(usize, u64)> {
         let local = |tile: &&DyadicTile<RecordType>| {
             (rank.checked_sub(tile.local_start)).filter(|&j| j >> tile.log_size == 0)
         };
@@ -195,18 +209,21 @@ impl PointerCells {
         let within =
             |&(first, log): &(u64, u32)| shared.checked_sub(first).filter(|&j| j >> log == 0);
         let span = self.spans.iter().position(|span| within(span).is_some())?;
-        let offset = within(self.spans.get(span)?)?;
-        let mut cells = Vec::new();
-        for block in &self.blocks {
-            let rect = block.rects.get(span)?;
-            for j in 0..1_u64 << block.log_block {
-                let cell = rect.cell((offset << block.log_block) + j);
-                let value = block.first + j;
-                let bits = (0..u64::BITS as usize).filter(|&bit| value >> bit & 1 == 1);
-                cells.extend(bits.map(|bit| (block.low + bit, cell)));
-            }
-        }
-        Some(cells)
+        Some((span, within(self.spans.get(span)?)?))
+    }
+
+    /// Whether every rank below `len` has its indicators, all inside a trace
+    /// of `columns` columns and `rows` rows.
+    pub fn covers(&self, len: u64, (columns, rows): (usize, u64)) -> bool {
+        let inside = |rect: &Rect| {
+            let width = 1_usize.checked_shl(rect.log_columns);
+            let height = 1_u64.checked_shl(rect.log_rows);
+            let right = width.and_then(|width| rect.column.checked_add(width));
+            let bottom = height.and_then(|height| rect.row.checked_add(height));
+            right.is_some_and(|right| right <= columns) && bottom.is_some_and(|end| end <= rows)
+        };
+        let mut rects = self.blocks.iter().flat_map(|block| &block.rects);
+        rects.all(inside) && (0..len).all(|rank| self.locate(rank).is_some())
     }
 }
 

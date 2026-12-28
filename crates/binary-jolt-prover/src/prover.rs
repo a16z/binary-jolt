@@ -448,8 +448,9 @@ impl<B: ProvingBackend> Drop for ResidentBigintGuard<'_, B> {
 
 /// Writes the bytes of a proof before its stages and commits its trace rows on
 /// the transcript, returning those bytes and the trace state.
+type Written = (Vec<u8>, Vec<ClassRecords>);
 type Front<'a, T, O> =
-    Box<dyn FnOnce(&Arc<[BitsRow]>, &mut T) -> Result<(Vec<u8>, O), BinaryJoltProverError> + 'a>;
+    Box<dyn FnOnce(&Arc<[BitsRow]>, &mut T) -> Result<(Written, O), BinaryJoltProverError> + 'a>;
 
 #[expect(
     clippy::too_many_arguments,
@@ -602,8 +603,8 @@ fn prove_in_execution_with<
     };
     let (start, state) = tracing::info_span!("rv64i.commit").in_scope(|| {
         if let Some(front) = front {
-            let (bytes, state) = front(rows, &mut transcript)?;
-            return Ok((Start::Written(bytes), state));
+            let ((bytes, classes), state) = front(rows, &mut transcript)?;
+            return Ok((Start::Written(bytes, classes), state));
         }
         let replay = proving.prepare_batch_replay(&checked, scope, witness, rows)?;
         tracing::info_span!("commit.pcs")

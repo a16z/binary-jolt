@@ -687,7 +687,7 @@ impl<E: HeaderEntry> NativeExecutionHeader<E> {
     ) -> ResultOf<CheckedInputs<'s, S>> {
         let native = NativeRecords {
             exponents: self.exponents.as_ref(),
-            entries: Some(E::entries(&self.records)?),
+            entries: Some(E::entries(&self.records)),
         };
         if !matches!(kind, ProofKind::Integer | ProofKind::Bigint) {
             if recipe.is_some() {

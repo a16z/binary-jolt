@@ -8,6 +8,7 @@ use crate::bitz::front::BITZ;
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 use crate::field::add_product;
 use crate::ids::{ChallengeId, DerivedId, FamilyExpr, OpeningId};
+use crate::statement::PointerCells;
 use binary_jolt_transcript::event::{Action, EventId};
 use jolt_field::F128;
 use jolt_protocol_traits::claims::{MapCells, SumcheckChallenges};
@@ -17,6 +18,7 @@ use jolt_verifier::VerifierError;
 use std::any::{Any, TypeId};
 use std::borrow::Cow;
 use std::convert::Infallible;
+use std::sync::Arc;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
@@ -46,8 +48,17 @@ pub enum TraceRead {
         point: Vec<F128>,
         shift: bool,
     },
-    /// The sum of the weighted trace bits, each at its `(column, row)`.
-    Cells(Vec<((usize, u64), F128)>),
+    /// `Σ_i eq(point, i) v_(i + shift)` over the ranks `v_r` of a crossing
+    /// class of `len` records, zero from `v_len` on: pointer bit `bit` of rank
+    /// `r`, the sum of the trace bits of `r`'s indicators in `cells` whose
+    /// digit value sets it.
+    Pointer {
+        cells: Arc<PointerCells>,
+        len: u64,
+        point: Vec<F128>,
+        bit: usize,
+        shift: bool,
+    },
 }
 
 /// A vector whose original wire message is absorbed after the terminal check.
