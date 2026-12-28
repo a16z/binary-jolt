@@ -376,6 +376,14 @@ impl PointerTable {
         self.chunks.is_empty().then_some(self.constant.as_slice())
     }
 
+    pub(super) fn into_constant(self) -> Vec<F128> {
+        self.constant
+    }
+
+    pub(super) fn into_digits(self) -> Vec<F128> {
+        self.digits
+    }
+
     /// Iterates active chunks as `(shift, mask, radix, dict)` in layout order,
     /// with `dict` stored digit-major (`radix * width` entries) and the read's
     /// constant folded once into the first active chunk.

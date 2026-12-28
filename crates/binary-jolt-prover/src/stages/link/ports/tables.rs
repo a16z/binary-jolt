@@ -593,13 +593,7 @@ impl PortWitness<'_> {
         live: usize,
     ) -> Result<(), RecordPrepareError> {
         let slice = &self.records[..live.min(self.records.len())];
-        let bad = |record: &PortRecord| {
-            let value = match pointer {
-                Pointer::Cycle => record.cycle,
-                Pointer::Base(port) => record.bases.get(port).copied().unwrap_or(0),
-            };
-            value >> bits != 0
-        };
+        let bad = |record: &PortRecord| pointer_value(record, pointer) >> bits != 0;
         let invalid = if slice.len() <= RECORDS_PER_TASK {
             slice.iter().any(bad)
         } else {
@@ -622,11 +616,7 @@ impl PortWitness<'_> {
         let present = live.min(self.records.len());
         let mut out = vec![0u8; live];
         let extract = |record: &PortRecord| -> u8 {
-            let value = match pointer {
-                Pointer::Cycle => record.cycle,
-                Pointer::Base(port) => record.bases.get(port).copied().unwrap_or(0),
-            };
-            ((value >> shift) & mask) as u8
+            ((pointer_value(record, pointer) >> shift) & mask) as u8
         };
         if present <= RECORDS_PER_TASK {
             for (dst, record) in out[..present].iter_mut().zip(&self.records[..present]) {
@@ -762,22 +752,12 @@ impl PortWitness<'_> {
                     }
                 }
             }
-            Cell::Pointer { pointer, table } => match pointer {
-                Pointer::Cycle => {
-                    for (offset, lanes) in rows.chunks_exact_mut(width).enumerate().take(count) {
-                        let record = self.records.get(start + offset).unwrap_or(empty);
-                        table.fill(record.cycle, lanes)?;
-                    }
+            Cell::Pointer { pointer, table } => {
+                for (offset, lanes) in rows.chunks_exact_mut(width).enumerate().take(count) {
+                    let record = self.records.get(start + offset).unwrap_or(empty);
+                    table.fill(pointer_value(record, *pointer), lanes)?;
                 }
-                Pointer::Base(port) => {
-                    let port = *port;
-                    for (offset, lanes) in rows.chunks_exact_mut(width).enumerate().take(count) {
-                        let record = self.records.get(start + offset).unwrap_or(empty);
-                        let value = record.bases.get(port).copied().unwrap_or(0);
-                        table.fill(value, lanes)?;
-                    }
-                }
-            },
+            }
         }
         Ok(())
     }
@@ -927,14 +907,17 @@ impl PortWitness<'_> {
                 }
             }
             Cell::Pointer { pointer, table } => {
-                let value = match pointer {
-                    Pointer::Cycle => record.cycle,
-                    Pointer::Base(port) => record.bases.get(*port).copied().unwrap_or(0),
-                };
-                table.fill(value, lanes)?;
+                table.fill(pointer_value(record, *pointer), lanes)?;
             }
         }
         Ok(())
+    }
+}
+
+fn pointer_value(record: &PortRecord, pointer: Pointer) -> usize {
+    match pointer {
+        Pointer::Cycle => record.cycle,
+        Pointer::Base(port) => record.bases.get(port).copied().unwrap_or(0),
     }
 }
 
