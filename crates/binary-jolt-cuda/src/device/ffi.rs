@@ -112,8 +112,6 @@ macro_rules! cuda_api {
 
 cuda_api! {
     "cudaGetLastError" => fn cuda_get_last_error();
-    #[cfg(feature = "cuda")]
-    "cudaGetDevice" => fn cuda_get_device(device: *mut c_int);
     "cudaSetDevice" => fn cuda_set_device(device: c_int) => Call::Select;
     "cudaDeviceGetAttribute" => fn cuda_device_get_attribute(value: *mut c_int, attr: c_int, device: c_int);
     "cudaDeviceGetStreamPriorityRange" => fn cuda_device_get_stream_priority_range(least: *mut c_int, greatest: *mut c_int);
@@ -136,10 +134,6 @@ cuda_api! {
     "cudaFreeHost" => fn cuda_free_host(pointer: Handle);
     "cudaStreamBeginCapture" => fn cuda_stream_begin_capture(stream: Handle, mode: c_int);
     "cudaStreamEndCapture" => fn cuda_stream_end_capture(stream: Handle, graph: *mut Handle);
-    #[cfg(feature = "cuda")]
-    "cudaGraphGetNodes" => fn cuda_graph_get_nodes(graph: Handle, nodes: *mut Handle, num_nodes: *mut usize);
-    #[cfg(feature = "cuda")]
-    "cudaGraphExecUpdate" => fn cuda_graph_exec_update(exec: Handle, graph: Handle, result_info: Handle);
     "cudaGraphInstantiateWithFlags" => fn cuda_graph_instantiate(exec: *mut Handle, graph: Handle, flags: u64) => Call::Instantiate(exec);
     "cudaGraphLaunch" => fn cuda_graph_launch(exec: Handle, stream: Handle) => Call::Launch(exec, stream);
     "cudaGraphExecDestroy" => fn cuda_graph_exec_destroy(exec: Handle) => Call::Destroy(exec);

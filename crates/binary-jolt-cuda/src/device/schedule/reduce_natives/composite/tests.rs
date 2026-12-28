@@ -244,7 +244,7 @@ fn device_reduce_composite_prelaunch_matches_direct() {
             .unwrap()
             .run(&start, &fixture.values)
             .unwrap();
-        let direct_nodes = DeviceTelemetry::local().since(t0).graph_nodes;
+        let direct_launches = DeviceTelemetry::local().since(t0).launches;
 
         let t0 = DeviceTelemetry::local();
         let pre = declaration
@@ -262,8 +262,8 @@ fn device_reduce_composite_prelaunch_matches_direct() {
             .unwrap();
         let t0 = DeviceTelemetry::local();
         let early = prepared.run(&start, &fixture.values).unwrap();
-        let early_nodes = DeviceTelemetry::local().since(t0).graph_nodes;
-        assert_eq!(early_nodes + 3, direct_nodes);
+        let early_launches = DeviceTelemetry::local().since(t0).launches;
+        assert_eq!(early_launches + 3, direct_launches);
         assert_eq!(early.records.rounds, direct.records.rounds);
         assert_eq!(early, direct);
 
@@ -272,8 +272,8 @@ fn device_reduce_composite_prelaunch_matches_direct() {
         let other_start = EndState::capture(&other).unwrap();
         let t0 = DeviceTelemetry::local();
         let second = prepared.run(&other_start, &fixture.values).unwrap();
-        let second_nodes = DeviceTelemetry::local().since(t0).graph_nodes;
-        assert_eq!(second_nodes, direct_nodes);
+        let second_launches = DeviceTelemetry::local().since(t0).launches;
+        assert_eq!(second_launches, direct_launches);
         drop(prepared);
 
         let direct_other = declaration
@@ -304,8 +304,8 @@ fn device_reduce_composite_prelaunch_matches_direct() {
             .unwrap();
         let t0 = DeviceTelemetry::local();
         let mismatch = prepared.run(&other_start, &fixture.values).unwrap();
-        let mismatch_nodes = DeviceTelemetry::local().since(t0).graph_nodes;
-        assert_eq!(mismatch_nodes, direct_nodes);
+        let mismatch_launches = DeviceTelemetry::local().since(t0).launches;
+        assert_eq!(mismatch_launches, direct_launches);
         assert_eq!(mismatch.records.rounds, direct_other.records.rounds);
         assert_eq!(mismatch, direct_other);
         drop(prepared);
@@ -340,8 +340,8 @@ fn device_reduce_composite_prelaunch_matches_direct() {
             .unwrap();
         let t0 = DeviceTelemetry::local();
         let recomputed = prepared.run(&start, &fixture.values).unwrap();
-        let values_nodes = DeviceTelemetry::local().since(t0).graph_nodes;
-        assert_eq!(values_nodes, direct_nodes);
+        let values_launches = DeviceTelemetry::local().since(t0).launches;
+        assert_eq!(values_launches, direct_launches);
         assert_eq!(recomputed.records.rounds, direct.records.rounds);
         assert_eq!(recomputed, direct);
     }

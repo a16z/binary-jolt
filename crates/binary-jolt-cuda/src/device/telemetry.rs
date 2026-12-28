@@ -67,6 +67,8 @@ thread_local! {
     static LOCAL: Cell<DeviceTelemetry> = Cell::default();
     static WAITS: Cell<u64> = const { Cell::new(0) };
     static ATTEMPT: RefCell<Attempt> = RefCell::default();
+    static OBSERVATION_DEPTH: Cell<usize> = const { Cell::new(0) };
+    static PROOF_GAP_BASE: Cell<Option<DeviceTelemetry>> = const { Cell::new(None) };
     /// Whether this thread's stream is in a thread-local graph capture.
     static CAPTURING: Cell<bool> = const { Cell::new(false) };
     #[cfg(any(test, feature = "test-utils"))]
@@ -410,6 +412,8 @@ pub struct Execution {
     pub traffic: DeviceTelemetry,
     pub waits: u64,
     pub error: Option<String>,
+    prior_instantiates: u64,
+    prior_blocking_syncs: u64,
     /// Monotonic interval captured only when diagnostic instrumentation is enabled.
     #[cfg(any(test, feature = "test-utils"))]
     pub ns: Option<Range<u64>>,
@@ -437,14 +441,24 @@ impl ProofExecution {
     pub fn graph_instantiates(&self) -> u64 {
         self.events
             .iter()
-            .map(|event| event.traffic.graph_instantiates)
+            .map(|event| {
+                event
+                    .traffic
+                    .graph_instantiates
+                    .saturating_add(event.prior_instantiates)
+            })
             .sum()
     }
 
     pub fn blocking_syncs(&self) -> u64 {
         self.events
             .iter()
-            .map(|event| event.traffic.blocking_syncs)
+            .map(|event| {
+                event
+                    .traffic
+                    .blocking_syncs
+                    .saturating_add(event.prior_blocking_syncs)
+            })
             .sum()
     }
 
@@ -558,16 +572,31 @@ pub(crate) struct Observation {
     parent: Attempt,
     before: DeviceTelemetry,
     waits: u64,
+    top_level: bool,
+    isolated: bool,
+    in_proof: bool,
+    finished: bool,
+    prior_instantiates: u64,
+    prior_blocking_syncs: u64,
     #[cfg(any(test, feature = "test-utils"))]
     start_ns: Option<u64>,
 }
 
 impl Drop for Observation {
     fn drop(&mut self) {
+        OBSERVATION_DEPTH.set(OBSERVATION_DEPTH.get().saturating_sub(1));
+        let after = DeviceTelemetry::local();
+        if self.top_level {
+            if self.isolated {
+                if let Some(base) = PROOF_GAP_BASE.get() {
+                    PROOF_GAP_BASE.set(Some(base.plus(after.since(self.before))));
+                }
+            } else if !self.finished {
+                PROOF_GAP_BASE.set(None);
+            }
+        }
         let mut parent = std::mem::take(&mut self.parent);
-        parent.nested = parent
-            .nested
-            .plus(DeviceTelemetry::local().since(self.before));
+        parent.nested = parent.nested.plus(after.since(self.before));
         parent.nested_waits += DeviceTelemetry::local_waits() - self.waits;
         drop(ATTEMPT.replace(parent));
     }
@@ -575,10 +604,31 @@ impl Drop for Observation {
 
 impl Observation {
     pub(crate) fn start() -> Self {
+        let depth = OBSERVATION_DEPTH.get();
+        OBSERVATION_DEPTH.set(depth + 1);
+        let before = DeviceTelemetry::local();
+        let top_level = depth == 0;
+        let (in_proof, prior_instantiates, prior_blocking_syncs) = if top_level {
+            match PROOF_GAP_BASE.take() {
+                Some(base) => {
+                    let gap = before.since(base);
+                    (true, gap.graph_instantiates, gap.blocking_syncs)
+                }
+                None => (false, 0, 0),
+            }
+        } else {
+            (false, 0, 0)
+        };
         Self {
             parent: ATTEMPT.take(),
-            before: DeviceTelemetry::local(),
+            before,
             waits: DeviceTelemetry::local_waits(),
+            top_level,
+            isolated: false,
+            in_proof,
+            finished: false,
+            prior_instantiates,
+            prior_blocking_syncs,
             #[cfg(any(test, feature = "test-utils"))]
             start_ns: diagnostic_enabled().then(monotonic_ns),
         }
@@ -586,21 +636,43 @@ impl Observation {
 
     /// Isolates nested device counters without touching diagnostic clocks.
     pub(crate) fn isolate() -> Self {
+        let depth = OBSERVATION_DEPTH.get();
+        OBSERVATION_DEPTH.set(depth + 1);
         Self {
             parent: ATTEMPT.take(),
             before: DeviceTelemetry::local(),
             waits: DeviceTelemetry::local_waits(),
+            top_level: depth == 0,
+            isolated: true,
+            in_proof: false,
+            finished: false,
+            prior_instantiates: 0,
+            prior_blocking_syncs: 0,
             #[cfg(any(test, feature = "test-utils"))]
             start_ns: None,
         }
     }
 
     pub(crate) fn finish(
-        self,
+        mut self,
         stage: Stage,
         producer: Producer,
         error: Option<String>,
     ) -> Vec<Execution> {
+        self.finished = true;
+        let (prior_instantiates, prior_blocking_syncs) =
+            if self.top_level && stage != Stage::Ingress {
+                (self.prior_instantiates, self.prior_blocking_syncs)
+            } else {
+                (0, 0)
+            };
+        let after = DeviceTelemetry::local();
+        if self.top_level {
+            let keep_open = error.is_none()
+                && stage != Stage::Open
+                && (stage == Stage::Ingress || self.in_proof);
+            PROOF_GAP_BASE.set(keep_open.then_some(after));
+        }
         let Attempt {
             phase,
             decline,
@@ -608,7 +680,7 @@ impl Observation {
             nested,
             nested_waits,
         } = ATTEMPT.take();
-        let traffic = DeviceTelemetry::local().since(self.before).since(nested);
+        let traffic = after.since(self.before).since(nested);
         let waits = DeviceTelemetry::local_waits() - self.waits - nested_waits;
         #[cfg(any(test, feature = "test-utils"))]
         let ns = self.start_ns.map(|start| start..monotonic_ns());
@@ -643,6 +715,8 @@ impl Observation {
             traffic,
             waits,
             error,
+            prior_instantiates,
+            prior_blocking_syncs,
             #[cfg(any(test, feature = "test-utils"))]
             ns,
         });
@@ -678,8 +752,9 @@ pub(crate) fn child<R, E: Debug>(
 #[cfg(test)]
 mod tests {
     use super::{
-        called, capturing, child, copied, decline, observe, phase, DeviceTelemetry, Outcome, Phase,
-        Producer, ProofExecution, Stage, CAPTURING, MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE,
+        called, capturing, child, copied, decline, observe, phase, DeviceTelemetry, Observation,
+        Outcome, Phase, Producer, ProofExecution, Stage, CAPTURING, MEMCPY_DEVICE_TO_HOST,
+        MEMCPY_HOST_TO_DEVICE,
     };
 
     // keep: (b) the audit samples thread-local counters for both spans and whole proofs.
@@ -802,6 +877,39 @@ mod tests {
         );
     }
 
+    // keep: (b) untracked work between stages (e.g. bind_placed_outer) counts once in chunk totals while isolated work is excluded
+    #[test]
+    fn between_stage_work_counts_once_and_excludes_isolated() {
+        called("cudaStreamSynchronize");
+        let (_, mut events) = observe(Stage::Ingress, Producer::Batch, || Ok::<_, ()>(()));
+        called("cudaGraphInstantiateWithFlags");
+        called("cudaStreamSynchronize");
+        {
+            let _isolated = Observation::isolate();
+            called("cudaGraphInstantiateWithFlags");
+            called("cudaStreamSynchronize");
+        }
+        called("cudaStreamSynchronize");
+        events.extend(observe(Stage::Outer, Producer::Batch, || Ok::<_, ()>(())).1);
+        events.extend(observe(Stage::Open, Producer::Batch, || Ok::<_, ()>(())).1);
+        let proof = ProofExecution {
+            session: 1,
+            proof: 0,
+            cut: None,
+            scope: None,
+            integer: false,
+            image: false,
+            diagnostic: false,
+            events,
+        };
+        assert_eq!(proof.graph_instantiates(), 1);
+        assert_eq!(proof.blocking_syncs(), 2);
+        assert_eq!(proof.events[1].traffic, DeviceTelemetry::default());
+        called("cudaGraphInstantiateWithFlags");
+        let (_, standalone) = observe(Stage::Outer, Producer::Batch, || Ok::<_, ()>(()));
+        assert_eq!(standalone[0].prior_instantiates, 0);
+    }
+
     // keep: (a) launcher calls inside a capture count in `graph_nodes`, not launches, while the graph launch counts once, and the capture state is restored afterwards
     #[test]
     fn captured_launchers_count_as_graph_nodes() {
@@ -822,7 +930,7 @@ mod tests {
     // keep: (a) disabled instrumentation records no timestamps, while diagnostic mode captures intervals and preserves structure
     #[test]
     fn diagnostic_instrumentation_is_opt_in_and_restored() {
-        use super::{diagnostic_enabled, next_session_id, with_diagnostic, Observation};
+        use super::{diagnostic_enabled, next_session_id, with_diagnostic};
 
         assert!(!diagnostic_enabled());
         let (_, normal) = observe(Stage::Outer, Producer::Batch, || Ok::<_, ()>(()));

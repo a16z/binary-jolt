@@ -19,8 +19,8 @@ use crate::device::error::{CudaFault, GpuError, OpError};
 #[cfg(feature = "cuda")]
 use crate::device::ffi::MEMCPY_DEVICE_TO_DEVICE;
 use crate::device::ffi::{
-    cuda_event_record, cuda_event_synchronize, cuda_graph_exec_destroy, cuda_memcpy,
-    cuda_memcpy_async, cuda_memset_async, cuda_set_device, cuda_stream_synchronize,
+    cuda_event_record, cuda_event_synchronize, cuda_graph_exec_destroy, cuda_graph_launch,
+    cuda_memcpy, cuda_memcpy_async, cuda_memset_async, cuda_set_device, cuda_stream_synchronize,
     cuda_stream_wait_event, Handle, Status, ERROR_NO_DEVICE, MEMCPY_DEVICE_TO_HOST,
     MEMCPY_HOST_TO_DEVICE, SUCCESS,
 };
@@ -47,7 +47,7 @@ struct ContextInner {
 /// sync and flush, bounding out-of-arena driver memory across long sessions.
 const MAX_DEFERRED_GRAPHS: usize = 64;
 
-/// Upper bound on cached graph executables kept per device ordinal.
+/// Upper bound on cached graph executables kept per live device arena.
 const MAX_CACHED_GRAPHS: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,8 +59,6 @@ pub(crate) enum CachedStep {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct GraphCacheKey {
-    pub(crate) ordinal: i32,
-    pub(crate) arena_addr: usize,
     pub(crate) commands_addr: usize,
     pub(crate) data_addr: usize,
     pub(crate) round_at: u32,
@@ -69,92 +67,68 @@ pub(crate) struct GraphCacheKey {
     pub(crate) dense: Option<(u64, [usize; 7])>,
 }
 
-#[cfg(feature = "cuda")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct UpdateGraphKey {
-    pub(crate) ordinal: i32,
-    pub(crate) stream_addr: usize,
-    pub(crate) nodes: usize,
-}
-
-#[derive(PartialEq, Eq)]
-enum GraphKey {
-    Fixed(GraphCacheKey),
+struct DeviceOwner {
+    ordinal: i32,
+    device_addr: usize,
+    arena_addr: usize,
+    compute_addr: usize,
+    copy_addr: usize,
+    before_copy_addr: usize,
     #[cfg(feature = "cuda")]
-    Update(UpdateGraphKey),
+    arena_generation: u64,
 }
 
-impl GraphKey {
-    fn ordinal(&self) -> i32 {
-        match self {
-            Self::Fixed(key) => key.ordinal,
+impl DeviceOwner {
+    fn of(device: &DeviceInner) -> Self {
+        Self {
+            ordinal: device.ordinal,
+            device_addr: ptr::from_ref(device).addr(),
+            arena_addr: device.arena.addr(),
+            compute_addr: device.compute.addr(),
+            copy_addr: device.copy.addr(),
+            before_copy_addr: device.before_copy.addr(),
             #[cfg(feature = "cuda")]
-            Self::Update(key) => key.ordinal,
+            arena_generation: device.arena_generation(),
         }
     }
 
-    fn matches_fixed(&self, other: &GraphCacheKey) -> bool {
-        match self {
-            Self::Fixed(key) => key == other,
-            #[cfg(feature = "cuda")]
-            Self::Update(_) => false,
-        }
-    }
-
-    fn matches_device(&self, ordinal: i32, arena_addr: usize, compute_addr: usize) -> bool {
-        #[cfg(not(feature = "cuda"))]
-        let _ = compute_addr;
-        match self {
-            Self::Fixed(key) => key.ordinal == ordinal && key.arena_addr == arena_addr,
-            #[cfg(feature = "cuda")]
-            Self::Update(key) => key.ordinal == ordinal && key.stream_addr == compute_addr,
-        }
+    // Two simultaneously live devices on the same ordinal cannot share a live
+    // `DeviceInner` allocation or any non-null CUDA handle; a mismatch with any
+    // shared address proves the older bucket is either an idle replaced arena
+    // or a previously released device.
+    fn conflicts_live_resource(&self, other: &Self) -> bool {
+        self.ordinal == other.ordinal
+            && (self.device_addr == other.device_addr
+                || (self.arena_addr != 0 && self.arena_addr == other.arena_addr)
+                || (self.compute_addr != 0 && self.compute_addr == other.compute_addr)
+                || (self.copy_addr != 0 && self.copy_addr == other.copy_addr)
+                || (self.before_copy_addr != 0 && self.before_copy_addr == other.before_copy_addr))
     }
 }
 
 struct CachedGraph {
-    key: GraphKey,
+    key: GraphCacheKey,
     exec: usize,
 }
 
-static GRAPH_CACHE: OnceLock<Mutex<Vec<CachedGraph>>> = OnceLock::new();
+struct DeviceGraphBucket {
+    owner: DeviceOwner,
+    entries: Vec<CachedGraph>,
+}
 
-fn graph_cache() -> MutexGuard<'static, Vec<CachedGraph>> {
+static GRAPH_CACHE: OnceLock<Mutex<Vec<DeviceGraphBucket>>> = OnceLock::new();
+
+fn graph_cache() -> MutexGuard<'static, Vec<DeviceGraphBucket>> {
     lock(GRAPH_CACHE.get_or_init(|| Mutex::new(Vec::new())))
 }
 
-fn store_graph_entry(key: GraphKey, exec: Handle, replace_exact: bool) -> Option<Handle> {
-    let ordinal = key.ordinal();
-    let mut cache = graph_cache();
-    let evicted_pos = replace_exact
-        .then(|| cache.iter().position(|entry| entry.key == key))
-        .flatten()
-        .or_else(|| {
-            (cache.iter().filter(|e| e.key.ordinal() == ordinal).count() >= MAX_CACHED_GRAPHS)
-                .then(|| cache.iter().position(|e| e.key.ordinal() == ordinal))
-                .flatten()
-        });
-    let evicted = evicted_pos.map(|pos| ptr::with_exposed_provenance_mut(cache.remove(pos).exec));
-    cache.push(CachedGraph {
-        key,
-        exec: exec.expose_provenance(),
-    });
-    evicted
-}
-
-fn purge_arena_graphs(ordinal: i32, arena_addr: usize, compute_addr: usize) {
-    let mut retired = Vec::new();
-    graph_cache().retain(|entry| {
-        let drop_it = entry.key.matches_device(ordinal, arena_addr, compute_addr);
-        if drop_it {
-            retired.push(entry.exec);
-        }
-        !drop_it
-    });
+fn destroy_retired_graphs(ordinal: i32, retired: Vec<usize>) {
     if retired.is_empty() {
         return;
     }
-    // SAFETY: caller drained this device's streams before purging its arena's graphs.
+    // SAFETY: caller proved every handle in `retired` belongs to `ordinal` and
+    // is idle (either arena replaced while idle or device streams drained).
     unsafe {
         if cuda_set_device(ordinal) == SUCCESS {
             for exec in retired {
@@ -162,6 +136,29 @@ fn purge_arena_graphs(ordinal: i32, arena_addr: usize, compute_addr: usize) {
             }
         }
     }
+}
+
+fn purge_graphs(ordinal: i32, mut should_drop: impl FnMut(&DeviceOwner) -> bool) {
+    let mut retired = Vec::new();
+    graph_cache().retain_mut(|bucket| {
+        if should_drop(&bucket.owner) {
+            retired.extend(bucket.entries.drain(..).map(|entry| entry.exec));
+            false
+        } else {
+            true
+        }
+    });
+    destroy_retired_graphs(ordinal, retired);
+}
+
+fn purge_owner_graphs(owner: DeviceOwner) {
+    purge_graphs(owner.ordinal, |candidate| *candidate == owner);
+}
+
+fn purge_stale_owner_graphs(owner: DeviceOwner) {
+    purge_graphs(owner.ordinal, |candidate| {
+        *candidate != owner && candidate.conflicts_live_resource(&owner)
+    });
 }
 
 #[derive(Debug)]
@@ -605,6 +602,7 @@ impl ProofContext {
                 ordinal: device.ordinal as usize,
             });
         }
+        purge_stale_owner_graphs(DeviceOwner::of(&device));
         let ctx = Self {
             inner: Arc::new(ContextInner {
                 state: Arc::new(Mutex::new(Submission::new(device.plan.tables.len()))),
@@ -759,40 +757,50 @@ impl ProofContext {
         Ok(self.device().arena.wrapping_byte_add(offset))
     }
 
-    pub(crate) fn cached_graph(key: &GraphCacheKey) -> Option<Handle> {
-        graph_cache()
-            .iter()
-            .find(|entry| entry.key.matches_fixed(key))
-            .map(|entry| ptr::with_exposed_provenance_mut(entry.exec))
-    }
-
-    pub(crate) fn store_cached_graph(key: GraphCacheKey, exec: Handle) -> Option<Handle> {
-        store_graph_entry(GraphKey::Fixed(key), exec, true)
-    }
-
-    #[cfg(feature = "cuda")]
-    pub(crate) fn update_cached_graph(
-        key: UpdateGraphKey,
-        mut try_update: impl FnMut(Handle) -> Result<bool, Status>,
-    ) -> Result<Option<Handle>, Status> {
+    pub(crate) fn try_launch_cached_graph(
+        &self,
+        key: &GraphCacheKey,
+        stream: Handle,
+    ) -> Option<Status> {
+        let owner = DeviceOwner::of(self.device());
         let mut cache = graph_cache();
-        for index in (0..cache.len()).rev() {
-            if cache[index].key != GraphKey::Update(key) {
-                continue;
-            }
-            let handle = ptr::with_exposed_provenance_mut(cache[index].exec);
-            if try_update(handle)? {
-                let entry = cache.remove(index);
-                cache.push(entry);
-                return Ok(Some(handle));
-            }
-        }
-        Ok(None)
+        let bucket = cache.iter_mut().find(|bucket| bucket.owner == owner)?;
+        let pos = bucket.entries.iter().position(|entry| entry.key == *key)?;
+        let entry = bucket.entries.remove(pos);
+        let exec = ptr::with_exposed_provenance_mut(entry.exec);
+        bucket.entries.push(entry);
+        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        super::ffi::vram::mark("reuse", stream.addr(), exec.addr(), 0);
+        // SAFETY: holding `cache` keeps `exec` alive in this device's bucket
+        // through `cudaGraphLaunch`; caller holds exclusive stream submission.
+        Some(unsafe { cuda_graph_launch(exec, stream) })
     }
 
-    #[cfg(feature = "cuda")]
-    pub(crate) fn store_update_graph(key: UpdateGraphKey, exec: Handle) -> Option<Handle> {
-        store_graph_entry(GraphKey::Update(key), exec, false)
+    pub(crate) fn store_cached_graph(&self, key: GraphCacheKey, exec: Handle) -> Option<Handle> {
+        let owner = DeviceOwner::of(self.device());
+        let mut cache = graph_cache();
+        let pos = match cache.iter().position(|bucket| bucket.owner == owner) {
+            Some(pos) => pos,
+            None => {
+                cache.push(DeviceGraphBucket {
+                    owner,
+                    entries: Vec::new(),
+                });
+                cache.len() - 1
+            }
+        };
+        let entries = &mut cache[pos].entries;
+        let evicted_pos = entries
+            .iter()
+            .position(|entry| entry.key == key)
+            .or_else(|| (entries.len() >= MAX_CACHED_GRAPHS).then_some(0));
+        let evicted =
+            evicted_pos.map(|pos| ptr::with_exposed_provenance_mut(entries.remove(pos).exec));
+        entries.push(CachedGraph {
+            key,
+            exec: exec.expose_provenance(),
+        });
+        evicted
     }
 
     pub(crate) fn destroy_graph(&self, graph: Handle) {
@@ -1191,6 +1199,7 @@ impl ProofContext {
 
     pub(crate) fn finish_owned_device(self) -> Result<(), GpuError> {
         let device = Arc::clone(&self.inner.device);
+        let owner = DeviceOwner::of(&device);
         let state = Arc::clone(&self.inner.state);
         drop(self);
         let healthy = lock(&state).healthy();
@@ -1203,7 +1212,7 @@ impl ProofContext {
                 return Err(GpuError::Busy { ordinal });
             }
         };
-        purge_arena_graphs(inner.ordinal, inner.arena.addr(), inner.compute.addr());
+        purge_owner_graphs(owner);
         let released = inner.release_resources();
         healthy?;
         released
@@ -1264,11 +1273,7 @@ impl Drop for ContextInner {
         let fenced = self.drain_locked(&mut state);
         self.flush_graphs_locked(&mut state, !fenced);
         if fenced && state.fault.is_some() {
-            purge_arena_graphs(
-                self.device.ordinal,
-                self.device.arena.addr(),
-                self.device.compute.addr(),
-            );
+            purge_owner_graphs(DeviceOwner::of(&self.device));
         }
         let whir_idle = state.whir_staged == 0 && !state.whir_readbacks_pending;
         if let Err(error) = state.healthy() {

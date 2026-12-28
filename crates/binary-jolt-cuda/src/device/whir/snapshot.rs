@@ -535,7 +535,7 @@ pub(crate) mod tests {
             fn on_enter(&self, id: &Id, ctx: Context<'_, S>) {
                 if let Some(span) = ctx.span(id).filter(|s| s.name() == self.span) {
                     span.extensions_mut()
-                        .insert((DeviceTelemetry::now(), DeviceTelemetry::local_waits()));
+                        .insert((DeviceTelemetry::local(), DeviceTelemetry::local_waits()));
                 }
             }
 
@@ -546,10 +546,10 @@ pub(crate) mod tests {
                         .remove::<(DeviceTelemetry, u64)>()
                         .unwrap();
                     if cfg!(feature = "cuda") {
-                        let work = DeviceTelemetry::now().since(before);
-                        assert_eq!(work.launches, 1);
+                        let work = DeviceTelemetry::local().since(before);
+                        assert!(work.launches > 1);
                         assert_eq!(DeviceTelemetry::local_waits() - waits, 1, "window receipt");
-                        assert!(work.graph_nodes > 0);
+                        assert_eq!(work.graph_nodes, 0);
                         assert_eq!(work.whir_level_zero_rounds, self.rounds as u64);
                     }
                     let _ = self.count.fetch_add(1, Ordering::Relaxed);

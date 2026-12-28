@@ -1,5 +1,3 @@
-#[cfg(feature = "cuda")]
-use std::ffi::c_int;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ops::Range;
@@ -13,8 +11,6 @@ use jolt_field::F128;
 
 use super::compile::{Span, Step, FIELDS};
 use super::{Dense, PreparedSchedule, ScheduleError, SchedulePlan, TailMode};
-#[cfg(feature = "cuda")]
-use crate::device::context::UpdateGraphKey;
 use crate::device::context::{CachedStep, GraphCacheKey};
 #[cfg(all(feature = "test-utils", feature = "cuda"))]
 use crate::device::ffi::vram;
@@ -22,10 +18,6 @@ use crate::device::ffi::{
     bjg_schedule, bjg_schedule_grind, bjg_schedule_round, cuda_graph_destroy,
     cuda_graph_exec_destroy, cuda_graph_instantiate, cuda_graph_launch, cuda_stream_begin_capture,
     cuda_stream_end_capture, Handle, Status, SUCCESS,
-};
-#[cfg(feature = "cuda")]
-use crate::device::ffi::{
-    cuda_get_device, cuda_get_last_error, cuda_graph_exec_update, cuda_graph_get_nodes,
 };
 use crate::device::plan::{SCRATCH_PARTIALS, SPONGE_OFFSET};
 use crate::device::{telemetry, DeviceTable, GpuError, ProofContext, Scalar};
@@ -641,8 +633,6 @@ impl PreparedSchedule<'_> {
                     }),
                     TailMode::Graph => {
                         let key = GraphCacheKey {
-                            ordinal: ctx.device().ordinal,
-                            arena_addr: ctx.scratch().addr(),
                             commands_addr: ops.addr(),
                             data_addr: state.addr(),
                             round_at: plan.round_at,
@@ -660,7 +650,7 @@ impl PreparedSchedule<'_> {
                                 .collect(),
                             dense: dense.as_ref().map(DenseTail::key),
                         };
-                        launch_graph(key, stream, &mut evicted, || enqueue(&mut dense, tail))
+                        launch_graph(ctx, key, stream, &mut evicted, || enqueue(&mut dense, tail))
                     }
                     TailMode::Persistent | TailMode::Auto => {
                         let begin = tail.first().map_or(0, |span| span.ops.start);
@@ -687,62 +677,31 @@ impl PreparedSchedule<'_> {
     }
 }
 
-unsafe fn capture_graph<R>(
-    stream: Handle,
-    enqueue: impl FnOnce() -> R,
-) -> Result<(Status, Handle, R), Status> {
-    const THREAD_LOCAL: i32 = 1;
-    let mut graph = ptr::null_mut();
-    #[cfg(all(feature = "test-utils", feature = "cuda"))]
-    let capture = vram::capture(stream);
-    // SAFETY: caller selected `stream`'s device and holds exclusive submission on `stream`.
-    let status = unsafe { cuda_stream_begin_capture(stream, THREAD_LOCAL) };
-    if status != SUCCESS {
-        return Err(status);
-    }
-    let queued = telemetry::capturing(enqueue);
-    // SAFETY: closes the thread-local capture opened above on `stream`.
-    let ended = unsafe { cuda_stream_end_capture(stream, &raw mut graph) };
-    #[cfg(all(feature = "test-utils", feature = "cuda"))]
-    drop(capture);
-    Ok((ended, graph, queued))
-}
-
-unsafe fn close_handle(
-    handle: Handle,
-    destroy: unsafe extern "C" fn(Handle) -> Status,
-    status: Status,
-) -> Status {
-    if handle.is_null() {
-        return status;
-    }
-    // SAFETY: `handle` is an owned CUDA graph or executable handle on the selected device.
-    let cleanup = unsafe { destroy(handle) };
-    if status == SUCCESS {
-        cleanup
-    } else {
-        status
-    }
-}
-
 fn launch_graph(
+    ctx: &ProofContext,
     key: GraphCacheKey,
     stream: Handle,
     evicted: &mut Option<Handle>,
     enqueue: impl FnOnce() -> Result<Status, ScheduleError>,
 ) -> Result<Status, ScheduleError> {
+    const THREAD_LOCAL: i32 = 1;
+    if let Some(status) = ctx.try_launch_cached_graph(&key, stream) {
+        return Ok(status);
+    }
+    let mut graph = ptr::null_mut();
     let mut exec = ptr::null_mut();
     // SAFETY: the context locks submission and selects this stream's device.
     unsafe {
-        if let Some(handle) = ProofContext::cached_graph(&key) {
-            #[cfg(all(feature = "test-utils", feature = "cuda"))]
-            vram::mark("reuse", stream.addr(), handle.addr(), 0);
-            return Ok(cuda_graph_launch(handle, stream));
+        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        let capture = vram::capture(stream);
+        let status = cuda_stream_begin_capture(stream, THREAD_LOCAL);
+        if status != SUCCESS {
+            return Ok(status);
         }
-        let (ended, graph, queued) = match capture_graph(stream, enqueue) {
-            Ok(captured) => captured,
-            Err(status) => return Ok(status),
-        };
+        let queued = telemetry::capturing(enqueue);
+        let ended = cuda_stream_end_capture(stream, &raw mut graph);
+        #[cfg(all(feature = "test-utils", feature = "cuda"))]
+        drop(capture);
         let mut status = queued.as_ref().copied().unwrap_or(SUCCESS);
         if status == SUCCESS {
             status = ended;
@@ -750,104 +709,28 @@ fn launch_graph(
         if status == SUCCESS && queued.is_ok() {
             status = cuda_graph_instantiate(&raw mut exec, graph, 0);
         }
-        status = close_handle(graph, cuda_graph_destroy, status);
+        if !graph.is_null() {
+            let destroyed = cuda_graph_destroy(graph);
+            if status == SUCCESS {
+                status = destroyed;
+            }
+        }
         if status == SUCCESS && !exec.is_null() {
             status = cuda_graph_launch(exec, stream);
         }
         if status == SUCCESS && !exec.is_null() {
-            *evicted = ProofContext::store_cached_graph(key, exec);
-        } else {
-            status = close_handle(exec, cuda_graph_exec_destroy, status);
+            *evicted = ctx.store_cached_graph(key, exec);
+        } else if !exec.is_null() {
+            let destroyed = cuda_graph_exec_destroy(exec);
+            if status == SUCCESS {
+                status = destroyed;
+            }
         }
         if status == SUCCESS {
             queued
         } else {
             Ok(status)
         }
-    }
-}
-
-#[cfg(feature = "cuda")]
-#[repr(C)]
-struct UpdateResultInfo {
-    result: c_int,
-    _nodes: [Handle; 2],
-}
-
-#[cfg(feature = "cuda")]
-const _: () = assert!(size_of::<UpdateResultInfo>() == 24);
-
-/// Captures `enqueue` on `stream` and reuses an instantiated graph via
-/// `cudaGraphExecUpdate` when topology matches, instantiating only on a miss.
-#[cfg(feature = "cuda")]
-#[expect(
-    clippy::not_unsafe_ptr_arg_deref,
-    reason = "opaque CUDA stream handle owned by the caller's device context"
-)]
-pub fn submit_graph(stream: *mut c_void, enqueue: impl FnOnce() -> c_int) -> c_int {
-    const UPDATE_FAILURE: Status = 910;
-    // SAFETY: caller selected this stream's device and owns exclusive submission on `stream`.
-    unsafe {
-        let (ended, graph, queued) = match capture_graph(stream, enqueue) {
-            Ok(captured) => captured,
-            Err(status) => return status,
-        };
-        let mut status = if queued == SUCCESS { ended } else { queued };
-        let (mut exec, mut miss_key, mut updated) = (ptr::null_mut(), None, false);
-        if status == SUCCESS && !graph.is_null() {
-            let (mut ordinal, mut nodes) = (0, 0);
-            status = cuda_get_device(&raw mut ordinal);
-            if status == SUCCESS {
-                status = cuda_graph_get_nodes(graph, ptr::null_mut(), &raw mut nodes);
-            }
-            if status == SUCCESS && nodes > 0 {
-                let key = UpdateGraphKey {
-                    ordinal,
-                    stream_addr: stream.addr(),
-                    nodes,
-                };
-                match ProofContext::update_cached_graph(key, |candidate| {
-                    let mut info = UpdateResultInfo {
-                        result: 0,
-                        _nodes: [ptr::null_mut(); 2],
-                    };
-                    match cuda_graph_exec_update(candidate, graph, (&raw mut info).cast()) {
-                        SUCCESS => Ok(info.result == 0),
-                        UPDATE_FAILURE => {
-                            let _ = cuda_get_last_error();
-                            Ok(false)
-                        }
-                        err => Err(err),
-                    }
-                }) {
-                    Ok(Some(handle)) => (exec, updated) = (handle, true),
-                    Ok(None) => {
-                        status = cuda_graph_instantiate(&raw mut exec, graph, 0);
-                        miss_key = Some(key);
-                    }
-                    Err(err) => status = err,
-                }
-            }
-        }
-        status = close_handle(graph, cuda_graph_destroy, status);
-        let mut evicted = None;
-        if status == SUCCESS && !exec.is_null() {
-            if updated {
-                #[cfg(feature = "test-utils")]
-                vram::mark("reuse", stream.addr(), exec.addr(), 0);
-            }
-            status = cuda_graph_launch(exec, stream);
-            if status == SUCCESS {
-                evicted = miss_key.and_then(|key| ProofContext::store_update_graph(key, exec));
-            }
-        }
-        if !updated && (status != SUCCESS || miss_key.is_none()) {
-            status = close_handle(exec, cuda_graph_exec_destroy, status);
-        }
-        if let Some(old) = evicted {
-            let _ = cuda_graph_exec_destroy(old);
-        }
-        status
     }
 }
 
