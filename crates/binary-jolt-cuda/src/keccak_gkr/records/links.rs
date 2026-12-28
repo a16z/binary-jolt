@@ -45,7 +45,6 @@ pub struct EarlyView {
 }
 
 pub struct Hosted<'a> {
-    #[cfg(feature = "cuda")]
     pub(super) batch: Batch,
     partitions: [Option<EarlyView>; 2],
     pub(super) routed: &'a Routed<'a>,
@@ -73,7 +72,6 @@ impl Hosted<'_> {
     pub unsafe fn enqueue(&self) -> Result<Recording<'_>, KeccakGkrError> {
         self.routed.check()?;
         match self.routed.writer.stream {
-            #[cfg(feature = "cuda")]
             s @ 1.. => {
                 if !self.routed.recording.replace(false) {
                     return Err(KeccakGkrError::Order(
@@ -83,7 +81,7 @@ impl Hosted<'_> {
                 // SAFETY: the route fixes the capture stream, lease and driver.
                 unsafe { self.batch.enqueue(s) }.map_err(KeccakGkrError::from)
             }
-            _ => Err(BAD),
+            0 => Err(BAD),
         }
         .map(|()| Recording(self))
     }
@@ -241,10 +239,7 @@ impl Plan {
         }
         let context = routed.bind_context(context)?;
         let batch = Batch::new(&parts, rounds, control + CURSOR, context)?;
-        #[cfg(not(feature = "cuda"))]
-        let _ = batch;
         Ok(Hosted {
-            #[cfg(feature = "cuda")]
             batch,
             partitions,
             routed,

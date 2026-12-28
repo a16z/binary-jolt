@@ -3,19 +3,15 @@
 //! fail chosen calls and check what the driver still owns.
 
 use std::collections::BTreeSet;
-#[cfg(feature = "cuda")]
 use std::ffi::c_void;
 
-use super::launch::{Address, Driver};
-#[cfg(feature = "cuda")]
 use super::launch::{
-    BuildLaunch, EqLaunch, FoldLaunch, InputsLaunch, Launch, MiddleLaunch, ProductsLaunch,
-    SharedTickPlan, SkipLaunch, WalkLaunch, WitnessLaunch,
+    Address, BuildLaunch, Driver, EqLaunch, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
+    ProductsLaunch, SharedTickPlan, SkipLaunch, WalkLaunch, WitnessLaunch,
 };
 use super::KeccakGkrError;
 use crate::device::DeviceTable;
 
-#[cfg(feature = "cuda")]
 // SAFETY: device.cu uses these C signatures, opaque stream handles and repr(C) launch records.
 unsafe extern "C" {
     fn bjk_cuda_bind(device: i32) -> i32;
@@ -71,17 +67,13 @@ pub(super) trait Runtime: Send {
     ///
     /// # Safety
     /// `dst` is writable for `bytes` bytes, and `src` holds them.
-    #[cfg(feature = "cuda")]
     unsafe fn download(&mut self, stream: u64, dst: *mut u8, src: Address, bytes: usize) -> i32;
     /// # Safety
     /// `dst` holds `bytes` bytes.
-    #[cfg(feature = "cuda")]
     unsafe fn zero(&mut self, stream: u64, dst: Address, bytes: usize) -> i32;
     /// # Safety
     /// Every address in `launch` lies in a live allocation sized for the kernel.
-    #[cfg(feature = "cuda")]
     unsafe fn launch(&mut self, stream: u64, launch: &Launch) -> i32;
-    #[cfg(feature = "cuda")]
     /// # Safety
     /// `state` points to the live shared-tick buffer and every address in `plan` is valid.
     unsafe fn shared_tick_init(
@@ -92,13 +84,11 @@ pub(super) trait Runtime: Send {
     ) -> i32 {
         1
     }
-    #[cfg(feature = "cuda")]
     /// # Safety
     /// `state` points to an initialized shared-tick buffer on `stream`.
     unsafe fn shared_tick_nibbles(&mut self, _stream: u64, _state: Address) -> i32 {
         1
     }
-    #[cfg(feature = "cuda")]
     /// # Safety
     /// `launch` addresses and `rho_dev` point to live device buffers on `stream`.
     unsafe fn shared_tick_fold(
@@ -109,13 +99,11 @@ pub(super) trait Runtime: Send {
     ) -> i32 {
         1
     }
-    #[cfg(feature = "cuda")]
     /// # Safety
     /// `state` points to an initialized shared-tick buffer on `stream`.
     unsafe fn shared_tick_step(&mut self, _stream: u64, _state: Address, _round: u32) -> i32 {
         1
     }
-    #[cfg(feature = "cuda")]
     /// # Safety
     /// `state` points to a shared-tick buffer whose rounds completed on `stream`.
     unsafe fn shared_tick_finish(&mut self, _stream: u64, _state: Address) -> i32 {
@@ -124,10 +112,8 @@ pub(super) trait Runtime: Send {
 }
 
 /// The CUDA runtime, through the entry points of `cuda/keccak_gkr/device.cu`.
-#[cfg(feature = "cuda")]
 pub(super) struct CudaRuntime;
 
-#[cfg(feature = "cuda")]
 impl Runtime for CudaRuntime {
     fn bind(&mut self, device: i32) -> i32 {
         // SAFETY: selects a device; no memory is touched.
@@ -241,7 +227,6 @@ pub(super) struct CudaDriver<R: Runtime> {
     staging: Vec<Box<[u8]>>,
 }
 
-#[cfg(feature = "cuda")]
 impl CudaDriver<CudaRuntime> {
     #[cfg(test)]
     pub(super) fn stream(&self) -> u64 {
@@ -287,7 +272,6 @@ impl<R: Runtime> CudaDriver<R> {
 }
 
 impl<R: Runtime> Driver for CudaDriver<R> {
-    #[cfg(feature = "cuda")]
     fn arena(&self) -> Option<&DeviceTable<u8>> {
         self.arena.as_ref()
     }
@@ -331,7 +315,6 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         })
     }
 
-    #[cfg(feature = "cuda")]
     fn download(&mut self, src: Address, out: &mut [u8]) -> Result<(), KeccakGkrError> {
         self.bind()?;
         // SAFETY: the call synchronizes the stream before returning, so `out` outlives the copy.
@@ -343,7 +326,6 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         Ok(())
     }
 
-    #[cfg(feature = "cuda")]
     fn zero(&mut self, dst: Address, bytes: usize) -> Result<(), KeccakGkrError> {
         self.bind()?;
         // SAFETY: the engine sizes `dst` for `bytes`.
@@ -352,7 +334,6 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         })
     }
 
-    #[cfg(feature = "cuda")]
     fn launch(&mut self, launch: &Launch) -> Result<(), KeccakGkrError> {
         self.bind()?;
         // SAFETY: the engine builds every launch from live allocations of this driver.
@@ -371,7 +352,6 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         Ok(())
     }
 
-    #[cfg(feature = "cuda")]
     fn shared_tick_init(
         &mut self,
         state: Address,
@@ -384,7 +364,6 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         })
     }
 
-    #[cfg(feature = "cuda")]
     fn shared_tick_nibbles(&mut self, state: Address) -> Result<(), KeccakGkrError> {
         self.bind()?;
         // SAFETY: `state` lies in this driver's live arena allocation.
@@ -393,7 +372,6 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         })
     }
 
-    #[cfg(feature = "cuda")]
     fn shared_tick_fold(
         &mut self,
         launch: &FoldLaunch,
@@ -406,7 +384,6 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         })
     }
 
-    #[cfg(feature = "cuda")]
     fn shared_tick_step(&mut self, state: Address, round: u32) -> Result<(), KeccakGkrError> {
         self.bind()?;
         // SAFETY: `state` lies in this driver's live arena allocation.
@@ -415,7 +392,6 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         })
     }
 
-    #[cfg(feature = "cuda")]
     fn shared_tick_finish(&mut self, state: Address) -> Result<(), KeccakGkrError> {
         self.bind()?;
         // SAFETY: `state` lies in this driver's live arena allocation.
@@ -455,9 +431,7 @@ impl<R: Runtime> Drop for CudaDriver<R> {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    #[cfg(feature = "cuda")]
-    use super::Launch;
-    use super::{Address, CudaDriver, Driver, Runtime};
+    use super::{Address, CudaDriver, Driver, Launch, Runtime};
 
     #[derive(Default)]
     struct Log {
@@ -520,17 +494,14 @@ mod tests {
             0
         }
 
-        #[cfg(feature = "cuda")]
         unsafe fn download(&mut self, stream: u64, _: *mut u8, _: Address, _: usize) -> i32 {
             self.synchronize(stream)
         }
 
-        #[cfg(feature = "cuda")]
         unsafe fn zero(&mut self, _: u64, _: Address, _: usize) -> i32 {
             0
         }
 
-        #[cfg(feature = "cuda")]
         unsafe fn launch(&mut self, _: u64, _: &Launch) -> i32 {
             0
         }
