@@ -407,7 +407,7 @@ theorem bitsOpening_eq_script (oracle : BitsClaimOracle view) :
 
 Its error is `(s + 1) / |F|`, one `1 / |F|` per draw (`directOpeningStage_errBound`).
 `crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 155-168, and
-`open`, lines 252-259 -/
+`open`, lines 262-269 (`verify_trace_stream`) -/
 def directOpeningStage (oracle : BitsClaimOracle view) : Stage O (CycleOutput view shape) Unit :=
   (endpointAbsent view shape).seq (bitsOpeningStage view oracle) id
 

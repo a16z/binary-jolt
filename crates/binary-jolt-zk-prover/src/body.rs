@@ -190,9 +190,9 @@ impl TraceState {
         let (main, carried) = self.values;
         let mut values = packed_rows(&main);
         values.extend(carried);
-        values.resize(at.prefix(), F128::from_raw(0));
         let at = match statics {
             Some((state, geometry)) => {
+                values.resize(at.prefix(), F128::from_raw(0));
                 values.extend(packed_rows(state.rows()));
                 at.with_statics(1 << geometry.packed_variables())
             }

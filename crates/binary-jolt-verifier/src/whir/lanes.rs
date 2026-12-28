@@ -140,20 +140,32 @@ pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
 
 /// The padding runs that a private trace row of `mode` prices at `log_T` on a level 0 of
 /// `mu` variables, each with whether it is an advice source's: the trace's at
-/// [`PRICED_BYTECODE_EXPONENT`], then on an advised row those of [`LEAST_ADVICE_BYTES`].
+/// [`PRICED_BYTECODE_EXPONENT`], whose shape stream on an advised row ends with the prefix
+/// column `z` of the capacity whose runs draw the most, then on an advised row those of
+/// [`LEAST_ADVICE_BYTES`].
 pub fn priced_padding_runs(
     log_T: u32,
     mu: u32,
     mode: CarryMode,
 ) -> Option<Vec<(bool, PaddingRun)>> {
     let stream = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
-    let trace = padding_runs(log_T, mu, stream)?
+    let (prefixes, advice) = match mode {
+        CarryMode::General => (vec![0], Vec::new()),
+        CarryMode::Advised => {
+            let capacities = LEAST_ADVICE_BYTES.ilog2()..=PRICED_ADVICE_BYTES.ilog2();
+            let prefixes = capacities.map(|a| 1 << a).collect();
+            (prefixes, advice_padding_runs(LEAST_ADVICE_BYTES)?)
+        }
+    };
+    let runs = prefixes
+        .into_iter()
+        .map(|z: u64| padding_runs(log_T, mu, stream + z));
+    let trace = runs
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
+        .max_by_key(|runs| runs.iter().map(PaddingRun::draws).sum::<u32>())?
         .into_iter()
         .map(|run| (false, run));
-    let advice = match mode {
-        CarryMode::General => Vec::new(),
-        CarryMode::Advised => advice_padding_runs(LEAST_ADVICE_BYTES)?,
-    };
     Some(
         trace
             .chain(advice.into_iter().map(|run| (true, run)))

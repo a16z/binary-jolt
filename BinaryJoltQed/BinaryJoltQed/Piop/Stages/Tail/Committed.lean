@@ -107,9 +107,9 @@ the joint opening is outside the model, as for the trace. The claims that the st
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-268) runs
-  `memory.read` (lines 42-54), `memory.image` (55-60), `memory.value` (81-104) and
-  `memory.bytecode` (106-241).
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-267) runs
+  `memory.read` (lines 42-54), `memory.image` (55-60), `memory.value` (80-103) and
+  `memory.bytecode` (105-240).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:61-68` (`BytecodeFolds`) and
   `finish` (lines 460-494): a committed program outputs the folds of the sent columns as
   `BytecodeFolds::Sent` (lines 484-487), which

@@ -488,7 +488,8 @@ mod tests {
     use crate::emit::parse_manifest;
     use binary_jolt_arith::MAX_LOG_K_BYTECODE;
     use binary_jolt_verifier::whir::lanes::{
-        padding_runs, single_shape_bits, PaddingRun, PRICED_BYTECODE_EXPONENT,
+        padding_runs, priced_padding_runs, single_shape_bits, PaddingRun, PRICED_ADVICE_BYTES,
+        PRICED_BYTECODE_EXPONENT,
     };
 
     fn padding_draws(t: u32, mu: u32, stream_bits: u64) -> Vec<(bool, u32)> {
@@ -574,7 +575,9 @@ mod tests {
     }
 
     // keep: (c) one private row per log T serves every admitted bytecode size: each fills
-    // the same shape cells and has the same padding sites, with no more draws than priced
+    // the same shape cells and has the same padding sites, with no more draws than priced,
+    // and an advised row's trace runs, with the prefix column `z` of any capacity, draw no
+    // more than its priced runs
     #[test]
     fn the_priced_shape_stream_covers_every_bytecode_size() {
         assert_eq!(
@@ -583,21 +586,30 @@ mod tests {
         );
         assert_eq!(padding_draws(5, 17, 508), [(false, 17), (true, 2)]);
         for t in 1..=u32::from(LOG_T_MAX) {
-            let stream = |n| single_shape_bits(t, n).unwrap();
-            let sites = |n| -> Vec<_> {
-                let draws = padding_draws(t, t.max(16) + 1, stream(n));
+            let (stream, mu) = (|n| single_shape_bits(t, n).unwrap(), t.max(16) + 1);
+            let sites = |bits| -> Vec<_> {
+                let draws = padding_draws(t, mu, bits);
                 draws.into_iter().filter(|&(_, h)| h > 0).collect()
             };
-            let priced = sites(PRICED_BYTECODE_EXPONENT);
+            let priced = sites(stream(PRICED_BYTECODE_EXPONENT));
+            let advised = priced_padding_runs(t, mu, CarryMode::Advised).unwrap();
+            let advised = advised.iter().filter(|(advice, _)| !advice);
+            let advised: Vec<_> = advised.map(|(_, run)| (run.bits, run.draws())).collect();
             for n in 1..=MAX_LOG_K_BYTECODE {
                 let cells = |n| stream(n).div_ceil(128);
                 assert_eq!(cells(n), cells(PRICED_BYTECODE_EXPONENT), "t={t} n={n}");
-                let other = sites(n);
+                let other = sites(stream(n));
                 assert_eq!(other.len(), priced.len(), "t={t} n={n}");
                 assert!(other
                     .iter()
                     .zip(&priced)
                     .all(|(o, p)| o.0 == p.0 && o.1 <= p.1));
+                for z in (3..=PRICED_ADVICE_BYTES.ilog2()).map(|a| 1 << a) {
+                    let covered = sites(stream(n) + z).into_iter().all(|(bits, h)| {
+                        advised.iter().any(|&(priced, p)| priced == bits && h <= p)
+                    });
+                    assert!(covered, "t={t} n={n} A={z}");
+                }
             }
         }
     }

@@ -53,7 +53,8 @@ use binary_jolt_verifier::program::{MachineConfig, ProgramMode, PublicProgram};
 use binary_jolt_verifier::proof::inspect;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{
-    BinaryJoltVerifierTranscript, PreparedTranscript, RecordedTranscript, SessionTranscript,
+    BinaryJoltTranscript, BinaryJoltVerifierTranscript, PreparedTranscript, RecordedTranscript,
+    SessionTranscript,
 };
 use binary_jolt_verifier::verifier::{
     replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
@@ -588,16 +589,21 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let mut swapped = Equation::SUFFIX;
         swapped.swap(0, 1);
         let (_, session) = session(&hidden, &context).unwrap();
-        let mut transcript = BinaryJoltVerifierTranscript::from_session(&session);
+        let mut transcript = BinaryJoltTranscript::from_session(&session);
         let mut submit = |opening| {
-            let none = |_: &_, _| Ok::<_, OpeningError>(None);
+            let grind = |t: &BinaryJoltTranscript, bits: GrindBits| {
+                Ok::<_, OpeningError>(t.prepare_pow().unwrap().search(bits.get().into()).unwrap())
+            };
             let planned = plan.obligations();
-            opening::submit(opening, planned, at, &mut transcript, none).err()
+            opening::submit(opening, planned, at, &mut transcript, grind)
         };
-        let swapped = submit(list(swapped, span));
+        let swapped = submit(list(swapped, span)).err();
         assert!(matches!(swapped, Some(OpeningError::Order)));
-        let off = submit(list(Equation::SUFFIX, span + 1));
+        let off = submit(list(Equation::SUFFIX, span + 1)).err();
         assert!(matches!(off, Some(OpeningError::Row(n)) if n == span + 1));
+        // Without advice the native weights stop at the trace prefix.
+        let joint = submit(list(Equation::SUFFIX, span)).unwrap();
+        assert_eq!(joint.native_len(), at.prefix());
     }
     let public = ProgramMode::Public;
     for configuration in Configuration::ALL {

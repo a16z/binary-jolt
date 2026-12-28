@@ -599,7 +599,9 @@ pub struct Joint {
     basis: Basis,
     packed: Vec<Term>,
     streams: Vec<Stream>,
-    native: Vec<F128>,
+    /// The native weights from each slice's first cell: the trace prefix, and the
+    /// advice cells after the static table, empty without advice.
+    native: [(usize, Vec<F128>); 2],
     target: F128,
 }
 
@@ -697,12 +699,15 @@ fn tensor(row_point: &[F128], column: &[F128]) -> Result<Bits, OpeningError> {
 impl Joint {
     fn new(at: Coordinates, equations: Vec<Form>, lambda: &[F128]) -> Self {
         let basis = Basis::new();
-        let mut native = vec![ZERO; at.prefix + at.statics + at.advice_cells()];
+        let advice = (at.prefix + at.statics, vec![ZERO; at.advice_cells()]);
+        let mut native = [(0, vec![ZERO; at.prefix]), advice];
         let (mut packed, mut streams, mut target) = (Vec::new(), Vec::<Stream>::new(), ZERO);
         for (equation, &lambda) in equations.into_iter().zip(lambda) {
             target += lambda * equation.target;
             for (x, coefficient) in equation.native {
-                if let Some(weight) = native.get_mut(x) {
+                let slice = native.iter_mut().rev().find(|(start, _)| x >= *start);
+                let weight = slice.and_then(|(start, weights)| weights.get_mut(x - *start));
+                if let Some(weight) = weight {
                     *weight += lambda * coefficient;
                 }
             }
@@ -731,6 +736,12 @@ impl Joint {
         }
     }
 
+    /// The number of native weights: the trace prefix, and the advice cells on an
+    /// advised genesis.
+    pub fn native_len(&self) -> usize {
+        self.native.iter().map(|(_, native)| native.len()).sum()
+    }
+
     /// The prover's packing messages `U_k = Σ_i Q[i,k] X_i + α_k p_Y + ρ c_k
     /// + t_k² + t_k` on level 0's `values`.
     pub fn messages(&self, values: &[F128]) -> [F128; BITS] {
@@ -757,7 +768,11 @@ impl Joint {
         for (row, alpha) in sums.iter().zip(&self.basis.dual) {
             u.iter_mut().zip(row).for_each(|(u, s)| *u += *alpha * *s);
         }
-        let p_Y: F128 = self.native.iter().zip(values).map(|(n, x)| *n * *x).sum();
+        let slices = self.native.iter();
+        let p_Y: F128 = slices
+            .flat_map(|(start, native)| native.iter().zip(values.iter().skip(*start)))
+            .map(|(n, x)| *n * *x)
+            .sum();
         let (t, _) = bridge(values.get(self.at.bridge()..).unwrap_or_default());
         let rho = self.basis.dual[0];
         for (k, ((u, alpha), t)) in u.iter_mut().zip(&self.basis.dual).zip(t).enumerate() {
@@ -853,8 +868,10 @@ impl Packed {
             });
         }
         let g = dot(&gamma, &basis.dual);
-        let native = w.iter_mut().zip(&joint.native);
-        native.for_each(|(w, n)| *w += g * *n);
+        for (start, native) in &joint.native {
+            let native = w.iter_mut().skip(*start).zip(native);
+            native.for_each(|(w, n)| *w += g * *n);
+        }
         let (gamma_0, delta_0) = (gamma[0], delta[0]);
         let bridge = w.iter_mut().skip(at.bridge());
         let pairs = gamma.iter().zip(delta).enumerate().skip(1);
