@@ -406,8 +406,8 @@ theorem bitsOpening_eq_script (oracle : BitsClaimOracle view) :
    oracle of the packed trace rows (`bitsOpeningStage`).
 
 Its error is `(s + 1) / |F|`, one `1 / |F|` per draw (`directOpeningStage_errBound`).
-`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 140-154, and
-`open`, lines 197-224 -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::finish_stages`, lines 155-168, and
+`open`, lines 252-259 -/
 def directOpeningStage (oracle : BitsClaimOracle view) : Stage O (CycleOutput view shape) Unit :=
   (endpointAbsent view shape).seq (bitsOpeningStage view oracle) id
 

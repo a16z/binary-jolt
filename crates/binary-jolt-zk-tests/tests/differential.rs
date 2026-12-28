@@ -59,7 +59,8 @@ use binary_jolt_verifier::verifier::{
     replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
 };
 use binary_jolt_verifier::whir::lanes::{
-    classes_allowance, crossing_pads, front_pads, single_shape_bits, PACKING_FIELDS,
+    classes_allowance, crossing_pads, front_pads, single_shape_bits, CROSSING_CLASS_CAP,
+    PACKING_FIELDS,
 };
 use binary_jolt_verifier::ClearDomain;
 use binary_jolt_zk_common::residual::{Cells, DEGREE};
@@ -834,7 +835,7 @@ fn crossing(loads: &[u32], stores: &[u32]) -> Reservations {
 
 // keep: (c) at both ends of the admitted trace range, the plan of a Zicclsm
 // front without records has the closed form's pads, and at the Classes
-// allowance the plans of 14 classes with the most host rounds and of one load
+// allowance the plans of the cap's classes with the most host rounds and of one load
 // and one store class with the longest straddle table add at most the crossing
 // pads, so the scheduled level-0 carry holds them with the shape, residual and
 // bridge cells (two cycles hold too few records for these fronts at log_T 1).
@@ -849,19 +850,27 @@ fn private_trace_carry_covers_the_front() {
             let shape = (TraceExponent::try_from(t).unwrap(), ram as u8);
             let front = |reservations| Front::new(&verifier, &statement, shape, reservations);
             let a = classes_allowance(t as u32).unwrap() as u32;
+            let cap = CROSSING_CLASS_CAP as u32;
             let k = (1..u32::BITS)
-                .take_while(|k| 14 * ((1 << (k - 1)) + 1) <= a)
+                .take_while(|k| cap * ((1 << (k - 1)) + 1) <= a)
                 .last()
                 .unwrap();
             let b = (1 << (k - 1)) + 1;
-            let hosts = |first| crossing(&[first, b, b, b, b, b, b], &[b; 7]);
-            let over = front(hosts(a - 13 * b + 1)).err().unwrap();
+            let half = cap as usize / 2;
+            let hosts = |first| {
+                let loads = [vec![first], vec![b; half - 1]].concat();
+                crossing(&loads, &vec![b; cap as usize - half])
+            };
+            let over = front(hosts(a - (cap - 1) * b + 1)).err().unwrap();
             let records = (a + 1).into();
             let allowance = a.into();
             assert!(
                 matches!(over, EntryError::Classes { records: r, allowance: l } if (r, l) == (records, allowance))
             );
-            let fronts = [hosts(a - 13 * b), crossing(&[a / 2 + 1], &[a / 2 - 1])];
+            let fronts = [
+                hosts(a - (cap - 1) * b),
+                crossing(&[a / 2 + 1], &[a / 2 - 1]),
+            ];
             let none = front(Reservations::default()).unwrap();
             let scheduled = none.schedule().private_level(0).unwrap().unwrap().carry();
             let shape_cells = single_shape_bits(t as u32, n_bc).unwrap().div_ceil(128) as usize;
@@ -901,12 +910,12 @@ fn the_entry_refuses_more_crossing_classes_than_the_cap() {
     let ram = Configuration::RV64I.min_log_ram();
     let (verifier, statement) = zicclsm_front(2, ram);
     let shape = (TraceExponent::try_from(16).unwrap(), ram as u8);
-    let refused = Front::new(&verifier, &statement, shape, crossing(&[1; 8], &[1; 7]));
+    let cap = CROSSING_CLASS_CAP as usize;
+    let over = crossing(&vec![1; cap / 2 + 1], &vec![1; cap - cap / 2]);
+    let refused = Front::new(&verifier, &statement, shape, over);
     assert!(matches!(
         refused,
-        Err(EntryError::ClassCount {
-            classes: 15,
-            cap: 14
-        })
+        Err(EntryError::ClassCount { classes, cap })
+            if (classes, cap) == (CROSSING_CLASS_CAP + 1, CROSSING_CLASS_CAP)
     ));
 }

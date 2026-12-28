@@ -425,7 +425,7 @@ pub fn classes_allowance(log_T: u32) -> Option<u64> {
 
 /// The most crossing classes that a private front may reserve (`specs/zk-whir.md`,
 /// "Ordinary layout").
-pub const CROSSING_CLASS_CAP: u64 = 14;
+pub const CROSSING_CLASS_CAP: u64 = 6;
 
 /// The most pads that the reserved crossing classes of a private front at `log_T` add:
 /// the records hosts of [`CROSSING_CLASS_CAP`] classes sharing the [`classes_allowance`]

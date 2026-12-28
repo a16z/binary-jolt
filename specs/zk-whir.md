@@ -252,10 +252,12 @@ lookup's private `H(r)` with its product in the `E(h, r)` chain, and one
 product of the chunk product of `reduce.cycles` with each of the four
 bytecode folds that only a committed program keeps private; the row prices
 it at `m = 26` and `d_bc = 9`, which gives 571. The trace carry is
-`ceil(W/128) + 770 + 28 log_T + 571 + 70 + 129`, which is 2,100, 2,156 and 2,212
-fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
-checked against the plan of the real front at 40 shapes up to
-`n_bc = 24`). The `(n_bc, log_K_ram) = (2, 5)` case of the front's
+`ceil(W/128) + 770 + 28 log_T + 571 + 70 + 129 + crossing_pads(log_T)`, that is
+`ceil(W/128) + 1540 + 28 log_T + crossing_pads(log_T)`, with the crossing pads of
+"Public layout and one offset function". Without the crossing pads it is 2,100, 2,156
+and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
+checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
+crossing pads add 1,111, 1,247 and 1,353. The `(n_bc, log_K_ram) = (2, 5)` case of the front's
 one-instruction carry test uses 35 residual cells at `log_T = 1`; its
 fixture caps differ from the full experimental mask. At the maximum, the
 92 endpoint checks and 120 definitions alone need `k ≥ 8` residual rounds
@@ -451,11 +453,11 @@ following coefficient sequence after the main block.
   record for each of the 37 crossing classes. The entry refuses a reservation with
   `Σ_c B_c > A_t` with a typed error before any payload, and it refuses a front that
   reserves any other record class. It also refuses, with its own typed error, a front
-  that reserves more than 14 crossing classes. This cap bounds the records hosts'
+  that reserves more than 6 crossing classes. This cap bounds the records hosts'
   pads until one records host covers the whole Classes range. The trace rows add the
   most pads of the reserved crossing classes to `G`
-  (`crates/binary-jolt-verifier/src/whir/lanes.rs::crossing_pads`): 14 hosts with an
-  exit of `2 + 3t` fields each, three fields for each of at most `R(A_t, 14)` rounds,
+  (`crates/binary-jolt-verifier/src/whir/lanes.rs::crossing_pads`): 6 hosts with an
+  exit of `2 + 3t` fields each, three fields for each of at most `R(A_t, 6)` rounds,
   where a class of `2^(k−1) + 1` records takes `k` rounds, and the growth of the family
   stages with both straddle kinds present, `13 d_c + 146 + t + (d_c + d_b) r + 2(r − 1)`
   with `d_c = ceil(t/4)` cycle digits, `d_b = 8` base digits at `log_K_ram = 32` and

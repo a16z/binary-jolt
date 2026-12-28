@@ -632,7 +632,7 @@ For `q_cyc` cycle columns, `g` the advised genesis flag and `v` present hash sid
 outside the hash variant. The Classes range has the fixed length `(1+t) A_t` for the
 allowance `A_t = max(2^(t−4), 64)` of [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function),
 so `W` does not depend on the reservations. The classes occupy its first `(1+t) Σ_c B_c`
-bits. The entry refuses `Σ_c B_c > A_t` and more than 14 reserved crossing classes. Charge `W` separately from pads and masks. Reuse existing pointer,
+bits. The entry refuses `Σ_c B_c > A_t` and more than 6 reserved crossing classes. Charge `W` separately from pads and masks. Reuse existing pointer,
 payload and Keccak flag cells. WHIR boundary tables and certificate inputs are separate sources
 under [S3, Flat continuations and a later root](zk-whir.md#flat-continuations-and-a-later-root).
 Use [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)
