@@ -2,13 +2,9 @@ use super::folded::FoldedRecordLayout;
 use super::{
     check_trace_domain, CompactError, CompactSource, RecordError, RecordMetadata, RecordTables,
 };
-use crate::device::schedule::bigint::{launch_payload_copy, BigintPayloadCopyArgs};
 use crate::device::telemetry::{self, DeviceTelemetry, Producer, Stage};
-use crate::device::{
-    DeviceTable, ProofContext, RegionLease, Shape, TableId, BITZ_FRONT, MEMORY_BYTECODE,
-};
+use crate::device::{DeviceTable, ProofContext, Shape, TableId, BITZ_FRONT, MEMORY_BYTECODE};
 use jolt_field::F128;
-use std::ffi::c_void;
 
 fn pack_words(words: &[u64]) -> Vec<F128> {
     words
@@ -199,43 +195,22 @@ impl<'a> PayloadWriter<'a> {
         Ok(())
     }
 
-    /// Scatters a device-resident payload table directly into this slab via the
-    /// grid-stride resident copy kernel (`bjg_bigint_scatter_payload`) with zero
-    /// host/device transfers.
-    pub(crate) fn write_from_device(
+    /// Populates this placed slab directly on the device without a staging copy.
+    pub(crate) fn write_on_device<E: From<RecordError>>(
         self,
         ctx: &ProofContext,
         source: CompactSource,
-        resident: &DeviceTable<F128>,
-    ) -> Result<(), RecordError> {
-        if !ctx.same_context(&resident.ctx) || resident.len() != self.capacity() {
-            return Err(CompactError::Shape.into());
-        }
+        fill: impl FnOnce(&DeviceTable<F128>) -> Result<(), E>,
+    ) -> Result<(), E> {
         if source != self.source || !ctx.same_context(&self.table.ctx) {
-            return Err(CompactError::Identity.into());
+            return Err(RecordError::from(CompactError::Identity).into());
         }
         let dst = self.table.device_mut().addr() as u64;
-        let len = self.capacity() as u64;
         let before = DeviceTelemetry::local();
-        let leases: [&RegionLease; 2] = [&self.table.lease, &resident.lease];
-        ctx.launch_leases("bjg_bigint_scatter_payload", leases.into_iter(), |stream| {
-            let args = BigintPayloadCopyArgs {
-                src: resident.device(),
-                dst: dst as *mut c_void,
-                len,
-            };
-            #[expect(
-                unsafe_code,
-                reason = "both pointers are leased device tables validated on `stream`"
-            )]
-            // SAFETY: `resident` and `self.table` are live leased tables of length `len` on `ctx`.
-            unsafe {
-                launch_payload_copy(&args, stream)
-            }
-        })?;
+        fill(self.table)?;
         let work = DeviceTelemetry::local().since(before);
-        if work.launches == 0 || work.h2d_bytes != 0 || work.d2h_bytes != 0 {
-            return Err(CompactError::Shape.into());
+        if work.h2d_bytes != 0 {
+            return Err(RecordError::from(CompactError::Shape).into());
         }
         if let Some(destination) = self.completion {
             *destination = dst;

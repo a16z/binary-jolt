@@ -742,73 +742,147 @@ __device__ inline void column_weights(const BitzQueryArgs& a) {
   }
 }
 
-__device__ __forceinline__ void warp_merge_bit_sum(PrimeBitSum& sum) {
-#pragma unroll
-  for (int offset = 16; offset > 0; offset >>= 1) {
-    PrimeBitSum other;
-    other.lo = __shfl_down_sync(0xffffffffu, static_cast<unsigned long long>(sum.lo), offset);
-    other.hi = __shfl_down_sync(0xffffffffu, static_cast<unsigned long long>(sum.hi), offset);
-    other.top = __shfl_down_sync(0xffffffffu, static_cast<unsigned long long>(sum.top), offset);
-    sum.merge(other);
-  }
-}
-
 template<unsigned QUERY_THREADS>
 __device__ inline void column_sums(const BitzQueryArgs& a) {
-  static_assert(QUERY_THREADS >= 32 && (QUERY_THREADS & 31) == 0);
+  static_assert(QUERY_THREADS == 256);
   constexpr unsigned WARPS = QUERY_THREADS / 32;
-  uint64_t bytes = 0;
+  constexpr unsigned TILE_ROWS = 64;
+  uint64_t total_chunks = 0;
   for (uint64_t k = 0; k < a.rectangles; ++k)
-    bytes += ((uint64_t(1) << rectangle(a, k)[2]) + 7) / 8;
-  __shared__ PrimeBitSum warp_sums[8][WARPS];
-  for (uint64_t task_index = blockIdx.x; task_index < bytes * a.tiles; task_index += gridDim.x) {
-    uint64_t byte = task_index / a.tiles;
+    total_chunks += ((uint64_t(1) << rectangle(a, k)[2]) + QUERY_THREADS - 1) / QUERY_THREADS;
+  union SharedTile {
+    struct {
+      PrimeWord weights[TILE_ROWS];
+      union {
+        uint64_t words[4][TILE_ROWS];
+        uint8_t bytes[TILE_ROWS][36];
+      } data;
+    } tile;
+    PrimeBitSum reduce[QUERY_THREADS];
+  };
+  __shared__ SharedTile sh;
+  for (uint64_t task_index = blockIdx.x; task_index < total_chunks * a.tiles;
+       task_index += gridDim.x) {
+    uint64_t chunk_idx = task_index / a.tiles;
     const uint64_t tile = task_index % a.tiles;
     uint64_t k = 0, column = 0;
     for (; k < a.rectangles; ++k) {
       const uint64_t width = uint64_t(1) << rectangle(a, k)[2];
-      const uint64_t count = (width + 7) / 8;
-      if (byte < count) break;
-      byte -= count;
+      const uint64_t count = (width + QUERY_THREADS - 1) / QUERY_THREADS;
+      if (chunk_idx < count) break;
+      chunk_idx -= count;
       column += width;
     }
     const auto* r = rectangle(a, k);
     const auto* c = cls(a, r[0]);
     const uint64_t width = uint64_t(1) << r[2];
-    const uint64_t bit_base = r[1] + 8 * byte;
-    if (8 * byte >= width || bit_base >= c[4]) {
-      if (threadIdx.x < 8 && 8 * byte + threadIdx.x < width)
-        bjc_query::scratch(a)[tile * a.columns + column + 8 * byte + threadIdx.x] = {};
+    const unsigned chunk_cols = width < QUERY_THREADS ? unsigned(width) : QUERY_THREADS;
+    const uint64_t col_base = chunk_idx * QUERY_THREADS;
+    const uint64_t bit_base = r[1] + col_base;
+    if (col_base >= width || bit_base >= c[4]) {
+      if (threadIdx.x < chunk_cols)
+        bjc_query::scratch(a)[tile * a.columns + column + col_base + threadIdx.x] = {};
       continue;
     }
-    uint64_t slice_bits = width - 8 * byte;
-    if (slice_bits > 8) slice_bits = 8;
-    if (slice_bits > c[4] - bit_base) slice_bits = c[4] - bit_base;
+    const uint64_t rem_bits = c[4] - bit_base;
+    const unsigned live_bits = rem_bits < chunk_cols ? unsigned(rem_bits) : chunk_cols;
+    const unsigned groups = QUERY_THREADS / chunk_cols;
+    const unsigned col = threadIdx.x & (chunk_cols - 1);
+    const unsigned group = threadIdx.x / chunk_cols;
     const bool is_wide = bjc_bigint::wide(c);
     const auto* cache = fields(a.p[6]) + cache_offset(a, r[0]);
-    PrimeBitSum sums[8]{};
-    for (uint64_t row = tile * blockDim.x + threadIdx.x; row < c[2]; row += a.tiles * blockDim.x) {
-      const uint64_t pattern = row_byte_slice(a, c, row, bit_base, unsigned(slice_bits), is_wide);
-      const auto weight = cache[row];
-      for (unsigned bit = 0; bit < 8; ++bit) sums[bit].add_masked(weight, (pattern >> bit) & 1);
+    PrimeBitSum acc{};
+    if (is_wide) {
+      const auto* base_words =
+          reinterpret_cast<const uint64_t*>((a.p[10] ? a.p[10] : a.p[0]) + c[0]);
+      const uint64_t stride = bjc_bigint::column_stride(c);
+      const uint64_t w0 = bit_base >> 6;
+      const unsigned bit_shift = unsigned(bit_base & 63);
+      const unsigned n_words = (live_bits + 63) >> 6;
+      const uint64_t total_words = (c[4] + 63) >> 6;
+      const unsigned load_g = threadIdx.x >> 6;
+      const unsigned load_r = threadIdx.x & 63;
+      const unsigned col_w = col >> 6;
+      const unsigned col_b = col & 63;
+      for (uint64_t row_base = tile * TILE_ROWS; row_base < c[2];
+           row_base += a.tiles * TILE_ROWS) {
+        const unsigned n_rows = (c[2] - row_base < TILE_ROWS) ? unsigned(c[2] - row_base)
+                                                              : TILE_ROWS;
+        if (threadIdx.x < n_rows) sh.tile.weights[threadIdx.x] = cache[row_base + threadIdx.x];
+        if (load_g < n_words && load_r < n_rows) {
+          uint64_t val = base_words[(w0 + load_g) * stride + row_base + load_r] >> bit_shift;
+          if (bit_shift && (w0 + load_g + 1) < total_words)
+            val |= base_words[(w0 + load_g + 1) * stride + row_base + load_r] << (64 - bit_shift);
+          sh.tile.data.words[load_g][load_r] = val;
+        }
+        __syncthreads();
+        if (col < live_bits) {
+          if (groups == 1) {
+            for (unsigned i = 0; i < n_rows; ++i)
+              acc.add_masked(sh.tile.weights[i], (sh.tile.data.words[col_w][i] >> col_b) & 1u);
+          } else {
+            for (unsigned i = group; i < n_rows; i += groups)
+              acc.add_masked(sh.tile.weights[i], (sh.tile.data.words[col_w][i] >> col_b) & 1u);
+          }
+        }
+        __syncthreads();
+      }
+    } else {
+      const auto* base_bytes = reinterpret_cast<const uint8_t*>(a.p[0]) + c[0];
+      const uint64_t row_bytes = c[5];
+      const uint64_t byte_base = bit_base >> 3;
+      const unsigned bit_shift = unsigned(bit_base & 7);
+      const unsigned n_bytes = (live_bits + bit_shift + 7) >> 3;
+      const unsigned warp = threadIdx.x >> 5;
+      const unsigned lane = threadIdx.x & 31;
+      const unsigned bpos = col + bit_shift;
+      const unsigned boff = bpos >> 3;
+      const unsigned bbit = bpos & 7;
+      for (uint64_t row_base = tile * TILE_ROWS; row_base < c[2];
+           row_base += a.tiles * TILE_ROWS) {
+        const unsigned n_rows = (c[2] - row_base < TILE_ROWS) ? unsigned(c[2] - row_base)
+                                                              : TILE_ROWS;
+        if (threadIdx.x < n_rows) sh.tile.weights[threadIdx.x] = cache[row_base + threadIdx.x];
+        for (unsigned i = warp; i < n_rows; i += WARPS) {
+          const uint8_t* src = base_bytes + (row_base + i) * row_bytes + byte_base;
+          if (lane < n_bytes) sh.tile.data.bytes[i][lane] = src[lane];
+          if (n_bytes == 33 && !lane) sh.tile.data.bytes[i][32] = src[32];
+        }
+        __syncthreads();
+        if (col < live_bits) {
+          if (groups == 1) {
+            for (unsigned i = 0; i < n_rows; ++i)
+              acc.add_masked(sh.tile.weights[i], (sh.tile.data.bytes[i][boff] >> bbit) & 1u);
+          } else {
+            for (unsigned i = group; i < n_rows; i += groups)
+              acc.add_masked(sh.tile.weights[i], (sh.tile.data.bytes[i][boff] >> bbit) & 1u);
+          }
+        }
+        __syncthreads();
+      }
     }
-    if (tile == 0 && threadIdx.x == 0) {
-      const uint64_t pattern = row_byte_slice(a, c, c[2], bit_base, unsigned(slice_bits), is_wide);
-      for (unsigned bit = 0; bit < 8; ++bit) sums[bit].add_masked(cache[c[2] + 1], (pattern >> bit) & 1);
+    if (tile == 0 && group == 0 && col < live_bits) {
+      const uint64_t bit = row_byte_slice(a, c, c[2], bit_base + col, 1, is_wide) & 1u;
+      acc.add_masked(cache[c[2] + 1], bit != 0);
     }
-    for (unsigned bit = 0; bit < 8; ++bit) warp_merge_bit_sum(sums[bit]);
-    if ((threadIdx.x & 31) == 0) {
-      const unsigned warp = threadIdx.x / 32;
-      for (unsigned bit = 0; bit < 8; ++bit) warp_sums[bit][warp] = sums[bit];
+    if (groups == 1) {
+      bjc_query::scratch(a)[tile * a.columns + column + col_base + col] =
+          col < live_bits ? acc.reduce(a.constants) : PrimeWord{};
+    } else {
+      sh.reduce[threadIdx.x] = acc;
+      __syncthreads();
+      if (threadIdx.x < chunk_cols) {
+        if (threadIdx.x < live_bits) {
+          PrimeBitSum total = sh.reduce[threadIdx.x];
+          for (unsigned g = 1; g < groups; ++g) total.merge(sh.reduce[g * chunk_cols + threadIdx.x]);
+          bjc_query::scratch(a)[tile * a.columns + column + col_base + threadIdx.x] =
+              total.reduce(a.constants);
+        } else {
+          bjc_query::scratch(a)[tile * a.columns + column + col_base + threadIdx.x] = {};
+        }
+      }
+      __syncthreads();
     }
-    __syncthreads();
-    if (threadIdx.x < 8 && 8 * byte + threadIdx.x < width) {
-      PrimeBitSum total = warp_sums[threadIdx.x][0];
-      for (unsigned warp = 1; warp < WARPS; ++warp) total.merge(warp_sums[threadIdx.x][warp]);
-      bjc_query::scratch(a)[tile * a.columns + column + 8 * byte + threadIdx.x] =
-          total.reduce(a.constants);
-    }
-    __syncthreads();
   }
 }
 }

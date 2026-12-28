@@ -26,7 +26,7 @@ struct FrontStorage {
   bjc_bitz::Arithmetic front;
   bjc_bitz::Scatter scatter;
   FrontPlan plan;
-  Word tau[52], rho[60], point[48], wire[3*96], reduction[512], final_pair[2], abc[12];
+  Word tau[52], rho[60], point[48], wire[3*96], reduction[2*4096], final_pair[2], abc[12];
   unsigned retired;
   struct GrindState {
     unsigned long long seed[25];
@@ -899,7 +899,6 @@ setup_front_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault,
       auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(storage->plan.tape);
       storage->setup_finish_joint(fault,tape);
     }
-    grid.sync();
   }
 }
 
@@ -912,12 +911,12 @@ static int launch_cooperative_grind(cudaStream_t stream, const void* kernel, voi
   status = cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per_sm,kernel,bjc::REDUCE_THREADS,0);
   if (status != cudaSuccess) return int(status);
   if (per_sm <= 0 || sms <= 0) return int(cudaErrorInvalidConfiguration);
-  const unsigned blocks = unsigned(sms);
+  const unsigned blocks = unsigned(per_sm)*unsigned(sms);
   return int(cudaLaunchCooperativeKernel(kernel,blocks,bjc::REDUCE_THREADS,args,0,stream));
 }
 
 static int launch_cooperative_front(cudaStream_t stream, const void* kernel, void** args,
-                                    unsigned max_blocks, unsigned cap = 0) {
+                                    unsigned max_blocks) {
   int device = 0, sms = 0, per_sm = 0;
   auto status = cudaGetDevice(&device);
   if (status != cudaSuccess) return int(status);
@@ -928,7 +927,6 @@ static int launch_cooperative_front(cudaStream_t stream, const void* kernel, voi
   if (per_sm <= 0 || sms <= 0) return int(cudaErrorInvalidConfiguration);
   unsigned blocks = unsigned(per_sm)*unsigned(sms);
   if (max_blocks < blocks) blocks = max_blocks;
-  if (cap && cap < blocks) blocks = cap;
   if (!blocks) return int(cudaErrorInvalidValue);
   return int(cudaLaunchCooperativeKernel(kernel,blocks,bjc::REDUCE_THREADS,args,0,stream));
 }
@@ -981,11 +979,18 @@ front_outer_rounds_coop(ResidentNode* node, FrontStorage* storage, unsigned* fau
 __global__ void __launch_bounds__(bjc::REDUCE_THREADS)
 front_query_columns_coop(ResidentNode* node, FrontStorage* storage, unsigned* fault) {
   auto grid = cooperative_groups::this_grid();
-  if (!blockIdx.x && !threadIdx.x) storage->query_columns_phase1(*node,fault);
+  if (!blockIdx.x && !threadIdx.x) {
+    storage->query_columns_phase1(*node,fault);
+    if (!storage->grind.active && !storage->grind.next_active)
+      storage->query_columns_admit(*node,fault);
+  }
   grid.sync();
   if (__ldcg(&storage->grind.active)) {
     run_coop_grind(grid,&storage->grind,storage->grind_nonce,storage->grind_found);
-    if (!blockIdx.x && !threadIdx.x) storage->query_columns_after_round(*node,fault);
+    if (!blockIdx.x && !threadIdx.x) {
+      storage->query_columns_after_round(*node,fault);
+      if (!storage->grind.next_active) storage->query_columns_admit(*node,fault);
+    }
     grid.sync();
   }
   if (__ldcg(&storage->grind.next_active)) {
@@ -993,14 +998,12 @@ front_query_columns_coop(ResidentNode* node, FrontStorage* storage, unsigned* fa
     if (!blockIdx.x && !threadIdx.x) {
       auto& tape = *reinterpret_cast<bjc_bitz::Tape*>(storage->plan.tape);
       storage->packet_after_lambda(*node,fault,0,tape);
+      storage->query_columns_admit(*node,fault);
     }
     grid.sync();
   }
-  if (!blockIdx.x && !threadIdx.x) storage->query_columns_admit(*node,fault);
-  grid.sync();
   if (__ldcg(fault)) return;
   const auto status = node->source.columns(*node->front,node->statistics);
-  grid.sync();
   if (!blockIdx.x && !threadIdx.x && status != bjc_bitz::Status::Ok)
     bjc_records::latch(fault,unsigned(status));
 }
@@ -1096,14 +1099,14 @@ extern "C" int binary_jolt_bitz_front_run(cudaStream_t stream, void* node, void*
   void* args[] = {&n,&s,&fault};
   if (slots) {
     const int err = launch_cooperative_front(
-        stream,reinterpret_cast<const void*>(front_outer_rounds_coop),args,max_blocks,256);
+        stream,reinterpret_cast<const void*>(front_outer_rounds_coop),args,max_blocks);
     if (err) return err;
   }
   int err = launch_cooperative_front(
       stream,reinterpret_cast<const void*>(front_query_columns_coop),args,max_blocks);
   if (err) return err;
   err = launch_cooperative_front(
-      stream,reinterpret_cast<const void*>(front_inner_rounds_coop),args,max_blocks,256);
+      stream,reinterpret_cast<const void*>(front_inner_rounds_coop),args,max_blocks);
   if (err) return err;
   return launch_cooperative_front(
       stream,reinterpret_cast<const void*>(front_columns_coop),args,max_blocks);

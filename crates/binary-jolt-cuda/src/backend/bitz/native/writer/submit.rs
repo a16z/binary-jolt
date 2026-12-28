@@ -6,7 +6,7 @@ use crate::device::{Handle, Status, SUCCESS};
 
 use binary_jolt_verifier::grinding::VectorProver;
 
-use std::ffi::{c_uint, c_void};
+use std::ffi::{c_int, c_uint, c_void};
 use std::{ptr, sync::Arc};
 use tracing::{field::Empty, Span};
 
@@ -180,6 +180,10 @@ unsafe extern "C" {
     fn cuda_event_destroy(event: Handle) -> Status;
     #[link_name = "cudaEventRecord"]
     fn cuda_event_record(event: Handle, stream: Handle) -> Status;
+    #[link_name = "cudaEventRecordWithFlags"]
+    fn cuda_event_record_with_flags(event: Handle, stream: Handle, flags: c_uint) -> Status;
+    #[link_name = "cudaStreamIsCapturing"]
+    fn cuda_stream_is_capturing(stream: Handle, status: *mut c_int) -> Status;
     #[link_name = "cudaEventElapsedTime"]
     fn cuda_event_elapsed_time(milliseconds: *mut f32, start: Handle, end: Handle) -> Status;
     #[link_name = "cudaGetLastError"]
@@ -248,10 +252,24 @@ impl EventLog {
             }
             self.pool.push(event);
         }
+        const STREAM_CAPTURE_ACTIVE: c_int = 1;
+        const EVENT_RECORD_EXTERNAL: c_uint = 1;
+        let mut capture: c_int = 0;
         // SAFETY: event and stream belong to the selected device.
-        if unsafe { cuda_event_record(self.pool[idx], stream) } == SUCCESS {
+        let recorded = unsafe {
+            if cuda_stream_is_capturing(stream, &raw mut capture) == SUCCESS
+                && capture == STREAM_CAPTURE_ACTIVE
+            {
+                cuda_event_record_with_flags(self.pool[idx], stream, EVENT_RECORD_EXTERNAL)
+            } else {
+                cuda_event_record(self.pool[idx], stream)
+            }
+        };
+        if recorded == SUCCESS {
             self.buckets.push(bucket);
         } else {
+            // SAFETY: clear any sticky timing error before disabling timing.
+            let _ = unsafe { cuda_get_last_error() };
             self.active = false;
         }
     }
@@ -267,6 +285,8 @@ impl EventLog {
                 != SUCCESS
                 || !ms.is_finite()
             {
+                // SAFETY: clear any sticky timing error before returning.
+                let _ = unsafe { cuda_get_last_error() };
                 return;
             }
             if let Some(slot) = totals.get_mut(usize::from(b)) {

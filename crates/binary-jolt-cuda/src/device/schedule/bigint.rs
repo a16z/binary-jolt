@@ -230,13 +230,6 @@ pub(crate) struct BigintSumcheckOutputsArgs {
 }
 
 #[repr(C)]
-pub(crate) struct BigintPayloadCopyArgs {
-    pub src: *const c_void,
-    pub dst: *mut c_void,
-    pub len: u64,
-}
-
-#[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub(crate) struct BigintPrefixBitSumsJob {
     pub word_offset: u32,
@@ -301,10 +294,6 @@ mod raw {
         ) -> Status;
         pub(super) fn bjg_bigint_sumcheck_outputs(
             args: *const BigintSumcheckOutputsArgs,
-            stream: Handle,
-        ) -> Status;
-        pub(super) fn bjg_bigint_scatter_payload(
-            args: *const BigintPayloadCopyArgs,
             stream: Handle,
         ) -> Status;
         pub(super) fn bjg_bigint_prefix_bit_sums(
@@ -385,12 +374,6 @@ define_launcher!(
     BigintSumcheckOutputsArgs,
     bjg_bigint_sumcheck_outputs,
     "bjg_bigint_sumcheck_outputs"
-);
-define_launcher!(
-    launch_payload_copy,
-    BigintPayloadCopyArgs,
-    bjg_bigint_scatter_payload,
-    "bjg_bigint_scatter_payload"
 );
 define_launcher!(
     launch_prefix_bit_sums,

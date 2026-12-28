@@ -7,7 +7,7 @@ use std::ffi::c_void;
 
 use super::launch::{
     Address, BuildLaunch, Driver, EqLaunch, FoldLaunch, InputsLaunch, Launch, MiddleLaunch,
-    ProductsLaunch, SharedTickPlan, SkipLaunch, WalkLaunch, WitnessLaunch,
+    ProductsLaunch, SharedTickPlan, SkipLaunch, WalkLaunch, WitnessLaunch, SHARED_MAX_ROUNDS,
 };
 use super::KeccakGkrError;
 use crate::device::DeviceTable;
@@ -35,8 +35,8 @@ unsafe extern "C" {
     fn bjk_cuda_shared_tick_init(stream: u64, state: u64, plan: *const SharedTickPlan) -> i32;
     fn bjk_cuda_shared_tick_nibbles(stream: u64, state: u64) -> i32;
     fn bjk_cuda_shared_tick_fold(stream: u64, launch: *const FoldLaunch, rho_dev: u64) -> i32;
-    fn bjk_cuda_shared_tick_step(stream: u64, state: u64, round: u32) -> i32;
-    fn bjk_cuda_shared_tick_finish(stream: u64, state: u64) -> i32;
+    fn bjk_cuda_shared_tick_step(stream: u64, state: u64, round: u32, bits: u32) -> i32;
+    fn bjk_cuda_shared_tick_finish(stream: u64, state: u64, bits: u32) -> i32;
 }
 
 fn check(operation: &'static str, status: i32) -> Result<(), KeccakGkrError> {
@@ -101,12 +101,18 @@ pub(super) trait Runtime: Send {
     }
     /// # Safety
     /// `state` points to an initialized shared-tick buffer on `stream`.
-    unsafe fn shared_tick_step(&mut self, _stream: u64, _state: Address, _round: u32) -> i32 {
+    unsafe fn shared_tick_step(
+        &mut self,
+        _stream: u64,
+        _state: Address,
+        _round: u32,
+        _bits: u32,
+    ) -> i32 {
         1
     }
     /// # Safety
     /// `state` points to a shared-tick buffer whose rounds completed on `stream`.
-    unsafe fn shared_tick_finish(&mut self, _stream: u64, _state: Address) -> i32 {
+    unsafe fn shared_tick_finish(&mut self, _stream: u64, _state: Address, _bits: u32) -> i32 {
         1
     }
 }
@@ -203,14 +209,20 @@ impl Runtime for CudaRuntime {
         unsafe { bjk_cuda_shared_tick_fold(stream, launch, rho_dev) }
     }
 
-    unsafe fn shared_tick_step(&mut self, stream: u64, state: Address, round: u32) -> i32 {
+    unsafe fn shared_tick_step(
+        &mut self,
+        stream: u64,
+        state: Address,
+        round: u32,
+        bits: u32,
+    ) -> i32 {
         // SAFETY: `state` points to the live shared-tick buffer on this stream.
-        unsafe { bjk_cuda_shared_tick_step(stream, state, round) }
+        unsafe { bjk_cuda_shared_tick_step(stream, state, round, bits) }
     }
 
-    unsafe fn shared_tick_finish(&mut self, stream: u64, state: Address) -> i32 {
+    unsafe fn shared_tick_finish(&mut self, stream: u64, state: Address, bits: u32) -> i32 {
         // SAFETY: `state` points to the live shared-tick buffer on this stream.
-        unsafe { bjk_cuda_shared_tick_finish(stream, state) }
+        unsafe { bjk_cuda_shared_tick_finish(stream, state, bits) }
     }
 }
 
@@ -225,6 +237,8 @@ pub(super) struct CudaDriver<R: Runtime> {
     /// Copies of upload sources that queued copies may still read. The driver releases them
     /// once the stream synchronizes.
     staging: Vec<Box<[u8]>>,
+    tick_round_bits: [u32; SHARED_MAX_ROUNDS],
+    tick_child_bits: u32,
 }
 
 impl CudaDriver<CudaRuntime> {
@@ -237,6 +251,8 @@ impl CudaDriver<CudaRuntime> {
             arena: Some(table),
             allocations: BTreeSet::new(),
             staging: Vec::new(),
+            tick_round_bits: [0; SHARED_MAX_ROUNDS],
+            tick_child_bits: 0,
         }
     }
 
@@ -257,6 +273,8 @@ impl<R: Runtime> CudaDriver<R> {
             arena: None,
             allocations: BTreeSet::new(),
             staging: Vec::new(),
+            tick_round_bits: [0; SHARED_MAX_ROUNDS],
+            tick_child_bits: 0,
         })
     }
 
@@ -353,6 +371,8 @@ impl<R: Runtime> Driver for CudaDriver<R> {
         plan: &SharedTickPlan,
     ) -> Result<(), KeccakGkrError> {
         self.bind()?;
+        self.tick_round_bits = plan.round_bits;
+        self.tick_child_bits = plan.child_bits;
         // SAFETY: the engine builds `state` and `plan` from live allocations on this stream.
         check("bjk_cuda_shared_tick_init", unsafe {
             self.runtime.shared_tick_init(self.stream, state, plan)
@@ -381,17 +401,24 @@ impl<R: Runtime> Driver for CudaDriver<R> {
 
     fn shared_tick_step(&mut self, state: Address, round: u32) -> Result<(), KeccakGkrError> {
         self.bind()?;
+        let bits = self
+            .tick_round_bits
+            .get(round as usize)
+            .copied()
+            .ok_or(KeccakGkrError::Order("shared_tick_step"))?;
         // SAFETY: `state` lies in this driver's live arena allocation.
         check("bjk_cuda_shared_tick_step", unsafe {
-            self.runtime.shared_tick_step(self.stream, state, round)
+            self.runtime
+                .shared_tick_step(self.stream, state, round, bits)
         })
     }
 
     fn shared_tick_finish(&mut self, state: Address) -> Result<(), KeccakGkrError> {
         self.bind()?;
+        let bits = self.tick_child_bits;
         // SAFETY: `state` lies in this driver's live arena allocation.
         check("bjk_cuda_shared_tick_finish", unsafe {
-            self.runtime.shared_tick_finish(self.stream, state)
+            self.runtime.shared_tick_finish(self.stream, state, bits)
         })
     }
 }

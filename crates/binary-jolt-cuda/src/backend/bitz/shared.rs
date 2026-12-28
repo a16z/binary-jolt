@@ -89,6 +89,18 @@ impl SharedTickHandle {
         self.state.borrow().device.shared_tick_y_vars()
     }
 
+    pub(super) fn arm_unshared_tick(
+        &self,
+        layer: usize,
+        transcript: BinaryJoltTranscript,
+        plan: SharedTickPlan,
+    ) {
+        self.state
+            .borrow_mut()
+            .device
+            .arm_unshared_tick(layer, transcript, plan);
+    }
+
     pub(super) fn start_device_tick(
         &self,
         plan: &mut SharedTickPlan,

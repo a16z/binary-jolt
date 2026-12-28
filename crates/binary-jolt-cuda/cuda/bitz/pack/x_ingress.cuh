@@ -81,42 +81,128 @@ DEVICE_TRACE_FN void mul_256(const U a[4], const U b[4], U prod[8]) {
   }
 }
 
-DEVICE_TRACE_FN bool ge_5_4(const U r[5], const U m[4]) {
-  if (r[4] != 0) return true;
-  for (int i = 3; i >= 0; --i) {
-    if (r[i] != m[i]) return r[i] > m[i];
-  }
-  return true;
-}
+// Exact quotient and remainder of (u1 * 2^64 + u0) / d for normalized d >= 2^63 and u1 < d.
+DEVICE_TRACE_FN U div_128_64(U u1, U u0, U d, U& r) {
+  constexpr U b = U(1) << 32;
+  const U d1 = d >> 32;
+  const U d0 = d & U(0xffffffffu);
+  const U un1 = u0 >> 32;
+  const U un0 = u0 & U(0xffffffffu);
 
-DEVICE_TRACE_FN void sub_5_4(U r[5], const U m[4]) {
-  U borrow = 0;
-  for (unsigned i = 0; i < 4; ++i) {
-    const U sub = m[i] + borrow;
-    const U b1 = U(sub < m[i]);
-    const U b2 = U(r[i] < sub);
-    r[i] -= sub;
-    borrow = b1 | b2;
+  U q1 = u1 / d1;
+  U rhat = u1 - q1 * d1;
+  while (q1 >= b || q1 * d0 > b * rhat + un1) {
+    --q1;
+    rhat += d1;
+    if (rhat >= b) break;
   }
-  r[4] -= borrow;
+  const U un21 = u1 * b + un1 - q1 * d;
+
+  U q0 = un21 / d1;
+  rhat = un21 - q0 * d1;
+  while (q0 >= b || q0 * d0 > b * rhat + un0) {
+    --q0;
+    rhat += d1;
+    if (rhat >= b) break;
+  }
+  r = un21 * b + un0 - q0 * d;
+  return q1 * b + q0;
 }
 
 DEVICE_TRACE_FN void div_rem_512_256(const U prod[8], const U mod[4], U q[5], U rem[4]) {
-  U r[5] = {0, 0, 0, 0, 0};
   for (unsigned i = 0; i < 5; ++i) q[i] = 0;
-  for (int bit = 511; bit >= 0; --bit) {
-    const U in = (prod[bit >> 6] >> (bit & 63)) & U(1);
-    r[4] = (r[4] << 1) | (r[3] >> 63);
-    r[3] = (r[3] << 1) | (r[2] >> 63);
-    r[2] = (r[2] << 1) | (r[1] >> 63);
-    r[1] = (r[1] << 1) | (r[0] >> 63);
-    r[0] = (r[0] << 1) | in;
-    if (ge_5_4(r, mod)) {
-      sub_5_4(r, mod);
-      if (bit < 320) q[bit >> 6] |= U(1) << (bit & 63);
-    }
+  for (unsigned i = 0; i < 4; ++i) rem[i] = 0;
+  unsigned n = 4;
+  while (n > 0 && mod[n - 1] == 0) --n;
+  if (n == 0) return;
+
+  const unsigned s = unsigned(__clzll(static_cast<long long>(mod[n - 1])));
+  U u[9];
+  if (s == 0) {
+    for (unsigned i = 0; i < 8; ++i) u[i] = prod[i];
+    u[8] = 0;
+  } else {
+    u[0] = prod[0] << s;
+    for (unsigned i = 1; i < 8; ++i) u[i] = (prod[i] << s) | (prod[i - 1] >> (64 - s));
+    u[8] = prod[7] >> (64 - s);
   }
-  for (unsigned i = 0; i < 4; ++i) rem[i] = r[i];
+
+  if (n == 1) {
+    const U dn = mod[0] << s;
+    U r = u[8];
+    for (int j = 7; j >= 0; --j) {
+      const U qj = div_128_64(r, u[j], dn, r);
+      if (j < 5) q[j] = qj;
+    }
+    rem[0] = r >> s;
+    return;
+  }
+
+  U v[4];
+  if (s == 0) {
+    for (unsigned i = 0; i < n; ++i) v[i] = mod[i];
+  } else {
+    v[0] = mod[0] << s;
+    for (unsigned i = 1; i < n; ++i) v[i] = (mod[i] << s) | (mod[i - 1] >> (64 - s));
+  }
+
+  for (int j = int(8 - n); j >= 0; --j) {
+    U qhat, rhat;
+    bool refine = true;
+    if (u[j + n] >= v[n - 1]) {
+      qhat = ~U(0);
+      rhat = u[j + n - 1] + v[n - 1];
+      refine = rhat >= v[n - 1];
+    } else {
+      qhat = div_128_64(u[j + n], u[j + n - 1], v[n - 1], rhat);
+    }
+    if (refine) {
+      U p_lo = qhat * v[n - 2];
+      U p_hi = mul64_hi(qhat, v[n - 2]);
+      while (p_hi > rhat || (p_hi == rhat && p_lo > u[j + n - 2])) {
+        --qhat;
+        const U next_r = rhat + v[n - 1];
+        if (next_r < rhat) break;
+        rhat = next_r;
+        p_lo = qhat * v[n - 2];
+        p_hi = mul64_hi(qhat, v[n - 2]);
+      }
+    }
+
+    U borrow = 0;
+    for (unsigned i = 0; i < n; ++i) {
+      const U p_lo = qhat * v[i];
+      const U p_hi = mul64_hi(qhat, v[i]);
+      const U sub = p_lo + borrow;
+      const U c1 = U(sub < p_lo);
+      const U c2 = U(u[j + i] < sub);
+      u[j + i] -= sub;
+      borrow = p_hi + c1 + c2;
+    }
+    const bool neg = u[j + n] < borrow;
+    u[j + n] -= borrow;
+    if (neg) {
+      --qhat;
+      U carry = 0;
+      for (unsigned i = 0; i < n; ++i) {
+        const U s1 = u[j + i] + v[i];
+        const U c1 = U(s1 < u[j + i]);
+        const U s2 = s1 + carry;
+        const U c2 = U(s2 < s1);
+        u[j + i] = s2;
+        carry = c1 | c2;
+      }
+      u[j + n] += carry;
+    }
+    if (j < 5) q[j] = qhat;
+  }
+
+  if (s == 0) {
+    for (unsigned i = 0; i < n; ++i) rem[i] = u[i];
+  } else {
+    for (unsigned i = 0; i + 1 < n; ++i) rem[i] = (u[i] >> s) | (u[i + 1] << (64 - s));
+    rem[n - 1] = u[n - 1] >> s;
+  }
 }
 
 // Computes `slack = (mod - 1) - c`; returns false if `c >= mod`.

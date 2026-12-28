@@ -83,8 +83,6 @@ pub(crate) struct BitzLayouts {
     writer: Option<WriterLayout>,
     catalogue: (TableId<F128>, Vec<[u64; 10]>),
     fault_slot: Option<TableId<F128>>,
-    staged_primary: Option<TableId<F128>>,
-    staged_secondary: Option<TableId<F128>>,
     pack_scratch: Option<ResidentPackScratch>,
 }
 
@@ -351,12 +349,6 @@ impl BitzLayouts {
             layouts.fault_slot = Some(shape.table(1, BITZ_FRONT..=OUTER)?);
         }
         if placed {
-            let (primary_cap, secondary_cap) = layouts.piop.records.placed_capacities()?;
-            layouts.staged_primary =
-                Some(shape.table(primary_cap.max(1), BITZ_FRONT..=BITZ_FRONT)?);
-            layouts.staged_secondary = secondary_cap
-                .map(|cap| shape.table(cap.max(1), BITZ_FRONT..=BITZ_FRONT))
-                .transpose()?;
             let m = if geometry.layout.has_m_blocks() && bytecode_rows > 0 {
                 let trace_rows = 1usize.checked_shl(shape.log_t()).ok_or(BitzError::Shape)?;
                 let tile_words =
@@ -404,12 +396,6 @@ impl BitzLayouts {
 
     pub(in crate::backend) fn fault_slot(&self) -> Option<TableId<F128>> {
         self.fault_slot
-    }
-
-    pub(in crate::backend) fn staged_payload_slots(
-        &self,
-    ) -> (Option<TableId<F128>>, Option<TableId<F128>>) {
-        (self.staged_primary, self.staged_secondary)
     }
 
     pub(in crate::backend) fn resident_pack_scratch(&self) -> Option<&ResidentPackScratch> {
@@ -482,8 +468,6 @@ impl BitzLayouts {
             writer: Some(WriterLayout::declare(shape, integer, plan, split_pieces)?),
             catalogue,
             fault_slot: None,
-            staged_primary: None,
-            staged_secondary: None,
             pack_scratch: None,
         })
     }

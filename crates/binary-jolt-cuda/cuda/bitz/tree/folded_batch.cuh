@@ -277,6 +277,12 @@ struct BatchCursor : BatchPlan {
   BatchTerm terms[16];
   const F128 *draws, *row_storage;
   F128 coefficients[23], aggregate, constant;
+  F128 compile_partials[4096];
+  BatchStatus compile_status;
+  uint64_t compiled_generation;
+  const F128* compiled_rows;
+  F128 compiled_constant;
+  bool compiled_valid;
 };
 
 struct BatchReplies {
@@ -698,7 +704,8 @@ static int launch_cooperative_bitz(cudaStream_t stream, const void* kernel, void
   if (status != cudaSuccess) return int(status);
   if (per_sm <= 0 || sms <= 0) return int(cudaErrorInvalidConfiguration);
   const unsigned limit = unsigned(per_sm)*unsigned(sms);
-  const bool parallel = op == unsigned(ResidentOp::Roots) || op == unsigned(ResidentOp::Project);
+  const bool parallel = op == unsigned(ResidentOp::Roots) ||
+      op == unsigned(ResidentOp::Compile) || op == unsigned(ResidentOp::Project);
   const unsigned blocks = !parallel ? 1 : max_blocks < limit ? max_blocks : limit;
   return int(cudaLaunchCooperativeKernel(kernel,blocks,bjc::REDUCE_THREADS,args,0,stream));
 }

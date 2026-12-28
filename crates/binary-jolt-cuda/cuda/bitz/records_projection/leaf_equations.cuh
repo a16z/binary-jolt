@@ -23,14 +23,20 @@ BJC_BATCH bjc::PrimeWord batch_lift(const bjc_bitz::Arithmetic& front,
   return prime_decode(lift,p);
 }
 
+BJC_BATCH void batch_grid_sync() { cooperative_groups::this_grid().sync(); }
+
 // Factor a suffix of identical dummy records into two groups of low records.
 // Each group carries one equality mass regardless of the suffix length.
 static __device__ __noinline__
-bool batch_dummy_constant(const BitzBitViewArgs& view, const BatchTerm& t, F128& constant) {
+bool batch_dummy_constant(const BitzBitViewArgs& view, const BatchTerm& t,
+                          F128& constant, F128* partials) {
   using U = uint64_t;
+  if (gridDim.x > 4096) return false;
   F128 local_constant{};
   const U row_mask = (U(1) << t.row_log) - 1;
   const unsigned lane = batch_lane(), threads = batch_width();
+  const U rank = U(blockIdx.x) * threads + lane;
+  const U stride = U(gridDim.x) * threads;
   for (U i = 0; i < view.rectangles; ++i) {
     U d[bjc::BITZ_RUN_WORDS];
     bjc::bitz_run(view, i, d);
@@ -43,14 +49,14 @@ bool batch_dummy_constant(const BitzBitViewArgs& view, const BatchTerm& t, F128&
     const unsigned fixed = size > t.row_log ? size - t.row_log : 0;
     const unsigned bits = width > t.row_log ? width - t.row_log : 0;
     const unsigned high = fixed - bits, low = size - width - high;
-    const U stride = U(1) << width, records = U(1) << low;
+    const U stride_bits = U(1) << width, records = U(1) << low;
     const U live_low = d[4] & (records - 1), live_high = d[4] >> low;
-    const U limit = stride < d[3] - d[2] ? stride : d[3] - d[2];
+    const U limit = stride_bits < d[3] - d[2] ? stride_bits : d[3] - d[2];
     const U num_words = (limit + 63) >> 6;
     const U total = num_words * records;
     F128 weights[2]{};
     d[4] = 0;
-    for (U task = lane; task < total; task += threads) {
+    for (U task = rank; task < total; task += stride) {
       const U j = task / num_words;
       const U w_idx = task - j * num_words;
       const U base = w_idx << 6;
@@ -58,7 +64,7 @@ bool batch_dummy_constant(const BitzBitViewArgs& view, const BatchTerm& t, F128&
       U word = bjc::bitz_run_bits(d, d[0] + base, run);
       if (!word) continue;
       const unsigned bucket = j < live_low ? 1 : 0;
-      const U row_base = d[0] + base + j * stride;
+      const U row_base = d[0] + base + j * stride_bits;
       if (!bits) {
         F128 acc{};
         while (word) {
@@ -112,8 +118,22 @@ bool batch_dummy_constant(const BitzBitViewArgs& view, const BatchTerm& t, F128&
   __shared__ F128 reduced[1];
   F128 sum[1] = {local_constant};
   bjc::block_reduce(sum, reduced);
-  __syncthreads();
-  constant = reduced[0];
+  batch_sync();
+  if (gridDim.x == 1) {
+    constant = reduced[0];
+    return true;
+  }
+  if (!lane) partials[blockIdx.x] = reduced[0];
+  batch_grid_sync();
+  if (!blockIdx.x) {
+    F128 total{};
+    for (unsigned blk = lane; blk < gridDim.x; blk += threads)
+      total = f128_add(total, partials[blk]);
+    F128 grid_sum[1] = {total};
+    bjc::block_reduce(grid_sum, reduced);
+    batch_sync();
+    constant = reduced[0];
+  }
   return true;
 }
 
@@ -189,45 +209,57 @@ BJC_BATCH BatchStatus batch_prepare_equations(BatchCursor& b, bjc_bitz::Arithmet
   return BatchStatus::Ok;
 }
 
-BJC_BATCH bool batch_rows(const BatchCursor& b, F128* output) {
-  bool valid = true;
+BJC_BATCH bool batch_check_terms(const BatchCursor& b) {
   auto rows = b.row_storage;
   for (unsigned f = 0; f < b.forests; ++f) {
     const auto& t = b.terms[f];
     if (t.table != b.shapes[f].table || t.row_log != b.shapes[f].rows ||
-        t.column_log != b.shapes[f].columns || t.rows != rows || t.columns != b.leaf_point) {
-      valid = false;
-      break;
-    }
-    const unsigned count = 1u << t.row_log;
-    for (unsigned i = batch_lane(); i < count; i += batch_width()) {
-      const auto weight = batch_row_weight(b,f,i);
-      if (output) output[i] = weight;
-      else if (!batch_equal(rows[i],weight)) valid = false;
-    }
-    rows += count;
-    if (output) output += count;
+        t.column_log != b.shapes[f].columns || t.rows != rows || t.columns != b.leaf_point)
+      return false;
+    rows += 1u << t.row_log;
   }
-  return !__syncthreads_or(!valid);
+  return true;
 }
 
-// One complete block prepares all tensors before publishing any split jobs.
+BJC_BATCH bool batch_write_rows(const BatchCursor& b, F128* output) {
+  if (!output || !batch_check_terms(b)) return false;
+  const unsigned rank = blockIdx.x * batch_width() + batch_lane();
+  const unsigned stride = gridDim.x * batch_width();
+  unsigned offset = 0;
+  for (unsigned f = 0; f < b.forests; ++f) {
+    const unsigned count = 1u << b.terms[f].row_log;
+    for (unsigned i = rank; i < count; i += stride)
+      output[offset + i] = batch_row_weight(b, f, i);
+    offset += count;
+  }
+  return true;
+}
+
+// Cooperative grid prepares all row weights and dummy constant before publishing splits.
 BJC_BATCH BatchStatus batch_start_splits(BatchCursor& b, bjc_bitz::Arithmetic& front,
                                         F128* rows, unsigned capacity,
                                         const BatchReceipt (&opened)[2], bjc_bitz::Compiled& claim) {
-  if (blockDim.y != 1 || blockDim.z != 1) return BatchStatus::Geometry;
-  __shared__ BatchStatus status;
-  if (!batch_lane()) status = batch_prepare_equations(b,front,rows,capacity,opened,claim);
-  batch_sync();
-  if (status != BatchStatus::Ok) return status;
-  if (!batch_rows(b,rows)) return BatchStatus::Leaf;
+  if (blockDim.y != 1 || blockDim.z != 1 || gridDim.y != 1 || gridDim.z != 1 || gridDim.x > 4096)
+    return BatchStatus::Geometry;
+  if (!blockIdx.x && !batch_lane()) {
+    b.compiled_valid = false;
+    b.compile_status = batch_prepare_equations(b, front, rows, capacity, opened, claim);
+  }
+  batch_grid_sync();
+  if (b.compile_status != BatchStatus::Ok) return b.compile_status;
+  if (!batch_write_rows(b, rows)) return BatchStatus::Leaf;
+  batch_grid_sync();
   F128 dummy{};
-  const bool dummy_ok = batch_dummy_constant(front.input.bits,b.terms[0],dummy);
-  if (!batch_lane()) {
-    if (!dummy_ok) status = BatchStatus::Geometry;
-    else if (!batch_live(b)) status = BatchStatus::Stale;
+  const bool dummy_ok = batch_dummy_constant(front.input.bits, b.terms[0], dummy, b.compile_partials);
+  if (!dummy_ok) return BatchStatus::Geometry;
+  if (!blockIdx.x && !batch_lane()) {
+    if (!batch_live(b)) b.compile_status = BatchStatus::Stale;
     else {
       b.constant = dummy;
+      b.compiled_generation = b.generation;
+      b.compiled_rows = b.row_storage;
+      b.compiled_constant = dummy;
+      b.compiled_valid = true;
       claim.value = b.aggregate;
       claim.constant = b.constant;
       b.pieces = claim.pieces;
@@ -242,10 +274,11 @@ BJC_BATCH BatchStatus batch_start_splits(BatchCursor& b, bjc_bitz::Arithmetic& f
       front.split_capacity = b.arithmetic_capacity;
       front.step = bjc_bitz::Step::Splits;
       b.sequence += 2;
+      b.compile_status = BatchStatus::Ok;
     }
   }
-  batch_sync();
-  return status;
+  batch_grid_sync();
+  return b.compile_status;
 }
 
 BJC_BATCH BatchStatus batch_check_binding(const BatchCursor& b, const bjc_bitz::Arithmetic& front,
@@ -274,22 +307,24 @@ BJC_BATCH BatchStatus batch_bind_arithmetic(BatchCursor& b, bjc_bitz::Arithmetic
                                            const BatchReceipt (&bound)[2]) {
   if (blockDim.y != 1 || blockDim.z != 1) return BatchStatus::Geometry;
   __shared__ BatchStatus status;
-  if (!batch_lane()) status = batch_check_binding(b,front,claim,bound);
-  batch_sync();
-  if (status != BatchStatus::Ok) return status;
-  if (!batch_rows(b,nullptr)) return BatchStatus::Leaf;
-  F128 constant{};
-  const bool dummy_ok = batch_dummy_constant(front.input.bits,b.terms[0],constant);
   if (!batch_lane()) {
-    if (!dummy_ok || !batch_equal(constant,b.constant) || !batch_equal(constant,claim.constant))
-      status = BatchStatus::Leaf;
-    else if (!batch_live(b)) status = BatchStatus::Stale;
-    else if (const auto reason = front.normalize(claim); reason != bjc_bitz::Status::Ok)
-      status = BatchStatus(unsigned(reason));
-    else {
-      b.sequence += 2;
-      b.stage = BatchStage::Complete;
-      front.step = bjc_bitz::Step::Complete;
+    status = batch_check_binding(b, front, claim, bound);
+    if (status == BatchStatus::Ok) {
+      if (!b.compiled_valid || b.compiled_generation != b.generation ||
+          b.compiled_rows != b.row_storage || !batch_check_terms(b) ||
+          !batch_equal(b.compiled_constant, b.constant) ||
+          !batch_equal(b.compiled_constant, claim.constant)) {
+        status = BatchStatus::Leaf;
+      } else if (!batch_live(b)) {
+        status = BatchStatus::Stale;
+      } else if (const auto reason = front.normalize(claim); reason != bjc_bitz::Status::Ok) {
+        status = BatchStatus(unsigned(reason));
+      } else {
+        b.compiled_valid = false;
+        b.sequence += 2;
+        b.stage = BatchStage::Complete;
+        front.step = bjc_bitz::Step::Complete;
+      }
     }
   }
   batch_sync();

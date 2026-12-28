@@ -490,6 +490,13 @@ struct SharedTickBuffer {
   uint32_t skip_points;
   uint32_t pos_side;
   F128 pos[2][4][1024];
+  unsigned long long grind_min;
+  uint64_t grind_bound;
+  uint32_t grind_bits;
+  uint32_t grind_pos;
+  F128 step_batched[6];
+  F128 step_bitz_poly[6];
+  F128 step_keccak_poly[4];
 };
 static_assert(sizeof(SharedTickBuffer) <= SHARED_TICK_FIELDS * sizeof(F128));
 
@@ -499,56 +506,44 @@ __device__ __forceinline__ F128 eval_poly_guarded(const F128* coeffs, uint32_t d
   return value;
 }
 
-__device__ __forceinline__ bool shared_tick_grind(Duplex& s, uint32_t bits, uint64_t bound,
-                                                  uint64_t* nonce_out) {
-  __shared__ unsigned long long s_best;
-  __shared__ uint64_t s_word;
-  if (bits == 0) {
-    if (!tid()) *nonce_out = 0;
-    __syncthreads();
-    return true;
-  }
-  if (bits >= 64 || bound == 0) return false;
-  const unsigned pos = (s.absorb_pos % 128) / 8;
+// Multi-block PoW scan over `[0, grind_bound)` with deterministic lowest-nonce
+// selection: every valid candidate `c` invokes `atomicMin`, and any thread
+// whose `candidate >= grind_min` exits early without missing the global minimum.
+__global__ void __launch_bounds__(256) shared_tick_grind_kernel(SharedTickBuffer* state) {
+  if (state->receipt.status) return;
+  const uint32_t bits = state->grind_bits;
+  const uint64_t bound = state->grind_bound;
+  if (bits == 0 || bits >= 64 || bound == 0) return;
+  const unsigned pos = state->grind_pos;
   const uint64_t mask = (uint64_t(1) << bits) - 1;
-  if (!tid()) s_best = static_cast<unsigned long long>(bound);
+  __shared__ uint64_t s_lanes[25];
+  if (threadIdx.x < 25) s_lanes[threadIdx.x] = state->duplex.lanes[threadIdx.x];
   __syncthreads();
-  for (uint64_t base = 0; base < bound; base += blockDim.x) {
-    const uint64_t candidate = base + tid();
-    if (candidate < bound) {
-      uint64_t a[25];
+  const uint64_t rank = uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  const uint64_t stride = uint64_t(gridDim.x) * blockDim.x;
+  for (uint64_t candidate = rank; candidate < bound; candidate += stride) {
+    if (candidate >= static_cast<uint64_t>(__ldcg(&state->grind_min))) break;
+    uint64_t a[25];
 #pragma unroll
-      for (unsigned j = 0; j < 25; ++j) a[j] = (j == pos) ? candidate : s.lanes[j];
-      if ((bjc::grind_digest(a) & mask) == 0)
-        atomicMin(&s_best, static_cast<unsigned long long>(candidate));
+    for (unsigned j = 0; j < 25; ++j) a[j] = (j == pos) ? candidate : s_lanes[j];
+    if ((bjc::grind_digest(a) & mask) == 0) {
+      atomicMin(&state->grind_min, static_cast<unsigned long long>(candidate));
+      break;
     }
-    __syncthreads();
-    const uint64_t best = static_cast<uint64_t>(s_best);
-    __syncthreads();
-    if (best < bound) break;
   }
-  const uint64_t best = static_cast<uint64_t>(s_best);
-  if (best >= bound) return false;
-  if (!tid()) {
-    *nonce_out = best;
-    s_word = best;
-  }
-  __syncthreads();
-  absorb(s, &s_word, 1);
-  if (tid() < 32) bjg::sponge_squeeze(s, 1);
-  __syncthreads();
-  return true;
 }
 
 __global__ void __launch_bounds__(256)
 shared_tick_init_kernel(SharedTickBuffer* state, const __grid_constant__ SharedTickPlan plan) {
   const uint32_t t = threadIdx.x;
   const uint32_t total = plan.bitz_rounds > plan.keccak_rounds ? plan.bitz_rounds : plan.keccak_rounds;
+  const bool unshared = plan.bitz_rounds == 0;
   const bool valid = plan.absorb_pos <= 128 && plan.squeeze_pos <= 128 &&
-      ((plan.absorb_pos | plan.squeeze_pos) & 7u) == 0 && plan.bitz_rounds >= 1 &&
-      plan.bitz_rounds <= SHARED_MAX_BITZ && plan.keccak_y_vars >= 5 &&
-      plan.keccak_y_vars <= SHARED_MAX_Y_VARS && plan.keccak_rounds == plan.keccak_y_vars + 11 &&
-      total <= SHARED_MAX_ROUNDS;
+      ((plan.absorb_pos | plan.squeeze_pos) & 7u) == 0 && plan.keccak_y_vars >= 5 &&
+      plan.keccak_y_vars <= SHARED_MAX_Y_VARS && total <= SHARED_MAX_ROUNDS &&
+      (unshared ? (plan.keccak_rounds == plan.keccak_y_vars && plan.bitz_fault == 0)
+                : (plan.bitz_rounds <= SHARED_MAX_BITZ &&
+                   plan.keccak_rounds == plan.keccak_y_vars + 11));
   if (t == 0) {
     state->plan = plan;
     state->receipt.status = valid ? 0u : 0x53000010u;
@@ -565,9 +560,10 @@ shared_tick_init_kernel(SharedTickBuffer* state, const __grid_constant__ SharedT
     state->keccak_prefix = F128{1, 0};
     state->keccak_value = plan.claims[1];
     state->keccak_padding = F128{1, 0};
-    state->running_claim = bjc::f128_add(
-        f128_mul_guarded(plan.coeffs[0], plan.claims[0]),
-        f128_mul_guarded(plan.coeffs[1], plan.claims[1]));
+    state->running_claim = unshared
+        ? plan.claims[1]
+        : bjc::f128_add(f128_mul_guarded(plan.coeffs[0], plan.claims[0]),
+                        f128_mul_guarded(plan.coeffs[1], plan.claims[1]));
   }
   if (t < 25) state->duplex.lanes[t] = plan.duplex_lanes[t];
   if (t < SHARED_MAX_ROUNDS) {
@@ -582,10 +578,12 @@ __global__ void __launch_bounds__(256) shared_tick_nibbles_kernel(SharedTickBuff
   __shared__ F128 weights[256];
   const uint32_t t = threadIdx.x;
   if (t == 0) {
-    const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
-    if (bf != 0) {
-      state->receipt.bitz_fault = bf;
-      if (!state->receipt.status) state->receipt.status = 0x53000001u;
+    if (state->plan.bitz_fault != 0) {
+      const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
+      if (bf != 0) {
+        state->receipt.bitz_fault = bf;
+        if (!state->receipt.status) state->receipt.status = 0x53000001u;
+      }
     }
     s_abort = state->receipt.status;
   }
@@ -630,17 +628,24 @@ __device__ __forceinline__ local::PositionPair shared_load_pos_pair(const Shared
   return p;
 }
 
+// `phase`: 0 = unground round, 1 = pre-grind absorb & arm, 2 = post-grind finish.
 __global__ void __launch_bounds__(256)
-shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
+shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round, uint32_t phase) {
   __shared__ uint32_t s_abort;
+  __shared__ uint32_t s_absorb_words;
   __shared__ uint64_t s_words[10];
   __shared__ F128 s_rho;
+  __shared__ F128 bitz_poly[6];
+  __shared__ F128 keccak_poly[4];
+  __shared__ F128 batched[6];
   const uint32_t t = threadIdx.x;
   if (t == 0) {
-    const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
-    if (bf != 0) {
-      state->receipt.bitz_fault = bf;
-      if (!state->receipt.status) state->receipt.status = 0x53000001u;
+    if (state->plan.bitz_fault != 0) {
+      const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
+      if (bf != 0) {
+        state->receipt.bitz_fault = bf;
+        if (!state->receipt.status) state->receipt.status = 0x53000001u;
+      }
     }
     s_abort = state->receipt.status;
   }
@@ -649,147 +654,229 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
 
   const auto& plan = state->plan;
   const uint32_t b = plan.bitz_rounds;
+  const bool unshared = b == 0;
   const uint32_t y = plan.keccak_y_vars;
   const uint32_t k = plan.keccak_rounds;
   const uint32_t deg = round < b ? 5u : 3u;
   const auto* k_point = at<const F128>(plan.keccak_point);
 
-  F128 keccak_raw[3] = {zero(), zero(), zero()};
-  F128 pos_h[4] = {zero(), zero(), zero(), zero()};
-  if (round < 4) {
-    const uint32_t later = 3 - round;
-    const F128* src = state->skips[state->skip_side];
-    F128 v[3] = {zero(), zero(), zero()};
-    for (uint32_t idx = t; idx < (1u << later); idx += 256) {
-      const F128 w = eq_entry(k_point, round + 1, later, idx);
-      const uint32_t base = 3 * local::ternary(idx);
-      for (uint32_t m = 0; m < 3; ++m)
-        v[m] = bjc::f128_add(v[m], f128_mul_guarded(w, src[base + m]));
-    }
-    local::sum_many(v);
-    if (t == 0) {
-      keccak_raw[0] = v[0];
-      keccak_raw[1] = v[2];
-      keccak_raw[2] = v[1];
-    }
-  } else if (round < y) {
-    if (t == 0) {
-      const auto* sums = at<const F128>(plan.keccak_sums);
-      keccak_raw[0] = sums[0];
-      keccak_raw[1] = sums[1];
-      keccak_raw[2] = sums[2];
-    }
-  } else if (round < k) {
-    const uint32_t pr = round - y;
-    const uint32_t pairs = 1024u >> pr;
-    for (uint32_t j = t; j < pairs; j += 256) {
-      const auto p = shared_load_pos_pair(*state, pr, j);
-      local::position_terms(p, plan.kappa, pos_h);
-    }
-    local::sum_many(pos_h);
-  }
-
-  __shared__ F128 bitz_poly[6];
-  __shared__ F128 keccak_poly[4];
-  __shared__ F128 batched[6];
-  if (t == 0) {
-    for (uint32_t j = 0; j < 6; ++j) bitz_poly[j] = batched[j] = zero();
-    for (uint32_t j = 0; j < 4; ++j) keccak_poly[j] = zero();
-    if (round < b) {
-      const auto* global = at<const F128>(plan.bitz_global);
-      const F128 tau = plan.bitz_point[round];
-      const F128 prefix = state->bitz_prefix;
-      const F128 y0 = f128_mul_guarded(prefix, F128{tau.lo ^ 1, tau.hi});
-      for (uint32_t j = 0; j < 5; ++j) {
-        const F128 c = global[1 + j];
-        bitz_poly[j] = bjc::f128_add(bitz_poly[j], f128_mul_guarded(c, y0));
-        bitz_poly[j + 1] = bjc::f128_add(bitz_poly[j + 1], f128_mul_guarded(c, prefix));
+  if (phase != 2) {
+    F128 keccak_raw[3] = {zero(), zero(), zero()};
+    F128 pos_h[4] = {zero(), zero(), zero(), zero()};
+    if (round < 4) {
+      const uint32_t later = 3 - round;
+      const F128* src = state->skips[state->skip_side];
+      F128 v[3] = {zero(), zero(), zero()};
+      for (uint32_t idx = t; idx < (1u << later); idx += 256) {
+        const F128 w = eq_entry(k_point, round + 1, later, idx);
+        const uint32_t base = 3 * local::ternary(idx);
+        for (uint32_t m = 0; m < 3; ++m)
+          v[m] = bjc::f128_add(v[m], f128_mul_guarded(w, src[base + m]));
       }
-      const F128 scale = f128_mul_guarded(plan.coeffs[0], state->bitz_padding);
-      for (uint32_t j = 0; j <= 5; ++j)
-        batched[j] = bjc::f128_add(batched[j], f128_mul_guarded(scale, bitz_poly[j]));
-    } else {
-      const F128 contrib = f128_mul_guarded(
-          f128_mul_guarded(plan.coeffs[0], state->bitz_padding), state->bitz_value);
-      batched[0] = bjc::f128_add(batched[0], contrib);
-      batched[1] = bjc::f128_add(batched[1], contrib);
+      local::sum_many(v);
+      if (t == 0) {
+        keccak_raw[0] = v[0];
+        keccak_raw[1] = v[2];
+        keccak_raw[2] = v[1];
+      }
+    } else if (round < y) {
+      if (t == 0) {
+        const auto* sums = at<const F128>(plan.keccak_sums);
+        keccak_raw[0] = sums[0];
+        keccak_raw[1] = sums[1];
+        keccak_raw[2] = sums[2];
+      }
+    } else if (round < k) {
+      const uint32_t pr = round - y;
+      const uint32_t pairs = 1024u >> pr;
+      for (uint32_t j = t; j < pairs; j += 256) {
+        const auto p = shared_load_pos_pair(*state, pr, j);
+        local::position_terms(p, plan.kappa, pos_h);
+      }
+      local::sum_many(pos_h);
     }
 
-    if (round < k) {
-      if (round < y) {
-        const F128 lo = keccak_raw[0], inf = keccak_raw[1], hi = keccak_raw[2];
-        const F128 c[3] = {lo, bjc::f128_add(bjc::f128_add(lo, hi), inf), inf};
-        const F128 tau = k_point[round];
-        const F128 prefix = state->keccak_prefix;
-        const F128 y0 = f128_mul_guarded(prefix, F128{tau.lo ^ 1, tau.hi});
-        for (uint32_t j = 0; j < 3; ++j) {
-          keccak_poly[j] = bjc::f128_add(keccak_poly[j], f128_mul_guarded(c[j], y0));
-          keccak_poly[j + 1] = bjc::f128_add(keccak_poly[j + 1], f128_mul_guarded(c[j], prefix));
+    if (t == 0) {
+      for (uint32_t j = 0; j < 6; ++j) bitz_poly[j] = batched[j] = zero();
+      for (uint32_t j = 0; j < 4; ++j) keccak_poly[j] = zero();
+      if (unshared) {
+        if (round >= y) {
+          state->receipt.status = 0x53000100u + round;
+          s_abort = state->receipt.status;
+        } else {
+          const F128 lo = keccak_raw[0], inf = keccak_raw[1], hi = keccak_raw[2];
+          const F128 c[3] = {lo, bjc::f128_add(bjc::f128_add(lo, hi), inf), inf};
+          const F128 tau = k_point[round];
+          const F128 expected = bjc::f128_add(c[0], f128_mul_guarded(tau, bjc::f128_add(c[1], c[2])));
+          if (expected.lo != state->keccak_value.lo || expected.hi != state->keccak_value.hi) {
+            state->receipt.status = 0x53000100u + round;
+            s_abort = state->receipt.status;
+          } else {
+            state->receipt.round_msgs[round][0] = lo;
+            state->receipt.round_msgs[round][1] = inf;
+            state->receipt.round_msgs[round][2] = hi;
+            for (uint32_t j = 0; j < 3; ++j) keccak_poly[j] = c[j];
+            s_words[0] = 2ull;
+            s_words[1] = c[1].lo;
+            s_words[2] = c[1].hi;
+            s_words[3] = 2ull;
+            s_words[4] = c[2].lo;
+            s_words[5] = c[2].hi;
+            s_absorb_words = 6u;
+            if (phase == 1) {
+              for (uint32_t j = 0; j < 3; ++j) state->step_keccak_poly[j] = c[j];
+            }
+            s_abort = 0;
+          }
         }
       } else {
-        for (uint32_t j = 0; j < 4; ++j)
-          keccak_poly[j] = f128_mul_guarded(pos_h[j], state->keccak_prefix);
-      }
-      const F128 scale = f128_mul_guarded(plan.coeffs[1], state->keccak_padding);
-      for (uint32_t j = 0; j <= 3; ++j)
-        batched[j] = bjc::f128_add(batched[j], f128_mul_guarded(scale, keccak_poly[j]));
-    } else {
-      const F128 contrib = f128_mul_guarded(
-          f128_mul_guarded(plan.coeffs[1], state->keccak_padding), state->keccak_value);
-      batched[0] = bjc::f128_add(batched[0], contrib);
-      batched[1] = bjc::f128_add(batched[1], contrib);
-    }
+        if (round < b) {
+          const auto* global = at<const F128>(plan.bitz_global);
+          const F128 tau = plan.bitz_point[round];
+          const F128 prefix = state->bitz_prefix;
+          const F128 y0 = f128_mul_guarded(prefix, F128{tau.lo ^ 1, tau.hi});
+          for (uint32_t j = 0; j < 5; ++j) {
+            const F128 c = global[1 + j];
+            bitz_poly[j] = bjc::f128_add(bitz_poly[j], f128_mul_guarded(c, y0));
+            bitz_poly[j + 1] = bjc::f128_add(bitz_poly[j + 1], f128_mul_guarded(c, prefix));
+          }
+          const F128 scale = f128_mul_guarded(plan.coeffs[0], state->bitz_padding);
+          for (uint32_t j = 0; j <= 5; ++j)
+            batched[j] = bjc::f128_add(batched[j], f128_mul_guarded(scale, bitz_poly[j]));
+        } else {
+          const F128 contrib = f128_mul_guarded(
+              f128_mul_guarded(plan.coeffs[0], state->bitz_padding), state->bitz_value);
+          batched[0] = bjc::f128_add(batched[0], contrib);
+          batched[1] = bjc::f128_add(batched[1], contrib);
+        }
 
-    F128 sum = zero();
-    for (uint32_t j = 1; j <= deg; ++j) sum = bjc::f128_add(sum, batched[j]);
-    if (sum.lo != state->running_claim.lo || sum.hi != state->running_claim.hi) {
-      state->receipt.status = 0x53000100u + round;
-      s_abort = state->receipt.status;
-    } else {
-      state->receipt.round_msgs[round][0] = batched[0];
-      s_words[0] = batched[0].lo;
-      s_words[1] = batched[0].hi;
-      for (uint32_t j = 2; j <= deg; ++j) {
-        state->receipt.round_msgs[round][j - 1] = batched[j];
-        s_words[2 * (j - 1)] = batched[j].lo;
-        s_words[2 * (j - 1) + 1] = batched[j].hi;
-      }
-      s_abort = 0;
-    }
-  }
-  __syncthreads();
-  if (s_abort) return;
+        if (round < k) {
+          if (round < y) {
+            const F128 lo = keccak_raw[0], inf = keccak_raw[1], hi = keccak_raw[2];
+            const F128 c[3] = {lo, bjc::f128_add(bjc::f128_add(lo, hi), inf), inf};
+            const F128 tau = k_point[round];
+            const F128 prefix = state->keccak_prefix;
+            const F128 y0 = f128_mul_guarded(prefix, F128{tau.lo ^ 1, tau.hi});
+            for (uint32_t j = 0; j < 3; ++j) {
+              keccak_poly[j] = bjc::f128_add(keccak_poly[j], f128_mul_guarded(c[j], y0));
+              keccak_poly[j + 1] = bjc::f128_add(keccak_poly[j + 1], f128_mul_guarded(c[j], prefix));
+            }
+          } else {
+            for (uint32_t j = 0; j < 4; ++j)
+              keccak_poly[j] = f128_mul_guarded(pos_h[j], state->keccak_prefix);
+          }
+          const F128 scale = f128_mul_guarded(plan.coeffs[1], state->keccak_padding);
+          for (uint32_t j = 0; j <= 3; ++j)
+            batched[j] = bjc::f128_add(batched[j], f128_mul_guarded(scale, keccak_poly[j]));
+        } else {
+          const F128 contrib = f128_mul_guarded(
+              f128_mul_guarded(plan.coeffs[1], state->keccak_padding), state->keccak_value);
+          batched[0] = bjc::f128_add(batched[0], contrib);
+          batched[1] = bjc::f128_add(batched[1], contrib);
+        }
 
-  absorb(state->duplex, s_words, 2 * deg);
-  if (!shared_tick_grind(state->duplex, plan.round_bits[round], plan.round_bounds[round],
-                         &state->receipt.round_nonces[round])) {
-    if (t == 0) state->receipt.status = 0x53000200u + round;
-    return;
+        F128 sum = zero();
+        for (uint32_t j = 1; j <= deg; ++j) sum = bjc::f128_add(sum, batched[j]);
+        if (sum.lo != state->running_claim.lo || sum.hi != state->running_claim.hi) {
+          state->receipt.status = 0x53000100u + round;
+          s_abort = state->receipt.status;
+        } else {
+          state->receipt.round_msgs[round][0] = batched[0];
+          s_words[0] = batched[0].lo;
+          s_words[1] = batched[0].hi;
+          for (uint32_t j = 2; j <= deg; ++j) {
+            state->receipt.round_msgs[round][j - 1] = batched[j];
+            s_words[2 * (j - 1)] = batched[j].lo;
+            s_words[2 * (j - 1) + 1] = batched[j].hi;
+          }
+          s_absorb_words = 2u * deg;
+          if (phase == 1) {
+            for (uint32_t j = 0; j < 6; ++j) {
+              state->step_batched[j] = batched[j];
+              state->step_bitz_poly[j] = bitz_poly[j];
+            }
+            for (uint32_t j = 0; j < 4; ++j) state->step_keccak_poly[j] = keccak_poly[j];
+          }
+          s_abort = 0;
+        }
+      }
+    }
+    __syncthreads();
+    if (s_abort) return;
+
+    absorb(state->duplex, s_words, s_absorb_words);
+    const uint32_t bits = plan.round_bits[round];
+    const uint64_t bound = plan.round_bounds[round];
+    if (phase == 1) {
+      if (t == 0) {
+        if (bits == 0 || bits >= 64 || bound == 0) {
+          state->receipt.status = 0x53000200u + round;
+        } else {
+          state->grind_min = static_cast<unsigned long long>(bound);
+          state->grind_bound = bound;
+          state->grind_bits = bits;
+          state->grind_pos = (state->duplex.absorb_pos % 128u) / 8u;
+        }
+      }
+      return;
+    }
+    if (bits != 0) {
+      if (t == 0) state->receipt.status = 0x53000200u + round;
+      return;
+    }
+    if (t == 0) state->receipt.round_nonces[round] = 0;
+    __syncthreads();
+  } else {
+    if (t == 0) {
+      const uint64_t best = static_cast<uint64_t>(state->grind_min);
+      if (plan.round_bits[round] == 0 || best >= state->grind_bound) {
+        state->receipt.status = 0x53000200u + round;
+        s_abort = state->receipt.status;
+      } else {
+        state->receipt.round_nonces[round] = best;
+        s_words[0] = best;
+        s_abort = 0;
+      }
+    }
+    __syncthreads();
+    if (s_abort) return;
+    absorb(state->duplex, s_words, 1);
+    if (tid() < 32) bjg::sponge_squeeze(state->duplex, 1);
+    __syncthreads();
   }
+
   const F128 squeezed = squeeze(state->duplex);
   if (t == 0) {
     s_rho = squeezed;
     state->receipt.challenges[round] = squeezed;
-    state->running_claim = eval_poly_guarded(batched, deg, squeezed);
-    if (round < b) {
-      state->bitz_value = eval_poly_guarded(bitz_poly, 5, squeezed);
-      state->bitz_prefix = f128_mul_guarded(
-          state->bitz_prefix,
-          bjc::f128_add(F128{1, 0}, bjc::f128_add(plan.bitz_point[round], squeezed)));
+    const F128* kp = (phase == 2) ? state->step_keccak_poly : keccak_poly;
+    if (unshared) {
+      state->keccak_value = eval_poly_guarded(kp, 2, squeezed);
+      state->running_claim = state->keccak_value;
     } else {
-      state->bitz_padding =
-          f128_mul_guarded(state->bitz_padding, F128{squeezed.lo ^ 1, squeezed.hi});
-    }
-    if (round < k) {
-      state->keccak_value = eval_poly_guarded(keccak_poly, 3, squeezed);
-      if (round < y) {
-        state->keccak_prefix = f128_mul_guarded(
-            state->keccak_prefix,
-            bjc::f128_add(F128{1, 0}, bjc::f128_add(k_point[round], squeezed)));
+      const F128* bat = (phase == 2) ? state->step_batched : batched;
+      const F128* bp = (phase == 2) ? state->step_bitz_poly : bitz_poly;
+      state->running_claim = eval_poly_guarded(bat, deg, squeezed);
+      if (round < b) {
+        state->bitz_value = eval_poly_guarded(bp, 5, squeezed);
+        state->bitz_prefix = f128_mul_guarded(
+            state->bitz_prefix,
+            bjc::f128_add(F128{1, 0}, bjc::f128_add(plan.bitz_point[round], squeezed)));
+      } else {
+        state->bitz_padding =
+            f128_mul_guarded(state->bitz_padding, F128{squeezed.lo ^ 1, squeezed.hi});
       }
-    } else {
-      state->keccak_padding =
-          f128_mul_guarded(state->keccak_padding, F128{squeezed.lo ^ 1, squeezed.hi});
+      if (round < k) {
+        state->keccak_value = eval_poly_guarded(kp, 3, squeezed);
+        if (round < y) {
+          state->keccak_prefix = f128_mul_guarded(
+              state->keccak_prefix,
+              bjc::f128_add(F128{1, 0}, bjc::f128_add(k_point[round], squeezed)));
+        }
+      } else {
+        state->keccak_padding =
+            f128_mul_guarded(state->keccak_padding, F128{squeezed.lo ^ 1, squeezed.hi});
+      }
     }
   }
   __syncthreads();
@@ -826,48 +913,99 @@ shared_tick_step_kernel(SharedTickBuffer* state, uint32_t round) {
   }
 }
 
-__global__ void __launch_bounds__(256) shared_tick_finish_kernel(SharedTickBuffer* state) {
+__global__ void __launch_bounds__(256)
+shared_tick_finish_kernel(SharedTickBuffer* state, uint32_t phase) {
   __shared__ uint32_t s_abort;
   __shared__ uint64_t s_words[17];
   const uint32_t t = threadIdx.x;
-  if (t == 0) {
-    const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
-    if (bf != 0) {
-      state->receipt.bitz_fault = bf;
-      if (!state->receipt.status) state->receipt.status = 0x53000300u;
-    }
-    s_abort = state->receipt.status;
-    if (!s_abort) {
-      const auto* slots = at<const F128>(state->plan.bitz_slots);
-      for (uint32_t i = 0; i < 4; ++i) {
-        const F128 c = slots[i];
-        state->receipt.children[i] = c;
-        s_words[2 * i] = c.lo;
-        s_words[2 * i + 1] = c.hi;
+  if (phase != 2) {
+    if (t == 0) {
+      if (state->plan.bitz_fault != 0) {
+        const uint32_t bf = *at<const uint32_t>(state->plan.bitz_fault);
+        if (bf != 0) {
+          state->receipt.bitz_fault = bf;
+          if (!state->receipt.status) state->receipt.status = 0x53000300u;
+        }
       }
-      for (uint32_t i = 0; i < 3; ++i) {
-        const F128 term = state->pos[state->pos_side][1 + i][0];
-        state->receipt.terminals[i] = term;
-        s_words[8 + 3 * i] = 2ull;
-        s_words[8 + 3 * i + 1] = term.lo;
-        s_words[8 + 3 * i + 2] = term.hi;
+      s_abort = state->receipt.status;
+      if (!s_abort) {
+        const auto* slots = at<const F128>(state->plan.bitz_slots);
+        for (uint32_t i = 0; i < 4; ++i) {
+          const F128 c = slots[i];
+          state->receipt.children[i] = c;
+          s_words[2 * i] = c.lo;
+          s_words[2 * i + 1] = c.hi;
+        }
+        for (uint32_t i = 0; i < 3; ++i) {
+          const F128 term = state->pos[state->pos_side][1 + i][0];
+          state->receipt.terminals[i] = term;
+          s_words[8 + 3 * i] = 2ull;
+          s_words[8 + 3 * i + 1] = term.lo;
+          s_words[8 + 3 * i + 2] = term.hi;
+        }
       }
     }
-  }
-  __syncthreads();
-  if (s_abort) return;
+    __syncthreads();
+    if (s_abort) return;
 
-  absorb(state->duplex, s_words, 17);
-  if (!shared_tick_grind(state->duplex, state->plan.child_bits, state->plan.child_bound,
-                         &state->receipt.child_nonce)) {
-    if (t == 0) state->receipt.status = 0x53000301u;
-    return;
+    absorb(state->duplex, s_words, 17);
+    const uint32_t bits = state->plan.child_bits;
+    const uint64_t bound = state->plan.child_bound;
+    if (phase == 1) {
+      if (t == 0) {
+        if (bits == 0 || bits >= 64 || bound == 0) {
+          state->receipt.status = 0x53000301u;
+        } else {
+          state->grind_min = static_cast<unsigned long long>(bound);
+          state->grind_bound = bound;
+          state->grind_bits = bits;
+          state->grind_pos = (state->duplex.absorb_pos % 128u) / 8u;
+        }
+      }
+      return;
+    }
+    if (bits != 0) {
+      if (t == 0) state->receipt.status = 0x53000301u;
+      return;
+    }
+    if (t == 0) state->receipt.child_nonce = 0;
+    __syncthreads();
+  } else {
+    if (t == 0) {
+      const uint64_t best = static_cast<uint64_t>(state->grind_min);
+      if (state->receipt.status) {
+        s_abort = state->receipt.status;
+      } else if (state->plan.child_bits == 0 || best >= state->grind_bound) {
+        state->receipt.status = 0x53000301u;
+        s_abort = state->receipt.status;
+      } else {
+        state->receipt.child_nonce = best;
+        s_words[0] = best;
+        s_abort = 0;
+      }
+    }
+    __syncthreads();
+    if (s_abort) return;
+    absorb(state->duplex, s_words, 1);
+    if (tid() < 32) bjg::sponge_squeeze(state->duplex, 1);
+    __syncthreads();
   }
   const F128 s0 = squeeze(state->duplex);
   if (t == 0) state->receipt.selector[0] = s0;
   __syncthreads();
   const F128 s1 = squeeze(state->duplex);
   if (t == 0) state->receipt.selector[1] = s1;
+}
+
+unsigned grind_blocks() {
+  int dev = 0, sms = 0;
+  if (cudaGetDevice(&dev) != cudaSuccess ||
+      cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) != cudaSuccess ||
+      sms <= 0) {
+    return 64u;
+  }
+  const unsigned blocks = unsigned(sms) * 4u;
+  return blocks > 4096u ? 4096u : blocks;
 }
 
 unsigned grid(uint64_t work, unsigned threads) {
@@ -935,8 +1073,7 @@ extern "C" int bjk_cuda_witness(uint64_t stream, const WitnessLaunch* l) {
 extern "C" int bjk_cuda_walk(uint64_t stream, const WalkLaunch* l) {
   const int pending = status();
   if (pending != 0) return pending;
-  const int launched = int(launch_walk_tiles(*l, nullptr, stream_of(stream)));
-  return launched != 0 ? launched : int(cudaStreamSynchronize(stream_of(stream)));
+  return int(launch_walk_tiles(*l, nullptr, stream_of(stream)));
 }
 
 extern "C" int bjk_cuda_eq(uint64_t stream, const EqLaunch* l) {
@@ -1000,14 +1137,35 @@ extern "C" int bjk_cuda_shared_tick_fold(uint64_t stream, const FoldLaunch* l, u
   return status();
 }
 
-extern "C" int bjk_cuda_shared_tick_step(uint64_t stream, uint64_t state, uint32_t round) {
+extern "C" int bjk_cuda_shared_tick_step(uint64_t stream, uint64_t state, uint32_t round,
+                                         uint32_t bits) {
   if (!state) return int(cudaErrorInvalidValue);
-  shared_tick_step_kernel<<<1, 256, 0, stream_of(stream)>>>(at<SharedTickBuffer>(state), round);
+  auto* buf = at<SharedTickBuffer>(state);
+  const cudaStream_t s = stream_of(stream);
+  if (bits == 0) {
+    shared_tick_step_kernel<<<1, 256, 0, s>>>(buf, round, 0);
+    return status();
+  }
+  shared_tick_step_kernel<<<1, 256, 0, s>>>(buf, round, 1);
+  if (const int err = status()) return err;
+  shared_tick_grind_kernel<<<grind_blocks(), 256, 0, s>>>(buf);
+  if (const int err = status()) return err;
+  shared_tick_step_kernel<<<1, 256, 0, s>>>(buf, round, 2);
   return status();
 }
 
-extern "C" int bjk_cuda_shared_tick_finish(uint64_t stream, uint64_t state) {
+extern "C" int bjk_cuda_shared_tick_finish(uint64_t stream, uint64_t state, uint32_t bits) {
   if (!state) return int(cudaErrorInvalidValue);
-  shared_tick_finish_kernel<<<1, 256, 0, stream_of(stream)>>>(at<SharedTickBuffer>(state));
+  auto* buf = at<SharedTickBuffer>(state);
+  const cudaStream_t s = stream_of(stream);
+  if (bits == 0) {
+    shared_tick_finish_kernel<<<1, 256, 0, s>>>(buf, 0);
+    return status();
+  }
+  shared_tick_finish_kernel<<<1, 256, 0, s>>>(buf, 1);
+  if (const int err = status()) return err;
+  shared_tick_grind_kernel<<<grind_blocks(), 256, 0, s>>>(buf);
+  if (const int err = status()) return err;
+  shared_tick_finish_kernel<<<1, 256, 0, s>>>(buf, 2);
   return status();
 }

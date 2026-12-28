@@ -39,7 +39,7 @@ use rayon::prelude::*;
 
 #[cfg(feature = "cuda")]
 use super::native::writer::submit::Input as SubmitInput;
-use super::native::MissingPlacement;
+use super::native::{MissingPlacement, ResidentXPackScratch};
 #[cfg(feature = "cuda")]
 use super::shared::Shared;
 use super::{device_error, BitzError};
@@ -711,7 +711,7 @@ impl CudaSession<'_> {
 
     /// Production `ProvingBackend::prepare_bigint_resident` hook: validates an
     /// already-installed strict binding or constructs and installs one from
-    /// staged resident device payloads using zero-transfer `write_from_device`.
+    /// resident payloads directly into the placed slabs using `write_on_device`.
     pub(in crate::backend) fn prepare_strict_bigint_resident<
         S: BitsCommitmentScheme,
         T: PreparedTranscript,
@@ -791,25 +791,12 @@ impl CudaSession<'_> {
                 let (advice_bytes, primary_fields, secondary_fields) = layouts
                     .placed_payload_capacities(trace_rows)
                     .map_err(device)?;
-                let (primary_slot, secondary_slot) = layouts.staged_payload_slots();
-                let primary_slot = primary_slot.ok_or_else(|| device(BitzError::Shape))?;
-                let primary_tbl = self
-                    .context
-                    .reserve(primary_slot, primary_fields)
-                    .map_err(device)?;
-                let secondary_tbl = match (secondary_slot, secondary_fields) {
-                    (Some(slot), Some(fields)) => {
-                        Some(self.context.reserve(slot, fields).map_err(device)?)
-                    }
-                    (None, None) => None,
-                    _ => return Err(device(BitzError::Shape)),
-                };
                 let fault_slot = layouts
                     .fault_slot()
                     .ok_or_else(|| device(BitzError::Shape))?;
                 let shared_fault = self.context.reserve(fault_slot, 1).map_err(device)?;
                 self.context.zero_table(&shared_fault).map_err(device)?;
-                if has_m {
+                let m_job = if has_m {
                     let m_scratch = scratch.m.ok_or_else(|| {
                         telemetry::decline("bitz.missing_placement", true);
                         device(MissingPlacement)
@@ -847,44 +834,37 @@ impl CudaSession<'_> {
                     let m_plan = MScatterPlan::new(trace_rows_usize, active_rows, m_counts)
                         .and_then(|plan| plan.with_advice_offset(advice_bytes))
                         .map_err(device)?;
-                    let tiles_dev = self
-                        .context
-                        .reserve(m_scratch.tiles, m_scratch.tile_words.max(1))
-                        .map_err(device)?;
-                    let status_dev = self
-                        .context
-                        .reserve(m_scratch.status, M_STATUS_WORDS)
-                        .map_err(device)?;
                     let words = expanded.words();
                     let rs1 = words
                         .get(TraceLayout::rs1_value())
-                        .ok_or_else(|| device(BitzError::Shape))?;
+                        .ok_or_else(|| device(BitzError::Shape))?
+                        .clone();
                     let rs2 = words
                         .get(TraceLayout::rs2_value())
-                        .ok_or_else(|| device(BitzError::Shape))?;
+                        .ok_or_else(|| device(BitzError::Shape))?
+                        .clone();
                     let rd_pre = words
                         .get(TraceLayout::rd_pre_value())
-                        .ok_or_else(|| device(BitzError::Shape))?;
+                        .ok_or_else(|| device(BitzError::Shape))?
+                        .clone();
                     let inc = words
                         .get(TraceLayout::inc_word())
-                        .ok_or_else(|| device(BitzError::Shape))?;
-                    m_plan
-                        .launch_on_device(
-                            &self.context,
-                            &class_table_dev,
-                            expanded.index(),
-                            rs1,
-                            rs2,
-                            rd_pre,
-                            inc,
-                            &primary_tbl,
-                            &tiles_dev,
-                            &status_dev,
-                            &shared_fault,
-                        )
-                        .map_err(device)?;
-                }
-                if has_x {
+                        .ok_or_else(|| device(BitzError::Shape))?
+                        .clone();
+                    Some((
+                        m_scratch,
+                        class_table_dev,
+                        m_plan,
+                        expanded.index().clone(),
+                        rs1,
+                        rs2,
+                        rd_pre,
+                        inc,
+                    ))
+                } else {
+                    None
+                };
+                let x_job = if has_x {
                     let x_scratch = scratch.x.ok_or_else(|| {
                         telemetry::decline("bitz.missing_placement", true);
                         device(MissingPlacement)
@@ -917,37 +897,10 @@ impl CudaSession<'_> {
                             deltas: view.deltas(),
                         });
                     }
-                    let x_dst = if has_m {
-                        secondary_tbl
-                            .as_ref()
-                            .ok_or_else(|| device(BitzError::Shape))?
-                    } else {
-                        &primary_tbl
-                    };
-                    let events_dev = self
-                        .context
-                        .reserve(x_scratch.events, x_scratch.events_words.max(1))
-                        .map_err(device)?;
-                    let port_side_dev = self
-                        .context
-                        .reserve(x_scratch.port_side, x_scratch.port_side_words.max(1))
-                        .map_err(device)?;
-                    let tiles_dev = self
-                        .context
-                        .reserve(x_scratch.tile_counts, x_scratch.tile_words.max(1))
-                        .map_err(device)?;
-                    x_plan
-                        .launch_on_device(
-                            &self.context,
-                            &streams,
-                            &events_dev,
-                            x_dst,
-                            &port_side_dev,
-                            &tiles_dev,
-                            &shared_fault,
-                        )
-                        .map_err(device)?;
-                }
+                    Some((x_scratch, x_plan, streams))
+                } else {
+                    None
+                };
                 let generation = self.resident_session_binding().active_generation.max(1);
                 let source = CompactSource {
                     epoch: generation,
@@ -963,6 +916,7 @@ impl CudaSession<'_> {
                 )
                 .map_err(|_| device(BitzError::Shape))?
                 .with_hash_suite(checked.preprocessing().hash_suite());
+                let scatter_fault = shared_fault.clone();
                 let native = if has_m {
                     Some(StrictNativeBinding {
                         active: active_cycles,
@@ -972,16 +926,91 @@ impl CudaSession<'_> {
                     None
                 };
                 let ctx = self.context.clone();
+                let mut pending = Some((m_job, x_job, scatter_fault));
                 let scatter: StrictScatter = Box::new(move |primary, secondary| {
-                    primary
-                        .write_from_device(&ctx, source, &primary_tbl)
-                        .map_err(BitzError::from)?;
-                    match (secondary, secondary_tbl.as_ref()) {
-                        (Some(writer), Some(table)) => writer
-                            .write_from_device(&ctx, source, table)
-                            .map_err(BitzError::from),
-                        (None, None) => Ok(()),
-                        _ => Err(BitzError::Shape),
+                    let (m_job, x_job, fault) = pending.take().ok_or(BitzError::ScheduleReceipt)?;
+                    if primary.capacity() != primary_fields
+                        || secondary.as_ref().map(PayloadWriter::capacity) != secondary_fields
+                    {
+                        return Err(BitzError::Shape);
+                    }
+                    let run_x = |writer: PayloadWriter<'_>,
+                                 (x_scratch, x_plan, streams): (
+                        ResidentXPackScratch,
+                        XIngressPlan,
+                        Vec<DeviceBigintStream>,
+                    )|
+                     -> Result<(), BitzError> {
+                        let events_dev = ctx
+                            .reserve(x_scratch.events, x_scratch.events_words.max(1))
+                            .map_err(device_error)?;
+                        let port_side_dev = ctx
+                            .reserve(x_scratch.port_side, x_scratch.port_side_words.max(1))
+                            .map_err(device_error)?;
+                        let tiles_dev = ctx
+                            .reserve(x_scratch.tile_counts, x_scratch.tile_words.max(1))
+                            .map_err(device_error)?;
+                        writer.write_on_device(&ctx, source, |x_dst| {
+                            x_plan
+                                .launch_on_device(
+                                    &ctx,
+                                    &streams,
+                                    &events_dev,
+                                    x_dst,
+                                    &port_side_dev,
+                                    &tiles_dev,
+                                    &fault,
+                                )
+                                .map_err(device_error)
+                        })
+                    };
+                    if let Some((
+                        m_scratch,
+                        class_table_dev,
+                        m_plan,
+                        indices,
+                        rs1,
+                        rs2,
+                        rd_pre,
+                        inc,
+                    )) = m_job
+                    {
+                        let tiles_dev = ctx
+                            .reserve(m_scratch.tiles, m_scratch.tile_words.max(1))
+                            .map_err(device_error)?;
+                        let status_dev = ctx
+                            .reserve(m_scratch.status, M_STATUS_WORDS)
+                            .map_err(device_error)?;
+                        primary.write_on_device(&ctx, source, |slab| {
+                            m_plan
+                                .launch_on_device(
+                                    &ctx,
+                                    &class_table_dev,
+                                    &indices,
+                                    &rs1,
+                                    &rs2,
+                                    &rd_pre,
+                                    &inc,
+                                    slab,
+                                    &tiles_dev,
+                                    &status_dev,
+                                    &fault,
+                                )
+                                .map_err(device_error)
+                        })?;
+                        match (secondary, x_job) {
+                            (Some(writer), Some(job)) => run_x(writer, job),
+                            (None, None) => Ok(()),
+                            _ => Err(BitzError::Shape),
+                        }
+                    } else {
+                        let Some(job) = x_job else {
+                            return Err(BitzError::Shape);
+                        };
+                        if secondary.is_some() {
+                            return Err(BitzError::Shape);
+                        }
+                        run_x(primary, job)
                     }
                 });
                 let binding = StrictBigintBinding::from_checked(

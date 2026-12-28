@@ -14,11 +14,16 @@ use crate::bitz::{compact::Geometry, query::QueryGeometry};
 use crate::device::encoding::{from_limbs, limbs};
 use crate::device::telemetry::{self, Producer, Stage};
 #[cfg(feature = "cuda")]
-use crate::keccak_gkr::{
-    SharedTickPlan, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS, SHARED_RECEIPT_CHALLENGES_OFFSET,
-    SHARED_RECEIPT_SELECTOR_OFFSET,
+use crate::{
+    device::{schedule::submit_graph, SUCCESS},
+    keccak_gkr::{
+        SharedTickPlan, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS, SHARED_MAX_Y_VARS,
+        SHARED_RECEIPT_CHALLENGES_OFFSET, SHARED_RECEIPT_SELECTOR_OFFSET,
+    },
 };
 use binary_jolt_integer::SMALL_PRIMES;
+#[cfg(feature = "cuda")]
+use binary_jolt_keccak::{difficulty as keccak_difficulty, Phase as KeccakPhase};
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::bitz::exponent::lent;
 use binary_jolt_prover::bitz::front::{AuxiliaryCommitted, IntegerRun, PlacedGeometry};
@@ -529,7 +534,8 @@ impl ArithmeticWriter<'_, '_> {
                         let mut skipped_sites = 0usize;
                         let ticks: Vec<_> = driver.plan().ticks().collect();
                         for tick in ticks {
-                            if tick.bitz.is_none() && tick.keccak.is_some() {
+                            if let (None, Some(keccak_layer)) = (tick.bitz, tick.keccak) {
+                                arm_unshared_keccak_tick(shared_handle, transcript, keccak_layer)?;
                                 driver.prove_layer(transcript).map_err(device_error)?;
                                 continue;
                             }
@@ -662,6 +668,68 @@ fn round_groups(batch: Batch<'_>, parent_vars: usize) -> impl Iterator<Item = (u
 }
 
 #[cfg(feature = "cuda")]
+fn arm_unshared_keccak_tick(
+    handle: &SharedTickHandle,
+    transcript: &BinaryJoltTranscript,
+    keccak_layer: usize,
+) -> Result<(), BitzError> {
+    let y = handle.y_vars();
+    if y <= 4 || y > SHARED_MAX_Y_VARS {
+        return Ok(());
+    }
+    let child_bits = keccak_difficulty(KeccakPhase::Product {
+        layer: keccak_layer,
+    });
+    let mut round_bits = [0u32; SHARED_MAX_ROUNDS];
+    let mut round_bounds = [0u64; SHARED_MAX_ROUNDS];
+    for (r, (slot_bits, slot_bound)) in round_bits
+        .iter_mut()
+        .zip(&mut round_bounds)
+        .enumerate()
+        .take(y)
+    {
+        let bits = keccak_difficulty(KeccakPhase::PackSegment {
+            layer: keccak_layer,
+            round: r,
+        });
+        *slot_bits = bits;
+        *slot_bound = if bits == 0 {
+            0
+        } else {
+            GrindBits::new(bits).ok_or(BitzError::Shape)?.nonce_bound()
+        };
+    }
+    let plan = SharedTickPlan {
+        duplex_lanes: [0; 25],
+        absorb_pos: 0,
+        squeeze_pos: 0,
+        bitz_rounds: 0,
+        keccak_y_vars: 0,
+        keccak_rounds: 0,
+        child_bits,
+        child_bound: 0,
+        bitz_global: 0,
+        bitz_slots: 0,
+        bitz_fault: 0,
+        keccak_point: 0,
+        keccak_weights: 0,
+        keccak_out: 0,
+        keccak_sums: 0,
+        keccak_nibbles: 0,
+        keccak_endpoint_row: 0,
+        claims: [[0; 2]; 2],
+        coeffs: [[0; 2]; 2],
+        kappa: [0; 2],
+        mu: [[0; 2]; 16],
+        bitz_point: [[0; 2]; SHARED_MAX_BITZ],
+        round_bits,
+        round_bounds,
+    };
+    handle.arm_unshared_tick(keccak_layer, replay_verifier(transcript), plan);
+    Ok(())
+}
+
+#[cfg(feature = "cuda")]
 #[expect(
     clippy::too_many_arguments,
     reason = "enqueues one shared BitZ+Keccak tick on device and replays its receipt fail-closed"
@@ -754,32 +822,51 @@ fn run_device_shared_tick(
     let state_addr = handle.state_addr();
     let challenges_base = state_addr + SHARED_RECEIPT_CHALLENGES_OFFSET;
     let selector_dev = state_addr + SHARED_RECEIPT_SELECTOR_OFFSET;
-    let mut k_table = handle.start_device_tick(&mut plan)?;
     let layer_idx = layer.index() as u64;
-    for r in 0..total_rounds {
-        let rho_prev_dev = if r == 0 {
-            0
-        } else {
-            challenges_base + ((r - 1) as u64) * 16
-        };
-        if r < b {
+    let mut graph_err: Option<BitzError> = None;
+    let graph_status = submit_graph(launch.ctx.device().compute, || {
+        let res = (|| -> Result<(), BitzError> {
+            let mut k_table = handle.start_device_tick(&mut plan)?;
+            for r in 0..total_rounds {
+                let rho_prev_dev = if r == 0 {
+                    0
+                } else {
+                    challenges_base + ((r - 1) as u64) * 16
+                };
+                if r < b {
+                    launch.enqueue_shared_round_dev(
+                        SHARED_TICK_BIT | (layer_idx << 32) | r as u64,
+                        rho_prev_dev,
+                    )?;
+                }
+                if (4..=y).contains(&r) {
+                    handle.enqueue_round_work(r, &mut k_table, rho_prev_dev)?;
+                }
+                handle.enqueue_step(r)?;
+            }
+            let rho_last_bitz_dev = challenges_base + ((b - 1) as u64) * 16;
             launch.enqueue_shared_round_dev(
-                SHARED_TICK_BIT | (layer_idx << 32) | r as u64,
-                rho_prev_dev,
+                SHARED_TICK_BIT | (layer_idx << 32) | b as u64,
+                rho_last_bitz_dev,
             )?;
+            handle.enqueue_finish()?;
+            launch.enqueue_apply_selector_dev(state_addr, selector_dev)?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => SUCCESS,
+            Err(err) => {
+                graph_err = Some(err);
+                1
+            }
         }
-        if (4..=y).contains(&r) {
-            handle.enqueue_round_work(r, &mut k_table, rho_prev_dev)?;
-        }
-        handle.enqueue_step(r)?;
+    });
+    if let Some(err) = graph_err {
+        return Err(err);
     }
-    let rho_last_bitz_dev = challenges_base + ((b - 1) as u64) * 16;
-    launch.enqueue_shared_round_dev(
-        SHARED_TICK_BIT | (layer_idx << 32) | b as u64,
-        rho_last_bitz_dev,
-    )?;
-    handle.enqueue_finish()?;
-    launch.enqueue_apply_selector_dev(state_addr, selector_dev)?;
+    if graph_status != SUCCESS {
+        return Err(BitzError::ScheduleReceipt);
+    }
 
     let receipt = handle.download_receipt()?;
     if receipt.bitz_fault != 0 {
