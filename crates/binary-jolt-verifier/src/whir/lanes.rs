@@ -154,7 +154,7 @@ pub fn priced_padding_runs(
     let log_rows = log_T.checked_add(log_sheets)?;
     let stream = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
     let (prefixes, advice) = match mode {
-        CarryMode::General => (vec![0], Vec::new()),
+        CarryMode::Public | CarryMode::Committed => (vec![0], Vec::new()),
         CarryMode::Advised => {
             let capacities = LEAST_ADVICE_BYTES.ilog2()..=PRICED_ADVICE_BYTES.ilog2();
             let prefixes = capacities.map(|a| 1 << a).collect();
@@ -561,47 +561,49 @@ pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
     classes_start(log_T, n_bc)?.checked_add(classes)
 }
 
-/// The public fields a version-1 private single carries at level 0: the shape cells of its
-/// `shape_bits` shape bits, the [`front_pads`] and [`committed_pads`] at the largest
-/// bytecode, RAM and image exponents that descriptor validation admits, the
-/// [`crossing_pads`], an assumed allowance of 70 residual cells and the 129 bridge fields
-/// (`specs/zk-whir.md`, "Ordinary layout"). A public or smaller program, or a smaller
-/// front, zero-fills the pads it does not use.
+/// The public fields a version-1 private single of a public program carries at level 0:
+/// the shape cells of its `shape_bits` shape bits, the [`front_pads`] at the largest
+/// bytecode and RAM exponents that descriptor validation admits, the [`crossing_pads`], an
+/// assumed allowance of 70 residual cells and the 129 bridge fields (`specs/zk-whir.md`,
+/// "Ordinary layout"). A smaller program or front zero-fills the pads it does not use.
 pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
     let pads = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)? + crossing_pads(log_T)?;
-    let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
-    let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
-    shape_bits
-        .div_ceil(128)
-        .checked_add(pads + committed + 70 + 129)
+    shape_bits.div_ceil(128).checked_add(pads + 70 + 129)
 }
 
-/// The private trace rows a carry prices: the general rows, or the advised rows of a
-/// single with advice, which also carry the [`advice_cells`] at [`PRICED_ADVICE_BYTES`].
+/// The private trace rows a carry prices: those of a public program; those of a committed
+/// program, which also carry the [`committed_pads`] at the largest admitted image; or the
+/// advised rows of a committed single with advice, which carry the [`advice_cells`] at
+/// [`PRICED_ADVICE_BYTES`] as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum CarryMode {
-    General,
+    Public,
+    Committed,
     Advised,
 }
 
 impl CarryMode {
-    pub const ALL: [CarryMode; 2] = [CarryMode::General, CarryMode::Advised];
+    pub const ALL: [CarryMode; 3] = [CarryMode::Public, CarryMode::Committed, CarryMode::Advised];
 
     pub fn name(self) -> &'static str {
         match self {
-            CarryMode::General => "general",
+            CarryMode::Public => "public",
+            CarryMode::Committed => "committed",
             CarryMode::Advised => "advised",
         }
     }
 }
 
 /// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
-/// exponent [`PRICED_BYTECODE_EXPONENT`], plus the advice cells of `mode`.
+/// exponent [`PRICED_BYTECODE_EXPONENT`], plus the committed and advice cells of `mode`.
 pub fn private_trace_carry(log_T: u32, mode: CarryMode) -> Option<u64> {
     let carry = private_carry(log_T, single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?)?;
+    let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
+    let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
     match mode {
-        CarryMode::General => Some(carry),
-        CarryMode::Advised => carry.checked_add(advice_cells(PRICED_ADVICE_BYTES)?),
+        CarryMode::Public => Some(carry),
+        CarryMode::Committed => carry.checked_add(committed),
+        CarryMode::Advised => carry.checked_add(committed + advice_cells(PRICED_ADVICE_BYTES)?),
     }
 }
 

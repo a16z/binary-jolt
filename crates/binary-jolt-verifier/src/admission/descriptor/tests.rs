@@ -948,7 +948,7 @@ fn front_pads_peak_at_the_admitted_maxima() {
     }
 }
 
-// keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct bridge (η), entry, batches and base included, an advised row carries the priced advice cells more, and a row that does not admit the exponent or was not admitted has none
+// keep: (c) the admitted ZK row's schedule puts each record's difficulties at the opening's sites, distinct bridge (η), entry, batches and base included, a committed advised row carries the committed pads and the priced advice cells more than a public row, and a row that does not admit the exponent or was not admitted has none
 #[test]
 fn the_admitted_zk_row_reads_its_private_schedule() {
     use crate::grinding::GrindBits;
@@ -979,7 +979,9 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     };
     assert_eq!(
         level0(advised.descriptor()),
-        level0(capped.descriptor()) + advice_cells(PRICED_ADVICE_BYTES).unwrap()
+        level0(capped.descriptor())
+            + committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, 2).unwrap()
+            + advice_cells(PRICED_ADVICE_BYTES).unwrap()
     );
     fields.sizes.trace_bits = 0xffff_fffe;
     fields.sizes.ram_bits |= 1 << MAX_LOG_K_RAM;
@@ -989,9 +991,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     let row = full.descriptor();
     let ram_max = 63 - fields.sizes.ram_bits.leading_zeros() as usize;
     let first = row.private_trace_schedule(1, 0).unwrap().private_lanes();
-    let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap()
-        + committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, 2).unwrap()
-        + crossing_pads(1).unwrap();
+    let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap() + crossing_pads(1).unwrap();
     assert_eq!(
         first.unwrap().unwrap()[0].carry() as u64,
         2 + pads + 70 + 129
@@ -1035,7 +1035,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     );
     let lanes = schedule.private_lanes().unwrap().unwrap();
     let carries: Vec<_> = lanes.iter().map(|lanes| lanes.carry()).collect();
-    assert_eq!(carries, [4721, 1016, 216]);
+    assert_eq!(carries, [4150, 1016, 216]);
     let unchecked = RegistrationDescriptor::from_fields_unchecked(fields);
     let clear = rows::fixture(Configuration::RV64I, 1).unwrap();
     for (row, log_T) in [

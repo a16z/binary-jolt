@@ -150,19 +150,24 @@ fn row(rows: &[ZkTraceRow], log_T: u32) -> Result<Option<&ZkTraceRow>, Component
 /// ([`private_trace_sheets`]): the one-sheet rows, or those of more sheets.
 fn schedule(mode: CarryMode, sheets: u32) -> (&'static [ZkTraceRow], &'static [ZkSite]) {
     match (mode, sheets) {
-        (CarryMode::General, 0) => (ZK_TRACE_ROWS, ZK_TRACE_SITES),
+        (CarryMode::Public, 0) => (ZK_PUBLIC_ROWS, ZK_PUBLIC_SITES),
+        (CarryMode::Committed, 0) => (ZK_COMMITTED_ROWS, ZK_COMMITTED_SITES),
         (CarryMode::Advised, 0) => (ZK_ADVISED_ROWS, ZK_ADVISED_SITES),
-        (CarryMode::General, _) => (ZK_SHEETED_ROWS, ZK_SHEETED_SITES),
+        (CarryMode::Public, _) => (ZK_PUBLIC_SHEETED_ROWS, ZK_PUBLIC_SHEETED_SITES),
+        (CarryMode::Committed, _) => (ZK_COMMITTED_SHEETED_ROWS, ZK_COMMITTED_SHEETED_SITES),
         (CarryMode::Advised, _) => (ZK_ADVISED_SHEETED_ROWS, ZK_ADVISED_SHEETED_SITES),
     }
 }
 
-/// The carry mode of `route`: a single with advice opens the advised rows.
-pub(super) fn carry_mode(route: Route) -> CarryMode {
+/// The carry mode of a single on `route` with program modes `program_modes`: a single
+/// with advice opens the advised rows, and otherwise the program kind picks the rows.
+pub(super) fn carry_mode(route: Route, program_modes: u8) -> CarryMode {
     if route == Route::SingleAdvice {
         CarryMode::Advised
+    } else if program_modes == 1 {
+        CarryMode::Public
     } else {
-        CarryMode::General
+        CarryMode::Committed
     }
 }
 
@@ -216,7 +221,7 @@ impl RegistrationDescriptor {
         let route = self
             .route
             .filter(|r| matches!(r, Route::Single | Route::SingleAdvice));
-        let mode = route.map_or(CarryMode::General, carry_mode);
+        let mode = carry_mode(route.unwrap_or(Route::Single), fields.program_modes);
         let sheets = private_trace_sheets(log_T, log_sheets);
         let (rows, sites) = schedule(mode, sheets.unwrap_or_default());
         let admitted = fields.commitment_backend == ZK_BACKEND

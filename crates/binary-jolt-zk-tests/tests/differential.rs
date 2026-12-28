@@ -592,19 +592,19 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         swapped.swap(0, 1);
         let (_, session) = session(&hidden, &context).unwrap();
         let mut transcript = BinaryJoltTranscript::from_session(&session);
-        let mut submit = |opening| {
+        let mut submit = |opening, at| {
             let grind = |t: &BinaryJoltTranscript, bits: GrindBits| {
                 Ok::<_, OpeningError>(t.prepare_pow().unwrap().search(bits.get().into()).unwrap())
             };
             let planned = plan.obligations();
             opening::submit(opening, planned, at, &mut transcript, grind)
         };
-        let swapped = submit(list(swapped, span)).err();
+        let swapped = submit(list(swapped, span), at).err();
         assert!(matches!(swapped, Some(OpeningError::Order)));
-        let off = submit(list(Equation::SUFFIX, span + 1)).err();
+        let off = submit(list(Equation::SUFFIX, span + 1), at).err();
         assert!(matches!(off, Some(OpeningError::Row(n)) if n == span + 1));
-        // Without advice the native weights stop at the trace prefix.
-        let joint = submit(list(Equation::SUFFIX, span)).unwrap();
+        // Without advice the native weights stop at the trace prefix, before any statics.
+        let joint = submit(list(Equation::SUFFIX, span), at.with_statics(32)).unwrap();
         assert_eq!(joint.native_len(), at.prefix());
     }
     let public = ProgramMode::Public;

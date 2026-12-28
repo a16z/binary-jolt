@@ -753,6 +753,7 @@ impl Joint {
 
     /// The number of native weights: the trace prefix, and the advice cells on an
     /// advised genesis.
+    #[cfg(feature = "test-utils")]
     pub fn native_len(&self) -> usize {
         self.native.iter().map(|(_, native)| native.len()).sum()
     }

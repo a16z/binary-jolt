@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(padding_draws(15, 17, 383), [(false, 16), (true, 0)]);
         assert_eq!(padding_draws(16, 17, 0), []);
         for t in [11, 12, 15, 16] {
-            let row = search_private_row(t, CarryMode::General, 0).unwrap();
+            let row = search_private_row(t, CarryMode::Committed, 0).unwrap();
             let level0 = &row.levels[0].level;
             assert_eq!(level0.k + level0.c, 17, "t={t}");
             let (phases, _) = entry_phases(level0, 0, None, row.id);
