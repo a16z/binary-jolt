@@ -18,6 +18,7 @@ use crate::{
     commitment::{BitsCommitmentScheme, Face},
     continuation::Continuation,
     hash_suite::HashSuite,
+    key::ZK_KEY_CONVENTION,
     statement::CheckedInputs,
     whir::params::ParameterSet,
 };
@@ -146,22 +147,35 @@ pub(crate) fn statement_instance<S: BitsCommitmentScheme>(
 }
 
 /// Initializes staged static commitment with registration binding before scheme messages.
-pub(crate) fn static_descriptor_session<T: SessionTranscript>(
+/// A zero-knowledge key (`zk_set` is its admitted trace set) takes the `static-key`
+/// purpose of the ZK session registry and binds the key convention.
+pub(crate) fn static_descriptor_session(
     registration: DescriptorDigest,
     suite: HashSuite,
     configuration: Configuration,
+    zk_set: Option<u8>,
     metadata: [u64; 8],
     digest: [u8; 32],
-) -> Result<T, PayloadError> {
-    let identity = Identity::new(configuration, ProgramMode::Committed, 1).with_hash_suite(suite);
+) -> Result<Session, PayloadError> {
+    let identity = Identity::new(configuration, ProgramMode::Committed, zk_set.unwrap_or(1))
+        .with_hash_suite(suite);
     let mut instance = PayloadBuffer::new();
     instance.push(&Word::new(u64::from(ENVELOPE_VERSION), u64::from(u8::MAX))?);
     instance.push(&Digest256(registration.0));
+    if zk_set.is_some() {
+        instance.push(&Word::new(
+            u64::from(ZK_KEY_CONVENTION),
+            u64::from(u8::MAX),
+        )?);
+    }
     for word in metadata {
         instance.push(&Word::new(word, u64::MAX)?);
     }
     instance.push(&Digest256(digest));
-    Ok(T::from_session(&Session::new(identity, true, instance)))
+    Ok(match zk_set {
+        Some(_) => Session::zk_static_key(identity, instance),
+        None => Session::new(identity, true, instance),
+    })
 }
 
 /// Opens the static-column phase after the scheduled column values. The face is

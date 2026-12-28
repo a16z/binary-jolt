@@ -1,5 +1,5 @@
 #[cfg(any(test, feature = "test-utils"))]
-use super::component_map::{covers, ComponentMapError};
+use super::component_map::{covers, joins, ComponentMapError};
 use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor, ZK_BACKEND};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,8 +65,14 @@ impl DescriptorFields {
         }
     }
 
-    /// The Single route of a public single ZK row of the scheduled set outside BitZ (no M
-    /// or Xbigint) whose trace exponents all have a checked schedule row.
+    /// Whether the row is a committed ZK row, whose trace opens joined with the static
+    /// table.
+    pub(super) fn joins_static(&self) -> bool {
+        self.commitment_backend == ZK_BACKEND && self.program_modes & 2 != 0
+    }
+
+    /// The Single route of a single ZK row of the scheduled set outside BitZ (no M or
+    /// Xbigint) whose trace exponents all have a checked schedule row.
     #[cfg(any(test, feature = "test-utils"))]
     pub(super) fn scheduled_zk_route(&self) -> Result<Option<Route>, ComponentMapError> {
         let Ok(set) = u8::try_from(self.parameter_set) else {
@@ -74,13 +80,15 @@ impl DescriptorFields {
         };
         if self.commitment_backend != ZK_BACKEND
             || self.continuation_scope != ContinuationScope::SingleOnly
-            || self.program_modes != 1
+            || !matches!(self.program_modes, 1 | 2)
             || self.configuration.m()
             || self.configuration.xbigint()
         {
             return Ok(None);
         }
-        Ok(covers(set, self.hash_suite, self.sizes.trace_bits)?.then_some(Route::Single))
+        let trace_bits = self.sizes.trace_bits;
+        let joined = !self.joins_static() || joins(trace_bits);
+        Ok((covers(set, self.hash_suite, trace_bits)? && joined).then_some(Route::Single))
     }
 }
 
