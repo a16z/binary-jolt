@@ -54,7 +54,6 @@ macro_rules! whir_counter {
 }
 
 whir_counter!(static_rows_h2d, STATIC_ROWS_H2D);
-whir_counter!(auxiliary_rows_h2d, AUXILIARY_ROWS_H2D);
 whir_counter!(whir_level_zero_rounds, WHIR_LEVEL_ZERO_ROUNDS);
 whir_counter!(whir_query_waits, WHIR_QUERY_WAITS);
 whir_counter!(whir_scalar_windows, WHIR_SCALAR_WINDOWS);
@@ -138,7 +137,6 @@ pub struct DeviceTelemetry {
     pub whir_query_waits: u64,
     pub whir_scalar_windows: u64,
     pub whir_query_d2h: u64,
-    pub auxiliary_rows_h2d: u64,
     pub static_rows_h2d: u64,
 }
 
@@ -163,7 +161,6 @@ impl DeviceTelemetry {
             graph_nodes: GRAPH_NODES.load(Ordering::Relaxed),
             h2d_bytes: H2D_BYTES.load(Ordering::Relaxed),
             static_rows_h2d: STATIC_ROWS_H2D.load(Ordering::Relaxed),
-            auxiliary_rows_h2d: AUXILIARY_ROWS_H2D.load(Ordering::Relaxed),
             whir_level_zero_rounds: WHIR_LEVEL_ZERO_ROUNDS.load(Ordering::Relaxed),
             whir_query_waits: WHIR_QUERY_WAITS.load(Ordering::Relaxed),
             whir_scalar_windows: WHIR_SCALAR_WINDOWS.load(Ordering::Relaxed),
@@ -181,9 +178,6 @@ impl DeviceTelemetry {
             graph_nodes: self.graph_nodes.saturating_add(other.graph_nodes),
             h2d_bytes: self.h2d_bytes.saturating_add(other.h2d_bytes),
             static_rows_h2d: self.static_rows_h2d.saturating_add(other.static_rows_h2d),
-            auxiliary_rows_h2d: self
-                .auxiliary_rows_h2d
-                .saturating_add(other.auxiliary_rows_h2d),
             whir_level_zero_rounds: self
                 .whir_level_zero_rounds
                 .saturating_add(other.whir_level_zero_rounds),
@@ -207,9 +201,6 @@ impl DeviceTelemetry {
             graph_nodes: self.graph_nodes.saturating_sub(earlier.graph_nodes),
             h2d_bytes: self.h2d_bytes.saturating_sub(earlier.h2d_bytes),
             static_rows_h2d: self.static_rows_h2d.saturating_sub(earlier.static_rows_h2d),
-            auxiliary_rows_h2d: self
-                .auxiliary_rows_h2d
-                .saturating_sub(earlier.auxiliary_rows_h2d),
             whir_level_zero_rounds: self
                 .whir_level_zero_rounds
                 .saturating_sub(earlier.whir_level_zero_rounds),
@@ -648,7 +639,6 @@ mod tests {
     fn resident_whir_counts_reach_the_audit_thread() {
         let before = DeviceTelemetry::local();
         super::static_rows_h2d(1);
-        super::auxiliary_rows_h2d(2);
         super::whir_level_zero_rounds(3);
         super::whir_query_waits(4);
         super::whir_scalar_windows(5);
@@ -659,7 +649,6 @@ mod tests {
             DeviceTelemetry::local().since(before),
             DeviceTelemetry {
                 static_rows_h2d: 1,
-                auxiliary_rows_h2d: 2,
                 whir_level_zero_rounds: 3,
                 whir_query_waits: 4,
                 whir_scalar_windows: 5,
