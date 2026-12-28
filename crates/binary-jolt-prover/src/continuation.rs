@@ -104,6 +104,7 @@ struct BuiltChunk<B> {
     witness: BinaryJoltWitness,
     snapshot_out: Option<B>,
     admission: Option<WitnessAdmission>,
+    expand_input: Option<Arc<PrecomputedExpandInput>>,
 }
 
 impl From<BuiltChunk<Snapshot>> for ChunkWitness {
@@ -113,6 +114,7 @@ impl From<BuiltChunk<Snapshot>> for ChunkWitness {
             witness,
             snapshot_out,
             admission,
+            expand_input: _,
         } = chunk;
         Self {
             statement,
@@ -205,7 +207,7 @@ impl AssembledChunk {
     }
 
     pub fn precomputed_expand_input(&self) -> Option<&Arc<PrecomputedExpandInput>> {
-        None
+        self.0.expand_input.as_ref()
     }
 
     /// Returns the admitted committed rows and canonical compact native inputs
@@ -242,6 +244,7 @@ impl From<ChunkWitness> for AssembledChunk {
                 .snapshot_out
                 .map(|snapshot| SealSnapshot::Host(Box::new(snapshot))),
             admission: chunk.admission,
+            expand_input: None,
         })
     }
 }
@@ -788,14 +791,19 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
             Some((real_cycles, pc_out, identity, snapshot))
         };
         let declared = cut.sizing.and_then(|s| s.declared);
-        let built = self.finish_built(witness, declared, r_in, pc_out, outgoing, false)?;
+        let built = self.finish_built(witness, None, declared, r_in, pc_out, outgoing, false)?;
         successor?;
         Ok(built)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "assembles the final admitted chunk from witness, precomputed expand input, and boundary metadata"
+    )]
     fn finish_built<B>(
         &mut self,
         witness: BinaryJoltWitness,
+        expand_input: Option<Arc<PrecomputedExpandInput>>,
         declared: Option<CapacityProfile>,
         r_in: Vec<u64>,
         pc_out: u64,
@@ -830,6 +838,7 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
             witness,
             snapshot_out: output,
             admission,
+            expand_input,
         })
     }
 
