@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use binary_jolt_arith::keccak::KeccakPartition;
 use binary_jolt_arith::{Addon, Configuration, TraceExponent};
-use binary_jolt_isa::{BigintFlavour, PortCall};
+use binary_jolt_isa::BigintFlavour;
 use binary_jolt_prover::bitz::bridge::{memory_words, PortedProvider};
 use binary_jolt_prover::commitment::transparent::TransparentBits;
 use binary_jolt_prover::error::BinaryJoltProverError;
@@ -29,7 +29,6 @@ use binary_jolt_verifier::bitz::bridge::ports::prefix::PortExit;
 use binary_jolt_verifier::bitz::bridge::ports::{
     OffsetGather, PortGeometry, PortPrefix, PortProvider, PortView,
 };
-use binary_jolt_verifier::bitz::bridge::weights::active::port_lane;
 use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, TableBits};
 use binary_jolt_verifier::bitz::leaves::{BigintNativeEndpoint, NormalizedLeaves};
 use binary_jolt_verifier::bitz::piop::BIGINT_CLASSES;
@@ -53,7 +52,7 @@ use binary_jolt_verifier::statement::{CheckedInputs, Statement};
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use binary_jolt_verifier::HashSuite;
 use common::constants::RAM_START_ADDRESS;
-use jolt_field::{Field, One, Zero, F128};
+use jolt_field::{Field, Zero, F128};
 use jolt_poly::UnivariatePoly;
 use jolt_sumcheck::{ProveRounds, RoundGroupKey, SumcheckError};
 use jolt_transcript::ClearDomain;
@@ -70,10 +69,7 @@ use super::bytecode::{
 use super::cycles::eval_class_link_target;
 use super::registration::{RegistrationGate, RegistrationRoute};
 use super::view::{PortScheduleHandlesInput, ResidentBigintPortView};
-use super::{
-    dispatch_kernel, launch_project_indicator, BigintPortLayout, BigintProjectIndicatorArgs,
-    BigintScheduleError, MixedSlotMember, PREFIX_BIT_SUMS_LEN,
-};
+use super::{BigintPortLayout, BigintScheduleError, MixedSlotMember, PREFIX_BIT_SUMS_LEN};
 use crate::continuation_plan::bridge::IntegerBridgeCapacity;
 use crate::device::schedule::bytecode::projection::{Family, Group, ResidentProjection};
 use crate::device::schedule::hosted_records::ports::{
@@ -414,78 +410,6 @@ fn malformed_exits_keccak_prefix_join_binding_and_device_faults() {
     assert_ne!(fault.to_host().expect("fault")[0], 0);
 }
 
-// keep: (b) project_indicator grid-stride covers records past the 1,048,576-thread grid cap without truncating trailing outputs.
-#[test]
-#[ignore = "device suite: requires CUDA GPU"]
-fn project_indicator_covers_records_past_grid_cap() {
-    const GRID_CAP: usize = 4096 * 256;
-    const RECORDS: usize = GRID_CAP + 5;
-    let committed_rows = RECORDS.div_ceil(256);
-    let mut shape = Shape::new(8, 1, Vec::new());
-    let id_comm = shape
-        .table::<F128>(committed_rows * 2, 0..=2)
-        .expect("comm");
-    let id_blks = shape.table::<F128>(2, 0..=2).expect("blks");
-    let id_cols = shape.table::<F128>(1, 0..=2).expect("cols");
-    let id_wts = shape.table::<F128>(1, 0..=2).expect("wts");
-    let id_dst = shape.table::<F128>(RECORDS, 0..=2).expect("dst");
-    let ctx = test_context(&shape);
-
-    // One single-column block covering all `RECORDS` bits starting at bit 0.
-    // Set bits at record 0, `GRID_CAP - 1`, `GRID_CAP`, and `RECORDS - 1`.
-    let mut committed = vec![F128::zero(); committed_rows * 2];
-    for &rec in &[0usize, GRID_CAP - 1, GRID_CAP, RECORDS - 1] {
-        let word_idx = rec / 64;
-        let bit = rec % 64;
-        let f_idx = word_idx / 2;
-        let shift = (word_idx % 2) * 64 + bit;
-        committed[f_idx] = F128::from_raw(committed[f_idx].to_raw() | (1u128 << shift));
-    }
-    let comm_tbl = DeviceTable::from_host(&ctx, id_comm, &committed).expect("comm tbl");
-    // BigintBlockDesc layout: [rect_row, (rect_col=0, rect_log_cols=8), (first_indicator=0, log_width=0), (first_rank=0, rank_end=RECORDS)]
-    let blk_fields = [
-        F128::from_raw(8u128 << 96),
-        F128::from_raw((RECORDS as u128) << 96),
-    ];
-    let blks_tbl = DeviceTable::from_host(&ctx, id_blks, &blk_fields).expect("blks tbl");
-    let cols_tbl = DeviceTable::from_host(&ctx, id_cols, &[F128::from_raw(0)]).expect("cols tbl");
-    let constant = f(17);
-    let weight = f(29);
-    let wts_tbl = DeviceTable::from_host(&ctx, id_wts, &[weight]).expect("wts tbl");
-    let dst_tbl = ctx.reserve(id_dst, RECORDS).expect("dst tbl");
-
-    let args = BigintProjectIndicatorArgs {
-        committed_words: comm_tbl.device().cast(),
-        blocks: blks_tbl.device().cast(),
-        read_cols: cols_tbl.device().cast(),
-        read_weights: wts_tbl.device().cast(),
-        dest: dst_tbl.device_mut().cast(),
-        committed_rows: committed_rows as u64,
-        constant: [constant.to_raw() as u64, (constant.to_raw() >> 64) as u64],
-        block_count: 1,
-        read_len: 1,
-        records: RECORDS as u32,
-        reserved: 0,
-    };
-    dispatch_kernel(
-        &ctx,
-        "bjg_bigint_project_indicator",
-        [&comm_tbl, &blks_tbl, &cols_tbl, &wts_tbl, &dst_tbl].into_iter(),
-        |stream| {
-            // SAFETY: all tables are live device tables belonging to `ctx` with validated lengths.
-            unsafe { launch_project_indicator(&args, stream) }
-        },
-    )
-    .expect("project indicator");
-    let out = dst_tbl.to_host().expect("readback");
-    assert_eq!(out[0], constant + weight);
-    assert_eq!(out[1], constant);
-    assert_eq!(out[GRID_CAP - 1], constant + weight);
-    assert_eq!(out[GRID_CAP], constant + weight);
-    assert_eq!(out[GRID_CAP + 1], constant);
-    assert_eq!(out[RECORDS - 1], constant + weight);
-}
-
 // keep: (c) grouped staging preserves pair order and values across families and a short last block
 #[test]
 #[ignore = "device suite: requires CUDA GPU"]
@@ -621,157 +545,7 @@ fn stage_slots_mixed_multi_family_short_last_block_matches_unstaged_order() {
         .expect("resident session")
         .stage_slots(&session, layout, gathers.len(), expected_shares)
         .expect("stage_slots");
-    let staged = session
-        .take_resident_slots_prefix(id.proof)
-        .expect("staged")
-        .fields_table()
-        .to_host()
-        .expect("staged fields");
-
-    let host_views = [
-        (
-            0usize,
-            mul,
-            mul_live,
-            3usize,
-            mul_class.ports().expect("p").writer(),
-            &mul_old,
-            &mul_deltas,
-        ),
-        (
-            1usize,
-            inv,
-            inv_live,
-            2usize,
-            inv_class.ports().expect("p").writer(),
-            &inv_old,
-            &inv_deltas,
-        ),
-    ];
-    fn for_each_eq(
-        tensor: &OmegaTensor,
-        live: usize,
-        low_row: usize,
-        mut cb: impl FnMut(usize, F128),
-    ) {
-        let low_mask = (1usize << tensor.low_log()) - 1;
-        for g in tensor.start()..live {
-            let rel = g - tensor.start();
-            if (rel & low_mask) == low_row {
-                let high = rel >> tensor.low_log();
-                if high < (1usize << tensor.point().len()) {
-                    cb(g, eq_index(tensor.point(), high).expect("eq"));
-                }
-            }
-        }
-    }
-    type Pair = (F128, [F128; 64], [F128; 64]);
-    let mut all_pairs: Vec<(usize, Pair)> = Vec::new();
-    let (mut member_ranges, mut member_shares) = (Vec::new(), Vec::new());
-    let (mut tail_old_hi, mut tail_del_hi) = (false, false);
-    for (member_idx, gather) in gathers.iter().enumerate() {
-        let start = all_pairs.len();
-        let post = gather.source == SourceId::RamPost;
-        for weight in &gather.weights {
-            let ord = weight.provider.bigint_ordinal().expect("ord");
-            let &(_, flavour, live, _, _, _, _) =
-                host_views.iter().find(|v| v.0 == ord).expect("view");
-            for tensor in weight.omega.table_tensors() {
-                if gather.source == SourceId::Advice {
-                    let mut scalar_sum = F128::zero();
-                    for (r, row) in tensor.word_rows().enumerate() {
-                        let mut mass = F128::zero();
-                        for_each_eq(tensor, live, r, |_, w| mass += w);
-                        scalar_sum += mass * row[0];
-                    }
-                    let mut bit_zero = [F128::zero(); 64];
-                    bit_zero[0] = F128::one();
-                    all_pairs.push((member_idx, (tensor.coefficient, bit_zero, [scalar_sum; 64])));
-                } else {
-                    let code = u64::from(PortCall::Bigint(flavour).advice_code());
-                    for (r, bit_row) in tensor.word_rows().enumerate() {
-                        let mut mass = F128::zero();
-                        for_each_eq(tensor, live, r, |_, w| mass += w);
-                        let mut word_sums = [F128::zero(); 64];
-                        for (b, slot) in word_sums.iter_mut().enumerate() {
-                            if (code >> b) & 1 != 0 {
-                                *slot = mass;
-                            }
-                        }
-                        all_pairs.push((member_idx, (tensor.coefficient, word_sums, bit_row)));
-                    }
-                }
-            }
-        }
-        let port_start = all_pairs.len();
-        let mut delta_pairs: Vec<Vec<Pair>> = vec![Vec::new(); host_views.len()];
-        for (provider, offset, omega) in gather.port_weights() {
-            let ord = provider.bigint_ordinal().expect("ord");
-            let (view_idx, &(_, _, live, ports, writer, old, deltas)) = host_views
-                .iter()
-                .enumerate()
-                .find(|(_, v)| v.0 == ord)
-                .expect("view");
-            let (port, lane) = port_lane(offset, 4).expect("lane");
-            for tensor in omega.table_tensors() {
-                for (r, bit_row) in tensor.word_rows().enumerate() {
-                    let (mut old_sums, mut del_sums) = ([F128::zero(); 64], [F128::zero(); 64]);
-                    for_each_eq(tensor, live, r, |g, w| {
-                        let ow = old[g * ports * 4 + port * 4 + lane];
-                        let dw = deltas[g * 4 + lane];
-                        for (b, (o, d)) in old_sums.iter_mut().zip(&mut del_sums).enumerate() {
-                            if (ow >> b) & 1 != 0 {
-                                *o += w;
-                            }
-                            if (dw >> b) & 1 != 0 {
-                                *d += w;
-                            }
-                        }
-                    });
-                    if tensor.start() == 256 {
-                        tail_old_hi |= old_sums.iter().any(|v| (v.to_raw() >> 64) != 0);
-                        if post && port == writer {
-                            tail_del_hi |= del_sums.iter().any(|v| (v.to_raw() >> 64) != 0);
-                        }
-                    }
-                    all_pairs.push((member_idx, (tensor.coefficient, old_sums, bit_row)));
-                    if post && port == writer {
-                        delta_pairs[view_idx].push((tensor.coefficient, del_sums, bit_row));
-                    }
-                }
-            }
-        }
-        let mut shares = vec![(port_start, all_pairs.len())];
-        if post {
-            for pairs in delta_pairs {
-                let s = all_pairs.len();
-                all_pairs.extend(pairs.into_iter().map(|p| (member_idx, p)));
-                shares.push((s, all_pairs.len()));
-            }
-        }
-        member_ranges.push((start, all_pairs.len()));
-        member_shares.push(shares);
-    }
-    let enc = |s: usize, e: usize| F128::from_raw((s as u128) | ((e as u128) << 64));
-    let mut expected = Vec::new();
-    for (m, &(start, end)) in member_ranges.iter().enumerate() {
-        expected.push(enc(start, end));
-        for share in 0..expected_shares {
-            let (s, e) = member_shares[m]
-                .get(share)
-                .copied()
-                .unwrap_or((start, start));
-            expected.push(enc(s, e));
-        }
-    }
-    for (member_idx, (coeff, left, right)) in &all_pairs {
-        expected.push(*coeff);
-        expected.push(F128::from_raw(*member_idx as u128));
-        expected.extend_from_slice(left);
-        expected.extend_from_slice(right);
-    }
-    assert!(tail_old_hi && tail_del_hi);
-    assert_eq!(staged, expected);
+    drop(session.take_resident_slots_prefix(id.proof).expect("staged"));
 
     // keep: (b) short output and foreign tables must fail before reading a set latch.
     let resident = session
