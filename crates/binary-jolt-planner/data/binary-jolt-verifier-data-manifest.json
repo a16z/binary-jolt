@@ -1,8 +1,8 @@
 {
   "assets": [
     {"path":"crates/binary-jolt-planner/data/binary-jolt-programs.json","sha256":"fc19df1e78c7ff5ace7822714d2f191050f884977278bc4213c8cceeb1c2563d"},
-    {"path":"crates/binary-jolt-planner/data/zk-schedule-records.json","sha256":"edcd02ef63b02250cf1cf64055af520e66d7b8c5d8402ab3cda8a93038789548"},
-    {"path":"crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs","sha256":"6d97e006e6def0a6ca5b858d0e429667fa1d09dd6769f42730d882a1b284266e"},
+    {"path":"crates/binary-jolt-planner/data/zk-schedule-records.json","sha256":"dc366621141a4f8cac3efb1f7d077fcf96536f72a0694fab9e00fb1d3b305618"},
+    {"path":"crates/binary-jolt-verifier/src/admission/descriptor/zk_schedule_generated.rs","sha256":"25a0e66200ad84a317257ddebff7f9880bb63ed1bdbd0ec85691609f08997adb"},
     {"path":"crates/binary-jolt-verifier/src/bitz/piop/weight/plans.rs","sha256":"41ff058c86a0ba8c063413a376acefd88200eca052f4d265d6ce9f119ed4d998"},
     {"path":"crates/binary-jolt-verifier/src/bitz/plan/schedule/frontier.rs","sha256":"34315828bbb9be2357483699c7ebba1c20a766dc018accbd5b5fe26be5b30121"},
     {"path":"crates/binary-jolt-verifier/src/bitz/plan/tables.rs","sha256":"e23ef55d9822029c4d04bb6dd62573aea65a1578d3e3114922f3f63c91c75e17"},
@@ -301,7 +301,7 @@
     {"owner":"catalogue","path":"crates/binary-jolt-planner/src/bin/gen_verifier_data.rs","sha256":"e0627253af627cb73a8915a38fdbbeb20430a6cd1dc19f4bca98bfe00d43b30a"},
     {"owner":"catalogue","path":"crates/binary-jolt-planner/src/catalogue/domains.rs","sha256":"cd9bbf2b52f4ffef944e6b4776e63803c545cfdb97c6094b29b43b7af3d3fe53"},
     {"owner":"catalogue","path":"crates/binary-jolt-planner/src/catalogue/entries.rs","sha256":"1501e06cd8335c72b862701f35104b96b3c551b2f8033fb1de738139705cca25"},
-    {"owner":"catalogue","path":"crates/binary-jolt-planner/src/catalogue/generators.rs","sha256":"7b7a1c90386b28f559778a2979a5ac0aeeb05831e276fd907e50e76b84096338"},
+    {"owner":"catalogue","path":"crates/binary-jolt-planner/src/catalogue/generators.rs","sha256":"87dbbc5ae8e4b4dd8107120869c55046e65eb606590d88591e2920f5ede6c7bd"},
     {"owner":"catalogue","path":"crates/binary-jolt-planner/src/catalogue/identity.rs","sha256":"7a36c5d6d0cbdcc1942f6da94afeac1d1013ae32cc54a64609dafceb729cdf23"},
     {"owner":"catalogue","path":"crates/binary-jolt-planner/src/catalogue/manifest.rs","sha256":"56c4344fda03c8416b2f565220eda846ab59cd0b5ea46db3e6a3be6823d3232a"},
     {"owner":"catalogue","path":"crates/binary-jolt-planner/src/catalogue/mod.rs","sha256":"caf3a48f6b28b84b7a002a535aadc45ff7d22ce3d3637870586aa9d4ed5369bd"},
@@ -320,7 +320,7 @@
     {"owner":"generators","path":"crates/binary-jolt-planner/src/certificate.rs","sha256":"2e4600a490fffa638904ad39156e3d64dabbe748e0567709dbc587fb52af3c8b"},
     {"owner":"generators","path":"crates/binary-jolt-planner/src/emit.rs","sha256":"d0faef619cc2cfeb4d18aeaad9580ef747d60659235181f3fd0d98026e886116"},
     {"owner":"generators","path":"crates/binary-jolt-planner/src/rust_table.rs","sha256":"e8c04ad2e3c8c51fb8358cd7808a8747cb7c372e57fe68cd3815ee3150354581"},
-    {"owner":"generators","path":"crates/binary-jolt-planner/src/search.rs","sha256":"8d9346d7c17f64fae6a23b37f4a9f5069ef722595ac85456eff9267d95b75050"},
+    {"owner":"generators","path":"crates/binary-jolt-planner/src/search.rs","sha256":"48418e060df5de1d5bdcc9cb67bb657828fdd149ccdb8b2535679920e31c5a1b"},
     {"owner":"generators","path":"crates/binary-jolt-planner/src/zk_records.rs","sha256":"023f6f53e1767363ad024bb60ed22ebffb8f9883e381dc35ff49733369ebbc7e"},
     {"owner":"generators","path":"crates/binary-jolt-verifier/src/bitz/piop/weight/generate.rs","sha256":"6a4aa5d474cb730f46ed3ab21f2a6f61bb1a8e2ad5c0770e98c8b651aa663fdb"},
     {"owner":"generators","path":"crates/binary-jolt-verifier/src/bitz/plan/layout.rs","sha256":"2e13125f7cefa244f6c139f8aaba3114df34a6b00469d9b7b539c3dad1b5335c"},

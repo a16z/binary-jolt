@@ -149,17 +149,21 @@ fn row(rows: &[ZkTraceRow], log_T: u32) -> Result<Option<&ZkTraceRow>, Component
 /// The rows and sites of `mode`'s private trace schedule.
 fn schedule(mode: CarryMode) -> (&'static [ZkTraceRow], &'static [ZkSite]) {
     match mode {
-        CarryMode::General => (ZK_TRACE_ROWS, ZK_TRACE_SITES),
+        CarryMode::Public => (ZK_PUBLIC_ROWS, ZK_PUBLIC_SITES),
+        CarryMode::Committed => (ZK_COMMITTED_ROWS, ZK_COMMITTED_SITES),
         CarryMode::Advised => (ZK_ADVISED_ROWS, ZK_ADVISED_SITES),
     }
 }
 
-/// The carry mode of `route`: a single with advice opens the advised rows.
-pub(super) fn carry_mode(route: Route) -> CarryMode {
+/// The carry mode of a single on `route` with program modes `program_modes`: a single
+/// with advice opens the advised rows, and otherwise the program kind picks the rows.
+pub(super) fn carry_mode(route: Route, program_modes: u8) -> CarryMode {
     if route == Route::SingleAdvice {
         CarryMode::Advised
+    } else if program_modes == 1 {
+        CarryMode::Public
     } else {
-        CarryMode::General
+        CarryMode::Committed
     }
 }
 
@@ -209,7 +213,7 @@ impl RegistrationDescriptor {
         let route = self
             .route
             .filter(|r| matches!(r, Route::Single | Route::SingleAdvice));
-        let mode = route.map_or(CarryMode::General, carry_mode);
+        let mode = carry_mode(route.unwrap_or(Route::Single), fields.program_modes);
         let (rows, sites) = schedule(mode);
         let admitted = fields.commitment_backend == ZK_BACKEND
             && route.is_some()

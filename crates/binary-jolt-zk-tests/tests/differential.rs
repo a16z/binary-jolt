@@ -592,19 +592,19 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         swapped.swap(0, 1);
         let (_, session) = session(&hidden, &context).unwrap();
         let mut transcript = BinaryJoltTranscript::from_session(&session);
-        let mut submit = |opening| {
+        let mut submit = |opening, at| {
             let grind = |t: &BinaryJoltTranscript, bits: GrindBits| {
                 Ok::<_, OpeningError>(t.prepare_pow().unwrap().search(bits.get().into()).unwrap())
             };
             let planned = plan.obligations();
             opening::submit(opening, planned, at, &mut transcript, grind)
         };
-        let swapped = submit(list(swapped, span)).err();
+        let swapped = submit(list(swapped, span), at).err();
         assert!(matches!(swapped, Some(OpeningError::Order)));
-        let off = submit(list(Equation::SUFFIX, span + 1)).err();
+        let off = submit(list(Equation::SUFFIX, span + 1), at).err();
         assert!(matches!(off, Some(OpeningError::Row(n)) if n == span + 1));
-        // Without advice the native weights stop at the trace prefix.
-        let joint = submit(list(Equation::SUFFIX, span)).unwrap();
+        // Without advice the native weights stop at the trace prefix, before any statics.
+        let joint = submit(list(Equation::SUFFIX, span), at.with_statics(32)).unwrap();
         assert_eq!(joint.native_len(), at.prefix());
     }
     let public = ProgramMode::Public;
@@ -952,9 +952,10 @@ fn private_trace_carry_covers_the_front() {
 // draw: the committed one-sheet front at (log_T, n_bc, log_image_words,
 // log_K_ram) = (16, 20, 16, 31) with 2^(t−3) records per Xgf128 class, 2^(t−5)
 // per Zbc class, 2,048 crossing loads and 1,024 stores needs 3,540 of 3,536
-// cells. The public n_bc = 2 front with those binary classes and one crossing
-// load and store about half the allowance each fits at log_T 16, 22 and 28; it
-// is not a maximal front.
+// cells, and the same reservations on a public program at n_bc = 20 need 2,989
+// of the public 2,965. The public n_bc = 2 front with those binary classes and
+// one crossing load and store about half the allowance each fits at log_T 16,
+// 22 and 28; it is not a maximal front, and wider public fronts fit less.
 #[test]
 fn binary_fronts_overrunning_the_carry_are_refused() {
     fn front(
