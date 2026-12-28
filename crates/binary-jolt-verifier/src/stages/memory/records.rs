@@ -202,10 +202,8 @@ mod tests {
     use super::*;
     use crate::stages::counted::Counted;
 
-    // keep: (e) the final check takes 1 + 2t pairs and no slot, accepts honest
-    // records with an active prefix and increasing pointers, and rejects a
-    // non-bit activity, an active rank after an inactive one, a pointer bit on
-    // an inactive rank, a wrong borrow and a decreasing pointer
+    // keep: (e) the final check holds exactly on an active prefix of bits whose
+    // pointers increase through their borrows
     #[test]
     fn the_final_check_rejects_each_broken_record() {
         let t = 2;
@@ -226,6 +224,7 @@ mod tests {
             [2, 0, 0, 0, 0, 0, 0, 0],
             [0, 1, 0, 0, 0, 0, 0, 0],
             [0, 0, 1, 0, 0, 0, 0, 0],
+            [1, 1, 1, 0, 0, 1, 1, 1],
             [1, 1, 1, 0, 0, 1, 0, 0],
             [1, 1, 0, 1, 1, 0, 1, 0],
         ] {

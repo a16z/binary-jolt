@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use binary_jolt_verifier::whir::lanes::private_carry;
+use binary_jolt_verifier::whir::lanes::{crossing_pads, private_carry, CROSSING_CLASS_CAP};
 use binary_jolt_verifier::whir::params::LevelKind;
 use binary_jolt_verifier::whir::params::ParameterSet;
 use num::bigint::BigInt;
@@ -241,7 +241,10 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
             base_forbidden(last.k, last.length(), last.d),
         );
     }
-    let carry = |t| private_carry(t, 0).ok_or_else(|| ReportError::new("private carry"));
+    let carry = |t| {
+        let front = private_carry(t, 0).zip(crossing_pads(t)).map(|(c, x)| c - x);
+        front.ok_or_else(|| ReportError::new("private carry"))
+    };
     let (base, slope) = (carry(0)?, carry(1)? - carry(0)?);
     Ok(format!(
         "{rows}\nOpening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, \
@@ -253,7 +256,8 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          certified (milestone M8). Prover time is unavailable. \
          Besides its shape cells, each carry takes {base} + {slope} log T fields: the pads of the \
          public RV64I front at the largest admitted bytecode and RAM exponents, an allowance of \
-         70 residual cells and the 129 bridge fields.\n\n{sites}\n\
+         70 residual cells and the 129 bridge fields, and the crossing pads of at most \
+         {CROSSING_CLASS_CAP} reserved crossing classes.\n\n{sites}\n\
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \

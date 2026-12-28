@@ -620,13 +620,16 @@ bit first within a word. An absent range has length zero.
 |---|---:|---|
 | Endpoint | `64 + n` | `f` then `h`, one bit per scalar column |
 | Cycles | `T` per listed column | Role table above |
-| Classes | `(1+t) Σ_c B_c` | Increasing global ID, then `a,b_1,...,b_t` of length `B_c` each |
+| Classes | `(1+t) A_t` | Increasing global ID, then `a,b_1,...,b_t` of length `B_c` each, in the first `(1+t) Σ_c B_c` bits; zero after them |
 | Advice | `A` only for advised genesis | `z` in byte order |
 | Hash witnesses | `U` per present side in the hash variant only | Local side order, with `U` defined below |
 
 For `q_cyc` cycle columns, `g` the advised genesis flag and `v` present hash sides, supply
-`W = 64 + n + q_cyc T + (1+t) Σ_c B_c + g A + v U` bits. Compute the last term as zero
-outside the hash variant. Charge `W` separately from pads and masks. Reuse existing pointer,
+`W = 64 + n + q_cyc T + (1+t) A_t + g A + v U` bits. Compute the last term as zero
+outside the hash variant. The Classes range has the fixed length `(1+t) A_t` for the
+allowance `A_t = max(2^(t−4), 64)` of [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function),
+so `W` does not depend on the reservations. The classes occupy its first `(1+t) Σ_c B_c`
+bits. The entry refuses `Σ_c B_c > A_t` and more than 14 reserved crossing classes. Charge `W` separately from pads and masks. Reuse existing pointer,
 payload and Keccak flag cells. WHIR boundary tables and certificate inputs are separate sources
 under [S3, Flat continuations and a later root](zk-whir.md#flat-continuations-and-a-later-root).
 Use [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)
@@ -760,8 +763,9 @@ The following lists fix the equation and source order. A bit check on `v` means 
   initial group `τ, c₀, …` has loss `ceil(log₂ B_c) + 1`, like the advice host's, and its exit
   sends `a, a⁺`, the pointer bits `x_h`, the next pointer bits `x_h⁺` and the borrows
   `b_1..b_t` in that order, with `b_0 = 0` and `b_(h+1)` the borrow out of pointer bit `h` of
-  `x − x⁺`, so the final gate makes active pointers strictly increase. Digit value `v` has indicator `v − 1` within its block, as in the clear pointer
-  decoding. For both current and shifted reads map the **resulting local rank** through the capacity
+  `x − x⁺`, so the final gate makes active pointers strictly increase. A `k`-bit digit's blocks of `2^l` indicators, from `l = k − 1` down to 0, hold the values
+  `2^k − 2^(l+1) + 1` through `2^k − 2^l` in order, as in the clear pointer decoding, and value 0
+  sets no indicator. Value 9 of a four-bit digit is indicator 0 of the second block. For both current and shifted reads map the **resulting local rank** through the capacity
   tiles before addressing a shared table. For class-local tables use
   `crates/binary-jolt-arith/src/family/capacity/table.rs::RecordTable::pieces`.
   Extend all local columns by zero beyond `B_c`. Use `D P_B(u)` for a constant dummy group
