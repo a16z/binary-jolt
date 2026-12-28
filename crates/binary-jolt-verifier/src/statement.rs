@@ -222,6 +222,13 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
         self.families.bigint_arithmetic.as_deref()
     }
 
+    /// `J_bits`, the integer pad bits that a zero-knowledge private trace
+    /// stores after its shape stream (`specs/zk-bitz.md`, "Integer pads").
+    pub fn integer_pad_bits(&self) -> u64 {
+        let pads = self.exponent_levels().and_then(Levels::pads);
+        pads.map_or(0, |(_, pads)| pads.bits())
+    }
+
     pub(crate) fn exponent_levels(&self) -> Option<&Levels> {
         self.families
             .record_arithmetic(self.integer.as_deref())

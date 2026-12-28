@@ -26,7 +26,7 @@ use binary_jolt_arith::{
     Bytecode, CycleFacts, Variant, WORD_BYTES,
 };
 use binary_jolt_isa::{PortWords, SecondWord, SourceTraceRow};
-use binary_jolt_pcs::{release_large_slabs, snapshot::Snapshot};
+use binary_jolt_pcs::{advise_large_buffer, release_large_slabs, snapshot::Snapshot};
 use binary_jolt_tracer::segment::{
     Checkpoint, Fragment, FragmentExpander, PortRecord, RecordDomains, ReplayCursor, ReplayState,
     Scout, Segment, SegmentData, SegmentStart, SEGMENT_ROWS,
@@ -3035,7 +3035,9 @@ fn take_zeroed_ram(recycled: Option<Vec<u64>>, words: usize) -> Vec<u64> {
             .for_each(|stripe| stripe.fill(0));
         ram
     } else {
-        vec![0; words]
+        let mut ram = vec![0; words];
+        advise_large_buffer(&mut ram);
+        ram
     }
 }
 
