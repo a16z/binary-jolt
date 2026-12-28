@@ -616,11 +616,9 @@ impl ReleaseStream<'_> {
         &self.oracles
     }
 
-    /// Releases any parked working arena and the request-local oracle session
-    /// (including snapshot registries, host scratch, and crossing maps),
-    /// returning the first device teardown error if any fence, graph destroy,
-    /// or CUDA free failed.
-    pub fn finish(self) -> Result<(), GpuError> {
+    /// Releases the request-local oracle session and returns any healthy idle
+    /// working backend so callers can reuse it or close it explicitly.
+    pub fn finish(self) -> Result<Option<CudaBackend>, GpuError> {
         let Self {
             oracles,
             #[cfg(feature = "cuda")]
@@ -631,27 +629,28 @@ impl ReleaseStream<'_> {
         #[cfg(feature = "cuda")]
         drop(staging);
         oracles.clear_early_prebuild();
-        let working = working.into_inner().unwrap_or_else(PoisonError::into_inner);
-        let mut first_error = None;
-        match working {
-            WorkingArena::Handles(handles) => drop(handles),
-            WorkingArena::Parked(backend) => {
-                if let Err(error) = backend.finish_idle() {
-                    let _ = first_error.get_or_insert(error);
+        let (mut parked, mut first_error) =
+            match working.into_inner().unwrap_or_else(PoisonError::into_inner) {
+                WorkingArena::Handles(handles) => {
+                    drop(handles);
+                    (None, None)
                 }
-            }
-            WorkingArena::Closed(Some(error)) => {
-                let _ = first_error.get_or_insert(error);
-            }
-            WorkingArena::Closed(None) => {}
-        }
+                WorkingArena::Parked(backend) => (Some(backend), None),
+                WorkingArena::Closed(error) => (None, error),
+            };
         let snapshots = oracles.snapshots();
         drop(oracles);
         if let Err(error) = snapshots.finish_checked() {
             let _ = first_error.get_or_insert(error);
         }
         drop(snapshots);
-        first_error.map_or(Ok(()), Err)
+        if let Some(error) = first_error {
+            if let Some(backend) = parked.take() {
+                let _ = backend.finish_idle();
+            }
+            return Err(error);
+        }
+        Ok(parked)
     }
 
     fn oracle_budget(&self, role: Role) -> Result<u64, GpuError> {
@@ -902,9 +901,7 @@ impl ReleaseStream<'_> {
             }
         })();
         match run {
-            CutRun::Ran { result, finish }
-                if cut.role.has_output() && result.is_ok() && finish.is_ok() =>
-            {
+            CutRun::Ran { result, finish } if result.is_ok() && finish.is_ok() => {
                 *working = WorkingArena::Parked(backend);
                 Ok(result)
             }
