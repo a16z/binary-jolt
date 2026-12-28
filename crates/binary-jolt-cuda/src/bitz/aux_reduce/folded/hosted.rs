@@ -13,8 +13,6 @@ use jolt_field::F128;
 use jolt_poly::{CompressedPoly, UnivariatePoly};
 use jolt_sumcheck::{ProveRounds, SumcheckError};
 
-#[cfg(feature = "cuda")]
-use super::weights::window;
 use super::{
     FoldedReduction, FoldedReductionError, Plan, ProjectionTables, Weights, FIELD_WORDS, SYMBOL_LOG,
 };
@@ -22,13 +20,9 @@ use crate::bitz::aux_reduce::{
     launch::{AuxArgs, AuxOp},
     Reduction,
 };
-use crate::device::schedule::ram::batch::BoundMember;
-#[cfg(feature = "cuda")]
-use crate::device::schedule::ram::batch::{LocalStep, Projection};
 #[cfg(feature = "cuda")]
 use crate::device::schedule::SchedulePlan;
 use crate::device::DeviceTable;
-use binary_jolt_transcript::schedule::Failure;
 
 #[cfg(feature = "cuda")]
 #[expect(
@@ -294,186 +288,5 @@ impl HostedProver for Member {
         self.endpoint()
             .map(Vec::from)
             .map_err(SumcheckError::backend)
-    }
-}
-
-impl Member {
-    pub(crate) fn bound(&self) -> BoundMember<'_> {
-        BoundMember {
-            inputs: self.tables.iter().collect(),
-            emit: Box::new(move |step, local| {
-                #[cfg(feature = "cuda")]
-                {
-                    self.emit(step, local)
-                }
-                #[cfg(not(feature = "cuda"))]
-                {
-                    let _ = (step, local);
-                    Err(Failure::Sink)
-                }
-            }),
-        }
-    }
-
-    #[cfg(feature = "cuda")]
-    #[expect(
-        unsafe_code,
-        reason = "the composite producer holds each projection and draw slot"
-    )]
-    fn emit(&self, step: &Projection<'_, '_>, local: LocalStep) -> Result<(i32, u8), Failure> {
-        use super::weights::Lift;
-        use super::PARTIALS;
-        use crate::bitz::aux_reduce::{emit_projection, emit_round};
-        use crate::device::schedule::outer::Slots;
-        use crate::device::schedule::{cuda_memcpy_async, MEMCPY_DEVICE_TO_DEVICE, SUCCESS};
-        unsafe extern "C" {
-            fn binary_jolt_launch_bitz_aux_indirect(
-                stream: *mut c_void,
-                args: *const Weights,
-            ) -> i32;
-            fn binary_jolt_launch_bitz_aux_indirect_lift(
-                stream: *mut c_void,
-                args: *const Lift,
-            ) -> i32;
-            fn binary_jolt_launch_bitz_aux_folded_round(
-                stream: *mut c_void,
-                args: *const AuxArgs,
-            ) -> i32;
-            fn binary_jolt_launch_bitz_aux_scale_round(
-                stream: *mut c_void,
-                source: *const c_void,
-                coefficient: *const c_void,
-                out: *mut c_void,
-            ) -> i32;
-        }
-        macro_rules! launch {
-            ($kernel:ident, $($arg:expr),+ $(,)?) => {
-                SchedulePlan::bitz_launch(stringify!($kernel), || $kernel($($arg),+))
-            };
-        }
-        let (out, stream) = step.destination();
-        let source = self.tables[6].device();
-        let check = |status| {
-            if status == SUCCESS {
-                Ok(())
-            } else {
-                Err(status)
-            }
-        };
-        let mut pointers = self.tables.each_ref().map(|t| t.device().addr() as u64);
-        let address = |i| step.draw(i).map(|p| p.addr() as u64);
-        match local {
-            LocalStep::Round(round) if round < self.degrees.len() => {
-                let bind = if round == 0 {
-                    None
-                } else {
-                    Some((address(round)?, [0; 2]))
-                };
-                let mut lift = Lift {
-                    output: window(&self.tables[3], 0, PARTIALS / 8 * 256)
-                        .map_err(|_| Failure::TableShape)?,
-                    point: [[0; 2]; SYMBOL_LOG],
-                };
-                if round == SYMBOL_LOG {
-                    for (i, value) in lift.point.iter_mut().enumerate() {
-                        value[0] = address(i + 1)?;
-                    }
-                }
-                let result = emit_round(
-                    &self.plan,
-                    round,
-                    bind,
-                    |mut args| {
-                        args.p = pointers;
-                        // SAFETY: the joint scratch includes the third, linear coefficient of every tile.
-                        check(unsafe {
-                            match args.operation {
-                                AuxOp::Round | AuxOp::BindRound | AuxOp::Reduce => {
-                                    launch!(
-                                        binary_jolt_launch_bitz_aux_folded_round,
-                                        stream,
-                                        &raw const args,
-                                    )
-                                }
-                                _ => launch!(
-                                    binary_jolt_launch_bitz_aux_reduce,
-                                    stream,
-                                    &raw const args
-                                ),
-                            }
-                        })
-                    },
-                    || {
-                        // SAFETY: emit_round invokes the lift only after all seven challenge slots exist.
-                        check(unsafe {
-                            launch!(
-                                binary_jolt_launch_bitz_aux_indirect_lift,
-                                stream,
-                                &raw const lift
-                            )
-                        })
-                    },
-                );
-                let coefficient = step.draw(0)?;
-                // SAFETY: a quadratic round writes three fields, including the omitted linear term.
-                let status = result.err().unwrap_or_else(|| unsafe {
-                    launch!(
-                        binary_jolt_launch_bitz_aux_scale_round,
-                        stream,
-                        source,
-                        coefficient,
-                        out
-                    )
-                });
-                Ok((status, DEGREE as u8))
-            }
-            LocalStep::Outputs {
-                first: 0,
-                len: PARTIALS,
-            } => {
-                let point = (SYMBOL_LOG + 1..=self.degrees.len())
-                    .map(|i| address(i).map(|p| F128::from_raw(u128::from(p))))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let weights = Weights::split(&self.tables[3], &point, self.plan.endpoint)
-                    .map_err(|_| Failure::TableShape)?;
-                // SAFETY: the point contains only addresses returned by the local projection.
-                let status = unsafe {
-                    launch!(
-                        binary_jolt_launch_bitz_aux_indirect,
-                        stream,
-                        &raw const weights
-                    )
-                };
-                if status != SUCCESS {
-                    return Ok((status, 0));
-                }
-                pointers.swap(2, 3);
-                let result = emit_projection(
-                    &self.plan,
-                    self.plan.endpoint,
-                    true,
-                    F128::from_raw(1),
-                    |mut args| {
-                        args.p = pointers;
-                        // SAFETY: the row projection references the immutable oracle and the split equality table.
-                        check(unsafe {
-                            launch!(binary_jolt_launch_bitz_aux_reduce, stream, &raw const args)
-                        })
-                    },
-                );
-                // SAFETY: the coalesced sender reserves exactly PARTIALS output slots.
-                let status = result.err().unwrap_or_else(|| unsafe {
-                    cuda_memcpy_async(
-                        out,
-                        source,
-                        PARTIALS * size_of::<F128>(),
-                        MEMCPY_DEVICE_TO_DEVICE,
-                        stream,
-                    )
-                });
-                Ok((status, 0))
-            }
-            _ => Err(Failure::TableShape),
-        }
     }
 }

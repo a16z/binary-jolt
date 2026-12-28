@@ -1,7 +1,5 @@
 /// Device code in `cuda/`, linked as `libbinary_jolt_cuda_kernels.a`.
 pub(super) const SOURCES: &[(&str, &str)] = &[
-    ("outer", "cuda/outer/outer.cu"),
-    ("outer_packed", "cuda/outer/packed.cu"),
     ("outer_resident", "cuda/outer/resident.cu"),
     ("tail", "cuda/tail/tail.cu"),
     ("image", "cuda/image/image.cu"),
@@ -53,4 +51,5 @@ pub(super) const DEVICE_SOURCES: &[(&str, &str)] = &[
     ("device_bigint_cycles", "cuda/device/bigint_cycles.cu"),
     ("device_engine_eq", "cuda/engine/eq.cu"),
     ("device_engine_round", "cuda/engine/round.cu"),
+    ("device_engine_outer", "cuda/engine/outer.cu"),
 ];

@@ -13,6 +13,7 @@ use crate::device::DeviceCopy;
 
 pub const MAX_POINT_BITS: usize = 32;
 pub const MAX_TAIL_ROUNDS: usize = 12;
+pub(crate) const ROW_VARS: usize = 6;
 pub(crate) const ABSENT: u32 = u32::MAX;
 
 /// Schedule command matching `bje::Command` in `cuda/engine/common.cuh`.
@@ -127,9 +128,12 @@ unsafe impl DeviceCopy for TailMember {}
 #[cfg(feature = "cuda")]
 mod launch {
     use std::ffi::c_void;
-    use std::mem::size_of;
+    use std::mem::{offset_of, size_of};
 
-    use super::{BatchState, EngineCommand, TailMember, ABSENT, MAX_POINT_BITS, MAX_TAIL_ROUNDS};
+    use super::{
+        BatchState, EngineCommand, TailMember, ABSENT, MAX_DEGREE, MAX_POINT_BITS, MAX_TAIL_ROUNDS,
+        ROW_VARS,
+    };
 
     const _: () = assert!(size_of::<*const c_void>() == 8);
 
@@ -264,10 +268,91 @@ mod launch {
     }
     const _: () = assert!(size_of::<ScheduleOpsArgs>() == 144);
 
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct OuterRowsArgs {
+        pub(crate) words: *const c_void,
+        pub(crate) flags: *const c_void,
+        pub(crate) patches: *const c_void,
+        pub(crate) cycle_eq: *const c_void,
+        pub(crate) eq_lo_offset: u64,
+        pub(crate) eq_hi_offset: u64,
+        pub(crate) cycles: u64,
+        pub(crate) patch_count: u64,
+        pub(crate) eq_lo_bits: u32,
+        pub(crate) round: u32,
+        pub(crate) regular_blocks: u32,
+        pub(crate) patch_blocks: u32,
+        pub(crate) resident_words: u32,
+        pub(crate) bound_slots: [u32; ROW_VARS - 1],
+        pub(crate) sink: RoundSink,
+    }
+    const _: () =
+        assert!(size_of::<OuterRowsArgs>() == 192 && offset_of!(OuterRowsArgs, sink) == 104);
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct OuterDecodeArgs {
+        pub(crate) words: *const c_void,
+        pub(crate) flags: *const c_void,
+        pub(crate) patches: *const c_void,
+        pub(crate) eq: *const c_void,
+        pub(crate) out: [*mut c_void; 3],
+        pub(crate) eq_lo_offset: u64,
+        pub(crate) eq_hi_offset: u64,
+        pub(crate) cycles: u64,
+        pub(crate) patch_count: u64,
+        pub(crate) pairs: u64,
+        pub(crate) eq_lo_bits: u32,
+        pub(crate) cycle_round: u32,
+        pub(crate) challenge_slot: u32,
+        pub(crate) resident_words: u32,
+        pub(crate) bound_slots: [u32; ROW_VARS],
+        pub(crate) sink: RoundSink,
+    }
+    const _: () =
+        assert!(size_of::<OuterDecodeArgs>() == 224 && offset_of!(OuterDecodeArgs, sink) == 136);
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct OuterTerminalArgs {
+        pub(crate) bank: [*const c_void; 3],
+        pub(crate) challenge: *const c_void,
+        pub(crate) out: *mut c_void,
+    }
+    const _: () = assert!(size_of::<OuterTerminalArgs>() == 40);
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct OuterSparseSinkArgs {
+        pub(crate) matrix: [[[u64; 2]; MAX_DEGREE + 1]; MAX_DEGREE + 1],
+        pub(crate) src: *const c_void,
+        pub(crate) sink: RoundSink,
+    }
+    const _: () = assert!(
+        size_of::<OuterSparseSinkArgs>() == 672
+            && offset_of!(OuterSparseSinkArgs, src) == 576
+            && offset_of!(OuterSparseSinkArgs, sink) == 584
+    );
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct OuterOmittedSinkArgs {
+        pub(crate) src: *const c_void,
+        pub(crate) sink: RoundSink,
+    }
+    const _: () = assert!(
+        size_of::<OuterOmittedSinkArgs>() == 96 && offset_of!(OuterOmittedSinkArgs, sink) == 8
+    );
+
     pub(crate) mod ops {
         use std::ffi::c_void;
 
-        use super::{BatchState, EngineCommand, EqJob, FusedRoundArgs, ScheduleOpsArgs, TailArgs};
+        use super::{
+            BatchState, EngineCommand, EqJob, FusedRoundArgs, OuterDecodeArgs,
+            OuterOmittedSinkArgs, OuterRowsArgs, OuterSparseSinkArgs, OuterTerminalArgs,
+            ScheduleOpsArgs, TailArgs,
+        };
         use crate::device::{Handle, Status};
 
         extern "C" {
@@ -287,6 +372,20 @@ mod launch {
                 bits: u32,
                 stream: Handle,
             ) -> Status;
+            pub(crate) fn bje_outer_rows(args: *const OuterRowsArgs, stream: Handle) -> Status;
+            pub(crate) fn bje_outer_decode(args: *const OuterDecodeArgs, stream: Handle) -> Status;
+            pub(crate) fn bje_outer_terminal(
+                args: *const OuterTerminalArgs,
+                stream: Handle,
+            ) -> Status;
+            pub(crate) fn bje_outer_sparse_sink(
+                args: *const OuterSparseSinkArgs,
+                stream: Handle,
+            ) -> Status;
+            pub(crate) fn bje_outer_omitted_to_sink(
+                args: *const OuterOmittedSinkArgs,
+                stream: Handle,
+            ) -> Status;
         }
     }
 }
@@ -295,8 +394,10 @@ mod launch {
 pub use launch::RoundSink;
 #[cfg(feature = "cuda")]
 pub(crate) use launch::{
-    ops, EqJob, FusedRoundArgs, ScheduleOpsArgs, TailArgs, ACTION_COPY_OUTPUT, ACTION_DIRECT_SINK,
-    ACTION_OPS, ACTION_WRITE_CLAIM, FUSED_WRITE_OUT, FUSED_ZERO_HIGH, MEMBER_CLAIM_KNOWN,
-    SINK_AT_ONE, SINK_CLAIM_KNOWN, SINK_DEG2_DIRECT, SINK_DIRECT_POLY, SINK_FINISH_ROUND,
-    SINK_GRUEN_CUBIC, SINK_GRUEN_FIRST, SINK_RESET_WIRE, TAIL_PRESENT, TAIL_STARTS_GRUEN,
+    ops, EqJob, FusedRoundArgs, OuterDecodeArgs, OuterOmittedSinkArgs, OuterRowsArgs,
+    OuterSparseSinkArgs, OuterTerminalArgs, ScheduleOpsArgs, TailArgs, ACTION_COPY_OUTPUT,
+    ACTION_DIRECT_SINK, ACTION_OPS, ACTION_WRITE_CLAIM, FUSED_WRITE_OUT, FUSED_ZERO_HIGH,
+    MEMBER_CLAIM_KNOWN, SINK_AT_ONE, SINK_CLAIM_KNOWN, SINK_DEG2_DIRECT, SINK_DIRECT_POLY,
+    SINK_FINISH_ROUND, SINK_GRUEN_CUBIC, SINK_GRUEN_FIRST, SINK_RESET_WIRE, TAIL_PRESENT,
+    TAIL_STARTS_GRUEN,
 };

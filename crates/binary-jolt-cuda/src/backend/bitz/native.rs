@@ -38,7 +38,7 @@ use super::piop::BitzPiopLayout;
 #[cfg(feature = "cuda")]
 use super::piop::PrimeParameters;
 use super::{device_error, BitzError};
-use crate::backend::outer::sparse::{SparseLayout, SparseReplay};
+use crate::backend::outer::{SparseLayout, SparseReplay};
 
 #[derive(Debug, thiserror::Error)]
 #[error("resident BitZ requires the placed arithmetic binding for this proof")]

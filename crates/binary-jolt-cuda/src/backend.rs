@@ -17,10 +17,8 @@ use release::StrictReleaseTracker;
 
 pub(crate) use memory::{ImageLayout, MemoryLayouts};
 pub use memory::{MemoryTelemetry, MemoryWork};
-pub(crate) use outer::sparse::JointBatch;
-use outer::sparse::{PlacedCarry, PlacedLease, Records as SparseRecords};
-use outer::{OuterError, ResidentOuter};
-pub(crate) use outer::{OuterLayout, ResidentOuterLayout};
+pub(crate) use outer::{JointBatch, OuterLayout, ResidentOuterLayout};
+use outer::{PlacedCarry, PlacedLease, Records as SparseRecords, ResidentOuter};
 pub(crate) use reduce::ReduceLayouts;
 pub(crate) use router::{CyclesLayout, RouterLayouts, SlotsLayout};
 pub use router::{ResidentCycleAttachment, ResidentCycleKind, ResidentCycleProducer};
@@ -1426,8 +1424,7 @@ impl CudaSession<'_> {
                 }
                 None
             };
-            outer::sparse::lower(&self.context, &mut members, &bitz.sparse, records)
-                .map_err(device)?
+            outer::lower(&self.context, &mut members, &bitz.sparse, records).map_err(device)?
         } else {
             None
         };
@@ -1467,10 +1464,7 @@ impl CudaSession<'_> {
                 products,
                 wire,
             )
-            .map_err(|error| match error {
-                OuterError::Lane(error) => *error,
-                error => BinaryJoltProverError::Device(Box::new(error)),
-            })?;
+            .map_err(device)?;
         let Some(result) = outer_proof else {
             return Err(self.fail_device_stage("spartan.outer"));
         };

@@ -28,11 +28,12 @@ impl Shape {
         Ok(())
     }
 
-    /// Declares the folded `spartan.outer` tables at OUTER, with room for
-    /// `patches` irregular cycles, and the outer schedule's commands. The plan
-    /// then places those tables in place of the estimated `spartan.outer`
-    /// region. Resident launches store block counts and offsets in the unused
-    /// third lane word. Excess patches decline the batch before any round.
+    /// Declares the engine `spartan.outer` tables (`CoreStorage` plus working
+    /// banks, equality tables, and row/patch buffers) at OUTER, with room for
+    /// `patches` irregular cycles. The plan then places those tables in place
+    /// of the estimated `spartan.outer` region. Resident launches store block
+    /// counts and offsets in the unused third lane word. Excess patches decline
+    /// the batch before any round.
     ///
     /// A shape declares the batch once: a second call returns
     /// [`ScheduleError::OuterDeclared`]. A failed declaration withdraws every

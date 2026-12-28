@@ -13,7 +13,6 @@ use std::ffi::c_char;
 use std::ffi::{c_int, c_uint, c_void, CStr, OsStr};
 use std::mem::size_of;
 
-use crate::device::schedule::outer::{DecodeArgs, MessageArgs, RoundArgs, RowArgs, TerminalArgs};
 use crate::device::schedule::{Command, DenseTail};
 use crate::device::telemetry;
 
@@ -162,11 +161,6 @@ cuda_api! {
     "bjg_schedule_grind" => fn bjg_schedule_grind(ops: *const Command, begin: u32, index: u32, data: Handle, sponge: Handle, round: Handle, native_width: u32, scratch: Handle, sms: u32, bits: u32, stream: Handle);
     "bjg_ram_final_words" => fn bjg_ram_final_words(out: Handle, trace: *const u64, inc: *const u64, initial: *const c_void, cycles: u64, initial_count: u64, entries: u64, stream: Handle);
     "bjg_ram_compact_initial" => fn bjg_ram_compact_initial(src: *const u64, word_count: u64, expected_len: u64, dst: Handle, scratch: Handle, stream: Handle);
-    "bjg_outer_round" => fn bjg_outer_round(args: *const RoundArgs, zero_high: bool, stream: Handle);
-    "bjg_outer_terminal" => fn bjg_outer_terminal(args: *const TerminalArgs, stream: Handle);
-    "bjg_outer_round_message" => fn bjg_outer_round_message(args: *const MessageArgs, stream: Handle);
-    "bjg_outer_rows" => fn bjg_outer_rows(args: *const RowArgs, stream: Handle);
-    "bjg_outer_decode" => fn bjg_outer_decode(args: *const DecodeArgs, stream: Handle);
     "binary_jolt_launch_image" => fn bjg_image(stream: Handle, args: *const ImageArgs);
     #[cfg(feature = "cuda")]
     "binary_jolt_m_records_launch" => fn binary_jolt_m_records_launch(args: *const c_void, stream: Handle);
