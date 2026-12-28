@@ -466,22 +466,37 @@ __device__ __forceinline__ void flush_tile_aux(const TileEq& tile, const F128 (&
                                                SmemAcc<ActiveLanes>& sa, F128Mul mul) {
   __syncwarp();
   if (lane < unsigned(P)) {
-    smem_acc_add_prod(sa, lane, eval_quad(lane, smem_aux[0], smem_aux[1], smem_aux[2]),
-                      eval_line(lane, tile.e3_hi_c0, tile.e3_hi), mul);
-    smem_acc_add_prod(sa, lane, eval_line(lane, smem_aux[3], smem_aux[4]),
-                      eval_line(lane, tile.e5_hi_c2, tile.e5_hi), mul);
-    const F128 s5 = smem_aux[5], s6 = smem_aux[6];
-    if (nonzero(s5) || nonzero(s6)) {
-      const F128 rw = f128_add(mul(s5, eval_line(lane, tile.wr4_0, tile.wr4_d)),
-                               mul(s6, eval_line(lane, tile.wr5_0, tile.wr5_d)));
-      smem_acc_add_prod(sa, lane, rw, zero_prod[1], mul);
+    {
+      F128 q = mul_pt(lane, smem_aux[2]);
+      q = mul_pt(lane, f128_add(smem_aux[1], q));
+      q = f128_add(smem_aux[0], q);
+      if (nonzero(q)) {
+        smem_acc_add_prod(sa, lane, q, eval_line(lane, tile.e3_hi_c0, tile.e3_hi), mul);
+      }
     }
-    const F128 s7 = smem_aux[7], s8 = smem_aux[8], s9 = smem_aux[9], s10 = smem_aux[10];
-    if (nonzero(s7) || nonzero(s8) || nonzero(s9) || nonzero(s10)) {
-      F128 bw = mul(eval_line(lane, s7, s8), tile.eq3_hi);
-      bw = f128_add(bw, mul(s9, eval_line(lane, tile.wb4_0, tile.wb4_d)));
-      bw = f128_add(bw, mul(s10, eval_line(lane, tile.wb5_0, tile.wb5_d)));
-      smem_acc_add_prod(sa, lane, bw, zero_prod[0], mul);
+    {
+      const F128 a5 = eval_line(lane, smem_aux[3], smem_aux[4]);
+      if (nonzero(a5)) {
+        smem_acc_add_prod(sa, lane, a5, eval_line(lane, tile.e5_hi_c2, tile.e5_hi), mul);
+      }
+    }
+    {
+      F128 rw = zero();
+      const F128 s5 = smem_aux[5];
+      if (nonzero(s5)) rw = mul(s5, eval_line(lane, tile.wr4_0, tile.wr4_d));
+      const F128 s6 = smem_aux[6];
+      if (nonzero(s6)) rw = f128_add(rw, mul(s6, eval_line(lane, tile.wr5_0, tile.wr5_d)));
+      if (nonzero(rw)) smem_acc_add_prod(sa, lane, rw, zero_prod[1], mul);
+    }
+    {
+      F128 bw = zero();
+      const F128 b7 = eval_line(lane, smem_aux[7], smem_aux[8]);
+      if (nonzero(b7)) bw = mul(b7, tile.eq3_hi);
+      const F128 s9 = smem_aux[9];
+      if (nonzero(s9)) bw = f128_add(bw, mul(s9, eval_line(lane, tile.wb4_0, tile.wb4_d)));
+      const F128 s10 = smem_aux[10];
+      if (nonzero(s10)) bw = f128_add(bw, mul(s10, eval_line(lane, tile.wb5_0, tile.wb5_d)));
+      if (nonzero(bw)) smem_acc_add_prod(sa, lane, bw, zero_prod[0], mul);
     }
   }
   __syncwarp();
@@ -633,13 +648,13 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
     const unsigned low_bits = equality_low_bits(a);
     const unsigned tile_shift = low_bits >= 5u ? 3u : 0u;
     const unsigned slice_width = 1u << (low_bits - tile_shift);
-    const uint64_t total_slices = (a.pairs >> low_bits) << tile_shift;
+    const uint32_t total_slices = (uint32_t(a.pairs) >> low_bits) << tile_shift;
 
-    for (uint64_t slice = uint64_t(blockIdx.x) * kWarps + warp; slice < total_slices;
-         slice += uint64_t(gridDim.x) * kWarps) {
-      const uint64_t high = slice >> tile_shift;
-      const uint64_t slice_base = high << low_bits;
-      const unsigned low_begin = unsigned(slice & ((1u << tile_shift) - 1u)) * slice_width;
+    for (uint32_t slice = blockIdx.x * kWarps + warp; slice < total_slices;
+         slice += gridDim.x * kWarps) {
+      const uint32_t high = slice >> tile_shift;
+      const uint32_t slice_base = high << low_bits;
+      const unsigned low_begin = (slice & ((1u << tile_shift) - 1u)) * slice_width;
       const unsigned low_end = low_begin + slice_width;
       load_tile_eq(a, equality_header(a), high, lane, sh.tile_eq[warp], mul);
       const TileEq& tile = sh.tile_eq[warp];
@@ -650,18 +665,18 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
       for (unsigned low_base = low_begin; low_base < low_end; low_base += kPairsPerWarp) {
         const unsigned low = low_base + pair_id;
         const bool valid = active && (low < low_end);
-        const uint64_t pair0 = slice_base + low_base;
-        const uint64_t i = pair0 + pair_id;
-        const unsigned n_valid =
-            (low_end - low_base < kPairsPerWarp) ? (low_end - low_base) : kPairsPerWarp;
+        const uint32_t i = slice_base + low;
 
         // Phase 0: Coalesced row load (R0/R1), Bits fold (R2/R3), and all-zero short-circuit.
         bool is_zero = false;
         F128 bits_v = zero();
         if constexpr (Mode == 0) {
+          const unsigned n_valid =
+              (low_end - low_base < kPairsPerWarp) ? (low_end - low_base) : kPairsPerWarp;
+          const uint32_t pair0 = slice_base + low_base;
           ulonglong2 rv = {0, 0};
           if (lane < 4u * n_valid) {
-            rv = reinterpret_cast<const ulonglong2*>(a.rows)[4 * pair0 + lane];
+            rv = reinterpret_cast<const ulonglong2*>(a.rows)[uint64_t(4) * pair0 + lane];
             sh.row_buf[warp][lane] = rv;
           }
           const unsigned nz =
@@ -674,9 +689,12 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
               reinterpret_cast<uint16_t*>(digit_plane(a, c))[i] = 0u;
           }
         } else if constexpr (Mode == 1) {
+          const unsigned n_valid =
+              (low_end - low_base < kPairsPerWarp) ? (low_end - low_base) : kPairsPerWarp;
+          const uint32_t pair0 = slice_base + low_base;
           ulonglong2 rv = {0, 0};
           if (lane < 8u * n_valid) {
-            rv = reinterpret_cast<const ulonglong2*>(a.rows)[8 * pair0 + lane];
+            rv = reinterpret_cast<const ulonglong2*>(a.rows)[uint64_t(8) * pair0 + lane];
             sh.buf[warp].rows[lane] = rv;
           }
           const unsigned nz =
@@ -819,26 +837,14 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           if (pt == 1u) el = f128_add(el, bc3_1);
           F128 eq_prod = zero();
           if (live && pt < 10u) {
-            F128 er = zero();
-            if (pt <= 1u) er = tile.eq3_hi;
-            else if (pt == 2u) er = tile.wb4_0;
-            else if (pt == 3u) er = tile.wb4_d;
-            else if (pt == 4u) er = tile.wb5_0;
-            else if (pt == 5u) er = tile.wb5_d;
-            else if (pt == 6u) er = tile.wr4_0;
-            else if (pt == 7u) er = tile.wr4_d;
-            else if (pt == 8u) er = tile.wr5_0;
-            else er = tile.wr5_d;
-            eq_prod = mul(el, er);
+            const unsigned t_idx = (pt < 2u) ? 13u : ((pt + 2u) ^ 1u);
+            eq_prod = mul(el, reinterpret_cast<const F128*>(&tile)[t_idx]);
           }
-          const unsigned sa = (pt < 2u) ? pt : (pt < 4u ? pt + 4u : 0u);
-          const unsigned sb = (pt < 2u) ? (pt + 2u) : (pt < 4u ? pt + 6u : 0u);
-          const unsigned sc = (pt < 2u) ? (pt + 4u) : 0u;
-          const F128 va = shfl_lane(eq_prod, int(p_base + sa));
-          const F128 vb = shfl_lane(eq_prod, int(p_base + sb));
-          const F128 vc = shfl_lane(eq_prod, int(p_base + sc));
+          F128 w = shfl_lane(eq_prod, int(p_base + (pt < 2u ? pt : (pt < 4u ? pt + 4u : 0u))));
+          w = f128_add(
+              w, shfl_lane(eq_prod, int(p_base + (pt < 2u ? pt + 2u : (pt < 4u ? pt + 6u : 0u)))));
+          const F128 vc = shfl_lane(eq_prod, int(p_base + (pt < 2u ? pt + 4u : 0u)));
           if (live && pt < 4u) {
-            F128 w = f128_add(va, vb);
             if (pt < 2u) {
               w = f128_add(w, vc);
               if (low == 0u) w = f128_add(w, tile.bc_carry);

@@ -16,10 +16,13 @@ static_assert(sizeof(EqualityHeader) == 11 * sizeof(F128));
 struct TileEq {
   F128 e3_hi, e3_hi_c0;
   F128 e5_hi, e5_hi_c2;
-  F128 eq3_hi, bc_carry;
-  F128 wb4_0, wb4_d, wb5_0, wb5_d;
-  F128 wr4_0, wr4_d, wr5_0, wr5_d;
+  F128 wb4_d, wb4_0;
+  F128 wb5_d, wb5_0;
+  F128 wr4_d, wr4_0;
+  F128 wr5_d, wr5_0;
+  F128 bc_carry, eq3_hi;
 };
+static_assert(sizeof(TileEq) == 14 * sizeof(F128));
 
 __host__ __device__ inline unsigned equality_low_bits(const Args& a) {
   return a.round + 1 < a.lo_bits ? a.lo_bits - (a.round + 1) : 0;
@@ -152,64 +155,20 @@ __device__ __forceinline__ F128 equality_high_at(const Args& a, unsigned q, uint
 
 // Warp-cooperative fill of `TileEq` for one `high` index using lanes 0..7.
 __device__ __forceinline__ void load_tile_eq(const Args& a, const EqualityHeader* hdr,
-                                             uint64_t high, unsigned lane, TileEq& tile,
+                                             uint32_t high, unsigned lane, TileEq& tile,
                                              F128Mul mul) {
   if (lane < 8u) {
-    F128 lhs = zero(), rhs = zero(), c_one = zero();
-    if (lane == 0u) {
-      lhs = hdr->e3;
-      rhs = equality_high_at(a, 0, high);
-      c_one = one_plus(hdr->c0);
-    } else if (lane == 1u) {
-      lhs = hdr->e5;
-      rhs = equality_high_at(a, 2, high);
-      c_one = one_plus(hdr->c2);
-    } else if (lane == 2u) {
-      lhs = hdr->wb4;
-      rhs = equality_high_at(a, 1, high);
-      c_one = one_plus(hdr->c1);
-    } else if (lane == 3u) {
-      lhs = hdr->wb5;
-      rhs = equality_high_at(a, 2, high);
-      c_one = one_plus(hdr->c2);
-    } else if (lane == 4u) {
-      lhs = hdr->wr4;
-      rhs = equality_high_at(a, 1, high);
-      c_one = one_plus(hdr->c1);
-    } else if (lane == 5u) {
-      lhs = hdr->wr5;
-      rhs = equality_high_at(a, 2, high);
-      c_one = one_plus(hdr->c2);
+    const F128* h = reinterpret_cast<const F128*>(hdr);
+    F128* out = reinterpret_cast<F128*>(&tile);
+    const unsigned q = (0x00212120u >> (4u * lane)) & 3u;
+    if (lane == 7u) {
+      out[13] = equality_high_at(a, 0, high);
     } else if (lane == 6u) {
-      lhs = hdr->previous;
-      rhs = high == 0 ? zero() : equality_high_at(a, 0, high - 1);
+      out[12] = (high == 0u) ? h[1] : mul(h[0], equality_high_at(a, 0, high - 1u));
     } else {
-      tile.eq3_hi = equality_high_at(a, 0, high);
-    }
-    if (lane < 7u) {
-      const F128 val = (lane == 6u && high == 0) ? hdr->entry : mul(lhs, rhs);
-      const F128 val0 = lane < 6u ? mul(val, c_one) : zero();
-      if (lane == 0u) {
-        tile.e3_hi = val;
-        tile.e3_hi_c0 = val0;
-      } else if (lane == 1u) {
-        tile.e5_hi = val;
-        tile.e5_hi_c2 = val0;
-      } else if (lane == 2u) {
-        tile.wb4_d = val;
-        tile.wb4_0 = val0;
-      } else if (lane == 3u) {
-        tile.wb5_d = val;
-        tile.wb5_0 = val0;
-      } else if (lane == 4u) {
-        tile.wr4_d = val;
-        tile.wr4_0 = val0;
-      } else if (lane == 5u) {
-        tile.wr5_d = val;
-        tile.wr5_0 = val0;
-      } else {
-        tile.bc_carry = val;
-      }
+      const F128 val = mul(h[2u + lane], equality_high_at(a, q, high));
+      out[2u * lane] = val;
+      out[2u * lane + 1u] = mul(val, one_plus(h[8u + q]));
     }
   }
   __syncwarp();

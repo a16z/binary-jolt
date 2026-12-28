@@ -103,17 +103,21 @@ __device__ __forceinline__ void initial_values_slow(const Args& a, unsigned c, I
   const unsigned digits = 1u << a.widths[c];
   const unsigned word = a.starts[c] >> 4, offset = a.starts[c] & 15u;
   const uint64_t mask = (uint64_t(1) << (digits - 1)) - 1;
-  const uint64_t m0_bits = stored_bits_row(r16, word, offset, digits - 1, mask);
-  const uint64_t m1_bits = stored_bits_row(r16 + 16, word, offset, digits - 1, mask);
   const bool flip = certified(a, c);
   F128 f0 = zero(), f1 = zero();
   const F128* table = chunk_decode(a, 0) + source(a).chunk[c];
-  chunk_anchor(table, digits, m0_bits, flip, c0, f0);
-  chunk_anchor(table, digits, m1_bits, flip, c1, f1);
+  chunk_anchor(table, digits, stored_bits_row(r16, word, offset, digits - 1, mask), flip, c0, f0);
+  if (flip && d.x() == kMultiple) {
+    m0 = f128_add(m0, f128_add(mul(c0, f0), a.scratch[kMirrorEndpoints + c]));
+  }
+  chunk_anchor(table, digits, stored_bits_row(r16 + 16, word, offset, digits - 1, mask), flip, c1,
+               f1);
   if (!flip) return;
-  if (d.x() == kMultiple) m0 = f128_add(m0, f128_add(mul(c0, f0), a.scratch[kMirrorEndpoints + c]));
-  if (d.y() == kMultiple) m1 = f128_add(m1, f128_add(mul(c1, f1), a.scratch[kMirrorEndpoints + c]));
-  if (m0_bits != m1_bits) m2 = f128_add(m2, mul(f128_add(c0, c1), f128_add(f0, f1)));
+  if (d.y() == kMultiple) {
+    m1 = f128_add(m1, f128_add(mul(c1, f1), a.scratch[kMirrorEndpoints + c]));
+  }
+  const F128 dc = f128_add(c0, c1), df = f128_add(f0, f1);
+  if (nonzero(dc) && nonzero(df)) m2 = f128_add(m2, mul(dc, df));
 }
 
 __device__ __forceinline__ void initial_values_fast(const Args& a, unsigned c, InitialDigits d,
