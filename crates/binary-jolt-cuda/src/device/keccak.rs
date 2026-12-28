@@ -26,11 +26,8 @@ pub(crate) struct Groups {
     pub stored: u32,
 }
 
-#[cfg_attr(
-    not(feature = "cuda"),
-    expect(dead_code, reason = "planning needs only the final extent")
-)]
 /// Preallocated device buffers, by role.
+#[cfg(feature = "cuda")]
 pub(crate) struct Buffers {
     pub extent: u64,
     pub embed: u64,
@@ -46,7 +43,6 @@ pub(crate) struct Buffers {
     pub opening_point: u64,
     pub opening_eq: u64,
     pub opening: u64,
-    #[cfg(feature = "cuda")]
     pub shared_tick: u64,
 }
 
@@ -92,13 +88,13 @@ impl Groups {
         [first, count - first]
     }
 
-    pub(crate) fn layout(
+    fn layout_offsets(
         self,
         base: u64,
         n_log: usize,
         segments: usize,
         y_vars: usize,
-    ) -> Result<(Buffers, usize), usize> {
+    ) -> Result<([u64; 15], usize), usize> {
         let a = 2 * self.stored as usize * segments;
         let b = if self.blocks == 1 {
             segments
@@ -118,21 +114,49 @@ impl Groups {
             return Err(0);
         }
         let stored = self.stored as usize;
-        let extent =
-            region(segments * stored * BITS * BLOCK_WORDS * size_of::<u64>() / FIELD_BYTES)?;
-        let rows = [region(a * BITS)?, region(b * BITS)?];
-        let embed = region(512 * size_of::<u32>() / FIELD_BYTES)?;
-        let point = region(y_vars)?;
-        let weights = region(BITS)?;
-        let constants = region(BITS)?;
-        let powers = region(6 * 256)?;
-        let nibbles = region(64 * 16)?;
-        let eq = region((1 << (y_vars - SKIP + 1)) - 1)?;
-        let out = region(POINTS)?;
-        let sums = region(3)?;
-        let opening_point = region(n_log)?;
-        let opening_eq = region(stored * BLOCK_WORDS)?;
-        let opening = region(16 * 64 * LANES * segments)?;
+        let offsets = [
+            region(segments * stored * BITS * BLOCK_WORDS * size_of::<u64>() / FIELD_BYTES)?,
+            region(a * BITS)?,
+            region(b * BITS)?,
+            region(512 * size_of::<u32>() / FIELD_BYTES)?,
+            region(y_vars)?,
+            region(BITS)?,
+            region(BITS)?,
+            region(6 * 256)?,
+            region(64 * 16)?,
+            region((1 << (y_vars - SKIP + 1)) - 1)?,
+            region(POINTS)?,
+            region(3)?,
+            region(n_log)?,
+            region(stored * BLOCK_WORDS)?,
+            region(16 * 64 * LANES * segments)?,
+        ];
+        let _end = base.checked_add(bytes as u64).ok_or(bytes)?;
+        Ok((offsets, bytes))
+    }
+
+    pub(crate) fn layout_bytes(
+        self,
+        n_log: usize,
+        segments: usize,
+        y_vars: usize,
+    ) -> Result<usize, usize> {
+        self.layout_offsets(0, n_log, segments, y_vars)
+            .map(|(_, bytes)| bytes)
+    }
+
+    #[cfg(feature = "cuda")]
+    pub(crate) fn layout(
+        self,
+        base: u64,
+        n_log: usize,
+        segments: usize,
+        y_vars: usize,
+    ) -> Result<(Buffers, usize), usize> {
+        let (
+            [extent, row_a, row_b, embed, point, weights, constants, powers, nibbles, eq, out, sums, opening_point, opening_eq, opening],
+            bytes,
+        ) = self.layout_offsets(base, n_log, segments, y_vars)?;
         let buffers = Buffers {
             extent,
             embed,
@@ -144,16 +168,14 @@ impl Groups {
             eq,
             out,
             sums,
-            rows,
+            rows: [row_a, row_b],
             opening_point,
             opening_eq,
             opening,
             // Shared ticks execute strictly between output/middle and final input openings,
             // when `opening` (`25,600 * segments` fields >= `SHARED_TICK_FIELDS`) is unused.
-            #[cfg(feature = "cuda")]
             shared_tick: opening,
         };
-        let _end = base.checked_add(bytes as u64).ok_or(bytes)?;
         Ok((buffers, bytes))
     }
 }
@@ -179,8 +201,8 @@ pub(super) fn capacity(
         _ => return Err(Refusal::Overflow),
     };
     let groups = Groups::for_counts(n, counts).ok_or(Refusal::Overflow)?;
-    let (_, bytes) = groups
-        .layout(0, shape.n_log(), shape.segments(), shape.y_vars())
+    let bytes = groups
+        .layout_bytes(shape.n_log(), shape.segments(), shape.y_vars())
         .map_err(|_| Refusal::Overflow)?;
     Ok(Some(bytes))
 }
