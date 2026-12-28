@@ -242,12 +242,10 @@ struct TailArgs {
   uint32_t round_prev_challenge[kMaxTailRounds];
   uint32_t start_batch_round;
   uint32_t num_tail_rounds;
-  uint32_t final_challenge_slot;
   uint32_t post_op_begin;
   uint32_t post_op_end;
-  uint32_t reserved;
 };
-static_assert(sizeof(TailArgs) == 248);
+static_assert(sizeof(TailArgs) == 240);
 
 __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs args) {
   BatchState& st = *args.state;
@@ -460,9 +458,7 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
           tm.terminal_out_slot == kAbsent) {
         continue;
       }
-      const uint32_t c_slot = tm.terminal_challenge_slot != kAbsent
-                                  ? tm.terminal_challenge_slot
-                                  : args.final_challenge_slot;
+      const uint32_t c_slot = tm.terminal_challenge_slot;
       if (c_slot == kAbsent) continue;
       const F128 r_final = args.data[c_slot];
       F128* const* src = tm.active_in_a ? tm.bank_a : tm.bank_b;
@@ -602,18 +598,11 @@ constexpr unsigned kGrindThreads = 128;
 constexpr unsigned kGrindBlocksPerSm = 2;
 
 __global__ void __launch_bounds__(kGrindThreads, kGrindBlocksPerSm)
-    bje_grind_kernel(const Command* ops, uint32_t begin, uint32_t index, F128* data,
-                      BatchState* state, uint32_t native_width, void* scratch) {
-  if (blockIdx.x == 0u) {
-    if (!state->sponge_initialized) {
-      init_sponge_from_data(state->sponge, data);
-      if (threadIdx.x == 0u) state->sponge_initialized = 1u;
-      __syncthreads();
-    }
-    for (uint32_t i = begin; i < index; ++i) {
-      if (__syncthreads_or(threadIdx.x == 0u && data[0].lo != 0)) break;
-      execute_op(ops[i], i, data, *state, native_width);
-    }
+    bje_grind_kernel(const Command* ops, uint32_t index, F128* data, BatchState* state,
+                     void* scratch) {
+  if (blockIdx.x == 0u && !state->sponge_initialized) {
+    init_sponge_from_data(state->sponge, data);
+    if (threadIdx.x == 0u) state->sponge_initialized = 1u;
   }
   auto grid = cooperative_groups::this_grid();
   grid.sync();
@@ -707,10 +696,10 @@ extern "C" int bje_schedule_ops(const bje::ScheduleOpsArgs* args, void* stream) 
   return int(cudaGetLastError());
 }
 
-extern "C" int bje_schedule_grind(const bje::Command* ops, uint32_t begin, uint32_t index,
-                                  bje::F128* data, bje::BatchState* state, uint32_t native_width,
-                                  void* scratch, uint32_t sms, uint32_t bits, void* stream) {
-  void* args[] = {&ops, &begin, &index, &data, &state, &native_width, &scratch};
+extern "C" int bje_schedule_grind(const bje::Command* ops, uint32_t index, bje::F128* data,
+                                  bje::BatchState* state, void* scratch, uint32_t sms,
+                                  uint32_t bits, void* stream) {
+  void* args[] = {&ops, &index, &data, &state, &scratch};
   const unsigned work =
       unsigned((bje::grind_chunk(bits) + bje::kGrindThreads - 1u) / bje::kGrindThreads);
   const uint64_t resident = uint64_t(sms) * bje::kGrindBlocksPerSm;
