@@ -665,7 +665,9 @@ impl NativesBufferIds {
                 .get(start..start + NIBBLE_TABLE)
                 .ok_or(ScheduleError::at(0, Failure::TableShape))?;
             live_words += table
-                .chunks_exact(64)
+                .as_chunks::<64>()
+                .0
+                .iter()
                 .filter(|word| word.iter().any(|&v| v != F128::default()))
                 .count();
         }
