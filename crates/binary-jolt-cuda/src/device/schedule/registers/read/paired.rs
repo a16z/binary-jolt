@@ -53,7 +53,7 @@ impl PairedReadSizes {
         let banked = paired_banked(log_t);
         Self {
             operands: cycles.div_ceil(4),
-            inc: cycles,
+            inc: cycles.div_ceil(2),
             directory: cycles.div_ceil(32),
             inc_hi: live_gf.div_ceil(2).max(1),
             inc_map: INC_MAP_FIELDS,

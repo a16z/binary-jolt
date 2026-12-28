@@ -45,8 +45,10 @@ const COEFFICIENTS: usize = 2;
 pub struct ValueSizes {
     /// Packed operands: four cycles a field.
     pub operands: usize,
-    /// The lifted increments, one a cycle.
+    /// Packed raw 64-bit increments: two cycles a field.
     pub inc: usize,
+    /// 8x256 bit-linear map for lifting raw increments.
+    pub inc_map: usize,
     /// [`value_constants`].
     pub constants: usize,
     /// Split `(lt, eq)` suffix tables per cycle round.
@@ -65,7 +67,8 @@ impl ValueSizes {
         let (cycles, banked) = (1usize << log_t, banked(log_t));
         Self {
             operands: cycles.div_ceil(4),
-            inc: cycles,
+            inc: cycles.div_ceil(2),
+            inc_map: INC_MAP_FIELDS,
             constants: COEFFICIENTS + (1 << bits) + log_t,
             lt: windows_end(&windows(log_t), 2),
             scratch: TAIL + 3 * 2,
@@ -96,6 +99,7 @@ pub fn value_constants(coefficients: [F128; 2], a_reg: &[F128], r_cycle: &[F128]
 pub struct ValueTables<T> {
     pub operands: T,
     pub inc: T,
+    pub inc_map: T,
     pub constants: T,
     pub lt: T,
     pub scratch: T,
@@ -110,6 +114,7 @@ impl<T: Copy> ValueTables<T> {
         [
             self.operands,
             self.inc,
+            self.inc_map,
             self.constants,
             self.lt,
             self.scratch,
@@ -163,6 +168,7 @@ impl<'a> RegistersValue<'a> {
         let mut checked = vec![
             (t.operands, s.operands, false),
             (t.inc, s.inc, false),
+            (t.inc_map, s.inc_map, false),
             (t.constants, s.constants, false),
             (t.lt, s.lt, false),
             (t.scratch, s.scratch, true),
@@ -204,7 +210,11 @@ impl<'a> RegistersValue<'a> {
         cycle: usize,
     ) -> Result<(i32, u8), Failure> {
         let t = &self.tables;
-        let (operands, inc) = (step.input(t.operands)?, step.input(t.inc)?);
+        let (operands, inc, inc_map) = (
+            step.input(t.operands)?,
+            step.input(t.inc)?,
+            step.input(t.inc_map)?,
+        );
         let (constants, lt) = (step.input(t.constants)?, step.input(t.lt)?);
         let scratch = step.input(t.scratch)?;
         let decoded = DECODED.min(self.plan.log_t());
@@ -232,6 +242,7 @@ impl<'a> RegistersValue<'a> {
             let decode = ValueDecodeArgs {
                 operands,
                 inc,
+                inc_map,
                 constants,
                 lt,
                 partials: scratch.cast_mut(),
@@ -335,7 +346,7 @@ impl PairedValueSizes {
         let (cycles, banked) = (1usize << log_t, paired_banked(log_t));
         Self {
             operands: cycles.div_ceil(4),
-            inc: cycles,
+            inc: cycles.div_ceil(2),
             directory: cycles.div_ceil(32),
             inc_hi: live_gf.div_ceil(2).max(1),
             inc_map: INC_MAP_FIELDS,

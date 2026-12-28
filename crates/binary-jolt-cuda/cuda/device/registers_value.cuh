@@ -17,7 +17,8 @@ constexpr uint32_t kValueDecoded = 3;
 
 struct ValueDecodeArgs {
   const uint32_t* operands;
-  const F128* inc;
+  const uint64_t* inc;
+  const F128* inc_map;
   const F128* constants;
   const F128* lt;
   F128* partials;
@@ -67,7 +68,7 @@ struct ValueTerminalArgs {
   uint32_t len;
 };
 
-static_assert(sizeof(ValueDecodeArgs) == 120, "ValueDecodeArgs layout");
+static_assert(sizeof(ValueDecodeArgs) == 128, "ValueDecodeArgs layout");
 static_assert(sizeof(ValueRoundArgs) == 112, "ValueRoundArgs layout");
 static_assert(sizeof(ValueMessageArgs) == 72, "ValueMessageArgs layout");
 static_assert(sizeof(ValueTerminalArgs) == 48, "ValueTerminalArgs layout");
@@ -253,32 +254,33 @@ __device__ __forceinline__ F128 bind_rd_pair(uint32_t packed0, uint32_t packed1,
 // `[Rd, S, U]` of cycle `j`.
 template <uint32_t BITS>
 __device__ __forceinline__ void value_cycle(const ValueDecodeArgs& a, const F128* weights,
-                                            uint64_t j, F128 (&v)[3]) {
+                                            const F128 (&inc_lut)[16][16], uint64_t j,
+                                            F128 (&v)[3]) {
   const uint32_t packed = a.operands[j];
   v[0] = weights[reg<BITS>(packed, 2)];
   v[1] = {uint64_t(!writes(packed)), 0};
-  v[2] = a.inc[j];
+  v[2] = lift_nibble_lut(inc_lut, a.inc[j]);
 }
 
 // Entry `e` of level `a.cycle`: its `2^cycle` cycles bound low first by `r0`, then `r1`.
 template <uint32_t BITS>
 __device__ __forceinline__ void value_entry(const ValueDecodeArgs& a, const F128* weights,
-                                            uint64_t e, F128 r0, F128 r1, F128 (&v)[3],
-                                            F128Mul mul) {
+                                            const F128 (&inc_lut)[16][16], uint64_t e, F128 r0,
+                                            F128 r1, F128 (&v)[3], F128Mul mul) {
   const uint64_t first = e << a.cycle;
   if (a.cycle == 0) {
-    value_cycle<BITS>(a, weights, first, v);
+    value_cycle<BITS>(a, weights, inc_lut, first, v);
     return;
   }
   const uint32_t p0 = a.operands[first], p1 = a.operands[first + 1];
   v[0] = bind_rd_pair<BITS>(p0, p1, weights, r0, mul);
   v[1] = bind_store_pair(!writes(p0), !writes(p1), r0);
-  v[2] = bind_if_diff(a.inc[first], a.inc[first + 1], r0, mul);
+  v[2] = bind_u64_pair(a.inc[first], a.inc[first + 1], r0, inc_lut, mul);
   if (a.cycle == 1) return;
   const uint32_t p2 = a.operands[first + 2], p3 = a.operands[first + 3];
   const F128 hi0 = bind_rd_pair<BITS>(p2, p3, weights, r0, mul);
   const F128 hi1 = bind_store_pair(!writes(p2), !writes(p3), r0);
-  const F128 hi2 = bind_if_diff(a.inc[first + 2], a.inc[first + 3], r0, mul);
+  const F128 hi2 = bind_u64_pair(a.inc[first + 2], a.inc[first + 3], r0, inc_lut, mul);
   v[0] = bind_if_diff(v[0], hi0, r1, mul);
   v[1] = bind_if_diff(v[1], hi1, r1, mul);
   v[2] = bind_if_diff(v[2], hi2, r1, mul);
@@ -292,9 +294,11 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   static_assert(CYCLE <= 2, "value_decode supports cycle 0, 1, or 2");
   __shared__ F128 weights[File<BITS>::REGISTERS];
   __shared__ F128 warp_totals[kWarps][8];
+  __shared__ F128 inc_lut[16][16];
   const uint32_t t = threadIdx.x, warp = t >> 5, lane = t & 31;
   if (t < File<BITS>::REGISTERS) weights[t] = a.constants[2 + t];
   if (lane < 8u) warp_totals[warp][lane] = {0, 0};
+  build_nibble_lut_map(a.inc_map, inc_lut);
   __syncthreads();
   const F128 c_val = a.constants[0], c_final = a.constants[1];
   const F128 r0 = CYCLE > 0 ? *a.bound[0] : F128{0, 0};
@@ -320,11 +324,15 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         const uint64_t elem_base = 2 * pair_base;
         uint32_t p0, p1;
         pair_32_u32(a.operands[elem_base + lane], a.operands[elem_base + 32 + lane], lane, p0, p1);
-        F128 u0, u1;
-        pair_32(a.inc[elem_base + lane], a.inc[elem_base + 32 + lane], lane, u0, u1);
-        const uint64_t lo = a.lo_offset + 2 * (i & lo_mask);
-        value_pair_cycle0_hoisted<BITS>(p0, p1, u0, u1, weights, a.lt[lo], a.lt[lo + 1], gp, ga,
-                                        gb, mul);
+        uint64_t w0, w1;
+        pair_32_u64(a.inc[elem_base + lane], a.inc[elem_base + 32 + lane], lane, w0, w1);
+        if ((writes(p0) || writes(p1)) && (w0 | w1) != 0) {
+          const F128 u0 = lift_nibble_lut(inc_lut, w0);
+          const F128 u1 = lift_nibble_lut(inc_lut, w1);
+          const uint64_t lo = a.lo_offset + 2 * (i & lo_mask);
+          value_pair_cycle0_hoisted<BITS>(p0, p1, u0, u1, weights, a.lt[lo], a.lt[lo + 1], gp, ga,
+                                          gb, mul);
+        }
       } else if constexpr (CYCLE == 1) {
         const auto* op_pairs = reinterpret_cast<const uint2*>(a.operands);
         const uint64_t out_base = 2 * pair_base;
@@ -336,8 +344,9 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
                 bind_rd_pair<BITS>(op1.x, op1.y, weights, r0, mul), lane, low[0], high[0]);
         pair_32(bind_store_pair(!writes(op0.x), !writes(op0.y), r0),
                 bind_store_pair(!writes(op1.x), !writes(op1.y), r0), lane, low[1], high[1]);
-        pair_32(bind_half_32(a.inc, elem_base, r0, lane, mul),
-                bind_half_32(a.inc, elem_base + 64, r0, lane, mul), lane, low[2], high[2]);
+        pair_32(bind_half_32_raw(a.inc, elem_base, r0, lane, inc_lut, mul),
+                bind_half_32_raw(a.inc, elem_base + 64, r0, lane, inc_lut, mul), lane, low[2],
+                high[2]);
         const uint64_t lo = a.lo_offset + 2 * (i & lo_mask);
         value_pair_hoisted(low, high, a.lt[lo], a.lt[lo + 1], gp, ga, gb, mul);
       } else {
@@ -366,8 +375,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
           a.out[1][out_base + 32 + lane] = s1;
         }
         pair_32(s0, s1, lane, low[1], high[1]);
-        const F128 u0 = bind_quarter_32(a.inc, elem_base, r0, r1, lane, mul);
-        const F128 u1 = bind_quarter_32(a.inc, elem_base + 128, r0, r1, lane, mul);
+        const F128 u0 = bind_quarter_32_raw(a.inc, elem_base, r0, r1, lane, inc_lut, mul);
+        const F128 u1 = bind_quarter_32_raw(a.inc, elem_base + 128, r0, r1, lane, inc_lut, mul);
         if (store_out) {
           a.out[2][out_base + lane] = u0;
           a.out[2][out_base + 32 + lane] = u1;
@@ -409,7 +418,9 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 template <uint32_t BITS>
 __global__ void value_decode_fallback(ValueDecodeArgs a, F128Mul mul) {
   __shared__ F128 weights[File<BITS>::REGISTERS];
+  __shared__ F128 inc_lut[16][16];
   if (threadIdx.x < File<BITS>::REGISTERS) weights[threadIdx.x] = a.constants[2 + threadIdx.x];
+  build_nibble_lut_map(a.inc_map, inc_lut);
   __syncthreads();
   const F128 c_val = a.constants[0], c_final = a.constants[1];
   const F128 r0 = a.cycle > 0 ? *a.bound[0] : F128{0, 0};
@@ -417,14 +428,15 @@ __global__ void value_decode_fallback(ValueDecodeArgs a, F128Mul mul) {
   F128Accumulator sums[8];
   for (uint64_t i = global_thread(); i < a.pairs; i += grid_stride()) {
     if (a.cycle == 0 && a.out[0] == nullptr) {
-      value_pair_cycle0<BITS>(a.operands[2 * i], a.operands[2 * i + 1], a.inc[2 * i],
-                              a.inc[2 * i + 1], weights, c_val, c_final, a.lt, a.lo_offset,
-                              a.hi_offset, a.lo_bits, i, sums, mul);
+      value_pair_cycle0<BITS>(a.operands[2 * i], a.operands[2 * i + 1],
+                              lift_nibble_lut(inc_lut, a.inc[2 * i]),
+                              lift_nibble_lut(inc_lut, a.inc[2 * i + 1]), weights, c_val, c_final,
+                              a.lt, a.lo_offset, a.hi_offset, a.lo_bits, i, sums, mul);
       continue;
     }
     F128 low[3], high[3];
-    value_entry<BITS>(a, weights, 2 * i, r0, r1, low, mul);
-    value_entry<BITS>(a, weights, 2 * i + 1, r0, r1, high, mul);
+    value_entry<BITS>(a, weights, inc_lut, 2 * i, r0, r1, low, mul);
+    value_entry<BITS>(a, weights, inc_lut, 2 * i + 1, r0, r1, high, mul);
     if (a.out[0] != nullptr) {
 #pragma unroll
       for (int k = 0; k < 3; ++k) {
@@ -526,7 +538,7 @@ constexpr uint32_t kPairedValueOpenings = 5;
 
 struct PairedValueDecodeArgs {
   const uint32_t* operands;
-  const F128* inc;
+  const uint64_t* inc;
   const F128* directory;
   const uint64_t* inc_hi;
   const F128* inc_map;
@@ -616,59 +628,65 @@ __device__ __forceinline__ void paired_value_pair(const F128 (&low)[5], const F1
 
 template <uint32_t BITS>
 __device__ __forceinline__ void paired_value_cycle(const PairedValueDecodeArgs& a,
-                                                   const F128* weights, uint64_t j, F128 (&v)[5]) {
+                                                   const F128* weights,
+                                                   const F128 (&inc_lut)[16][16], uint64_t j,
+                                                   F128 (&v)[5]) {
   const uint32_t packed = a.operands[j];
   const uint32_t rd = reg<BITS>(packed, 2);
   v[0] = weights[rd];
   v[1] = {uint64_t(!writes(packed)), 0};
-  v[2] = a.inc[j];
+  v[2] = lift_nibble_lut(inc_lut, a.inc[j]);
   v[3] = weights[rd ^ 1u];
-  v[4] = is_pair(packed) ? load_inc_hi(a.directory, a.inc_hi, a.inc_map, j, a.live_gf) : F128{0, 0};
+  v[4] = is_pair(packed) ? load_inc_hi(a.directory, a.inc_hi, inc_lut, j, a.live_gf) : F128{0, 0};
 }
 
 template <uint32_t BITS>
 __device__ __forceinline__ void paired_value_pair2(const PairedValueDecodeArgs& a,
-                                                   const F128* weights, uint64_t first, F128 r0,
-                                                   F128 (&v)[5], F128Mul mul) {
+                                                   const F128* weights,
+                                                   const F128 (&inc_lut)[16][16], uint64_t first,
+                                                   F128 r0, F128 (&v)[5], F128Mul mul) {
   const uint32_t p0 = a.operands[first], p1 = a.operands[first + 1];
   const uint32_t rd0 = reg<BITS>(p0, 2), rd1 = reg<BITS>(p1, 2);
   v[0] = rd0 == rd1 ? weights[rd0] : bind(weights[rd0], weights[rd1], r0, mul);
   v[1] = bind_store_pair(!writes(p0), !writes(p1), r0);
-  v[2] = bind_if_diff(a.inc[first], a.inc[first + 1], r0, mul);
+  v[2] = bind_u64_pair(a.inc[first], a.inc[first + 1], r0, inc_lut, mul);
   v[3] = rd0 == rd1 ? weights[rd0 ^ 1u] : bind(weights[rd0 ^ 1u], weights[rd1 ^ 1u], r0, mul);
   const F128 h0 =
-      is_pair(p0) ? load_inc_hi(a.directory, a.inc_hi, a.inc_map, first, a.live_gf) : F128{0, 0};
-  const F128 h1 = is_pair(p1) ? load_inc_hi(a.directory, a.inc_hi, a.inc_map, first + 1, a.live_gf)
+      is_pair(p0) ? load_inc_hi(a.directory, a.inc_hi, inc_lut, first, a.live_gf) : F128{0, 0};
+  const F128 h1 = is_pair(p1) ? load_inc_hi(a.directory, a.inc_hi, inc_lut, first + 1, a.live_gf)
                               : F128{0, 0};
   v[4] = bind_if_diff(h0, h1, r0, mul);
 }
 
 template <uint32_t BITS>
 __device__ __forceinline__ void paired_value_quad(const PairedValueDecodeArgs& a,
-                                                  const F128* weights, uint64_t first, F128 r0,
-                                                  F128 r1, F128 (&v)[5], F128Mul mul) {
+                                                  const F128* weights,
+                                                  const F128 (&inc_lut)[16][16], uint64_t first,
+                                                  F128 r0, F128 r1, F128 (&v)[5], F128Mul mul) {
   F128 x[5], y[5];
-  paired_value_pair2<BITS>(a, weights, first, r0, x, mul);
-  paired_value_pair2<BITS>(a, weights, first + 2, r0, y, mul);
+  paired_value_pair2<BITS>(a, weights, inc_lut, first, r0, x, mul);
+  paired_value_pair2<BITS>(a, weights, inc_lut, first + 2, r0, y, mul);
 #pragma unroll
   for (int k = 0; k < 5; ++k) v[k] = bind_if_diff(x[k], y[k], r1, mul);
 }
 
 template <uint32_t BITS>
 __device__ __forceinline__ void paired_value_entry(const PairedValueDecodeArgs& a,
-                                                   const F128* weights, uint64_t e, F128 r0,
-                                                   F128 r1, F128 r2, F128 (&v)[5], F128Mul mul) {
+                                                   const F128* weights,
+                                                   const F128 (&inc_lut)[16][16], uint64_t e,
+                                                   F128 r0, F128 r1, F128 r2, F128 (&v)[5],
+                                                   F128Mul mul) {
   const uint64_t first = e << a.cycle;
   if (a.cycle == 0) {
-    paired_value_cycle<BITS>(a, weights, first, v);
+    paired_value_cycle<BITS>(a, weights, inc_lut, first, v);
   } else if (a.cycle == 1) {
-    paired_value_pair2<BITS>(a, weights, first, r0, v, mul);
+    paired_value_pair2<BITS>(a, weights, inc_lut, first, r0, v, mul);
   } else if (a.cycle == 2) {
-    paired_value_quad<BITS>(a, weights, first, r0, r1, v, mul);
+    paired_value_quad<BITS>(a, weights, inc_lut, first, r0, r1, v, mul);
   } else {
     F128 x[5], y[5];
-    paired_value_quad<BITS>(a, weights, first, r0, r1, x, mul);
-    paired_value_quad<BITS>(a, weights, first + 4, r0, r1, y, mul);
+    paired_value_quad<BITS>(a, weights, inc_lut, first, r0, r1, x, mul);
+    paired_value_quad<BITS>(a, weights, inc_lut, first + 4, r0, r1, y, mul);
 #pragma unroll
     for (int k = 0; k < 5; ++k) v[k] = bind_if_diff(x[k], y[k], r2, mul);
   }
@@ -677,7 +695,9 @@ __device__ __forceinline__ void paired_value_entry(const PairedValueDecodeArgs& 
 template <uint32_t BITS>
 __global__ void paired_value_decode(PairedValueDecodeArgs a, F128Mul mul) {
   __shared__ F128 weights[File<BITS>::REGISTERS];
+  __shared__ F128 inc_lut[16][16];
   if (threadIdx.x < File<BITS>::REGISTERS) weights[threadIdx.x] = a.constants[2 + threadIdx.x];
+  build_nibble_lut_map(a.inc_map, inc_lut);
   __syncthreads();
   const F128 c_val = a.constants[0], c_final = a.constants[1];
   const F128 r0 = a.cycle > 0 ? *a.bound[0] : F128{0, 0};
@@ -686,8 +706,8 @@ __global__ void paired_value_decode(PairedValueDecodeArgs a, F128Mul mul) {
   F128Accumulator sums[8];
   for (uint64_t i = global_thread(); i < a.pairs; i += grid_stride()) {
     F128 low[5], high[5];
-    paired_value_entry<BITS>(a, weights, 2 * i, r0, r1, r2, low, mul);
-    paired_value_entry<BITS>(a, weights, 2 * i + 1, r0, r1, r2, high, mul);
+    paired_value_entry<BITS>(a, weights, inc_lut, 2 * i, r0, r1, r2, low, mul);
+    paired_value_entry<BITS>(a, weights, inc_lut, 2 * i + 1, r0, r1, r2, high, mul);
     if (a.out[0] != nullptr) {
 #pragma unroll
       for (int k = 0; k < 5; ++k) {

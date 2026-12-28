@@ -31,7 +31,7 @@ use super::launch::{
 };
 use super::{
     admit, chunking, draws, field, grid, round_windows, split_equality, windows_end, writes_a,
-    Member, MemberPlan, MemberStep, Slots, MAX_BLOCKS, MAX_CHUNKS, WARPS,
+    Member, MemberPlan, MemberStep, Slots, INC_MAP_FIELDS, MAX_BLOCKS, MAX_CHUNKS, WARPS,
 };
 use crate::device::schedule::ScheduleError;
 use crate::device::DeviceTable;
@@ -58,8 +58,10 @@ const COEFFICIENTS: usize = 3;
 pub struct ReadSizes {
     /// Packed operands: four cycles a field.
     pub operands: usize,
-    /// The lifted increments, one a cycle.
+    /// Packed raw 64-bit increments: two cycles a field.
     pub inc: usize,
+    /// 8x256 bit-linear map for lifting raw increments.
+    pub inc_map: usize,
     /// [`read_constants`].
     pub constants: usize,
     /// [`read_equality`].
@@ -81,7 +83,8 @@ impl ReadSizes {
         let banked = banked(log_t);
         Self {
             operands: cycles.div_ceil(4),
-            inc: cycles,
+            inc: cycles.div_ceil(2),
+            inc_map: INC_MAP_FIELDS,
             constants: COEFFICIENTS + registers + log_t,
             eq: windows_end(&windows(log_t), 1),
             checkpoints: (chunking(log_t).0 + 1) * registers,
@@ -169,6 +172,7 @@ pub fn read_equality(r_cycle: &[F128]) -> Vec<F128> {
 pub struct ReadTables<T> {
     pub operands: T,
     pub inc: T,
+    pub inc_map: T,
     pub constants: T,
     pub eq: T,
     pub checkpoints: T,
@@ -178,8 +182,14 @@ pub struct ReadTables<T> {
 }
 
 impl<T> ReadTables<T> {
-    pub(super) fn sources(self) -> [T; 4] {
-        [self.operands, self.inc, self.constants, self.eq]
+    pub(super) fn sources(self) -> [T; 5] {
+        [
+            self.operands,
+            self.inc,
+            self.inc_map,
+            self.constants,
+            self.eq,
+        ]
     }
 
     pub(super) fn workspace(self, log_t: usize) -> impl Iterator<Item = T> {
@@ -196,6 +206,7 @@ impl<T: Copy> ReadTables<T> {
         let lengths = ReadTables {
             operands: sizes.operands,
             inc: sizes.inc,
+            inc_map: sizes.inc_map,
             constants: sizes.constants,
             eq: sizes.eq,
             checkpoints: sizes.checkpoints,
@@ -225,6 +236,7 @@ impl<T: Copy> ReadTables<T> {
 struct Leased {
     operands: *const c_void,
     inc: *const c_void,
+    inc_map: *const c_void,
     constants: *const c_void,
     eq: *const c_void,
     checkpoints: *const c_void,
@@ -452,6 +464,7 @@ impl<'a> RegistersRead<'a> {
         Ok(Leased {
             operands: step.input(t.operands)?,
             inc: step.input(t.inc)?,
+            inc_map: step.input(t.inc_map)?,
             constants: step.input(t.constants)?,
             eq: step.input(t.eq)?,
             checkpoints: step.input(t.checkpoints)?,
@@ -481,6 +494,7 @@ impl<'a> RegistersRead<'a> {
         let scan = ScanArgs {
             operands: l.operands,
             inc: l.inc,
+            inc_map: l.inc_map,
             checkpoints: l.checkpoints,
             eq: l.eq,
             coefficients: l.constants,
@@ -514,6 +528,7 @@ impl<'a> RegistersRead<'a> {
             let deltas = DeltasArgs {
                 operands: l.operands,
                 inc: l.inc,
+                inc_map: l.inc_map,
                 initial: field(l.constants, COEFFICIENTS),
                 checkpoints: l.checkpoints.cast_mut(),
                 chunks: chunks as u64,
@@ -590,6 +605,7 @@ impl<'a> RegistersRead<'a> {
             let decode = DecodeArgs {
                 operands: l.operands,
                 inc: l.inc,
+                inc_map: l.inc_map,
                 checkpoints: l.checkpoints,
                 coefficients: l.constants,
                 eq: l.eq,

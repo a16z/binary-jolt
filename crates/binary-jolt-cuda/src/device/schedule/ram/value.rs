@@ -28,6 +28,7 @@ use super::{
 use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status};
 use crate::device::schedule::outer::{equality, Slots, Table};
+use crate::device::schedule::registers::INC_MAP_FIELDS;
 use crate::device::schedule::ScheduleError;
 use crate::device::{DeviceTable, ProofContext};
 
@@ -221,8 +222,10 @@ pub struct ValueTables<'a> {
     /// The checked trace over the plan's rounds; its address bits are those
     /// of `a_ram`.
     pub trace: &'a RamTrace,
-    /// The lifted increment per cycle.
+    /// Packed raw 64-bit increments, two cycles a field.
     pub inc: &'a DeviceTable<F128>,
+    /// 8x256 bit-linear map for lifting raw increments.
+    pub inc_map: &'a DeviceTable<F128>,
     /// The point table of [`super::point_table`] at `a_ram`.
     pub weights: &'a DeviceTable<F128>,
     /// [`SCRATCH_FIELDS`] fields this run owns.
@@ -239,6 +242,7 @@ pub(crate) struct ValueRegions<T> {
     pub(crate) params: T,
     pub(crate) trace: T,
     pub(crate) inc: T,
+    pub(crate) inc_map: T,
     pub(crate) weights: T,
     pub(crate) scratch: T,
     pub(crate) address_bits: usize,
@@ -253,6 +257,7 @@ impl<T: Table> ValueRegions<T> {
             self.params,
             self.trace,
             self.inc,
+            self.inc_map,
             self.weights,
             self.scratch,
         ])
@@ -301,7 +306,10 @@ impl<T: Table> ValueRegions<T> {
             && fields(self.trace)
                 .checked_mul(2)
                 .is_some_and(|n| n >= cycles)
-            && fields(self.inc) >= cycles
+            && fields(self.inc)
+                .checked_mul(2)
+                .is_some_and(|n| n >= cycles)
+            && fields(self.inc_map) == INC_MAP_FIELDS
             && (1..=MAX_POINT_BITS).contains(&self.address_bits)
             && fields(self.weights) >= point_fields(self.address_bits)
             && disjoint(self.all().map(Table::region))
@@ -463,6 +471,7 @@ impl<'a, T: Table> ValueCore<'a, T> {
             params: step.input(tables.params)?,
             trace: step.input(tables.trace)?,
             inc: step.input(tables.inc)?,
+            inc_map: step.input(tables.inc_map)?,
             weights: step.input(tables.weights)?,
             challenge0,
             shared_su,
@@ -549,6 +558,7 @@ impl<'a> FoldedValue<'a> {
             params: tables.params,
             trace: tables.trace.table(),
             inc: tables.inc,
+            inc_map: tables.inc_map,
             weights: tables.weights,
             scratch: tables.scratch,
             address_bits: tables.trace.address_bits(),
@@ -575,6 +585,7 @@ impl<'a> FoldedValue<'a> {
             params: tables.params,
             trace: tables.trace.table(),
             inc: tables.inc,
+            inc_map: tables.inc_map,
             weights: tables.weights,
             scratch: tables.scratch,
             address_bits: tables.trace.address_bits(),

@@ -67,14 +67,14 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
     let mut shape = Shape::new(LOG_T as u32, 1, Vec::new());
     let layout = AddressLayout::declare(&mut shape, LOG_T, BITS, 0..=0)?;
     let [trace_id, initial_id, ranges_id, gamma_id, lift_id, inc_id, fault_id, point_id] =
-        [t / 2, seeds.len(), 1, 1, 64, t, 1, BITS].map(|len| shape.table(len, 0..=0));
+        [t / 2, seeds.len(), 1, 1, 64, t / 2, 1, BITS].map(|len| shape.table(len, 0..=0));
     let [old_id, raw_id] = [t; 2].map(|len| shape.table(len, 0..=0));
     let [w0_id, w1_id, binc_id] = [t / 4; 3].map(|len| shape.table(len, 0..=0));
     let ctx = Device::new(0, &shape)?.begin()?;
     let old_table = DeviceTable::from_host(&ctx, old_id?, &old)?;
-    let lifted: Vec<_> = delta
-        .iter()
-        .map(|&d| F128::from_raw(u128::from(d & 1)))
+    let packed_inc: Vec<_> = delta
+        .chunks_exact(2)
+        .map(|c| F128::from_raw(u128::from(c[0]) | (u128::from(c[1]) << 64)))
         .collect();
     let delta = DeviceTable::from_host(&ctx, raw_id?, &delta)?;
     let fault = DeviceTable::from_host(&ctx, fault_id?, &[ZERO])?;
@@ -89,7 +89,7 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
         initial: &RamInitial::upload(&ctx, initial_id?, seeds, BITS)?,
         ranges: &RamRanges::upload(&ctx, ranges_id?, &[], BITS)?,
         gamma: &DeviceTable::from_host(&ctx, gamma_id?, &[ZERO])?,
-        inc: &DeviceTable::from_host(&ctx, inc_id?, &lifted)?,
+        inc: &DeviceTable::from_host(&ctx, inc_id?, &packed_inc)?,
         lift: &DeviceTable::from_host(&ctx, lift_id?, &weights)?,
         ports: None,
         compact_weights: None,
@@ -228,7 +228,7 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
     let mut shape = Shape::new(LOG_T as u32, 1, Vec::new());
     let layout = AddressLayout::declare(&mut shape, LOG_T, BITS, 0..=0)?;
     let [trace_id, initial_id, ranges_id, gamma_id, lift_id, inc_id, fault_id] =
-        [t / 2, seeds.len(), 1, 1, 64, t, 1].map(|len| shape.table(len, 0..=0));
+        [t / 2, seeds.len(), 1, 1, 64, t / 2, 1].map(|len| shape.table(len, 0..=0));
     let [old_id, raw_id] = [t; 2].map(|len| shape.table(len, 0..=0));
     let [w0_id, w1_id, binc_id] = [t / 4; 3].map(|len| shape.table(len, 0..=0));
     let ctx = Device::new(0, &shape)?.begin()?;
@@ -246,7 +246,7 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
         initial: &RamInitial::upload(&ctx, initial_id?, &seeds, BITS)?,
         ranges: &RamRanges::upload(&ctx, ranges_id?, &[], BITS)?,
         gamma: &DeviceTable::from_host(&ctx, gamma_id?, &[ZERO])?,
-        inc: &DeviceTable::from_host(&ctx, inc_id?, &vec![ZERO; t])?,
+        inc: &DeviceTable::from_host(&ctx, inc_id?, &vec![ZERO; t / 2])?,
         lift: &DeviceTable::from_host(&ctx, lift_id?, &weights)?,
         ports: None,
         compact_weights: None,

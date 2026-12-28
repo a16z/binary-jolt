@@ -24,9 +24,7 @@ pub use read::{
     PairedReadTables, PairedRegistersRead, ReadSizes, ReadTables, RegistersRead,
 };
 pub use source::validate_directory_live_gf;
-pub(crate) use source::{
-    directory_from, gather_operands, increments_from, lift_inc, INC_MAP_FIELDS,
-};
+pub(crate) use source::{directory_from, gather_operands, increments_from, INC_MAP_FIELDS};
 pub use value::{
     value_constants, PairedRegistersValue, PairedValueSizes, PairedValueTables, RegistersValue,
     ValueSizes, ValueTables,

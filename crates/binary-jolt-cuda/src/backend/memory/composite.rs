@@ -25,7 +25,7 @@ use super::CudaSession;
 use crate::device::schedule::ram::batch::{Batch, BoundMember};
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
 use crate::device::schedule::registers::{
-    gather_operands, lift_inc, pack_paired_operands, INC_MAP_FIELDS,
+    gather_operands, pack_paired_operands, INC_MAP_FIELDS,
 };
 use crate::device::schedule::ScheduleError;
 use crate::device::{
@@ -357,7 +357,6 @@ pub(super) struct SourceLayout {
     pair: Option<PairLayout>,
     operands: TableId<F128>,
     static_operands: TableId<F128>,
-    inc: TableId<F128>,
     inc_map: TableId<F128>,
     log_t: usize,
     ram_bits: usize,
@@ -368,6 +367,7 @@ pub(super) struct SourceTables {
     pub(super) pair: Option<PairSource>,
     pub(super) operands: DeviceTable<F128>,
     pub(super) inc: DeviceTable<F128>,
+    pub(super) inc_map: DeviceTable<F128>,
     pub(super) trace: RamTrace,
 }
 
@@ -398,7 +398,6 @@ impl SourceLayout {
                 bytecode_capacity.div_ceil(4),
                 live.clone(),
             )?,
-            inc: shape.table(cycles, live.clone())?,
             inc_map: shape.table(INC_MAP_FIELDS, live)?,
             log_t,
             ram_bits,
@@ -464,11 +463,11 @@ impl SourceLayout {
         }
         .map_err(device_error)?;
         let map = self.inc_map(ctx, r_bit)?;
-        let inc = lift_inc(ctx, raw, &map, self.inc).map_err(device_error)?;
+        let inc = raw.ordered_fields();
         let pair = self
             .pair
             .as_ref()
-            .map(|layout| layout.prepare(ctx, witness, map))
+            .map(|layout| layout.prepare(ctx, witness, map.clone()))
             .transpose()
             .map_err(device_error)?;
         let operands = gather_operands(
@@ -484,6 +483,7 @@ impl SourceLayout {
             pair,
             operands,
             inc,
+            inc_map: map,
             trace: trace.clone(),
         })
     }

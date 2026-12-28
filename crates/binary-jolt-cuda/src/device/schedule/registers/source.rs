@@ -141,39 +141,6 @@ pub(crate) fn gather_operands(
     Ok(out.into_read_only())
 }
 
-pub(crate) fn lift_inc(
-    ctx: &ProofContext,
-    words: &DeviceTable<u64>,
-    map: &DeviceTable<F128>,
-    output: TableId<F128>,
-) -> Result<DeviceTable<F128>, ScheduleError> {
-    if map.len() != INC_MAP_FIELDS {
-        return Err(ScheduleError::at(0, Failure::TableShape));
-    }
-    let out = ctx.reserve(output, words.len())?;
-    let lease = words.ordered_fields();
-    ctx.launch(
-        "bjg_memory_lift_inc",
-        [&lease, map, &out].into_iter(),
-        |stream| {
-            #[cfg(feature = "cuda")]
-            crate::device::telemetry::called("bjg_memory_lift_inc");
-            // SAFETY: the launch tracks each table use. The map has one entry
-            // per byte value at each position and out has one field per word.
-            unsafe {
-                bjg_memory_lift_inc(
-                    words.device().cast(),
-                    map.device(),
-                    out.device_mut(),
-                    words.len() as u64,
-                    stream,
-                )
-            }
-        },
-    )?;
-    Ok(out.into_read_only())
-}
-
 #[cfg(feature = "cuda")]
 extern "C" {
     fn bjg_memory_gather_operands(
@@ -185,14 +152,6 @@ extern "C" {
         slots: u64,
         stream: Handle,
     ) -> Status;
-
-    fn bjg_memory_lift_inc(
-        words: *const u64,
-        map: *const c_void,
-        out: Handle,
-        cycles: u64,
-        stream: Handle,
-    ) -> Status;
 }
 
 #[cfg(not(feature = "cuda"))]
@@ -202,17 +161,6 @@ unsafe fn bjg_memory_gather_operands(
     _: Handle,
     _: u64,
     _: u64,
-    _: u64,
-    _: Handle,
-) -> Status {
-    ERROR_NO_DEVICE
-}
-
-#[cfg(not(feature = "cuda"))]
-unsafe fn bjg_memory_lift_inc(
-    _: *const u64,
-    _: *const c_void,
-    _: Handle,
     _: u64,
     _: Handle,
 ) -> Status {

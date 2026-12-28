@@ -121,7 +121,9 @@ impl<T: Table> CycleRegions<T> {
             && fields(self.trace)
                 .checked_mul(2)
                 .is_some_and(|n| n >= cycles)
-            && fields(self.inc) >= cycles
+            && fields(self.inc)
+                .checked_mul(2)
+                .is_some_and(|n| n >= cycles)
             && fields(self.lift) == 64
             && fields(self.gamma) >= 1
             && u32::try_from(fields(self.ranges)).is_ok()
@@ -141,7 +143,7 @@ impl<T: Table> CycleRegions<T> {
             weights: step.input(self.table)?,
             chunks: step.input(self.chunks)?,
             entries: 1 << rounds,
-            start: 0,
+            start: step.input(self.lift)?.addr() as u64,
             end: 0,
             point_lo: point_lo_bits(self.address_bits) as u32,
             kind: CYCLE,

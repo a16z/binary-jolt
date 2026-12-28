@@ -264,7 +264,7 @@ impl AddressLayout {
             || tables.trace.log_t() != cycles.ilog2() as usize
             || r_cycle.len() != tables.trace.log_t()
             || tables.ranges.table().len() > MAX_RANGES
-            || tables.inc.len() < cycles
+            || tables.inc.len().checked_mul(2).is_none_or(|n| n < cycles)
             || tables.gamma.len() != 1
             || tables.lift.len() != 64
             || tables.compact_weights.is_some_and(|w| w.len() < cycles / 2)

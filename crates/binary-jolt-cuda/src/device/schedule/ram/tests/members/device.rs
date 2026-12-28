@@ -196,8 +196,9 @@ fn device_value_rounds_match_the_cpu_core() {
             params: &t[8],
             trace: &trace,
             inc: &t[9],
-            weights: &t[10],
-            scratch: &t[11],
+            inc_map: &t[10],
+            weights: &t[11],
+            scratch: &t[12],
         };
         let producer = FoldedValue::new(&plan, tables, case.windows.clone()).unwrap();
         assert_device_run(case, &schedule, &uploaded, &producer);

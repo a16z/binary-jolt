@@ -28,6 +28,7 @@ impl ReadRegisters {
                 ReadTables {
                     operands: &source.operands,
                     inc: &source.inc,
+                    inc_map: &source.inc_map,
                     constants,
                     eq,
                     checkpoints,

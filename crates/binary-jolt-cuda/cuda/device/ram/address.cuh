@@ -109,8 +109,16 @@ __device__ __forceinline__ F128 global16(const RamArgs& a, uint64_t address, con
 }
 __device__ __forceinline__ F128 delta16(const RamArgs& a, uint64_t r) {
   const bool port = is_occupied(a) && ((r & TAGGED_ROW) != 0);
-  const F128* deltas = port ? reinterpret_cast<const F128*>(a.ports.deltas) : f16(a, 8);
-  return deltas[rec_ref(r)];
+  if (port) return reinterpret_cast<const F128*>(a.ports.deltas)[rec_ref(r)];
+  const uint64_t raw = u64(a, 8)[rec_ref(r)];
+  return raw ? lift(f16(a, 13), raw) : F128{0, 0};
+}
+__device__ __forceinline__ F128 delta16_lut(const RamArgs& a, uint64_t r,
+                                            const F128 (&inc_lut)[16][16]) {
+  const bool port = is_occupied(a) && ((r & TAGGED_ROW) != 0);
+  if (port) return reinterpret_cast<const F128*>(a.ports.deltas)[rec_ref(r)];
+  const uint64_t raw = u64(a, 8)[rec_ref(r)];
+  return raw ? lift_nibble_lut(inc_lut, raw) : F128{0, 0};
 }
 
 __device__ __forceinline__ void atomic_xor_u64(uint64_t* out, uint64_t value) {
@@ -1131,6 +1139,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   const auto& raw = ext.stage.raw;
 
   __shared__ F128 sums[1024];
+  __shared__ F128 inc_lut[16][16];
   constexpr unsigned full = 0xffffffffu;
   const unsigned tid = threadIdx.x, lane = tid & 31;
   const unsigned below = (1u << lane) - 1;
@@ -1144,6 +1153,10 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   const bool p_tab = (flags & kFlagProtTable) != 0;
   const bool occ = is_occupied(a);
   const bool raw_phase0 = (raw.native_old != 0) && (a.x[0] == 0);
+  if (!raw_phase0) {
+    build_nibble_lut_64(f16(a, 13), inc_lut);
+    __syncthreads();
+  }
   F128* prot_phase = p_tab ? (ext.buf_inc + uint64_t(meta[1])) : nullptr;
 
   for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
@@ -1187,7 +1200,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
         }
         const F128 inc = stored
                              ? (raw_phase0 ? F128{native_delta_at(raw, rec_ref(rec)), 0}
-                                           : delta16(a, rec))
+                                           : delta16_lut(a, rec, inc_lut))
                              : F128{0, 0};
         const F128 base_inc = (stored && a.x[0]) ? mul(inc, low_eq) : inc;
         if (stored && i_mat) {
@@ -2216,7 +2229,10 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
     }
   } else {
     extern __shared__ F128 bit_eq[];
+    __shared__ F128 inc_lut[16][16];
     build_bit_eq(ext.stage.controls, a, mul, bit_eq);
+    build_nibble_lut_64(f16(a, 13), inc_lut);
+    __syncthreads();
     const uint64_t live = live_blocks(a);
     const uint64_t* records = records_mut(a);
     const unsigned phase_start = a.x[0], r_shift = a.x[2];
@@ -2253,7 +2269,8 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
         if (!rec_store(rec) || (occ && (rec & TAGGED_ROW))) continue;
         const uint64_t addr = rec_addr(a, rec);
         const unsigned target = unsigned(addr >> r_shift) & proj_mask;
-        const F128 inc = (phase_start == 0 && i_mat) ? ext.buf_inc[rec_ref(rec)] : delta16(a, rec);
+        const F128 inc =
+            (phase_start == 0 && i_mat) ? ext.buf_inc[rec_ref(rec)] : delta16_lut(a, rec, inc_lut);
         const F128 beq = bit ? bit_eq[(addr >> phase_start) & bit_mask] : F128{1, 0};
         const F128 weight = load_row_weight(ext, a, i, rec, addr, w_mat, r_shift, bit, beq, mul);
         const F128 term = mul(inc, weight);

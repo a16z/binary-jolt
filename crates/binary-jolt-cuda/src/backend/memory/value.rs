@@ -164,6 +164,7 @@ impl ValueRegisters {
                 RegisterValueTables {
                     operands: &source.operands,
                     inc: &source.inc,
+                    inc_map: &source.inc_map,
                     constants,
                     lt,
                     scratch,
@@ -410,6 +411,7 @@ impl ValueLayout {
             params: &ram_params,
             trace: &source.trace,
             inc: &source.inc,
+            inc_map: &source.inc_map,
             weights: &ram_weights,
             scratch: &ram_scratch,
         };

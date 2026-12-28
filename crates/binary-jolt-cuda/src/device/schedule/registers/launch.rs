@@ -21,6 +21,7 @@ type Out = *mut c_void;
 pub(crate) struct DeltasArgs {
     pub(crate) operands: In,
     pub(crate) inc: In,
+    pub(crate) inc_map: In,
     pub(crate) initial: In,
     pub(crate) checkpoints: Out,
     pub(crate) chunks: u64,
@@ -41,6 +42,7 @@ pub(crate) struct PrefixArgs {
 pub(crate) struct ScanArgs {
     pub(crate) operands: In,
     pub(crate) inc: In,
+    pub(crate) inc_map: In,
     pub(crate) checkpoints: In,
     pub(crate) eq: In,
     pub(crate) coefficients: In,
@@ -80,6 +82,7 @@ pub(crate) struct PackedAddressMessageArgs {
 pub(crate) struct DecodeArgs {
     pub(crate) operands: In,
     pub(crate) inc: In,
+    pub(crate) inc_map: In,
     pub(crate) checkpoints: In,
     pub(crate) coefficients: In,
     pub(crate) eq: In,
@@ -176,6 +179,7 @@ pub(crate) struct CopyArgs {
 pub(crate) struct ValueDecodeArgs {
     pub(crate) operands: In,
     pub(crate) inc: In,
+    pub(crate) inc_map: In,
     pub(crate) constants: In,
     pub(crate) lt: In,
     pub(crate) partials: Out,

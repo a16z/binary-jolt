@@ -118,7 +118,7 @@ fn cycle_case(fixture: &Fixture) -> Case<Cycle> {
     let (equality, windows) = suffix_equality(&fixture.r_cycle);
     let mut contents = vec![vec![ZERO; a], vec![ZERO; a], vec![ZERO; b], vec![ZERO; b]];
     contents.extend([fixture.r_cycle.clone(), equality, dirty_scratch()]);
-    contents.extend([fixture.trace_fields(), fixture.inc.clone()]);
+    contents.extend([fixture.trace_fields(), pack_words(&fixture.inc_words)]);
     contents.extend([
         pack_initial(&fixture.initial, bits).unwrap(),
         fixture.weights.to_vec(),
@@ -212,7 +212,11 @@ fn value_case(fixture: &Fixture, protection: Option<F128>, seed: u64) -> Case<Va
     ]);
     contents.extend([
         fixture.trace_fields(),
-        fixture.inc.clone(),
+        pack_words(&fixture.inc_words),
+        BitLinearMap::new(&fixture.weights)
+            .tables()
+            .as_flattened()
+            .to_vec(),
         point_table(&a_ram),
     ]);
     contents.push(dirty_scratch());
