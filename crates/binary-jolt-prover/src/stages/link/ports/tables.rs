@@ -422,6 +422,7 @@ impl PortWitness<'_> {
 
     /// Every table of `keys`, in key order, as its factors' indices in the
     /// returned factors.
+    #[cfg(test)]
     fn build(
         &self,
         keys: &[&TableKey],
