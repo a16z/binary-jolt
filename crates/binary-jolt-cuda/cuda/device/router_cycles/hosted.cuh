@@ -2177,7 +2177,7 @@ rc_cg_materialize_r5_kernel(const __grid_constant__ RcCgRoundArgs a, F128Mul mul
 }
 
 // Small-trace (`log_t <= 5`, `pairs == 1`, `write_stride == 2`) first-round materializer.
-__global__ void __launch_bounds__(kRcThreads)
+__global__ void __launch_bounds__(kRcThreads, 4)
 rc_cg_materialize_first_kernel(const __grid_constant__ RcCgRoundArgs a, F128Mul mul) {
   __shared__ F128 equality[1 << kHostedDecoded];
   __shared__ F128 s_nibble[256];
@@ -2512,7 +2512,7 @@ __global__ void rc_hosted_endpoint_finish_kernel(RcHostedEndpoint a) {
 }
 
 template <bool Carryless>
-__global__ void __launch_bounds__(kRcThreads)
+__global__ void __launch_bounds__(kRcThreads, 4)
 rc_cg_member_final_claim_kernel(const __grid_constant__ RcHostedEndpoint a, F128Mul mul) {
   const uint32_t lo = a.log_t / 2;
   const uint64_t split = uint64_t(1) << lo;

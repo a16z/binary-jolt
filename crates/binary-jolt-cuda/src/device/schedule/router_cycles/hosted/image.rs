@@ -77,23 +77,6 @@ pub(super) fn bucket_fields(cycles: usize, count: usize) -> usize {
     }
 }
 
-fn buckets(buckets: usize, lower: impl Fn(usize) -> usize + Sync) -> Vec<F128> {
-    if buckets == 0 {
-        return Vec::new();
-    }
-    (0..(buckets + 1).div_ceil(LANES))
-        .into_par_iter()
-        .map(|field| {
-            let mut packed = 0_u128;
-            for lane in 0..LANES {
-                let bucket = (field * LANES + lane).min(buckets);
-                packed |= (lower(bucket * BUCKET_CYCLES) as u128) << (32 * lane);
-            }
-            F128::from_raw(packed)
-        })
-        .collect()
-}
-
 pub(super) fn buckets_linear<T: Sync>(
     count: usize,
     items: &[T],

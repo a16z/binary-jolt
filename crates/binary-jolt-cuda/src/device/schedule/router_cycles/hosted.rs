@@ -856,7 +856,7 @@ impl CycleGroupLayout {
                 return Err(shape_error());
             }
             let slot_u32 = slot as u32;
-            canon_map.insert(key, slot_u32);
+            let _ = canon_map.insert(key, slot_u32);
             canon_entries.push((desc, owner_in, owner_fe));
             Ok(slot_u32)
         };
@@ -893,14 +893,14 @@ impl CycleGroupLayout {
                     }
                     let (_, wt_desc) = program.column_descriptors(col);
                     if (wt_desc.to_raw() as u64 & 255) as u32 == PROJECTED {
-                        let k = match m_slots.iter().position(|&existing| existing == u) {
-                            Some(pos) => pos as u32,
-                            None => {
+                        let k =
+                            if let Some(pos) = m_slots.iter().position(|&existing| existing == u) {
+                                pos as u32
+                            } else {
                                 let pos = m_slots.len() as u32;
                                 m_slots.push(u);
                                 pos
-                            }
-                        };
+                            };
                         m_col_map[col] = k;
                     }
                 }
@@ -1308,7 +1308,7 @@ impl CycleGroup {
         )
     }
 
-    fn zero_bank(&self, stream: Handle, dst: u64, num_slots: usize, stride: usize) -> Status {
+    fn zero_bank(stream: Handle, dst: u64, num_slots: usize, stride: usize) -> Status {
         let args = CgBindArgs {
             src: 0,
             dst,
@@ -1403,7 +1403,7 @@ impl CycleGroup {
             if round < self.first {
                 return Ok(SUCCESS);
             }
-            let status = self.zero_bank(stream, bank1, self.num_slots, 2);
+            let status = Self::zero_bank(stream, bank1, self.num_slots, 2);
             if status != SUCCESS {
                 return Ok(status);
             }
@@ -1473,7 +1473,7 @@ impl CycleGroup {
                 return Ok(SUCCESS);
             };
             let stride_r3 = 4 * a;
-            let status = self.zero_bank(stream, bank0, self.m_slots_count, stride_r3);
+            let status = Self::zero_bank(stream, bank0, self.m_slots_count, stride_r3);
             if status != SUCCESS {
                 return Ok(status);
             }
@@ -1570,7 +1570,7 @@ impl CycleGroup {
                     return Ok(status);
                 }
             } else {
-                let status = self.zero_bank(stream, bank0, self.num_slots, stride_r4);
+                let status = Self::zero_bank(stream, bank0, self.num_slots, stride_r4);
                 if status != SUCCESS {
                     return Ok(status);
                 }

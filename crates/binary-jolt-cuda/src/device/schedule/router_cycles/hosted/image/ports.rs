@@ -816,7 +816,7 @@ fn merge_support_group(
                     hits.push((term_idx, raw_v));
                 }
                 if !has_more {
-                    active.swap_remove(i);
+                    let _ = active.swap_remove(i);
                     continue;
                 }
             }
