@@ -134,13 +134,17 @@ impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
         }
     }
 
+    fn image_words(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
+        self.statics.image.iter().copied()
+    }
+
     /// Initial witness words: public inputs followed by the program image.
     pub fn initial_ram(&self, checked: &CheckedInputs<'_, S::Scheme>) -> Vec<(u64, u64)> {
         checked
             .input_words()
             .iter()
-            .chain(self.statics.image.iter())
             .copied()
+            .chain(self.image_words())
             .collect()
     }
     pub fn bytecode(&self) -> &Bytecode {
@@ -566,7 +570,7 @@ fn prove_in_execution_with<
             state.and_then(|state| execution.preparation.step_fault("setup").map(|()| state));
         state.map_err(|error| BinaryJoltProverError::Prover(error.into()))
     })?;
-    proof_state.straddle_present = checked.families().straddle_records().map(Option::is_some);
+    proof_state.straddle_present = checked.families().straddle_records().map(|c| c.is_some());
     if let Some(straddle_counts) =
         straddle_res.map_err(|error| BinaryJoltProverError::Prover(error.into()))?
     {

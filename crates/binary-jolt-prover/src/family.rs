@@ -21,7 +21,7 @@ use binary_jolt_arith::family::Call;
 use binary_jolt_arith::family::{capacity::RecordType, FamilyError};
 use binary_jolt_arith::integer::{placement::RecordPlacement, MOpcode, Record};
 use binary_jolt_arith::keccak::KeccakPartition;
-use binary_jolt_arith::records::{BinaryRecord, ExecutionRecords, KeccakRecord};
+use binary_jolt_arith::records::{ExecutionRecords, KeccakRecord};
 use binary_jolt_arith::{BitsRow, BytecodeRow, Layout, MemoryFamily};
 use binary_jolt_isa::{KeccakCall, PortCall, PortCycle};
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
@@ -280,18 +280,25 @@ fn check_binary_records(
     Result<(), PrecompileReplayError>,
     Result<(), PrecompileReplayError>,
 ) {
-    let check = |stream, pos: &[(usize, u8)], recs: &[BinaryRecord]| {
-        check_slice_positions(
-            stream,
-            pos,
-            recs,
-            |&(c, f), r| r.cycle == c as u64 && r.class() == Some(usize::from(f)),
-            |&(c, _)| c,
-        )
-    };
     rayon::join(
-        || check(PrecompileStream::Gf, gf_pos, &records.gf),
-        || check(PrecompileStream::Carryless, cl_pos, &records.carryless),
+        || {
+            check_slice_positions(
+                PrecompileStream::Gf,
+                gf_pos,
+                &records.gf,
+                |&(c, f), r| r.cycle == c as u64 && r.class() == Some(usize::from(f)),
+                |&(c, _)| c,
+            )
+        },
+        || {
+            check_slice_positions(
+                PrecompileStream::Carryless,
+                cl_pos,
+                &records.carryless,
+                |&(c, f), r| r.cycle == c as u64 && r.class() == Some(usize::from(f)),
+                |&(c, _)| c,
+            )
+        },
     )
 }
 

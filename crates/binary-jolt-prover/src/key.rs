@@ -363,14 +363,17 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
     ) -> Result<BinaryProofState<D>, KernelError<F128>> {
         let replay = trace.replay();
         let layout = trace.plane_view().layout;
-        let (_, shapes) =
-            self.routes
-                .get_or_build(replay.layout(), layout, routes.straddle_load(), || {
-                    Ok((
-                        Arc::new(routes.clone()),
-                        RouteCache::shapes(replay.layout(), layout, routes)?,
-                    ))
-                })?;
+        let (_, shapes) = self.routes.get_or_build::<KernelError<F128>>(
+            replay.layout(),
+            layout,
+            routes.straddle_load(),
+            || {
+                Ok((
+                    Arc::new(routes.clone()),
+                    RouteCache::shapes(replay.layout(), layout, routes)?,
+                ))
+            },
+        )?;
         self.proof_state_with_shapes(trace, shapes)
     }
 }

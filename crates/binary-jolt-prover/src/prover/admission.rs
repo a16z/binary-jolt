@@ -494,21 +494,16 @@ impl WitnessAdmission {
 
     fn checked_with_advice<'a, S: BitsCommitmentDriver>(
         &self,
-        preprocessing: &'a ProverPreprocessing<S>,
-        statement: &'a Statement,
-        witness: &BinaryJoltWitness,
+        pp: &'a ProverPreprocessing<S>,
+        stmt: &'a Statement,
+        wit: &BinaryJoltWitness,
         advice: bool,
     ) -> Result<CheckedInputs<'a, S::Scheme>, BinaryJoltProverError> {
         let _admit = tracing::info_span!("rv64i.admit").entered();
-        let log_T = witness.trace_exponent()?;
-        Ok(self.selection.checked(
-            preprocessing,
-            statement,
-            log_T,
-            self.log_K_ram,
-            witness.final_pc,
-            advice,
-        )?)
+        let log_T = wit.trace_exponent()?;
+        Ok(self
+            .selection
+            .checked(pp, stmt, log_T, self.log_K_ram, wit.final_pc, advice)?)
     }
 
     /// The admitted trace, recoded at the selected layout when it differs.
@@ -701,7 +696,7 @@ fn scan_and_select<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
     let straddles = configuration
         .zicclsm()
         .then(|| straddle_counts(&inputs.straddles))
-        .unwrap_or_default();
+        .unwrap_or([0; RecordType::STRADDLE_CLASSES]);
     let counts = inputs.arithmetic_counts();
     let declared = calls
         .declare(
@@ -835,37 +830,30 @@ pub(super) fn admit_typed_with_records<'a, 'w, S: BitsCommitmentDriver, D: Digit
 }
 
 fn admit_counted<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
-    preprocessing: &'a ProverPreprocessing<S>,
-    statement: &'a Statement,
-    witness: &'w BinaryJoltWitness,
+    pp: &'a ProverPreprocessing<S>,
+    stmt: &'a Statement,
+    wit: &'w BinaryJoltWitness,
     packed: &'w Witness<D>,
     purpose: IntegerAdmission<'_>,
     storage: AdmissionRows,
     records: Option<RecordInput>,
 ) -> Result<(Admitted<'a, 'w, S, D>, Selection), BinaryJoltProverError> {
     let _admit = tracing::info_span!("rv64i.admit").entered();
-    let (checked, log_K_ram, inputs, selection) = scan_and_select(
-        preprocessing,
-        statement,
-        witness,
-        packed,
-        purpose,
-        records,
-        None,
-    )?;
+    let (checked, log_K_ram, inputs, selection) =
+        scan_and_select(pp, stmt, wit, packed, purpose, records, None)?;
     catch_worker_panic("witness admission validate", || {
-        let _ = validate_witness_geometry(&checked, witness, packed)?;
+        let _ = validate_witness_geometry(&checked, wit, packed)?;
         if !checked.role().has_input() {
             check_initial_ram(
-                witness.initial_ram.as_slice(),
+                wit.initial_ram.as_slice(),
                 checked.input_words(),
-                preprocessing.image_slice(),
+                pp.image_slice(),
                 purpose,
             )?;
         }
-        validate_witness_state(&checked, witness)
+        validate_witness_state(&checked, wit)
     })?;
-    let trace = TraceRef::new(witness.view(), packed);
+    let trace = TraceRef::new(wit.view(), packed);
     let hosting = matches!(storage, AdmissionRows::Supplied)
         .then(|| checked.hosting().map_err(BinaryJoltVerifierError::from))
         .transpose()?;
