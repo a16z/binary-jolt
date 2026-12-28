@@ -236,6 +236,7 @@ impl Bigint {
         }
     }
 
+    #[cfg(feature = "cuda")]
     pub(in crate::device::schedule) fn with_derived_input(mut self) -> Self {
         self.derived_input = true;
         self
