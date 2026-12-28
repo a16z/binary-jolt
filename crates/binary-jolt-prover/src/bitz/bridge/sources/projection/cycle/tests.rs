@@ -755,7 +755,7 @@ fn interleaved_binary_joins_share_indices_across_binds() {
     let (slots, _) = terms.join(zbc).unwrap();
     assert_eq!(slots, [0, 1, 3, 4, 5]);
     assert_eq!(terms.columns.len(), SOURCES.len());
-    let (mut weights, group) = terms.take_attachment();
+    let (mut weights, group) = terms.take_attachment().unwrap();
     assert_eq!(group.endpoints.len(), SOURCES.len());
     assert_eq!(group.terms.len(), SOURCES.len() + ZBC_SOURCES.len());
     for (i, (term, source)) in group
@@ -919,4 +919,170 @@ fn multi_tile_kway_merge_matches_sort() {
         merged.keys.iter().flatten().copied().collect::<Vec<_>>(),
         sorted.keys[0],
     );
+}
+
+// keep: (c) deferred-vs-eager take_attachment parity
+#[test]
+fn deferred_projected_join_matches_eager_take_attachment_and_device_projections() {
+    use crate::optimized::routers::attached::{CycleProjectionData, JoinedProjections};
+    use binary_jolt_kernels::router::cycle::AttachmentGroup;
+    use binary_jolt_verifier::bitz::bridge::claims::SourceId;
+
+    let (log_t, domain, r_bit, omegas) = (4, 16, [element(3); WORD_BITS], weights());
+    let mk_cols = |srcs: &[SourceId]| -> Vec<_> {
+        srcs.iter()
+            .map(|&source| SourceColumn {
+                source,
+                values: ColumnValues::sparse(domain, Vec::new()),
+            })
+            .collect()
+    };
+    let mk_fixture = |srcs: &[SourceId], seed: u128| {
+        let gathers: Vec<_> = srcs
+            .iter()
+            .enumerate()
+            .map(|(i, &source)| SourceGather {
+                source,
+                omega: omegas[i % omegas.len()].clone(),
+                value: F128::zero(),
+            })
+            .collect();
+        let alphas: Vec<_> = (0..srcs.len()).map(|i| element(seed + i as u128)).collect();
+        (gathers, alphas)
+    };
+    let mk_proj = |srcs: &[SourceId], cycles: &[usize], seed: u128, sep: bool, deferred: bool| {
+        let pointers = Pointers::sparse(cycles.to_vec(), domain).unwrap();
+        let (gathers, alphas) = mk_fixture(srcs, seed);
+        let scales: Vec<_> = alphas
+            .iter()
+            .enumerate()
+            .map(|(source, &alpha)| Some(CycleScale { source, alpha }))
+            .collect();
+        let plan = Weights::for_gathers(&gathers, 3, &r_bit).unwrap();
+        let (weights, projection) = if deferred {
+            let (compiled, _) = plan
+                .compile_pushed(&pointers, &scales, srcs.len(), sep)
+                .unwrap();
+            let empty = (0..srcs.len())
+                .map(|_| SparseCycleColumn::from_support(log_t, CycleSupport::default()).unwrap())
+                .collect();
+            let data = CycleProjectionData {
+                gathers,
+                alphas,
+                record_cycles: pointers.shared_cycles(),
+                deferred: DeferredCycleWeights::new(compiled, &[], scales, srcs.len(), log_t),
+            };
+            (empty, Some(JoinedProjections::single(data)))
+        } else {
+            let (_, sup) = plan.push(&pointers, &[], &scales, srcs.len(), sep).unwrap();
+            let cols = sup
+                .into_iter()
+                .map(|s| SparseCycleColumn::from_support(log_t, s).unwrap())
+                .collect();
+            (cols, None)
+        };
+        RegisterCycleTerms {
+            columns: mk_cols(srcs),
+            weights,
+            extra_weights: sep.then(Vec::new),
+            reads: ReadColumns::default(),
+            completion: Arc::new(CycleCompletion::default()),
+            r_bit: r_bit.to_vec(),
+            projection,
+        }
+    };
+    let mk_straddle = || RegisterCycleTerms {
+        columns: mk_cols(&[SourceId::RdOut, SourceId::RdPreValue]),
+        weights: vec![
+            SparseCycleColumn::new(log_t, vec![(1, element(91)), (7, element(92))]).unwrap(),
+            SparseCycleColumn::new(log_t, vec![(2, element(93)), (9, element(94))]).unwrap(),
+        ],
+        extra_weights: None,
+        reads: ReadColumns::default(),
+        completion: Arc::new(CycleCompletion::default()),
+        r_bit: r_bit.to_vec(),
+        projection: None,
+    };
+    let flat = |c: &SparseCycleColumn| match c.storage() {
+        CycleColumnStorage::Sparse(s) => (c.domain_len(), s.flatten()),
+        CycleColumnStorage::Dense(_) => unreachable!(),
+    };
+    let terms = |g: &AttachmentGroup| -> Vec<_> {
+        g.terms
+            .iter()
+            .map(|t| (t.source, t.weight, t.coefficient))
+            .collect()
+    };
+    let (m_src, gf_src) = (
+        [SourceId::Rs1Value, SourceId::RdOut],
+        [SourceId::Rs1Value, SourceId::Rs1Hi],
+    );
+    let (m_cyc, gf_cyc) = ([1, 5, 1, 11, 7], [2, 5, 8, 11, 14]);
+    let join_check = |steps: &[(bool, bool, bool)], straddle_slots: [usize; 2]| {
+        let build = |deferred: bool| {
+            let mut it = steps.iter().map(|&(proj, gf, sep)| {
+                if !proj {
+                    mk_straddle()
+                } else if gf {
+                    mk_proj(&gf_src, &gf_cyc, 70, sep, deferred)
+                } else {
+                    mk_proj(&m_src, &m_cyc, 50, sep, deferred)
+                }
+            });
+            let mut acc = it.next().unwrap();
+            let joins: Vec<_> = it.map(|t| acc.join(t).unwrap()).collect();
+            (acc, joins)
+        };
+        let ((mut d, dj), (mut e, ej)) = (build(true), build(false));
+        assert_eq!(dj, ej);
+        let (regs, unproj) = d.device_projections().unwrap();
+        assert_eq!(regs.len(), steps.len());
+        for (reg, &(proj, gf, _)) in regs.iter().zip(steps) {
+            if !proj {
+                assert!(reg.is_none());
+            } else {
+                let (srcs, cyc, seed) = if gf {
+                    (&gf_src[..], &gf_cyc[..], 70)
+                } else {
+                    (&m_src[..], &m_cyc[..], 50)
+                };
+                let (gathers, alphas) = mk_fixture(srcs, seed);
+                let spec = reg.as_ref().unwrap();
+                assert_eq!(
+                    (spec.gathers, spec.alphas, spec.record_cycles),
+                    (&gathers[..], &alphas[..], cyc)
+                );
+            }
+        }
+        let expected_unproj: Vec<_> = straddle_slots
+            .into_iter()
+            .zip(mk_straddle().weights.iter().map(flat))
+            .collect();
+        assert_eq!(
+            unproj
+                .iter()
+                .map(|&(s, c)| (s, flat(c)))
+                .collect::<Vec<_>>(),
+            expected_unproj
+        );
+        let ((dw, dg), (ew, eg)) = (d.take_attachment().unwrap(), e.take_attachment().unwrap());
+        assert_eq!(
+            (terms(&dg), dg.endpoints.len()),
+            (terms(&eg), eg.endpoints.len())
+        );
+        assert_eq!(
+            dw.iter().map(flat).collect::<Vec<_>>(),
+            ew.iter().map(flat).collect::<Vec<_>>()
+        );
+    };
+    join_check(&[(true, false, false), (false, false, false)], [1, 2]);
+    join_check(
+        &[
+            (true, false, false),
+            (true, true, true),
+            (false, false, false),
+        ],
+        [1, 3],
+    );
+    join_check(&[(false, false, false), (true, false, false)], [0, 1]);
 }
