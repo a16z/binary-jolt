@@ -4,12 +4,17 @@
     reason = "a panic fails the test, and the fixture offsets lie inside the header"
 )]
 
-use super::instance::Inputs;
+use super::instance::{push_raw, Inputs};
 use super::{inspect, session, session_id, AdvisedHeader, Context, EntryError, Frame, Header};
+use crate::run::{boundary_instance, Chunk, Cut, Halt, Identity, Pair, Roots, Run};
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::{
     Addon, Bytecode, BytecodeRow, Configuration, Layout, Variant, INSTRUCTION_BYTES,
 };
+use binary_jolt_verifier::transcript::{
+    BinaryJoltVerifierTranscript, Digest256, PayloadBuffer, Session, SessionTranscript,
+};
+use binary_jolt_verifier::FieldTranscript;
 use binary_jolt_verifier::{
     admission::{
         descriptor::{
@@ -30,12 +35,13 @@ use binary_jolt_verifier::{
     statement::Statement,
     whir::WhirBits,
 };
-use binary_jolt_zk_common::Role;
+use binary_jolt_zk_common::{CutObject, Role, Side, F128};
 use common::{
     constants::RAM_START_ADDRESS,
     jolt_device::{JoltDevice, MemoryConfig},
 };
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use ContinuationScope::{SingleAdvised, SingleOnly};
 
 const LOG_T: u8 = 12;
@@ -547,6 +553,7 @@ fn single_instance_matches_the_spec_vector() {
         suite: HashSuite::Sha3_256,
         reservations: &reservations,
         advice: None,
+        chunk: None,
     };
     let placement = "924f820c65392315d53b413f82a9296353a6822d1179abe66fcb8f2e7c3c0c53";
     let mut layout = [0; 18];
@@ -651,4 +658,157 @@ fn single_instance_reads_the_header() {
     ];
     let tail = [v, r, b.concat()].concat();
     assert!(instance.starts_with(&[0x77; 16]) && instance.ends_with(&tail));
+}
+
+// keep: (d) the spacing probe of the formats spec: the fourth root within one rate block waits 32 zero bytes, and a squeeze opens a new window
+#[test]
+fn roots_follow_the_spacing_probe() {
+    let bytes: Vec<u8> = (0..112).collect();
+    let mut instance = PayloadBuffer::new();
+    push_raw(&mut instance, &bytes[32..]).unwrap();
+    let mut roots = Roots::default();
+    for b in 1..=4 {
+        roots.push(&mut instance, &[b; 32]).unwrap();
+    }
+    let absorbed = [&bytes[..32], instance.as_bytes()].concat();
+    let end = |b| absorbed.windows(32).position(|w| w == [b; 32]).unwrap() + 31;
+    assert_eq!((1..=4).map(end).collect::<Vec<_>>(), [143, 175, 207, 271]);
+    let id = bytes[..32].try_into().unwrap();
+    let mut transcript = BinaryJoltVerifierTranscript::from_session(&Session::zk(id, instance));
+    let first: F128 = transcript.challenge().unwrap();
+    fn absorb<T: SessionTranscript>(transcript: &mut T, root: [u8; 32]) {
+        transcript.append(&Digest256(root));
+    }
+    absorb(&mut transcript, [1; 32]);
+    let second: F128 = transcript.challenge().unwrap();
+    let hex = [first, second].map(|f| hex::encode(f.to_raw().to_le_bytes()));
+    let expected = [
+        "62ed8703d0270c686a73092c82d015f6",
+        "cae20fc74a39ca06f5a5ba3a58e48b3b",
+    ];
+    assert_eq!(hex, expected);
+}
+
+// keep: (d) a Middle chunk's instance binds Q, W(j,N), E and both cuts' T_i || P_i, input first; its first challenge changes with each bound input, a boundary instance has the spec's fields, and a chunk outside its run is refused
+#[test]
+fn chunk_instance_binds_the_run_and_both_cuts() {
+    let mut device = JoltDevice::default();
+    device.memory_layout.max_untrusted_advice_size = 256;
+    let statement = Statement {
+        continuation: None,
+        device,
+    };
+    let reservations = Reservations::new([]).unwrap();
+    let keys: Vec<[u8; 32]> = (0..9).map(|b| [b; 32]).collect();
+    let j = |b: usize| Identity {
+        nonce: keys[b][..16].try_into().unwrap(),
+        set: 130,
+        root: &keys[b + 1],
+        answers: &keys[b + 2],
+    };
+    let cut = |index, b| Cut {
+        index,
+        pair: Pair::Tables([[j(b), j(b + 1)], [j(b + 2), j(b + 3)]]),
+    };
+    let chunk = Chunk {
+        index: 1,
+        run: Run {
+            halt: Halt::Exact(0x8000_0000),
+            chunks: 3,
+        },
+        input: Some(cut(1, 0)),
+        output: Some(cut(2, 1)),
+    };
+    let advised = AdvisedHeader {
+        horizon: 4,
+        execution_digest: &[0; 32],
+        region: AdviceRegion::opening_domain()
+            .find(|r| r.log_words() == 5)
+            .unwrap(),
+        nonce: &[0x44; 16],
+        root: &[0x55; 32],
+        answers: &[0x66; 32],
+    };
+    let first = |chunk: &Chunk<'_>, log_ram: u64| {
+        let inputs = Inputs {
+            nonce: &[0x77; 16],
+            dimensions: [16, 5, log_ram, 0, 0],
+            statement: &statement,
+            program: &[0x22; 32],
+            registration: [0x11; 32],
+            configuration: Configuration::RV64I.with(Addon::Zicclsm),
+            suite: HashSuite::Sha3_256,
+            reservations: &reservations,
+            advice: Some((&advised, 130)),
+            chunk: Some(chunk),
+        };
+        let e = inputs.common_digest(&advised, 130).unwrap();
+        let advised = AdvisedHeader {
+            execution_digest: &e,
+            ..advised
+        };
+        let inputs = Inputs {
+            advice: Some((&advised, 130)),
+            ..inputs
+        };
+        let instance = inputs.instance().map_err(EntryError::from)?;
+        let bytes = instance.as_bytes().to_vec();
+        let session = Session::zk([0; 32], instance);
+        let challenge: F128 = BinaryJoltVerifierTranscript::from_session(&session)
+            .challenge()
+            .unwrap();
+        Ok((bytes, e, challenge.to_raw()))
+    };
+    let (bytes, e, honest) = first(&chunk, 12).unwrap();
+    let j_bytes = |b: usize| [&keys[b][..16], &words(&[130]), &keys[b + 1], &keys[b + 2]].concat();
+    let pair = |b: usize| (b..b + 4).flat_map(j_bytes).collect::<Vec<_>>();
+    let s = [16 + 7 * 8, 16 + 7 * 8 + 18 * 8 + 3 * 8 + 32 + 8];
+    let run = words(&[1, 0x8000_0000, 1, 1, 3]);
+    let expected = [&bytes[..s[1]], &run, &e, &words(&[1, 12, 2]), &pair(0)];
+    let expected = [&expected.concat()[..], &words(&[2, 12, 2]), &pair(1)].concat();
+    assert_eq!(
+        bytes[..s[0]],
+        [vec![0x77; 16], words(&[8, 2, 16, 5, 12, 0, 0])].concat()
+    );
+    assert!(bytes.starts_with(&expected));
+    let hash = |d: usize| Cut {
+        index: 2,
+        pair: Pair::Hash {
+            digest: &keys[d],
+            ram: [j(1), j(3)],
+        },
+    };
+    let mut challenges = BTreeSet::from([honest]);
+    for edit in 0..8 {
+        let mut changed = chunk;
+        match edit {
+            0 => changed.run.halt = Halt::Panic,
+            1 => changed.run.halt = Halt::Exact(0),
+            2 => changed.run.chunks = 4,
+            3 => changed.input = Some(cut(1, 2)),
+            4 => changed.output = Some(cut(2, 2)),
+            5 => changed.output = Some(hash(0)),
+            6 => changed.output = Some(hash(1)),
+            _ => {}
+        }
+        let log_ram = if edit == 7 { 13 } else { 12 };
+        assert!(challenges.insert(first(&changed, log_ram).unwrap().2));
+    }
+    let digests = [&[0x11; 32], &[0x22; 32], &e];
+    let out = (Side::Outgoing, CutObject::Ram, j(0));
+    let boundary = boundary_instance(digests, (&cut(1, 0), 12), out).unwrap();
+    let tail = words(&[1, 12, 2, 1, 1, 1 << 12, 18, 10]);
+    let expected = [&keys[0][..16], &[0x11; 32], &[0x22; 32], &e, &tail].concat();
+    assert_eq!(boundary.as_bytes(), expected);
+    for edit in 0..4 {
+        let mut wrong = chunk;
+        match edit {
+            0 => wrong.index = 3,
+            1 => wrong.run.chunks = 5,
+            2 => wrong.input = Some(cut(2, 0)),
+            _ => wrong.output = None,
+        }
+        let refused = failure(first(&wrong, 12));
+        assert_eq!(refused, of(AdvisedExecutionError::Cap));
+    }
 }
