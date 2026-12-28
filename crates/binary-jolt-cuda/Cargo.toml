@@ -88,3 +88,7 @@ required-features = ["cuda"]
 [[test]]
 name = "bench"
 required-features = ["cuda"]
+
+[package.metadata.cargo-machete]
+# build.rs loads build/nvcc_cache.rs by `#[path]`, which the unused-dependency scan does not follow.
+ignored = ["sha2"]
