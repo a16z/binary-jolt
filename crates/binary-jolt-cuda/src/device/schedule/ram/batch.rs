@@ -7,10 +7,9 @@ use binary_jolt_transcript::schedule::{
 };
 use jolt_field::F128;
 
+use super::super::hosted_records::launchers;
 use super::super::outer::Slots;
 use super::super::{Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status, SUCCESS};
 use crate::device::{DeviceTable, ProofContext, Shape, TableId};
 
@@ -555,36 +554,17 @@ const _: () = assert!(size_of::<BatchPrepJob>() == 48);
 const _: () = assert!(size_of::<BatchPrepArgs>() == 16 + BATCH_MAX_JOBS * 48);
 const _: () = assert!(size_of::<BatchAddArgs>() == 8 + BATCH_MAX_JOBS * 8 + BATCH_MAX_JOBS + 16);
 
-#[cfg(feature = "cuda")]
-extern "C" {
-    fn bjg_batch_prep_round(args: *const BatchPrepArgs, stream: Handle) -> Status;
-    fn bjg_batch_add_round(args: *const BatchAddArgs, stream: Handle) -> Status;
+launchers! {
+    "bjg_batch_prep_round" => fn prep_round_raw(BatchPrepArgs);
+    "bjg_batch_add_round" => fn add_round_raw(BatchAddArgs);
 }
 
 fn prep_round(args: &BatchPrepArgs, stream: Handle) -> Status {
-    #[cfg(feature = "cuda")]
-    {
-        crate::device::telemetry::called("bjg_batch_prep_round");
-        // SAFETY: every member work slot and draw address is leased on this stream.
-        unsafe { bjg_batch_prep_round(args, stream) }
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (args, stream);
-        ERROR_NO_DEVICE
-    }
+    // SAFETY: every member work slot and draw address is leased on this stream.
+    unsafe { prep_round_raw(args, stream) }
 }
 
 fn add_round(args: &BatchAddArgs, stream: Handle) -> Status {
-    #[cfg(feature = "cuda")]
-    {
-        crate::device::telemetry::called("bjg_batch_add_round");
-        // SAFETY: every source slot and destination staging buffer is leased on this stream.
-        unsafe { bjg_batch_add_round(args, stream) }
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (args, stream);
-        ERROR_NO_DEVICE
-    }
+    // SAFETY: every source slot and destination staging buffer is leased on this stream.
+    unsafe { add_round_raw(args, stream) }
 }

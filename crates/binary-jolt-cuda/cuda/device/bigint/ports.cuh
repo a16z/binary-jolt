@@ -1,4 +1,4 @@
-// Shared host/device numerical core for resident Xbigint bridge, committed indicators,
+// Device numerical core for resident Xbigint bridge, committed indicators,
 // and resident Bytecode sumcheck rounds. Shares `cuda/device/ram/prefix.cuh::port_weight_core`
 // as the single owner of compact RAM prefix evaluation.
 
@@ -10,11 +10,7 @@
 #include "../ram/prefix.cuh"
 #include "round_recipes.cuh"
 
-#ifdef __CUDACC__
-#define BJC_BP_INLINE __host__ __device__ __forceinline__
-#else
-#define BJC_BP_INLINE inline
-#endif
+#define BJC_BP_INLINE __device__ __forceinline__
 
 namespace bjc {
 namespace bigint_ports {
@@ -206,11 +202,7 @@ BJC_BP_INLINE void build_bit_eq(const F128* r_bit, F128 eq_bit[64], uint64_t zer
 BJC_BP_INLINE F128 lift_word_with_eq(uint64_t word, const F128 eq_bit[64]) {
   F128 acc{0, 0};
   while (word != 0) {
-#if defined(__CUDA_ARCH__)
     const unsigned bit = static_cast<unsigned>(__ffsll(static_cast<long long>(word)) - 1);
-#else
-    const unsigned bit = static_cast<unsigned>(__builtin_ctzll(word));
-#endif
     acc = f128_add(acc, eq_bit[bit]);
     word &= word - 1;
   }
@@ -381,7 +373,6 @@ BJC_BP_INLINE void ram_claims_record_contribution(const BigintRamClaimsArgs& a,
 }
 
 // Inverses of small GF(2^128) elements `0..31` mod x^128 + x^7 + x^2 + x + 1.
-#ifdef __CUDACC__
 static __device__ __constant__ const F128 kSmallInvDev[32] = {
     {0x0000000000000000ULL, 0x0000000000000000ULL},
     {0x0000000000000001ULL, 0x0000000000000000ULL},
@@ -416,49 +407,8 @@ static __device__ __constant__ const F128 kSmallInvDev[32] = {
     {0x9999999999999995ULL, 0x1999999999999999ULL},
     {0x4a5294a5294a52ddULL, 0x94a5294a5294a529ULL},
 };
-#endif
 
-BJC_BP_INLINE F128 small_inv(uint32_t x) {
-#ifdef __CUDA_ARCH__
-  return kSmallInvDev[x];
-#else
-  static constexpr F128 kSmallInvHost[32] = {
-      {0x0000000000000000ULL, 0x0000000000000000ULL},
-      {0x0000000000000001ULL, 0x0000000000000000ULL},
-      {0x0000000000000043ULL, 0x8000000000000000ULL},
-      {0xffffffffffffff82ULL, 0xffffffffffffffffULL},
-      {0x0000000000000062ULL, 0xc000000000000000ULL},
-      {0x555555555555557eULL, 0x5555555555555555ULL},
-      {0xffffffffffffffc1ULL, 0x7fffffffffffffffULL},
-      {0xdb6db6db6db6db5aULL, 0x6db6db6db6db6db6ULL},
-      {0x0000000000000031ULL, 0x6000000000000000ULL},
-      {0x4924924924924936ULL, 0x2492492492492492ULL},
-      {0xaaaaaaaaaaaaaabfULL, 0x2aaaaaaaaaaaaaaaULL},
-      {0x2e5cb972e5cb9766ULL, 0x972e5cb972e5cb97ULL},
-      {0xffffffffffffffa3ULL, 0xbfffffffffffffffULL},
-      {0x3a74e9d3a74e9d77ULL, 0x9d3a74e9d3a74e9dULL},
-      {0x6db6db6db6db6dadULL, 0x36db6db6db6db6dbULL},
-      {0x333333333333332aULL, 0x3333333333333333ULL},
-      {0x000000000000005bULL, 0xb000000000000000ULL},
-      {0xeeeeeeeeeeeeee9bULL, 0xeeeeeeeeeeeeeeeeULL},
-      {0x249249249249249bULL, 0x1249249249249249ULL},
-      {0x6bc4d789af135e35ULL, 0x26bc4d789af135e2ULL},
-      {0x555555555555551cULL, 0x9555555555555555ULL},
-      {0x451451451451451eULL, 0x1451451451451451ULL},
-      {0x972e5cb972e5cbb3ULL, 0x4b972e5cb972e5cbULL},
-      {0x162c58b162c58b50ULL, 0x8b162c58b162c58bULL},
-      {0xffffffffffffff92ULL, 0xdfffffffffffffffULL},
-      {0x91eb23d647ac8f74ULL, 0x591eb23d647ac8f5ULL},
-      {0x9d3a74e9d3a74ef8ULL, 0xce9d3a74e9d3a74eULL},
-      {0xc71c71c71c71c712ULL, 0x1c71c71c71c71c71ULL},
-      {0xb6db6db6db6db695ULL, 0x9b6db6db6db6db6dULL},
-      {0x1a3468d1a3468d5fULL, 0x8d1a3468d1a3468dULL},
-      {0x9999999999999995ULL, 0x1999999999999999ULL},
-      {0x4a5294a5294a52ddULL, 0x94a5294a5294a529ULL},
-  };
-  return kSmallInvHost[x];
-#endif
-}
+BJC_BP_INLINE F128 small_inv(uint32_t x) { return kSmallInvDev[x]; }
 
 template <unsigned K, typename Field>
 BJC_BP_INLINE Field mul_zk(Field s) {

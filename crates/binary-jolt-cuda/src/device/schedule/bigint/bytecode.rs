@@ -36,15 +36,14 @@ use super::{
     BigintCommittedIndicatorArgs, BigintProductTerm, BigintProjectIndicatorArgs,
     BigintScheduleError, MAX_RECORD_BITS, MAX_SUMCHECK_DEGREE, MAX_SUMCHECK_FACTORS,
 };
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
+use crate::device::ffi::Handle;
 #[cfg(all(test, feature = "cuda"))]
 use crate::device::ffi::SUCCESS;
-use crate::device::ffi::{Handle, Status};
 use crate::device::plan::SCRATCH_PARTIALS;
 use crate::device::schedule::bytecode::projection::{
     Family, Group, Operation, Piece, ProjectionPlan, ResidentProjection, Sources, Step,
 };
+use crate::device::schedule::hosted_records::launchers;
 use crate::device::schedule::hosted_records::ports::{PortProjectionPlan, PortSourceBinding};
 use crate::device::schedule::ram::ports::history::HistoryIdentity;
 use crate::device::schedule::ScheduleError;
@@ -90,41 +89,9 @@ struct BigintSumcheckOutputsArgs {
     count: u32,
 }
 
-#[cfg(feature = "cuda")]
-extern "C" {
-    fn bjg_bigint_sumcheck_round(args: *const BigintSumcheckRoundArgs, stream: Handle) -> Status;
-    fn bjg_bigint_sumcheck_outputs(
-        args: *const BigintSumcheckOutputsArgs,
-        stream: Handle,
-    ) -> Status;
-}
-
-unsafe fn launch_sumcheck_round(args: &BigintSumcheckRoundArgs, stream: Handle) -> Status {
-    #[cfg(feature = "cuda")]
-    {
-        crate::device::telemetry::called("bjg_bigint_sumcheck_round");
-        // SAFETY: forwarded from caller's contract on leased stream pointers.
-        unsafe { bjg_bigint_sumcheck_round(args, stream) }
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (args, stream);
-        ERROR_NO_DEVICE
-    }
-}
-
-unsafe fn launch_sumcheck_outputs(args: &BigintSumcheckOutputsArgs, stream: Handle) -> Status {
-    #[cfg(feature = "cuda")]
-    {
-        crate::device::telemetry::called("bjg_bigint_sumcheck_outputs");
-        // SAFETY: forwarded from caller's contract on leased stream pointers.
-        unsafe { bjg_bigint_sumcheck_outputs(args, stream) }
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (args, stream);
-        ERROR_NO_DEVICE
-    }
+launchers! {
+    "bjg_bigint_sumcheck_round" => fn launch_sumcheck_round(BigintSumcheckRoundArgs);
+    "bjg_bigint_sumcheck_outputs" => fn launch_sumcheck_outputs(BigintSumcheckOutputsArgs);
 }
 
 /// Computes a checked, provenance-sound device pointer offset into `table` using

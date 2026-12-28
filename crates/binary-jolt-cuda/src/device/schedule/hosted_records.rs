@@ -41,11 +41,7 @@ use thiserror::Error;
 
 use super::outer::{disjoint, Region, Slots, Table};
 use super::{PreparedSchedule, Producer, ProducerStep, ScheduleError, SchedulePlan, TailMode};
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{Handle, Status, SUCCESS};
-#[cfg(feature = "cuda")]
-use crate::device::telemetry;
 use crate::device::{DeviceTable, GpuError, PinnedUpload, PlanError, ProofContext, Shape, TableId};
 use crate::error::CapabilityMiss;
 
@@ -508,26 +504,33 @@ macro_rules! launchers {
         mod raw {
             use super::*;
             extern "C" {
-                $(#[link_name = $symbol] pub(super) fn $name(args: *const $args, stream: Handle) -> Status;)*
+                $(#[link_name = $symbol] pub(super) fn $name(
+                    args: *const $args,
+                    stream: $crate::device::ffi::Handle,
+                ) -> $crate::device::ffi::Status;)*
             }
         }
         $(
-            /// The launcher in `cuda/device/hosted_records.cu`, counted in the
-            /// device telemetry.
             #[cfg(feature = "cuda")]
-            unsafe fn $name(args: *const $args, stream: Handle) -> Status {
-                telemetry::called($symbol);
+            unsafe fn $name(
+                args: *const $args,
+                stream: $crate::device::ffi::Handle,
+            ) -> $crate::device::ffi::Status {
+                $crate::device::telemetry::called($symbol);
                 // SAFETY: forwarded from the caller; the launcher copies `args`.
                 unsafe { raw::$name(args, stream) }
             }
-            /// Without a device the launcher reports `cudaErrorNoDevice`.
             #[cfg(not(feature = "cuda"))]
-            unsafe fn $name(_: *const $args, _: Handle) -> Status {
-                ERROR_NO_DEVICE
+            unsafe fn $name(
+                _: *const $args,
+                _: $crate::device::ffi::Handle,
+            ) -> $crate::device::ffi::Status {
+                $crate::device::ffi::ERROR_NO_DEVICE
             }
         )*
     };
 }
+pub(in crate::device::schedule) use launchers;
 
 launchers! {
     "bjg_hosted_records_fold" => fn bjg_hosted_records_fold(FoldArgs);
