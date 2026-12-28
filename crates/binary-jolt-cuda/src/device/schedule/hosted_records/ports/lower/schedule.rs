@@ -941,14 +941,20 @@ fn simulate(
         let res = eval_node(&mut sim, nodes, tables, pin, &uses, &su, node_idx);
         if let Some(acc) = acc_slot {
             if coeff == F128::one() {
-                sim.emit(CompactOpcode::Add, acc, acc, usize::from(res.slot), 0);
+                sim.emit(
+                    CompactOpcode::Add,
+                    acc,
+                    acc,
+                    usize::from(res.slot),
+                    u32::from(res.owned),
+                );
             } else {
                 let c_off = sim.push_const(coeff);
                 sim.emit(
                     CompactOpcode::FmaConst,
                     acc,
                     usize::from(res.slot),
-                    0,
+                    usize::from(res.owned),
                     c_off,
                 );
             }
@@ -1946,14 +1952,20 @@ fn eval_expr_node(
                         let res = eval_expr_node(sim, dag, pin, uses, su, ch);
                         if let Some(acc) = acc_slot {
                             if coeff == F128::one() {
-                                sim.emit(CompactOpcode::Add, acc, acc, usize::from(res.slot), 0);
+                                sim.emit(
+                                    CompactOpcode::Add,
+                                    acc,
+                                    acc,
+                                    usize::from(res.slot),
+                                    u32::from(res.owned),
+                                );
                             } else {
                                 let c_off = sim.push_const(coeff);
                                 sim.emit(
                                     CompactOpcode::FmaConst,
                                     acc,
                                     usize::from(res.slot),
-                                    0,
+                                    usize::from(res.owned),
                                     c_off,
                                 );
                             }
