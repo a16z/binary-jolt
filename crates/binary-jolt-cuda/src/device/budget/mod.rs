@@ -6,8 +6,6 @@ mod continuation;
 mod memory;
 mod outer;
 mod reduce;
-#[cfg(test)]
-pub(crate) use self::reduce::placed_reduce_program;
 mod release;
 mod router;
 pub(crate) use router::family_prefix_shares;

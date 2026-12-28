@@ -1143,11 +1143,13 @@ Use the corrected predecessor evaluations at the next entry.
 
 #### Joint entrance for several sources
 
-Use one running claim from packing through closing. The current
+Use one running claim from packing through closing. The clear
 `crates/binary-jolt-verifier/src/whir/verify/join.rs::WhirBits::verify_committed`
-selects between a two-source join and two recursions. Neither selection
-defines this many-source reduction. The following is a proposed
-synchronized entrance for M5, subject to P2 and fresh certification.
+keeps its selection between a two-source join and two recursions. The
+following is a proposed synchronized entrance for M5, subject to P2 and
+fresh certification. `crates/binary-jolt-verifier/src/whir/verify/private.rs::PrivateTrace::open`
+and `crates/binary-jolt-pcs/src/open/private.rs::open_private` build it
+for private sources only, and no admitted row carries a join yet.
 
 1. Require a common entrance width `k` for the sources. Each private
    source has its own `K,D,n,Q` and a nonfinal layout. Fix the static
@@ -1178,6 +1180,15 @@ synchronized entrance for M5, subject to P2 and fresh certification.
    weight only onto its source's main and suffix slots. Include the
    join's own sample and mask claims. Continue with the ordinary private
    recursion. A lone trace skips this entrance and uses its own schedule.
+
+The implementation takes these readings. The supported main capacity
+is the least power of two at or above the sources' message rows, and
+`crates/binary-jolt-verifier/src/whir/lanes.rs::PrivateJoin::new`
+refuses a tail of any other main size. A join has at least two sources
+and at least one common round. The join's bridge, entry and round sites
+come from its own `JoinSites`, and its tail has no bridge site. The
+join's wire has the ordered stream form only, in the event order above,
+followed by the tail's ordered opening.
 
 Require certification of shared challenges, including the simultaneous
 candidate lists, static consistency, extra zero padding and all source

@@ -161,14 +161,22 @@ unsafe extern "C" {
         rho_lo: u64,
         rho_hi: u64,
     ) -> i32;
-    fn binary_jolt_bitz_forest_apply_selector(
+    fn binary_jolt_bitz_forest_round_dev(
         stream: Ptr,
         node: Ptr,
         fault: *mut u32,
-        s0_lo: u64,
-        s0_hi: u64,
-        s1_lo: u64,
-        s1_hi: u64,
+        plan: &BatchPlan,
+        index: u64,
+        max_blocks: u32,
+        count: u32,
+        rho_dev: *const c_void,
+    ) -> i32;
+    fn binary_jolt_bitz_forest_apply_selector_dev(
+        stream: Ptr,
+        node: Ptr,
+        fault: *mut u32,
+        receipt_header: *mut c_void,
+        selector_dev: *const c_void,
     ) -> i32;
     fn binary_jolt_bitz_complete(
         stream: Ptr,
@@ -298,7 +306,7 @@ impl Launch<'_> {
             for layer in batch.layers() {
                 for (round, count) in round_groups(batch, layer.parent_vars()) {
                     let index = ((layer.index() as u64) << 32) | round as u64;
-                    self.enqueue_round(stream, node, fault, index, count, None)?;
+                    self.enqueue_round(stream, node, fault, index, count)?;
                 }
             }
             issue(Op::Compile, 0)?;
@@ -364,9 +372,7 @@ impl Launch<'_> {
         fault: *mut u32,
         index: u64,
         count: u32,
-        bind: Option<F128>,
     ) -> Result<(), i32> {
-        let [lo, hi] = bind.map(limbs).unwrap_or_default();
         // SAFETY: the segment pins the node and tables. The launcher reads the plan by value.
         unsafe {
             checked(SchedulePlan::bitz_launch(
@@ -380,46 +386,84 @@ impl Launch<'_> {
                         index,
                         self.banks.max_blocks,
                         count,
-                        lo,
-                        hi,
+                        0,
+                        0,
                     )
                 },
             ))
         }
     }
 
-    pub(super) fn round(
+    pub(super) fn unshared_layer_rounds(
         &self,
-        index: u64,
-        count: u32,
-        bind: Option<F128>,
+        layer_index: usize,
+        groups: impl IntoIterator<Item = (usize, u32)>,
     ) -> Result<u32, BitzError> {
         self.segment("binary_jolt_bitz_forest_round", |stream, node, fault| {
-            self.enqueue_round(stream, node, fault, index, count, bind)
+            for (round, count) in groups {
+                let index = ((layer_index as u64) << 32) | round as u64;
+                self.enqueue_round(stream, node, fault, index, count)?;
+            }
+            Ok(())
         })?;
         Ok(self.fault.read_prefix(1)?[0].to_raw() as u32)
     }
 
-    pub(super) fn apply_selector(&self, s0: F128, s1: F128) -> Result<u32, BitzError> {
-        let [s0_lo, s0_hi] = limbs(s0);
-        let [s1_lo, s1_hi] = limbs(s1);
+    pub(super) fn enqueue_shared_round_dev(
+        &self,
+        index: u64,
+        rho_dev: u64,
+    ) -> Result<(), BitzError> {
         self.segment(
-            "binary_jolt_bitz_forest_apply_selector",
+            "binary_jolt_bitz_forest_round_dev",
             |stream, node, fault| {
-                // SAFETY: the continuation pins `node` and `fault` on this stream.
+                // SAFETY: the segment pins `node` and `fault`; `rho_dev` is null on round 0 or points to `SharedTickReceipt::challenges` on the same compute stream.
                 unsafe {
                     checked(SchedulePlan::bitz_launch(
-                        "binary_jolt_launch_bitz_forest_apply_selector",
+                        "binary_jolt_launch_bitz_forest_round_dev",
                         || {
-                            binary_jolt_bitz_forest_apply_selector(
-                                stream, node, fault, s0_lo, s0_hi, s1_lo, s1_hi,
+                            binary_jolt_bitz_forest_round_dev(
+                                stream,
+                                node,
+                                fault,
+                                &self.banks.schedule,
+                                index,
+                                self.banks.max_blocks,
+                                1,
+                                rho_dev as *const c_void,
                             )
                         },
                     ))
                 }
             },
-        )?;
-        Ok(self.fault.read_prefix(1)?[0].to_raw() as u32)
+        )
+    }
+
+    pub(super) fn enqueue_apply_selector_dev(
+        &self,
+        receipt_header: u64,
+        selector_dev: u64,
+    ) -> Result<(), BitzError> {
+        self.segment(
+            "binary_jolt_bitz_forest_apply_selector_dev",
+            |stream, node, fault| {
+                // SAFETY: the segment pins `node` and `fault`; `receipt_header` and `selector_dev` point into `SharedTickReceipt` on the same compute stream.
+                unsafe {
+                    checked(SchedulePlan::bitz_launch(
+                        "binary_jolt_launch_bitz_forest_apply_selector_dev",
+                        || {
+                            binary_jolt_bitz_forest_apply_selector_dev(
+                                stream,
+                                node,
+                                fault,
+                                receipt_header as *mut c_void,
+                                selector_dev as *const c_void,
+                            )
+                        },
+                    ))
+                }
+            },
+        )
     }
 
     pub(super) fn finish_shared_forest(&self, pieces: u64) -> Result<u32, BitzError> {

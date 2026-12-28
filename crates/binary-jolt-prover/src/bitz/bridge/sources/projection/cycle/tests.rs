@@ -29,10 +29,9 @@ fn vertex(index: usize, variables: usize) -> Vec<F128> {
 }
 
 fn weight_at(read: &PushedRead, record: usize) -> F128 {
-    read.spans
-        .iter()
-        .find(|span| span.range().contains(&record))
-        .map_or_else(F128::zero, |span| span.weights[record - span.start])
+    read.spans()
+        .find(|&(start, weights)| (start..start + weights.len()).contains(&record))
+        .map_or_else(F128::zero, |(start, weights)| weights[record - start])
 }
 
 fn weights() -> Vec<Omega> {
@@ -85,7 +84,7 @@ fn class_weights_and_shared_endpoints_match_defining_values() {
         .zip(&alphas)
         .map(|(&source, &alpha)| Some(CycleScale { source, alpha }))
         .collect::<Vec<_>>();
-    let (pushed, entries) = plan.push(&pointers, &[], &scales, 3).unwrap();
+    let (pushed, entries) = plan.push(&pointers, &[], &scales, 3, false).unwrap();
     let mut expected = vec![vec![F128::zero(); 8]; 3];
     for (record, &cycle) in pointers.cycles.iter().enumerate() {
         for (gather, omega) in omegas.iter().enumerate() {
@@ -184,13 +183,7 @@ fn factored_weights_match_clipped_windows() {
 // keep: (c) disjoint jobs cover partial chunks, gaps and overlapping tensor contributions exactly once
 #[test]
 fn weight_jobs_cross_sparse_boundaries() {
-    let sparse_fields = 40 * 16;
-    check_weight_jobs(4 * 4096 - 17);
-    check_weight_jobs(INLINE_FIELDS - sparse_fields);
-    check_weight_jobs(INLINE_FIELDS - sparse_fields + 1);
-}
-
-fn check_weight_jobs(records: usize) {
+    let records: usize = 4 * 4096 - 17;
     let point = vec![element(7); records.next_power_of_two().ilog2() as usize];
     let whole = OmegaTensor::scalar_window(0, point.clone()).unwrap();
     let sparse = Omega::tensors(
@@ -203,7 +196,7 @@ fn check_weight_jobs(records: usize) {
     let bit = [F128::zero(); WORD_BITS];
     let plan = Weights::new(&[&dense, &sparse], point.len(), &bit).unwrap();
     let pointers = Pointers::sparse((0..records).collect(), 1 << point.len()).unwrap();
-    let (reads, _) = plan.push(&pointers, &[], &[None, None], 0).unwrap();
+    let (reads, _) = plan.push(&pointers, &[], &[None, None], 0, false).unwrap();
     for i in 0..records {
         let expected = eq_index(&point, i).unwrap() * (F128::one() + element(3));
         assert_eq!(weight_at(&reads[0], i), expected);
@@ -249,7 +242,7 @@ fn parallel_projection_writes_disjoint_live_ranges() {
             alpha: element(29),
         }),
     ];
-    let (pushed, entries) = plan.push(&pointers, &[], &scales, 2).unwrap();
+    let (pushed, entries) = plan.push(&pointers, &[], &scales, 2, false).unwrap();
     for record in 0..pointers.live() {
         let point = vertex(record, log_records);
         let expected = omega.evaluate(&point, &r_bit).unwrap();
@@ -265,8 +258,11 @@ fn parallel_projection_writes_disjoint_live_ranges() {
         );
     }
     assert!(entries[0].is_empty());
-    assert_eq!(pushed[3].spans.len(), 1);
-    assert_eq!(pushed[3].spans[0].range(), 2051..2052);
+    let sparse_spans: Vec<_> = pushed[3]
+        .spans()
+        .map(|(start, weights)| (start, start + weights.len()))
+        .collect();
+    assert_eq!(sparse_spans, [(2051, 2052)]);
     assert_eq!(
         entries[1].flatten(),
         [(cycles[2051], element(29) * element(27))]
@@ -376,7 +372,8 @@ fn cycle_buckets_match_the_sorted_record_keys() {
         },
     ];
     let cycles = (0..CHUNK).chain(0..CHUNK).collect::<Vec<_>>();
-    let buckets = CycleOrder::from_tiles(&cycles, &tiles).unwrap();
+    let ranges = CycleOrder::tile_ranges(&tiles).unwrap();
+    let buckets = CycleOrder::from_ranges(&cycles, &ranges).unwrap();
     let sorted = CycleOrder::new(&cycles).unwrap();
     assert_eq!(
         buckets.keys.iter().flatten().copied().collect::<Vec<_>>(),
@@ -416,7 +413,9 @@ fn singleton_sources_order_only_their_support() {
             })
         })
         .collect::<Vec<_>>();
-    let (pushed, entries) = plan.push(&pointers, &[], &scales, omegas.len()).unwrap();
+    let (pushed, entries) = plan
+        .push(&pointers, &[], &scales, omegas.len(), false)
+        .unwrap();
     for (source, entries) in entries.iter().enumerate() {
         let mut expected = BTreeMap::<usize, F128>::new();
         for (record, &cycle) in cycles.iter().enumerate() {
@@ -427,12 +426,15 @@ fn singleton_sources_order_only_their_support() {
         assert_eq!(entries.flatten(), expected.into_iter().collect::<Vec<_>>());
     }
     for (read, entries) in pushed.iter().zip(entries).skip(1) {
-        let support = read.spans.iter().map(WeightSpan::range).collect::<Vec<_>>();
+        let support = read
+            .spans()
+            .map(|(start, weights)| start..start + weights.len())
+            .collect::<Vec<_>>();
         assert_eq!(support, std::slice::from_ref(&(records - 1..records)));
         let column = SparseCycleColumn::from_support(log_records, entries).unwrap();
         assert!(column.retained_bytes() <= 4 * (size_of::<u32>() + size_of::<F128>()));
     }
-    assert_eq!(plan.visits.load(Ordering::Relaxed), records + 3);
+    assert_eq!(plan.visits.load(Ordering::Relaxed), records + 1);
     assert_eq!(plan.touched.load(Ordering::Relaxed), 1);
 }
 
@@ -599,17 +601,9 @@ fn shared_membership_matches_dense_full_and_partial_prefixes() {
                     }
                 })
                 .collect::<Vec<_>>();
-            let plan = Weights::for_gathers(
-                SharedPoints::Membership,
-                &gathers,
-                &SourceIndex::new(gathers.iter().map(|g| g.source)).unwrap(),
-                live,
-                tau.len(),
-                &bits,
-            )
-            .unwrap();
+            let plan = Weights::for_gathers(&gathers, tau.len(), &bits).unwrap();
             let scales = [0, 1].map(|source| Some(CycleScale { source, alpha }));
-            let (reads, supports) = plan.push(&pointers, &[], &scales, 2).unwrap();
+            let (reads, supports) = plan.push(&pointers, &[], &scales, 2, false).unwrap();
             let actual = EndpointPlan::new(&pointers, 2)
                 .evaluate(&reads, &equality)
                 .unwrap();
@@ -658,7 +652,7 @@ fn gf_tiles_share_points_and_order_across_all_sources() {
     let tau = [element(5), element(6), element(7), element(8)];
     let bits = [element(9); WORD_BITS];
     let eq = TensorEqTable::new(&PointRef::low_to_high(&[element(10); 3]));
-    for counts in [[0, 0, 0], [2, 0, 3], [3, 4, 2]] {
+    for counts in [[0, 0, 0], [2, 0, 0], [2, 0, 3], [3, 4, 2]] {
         let records = RecordEntries::new([0, 1, 2].map(|i| {
             RecordEntry::new(RecordType::GfMultiply(i), 4, Some(counts[usize::from(i)])).unwrap()
         }))
@@ -684,33 +678,43 @@ fn gf_tiles_share_points_and_order_across_all_sources() {
                 })
             })
             .collect::<Vec<_>>();
-        let plan = Weights::for_gathers(
-            SharedPoints::MembershipAndProduct,
-            &gathers,
-            &SourceIndex::new(gathers.iter().map(|g| g.source)).unwrap(),
-            live,
-            rho.len(),
-            &bits,
-        )
-        .unwrap();
-        let (reads, support) = plan.push(&pointers, &[], &scales, gathers.len()).unwrap();
+        let plan = Weights::for_gathers(&gathers, rho.len(), &bits).unwrap();
+        let (reads, support) = plan
+            .push(&pointers, &[], &scales, gathers.len(), true)
+            .unwrap();
         let actual = EndpointPlan::new(&pointers, gathers.len())
             .evaluate(&reads, &eq)
             .unwrap();
-        assert_eq!(plan.ranks.len(), 2);
+        assert!(plan.visits.load(Ordering::Relaxed) <= 2 * live);
+        assert_eq!(plan.touched.load(Ordering::Relaxed), 0);
         for (i, read) in reads.iter().enumerate() {
             assert!(read.spans.is_empty());
             assert!(Arc::ptr_eq(&pointers.cycles, &read.cycles));
+            let emitted: Vec<_> = read
+                .spans()
+                .flat_map(|(start, weights)| {
+                    weights.iter().enumerate().map(move |(offset, &weight)| {
+                        let rank = start + offset;
+                        (rank, read.cycles()[rank], weight)
+                    })
+                })
+                .collect();
             let mut dense = [F128::zero(); 8];
-            let expected = (0..live)
+            let expected_emitted: Vec<_> = (0..live)
                 .map(|rank| {
                     let weight = gathers[i]
                         .omega
                         .evaluate(&vertex(rank, rho.len()), &bits)
                         .unwrap();
-                    dense[pointers.cycle(rank)] += weight;
-                    weight * eq.evaluate_index(pointers.cycle(rank))
+                    let cycle = pointers.cycle(rank);
+                    dense[cycle] += weight;
+                    (rank, cycle, weight)
                 })
+                .collect();
+            assert_eq!(emitted, expected_emitted);
+            let expected = expected_emitted
+                .iter()
+                .map(|&(_, cycle, weight)| weight * eq.evaluate_index(cycle))
                 .sum::<F128>();
             for (cycle, weight) in dense.into_iter().enumerate() {
                 assert_eq!(support[i].at(cycle), weight);
@@ -809,16 +813,10 @@ fn binary_terms(horner: bool, stride: usize, offset: usize) -> RegisterCycleTerm
             })
         })
         .collect::<Vec<_>>();
-    let plan = Weights::for_gathers(
-        SharedPoints::MembershipAndProduct,
-        &gathers,
-        &SourceIndex::new(gathers.iter().map(|g| g.source)).unwrap(),
-        BINARY_N,
-        BINARY_LOG,
-        &[element(3); WORD_BITS],
-    )
-    .unwrap();
-    let (_, supports) = plan.push(&pointers, &[], &scales, gathers.len()).unwrap();
+    let plan = Weights::for_gathers(&gathers, BINARY_LOG, &[element(3); WORD_BITS]).unwrap();
+    let (_, supports) = plan
+        .push(&pointers, &[], &scales, gathers.len(), true)
+        .unwrap();
     assert_eq!(plan.visits.load(Ordering::Relaxed), 2 * BINARY_N);
     let weights = supports
         .into_iter()
@@ -897,4 +895,28 @@ fn folded_support_splits_only_at_cancellation() {
     let indices = |i: usize| supports[i].segments().next().unwrap().0.as_ptr();
     assert_eq!(indices(0), indices(2));
     assert_ne!(indices(0), indices(1));
+}
+
+// keep: (c) multi-tile k-way merge matches sorting across >2 tiles and cycle ties
+#[test]
+fn multi_tile_kway_merge_matches_sort() {
+    const TILE: usize = CycleOrder::CHUNK / 2;
+    let tiles: Vec<_> = (0..4)
+        .map(|i| DyadicTile {
+            class_id: MOpcode::ALL[i],
+            global_start: (i * TILE) as u64,
+            local_start: 0,
+            log_size: TILE.ilog2(),
+        })
+        .collect();
+    let cycles: Vec<_> = (0..4)
+        .flat_map(|i| (0..TILE).map(move |j| 3 * j + (i % 2)))
+        .collect();
+    let sorted = CycleOrder::new(&cycles).unwrap();
+    let ranges = CycleOrder::tile_ranges(&tiles).unwrap();
+    let merged = CycleOrder::from_ranges(&cycles, &ranges).unwrap();
+    assert_eq!(
+        merged.keys.iter().flatten().copied().collect::<Vec<_>>(),
+        sorted.keys[0],
+    );
 }

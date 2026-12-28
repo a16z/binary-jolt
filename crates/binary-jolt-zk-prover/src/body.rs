@@ -186,8 +186,8 @@ impl TraceState {
         let a = at.response(&values, packing.delta());
         bytes.extend(a.to_raw().to_le_bytes());
         let packed = packing.bind(a, transcript);
-        let claim = |eta| Ok(packed.claim(eta).1);
-        let proof = open_private(self.state, self.later, claim, transcript)?;
+        let claim = |eta| Ok(vec![packed.claim(eta).1]);
+        let (_, proof) = open_private(vec![self.state], None, self.later, claim, transcript)?;
         proof.write_ordered(&mut bytes, &schedule)?;
         wire.send("opening", &bytes);
         Ok(())
