@@ -10,7 +10,7 @@ use binary_jolt_verifier::stages::link::keccak::{ram::weight_offset, Routing};
 use super::{resident::Binding, KeccakGkrError};
 use crate::device::schedule::ram::ports::history::KeccakPartitionExt;
 
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 pub(super) mod tests;
 
 pub type Field = [u64; 2];
@@ -169,22 +169,15 @@ pub(super) enum Operation {
     Register,
 }
 
+#[cfg(feature = "cuda")]
 // SAFETY: the repr(C) argument layouts match split.cuh. The backend copies
 // the launch record and the immutable padding and port descriptors synchronously.
 unsafe extern "C" {
-    #[cfg(feature = "cuda")]
     fn bjk_cuda_split(
         binding: *const Binding,
         job: *const Split,
         pad: *const Padding,
         stream: u64,
-        registration: u32,
-    ) -> i32;
-    #[cfg(feature = "test-utils")]
-    fn bjk_host_split(
-        binding: *const Binding,
-        job: *const Split,
-        pad: *const Padding,
         registration: u32,
     ) -> i32;
 }
@@ -209,39 +202,47 @@ impl Padding {
 impl Split {
     /// # Safety
     /// Plan::bind checked the immutable ranges. Keep those leases through
-    /// the stream drain. Stream zero is reserved for synchronous host fixtures.
+    /// the stream drain.
+    #[cfg_attr(
+        not(feature = "cuda"),
+        expect(
+            clippy::unused_self,
+            reason = "CUDA launch passes self as kernel descriptor"
+        )
+    )]
     pub(super) unsafe fn dispatch(
         &self,
         binding: &Binding,
         stream: u64,
         op: Operation,
     ) -> Result<(), KeccakGkrError> {
-        let pad = padding()?;
-        let register = u32::from(matches!(op, Operation::Register));
-        let status = match stream {
-            #[cfg(feature = "cuda")]
-            1.. => {
-                // SAFETY: the caller retains the device ranges through stream drain.
-                unsafe { bjk_cuda_split(binding, self, pad, stream, register) }
+        #[cfg(feature = "cuda")]
+        {
+            let pad = padding()?;
+            let register = u32::from(matches!(op, Operation::Register));
+            let status = match stream {
+                1.. => {
+                    // SAFETY: the caller retains the device ranges through stream drain.
+                    unsafe { bjk_cuda_split(binding, self, pad, stream, register) }
+                }
+                0 => return Err(KeccakGkrError::Order("split backend unavailable")),
+            };
+            if status == 0 {
+                Ok(())
+            } else {
+                Err(KeccakGkrError::Driver {
+                    operation: match op {
+                        Operation::Split => "native split",
+                        Operation::Register => "register RAM",
+                    },
+                    status,
+                })
             }
-            #[cfg(feature = "test-utils")]
-            0 => {
-                // SAFETY: the fixture retains the GKR ranges during this synchronous call.
-                unsafe { bjk_host_split(binding, self, pad, register) }
-            }
-            #[cfg(not(all(feature = "cuda", feature = "test-utils")))]
-            _ => return Err(KeccakGkrError::Order("split backend unavailable")),
-        };
-        if status == 0 {
-            Ok(())
-        } else {
-            Err(KeccakGkrError::Driver {
-                operation: match op {
-                    Operation::Split => "native split",
-                    Operation::Register => "register RAM",
-                },
-                status,
-            })
+        }
+        #[cfg(not(feature = "cuda"))]
+        {
+            let _ = (binding, stream, op);
+            Err(KeccakGkrError::Order("split backend unavailable"))
         }
     }
 }

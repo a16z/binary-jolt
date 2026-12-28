@@ -8,13 +8,8 @@ use placement::Declaration;
 pub use progress::Invocation;
 pub(crate) use progress::Progress;
 use progress::OFFSET as PROGRESS_OFFSET;
-#[cfg(feature = "test-utils")]
-#[path = "records/tests/host.rs"]
-mod host;
 pub mod links;
 pub mod placement;
-#[cfg(all(test, feature = "test-utils"))]
-pub(in crate::keccak_gkr) mod tests;
 use binary_jolt_arith::Layout;
 use binary_jolt_prover::stages::link::keccak::framework::ShardPlan;
 use binary_jolt_verifier::grinding::PhaseTable;
@@ -22,9 +17,11 @@ use binary_jolt_verifier::stages::link::keccak::{Routing, SplitTargets};
 #[cfg(feature = "cuda")]
 use std::cell::Cell;
 
-#[cfg(any(feature = "cuda", all(test, feature = "test-utils")))]
+#[cfg(feature = "cuda")]
 pub mod replay;
-use super::resident::{AllocationSet, Binding, BoundPlan, Phase, ResidentPlan, CURSOR};
+#[cfg(feature = "cuda")]
+use super::resident::Binding;
+use super::resident::{AllocationSet, BoundPlan, Phase, ResidentPlan, CURSOR};
 use super::split::{padding, Operation, Padding, Receipt, Split};
 use super::{KeccakGkrBackend, KeccakGkrError};
 use crate::device::schedule::ram::ports::history::{
@@ -418,7 +415,7 @@ impl<'a> Chain<'a> {
 
     /// # Safety
     /// Bind a live capture stream, exclusive GKR lease and indexed replay views
-    /// valid through their last consumers. Host tests use owned fixture slices.
+    /// valid through their last consumers.
     unsafe fn launch(&mut self, stream: u64, head: bool) -> Result<(), KeccakGkrError> {
         self.require(if head { Stage::Projected } else { Stage::Input }, stream)?;
         self.stage = Stage::Failed;
@@ -426,42 +423,39 @@ impl<'a> Chain<'a> {
             self.revision = self.native.allocation.begin_recording()?;
         }
         self.native.stream = Some(stream);
-        let binding = &raw const self.native.binding;
-        match stream {
-            #[cfg(feature = "test-utils")]
-            0 => {
-                // SAFETY: zero stream is reserved to the explicit host fixture methods.
-                unsafe { host::bjk_host_records(binding, &raw const self.records, head.into()) };
+        #[cfg(feature = "cuda")]
+        {
+            let binding = &raw const self.native.binding;
+            if stream == 0 {
+                return Err(BAD);
             }
-            #[cfg(feature = "cuda")]
-            1.. => {
-                // SAFETY: caller retains the indexed source, checkpoint and GKR leases.
-                let status = unsafe {
-                    bjk_cuda_records(binding, &raw const self.records, stream, head.into())
-                };
-                if status != 0 {
-                    return Err(KeccakGkrError::Driver {
-                        operation: "Keccak records",
-                        status,
-                    });
-                }
+            // SAFETY: caller retains the indexed source, checkpoint and GKR leases.
+            let status =
+                unsafe { bjk_cuda_records(binding, &raw const self.records, stream, head.into()) };
+            if status != 0 {
+                return Err(KeccakGkrError::Driver {
+                    operation: "Keccak records",
+                    status,
+                });
             }
-            #[cfg(not(all(feature = "cuda", feature = "test-utils")))]
-            _ => return Err(BAD),
+            if head {
+                self.native.advance()?;
+                self.stage = Stage::Native;
+            } else {
+                self.stage = Stage::Projected;
+            }
+            Ok(())
         }
-        if head {
-            self.native.advance()?;
-            self.stage = Stage::Native;
-        } else {
-            self.stage = Stage::Projected;
+        #[cfg(not(feature = "cuda"))]
+        {
+            let _ = stream;
+            Err(BAD)
         }
-        Ok(())
     }
 
     /// # Safety
     /// Capture on the lease's stream with a live Indexed accessor per
     /// nonempty source. Keep the replay's payload until the final placed read.
-    #[cfg(feature = "cuda")]
     pub unsafe fn project(&mut self, stream: u64) -> Result<Records, KeccakGkrError> {
         if stream == 0 {
             return Err(BAD);
@@ -474,7 +468,6 @@ impl<'a> Chain<'a> {
     /// # Safety
     /// Invoke after the placement and trace-root dependencies. T orders
     /// peer phases and retains the same stream and duplex through the tail.
-    #[cfg(feature = "cuda")]
     pub unsafe fn record_next(&mut self, stream: u64) -> Result<(), KeccakGkrError> {
         if stream == 0 {
             return Err(BAD);
@@ -484,8 +477,15 @@ impl<'a> Chain<'a> {
             return unsafe { self.launch(stream, true) };
         }
         self.require(Stage::Native, stream)?;
-        // SAFETY: capture continues on the original stream with the same lease.
-        unsafe { self.native.record_next(stream, self.plan.lease_generation) }
+        #[cfg(feature = "cuda")]
+        {
+            // SAFETY: capture continues on the original stream with the same lease.
+            unsafe { self.native.record_next(stream, self.plan.lease_generation) }
+        }
+        #[cfg(not(feature = "cuda"))]
+        {
+            Err(BAD)
+        }
     }
 
     /// # Safety
@@ -502,7 +502,7 @@ impl<'a> Chain<'a> {
         self.stage = Stage::Failed;
         self.split.vector = writer.vector;
         self.split.nonce = writer.nonce;
-        // SAFETY: only native_host completes on stream zero. The proof still owns the GKR graph.
+        // SAFETY: the proof retains the bound GKR graph and split ranges on the stream.
         unsafe {
             self.split
                 .dispatch(&self.native.binding, writer.stream, Operation::Split)
