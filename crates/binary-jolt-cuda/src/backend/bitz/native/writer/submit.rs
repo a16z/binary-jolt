@@ -1,15 +1,13 @@
 use super::*;
 
 use crate::bitz::aux_reduce::records_projection::ScatterRows;
-use crate::device::ffi::{
-    cuda_event_create_with_flags, cuda_event_destroy, cuda_event_elapsed_time, cuda_event_record,
-    Handle, SUCCESS,
-};
 use crate::device::schedule::SchedulePlan;
+use crate::device::{Handle, Status, SUCCESS};
 
 use binary_jolt_verifier::grinding::VectorProver;
 
-use std::{ffi::c_void, ptr, sync::Arc};
+use std::ffi::{c_uint, c_void};
+use std::{ptr, sync::Arc};
 use tracing::{field::Empty, Span};
 
 pub(in crate::backend) struct Input<'a, 'k> {
@@ -191,6 +189,14 @@ unsafe extern "C" {
         key: CompletionKey,
         output: *mut u64,
     ) -> i32;
+    #[link_name = "cudaEventCreateWithFlags"]
+    fn cuda_event_create_with_flags(event: *mut Handle, flags: c_uint) -> Status;
+    #[link_name = "cudaEventDestroy"]
+    fn cuda_event_destroy(event: Handle) -> Status;
+    #[link_name = "cudaEventRecord"]
+    fn cuda_event_record(event: Handle, stream: Handle) -> Status;
+    #[link_name = "cudaEventElapsedTime"]
+    fn cuda_event_elapsed_time(milliseconds: *mut f32, start: Handle, end: Handle) -> Status;
 }
 
 pub(super) struct Launch<'a> {

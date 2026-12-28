@@ -6,7 +6,7 @@ use crate::keccak_gkr::KeccakGkrBackend;
 #[cfg(feature = "cuda")]
 use crate::{
     backend::bitz::native::writer::submit::EventLog,
-    device::{ffi::Handle, DeviceTable},
+    device::{DeviceTable, Handle},
     keccak_gkr::{
         DeviceTickTable, SharedTickPlan, SharedTickReceipt, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS,
         SHARED_MAX_Y_VARS,
