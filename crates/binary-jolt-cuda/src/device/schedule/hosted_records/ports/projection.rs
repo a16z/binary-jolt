@@ -645,7 +645,7 @@ impl PortProjectionPlan {
     }
 
     /// Checks that a source is bound for `expected_proof`.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "cuda"))]
     pub(crate) fn check_bound_proof(
         &self,
         expected_proof: ProofScope,
