@@ -962,15 +962,18 @@ fn private_trace_carry_covers_the_front() {
 // keep: (e) the shared plan refuses a front that level 0 cannot carry before any
 // draw: the committed one-sheet front at (log_T, n_bc, log_image_words,
 // log_K_ram) = (16, 20, 16, 31) with 2^(t−3) records per Xgf128 class, 2^(t−5)
-// per Zbc class, 2,048 crossing loads and 1,024 stores needs 3,529 of 3,525
-// cells. The public n_bc = 2 front with those binary classes and one crossing
-// load and store about half the allowance each fits at log_T 16, 22 and 28; it
-// is not a maximal front.
+// per Zbc class, 2,048 crossing loads and 1,024 stores needs 3,540 of 3,536
+// cells, and the same reservations on a public program at n_bc = 20 need 2,989
+// of the public 2,965. The public n_bc = 2 front with those binary classes and
+// one crossing load and store about half the allowance each fits at log_T 16,
+// 22 and 28; it is not a maximal front, and wider public fronts fit less.
 #[test]
 fn binary_fronts_overrunning_the_carry_are_refused() {
-    let configuration = Configuration::RV64I.with(Addon::Zicclsm);
-    let configuration = configuration.with(Addon::Zbc).with(Addon::Xgf128);
-    let plan = |(verifier, statement): &(_, _), t: u32, [gf, zbc, load, store]: [u32; 4]| {
+    fn front(
+        (verifier, statement): &(VerifierPreprocessing<ZkBits>, Statement),
+        t: u32,
+        [gf, zbc, load, store]: [u32; 4],
+    ) -> Result<Front<'_>, EntryError> {
         let gf = (0..3).map(|i| (RecordType::GfMultiply(i), gf));
         let zbc = (0..3).map(|i| (RecordType::CarrylessMultiply(i), zbc));
         let mut classes: Vec<_> = gf.chain(zbc).collect();
@@ -980,13 +983,15 @@ fn binary_fronts_overrunning_the_carry_are_refused() {
         let classes = classes.into_iter().map(|(ty, c)| Reservation::new(ty, c));
         let reservations = Reservations::new(classes.map(Result::unwrap)).unwrap();
         let shape = (TraceExponent::try_from(u64::from(t)).unwrap(), 31);
-        Front::new(verifier, statement, shape, reservations).and_then(|f| f.plan())
-    };
+        Front::new(verifier, statement, shape, reservations)
+    }
+    let configuration = Configuration::RV64I.with(Addon::Zicclsm);
+    let configuration = configuration.with(Addon::Zbc).with(Addon::Xgf128);
     let public = public_front(configuration, 2, 31);
     for t in [16_u32, 22, 28] {
         let a = classes_allowance(t).unwrap() as u32;
         let full = [1 << (t - 3), 1 << (t - 5), a / 2 + 1, a / 2 - 1];
-        let fits = plan(&public, t, full).err();
+        let fits = front(&public, t, full).and_then(|f| f.plan()).err();
         assert!(fits.is_none(), "t = {t}: {fits:?}");
     }
     let (verifier, statement) = public;
@@ -1000,9 +1005,17 @@ fn binary_fronts_overrunning_the_carry_are_refused() {
     };
     let key = ProgramKey::new_descriptor(&(), digest, [0; 32], metadata, slot, &admission);
     let committed = VerifierPreprocessing::committed(key.unwrap(), (), &admission);
-    let over = plan(&(committed, statement), 16, [8192, 2048, 2048, 1024]).err();
-    let carry = "level 0 carries 3529 fields, and the trace schedule carries 3525";
-    assert_eq!(over.unwrap().to_string(), carry);
+    let wide = public_front(configuration, 20, 31);
+    for front in [&(committed, statement), &wide].map(|f| front(f, 16, [8192, 2048, 2048, 1024])) {
+        let front = front.unwrap();
+        let scheduled = front.schedule().private_level(0).unwrap().unwrap().carry();
+        match front.plan() {
+            Err(EntryError::Opening(OpeningError::Carry { needed, carry })) => {
+                assert!(needed > carry && carry == scheduled, "{needed} of {carry}");
+            }
+            other => panic!("{:?}", other.err()),
+        }
+    }
 }
 
 // keep: (a) a placement of two committed sheets proves and verifies: two Xgf128
