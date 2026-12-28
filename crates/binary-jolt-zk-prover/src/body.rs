@@ -20,7 +20,7 @@ use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::BinaryJoltWitness;
 use binary_jolt_prover::prover::backend::Output;
 use binary_jolt_prover::prover::{
-    crossing_records, prove_with_front, stall_column, ClassRecords, ProverPreprocessing,
+    crossing_records, prove_with_front, stall_column, CrossingRecords, ProverPreprocessing,
     TraceCommit, TraceOpeningRequest, WitnessAdmission,
 };
 use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescriptor};
@@ -376,10 +376,10 @@ struct Secrets<'s> {
 /// The [`Secrets`] of a front at `log_T` with bytecode exponent `n_bc` from
 /// its session `stream`. The shape stream holds the `stall` column after the
 /// endpoint bits `f, h`, which stay zero because no check opens them, then
-/// each crossing class's block, and zeros in the rest of the Classes range.
+/// the Classes range of the crossing records.
 fn secrets<'s>(
     (log_T, n_bc): (u32, usize),
-    (stall, classes): (&[bool], &[ClassRecords]),
+    (stall, classes): (&[bool], &CrossingRecords),
     plan: &Plan,
     stream: &mut Session<'s>,
 ) -> Result<Secrets<'s>, BodyError> {
@@ -388,8 +388,7 @@ fn secrets<'s>(
     let tree = stream.standalone(Object::Trace)?;
     let W = shape_cells(log_T, n_bc).ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
-    let blocks = classes.iter().flat_map(|class| class.block.iter().copied());
-    let bits = stall.iter().copied().chain(blocks).enumerate();
+    let bits = stall.iter().chain(&classes.block).copied().enumerate();
     for (i, _) in bits.filter(|&(_, on)| on) {
         let bit = 64 + n_bc + i;
         *carry.get_mut(bit / 128).ok_or(BodyError::Layout)? += F128::from_raw(1 << (bit % 128));

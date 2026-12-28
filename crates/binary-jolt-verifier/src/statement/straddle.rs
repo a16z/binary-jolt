@@ -2,7 +2,7 @@ use super::{Declarations, FamilyDescriptor};
 use crate::error::ProofDecodeError;
 use crate::stages::link::pointer::PointerLayout;
 use crate::stages::reduce::ports::{straddle_family, PortGeometry, TileTable};
-use binary_jolt_arith::family::capacity::{RecordTable, RecordType};
+use binary_jolt_arith::family::capacity::{RecordTable, RecordType, Reservation};
 use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
 use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::straddle::{Family, Segment};
@@ -71,46 +71,64 @@ impl FamilyDescriptor {
         tiles.map_err(|_| ProofDecodeError::ProofShape)
     }
 
-    /// The trace cells of `class`'s cycle-pointer indicators.
-    pub fn pointer_cells(&self, class: RecordType) -> Result<PointerCells, ProofDecodeError> {
+    /// The trace cells of the cycle-pointer indicators of the crossing `classes` in order, with
+    /// class `c`'s local rank `i` at global rank `S_c + i` for `S_c` the capacities before it.
+    pub fn pointer_cells(&self, classes: &[Reservation]) -> Result<PointerCells, ProofDecodeError> {
         let shape = || ProofDecodeError::ProofShape;
-        let kind = class.family().code();
-        let family = Family::ALL.into_iter().find(|family| family.kind() == kind);
-        let family = family
-            .filter(|_| class.straddle_index().is_some())
-            .ok_or_else(shape)?;
-        let tiles = self.straddle_tiles(family)?;
-        let tiles = tiles.scalar_tiles(family).map_err(|_| shape())?;
-        let tiles = tiles.iter().filter(|tile| tile.class_id == class).copied();
-        let mut placed = self.straddle_rectangles()?.into_iter();
-        let placed = placed
-            .find(|placed| placed.family == family)
-            .ok_or_else(shape)?;
         let (cycle, base) = digit_widths((self.log_T(), self.layout.log_K_ram()))?;
-        let spans = placed.table.piece_count(1);
-        let mut rects = placed.rects.chunks_exact(spans);
-        let mut blocks = Vec::new();
-        let mut next = vec![1_u64; cycle.len()];
-        for segment in family.segments(&cycle, &base) {
-            let rects = rects.next().ok_or_else(shape)?;
-            let Segment::Pointer { digit, log_block } = segment else {
-                continue;
-            };
-            let low: usize = cycle.iter().take(digit).map(|&w| usize::from(w)).sum();
-            let first = next.get_mut(digit).ok_or_else(shape)?;
-            blocks.push(PointerBlock {
-                low,
-                first: *first,
-                log_block,
-                rects: rects.to_vec(),
-            });
-            *first += 1 << log_block;
+        let placed = self.straddle_rectangles()?;
+        let mut cells = PointerCells::default();
+        for placed in &placed {
+            let spans = placed.table.piece_count(1);
+            let mut rects = placed.rects.chunks_exact(spans);
+            let mut blocks = Vec::new();
+            let mut next = vec![1_u64; cycle.len()];
+            for segment in placed.family.segments(&cycle, &base) {
+                let rects = rects.next().ok_or_else(shape)?;
+                let Segment::Pointer { digit, log_block } = segment else {
+                    continue;
+                };
+                let low: usize = cycle.iter().take(digit).map(|&w| usize::from(w)).sum();
+                let first = next.get_mut(digit).ok_or_else(shape)?;
+                blocks.push(PointerBlock {
+                    low,
+                    first: *first,
+                    log_block,
+                    rects: rects.to_vec(),
+                });
+                *first += 1 << log_block;
+            }
+            let spans = placed.table.rank_spans().collect();
+            cells.families.push(FamilyCells { spans, blocks });
         }
-        Ok(PointerCells {
-            tiles: tiles.collect(),
-            spans: placed.table.rank_spans().collect(),
-            blocks,
-        })
+        let mut first = 0_u64;
+        for class in classes {
+            let ty = class.ty();
+            let kind = ty.family().code();
+            let index = placed
+                .iter()
+                .position(|placed| placed.family.kind() == kind);
+            let index = index
+                .filter(|_| ty.straddle_index().is_some())
+                .ok_or_else(shape)?;
+            let family = placed.get(index).ok_or_else(shape)?.family;
+            let tiles = self.straddle_tiles(family)?;
+            let tiles = tiles.scalar_tiles(family).map_err(|_| shape())?;
+            for tile in tiles.iter().filter(|tile| tile.class_id == ty) {
+                let local_start = tile.local_start.checked_add(first).ok_or_else(shape)?;
+                cells.tiles.push((
+                    DyadicTile {
+                        local_start,
+                        ..*tile
+                    },
+                    index,
+                ));
+            }
+            first = first
+                .checked_add(class.capacity().into())
+                .ok_or_else(shape)?;
+        }
+        Ok(cells)
     }
 
     pub(super) fn straddle_rectangles(
@@ -163,12 +181,17 @@ impl FamilyDescriptor {
     }
 }
 
-/// Where a crossing class's records store their cycle-pointer indicators:
-/// the class's tiles, the family's rank spans and each pointer block, whose
-/// indicator `j` holds digit value `first + j` and has one rectangle per span.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Where the records of crossing classes store their cycle-pointer indicators: each tile at
+/// its global rank with the index of its family, and each family's rank spans and pointer
+/// blocks, whose indicator `j` holds digit value `first + j` and has one rectangle per span.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PointerCells {
-    tiles: Vec<DyadicTile<RecordType>>,
+    tiles: Vec<(DyadicTile<RecordType>, usize)>,
+    families: Vec<FamilyCells>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct FamilyCells {
     spans: Vec<(u64, u32)>,
     blocks: Vec<PointerBlock>,
 }
@@ -182,14 +205,14 @@ struct PointerBlock {
 }
 
 impl PointerCells {
-    /// Calls `f` with the pointer bits that each indicator of local rank
+    /// Calls `f` with the pointer bits that each indicator of global rank
     /// `rank` sets, as a mask, and its trace cell `(column, row)`: pointer
     /// bit `h` is the sum of the cells whose mask has bit `h`
     /// (`specs/zk-hidden-shape.md`, "Shape columns and check order",
     /// Records). `None` when no tile holds the rank.
     pub fn indicators(&self, rank: u64, mut f: impl FnMut(u64, (usize, u64))) -> Option<()> {
-        let (span, offset) = self.locate(rank)?;
-        for block in &self.blocks {
+        let (family, span, offset) = self.locate(rank)?;
+        for block in &family.blocks {
             let rect = block.rects.get(span)?;
             for j in 0..1_u64 << block.log_block {
                 let mask = (block.first + j).checked_shl(u32::try_from(block.low).ok()?)?;
@@ -199,17 +222,21 @@ impl PointerCells {
         Some(())
     }
 
-    /// The family span and the offset in it of local rank `rank`.
-    fn locate(&self, rank: u64) -> Option<(usize, u64)> {
-        let local = |tile: &&DyadicTile<RecordType>| {
+    /// The family of rank `rank`, its span and the offset in that span.
+    fn locate(&self, rank: u64) -> Option<(&FamilyCells, usize, u64)> {
+        let local = |tile: &DyadicTile<RecordType>| {
             (rank.checked_sub(tile.local_start)).filter(|&j| j >> tile.log_size == 0)
         };
-        let tile = self.tiles.iter().find(|tile| local(tile).is_some())?;
-        let shared = tile.global_start + local(&tile)?;
+        let (tile, family) = self.tiles.iter().find(|(tile, _)| local(tile).is_some())?;
+        let family = self.families.get(*family)?;
+        let shared = tile.global_start + local(tile)?;
         let within =
             |&(first, log): &(u64, u32)| shared.checked_sub(first).filter(|&j| j >> log == 0);
-        let span = self.spans.iter().position(|span| within(span).is_some())?;
-        Some((span, within(self.spans.get(span)?)?))
+        let span = family
+            .spans
+            .iter()
+            .position(|span| within(span).is_some())?;
+        Some((family, span, within(family.spans.get(span)?)?))
     }
 
     /// Whether every rank below `len` has its indicators, all inside a trace
@@ -222,7 +249,8 @@ impl PointerCells {
             let bottom = height.and_then(|height| rect.row.checked_add(height));
             right.is_some_and(|right| right <= columns) && bottom.is_some_and(|end| end <= rows)
         };
-        let mut rects = self.blocks.iter().flat_map(|block| &block.rects);
+        let blocks = self.families.iter().flat_map(|family| &family.blocks);
+        let mut rects = blocks.flat_map(|block| &block.rects);
         rects.all(inside) && (0..len).all(|rank| self.locate(rank).is_some())
     }
 }
