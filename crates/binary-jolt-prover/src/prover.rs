@@ -55,9 +55,8 @@ use crate::{
     },
 };
 use backend::driver::{DriverBackend, TraceSource};
-use binary_jolt_arith::BitsRow;
-use binary_jolt_arith::Bytecode;
-use binary_jolt_arith::LOG_SHEET_COLUMNS;
+use binary_jolt_arith::{BitsRow, Bytecode, LOG_SHEET_COLUMNS};
+use binary_jolt_kernels::source::trace::TraceGeometry;
 #[cfg(feature = "test-utils")]
 use binary_jolt_verifier::key::ProgramKey;
 use binary_jolt_verifier::{
@@ -140,20 +139,14 @@ impl<S: BitsCommitmentDriver> ProverPreprocessing<S> {
         self.statics.image.iter().copied()
     }
 
-    pub(crate) fn initial_ram_words<'a>(
-        &'a self,
-        checked: &'a CheckedInputs<'_, S::Scheme>,
-    ) -> impl Iterator<Item = (u64, u64)> + 'a {
+    /// Initial witness words: public inputs followed by the program image.
+    pub fn initial_ram(&self, checked: &CheckedInputs<'_, S::Scheme>) -> Vec<(u64, u64)> {
         checked
             .input_words()
             .iter()
             .copied()
             .chain(self.image_words())
-    }
-
-    /// Initial witness words: public inputs followed by the program image.
-    pub fn initial_ram(&self, checked: &CheckedInputs<'_, S::Scheme>) -> Vec<(u64, u64)> {
-        self.initial_ram_words(checked).collect()
+            .collect()
     }
     pub fn bytecode(&self) -> &Bytecode {
         self.statics.bytecode.bytecode()
@@ -489,10 +482,7 @@ fn prove_in_execution_with<
         }
         .into());
     }
-    let (family, admitted_rows) = match admitted_family {
-        Some((family, rows)) => (Some(family), rows),
-        None => (None, None),
-    };
+    let (family, admitted_rows) = admitted_family.map_or((None, None), |(f, r)| (Some(f), r));
     let trace_setup = tracing::info_span!("rv64i.trace_setup").entered();
     let initialized_rows = match (family, admitted_rows) {
         (Some(family), None)
@@ -563,28 +553,33 @@ fn prove_in_execution_with<
     };
     observe("commit");
     let setup = tracing::info_span!("rv64i.proof_state").entered();
-    let routes = checked
-        .preprocessing()
-        .route_tensors(checked.layout(), checked.families().has_straddle_load())?;
-    let proof_state = preprocessing
-        .statics
-        .proof_state(trace, &routes)
-        .map(|state| state.with_preparation(execution.preparation.clone()));
-    #[cfg(feature = "test-utils")]
-    let proof_state =
-        proof_state.and_then(|state| execution.preparation.step_fault("setup").map(|()| state));
-    let mut proof_state =
-        proof_state.map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
+    let mut straddle_res = Ok(None);
+    let mut proof_state = rayon::in_place_scope(|scope| {
+        if let Some(family) = family {
+            scope.spawn(|_| straddle_res = family.straddle_counts().map(|c| Some(Arc::new(c))));
+        }
+        let (_, shapes) = preprocessing.statics.route_shapes(
+            trace.replay().layout(),
+            checked.layout(),
+            checked.families().has_straddle_load(),
+        )?;
+        let state = preprocessing
+            .statics
+            .proof_state_with_shapes(trace, shapes)
+            .map(|state| state.with_preparation(execution.preparation.clone()));
+        #[cfg(feature = "test-utils")]
+        let state =
+            state.and_then(|state| execution.preparation.step_fault("setup").map(|()| state));
+        state.map_err(|error| BinaryJoltProverError::Prover(error.into()))
+    })?;
     proof_state.straddle_present = checked
         .families()
         .straddle_records()
         .map(|count| count.is_some());
-    if let Some(family) = family {
-        proof_state.straddle_counts = Arc::new(
-            family
-                .straddle_counts()
-                .map_err(|error| BinaryJoltProverError::Prover(error.into()))?,
-        );
+    if let Some(straddle_counts) =
+        straddle_res.map_err(|error| BinaryJoltProverError::Prover(error.into()))?
+    {
+        proof_state.straddle_counts = straddle_counts;
     }
     drop(setup);
     let rows = witness
@@ -592,14 +587,13 @@ fn prove_in_execution_with<
         .host()
         .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
     let scope = proof_state.proof_scope();
-    let _bigint = if checked.families().has_bigint_records() {
-        Some(ResidentBigintGuard {
+    let _bigint = checked
+        .families()
+        .has_bigint_records()
+        .then_some(ResidentBigintGuard {
             backend: proving,
             proof: scope,
-        })
-    } else {
-        None
-    };
+        });
     let (start, state) = tracing::info_span!("rv64i.commit").in_scope(|| {
         if let Some(front) = front {
             let (bytes, state) = front(rows, &mut transcript)?;

@@ -5,6 +5,8 @@ use crate::commitment::{
     driver::{BitsCommitmentDriver, SchemeError, StaticKey},
     BitsCommitmentProver,
 };
+use crate::error::BinaryJoltProverError;
+use crate::optimized::routers::router_shapes;
 use crate::plane::{DigitWord, TraceRef};
 use crate::state::BinaryProofState;
 use binary_jolt_arith::bytecode::ImageBytecodeError;
@@ -13,7 +15,9 @@ use binary_jolt_arith::{
 };
 use binary_jolt_isa::ProgramError as ElfError;
 use binary_jolt_kernels::residency::CpuResidency;
-use binary_jolt_kernels::source::trace::{BytecodeView, BytecodeViewError};
+use binary_jolt_kernels::router::shape::RouterShape;
+use binary_jolt_kernels::source::layout::TraceLayout;
+use binary_jolt_kernels::source::trace::{BytecodeView, BytecodeViewError, TraceGeometry};
 use binary_jolt_verifier::admission::descriptor::{
     DescriptorDigest, DomainError, RegistrationDescriptor,
 };
@@ -28,12 +32,15 @@ use binary_jolt_verifier::program::{
     describe, encode_bytecode, ProgramDescription, ProgramError, PublicProgram,
 };
 use binary_jolt_verifier::public::bytecode::packed_bytecode_columns;
+#[cfg(feature = "test-utils")]
+use binary_jolt_verifier::public::routes::straddle_control_disabled_for_test;
 use binary_jolt_verifier::public::routes::RouteTensors;
 use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{JoltField, F128};
 use jolt_kernels::KernelError;
 use jolt_riscv::SourceInstruction;
-use std::{convert::Infallible, sync::Arc};
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex, PoisonError};
 use thiserror::Error;
 
 /// Canonical decoded program and nonzero image words, relative to the layout's lowest address.
@@ -44,6 +51,10 @@ pub struct ProgramSource<'a> {
     pub layout: &'a Layout,
 }
 
+/// Cached lane route tensors and router shapes for one `(TraceLayout, Layout, straddle_load)` key.
+pub type CachedRoutes = (Arc<RouteTensors>, Arc<[RouterShape]>);
+type RouteCacheEntry = ((Layout, Layout, bool), CachedRoutes);
+
 /// Immutable preprocessing shared by proofs of one program.
 /// Proofs borrow the rows, retained scheme state and witness bytecode. A committed
 /// program's rows are the whole static table and its scheme state is present; a public
@@ -53,6 +64,7 @@ pub struct ProverStatic<S: BitsCommitmentDriver> {
     pub state: Option<S::StaticProverState>,
     pub bytecode: StaticBytecode,
     pub(crate) image: Arc<Vec<(u64, u64)>>,
+    routes: Mutex<Vec<RouteCacheEntry>>,
 }
 
 /// A program's bytecode and its column-major view, built together once so a
@@ -168,16 +180,12 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
         program: &PublicProgram,
         bytecode: Arc<Bytecode>,
     ) -> Result<Self, ProgramKeyError<SchemeError<S>>> {
-        let mut image = Vec::new();
-        image
-            .try_reserve_exact(program.image().len())
-            .map_err(|_| ProgramKeyError::Allocation)?;
-        image.extend_from_slice(program.image());
         Ok(Self {
             rows: Arc::clone(program.rows()),
             state: None,
             bytecode: static_bytecode(bytecode)?,
-            image: Arc::new(image),
+            image: clone_image(program.image())?,
+            routes: Mutex::default(),
         })
     }
 
@@ -192,6 +200,7 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
             state: Some(state),
             bytecode: static_bytecode(bytecode)?,
             image,
+            routes: Mutex::default(),
         })
     }
 
@@ -203,6 +212,7 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
             state: None,
             bytecode,
             image,
+            routes: Mutex::default(),
         }
     }
 
@@ -231,11 +241,7 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
         let transcript =
             static_transcript_descriptor(descriptor, &program_digest, &metadata, admission)
                 .map_err(|error| ProgramKeyError::Key(error.with_scheme()))?;
-        let StaticCommit {
-            static_key,
-            rows,
-            state,
-        } = commit_static_rows::<S>(
+        let (static_key, rows, state) = commit_static_rows::<S>(
             setup,
             key.hash_suite(),
             &bytecode,
@@ -249,6 +255,70 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
         Self::committed(bytecode, Arc::new(image), rows, state)
     }
 
+    fn route_cache<E>(
+        &self,
+        columns: &TraceLayout,
+        layout: &Layout,
+        straddle_load: bool,
+        build: impl FnOnce() -> Result<CachedRoutes, E>,
+    ) -> Result<CachedRoutes, E> {
+        #[cfg(feature = "test-utils")]
+        if straddle_control_disabled_for_test() {
+            return build();
+        }
+        let key = (columns.layout(), layout, straddle_load);
+        let find = |cache: &[RouteCacheEntry]| {
+            cache
+                .iter()
+                .find(|((t, d, l), _)| (t, d, *l) == key)
+                .map(|(_, v)| v.clone())
+        };
+        if let Some(hit) = find(&self.routes.lock().unwrap_or_else(PoisonError::into_inner)) {
+            return Ok(hit);
+        }
+        let built = build()?;
+        let mut cache = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hit) = find(&cache) {
+            return Ok(hit);
+        }
+        cache.push(((key.0.clone(), key.1.clone(), key.2), built.clone()));
+        Ok(built)
+    }
+
+    /// Cached `(RouteTensors, Arc<[RouterShape]>)` keyed by
+    /// `(columns.layout(), layout, straddle_load)`.
+    pub fn route_shapes(
+        &self,
+        columns: &TraceLayout,
+        layout: &Layout,
+        straddle_load: bool,
+    ) -> Result<CachedRoutes, BinaryJoltProverError> {
+        self.route_cache(columns, layout, straddle_load, || {
+            let routes = Arc::new(RouteTensors::lane(layout, straddle_load)?);
+            let shapes = tracing::info_span!("router.shapes")
+                .in_scope(|| router_shapes(columns, layout, &routes))
+                .map_err(|error| BinaryJoltProverError::Prover(error.into()))?
+                .into();
+            Ok((routes, shapes))
+        })
+    }
+
+    pub(crate) fn proof_state_with_shapes<D: DigitWord>(
+        &self,
+        trace: TraceRef<'_, D>,
+        shapes: Arc<[RouterShape]>,
+    ) -> Result<BinaryProofState<D>, KernelError<F128>> {
+        BinaryProofState::with_router_shapes(
+            trace,
+            shapes,
+            Some(StaticRows {
+                rows: Arc::clone(&self.rows),
+                bytecode_rows: self.bytecode.bytecode().rows().len(),
+                configuration: self.bytecode.bytecode().configuration(),
+            }),
+        )
+    }
+
     /// Starts a proof's state sharing the encoded static rows retained by key derivation.
     /// Batch `memory.image` shares the image face; batch `memory.bytecode` clones the handle without copying or re-encoding the table.
     /// `routes` must be derived from the trace's layout.
@@ -257,15 +327,20 @@ impl<S: BitsCommitmentDriver> ProverStatic<S> {
         trace: TraceRef<'_, D>,
         routes: &RouteTensors,
     ) -> Result<BinaryProofState<D>, KernelError<F128>> {
-        BinaryProofState::new(
-            trace,
-            routes,
-            Some(StaticRows {
-                rows: Arc::clone(&self.rows),
-                bytecode_rows: self.bytecode.bytecode().rows().len(),
-                configuration: self.bytecode.bytecode().configuration(),
-            }),
-        )
+        let replay = trace.replay();
+        let layout = trace.plane_view().layout;
+        let (_, shapes) = self.route_cache::<KernelError<F128>>(
+            replay.layout(),
+            layout,
+            routes.straddle_load(),
+            || {
+                let shapes = tracing::info_span!("router.shapes")
+                    .in_scope(|| router_shapes(replay.layout(), layout, routes))?
+                    .into();
+                Ok((Arc::new(routes.clone()), shapes))
+            },
+        )?;
+        self.proof_state_with_shapes(trace, shapes)
     }
 }
 
@@ -349,19 +424,23 @@ pub fn derive_program_key_with_driver<S: BitsCommitmentDriver>(
     let row = admission.selected_row();
     check_raw_source(row)?;
     let bytecode = Arc::new(Bytecode::preprocess(program.instructions, program.layout)?);
-    let mut image = Vec::new();
-    image
-        .try_reserve_exact(program.image.len())
-        .map_err(|_| ProgramKeyError::Allocation)?;
-    image.extend_from_slice(program.image);
     derive_from_bytecode_descriptor(
         setup,
         bytecode,
-        image,
+        clone_image(program.image)?,
         row.digest(),
         admission,
         program.entry_pc,
     )
+}
+
+fn clone_image<E>(words: &[(u64, u64)]) -> Result<Arc<Vec<(u64, u64)>>, ProgramKeyError<E>> {
+    let mut image = Vec::new();
+    image
+        .try_reserve_exact(words.len())
+        .map_err(|_| ProgramKeyError::Allocation)?;
+    image.extend_from_slice(words);
+    Ok(Arc::new(image))
 }
 
 pub(crate) fn derive_from_bytecode_descriptor<S: BitsCommitmentDriver>(
@@ -373,51 +452,16 @@ pub(crate) fn derive_from_bytecode_descriptor<S: BitsCommitmentDriver>(
     entry_pc: u64,
 ) -> Result<DerivedProgram<S::Scheme, S>, ProgramKeyError<SchemeError<S>>> {
     let image = image.into();
-    let (key, rows, state) =
-        commit_program::<S>(setup, &bytecode, &image, digest, admission, entry_pc)?;
-    Ok((key, ProverStatic::committed(bytecode, image, rows, state)?))
-}
-
-type CommittedProgram<S> = (
-    ProgramKey<<S as BitsCommitmentDriver>::Scheme>,
-    Arc<Vec<BitsRow>>,
-    <S as BitsCommitmentDriver>::StaticProverState,
-);
-
-/// Encodes and commits the configured static table, including memory-family sheets.
-fn commit_program<S: BitsCommitmentDriver>(
-    setup: &S::ProverSetup,
-    bytecode: &Bytecode,
-    image: &[(u64, u64)],
-    digest: DescriptorDigest,
-    admission: &Admission,
-    entry_pc: u64,
-) -> Result<CommittedProgram<S>, ProgramKeyError<SchemeError<S>>> {
-    let description = describe(bytecode, image, entry_pc)?;
-    commit_described::<S>(setup, bytecode, image, description, digest, admission)
-}
-
-fn commit_described<S: BitsCommitmentDriver>(
-    setup: &S::ProverSetup,
-    bytecode: &Bytecode,
-    image: &[(u64, u64)],
-    description: ProgramDescription,
-    digest: DescriptorDigest,
-    admission: &Admission,
-) -> Result<CommittedProgram<S>, ProgramKeyError<SchemeError<S>>> {
     let ProgramDescription {
         metadata,
         program_digest,
-    } = description;
+    } = describe(&bytecode, &image, entry_pc)?;
     ProgramKey::<S::Scheme>::check_descriptor_context(digest, &metadata, admission)?;
     let suite = admission.selected_row().hash_suite();
     let transcript = static_transcript_descriptor(digest, &program_digest, &metadata, admission)
         .map_err(|error| ProgramKeyError::Key(error.with_scheme()))?;
-    let StaticCommit {
-        static_key,
-        rows,
-        state,
-    } = commit_static_rows::<S>(setup, suite, bytecode, image, &metadata, transcript)?;
+    let (static_key, rows, state) =
+        commit_static_rows::<S>(setup, suite, &bytecode, &image, &metadata, transcript)?;
     let key = ProgramKey::new_descriptor(
         S::verifier_setup(setup),
         digest,
@@ -426,13 +470,7 @@ fn commit_described<S: BitsCommitmentDriver>(
         static_key,
         admission,
     )?;
-    Ok((key, rows, state))
-}
-
-struct StaticCommit<S: BitsCommitmentDriver> {
-    static_key: StaticKey<S>,
-    rows: Arc<Vec<BitsRow>>,
-    state: S::StaticProverState,
+    Ok((key, ProverStatic::committed(bytecode, image, rows, state)?))
 }
 
 fn commit_static_rows<S: BitsCommitmentDriver>(
@@ -442,7 +480,8 @@ fn commit_static_rows<S: BitsCommitmentDriver>(
     image: &[(u64, u64)],
     metadata: &ProgramMetadata,
     mut transcript: BinaryJoltTranscript,
-) -> Result<StaticCommit<S>, ProgramKeyError<SchemeError<S>>> {
+) -> Result<(StaticKey<S>, Arc<Vec<BitsRow>>, S::StaticProverState), ProgramKeyError<SchemeError<S>>>
+{
     let rows = fill_static_rows(metadata.geometry, metadata.image_start, image, |rows| {
         encode_bytecode(bytecode, rows)
     })?;
@@ -453,11 +492,7 @@ fn commit_static_rows<S: BitsCommitmentDriver>(
     jolt_transcript::record_static_transcript(binary_jolt_transcript::inspect_prover_lane_work(
         &transcript,
     ));
-    Ok(StaticCommit {
-        static_key,
-        rows,
-        state,
-    })
+    Ok((static_key, rows, state))
 }
 
 fn fill_static_rows<E>(

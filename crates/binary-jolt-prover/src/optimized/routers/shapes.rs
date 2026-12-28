@@ -14,6 +14,7 @@ use binary_jolt_verifier::public::routes::{
 };
 use jolt_field::F128;
 use jolt_kernels::KernelError;
+use rayon::prelude::*;
 
 pub(super) fn word_slot(word: SourceWord) -> WordSource {
     match word {
@@ -56,20 +57,21 @@ pub fn router_shapes(
     tensors: &RouteTensors,
 ) -> Result<Vec<RouterShape>, KernelError<F128>> {
     ROUTERS
-        .into_iter()
+        .into_par_iter()
         .map(|router| {
             let route = tensors.entries(router).map_err(KernelError::backend)?;
-            let log_outputs = COLUMN_VARIABLES;
             Ok(router_shape(
                 columns,
                 layout,
                 router,
                 route,
-                log_outputs,
+                COLUMN_VARIABLES,
                 tensors.straddle_load(),
             )
             .map_err(BinaryJoltKernelError::from)?)
         })
+        .collect::<Vec<_>>()
+        .into_iter()
         .collect()
 }
 

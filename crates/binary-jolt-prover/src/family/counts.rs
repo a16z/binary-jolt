@@ -8,44 +8,69 @@ use binary_jolt_verifier::bitz::piop::RecordCounts;
 use jolt_field::{One, F128};
 use jolt_kernels::KernelError;
 use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 impl FamilyWitness {
     pub(crate) fn straddle_counts(&self) -> Result<[CycleSupport; 2], KernelError<F128>> {
         let [load, store] = &self.straddles;
         let [load_reads, store_reads] = &self.straddle_reads;
-        Ok([
-            count_records(load.iter(), load_reads)?,
-            count_records(store.iter(), store_reads)?,
-        ])
+        let (load, store) = rayon::join(
+            || count_slice(load, load_reads),
+            || count_slice(store, store_reads),
+        );
+        Ok([load?, store?])
     }
 }
 
-/// Scatter the rank-ordered pointers back to replay order so the cycle
-/// support can coalesce them in linear time, even across interleaved classes.
-fn count_records<'a>(
-    records: impl ExactSizeIterator<Item = &'a PortRecord>,
+/// Scatter rank-ordered pointers back to replay order so `CycleSupport`
+/// coalesces them in linear time across interleaved classes.
+fn count_slice(
+    records: &[PortRecord],
     reads: &[StraddleRead],
 ) -> Result<CycleSupport, KernelError<F128>> {
+    const EMPTY: u64 = u64::MAX;
     let shape = || KernelError::backend(RamPortError::Shape);
     if records.len() != reads.len() {
         return Err(shape());
     }
-    let mut entries = vec![(0, F128::default()); reads.len()];
-    for (record, read) in records.zip(reads) {
-        let entry = entries.get_mut(read.ordinal).ok_or_else(shape)?;
-        if entry.1 != F128::default() || record.flavour.is_none() {
-            return Err(shape());
-        }
-        *entry = (record.cycle, F128::one());
-    }
+    let slots: Vec<AtomicU64> = (0..reads.len())
+        .into_par_iter()
+        .map(|_| AtomicU64::new(EMPTY))
+        .collect();
+    records
+        .par_iter()
+        .zip(reads)
+        .try_for_each(|(record, read)| {
+            let _ = record.flavour.ok_or(())?;
+            let slot = slots.get(read.ordinal).ok_or(())?;
+            let cycle = (record.cycle as u64).min(EMPTY - 1);
+            (slot.swap(cycle, Ordering::Relaxed) == EMPTY)
+                .then_some(())
+                .ok_or(())
+        })
+        .map_err(|()| shape())?;
+    let entries: Vec<_> = slots
+        .into_par_iter()
+        .map(|slot| (slot.into_inner() as usize, F128::one()))
+        .collect();
     CycleSupport::from_entries(entries).map_err(KernelError::backend)
+}
+
+#[cfg(all(test, feature = "test-utils"))]
+fn count_records<'a>(
+    records: impl ExactSizeIterator<Item = &'a PortRecord>,
+    reads: &[StraddleRead],
+) -> Result<CycleSupport, KernelError<F128>> {
+    let records: Vec<_> = records.cloned().collect();
+    count_slice(&records, reads)
 }
 
 pub fn exponents(calls: &TraceCalls, families: &[FamilyEntry]) -> Vec<u8> {
     exponents_from_counts(calls.counts(), families)
 }
 
-pub(super) fn binary_counts(positions: &[(usize, u8)]) -> [usize; RecordType::BINARY_CLASSES] {
+#[cfg(feature = "test-utils")]
+fn binary_counts(positions: &[(usize, u8)]) -> [usize; RecordType::BINARY_CLASSES] {
     let mut counts = [0; RecordType::BINARY_CLASSES];
     for &(_, class) in positions {
         counts[usize::from(class)] += 1;

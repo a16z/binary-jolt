@@ -15,7 +15,7 @@ use crate::stages::link::ports::straddle::{straddle_counts, StraddleEvents};
 use crate::stages::link::ports::straddle_records;
 use crate::{
     commitment::driver::BitsCommitmentDriver,
-    error::{BinaryJoltProverError, CapacityError as ProverCapacityError, PrecompileReplayError},
+    error::{BinaryJoltProverError, CapacityError as ProverCapacityError},
     family::FamilyWitness,
     plane::{
         BinaryJoltWitness, CycleReader, DigitWord, RelayoutTrace, TraceRef, Witness, WitnessId,
@@ -25,6 +25,7 @@ use crate::{
 use binary_jolt_arith::family::capacity::{CapacityError, RecordEntries, RecordType};
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::{Addon, BitsRow, Configuration, Layout, TraceExponent};
+#[cfg(all(test, feature = "test-utils"))]
 use binary_jolt_isa::PortCycle;
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_kernels::BinaryJoltKernelError;
@@ -32,6 +33,7 @@ use binary_jolt_verifier::advice::{
     AdviceError, AdviceIdentity, AdviceRegion, CheckedAdvisedExecution,
 };
 use binary_jolt_verifier::bitz::bigint::BigintHeader;
+use binary_jolt_verifier::bitz::piop::BigintCounts;
 use binary_jolt_verifier::{
     admission::{
         descriptor::{rows, DescriptorDigest},
@@ -100,36 +102,29 @@ pub fn admit_resident_statement<'a, S: BitsCommitmentDriver>(
         .integer_registration()
         .map_err(BinaryJoltVerifierError::from)?;
     if spec.require_release_policy {
+        let shape_err = || {
+            BinaryJoltProverError::from(BinaryJoltVerifierError::ProofDecode(
+                ProofDecodeError::ProofShape,
+            ))
+        };
         if *verifier.admission().policy() != DescriptorPolicy::release() || verifier.key().is_none()
         {
-            return Err(BinaryJoltVerifierError::ProofDecode(ProofDecodeError::ProofShape).into());
+            return Err(shape_err());
         }
         let release_full = Configuration::ALL_ON.with(Addon::Xbigint);
         if configuration == release_full {
             let expected = rows::scoped_eth_block_for(release_full, verifier.hash_suite())
-                .map_err(|_| BinaryJoltVerifierError::ProofDecode(ProofDecodeError::ProofShape))?;
-            let registered = verifier
+                .map_err(|_| shape_err())?;
+            if verifier
                 .registration()
-                .map_err(BinaryJoltVerifierError::from)?;
-            if registered != Some(&expected) {
-                return Err(
-                    BinaryJoltVerifierError::ProofDecode(ProofDecodeError::ProofShape).into(),
-                );
+                .map_err(BinaryJoltVerifierError::from)?
+                != Some(&expected)
+            {
+                return Err(shape_err());
             }
         }
     }
-    let checked = if configuration.xbigint() {
-        let header = spec.bigint_header.ok_or_else(shape)?;
-        CheckedInputs::of_header(
-            verifier,
-            spec.statement,
-            spec.log_T,
-            spec.log_K_ram,
-            spec.exponents,
-            spec.final_pc,
-        )?
-        .with_key_bigint_counts(header)?
-    } else if let Some(counts) = spec.integer_counts {
+    let checked = if let Some(counts) = spec.integer_counts.filter(|_| !configuration.xbigint()) {
         CheckedInputs::of_integer_header(
             verifier,
             spec.statement,
@@ -140,14 +135,19 @@ pub fn admit_resident_statement<'a, S: BitsCommitmentDriver>(
             &counts,
         )?
     } else {
-        CheckedInputs::of_header(
+        let base = CheckedInputs::of_header(
             verifier,
             spec.statement,
             spec.log_T,
             spec.log_K_ram,
             spec.exponents,
             spec.final_pc,
-        )?
+        )?;
+        if configuration.xbigint() {
+            base.with_key_bigint_counts(spec.bigint_header.ok_or_else(shape)?)?
+        } else {
+            base
+        }
     };
     let hosting = checked.hosting().map_err(BinaryJoltVerifierError::from)?;
     let _ = check_frontend(&checked, &hosting)?;
@@ -296,23 +296,14 @@ impl WitnessAdmission {
         witness: &BinaryJoltWitness,
         advice: Option<&AdviceReplay>,
     ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
-        Self::with_rows(
+        Self::with_rows_and_records(
             preprocessing,
             statement,
             witness,
             AdmissionRows::Supplied,
             advice.map_or(IntegerAdmission::Full, IntegerAdmission::Untrusted),
+            None,
         )
-    }
-
-    fn with_rows<'a, S: BitsCommitmentDriver>(
-        preprocessing: &'a ProverPreprocessing<S>,
-        statement: &'a Statement,
-        witness: &BinaryJoltWitness,
-        storage: AdmissionRows,
-        purpose: IntegerAdmission<'_>,
-    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
-        Self::with_rows_and_records(preprocessing, statement, witness, storage, purpose, None)
     }
 
     fn with_rows_and_records<'a, S: BitsCommitmentDriver>(
@@ -323,8 +314,15 @@ impl WitnessAdmission {
         purpose: IntegerAdmission<'_>,
         records: Option<RecordInput>,
     ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
-        let ((checked, log_K_ram, trace, family), selection) =
-            admit_with_purpose(preprocessing, statement, witness, purpose, storage, records)?;
+        let ((checked, log_K_ram, trace, family), selection) = admit_with_purpose_in_pool(
+            preprocessing,
+            statement,
+            witness,
+            purpose,
+            storage,
+            records,
+            None,
+        )?;
         let configuration = checked.layout().configuration();
         let canonical = match storage {
             AdmissionRows::PreflightedNative if !configuration.xbigint() => {
@@ -381,12 +379,13 @@ impl WitnessAdmission {
         context: &CheckedAdvisedExecution,
         storage: AdmissionRows,
     ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
-        let (checked, mut admission) = Self::with_rows(
+        let (checked, mut admission) = Self::with_rows_and_records(
             preprocessing,
             statement,
             witness,
             storage,
             IntegerAdmission::Untrusted(source),
+            None,
         )?;
         admission.bind_genesis(source, context)?;
         Ok((checked, admission))
@@ -397,13 +396,7 @@ impl WitnessAdmission {
         source: &AdviceReplay,
         context: &CheckedAdvisedExecution,
     ) -> Result<(), AdviceError> {
-        if source.identity() != context.identity()
-            || self
-                .statement
-                .continuation
-                .as_ref()
-                .is_some_and(Continuation::has_input)
-        {
+        if source.identity() != context.identity() || has_continuation_input(&self.statement) {
             return Err(AdviceError::Admission);
         }
         self.advice_digest = Some(*context.digest());
@@ -417,20 +410,49 @@ impl WitnessAdmission {
         context: &CheckedAdvisedExecution,
         storage: AdmissionRows,
     ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
-        if statement
-            .continuation
-            .as_ref()
-            .is_some_and(Continuation::has_input)
-        {
-            return Err(AdviceError::Admission.into());
-        }
-        let (checked, mut admission) = Self::with_rows(
+        Self::new_advised(
             preprocessing,
             statement,
             witness,
+            context,
             storage,
+            false,
             IntegerAdmission::ResidentGenesis(context.identity()),
-        )?;
+        )
+    }
+
+    pub(super) fn new_imported<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &'a BinaryJoltWitness,
+        context: &CheckedAdvisedExecution,
+        storage: AdmissionRows,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        Self::new_advised(
+            preprocessing,
+            statement,
+            witness,
+            context,
+            storage,
+            true,
+            IntegerAdmission::Imported,
+        )
+    }
+
+    fn new_advised<'a, S: BitsCommitmentDriver>(
+        preprocessing: &'a ProverPreprocessing<S>,
+        statement: &'a Statement,
+        witness: &'a BinaryJoltWitness,
+        context: &CheckedAdvisedExecution,
+        storage: AdmissionRows,
+        expect_input: bool,
+        purpose: IntegerAdmission<'_>,
+    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
+        if has_continuation_input(statement) != expect_input {
+            return Err(AdviceError::Admission.into());
+        }
+        let (checked, mut admission) =
+            Self::with_rows_and_records(preprocessing, statement, witness, storage, purpose, None)?;
         admission.advice_digest = Some(*context.digest());
         Ok((checked, admission))
     }
@@ -442,35 +464,7 @@ impl WitnessAdmission {
         witness: &BinaryJoltWitness,
         context: &CheckedAdvisedExecution,
     ) -> Result<bool, BinaryJoltProverError> {
-        Ok(self.advice_digest == Some(*context.digest())
-            && self.witness.same(&witness.id)
-            && self.statement == *statement
-            && self.basis == Basis::of(preprocessing)?)
-    }
-
-    pub(super) fn new_imported<'a, S: BitsCommitmentDriver>(
-        preprocessing: &'a ProverPreprocessing<S>,
-        statement: &'a Statement,
-        witness: &'a BinaryJoltWitness,
-        context: &CheckedAdvisedExecution,
-        storage: AdmissionRows,
-    ) -> Result<(CheckedInputs<'a, S::Scheme>, Self), BinaryJoltProverError> {
-        if !statement
-            .continuation
-            .as_ref()
-            .is_some_and(Continuation::has_input)
-        {
-            return Err(AdviceError::Admission.into());
-        }
-        let (checked, mut admission) = Self::with_rows(
-            preprocessing,
-            statement,
-            witness,
-            storage,
-            IntegerAdmission::Imported,
-        )?;
-        admission.advice_digest = Some(*context.digest());
-        Ok((checked, admission))
+        self.matches_basis(Some(*context.digest()), preprocessing, statement, witness)
     }
 
     /// Whether this admission was computed for `witness` under `statement` and `preprocessing`.
@@ -480,7 +474,17 @@ impl WitnessAdmission {
         statement: &Statement,
         witness: &BinaryJoltWitness,
     ) -> Result<bool, BinaryJoltProverError> {
-        Ok(self.advice_digest.is_none()
+        self.matches_basis(None, preprocessing, statement, witness)
+    }
+
+    fn matches_basis<S: BitsCommitmentDriver>(
+        &self,
+        advice_digest: Option<[u8; 32]>,
+        preprocessing: &ProverPreprocessing<S>,
+        statement: &Statement,
+        witness: &BinaryJoltWitness,
+    ) -> Result<bool, BinaryJoltProverError> {
+        Ok(self.advice_digest == advice_digest
             && self.witness.same(&witness.id)
             && self.statement == *statement
             && self.basis == Basis::of(preprocessing)?)
@@ -607,6 +611,13 @@ pub(super) type Admitted<'a, 'w, S, D = u64> = (
 pub(super) type AdmittedOwned<'a, 'w, S> =
     (Admitted<'a, 'w, S>, Selection, Option<PreparedBaseRows>);
 
+fn has_continuation_input(statement: &Statement) -> bool {
+    statement
+        .continuation
+        .as_ref()
+        .is_some_and(Continuation::has_input)
+}
+
 /// Checks the statement and witness geometry and prepares the family records.
 #[cfg(any(test, feature = "test-utils"))]
 pub(super) fn admit<'a, 'w, S: BitsCommitmentDriver>(
@@ -614,12 +625,13 @@ pub(super) fn admit<'a, 'w, S: BitsCommitmentDriver>(
     statement: &'a Statement,
     witness: &'w BinaryJoltWitness,
 ) -> Result<Admitted<'a, 'w, S>, BinaryJoltProverError> {
-    admit_with_purpose(
+    admit_with_purpose_in_pool(
         preprocessing,
         statement,
         witness,
         IntegerAdmission::Full,
         AdmissionRows::Supplied,
+        None,
         None,
     )
     .map(|(admitted, _)| admitted)
@@ -633,26 +645,7 @@ pub(super) enum IntegerAdmission<'a> {
     Imported,
 }
 
-fn admit_with_purpose<'a, 'w, S: BitsCommitmentDriver>(
-    preprocessing: &'a ProverPreprocessing<S>,
-    statement: &'a Statement,
-    witness: &'w BinaryJoltWitness,
-    purpose: IntegerAdmission<'_>,
-    storage: AdmissionRows,
-    records: Option<RecordInput>,
-) -> Result<(Admitted<'a, 'w, S>, Selection), BinaryJoltProverError> {
-    admit_with_purpose_in_pool(
-        preprocessing,
-        statement,
-        witness,
-        purpose,
-        storage,
-        records,
-        None,
-    )
-}
-
-pub(super) fn admit_with_purpose_in_pool<'a, 'w, S: BitsCommitmentDriver>(
+fn admit_with_purpose_in_pool<'a, 'w, S: BitsCommitmentDriver>(
     preprocessing: &'a ProverPreprocessing<S>,
     statement: &'a Statement,
     witness: &'w BinaryJoltWitness,
@@ -673,11 +666,7 @@ pub(super) fn admit_with_purpose_in_pool<'a, 'w, S: BitsCommitmentDriver>(
             pool,
         ),
         WitnessTrace::Wide(_) => {
-            let log_K_ram = u8::try_from(witness.layout.log_K_ram()).map_err(|_| {
-                BinaryJoltProverError::RamDimension {
-                    log_K_ram: witness.layout.log_K_ram(),
-                }
-            })?;
+            let log_K_ram = ram_exponent(witness)?;
             let checked = CheckedInputs::of_statement(
                 preprocessing,
                 statement,
@@ -690,10 +679,7 @@ pub(super) fn admit_with_purpose_in_pool<'a, 'w, S: BitsCommitmentDriver>(
                     log_sheets: checked.layout().log_sheets(),
                 });
             }
-            let _ = TraceLayout::new(checked.layout())
-                .fields()
-                .packed::<u64>()
-                .map_err(BinaryJoltKernelError::from)?;
+            let _ = validate_trace_width::<u64>(checked.layout())?;
             Err(BinaryJoltProverError::RowCount {
                 expected: 1usize << checked.log_T(),
                 bits: witness.bits.len(),
@@ -703,231 +689,34 @@ pub(super) fn admit_with_purpose_in_pool<'a, 'w, S: BitsCommitmentDriver>(
     }
 }
 
-pub(super) fn admit_owned_with_base_in_pool<'a, 'w, S: BitsCommitmentDriver>(
-    preprocessing: &'a ProverPreprocessing<S>,
-    statement: &'a Statement,
-    witness: &'w BinaryJoltWitness,
-    purpose: IntegerAdmission<'_>,
-    storage: AdmissionRows,
-    pool: Option<&ThreadPool>,
-    can_reuse_in_place: bool,
-) -> Result<AdmittedOwned<'a, 'w, S>, BinaryJoltProverError> {
-    let WitnessTrace::Narrow(packed) = &witness.trace else {
-        let (admitted, selection) = admit_with_purpose_in_pool(
-            preprocessing,
-            statement,
-            witness,
-            purpose,
-            storage,
-            None,
-            pool,
-        )?;
-        return Ok((admitted, selection, None));
-    };
-    let _admit = tracing::info_span!("rv64i.admit").entered();
-    let log_K_ram = u8::try_from(witness.layout.log_K_ram()).map_err(|_| {
-        BinaryJoltProverError::RamDimension {
-            log_K_ram: witness.layout.log_K_ram(),
-        }
-    })?;
-    let log_T = witness.trace_exponent()?;
-    let configuration = preprocessing.program().metadata().profile.configuration();
-    let _ = preprocessing
-        .integer_registration()
-        .map_err(BinaryJoltVerifierError::from)?;
-    let inputs = run_in_pool(pool, "witness admission scan", || {
-        FamilyInputs::scan(configuration, witness, packed, None)
-    })??;
-    let calls = inputs
-        .calls
-        .as_ref()
-        .map(TraceCalls::counts)
-        .unwrap_or_default();
-    let straddles = if configuration.zicclsm() {
-        straddle_counts(&inputs.straddles)
-    } else {
-        [0; RecordType::STRADDLE_CLASSES]
-    };
-    let counts = inputs.arithmetic_counts();
-    let declared = calls
-        .declare(
-            &counts.integer_counts,
-            &counts.counts,
-            &straddles,
-            witness.capacity_policy(),
-        )
-        .map_err(|_| ProverCapacityError::Resource("record profile"))?;
-    let selection = Selection {
-        declared,
-        calls,
-        straddles,
-        arithmetic: counts,
-    };
-    let checked = tracing::info_span!("rv64i.admit.header_plan").in_scope(|| {
-        selection.checked(
-            preprocessing,
-            statement,
-            log_T,
-            log_K_ram,
-            witness.final_pc,
-            !matches!(purpose, IntegerAdmission::Full),
-        )
-    })?;
-    validate_witness_geometry(&checked, witness, packed)?;
-    let resident_ram_check = if checked.role().has_input() {
-        None
-    } else if let IntegerAdmission::ResidentGenesis(identity) = purpose {
-        Some((
-            witness.initial_ram.as_slice(),
-            checked.input_words(),
-            preprocessing.image_slice(),
-            identity.region(),
-        ))
-    } else {
-        validate_witness_initial_ram(preprocessing, &checked, witness, purpose)?;
-        None
-    };
-    let check_after_ram = || -> Result<(), BinaryJoltProverError> {
-        validate_witness_state(&checked, witness)?;
-        let hosting = match storage {
-            AdmissionRows::Supplied => {
-                Some(checked.hosting().map_err(BinaryJoltVerifierError::from)?)
-            }
-            AdmissionRows::PreflightedCommitted | AdmissionRows::PreflightedNative => None,
-        };
-        if let Some(hosting) = hosting.as_deref() {
-            let _ = check_frontend(&checked, hosting)?;
-        }
-        if checked.layout().configuration().xbigint() {
-            validate_trace_width::<u64>(checked.layout())?;
-        }
-        Ok(())
-    };
-    if let Err(error) = check_after_ram() {
-        if let Some((initial_ram, input_words, image_slice, region)) = resident_ram_check {
-            catch_worker_panic("witness admission validate", || {
-                validate_witness_initial_ram_resident(initial_ram, input_words, image_slice, region)
-            })?;
-        }
-        return Err(error);
-    }
-    let trace = TraceRef::new(witness.view(), packed);
-    let families = checked.families();
-    let bigint = checked.layout().configuration().xbigint();
-    let has_family = bigint || families.has_live_records();
-    let rows_needed = (1_usize << families.log_T()) << families.placement().log_committed_sheets();
-    let layout_changed = witness.layout != *checked.layout();
-    let preserve_native_bits =
-        matches!(storage, AdmissionRows::PreflightedNative) && !bigint && !layout_changed;
-    let owned_len = witness.bits().len();
-    let preallocate_rows = has_family
-        && !preserve_native_bits
-        && (owned_len != rows_needed || (layout_changed && !can_reuse_in_place));
-    let (ram_res, (family_res, base_rows_res)) =
-        run_in_pool(pool, "witness admission build", || {
-            rayon::join(
-                || {
-                    if let Some((initial_ram, input_words, image_slice, region)) =
-                        resident_ram_check
-                    {
-                        validate_witness_initial_ram_resident(
-                            initial_ram,
-                            input_words,
-                            image_slice,
-                            region,
-                        )
-                    } else {
-                        Ok(())
-                    }
-                },
-                || {
-                    rayon::join(
-                        || {
-                            if has_family {
-                                inputs.build_checked(families, bigint)
-                            } else {
-                                Ok(None)
-                            }
-                        },
-                        || {
-                            if preallocate_rows {
-                                family::prepare_base_rows(trace, families).map(Some)
-                            } else {
-                                Ok(None)
-                            }
-                        },
-                    )
-                },
-            )
-        })?;
-    ram_res?;
-    let family = family_res?;
-    let base_rows = base_rows_res?;
-    Ok(((checked, log_K_ram, trace, family), selection, base_rows))
-}
-
-pub(super) fn admit_typed_with_records<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
-    preprocessing: &'a ProverPreprocessing<S>,
-    statement: &'a Statement,
-    witness: &'w BinaryJoltWitness,
-    packed: &'w Witness<D>,
-    purpose: IntegerAdmission<'_>,
-    storage: AdmissionRows,
-    records: Option<RecordInput>,
-) -> Result<Admitted<'a, 'w, S, D>, BinaryJoltProverError> {
-    admit_counted(
-        preprocessing,
-        statement,
-        witness,
-        packed,
-        purpose,
-        storage,
-        records,
-    )
-    .map(|(admitted, _)| admitted)
-}
-
-pub(super) fn admit_counted<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
-    preprocessing: &'a ProverPreprocessing<S>,
-    statement: &'a Statement,
-    witness: &'w BinaryJoltWitness,
-    packed: &'w Witness<D>,
-    purpose: IntegerAdmission<'_>,
-    storage: AdmissionRows,
-    records: Option<RecordInput>,
-) -> Result<(Admitted<'a, 'w, S, D>, Selection), BinaryJoltProverError> {
-    admit_counted_in_pool(
-        preprocessing,
-        statement,
-        witness,
-        packed,
-        purpose,
-        storage,
-        records,
-        None,
-    )
+fn ram_exponent(witness: &BinaryJoltWitness) -> Result<u8, BinaryJoltProverError> {
+    u8::try_from(witness.layout.log_K_ram()).map_err(|_| BinaryJoltProverError::RamDimension {
+        log_K_ram: witness.layout.log_K_ram(),
+    })
 }
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "optional pool bounds background chunk admission off the global Rayon pool"
+    reason = "shared scan and header selection for owned and borrowed admission"
 )]
-fn admit_counted_in_pool<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
+fn scan_and_select<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
     preprocessing: &'a ProverPreprocessing<S>,
     statement: &'a Statement,
     witness: &'w BinaryJoltWitness,
     packed: &'w Witness<D>,
     purpose: IntegerAdmission<'_>,
-    storage: AdmissionRows,
     records: Option<RecordInput>,
     pool: Option<&ThreadPool>,
-) -> Result<(Admitted<'a, 'w, S, D>, Selection), BinaryJoltProverError> {
-    let _admit = tracing::info_span!("rv64i.admit").entered();
-    let log_K_ram = u8::try_from(witness.layout.log_K_ram()).map_err(|_| {
-        BinaryJoltProverError::RamDimension {
-            log_K_ram: witness.layout.log_K_ram(),
-        }
-    })?;
+) -> Result<
+    (
+        CheckedInputs<'a, S::Scheme>,
+        u8,
+        FamilyInputs<'w>,
+        Selection,
+    ),
+    BinaryJoltProverError,
+> {
+    let log_K_ram = ram_exponent(witness)?;
     let log_T = witness.trace_exponent()?;
     let configuration = preprocessing.program().metadata().profile.configuration();
     let _ = preprocessing
@@ -971,16 +760,175 @@ fn admit_counted_in_pool<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
             !matches!(purpose, IntegerAdmission::Full),
         )
     })?;
+    Ok((checked, log_K_ram, inputs, selection))
+}
+
+pub(super) fn admit_owned_with_base_in_pool<'a, 'w, S: BitsCommitmentDriver>(
+    preprocessing: &'a ProverPreprocessing<S>,
+    statement: &'a Statement,
+    witness: &'w BinaryJoltWitness,
+    purpose: IntegerAdmission<'_>,
+    storage: AdmissionRows,
+    pool: Option<&ThreadPool>,
+    can_reuse_in_place: bool,
+) -> Result<AdmittedOwned<'a, 'w, S>, BinaryJoltProverError> {
+    let WitnessTrace::Narrow(packed) = &witness.trace else {
+        return admit_with_purpose_in_pool(
+            preprocessing,
+            statement,
+            witness,
+            purpose,
+            storage,
+            None,
+            pool,
+        )
+        .map(|(admitted, selection)| (admitted, selection, None));
+    };
+    let _admit = tracing::info_span!("rv64i.admit").entered();
+    let (checked, log_K_ram, inputs, selection) = scan_and_select(
+        preprocessing,
+        statement,
+        witness,
+        packed,
+        purpose,
+        None,
+        pool,
+    )?;
+    let trace_layout = validate_witness_geometry(&checked, witness, packed)?;
+    let ram_check = (!checked.role().has_input()).then_some((
+        witness.initial_ram.as_slice(),
+        checked.input_words(),
+        preprocessing.image_slice(),
+    ));
+    let after_ram = validate_witness_state(&checked, witness).and_then(|()| {
+        if let AdmissionRows::Supplied = storage {
+            let hosting = checked.hosting().map_err(BinaryJoltVerifierError::from)?;
+            let _ = check_frontend(&checked, &hosting)?;
+        }
+        Ok(())
+    });
+    if let Err(error) = after_ram {
+        if let Some((ram, input, image)) = ram_check {
+            catch_worker_panic("witness admission validate", || {
+                check_initial_ram(ram, input, image, purpose)
+            })?;
+        }
+        return Err(error);
+    }
+    let trace = TraceRef::new(witness.view(), packed);
+    let families = checked.families();
+    let bigint = checked.layout().configuration().xbigint();
+    let has_family = bigint || families.has_live_records();
+    let rows_needed = (1_usize << families.log_T()) << families.placement().log_committed_sheets();
+    let layout_changed = witness.layout != *checked.layout();
+    let preserve_native_bits =
+        matches!(storage, AdmissionRows::PreflightedNative) && !bigint && !layout_changed;
+    let preallocate_rows = has_family
+        && !preserve_native_bits
+        && (witness.bits().len() != rows_needed || (layout_changed && !can_reuse_in_place));
+    let (ram_res, family_res, base_rows_res) =
+        run_in_pool(pool, "witness admission build", || {
+            let (mut ram_res, mut family_res, mut base_rows_res) = (Ok(()), Ok(None), Ok(None));
+            rayon::in_place_scope(|scope| {
+                if let Some((ram, input, image)) = ram_check {
+                    scope.spawn(|_| ram_res = check_initial_ram(ram, input, image, purpose));
+                }
+                if preallocate_rows {
+                    scope.spawn(|_| {
+                        base_rows_res = family::prepare_base_rows(trace, families).map(Some);
+                    });
+                }
+                scope.spawn(|_| {
+                    let _ = preprocessing.statics.route_shapes(
+                        &trace_layout,
+                        checked.layout(),
+                        families.has_straddle_load(),
+                    );
+                });
+                if has_family {
+                    family_res = inputs.build_checked(families, bigint);
+                }
+            });
+            (ram_res, family_res, base_rows_res)
+        })?;
+    ram_res?;
+    Ok((
+        (checked, log_K_ram, trace, family_res?),
+        selection,
+        base_rows_res?,
+    ))
+}
+
+pub(super) fn admit_typed_with_records<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
+    preprocessing: &'a ProverPreprocessing<S>,
+    statement: &'a Statement,
+    witness: &'w BinaryJoltWitness,
+    packed: &'w Witness<D>,
+    purpose: IntegerAdmission<'_>,
+    storage: AdmissionRows,
+    records: Option<RecordInput>,
+) -> Result<Admitted<'a, 'w, S, D>, BinaryJoltProverError> {
+    admit_counted_in_pool(
+        preprocessing,
+        statement,
+        witness,
+        packed,
+        purpose,
+        storage,
+        records,
+        None,
+    )
+    .map(|(admitted, _)| admitted)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "optional pool bounds background chunk admission off the global Rayon pool"
+)]
+fn admit_counted_in_pool<'a, 'w, S: BitsCommitmentDriver, D: DigitWord>(
+    preprocessing: &'a ProverPreprocessing<S>,
+    statement: &'a Statement,
+    witness: &'w BinaryJoltWitness,
+    packed: &'w Witness<D>,
+    purpose: IntegerAdmission<'_>,
+    storage: AdmissionRows,
+    records: Option<RecordInput>,
+    pool: Option<&ThreadPool>,
+) -> Result<(Admitted<'a, 'w, S, D>, Selection), BinaryJoltProverError> {
+    let _admit = tracing::info_span!("rv64i.admit").entered();
+    let (checked, log_K_ram, inputs, selection) = scan_and_select(
+        preprocessing,
+        statement,
+        witness,
+        packed,
+        purpose,
+        records,
+        pool,
+    )?;
     catch_worker_panic("witness admission validate", || {
-        validate_witness(preprocessing, &checked, witness, packed, purpose)
+        let _ = validate_witness_geometry(&checked, witness, packed)?;
+        if !checked.role().has_input() {
+            check_initial_ram(
+                witness.initial_ram.as_slice(),
+                checked.input_words(),
+                preprocessing.image_slice(),
+                purpose,
+            )?;
+        }
+        validate_witness_state(&checked, witness)
     })?;
     let trace = TraceRef::new(witness.view(), packed);
-    let hosting = match storage {
-        AdmissionRows::Supplied => Some(checked.hosting().map_err(BinaryJoltVerifierError::from)?),
-        AdmissionRows::PreflightedCommitted | AdmissionRows::PreflightedNative => None,
-    };
+    let hosting = matches!(storage, AdmissionRows::Supplied)
+        .then(|| checked.hosting().map_err(BinaryJoltVerifierError::from))
+        .transpose()?;
     let family = inputs.build(&checked, hosting.as_deref(), trace, pool)?;
     Ok(((checked, log_K_ram, trace, family), selection))
+}
+
+enum BigintInput {
+    None,
+    Resident(ResidentBigintSource),
+    Placed(Result<BigintRecords, BinaryJoltProverError>),
 }
 
 /// Live records needed to select the header, before any family is padded or encoded.
@@ -989,7 +937,8 @@ struct FamilyInputs<'w> {
     calls: Option<TraceCalls>,
     straddles: StraddleEvents,
     integer: Option<&'w Arc<IntegerRecords>>,
-    records: Option<RecordInput>,
+    record_counts: Option<BigintCounts>,
+    bigint: BigintInput,
 }
 
 impl<'w> FamilyInputs<'w> {
@@ -999,57 +948,55 @@ impl<'w> FamilyInputs<'w> {
         packed: &Witness<D>,
         records: Option<RecordInput>,
     ) -> Result<Self, BinaryJoltProverError> {
-        let integer = if configuration.m() {
-            Some(
+        let integer = configuration
+            .m()
+            .then(|| {
                 witness
                     .integer_records()
                     .ok_or(IntegerWitnessError::MissingRecords)
-                    .map_err(family::failure)?,
-            )
-        } else {
-            None
+                    .map_err(family::failure)
+            })
+            .transpose()?;
+        let record_counts = records.as_ref().map(RecordInput::counts);
+        let (mut bigint, place_input) = match records {
+            _ if !configuration.xbigint() => (BigintInput::None, None),
+            Some(RecordInput::Resident(resident)) => (BigintInput::Resident(resident), None),
+            other => (BigintInput::None, Some(other)),
         };
-        let need_calls = configuration.zbc()
-            || configuration.xgf128()
-            || configuration.port_calls()
-            || configuration.zicclsm();
-        let need_straddles = configuration.zicclsm();
         let reader = CycleReader::new(witness.view(), &packed.trace);
-        let (calls, straddles_res) = if need_calls && need_straddles {
-            rayon::join(
-                || witness_family_calls(&reader, witness).map(Some),
-                || StraddleEvents::scan(&reader),
-            )
-        } else {
-            let calls = if need_calls {
-                witness_family_calls(&reader, witness).map(Some)
-            } else {
-                Ok(None)
-            };
-            let straddles = if need_straddles {
-                StraddleEvents::scan(&reader)
-            } else {
-                Ok(StraddleEvents::default())
-            };
-            (calls, straddles)
-        };
-        let calls = calls?;
-        let straddles = straddles_res?;
+        let mut calls = Ok(None);
+        let mut straddles = Ok(StraddleEvents::default());
+        rayon::in_place_scope(|scope| {
+            if let Some(input) = place_input {
+                scope.spawn(|_| bigint = BigintInput::Placed(BigintRecords::place(witness, input)));
+            }
+            if configuration.zicclsm() {
+                scope.spawn(|_| straddles = StraddleEvents::scan(&reader));
+            }
+            if configuration.zbc()
+                || configuration.xgf128()
+                || configuration.port_calls()
+                || configuration.zicclsm()
+            {
+                calls = witness_family_calls(&reader, witness).map(Some);
+            }
+        });
         Ok(Self {
             witness,
-            calls,
-            straddles,
+            calls: calls?,
+            straddles: straddles?,
             integer,
-            records,
+            record_counts,
+            bigint,
         })
     }
 
     fn arithmetic_counts(&self) -> BigintHeader {
-        let counts = self
-            .calls
-            .as_ref()
-            .map_or_else(Default::default, |calls| calls.bigint_counts);
-        let counts = self.records.as_ref().map_or(counts, RecordInput::counts);
+        let counts = self.record_counts.unwrap_or_else(|| {
+            self.calls
+                .as_ref()
+                .map_or_else(Default::default, |calls| calls.bigint_counts)
+        });
         BigintHeader {
             counts,
             integer_counts: self.integer.map_or_else(Default::default, |records| {
@@ -1071,7 +1018,7 @@ impl<'w> FamilyInputs<'w> {
         let families = checked.families();
         let bigint = checked.layout().configuration().xbigint();
         if bigint {
-            validate_trace_width::<D>(checked.layout())?;
+            let _ = validate_trace_width::<D>(checked.layout())?;
         } else if !families.has_live_records() {
             return Ok(None);
         }
@@ -1087,30 +1034,9 @@ impl<'w> FamilyInputs<'w> {
     ) -> Result<Option<FamilyWitness>, BinaryJoltProverError> {
         let calls = self.calls.unwrap_or_else(TraceCalls::empty);
         let has_straddles = families.straddle_records().iter().any(Option::is_some);
-        let witness_ref = self.witness;
-        let records_input = self.records;
         let straddles = self.straddles;
-        let ((family_res, bigint_res), straddle_res) = rayon::join(
-            || {
-                rayon::join(
-                    || FamilyWitness::new(&calls, families),
-                    || -> Result<Option<BigintRecordSource>, BinaryJoltProverError> {
-                        if !bigint {
-                            return Ok(None);
-                        }
-                        let live = families.has_bigint_records() || families.has_integer_records();
-                        Ok(match records_input {
-                            Some(RecordInput::Resident(resident)) => {
-                                live.then_some(BigintRecordSource::Resident(resident))
-                            }
-                            other => {
-                                let placed = BigintRecords::place(witness_ref, other)?;
-                                live.then_some(BigintRecordSource::Host(Box::new(placed)))
-                            }
-                        })
-                    },
-                )
-            },
+        let (family_res, straddle_res) = rayon::join(
+            || FamilyWitness::new(&calls, families),
             || {
                 if has_straddles {
                     straddle_records(families, straddles).map(Some)
@@ -1120,7 +1046,17 @@ impl<'w> FamilyInputs<'w> {
             },
         );
         let family = family_res?;
-        let bigint_source = bigint_res?;
+        let live = families.has_bigint_records() || families.has_integer_records();
+        let bigint_source = match self.bigint {
+            BigintInput::Resident(resident) if bigint => {
+                live.then_some(BigintRecordSource::Resident(resident))
+            }
+            BigintInput::Placed(placed) if bigint => {
+                let placed = placed?;
+                live.then_some(BigintRecordSource::Host(Box::new(placed)))
+            }
+            _ => None,
+        };
         let placed_straddles = straddle_res?;
         let mut family = if bigint {
             FamilyWitness::with_bigint_source(family, bigint_source, self.integer.cloned())
@@ -1131,7 +1067,7 @@ impl<'w> FamilyInputs<'w> {
         };
         if let Some((straddle_rows, straddle_reads)) = placed_straddles {
             let family = family.as_mut().ok_or_else(shape)?;
-            family.straddle_witness = Some(Arc::new(witness_ref.clone()));
+            family.straddle_witness = Some(Arc::new(self.witness.clone()));
             family.straddles = straddle_rows;
             family.straddle_reads = straddle_reads;
         }
@@ -1139,20 +1075,23 @@ impl<'w> FamilyInputs<'w> {
     }
 }
 
-fn validate_trace_width<D: DigitWord>(layout: &Layout) -> Result<(), BinaryJoltProverError> {
-    let _ = TraceLayout::new(layout)
+fn validate_trace_width<D: DigitWord>(
+    layout: &Layout,
+) -> Result<TraceLayout, BinaryJoltProverError> {
+    let trace_layout = TraceLayout::new(layout);
+    let _ = trace_layout
         .fields()
         .packed::<D>()
         .map_err(BinaryJoltKernelError::from)?;
-    Ok(())
+    Ok(trace_layout)
 }
 
 fn validate_witness_geometry<S: BitsCommitmentScheme, D: DigitWord>(
     checked: &CheckedInputs<'_, S>,
     witness: &BinaryJoltWitness,
     packed: &Witness<D>,
-) -> Result<(), BinaryJoltProverError> {
-    validate_trace_width::<D>(checked.layout())?;
+) -> Result<TraceLayout, BinaryJoltProverError> {
+    let trace_layout = validate_trace_width::<D>(checked.layout())?;
     let expected = 1_usize << checked.log_T();
     // Validate the supplied table before recoding its address indicators at
     // the selected family layout, which may use fewer trace sheets.
@@ -1171,7 +1110,7 @@ fn validate_witness_geometry<S: BitsCommitmentScheme, D: DigitWord>(
     {
         return Err(BinaryJoltProverError::OutputLayoutMismatch);
     }
-    Ok(())
+    Ok(trace_layout)
 }
 
 fn validate_witness_state<S: BitsCommitmentScheme>(
@@ -1195,27 +1134,38 @@ fn validate_witness_state<S: BitsCommitmentScheme>(
     Ok(())
 }
 
+const PAR_RAM_WORDS: usize = 16_384;
+
+fn program_words_match(
+    program_words: &[(u64, u64)],
+    input_words: &[(u64, u64)],
+    image_slice: &[(u64, u64)],
+) -> bool {
+    if input_words.len().checked_add(image_slice.len()) != Some(program_words.len()) {
+        return false;
+    }
+    let (inputs, image) = program_words.split_at(input_words.len());
+    inputs == input_words
+        && image
+            .par_chunks(PAR_RAM_WORDS)
+            .zip(image_slice.par_chunks(PAR_RAM_WORDS))
+            .all(|(left, right)| left == right)
+}
+
 fn validate_witness_initial_ram_resident(
     initial_ram: &[(u64, u64)],
     input_words: &[(u64, u64)],
     image_slice: &[(u64, u64)],
     region: AdviceRegion,
 ) -> Result<(), BinaryJoltProverError> {
-    const PAR_RAM_WORDS: usize = 16_384;
     let start = region.start_word();
-    let word_count = region.byte_length().div_ceil(8);
-    let end = start.checked_add(word_count).ok_or(AdviceError::Replay)?;
-    let split = if initial_ram.len() >= PAR_RAM_WORDS {
-        initial_ram
-            .par_iter()
-            .position_first(|&(addr, _)| addr < start || addr >= end)
-            .unwrap_or(initial_ram.len())
-    } else {
-        initial_ram
-            .iter()
-            .position(|&(addr, _)| addr < start || addr >= end)
-            .unwrap_or(initial_ram.len())
-    };
+    let end = start
+        .checked_add(region.byte_length().div_ceil(8))
+        .ok_or(AdviceError::Replay)?;
+    let split = initial_ram
+        .par_iter()
+        .position_first(|&(addr, _)| addr < start || addr >= end)
+        .unwrap_or(initial_ram.len());
     let (advice_words, program_words) = initial_ram.split_at(split);
     let rem_bits = (region.byte_length() % 8) * 8;
     let last_word_mask = if rem_bits == 0 {
@@ -1223,113 +1173,91 @@ fn validate_witness_initial_ram_resident(
     } else {
         (1_u64 << rem_bits) - 1
     };
-    let valid_prefix = if advice_words.len() >= PAR_RAM_WORDS {
-        advice_words
-            .par_windows(2)
-            .all(|pair| pair[0].0 < pair[1].0)
-            && advice_words
-                .par_iter()
-                .all(|&(addr, word)| word != 0 && (addr + 1 < end || (word & !last_word_mask) == 0))
-    } else {
-        advice_words.windows(2).all(|pair| pair[0].0 < pair[1].0)
-            && advice_words
-                .iter()
-                .all(|&(addr, word)| word != 0 && (addr + 1 < end || (word & !last_word_mask) == 0))
-    };
-    let program_matches = if program_words.len() >= PAR_RAM_WORDS {
-        program_words.len() == input_words.len() + image_slice.len()
-            && program_words[..input_words.len()] == *input_words
-            && program_words[input_words.len()..]
+    let (valid_prefix, program_matches) = rayon::join(
+        || {
+            advice_words
                 .par_chunks(PAR_RAM_WORDS)
-                .zip(image_slice.par_chunks(PAR_RAM_WORDS))
-                .all(|(left, right)| left == right)
-    } else {
-        program_words.iter().copied().eq(input_words
-            .iter()
-            .copied()
-            .chain(image_slice.iter().copied()))
-    };
-    if !valid_prefix || !program_matches {
-        return Err(AdviceError::Replay.into());
-    }
-    Ok(())
+                .enumerate()
+                .all(|(chunk_idx, chunk)| {
+                    let mut prev = (chunk_idx * PAR_RAM_WORDS)
+                        .checked_sub(1)
+                        .and_then(|i| advice_words.get(i))
+                        .map(|&(addr, _)| addr);
+                    chunk.iter().all(|&(addr, word)| {
+                        let ok = prev.is_none_or(|p| p < addr)
+                            && word != 0
+                            && (addr + 1 < end || (word & !last_word_mask) == 0);
+                        prev = Some(addr);
+                        ok
+                    })
+                })
+        },
+        || program_words_match(program_words, input_words, image_slice),
+    );
+    (valid_prefix && program_matches)
+        .then_some(())
+        .ok_or_else(|| AdviceError::Replay.into())
 }
 
-fn validate_witness_initial_ram<S: BitsCommitmentDriver>(
-    preprocessing: &ProverPreprocessing<S>,
-    checked: &CheckedInputs<'_, S::Scheme>,
-    witness: &BinaryJoltWitness,
+fn check_initial_ram(
+    initial_ram: &[(u64, u64)],
+    input_words: &[(u64, u64)],
+    image_slice: &[(u64, u64)],
     purpose: IntegerAdmission<'_>,
 ) -> Result<(), BinaryJoltProverError> {
-    if !checked.role().has_input() {
-        match purpose {
-            IntegerAdmission::Full | IntegerAdmission::Imported => {
-                if !witness
-                    .initial_ram
-                    .iter()
-                    .copied()
-                    .eq(preprocessing.initial_ram_words(checked))
-                {
-                    return Err(BinaryJoltProverError::InitialRamMismatch);
-                }
-            }
-            IntegerAdmission::Untrusted(advice) => {
-                if !witness.initial_ram.iter().copied().eq(advice
-                    .words()
-                    .chain(preprocessing.initial_ram_words(checked)))
-                {
-                    return Err(AdviceError::Replay.into());
-                }
-            }
-            IntegerAdmission::ResidentGenesis(identity) => {
-                validate_witness_initial_ram_resident(
-                    witness.initial_ram.as_slice(),
-                    checked.input_words(),
-                    preprocessing.image_slice(),
-                    identity.region(),
-                )?;
-            }
+    match purpose {
+        IntegerAdmission::Full | IntegerAdmission::Imported => {
+            program_words_match(initial_ram, input_words, image_slice)
+                .then_some(())
+                .ok_or(BinaryJoltProverError::InitialRamMismatch)
         }
+        IntegerAdmission::Untrusted(advice) => {
+            let program_len = input_words
+                .len()
+                .checked_add(image_slice.len())
+                .ok_or(AdviceError::Replay)?;
+            let split = initial_ram
+                .len()
+                .checked_sub(program_len)
+                .ok_or(AdviceError::Replay)?;
+            let (advice_words, program_words) = initial_ram.split_at(split);
+            let (advice_ok, program_ok) = rayon::join(
+                || advice_words.iter().copied().eq(advice.words()),
+                || program_words_match(program_words, input_words, image_slice),
+            );
+            (advice_ok && program_ok)
+                .then_some(())
+                .ok_or_else(|| AdviceError::Replay.into())
+        }
+        IntegerAdmission::ResidentGenesis(identity) => validate_witness_initial_ram_resident(
+            initial_ram,
+            input_words,
+            image_slice,
+            identity.region(),
+        ),
     }
-    Ok(())
-}
-
-fn validate_witness<S: BitsCommitmentDriver, D: DigitWord>(
-    preprocessing: &ProverPreprocessing<S>,
-    checked: &CheckedInputs<'_, S::Scheme>,
-    witness: &BinaryJoltWitness,
-    packed: &Witness<D>,
-    purpose: IntegerAdmission<'_>,
-) -> Result<(), BinaryJoltProverError> {
-    validate_witness_geometry(checked, witness, packed)?;
-    validate_witness_initial_ram(preprocessing, checked, witness, purpose)?;
-    validate_witness_state(checked, witness)
 }
 
 fn witness_family_calls<D: DigitWord>(
     reader: &CycleReader<'_, D>,
     witness: &BinaryJoltWitness,
 ) -> Result<TraceCalls, BinaryJoltProverError> {
-    let calls = scan_family_calls(reader, witness.port_calls())?;
-    let records = witness
-        .precompile_records
-        .as_ref()
-        .ok_or(PrecompileReplayError::Missing)?;
-    calls.check_keccak_records(&records.keccak)?;
-    calls.with_records(reader, records)
+    let _scan = tracing::info_span!("rv64i.admit.family_scan").entered();
+    family::scan_family(
+        reader,
+        Some(witness.port_calls()),
+        witness.precompile_records.as_ref(),
+        true,
+    )
 }
 
+#[cfg(all(test, feature = "test-utils"))]
 fn scan_family_calls<D: DigitWord>(
     reader: &CycleReader<'_, D>,
     ports: &[PortCycle],
 ) -> Result<TraceCalls, BinaryJoltProverError> {
     let _scan = tracing::info_span!("rv64i.admit.family_scan").entered();
-    let calls = family::scan_cycles(reader)?;
-    if reader.common().layout().configuration().port_calls() {
-        calls.with_ports(reader, ports)
-    } else {
-        Ok(calls)
-    }
+    family::scan_family(reader, Some(ports), None, false)
 }
 
 #[cfg(all(test, feature = "test-utils"))]
