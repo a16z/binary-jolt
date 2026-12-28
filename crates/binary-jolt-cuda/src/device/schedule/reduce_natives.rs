@@ -3,14 +3,15 @@
 //! `chunk_mirror`) over `cuda/device/reduce_natives.cu`, and the final
 //! 256-column `BitsRow` evaluation at the batch point `r_6`.
 //!
-//! Each round sums the batched round polynomial over its cycle pairs. A pair
-//! reads every factor as a linear form `v0 + X (v0 + v1)` and multiplies the
-//! forms straight into coefficients, so a round needs no interpolation. The
-//! first four or five rounds read the committed rows. The last of these
-//! writes bank `a` at an eighth or a sixteenth of the cycles. Later rounds bind the previous
-//! challenge as they read one bank and write the other. Every challenge is a
-//! device read of the schedule's own draw, so a run enqueues the whole batch
-//! without a host wait and reads back only at the batch boundary.
+//! Each round sums the batched round polynomial over its cycle pairs by
+//! evaluating factors cooperatively across warp lanes at finite field points
+//! and interpolating once per round. The first five rounds decode their
+//! factors from the committed rows and the projected digit planes in bank `b`,
+//! ping-ponging Bits across banks `a` and `b` and writing bank `a` at a
+//! sixteenth of the cycles. Later rounds bind the previous challenge as they
+//! read one bank and write the other. Every challenge is a device read of the
+//! schedule's own draw, so a run enqueues the whole batch without a host wait
+//! and reads back only at the batch boundary.
 //!
 //! The batching coefficients scale the member constants once, at round 0:
 //! `β_bc` the bytecode folds, `β_ram` the RAM coefficients, `β_bits` the column
@@ -93,6 +94,9 @@ pub const CHUNK_TABLE: usize = 64;
 pub const NIBBLES: usize = SHEET_COLUMNS / 4;
 /// Entries of one nibble weight table.
 pub const NIBBLE_TABLE: usize = NIBBLES * 16;
+/// Maximum combined live 16-bit words across both Bits legs in shared memory
+/// (`<= 16` in `A3` + `<= 4` in `A5` `inc`, matching `kMaxSmemNibbleWords`).
+const MAX_SMEM_NIBBLE_WORDS: usize = 20;
 /// Factors before the chunk pairs: `E3, A3, E5, A5, Wb, Wr`.
 pub const LEADING_FACTORS: usize = 6;
 /// Round-challenge pointers a launch carries: `r_0..r_{log T - 1}`.
@@ -110,10 +114,10 @@ pub const SCALED_FIELDS: usize = MIRROR_CHUNKS + 5 + 2 + 2 * NIBBLE_TABLE;
 /// Contiguous chunk decode slots, stored separately from the nibble tables so
 /// decoded rounds keep chunk weights compact in L1.
 const CHUNK_DECODE_FIELDS: usize = (1 << (DECODED - 1)) * 2 * (SHEET_COLUMNS + MIRROR_CHUNKS);
-/// Compact live-word nibble decode slots for the two legs.
-const NIBBLE_DECODE_FIELDS: usize = (1 << (DECODED - 1)) * 2 * NIBBLE_TABLE;
+/// Compact live-word nibble decode tables for the two legs (one slot per leg).
+const NIBBLE_DECODE_FIELDS: usize = 2 * NIBBLE_TABLE;
 /// The unweighted and weighted decode tables, source map, and mirror endpoints.
-const DECODE_FIELDS: usize = CHUNK_DECODE_FIELDS + NIBBLE_DECODE_FIELDS + 14 + MIRROR_CHUNKS + 1;
+const DECODE_FIELDS: usize = CHUNK_DECODE_FIELDS + NIBBLE_DECODE_FIELDS + 15 + MIRROR_CHUNKS + 1;
 /// The 256 column sums.
 pub const SCRATCH_COLUMNS: usize = SCRATCH_SCALED + SCALED_FIELDS + DECODE_FIELDS;
 /// The split equality table of the batch point.
@@ -133,8 +137,10 @@ const THREADS: u64 = 256;
 /// [`NativesLayout::log_t`], below [`MAX_ROUNDS`].
 fn scratch_fields(log_t: usize) -> usize {
     let (lo, hi) = split(log_t);
-    // Two carry terms, seven pairs of low factors, and three high equality tables.
-    let equality = 2 + 14 * (1 << lo.saturating_sub(1)) + 3 * (1 << hi.saturating_sub(1));
+    // Header (11), compact low equality (5 per low entry), and three high tables;
+    // keep at least `4 << lo` for `point_kernel`'s tiled 4-bit table.
+    let equality =
+        (11 + 5 * (1 << lo.saturating_sub(1)) + 3 * (1 << hi.saturating_sub(1))).max(4 << lo);
     SCRATCH_POINT + (1 << lo) + (1 << hi) + equality
 }
 
@@ -491,9 +497,12 @@ impl NativesLayout {
         fields >= sheet && fields.is_multiple_of(sheet)
     }
 
-    // Wider products bind into the factor banks a round earlier.
+    #[expect(
+        clippy::unused_self,
+        reason = "method signature kept for layout callers"
+    )]
     fn decoded_rounds(&self) -> usize {
-        DECODED - usize::from(self.bytecode.max(self.ram) > 3)
+        DECODED
     }
 
     // The first folded round binds one more variable than the last decode.
@@ -507,8 +516,10 @@ impl NativesLayout {
         let [a, b] = self
             .bank_columns(log_t)
             .map(|column| column * self.factors());
-        // Bank B holds up to one complete 32-byte row per cycle during decoding.
-        [a, b.max(2 << log_t)]
+        // Bank A holds R1 Bits (T fields) and R2 Bits (T/2 fields) disjointly from log_t >= 3;
+        // Bank B holds up to 26 projected digit bytes plus 4 R3 Bits bytes per cycle (<= 32 B/cyc).
+        let a_floor = if log_t >= 3 { 3 << (log_t - 1) } else { 0 };
+        [a.max(a_floor), b.max(2 << log_t)]
     }
 
     /// Fields of banks `a` and `b`.
@@ -647,6 +658,22 @@ impl NativesBufferIds {
         layout: &NativesLayout,
         consts: &[F128],
     ) -> Result<NativesBuffers, ScheduleError> {
+        let mut live_words = 0usize;
+        for start in layout.offsets.nibbles {
+            let start = start as usize;
+            let table = consts
+                .get(start..start + NIBBLE_TABLE)
+                .ok_or(ScheduleError::at(0, Failure::TableShape))?;
+            live_words += table
+                .as_chunks::<64>()
+                .0
+                .iter()
+                .filter(|word| word.iter().any(|&v| v != F128::default()))
+                .count();
+        }
+        if live_words > MAX_SMEM_NIBBLE_WORDS {
+            return Err(ScheduleError::at(0, Failure::TableShape));
+        }
         let [a, b] = layout.bank_fields();
         Ok(NativesBuffers {
             consts: DeviceTable::from_host(ctx, self.consts, consts)?.into_read_only(),
