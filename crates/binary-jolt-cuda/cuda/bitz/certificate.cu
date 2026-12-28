@@ -1,5 +1,4 @@
 #include "scheduled_certificate.cuh"
-#include "preload.cuh"
 #include "reduce.cuh"
 
 using namespace bjc_certificate;
@@ -44,9 +43,4 @@ extern "C" int bjg_record_check(const ScheduledCertificate* args, ScheduledOp op
   } else
     scheduled_outputs_kernel<<<1, 1, 0, stream>>>(*args);
   return int(cudaGetLastError());
-}
-
-extern "C" int binary_jolt_preload_bitz_certificate() {
-  return int(binary_jolt_preload(scheduled_bind_kernel, scheduled_round_kernel,
-                                 scheduled_reply_kernel, scheduled_outputs_kernel));
 }

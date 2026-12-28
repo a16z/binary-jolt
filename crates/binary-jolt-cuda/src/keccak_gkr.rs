@@ -12,7 +12,7 @@ pub mod early;
 mod input;
 mod launch;
 mod layer;
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 mod receipt;
 #[expect(unsafe_code, reason = "record producer and ordered device handoffs")]
 pub mod records;
@@ -23,7 +23,7 @@ pub mod records;
 pub mod resident;
 #[expect(unsafe_code, reason = "split and registration kernel bindings")]
 pub mod split;
-#[cfg(all(test, feature = "test-utils"))]
+#[cfg(all(test, feature = "cuda", feature = "test-utils"))]
 mod tests;
 
 #[cfg(not(feature = "cuda"))]
