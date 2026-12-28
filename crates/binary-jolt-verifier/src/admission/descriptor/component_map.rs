@@ -171,15 +171,17 @@ pub(super) fn carry_mode(route: Route, program_modes: u8) -> CarryMode {
     }
 }
 
-/// Whether `mode`'s one-sheet schedule has a row for every trace exponent of `trace_bits`
-/// (one bit per `log T`) under hash suite `suite`, after checking the map for `set`.
+/// Whether `mode`'s schedule on `2^sheets` sheets has a row for every trace exponent of
+/// `trace_bits` (one bit per `log T`) under hash suite `suite`, after checking the map for
+/// `set`.
 pub(super) fn covers(
-    mode: CarryMode,
+    (mode, sheets): (CarryMode, u32),
     set: u8,
     suite: u16,
     trace_bits: u64,
 ) -> Result<bool, ComponentMapError> {
-    check(schedule(mode, 0), (mode, 0), set, suite, trace_bits)
+    let tables = schedule(mode, sheets);
+    check(tables, (mode, sheets), set, suite, trace_bits)
 }
 
 /// Whether a committed row can derive its join's sites from the trace schedule at every
@@ -227,16 +229,8 @@ impl RegistrationDescriptor {
         let admitted = fields.commitment_backend == ZK_BACKEND
             && route.is_some()
             && contains(fields.sizes.trace_bits, log_rows);
-        let covered = |set, sheets| {
-            let checked = check(
-                (rows, sites),
-                (mode, sheets),
-                set,
-                fields.hash_suite,
-                1 << log_T,
-            );
-            checked == Ok(true)
-        };
+        let covered =
+            |set, sheets| covers((mode, sheets), set, fields.hash_suite, 1 << log_T) == Ok(true);
         let row = set
             .zip(sheets)
             .filter(|&(set, sheets)| admitted && covered(set, sheets))
