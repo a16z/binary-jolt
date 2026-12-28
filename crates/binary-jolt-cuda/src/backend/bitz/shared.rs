@@ -2,13 +2,15 @@
 
 use super::BitzError;
 use crate::backend::{device, CudaSession};
-#[cfg(feature = "cuda")]
-use crate::device::DeviceTable;
 use crate::keccak_gkr::KeccakGkrBackend;
 #[cfg(feature = "cuda")]
-use crate::keccak_gkr::{
-    DeviceTickTable, SharedTickPlan, SharedTickReceipt, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS,
-    SHARED_MAX_Y_VARS,
+use crate::{
+    backend::bitz::native::writer::submit::EventLog,
+    device::{ffi::Handle, DeviceTable},
+    keccak_gkr::{
+        DeviceTickTable, SharedTickPlan, SharedTickReceipt, SHARED_MAX_BITZ, SHARED_MAX_ROUNDS,
+        SHARED_MAX_Y_VARS,
+    },
 };
 use binary_jolt_keccak::{LayerChallenge, ProveError, ProverBackend, RoundEvaluations, Shape};
 use binary_jolt_prover::error::BinaryJoltProverError;
@@ -54,10 +56,31 @@ struct SharedKeccakState {
 #[cfg(feature = "cuda")]
 pub(super) struct SharedTickHandle {
     state: Rc<RefCell<SharedKeccakState>>,
+    stream: Handle,
+    timing: RefCell<(EventLog, usize, bool)>,
 }
 
 #[cfg(feature = "cuda")]
 impl SharedTickHandle {
+    fn dev<T, E>(
+        &self,
+        f: impl FnOnce(&mut KeccakGkrBackend) -> Result<T, E>,
+    ) -> Result<T, BitzError> {
+        f(&mut self.state.borrow_mut().device).map_err(|_| BitzError::ScheduleReceipt)
+    }
+
+    fn mark(&self, bucket: u8) {
+        self.timing.borrow_mut().0.mark(self.stream, bucket);
+    }
+
+    fn mark_bitz_before(&self, round: usize, clear_keccak: bool) {
+        let (log, bitz_rounds, after_keccak) = &mut *self.timing.borrow_mut();
+        let skip = clear_keccak && std::mem::replace(after_keccak, false);
+        if !skip && round < *bitz_rounds {
+            log.mark(self.stream, 0);
+        }
+    }
+
     pub(super) fn state_addr(&self) -> u64 {
         self.state.borrow().device.shared_tick_state_addr()
     }
@@ -70,11 +93,18 @@ impl SharedTickHandle {
         &self,
         plan: &mut SharedTickPlan,
     ) -> Result<DeviceTickTable, BitzError> {
-        self.state
-            .borrow_mut()
-            .device
-            .start_device_tick(plan)
-            .map_err(|_| BitzError::ScheduleReceipt)
+        let span = tracing::info_span!(
+            "cuda.bitz.shared_tick.start",
+            layer = self.state.borrow().layers
+        );
+        let _enter = span.enter();
+        let table = self.dev(|d| d.start_device_tick(plan))?;
+        let (log, bitz_rounds, after_keccak) = &mut *self.timing.borrow_mut();
+        *bitz_rounds = plan.bitz_rounds as usize;
+        *after_keccak = false;
+        log.reset(&span);
+        log.mark(self.stream, u8::MAX);
+        Ok(table)
     }
 
     pub(super) fn enqueue_round_work(
@@ -83,44 +113,51 @@ impl SharedTickHandle {
         table: &mut DeviceTickTable,
         rho_prev_dev: u64,
     ) -> Result<(), BitzError> {
-        self.state
-            .borrow_mut()
-            .device
-            .enqueue_device_tick_round_work(round, table, rho_prev_dev)
-            .map_err(|_| BitzError::ScheduleReceipt)
+        self.mark_bitz_before(round, false);
+        self.dev(|d| d.enqueue_device_tick_round_work(round, table, rho_prev_dev))?;
+        self.mark(1);
+        self.timing.borrow_mut().2 = true;
+        Ok(())
     }
 
     pub(super) fn enqueue_step(&self, round: usize) -> Result<(), BitzError> {
-        self.state
-            .borrow_mut()
-            .device
-            .enqueue_device_tick_step(round)
-            .map_err(|_| BitzError::ScheduleReceipt)
+        self.mark_bitz_before(round, true);
+        self.dev(|d| d.enqueue_device_tick_step(round))?;
+        self.mark(2);
+        Ok(())
     }
 
     pub(super) fn enqueue_finish(&self) -> Result<(), BitzError> {
-        self.state
-            .borrow_mut()
-            .device
-            .enqueue_device_tick_finish()
-            .map_err(|_| BitzError::ScheduleReceipt)
+        self.mark(0);
+        self.dev(KeccakGkrBackend::enqueue_device_tick_finish)?;
+        self.mark(3);
+        Ok(())
     }
 
     pub(super) fn download_receipt(&self) -> Result<SharedTickReceipt, BitzError> {
-        self.state
-            .borrow_mut()
-            .device
-            .download_shared_tick_receipt()
-            .map_err(|_| BitzError::ScheduleReceipt)
+        use tracing::field::Empty;
+
+        let span = tracing::info_span!(
+            "cuda.bitz.shared_tick.wait",
+            layer = self.state.borrow().layers,
+            bitz_ms = Empty,
+            keccak_ms = Empty,
+            step_grind_ms = Empty,
+            finish_ms = Empty
+        );
+        let _enter = span.enter();
+        self.mark(0);
+        let receipt = self.dev(KeccakGkrBackend::download_shared_tick_receipt)?;
+        self.timing.borrow_mut().0.finish(
+            &span,
+            &["bitz_ms", "keccak_ms", "step_grind_ms", "finish_ms"],
+        );
+        Ok(receipt)
     }
 
     pub(super) fn finish_device_tick_layer(&self) -> Result<(), BitzError> {
-        let mut state = self.state.borrow_mut();
-        state
-            .device
-            .finish_device_tick_layer()
-            .map_err(|_| BitzError::ScheduleReceipt)?;
-        state.layers += 1;
+        self.dev(KeccakGkrBackend::finish_device_tick_layer)?;
+        self.state.borrow_mut().layers += 1;
         Ok(())
     }
 }
@@ -172,7 +209,7 @@ impl Shared<'_, '_> {
                         self.receipt,
                         device_ticked_mask,
                     )?;
-                    let handle = kernels.handle();
+                    let handle = kernels.handle(self.session.context.device().compute);
                     *seed_slot.borrow_mut() = Some(handle);
                     Ok((kernels, lanes))
                 },
@@ -217,9 +254,11 @@ pub(in crate::backend) struct Kernels<'a> {
 
 impl<'a> Kernels<'a> {
     #[cfg(feature = "cuda")]
-    fn handle(&self) -> SharedTickHandle {
+    fn handle(&self, stream: Handle) -> SharedTickHandle {
         SharedTickHandle {
             state: Rc::clone(&self.state),
+            stream,
+            timing: RefCell::new((EventLog::default(), 0, false)),
         }
     }
 
