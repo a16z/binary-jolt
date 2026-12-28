@@ -6,6 +6,8 @@ mod context;
 pub(crate) mod encoding;
 pub mod engine;
 mod error;
+#[cfg(feature = "cuda")]
+pub mod execute;
 mod expand;
 mod ffi;
 pub(crate) mod image;
