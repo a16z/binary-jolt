@@ -48,8 +48,8 @@ use crate::{
     CudaSession, GpuError, Refusal, Shape,
 };
 
-// Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~743 MiB on 5090).
-const STREAM_WORKING_HEADROOM: u64 = 1 << 30;
+// Headroom below DEVICE_BYTES for CUDA context, modules, streams, and graphs (~701 MiB on 5090).
+const STREAM_WORKING_HEADROOM: u64 = 1536 << 20;
 // Free VRAM kept below live cudaMemGetInfo after snapshot pre-allocation.
 const STREAM_FREE_RESERVE: u64 = 512 << 20;
 
@@ -67,10 +67,9 @@ pub(crate) fn working_envelope_bytes(
         budget_cap.min(free.saturating_sub(STREAM_FREE_RESERVE))
     });
     let cap_aligned = cap - (cap % ALIGN);
-    plan_bytes
-        .saturating_mul(2)
-        .min(cap_aligned)
-        .max(plan_bytes)
+    let target = plan_bytes.saturating_add((plan_bytes / 10).clamp(1536 << 20, 2 << 30));
+    let target_aligned = target.checked_next_multiple_of(ALIGN).unwrap_or(cap_aligned);
+    target_aligned.min(cap_aligned).max(plan_bytes)
 }
 
 // Excludes index, role, and snapshot, which are validated per cut without changing the working layout.

@@ -1363,21 +1363,40 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     use crate::Device;
     use binary_jolt_verifier::whir::params::TraceOpening;
 
-    let (oracle_bytes, chunk0) = (4_624_301_568_u64, 24_480_000_000_u64);
-    assert_eq!(
-        working_envelope_bytes(chunk0, oracle_bytes, false, Some(28_465_152_512)),
-        chunk0
-    );
+    let (oracle_bytes, device_free) = (4_624_301_568_u64, Some(28_465_152_512_u64));
+    let budget_cap = (DEVICE_BYTES - (1536 << 20)) - oracle_bytes;
+    let measured_rows = [
+        // (cut 0 plan bytes, expected working capacity, largest later cut)
+        (23_575_871_744_u64, 25_723_355_392_u64, 23_430_929_920_u64),
+        (23_569_280_512_u64, 25_716_764_160_u64, 24_715_589_376_u64),
+        (24_740_230_400_u64, 26_887_714_048_u64, 23_427_607_552_u64),
+    ];
+    for (plan_bytes, expected_capacity, max_later_cut) in measured_rows {
+        assert_eq!(
+            working_envelope_bytes(plan_bytes, oracle_bytes, false, device_free),
+            plan_bytes
+        );
+        let envelope = working_envelope_bytes(plan_bytes, oracle_bytes, true, device_free);
+        assert_eq!(envelope, expected_capacity);
+        assert!(envelope <= budget_cap);
+        assert!(envelope >= max_later_cut + 92_731_168);
+        assert!(oracle_bytes + envelope + 735_313_920 < DEVICE_BYTES);
+    }
     assert_eq!(
         working_envelope_bytes(140 << 20, 50 << 20, true, Some(30 << 30)),
-        280 << 20
+        (140 << 20) + (1536 << 20)
     );
-    let envelope = working_envelope_bytes(chunk0, oracle_bytes, true, Some(28_465_152_512));
-    assert_eq!(envelope, (30_u64 << 30) - oracle_bytes);
-    assert!(envelope >= 27_183_830_528 && oracle_bytes + envelope + 742_578_688 < DEVICE_BYTES);
     assert_eq!(
-        working_envelope_bytes(chunk0, oracle_bytes, true, Some(25_000_000_000)),
-        chunk0
+        working_envelope_bytes(18 << 30, oracle_bytes, true, device_free),
+        21_260_088_320
+    );
+    assert_eq!(
+        working_envelope_bytes(25_500_000_000, oracle_bytes, true, device_free),
+        budget_cap
+    );
+    assert_eq!(
+        working_envelope_bytes(24_740_230_400, oracle_bytes, true, Some(25_000_000_000)),
+        24_740_230_400
     );
 
     let (small, large) = (Shape::new(8, 2, Vec::new()), Shape::new(10, 4, Vec::new()));
