@@ -968,7 +968,7 @@ impl CudaSession<'_> {
     /// it kept the CPU's words, or after they were released.
     ///
     /// Every write that may reuse the memory releases them: an opening,
-    /// including [`FoldedWhirOracle::open`] called directly, a new WHIR claim
+    /// including a direct [`FoldedWhirOracle`] opening, a new WHIR claim
     /// and the outer override. Each waits for `read` to return first. The
     /// expanded trace holds the staged rows claim for the duration of `read`.
     /// Starting any of these operations, or calling this method, from `read`
