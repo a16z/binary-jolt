@@ -188,13 +188,8 @@ fn joined<T: FieldTranscript<F128>>(
         rounds.push(round);
     }
     let root = messages.input.digest().map_err(WhirError::wire)?;
-    let levels: Vec<&Level> = join
-        .sources()
-        .iter()
-        .filter_map(|s| s.levels().first())
-        .collect();
-    let overflows = levels
-        .iter()
+    let overflows = join
+        .entrances()
         .map(|level| messages.input.vector(level.overflow_len()));
     let overflows: Vec<_> = overflows
         .collect::<Result<_, _>>()
@@ -208,8 +203,12 @@ fn joined<T: FieldTranscript<F128>>(
     let answers = messages.input.values::<2>().map_err(WhirError::wire)?;
     append_elements(transcript, &answers)?;
     let mut queries = Vec::with_capacity(sources.len());
-    let sourced = sources.iter().zip(&levels).zip(&lanes).zip(&overflows);
-    for (((trace, &level), source), overflow) in sourced {
+    let sourced = sources
+        .iter()
+        .zip(join.entrances())
+        .zip(&lanes)
+        .zip(&overflows);
+    for (((trace, level), source), overflow) in sourced {
         let nonce = messages.nonce(level.grind_bits)?;
         let positions = Walk::positions(transcript, level, 0, nonce)?;
         let (leaves, digests) = messages.hints(level, &positions, None)?;

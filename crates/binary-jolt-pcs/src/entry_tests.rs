@@ -12,7 +12,7 @@ use crate::open::{open_private, FreshLevel};
 use crate::rounds::RoundState;
 use binary_jolt_arith::Configuration;
 use binary_jolt_verifier::admission::descriptor::{rows, DescriptorPolicy, RegistrationDescriptor};
-use binary_jolt_verifier::admission::wire_bound::{BackendWireBound, OpeningWireBound};
+use binary_jolt_verifier::admission::wire_bound::{BackendWireBound, JoinWireBound};
 use binary_jolt_verifier::commitment::BitsGeometry;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
@@ -25,7 +25,7 @@ use binary_jolt_verifier::whir::mask::MaskWeight;
 use binary_jolt_verifier::whir::merkle::TreeTag;
 use binary_jolt_verifier::whir::params::{OpeningParameters, Queries, Schedule};
 use binary_jolt_verifier::whir::verify::{Evidence, JointClaim, PrivateClaim, PrivateTrace};
-use binary_jolt_verifier::whir::wire::{WhirLevelMessage, WhirOpeningProof};
+use binary_jolt_verifier::whir::wire::{JoinEntrance, WhirLevelMessage, WhirOpeningProof};
 use binary_jolt_verifier::whir::WhirBits;
 use jolt_field::{Field, One, Ring, Zero, F128};
 use std::cell::Cell;
@@ -563,15 +563,19 @@ fn an_admitted_private_row_opens_through_the_stream() {
     assert!(!verify(&ordered));
 }
 
-// keep: (c) three private sources enter one tail through a join whose main rows
-// pad their messages with zeros: the entrance and the tail open through the
-// stream within the join's bound, and a flipped mask claim or tail byte is refused
+// keep: (c) three private sources, the middle one with fewer queries, enter one
+// tail through a join whose main rows pad their messages with zeros: the
+// entrance and the tail open through the stream with the prover's events and
+// the join's fixed bytes; the writer refuses a malformed entrance before any
+// byte, and the verifier a flipped mask claim or tail byte
 #[test]
 fn three_private_sources_open_through_one_join() {
-    let shape = (&[(5, 7, 8), (3, 4, 7)][..], (5, 4));
-    let sources = vec![private_schedule(11, shape.0, shape.1, None); 3];
-    let lanes = sources[0].private_level(0).unwrap().unwrap();
-    let carry = 3 * lanes.extra();
+    let levels = &[(5, 7, 8), (3, 4, 7)][..];
+    let sources = [4, 1, 4].map(|q| private_schedule(11, levels, (5, q), None));
+    let lanes = sources
+        .each_ref()
+        .map(|s| s.private_level(0).unwrap().unwrap());
+    let carry = lanes.iter().map(|lanes| lanes.extra()).sum();
     let tail = private_schedule(8, &[(5, 4, 7)], (carry, 4), None);
     let rounds = vec![GrindBits::new(FOLD_BITS); 5];
     let (bridge, entry) = (GrindBits::new(FOLD_BITS), GrindBits::new(ENTRY_BITS));
@@ -580,20 +584,15 @@ fn three_private_sources_open_through_one_join() {
         entry,
         rounds,
     };
-    let join = PrivateJoin::new(sources.clone(), sites, tail.clone()).unwrap();
-    let (main, extra) = (
-        lanes.coefficients() - lanes.extra(),
-        512 + 2 * lanes.extra(),
-    );
-    assert!(
-        3 * main < 512
-            && join.slots()[2]
-                == Slots {
-                    message: main,
-                    main: 2 * main,
-                    extra
-                }
-    );
+    let join = PrivateJoin::new(sources.to_vec(), sites, tail.clone()).unwrap();
+    let main = lanes[0].coefficients() - lanes[0].extra();
+    let extra = 512 + lanes[0].extra() + lanes[1].extra();
+    let slots = Slots {
+        message: main,
+        main: 2 * main,
+        extra,
+    };
+    assert!(3 * main < 512 && lanes[0].extra() != lanes[1].extra() && join.slots()[2] == slots);
     let (mut rng, initial, suite) = (
         Words(0x3c6e_f372_fe94_f82b),
         Recorded::new(b"join"),
@@ -622,7 +621,7 @@ fn three_private_sources_open_through_one_join() {
         commitments.push(commitment);
         messages.push([packed_rows(&words), extras].concat());
     }
-    let prefix = lanes.prefix().get() as usize;
+    let prefix = lanes[0].prefix().get() as usize;
     let weights: Vec<_> = (0..3).map(|_| rng.elements(prefix)).collect();
     let weighed = |eta: F128| {
         let shifted = weights
@@ -641,12 +640,36 @@ fn three_private_sources_open_through_one_join() {
         &mut prover,
     );
     let (entrance, proof) = opened.unwrap();
+    let entrance = entrance.unwrap();
+    let breaks: [fn(&mut JoinEntrance); 2] = [
+        |entrance| entrance.bridge_nonce = None,
+        |entrance| {
+            let _ = entrance.overflows[0].pop();
+        },
+    ];
+    for broken in breaks {
+        let (mut malformed, mut out) = (entrance.clone(), Vec::new());
+        broken(&mut malformed);
+        assert!(malformed.write_ordered(&mut out, &join, &proof).is_err() && out.is_empty());
+    }
     let mut bytes = Vec::new();
-    entrance
-        .unwrap()
-        .write_ordered(&mut bytes, &join, &proof)
-        .unwrap();
-    assert!(bytes.len() as u64 <= OpeningWireBound::for_join(&join).unwrap().bytes);
+    entrance.write_ordered(&mut bytes, &join, &proof).unwrap();
+    let opened = entrance
+        .queries
+        .iter()
+        .map(|(_, leaves, digests)| (leaves, digests));
+    let opened = opened.chain(
+        proof
+            .levels
+            .iter()
+            .map(|level| (&level.leaves, &level.digests)),
+    );
+    let merkle: usize = opened
+        .map(|(leaves, digests)| 8 * leaves.lanes().len() + 32 * digests.len())
+        .sum();
+    let bound = JoinWireBound::new(&join).unwrap();
+    assert_eq!((bytes.len() - merkle) as u64, bound.fixed_bytes);
+    assert!(merkle as u64 <= bound.merkle_bytes);
     let verify = |bytes: &[u8]| {
         let mut verifier = initial.fork();
         let traces = (0..)
@@ -668,12 +691,13 @@ fn three_private_sources_open_through_one_join() {
         let mut stream = Stream::new(bytes, 0);
         let join = Some((&join, std::slice::from_ref(&tail_tag)));
         let opened = PrivateTrace::open(traces, join, &mut stream, claim, &mut verifier);
-        opened.is_ok() && stream.finish().is_ok()
+        let finished = opened.is_ok() && stream.finish().is_ok();
+        finished.then(|| verifier.events().to_vec())
     };
-    assert!(verify(&bytes));
+    assert_eq!(verify(&bytes).as_deref(), Some(prover.events()));
     for at in [8, bytes.len() - 1] {
         let mut flipped = bytes.clone();
         flipped[at] ^= 1;
-        assert!(!verify(&flipped));
+        assert!(verify(&flipped).is_none());
     }
 }

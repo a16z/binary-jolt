@@ -204,6 +204,13 @@ impl PrivateJoin {
         &self.sources
     }
 
+    /// Each source's level 0, which [`Self::new`] requires.
+    pub fn entrances(&self) -> impl Iterator<Item = &Level> {
+        self.sources
+            .iter()
+            .filter_map(|source| source.levels().first())
+    }
+
     /// Each source's [`Slots`], in source order.
     pub fn slots(&self) -> &[Slots] {
         &self.slots

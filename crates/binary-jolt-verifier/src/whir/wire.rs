@@ -113,26 +113,17 @@ pub struct JoinEntrance {
 
 #[cfg(feature = "prover")]
 impl JoinEntrance {
-    /// The ordered bytes of the entrance and then `tail` under `join`.
+    /// The ordered bytes of the entrance and then `tail` under `join`, after
+    /// both pass their shape checks.
     pub fn write_ordered(
         &self,
         out: &mut Vec<u8>,
         join: &PrivateJoin,
         tail: &WhirOpeningProof,
     ) -> Result<(), WhirError> {
-        let sources = join.sources().iter().map(|source| source.levels().first());
-        let levels: Option<Vec<_>> = sources.collect();
-        let levels = levels.ok_or(WhirError::InvalidSchedule { level: 0 })?;
+        self.check_shape(join)?;
+        tail.check_shape(join.tail())?;
         let sites = join.sites();
-        for (expected, actual) in [
-            (levels.len(), self.masks.len()),
-            (levels.len(), self.overflows.len()),
-            (levels.len(), self.queries.len()),
-            (sites.rounds.len(), self.rounds.len()),
-            (sites.rounds.len(), self.round_nonces.len()),
-        ] {
-            WhirCommitment::check_length(WhirPart::Levels, expected, actual)?;
-        }
         write_nonce(out, sites.bridge, self.bridge_nonce);
         write_elements(out, &self.masks);
         write_nonce(out, sites.entry, self.entry_nonce);
@@ -144,13 +135,42 @@ impl JoinEntrance {
         out.extend_from_slice(&self.root);
         self.overflows.iter().for_each(|h| write_elements(out, h));
         write_elements(out, &self.answers);
-        for ((nonce, leaves, digests), level) in self.queries.iter().zip(levels) {
+        for ((nonce, leaves, digests), level) in self.queries.iter().zip(join.entrances()) {
             write_nonce(out, level.grind_bits, *nonce);
             for lane in leaves.lanes().iter().chain(digests.as_flattened()) {
                 out.extend_from_slice(&lane.to_le_bytes());
             }
         }
-        tail.write_ordered(out, join.tail())
+        tail.write_body(out, join.tail(), false);
+        Ok(())
+    }
+
+    /// Every site's nonce, the common rounds, each source's mask claim,
+    /// overflow and leaf and sibling counts against `join`.
+    fn check_shape(&self, join: &PrivateJoin) -> Result<(), WhirError> {
+        let (sites, sources) = (join.sites(), join.sources().len());
+        for (part, actual) in [
+            (WhirPart::LaneValues, self.masks.len()),
+            (WhirPart::Overflow, self.overflows.len()),
+            (WhirPart::Leaves, self.queries.len()),
+        ] {
+            WhirCommitment::check_length(part, sources, actual)?;
+        }
+        validate_nonce(sites.bridge, self.bridge_nonce, WhirPhase::Bridge, 0, 0)?;
+        validate_nonce(sites.entry, self.entry_nonce, WhirPhase::Batch, 0, 0)?;
+        let rounds = sites.rounds.len();
+        WhirCommitment::check_length(WhirPart::Nonce, rounds, self.round_nonces.len())?;
+        for (j, (&bits, &nonce)) in sites.rounds.iter().zip(&self.round_nonces).enumerate() {
+            validate_nonce(bits, nonce, WhirPhase::Fold, 0, j)?;
+        }
+        let sourced = join.entrances().zip(&self.overflows).zip(&self.queries);
+        for ((level, overflow), (nonce, leaves, digests)) in sourced {
+            validate_rounds(level, &self.rounds)?;
+            validate_overflow(level, overflow)?;
+            validate_nonce(level.grind_bits, *nonce, WhirPhase::Positions, 0, 0)?;
+            super::join::validate_leaf_bounds(level, leaves, digests, None)?;
+        }
+        Ok(())
     }
 }
 

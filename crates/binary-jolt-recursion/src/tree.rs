@@ -21,7 +21,7 @@ use crate::{
     continuation::KeyRoute,
     guest::ChunkRequest,
     memory::NODE_ADVICE_BYTES,
-    node::{NodeImage, NodeProof, NodeProver},
+    node::{NodeImage, NodeProof, NodeProver, NodeResult},
     node_rows::{host_row_cap, NodeRowsError},
     recursion_root::{self, RootError},
     verify_root, ChunkBackend, ChunkSource, PipelineResult, PrebuiltGuest, ProgramProof,
@@ -30,14 +30,13 @@ use crate::{
 
 pub use plan::Tree;
 pub(crate) use plan::{check_chunks, PlanError};
-use plan::{ChunkBudget, GroupBudget, NodeDispatch, Plan, Schedule, WidePlan};
+use plan::{ChunkBudget, GroupBudget, Plan, WidePlan};
 
 mod attempt;
 mod plan;
 mod retry;
 pub use attempt::NodeAttempt;
-use attempt::PrefetchedLeaf;
-use retry::{Output, Retry};
+use retry::{Output, TreeDag};
 
 #[cfg(feature = "scoped-eth")]
 pub(crate) use geometry::{base_shapes, fixture_advice, measured_node, node_case};
@@ -529,12 +528,10 @@ impl<I> Run<I> {
             driver,
             image: &self.image.prepared,
             context: self.context.as_deref().ok_or("missing node context")?,
-            next_leaf: None,
-            prefetched: None,
         };
         let flag = env::var("BINARY_JOLT_LEAF_ARITY").ok();
         if let Some(plan) = WidePlan::new(count as usize, flag.as_deref()) {
-            return Ok(nodes.wide_root(plan)?.proof);
+            return Ok(nodes.run_dag(TreeDag::from_wide(plan)?)?.proof);
         }
         let estimates: Vec<_> = nodes
             .driver
@@ -543,21 +540,15 @@ impl<I> Run<I> {
             .map(|chunk| estimate_chunk(chunk.request.len()))
             .collect();
         let plan = plan_leaves(estimates, base_group_budget())?;
-        let leaves = plan.leaf_count();
-        let mut schedule = Schedule::new(plan);
-        for index in 0..leaves {
-            schedule.queue(index, ())?;
-        }
-        schedule.run(&mut nodes)?;
-        Ok(schedule.root()?.proof)
+        Ok(nodes.run_dag(TreeDag::from_plan(plan))?.proof)
     }
 }
 
-pub(crate) fn node_input(
+pub(super) fn node_input_send(
     context: &[u8],
     interval: Range<usize>,
     advice: Vec<u8>,
-) -> PipelineResult<NodeInput> {
+) -> NodeResult<NodeInput> {
     let public = NodePublicInput {
         context,
         advice_bytes: u64::try_from(advice.len())?,
@@ -570,12 +561,27 @@ pub(crate) fn node_input(
     })
 }
 
+#[cfg(any(
+    feature = "scoped-eth",
+    all(
+        test,
+        feature = "cuda-plan",
+        unix,
+        any(target_arch = "aarch64", target_arch = "x86_64")
+    )
+))]
+pub(crate) fn node_input(
+    context: &[u8],
+    interval: Range<usize>,
+    advice: Vec<u8>,
+) -> PipelineResult<NodeInput> {
+    node_input_send(context, interval, advice).map_err(|error| -> Box<dyn Error> { error })
+}
+
 struct Nodes<'a, 'scope, P: NodeProver, F> {
     driver: &'a mut Driver<'scope, P, F>,
     image: &'a P::Image,
     context: &'a [u8],
-    next_leaf: Option<Range<usize>>,
-    prefetched: Option<PrefetchedLeaf<P::Request>>,
 }
 
 fn over_budget(error: &(dyn Error + 'static)) -> bool {
@@ -593,26 +599,6 @@ fn budget_midpoint(interval: &Range<usize>, error: &(dyn Error + 'static)) -> Op
         return interval.start.checked_add(interval.len() / 2);
     }
     None
-}
-
-impl<P, F> NodeDispatch<(), Output> for Nodes<'_, '_, P, F>
-where
-    P: NodeProver,
-    F: FnMut(ProofEvent<'_>) -> PipelineResult<()>,
-{
-    fn set_next_leaf(&mut self, interval: Option<Range<usize>>) {
-        self.next_leaf = interval;
-    }
-
-    fn leaf(&mut self, interval: Range<usize>, (): ()) -> PipelineResult<Output> {
-        self.base(interval, false)
-    }
-
-    fn merge(&mut self, interval: Range<usize>, children: Vec<Output>) -> PipelineResult<Output> {
-        let output = self.join(children, false)?;
-        output.proof.check_interval(&interval)?;
-        Ok(output)
-    }
 }
 
 struct Driver<'a, P: NodeProver, F> {
@@ -644,39 +630,44 @@ pub(crate) struct NodeInput {
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "an invalid schedule fails the test")]
 mod tests {
-    use std::ops::Range;
-
     use super::{
-        base_group_budget, budget_midpoint, check_chunks, ChunkBudget, NodeDispatch, NodeRowsError,
-        Plan, PlanError, Schedule,
+        base_group_budget, budget_midpoint, check_chunks, ChunkBudget, NodeRowsError, Plan,
+        PlanError,
     };
-    use crate::{block_stream::CHUNK_CAP, PipelineResult};
+    use crate::block_stream::CHUNK_CAP;
     use binary_jolt_verifier::join::union::{MAX_CHUNK_CHILDREN, MAX_NODE_CHILDREN};
 
-    struct CheckFanIn;
-
-    impl NodeDispatch<Range<usize>, Range<usize>> for CheckFanIn {
-        fn leaf(
-            &mut self,
-            interval: Range<usize>,
-            chunks: Range<usize>,
-        ) -> PipelineResult<Range<usize>> {
-            assert_eq!(interval, chunks);
-            assert!((1..=MAX_CHUNK_CHILDREN).contains(&interval.len()));
-            Ok(interval)
+    fn check_plan(plan: Plan, chunks: usize, expected_ends: Option<&[usize]>) {
+        let leaves = plan.leaf_count();
+        let nodes = plan.into_nodes();
+        assert!((1..=nodes.len()).contains(&leaves));
+        let mut cursor = 0;
+        for (index, node) in nodes.iter().enumerate() {
+            if index < leaves {
+                assert_eq!(node.children, [] as [usize; 0]);
+                assert!((1..=MAX_CHUNK_CHILDREN).contains(&node.interval.len()));
+                assert_eq!(node.interval.start, cursor);
+                if let Some(ends) = expected_ends {
+                    assert_eq!(node.interval.end, ends[index]);
+                }
+                cursor = node.interval.end;
+            } else {
+                assert!((2..=MAX_NODE_CHILDREN).contains(&node.children.len()));
+                assert_eq!(nodes[node.children[0]].interval.start, node.interval.start);
+                assert_eq!(
+                    nodes[*node.children.last().unwrap()].interval.end,
+                    node.interval.end
+                );
+                assert!(node
+                    .children
+                    .windows(2)
+                    .all(|pair| nodes[pair[0]].interval.end == nodes[pair[1]].interval.start));
+            }
         }
-
-        fn merge(
-            &mut self,
-            interval: Range<usize>,
-            children: Vec<Range<usize>>,
-        ) -> PipelineResult<Range<usize>> {
-            assert!((2..=MAX_NODE_CHILDREN).contains(&children.len()));
-            assert_eq!(children.first().unwrap().start, interval.start);
-            assert_eq!(children.last().unwrap().end, interval.end);
-            assert!(children.windows(2).all(|pair| pair[0].end == pair[1].start));
-            Ok(interval)
-        }
+        assert_eq!(cursor, chunks);
+        let root = nodes.last().unwrap();
+        assert_eq!(root.parent, None);
+        assert_eq!(root.interval, 0..chunks);
     }
 
     // keep: (a) the production budget planner applies the admission limits to leaves and merges
@@ -692,14 +683,7 @@ mod tests {
             let chunks = sizes.iter().copied().map(super::estimate_chunk).collect();
             let plan = super::plan_leaves(chunks, budget).unwrap();
             assert_eq!(plan.leaf_count(), ends.len());
-            let mut schedule = Schedule::new(plan);
-            let mut start = 0;
-            for (index, &end) in ends.iter().enumerate() {
-                schedule.queue(index, start..end).unwrap();
-                start = end;
-            }
-            schedule.run(&mut CheckFanIn).unwrap();
-            assert_eq!(schedule.root().unwrap(), 0..sizes.len());
+            check_plan(plan, sizes.len(), Some(ends));
         }
         let light_chunk = ChunkBudget {
             advice_bytes: 1_024,
@@ -718,16 +702,8 @@ mod tests {
         for chunks in 2..=CHUNK_CAP as usize {
             let inputs = vec![light_chunk; chunks];
             let plan = Plan::grouped(&inputs, budget).unwrap();
-            let width = MAX_CHUNK_CHILDREN;
-            assert_eq!(plan.leaf_count(), chunks.div_ceil(width));
-            let mut schedule = Schedule::new(plan);
-            for start in (0..chunks).step_by(width) {
-                schedule
-                    .queue(start / width, start..chunks.min(start + width))
-                    .unwrap();
-            }
-            schedule.run(&mut CheckFanIn).unwrap();
-            assert_eq!(schedule.root().unwrap(), 0..chunks);
+            assert_eq!(plan.leaf_count(), chunks.div_ceil(MAX_CHUNK_CHILDREN));
+            check_plan(plan, chunks, None);
         }
     }
 

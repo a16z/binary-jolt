@@ -88,13 +88,12 @@ impl Coordinates {
         (log_T, n_bc): (u32, usize),
         private: usize,
     ) -> Result<Self, OpeningError> {
-        let level = schedule.levels().first().ok_or(OpeningError::Layout)?;
         let lanes = schedule.private_level(0).ok().flatten();
         let lanes = lanes.ok_or(OpeningError::Layout)?;
         let sites = schedule.finalizer_sites().ok_or(OpeningError::Layout)?;
         let bits = |n: u32| 1usize.checked_shl(n);
         let at = (|| {
-            let main = bits(u32::try_from(level.k.checked_add(level.c)?).ok()?)?;
+            let main = lanes.main();
             let pads = main.checked_add(shape_cells(log_T, n_bc)?)?;
             let end = pads.checked_add(private)?.checked_add(BRIDGE_CELLS)?;
             let at = Self {

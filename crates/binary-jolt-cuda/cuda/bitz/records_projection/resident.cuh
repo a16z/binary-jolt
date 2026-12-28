@@ -577,6 +577,31 @@ struct Arithmetic {
     return Status::Ok;
   }
 
+#ifdef __CUDACC__
+  __device__ __noinline__ static void run_partials_subsets(
+      const BitzTensorSubsetArgs& table, U rank, U stride) {
+    const U count = table.rows / table.width;
+    for (U i = rank; i < count; i += stride) bjc::bitz_tensor_subsets(table, i);
+  }
+
+  __device__ __noinline__ static void run_partials_columns(
+      const BitzResidentColumnArgs& columns, const bjc_intervals::Map& map,
+      U work, U rank, U stride) {
+    const uint64_t* staged_runs = nullptr;
+    __shared__ uint64_t runs[128 * bjc::BITZ_RUN_WORDS];
+    if (columns.view.compact == 1 && columns.view.rectangles <= 128) {
+      for (U i = threadIdx.x; i < columns.view.rectangles; i += blockDim.x)
+        bjc::bitz_run(columns.view, i, runs + i * bjc::BITZ_RUN_WORDS);
+      __syncthreads();
+      staged_runs = runs;
+    }
+    for (U i = rank; i < work; i += stride) {
+      const auto& run = map.find<true>(i);
+      bjc::bitz_store_partial(columns, run.first + i - run.base, staged_runs);
+    }
+  }
+#endif
+
   template<class Group>
   BJC_FRONT Status run_partials(const BitzTensorSubsetArgs& t, const BitzResidentColumnArgs& c,
                                 const bjc_intervals::Map& map, Group& workers) {
@@ -603,23 +628,19 @@ struct Arithmetic {
     if (end != c.columns || work != map.work || reps != map.representatives)
       return Status::BadPlan;
     // Consume the sealed packets. External views cannot redirect the worker.
+#ifdef __CUDACC__
+    run_partials_subsets(table, workers.rank(), workers.size());
+    workers.sync();
+    run_partials_columns(columns, map, work, workers.rank(), workers.size());
+#else
     for (U i = workers.rank(); i < table.rows/table.width; i += workers.size())
       bjc::bitz_tensor_subsets(table,i);
     workers.sync();
-    const uint64_t* staged_runs = nullptr;
-#ifdef __CUDACC__
-    __shared__ uint64_t runs[128*bjc::BITZ_RUN_WORDS];
-    if (columns.view.compact == 1 && columns.view.rectangles <= 128) {
-      for (U i = threadIdx.x; i < columns.view.rectangles; i += blockDim.x)
-        bjc::bitz_run(columns.view,i,runs+i*bjc::BITZ_RUN_WORDS);
-      __syncthreads();
-      staged_runs = runs;
-    }
-#endif
     for (U i = workers.rank(); i < work; i += workers.size()) {
       const auto& run = map.find<true>(i);
-      bjc::bitz_store_partial(columns,run.first+i-run.base,staged_runs);
+      bjc::bitz_store_partial(columns,run.first+i-run.base,nullptr);
     }
+#endif
     workers.sync();
     // Only the canonical auxiliary payload needs the skipped columns.
     for (U i = 0; i < map.length; ++i) {
