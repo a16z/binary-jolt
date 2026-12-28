@@ -72,20 +72,10 @@ impl<'a> CycleOrder<'a> {
         };
         // Each run is ordered within one producer tile, so each bucket merges
         // its already-sorted cycle slices directly into ascending key order.
-        let buckets = cycles
-            .len()
-            .div_ceil(Self::CHUNK)
-            .min(4 * rayon::current_num_threads());
-        let width = (u64::from(last) + 1).div_ceil(buckets as u64);
+        let (buckets, width) = bucket_plan(cycles.len(), last);
         let keys = (0..buckets)
             .into_par_iter()
-            .map(|bucket| {
-                let pieces = bucket_pieces(&runs, bucket, width);
-                let total: usize = pieces.iter().map(|(_, part)| part.len()).sum();
-                let mut out = Vec::with_capacity(total);
-                out.extend(BucketMerge::new(pieces));
-                out
-            })
+            .map(|b| BucketMerge::for_bucket(&runs, b, width).collect())
             .collect();
         Ok(Self {
             cycles,
@@ -301,15 +291,9 @@ pub(in crate::bitz::bridge) fn gather_runs(
         return Ok(CycleSupport::default());
     }
     if let Some((runs, last)) = sorted_runs(cycles, ranges, 4096) {
-        let buckets = cycles
-            .len()
-            .div_ceil(CycleOrder::CHUNK)
-            .min(4 * rayon::current_num_threads())
-            .max(1);
-        let width = (u64::from(last) + 1).div_ceil(buckets as u64);
-        let jobs = (0..buckets).into_par_iter().map(|bucket| {
-            BucketMerge::new(bucket_pieces(&runs, bucket, width))
-                .map(|key| ((key >> 32) as u32, record(key)))
+        let (buckets, width) = bucket_plan(cycles.len(), last);
+        let jobs = (0..buckets).into_par_iter().map(|b| {
+            BucketMerge::for_bucket(&runs, b, width).map(|key| ((key >> 32) as u32, record(key)))
         });
         return CycleSupport::gather_sorted(jobs, 1, accumulate)
             .pop()
@@ -357,36 +341,40 @@ fn sorted_runs<'a>(
     Some((runs, last))
 }
 
-fn bucket_pieces<'a>(
-    runs: &[(usize, &'a [usize])],
-    bucket: usize,
-    width: u64,
-) -> Vec<(usize, &'a [usize])> {
-    let first = (bucket as u64) * width;
-    let end = first + width;
-    runs.iter()
-        .filter_map(|&(base, run)| {
-            let lo = run.partition_point(|&cycle| (cycle as u64) < first);
-            let hi = lo + run[lo..].partition_point(|&cycle| (cycle as u64) < end);
-            (lo != hi).then_some((base + lo, &run[lo..hi]))
-        })
-        .collect()
+fn bucket_plan(len: usize, last: u32) -> (usize, u64) {
+    let buckets = len
+        .div_ceil(CycleOrder::CHUNK)
+        .min(4 * rayon::current_num_threads())
+        .max(1);
+    (buckets, (u64::from(last) + 1).div_ceil(buckets as u64))
 }
 
 struct BucketMerge<'a> {
     heap: Vec<(u64, usize, &'a [usize])>,
+    remaining: usize,
 }
 
 impl<'a> BucketMerge<'a> {
-    fn new(pieces: Vec<(usize, &'a [usize])>) -> Self {
-        let mut heap: Vec<_> = pieces
-            .into_iter()
-            .map(|(base, part)| ((part[0] as u64) << 32 | base as u64, base, part))
+    fn for_bucket(runs: &[(usize, &'a [usize])], bucket: usize, width: u64) -> Self {
+        let (first, end) = ((bucket as u64) * width, (bucket as u64 + 1) * width);
+        let mut remaining = 0;
+        let mut heap: Vec<_> = runs
+            .iter()
+            .filter_map(|&(base, run)| {
+                let lo = run.partition_point(|&c| (c as u64) < first);
+                let hi = lo + run[lo..].partition_point(|&c| (c as u64) < end);
+                if lo == hi {
+                    return None;
+                }
+                remaining += hi - lo;
+                let (part, pos) = (&run[lo..hi], base + lo);
+                Some(((part[0] as u64) << 32 | pos as u64, pos, part))
+            })
             .collect();
         for i in (0..heap.len() / 2).rev() {
             sift_down(&mut heap, i);
         }
-        Self { heap }
+        Self { heap, remaining }
     }
 }
 
@@ -396,6 +384,7 @@ impl Iterator for BucketMerge<'_> {
     #[inline]
     fn next(&mut self) -> Option<u64> {
         let &(head, base, part) = self.heap.first()?;
+        self.remaining -= 1;
         if part.len() > 1 {
             let rest = &part[1..];
             self.heap[0] = ((rest[0] as u64) << 32 | (base + 1) as u64, base + 1, rest);
@@ -406,5 +395,9 @@ impl Iterator for BucketMerge<'_> {
             sift_down(&mut self.heap, 0);
         }
         Some(head)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
     }
 }

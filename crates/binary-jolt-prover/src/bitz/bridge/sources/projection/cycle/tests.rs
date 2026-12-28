@@ -924,7 +924,7 @@ fn multi_tile_kway_merge_matches_sort() {
 // keep: (c) deferred-vs-eager take_attachment parity
 #[test]
 fn deferred_projected_join_matches_eager_take_attachment_and_device_projections() {
-    use crate::optimized::routers::attached::{CycleProjection, CycleProjectionData};
+    use crate::optimized::routers::attached::{CycleProjectionData, JoinedProjections};
     use binary_jolt_kernels::router::cycle::AttachmentGroup;
     use binary_jolt_verifier::bitz::bridge::claims::SourceId;
 
@@ -968,7 +968,7 @@ fn deferred_projected_join_matches_eager_take_attachment_and_device_projections(
                 record_cycles: pointers.shared_cycles(),
                 deferred: DeferredCycleWeights::new(compiled, &[], scales, srcs.len(), log_t),
             };
-            (empty, Some(CycleProjection::Single(data)))
+            (empty, Some(JoinedProjections::single(data)))
         } else {
             let (_, sup) = plan.push(&pointers, &[], &scales, srcs.len(), sep).unwrap();
             let cols = sup
@@ -1016,42 +1016,54 @@ fn deferred_projected_join_matches_eager_take_attachment_and_device_projections(
     let (m_cyc, gf_cyc) = ([1, 5, 1, 11, 7], [2, 5, 8, 11, 14]);
     let check = |mut def: RegisterCycleTerms, mut eag: RegisterCycleTerms, mask: &[bool]| {
         let (regs, unproj) = def.device_projections().unwrap();
-        assert_eq!(
-            regs.iter().map(Option::is_some).collect::<Vec<_>>(),
-            mask
-        );
+        assert_eq!(regs.iter().map(Option::is_some).collect::<Vec<_>>(), mask);
         assert_eq!(unproj.len(), 2);
-        let (dw, dg) = def.take_attachment().unwrap();
-        let (ew, eg) = eag.take_attachment().unwrap();
-        assert_eq!(terms(&dg), terms(&eg));
-        assert_eq!(dg.endpoints.len(), eg.endpoints.len());
+        let ((dw, dg), (ew, eg)) = (
+            def.take_attachment().unwrap(),
+            eag.take_attachment().unwrap(),
+        );
+        assert_eq!(
+            (terms(&dg), dg.endpoints.len()),
+            (terms(&eg), eg.endpoints.len())
+        );
         assert_eq!(
             dw.iter().map(flat).collect::<Vec<_>>(),
             ew.iter().map(flat).collect::<Vec<_>>()
         );
     };
-    let (mut d, mut e) = (
-        mk_proj(&m_src, &m_cyc, false, true),
-        mk_proj(&m_src, &m_cyc, false, false),
+    let join_check = |steps: &[(bool, bool, bool)], mask: &[bool]| {
+        let build = |deferred: bool| {
+            let mut it = steps.iter().map(|&(proj, gf, sep)| {
+                if !proj {
+                    mk_straddle()
+                } else if gf {
+                    mk_proj(&gf_src, &gf_cyc, sep, deferred)
+                } else {
+                    mk_proj(&m_src, &m_cyc, sep, deferred)
+                }
+            });
+            let mut acc = it.next().unwrap();
+            let joins: Vec<_> = it.map(|t| acc.join(t).unwrap()).collect();
+            (acc, joins)
+        };
+        let ((d, dj), (e, ej)) = (build(true), build(false));
+        assert_eq!(dj, ej);
+        check(d, e, mask);
+    };
+    join_check(
+        &[(true, false, false), (false, false, false)],
+        &[true, false],
     );
-    assert_eq!(d.join(mk_straddle()).unwrap(), e.join(mk_straddle()).unwrap());
-    check(d, e, &[true, false]);
-
-    let (mut d, mut e) = (
-        mk_proj(&m_src, &m_cyc, false, true),
-        mk_proj(&m_src, &m_cyc, false, false),
+    join_check(
+        &[
+            (true, false, false),
+            (true, true, true),
+            (false, false, false),
+        ],
+        &[true, true, false],
     );
-    assert_eq!(
-        d.join(mk_proj(&gf_src, &gf_cyc, true, true)).unwrap(),
-        e.join(mk_proj(&gf_src, &gf_cyc, true, false)).unwrap()
+    join_check(
+        &[(false, false, false), (true, false, false)],
+        &[false, true],
     );
-    assert_eq!(d.join(mk_straddle()).unwrap(), e.join(mk_straddle()).unwrap());
-    check(d, e, &[true, true, false]);
-
-    let (mut d, mut e) = (mk_straddle(), mk_straddle());
-    assert_eq!(
-        d.join(mk_proj(&m_src, &m_cyc, false, true)).unwrap(),
-        e.join(mk_proj(&m_src, &m_cyc, false, false)).unwrap()
-    );
-    check(d, e, &[false, true]);
 }

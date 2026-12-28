@@ -3,8 +3,8 @@ use super::cycles::{CycleRegistration, NativeCycles};
 use super::error;
 use super::members::BridgeMember;
 use super::native::NativeColumns;
-use super::sources::projection::cycle::{gather_runs, tile_equalities, tile_weights};
-use super::sources::projection::{accumulate_nibble_word, collapse_nibble_word, PrefixEq};
+use super::sources::projection::cycle::gather_runs;
+use super::sources::projection::{accumulate_nibble_word, collapse_nibble_word, dot, PrefixEq};
 use super::sources::{GatherTables, PushedRead};
 use crate::bitz::front::shape;
 use crate::error::BinaryJoltProverError;
@@ -22,7 +22,7 @@ use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::bitz::bridge::straddle::{
     straddle_value_event, Bound, Registration, Straddles, ValuePoint,
 };
-use binary_jolt_verifier::bitz::bridge::weights::{Omega, WORD_BITS};
+use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, WORD_BITS};
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::VectorProver;
@@ -31,7 +31,7 @@ use binary_jolt_verifier::stages::memory::read::ports::{RamMemoryRead, RamMemory
 use binary_jolt_verifier::stages::router::cycles::GatherReads;
 use binary_jolt_verifier::statement::CheckedInputs;
 use binary_jolt_verifier::transcript::PreparedTranscript;
-use jolt_field::{Zero, F128};
+use jolt_field::{One, Zero, F128};
 use jolt_kernels::KernelContext;
 use jolt_prover::ProverError;
 use jolt_sumcheck::SumcheckError;
@@ -44,115 +44,196 @@ type ResultOf<T> = Result<T, BinaryJoltProverError>;
 type TileSums = [Vec<Vec<F128>>; 3];
 
 // Padding keeps consecutive bucket banks off a 4 KiB stride.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Bank {
     positions: [[F128; 16]; 16],
     _pad: F128,
 }
 
-/// One pass over the live prefix. All three sources share the tile's record
-/// equality. Retain their bit sums for the slot rounds, before drawing lambdas.
+fn tile_layout<'a>(
+    omega: &'a Omega,
+    live: usize,
+    records_log: Option<usize>,
+) -> ResultOf<(Vec<Range<usize>>, &'a [F128])> {
+    let tensors = omega.table_tensors();
+    let (mut ranges, mut max_point, mut rank) = (Vec::with_capacity(tensors.len()), &[][..], 0);
+    for tensor in tensors {
+        if tensor.start() != rank
+            || records_log.is_some_and(|m| {
+                tensor.low_log() != 0 || tensor.table().len() != 1 << WORD_BITS || !tensor.fits(m)
+            })
+        {
+            return Err(shape());
+        }
+        let bits = tensor.point().len();
+        let end = u32::try_from(bits)
+            .ok()
+            .and_then(|b| 1usize.checked_shl(b))
+            .and_then(|len| rank.checked_add(len))
+            .filter(|&end| end <= live)
+            .ok_or_else(shape)?;
+        if bits > max_point.len() {
+            max_point = tensor.point();
+        }
+        ranges.push(rank..end);
+        rank = end;
+    }
+    if rank != live || tensors.iter().any(|t| !max_point.starts_with(t.point())) {
+        return Err(shape());
+    }
+    Ok((ranges, max_point))
+}
+
+struct FoldState {
+    cur_tile: Option<usize>,
+    banks: Vec<Bank>,
+    tiles: Vec<(usize, [[F128; 64]; 3])>,
+    delta_sum: F128,
+}
+
+impl FoldState {
+    fn new(banks: usize) -> Self {
+        Self {
+            cur_tile: None,
+            banks: vec![Bank::default(); banks],
+            tiles: Vec::new(),
+            delta_sum: F128::zero(),
+        }
+    }
+
+    fn flush(&mut self, tensors: &[OmegaTensor], delta: Option<&[F128]>) {
+        let Some(tile) = self.cur_tile.take() else {
+            return;
+        };
+        let bits = std::array::from_fn(|k| collapse_nibble_word(&self.banks[k].positions));
+        if let Some(delta) = delta {
+            let sum: F128 = self.banks[3..]
+                .iter()
+                .enumerate()
+                .map(|(lane, bank)| {
+                    dot(
+                        &delta[lane * 64..(lane + 1) * 64],
+                        &collapse_nibble_word(&bank.positions),
+                    )
+                })
+                .sum();
+            self.delta_sum += tensors[tile].coefficient * sum;
+        }
+        self.tiles.push((tile, bits));
+        self.banks
+            .iter_mut()
+            .for_each(|b| b.positions.fill([F128::zero(); 16]));
+    }
+}
+
+/// One parallel pass over the live prefix sharing one prefix-equality table and
+/// thread-local banks. Retains bit sums per tile for the slot rounds.
 fn fold_tiles(
     point: &ValuePoint,
     reads: &[StraddleRead],
     records: &[PortRecord],
-    resident: bool,
 ) -> ResultOf<(Vec<F128>, TileSums)> {
     const CHUNK: usize = 2048;
     let mut values = vec![F128::default(); 3 + point.slot];
-    let mut sums = [Vec::new(), Vec::new(), Vec::new()];
+    let tensors = point.terms[0].table_tensors();
+    if reads.len() != records.len()
+        || point.terms[1..]
+            .iter()
+            .any(|term| term.term_count() != tensors.len())
+    {
+        return Err(shape());
+    }
+    let (tile_ranges, max_point) = tile_layout(&point.terms[0], reads.len(), None)?;
     let delta = (point.slot == 1)
         .then(|| equality_table(&point.theta))
         .transpose()
         .map_err(|_| shape())?;
+    if tile_ranges.is_empty() {
+        return Ok((values, [Vec::new(), Vec::new(), Vec::new()]));
+    }
+    let prefix_eq = PrefixEq::new(max_point).map_err(error)?;
     let banks = 3 + delta.as_ref().map_or(0, |d| d.len() / 64);
-    let empty = || {
-        vec![
-            Bank {
-                positions: [[F128::zero(); 16]; 16],
-                _pad: F128::zero(),
-            };
-            banks
-        ]
-    };
-    let mut next = 0;
-    for (tile, tensor) in point.terms[0].table_tensors().iter().enumerate() {
-        if tensor.start() != next {
-            return Err(shape());
-        }
-        let (len, weight) = tile_weights(tensor.point()).map_err(error)?;
-        let fold_range = |mut acc: Vec<Bank>, range: Range<usize>| {
-            for rank in range {
-                let weight = weight(rank);
-                let read = reads.get(next + rank).ok_or_else(shape)?;
-                accumulate_nibble_word(&mut acc[0].positions, read.source, weight);
-                accumulate_nibble_word(&mut acc[1].positions, read.old[0], weight);
-                accumulate_nibble_word(&mut acc[2].positions, read.old[1], weight);
-                if let Some(delta) = &delta {
-                    let record = records.get(next + rank).ok_or_else(shape)?;
-                    let [(_, lanes)] = record.words.as_slice() else {
-                        return Err(shape());
-                    };
-                    if lanes.len() * 64 > delta.len() {
-                        return Err(shape());
-                    }
-                    for (lane, &word) in lanes.iter().enumerate() {
-                        accumulate_nibble_word(&mut acc[3 + lane].positions, word, weight);
-                    }
+    let chunks: Vec<_> = tile_ranges
+        .iter()
+        .enumerate()
+        .flat_map(|(tile, range)| {
+            (0..range.len())
+                .step_by(CHUNK)
+                .map(move |start| (tile, start..range.len().min(start + CHUNK)))
+        })
+        .collect();
+    let mut reduced = chunks
+        .into_par_iter()
+        .try_fold(
+            || FoldState::new(banks),
+            |mut state, (tile, local_range)| {
+                if state.cur_tile != Some(tile) {
+                    state.flush(tensors, delta.as_deref());
+                    state.cur_tile = Some(tile);
                 }
-            }
-            Ok::<_, BinaryJoltProverError>(acc)
-        };
-        let buckets = if resident && len > CHUNK {
-            (0..len.div_ceil(CHUNK))
-                .into_par_iter()
-                .try_fold(empty, |acc, i| {
-                    fold_range(acc, i * CHUNK..len.min((i + 1) * CHUNK))
-                })
-                .try_reduce(empty, |mut left, right| {
-                    for (dst, src) in left.iter_mut().zip(right) {
-                        for (a, b) in dst
-                            .positions
-                            .iter_mut()
-                            .flatten()
-                            .zip(src.positions.into_iter().flatten())
+                let base = tile_ranges[tile].start;
+                prefix_eq.try_for_each(
+                    tensors[tile].point().len(),
+                    local_range,
+                    F128::one(),
+                    |rank, weight| {
+                        let read = &reads[base + rank];
+                        for (k, word) in [read.source, read.old[0], read.old[1]]
+                            .into_iter()
+                            .enumerate()
                         {
-                            *a += b;
+                            accumulate_nibble_word(&mut state.banks[k].positions, word, weight);
                         }
-                    }
-                    Ok(left)
-                })?
-        } else {
-            fold_range(empty(), 0..len)?
-        };
-        if let Some(delta) = &delta {
-            let mut delta_sum = F128::zero();
-            for (lane, bank) in buckets[3..].iter().enumerate() {
-                let collapsed = collapse_nibble_word(&bank.positions);
-                delta_sum += delta[lane * 64..(lane + 1) * 64]
-                    .iter()
-                    .zip(&collapsed)
-                    .map(|(&a, &b)| a * b)
-                    .sum::<F128>();
+                        if let Some(delta) = &delta {
+                            let [(_, lanes)] = records[base + rank].words.as_slice() else {
+                                return Err(shape());
+                            };
+                            if lanes.len() * 64 > delta.len() {
+                                return Err(shape());
+                            }
+                            for (lane, &word) in lanes.iter().enumerate() {
+                                accumulate_nibble_word(
+                                    &mut state.banks[3 + lane].positions,
+                                    word,
+                                    weight,
+                                );
+                            }
+                        }
+                        Ok(())
+                    },
+                )?;
+                Ok::<_, BinaryJoltProverError>(state)
+            },
+        )
+        .try_reduce(
+            || FoldState::new(banks),
+            |mut left, mut right| {
+                left.flush(tensors, delta.as_deref());
+                right.flush(tensors, delta.as_deref());
+                left.tiles.extend(right.tiles);
+                left.delta_sum += right.delta_sum;
+                Ok(left)
+            },
+        )?;
+    reduced.flush(tensors, delta.as_deref());
+    if delta.is_some() {
+        values[3] = reduced.delta_sum;
+    }
+    let mut sums: TileSums = std::array::from_fn(|_| vec![vec![F128::zero(); 64]; tensors.len()]);
+    for (tile, bits) in reduced.tiles {
+        for (k, col) in bits.into_iter().enumerate() {
+            for (dst, src) in sums[k][tile].iter_mut().zip(col) {
+                *dst += src;
             }
-            values[3] += tensor.coefficient * delta_sum;
-        }
-        next += len;
-        for (k, bank) in buckets[..3].iter().enumerate() {
-            let column = collapse_nibble_word(&bank.positions).to_vec();
-            let map = &point.terms[k].table_tensors()[tile];
-            values[k] += map.coefficient
-                * map
-                    .table()
-                    .iter()
-                    .zip(&column)
-                    .map(|(&a, &b)| a * b)
-                    .sum::<F128>();
-            sums[k].push(column);
         }
     }
-    if next != reads.len() || next != records.len() {
-        return Err(shape());
+    for (k, term) in point.terms.iter().enumerate() {
+        values[k] = term
+            .table_tensors()
+            .iter()
+            .zip(&sums[k])
+            .map(|(map, col)| map.coefficient * dot(map.table(), col))
+            .sum();
     }
     Ok((values, sums))
 }
@@ -178,58 +259,6 @@ fn tables(omega: &Omega, sums: Vec<Vec<F128>>) -> ResultOf<GatherTables> {
         .collect())
 }
 
-/// The trace and both RAM lanes have one word tensor per public tile.
-/// Fold each bit row once and stream ranks directly into the caller's output.
-fn project<const N: usize>(
-    maps: [&Omega; N],
-    m: usize,
-    r_bit: &[F128],
-    live: usize,
-    mut write: impl FnMut(usize, [F128; N]) -> ResultOf<()>,
-) -> ResultOf<()> {
-    let first = maps.first().ok_or_else(shape)?;
-    if r_bit.len() != WORD_BITS
-        || maps
-            .iter()
-            .any(|map| map.term_count() != first.term_count())
-    {
-        return Err(shape());
-    }
-    let bits = equality_table(r_bit).map_err(|_| shape())?;
-    let mut rank = 0;
-    for (i, tensor) in first.table_tensors().iter().enumerate() {
-        let terms = maps.map(|map| &map.table_tensors()[i]);
-        if terms.iter().any(|t| {
-            t.start() != rank
-                || t.point() != tensor.point()
-                || t.low_log() != 0
-                || t.table().len() != bits.len()
-                || !t.fits(m)
-        }) {
-            return Err(shape());
-        }
-        let scales = terms.map(|t| {
-            t.coefficient
-                * t.table()
-                    .iter()
-                    .zip(&bits)
-                    .map(|(&a, &b)| a * b)
-                    .sum::<F128>()
-        });
-        for weight in tile_equalities(tensor.point()).map_err(error)? {
-            if rank >= live {
-                return Err(shape());
-            }
-            write(rank, scales.map(|scale| scale * weight))?;
-            rank += 1;
-        }
-    }
-    if rank != live {
-        return Err(shape());
-    }
-    Ok(())
-}
-
 fn project_memory(
     registration: &Registration,
     reads: &[StraddleRead],
@@ -248,24 +277,48 @@ fn project_memory(
         || provider != registration.geometry.provider
         || pairs.len() != reads.len()
         || !tail.is_empty()
+        || r_bit.len() != WORD_BITS
+        || low.term_count() != high.term_count()
     {
         return Err(shape());
     }
+    let m = registration.geometry.records;
+    let (tile_ranges, max_point) = tile_layout(low, reads.len(), Some(m))?;
+    if tile_ranges.is_empty() {
+        return Ok(());
+    }
+    let bits = equality_table(r_bit).map_err(|_| shape())?;
+    let prefix_eq = PrefixEq::new(max_point).map_err(error)?;
     let family = provider.family();
-    project(
-        [low, high],
-        registration.geometry.records,
-        r_bit,
-        reads.len(),
-        |rank, [low, high]| {
-            let ordinal = reads[rank].ordinal;
-            *pairs.get_mut(ordinal).ok_or_else(shape)? = [
-                ((family, ordinal, 0, 0), alpha * low),
-                ((family, ordinal, 0, 1), alpha * high),
-            ];
-            Ok(())
-        },
-    )
+    for (range, (lo, hi)) in tile_ranges
+        .iter()
+        .zip(low.table_tensors().iter().zip(high.table_tensors()))
+    {
+        if hi.start() != lo.start()
+            || hi.point() != lo.point()
+            || hi.low_log() != 0
+            || hi.table().len() != bits.len()
+            || !hi.fits(m)
+        {
+            return Err(shape());
+        }
+        let scale = |t: &OmegaTensor| alpha * t.coefficient * dot(t.table(), &bits);
+        let (s_lo, s_hi) = (scale(lo), scale(hi));
+        prefix_eq.try_for_each(
+            lo.point().len(),
+            0..range.len(),
+            F128::one(),
+            |local, weight| {
+                let ordinal = reads[range.start + local].ordinal;
+                *pairs.get_mut(ordinal).ok_or_else(shape)? = [
+                    ((family, ordinal, 0, 0), s_lo * weight),
+                    ((family, ordinal, 0, 1), s_hi * weight),
+                ];
+                Ok::<_, BinaryJoltProverError>(())
+            },
+        )?;
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -284,7 +337,7 @@ impl Run {
     )]
     pub fn queue<S: BitsCommitmentScheme, T: PreparedTranscript, B: ?Sized, D: DigitWord>(
         checked: &CheckedInputs<'_, S>,
-        resident: bool,
+        _resident: bool,
         family: Option<&FamilyWitness>,
         kernels: &mut KernelContext<'_, F128, B, BinaryJoltPlane, BinaryProofState<D>>,
         transcript: &mut T,
@@ -313,7 +366,6 @@ impl Run {
                 &point,
                 &family.straddle_reads[point.slot],
                 &family.straddles[point.slot],
-                resident,
             )?;
             let sent = sends.send(&straddle_value_event(point.slot).1, &values);
             wire.fields("straddle.value", &sent);
@@ -405,70 +457,38 @@ impl Run {
                 if records.len() != live {
                     return Err(shape());
                 }
-                let mut rank = 0;
-                let mut tile_ranges = Vec::with_capacity(registration.trace.omega.term_count());
-                let mut tile_meta = Vec::with_capacity(registration.trace.omega.term_count());
-                let mut max_point: &[F128] = &[];
-                for tensor in registration.trace.omega.table_tensors() {
-                    if tensor.start() != rank
-                        || tensor.low_log() != 0
-                        || tensor.table().len() != 1 << WORD_BITS
-                        || !tensor.fits(registration.geometry.records)
-                    {
-                        return Err(shape());
-                    }
-                    let bits = tensor.point().len();
-                    let end = u32::try_from(bits)
-                        .ok()
-                        .and_then(|b| 1usize.checked_shl(b))
-                        .and_then(|len| rank.checked_add(len))
-                        .filter(|&end| end <= live)
-                        .ok_or_else(shape)?;
-                    if bits > max_point.len() {
-                        max_point = tensor.point();
-                    }
-                    let scale = tensor.coefficient
-                        * tensor
-                            .table()
-                            .iter()
-                            .zip(&r_bit_eq)
-                            .map(|(&a, &b)| a * b)
-                            .sum::<F128>();
-                    tile_ranges.push(rank..end);
-                    tile_meta.push((bits, scale));
-                    rank = end;
-                }
-                if rank != live
-                    || registration
-                        .trace
-                        .omega
-                        .table_tensors()
-                        .iter()
-                        .any(|t| !max_point.starts_with(t.point()))
-                {
-                    return Err(shape());
-                }
+                let (tile_ranges, max_point) = tile_layout(
+                    &registration.trace.omega,
+                    live,
+                    Some(registration.geometry.records),
+                )?;
+                let tile_meta: Vec<_> = registration
+                    .trace
+                    .omega
+                    .table_tensors()
+                    .iter()
+                    .map(|t| (t.point().len(), t.coefficient * dot(t.table(), &r_bit_eq)))
+                    .collect();
                 let (cycles, unscaled) = if live == 0 {
                     (Vec::new(), Vec::new())
                 } else {
                     const CHUNK: usize = 4096;
                     let prefix_eq = PrefixEq::new(max_point).map_err(error)?;
-                    let mut cycles = vec![0usize; live];
-                    let mut unscaled = vec![F128::zero(); live];
+                    let (mut cycles, mut unscaled) = (vec![0usize; live], vec![F128::zero(); live]);
                     cycles
                         .par_chunks_mut(CHUNK)
                         .zip(unscaled.par_chunks_mut(CHUNK))
                         .enumerate()
                         .try_for_each(|(chunk, (cyc_out, w_out))| {
-                            let start = chunk * CHUNK;
+                            let (start, mut pos) = (chunk * CHUNK, chunk * CHUNK);
                             let end = start + cyc_out.len();
                             let mut tile = tile_ranges.partition_point(|r| r.end <= start);
-                            let mut pos = start;
                             while pos < end {
                                 let range = &tile_ranges[tile];
                                 let seg_end = end.min(range.end);
                                 let (bits, scale) = tile_meta[tile];
-                                prefix_eq.prefix(bits).try_for_each(
+                                prefix_eq.try_for_each(
+                                    bits,
                                     pos - range.start..seg_end - range.start,
                                     scale,
                                     |local, weight| {
@@ -590,7 +610,7 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bitz::bridge::sources::{prefix_weights, projection::cycle::TILE_SCRATCH};
+    use crate::bitz::bridge::sources::{prefix_weights, projection::TILE_SCRATCH};
     use crate::stages::link::ports::straddle_record;
     use binary_jolt_arith::straddle::Family;
     use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId};
@@ -660,11 +680,10 @@ mod tests {
             ],
         };
         let largest = logs[0];
-        let scratch = (1 << (largest / 2)) + (1 << largest.div_ceil(2));
+        let scratch = (2 << (largest / 2)) + (2 << largest.div_ceil(2)) - 2;
         TILE_SCRATCH.set(0);
-        let reference = fold_tiles(&point, &reads, &rows, false)?;
+        let reference = fold_tiles(&point, &reads, &rows)?;
         assert_eq!(reference.0, expected);
-        assert_eq!(fold_tiles(&point, &reads, &rows, true)?, reference);
         assert_eq!(TILE_SCRATCH.get(), scratch);
 
         let provider = [PortProvider::StraddleLoad, PortProvider::StraddleStore][slot];

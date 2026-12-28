@@ -12,14 +12,10 @@ use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_kernels::router::cycle::{CycleSupport, SparseCycleColumn};
 use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
 use binary_jolt_verifier::bitz::bridge::weights::{Omega, OmegaTensor, WORD_BITS};
-#[cfg(not(target_os = "zkvm"))]
-use binary_jolt_verifier::points::equality_table;
 use jolt_field::{One, Zero, F128};
 use jolt_poly::TensorEqTable;
 use jolt_verifier::VerifierError;
 use rayon::prelude::*;
-#[cfg(all(test, not(target_os = "zkvm")))]
-use std::cell::Cell;
 use std::ops::Range;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,37 +23,6 @@ use std::sync::{Arc, OnceLock};
 
 const TILE_RECORDS: usize = 1024;
 const FOLD_CACHE_BYTES: usize = 2 << 20;
-
-#[cfg(all(test, not(target_os = "zkvm")))]
-thread_local! {
-    pub(in crate::bitz::bridge) static TILE_SCRATCH: Cell<usize> = const { Cell::new(0) };
-}
-
-/// Stream one dyadic tile in low-bit-first rank order, with two square-root tables.
-#[cfg(not(target_os = "zkvm"))]
-pub(in crate::bitz::bridge) fn tile_equalities(
-    point: &[F128],
-) -> Result<impl Iterator<Item = F128>, VerifierError> {
-    let (len, weight) = tile_weights(point)?;
-    Ok((0..len).map(weight))
-}
-
-#[cfg(not(target_os = "zkvm"))]
-pub(in crate::bitz::bridge) fn tile_weights(
-    point: &[F128],
-) -> Result<(usize, impl Fn(usize) -> F128 + Sync), VerifierError> {
-    let bits = point.len() / 2;
-    let (low, high) = point.split_at(bits);
-    let table = |p: &[F128]| equality_table(p).map_err(|e| failure(e.to_string()));
-    let low = table(low)?;
-    let high = table(high)?;
-    #[cfg(test)]
-    TILE_SCRATCH.with(|peak| peak.set(peak.get().max(low.capacity() + high.capacity())));
-    let mask = low.len() - 1;
-    Ok((low.len() * high.len(), move |rank: usize| {
-        low[rank & mask] * high[rank >> bits]
-    }))
-}
 
 fn records_per_job(records: usize) -> usize {
     records
@@ -134,8 +99,6 @@ impl DeferredCycleWeights {
             &self.tile_ranges,
             &self.scales,
             self.slot_map.len(),
-            #[cfg(test)]
-            None,
             #[cfg(test)]
             None,
         )?;
@@ -264,8 +227,7 @@ impl CompiledWeights {
         tile_ranges: &[Range<usize>],
         scales: &[Option<CycleScale>],
         sources: usize,
-        #[cfg(test)] visits: Option<&AtomicUsize>,
-        #[cfg(test)] touched: Option<&AtomicUsize>,
+        #[cfg(test)] stats: Option<(&AtomicUsize, &AtomicUsize)>,
     ) -> Result<Vec<CycleSupport>, VerifierError> {
         let mut sourced = vec![Vec::new(); sources];
         for (gather, scale) in scales.iter().enumerate() {
@@ -321,7 +283,7 @@ impl CompiledWeights {
                 let columns = view.gather(group.len(), |record, sums| {
                     let _evaluated = scaled.accumulate(record, sums);
                     #[cfg(test)]
-                    if let Some(visits) = visits {
+                    if let Some((visits, _)) = stats {
                         let _ = visits.fetch_add(_evaluated, Ordering::Relaxed);
                     }
                 });
@@ -330,7 +292,7 @@ impl CompiledWeights {
                 }
             }
             #[cfg(test)]
-            if let Some(touched) = touched {
+            if let Some((_, touched)) = stats {
                 let _ = touched.fetch_add(order.touched.load(Ordering::Relaxed), Ordering::Relaxed);
             }
         }
@@ -1000,8 +962,7 @@ impl<'a> Weights<'a> {
             &ranges,
             scales,
             sources,
-            Some(&self.visits),
-            Some(&self.touched),
+            Some((&self.visits, &self.touched)),
         )?;
         Ok((pushed, entries))
     }

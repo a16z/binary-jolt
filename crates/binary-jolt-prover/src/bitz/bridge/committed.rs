@@ -12,7 +12,7 @@ use crate::bitz::front::IntegerSlot;
 use crate::error::BinaryJoltProverError;
 use crate::integer::IntegerRecords;
 use crate::optimized::routers::attached::{
-    CycleCompletion, CycleProjection, CycleProjectionData, RegisterCycleTerms,
+    CycleCompletion, CycleProjectionData, JoinedProjections, RegisterCycleTerms,
 };
 use crate::plane::{BinaryJoltPlane, DigitWord};
 use crate::stages::hosted::{HostedOutcome, HostedProver};
@@ -460,7 +460,12 @@ impl G2Run {
             .collect::<Vec<_>>();
         let plan = Weights::for_gathers(gathers, log_records, &pending.r_bit).map_err(error)?;
         let (compiled, pushed) = plan
-            .compile_pushed(pointers, &scales, host.columns.len(), integer_tiles.is_none())
+            .compile_pushed(
+                pointers,
+                &scales,
+                host.columns.len(),
+                integer_tiles.is_none(),
+            )
             .map_err(error)?;
         let weights = (0..host.columns.len())
             .map(|_| SparseCycleColumn::from_support(log_T, CycleSupport::default()))
@@ -503,7 +508,7 @@ impl G2Run {
             reads: std::mem::take(&mut host.reads),
             completion: Arc::clone(&completion),
             r_bit: pending.r_bit.clone(),
-            projection: Some(CycleProjection::Single(CycleProjectionData {
+            projection: Some(JoinedProjections::single(CycleProjectionData {
                 gathers: gathers.to_vec(),
                 alphas: pending.alphas.clone(),
                 record_cycles: pointers.shared_cycles(),
