@@ -1,6 +1,4 @@
 mod image;
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-pub(crate) use image::carryless::BinaryImageWeights;
 
 use std::ops::RangeInclusive;
 
@@ -16,8 +14,6 @@ use binary_jolt_verifier::bitz::bridge::reads::Read;
 use jolt_field::{Zero, F128};
 
 use self::image::{Builder, Image, EMBED, LIFT};
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use self::image::{FETCHED, SPARSE_WORD, WORD};
 use super::bridge::ProjectedCycleWeights;
 use super::{RouterCyclesResident, MAX_WORDS};
 use crate::device::ffi::{Handle, Status, SUCCESS};
@@ -490,98 +486,6 @@ impl<'a> HostedCyclesProgram<'a> {
 
     pub fn before_last(&self) -> usize {
         self.geometry.before_last
-    }
-
-    #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-    pub(crate) fn emulated_input_claim(
-        &self,
-        words: &[Vec<u64>],
-        index: &[u32],
-    ) -> Result<F128, ScheduleError> {
-        if self.geometry.relation != Relation::Carryless
-            || words.len() < self.geometry.words
-            || index.len() < (1_usize << self.geometry.log_t)
-        {
-            return Err(shape_error());
-        }
-        let mut image = vec![F128::zero(); self.image.len()];
-        self.image.fill(0, &mut image)?;
-        let fetched: Vec<F128> = self.bytecode.iter().map(image::fetched).collect();
-        let descriptors = image[0].to_raw() as usize;
-        let bytecode_rows = (image[2].to_raw() >> 64) as usize;
-        let embed = |desc: F128, mut word: u64| -> F128 {
-            let lo = desc.to_raw() as u64;
-            if lo & u64::from(EMBED) != 0 {
-                return F128::from_raw(u128::from(word & 1));
-            }
-            if lo & u64::from(LIFT) == 0 {
-                return F128::from_raw(u128::from(word));
-            }
-            let mut out = F128::zero();
-            for b in 0..8 {
-                if word == 0 {
-                    break;
-                }
-                out += image[3 + 256 * b + (word & 255) as usize];
-                word >>= 8;
-            }
-            out
-        };
-        let index_at = |desc: F128, at: usize| -> usize {
-            let start = (desc.to_raw() >> 64) as u32 as usize;
-            ((image[start + at / 4].to_raw() >> (32 * (at % 4))) as u32) as usize
-        };
-        let mut total = F128::zero();
-        for column in 0..self.geometry.columns {
-            let src = image[descriptors + 2 * column];
-            let wt = image[descriptors + 2 * column + 1];
-            let count = (wt.to_raw() >> 32) as u32 as usize;
-            let base = (wt.to_raw() >> 96) as usize;
-            let meta = image[base].to_raw();
-            let bits = meta as u32;
-            let split = 1_usize << bits;
-            let flavours = (meta >> 32) as u32 as usize;
-            let eq = (meta >> 64) as usize;
-            let src_kind = (src.to_raw() as u32) & 255;
-            let src_param = (src.to_raw() >> 32) as u32 as usize;
-            let src_start = (src.to_raw() >> 64) as usize;
-            for at in 0..count {
-                let cycle = index_at(wt, at);
-                let flavour =
-                    ((image[flavours + (at >> 6)].to_raw() >> (2 * (at & 63))) as usize) & 3;
-                let coeff = image[base + 1 + flavour];
-                if coeff.is_zero() {
-                    continue;
-                }
-                let weight =
-                    coeff * image[eq + (at & (split - 1))] * image[eq + split + (at >> bits)];
-                let word = match src_kind {
-                    WORD => words[src_param][cycle],
-                    FETCHED => {
-                        let row = index[cycle] as usize;
-                        if row < bytecode_rows {
-                            let raw = fetched[row].to_raw();
-                            if src_param == 0 {
-                                raw as u64
-                            } else {
-                                ((raw >> (64 + src_param - 1)) & 1) as u64
-                            }
-                        } else {
-                            0
-                        }
-                    }
-                    SPARSE_WORD => {
-                        let entries = &image[src_start..src_start + src_param];
-                        entries
-                            .binary_search_by_key(&(cycle as u64), |entry| entry.to_raw() as u64)
-                            .map_or(0, |pos| (entries[pos].to_raw() >> 64) as u64)
-                    }
-                    _ => return Err(shape_error()),
-                };
-                total += embed(src, word) * weight;
-            }
-        }
-        Ok(total)
     }
 }
 

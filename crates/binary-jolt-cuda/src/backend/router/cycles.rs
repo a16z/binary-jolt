@@ -774,18 +774,6 @@ type CycleProjections<'a> = (
     &'a [(usize, &'a SparseCycleColumn)],
 );
 
-#[cfg(test)]
-fn admit_hosted_program<'a>(
-    spec: NativeCyclesSpec<'a>,
-    terms: Option<CycleTermsSpec<'a>>,
-    log_t: usize,
-    rows: &'a [BytecodeRow],
-    target: Option<&(HostedCyclesCapacity, Option<HostedCyclesLayout>)>,
-    projected: Option<&ProjectedCycleWeights>,
-) -> Result<Option<HostedCyclesProgram<'a>>, ScheduleError> {
-    admit_hosted_program_with_projections(spec, terms, None, log_t, rows, target, projected)
-}
-
 fn admit_hosted_program_with_projections<'a>(
     spec: NativeCyclesSpec<'a>,
     terms: Option<CycleTermsSpec<'a>>,
@@ -952,26 +940,6 @@ impl CyclesLayout {
             return Err(shape_error());
         }
         Ok(out)
-    }
-
-    #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "test compatibility wrapper for hosted_programs_with_projections"
-    )]
-    fn hosted_programs<'a>(
-        &'a self,
-        members: &'a [Box<dyn HostedProver>],
-        terms: Option<CycleTermsSpec<'a>>,
-        links: Option<&'a CycleLinkSpec<'a>>,
-        log_t: usize,
-        projected: Option<&ProjectedCycleWeights>,
-        families: &FamilyDescriptor,
-        port_links: &PortLinks,
-    ) -> Result<Option<Vec<AdmittedCycleMember<'a>>>, ScheduleError> {
-        self.hosted_programs_with_projections(
-            members, terms, None, links, log_t, projected, families, port_links,
-        )
     }
 
     /// The programs of the batch's hosted `members`, or `None` when one of
