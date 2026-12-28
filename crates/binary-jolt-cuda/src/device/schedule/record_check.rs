@@ -74,9 +74,10 @@ impl RecordLayout {
         let columns = PointerCertificate::planned_read_count(placement) + 3;
         let [bank0_len, bank1_len] = bank_lens(rounds, columns)?;
         let alloc = |shape: &mut Shape, len| -> Result<_, ScheduleError> {
-            (len > 0)
-                .then(|| shape.table(len, live.clone()))
-                .transpose()
+            if len > 0 {
+                return Ok(Some(shape.table(len, live.clone())?));
+            }
+            Ok(None)
         };
         Ok(Self {
             rounds,
