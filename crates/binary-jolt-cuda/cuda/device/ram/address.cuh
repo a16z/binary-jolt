@@ -51,6 +51,13 @@ __device__ __forceinline__ uint64_t live_entries(const RamArgs& a) {
 __device__ __forceinline__ uint64_t live_blocks(const RamArgs& a) {
   return u64(a, 5)[1ull << (a.x[24] - a.x[0] - a.x[1])];
 }
+constexpr uint64_t kBlockHasCkpt = 1ull << 63;
+__device__ __forceinline__ uint64_t block_group(const RamArgs& a, uint64_t b) {
+  return u64(a, 4)[3 * b + 2] & ~kBlockHasCkpt;
+}
+__device__ __forceinline__ bool block_has_ckpt(const RamArgs& a, uint64_t b) {
+  return (u64(a, 4)[3 * b + 2] & kBlockHasCkpt) != 0;
+}
 __device__ __forceinline__ uint64_t* records_mut(const RamArgs& a) {
   const uint32_t bits = a.x[24], phase = a.x[0], phase_end = phase + a.x[1];
   if (phase_end == bits) return u64(a, 0);
@@ -265,10 +272,13 @@ __device__ __forceinline__ F128 load_row_delta(const AddressArgs& ext, const Ram
 
 __device__ __forceinline__ F128 bind_cells_16(const F128* cells, const F128* b, unsigned binds,
                                               const F128Mul& mul, bool lift_raw,
-                                              const F128* weights) {
+                                              const F128* weights,
+                                              const IncLut* inc_lut = nullptr) {
   auto cell = [&](unsigned i) -> F128 {
     const F128 c = cells[i];
-    return lift_raw ? (c.lo ? lift(weights, c.lo) : F128{0, 0}) : c;
+    if (!lift_raw) return c;
+    if (!c.lo) return {0, 0};
+    return inc_lut ? lift_nibble_lut(*inc_lut, c.lo) : lift(weights, c.lo);
   };
   F128 v = cell(0);
   if (binds == 0) return v;
@@ -401,19 +411,45 @@ __device__ void protected_port_writes_16(const AddressArgs& ext, const F128Mul& 
   }
 }
 
-template <unsigned Slots, unsigned Stride>
+template <int N, unsigned Warps>
+__device__ __forceinline__ void block_reduce_warps(F128 (&v)[N]) {
+  __shared__ F128 warp_sums[N][Warps];
+  const unsigned lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
+#pragma unroll
+  for (int k = 0; k < N; ++k) {
+#pragma unroll
+    for (int offset = 16; offset > 0; offset >>= 1)
+      v[k] = f128_add(v[k], shuffle_xor(v[k], offset));
+  }
+  __syncthreads();
+  if (lane == 0) {
+#pragma unroll
+    for (int k = 0; k < N; ++k) warp_sums[k][warp] = v[k];
+  }
+  __syncthreads();
+  if (warp != 0) return;
+#pragma unroll
+  for (int k = 0; k < N; ++k) {
+    F128 s = lane < Warps ? warp_sums[k][lane] : F128{0, 0};
+#pragma unroll
+    for (int offset = 16; offset > 0; offset >>= 1) s = f128_add(s, shuffle_xor(s, offset));
+    v[k] = s;
+  }
+}
+
+template <unsigned Slots, unsigned Stride, unsigned Warps = kWarps>
 __device__ __forceinline__ void finish_scan_moments(const AddressArgs& ext, const F128Mul& mul,
                                                     const F128* all_sums, F128* out) {
   const unsigned tid = threadIdx.x;
   for (unsigned s = tid; s < Slots; s += blockDim.x) {
     F128 total = {0, 0};
 #pragma unroll
-    for (unsigned w = 0; w < kWarps; ++w) total = add(total, all_sums[w * Stride + s]);
+    for (unsigned w = 0; w < Warps; ++w) total = add(total, all_sums[w * Stride + s]);
     out[s] = total;
   }
   F128 pw[4] = {};
   protected_port_writes_16(ext, mul, pw);
-  block_reduce<4>(pw);
+  block_reduce_warps<4, Warps>(pw);
   if (tid == 0) {
 #pragma unroll
     for (unsigned i = 0; i < 4; ++i) out[Slots + i] = pw[i];
@@ -1380,7 +1416,7 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
   auto* w0_u32 = reinterpret_cast<uint32_t*>(ext.buf_w0);
 
   for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
-    const uint64_t g = u64(a, 4)[3 * b + 2];
+    const uint64_t g = block_group(a, b);
     const bool is_first = b == u64(a, 5)[g];
     const bool has_next = b + 1 < u64(a, 5)[g + 1];
     if (is_first) {
@@ -1645,6 +1681,18 @@ __global__ void phase_checkpoints_fast(RamArgs a, RawHistory raw, F128Mul mul) {
     prefix_down_fast(a, stride);
     grid.sync();
   }
+  const unsigned width = 1u << a.x[1];
+  const uint64_t live = live_blocks(a);
+  const F128* ckpt = f16(a, 6);
+  for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
+    uint64_t nz = 0;
+    const F128* row = ckpt + b * 1024;
+    for (unsigned cell = threadIdx.x; cell < width; cell += blockDim.x) {
+      const F128 c = row[cell];
+      nz |= c.lo | c.hi;
+    }
+    if (__syncthreads_or(nz != 0) && threadIdx.x == 0) u64(a, 4)[3 * b + 2] |= kBlockHasCkpt;
+  }
 }
 
 // Forward chronological raw-word validation (launched only when `raw.native_old != 0 && bound == 0`).
@@ -1851,6 +1899,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
 
       unsigned rem = __ballot_sync(full, is_store && ((delta.lo | delta.hi) != 0));
       while (rem) {
+        const unsigned n_batch = unsigned(__popc(rem));
         unsigned src = 32u, tmp = rem;
 #pragma unroll
         for (unsigned j = 0; j < 4; ++j) {
@@ -1885,7 +1934,19 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
             }
           }
         }
-        accumulate_warp_slots(warp_sums, slot, 27u, prod, below);
+        if (s_idx == 0 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+        if (n_batch > 1u) {
+          __syncwarp();
+          if (s_idx == 1 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+          if (n_batch > 2u) {
+            __syncwarp();
+            if (s_idx == 2 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+            if (n_batch > 3u) {
+              __syncwarp();
+              if (s_idx == 3 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+            }
+          }
+        }
         __syncwarp();
       }
       __syncthreads();
@@ -1896,30 +1957,35 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     }
     __syncthreads();
 
-    const F128* checkpoint = f16(a, 6) + b * 1024;
-    const unsigned sub_base = lane & ~7u;
-    for (unsigned first = 0; first < projected; first += kBlockThreads) {
-      const unsigned y = first + tid;
-      const F128 lat_me = later[y];
-      const unsigned grp_nz = (__ballot_sync(full, (lat_me.lo | lat_me.hi) != 0) >> sub_base) & 0xffu;
-      F128 val = grp_nz ? checkpoint[y] : F128{0, 0};
-      if (lift_raw && val.lo) val = lift(f16(a, 13), val.lo);
-      const bool has_val = (val.lo | val.hi) != 0;
+    if (block_has_ckpt(a, b)) {
+      const F128* checkpoint = f16(a, 6) + b * 1024;
+      const unsigned sub_base = lane & ~7u;
+      for (unsigned first = 0; first < projected; first += kBlockThreads) {
+        const unsigned y = first + tid;
+        const F128 lat_me = later[y];
+        const unsigned grp_nz =
+            (__ballot_sync(full, (lat_me.lo | lat_me.hi) != 0) >> sub_base) & 0xffu;
+        F128 val = grp_nz ? checkpoint[y] : F128{0, 0};
+        if (lift_raw && val.lo)
+          val = inc_lut ? lift_nibble_lut(*inc_lut, val.lo) : lift(f16(a, 13), val.lo);
+        const bool has_val = (val.lo | val.hi) != 0;
+        if (!__any_sync(full, has_val)) continue;
 #pragma unroll
-      for (unsigned d = 0; d < 8; ++d) {
-        const F128 lat_k = lane_f128(lat_me, sub_base + (k_lane ^ d));
-        F128 prod = {0, 0};
-        unsigned slot = 31u;
-        if (has_val && (lat_k.lo | lat_k.hi)) {
-          if (d == 7u) cross_all.add(val, lat_k, mul.zero);
-          else {
-            prod = mul(val, lat_k);
-            slot = slot3(k_lane, d);
+        for (unsigned d = 0; d < 8; ++d) {
+          const F128 lat_k = lane_f128(lat_me, sub_base + (k_lane ^ d));
+          F128 prod = {0, 0};
+          unsigned slot = 31u;
+          if (has_val && (lat_k.lo | lat_k.hi)) {
+            if (d == 7u) cross_all.add(val, lat_k, mul.zero);
+            else {
+              prod = mul(val, lat_k);
+              slot = slot3(k_lane, d);
+            }
           }
-        }
-        if (d < 7u) {
-          accumulate_warp_slots(warp_sums, slot, 27u, prod, below);
-          __syncwarp();
+          if (d < 7u) {
+            accumulate_warp_slots(warp_sums, slot, 27u, prod, below);
+            __syncwarp();
+          }
         }
       }
     }
@@ -1934,27 +2000,34 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   finish_scan_moments<27, 27>(ext, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
 }
 
-// 3-bit warp-striped scan (`projected in {8, 16, 32, 64, 128}`).
-__global__ void __launch_bounds__(kBlockThreads, 2)
+// 3-bit warp-striped scan (`projected in {8, 16, 32, 64, 128}`, 192 threads = 3 CTAs/SM).
+constexpr unsigned kScan3Warps = 6u;
+constexpr unsigned kScan3Threads = kScan3Warps * 32u;
+
+__global__ void __launch_bounds__(kScan3Threads, 3)
     scan_stripes3_fast(const __grid_constant__ AddressArgs ext, F128Mul mul, unsigned projected) {
   const auto& a = ext.stage.args;
   const auto& raw = ext.stage.raw;
   if (__syncthreads_or(history_failed(raw))) return;
 
-  __shared__ F128 bit_eq[128];
-  build_bit_eq(ext.stage.controls, a, mul, bit_eq);
-
   constexpr unsigned full = 0xffffffffu;
   const unsigned tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
   const unsigned below = (1u << lane) - 1, above = above_mask(lane);
   const unsigned s_idx = lane >> 3, k_lane = lane & 7u;
-  const unsigned span = kWarps * projected;
+  const unsigned span = kScan3Warps * projected;
+  const unsigned phase_start = a.x[0], r_shift = a.x[2];
+  const unsigned bit = r_shift - phase_start;
+  const unsigned bit_mask = (1u << bit) - 1u;
+  const unsigned proj_mask = projected - 1u;
 
   extern __shared__ F128 scratch[];
   F128* later = scratch + warp * projected;
   F128* changes = later + span;
   F128* all_sums = scratch + 2 * span;
-  IncLut* inc_lut = (a.x[0] == 0) ? reinterpret_cast<IncLut*>(all_sums + kWarps * 27) : nullptr;
+  F128* bit_eq = all_sums + kScan3Warps * 27;
+  IncLut* inc_lut =
+      (phase_start == 0) ? reinterpret_cast<IncLut*>(bit_eq + (1u << bit)) : nullptr;
+  build_bit_eq(ext.stage.controls, a, mul, bit_eq);
   if (inc_lut) {
     build_nibble_lut_64(f16(a, 13), *inc_lut);
     __syncthreads();
@@ -1970,15 +2043,11 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   const bool lift_raw = (raw.native_old != 0) && (a.x[2] == a.x[7]);
   const uint64_t live = live_blocks(a);
   const uint64_t* records = records_mut(a);
-  const unsigned phase_start = a.x[0], r_shift = a.x[2];
-  const unsigned bit = r_shift - phase_start;
-  const unsigned bit_mask = (1u << bit) - 1u;
-  const unsigned proj_mask = projected - 1u;
 
   for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
     const uint64_t start = u64(a, 4)[3 * b], end = u64(a, 4)[3 * b + 1];
     const unsigned rows = unsigned(end - start);
-    const unsigned first = (rows * warp) / kWarps, last = (rows * (warp + 1)) / kWarps;
+    const unsigned first = (rows * warp) / kScan3Warps, last = (rows * (warp + 1)) / kScan3Warps;
     for (unsigned y = lane; y < projected; y += 32) {
       later[y] = {0, 0};
       changes[y] = {0, 0};
@@ -2021,6 +2090,7 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
         }
         unsigned rem = __ballot_sync(full, store && ((delta.lo | delta.hi) != 0));
         while (rem) {
+          const unsigned n_batch = unsigned(__popc(rem));
           unsigned src = 32u, tmp = rem;
 #pragma unroll
           for (unsigned j = 0; j < 4; ++j) {
@@ -2053,7 +2123,19 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
               }
             }
           }
-          accumulate_warp_slots(warp_sums, slot, 27u, prod, below);
+          if (s_idx == 0 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+          if (n_batch > 1u) {
+            __syncwarp();
+            if (s_idx == 1 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+            if (n_batch > 2u) {
+              __syncwarp();
+              if (s_idx == 2 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+              if (n_batch > 3u) {
+                __syncwarp();
+                if (s_idx == 3 && slot < 27u) warp_sums[slot] = add(warp_sums[slot], prod);
+              }
+            }
+          }
           __syncwarp();
         }
         if (peers & stores) {
@@ -2066,13 +2148,14 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
       __syncwarp();
     }
 
+    const bool has_ckpt = block_has_ckpt(a, b);
     F128* checkpoint = f16(a, 6) + b * 1024;
     const unsigned binds = a.x[7];
-    if (binds) {
+    if (binds && has_ckpt) {
       F128 value = {0, 0};
       if (tid < projected)
         value = bind_cells_16(checkpoint + (tid << binds), f16(a, 11), binds, mul, lift_raw,
-                              f16(a, 13));
+                              f16(a, 13), inc_lut);
       __syncthreads();
       if (tid < projected) checkpoint[tid] = value;
     }
@@ -2082,14 +2165,16 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
     for (unsigned y_base = 0; y_base < projected; y_base += 32) {
       const unsigned y = y_base + lane;
       const bool act_y = y < projected;
-      F128 initial = act_y ? checkpoint[y] : F128{0, 0};
-      if (!binds && lift_raw && initial.lo) initial = lift(f16(a, 13), initial.lo);
+      F128 initial = (act_y && has_ckpt) ? checkpoint[y] : F128{0, 0};
+      if (!binds && lift_raw && initial.lo)
+        initial = inc_lut ? lift_nibble_lut(*inc_lut, initial.lo) : lift(f16(a, 13), initial.lo);
       if (act_y) {
         for (unsigned w = 0; w < warp; ++w)
           initial = add(initial, scratch[span + w * projected + y]);
       }
       const F128 lat_me = act_y ? later[y] : F128{0, 0};
       const bool has_init = act_y && ((initial.lo | initial.hi) != 0);
+      if (!__any_sync(full, has_init)) continue;
 #pragma unroll
       for (unsigned d = 0; d < 8; ++d) {
         const F128 lat_k = lane_f128(lat_me, sub_base + (k_lane ^ d));
@@ -2116,7 +2201,8 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   for (unsigned offset = 16; offset; offset >>= 1) cross_v = add(cross_v, shuffle_xor(cross_v, offset));
   if (lane == 0) warp_sums[26] = add(warp_sums[26], cross_v);
   __syncthreads();
-  finish_scan_moments<27, 27>(ext, mul, all_sums, f16(a, 14) + uint64_t(blockIdx.x) * 32);
+  finish_scan_moments<27, 27, kScan3Warps>(ext, mul, all_sums,
+                                           f16(a, 14) + uint64_t(blockIdx.x) * 32);
 }
 
 // 4-bit warp-striped scan (`projected == 16`, 81 quadrilinear moments at stride 96 in Partials).
@@ -2226,7 +2312,11 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
               }
             }
           }
-          accumulate_warp_slots(warp_sums, slot, 81u, prod, below);
+          if (s_idx == 0 && slot < 81u) warp_sums[slot] = add(warp_sums[slot], prod);
+          if (s1 < 32u) {
+            __syncwarp();
+            if (s_idx == 1 && slot < 81u) warp_sums[slot] = add(warp_sums[slot], prod);
+          }
           __syncwarp();
         }
         if (peers & stores) {
@@ -2239,36 +2329,41 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
       __syncwarp();
     }
 
-    const F128* checkpoint = f16(a, 6) + b * 1024;
-    const unsigned binds = a.x[7];
-    if (tid < 16)
-      s_ckpt[tid] = bind_cells_16(checkpoint + (tid << binds), f16(a, 11), binds, mul, lift_raw,
-                                  f16(a, 13));
+    const bool has_ckpt = block_has_ckpt(a, b);
+    if (has_ckpt) {
+      const F128* checkpoint = f16(a, 6) + b * 1024;
+      const unsigned binds = a.x[7];
+      if (tid < 16)
+        s_ckpt[tid] = bind_cells_16(checkpoint + (tid << binds), f16(a, 11), binds, mul, lift_raw,
+                                    f16(a, 13), inc_lut);
+    }
     __syncthreads();
 
     F128 initial = {0, 0};
     if (lane < 16) {
-      initial = s_ckpt[lane];
+      if (has_ckpt) initial = s_ckpt[lane];
       for (unsigned w = 0; w < warp; ++w) initial = add(initial, s_changes[w][lane]);
     }
     initial = lane_f128(initial, k_lane);
     const F128 lat_me = later[k_lane];
     const bool has_init = (initial.lo | initial.hi) != 0;
+    if (__any_sync(full, has_init)) {
 #pragma unroll
-    for (unsigned d0 = 0; d0 < 8; ++d0) {
-      const unsigned d = (s_idx << 3) | d0;
-      const F128 lat_k = lane_f128(lat_me, k_lane ^ d);
-      F128 prod = {0, 0};
-      unsigned slot = 127u;
-      if (has_init && (lat_k.lo | lat_k.hi)) {
-        if (d == 15u) cross_all.add(initial, lat_k, mul.zero);
-        else {
-          prod = mul(initial, lat_k);
-          slot = slot4(k_lane, d);
+      for (unsigned d0 = 0; d0 < 8; ++d0) {
+        const unsigned d = (s_idx << 3) | d0;
+        const F128 lat_k = lane_f128(lat_me, k_lane ^ d);
+        F128 prod = {0, 0};
+        unsigned slot = 127u;
+        if (has_init && (lat_k.lo | lat_k.hi)) {
+          if (d == 15u) cross_all.add(initial, lat_k, mul.zero);
+          else {
+            prod = mul(initial, lat_k);
+            slot = slot4(k_lane, d);
+          }
         }
+        accumulate_warp_slots(warp_sums, slot, 81u, prod, below);
+        __syncwarp();
       }
-      accumulate_warp_slots(warp_sums, slot, 81u, prod, below);
-      __syncwarp();
     }
     __syncthreads();
   }
@@ -2408,13 +2503,14 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
       __syncwarp();
     }
 
+    const bool has_ckpt = block_has_ckpt(a, b);
     F128* checkpoint = f16(a, 6) + b * 1024;
     const unsigned binds = a.x[7];
-    if (binds) {
+    if (binds && has_ckpt) {
       F128 value = {0, 0};
       if (tid < projected)
         value = bind_cells_16(checkpoint + (tid << binds), f16(a, 11), binds, mul, lift_raw,
-                              f16(a, 13));
+                              f16(a, 13), inc_lut);
       __syncthreads();
       if (tid < projected) checkpoint[tid] = value;
     }
@@ -2424,14 +2520,16 @@ __global__ void __launch_bounds__(kBlockThreads, 3)
     for (unsigned y_base = 0; y_base < projected; y_base += 32) {
       const unsigned y = y_base + lane;
       const bool act_y = y < projected;
-      F128 initial = act_y ? checkpoint[y] : F128{0, 0};
-      if (!binds && lift_raw && initial.lo) initial = lift(f16(a, 13), initial.lo);
+      F128 initial = (act_y && has_ckpt) ? checkpoint[y] : F128{0, 0};
+      if (!binds && lift_raw && initial.lo)
+        initial = inc_lut ? lift_nibble_lut(*inc_lut, initial.lo) : lift(f16(a, 13), initial.lo);
       if (act_y) {
         for (unsigned w = 0; w < warp; ++w)
           initial = add(initial, scratch[span + w * projected + y]);
       }
       const F128 lat_me = act_y ? later[y] : F128{0, 0};
       const bool has_init = act_y && ((initial.lo | initial.hi) != 0);
+      if (!__any_sync(full, has_init)) continue;
 #pragma unroll
       for (unsigned d = 0; d < corners; ++d) {
         const F128 lat_k = lane_f128(lat_me, sub_base + (k_lane ^ d));
@@ -2545,7 +2643,7 @@ __global__ void protected_stores_fast(const __grid_constant__ AddressArgs ext, F
     const bool occ = is_occupied(a);
 
     for (uint64_t b = blockIdx.x; b < live; b += gridDim.x) {
-      const uint64_t g = u64(a, 4)[3 * b + 2];
+      const uint64_t g = block_group(a, b);
       const uint64_t group_key = g * projected;
       bool active_group = false;
       const F128 pm0 = protected_mask_from(ctrl, prot_count, group_key);
@@ -2703,8 +2801,10 @@ static int launch_address(const AddressArgs& ext, uint32_t kind, cudaStream_t st
       scan_cta3<<<grid, kBlockThreads, smem, stream>>>(ext, m, projected);
     } else if (pack_bits == 3u) {
       if (projected > 128u || projected < 8u || bit > 7u) return int(cudaErrorInvalidValue);
-      const size_t smem = size_t(kWarps) * (2 * size_t(projected) + 27) * sizeof(F128) + lut_smem;
-      scan_stripes3_fast<<<grid, kBlockThreads, smem, stream>>>(ext, m, projected);
+      const size_t smem =
+          (size_t(kScan3Warps) * (2 * size_t(projected) + 27) + (size_t(1) << bit)) * sizeof(F128) +
+          lut_smem;
+      scan_stripes3_fast<<<grid, kScan3Threads, smem, stream>>>(ext, m, projected);
     } else {
       if (projected > 64u || projected < 4u || bit > 8u) return int(cudaErrorInvalidValue);
       const size_t smem = (2 * size_t(kWarps) * projected + (size_t(1) << bit)) * sizeof(F128) +
