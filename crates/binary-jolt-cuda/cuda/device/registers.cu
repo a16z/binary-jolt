@@ -159,23 +159,6 @@ __device__ __forceinline__ F128 bind_half_32(const F128* from, uint64_t base, F1
   return bind_pair_32(from[base + lane], from[base + 32 + lane], r, lane, mul);
 }
 
-// Coalesced 2-level bind of 128 consecutive inputs `from[base .. base + 127]`
-// by `r0` then `r1` into 32 contiguous outputs `out[lane]` (`lane = 0..31`), zero SMEM.
-__device__ __forceinline__ F128 bind_quarter_32(const F128* from, uint64_t base, F128 r0, F128 r1,
-                                                unsigned lane, F128Mul mul) {
-  const F128 h0 = bind_half_32(from, base, r0, lane, mul);
-  const F128 h1 = bind_half_32(from, base + 64, r0, lane, mul);
-  const bool odd = (lane & 1) != 0;
-  const F128 recv = shuffle_xor(odd ? h0 : h1, 1);
-  const F128 lo = odd ? recv : h0;
-  const F128 hi = odd ? h1 : recv;
-  const F128 diff = f128_add(lo, hi);
-  F128 bound = lo;
-  if (__any_sync(kFull, (diff.lo | diff.hi) != 0)) bound = f128_add(lo, mul(r1, diff));
-  const unsigned src = lane < 16 ? 2 * lane : 2 * (lane - 16) + 1;
-  return shuffle_from(bound, src);
-}
-
 // Exchanges contiguous outputs `b0 = out[lane]`, `b1 = out[32 + lane]` across
 // adjacent lanes so lane `j` gets pair `((j & 1) ? 16 : 0) + (j >> 1)`.
 __device__ __forceinline__ void pair_32(F128 b0, F128 b1, unsigned lane, F128& x, F128& y) {

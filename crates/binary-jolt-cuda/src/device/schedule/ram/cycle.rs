@@ -63,7 +63,7 @@ pub struct CycleTables<'a> {
     /// The checked trace: per cycle, the word address with [`STORE`] set at
     /// a store, over the plan's address bits and cycle count.
     pub trace: &'a RamTrace,
-    /// The lifted increment per cycle.
+    /// Packed raw 64-bit increments, two cycles a field (earlier cycle in the low half).
     pub inc: &'a DeviceTable<F128>,
     /// The checked initial words over the plan's address bits.
     pub initial: &'a RamInitial,

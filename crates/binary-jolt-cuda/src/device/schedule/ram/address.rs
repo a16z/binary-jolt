@@ -287,35 +287,35 @@ impl AddressLayout {
                 ctx.reserve(self.ids[slot], sizes[slot])
             }
         });
-        let native = if tables.ports.is_none() {
+        let native_old = if tables.ports.is_none() {
             tables
                 .expanded
                 .map(|expanded| {
                     if !expanded
                         .ram_trace()
                         .is_some_and(|t| t.table().lease.same_claim(&tables.trace.table().lease))
+                        || !expanded
+                            .words()
+                            .get(TraceLayout::inc_word())
+                            .is_some_and(|t| {
+                                t.len() == cycles && t.lease.same_claim(&tables.inc.lease)
+                            })
                     {
                         return Err(table_shape());
                     }
-                    let lease = |index: usize| {
-                        expanded
-                            .words()
-                            .get(index)
-                            .filter(|t| t.len() == cycles)
-                            .map(DeviceTable::ordered_fields)
-                            .ok_or_else(table_shape)
-                    };
-                    Ok::<_, ScheduleError>([
-                        lease(TraceLayout::ram_read_value())?,
-                        lease(TraceLayout::inc_word())?,
-                    ])
+                    expanded
+                        .words()
+                        .get(TraceLayout::ram_read_value())
+                        .filter(|t| t.len() == cycles)
+                        .map(DeviceTable::ordered_fields)
+                        .ok_or_else(table_shape)
                 })
                 .transpose()?
         } else {
             None
         };
         let folded = FoldedAddress {
-            native,
+            native_old,
             plan,
             tables,
             work: [a?, b?, c?, d?, e?, f?, g?, h?, i?, j?, k?, l?, m?],
@@ -432,7 +432,7 @@ pub(crate) struct AddressTables<'a> {
 pub(crate) struct FoldedAddress<'a> {
     plan: RamAllocationPlan,
     tables: AddressTables<'a>,
-    native: Option<[DeviceTable<F128>; 2]>,
+    native_old: Option<DeviceTable<F128>>,
     work: [DeviceTable<F128>; TABLES],
 }
 
@@ -444,7 +444,7 @@ impl FoldedAddress<'_> {
     pub(crate) fn inputs(&self) -> impl Iterator<Item = &DeviceTable<F128>> {
         self.work
             .iter()
-            .chain(self.native.iter().flatten())
+            .chain(self.native_old.iter())
             .chain([
                 self.tables.trace.table(),
                 self.tables.initial.table(),
@@ -664,10 +664,11 @@ impl FoldedAddress<'_> {
         let eq_capacity = self.plan.address_eq_entries();
         let checkpoint_bind = field(2 * eq_capacity);
         let protected_offset = 2 * eq_capacity + CHECKPOINT_BINDS;
+        let inc = step.input(self.tables.inc)?.addr() as u64;
         let mut raw = RawHistory::default();
-        if let Some([old, inc]) = &self.native {
+        if let Some(old) = &self.native_old {
             raw.native_old = step.input(old)?.addr() as u64;
-            raw.native_inc = step.input(inc)?.addr() as u64;
+            raw.native_inc = inc;
         }
         raw.status = status.addr() as u64;
         let ranges = self.tables.ranges.table();
@@ -687,7 +688,7 @@ impl FoldedAddress<'_> {
             p[slot] = work(name)?.addr() as u64;
         }
         p[7] = step.input(self.tables.initial.table())?.addr() as u64;
-        p[8] = step.input(self.tables.inc)?.addr() as u64;
+        p[8] = inc;
         p[10] = controls.addr() as u64;
         p[11] = checkpoint_bind.addr() as u64;
         p[12] = field(eq_capacity).addr() as u64;

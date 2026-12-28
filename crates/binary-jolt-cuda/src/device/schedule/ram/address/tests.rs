@@ -68,17 +68,16 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
     let layout = AddressLayout::declare(&mut shape, LOG_T, BITS, 0..=0)?;
     let [trace_id, initial_id, ranges_id, gamma_id, lift_id, inc_id, fault_id, point_id] =
         [t / 2, seeds.len(), 1, 1, 64, t / 2, 1, BITS].map(|len| shape.table(len, 0..=0));
-    let [old_id, raw_id] = [t; 2].map(|len| shape.table(len, 0..=0));
+    let old_id = shape.table(t, 0..=0)?;
     let [w0_id, w1_id, binc_id] = [t / 4; 3].map(|len| shape.table(len, 0..=0));
     let ctx = Device::new(0, &shape)?.begin()?;
-    let old_table = DeviceTable::from_host(&ctx, old_id?, &old)?;
+    let old_table = DeviceTable::from_host(&ctx, old_id, &old)?;
     let packed_inc: Vec<_> = delta
         .as_chunks::<2>()
         .0
         .iter()
         .map(|&[lo, hi]| F128::from_raw(u128::from(lo) | (u128::from(hi) << 64)))
         .collect();
-    let delta = DeviceTable::from_host(&ctx, raw_id?, &delta)?;
     let fault = DeviceTable::from_host(&ctx, fault_id?, &[ZERO])?;
     let w0 = ctx.reserve(w0_id?, t / 4)?;
     let w1 = ctx.reserve(w1_id?, t / 4)?;
@@ -98,7 +97,7 @@ fn native_history<const LOG_T: usize, const BITS: usize>(
         phase_scratch: [&w0, &w1, &binc],
     };
     let mut read = layout.prepare(&ctx, &[ZERO; LOG_T], tables)?;
-    read.native = Some([old_table.ordered_fields(), delta.ordered_fields()]);
+    read.native_old = Some(old_table.ordered_fields());
     let cells = &read.work[Work::Checkpoints as usize];
     ctx.write_host(cells, &vec![ZERO; cells.len()])?;
     let point: [F128; BITS] = std::array::from_fn(|i| F128::from_raw((i + 3) as u128));
@@ -231,11 +230,16 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
     let layout = AddressLayout::declare(&mut shape, LOG_T, BITS, 0..=0)?;
     let [trace_id, initial_id, ranges_id, gamma_id, lift_id, inc_id, fault_id] =
         [t / 2, seeds.len(), 1, 1, 64, t / 2, 1].map(|len| shape.table(len, 0..=0));
-    let [old_id, raw_id] = [t; 2].map(|len| shape.table(len, 0..=0));
+    let old_id = shape.table(t, 0..=0)?;
     let [w0_id, w1_id, binc_id] = [t / 4; 3].map(|len| shape.table(len, 0..=0));
     let ctx = Device::new(0, &shape)?.begin()?;
-    let old_table = DeviceTable::from_host(&ctx, old_id?, &old)?;
-    let delta_table = DeviceTable::from_host(&ctx, raw_id?, &delta)?;
+    let old_table = DeviceTable::from_host(&ctx, old_id, &old)?;
+    let packed_inc: Vec<_> = delta
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&[lo, hi]| F128::from_raw(u128::from(lo) | (u128::from(hi) << 64)))
+        .collect();
     let fault = DeviceTable::from_host(&ctx, fault_id?, &[ZERO])?;
     let w0 = ctx.reserve(w0_id?, t / 4)?;
     let w1 = ctx.reserve(w1_id?, t / 4)?;
@@ -248,14 +252,14 @@ fn warp_conflict_nonzero_lane() -> Result<(), Box<dyn Error>> {
         initial: &RamInitial::upload(&ctx, initial_id?, &seeds, BITS)?,
         ranges: &RamRanges::upload(&ctx, ranges_id?, &[], BITS)?,
         gamma: &DeviceTable::from_host(&ctx, gamma_id?, &[ZERO])?,
-        inc: &DeviceTable::from_host(&ctx, inc_id?, &vec![ZERO; t / 2])?,
+        inc: &DeviceTable::from_host(&ctx, inc_id?, &packed_inc)?,
         lift: &DeviceTable::from_host(&ctx, lift_id?, &weights)?,
         ports: None,
         compact_weights: None,
         phase_scratch: [&w0, &w1, &binc],
     };
     let mut read = layout.prepare(&ctx, &[ZERO; LOG_T], tables)?;
-    read.native = Some([old_table.ordered_fields(), delta_table.ordered_fields()]);
+    read.native_old = Some(old_table.ordered_fields());
     let launch_round0 = || -> Result<(), ScheduleError> {
         let leases = Leases(read.inputs().collect());
         let DeviceRound::Scan {
