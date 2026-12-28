@@ -228,11 +228,6 @@ pub(super) struct CudaDriver<R: Runtime> {
 }
 
 impl CudaDriver<CudaRuntime> {
-    #[cfg(test)]
-    pub(super) fn stream(&self) -> u64 {
-        self.stream
-    }
-
     pub(super) fn in_arena(table: DeviceTable<u8>) -> Self {
         let device = table.ctx.device();
         Self {
