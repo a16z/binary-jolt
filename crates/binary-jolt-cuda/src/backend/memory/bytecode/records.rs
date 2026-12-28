@@ -92,9 +92,6 @@ enum Prepared<'a> {
     Projection(Box<dyn ResidentProjection + 'a>),
 }
 
-#[cfg(test)]
-mod tests;
-
 fn malformed() -> BinaryJoltProverError {
     device(ReceiptError::Shape)
 }

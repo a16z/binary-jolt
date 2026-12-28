@@ -9,14 +9,14 @@ The integer front ends with one claim per nonterminal level of the exponent fore
 the auxiliary payload: the value `v_ℓ` of the level is `∑_i w_ℓ(i) A(o_ℓ + i)`, for the level's
 weight `w_ℓ`, its table offset `o_ℓ` and the payload bits `A`. Before `spartan.outer` the
 verifier draws one coefficient `γ_ℓ` per level (`AuxDraw::new`,
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:167-190`). The batch then hosts one
-member, `AuxHost` (`reduce.rs:127-161`), that reduces the combined claim
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:162-185`). The batch then hosts one
+member, `AuxHost` (`reduce.rs:122-156`), that reduces the combined claim
 `∑_ℓ γ_ℓ v_ℓ = ∑_s W(s) A(s)`, with `W = ∑_ℓ γ_ℓ w_ℓ(· − o_ℓ)`, over all `n` payload coordinates
-in rounds of degree two (`reduce.rs:38`, `reduce.rs:185`). Here `n = 8 + aux_log_rows` with
+in rounds of degree two (`reduce.rs:38`, `reduce.rs:181`). Here `n = 8 + aux_log_rows` with
 `aux_log_rows = max(1, log capacity − 8)` (`AuxSource::new` and `AuxSource::variables`,
 `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs:96-108` and lines 151-153). At the batch
 point `q` the prover sends the `PARTIALS = 128` partials `P_b = Ã(b, q_7, …, q_{n-1})`, and the
-member's term is `W̃(q) ∑_b eq(q_{0..7}, b) P_b` (`AuxDraw::terminal_in`, `reduce.rs:192-206`,
+member's term is `W̃(q) ∑_b eq(q_{0..7}, b) P_b` (`AuxDraw::terminal_in`, `reduce.rs:187-201`,
 and `bits_at_in`, `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:118-139`;
 `PARTIALS` is `crates/binary-jolt-verifier/src/stages/reduce/cycles/columns.rs:31`). The
 partials pass to the separate auxiliary opening (`AuxOpening.lean`).
@@ -32,7 +32,7 @@ separate, and each is a stage here. The hosted members follow the order sparse, 
 products (`crates/binary-jolt-verifier/src/verifier/outer.rs:221-240`).
 
 The verifier computes `W̃(q)` from a closed form of each term's weight (`term_weight`,
-`reduce.rs:67-118`); the model reads the term with `mleAt q W`, and that the two agree is not
+`reduce.rs:64-113`); the model reads the term with `mleAt q W`, and that the two agree is not
 proved here.
 
 ## Main definitions
@@ -145,7 +145,7 @@ def AuxClaimsHold (claims : AuxClaims levels) (payload : levels.Payload) : Prop 
   ∀ level, (claims level).HoldsOnTable (levels.tablesOf payload level)
 
 /-- **The combined weight** `W(s) = ∑_ℓ γ_ℓ w_ℓ(s − o_ℓ)` at payload position `s`, zero outside
-every table. `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:192-206` -/
+every table. `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:187-201` -/
 def auxWeight (claims : AuxClaims levels) (γ : Fin levels.nonterminalCount → F128)
     (position : ℕ) : F128 :=
   ∑ level, γ level * ∑ index,
@@ -156,7 +156,7 @@ def auxBit (payload : levels.Payload) (position : ℕ) : F128 :=
   bitValue (levels.payloadBit payload position)
 
 /-- **The combined claim** `∑_ℓ γ_ℓ v_ℓ`, the member's input claim
-(`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:212-219`). -/
+(`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:207-214`). -/
 def auxCombined (claims : AuxClaims levels) (γ : Fin levels.nonterminalCount → F128) : F128 :=
   ∑ level, γ level * (claims level).value
 
@@ -194,7 +194,7 @@ def auxSkipDraw : Stage O In (WithValue In (Fin levels.nonterminalCount → F128
 
 /-- **The draw of the auxiliary coefficients** `γ ∈ F^{L−1}`, one per nonterminal level, at error
 `1 / |F|`; the empty stage with one level.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:167-190` (`AuxDraw::new`, the draw at
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:162-185` (`AuxDraw::new`, the draw at
 line 185) and `crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:414-426` -/
 def auxDrawStage : Stage O In (WithValue In (Fin levels.nonterminalCount → F128)) :=
   if levels.nonterminalCount = 0 then auxSkipDraw levels claims payloadOf Rest
@@ -257,7 +257,7 @@ def auxPartial (payload : levels.Payload) {n : ℕ} (q : Fin n → F128) (b : Fi
 
 /-- **The claim passed to the auxiliary opening**: the member's point and the partials sent for
 it (`AuxCommitted::into_pending`,
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:222-236`). -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:217-231`). -/
 structure AuxOpeningClaim where
   /-- The member's point `q`, the batch point of its rounds. -/
   point : Fin (auxRounds levels) → F128
@@ -284,8 +284,8 @@ one member over all `n = 8 + aux_log_rows` rounds, each of degree two, whose inp
 combined claim `∑_ℓ γ_ℓ v_ℓ` and whose polynomial is `W · A`; the prover sends the 128 partials,
 and the term is `W̃(q) ∑_b eq(q_{0..7}, b) P_b`. The output claim is the point and the partials,
 true when the partials are the honest ones. With one level it has no member and no round.
-`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:127-131` (`AuxHost`), with the
-hosted interface at `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:133-161` -/
+`crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:122-126` (`AuxHost`), with the
+hosted interface at `crates/binary-jolt-verifier/src/bitz/auxiliary/reduce.rs:128-156` -/
 def auxHostGroup : HostedGroup O In (AuxOpeningClaim levels) where
   Member := AuxMember levels
   rounds := auxRounds levels

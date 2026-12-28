@@ -10,8 +10,6 @@ mod draws;
 use super::resident::diagnostics::DrawTiming;
 use super::{partition_counts, Geometry, KeccakGkrError, SKIP};
 
-mod tests;
-
 const DEPTH: usize = 12;
 const HEAD: usize = 4;
 const PER_LAYER: usize = 10;

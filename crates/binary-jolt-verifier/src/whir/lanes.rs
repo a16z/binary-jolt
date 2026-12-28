@@ -302,8 +302,9 @@ pub fn front_pads(log_T: u32, log_K_bytecode: usize, log_K_ram: usize) -> Option
     let (b, a) = (wide(log_K_bytecode)?, wide(log_K_ram)?);
     let (d_b, d_a) = (wide(d_bytecode)?, wide(d_ram)?);
     let degree = 3.max(d_b + 1).max(d_a + 1);
-    let pads = (15 + degree) * u64::from(log_T) + 3 * a + 5 * b + 410;
-    Some(pads + 17 + b.saturating_sub(2) + 5 * d_b.saturating_sub(2) + 2 * d_a.saturating_sub(2))
+    let pads = (18 + degree) * u64::from(log_T) + 3 * a + 5 * b + 414;
+    let chains = b.saturating_sub(2) + 5 * d_b.saturating_sub(2) + 2 * d_a.saturating_sub(2);
+    Some(pads + 17 + chains + b.saturating_sub(1) + u64::from(d_b >= 2))
 }
 
 /// `W`, the shape bits of a public Single without advice or reserved classes: the

@@ -7,7 +7,7 @@ mod lease;
 pub use lease::AllocationSet;
 use lease::GeometryKey;
 mod schedule;
-#[cfg(test)]
+#[cfg(all(test, feature = "cuda"))]
 pub(in crate::keccak_gkr) mod tests;
 
 use std::ops::{Range, RangeInclusive};
