@@ -11,10 +11,70 @@ __device__ __forceinline__ F128 shfl_lane(F128 v, int src_lane) {
   return {uint64_t(a) | (uint64_t(b) << 32), uint64_t(c) | (uint64_t(d) << 32)};
 }
 
-// Adds an already-reduced F128 directly into an unreduced Karatsuba accumulator without clmad.
-__device__ __forceinline__ void add_reduced(F128Accumulator& acc, F128 v) {
-  acc.l0 ^= v.lo;
-  acc.lm ^= v.lo ^ v.hi;
+// Bank-conflict-free warp-local Karatsuba product-sum storage (6 x uint64_t per lane).
+template <unsigned ActiveLanes>
+struct alignas(16) SmemAcc {
+  uint32_t limbs[12][ActiveLanes];
+};
+
+template <unsigned ActiveLanes>
+__device__ __forceinline__ void smem_acc_zero(SmemAcc<ActiveLanes>& sa, unsigned lane) {
+  if (lane < ActiveLanes) {
+#pragma unroll
+    for (unsigned j = 0; j < 12u; ++j) sa.limbs[j][lane] = 0u;
+  }
+}
+
+template <unsigned ActiveLanes>
+__device__ __forceinline__ uint64_t smem_acc_load(const SmemAcc<ActiveLanes>& sa, unsigned idx,
+                                                  unsigned lane) {
+  return uint64_t(sa.limbs[2u * idx][lane]) | (uint64_t(sa.limbs[2u * idx + 1u][lane]) << 32);
+}
+
+template <unsigned ActiveLanes>
+__device__ __forceinline__ void smem_acc_store(SmemAcc<ActiveLanes>& sa, unsigned idx,
+                                               unsigned lane, uint64_t v) {
+  sa.limbs[2u * idx][lane] = uint32_t(v);
+  sa.limbs[2u * idx + 1u][lane] = uint32_t(v >> 32);
+}
+
+// Adds an unreduced Karatsuba product a * b into SmemAcc one limb at a time (2 live acc regs).
+template <unsigned ActiveLanes>
+__device__ __forceinline__ void smem_acc_add_prod(SmemAcc<ActiveLanes>& sa, unsigned lane, F128 a,
+                                                  F128 b, F128Mul mul) {
+  const uint64_t z = mul.zero;
+  const uint64_t a_cross = a.lo ^ a.hi ^ z;
+  const uint64_t b_cross = b.lo ^ b.hi ^ z;
+  a.lo ^= z;
+  a.hi ^= z;
+  b.lo ^= z;
+  b.hi ^= z;
+  smem_acc_store(sa, 0u, lane, bjc::clmad_lo(a.lo, b.lo, smem_acc_load(sa, 0u, lane)));
+  smem_acc_store(sa, 1u, lane, bjc::clmad_hi(a.lo, b.lo, smem_acc_load(sa, 1u, lane)));
+  smem_acc_store(sa, 2u, lane, bjc::clmad_lo(a.hi, b.hi, smem_acc_load(sa, 2u, lane)));
+  smem_acc_store(sa, 3u, lane, bjc::clmad_hi(a.hi, b.hi, smem_acc_load(sa, 3u, lane)));
+  smem_acc_store(sa, 4u, lane, bjc::clmad_lo(a_cross, b_cross, smem_acc_load(sa, 4u, lane)));
+  smem_acc_store(sa, 5u, lane, bjc::clmad_hi(a_cross, b_cross, smem_acc_load(sa, 5u, lane)));
+}
+
+// Adds an already-reduced F128 directly into SmemAcc without clmad.
+template <unsigned ActiveLanes>
+__device__ __forceinline__ void smem_acc_add_reduced(SmemAcc<ActiveLanes>& sa, unsigned lane,
+                                                     F128 v) {
+  smem_acc_store(sa, 0u, lane, smem_acc_load(sa, 0u, lane) ^ v.lo);
+  smem_acc_store(sa, 4u, lane, smem_acc_load(sa, 4u, lane) ^ v.lo ^ v.hi);
+}
+
+template <unsigned ActiveLanes>
+__device__ __forceinline__ F128 smem_acc_reduce(const SmemAcc<ActiveLanes>& sa, unsigned lane) {
+  F128Accumulator acc;
+  acc.l0 = smem_acc_load(sa, 0u, lane);
+  acc.h0 = smem_acc_load(sa, 1u, lane);
+  acc.l2 = smem_acc_load(sa, 2u, lane);
+  acc.h2 = smem_acc_load(sa, 3u, lane);
+  acc.lm = smem_acc_load(sa, 4u, lane);
+  acc.hm = smem_acc_load(sa, 5u, lane);
+  return acc.reduce();
 }
 
 __device__ __forceinline__ F128 mul_z(F128 v) {
@@ -126,14 +186,14 @@ __device__ __forceinline__ void cap_const_mask(unsigned& const_mask, unsigned& v
 }
 
 // Multiplies constant chunks in `const_mask` (up to 6 bits, held in lane `my_a`) into
-// the linear weight `smem_w_in[0..1]` using 3 cooperative lanes, then multiplies the
-// remaining varying chunks (`var_mask`, linear or quadratic) at each lane's point x_pt
-// and accumulates into `acc`.
-template <int P, bool Quad>
-__device__ __forceinline__ void accumulate_side(bool side_active, unsigned p_base, unsigned pt,
-                                                unsigned const_mask, unsigned var_mask, F128 my_a,
-                                                F128 my_b, F128 my_c, const F128* smem_w_in,
-                                                F128* smem_w_out, F128Accumulator& acc,
+// the linear weight `smem_w[0..1]` in place using 3 cooperative lanes, then multiplies
+// the remaining varying chunks (`var_mask`, linear or quadratic) at each lane's point
+// x_pt and accumulates into `sa`.
+template <int P, bool Quad, unsigned ActiveLanes>
+__device__ __forceinline__ void accumulate_side(bool side_active, unsigned lane, unsigned p_base,
+                                                unsigned pt, unsigned const_mask,
+                                                unsigned var_mask, F128 my_a, F128 my_b, F128 my_c,
+                                                F128* smem_w, SmemAcc<ActiveLanes>& sa,
                                                 F128Mul mul) {
   const unsigned cm = side_active ? const_mask : 0u;
   const unsigned k = unsigned(__popc(cm));
@@ -145,7 +205,7 @@ __device__ __forceinline__ void accumulate_side(bool side_active, unsigned p_bas
       if (pt < 3u && 2u * m + 1u < k) p_val = mul(p_val, rhs);
     }
     F128 q0 = shfl_lane(p_val, int(p_base + 0u));
-    F128 w_lane = (pt == 0u) ? smem_w_in[0] : smem_w_in[1];
+    F128 w_lane = (pt == 0u) ? smem_w[0] : smem_w[1];
     // L2: lane 0 -> p0*p1 (k >= 3), lanes 1..2 -> p2 * {w0, wd} (k >= 5).
     if (__any_sync(0xffffffffu, k >= 3u)) {
       const F128 pa = shfl_lane(p_val, int(p_base + (pt == 0u ? 0u : 2u)));
@@ -153,20 +213,18 @@ __device__ __forceinline__ void accumulate_side(bool side_active, unsigned p_bas
       F128 l2 = zero();
       if (pt < 3u) {
         const bool do_mul = (pt == 0u) ? (k >= 3u) : (k >= 5u);
-        const F128 op_b = (pt == 0u) ? pb : smem_w_in[pt - 1u];
+        const F128 op_b = (pt == 0u) ? pb : smem_w[pt - 1u];
         l2 = do_mul ? mul(pa, op_b) : (pt == 0u ? pa : op_b);
       }
       q0 = shfl_lane(l2, int(p_base + 0u));
       w_lane = shfl_lane(l2, int(p_base + (pt == 0u ? 1u : 2u)));
     }
     // L3: lanes 0..1 -> q0 * {w0, wd} (k >= 1).
-    if (side_active && pt < 2u) {
-      smem_w_out[pt] = (k >= 1u) ? mul(q0, w_lane) : w_lane;
+    if (side_active && pt < 2u && k >= 1u) {
+      smem_w[pt] = mul(q0, w_lane);
     }
-  } else {
-    if (side_active && pt < 2u) smem_w_out[pt] = smem_w_in[pt];
+    __syncwarp();
   }
-  __syncwarp();
 
   unsigned rem = side_active ? var_mask : 0u;
   F128 prod = zero();
@@ -186,11 +244,11 @@ __device__ __forceinline__ void accumulate_side(bool side_active, unsigned p_bas
     rem &= rem - 1u;
   }
   if (side_active) {
-    const F128 w = eval_line(pt, smem_w_out[0], smem_w_out[1]);
+    const F128 w = eval_line(pt, smem_w[0], smem_w[1]);
     if (has_prod) {
-      acc.add(prod, w, mul.zero);
+      smem_acc_add_prod(sa, lane, prod, w, mul);
     } else {
-      add_reduced(acc, w);
+      smem_acc_add_reduced(sa, lane, w);
     }
   }
 }
@@ -230,17 +288,18 @@ __device__ __forceinline__ void initial_quad_from_digits(const Args& a, unsigned
   }
   F128 x0 = zero(), x1 = zero();
   initial_values_fast(a, c, l, r16, mul, m0, m1, m2, x0, x1);
-  const F128 dx = f128_add(x0, x1);
   if (!paired) {
     qa = x0;
-    qb = dx;
+    qb = f128_add(x0, x1);
     qc = zero();
     return;
   }
   F128 y0 = zero(), y1 = zero();
   initial_values_fast(a, c + 1, r, r16, mul, m0, m1, m2, y0, y1);
-  const F128 dy = f128_add(y0, y1);
   qa = mul(x0, y0);
-  qc = mul(dx, dy);
-  qb = f128_add(mul(x1, y1), f128_add(qa, qc));
+  qb = mul(x1, y1);
+  x0 = f128_add(x0, x1);
+  y0 = f128_add(y0, y1);
+  qc = mul(x0, y0);
+  qb = f128_add(qb, f128_add(qa, qc));
 }

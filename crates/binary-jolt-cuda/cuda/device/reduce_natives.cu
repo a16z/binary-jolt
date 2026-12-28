@@ -412,60 +412,172 @@ __device__ __forceinline__ void smem_bits_word_pair(const F128* tbl, unsigned bi
   }
 }
 
-// Accumulates all-zero pair's EqualityLow contributions into `smem_aux` (0 F128 muls).
+template <int P>
+__device__ __forceinline__ void warp_add_aux_vec(F128 v, unsigned lane, F128 (&smem_aux)[11]) {
+  const unsigned s1 = (lane < 10u) ? (lane + unsigned(P)) : 0u;
+  F128 sum = f128_add(v, shfl_lane(v, int(s1)));
+  if constexpr (P == 10) {
+    const unsigned s2 = (lane < 10u) ? (lane + 20u) : 0u;
+    sum = f128_add(sum, shfl_lane(v, int(s2)));
+  }
+  if (lane < 10u) smem_aux[lane] = f128_add(smem_aux[lane], sum);
+}
+
+template <int P>
+__device__ __forceinline__ void warp_add_aux_scalar(F128 v, unsigned src_pt, unsigned dst_slot,
+                                                    unsigned lane, F128 (&smem_aux)[11]) {
+  F128 sum = f128_add(shfl_lane(v, int(src_pt)), shfl_lane(v, int(unsigned(P) + src_pt)));
+  if constexpr (P == 10) sum = f128_add(sum, shfl_lane(v, int(2u * unsigned(P) + src_pt)));
+  if (lane == dst_slot) smem_aux[dst_slot] = f128_add(smem_aux[dst_slot], sum);
+}
+
+// Accumulates q3*A3 and q5*A5 from lanes pt=4..7 (`bits_v`) into `smem_aux[0,1,3,4]`.
+template <int P>
+__device__ __forceinline__ void accum_bits_aux(F128 bits_v, bool live, const Args& a, unsigned low,
+                                               unsigned lane, unsigned p_base, unsigned pt,
+                                               F128 (&smem_aux)[11], F128Mul mul) {
+  const unsigned src_e = (pt < 2u) ? 4u : 6u;
+  const unsigned src_o = (pt < 2u) ? 5u : 7u;
+  const F128 be = shfl_lane(bits_v, int(p_base + src_e));
+  const F128 bo = shfl_lane(bits_v, int(p_base + src_o));
+  F128 term = zero();
+  if (live && (pt <= 1u || pt == 3u || pt == 4u)) {
+    const F128 bc = (pt == 1u || pt == 4u) ? f128_add(be, bo) : be;
+    if (nonzero(bc)) {
+      const F128 qf = (pt < 2u) ? equality_low(a)[low].q3 : equality_low(a)[low].q5;
+      term = mul(qf, bc);
+    }
+  }
+  warp_add_aux_vec<P>(term, lane, smem_aux);
+}
+
+// Reduces one mirror coefficient (which: 0=m0, 1=m1, 2=m2) across the pair, scales by q3,
+// and folds directly into `smem_aux[0..2]` across the warp.
+template <int P>
+__device__ __forceinline__ void warp_add_mirror(F128 lane_val, unsigned which, bool side_active,
+                                                const Args& a, unsigned low, unsigned lane,
+                                                unsigned p_base, unsigned pt, F128 (&smem_aux)[11],
+                                                F128Mul mul) {
+  F128 sum = pair_xor_reduce<P>(lane_val, p_base, pt);
+  if (side_active && pt == 0u && nonzero(sum)) {
+    sum = mul(sum, equality_low(a)[low].q3);
+  } else {
+    sum = zero();
+  }
+  F128 total = f128_add(shfl_lane(sum, 0), shfl_lane(sum, P));
+  if constexpr (P == 10) total = f128_add(total, shfl_lane(sum, 20));
+  if (which == 0u) {
+    if (lane <= 1u) smem_aux[lane] = f128_add(smem_aux[lane], total);
+  } else if (which == 1u) {
+    if (lane == 1u) smem_aux[1] = f128_add(smem_aux[1], total);
+  } else {
+    if (lane == 1u || lane == 2u) smem_aux[lane] = f128_add(smem_aux[lane], total);
+  }
+}
+
+// Accumulates all-zero pair's EqualityLow contributions into `smem_aux[5..10]` (0 F128 muls).
 template <int P>
 __device__ __forceinline__ void accum_zero_pair_aux(const Args& a, bool is_zero, unsigned low,
                                                     unsigned lane, unsigned p_base, unsigned pt,
-                                                    F128 (&smem_aux)[32]) {
+                                                    F128 (&smem_aux)[11]) {
   F128 eq = zero();
   if (is_zero && pt < 5u) eq = reinterpret_cast<const F128*>(equality_low(a) + low)[pt];
   const unsigned src_a = (pt == 5u || pt == 9u) ? 1u : (pt == 6u ? 2u : 3u);
   const F128 va = shfl_lane(eq, int(p_base + src_a));
   const F128 bc3_1 = shfl_lane(eq, int(p_base + 4u));
-  if (is_zero && pt >= 5u && pt <= 9u) {
-    const F128 delta = (pt == 8u) ? f128_add(va, bc3_1) : va;
-    smem_aux[lane] = f128_add(smem_aux[lane], delta);
-  }
-  // Lane 30 collects sum(q5) over all-zero pairs for Bytecode's Wb5 term.
+  F128 delta = zero();
+  if (is_zero && pt >= 5u && pt <= 9u) delta = (pt == 8u) ? f128_add(va, bc3_1) : va;
+  warp_add_aux_vec<P>(delta, lane, smem_aux);
   const F128 q5_z = (is_zero && pt == 2u) ? eq : zero();
-  F128 zsum = f128_add(shfl_lane(q5_z, 2), shfl_lane(q5_z, P + 2));
-  if constexpr (P == 10) zsum = f128_add(zsum, shfl_lane(q5_z, 2 * P + 2));
-  if (lane == 30u) smem_aux[30] = f128_add(smem_aux[30], zsum);
+  warp_add_aux_scalar<P>(q5_z, 2u, 10u, lane, smem_aux);
 }
 
-// Flushes the warp's 11 tile-factored `smem_aux` accumulators into pair 0's `acc` once per slice.
-template <int P>
+// Flushes the warp's 11 tile-factored `smem_aux` accumulators into pair 0's `sa` once per slice.
+template <int P, unsigned ActiveLanes>
 __device__ __forceinline__ void flush_tile_aux(const TileEq& tile, const F128 (&zero_prod)[2],
-                                               unsigned lane, F128 (&smem_aux)[32],
-                                               F128Accumulator& acc, F128Mul mul) {
-  __syncwarp();
-  if (lane < 10u) {
-    F128 s = f128_add(smem_aux[lane], smem_aux[lane + unsigned(P)]);
-    if constexpr (P == 10) s = f128_add(s, smem_aux[lane + 20u]);
-    smem_aux[lane] = s;
-  }
+                                               unsigned lane, const F128 (&smem_aux)[11],
+                                               SmemAcc<ActiveLanes>& sa, F128Mul mul) {
   __syncwarp();
   if (lane < unsigned(P)) {
-    acc.add(eval_quad(lane, smem_aux[0], smem_aux[1], smem_aux[2]),
-            eval_line(lane, tile.e3_hi_c0, tile.e3_hi), mul.zero);
-    acc.add(eval_line(lane, smem_aux[3], smem_aux[4]),
-            eval_line(lane, tile.e5_hi_c2, tile.e5_hi), mul.zero);
+    smem_acc_add_prod(sa, lane, eval_quad(lane, smem_aux[0], smem_aux[1], smem_aux[2]),
+                      eval_line(lane, tile.e3_hi_c0, tile.e3_hi), mul);
+    smem_acc_add_prod(sa, lane, eval_line(lane, smem_aux[3], smem_aux[4]),
+                      eval_line(lane, tile.e5_hi_c2, tile.e5_hi), mul);
     const F128 s5 = smem_aux[5], s6 = smem_aux[6];
     if (nonzero(s5) || nonzero(s6)) {
       const F128 rw = f128_add(mul(s5, eval_line(lane, tile.wr4_0, tile.wr4_d)),
                                mul(s6, eval_line(lane, tile.wr5_0, tile.wr5_d)));
-      acc.add(rw, zero_prod[1], mul.zero);
+      smem_acc_add_prod(sa, lane, rw, zero_prod[1], mul);
     }
-    const F128 s7 = smem_aux[7], s8 = smem_aux[8], s9 = smem_aux[9], s10 = smem_aux[30];
+    const F128 s7 = smem_aux[7], s8 = smem_aux[8], s9 = smem_aux[9], s10 = smem_aux[10];
     if (nonzero(s7) || nonzero(s8) || nonzero(s9) || nonzero(s10)) {
       F128 bw = mul(eval_line(lane, s7, s8), tile.eq3_hi);
       bw = f128_add(bw, mul(s9, eval_line(lane, tile.wb4_0, tile.wb4_d)));
       bw = f128_add(bw, mul(s10, eval_line(lane, tile.wb5_0, tile.wb5_d)));
-      acc.add(bw, zero_prod[0], mul.zero);
+      smem_acc_add_prod(sa, lane, bw, zero_prod[0], mul);
     }
   }
   __syncwarp();
 }
+
+// Per-mode tight shared memory layout keeping all P=10 modes <= 24.5 KiB (4 blocks/SM).
+template <int Mode, int P>
+struct RoundShared {
+  static constexpr unsigned kPairs = P == 10 ? 3u : 2u;
+  static constexpr unsigned kActive = unsigned(P) * kPairs;
+  F128 block_evals[kWarps][P];
+  SmemAcc<kActive> acc[kWarps];
+  TileEq tile_eq[kWarps];
+  F128 aux[kWarps][11];
+  F128 weights[kWarps][kPairs][4];
+  bool last;
+};
+
+template <int P>
+struct RoundShared<0, P> {
+  static constexpr unsigned kPairs = P == 10 ? 3u : 2u;
+  static constexpr unsigned kActive = unsigned(P) * kPairs;
+  F128 block_evals[kWarps][P];
+  SmemAcc<kActive> acc[kWarps];
+  TileEq tile_eq[kWarps];
+  F128 aux[kWarps][11];
+  F128 weights[kWarps][kPairs][4];
+  ulonglong2 row_buf[kWarps][4 * kPairs];
+  F128 bits_buf[kMaxSmemNibbleWords][16];
+  uint8_t word_id[2][16];
+  uint16_t word_mask[2][16];
+  bool last;
+};
+
+template <int P>
+struct RoundShared<1, P> {
+  static constexpr unsigned kPairs = P == 10 ? 3u : 2u;
+  static constexpr unsigned kActive = unsigned(P) * kPairs;
+  union WarpBuf {
+    ulonglong2 rows[8 * kPairs];
+    F128 weights[kPairs][4];
+  };
+  F128 block_evals[kWarps][P];
+  SmemAcc<kActive> acc[kWarps];
+  TileEq tile_eq[kWarps];
+  F128 aux[kWarps][11];
+  WarpBuf buf[kWarps];
+  F128 bits_buf[kMaxSmemNibbleWords][16];
+  uint8_t word_id[2][16];
+  uint16_t word_mask[2][16];
+  bool last;
+};
+
+template <int P>
+struct RoundShared<-2, P> {
+  static constexpr unsigned kPairs = P == 10 ? 3u : 2u;
+  static constexpr unsigned kActive = unsigned(P) * kPairs;
+  F128 block_evals[kWarps][P];
+  SmemAcc<kActive> acc[kWarps];
+  F128 w_folded[kWarps][kPairs][12];
+  F128 mir[kWarps][kPairs][3];
+  bool last;
+};
 
 // Decodes one chunk in R1 (BoundPair fast path) or R2..R4 (projected_endpoint), with
 // fallback on kMultiple or small-log_t layouts.
@@ -518,19 +630,7 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
   const unsigned pt = active ? (lane - pair_id * unsigned(P)) : 0u;
   const unsigned p_base = pair_id * unsigned(P);
 
-  __shared__ F128 block_evals[kWarps][P];
-  __shared__ TileEq tile_eq[kAnalytic ? kWarps : 1];
-  __shared__ F128 smem_aux[kAnalytic ? kWarps : 1][kAnalytic ? 32 : 1];
-  __shared__ F128 smem_weights[kAnalytic ? kWarps : 1][kAnalytic ? kActiveLanes : 1];
-  __shared__ F128 smem_w_folded[kAnalytic ? 1 : kWarps][kAnalytic ? 1 : kPairsPerWarp]
-                               [kAnalytic ? 1 : 12];
-  __shared__ F128 smem_side_w[kWarps][kPairsPerWarp][2];
-  __shared__ F128 smem_mir[kWarps][kPairsPerWarp][3];
-  __shared__ ulonglong2 row_buf[kDecodeRows ? kWarps : 1]
-                               [Mode == 1 ? (8 * kPairsPerWarp) : (4 * kPairsPerWarp)];
-  __shared__ F128 smem_bits_buf[kDecodeRows ? kMaxSmemNibbleWords : 1][16];
-  __shared__ uint8_t smem_word_id[kDecodeRows ? 2 : 1][16];
-  __shared__ uint16_t smem_word_mask[kDecodeRows ? 2 : 1][16];
+  __shared__ RoundShared<Mode, P> sh;
 
   unsigned live0 = 0, live1 = 0;
   bool use_smem_bits = false;
@@ -549,22 +649,22 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
         const unsigned nib = bit >> 2;
         const unsigned in_nib = 1u << (bit & 3u);
         const F128* src = slot < live0 ? (tbl0 + slot * 64u) : (tbl1 + (slot - live0) * 64u);
-        smem_bits_buf[slot][bit] = src[16u * nib + in_nib];
+        sh.bits_buf[slot][bit] = src[16u * nib + in_nib];
       }
       if (threadIdx.x < 2u) {
         const unsigned leg = threadIdx.x;
         unsigned k = 0;
         for (unsigned words = s.nibble_words[leg]; words != 0; words &= words - 1u, ++k) {
           const unsigned w = unsigned(__ffs(words)) - 1u;
-          smem_word_id[leg][k] = uint8_t(w);
-          smem_word_mask[leg][k] = s.nibble_mask[leg][w];
+          sh.word_id[leg][k] = uint8_t(w);
+          sh.word_mask[leg][k] = s.nibble_mask[leg][w];
         }
       }
       __syncthreads();
     }
   }
 
-  if (lane < unsigned(P)) block_evals[warp][lane] = zero();
+  if (lane < unsigned(P)) sh.block_evals[warp][lane] = zero();
 
   if constexpr (kAnalytic) {
     const unsigned low_bits = equality_low_bits(a);
@@ -578,11 +678,11 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
       const uint64_t slice_base = high << low_bits;
       const unsigned low_begin = unsigned(slice & ((1u << tile_shift) - 1u)) * slice_width;
       const unsigned low_end = low_begin + slice_width;
-      load_tile_eq(a, equality_header(a), high, lane, tile_eq[warp], mul);
-      const TileEq& tile = tile_eq[warp];
-      smem_aux[warp][lane] = zero();
+      load_tile_eq(a, equality_header(a), high, lane, sh.tile_eq[warp], mul);
+      const TileEq& tile = sh.tile_eq[warp];
+      if (lane < 11u) sh.aux[warp][lane] = zero();
+      smem_acc_zero(sh.acc[warp], lane);
       __syncwarp();
-      F128Accumulator acc;
 
       for (unsigned low_base = low_begin; low_base < low_end; low_base += kPairsPerWarp) {
         const unsigned low = low_base + pair_id;
@@ -594,11 +694,12 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
 
         // Phase 0: Coalesced row load (R0/R1), Bits fold (R2/R3), and all-zero short-circuit.
         bool is_zero = false;
+        F128 bits_v = zero();
         if constexpr (Mode == 0) {
           ulonglong2 rv = {0, 0};
           if (lane < 4u * n_valid) {
             rv = reinterpret_cast<const ulonglong2*>(a.rows)[4 * pair0 + lane];
-            row_buf[warp][lane] = rv;
+            sh.row_buf[warp][lane] = rv;
           }
           const unsigned nz =
               __ballot_sync(0xffffffffu, (lane < 4u * n_valid) && ((rv.x | rv.y) != 0ULL));
@@ -613,7 +714,7 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           ulonglong2 rv = {0, 0};
           if (lane < 8u * n_valid) {
             rv = reinterpret_cast<const ulonglong2*>(a.rows)[8 * pair0 + lane];
-            row_buf[warp][lane] = rv;
+            sh.buf[warp].rows[lane] = rv;
           }
           const unsigned nz =
               __ballot_sync(0xffffffffu, (lane < 8u * n_valid) && ((rv.x | rv.y) != 0ULL));
@@ -634,22 +735,20 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
             const uint64_t base4 = 4 * i + 2 * side_b;
             const F128 ev = src_b[bank_index(base4, stride_b)];
             const F128 od = src_b[bank_index(base4 + 1, stride_b)];
-            F128 bv = zero();
             lane_nz = nonzero(ev) || nonzero(od);
             if (lane_nz) {
               const F128 df = f128_add(ev, od);
-              bv = nonzero(df) ? f128_add(ev, mul(*a.draws[Mode - 1], df)) : ev;
+              bits_v = nonzero(df) ? f128_add(ev, mul(*a.draws[Mode - 1], df)) : ev;
             }
-            smem_weights[warp][p_base + pt] = bv;
             if constexpr (Mode == 2) {
               if (a.log_t > 3) {
                 const uint64_t dst_s = uint64_t(1) << (a.log_t - 2);
-                bits_r2_buf(a, leg)[bank_index(2 * i + side_b, dst_s)] = bv;
+                bits_r2_buf(a, leg)[bank_index(2 * i + side_b, dst_s)] = bits_v;
               }
             } else {
               if (a.log_t > 4) {
                 const uint64_t dst_s = uint64_t(1) << (a.log_t - 3);
-                bits_r3_buf(a, leg)[bank_index(2 * i + side_b, dst_s)] = bv;
+                bits_r3_buf(a, leg)[bank_index(2 * i + side_b, dst_s)] = bits_v;
               }
             }
           }
@@ -663,19 +762,102 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
 
         if constexpr (Mode >= 0 && Mode <= 3) {
           if (__any_sync(0xffffffffu, is_zero)) {
-            accum_zero_pair_aux<P>(a, is_zero, low, lane, p_base, pt, smem_aux[warp]);
+            accum_zero_pair_aux<P>(a, is_zero, low, lane, p_base, pt, sh.aux[warp]);
             if (!__any_sync(0xffffffffu, valid && !is_zero)) continue;
           }
         }
 
         const bool live = valid && !is_zero;
 
-        // Phase 1A: Load EqualityLow (5 lanes), compute Wb/Wr (10 lanes), save into smem_weights.
+        // Phase 1B (before 1A so Mode 1 finishes reading sh.buf.rows before writing sh.buf.weights).
+        if constexpr (Mode == 0) {
+          const uint16_t* r16 = reinterpret_cast<const uint16_t*>(&sh.row_buf[warp][4 * pair_id]);
+#pragma unroll 1
+          for (unsigned leg = 0; leg < 2u; ++leg) {
+            F128 b0 = zero(), b1 = zero();
+            if (live) {
+              if (use_smem_bits) {
+                const unsigned n_live = leg ? live1 : live0;
+                const unsigned off = leg ? live0 : 0u;
+                for (unsigned idx = pt; idx < n_live; idx += unsigned(P)) {
+                  const unsigned w = sh.word_id[leg][idx];
+                  const unsigned m = sh.word_mask[leg][idx];
+                  smem_bits_word_pair<P>(sh.bits_buf[off + idx], r16[w] & m, r16[16 + w] & m, b0,
+                                         b1);
+                }
+              } else {
+                bits_l1_pair_lane<false>(a, leg, r16, r16 + 16, pt, unsigned(P), b0, b1);
+              }
+            }
+            b0 = pair_xor_reduce<P>(b0, p_base, pt);
+            b1 = pair_xor_reduce<P>(b1, p_base, pt);
+            if (live && pt == 4u + 2u * leg) bits_v = b0;
+            if (live && pt == 5u + 2u * leg) bits_v = b1;
+          }
+        } else if constexpr (Mode == 1) {
+          const uint16_t* r16 = reinterpret_cast<const uint16_t*>(&sh.buf[warp].rows[8 * pair_id]);
+#pragma unroll 1
+          for (unsigned leg = 0; leg < 2u; ++leg) {
+#pragma unroll 1
+            for (unsigned side_b = 0; side_b < 2u; ++side_b) {
+              F128 a0 = zero(), d0 = zero();
+              const uint16_t* base_r = r16 + 32u * side_b;
+              if (live) {
+                if (use_smem_bits) {
+                  const unsigned n_live = leg ? live1 : live0;
+                  const unsigned off = leg ? live0 : 0u;
+                  for (unsigned idx = pt; idx < n_live; idx += unsigned(P)) {
+                    const unsigned w = sh.word_id[leg][idx];
+                    const unsigned m = sh.word_mask[leg][idx];
+                    smem_bits_word_pair<P>(sh.bits_buf[off + idx], base_r[w] & m,
+                                           (base_r[w] ^ base_r[16 + w]) & m, a0, d0);
+                  }
+                } else {
+                  bits_l1_pair_lane<true>(a, leg, base_r, base_r + 16, pt, unsigned(P), a0, d0);
+                }
+              }
+              a0 = pair_xor_reduce<P>(a0, p_base, pt);
+              d0 = pair_xor_reduce<P>(d0, p_base, pt);
+              if (live && pt == 4u + 2u * leg + side_b) {
+                bits_v = nonzero(d0) ? f128_add(a0, mul(*a.draws[0], d0)) : a0;
+                if (a.log_t > 2) {
+                  const uint64_t half = uint64_t(1) << (a.log_t - 1);
+                  bits_r1_buf(a, leg)[bank_index(2 * i + side_b, half)] = bits_v;
+                }
+              }
+            }
+          }
+          __syncwarp();
+        } else if constexpr (Mode == 4 || Mode == -1) {
+          if (live && pt >= 4u && pt < 8u) {
+            const unsigned leg = (pt - 4u) >> 1;
+            const unsigned side_b = (pt - 4u) & 1u;
+            const F128* src_b = (Mode == 4) ? bits_r3_buf(a, leg) : (a.src + leg * a.src_stride);
+            const uint64_t stride_b =
+                (Mode == 4) ? (uint64_t(1) << (a.log_t - 3)) : a.src_stride;
+            const uint64_t base4 = 4 * i + 2 * side_b;
+            const F128 ev = src_b[bank_index(base4, stride_b)];
+            const F128 od = src_b[bank_index(base4 + 1, stride_b)];
+            const F128 df = f128_add(ev, od);
+            const F128 r_p = (Mode == 4) ? *a.draws[3] : *a.draws[a.round - 1];
+            bits_v = nonzero(df) ? f128_add(ev, mul(r_p, df)) : ev;
+            if (a.write) {
+              a.dst[leg * a.dst_stride + bank_index(2 * i + side_b, a.dst_stride)] = bits_v;
+            }
+          }
+        }
+        accum_bits_aux<P>(bits_v, live, a, low, lane, p_base, pt, sh.aux[warp], mul);
+
+        // Phase 1A: Load EqualityLow (5 lanes), compute Wb/Wr (10 lanes), save into weights[0..3].
+        F128* pair_w = nullptr;
+        if constexpr (Mode == 1) {
+          pair_w = sh.buf[warp].weights[pair_id];
+        } else {
+          pair_w = sh.weights[warp][pair_id];
+        }
         {
           F128 eq_lo = zero();
           if (live && pt < 5u) eq_lo = reinterpret_cast<const F128*>(equality_low(a) + low)[pt];
-          if (live && pt == 0u) smem_weights[warp][p_base + 8u] = eq_lo;
-          if (live && pt == 2u) smem_weights[warp][p_base + 9u] = eq_lo;
           const unsigned el_idx =
               (pt <= 1u) ? 3u : ((pt <= 3u || pt == 6u || pt == 7u) ? 1u : 2u);
           F128 el = shfl_lane(eq_lo, int(p_base + el_idx));
@@ -707,90 +889,34 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
               w = f128_add(w, vc);
               if (low == 0u) w = f128_add(w, tile.bc_carry);
             }
-            smem_weights[warp][p_base + pt] = w;
+            pair_w[pt] = w;
           }
         }
-
-        // Phase 1B: Decode/fold Bits A3, A5 into smem_weights[p_base + 4..7].
-        if constexpr (Mode == 0) {
-          const uint16_t* r16 = reinterpret_cast<const uint16_t*>(&row_buf[warp][4 * pair_id]);
-          for (unsigned leg = 0; leg < 2u; ++leg) {
-            F128 b0 = zero(), b1 = zero();
-            if (live) {
-              if (use_smem_bits) {
-                const unsigned n_live = leg ? live1 : live0;
-                const unsigned off = leg ? live0 : 0u;
-                for (unsigned idx = pt; idx < n_live; idx += unsigned(P)) {
-                  const unsigned w = smem_word_id[leg][idx];
-                  const unsigned m = smem_word_mask[leg][idx];
-                  smem_bits_word_pair<P>(smem_bits_buf[off + idx], r16[w] & m, r16[16 + w] & m, b0,
-                                         b1);
-                }
-              } else {
-                bits_l1_pair_lane<false>(a, leg, r16, r16 + 16, pt, unsigned(P), b0, b1);
-              }
-            }
-            b0 = pair_xor_reduce<P>(b0, p_base, pt);
-            b1 = pair_xor_reduce<P>(b1, p_base, pt);
-            if (live && pt == 4u + 2u * leg) smem_weights[warp][p_base + pt] = b0;
-            if (live && pt == 5u + 2u * leg) smem_weights[warp][p_base + pt] = b1;
-          }
-        } else if constexpr (Mode == 1) {
-          const uint16_t* r16 = reinterpret_cast<const uint16_t*>(&row_buf[warp][8 * pair_id]);
-#pragma unroll 1
-          for (unsigned leg = 0; leg < 2u; ++leg) {
-#pragma unroll 1
-            for (unsigned side_b = 0; side_b < 2u; ++side_b) {
-              F128 a0 = zero(), d0 = zero();
-              const uint16_t* base_r = r16 + 32u * side_b;
-              if (live) {
-                if (use_smem_bits) {
-                  const unsigned n_live = leg ? live1 : live0;
-                  const unsigned off = leg ? live0 : 0u;
-                  for (unsigned idx = pt; idx < n_live; idx += unsigned(P)) {
-                    const unsigned w = smem_word_id[leg][idx];
-                    const unsigned m = smem_word_mask[leg][idx];
-                    smem_bits_word_pair<P>(smem_bits_buf[off + idx], base_r[w] & m,
-                                           (base_r[w] ^ base_r[16 + w]) & m, a0, d0);
-                  }
-                } else {
-                  bits_l1_pair_lane<true>(a, leg, base_r, base_r + 16, pt, unsigned(P), a0, d0);
-                }
-              }
-              a0 = pair_xor_reduce<P>(a0, p_base, pt);
-              d0 = pair_xor_reduce<P>(d0, p_base, pt);
-              if (live && pt == 4u + 2u * leg + side_b) {
-                const F128 bv = nonzero(d0) ? f128_add(a0, mul(*a.draws[0], d0)) : a0;
-                smem_weights[warp][p_base + pt] = bv;
-                if (a.log_t > 2) {
-                  const uint64_t half = uint64_t(1) << (a.log_t - 1);
-                  bits_r1_buf(a, leg)[bank_index(2 * i + side_b, half)] = bv;
-                }
-              }
-            }
-          }
-        } else if constexpr (Mode == 4 || Mode == -1) {
-          if (live && pt >= 4u && pt < 8u) {
-            const unsigned leg = (pt - 4u) >> 1;
-            const unsigned side_b = (pt - 4u) & 1u;
-            const F128* src_b = (Mode == 4) ? bits_r3_buf(a, leg) : (a.src + leg * a.src_stride);
-            const uint64_t stride_b =
-                (Mode == 4) ? (uint64_t(1) << (a.log_t - 3)) : a.src_stride;
-            const uint64_t base4 = 4 * i + 2 * side_b;
-            const F128 ev = src_b[bank_index(base4, stride_b)];
-            const F128 od = src_b[bank_index(base4 + 1, stride_b)];
-            const F128 df = f128_add(ev, od);
-            const F128 r_p = (Mode == 4) ? *a.draws[3] : *a.draws[a.round - 1];
-            const F128 bv = nonzero(df) ? f128_add(ev, mul(r_p, df)) : ev;
-            smem_weights[warp][p_base + pt] = bv;
-            if (a.write) {
-              a.dst[leg * a.dst_stride + bank_index(2 * i + side_b, a.dst_stride)] = bv;
-            }
-          }
-        }
-
-        if (live && pt < 3u) smem_mir[warp][pair_id][pt] = zero();
         __syncwarp();
+
+        // Round 11 -> 12 handoff: materialize unmodified E3, E5, Wb, Wr before Phase 2 mutates pair_w.
+        if constexpr (Mode == -1) {
+          if (a.round + 1 == kAnalyticRounds && live && pt < 4u) {
+            const unsigned base_slot = kLeading + chunk_tables(a);
+            F128 v0 = zero(), v1 = zero();
+            if (pt == 0u) {
+              const F128 q3 = equality_low(a)[low].q3;
+              v0 = mul(q3, tile.e3_hi_c0);
+              v1 = f128_add(v0, mul(q3, tile.e3_hi));
+            } else if (pt == 1u) {
+              const F128 q5 = equality_low(a)[low].q5;
+              v0 = mul(q5, tile.e5_hi_c2);
+              v1 = f128_add(v0, mul(q5, tile.e5_hi));
+            } else if (pt == 2u) {
+              v0 = pair_w[0];
+              v1 = f128_add(v0, pair_w[1]);
+            } else {
+              v0 = pair_w[2];
+              v1 = f128_add(v0, pair_w[3]);
+            }
+            put_pair(a, base_slot + pt, i, v0, v1);
+          }
+        }
 
         // Phase 2: Unified loop over Side 0 (Bytecode + Pos) and Side 1 (RAM).
 #pragma unroll 1
@@ -804,7 +930,7 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           F128 my_a = zero(), my_b = zero(), my_c = zero();
 
           if constexpr (Mode == 0) {
-            const uint16_t* r16 = reinterpret_cast<const uint16_t*>(&row_buf[warp][4 * pair_id]);
+            const uint16_t* r16 = reinterpret_cast<const uint16_t*>(&sh.row_buf[warp][4 * pair_id]);
             InitialDigits l{0}, r{0};
             bool paired = false, has_chunk = false, is_pos = false;
             unsigned c = 0;
@@ -826,81 +952,42 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
             }
             if (side == 1u) {
               side_active = live && (pair_mask<P>(lane_nz, p_base) != 0u);
-              if (live && !side_active) {
-                if (pt == 5u)
-                  smem_aux[warp][lane] = f128_add(smem_aux[warp][lane], equality_low(a)[low].q4);
-                if (pt == 6u)
-                  smem_aux[warp][lane] = f128_add(smem_aux[warp][lane], equality_low(a)[low].q5);
+              if (__any_sync(0xffffffffu, live && !side_active)) {
+                F128 nv = zero();
+                if (live && !side_active && pt == 5u) nv = equality_low(a)[low].q4;
+                if (live && !side_active && pt == 6u) nv = equality_low(a)[low].q5;
+                warp_add_aux_vec<P>(nv, lane, sh.aux[warp]);
               }
               if (!__any_sync(0xffffffffu, side_active)) continue;
             }
-            const bool lane_slow = side_active && has_chunk &&
-                                   (!has_mirror_pairs<false>(a) || !l.canonical() ||
-                                    (paired && !r.canonical()));
-            if (!__any_sync(0xffffffffu, lane_slow)) {
-              F128 lm2 = zero();
-              if (side_active && has_chunk) {
-                if (is_pos) {
-                  l.add_slope(a, c, lm2);
-                } else if (paired) {
-                  l.add_slope(a, c, lm2);
-                  r.add_slope(a, c + 1u, lm2);
-                  const F128* table = a.scratch + kAdjacent + source(a).adjacent[c / 2];
-                  const unsigned x = l.x() << a.widths[c + 1], y = l.y() << a.widths[c + 1];
-                  const unsigned rx = r.x(), ry = r.y();
-                  my_a = table[x + rx];
-                  if (x != y || rx != ry) {
-                    const F128 delta = f128_add(my_a, table[y + ry]);
-                    if (x == y || rx == ry) {
-                      my_b = delta;
-                    } else {
-                      my_b = f128_add(table[x + ry], table[y + rx]);
-                      my_c = f128_add(delta, my_b);
-                    }
-                  }
-                } else {
-                  const F128* direct = chunk_decode(a, 1) + source(a).chunk[c];
-                  my_a = direct[l.x()];
-                  my_b = f128_add(my_a, direct[l.y()]);
-                  l.add_slope(a, c, lm2);
-                }
+            F128 lm0 = zero(), lm1 = zero(), lm2 = zero();
+            if (side_active && has_chunk) {
+              if (is_pos) {
+                F128 x0 = zero(), x1 = zero();
+                initial_values_fast(a, c, l, r16, mul, lm0, lm1, lm2, x0, x1);
+              } else {
+                initial_quad_from_digits(a, c, paired, l, r, r16, mul, lm0, lm1, lm2, my_a, my_b,
+                                         my_c);
               }
-              lm2 = pair_xor_reduce<P>(lm2, p_base, pt);
-              if (side_active && pt == 2u)
-                smem_mir[warp][pair_id][2] = f128_add(smem_mir[warp][pair_id][2], lm2);
-            } else {
-              F128 lm0 = zero(), lm1 = zero(), lm2 = zero();
-              if (side_active && has_chunk) {
-                if (is_pos) {
-                  F128 x0 = zero(), x1 = zero();
-                  initial_values_fast(a, c, l, r16, mul, lm0, lm1, lm2, x0, x1);
-                } else {
-                  initial_quad_from_digits(a, c, paired, l, r, r16, mul, lm0, lm1, lm2, my_a, my_b,
-                                           my_c);
-                }
-              }
-              lm0 = pair_xor_reduce<P>(lm0, p_base, pt);
-              if (side_active && pt == 0u)
-                smem_mir[warp][pair_id][0] = f128_add(smem_mir[warp][pair_id][0], lm0);
-              lm1 = pair_xor_reduce<P>(lm1, p_base, pt);
-              if (side_active && pt == 1u)
-                smem_mir[warp][pair_id][1] = f128_add(smem_mir[warp][pair_id][1], lm1);
-              lm2 = pair_xor_reduce<P>(lm2, p_base, pt);
-              if (side_active && pt == 2u)
-                smem_mir[warp][pair_id][2] = f128_add(smem_mir[warp][pair_id][2], lm2);
             }
+            if (__any_sync(0xffffffffu, nonzero(lm0)))
+              warp_add_mirror<P>(lm0, 0u, side_active, a, low, lane, p_base, pt, sh.aux[warp], mul);
+            if (__any_sync(0xffffffffu, nonzero(lm1)))
+              warp_add_mirror<P>(lm1, 1u, side_active, a, low, lane, p_base, pt, sh.aux[warp], mul);
+            if (__any_sync(0xffffffffu, nonzero(lm2)))
+              warp_add_mirror<P>(lm2, 2u, side_active, a, low, lane, p_base, pt, sh.aux[warp], mul);
           } else if constexpr (Mode >= 1) {
             if (side == 1u) {
               bool lane_nz = false;
               if (live && pt < raw_n) lane_nz = !chunk_pair_all_zero<Mode>(a, c_base + pt, i);
               side_active = live && (pair_mask<P>(lane_nz, p_base) != 0u);
-              if (live && !side_active) {
-                if (pt == 5u)
-                  smem_aux[warp][lane] = f128_add(smem_aux[warp][lane], equality_low(a)[low].q4);
-                if (pt == 6u)
-                  smem_aux[warp][lane] = f128_add(smem_aux[warp][lane], equality_low(a)[low].q5);
+              if (__any_sync(0xffffffffu, live && !side_active)) {
+                F128 nv = zero();
+                if (live && !side_active && pt == 5u) nv = equality_low(a)[low].q4;
+                if (live && !side_active && pt == 6u) nv = equality_low(a)[low].q5;
+                warp_add_aux_vec<P>(nv, lane, sh.aux[warp]);
                 if constexpr (Mode == 4) {
-                  if (a.write && pt < raw_n) {
+                  if (live && !side_active && a.write && pt < raw_n) {
                     const unsigned c = c_base + pt;
                     const unsigned digits = 1u << a.widths[c];
                     const F128* table = chunk_decode(a, 0) + source(a).chunk[c];
@@ -927,40 +1014,39 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
               my_b = f128_add(my_a, c1);
             }
             if constexpr (Mode == 1) {
-              lm0 = pair_xor_reduce<P>(lm0, p_base, pt);
-              if (side_active && pt == 0u)
-                smem_mir[warp][pair_id][0] = f128_add(smem_mir[warp][pair_id][0], lm0);
-              lm1 = pair_xor_reduce<P>(lm1, p_base, pt);
-              if (side_active && pt == 1u)
-                smem_mir[warp][pair_id][1] = f128_add(smem_mir[warp][pair_id][1], lm1);
-              F128 lm2 = (side_active && pt < n_tot && need_slope) ? mul(my_b, f0) : zero();
-              lm2 = pair_xor_reduce<P>(lm2, p_base, pt);
-              if (side_active && pt == 2u)
-                smem_mir[warp][pair_id][2] = f128_add(smem_mir[warp][pair_id][2], lm2);
+              if (__any_sync(0xffffffffu, nonzero(lm0)))
+                warp_add_mirror<P>(lm0, 0u, side_active, a, low, lane, p_base, pt, sh.aux[warp],
+                                   mul);
+              if (__any_sync(0xffffffffu, nonzero(lm1)))
+                warp_add_mirror<P>(lm1, 1u, side_active, a, low, lane, p_base, pt, sh.aux[warp],
+                                   mul);
+              if (__any_sync(0xffffffffu, side_active && pt < n_tot && need_slope)) {
+                const F128 lm2 = (side_active && pt < n_tot && need_slope) ? mul(my_b, f0) : zero();
+                warp_add_mirror<P>(lm2, 2u, side_active, a, low, lane, p_base, pt, sh.aux[warp],
+                                   mul);
+              }
             } else {
               const bool flip = side_active && pt < n_tot && certified(a, c);
               if (__any_sync(0xffffffffu, flip && !can0)) {
-                F128 t0 = (flip && !can0) ? f128_add(mul(my_a, f0), a.scratch[kMirrorEndpoints + c])
-                                          : zero();
-                t0 = pair_xor_reduce<P>(t0, p_base, pt);
-                if (side_active && pt == 0u)
-                  smem_mir[warp][pair_id][0] = f128_add(smem_mir[warp][pair_id][0], t0);
+                const F128 t0 =
+                    (flip && !can0) ? f128_add(mul(my_a, f0), a.scratch[kMirrorEndpoints + c])
+                                    : zero();
+                warp_add_mirror<P>(t0, 0u, side_active, a, low, lane, p_base, pt, sh.aux[warp],
+                                   mul);
               }
               if (flip) f0 = f128_add(f0, f1);
               if (__any_sync(0xffffffffu, flip && !can1)) {
-                F128 t1 = (flip && !can1)
-                              ? f128_add(mul(f128_add(my_a, my_b), f1),
-                                         a.scratch[kMirrorEndpoints + c])
-                              : zero();
-                t1 = pair_xor_reduce<P>(t1, p_base, pt);
-                if (side_active && pt == 1u)
-                  smem_mir[warp][pair_id][1] = f128_add(smem_mir[warp][pair_id][1], t1);
+                const F128 t1 = (flip && !can1)
+                                    ? f128_add(mul(f128_add(my_a, my_b), f1),
+                                               a.scratch[kMirrorEndpoints + c])
+                                    : zero();
+                warp_add_mirror<P>(t1, 1u, side_active, a, low, lane, p_base, pt, sh.aux[warp],
+                                   mul);
               }
               if (__any_sync(0xffffffffu, side_active && pt < n_tot && need_slope)) {
-                F128 t2 = (side_active && pt < n_tot && need_slope) ? mul(my_b, f0) : zero();
-                t2 = pair_xor_reduce<P>(t2, p_base, pt);
-                if (side_active && pt == 2u)
-                  smem_mir[warp][pair_id][2] = f128_add(smem_mir[warp][pair_id][2], t2);
+                const F128 t2 = (side_active && pt < n_tot && need_slope) ? mul(my_b, f0) : zero();
+                warp_add_mirror<P>(t2, 2u, side_active, a, low, lane, p_base, pt, sh.aux[warp],
+                                   mul);
               }
             }
           } else {
@@ -984,24 +1070,13 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
                 put_pair(a, fslot, i, f0, f1);
               }
             }
-            {
-              const F128 t0 = pair_xor_reduce<P>(flip ? mul(my_a, f0) : zero(), p_base, pt);
-              if (side_active && pt == 0u)
-                smem_mir[warp][pair_id][0] = f128_add(smem_mir[warp][pair_id][0], t0);
-            }
+            warp_add_mirror<P>(flip ? mul(my_a, f0) : zero(), 0u, side_active, a, low, lane, p_base,
+                               pt, sh.aux[warp], mul);
             if (flip) f0 = f128_add(f0, f1);
-            {
-              const F128 t1 = pair_xor_reduce<P>(
-                  flip ? mul(f128_add(my_a, my_b), f1) : zero(), p_base, pt);
-              if (side_active && pt == 1u)
-                smem_mir[warp][pair_id][1] = f128_add(smem_mir[warp][pair_id][1], t1);
-            }
-            {
-              const F128 t2 = pair_xor_reduce<P>(
-                  (flip && nonzero(my_b) && nonzero(f0)) ? mul(my_b, f0) : zero(), p_base, pt);
-              if (side_active && pt == 2u)
-                smem_mir[warp][pair_id][2] = f128_add(smem_mir[warp][pair_id][2], t2);
-            }
+            warp_add_mirror<P>(flip ? mul(f128_add(my_a, my_b), f1) : zero(), 1u, side_active, a,
+                               low, lane, p_base, pt, sh.aux[warp], mul);
+            warp_add_mirror<P>((flip && nonzero(my_b) && nonzero(f0)) ? mul(my_b, f0) : zero(), 2u,
+                               side_active, a, low, lane, p_base, pt, sh.aux[warp], mul);
           }
 
           constexpr bool kQuad = (Mode == 0 && P == 10);
@@ -1011,63 +1086,14 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           unsigned const_mask =
               pair_mask<P>(side_active && pt < n_factors && !varies, p_base);
           cap_const_mask(const_mask, var_mask, 6u);
-          accumulate_side<P, kQuad>(side_active, p_base, pt, const_mask, var_mask, my_a, my_b, my_c,
-                                    &smem_weights[warp][p_base + 2u * side],
-                                    smem_side_w[warp][pair_id], acc, mul);
+          accumulate_side<P, kQuad>(side_active, lane, p_base, pt, const_mask, var_mask, my_a, my_b,
+                                    my_c, pair_w + 2u * side, sh.acc[warp], mul);
         }
-
-        // Phase 3: Accumulate q3*(A3+mirror) and q5*A5 into `smem_aux[0..4]` (0 shuffles!).
         __syncwarp();
-        if (live && pt < 5u) {
-          const F128 q_fac = smem_weights[warp][p_base + (pt < 3u ? 8u : 9u)];
-          F128 poly_c = zero();
-          if (pt == 0u) {
-            poly_c = f128_add(smem_weights[warp][p_base + 4u], smem_mir[warp][pair_id][0]);
-          } else if (pt == 1u) {
-            const F128 a3d =
-                f128_add(smem_weights[warp][p_base + 4u], smem_weights[warp][p_base + 5u]);
-            const F128 md = f128_add(
-                f128_add(smem_mir[warp][pair_id][0], smem_mir[warp][pair_id][1]),
-                smem_mir[warp][pair_id][2]);
-            poly_c = f128_add(a3d, md);
-          } else if (pt == 2u) {
-            poly_c = smem_mir[warp][pair_id][2];
-          } else if (pt == 3u) {
-            poly_c = smem_weights[warp][p_base + 6u];
-          } else {
-            poly_c = f128_add(smem_weights[warp][p_base + 6u], smem_weights[warp][p_base + 7u]);
-          }
-          if (nonzero(poly_c))
-            smem_aux[warp][lane] = f128_add(smem_aux[warp][lane], mul(q_fac, poly_c));
-        }
-
-        // Round 11 -> 12 handoff: materialize E3, E5, Wb, Wr into Bank A/B.
-        if constexpr (Mode == -1) {
-          if (a.round + 1 == kAnalyticRounds && live && pt < 4u) {
-            const unsigned base_slot = kLeading + chunk_tables(a);
-            F128 v0 = zero(), v1 = zero();
-            if (pt == 0u) {
-              const F128 q3 = smem_weights[warp][p_base + 8u];
-              v0 = mul(q3, tile.e3_hi_c0);
-              v1 = f128_add(v0, mul(q3, tile.e3_hi));
-            } else if (pt == 1u) {
-              const F128 q5 = smem_weights[warp][p_base + 9u];
-              v0 = mul(q5, tile.e5_hi_c2);
-              v1 = f128_add(v0, mul(q5, tile.e5_hi));
-            } else if (pt == 2u) {
-              v0 = smem_weights[warp][p_base + 0u];
-              v1 = f128_add(v0, smem_weights[warp][p_base + 1u]);
-            } else {
-              v0 = smem_weights[warp][p_base + 2u];
-              v1 = f128_add(v0, smem_weights[warp][p_base + 3u]);
-            }
-            put_pair(a, base_slot + pt, i, v0, v1);
-          }
-        }
       }
 
-      flush_tile_aux<P>(tile, source(a).zero_prod, lane, smem_aux[warp], acc, mul);
-      F128 sv = active ? acc.reduce() : zero();
+      flush_tile_aux<P>(tile, source(a).zero_prod, lane, sh.aux[warp], sh.acc[warp], mul);
+      F128 sv = active ? smem_acc_reduce(sh.acc[warp], lane) : zero();
       {
         const unsigned src1 = (lane < unsigned(P)) ? (lane + unsigned(P)) : 0u;
         const F128 p1 = shfl_lane(sv, int(src1));
@@ -1078,19 +1104,20 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
           if (lane < unsigned(P)) sv = f128_add(sv, p2);
         }
       }
-      if (lane < unsigned(P)) block_evals[warp][lane] = f128_add(block_evals[warp][lane], sv);
+      if (lane < unsigned(P)) sh.block_evals[warp][lane] = f128_add(sh.block_evals[warp][lane], sv);
     }
   } else {
     // Mode == -2: Fully folded rounds (a.round >= kAnalyticRounds).
     const uint64_t total_warps = (a.pairs + kPairsPerWarp - 1) / kPairsPerWarp;
-    F128Accumulator acc;
+    smem_acc_zero(sh.acc[warp], lane);
+    __syncwarp();
 
     for (uint64_t w_idx = uint64_t(blockIdx.x) * kWarps + warp; w_idx < total_warps;
          w_idx += uint64_t(gridDim.x) * kWarps) {
       const uint64_t i = w_idx * kPairsPerWarp + pair_id;
       const bool live = active && (i < a.pairs);
 
-      // Fold E3, E5, Wb, Wr (lanes 0..3) and Bits A3, A5 (lanes 4..5) into smem_w_folded.
+      // Fold E3, E5, Wb, Wr (lanes 0..3) and Bits A3, A5 (lanes 4..5) into sh.w_folded.
       if (live && pt < 6u) {
         const F128 r_p = *a.draws[a.round - 1];
         const unsigned eq_base = kLeading + chunk_tables(a);
@@ -1098,10 +1125,10 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
         F128 v0 = zero(), v1 = zero();
         fold_pair(a, slot, i, r_p, mul, v0, v1);
         put_pair(a, slot, i, v0, v1);
-        smem_w_folded[warp][pair_id][2u * pt] = v0;
-        smem_w_folded[warp][pair_id][2u * pt + 1u] = f128_add(v0, v1);
+        sh.w_folded[warp][pair_id][2u * pt] = v0;
+        sh.w_folded[warp][pair_id][2u * pt + 1u] = f128_add(v0, v1);
       }
-      if (live && pt < 3u) smem_mir[warp][pair_id][pt] = zero();
+      if (live && pt < 3u) sh.mir[warp][pair_id][pt] = zero();
       __syncwarp();
 
 #pragma unroll 1
@@ -1130,51 +1157,49 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
         }
         {
           const F128 t0 = pair_xor_reduce<P>(flip ? mul(my_a, f0) : zero(), p_base, pt);
-          if (live && pt == 0u)
-            smem_mir[warp][pair_id][0] = f128_add(smem_mir[warp][pair_id][0], t0);
+          if (live && pt == 0u) sh.mir[warp][pair_id][0] = f128_add(sh.mir[warp][pair_id][0], t0);
         }
         if (flip) f0 = f128_add(f0, f1);
         {
           const F128 t1 =
               pair_xor_reduce<P>(flip ? mul(f128_add(my_a, my_b), f1) : zero(), p_base, pt);
-          if (live && pt == 1u)
-            smem_mir[warp][pair_id][1] = f128_add(smem_mir[warp][pair_id][1], t1);
+          if (live && pt == 1u) sh.mir[warp][pair_id][1] = f128_add(sh.mir[warp][pair_id][1], t1);
         }
         {
           const F128 t2 = pair_xor_reduce<P>(
               (flip && nonzero(my_b) && nonzero(f0)) ? mul(my_b, f0) : zero(), p_base, pt);
-          if (live && pt == 2u)
-            smem_mir[warp][pair_id][2] = f128_add(smem_mir[warp][pair_id][2], t2);
+          if (live && pt == 2u) sh.mir[warp][pair_id][2] = f128_add(sh.mir[warp][pair_id][2], t2);
         }
 
         const bool varies = live && pt < raw_n && nonzero(my_b);
         unsigned var_mask = pair_mask<P>(varies, p_base);
         unsigned const_mask = pair_mask<P>(live && pt < raw_n && !varies, p_base);
         cap_const_mask(const_mask, var_mask, 6u);
-        accumulate_side<P, false>(live, p_base, pt, const_mask, var_mask, my_a, my_b, zero(),
-                                  &smem_w_folded[warp][pair_id][4u + 2u * side],
-                                  smem_side_w[warp][pair_id], acc, mul);
+        accumulate_side<P, false>(live, lane, p_base, pt, const_mask, var_mask, my_a, my_b, zero(),
+                                  &sh.w_folded[warp][pair_id][4u + 2u * side], sh.acc[warp], mul);
       }
-      // E3*(A3+mirror) + E5*A5 directly into acc (0 shuffles!).
+      // E3*(A3+mirror) + E5*A5 directly into sh.acc (0 shuffles!).
       __syncwarp();
       if (live) {
         {
-          const F128 m0 = smem_mir[warp][pair_id][0];
-          const F128 m1 = smem_mir[warp][pair_id][1];
-          const F128 m2 = smem_mir[warp][pair_id][2];
-          const F128 p0 = f128_add(smem_w_folded[warp][pair_id][8], m0);
+          const F128 m0 = sh.mir[warp][pair_id][0];
+          const F128 m1 = sh.mir[warp][pair_id][1];
+          const F128 m2 = sh.mir[warp][pair_id][2];
+          const F128 p0 = f128_add(sh.w_folded[warp][pair_id][8], m0);
           const F128 p1 =
-              f128_add(smem_w_folded[warp][pair_id][9], f128_add(f128_add(m0, m1), m2));
-          acc.add(eval_quad(pt, p0, p1, m2),
-                  eval_line(pt, smem_w_folded[warp][pair_id][0], smem_w_folded[warp][pair_id][1]),
-                  mul.zero);
+              f128_add(sh.w_folded[warp][pair_id][9], f128_add(f128_add(m0, m1), m2));
+          smem_acc_add_prod(
+              sh.acc[warp], lane, eval_quad(pt, p0, p1, m2),
+              eval_line(pt, sh.w_folded[warp][pair_id][0], sh.w_folded[warp][pair_id][1]), mul);
         }
-        acc.add(eval_line(pt, smem_w_folded[warp][pair_id][10], smem_w_folded[warp][pair_id][11]),
-                eval_line(pt, smem_w_folded[warp][pair_id][2], smem_w_folded[warp][pair_id][3]),
-                mul.zero);
+        smem_acc_add_prod(
+            sh.acc[warp], lane,
+            eval_line(pt, sh.w_folded[warp][pair_id][10], sh.w_folded[warp][pair_id][11]),
+            eval_line(pt, sh.w_folded[warp][pair_id][2], sh.w_folded[warp][pair_id][3]), mul);
       }
+      __syncwarp();
     }
-    F128 sv = active ? acc.reduce() : zero();
+    F128 sv = active ? smem_acc_reduce(sh.acc[warp], lane) : zero();
     {
       const unsigned src1 = (lane < unsigned(P)) ? (lane + unsigned(P)) : 0u;
       const F128 p1 = shfl_lane(sv, int(src1));
@@ -1185,26 +1210,25 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
         if (lane < unsigned(P)) sv = f128_add(sv, p2);
       }
     }
-    if (lane < unsigned(P)) block_evals[warp][lane] = sv;
+    if (lane < unsigned(P)) sh.block_evals[warp][lane] = sv;
   }
   __syncthreads();
 
-  __shared__ bool last;
   if (threadIdx.x == 0) {
     for (unsigned k = 0; k < unsigned(P); ++k) {
-      F128 sum = block_evals[0][k];
+      F128 sum = sh.block_evals[0][k];
 #pragma unroll
-      for (unsigned w = 1; w < kWarps; ++w) sum = f128_add(sum, block_evals[w][k]);
+      for (unsigned w = 1; w < kWarps; ++w) sum = f128_add(sum, sh.block_evals[w][k]);
       a.scratch[blockIdx.x * unsigned(P) + k] = sum;
     }
     cuda::atomic_ref<unsigned, cuda::thread_scope_device> counter(
         *reinterpret_cast<unsigned*>(a.scratch + kCounter));
-    last = counter.fetch_add(1, cuda::memory_order_acq_rel) == gridDim.x - 1;
+    sh.last = counter.fetch_add(1, cuda::memory_order_acq_rel) == gridDim.x - 1;
   }
   __syncthreads();
-  if (!last) return;
+  if (!sh.last) return;
 
-  __shared__ F128 final_evals[P];
+  F128* const final_evals = reinterpret_cast<F128*>(&sh.acc[0]);
 #pragma unroll 1
   for (unsigned k = 0; k < unsigned(P); ++k) {
     F128 total = zero();
@@ -1216,12 +1240,12 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
 #pragma unroll
     for (int offset = 16; offset > 0; offset >>= 1)
       total = f128_add(total, bjc::shuffle_xor(total, offset));
-    if (lane == 0) block_evals[warp][0] = total;
+    if (lane == 0) sh.block_evals[warp][0] = total;
     __syncthreads();
     if (threadIdx.x == 0) {
-      F128 sum = block_evals[0][0];
+      F128 sum = sh.block_evals[0][0];
 #pragma unroll
-      for (unsigned w = 1; w < kWarps; ++w) sum = f128_add(sum, block_evals[w][0]);
+      for (unsigned w = 1; w < kWarps; ++w) sum = f128_add(sum, sh.block_evals[w][0]);
       final_evals[k] = sum;
     }
     __syncthreads();
