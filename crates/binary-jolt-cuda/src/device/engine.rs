@@ -9,6 +9,7 @@ mod decl;
 mod error;
 mod ffi;
 mod plan;
+pub mod router_slots;
 #[cfg(feature = "cuda")]
 mod runner;
 #[cfg(all(test, feature = "cuda"))]
@@ -24,6 +25,9 @@ pub use plan::{
     compute_tail_start, grid_blocks, split_point_layout, suffix_fields, suffix_windows,
     CoreStorage, EqWindow, ExitOpPlan, LoweredSchedule, PositiveGrind, RoundOpPlan, BLOCK_THREADS,
     ENGINE_PARTIALS_FIELDS, MAX_BLOCKS, TAIL_PAIRS,
+};
+pub use router_slots::{
+    router_slots_decl, RouterSlotsBatch, RouterSlotsPrefix, RouterSlotsRunInputs,
 };
 #[cfg(feature = "cuda")]
 pub use runner::{

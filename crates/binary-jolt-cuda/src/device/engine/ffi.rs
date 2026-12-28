@@ -128,8 +128,10 @@ unsafe impl DeviceCopy for TailMember {}
 mod launch {
     use std::ffi::c_void;
     use std::mem::size_of;
+    use std::ptr;
 
     use super::{BatchState, EngineCommand, TailMember, ABSENT, MAX_POINT_BITS, MAX_TAIL_ROUNDS};
+    use crate::device::schedule::router_slots::{FoldArgs, SHAPES};
 
     const _: () = assert!(size_of::<*const c_void>() == 8);
 
@@ -264,10 +266,101 @@ mod launch {
     }
     const _: () = assert!(size_of::<ScheduleOpsArgs>() == 144);
 
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct RouterSlotsShapeRound {
+        pub(crate) fold_in: *const c_void,
+        pub(crate) weight_in: *const c_void,
+        pub(crate) fold_out: *mut c_void,
+        pub(crate) weight_out: *mut c_void,
+        pub(crate) items: u64,
+        pub(crate) first_block: u32,
+        pub(crate) blocks: u32,
+        pub(crate) mode: u32,
+        pub(crate) pad: u32,
+    }
+    const _: () = assert!(size_of::<RouterSlotsShapeRound>() == 56);
+
+    impl Default for RouterSlotsShapeRound {
+        fn default() -> Self {
+            Self {
+                fold_in: ptr::null(),
+                weight_in: ptr::null(),
+                fold_out: ptr::null_mut(),
+                weight_out: ptr::null_mut(),
+                items: 0,
+                first_block: 0,
+                blocks: 0,
+                mode: 0,
+                pad: 0,
+            }
+        }
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct RouterSlotsRoundArgs {
+        pub(crate) shapes: [RouterSlotsShapeRound; SHAPES],
+        pub(crate) shape_state: *mut c_void,
+        pub(crate) partials: *mut c_void,
+        pub(crate) out_sums: *mut c_void,
+        pub(crate) counter: *mut c_void,
+        pub(crate) prev_challenge: *const c_void,
+        pub(crate) blocks: u32,
+        pub(crate) first: u32,
+    }
+    const _: () = assert!(size_of::<RouterSlotsRoundArgs>() == SHAPES * 56 + 5 * 8 + 2 * 4);
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct RouterSlotsTerminalArgs {
+        pub(crate) folds: [*const c_void; SHAPES],
+        pub(crate) challenge: *const c_void,
+        pub(crate) out: *mut c_void,
+        pub(crate) len: u32,
+        pub(crate) bind: u32,
+    }
+    const _: () = assert!(size_of::<RouterSlotsTerminalArgs>() == (SHAPES + 2) * 8 + 2 * 4);
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct RouterSlotsGatherRoundArgs {
+        pub(crate) pairs: *mut c_void,
+        pub(crate) out_sums: *mut c_void,
+        pub(crate) prev_challenge: *const c_void,
+        pub(crate) count: u32,
+        pub(crate) width: u32,
+        pub(crate) round: u32,
+        pub(crate) members: u32,
+        pub(crate) shares: u32,
+        pub(crate) pad: u32,
+    }
+    const _: () = assert!(size_of::<RouterSlotsGatherRoundArgs>() == 3 * 8 + 6 * 4);
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct RouterSlotsGatherExitArgs {
+        pub(crate) pairs: *const c_void,
+        pub(crate) ranges: *const c_void,
+        pub(crate) receipt: *mut c_void,
+        pub(crate) out_shares: *mut c_void,
+        pub(crate) challenge: *const c_void,
+        pub(crate) alpha: *const c_void,
+        pub(crate) members: u32,
+        pub(crate) width: u32,
+        pub(crate) shares: u32,
+        pub(crate) pairs_count: u32,
+    }
+    const _: () = assert!(size_of::<RouterSlotsGatherExitArgs>() == 6 * 8 + 4 * 4);
+
     pub(crate) mod ops {
         use std::ffi::c_void;
 
-        use super::{BatchState, EngineCommand, EqJob, FusedRoundArgs, ScheduleOpsArgs, TailArgs};
+        use super::{
+            BatchState, EngineCommand, EqJob, FoldArgs, FusedRoundArgs, RouterSlotsGatherExitArgs,
+            RouterSlotsGatherRoundArgs, RouterSlotsRoundArgs, RouterSlotsTerminalArgs,
+            ScheduleOpsArgs, TailArgs,
+        };
         use crate::device::{Handle, Status};
 
         extern "C" {
@@ -287,6 +380,23 @@ mod launch {
                 bits: u32,
                 stream: Handle,
             ) -> Status;
+            pub(crate) fn bje_router_slots_fold(args: *const FoldArgs, stream: Handle) -> Status;
+            pub(crate) fn bje_router_slots_round(
+                args: *const RouterSlotsRoundArgs,
+                stream: Handle,
+            ) -> Status;
+            pub(crate) fn bje_router_slots_terminal(
+                args: *const RouterSlotsTerminalArgs,
+                stream: Handle,
+            ) -> Status;
+            pub(crate) fn bje_router_slots_gather_round(
+                args: *const RouterSlotsGatherRoundArgs,
+                stream: Handle,
+            ) -> Status;
+            pub(crate) fn bje_router_slots_gather_exit(
+                args: *const RouterSlotsGatherExitArgs,
+                stream: Handle,
+            ) -> Status;
         }
     }
 }
@@ -295,8 +405,10 @@ mod launch {
 pub use launch::RoundSink;
 #[cfg(feature = "cuda")]
 pub(crate) use launch::{
-    ops, EqJob, FusedRoundArgs, ScheduleOpsArgs, TailArgs, ACTION_COPY_OUTPUT, ACTION_DIRECT_SINK,
-    ACTION_OPS, ACTION_WRITE_CLAIM, FUSED_WRITE_OUT, FUSED_ZERO_HIGH, MEMBER_CLAIM_KNOWN,
-    SINK_AT_ONE, SINK_CLAIM_KNOWN, SINK_DEG2_DIRECT, SINK_DIRECT_POLY, SINK_FINISH_ROUND,
-    SINK_GRUEN_CUBIC, SINK_GRUEN_FIRST, SINK_RESET_WIRE, TAIL_PRESENT, TAIL_STARTS_GRUEN,
+    ops, EqJob, FusedRoundArgs, RouterSlotsGatherExitArgs, RouterSlotsGatherRoundArgs,
+    RouterSlotsRoundArgs, RouterSlotsShapeRound, RouterSlotsTerminalArgs, ScheduleOpsArgs,
+    TailArgs, ACTION_COPY_OUTPUT, ACTION_DIRECT_SINK, ACTION_OPS, ACTION_WRITE_CLAIM,
+    FUSED_WRITE_OUT, FUSED_ZERO_HIGH, MEMBER_CLAIM_KNOWN, SINK_AT_ONE, SINK_CLAIM_KNOWN,
+    SINK_DEG2_DIRECT, SINK_DIRECT_POLY, SINK_FINISH_ROUND, SINK_GRUEN_CUBIC, SINK_GRUEN_FIRST,
+    SINK_RESET_WIRE, TAIL_PRESENT, TAIL_STARTS_GRUEN,
 };

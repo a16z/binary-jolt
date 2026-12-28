@@ -1,19 +1,19 @@
-// The device `router.slots` batch: `router_fold_init` expands `eq` and
-// scatters route weights, `router_fold<1|4>` folds all five router shapes in
-// one pass using `eq_hi`-factored 8K-cycle tiles and SMEM write-combining
-// caches, `router_fold<0>` adds bytecode-static sources from the single
-// row-weight table, and `router_fold_merge` combines the L2-resident shards
-// before the short rounds and output claims.
+// Engine `router.slots` kernels: `router_fold_init` expands `eq` and scatters
+// route weights, `router_fold<1|4>` folds all five router shapes in one pass
+// using `eq_hi`-factored 8K-cycle tiles and SMEM write-combining caches,
+// `router_fold<0>` adds bytecode-static sources from the single row-weight
+// table, `router_fold_merge` combines the L2-resident shards, and the short
+// round, prefix gather, exit, and terminal kernels emit degree-2 triples and
+// outputs fed through `bje_schedule_ops`.
 
 #include <type_traits>
 
-#include "launch.cuh"
-#include "router_slots/selector.cuh"
+#include "../device/router_slots/selector.cuh"
+#include "common.cuh"
 
 namespace {
 
-using bjg::F128;
-using bjg::F128Mul;
+using bje::F128;
 using bjg::router_selector::Sheet0;
 
 constexpr unsigned kColumns = 32;
@@ -41,12 +41,35 @@ constexpr unsigned FULL = 0xffffffffu;
 
 // Column rules and source kinds in the top byte, as in `program.rs`.
 constexpr unsigned kTrace = 0, kBytecode = 1, kBits = 2, kCommittedBits = 4, kNextPc = 5;
-// Round modes, as in `router_slots.rs`.
+// Round modes, as in `engine/router_slots.rs`.
 constexpr unsigned kBind = 1, kActive = 2, kTotal = 4;
+
+// Kernel-argument zero masks each multiplicand so ptxas cannot fold clmad to 1.
+struct F128Mul {
+  uint64_t zero;
+
+  __device__ __forceinline__ F128 operator()(F128 a, F128 b) const {
+    return bjc::f128_mul(a, b, zero);
+  }
+};
+
+inline F128Mul multiplier() { return F128Mul{0}; }
+
+inline unsigned grid_for(uint64_t work) {
+  uint64_t blocks = (work + kRoundThreads - 1) / kRoundThreads;
+  if (blocks == 0) blocks = 1;
+  return unsigned(blocks < bje::kMaxBlocks ? blocks : bje::kMaxBlocks);
+}
+
+__device__ __forceinline__ uint64_t global_thread() {
+  return uint64_t(blockIdx.x) * blockDim.x + threadIdx.x;
+}
+
+__device__ __forceinline__ uint64_t grid_stride() { return uint64_t(gridDim.x) * blockDim.x; }
 
 }  // namespace
 
-// `Pass` in `program.rs`.
+// `Pass` in `schedule/router_slots/program.rs`.
 struct RouterPass {
   uint32_t sources[kSources];
   uint32_t factors[kFactors];
@@ -61,7 +84,7 @@ struct RouterPass {
   uint32_t dynamic_sources;
 };
 
-// `FoldArgs` in `program.rs`.
+// `FoldArgs` in `schedule/router_slots/program.rs`.
 struct RouterFoldArgs {
   const uint64_t* words[kTraceWords];
   const uint32_t* index;
@@ -98,8 +121,8 @@ struct RouterFoldArgs {
   RouterPass passes[kPasses];
 };
 
-// `ShapeRound` and `RoundArgs` in `router_slots.rs`.
-struct RouterShapeRound {
+// `RouterSlotsShapeRound` and `RouterSlotsRoundArgs` in `engine/ffi.rs`.
+struct RouterSlotsShapeRound {
   const F128* fold_in;
   const F128* weight_in;
   F128* fold_out;
@@ -111,63 +134,61 @@ struct RouterShapeRound {
   uint32_t pad;
 };
 
-struct RouterRoundArgs {
-  RouterShapeRound shapes[kShapes];
-  const F128* challenge;
-  const F128* coefficient;
-  F128* scratch;
-  F128* out;
+struct RouterSlotsRoundArgs {
+  RouterSlotsShapeRound shapes[kShapes];
+  F128* shape_state;
+  F128* partials;
+  F128* out_sums;
+  unsigned* counter;
+  const F128* prev_challenge;
   uint32_t blocks;
   uint32_t first;
 };
 
-// `TerminalArgs` in `router_slots.rs`.
-struct RouterTerminalArgs {
+// `RouterSlotsTerminalArgs` in `engine/ffi.rs`.
+struct RouterSlotsTerminalArgs {
   const F128* folds[kShapes];
   const F128* challenge;
   F128* out;
-  uint32_t first;
   uint32_t len;
   uint32_t bind;
-  uint32_t pad;
 };
 
-struct RouterGatherRound {
+// `RouterSlotsGatherRoundArgs` in `engine/ffi.rs`.
+struct RouterSlotsGatherRoundArgs {
   F128* pairs;
-  F128* receipt;
-  const F128* coefficient;
-  const F128* challenge;
-  F128* out;
+  F128* out_sums;
+  const F128* prev_challenge;
   uint32_t count;
   uint32_t width;
   uint32_t round;
-  uint32_t last;
   uint32_t members;
   uint32_t shares;
+  uint32_t pad;
 };
 
-struct RouterGatherExit {
+// `RouterSlotsGatherExitArgs` in `engine/ffi.rs`.
+struct RouterSlotsGatherExitArgs {
   const F128* pairs;
   const F128* ranges;
   F128* receipt;
-  const F128* coefficient;
+  F128* out_shares;
   const F128* challenge;
-  F128* out;
+  const F128* alpha;
   uint32_t members;
   uint32_t width;
   uint32_t shares;
-  uint32_t first;
-  uint32_t len;
   uint32_t pairs_count;
 };
 
 static_assert(sizeof(RouterPass) == 112);
 static_assert(sizeof(RouterFoldArgs) ==
               28 * 8 + 64 * 8 + 14 * 4 + kColumns * 4 + kPasses * 112);
-static_assert(sizeof(RouterRoundArgs) == kShapes * 56 + 4 * 8 + 2 * 4);
-static_assert(sizeof(RouterTerminalArgs) == 7 * 8 + 4 * 4);
-static_assert(sizeof(RouterGatherRound) == 5 * 8 + 6 * 4);
-static_assert(sizeof(RouterGatherExit) == 6 * 8 + 6 * 4);
+static_assert(sizeof(RouterSlotsShapeRound) == 56);
+static_assert(sizeof(RouterSlotsRoundArgs) == kShapes * 56 + 5 * 8 + 2 * 4);
+static_assert(sizeof(RouterSlotsTerminalArgs) == (kShapes + 2) * 8 + 2 * 4);
+static_assert(sizeof(RouterSlotsGatherRoundArgs) == 3 * 8 + 6 * 4);
+static_assert(sizeof(RouterSlotsGatherExitArgs) == 6 * 8 + 4 * 4);
 
 namespace {
 
@@ -719,9 +740,9 @@ __device__ __forceinline__ void fold_statics(const RouterFoldArgs& a) {
 
 __global__ void __launch_bounds__(kRoundThreads)
     router_fold_init(const __grid_constant__ RouterFoldArgs a, F128Mul mul) {
-  const uint64_t tid = bjg::global_thread();
-  const uint64_t stride = bjg::grid_stride();
-  if (tid == 0) *a.counter = 0;
+  const uint64_t tid = global_thread();
+  const uint64_t stride = grid_stride();
+  if (tid == 0 && a.counter != nullptr) *a.counter = 0;
   const uint32_t lo_len = 1u << a.lo_bits;
   const uint32_t hi_bits = a.log_t - a.lo_bits;
   const uint32_t total_eq = lo_len + (1u << hi_bits);
@@ -760,7 +781,7 @@ __global__ void __launch_bounds__(Groups == 0 ? kRoundThreads : kFoldThreads, 1)
 }
 
 __global__ void router_fold_merge(const __grid_constant__ RouterFoldArgs a) {
-  for (uint64_t i = bjg::global_thread(); i < a.fold_fields; i += bjg::grid_stride()) {
+  for (uint64_t i = global_thread(); i < a.fold_fields; i += grid_stride()) {
     F128 value{0, 0};
     for (unsigned s = 0; s < a.shards; ++s) {
       value = bjc::f128_add(value, a.partials[s * a.fold_fields + i]);
@@ -781,21 +802,29 @@ __device__ __forceinline__ F128 bind_pair(const F128Mul& mul, F128 low, F128 hig
 
 __device__ __forceinline__ F128 add(F128 a, F128 b) { return bjc::f128_add(a, b); }
 
-// One round over every shape: block `b` works for the shape whose block range
-// holds it. The last block to finish turns the sums into the batched message.
+// One native round over all five shapes: block `b` works for the shape whose
+// block range holds it, and the last CTA writes the unscaled degree-2 triple
+// `[even, cross, diag]` to `a.out_sums` for `bje_schedule_ops` (`SINK_DEG2_DIRECT`).
 __global__ void __launch_bounds__(kRoundThreads)
-    router_round(const __grid_constant__ RouterRoundArgs a, F128Mul mul) {
+    router_round(const __grid_constant__ RouterSlotsRoundArgs a, F128Mul mul) {
   __shared__ bool last;
   __shared__ F128 totals[kShapes][3];
-  unsigned shape = kShapes;
+  __shared__ unsigned sh_first[kShapes];
+  __shared__ unsigned sh_blocks[kShapes];
+  __shared__ unsigned sh_mode[kShapes];
+  RouterSlotsShapeRound sh{};
+  bool has_shape = false;
+#pragma unroll
   for (unsigned s = 0; s < kShapes; ++s) {
-    const RouterShapeRound& sh = a.shapes[s];
-    if (blockIdx.x >= sh.first_block && blockIdx.x < sh.first_block + sh.blocks) shape = s;
+    if (blockIdx.x >= a.shapes[s].first_block &&
+        blockIdx.x < a.shapes[s].first_block + a.shapes[s].blocks) {
+      sh = a.shapes[s];
+      has_shape = true;
+    }
   }
+  const F128 r = (a.first == 0 && a.prev_challenge != nullptr) ? *a.prev_challenge : F128{0, 0};
   F128 v[3] = {{0, 0}, {0, 0}, {0, 0}};
-  if (shape < kShapes) {
-    const RouterShapeRound& sh = a.shapes[shape];
-    const F128 r = (sh.mode & kBind) != 0 ? *a.challenge : F128{0, 0};
+  if (has_shape) {
     const uint64_t stride = uint64_t(sh.blocks) * kRoundThreads;
     for (uint64_t i = uint64_t(blockIdx.x - sh.first_block) * kRoundThreads + threadIdx.x;
          i < sh.items; i += stride) {
@@ -826,83 +855,93 @@ __global__ void __launch_bounds__(kRoundThreads)
       }
     }
   }
-  bjg::block_reduce<3>(v);
-  F128* partials = a.scratch;
-  unsigned* counter =
-      reinterpret_cast<unsigned*>(a.scratch + 3 * kMaxBlocks + kShapes * kStateFields);
+  bje::block_reduce<3>(v);
   if (threadIdx.x == 0) {
-    for (int k = 0; k < 3; ++k) partials[blockIdx.x * 3 + k] = v[k];
-    cuda::atomic_ref<unsigned, cuda::thread_scope_device> count(*counter);
+#pragma unroll
+    for (int k = 0; k < 3; ++k) a.partials[blockIdx.x * 3 + k] = v[k];
+    cuda::atomic_ref<unsigned, cuda::thread_scope_device> count(*a.counter);
     last = count.fetch_add(1, cuda::memory_order_acq_rel) == gridDim.x - 1;
+    if (last) {
+#pragma unroll
+      for (unsigned s = 0; s < kShapes; ++s) {
+        sh_first[s] = a.shapes[s].first_block;
+        sh_blocks[s] = a.shapes[s].blocks;
+        sh_mode[s] = a.shapes[s].mode;
+      }
+    }
   }
   __syncthreads();
   if (!last) return;
   if (threadIdx.x < kShapes * 3) {
     const unsigned s = threadIdx.x / 3, k = threadIdx.x % 3;
-    const RouterShapeRound& sh = a.shapes[s];
+    const unsigned first_b = sh_first[s];
+    const unsigned end_b = first_b + sh_blocks[s];
     F128 sum = {0, 0};
-    for (unsigned b = sh.first_block; b < sh.first_block + sh.blocks; ++b) {
-      const ulonglong2 p = __ldcg(reinterpret_cast<const ulonglong2*>(&partials[b * 3 + k]));
+    for (unsigned b = first_b; b < end_b; ++b) {
+      const ulonglong2 p = __ldcg(reinterpret_cast<const ulonglong2*>(&a.partials[b * 3 + k]));
       sum = add(sum, F128{p.x, p.y});
     }
     totals[s][k] = sum;
   }
   __syncthreads();
-  if (threadIdx.x != 0) return;
-  const F128 one = {1, 0};
-  const F128 r = a.first != 0 ? F128{0, 0} : *a.challenge;
-  F128 message[3] = {{0, 0}, {0, 0}, {0, 0}};
-  for (unsigned s = 0; s < kShapes; ++s) {
-    const unsigned mode = a.shapes[s].mode;
-    F128* state = a.scratch + 3 * kMaxBlocks + s * kStateFields;
-    F128 sum = totals[s][2], scalar = one;
-    if (a.first == 0) {
-      scalar = state[1];
-      if ((mode & kBind) != 0) {
-        sum = add(state[2], mul(r, add(state[3], mul(r, state[4]))));
-      } else {
-        sum = state[0];
-        scalar = mul(scalar, add(one, r));
+  if (threadIdx.x == 0) {
+    const F128 one = {1, 0};
+    F128 message[3] = {{0, 0}, {0, 0}, {0, 0}};
+    for (unsigned s = 0; s < kShapes; ++s) {
+      const unsigned mode = sh_mode[s];
+      F128* state = a.shape_state + s * kStateFields;
+      F128 sum = totals[s][2], scalar = one;
+      if (a.first == 0) {
+        scalar = state[1];
+        if ((mode & kBind) != 0) {
+          sum = add(state[2], mul(r, add(state[3], mul(r, state[4]))));
+        } else {
+          sum = state[0];
+          scalar = mul(scalar, add(one, r));
+        }
       }
+      F128 poly[3];
+      if ((mode & kActive) != 0) {
+        poly[0] = totals[s][0];
+        poly[1] = add(sum, totals[s][1]);
+        poly[2] = totals[s][1];
+#pragma unroll
+        for (int k = 0; k < 3; ++k) state[2 + k] = poly[k];
+      } else {
+        poly[0] = sum;
+        poly[1] = sum;
+        poly[2] = F128{0, 0};
+      }
+      state[0] = sum;
+      state[1] = scalar;
+#pragma unroll
+      for (int k = 0; k < 3; ++k) message[k] = add(message[k], mul(scalar, poly[k]));
     }
-    F128 poly[3];
-    if ((mode & kActive) != 0) {
-      poly[0] = totals[s][0];
-      poly[1] = add(sum, totals[s][1]);
-      poly[2] = totals[s][1];
-      for (int k = 0; k < 3; ++k) state[2 + k] = poly[k];
-    } else {
-      poly[0] = sum;
-      poly[1] = sum;
-      poly[2] = F128{0, 0};
-    }
-    state[0] = sum;
-    state[1] = scalar;
-    for (int k = 0; k < 3; ++k) message[k] = add(message[k], mul(scalar, poly[k]));
+    // `kSinkDeg2Direct` maps `[even, cross, diag] -> [even, cross, diag ^ cross]`.
+    a.out_sums[0] = message[0];
+    a.out_sums[1] = message[1];
+    a.out_sums[2] = add(message[1], message[2]);
+    cuda::atomic_ref<unsigned, cuda::thread_scope_device> count(*a.counter);
+    count.store(0, cuda::memory_order_relaxed);
   }
-  const F128 coefficient = *a.coefficient;
-  a.out[0] = mul(coefficient, message[0]);
-  a.out[1] = mul(coefficient, message[2]);
-  a.out[2] = mul(coefficient, message[1]);
-  cuda::atomic_ref<unsigned, cuda::thread_scope_device> count(*counter);
-  count.store(0, cuda::memory_order_relaxed);
 }
 
-// Each output binds the shape's last slot when it is occupied and reads entry 0.
-__global__ void router_terminal(const __grid_constant__ RouterTerminalArgs a, F128Mul mul) {
+// Each output binds the shape's last slot when occupied and writes `a.out[t]`.
+__global__ void router_terminal(const __grid_constant__ RouterSlotsTerminalArgs a, F128Mul mul) {
   const unsigned t = threadIdx.x;
   if (t >= a.len) return;
-  const unsigned s = a.first + t;
-  const F128* fold = a.folds[s];
-  a.out[t] = (a.bind >> s) & 1 ? bind_pair(mul, fold[0], fold[1], *a.challenge) : fold[0];
+  const F128* fold = a.folds[t];
+  const F128 r = *a.challenge;
+  a.out[t] = ((a.bind >> t) & 1u) ? bind_pair(mul, fold[0], fold[1], r) : fold[0];
 }
 
-// Each thread owns its pair and binds into its low half in order, before
-// reducing the slot polynomial with the other attached pairs.
-__global__ void router_gather_round(const __grid_constant__ RouterGatherRound a, F128Mul mul) {
+// Each thread owns its pair, binds into its low half, accumulates the pair-weighted
+// degree-2 message (without `alpha`), and writes `[even, cross, diag]` to `a.out_sums`
+// for `bje_schedule_ops` (`SINK_DEG2_DIRECT`).
+__global__ void __launch_bounds__(kRoundThreads)
+    router_gather_round(const __grid_constant__ RouterSlotsGatherRoundArgs a, F128Mul mul) {
   const unsigned remaining = a.width >> a.round;
-  const F128 r = a.round == 0 ? F128{0, 0} : *a.challenge;
-  const F128 alpha = *a.coefficient;
+  const F128 r = (a.round != 0 && a.prev_challenge != nullptr) ? *a.prev_challenge : F128{0, 0};
   const F128* ranges = a.pairs - uint64_t(a.members) * (1 + a.shares);
   F128 terms[3] = {{0, 0}, {0, 0}, {0, 0}};
   for (uint64_t j = threadIdx.x; j < a.count; j += blockDim.x) {
@@ -923,26 +962,25 @@ __global__ void router_gather_round(const __grid_constant__ RouterGatherRound a,
       }
       const F128 p0 = mul(left[i], right[i]);
       const F128 p2 = mul(add(left[i], left[i + 1]), add(right[i], right[i + 1]));
+      const F128 p1 = add(add(p0, p2), mul(left[i + 1], right[i + 1]));
       message[0] = add(message[0], p0);
-      message[1] = add(message[1], p2);
-      message[2] = add(message[2], add(add(p0, p2), mul(left[i + 1], right[i + 1])));
+      message[1] = add(message[1], p1);
+      message[2] = add(message[2], p2);
     }
-    const F128 coefficient = mul(pair[0], alpha);
+    const F128 coefficient = pair[0];
 #pragma unroll
     for (unsigned i = 0; i < 3; ++i) terms[i] = add(terms[i], mul(coefficient, message[i]));
   }
-  bjg::block_reduce<3>(terms);
+  bje::block_reduce<3>(terms);
   if (threadIdx.x == 0) {
-#pragma unroll
-    for (unsigned i = 0; i < 3; ++i) {
-      if (a.last != 0) a.receipt[i] = a.out[i];
-      a.out[i] = add(a.out[i], terms[i]);
-    }
+    a.out_sums[0] = terms[0];
+    a.out_sums[1] = terms[1];
+    a.out_sums[2] = add(terms[1], terms[2]);
   }
 }
 
-__device__ F128 gather_value(const RouterGatherExit& a, unsigned member, F128 range, F128 r,
-                             const F128Mul& mul) {
+__device__ __forceinline__ F128 gather_value(const RouterSlotsGatherExitArgs& a, unsigned member,
+                                             F128 range, F128 r, const F128Mul& mul) {
   if (range.lo > range.hi || range.hi > a.pairs_count) return {0, 0};
   F128 sum = {0, 0};
   for (uint64_t j = range.lo; j < range.hi; ++j) {
@@ -951,30 +989,24 @@ __device__ F128 gather_value(const RouterGatherExit& a, unsigned member, F128 ra
     const F128* left = pair + 2;
     const F128* right = left + a.width;
     sum = add(sum, mul(pair[0], mul(bind_pair(mul, left[0], left[1], r),
-                                  bind_pair(mul, right[0], right[1], r))));
+                                    bind_pair(mul, right[0], right[1], r))));
   }
   return sum;
 }
 
-__global__ void router_gather_exit(const __grid_constant__ RouterGatherExit a, F128Mul mul) {
+__global__ void __launch_bounds__(kRoundThreads)
+    router_gather_exit(const __grid_constant__ RouterSlotsGatherExitArgs a, F128Mul mul) {
   const F128 r = *a.challenge;
-  const F128 alpha = *a.coefficient;
-  if (a.first == 0) {
-    for (unsigned m = threadIdx.x; m < a.members; m += blockDim.x) {
-      a.receipt[3 + m] = gather_value(a, m, a.ranges[m * (1 + a.shares)], r, mul);
-    }
+  const F128 alpha = *a.alpha;
+  for (unsigned m = threadIdx.x; m < a.members; m += blockDim.x) {
+    a.receipt[m] = gather_value(a, m, a.ranges[m * (1 + a.shares)], r, mul);
   }
-  for (unsigned t = threadIdx.x; t < a.len; t += blockDim.x) {
-    const unsigned field = a.first + t;
-    if (field == 0) {
-      a.out[t] = add(a.receipt[0], mul(r, add(a.receipt[2], mul(r, a.receipt[1]))));
-    } else {
-      F128 sum = {0, 0};
-      for (unsigned m = 0; m < a.members; ++m) {
-        sum = add(sum, gather_value(a, m, a.ranges[m * (1 + a.shares) + field], r, mul));
-      }
-      a.out[t] = mul(alpha, sum);
+  for (unsigned s = threadIdx.x; s < a.shares; s += blockDim.x) {
+    F128 sum = {0, 0};
+    for (unsigned m = 0; m < a.members; ++m) {
+      sum = add(sum, gather_value(a, m, a.ranges[m * (1 + a.shares) + 1 + s], r, mul));
     }
+    a.out_shares[s] = mul(alpha, sum);
   }
 }
 
@@ -993,7 +1025,7 @@ static cudaError_t set_dynamic_smem(Kernel kernel, size_t bytes) {
 
 // Zeroes partials and weight, expands `eq` and route weights, then runs the
 // cycle fold, statics fold, and shard merge in one stream sequence.
-extern "C" int bjg_router_slots_fold(const RouterFoldArgs* args, void* stream) {
+extern "C" int bje_router_slots_fold(const RouterFoldArgs* args, void* stream) {
   const cudaStream_t s = cudaStream_t(stream);
   if (args == nullptr || args->column_count > kColumns || args->pass_count > kPasses ||
       args->log_t >= 32 || args->lo_bits > args->log_t || args->shards == 0 ||
@@ -1011,12 +1043,11 @@ extern "C" int bjg_router_slots_fold(const RouterFoldArgs* args, void* stream) {
       e != cudaSuccess) {
     return int(e);
   }
-  const F128Mul mul = bjg::multiplier();
+  const F128Mul mul = multiplier();
   const uint32_t hi_len = 1u << (args->log_t - args->lo_bits);
   const uint32_t eq_len = (1u << args->lo_bits) + hi_len;
   const uint32_t init_work = eq_len > args->route_runs ? eq_len : args->route_runs;
-  router_fold_init<<<bjg::grid_for(init_work > 0 ? init_work : 1u), kRoundThreads, 0, s>>>(*args,
-                                                                                           mul);
+  router_fold_init<<<grid_for(init_work > 0 ? init_work : 1u), kRoundThreads, 0, s>>>(*args, mul);
   if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
 
   const unsigned fold_blocks = hi_len < kMaxFoldBlocks ? hi_len : kMaxFoldBlocks;
@@ -1035,32 +1066,47 @@ extern "C" int bjg_router_slots_fold(const RouterFoldArgs* args, void* stream) {
     has_statics |= args->passes[p].static_sources != 0;
   }
   if (has_statics) {
-    router_fold<0><<<bjg::grid_for(args->bytecode_rows + 1), kRoundThreads, 0, s>>>(*args, mul);
+    router_fold<0><<<grid_for(args->bytecode_rows + 1), kRoundThreads, 0, s>>>(*args, mul);
     if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
   }
-  router_fold_merge<<<bjg::grid_for(args->fold_fields), kRoundThreads, 0, s>>>(*args);
+  router_fold_merge<<<grid_for(args->fold_fields), kRoundThreads, 0, s>>>(*args);
   return int(cudaGetLastError());
 }
 
-extern "C" int bjg_router_slots_round(const RouterRoundArgs* args, void* stream) {
-  if (args->blocks == 0 || args->blocks > kMaxBlocks) return int(cudaErrorInvalidValue);
-  router_round<<<args->blocks, kRoundThreads, 0, cudaStream_t(stream)>>>(*args,
-                                                                         bjg::multiplier());
+extern "C" int bje_router_slots_round(const RouterSlotsRoundArgs* args, void* stream) {
+  if (args == nullptr || args->blocks == 0 || args->blocks > kMaxBlocks ||
+      args->shape_state == nullptr || args->partials == nullptr || args->out_sums == nullptr ||
+      args->counter == nullptr || (args->first == 0 && args->prev_challenge == nullptr)) {
+    return int(cudaErrorInvalidValue);
+  }
+  router_round<<<args->blocks, kRoundThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return int(cudaGetLastError());
 }
 
-extern "C" int bjg_router_slots_terminal(const RouterTerminalArgs* args, void* stream) {
-  if (args->first + args->len > kShapes) return int(cudaErrorInvalidValue);
-  router_terminal<<<1, 32, 0, cudaStream_t(stream)>>>(*args, bjg::multiplier());
+extern "C" int bje_router_slots_terminal(const RouterSlotsTerminalArgs* args, void* stream) {
+  if (args == nullptr || args->len == 0 || args->len > kShapes || args->challenge == nullptr ||
+      args->out == nullptr) {
+    return int(cudaErrorInvalidValue);
+  }
+  router_terminal<<<1, 32, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return int(cudaGetLastError());
 }
 
-extern "C" int bjg_router_slots_gather_round(const RouterGatherRound* args, void* stream) {
-  router_gather_round<<<1, kRoundThreads, 0, cudaStream_t(stream)>>>(*args, bjg::multiplier());
+extern "C" int bje_router_slots_gather_round(const RouterSlotsGatherRoundArgs* args, void* stream) {
+  if (args == nullptr || args->out_sums == nullptr || args->width == 0 ||
+      (args->width & (args->width - 1)) != 0 || args->round >= 31 ||
+      (1u << args->round) >= args->width || (args->round != 0 && args->prev_challenge == nullptr)) {
+    return int(cudaErrorInvalidValue);
+  }
+  router_gather_round<<<1, kRoundThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return int(cudaGetLastError());
 }
 
-extern "C" int bjg_router_slots_gather_exit(const RouterGatherExit* args, void* stream) {
-  router_gather_exit<<<1, kRoundThreads, 0, cudaStream_t(stream)>>>(*args, bjg::multiplier());
+extern "C" int bje_router_slots_gather_exit(const RouterSlotsGatherExitArgs* args, void* stream) {
+  if (args == nullptr || args->receipt == nullptr || args->challenge == nullptr ||
+      args->alpha == nullptr || (args->shares > 0 && args->out_shares == nullptr)) {
+    return int(cudaErrorInvalidValue);
+  }
+  router_gather_exit<<<1, kRoundThreads, 0, cudaStream_t(stream)>>>(*args, multiplier());
   return int(cudaGetLastError());
 }

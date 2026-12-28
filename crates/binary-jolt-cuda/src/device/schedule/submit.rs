@@ -4,13 +4,17 @@ use std::ops::Range;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::ptr;
 
-use binary_jolt_transcript::schedule::{EndState, Failure, Op, Run, Schedule, ValueRange, Values};
+#[cfg(feature = "cuda")]
+use binary_jolt_transcript::schedule::ValueRange;
+use binary_jolt_transcript::schedule::{EndState, Failure, Op, Run, Schedule, Values};
 #[cfg(test)]
 use binary_jolt_verifier::whir::error::WhirError;
 use jolt_field::F128;
 use tracing::Level;
 
-use super::compile::{Span, Step, FIELDS};
+#[cfg(feature = "cuda")]
+use super::compile::FIELDS;
+use super::compile::{Span, Step};
 use super::{Dense, PreparedSchedule, ScheduleError, SchedulePlan, TailMode};
 use crate::device::context::lock;
 #[cfg(all(feature = "test-utils", feature = "cuda"))]
@@ -131,7 +135,6 @@ pub struct ProducerStep<'a> {
     stream: Handle,
     out: Handle,
     data: &'a DeviceTable<F128>,
-    value_slots: u32,
     challenges: &'a [u32],
     inputs: &'a [&'a DeviceTable<F128>],
     dense: &'a mut Option<DenseTail>,
@@ -151,21 +154,6 @@ impl<'a> ProducerStep<'a> {
         self.challenges
             .get(draw)
             .map(|&slot| Scalar::Device(self.data, slot as usize))
-    }
-
-    /// Addresses the live field slots, in schedule order. The producer's
-    /// plan must establish that the earlier operations initialized them.
-    pub(super) fn value_slots(&self, range: ValueRange) -> Result<*const c_void, Failure> {
-        if range.len == 0
-            || range
-                .start
-                .checked_add(range.len)
-                .is_none_or(|end| end > self.value_slots)
-        {
-            return Err(Failure::ValueRange(range));
-        }
-        let offset = (FIELDS + range.start) as usize * size_of::<F128>();
-        Ok(self.data.device().wrapping_byte_add(offset))
     }
 
     /// The schedule's status field, field 0 of its data table. A kernel that
@@ -646,7 +634,6 @@ impl PreparedSchedule<'_> {
                                     at(plan.commands[index].out)
                                 },
                                 data: &data,
-                                value_slots: plan.schedule.slot_counts().0,
                                 challenges: &plan.challenges[..draws],
                                 inputs,
                                 dense,

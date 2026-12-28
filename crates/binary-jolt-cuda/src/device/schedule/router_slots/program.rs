@@ -3,6 +3,7 @@
 //! source words; and each shape's fold index, split into a source-word part and
 //! a selector part whose sum is `RouterShape::fold_index`.
 
+#[cfg(feature = "cuda")]
 use std::ffi::c_void;
 
 use binary_jolt_arith::bytecode::BytecodeRow;
@@ -28,7 +29,7 @@ pub(crate) const PASSES: usize = SHAPES + 1;
 pub(crate) const MAX_TRACE_WORDS: usize = 8;
 const HOT_WORDS: usize = 2;
 const COLD_WORDS: usize = 3;
-pub(super) const ROW_DIGITS: usize = 8;
+pub(crate) const ROW_DIGITS: usize = 8;
 const BYTECODE_WORDS: usize = 4;
 const SOURCE_BITS: usize = 6;
 const FACTORS: usize = 3;
@@ -80,6 +81,7 @@ pub(crate) struct Pass {
 /// `RouterFoldArgs` in the CUDA file. The program holds hot row pairs at word 0,
 /// cold bytecode words at `cold`, exit bits at `exit_bits`, bit tables at `luts`,
 /// `u32` fold indices at `indices`, and run-length route scatter entries at `routes`.
+#[cfg(feature = "cuda")]
 #[repr(C)]
 pub(crate) struct FoldArgs {
     pub(crate) words: [*const c_void; MAX_TRACE_WORDS],
@@ -118,10 +120,12 @@ pub(crate) struct FoldArgs {
 }
 
 const _: () = assert!(size_of::<Pass>() == 28 * 4);
+#[cfg(feature = "cuda")]
 const _: () =
     assert!(size_of::<FoldArgs>() == 28 * 8 + 64 * 8 + 14 * 4 + MAX_COLUMNS * 4 + PASSES * 112);
 
 /// The device addresses of one fold.
+#[cfg(feature = "cuda")]
 pub(crate) struct Addresses<'a> {
     pub(crate) words: [*const c_void; MAX_TRACE_WORDS],
     pub(crate) index: *const c_void,
@@ -333,7 +337,8 @@ impl FoldProgram {
         self.fields.clone()
     }
 
-    pub(super) fn packed_fields(&self) -> &[F128] {
+    #[cfg(feature = "cuda")]
+    pub(crate) fn packed_fields(&self) -> &[F128] {
         &self.fields
     }
 
@@ -361,11 +366,11 @@ impl FoldProgram {
 
     /// Each bytecode row occupies five words (2.5 fields: two hot + three cold)
     /// plus exit bits, so `floor(program_fields * 2 / 5)` upper-bounds `bytecode_rows`.
-    pub(super) fn max_rows(program_fields: usize) -> usize {
+    pub(crate) fn max_rows(program_fields: usize) -> usize {
         (program_fields / 5) * 2 + ((program_fields % 5) * 2) / 5
     }
 
-    pub(super) fn partial_fields(cycles: usize, fold: usize, rows: usize) -> Option<usize> {
+    pub(crate) fn partial_fields(cycles: usize, fold: usize, rows: usize) -> Option<usize> {
         fold.checked_mul(shards(cycles))?
             .checked_add(rows)?
             .checked_add(1)
@@ -373,6 +378,7 @@ impl FoldProgram {
 
     /// The fold's arguments, or `None` for a cycle count that is not a power
     /// of two or does not fit the kernel.
+    #[cfg(feature = "cuda")]
     pub(crate) fn args(&self, at: Addresses<'_>) -> Option<FoldArgs> {
         if !at.cycles.is_power_of_two()
             || u32::try_from(at.cycles).is_err()
@@ -435,7 +441,7 @@ impl FoldProgram {
     }
 }
 
-pub(super) fn shards(cycles: usize) -> usize {
+pub(crate) fn shards(cycles: usize) -> usize {
     let bits = cycles.max(1).ilog2();
     (1usize << (bits - bits / 2)).clamp(1, MAX_SHARDS)
 }
