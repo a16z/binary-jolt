@@ -97,7 +97,7 @@ of the batch read the admitted rows; they are the prover's.
 
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::batch_from_points`
   (lines 270-321) builds the batch with `with_halt_check`
-  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:173-176`).
+  (`crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs:188-191`).
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/bytecode_read.rs::expected_in`
   (lines 308-340): the membership term at the address point.
 * `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::finish` (lines 467-501)
@@ -236,7 +236,7 @@ variable (admitted)
 
 /-- **The output of the batch**: the input record, `γ`, the address point `a_bc`, the address
 claim `z_bc` and the 256 sent columns.
-`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:903-911` counts the columns
+`crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs:931-939` counts the columns
 that the batch sends, and `outputs` (lines 995-1003 of the same file) reads `z_bc` and the
 columns. -/
 structure BytecodeCommittedBatchOut where

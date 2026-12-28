@@ -2,8 +2,8 @@
 //! (`specs/zk-whir.md`, "Checked equations and packing" and "Opening event
 //! order", steps 1 and 2), the one program of the prover and the verifier.
 //!
-//! [`submit`] turns the residual's [`Opening`], with the trace read of each
-//! stage obligation, and the physical padding of level 0 into one ordered
+//! [`submit`] turns the residual's [`Opening`], whose stage obligations each
+//! name their trace read, and the physical padding of level 0 into one ordered
 //! list of equations `⟨R, bits⟩ + ⟨N, cells⟩ = target`, binds the targets and
 //! draws one weight per equation. [`Joint::pack`] binds the packing messages
 //! and draws `δ`, [`Packing::bind`] binds the square response, and
@@ -17,6 +17,7 @@
 )]
 
 use crate::residual::{Equation, Opening};
+use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
@@ -40,8 +41,6 @@ pub const BRIDGE_CELLS: usize = BITS + 1;
 pub enum OpeningError {
     #[error("the opening's equations differ from the plan's obligations and the residual suffix")]
     Order,
-    #[error("the stages oblige {obligations} claims and the opening has {reads} trace reads")]
-    Reads { obligations: usize, reads: usize },
     #[error("a trace read has a {0}-variable column point")]
     Column(usize),
     #[error("a trace read has a {0}-variable row point, off the clear span")]
@@ -144,20 +143,99 @@ impl Coordinates {
                 }
             });
         Ok(Form {
-            bits: None,
+            bits: Vec::new(),
             native: native.collect::<Result<_, _>>()?,
             target: row.constant,
         })
     }
+
+    /// The bit terms of `read` on the clear span or the stall column, and the
+    /// public constant that its substitutions move to the target.
+    fn read(&self, read: &TraceRead) -> Result<(Vec<Bits>, F128), OpeningError> {
+        match read {
+            TraceRead::Columns {
+                row_point,
+                column_point,
+            } => Ok((vec![tensor(row_point, column_point, self.t)?], ZERO)),
+            TraceRead::Increment { point } => {
+                let rows = eq_table(self.span(point)?);
+                let mut bits = [ZERO; BITS];
+                let low = bits.iter_mut().take(64).enumerate();
+                low.for_each(|(b, bit)| *bit = F128::from_raw(1 << b));
+                let cells = rows.into_iter().flat_map(|w| [w, ZERO]).collect();
+                Ok((vec![(0, cells, bits)], ZERO))
+            }
+            TraceRead::Stall { point, shift } => self.stall(self.span(point)?, *shift),
+        }
+    }
+
+    /// `point`, which must span the clear trace of `2^t` cycles.
+    fn span<'p>(&self, point: &'p [F128]) -> Result<&'p [F128], OpeningError> {
+        let rows = point.len();
+        if u32::try_from(rows).ok() != Some(self.t) {
+            return Err(OpeningError::Row(rows));
+        }
+        Ok(point)
+    }
+
+    /// The read `Σ_i eq(r, i) p_(i + shift)` of the stall column, whose bit
+    /// `p_i` is shape stream bit `W − 2^t + i`, with `p_T = 1`. The weight
+    /// `eq(r_lo, i_lo)·eq(r_hi, i_hi)` of a stream run splits into two rank-one
+    /// terms at the cell boundary; a shifted read cancels the bit past `p` and
+    /// moves `eq(r, T − 1)` to the target.
+    fn stall(&self, point: &[F128], shift: bool) -> Result<(Vec<Bits>, F128), OpeningError> {
+        let (low, high) = point.split_at(point.len().min(7));
+        let mut low = low.to_vec();
+        low.resize(7, ZERO);
+        let low = eq_table(&low);
+        let cells = eq_table(high);
+        let rows = 1u64.checked_shl(self.t).ok_or(OpeningError::Layout)?;
+        let first = self
+            .shape_bits
+            .checked_sub(rows)
+            .ok_or(OpeningError::Layout)?;
+        let first = first + u64::from(shift);
+        let at = |bit: u64| {
+            let cell = usize::try_from(bit / BITS as u64).ok();
+            let cell = cell.and_then(|cell| self.main.checked_add(cell));
+            Ok::<_, OpeningError>((
+                cell.ok_or(OpeningError::Layout)?,
+                (bit % BITS as u64) as usize,
+            ))
+        };
+        let (start, u) = at(first)?;
+        let (mut a, mut b) = ([ZERO; BITS], [ZERO; BITS]);
+        for (j, &weight) in low.iter().enumerate() {
+            let bit = if u + j < BITS {
+                a.get_mut(u + j)
+            } else {
+                b.get_mut(u + j - BITS)
+            };
+            if let Some(bit) = bit {
+                *bit = weight;
+            }
+        }
+        let mut terms = vec![(start, cells.clone(), a)];
+        if b.iter().any(|&weight| weight != ZERO) {
+            terms.push((start + 1, cells, b));
+        }
+        if !shift {
+            return Ok((terms, ZERO));
+        }
+        let last: F128 = point.iter().product();
+        let (cell, bit) = at(first + rows - 1)?;
+        let mut bits = [ZERO; BITS];
+        if let Some(bit) = bits.get_mut(bit) {
+            *bit = ONE;
+        }
+        terms.push((cell, vec![last], bits));
+        Ok((terms, last))
+    }
 }
 
-/// The trace read of a stage obligation: the trace's tensor evaluation at
-/// `row_point` and `column_point`.
-#[derive(Clone, Copy, Debug)]
-pub struct TraceRead<'a> {
-    pub row_point: &'a [F128],
-    pub column_point: &'a [F128],
-}
+/// A bit term of rank one: weight `cells[x]·bits[j]` on bit `j` of cell
+/// `start + x`.
+type Bits = (usize, Vec<F128>, [F128; BITS]);
 
 /// A bit term of rank one: weight `cells[x]·bits[j]` on bit `j` of cell
 /// `start + x`, with the term `Ψ[m][k] = Σ_j d_k(β_m bits[j]) α_j` of the
@@ -169,7 +247,7 @@ struct Term {
 }
 
 struct Form {
-    bits: Option<(usize, Vec<F128>, [F128; BITS])>,
+    bits: Vec<Bits>,
     native: Vec<(usize, F128)>,
     target: F128,
 }
@@ -186,15 +264,13 @@ pub struct Joint {
 
 /// The finalizer (`specs/zk-whir.md`, "Opening event order", step 1). Before
 /// any draw it checks that the residual's `opening` lists the `planned`
-/// obligations and then the residual suffix, each obligation against its
-/// read on the clear span and every native term against the private
-/// coordinates. It then draws each padding run's point, binds every target
+/// obligations and then the residual suffix, each obligation's read against
+/// the clear span and every native term against the private coordinates. It then draws each padding run's point, binds every target
 /// under `Tag(opening)` and draws one joint weight per equation, in list
 /// order. `nonce` gives the nonce of each positive site.
 pub fn submit<T: SessionTranscript, E: From<OpeningError>>(
     opening: Opening,
     planned: &[ObligationId],
-    reads: &[TraceRead<'_>],
     at: Coordinates,
     transcript: &mut T,
     mut nonce: impl FnMut(&T, GrindBits) -> Result<Option<u64>, E>,
@@ -204,21 +280,14 @@ pub fn submit<T: SessionTranscript, E: From<OpeningError>>(
         equations,
     } = opening;
     let suffix = equations.iter().map(|(equation, _)| *equation);
-    if !obligations.iter().map(|(id, _)| id).eq(planned) || !suffix.eq(Equation::SUFFIX) {
+    if !obligations.iter().map(|(id, ..)| id).eq(planned) || !suffix.eq(Equation::SUFFIX) {
         return Err(OpeningError::Order.into());
     }
-    let (obligations_len, reads_len) = (obligations.len(), reads.len());
-    if obligations_len != reads_len {
-        return Err(OpeningError::Reads {
-            obligations: obligations_len,
-            reads: reads_len,
-        }
-        .into());
-    }
     let mut list = Vec::new();
-    for ((_, row), read) in obligations.iter().zip(reads) {
+    for (_, row, read) in &obligations {
         let mut form = at.native(row)?;
-        form.bits = Some(tensor(read, at.t)?);
+        let (bits, target) = at.read(read)?;
+        (form.bits, form.target) = (bits, form.target + target);
         list.push(form);
     }
     for (_, row) in &equations {
@@ -233,7 +302,7 @@ pub fn submit<T: SessionTranscript, E: From<OpeningError>>(
         let start = usize::try_from(run.start).map_err(|_| OpeningError::Layout)?;
         let weights = eq_table(&point).into_iter().take(len);
         let mut form = Form {
-            bits: None,
+            bits: Vec::new(),
             native: Vec::new(),
             target: ZERO,
         };
@@ -242,7 +311,7 @@ pub fn submit<T: SessionTranscript, E: From<OpeningError>>(
             let mut bits = [ZERO; BITS];
             let high = bits.iter_mut().skip(first);
             high.zip(weights).for_each(|(bit, weight)| *bit = weight);
-            form.bits = Some((cell, vec![ONE], bits));
+            form.bits = vec![(cell, vec![ONE], bits)];
         } else {
             form.native = (start..).zip(weights).collect();
         }
@@ -270,16 +339,15 @@ fn grind<T: SessionTranscript, E: From<OpeningError>>(
     Ok(checked.map_err(|_| OpeningError::Grind)?)
 }
 
-/// The bit weight of `read` (`specs/zk-whir.md`, "Bit weights"):
-/// `eq(v, i) eq(c[0:7], j)` times `1 + c_7` on cell `2i` and `c_7` on
+/// The bit weight of the columns read at `row_point` and `column` (`specs/zk-whir.md`,
+/// "Bit weights"): `eq(v, i) eq(c[0:7], j)` times `1 + c_7` on cell `2i` and `c_7` on
 /// cell `2i + 1`. The row point spans the clear trace of `2^t` cycles, so its
 /// cells are the clear cells.
-fn tensor(read: &TraceRead<'_>, t: u32) -> Result<(usize, Vec<F128>, [F128; BITS]), OpeningError> {
-    let column = read.column_point;
+fn tensor(row_point: &[F128], column: &[F128], t: u32) -> Result<Bits, OpeningError> {
     let (Some((&high, low)), 8) = (column.split_last(), column.len()) else {
         return Err(OpeningError::Column(column.len()));
     };
-    let rows = read.row_point.len();
+    let rows = row_point.len();
     if u32::try_from(rows).ok() != Some(t) {
         return Err(OpeningError::Row(rows));
     }
@@ -287,7 +355,7 @@ fn tensor(read: &TraceRead<'_>, t: u32) -> Result<(usize, Vec<F128>, [F128; BITS
     bits.iter_mut()
         .zip(eq_table(low))
         .for_each(|(bit, weight)| *bit = weight);
-    let halves = eq_table(read.row_point).into_iter();
+    let halves = eq_table(row_point).into_iter();
     let cells = halves.flat_map(|w| [w * (ONE + high), w * high]).collect();
     Ok((0, cells, bits))
 }
@@ -304,7 +372,7 @@ impl Joint {
                     *weight += lambda * coefficient;
                 }
             }
-            if let Some((start, cells, bits)) = equation.bits {
+            for (start, cells, bits) in equation.bits {
                 packed.push(Term {
                     start,
                     cells: cells.into_iter().map(|a| lambda * a).collect(),

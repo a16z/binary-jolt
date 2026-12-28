@@ -501,7 +501,13 @@ For Last with an exact public halt policy, also equate `pack(f)` to the caller's
 
 At cycle `j` let `x(j)` denote the fetched bytecode index bits and `p_j` the stall bit. On Single
 and Last require
-`p_j = E(h,x(j))`, a suffix of stalls and zero increment on a stall. The normal fetch, transition,
+`p_j = E(h,x(j))`, a suffix of stalls and zero increment on a stall. On Single the endpoint
+vector sends `p(r_3)` after `f` and `h`, and the address batch of `memory.bytecode` checks
+`p = E(h,x)` by adding `ω p(r_3)` to its input claim and `ω E(h,r)` at its address point `r` to
+the router fold of `reduce.cycles`. `p(r_3)` is read at the router cycle point, and no separate
+bit check is sent for `p` outside the stall host. After the endpoint lookup the stall host runs
+`log_T` rounds of `Σ_u eq(τ,u)[a p(1+p) + b p(1+p⁺) + c p Inc] = 0`, with `p_T = 1` in `p⁺`, and
+obliges its exit `p(ρ)`, `p⁺(ρ)` and `Inc(ρ)` to the trace opening. The normal fetch, transition,
 register and RAM checks still run. Each stall executes the claimed halt, preserves state and points
 to itself. Since both halt instructions are self-loops, any earlier halt must already be the
 endpoint. If the entry is a halt, all rows stall. This case applies only to a single proof.

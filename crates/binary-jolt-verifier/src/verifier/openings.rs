@@ -12,10 +12,11 @@ use crate::commitment::{
     BitsCommitmentScheme, BitsGeometry, BitsOpening, OpeningRequest, StaticOpening,
 };
 use crate::continuation::{self, Requests};
-use crate::domain::StageDomain;
+use crate::domain::{StageDomain, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
+use crate::points::equality_table;
 use crate::proof::stream::ProofChannel;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use crate::proof::stream::{ProofReads, ReadSection};
@@ -31,7 +32,7 @@ use crate::statement::CheckedInputs;
 use crate::transcript::SessionTranscript;
 use crate::whir::{error::WhirError, merkle::MerkleScratch, verify::WhirVerifierState, WhirBits};
 use binary_jolt_arith::LOG_SHEET_COLUMNS;
-use jolt_field::F128;
+use jolt_field::{Zero, F128};
 
 /// The trace claim and the memory claims that the stages leave for the
 /// openings, with the rest of the session.
@@ -149,8 +150,19 @@ pub(super) fn finish_stages<
             columns: folded.columns.into_owned(),
         }
     };
-    domain.oblige_trace(&trace.columns, &trace.column_point);
+    domain.oblige_trace(|domain| {
+        let weights = equality_table(&trace.column_point).unwrap_or_default();
+        let zero = domain.constant(F128::zero());
+        let columns = trace.columns.iter().zip(weights);
+        let value = columns.fold(zero, |sum, (column, w)| domain.add_scaled(&sum, column, w));
+        let read = TraceRead::Columns {
+            row_point: trace.row_point.clone(),
+            column_point: trace.column_point.clone(),
+        };
+        (value, read)
+    });
     memory_bytecode::lookup::verify_stream(checked, memory.endpoint.take(), &mut channel, domain)?;
+    memory_bytecode::stall::verify_stream(checked, &mut channel, domain)?;
     // No joint opening binds the advice host's exit yet.
     memory_prefix::verify_stream(memory.prefix.take(), &mut channel, domain)?;
     Ok(Stages {

@@ -227,27 +227,31 @@ count `363 + 18 log_T` plus an assumed allowance of 70 residual cells.
 With the 129 bridge fields of the level-zero layout they give
 `carry_0` = 922, 958 and 994 before shape cells.
 The recount of the public RV64I ZK front replaces that census count.
-Its send pads are `G = (15 + D) log_T + 3 log_K_ram + 5 n_bc + 410`
+Its send pads are `G = (18 + D) log_T + 3 log_K_ram + 5 n_bc + 414`
 and its intermediate slots are
-`I = 17 + (n_bc − 2)⁺ + 5 (d_bc − 2)⁺ + 2 (d_ram − 2)⁺`, where `d_bc` and
-`d_ram` are the layout's bytecode and RAM chunk counts and
+`I = 17 + (n_bc − 2)⁺ + 5 (d_bc − 2)⁺ + 2 (d_ram − 2)⁺ + (n_bc − 1) + [d_bc ≥ 2]`,
+where `d_bc` and `d_ram` are the layout's bytecode and RAM chunk counts and
 `D = max(3, d_bc + 1, d_ram + 1)` is the degree of `reduce.cycles`.
 Per stage, `G` takes the sum of round degrees of each clear batch
 (`3(log_T + 6)` outer, 34 slots, `5 log_T` cycles, `3(log_T + log_K_ram)` read,
 `4 log_T` value, `2 n_bc` bytecode, `D log_T` reduction), 294 output fields,
-the `64 + n_bc` endpoint vector and the `2 n_bc` endpoint lookup rounds.
+the `64 + n_bc + 1` endpoint vector, the `2 n_bc` endpoint lookup rounds and
+the `3 log_T` stall rounds with their 3 exit fields. The halt stall check adds
+the last two terms of `I`: the `n_bc − 1` products of `E(h, r)` and one product
+of the private router fold with the chunk product of `reduce.cycles` when
+`d_bc ≥ 2`.
 Both are largest at the largest exponents that descriptor validation admits,
 `n_bc = 28` and `log_K_ram = 32`, where `d_bc = d_ram = 9` and
-`G + I = 738 + 25 log_T`. One row per `log_T`
+`G + I = 770 + 28 log_T`. One row per `log_T`
 prices every program at that maximum, and a smaller program zero-fills
 the pads it does not use. The trace carry is
-`ceil(W/128) + 738 + 25 log_T + 70 + 129`, which is 1,437, 1,487 and 1,537
+`ceil(W/128) + 770 + 28 log_T + 70 + 129`, which is 1,529, 1,585 and 1,641
 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
-checked against the plan of the real front at 116 shapes up to
-`n_bc = 14`). The `(n_bc, log_K_ram) = (2, 5)` case of the front's
+checked against the plan of the real front at 40 shapes up to
+`n_bc = 24`). The `(n_bc, log_K_ram) = (2, 5)` case of the front's
 one-instruction carry test uses 35 residual cells at `log_T = 1`; its
 fixture caps differ from the full experimental mask. At the maximum, the
-92 endpoint checks and 92 definitions alone need `k ≥ 8` residual rounds
+92 endpoint checks and 120 definitions alone need `k ≥ 8` residual rounds
 and so at least 39 cells, which `R = 70` covers.
 The 4,830 full-profile pads are the scaled `log_T = 26` census count plus
 that allowance (4,760 + 70), reused as a proxy at every size. The census
