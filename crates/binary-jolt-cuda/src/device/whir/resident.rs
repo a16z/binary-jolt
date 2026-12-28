@@ -27,12 +27,10 @@ use super::static_rows::StaticSpans;
 use super::stream::{QueryQueue, QueryReads};
 use super::{
     backend, geometry, grind_on, refuse, rows_offset, run, ArenaLaunch, DeviceFold, Failure,
-    FoldedWhirError, RowsClaim, WhirArena, WhirStream, LEAF_BYTES, LEAF_WORDS, LOW_BITS,
-    REGENERATE_BLOCKS, REGENERATE_GROUP,
+    FoldedWhirError, RowsClaim, WhirArena, WhirStream,
 };
 use super::{StaticCache, StaticKey, DIGEST_BYTES};
 use crate::device::context::lock;
-use crate::device::launch::blocks_for;
 use crate::device::{telemetry, ProofContext};
 
 /// Read-only view of the packed committed trace as F128 fields. The borrower
@@ -224,10 +222,8 @@ impl ResidentLevelZero {
             tracing::info_span!("cuda.whir.open.queries")
         } else if self.static_active {
             tracing::info_span!("cuda.whir.static_gather")
-        } else if self.arena.retain_codeword {
-            tracing::info_span!("cuda.whir.open.retained_level_zero")
         } else {
-            tracing::info_span!("cuda.whir.open.regen")
+            tracing::info_span!("cuda.whir.open.retained_level_zero")
         }
     }
 
@@ -239,86 +235,15 @@ impl ResidentLevelZero {
                 .and_then(|levels| levels.gather(&*self.stream, &self.arena, request));
             return kept.unwrap_or_else(|| refuse(FoldedWhirError::Binding));
         }
-        if self.arena.retain_codeword {
-            let arena = &self.arena;
-            return StoredOracle {
-                leaves: arena.layout.leaves().map_err(geometry)?,
-                leaf_words: arena.leaf_words,
-                codeword: arena.codeword.offset,
-                tree: arena.tree.offset,
-                capacity: arena.capacity,
-            }
-            .gather(&*self.stream, arena, request, |bank| bank);
-        }
         let arena = &self.arena;
-        let (queries, siblings) = (request.queries(), request.siblings());
-        let indices = request.indices();
-        let leaves = arena.layout.leaves().map_err(geometry)?;
-        let nodes = 2 * leaves - 1;
-        let (positions, digests) = indices.split_at(queries.min(indices.len()));
-        if queries == 0
-            || queries > arena.capacity.queries()
-            || siblings > arena.capacity.siblings()
-            || indices.len() != queries + siblings
-            || request.leaf_words() != LEAF_WORDS as usize
-            || request.output_words() != queries * LEAF_WORDS as usize + siblings * 4
-            || positions.iter().any(|&position| position >= leaves)
-            || digests.iter().any(|&node| node >= nodes)
-        {
-            return refuse(FoldedWhirError::Bounds);
+        StoredOracle {
+            leaves: arena.layout.leaves().map_err(geometry)?,
+            leaf_words: arena.leaf_words,
+            codeword: arena.codeword.offset,
+            tree: arena.tree.offset,
+            capacity: arena.capacity,
         }
-        let (index_at, steps_at, digests_at) = (
-            arena.open_indices.offset,
-            arena.open_steps.offset,
-            arena.open_digests.offset,
-        );
-        let log_positions = arena.layout.logs().0;
-        let highs = 1_u64 << (log_positions - log_positions.min(LOW_BITS));
-        let launch_queries = u32::try_from(queries).map_err(geometry)?;
-        let groups = u64::from(launch_queries.div_ceil(REGENERATE_GROUP));
-        let target = (REGENERATE_BLOCKS / groups).clamp(1, highs);
-        let mut launches = vec![ArenaLaunch::Regenerate {
-            message: arena.rows.offset,
-            tables: arena.banks.tables,
-            steps: steps_at,
-            positions: index_at,
-            leaves: arena.groups.offset,
-            domain: leaves,
-            log_positions,
-            queries: launch_queries,
-            slabs: 1 << target.ilog2(),
-        }];
-        if siblings > 0 {
-            let count = siblings as u64;
-            launches.push(ArenaLaunch::Digests {
-                nodes: arena.tree.offset,
-                nodes_len: nodes,
-                indices: index_at,
-                indices_len: indices.len() as u64,
-                output: digests_at,
-                first: queries as u64,
-                count,
-                blocks: blocks_for(count * 4).map_err(geometry)?,
-            });
-        }
-        arena.admit(&launches).map_err(backend)?;
-        let stream = &*self.stream;
-        stream.upload(index_at, indices).map_err(backend)?;
-        let steps = if arena.steps.is_empty() {
-            &[0, 0][..]
-        } else {
-            &arena.steps
-        };
-        stream.upload(steps_at, steps).map_err(backend)?;
-        let group_bytes = queries as u64 * LEAF_BYTES;
-        stream
-            .zero(arena.groups.offset, group_bytes)
-            .map_err(backend)?;
-        run(stream, &launches)?;
-        Ok(QueryReads([
-            (arena.groups.offset, queries * LEAF_WORDS as usize),
-            (digests_at, siblings * 4),
-        ]))
+        .gather(&*self.stream, arena, request, |bank| bank)
     }
 }
 
@@ -632,11 +557,7 @@ impl LevelZeroQueries for ResidentLevelZero {
         request: LevelZeroFold,
     ) -> Result<Option<[F128; 2]>, Failure> {
         let _span = self.fold_span();
-        if request.rounds() != 0
-            || !self.arena.retain_codeword
-            || !request.is_for(&self.binding)
-            || self.fold.is_some()
-        {
+        if request.rounds() != 0 || !request.is_for(&self.binding) || self.fold.is_some() {
             return refuse(FoldedWhirError::Binding);
         }
         let (fold, setup) = ScalarFold::prepare_zero(&*self.stream, &self.arena, &request)?;

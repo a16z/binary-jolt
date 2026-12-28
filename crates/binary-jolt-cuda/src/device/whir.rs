@@ -3,9 +3,8 @@
 //!
 //! The commit encodes the resident "committed rows" region into the "WHIR commit
 //! codeword" region and hashes it into the "level-0 Merkle tree" region. The
-//! opening gathers from the codeword when the arena can preserve it through
-//! OPEN. In tighter arenas it regenerates just the queried groups from the
-//! resident rows. Both paths read back only the queried leaves and digests.
+//! arena retains the codeword through OPEN, and opening gathers only the queried
+//! leaves and sibling digests.
 //!
 //! The commit and the opening never copy committed rows to the host. Level 0's
 //! scalar and affine folds run on the device
@@ -55,7 +54,7 @@ use thiserror::Error;
 
 pub(super) use self::arena::commit_sample_bytes;
 pub(crate) use self::arena::rows_offset;
-pub use self::arena::{admits, trace_retains_codeword};
+pub use self::arena::admits;
 use self::arena::{bytes, Span, WhirArena, WhirRegions};
 use self::fold::DeviceFold;
 use self::grind::grind_on;
@@ -105,19 +104,9 @@ pub(super) const AUX_TREE: &str = "auxiliary WHIR Merkle tree";
 pub(super) const AUX_GROUPS: &str = "auxiliary WHIR opening leaves";
 pub(super) const AUX_OPEN: &str = "auxiliary WHIR open";
 
-/// Lanes of one level-zero leaf, and so of one regenerated lane group.
+/// Lanes of one level-zero leaf.
 const LANES: usize = 32;
-const LEAF_BYTES: u64 = 512;
-const LEAF_WORDS: u64 = LEAF_BYTES / 8;
 const DIGEST_BYTES: u64 = 32;
-/// Low position bits tabulated per block in the direct regeneration sum.
-const LOW_BITS: u32 = 8;
-/// The most coordinates `sample_coordinates` forms, and so the most position bits.
-const MAX_POSITION_BITS: u32 = 33;
-/// Target block count across query groups and slabs in the direct sum.
-const REGENERATE_BLOCKS: u64 = 2048;
-/// Queries per direct sum block (8 warps of 4 queries each).
-const REGENERATE_GROUP: u32 = 32;
 /// Below 16,384 cycles (512 KiB of `BitsRow`s), raw H2D is faster than pipelining.
 const MIN_COMPACT_CYCLES: usize = 1 << 14;
 /// Maximum rows per compact tile (16 MiB compact input, 32 MiB expanded output).
@@ -677,10 +666,8 @@ impl CommitCommands for FoldedCommit<'_> {
         }
         let (slot, bank) = if let Some(slot) = self.arena.commit_samples {
             (slot, Bank::CommitSamples)
-        } else if self.arena.retain_codeword {
-            (self.arena.scratch, Bank::Scratch)
         } else {
-            (self.arena.codeword, Bank::Codeword)
+            (self.arena.scratch, Bank::Scratch)
         };
         let ([at, partials, answers], blocks) = sample_parts(slot, len).map_err(backend)?;
         let mut words: Vec<u64> = samples

@@ -296,9 +296,9 @@ impl CudaBackend {
     }
 }
 
-/// Matches the allocated arena against either placement of the same shape,
-/// skipping a second `fits` pass when a streaming cut's cached placement
-/// matches both the shape's table identity and the installed plan.
+/// Matches the allocated arena against the shape's placement, skipping a
+/// second `fits` pass when a streaming cut's cached placement matches both the
+/// shape's table identity and the installed plan.
 fn admit(
     allocated: &ArenaPlan,
     shape: &Shape,
@@ -309,9 +309,7 @@ fn admit(
             return Ok(());
         }
     }
-    if fits(shape)? != *allocated
-        && !crate::device::fits_regenerating(shape).is_ok_and(|plan| plan == *allocated)
-    {
+    if fits(shape)? != *allocated {
         return Err(OpError::ForeignPlan.into());
     }
     Ok(())

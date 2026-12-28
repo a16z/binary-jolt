@@ -20,7 +20,7 @@ use super::launch::{
 use super::levels::OpeningPlan;
 use super::{
     backend, bytes, element, geometry, refuse, run, ArenaLaunch, Failure, FoldedWhirError, Span,
-    WhirArena, WhirStream, MAX_POSITION_BITS, OOD_SAMPLES,
+    WhirArena, WhirStream, OOD_SAMPLES,
 };
 use crate::device::encoding::limbs;
 use crate::device::launch::blocks_for;
@@ -33,11 +33,10 @@ pub(super) use scalar::ScalarFold;
 /// The most `κ̄` scales a params bank holds: one per row variable.
 const MAX_ROW_LOG: u64 = 32;
 
-/// Placement inside the "WHIR open" region: index words, then the coordinate
-/// steps, then the sibling digests, then the grind predicate and control words,
-/// then level 0's fold parts.
+/// Placement inside the "WHIR open" region: index words, then the sibling
+/// digests, then the grind predicate and control words, then level 0's fold
+/// parts.
 pub(super) struct OpenLayout {
-    pub(super) steps: u64,
     pub(super) digests: u64,
     pub(super) grind: u64,
     pub(super) fold_start: u64,
@@ -51,9 +50,7 @@ impl OpenLayout {
         base: u64,
         opening: &OpeningPlan,
     ) -> Result<Self, FoldedWhirError> {
-        let steps = align_up(opening.needs.indices).ok_or(FoldedWhirError::Geometry)?;
-        let digests =
-            align_up(steps + u64::from(MAX_POSITION_BITS) * 16).ok_or(FoldedWhirError::Geometry)?;
+        let digests = align_up(opening.needs.indices).ok_or(FoldedWhirError::Geometry)?;
         let grind = digests
             .checked_add(opening.needs.digests)
             .and_then(align_up)
@@ -66,7 +63,6 @@ impl OpenLayout {
         let banks = FoldBanks::new(start, WhirArena::row_count(shape)?, commit.lanes(), opening)?;
         let bytes = banks.affine.end() - base;
         Ok(Self {
-            steps,
             digests,
             grind,
             fold_start,

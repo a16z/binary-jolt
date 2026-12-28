@@ -27,7 +27,7 @@ pub(crate) use telemetry::called as resident_launch_called;
 mod upload;
 pub mod whir;
 
-pub(crate) use budget::{family_prefix_shares, fits_regenerating, StreamArtifacts, BITZ_FRONT};
+pub(crate) use budget::{family_prefix_shares, StreamArtifacts, BITZ_FRONT};
 pub use budget::{
     fits, ContinuationPlanError, ExpandRefusal, Refusal, Rv64iPlanError, Shape,
     StrictReleaseCapacities, ARENA_RESERVE_BYTES, DEVICE_BYTES, MAX_CHECKPOINTS_PER_CUT,
@@ -566,33 +566,6 @@ unsafe fn alloc_upload_slot(bytes: usize) -> Result<Handle, GpuError> {
     Ok(host)
 }
 
-fn retry_regenerating<T>(
-    shape: &Shape,
-    preferred_bytes: Option<u64>,
-    result: Result<T, GpuError>,
-    retry: impl FnOnce(ArenaPlan) -> Result<T, GpuError>,
-) -> Result<T, GpuError> {
-    match result {
-        Err(GpuError::Device(fault))
-            if fault.call == "cudaMalloc" && fault.code == ERROR_MEMORY_ALLOCATION =>
-        {
-            let plan = tracing::info_span!("continuation.block.pre.arena_refit").in_scope(|| {
-                let preferred = preferred_bytes.or_else(|| fits(shape).ok().map(|p| p.bytes()))?;
-                fits_regenerating(shape)
-                    .ok()
-                    .filter(|plan| plan.bytes() < preferred)
-            });
-            let Some(plan) = plan else {
-                return Err(GpuError::Device(fault));
-            };
-            // SAFETY: clear this thread's failed allocation status before retrying.
-            let _ = unsafe { cuda_get_last_error() };
-            retry(plan)
-        }
-        other => other,
-    }
-}
-
 impl Device {
     /// Plans the shape and allocates the arena and transfer resources once.
     /// Refuses a device whose compute capability has no kernel image in this
@@ -607,9 +580,7 @@ impl Device {
             tracing::info_span!("continuation.block.pre.arena_fit")
                 .in_scope(|| fits(shape).map_err(GpuError::from))
         };
-        retry_regenerating(shape, None, Self::allocate(ordinal, plan), |plan| {
-            Self::with_plan(ordinal, plan)
-        })
+        Self::allocate(ordinal, plan)
     }
 
     /// Plans `shape` and allocates its arena while taking ownership of the
@@ -624,16 +595,12 @@ impl Device {
         plan: Option<ArenaPlan>,
         min_capacity: u64,
     ) -> Result<Self, GpuError> {
-        let preferred = plan.as_ref().map(ArenaPlan::bytes);
         let plan_fn = || match plan {
             Some(plan) => Ok(plan),
             None => tracing::info_span!("continuation.block.pre.arena_fit")
                 .in_scope(|| fits(shape).map_err(GpuError::from)),
         };
-        let first = Self::allocate_from_handles(&mut handles, plan_fn, min_capacity);
-        retry_regenerating(shape, preferred, first, |plan| {
-            Self::allocate_from_handles(&mut handles, || Ok(plan), 0)
-        })
+        Self::allocate_from_handles(&mut handles, plan_fn, min_capacity)
     }
 
     /// Consumes this device and verifies that no `ProofContext` or table still
@@ -649,10 +616,6 @@ impl Device {
             }
         };
         inner.release_resources()
-    }
-
-    fn with_plan(ordinal: usize, plan: ArenaPlan) -> Result<Self, GpuError> {
-        Self::allocate(ordinal, || Ok(plan))
     }
 
     fn allocate_from_handles(
@@ -796,37 +759,25 @@ impl Device {
         let inner = self.idle_inner_mut()?;
         let plan = tracing::info_span!("continuation.block.pre.arena_fit")
             .in_scope(|| fits(shape).map_err(GpuError::from))?;
-        let preferred = plan.bytes();
-        let first = Self::replan_with(inner, plan, true);
-        retry_regenerating(shape, Some(preferred), first, |plan| {
-            Self::replan_with(inner, plan, true)
-        })?;
+        Self::replan_with(inner, plan, true)?;
         Ok(self)
     }
 
     /// Rebinds this idle streaming device to `plan`, keeping the installed VRAM
-    /// arena whenever `plan` or `fits_regenerating(shape)` fits in place. When
-    /// neither fits, grows the idle arena up to `max_capacity` through the
-    /// standard growth path; otherwise refuses before touching CUDA.
+    /// arena whenever `plan` fits in place. When it does not fit, grows the
+    /// idle arena up to `max_capacity` through the standard growth path;
+    /// otherwise refuses before touching CUDA.
     pub(crate) fn replan_in_place(
         &mut self,
-        shape: &Shape,
+        _shape: &Shape,
         plan: ArenaPlan,
         max_capacity: u64,
     ) -> Result<(), GpuError> {
         let inner = self.idle_inner_mut()?;
         let capacity = u64::try_from(inner.arena_capacity).map_err(|_| OpError::Address)?;
-        let selected = select_in_place_plan(shape, plan, capacity, max_capacity)?;
+        let selected = select_in_place_plan(plan, capacity, max_capacity)?;
         let grows = selected.bytes() > capacity;
-        let selected_bytes = selected.bytes();
-        let first = Self::replan_with(inner, selected, grows);
-        if grows {
-            retry_regenerating(shape, Some(selected_bytes), first, |retry| {
-                Self::replan_with(inner, retry, true)
-            })
-        } else {
-            first
-        }
+        Self::replan_with(inner, selected, grows)
     }
 
     fn replan_with(
@@ -922,32 +873,16 @@ impl Device {
 }
 
 pub(crate) fn select_in_place_plan(
-    shape: &Shape,
     plan: ArenaPlan,
     capacity: u64,
     max_capacity: u64,
 ) -> Result<ArenaPlan, GpuError> {
-    if plan.bytes() <= capacity {
-        return Ok(plan);
-    }
-    let retry = tracing::info_span!("continuation.block.pre.arena_refit")
-        .in_scope(|| fits_regenerating(shape));
-    if let Ok(regen) = &retry {
-        if regen.bytes() <= capacity {
-            return Ok(regen.clone());
-        }
-    }
     let limit = capacity.max(max_capacity);
     if plan.bytes() <= limit {
         return Ok(plan);
     }
-    let peak = match retry {
-        Ok(regen) if regen.bytes() <= limit => return Ok(regen),
-        Ok(regen) => plan.bytes().min(regen.bytes()),
-        Err(_) => plan.bytes(),
-    };
     Err(Refusal::Exceeds {
-        peak,
+        peak: plan.bytes(),
         capacity: limit,
     }
     .into())
