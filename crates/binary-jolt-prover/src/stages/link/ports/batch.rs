@@ -219,44 +219,50 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
     }
     let families = ports.families().iter().map(|geometry| &geometry.family);
     let draws = draw_parameters(families, fields, transcript, vectors)?;
-    let targets: Vec<_> = ports
+    let jobs: Vec<_> = ports
         .families()
         .iter()
         .zip(witnesses)
-        .zip(&draws)
-        .map(|((geometry, witness), draws)| {
-            let fold = witness.bound.virtual_view.map_or(F128::zero(), |v| v.fold);
-            let values = member_targets(&geometry.family, draws, &witness.bound, &ClearDomain)
-                .map_err(super::port)?;
-            Ok((fold, values, &witness.records, witness.pushed))
-        })
-        .collect::<Result<Vec<_>, BinaryJoltProverError>>()?;
-    #[cfg(not(target_os = "zkvm"))]
-    let replays: Vec<_> = (0..ports.families().len()).map(|_| replay.take()).collect();
-    #[cfg(target_os = "zkvm")]
-    let replays = vec![(); ports.families().len()];
-    let parent = Span::current();
-    let dispatch = dispatcher::get_default(Clone::clone);
-    let built_families = ports
-        .families()
-        .par_iter()
-        .zip(targets)
         .zip(factored)
         .zip(&draws)
         .zip(links)
-        .zip(replays)
+        .map(
+            |((((geometry, witness), &factored_weights), draws), link)| {
+                let fold = witness.bound.virtual_view.map_or(F128::zero(), |v| v.fold);
+                let targets = member_targets(&geometry.family, draws, &witness.bound, &ClearDomain)
+                    .map_err(super::port)?;
+                #[cfg(not(target_os = "zkvm"))]
+                let replay_slot = replay.take();
+                #[cfg(target_os = "zkvm")]
+                let replay_slot = ();
+                Ok((
+                    geometry,
+                    fold,
+                    targets,
+                    &witness.records,
+                    witness.pushed,
+                    factored_weights,
+                    draws,
+                    link,
+                    replay_slot,
+                ))
+            },
+        )
+        .collect::<Result<Vec<_>, BinaryJoltProverError>>()?;
+    let parent = Span::current();
+    let dispatch = dispatcher::get_default(Clone::clone);
+    let built_families: Vec<Result<_, BinaryJoltProverError>> = jobs
+        .into_par_iter()
         .map(
             |(
-                (
-                    (
-                        (
-                            (geometry, (virtual_fold, targets, family_records, pushed)),
-                            &factored_weights,
-                        ),
-                        draws,
-                    ),
-                    link,
-                ),
+                geometry,
+                virtual_fold,
+                targets,
+                family_records,
+                pushed,
+                factored_weights,
+                draws,
+                link,
                 replay_slot,
             )| {
                 #[cfg(target_os = "zkvm")]
@@ -351,7 +357,7 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
                 Ok((provers, endpoint))
             },
         )
-        .collect::<Vec<Result<_, BinaryJoltProverError>>>();
+        .collect();
     let mut members: Vec<Box<dyn HostedProver>> = Vec::new();
     let mut endpoints = Vec::with_capacity(built_families.len());
     for entry in built_families {
