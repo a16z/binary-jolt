@@ -48,14 +48,15 @@ constexpr uint64_t kDecode = kScaled + kScaledFields;
 constexpr unsigned kMaxChunkDecodeFields = 2 * (kColumnsPerSheet + kMirrorChunks);
 constexpr unsigned kMaxDecodeSlots = 1u << (kDecodedRounds - 1);
 constexpr uint64_t kChunkDecode = kDecode;
-constexpr uint64_t kNibbleDecode = kChunkDecode + uint64_t(kMaxDecodeSlots) * kMaxChunkDecodeFields;
-constexpr uint64_t kNibbleLegFields = uint64_t(kMaxDecodeSlots) * kNibbleTable;
-constexpr unsigned kDecodeFields = 2 * kNibbleTable + kMaxChunkDecodeFields;
+constexpr uint64_t kNibbleDecode =
+    kChunkDecode + uint64_t(kMaxDecodeSlots) * kMaxChunkDecodeFields;
+constexpr uint64_t kNibbleLegFields = kNibbleTable;
 constexpr uint64_t kSource = kNibbleDecode + 2 * kNibbleLegFields;
 constexpr uint64_t kMirrorEndpoints = kSource + 15;
 constexpr uint64_t kColumns = kMirrorEndpoints + kMirrorChunks + 1;
 constexpr uint64_t kPoint = kColumns + kColumnsPerSheet;
-static_assert(kSource == kDecode + uint64_t(kMaxDecodeSlots) * kDecodeFields,
+static_assert(kColumns == kDecode + uint64_t(kMaxDecodeSlots) * kMaxChunkDecodeFields +
+                              2 * kNibbleTable + 15 + kMirrorChunks + 1,
               "compact decode regions match decode scratch");
 
 static_assert(kBlockThreads == kColumnsPerSheet, "one column per thread in the column reduction");
@@ -171,10 +172,8 @@ __device__ __forceinline__ unsigned nibble_leg_stride(const Source& s, unsigned 
   return unsigned(__popc(s.nibble_words[leg])) * 64u;
 }
 
-__device__ __forceinline__ const F128* nibble_decode(const Args& a, unsigned leg, unsigned slot) {
-  const Source& s = source(a);
-  return a.scratch + kNibbleDecode + leg * kNibbleLegFields +
-         uint64_t(slot) * nibble_leg_stride(s, leg);
+__device__ __forceinline__ const F128* nibble_decode(const Args& a, unsigned leg) {
+  return a.scratch + kNibbleDecode + leg * kNibbleLegFields;
 }
 
 __host__ __device__ inline uint64_t bank_a_fields(const Args& a, unsigned mirrors) {
@@ -260,15 +259,13 @@ __device__ void decode_tables(const Args& a, F128Mul mul) {
       const unsigned nib = entry - chunk_entries;
       const unsigned leg = nib >= nibble_entries0 ? 1u : 0u;
       const unsigned leg_entry = leg ? (nib - nibble_entries0) : nib;
-      const unsigned leg_stride = leg ? nibble_entries1 : nibble_entries0;
       const unsigned live_idx = leg_entry >> 6;
       const unsigned within = leg_entry & 63u;
       unsigned mask = s.nibble_words[leg];
       for (unsigned k = 0; k < live_idx; ++k) mask &= mask - 1;
       const unsigned word = unsigned(__ffs(mask)) - 1;
       const F128 v = scaled[kScaledNibbles + leg * kNibbleTable + 64u * word + within];
-      a.scratch[kNibbleDecode + leg * kNibbleLegFields + uint64_t(slot) * leg_stride + leg_entry] =
-          v;
+      a.scratch[kNibbleDecode + leg * kNibbleLegFields + leg_entry] = v;
     }
   }
 }
@@ -590,8 +587,8 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
     const Source& s = source(a);
     live0 = unsigned(__popc(s.nibble_words[0]));
     live1 = unsigned(__popc(s.nibble_words[1]));
-    const F128* const tbl0 = nibble_decode(a, 0, 0);
-    const F128* const tbl1 = nibble_decode(a, 1, 0);
+    const F128* const tbl0 = nibble_decode(a, 0);
+    const F128* const tbl1 = nibble_decode(a, 1);
     const unsigned total_bits = (live0 + live1) * 16u;
     for (unsigned idx = threadIdx.x; idx < total_bits; idx += kBlockThreads) {
       const unsigned slot = idx >> 4;
@@ -709,7 +706,8 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
               if (!chunk_pair_all_zero<Mode>(a, c, i)) lane_nz = true;
             }
           }
-          is_zero = valid && (pair_mask<P>(lane_nz, p_base) == 0u) && (low != 0u);
+          const unsigned nz = pair_mask<P>(lane_nz, p_base);
+          is_zero = valid && (nz == 0u) && (low != 0u);
         }
 
         if constexpr (Mode >= 0 && Mode <= 3) {
@@ -870,7 +868,8 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
               lane_nz = (l.xy != 0u);
             }
             if (side == 1u) {
-              side_active = live && (pair_mask<P>(lane_nz, p_base) != 0u);
+              const unsigned nz = pair_mask<P>(lane_nz, p_base);
+              side_active = live && (nz != 0u);
               if (__any_sync(0xffffffffu, live && !side_active)) {
                 F128 nv = zero();
                 if (live && !side_active && pt == 5u) nv = equality_low(a)[low].q4;
@@ -895,7 +894,8 @@ round_kernel(const __grid_constant__ Args a, F128Mul mul) {
             if (side == 1u) {
               bool lane_nz = false;
               if (live && pt < raw_n) lane_nz = !chunk_pair_all_zero<Mode>(a, c_base + pt, i);
-              side_active = live && (pair_mask<P>(lane_nz, p_base) != 0u);
+              const unsigned nz = pair_mask<P>(lane_nz, p_base);
+              side_active = live && (nz != 0u);
               if (__any_sync(0xffffffffu, live && !side_active)) {
                 F128 nv = zero();
                 if (live && !side_active && pt == 5u) nv = equality_low(a)[low].q4;

@@ -114,8 +114,8 @@ pub const SCALED_FIELDS: usize = MIRROR_CHUNKS + 5 + 2 + 2 * NIBBLE_TABLE;
 /// Contiguous chunk decode slots, stored separately from the nibble tables so
 /// decoded rounds keep chunk weights compact in L1.
 const CHUNK_DECODE_FIELDS: usize = (1 << (DECODED - 1)) * 2 * (SHEET_COLUMNS + MIRROR_CHUNKS);
-/// Compact live-word nibble decode slots for the two legs.
-const NIBBLE_DECODE_FIELDS: usize = (1 << (DECODED - 1)) * 2 * NIBBLE_TABLE;
+/// Compact live-word nibble decode tables for the two legs (one slot per leg).
+const NIBBLE_DECODE_FIELDS: usize = 2 * NIBBLE_TABLE;
 /// The unweighted and weighted decode tables, source map, and mirror endpoints.
 const DECODE_FIELDS: usize = CHUNK_DECODE_FIELDS + NIBBLE_DECODE_FIELDS + 15 + MIRROR_CHUNKS + 1;
 /// The 256 column sums.

@@ -205,7 +205,7 @@ __device__ __forceinline__ void accumulate_side(bool side_active, unsigned lane,
       if (pt < 3u && 2u * m + 1u < k) p_val = mul(p_val, rhs);
     }
     F128 q0 = shfl_lane(p_val, int(p_base + 0u));
-    F128 w_lane = (pt == 0u) ? smem_w[0] : smem_w[1];
+    F128 w_lane = (side_active && pt < 2u && k >= 1u) ? smem_w[pt] : zero();
     // L2: lane 0 -> p0*p1 (k >= 3), lanes 1..2 -> p2 * {w0, wd} (k >= 5).
     if (__any_sync(0xffffffffu, k >= 3u)) {
       const F128 pa = shfl_lane(p_val, int(p_base + (pt == 0u ? 0u : 2u)));
@@ -213,12 +213,13 @@ __device__ __forceinline__ void accumulate_side(bool side_active, unsigned lane,
       F128 l2 = zero();
       if (pt < 3u) {
         const bool do_mul = (pt == 0u) ? (k >= 3u) : (k >= 5u);
-        const F128 op_b = (pt == 0u) ? pb : smem_w[pt - 1u];
+        const F128 op_b = (pt == 0u) ? pb : ((side_active && k >= 1u) ? smem_w[pt - 1u] : zero());
         l2 = do_mul ? mul(pa, op_b) : (pt == 0u ? pa : op_b);
       }
       q0 = shfl_lane(l2, int(p_base + 0u));
       w_lane = shfl_lane(l2, int(p_base + (pt == 0u ? 1u : 2u)));
     }
+    __syncwarp();
     // L3: lanes 0..1 -> q0 * {w0, wd} (k >= 1).
     if (side_active && pt < 2u && k >= 1u) {
       smem_w[pt] = mul(q0, w_lane);
