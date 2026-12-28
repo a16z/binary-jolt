@@ -124,29 +124,42 @@ impl ChunkPublication<'_> {
     }
 
     /// Encodes a non-last chunk with `chunk_cap` as a placeholder count so the
-    /// invariant wire body is built during the base stream and bound in place
-    /// once the final chunk count is known.
+    /// invariant wire body is built during the base stream and bound once the final count arrives.
     pub(crate) fn encode_invariant(
         &self,
         index: usize,
         row: &RegistrationDescriptor,
     ) -> PipelineResult<(ChunkRequest, u32)> {
-        let chunk_cap = self.advice.n_max();
-        let index_u32 = u32::try_from(index)?;
-        if chunk_cap < 2 || index_u32.saturating_add(1) >= chunk_cap {
-            return Err(
-                format!("chunk {index} cannot use invariant placeholder {chunk_cap}").into(),
-            );
+        let cap = self.advice.n_max();
+        let idx = u32::try_from(index)?;
+        if cap < 2 || idx.saturating_add(1) >= cap {
+            return Err(format!("chunk {index} cannot use invariant placeholder {cap}").into());
         }
         let first = self.chunks.first().ok_or("missing first chunk")?;
-        let mask = u8::try_from(self.configuration.mask())?;
-        let request = self.encode_in_scope(index, chunk_cap, row)?;
-        verify_count_slots(&request, mask, first.log_K_ram, chunk_cap, index_u32)?;
-        Ok((request, chunk_cap))
+        let req = self.encode_in_scope(index, cap, row)?;
+        let mut hdr = [0_u8; 14];
+        hdr[0] = u8::try_from(self.configuration.mask())?;
+        hdr[1] = first.log_K_ram;
+        hdr[2..6].copy_from_slice(&cap.to_le_bytes());
+        hdr[6..10].copy_from_slice(&cap.to_le_bytes());
+        hdr[10..14].copy_from_slice(&idx.to_le_bytes());
+        let ctx_len = u64::try_from(req.context.len())?.to_le_bytes();
+        let req_hdr = REQUEST_CONTEXT_PREFIX + CONTEXT_HEADER_START;
+        if req.request.get(8..16) != Some(ctx_len.as_slice())
+            || req
+                .context
+                .get(CONTEXT_HEADER_START..CONTEXT_HEADER_START + 14)
+                != Some(&hdr[..])
+            || req.request.get(req_hdr..req_hdr + 14) != Some(&hdr[..])
+        {
+            return Err(
+                "chunk request header layout disagrees with invariant patch offsets".into(),
+            );
+        }
+        Ok((req, cap))
     }
 
-    /// Patches the final `chunk_count` into a pre-encoded non-last chunk request
-    /// and validates the resulting framed context and proof header.
+    /// Patches the final `chunk_count` into a pre-encoded non-last chunk request and validates it.
     pub(crate) fn bind_invariant_count(
         request: &mut ChunkRequest,
         index: usize,
@@ -157,19 +170,17 @@ impl ChunkPublication<'_> {
             return Err(format!("chunk {index} cannot bind count {count}").into());
         }
         let bytes = count.to_le_bytes();
-        request
-            .context
-            .get_mut(CONTEXT_COUNT_OFFSET..CONTEXT_COUNT_OFFSET + 4)
-            .ok_or("missing context chunk_count slot")?
-            .copy_from_slice(&bytes);
-        request
-            .request
-            .get_mut(
-                REQUEST_CONTEXT_PREFIX + CONTEXT_COUNT_OFFSET
-                    ..REQUEST_CONTEXT_PREFIX + CONTEXT_COUNT_OFFSET + 4,
-            )
-            .ok_or("missing request chunk_count slot")?
-            .copy_from_slice(&bytes);
+        for (buf, off) in [
+            (&mut request.context, CONTEXT_COUNT_OFFSET),
+            (
+                &mut request.request,
+                REQUEST_CONTEXT_PREFIX + CONTEXT_COUNT_OFFSET,
+            ),
+        ] {
+            buf.get_mut(off..off + 4)
+                .ok_or("missing chunk_count slot")?
+                .copy_from_slice(&bytes);
+        }
         let _ = request
             .parse()
             .map_err(|code| format!("could not bind chunk {index} count ({code})"))?;
@@ -180,36 +191,6 @@ impl ChunkPublication<'_> {
 const CONTEXT_HEADER_START: usize = 8 + 32;
 const CONTEXT_COUNT_OFFSET: usize = CONTEXT_HEADER_START + 2 + 4;
 const REQUEST_CONTEXT_PREFIX: usize = 16;
-
-fn verify_count_slots(
-    request: &ChunkRequest,
-    mask: u8,
-    genesis_log_ram: u8,
-    chunk_cap: u32,
-    index: u32,
-) -> PipelineResult<()> {
-    let mut expected = [0_u8; 14];
-    expected[0] = mask;
-    expected[1] = genesis_log_ram;
-    expected[2..6].copy_from_slice(&chunk_cap.to_le_bytes());
-    expected[6..10].copy_from_slice(&chunk_cap.to_le_bytes());
-    expected[10..14].copy_from_slice(&index.to_le_bytes());
-    let context_len = u64::try_from(request.context.len())?.to_le_bytes();
-    let context_header = request
-        .context
-        .get(CONTEXT_HEADER_START..CONTEXT_HEADER_START + expected.len());
-    let request_header = request.request.get(
-        REQUEST_CONTEXT_PREFIX + CONTEXT_HEADER_START
-            ..REQUEST_CONTEXT_PREFIX + CONTEXT_HEADER_START + expected.len(),
-    );
-    if request.request.get(8..16) != Some(context_len.as_slice())
-        || context_header != Some(expected.as_slice())
-        || request_header != Some(expected.as_slice())
-    {
-        return Err("chunk request header layout disagrees with invariant patch offsets".into());
-    }
-    Ok(())
-}
 
 #[cfg(test)]
 mod tests {

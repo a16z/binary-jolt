@@ -3,7 +3,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender},
-        Arc, Condvar, Mutex,
+        Arc, Mutex,
     },
     thread::{self, Builder as ThreadBuilder, Scope, ScopedJoinHandle},
 };
@@ -18,7 +18,7 @@ use binary_jolt_verifier::{
     verifier::check_packed_child_with_header,
 };
 use sha2::{Digest, Sha256};
-use tracing::{dispatcher, Dispatch, Span};
+use tracing::{dispatcher, Span};
 
 use super::{
     node_input_send, over_budget,
@@ -31,7 +31,7 @@ use crate::{
     continuation::{KeyRoute, Request},
     memory::NODE_ADVICE_BYTES,
     node::{LeafPreparation, NodeResult},
-    node_rows::{estimate_node_rows_lower_bound, host_row_cap, ChildRowShape},
+    node_rows::{estimate_node_rows, host_row_cap, ChildRowShape},
     recursion_union::{blob, Child, ADMISSION, FRAME},
 };
 
@@ -62,32 +62,27 @@ impl ChildAdvice {
             *self = Self::Resolved(rx.recv().ok().flatten());
         }
         match self {
-            Self::Resolved(entry) => entry.as_ref().map(Arc::clone),
+            Self::Resolved(entry) => entry.clone(),
             Self::Pending(_) => None,
         }
     }
 }
 
 fn observe_child(
-    header: &Header<'_>,
-    row: &RegistrationDescriptor,
-    proof_bytes: usize,
-    cert_bytes: usize,
-) -> ([u8; 32], [u8; 32], ChildRowShape) {
-    let native = native_key(
-        row,
-        header.log_T().get(),
-        header.log_K_ram(),
-        header.records(),
-    );
-    let plan = plan_key(native, header.records());
-    let shape = ChildRowShape::from_records(
-        header.log_T().get(),
-        header.records(),
-        proof_bytes,
-        cert_bytes,
-    );
-    (native, plan, shape)
+    h: &Header<'_>,
+    r: &RegistrationDescriptor,
+    proof: usize,
+    cert: usize,
+) -> CachedChildAdvice {
+    let log_T = h.log_T().get();
+    let native_key = native_key(r, log_T, h.log_K_ram(), h.records());
+    CachedChildAdvice {
+        descriptor: None,
+        verifier_advice: Vec::new(),
+        native_key,
+        plan_key: plan_key(native_key, h.records()),
+        row_shape: ChildRowShape::from_records(log_T, h.records(), proof, cert),
+    }
 }
 
 pub(super) fn compute_base_child_advice(
@@ -97,40 +92,36 @@ pub(super) fn compute_base_child_advice(
     if base_admission.policy().continuation == ContinuationPolicy::RequireCertified {
         return Err(ADMISSION);
     }
-    let request = Request::parse_embedded(request_bytes, |_| Ok(()))?;
-    let descriptor = base_admission
-        .continuation_advice_row(request.configuration)
+    let req = Request::parse_embedded(request_bytes, |_| Ok(()))?;
+    let desc = base_admission
+        .continuation_advice_row(req.configuration)
         .ok_or(ADMISSION)?
         .encode();
-    let cert_bytes = request.incoming.as_ref().map_or(0, |p| p.certificate.len());
-    let mut observed = None;
-    let ((), verifier_advice) = record_verifier_advice(ChildKind::Base, FRAME, || {
-        request.with_admission(KeyRoute::Framed(base_admission), |preprocessing, common| {
+    let cert = req.incoming.as_ref().map_or(0, |p| p.certificate.len());
+    let mut obs = None;
+    let ((), advice) = record_verifier_advice(ChildKind::Base, FRAME, || {
+        req.with_admission(KeyRoute::Framed(base_admission), |prep, common| {
             check_packed_child_with_header(
-                request.proof,
-                &preprocessing,
-                &request.statement,
+                req.proof,
+                &prep,
+                &req.statement,
                 Some(common),
                 true,
-                |header, row| {
-                    observed = Some(observe_child(header, row, request.proof.len(), cert_bytes));
+                |h, r| {
+                    obs = Some(observe_child(h, r, req.proof.len(), cert));
                 },
             )
             .map_err(|_| FRAME)
         })?
     })?;
-    if let Some(port) = request.incoming.as_ref() {
+    if let Some(port) = req.incoming.as_ref() {
         let _ = SnapshotCertificateBytes::from_bytes(port.request.snapshot.n(), port.certificate)
             .map_err(|_| FRAME)?;
     }
-    let (native_key, plan_key, row_shape) = observed.ok_or(FRAME)?;
-    Ok(CachedChildAdvice {
-        descriptor: Some(descriptor),
-        verifier_advice,
-        native_key,
-        plan_key,
-        row_shape,
-    })
+    let mut entry = obs.ok_or(FRAME)?;
+    entry.descriptor = Some(desc);
+    entry.verifier_advice = advice;
+    Ok(entry)
 }
 
 fn compute_recursive_child_advice(
@@ -138,11 +129,11 @@ fn compute_recursive_child_advice(
     node_admission: &Admission,
 ) -> Result<CachedChildAdvice, u64> {
     let child = Child::parse(frame_bytes)?;
-    let mut observed = None;
-    let ((), verifier_advice) = record_verifier_advice(ChildKind::Recursive, FRAME, || {
+    let mut obs = None;
+    let ((), advice) = record_verifier_advice(ChildKind::Recursive, FRAME, || {
         child.with_node_using(
             node_admission,
-            |preprocessing| preprocessing,
+            |p| p,
             |node| {
                 check_packed_child_with_header(
                     node.proof,
@@ -150,165 +141,148 @@ fn compute_recursive_child_advice(
                     node.statement,
                     None,
                     false,
-                    |header, row| {
-                        observed = Some(observe_child(header, row, node.proof.len(), 0));
+                    |h, r| {
+                        obs = Some(observe_child(h, r, node.proof.len(), 0));
                     },
                 )
                 .map_err(|_| FRAME)
             },
         )
     })?;
-    let (native_key, plan_key, row_shape) = observed.ok_or(FRAME)?;
-    Ok(CachedChildAdvice {
-        descriptor: None,
-        verifier_advice,
-        native_key,
-        plan_key,
-        row_shape,
-    })
+    let mut entry = obs.ok_or(FRAME)?;
+    entry.verifier_advice = advice;
+    Ok(entry)
 }
 
-enum AdviceSlot {
-    Pending,
-    Ready(Arc<CachedChildAdvice>),
-    Unavailable,
-}
-
-/// Slot table of base-chunk advice filled asynchronously during the base stream.
+/// Per-chunk advice slots backed by one-shot channels filled by [`AdviceWorker`].
 pub(super) struct BaseAdviceCache {
-    slots: Mutex<Vec<AdviceSlot>>,
-    ready: Condvar,
-    closed: AtomicBool,
+    slots: Mutex<Vec<Option<Arc<Mutex<ChildAdvice>>>>>,
+    panicked: Arc<AtomicBool>,
 }
 
 impl BaseAdviceCache {
-    fn new() -> Self {
-        Self {
-            slots: Mutex::new(Vec::new()),
-            ready: Condvar::new(),
-            closed: AtomicBool::new(false),
-        }
-    }
-
-    fn set(&self, index: usize, slot: AdviceSlot, notify: bool) {
+    fn insert(&self, index: usize, advice: ChildAdvice) {
         if let Ok(mut slots) = self.slots.lock() {
             if slots.len() <= index {
-                slots.resize_with(index + 1, || AdviceSlot::Pending);
+                slots.resize_with(index + 1, || None);
             }
-            if let Some(target) = slots.get_mut(index) {
-                *target = slot;
-            }
-            if notify {
-                self.ready.notify_all();
+            if let Some(slot) = slots.get_mut(index) {
+                *slot = Some(Arc::new(Mutex::new(advice)));
             }
         }
     }
 
-    fn close(&self) {
-        self.closed.store(true, Ordering::Release);
-        if let Ok(_guard) = self.slots.lock() {
-            self.ready.notify_all();
-        }
+    pub(super) fn get(&self, index: usize) -> Option<Arc<CachedChildAdvice>> {
+        let cell = self.slots.lock().ok()?.get(index)?.clone()?;
+        let entry = cell.lock().ok()?.resolve();
+        entry
     }
 
-    pub(super) fn get_or_wait(&self, index: usize) -> Option<Arc<CachedChildAdvice>> {
-        let mut slots = self.slots.lock().ok()?;
-        loop {
-            match slots.get(index) {
-                Some(AdviceSlot::Ready(entry)) => return Some(Arc::clone(entry)),
-                Some(AdviceSlot::Pending) if !self.closed.load(Ordering::Acquire) => {
-                    slots = self.ready.wait(slots).ok()?;
-                }
-                _ => return None,
-            }
+    pub(super) fn is_panicked(&self) -> bool {
+        self.panicked.load(Ordering::Acquire)
+    }
+}
+
+struct PanicGuard<'a>(&'a AtomicBool);
+impl Drop for PanicGuard<'_> {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            self.0.store(true, Ordering::Release);
         }
     }
 }
 
-enum AdviceJob {
-    Base {
-        index: usize,
-        request: Vec<u8>,
-    },
-    Recursive {
-        frame: Vec<u8>,
-        reply: SyncSender<Option<Arc<CachedChildAdvice>>>,
-    },
+fn join_or_unwind<T>(handle: Option<ScopedJoinHandle<'_, T>>) {
+    if let Some(Err(payload)) = handle.map(ScopedJoinHandle::join) {
+        if !thread::panicking() {
+            resume_unwind(payload);
+        }
+    }
 }
+
+type AdviceJob = (bool, Vec<u8>, SyncSender<Option<Arc<CachedChildAdvice>>>);
 
 /// Single background worker pre-computing base and recursive child advice off the critical path.
-pub(super) struct AdviceWorker {
+pub(super) struct AdviceWorker<'scope> {
     cache: Arc<BaseAdviceCache>,
     stop: Arc<AtomicBool>,
     tx: Option<SyncSender<AdviceJob>>,
+    handle: Option<ScopedJoinHandle<'scope, ()>>,
 }
 
-impl AdviceWorker {
-    pub(super) fn spawn<'scope, 'env>(
+impl<'scope> AdviceWorker<'scope> {
+    pub(super) fn spawn<'env>(
         scope: &'scope Scope<'scope, 'env>,
         base_admission: &'env Admission,
         node_admission: &'env Admission,
     ) -> Self {
-        let cache = Arc::new(BaseAdviceCache::new());
+        Self::spawn_with(scope, move |is_base, bytes| {
+            if is_base {
+                compute_base_child_advice(bytes, base_admission).ok()
+            } else {
+                compute_recursive_child_advice(bytes, node_admission).ok()
+            }
+        })
+    }
+
+    fn spawn_with<'env>(
+        scope: &'scope Scope<'scope, 'env>,
+        compute: impl Fn(bool, &[u8]) -> Option<CachedChildAdvice> + Send + 'env,
+    ) -> Self {
+        let panicked = Arc::new(AtomicBool::new(false));
+        let cache = Arc::new(BaseAdviceCache {
+            slots: Mutex::new(Vec::new()),
+            panicked: Arc::clone(&panicked),
+        });
         let stop = Arc::new(AtomicBool::new(false));
-        let tx = if rayon::current_thread_index().is_none() {
-            let (tx, rx) = mpsc::sync_channel::<AdviceJob>(MAX_ADVICE_AHEAD);
-            let worker_cache = Arc::clone(&cache);
-            let worker_stop = Arc::clone(&stop);
-            let dispatcher = dispatcher::get_default(Clone::clone);
-            ThreadBuilder::new()
-                .name("jolt-node-advice".to_owned())
-                .spawn_scoped(scope, move || {
-                    dispatcher::with_default(&dispatcher, || {
-                        for job in rx {
-                            if worker_stop.load(Ordering::Acquire) {
-                                break;
-                            }
-                            match job {
-                                AdviceJob::Base { index, request } => {
-                                    let slot = compute_base_child_advice(&request, base_admission)
-                                        .map_or(AdviceSlot::Unavailable, |entry| {
-                                            AdviceSlot::Ready(Arc::new(entry))
-                                        });
-                                    worker_cache.set(index, slot, true);
+        let (tx, handle) = rayon::current_thread_index()
+            .is_none()
+            .then(|| {
+                let (tx, rx) = mpsc::sync_channel::<AdviceJob>(MAX_ADVICE_AHEAD);
+                let worker_stop = Arc::clone(&stop);
+                let disp = dispatcher::get_default(Clone::clone);
+                ThreadBuilder::new()
+                    .name("jolt-node-advice".to_owned())
+                    .spawn_scoped(scope, move || {
+                        let _outer = PanicGuard(&panicked);
+                        dispatcher::with_default(&disp, || {
+                            for (is_base, bytes, reply) in rx {
+                                if worker_stop.load(Ordering::Acquire) {
+                                    break;
                                 }
-                                AdviceJob::Recursive { frame, reply } => {
-                                    let entry =
-                                        compute_recursive_child_advice(&frame, node_admission)
-                                            .ok()
-                                            .map(Arc::new);
-                                    let _ = reply.send(entry);
-                                }
+                                // Drop guard before reply so waking waiters see panicked == true.
+                                let _guard = PanicGuard(&panicked);
+                                let _ = reply.send(compute(is_base, &bytes).map(Arc::new));
                             }
-                        }
-                        worker_cache.close();
-                    });
-                })
-                .ok()
-                .map(|_| tx)
-        } else {
-            None
-        };
-        if tx.is_none() {
-            cache.close();
+                        });
+                    })
+                    .ok()
+                    .map(|h| (tx, h))
+            })
+            .flatten()
+            .unzip();
+        Self {
+            cache,
+            stop,
+            tx,
+            handle,
         }
-        Self { cache, stop, tx }
+    }
+
+    fn submit(&self, is_base: bool, bytes: Vec<u8>) -> Option<ChildAdvice> {
+        let (reply, rx) = mpsc::sync_channel(1);
+        self.tx.as_ref()?.try_send((is_base, bytes, reply)).ok()?;
+        Some(ChildAdvice::Pending(rx))
     }
 
     pub(super) fn submit_base(&self, index: usize, request: Vec<u8>) {
-        let Some(tx) = &self.tx else { return };
-        self.cache.set(index, AdviceSlot::Pending, false);
-        if tx.try_send(AdviceJob::Base { index, request }).is_err() {
-            self.cache.set(index, AdviceSlot::Unavailable, true);
+        if let Some(advice) = self.submit(true, request) {
+            self.cache.insert(index, advice);
         }
     }
 
     pub(super) fn submit_recursive(&self, frame: Vec<u8>) -> Option<ChildAdvice> {
-        let tx = self.tx.as_ref()?;
-        let (reply, rx) = mpsc::sync_channel(1);
-        tx.try_send(AdviceJob::Recursive { frame, reply })
-            .ok()
-            .map(|()| ChildAdvice::Pending(rx))
+        self.submit(false, frame)
     }
 
     pub(super) fn base_cache(&self) -> Arc<BaseAdviceCache> {
@@ -318,7 +292,17 @@ impl AdviceWorker {
     pub(super) fn cancel(&mut self) {
         self.stop.store(true, Ordering::Release);
         drop(self.tx.take());
-        self.cache.close();
+    }
+
+    pub(super) fn finish(&mut self) {
+        self.cancel();
+        join_or_unwind(self.handle.take());
+    }
+}
+
+impl Drop for AdviceWorker<'_> {
+    fn drop(&mut self) {
+        self.finish();
     }
 }
 
@@ -329,75 +313,70 @@ fn frame_cached_advice(
     context: &[u8],
     attempt: &mut NodeAttempt,
 ) -> NodeResult<NodeInput> {
-    let _ = NodeChildren::new(kind, bodies.len()).map_err(|_| PackError::from(FRAME))?;
+    let err = || PackError::from(FRAME);
+    let _ = NodeChildren::new(kind, bodies.len()).map_err(|_| err())?;
     if bodies.len() != cached.len() {
-        return Err(PackError::from(FRAME).into());
+        return Err(err().into());
     }
-    let tag = match kind {
-        ChildKind::Base => BASE_TAG,
-        ChildKind::Recursive => RECURSIVE_TAG,
+    let tag = if kind == ChildKind::Base {
+        BASE_TAG
+    } else {
+        RECURSIVE_TAG
     };
+    let align = |n: usize| n.checked_next_multiple_of(BLOB_ALIGNMENT);
     let mut item_lens = [0_usize; MAX_GROUP_SIZE];
     let mut shapes = Vec::with_capacity(bodies.len());
     let mut bytes = (bodies.len() + 1)
         .checked_mul(size_of::<u64>())
-        .ok_or_else(|| PackError::from(FRAME))?;
-    for (index, (&body, entry)) in bodies.iter().zip(cached).enumerate() {
-        let desc_bytes = if kind == ChildKind::Base && index == 0 {
-            let desc = entry
-                .descriptor
-                .as_deref()
-                .ok_or_else(|| PackError::from(FRAME))?;
-            if desc.len() > MAX_DESCRIPTOR_BYTES {
-                return Err(PackError::from(FRAME).into());
+        .ok_or_else(err)?;
+    for (i, (&body, entry)) in bodies.iter().zip(cached).enumerate() {
+        let desc = if kind == ChildKind::Base && i == 0 {
+            let d = entry.descriptor.as_deref().ok_or_else(err)?;
+            if d.len() > MAX_DESCRIPTOR_BYTES {
+                return Err(err().into());
             }
-            8 + desc.len().next_multiple_of(BLOB_ALIGNMENT)
+            8 + d.len().next_multiple_of(BLOB_ALIGNMENT)
         } else {
             0
         };
         let item_len = ITEM_HEADER_BYTES
-            .checked_add(desc_bytes)
-            .and_then(|n| n.checked_add(body.len().checked_next_multiple_of(BLOB_ALIGNMENT)?))
-            .and_then(|n| {
-                n.checked_add(
-                    entry
-                        .verifier_advice
-                        .len()
-                        .checked_next_multiple_of(BLOB_ALIGNMENT)?,
-                )
-            })
-            .ok_or_else(|| PackError::from(FRAME))?;
-        item_lens[index] = item_len;
-        bytes = bytes
-            .checked_add(item_len)
-            .ok_or_else(|| PackError::from(FRAME))?;
-        attempt.child_keys[index] = Some(entry.native_key);
-        attempt.plan_keys[index] = Some(entry.plan_key);
+            .checked_add(desc)
+            .and_then(|n| n.checked_add(align(body.len())?))
+            .and_then(|n| n.checked_add(align(entry.verifier_advice.len())?))
+            .ok_or_else(err)?;
+        item_lens[i] = item_len;
+        bytes = bytes.checked_add(item_len).ok_or_else(err)?;
+        attempt.child_keys[i] = Some(entry.native_key);
+        attempt.plan_keys[i] = Some(entry.plan_key);
         shapes.push(entry.row_shape);
     }
     if bytes > NODE_ADVICE_BYTES {
         return Err(PackError::AboveCap { bytes }.into());
     }
     let mut frame = Vec::new();
-    frame
-        .try_reserve_exact(bytes)
-        .map_err(|_| PackError::from(FRAME))?;
+    frame.try_reserve_exact(bytes).map_err(|_| err())?;
     frame.extend_from_slice(&(bodies.len() as u64).to_le_bytes());
-    for &item_len in &item_lens[..bodies.len()] {
-        frame.extend_from_slice(&(item_len as u64).to_le_bytes());
+    for &len in &item_lens[..bodies.len()] {
+        frame.extend_from_slice(&(len as u64).to_le_bytes());
     }
-    for (index, (&body, entry)) in bodies.iter().zip(cached).enumerate() {
+    for (i, (&body, entry)) in bodies.iter().zip(cached).enumerate() {
         frame.extend_from_slice(&tag.to_le_bytes());
-        if kind == ChildKind::Base && index == 0 {
-            if let Some(desc) = entry.descriptor.as_deref() {
-                blob(&mut frame, desc);
+        if kind == ChildKind::Base && i == 0 {
+            if let Some(d) = entry.descriptor.as_deref() {
+                blob(&mut frame, d);
             }
         }
         blob(&mut frame, body);
         blob(&mut frame, &entry.verifier_advice);
     }
-    attempt.distinct_plan_keys = count_distinct_plan_keys(&attempt.plan_keys[..bodies.len()]);
-    attempt.estimated_rows = Some(estimate_node_rows_lower_bound(&shapes));
+    attempt.distinct_plan_keys = Some(
+        cached
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| !cached[..*i].iter().any(|p| p.plan_key == e.plan_key))
+            .count(),
+    );
+    attempt.estimated_rows = Some(estimate_node_rows(&shapes));
     attempt.advice_bytes = Some(frame.len());
     node_input_send(context, attempt.interval.clone(), frame)
 }
@@ -435,15 +414,6 @@ fn plan_key(native: [u8; 32], records: &RecordEntries) -> [u8; 32] {
         hash.update(entry.capacity().to_le_bytes());
     }
     hash.finalize().into()
-}
-
-fn count_distinct_plan_keys(keys: &[Option<[u8; 32]>]) -> Option<usize> {
-    keys.iter().all(Option::is_some).then(|| {
-        keys.iter()
-            .enumerate()
-            .filter(|(i, key)| !keys[..*i].contains(key))
-            .count()
-    })
 }
 
 /// Measurements for one attempt, including framing and any failed phase.
@@ -487,14 +457,15 @@ impl NodeAttempt {
         }
     }
 
-    /// Pre-attempt row estimate paired with the actual (or cap-stopped) expanded rows.
+    /// Pre-attempt heuristic estimate paired with completed expanded rows (`None` for cap-stopped traces).
     pub fn estimated_vs_actual_rows(&self) -> Option<(usize, usize)> {
-        Some((self.estimated_rows?, self.expanded_rows?))
+        (!self.rows_lower_bound)
+            .then(|| self.estimated_rows.zip(self.expanded_rows))
+            .flatten()
     }
 }
 
-struct PreparedJob<R> {
-    id: NodeId,
+struct PreparedWork<R> {
     attempt: NodeAttempt,
     children: Vec<Output>,
     outcome: PreparedOutcome<R>,
@@ -503,133 +474,171 @@ struct PreparedJob<R> {
 enum PreparedOutcome<R> {
     Ready(R),
     NeedsFullPrepare(NodeInput),
-    Failed {
-        phase: &'static str,
-        error: Box<dyn Error + Send + Sync>,
-    },
+    Failed(&'static str, Box<dyn Error + Send + Sync>),
 }
 
-fn cancelled_outcome<R>() -> PreparedOutcome<R> {
-    PreparedOutcome::Failed {
-        phase: "cancelled",
-        error: "early leaf cancelled".into(),
-    }
-}
-
-/// A first base leaf already preparing on a CPU worker before `recursion.nodes` begins.
-pub(super) struct EarlyLeafHandle<'scope, R> {
-    pub(super) interval: Range<usize>,
-    cancel: Arc<AtomicBool>,
-    handle: Option<ScopedJoinHandle<'scope, (NodeAttempt, PreparedOutcome<R>)>>,
-}
-
-impl<R> EarlyLeafHandle<'_, R> {
-    pub(super) fn cancel(&self) {
-        self.cancel.store(true, Ordering::Release);
-    }
-
-    fn join(mut self) -> (NodeAttempt, PreparedOutcome<R>) {
-        let Some(handle) = self.handle.take() else {
-            return (NodeAttempt::default(), cancelled_outcome());
-        };
-        match handle.join() {
-            Ok(prepared) => prepared,
-            Err(payload) => resume_unwind(payload),
-        }
-    }
-}
-
-impl<R> Drop for EarlyLeafHandle<'_, R> {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Release);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-/// Spawns CPU packing and preparation for the first base leaf while the base stream
-/// finishes teardown and composition. Emits no events and touches no GPU state.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "early worker borrows only scope-lifetime inputs without borrowing Run or Driver"
-)]
-pub(super) fn spawn_early_base_leaf<'scope, 'env, P: NodeProver>(
-    scope: &'scope Scope<'scope, 'env>,
+/// A node already packing and preparing on a background CPU thread.
+pub(super) struct PreparedHandle<'scope, R> {
     interval: Range<usize>,
-    leaf_requests: Vec<Vec<u8>>,
-    context: Vec<u8>,
+    cancel: Arc<AtomicBool>,
+    handle: Option<ScopedJoinHandle<'scope, PreparedWork<R>>>,
+}
+
+impl<R> PreparedHandle<'_, R> {
+    fn cancel(&self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+
+    fn join(mut self) -> PreparedWork<R> {
+        match self.handle.take() {
+            Some(h) => h.join().unwrap_or_else(|p| resume_unwind(p)),
+            None => PreparedWork {
+                attempt: NodeAttempt {
+                    interval: self.interval.clone(),
+                    ..NodeAttempt::default()
+                },
+                children: Vec::new(),
+                outcome: PreparedOutcome::Failed("cancelled", "prepared node cancelled".into()),
+            },
+        }
+    }
+}
+
+impl<R> Drop for PreparedHandle<'_, R> {
+    fn drop(&mut self) {
+        self.cancel();
+        join_or_unwind(self.handle.take());
+    }
+}
+
+type SpeculativeHandle<'scope, R> = (Range<usize>, PreparedHandle<'scope, R>);
+struct Pending<'scope, R>(NodeId, bool, bool, PreparedHandle<'scope, R>);
+
+/// Early first-leaf CPU preparation, optionally paired with a speculative left half.
+pub(super) struct EarlyStart<'scope, R> {
+    first: PreparedHandle<'scope, R>,
+    spec: Option<SpeculativeHandle<'scope, R>>,
+}
+
+impl<R> EarlyStart<'_, R> {
+    pub(super) fn cancel(&self) {
+        self.first.cancel();
+        if let Some((_, spec)) = self.spec.as_ref() {
+            spec.cancel();
+        }
+    }
+}
+
+pub(super) struct EarlyContext<'env, I> {
+    pub(super) image: &'env I,
+    pub(super) base_admission: &'env Admission,
+    pub(super) base_advice: Arc<BaseAdviceCache>,
+    pub(super) parent_span: Span,
+}
+
+fn predict_base_overflow(shapes: &[ChildRowShape], interval: &Range<usize>) -> bool {
+    interval.len() >= 2
+        && shapes
+            .get(interval.clone())
+            .is_some_and(|group| estimate_node_rows(group) > host_row_cap())
+}
+
+fn spawn_worker<'scope, 'env, P: NodeProver>(
+    scope: &'scope Scope<'scope, 'env>,
+    name: &str,
+    job: DagJob,
     image: &'env P::Image,
-    base_admission: &'env Admission,
-    base_advice: Arc<BaseAdviceCache>,
-    parent_span: Span,
-) -> Option<EarlyLeafHandle<'scope, P::Request>>
+    parent: Span,
+    prepare_fn: LeafPreparation<P::Image, P::Request>,
+    pack: impl FnOnce(&mut NodeAttempt, &mut [Output]) -> NodeResult<NodeInput> + Send + 'env,
+) -> Option<PreparedHandle<'scope, P::Request>>
 where
     P::Request: 'scope,
 {
-    if rayon::current_thread_index().is_some() {
-        return None;
-    }
-    let prepare_fn = P::prepare_ahead(None)?;
+    let interval = job.interval.clone();
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = Arc::clone(&cancel);
-    let dispatcher = dispatcher::get_default(Clone::clone);
-    let worker_interval = interval.clone();
+    let disp = dispatcher::get_default(Clone::clone);
     let handle = ThreadBuilder::new()
-        .name("jolt-node-early".to_owned())
+        .name(name.to_owned())
         .spawn_scoped(scope, move || {
-            dispatcher::with_default(&dispatcher, || {
-                let mut attempt = NodeAttempt {
-                    interval: worker_interval.clone(),
-                    ..NodeAttempt::default()
-                };
-                if worker_cancel.load(Ordering::Acquire) {
-                    return (attempt, cancelled_outcome());
-                }
-                let packed = tracing::info_span!(
-                    parent: &parent_span,
-                    "recursion.node.pack",
-                    start = worker_interval.start,
-                    end = worker_interval.end,
-                )
-                .in_scope(|| {
-                    let refs: Vec<&[u8]> = leaf_requests.iter().map(Vec::as_slice).collect();
-                    pack_base_slice(
-                        &worker_interval,
-                        &refs,
-                        base_admission,
-                        Some(base_advice.as_ref()),
-                        &context,
-                        &mut attempt,
-                    )
-                });
-                drop(leaf_requests);
-                let outcome = match packed {
-                    Err(error) => PreparedOutcome::Failed {
-                        phase: "pack",
-                        error,
-                    },
-                    Ok(_) if worker_cancel.load(Ordering::Acquire) => cancelled_outcome(),
-                    Ok(input) => prepare_input::<P>(image, input, &parent_span, prepare_fn, true),
-                };
-                (attempt, outcome)
+            dispatcher::with_default(&disp, || {
+                run_prepare::<P>(job, Some(&worker_cancel), image, &parent, prepare_fn, pack)
             })
         })
         .ok()?;
-    Some(EarlyLeafHandle {
+    Some(PreparedHandle {
         interval,
         cancel,
         handle: Some(handle),
     })
 }
 
+/// Spawns early CPU preparation for `interval` and, when `shapes` predicts overflow,
+/// speculative left-half preparation for `interval.start..mid`.
+pub(super) fn spawn_early_leaves<'scope, 'env, P: NodeProver>(
+    scope: &'scope Scope<'scope, 'env>,
+    interval: Range<usize>,
+    chunks: &[ChunkRequest],
+    shapes: &[ChildRowShape],
+    context: &[u8],
+    ctx: EarlyContext<'env, P::Image>,
+) -> Option<EarlyStart<'scope, P::Request>>
+where
+    P::Request: 'scope,
+{
+    let prepare_fn = rayon::current_thread_index()
+        .is_none()
+        .then(|| P::prepare_ahead(None))
+        .flatten()?;
+    let spawn_one = |name: &str, range: Range<usize>| {
+        let requests: Vec<Vec<u8>> = chunks
+            .get(range.clone())?
+            .iter()
+            .map(|c| c.request.clone())
+            .collect();
+        let (owned_ctx, advice) = (context.to_vec(), Arc::clone(&ctx.base_advice));
+        let job = DagJob {
+            interval: range,
+            retry: false,
+            children: Vec::new(),
+            can_split: false,
+        };
+        spawn_worker::<P>(
+            scope,
+            name,
+            job,
+            ctx.image,
+            ctx.parent_span.clone(),
+            prepare_fn,
+            move |a, _| {
+                let refs: Vec<&[u8]> = requests.iter().map(Vec::as_slice).collect();
+                pack_base_slice(&refs, ctx.base_admission, Some(&advice), &owned_ctx, a)
+            },
+        )
+    };
+    let first = spawn_one("jolt-node-early", interval.clone())?;
+    let spec = predict_base_overflow(shapes, &interval)
+        .then(|| {
+            spawn_one(
+                "jolt-node-spec",
+                interval.start..(interval.start + interval.len() / 2),
+            )
+            .map(|h| (interval, h))
+        })
+        .flatten();
+    Some(EarlyStart { first, spec })
+}
+
 struct SharedInputs<'a, I> {
     chunks: &'a [ChunkRequest],
+    chunk_shapes: &'a [ChildRowShape],
     base_admission: &'a Admission,
     node_admission: &'a Admission,
     context: &'a [u8],
     image: &'a I,
     base_advice: Option<&'a BaseAdviceCache>,
+    tree: &'a Span,
 }
 
 impl<I> Clone for SharedInputs<'_, I> {
@@ -637,74 +646,44 @@ impl<I> Clone for SharedInputs<'_, I> {
         *self
     }
 }
-
 impl<I> Copy for SharedInputs<'_, I> {}
 
-fn is_reduced_cap_overflow(error: &(dyn Error + 'static)) -> bool {
-    matches!(
-        error.downcast_ref::<NodeRowsError>(),
-        Some(NodeRowsError::AboveCap { cap, .. }) if *cap < host_row_cap()
-    )
-}
-
-fn join_prepare<R>(handle: ScopedJoinHandle<'_, PreparedJob<R>>) -> PreparedJob<R> {
-    match handle.join() {
-        Ok(prepared) => prepared,
-        Err(payload) => resume_unwind(payload),
+fn resolve_advice(
+    cached: Option<Arc<CachedChildAdvice>>,
+    base_advice: Option<&BaseAdviceCache>,
+    compute: impl FnOnce() -> Result<CachedChildAdvice, u64>,
+) -> NodeResult<Arc<CachedChildAdvice>> {
+    match cached {
+        Some(entry) => Ok(entry),
+        None if base_advice.is_some_and(BaseAdviceCache::is_panicked) => {
+            Err("advice worker panicked".into())
+        }
+        None => Ok(Arc::new(compute().map_err(PackError::from)?)),
     }
 }
 
-fn restore_ahead<R>(dag: &mut TreeDag, handle: ScopedJoinHandle<'_, PreparedJob<R>>) {
-    let prepared = join_prepare(handle);
-    drop(prepared.outcome);
-    dag.restore_job(prepared.id, prepared.children);
-}
-
-fn emit_attempt<F: FnMut(ProofEvent<'_>) -> PipelineResult<()>>(
-    observe: &mut F,
-    attempt: &NodeAttempt,
-) -> PipelineResult<()> {
-    // Errors from an observer are never a reason to regroup the tree.
-    observe(ProofEvent::NodeAttempt(attempt))
-        .map_err(|error| format!("node observer: {error}").into())
-}
-
-fn emit_node<F: FnMut(ProofEvent<'_>) -> PipelineResult<()>>(
-    observe: &mut F,
-    node: &NodeProof,
-) -> PipelineResult<()> {
-    observe(ProofEvent::Node {
-        interval: (node.interval.start, node.interval.end),
-        frame: &node.frame,
-        expanded_rows: node.expanded_rows,
-    })
-    .map_err(|error| format!("node observer: {error}").into())
-}
-
 fn pack_base_slice(
-    interval: &Range<usize>,
     bodies: &[&[u8]],
     base_admission: &Admission,
     base_advice: Option<&BaseAdviceCache>,
     context: &[u8],
     attempt: &mut NodeAttempt,
 ) -> NodeResult<NodeInput> {
-    let len = interval.len();
+    let start = attempt.interval.start;
+    let len = attempt.interval.len();
     attempt.group = Some(NodeChildren::new(ChildKind::Base, len)?);
     if bodies.len() != len {
         return Err(PlanError::Order.into());
     }
     let mut entries = Vec::with_capacity(len);
     for (offset, &body) in bodies.iter().enumerate() {
-        let index = interval.start + offset;
+        let index = start + offset;
         attempt.child_intervals[offset] = [index, index + 1];
-        let entry = match base_advice.and_then(|cache| cache.get_or_wait(index)) {
-            Some(entry) => entry,
-            None => {
-                Arc::new(compute_base_child_advice(body, base_admission).map_err(PackError::from)?)
-            }
-        };
-        entries.push(entry);
+        entries.push(resolve_advice(
+            base_advice.and_then(|c| c.get(index)),
+            base_advice,
+            || compute_base_child_advice(body, base_admission),
+        )?);
     }
     frame_cached_advice(ChildKind::Base, bodies, &entries, context, attempt)
 }
@@ -714,23 +693,20 @@ fn pack_input<I>(
     attempt: &mut NodeAttempt,
     nodes: &mut [Output],
 ) -> NodeResult<NodeInput> {
-    let interval = attempt.interval.clone();
+    let mut bodies = [&[] as &[u8]; MAX_GROUP_SIZE];
     if nodes.is_empty() {
-        let requests = shared
+        let reqs = shared
             .chunks
-            .get(interval.clone())
+            .get(attempt.interval.clone())
             .ok_or(PlanError::Order)?;
-        let mut bodies = [&[] as &[u8]; MAX_GROUP_SIZE];
-        let len = requests.len();
-        if len > MAX_GROUP_SIZE {
+        if reqs.len() > MAX_GROUP_SIZE {
             return Err(PlanError::Order.into());
         }
-        for (slot, chunk) in bodies.iter_mut().zip(requests) {
+        for (slot, chunk) in bodies.iter_mut().zip(reqs) {
             *slot = chunk.request.as_slice();
         }
         return pack_base_slice(
-            &interval,
-            &bodies[..len],
+            &bodies[..reqs.len()],
             shared.base_admission,
             shared.base_advice,
             shared.context,
@@ -739,19 +715,15 @@ fn pack_input<I>(
     }
     let len = nodes.len();
     attempt.group = Some(NodeChildren::new(ChildKind::Recursive, len)?);
-    let mut bodies = [&[] as &[u8]; MAX_GROUP_SIZE];
     let mut entries = Vec::with_capacity(len);
     for (i, child) in nodes.iter_mut().enumerate() {
-        let entry = match child.resolve_advice() {
-            Some(entry) => entry,
-            None => Arc::new(
-                compute_recursive_child_advice(&child.proof.frame, shared.node_admission)
-                    .map_err(PackError::from)?,
-            ),
-        };
+        entries.push(resolve_advice(
+            child.resolve_advice(),
+            shared.base_advice,
+            || compute_recursive_child_advice(&child.proof.frame, shared.node_admission),
+        )?);
         bodies[i] = child.proof.frame.as_slice();
         attempt.child_intervals[i] = [child.proof.interval.start, child.proof.interval.end];
-        entries.push(entry);
     }
     frame_cached_advice(
         ChildKind::Recursive,
@@ -768,129 +740,114 @@ fn prepare_with_span<P: NodeProver>(
     parent: &Span,
     prepare: LeafPreparation<P::Image, P::Request>,
 ) -> NodeResult<P::Request> {
-    tracing::info_span!(
-        parent: parent,
-        "recursion.node.prepare",
-        start = input.interval.start,
-        end = input.interval.end,
-    )
-    .in_scope(|| prepare(image, &input.public, &input.advice))
+    tracing::info_span!(parent: parent, "recursion.node.prepare", start = input.interval.start, end = input.interval.end)
+        .in_scope(|| prepare(image, &input.public, &input.advice))
 }
 
-fn prepare_input<P: NodeProver>(
-    image: &P::Image,
-    input: NodeInput,
-    parent: &Span,
-    prepare_fn: LeafPreparation<P::Image, P::Request>,
-    reduced_cap_fallback: bool,
-) -> PreparedOutcome<P::Request> {
-    match prepare_with_span::<P>(image, &input, parent, prepare_fn) {
-        Ok(request) => PreparedOutcome::Ready(request),
-        Err(error) if reduced_cap_fallback && is_reduced_cap_overflow(error.as_ref()) => {
-            PreparedOutcome::NeedsFullPrepare(input)
-        }
-        Err(error) => PreparedOutcome::Failed {
-            phase: "prepare",
-            error,
-        },
-    }
-}
-
-fn take_ready_job(dag: &mut TreeDag) -> PipelineResult<Option<(NodeId, DagJob)>> {
-    loop {
-        let Some(id) = dag.pick_next_ready() else {
-            return Ok(None);
-        };
-        let mut job = dag.take_job(id)?;
-        if job.children.len() > 2 {
-            let shapes: Option<Vec<ChildRowShape>> = job
-                .children
-                .iter_mut()
-                .map(|child| child.resolve_advice().map(|entry| entry.row_shape))
-                .collect();
-            if shapes
-                .as_deref()
-                .is_some_and(|s| estimate_node_rows_lower_bound(s) > host_row_cap())
-            {
-                dag.split_wide_join(id, job.children, false)?;
-                continue;
-            }
-        }
-        return Ok(Some((id, job)));
-    }
-}
-
-fn prepare_job<P: NodeProver>(
-    id: NodeId,
+fn run_prepare<P: NodeProver>(
     mut job: DagJob,
-    shared: SharedInputs<'_, P::Image>,
+    cancel: Option<&AtomicBool>,
+    image: &P::Image,
     parent: &Span,
     prepare_fn: LeafPreparation<P::Image, P::Request>,
-    reduced_cap_fallback: bool,
-) -> PreparedJob<P::Request> {
+    pack: impl FnOnce(&mut NodeAttempt, &mut [Output]) -> NodeResult<NodeInput>,
+) -> PreparedWork<P::Request> {
     let mut attempt = NodeAttempt {
         interval: job.interval.clone(),
         retry: job.retry,
         ..NodeAttempt::default()
     };
-    let packed = tracing::info_span!(
-        parent: parent,
-        "recursion.node.pack",
-        start = job.interval.start,
-        end = job.interval.end,
-    )
-    .in_scope(|| pack_input(shared, &mut attempt, &mut job.children));
-    let outcome = match packed {
-        Ok(input) => prepare_input::<P>(
-            shared.image,
-            input,
-            parent,
-            prepare_fn,
-            reduced_cap_fallback,
-        ),
-        Err(error) => PreparedOutcome::Failed {
-            phase: "pack",
-            error,
-        },
+    let cancelled = || cancel.is_some_and(|f| f.load(Ordering::Acquire));
+    let outcome = if cancelled() {
+        PreparedOutcome::Failed("cancelled", "prepared node cancelled".into())
+    } else {
+        let packed = tracing::info_span!(parent: parent, "recursion.node.pack", start = job.interval.start, end = job.interval.end)
+            .in_scope(|| pack(&mut attempt, &mut job.children));
+        match packed {
+            Err(error) => PreparedOutcome::Failed("pack", error),
+            Ok(_) if cancelled() => {
+                PreparedOutcome::Failed("cancelled", "prepared node cancelled".into())
+            }
+            Ok(input) => match prepare_with_span::<P>(image, &input, parent, prepare_fn) {
+                Ok(request) => PreparedOutcome::Ready(request),
+                Err(error)
+                    if cancel.is_some()
+                        && matches!(error.downcast_ref::<NodeRowsError>(), Some(NodeRowsError::AboveCap { cap, .. }) if *cap < host_row_cap()) =>
+                {
+                    PreparedOutcome::NeedsFullPrepare(input)
+                }
+                Err(error) => PreparedOutcome::Failed("prepare", error),
+            },
+        }
     };
-    PreparedJob {
-        id,
+    PreparedWork {
         attempt,
         children: job.children,
         outcome,
     }
 }
 
+fn spawn_spec_for<'scope, 'env, P: NodeProver>(
+    scope: &'scope Scope<'scope, 'env>,
+    parent: &Range<usize>,
+    shared: SharedInputs<'env, P::Image>,
+) -> Option<SpeculativeHandle<'scope, P::Request>>
+where
+    P::Request: 'scope,
+{
+    if !predict_base_overflow(shared.chunk_shapes, parent) {
+        return None;
+    }
+    let job = DagJob {
+        interval: parent.start..(parent.start + parent.len() / 2),
+        retry: false,
+        children: Vec::new(),
+        can_split: false,
+    };
+    spawn_worker::<P>(
+        scope,
+        "jolt-node-spec",
+        job,
+        shared.image,
+        shared.tree.clone(),
+        P::prepare_ahead(None)?,
+        move |a, c| pack_input(shared, a, c),
+    )
+    .map(|h| (parent.clone(), h))
+}
+
 fn spawn_next_ahead<'scope, 'env, P: NodeProver>(
     scope: &'scope Scope<'scope, 'env>,
     dag: &mut TreeDag,
     shared: SharedInputs<'env, P::Image>,
-    tree: &Span,
-    dispatcher: &Dispatch,
     active: Option<&P::Request>,
-) -> PipelineResult<Option<ScopedJoinHandle<'scope, PreparedJob<P::Request>>>>
+    speculative: &mut Option<SpeculativeHandle<'scope, P::Request>>,
+) -> PipelineResult<Option<Pending<'scope, P::Request>>>
 where
     P::Request: 'scope,
 {
-    let Some(prepare_fn) = P::prepare_ahead(active) else {
+    let (Some(prepare_fn), Some(id)) = (P::prepare_ahead(active), dag.pick_next_ready()) else {
         return Ok(None);
     };
-    let Some((next_id, next_job)) = take_ready_job(dag)? else {
-        return Ok(None);
-    };
-    let tree = tree.clone();
-    let dispatcher = dispatcher.clone();
-    let handle = ThreadBuilder::new()
-        .name("jolt-node-prepare".to_owned())
-        .spawn_scoped(scope, move || {
-            dispatcher::with_default(&dispatcher, || {
-                prepare_job::<P>(next_id, next_job, shared, &tree, prepare_fn, true)
-            })
-        })?;
-    Ok(Some(handle))
+    let job = dag.take_job(id)?;
+    let (retry, can_split) = (job.retry, job.can_split);
+    if speculative.is_none() && job.children.is_empty() && can_split {
+        *speculative = spawn_spec_for::<P>(scope, &job.interval, shared);
+    }
+    let handle = spawn_worker::<P>(
+        scope,
+        "jolt-node-prepare",
+        job,
+        shared.image,
+        shared.tree.clone(),
+        prepare_fn,
+        move |a, c| pack_input(shared, a, c),
+    )
+    .ok_or("failed to spawn node prepare worker")?;
+    Ok(Some(Pending(id, retry, can_split, handle)))
 }
 
-impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, P, F> {
+impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, '_, P, F> {
     #[cfg(test)]
     pub(super) fn join(&mut self, children: Vec<Output>, retry: bool) -> PipelineResult<Output> {
         self.run_dag(TreeDag::from_join(children, retry)?, None)
@@ -899,205 +856,193 @@ impl<P: NodeProver, F: FnMut(ProofEvent<'_>) -> PipelineResult<()>> Nodes<'_, P,
     pub(super) fn run_dag(
         &mut self,
         mut dag: TreeDag,
-        mut early: Option<EarlyLeafHandle<'_, P::Request>>,
+        early: Option<EarlyStart<'_, P::Request>>,
     ) -> PipelineResult<Output> {
         let base_cache = self.advice_worker.map(AdviceWorker::base_cache);
+        let tree = Span::current();
         let shared = SharedInputs {
             chunks: self.driver.chunks.as_slice(),
+            chunk_shapes: self.chunk_shapes,
             base_admission: self.base_admission,
             node_admission: self.node_admission,
             context: self.context,
             image: self.image,
             base_advice: base_cache.as_deref(),
+            tree: &tree,
         };
-        let advice_worker = self.advice_worker;
-        let prover = &mut self.driver.prover;
-        let observe = &mut self.driver.observe;
-
-        let allow_background = rayon::current_thread_index().is_none();
-        let tree = Span::current();
-        let dispatcher = dispatcher::get_default(Clone::clone);
+        let (advice_worker, prover, observe) = (
+            self.advice_worker,
+            &mut self.driver.prover,
+            &mut self.driver.observe,
+        );
+        let allow_bg = rayon::current_thread_index().is_none();
 
         thread::scope(|scope| {
-            let mut early_job = if let Some(handle) = early.take() {
-                if let Some(id) = dag.find_ready_base_leaf(&handle.interval) {
+            let (mut ahead, mut speculative) = (None, None);
+            if let Some(early) = early {
+                if let Some(id) = dag
+                    .pick_next_ready()
+                    .filter(|&id| dag.interval(id) == &early.first.interval)
+                {
                     let job = dag.take_job(id)?;
-                    Some((id, job.can_split, handle))
+                    speculative = early.spec.filter(|(p, _)| *p == job.interval);
+                    ahead = Some(Pending(id, job.retry, job.can_split, early.first));
                 } else {
-                    drop(handle);
-                    None
+                    early.cancel();
                 }
-            } else {
-                None
-            };
-            let mut ahead: Option<ScopedJoinHandle<'_, PreparedJob<P::Request>>> = None;
+            }
 
-            let result = (|| -> PipelineResult<Output> {
-                while !dag.is_complete() {
-                    let started = Instant::now();
-                    let (node_span, prepared) =
-                        if let Some((id, can_split, handle)) = early_job.take() {
-                            if allow_background && !can_split {
-                                ahead = spawn_next_ahead::<P>(
-                                    scope,
-                                    &mut dag,
-                                    shared,
-                                    &tree,
-                                    &dispatcher,
-                                    None,
-                                )?;
-                            }
-                            let (attempt, outcome) = handle.join();
-                            let node_span = tracing::info_span!(
-                                "recursion.node",
-                                start = attempt.interval.start,
-                                end = attempt.interval.end,
-                                retry = attempt.retry,
-                            );
-                            (
-                                node_span,
-                                PreparedJob {
-                                    id,
-                                    attempt,
-                                    children: Vec::new(),
-                                    outcome,
-                                },
-                            )
-                        } else if let Some(handle) = ahead.take() {
-                            let prepared = join_prepare(handle);
-                            let node_span = tracing::info_span!(
-                                "recursion.node",
-                                start = prepared.attempt.interval.start,
-                                end = prepared.attempt.interval.end,
-                                retry = prepared.attempt.retry,
-                            );
-                            (node_span, prepared)
-                        } else {
-                            let (id, job) = take_ready_job(&mut dag)?.ok_or(PlanError::Order)?;
-                            if allow_background && !job.can_split {
-                                ahead = spawn_next_ahead::<P>(
-                                    scope,
-                                    &mut dag,
-                                    shared,
-                                    &tree,
-                                    &dispatcher,
-                                    None,
-                                )?;
-                            }
-                            let node_span = tracing::info_span!(
-                                "recursion.node",
-                                start = job.interval.start,
-                                end = job.interval.end,
-                                retry = job.retry,
-                            );
-                            let prepared = node_span.in_scope(|| {
-                                prepare_job::<P>(id, job, shared, &node_span, P::prepare, false)
-                            });
-                            (node_span, prepared)
-                        };
+            while !dag.is_complete() {
+                let started = Instant::now();
+                let pending = if let Some(adopted) = ahead.take() {
+                    Ok(adopted)
+                } else {
+                    let id = dag.pick_next_ready().ok_or(PlanError::Order)?;
+                    let job = dag.take_job(id)?;
+                    if job.children.is_empty()
+                        && speculative
+                            .as_ref()
+                            .is_some_and(|(_, h)| h.interval == job.interval)
+                    {
+                        let (_, handle) = speculative.take().ok_or(PlanError::Order)?;
+                        Ok(Pending(id, job.retry, job.can_split, handle))
+                    } else {
+                        Err((id, job))
+                    }
+                };
+                let (id, retry, can_split, iv) = match &pending {
+                    Ok(Pending(id, r, cs, h)) => (*id, *r, *cs, h.interval.clone()),
+                    Err((id, job)) => (*id, job.retry, job.can_split, job.interval.clone()),
+                };
+                if allow_bg && !can_split && ahead.is_none() {
+                    ahead = spawn_next_ahead::<P>(scope, &mut dag, shared, None, &mut speculative)?;
+                }
+                let span =
+                    tracing::info_span!("recursion.node", start = iv.start, end = iv.end, retry);
+                let work = match pending {
+                    Ok(Pending(_, _, _, handle)) => {
+                        let mut w = handle.join();
+                        w.attempt.retry = retry;
+                        w
+                    }
+                    Err((_, job)) => {
+                        if allow_bg && can_split && job.children.is_empty() && speculative.is_none()
+                        {
+                            speculative = spawn_spec_for::<P>(scope, &iv, shared);
+                        }
+                        span.in_scope(|| {
+                            run_prepare::<P>(job, None, shared.image, &span, P::prepare, |a, c| {
+                                pack_input(shared, a, c)
+                            })
+                        })
+                    }
+                };
 
-                    let _entered = node_span.enter();
-                    let PreparedJob {
-                        id,
-                        mut attempt,
-                        children,
-                        outcome,
-                    } = prepared;
-
-                    let prepared_request = match outcome {
-                        PreparedOutcome::Ready(request) => Ok(request),
+                let _entered = span.enter();
+                let PreparedWork {
+                    mut attempt,
+                    children,
+                    outcome,
+                } = work;
+                let node_result: Result<NodeProof, (&'static str, Box<dyn Error>)> = (|| {
+                    let request = match outcome {
+                        PreparedOutcome::Ready(r) => r,
                         PreparedOutcome::NeedsFullPrepare(input) => {
-                            prepare_with_span::<P>(shared.image, &input, &node_span, P::prepare)
-                                .map_err(|error| ("prepare", error))
+                            prepare_with_span::<P>(shared.image, &input, &span, P::prepare)
+                                .map_err(|e| ("prepare", e as Box<dyn Error>))?
                         }
-                        PreparedOutcome::Failed { phase, error } => Err((phase, error)),
-                    };
-                    let request = match prepared_request {
-                        Ok(request) => request,
-                        Err((phase, error)) => {
-                            attempt.elapsed_seconds = started.elapsed().as_secs_f64();
-                            attempt.record_failure(phase, error.as_ref());
-                            emit_attempt(observe, &attempt)?;
-                            if let Some(handle) = ahead.take() {
-                                restore_ahead(&mut dag, handle);
-                            }
-                            dag.fail_and_retry(id, children, error as Box<dyn Error>)?;
-                            continue;
+                        PreparedOutcome::Failed(phase, error) => {
+                            return Err((phase, error as Box<dyn Error>));
                         }
                     };
-
+                    if speculative
+                        .as_ref()
+                        .is_some_and(|(p, _)| *p == attempt.interval)
+                    {
+                        drop(speculative.take());
+                    }
                     attempt.expanded_rows = P::expanded_rows(&request);
-
-                    if allow_background && ahead.is_none() {
+                    if allow_bg && ahead.is_none() {
                         ahead = spawn_next_ahead::<P>(
                             scope,
                             &mut dag,
                             shared,
-                            &tree,
-                            &dispatcher,
                             Some(&request),
-                        )?;
+                            &mut speculative,
+                        )
+                        .map_err(|e| ("prepare", e))?;
                     }
+                    attempt.route = Some(prover.route());
+                    let prove_start = Instant::now();
+                    let proof = prover
+                        .dispatch(shared.image, request)
+                        .map_err(|e| ("prove", e as Box<dyn Error>))?;
+                    attempt.prove_seconds = Some(prove_start.elapsed().as_secs_f64());
+                    attempt.proof_bytes = P::proof_bytes(&proof);
+                    let verify_start = Instant::now();
+                    let node = tracing::info_span!("recursion.node.verify")
+                        .in_scope(|| P::verify(shared.image, proof))
+                        .map_err(|e| ("verify", e as Box<dyn Error>))?;
+                    attempt.verify_seconds = Some(verify_start.elapsed().as_secs_f64());
+                    attempt.frame_bytes = Some(node.frame.len());
+                    attempt.expanded_rows = Some(node.expanded_rows);
+                    node.check_interval(&attempt.interval)
+                        .map_err(|e| ("verify", e))?;
+                    Ok(node)
+                })(
+                );
 
-                    let mut phase = "prove";
-                    let prove_result: PipelineResult<NodeProof> = (|| {
-                        attempt.route = Some(prover.route());
-                        let prove_start = Instant::now();
-                        let proof = prover
-                            .dispatch(shared.image, request)
-                            .map_err(|error| -> Box<dyn Error> { error })?;
-                        attempt.prove_seconds = Some(prove_start.elapsed().as_secs_f64());
-                        attempt.proof_bytes = P::proof_bytes(&proof);
-                        phase = "verify";
-                        let verify_start = Instant::now();
-                        let verified = tracing::info_span!("recursion.node.verify")
-                            .in_scope(|| P::verify(shared.image, proof));
-                        attempt.verify_seconds = Some(verify_start.elapsed().as_secs_f64());
-                        let node = verified.map_err(|error| -> Box<dyn Error> { error })?;
-                        attempt.frame_bytes = Some(node.frame.len());
-                        attempt.expanded_rows = Some(node.expanded_rows);
-                        node.check_interval(&attempt.interval)?;
-                        Ok(node)
-                    })();
-
-                    attempt.elapsed_seconds = started.elapsed().as_secs_f64();
-                    if let Err(error) = &prove_result {
-                        attempt.record_failure(phase, error.as_ref());
+                attempt.elapsed_seconds = started.elapsed().as_secs_f64();
+                if let Err((phase, error)) = &node_result {
+                    attempt.record_failure(phase, error.as_ref());
+                }
+                // Errors from an observer are never a reason to regroup the tree.
+                observe(ProofEvent::NodeAttempt(&attempt))
+                    .map_err(|e| format!("node observer: {e}"))?;
+                match node_result {
+                    Ok(node) => {
+                        observe(ProofEvent::Node {
+                            interval: (node.interval.start, node.interval.end),
+                            frame: &node.frame,
+                            expanded_rows: node.expanded_rows,
+                        })
+                        .map_err(|e| format!("node observer: {e}"))?;
+                        let advice = (!dag.is_root_candidate(id))
+                            .then(|| {
+                                advice_worker.and_then(|w| w.submit_recursive(node.frame.clone()))
+                            })
+                            .flatten();
+                        dag.complete(id, node, children, advice)?;
                     }
-                    emit_attempt(observe, &attempt)?;
-                    match prove_result {
-                        Ok(node) => {
-                            emit_node(observe, &node)?;
-                            let child_advice = (!dag.is_root_candidate(id))
-                                .then(|| {
-                                    advice_worker
-                                        .and_then(|w| w.submit_recursive(node.frame.clone()))
-                                })
-                                .flatten();
-                            dag.complete(id, node, children, child_advice)?;
+                    Err((_, error)) => {
+                        if let Some(Pending(aid, _, _, handle)) = ahead.take() {
+                            handle.cancel();
+                            let w = handle.join();
+                            drop(w.outcome);
+                            dag.restore_job(aid, w.children);
                         }
-                        Err(error) => {
-                            if let Some(handle) = ahead.take() {
-                                restore_ahead(&mut dag, handle);
-                            }
-                            dag.fail_and_retry(id, children, error as Box<dyn Error>)?;
+                        if !over_budget(error.as_ref())
+                            || speculative
+                                .as_ref()
+                                .is_some_and(|(p, _)| *p != attempt.interval)
+                        {
+                            drop(speculative.take());
                         }
+                        dag.fail_and_retry(id, children, error)?;
                     }
                 }
-                dag.root()
-            })();
-
-            if let Some(handle) = ahead.take() {
-                let _ = join_prepare(handle);
             }
-            result
+            dag.root()
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{atomic::AtomicUsize, Arc, Barrier, Mutex};
+    use std::{
+        panic::{catch_unwind, AssertUnwindSafe},
+        sync::{atomic::AtomicUsize, Arc, Barrier, Mutex},
+    };
 
     use binary_jolt_arith_test_support::asm;
     use binary_jolt_verifier::{
@@ -1137,8 +1082,67 @@ mod tests {
     fn prefetch_propagates_worker_panic() {
         thread::scope(|scope| {
             let worker = scope.spawn(|| panic!("speculative packing failed"));
-            let _ = join_prepare::<()>(worker);
+            let handle = PreparedHandle::<()> {
+                interval: 0..1,
+                cancel: Arc::new(AtomicBool::new(false)),
+                handle: Some(worker),
+            };
+            let _ = handle.join();
         });
+    }
+
+    // keep: (b) advice worker panic wakes blocked base and recursive waiters and propagates
+    #[test]
+    #[expect(
+        clippy::panic,
+        clippy::expect_used,
+        reason = "simulate an advice worker panic and assert immediate wakeup plus propagation"
+    )]
+    fn advice_worker_panic_wakes_waiters_and_propagates() {
+        let entered = Arc::new(Barrier::new(2));
+        let entered_worker = Arc::clone(&entered);
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            thread::scope(|scope| {
+                let mut worker = AdviceWorker::spawn_with(scope, move |is_base, _| {
+                    if is_base {
+                        let _ = entered_worker.wait();
+                        panic!("advice worker boom");
+                    }
+                    None
+                });
+                let cache = worker.base_cache();
+                worker.submit_base(0, b"first".to_vec());
+                worker.submit_base(1, b"second".to_vec());
+                let mut rec = worker
+                    .submit_recursive(b"frame".to_vec())
+                    .expect("recursive job submitted");
+                let waiter = scope.spawn(move || {
+                    let first = cache.get(0);
+                    let second = cache.get(1);
+                    let rec_entry = rec.resolve();
+                    (
+                        first.is_none(),
+                        second.is_none(),
+                        rec_entry.is_none(),
+                        cache.is_panicked(),
+                    )
+                });
+                let _ = entered.wait();
+                let result = waiter.join().expect("waiter must not hang");
+                assert_eq!(result, (true, true, true, true));
+                worker.finish();
+            });
+        }));
+        let payload = outcome.expect_err("advice worker panic must propagate");
+        let message = payload
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("");
+        assert!(
+            message.contains("advice worker boom"),
+            "unexpected panic: {message}"
+        );
     }
 
     type DispatchRecord = (Range<usize>, ChildKind, Vec<Range<usize>>);
@@ -1163,6 +1167,7 @@ mod tests {
         rendezvous: Barrier,
         dispatched: Mutex<Vec<DispatchRecord>>,
         reduced_cap_once: AtomicBool,
+        overflow_base: Option<Range<usize>>,
         full_prepare_calls: AtomicUsize,
     }
 
@@ -1248,8 +1253,7 @@ mod tests {
             advice: &[u8],
         ) -> NodeResult<Self::Request> {
             let record = image.decode_advice(advice)?;
-            // Simulate block 26437503: initial base [0, 3] overflows before dispatch.
-            if record.0 == (0..3) && record.1 == ChildKind::Base {
+            if image.overflow_base.as_ref() == Some(&record.0) && record.1 == ChildKind::Base {
                 return Err(NodeRowsError::AboveCap {
                     rows: host_row_cap() + 1,
                     cap: host_row_cap(),
@@ -1265,6 +1269,13 @@ mod tests {
         ) -> Option<LeafPreparation<Self::Image, Self::Request>> {
             Some(|image, _public, advice| {
                 let record = image.decode_advice(advice)?;
+                if image.overflow_base.as_ref() == Some(&record.0) && record.1 == ChildKind::Base {
+                    return Err(NodeRowsError::AboveCap {
+                        rows: host_row_cap() + 1,
+                        cap: host_row_cap(),
+                    }
+                    .into());
+                }
                 if record.0 == (3..4) {
                     let _ = image.rendezvous.wait();
                 }
@@ -1312,12 +1323,13 @@ mod tests {
         }
     }
 
-    fn four_base_chunks(
+    fn base_chunks(
+        count: usize,
         base_row: &RegistrationDescriptor,
         admission: &Admission,
     ) -> PipelineResult<Vec<ChunkRequest>> {
         const LOG_T: u8 = 6;
-        let mut words = vec![asm::addi(0, 0, 0); (3 << LOG_T) + 2];
+        let mut words = vec![asm::addi(0, 0, 0); ((count - 1) << LOG_T) + 2];
         words.push(asm::jolt_success());
         let request = ProgramRequest {
             program: build_elf64(&words, &[], StrtabOrder::GnuLd),
@@ -1344,15 +1356,15 @@ mod tests {
         request.run_admitted(admission, StreamPurpose::Recursive, |event| {
             if let StreamEvent::Chunk(publication) = event {
                 if publication.last {
-                    let count = u32::try_from(publication.chunks.len())?;
+                    let total = u32::try_from(publication.chunks.len())?;
                     for index in 0..publication.chunks.len() {
-                        chunks.push(publication.encode_in_scope(index, count, base_row)?);
+                        chunks.push(publication.encode_in_scope(index, total, base_row)?);
                     }
                 }
             }
             Ok(())
         })?;
-        assert_eq!(chunks.len(), 4);
+        assert_eq!(chunks.len(), count);
         Ok(chunks)
     }
 
@@ -1397,7 +1409,7 @@ mod tests {
         )?;
         let node_row = rows::node()?;
         let node_admission = Admission::admit(DescriptorPolicy::release(), &node_row.encode())?;
-        let chunks = four_base_chunks(&base_row, &base_admission)?;
+        let chunks = base_chunks(4, &base_row, &base_admission)?;
         let left_ports = base_left_ports(&chunks)?;
         let chunk_requests = chunks.iter().map(|chunk| chunk.request.clone()).collect();
         let frames = ValidChildFrame::new(&node_row, &node_admission)?;
@@ -1426,6 +1438,7 @@ mod tests {
             rendezvous: Barrier::new(2),
             dispatched: Mutex::new(Vec::new()),
             reduced_cap_once: AtomicBool::new(true),
+            overflow_base: Some(0..3),
             full_prepare_calls: AtomicUsize::new(0),
         };
         let mut driver = Driver {
@@ -1440,6 +1453,7 @@ mod tests {
             base_admission: &base_admission,
             node_admission: &node_admission,
             advice_worker: None,
+            chunk_shapes: &[],
         };
         let root = nodes.run_dag(TreeDag::from_plan(plan), None)?;
         assert_eq!(root.proof.interval, 0..4);
@@ -1480,7 +1494,7 @@ mod tests {
         let node_admission = Admission::admit(DescriptorPolicy::release(), &node_row.encode())?;
         let scopes = NodeScopes::new(&base_admission, &node_row)
             .map_err(|code| format!("NodeScopes::new failed ({code})"))?;
-        let chunks = four_base_chunks(&base_row, &base_admission)?;
+        let chunks = base_chunks(4, &base_row, &base_admission)?;
         let base_entries: Vec<_> = chunks
             .iter()
             .map(|chunk| {
@@ -1511,9 +1525,9 @@ mod tests {
             true,
             NodeRoute::Admitted(&scopes),
             |header, row| {
-                let (native, plan, _) = observe_child(header, row, base_bodies[idx].len(), 0);
-                direct_child_keys[idx] = Some(native);
-                direct_plan_keys[idx] = Some(plan);
+                let observed = observe_child(header, row, base_bodies[idx].len(), 0);
+                direct_child_keys[idx] = Some(observed.native_key);
+                direct_plan_keys[idx] = Some(observed.plan_key);
                 idx += 1;
             },
         )?;
@@ -1571,6 +1585,7 @@ mod tests {
             rendezvous: Barrier::new(1),
             dispatched: Mutex::new(Vec::new()),
             reduced_cap_once: AtomicBool::new(false),
+            overflow_base: None,
             full_prepare_calls: AtomicUsize::new(0),
         };
         let plan = Plan::grouped(
@@ -1593,30 +1608,32 @@ mod tests {
             for (index, bytes) in chunk_requests.iter().enumerate() {
                 worker.submit_base(index, bytes.clone());
             }
-            let cancelled = spawn_early_base_leaf::<PackedDagProver>(
+            let early_ctx = || EarlyContext {
+                image: &image,
+                base_admission: &base_admission,
+                base_advice: worker.base_cache(),
+                parent_span: Span::none(),
+            };
+            let cancelled = spawn_early_leaves::<PackedDagProver>(
                 scope,
                 0..2,
-                chunk_requests[0..2].to_vec(),
-                b"ctx".to_vec(),
-                &image,
-                &base_admission,
-                worker.base_cache(),
-                Span::none(),
+                &chunks,
+                &[],
+                b"ctx",
+                early_ctx(),
             )
             .ok_or("expected cancelled early leaf")?;
             cancelled.cancel();
             drop(cancelled);
             assert_eq!(image.live.load(Ordering::Acquire), 0);
 
-            let early = spawn_early_base_leaf::<PackedDagProver>(
+            let early = spawn_early_leaves::<PackedDagProver>(
                 scope,
                 0..2,
-                chunk_requests[0..2].to_vec(),
-                b"ctx".to_vec(),
-                &image,
-                &base_admission,
-                worker.base_cache(),
-                Span::none(),
+                &chunks,
+                &[],
+                b"ctx",
+                early_ctx(),
             );
             let mut driver = Driver {
                 prover: PackedDagProver,
@@ -1638,10 +1655,11 @@ mod tests {
                 base_admission: &base_admission,
                 node_admission: &node_admission,
                 advice_worker: Some(&worker),
+                chunk_shapes: &[],
             };
             let root = nodes.run_dag(TreeDag::from_plan(plan), early)?;
             assert_eq!(root.proof.interval, 0..4);
-            worker.cancel();
+            worker.finish();
             Ok(())
         })?;
         // [0, 2] adopted from early and [2, 4] prepared ahead; only root [0, 4] used full prepare.
@@ -1649,6 +1667,124 @@ mod tests {
         assert_eq!(image.full_prepare_calls.load(Ordering::Acquire), 1);
         assert_eq!(image.live.load(Ordering::Acquire), 0);
         assert_eq!(observed_events, 6);
+        Ok(())
+    }
+
+    // keep: (a) five-chunk plan preserves main's node callback order with and without a budget split,
+    // adopting speculative left-half work on overflow and dropping it on misprediction
+    #[test]
+    fn five_chunk_plan_preserves_callback_order_with_and_without_split() -> PipelineResult<()> {
+        let base_row = rows::scoped_eth_block(RV64IM_ALL_XBIGINT)?;
+        let base_admission = Admission::admit(
+            DescriptorPolicy::with_continuations(CHUNK_CAP),
+            &base_row.encode(),
+        )?;
+        let node_row = rows::node()?;
+        let node_admission = Admission::admit(DescriptorPolicy::release(), &node_row.encode())?;
+        let mut chunks = base_chunks(5, &base_row, &base_admission)?;
+        let left_ports = base_left_ports(&chunks)?;
+        let chunk_requests: Vec<Vec<u8>> = chunks.iter().map(|c| c.request.clone()).collect();
+        let heavy = ChildRowShape {
+            log_T: 26,
+            proof_bytes: 580_000,
+            certificate_bytes: 275_000,
+            keccak_capacity_sum: 24_576,
+            m_capacity_sum: 500_000,
+            bigint_flavours: 6,
+            bigint_capacity_sum: 200_000,
+            straddle_classes: 20,
+        };
+        let shapes = [heavy; 5];
+        assert!(estimate_node_rows(&shapes[0..2]) <= host_row_cap());
+        assert!(estimate_node_rows(&shapes[2..5]) > host_row_cap());
+
+        let plan_five = || {
+            let budgets = [688_017, 862_617, 872_329, 873_393, 814_593]
+                .into_iter()
+                .map(super::super::estimate_chunk)
+                .collect();
+            super::super::plan_leaves(budgets, super::super::base_group_budget())
+        };
+
+        for (overflow, expected_nodes, expected_full) in [
+            (Some(2..5), vec![(0, 2), (2, 3), (3, 5), (2, 5), (0, 5)], 2),
+            (None, vec![(0, 2), (2, 5), (0, 5)], 1),
+        ] {
+            let image = PackedImage {
+                chunk_requests: chunk_requests.clone(),
+                left_ports: left_ports.clone(),
+                frames: ValidChildFrame::new(&node_row, &node_admission)?,
+                live: Arc::new(AtomicUsize::new(0)),
+                max_live: AtomicUsize::new(0),
+                rendezvous: Barrier::new(1),
+                dispatched: Mutex::new(Vec::new()),
+                reduced_cap_once: AtomicBool::new(false),
+                overflow_base: overflow,
+                full_prepare_calls: AtomicUsize::new(0),
+            };
+            let mut node_callbacks = Vec::new();
+            let mut failed_overflows = Vec::new();
+            chunks = thread::scope(|scope| -> PipelineResult<Vec<ChunkRequest>> {
+                let mut worker = AdviceWorker::spawn(scope, &base_admission, &node_admission);
+                for (index, bytes) in chunk_requests.iter().enumerate() {
+                    worker.submit_base(index, bytes.clone());
+                }
+                let early = spawn_early_leaves::<PackedDagProver>(
+                    scope,
+                    0..2,
+                    &chunks,
+                    &shapes,
+                    b"ctx",
+                    EarlyContext {
+                        image: &image,
+                        base_admission: &base_admission,
+                        base_advice: worker.base_cache(),
+                        parent_span: Span::none(),
+                    },
+                );
+                assert!(early.as_ref().is_some_and(|e| e.spec.is_none()));
+                let mut driver = Driver {
+                    prover: PackedDagProver,
+                    observe: |event: ProofEvent<'_>| {
+                        match event {
+                            ProofEvent::Node { interval, .. } => node_callbacks.push(interval),
+                            ProofEvent::NodeAttempt(attempt) if attempt.overflow => {
+                                assert!(attempt.estimated_vs_actual_rows().is_none());
+                                failed_overflows
+                                    .push((attempt.interval.start, attempt.interval.end));
+                            }
+                            _ => {}
+                        }
+                        Ok(())
+                    },
+                    chunks,
+                };
+                let mut nodes = Nodes {
+                    driver: &mut driver,
+                    image: &image,
+                    context: b"ctx",
+                    base_admission: &base_admission,
+                    node_admission: &node_admission,
+                    advice_worker: Some(&worker),
+                    chunk_shapes: &shapes,
+                };
+                let root = nodes.run_dag(TreeDag::from_plan(plan_five()?), early)?;
+                assert_eq!(root.proof.interval, 0..5);
+                worker.finish();
+                Ok(driver.chunks)
+            })?;
+            assert_eq!(node_callbacks, expected_nodes);
+            assert_eq!(
+                image.full_prepare_calls.load(Ordering::Acquire),
+                expected_full
+            );
+            assert_eq!(image.live.load(Ordering::Acquire), 0);
+            if expected_nodes.len() == 5 {
+                assert_eq!(failed_overflows, [(2, 5)]);
+            } else {
+                assert_eq!(failed_overflows, []);
+            }
+        }
         Ok(())
     }
 }

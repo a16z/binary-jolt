@@ -135,7 +135,7 @@ fn padded_rows(log_T: u8) -> Result<usize, NodeRowsError> {
         .ok_or(NodeRowsError::Overflow)
 }
 
-/// Child proof dimensions that determine the node verifier work without executing the guest.
+/// Child proof dimensions observed from headers without executing the node guest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ChildRowShape {
     pub(crate) log_T: u8,
@@ -155,7 +155,7 @@ impl ChildRowShape {
         proof_bytes: usize,
         certificate_bytes: usize,
     ) -> Self {
-        let mut shape = Self {
+        let mut s = Self {
             log_T,
             proof_bytes,
             certificate_bytes,
@@ -165,81 +165,50 @@ impl ChildRowShape {
             let cap = u64::from(entry.capacity());
             match entry.ty() {
                 RecordType::Keccak(_) => {
-                    shape.keccak_capacity_sum = shape.keccak_capacity_sum.saturating_add(cap);
+                    s.keccak_capacity_sum = s.keccak_capacity_sum.saturating_add(cap);
                 }
-                RecordType::M(_) => {
-                    shape.m_capacity_sum = shape.m_capacity_sum.saturating_add(cap);
-                }
+                RecordType::M(_) => s.m_capacity_sum = s.m_capacity_sum.saturating_add(cap),
                 RecordType::Bigint(_) => {
-                    shape.bigint_flavours = shape.bigint_flavours.saturating_add(1);
-                    shape.bigint_capacity_sum = shape.bigint_capacity_sum.saturating_add(cap);
+                    s.bigint_flavours = s.bigint_flavours.saturating_add(1);
+                    s.bigint_capacity_sum = s.bigint_capacity_sum.saturating_add(cap);
                 }
                 RecordType::StraddleLoad(_) | RecordType::StraddleStore(_) => {
-                    shape.straddle_classes = shape.straddle_classes.saturating_add(1);
+                    s.straddle_classes = s.straddle_classes.saturating_add(1);
                 }
                 RecordType::GfMultiply(_) | RecordType::CarrylessMultiply(_) => {}
             }
         }
-        shape
+        s
     }
 }
 
-// Conservative lower bound calibrated below measured node trace counts across
-// Xbigint base chunks, non-bigint tails, and recursive joins so pre-splitting
-// catches overflowing groups without false splits.
-const FIXED_NODE_ROWS_LB: usize = 200_000;
-const ROWS_PER_PROOF_BYTE_LB: usize = 5;
-const ROWS_PER_CERT_BYTE_LB: usize = 9;
-const ROWS_PER_LOG_T_LB: usize = 120_000;
-const ROWS_PER_KECCAK_BIT_LB: usize = 45_000;
-const ROWS_PER_M_BIT_LB: usize = 230_000;
-const BIGINT_FIXED_ROWS_LB: usize = 6_500_000;
-const ROWS_PER_BIGINT_FLAVOUR_LB: usize = 210_000;
-const ROWS_PER_BIGINT_BIT_LB: usize = 70_000;
-const ROWS_PER_STRADDLE_CLASS_LB: usize = 60_000;
-
-fn bit_len(value: u64) -> usize {
-    value.bit_width() as usize
+/// Heuristic expanded-row estimate for verifying one child, used only to order
+/// speculative preparation and report accuracy; it never decides a split.
+pub(crate) fn estimate_child_rows(c: &ChildRowShape) -> usize {
+    let bigint = (c.bigint_flavours > 0).then(|| {
+        6_500_000_usize
+            .saturating_add((c.bigint_flavours as usize).saturating_mul(210_000))
+            .saturating_add((c.bigint_capacity_sum.bit_width() as usize).saturating_mul(70_000))
+    });
+    c.proof_bytes
+        .saturating_mul(5)
+        .saturating_add(c.certificate_bytes.saturating_mul(9))
+        .saturating_add(usize::from(c.log_T).saturating_mul(120_000))
+        .saturating_add((c.keccak_capacity_sum.bit_width() as usize).saturating_mul(45_000))
+        .saturating_add((c.m_capacity_sum.bit_width() as usize).saturating_mul(230_000))
+        .saturating_add(bigint.unwrap_or(0))
+        .saturating_add((c.straddle_classes as usize).saturating_mul(60_000))
 }
 
-/// Conservative lower bound on expanded node rows spent verifying `child`.
-pub(crate) fn estimate_child_rows_lower_bound(child: &ChildRowShape) -> usize {
-    let bigint = if child.bigint_flavours > 0 {
-        BIGINT_FIXED_ROWS_LB
-            .saturating_add(
-                (child.bigint_flavours as usize).saturating_mul(ROWS_PER_BIGINT_FLAVOUR_LB),
-            )
-            .saturating_add(
-                bit_len(child.bigint_capacity_sum).saturating_mul(ROWS_PER_BIGINT_BIT_LB),
-            )
-    } else {
-        0
-    };
-    child
-        .proof_bytes
-        .saturating_mul(ROWS_PER_PROOF_BYTE_LB)
-        .saturating_add(
-            child
-                .certificate_bytes
-                .saturating_mul(ROWS_PER_CERT_BYTE_LB),
-        )
-        .saturating_add(usize::from(child.log_T).saturating_mul(ROWS_PER_LOG_T_LB))
-        .saturating_add(bit_len(child.keccak_capacity_sum).saturating_mul(ROWS_PER_KECCAK_BIT_LB))
-        .saturating_add(bit_len(child.m_capacity_sum).saturating_mul(ROWS_PER_M_BIT_LB))
-        .saturating_add(bigint)
-        .saturating_add(
-            (child.straddle_classes as usize).saturating_mul(ROWS_PER_STRADDLE_CLASS_LB),
-        )
-}
-
-/// Conservative lower bound on expanded node rows for a group of children.
-pub(crate) fn estimate_node_rows_lower_bound(children: &[ChildRowShape]) -> usize {
+/// Heuristic expanded-row estimate for a child group; never decides a split.
+pub(crate) fn estimate_node_rows(children: &[ChildRowShape]) -> usize {
     if children.is_empty() {
-        return 0;
+        0
+    } else {
+        children.iter().fold(200_000_usize, |t, c| {
+            t.saturating_add(estimate_child_rows(c))
+        })
     }
-    children.iter().fold(FIXED_NODE_ROWS_LB, |total, child| {
-        total.saturating_add(estimate_child_rows_lower_bound(child))
-    })
 }
 
 #[cfg(test)]
@@ -267,9 +236,9 @@ mod tests {
         }
     }
 
-    // keep: (c) child-shape row lower bound separates overflowing Xbigint leaves from fitting groups
+    // keep: (c) child-shape row heuristic classifies overflowing Xbigint leaves for speculation
     #[test]
-    fn child_shape_lower_bound_separates_overflows_and_fits() {
+    fn child_shape_estimate_classifies_overflows_and_fits() {
         let cap = TRACE_CAP;
         // Measured shapes from block 26437503 (563b40d): [0, 4] overflows, [0, 2] and [2, 4] fit.
         let b26437503 = [
@@ -278,9 +247,9 @@ mod tests {
             shape(26, 559_464, 274_803, 40_960, 469_120, (4, 34_008), 24),
             shape(21, 456_560, 274_069, 5_120, 40, (0, 0), 16),
         ];
-        assert!(estimate_node_rows_lower_bound(&b26437503) > cap);
-        assert!(estimate_node_rows_lower_bound(&b26437503[0..2]) <= cap);
-        assert!(estimate_node_rows_lower_bound(&b26437503[2..4]) <= cap);
+        assert!(estimate_node_rows(&b26437503) > cap);
+        assert!(estimate_node_rows(&b26437503[0..2]) <= cap);
+        assert!(estimate_node_rows(&b26437503[2..4]) <= cap);
 
         // Measured shapes from block 26437503 (4xT26 Xbigint): [0, 3] overflows, [0, 1] and [1, 3] fit.
         let full_xbigint = [
@@ -288,9 +257,9 @@ mod tests {
             shape(26, 578_720, 276_211, 5_120, 538_784, (6, 212_160), 20),
             shape(26, 559_040, 275_507, 6_144, 508_096, (4, 68_016), 19),
         ];
-        assert!(estimate_node_rows_lower_bound(&full_xbigint) > cap);
-        assert!(estimate_node_rows_lower_bound(&full_xbigint[0..1]) <= cap);
-        assert!(estimate_node_rows_lower_bound(&full_xbigint[1..3]) <= cap);
+        assert!(estimate_node_rows(&full_xbigint) > cap);
+        assert!(estimate_node_rows(&full_xbigint[0..1]) <= cap);
+        assert!(estimate_node_rows(&full_xbigint[1..3]) <= cap);
 
         let no_bigint_four = [
             shape(26, 695_000, 0, 24_576, 500_000, (0, 0), 25),
@@ -298,9 +267,9 @@ mod tests {
             shape(26, 580_000, 275_000, 24_576, 500_000, (0, 0), 25),
             shape(26, 580_000, 275_000, 24_576, 500_000, (0, 0), 25),
         ];
-        assert!(estimate_node_rows_lower_bound(&no_bigint_four) <= cap);
+        assert!(estimate_node_rows(&no_bigint_four) <= cap);
 
         let rec_four = [shape(26, 640_000, 0, 12_288, 400_000, (0, 0), 25); 4];
-        assert!(estimate_node_rows_lower_bound(&rec_four) <= cap);
+        assert!(estimate_node_rows(&rec_four) <= cap);
     }
 }
