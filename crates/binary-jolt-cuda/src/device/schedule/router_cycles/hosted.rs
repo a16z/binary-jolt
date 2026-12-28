@@ -69,10 +69,8 @@ const MODE_FOLD_PACKED: u32 = 5;
 const ROUND_FLAG_HAS_NIBBLE: u32 = 1 << 0;
 const ROUND_FLAG_HAS_EARLY_SPARSE: u32 = 1 << 1;
 const ROUND_FLAG_HAS_PROJECTED: u32 = 1 << 2;
-const ROUND_FLAG_LINEAR_W: u32 = 1 << 3;
-const ROUND_FLAG_SCATTER_FIRST: u32 = 1 << 4;
-const ROUND_FLAG_WRITE_W: u32 = 1 << 5;
-const ROUND_FLAG_STREAM: u32 = 1 << 6;
+const ROUND_FLAG_WRITE_W: u32 = 1 << 3;
+const ROUND_FLAG_STREAM: u32 = 1 << 4;
 
 const EP_PHASE_FINALIZE_SOURCES: u32 = 0;
 const EP_PHASE_ENDPOINTS: u32 = 1;
@@ -1628,7 +1626,11 @@ impl CycleGroup {
         coefficient_draws: &[usize],
         degree: u8,
     ) -> Result<Status, Failure> {
-        if round >= self.log_t || degree < 2 || coefficient_draws.len() != self.members.len() {
+        if self.log_t < 3
+            || round >= self.log_t
+            || degree < 2
+            || coefficient_draws.len() != self.members.len()
+        {
             return Err(Failure::TableShape);
         }
         let first = DECODED_ROUNDS.min(self.log_t - 1);
@@ -1666,7 +1668,7 @@ impl CycleGroup {
 
         let mut draws = [0_u64; DECODED_ROUNDS];
         let (mode, bound, read, read_w, write, read_stride, write_stride);
-        if first > 0 && round + 1 < first {
+        if round + 1 < first {
             mode = MODE_EARLY;
             bound = round;
             read = 0;
@@ -1677,7 +1679,7 @@ impl CycleGroup {
             for (i, slot) in draws.iter_mut().take(bound).enumerate() {
                 *slot = draw(step, first_round_draw + i)?;
             }
-        } else if first > 0 && round + 1 == first {
+        } else if round + 1 == first {
             mode = MODE_SCATTER_EVAL;
             bound = round;
             read = bank0;
@@ -1685,32 +1687,21 @@ impl CycleGroup {
             write = bank0;
             read_stride = (2 * a) as u64;
             write_stride = (2 * a) as u64;
-            flags |= ROUND_FLAG_LINEAR_W;
             for (i, slot) in draws.iter_mut().take(bound).enumerate() {
                 *slot = draw(step, first_round_draw + i)?;
             }
         } else if round == first {
             mode = MODE_MATERIALIZE;
             bound = round;
-            if first == 0 {
-                // `log_t == 1`: scatter W_0 directly into `banks[1]`, then materialize S_0 into `A0`.
-                flags |= ROUND_FLAG_SCATTER_FIRST;
-                read = bank1;
-                read_w = 0;
-                write = bank0;
-                read_stride = a as u64;
-                write_stride = a as u64;
-            } else {
-                // Bind linear W_{first-1} (`banks[0]`, stride `2*a`) -> swizzled W_{first} (`banks[1]`, stride `a`),
-                // then materialize S_{first} into `A0` (`banks[0]`, stride `a`).
-                read = bank1;
-                read_w = bank0;
-                write = bank0;
-                read_stride = a as u64;
-                write_stride = a as u64;
-                for (i, slot) in draws.iter_mut().take(bound).enumerate() {
-                    *slot = draw(step, first_round_draw + i)?;
-                }
+            // Bind linear W_{first-1} (`banks[0]`, stride `2*a`) -> swizzled W_{first} (`banks[1]`, stride `a`),
+            // then materialize S_{first} into `A0` (`banks[0]`, stride `a`).
+            read = bank1;
+            read_w = bank0;
+            write = bank0;
+            read_stride = a as u64;
+            write_stride = a as u64;
+            for (i, slot) in draws.iter_mut().take(bound).enumerate() {
+                *slot = draw(step, first_round_draw + i)?;
             }
         } else if round == first + 1 {
             mode = MODE_FOLD_SPLIT;

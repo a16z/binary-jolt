@@ -40,10 +40,8 @@ constexpr uint32_t kCgModeFoldPacked = 5;
 constexpr uint32_t kCgFlagHasNibble = 1u << 0;
 constexpr uint32_t kCgFlagHasEarlySparse = 1u << 1;
 constexpr uint32_t kCgFlagHasProjected = 1u << 2;
-constexpr uint32_t kCgFlagLinearW = 1u << 3;
-constexpr uint32_t kCgFlagScatterFirst = 1u << 4;
-constexpr uint32_t kCgFlagWriteW = 1u << 5;
-constexpr uint32_t kCgFlagStream = 1u << 6;
+constexpr uint32_t kCgFlagWriteW = 1u << 3;
+constexpr uint32_t kCgFlagStream = 1u << 4;
 
 constexpr uint32_t kCgEpPhaseFinalizeSources = 0;
 constexpr uint32_t kCgEpPhaseEndpoints = 1;
@@ -1073,23 +1071,17 @@ rc_cg_early_projected_kernel(const __grid_constant__ RcGroupRound a, F128Mul mul
   }
 }
 
-__device__ __forceinline__ void rc_cg_scatter_add(F128* base, uint32_t entry, uint64_t stride,
-                                                  bool linear, F128 val) {
-  const uint64_t off = linear ? uint64_t(entry) : rc_bank_index(uint64_t(entry), stride);
-  rc_warp_atomic_xor_f128(base, entry, off, val);
-}
-
 __device__ __forceinline__ void rc_cg_scatter_cell(uint64_t dst_addr, uint64_t dst_stride,
-                                                   bool linear, uint32_t src0, uint32_t src1,
-                                                   uint32_t cycle, uint32_t bound, uint32_t width,
-                                                   F128 w, const F128* equality, F128Mul mul) {
+                                                   uint32_t src0, uint32_t src1, uint32_t cycle,
+                                                   uint32_t bound, uint32_t width, F128 w,
+                                                   const F128* equality, F128Mul mul) {
   const F128 eq_w = width == 1u ? w : mul(equality[cycle & (width - 1u)], w);
   if (is_zero(eq_w)) return;
   const uint32_t entry = cycle >> bound;
   auto* dst = reinterpret_cast<F128*>(dst_addr);
-  rc_cg_scatter_add(dst + uint64_t(src0) * dst_stride, entry, dst_stride, linear, eq_w);
+  rc_warp_atomic_xor_f128(dst + uint64_t(src0) * dst_stride, entry, uint64_t(entry), eq_w);
   if (src1 != kCgNoSrc) {
-    rc_cg_scatter_add(dst + uint64_t(src1) * dst_stride, entry, dst_stride, linear, eq_w);
+    rc_warp_atomic_xor_f128(dst + uint64_t(src1) * dst_stride, entry, uint64_t(entry), eq_w);
   }
 }
 
@@ -1104,9 +1096,6 @@ rc_cg_scatter_w_kernel(const __grid_constant__ RcGroupRound a, F128Mul mul) {
   __shared__ F128 equality[1 << kHostedDecoded];
 
   const uint32_t width = 1u << a.bound;
-  const bool linear = (a.flags & kCgFlagLinearW) != 0u;
-  const uint64_t dst_addr = linear ? a.write : a.read;
-  const uint64_t dst_stride = linear ? a.write_stride : a.read_stride;
   rc_cg_round_equality_fill(a, width, equality, mul);
   __syncthreads();
 
@@ -1152,8 +1141,8 @@ rc_cg_scatter_w_kernel(const __grid_constant__ RcGroupRound a, F128Mul mul) {
               }
             }
             if (is_zero(w)) continue;
-            rc_cg_scatter_cell(dst_addr, dst_stride, linear, src0, src1, cycles_ptr[r], a.bound,
-                               width, mul(w, scale), equality, mul);
+            rc_cg_scatter_cell(a.write, a.write_stride, src0, src1, cycles_ptr[r], a.bound, width,
+                               mul(w, scale), equality, mul);
           }
           __syncthreads();
         }
@@ -1184,7 +1173,7 @@ rc_cg_scatter_w_kernel(const __grid_constant__ RcGroupRound a, F128Mul mul) {
              i += uint64_t(gridDim.x) * kRcThreads) {
           const F128 w = rc_hosted_weight(input, d, uint32_t(i));
           if (is_zero(w)) continue;
-          rc_cg_scatter_cell(dst_addr, dst_stride, linear, src0, src1,
+          rc_cg_scatter_cell(a.write, a.write_stride, src0, src1,
                              rc_hosted_index(input, d, uint32_t(i)), a.bound, width, mul(beta, w),
                              equality, mul);
         }
@@ -1193,8 +1182,8 @@ rc_cg_scatter_w_kernel(const __grid_constant__ RcGroupRound a, F128Mul mul) {
              cyc += uint64_t(gridDim.x) * kRcThreads) {
           const F128 w = load(input, d.hi + cyc);
           if (is_zero(w)) continue;
-          rc_cg_scatter_cell(dst_addr, dst_stride, linear, src0, src1, uint32_t(cyc), a.bound,
-                             width, mul(beta, w), equality, mul);
+          rc_cg_scatter_cell(a.write, a.write_stride, src0, src1, uint32_t(cyc), a.bound, width,
+                             mul(beta, w), equality, mul);
         }
       }
     }
@@ -2255,18 +2244,11 @@ extern "C" int bjg_router_cycles_group_round(const bjg::RcGroupRound* args, void
     return cudaGetLastError();
   }
   if (args->mode == kCgModeMaterialize) {
-    if (args->flags & kCgFlagScatterFirst) {
-      const size_t zero_bytes = size_t(args->sources) * size_t(args->read_stride) * sizeof(F128);
-      const auto zerr = cudaMemsetAsync(reinterpret_cast<void*>(args->read), 0, zero_bytes, st);
-      if (zerr != cudaSuccess) return zerr;
-      rc_cg_scatter_w_kernel<<<kCgScatterBlocks, kRcThreads, 0, st>>>(*args, mul);
-    } else {
-      const uint64_t tiles = (args->write_stride + 127ull) >> 7;
-      const uint32_t per_src_cap = 4096u / args->sources;
-      const uint32_t cap = per_src_cap > 0u ? per_src_cap : 1u;
-      const uint32_t bx = tiles < cap ? uint32_t(tiles > 0 ? tiles : 1) : cap;
-      rc_cg_bind_w4_to_w5_kernel<<<dim3(bx, args->sources), kRcThreads, 0, st>>>(*args, mul);
-    }
+    const uint64_t tiles = (args->write_stride + 127ull) >> 7;
+    const uint32_t per_src_cap = 4096u / args->sources;
+    const uint32_t cap = per_src_cap > 0u ? per_src_cap : 1u;
+    const uint32_t bx = tiles < cap ? uint32_t(tiles > 0 ? tiles : 1) : cap;
+    rc_cg_bind_w4_to_w5_kernel<<<dim3(bx, args->sources), kRcThreads, 0, st>>>(*args, mul);
     auto err = cudaGetLastError();
     if (err != cudaSuccess) return err;
     constexpr uint64_t kPairsPerBlock = uint64_t(kRcWarps) * kCgMatTilePairs;
