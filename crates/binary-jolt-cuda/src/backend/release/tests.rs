@@ -727,9 +727,13 @@ fn occupied_from_elf(elf: Vec<u8>, suite: HashSuite, occupancy: Occupancy) -> Oc
 fn strict_release_mask63_cuda_matches_cpu_both_suites() {
     use crate::backend::MemoryWork;
     use crate::CudaBackend;
+    use binary_jolt_prover::family::FamilyCallCounts;
     use binary_jolt_verifier::verifier::{verify, VerifyRequest};
 
     let advice_bytes = [0u8; 8];
+    let k = KeccakCall::KeccakF.word();
+    let words = [asm::auipc(10, 2), k, asm::jolt_success()];
+    let k_elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
     for suite in HashSuite::ALL {
         let Occupied {
             pre,
@@ -813,22 +817,11 @@ fn strict_release_mask63_cuda_matches_cpu_both_suites() {
             .unwrap();
         }
         let m = occupied_with_elf(suite, mask63_elf(true, false, 513, true));
-        let p = m.plan.cuts()[0].keccak_ports();
-        assert!(p.iter().map(|f| f.shape.capacity()).eq([513, 1]));
+        assert_eq!(m.plan.cuts()[0].keccak_ports().len(), 2);
+        assert_eq!(FamilyCallCounts::of_witness(&m.witness).keccak, [513, 1]);
         check_binary_empty(m);
-    }
-}
-
-// keep: (b) Keccak-only mask-63 cut without BitZ proves byte-equal on CUDA in both suites.
-#[cfg(feature = "cuda")]
-#[test]
-#[ignore = "requires CUDA"]
-fn strict_release_keccak_only_matches_cpu_both_suites() {
-    let k = KeccakCall::KeccakF.word();
-    let words = [asm::auipc(10, 2), k, asm::jolt_success()];
-    let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
-    for suite in HashSuite::ALL {
-        check_binary_empty(occupied_from_elf(elf.clone(), suite, Occupancy::Keccak));
+        let k_case = occupied_from_elf(k_elf.clone(), suite, Occupancy::Keccak);
+        check_binary_empty(k_case);
     }
 }
 
