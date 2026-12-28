@@ -497,6 +497,10 @@ impl NativesLayout {
         fields >= sheet && fields.is_multiple_of(sheet)
     }
 
+    #[expect(
+        clippy::unused_self,
+        reason = "method signature kept for layout callers"
+    )]
     fn decoded_rounds(&self) -> usize {
         DECODED
     }

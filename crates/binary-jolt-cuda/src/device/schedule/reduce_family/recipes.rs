@@ -290,7 +290,8 @@ fn write_read(image: &mut Vec<F128>, read: &TensorRead, gamma: F128) {
                 image.push(*constant);
                 image.extend_from_slice(point);
             }
-            Window::Eq(point) | Window::SharedEq(point) => image.extend_from_slice(point),
+            Window::Eq(point) => image.extend_from_slice(point),
+            Window::SharedEq(point) => image.extend_from_slice(point),
             Window::PlacedEq(eq) => image.extend_from_slice(eq.point()),
             Window::Vertex(vertex) => image.extend(vertex.coordinates()),
         }

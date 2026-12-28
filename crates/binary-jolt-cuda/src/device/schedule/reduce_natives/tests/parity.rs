@@ -442,7 +442,10 @@ fn bank_budget_refuses_extreme_layouts() {
     }
     // Mask-63 T26 drops from 120 to 72 B/cyc (4.50 GiB) with decoded_rounds = 5.
     let mask = Configuration::from_mask(63).unwrap();
-    let mask_sheet = Layout::new_with_configuration(19, 25, 0, mask).unwrap();
+    let mask_sheet = Layout::new_with_configuration(19, 25, 0, mask)
+        .unwrap()
+        .with_read_address_counts(7, 8)
+        .unwrap();
     let mask_layout = NativesLayout::for_arena(&mask_sheet, 26).unwrap();
     assert_eq!(mask_layout.degree(), 9);
     assert_eq!(mask_layout.factors(), 40);
