@@ -33,7 +33,7 @@ use super::{lane_point, offset, Meta};
 use crate::device::schedule::bytecode::projection::Group;
 
 const ZERO: F128 = F128::from_raw(0);
-const REMAP_WORDS: usize = COMPACT_REMAP_COLS.div_ceil(u64::BITS as usize);
+pub(super) const REMAP_WORDS: usize = COMPACT_REMAP_COLS.div_ceil(u64::BITS as usize);
 
 /// One restricted equality and one disjoint trace gather per scalar family.
 /// Each directory entry indexes a contracted coefficient followed by its point.
@@ -198,6 +198,8 @@ pub struct CompactPortMemberImage {
     pub degrees: Vec<usize>,
     pub round_widths: Vec<u32>,
     pub schedule: ScheduledMemberDag,
+    pub col_bits: [u64; REMAP_WORDS],
+    pub uses_word_lut: bool,
 }
 
 /// Per-family-round fused member table in `meta`.
@@ -208,6 +210,7 @@ pub struct CompactRoundMembers {
     pub max_width: u32,
     pub max_slots: u32,
     pub max_active_cols: u32,
+    pub uses_word_lut: bool,
     /// Indexed by family member index `0..M`: `Some((active_mi, width))` if active at this round.
     pub active_slot: Vec<Option<(usize, u32)>>,
 }
@@ -1218,6 +1221,42 @@ impl CompactPortFamilyImage {
                 check_symbolic_dag_degrees(sym.nodes, sym.terms, &col_varies, sym.offset, deg)?;
             let schedule =
                 schedule_member_dag(sym.nodes, sym.terms, sym.tables, &mut meta, &mut pub_tables)?;
+            let mut col_bits = [0u64; REMAP_WORDS];
+            let mut uses_word_lut = false;
+            let mut touch = |col: u32| {
+                if (col as usize) < COMPACT_REMAP_COLS {
+                    col_bits[(col >> 6) as usize] |= 1u64 << (col & 0x3f);
+                }
+                if cols
+                    .get(col as usize)
+                    .is_some_and(|c| c.kind == CompactFactorClass::Word as u32)
+                {
+                    uses_word_lut = true;
+                }
+            };
+            let base = schedule.ops_at as usize;
+            for pc in 0..schedule.num_ops as usize {
+                let w0 = meta.words[base + 2 * pc];
+                let imm = meta.words[base + 2 * pc + 1];
+                let op = w0 & 0xff;
+                if op == CompactOpcode::LoadCol as u32
+                    || op == CompactOpcode::AddCol as u32
+                    || op == CompactOpcode::MulCol as u32
+                    || op == CompactOpcode::SkipIfColZero as u32
+                {
+                    touch(imm);
+                } else if op == CompactOpcode::GroupFlagsPrefix as u32 {
+                    let count = (w0 >> 24) & 0xff;
+                    let pay = imm as usize;
+                    let eq_col = meta.words[pay];
+                    if eq_col != COMPACT_NONE {
+                        touch(eq_col);
+                    }
+                    for i in 0..count as usize {
+                        touch(meta.words[pay + 2 + i]);
+                    }
+                }
+            }
             peak_slots = peak_slots.max(schedule.peak_slots);
             total_products = total_products.saturating_add(schedule.product_count);
             members.push(CompactPortMemberImage {
@@ -1226,6 +1265,8 @@ impl CompactPortFamilyImage {
                 degrees: deg.clone(),
                 round_widths,
                 schedule,
+                col_bits,
+                uses_word_lut,
             });
         }
 
@@ -1330,41 +1371,6 @@ impl CompactPortFamilyImage {
             let le = (col.lane_window >> 8) & 0xff;
             le > ls && (r as u32) < le
         };
-        let member_col_bits: Vec<[u64; REMAP_WORDS]> = members
-            .iter()
-            .map(|m_img| {
-                let mut bits = [0u64; REMAP_WORDS];
-                let mut touch = |col: u32| {
-                    if (col as usize) < COMPACT_REMAP_COLS {
-                        bits[(col >> 6) as usize] |= 1u64 << (col & 0x3f);
-                    }
-                };
-                let base = m_img.schedule.ops_at as usize;
-                for pc in 0..m_img.schedule.num_ops as usize {
-                    let w0 = meta.words[base + 2 * pc];
-                    let imm = meta.words[base + 2 * pc + 1];
-                    let op = w0 & 0xff;
-                    if op == CompactOpcode::LoadCol as u32
-                        || op == CompactOpcode::AddCol as u32
-                        || op == CompactOpcode::MulCol as u32
-                        || op == CompactOpcode::SkipIfColZero as u32
-                    {
-                        touch(imm);
-                    } else if op == CompactOpcode::GroupFlagsPrefix as u32 {
-                        let count = (w0 >> 24) & 0xff;
-                        let pay = imm as usize;
-                        let eq_col = meta.words[pay];
-                        if eq_col != COMPACT_NONE {
-                            touch(eq_col);
-                        }
-                        for i in 0..count as usize {
-                            touch(meta.words[pay + 2 + i]);
-                        }
-                    }
-                }
-                bits
-            })
-            .collect();
         // Reconstructing p(1) = claim ^ p(0) relies on the caller's initial claims; evaluate
         // x = 1 directly when all initial claims are zero.
         let use_skip_one = initial_claims.iter().any(|c| !c.is_zero());
@@ -1376,6 +1382,7 @@ impl CompactPortFamilyImage {
             let mut max_width = 0u32;
             let mut max_slots = 0usize;
             let mut round_bits = [0u64; REMAP_WORDS];
+            let mut uses_word_lut = false;
             for (member_idx, m_img) in members.iter().enumerate() {
                 let Some(local) = r.checked_sub(m_img.offset) else {
                     continue;
@@ -1386,9 +1393,10 @@ impl CompactPortFamilyImage {
                 let width = m_img.round_widths[local];
                 max_width = max_width.max(width);
                 max_slots = max_slots.max(m_img.schedule.peak_slots);
-                for (dst, &src) in round_bits.iter_mut().zip(&member_col_bits[member_idx]) {
+                for (dst, &src) in round_bits.iter_mut().zip(&m_img.col_bits) {
                     *dst |= src;
                 }
+                uses_word_lut |= m_img.uses_word_lut;
                 meta.extend(m_img.schedule.program(width).to_words());
                 active_slot[member_idx] = Some((active_mi, width));
                 active_mi += 1;
@@ -1442,6 +1450,7 @@ impl CompactPortFamilyImage {
                 max_width,
                 max_slots: offset(max_slots)?,
                 max_active_cols,
+                uses_word_lut,
                 active_slot,
             });
         }
