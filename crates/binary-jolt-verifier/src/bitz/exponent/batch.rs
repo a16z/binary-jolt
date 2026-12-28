@@ -1,15 +1,12 @@
 //! Geometry and endpoints for the shared arity-four exponent forest.
 
 use super::{
-    claims::{
-        disclosed_parity, leaf_claim, level_parity, route_term, BitClaim, ClaimKind, LeafPoint,
-        TensorTerm,
-    },
-    row_source_iter, BitzError, OpenedLeaves,
+    claims::{leaf_claim, level_parity, route_term, BitClaim, ClaimKind, LeafPoint, TensorTerm},
+    row_source_iter, BitzError, OpenedLeaves, Terminal,
 };
 use crate::{
     bitz::{
-        generator::{partial_bases, RowBases},
+        generator::{partial_bases, quotient_rows, RowBases},
         plan::{Levels, TreeShape, PARTIAL_ROW_LOG},
     },
     chains::Chains,
@@ -101,7 +98,7 @@ impl<'a> Batch<'a> {
     pub fn new(levels: &'a Levels) -> Self {
         let (mut max_r, mut columns) = (0, 0);
         for level in levels.as_slice() {
-            max_r = max_r.max(level.r());
+            max_r = max_r.max(level.left().row_log());
             columns = columns.max(level.column_log());
         }
         Self {
@@ -308,7 +305,7 @@ impl<'a> Batch<'a> {
         self,
         point: &[F128],
         leaves: &[F128],
-        terminal: &[u128],
+        terminal: Terminal<'_>,
         rows: &[RowBases],
     ) -> Result<Vec<BitClaim>, BitzError> {
         if leaves.len() != self.forest_count() || rows.len() != self.levels.len() {
@@ -362,7 +359,7 @@ impl<'a> Batch<'a> {
         domain: &D,
         prime: &ProofPrime<'q>,
         opened: &OpenedLeaves<'q, D::Value>,
-        partials: &[u128],
+        terminal: Terminal<'_>,
         coefficients: Vec<F128>,
     ) -> Result<(Vec<TensorTerm>, D::Value), BitzError> {
         let (columns, rows, _) = self.split_leaf_axes(&opened.point)?;
@@ -396,7 +393,7 @@ impl<'a> Batch<'a> {
                 .get(..usize::from(level.column_log()))
                 .ok_or(BitzError::PointShape)?;
             let row_point = rows
-                .get(..usize::from(level.r()))
+                .get(..usize::from(level.left().row_log()))
                 .ok_or(BitzError::PointShape)?;
             let mut weights = Vec::new();
             fill_family_equality_table(row_point, Some(left), &mut weights)?;
@@ -415,6 +412,13 @@ impl<'a> Batch<'a> {
                     }
                 },
             );
+            let quotient = level.has_quotient();
+            let quotient = quotient.then(|| quotient_rows(prime.modulus().value(), level.r()));
+            for (base, odd) in quotient.into_iter().flatten() {
+                let entry = entries.next().ok_or(BitzError::PointShape)?;
+                let parity = if odd { parity } else { F128::from_raw(0) };
+                *entry = horner_step(*entry, base + ONE, parity);
+            }
             if !complete || entries.next().is_some() {
                 return Err(BitzError::PointShape);
             }
@@ -443,7 +447,7 @@ impl<'a> Batch<'a> {
                 });
                 add_leaf(&mut value, right)?;
             } else {
-                let disclosed = disclosed_parity(partials, &equality_table(column_point)?);
+                let disclosed = terminal.parity(&equality_table(column_point)?);
                 value = domain.add_scaled(&value, &domain.constant(disclosed), parity);
             }
         }

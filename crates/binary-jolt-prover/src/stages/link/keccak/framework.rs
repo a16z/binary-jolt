@@ -115,7 +115,7 @@ type DeferredRun<'r> =
 /// Stateful driver for the 12 Keccak GKR layers inside `KeccakChain::resident_layers`.
 ///
 /// Advances both unshared layers (`prove_layer`) and shared ticked layers
-/// (`tick_prologue` / `tick_round` / `bind_tick_terminal` / `tick_terminals` / `tick_beta`)
+/// (`tick_prologue` / `tick_terminals` / `tick_beta`)
 /// so `prove_ticked_tail` always receives a completed depth-12 claim.
 pub trait SharedKeccakDriver {
     /// The execution stream and stage sink of a wired tick.
@@ -133,16 +133,6 @@ pub trait SharedKeccakDriver {
         &mut self,
         transcript: &mut BinaryJoltTranscript,
     ) -> Result<(F128, [F128; 2]), BinaryJoltProverError>;
-    #[expect(
-        clippy::type_complexity,
-        reason = "mirrors Keccak ProvingClaim::tick_round output"
-    )]
-    fn tick_round(
-        &mut self,
-        bind: Option<F128>,
-        round: usize,
-    ) -> Result<([F128; 4], Option<(F128, F128)>), BinaryJoltProverError>;
-    fn bind_tick_terminal(&mut self, rho: F128) -> Result<(), BinaryJoltProverError>;
     fn bind_external_tick(
         &mut self,
         challenges: &[F128],
@@ -213,24 +203,6 @@ impl<B: ProverBackend<Error = ProveError>> SharedKeccakDriver for SharedKeccakSt
         Ok(self
             .claim
             .tick_prologue(transcript)
-            .map_err(binary_jolt_keccak::cpu_error)?)
-    }
-
-    fn tick_round(
-        &mut self,
-        bind: Option<F128>,
-        round: usize,
-    ) -> Result<([F128; 4], Option<(F128, F128)>), BinaryJoltProverError> {
-        Ok(self
-            .claim
-            .tick_round(bind, round)
-            .map_err(binary_jolt_keccak::cpu_error)?)
-    }
-
-    fn bind_tick_terminal(&mut self, rho: F128) -> Result<(), BinaryJoltProverError> {
-        Ok(self
-            .claim
-            .bind_tick_terminal(rho)
             .map_err(binary_jolt_keccak::cpu_error)?)
     }
 
@@ -319,18 +291,6 @@ impl SharedKeccakDriver for DeferredKeccakDriver<'_, '_> {
         &mut self,
         _transcript: &mut BinaryJoltTranscript,
     ) -> Result<(F128, [F128; 2]), BinaryJoltProverError> {
-        Err(failure("shared Keccak ticked envelope not entered"))
-    }
-
-    fn tick_round(
-        &mut self,
-        _bind: Option<F128>,
-        _round: usize,
-    ) -> Result<([F128; 4], Option<(F128, F128)>), BinaryJoltProverError> {
-        Err(failure("shared Keccak ticked envelope not entered"))
-    }
-
-    fn bind_tick_terminal(&mut self, _rho: F128) -> Result<(), BinaryJoltProverError> {
         Err(failure("shared Keccak ticked envelope not entered"))
     }
 

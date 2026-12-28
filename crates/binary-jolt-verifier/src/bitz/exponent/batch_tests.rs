@@ -1,6 +1,6 @@
 #![expect(clippy::unwrap_used, reason = "checked test geometry and field points")]
 
-use super::{Batch, BitzError, ONE};
+use super::{Batch, BitzError, Terminal, ONE};
 use crate::{
     bitz::{
         exponent::gkr::{column_grind_bits, forests},
@@ -164,7 +164,7 @@ fn combined_opened_leaves_bind_parity_at_the_shared_split() {
                 &ClearDomain,
                 &prime,
                 &opened,
-                &partials,
+                Terminal::Disclosed(&partials),
                 coefficients.to_vec(),
             ))
             .unwrap()
