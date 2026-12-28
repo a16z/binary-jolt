@@ -570,7 +570,22 @@ impl CudaSession<'_> {
             None
         };
         let selected = match selected {
-            SelectedSlots::Host(job, gathers) => PreparedSlots::Host(job, gathers),
+            SelectedSlots::Host(job, gathers) => {
+                if !members.is_empty() {
+                    let (fields, plan) = job
+                        .stage_prefix_table(self.context(), &gathers)
+                        .map_err(device)?;
+                    self.publish_resident_prefix(proof, fields, plan)
+                        .map_err(device)?;
+                    if let Some((fields, plan)) = self.take_resident_prefix(proof) {
+                        PreparedSlots::Bound(job, fields, plan)
+                    } else {
+                        PreparedSlots::Host(job, gathers)
+                    }
+                } else {
+                    PreparedSlots::Host(job, gathers)
+                }
+            }
             SelectedSlots::Bound(job, fields, plan) => PreparedSlots::Bound(job, fields, plan),
             SelectedSlots::ResidentPending(job, mixed_members, exit_shares) => {
                 match self.resident_slot_tables(
