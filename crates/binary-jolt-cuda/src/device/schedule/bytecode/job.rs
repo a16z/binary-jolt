@@ -303,6 +303,9 @@ impl BytecodeLayout {
         rows: &[BitsRow],
         hosted: bool,
     ) -> Result<DeviceBytecode<'a>, ScheduleError> {
+        let _span =
+            tracing::info_span!("cuda.memory.bytecode.record_check.upload.upload_resident")
+                .entered();
         if !self.holds_trace(ctx, trace) || rows.len() != self.geometry.rows() {
             return Err(ScheduleError::at(0, Failure::TableShape));
         }

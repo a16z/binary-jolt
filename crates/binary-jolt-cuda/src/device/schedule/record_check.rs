@@ -119,6 +119,8 @@ impl RecordLayout {
         committed_rows: &'a DeviceTable<F128>,
         committed_row_count: usize,
     ) -> Result<RecordTables<'a>, ScheduleError> {
+        let _span =
+            tracing::info_span!("cuda.memory.bytecode.record_check.upload.record_check").entered();
         if !self.holds_reduction(reduction)
             || committed_row_count.checked_mul(2) != Some(committed_rows.len())
         {

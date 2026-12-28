@@ -529,6 +529,11 @@ impl BigintRecordProjectionPlan {
         committed: &'a DeviceTable<F128>,
         members: &'a [Box<dyn HostedProver>],
     ) -> Result<PreparedBigintRecord<'a>, BinaryJoltProverError> {
+        let _span = tracing::info_span!(
+            "cuda.memory.bytecode.record_check.upload.bigint",
+            class = self.class
+        )
+        .entered();
         let shape_err =
             || BinaryJoltProverError::Device(Box::new(ScheduleError::at(0, Failure::TableShape)));
         let gpu_err = |e| BinaryJoltProverError::Device(Box::new(ScheduleError::Gpu(e)));

@@ -273,6 +273,9 @@ impl ProjectionPlan for HostedRecordProjectionPlan {
         sources: Sources<'a>,
         members: &'a [Box<dyn HostedProver>],
     ) -> Result<Box<dyn ResidentProjection + 'a>, BinaryJoltProverError> {
+        let _span =
+            tracing::info_span!("cuda.memory.bytecode.record_check.upload.hosted_records")
+                .entered();
         if members.len() != self.members.len() {
             return Err(device_err("hosted record member count mismatch"));
         }
