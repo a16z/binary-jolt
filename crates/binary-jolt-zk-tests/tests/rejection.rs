@@ -170,9 +170,11 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
             [&hidden[..], &[0]].concat(),
             wire(end, ProofDecodeError::TrailingBytes),
         ),
+        // A changed nonce passes a grind of b bits with probability 2^-b, so
+        // each nonce case changes a bit that this proof's grind rejects.
         (
             "the batch nonce of spartan.outer",
-            flip(item("spartan.f2", "nonce").start),
+            flip(item("spartan.f2", "nonce").start + 1),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "spartan.outer", source })
                     if matches!(**source, Error::Grinding(GrindingError::PredicateFailed { site: 0 })))
@@ -182,7 +184,7 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         // dependencies, so its Debug form stands in.
         (
             "a stage round nonce",
-            flip(item("memory.value", "nonce").start),
+            flip(item("memory.value", "nonce").start + 1),
             Expect::Zk(Box::new(|e| {
                 let pow = r#"StageClaimSumcheckFailed { stage: "memory.value", reason: "round 0: proof of work rejected" }"#;
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "memory.value", source })
@@ -191,7 +193,7 @@ fn kind_8_wire_classes_fail_at_their_first_check() {
         ),
         (
             "the residual nonce at rho",
-            residual_nonce(0, 2),
+            residual_nonce(0, 4),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Residual(ResidualError::Grind(Site::Rho)))
             })),
