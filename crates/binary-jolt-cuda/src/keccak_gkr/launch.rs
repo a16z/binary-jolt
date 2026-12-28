@@ -280,7 +280,6 @@ pub(super) enum Launch {
     Products(ProductsLaunch),
     Skip(SkipLaunch),
     Build(BuildLaunch),
-    Fold(FoldLaunch),
     Inputs(InputsLaunch),
 }
 

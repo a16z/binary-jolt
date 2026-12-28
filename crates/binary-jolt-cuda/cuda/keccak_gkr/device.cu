@@ -364,8 +364,8 @@ __global__ void __launch_bounds__(64) build_kernel(BuildLaunch l) {
 }
 
 template <bool Prepared>
-__device__ __forceinline__ void fold_tile(FoldLaunch l, uint32_t pair, unsigned strips = 1,
-                                          const F128* rho_dev = nullptr) {
+__device__ __forceinline__ void fold_tile(FoldLaunch l, uint32_t pair, unsigned strips,
+                                          const F128* rho_dev) {
   const uint32_t t = threadIdx.x, z = t % 64;
   const bool strip = strips > 1;
   if (strip && t >= 64) return;
@@ -374,7 +374,7 @@ __device__ __forceinline__ void fold_tile(FoldLaunch l, uint32_t pair, unsigned 
   const uint32_t base = 4 * logical(l.target, pair);
   const uint32_t left = 2 * compact(l.source, base / 2);
   const uint32_t right = 2 * compact(l.source, base / 2 + 1);
-  const F128 rho = rho_dev ? *rho_dev : F128{l.rho_lo, l.rho_hi};
+  const F128 rho = *rho_dev;
   const auto* src = at<const F128>(l.src);
   auto* dst = at<F128>(l.dst);
   F128 a[5], b[5];
@@ -400,7 +400,7 @@ __device__ __forceinline__ void fold_tile(FoldLaunch l, uint32_t pair, unsigned 
   finish_round(terms, weight, at<F128>(l.sums), strip);
 }
 
-__global__ void __launch_bounds__(64) fold_kernel(FoldLaunch l, const F128* rho_dev = nullptr) {
+__global__ void __launch_bounds__(64) fold_kernel(FoldLaunch l, const F128* rho_dev) {
   fold_tile<false>(l, blockIdx.x / 5, 5, rho_dev);
 }
 
@@ -1107,11 +1107,6 @@ extern "C" int bjk_cuda_skip(uint64_t stream, const SkipLaunch* l) {
 extern "C" int bjk_cuda_build(uint64_t stream, const BuildLaunch* l) {
   const dim3 blocks(l->extent.groups.stored * l->extent.segments, 5);
   build_kernel<<<blocks, 64, 0, stream_of(stream)>>>(*l);
-  return status();
-}
-
-extern "C" int bjk_cuda_fold(uint64_t stream, const FoldLaunch* l) {
-  fold_kernel<<<5 * fold_pairs(*l), 64, 0, stream_of(stream)>>>(*l);
   return status();
 }
 

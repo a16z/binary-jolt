@@ -30,7 +30,6 @@ unsafe extern "C" {
     fn bjk_cuda_products(stream: u64, launch: *const ProductsLaunch) -> i32;
     fn bjk_cuda_skip(stream: u64, launch: *const SkipLaunch) -> i32;
     fn bjk_cuda_build(stream: u64, launch: *const BuildLaunch) -> i32;
-    fn bjk_cuda_fold(stream: u64, launch: *const FoldLaunch) -> i32;
     fn bjk_cuda_inputs(stream: u64, launch: *const InputsLaunch) -> i32;
     fn bjk_cuda_shared_tick_init(stream: u64, state: u64, plan: *const SharedTickPlan) -> i32;
     fn bjk_cuda_shared_tick_nibbles(stream: u64, state: u64) -> i32;
@@ -178,7 +177,6 @@ impl Runtime for CudaRuntime {
                 Launch::Products(l) => bjk_cuda_products(stream, l),
                 Launch::Skip(l) => bjk_cuda_skip(stream, l),
                 Launch::Build(l) => bjk_cuda_build(stream, l),
-                Launch::Fold(l) => bjk_cuda_fold(stream, l),
                 Launch::Inputs(l) => bjk_cuda_inputs(stream, l),
             }
         }

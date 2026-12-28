@@ -47,8 +47,8 @@ use {
         MiddleLaunch, ProductsLaunch, SkipLaunch, WalkLaunch, WitnessLaunch,
     },
     layer::{
-        bytes_field, constants, embed_tables, field_bytes, nibble_table, power_table, Skips, BITS,
-        POINTS, PRODUCT_BITS, SKIP,
+        bytes_field, constants, embed_tables, field_bytes, power_table, BITS, POINTS, PRODUCT_BITS,
+        SKIP,
     },
 };
 
@@ -154,17 +154,8 @@ struct UnsharedCached {
 #[cfg(feature = "cuda")]
 enum Stage {
     Products,
-    Skip {
-        skips: Skips,
-        rhos: Vec<F128>,
-        mu: Box<[F128; 16]>,
-    },
-    DeviceTicked {
-        kappa: F128,
-        mu: Box<[F128; 16]>,
-    },
+    DeviceTicked { kappa: F128, mu: Box<[F128; 16]> },
     UnsharedCached(Box<UnsharedCached>),
-    Table(Table),
 }
 
 #[cfg(feature = "cuda")]
@@ -385,6 +376,13 @@ impl KeccakGkrBackend {
             ones: self.ones,
             pad: 0,
         });
+        if self.ticked_layers == 0
+            || !self.can_device_tick()
+            || self.geometry.y_vars <= SKIP
+            || self.geometry.y_vars > SHARED_MAX_Y_VARS
+        {
+            return Err(KeccakGkrError::Order("prepare_layer"));
+        }
         let pending_unshared = self.pending_unshared.take();
         // From here a failure drops the layer, whose device tables it may have overwritten.
         let mut layer = self
@@ -396,48 +394,30 @@ impl KeccakGkrBackend {
         self.upload_field(self.buffers.constants, &constants)?;
         self.driver.zero(self.buffers.out, POINTS * FIELD_BYTES)?;
         self.driver.launch(&launch)?;
-        if self.ticked_layers != 0 {
-            if !self.can_device_tick()
-                || self.geometry.y_vars <= SKIP
-                || self.geometry.y_vars > SHARED_MAX_Y_VARS
-            {
+        if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
+            if pending_unshared.is_some() {
                 return Err(KeccakGkrError::Order("prepare_layer"));
             }
-            if step < 32 && ((self.ticked_layers >> step) & 1) != 0 {
-                if pending_unshared.is_some() {
-                    return Err(KeccakGkrError::Order("prepare_layer"));
-                }
-                layer.stage = Stage::DeviceTicked {
-                    kappa,
-                    mu: Box::new(mu),
-                };
-            } else {
-                let Some((armed_layer, replay, plan)) = pending_unshared else {
-                    return Err(KeccakGkrError::Order("prepare_layer"));
-                };
-                if armed_layer != step {
-                    return Err(KeccakGkrError::Order("prepare_layer"));
-                }
-                let Some(stream) = self.driver.arena().map(|t| t.ctx.device().compute) else {
-                    return Err(KeccakGkrError::Order("prepare_layer"));
-                };
-                let Some(products) = layer.products.as_deref() else {
-                    return Err(KeccakGkrError::Order("prepare_layer"));
-                };
-                layer.stage = self
-                    .run_unshared_tick_graph(stream, replay, plan, products, value, kappa, &mu)?;
+            layer.stage = Stage::DeviceTicked {
+                kappa,
+                mu: Box::new(mu),
+            };
+        } else {
+            let Some((armed_layer, replay, plan)) = pending_unshared else {
+                return Err(KeccakGkrError::Order("prepare_layer"));
+            };
+            if armed_layer != step {
+                return Err(KeccakGkrError::Order("prepare_layer"));
             }
-            self.layer = Some(layer);
-            return Ok(());
+            let Some(stream) = self.driver.arena().map(|t| t.ctx.device().compute) else {
+                return Err(KeccakGkrError::Order("prepare_layer"));
+            };
+            let Some(products) = layer.products.as_deref() else {
+                return Err(KeccakGkrError::Order("prepare_layer"));
+            };
+            layer.stage =
+                self.run_unshared_tick_graph(stream, replay, plan, products, value, kappa, &mu)?;
         }
-        if pending_unshared.is_some() {
-            return Err(KeccakGkrError::Order("prepare_layer"));
-        }
-        layer.stage = Stage::Skip {
-            skips: Skips(self.download_field(self.buffers.out, POINTS)?),
-            rhos: Vec::with_capacity(SKIP),
-            mu: Box::new(mu),
-        };
         self.layer = Some(layer);
         Ok(())
     }
@@ -591,18 +571,13 @@ impl KeccakGkrBackend {
         (launch, table)
     }
 
-    fn fold_descriptor(
-        &self,
-        table: Table,
-        rho: F128,
-    ) -> Result<(FoldLaunch, Table), KeccakGkrError> {
+    fn fold_descriptor(&self, table: Table) -> Result<(FoldLaunch, Table), KeccakGkrError> {
         let with_round = table.bound + 1 < self.geometry.y_vars;
         let eq = if with_round {
             self.buffers.eq + (self.geometry.suffix(table.bound + 2) * FIELD_BYTES) as u64
         } else {
             0
         };
-        let raw = rho.to_raw();
         let launch = FoldLaunch {
             src: self.buffers.rows[table.current],
             dst: self.buffers.rows[1 - table.current],
@@ -610,8 +585,8 @@ impl KeccakGkrBackend {
             constants: self.buffers.constants,
             eq,
             sums: self.buffers.sums,
-            rho_lo: raw as u64,
-            rho_hi: (raw >> 64) as u64,
+            rho_lo: 0,
+            rho_hi: 0,
             source: table.groups,
             target: table.groups.folded(),
             src_rows: u32_of(table.rows)?,
@@ -625,56 +600,6 @@ impl KeccakGkrBackend {
             sums_ready: with_round,
         };
         Ok((launch, next))
-    }
-
-    /// Builds the table from the bound skip challenges and sums its first round.
-    fn build(&mut self, rhos: &[F128], mu: &[F128; 16]) -> Result<Table, KeccakGkrError> {
-        let (launch, table) = self.build_descriptor();
-        self.upload_field(self.buffers.nibbles, &nibble_table(rhos, mu))?;
-        self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
-        self.driver.launch(&Launch::Build(launch))?;
-        Ok(table)
-    }
-
-    /// Checks a round call against the layer, and answers the skip rounds the host evaluates.
-    /// `None` means the round needs the device.
-    fn host_round(&self, later: &[F128]) -> Result<Option<RoundEvaluations>, KeccakGkrError> {
-        let layer = self.layer.as_ref().ok_or(KeccakGkrError::Order("round"))?;
-        let bound = match &layer.stage {
-            Stage::Products => return Err(KeccakGkrError::Order("round")),
-            Stage::DeviceTicked { .. } => return Err(KeccakGkrError::Order("round")),
-            Stage::UnsharedCached(cached) => cached.cursor,
-            Stage::Skip { rhos, .. } => rhos.len(),
-            Stage::Table(table) => table.bound,
-        };
-        if layer.point.get(bound + 1..) != Some(later) {
-            return Err(KeccakGkrError::Order("round"));
-        }
-        match &layer.stage {
-            Stage::UnsharedCached(cached) if cached.cursor < self.geometry.y_vars => {
-                let msg = cached
-                    .round_msgs
-                    .get(cached.cursor)
-                    .ok_or(KeccakGkrError::Order("round"))?;
-                Ok(Some(RoundEvaluations::Full([msg[0], msg[1], msg[2]])))
-            }
-            Stage::UnsharedCached(_) => Err(KeccakGkrError::Order("round")),
-            Stage::Skip { skips, .. } if bound < SKIP => {
-                Ok(Some(skips.round(&later[..SKIP - bound - 1])))
-            }
-            Stage::Table(table) if !table.sums_ready => Err(KeccakGkrError::Order("round")),
-            _ => Ok(None),
-        }
-    }
-
-    /// Binds the table's leading variable; with a variable left, also sums its round.
-    fn fold(&mut self, table: Table, rho: F128) -> Result<Table, KeccakGkrError> {
-        let (launch, next) = self.fold_descriptor(table, rho)?;
-        if next.sums_ready {
-            self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
-        }
-        self.driver.launch(&Launch::Fold(launch))?;
-        Ok(next)
     }
 
     pub(crate) fn set_ticked_layers(&mut self, mask: u32) {
@@ -752,7 +677,7 @@ impl KeccakGkrBackend {
             let table = state
                 .0
                 .ok_or(KeccakGkrError::Order("enqueue_device_tick_round_work"))?;
-            let (launch, next) = self.fold_descriptor(table, F128::default())?;
+            let (launch, next) = self.fold_descriptor(table)?;
             if next.sums_ready {
                 self.driver.zero(self.buffers.sums, 3 * FIELD_BYTES)?;
             }
@@ -846,15 +771,14 @@ impl ProverBackend for KeccakGkrBackend {
         });
         // The uploads below overwrite the current layer's point, weights and tables.
         self.layer = None;
-        if self.ticked_layers != 0 {
-            let paired = step < 32 && ((self.ticked_layers >> step) & 1) != 0;
-            match (&self.pending_unshared, paired) {
-                (None, true) => {}
-                (Some((armed, _, _)), false) if *armed == step => {}
-                _ => return Err(KeccakGkrError::Order("products")),
-            }
-        } else if self.pending_unshared.is_some() {
+        if self.ticked_layers == 0 {
             return Err(KeccakGkrError::Order("products"));
+        }
+        let paired = step < 32 && ((self.ticked_layers >> step) & 1) != 0;
+        match (&self.pending_unshared, paired) {
+            (None, true) => {}
+            (Some((armed, _, _)), false) if *armed == step => {}
+            _ => return Err(KeccakGkrError::Order("products")),
         }
         self.walk(self.geometry.extent.depth - u32_of(step)?)?;
         self.upload_field(self.buffers.point, point)?;
@@ -894,19 +818,20 @@ impl ProverBackend for KeccakGkrBackend {
 
     fn round(&mut self, later: &[F128]) -> Result<RoundEvaluations, Self::Error> {
         let _span = tracing::info_span!("cuda.keccak.round").entered();
-        if let Some(evaluations) = self.host_round(later)? {
-            return Ok(evaluations);
+        let layer = self.layer.as_ref().ok_or(KeccakGkrError::Order("round"))?;
+        let Stage::UnsharedCached(cached) = &layer.stage else {
+            return Err(KeccakGkrError::Order("round"));
+        };
+        if cached.cursor >= self.geometry.y_vars
+            || layer.point.get(cached.cursor + 1..) != Some(later)
+        {
+            return Err(KeccakGkrError::Order("round"));
         }
-        // From here a failure drops the layer, whose device tables it may have overwritten.
-        let mut layer = self.layer.take().ok_or(KeccakGkrError::Order("round"))?;
-        if let Stage::Skip { rhos, mu, .. } = &layer.stage {
-            self.walk(self.geometry.extent.depth - u32_of(layer.step)?)?;
-            let table = self.build(rhos, mu)?;
-            layer.stage = Stage::Table(table);
-        }
-        let sums = self.download_field(self.buffers.sums, 3)?;
-        self.layer = Some(layer);
-        Ok(RoundEvaluations::Full([sums[0], sums[1], sums[2]]))
+        let msg = cached
+            .round_msgs
+            .get(cached.cursor)
+            .ok_or(KeccakGkrError::Order("round"))?;
+        Ok(RoundEvaluations::Full([msg[0], msg[1], msg[2]]))
     }
 
     fn bind(&mut self, rho: F128) -> Result<(), Self::Error> {
@@ -920,16 +845,6 @@ impl ProverBackend for KeccakGkrBackend {
                 cached.cursor += 1;
                 Ok(())
             }
-            Stage::Skip { skips, rhos, .. } if rhos.len() < SKIP => {
-                skips.bind(rho);
-                rhos.push(rho);
-                Ok(())
-            }
-            // A failed fold returns here and drops the layer with its half-folded table.
-            Stage::Table(table) if table.bound < self.geometry.y_vars => {
-                *table = self.fold(*table, rho)?;
-                Ok(())
-            }
             _ => Err(KeccakGkrError::Order("bind")),
         };
         self.layer = Some(layer);
@@ -939,12 +854,6 @@ impl ProverBackend for KeccakGkrBackend {
     fn finish_layer(&mut self) -> Result<Vec<F128>, Self::Error> {
         let _span = tracing::info_span!("cuda.keccak.finish_layer").entered();
         match &self.layer {
-            Some(Layer {
-                stage: Stage::Table(table),
-                ..
-            }) if table.bound == self.geometry.y_vars && table.rows == 1 => {
-                self.download_field(self.buffers.rows[table.current], BITS)
-            }
             Some(Layer {
                 stage: Stage::UnsharedCached(cached),
                 ..
