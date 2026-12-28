@@ -45,7 +45,7 @@ pub(super) fn prove(
             }
         }
         let [constant, _, square, cube] = sums;
-        let at = (&mut events, DEGREE, round);
+        let at = (events.next(Message::Round, Encoding::Vector, DEGREE), round);
         let r = send_round(at, &[constant, square, cube], (transcript, wire), sends)?;
         rows = (rows.as_chunks::<2>().0.iter())
             .map(|[low, high]| std::array::from_fn(|k| bind_pair(low[k], high[k], r)))
