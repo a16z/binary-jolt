@@ -598,20 +598,16 @@ pub struct WorkingCut {
 
 impl WorkingCut {
     /// Install single-pass replay inputs emitted during `trace.expand`.
-    pub fn prepare_expansion(&self, chunk: &AssembledChunk) {
-        let (Some(inputs), Some(layout), Some(pre)) = (
-            &self.inputs,
-            self.compiled.shape.expand_layout(),
-            chunk.precomputed_expand_input(),
-        ) else {
-            return;
+    /// Returns `false` if a scout input was missing or rejected so the caller
+    /// skips background ingress staging before commit surfaces the typed error.
+    pub fn prepare_expansion(&self, chunk: &AssembledChunk) -> bool {
+        let (Some(inputs), Some(layout)) = (&self.inputs, self.compiled.shape.expand_layout())
+        else {
+            return true;
         };
-        let _ = inputs.install_precomputed(
-            layout,
-            self.compiled.arena.upload_bytes(),
-            chunk.witness(),
-            Arc::clone(pre),
-        );
+        inputs
+            .install_scout_chunk(layout, self.compiled.arena.upload_bytes(), chunk)
+            .is_ok()
     }
 }
 
@@ -718,6 +714,7 @@ impl ReleaseStream<'_> {
     /// Packs and DMAs `chunk`'s compact ingress into the dead tail of the
     /// preceding cut's working arena while that cut finishes on the device.
     pub fn prepare_ingress(&self, cut: &WorkingCut, chunk: &AssembledChunk) {
+        let _ = (cut, chunk);
         #[cfg(feature = "cuda")]
         {
             if cut.index == 0 {
@@ -730,10 +727,6 @@ impl ReleaseStream<'_> {
                     chunk.precomputed_expand_input().cloned(),
                 );
             }
-        }
-        #[cfg(not(feature = "cuda"))]
-        {
-            let _ = (cut, chunk);
         }
     }
 

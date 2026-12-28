@@ -600,7 +600,6 @@ impl<'a, D: ExpandCacheSlot> ExpandTable<'a, D> {
                     rs1: row.rs1,
                     rs2: row.rs2,
                     rd: row.rd,
-                    op_rd: op_rd.filter(|&r| usize::from(r) < REGISTERS).unwrap_or(0),
                     is_store: variant.is_store(),
                 };
                 Ok(ExpandEntry {
@@ -861,7 +860,6 @@ impl<D: DigitWord> ExpandTable<'_, D> {
         if entry.has_precompile_pos() {
             positions.record(cycle, &self.bytecode.rows()[entry.bytecode_index as usize]);
         }
-        let mut gf_hi_post = None;
         let port_event = match event {
             None => None,
             Some(ExpandEvent::Second(second)) => {
@@ -880,7 +878,6 @@ impl<D: DigitWord> ExpandTable<'_, D> {
             }
             Some(ExpandEvent::Port(port)) => Some(ExpandPortEvent::Call(port)),
             Some(ExpandEvent::GfPair(mut gf_words)) => {
-                gf_hi_post = Some(gf_words.rd_hi_post);
                 gf_words.cycle = cycle as u64;
                 positions.record_gf_words(gf_words);
                 None
@@ -893,13 +890,10 @@ impl<D: DigitWord> ExpandTable<'_, D> {
                 rs1_value,
                 rs2_value,
                 rd_pre_value,
-                step.rd_post_value,
                 ram_index,
                 words.ram_read_value,
-                step.word_zero,
                 inc,
                 step.next_pc,
-                gf_hi_post,
             );
         }
         if data.two_sheets {
@@ -974,7 +968,6 @@ impl<D: DigitWord> ExpandTable<'_, D> {
                 rs1: row.rs1,
                 rs2: row.rs2,
                 rd: row.rd,
-                op_rd: 0,
                 is_store: variant.is_store(),
             },
             ram_index: first.parts.ram_index,

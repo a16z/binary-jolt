@@ -48,6 +48,7 @@ use binary_jolt_verifier::statement::FamilyDescriptor;
 use binary_jolt_verifier::{HashSuite, SuiteHasher};
 use jolt_field::F128;
 use rayon::prelude::*;
+use thiserror::Error as ThisError;
 
 pub(crate) use pack::{
     static_table, ConstantSuffix, CpuWords, ExpandInput, ExpandLaunch, ExpandScratch, Geometry,
@@ -276,19 +277,54 @@ impl ExpandCapacity {
     }
 }
 
+/// Typed error returned when a scout-emitted `PrecomputedExpandInput` is
+/// missing, malformed, or disagrees with the witness or layout at expansion.
+#[derive(Clone, Debug, PartialEq, Eq, ThisError)]
+pub(crate) enum ExpandInputError {
+    #[error("scout-emitted expansion input is missing")]
+    Missing,
+    #[error("scout-emitted expansion input is invalid: {0}")]
+    Invalid(&'static str),
+    #[error("scout-emitted expansion input does not match expansion: {0}")]
+    Mismatch(&'static str),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, ThisError)]
+pub(crate) enum ExpandError {
+    #[error(transparent)]
+    Gpu(#[from] GpuError),
+    #[error(transparent)]
+    Input(#[from] ExpandInputError),
+}
+
 impl ConstantSuffix {
-    pub(crate) fn of_reader<D: DigitWord>(
+    pub(crate) fn is_valid(&self, cycles: usize, bytecode_len: usize) -> bool {
+        self.start.is_power_of_two()
+            && self.start >= 4
+            && self.start < cycles
+            && (self.index as usize) < bytecode_len
+    }
+
+    pub(crate) fn of_tail<D: DigitWord>(
         reader: &CycleReader<'_, D>,
         cycles: usize,
+        tail: usize,
     ) -> Option<Self> {
         // The two Zicclsm sources look back one and two cycles.
-        let start = (reader.constant_tail()? + 2).max(4).next_power_of_two();
+        let start = (tail + 2).max(4).next_power_of_two();
         (start < cycles).then_some(())?;
         Some(Self {
             start,
             index: u32::try_from(reader.bytecode_index(start)?).ok()?,
             words: trace_words(reader, start)?,
         })
+    }
+
+    pub(crate) fn of_reader<D: DigitWord>(
+        reader: &CycleReader<'_, D>,
+        cycles: usize,
+    ) -> Option<Self> {
+        Self::of_tail(reader, cycles, reader.constant_tail()?)
     }
 }
 
@@ -840,13 +876,15 @@ pub(crate) struct ExpandSource<'a, T> {
 }
 
 /// Expands the trace into `layout`'s tables, or returns `None` and leaves the
-/// device untouched when the plan, the rows or the inputs do not fit.
+/// device untouched when a non-scout plan, row set, or input does not fit.
+/// On a scout-emitted chunk, any mismatch returns a typed [`ExpandInputError`]
+/// rather than silently rebuilding on CPU.
 pub(crate) fn expand<T: CpuWords>(
     ctx: &ProofContext,
     layout: &ExpandLayout,
     source: ExpandSource<'_, T>,
     stream: Option<&Arc<StreamInputs>>,
-) -> Result<Option<ExpandedTrace>, GpuError> {
+) -> Result<Option<ExpandedTrace>, ExpandError> {
     let plan = &ctx.device().plan;
     let Some(rows) = whir::rows_offset(plan, source.claim.rows()) else {
         return Ok(None);
@@ -857,28 +895,44 @@ pub(crate) fn expand<T: CpuWords>(
     let Ok(mut geometry) = Geometry::new(source.layout, source.cycles, source.rows.len()) else {
         return Ok(None);
     };
-    geometry.suffix = source.suffix.filter(|suffix| {
-        suffix.start.is_power_of_two()
-            && suffix.start < source.cycles
-            && (suffix.index as usize) < source.bytecode.len()
-    });
-    // Refuse the shape, the program size and the upload size before building
-    // any input, and bound the tape and patches while building them.
-    let Some(limits) = layout.limits(&geometry, source.bytecode.len(), plan.upload_bytes()) else {
-        return Ok(None);
-    };
+    geometry.suffix = source
+        .suffix
+        .filter(|suffix| suffix.is_valid(source.cycles, source.bytecode.len()));
     let origin = match stream {
         Some(cache) => cache.origin(source.layout, source.bytecode)?,
         None => TraceOrigin::new(source.layout, source.bytecode),
     };
-    let prebuilt = stream.and_then(|cache| {
-        let matched = cache.take_prebuilt(source.rows, source.truth, &origin, &geometry, limits);
-        if matched.is_none() {
-            cache.release_staged(ctx);
+    let prebuilt = match stream {
+        Some(cache) => {
+            let taken = cache.take_prebuilt(
+                source.rows,
+                source.truth,
+                &origin,
+                &mut geometry,
+                layout,
+                source.bytecode.len(),
+                plan.upload_bytes(),
+            )?;
+            if taken.is_none() {
+                cache.release_staged(ctx);
+            }
+            taken
         }
-        matched
-    });
-    let hit = prebuilt.is_some();
+        None => None,
+    };
+    let (hit, from_scout) = match &prebuilt {
+        Some(built) => (true, built.from_scout),
+        None => (false, false),
+    };
+    // Refuse the shape, the program size and the upload size before building
+    // any input, and bound the tape and patches while building them.
+    let Some(limits) = layout.limits(&geometry, source.bytecode.len(), plan.upload_bytes()) else {
+        drop(prebuilt);
+        if from_scout {
+            return Err(ExpandInputError::Mismatch("layout limits").into());
+        }
+        return Ok(None);
+    };
     let build = || {
         let _span = tracing::info_span!("cuda.trace.expand.build").entered();
         let statics = stream.and_then(|cache| cache.take_statics()).map_or_else(
@@ -905,17 +959,26 @@ pub(crate) fn expand<T: CpuWords>(
     };
     let Some(launch) = layout.launch(plan, rows, geometry, &input) else {
         drop(staged);
+        if from_scout {
+            return Err(ExpandInputError::Mismatch("launch geometry").into());
+        }
         return Ok(None);
     };
     let values = input.tables();
     let largest = values.iter().map(|values| values.len()).max().unwrap_or(0);
     if largest.saturating_mul(size_of::<u64>()) > plan.upload_bytes() {
         drop(staged);
+        if from_scout {
+            return Err(ExpandInputError::Mismatch("upload capacity").into());
+        }
         return Ok(None);
     }
     let base = ctx.device().arena.addr() as u64;
     let Some(mut args) = launch.args(base) else {
         drop(staged);
+        if from_scout {
+            return Err(ExpandInputError::Mismatch("launch address").into());
+        }
         return Ok(None);
     };
 

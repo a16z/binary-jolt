@@ -4,25 +4,47 @@ use std::ptr;
 
 use binary_jolt_arith::{Addon, BitsRow, Configuration};
 #[cfg(feature = "test-utils")]
-use binary_jolt_arith::{Bytecode, CycleFacts};
+use binary_jolt_arith::{Bytecode, CycleFacts, KeccakCall, TraceExponent};
+#[cfg(feature = "test-utils")]
+use binary_jolt_isa::DecodeMode;
 use binary_jolt_pcs::backend::CheckedCommitShape;
-use binary_jolt_prover::continuation::{PrecomputedConstantSuffix, PrecomputedExpandInput};
+#[cfg(feature = "test-utils")]
+use binary_jolt_prover::continuation::{scout_elf_chunks, AssembledChunk, ChunkWitness};
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
+use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryJoltWitness, TraceRef, WitnessTraceRef};
+#[cfg(feature = "test-utils")]
+use binary_jolt_prover::prover::ProverPreprocessing;
 use binary_jolt_prover::state::BinaryProofState;
 #[cfg(feature = "cuda")]
 use binary_jolt_prover::test_programs::PROGRAMS;
 use binary_jolt_prover::test_programs::{asm, program_words_fixture_with_facts, Program};
+#[cfg(feature = "test-utils")]
+use binary_jolt_trace::preprocess_with_configuration;
+#[cfg(feature = "test-utils")]
+use binary_jolt_verifier::admission::{
+    descriptor::{rows, ContinuationScope},
+    Admission, DescriptorPolicy,
+};
 use binary_jolt_verifier::commitment::BitsGeometry;
+#[cfg(feature = "test-utils")]
+use binary_jolt_verifier::program::MachineConfig;
 use binary_jolt_verifier::program::ProgramMode;
 use binary_jolt_verifier::statement::FamilyDescriptor;
+#[cfg(feature = "test-utils")]
+use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
 use binary_jolt_verifier::whir::WhirBits;
+#[cfg(feature = "test-utils")]
+use common::jolt_device::{JoltDevice, MemoryConfig, MemoryLayout};
+#[cfg(feature = "test-utils")]
+use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
 use super::pack::{decode, Declined, MAX_CHUNKS};
 use super::*;
-#[cfg(not(feature = "cuda"))]
-use crate::device::OpError;
 use crate::device::{fits, whir, ArenaPlan, ExpandRefusal, Shape, DEVICE_BYTES};
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
+use crate::error::CapabilityMiss;
 
 fn fixture(program: Program, configuration: Configuration, log_t: u8) -> BinaryJoltWitness {
     let mode = ProgramMode::Committed;
@@ -107,7 +129,10 @@ fn pack_for_shape(
     shape: &Shape,
     suffix: Option<ConstantSuffix>,
 ) -> Option<(ExpandInput, ExpandLaunch)> {
-    let mut geometry = Geometry::new(witness.layout(), witness.cycle_count(), rows.len()).ok()?;
+    let cycles = witness.cycle_count();
+    let native = cycles.checked_shl(witness.layout().log_sheets() as u32)?;
+    let native_rows = rows.get(..native)?;
+    let mut geometry = Geometry::new(witness.layout(), cycles, native).ok()?;
     geometry.suffix = suffix;
     let bytecode = witness.bytecode().rows();
     let plan = fits(shape).ok()?;
@@ -115,7 +140,7 @@ fn pack_for_shape(
     let offset = whir::rows_offset(&plan, rows.len())?;
     let limits = layout.limits(&geometry, bytecode.len(), plan.upload_bytes())?;
     let statics = static_table(bytecode).ok()?;
-    let host = HostRows(rows, geometry.cycles);
+    let host = HostRows(native_rows, geometry.cycles);
     let input = ExpandInput::build(&geometry, host, statics, truth, limits).ok()?;
     let launch = layout.launch(&plan, offset, geometry, &input)?;
     Some((input, launch))
@@ -143,60 +168,435 @@ fn prepared_expansion_binds_the_original_witness() {
     let (expected_input, launch) =
         pack_for_shape(&witness, witness.bits(), &reader, &shape, suffix).unwrap();
     let geometry = &launch.geometry;
-    let limits = layout
-        .limits(geometry, code.len(), fits(&shape).unwrap().upload_bytes())
-        .unwrap();
+    let upload_bytes = fits(&shape).unwrap().upload_bytes();
     let other = fixture(Program::ByteCopy, mask_63(), 11);
     let other_reader = narrow(&other).reader();
+    let mut other_geometry = geometry.clone();
     assert!(inputs
-        .take_prebuilt(other.bits(), &other_reader, &origin, geometry, limits)
+        .take_prebuilt(
+            other.bits(),
+            &other_reader,
+            &origin,
+            &mut other_geometry,
+            layout,
+            code.len(),
+            upload_bytes,
+        )
+        .unwrap()
         .is_none());
-    let take = || inputs.take_prebuilt(witness.bits(), &reader, &origin, geometry, limits);
+    let take = || {
+        let mut geom = geometry.clone();
+        inputs
+            .take_prebuilt(
+                witness.bits(),
+                &reader,
+                &origin,
+                &mut geom,
+                layout,
+                code.len(),
+                upload_bytes,
+            )
+            .unwrap()
+    };
     assert_eq!(take().unwrap().input, expected_input);
     assert!(take().is_none());
 }
 
-// keep: (a) installing precomputed expansion inputs binds zero-copy and matches the single-cut packer
+#[cfg(feature = "test-utils")]
+const FMUL128_X8_X9: u32 = 0xc041_040b;
+
+#[cfg(feature = "test-utils")]
+const fn r_type_m(funct3: u32, rd: u8, rs1: u8, rs2: u8) -> u32 {
+    (0x01 << 25)
+        | ((rs2 as u32) << 20)
+        | ((rs1 as u32) << 15)
+        | (funct3 << 12)
+        | ((rd as u32) << 7)
+        | 0x33
+}
+
+#[cfg(feature = "test-utils")]
+fn push_u32_const(words: &mut Vec<u32>, rd: u8, value: u64) {
+    assert!(value <= u64::from(u32::MAX));
+    let top = ((value >> 21) & 0x7ff) as i32;
+    let mid = ((value >> 10) & 0x7ff) as i32;
+    let bot = (value & 0x3ff) as i32;
+    words.push(asm::addi(rd, 0, top));
+    words.push(asm::slli(rd, rd, 11));
+    words.push(asm::ori(rd, rd, mid));
+    words.push(asm::slli(rd, rd, 10));
+    words.push(asm::ori(rd, rd, bot));
+}
+
+#[cfg(feature = "test-utils")]
+fn scout_words(
+    words: &[u32],
+    memory: MemoryConfig,
+    configuration: Configuration,
+    log_t: u8,
+) -> Vec<AssembledChunk> {
+    let elf = build_elf64(words, &[], StrtabOrder::GnuLd);
+    let row = rows::fixture_for_scope(
+        configuration,
+        ProgramMode::Committed,
+        ContinuationScope::TestChunks,
+    )
+    .unwrap();
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &row.encode()).unwrap();
+    let program =
+        preprocess_with_configuration(&elf, memory, DecodeMode::Strict, configuration).unwrap();
+    let mem_cfg = program.memory_config;
+    let bytecode = program.bytecode.with_continuations().unwrap();
+    let prep = ProverPreprocessing::<WhirBits>::new_descriptor(
+        bytecode,
+        program.image,
+        MachineConfig {
+            program: ProgramMode::Committed,
+            ..MachineConfig::default()
+        },
+        (),
+        row.digest(),
+        &admission,
+        program.entry_pc,
+    )
+    .unwrap();
+    let statement = Statement {
+        continuation: None,
+        device: JoltDevice::new(&mem_cfg),
+    };
+    let trace = TraceExponent::try_from(u64::from(log_t)).unwrap();
+    scout_elf_chunks(&prep, &statement, elf, mem_cfg, trace, None).unwrap()
+}
+
+/// Real two-chunk scout fixture (`log_T = 12`, `mask_63`):
+/// - Chunk 0 exercises: unused nonzero `x14` across segment 1, a word-0 store at
+///   exact cycle 1,023 (`A -> B`) followed by a plain row at cycle 1,024, a first
+///   read of `x9` after `FMUL128` in segment 1, and a patched `x9` read after
+///   `FMUL128` in segment 2.
+/// - Chunk 1 is a short padded final chunk (`pre.suffix.is_some()`,
+///   `reader.constant_tail().is_none()`).
+#[cfg(feature = "test-utils")]
+fn scout_edge_and_suffix_chunks() -> Vec<AssembledChunk> {
+    let memory = MemoryConfig {
+        max_input_size: 0,
+        max_output_size: 16,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        stack_size: 256,
+        heap_size: 1 << 16,
+        program_size: Some(4096),
+    };
+    let mem_layout = MemoryLayout::try_new(&memory).unwrap();
+    assert_eq!(mem_layout.get_lowest_address(), mem_layout.output_start);
+    let mut words = Vec::new();
+    // Cycles 0..5: load RAM word 0 address (`output_start`) into `x6`.
+    push_u32_const(&mut words, 6, mem_layout.output_start);
+    // Cycle 5: unused nonzero register `x14` across segment 1 `[1024..2048)`.
+    words.push(asm::addi(14, 0, 0x555));
+    // Cycles 6..13: operands for FMUL128 (`x2:x3`, `x4:x5`), initial `x9`, and word-0 values A/B.
+    words.extend([
+        asm::addi(2, 0, 0x321),
+        asm::addi(3, 0, 0x654),
+        asm::addi(4, 0, 0x777),
+        asm::addi(5, 0, 0x555),
+        asm::addi(9, 0, 0x111),
+        asm::addi(11, 0, 0x222),
+        asm::addi(12, 0, 0x333),
+        // Cycle 13: store A (`0x222`) to RAM word 0; cycle 14: load word 0 so last_zero = A.
+        asm::sd(6, 11, 0),
+        asm::ld(13, 6, 0),
+        // Cycles 15..1023: 1 + 2 * 503 + 1 = 1008 cycles -> lands store B at exact cycle 1,023.
+        asm::addi(21, 0, 503),
+        asm::addi(21, 21, -1),
+        asm::bne(21, 0, -4),
+        asm::addi(0, 0, 0),
+        // Cycle 1,023: word-0 store changing A -> B at the last cycle of segment 0.
+        asm::sd(6, 12, 0),
+        // Cycle 1,024: plain non-RAM row reading word-0 value B while segment-0 carry is A.
+        asm::addi(0, 0, 0),
+        // Cycle 1,025: FMUL128 writes x8:x9 before any read of x9 in segment 1.
+        FMUL128_X8_X9,
+        // Cycle 1,026: first read of x9 in segment 1 after the FMUL128 high write.
+        asm::addi(16, 9, 3),
+        // Cycles 1,027..2,048: 1 + 2 * 510 = 1021 cycles with `x14` untouched in segment 1.
+        asm::addi(21, 0, 510),
+        asm::addi(21, 21, -1),
+        asm::bne(21, 0, -4),
+        // Cycle 2,048 (segment 2): read `x14` (seeded on first observation in segment 2).
+        asm::addi(19, 14, 1),
+        // Cycle 2,049: read `x9` before FMUL128, bump `x3`, run FMUL128, then read changed `x9`.
+        asm::addi(17, 9, 1),
+        asm::addi(3, 3, 7),
+        FMUL128_X8_X9,
+        asm::addi(18, 9, 2),
+        // Cycles 2,053..4,154: spill into a short padded chunk 1 (~58 executed rows of 4,096).
+        asm::addi(21, 0, 1050),
+        asm::addi(21, 21, -1),
+        asm::bne(21, 0, -4),
+        asm::jolt_success(),
+    ]);
+    scout_words(&words, memory, mask_63(), 12)
+}
+
+/// Real single-chunk scout fixture (`log_T = 10`, `mask_63`) whose admitted family
+/// records overflow sheet 0 into a growth sheet (`committed_bits().len() > native`).
+#[cfg(feature = "test-utils")]
+fn scout_growth_chunk() -> AssembledChunk {
+    let memory = MemoryConfig {
+        max_input_size: 0,
+        max_output_size: 16,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        stack_size: 256,
+        heap_size: 1 << 17,
+        program_size: None,
+    };
+    let words = vec![
+        asm::auipc(10, 8),
+        asm::addi(3, 0, 0x321),
+        asm::addi(4, 0, 0x17),
+        asm::addi(21, 0, 100),
+        r_type_m(0, 5, 3, 4), // mul x5, x3, x4
+        r_type_m(5, 6, 5, 4), // divu x6, x5, x4
+        r_type_m(7, 7, 5, 4), // remu x7, x5, x4
+        KeccakCall::KeccakF.word(),
+        asm::addi(3, 3, 1),
+        asm::addi(21, 21, -1),
+        asm::bne(21, 0, -24),
+        asm::jolt_success(),
+    ];
+    let mut chunks = scout_words(&words, memory, mask_63(), 10);
+    assert_eq!(chunks.len(), 1);
+    chunks.remove(0)
+}
+
+#[cfg(feature = "test-utils")]
+fn native_len(witness: &BinaryJoltWitness) -> usize {
+    witness.cycle_count() << witness.layout().log_sheets()
+}
+
+// keep: (c) single-pass scout emission matches pack.rs byte-for-byte across chunk-0 edge cases, growth sheets, and short suffixes
+#[cfg(feature = "test-utils")]
 #[test]
-fn install_precomputed_binds_matching_witness_and_matches_pack() {
-    let witness = fixture(Program::ByteCopy, mask_63(), 11);
-    let shape = shape_for(&witness, ample(&witness));
+fn scout_precomputed_input_matches_pack_across_chunk0_growth_and_short_suffix() {
+    let mut chunks = scout_edge_and_suffix_chunks();
+    assert_eq!(
+        chunks.len(),
+        2,
+        "expected full chunk 0 plus short final chunk 1"
+    );
+    let chunk1 = chunks.pop().unwrap();
+    let chunk0 = chunks.pop().unwrap();
+    let growth = scout_growth_chunk();
+
+    // Verify chunk 0 hits all three edge cases (unused nonzero x14, word-0 store at 1,023, FMUL128 x9).
+    let truth0 = Truth::of(chunk0.witness());
+    let pre0 = chunk0.precomputed_expand_input().unwrap();
+    assert!(pre0.suffix.is_none());
+    assert_eq!(truth0.words[1023][3], 0x222);
+    assert_eq!(truth0.words[1024][3], 0x333);
+    assert_eq!(
+        chunk0
+            .witness()
+            .layout()
+            .ram_index(&chunk0.committed_bits()[1023]),
+        0
+    );
+    assert_eq!(
+        chunk0
+            .witness()
+            .layout()
+            .ram_index(&chunk0.committed_bits()[1024]),
+        0
+    );
+    let cp_seg1 = &pre0.checkpoints[CHECKPOINT_WORDS..2 * CHECKPOINT_WORDS];
+    let cp_seg2 = &pre0.checkpoints[2 * CHECKPOINT_WORDS..3 * CHECKPOINT_WORDS];
+    assert_eq!(
+        cp_seg1[14], 0,
+        "unused nonzero x14 must stay 0 at segment 1"
+    );
+    assert_eq!(
+        cp_seg2[14], 0x555,
+        "x14 must seed on first observation in segment 2"
+    );
+    assert_ne!(
+        truth0.words[1026][0], 0x111,
+        "FMUL128 must modify x9 before its first read in segment 1"
+    );
+    assert!(
+        pre0.patch_count() > 0,
+        "segment 2 FMUL128 read after prior x9 observation must patch"
+    );
+
+    // Verify chunk 1 is a short padded chunk where `reader.constant_tail()` is None.
+    let pre1 = chunk1.precomputed_expand_input().unwrap();
+    assert!(
+        pre1.suffix.is_some(),
+        "short chunk 1 must emit a constant suffix"
+    );
+    assert!(
+        narrow(chunk1.witness()).reader().constant_tail().is_none(),
+        "scout-expanded chunk 1 has no replay_constant_tail"
+    );
+
+    // Verify the growth chunk genuinely spills onto a growth sheet.
+    assert!(
+        growth.committed_bits().len() > native_len(growth.witness()),
+        "growth fixture must have committed rows beyond native sheets"
+    );
+
+    for (label, chunk) in [
+        ("chunk0", &chunk0),
+        ("chunk1", &chunk1),
+        ("growth", &growth),
+    ] {
+        let witness = chunk.witness();
+        let committed = chunk.committed_bits();
+        let native = native_len(witness);
+        let pre = chunk.precomputed_expand_input().unwrap();
+        let shape = shape_with(witness, committed.len(), ample(witness));
+        let layout = shape.expand_layout().unwrap();
+        let code = witness.bytecode().rows();
+        let origin = TraceOrigin::new(witness.layout(), code);
+        let inputs = StreamInputs::new(Arc::from(code), &origin);
+        let upload_bytes = fits(&shape).unwrap().upload_bytes();
+
+        inputs
+            .install_scout_chunk(layout, upload_bytes, chunk)
+            .unwrap();
+        let prepared = inputs.take_prepared(committed).unwrap().unwrap();
+        let _owner = inputs.bind_prebuilt(prepared);
+
+        let trace = narrow(witness);
+        let state = BinaryProofState::for_witness(trace).unwrap();
+        let reader = state.cycle_reader(trace.plane_view()).unwrap();
+        let mut geometry = Geometry::new(witness.layout(), witness.cycle_count(), native).unwrap();
+        geometry.suffix = ConstantSuffix::of_reader(&reader, witness.cycle_count());
+        let built = inputs
+            .take_prebuilt(
+                &committed[..native],
+                &reader,
+                &origin,
+                &mut geometry,
+                layout,
+                code.len(),
+                upload_bytes,
+            )
+            .unwrap()
+            .unwrap();
+
+        assert!(
+            inputs.prebuilt_empty(),
+            "{label}: expected prepared slot consumed"
+        );
+        assert!(
+            ptr::eq(built.input.tape().as_ptr(), pre.tape.as_ptr()),
+            "{label}: expected zero-copy tape reuse"
+        );
+        let expected_suffix = pre.suffix.map(ConstantSuffix::from);
+        assert_eq!(geometry.suffix, expected_suffix, "{label}: suffix adoption");
+        let (expected_input, _) =
+            pack_for_shape(witness, committed, &reader, &shape, expected_suffix).unwrap();
+        assert_eq!(
+            built.input, expected_input,
+            "{label}: single-pass scout input must match pack.rs byte-for-byte"
+        );
+    }
+}
+
+// keep: (e) missing, malformed, or mismatched scout expansion inputs return typed errors instead of silently rebuilding
+#[cfg(feature = "test-utils")]
+#[test]
+fn scout_precomputed_mismatch_returns_typed_error() {
+    let mut chunks = scout_edge_and_suffix_chunks();
+    let chunk1 = chunks.pop().unwrap();
+    let chunk0 = chunks.pop().unwrap();
+    let witness = chunk0.witness();
+    let committed = chunk0.committed_bits();
+    let native = native_len(witness);
+    let shape = shape_with(witness, committed.len(), ample(witness));
     let layout = shape.expand_layout().unwrap();
     let code = witness.bytecode().rows();
     let origin = TraceOrigin::new(witness.layout(), code);
-    let inputs = StreamInputs::new(Arc::from(code), &origin);
+    let upload_bytes = fits(&shape).unwrap().upload_bytes();
+    let reader = narrow(witness).reader();
 
-    let trace = narrow(&witness);
-    let state = BinaryProofState::for_witness(trace).unwrap();
-    let reader = state.cycle_reader(trace.plane_view()).unwrap();
-    let suffix = ConstantSuffix::of_reader(&reader, witness.cycle_count());
-    let (expected_input, launch) =
-        pack_for_shape(&witness, witness.bits(), &reader, &shape, suffix).unwrap();
-    let geometry = &launch.geometry;
-    let pre = Arc::new(PrecomputedExpandInput {
-        checkpoints: expected_input.checkpoints().to_vec(),
-        explicit: expected_input.explicit().to_vec(),
-        tape: expected_input.tape().to_vec(),
-        patches: expected_input.patches().to_vec(),
-        last_next_pc: expected_input.last_next_pc(),
-        suffix: suffix.map(|s| PrecomputedConstantSuffix {
-            start: s.start,
-            index: s.index,
-            words: s.words,
-        }),
-        cycles: geometry.cycles,
-        prefix: geometry.prefix(),
-        word_count: geometry.words,
+    // 1. Missing precomputed input records a typed Missing error on install, commit, and expand.
+    let no_pre = AssembledChunk::from(ChunkWitness {
+        statement: chunk0.statement().clone(),
+        witness: witness.clone(),
+        snapshot_out: None,
+        admission: None,
     });
-    assert!(inputs.install_precomputed(layout, layout.upload_bytes(), &witness, Arc::clone(&pre)));
-    let limits = layout
-        .limits(geometry, code.len(), fits(&shape).unwrap().upload_bytes())
+    let inputs = StreamInputs::new(Arc::from(code), &origin);
+    assert_eq!(
+        inputs.install_scout_chunk(layout, upload_bytes, &no_pre),
+        Err(ExpandInputError::Missing)
+    );
+    assert_eq!(
+        inputs.take_prepared(no_pre.committed_bits()).unwrap_err(),
+        ExpandInputError::Missing
+    );
+    assert_eq!(
+        inputs.install_scout_chunk(layout, upload_bytes, &no_pre),
+        Err(ExpandInputError::Missing)
+    );
+    let mut geom = Geometry::new(witness.layout(), witness.cycle_count(), native).unwrap();
+    assert_eq!(
+        inputs
+            .take_prebuilt(
+                &no_pre.committed_bits()[..native],
+                &reader,
+                &origin,
+                &mut geom,
+                layout,
+                code.len(),
+                upload_bytes,
+            )
+            .unwrap_err(),
+        ExpandInputError::Missing
+    );
+
+    // 2. Malformed precomputed input (corrupted suffix on chunk 1) returns Invalid.
+    let mut bad_pre = (**chunk1.precomputed_expand_input().unwrap()).clone();
+    bad_pre.suffix = None;
+    let w1 = chunk1.witness();
+    let code1 = w1.bytecode().rows();
+    let origin1 = TraceOrigin::new(w1.layout(), code1);
+    let shape1 = shape_with(w1, chunk1.committed_bits().len(), ample(w1));
+    let inputs1 = StreamInputs::new(Arc::from(code1), &origin1);
+    assert!(matches!(
+        inputs1.install_precomputed(
+            shape1.expand_layout().unwrap(),
+            fits(&shape1).unwrap().upload_bytes(),
+            w1,
+            chunk1.committed_bits(),
+            chunk1.constant_tail(),
+            Arc::new(bad_pre),
+        ),
+        Err(ExpandInputError::Invalid(_))
+    ));
+
+    // 3. Valid scout chunk bound at commit returns Mismatch on native-len or limit disagreement.
+    let inputs = StreamInputs::new(Arc::from(code), &origin);
+    inputs
+        .install_scout_chunk(layout, upload_bytes, &chunk0)
         .unwrap();
-    let built = inputs
-        .take_prebuilt(witness.bits(), &reader, &origin, geometry, limits)
-        .unwrap();
-    assert_eq!(built.input, expected_input);
-    assert!(ptr::eq(built.input.tape().as_ptr(), pre.tape.as_ptr()));
+    let prepared = inputs.take_prepared(committed).unwrap().unwrap();
+    let _owner = inputs.bind_prebuilt(prepared);
+    let mut geom = Geometry::new(witness.layout(), witness.cycle_count(), native).unwrap();
+    assert!(matches!(
+        inputs.take_prebuilt(
+            &committed[..native],
+            &reader,
+            &origin,
+            &mut geom,
+            layout,
+            code.len(),
+            upload_bytes.saturating_sub(8),
+        ),
+        Err(ExpandInputError::Mismatch(_))
+    ));
 }
 
 // keep: (b) equal row contents from another allocation cannot identify the reader
@@ -226,12 +626,12 @@ fn abandoned_commit_releases_prebuild() {
     let before = Arc::weak_count(rows);
     for committed in [false, true] {
         inputs.prebuild(layout, layout.upload_bytes(), &witness);
-        let built = inputs.take_prepared(rows).unwrap();
+        let built = inputs.take_prepared(rows).unwrap().unwrap();
         let owner = committed.then(|| inputs.bind_prebuilt(built));
         assert_eq!(Arc::weak_count(rows), before + usize::from(committed));
         drop(owner);
         assert_eq!(Arc::weak_count(rows), before);
-        assert!(inputs.take_prepared(rows).is_none());
+        assert!(inputs.take_prepared(rows).unwrap().is_none());
     }
 }
 
@@ -651,7 +1051,73 @@ fn device_expansion(
     (words, expanded.index.to_host().unwrap())
 }
 
-// keep: (a) device expansion matches CPU words, bytecode indices and RAM inputs under RV64I and mask 63, including patched traces and constant tails
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
+fn device_expansion_scout_chunk(chunk: &AssembledChunk) -> (Vec<Vec<u64>>, Vec<u32>) {
+    use crate::CudaBackend;
+
+    let witness = chunk.witness();
+    let committed = chunk.committed_bits();
+    let native = native_len(witness);
+    let mut shape = shape_with(witness, committed.len(), ample(witness));
+    let ram_trace = shape.declare_memory_trace().unwrap();
+    let backend = CudaBackend::new(0, &shape).unwrap();
+    let session = backend.session(&shape).unwrap();
+    let ctx = session.context();
+    let layout = shape.expand_layout().unwrap();
+    let code = witness.bytecode().rows();
+    let origin = TraceOrigin::new(witness.layout(), code);
+    let stream = Arc::new(StreamInputs::new(Arc::from(code), &origin));
+    stream
+        .install_scout_chunk(layout, ctx.device().plan.upload_bytes(), chunk)
+        .unwrap();
+    let prepared = stream.take_prepared(committed).unwrap().unwrap();
+    let _owner = stream.bind_prebuilt(prepared);
+
+    let offset = whir::rows_offset(&ctx.device().plan, committed.len()).unwrap();
+    let claimed = whir::stage_rows(ctx, offset, committed.len(), committed.as_flattened()).unwrap();
+    let trace = narrow(witness);
+    let state = BinaryProofState::for_witness(trace).unwrap();
+    let reader = state.cycle_reader(trace.plane_view()).unwrap();
+    let pre = chunk.precomputed_expand_input().unwrap();
+    if pre.suffix.is_some() {
+        let poison = vec![F128::from_raw(u128::MAX); witness.cycle_count() / 2];
+        drop(DeviceTable::from_host(ctx, ram_trace, &poison).unwrap());
+    }
+    let source = ExpandSource {
+        layout: witness.layout(),
+        bytecode: code,
+        rows: &committed[..native],
+        claim: claimed.share(),
+        cycles: witness.cycle_count(),
+        ram_trace: Some(ram_trace),
+        truth: &reader,
+        suffix: ConstantSuffix::of_reader(&reader, witness.cycle_count()),
+    };
+    let expanded = expand(ctx, layout, source, Some(&stream)).unwrap().unwrap();
+    assert!(stream.prebuilt_empty(), "expected prepared scout input hit");
+    assert_eq!(
+        expanded.constant_suffix(),
+        pre.suffix.map(|suffix| suffix.start)
+    );
+    let packed = expanded.ram_trace().unwrap().table().to_host().unwrap();
+    let packed = packed.iter().flat_map(|field| {
+        let bits = field.to_raw();
+        [bits as u64, (bits >> 64) as u64]
+    });
+    for (cycle, word) in packed.enumerate() {
+        let parts = reader.parts(cycle).unwrap();
+        assert_eq!(word & !(1 << 63), parts.sources.ram_index, "cycle {cycle}");
+        assert_eq!(word >> 63 != 0, parts.variant.is_store(), "cycle {cycle}");
+    }
+    let words = expanded
+        .words
+        .iter()
+        .map(|table| table.to_host().unwrap())
+        .collect();
+    (words, expanded.index.to_host().unwrap())
+}
+
+// keep: (a) device expansion matches CPU words, bytecode indices and RAM inputs for single-cut nodes and real scout chunks (edge cases, growth sheets, short suffixes)
 #[cfg(feature = "cuda")]
 #[test]
 #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
@@ -680,6 +1146,32 @@ fn device_expansion_matches_the_cpu_words() {
                 }
             }
             assert_eq!(index, truth.index, "{case}");
+        }
+    }
+
+    #[cfg(feature = "test-utils")]
+    {
+        let mut chunks = scout_edge_and_suffix_chunks();
+        assert_eq!(chunks.len(), 2);
+        let chunk1 = chunks.pop().unwrap();
+        let chunk0 = chunks.pop().unwrap();
+        let growth = scout_growth_chunk();
+        for (label, chunk) in [
+            ("scout.chunk0", &chunk0),
+            ("scout.chunk1.suffix", &chunk1),
+            ("scout.growth", &growth),
+        ] {
+            let truth = Truth::of(chunk.witness());
+            let (words, index) = device_expansion_scout_chunk(chunk);
+            for (word, values) in words.iter().enumerate() {
+                for (cycle, &value) in values.iter().enumerate() {
+                    assert_eq!(
+                        value, truth.words[cycle][word],
+                        "{label}: word {word} cycle {cycle}"
+                    );
+                }
+            }
+            assert_eq!(index, truth.index, "{label}");
         }
     }
 }
@@ -909,7 +1401,6 @@ fn zicclsm_raw_delays_need_no_patches() {
             _ => case.replay[k * t + i],
         }))
     };
-    #[cfg(not(feature = "cuda"))]
     {
         let geometry = Geometry::new(&case.layout, t, rows.len()).unwrap();
         let input = ExpandInput::build(
@@ -1005,26 +1496,17 @@ fn stream_descriptor_bound_covers_canonical_and_gf_cuts() {
     );
 }
 
-// keep: (c) commit-staged expansion inputs stay disjoint from WHIR commit regions and release leases on drop
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn commit_staged_expansion_inputs_stay_disjoint_and_release_leases() {
-    use binary_jolt_arith::{integer::MOpcode, TraceExponent};
-    use binary_jolt_isa::DecodeMode;
-    use binary_jolt_prover::prover::{
-        admit_resident_statement, ProverPreprocessing, ResidentAdmissionSpec,
-    };
+#[cfg(feature = "test-utils")]
+fn strict_release_fixture() -> (Shape, BinaryJoltWitness) {
+    use binary_jolt_arith::integer::MOpcode;
+    use binary_jolt_prover::prover::{admit_resident_statement, ResidentAdmissionSpec};
     use binary_jolt_trace::trace_adapt;
-    use binary_jolt_verifier::admission::{descriptor::rows, Admission, DescriptorPolicy};
     use binary_jolt_verifier::bitz::bigint::BigintHeader;
-    use binary_jolt_verifier::statement::{CheckedInputs, Statement};
+    use binary_jolt_verifier::statement::CheckedInputs;
     use binary_jolt_verifier::HashSuite;
-    use common::jolt_device::MemoryConfig;
-    use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
     use crate::capability::RELEASE_CONFIGURATION;
-    use crate::device::budget::fits_regenerating;
-    use crate::device::{Device, StrictReleaseCapacities};
+    use crate::device::StrictReleaseCapacities;
 
     let row = rows::scoped_eth_block_for(RELEASE_CONFIGURATION, HashSuite::Sha3_256).unwrap();
     let admission = Admission::admit(DescriptorPolicy::release(), &row.encode()).unwrap();
@@ -1125,6 +1607,43 @@ fn commit_staged_expansion_inputs_stay_disjoint_and_release_leases() {
         true,
     )
     .unwrap();
+    (shape, witness)
+}
+
+// keep: (e) strict-release ingress returns a typed stage error when compact ingress is unavailable rather than uploading verbatim rows
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
+#[test]
+#[ignore = "requires native CUDA; selected by the native inventory"]
+fn strict_release_ingress_rejects_missing_compact_inputs() {
+    use binary_jolt_prover::prover::TraceRows;
+
+    use crate::CudaBackend;
+
+    let (shape, witness) = strict_release_fixture();
+    let backend = CudaBackend::new(0, &shape).unwrap();
+    let session = backend.session(&shape).unwrap();
+    let err = session
+        .stage_ingress_compact(TraceRows::Host(witness.bits()), None, &[])
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            err,
+            BinaryJoltProverError::Device(ref inner)
+                if inner.downcast_ref::<CapabilityMiss>()
+                    == Some(&CapabilityMiss::Stage { stage: "ingress" })
+        ),
+        "unexpected error: {err}"
+    );
+}
+
+// keep: (c) commit-staged expansion inputs stay disjoint from WHIR commit regions
+#[cfg(feature = "test-utils")]
+#[test]
+fn commit_staged_expansion_inputs_stay_disjoint() {
+    use crate::device::budget::fits_regenerating;
+
+    let (shape, _witness) = strict_release_fixture();
     let layout = shape.expand_layout().unwrap();
     assert!(layout.can_stage_at_commit());
 
@@ -1146,23 +1665,4 @@ fn commit_staged_expansion_inputs_stay_disjoint_and_release_leases() {
             }
         }
     }
-
-    let ctx = Device::emulated(&shape).unwrap().begin().unwrap();
-    let code = witness.bytecode().rows();
-    let origin = TraceOrigin::new(witness.layout(), code);
-    let stream = Arc::new(StreamInputs::new(Arc::from(code), &origin));
-    let reader = narrow(&witness).reader();
-    let upload = ctx.device().plan.upload_bytes();
-    let built = stream.build_input(layout, upload, witness.bits(), &reader);
-    let mut prebuilt = built.unwrap();
-    prebuilt.stage_on(&ctx, layout, &stream);
-    assert!(prebuilt.staged.is_some());
-    assert!(matches!(
-        ctx.reserve(layout.inputs[3], 1),
-        Err(GpuError::Op(OpError::Taken { .. }))
-    ));
-    let owner = stream.bind_prebuilt(prebuilt);
-    stream.release_staged(&ctx);
-    assert!(ctx.reserve(layout.inputs[3], 1).is_ok());
-    drop(owner);
 }

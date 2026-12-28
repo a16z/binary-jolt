@@ -449,7 +449,7 @@ impl PlannedChunk {
                     });
                     let fragment = item.fragment(bulk_data)?;
                     if let Some(emitter) = &mut emitter {
-                        emitter.begin_fragment(&fragment.entry.registers, fragment.entry.word_zero);
+                        emitter.hint_word_zero(fragment.entry.word_zero);
                     }
                     expander.visit_expand(
                         &mut replay_state,
@@ -1231,7 +1231,7 @@ pub(super) mod stream {
                     ];
                     let fragment = item.fragment(bulk_data)?;
                     if let Some(emitter) = &mut emitter {
-                        emitter.begin_fragment(&fragment.entry.registers, fragment.entry.word_zero);
+                        emitter.hint_word_zero(fragment.entry.word_zero);
                     }
                     expander.visit_expand(
                         &mut replay_state,

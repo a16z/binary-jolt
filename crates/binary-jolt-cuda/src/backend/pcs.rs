@@ -9,7 +9,7 @@ use binary_jolt_arith::family::segments::Rect;
 use binary_jolt_arith::BitsRow;
 use binary_jolt_pcs::backend::CheckedCommitShape;
 use binary_jolt_prover::commitment::{BitsCommitmentProver, CommitExecution, PcsDispatchError};
-use binary_jolt_prover::continuation::PrecomputedExpandInput;
+use binary_jolt_prover::continuation::{AssembledChunk, PrecomputedExpandInput};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::plane::{BinaryWitnessView, CompactIngressInputs, CycleReader, DigitWord};
 use binary_jolt_prover::prover::{
@@ -31,11 +31,11 @@ use crate::device::whir::{
     self, FoldedAuxiliaryOracle, FoldedWhirError, RecordRows, RecordRowsLease, RowsClaim,
     WhirWorkspace,
 };
+#[cfg(all(test, feature = "cuda"))]
+use crate::device::CpuWords;
 use crate::device::{
     expand, ConstantSuffix, DeviceTable, ExpandSource, ExpandedTrace, OpError, TableId,
 };
-#[cfg(all(test, feature = "cuda"))]
-use crate::device::{CpuWords, GpuError};
 
 impl CudaResidentRows {
     pub(super) fn matches(&self, workspace: &Arc<WhirWorkspace>, host: &Arc<[BitsRow]>) -> bool {
@@ -165,6 +165,18 @@ impl CudaSession<'_> {
         Ok(Some(table))
     }
 
+    /// Installs single-pass expansion inputs emitted for a scouted base chunk
+    /// onto this session's stream inputs before committing it.
+    pub fn prepare_expansion(&self, chunk: &AssembledChunk) -> Result<(), BinaryJoltProverError> {
+        let (Some(stream), Some(layout)) = (self.stream.as_ref(), self.shape.expand_layout())
+        else {
+            return Ok(());
+        };
+        stream
+            .install_scout_chunk(layout, self.context.device().plan.upload_bytes(), chunk)
+            .map_err(device)
+    }
+
     #[cfg(test)]
     pub(super) fn stage_ingress<'a>(
         &self,
@@ -173,7 +185,7 @@ impl CudaSession<'_> {
         self.stage_ingress_compact(rows, None, &[])
     }
 
-    pub(super) fn stage_ingress_compact<'a>(
+    pub(crate) fn stage_ingress_compact<'a>(
         &self,
         rows: TraceRows<'a, CudaResidentRows>,
         compact: Option<CompactIngressInputs<'_>>,
@@ -243,14 +255,22 @@ impl CudaSession<'_> {
                     .map(|()| None),
                 None => Ok(None),
             };
+            let outcome = match result {
+                Ok(Some(res)) => Ok(Some(res)),
+                Ok(None) if self.shape.is_strict_release() => {
+                    Err(self.fail_device_stage("ingress"))
+                }
+                Ok(None) => Ok(None),
+                Err(error) => Err(error),
+            };
             if let Some(gate) = expand_gate {
-                if result.is_ok() {
+                if outcome.is_ok() {
                     gate.signal_ready();
                 } else {
                     gate.cancel();
                 }
             }
-            match result? {
+            match outcome? {
                 Some(res) => (Some(res.claimed), res.expand_tables),
                 None => (None, None),
             }
@@ -258,6 +278,9 @@ impl CudaSession<'_> {
         #[cfg(not(feature = "cuda"))]
         let (compact_claimed, d2d_tables) = {
             let _ = (compact, rects, d2d_expand);
+            if self.shape.is_strict_release() {
+                return Err(self.fail_device_stage("ingress"));
+            }
             (None, None)
         };
         let claimed = match compact_claimed {
@@ -303,7 +326,9 @@ impl CudaSession<'_> {
                 .map_err(|error| PcsDispatchError::Scheme(Box::new(error)))?;
             return self.commit_trace_with(commit, staged, transcript, execution, None);
         };
-        let mut prepared = stream.take_prepared(rows);
+        let mut prepared = stream
+            .take_prepared(rows)
+            .map_err(|error| scheme(device(error)))?;
         let upload_bytes = self.context.device().plan.upload_bytes();
         let stage_layout = self
             .shape
@@ -624,12 +649,13 @@ impl CudaSession<'_> {
     pub(crate) fn publish_expansion<T: CpuWords>(
         &self,
         source: ExpandSource<'_, T>,
-    ) -> Result<(), GpuError> {
+    ) -> Result<(), BinaryJoltProverError> {
         let Some(layout) = self.shape.expand_layout() else {
             return Ok(());
         };
         let mut slot = self.expanded.lock().unwrap_or_else(PoisonError::into_inner);
-        let expanded = expand(&self.context, layout, source, self.stream.as_ref())?;
+        let expanded =
+            expand(&self.context, layout, source, self.stream.as_ref()).map_err(device)?;
         if expanded.is_some() {
             self.record(4);
         }

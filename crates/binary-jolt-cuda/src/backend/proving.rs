@@ -11,21 +11,6 @@ use binary_jolt_prover::prover::backend::{
 };
 use binary_jolt_prover::stages::link::keccak::port_link::ShardDraws;
 use binary_jolt_verifier::grinding::VectorChallenges;
-#[cfg(test)]
-use std::io::Result as IoResult;
-#[cfg(test)]
-use std::thread::ScopedJoinHandle;
-
-#[cfg(test)]
-pub(super) fn spawn_prebuild<'s, T>(
-    spawn: impl FnOnce() -> IoResult<ScopedJoinHandle<'s, T>>,
-) -> Option<ScopedJoinHandle<'s, T>> {
-    // The new thread needs global Rayon while its caller waits at join.
-    if rayon::current_thread_index().is_some() {
-        return None;
-    }
-    spawn().ok()
-}
 
 impl CudaSession<'_> {
     fn device_shards<T: PreparedTranscript>(

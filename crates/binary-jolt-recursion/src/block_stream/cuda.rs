@@ -3,36 +3,34 @@ use binary_jolt_arith::{Configuration, TraceExponent};
 use binary_jolt_cuda::device::telemetry::ProofExecution;
 use binary_jolt_cuda::{
     continuation_plan::{AdvisedCut, StrictReleaseStreamPlan},
-    strict_release_configuration_capability, CapabilityMiss, CudaBackend, MemoryWork,
+    strict_release_configuration_capability, CapabilityMiss, CudaBackend, CudaSession, MemoryWork,
 };
 #[cfg(feature = "test-utils")]
 use binary_jolt_cuda::{
     continuation_plan::{ReleaseOracles, ReleaseStream, WorkingCut},
-    ContinuationPlanError, CudaSession, DeviceHandles,
+    ContinuationPlanError, DeviceHandles,
 };
 #[cfg(feature = "test-utils")]
 use binary_jolt_isa::DecodeMode;
+use binary_jolt_prover::{
+    continuation::{AssembledChunk, ChunkSealer, OverlappedStream, PlannedChunk, StreamChunk},
+    prover::{ClearSends, ProverPreprocessing, ProvingBackend},
+};
 #[cfg(feature = "test-utils")]
 use binary_jolt_prover::{
-    continuation::{
-        AssembledChunk, ChunkSealer, ChunkingError, OverlappedStream, PlannedChunk, ScoutTimings,
-        StreamChunk,
-    },
+    continuation::{ChunkingError, ScoutTimings},
     error::BinaryJoltProverError,
-    prover::{ClearSends, ProverPreprocessing, ProvingBackend},
 };
 #[cfg(feature = "test-utils")]
 use binary_jolt_tracer::{BinaryJoltProgram, WorkerPanicContext};
 use binary_jolt_verifier::{
     admission::{Admission, AdmissionError, ContinuationPolicy, DescriptorPolicy},
     advice::AdviceRegion,
+    statement::Statement,
+    whir::WhirBits,
 };
 #[cfg(feature = "test-utils")]
-use binary_jolt_verifier::{
-    advice::check_context,
-    statement::Statement,
-    whir::{params::ParameterSet, WhirBits},
-};
+use binary_jolt_verifier::{advice::check_context, whir::params::ParameterSet};
 #[cfg(feature = "test-utils")]
 use common::jolt_device::MemoryLayout;
 #[cfg(all(unix, feature = "test-utils"))]
@@ -63,10 +61,10 @@ use std::{
 #[cfg(feature = "test-utils")]
 use super::{
     check_guest_layout, monotonic_ns, AdmittedBlockProgram, BlockChunkTiming, BlockChunkWire,
-    BlockProgram, BlockSource, CutPlanner, PreStartedScout, PreparedBlock, PreparedProgram,
-    RamPlan, ScoutRetentionOutcome, ScoutSource, ScoutWorkerPanic, ScoutedBlock, StreamResult,
+    BlockProgram, BlockSource, PreStartedScout, PreparedBlock, PreparedProgram, RamPlan,
+    ScoutRetentionOutcome, ScoutSource, ScoutWorkerPanic, ScoutedBlock,
 };
-use super::{ProgramRequest, StreamEvent, StreamPurpose};
+use super::{CutPlanner, ProgramRequest, StreamEvent, StreamPurpose, StreamResult};
 use crate::{tree::check_chunks, ChunkSource, PipelineResult};
 
 #[cfg(feature = "test-utils")]
@@ -224,8 +222,9 @@ impl CutPlanner for Streaming<'_> {
     const BUFFERED_CUTS: usize = 1;
 
     fn prepare(&self, plan: &WorkingCut, chunk: &AssembledChunk) {
-        plan.prepare_expansion(chunk);
-        self.session.prepare_ingress(plan, chunk);
+        if plan.prepare_expansion(chunk) {
+            self.session.prepare_ingress(plan, chunk);
+        }
     }
 
     fn plan(
@@ -999,6 +998,35 @@ fn validate_request(
     strict_release_admission(admission, request.configuration)
 }
 
+/// Binds each scouted recursive base chunk's single-pass expansion input on
+/// the consumer thread right before sealing it on the shared `CudaSession`.
+struct FixedCuda<'a>(&'a CudaSession<'a>);
+
+impl CutPlanner for FixedCuda<'_> {
+    type Plan = ();
+
+    fn plan(
+        &self,
+        _: &ProverPreprocessing<WhirBits>,
+        _: &Statement,
+        _: &PlannedChunk,
+    ) -> StreamResult<()> {
+        Ok(())
+    }
+
+    fn push(
+        &self,
+        (): (),
+        _: &ProverPreprocessing<WhirBits>,
+        stream: &mut OverlappedStream,
+        sealer: &mut ChunkSealer<'_, WhirBits, impl ProvingBackend<Sink = ClearSends>>,
+        witness: AssembledChunk,
+    ) -> StreamResult<Option<StreamChunk>> {
+        self.0.prepare_expansion(&witness)?;
+        Ok(stream.push(sealer, witness)?)
+    }
+}
+
 /// Scouts, plans, and proves every chunk on CUDA `ordinal`, verifies strict completion
 /// with zero fallbacks, releases the chunk session before emitting `StreamEvent::Released`,
 /// and returns the idle [`CudaBackend`] so node proving can replan the same device setup.
@@ -1046,10 +1074,12 @@ pub(crate) fn run_strict_release_stream(
     }
     let expected_chunks = cuts.len();
     let mut saw_released = false;
+    let planner = FixedCuda(&proving);
     request.run_with_backend_prepared(
         prepared,
         &release_admission,
         &proving,
+        &planner,
         purpose,
         |event| match event {
             StreamEvent::Chunk(chunk) => publish(StreamEvent::Chunk(chunk)),

@@ -1,4 +1,5 @@
 use std::mem::size_of;
+use std::ops::Range;
 use std::sync::Arc;
 
 use binary_jolt_arith::{Bytecode, Variant};
@@ -62,9 +63,6 @@ pub(super) struct EmitMeta {
     pub(super) rs1: u8,
     pub(super) rs2: u8,
     pub(super) rd: u8,
-    /// Source-instruction `rd` (`0` when absent or outside `0..32`), whose
-    /// post-step register value is `ExpandStep::rd_post_value`.
-    pub(super) op_rd: u8,
     pub(super) is_store: bool,
 }
 
@@ -96,8 +94,12 @@ impl PaddingEmitInfo {
 struct SegmentHeader {
     segment_index: usize,
     regs: [u64; REGISTERS],
-    initial_carry: u64,
-    local_tape_offset: usize,
+    observed: u32,
+    assumed_carry: u64,
+    first_zero: Option<u64>,
+    last_zero: Option<u64>,
+    local_tape_start: usize,
+    local_tape_end: usize,
 }
 
 /// Per-task single-pass expand-input fragments produced inside `trace.expand`.
@@ -108,19 +110,22 @@ pub(super) struct TaskExpandOutput {
     explicit_bits: Vec<u64>,
     leading_tape: Vec<u64>,
     leading_reg_patches: Vec<u64>,
-    leading_carry: u64,
+    leading_assumed_carry: u64,
+    leading_first_zero: Option<u64>,
+    leading_last_zero: Option<u64>,
+    leading_observed: u32,
+    leading_cp_regs: [u64; REGISTERS],
+    leading_end_model_regs: [u64; REGISTERS],
     tape: Vec<u64>,
     segments: Vec<SegmentHeader>,
     patches: Vec<u64>,
     first_pc: u64,
     last_next_pc: u64,
-    end_carry: u64,
     end_model_regs: [u64; REGISTERS],
-    end_actual_regs: [u64; REGISTERS],
-    trailing_diverged: bool,
 }
 
-/// Stateful per-task emitter mirroring `cuda/device/expand.cu` in one pass.
+/// Stateful per-task emitter mirroring `cuda/device/expand.cu` in one pass,
+/// seeding registers on first observation and carrying the last index-0 RAM read.
 pub(super) struct TaskExpandEmitter {
     start: usize,
     next_cycle: usize,
@@ -129,16 +134,25 @@ pub(super) struct TaskExpandEmitter {
     explicit_word_start: usize,
     explicit_bits: Vec<u64>,
     in_leading: bool,
-    leading_carry: u64,
+    leading_assumed_carry: u64,
+    leading_first_zero: Option<u64>,
+    leading_last_zero: Option<u64>,
+    leading_observed: u32,
+    leading_cp_regs: [u64; REGISTERS],
+    leading_end_model_regs: [u64; REGISTERS],
     leading_tape: Vec<u64>,
     leading_reg_patches: Vec<u64>,
     tape: Vec<u64>,
     segments: Vec<SegmentHeader>,
     patches: Vec<u64>,
-    actual_regs: [u64; REGISTERS],
+    observed: u32,
+    cp_regs: [u64; REGISTERS],
     model_regs: [u64; REGISTERS],
-    model_diverged: bool,
+    seg_first_zero: Option<u64>,
+    seg_last_zero: Option<u64>,
     carry: u64,
+    last_zero: Option<u64>,
+    hint_word_zero: Option<u64>,
     first_pc: u64,
     prev_next_pc: u64,
 }
@@ -165,32 +179,48 @@ impl TaskExpandEmitter {
             explicit_word_start,
             explicit_bits: vec![0_u64; explicit_words],
             in_leading,
-            leading_carry: 0,
+            leading_assumed_carry: 0,
+            leading_first_zero: None,
+            leading_last_zero: None,
+            leading_observed: 1,
+            leading_cp_regs: [0; REGISTERS],
+            leading_end_model_regs: [0; REGISTERS],
             leading_tape: Vec::new(),
             leading_reg_patches: Vec::new(),
             tape: Vec::with_capacity(count / 4),
             segments: Vec::with_capacity(seg_cap),
             patches: Vec::new(),
-            actual_regs: [0; REGISTERS],
+            observed: 1,
+            cp_regs: [0; REGISTERS],
             model_regs: [0; REGISTERS],
-            model_diverged: false,
+            seg_first_zero: None,
+            seg_last_zero: None,
             carry: 0,
+            last_zero: None,
+            hint_word_zero: None,
             first_pc: 0,
             prev_next_pc: 0,
         }
     }
 
     #[inline]
-    pub(super) fn begin_fragment(&mut self, entry_registers: &[u64; 32], entry_word_zero: u64) {
-        self.actual_regs[0] = 0;
-        self.actual_regs[1..REGISTERS].copy_from_slice(&entry_registers[..REGISTERS - 1]);
+    pub(super) fn hint_word_zero(&mut self, entry_word_zero: u64) {
+        self.hint_word_zero = Some(entry_word_zero);
         if self.next_cycle == self.start && self.in_leading {
-            self.model_regs = self.actual_regs;
-            self.model_diverged = false;
             self.carry = entry_word_zero;
-            self.leading_carry = entry_word_zero;
-        } else if self.actual_regs != self.model_regs {
-            self.model_diverged = true;
+            self.leading_assumed_carry = entry_word_zero;
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn observe_regs(&mut self, rs1: (usize, u64), rs2: (usize, u64), rd: (usize, u64)) {
+        for (reg, value) in [rs1, rs2, rd] {
+            if (self.observed >> reg) & 1 == 0 {
+                self.observed |= 1_u32 << reg;
+                self.cp_regs[reg] = value;
+                self.model_regs[reg] = value;
+            }
         }
     }
 
@@ -223,6 +253,21 @@ impl TaskExpandEmitter {
         }
     }
 
+    fn close_active_segment(&mut self) {
+        if self.in_leading {
+            self.leading_observed = self.observed;
+            self.leading_cp_regs = self.cp_regs;
+            self.leading_end_model_regs = self.model_regs;
+            self.in_leading = false;
+        } else if let Some(last) = self.segments.last_mut() {
+            last.regs = self.cp_regs;
+            last.observed = self.observed;
+            last.first_zero = self.seg_first_zero;
+            last.last_zero = self.seg_last_zero;
+            last.local_tape_end = self.tape.len();
+        }
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "hot single-pass step avoids constructing intermediate structs"
@@ -235,30 +280,39 @@ impl TaskExpandEmitter {
         rs1_value: u64,
         rs2_value: u64,
         rd_pre_value: u64,
-        rd_post_value: u64,
         ram_index: u64,
         ram_read: u64,
-        word_zero: u64,
         inc: u64,
         next_pc: u64,
-        gf_hi_post: Option<u64>,
     ) {
         if cycle & self.segment_mask == 0 {
-            self.in_leading = false;
-            self.model_regs = self.actual_regs;
-            self.model_diverged = false;
-            self.carry = word_zero;
+            self.close_active_segment();
+            self.observed = 1;
+            self.cp_regs = [0; REGISTERS];
+            self.model_regs = [0; REGISTERS];
+            self.seg_first_zero = None;
+            self.seg_last_zero = None;
+            let assumed_carry = self.last_zero.or(self.hint_word_zero).unwrap_or(0);
+            self.carry = assumed_carry;
             self.segments.push(SegmentHeader {
                 segment_index: cycle >> self.segment_shift,
-                regs: self.actual_regs,
-                initial_carry: word_zero,
-                local_tape_offset: self.tape.len(),
+                regs: [0; REGISTERS],
+                observed: 1,
+                assumed_carry,
+                first_zero: None,
+                last_zero: None,
+                local_tape_start: self.tape.len(),
+                local_tape_end: self.tape.len(),
             });
         }
 
         let rs1 = usize::from(meta.rs1);
         let rs2 = usize::from(meta.rs2);
         let rd = usize::from(meta.rd);
+        let reads = (1_u32 << rs1) | (1_u32 << rs2) | (1_u32 << rd);
+        if (reads & !self.observed) != 0 {
+            self.observe_regs((rs1, rs1_value), (rs2, rs2_value), (rd, rd_pre_value));
+        }
         let m_rs1 = self.model_regs[rs1];
         let m_rs2 = self.model_regs[rs2];
         let m_rd = self.model_regs[rd];
@@ -282,6 +336,14 @@ impl TaskExpandEmitter {
         }
         if ram_index == 0 {
             self.carry = ram_read;
+            self.last_zero = Some(ram_read);
+            if self.in_leading {
+                let _ = self.leading_first_zero.get_or_insert(ram_read);
+                self.leading_last_zero = Some(ram_read);
+            } else {
+                let _ = self.seg_first_zero.get_or_insert(ram_read);
+                self.seg_last_zero = Some(ram_read);
+            }
         }
 
         if cycle == self.start {
@@ -292,31 +354,14 @@ impl TaskExpandEmitter {
         }
         self.prev_next_pc = next_pc;
 
-        if meta.op_rd != 0 {
-            let op_rd = usize::from(meta.op_rd);
-            self.actual_regs[op_rd] = rd_post_value;
-            if meta.is_store || op_rd != rd {
-                self.model_diverged = true;
-            }
-        }
-        if let Some(hi_post) = gf_hi_post {
-            let hi_reg = usize::from(meta.op_rd) + 1;
-            if hi_reg < REGISTERS {
-                self.actual_regs[hi_reg] = hi_post;
-            }
-            self.model_diverged = true;
-        }
         if !meta.is_store && rd != 0 {
-            let updated = self.model_regs[rd] ^ inc;
-            self.model_regs[rd] = updated;
-            if updated != self.actual_regs[rd] {
-                self.model_diverged = true;
-            }
+            self.model_regs[rd] ^= inc;
         }
         self.next_cycle = cycle + 1;
     }
 
-    pub(super) fn finish(self) -> TaskExpandOutput {
+    pub(super) fn finish(mut self) -> TaskExpandOutput {
+        self.close_active_segment();
         TaskExpandOutput {
             start: self.start,
             end: self.next_cycle,
@@ -324,59 +369,69 @@ impl TaskExpandEmitter {
             explicit_bits: self.explicit_bits,
             leading_tape: self.leading_tape,
             leading_reg_patches: self.leading_reg_patches,
-            leading_carry: self.leading_carry,
+            leading_assumed_carry: self.leading_assumed_carry,
+            leading_first_zero: self.leading_first_zero,
+            leading_last_zero: self.leading_last_zero,
+            leading_observed: self.leading_observed,
+            leading_cp_regs: self.leading_cp_regs,
+            leading_end_model_regs: self.leading_end_model_regs,
             tape: self.tape,
             segments: self.segments,
             patches: self.patches,
             first_pc: self.first_pc,
             last_next_pc: self.prev_next_pc,
-            end_carry: self.carry,
             end_model_regs: self.model_regs,
-            end_actual_regs: self.actual_regs,
-            trailing_diverged: self.model_diverged,
         }
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "cold carry rebuild writes directly into caller explicit bitmap and tape"
+)]
 #[cold]
-fn fix_leading_carry<D: DigitWord>(
-    task: &mut TaskExpandOutput,
-    lead_end: usize,
+fn rebuild_carry_range<D: DigitWord>(
+    range: Range<usize>,
     initial_carry: u64,
+    explicit_bits: &mut [u64],
+    explicit_word_start: usize,
+    tape_out: &mut Vec<u64>,
     ram_reads: &[u64],
     digits: &[D],
     fields: PackedFields<'_, D>,
 ) -> Option<()> {
     let ram_field = fields.fields().ram_index();
-    for cycle in task.start..lead_end {
-        let word_idx = (cycle >> 6) - task.explicit_word_start;
-        task.explicit_bits[word_idx] &= !(1_u64 << (cycle & 63));
+    for cycle in range.clone() {
+        let word_idx = (cycle >> 6) - explicit_word_start;
+        explicit_bits[word_idx] &= !(1_u64 << (cycle & 63));
     }
-    task.leading_tape.clear();
     let mut carry = initial_carry;
-    for cycle in task.start..lead_end {
+    for cycle in range {
         let ram_read = *ram_reads.get(cycle)?;
         let ram_index = fields.read(ram_field, *digits.get(cycle)?);
         if ram_read != carry {
-            let word_idx = (cycle >> 6) - task.explicit_word_start;
-            task.explicit_bits[word_idx] |= 1_u64 << (cycle & 63);
-            task.leading_tape.push(ram_read);
+            let word_idx = (cycle >> 6) - explicit_word_start;
+            explicit_bits[word_idx] |= 1_u64 << (cycle & 63);
+            tape_out.push(ram_read);
         }
         if ram_index == 0 {
             carry = ram_read;
         }
     }
-    if lead_end == task.end {
-        task.end_carry = carry;
-    }
     Some(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "cold register reconciliation updates open-segment first-observation state in place"
+)]
 #[cold]
 fn fix_leading_registers<D: DigitWord>(
     task: &mut TaskExpandOutput,
     lead_end: usize,
-    initial_model: [u64; REGISTERS],
+    observed: &mut u32,
+    cp_regs: &mut [u64; REGISTERS],
+    model: &mut [u64; REGISTERS],
     words: &[Vec<u64>; TraceLayout::TRACE_WORDS],
     digits: &[D],
     fields: PackedFields<'_, D>,
@@ -385,7 +440,6 @@ fn fix_leading_registers<D: DigitWord>(
     let bc_field = fields.fields().bytecode_index();
     let rows = bytecode.rows();
     task.leading_reg_patches.clear();
-    let mut model = initial_model;
     for cycle in task.start..lead_end {
         let bc_index = usize::try_from(fields.read(bc_field, *digits.get(cycle)?)).ok()?;
         let row = rows.get(bc_index)?;
@@ -399,6 +453,16 @@ fn fix_leading_registers<D: DigitWord>(
         let want_rs1 = *words[0].get(cycle)?;
         let want_rs2 = *words[1].get(cycle)?;
         let want_rd = *words[2].get(cycle)?;
+        let reads = (1_u32 << rs1) | (1_u32 << rs2) | (1_u32 << rd);
+        if (reads & !*observed) != 0 {
+            for (reg, val) in [(rs1, want_rs1), (rs2, want_rs2), (rd, want_rd)] {
+                if (*observed >> reg) & 1 == 0 {
+                    *observed |= 1_u32 << reg;
+                    cp_regs[reg] = val;
+                    model[reg] = val;
+                }
+            }
+        }
         let key_base = (cycle as u64) << 3;
         if model[rs1] != want_rs1 {
             task.leading_reg_patches.push(key_base);
@@ -416,16 +480,12 @@ fn fix_leading_registers<D: DigitWord>(
             model[rd] ^= *words[5].get(cycle)?;
         }
     }
-    if lead_end == task.end {
-        task.end_model_regs = model;
-        task.trailing_diverged = model != task.end_actual_regs;
-    }
     Some(())
 }
 
-/// Combines per-task expand fragments, handles any cross-task partial segments
-/// and padding tail, and assembles a [`PrecomputedExpandInput`] in recycled
-/// buffers.
+/// Combines per-task expand fragments, reconciles cross-task partial segments
+/// and padding tail with exact first-observation register seeding and last-zero
+/// RAM carry, and assembles a [`PrecomputedExpandInput`] in recycled buffers.
 #[expect(
     clippy::too_many_arguments,
     reason = "finalizes single-pass expand outputs directly from the completed chunk columns"
@@ -468,7 +528,7 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
     let segments = prefix.div_ceil(segment);
     let explicit_words = prefix.div_ceil(64);
 
-    let mut tasks: Vec<TaskExpandOutput> = tasks.into_iter().filter(|t| t.start < t.end).collect();
+    let tasks: Vec<TaskExpandOutput> = tasks.into_iter().filter(|t| t.start < t.end).collect();
     let mut expected_cycle = 0_usize;
     for task in &tasks {
         if task.start != expected_cycle || task.end > admitted_rows {
@@ -480,33 +540,52 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
         return None;
     }
 
-    // Reconcile any partial leading segment across unaligned task boundaries.
-    let mut running_carry = 0_u64;
-    let mut running_model_regs = [0_u64; REGISTERS];
-    let mut running_actual_regs = [0_u64; REGISTERS];
-    let mut running_diverged = false;
-    for task in &mut tasks {
-        if task.start % segment != 0 {
-            let lead_end = task.end.min((task.start / segment + 1) * segment);
-            if running_carry != task.leading_carry {
-                fix_leading_carry(task, lead_end, running_carry, &words[3], digits, fields)?;
+    // Compute exact per-segment first/last index-0 RAM reads across tasks and padding.
+    let mut seg_first_zero = vec![None::<u64>; segments];
+    let mut seg_last_zero = vec![None::<u64>; segments];
+    for task in &tasks {
+        if !task.start.is_multiple_of(segment) {
+            let lead_seg = task.start / segment;
+            if seg_first_zero[lead_seg].is_none() {
+                seg_first_zero[lead_seg] = task.leading_first_zero;
             }
-            if running_diverged {
-                fix_leading_registers(
-                    task,
-                    lead_end,
-                    running_model_regs,
-                    words,
-                    digits,
-                    fields,
-                    bytecode,
-                )?;
+            if task.leading_last_zero.is_some() {
+                seg_last_zero[lead_seg] = task.leading_last_zero;
             }
         }
-        running_carry = task.end_carry;
-        running_model_regs = task.end_model_regs;
-        running_actual_regs = task.end_actual_regs;
-        running_diverged = task.trailing_diverged;
+        for header in &task.segments {
+            let seg = header.segment_index;
+            if seg_first_zero[seg].is_none() {
+                seg_first_zero[seg] = header.first_zero;
+            }
+            if header.last_zero.is_some() {
+                seg_last_zero[seg] = header.last_zero;
+            }
+        }
+    }
+    if admitted_rows < prefix {
+        let pad = padding?;
+        if pad.ram_index == 0 {
+            let pad_read = Some(pad.words[3]);
+            if !admitted_rows.is_multiple_of(segment) {
+                let seg = admitted_rows / segment;
+                if seg_first_zero[seg].is_none() {
+                    seg_first_zero[seg] = pad_read;
+                }
+                seg_last_zero[seg] = pad_read;
+            }
+            for seg in admitted_rows.div_ceil(segment)..segments {
+                seg_first_zero[seg] = pad_read;
+                seg_last_zero[seg] = pad_read;
+            }
+        }
+    }
+    let mut seg_initial_carry = vec![0_u64; segments];
+    let mut carry_tail = None;
+    for seg in 0..segments {
+        let carry = carry_tail.or(seg_first_zero[seg]).unwrap_or(0);
+        seg_initial_carry[seg] = carry;
+        carry_tail = seg_last_zero[seg].or(carry_tail);
     }
 
     let ExpandInputScratch {
@@ -524,8 +603,13 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
     let mut tape_parts: Vec<Vec<u64>> = Vec::with_capacity(tasks.len() * 2 + 1);
     let mut total_tape = 0_usize;
     let mut prev_end_next_pc: Option<(usize, u64)> = None;
+    let mut cur_seg = 0_usize;
+    let mut seg_observed = 1_u32;
+    let mut seg_cp_regs = [0_u64; REGISTERS];
+    let mut seg_model_regs = [0_u64; REGISTERS];
+    let mut running_carry = seg_initial_carry.first().copied().unwrap_or(0);
 
-    for task in tasks {
+    for mut task in tasks {
         if let Some((prev_last, prev_next_pc)) = prev_end_next_pc {
             if prev_next_pc != task.first_pc {
                 patches.push(((prev_last as u64) << 3) | 4);
@@ -534,10 +618,63 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
         }
         prev_end_next_pc = Some((task.end - 1, task.last_next_pc));
 
-        let dst = &mut explicit
-            [task.explicit_word_start..task.explicit_word_start + task.explicit_bits.len()];
-        for (d, &s) in dst.iter_mut().zip(&task.explicit_bits) {
-            *d |= s;
+        if !task.start.is_multiple_of(segment) {
+            let lead_seg = task.start / segment;
+            debug_assert_eq!(lead_seg, cur_seg);
+            let lead_end = task.end.min((lead_seg + 1) * segment);
+            if task.leading_assumed_carry != running_carry {
+                task.leading_tape.clear();
+                rebuild_carry_range(
+                    task.start..lead_end,
+                    running_carry,
+                    &mut task.explicit_bits,
+                    task.explicit_word_start,
+                    &mut task.leading_tape,
+                    &words[3],
+                    digits,
+                    fields,
+                )?;
+            }
+            running_carry = task.leading_last_zero.unwrap_or(running_carry);
+
+            let mut overlap = (seg_observed & task.leading_observed) & !1_u32;
+            let mut reg_conflict = false;
+            while overlap != 0 {
+                let reg = overlap.trailing_zeros() as usize;
+                overlap &= overlap - 1;
+                if seg_model_regs[reg] != task.leading_cp_regs[reg] {
+                    reg_conflict = true;
+                    break;
+                }
+            }
+            if reg_conflict {
+                fix_leading_registers(
+                    &mut task,
+                    lead_end,
+                    &mut seg_observed,
+                    &mut seg_cp_regs,
+                    &mut seg_model_regs,
+                    words,
+                    digits,
+                    fields,
+                    bytecode,
+                )?;
+            } else {
+                let mut touched = task.leading_observed & !1_u32;
+                while touched != 0 {
+                    let reg = touched.trailing_zeros() as usize;
+                    touched &= touched - 1;
+                    if (seg_observed >> reg) & 1 == 0 {
+                        seg_observed |= 1_u32 << reg;
+                        seg_cp_regs[reg] = task.leading_cp_regs[reg];
+                    }
+                    seg_model_regs[reg] = task.leading_end_model_regs[reg];
+                }
+            }
+            let lead_base = lead_seg * CHECKPOINT_WORDS;
+            let lead_slot = checkpoints.get_mut(lead_base..lead_base + CHECKPOINT_WORDS)?;
+            lead_slot[..REGISTERS].copy_from_slice(&seg_cp_regs);
+            lead_slot[0] = 0;
         }
 
         let leading_len = task.leading_tape.len();
@@ -545,19 +682,75 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
             tape_parts.push(task.leading_tape);
             total_tape += leading_len;
         }
+
         let owned_base = total_tape;
-        for header in &task.segments {
-            let base = header.segment_index * CHECKPOINT_WORDS;
-            let slot = checkpoints.get_mut(base..base + CHECKPOINT_WORDS)?;
-            slot[..REGISTERS].copy_from_slice(&header.regs);
-            slot[0] = 0;
-            slot[REGISTERS] = header.initial_carry;
-            slot[REGISTERS + 1] = (owned_base + header.local_tape_offset) as u64;
+        let any_carry_fix = task
+            .segments
+            .iter()
+            .any(|header| header.assumed_carry != seg_initial_carry[header.segment_index]);
+        if !any_carry_fix {
+            for header in &task.segments {
+                let seg = header.segment_index;
+                let base = seg * CHECKPOINT_WORDS;
+                let slot = checkpoints.get_mut(base..base + CHECKPOINT_WORDS)?;
+                slot[..REGISTERS].copy_from_slice(&header.regs);
+                slot[0] = 0;
+                slot[REGISTERS] = seg_initial_carry[seg];
+                slot[REGISTERS + 1] = (owned_base + header.local_tape_start) as u64;
+            }
+            let owned_len = task.tape.len();
+            if owned_len != 0 {
+                tape_parts.push(task.tape);
+                total_tape += owned_len;
+            }
+        } else {
+            let mut rebuilt = Vec::with_capacity(task.tape.len());
+            for header in &task.segments {
+                let seg = header.segment_index;
+                let want_carry = seg_initial_carry[seg];
+                let seg_tape_off = owned_base + rebuilt.len();
+                if header.assumed_carry == want_carry {
+                    rebuilt.extend_from_slice(
+                        &task.tape[header.local_tape_start..header.local_tape_end],
+                    );
+                } else {
+                    let seg_start = seg * segment;
+                    let seg_end = (seg_start + segment).min(task.end);
+                    rebuild_carry_range(
+                        seg_start..seg_end,
+                        want_carry,
+                        &mut task.explicit_bits,
+                        task.explicit_word_start,
+                        &mut rebuilt,
+                        &words[3],
+                        digits,
+                        fields,
+                    )?;
+                }
+                let base = seg * CHECKPOINT_WORDS;
+                let slot = checkpoints.get_mut(base..base + CHECKPOINT_WORDS)?;
+                slot[..REGISTERS].copy_from_slice(&header.regs);
+                slot[0] = 0;
+                slot[REGISTERS] = want_carry;
+                slot[REGISTERS + 1] = seg_tape_off as u64;
+            }
+            if !rebuilt.is_empty() {
+                total_tape += rebuilt.len();
+                tape_parts.push(rebuilt);
+            }
         }
-        let owned_len = task.tape.len();
-        if owned_len != 0 {
-            tape_parts.push(task.tape);
-            total_tape += owned_len;
+        if let Some(last) = task.segments.last() {
+            cur_seg = last.segment_index;
+            seg_observed = last.observed;
+            seg_cp_regs = last.regs;
+            seg_model_regs = task.end_model_regs;
+            running_carry = last.last_zero.unwrap_or(seg_initial_carry[cur_seg]);
+        }
+
+        let dst = &mut explicit
+            [task.explicit_word_start..task.explicit_word_start + task.explicit_bits.len()];
+        for (d, &s) in dst.iter_mut().zip(&task.explicit_bits) {
+            *d |= s;
         }
         patches.extend_from_slice(&task.leading_reg_patches);
         patches.extend_from_slice(&task.patches);
@@ -574,7 +767,12 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
         let mut pad_tape = Vec::new();
         let pad_seg_align = (admitted_rows.div_ceil(segment) * segment).min(prefix);
         let pad_step_end = if pad.is_trivial_constant() {
-            pad_seg_align
+            if pad_seg_align < prefix && seg_initial_carry[pad_seg_align / segment] != pad.words[3]
+            {
+                (pad_seg_align + segment).min(prefix)
+            } else {
+                pad_seg_align
+            }
         } else {
             prefix
         };
@@ -582,47 +780,69 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
         let rs1 = usize::from(pad.meta.rs1);
         let rs2 = usize::from(pad.meta.rs2);
         let rd = usize::from(pad.meta.rd);
-        let mut carry = running_carry;
-        let mut model = running_model_regs;
+        let reads = (1_u32 << rs1) | (1_u32 << rs2) | (1_u32 << rd);
         for cycle in admitted_rows..pad_step_end {
-            if cycle % segment == 0 {
+            if cycle.is_multiple_of(segment) {
+                if cycle > admitted_rows {
+                    let prev_base = cur_seg * CHECKPOINT_WORDS;
+                    let prev_slot = checkpoints.get_mut(prev_base..prev_base + CHECKPOINT_WORDS)?;
+                    prev_slot[..REGISTERS].copy_from_slice(&seg_cp_regs);
+                    prev_slot[0] = 0;
+                }
                 let seg = cycle / segment;
+                cur_seg = seg;
+                seg_observed = 1;
+                seg_cp_regs = [0; REGISTERS];
+                seg_model_regs = [0; REGISTERS];
+                running_carry = seg_initial_carry[seg];
                 let base = seg * CHECKPOINT_WORDS;
                 let slot = checkpoints.get_mut(base..base + CHECKPOINT_WORDS)?;
-                slot[..REGISTERS].copy_from_slice(&running_actual_regs);
-                slot[0] = 0;
-                slot[REGISTERS] = pad.words[3];
+                slot[..REGISTERS].fill(0);
+                slot[REGISTERS] = running_carry;
                 slot[REGISTERS + 1] = (pad_tape_base + pad_tape.len()) as u64;
-                carry = pad.words[3];
-                model = running_actual_regs;
+            }
+            if (reads & !seg_observed) != 0 {
+                for (reg, val) in [(rs1, pad.words[0]), (rs2, pad.words[1]), (rd, pad.words[2])] {
+                    if (seg_observed >> reg) & 1 == 0 {
+                        seg_observed |= 1_u32 << reg;
+                        seg_cp_regs[reg] = val;
+                        seg_model_regs[reg] = val;
+                    }
+                }
             }
             let key_base = (cycle as u64) << 3;
-            if model[rs1] != pad.words[0] {
+            if seg_model_regs[rs1] != pad.words[0] {
                 patches.push(key_base);
                 patches.push(pad.words[0]);
             }
-            if model[rs2] != pad.words[1] {
+            if seg_model_regs[rs2] != pad.words[1] {
                 patches.push(key_base | 1);
                 patches.push(pad.words[1]);
             }
-            if model[rd] != pad.words[2] {
+            if seg_model_regs[rd] != pad.words[2] {
                 patches.push(key_base | 2);
                 patches.push(pad.words[2]);
             }
-            if pad.words[3] != carry {
+            if pad.words[3] != running_carry {
                 explicit[cycle >> 6] |= 1_u64 << (cycle & 63);
                 pad_tape.push(pad.words[3]);
             }
             if pad.ram_index == 0 {
-                carry = pad.words[3];
+                running_carry = pad.words[3];
             }
             if cycle + 1 < cycles && pad.words[4] != pad.meta.pc {
                 patches.push(key_base | 4);
                 patches.push(pad.words[4]);
             }
             if !pad.meta.is_store && rd != 0 {
-                model[rd] ^= pad.words[5];
+                seg_model_regs[rd] ^= pad.words[5];
             }
+        }
+        if admitted_rows < pad_step_end {
+            let base = cur_seg * CHECKPOINT_WORDS;
+            let slot = checkpoints.get_mut(base..base + CHECKPOINT_WORDS)?;
+            slot[..REGISTERS].copy_from_slice(&seg_cp_regs);
+            slot[0] = 0;
         }
         if !pad_tape.is_empty() {
             total_tape += pad_tape.len();
@@ -630,12 +850,16 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
         }
         if pad_step_end < prefix {
             let first_full_seg = pad_step_end / segment;
-            for seg in first_full_seg..segments {
+            for (seg, &carry) in seg_initial_carry
+                .iter()
+                .enumerate()
+                .take(segments)
+                .skip(first_full_seg)
+            {
                 let base = seg * CHECKPOINT_WORDS;
                 let slot = checkpoints.get_mut(base..base + CHECKPOINT_WORDS)?;
-                slot[..REGISTERS].copy_from_slice(&running_actual_regs);
-                slot[0] = 0;
-                slot[REGISTERS] = pad.words[3];
+                slot[..REGISTERS].fill(0);
+                slot[REGISTERS] = carry;
                 slot[REGISTERS + 1] = total_tape as u64;
             }
         }
@@ -643,6 +867,11 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
     } else {
         prev_end_next_pc?.1
     };
+
+    let patch_pairs = patches.as_chunks_mut::<2>().0;
+    if patch_pairs.windows(2).any(|w| w[0][0] > w[1][0]) {
+        patch_pairs.sort_unstable_by_key(|pair| pair[0]);
+    }
 
     if tape.capacity() < total_tape {
         let target = total_tape.saturating_add(total_tape / 8);
@@ -653,7 +882,7 @@ pub(super) fn finalize_expand_input<D: DigitWord>(
     debug_assert_eq!(tape.len(), total_tape);
     debug_assert_eq!(checkpoints.len(), segments * CHECKPOINT_WORDS);
     debug_assert_eq!(explicit.len(), explicit_words);
-    debug_assert_eq!(patches.len() % 2, 0);
+    debug_assert!(patches.len().is_multiple_of(2));
 
     Some(Arc::new(PrecomputedExpandInput {
         checkpoints,
@@ -674,408 +903,3 @@ pub(in crate::continuation) const MAX_RECYCLE_EXPAND_EXPLICIT: usize =
     (32 << 20) / size_of::<u64>();
 pub(in crate::continuation) const MAX_RECYCLE_EXPAND_TAPE: usize = (640 << 20) / size_of::<u64>();
 pub(in crate::continuation) const MAX_RECYCLE_EXPAND_PATCHES: usize = (64 << 20) / size_of::<u64>();
-
-#[cfg(test)]
-#[expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "parity assertions unwrap deterministic test fixtures"
-)]
-mod tests {
-    use std::array;
-    use std::collections::BTreeMap;
-
-    use binary_jolt_arith::{Addon, Configuration, KeccakCall, TraceExponent};
-    use binary_jolt_isa::DecodeMode;
-    use binary_jolt_kernels::source::layout::TraceLayout;
-    use binary_jolt_tracer::{segment::Scout, BinaryJoltProgram};
-    use binary_jolt_verifier::{
-        admission::{descriptor::rows, Admission, DescriptorPolicy},
-        statement::Statement,
-        whir::WhirBits,
-    };
-    use common::jolt_device::{JoltDevice, MemoryConfig};
-    use jolt_program::execution::TraceInputs;
-    use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
-
-    use super::*;
-    use crate::{
-        continuation::{ChunkBuilder, ChunkingError},
-        plane::{BinaryJoltWitness, WitnessReader, WitnessTrace},
-        prover::ProverPreprocessing,
-        witness_fixtures::asm,
-    };
-
-    /// Verifies every cycle `0..cycles` of `pre` against `witness` using the exact
-    /// expansion equations of `cuda/device/expand.cu` (registers, carry/tape,
-    /// next_pc, patches, and constant suffix).
-    fn assert_precomputed_matches_witness(
-        witness: &BinaryJoltWitness,
-        pre: &PrecomputedExpandInput,
-    ) {
-        let cycles = witness.cycle_count();
-        let zicclsm = witness.layout().configuration().zicclsm();
-        let word_count = if zicclsm { MAX_WORDS } else { BASE_WORDS };
-        assert_eq!(pre.cycles, cycles);
-        assert_eq!(pre.word_count, word_count);
-        let segment = SEGMENT.min(cycles);
-        let segments = pre.prefix.div_ceil(segment);
-        assert_eq!(pre.checkpoints.len(), segments * CHECKPOINT_WORDS);
-        assert_eq!(pre.explicit.len(), pre.prefix.div_ceil(64));
-        assert_eq!(pre.patches.len() % 2, 0);
-
-        let WitnessReader::Narrow(reader) = witness.reader() else {
-            panic!("test witness must be narrow");
-        };
-        let mut truth = vec![[0_u64; MAX_WORDS]; cycles];
-        reader.trace_words_into(0, &mut truth).unwrap();
-
-        let mut patch_map: BTreeMap<(usize, usize), u64> = BTreeMap::new();
-        for &[key, val] in pre.patches.as_chunks::<2>().0 {
-            let cycle = (key >> 3) as usize;
-            let word = (key & 7) as usize;
-            assert!(
-                patch_map.insert((cycle, word), val).is_none(),
-                "duplicate patch at cycle {cycle} word {word}"
-            );
-        }
-
-        let rows = witness.bytecode().rows();
-        let layout = witness.layout();
-        let bits = witness.bits();
-        let bc_at = |c: usize| layout.bytecode_index(&bits[c]) as usize;
-        let ram_at = |c: usize| layout.ram_index(&bits[c]);
-
-        for seg in 0..segments {
-            let begin = seg * segment;
-            let end = (begin + segment).min(pre.prefix);
-            let cp = &pre.checkpoints[seg * CHECKPOINT_WORDS..(seg + 1) * CHECKPOINT_WORDS];
-            assert_eq!(cp[0], 0);
-            let mut regs = [0_u64; REGISTERS];
-            regs.copy_from_slice(&cp[..REGISTERS]);
-            let mut carry = cp[REGISTERS];
-            let mut tape_off = cp[REGISTERS + 1] as usize;
-            for c in begin..end {
-                let row = &rows[bc_at(c)];
-                let rs1 = usize::from(row.rs1);
-                let rs2 = usize::from(row.rs2);
-                let rd = usize::from(row.rd);
-                let store = row.variant.is_some_and(Variant::is_store);
-                let inc = bits[c][0];
-                let explicit = ((pre.explicit[c / 64] >> (c % 64)) & 1) != 0;
-                let ram_read = if explicit {
-                    let v = pre.tape[tape_off];
-                    tape_off += 1;
-                    v
-                } else {
-                    carry
-                };
-                if ram_at(c) == 0 {
-                    carry = ram_read;
-                }
-                let next_pc = if c + 1 < cycles {
-                    rows[bc_at(c + 1)].pc
-                } else {
-                    pre.last_next_pc
-                };
-                let mut got = [
-                    if rs1 == 0 { 0 } else { regs[rs1] },
-                    if rs2 == 0 { 0 } else { regs[rs2] },
-                    if rd == 0 { 0 } else { regs[rd] },
-                    ram_read,
-                    next_pc,
-                    inc,
-                ];
-                for (w, val) in got.iter_mut().enumerate() {
-                    if let Some(&patched) = patch_map.get(&(c, w)) {
-                        *val = patched;
-                    }
-                }
-                assert_eq!(got, truth[c][..BASE_WORDS], "word mismatch at cycle {c}");
-                if !store && rd != 0 {
-                    regs[rd] ^= inc;
-                }
-            }
-        }
-
-        if let Some(suffix) = pre.suffix {
-            assert_eq!(suffix.start, pre.prefix);
-            for (c, truth_row) in truth.iter().enumerate().take(cycles).skip(suffix.start) {
-                assert_eq!(bc_at(c) as u32, suffix.index, "suffix index at cycle {c}");
-                assert_eq!(
-                    suffix.words[..word_count],
-                    truth_row[..word_count],
-                    "suffix words at cycle {c}"
-                );
-            }
-        } else {
-            assert_eq!(pre.prefix, cycles);
-        }
-    }
-
-    // keep: (c) single-pass PrecomputedExpandInput reconstructs multi-chunk Zicclsm + Xgf128 + Xkeccak traces bit-for-bit
-    #[test]
-    fn precomputed_expand_input_reconstructs_multi_chunk_gf_and_zicclsm_traces() {
-        let config = Configuration::ALL_ON.with(Addon::Xbigint);
-        let row = rows::scoped_eth_block(config).unwrap();
-        let policy =
-            DescriptorPolicy::with_continuations(row.fields().statement_caps.chunk_count_max);
-        let admission = Admission::admit(policy, &row.encode()).unwrap();
-
-        // Exercises non-zero registers, FMUL128 pair writes to x8:x9 followed by
-        // reading x9 (emitting register patches), unaligned loads/stores, stores
-        // to RAM word 0, Keccak port calls, and >3 chunks of 128 cycles with both
-        // nonterminal and terminal padding.
-        let mut words = vec![
-            asm::auipc(10, 8),
-            asm::addi(2, 0, 7),
-            asm::addi(3, 0, 11),
-            asm::addi(4, 0, 13),
-            asm::addi(5, 0, 17),
-            asm::addi(11, 0, 18),
-        ];
-        // Loop body (18 iterations -> >220 cycles -> 2..3 chunks at log_T = 7).
-        let loop_start = words.len();
-        words.extend([
-            0xc041_040b, // FMUL128 x8:x9, x2:x3, x4:x5
-            asm::add(12, 8, 9),
-            asm::sd(10, 12, 1),
-            asm::ld(13, 10, 1),
-            asm::sd(10, 13, 16),
-            asm::add(2, 2, 9),
-            KeccakCall::KeccakF.word(),
-            asm::addi(11, 11, -1),
-        ]);
-        let back_offset = -(((words.len() - loop_start) * 4) as i32);
-        words.push(asm::bne(11, 0, back_offset));
-        words.push(asm::jolt_success());
-
-        let elf = build_elf64(&words, &[], StrtabOrder::GnuLd);
-        let memory = MemoryConfig {
-            max_input_size: 8,
-            max_output_size: 8,
-            max_trusted_advice_size: 0,
-            max_untrusted_advice_size: 0,
-            stack_size: 256,
-            heap_size: 1 << 17,
-            program_size: None,
-        };
-        let (prep, admitted) = ProverPreprocessing::<WhirBits>::new_advice_descriptor(
-            &elf,
-            memory,
-            DecodeMode::DataHoles,
-            (),
-            true,
-            row.fields().configuration,
-            &admission,
-        )
-        .unwrap();
-        let (decoded, memory, protected) = admitted.into_parts();
-        let statement = Statement {
-            continuation: None,
-            device: JoltDevice::new(&memory),
-        };
-        let source = BinaryJoltProgram::from_rv64_image_with_profile(
-            elf,
-            Vec::new(),
-            decoded,
-            prep.bytecode().configuration().source_profile(),
-        );
-        let inputs = TraceInputs::new(vec![11], vec![], vec![], memory);
-        let params = prep.registered_parameters().unwrap();
-        let trace = TraceExponent::literal::<7>();
-        let (scout, mut assembler) = ChunkBuilder::new(&prep, &statement, trace, None, &params)
-            .unwrap()
-            .with_ram_exponent(14)
-            .unwrap()
-            .into_scout_stages()
-            .unwrap();
-        let scout = scout.with_chunk0_streaming();
-        let mut checked_chunks = 0_usize;
-        let mut saw_gf_patches = false;
-        let result = scout.plan_execution(
-            |domains, ram_image| {
-                Ok(Scout::for_program(
-                    &source,
-                    prep.bytecode(),
-                    DecodeMode::DataHoles,
-                    Some(protected.clone()),
-                    inputs.clone(),
-                    domains,
-                    ram_image,
-                )?)
-            },
-            |_| Ok(()),
-            |plan| {
-                let chunk = assembler.assemble_planned(plan, || {})?;
-                let pre = chunk
-                    .precomputed_expand_input()
-                    .expect("scout expansion must emit PrecomputedExpandInput");
-                assert_precomputed_matches_witness(chunk.witness(), pre);
-                if pre.patch_count() > 0 {
-                    saw_gf_patches = true;
-                }
-                checked_chunks += 1;
-                Ok::<_, ChunkingError>(true)
-            },
-        );
-        let _ = result.unwrap();
-        assert!(checked_chunks >= 2, "expected multiple chunks");
-        assert!(saw_gf_patches, "expected FMUL128 register patches");
-    }
-
-    // keep: (c) unaligned cross-task carry and GfPair register divergence are reconciled bit-for-bit
-    #[test]
-    fn finalize_reconciles_unaligned_carry_and_gf_divergence_across_tasks() {
-        let config = Configuration::ALL_ON.with(Addon::Xbigint);
-        let row = rows::scoped_eth_block(config).unwrap();
-        let policy =
-            DescriptorPolicy::with_continuations(row.fields().statement_caps.chunk_count_max);
-        let admission = Admission::admit(policy, &row.encode()).unwrap();
-        let words_asm = [
-            asm::addi(2, 0, 5),
-            asm::addi(3, 0, 9),
-            asm::addi(4, 0, 11),
-            asm::addi(5, 0, 13),
-            0xc041_040b, // FMUL128 x8:x9, x2:x3, x4:x5
-            asm::add(6, 9, 8),
-            asm::jolt_success(),
-        ];
-        let elf = build_elf64(&words_asm, &[], StrtabOrder::GnuLd);
-        let memory = MemoryConfig {
-            max_input_size: 8,
-            max_output_size: 8,
-            max_trusted_advice_size: 0,
-            max_untrusted_advice_size: 0,
-            stack_size: 256,
-            heap_size: 1 << 14,
-            program_size: None,
-        };
-        let (prep, admitted) = ProverPreprocessing::<WhirBits>::new_advice_descriptor(
-            &elf,
-            memory,
-            DecodeMode::DataHoles,
-            (),
-            true,
-            row.fields().configuration,
-            &admission,
-        )
-        .unwrap();
-        let (decoded, memory, protected) = admitted.into_parts();
-        let statement = Statement {
-            continuation: None,
-            device: JoltDevice::new(&memory),
-        };
-        let source = BinaryJoltProgram::from_rv64_image_with_profile(
-            elf,
-            Vec::new(),
-            decoded,
-            prep.bytecode().configuration().source_profile(),
-        );
-        let inputs = TraceInputs::new(vec![], vec![], vec![], memory);
-        let params = prep.registered_parameters().unwrap();
-        let trace = TraceExponent::literal::<4>();
-        let (scout, mut assembler) = ChunkBuilder::new(&prep, &statement, trace, None, &params)
-            .unwrap()
-            .with_ram_exponent(12)
-            .unwrap()
-            .into_scout_stages()
-            .unwrap();
-        let mut chunk_opt = None;
-        let _ = scout
-            .plan_execution(
-                |domains, ram_image| {
-                    Ok(Scout::for_program(
-                        &source,
-                        prep.bytecode(),
-                        DecodeMode::DataHoles,
-                        Some(protected.clone()),
-                        inputs.clone(),
-                        domains,
-                        ram_image,
-                    )?)
-                },
-                |_| Ok(()),
-                |plan| {
-                    chunk_opt = Some(assembler.assemble_planned(plan, || {})?);
-                    Ok::<_, ChunkingError>(true)
-                },
-            )
-            .unwrap();
-        let chunk = chunk_opt.unwrap();
-        let witness = chunk.witness();
-        let cycles = witness.cycle_count();
-        let WitnessTrace::Narrow(packed) = &witness.trace else {
-            panic!("expected narrow witness");
-        };
-        let slice = packed.trace.as_slice();
-        let fields = slice.fields();
-        let cols: [Vec<u64>; TraceLayout::TRACE_WORDS] =
-            array::from_fn(|i| slice.word_column(i).to_vec());
-        let digits = slice.digits().to_vec();
-        let bc_rows = witness.bytecode().rows();
-
-        // Split the single 16-cycle segment across two unaligned tasks right after
-        // cycle 4 (FMUL128), and inject a carry mismatch on task 1's leading carry.
-        let split = 5;
-        let mut t0 = TaskExpandEmitter::new(0, split, cycles);
-        let mut t1 = TaskExpandEmitter::new(split, cycles - split, cycles);
-        let mut regs = [0_u64; REGISTERS];
-        t0.begin_fragment(&[0; 32], 0);
-        for c in 0..cycles {
-            let bc = fields.read(fields.fields().bytecode_index(), digits[c]) as usize;
-            let ram_idx = fields.read(fields.fields().ram_index(), digits[c]);
-            let bc_row = &bc_rows[bc];
-            let is_store = bc_row.variant.is_some_and(Variant::is_store);
-            let meta = EmitMeta {
-                pc: bc_row.pc,
-                rs1: bc_row.rs1,
-                rs2: bc_row.rs2,
-                rd: bc_row.rd,
-                op_rd: if is_store { 0 } else { bc_row.rd },
-                is_store,
-            };
-            let rd_post = if !is_store && bc_row.rd != 0 {
-                cols[2][c] ^ cols[5][c]
-            } else {
-                cols[2][c]
-            };
-            let gf_hi_post = (c == 4).then(|| {
-                // `cols[0][5]` reads `x9` (`rs1` of `add x6, x9, x8`), giving the true post-FMUL128 x9!
-                cols[0][5]
-            });
-            if c == split {
-                let mut entry = [0_u64; 32];
-                entry[..31].copy_from_slice(&regs[1..32]);
-                // Deliberately pass a stale word_zero so `running_carry != leading_carry`.
-                t1.begin_fragment(&entry, 0xdead_beef);
-            }
-            let emitter = if c < split { &mut t0 } else { &mut t1 };
-            emitter.step(
-                c, meta, cols[0][c], cols[1][c], cols[2][c], rd_post, ram_idx, cols[3][c],
-                cols[3][c], cols[5][c], cols[4][c], gf_hi_post,
-            );
-            if !is_store && bc_row.rd != 0 {
-                regs[usize::from(bc_row.rd)] = rd_post;
-            }
-            if let Some(hi) = gf_hi_post {
-                regs[usize::from(bc_row.rd) + 1] = hi;
-            }
-        }
-        let pre = finalize_expand_input(
-            cycles,
-            cycles,
-            witness.layout().configuration().zicclsm(),
-            vec![t0.finish(), t1.finish()],
-            None,
-            &cols,
-            &digits,
-            fields,
-            witness.bytecode(),
-            ExpandInputScratch::default(),
-        )
-        .unwrap();
-        assert_precomputed_matches_witness(witness, &pre);
-    }
-}

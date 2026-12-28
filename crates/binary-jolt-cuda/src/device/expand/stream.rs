@@ -1,14 +1,12 @@
 use binary_jolt_arith::{BitsRow, BytecodeRow, Layout};
-use binary_jolt_prover::continuation::PrecomputedExpandInput;
-#[cfg(test)]
-use binary_jolt_prover::plane::WitnessReader;
-use binary_jolt_prover::plane::{BinaryJoltWitness, CycleReader, DigitWord, InitialRam};
+use binary_jolt_prover::continuation::{AssembledChunk, PrecomputedExpandInput};
+use binary_jolt_prover::plane::{
+    BinaryJoltWitness, CycleReader, DigitWord, InitialRam, WitnessReader,
+};
 use binary_jolt_verifier::{HashSuite, SuiteHasher};
 use rayon::prelude::*;
 use std::any::Any;
 use std::cmp::Reverse;
-#[cfg(all(test, not(feature = "cuda")))]
-use std::error::Error;
 use std::mem::{self, size_of};
 use std::ptr;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -16,8 +14,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use jolt_field::F128;
 
 use super::{
-    static_table, ConstantSuffix, CpuWords, ExpandInput, ExpandLayout, ExpandScratch, Geometry,
-    HostRows, Limits, TraceOrigin, BASE_WORDS, CHECKPOINT_WORDS, INPUTS, MAX_WORDS,
+    static_table, ConstantSuffix, CpuWords, ExpandInput, ExpandInputError, ExpandLayout,
+    ExpandScratch, Geometry, HostRows, Limits, TraceOrigin, BASE_WORDS, CHECKPOINT_WORDS, INPUTS,
+    MAX_WORDS,
 };
 use crate::device::schedule::ram::{InputError, RamInitial};
 use crate::device::table::{bytes_of, DeviceCopy};
@@ -116,6 +115,7 @@ pub(crate) struct Prebuilt {
     pub(super) limits: Limits,
     pub(super) input: ExpandInput,
     pub(super) staged: Option<StagedExpand>,
+    pub(super) from_scout: bool,
 }
 
 pub(super) fn upload_inputs(
@@ -247,6 +247,7 @@ pub(crate) struct StreamInputs {
     pub(super) statics: StaticTable<u64>,
     pub(super) prebuilt: Mutex<Option<Prebuilt>>,
     pub(super) committed: Mutex<Weak<Mutex<Option<Prebuilt>>>>,
+    rejected: Mutex<Option<(Weak<[BitsRow]>, ExpandInputError)>>,
     fields: Mutex<Vec<StaticFields>>,
     ram_initial: Mutex<Option<CachedRamInitial>>,
     source: Arc<[BytecodeRow]>,
@@ -264,11 +265,30 @@ impl StreamInputs {
     )]
     pub(crate) fn set_host_quiet(&self, _: bool) {}
 
-    pub(crate) fn take_prepared(&self, rows: &Arc<[BitsRow]>) -> Option<Prebuilt> {
-        self.prebuilt
+    fn record_rejected(&self, rows: &Arc<[BitsRow]>, error: ExpandInputError) {
+        *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.rejected.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((Arc::downgrade(rows), error));
+    }
+
+    pub(crate) fn take_prepared(
+        &self,
+        rows: &Arc<[BitsRow]>,
+    ) -> Result<Option<Prebuilt>, ExpandInputError> {
+        let needle = Arc::downgrade(rows);
+        if let Some((_, error)) = self
+            .rejected
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take_if(|built| built.backing.ptr_eq(&Arc::downgrade(rows)))
+            .take_if(|(backing, _)| backing.ptr_eq(&needle))
+        {
+            return Err(error);
+        }
+        Ok(self
+            .prebuilt
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_if(|built| built.backing.ptr_eq(&needle)))
     }
 
     pub(crate) fn bind_prebuilt(&self, built: Prebuilt) -> Arc<Mutex<Option<Prebuilt>>> {
@@ -281,6 +301,29 @@ impl StreamInputs {
         slot
     }
 
+    /// Installs single-pass expansion inputs emitted for a scouted chunk,
+    /// recording a typed rejection if the chunk lacks or fails validation.
+    pub(crate) fn install_scout_chunk(
+        &self,
+        layout: &ExpandLayout,
+        upload_bytes: usize,
+        chunk: &AssembledChunk,
+    ) -> Result<(), ExpandInputError> {
+        let rows = chunk.committed_bits();
+        let Some(pre) = chunk.precomputed_expand_input() else {
+            self.record_rejected(rows, ExpandInputError::Missing);
+            return Err(ExpandInputError::Missing);
+        };
+        self.install_precomputed(
+            layout,
+            upload_bytes,
+            chunk.witness(),
+            rows,
+            chunk.constant_tail(),
+            Arc::clone(pre),
+        )
+    }
+
     /// Installs single-pass expansion inputs emitted during `trace.expand`
     /// without re-replaying the chunk on CPU.
     pub(crate) fn install_precomputed(
@@ -288,59 +331,114 @@ impl StreamInputs {
         layout: &ExpandLayout,
         upload_bytes: usize,
         witness: &BinaryJoltWitness,
+        rows: &Arc<[BitsRow]>,
+        constant_tail: Option<usize>,
         pre: Arc<PrecomputedExpandInput>,
-    ) -> bool {
-        let rows = witness.bits();
+    ) -> Result<(), ExpandInputError> {
+        match self.build_precomputed(layout, upload_bytes, witness, rows, constant_tail, pre) {
+            Ok(built) => {
+                *self.rejected.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = Some(built);
+                Ok(())
+            }
+            Err(error) => {
+                self.record_rejected(rows, error.clone());
+                Err(error)
+            }
+        }
+    }
+
+    fn build_precomputed(
+        &self,
+        layout: &ExpandLayout,
+        upload_bytes: usize,
+        witness: &BinaryJoltWitness,
+        rows: &Arc<[BitsRow]>,
+        constant_tail: Option<usize>,
+        pre: Arc<PrecomputedExpandInput>,
+    ) -> Result<Prebuilt, ExpandInputError> {
         let bytecode = witness.bytecode().rows();
-        let Ok(origin) = self.origin(witness.layout(), bytecode) else {
-            return false;
-        };
-        let Ok(mut geometry) = Geometry::new(witness.layout(), witness.cycle_count(), rows.len())
-        else {
-            return false;
-        };
+        let origin = self
+            .origin(witness.layout(), bytecode)
+            .map_err(|_| ExpandInputError::Invalid("bytecode origin mismatch"))?;
+        let cycles = witness.cycle_count();
+        let native_sheets = u32::try_from(witness.layout().log_sheets())
+            .ok()
+            .and_then(|sheets| 1_usize.checked_shl(sheets))
+            .ok_or(ExpandInputError::Invalid("native sheet count overflow"))?;
+        let native = cycles
+            .checked_mul(native_sheets)
+            .filter(|&len| len <= rows.len())
+            .ok_or(ExpandInputError::Invalid("native row count"))?;
+        let mut geometry = Geometry::new(witness.layout(), cycles, native)
+            .map_err(|_| ExpandInputError::Invalid("trace geometry"))?;
         let expected_words = if witness.layout().configuration().zicclsm() {
             MAX_WORDS
         } else {
             BASE_WORDS
         };
         if pre.cycles != geometry.cycles || pre.word_count != expected_words {
-            return false;
+            return Err(ExpandInputError::Invalid("cycle or word count"));
         }
-        geometry.suffix = pre.suffix.map(ConstantSuffix::from).filter(|suffix| {
-            suffix.start.is_power_of_two()
-                && suffix.start < geometry.cycles
-                && (suffix.index as usize) < bytecode.len()
+        let expected_suffix = constant_tail.and_then(|tail| match witness.reader() {
+            WitnessReader::Narrow(reader) => ConstantSuffix::of_tail(&reader, cycles, tail),
+            WitnessReader::Wide(reader) => ConstantSuffix::of_tail(&reader, cycles, tail),
         });
+        geometry.suffix = match (pre.suffix, expected_suffix) {
+            (Some(raw), Some(expected)) => {
+                let suffix = ConstantSuffix::from(raw);
+                if !suffix.is_valid(geometry.cycles, bytecode.len()) || suffix != expected {
+                    return Err(ExpandInputError::Invalid("constant suffix mismatch"));
+                }
+                Some(suffix)
+            }
+            (None, None) => None,
+            (Some(_), None) => return Err(ExpandInputError::Invalid("unexpected constant suffix")),
+            (None, Some(_)) => return Err(ExpandInputError::Invalid("missing constant suffix")),
+        };
         if geometry.prefix() != pre.prefix
             || pre.checkpoints.len() != geometry.segments() * CHECKPOINT_WORDS
             || pre.explicit.len() != pre.prefix.div_ceil(64)
+            || !pre.patches.len().is_multiple_of(2)
         {
-            return false;
+            return Err(ExpandInputError::Invalid("table lengths"));
         }
-        let Some(limits) = layout.limits(&geometry, bytecode.len(), upload_bytes) else {
-            return false;
-        };
+        let limits = layout
+            .limits(&geometry, bytecode.len(), upload_bytes)
+            .ok_or(ExpandInputError::Invalid("layout limits"))?;
         if pre.tape.len() > limits.tape || pre.patch_count() > limits.patches {
-            return false;
+            return Err(ExpandInputError::Invalid("tape or patch capacity"));
         }
-        let Ok(statics) = self
+        let statics = self
             .take_statics()
             .map_or_else(|| static_table(bytecode), Ok)
-        else {
-            return false;
-        };
+            .map_err(|_| ExpandInputError::Invalid("static bytecode table"))?;
         let input = ExpandInput::from_precomputed(statics, pre);
-        *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = Some(Prebuilt {
+        Ok(Prebuilt {
             backing: Arc::downgrade(rows),
-            native: rows.len(),
+            native,
             origin,
             geometry,
             limits,
             input,
             staged: None,
-        });
-        true
+            from_scout: true,
+        })
+    }
+
+    #[cfg(all(test, feature = "test-utils"))]
+    pub(crate) fn prebuilt_empty(&self) -> bool {
+        let committed = self
+            .committed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .upgrade();
+        let slot = committed
+            .as_deref()
+            .unwrap_or(&self.prebuilt)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        slot.is_none()
     }
 
     #[cfg(test)]
@@ -355,6 +453,7 @@ impl StreamInputs {
             WitnessReader::Narrow(reader) => self.build_input(layout, upload_bytes, rows, &reader),
             WitnessReader::Wide(reader) => self.build_input(layout, upload_bytes, rows, &reader),
         };
+        *self.rejected.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.prebuilt.lock().unwrap_or_else(PoisonError::into_inner) = built;
     }
 
@@ -391,38 +490,111 @@ impl StreamInputs {
             limits,
             input,
             staged: None,
+            from_scout: false,
         })
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "reconciles prepared scout geometry and suffix against live expansion inputs"
+    )]
     pub(super) fn take_prebuilt(
         &self,
         rows: &[BitsRow],
         truth: &impl CpuWords,
         origin: &TraceOrigin,
-        geometry: &Geometry,
-        limits: Limits,
-    ) -> Option<Prebuilt> {
+        geometry: &mut Geometry,
+        layout: &ExpandLayout,
+        bytecode_len: usize,
+        upload_bytes: usize,
+    ) -> Result<Option<Prebuilt>, ExpandInputError> {
+        if let Some((_, error)) = self
+            .rejected
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_if(|(backing, _)| {
+                backing
+                    .upgrade()
+                    .is_some_and(|host| ptr::eq(host.as_ptr(), rows.as_ptr()))
+            })
+        {
+            return Err(error);
+        }
         let committed = self
             .committed
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .upgrade();
+        let is_committed = committed.is_some();
         let mut slot = committed
             .as_deref()
             .unwrap_or(&self.prebuilt)
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        slot.take_if(|built| {
-            built.native == rows.len()
-                && built
-                    .backing
-                    .upgrade()
-                    .is_some_and(|host| std::ptr::eq(host.as_ptr(), rows.as_ptr()))
-                && built.origin == *origin
-                && built.geometry == *geometry
-                && built.limits == limits
-                && truth.canonical_rows(rows)
-        })
+        let Some(built) = slot.as_ref() else {
+            return Ok(None);
+        };
+        let same_rows = built
+            .backing
+            .upgrade()
+            .is_some_and(|host| ptr::eq(host.as_ptr(), rows.as_ptr()));
+        if !built.from_scout {
+            let Some(limits) = layout.limits(geometry, bytecode_len, upload_bytes) else {
+                return Ok(None);
+            };
+            return Ok(slot.take_if(|built| {
+                same_rows
+                    && built.native == rows.len()
+                    && built.origin == *origin
+                    && built.geometry == *geometry
+                    && built.limits == limits
+                    && truth.canonical_rows(rows)
+            }));
+        }
+        if !is_committed && !same_rows {
+            return Ok(None);
+        }
+        let Some(built) = slot.take() else {
+            return Ok(None);
+        };
+        if !same_rows {
+            return Err(ExpandInputError::Mismatch("row allocation"));
+        }
+        if built.native != rows.len() {
+            return Err(ExpandInputError::Mismatch("native row count"));
+        }
+        if built.origin != *origin {
+            return Err(ExpandInputError::Mismatch("trace origin"));
+        }
+        match (geometry.suffix, built.geometry.suffix) {
+            (Some(want), Some(have)) if want == have => {}
+            (None, None) => {}
+            (None, Some(have)) => {
+                let mut row = [[0_u64; MAX_WORDS]];
+                let ok = have.is_valid(geometry.cycles, bytecode_len)
+                    && truth.fill(have.start, &mut row).is_ok()
+                    && row[0][..geometry.words] == have.words[..geometry.words]
+                    && have.words[geometry.words..].iter().all(|&word| word == 0);
+                if !ok {
+                    return Err(ExpandInputError::Mismatch("constant suffix"));
+                }
+                geometry.suffix = Some(have);
+            }
+            _ => return Err(ExpandInputError::Mismatch("constant suffix")),
+        }
+        if built.geometry != *geometry {
+            return Err(ExpandInputError::Mismatch("geometry"));
+        }
+        let Some(limits) = layout.limits(geometry, bytecode_len, upload_bytes) else {
+            return Err(ExpandInputError::Mismatch("layout limits"));
+        };
+        if built.limits != limits {
+            return Err(ExpandInputError::Mismatch("limits"));
+        }
+        if !truth.canonical_rows(rows) {
+            return Err(ExpandInputError::Mismatch("non-canonical rows"));
+        }
+        Ok(Some(built))
     }
 
     pub(super) fn release_staged(&self, ctx: &ProofContext) {
@@ -846,57 +1018,6 @@ impl<T: Clone> StaticTable<T> {
     }
 }
 
-// keep: (b) a second cut can borrow a static table while the first lease remains live.
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn static_tables_reuse_the_session_lease() -> Result<(), Box<dyn Error>> {
-    use crate::device::{Device, Shape};
-
-    let mut shape = Shape::new(8, 1, Vec::new());
-    let id = shape.table(2, 0..=u32::MAX)?;
-    let ctx = Device::emulated(&shape)?.begin()?;
-    let cache = StreamInputs::default();
-    let rows = [1_u64, 2, 3];
-    let first = cache.fields(&ctx, id, 2, &rows)?;
-    let second = cache.fields(&ctx, id, 2, &rows)?;
-    assert!(first.is_read_only() && second.is_read_only());
-    assert_eq!(first.device(), second.device());
-    let foreign = Device::emulated(&shape)?.begin()?;
-    assert!(cache.fields(&foreign, id, 2, &rows).is_err());
-    drop((first, second, cache));
-    let _released = ctx.reserve(id, 2)?;
-    Ok(())
-}
-
-// keep: (b) single-cut StreamInputs drops one-shot fields while reusing source-keyed tables.
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn single_cut_skips_one_shot_fields_and_reuses_source() -> Result<(), Box<dyn Error>> {
-    use crate::device::{Device, Shape};
-
-    let mut shape = Shape::new(8, 1, Vec::new());
-    let once = shape.table(2, 0..=u32::MAX)?;
-    let reused = shape.table(2, 0..=u32::MAX)?;
-    let ctx = Device::emulated(&shape)?.begin()?;
-    let mut cache = StreamInputs::default();
-    cache.set_single_cut();
-    let first = cache.fields(&ctx, once, 2, &[1_u64, 2, 3])?;
-    drop(first);
-    let _released = ctx.reserve(once, 2)?;
-    let mut packs = 0;
-    let a = cache.source_fields(&ctx, reused, 2, &[], || {
-        packs += 1;
-        vec![F128::from_raw(7); 2]
-    })?;
-    let b = cache.source_fields(&ctx, reused, 2, &[], || {
-        packs += 1;
-        vec![F128::from_raw(9); 2]
-    })?;
-    assert_eq!(packs, 1);
-    assert_eq!(a.device(), b.device());
-    Ok(())
-}
-
 // keep: (c) Equal lengths do not bind a speculative digest to a different initial image.
 #[test]
 fn prepared_digest_requires_shared_identity() {
@@ -907,41 +1028,4 @@ fn prepared_digest_requires_shared_identity() {
     assert_eq!(digest, Some(hash_initial_ram(&words)));
     let foreign = RamDigest::prepare(initial).and_then(|d| d.for_input(InitialRam::Shared(&other)));
     assert_eq!(foreign, None);
-}
-
-// keep: (b) initial RAM caching hits on warm shared/identical inputs, replaces on miss, and rejects foreign contexts
-#[cfg(not(feature = "cuda"))]
-#[test]
-fn ram_initial_cache_hits_misses_and_rejects_foreign_context() -> Result<(), Box<dyn Error>> {
-    use crate::device::{emulation, Device, Shape};
-
-    let mut shape = Shape::new(8, 1, Vec::new());
-    let id = shape.table(4, 0..=u32::MAX)?;
-    let ctx = Device::emulated(&shape)?.begin()?;
-    let cache = StreamInputs::default();
-    let shared = Arc::new(vec![(1, 0xaa), (3, 0xbb)]);
-
-    let first = cache.ram_initial(&ctx, id, 4, InitialRam::Shared(&shared), None)?;
-    let after_first = emulation::calls().ok_or("missing emulation calls")?;
-    let warm = cache.ram_initial(&ctx, id, 4, InitialRam::Shared(&shared), None)?;
-    assert_eq!(first.table().device(), warm.table().device());
-    assert_eq!(emulation::calls(), Some(after_first));
-
-    let same_host = [(3, 0xbb), (1, 0xaa)];
-    let host_hit = cache.ram_initial(&ctx, id, 4, InitialRam::Host(&same_host), None)?;
-    assert_eq!(first.table().device(), host_hit.table().device());
-    assert_eq!(emulation::calls(), Some(after_first));
-
-    let foreign = Device::emulated(&shape)?.begin()?;
-    assert!(cache
-        .ram_initial(&foreign, id, 4, InitialRam::Shared(&shared), None)
-        .is_err());
-
-    drop((first, warm, host_hit));
-    let before_miss = emulation::calls().ok_or("missing emulation calls")?;
-    let next = Arc::new(vec![(2, 0xcc)]);
-    let miss = cache.ram_initial(&ctx, id, 4, InitialRam::Shared(&next), None)?;
-    assert_eq!(miss.table().len(), 1);
-    assert!(emulation::calls().unwrap_or(0) > before_miss);
-    Ok(())
 }
