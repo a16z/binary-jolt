@@ -1527,10 +1527,6 @@ impl PlacedOuterAdmission {
     }
 }
 
-#[cfg(all(test, not(feature = "cuda")))]
-#[path = "backend/tests/stub.rs"]
-mod tests;
-
 #[cfg(test)]
 mod proof_tests {
     use super::{observe_batch, telemetry, PlacedOuterAdmission, Stage};

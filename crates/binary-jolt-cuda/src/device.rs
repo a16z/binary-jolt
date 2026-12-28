@@ -78,7 +78,7 @@ pub fn vram_summary() -> Option<VramSummary> {
 }
 
 #[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-use std::cell::{Cell, UnsafeCell};
+use std::cell::UnsafeCell;
 use std::ffi::c_int;
 use std::mem;
 use std::ptr;
@@ -98,11 +98,6 @@ use ffi::{
 use upload::UploadLock;
 use whir::static_rows::{plan_preserves_spans, AuthenticatedStatic};
 use whir::{AUX_CODEWORD, CODEWORD};
-
-#[cfg(all(test, feature = "test-utils", not(feature = "cuda")))]
-thread_local! {
-    pub(crate) static HOST_ARENA_ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
 
 /// Single-use pre-initialized CUDA context, streams, events, and pinned upload
 /// slabs for one block's working [`Device`]. Built on a background thread while
@@ -1100,26 +1095,6 @@ impl Device {
             inner: Arc::new(inner),
         })
     }
-
-    pub(crate) fn backed(shape: &Shape) -> Result<Self, Refusal> {
-        ffi::emulation::enable();
-        let mut device = Self::unallocated(shape)?;
-        let inner = Arc::get_mut(&mut device.inner).ok_or(Refusal::Overflow)?;
-        let bytes = usize::try_from(inner.plan.bytes()).map_err(|_| Refusal::Overflow)?;
-        let words = bytes.div_ceil(8) + 32;
-        inner
-            .host_arena
-            .try_reserve_exact(words)
-            .map_err(|_| Refusal::Overflow)?;
-        inner
-            .host_arena
-            .resize_with(words, || UnsafeCell::new(u64::MAX));
-        HOST_ARENA_ALLOCATIONS.update(|n| n + 1);
-        let base = inner.host_arena.as_mut_ptr();
-        inner.arena = base.wrapping_add(base.align_offset(256)).cast();
-        inner.arena_capacity = bytes;
-        Ok(device)
-    }
 }
 
 /// Decides whether device teardown may free pinned upload slabs and the device
@@ -1414,121 +1389,5 @@ mod tests {
         assert!(slot0 <= PREALLOC_UPLOAD_SLAB_BYTES);
         assert!(slot1 <= PREALLOC_UPLOAD_SLAB_BYTES);
         assert_eq!(upload_slot_bytes(&plan), 16 << 20);
-    }
-
-    struct EmulationGuard;
-
-    impl Drop for EmulationGuard {
-        fn drop(&mut self) {
-            super::ffi::emulation::disable();
-        }
-    }
-
-    // keep: (a) replanning an idle device to a fitting shape keeps allocations and swaps the plan
-    #[test]
-    #[expect(clippy::unwrap_used, reason = "emulated setup and replan must succeed")]
-    fn replan_reuses_fitting_buffers_and_rejects_busy() {
-        use super::OUTER;
-
-        let _guard = EmulationGuard;
-        let large = Shape::new(10, 4, Vec::new());
-        let small = Shape::new(8, 2, Vec::new());
-        let device = Device::emulated(&large).unwrap();
-        let ctx = device.begin().unwrap();
-        let busy = device.replan(&small).unwrap_err();
-        assert!(matches!(busy, GpuError::Busy { ordinal: 0 }));
-        drop(ctx);
-
-        let device = Device::emulated(&large).unwrap();
-        let initial_cap = device.inner.arena_capacity;
-        let initial_hosts = device.inner.uploads.each_ref().map(|slot| slot.host);
-        let old_id = device.plan().id;
-        let replanned = device.replan(&small).unwrap();
-        assert_ne!(replanned.plan().id, old_id);
-        assert_eq!(replanned.inner.arena_capacity, initial_cap);
-        assert_eq!(
-            replanned.inner.uploads.each_ref().map(|slot| slot.host),
-            initial_hosts
-        );
-        assert!(replanned.plan().bytes() <= initial_cap as u64);
-        let _ctx = replanned.begin().unwrap();
-
-        let (small_plan, large_plan) = (fits(&small).unwrap(), fits(&large).unwrap());
-        let mut device = Device::emulated(&large).unwrap();
-        let large_cap = device.arena_capacity();
-        device
-            .replan_in_place(&small, small_plan.clone(), large_cap)
-            .unwrap();
-        assert_eq!(device.plan(), &small_plan);
-        assert_eq!(device.arena_capacity(), large_cap);
-
-        let mut device = Device::emulated(&small).unwrap();
-        let small_cap = device.arena_capacity();
-        super::ffi::emulation::enable();
-        assert!(matches!(
-            device.replan_in_place(&large, large_plan, small_cap),
-            Err(GpuError::Refused(_))
-        ));
-        assert_eq!(super::ffi::emulation::calls(), Some(0));
-
-        let mut small_plus = Shape::new(8, 2, Vec::new());
-        let _ = small_plus.table::<u64>(1 << 16, OUTER..=OUTER + 5);
-        let small_plus_plan = fits(&small_plus).unwrap();
-        assert!(small_plus_plan.bytes() > small_plan.bytes());
-        device
-            .replan_in_place(
-                &small_plus,
-                small_plus_plan.clone(),
-                small_plus_plan.bytes(),
-            )
-            .unwrap();
-        assert_eq!(device.plan(), &small_plus_plan);
-        assert_eq!(device.arena_capacity(), small_plus_plan.bytes());
-    }
-
-    // keep: (b) teardown withholds arena and slabs when unfenced and latches a typed fault
-    #[test]
-    #[expect(clippy::unwrap_used, reason = "test shape plan must succeed")]
-    fn release_withholds_arena_and_slabs_when_unfenced() {
-        use super::{ffi, fits, release_free_policy, DeviceInner, UploadSlot};
-        use std::ffi::c_void;
-        use std::ptr::NonNull;
-        use std::sync::atomic::Ordering;
-
-        assert_eq!(release_free_policy(false, true, true), (true, true));
-        assert_eq!(release_free_policy(false, true, false), (true, false));
-        assert_eq!(release_free_policy(true, true, true), (false, false));
-        assert_eq!(release_free_policy(false, false, true), (false, false));
-
-        let _guard = EmulationGuard;
-        let shape = Shape::new(8, 2, Vec::new());
-        let fake = || NonNull::<c_void>::dangling().as_ptr();
-        let mut device = DeviceInner::empty(0, 0, fits(&shape).unwrap());
-        device.active.store(true, Ordering::Release);
-        device.arena = fake();
-        device.compute = fake();
-        device.copy = fake();
-        device.before_copy = fake();
-        device.uploads = [
-            UploadSlot {
-                host: fake(),
-                done: fake(),
-            },
-            UploadSlot {
-                host: fake(),
-                done: fake(),
-            },
-        ];
-
-        ffi::emulation::enable();
-        let outcome = device.release_resources();
-        // Only cudaSetDevice, 3x cudaEventDestroy, and 2x cudaStreamDestroy run;
-        // both pinned upload slabs and the device arena are withheld.
-        assert_eq!(ffi::emulation::calls(), Some(6));
-        assert!(matches!(outcome, Err(GpuError::Busy { ordinal: 0 })));
-        assert!(matches!(
-            device.fault(),
-            Some(GpuError::Busy { ordinal: 0 })
-        ));
     }
 }

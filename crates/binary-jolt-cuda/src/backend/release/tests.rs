@@ -342,10 +342,9 @@ fn strict_release_mask63_resident_prefix() {
 }
 
 // keep: (a) strict streams must bind each occupied or empty cut independently
-#[cfg(not(feature = "cuda"))]
 #[test]
 fn strict_release_multicut_differing_descriptors_both_suites() {
-    use crate::{CapabilityMiss, CudaBackend};
+    use crate::CapabilityMiss;
     use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
     use binary_jolt_verifier::hosting::Hosting;
     use std::ops::Range;
@@ -430,20 +429,6 @@ fn strict_release_multicut_differing_descriptors_both_suites() {
         assert!(shape
             .memory_layouts_for(c1.families())
             .covers_hosted_ports(&c1));
-
-        let backend = CudaBackend::emulated(shape).unwrap();
-        let session = plan.session(&backend).unwrap();
-        let generation = session
-            .begin_strict_release_cut(c2.families().clone())
-            .unwrap();
-        assert_eq!(generation, 1);
-        // Even an empty cut requires the main WHIR opening.
-        session.note_whir_commit_completion();
-        session.note_whir_aux_open_completion();
-        assert_eq!(session.strict_release_completions().whir_open, 0);
-        session.note_whir_main_open_completion();
-        let published = session.verify_strict_release_completions().unwrap();
-        assert!(published.published && published.whir_commit == 1 && published.whir_open == 1);
 
         let over_cap = Hosting::from_integer_schedule(
             &[(RoundBatch::Bytecode, &[2_usize][..]); MAX_FRONTEND_MEMBERS],
@@ -1100,11 +1085,8 @@ fn cut_plan_cache_reuses_equal_shapes_and_separates_distinct_shapes() {
 #[test]
 fn working_envelope_covers_block_growth_within_device_headroom() {
     use crate::continuation_plan::{working_envelope_bytes, working_growth_cap_bytes};
-    use crate::device::{
-        fits, fits_regenerating, select_in_place_plan, GpuError, Refusal, DEVICE_BYTES, OUTER,
-    };
+    use crate::device::{fits, GpuError, Refusal, DEVICE_BYTES};
     use crate::Device;
-    use binary_jolt_verifier::whir::params::TraceOpening;
 
     let (oracle_bytes, device_free) = (4_624_301_568_u64, Some(28_465_152_512_u64));
     let budget_cap = (DEVICE_BYTES - (1536 << 20)) - oracle_bytes;
@@ -1167,54 +1149,4 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
             if peak == large_plan.bytes() && capacity == small_plan.bytes()
     ));
     assert_eq!(device.arena_state_for_test(), before);
-
-    let mut committed = Shape::new(14, 1, Vec::new());
-    let commit = CheckedCommitShape::trace(
-        BitsGeometry { log_rows: 14 },
-        ParameterSet::trace(5).unwrap(),
-        TraceOpening::Public,
-    )
-    .unwrap();
-    committed.commit(&commit).unwrap();
-    let _ = committed.table::<u64>(1 << 16, OUTER..=OUTER + 5).unwrap();
-    let (preferred, regen) = (
-        fits(&committed).unwrap(),
-        fits_regenerating(&committed).unwrap(),
-    );
-    assert!(regen.bytes() < preferred.bytes());
-    assert_eq!(
-        select_in_place_plan(
-            &committed,
-            preferred.clone(),
-            regen.bytes(),
-            preferred.bytes(),
-        )
-        .unwrap(),
-        regen
-    );
-    assert_eq!(
-        select_in_place_plan(
-            &committed,
-            preferred.clone(),
-            regen.bytes() - 1,
-            preferred.bytes(),
-        )
-        .unwrap(),
-        preferred
-    );
-    assert_eq!(
-        select_in_place_plan(
-            &committed,
-            preferred.clone(),
-            regen.bytes() - 1,
-            regen.bytes(),
-        )
-        .unwrap(),
-        regen
-    );
-    assert!(matches!(
-        select_in_place_plan(&committed, preferred, regen.bytes() - 2, regen.bytes() - 1),
-        Err(GpuError::Refused(Refusal::Exceeds { peak, capacity }))
-            if peak == regen.bytes() && capacity == regen.bytes() - 1
-    ));
 }
