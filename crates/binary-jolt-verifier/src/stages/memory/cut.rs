@@ -12,9 +12,9 @@ use crate::proof::stream::{Channel, Source};
 use crate::stages::memory::bytecode::stall::{exit, failure, reduce, wire_bytes};
 use crate::statement::CheckedInputs;
 use binary_jolt_arith::TraceExponent;
+use binary_jolt_transcript::event::EventId;
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
-use binary_jolt_transcript::event::EventId;
 
 type Read<T> = Result<T, BinaryJoltVerifierError>;
 
