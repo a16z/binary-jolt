@@ -7,6 +7,10 @@ use binary_jolt_pcs::levels::JoinedLevels;
 use binary_jolt_pcs::ntt::Encoder;
 use binary_jolt_pcs::query::LevelZeroQueryCapacity;
 use binary_jolt_verifier::commitment::{BitsGeometry, StaticGeometry};
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::hash_suite::HashSuite;
+#[cfg(feature = "cuda")]
+use binary_jolt_verifier::transcript::recorded_fixture;
 use binary_jolt_verifier::whir::code::{Domain, DomainTable};
 use binary_jolt_verifier::whir::join::JoinContext;
 use binary_jolt_verifier::whir::join_schedule::Selection;
@@ -14,6 +18,8 @@ use binary_jolt_verifier::whir::params::{Level, ParameterSet, Schedule, TraceOpe
 
 use super::super::levels::{encode_launches, EncodeAt, KeptLevels};
 use super::super::{ArenaLaunch, WhirArena};
+#[cfg(feature = "cuda")]
+use super::Case;
 use crate::device::plan::WhirReadbackOracle;
 use crate::device::whir::layout::OracleLayout;
 use crate::device::{fits, ArenaPlan, Refusal, Shape};
@@ -248,55 +254,49 @@ fn admitted_trace_static_pairs_keep_the_selected_chain() {
     }
 }
 
+// keep: (a) on a device, openings that keep levels 1.. in the fold part match the CPU prover byte for byte under both hash suites, including a four-level schedule whose last level has 16-lane leaves
 #[cfg(feature = "cuda")]
-mod device {
-    use binary_jolt_verifier::hash_suite::HashSuite;
-    use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript};
+#[test]
+#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
+fn device_kept_levels_open_like_cpu_large() {
+    use super::super::{commit, ArenaStream, WhirStream};
+    use super::commit_shape;
+    use crate::device::{Device, DeviceTelemetry};
 
-    use super::super::super::levels::KeptLevels;
-    use super::super::super::{commit, ArenaStream, WhirArena, WhirStream};
-    use super::super::commit_shape;
-    use super::super::device::Case;
-    use crate::device::{Device, DeviceTelemetry, Shape};
-
-    // keep: (a) on a device, openings that keep levels 1.. in the fold part match the CPU prover byte for byte under both hash suites, including a four-level schedule whose last level has 16-lane leaves
-    #[test]
-    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-    fn device_kept_levels_open_like_cpu_large() {
-        for suite in [HashSuite::Sha3_256, HashSuite::Keccak256] {
-            for (log_t, sheets, log_rows, levels) in [
-                (14, 4, 16, 2),
-                (17, 4, 19, 3),
-                (20, 4, 22, 3),
-                (22, 4, 24, 4),
-            ] {
-                let commit_shape = commit_shape(log_rows, suite);
-                let mut shape = Shape::new(log_t, sheets, Vec::new());
-                shape.commit(&commit_shape).unwrap();
-                let device = Device::new(0, &shape).unwrap();
-                let ctx = device.begin().unwrap();
-                let arena = WhirArena::new(device.plan(), &commit_shape).unwrap();
-                let schedule = commit_shape.plan().schedule();
-                assert_eq!(schedule.levels().len(), levels, "{log_rows}");
-                assert!(KeptLevels::plan(&arena, schedule).is_some(), "{log_rows}");
-                let case = Case::with_suite(log_rows, suite);
-                let rows = ArenaStream(ctx.clone());
-                rows.upload(arena.rows.offset, case.rows.as_flattened())
-                    .unwrap();
-                for scheduled in [false, true] {
-                    let mut transcript = recorded_fixture(b"folded-whir");
-                    let resident = ctx.resident_rows(case.rows.len());
-                    let (commitment, oracle) =
-                        commit(&ctx, resident, commit_shape.clone(), &mut transcript).unwrap();
-                    if scheduled {
-                        let before = DeviceTelemetry::now();
-                        case.check(&commitment, oracle, transcript.integer_prover_transcript());
-                        let delta = DeviceTelemetry::now().since(before);
-                        assert_eq!(delta.whir_query_waits, 1);
-                        assert!(delta.whir_scalar_windows > 0);
-                    } else {
-                        case.check(&commitment, oracle, &mut transcript);
-                    }
+    for suite in [HashSuite::Sha3_256, HashSuite::Keccak256] {
+        for (log_t, sheets, log_rows, levels) in [
+            (14, 4, 16, 2),
+            (17, 4, 19, 3),
+            (20, 4, 22, 3),
+            (22, 4, 24, 4),
+        ] {
+            let commit_shape = commit_shape(log_rows, suite);
+            let mut shape = Shape::new(log_t, sheets, Vec::new());
+            shape.commit(&commit_shape).unwrap();
+            let device = Device::new(0, &shape).unwrap();
+            let ctx = device.begin().unwrap();
+            let arena = WhirArena::new(device.plan(), &commit_shape).unwrap();
+            let schedule = commit_shape.plan().schedule();
+            assert_eq!(schedule.levels().len(), levels, "{log_rows}");
+            assert!(KeptLevels::plan(&arena, schedule).is_some(), "{log_rows}");
+            let case = Case::with_suite(log_rows, suite);
+            let rows = ArenaStream(ctx.clone());
+            rows.upload(arena.rows.offset, case.rows.as_flattened())
+                .unwrap();
+            for scheduled in [false, true] {
+                use binary_jolt_verifier::transcript::PreparedTranscript;
+                let mut transcript = recorded_fixture(b"folded-whir");
+                let resident = ctx.resident_rows(case.rows.len());
+                let (commitment, oracle) =
+                    commit(&ctx, resident, commit_shape.clone(), &mut transcript).unwrap();
+                if scheduled {
+                    let before = DeviceTelemetry::now();
+                    case.check(&commitment, oracle, transcript.integer_prover_transcript());
+                    let delta = DeviceTelemetry::now().since(before);
+                    assert_eq!(delta.whir_query_waits, 1);
+                    assert!(delta.whir_scalar_windows > 0);
+                } else {
+                    case.check(&commitment, oracle, &mut transcript);
                 }
             }
         }

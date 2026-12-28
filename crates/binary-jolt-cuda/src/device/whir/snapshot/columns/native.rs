@@ -1,4 +1,5 @@
 use crate::device::encoding::limbs;
+#[cfg(feature = "cuda")]
 use crate::device::ffi::{Handle, Status};
 use jolt_field::F128;
 use std::mem::size_of;
@@ -107,6 +108,7 @@ const _: () = {
     assert!(size_of::<BitsColumnsReduceArgs>() == 40);
 };
 
+#[cfg(feature = "cuda")]
 extern "C" {
     pub(super) fn binary_jolt_launch_bits_columns(
         stream: Handle,
@@ -143,6 +145,7 @@ pub(super) fn bits_columns_args(launch: &BitsColumnsLaunch) -> Option<BitsColumn
 /// The descriptor ranges must stay live on the supplied stream until both
 /// launches complete. Only the partials output and the reduction input may
 /// overlap, and they must refer to the same partials buffer.
+#[cfg(feature = "cuda")]
 pub(crate) unsafe fn enqueue_snapshot_columns(
     stream: Handle,
     columns: &BitsColumnsLaunch,

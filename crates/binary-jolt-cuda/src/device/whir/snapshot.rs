@@ -542,9 +542,11 @@ pub(crate) mod resident;
 #[expect(clippy::unwrap_used, reason = "fixtures use canonical snapshot shapes")]
 pub(crate) mod tests {
     use binary_jolt_verifier::advice::AdviceRegion;
-    use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
     #[cfg(feature = "cuda")]
-    use binary_jolt_verifier::whir::{fold::FoldForm, params::Schedule};
+    use binary_jolt_verifier::whir::fold::FoldForm;
+    #[cfg(feature = "cuda")]
+    use binary_jolt_verifier::whir::params::Schedule;
+    use binary_jolt_verifier::whir::params::{ParameterSet, TraceOpening};
     use common::jolt_device::{MemoryConfig, MemoryLayout};
 
     use super::*;
@@ -568,6 +570,7 @@ pub(crate) mod tests {
         use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
         use tracing_subscriber::registry::LookupSpan;
 
+        use crate::device::whir::LEVEL_ZERO_CHALLENGE_FOLD;
         use crate::DeviceTelemetry;
 
         struct Folds {
@@ -594,11 +597,13 @@ pub(crate) mod tests {
                         .extensions_mut()
                         .remove::<(DeviceTelemetry, u64)>()
                         .unwrap();
-                    let work = DeviceTelemetry::now().since(before);
-                    assert_eq!(work.launches, 1);
-                    assert_eq!(DeviceTelemetry::local_waits() - waits, 1, "window receipt");
-                    assert!(work.graph_nodes > 0);
-                    assert_eq!(work.whir_level_zero_rounds, self.rounds as u64);
+                    if cfg!(feature = "cuda") {
+                        let work = DeviceTelemetry::now().since(before);
+                        assert_eq!(work.launches, 1);
+                        assert_eq!(DeviceTelemetry::local_waits() - waits, 1, "window receipt");
+                        assert!(work.graph_nodes > 0);
+                        assert_eq!(work.whir_level_zero_rounds, self.rounds as u64);
+                    }
                     let _ = self.count.fetch_add(1, Ordering::Relaxed);
                 }
             }
@@ -607,7 +612,11 @@ pub(crate) mod tests {
         let level = schedule.levels().first().unwrap();
         assert_eq!(level.kind.fold_form(), form);
         assert!(level.k > 0);
-        let span = "cuda.whir.open.level_zero_batch";
+        let (span, expected) = if cfg!(feature = "cuda") {
+            ("cuda.whir.open.level_zero_batch", 1)
+        } else {
+            (LEVEL_ZERO_CHALLENGE_FOLD, level.k)
+        };
         let folds = Arc::new(AtomicUsize::new(0));
         let subscriber = tracing_subscriber::registry().with(Folds {
             span,
@@ -615,7 +624,7 @@ pub(crate) mod tests {
             count: Arc::clone(&folds),
         });
         let result = tracing::subscriber::with_default(subscriber, open);
-        assert_eq!(folds.load(Ordering::Relaxed), 1, "{span}");
+        assert_eq!(folds.load(Ordering::Relaxed), expected, "{span}");
         result
     }
 

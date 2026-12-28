@@ -1,22 +1,32 @@
 #![expect(clippy::unwrap_used, reason = "test fixtures")]
 
+#[cfg(feature = "cuda")]
 pub(in crate::keccak_gkr) mod device;
+#[cfg(feature = "cuda")]
 use binary_jolt_keccak::{
     prove, verify, Claims, Opening, OutputClaim, PermutationStatement, Proof, Witness,
 };
+#[cfg(feature = "cuda")]
 use binary_jolt_transcript::{schedule::EndState, LaneKeccak};
+#[cfg(feature = "cuda")]
 use jolt_field::F128;
+#[cfg(feature = "cuda")]
 use jolt_transcript::{prover_transcript, ProverState};
 
-use super::{AllocationSet, Binding, KeccakGkrBackend, ResidentPlan, Shape, CURSOR, STATE};
+use super::{AllocationSet, KeccakGkrBackend, Shape};
+#[cfg(feature = "cuda")]
+use super::{Binding, ResidentPlan, CURSOR, STATE};
+#[cfg(feature = "cuda")]
 use crate::keccak_gkr::{
     bytes_field, field_bytes, Driver, KeccakGkrInputs, Lanes, Launch, WitnessLaunch,
 };
 
+#[cfg(feature = "cuda")]
 pub(in crate::keccak_gkr) fn native() -> ProverState<LaneKeccak> {
     prover_transcript::<LaneKeccak>(&[0x36; 32], &[0x42u64; 4])
 }
 
+#[cfg(feature = "cuda")]
 pub(in crate::keccak_gkr) fn sponge(end: &EndState) -> Vec<u8> {
     end.lanes
         .iter()
@@ -26,12 +36,14 @@ pub(in crate::keccak_gkr) fn sponge(end: &EndState) -> Vec<u8> {
         .collect()
 }
 
+#[cfg(feature = "cuda")]
 struct Oracle {
     proof: Proof,
     claims: Claims,
     duplex: Vec<u8>,
 }
 
+#[cfg(feature = "cuda")]
 struct Fixture {
     allocation: AllocationSet,
     driver: Box<dyn Driver>,
@@ -42,6 +54,7 @@ struct Fixture {
     output: OutputClaim,
 }
 
+#[cfg(feature = "cuda")]
 impl Fixture {
     fn new(
         mut driver: Box<dyn Driver>,
@@ -299,13 +312,14 @@ fn leases_and_ticks() {
 }
 
 // Stop just before the last terminal triple, middle value or 64 input slices.
+#[cfg(feature = "cuda")]
 fn wire_suffixes() -> [u32; 3] {
     let input = 2 * (4 + 6) + 64;
     let middle = 2 * 6 + 1;
     [3 + middle + input, 1 + input, 64]
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(all(feature = "cuda", feature = "test-utils"))]
 pub(in crate::keccak_gkr) fn split_fixture(
     driver: Box<dyn Driver>,
     n: usize,

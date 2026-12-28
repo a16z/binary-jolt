@@ -473,20 +473,18 @@ impl WhirArena {
                     return Err(FoldedWhirError::Outside { offset, bytes });
                 }
             }
-            if launch.disjoint() {
-                let ranges = spans.iter().filter(|span| span.2 != 0);
-                for (index, &(_, offset, bytes)) in ranges.clone().enumerate() {
-                    if ranges
-                        .clone()
-                        .skip(index + 1)
-                        .any(|&(_, other, len)| offset < other + len && other < offset + bytes)
-                    {
-                        return Err(FoldedWhirError::Overlap { offset });
-                    }
-                }
+            if !launch.disjoint() {
+                continue;
             }
-            if !launch.valid() {
-                return Err(FoldedWhirError::Geometry);
+            let ranges = spans.iter().filter(|span| span.2 != 0);
+            for (index, &(_, offset, bytes)) in ranges.clone().enumerate() {
+                if ranges
+                    .clone()
+                    .skip(index + 1)
+                    .any(|&(_, other, len)| offset < other + len && other < offset + bytes)
+                {
+                    return Err(FoldedWhirError::Overlap { offset });
+                }
             }
         }
         Ok(())
