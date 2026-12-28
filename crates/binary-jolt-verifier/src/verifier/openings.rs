@@ -16,7 +16,6 @@ use crate::domain::{StageDomain, TraceRead};
 use crate::error::{BinaryJoltVerifierError, ProofDecodeError};
 #[cfg(all(target_os = "zkvm", feature = "node-row-profile"))]
 use crate::node_row_profile::{RowPhase, Span};
-use crate::points::equality_table;
 use crate::proof::stream::ProofChannel;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 use crate::proof::stream::{ProofReads, ReadSection};
@@ -32,7 +31,7 @@ use crate::statement::CheckedInputs;
 use crate::transcript::SessionTranscript;
 use crate::whir::{error::WhirError, merkle::MerkleScratch, verify::WhirVerifierState, WhirBits};
 use binary_jolt_arith::LOG_SHEET_COLUMNS;
-use jolt_field::{Zero, F128};
+use jolt_field::{One, Zero, F128};
 
 /// The trace claim and the memory claims that the stages leave for the
 /// openings, with the rest of the session.
@@ -51,8 +50,6 @@ impl<'wire, T, St, V> Stages<'wire, T, St, V> {
             transcript: self.channel.transcript,
             stream: self.channel.stream,
             trace: self.state,
-            row_point: self.trace.row_point,
-            column_point: self.trace.column_point,
         }
     }
 }
@@ -151,10 +148,14 @@ pub(super) fn finish_stages<
         }
     };
     domain.oblige_trace(|domain| {
-        let weights = equality_table(&trace.column_point).unwrap_or_default();
+        let point = trace.column_point.iter().enumerate();
+        let bit = |c: usize, i: usize, r: F128| if c >> i & 1 == 1 { r } else { r + F128::one() };
+        let weight = |c| point.clone().map(|(i, &r)| bit(c, i, r)).product();
         let zero = domain.constant(F128::zero());
-        let columns = trace.columns.iter().zip(weights);
-        let value = columns.fold(zero, |sum, (column, w)| domain.add_scaled(&sum, column, w));
+        let columns = (0..1 << LOG_SHEET_COLUMNS).zip(&trace.columns);
+        let value = columns.fold(zero, |sum, (c, column)| {
+            domain.add_scaled(&sum, column, weight(c))
+        });
         let read = TraceRead::Columns {
             row_point: trace.row_point.clone(),
             column_point: trace.column_point.clone(),

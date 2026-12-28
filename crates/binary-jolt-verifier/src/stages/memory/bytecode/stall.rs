@@ -8,6 +8,7 @@ use crate::domain::{StageDomain, Sum, TraceRead};
 use crate::error::BinaryJoltVerifierError;
 use crate::points;
 use crate::proof::stream::{Channel, Source};
+use crate::stages::memory::prefix::grind_group;
 use crate::statement::CheckedInputs;
 use crate::transcript::absorb_send;
 use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered};
@@ -22,12 +23,17 @@ type Read<T> = Result<T, BinaryJoltVerifierError>;
 pub const STAGE: &str = "memory.stall";
 pub const DEGREE: usize = 3;
 /// The exit lanes `p(ρ), p⁺(ρ), Inc(ρ)`.
-pub const EXIT: usize = 3;
+const EXIT: usize = 3;
 
-/// The most bytes that the host sends at `log_T`: every round with its nonce,
-/// then the exit.
-pub fn wire_allowance(log_T: usize) -> Option<usize> {
-    log_T.checked_mul(16 * DEGREE + 8)?.checked_add(16 * EXIT)
+/// The loss of the initial group: `τ` of `log_T` coordinates and the linear `a, b, c`.
+pub const fn loss(log_T: usize) -> usize {
+    log_T + 1
+}
+
+/// The most bytes that the host sends at `log_T`: the initial nonce, every
+/// round with its nonce, then the exit.
+pub(super) fn wire_allowance(log_T: usize) -> Option<usize> {
+    log_T.checked_mul(16 * DEGREE + 8)?.checked_add(8 + 16 * EXIT)
 }
 
 /// Draws `τ` of `log_T` variables, low first, then the coefficients of the
@@ -53,6 +59,7 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, D: StageDomain>(
     if !checked.is_zero_knowledge() {
         return Ok(());
     }
+    grind_group(channel, (STAGE, loss(checked.log_T())))?;
     let (tau, coefficients) = draw(&mut channel.transcript, checked.log_T())?;
     let schedule = DegreeSchedule::binary_uniform(tau.len(), DEGREE);
     let zero = domain.constant(F128::zero());
@@ -120,8 +127,8 @@ mod tests {
         };
         assert_eq!(run([1, 1, 0]), (true, true, (0, 1)));
         assert_eq!(run([0, 0, 9]), (true, true, (0, 1)));
-        for broken in [[1, 0, 0], [1, 1, 9], [2, 2, 0]] {
-            assert!(!run(broken).0, "{broken:?}");
+        for broken in [[1, 0, 0], [1, 1, 9], [2, 1, 0]] {
+            assert_eq!(run(broken), (false, true, (0, 1)), "{broken:?}");
         }
     }
 }

@@ -149,9 +149,10 @@ pub struct TraceState {
 }
 
 impl TraceState {
-    /// Runs the finalizer and the packing reduction on the trace claim of
-    /// `request`, opens the trace from the packing claim, and sends the
-    /// opening section (`specs/zk-whir.md`, "Opening event order").
+    /// Runs the finalizer and the packing reduction on the recorded
+    /// obligations, opens the trace from the packing claim, and sends the
+    /// opening section (`specs/zk-whir.md`, "Opening event order"). The
+    /// request only selects the public opening.
     fn open<T: PreparedTranscript>(
         self,
         request: TraceOpeningRequest<'_, '_, ZkDriver>,

@@ -9,7 +9,7 @@ eight coordinates, which later binds the batch's 256 column claims to the commit
 public program it draws nothing there.
 `crates/binary-jolt-verifier/src/stages/memory/bytecode/verify.rs::verify` (after the batch
 absorbs its output values: `static_columns(evidence.transcript(), Face::Bytecode)` when the
-program has a key, `verify.rs:1116-1118`); the streaming verifier calls this one entry
+program has a key, `verify.rs:1144-1146`); the streaming verifier calls this one entry
 (`crates/binary-jolt-verifier/src/verifier/memory/stream.rs:208`).
 
 The host batch alone (`Hosted.hostProtocolSpec`) and the port batch (`Schedule.portBatchSpec`)
