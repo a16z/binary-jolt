@@ -8,7 +8,7 @@ use crate::points::{eq_index, PointsError};
 use crate::stages::link::pointer::{AuxRead, PointerError, PointerLayout};
 use crate::stages::link::record::RecordCheckError;
 use crate::stages::reduce::cycles::family::SharedTable;
-use binary_jolt_arith::family::capacity::{check_capacity, RecordEntries, RecordType};
+use binary_jolt_arith::family::capacity::{check_capacity, Declared, RecordEntries, RecordType};
 use binary_jolt_arith::family::dyadic_tiles::{DyadicTile, DyadicTiledTable};
 use binary_jolt_arith::straddle::Family;
 use binary_jolt_arith::{FamilyKind, Layout};
@@ -68,7 +68,11 @@ enum TileDomain {
 impl TileTable {
     /// All scalar classes share one port. Its selector is the union of their
     /// tiles, while the code and offset depend on each individual tile.
-    pub fn straddle(entries: &RecordEntries, family: Family) -> Result<Self, PortError> {
+    /// Reservations tile and select their whole capacities.
+    pub fn straddle<E: Declared>(
+        entries: &RecordEntries<E>,
+        family: Family,
+    ) -> Result<Self, PortError> {
         let kind = match family {
             Family::StraddleLoad => FamilyKind::StraddleLoad,
             Family::StraddleStore => FamilyKind::StraddleStore,
@@ -84,7 +88,7 @@ impl TileTable {
         Ok(table)
     }
 
-    pub(super) fn scalar_tiles(
+    pub(crate) fn scalar_tiles(
         &self,
         family: Family,
     ) -> Result<&[DyadicTile<RecordType>], PortError> {

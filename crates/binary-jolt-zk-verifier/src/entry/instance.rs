@@ -5,11 +5,12 @@
 use binary_jolt_arith::family::capacity::{RecordType, Reservation, Reservations};
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
 use binary_jolt_arith::Configuration;
-use binary_jolt_verifier::advice::AdvisedExecutionError;
+use binary_jolt_verifier::advice::{AdviceRegion, AdvisedExecutionError};
 use binary_jolt_verifier::bitz::plan::BitzVersion;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::format::ProofKind;
 use binary_jolt_verifier::hash_suite::HashSuite;
+use binary_jolt_verifier::key::zk_key_convention;
 use binary_jolt_verifier::statement::Statement;
 use binary_jolt_verifier::transcript::{Digest256, Integers128, PayloadBuffer, PayloadError, Word};
 use binary_jolt_zk_common::Role;
@@ -19,8 +20,6 @@ use crate::run::{Chunk, Identity, Roots};
 
 /// The provisional work cap of the Xbigint model (`specs/zk-bitz.md`, "Planner and admission").
 const XBIGINT_CAP: u64 = 160_000;
-/// The advice convention `c` of raw bytes, the only one an advised Single admits so far.
-const RAW_BYTES: u64 = 1;
 
 /// The public inputs of one execution instance.
 pub(crate) struct Inputs<'a> {
@@ -33,6 +32,8 @@ pub(crate) struct Inputs<'a> {
     pub configuration: Configuration,
     pub suite: HashSuite,
     pub reservations: &'a Reservations,
+    /// The guest advice convention `c` of the row ([`zk_key_convention`]).
+    pub convention: u64,
     /// The advised header and the component set of its commitment.
     pub advice: Option<(&'a AdvisedHeader<'a>, u8)>,
     /// The chunk of a flat run, or `None` on a Single.
@@ -58,6 +59,7 @@ impl<'a> Inputs<'a> {
             configuration: context.row.fields().configuration,
             suite: context.row.hash_suite(),
             reservations: &header.reservations,
+            convention: zk_key_convention(context.row).into(),
             advice: header.advice.as_ref().zip(set),
             chunk: None,
         }
@@ -77,8 +79,7 @@ impl<'a> Inputs<'a> {
         push_raw(&mut out, self.nonce)?;
         push_words(&mut out, &[ProofKind::ZkExecution as u64, role.code()])?;
         out.push_statement(self.dimensions, &self.statement.device, self.program)?;
-        let convention = self.advice.map_or(0, |_| RAW_BYTES);
-        push_words(&mut out, &[convention])?;
+        push_words(&mut out, &[self.convention])?;
         let mut digest = None;
         if let (Some(chunk), Some((advised, set))) = (self.chunk, self.advice) {
             let e = *digest.insert(self.checked_digest(advised, set)?);
@@ -103,7 +104,7 @@ impl<'a> Inputs<'a> {
         if let Some((advised, set)) = self.advice {
             let digest = digest.map_or_else(|| self.checked_digest(advised, set), Ok)?;
             out.push(&Digest256(digest));
-            push_advice(&mut out, advised, set, Some(&mut roots))?;
+            push_advice(&mut out, advised, (set, self.convention), Some(&mut roots))?;
         }
         Ok(out)
     }
@@ -137,7 +138,7 @@ impl<'a> Inputs<'a> {
         let (q, chunks) = run.unwrap_or((Vec::new(), 1));
         push_words(&mut common, &q)?;
         push_words(&mut common, &[chunks.into(), advised.horizon.into()])?;
-        push_advice(&mut common, advised, set, None)?;
+        push_advice(&mut common, advised, (set, self.convention), None)?;
         Ok(self.suite.digest(&common.into_bytes()))
     }
 
@@ -190,10 +191,10 @@ pub(crate) fn push_words(out: &mut PayloadBuffer, values: &[u64]) -> Result<(), 
 fn push_advice(
     out: &mut PayloadBuffer,
     advised: &AdvisedHeader<'_>,
-    set: u8,
+    (set, convention): (u8, u64),
     roots: Option<&mut Roots>,
 ) -> Result<(), PayloadError> {
-    push_words(out, &advised.region.metadata_words(set, RAW_BYTES))?;
+    push_words(out, &advised.region.metadata_words(set, convention))?;
     let (nonce, root, answers) = (advised.nonce, advised.root, advised.answers);
     Identity {
         nonce,
@@ -202,6 +203,22 @@ fn push_advice(
         answers,
     }
     .push(out, roots)
+}
+
+/// The advice instance `advice_nonce || R || K || M` of advice in `region` committed at
+/// `set` under `convention`, for registration `R` and program `K`.
+pub(crate) fn advice(
+    nonce: &[u8; NONCE_BYTES],
+    (registration, program): ([u8; 32], &[u8; 32]),
+    region: AdviceRegion,
+    (set, convention): (u8, u64),
+) -> Result<PayloadBuffer, PayloadError> {
+    let mut out = PayloadBuffer::new();
+    push_raw(&mut out, nonce)?;
+    out.push(&Digest256(registration));
+    out.push(&Digest256(*program));
+    push_words(&mut out, &region.metadata_words(set, convention))?;
+    Ok(out)
 }
 
 /// Raw bytes in 16-byte pieces, as the header carries the nonces and answers.

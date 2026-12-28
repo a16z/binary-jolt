@@ -90,7 +90,7 @@ pub(crate) fn reduce<'a, const K: usize, const N: usize, D: StageDomain>(
     let (tau, coefficients) = draw(&mut channel.transcript, log_T)?;
     let schedule = DegreeSchedule::binary_uniform(tau.len(), DEGREE);
     let zero = domain.constant(F128::zero());
-    let (rho, claim) = channel.reduce_framed_in(stage, true, &schedule, zero, domain)?;
+    let (rho, claim) = channel.reduce_framed_in(stage, Some(0), &schedule, zero, domain)?;
     let sent = channel.stream.values::<N>()?;
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&exit(stage, N));

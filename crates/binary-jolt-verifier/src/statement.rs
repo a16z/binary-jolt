@@ -25,6 +25,7 @@ pub use registration::{
     PinnedIntegerRecipe, PinnedIntegerShape,
 };
 pub(crate) use registration::{IntegerHeader, RegisteredRecords};
+pub use straddle::PointerCells;
 
 use crate::admission::descriptor::RegistrationDescriptor;
 
