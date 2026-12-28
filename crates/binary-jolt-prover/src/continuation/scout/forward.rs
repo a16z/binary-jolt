@@ -519,6 +519,7 @@ impl<S: BitsCommitmentProver> ScoutCutter<'_, S> {
                     .ok_or(ChunkingError::Dimension)?
                     .classes(),
                 slab_recycle: None,
+                offsets_recycle: None,
             },
             position: frontier,
             image: Image::new(scout.cut_state().ram)?,

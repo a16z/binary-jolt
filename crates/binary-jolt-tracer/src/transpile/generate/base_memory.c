@@ -3,17 +3,32 @@ int jolt_base_access(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b,
     return jolt_base_access_inline(mem, site, a, b, imm, row, metadata, loaded);
 }
 
-#if defined(JOLT_SEGMENT) && !defined(JOLT_BASE_INLINE)
-int jolt_segment_ld(BaseMemory *mem, uint32_t index, uint64_t a, uint64_t imm,
-                    uint64_t row, uint64_t metadata, uint64_t *loaded) {
-    return jolt_base_access_inline(mem, (BASE_SITE_LOAD64 << 32) | (uint64_t)index, a, 0,
-                                   imm, row, metadata, loaded);
+#ifdef JOLT_SEGMENT
+SEGMENT_COLD_CALL
+int jolt_segment_access_cold(BaseMemory *mem, uint64_t site, uint64_t a, uint64_t b,
+                             uint64_t imm, uint64_t row, uint64_t metadata, uint64_t *loaded) {
+    return jolt_base_access_inline(mem, site, a, b, imm, row, metadata, loaded);
 }
 
-int jolt_segment_sd(BaseMemory *mem, uint32_t index, uint64_t a, uint64_t b, uint64_t imm,
-                    uint64_t row, uint64_t metadata, uint64_t *loaded) {
-    return jolt_base_access_inline(mem, (BASE_SITE_STORE64 << 32) | (uint64_t)index, a, b,
-                                   imm, row, metadata, loaded);
+SEGMENT_COLD_CALL
+void jolt_segment_observe_cold(BaseLog *base, uint64_t idx) {
+    NodeLog *node = &base->common;
+    const uint64_t addr = BASE_RAM_START + (idx << 3);
+    if (addr < node->min_address) node->min_address = addr;
+    if (addr > node->max_address) node->max_address = addr;
+    if (node->min_address >= BASE_RAM_START) {
+        base->segment->obs_min_idx = (node->min_address - BASE_RAM_START) >> 3;
+        base->segment->obs_span_idx = (node->max_address - node->min_address) >> 3;
+    } else {
+        base->segment->obs_min_idx = 0;
+        base->segment->obs_span_idx = (node->max_address - BASE_RAM_START) >> 3;
+    }
+}
+
+SEGMENT_COLD_CALL
+void jolt_segment_nz_cold(SegmentLog *segment, uint64_t word, uint64_t after) {
+    const unsigned width = word ? 64 - __builtin_clzll(word) : 0;
+    segment->census->nonzero_delta[width] += (after != 0) ? 1 : -1;
 }
 #endif
 

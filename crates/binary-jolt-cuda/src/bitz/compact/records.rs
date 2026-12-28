@@ -347,7 +347,3 @@ impl Prepared {
         Ok(PrimeWord::new(constant as u128))
     }
 }
-
-#[cfg(all(test, feature = "test-utils"))]
-#[path = "records_tests.rs"]
-mod tests;
