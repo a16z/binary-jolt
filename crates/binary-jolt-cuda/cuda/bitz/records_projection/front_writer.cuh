@@ -225,23 +225,6 @@ struct FrontStorage {
     return Status::Ok;
   }
 
-  template<class Tape, class Search>
-  BJC_BATCH Status begin(ResidentNode& node, unsigned* fault, const bjc_bitz::PrimePlan& prime,
-                         Tape& tape, Search& search) {
-    using namespace bjc_bitz;
-    PrimeMeter meter{};
-    bool empty = false;
-    auto result = begin_prepare(node,fault,prime,meter,empty);
-    if (result != Status::Ok || empty) return result;
-    result = select_prime(tape,meter,search,prime,front.ledger,front.selected,front.single_cause);
-    if (result != Status::Ok) return result;
-    result = front.finish_begin(tape,plan.jobs);
-    if (result != Status::Ok) return result;
-    node.source.outer.constants = node.source.inner.constants = front.selected.prime;
-    if (front.selected.joint.bits) result = tape.grind(front.selected.joint);
-    return result == Status::Ok ? setup_draw_tau(tape) : result;
-  }
-
   template<class Tape>
   BJC_BATCH Status finish_outer_prepare(StatisticsSource& source, Tape& tape,
                                         bjc_bitz::FormConstant* terms, unsigned& count) {
