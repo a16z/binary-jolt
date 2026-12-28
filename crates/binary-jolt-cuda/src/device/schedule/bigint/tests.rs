@@ -545,7 +545,11 @@ fn stage_slots_mixed_multi_family_short_last_block_matches_unstaged_order() {
         .expect("resident session")
         .stage_slots(&session, layout, gathers.len(), expected_shares)
         .expect("stage_slots");
-    drop(session.take_resident_slots_prefix(id.proof).expect("staged"));
+    drop(
+        session
+            .take_resident_slots_prefix(id.proof)
+            .expect("staged"),
+    );
 
     // keep: (b) short output and foreign tables must fail before reading a set latch.
     let resident = session
