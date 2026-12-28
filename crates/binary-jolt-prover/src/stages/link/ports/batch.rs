@@ -38,7 +38,9 @@ use jolt_transcript::ClearDomain;
 use jolt_transcript::FieldTranscript;
 #[cfg(feature = "test-utils")]
 use jolt_transcript::ProverTranscript;
+use rayon::prelude::*;
 use std::sync::{Arc, OnceLock};
+use tracing::{dispatcher, Span};
 
 /// Host or device-resident record source for one occupied port family.
 pub(crate) enum FamilyPortRecords {
@@ -217,113 +219,144 @@ fn prepare_ports_inner<T: FieldTranscript<F128>>(
     }
     let families = ports.families().iter().map(|geometry| &geometry.family);
     let draws = draw_parameters(families, fields, transcript, vectors)?;
-    let mut members: Vec<Box<dyn HostedProver>> = Vec::new();
-    let mut endpoints = Vec::with_capacity(witnesses.len());
-    let families = ports
+    let targets: Vec<_> = ports
         .families()
         .iter()
         .zip(witnesses)
+        .zip(&draws)
+        .map(|((geometry, witness), draws)| {
+            let fold = witness.bound.virtual_view.map_or(F128::zero(), |v| v.fold);
+            let values = member_targets(&geometry.family, draws, &witness.bound, &ClearDomain)
+                .map_err(super::port)?;
+            Ok((fold, values, &witness.records, witness.pushed))
+        })
+        .collect::<Result<Vec<_>, BinaryJoltProverError>>()?;
+    #[cfg(not(target_os = "zkvm"))]
+    let replays: Vec<_> = (0..ports.families().len()).map(|_| replay.take()).collect();
+    #[cfg(target_os = "zkvm")]
+    let replays = vec![(); ports.families().len()];
+    let parent = Span::current();
+    let dispatch = dispatcher::get_default(Clone::clone);
+    let built_families = ports
+        .families()
+        .par_iter()
+        .zip(targets)
         .zip(factored)
         .zip(&draws)
-        .zip(links);
-    for ((((geometry, witness), &factored_weights), draws), link) in families {
-        let family = &geometry.family;
-        let family_code = family
-            .lowering
-            .straddle_family()
-            .map(|kind| kind.kind())
-            .or_else(|| geometry.kind().ok().map(|kind| u16::from(kind.kind())));
-        let _setup = tracing::info_span!("mext.ports.setup", family = family_code).entered();
-        let lane = vec![F128::zero(); family.lane_bits()];
-        let reads =
-            PortReads::compile(family, points, &lane, Some(&draws.mirror)).map_err(super::port)?;
-        let bound = &witness.bound;
-        let virtual_fold = bound.virtual_view.map_or(F128::zero(), |view| view.fold);
-        let built =
-            family_members(family, &reads, draws, virtual_fold, fields).map_err(super::port)?;
-        let targets = member_targets(family, draws, bound, &ClearDomain).map_err(super::port)?;
-        let link = (link.as_ref())
-            .map_or(Ok(Vec::new()), |link| {
-                family.link_members(&reads, points, link)
-            })
-            .map_err(super::port)?;
-        let built = built
-            .iter()
-            .zip(targets)
-            .chain(link.iter().map(|(m, t)| (m, *t)));
-        let (built, inputs): (Vec<_>, Vec<_>) = built.unzip();
-        let family_id = Family::Port { id: geometry.id };
-        let identities = built.iter().map(|member| Member {
-            family: family_id,
-            relation: Some(member.check().relation()),
-            degrees: member.check().degrees(),
-        });
-        let endpoint = Arc::new(OnceLock::new());
-        match &witness.records {
-            FamilyPortRecords::Host(records) => {
+        .zip(links)
+        .zip(replays)
+        .map(
+            |(
+                (
+                    (
+                        (
+                            (geometry, (virtual_fold, targets, family_records, pushed)),
+                            &factored_weights,
+                        ),
+                        draws,
+                    ),
+                    link,
+                ),
+                replay_slot,
+            )| {
+                #[cfg(target_os = "zkvm")]
+                let _ = replay_slot;
+                let _dispatch = dispatcher::set_default(&dispatch);
+                let family = &geometry.family;
+                let family_code = family
+                    .lowering
+                    .straddle_family()
+                    .map(|kind| kind.kind())
+                    .or_else(|| geometry.kind().ok().map(|kind| u16::from(kind.kind())));
+                let _setup = tracing::info_span!(
+                    parent: parent.id(),
+                    "mext.ports.setup",
+                    family = family_code
+                )
+                .entered();
+                let lane = vec![F128::zero(); family.lane_bits()];
+                let reads = PortReads::compile(family, points, &lane, Some(&draws.mirror))
+                    .map_err(super::port)?;
+                let built = family_members(family, &reads, draws, virtual_fold, fields)
+                    .map_err(super::port)?;
+                let link = (link.as_ref())
+                    .map_or(Ok(Vec::new()), |link| {
+                        family.link_members(&reads, points, link)
+                    })
+                    .map_err(super::port)?;
+                let (built, inputs): (Vec<_>, Vec<_>) = built
+                    .iter()
+                    .zip(targets)
+                    .chain(link.iter().map(|(m, t)| (m, *t)))
+                    .unzip();
+                let family_id = Family::Port { id: geometry.id };
+                let identities = built.iter().map(|member| Member {
+                    family: family_id,
+                    relation: Some(member.check().relation()),
+                    degrees: member.check().degrees(),
+                });
+                let records: &[PortRecord] = match family_records {
+                    FamilyPortRecords::Host(records) => records,
+                    FamilyPortRecords::Resident { .. } => &[],
+                };
                 let tw = PortWitness {
                     family,
                     points,
                     records,
                     mirror: Some(&draws.mirror),
-                    pushed: witness.pushed,
+                    pushed,
                 };
-                let tables = tw.family_with_factored(&built, factored_weights)?;
+                let (opened, tables, bodies): (_, _, Vec<_>) = match family_records {
+                    FamilyPortRecords::Host(_) => {
+                        let built = tw.family_inner(&built, factored_weights, Some(&reads))?;
+                        let bodies = built.provers.into_iter().map(CarrierBody::Host).collect();
+                        (built.opened, built.tables, bodies)
+                    }
+                    FamilyPortRecords::Resident { live } => {
+                        let built = tw.family_symbolic_inner(&built, *live, Some(&reads))?;
+                        let bodies = (0..inputs.len())
+                            .map(|member| CarrierBody::Symbolic {
+                                family: Arc::clone(&built.family),
+                                member,
+                            })
+                            .collect();
+                        (built.opened, built.tables, bodies)
+                    }
+                };
+                let endpoint = Arc::new(OnceLock::new());
                 let mut send = Some(FamilySend {
                     family: family.clone(),
                     points: points.clone(),
                     mirror: draws.mirror.clone(),
-                    opened: tables.opened,
-                    tables: tables.tables,
+                    opened,
+                    tables,
                     endpoint: Arc::clone(&endpoint),
                     #[cfg(not(target_os = "zkvm"))]
-                    replay: replay.take(),
+                    replay: replay_slot,
                 });
-                for ((inner, input), member) in
-                    tables.provers.into_iter().zip(inputs).zip(identities)
-                {
-                    members.push(Box::new(Carrier {
-                        body: CarrierBody::Host(inner),
-                        input,
-                        send: send.take(),
-                        family_code,
-                        member,
-                    }));
-                }
-            }
-            FamilyPortRecords::Resident { live } => {
-                let tw = PortWitness {
-                    family,
-                    points,
-                    records: &[],
-                    mirror: Some(&draws.mirror),
-                    pushed: witness.pushed,
-                };
-                let symbolic = tw.family_symbolic(&built, *live)?;
-                let mut send = Some(FamilySend {
-                    family: family.clone(),
-                    points: points.clone(),
-                    mirror: draws.mirror.clone(),
-                    opened: symbolic.opened,
-                    tables: symbolic.tables,
-                    endpoint: Arc::clone(&endpoint),
-                    #[cfg(not(target_os = "zkvm"))]
-                    replay: replay.take(),
-                });
-                for ((index, input), member) in inputs.into_iter().enumerate().zip(identities) {
-                    members.push(Box::new(Carrier {
-                        body: CarrierBody::Symbolic {
-                            family: Arc::clone(&symbolic.family),
-                            member: index,
-                        },
-                        input,
-                        send: send.take(),
-                        family_code,
-                        member,
-                    }));
-                }
-            }
-        }
+                let provers = bodies
+                    .into_iter()
+                    .zip(inputs)
+                    .zip(identities)
+                    .map(|((body, input), member)| {
+                        Box::new(Carrier {
+                            body,
+                            input,
+                            send: send.take(),
+                            family_code,
+                            member,
+                        }) as Box<dyn HostedProver>
+                    })
+                    .collect::<Vec<_>>();
+                Ok((provers, endpoint))
+            },
+        )
+        .collect::<Vec<Result<_, BinaryJoltProverError>>>();
+    let mut members: Vec<Box<dyn HostedProver>> = Vec::new();
+    let mut endpoints = Vec::with_capacity(built_families.len());
+    for entry in built_families {
+        let (provers, endpoint) = entry?;
+        members.extend(provers);
         endpoints.push(endpoint);
     }
     Ok(Some(PreparedPorts {

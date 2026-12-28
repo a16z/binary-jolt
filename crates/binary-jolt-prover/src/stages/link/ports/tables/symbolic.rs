@@ -107,10 +107,11 @@ fn difference(factors: &[usize], part: &[usize]) -> Vec<usize> {
 }
 
 impl PortWitness<'_> {
-    pub(super) fn family_symbolic_inner(
+    pub(in super::super) fn family_symbolic_inner(
         &self,
         members: &[&PortMember],
         live: usize,
+        lane0: Option<&PortReads>,
     ) -> Result<SymbolicFamilyTables, RecordPrepareError> {
         let _span = tracing::info_span!("mext.record_check.setup.symbolic").entered();
         let lanes = self.family.lane_bits();
@@ -131,9 +132,13 @@ impl PortWitness<'_> {
         if self.points.r_bit.len() != 6 {
             return Err(port_error("r_bit must have 6 coordinates"));
         }
+        let compiled = lane0.is_none().then(|| self.compile_lane0()).transpose()?;
+        let lane0 = lane0
+            .or(compiled.as_ref())
+            .ok_or_else(|| port_error("missing lane-0 reads"))?;
         let (keys, sent) = {
             let _span = tracing::info_span!("mext.ports.symbolic.collect_keys").entered();
-            self.collect_keys(members)?
+            self.collect_keys(members, lane0)?
         };
         let all_keys: Vec<&TableKey> = (keys.iter().flatten().chain(&sent))
             .collect::<BTreeSet<_>>()

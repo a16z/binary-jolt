@@ -164,7 +164,7 @@ impl PortWitness<'_> {
     /// the family's lane variables, so some member must have as many lane
     /// bits as the family; `FamilyKernel::build` rejects a set without one.
     pub fn family(&self, members: &[&PortMember]) -> Result<FamilyTables, RecordPrepareError> {
-        self.family_inner(members, None)
+        self.family_inner(members, None, None)
     }
 
     /// Like [`Self::family`], preserving virtual `PortColumn::Pushed` weights in
@@ -174,7 +174,7 @@ impl PortWitness<'_> {
         members: &[&PortMember],
         factored: Option<&FactoredPortWeights>,
     ) -> Result<FamilyTables, RecordPrepareError> {
-        self.family_inner(members, factored)
+        self.family_inner(members, factored, None)
     }
 
     /// Device-only symbolic lowering of `members` before tensor expansion and
@@ -187,12 +187,18 @@ impl PortWitness<'_> {
         members: &[&PortMember],
         live: usize,
     ) -> Result<SymbolicFamilyTables, RecordPrepareError> {
-        self.family_symbolic_inner(members, live)
+        self.family_symbolic_inner(members, live, None)
+    }
+
+    pub(super) fn compile_lane0(&self) -> Result<PortReads, RecordPrepareError> {
+        let lane = vec![F128::zero(); self.family.lane_bits()];
+        PortReads::compile(self.family, self.points, &lane, self.mirror).map_err(port)
     }
 
     pub(super) fn collect_keys(
         &self,
         members: &[&PortMember],
+        reads: &PortReads,
     ) -> Result<(Vec<Vec<TableKey>>, Vec<TableKey>), RecordPrepareError> {
         let lanes = self.family.lane_bits();
         let keys: Vec<_> = members.iter().map(|member| TableKey::of(member)).collect();
@@ -202,13 +208,7 @@ impl PortWitness<'_> {
                 _ => None,
             })
             .collect();
-        let reads = PortReads::compile(
-            self.family,
-            self.points,
-            &vec![F128::zero(); lanes],
-            self.mirror,
-        );
-        let sent: Vec<_> = (self.family.fields(&reads.map_err(port)?).map_err(port)?)
+        let sent: Vec<_> = (self.family.fields(reads).map_err(port)?)
             .into_iter()
             .filter(|field| !field.iter().any(|functional| read.contains(functional)))
             .filter_map(|field| field.first().map(|&first| TableKey::sent(first, lanes)))
@@ -216,14 +216,19 @@ impl PortWitness<'_> {
         Ok((keys, sent))
     }
 
-    fn family_inner(
+    pub(super) fn family_inner(
         &self,
         members: &[&PortMember],
         factored: Option<&FactoredPortWeights>,
+        lane0: Option<&PortReads>,
     ) -> Result<FamilyTables, RecordPrepareError> {
         let _span = tracing::info_span!("mext.record_check.setup.kernel").entered();
+        let compiled = lane0.is_none().then(|| self.compile_lane0()).transpose()?;
+        let lane0 = lane0
+            .or(compiled.as_ref())
+            .ok_or_else(|| port_error("missing lane-0 reads"))?;
         let lanes = self.family.lane_bits();
-        let (keys, sent) = self.collect_keys(members)?;
+        let (keys, sent) = self.collect_keys(members, lane0)?;
         let all_keys: Vec<&TableKey> = (keys.iter().flatten().chain(&sent))
             .collect::<BTreeSet<_>>()
             .into_iter()
