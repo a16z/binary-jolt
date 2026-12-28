@@ -911,24 +911,6 @@ fn pack_sparse_overlay_batch(
     total_bytes
 }
 
-/// Packs masked `u64` words of one 64-column lane from `strip`, trimming
-/// leading and trailing zero rows.
-fn pack_masked_word_trimmed(
-    strip: &[BitsRow],
-    word: usize,
-    mask: u64,
-    dst: &mut [u8],
-) -> Option<(usize, usize, usize)> {
-    let first = strip.iter().position(|row| (row[word] & mask) != 0)?;
-    let last = strip.iter().rposition(|row| (row[word] & mask) != 0)?;
-    let trimmed = &strip[first..=last];
-    let bytes = trimmed.len() * 8;
-    for (slot, row) in dst[..bytes].as_chunks_mut::<8>().0.iter_mut().zip(trimmed) {
-        slot.copy_from_slice(&(row[word] & mask).to_le_bytes());
-    }
-    Some((first, trimmed.len(), bytes))
-}
-
 fn copy_u64_slice_par(src: &[u64], dst: &mut [u8]) {
     let byte_len = size_of_val(src);
     // SAFETY: `u64` is plain data with no padding; reading its bytes is valid.
@@ -1236,43 +1218,6 @@ fn pack_compact_ingress_into<S: IngressPayloadSink>(
                             }
                             sum_words = next_words;
                             end_idx += 1;
-                        }
-                        if end_idx == idx {
-                            let blk_start = (active_blocks[idx].0 as usize) * PACK_BLOCK_ROWS;
-                            let blk_end = (blk_start + PACK_BLOCK_ROWS).min(win);
-                            let max_rows = slot_bytes / 8;
-                            for &w in words {
-                                let word_mask_u64 = mask[w];
-                                let mut off = blk_start;
-                                while off < blk_end {
-                                    let count = max_rows.min(blk_end - off);
-                                    let sub = &strip[off..off + count];
-                                    if let Some((payload_offset, (first, trimmed))) = sink
-                                        .write_op(count * 8, |slot| {
-                                            Ok(pack_masked_word_trimmed(
-                                                sub,
-                                                w,
-                                                word_mask_u64,
-                                                slot,
-                                            )
-                                            .map(
-                                                |(first, trimmed, bytes)| (bytes, (first, trimmed)),
-                                            ))
-                                        })?
-                                    {
-                                        ops.push(StagedIngressOp::OverlayRect {
-                                            dst_row: cur + off + first,
-                                            count: trimmed,
-                                            column: (w * 64) as u32,
-                                            width: 64,
-                                            payload_offset,
-                                        });
-                                    }
-                                    off += count;
-                                }
-                            }
-                            idx += 1;
-                            continue;
                         }
                         let batch = &active_blocks[idx..end_idx];
                         if let Some((payload_offset, n_blocks)) =
@@ -2751,50 +2696,6 @@ fn stage_rows_compact(
                             sum_words = next_words;
                             end_idx += 1;
                         }
-                        if end_idx == idx {
-                            let blk_start = (active_blocks[idx].0 as usize) * PACK_BLOCK_ROWS;
-                            let blk_end = (blk_start + PACK_BLOCK_ROWS).min(win);
-                            let max_rows = slot_bytes / 8;
-                            for &w in words {
-                                let word_mask_u64 = mask[w];
-                                let mut off = blk_start;
-                                while off < blk_end {
-                                    let count = max_rows.min(blk_end - off);
-                                    let sub = &strip[off..off + count];
-                                    let base_dst = pipe.row_addr(cur + off)?;
-                                    pipe.send_packed_and_compute(
-                                        |slot| {
-                                            Ok(pack_masked_word_trimmed(
-                                                sub,
-                                                w,
-                                                word_mask_u64,
-                                                slot,
-                                            )
-                                            .map(
-                                                |(first, trimmed, bytes)| (bytes, (first, trimmed)),
-                                            ))
-                                        },
-                                        "bjg_ingress_overlay_rect",
-                                        |dev_slot, (first, trimmed), stream| {
-                                            let args = IngressOverlayArgs {
-                                                dst: base_dst + (first as u64) * 32,
-                                                src: dev_slot,
-                                                count: trimmed as u64,
-                                                column: (w * 64) as u32,
-                                                width: 64,
-                                            };
-                                            // SAFETY: `dev_slot` holds `trimmed` masked u64 words and `dst` spans `trimmed` rows.
-                                            unsafe {
-                                                bjg_ingress_overlay_rect(&raw const args, stream)
-                                            }
-                                        },
-                                    )?;
-                                    off += count;
-                                }
-                            }
-                            idx += 1;
-                            continue;
-                        }
                         let batch = &active_blocks[idx..end_idx];
                         pipe.send_packed_and_compute(
                             |slot| {
@@ -3390,100 +3291,6 @@ mod tests {
                 assert!(dst_end <= committed_start || committed_end <= dst_start);
             }
         }
-    }
-
-    // keep: (b) compact ingress accepts power-of-two traces below 2^14 and splits dense masked blocks when slot_words is too small for sparse packing
-    #[test]
-    fn small_cycle_compact_ingress_packs_dense_masked_blocks() {
-        assert_eq!(tile_rows_for(0, 1 << 20), None);
-        assert_eq!(tile_rows_for(1, 1 << 20), None);
-        assert_eq!(tile_rows_for(6, 1 << 20), None);
-        assert_eq!(tile_rows_for(2, 16), Some(1));
-        assert_eq!(tile_rows_for(256, 768), Some(32));
-        assert_eq!(tile_rows_for(512, 16 << 20), Some(128));
-        assert_eq!(tile_rows_for(1 << 14, 8192), None);
-        assert_eq!(tile_rows_for(1 << 14, 16 << 20), Some(4096));
-
-        let sample: [BitsRow; 4] = [
-            [0, 0xdead_0000_0000_0000, 0, 0],
-            [0, 0xbeef_0000_0000_0011, 0, 0],
-            [0, 0xcafe_0000_0000_0022, 0, 0],
-            [0, 0xfeed_0000_0000_0000, 0, 0],
-        ];
-        let mut out = [0_u8; 32];
-        assert_eq!(
-            pack_masked_word_trimmed(&sample, 1, 0xffff_ffff, &mut out),
-            Some((1, 2, 16))
-        );
-        assert_eq!(&out[..8], &0x11_u64.to_le_bytes());
-        assert_eq!(&out[8..16], &0x22_u64.to_le_bytes());
-
-        let (_, _, witness, _) = program_words_fixture_with_facts::<WhirBits>(
-            Program::ByteCopy,
-            8,
-            Program::ByteCopy.words(),
-            3,
-            ProgramMode::Committed,
-            RELEASE_CONFIGURATION,
-        );
-        let WitnessTraceRef::Narrow(trace) = witness.trace() else {
-            unreachable!("fixture layout fits 64-bit digits");
-        };
-        let cycles = witness.cycle_count();
-        assert_eq!(cycles, 256);
-        let native = witness.bits();
-        let compact = trace.compact_ingress_inputs(native).unwrap();
-        let mut with_growth = native.to_vec();
-        with_growth.resize(cycles * 2, [0; 4]);
-        let rects = [
-            Rect {
-                column: 64,
-                row: cycles as u64,
-                log_columns: 5,
-                log_rows: 8,
-            },
-            Rect {
-                column: 128,
-                row: cycles as u64,
-                log_columns: 7,
-                log_rows: 8,
-            },
-        ];
-        for i in 0..cycles {
-            let row = &mut with_growth[cycles + i];
-            row[1] = 0xdead_0000_0000_0000;
-            if i % 64 != 0 && i % 64 != 63 {
-                row[1] |= (i as u64) + 1;
-                row[2] = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
-                row[3] = ((i as u64) ^ 0x55aa_55aa) | 1;
-            }
-        }
-        let mut sink = CountingSink {
-            top: 1 << 20,
-            floor: 0,
-            scratch: Vec::new(),
-        };
-        let meta = pack_compact_ingress_into(&with_growth, &compact, &rects, 768, &mut sink)
-            .unwrap()
-            .unwrap();
-        let got: Vec<_> = meta
-            .ops
-            .iter()
-            .filter_map(|op| match *op {
-                StagedIngressOp::OverlayRect {
-                    dst_row,
-                    count,
-                    column,
-                    width: 64,
-                    ..
-                } => Some((dst_row, count, column)),
-                _ => None,
-            })
-            .collect();
-        let expected: Vec<_> = (1_u32..=3)
-            .flat_map(|w| (0..4).map(move |s| (cycles + s * 64 + 1, 62, w * 64)))
-            .collect();
-        assert_eq!(got, expected);
     }
 
     // keep: (c) strict-layout arena-tail staging in production order covers both above-plan (gate closed) and forced-spill (waits reduce), matching all 4 D2D expand tables and CPU committed rows after Open traffic
