@@ -289,6 +289,7 @@ impl BitzLayouts {
         let ticket = NEXT
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |x| x.checked_add(1))
             .map_err(|_| BitzError::ScheduleReceipt)?;
+        let scatter_span = tracing::info_span!("cuda.bitz.scatter").entered();
         let (bound, recipe, jobs, scatter) = self.piop.records.prepare_placed(
             ctx,
             source,
@@ -302,6 +303,7 @@ impl BitzLayouts {
                 )
             },
         )?;
+        drop(scatter_span);
         let records = bound.tables(source).map_err(device_error)?;
         let workspace = ArithmeticWorkspace {
             ticket,
