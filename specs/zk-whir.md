@@ -251,8 +251,14 @@ each static face, the image batch's input claim and `2m` round fields, the
 lookup's private `H(r)` with its product in the `E(h, r)` chain, and one
 product of the chunk product of `reduce.cycles` with each of the four
 bytecode folds that only a committed program keeps private; the row prices
-it at `m = 26` and `d_bc = 9`, which gives 571. The trace carry is
-`ceil(W/128) + 770 + 28 log_T + 571 + 70 + 129`, which is 2,100, 2,156 and 2,212
+it at `m = 26` and `d_bc = 9`, which gives 571. An advised genesis of capacity
+`A = 2^a` bytes adds `A/128 + 6a + 251` cells: the `A` bits of its `z` prefix in
+the shape stream, the advice host's `a` rounds of degree 3 and its three exit
+lanes, and the advice reduction's evaluation, `a − 3` rounds of degree 3 and 256
+columns. The row prices a 4 KiB cap (`a = 12`), which gives 355, and admission
+refuses a zero-knowledge advised row whose `advice_bytes_max` exceeds the cap; an
+unadvised row pays the same 355 cells. The trace carry is
+`ceil(W/128) + 770 + 28 log_T + 571 + 355 + 70 + 129`, which is 2,455, 2,511 and 2,567
 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to
 `n_bc = 24`). The `(n_bc, log_K_ram) = (2, 5)` case of the front's

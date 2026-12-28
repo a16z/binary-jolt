@@ -38,6 +38,9 @@ pub enum AdmissionError {
     RouteUndefined,
     #[error("no certification covers the joined entry of a committed zero-knowledge row")]
     JoinUncertified,
+    /// A zero-knowledge advised row whose advice cap exceeds the one its trace rows price.
+    #[error("advice cap {cap} exceeds the {limit} bytes the zero-knowledge trace rows price")]
+    AdviceUnpriced { cap: u64, limit: u64 },
     #[cfg(any(test, feature = "test-utils"))]
     #[error(transparent)]
     ComponentMap(#[from] ComponentMapError),

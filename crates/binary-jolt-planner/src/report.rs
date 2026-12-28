@@ -253,7 +253,8 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          certified (milestone M8). Prover time is unavailable. \
          Besides its shape cells, each carry takes {base} + {slope} log T fields: the pads of the \
          RV64I front and of a committed program at the largest admitted bytecode, RAM and image \
-         exponents, an allowance of 70 residual cells and the 129 bridge fields.\n\n{sites}\n\
+         exponents, the cells of a genesis with 4 KiB of advice, an allowance of 70 residual \
+         cells and the 129 bridge fields.\n\n{sites}\n\
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \
