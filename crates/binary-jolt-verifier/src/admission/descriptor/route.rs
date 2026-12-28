@@ -107,7 +107,6 @@ impl DescriptorFields {
 }
 
 impl RegistrationDescriptor {
-    #[cfg(feature = "test-utils")]
     pub fn route(&self) -> Option<Route> {
         self.route
     }
@@ -142,7 +141,7 @@ impl RegistrationDescriptor {
         self.fields.permits_chunk_roles()
     }
 
-    pub(crate) fn is_zero_knowledge(&self) -> bool {
+    pub fn is_zero_knowledge(&self) -> bool {
         self.fields.commitment_backend == ZK_BACKEND
     }
 }

@@ -115,9 +115,9 @@ the joint opening is outside the model, as for the trace. The claims that the st
   `BytecodeFolds::Sent` (lines 484-487), which
   `crates/binary-jolt-verifier/src/stages/reduce/cycles/verify.rs::from_upstream`
   (lines 185-188) passes to the cycle record.
-* `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 220-318) opens the trace
-  claim together with the static face claims, which `request` (lines 335-365, called at
-  line 241) gathers from the output of `memory.bytecode` and of `memory.image`.
+* `crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 230-328) opens the trace
+  claim together with the static face claims, which `request` (lines 345-375, called at
+  line 251) gathers from the output of `memory.bytecode` and of `memory.image`.
 -/
 
 noncomputable section
@@ -173,8 +173,8 @@ def committedCycleInputOf (x : TailInput view shape) (y : ReadStageOutput admitt
 /-- **The static openings**: the checks of the face claim of the bytecode face and then of the
 image face against the static commitment, at the end of the opening. They draw nothing, so their
 error is zero. Input claims: both face claims hold. Output claims: none.
-`crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 220-318) with the face claims
-of `request` (lines 335-365, called at line 241) -/
+`crates/binary-jolt-verifier/src/verifier/openings.rs::open` (lines 230-328) with the face claims
+of `request` (lines 345-375, called at line 251) -/
 def staticOpeningsStage {shape : StaticShape} {staticOf : O.Data → StaticTable shape}
     (staticOracle : StaticFaceOracle staticOf) :
     Stage O (StaticFaceClaim shape .bytecode × StaticFaceClaim shape .image) Unit where

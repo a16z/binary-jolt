@@ -113,7 +113,11 @@ impl BitsCommitmentDriver for ZkDriver {
         let schedule = Schedule::private_static(geometry)?;
         transcript.append(&u64::from(StaticSlot::SET));
         let (key, state) = commit_static_on(suite, (geometry, schedule), rows, transcript)?;
-        Ok((StaticSlot(key.root), state))
+        let slot = StaticSlot {
+            convention: None,
+            root: key.root,
+        };
+        Ok((slot, state))
     }
 
     /// Refuses: the trace commits privately in [`prove`].
@@ -186,9 +190,9 @@ impl TraceState {
         let (main, carried) = self.values;
         let mut values = packed_rows(&main);
         values.extend(carried);
+        values.resize(at.prefix(), F128::from_raw(0));
         let at = match statics {
             Some((state, geometry)) => {
-                values.resize(at.prefix(), F128::from_raw(0));
                 values.extend(packed_rows(state.rows()));
                 at.with_statics(1 << geometry.packed_variables())
             }
@@ -315,7 +319,9 @@ pub fn prove_changed<S: Sends<F128>>(
     let hidden = advice.map(|bytes| HiddenAdvice::new(layout, bytes));
     let hidden = hidden.transpose().map_err(BinaryJoltVerifierError::from)?;
     let (checked, admission) = match &hidden {
-        Some(hidden) => WitnessAdmission::new_hidden(preprocessing, statement, witness, hidden)?,
+        Some(hidden) => {
+            WitnessAdmission::new_hidden(preprocessing, statement, witness, hidden.clone())?
+        }
         None => WitnessAdmission::new(preprocessing, statement, witness)?,
     };
     let log_K_ram = checked.log_K_ram();
@@ -405,7 +411,7 @@ pub fn prove_changed<S: Sends<F128>>(
         Ok((frame, state))
     };
     let front = (header, classes, transcript);
-    let admitted = (statement, &admission, hidden);
+    let admitted = (statement, &admission);
     let proof = prove_with_front(
         preprocessing,
         admitted,

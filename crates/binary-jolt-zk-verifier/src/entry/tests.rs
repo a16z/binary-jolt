@@ -547,6 +547,7 @@ fn single_instance_matches_the_spec_vector() {
         configuration: Configuration::RV64I.with(Addon::M).with(Addon::Xbigint),
         suite: HashSuite::Sha3_256,
         reservations: &reservations,
+        convention: 0,
         advice: None,
         chunk: None,
     };
@@ -602,6 +603,7 @@ fn single_instance_matches_the_spec_vector() {
         let advice = Some((&advised, 128));
         let inputs = Inputs {
             reservations: &reservations,
+            convention: 1,
             advice,
             ..inputs
         };
@@ -737,6 +739,7 @@ fn chunk_instances_match_the_spec_bytes() {
             configuration: Configuration::RV64I.with(Addon::Zicclsm),
             suite: HashSuite::Sha3_256,
             reservations: &reservations,
+            convention: 1,
             advice: Some((&advised, set)),
             chunk: Some(&chunk),
         };

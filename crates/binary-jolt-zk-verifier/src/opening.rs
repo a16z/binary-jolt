@@ -17,13 +17,14 @@
 )]
 
 use crate::residual::{Equation, Opening};
+use binary_jolt_verifier::advice::MIN_LOG_WORDS;
 use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::whir::lanes::{
-    classes_start, padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
+    advice_padding_runs, classes_start, padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
 };
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_zk_common::residual::eq_table;
@@ -129,8 +130,8 @@ impl Coordinates {
                 sites,
             };
             let clear = bits(log_T.checked_add(1)?)?;
-            let whole = A % BITS as u64 == 0 && at.advice_cells() >= (A / 16) as usize;
-            (clear <= main && whole && end <= main.checked_add(lanes.carry())?).then_some(at)
+            let fits = A.div_ceil(16) <= at.advice_cells() as u64;
+            (clear <= main && fits && end <= main.checked_add(lanes.carry())?).then_some(at)
         })();
         at.ok_or(OpeningError::Layout)
     }
@@ -163,9 +164,24 @@ impl Coordinates {
         }
     }
 
-    fn padding(&self) -> Result<Vec<PaddingRun>, OpeningError> {
+    /// The padding runs of level 0 and then of an advice source, each with the cell at
+    /// which its source starts in the joint weights and its site's difficulty.
+    fn padding(&self) -> Result<Vec<(usize, PaddingRun, Option<GrindBits>)>, OpeningError> {
         let mu = self.main.trailing_zeros();
-        padding_runs(self.t, mu, self.shape_bits).ok_or(OpeningError::Layout)
+        let trace = padding_runs(self.t, mu, self.shape_bits).ok_or(OpeningError::Layout)?;
+        let advice = match self.advice {
+            0 => Some(Vec::new()),
+            A => advice_padding_runs(A),
+        };
+        let advice = advice.ok_or(OpeningError::Layout)?;
+        let trace = trace
+            .into_iter()
+            .map(|run| (0, run, self.sites.padding(&run, false)));
+        let start = self.prefix + self.statics;
+        let advice = advice
+            .into_iter()
+            .map(|run| (start, run, self.sites.padding(&run, true)));
+        Ok(trace.chain(advice).collect())
     }
 
     /// The square response `A = r_b + Σ_k δ_k t_k` of the bridge in level
@@ -256,22 +272,26 @@ impl Coordinates {
                 row_point,
                 column_point,
             } => {
-                // A row holds 32 advice bytes.
+                // A row holds 32 advice bytes, and the reduction's rows span at least
+                // `2^MIN_LOG_WORDS` words.
                 let bytes = 1u64.checked_shl(row_point.len() as u32 + 5);
-                if bytes != Some(self.advice) {
+                if bytes != Some(self.advice.max(8 << MIN_LOG_WORDS)) {
                     return Err(OpeningError::Row(row_point.len()));
                 }
                 let (_, cells, weights) = tensor(row_point, column_point)?;
                 Ok(bits(vec![(self.prefix + self.statics, cells, weights)]))
             }
             TraceRead::AdviceBytes { point } => {
-                if 1u64.checked_shl(point.len() as u32) != Some(self.advice) || point.len() < 4 {
+                if 1u64.checked_shl(point.len() as u32) != Some(self.advice) {
                     return Err(OpeningError::Row(point.len()));
                 }
-                // Byte `16·cell + q` holds bits `8q..8q + 8` of its cell on the raw basis.
-                let (low, high) = point.split_at(4);
+                // Byte `16·cell + q` holds bits `8q..8q + 8` of its cell on the raw basis; a
+                // capacity below 16 bytes fills part of one cell.
+                let (low, high) = point.split_at(point.len().min(4));
+                let mut low = low.to_vec();
+                low.resize(4, ZERO);
                 let mut weights = [ZERO; BITS];
-                for (q, weight) in eq_table(low).into_iter().enumerate() {
+                for (q, weight) in eq_table(&low).into_iter().enumerate() {
                     let byte = weights.iter_mut().skip(8 * q).take(8).enumerate();
                     byte.for_each(|(b, bit)| *bit = weight * F128::from_raw(1 << b));
                 }
@@ -594,23 +614,22 @@ pub fn submit<T: SessionTranscript, E: From<OpeningError>>(
     for (_, row) in &equations {
         list.push(at.native(row)?);
     }
-    for run in at.padding()? {
+    for (offset, run, site) in at.padding()? {
         let h = run.draws();
-        let site = at.sites.padding(&run).filter(|_| h > 0);
-        grind(transcript, site, &mut nonce)?;
+        grind(transcript, site.filter(|_| h > 0), &mut nonce)?;
         let point = draws(transcript, h as usize)?;
         let len = usize::try_from(run.len).map_err(|_| OpeningError::Layout)?;
         let start = usize::try_from(run.start).map_err(|_| OpeningError::Layout)?;
         let weights = eq_table(&point).into_iter().take(len);
         let mut form = Form::default();
         if run.bits {
-            let (cell, first) = (start / BITS, start % BITS);
+            let (cell, first) = (offset + start / BITS, start % BITS);
             let mut bits = [ZERO; BITS];
             let high = bits.iter_mut().skip(first);
             high.zip(weights).for_each(|(bit, weight)| *bit = weight);
             form.bits = vec![(cell, vec![ONE], bits)];
         } else {
-            form.native = (start..).zip(weights).collect();
+            form.native = (offset + start..).zip(weights).collect();
         }
         list.push(form);
     }
@@ -655,7 +674,7 @@ fn tensor(row_point: &[F128], column: &[F128]) -> Result<Bits, OpeningError> {
 impl Joint {
     fn new(at: Coordinates, equations: Vec<Form>, lambda: &[F128]) -> Self {
         let basis = Basis::new();
-        let mut native = vec![ZERO; at.prefix];
+        let mut native = vec![ZERO; at.prefix + at.statics + at.advice_cells()];
         let (mut packed, mut streams, mut target) = (Vec::new(), Vec::<Stream>::new(), ZERO);
         for (equation, &lambda) in equations.into_iter().zip(lambda) {
             target += lambda * equation.target;

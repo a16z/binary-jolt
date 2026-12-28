@@ -24,7 +24,7 @@ The two gates are facts of the shape. This module takes them as two Booleans, `h
 
 A third Boolean, `pair`, says whether the registers have pair writes. Rust sets it from the
 GF(2^128) family's link presence
-(`stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`, `:154`). With pair writes
+(`stages/memory/value/mod.rs::MemoryValueBatchSumchecks::from_points`, `:155`). With pair writes
 the value batch reads two more values after `inc`, `rd_reflected` and `inc_hi`
 (`crates/binary-jolt-verifier/src/stages/memory/value/verify.rs::Prepared::claims`,
 `:391`). The value step is then the pair batch `Memory.Value.valueProtocol true`, and the record

@@ -39,9 +39,9 @@ unread, through `reduce.cycles` and `open.columns`, until the static openings ch
 
 ## References
 
-* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-268) passes the
+* `crates/binary-jolt-verifier/src/verifier/memory/stream.rs::verify` (lines 28-267) passes the
   router outputs to each memory stage and keeps the output of `memory.image` (lines 55-60,
-  returned in `Memory` at line 256) until `openings::request` reads its face claim
+  returned in `Memory` at line 255) until `openings::request` reads its face claim
   (`crates/binary-jolt-verifier/src/verifier/openings.rs:345-358`).
 -/
 

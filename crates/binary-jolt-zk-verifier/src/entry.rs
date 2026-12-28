@@ -27,7 +27,7 @@ use binary_jolt_verifier::{
     domain::StageDomain,
     error::{BinaryJoltVerifierError, ProofDecodeError},
     format::{read_reservations, FormatError, ProofKind, RecordBlock},
-    key::ProgramMetadata,
+    key::{zk_key_convention, ProgramMetadata},
     preprocessing::VerifierPreprocessing,
     proof::{
         admit_declarations, at_field, check_length, format_error, padded, read_advice_binding,
@@ -430,7 +430,8 @@ pub fn advice_session(
     let region = AdviceRegion::new(layout, layout.max_untrusted_advice_size);
     let region = region.map_err(BinaryJoltVerifierError::from)?;
     let digests = (context.row.digest().0, context.program);
-    let instance = instance::advice(nonce, digests, region, frame.component_set);
+    let ids = (frame.component_set, zk_key_convention(context.row).into());
+    let instance = instance::advice(nonce, digests, region, ids);
     let instance = instance.map_err(BinaryJoltVerifierError::from)?;
     let id = session_id(context.row, Role::AdviceCommit)?;
     Ok(Session::zk(id, instance))

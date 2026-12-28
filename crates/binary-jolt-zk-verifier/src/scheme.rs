@@ -13,7 +13,6 @@ use binary_jolt_verifier::commitment::{
 };
 use binary_jolt_verifier::error::ProofDecodeError;
 use binary_jolt_verifier::hash_suite::HashSuite;
-use binary_jolt_verifier::key::ZK_KEY_CONVENTION;
 use binary_jolt_verifier::transcript::{tag, SessionTranscript};
 use binary_jolt_verifier::whir::error::WhirError;
 use binary_jolt_verifier::whir::join::CommittedOpeningProof;
@@ -54,19 +53,22 @@ pub(crate) fn join_tags(nonce: &[u8; 16], levels: usize) -> Vec<TreeTag> {
 }
 
 /// A ZK key's static slot `byte(convention) || ff || byte(set) || root`
-/// (`specs/zk-formats.md`, S7). The static table has no commit samples.
+/// (`specs/zk-formats.md`, S7). A freshly committed slot has no convention until its
+/// key takes the row's. The static table has no commit samples.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StaticSlot(pub [u8; 32]);
+pub struct StaticSlot {
+    pub convention: Option<u8>,
+    pub root: [u8; 32],
+}
 
 impl StaticSlot {
     /// The static component's set: the Single set, the only one version 1 admits.
     pub const SET: u8 = 128;
-    const PREFIX: [u8; 3] = [ZK_KEY_CONVENTION, COMMITMENT_MARKER, Self::SET];
 
     pub fn commitment(&self) -> WhirCommitment {
         WhirCommitment {
             parameters: ParameterSet::UNPREFIXED,
-            root: self.0,
+            root: self.root,
             samples: Vec::new(),
         }
     }
@@ -74,13 +76,23 @@ impl StaticSlot {
 
 impl StaticWire for StaticSlot {
     fn write(&self, out: &mut impl ByteSink) {
-        out.append(&Self::PREFIX);
-        out.append(&self.0);
+        let convention = self.convention.unwrap_or_default();
+        out.append(&[convention, COMMITMENT_MARKER, Self::SET]);
+        out.append(&self.root);
     }
 
     fn read(bytes: &[u8], _: StaticGeometry) -> Option<Self> {
-        let root = bytes.strip_prefix(&Self::PREFIX)?;
-        Some(Self(root.try_into().ok()?))
+        let [convention, COMMITMENT_MARKER, Self::SET, root @ ..] = bytes else {
+            return None;
+        };
+        let (convention, root) = (Some(*convention), root.try_into().ok()?);
+        Some(Self { convention, root })
+    }
+
+    fn under_convention(self, c: u8) -> Option<Self> {
+        let convention = Some(c);
+        (self.convention.is_none() || self.convention == convention)
+            .then_some(Self { convention, ..self })
     }
 }
 

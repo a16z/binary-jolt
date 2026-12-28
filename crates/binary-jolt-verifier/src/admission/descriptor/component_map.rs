@@ -11,8 +11,8 @@ use thiserror::Error;
 use super::{contains, RegistrationDescriptor, Route, ZkProfile, ZK_BACKEND, ZK_SETS};
 use crate::whir::error::WhirError;
 use crate::whir::lanes::{
-    padding_runs, private_trace_carry, private_trace_mu, single_shape_bits, CarryMode,
-    FinalizerSites, LaneDimensions, LaneRows, PRICED_BYTECODE_EXPONENT,
+    priced_padding_runs, private_trace_carry, private_trace_mu, CarryMode, FinalizerSites,
+    LaneDimensions, LaneRows,
 };
 use crate::whir::params::{
     schedule_grind_bits, Level, LevelKind, LevelParameters, Queries, Schedule,
@@ -257,26 +257,20 @@ impl RegistrationDescriptor {
             return Err(invalid(0));
         };
         let mu = levels.first().map(|(_, level)| level.k + level.c);
-        let stream = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT);
         let runs = mu
-            .and_then(|mu| padding_runs(log_T, u32::try_from(mu).ok()?, stream?))
+            .and_then(|mu| priced_padding_runs(log_T, u32::try_from(mu).ok()?, mode))
             .ok_or(invalid(0))?;
         let mut finalizer = FinalizerSites {
             joint: schedule_grind_bits(joint)?,
             delta: schedule_grind_bits(delta)?,
             ..FinalizerSites::default()
         };
-        let drawing = runs.iter().filter(|run| run.draws() > 0);
+        let drawing = runs.iter().filter(|(_, run)| run.draws() > 0);
         if drawing.clone().count() != padding.len() {
             return Err(invalid(0));
         }
-        for (run, &bits) in drawing.zip(padding) {
-            let site = if run.bits {
-                &mut finalizer.bits
-            } else {
-                &mut finalizer.cells
-            };
-            *site = schedule_grind_bits(bits)?;
+        for ((advice, run), &bits) in drawing.zip(padding) {
+            *finalizer.padding_mut(run, *advice) = schedule_grind_bits(bits)?;
         }
         Schedule::private_trace(
             size(row.mu.into(), 0)?,

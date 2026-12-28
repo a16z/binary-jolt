@@ -252,10 +252,11 @@ lookup's private `H(r)` with its product in the `E(h, r)` chain, and one
 product of the chunk product of `reduce.cycles` with each of the four
 bytecode folds that only a committed program keeps private; the row prices
 it at `m = 26` and `d_bc = 9`, which gives 571. An advised genesis of capacity
-`A = 2^a` bytes adds `A/128 + 6a + 251` cells: the `A` bits of its `z` prefix at the
-end of the shape stream, the advice host's `a` rounds of degree 3 and its three exit
-lanes, and the advice reduction's evaluation, `a − 3` rounds of degree 3 and 256
-columns. The general trace carry is
+`A = 2^a` bytes is priced at `A/128 + 6a + 251` cells. It uses the `A` bits of its `z`
+prefix at the end of the shape stream, the advice host's `a` rounds of degree 3 and its
+three exit lanes, and the advice reduction's claim, 256 columns and `max(5, a − 3)`
+rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which leaves
+9 spare. The general trace carry is
 `ceil(W/128) + 770 + 28 log_T + 571 + 70 + 129 + crossing_pads(log_T)`, that is
 `ceil(W/128) + 1540 + 28 log_T + crossing_pads(log_T)`, with the crossing pads of
 "Public layout and one offset function". Without the crossing pads it is 2,100, 2,156

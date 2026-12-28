@@ -654,7 +654,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         let read =
             ProgramKey::<ZkBits>::from_bytes_descriptor(&(), digest, &key.to_bytes(), admission);
         assert_eq!(read.unwrap().to_bytes(), key.to_bytes());
-        let slot = [&[0, 0xff, StaticSlot::SET][..], &key.static_key().0].concat();
+        let slot = [&[0, 0xff, StaticSlot::SET][..], &key.static_key().root].concat();
         assert!(key.to_bytes().windows(35).any(|w| w == slot));
         let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
         verify(&proof, &context, verifier).unwrap();

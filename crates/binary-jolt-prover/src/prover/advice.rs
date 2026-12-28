@@ -94,6 +94,7 @@ impl ProverAdvice for StagedHeader {
 
 /// The advice of a zero-knowledge genesis: its rows over the layout's whole capacity, whose
 /// region every proof shares, and its actual length, which only the prefix column `z` holds.
+#[derive(Clone)]
 pub struct HiddenAdvice {
     region: AdviceRegion,
     rows: Arc<[[u64; ROW_WORDS]]>,
@@ -119,6 +120,12 @@ impl HiddenAdvice {
             rows: Arc::from(rows),
             length,
         })
+    }
+
+    /// Whether `layout` gives this advice its region.
+    pub(crate) fn fits(&self, layout: &MemoryLayout) -> bool {
+        let region = AdviceRegion::new(layout, layout.max_untrusted_advice_size);
+        region.is_ok_and(|region| region == self.region)
     }
 
     pub fn rows(&self) -> &[[u64; ROW_WORDS]] {
