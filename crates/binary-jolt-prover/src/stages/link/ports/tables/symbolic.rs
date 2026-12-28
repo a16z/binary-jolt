@@ -152,7 +152,7 @@ fn build_dag(
     member_columns: Vec<Vec<usize>>,
     const_one: Option<usize>,
 ) -> Result<(Vec<RecordProductNode>, Vec<SymbolicPortMember>), RecordPrepareError> {
-    let mut masked: Option<(Vec<RecordProductNode>, Vec<Vec<(F128, usize)>>)> = None;
+    let mut masked = None;
     if columns <= MAX_MASK_COLUMNS {
         let mut member_masks = Vec::with_capacity(members.len());
         let mut unique = Vec::new();
@@ -184,7 +184,7 @@ fn build_dag(
         }
         if square_free {
             let mut dag = MaskDag::new(columns, unique);
-            let terms = member_masks
+            let terms: Vec<Vec<(F128, usize)>> = member_masks
                 .into_iter()
                 .map(|m| {
                     m.into_iter()
@@ -195,46 +195,43 @@ fn build_dag(
             masked = Some((dag.nodes, terms));
         }
     }
-    let (nodes, all_terms) = match masked {
-        Some(pair) => pair,
-        None => {
-            let mut nodes: Vec<_> = (0..columns).map(RecordProductNode::Column).collect();
-            let mut products: HashMap<Vec<usize>, usize> =
-                (0..columns).map(|i| (vec![i], i)).collect();
-            let mut all_terms = Vec::with_capacity(members.len());
-            for (member, cols) in members.iter().zip(&member_columns) {
-                let mut terms = Vec::with_capacity(member.check().terms().len());
-                for term in member.check().terms() {
-                    let mut factors: Vec<usize> = term
-                        .factors
-                        .iter()
-                        .map(|&c| {
-                            cols.get(c)
-                                .copied()
-                                .ok_or_else(|| port_error("term factor out of bounds"))
-                        })
-                        .collect::<Result<_, _>>()?;
-                    if factors.is_empty() {
-                        factors.push(
-                            const_one.ok_or_else(|| port_error("missing constant one table"))?,
-                        );
-                    } else {
-                        factors.sort_unstable();
-                    }
-                    let node = *products.entry(factors.clone()).or_insert_with(|| {
-                        let idx = nodes.len();
-                        nodes.push(match factors.as_slice() {
-                            &[a, b] => RecordProductNode::Product2(a, b),
-                            _ => RecordProductNode::Product(factors),
-                        });
-                        idx
-                    });
-                    terms.push((term.coefficient, node));
+    let (nodes, all_terms) = if let Some(pair) = masked {
+        pair
+    } else {
+        let mut nodes: Vec<_> = (0..columns).map(RecordProductNode::Column).collect();
+        let mut products: HashMap<Vec<usize>, usize> = (0..columns).map(|i| (vec![i], i)).collect();
+        let mut all_terms = Vec::with_capacity(members.len());
+        for (member, cols) in members.iter().zip(&member_columns) {
+            let mut terms = Vec::with_capacity(member.check().terms().len());
+            for term in member.check().terms() {
+                let mut factors: Vec<usize> = term
+                    .factors
+                    .iter()
+                    .map(|&c| {
+                        cols.get(c)
+                            .copied()
+                            .ok_or_else(|| port_error("term factor out of bounds"))
+                    })
+                    .collect::<Result<_, _>>()?;
+                if factors.is_empty() {
+                    factors
+                        .push(const_one.ok_or_else(|| port_error("missing constant one table"))?);
+                } else {
+                    factors.sort_unstable();
                 }
-                all_terms.push(terms);
+                let node = *products.entry(factors.clone()).or_insert_with(|| {
+                    let idx = nodes.len();
+                    nodes.push(match factors.as_slice() {
+                        &[a, b] => RecordProductNode::Product2(a, b),
+                        _ => RecordProductNode::Product(factors),
+                    });
+                    idx
+                });
+                terms.push((term.coefficient, node));
             }
-            (nodes, all_terms)
+            all_terms.push(terms);
         }
+        (nodes, all_terms)
     };
     let built = members
         .iter()
