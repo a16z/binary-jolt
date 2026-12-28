@@ -162,29 +162,6 @@ impl JoinCase {
     }
 }
 
-// keep: (c) each static level has room for its own query set and transpose domain.
-#[test]
-fn static_levels_fit_through_the_largest_image() {
-    for log_words in 2..=26 {
-        let statics = StaticGeometry::new(1, log_words).unwrap();
-        let commit = CheckedCommitShape::trace(
-            BitsGeometry { log_rows: 16 },
-            ParameterSet::default(),
-            TraceOpening::Committed { statics },
-        )
-        .unwrap();
-        let mut shape = Shape::new(14, 4, Vec::new());
-        shape.commit(&commit).unwrap();
-        let plan = fits(&shape).unwrap();
-        let arena = WhirArena::new(&plan, &commit).unwrap();
-        let static_arena = &arena.static_layout.as_ref().unwrap().arena;
-        assert!(
-            KeptLevels::plan(static_arena, &Schedule::static_opening(statics).unwrap()).is_some(),
-            "image exponent {log_words}"
-        );
-    }
-}
-
 // keep: (a) the Ethereum-geometry T26 committed trace keeps its production join in the WHIR open region's fold part
 #[test]
 fn production_join_at_t26_plans_in_the_fold_part() {

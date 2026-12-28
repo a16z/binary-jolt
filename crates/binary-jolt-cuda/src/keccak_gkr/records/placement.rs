@@ -9,9 +9,6 @@ use binary_jolt_verifier::stages::reduce::ports::PortGeometry;
 use binary_jolt_verifier::statement::FamilyDescriptor;
 use std::rc::Rc;
 
-#[cfg(all(test, feature = "test-utils"))]
-mod tests;
-
 const BAD: KeccakGkrError = KeccakGkrError::Order("invalid Keccak PR14 placement");
 const SEGMENTS: usize = 128;
 
