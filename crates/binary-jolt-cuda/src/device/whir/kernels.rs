@@ -1,10 +1,10 @@
 //! Mirrors of the `cuda/whir/*.cu` argument structs. The field types match
 //! `src/runtime/whir.rs`'s declarations of the same launchers.
 
+use super::grind::GRIND_BATCH;
 use super::launch::{ScalarPass, PHI_ELEMENTS};
 use super::{ArenaLaunch, DIGEST_BYTES, OOD_SAMPLES};
 use crate::device::ffi::{Handle, Status, SUCCESS};
-use super::grind::GRIND_BATCH;
 
 #[repr(C)]
 struct WhirTransformArgs {

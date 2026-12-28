@@ -448,11 +448,7 @@ fn bridge(
 }
 
 /// `count` elements from `offset`.
-pub(super) fn read(
-    stream: &Stream,
-    offset: u64,
-    count: usize,
-) -> Result<Vec<F128>, Failure> {
+pub(super) fn read(stream: &Stream, offset: u64, count: usize) -> Result<Vec<F128>, Failure> {
     let mut words = vec![0; 2 * count];
     stream.download(offset, &mut words).map_err(backend)?;
     Ok(fields(words))

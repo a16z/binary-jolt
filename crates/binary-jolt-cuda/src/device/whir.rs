@@ -52,9 +52,9 @@ use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
 use thiserror::Error;
 
+pub use self::arena::admits;
 pub(super) use self::arena::commit_sample_bytes;
 pub(crate) use self::arena::rows_offset;
-pub use self::arena::admits;
 use self::arena::{bytes, Span, WhirArena, WhirRegions};
 use self::fold::DeviceFold;
 use self::grind::grind_on;
