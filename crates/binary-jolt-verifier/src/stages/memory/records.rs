@@ -1,12 +1,13 @@
 //! The records host of a zero-knowledge row (`specs/zk-hidden-shape.md`,
 //! "Activity and coverage" and "Shape columns and check order", Records),
-//! after the stall host: for each reserved crossing class of capacity `B`, in
-//! increasing ID order, `ceil(log₂ B)` rounds of `Σ_u eq(τ,u) Σ_k c_k E_k = 0`
+//! after the stall host: over the global rank `u` of every reserved crossing
+//! class in increasing ID order, `log₂ A_t` rounds of `Σ_u eq(τ,u) Σ_k c_k E_k = 0`
 //! over the activity `a`, the pointer bits `x_h`, the next pointer bits
-//! `y_h = x_h⁺` and the borrows `b_1, …, b_t`, with `b_0 = 0` and every lane
-//! zero from rank `B` on. The equations are the bit `a`, `a⁺(1 + a)`, then for
-//! each `h` `(1 + a) x_h`, the bit `b_(h+1)` and
-//! `b_(h+1) + (1 + x_h) y_h + (1 + x_h + y_h) b_h`, then `a⁺(1 + b_t)`.
+//! `y_h = x_h⁺` and the borrows `b_1, …, b_t`, with `b_0 = 0`, `a⁺` zero at the
+//! last rank of each class and every lane zero from rank `Σ_c B_c` on. The
+//! equations are the bit `a`, `a⁺(1 + a)`, then for each `h` `(1 + a) x_h`, the
+//! bit `b_(h+1)` and `b_(h+1) + (1 + x_h) y_h + (1 + x_h + y_h) b_h`, then
+//! `a⁺(1 + b_t)`.
 
 use crate::commitment::BitsCommitmentScheme;
 use crate::domain::{StageDomain, Sum, TraceRead};
@@ -17,6 +18,7 @@ use crate::stages::memory::bytecode::stall::{exit, failure};
 use crate::stages::memory::prefix::grind_group;
 use crate::statement::{CheckedInputs, PointerCells};
 use crate::transcript::absorb_send;
+use crate::whir::lanes::classes_allowance;
 use binary_jolt_arith::family::capacity::Reservation;
 use binary_jolt_transcript::event::EventId;
 use binary_jolt_transcript::sumcheck::BinaryDegreeSchedule;
@@ -36,9 +38,16 @@ pub const fn lanes(t: usize) -> usize {
     2 + 3 * t
 }
 
-/// The rounds of a class of `capacity` records, `ceil(log₂ capacity)`.
-pub const fn rounds(capacity: u32) -> usize {
-    capacity.saturating_sub(1).bit_width() as usize
+/// The rounds of the host at `log_T`, `log₂ A_t` for the Classes allowance `A_t`.
+pub fn rounds(log_T: usize) -> Option<usize> {
+    let allowance = classes_allowance(u32::try_from(log_T).ok()?)?;
+    usize::try_from(allowance.ilog2()).ok()
+}
+
+/// The private fields that the host adds at `log_T`: its exit lanes and the
+/// `DEGREE` fields of each round.
+pub fn pads(log_T: usize) -> Option<usize> {
+    rounds(log_T)?.checked_mul(DEGREE)?.checked_add(lanes(log_T))
 }
 
 /// The loss of the initial group: `τ` of `variables` coordinates and the
@@ -47,8 +56,8 @@ pub const fn loss(variables: usize) -> usize {
     variables + 1
 }
 
-/// The reserved crossing classes of `checked`'s zero-knowledge row; a clear
-/// row has none.
+/// The reserved crossing classes of `checked`'s zero-knowledge row in
+/// increasing ID order; a clear row has none.
 pub fn classes<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<Vec<Reservation>> {
     if !checked.is_zero_knowledge() {
         return Ok(Vec::new());
@@ -59,13 +68,14 @@ pub fn classes<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -> Read<
     Ok(classes.filter(crossing).collect())
 }
 
-/// The most bytes that the hosts of `classes` send at `log_T`: each class's
-/// initial nonce, its rounds with their nonces, then its exit.
+/// The most bytes that the host sends at `log_T` when `classes` is not empty:
+/// its initial nonce, its rounds with their nonces, then its exit.
 pub fn wire_allowance(log_T: usize, classes: &[Reservation]) -> Option<usize> {
-    classes.iter().try_fold(0_usize, |sum, class| {
-        let rounds = rounds(class.capacity()).checked_mul(16 * DEGREE + 8)?;
-        sum.checked_add(8)?.checked_add(rounds)?.checked_add(16 * lanes(log_T))
-    })
+    if classes.is_empty() {
+        return Some(0);
+    }
+    let rounds = rounds(log_T)?.checked_mul(16 * DEGREE + 8)?;
+    rounds.checked_add(8)?.checked_add(16 * lanes(log_T))
 }
 
 /// Draws `τ` of `variables` coordinates, low first, then the `3 + 3t`
@@ -79,70 +89,75 @@ pub fn draw(
     Ok((tau, transcript.challenge_vector(3 + 3 * t)?))
 }
 
-/// The exit event of host `member` at pointer width `t`, which follows its
-/// rounds.
-pub fn exit_event(t: usize, member: usize) -> EventId<'static> {
-    EventId {
-        member,
-        ..exit(STAGE, lanes(t))
-    }
+/// The exit event of the host at pointer width `t`, which follows its rounds.
+pub fn exit_event(t: usize) -> EventId<'static> {
+    exit(STAGE, lanes(t))
 }
 
-/// Runs the host of each reserved crossing class and obliges its exit lanes
-/// to the Classes range and the records' pointer indicators at the final
+/// Runs the host when the row reserves a crossing class and obliges its exit
+/// lanes to the Classes range and the records' pointer indicators at the final
 /// point.
 pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, T: FieldTranscript<F128>, D: StageDomain>(
     checked: &CheckedInputs<'_, S>,
     channel: &mut Channel<'a, impl Source<'a>, T>,
     domain: &mut D,
 ) -> Read<()> {
-    let t = checked.log_T();
-    let mut start = 0_u64;
-    for (member, class) in classes(checked)?.into_iter().enumerate() {
-        let capacity = u64::from(class.capacity());
-        let variables = rounds(class.capacity());
-        grind_group(channel, (STAGE, loss(variables)))?;
-        let (tau, coefficients) = draw(&mut channel.transcript, variables, t)?;
-        let schedule = DegreeSchedule::binary_uniform(variables, DEGREE);
-        let zero = domain.constant(F128::zero());
-        let (rho, claim) = channel.reduce_framed_in(STAGE, Some(member), &schedule, zero, domain)?;
-        let sent = channel.stream.vector(lanes(t))?;
-        absorb_send(&mut channel.transcript, &sent);
-        domain.receive(&exit_event(t, member));
-        let lanes = domain.private_vector(sent)?.values;
-        let cells = Arc::new(checked.families().pointer_cells(class.ty())?);
-        for (lane, read) in lanes.iter().zip(reads((start, capacity, t), &cells, &rho)) {
-            domain.oblige_trace(|_| (lane.clone(), read));
-        }
-        let weight = points::eq(&tau, &rho).map_err(|error| failure(STAGE, error))?;
-        check(domain, (weight, t), &coefficients, &lanes, &claim)?;
-        start += (1 + t as u64) * capacity;
+    let classes = classes(checked)?;
+    if classes.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let t = checked.log_T();
+    let variables = rounds(t).ok_or(ProofDecodeError::ProofShape)?;
+    grind_group(channel, (STAGE, loss(variables)))?;
+    let (tau, coefficients) = draw(&mut channel.transcript, variables, t)?;
+    let schedule = DegreeSchedule::binary_uniform(variables, DEGREE);
+    let zero = domain.constant(F128::zero());
+    let (rho, claim) = channel.reduce_framed_in(STAGE, Some(0), &schedule, zero, domain)?;
+    let sent = channel.stream.vector(lanes(t))?;
+    absorb_send(&mut channel.transcript, &sent);
+    domain.receive(&exit_event(t));
+    let lanes = domain.private_vector(sent)?.values;
+    let cells = Arc::new(checked.families().pointer_cells(&classes)?);
+    for (lane, read) in lanes.iter().zip(reads(&classes, t, &cells, &rho)) {
+        domain.oblige_trace(|_| (lane.clone(), read));
+    }
+    let weight = points::eq(&tau, &rho).map_err(|error| failure(STAGE, error))?;
+    check(domain, (weight, t), &coefficients, &lanes, &claim)
 }
 
-/// The reads of a class whose Classes block starts at bit `start`, with
-/// `capacity` ranks and pointer width `t`, at `rho`, in lane order.
+/// The reads of `classes` at pointer width `t` and the final point `rho`, in
+/// lane order: column `h` of the Classes range starts at bit `h·2^|rho|`, and
+/// the shifted activity breaks at each class start after the first.
 fn reads<'r>(
-    (start, capacity, t): (u64, u64, usize),
+    classes: &[Reservation],
+    t: usize,
     cells: &'r Arc<PointerCells>,
     rho: &'r [F128],
 ) -> impl Iterator<Item = TraceRead> + 'r {
-    let run = move |column: u64, shift| TraceRead::Classes {
-        start: start + column * capacity,
-        len: capacity,
+    let mut starts: Vec<u64> = (classes.iter())
+        .scan(0, |end, class| {
+            *end += u64::from(class.capacity());
+            Some(*end)
+        })
+        .collect();
+    let len = starts.pop().unwrap_or(0);
+    let run = move |column: u64, shift, breaks| TraceRead::Classes {
+        start: column << rho.len(),
+        len,
         point: rho.to_vec(),
         shift,
+        breaks,
     };
     let pointer = move |bit, shift| TraceRead::Pointer {
         cells: Arc::clone(cells),
-        len: capacity,
+        len,
         point: rho.to_vec(),
         bit,
         shift,
     };
     let (current, next) = ((0..t).map(move |h| pointer(h, false)), (0..t).map(move |h| pointer(h, true)));
-    [run(0, false), run(0, true)].into_iter().chain(current).chain(next).chain((1..=t as u64).map(move |c| run(c, false)))
+    let borrows = (1..=t as u64).map(move |c| run(c, false, Vec::new()));
+    [run(0, false, Vec::new()), run(0, true, starts)].into_iter().chain(current).chain(next).chain(borrows)
 }
 
 /// Checks `claim = eq(τ,ρ) Σ_k c_k E_k` as the linear part and `1 + 2t`

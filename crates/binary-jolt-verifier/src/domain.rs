@@ -41,17 +41,19 @@ pub enum TraceRead {
     /// The packed increment word `Inc` at `point`.
     Increment { point: Vec<F128> },
     /// `Σ_i eq(point, i) v_(i + shift)` over the `len` bits `v` of the shape
-    /// stream's Classes range from its bit `start`, zero from `v_len` on.
+    /// stream's Classes range from its bit `start`, zero from `v_len` on and,
+    /// when shifted, at each class start in `breaks`.
     Classes {
         start: u64,
         len: u64,
         point: Vec<F128>,
         shift: bool,
+        breaks: Vec<u64>,
     },
-    /// `Σ_i eq(point, i) v_(i + shift)` over the ranks `v_r` of a crossing
-    /// class of `len` records, zero from `v_len` on: pointer bit `bit` of rank
-    /// `r`, the sum of the trace bits of `r`'s indicators in `cells` whose
-    /// digit value sets it.
+    /// `Σ_i eq(point, i) v_(i + shift)` over the global ranks `v_r` of `len`
+    /// crossing records, zero from `v_len` on: pointer bit `bit` of rank `r`,
+    /// the sum of the trace bits of `r`'s indicators in `cells` whose digit
+    /// value sets it.
     Pointer {
         cells: Arc<PointerCells>,
         len: u64,
@@ -66,6 +68,16 @@ pub enum TraceRead {
         row_point: Vec<F128>,
         weights: Vec<F128>,
     },
+    /// An advised genesis's prefix column `z` of the shape stream at `point`, or with
+    /// `shift` its successor with value 0 past the capacity.
+    Prefix { point: Vec<F128>, shift: bool },
+    /// The advice source's tensor evaluation at `row_point` and `column_point`.
+    Advice {
+        row_point: Vec<F128>,
+        column_point: Vec<F128>,
+    },
+    /// The advice source's bytes `Σ_x eq(point, x)·byte_x`, each byte packed on the raw basis.
+    AdviceBytes { point: Vec<F128> },
 }
 
 /// A vector whose original wire message is absorbed after the terminal check.
@@ -157,9 +169,9 @@ pub trait StageDomain: ClaimDomain<F128, Value: 'static> {
     /// Runs `work` over the prime-field domain that replays the BitZ front
     /// beside this one. By default, a domain whose values are `F128` runs it
     /// over [`ClearDomain`], and any other stops with `HiddenValue`.
-    fn prime<W: PrimeWork>(&mut self, work: W) -> Read<W::Output> {
+    fn prime<'q, W: PrimeWork<'q>>(&mut self, work: W) -> Read<W::Output> {
         require_clear::<Self::Value>(BITZ)?;
-        Ok(work.run(&mut ClearDomain))
+        work.run(&mut ClearDomain)
     }
 
     fn record_scalar(&self, _label: &'static str, _value: &Self::Value) {}

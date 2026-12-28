@@ -8,8 +8,8 @@
 //! [`CpuBackend`].
 mod admission;
 pub(crate) mod advice;
-pub use advice::advice_identity;
 use advice::ProverAdvice;
+pub use advice::{advice_identity, HiddenAdvice};
 pub mod backend;
 #[cfg(not(target_os = "zkvm"))]
 use crate::stages::link::keccak::framework::KeccakChain;
@@ -448,7 +448,7 @@ impl<B: ProvingBackend> Drop for ResidentBigintGuard<'_, B> {
 
 /// Writes the bytes of a proof before its stages and commits its trace rows on
 /// the transcript, returning those bytes and the trace state.
-type Written = (Vec<u8>, Vec<ClassRecords>);
+type Written = (Vec<u8>, CrossingRecords);
 type Front<'a, T, O> =
     Box<dyn FnOnce(&Arc<[BitsRow]>, &mut T) -> Result<(Written, O), BinaryJoltProverError> + 'a>;
 
@@ -674,7 +674,7 @@ fn prove_in_execution_with<
 }
 
 mod batches;
-pub use batches::records::{classes as crossing_records, ClassRecords};
+pub use batches::records::{classes as crossing_records, CrossingRecords};
 pub use batches::stall::column as stall_column;
 use batches::Start;
 #[cfg(feature = "test-utils")]

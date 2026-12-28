@@ -3,6 +3,8 @@
 use super::straddle::segments as straddle_segments;
 use super::*;
 use crate::admission::descriptor::RegistrationDescriptor;
+#[cfg(feature = "test-utils")]
+use crate::bitz::plan::ZkSchedule;
 use crate::bitz::proof::IntegerContext;
 use crate::bitz::sparse::SparseGeometry;
 use crate::stages::link::binary::descriptor::RetainedFamily;
@@ -307,6 +309,36 @@ impl<S: BitsCommitmentScheme> CheckedInputs<'_, S> {
             &self.families,
             preparation,
         )?));
+        Ok(self)
+    }
+
+    /// These inputs with the record arithmetic under `selected`, a zero-knowledge proof's
+    /// BitZ schedule, in place of the clear one.
+    #[cfg(feature = "test-utils")]
+    pub fn with_zk_schedule(
+        mut self,
+        selected: &ZkSchedule,
+    ) -> Result<Self, BinaryJoltVerifierError> {
+        let shape = self.families.record_arithmetic(self.integer.as_deref());
+        let shape = shape.ok_or(ProofDecodeError::ProofShape)?;
+        let mut plan = (*shape.plan).clone();
+        plan.schedule = selected.schedule(&plan.schedule);
+        let mut arithmetic = ArithmeticShape::from_layout(shape.layout.clone(), plan)?;
+        arithmetic.zk_work_cap = Some(selected.work_cap);
+        let arithmetic = Arc::new(arithmetic);
+        let _ = self.structural_hosting.take();
+        if self.families.bigint_arithmetic.is_some() {
+            self.families.bigint_arithmetic = Some(arithmetic);
+            if self.integer.is_some() {
+                let prepared = PreparedInteger::for_bigint_records(&self.families)?;
+                self.integer = Some(Box::new(prepared));
+            }
+        } else {
+            let prepared = self
+                .prepared_integer()?
+                .with_shape(&self.families, arithmetic)?;
+            self.integer = Some(Box::new(prepared));
+        }
         Ok(self)
     }
 

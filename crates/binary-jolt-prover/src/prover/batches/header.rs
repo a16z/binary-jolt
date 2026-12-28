@@ -1,7 +1,7 @@
 use crate::{
     error::BinaryJoltProverError,
     prover::advice::{ProofHeader, ProverAdvice},
-    prover::ClassRecords,
+    prover::CrossingRecords,
 };
 use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::{
@@ -16,7 +16,7 @@ pub(in crate::prover) enum Start<C> {
     /// The clear header and this trace commitment.
     Clear(C),
     /// The bytes that the caller wrote, and the crossing classes of its row.
-    Written(Vec<u8>, Vec<ClassRecords>),
+    Written(Vec<u8>, CrossingRecords),
 }
 
 pub(super) fn start<S: BitsCommitmentScheme>(

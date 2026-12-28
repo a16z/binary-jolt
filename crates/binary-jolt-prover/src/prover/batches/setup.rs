@@ -13,7 +13,7 @@ pub(super) struct OuterSetup<'a> {
     pub(super) execution: &'a ProofExecution,
     pub(super) integer_run: Option<IntegerRun>,
     pub(super) bigint: BigintSchedule<'a>,
-    pub(super) classes: Vec<ClassRecords>,
+    pub(super) classes: CrossingRecords,
 }
 
 /// A proof's batches and openings over its kernel session, whose finalization
@@ -61,7 +61,7 @@ pub(in crate::prover) fn prove_batches<
     header::start(checked, &advice, &committed.2, &mut wire)?;
     let classes = match committed.2 {
         Start::Written(_, classes) => classes,
-        Start::Clear(_) => Vec::new(),
+        Start::Clear(_) => CrossingRecords::default(),
     };
     let coverage_slot = execution.coverage();
     let mut vectors = VectorProver::for_statement(checked.phase_plan()?);
