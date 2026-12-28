@@ -52,7 +52,9 @@ mod levels;
 /// No-op stream retained for unowned non-CUDA `snapshot::commit_stub_snapshot` tests.
 #[cfg(not(feature = "cuda"))]
 #[derive(Default)]
-pub(super) struct NoopStream;
+pub(super) struct NoopStream {
+    _private: (),
+}
 
 #[cfg(not(feature = "cuda"))]
 impl WhirStream for NoopStream {
