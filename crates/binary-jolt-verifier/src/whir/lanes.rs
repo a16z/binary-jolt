@@ -7,6 +7,7 @@ use super::mask::MaskWeight;
 use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
 use crate::commitment::StaticGeometry;
 use crate::grinding::GrindBits;
+use binary_jolt_arith::family::capacity::RecordType;
 use binary_jolt_arith::layout::{chunk_counts, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM};
 
 /// What each level's lanes hold besides their messages, and on which domain.
@@ -413,22 +414,81 @@ pub fn committed_pads(m: usize, d_bc: usize) -> Option<u64> {
     Some(515 + 2 * m + 4 * u64::from(d_bc >= 2))
 }
 
-/// `W`, the shape bits of a public Single without advice or reserved classes: the
-/// endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p` of `2^log_T` bits
-/// (`specs/zk-whir.md`, "Ordinary layout"). Its integer stream is empty.
-pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
+/// `A_t`, the crossing records that a private trace row at `log_T` prices:
+/// `2^(log_T − 4)`, and at least the least power of two that admits one record
+/// per crossing class (`specs/zk-whir.md`, "Ordinary layout").
+pub fn classes_allowance(log_T: u32) -> Option<u64> {
+    let floor = u64::try_from(RecordType::STRADDLE_CLASSES).ok()?;
+    let allowance = 1u64.checked_shl(log_T.saturating_sub(4))?;
+    Some(allowance.max(floor.checked_next_power_of_two()?))
+}
+
+/// The most crossing classes that a private front may reserve (`specs/zk-whir.md`,
+/// "Ordinary layout").
+pub const CROSSING_CLASS_CAP: u64 = 6;
+
+/// The most pads that the reserved crossing classes of a private front at `log_T` add:
+/// the records hosts of [`CROSSING_CLASS_CAP`] classes sharing the [`classes_allowance`]
+/// `A`, each with an exit of `2 + 3 log_T` fields and three fields per round, and the
+/// growth of the family stages with both straddle kinds present. The straddle pointer
+/// has `d_c = ceil(log_T / 4)` cycle digits and `d_b = ceil(log_K_ram / 4)` base digits,
+/// and its table takes at most `r = log₂ A + 1` rounds, in which the bytecode batch rises
+/// from degree 2 to `d_c + d_b + 2`, and two more fields for each of those rounds beyond
+/// the bytecode's `log_K_bytecode ≥ 1` rounds (`specs/zk-whir.md`, "Ordinary layout").
+pub fn crossing_pads(log_T: u32) -> Option<u64> {
+    let t = u64::from(log_T);
+    let allowance = classes_allowance(log_T)?;
+    let hosts = CROSSING_CLASS_CAP.checked_mul(2 + 3 * t)?;
+    let hosts = hosts.checked_add(3 * crossing_rounds(allowance, CROSSING_CLASS_CAP)?)?;
+    let digits = t.div_ceil(4) + u64::try_from(MAX_LOG_K_RAM.div_ceil(4)).ok()?;
+    let r = u64::from(allowance.ilog2()) + 1;
+    hosts.checked_add(13 * t.div_ceil(4) + 146 + t + digits * r + 2 * (r - 1))
+}
+
+/// The most rounds of `classes` records hosts over at most `allowance` records: a class of
+/// `2^(k−1) + 1` records takes `k` rounds, so its `k`-th round costs `max(1, 2^(k−2))`
+/// records after its first.
+fn crossing_rounds(allowance: u64, classes: u64) -> Option<u64> {
+    let mut left = allowance.checked_sub(classes)?;
+    let mut rounds = 0;
+    for level in 0..u64::BITS {
+        let cost = 1 << level.saturating_sub(1);
+        let raised = (left / cost).min(classes);
+        rounds += raised;
+        left -= raised * cost;
+        if raised < classes {
+            break;
+        }
+    }
+    Some(rounds)
+}
+
+/// The first bit of the Classes range in the shape stream of a public Single:
+/// after the endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p`
+/// of `2^log_T` bits (`specs/zk-whir.md`, "Ordinary layout").
+pub fn classes_start(log_T: u32, n_bc: usize) -> Option<u64> {
     1u64.checked_shl(log_T)?
         .checked_add(64)?
         .checked_add(u64::try_from(n_bc).ok()?)
 }
 
+/// `W`, the shape bits of a public Single without advice: the Classes range
+/// of `1 + log_T` bits for each of the [`classes_allowance`] records after
+/// [`classes_start`]. The reserved crossing classes fill the range from its
+/// start, and the integer stream is empty.
+pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
+    let classes = classes_allowance(log_T)?.checked_mul(u64::from(log_T) + 1)?;
+    classes_start(log_T, n_bc)?.checked_add(classes)
+}
+
 /// The public fields a version-1 private single carries at level 0: the shape cells of its
 /// `shape_bits` shape bits, the [`front_pads`] and [`committed_pads`] at the largest
-/// bytecode, RAM and image exponents that descriptor validation admits, an assumed
-/// allowance of 70 residual cells and the 129 bridge fields (`specs/zk-whir.md`, "Ordinary
-/// layout"). A public or smaller program zero-fills the pads it does not use.
+/// bytecode, RAM and image exponents that descriptor validation admits, the
+/// [`crossing_pads`], an assumed allowance of 70 residual cells and the 129 bridge fields
+/// (`specs/zk-whir.md`, "Ordinary layout"). A public or smaller program, or a smaller
+/// front, zero-fills the pads it does not use.
 pub fn private_carry(log_T: u32, shape_bits: u64) -> Option<u64> {
-    let pads = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
+    let pads = front_pads(log_T, MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)? + crossing_pads(log_T)?;
     let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
     shape_bits

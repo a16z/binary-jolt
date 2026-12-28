@@ -24,7 +24,8 @@ use binary_jolt_zk_common::{EventId, Message, Sends, F128};
 use binary_jolt_zk_prover::{prove_changed, Seed, ZkDriver};
 use binary_jolt_zk_verifier::opening::OpeningError;
 use binary_jolt_zk_verifier::residual::{Grinds, Site};
-use binary_jolt_zk_verifier::{verify, Context, EntryError, Front, ResidualError, ResidualProof};
+use binary_jolt_zk_verifier::{verify, Context, EntryError, Front, ResidualError};
+use jolt_verifier::error::VerifierError;
 
 const ONE: F128 = F128::from_raw(1);
 
@@ -142,25 +143,18 @@ fn wire_classes(byte: u8) -> bool {
     let header = binary_jolt_zk_verifier::inspect(&hidden, &context).unwrap();
     let shape = (header.log_T, header.log_K_ram);
     let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
-    let recorded = front
-        .rows(&front.plan().unwrap(), &hidden, &context)
-        .unwrap();
-    let grinds = Grinds::of(recorded.shape()).unwrap();
-    let sent = ResidualProof::read(
-        &hidden[residual.clone()],
-        residual.start,
-        &recorded,
-        &grinds,
-    );
-    let sent = sent.unwrap();
+    let plan = front.plan().unwrap();
+    assert!(Grinds::of(plan.shape()).unwrap().rho.is_some());
+    let rho = residual.start + 16 * plan.layout().unwrap().auxiliary.len();
     let nonce = |at: Range<usize>| u64::from_le_bytes(hidden[at].try_into().unwrap());
     let cells = opening.start..opening.start + 8;
     let sites = [
         item("spartan.f2", "nonce"),
         item("memory.value", "nonce"),
+        rho..rho + 8,
         cells.clone(),
     ];
-    if sent.nonces[0] == 0 || sites.into_iter().any(|at| nonce(at) == 0) {
+    if sites.into_iter().any(|at| nonce(at) == 0) {
         return false;
     }
     // The four nonce cases below clear a set bit of the winning nonce. The
@@ -168,12 +162,6 @@ fn wire_classes(byte: u8) -> bool {
     let lower = |nonce: u64| {
         assert_ne!(nonce, 0, "a zero winning nonce has no smaller candidate");
         nonce & (nonce - 1)
-    };
-    let residual_nonce = |nonce: usize| {
-        let mut changed = sent.clone();
-        changed.nonces[nonce] = lower(changed.nonces[nonce]);
-        let bytes = changed.to_bytes(&recorded, &grinds).unwrap();
-        [&hidden[..residual.start], &bytes, &hidden[residual.end..]].concat()
     };
     let flip = |at: usize| {
         let mut bytes = hidden.clone();
@@ -212,20 +200,18 @@ fn wire_classes(byte: u8) -> bool {
                     if matches!(**source, Error::Grinding(GrindingError::PredicateFailed { site: 0 })))
             })),
         ),
-        // The upstream sum-check error has no type in this crate's
-        // dependencies, so its Debug form stands in.
         (
             "a stage round nonce",
             clear(item("memory.value", "nonce")),
             Expect::Zk(Box::new(|e| {
-                let pow = r#"StageClaimSumcheckFailed { stage: "memory.value", reason: "round 0: proof of work rejected" }"#;
                 matches!(e, EntryError::Verifier(Error::Batch { batch: "memory.value", source })
-                    if matches!(&**source, Error::Verifier(error) if format!("{error:?}") == pow))
+                    if matches!(&**source, Error::Verifier(VerifierError::StageClaimSumcheckFailed { stage, reason })
+                        if stage == "memory.value" && reason == "round 0: proof of work rejected"))
             })),
         ),
         (
             "the residual nonce at rho",
-            residual_nonce(0),
+            clear(rho..rho + 8),
             Expect::Zk(Box::new(|e| {
                 matches!(e, EntryError::Residual(ResidualError::Grind(Site::Rho)))
             })),

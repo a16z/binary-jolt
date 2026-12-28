@@ -22,7 +22,10 @@ use crate::proof::stream::ProofChannel;
 use crate::proof::stream::{ProofReads, ReadSection};
 use crate::stages::memory::cut;
 use crate::stages::{
-    memory::{bytecode as memory_bytecode, image as memory_image, prefix as memory_prefix},
+    memory::{
+        bytecode as memory_bytecode, image as memory_image, prefix as memory_prefix,
+        records as memory_records,
+    },
     reduce::cycles::{
         columns::{self, ColumnsClaim},
         family::TensorClaim,
@@ -97,7 +100,7 @@ pub(super) fn verify_stream<
 }
 
 /// `reduce.cycles`, the column continuation or sheet fold and a zero-knowledge row's
-/// endpoint lookup and stall, cut and advice hosts, through the last draw before the openings.
+/// endpoint lookup and stall, cut, records and advice hosts, through the last draw before the openings.
 pub(super) fn finish_stages<
     'wire,
     S: BitsCommitmentScheme,
@@ -200,6 +203,7 @@ pub(super) fn finish_stages<
     memory_bytecode::lookup::verify_stream(checked, memory.endpoint.take(), &mut channel, domain)?;
     memory_bytecode::stall::verify_stream(checked, &mut channel, domain)?;
     cut::verify_stream(cut::host(checked), &mut channel, domain)?;
+    memory_records::verify_stream(checked, &mut channel, domain)?;
     // No joint opening binds the advice host's exit yet.
     memory_prefix::verify_stream(memory.prefix.take(), &mut channel, domain)?;
     Ok(Stages {
