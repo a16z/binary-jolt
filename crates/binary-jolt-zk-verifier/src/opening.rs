@@ -91,10 +91,10 @@ pub fn shape_cells(log_T: u32, n_bc: usize, A: u64, integer: u64) -> Option<usiz
 }
 
 /// Where level 0 of a private trace holds what the opening weighs: `main`
-/// cells, of which the clear trace of `2^t` cycles fills the first
-/// `2^(t + 1)`, then the carried fields, which are the shape cells of
-/// `shape_bits` bits whose Classes range starts at bit `classes` and the
-/// `integer` pad bits after them, the
+/// cells, of which the clear trace of `2^t` cycles on each of its `2^sheets`
+/// sheets fills the first `2^(t + sheets + 1)`, then the carried fields, which
+/// are the shape cells of `shape_bits` bits whose Classes range starts at bit
+/// `classes` and the `integer` pad bits after them, the
 /// `private` pads and residual cells from `pads` on, and the bridge, all below
 /// `prefix`; the `statics` cells of a joined static table after `prefix`; the
 /// cells of an advised genesis's advice source of `advice` bytes after those;
@@ -102,6 +102,7 @@ pub fn shape_cells(log_T: u32, n_bc: usize, A: u64, integer: u64) -> Option<usiz
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Coordinates {
     t: u32,
+    sheets: u32,
     main: usize,
     shape_bits: u64,
     classes: u64,
@@ -115,12 +116,13 @@ pub struct Coordinates {
 }
 
 impl Coordinates {
-    /// The coordinates of a Single at `log_T` with bytecode exponent `n_bc`
-    /// and advice capacity `A` bytes on `schedule`, followed by `integer` pad
-    /// bits, whose stages and residual take `private` pads and cells.
+    /// The coordinates of a Single at `log_T` on `2^sheets` committed sheets,
+    /// with bytecode exponent `n_bc` and advice capacity `A` bytes on
+    /// `schedule`, followed by `integer` pad bits, whose stages and residual
+    /// take `private` pads and cells.
     pub fn new(
         schedule: &Schedule,
-        (log_T, n_bc, A, integer): (u32, usize, u64, u64),
+        (log_T, sheets, n_bc, A, integer): (u32, u32, usize, u64, u64),
         private: usize,
     ) -> Result<Self, OpeningError> {
         let lanes = schedule.private_level(0).ok().flatten();
@@ -139,6 +141,7 @@ impl Coordinates {
         let at = (|| {
             let at = Self {
                 t: log_T,
+                sheets,
                 main,
                 shape_bits: shape_bits(log_T, n_bc, A)?,
                 classes: classes_start(log_T, n_bc)?,
@@ -150,7 +153,7 @@ impl Coordinates {
                 advice: A,
                 sites,
             };
-            let clear = bits(log_T.checked_add(1)?)?;
+            let clear = bits(log_T.checked_add(sheets)?.checked_add(1)?)?;
             let fits = A.div_ceil(16) <= at.advice_cells() as u64;
             (clear <= main && fits).then_some(at)
         })();
@@ -190,7 +193,7 @@ impl Coordinates {
     fn padding(&self) -> Result<Vec<(usize, PaddingRun, Option<GrindBits>)>, OpeningError> {
         let mu = self.main.trailing_zeros();
         let bits = self.shape_bits.checked_add(self.integer);
-        let trace = bits.and_then(|bits| padding_runs(self.t, mu, bits));
+        let trace = bits.and_then(|bits| padding_runs(self.t + self.sheets, mu, bits));
         let trace = trace.ok_or(OpeningError::Layout)?;
         let advice = match self.advice {
             0 => Some(Vec::new()),
@@ -267,9 +270,12 @@ impl Coordinates {
             TraceRead::Columns {
                 row_point,
                 column_point,
-            } => Ok(bits(vec![tensor(self.span(row_point)?, column_point)?])),
+            } => Ok(bits(vec![tensor(
+                Self::span(row_point, self.t + self.sheets)?,
+                column_point,
+            )?])),
             TraceRead::Increment { point } => {
-                let rows = eq_table(self.span(point)?);
+                let rows = eq_table(Self::span(point, self.t)?);
                 let mut weights = [ZERO; BITS];
                 let low = weights.iter_mut().take(64).enumerate();
                 low.for_each(|(b, bit)| *bit = F128::from_raw(1 << b));
@@ -284,7 +290,7 @@ impl Coordinates {
             } => {
                 let rows = 1u64.checked_shl(self.t);
                 let first = rows.and_then(|rows| self.classes.checked_sub(rows));
-                let (terms, target) = self.run(self.span(point)?, first, *shift, ONE)?;
+                let (terms, target) = self.run(Self::span(point, self.t)?, first, *shift, ONE)?;
                 Ok(Form {
                     target,
                     ..bits(terms)
@@ -395,7 +401,8 @@ impl Coordinates {
                 bit,
                 shift,
             } => {
-                let rows = 1u64.checked_shl(self.t).ok_or(OpeningError::Layout)?;
+                let rows = 1u64.checked_shl(self.t + self.sheets);
+                let rows = rows.ok_or(OpeningError::Layout)?;
                 if *bit >= 64 || !fits(point, *len) || !cells.covers(*len, (2 * BITS, rows)) {
                     return Err(OpeningError::Layout);
                 }
@@ -454,9 +461,9 @@ impl Coordinates {
         }
     }
 
-    fn span<'p>(&self, point: &'p [F128]) -> Result<&'p [F128], OpeningError> {
+    fn span(point: &[F128], log_rows: u32) -> Result<&[F128], OpeningError> {
         let rows = point.len();
-        if u32::try_from(rows).ok() != Some(self.t) {
+        if u32::try_from(rows).ok() != Some(log_rows) {
             return Err(OpeningError::Row(rows));
         }
         Ok(point)

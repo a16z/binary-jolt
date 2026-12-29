@@ -158,7 +158,7 @@ type Source = (ProverState, MainRows);
 /// A committed private trace and what its opening needs: level 0's main rows
 /// and carried fields, a committed program's join with the static table, the
 /// later levels of the trace or the join's tail, an advised genesis's advice
-/// source, the shape that places the private fields, the plan's obligations and
+/// source, the schedule and coordinates of the private fields, the plan's obligations and
 /// the residual's claims, which the hiding sink sets. Only tests set `pack`,
 /// which changes the packing messages; it is the identity otherwise.
 pub struct TraceState {
@@ -167,7 +167,7 @@ pub struct TraceState {
     join: Option<PrivateJoin>,
     later: Vec<FreshLevel>,
     advice: Option<Source>,
-    shape: (Schedule, (u32, usize, u64, u64), usize),
+    at: (Schedule, Coordinates),
     claims: (Vec<ObligationId>, Claims),
     #[cfg(feature = "test-utils")]
     pack: fn(&mut [F128]),
@@ -194,8 +194,7 @@ impl TraceState {
             } => Some((static_state, statics.geometry)),
         };
         let (obligations, claims) = self.claims;
-        let (schedule, shape, private) = self.shape;
-        let at = Coordinates::new(&schedule, shape, private)?;
+        let (schedule, at) = self.at;
         let (main, carried) = self.values;
         let mut values = packed_rows(&main);
         values.extend(carried);
@@ -402,7 +401,6 @@ pub fn prove_changed<S: Sends<F128>>(
         (&plan, front.integer_pads()),
         &mut stream,
     )?;
-    let capacity = hidden.as_ref().map_or(0, HiddenAdvice::capacity);
     let masks = integer.zip(front.arithmetic());
     let masks = masks.map(|(pads, arithmetic)| Masks(pads, arithmetic.clone()));
     let advice = committed.map(|(_, _, source)| source);
@@ -412,7 +410,8 @@ pub fn prove_changed<S: Sends<F128>>(
     let record =
         |bytes: &[u8]| -> Result<Recorded, RecordError> { Ok(front.rows(&plan, bytes, &context)?) };
     let mut hiding = Hiding::with(record, &plan, (&pads, &cells), changes.0);
-    let private = (pads.len() + cells.len(), hiding.claims());
+    let at = front.coordinates(pads.len() + cells.len())?;
+    let claims = hiding.claims();
     let obligations = plan.obligations().to_vec();
     let commit = |rows: &[[u64; 4]], transcript: &mut BinaryJoltTranscript| {
         let schedule = front.schedule().clone();
@@ -426,14 +425,13 @@ pub fn prove_changed<S: Sends<F128>>(
         );
         let (frame, state, main) =
             committed.map_err(|e| BinaryJoltProverError::Scheme(Box::new(e)))?;
-        let (private, claims) = private;
         let state = TraceState {
             state,
             values: (main, carry),
             join,
             later,
             advice,
-            shape: (schedule, (layout.0, layout.1, capacity, layout.2), private),
+            at: (schedule, at),
             claims: (obligations, claims),
             #[cfg(feature = "test-utils")]
             pack: changes.1,

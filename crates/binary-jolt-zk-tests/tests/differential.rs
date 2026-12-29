@@ -60,6 +60,7 @@ use binary_jolt_verifier::transcript::{
 use binary_jolt_verifier::verifier::{
     replay_shape_in, replay_stages_in, ByteAdmission, Bytes, Single, VerifyRequest,
 };
+use binary_jolt_verifier::whir::error::WhirError;
 use binary_jolt_verifier::whir::lanes::{
     classes_allowance, crossing_pads, front_pads, PACKING_FIELDS,
 };
@@ -69,7 +70,7 @@ use binary_jolt_zk_common::rows::Event;
 use binary_jolt_zk_common::{AffineRow, ClearSends, EventId, Role, Sends, F128};
 use binary_jolt_zk_prover::residual::{cells, intermediates};
 use binary_jolt_zk_prover::{pads, BodyError, Hiding, RecordError, Seed, Streams, ZkDriver};
-use binary_jolt_zk_verifier::opening::{self, Coordinates, OpeningError};
+use binary_jolt_zk_verifier::opening::{self, OpeningError};
 use binary_jolt_zk_verifier::residual::{self, Grinds, Site};
 use binary_jolt_zk_verifier::rows::{Plan, Recorded};
 use binary_jolt_zk_verifier::{
@@ -573,8 +574,7 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
         assert_eq!(format!("{refused:?}"), format!("{shape:?}"));
         let t = u32::from(header.log_T.get());
         let span = t as usize;
-        let n_bc = verifier.program().metadata().geometry.log_K_bytecode();
-        let at = Coordinates::new(front.schedule(), (t, n_bc, 0, 0), 0).unwrap();
+        let at = front.coordinates(0).unwrap();
         let zero = F128::from_raw(0);
         let (points, column) = (vec![zero; span + 1], [zero; 8]);
         let read = |len: usize| TraceRead::Columns {
@@ -728,8 +728,15 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
                     (&five.preprocessing, &five.statement, Seed::new([7; 32]));
                 let refused =
                     binary_jolt_zk_prover::prove(zk, statement, &five.witness, &backend, seed);
-                let dead = "class 3 holds 5 live records under capacity 8";
-                assert_eq!(refused.err().unwrap().to_string(), dead);
+                let dead = matches!(
+                    refused.err(),
+                    Some(BodyError::DeadRecords {
+                        class: 3,
+                        live: 5,
+                        capacity: 8
+                    })
+                );
+                assert!(dead);
             }
             if !(configuration.zbc() || configuration.xgf128()) {
                 // At log_T 5 the host grinds, then sends log₂ 64 rounds of three fields
@@ -1025,11 +1032,11 @@ fn binary_fronts_overrunning_the_carry_are_refused() {
     }
 }
 
-// keep: (e) a placement of two sheets is refused at entry before any draw: two
-// Xgf128 multiplies beside full crossing classes at (log_T, n_bc, log_K_ram) =
-// (6, 6, 20) take a second sheet, whose selector the private opening does not read.
+// keep: (a) a placement of two committed sheets proves and verifies: two Xgf128
+// multiplies beside full crossing classes at (log_T, n_bc, log_K_ram) = (6, 6, 20)
+// take a second sheet, which the private opening reads.
 #[test]
-fn kind_8_refuses_a_second_sheet() {
+fn kind_8_proves_a_second_sheet() {
     let configuration = Configuration::RV64I.with(Addon::Zicclsm);
     let configuration = configuration.with(Addon::Xgf128);
     let mut words = [vec![asm::auipc(18, 1024)], vec![asm::ld(19, 18, 7); 32]].concat();
@@ -1050,7 +1057,31 @@ fn kind_8_refuses_a_second_sheet() {
     let two = prepare(&elf, configuration, mode, &[], (), memory, None, &admission);
     let (zk, statement, seed) = (&two.preprocessing, &two.statement, Seed::new([7; 32]));
     let backend = BinaryJoltBackend::optimized();
-    let refused = binary_jolt_zk_prover::prove(zk, statement, &two.witness, &backend, seed);
-    let sheets = matches!(refused, Err(BodyError::Entry(EntryError::Sheets(1))));
-    assert!(sheets, "{refused:?}");
+    let proof = binary_jolt_zk_prover::prove(zk, statement, &two.witness, &backend, seed);
+    let verifier = zk.verifier();
+    let digest = verifier.admission().selected_row().digest();
+    let context = Context::new(verifier, &digest, statement, AdvicePolicy::Forbid, 0);
+    verify(&proof.unwrap(), &context.unwrap(), verifier).unwrap();
+}
+
+// keep: (e) a placement on more sheets than the private schedules price is refused
+// at entry: at log_T 16, 2^15 records of the first Xbigint flavour take four
+// sheets, and no private trace schedule opens 2^18 rows.
+#[test]
+fn kind_8_refuses_unpriced_sheets() {
+    let configuration = Configuration::RV64I.with(Addon::M).with(Addon::Xbigint);
+    let (verifier, statement) = public_front(configuration, 2, 31);
+    let bigint = Reservation::new(RecordType::from_id(19).unwrap(), 1 << 15);
+    let reservations = Reservations::new([bigint.unwrap()]).unwrap();
+    let shape = (TraceExponent::try_from(16_u64).unwrap(), 31);
+    let refused = Front::new(&verifier, &statement, shape, reservations).err();
+    let missing = |e: &EntryError| {
+        let EntryError::Verifier(BinaryJoltVerifierError::Opening(e)) = e else {
+            return false;
+        };
+        let e = e.downcast_ref::<WhirError>();
+        matches!(e, Some(WhirError::MissingParameters { log_rows: 18, .. }))
+    };
+    let refused_unpriced = refused.as_ref().is_some_and(missing);
+    assert!(refused_unpriced, "{refused:?}");
 }

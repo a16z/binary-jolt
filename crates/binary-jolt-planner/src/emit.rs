@@ -177,12 +177,21 @@ fn row_json(row: &Row) -> Json {
         }
         RowId::Static { b_s } => fields.push(("b_s", int(b_s))),
         RowId::Snapshot { s } => fields.push(("s", int(s))),
-        RowId::Private { t, carry, mode } => fields.extend([
-            ("t", int(t)),
-            ("carry", int(carry)),
-            ("mode", Json::Str(mode.name().into())),
-            ("set_id", int(ZK_TRACE_SET)),
-        ]),
+        RowId::Private {
+            t,
+            carry,
+            mode,
+            sheets,
+        } => {
+            fields.extend([
+                ("t", int(t)),
+                ("carry", int(carry)),
+                ("mode", Json::Str(mode.name().into())),
+                ("set_id", int(ZK_TRACE_SET)),
+            ]);
+            // A one-sheet row omits its sheets, so its record keeps its earlier form.
+            fields.extend((sheets > 0).then(|| ("sheets", int(sheets))));
+        }
     }
     Json::Object(fields)
 }
@@ -386,6 +395,10 @@ pub(crate) fn parse_row(
                 mode: (CarryMode::ALL.into_iter())
                     .find(|m| m.name() == mode)
                     .ok_or_else(|| bad("unknown carry mode"))?,
+                sheets: match value.get("sheets") {
+                    None => 0,
+                    Some(_) => small(value, "sheets")?,
+                },
             }
         }
         Role::Trace if value.get("rate").is_some() => {
