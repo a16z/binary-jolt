@@ -328,7 +328,7 @@ fn increment_recovery_rejects_supplied_cached_mutated_and_foreign_projections() 
                 0 => {
                     *values = (0..cycles)
                         .map(|cycle| values.word(cycle).unwrap())
-                        .collect()
+                        .collect();
                 }
                 1 => {
                     let _ = values.as_slice().unwrap();

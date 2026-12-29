@@ -5,9 +5,7 @@ use binary_jolt_arith::{BitsRow, MemoryFamily};
 use binary_jolt_prover::error::BinaryJoltProverError;
 use binary_jolt_prover::prover::backend::MemoryBytecodeInputs;
 use binary_jolt_prover::prover::ClearSends;
-use binary_jolt_prover::stages::hosted::device::{
-    DeviceMemberTerminal, HostedDeviceSpec,
-};
+use binary_jolt_prover::stages::hosted::device::{DeviceMemberTerminal, HostedDeviceSpec};
 use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_prover::stages::memory::bytecode::queued_match;
 use binary_jolt_prover::state::{PortReplayState, ProofScope};

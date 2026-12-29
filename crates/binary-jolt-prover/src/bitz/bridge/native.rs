@@ -150,15 +150,14 @@ impl NativeColumns {
                 continue;
             }
             if let Some(field) = source.reflected([0, 1, 2]) {
-                let pairs = match &reflected {
-                    Some(pairs) => pairs,
-                    None => {
-                        let replay = precompile_cycles.ok_or_else(shape)?;
-                        reflected.insert(Arc::new(ReflectedPairs::from_precompile_cycles(
-                            Arc::clone(replay),
-                            cycles,
-                        )?))
-                    }
+                let pairs = if let Some(pairs) = &reflected {
+                    pairs
+                } else {
+                    let replay = precompile_cycles.ok_or_else(shape)?;
+                    reflected.insert(Arc::new(ReflectedPairs::from_precompile_cycles(
+                        Arc::clone(replay),
+                        cycles,
+                    )?))
                 };
                 out.sources.push(SourceColumn {
                     source,

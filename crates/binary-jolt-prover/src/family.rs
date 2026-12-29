@@ -916,9 +916,10 @@ impl FamilyWitness {
     /// Port calls for staging resident bigint port views, whether from a device-only
     /// chunk witness or a host-staged `BigintRecords` source.
     pub fn port_calls(&self) -> Option<&[PortCycle]> {
-        self.device_port_calls
-            .as_deref()
-            .or_else(|| self.bigint_records().map(|records| records.witness.port_calls()))
+        self.device_port_calls.as_deref().or_else(|| {
+            self.bigint_records()
+                .map(|records| records.witness.port_calls())
+        })
     }
 
     /// Builds a device-only family witness directly from compact executor sidecars.

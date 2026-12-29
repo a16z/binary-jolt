@@ -344,7 +344,7 @@ fn prove_device_checked<S: BitsCommitmentProver>(
     }
     let configuration = checked.layout().configuration();
     if witness.is_wide {
-        let trace = admission.device_trace::<u128>(witness);
+        let trace = WitnessAdmission::device_trace::<u128>(witness);
         let wide_backend = BinaryJoltBackend::optimized();
         if configuration.xbigint() {
             bigint::prove_checked::<S, BinaryJoltTranscript, u128, _>(
@@ -383,7 +383,7 @@ fn prove_device_checked<S: BitsCommitmentProver>(
             .into())
         }
     } else {
-        let trace = admission.device_trace::<u64>(witness);
+        let trace = WitnessAdmission::device_trace::<u64>(witness);
         if configuration.xbigint() {
             bigint::prove_checked::<S, BinaryJoltTranscript, u64, _>(
                 preprocessing,

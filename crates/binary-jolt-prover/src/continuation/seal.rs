@@ -1017,70 +1017,38 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
         let preprocessing = self.preprocessing;
         let backend = self.backend;
         let proving = self.proving;
-        let proof = match &mut self.advice {
-            Some(advice) => {
-                let common = Arc::clone(advice.execution.context());
-                if index >= common.n_max() as usize
-                    || (snapshot_out.is_some() && index + 1 >= common.n_max() as usize)
-                {
-                    return Err(ChunkingError::Dimension);
-                }
-                if index == 0 {
-                    let source = advice
-                        .source
-                        .take()
-                        .ok_or(ChunkingError::UnsupportedExecution)?;
-                    let genesis = source
-                        .genesis(Arc::clone(&common))
-                        .map_err(BinaryJoltProverError::from)?;
-                    let admission = match admission {
-                        Some(admission) => admission,
-                        None => match genesis.replay() {
-                            Some(replay) => {
-                                WitnessAdmission::admit_device_genesis(
-                                    preprocessing,
-                                    &statement,
-                                    &witness,
-                                    None,
-                                    replay,
-                                    &common,
-                                    None,
-                                )?
-                                .1
-                            }
-                            None => {
-                                WitnessAdmission::admit_device_resident_genesis(
-                                    preprocessing,
-                                    &statement,
-                                    &witness,
-                                    None,
-                                    &common,
-                                    None,
-                                )?
-                                .1
-                            }
-                        },
-                    };
-                    prove_device_genesis_in(
-                        preprocessing,
-                        &statement,
-                        &witness,
-                        &admission,
-                        &common,
-                        backend,
-                        proving,
-                        self.parameters,
-                        genesis,
-                        |_| {},
-                    )
-                } else {
-                    if advice.source.is_some() || advice.replay.is_some() {
-                        return Err(ChunkingError::UnsupportedExecution);
-                    }
-                    let admission = match admission {
-                        Some(admission) => admission,
+        let proof = if let Some(advice) = &mut self.advice {
+            let common = Arc::clone(advice.execution.context());
+            if index >= common.n_max() as usize
+                || (snapshot_out.is_some() && index + 1 >= common.n_max() as usize)
+            {
+                return Err(ChunkingError::Dimension);
+            }
+            if index == 0 {
+                let source = advice
+                    .source
+                    .take()
+                    .ok_or(ChunkingError::UnsupportedExecution)?;
+                let genesis = source
+                    .genesis(Arc::clone(&common))
+                    .map_err(BinaryJoltProverError::from)?;
+                let admission = match admission {
+                    Some(admission) => admission,
+                    None => match genesis.replay() {
+                        Some(replay) => {
+                            WitnessAdmission::admit_device_genesis(
+                                preprocessing,
+                                &statement,
+                                &witness,
+                                None,
+                                replay,
+                                &common,
+                                None,
+                            )?
+                            .1
+                        }
                         None => {
-                            WitnessAdmission::admit_device_imported(
+                            WitnessAdmission::admit_device_resident_genesis(
                                 preprocessing,
                                 &statement,
                                 &witness,
@@ -1090,46 +1058,70 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                             )?
                             .1
                         }
-                    };
-                    let imported = ImportedAdvice::new(Arc::clone(&common));
-                    prove_device_imported_in(
-                        preprocessing,
-                        &statement,
-                        &witness,
-                        &admission,
-                        &common,
-                        backend,
-                        proving,
-                        self.parameters,
-                        imported,
-                        |_| {},
-                    )
+                    },
+                };
+                prove_device_genesis_in(
+                    preprocessing,
+                    &statement,
+                    &witness,
+                    &admission,
+                    &common,
+                    backend,
+                    proving,
+                    self.parameters,
+                    genesis,
+                    |_| {},
+                )
+            } else {
+                if advice.source.is_some() || advice.replay.is_some() {
+                    return Err(ChunkingError::UnsupportedExecution);
                 }
-            }
-            None => {
                 let admission = match admission {
                     Some(admission) => admission,
                     None => {
-                        WitnessAdmission::admit_device_chunk(
+                        WitnessAdmission::admit_device_imported(
                             preprocessing,
                             &statement,
                             &witness,
+                            None,
+                            &common,
                             None,
                         )?
                         .1
                     }
                 };
-                prove_device_admitted_in(
+                let imported = ImportedAdvice::new(Arc::clone(&common));
+                prove_device_imported_in(
                     preprocessing,
                     &statement,
                     &witness,
                     &admission,
+                    &common,
                     backend,
                     proving,
                     self.parameters,
+                    imported,
                     |_| {},
                 )
             }
+        } else {
+            let admission = match admission {
+                Some(admission) => admission,
+                None => {
+                    WitnessAdmission::admit_device_chunk(preprocessing, &statement, &witness, None)?
+                        .1
+                }
+            };
+            prove_device_admitted_in(
+                preprocessing,
+                &statement,
+                &witness,
+                &admission,
+                backend,
+                proving,
+                self.parameters,
+                |_| {},
+            )
         }?;
         Ok((ChunkProof { statement, proof }, snapshot_out))
     }

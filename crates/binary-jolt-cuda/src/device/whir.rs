@@ -61,12 +61,13 @@ use self::grind::grind_on;
 pub(crate) use self::grind::GRIND_FIELDS;
 #[cfg(feature = "cuda")]
 pub(crate) use self::ingress::{
-    overlay_band_jobs, spawn_staged_ingress, stage_rows_compact_or_staged, PendingIngress,
-    ReduceGate, StagedIngress, StagedIngressTarget,
+    spawn_staged_ingress, stage_rows_compact_or_staged, PendingIngress, ReduceGate, StagedIngress,
+    StagedIngressTarget,
 };
 use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
 pub(super) use self::levels::OpeningPlan;
+pub(crate) use self::overlay::overlay_band_jobs;
 use self::resident::ResidentLevelZero;
 use self::stream::{run, Stream};
 use crate::device::context::lock;
@@ -483,20 +484,6 @@ pub(crate) fn stage_rows(
     Ok(claimed)
 }
 
-#[cfg(not(feature = "cuda"))]
-pub(crate) fn overlay_band_jobs(
-    _ctx: &ProofContext,
-    _offset: u64,
-    _native_rows: usize,
-    _total_rows: usize,
-    _scratch: &crate::device::DeviceTable<u64>,
-    _jobs: &[binary_jolt_prover::family::BandJob<'_>],
-) -> Result<(), FoldedWhirError> {
-    Err(FoldedWhirError::Gpu(GpuError::NoDevice(
-        crate::device::CudaFault::new("bjg_ingress_overlay_rect", crate::device::ffi::unlinked()),
-    )))
-}
-
 fn tile_rows_for(cycles: usize, upload_bytes: usize) -> Option<usize> {
     if cycles < MIN_COMPACT_CYCLES || !cycles.is_power_of_two() {
         return None;
@@ -847,6 +834,7 @@ mod kernels;
 mod launch;
 mod layout;
 mod levels;
+mod overlay;
 mod resident;
 pub(crate) mod snapshot;
 pub(in crate::device) mod static_rows;

@@ -430,7 +430,11 @@ impl CudaSession<'_> {
         if !checked.families().has_bigint_records() {
             return Ok(None);
         }
-        if !self.binding.as_ref().is_some_and(|binding| binding.is_live()) {
+        if !self
+            .binding
+            .as_ref()
+            .is_some_and(|binding| binding.is_live())
+        {
             return Err(device(MissingPlacement));
         }
         if family.port_calls().is_none() {

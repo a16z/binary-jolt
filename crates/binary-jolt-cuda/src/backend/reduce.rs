@@ -360,7 +360,8 @@ impl CudaSession<'_> {
         ) {
             return None;
         }
-        let total_rows = 1_usize.checked_shl(u32::try_from(checked.families().placement().log_rows()).ok()?)?;
+        let total_rows =
+            1_usize.checked_shl(u32::try_from(checked.families().placement().log_rows()).ok()?)?;
         let staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
         let rows = staged.as_ref().filter(|rows| {
             rows.holds_witness(self.context.whir_workspace(), inputs.witness, total_rows)

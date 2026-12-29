@@ -869,10 +869,7 @@ impl WitnessAdmission {
         )?)
     }
 
-    pub(super) fn device_trace<'a, D: DigitWord>(
-        &self,
-        witness: &'a DeviceChunkWitness,
-    ) -> TraceRef<'a, D> {
+    pub(super) fn device_trace<D: DigitWord>(witness: &DeviceChunkWitness) -> TraceRef<'_, D> {
         TraceRef::device_only(witness)
     }
 

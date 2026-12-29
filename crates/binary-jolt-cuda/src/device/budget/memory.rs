@@ -86,7 +86,7 @@ impl Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::device::fits;
+    use crate::device::{fits, BITZ_FRONT};
     use std::error::Error;
 
     // keep: (b) a strict stream declares its RAM trace before the cut's BitZ scratch

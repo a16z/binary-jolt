@@ -48,7 +48,10 @@ impl<'a> ResidentTraceRows<'a> {
         claim: &'a RowsClaim,
         expected_rows: usize,
     ) -> Result<Self, FoldedWhirError> {
-        if !claim.claim.staged.load(std::sync::atomic::Ordering::Acquire)
+        if !claim
+            .claim
+            .staged
+            .load(std::sync::atomic::Ordering::Acquire)
             || !claim.belongs_to(ctx.whir_workspace())
         {
             return Err(FoldedWhirError::Binding);

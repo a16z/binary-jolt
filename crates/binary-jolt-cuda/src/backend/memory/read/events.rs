@@ -114,10 +114,9 @@ impl CudaSession<'_> {
                         let pool_dispatch = dispatch.clone();
                         pool_scope.spawn(move |_| {
                             tracing::dispatcher::with_default(&pool_dispatch, || {
-                                let _span = tracing::info_span!(
-                                    "cuda.memory.read.precompute.digest"
-                                )
-                                .entered();
+                                let _span =
+                                    tracing::info_span!("cuda.memory.read.precompute.digest")
+                                        .entered();
                                 *slot = RamDigest::prepare(initial_ram);
                             });
                         });
@@ -129,9 +128,8 @@ impl CudaSession<'_> {
                             .name("read-precompute-0".into())
                             .spawn_scoped(os_scope, || {
                                 tracing::dispatcher::with_default(&dispatch, || {
-                                    let _span =
-                                        tracing::info_span!("cuda.memory.read.precompute")
-                                            .entered();
+                                    let _span = tracing::info_span!("cuda.memory.read.precompute")
+                                        .entered();
                                     encode_two_core(&reader, plan, scratch, &dispatch)
                                 })
                             });
@@ -236,6 +234,13 @@ struct EncodeState {
     deltas: Vec<u64>,
     calls: Vec<(PortCall, u32)>,
     counts: RamPortCounts,
+}
+
+struct DeviceRecordCursor<'a> {
+    straddles: &'a [DeviceStraddle],
+    port_calls: &'a [PortCycle],
+    straddle_idx: usize,
+    port_idx: usize,
 }
 
 impl EncodeState {
@@ -347,10 +352,7 @@ impl EncodeState {
 
     fn encode_device_record(
         &mut self,
-        straddles: &[DeviceStraddle],
-        port_calls: &[PortCycle],
-        straddle_idx: &mut usize,
-        port_idx: &mut usize,
+        cursor: &mut DeviceRecordCursor<'_>,
         family: &RamPortFamily,
         cycle: usize,
         words: &[RamPortWord],
@@ -362,8 +364,11 @@ impl EncodeState {
             let [low, high] = words else {
                 return Err(invalid().into());
             };
-            let entry = straddles.get(*straddle_idx).ok_or_else(invalid)?;
-            *straddle_idx += 1;
+            let entry = cursor
+                .straddles
+                .get(cursor.straddle_idx)
+                .ok_or_else(invalid)?;
+            cursor.straddle_idx += 1;
             let kind = kind_from_code(entry.kind_code).ok_or_else(invalid)?;
             let offset = entry.offset;
             if entry.cycle as usize != cycle
@@ -388,8 +393,11 @@ impl EncodeState {
                 high.access.delta().unwrap_or(0),
             ]
         } else {
-            let entry = port_calls.get(*port_idx).ok_or(RamPortError::Shape)?;
-            *port_idx += 1;
+            let entry = cursor
+                .port_calls
+                .get(cursor.port_idx)
+                .ok_or(RamPortError::Shape)?;
+            cursor.port_idx += 1;
             if entry.cycle != cycle {
                 return Err(RamPortError::Shape.into());
             }
@@ -494,8 +502,12 @@ pub(crate) fn encode_device_reusing(
     }
     let mut state = EncodeState::new(witness.layout().configuration(), plan, records, deltas);
     let mut ranks = vec![0; plan.families().len()];
-    let mut straddle_idx = 0;
-    let mut port_idx = 0;
+    let mut cursor = DeviceRecordCursor {
+        straddles,
+        port_calls,
+        straddle_idx: 0,
+        port_idx: 0,
+    };
     for (cycle, words) in events.records() {
         let id = words.first().ok_or(RamPortError::Shape)?.id;
         let (family, rank) = plan
@@ -508,18 +520,9 @@ pub(crate) fn encode_device_reusing(
             return Err(RamPortError::Shape.into());
         }
         *rank += 1;
-        state.encode_device_record(
-            straddles,
-            port_calls,
-            &mut straddle_idx,
-            &mut port_idx,
-            family,
-            cycle,
-            words,
-            id,
-        )?;
+        state.encode_device_record(&mut cursor, family, cycle, words, id)?;
     }
-    if straddle_idx != straddles.len() || port_idx != port_calls.len() {
+    if cursor.straddle_idx != straddles.len() || cursor.port_idx != port_calls.len() {
         return Err(RamPortError::Shape.into());
     }
     finish_head(HeadHalf { state, ranks }).map_err(|(err, _)| err)

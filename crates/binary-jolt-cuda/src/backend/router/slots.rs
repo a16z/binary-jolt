@@ -189,8 +189,7 @@ fn has_device_only_prefix(members: &[Box<dyn HostedProver>]) -> bool {
         matches!(
             member.device_spec(),
             Some(
-                HostedDeviceSpec::ResidentBigintPrefix(_)
-                    | HostedDeviceSpec::DevicePrefixGather(_)
+                HostedDeviceSpec::ResidentBigintPrefix(_) | HostedDeviceSpec::DevicePrefixGather(_)
             )
         )
     })
@@ -389,10 +388,8 @@ impl SlotsLayout {
                 prefix_members,
                 prefix_pairs,
             )?;
-            let gather_scratch = shape.table::<u64>(
-                DEVICE_GATHER_SCRATCH_WORDS,
-                ROUTER_SLOTS..=ROUTER_SLOTS,
-            )?;
+            let gather_scratch =
+                shape.table::<u64>(DEVICE_GATHER_SCRATCH_WORDS, ROUTER_SLOTS..=ROUTER_SLOTS)?;
             (Some(job), Some(gather_scratch))
         };
         Ok(Self {
@@ -479,9 +476,7 @@ impl CudaSession<'_> {
         if !cfg!(feature = "cuda") {
             return Err(self.fail_device_stage(BATCH));
         }
-        let scratch_id = layout
-            .gather_scratch
-            .ok_or_else(|| device(shape_error()))?;
+        let scratch_id = layout.gather_scratch.ok_or_else(|| device(shape_error()))?;
         let ctx = self.context();
         let trace_layout = checked.layout();
         let sheets = 1_u32
@@ -638,13 +633,12 @@ impl CudaSession<'_> {
                                 index: index_u64,
                             }
                         })?;
-                        let row = bytecode
-                            .get(index)
-                            .filter(|r| r.variant.is_some())
-                            .ok_or(BinaryJoltProverError::InvalidBytecode {
+                        let row = bytecode.get(index).filter(|r| r.variant.is_some()).ok_or(
+                            BinaryJoltProverError::InvalidBytecode {
                                 cycle,
                                 index: index_u64,
-                            })?;
+                            },
+                        )?;
                         *value = match field {
                             FetchedField::Branch => {
                                 u64::from(row.variant.is_some_and(|v| v.branch().is_some()))

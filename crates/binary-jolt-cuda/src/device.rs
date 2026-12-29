@@ -19,6 +19,8 @@ mod table;
 pub mod telemetry;
 #[cfg(not(feature = "cuda"))]
 pub(crate) use ffi::unlinked as resident_unlinked;
+#[cfg(all(feature = "test-utils", feature = "cuda"))]
+pub(crate) use ffi::vram;
 #[cfg(feature = "cuda")]
 pub(crate) use telemetry::called as count_launch;
 #[cfg(feature = "cuda")]

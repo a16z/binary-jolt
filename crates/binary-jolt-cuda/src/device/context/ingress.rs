@@ -1,5 +1,6 @@
 //! Pipelined copy-and-compute staging for on-card trace ingress.
 
+#[cfg(feature = "cuda")]
 use rayon::prelude::*;
 
 use super::*;
@@ -21,6 +22,7 @@ impl ProofContext {
     /// Opens a pipelined compact ingress into `[offset .. offset + total_bytes)`
     /// using two `slot_bytes` scratch buffers inside
     /// `[scratch_offset .. scratch_offset + 2 * slot_bytes)`.
+    #[cfg(feature = "cuda")]
     pub(crate) fn begin_compact_ingress(
         &self,
         offset: u64,
@@ -129,6 +131,7 @@ impl ProofContext {
     /// after `device.compute` only when `order_copy` is true (i.e. when the
     /// staged slice lies below `device.plan.bytes()` and a later copy-stream
     /// upload could overlap it).
+    #[cfg(feature = "cuda")]
     pub(crate) fn expand_staged_ingress(
         &self,
         order_copy: bool,
@@ -213,6 +216,7 @@ impl ProofContext {
 
     /// Drains `device.staging.stream` when a pre-staged payload is discarded
     /// on fallback, ensuring no background H2D overlaps later arena writes.
+    #[cfg(feature = "cuda")]
     pub(crate) fn drain_staged_ingress(&self) -> Result<(), GpuError> {
         self.selected(|device, state| {
             if device.staging.stream.is_null() {
@@ -376,6 +380,7 @@ impl CompactIngressPipe<'_> {
     /// Waits for all prior compute work on the scratch slots, then streams
     /// `bytes` verbatim into `[dst_offset .. dst_offset + bytes.len())` on
     /// `device.copy` and orders subsequent compute after the final DMA.
+    #[cfg(feature = "cuda")]
     pub(crate) fn stream_verbatim(
         &mut self,
         dst_offset: u64,

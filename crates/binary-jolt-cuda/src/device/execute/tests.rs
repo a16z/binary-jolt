@@ -642,6 +642,7 @@ fn port_unpacking_and_selector_finalization() {
 #[expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
+    clippy::panic,
     reason = "device parity fixture builds a valid mixed-family ELF and compares every sidecar against CPU trace.expand"
 )]
 fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {

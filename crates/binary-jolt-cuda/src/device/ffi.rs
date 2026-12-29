@@ -41,7 +41,7 @@ pub(crate) fn unlinked() -> Status {
 }
 
 #[cfg(all(feature = "test-utils", any(feature = "cuda", test)))]
-pub(super) mod vram;
+pub(crate) mod vram;
 #[cfg(all(feature = "cuda", feature = "test-utils"))]
 use vram::{Call, ENABLED as VRAM_ENABLED};
 
@@ -135,6 +135,10 @@ cuda_api! {
     "bjg_outer_rows" => fn bjg_outer_rows(args: *const RowArgs, stream: Handle);
     "bjg_outer_decode" => fn bjg_outer_decode(args: *const DecodeArgs, stream: Handle);
     "binary_jolt_launch_image" => fn bjg_image(stream: Handle, args: *const ImageArgs);
+    "bjg_execute_segments" => fn bjg_execute_segments(args: *const c_void, stream: Handle);
+    "bjg_gather_native_source" => fn bjg_gather_native_source(args: *const c_void, stream: Handle);
+    "bjg_ingress_fill_row" => fn bjg_ingress_fill_row(args: *const c_void, stream: Handle);
+    "bjg_ingress_overlay_rect" => fn bjg_ingress_overlay_rect(args: *const c_void, stream: Handle);
     #[cfg(feature = "cuda")]
     "binary_jolt_m_records_launch" => fn binary_jolt_m_records_launch(args: *const c_void, stream: Handle);
     #[cfg(feature = "cuda")]

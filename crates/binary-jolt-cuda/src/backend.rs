@@ -89,6 +89,7 @@ use self::continuation::SnapshotRegistry;
 use self::memory::{MemoryState, ReadPorts};
 use self::pcs::{scheme, CudaAuxiliaryCommitted, StagedRows};
 use crate::capability::{strict_release_configuration_capability, virtual_operand_capability};
+use crate::device::execute::{execute_segments_on_context, ExecChunkInput, ExecProgram};
 use crate::device::schedule::bigint::{
     BigintScheduleError, ResidentArithmetic, ResidentBigintPortView, ResidentBigintSession,
     ResidentBridge,
@@ -102,8 +103,6 @@ use crate::device::schedule::router_cycles::bridge::{
 use crate::device::schedule::router_slots::{
     CrossingMaps, ResidentGatherPlan, ResidentPrefixTables,
 };
-use crate::device::execute::{execute_segments_on_context, ExecChunkInput, ExecProgram};
-use crate::device::{TraceOrigin, TraceRows as ExpandedTraceRows};
 use crate::device::schedule::ScheduleError;
 use crate::device::telemetry::{self, Execution, Observation, Phase, ProofExecution, Stage};
 use crate::device::whir::{
@@ -117,6 +116,7 @@ use crate::device::{
     fits, ArenaPlan, Device, DeviceHandles, DeviceTelemetry, EarlyPrebuildSlot, ExpandedTrace,
     GpuError, HostScratch, OpError, ProgramStatics, ProofContext, Shape, StreamInputs,
 };
+use crate::device::{TraceOrigin, TraceRows as ExpandedTraceRows};
 use crate::{CapabilityMiss, CudaError};
 use binary_jolt_verifier::bitz::bridge::claims::SourceGather;
 
@@ -544,7 +544,11 @@ pub struct ProofBinding {
 
 impl ProofBinding {
     pub(super) fn is_live(&self) -> bool {
-        self.device_only || self.rows.as_ref().is_some_and(|rows| rows.strong_count() != 0)
+        self.device_only
+            || self
+                .rows
+                .as_ref()
+                .is_some_and(|rows| rows.strong_count() != 0)
     }
 }
 
@@ -933,7 +937,8 @@ impl CudaSession<'_> {
                 return Err(device(FoldedWhirError::Claimed));
             }
         }
-        let claimed = ClaimedRows::claim(self.context.whir_workspace(), total_rows).map_err(device)?;
+        let claimed =
+            ClaimedRows::claim(self.context.whir_workspace(), total_rows).map_err(device)?;
         #[cfg(any(test, feature = "test-utils"))]
         let diag = self.diagnostic();
         #[cfg(not(any(test, feature = "test-utils")))]
@@ -955,7 +960,10 @@ impl CudaSession<'_> {
             })
         });
         let output = exec_result.map_err(device)?;
-        let exec_h2d_bytes = exec_events.iter().map(|event| event.traffic.h2d_bytes).sum();
+        let exec_h2d_bytes = exec_events
+            .iter()
+            .map(|event| event.traffic.h2d_bytes)
+            .sum();
         let cycles = chunk.cycles() as usize;
         let native_rows = cycles
             .checked_mul(if program.two_sheets() { 2 } else { 1 })

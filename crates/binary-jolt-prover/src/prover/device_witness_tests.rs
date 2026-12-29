@@ -1,8 +1,6 @@
 #![expect(
     clippy::unwrap_used,
-    clippy::expect_used,
     clippy::indexing_slicing,
-    clippy::too_many_arguments,
     reason = "test fixtures fail by panicking on unexpected errors"
 )]
 
@@ -37,6 +35,7 @@ use binary_jolt_kernels::memory::ports::RamPortAccess;
 use binary_jolt_kernels::source::layout::TraceLayout;
 use binary_jolt_trace::preprocess_with_configuration;
 use binary_jolt_tracer::{BinaryJoltProgram, SourceTracerBackend};
+use binary_jolt_transcript::schedule::Output;
 use binary_jolt_verifier::admission::descriptor::rows::{self, RV64IM_ALL_XBIGINT};
 use binary_jolt_verifier::admission::descriptor::DomainError;
 use binary_jolt_verifier::admission::wire_bound::BackendWireBound;
@@ -47,11 +46,12 @@ use binary_jolt_verifier::commitment::{
     BitsCommitmentScheme, BitsGeometry, BitsOpening, CommittedInput, OpeningRequest,
     StaticGeometry, StaticOpening,
 };
-use binary_jolt_verifier::error::BinaryJoltVerifierError;
+use binary_jolt_verifier::error::{BinaryJoltVerifierError, ProofDecodeError};
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::program::{MachineConfig, ProgramMode};
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::statement::{FamilyDescriptor, Statement, TraceExponent};
+use binary_jolt_verifier::transcript::PreparedTranscript;
 use binary_jolt_verifier::whir::{merkle::MerkleScratch, params::TraceOpening, WhirBits};
 use common::constants::RAM_START_ADDRESS;
 use common::jolt_device::{JoltDevice, MemoryConfig};
@@ -604,7 +604,7 @@ impl BitsCommitmentProver for ZkTestBits {
     type DispatchState = TransparentState;
     type StaticProverState = TransparentStaticState;
 
-    fn transcript_parameter_set(_: &Self::TraceParameters) -> u8 {
+    fn transcript_parameter_set(_params: &Self::TraceParameters) -> u8 {
         128
     }
     fn verifier_setup(setup: &Self::ProverSetup) -> &Self::VerifierSetup {
@@ -788,10 +788,9 @@ where
 #[test]
 fn device_only_rejects_zero_knowledge() {
     let (prep, statement, witness) = minimal_device_fixture::<ZkTestBits>(Configuration::RV64I);
-    let err = match WitnessAdmission::admit_device_chunk(&prep, &statement, &witness, None) {
-        Err(err) => err,
-        Ok(_) => panic!("expected ZK rejection at device admission"),
-    };
+    let err = WitnessAdmission::admit_device_chunk(&prep, &statement, &witness, None)
+        .err()
+        .unwrap();
     assert!(
         matches!(
             err,

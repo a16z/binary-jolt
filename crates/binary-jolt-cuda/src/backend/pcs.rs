@@ -457,7 +457,9 @@ impl CudaSession<'_> {
         if resident.host.is_some() || !resident.claimed.belongs_to(self.context.whir_workspace()) {
             return Err(scheme(FoldedWhirError::Binding));
         }
-        let proof_id = resident.proof.ok_or_else(|| scheme(FoldedWhirError::Binding))?;
+        let proof_id = resident
+            .proof
+            .ok_or_else(|| scheme(FoldedWhirError::Binding))?;
         let binding = self
             .proofs
             .lock()

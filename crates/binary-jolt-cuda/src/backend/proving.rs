@@ -706,7 +706,7 @@ impl ProvingBackend for CudaSession<'_> {
                 self.measure(0, || {
                     let _span = tracing::info_span!("cuda.ingress.overlay").entered();
                     #[cfg(all(feature = "test-utils", feature = "cuda"))]
-                    crate::device::ffi::vram::mark(
+                    crate::device::vram::mark(
                         "ingress",
                         self.context.device().copy.addr(),
                         self.context.scratch().addr(),

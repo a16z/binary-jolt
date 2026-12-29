@@ -35,13 +35,12 @@ use thiserror::Error;
 use crate::device::context::ProofContext;
 use crate::device::error::{GpuError, OpError};
 use crate::device::expand::{ConstantSuffix, ExpandLayout, StreamInputs};
-#[cfg(not(feature = "cuda"))]
-use crate::device::ffi::ERROR_NO_DEVICE;
 use crate::device::ffi::{
-    cuda_event_create_with_flags, cuda_event_destroy, cuda_event_elapsed_time, cuda_event_record,
-    cuda_event_synchronize, cuda_free, cuda_malloc, cuda_memcpy, cuda_memset_async,
-    cuda_set_device, cuda_stream_create_with_flags, cuda_stream_destroy, cuda_stream_synchronize,
-    Handle, Status, MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE, STREAM_NON_BLOCKING, SUCCESS,
+    bjg_execute_segments, bjg_gather_native_source, cuda_event_create_with_flags,
+    cuda_event_destroy, cuda_event_elapsed_time, cuda_event_record, cuda_event_synchronize,
+    cuda_free, cuda_malloc, cuda_memcpy, cuda_memset_async, cuda_set_device,
+    cuda_stream_create_with_flags, cuda_stream_destroy, cuda_stream_synchronize, Handle, Status,
+    MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE, STREAM_NON_BLOCKING, SUCCESS,
 };
 use crate::device::plan::TableId;
 use crate::device::schedule::ram::{RamTrace, MAX_POINT_BITS};
@@ -60,32 +59,6 @@ const EXEC_THREADS: u32 = 64;
 const MAX_CYCLES: u32 = 1_u32 << LOG_T_MAX;
 const INST_FLAG_STORE: u8 = 1 << 0;
 const INST_FLAG_SELF_JUMP_CONTINUES: u8 = 1 << 2;
-
-#[cfg(feature = "cuda")]
-mod raw {
-    use super::{ExecArgs, GatherSourceArgs, Handle, Status};
-    extern "C" {
-        pub(super) fn bjg_execute_segments(args: *const ExecArgs, stream: Handle) -> Status;
-        pub(super) fn bjg_gather_native_source(
-            args: *const GatherSourceArgs,
-            stream: Handle,
-        ) -> Status;
-    }
-}
-
-unsafe fn call_execute_segments(args: *const ExecArgs, stream: Handle) -> Status {
-    #[cfg(feature = "cuda")]
-    {
-        crate::device::telemetry::called("bjg_execute_segments");
-        // SAFETY: forwarded from caller's validated device pointers.
-        unsafe { raw::bjg_execute_segments(args, stream) }
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (args, stream);
-        ERROR_NO_DEVICE
-    }
-}
 
 const GATHER_KIND_WORD: u32 = 0;
 const GATHER_KIND_BIT: u32 = 1;
@@ -112,24 +85,6 @@ struct GatherSourceArgs {
     pad: u32,
 }
 const _: () = assert!(size_of::<GatherSourceArgs>() == 80);
-
-/// Launches `bjg_gather_native_source` on `stream`.
-///
-/// # Safety
-/// Every non-null pointer in `args` must address live device memory for the launch.
-unsafe fn call_gather_native_source(args: *const GatherSourceArgs, stream: Handle) -> Status {
-    #[cfg(feature = "cuda")]
-    {
-        crate::device::telemetry::called("bjg_gather_native_source");
-        // SAFETY: forwarded from caller's validated device pointers.
-        unsafe { raw::bjg_gather_native_source(args, stream) }
-    }
-    #[cfg(not(feature = "cuda"))]
-    {
-        let _ = (args, stream);
-        ERROR_NO_DEVICE
-    }
-}
 
 /// Dense device opcode table mirroring `bjc::exec::ExecOp` in `types.cuh`.
 #[repr(u8)]
@@ -1650,6 +1605,8 @@ impl ExecChunkInput {
             if idx == 0 {
                 tape_origin = entry.tape_cursor;
                 checkpoints.push(entry);
+            } else if checkpoints.last() != Some(&entry) {
+                return Err(ExecError::Geometry("non-contiguous planned fragments"));
             }
             checkpoints.push(exit);
 
@@ -2396,7 +2353,7 @@ impl DeviceExecutor {
             d_selector_counts.zero_async(cuda.stream)?;
             // SAFETY: all pointers inside `args` refer to live device allocations sized for `args`.
             check_cuda("bjg_execute_segments(warmup)", unsafe {
-                call_execute_segments(&raw const args, cuda.stream)
+                bjg_execute_segments((&raw const args).cast(), cuda.stream)
             })?;
             // SAFETY: `cuda.stream` is a live stream on the active device.
             check_cuda("cudaStreamSynchronize", unsafe {
@@ -2418,7 +2375,7 @@ impl DeviceExecutor {
                 d_selector_counts.zero_async(cuda.stream)?;
                 check_cuda(
                     "bjg_execute_segments",
-                    call_execute_segments(&raw const args, cuda.stream),
+                    bjg_execute_segments((&raw const args).cast(), cuda.stream),
                 )?;
                 check_cuda(
                     "cudaEventRecord(stop)",
@@ -2555,7 +2512,11 @@ impl ScratchBump {
         Ok(start)
     }
 
-    fn alloc_typed<T>(&mut self, count: usize, label: &'static str) -> Result<(usize, usize), ExecError> {
+    fn alloc_typed<T>(
+        &mut self,
+        count: usize,
+        label: &'static str,
+    ) -> Result<(usize, usize), ExecError> {
         let bytes = count
             .checked_mul(size_of::<T>())
             .ok_or(ExecError::Overflow(label))?;
@@ -2618,7 +2579,9 @@ pub(crate) fn execute_segments_on_context(
     let native_rows = cycles
         .checked_mul(if program.two_sheets { 2 } else { 1 })
         .ok_or(ExecError::Overflow("native_rows"))?;
-    if total_rows < native_rows || whir::rows_offset(&ctx.device().plan, total_rows) != Some(rows_offset) {
+    if total_rows < native_rows
+        || whir::rows_offset(&ctx.device().plan, total_rows) != Some(rows_offset)
+    {
         return Err(ExecError::Geometry("committed rows offset mismatch"));
     }
     let word_count = if program.zicclsm { 8 } else { 6 };
@@ -2632,8 +2595,8 @@ pub(crate) fn execute_segments_on_context(
     let prog_u64 = unsafe {
         std::slice::from_raw_parts(program.instructions.as_ptr().cast::<u64>(), prog_u64_len)
     };
-    let prog_tbl = match stream {
-        Some(cache) => cache
+    let prog_tbl = if let Some(cache) = stream {
+        cache
             .exec_program
             .get(ctx, layout.exec_program(), prog_u64, |id| {
                 let tbl = ctx.reserve(id, prog_u64.len().max(1))?;
@@ -2641,14 +2604,13 @@ pub(crate) fn execute_segments_on_context(
                     ctx.write_host_at(&tbl, 0, prog_u64)?;
                 }
                 Ok(tbl)
-            })?,
-        None => {
-            let tbl = ctx.reserve(layout.exec_program(), prog_u64.len().max(1))?;
-            if !prog_u64.is_empty() {
-                ctx.write_host_at(&tbl, 0, prog_u64)?;
-            }
-            tbl.into_read_only()
+            })?
+    } else {
+        let tbl = ctx.reserve(layout.exec_program(), prog_u64.len().max(1))?;
+        if !prog_u64.is_empty() {
+            ctx.write_host_at(&tbl, 0, prog_u64)?;
         }
+        tbl.into_read_only()
     };
 
     // Reserve resident output tables (`words`, `index`, and optional `ram_trace`).
@@ -2672,10 +2634,12 @@ pub(crate) fn execute_segments_on_context(
         .ok_or(ExecError::Overflow("exec_scratch bytes"))?;
     let mut bump = ScratchBump::new(scratch_bytes);
 
-    let (ckpt_off, _) = bump.alloc_typed::<ExecCheckpoint>(chunk.checkpoints.len(), "checkpoints")?;
+    let (ckpt_off, _) =
+        bump.alloc_typed::<ExecCheckpoint>(chunk.checkpoints.len(), "checkpoints")?;
     let (seg_off, _) = bump.alloc_typed::<ExecSegment>(chunk.segments.len(), "segments")?;
     let (tape_off, tape_bytes) = bump.alloc_typed::<u64>(chunk.tape.len(), "tape")?;
-    let (ports_off, ports_bytes) = bump.alloc_typed::<ExecPortRecord>(chunk.ports.len(), "ports")?;
+    let (ports_off, ports_bytes) =
+        bump.alloc_typed::<ExecPortRecord>(chunk.ports.len(), "ports")?;
     let (post_off, post_bytes) = bump.alloc_typed::<u64>(chunk.post_words.len(), "post_words")?;
     let (exp_off, exp_bytes) =
         bump.alloc_typed::<ExecRecordExpect>(chunk.expected_records.len(), "expected_records")?;
@@ -2752,7 +2716,8 @@ pub(crate) fn execute_segments_on_context(
         Some(tbl) => tbl.device_mut().cast::<u64>(),
         None => ptr_at(fallback_ram_off, fallback_ram_bytes).cast::<u64>(),
     };
-    let rows_start = usize::try_from(rows_offset).map_err(|_| ExecError::Overflow("rows_offset"))?;
+    let rows_start =
+        usize::try_from(rows_offset).map_err(|_| ExecError::Overflow("rows_offset"))?;
     let bits0 = ctx
         .device()
         .arena
@@ -2770,16 +2735,26 @@ pub(crate) fn execute_segments_on_context(
 
     let ptrs = ExecLaunchPointers {
         program: prog_tbl.device().cast::<ExecInst>(),
-        checkpoints: base_scratch.wrapping_byte_add(ckpt_off).cast::<ExecCheckpoint>(),
-        segments: base_scratch.wrapping_byte_add(seg_off).cast::<ExecSegment>(),
+        checkpoints: base_scratch
+            .wrapping_byte_add(ckpt_off)
+            .cast::<ExecCheckpoint>(),
+        segments: base_scratch
+            .wrapping_byte_add(seg_off)
+            .cast::<ExecSegment>(),
         tape: ptr_at(tape_off, tape_bytes).cast::<u64>(),
         ports: ptr_at(ports_off, ports_bytes).cast::<ExecPortRecord>(),
         post_words: ptr_at(post_off, post_bytes).cast::<u64>(),
         expected_records: ptr_at(exp_off, exp_bytes).cast::<ExecRecordExpect>(),
-        record_scratch: base_scratch.wrapping_byte_add(rec_scratch_off).cast::<u16>(),
+        record_scratch: base_scratch
+            .wrapping_byte_add(rec_scratch_off)
+            .cast::<u16>(),
         boundaries: ptr_at(bound_off, bound_bytes).cast::<ExecBoundary>(),
-        fault: base_scratch.wrapping_byte_add(fault_off).cast::<ExecFault>(),
-        stats: base_scratch.wrapping_byte_add(stats_off).cast::<ExecStats>(),
+        fault: base_scratch
+            .wrapping_byte_add(fault_off)
+            .cast::<ExecFault>(),
+        stats: base_scratch
+            .wrapping_byte_add(stats_off)
+            .cast::<ExecStats>(),
         words: word_ptrs,
         digits_lo: ptr::null_mut(),
         digits_hi: ptr::null_mut(),
@@ -2804,14 +2779,18 @@ pub(crate) fn execute_segments_on_context(
             .chain(ram_trace_tbl.as_ref().map(|tbl| &tbl.lease));
         ctx.launch_leases("bjg_execute_segments", leases, |stream| {
             // SAFETY: every pointer in `args` lies in a leased table above or in `committed rows`.
-            unsafe { call_execute_segments(&raw const args, stream) }
+            unsafe { bjg_execute_segments((&raw const args).cast(), stream) }
         })?;
     }
 
     let (m_ops, raw_ports, straddles, binary_ops, raw_selectors) = {
         let _dl = tracing::info_span!("cuda.exec.segments.download").entered();
         let mut fault = ExecFault::default();
-        ctx.read_host_bytes_at(&scratch, fault_off, pod_bytes_mut(std::slice::from_mut(&mut fault)))?;
+        ctx.read_host_bytes_at(
+            &scratch,
+            fault_off,
+            pod_bytes_mut(std::slice::from_mut(&mut fault)),
+        )?;
         if fault.code != 0 {
             return Err(ExecError::Fault {
                 code: ExecFaultCode::from_raw(fault.code),
@@ -2822,7 +2801,11 @@ pub(crate) fn execute_segments_on_context(
             });
         }
         let mut stats = ExecStats::default();
-        ctx.read_host_bytes_at(&scratch, stats_off, pod_bytes_mut(std::slice::from_mut(&mut stats)))?;
+        ctx.read_host_bytes_at(
+            &scratch,
+            stats_off,
+            pod_bytes_mut(std::slice::from_mut(&mut stats)),
+        )?;
         let expected_segments = chunk.segments.len() as u64;
         let expected_rows = u64::from(chunk.admitted_rows);
         if stats.covered_segments != expected_segments || stats.covered_rows != expected_rows {
@@ -2867,7 +2850,9 @@ pub(crate) fn execute_segments_on_context(
         chunk.padding_selector,
     )?;
     let constant_suffix = if chunk.admitted_rows < chunk.cycles {
-        let start = (chunk.admitted_rows as usize + 2).max(4).next_power_of_two();
+        let start = (chunk.admitted_rows as usize + 2)
+            .max(4)
+            .next_power_of_two();
         (start < cycles).then_some(ConstantSuffix {
             start,
             index: chunk.padding.bytecode_index,
@@ -2877,8 +2862,8 @@ pub(crate) fn execute_segments_on_context(
         None
     };
 
-    let ram_trace = ram_trace_tbl
-        .map(|tbl| RamTrace::from_expansion(tbl, ram_bits, cycles.ilog2() as usize));
+    let ram_trace =
+        ram_trace_tbl.map(|tbl| RamTrace::from_expansion(tbl, ram_bits, cycles.ilog2() as usize));
 
     Ok(ArenaExecOutput {
         words,
@@ -2903,22 +2888,12 @@ const DEVICE_GATHER_OUT_OFFSET: usize = DEVICE_GATHER_TILE * size_of::<u32>();
 pub(crate) enum DeviceGatherKind<'a> {
     Word(&'a DeviceTable<u64>),
     AffineWordXor(&'a DeviceTable<u64>, &'a DeviceTable<u64>),
-    Bit {
-        column: u32,
-    },
-    Position {
-        start: u32,
-        bits: u32,
-        one_hot: u32,
-    },
+    Bit { column: u32 },
+    Position { start: u32, bits: u32, one_hot: u32 },
     Index(&'a DeviceTable<u32>),
 }
 
 /// Gathers one device-resident native source column at `record_cycles` into host `Vec<u64>`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "explicit validated arena offset, trace geometry, and gather selector"
-)]
 pub(crate) fn gather_native_source_on_context(
     ctx: &ProofContext,
     scratch: &DeviceTable<u64>,
@@ -2985,7 +2960,7 @@ pub(crate) fn gather_native_source_on_context(
                     [&scratch.lease, &table.lease].into_iter(),
                     |stream| {
                         // SAFETY: `scratch` and `table` leases span the kernel accesses.
-                        unsafe { call_gather_native_source(&args, stream) }
+                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
                     },
                 )?;
             }
@@ -2998,7 +2973,7 @@ pub(crate) fn gather_native_source_on_context(
                     [&scratch.lease, &table_a.lease, &table_b.lease].into_iter(),
                     |stream| {
                         // SAFETY: `scratch`, `table_a`, and `table_b` leases span the accesses.
-                        unsafe { call_gather_native_source(&args, stream) }
+                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
                     },
                 )?;
             }
@@ -3011,7 +2986,7 @@ pub(crate) fn gather_native_source_on_context(
                     iter::once(&scratch.lease),
                     |stream| {
                         // SAFETY: `scratch` lease and caller's live rows claim span the accesses.
-                        unsafe { call_gather_native_source(&args, stream) }
+                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
                     },
                 )?;
             }
@@ -3030,7 +3005,7 @@ pub(crate) fn gather_native_source_on_context(
                     iter::once(&scratch.lease),
                     |stream| {
                         // SAFETY: `scratch` lease and caller's live rows claim span the accesses.
-                        unsafe { call_gather_native_source(&args, stream) }
+                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
                     },
                 )?;
             }
@@ -3042,7 +3017,7 @@ pub(crate) fn gather_native_source_on_context(
                     [&scratch.lease, &index_table.lease].into_iter(),
                     |stream| {
                         // SAFETY: `scratch` and `index_table` leases span the kernel accesses.
-                        unsafe { call_gather_native_source(&args, stream) }
+                        unsafe { bjg_gather_native_source((&raw const args).cast(), stream) }
                     },
                 )?;
             }

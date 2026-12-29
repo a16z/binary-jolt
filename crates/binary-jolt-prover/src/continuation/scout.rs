@@ -3355,7 +3355,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         {
             self.snapshot_in = Some(*snapshot_out);
         }
-        self.registers = final_registers.clone();
+        self.registers.clone_from(&final_registers);
         self.entry_pc = pc_out;
         self.index += 1;
         Ok(StagedDeviceChunk {

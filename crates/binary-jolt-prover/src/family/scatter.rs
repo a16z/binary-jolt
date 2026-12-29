@@ -97,8 +97,8 @@ impl<'a> BandJob<'a> {
         let end = first_row
             .checked_add(slice.len())
             .ok_or_else(|| crate::family::failure("band strip overflow"))?;
-        if first_row % self.rows_per_record != 0
-            || slice.len() % self.rows_per_record != 0
+        if !first_row.is_multiple_of(self.rows_per_record)
+            || !slice.len().is_multiple_of(self.rows_per_record)
             || end > self.live_rows()
         {
             return Err(crate::family::failure(

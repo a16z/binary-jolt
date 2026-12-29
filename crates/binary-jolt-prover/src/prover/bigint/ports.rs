@@ -225,9 +225,7 @@ pub(super) fn collect_port_cycle_jobs<'a>(
     let classes = port_classes(placement)?;
     let counts = placement.counts();
     let mut grouped: [Vec<&'a PortCycle>; BIGINT_CLASSES] = array::from_fn(|ordinal| {
-        Vec::with_capacity(
-            usize::try_from(counts.get(ordinal).copied().unwrap_or(0)).unwrap_or(0),
-        )
+        Vec::with_capacity(usize::try_from(counts.get(ordinal).copied().unwrap_or(0)).unwrap_or(0))
     });
     for call in port_calls {
         let PortCall::Bigint(flavour) = call.call else {
