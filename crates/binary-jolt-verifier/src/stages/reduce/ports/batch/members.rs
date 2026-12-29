@@ -127,7 +127,7 @@ pub(super) fn validate_values(
     let bounds = family.parameters(fields).bounds;
     if draws.tau.len() != family.records || draws.eta.len() != bounds {
         return Err(PortError::Geometry(
-            "one τ_g coordinate per record bit and one η per port and neutral group",
+            "one τ_g coordinate per record bit and one η per port and neutral equality",
         ));
     }
     if !draws.group.is_empty() {

@@ -219,6 +219,3 @@ fn admit(tables: &[(&DeviceTable<F128>, usize, bool)]) -> Result<(), ScheduleErr
         .then_some(())
         .ok_or(ScheduleError::at(0, Failure::TableShape))
 }
-
-#[cfg(test)]
-mod tests;

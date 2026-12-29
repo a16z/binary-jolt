@@ -249,23 +249,6 @@ impl StrictReleaseCapacities {
         })
     }
 
-    /// Derives capacities from the staged descriptor, checking port presence.
-    pub fn from_families(
-        families: &FamilyDescriptor,
-        ports_present: bool,
-    ) -> Result<Self, Rv64iPlanError> {
-        let (_, links, ports) = families.staged_ports()?;
-        if ports_present == ports.is_empty() {
-            return Err(Rv64iPlanError::Geometry);
-        }
-        let rows = Self::bytecode_rows(families.layout().log_K_bytecode())?;
-        let capacities = Self::from_descriptor(families, rows, &links)?;
-        if ports_present && capacities.reduce_family.is_none() {
-            return Err(Rv64iPlanError::Geometry);
-        }
-        Ok(capacities)
-    }
-
     fn bytecode_rows(log_k: usize) -> Result<usize, Refusal> {
         1_usize
             .checked_shl(u32::try_from(log_k).map_err(|_| Refusal::Overflow)?)

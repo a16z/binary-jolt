@@ -126,8 +126,8 @@ impl FoldState {
     }
 }
 
-/// One parallel pass over the live prefix sharing one prefix-equality table and
-/// thread-local banks. Retains bit sums per tile for the slot rounds.
+/// One parallel pass over the tiled records sharing one prefix-equality table
+/// and thread-local banks. Retains bit sums per tile for the slot rounds.
 fn fold_tiles(
     point: &ValuePoint,
     reads: &[StraddleRead],
@@ -516,16 +516,19 @@ impl Run {
                         })?;
                     (cycles, unscaled)
                 };
+                let gather = |cycles: &[usize], unscaled: &[F128], ranges: &[Range<usize>]| {
+                    gather_runs(cycles, ranges, |rank, sums| {
+                        sums[0] += alpha * unscaled[rank];
+                    })
+                    .ok_or_else(shape)
+                };
                 let support = if alpha.is_zero() || live == 0 {
                     CycleSupport::default()
                 } else if records.par_iter().all(|record| record.flavour.is_some()) {
-                    gather_runs(&cycles, &tile_ranges, |rank, sums| {
-                        sums[0] += alpha * unscaled[rank];
-                    })
-                    .ok_or_else(shape)?
+                    gather(&cycles, &unscaled, &tile_ranges)?
                 } else {
-                    // Neutral records read no trace row, so only live ranks
-                    // weigh their cycles.
+                    // Neutral records read no trace row, and each class's live
+                    // prefix keeps its sorted run.
                     let (mut live_cycles, mut live_unscaled, mut ranges) = (
                         Vec::with_capacity(live),
                         Vec::with_capacity(live),
@@ -541,10 +544,7 @@ impl Run {
                         }
                         ranges.push(start..live_cycles.len());
                     }
-                    gather_runs(&live_cycles, &ranges, |rank, sums| {
-                        sums[0] += alpha * live_unscaled[rank];
-                    })
-                    .ok_or_else(shape)?
+                    gather(&live_cycles, &live_unscaled, &ranges)?
                 };
                 let weight = SparseCycleColumn::from_support(log_t, support)
                     .map_err(SumcheckError::backend)

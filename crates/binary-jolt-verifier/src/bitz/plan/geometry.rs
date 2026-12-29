@@ -24,7 +24,7 @@ pub(super) const P1_LOG_N_LIMIT: u8 = 36;
 /// version's `r_log_cap` lies in `1..=R_LOG_LIMIT` and is what caps a schedule.
 pub const R_LOG_LIMIT: u8 = 12;
 /// A nonterminal level must shrink the next table, `n - r + 7 < n` (P5).
-const NONTERMINAL_R_MIN: u8 = PARTIAL_ROW_LOG + 1;
+pub const NONTERMINAL_R_MIN: u8 = PARTIAL_ROW_LOG + 1;
 /// Each nonterminal level decreases the starting exponent by at least one.
 pub(super) const fn max_levels(n: u8) -> usize {
     n.saturating_sub(NONTERMINAL_R_MIN) as usize + 1

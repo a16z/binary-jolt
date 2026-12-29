@@ -366,7 +366,7 @@ theorem committedAdviceCheck_ofStatement (st : Statement) :
   rfl
 
 /-- **The device checks at the key's lowest address** (`Statement::check_device`,
-`crates/binary-jolt-verifier/src/statement.rs:143-172`, after the advice check at lines 138-141,
+`crates/binary-jolt-verifier/src/statement.rs:143-175`, after the advice check at lines 139-142,
 `committedAdviceCheck`):
 the checks of `Verifier.checkMemoryBounds`, with the lowest address of the key in place of the
 program's. -/

@@ -92,7 +92,7 @@ pub struct PortParameters {
     pub residual: bool,
     /// The width of `τ_P`, the longest fixed zero-check.
     pub tau: usize,
-    /// `η_π`, one per port.
+    /// One `η` per port, then one per neutral equality.
     pub bounds: usize,
 }
 
@@ -122,14 +122,42 @@ impl PortFamily {
             protected: self.lowering.writes() && fields.read_writers > 0,
             residual: self.lowering.increment_residual(),
             tau: self.records,
-            bounds: self.lowering.ports() + self.neutral_groups(),
+            bounds: self.etas(),
         }
     }
 
-    /// The payload groups that a neutral record holds at zero, each with its
-    /// own `η` after the ports': a crossing family under activity has its base.
-    fn neutral_groups(&self) -> usize {
-        usize::from(matches!(&self.selector, Selector::Tiles(tiles) if tiles.activity()))
+    /// One `η` per port, then one per neutral equality.
+    fn etas(&self) -> usize {
+        self.lowering.ports() + self.neutral_etas()
+    }
+
+    /// The `η`s after the ports' of the payloads that a neutral record holds
+    /// at zero under private activity: the base in `PortBounds`, then per
+    /// increment word `LinkWeights`'s `[ℓ < 1]` and whole-lane terms.
+    fn neutral_etas(&self) -> usize {
+        match &self.selector {
+            Selector::Tiles(tiles) if tiles.activity() => 1 + 2 * self.increment_words().count(),
+            Selector::Tiles(_) | Selector::Flags => 0,
+        }
+    }
+
+    fn increment_words(&self) -> impl Iterator<Item = PortColumn> + '_ {
+        (self.lowering.active()).flat_map(|(_, port, lowering)| words(lowering.increment_forms(port)))
+    }
+
+    /// `E_u (1 − a) Σ_w (η_w [ℓ < 1] + η′_w) W_w`, target 0: a neutral
+    /// store record's increment words are zero. `LinkWeights` hosts it, as it
+    /// carries the lanes, `E_u` and the activity.
+    pub(super) fn neutral_words(&self, builder: &mut Builder<'_>, [mask, equality, activity]: [usize; 3]) {
+        let mut eta = self.lowering.ports() + 1;
+        for word in self.increment_words() {
+            let word = builder.column(word);
+            for lanes in [&[mask][..], &[]] {
+                builder.indexed(Coefficient::Eta(eta), &[equality, word], lanes);
+                builder.indexed(Coefficient::Eta(eta), &[equality, activity, word], lanes);
+                eta += 1;
+            }
+        }
     }
 
     /// `PortAccess_P`: `Σ_π ω_{P,π} Φ_{r_4} H_π`, target `RA_P(a_ram, r_4)`.
@@ -227,17 +255,17 @@ impl PortFamily {
         builder.finish(RecordRelation::PortWrite, true)
     }
 
-    /// `PortBounds_P`: `E_g Σ_π η_π Σ_{f using π} s_f Ovf_{π, n_{f,π}−1}`, target 0.
+    /// `PortBounds_P`: `E_g Σ_π η_π Σ_{f using π} s_f Ovf_{π, n_{f,π}−1}`, and
+    /// under activity `η_B E_g (1 − a) Base`, target 0.
     pub fn bounds(
         &self,
         reads: &PortReads,
         tau: &[F128],
         eta: &[F128],
     ) -> Result<PortMember, PortError> {
-        if tau.len() != self.records || eta.len() != self.lowering.ports() + self.neutral_groups()
-        {
+        if tau.len() != self.records || eta.len() != self.etas() {
             return Err(PortError::Geometry(
-                "one τ_g coordinate per record bit and one η per port and neutral group",
+                "one τ_g coordinate per record bit and one η per port and neutral equality",
             ));
         }
         let values = MemberValues {
@@ -294,7 +322,7 @@ impl PortFamily {
                 builder.carry(Coefficient::Eta(port), &[equality, selector], chain, end);
             }
         }
-        if self.neutral_groups() > 0 {
+        if self.neutral_etas() > 0 {
             // `(1 − a) X = X + a X` in characteristic 2.
             let eta = Coefficient::Eta(self.lowering.ports());
             let base = builder.column(PortColumn::Read(Functional::Straddle(StraddleRead::Base)));

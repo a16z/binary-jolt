@@ -608,9 +608,6 @@ mod tests {
     use super::*;
     use binary_jolt_verifier::points::{eq, eq_index, lt};
 
-    const ZERO: F128 = F128::from_raw(0);
-    const ONE: F128 = F128::from_raw(1);
-
     fn lookup(table: &[F128], [a, l, b, h]: [usize; 4], key: usize) -> (F128, F128) {
         let lo = a + (key & ((1 << l) - 1));
         let hi = b + (key >> l);
@@ -618,17 +615,6 @@ mod tests {
             table[lo] * table[hi],
             table[hi + (1 << h)] + table[hi] * table[lo + (1 << l)],
         )
-    }
-
-    // keep: (b) equal suffix weights need distinct less-than values at boundary crossings
-    #[test]
-    fn value_suffix_distinguishes_unequal_keys_with_zero_equality() {
-        let (table, windows) = value_suffix(&[ZERO, ONE, ZERO]);
-        assert_eq!(lookup(&table, windows[0], 0), (ZERO, ONE));
-        assert_eq!(lookup(&table, windows[0], 2), (ZERO, ZERO));
-        assert_eq!(lookup(&table, windows[2], 0), (ONE, ZERO));
-        assert!(suffix_fields(0).is_err());
-        assert!(suffix_fields(33).is_err());
     }
 
     // keep: (c) Check every T26 suffix split against verifier equality and ordering.

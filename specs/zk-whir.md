@@ -258,7 +258,8 @@ three exit lanes, and the advice reduction's claim, 256 columns and `max(5, a �
 rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which leaves
 9 spare. The public trace carry is
 `ceil(W/128) + 770 + 28 log_T + 70 + 129 + crossing_pads(log_T)`, that is
-`ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, and the committed trace carry adds 571, with the crossing pads of
+`ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, a BitZ trace carry takes `ceil((W+J_bits)/128)`
+shape cells with the `J_bits` allowance below, and the committed trace carry adds 571, with the crossing pads of
 "Public layout and one offset function". Without the crossing pads the committed carry is 2,100, 2,156
 and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
@@ -465,8 +466,10 @@ following coefficient sequence after the main block.
   classes only.
   Every trace row prices this allowance; 64 is the least power of two that admits one
   record for each of the 37 crossing classes. The entry refuses a reservation with
-  `Σ_c B_c > A_t` with a typed error before any payload, and it refuses a front that
-  reserves a Keccak class. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
+  `Σ_c B_c > A_t` with a typed error before any payload, and Keccak capacities count toward
+  `Σ_c B_c`. The carry law does not price the Keccak stages or the host's two Keccak flag
+  lanes yet, so a Keccak front can exceed the level-0 carry, which the shared plan refuses
+  as below: at `log_T = 6` one Short call needs 2,129 of the 1,451 scheduled cells. M and Xbigint classes take the BitZ route (`specs/zk-bitz.md`),
   which release admission refuses. It admits Xgf128 and Zbc classes, which stay
   outside the Classes range and the records host for now: their family stages read the
   capacity tiles, and the prover refuses a class whose live count is below its capacity
@@ -498,9 +501,15 @@ following coefficient sequence after the main block.
   maximum (see "Ordinary layout") plus 70 cells, which the extra Exit send, if
   present, and the residual share, one public and one committed row per `log_T` price the
   shape stream and the carry of every program of that kind without advice outside BitZ.
-  The rows do not yet price `J_bits`: a BitZ front stores it in the carry that a smaller
-  front leaves unused, and the verifier refuses a proof whose carried fields overrun the
-  row's carry.
+  An M or Xbigint configuration takes its own public and committed rows, which also carry
+  a pricing allowance for `J_bits` at `log_T`
+  (`crates/binary-jolt-verifier/src/whir/lanes.rs::bitz_pad_bits`): `L = 2t + 129` integer pads,
+  from `2^(t+5)` records, 12 residual equations and `log_N = 36`, each of width 256 at the
+  least split row exponent 8. No admitted front reaches it: admission caps the records of all
+  classes at `2^t`, a class has at most four equations and no selected pad chain has
+  `r_max < 9`, so `J_bits <= (2t+95)·255`. Their padding-bit run takes the maximum draws over
+  every bit at which the integer pad bits may end: ending one bit into a cell leaves 127 unused
+  bits. The verifier still refuses a proof whose carried fields overrun the row's carry.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical

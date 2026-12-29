@@ -644,19 +644,6 @@ impl PortProjectionPlan {
             .is_some_and(|bound| bound.proof_scope() == expected_proof)
     }
 
-    /// Checks that a source is bound for `expected_proof`.
-    #[cfg(all(test, feature = "cuda", feature = "test-utils"))]
-    pub(crate) fn check_bound_proof(
-        &self,
-        expected_proof: ProofScope,
-    ) -> Result<(), ScheduleError> {
-        if self.has_bound_source_for_proof(expected_proof) {
-            Ok(())
-        } else {
-            Err(invalid())
-        }
-    }
-
     fn resolve_source(
         &self,
         sources: Sources<'_>,
