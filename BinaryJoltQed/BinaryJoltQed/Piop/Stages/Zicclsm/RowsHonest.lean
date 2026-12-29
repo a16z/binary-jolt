@@ -25,7 +25,7 @@ straddle rectangles, so the property is one of the allocator.
   cells the writer sets, the committed data that holds them, the rows it encodes and the
   records it can encode.
 
-## Main results
+## Main statements
 
 * `recordCell_injective`: distinct committed bits of distinct records use distinct cells.
 * `straddleRecordBit_eq_honest`: every committed bit reads what the writer put there.

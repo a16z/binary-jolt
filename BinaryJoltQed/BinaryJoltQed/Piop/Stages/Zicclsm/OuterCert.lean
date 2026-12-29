@@ -9,6 +9,10 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Outer
 is the outer stage over the mask-2 routed witness, which `laneOuterStage_cert` certifies for any
 lane witness.
 
+## Main definitions
+
+None: the file certifies the stage that `Zicclsm/Outer.lean` defines.
+
 ## Main statements
 
 * `spartanOuterZicclsmStage_cert`: the stage.

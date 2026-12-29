@@ -4,24 +4,31 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Admitted
 /-!
 # `spartan.outer` for `RV64I_Zicclsm`
 
-Stage 1 of the mask-2 verifier is the constraint sum-check of `Spartan/Lane.lean` over the mask-2
-routed witness `zicclsmLaneWitness`: the lane routes are the configured tensor with the presence
-bit of the load family, and the sources add the record counts to the Variant router and the
-record increments to the RAM history. The verifier's work is the RV64I stage's: it draws
-`τ ∈ F^{6+t}`, runs `6 + t` rounds of degree three from the claim `0`, reads `az`, `bz`, `cz` and
-checks `v' = β · eq(τ, r) · (az bz + cz)`. Rust hosts no further member, because mask 2 has no
-integer front and no product family: the integer front exists only under M or Xbigint
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126-152`), and the product
-families are `GfMultiply` and `CarrylessMultiply`
-(`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`, lines 23-32), whose add-ons are
-Xgf128 and Zbc (`crates/binary-jolt-arith/src/family/catalogue.rs:126,145`), while mask 2 admits
-the straddle families alone (lines 166 and 171). The error is therefore the RV64I error
-`(4t + 25) / |F|`.
+Stage 1 of the mask-2 verifier is the constraint sum-check of `Spartan/Lane.lean`. The verifier
+draws `τ ∈ F^{6+t}` and `β`, runs `6 + t` rounds of degree three from the claim `0` to the point
+`r = (ρ₁, r₁)` and the value `v'`, receives `az`, `bz`, `cz` and checks
+`v' = β · eq(τ, r) · (az · bz + cz)`. The stage reduces the claim that the lane residual of the
+witness vanishes at every row and cycle to the claims that `az`, `bz`, `cz` are its lane factors
+`A`, `B′`, `C″` at `(ρ₁, r₁)`, with the error `(4t + 25) / |F|`.
 
-The route tensor depends on the occupancy only through the load family's presence
-(`crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane`, lines 461-474;
-`crates/binary-jolt-verifier/src/preprocessing.rs::route_tensors`, lines 371-378): a store-only
-proof routes as a proof with no family.
+This is the RV64I stage over a different witness, the mask-2 routed witness `zicclsmLaneWitness`:
+the lane routes are the configured tensor with the presence bit of the load family, and the
+sources add the record counts to the Variant router and the record increments to the RAM
+history. The route tensor depends on the occupancy only through the load family's presence, so
+a store-only proof routes as a proof with no family. No member joins the sum-check, because
+mask 2 has no integer front and no product family, so the error is the RV64I error.
+
+## Rust
+
+* No further member: the integer front exists only under M or Xbigint
+  (`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:126-152`), and the product
+  families are `GfMultiply` and `CarrylessMultiply`
+  (`crates/binary-jolt-verifier/src/stages/hosted/gf.rs::rounds`, lines 23-32), whose add-ons are
+  Xgf128 and Zbc (`crates/binary-jolt-arith/src/family/catalogue.rs:126,145`), while mask 2
+  admits the straddle families alone (lines 166 and 171).
+* The route tensor and the load family:
+  `crates/binary-jolt-verifier/src/public/routes.rs::RouteTensors::lane` (lines 461-474) and
+  `crates/binary-jolt-verifier/src/preprocessing.rs::route_tensors` (lines 371-378).
 
 ## Main definitions
 

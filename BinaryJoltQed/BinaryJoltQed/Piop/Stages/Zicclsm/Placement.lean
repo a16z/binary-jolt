@@ -20,7 +20,7 @@ nothing fits, the committed sheets double.
   rectangles share no cell.
 * `singleSpare`, `take`, `carve`, `grow`, `place`, `allocate`: the allocator.
 
-## Main results
+## Main statements
 
 * `allocate_valid`: every successful allocation gives one rectangle per segment, each aligned,
   inside the committed table and of the segment's size, and the rectangles are pairwise apart.
@@ -216,6 +216,10 @@ structure Good (logT : ℕ) (order todo : List (ℕ × ℕ)) (s : State) : Prop 
   todo_mem : ∀ x ∈ todo, x ∈ order
   sized : ∀ p ∈ s.placed, ∃ e, (p.1, e) ∈ order ∧ p.2.logColumns + p.2.logRows = min e sizeCap
 
+/-- **`pick` keeps the allocator invariant's packing**: from a state within the row limit whose
+rectangles form a packing, the rectangle it picks has at least `2^size` cells, the rows stay in
+the limit, and the picked rectangle, the new free space and the placed rectangles form a packing
+of the new rows. -/
 theorem pick_spec {logT size : ℕ} {s : State} {p : StraddleRect × ℕ × List StraddleRect}
     (hs : logT + s.logSheets ≤ maxLogRows) (hp : Packing (logT + s.logSheets) s.rects)
     (h : pick logT size s = some p) :

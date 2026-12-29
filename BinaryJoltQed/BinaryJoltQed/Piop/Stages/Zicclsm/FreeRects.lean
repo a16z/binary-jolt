@@ -18,7 +18,7 @@ free space as a list.
 * `Inside`, `Apart`, `Within`, `Packing`: rectangles in a table of $2^{\mathit{rows}}$ rows.
 * `singleSpare`, `take`, `carve`: the initial free space, the take order and the cut.
 
-## Main results
+## Main statements
 
 * `singleSpare_packing`, `take_spec`: the spare columns form a packing; a take removes a free
   rectangle with enough cells.
@@ -35,6 +35,8 @@ def zerosBelow : ℕ → ℕ → ℕ
 /-- The trailing zeros of a 64-bit word, 64 for zero (`u64::trailing_zeros`). -/
 def trailingZeros (n : ℕ) : ℕ := zerosBelow 64 n
 
+/-- **`2` to the trailing zeros of `n` divides `n`**: the `zerosBelow k n` low bits of `n` that
+the count passes are zero. -/
 theorem two_pow_zerosBelow_dvd : ∀ k n, 2 ^ zerosBelow k n ∣ n
   | 0, _ => by simp [zerosBelow]
   | k + 1, n => by
@@ -45,6 +47,8 @@ theorem two_pow_zerosBelow_dvd : ∀ k n, 2 ^ zerosBelow k n ∣ n
       rwa [← pow_succ, Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero h)] at this
     · simp
 
+/-- **An address is aligned to `2` to its trailing zeros**, the alignment the allocator reads
+off an address with `u64::trailing_zeros`. -/
 theorem two_pow_trailingZeros_dvd (n : ℕ) : 2 ^ trailingZeros n ∣ n :=
   two_pow_zerosBelow_dvd 64 n
 
@@ -68,10 +72,13 @@ def Within (a r : StraddleRect) : Prop :=
   r.column ≤ a.column ∧ a.column + 2 ^ a.logColumns ≤ r.column + 2 ^ r.logColumns ∧
     r.row ≤ a.row ∧ a.row + 2 ^ a.logRows ≤ r.row + 2 ^ r.logRows
 
+/-- Two rectangles that share no cell are apart in either order. -/
 theorem Apart.symm {a b : StraddleRect} (h : Apart a b) : Apart b a := by
   unfold Apart at *
   omega
 
+/-- **A rectangle inside `r` is apart from every rectangle apart from `r`**: the pieces that
+the allocator carves out of a free rectangle share no cell with the other free rectangles. -/
 theorem Apart.of_within {a r b : StraddleRect} (h : Apart r b) (hw : Within a r) : Apart a b := by
   unfold Apart Within at *
   omega
@@ -86,6 +93,7 @@ theorem Apart.not_contains {a b : StraddleRect} (h : Apart a b) {column row : �
 def Packing (rows : ℕ) (rs : List StraddleRect) : Prop :=
   (∀ r ∈ rs, Inside rows r) ∧ rs.Pairwise Apart
 
+/-- A packing stays a packing in any order of its rectangles. -/
 theorem Packing.perm {rows : ℕ} {rs ss : List StraddleRect} (h : Packing rows rs)
     (p : rs.Perm ss) : Packing rows ss :=
   ⟨fun _ hr => h.1 _ (p.mem_iff.mpr hr), h.2.perm p Apart.symm⟩
@@ -176,6 +184,7 @@ def Before (a b : StraddleRect) : Prop :=
   b.logColumns < a.logColumns ∨ a.logColumns = b.logColumns ∧ (a.logRows < b.logRows ∨
     a.logRows = b.logRows ∧ (a.row < b.row ∨ a.row = b.row ∧ a.column < b.column))
 
+/-- The take order is decidable, so that `better` can compare two rectangles. -/
 instance (a b : StraddleRect) : Decidable (Before a b) := by
   unfold Before
   infer_instance
@@ -205,6 +214,8 @@ private theorem foldl_better {size : ℕ} {r : StraddleRect} :
       · exact Or.inl h
     · exact Or.inr ⟨List.mem_cons_of_mem _ h.1, h.2⟩
 
+/-- **What `take` returns**: a free rectangle `r` of at least `2^size` cells, and the free space
+without it. -/
 theorem take_spec {size : ℕ} {free rest : List StraddleRect} {r : StraddleRect}
     (h : take size free = some (r, rest)) :
     r ∈ free ∧ rest = free.erase r ∧ size ≤ r.logColumns + r.logRows := by
@@ -258,6 +269,7 @@ def SkipSides (free : List StraddleRect) (r : StraddleRect) (size remaining : �
   tileWidth size r = r.logColumns ∨
     remaining ≤ 2 ^ (r.logRows - tileHeight size r) + populatedRows free r.logColumns
 
+/-- Whether the side pieces are dropped is decidable, so that the allocator can branch on it. -/
 instance (free : List StraddleRect) (r : StraddleRect) (size remaining : ℕ) :
     Decidable (SkipSides free r size remaining) := by
   unfold SkipSides

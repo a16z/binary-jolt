@@ -37,7 +37,7 @@ digit is the value of that indicator, or zero.
 * `decodedRows`, `DecodedOneHot`: the decoded rows of the committed data and their one-hot
   condition.
 
-## Main results
+## Main statements
 
 * `straddleDigit_le`, `straddlePointer_lt`: a one-hot digit of width $k$ is below $2^k$, and a
   one-hot pointer is below $2^n$ for widths summing to $n$.

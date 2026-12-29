@@ -22,7 +22,7 @@ statement (`ZicclsmAdmitted.statement`), whose rows are encoded under mask 2 dir
 
 * `WideZeroLoad`, `NoWideZeroLoads`: the three variants, and the rows that avoid them.
 
-## Main results
+## Main statements
 
 * `rowsEncoded_zicclsm_iff`: under the mask-0 encoding, the mask-2 encoding holds iff no valid
   row selects a wide destination-zero load.

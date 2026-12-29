@@ -22,7 +22,7 @@ results here take it as the hypothesis `hp`.
   split of the allocator's rectangles per family.
 * `ZicclsmAdmitted.PlacementAllocated`: the placement is the allocator's (unproved).
 
-## Main results
+## Main statements
 
 * `ZicclsmPlacement.valid_of_allocate`, `ZicclsmAdmitted.placement_valid`: the allocator's
   placement is valid.
