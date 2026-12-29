@@ -50,6 +50,7 @@ pub use ffi::prefer_eager_module_loading;
 #[cfg(feature = "cuda")]
 pub(crate) use ffi::{
     binary_jolt_m_records_launch, binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch,
+    cuda_set_device,
 };
 pub(crate) use ffi::{Handle, Status, SUCCESS};
 pub use ops::{add, bind, bind_round, eq, mul, round, split_eq, sum, Scalar};
