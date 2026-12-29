@@ -1195,9 +1195,10 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     let former_cap = (DEVICE_BYTES - (1 << 30)) - oracle_bytes;
     let measured_rows = [
         // (cut 0 plan bytes, expected working capacity, largest later cut)
-        (23_575_871_744_u64, 25_723_355_392_u64, 23_430_929_920_u64),
-        (23_569_280_512_u64, 25_716_764_160_u64, 24_715_589_376_u64),
-        (24_740_230_400_u64, 26_887_714_048_u64, 23_427_607_552_u64),
+        (23_575_871_744_u64, budget_cap, 23_430_929_920_u64),
+        (23_569_280_512_u64, budget_cap, 24_715_589_376_u64),
+        (23_820_683_520_u64, budget_cap, 26_783_593_984_u64),
+        (24_740_230_400_u64, budget_cap, 23_427_607_552_u64),
     ];
     for (plan_bytes, expected_capacity, max_later_cut) in measured_rows {
         assert_eq!(
@@ -1216,7 +1217,7 @@ fn working_envelope_covers_block_growth_within_device_headroom() {
     );
     assert_eq!(
         working_envelope_bytes(18 << 30, oracle_bytes, true, device_free),
-        21_260_088_320
+        22_548_578_304
     );
     assert_eq!(
         working_envelope_bytes(25_500_000_000, oracle_bytes, true, device_free),

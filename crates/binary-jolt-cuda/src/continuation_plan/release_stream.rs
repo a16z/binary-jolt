@@ -71,7 +71,7 @@ pub(crate) fn working_envelope_bytes(
     }
     let budget_cap = (DEVICE_BYTES - STREAM_WORKING_HEADROOM).saturating_sub(oracle_bytes);
     let cap_aligned = aligned_cap(budget_cap, device_free);
-    let target = plan_bytes.saturating_add((plan_bytes / 10).clamp(1536 << 20, 2 << 30));
+    let target = plan_bytes.saturating_add((plan_bytes / 6).clamp(1536 << 20, 3584 << 20));
     let target_aligned = target
         .checked_next_multiple_of(ALIGN)
         .unwrap_or(cap_aligned);
@@ -333,10 +333,20 @@ struct ActiveArena {
 }
 
 #[cfg(feature = "cuda")]
+struct QueuedIngress {
+    chunk: usize,
+    source: CompactIngressSource,
+    expand: Option<Arc<PrecomputedExpandInput>>,
+    rects: Vec<Rect>,
+    upload_bytes: usize,
+}
+
+#[cfg(feature = "cuda")]
 #[derive(Default)]
 struct StagingState {
     active: Option<ActiveArena>,
     pending: Option<PendingIngress>,
+    queued: Option<QueuedIngress>,
 }
 
 #[cfg(feature = "cuda")]
@@ -345,12 +355,50 @@ struct IngressStagingSlot(Mutex<StagingState>);
 
 #[cfg(feature = "cuda")]
 impl IngressStagingSlot {
+    fn spawn_queued(active: &ActiveArena, queued: QueuedIngress) -> Option<PendingIngress> {
+        let target = StagedIngressTarget {
+            chunk: queued.chunk,
+            device: Arc::clone(&active.device),
+            plan_bytes: active.plan_bytes,
+            open_high_water: active.open_high_water,
+            gate: Arc::clone(&active.gate),
+            prior_expand: active.prior_expand.clone(),
+        };
+        whir::spawn_staged_ingress(
+            target,
+            queued.source,
+            queued.expand,
+            queued.rects,
+            queued.upload_bytes,
+        )
+    }
+
     fn install_active(&self, active: ActiveArena) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let active_chunk = active.chunk;
         if let Some(prev) = state.active.replace(active) {
             prev.gate.cancel();
             if let Some(expand) = prev.prior_expand {
                 expand.cancel();
+            }
+        }
+        // Drop stale queued inputs and spawn immediately if the next cut already arrived.
+        if state
+            .queued
+            .as_ref()
+            .is_some_and(|queued| queued.chunk <= active_chunk)
+        {
+            state.queued = None;
+        }
+        if state.pending.is_none()
+            && state
+                .queued
+                .as_ref()
+                .is_some_and(|queued| active_chunk.checked_add(1) == Some(queued.chunk))
+        {
+            let queued = state.queued.take();
+            if let (Some(active), Some(queued)) = (state.active.as_ref(), queued) {
+                state.pending = Self::spawn_queued(active, queued);
             }
         }
     }
@@ -374,6 +422,7 @@ impl IngressStagingSlot {
         if ok {
             None
         } else {
+            state.queued = None;
             state.pending.take()
         }
     }
@@ -387,6 +436,7 @@ impl IngressStagingSlot {
                     expand.cancel();
                 }
             }
+            state.queued = None;
         }
         state.pending.take()
     }
@@ -401,32 +451,29 @@ impl IngressStagingSlot {
         if state.pending.is_some() {
             return;
         }
-        let Some(active) = state.active.as_ref() else {
-            return;
-        };
-        if active.chunk.checked_add(1) != Some(cut.index) {
-            return;
-        }
         let rects = if source.has_family() {
             cut.compiled.rects.clone()
         } else {
             Vec::new()
         };
-        let target = StagedIngressTarget {
+        let queued = QueuedIngress {
             chunk: cut.index,
-            device: Arc::clone(&active.device),
-            plan_bytes: active.plan_bytes,
-            open_high_water: active.open_high_water,
-            gate: Arc::clone(&active.gate),
-            prior_expand: active.prior_expand.clone(),
-        };
-        state.pending = whir::spawn_staged_ingress(
-            target,
             source,
             expand,
             rects,
-            cut.compiled.arena.upload_bytes(),
-        );
+            upload_bytes: cut.compiled.arena.upload_bytes(),
+        };
+        if let Some(active) = state.active.as_ref() {
+            if active.chunk.checked_add(1) == Some(queued.chunk) {
+                state.pending = Self::spawn_queued(active, queued);
+                return;
+            }
+            if queued.chunk <= active.chunk {
+                return;
+            }
+        }
+        // Hold the next cut until `install_active` registers `cut.index - 1`.
+        state.queued = Some(queued);
     }
 }
 

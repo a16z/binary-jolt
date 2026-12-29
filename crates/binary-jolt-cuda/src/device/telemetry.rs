@@ -56,20 +56,6 @@ macro_rules! bump {
     }};
 }
 
-macro_rules! bump {
-    ($total:ident, $field:ident, $amount:expr) => {{
-        let amount = $amount;
-        if amount != 0 {
-            DeviceTelemetry {
-                $field: amount,
-                ..DeviceTelemetry::default()
-            }
-            .add_local();
-            let _ = $total.fetch_add(amount, Ordering::Relaxed);
-        }
-    }};
-}
-
 // The stage audit samples the submitting thread, while device tests also
 // inspect process totals. Publish each WHIR event to both views together.
 macro_rules! whir_counter {
