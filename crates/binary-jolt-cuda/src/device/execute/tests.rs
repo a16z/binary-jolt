@@ -1099,11 +1099,12 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
 )]
 fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
     const GROUP: usize = 8192;
-    assert_eq!(super::tape::pack(&[]).unwrap(), [0_u64; 0]);
+    let pool = super::tape::TapePool::default();
+    assert_eq!(&**super::tape::pack(&pool, &[]).unwrap(), &[0_u64; 0]);
     let mut tape: Vec<u64> = (0..GROUP as u64).map(|i| u64::MAX - i).collect();
     let first_wide = u64::from(u32::MAX) + 1;
     tape.extend([0, 32767, 32768, first_wide, 32768, u64::MAX, u64::MAX]);
-    let packed = super::tape::pack(&tape).unwrap();
+    let packed = super::tape::pack(&pool, &tape).unwrap();
     let groups = tape.len().div_ceil(GROUP);
     let half = |i: usize| (packed[i / 2] >> (32 * (i % 2))) as u32;
     for (i, &expected) in tape.iter().enumerate() {
@@ -1116,4 +1117,11 @@ fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
         };
         assert_eq!(decoded, expected, "word {i}");
     }
+    let ptr = packed.as_ptr();
+    let second = super::tape::pack(&pool, &[42]).unwrap();
+    assert_ne!(second.as_ptr(), ptr);
+    drop(packed);
+    let reused = super::tape::pack(&pool, &[42]).unwrap();
+    assert_eq!(reused.as_ptr(), ptr);
+    assert_eq!(&**reused, &**second);
 }

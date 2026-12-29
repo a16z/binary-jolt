@@ -19,6 +19,8 @@ use std::mem::{size_of, zeroed};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
+use std::sync::Arc;
+use tape::{PackedTape, TapePool};
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
 use binary_jolt_arith::family::capacity::RecordType;
@@ -603,6 +605,7 @@ fn assign_domain_kind(kinds: &mut [DomainKind], domain: u8, kind: DomainKind) {
 /// Immutable validated static program table and layout geometry.
 #[derive(Clone, Debug)]
 pub struct ExecProgram {
+    tape_pool: TapePool,
     layout: Layout,
     instructions: Vec<ExecInst>,
     pc_base: u64,
@@ -739,6 +742,7 @@ impl ExecProgram {
         }
 
         Ok(Self {
+            tape_pool: TapePool::default(),
             layout: layout.clone(),
             instructions,
             pc_base: bytecode.pc_base(),
@@ -1260,7 +1264,7 @@ pub struct ExecChunkInput {
     checkpoints: Vec<ExecCheckpoint>,
     segments: Vec<ExecSegment>,
     tape: Vec<u64>,
-    packed_tape: Vec<u64>,
+    packed_tape: Arc<PackedTape>,
     tape_origin: u64,
     ports: Vec<ExecPortRecord>,
     post_words: Vec<u64>,
@@ -1334,6 +1338,7 @@ impl ExecChunkInput {
         let (padding, padding_selector) = if spec.planned_rows < spec.cycles {
             let pad = spec
                 .padding
+                .as_ref()
                 .ok_or(ExecError::Geometry("short chunk requires padding"))?;
             if !pad.matches_program(program) {
                 return Err(ExecError::Geometry("padding does not match program layout"));
@@ -1346,21 +1351,53 @@ impl ExecChunkInput {
             (ExecPadding::default(), 0)
         };
 
+        let (partition, packed_tape) = rayon::join(
+            || Self::validate_partition(program, &spec),
+            || tape::pack(&program.tape_pool, &spec.tape),
+        );
+        let (segments, sidecar_counts) = partition?;
+        Ok(Self {
+            layout: program.layout.clone(),
+            pc_base: program.pc_base,
+            program_extent: program.instructions.len(),
+            domain_count: program.domain_count,
+            domain_kinds: program.domain_kinds.clone(),
+            checkpoints: spec.checkpoints,
+            segments,
+            packed_tape: packed_tape?,
+            tape: spec.tape,
+            tape_origin: spec.tape_origin,
+            ports: spec.ports,
+            post_words: spec.post_words,
+            expected_records: spec.expected_records,
+            admitted_rows: spec.planned_rows,
+            cycles: spec.cycles,
+            max_segment_rows: spec.max_segment_rows,
+            padding,
+            padding_selector,
+            sidecar_counts,
+        })
+    }
+
+    fn validate_partition(
+        program: &ExecProgram,
+        spec: &ExecChunkSpec,
+    ) -> Result<(Vec<ExecSegment>, ExecSidecarCounts), ExecError> {
         let tape_len = spec.tape.len() as u64;
         let post_words_len = spec.post_words.len() as u64;
 
         let mut segments = Vec::with_capacity(spec.segments.len());
         let mut offset = 0_u32;
-        let mut prev_exit: Option<ExecCheckpoint> = None;
+        let mut prev_exit: Option<&ExecCheckpoint> = None;
         let mut expected_port_start = 0_u32;
         let mut totals = ExecSidecarCounts::default();
 
         for seg in &spec.segments {
-            let entry = *spec
+            let entry = spec
                 .checkpoints
                 .get(seg.entry_ckpt as usize)
                 .ok_or(ExecError::Geometry("entry checkpoint out of bounds"))?;
-            let exit = *spec
+            let exit = spec
                 .checkpoints
                 .get(seg.exit_ckpt as usize)
                 .ok_or(ExecError::Geometry("exit checkpoint out of bounds"))?;
@@ -1368,7 +1405,7 @@ impl ExecChunkInput {
                 return Err(ExecError::Geometry("checkpoint slot 31 must be zero"));
             }
             if let Some(prev) = prev_exit {
-                if entry != prev {
+                if !ptr::eq(entry, prev) && entry != prev {
                     return Err(ExecError::Geometry("adjacent checkpoint state mismatch"));
                 }
             }
@@ -1507,30 +1544,8 @@ impl ExecChunkInput {
             ));
         }
 
-        Ok(Self {
-            layout: program.layout.clone(),
-            pc_base: program.pc_base,
-            program_extent: program.instructions.len(),
-            domain_count: program.domain_count,
-            domain_kinds: program.domain_kinds.clone(),
-            checkpoints: spec.checkpoints,
-            segments,
-            packed_tape: tape::pack(&spec.tape)?,
-            tape: spec.tape,
-            tape_origin: spec.tape_origin,
-            ports: spec.ports,
-            post_words: spec.post_words,
-            expected_records: spec.expected_records,
-            admitted_rows: offset,
-            cycles: spec.cycles,
-            max_segment_rows: spec.max_segment_rows,
-            padding,
-            padding_selector,
-            sidecar_counts: ExecSidecarCounts {
-                port: expected_port_start,
-                ..totals
-            },
-        })
+        totals.port = expected_port_start;
+        Ok((segments, totals))
     }
 
     fn matches_program(&self, program: &ExecProgram) -> bool {

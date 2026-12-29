@@ -1,5 +1,8 @@
-use std::mem::align_of;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
+use std::mem::{align_of, take};
+use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rayon::prelude::*;
 
@@ -8,17 +11,63 @@ use super::ExecError;
 const GROUP: usize = 8192;
 const SLOTS: usize = 8192;
 
+/// Keep one allocation per program. Concurrent chunks borrow separate buffers
+/// until the last owner of each packed tape releases it.
+#[derive(Clone, Default)]
+pub(super) struct TapePool(Arc<Mutex<Vec<u64>>>);
+
+impl Debug for TapePool {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.write_str("TapePool")
+    }
+}
+
+pub(super) struct PackedTape {
+    pool: TapePool,
+    data: Vec<u64>,
+    used: usize,
+}
+
+impl Debug for PackedTape {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        f.debug_struct("PackedTape")
+            .field("words", &self.used)
+            .finish()
+    }
+}
+
+impl Deref for PackedTape {
+    type Target = [u64];
+
+    fn deref(&self) -> &Self::Target {
+        &self.data[..self.used]
+    }
+}
+
+impl Drop for PackedTape {
+    fn drop(&mut self) {
+        let mut spare = self.pool.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if spare.len() < self.data.len() {
+            *spare = take(&mut self.data);
+        }
+    }
+}
+
 /// One u64 offset per group, four 16-bit codes per u64, then literals.
 /// Offsets and the low 14 bits of a reference count u32s. Even a group of
 /// all distinct wide values fits, with the last pair starting at 16,382.
 /// Each reference points straight to a literal so GPU lanes decode independently.
-pub(super) fn pack(tape: &[u64]) -> Result<Vec<u64>, ExecError> {
+pub(super) fn pack(pool: &TapePool, tape: &[u64]) -> Result<Arc<PackedTape>, ExecError> {
     let groups = tape.len().div_ceil(GROUP);
     let base = groups + tape.len().div_ceil(4);
     let capacity = base
         .checked_add(tape.len())
         .ok_or(ExecError::Overflow("packed tape capacity"))?;
-    let mut packed = vec![0_u64; capacity];
+    let mut packed = take(&mut *pool.0.lock().unwrap_or_else(PoisonError::into_inner));
+    if packed.len() < capacity {
+        // Leave room for variation between cuts. Only the used prefix is uploaded.
+        packed = vec![0_u64; capacity.saturating_add(capacity / 4)];
+    }
     let (offsets, data) = packed.split_at_mut(groups);
     let (codes, payload) = data.split_at_mut(base - groups);
     const {
@@ -85,6 +134,9 @@ pub(super) fn pack(tape: &[u64]) -> Result<Vec<u64>, ExecError> {
             },
         );
 
-    packed.truncate(base + next.into_inner());
-    Ok(packed)
+    Ok(Arc::new(PackedTape {
+        pool: pool.clone(),
+        data: packed,
+        used: base + next.into_inner(),
+    }))
 }
