@@ -1,4 +1,7 @@
 import BinaryJoltQed.Piop.Stages.Beside
+import BinaryJoltQed.Piop.Stages.Zicclsm.LinkTables
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.BaseWords
+import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.CycleOneHot
 
 /-!
 # The seam from the `RV64I_Zicclsm` front chain to the `RV64I_Zicclsm` tail
@@ -41,10 +44,15 @@ needs two things that the certificate's parameters do not yet fix.
 
 * `FrontFeedsTail`: the front chain's output claims and a claim about the data are the tail's
   input claims at the mapped input.
+* `ZicclsmSeamInv`: the claim about the data with the base-digit claims of the round-by-round
+  one-hot checks: the halt, and, when a family is declared, one-hot base digits at every record,
+  blank dead records and `PortBoundsHolds`.
 
 ## Main statements
 
 * `FrontFeedsTail.cert`: two certified stages compose along a seam.
+* `zicclsmLinksValid_of_cycleOneHot`: one-hot certified cycle digits make every declared
+  family's record table fit the trace.
 -/
 
 noncomputable section
@@ -73,5 +81,34 @@ theorem FrontFeedsTail.cert {front : Stage O In Mid} {tail : Stage O TailIn Unit
     (c₁ : front.Cert) (c₂ : tail.Cert) : ((front.seq tail input).assuming Inv).Cert :=
   c₁.seq_assuming c₂ (fun y d post inv => (seam y d).mp ⟨post, inv⟩) fun y d pre =>
     (seam y d).mpr pre
+
+/-- **The claim about the data at the seam, with the base-digit claims.** The halt claim `halts`
+and, when the occupancy declares a family, the base digits of every record one-hot
+(`StraddleBaseDigitsOneHotAll`), those of the dead records blank (`StraddleBaseDeadZero`) and the
+`PortBounds` claim (`PortBoundsHolds`). `memory.read` and `memory.bytecode` check these at drawn
+points (`crates/binary-jolt-verifier/src/stages/reduce/ports/members.rs:216-355`), so in the
+round-by-round form they are input claims of the tail that the front chain does not give; the seam
+carries them beside the halt. -/
+def ZicclsmSeamInv (adm : ZicclsmAdmitted) (view : TableView adm.layout O)
+    (halts : O.Data → Prop) (d : O.Data) : Prop :=
+  halts d ∧ (adm.occupancy.any = true →
+    StraddleBaseDigitsOneHotAll adm view d ∧ StraddleBaseDeadZero adm view d ∧
+      PortBoundsHolds adm view d)
+
+/-- **One-hot certified cycle digits make every record table fit the trace**: every live record's
+cycle pointer is one-hot (`pointerOneHot_cycle_of_certified`), so it is below $2^{\log T}$
+(`straddlePointer_lt`), and the live count is at most $2^m$ (`ZicclsmAdmitted.ranks_le`). This is
+`ZicclsmLinksValid`, which the link draw of `router.cycles` needs, from the claim that the `OneHot`
+member checks (`crates/binary-jolt-verifier/src/stages/link/record.rs:310-328`). -/
+theorem zicclsmLinksValid_of_cycleOneHot {adm : ZicclsmAdmitted} {view : TableView adm.layout O}
+    (bitsOf : O.Data → adm.layout.BitTable) {d : O.Data}
+    (h : StraddleCycleDigitsCertifiedOneHotAll adm view d) :
+    ZicclsmLinksValid adm view bitsOf d := by
+  intro s
+  have hrec := zicclsmSlot_records_eq s
+  have hle := (adm.ranks_le _ _ hrec).1.trans (adm.ranks_le _ _ hrec).2
+  refine ⟨fun g hg => ?_, hle⟩
+  have := straddlePointer_lt _ _ (pointerOneHot_cycle_of_certified h hrec (hg.trans_le hle))
+  rwa [straddleDigitWidths_sum] at this
 
 end BinaryJoltQed.Piop.Stages
