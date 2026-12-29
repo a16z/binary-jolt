@@ -93,6 +93,11 @@ impl CycleRegistration {
         queue_gather(kernels, self.reads, Box::new(self.member))
     }
 
+    #[cfg(test)]
+    pub(crate) fn into_parts(self) -> (RegisterCycleTerms, Box<dyn HostedProver>, GatherReads) {
+        (self.terms, Box::new(self.member), self.reads)
+    }
+
     pub(crate) fn queue_joined_resident<B: ?Sized, D: DigitWord>(
         mut self,
         resident: (GatherReads, Box<dyn HostedProver>),

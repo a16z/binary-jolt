@@ -1,6 +1,6 @@
 use super::admission::{admit_typed_with_records, AdmissionRows, IntegerAdmission};
 use super::{
-    advice::{CommittedAdvice, StagedHeader},
+    advice::{CommittedAdvice, GenesisAdvice, ImportedAdvice, StagedHeader},
     *,
 };
 use crate::bitz::piop::IntegerMask;
@@ -236,7 +236,7 @@ pub(crate) fn prove_device_genesis_in<S: BitsCommitmentProver>(
     backend: &BinaryJoltBackend,
     proving: &impl ProvingBackend<Sink = ClearSends>,
     parameters: &S::TraceParameters,
-    advice: advice::GenesisAdvice,
+    advice: GenesisAdvice,
     observe: impl FnMut(&'static str),
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
     prove_device_advised_in(
@@ -266,7 +266,7 @@ pub(crate) fn prove_device_imported_in<S: BitsCommitmentProver>(
     backend: &BinaryJoltBackend,
     proving: &impl ProvingBackend<Sink = ClearSends>,
     parameters: &S::TraceParameters,
-    advice: advice::ImportedAdvice,
+    advice: ImportedAdvice,
     observe: impl FnMut(&'static str),
 ) -> Result<Vec<u8>, BinaryJoltProverError> {
     prove_device_advised_in(
@@ -342,43 +342,84 @@ fn prove_device_checked<S: BitsCommitmentProver>(
         ))
         .into());
     }
-    let trace = admission.device_trace(witness);
     let configuration = checked.layout().configuration();
-    if configuration.xbigint() {
-        bigint::prove_checked::<S, BinaryJoltTranscript, u64, _>(
-            preprocessing,
-            (checked, admission.log_K_ram(), trace, admission.family()),
-            backend,
-            (proving, &mut ClearSends),
-            parameters,
-            advice,
-            observe,
-        )
-        .map(|(proof, _)| proof)
-    } else if !configuration.m() {
-        ProofExecution::new(SourcePreparation::Cpu)
-            .run(|execution| {
-                prove_in_execution_with::<S, BinaryJoltTranscript, u64, _, _>(
-                    preprocessing,
-                    checked,
-                    admission.log_K_ram(),
-                    trace,
-                    admission.family(),
-                    backend,
-                    (proving, &mut ClearSends),
-                    parameters,
-                    execution,
-                    (None, None),
-                    advice,
-                    observe,
-                )
-            })
+    if witness.is_wide {
+        let trace = admission.device_trace::<u128>(witness);
+        let wide_backend = BinaryJoltBackend::optimized();
+        if configuration.xbigint() {
+            bigint::prove_checked::<S, BinaryJoltTranscript, u128, _>(
+                preprocessing,
+                (checked, admission.log_K_ram(), trace, admission.family()),
+                &wide_backend,
+                (proving, &mut ClearSends),
+                parameters,
+                advice,
+                observe,
+            )
             .map(|(proof, _)| proof)
+        } else if !configuration.m() {
+            ProofExecution::new(SourcePreparation::Cpu)
+                .run(|execution| {
+                    prove_in_execution_with::<S, BinaryJoltTranscript, u128, _, _>(
+                        preprocessing,
+                        checked,
+                        admission.log_K_ram(),
+                        trace,
+                        admission.family(),
+                        &wide_backend,
+                        (proving, &mut ClearSends),
+                        parameters,
+                        execution,
+                        (None, None),
+                        advice,
+                        observe,
+                    )
+                })
+                .map(|(proof, _)| proof)
+        } else {
+            Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
+                "device-only M witness requires Xbigint",
+            ))
+            .into())
+        }
     } else {
-        Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
-            "device-only M witness requires Xbigint",
-        ))
-        .into())
+        let trace = admission.device_trace::<u64>(witness);
+        if configuration.xbigint() {
+            bigint::prove_checked::<S, BinaryJoltTranscript, u64, _>(
+                preprocessing,
+                (checked, admission.log_K_ram(), trace, admission.family()),
+                backend,
+                (proving, &mut ClearSends),
+                parameters,
+                advice,
+                observe,
+            )
+            .map(|(proof, _)| proof)
+        } else if !configuration.m() {
+            ProofExecution::new(SourcePreparation::Cpu)
+                .run(|execution| {
+                    prove_in_execution_with::<S, BinaryJoltTranscript, u64, _, _>(
+                        preprocessing,
+                        checked,
+                        admission.log_K_ram(),
+                        trace,
+                        admission.family(),
+                        backend,
+                        (proving, &mut ClearSends),
+                        parameters,
+                        execution,
+                        (None, None),
+                        advice,
+                        observe,
+                    )
+                })
+                .map(|(proof, _)| proof)
+        } else {
+            Err(BinaryJoltVerifierError::Descriptor(DomainError::Context(
+                "device-only M witness requires Xbigint",
+            ))
+            .into())
+        }
     }
 }
 

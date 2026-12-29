@@ -82,10 +82,9 @@ impl<S: BitsCommitmentDriver, E: StageSink> DriverBackend<S, E> for SinkBackend<
         if source.replay.is_some() {
             return Err(PcsDispatchError::MissingResidentLease);
         }
-        let rows = source
-            .rows
-            .host()
-            .map_err(|error| PcsDispatchError::Scheme(Box::new(BinaryJoltProverError::Prover(error.into()))))?;
+        let rows = source.rows.host().map_err(|error| {
+            PcsDispatchError::Scheme(Box::new(BinaryJoltProverError::Prover(error.into())))
+        })?;
         S::commit_trace(commit, rows, transcript)
     }
 

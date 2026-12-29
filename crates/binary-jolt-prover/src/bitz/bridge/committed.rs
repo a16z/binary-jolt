@@ -316,10 +316,11 @@ impl G2Run {
                 .ok_or_else(|| error(failure("live M pointer rows missing")))?;
             let _prepare = tracing::info_span!("bitz.bridge.prefix_tables").entered();
             let prefix_columns = host.prefix_columns.as_deref().unwrap_or(&host.columns);
-            let has_device = host
-                .remap
-                .iter()
-                .any(|&pos| prefix_columns.get(pos).is_some_and(|c| c.values.is_device_native()));
+            let has_device = host.remap.iter().any(|&pos| {
+                prefix_columns
+                    .get(pos)
+                    .is_some_and(|c| c.values.is_device_native())
+            });
             if !has_device {
                 let tables = GatherBatch::checked(gathers, prefix_columns, &host.remap, pointers)
                     .and_then(|batch| batch.tables())

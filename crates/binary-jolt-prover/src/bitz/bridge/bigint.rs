@@ -17,6 +17,8 @@ use crate::stages::hosted::{HostedOutcome, HostedProver};
 use crate::state::{
     BinaryProofState, GatherSource, HostMembers, MemberGroup, TakeGatherPiece, TakeHostedOutcomes,
 };
+#[cfg(test)]
+use binary_jolt_arith::BitsRow;
 use binary_jolt_kernels::router::cycle::SparseCycleColumn;
 use binary_jolt_verifier::bitz::bigint::BigintPlacement;
 use binary_jolt_verifier::bitz::bridge::bigint::{
@@ -85,6 +87,27 @@ impl Finished {
             resident_members: Some(finished.record_members),
             #[cfg(not(target_os = "zkvm"))]
             port_prefix: finished.port_prefix,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn into_resident_with_rows(
+        self,
+        rows: &Arc<[BitsRow]>,
+    ) -> Result<ResidentBigintFinished, BinaryJoltProverError> {
+        let record_members = self
+            .reductions
+            .iter()
+            .map(|reduction| bigint_record::member(Arc::clone(reduction), rows).map_err(error))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ResidentBigintFinished {
+            proof: self.proof,
+            claims: self.claims,
+            columns: self.columns,
+            reductions: self.reductions,
+            record_members,
+            #[cfg(not(target_os = "zkvm"))]
+            port_prefix: self.port_prefix,
         })
     }
 
@@ -292,6 +315,33 @@ impl Run {
             leaves,
             transcript,
         )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn registered(&self) -> &RegisteredBigint {
+        &self.registered
+    }
+
+    #[cfg(test)]
+    pub(crate) fn take_prefix_members(
+        &mut self,
+    ) -> Result<Vec<Box<dyn HostedProver>>, BinaryJoltProverError> {
+        self.prepare_host()?;
+        self.prefix_members()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_prefix_result(
+        &mut self,
+        pending: PendingCycleClaim,
+        exit: F128,
+        #[cfg(not(target_os = "zkvm"))] exit_fields: Vec<F128>,
+    ) {
+        self.pending = Some((pending, exit));
+        #[cfg(not(target_os = "zkvm"))]
+        {
+            self.exit_fields = exit_fields;
+        }
     }
 
     fn register_classes<T: FieldTranscript<F128>>(

@@ -632,9 +632,9 @@ impl ColumnValues {
             Storage::Sparse(column) => {
                 Ok(HostColumnValues(HostStorage::Sparse(Arc::clone(column))))
             }
-            Storage::Reflected(column) => Ok(HostColumnValues(HostStorage::Reflected(Arc::clone(
-                column,
-            )))),
+            Storage::Reflected(column) => {
+                Ok(HostColumnValues(HostStorage::Reflected(Arc::clone(column))))
+            }
             Storage::DeviceNative { .. } => Err(device_native_error()),
         }
     }
@@ -692,7 +692,7 @@ impl ColumnValues {
         })
     }
 
-    pub(super) fn gather(
+    pub(crate) fn gather(
         &self,
         cycles: &[usize],
         outputs: &mut [u64],
@@ -824,8 +824,14 @@ impl PartialEq for ColumnValues {
     fn eq(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (
-                Storage::DeviceNative { cycles: c1, kind: k1 },
-                Storage::DeviceNative { cycles: c2, kind: k2 },
+                Storage::DeviceNative {
+                    cycles: c1,
+                    kind: k1,
+                },
+                Storage::DeviceNative {
+                    cycles: c2,
+                    kind: k2,
+                },
             ) => c1 == c2 && k1 == k2,
             (Storage::DeviceNative { .. }, _) | (_, Storage::DeviceNative { .. }) => false,
             _ => self.as_slice().ok() == other.as_slice().ok(),

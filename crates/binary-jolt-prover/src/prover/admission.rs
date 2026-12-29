@@ -753,7 +753,11 @@ impl WitnessAdmission {
             ))
             .into());
         }
-        let trace_layout = validate_trace_width::<u64>(checked.layout())?;
+        let trace_layout = if witness.is_wide {
+            validate_trace_width::<u128>(checked.layout())?
+        } else {
+            validate_trace_width::<u64>(checked.layout())?
+        };
         let expected = 1_usize << checked.log_T();
         let expected_rows = expected << witness.layout.log_sheets();
         if witness.committed_rows != expected_rows || witness.cycles != expected {
@@ -778,8 +782,17 @@ impl WitnessAdmission {
         let hosting = checked.hosting().map_err(BinaryJoltVerifierError::from)?;
         let _ = check_frontend(&checked, &hosting)?;
         let families = checked.families();
+        let needs_resident_bigint = configuration.xbigint()
+            && (families.has_bigint_records() || families.has_integer_records());
+        if needs_resident_bigint && resident_bigint.is_none() {
+            return Err(shape());
+        }
         let routes = &preprocessing.statics.routes;
-        if !routes.is_warm(&trace_layout, checked.layout(), families.has_straddle_load()) {
+        if !routes.is_warm(
+            &trace_layout,
+            checked.layout(),
+            families.has_straddle_load(),
+        ) {
             let _ = routes.route_shapes(
                 &trace_layout,
                 checked.layout(),
@@ -859,7 +872,10 @@ impl WitnessAdmission {
         )?)
     }
 
-    pub(super) fn device_trace<'a>(&self, witness: &'a DeviceChunkWitness) -> TraceRef<'a, u64> {
+    pub(super) fn device_trace<'a, D: DigitWord>(
+        &self,
+        witness: &'a DeviceChunkWitness,
+    ) -> TraceRef<'a, D> {
         TraceRef::device_only(witness)
     }
 

@@ -3035,18 +3035,14 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
         let _span = info_span!("continuation.chunk.device", chunk = index).entered();
         let (checked, families) = self.preflight_plan(&plan)?;
         if checked.is_zero_knowledge() {
-            return Err(BinaryJoltProverError::from(
-                BinaryJoltVerifierError::Descriptor(DomainError::Context(
-                    "device-only witness does not support zero knowledge",
-                )),
-            )
-            .into());
+            return Err(
+                BinaryJoltProverError::from(BinaryJoltVerifierError::Descriptor(
+                    DomainError::Context("device-only witness does not support zero knowledge"),
+                ))
+                .into(),
+            );
         }
-        let layout = if self.admit {
-            families.layout().clone()
-        } else {
-            checked.layout().clone()
-        };
+        let layout = families.layout().clone();
         let words = BinaryJoltWitness::ram_words(&layout)?;
         let pc_out = plan.end.pc;
         let admitted_rows = plan.admitted_rows();
@@ -3102,7 +3098,8 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
                     })?;
                     let end = sparse.last().map_or(0, |&(idx, _)| idx as usize + 1);
                     let (identity, snapshot) = if let Some(snapshots) = self.snapshots {
-                        let cut = u32::try_from(self.index).map_err(|_| ChunkingError::Dimension)?;
+                        let cut =
+                            u32::try_from(self.index).map_err(|_| ChunkingError::Dimension)?;
                         let resident = info_span!("continuation.snapshot.total")
                             .in_scope(|| snapshots.commit_for_cut(cut, &final_ram, end))?;
                         (resident.identity(), SealSnapshot::Resident(resident))
@@ -3151,8 +3148,7 @@ impl<'a, S: BitsCommitmentProver> ChunkAssembler<'a, S> {
             io: self.statement.device.memory_layout.clone(),
             sidecars,
         })?;
-        let (chunk_statement, snapshot_out) =
-            self.build_boundary(r_in, &final_registers, outgoing);
+        let (chunk_statement, snapshot_out) = self.build_boundary(r_in, &final_registers, outgoing);
         let admission = match self.admit_device_chunk(
             index,
             &chunk_statement,

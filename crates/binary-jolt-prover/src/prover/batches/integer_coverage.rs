@@ -75,9 +75,9 @@ impl ProofExecution {
                     let mut imm_entries = Vec::with_capacity(m_ops.len());
                     for op in m_ops {
                         let cycle = op.cycle as usize;
-                        let opcode = *MOpcode::ALL
-                            .get(usize::from(op.opcode))
-                            .ok_or(BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape))?;
+                        let opcode = *MOpcode::ALL.get(usize::from(op.opcode)).ok_or(
+                            BinaryJoltVerifierError::ProofShape(ProofDecodeError::ProofShape),
+                        )?;
                         advice_entries.push((cycle, 1_u64));
                         let code = u64::from(Mode::Mul(opcode).code());
                         if code != 0 {
