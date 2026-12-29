@@ -648,7 +648,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use std::collections::HashMap;
     use std::env;
 
-    use binary_jolt_arith::{straddle::kind_code, TraceExponent};
+    use binary_jolt_arith::{straddle::kind_code, BitsBuilder, TraceExponent};
     use binary_jolt_isa::DecodeMode;
     use binary_jolt_prover::{
         continuation::{scout_elf_chunks, RecordBudget},
@@ -912,9 +912,8 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             rec_span: packed.spans[i],
         })
         .collect();
-    let pad = prog
-        .build_padding(&bc, &CycleFacts::stall(&bc, end_pc).unwrap(), wz)
-        .unwrap();
+    let stall = CycleFacts::stall(&bc, end_pc).unwrap();
+    let pad = prog.build_padding(&bc, &stall, wz).unwrap();
     let mut chunk = ExecChunkInput::new(
         &prog,
         ExecChunkSpec {
@@ -1017,6 +1016,25 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         (23, 5, 11, 10)
     );
 
+    // Admission places family records in spare columns after execution.
+    // Rebuild every native bit (including zero spare bits) before that step.
+    let builder = BitsBuilder::new(w.layout(), &bc).unwrap();
+    let mut native = Vec::new();
+    for sheet in 0..1 << w.layout().log_sheets() {
+        let mut mask = [0_u64; 4];
+        for col in (0..66).chain(w.layout().direct_columns().iter()) {
+            if col / 256 == sheet {
+                mask[col / 64 % 4] |= 1 << (col % 64);
+            }
+        }
+        for cycle in 0..cycles {
+            let fact = exec.facts[..n].get(cycle).unwrap_or(&stall);
+            let bits = builder.bits_row_with_advice(fact, sheet).unwrap().bits;
+            let committed = w.bits()[sheet * cycles + cycle];
+            assert_eq!(bits, std::array::from_fn(|i| committed[i] & mask[i]));
+            native.push(bits);
+        }
+    }
     let executor = match DeviceExecutor::new(0) {
         Err(ExecError::Cuda { status, .. })
             if matches!(status, ERROR_NO_DEVICE | ERROR_INSUFFICIENT_DRIVER)
@@ -1031,9 +1049,9 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         WitnessReader::Narrow(r) => check_rows(r, &out, cycles),
         WitnessReader::Wide(r) => check_rows(r, &out, cycles),
     }
-    assert_eq!(out.bits0.as_slice(), &w.bits()[..cycles]);
+    assert_eq!(out.bits0.as_slice(), &native[..cycles]);
     if prog.two_sheets() {
-        assert_eq!(out.bits1.as_slice(), &w.bits()[cycles..2 * cycles]);
+        assert_eq!(out.bits1.as_slice(), &native[cycles..2 * cycles]);
     }
     assert_eq!(out.sidecars.m_ops, exp_m);
     assert_eq!(out.sidecars.straddles, exp_str);
@@ -1047,7 +1065,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         .collect();
     assert_eq!(got_ports, exec.ports);
 
-    assert!(chunk.shrink_segment_m_end_for_test(0));
+    assert!(chunk.shrink_segment_m_end_for_test(1));
     assert!(matches!(
         executor.run_chunk(&prog, &chunk, 1),
         Err(ExecError::Fault {
