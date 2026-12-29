@@ -28,21 +28,25 @@ pub(crate) enum AccessWidth {
 }
 
 impl AccessWidth {
+    #[inline]
     pub(crate) fn bytes(self) -> u8 {
         self as u8
     }
 
+    #[inline]
     pub(crate) fn mask(self) -> u64 {
         u64::MAX >> ((8 - self.bytes()) * 8)
     }
 
     /// Replaces the accessed bytes of the first word. Pass a masked value.
+    #[inline]
     pub(crate) fn merge(self, word: u64, offset: u64, value: u64) -> u64 {
         let shift = offset * 8;
         (word & !(self.mask() << shift)) | (value << shift)
     }
 
     /// Pass the next aligned word exactly when the access straddles both words.
+    #[inline]
     pub(crate) fn extract(self, word: u64, offset: u64, second: Option<u64>) -> u64 {
         let mut value = word >> (offset * 8);
         if let Some(second) = second {
@@ -51,7 +55,8 @@ impl AccessWidth {
         value & self.mask()
     }
 
-    pub(super) fn store_records(
+    #[inline]
+    pub(crate) fn store_records(
         self,
         address: u64,
         value: u64,
