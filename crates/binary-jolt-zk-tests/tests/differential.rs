@@ -791,9 +791,10 @@ fn kind_8_proof_verifies_and_refuses_tampered_openings() {
 }
 
 // keep: (a) a kind-8 proof of one MUL, with and without Xbigint, runs the BitZ
-// front under the row's ZK schedule and work cap with its pads, and registers its
-// pad-bit claims on `J_bits`, in the counting pass before any proof byte, up to the
-// auxiliary partials that the hiding auxiliary commitment will defer.
+// front under the row's ZK schedule and work cap with its pads and registers its
+// pad-bit claims on `J_bits`. Under M the masked integer prover writes the whole
+// proof, which the verifier refuses at the auxiliary opening that the hiding
+// auxiliary commitment will open; the prover refuses Xbigint.
 #[test]
 fn kind_8_mul_runs_the_bitz_front_with_pads() {
     let m = Configuration::RV64I.with(Addon::M);
@@ -806,20 +807,33 @@ fn kind_8_mul_runs_the_bitz_front_with_pads() {
             fixture(Program::ShiftXor, 1, words, 0, public, configuration);
         let backend = BinaryJoltBackend::optimized();
         let seed = Seed::new([7; 32]);
-        let refused = binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
-        let Err(BodyError::Entry(EntryError::Verifier(BinaryJoltVerifierError::Batch {
-            batch: "spartan.outer",
-            source,
-        }))) = &refused
-        else {
-            panic!("{configuration:?}: {refused:?}");
+        let proved = binary_jolt_zk_prover::prove(&zk, &statement, &witness, &backend, seed);
+        if configuration.xbigint() {
+            let unsupported =
+                BinaryJoltVerifierError::Descriptor(DomainError::Context("configuration"));
+            let refused = BodyError::Prover(BinaryJoltProverError::Verifier(unsupported));
+            assert_eq!(
+                format!("{proved:?}"),
+                format!("{:?}", Err::<(), _>(refused))
+            );
+            continue;
+        }
+        let (proof, verifier) = (proved.unwrap(), zk.verifier());
+        let digest = verifier.admission().selected_row().digest();
+        let context = Context::new(verifier, &digest, &statement, AdvicePolicy::Forbid, 0).unwrap();
+        let header = binary_jolt_zk_verifier::inspect(&proof, &context).unwrap();
+        let shape = (header.log_T, header.log_K_ram);
+        let front = Front::new(verifier, &statement, shape, header.reservations.clone()).unwrap();
+        assert_eq!(front.plan().unwrap().obligations().len(), 6);
+        let refused = verify(&proof, &context, verifier);
+        let hidden = |e: &_| {
+            let check = "auxiliary opening";
+            matches!(e, BinaryJoltVerifierError::HiddenValue { check: c } if *c == check)
         };
-        assert!(matches!(
-            **source,
-            BinaryJoltVerifierError::HiddenValue {
-                check: "auxiliary partials"
-            }
-        ));
+        assert!(
+            matches!(&refused, Err(EntryError::Verifier(e)) if hidden(e)),
+            "{refused:?}"
+        );
     }
 }
 
