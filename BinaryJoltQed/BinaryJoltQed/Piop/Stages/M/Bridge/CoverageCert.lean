@@ -16,6 +16,11 @@ residual sum is nonzero at a Boolean $\tau$. The draw of $\tau$ is a multilinear
 probability at most $m/|F|$, and the draw of $\mu$ tests an affine form, with probability at most
 $1/|F|$. The read coefficients test a linear form when there is a read.
 
+## Main definitions
+
+* `RecordView.gapVector`: the errors of the pushed weights, then of the contribution, the vector
+  of coefficients of the discrepancy as a linear form in $(c, \beta)$ (a proof helper).
+
 ## Main statements
 
 * `mCoverageCheckStage_cert`: the coverage check is certified with error zero.
