@@ -1381,6 +1381,7 @@ import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Members
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Registration
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.Hosted.Weights
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.LiveReads
+import BinaryJoltQed.Piop.Integer.Bridge.Proofs.MemberReports
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.MirrorWindow
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerRelation
 import BinaryJoltQed.Piop.Integer.Bridge.Proofs.PointerSoundness

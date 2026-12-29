@@ -16,8 +16,11 @@ variable {o : SparseOracle} {b : Block} {r : ℕ → MRecord}
 def HonestReport (o : SparseOracle) (m : HostedMemberData) : Prop :=
   ∀ x v, (∀ c ∈ m.register x v, c.Holds o) ↔ v = m.endpoints x
 
-/-- Three separate decoder checks are equality of its three-entry report. -/
-private theorem decoder_report (read : BlockRead o b r)
+/-- **Registration of a decoder accepts exactly its honest report**: on an oracle that reads the
+block's records (`read`), the three pending claims of a decoder (the masked advice bits and the two
+position digits) all hold exactly when the three reported values are the member's endpoint values.
+`crates/binary-jolt-verifier/src/bitz/sparse/endpoints.rs:224-240` -/
+theorem decoder_report (read : BlockRead o b r)
     (ps : List (DecoderPiece × SparseField × SparseField)) :
     HonestReport o (decoderMember b.opcode b.logCapacity r ps b.records) := by
   intro x v
@@ -69,8 +72,12 @@ private theorem optional_sign (read : BlockRead o b r) (x : Fin b.logCapacity �
   · rw [List.forall_mem_singleton]
     exact scalar_claim read x y (.word .rs2) (sign_fits b.opcode) v
 
-/-- The three key evaluations, flags and digits give the comparison report in wire order. -/
-private theorem comparison_report (read : BlockRead o b r) (tau : Fin b.logCapacity → SparseField)
+/-- **Registration of a comparison accepts exactly its honest report**: on an oracle that reads the
+block's records (`read`), the pending claims of a comparison (three key evaluations, two flags, the
+divisor sign of a signed target and two position digits) all hold exactly when the reported values
+are the member's endpoint values in wire order.
+`crates/binary-jolt-verifier/src/bitz/sparse/endpoints.rs:199-223` -/
+theorem comparison_report (read : BlockRead o b r) (tau : Fin b.logCapacity → SparseField)
     (xi : Fin 6 → SparseField) (a c : SparseField) :
     HonestReport o (comparisonMember b.opcode b.logCapacity r tau xi a c b.records) := by
   intro x v
