@@ -34,24 +34,24 @@ mod device {
             let device = Device::new(0, &shape).unwrap();
             let ctx = device.begin().unwrap();
             let producer = HostedRecords::new(&ctx, &case.program).unwrap();
-            assert_eq!(producer.launches(TailMode::Graph).unwrap(), 1, "{name}");
-            let start = EndState::capture(&tape()).unwrap();
-            let before = DeviceTelemetry::now();
-            let run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
-            let cold = DeviceTelemetry::now().since(before);
-            assert_eq!(cold.launches, 1, "{name}: launches");
-            assert!(cold.graph_nodes >= 1, "{name}: {}", cold.graph_nodes);
-            case.check(&run, name);
-            let before_warm = DeviceTelemetry::now();
-            let warm_run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
-            let warm = DeviceTelemetry::now().since(before_warm);
-            assert_eq!(warm_run, run, "{name}: warm");
-            assert_eq!(warm.launches, 1, "{name}: warm launches");
-            assert!(warm.graph_nodes >= 1, "{name}: warm {}", warm.graph_nodes);
             assert_eq!(
-                warm.graph_nodes, cold.graph_nodes,
-                "{name}: warm graph nodes"
+                producer.launches(TailMode::Graph).unwrap(),
+                producer.launches(TailMode::PerRound).unwrap(),
+                "{name}"
             );
+            let start = EndState::capture(&tape()).unwrap();
+            let before = DeviceTelemetry::local();
+            let run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
+            let cold = DeviceTelemetry::local().since(before);
+            assert!(cold.launches >= 1, "{name}: launches");
+            assert_eq!(cold.graph_nodes, 0, "{name}: {}", cold.graph_nodes);
+            case.check(&run, name);
+            let before_warm = DeviceTelemetry::local();
+            let warm_run = producer.run(&start, &case.values, TailMode::Graph).unwrap();
+            let warm = DeviceTelemetry::local().since(before_warm);
+            assert_eq!(warm_run, run, "{name}: warm");
+            assert_eq!(warm.launches, cold.launches, "{name}: warm launches");
+            assert_eq!(warm.graph_nodes, 0, "{name}: warm {}", warm.graph_nodes);
         }
     }
 }

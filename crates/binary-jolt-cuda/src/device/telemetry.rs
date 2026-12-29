@@ -26,7 +26,11 @@ use std::time::Instant;
 pub(crate) use super::ffi::{MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE};
 
 static LAUNCHES: AtomicU64 = AtomicU64::new(0);
+static GRAPH_LAUNCHES: AtomicU64 = AtomicU64::new(0);
 static GRAPH_NODES: AtomicU64 = AtomicU64::new(0);
+static GRAPH_CAPTURED_LAUNCHES: AtomicU64 = AtomicU64::new(0);
+static GRAPH_INSTANTIATES: AtomicU64 = AtomicU64::new(0);
+static BLOCKING_SYNCS: AtomicU64 = AtomicU64::new(0);
 static H2D_BYTES: AtomicU64 = AtomicU64::new(0);
 static D2H_BYTES: AtomicU64 = AtomicU64::new(0);
 #[cfg(any(test, feature = "test-utils"))]
@@ -36,6 +40,20 @@ static NEXT_THREAD: AtomicU64 = AtomicU64::new(1);
 #[cfg(any(test, feature = "test-utils"))]
 static CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
 
+macro_rules! bump {
+    ($total:ident, $field:ident, $amount:expr) => {{
+        let amount = $amount;
+        if amount != 0 {
+            DeviceTelemetry {
+                $field: amount,
+                ..DeviceTelemetry::default()
+            }
+            .add_local();
+            let _ = $total.fetch_add(amount, Ordering::Relaxed);
+        }
+    }};
+}
+
 // The stage audit samples the submitting thread, while device tests also
 // inspect process totals. Publish each WHIR event to both views together.
 macro_rules! whir_counter {
@@ -43,12 +61,7 @@ macro_rules! whir_counter {
         static $total: AtomicU64 = AtomicU64::new(0);
 
         pub(super) fn $field(amount: u64) {
-            DeviceTelemetry {
-                $field: amount,
-                ..DeviceTelemetry::default()
-            }
-            .add_local();
-            let _ = $total.fetch_add(amount, Ordering::Relaxed);
+            bump!($total, $field, amount);
         }
     };
 }
@@ -61,10 +74,20 @@ whir_counter!(whir_query_d2h, WHIR_QUERY_D2H);
 whir_counter!(whir_terminal_d2h, WHIR_TERMINAL_D2H);
 whir_counter!(whir_interleaves, WHIR_INTERLEAVES);
 
+#[derive(Clone, Copy)]
+struct ProofWindow {
+    start: DeviceTelemetry,
+    gap_base: Option<DeviceTelemetry>,
+    excluded: DeviceTelemetry,
+}
+
 thread_local! {
     static LOCAL: Cell<DeviceTelemetry> = Cell::default();
     static WAITS: Cell<u64> = const { Cell::new(0) };
     static ATTEMPT: RefCell<Attempt> = RefCell::default();
+    static OBSERVATION_DEPTH: Cell<usize> = const { Cell::new(0) };
+    static ISOLATED_DEPTH: Cell<usize> = const { Cell::new(0) };
+    static PROOF_WINDOW: Cell<Option<ProofWindow>> = const { Cell::new(None) };
     /// Whether this thread's stream is in a thread-local graph capture.
     static CAPTURING: Cell<bool> = const { Cell::new(false) };
     #[cfg(any(test, feature = "test-utils"))]
@@ -124,9 +147,17 @@ pub fn with_diagnostic<R>(enabled: bool, body: impl FnOnce() -> R) -> R {
 pub struct DeviceTelemetry {
     /// Kernel launcher calls outside a graph capture, and graph launches.
     pub launches: u64,
+    /// CUDA graph launches (`cudaGraphLaunch`).
+    pub graph_launches: u64,
     /// Kernel launcher calls recorded into captured graphs. One call may record
     /// two kernel nodes, so this can be below the graphs' node count.
     pub graph_nodes: u64,
+    /// Captured launcher calls executed through `cudaGraphLaunch` (cold or replayed).
+    pub graph_captured_launches: u64,
+    /// CUDA graph instantiations (`cudaGraphInstantiateWithFlags`).
+    pub graph_instantiates: u64,
+    /// Host-blocking CUDA synchronizations (`cudaStreamSynchronize`, `cudaEventSynchronize`).
+    pub blocking_syncs: u64,
     /// Bytes copied from host to device.
     pub h2d_bytes: u64,
     /// Bytes copied from device to host.
@@ -154,11 +185,20 @@ impl DeviceTelemetry {
         LOCAL.set(LOCAL.get().plus(self));
     }
 
+    /// Direct kernel launcher calls submitted outside graph capture.
+    pub fn direct_launches(self) -> u64 {
+        self.launches.saturating_sub(self.graph_launches)
+    }
+
     /// The counts so far in this process.
     pub fn now() -> Self {
         Self {
             launches: LAUNCHES.load(Ordering::Relaxed),
+            graph_launches: GRAPH_LAUNCHES.load(Ordering::Relaxed),
             graph_nodes: GRAPH_NODES.load(Ordering::Relaxed),
+            graph_captured_launches: GRAPH_CAPTURED_LAUNCHES.load(Ordering::Relaxed),
+            graph_instantiates: GRAPH_INSTANTIATES.load(Ordering::Relaxed),
+            blocking_syncs: BLOCKING_SYNCS.load(Ordering::Relaxed),
             h2d_bytes: H2D_BYTES.load(Ordering::Relaxed),
             static_rows_h2d: STATIC_ROWS_H2D.load(Ordering::Relaxed),
             whir_level_zero_rounds: WHIR_LEVEL_ZERO_ROUNDS.load(Ordering::Relaxed),
@@ -173,51 +213,34 @@ impl DeviceTelemetry {
 
     /// The sum of two counts.
     pub fn plus(self, other: Self) -> Self {
-        Self {
-            launches: self.launches.saturating_add(other.launches),
-            graph_nodes: self.graph_nodes.saturating_add(other.graph_nodes),
-            h2d_bytes: self.h2d_bytes.saturating_add(other.h2d_bytes),
-            static_rows_h2d: self.static_rows_h2d.saturating_add(other.static_rows_h2d),
-            whir_level_zero_rounds: self
-                .whir_level_zero_rounds
-                .saturating_add(other.whir_level_zero_rounds),
-            whir_query_waits: self.whir_query_waits.saturating_add(other.whir_query_waits),
-            whir_scalar_windows: self
-                .whir_scalar_windows
-                .saturating_add(other.whir_scalar_windows),
-            whir_query_d2h: self.whir_query_d2h.saturating_add(other.whir_query_d2h),
-            whir_terminal_d2h: self
-                .whir_terminal_d2h
-                .saturating_add(other.whir_terminal_d2h),
-            whir_interleaves: self.whir_interleaves.saturating_add(other.whir_interleaves),
-            d2h_bytes: self.d2h_bytes.saturating_add(other.d2h_bytes),
-        }
+        self.combine(other, u64::saturating_add)
     }
 
     /// The work counted after `earlier` up to `self`.
     pub fn since(self, earlier: Self) -> Self {
+        self.combine(earlier, u64::saturating_sub)
+    }
+
+    fn combine(self, other: Self, op: fn(u64, u64) -> u64) -> Self {
         Self {
-            launches: self.launches.saturating_sub(earlier.launches),
-            graph_nodes: self.graph_nodes.saturating_sub(earlier.graph_nodes),
-            h2d_bytes: self.h2d_bytes.saturating_sub(earlier.h2d_bytes),
-            static_rows_h2d: self.static_rows_h2d.saturating_sub(earlier.static_rows_h2d),
-            whir_level_zero_rounds: self
-                .whir_level_zero_rounds
-                .saturating_sub(earlier.whir_level_zero_rounds),
-            whir_query_waits: self
-                .whir_query_waits
-                .saturating_sub(earlier.whir_query_waits),
-            whir_scalar_windows: self
-                .whir_scalar_windows
-                .saturating_sub(earlier.whir_scalar_windows),
-            whir_query_d2h: self.whir_query_d2h.saturating_sub(earlier.whir_query_d2h),
-            whir_terminal_d2h: self
-                .whir_terminal_d2h
-                .saturating_sub(earlier.whir_terminal_d2h),
-            whir_interleaves: self
-                .whir_interleaves
-                .saturating_sub(earlier.whir_interleaves),
-            d2h_bytes: self.d2h_bytes.saturating_sub(earlier.d2h_bytes),
+            launches: op(self.launches, other.launches),
+            graph_launches: op(self.graph_launches, other.graph_launches),
+            graph_nodes: op(self.graph_nodes, other.graph_nodes),
+            graph_captured_launches: op(
+                self.graph_captured_launches,
+                other.graph_captured_launches,
+            ),
+            graph_instantiates: op(self.graph_instantiates, other.graph_instantiates),
+            blocking_syncs: op(self.blocking_syncs, other.blocking_syncs),
+            h2d_bytes: op(self.h2d_bytes, other.h2d_bytes),
+            static_rows_h2d: op(self.static_rows_h2d, other.static_rows_h2d),
+            whir_level_zero_rounds: op(self.whir_level_zero_rounds, other.whir_level_zero_rounds),
+            whir_query_waits: op(self.whir_query_waits, other.whir_query_waits),
+            whir_scalar_windows: op(self.whir_scalar_windows, other.whir_scalar_windows),
+            whir_query_d2h: op(self.whir_query_d2h, other.whir_query_d2h),
+            whir_terminal_d2h: op(self.whir_terminal_d2h, other.whir_terminal_d2h),
+            whir_interleaves: op(self.whir_interleaves, other.whir_interleaves),
+            d2h_bytes: op(self.d2h_bytes, other.d2h_bytes),
         }
     }
 }
@@ -239,25 +262,42 @@ pub(crate) fn called(symbol: &str) {
     ) {
         WAITS.set(WAITS.get().saturating_add(1));
     }
-    let graph = if symbol == "cudaGraphLaunch" {
-        false
+    if matches!(symbol, "cudaStreamSynchronize" | "cudaEventSynchronize") {
+        bump!(BLOCKING_SYNCS, blocking_syncs, 1);
+        return;
+    }
+    if symbol == "cudaGraphInstantiateWithFlags" {
+        bump!(GRAPH_INSTANTIATES, graph_instantiates, 1);
+        return;
+    }
+    let (graph_launch, captured) = if symbol == "cudaGraphLaunch" {
+        (true, false)
     } else if symbol.starts_with("bjg_")
         || symbol.starts_with("bje_")
         || symbol.starts_with("binary_jolt_launch_")
     {
-        CAPTURING.get()
+        (false, CAPTURING.get())
     } else {
         return;
     };
     phase(Phase::Submission);
-    let counter = if graph { &GRAPH_NODES } else { &LAUNCHES };
-    DeviceTelemetry {
-        launches: u64::from(!graph),
-        graph_nodes: u64::from(graph),
-        ..Default::default()
+    if captured {
+        bump!(GRAPH_NODES, graph_nodes, 1);
+    } else {
+        bump!(LAUNCHES, launches, 1);
+        if graph_launch {
+            bump!(GRAPH_LAUNCHES, graph_launches, 1);
+        }
     }
-    .add_local();
-    let _ = counter.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Counts `captured_launches` launcher calls executed by a successful `cudaGraphLaunch`.
+pub(crate) fn graph_executed(captured_launches: u64) {
+    bump!(
+        GRAPH_CAPTURED_LAUNCHES,
+        graph_captured_launches,
+        captured_launches
+    );
 }
 
 /// Runs `enqueue`, which records this thread's launches into a thread-local
@@ -277,26 +317,11 @@ pub(crate) fn capturing<R>(enqueue: impl FnOnce() -> R) -> R {
 /// Counts an accepted copy of `bytes` in direction `kind`
 /// (`cudaMemcpyHostToDevice` or `cudaMemcpyDeviceToHost`).
 pub(crate) fn copied(kind: i32, bytes: usize) {
-    let counter = match kind {
-        MEMCPY_HOST_TO_DEVICE => &H2D_BYTES,
-        MEMCPY_DEVICE_TO_HOST => &D2H_BYTES,
-        _ => return,
-    };
-    DeviceTelemetry {
-        h2d_bytes: if kind == MEMCPY_HOST_TO_DEVICE {
-            bytes as u64
-        } else {
-            0
-        },
-        d2h_bytes: if kind == MEMCPY_DEVICE_TO_HOST {
-            bytes as u64
-        } else {
-            0
-        },
-        ..Default::default()
+    match kind {
+        MEMCPY_HOST_TO_DEVICE => bump!(H2D_BYTES, h2d_bytes, bytes as u64),
+        MEMCPY_DEVICE_TO_HOST => bump!(D2H_BYTES, d2h_bytes, bytes as u64),
+        _ => {}
     }
-    .add_local();
-    let _ = counter.fetch_add(bytes as u64, Ordering::Relaxed);
 }
 
 /// Attributes H2D bytes already counted in process-wide `H2D_BYTES` on a
@@ -376,6 +401,7 @@ pub struct Execution {
     pub traffic: DeviceTelemetry,
     pub waits: u64,
     pub error: Option<String>,
+    prior: DeviceTelemetry,
     /// Monotonic interval captured only when diagnostic instrumentation is enabled.
     #[cfg(any(test, feature = "test-utils"))]
     pub ns: Option<Range<u64>>,
@@ -398,6 +424,34 @@ pub struct ProofExecution {
 impl ProofExecution {
     pub fn complete(&self) -> bool {
         self.scope.is_some() && self.valid_work()
+    }
+
+    fn chunk_totals(&self) -> DeviceTelemetry {
+        self.events
+            .iter()
+            .fold(DeviceTelemetry::default(), |acc, event| {
+                acc.plus(event.traffic).plus(event.prior)
+            })
+    }
+
+    pub fn graph_instantiates(&self) -> u64 {
+        self.chunk_totals().graph_instantiates
+    }
+
+    pub fn blocking_syncs(&self) -> u64 {
+        self.chunk_totals().blocking_syncs
+    }
+
+    pub fn direct_launches(&self) -> u64 {
+        self.chunk_totals().direct_launches()
+    }
+
+    pub fn graph_captured_launches(&self) -> u64 {
+        self.chunk_totals().graph_captured_launches
+    }
+
+    pub fn graph_launches(&self) -> u64 {
+        self.chunk_totals().graph_launches
     }
 
     #[cfg(any(test, feature = "test-utils"))]
@@ -576,6 +630,7 @@ struct Attempt {
     decline: Option<(&'static str, bool)>,
     children: Vec<Execution>,
     nested: DeviceTelemetry,
+    isolated: DeviceTelemetry,
     nested_waits: u64,
 }
 
@@ -591,63 +646,164 @@ pub(crate) fn submitted_error() {
     phase(Phase::Submission);
 }
 
+fn emit_chunk_telemetry(chunk: DeviceTelemetry) {
+    // Unentered marker spans record structured per-chunk fields in SpanProfiler
+    // without touching stage coverage, overlap, or process-counter syscalls.
+    let _ = tracing::info_span!(
+        "cuda.proof.telemetry",
+        graph_instantiates = chunk.graph_instantiates,
+        blocking_syncs = chunk.blocking_syncs,
+        direct_launches = chunk.direct_launches(),
+        graph_captured_launches = chunk.graph_captured_launches,
+        graph_launches = chunk.graph_launches,
+    );
+}
+
 /// Each observation excludes the entire interval of its immediate children.
 /// Only explicit producers publish their events into the enclosing batch.
 pub(crate) struct Observation {
     parent: Attempt,
     before: DeviceTelemetry,
     waits: u64,
+    top_level: bool,
+    isolated: bool,
+    outermost_isolated: bool,
+    in_proof: bool,
+    finished: bool,
+    prior: DeviceTelemetry,
+    propagated_isolated: DeviceTelemetry,
     #[cfg(any(test, feature = "test-utils"))]
     start_ns: Option<u64>,
 }
 
 impl Drop for Observation {
     fn drop(&mut self) {
+        OBSERVATION_DEPTH.set(OBSERVATION_DEPTH.get().saturating_sub(1));
+        let after = DeviceTelemetry::local();
+        let delta = after.since(self.before);
+        if self.isolated {
+            ISOLATED_DEPTH.set(ISOLATED_DEPTH.get().saturating_sub(1));
+            if self.outermost_isolated {
+                if let Some(mut window) = PROOF_WINDOW.get() {
+                    window.excluded = window.excluded.plus(delta);
+                    if let Some(base) = window.gap_base {
+                        window.gap_base = Some(base.plus(delta));
+                    }
+                    PROOF_WINDOW.set(Some(window));
+                }
+            }
+        } else if self.top_level && !self.finished {
+            PROOF_WINDOW.set(None);
+        }
         let mut parent = std::mem::take(&mut self.parent);
-        parent.nested = parent
-            .nested
-            .plus(DeviceTelemetry::local().since(self.before));
+        parent.nested = parent.nested.plus(delta);
+        if self.isolated && self.outermost_isolated {
+            parent.isolated = parent.isolated.plus(delta);
+        } else {
+            parent.isolated = parent.isolated.plus(self.propagated_isolated);
+        }
         parent.nested_waits += DeviceTelemetry::local_waits() - self.waits;
         drop(ATTEMPT.replace(parent));
     }
 }
 
 impl Observation {
-    pub(crate) fn start() -> Self {
+    fn enter(isolated: bool) -> Self {
+        let depth = OBSERVATION_DEPTH.get();
+        OBSERVATION_DEPTH.set(depth + 1);
+        let before = DeviceTelemetry::local();
+        let top_level = depth == 0;
+        let outermost_isolated = if isolated {
+            let iso = ISOLATED_DEPTH.get();
+            ISOLATED_DEPTH.set(iso + 1);
+            iso == 0
+        } else {
+            false
+        };
+        let (in_proof, prior) = if !isolated && top_level {
+            if let Some(mut window) = PROOF_WINDOW.get() {
+                let gap = window
+                    .gap_base
+                    .take()
+                    .map_or_default(|base| before.since(base));
+                PROOF_WINDOW.set(Some(window));
+                (true, gap)
+            } else {
+                (false, DeviceTelemetry::default())
+            }
+        } else {
+            (false, DeviceTelemetry::default())
+        };
         Self {
             parent: ATTEMPT.take(),
-            before: DeviceTelemetry::local(),
+            before,
             waits: DeviceTelemetry::local_waits(),
+            top_level,
+            isolated,
+            outermost_isolated,
+            in_proof,
+            finished: false,
+            prior,
+            propagated_isolated: DeviceTelemetry::default(),
             #[cfg(any(test, feature = "test-utils"))]
-            start_ns: diagnostic_enabled().then(monotonic_ns),
+            start_ns: (!isolated && diagnostic_enabled()).then(monotonic_ns),
         }
+    }
+
+    pub(crate) fn start() -> Self {
+        Self::enter(false)
     }
 
     /// Isolates nested device counters without touching diagnostic clocks.
     pub(crate) fn isolate() -> Self {
-        Self {
-            parent: ATTEMPT.take(),
-            before: DeviceTelemetry::local(),
-            waits: DeviceTelemetry::local_waits(),
-            #[cfg(any(test, feature = "test-utils"))]
-            start_ns: None,
-        }
+        Self::enter(true)
     }
 
     pub(crate) fn finish(
-        self,
+        mut self,
         stage: Stage,
         producer: Producer,
         error: Option<String>,
     ) -> Vec<Execution> {
+        self.finished = true;
+        let prior = if self.top_level && stage != Stage::Ingress {
+            self.prior
+        } else {
+            DeviceTelemetry::default()
+        };
+        let after = DeviceTelemetry::local();
         let Attempt {
             phase,
             decline,
             mut children,
             nested,
+            isolated,
             nested_waits,
         } = ATTEMPT.take();
-        let traffic = DeviceTelemetry::local().since(self.before).since(nested);
+        self.propagated_isolated = isolated;
+        if self.top_level {
+            if error.is_some() {
+                PROOF_WINDOW.set(None);
+            } else if stage == Stage::Ingress {
+                PROOF_WINDOW.set(Some(ProofWindow {
+                    start: self.before,
+                    gap_base: Some(after),
+                    excluded: isolated,
+                }));
+            } else if stage == Stage::Open {
+                if let Some(window) = PROOF_WINDOW.take() {
+                    emit_chunk_telemetry(after.since(window.start).since(window.excluded));
+                }
+            } else if self.in_proof {
+                if let Some(mut window) = PROOF_WINDOW.get() {
+                    window.gap_base = Some(after);
+                    PROOF_WINDOW.set(Some(window));
+                }
+            } else {
+                PROOF_WINDOW.set(None);
+            }
+        }
+        let traffic = after.since(self.before).since(nested);
         let waits = DeviceTelemetry::local_waits() - self.waits - nested_waits;
         #[cfg(any(test, feature = "test-utils"))]
         let ns = self.start_ns.map(|start| start..monotonic_ns());
@@ -682,6 +838,7 @@ impl Observation {
             traffic,
             waits,
             error,
+            prior,
             #[cfg(any(test, feature = "test-utils"))]
             ns,
         });
@@ -717,9 +874,17 @@ pub(crate) fn child<R, E: Debug>(
 #[cfg(test)]
 mod tests {
     use super::{
-        called, capturing, child, copied, decline, observe, phase, DeviceTelemetry, Outcome, Phase,
-        Producer, ProofExecution, Stage, CAPTURING, MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE,
+        called, capturing, child, copied, decline, graph_executed, observe, phase, DeviceTelemetry,
+        Observation, Outcome, Phase, Producer, ProofExecution, Stage, CAPTURING,
+        MEMCPY_DEVICE_TO_HOST, MEMCPY_HOST_TO_DEVICE,
     };
+    use std::collections::BTreeMap;
+    use std::fmt::Debug;
+    use std::sync::{Arc, Mutex, PoisonError};
+    use tracing::field::{Field, Visit};
+    use tracing::span::{Attributes, Id};
+    use tracing::Subscriber;
+    use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
     // keep: (b) the audit samples thread-local counters for both spans and whole proofs.
     #[test]
@@ -825,17 +990,112 @@ mod tests {
             called(symbol);
         }
         called("cudaStreamSynchronize");
+        called("cudaEventSynchronize");
+        called("cudaGraphInstantiateWithFlags");
         copied(MEMCPY_HOST_TO_DEVICE, 48);
         copied(MEMCPY_DEVICE_TO_HOST, 16);
         copied(0, 1 << 20);
         let delta = DeviceTelemetry::now().since(before);
         // Other tests may count concurrently, so each delta is a lower bound.
         assert!(delta.launches >= 3);
+        assert!(delta.graph_instantiates >= 1 && delta.blocking_syncs >= 2);
         assert!(delta.h2d_bytes >= 48 && delta.d2h_bytes >= 16);
         assert_eq!(
             before.since(DeviceTelemetry::now()),
             DeviceTelemetry::default()
         );
+    }
+
+    // keep: (b) untracked work between stages (e.g. bind_placed_outer) counts once in chunk totals while isolated work is excluded, and direct vs graph-captured launches emit per chunk
+    #[test]
+    fn between_stage_work_counts_once_and_excludes_isolated() {
+        #[derive(Default)]
+        struct U64Fields(BTreeMap<&'static str, u64>);
+        impl Visit for U64Fields {
+            fn record_u64(&mut self, field: &Field, value: u64) {
+                let _ = self.0.insert(field.name(), value);
+            }
+            fn record_debug(&mut self, _: &Field, _: &dyn Debug) {}
+        }
+        struct Capture(Arc<Mutex<Vec<BTreeMap<&'static str, u64>>>>);
+        impl<S: Subscriber> Layer<S> for Capture {
+            fn on_new_span(&self, attrs: &Attributes<'_>, _: &Id, _: Context<'_, S>) {
+                if attrs.metadata().name() == "cuda.proof.telemetry" {
+                    let mut fields = U64Fields::default();
+                    attrs.record(&mut fields);
+                    self.0
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(fields.0);
+                }
+            }
+        }
+        let emitted = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::registry().with(Capture(Arc::clone(&emitted)));
+        let events = tracing::subscriber::with_default(subscriber, || {
+            called("cudaStreamSynchronize");
+            let (_, mut events) = observe(Stage::Ingress, Producer::Batch, || {
+                called("bjg_ingress_expand_tile_packed");
+                Ok::<_, ()>(())
+            });
+            called("cudaGraphInstantiateWithFlags");
+            called("cudaGraphLaunch");
+            graph_executed(5);
+            called("cudaStreamSynchronize");
+            {
+                let _isolated = Observation::isolate();
+                called("bjg_round");
+                called("cudaGraphInstantiateWithFlags");
+                called("cudaGraphLaunch");
+                graph_executed(7);
+                called("cudaStreamSynchronize");
+            }
+            called("cudaStreamSynchronize");
+            events.extend(
+                observe(Stage::Outer, Producer::Batch, || {
+                    called("bjg_outer_round");
+                    Ok::<_, ()>(())
+                })
+                .1,
+            );
+            events.extend(
+                observe(Stage::Open, Producer::Batch, || {
+                    called("bjg_round");
+                    let _isolated = Observation::isolate();
+                    called("bjg_round");
+                    Ok::<_, ()>(())
+                })
+                .1,
+            );
+            events
+        });
+        let proof = ProofExecution {
+            session: 1,
+            proof: 0,
+            cut: None,
+            scope: None,
+            integer: false,
+            image: false,
+            diagnostic: false,
+            events,
+        };
+        assert_eq!(proof.graph_instantiates(), 1);
+        assert_eq!(proof.blocking_syncs(), 2);
+        assert_eq!(proof.direct_launches(), 3);
+        assert_eq!(proof.graph_captured_launches(), 5);
+        assert_eq!(proof.graph_launches(), 1);
+        assert_eq!(proof.events[1].traffic.launches, 1);
+        assert_eq!(proof.events[1].traffic.graph_instantiates, 0);
+        let spans = emitted.lock().unwrap_or_else(PoisonError::into_inner);
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].get("graph_instantiates"), Some(&1));
+        assert_eq!(spans[0].get("blocking_syncs"), Some(&2));
+        assert_eq!(spans[0].get("direct_launches"), Some(&3));
+        assert_eq!(spans[0].get("graph_captured_launches"), Some(&5));
+        assert_eq!(spans[0].get("graph_launches"), Some(&1));
+        called("cudaGraphInstantiateWithFlags");
+        let (_, standalone) = observe(Stage::Outer, Producer::Batch, || Ok::<_, ()>(()));
+        assert_eq!(standalone[0].prior, DeviceTelemetry::default());
     }
 
     // keep: (a) launcher calls inside a capture count in `graph_nodes`, not launches, while the graph launch counts once, and the capture state is restored afterwards
@@ -858,7 +1118,7 @@ mod tests {
     // keep: (a) disabled instrumentation records no timestamps, while diagnostic mode captures intervals and preserves structure
     #[test]
     fn diagnostic_instrumentation_is_opt_in_and_restored() {
-        use super::{diagnostic_enabled, next_session_id, with_diagnostic, Observation};
+        use super::{diagnostic_enabled, next_session_id, with_diagnostic};
 
         assert!(!diagnostic_enabled());
         let (_, normal) = observe(Stage::Outer, Producer::Batch, || Ok::<_, ()>(()));
