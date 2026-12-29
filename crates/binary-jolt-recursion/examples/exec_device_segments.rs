@@ -881,7 +881,7 @@ mod runner {
                         pos += 1 + len;
                     }
                     *size = pos;
-                    black_box(&buf[..pos]);
+                    let _ = black_box(&buf[..pos]);
                 });
             if iteration > 0 {
                 ms.push(start.elapsed().as_secs_f32() * 1e3);
