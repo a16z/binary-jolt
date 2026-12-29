@@ -1,8 +1,8 @@
 use super::{integer_pads, pads, Padding};
-use crate::seed::{EventOrdinal, Seed, Streams};
+use crate::seed::{Seed, Streams};
 use binary_jolt_arith::integer::MOpcode;
 use binary_jolt_arith::LOG_SHEET_COLUMNS;
-use binary_jolt_integer::{Modulus, ProofPrime, Residue};
+use binary_jolt_integer::Modulus;
 use binary_jolt_prover::bitz::auxiliary::{commit, open};
 use binary_jolt_prover::bitz::exponent::{self, BitzWitness};
 use binary_jolt_prover::bitz::piop::{prove_masked, Witness};
@@ -21,24 +21,18 @@ use binary_jolt_verifier::bitz::leaves::{
     combine, query_tensor, Piece, PieceClass, PieceWeight, SparseEndpoints,
 };
 use binary_jolt_verifier::bitz::piop::{
-    draw_bits, eq_at_index, sample, IntegerLayout, IntegerPads, PiopError, PiopSend, Support,
-    Window, BATCH_LOSS, INNER_DEGREE, MAX_LOG_BITS, OUTER_DEGREE, RESIDUAL_LOSS, RESIDUAL_ROUNDS,
-    RESIDUAL_SLOTS,
+    IntegerLayout, IntegerPads, PiopError, PiopSend, MAX_LOG_BITS, RESIDUAL_ROUNDS, RESIDUAL_SLOTS,
 };
 use binary_jolt_verifier::bitz::plan::{
     zk_schedule, AuxRoot, BitzVersion, IntegerClass, IntegerShape, ZkInputs,
 };
 use binary_jolt_verifier::bitz::tensor::CoefficientTensor;
 use binary_jolt_verifier::domain::{PrimeDomain, StageDomain};
-use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::proof::stream::Stream;
 use binary_jolt_verifier::stages::engine::{HostedOnly, Member};
 use binary_jolt_verifier::stages::hosted::HostSchedule;
 use binary_jolt_verifier::stages::reduce::cycles::columns::{ColumnsClaim, PARTIALS};
-use binary_jolt_verifier::transcript::{
-    absorb, absorb_send, absorb_tag, recorded_fixture, Integers128, PreparedTranscript,
-    SessionTranscript,
-};
+use binary_jolt_verifier::transcript::{recorded_fixture, PreparedTranscript, SessionTranscript};
 use binary_jolt_verifier::{ClearDomain, FieldTranscript};
 use binary_jolt_zk_common::rows::RowError;
 use binary_jolt_zk_common::{Action, AffineRow, Encoding, EventId, Message, Role, Sends, F128};
@@ -124,76 +118,6 @@ fn padding_walks_every_planned_step() {
     assert_eq!(passed.finish(), Err(RowError::Order { ordinal: 0 }));
 }
 
-/// `rho` and `theta` of the ZK body `body`, drawn on a fresh fixture
-/// transcript in the order of `specs/zk-bitz.md`: the outer and inner sends,
-/// the residual rounds and endpoints, then the batch.
-fn replayed<'q, T: FieldTranscript<Residue<'q>> + FieldTranscript<Window>>(
-    fq: &ProofPrime<'q>,
-    layout: &IntegerLayout,
-    body: &[u8],
-    t: &mut T,
-) -> (Vec<Residue<'q>>, Residue<'q>) {
-    let mut stream = Stream::new(body, 0);
-    let grind = |t: &mut T, stream: &mut Stream, bits| {
-        let nonce = stream.nonce(GrindBits::new(bits)).unwrap();
-        t.check_public_grind(bits, nonce.map(u64::from)).unwrap();
-    };
-    let draw = |t: &mut T, support| {
-        sample(fq, support, || FieldTranscript::<Window>::challenge(t)).unwrap()
-    };
-    let canonical = |values: &[Residue<'q>]| values.iter().map(|&v| fq.to_canonical(v)).collect();
-    let send = |t: &mut T, stream: &mut Stream, count| {
-        let words: Vec<_> = canonical(&stream.residues(fq, count).unwrap());
-        absorb(t, &Integers128::new(&words, count).unwrap());
-    };
-    let rounds = |t: &mut T, stream: &mut Stream, (count, support, bits)| {
-        (0..count)
-            .map(|_| {
-                let (wire, nonce) = stream.residue_round(fq, GrindBits::new(bits)).unwrap();
-                if support == Support::Restricted {
-                    absorb_send(t, &canonical(&wire));
-                } else {
-                    t.append_values(&wire);
-                }
-                t.check_public_grind(bits, nonce.map(u64::from)).unwrap();
-                draw(t, support)
-            })
-            .collect::<Vec<_>>()
-    };
-    let (slots, field) = (layout.equation_slots(), Support::Field);
-    let price = |loss| draw_bits::<T>(loss).unwrap();
-    grind(t, &mut stream, price(layout.outer_draw_loss()));
-    let _ = (1..layout.log_slots() + slots)
-        .map(|_| draw(t, field))
-        .count();
-    let outer = layout.zerocheck_rounds().unwrap_or(0);
-    let _ = rounds(t, &mut stream, (outer, field, price(OUTER_DEGREE)));
-    send(t, &mut stream, 3 * slots);
-    grind(t, &mut stream, price(1));
-    let _ = (0..3 * slots).map(|_| draw(t, field)).count();
-    let _ = rounds(
-        t,
-        &mut stream,
-        (layout.log_bits(), field, price(INNER_DEGREE)),
-    );
-    send(t, &mut stream, 1);
-    absorb_tag(t, "prime-residual");
-    let restricted = (
-        Support::Restricted,
-        Support::Restricted.bits(fq, RESIDUAL_LOSS),
-    );
-    let rho = rounds(
-        t,
-        &mut stream,
-        (RESIDUAL_ROUNDS, restricted.0, restricted.1.unwrap()),
-    );
-    absorb_send(t, &canonical(&stream.residues(fq, 2).unwrap()));
-    grind(t, &mut stream, field.bits(fq, BATCH_LOSS).unwrap());
-    let theta = draw(t, field);
-    stream.finish().unwrap();
-    (rho, theta)
-}
-
 /// The value of the linear form of `terms` on the bit tables of `tables`.
 fn claimed(terms: &[TensorTerm], tables: &BitzWitness<'_>, flip: Option<(usize, usize)>) -> F128 {
     let one = F128::from_raw(1);
@@ -252,9 +176,9 @@ fn prime_rows_hold_at_the_pads() {
         .with_lease(|fq| {
             let mut session = streams.session(Role::Single, 0).unwrap();
             let events: Vec<_> = shape9.events().collect();
-            let ordinals: Vec<_> = (0..events.len() as u64).map(EventOrdinal::new).collect();
-            assert!(integer_pads(&fq, &shape(11), &mut session, &ordinals).is_err());
-            let pads = integer_pads(&fq, &shape9, &mut session, &ordinals).unwrap();
+            assert!(PrimeRecording::new(fq, &shape(11)).is_err());
+            let raw = integer_pads(&shape9, &plan(&[]), &mut session).unwrap();
+            let pads: Vec<_> = raw.iter().map(|p| fq.reduce_le_bytes(p)).collect();
             let pool = fq.lease_pool(1).unwrap();
             let run = |sent: &[_]| {
                 let (mut prover, mut output) = (recorded_fixture(b"zk-prime"), Output::default());
@@ -280,13 +204,12 @@ fn prime_rows_hold_at_the_pads() {
                 assert_eq!(recording.finish().unwrap(), []);
                 let tensor = query_tensor(&fq, &layout, &query).unwrap().tensor;
                 let value = (query.value, proved.value);
-                (value, (batched, tensor, body), [prover, verifier])
+                (value, (batched, tensor), [prover, verifier])
             };
             let holds = |(row, value): &(AffineRow<_>, _), pads: &[_]| {
                 row.evaluate(pads, &[]).unwrap() == *value
             };
-            let (honest, (batched, tensor, body), [mut prover, mut verifier]) =
-                run(pads.as_slice());
+            let (honest, (batched, tensor), [mut prover, mut verifier]) = run(pads.as_slice());
             let [prover, verifier] =
                 [&mut prover, &mut verifier].map(|t| t.integer_prover_transcript());
             let draw = |t: &mut _| FieldTranscript::<F128>::challenge(t).unwrap();
@@ -299,14 +222,6 @@ fn prime_rows_hold_at_the_pads() {
                 moved[pad] = fq.add(moved[pad], fq.one());
                 assert!(!holds(&honest, &moved));
             }
-            let mut fixture = recorded_fixture(b"zk-prime");
-            let (rho, theta) = replayed(&fq, &layout, &body, fixture.integer_prover_transcript());
-            let power = |k| (0..k).fold(fq.one(), |x, _| fq.mul(x, theta));
-            let cell = |k, cell| fq.mul(power(k), eq_at_index(&fq, &rho, cell));
-            assert_eq!(
-                [batched.weights[pa], batched.weights[pb]],
-                [cell(3, 14), cell(4, 15)]
-            );
             let mut shifted = pads.clone();
             shifted[0] = fq.add(shifted[0], fq.one());
             assert!(!holds(&run(shifted.as_slice()).0, &pads));
@@ -329,15 +244,9 @@ fn prime_rows_hold_at_the_pads() {
                 pads: Some(&weights),
             };
             let mut bits = vec![0u64; 1 << (pad_log + bit_log - 6)];
-            let mut again = streams.session(Role::Single, 0).unwrap();
-            let lanes =
-                (ordinals.iter().zip(shape9.events())).flat_map(|(&ordinal, (_, lanes))| {
-                    let event = again.event(ordinal).unwrap();
-                    event.integer_pads(shape9.width(), lanes as u64).unwrap()
-                });
             let width = shape9.width().get() as usize;
             let mut j_bits = vec![false; shape9.residues() * width];
-            for (i, lane) in lanes.enumerate() {
+            for (i, lane) in raw.iter().enumerate() {
                 for j in (0..8 * lane.len()).filter(|j| lane[j / 8] >> (j % 8) & 1 == 1) {
                     let s = i + (j << pad_log);
                     bits[s / 64] |= 1 << (s % 64);

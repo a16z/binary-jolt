@@ -1,10 +1,10 @@
 //! Mirrors of the `cuda/whir/*.cu` argument structs. The field types match
 //! `src/runtime/whir.rs`'s declarations of the same launchers.
 
+use super::grind::GRIND_BATCH;
 use super::launch::{ScalarPass, PHI_ELEMENTS};
-use super::{ArenaLaunch, DIGEST_BYTES, OOD_SAMPLES, REGENERATE_GROUP};
+use super::{ArenaLaunch, DIGEST_BYTES, OOD_SAMPLES};
 use crate::device::ffi::{Handle, Status, SUCCESS};
-use crate::device::whir::nonce_search::GRIND_BATCH;
 
 #[repr(C)]
 struct WhirTransformArgs {
@@ -91,25 +91,9 @@ struct WhirOpeningArgs {
     reserved: u32,
 }
 
-#[repr(C)]
-struct WhirRegenerateArgs {
-    message: u64,
-    tables: u64,
-    table_bytes: u64,
-    steps: u64,
-    positions: u64,
-    leaves: u64,
-    domain: u64,
-    log_positions: u32,
-    queries: u32,
-    slabs: u32,
-    blocks: u32,
-}
-
 const _: () = assert!(size_of::<WhirTransformMerkleArgs>() == 13 * 8);
 const _: () = assert!(size_of::<WhirMerkleBottomArgs>() == 7 * 8);
 const _: () = assert!(size_of::<WhirMerkleBandArgs>() == 4 * 8);
-const _: () = assert!(size_of::<WhirRegenerateArgs>() == 9 * 8);
 
 #[repr(C)]
 struct WhirGrindArgs {
@@ -243,8 +227,6 @@ extern "C" {
         stream: Handle,
         args: *const WhirMerkleBandArgs,
     ) -> Status;
-    fn binary_jolt_launch_whir_digest_gather(stream: Handle, args: *const WhirGatherArgs)
-        -> Status;
     fn binary_jolt_launch_whir_sample_answers(
         stream: Handle,
         args: *const WhirOpeningArgs,
@@ -261,10 +243,6 @@ extern "C" {
     fn binary_jolt_launch_whir_dense_fold_coefficients(
         stream: Handle,
         args: *const WhirOpeningArgs,
-    ) -> Status;
-    fn binary_jolt_launch_whir_regenerate(
-        stream: Handle,
-        args: *const WhirRegenerateArgs,
     ) -> Status;
     fn binary_jolt_launch_whir_grind(stream: Handle, args: *const WhirGrindArgs) -> Status;
     fn binary_jolt_launch_whir_bridge_tables(
@@ -608,58 +586,6 @@ fn enqueue_pass(
             } => {
                 let args = opening(&[at(partials), at(record)], u64::from(blocks), (0, 0), 1);
                 binary_jolt_launch_whir_reduce(stream, &raw const args)
-            }
-            ArenaLaunch::Regenerate {
-                message,
-                tables,
-                steps,
-                positions,
-                leaves,
-                domain,
-                log_positions,
-                queries,
-                slabs,
-            } => {
-                let args = WhirRegenerateArgs {
-                    message: at(message),
-                    tables: at(tables.offset),
-                    table_bytes: tables.bytes,
-                    steps: at(steps),
-                    positions: at(positions),
-                    leaves: at(leaves),
-                    domain,
-                    log_positions,
-                    queries,
-                    slabs,
-                    blocks: queries.div_ceil(REGENERATE_GROUP) * slabs,
-                };
-                binary_jolt_launch_whir_regenerate(stream, &raw const args)
-            }
-            ArenaLaunch::Digests {
-                nodes,
-                nodes_len,
-                indices,
-                indices_len,
-                output,
-                first,
-                count,
-                blocks,
-            } => {
-                let words = DIGEST_BYTES / 8;
-                let args = WhirGatherArgs {
-                    source: at(nodes),
-                    indices: at(indices),
-                    output: at(output),
-                    source_len: nodes_len * words,
-                    indices_len,
-                    output_len: count * words,
-                    index_offset: first,
-                    output_offset: 0,
-                    count,
-                    blocks,
-                    item_words: words as u32,
-                };
-                binary_jolt_launch_whir_digest_gather(stream, &raw const args)
             }
             ArenaLaunch::Grind {
                 predicate,

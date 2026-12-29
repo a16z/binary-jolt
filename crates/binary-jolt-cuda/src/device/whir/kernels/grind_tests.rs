@@ -9,8 +9,7 @@ use spongefish::SessionId;
 
 use super::{binary_jolt_launch_whir_grind, WhirGrindArgs};
 use crate::device::launch::blocks_for;
-use crate::device::whir::grind::grind_reply;
-use crate::device::whir::nonce_search::{grind_cursor_bound, GRIND_BATCH, GRIND_BLOCKS};
+use crate::device::whir::grind::{grind_cursor_bound, grind_reply, GRIND_BATCH, GRIND_BLOCKS};
 use crate::device::{Device, DeviceTable, ProofContext, Shape, TableId};
 
 const SESSION_WORDS: [u64; 4] = [
