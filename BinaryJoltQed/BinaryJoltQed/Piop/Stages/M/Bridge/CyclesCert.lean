@@ -15,7 +15,7 @@ The pending claim of `router.slots` is the input claim of the gather member when
 gather polynomial, read at $r_{\mathrm{bit}}$, is the cycle sum of its source
 (`M.CycleSources.holds_of_slots`).
 
-## Main results
+## Main statements
 
 * `M.CycleSources.holds_iff`: the input claim of the gather member, per source.
 * `M.CycleSources.holds_of_slots`: the output claim of prefix `router.slots` gives it.

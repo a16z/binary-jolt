@@ -106,7 +106,7 @@ structure MRecordOutput where
   /-- The `planned_read_count` certificate reads at `ρ`. -/
   reads : Fin certificate.readCount → F128
 
-/-- **The gather weight tables** $\Omega_j$ of the record reduction, one per source: the weight of
+/-- **The gather weight tables** `Ω_j` of the record reduction, one per source: the weight of
 each record slot at each word bit. Rust combines them from the gathers that registration
 accumulated with drawn coefficients, so they change from run to run
 (`crates/binary-jolt-verifier/src/bitz/bridge/verify.rs:69-90`). -/

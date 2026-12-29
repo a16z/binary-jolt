@@ -274,11 +274,13 @@ theorem prologueGroup_pre {s : PrologueState steps} {d : O.Data}
     (h : ∀ i, (steps i).After s.1 (s.2 i) d) : (prologueGroup steps).Pre s d :=
   (HostedGroup.join_pre n _ s d).mpr fun i => (steps i).group_pre _ _ _ (h i)
 
-/-- **The output claims of the joined groups**: those of every step's group. -/
-theorem prologueGroup_post (y : PrologueState steps × JoinOut n fun i => (steps i).Out)
+/-- **The output claims of the joined groups**: on the state `s` and the groups' outputs `outs`,
+the output claims of every step's group at its own output `outs.get i`. Stated on the pair
+`(s, outs)`, which every output of the joined groups is. -/
+theorem prologueGroup_post (s : PrologueState steps) (outs : JoinOut n fun i => (steps i).Out)
     (d : O.Data) :
-    (prologueGroup steps).Post y d ↔ ∀ i, (steps i).group.Post (y.2.get i) d :=
-  HostedGroup.join_post n _ y.2 d
+    (prologueGroup steps).Post (s, outs) d ↔ ∀ i, (steps i).group.Post (outs.get i) d :=
+  HostedGroup.join_post n _ outs d
 
 variable {In₀ Out₀ : Type} (base : Batch O In₀ Out₀)
 

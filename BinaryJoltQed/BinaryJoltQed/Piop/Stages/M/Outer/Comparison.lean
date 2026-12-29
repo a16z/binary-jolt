@@ -38,6 +38,11 @@ native batch.
   member point, and the member's output claims.
 * `SignExtBlock.Draws`, `SignExtBlock.Extended`: the draws `τ, ξ`, and the claim before them
   (every destination word is sign-extended).
+
+## Main statements
+
+* `ComparisonBlock.summand_bounded`: the comparison member's summand is a polynomial with the
+  degrees of `comparisonDegree`.
 -/
 
 noncomputable section

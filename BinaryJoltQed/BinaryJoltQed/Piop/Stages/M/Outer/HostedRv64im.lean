@@ -60,15 +60,15 @@ variable (ctx : Rv64imContext) (inputOf : Block → ctx.front.Split → DecoderI
 
 /-- What a step of the prologue says to the rest of the protocol: its claim before the draw, its
 error and the type of its hosted group's output claims. -/
-abbrev StepFace : Type 1 :=
+abbrev DrawProfile : Type 1 :=
   (ctx.FrontOutput → ctx.front.extended.Data → Prop) × ℝ≥0∞ × Type
 
 /-- **The steps of one block are its sparse draws**, read through their claims before the draws,
 errors and output types. -/
 theorem blockSteps_agree (block : Block) :
-    (ctx.blockSteps inputOf block).map (fun s => ((s.Before, s.loss, s.Out) : ctx.StepFace)) =
+    (ctx.blockSteps inputOf block).map (fun s => ((s.Before, s.loss, s.Out) : ctx.DrawProfile)) =
       (ctx.blockSparseDraws inputOf block).map
-        (fun t => ((t.Before, t.loss, t.Out) : ctx.StepFace)) := by
+        (fun t => ((t.Before, t.loss, t.Out) : ctx.DrawProfile)) := by
   unfold blockSteps blockSparseDraws blockDecoderSteps blockDecoderDraws
   simp only [List.map_append]
   congr 1
@@ -80,11 +80,11 @@ theorem blockSteps_agree (block : Block) :
 /-- **The old steps of the prologue are the sparse draws, then `γ`**, read through their claims
 before the draws, errors and output types. -/
 theorem outerSteps_agree :
-    (ctx.outerSteps inputOf).map (fun s => ((s.Before, s.loss, s.Out) : ctx.StepFace)) =
-      (ctx.sparseSteps inputOf).map (fun t => ((t.Before, t.loss, t.Out) : ctx.StepFace)) ++
+    (ctx.outerSteps inputOf).map (fun s => ((s.Before, s.loss, s.Out) : ctx.DrawProfile)) =
+      (ctx.sparseSteps inputOf).map (fun t => ((t.Before, t.loss, t.Out) : ctx.DrawProfile)) ++
         [((fun x d => AuxClaimsHold ctx.front.levels (ctx.frontAuxClaims x) d.2,
           if ctx.front.levels.nonterminalCount = 0 then 0 else (Fintype.card F128 : ℝ≥0∞)⁻¹,
-          AuxOpeningClaim ctx.front.levels) : ctx.StepFace)] := by
+          AuxOpeningClaim ctx.front.levels) : ctx.DrawProfile)] := by
   simp only [outerSteps, sparseSteps, List.map_append, List.map_flatMap, blockSteps_agree]
   rfl
 
@@ -94,7 +94,7 @@ theorem outerSteps_before_iff (x : ctx.FrontOutput) (d : ctx.front.extended.Data
     (∀ s ∈ ctx.outerSteps inputOf, s.Before x d) ↔
       SparseBefore (ctx.sparseSteps inputOf) x d ∧
         AuxClaimsHold ctx.front.levels (ctx.frontAuxClaims x) d.2 := by
-  have h := congrArg (List.map fun f : ctx.StepFace => f.1 x d) (ctx.outerSteps_agree inputOf)
+  have h := congrArg (List.map fun f : ctx.DrawProfile => f.1 x d) (ctx.outerSteps_agree inputOf)
   simp only [List.map_map, List.map_append, List.map_cons, List.map_nil, Function.comp_def] at h
   have lhs : (∀ s ∈ ctx.outerSteps inputOf, s.Before x d) ↔
       ∀ p ∈ (ctx.outerSteps inputOf).map fun s => s.Before x d, p :=
@@ -146,7 +146,7 @@ theorem outerSteps_loss_sum
       ctx.front.extended.Data → Prop) :
     ∑ i, ((ctx.outerSteps inputOf).get i).loss =
       (ctx.sparsePrologue inputOf).errBound + (ctx.auxDraw inputOf Carry).errBound := by
-  have h := congrArg (List.map fun f : ctx.StepFace => f.2.1) (ctx.outerSteps_agree inputOf)
+  have h := congrArg (List.map fun f : ctx.DrawProfile => f.2.1) (ctx.outerSteps_agree inputOf)
   simp only [List.map_map, List.map_append, List.map_cons, List.map_nil, Function.comp_def] at h
   refine (Fin.sum_univ_fun_getElem (ctx.outerSteps inputOf) fun s => s.loss).trans ?_
   rw [h, List.sum_append, List.sum_singleton, sparsePrologueStage_errBound, auxDrawStage_errBound]

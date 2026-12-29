@@ -9,13 +9,19 @@ replaced by the configured stage with the record reduction and the auxiliary ope
 `open.columns`. Two facts are new.
 
 * The tensor claims of `reduce.cycles` include the pointer claims, which the record reduction
-  leaves at the reads that `memory.bytecode` outputs. They are not claims before the tail: the
-  certificate derives them from the true reads (`MRecordPointerClaims`, an output claim of
-  `memory.bytecode`) with the named premise `PointerTensorsHold`; soundness uses its converse,
-  the premise `PointerTensorsDetermine`.
+  leaves at the reads that `memory.bytecode` outputs. They are not claims before the tail.
+  Completeness derives them from the true reads (`MRecordPointerClaims`, an output claim of
+  `memory.bytecode`) with the premise `PointerTensorsHold`; soundness derives the true reads from
+  them with the premise `PointerTensorsDetermine`. `M/Tail/PointerFamily.lean` proves both for
+  the tensor claims that Rust builds.
 * The read and value stages run on the configured rows, which `memory.bytecode` also reads, so
   its read and value terms are the openings of those stages (`configuredTrueValue_rs1Ra` and the
   lemmas after it).
+
+## Main definitions
+
+* `MTailClaimsAfterRead`: the claims before the tail that `memory.read` does not read, which the
+  proof carries past the first stage.
 
 ## Main statements
 
@@ -153,7 +159,7 @@ variable (aux : AuxClaimOracle levels O)
 `memory.bytecode` that no stage of the tail leaves, the bytecode mirror claim at `r₃`, the
 claimed halt, the input claim of the record reduction, the tensor claims fixed at the tail input,
 the router claims of `reduce.cycles` and the auxiliary partials, as in `MTailInputHolds`. -/
-def MTailLaterClaims (x : MTailInput bview certificate view shape levels otherCount)
+def MTailClaimsAfterRead (x : MTailInput bview certificate view shape levels otherCount)
     (d : O.Data) : Prop :=
   (∀ y z s, configuredGroup s ≠ some .read → configuredGroup s ≠ some .value →
       configuredClaimedValue bview.bytecode (mBytecodeInputOf x y z).1 s =
@@ -249,13 +255,13 @@ theorem soundAt_rv64imTail (agrees : TableAgrees view bitsOf)
   rw [rv64imTail_eq_bind]
   refine (memoryReadStage_cert bview.admitted bitsOf bview.bytecode.pub).bindScopeKeeps
     (memoryReadStage_keeps_rows bview.bytecode.pub bitsOf)
-    (frame := MTailLaterClaims bitsOf family aux x d)
+    (frame := MTailClaimsAfterRead bitsOf family aux x d)
     (fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
       h.2.2.2.2.2.2.2⟩) fun y keep₁ => ?_
   refine (memoryValueStage_cert bview.admitted bitsOf bview.bytecode.pub).bindScopeKeeps
     (memoryValueStage_keeps_rows bview.bytecode.pub bitsOf)
     (frame := UntouchedReadClaimsAt bview.bytecode.pub y (bitsOf d) ∧
-      MTailLaterClaims bitsOf family aux x d)
+      MTailClaimsAfterRead bitsOf family aux x d)
     (fun h => ⟨(memoryReadStage_post_iff_rows bview.bytecode.pub bitsOf y d).mpr ⟨h.1, h.2.1⟩,
       h.2.2⟩)
     fun z keep₂ => ?_
@@ -322,7 +328,7 @@ hypotheses: the trace view and the bit table read the same committed data (`Tabl
 the pointer claims of `reduce.cycles` hold exactly when the record reduction's reads do
 (`PointerTensorsHold`, `PointerTensorsDetermine`). The two premises about the pointer claims
 hold for the family that Rust builds when the table view reads the pointer layout's cells and the
-batch size matches (`M.pointerFamily_hold`, `M.pointerFamily_determine`,
+batch size matches (`M.pointerFamily_holds`, `M.pointerFamily_determine`,
 `M.rv64imTailOStage_cert_pointerFamily`). -/
 theorem rv64imTailOStage_cert (agrees : TableAgrees view bitsOf)
     (pointers : PointerTensorsHold family (TensorClaimHolds view))

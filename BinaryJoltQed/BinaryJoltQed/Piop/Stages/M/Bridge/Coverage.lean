@@ -45,9 +45,13 @@ $\mu$ on a certified pointer.
 * `M.pointerCertDrawStage`: the draws of $(c, \beta)$, $\tau$ and $\mu$.
 * `M.readPlanClaimStage`: the draw of the $\gamma_k$.
 * `M.mChecksStage`: the three in sequence, from the input claims to `M.MChecksOutput`.
-* `M.postCyclesMStage`: `M.mChecksStage` beside carried claims, with its output read as nested
-  claims (`RecordView.toFolded`).
+* `M.postCyclesMStage`: the M checks after `router.cycles`, with the claims of other components
+  passed on and the output nested in draw order (`RecordView.toFolded`).
 * `M.cyclesRecordView`: the view on the output of `M.rv64imRouterCyclesStage`.
+
+## Main statements
+
+* `M.postCyclesMStage_eq_bind`: the script of `M.postCyclesMStage`, by `rfl`.
 
 `M/Bridge/CoverageCert.lean` certifies the stages and computes their error.
 
@@ -166,6 +170,46 @@ abbrev Mirrored := WithValue V.Pointed (Fin V.mirrors → F128)
 /-- The claims after the draw of the read coefficients $\gamma_k$. -/
 abbrev Folded := WithValue V.Mirrored (Fin r → F128)
 
+/-- The input claims under the claims after $(c, \beta)$. -/
+abbrev Combined.input (y : Combined I n) : I := y.claims.claims
+
+/-- The coverage contribution $\mathrm{count}_M$ the prover sent. -/
+abbrev Combined.count (y : Combined I n) : F128 := y.claims.value
+
+/-- The gather coefficient $c_j$. -/
+abbrev Combined.coeff (y : Combined I n) (j : Fin n) : F128 := y.value j.castSucc
+
+/-- The coverage coefficient $\beta$. -/
+abbrev Combined.beta (y : Combined I n) : F128 := y.value (Fin.last n)
+
+/-- The claims after $(c, \beta)$, under the claims after $\tau$. -/
+abbrev Pointed.combined {V : RecordView O I n r} (z : V.Pointed) : Combined I n := z.claims
+
+/-- The certificate point $\tau$. -/
+abbrev Pointed.point {V : RecordView O I n r} (z : V.Pointed) : Fin V.logRecords → F128 := z.value
+
+/-- The claims after $\tau$, under the claims after $\mu$. -/
+abbrev Mirrored.pointed {V : RecordView O I n r} (w : V.Mirrored) : V.Pointed := w.claims
+
+/-- The claims after $(c, \beta)$, under the claims after $\mu$. -/
+abbrev Mirrored.combined {V : RecordView O I n r} (w : V.Mirrored) : Combined I n := w.claims.claims
+
+/-- The input claims, under the claims after $\mu$. -/
+abbrev Mirrored.input {V : RecordView O I n r} (w : V.Mirrored) : I := w.claims.claims.claims.claims
+
+/-- The mirror coefficients $\mu$. -/
+abbrev Mirrored.mirror {V : RecordView O I n r} (w : V.Mirrored) : Fin V.mirrors → F128 := w.value
+
+/-- The claims after $\mu$, under the claims after $\gamma$. -/
+abbrev Folded.mirrored {V : RecordView O I n r} (u : V.Folded) : V.Mirrored := u.claims
+
+/-- The input claims, under the claims after $\gamma$. -/
+abbrev Folded.input {V : RecordView O I n r} (u : V.Folded) : I :=
+  u.claims.claims.claims.claims.claims
+
+/-- The read coefficients $\gamma_k$. -/
+abbrev Folded.readCoeffs {V : RecordView O I n r} (u : V.Folded) : Fin r → F128 := u.value
+
 /-- **The discrepancy of the record claim** at $(c, \beta)$:
 $\sum_j c_j (W_j - \bar W_j) + \beta (\mathrm{count}_M - \overline{\mathrm{count}})$. -/
 def gap (y : Combined I n) (d : O.Data) : F128 :=
@@ -279,10 +323,8 @@ def toFolded (u : V.Output) : V.Folded :=
 /-- **The output claims of `postCyclesMStage`**: the carried claims `Rest` and `ChecksPost`, on
 the nested claims. -/
 def FoldedPost (u : V.Folded) (d : O.Data) : Prop :=
-  V.Keep Rest u.claims.claims.claims.claims.claims d ∧
-    V.recordClaim u.claims = V.recordTotal u.claims d ∧
-    ∑ k, u.value k * V.reads u.claims.claims.claims.claims.claims k =
-      ∑ k, u.value k * V.trueReads u.claims.claims.claims.claims.claims d k
+  V.Keep Rest u.input d ∧ V.recordClaim u.mirrored = V.recordTotal u.mirrored d ∧
+    ∑ k, u.readCoeffs k * V.reads u.input k = ∑ k, u.readCoeffs k * V.trueReads u.input d k
 
 end RecordView
 
@@ -379,13 +421,31 @@ def mChecksTranscript (count : F128) (combine : Fin (n + 1) → F128)
         ⟨μ, ⟨⟩⟩))
     ⟨γ, ⟨⟩⟩
 
-/-- **The M checks after `router.cycles` with carried claims**: `mChecksStage` beside the claims
-`Rest` about its input, which it passes on, with its output read as the nested claims
-(`RecordView.toFolded`). Its input claims are `RecordView.CoveragePre` and its output claims
-`RecordView.FoldedPost`; its error is that of `mChecksStage`. -/
+/-- **The M checks after `router.cycles`**, with the claims `Rest` of other components passed
+on. The verifier runs `mChecksStage` on the input claims `x`: the prover sends
+$\mathrm{count}_M$ and the verifier checks $\mathrm{count}_M + \mathrm{Advice}(r_3) = 0$; the
+verifier draws $(c, \beta)$, $\tau$, $\mu$ and one $\gamma_k$ per column read. It outputs `x`
+and the values in that order, nested (`RecordView.toFolded`; `Folded.input`, `Folded.mirrored`
+and `Folded.readCoeffs` read them back), as `postCyclesMStage_eq_bind` states.
+
+Input claims (`RecordView.CoveragePre`): `Rest x`, a true $\mathrm{Advice}(r_3)$, true column
+reads, true pushed weights, a certified pointer and the coverage identity at $r_3$. Output claims
+(`RecordView.FoldedPost`): `Rest` and a true $\mathrm{Advice}(r_3)$ on `x`, the record claim
+equal to the sum the record member proves (`RecordView.recordTotal`), and the folded column claim
+$\sum_k \gamma_k v_k = \sum_k \gamma_k \bar v_k$. Error: that of `mChecksStage`,
+$(m + 2 + [r > 0])/|F|$ (`RecordView.postCyclesMStage_errBound`). The definition adds `Rest` to
+the claims of `mChecksStage` (`Stage.besideKept`, which keeps its script) and nests its output
+(`Stage.mapOut`). -/
 def postCyclesMStage : Stage O I V.Folded :=
   ((mChecksStage V).besideKept id MChecksOutput.claims Rest).mapOut V.toFolded
     (V.CoveragePre Rest) (V.FoldedPost Rest)
+
+/-- **The script of the M checks after `router.cycles`**: the M checks, then their output nested
+in draw order. -/
+theorem postCyclesMStage_eq_bind (x : I) :
+    (postCyclesMStage V Rest).script x =
+      ((mChecksStage V).script x).bind fun u => outputLine (V.toFolded u) :=
+  rfl
 
 /-- **The view on the output of `router.cycles`** for RV64IM: the pushed weights and the column
 reads are the gather member's sent values, $\mathrm{Advice}(r_3)$ is the native cell `advice`,
