@@ -55,6 +55,21 @@ pub(crate) enum TestFault {
     CorruptJoinInput { chunk: usize },
 }
 
+fn read_thp_setting(name: &str) -> String {
+    #[cfg(target_os = "linux")]
+    {
+        use std::fs;
+
+        fs::read_to_string(format!("/sys/kernel/mm/transparent_hugepage/{name}"))
+            .map_or_else(|_| "unavailable".to_owned(), |s| s.trim().to_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = name;
+        "unsupported".to_owned()
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "the shared stream driver keeps request, optional pre-admitted program, callbacks, and markers explicit"
@@ -71,8 +86,15 @@ pub(super) fn prove_inner<'m>(
     markers: Option<MarkerOutput<'_, 'm>>,
     #[cfg(test)] fault: TestFault,
 ) -> StreamResult<()> {
-    let setup =
-        tracing::info_span!("continuation.block.setup", start_ns = monotonic_ns()).entered();
+    let thp_enabled = read_thp_setting("enabled");
+    let thp_defrag = read_thp_setting("defrag");
+    let setup = tracing::info_span!(
+        "continuation.block.setup",
+        start_ns = monotonic_ns(),
+        thp_enabled = thp_enabled.as_str(),
+        thp_defrag = thp_defrag.as_str(),
+    )
+    .entered();
     let ProgramRequest {
         program,
         public_input,

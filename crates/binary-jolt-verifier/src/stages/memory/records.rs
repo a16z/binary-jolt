@@ -44,6 +44,12 @@ pub fn rounds(log_T: usize) -> Option<usize> {
     usize::try_from(allowance.ilog2()).ok()
 }
 
+/// The private fields that the host adds at `log_T`: its exit lanes and the
+/// `DEGREE` fields of each round.
+pub fn pads(log_T: usize) -> Option<usize> {
+    rounds(log_T)?.checked_mul(DEGREE)?.checked_add(lanes(log_T))
+}
+
 /// The loss of the initial group: `τ` of `variables` coordinates and the
 /// linear coefficients.
 pub const fn loss(variables: usize) -> usize {
@@ -111,7 +117,7 @@ pub(crate) fn verify_stream<'a, S: BitsCommitmentScheme, T: FieldTranscript<F128
     absorb_send(&mut channel.transcript, &sent);
     domain.receive(&exit_event(t));
     let lanes = domain.private_vector(sent)?.values;
-    let cells = Arc::new(checked.families().pointer_cells(&classes)?);
+    let cells = Arc::new(checked.families().pointer_cells()?);
     for (lane, read) in lanes.iter().zip(reads(&classes, t, &cells, &rho)) {
         domain.oblige_trace(|_| (lane.clone(), read));
     }

@@ -396,7 +396,9 @@ independent uniform integer `p_i` in `[0, 2^(b+136))` (width per the outside hid
 P4 and P6). Number residues by event, then by lane within each event.
 Draw each pad from the `integer-pad` stream of
 [S7, Seed streams and grinding](zk-formats.md#seed-streams-and-grinding)
-at its event's ordinal with its lane as the slot. The two endpoint pads
+at its event's ordinal with its lane as the slot. Integer event `k`,
+counted from zero in send order, takes the expanded event ordinal `o+1+k`,
+where `o` is the intermediate block's ordinal. The two endpoint pads
 belong to the endpoint event `(a,d)` below, slot 0 for `P_a` and 1 for `P_b`.
 The verifier's cursor checks each event's identity and width in send order
 and requires every event. It receives the endpoint as one width-two event,
@@ -575,14 +577,19 @@ remainder's, then the pad remainder's, then zeros. The merged terminal
 discloses nothing: it commits the quotient below. Until the sampled
 zero extension of the auxiliary input lands, a chain with a pad block takes
 the next power of two of its partial bits and quotient digits as its
-auxiliary capacity. The prover's PIOP still discards `theta`, so no
-prover derives `u_*` and the `lambda_i` yet. Only a test derives them as the
-verifier does, by replaying the verifier's prime-field phase on the body of
-the PIOP component alone, since no admitted schedule has a pad block. The
+auxiliary capacity. The prover derives `u_*` and the `lambda_i` as the
+verifier does: it replays the verifier's prime-field phase on the body of its
+own masked PIOP component, from a copy of the transcript taken before that
+component. Release admission selects no schedule with a pad block; only the
+experimental route does. The
 claims on the pad bits are dense weights on `J_bits`, with zero weight on
-every bit of the region that the pad block does not read. Until the private
-trace opens `J_bits`, the verifier refuses a front with pad-bit claims with
-its own error, before it draws the auxiliary coefficients.
+every bit of the region that the pad block does not read. Before it draws
+the auxiliary coefficients, the verifier registers each pad-bit claim as a
+deferred read of the private trace, which the trace's one joint opening
+proves with the other reads. The prover writes each pad's bits into
+`J_bits`. Until the hiding auxiliary commitment lands, the verifier keeps the
+auxiliary partials hidden and refuses a proof whose replay ends with an
+auxiliary claim.
 
 #### Committed quotient and binary opening
 
@@ -992,6 +999,27 @@ reads the table as follows.
   Its caller
   `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::RegistrationDescriptor::bitz_zk_schedule`
   enforces the row's record law first, as admission does.
+
+**Readings in the kind-8 front.** On the experimental route the ZK entry selects the schedule
+of its integer reservations with `bitz_zk_schedule`.
+
+- Selection skips a candidate whose pad-block chain needs an auxiliary root that no rate fits,
+  and refuses the reservation when no candidate remains.
+- The selected candidate replaces the clear schedule's prime source, sampler work, work and pad
+  levels. The sites, expected grind, bytes and exponentiations remain the clear schedule's
+  estimates.
+- The auxiliary root is P6's root for the selected chain, not the provisional pricing. Step 3
+  prices every candidate at the provisional capacity exponent `a = max(17, ceil(log2(128P+r)))`,
+  but the committed root has the chain's own capacity. For one MUL on Xbigint the priced
+  exponent is 17 and the root's is 13.
+- Prime replay meters work against the selector's work cap (160,000 with Xbigint), not the
+  clear cap.
+- The entry reprices the clear byte bound from the rebuilt arithmetic, and on an M+Xbigint row
+  it rebuilds the M preparation and its hosting from the swapped arithmetic too.
+- The hidden stage domains run the prime-field phase over the selected pads and record no
+  prime-field row of their own, so the front's pad weights reach the batched target.
+
+Release admission selects no ZK schedule and refuses integer reservations.
 
 **Independent selector vectors (c).** Use the worked MUL geometry under the
 Xbigint model with only M reserved. Restrict this component test to two

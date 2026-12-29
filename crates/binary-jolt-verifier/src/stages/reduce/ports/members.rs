@@ -11,11 +11,14 @@ use super::family::{
     CarryKind, ClassId, CyclePoint, Functional, Pointer, PortError, PortFamily, Selector,
 };
 use super::reads::{PortReads, ReadPlan};
+use super::straddle::StraddleRead;
 use crate::bitz::bridge::ports::PortView;
 use crate::bitz::bridge::weights::Omega;
 use crate::stages::link::pointer::{mirror_summand, MirrorCoefficients};
 use crate::stages::link::record::{RecordCheck, RecordRelation};
 use crate::stages::memory::read::ports::RamPortFields;
+use binary_jolt_arith::family::capacity::RecordType;
+use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
 use jolt_field::{One, Zero, F128};
 
 /// One member read.
@@ -31,6 +34,8 @@ pub enum PortColumn {
     JointTile { class: ClassId },
     /// The trace gather's already live-masked weight at the word-bit point.
     TraceWeight,
+    /// `K_T` on each record of a straddle tile `T`: its class code and offset.
+    Codes,
     /// The pushed weight of port `π`'s virtual view, before activity.
     Pushed { port: usize, view: PortView },
     /// A committed read at the endpoint.
@@ -45,6 +50,8 @@ pub struct PortMember {
     pub(super) point: Vec<F128>,
     pub(super) selector: Selector,
     pub(super) trace: Option<(Omega, Vec<F128>)>,
+    /// The straddle tiles' codes, for a member that reads `Codes`.
+    pub(super) codes: Option<Vec<(DyadicTile<RecordType>, F128)>>,
 }
 
 impl PortMember {
@@ -70,6 +77,7 @@ impl PortMember {
             | PortColumn::Tile { .. }
             | PortColumn::TraceWeight
             | PortColumn::JointTile { .. }
+            | PortColumn::Codes
             | PortColumn::Pushed { .. } => None,
         })
     }
@@ -114,8 +122,14 @@ impl PortFamily {
             protected: self.lowering.writes() && fields.read_writers > 0,
             residual: self.lowering.increment_residual(),
             tau: self.records,
-            bounds: self.lowering.ports(),
+            bounds: self.lowering.ports() + self.neutral_groups(),
         }
+    }
+
+    /// The payload groups that a neutral record holds at zero, each with its
+    /// own `η` after the ports': a crossing family under activity has its base.
+    fn neutral_groups(&self) -> usize {
+        usize::from(matches!(&self.selector, Selector::Tiles(tiles) if tiles.activity()))
     }
 
     /// `PortAccess_P`: `Σ_π ω_{P,π} Φ_{r_4} H_π`, target `RA_P(a_ram, r_4)`.
@@ -220,9 +234,10 @@ impl PortFamily {
         tau: &[F128],
         eta: &[F128],
     ) -> Result<PortMember, PortError> {
-        if tau.len() != self.records || eta.len() != self.lowering.ports() {
+        if tau.len() != self.records || eta.len() != self.lowering.ports() + self.neutral_groups()
+        {
             return Err(PortError::Geometry(
-                "one τ_g coordinate per record bit and one η per port",
+                "one τ_g coordinate per record bit and one η per port and neutral group",
             ));
         }
         let values = MemberValues {
@@ -278,6 +293,14 @@ impl PortFamily {
                 let chain = builder.chain(starts)?;
                 builder.carry(Coefficient::Eta(port), &[equality, selector], chain, end);
             }
+        }
+        if self.neutral_groups() > 0 {
+            // `(1 − a) X = X + a X` in characteristic 2.
+            let eta = Coefficient::Eta(self.lowering.ports());
+            let base = builder.column(PortColumn::Read(Functional::Straddle(StraddleRead::Base)));
+            let activity = builder.column(builder.selector(0));
+            builder.indexed(eta, &[equality, base], &[]);
+            builder.indexed(eta, &[equality, activity, base], &[]);
         }
         builder.finish(RecordRelation::PortBounds, false)
     }
@@ -398,7 +421,7 @@ impl<'a> MemberValues<'a> {
                 .and_then(|beta| beta.mirror)
                 .ok_or_else(missing),
             Coefficient::MirrorConstant(pointer) => Ok(certificate(pointer)?.constant()),
-            Coefficient::StraddleClass => Ok(self.reads.straddle()?.class_sum),
+            Coefficient::StraddleClass => self.reads.straddle()?.class_sum(),
             Coefficient::StraddleAddress => {
                 let [_, alpha] = self.reads.straddle()?.draws.alpha;
                 Ok(alpha)

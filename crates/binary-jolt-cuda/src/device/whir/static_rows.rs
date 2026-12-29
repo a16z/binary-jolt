@@ -8,8 +8,8 @@ use binary_jolt_verifier::commitment::{Face, StaticGeometry};
 use binary_jolt_verifier::whir::merkle::Digest;
 
 use super::{
-    lock, ArenaStream, FoldedWhirError, Span, StaticKey, WhirStream, WhirWorkspace,
-    STATIC_CODEWORD, STATIC_ROWS, STATIC_TREE,
+    lock, FoldedWhirError, Span, StaticKey, Stream, WhirWorkspace, STATIC_CODEWORD, STATIC_ROWS,
+    STATIC_TREE,
 };
 use crate::device::{telemetry, ArenaPlan, ProofContext};
 
@@ -56,15 +56,13 @@ impl StaticCache {
         ctx.device().reconcile_static_whir(&ctx.device().plan);
     }
 
-    pub(super) fn invalidate_context(ctx: Option<&ProofContext>) {
-        if let Some(ctx) = ctx {
-            ctx.device().invalidate_static_whir();
-        }
+    pub(super) fn invalidate_context(ctx: &ProofContext) {
+        ctx.device().invalidate_static_whir();
     }
 
     pub(super) fn try_reuse(
         cache: &mut Option<Self>,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         plan: &ArenaPlan,
         key: &StaticKey,
         rows: &[BitsRow],
@@ -74,10 +72,7 @@ impl StaticCache {
         if cache.is_some() {
             return false;
         }
-        let Some(ctx) = stream.context() else {
-            return false;
-        };
-        let device = ctx.device();
+        let device = stream.context().device();
         if device.arena.is_null() {
             return false;
         }
@@ -100,15 +95,8 @@ impl StaticCache {
         }
     }
 
-    pub(super) fn record_authenticated(
-        stream: &dyn WhirStream,
-        spans: StaticSpans,
-        key: &StaticKey,
-    ) {
-        let Some(ctx) = stream.context() else {
-            return;
-        };
-        let device = ctx.device();
+    pub(super) fn record_authenticated(stream: &Stream, spans: StaticSpans, key: &StaticKey) {
+        let device = stream.context().device();
         if device.arena.is_null() || !plan_preserves_spans(&device.plan, spans) {
             device.invalidate_static_whir();
             return;
@@ -121,7 +109,7 @@ impl StaticCache {
 
     pub(super) fn stage(
         cache: &mut Option<Self>,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         offset: u64,
         key: &StaticKey,
         rows: &[BitsRow],
@@ -134,9 +122,7 @@ impl StaticCache {
             None => {
                 Self::invalidate_context(stream.context());
                 stream.upload(offset, rows.as_flattened())?;
-                if stream.context().is_some() {
-                    telemetry::static_rows_h2d(size_of_val(rows) as u64);
-                }
+                telemetry::static_rows_h2d(size_of_val(rows) as u64);
                 *cache = Some(Self::Staged(key.clone()));
                 Ok(())
             }
@@ -195,7 +181,7 @@ impl StaticRows {
         digest: Digest,
     ) -> Result<Option<ImageFace<'a>>, FoldedWhirError> {
         let Some(start) = self.stage_image(
-            &ArenaStream(ctx.clone()),
+            &Stream::Arena(ctx.clone()),
             &ctx.device().plan,
             ctx.whir_workspace(),
             digest,
@@ -214,7 +200,7 @@ impl StaticRows {
 
     pub(super) fn stage_image(
         &self,
-        stream: &dyn WhirStream,
+        stream: &Stream,
         plan: &ArenaPlan,
         workspace: &WhirWorkspace,
         digest: Digest,
@@ -224,9 +210,7 @@ impl StaticRows {
             .iter()
             .find(|(region, _)| region.name == STATIC_ROWS)
         else {
-            if let Some(ctx) = stream.context() {
-                StaticCache::reconcile_plan(ctx);
-            }
+            StaticCache::reconcile_plan(stream.context());
             return Ok(None);
         };
         if workspace

@@ -129,7 +129,7 @@ run (`haltCheckStage_cert`). On this shape the family does not defer, so `open.c
 direct path: `1 / |F|` at each of the `s` sheet challenges and at `ρ_col`. Rust allows at most
 two trace sheets (`s ≤ 1`: `MAX_LOG_SHEETS` at `crates/binary-jolt-arith/src/layout.rs:31`,
 checked at `layout.rs:575`). On plain RV64I Rust builds the layout with
-`Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:588-612`), whose
+`Layout::new_with_configuration` (`crates/binary-jolt-verifier/src/statement.rs:604-628`), whose
 chunk counts fit in one sheet (`chunk_counts`, `layout.rs:94-133`), so there `s = 0` and the `s`
 term is 0. The theorem keeps `s` general.
 
@@ -143,14 +143,14 @@ These caveats bound what this certificate says.
   `2^b` rows, no wrap), which completeness for Rust also needs; admission gives its PC range part
   (`Admitted.pcRange`). The model runs Rust's halt check `check_public_halt` where Rust runs it,
   right before the draw of `γ`. It tests the row at the final PC of the proof header
-  (`crates/binary-jolt-verifier/src/statement.rs:966-968`, `final_pc`), which is fixed before the
+  (`crates/binary-jolt-verifier/src/statement.rs:982-984`, `final_pc`), which is fixed before the
   stages begin, so it reads no message and no challenge of the stages. The model assumes
   `FinalRowHalts`, the condition under which it passes (`haltCheck_iff`;
   `crates/binary-jolt-verifier/src/public/bytecode/halt.rs:21-26`). So soundness and completeness
   both carry over for the halt check.
 * **The commitment opening stays outside the model.** `open.columns` runs every draw that Rust
   makes up to the trace claim (the sheet challenges `π` and `ρ_col`,
-  `crates/binary-jolt-verifier/src/verifier/openings.rs:155-168`) and checks the claim against
+  `crates/binary-jolt-verifier/src/verifier/openings.rs:156-169`) and checks the claim against
   an ideal oracle of the packed trace rows (`BitsClaimOracle`). The soundness of the WHIR opening
   that replaces the oracle (`openings.rs:248-255`) is not in `rv64iStage_errBound`. On plain
   RV64I no family is present, so Rust expects a row point of `log_rows = log T + log P_T`
@@ -169,7 +169,7 @@ These caveats bound what this certificate says.
 * **Grinding and the wire format sit below the model.** Rust reads and checks a proof-of-work
   nonce before `τ` and with each round message of a sum-check
   (`crates/binary-jolt-verifier/src/sumcheck/stream.rs::Channel::reduce_window`), and
-  `phases.finish()` (`crates/binary-jolt-verifier/src/verifier/openings.rs:143`;
+  `phases.finish()` (`crates/binary-jolt-verifier/src/verifier/openings.rs:144`;
   `crates/binary-jolt-verifier/src/grinding/vector/stream.rs::StreamPhases::finish`, lines 24-26,
   through `crates/binary-jolt-verifier/src/grinding/vector.rs::PhaseCursor::finish`, lines
   142-148) rejects a proof unless every planned grinding phase has run.

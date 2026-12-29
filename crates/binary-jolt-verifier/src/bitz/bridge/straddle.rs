@@ -17,9 +17,8 @@ use crate::stages::reduce::ports::{delta_bit, result_bit, PortGeometry};
 use crate::statement::CheckedInputs;
 use crate::transcript::Fields128;
 use binary_jolt_arith::family::capacity::RecordType;
-use binary_jolt_arith::family::dyadic_tiles::DyadicTiledTable;
+use binary_jolt_arith::family::dyadic_tiles::DyadicTile;
 use binary_jolt_arith::straddle::{Family, Pair};
-use binary_jolt_arith::FamilyKind;
 use binary_jolt_transcript::event::{Action, Encoding, EventId, Message};
 use jolt_field::F128;
 use jolt_transcript::FieldTranscript;
@@ -82,15 +81,15 @@ fn backwards(family: Family, pair: Pair, bits: &[F128]) -> ResultOf<Maps> {
 
 fn tile_weights(
     family: Family,
-    tiles: &DyadicTiledTable<RecordType>,
+    tiles: &[DyadicTile<RecordType>],
     records: &[F128],
     bits: &[F128],
     mut mapper: impl FnMut(Family, Pair, &[F128]) -> ResultOf<Maps>,
 ) -> ResultOf<[Omega; 3]> {
     let mut maps: Vec<Option<Maps>> = vec![None; family.pairs().len()];
-    let mut terms = std::array::from_fn(|_| Vec::with_capacity(tiles.tiles().len()));
+    let mut terms = std::array::from_fn(|_| Vec::with_capacity(tiles.len()));
     let point = PointSlice::new(records.to_vec());
-    for tile in tiles.tiles() {
+    for tile in tiles {
         let (RecordType::StraddleLoad(h) | RecordType::StraddleStore(h)) = tile.class_id else {
             return Err(SHAPE.into());
         };
@@ -165,8 +164,9 @@ impl ValuePoint {
         })?;
         let theta = records.split_off(m);
         let bits = equality_table(&theta).map_err(|e| failure(e.to_string()))?;
-        let tiles = checked.class_tiles(FamilyKind::from_code(family.kind()).ok_or(SHAPE)?)?;
-        let terms = tile_weights(family, &tiles, &records, &bits, backwards)?;
+        let tiles = checked.families().straddle_tiles(family)?;
+        let tiles = tiles.scalar_tiles(family).map_err(|_| SHAPE)?;
+        let terms = tile_weights(family, tiles, &records, &bits, backwards)?;
         Ok(Self {
             slot,
             records,
@@ -362,6 +362,7 @@ mod tests {
     use crate::stages::reduce::ports::{delta_words, result_word, tests::random_fields};
     use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry};
     use binary_jolt_arith::AccessKind;
+    use binary_jolt_arith::FamilyKind;
     use std::collections::HashSet;
 
     // keep: (c) the three reduced gathers equal the Boolean sums for every load and store pair
@@ -385,7 +386,8 @@ mod tests {
                 let (u, rho, theta, bit) = (point(m), point(m), point(6 + slot), point(6));
                 let bits = equality_table(&theta).unwrap();
                 let tiles = entries.class_tiles(FamilyKind::from_code(family.kind()).unwrap());
-                let terms = tile_weights(family, &tiles.unwrap(), &u, &bits, backwards).unwrap();
+                let terms =
+                    tile_weights(family, tiles.unwrap().tiles(), &u, &bits, backwards).unwrap();
                 let mut direct = [F128::default(); 3];
                 // Each class has a tied two-row tile followed by a singleton after all pairs.
                 for (h, &pair) in pairs.iter().enumerate() {
@@ -447,7 +449,7 @@ mod tests {
                 let tiles = entries.class_tiles(FamilyKind::from_code(family.kind()).unwrap());
                 let terms = tile_weights(
                     family,
-                    &tiles.unwrap(),
+                    tiles.unwrap().tiles(),
                     &[F128::default(); 12],
                     &bits,
                     |family, pair, bits| {
