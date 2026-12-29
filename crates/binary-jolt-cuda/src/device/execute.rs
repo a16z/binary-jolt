@@ -11,6 +11,7 @@ use std::mem::{size_of, zeroed};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
+use std::time::Instant;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
 use binary_jolt_arith::family::capacity::RecordType;
@@ -2094,6 +2095,42 @@ impl DeviceExecutor {
         // SAFETY: selects the CUDA device on the calling thread.
         check_cuda("cudaSetDevice", unsafe { cuda_set_device(ordinal) })?;
         Ok(Self { ordinal })
+    }
+
+    #[doc(hidden)]
+    pub fn probe_copy_times(
+        &self,
+        tape: &[u64],
+        prefix_bytes: usize,
+    ) -> Result<[Vec<f32>; 2], ExecError> {
+        let full = std::mem::size_of_val(tape);
+        let buffer = DeviceBuf::alloc(full)?;
+        let mut results = [Vec::new(), Vec::new()];
+        for iteration in 0..6 {
+            for (samples, bytes) in results.iter_mut().zip([full, prefix_bytes.min(full)]) {
+                let start = Instant::now();
+                // SAFETY: the source and destination are each valid for the full tape length.
+                unsafe {
+                    check_cuda(
+                        "cudaMemcpy(tape)",
+                        cuda_memcpy(
+                            buffer.ptr,
+                            tape.as_ptr().cast::<c_void>(),
+                            bytes,
+                            MEMCPY_HOST_TO_DEVICE,
+                        ),
+                    )?;
+                    check_cuda(
+                        "cudaStreamSynchronize",
+                        cuda_stream_synchronize(ptr::null_mut()),
+                    )?;
+                }
+                if iteration > 0 {
+                    samples.push(start.elapsed().as_secs_f32() * 1e3);
+                }
+            }
+        }
+        Ok(results)
     }
 
     pub fn run_chunk(

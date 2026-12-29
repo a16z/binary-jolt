@@ -42,6 +42,12 @@ extern "C" int bjg_example_probe(const ExecArgs* args, cudaStream_t stream, uint
     case 15: return probe_launch<Probe::Streaming>(a, stream, 4, info);
     case 16: return probe_launch<Probe::PackedIndex>(a, stream, 4, info);
     case 17: return probe_launch<Probe::PackedStreaming>(a, stream, 4, info);
+    case 18: return probe_launch<Probe::Compact>(a, stream, 4, info);
+    case 19: return probe_launch<Probe::CompactPacked>(a, stream, 4, info);
+    case 20: return probe_launch<Probe::CompactPacked>(a, stream, 6, info);
+    case 21: return probe_launch<Probe::CompactPacked>(a, stream, 8, info);
+    case 22: return probe_launch<Probe::PackedIndex>(a, stream, 6, info);
+    case 23: return probe_launch<Probe::PackedIndex>(a, stream, 8, info);
     default: return int(cudaErrorInvalidValue);
   }
 }

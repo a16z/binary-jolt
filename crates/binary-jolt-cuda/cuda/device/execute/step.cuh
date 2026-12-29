@@ -120,10 +120,31 @@ __device__ __forceinline__ void or_shift128(uint64_t& lo, uint64_t& hi, uint64_t
   }
 }
 
+enum class Probe { Normal, NoSparse, Streaming, PackedIndex, PackedStreaming, Compact, CompactPacked };
+
+template <Probe P>
 __device__ __forceinline__ void apply_bit_chunks(const ExecBitChunk* chunks, uint8_t count,
                                                  uint64_t index, uint64_t& b0_1, uint64_t& b0_2,
                                                  uint64_t& b0_3, uint64_t& b1_0, uint64_t& b1_1,
                                                  uint64_t& b1_2, uint64_t& b1_3, bool two_sheets) {
+  if constexpr (P == Probe::Compact || P == Probe::CompactPacked) {
+#pragma unroll 1
+    for (unsigned i = 0; i < count; ++i) {
+      const ExecBitChunk c = chunks[i];
+      const unsigned digit = (static_cast<uint32_t>(index) >> c.src_shift) & c.mask;
+      const unsigned col = c.col_start + digit - 1u;
+      const uint64_t bit = uint64_t(digit != 0) << (col & 63u);
+      const unsigned w = col >> 6;
+      b0_1 |= w == 1 ? bit : 0;
+      b0_2 |= w == 2 ? bit : 0;
+      b0_3 |= w == 3 ? bit : 0;
+      b1_0 |= w == 4 ? bit : 0;
+      b1_1 |= w == 5 ? bit : 0;
+      b1_2 |= w == 6 ? bit : 0;
+      b1_3 |= w == 7 ? bit : 0;
+    }
+    return;
+  }
 #pragma unroll
   for (uint8_t i = 0; i < kMaxAddressChunks; ++i) {
     if (i < count) {
@@ -167,8 +188,6 @@ struct SegmentOutcome {
   uint64_t fault_row;
   uint64_t fault_pc;
 };
-
-enum class Probe { Normal, NoSparse, Streaming, PackedIndex, PackedStreaming };
 
 template <Probe P>
 __device__ __forceinline__ void store_sector(uint64_t* dst, uint64_t x, uint64_t y, uint64_t z,
@@ -838,7 +857,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
     const uint32_t index = static_cast<uint32_t>(bc_index);
     older = make_uint4(older.y, older.z, older.w, indices.x);
     indices = make_uint4(indices.y, indices.z, indices.w, index);
-    if constexpr (P == Probe::PackedIndex || P == Probe::PackedStreaming) {
+    if constexpr (P == Probe::PackedIndex || P == Probe::PackedStreaming || P == Probe::CompactPacked) {
       if ((row_idx & ~7u) < begin || (row_idx | 7u) >= end) {
         a.index[row_idx] = index;
       } else if ((row_idx & 7u) == 7u) {
@@ -869,10 +888,10 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
     uint64_t b1_1 = 0;
     uint64_t b1_2 = 0;
     uint64_t b1_3 = 0;
-    apply_bit_chunks(a.bc_chunks, a.bc_chunk_count, bc_index, b0_1, b0_2, b0_3, b1_0, b1_1, b1_2,
+    apply_bit_chunks<P>(a.bc_chunks, a.bc_chunk_count, bc_index, b0_1, b0_2, b0_3, b1_0, b1_1, b1_2,
                      b1_3, two_sheets);
     if (ram_index != 0) {
-      apply_bit_chunks(a.ram_chunks, a.ram_chunk_count, ram_index, b0_1, b0_2, b0_3, b1_0, b1_1,
+      apply_bit_chunks<P>(a.ram_chunks, a.ram_chunk_count, ram_index, b0_1, b0_2, b0_3, b1_0, b1_1,
                        b1_2, b1_3, two_sheets);
     }
     store_sector<P>(a.bits0 + row_idx * 4ull, inc, b0_1, b0_2, b0_3);

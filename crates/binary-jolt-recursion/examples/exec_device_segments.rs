@@ -18,8 +18,10 @@ mod runner {
     use std::error::Error;
     use std::fmt::{Debug, Write as _};
     use std::fs;
+    use std::hint::black_box;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Instant;
 
     use binary_jolt_arith::bytecode::Mode;
     use binary_jolt_arith::straddle::kind_code;
@@ -826,6 +828,12 @@ mod runner {
         ("streaming", 15),
         ("packed_index", 16),
         ("packed_streaming", 17),
+        ("compact", 18),
+        ("compact_packed", 19),
+        ("compact_packed6", 20),
+        ("compact_packed8", 21),
+        ("packed_index6", 22),
+        ("packed_index8", 23),
         ("control_end", 3),
     ];
 
@@ -834,6 +842,78 @@ mod runner {
         sorted.sort_unstable_by(f32::total_cmp);
         let n = sorted.len();
         f32::midpoint(sorted[n / 2], sorted[(n - 1) / 2])
+    }
+
+    fn tape_probe(
+        executor: &DeviceExecutor,
+        chunk: usize,
+        tape: &[u64],
+        overhead: usize,
+    ) -> Result<(), Box<dyn Error>> {
+        const GROUP: usize = 4096;
+        let mut buffers = vec![vec![0u8; GROUP * 9]; tape.len().div_ceil(GROUP)];
+        let mut sizes = vec![0usize; buffers.len()];
+        let mut ms = Vec::new();
+        for iteration in 0..6 {
+            let start = Instant::now();
+            tape.par_chunks(GROUP)
+                .zip(buffers.par_iter_mut())
+                .zip(sizes.par_iter_mut())
+                .for_each(|((group, buf), size)| {
+                    let mut dict = [0u64; 256];
+                    let mut pos = 0;
+                    for &x in group {
+                        let slot = (x.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56) as usize;
+                        let (tag, len) = if x == 0 {
+                            (0, 0)
+                        } else if slot >= 4 && dict[slot] == x {
+                            (slot as u8, 0)
+                        } else if x <= 65535 {
+                            (1, 2)
+                        } else if x <= 0xffff_ffff {
+                            (2, 4)
+                        } else {
+                            (3, 8)
+                        };
+                        dict[slot] = x;
+                        buf[pos] = tag;
+                        buf[pos + 1..pos + 9].copy_from_slice(&x.to_le_bytes());
+                        pos += 1 + len;
+                    }
+                    *size = pos;
+                    black_box(&buf[..pos]);
+                });
+            if iteration > 0 {
+                ms.push(start.elapsed().as_secs_f32() * 1e3);
+            }
+        }
+        let compressed = sizes.iter().sum::<usize>() + sizes.len() * 4;
+        let width = tape
+            .par_iter()
+            .map(|&x| {
+                if x == 0 {
+                    0usize
+                } else if x <= 65535 {
+                    2
+                } else if x <= 0xffff_ffff {
+                    4
+                } else {
+                    8
+                }
+            })
+            .sum::<usize>()
+            + tape.len().div_ceil(4);
+        let halves = tape
+            .par_iter()
+            .map(|&x| usize::from(x as u32 != 0) + usize::from(x >> 32 != 0))
+            .sum::<usize>()
+            * 4
+            + tape.len().div_ceil(16) * 8;
+        let raw = std::mem::size_of_val(tape);
+        let [full, short] = executor.probe_copy_times(tape, compressed.min(raw))?;
+        println!("tape_probe chunk={chunk:02} raw_total={} width_total={} halves_total={} dictionary_total={} encode_ms={:.3} h2d_raw_ms={:.3} h2d_prefix_ms={:.3} threads={}",
+            overhead+raw,overhead+width,overhead+halves,overhead+compressed,median(&ms),median(&full),median(&short),rayon::current_num_threads());
+        Ok(())
     }
 
     pub fn run() -> Result<(), Box<dyn Error>> {
@@ -1112,6 +1192,9 @@ mod runner {
             let h2d = out.h2d;
             // `run_chunk` uploads the program table per call until wired to resident storage.
             let h2d_total = h2d.total_with_program_bytes();
+            if cli.probes && chunk_rows == max_chunk_rows {
+                tape_probe(&executor, chunk_idx, &data.tape, h2d_total - h2d.tape_bytes)?;
+            }
             let sc = out.sidecar_d2h;
             let sc_total = sc.total_bytes();
             let word_cols = if program.zicclsm() { 8 } else { 6 };
