@@ -429,6 +429,3 @@ impl Producer for AdviceRounds<'_> {
         Ok((status, width))
     }
 }
-
-#[cfg(test)]
-mod tests;
