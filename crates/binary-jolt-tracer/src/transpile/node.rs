@@ -363,6 +363,24 @@ impl NativeNodeProgram {
         }
     }
 
+    /// Captures a replay trace using the bytecode and store protections bound
+    /// at `compile_cached` time, skipping per-call cache-key re-hashing.
+    pub fn execute_keccak_replay_bound(
+        &self,
+        inputs: TraceInputs,
+        max_source_rows: usize,
+        capture_witness: bool,
+    ) -> Result<(TraceOutput<KeccakTrace>, [u64; MOpcode::ALL.len()], u64), TranspileError> {
+        match &self.kernel {
+            NodeKernel::Sharded(kernel) => {
+                kernel.execute_bound(&self.program, inputs, max_source_rows, capture_witness)
+            }
+            NodeKernel::Preloaded { .. } => Err(TranspileError::TraceLog(
+                "preloaded native node program requires execute_keccak_replay",
+            )),
+        }
+    }
+
     /// Captures device lanes and final RAM for a node with a read-only RAM word zero.
     pub fn execute_compact(
         &self,
