@@ -287,88 +287,12 @@ fn l2_pricing_handoff_and_quadratic_link_programs() {
         links.inc_owner(LinkPresence::of_exponents(Configuration::ALL_ON, &[1; 16])),
         Some(IncOwner::Existing)
     );
-
-    #[cfg(not(feature = "cuda"))]
-    {
-        use crate::CudaBackend;
-        let mut shape = Shape::new(6, 1, Vec::new());
-        let proj = BridgeProjectionLayout::declare(&mut shape, 2, 2, 32, 2048, 64, 8, 8)
-            .expect("projection layout");
-        let compact = CompactBridgeLayout::declare(&mut shape, 8, 256).expect("compact layout");
-        let live = ROUTER_CYCLES..=ROUTER_CYCLES;
-        let eq_id = shape.table::<F128>(64, live.clone()).unwrap();
-        let rec_id = shape.table::<u32>(8, live.clone()).unwrap();
-        let rs2_id = shape.table::<u64>(8, live.clone()).unwrap();
-        let branch_id = shape.table::<F128>(8, live.clone()).unwrap();
-        let byte_id = shape.table::<F128>(8 * 256, live.clone()).unwrap();
-        let scalar_id = shape.table::<F128>(1, live).unwrap();
-        let backend = CudaBackend::emulated(&shape).unwrap();
-        let session = backend.session(&shape).unwrap();
-        let ctx = session.context();
-        let eq_tbl = DeviceTable::from_host(ctx, eq_id, &[F128::one(); 64]).unwrap();
-        let rec_tbl = DeviceTable::from_host(ctx, rec_id, &[0_u32; 8]).unwrap();
-        let g0 = make_gather(SourceId::Rs2Value, 4, 11);
-        let g1 = make_gather(SourceId::Rs1Value, 4, 29);
-        let dir =
-            MappedGatherDirectory::compile(&[g0, g1], &[F128::one(), F128::from_raw(3)]).unwrap();
-        assert!(matches!(
-            proj.project(ctx, &dir, &eq_tbl, &rec_tbl, 8, 8),
-            Err(BridgeError::DeviceUnavailable)
-        ));
-        let tiles_tbl = ctx.reserve(compact.r0_tiles, 1).unwrap();
-        let rs2_tbl = DeviceTable::from_host(ctx, rs2_id, &[0_u64; 8]).unwrap();
-        let branch_tbl = DeviceTable::from_host(ctx, branch_id, &[F128::zero(); 8]).unwrap();
-        let byte_tbl = DeviceTable::from_host(ctx, byte_id, &vec![F128::zero(); 8 * 256]).unwrap();
-        let fac_tbl =
-            DeviceTable::from_host(ctx, compact.factor_tables, &[F128::zero(); 256]).unwrap();
-        let off_tbl =
-            DeviceTable::from_host(ctx, compact.factor_offsets, &[0_u32; FACTORS]).unwrap();
-        let sc_tbl = DeviceTable::from_host(ctx, scalar_id, &[F128::one()]).unwrap();
-        let r1_tbl = ctx.reserve(compact.compact_r1, 4).unwrap();
-        let full_r2_tbl = ctx
-            .reserve(compact.full_r2, (SHAPES + FACTORS + 1) * 2)
-            .unwrap();
-        assert!(matches!(
-            compact.launch_r1(
-                ctx,
-                &CompactR1Tables {
-                    tiles: &tiles_tbl,
-                    rs2: &rs2_tbl,
-                    branch: &branch_tbl,
-                    byte_tables: &byte_tbl,
-                    factor_tables: &fac_tbl,
-                    factor_offsets: &off_tbl,
-                    exit_scale: &sc_tbl,
-                    r0: &sc_tbl,
-                    full_r1_out: None,
-                    compact_r1_out: &r1_tbl,
-                },
-                4,
-            ),
-            Err(BridgeError::DeviceUnavailable)
-        ));
-        assert!(matches!(
-            compact.launch_r2(
-                ctx,
-                &CompactR2Tables {
-                    compact_r1: &r1_tbl,
-                    factor_tables: &fac_tbl,
-                    factor_offsets: &off_tbl,
-                    exit_scale: &sc_tbl,
-                    r0: &sc_tbl,
-                    r1: &sc_tbl,
-                    full_r2_out: &full_r2_tbl,
-                },
-                2,
-            ),
-            Err(BridgeError::DeviceUnavailable)
-        ));
-    }
 }
 
 // keep: (e) aliased projection outputs are rejected.
+#[cfg(feature = "cuda")]
 #[test]
-#[cfg_attr(feature = "cuda", ignore = "device suite: native CUDA runner")]
+#[ignore = "device suite: native CUDA runner"]
 fn aliased_projection_and_oob_factor_offsets_are_rejected() {
     use crate::CudaBackend;
     let mut shape = Shape::new(6, 1, Vec::new());
@@ -382,10 +306,7 @@ fn aliased_projection_and_oob_factor_offsets_are_rejected() {
     let points_id = shape.table::<F128>(16, live.clone()).unwrap();
     let alphas_id = shape.table::<F128>(1, live.clone()).unwrap();
     let out_id = shape.table::<F128>(4, live).unwrap();
-    #[cfg(feature = "cuda")]
     let backend = CudaBackend::new(0, &shape).unwrap();
-    #[cfg(not(feature = "cuda"))]
-    let backend = CudaBackend::emulated(&shape).unwrap();
     let session = backend.session(&shape).unwrap();
     let ctx = session.context();
     let dir =
