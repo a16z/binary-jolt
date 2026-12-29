@@ -8,7 +8,7 @@ After the trace opening the verifier opens the auxiliary payload on its own WHIR
 `crates/binary-jolt-verifier/src/bitz/auxiliary/mod.rs::open_stream`, lines 273-286). The opening
 proves the claim that the auxiliary member of `spartan.outer` left (`AuxOpeningClaim`): at the
 member's point `q`, the 128 partials `P_b` are `Ã(b, q_7, …, q_{n-1})`. With a one-level exponent
-schedule there is no pending claim and Rust opens nothing (`openings.rs:261`); the stage is then
+schedule there is no pending claim and Rust opens nothing (`openings.rs:276`); the stage is then
 empty.
 
 As for the trace commitment (`Openings.lean`), an ideal oracle stands for the opening: the
