@@ -2,10 +2,10 @@
 //! existing oracle type and its overrides for schemes that implement the prover.
 use super::*;
 use crate::commitment::driver::Commitment;
-use crate::plane::TraceRef;
+use crate::plane::{TraceRef, WitnessBits};
 
 pub(crate) struct TraceSource<'a, D: DigitWord> {
-    pub rows: &'a Arc<[BitsRow]>,
+    pub rows: WitnessBits<'a>,
     pub trace: TraceRef<'a, D>,
     pub rects: &'a [Rect],
     pub replay: Option<ResidentRowHandle>,
@@ -82,7 +82,11 @@ impl<S: BitsCommitmentDriver, E: StageSink> DriverBackend<S, E> for SinkBackend<
         if source.replay.is_some() {
             return Err(PcsDispatchError::MissingResidentLease);
         }
-        S::commit_trace(commit, source.rows, transcript)
+        let rows = source
+            .rows
+            .host()
+            .map_err(|error| PcsDispatchError::Scheme(Box::new(BinaryJoltProverError::Prover(error.into()))))?;
+        S::commit_trace(commit, rows, transcript)
     }
 
     fn defer(&self, oracle: Self::Oracle) -> Self::Oracle {
@@ -120,11 +124,14 @@ impl<S: BitsCommitmentProver, B: ProvingBackend> DriverBackend<S, B::Sink> for &
         if let Some(handle) = source.replay {
             self.commit_resident_trace(commit, handle, transcript)
         } else {
+            let rows = source.rows.host().map_err(|error| {
+                PcsDispatchError::Scheme(Box::new(BinaryJoltProverError::Prover(error.into())))
+            })?;
             self.ingress_and_commit_compact(
                 checked,
                 commit,
-                source.rows,
-                source.trace.compact_ingress_inputs(source.rows),
+                rows,
+                source.trace.compact_ingress_inputs(rows),
                 source.rects,
                 source.trace.try_reader(),
                 transcript,

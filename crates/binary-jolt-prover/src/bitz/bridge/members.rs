@@ -4,10 +4,13 @@
 use super::certificate::CertificateTables;
 use super::pair::PairRounds;
 use super::product::CertificateRounds;
-use crate::stages::hosted::device::{BridgeGatherSpec, HostedDeviceSpec, RecordCheckSpec};
+use crate::stages::hosted::device::{
+    BridgeGatherSpec, DevicePrefixGatherSpec, HostedDeviceSpec, RecordCheckSpec,
+    ResidentRecordCheckSpec,
+};
 use crate::stages::hosted::HostedProver;
 use binary_jolt_arith::BitsRow;
-use binary_jolt_verifier::bitz::bridge::claims::SourceId;
+use binary_jolt_verifier::bitz::bridge::claims::{SourceGather, SourceId};
 use binary_jolt_verifier::bitz::bridge::coverage::RecordReduction;
 #[cfg(test)]
 use binary_jolt_verifier::bitz::bridge::gather::CYCLE_DEGREE;
@@ -201,7 +204,8 @@ impl HostedProver for BridgeMember {
 
 pub(super) struct RecordCheck {
     reduction: RecordReduction,
-    rows: Arc<[BitsRow]>,
+    rows: Option<Arc<[BitsRow]>>,
+    row_count: usize,
     cpu: OnceLock<Result<CertificateRounds, String>>,
 }
 
@@ -209,16 +213,30 @@ impl RecordCheck {
     pub(super) fn new(reduction: &RecordReduction, rows: &Arc<[BitsRow]>) -> Self {
         Self {
             reduction: reduction.clone(),
-            rows: Arc::clone(rows),
+            rows: Some(Arc::clone(rows)),
+            row_count: rows.len(),
+            cpu: OnceLock::new(),
+        }
+    }
+
+    pub(super) fn resident(reduction: &RecordReduction, row_count: usize) -> Self {
+        Self {
+            reduction: reduction.clone(),
+            rows: None,
+            row_count,
             cpu: OnceLock::new(),
         }
     }
 
     fn cpu(&self) -> &Result<CertificateRounds, String> {
         self.cpu.get_or_init(|| {
+            let rows = self
+                .rows
+                .as_deref()
+                .ok_or_else(|| "resident record check has no host rows".to_owned())?;
             let reduction = &self.reduction;
             let certificate = reduction.certificate();
-            CertificateTables::new(reduction, &self.rows)
+            CertificateTables::new(reduction, rows)
                 .and_then(|tables| {
                     CertificateRounds::new(
                         tables,
@@ -276,10 +294,16 @@ impl HostedProver for RecordCheck {
     }
 
     fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
-        Some(HostedDeviceSpec::RecordCheck(RecordCheckSpec {
-            reduction: &self.reduction,
-            rows: &self.rows,
-        }))
+        Some(match &self.rows {
+            Some(rows) => HostedDeviceSpec::RecordCheck(RecordCheckSpec {
+                reduction: &self.reduction,
+                rows,
+            }),
+            None => HostedDeviceSpec::ResidentRecordCheck(ResidentRecordCheckSpec {
+                reduction: &self.reduction,
+                row_count: self.row_count,
+            }),
+        })
     }
 
     fn degrees(&self) -> &[usize] {
@@ -295,6 +319,88 @@ impl HostedProver for RecordCheck {
             .as_ref()
             .map(CertificateRounds::read_values)
             .map_err(|error| SumcheckError::backend(super::failure(error.as_str())))
+    }
+}
+
+/// Fail-closed `router.slots` prefix gather for a `Storage::DeviceNative` source.
+pub(super) struct DevicePrefixGather {
+    gather: SourceGather,
+    record_cycles: Arc<Vec<usize>>,
+    trace_cycles: usize,
+}
+
+impl DevicePrefixGather {
+    pub(super) fn new(
+        gather: SourceGather,
+        record_cycles: Arc<Vec<usize>>,
+        trace_cycles: usize,
+    ) -> Self {
+        Self {
+            gather,
+            record_cycles,
+            trace_cycles,
+        }
+    }
+
+    fn host_err() -> SumcheckError<F128> {
+        SumcheckError::backend(super::failure(
+            "device-only prefix gather has no host column",
+        ))
+    }
+}
+
+impl ProveRounds<F128> for DevicePrefixGather {
+    fn num_rounds(&self) -> usize {
+        GATHER_DEGREES.len()
+    }
+
+    fn prove_round(
+        &mut self,
+        _: Option<F128>,
+        _: usize,
+        _: F128,
+    ) -> Result<UnivariatePoly<F128>, SumcheckError<F128>> {
+        Err(Self::host_err())
+    }
+
+    fn finish_rounds(&mut self, _: F128) -> Result<(), SumcheckError<F128>> {
+        Err(Self::host_err())
+    }
+}
+
+impl HostedProver for DevicePrefixGather {
+    fn absorbs_input(&self) -> bool {
+        false
+    }
+
+    fn device_spec(&self) -> Option<HostedDeviceSpec<'_>> {
+        Some(HostedDeviceSpec::DevicePrefixGather(
+            DevicePrefixGatherSpec {
+                gather: &self.gather,
+                record_cycles: &self.record_cycles,
+                trace_cycles: self.trace_cycles,
+            },
+        ))
+    }
+
+    fn degrees(&self) -> &[usize] {
+        &GATHER_DEGREES
+    }
+
+    fn input_claim(&self) -> F128 {
+        self.gather.value
+    }
+
+    fn output_claims(&self) -> Result<Vec<F128>, SumcheckError<F128>> {
+        Err(Self::host_err())
+    }
+
+    fn exits(&self) -> bool {
+        true
+    }
+
+    fn gather_source(&self) -> Option<SourceId> {
+        Some(self.gather.source)
     }
 }
 

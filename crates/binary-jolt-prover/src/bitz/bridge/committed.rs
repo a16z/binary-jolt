@@ -1,7 +1,7 @@
 //! The committed P7 coverage session between the existing native batches.
 
 use super::cycles::{CycleRegistration, NativeCycles};
-use super::members::{BridgeMember, RecordCheck};
+use super::members::{BridgeMember, DevicePrefixGather, RecordCheck};
 use super::native::NativeColumns;
 use super::sources::projection::cycle::{
     CycleScale, DeferredCycleWeights, EndpointBatch, EndpointPlan, Weights,
@@ -69,7 +69,7 @@ struct Records {
 
 enum RecordRows {
     Host(Arc<[BitsRow]>),
-    Resident,
+    Resident { row_count: usize },
 }
 
 impl RecordRows {
@@ -84,22 +84,26 @@ impl RecordRows {
                     Box::new(RecordCheck::new(reduction, &rows)) as Box<dyn HostedProver>
                 })
                 .collect()),
-            Self::Resident => Err(error(failure(
-                "resident record rows cannot construct host RecordCheck members",
-            ))),
+            Self::Resident { row_count } => Ok(reductions
+                .iter()
+                .map(|reduction| {
+                    Box::new(RecordCheck::resident(reduction, row_count)) as Box<dyn HostedProver>
+                })
+                .collect()),
         }
     }
 }
 
 pub(crate) enum CommittedRecordRows<'a> {
     Host(&'a Arc<[BitsRow]>),
-    Resident,
+    Resident { row_count: usize },
 }
 
 struct HostSources {
     slots: SourceIndex,
     remap: Vec<usize>,
     pointers: Option<Pointers>,
+    prefix_columns: Option<Vec<SourceColumn>>,
     columns: Vec<SourceColumn>,
     reads: ReadColumns,
 }
@@ -140,6 +144,7 @@ impl ProductRun {
         let host = HostSources::new(
             registered.gathers(),
             Some(Pointers::sparse(cycles, 1 << log_t).map_err(error)?),
+            columns.prefix_sources,
             columns.sources,
             columns.reads,
         )
@@ -193,6 +198,17 @@ impl G2Run {
         arithmetic: Option<ArithmeticSources<'_>>,
         transcript: (&mut T, &mut impl VectorChallenges<T>),
     ) -> Result<Self, BinaryJoltProverError> {
+        Self::register_with_prefix(records, placement, None, columns, arithmetic, transcript)
+    }
+
+    pub(crate) fn register_with_prefix<T: FieldTranscript<F128>>(
+        records: &IntegerRecords,
+        placement: &RecordPlacement,
+        prefix_columns: Option<Vec<SourceColumn>>,
+        columns: Vec<SourceColumn>,
+        arithmetic: Option<ArithmeticSources<'_>>,
+        transcript: (&mut T, &mut impl VectorChallenges<T>),
+    ) -> Result<Self, BinaryJoltProverError> {
         if records.counts().map(|count| count as u64) != *placement.counts() {
             return Err(error(failure(
                 "integer producer counts disagree with P7 placement",
@@ -209,8 +225,14 @@ impl G2Run {
             endpoints.map_or(&[][..], |(values, _)| values),
             transcript,
         )?;
-        let host =
-            HostSources::new(registered.gathers(), pointers, columns, reads).map_err(error)?;
+        let host = HostSources::new(
+            registered.gathers(),
+            pointers,
+            prefix_columns,
+            columns,
+            reads,
+        )
+        .map_err(error)?;
         Ok(Self {
             integer: Some(IntegerCoverage {
                 placement: placement.clone(),
@@ -293,10 +315,57 @@ impl G2Run {
                 .as_ref()
                 .ok_or_else(|| error(failure("live M pointer rows missing")))?;
             let _prepare = tracing::info_span!("bitz.bridge.prefix_tables").entered();
-            let tables = GatherBatch::checked(gathers, &host.columns, &host.remap, pointers)
-                .and_then(|batch| batch.tables())
-                .map_err(error)?;
-            Self::append_prefix(&mut members, gathers, tables)?;
+            let prefix_columns = host.prefix_columns.as_deref().unwrap_or(&host.columns);
+            let has_device = host
+                .remap
+                .iter()
+                .any(|&pos| prefix_columns.get(pos).is_some_and(|c| c.values.is_device_native()));
+            if !has_device {
+                let tables = GatherBatch::checked(gathers, prefix_columns, &host.remap, pointers)
+                    .and_then(|batch| batch.tables())
+                    .map_err(error)?;
+                Self::append_prefix(&mut members, gathers, tables)?;
+            } else {
+                let mut host_gathers = Vec::new();
+                let mut host_remap = Vec::new();
+                for (gather, &pos) in gathers.iter().zip(&host.remap) {
+                    if !prefix_columns
+                        .get(pos)
+                        .is_some_and(|c| c.values.is_device_native())
+                    {
+                        host_gathers.push(gather.clone());
+                        host_remap.push(pos);
+                    }
+                }
+                let mut host_tables = if host_gathers.is_empty() {
+                    Vec::new()
+                } else {
+                    GatherBatch::checked(&host_gathers, prefix_columns, &host_remap, pointers)
+                        .and_then(|batch| batch.tables())
+                        .map_err(error)?
+                }
+                .into_iter();
+                for (gather, &pos) in gathers.iter().zip(&host.remap) {
+                    if prefix_columns
+                        .get(pos)
+                        .is_some_and(|c| c.values.is_device_native())
+                    {
+                        members.push(Box::new(DevicePrefixGather::new(
+                            gather.clone(),
+                            pointers.shared_cycles(),
+                            pointers.trace_len(),
+                        )));
+                    } else {
+                        let tables = host_tables
+                            .next()
+                            .ok_or_else(|| error(failure("integer prefix gather table count")))?;
+                        members.push(Box::new(
+                            BridgeMember::gather(tables, gather.source, gather.value)
+                                .map_err(error)?,
+                        ));
+                    }
+                }
+            }
         }
         Ok(members)
     }
@@ -501,6 +570,7 @@ impl G2Run {
                 .sum::<usize>(),
             "bridge retained allocation inventory"
         );
+        host.prefix_columns = None;
         let terms = RegisterCycleTerms {
             columns: std::mem::take(&mut host.columns),
             weights,
@@ -650,7 +720,7 @@ impl G2Run {
             .flatten();
         let rows = match rows {
             CommittedRecordRows::Host(rows) => RecordRows::Host(Arc::clone(rows)),
-            CommittedRecordRows::Resident => RecordRows::Resident,
+            CommittedRecordRows::Resident { row_count } => RecordRows::Resident { row_count },
         };
         m.records = Some(Records {
             reductions,
@@ -733,15 +803,27 @@ impl HostSources {
     fn new(
         gathers: &[SourceGather],
         pointers: Option<Pointers>,
+        prefix_columns: Option<Vec<SourceColumn>>,
         columns: Vec<SourceColumn>,
         reads: ReadColumns,
     ) -> Result<Self, VerifierError> {
         let slots = SourceIndex::new(columns.iter().map(|c| c.source))?;
         let (_, remap) = Self::wire_map(gathers, |source| slots.slot(source))?;
+        if let Some(prefix) = &prefix_columns {
+            if prefix.len() != columns.len()
+                || prefix
+                    .iter()
+                    .zip(&columns)
+                    .any(|(left, right)| left.source != right.source)
+            {
+                return Err(failure("prefix source columns disagree with cycle columns"));
+            }
+        }
         Ok(Self {
             slots,
             remap,
             pointers,
+            prefix_columns,
             columns,
             reads,
         })
@@ -824,6 +906,7 @@ mod tests {
             slots: Default::default(),
             remap: Vec::new(),
             pointers: None,
+            prefix_columns: None,
             columns: vec![],
             reads: Default::default(),
         };

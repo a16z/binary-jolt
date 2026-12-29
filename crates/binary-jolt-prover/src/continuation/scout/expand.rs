@@ -132,7 +132,7 @@ impl Records {
 }
 
 impl PlannedFragment {
-    fn fragment<'a>(&'a self, bulk: &'a SegmentData) -> Result<Fragment<'a>, ChunkingError> {
+    pub(super) fn fragment<'a>(&'a self, bulk: &'a SegmentData) -> Result<Fragment<'a>, ChunkingError> {
         let data = self.data.as_deref().unwrap_or(bulk);
         if let Some([left, right]) = self.split.as_deref() {
             let local = |n: u64| {

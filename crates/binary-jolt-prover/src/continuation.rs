@@ -76,7 +76,10 @@ pub use profile::{
     Declaration, DeclarationRule, EdgeRefusal, ProfileSource, RoleExponents, RunProfile,
 };
 pub use prove::{ChunkProver, OverlappedStream, ProvenChunk, StreamChunk};
-pub use scout::{PlannedChunk, ScoutCutter, ScoutTimings, ScoutedExecution, SkippedChunk};
+pub use scout::{
+    DeviceChunkOutput, DevicePlannedChunk, DeviceSegmentFragment, PlannedChunk, ScoutCutter,
+    ScoutTimings, ScoutedExecution, SkippedChunk,
+};
 pub use seal::{
     ChunkSealer, ContinuationSnapshots, ResidentSnapshot, RetirementDropper, SnapshotSlotSide,
 };
@@ -86,8 +89,9 @@ pub use stream::{AsyncStreamPipeline, CertificateWire, CpuStreamError};
 use crate::{
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
+    family::{FamilyWitness, ResidentBigintSource},
     key::StaticBytecode,
-    plane::{BinaryJoltWitness, CompactIngressInputs, TraceRef, WitnessTrace},
+    plane::{BinaryJoltWitness, CompactIngressInputs, DeviceChunkWitness, TraceRef, WitnessTrace},
     prover::{ProverPreprocessing, WitnessAdmission},
 };
 
@@ -193,6 +197,43 @@ impl CompactIngressSource {
             trace
         };
         trace.compact_ingress_inputs(&self.rows)
+    }
+}
+
+/// An admitted device-only chunk ready for [`ChunkSealer::prove_device_chunk`],
+/// carrying compact sidecars and outgoing snapshot with no dense host `BitsRow` slab.
+pub struct DeviceAssembledChunk {
+    statement: Statement,
+    witness: DeviceChunkWitness,
+    snapshot_out: Option<SealSnapshot>,
+    admission: Option<WitnessAdmission>,
+}
+
+impl DeviceAssembledChunk {
+    pub fn statement(&self) -> &Statement {
+        &self.statement
+    }
+
+    pub fn witness(&self) -> &DeviceChunkWitness {
+        &self.witness
+    }
+
+    pub fn admission(&self) -> Option<&WitnessAdmission> {
+        self.admission.as_ref()
+    }
+
+    pub fn family_witness(&self) -> Option<&FamilyWitness> {
+        self.admission
+            .as_ref()
+            .and_then(WitnessAdmission::family_witness)
+    }
+
+    pub fn constant_tail(&self) -> Option<usize> {
+        self.witness.constant_tail()
+    }
+
+    pub fn snapshot_out_generation(&self) -> Option<u64> {
+        self.snapshot_out.as_ref().map(SealSnapshot::generation)
     }
 }
 
@@ -980,6 +1021,57 @@ impl<S: BitsCommitmentProver> ChunkAssembler<'_, S> {
             None => WitnessAdmission::admit(self.preprocessing, statement, witness, pool)?,
         };
         Ok((witness, Some(admission)))
+    }
+
+    fn admit_device_chunk(
+        &self,
+        index: usize,
+        statement: &Statement,
+        witness: &DeviceChunkWitness,
+        resident_bigint: Option<ResidentBigintSource>,
+    ) -> Result<Option<WitnessAdmission>, ChunkingError> {
+        if !self.should_admit_chunk(index) {
+            return Ok(None);
+        }
+        let pool = self.expansion_pool.as_ref().filter(|_| index > 0);
+        let (_, admission) = match &self.advice {
+            Some(advice) if index == 0 => match advice.replay.as_ref() {
+                Some(replay) => WitnessAdmission::admit_device_genesis(
+                    self.preprocessing,
+                    statement,
+                    witness,
+                    resident_bigint,
+                    replay,
+                    advice.execution.context(),
+                    pool,
+                )?,
+                None if advice.resident_genesis => WitnessAdmission::admit_device_resident_genesis(
+                    self.preprocessing,
+                    statement,
+                    witness,
+                    resident_bigint,
+                    advice.execution.context(),
+                    pool,
+                )?,
+                None => return Err(ChunkingError::Dimension),
+            },
+            Some(advice) => WitnessAdmission::admit_device_imported(
+                self.preprocessing,
+                statement,
+                witness,
+                resident_bigint,
+                advice.execution.context(),
+                pool,
+            )?,
+            None => WitnessAdmission::admit_device_assembled(
+                self.preprocessing,
+                statement,
+                witness,
+                resident_bigint,
+                pool,
+            )?,
+        };
+        Ok(Some(admission))
     }
 }
 

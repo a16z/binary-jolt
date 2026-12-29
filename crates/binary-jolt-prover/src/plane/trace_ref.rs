@@ -1,8 +1,8 @@
 //! The typed handle from which proof state and standalone adapter runs are built.
 
 use super::{
-    BinaryJoltWitness, BinaryWitnessView, CommittedBits, CycleReader, DigitWord, NativePrefix,
-    ReplayInput, Witness, WitnessBits, WitnessTrace,
+    BinaryJoltWitness, BinaryWitnessView, CommittedBits, CycleReader, DeviceChunkWitness,
+    DigitWord, NativePrefix, ReplayInput, Witness, WitnessBits, WitnessTrace,
 };
 use crate::error::BinaryJoltProverError;
 use binary_jolt_arith::{BitsRow, Chunk, Layout, LayoutError, FIXED_COLUMNS, MAX_CHUNKS};
@@ -44,6 +44,7 @@ pub struct TraceRef<'a, D: DigitWord> {
 #[derive(Clone, Copy)]
 enum TraceInputRef<'a, D: DigitWord> {
     Host(&'a Witness<D>),
+    DeviceOnly(&'a DeviceChunkWitness),
 }
 
 /// The host trace recoded at a family descriptor's read-address layout.
@@ -332,6 +333,13 @@ impl<'a, D: DigitWord> TraceRef<'a, D> {
                 ..common
             },
             input: TraceInputRef::Host(witness),
+        }
+    }
+
+    pub(crate) fn device_only(device: &'a DeviceChunkWitness) -> Self {
+        Self {
+            common: device.view(),
+            input: TraceInputRef::DeviceOnly(device),
         }
     }
 
@@ -645,9 +653,25 @@ impl<'a, D: DigitWord> TraceRef<'a, D> {
                 replay_constant_tail: self.common.replay_constant_tail,
                 integer_records: match self.input {
                     TraceInputRef::Host(witness) => witness.integer_records.clone(),
+                    TraceInputRef::DeviceOnly(_) => {
+                        return Err(BinaryJoltProverError::Prover(
+                            KernelError::InvariantViolation {
+                                reason: "device-only trace has no host trace columns",
+                            }
+                            .into(),
+                        ));
+                    }
                 },
                 precompile_cycles: match self.input {
                     TraceInputRef::Host(witness) => witness.precompile_cycles.clone(),
+                    TraceInputRef::DeviceOnly(_) => {
+                        return Err(BinaryJoltProverError::Prover(
+                            KernelError::InvariantViolation {
+                                reason: "device-only trace has no host trace columns",
+                            }
+                            .into(),
+                        ));
+                    }
                 },
             },
         }))
@@ -656,11 +680,20 @@ impl<'a, D: DigitWord> TraceRef<'a, D> {
     pub(crate) fn replay(self) -> ReplayInput<D> {
         match self.input {
             TraceInputRef::Host(witness) => ReplayInput::Host(Arc::clone(&witness.trace)),
+            TraceInputRef::DeviceOnly(device) => ReplayInput::DeviceOnly {
+                layout: Arc::clone(&device.trace_layout),
+                bytecode: Arc::clone(&device.bytecode_view),
+                cycles: device.cycles,
+                decode_plan: device.decode_plan.clone(),
+            },
         }
     }
     pub(crate) fn host_trace(self) -> Result<&'a Arc<TraceView<D>>, KernelError<F128>> {
         match self.input {
             TraceInputRef::Host(witness) => Ok(&witness.trace),
+            TraceInputRef::DeviceOnly(_) => Err(KernelError::InvariantViolation {
+                reason: "device-only trace has no host trace columns",
+            }),
         }
     }
 
@@ -692,7 +725,9 @@ impl<'a, D: DigitWord> TraceRef<'a, D> {
         {
             return None;
         }
-        let TraceInputRef::Host(witness) = self.input;
+        let TraceInputRef::Host(witness) = self.input else {
+            return None;
+        };
         let source = witness.trace.as_slice();
         let digits = D::as_u64_slice(source.digits())?;
         let inc = source.word_column(TraceLayout::inc_word());

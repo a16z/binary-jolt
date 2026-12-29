@@ -562,7 +562,7 @@ pub trait ProvingBackend {
         _checked: &CheckedInputs<'_, S>,
         _proof: ProofScope,
         _witness: BinaryWitnessView<'_>,
-        _rows: &Arc<[BitsRow]>,
+        _rows: Option<&Arc<[BitsRow]>>,
     ) -> Result<Option<ResidentRowHandle>, BinaryJoltProverError> {
         Ok(None)
     }
