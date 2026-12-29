@@ -33,7 +33,7 @@ impl Debug for PackedTape {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.debug_struct("PackedTape")
             .field("words", &self.used)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
