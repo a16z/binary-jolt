@@ -17,7 +17,8 @@ use crate::preprocessing::VerifierPreprocessing;
 use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
 use crate::whir::lanes::{
-    advice_cells, committed_pads, crossing_pads, front_pads, front_pads_at, PRICED_ADVICE_BYTES,
+    advice_cells, committed_pads, crossing_pads, front_pads, front_pads_at, private_trace_carry,
+    CarryMode, PRICED_ADVICE_BYTES,
 };
 use crate::whir::WhirBits;
 use admission::Admission;
@@ -1069,7 +1070,7 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     assert!(row.private_trace_schedule(16, u32::MAX - 16).is_err());
 }
 
-// keep: (e) only experimental routes a ZK single with M, whose present-only record domain stays valid without the clear chunk exception; its BitZ schedule passes the record law (a domain for every nonzero count, the aggregate Xbigint law), then the selector; release refuses the row
+// keep: (e) only experimental routes a ZK single with M, whose present-only record domain stays valid without the clear chunk exception; its BitZ schedule passes the record law (a domain for every nonzero count, the aggregate Xbigint law), then the selector, and its private trace takes the BitZ carry where a plain row takes the plain one; release refuses the row
 #[test]
 fn experimental_routes_a_bitz_zk_row_to_its_selected_schedule() {
     use crate::bitz::plan::{IntegerClass, IntegerShape};
@@ -1111,8 +1112,15 @@ fn experimental_routes_a_bitz_zk_row_to_its_selected_schedule() {
         admit(Configuration::RV64I),
         admit(Configuration::RV64I.with(Addon::M)),
     );
-    for (row, shape) in [(plain.descriptor(), &shape), (m.descriptor(), &bigint)] {
+    let rows = [
+        (plain.descriptor(), &shape, CarryMode::Public),
+        (m.descriptor(), &bigint, CarryMode::BitzPublic),
+    ];
+    for (row, shape, mode) in rows {
         assert_eq!(row.bitz_zk_schedule(shape), absent);
+        let schedule = row.private_trace_schedule(1, 0).unwrap();
+        let carry = schedule.private_lanes().unwrap().unwrap()[0].carry();
+        assert_eq!(carry as u64, private_trace_carry(1, mode).unwrap());
     }
     let xbigint = admit(Configuration::RV64I.with(Addon::M).with(Addon::Xbigint));
     (bigint.counts[secp.unwrap()], bigint.log_T) = (1 << 25, 25);

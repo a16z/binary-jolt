@@ -259,8 +259,9 @@ three exit lanes, and the advice reduction's claim, 256 columns and `max(5, a âˆ
 rounds of degree 2. At the 4 KiB cap that is 346 of the 355 priced cells, which leaves
 9 spare. The public trace carry is
 `ceil(W/128) + 770 + 28 log_T + 70 + 129 + crossing_pads(log_T)`, that is
-`ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, the binary variant adds
-`binary_pads(log_T)`, and the committed trace carry adds 571, with the crossing pads of
+`ceil(W/128) + 969 + 28 log_T + crossing_pads(log_T)`, a BitZ trace carry takes `ceil((W+J_bits)/128)`
+shape cells with the `J_bits` allowance below, the binary variant adds `binary_pads(log_T)`,
+and the committed trace carry adds 571, with the crossing pads of
 "Public layout and one offset function". Without the crossing pads the committed carry is 2,100, 2,156
 and 2,212 fields before shape cells at `log_T` 20, 22 and 24 (computed from source and
 checked against the plan of the real front at 40 shapes up to `n_bc = 24`), and the
@@ -533,12 +534,14 @@ following coefficient sequence after the main block.
   with and without the binary pads, price the shape stream and the carry of every program
   of that kind without advice outside BitZ.
   An M or Xbigint configuration takes its own public and committed rows, also with and
-  without the binary pads, which also price the largest `J_bits` at `log_T`
+  without the binary pads, which also carry a pricing allowance for `J_bits` at `log_T`
   (`crates/binary-jolt-verifier/src/whir/lanes.rs::bitz_pad_bits`): `L = 2t + 129` integer pads,
   from `2^(t+5)` records, 12 residual equations and `log_N = 36`, each of width 256 at the
-  least split row exponent 8. Their padding-bit run is the longest over every bit at which
-  the integer pad bits may end. The verifier still refuses a proof whose carried fields
-  overrun the row's carry.
+  least split row exponent 8. No admitted front reaches it: admission caps the records of all
+  classes at `2^t`, a class has at most four equations and no selected pad chain has
+  `r_max < 9`, so `J_bits <= (2t+95)Â·255`. Their padding-bit run takes the maximum draws over
+  every bit at which the integer pad bits may end: ending one bit into a cell leaves 127 unused
+  bits. The verifier still refuses a proof whose carried fields overrun the row's carry.
 - Scatter the two sample pads immediately after that carry, and the
   opening masks and seeds at their prescribed lane offsets below. This
   permutation reconciles the single checked offset function with the algebraic block order. Physical
