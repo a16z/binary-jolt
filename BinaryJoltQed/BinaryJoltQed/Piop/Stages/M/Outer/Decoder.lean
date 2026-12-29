@@ -38,7 +38,7 @@ In Rust the prologue is one phase: one grinding check priced by the largest loss
 then, for each reserved M block in opcode order, the comparison draws `τ, ξ, α, β`, the decoder
 coefficients and the sign-extension draws `τ, ξ`
 (`crates/binary-jolt-verifier/src/bitz/sparse.rs:677-825`), then the auxiliary coefficients
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-448`). The decoder part of
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-449`). The decoder part of
 the loss is `1` (`SparseGeometry::new`, `sparse.rs:391`). Here the decoder draw is its own stage,
 `decoderDrawStage`, with error `1 / |F|`.
 
@@ -58,7 +58,7 @@ member's degree there.
 * `DecoderOutput`, `DecoderBlock.EndpointsHold`: the endpoint values at the member's point.
 * `decoderDrawStage`: the draw of the two coefficients.
 * `decoderGroup`: the member as a hosted group.
-* `decoderPart`: the part that each piece projects, the quotient then the remainder.
+* `decoderPart`: the part that each piece projects, the quotient then the gap.
 * `DecoderHandoff`: the front's decoder claims are the blocks' pieces (proved in `Handoff.lean`).
 
 `DecoderCert.lean` proves the certificate of the draw and the member facts.
@@ -245,7 +245,8 @@ all hold exactly when every block's pieces hold on its records. The records laye
 handoff on its sparse plan (`Records.ExponentHandoff`, `Records.ExponentWeights`), and
 `Integer.configured_routing` transports it to the configured front `IntegerStage`. `Handoff.lean`
 proves it for the decoder class blocks, with the pieces read from the split, from the decoder part
-of that transport (`Rv64imContext.decoderHandoff_rv64im`, premise `DecoderRouting`).
+of that transport (`Rv64imContext.decoderHandoff_rv64im`, through `DecoderRouting`, which
+`Rv64imContext.decoderRouting` proves for every context).
 `crates/binary-jolt-verifier/src/bitz/leaves.rs::BoundLeaves::split_decoder`,
 `crates/binary-jolt-verifier/src/bitz/sparse.rs:713-736` -/
 def DecoderHandoff (ctx : Rv64imContext) {ι : Type} (blocks : ι → DecoderBlock ctx.front.extended)

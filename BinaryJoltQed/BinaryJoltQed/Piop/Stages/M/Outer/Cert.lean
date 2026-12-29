@@ -11,18 +11,18 @@ import BinaryJoltQed.Piop.Stages.Spartan.OuterCert
 # The certificate of the hosted `spartan.outer` of RV64IM
 
 On RV64IM with a reserved M table `spartan.outer` is, in Rust's order
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-487`):
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-479`):
 
 1. the sparse prologue: for each reserved M block in opcode order, the comparison draws
    `τ, ξ, α, β`, the decoder coefficients and the sign-extension draws `τ, ξ`
    (`crates/binary-jolt-verifier/src/bitz/sparse.rs:703-825`);
 2. the auxiliary coefficients `γ`, when the front committed the auxiliary payload
-   (`stream.rs:398-410`);
+   (`stream.rs:437-449`);
 3. the draw of the native point `τ ∈ F^{6+t}` (`Outer::draw`,
    `crates/binary-jolt-verifier/src/verifier/outer.rs:133`);
 4. the batch with the native member and the hosted members (`hostedOuterBatch`);
 5. the sparse endpoints and the pending auxiliary claim, which the verifier registers from the
-   batch's output (`stream.rs:416-438`): here they are the output claims of the hosted groups.
+   batch's output (`stream.rs:456-479`): here they are the output claims of the hosted groups.
 
 Steps 1 and 2 are the `DrawStep`s of `comparisonStep`, `decoderStep`, `signExtStep` and
 `auxStep`, run by `prologueFrom`; the claims that a step does not read pass beside it, and the
@@ -355,7 +355,8 @@ theorem hostedOuterStage_post
 /-- **The error of the hosted `spartan.outer`**: the sum of the prologue's errors, `(6 + t) / |F|`
 at `τ`, and the hosted batch's `(1 + ∑_j deg_j) / |F|` over its `N = max (6 + t) n_h` rounds,
 where `deg_j` is the larger of the native degree `3` on the last `6 + t` rounds (`1` before) and
-the hosted groups' padded degrees.
+the padded degree of the hosted groups `prologueGroup steps`. This bound includes the prologue;
+the stage after the draws has `spartanOuterHostedStage_errBound`, without it.
 
 Rust draws the sparse prologue and the auxiliary coefficients as one phase, under one grinding
 check priced by the largest loss of the phase: `max(1, m + 7, m + 6)` over the blocks

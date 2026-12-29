@@ -6,22 +6,25 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.PrimeAbort
 # The RV64IM integer front at the planner's prime source
 
 The certificate `Rv64imContext.bitzFrontSentOStage_cert` holds for every prime source that fits
-the exponent levels, and its errors are those of that source. This file specializes it to the source
-that Rust's planner chooses for an admitted plan
-(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:274-299`, `PrimeSource::choose_by`): the
-published fixed prime when `D < ⌊log₂ q₀⌋`, and otherwise a uniform draw from
-the published interval of the plan's choice, priced with the published prime-count floor and
-metered by the plan's work meter.
+the exponent levels (the context's `fits`, which bounds every prime of the source from above)
+and that satisfies `Rv64imContext.PrimePremise` (a fixed prime is at least `2 ^ logBound`); its
+errors are those of that source. This file specializes it to the source that Rust's planner
+gives a plan (`crates/binary-jolt-verifier/src/bitz/plan/prime.rs:274-299`,
+`PrimeSource::choose_by`): the published fixed prime when `D < ⌊log₂ q₀⌋`, and otherwise a search
+in the published interval of the plan's choice, priced with the published prime-count floor and
+metered by the plan's work meter. The search draws uniform odd candidates from the interval and
+returns the first that passes the metered primality tests, or aborts
+(`crates/binary-jolt-verifier/src/bitz/prime/sampler.rs::sample`).
 
-At that source the certificate needs no premise on the fixed prime, its soundness error charges
-at most `1/P + 2^(-128)` for the prime, where `P` is the published floor of the interval, and
-`1/P + 2^(-128) < 1`. When the plan's reservation leaves room for one sampler attempt, the
-completeness error is at most `0.2555`.
+At that source `PlannedSource.primePremise` supplies `PrimePremise`, so the certificate needs no
+premise on the fixed prime. Its soundness error charges at most `1/P + 2^(-128)` for the prime,
+where `P` is the published floor of the interval, and `1/P + 2^(-128) < 1`. When the plan's
+reservation leaves room for one sampler attempt, the completeness error is at most `0.2555`.
 
 ## Main definitions
 
 * `publishedPrimeShare`: the prime's share `1/P + 2^(-128)` at a published interval.
-* `Rv64imContext.PlannedSource`: the source is the one Rust chooses for an admitted plan.
+* `Rv64imContext.PlannedSource`: the source is the one Rust's planner gives a stored plan.
 * `Rv64imContext.PlannedSource.Affordable`: a sampled plan leaves room for one sampler attempt.
 
 ## Main statements
@@ -44,7 +47,7 @@ open BinaryJoltQed.Piop.Integer
 open BinaryJoltQed.Piop.Composition (sampledSchedule sampledWork)
 open scoped ENNReal
 
-/-- **A nonzero residual of at most 128 bits has at most one prime factor of 64 bits or more**:
+/-- **A nonzero residual below `2^128` has at most one prime factor of at least `2^64`**:
 for `L ≥ 2^64` and `D ≤ 128`, the largest `k` with `L^k < 2^D` is at most one. -/
 theorem primeFactorCap_le_one {low logBound : ℕ} (low_ge : 2 ^ 64 ≤ low)
     (bound : logBound ≤ 128) : primeFactorCap low logBound ≤ 1 := by
@@ -137,15 +140,16 @@ namespace Rv64imContext
 
 variable (ctx : Rv64imContext)
 
-/-- **The prime source is the one Rust's planner chooses for an admitted plan.** `plan` is the
-admitted M plan and `cursor` the transcript lane cursor when the prime phase starts. The source is
-that of the plan's prime schedule (`Composition.sampledSchedule`): the published fixed prime when
-`D < ⌊log₂ q₀⌋`, and otherwise the published interval of the plan's choice, with
+/-- **The prime source is the one Rust's planner gives a plan.** `plan` is any M plan and
+`cursor` the transcript lane cursor when the prime phase starts; this structure does not say that
+the planner selected `plan` (`SelectedSource` adds that evidence). The source is that of the
+plan's prime schedule (`Composition.sampledSchedule`), as `source_eq` states: the published fixed
+prime when `D < ⌊log₂ q₀⌋`, and otherwise the published interval of the plan's choice, with
 its published prime-count floor, metered by the plan's work meter (`Composition.sampledWork`).
 `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:274-299` (`PrimeSource::choose_by`),
 `crates/binary-jolt-verifier/src/bitz/prime/meter.rs::Meter::new` -/
 structure PlannedSource (hProth : ProthPrimesPrime) (hCount : PublishedPrimeCountBound) where
-  /-- The admitted plan. -/
+  /-- The plan. -/
   plan : Spec.BitzPlan
   /-- The transcript lane cursor when the prime phase starts. -/
   cursor : LaneCursor

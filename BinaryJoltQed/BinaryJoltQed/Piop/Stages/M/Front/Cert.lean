@@ -6,7 +6,7 @@ import BinaryJoltQed.Piop.Stages.OracleStageSeq
 
 The integer front of RV64IM takes the claims before the prime choice to the normalized claims that
 `spartan.outer` and the later stages consume. It is three oracle stages in transcript order
-(`crates/binary-jolt-verifier/src/bitz/front.rs:366-412`, `front.rs:451-472`):
+(`crates/binary-jolt-verifier/src/bitz/front.rs:366-413`, `front.rs:451-472`):
 
 ```
 bitzPrefixOStage    prime choice and PIOP over F_q       front.rs:382, front.rs:451
@@ -29,14 +29,17 @@ forward to the exponent checks; soundness asks nothing of the payload.
 
 * `Rv64imContext.bitzFrontSentOStage_cert`: the integer front is certified under `PrimePremise`.
 * `Rv64imContext.bitzFrontSentOStage_errBound`, `Rv64imContext.bitzFrontSentOStage_cErrBound`:
-  its soundness error is that of the prefix and of the exponent checks, and its completeness error
-  is the probability that the prime sampler aborts.
+  its soundness error is `prefixErrorBound + exponentErrorBound`, and its completeness error is
+  `primeAbortProbability ctx.source`, the probability that the prime sampler aborts.
+
+The script identity `Rv64imContext.bitzFrontSentOStage_script` is in `M/Front/Script.lean`.
 
 ## Implementation notes
 
 `bitzFrontOStage` and its three theorems (`bitzFrontOStage_cert`, `bitzFrontOStage_errBound`,
-`bitzFrontOStage_cErrBound`) are the same stage under the name that the composed RV64IM chain uses;
-they go once the chain runs the three stages as lines of one script.
+`bitzFrontOStage_cErrBound`) are the same stage under a second name, which the completeness bounds
+at the planner's source use (`M/Front/Published.lean`, `M/Front/Selected.lean`). A composed RV64IM
+chain that runs the front is future work.
 -/
 
 noncomputable section
@@ -77,7 +80,8 @@ committed record bits and on an auxiliary payload, in three parts.
    nonterminal roots, the verifier draws the slot point, and the prover and verifier run the
    Sum-check rounds of the product layers, which end in the leaf values. The verifier draws the
    combination coefficients of the leaf claims, the prover sends the source splits, and the
-   verifier binds them and normalizes the leaf claims (`front.rs:456-497`, `verify_exponent`).
+   verifier binds them and normalizes the leaf claims (`verify_exponent`: `front.rs:597-605` for
+   the forest, `front.rs:508-531` for the combination, the splits and the normalization).
 
 *Claims.* The front runs on the claims `x : ctx.front.Stage` before the prime choice over the
 trace data, and ends with `x` beside the leaf split over the trace data beside the payload
@@ -117,7 +121,7 @@ theorem bitzFrontSentOStage_cErrBound :
   change primeAbortProbability ctx.source + (0 + 0) = _
   rw [add_zero, add_zero]
 
-/-- The integer front `bitzFrontSentOStage`, under the name that the composed RV64IM chain uses. -/
+/-- The integer front `bitzFrontSentOStage`, under a second name. -/
 abbrev bitzFrontOStage :
     OStage ctx.Bundle ctx.front.extended ctx.front.Stage (ctx.front.Stage × ctx.front.Split) :=
   ctx.bitzFrontSentOStage

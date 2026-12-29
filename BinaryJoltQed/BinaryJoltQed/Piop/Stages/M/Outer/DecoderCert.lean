@@ -147,7 +147,8 @@ theorem decoderGroup_degree_sum :
 /-- **The front's true output claims give each block's true pieces**, under the handoff of the
 decoder claims (`DecoderHandoff`): the output language of the front asserts every decoder claim
 on the logical record bits. `Handoff.lean` proves the handoff for the decoder class blocks
-(`Rv64imContext.decoderInput_holds`, under `Rv64imContext.DecoderRouting`). -/
+for every context (`Rv64imContext.decoderInput_holds`, through `decoderHandoff_rv64im`, which
+uses `Rv64imContext.decoderRouting`, the proof of `Rv64imContext.DecoderRouting`). -/
 theorem decoderHandoff_holds {ctx : Rv64imContext} {ι : Type}
     {blocks : ι → DecoderBlock ctx.front.extended} {inputOf : ι → ctx.front.Split → DecoderInput}
     (handoff : DecoderHandoff ctx blocks inputOf)

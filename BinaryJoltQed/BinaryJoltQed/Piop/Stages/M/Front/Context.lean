@@ -12,8 +12,8 @@ integer equations of the M records modulo a prime `q`, reduces them to one query
 record bits, and checks that query over `𝔽_{2^128}` through the exponent forest.
 
 `Rv64imContext` collects what the front needs from admission: the configured layout and its
-schedule (`Integer.IntegerStage`), the prime source the planner selects, and the fact that the
-source fits every exponent level. `Rv64imContext.PrimePremise` is the condition under which the
+schedule (`Integer.IntegerStage`), a prime source, and the fact that every prime of the source
+fits every exponent level. `Rv64imContext.PrimePremise` is the condition under which the
 fixed-prime branch is sound. `ConfiguredTableAgrees` says that the committed cells, read as field
 elements, are the bits of the witness from which the front reads its records, on every committed
 sheet and not only on sheet 0.
@@ -38,8 +38,8 @@ The certificate does not require the source to be the one the planner selects; t
 choice is the source at which these errors are small. `M/Front/Published.lean` specializes the
 certificate to that source, beside the generic statement.
 
-* **Soundness at the published interval.** A context whose source is the one Rust chooses for an
-  admitted plan (`Rv64imContext.PlannedSource`: the fixed prime when
+* **Soundness at the published interval.** A context whose source is the one Rust's planner
+  gives a plan (`Rv64imContext.PlannedSource`: the fixed prime when
   `D < ⌊log₂ q₀⌋`, otherwise `Integer.publishedInterval` of the plan's choice)
   needs no `PrimePremise`, and its prime share is at most `1/P + 2^(-128)`, with `P` the published
   floor (`prime_count_floor`, `crates/binary-jolt-verifier/src/bitz/plan/prime.rs:293-299`). At a
@@ -58,7 +58,8 @@ certificate to that source, beside the generic statement.
   are generated constants (`crates/binary-jolt-verifier/src/bitz/plan/tables.rs:27-32`, from the
   explicit lower bound in `scripts/binary_jolt_bitz_planner_vectors.py:94-95`), and no check at
   run time recomputes them. A downstream statement must also supply the `PlannedSource` link: that
-  the context's source is the one the planner chose for the admitted plan.
+  the context's source is the one the planner gives a plan. `PlannedSource` does not say that the
+  planner selected that plan; `Rv64imContext.SelectedSource` adds that evidence.
 -/
 
 namespace BinaryJoltQed.Piop.Stages
@@ -69,11 +70,12 @@ open BinaryJoltQed.Piop.Integer
 /-- **The integer front of RV64IM with its prime source.** `front` carries the configured layout
 of the admitted M records, the exponent schedule, the source classes and the oracle access of the
 front to the record bits. The configuration has M and no misaligned access, so it is RV64IM
-(`ConfiguredLayout.supported` excludes every other extension). `source` is the prime source the
-planner selects: a published Proth prime or a sampled one
-(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource`). The planner chooses it so
-that every prime it can give leaves room for the row sums of every exponent level (`fits`);
-the verifier checks the same bound, `q < 2^(128 - r_max)`, in
+(`ConfiguredLayout.supported` excludes every other extension). `source` is a prime source, a
+published Proth prime or a sampled one
+(`crates/binary-jolt-verifier/src/bitz/plan/prime.rs::PrimeSource`); `PlannedSource` ties it
+to the planner's choice. `fits` says that every prime of the source leaves room for the row sums
+of every exponent level; the planner chooses its source under this bound, and the verifier
+checks the same bound, `q < 2^(128 - r_max)`, in
 `crates/binary-jolt-verifier/src/bitz/exponent/mod.rs::check_instance`, which it calls after it
 reads the terminal partials (`crates/binary-jolt-verifier/src/bitz/front.rs:464-472`). -/
 structure Rv64imContext where
@@ -81,7 +83,7 @@ structure Rv64imContext where
   front : IntegerStage
   /-- The configuration is RV64IM: M without misaligned access. -/
   rv64im : front.plan.configuration.zicclsm = false
-  /-- The prime source of the planner. -/
+  /-- The prime source. -/
   source : PrimeSource
   /-- Every prime of the source fits every exponent level. -/
   fits : front.levels.AdmitsSource source

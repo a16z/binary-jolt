@@ -3,10 +3,10 @@ import BinaryJoltQed.Piop.Stages.M.Front.Published
 /-!
 # The RV64IM integer front at a plan the planner selected
 
-`Rv64imContext.PlannedSource` fixes the prime source to the one Rust's planner gives a plan, for
-any plan. This file narrows it to a plan that the planner selected for admitted capacities: M
-record counts that sum to at most `2^27`, the bound that admission enforces, with
-`Spec.selectedPlan` returning the plan
+`Rv64imContext.PlannedSource` fixes the prime source to the one Rust's planner gives the plan it
+stores, which may be any plan. This file adds the evidence that the planner selected that plan
+for admitted capacities (`Rv64imContext.SelectedSource`): M record counts that sum to at most
+`2^27`, the bound that admission enforces, with `Spec.selectedPlan` returning the plan
 (`crates/binary-jolt-verifier/src/bitz/plan/mod.rs::plan_selected`).
 
 Every such plan with a sampled prime leaves room in the work budget for one sampler attempt. So
@@ -16,8 +16,9 @@ with no premise on the plan's reservation.
 The proof of that room, `Integer.admittedSelectedPlanAllowanceCovers` applied to
 `Integer.primaryProductsWithin`, prices the planner's published chains through modules that a
 stage module does not import. This file takes it as the named premise `SelectedPlansAffordable`;
-`Piop/Integer/Proofs/SelectedFront.lean` discharges it and states the front's bound with no
-premise.
+`Piop/Integer/Proofs/SelectedFront.lean` discharges it and states the front's bound without it.
+That bound still takes the selected source `SelectedSource hProth hCount`, and with it the
+hypotheses `ProthPrimesPrime` and `PublishedPrimeCountBound`.
 
 ## Main definitions
 

@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Stages.M.Outer.Sparse
 # The hosted `spartan.outer` of RV64IM, after its draws
 
 On RV64IM with a reserved M table the verifier runs `spartan.outer` in three parts
-(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-487`):
+(`crates/binary-jolt-verifier/src/verifier/commitments/stream.rs:409-479`):
 
 1. the sparse prologue (`sparsePrologueStage`): for each reserved M block in opcode order the
    comparison draws `τ, ξ, α, β`, the decoder coefficients `c_Q, c_G` and the sign-extension
@@ -25,7 +25,8 @@ claims at the draws (`SparseHosted`) and the combined auxiliary claim at `γ`. I
 (`HostedOuterOutput`) is the native claims `(ρ₁, r₁, az, bz, cz)`, the sparse endpoint values at
 their members' points and the auxiliary partials at the auxiliary member's point. The claims of
 the prologue that no member reads, the zero claims of the sign extensions (`SparseUnhosted`),
-are not claims of this stage: they pass beside it in the block that runs it.
+are not claims of this stage. A composition that runs this stage after the two draws and carries
+those claims beside it is future work.
 
 ## Main definitions
 
@@ -41,7 +42,8 @@ are not claims of this stage: they pass beside it in the block that runs it.
 * `hostedOuterPre_iff`, `hostedOuterPost_iff`: its input and output claims are those of the
   draw of `τ` and of the batch.
 * `spartanOuterHostedStage_cert`, `spartanOuterHostedStage_errBound`: it is certified, at
-  `(6 + t) / |F|` for `τ` plus the batch's error.
+  `(6 + t) / |F|` for `τ` plus the batch's error, with no term for the two draws before it
+  (`hostedOuterStage_errBound` is the bound with the prologue inside the stage).
 -/
 
 noncomputable section
@@ -205,10 +207,10 @@ theorem spartanOuterHostedStage_cert :
     (hostedOuterPre_iff steps levels claims payloadOf bitsOf rows route)
     (hostedOuterPost_iff steps levels claims payloadOf bitsOf rows route)
 
-/-- **The error of the hosted `spartan.outer`**: `(6 + t) / |F|` at `τ`, and the batch's
-`(1 + ∑_j deg_j) / |F|` over its `N = max (6 + t) n_h` rounds, where `deg_j` is the larger of
-the native degree (`3` on the last `6 + t` rounds, `1` before) and the hosted members' padded
-degree. -/
+/-- **The error of the hosted `spartan.outer` after its draws**: `(6 + t) / |F|` at `τ`, and the
+batch's `(1 + ∑_j deg_j) / |F|` over its `N = max (6 + t) n_h` rounds, where `deg_j` is the larger
+of the native degree (`3` on the last `6 + t` rounds, `1` before) and the padded degree of the
+hosted members `hostedOuterGroup`. It has no term for the sparse prologue or the draw of `γ`. -/
 theorem spartanOuterHostedStage_errBound :
     (spartanOuterHostedStage steps levels claims payloadOf bitsOf rows route).errBound =
       ((6 + admitted.logT : ℕ) : ℝ≥0∞) / Fintype.card F128 +

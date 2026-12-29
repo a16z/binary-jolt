@@ -36,8 +36,8 @@ namespace Rv64imContext
 variable (ctx : Rv64imContext)
 
 /-- **The front's script is the live front of the integer development**,
-`IntegerStage.bitzFront` at the planner's prime source: the prime choice and the PIOP over
-`𝔽_q`, the auxiliary commitment, then the exponent checks.
+`IntegerStage.bitzFront` at the context's prime source `ctx.source`: the prime choice and the
+PIOP over `𝔽_q`, the auxiliary commitment, then the exponent checks.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
 theorem bitzFrontSentOStage_script :
     ctx.bitzFrontSentOStage.script = ctx.front.bitzFront ctx.source :=

@@ -1619,7 +1619,7 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Integer/Proofs/SearchWork.lean`](BinaryJoltQed/Piop/Integer/Proofs/SearchWork.lean) | Work failure for the published prime sampler | hand-written |
 | [`Piop/Integer/Proofs/Security.lean`](BinaryJoltQed/Piop/Integer/Proofs/Security.lean) | Proofs of the security statements of the integer front | hand-written |
 | [`Piop/Integer/Proofs/SelectedCovers.lean`](BinaryJoltQed/Piop/Integer/Proofs/SelectedCovers.lean) | The room a selected plan leaves for the prime sampler | hand-written |
-| [`Piop/Integer/Proofs/SelectedFront.lean`](BinaryJoltQed/Piop/Integer/Proofs/SelectedFront.lean) | The integer front at a selected plan, with no premise on the plan | hand-written |
+| [`Piop/Integer/Proofs/SelectedFront.lean`](BinaryJoltQed/Piop/Integer/Proofs/SelectedFront.lean) | The integer front at a selected plan, with no premise on its reservation | hand-written |
 | [`Piop/Integer/Proofs/Shared/Cycle.lean`](BinaryJoltQed/Piop/Integer/Proofs/Shared/Cycle.lean) | Proofs for coverage and pointer validity at the shared cycle draws | hand-written |
 | [`Piop/Integer/Proofs/Shared/Digits.lean`](BinaryJoltQed/Piop/Integer/Proofs/Shared/Digits.lean) | Coordinate restrictions and the mirror identity for pointer digits | hand-written |
 | [`Piop/Integer/Proofs/Shared/Draws.lean`](BinaryJoltQed/Piop/Integer/Proofs/Shared/Draws.lean) | Residual tests along the challenge path of a host batch | hand-written |
