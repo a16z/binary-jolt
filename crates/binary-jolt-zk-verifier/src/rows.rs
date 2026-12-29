@@ -74,6 +74,16 @@ impl Plan {
         PadLayout::new(sends, self.definitions.len()).map_err(|_| RowError::Overflow)
     }
 
+    /// The `G + I` pads and the residual cells, which level 0 carries after
+    /// the shape cells.
+    pub fn private(&self) -> Result<usize, RowError> {
+        let cells = Cells {
+            base: 0,
+            k: self.rounds(),
+        };
+        Ok(self.layout()?.num_pads + cells.count())
+    }
+
     /// The stage obligations, in list order.
     pub fn obligations(&self) -> &[ObligationId] {
         &self.obligations

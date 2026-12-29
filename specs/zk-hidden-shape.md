@@ -426,6 +426,10 @@ Apply this rule at all of the following sites.
 - In `crates/binary-jolt-verifier/src/stages/reduce/ports/check.rs::MemberEnds::column_values` use
   capacity tiles for ordinary and joint masses. Keep lane masks public. Keep the enabled flag and pushed
   trace values private.
+- At the two straddle family hosts use the crossing activity `a(u)` as the selector factor in place
+  of the capacity tile, in the RAM members and in the link weights and table, whose class term is
+  the public code `K_T` of each tile times `a(u)`. Send `a(u)` after the endpoint fields and open it
+  as runs of the records host's activity column, one per tile.
 
 **Port traversal.** In
 `crates/binary-jolt-verifier/src/stages/reduce/ports/builder/terminal.rs::MemberPlan::evaluate_in` start the
@@ -638,7 +642,10 @@ outside the hash variant. The Classes range has the fixed length `(1+t) A_t` for
 allowance `A_t = max(2^(t−4), 64)` of [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function),
 so `W` does not depend on the reservations. Class `c` occupies ranks `S_c` through
 `S_c + B_c − 1` of each column, with `S_c = Σ_(c' < c) B_(c')` over the classes before it in
-ID order. The entry refuses `Σ_c B_c > A_t`. Charge `W` separately from pads and masks. Reuse existing pointer,
+ID order. The entry refuses `Σ_c B_c > A_t`. Until Xgf128 and Zbc classes join the records
+host, `Σ_c B_c` and the Classes range cover the reserved Zicclsm crossing classes only, and the
+record host's activity and order checks run over those classes; Xgf128 and Zbc classes stay
+outside them at full capacity ([S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)). Charge `W` separately from pads and masks. Reuse existing pointer,
 payload and Keccak flag cells. WHIR boundary tables and certificate inputs are separate sources
 under [S3, Flat continuations and a later root](zk-whir.md#flat-continuations-and-a-later-root).
 Use [S3, Public layout and one offset function](zk-whir.md#public-layout-and-one-offset-function)

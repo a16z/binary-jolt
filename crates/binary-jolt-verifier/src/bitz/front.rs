@@ -76,8 +76,6 @@ pub enum FrontError {
     Auxiliary(#[from] AuxError),
     #[error(transparent)]
     Lease(#[from] LeaseError),
-    #[error("the pad-bit claims need the private trace opening of J_bits")]
-    PadBits,
 }
 
 /// P1–P8 from the declared opcode capacities and admitted pointer.
