@@ -7,7 +7,7 @@ import BinaryJoltQed.Piop.Stages.Zicclsm.Sail.Replay
 the rows as premises. Admission checks the alignment (`ZicclsmAdmitted.ramAligned`), and
 `ZicclsmAdmitted.sailStepsReplayRows` proves the replay for a Sail run whose states carry the
 extracted PC and registers. So an admitted instance needs the facts of the extracted run and the
-record facts.
+record facts. Of these, the census premise `CensusMatchesHeader` is open: no file proves it.
 
 ## Main results
 

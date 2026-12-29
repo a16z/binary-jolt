@@ -14,8 +14,9 @@ bind's identity `Zicclsm.StraddleValueHolds`.
 * **Parity.** The coverage identity makes the count odd exactly at crossings
   (`ZicclsmAdmitted.straddleRecords_parity`). The input claims state coverage only when some
   family is declared. With no declared family there is no record, and the parity asks that no
-  cycle crosses a word: `ZicclsmQuietWithoutFamilies`, which the vanishing lane residual gives
-  (`zicclsmQuietWithoutFamilies_of_residual`, in `Sail/Constraints.lean`).
+  cycle crosses a word: `ZicclsmQuietWithoutFamilies`, which the vanishing routed lane residual
+  and one-hot constraint chunks give (`zicclsmQuietWithoutFamilies_of_residual`, in
+  `Sail/Constraints.lean`).
 * **Agreement.** The key link fixes a record's kind, base word and offset to the cycle's. The
   decoded tables put both words inside RAM. The rebuilt old words are the committed history before
   the cycle (`Crossing.reconstruct_agrees_history`), which under `Crossing.DeltasMatch` is the
@@ -37,7 +38,8 @@ bind's identity `Zicclsm.StraddleValueHolds`.
 ## References
 
 * `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`: the
-  record link of kind, address and value.
+  key link of each record's code and address to its cycle. The record values are bound
+  separately, by the value bind (`Zicclsm.StraddleValueHolds`).
 * `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::trace_source` (lines 143-149): the
   load source is `RdPre + Inc`.
 -/
@@ -157,8 +159,12 @@ variable (adm : ZicclsmAdmitted)
 straddle family, the configured crossing bit of every cycle is clear. The input claims state the
 coverage identity only when some family is declared (`ZicclsmStraddlePre`). With no family the
 Variant router still adds the crossing bit, with zero record counts, to control bit 3 of the lane
-residual, which then forces the bit to zero: `zicclsmQuietWithoutFamilies_of_residual` (in
-`Sail/Constraints.lean`) proves this from the first conjunct of `ZicclsmNativePre`.
+residual, which then forces the bit to zero. `zicclsmQuietWithoutFamilies_of_residual` (in
+`Sail/Constraints.lean`) proves this from two premises: the vanishing routed lane residual on the
+rebuilt records, and one-hot constraint chunks, which make the fetched row a stored row and give
+the control identity of bit 3. `ZicclsmAdmitted.quiet_of_pre` (in `Sail/Capacity.lean`) takes the
+chunks from `zicclsmNativePre_oneHot` and the residual from the first conjunct of
+`ZicclsmNativePre` with the value bind's identity.
 `crates/binary-jolt-verifier/src/public/routes/builder.rs::Builder::collect` -/
 def ZicclsmQuietWithoutFamilies (bits : adm.layout.BitTable) : Prop :=
   adm.occupancy.any = false → ∀ j : Fin (2 ^ adm.layout.logT),

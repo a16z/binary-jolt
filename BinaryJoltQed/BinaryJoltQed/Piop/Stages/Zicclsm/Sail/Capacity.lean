@@ -15,8 +15,10 @@ claims `ZicclsmPre` and the value bind's identity `Zicclsm.StraddleValueHolds`.
   the two witnesses agree whenever every committed store $\Delta$ is its rebuilt increment
   (`Crossing.laneWitness_epoch1`), which the value identity gives.
 * **Coverage.** With a declared family the input claims state the coverage identity. With none,
-  the vanishing lane residual clears the crossing bit of every cycle
-  (`zicclsmQuietWithoutFamilies_of_residual`).
+  the vanishing routed lane residual and the one-hot constraint chunks clear the crossing bit of
+  every cycle (`zicclsmQuietWithoutFamilies_of_residual`).
+
+The census premise `CensusMatchesHeader` stays open: no file proves it.
 
 ## Main statements
 
@@ -122,8 +124,10 @@ private theorem entryPc_boolTable {B : adm.layout.BitTable}
   apply Run.Sound.bitHom_injective (F := F128)
   rw [← Tables.pc_map, ← mapped, Tables.map_wordBit, entry]
 
-/-- **With no declared family no cycle crosses a word**, from the input claims and the value
-identity (`zicclsmQuietWithoutFamilies_of_residual`). -/
+/-- **With no declared family no cycle crosses a word**, from the input claims `pre` and the
+value identity `value`: `zicclsmQuietWithoutFamilies_of_residual` with the one-hot chunks of
+`zicclsmNativePre_oneHot` and the vanishing routed residual, which the first conjunct of
+`ZicclsmNativePre` gives once `value` makes the reading's increments the record updates. -/
 theorem quiet_of_pre (pre : ZicclsmPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) :
     ZicclsmQuietWithoutFamilies adm (bitsOf d) :=
@@ -150,7 +154,8 @@ theorem crossingLanes_of_pre (pre : ZicclsmPre adm view bitsOf d)
 `fitsCapacity_of_represents` with the key link of the input claims, the coverage identity
 (`straddleCoverageHolds_of_quiet` with `quiet_of_pre`), the one-hot chunks, the lane relation on
 the crossing rows (`crossingLanes_of_pre`) and the entry PC of the input claims. The census
-premise and the valid instance are facts about the public instance. -/
+premise `tiles` (`CensusMatchesHeader`) is open: no file proves it. The valid instance `inst` is
+a fact about the public instance. -/
 theorem fitsCapacity_of_pre (pre : ZicclsmPre adm view bitsOf d)
     (value : Zicclsm.StraddleValueHolds adm view bitsOf d) {cfg : Bytecode.Configuration}
     {logT : ℕ} (header : Spec.Epoch1.Header cfg logT) (bitzPlan : Option Spec.BitzPlan)

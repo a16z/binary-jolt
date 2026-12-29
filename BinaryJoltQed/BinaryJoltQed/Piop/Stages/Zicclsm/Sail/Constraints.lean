@@ -28,8 +28,9 @@ the rebuilt straddle records (`ZicclsmAdmitted.straddleRecords`).
   row (`zicclsmRowsStored_of_residual`); the admission makes it the lowering of a source
   instruction (`zicclsmRowsLowered`), and the lane relation then keeps `x0` at zero
   (`zicclsmRegisterZero_of_lanes`).
-* **No family.** With no declared family there is no record, and row 4 of the residual clears the
-  crossing bit of every cycle (`zicclsmQuietWithoutFamilies_of_residual`).
+* **No family.** With no declared family there is no record. With one-hot constraint chunks,
+  row 4 of the residual then clears the crossing bit of every cycle
+  (`zicclsmQuietWithoutFamilies_of_residual`).
 * **The other entries** come from the native input claims, from one-hot chunks and a stored
   fetched row, or hold for every table.
 
@@ -45,7 +46,8 @@ the rebuilt straddle records (`ZicclsmAdmitted.straddleRecords`).
   the rebuilt records.
 * `zicclsmRowsLowered`: the admission lowers every valid public row.
 * `zicclsmRowsStored_of_residual`, `zicclsmRegisterZero_of_lanes`,
-  `zicclsmQuietWithoutFamilies_of_residual`: the three facts above from the vanishing residual.
+  `zicclsmQuietWithoutFamilies_of_residual`: the three facts above from one-hot chunks and the
+  vanishing residual.
 * `zicclsmPre_constraintEquations`: the whole-run constraint entries of a mask-2 proof.
 
 ## References
@@ -220,11 +222,14 @@ theorem zicclsmRegisterZero_of_lanes
   exact Constraints.Run.regVal_zero_of_lowered zicclsmConfiguration_lines hot
     (zicclsmRowsLowered_selection hot zero) holds
 
-/-- **With no declared family no cycle crosses a word**, from the vanishing lane residual: with
-no family there is no rebuilt record, so the routed control bit 3 is the crossing bit alone
-(`Constraints.Run.canonical_crossing_control`, which needs no restriction on crossing loads).
-Every routed column is a bit (`Constraints.Run.Routing.witness_map`), so the vanishing row 4
-clears that control bit (`Constraints.Run.controlColumn_eq_zero_of_laneResidual`). Rust
+/-- **With no declared family no cycle crosses a word**, from one-hot constraint chunks (`hot`)
+and the vanishing routed lane residual on the rebuilt records (`zero`). With no family there is
+no rebuilt record. The chunks and row 1 of the residual make the fetched row a stored row
+(`zicclsmRowsStored_of_residual`), and with the chunks and that row the routed control bit 3 is
+the crossing bit alone (`Constraints.Run.canonical_crossing_control`, which needs no restriction
+on crossing loads). Every routed column is a bit (`Constraints.Run.Routing.witness_map`), so the
+vanishing row 4 clears that control bit (`Constraints.Run.controlColumn_eq_zero_of_laneResidual`).
+`ZicclsmAdmitted.quiet_of_pre` takes `hot` from `zicclsmNativePre_oneHot`. Rust
 toggles the crossing bit and both count sources into control bit 3 in
 `crates/binary-jolt-verifier/src/public/routes/builder.rs:133-146` (`Builder::collect`). -/
 theorem zicclsmQuietWithoutFamilies_of_residual

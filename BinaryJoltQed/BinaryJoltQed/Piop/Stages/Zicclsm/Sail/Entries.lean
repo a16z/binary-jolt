@@ -23,9 +23,9 @@ The increment that the input claims read is the committed update of the crossing
 of its $\Delta$ at its base word and lane 1 at the next word. When every committed store
 $\Delta$ is the increment of its reconstructed record (`Crossing.DeltasMatch`), this is the
 record update (`ZicclsmAdmitted.readingOf_increment_eq_records`), and three entries of the
-whole run follow from the native input claims: the final RAM agrees with the outputs, no record
-changes a protected word, and the RAM chunks select one word whose history is updated by the
-native store and the record updates.
+whole run follow from the native input claims: the final RAM agrees with the outputs, the summed
+record updates at each protected word, bit and cycle are zero, and the RAM chunks select one word
+whose history is updated by the native store and the record updates.
 
 ## Main definitions
 
@@ -255,8 +255,12 @@ theorem zicclsmNativePre_outputsAgree
   simp only [adm.readingOf_increment_eq_records bits rows deltas] at outputs
   exact outputs
 
-/-- **No store and no record changes a protected word**: the protection conjunct of the native
-input claims on the reading of the crossing rows, under `DeltasMatch`.
+/-- **The protection entry with the record updates**: the protection conjunct of the native input
+claims on the reading of the crossing rows, under `DeltasMatch`. The entry asks that the native
+store increment, weighted by the cycle's RAM selection of protected words, be zero
+(`Protocol.ProtectedStoresKeep`), and that at each protected word, bit and cycle the sum of the
+updates of all records naming that cycle be zero. That sum does not by itself exclude two records
+whose updates cancel.
 `crates/binary-jolt-verifier/src/stages/memory/read/ports.rs::RamReadPorts::protect`
 (line 322) -/
 theorem zicclsmNativePre_protectionHolds
@@ -331,14 +335,16 @@ structure ZicclsmRunEntries : Prop where
   /-- Batch `memory.read`: the final RAM with record updates agrees with the outputs. -/
   outputs : Constraints.Run.OutputsAgree adm.widths (bitsField (bitsOf d))
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub
-  /-- Batch `memory.read`: no store and no record changes a protected word. -/
+  /-- Batch `memory.read`: the protection entry. The native store increment at protected words is
+  zero, and at each protected word, bit and cycle the summed record updates are zero. -/
   protection : Constraints.Run.ProtectionHolds adm.widths (bitsField (bitsOf d))
     (adm.straddleRecords (bitsOf d) (adm.straddleRowsOf view d)) adm.pub adm.protectedWords
 
 /-- **The Zicclsm input claims give four whole-run entries** on the reconstructed records, when
 every committed store $\Delta$ of a crossing row is the increment of its reconstructed record
-(`Crossing.DeltasMatch`). The value bind's identity `Zicclsm.StraddleValueHolds` is what
-establishes `DeltasMatch`; that implication is not proved here, so it is a hypothesis.
+(`Crossing.DeltasMatch`). The theorem takes `DeltasMatch` as the hypothesis `deltas`; the value
+bind's identity `Zicclsm.StraddleValueHolds` gives it under the input claims
+(`deltasMatch_of_valueHolds`, in `Sail/Deltas.lean`).
 `crates/binary-jolt-verifier/src/bitz/bridge/straddle.rs::ValuePoint::register`
 (lines 179-196) -/
 theorem zicclsmPre_runEntries (pre : ZicclsmPre adm view bitsOf d)

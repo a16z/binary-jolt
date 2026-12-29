@@ -70,7 +70,7 @@ theorem statesExtracted_of_represents (rows : StraddleRows) {n : ℕ}
 capacity**: `fitsCapacity_of_replay` with the extracted states from
 `statesExtracted_of_represents`. The run is the one that configured soundness lifts from the
 extracted trace (`Machine.Run.ConfiguredSailExtractSound`), whose states represent the
-configured extraction. -/
+configured extraction. The census premise `tiles` (`CensusMatchesHeader`) is open. -/
 theorem fitsCapacity_of_represents (adm : ZicclsmAdmitted) (bits : adm.layout.BitTable)
     (rows : StraddleRows) {cfg : Bytecode.Configuration} {logT : ℕ}
     (header : Spec.Epoch1.Header cfg logT) (bitzPlan : Option Spec.BitzPlan) {source : Program}

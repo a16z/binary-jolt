@@ -15,9 +15,9 @@ content of this file is the crossing census: a crossing class of a declared fami
 its live count of crossing steps, and an undeclared family has none.
 
 The argument follows one crossing step of class $h$ of family $P$ at cycle $j$. The trace row of
-cycle $j$ crosses a word with the same class (`ZicclsmAdmitted.SailCrossingsOnTrace`, an
-unproved premise about the extraction of the Sail run). The coverage identity then gives a live
-record of some declared family that points to cycle $j$ (`KeyLink.covered_of_straddling`). The
+cycle $j$ crosses a word with the same class (`ZicclsmAdmitted.SailCrossingsOnTrace`, a premise
+here). The coverage identity then gives a live record of some declared family that points to
+cycle $j$ (`KeyLink.covered_of_straddling`). The
 key link fixes that record's class to the row's access kind and byte offset, which are those of
 $h$, so the record is a rank of class $h$ in the table of $P$. In particular $P$ is declared.
 The ranks of class $h$ therefore point to every crossing step of class $h$, and
@@ -25,10 +25,18 @@ The ranks of class $h$ therefore point to every crossing step of class $h$, and
 admission reads from the header
 (`ZicclsmAdmitted.CensusMatchesHeader`).
 
-`zicclsm_fitsCapacity` takes, besides the key link and the coverage identity of the trace, four
-premises: `SailCrossingsOnTrace`; `CensusMatchesHeader`, a statement about admission that is
-not proved here; `source.Admits false`, that the program lists no M instruction; and the
-trace-length bound $n \le 2^{\log T}$.
+`zicclsm_fitsCapacity` takes, in order, `source.Admits false` (the program lists no M
+instruction), the trace-length bound $n \le 2^{\log T}$, the key link and the coverage identity
+of the trace, `CensusMatchesHeader` and `SailCrossingsOnTrace`.
+
+`SailCrossingsOnTrace` is a hypothesis about arbitrary Sail states, and this file does not prove
+it. For a Sail run whose states represent the configured extraction it is discharged:
+`ZicclsmAdmitted.sailCrossingsOnTrace_of_replay` derives it from
+`ZicclsmAdmitted.SailStepsReplayRows`, `ZicclsmAdmitted.sailStepsReplayRows` proves that on the
+extracted states, and `ZicclsmAdmitted.statesExtracted_of_represents` gives the extracted states.
+`ZicclsmAdmitted.fitsCapacity_of_represents` and `ZicclsmAdmitted.fitsCapacity_of_pre` assemble
+these. `CensusMatchesHeader` is a statement about admission that no file proves; it remains an
+open premise of every capacity theorem.
 
 The value identity of the records (`Zicclsm.StraddleValueHolds`) is not needed: it fixes the
 records' old words and increments, not their classes or cycles.
@@ -50,8 +58,9 @@ records' old words and increments, not their classes or cycles.
 
 * `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:169-187` (`straddle_class`): the
   class of a crossing step is its row's access kind and byte offset.
-* `crates/binary-jolt-arith/src/family/capacity/entries.rs:318-352` (`class_tiles`): the public
-  tiles of a family, one per class, sized by the header's live counts.
+* `crates/binary-jolt-arith/src/family/capacity/entries.rs:318-339` (`class_tiles`): the public
+  tiles of a family. Each class's ranks below its live count split into dyadic tiles, one per
+  binary digit of the count, laid out in one shared rank domain.
 -/
 
 open Sail Sail.ConcurrencyInterfaceV1 LeanRV64D LeanRV64D.Functions
@@ -129,8 +138,9 @@ fetches has the instruction's access kind (a load to `x0` keeps its discard kind
 address has the same byte offset because the RAM window starts on a word boundary, and its
 crossing bit is set.
 
-This is a fact about the mask-2 extraction of the Sail run from the trace (the replay of each
-cycle against the represented Sail state). It is not proved here.
+For arbitrary `states` this is a hypothesis, and this file does not prove it. For the states of
+the configured extraction it follows from `ZicclsmAdmitted.sailCrossingsOnTrace_of_replay`,
+`ZicclsmAdmitted.sailStepsReplayRows` and `ZicclsmAdmitted.statesExtracted_of_represents`.
 `crates/binary-jolt-prover/src/stages/link/ports/straddle.rs:169-187` (`straddle_class`) -/
 def SailCrossingsOnTrace {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT) (source : Program)
     (states : Fin (n + 1) → SailState) : Prop :=
@@ -139,8 +149,9 @@ def SailCrossingsOnTrace {n : ℕ} (hn : n ≤ 2 ^ adm.layout.logT) (source : Pr
 
 /-- **The declared censuses are the header's live counts.** Admission builds the public tiles of
 each declared crossing family from the class counts of the header's record entries, so the live
-count of class `h` in the decoded table is the header's live count of its record type.
-`crates/binary-jolt-arith/src/family/capacity/entries.rs:318-352` (`class_tiles`) -/
+count of class `h` in the decoded table is the header's live count of its record type. No file
+proves this; it is an open premise of the capacity theorems.
+`crates/binary-jolt-arith/src/family/capacity/entries.rs:318-339` (`class_tiles`) -/
 def CensusMatchesHeader {cfg : Bytecode.Configuration} {logT : ℕ}
     (header : Spec.Epoch1.Header cfg logT) : Prop :=
   ∀ family m, adm.occupancy.records family = some m → ∀ h,
@@ -151,7 +162,7 @@ variable {adm bits} {rows : StraddleRows}
 /-- **A crossing row is the cycle of a rank of its class.** If trace row `j` crosses with the
 pair of class `h` of `family`, coverage and the key link give a live rank of class `h` in the
 table of `family` whose cycle pointer is `j`, and `family` is declared.
-`crates/binary-jolt-verifier/src/public/routes/builder.rs:107-140` (`Builder::collect`),
+`crates/binary-jolt-verifier/src/public/routes/builder.rs:133-146` (`Builder::collect`),
 `crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs` -/
 theorem covered_of_rowCrossing (link : StraddleKeyLinkHolds adm bits rows)
     (cover : StraddleCoverageHolds adm bits rows) {j : Fin (2 ^ adm.layout.logT)}
@@ -201,7 +212,7 @@ of the trace, a crossing class of a declared family has at most its live count o
 class of an undeclared family has none. Every step of class `h` is the cycle of a rank of class
 `h` (`covered_of_rowCrossing`), and those ranks number the live count of `h`
 (`Constraints.Run.Epoch1.countCoveredClass`).
-`crates/binary-jolt-verifier/src/public/routes/builder.rs:107-140` (`Builder::collect`) -/
+`crates/binary-jolt-verifier/src/public/routes/builder.rs:133-146` (`Builder::collect`) -/
 theorem classCount_le_liveCount {cfg : Bytecode.Configuration} {logT : ℕ}
     {header : Spec.Epoch1.Header cfg logT} (link : StraddleKeyLinkHolds adm bits rows)
     (cover : StraddleCoverageHolds adm bits rows) (tiles : adm.CensusMatchesHeader header)
@@ -238,20 +249,26 @@ end ZicclsmAdmitted
 
 open ZicclsmAdmitted (CensusMatchesHeader SailCrossingsOnTrace)
 
-/-- **A mask-2 Sail run fits every record capacity.** Let the trace satisfy the key link and the
-coverage identity of the declared crossing families, let the admitted censuses be the header's
-live counts (`CensusMatchesHeader`), let every crossing step of the Sail run be a crossing trace
-row of the same class (`SailCrossingsOnTrace`), let the program list no M instruction
-(`source.Admits false`) and let the run have at most $2^{\log T}$ steps (`hn`). Then the run
-fits the record tables of the header and every BitZ plan. `CensusMatchesHeader` and
-`SailCrossingsOnTrace` are not proved here.
+/-- **A mask-2 Sail run fits every record capacity.** Let the program list no M instruction
+(`admits`), let the run have at most $2^{\log T}$ steps (`hn`), let the trace satisfy the key
+link (`link`) and the coverage identity (`cover`) of the declared crossing families, let the
+admitted censuses be the header's live counts (`tiles`, `CensusMatchesHeader`) and let every
+crossing step of the Sail run be a crossing trace row of the same class (`onTrace`,
+`SailCrossingsOnTrace`). Then the run fits the record tables of `header` and the BitZ plan
+`bitzPlan`. The proof uses `admits` to show that the run has no M step
+(`integerCount_eq_zero_of_admits`), which settles the M classes and the BitZ slots. `link`,
+`cover`, `tiles` and `onTrace` bound the crossing classes, and `hn` places each step at a trace
+cycle. `CensusMatchesHeader` is an open premise. `SailCrossingsOnTrace` is a hypothesis here;
+`ZicclsmAdmitted.fitsCapacity_of_represents` discharges it for a run on the configured
+extraction.
 
 Each bound mirrors one verifier check:
 * a crossing class: the Variant router's crossing toggle (coverage,
-  `crates/binary-jolt-verifier/src/public/routes/builder.rs:107-140`) and the key link of each
+  `crates/binary-jolt-verifier/src/public/routes/builder.rs:133-146`) and the key link of each
   live record to its cycle
   (`crates/binary-jolt-verifier/src/stages/router/cycles/straddle.rs::StraddleValues::pairs`),
-  against the tiles of `crates/binary-jolt-arith/src/family/capacity/entries.rs:318-352`;
+  against the dyadic class tiles of
+  `crates/binary-jolt-arith/src/family/capacity/entries.rs:318-339`;
 * an M class and the BitZ slots: the program lists no M instruction, so the run has no M step.
 
 Why it matters: this is the capacity conjunct of `Spec.Epoch1.PublicRun` for the mask-2 PIOP. -/
