@@ -2370,7 +2370,9 @@ If no schedule fits the budget, it tries a shared block of slots.
 | [`Piop/Stages/M/Outer/Hosted.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Hosted.lean) | The hosted `spartan.outer` of RV64IM, after its draws | hand-written |
 | [`Piop/Stages/M/Outer/HostedRv64im.lean`](BinaryJoltQed/Piop/Stages/M/Outer/HostedRv64im.lean) | The hosted `spartan.outer` of RV64IM after its draws, and the old composite | hand-written |
 | [`Piop/Stages/M/Outer/Prologue.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Prologue.lean) | The prologue of `spartan.outer` as draws in sequence | hand-written |
+| [`Piop/Stages/M/Outer/Script.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Script.lean) | `spartan.outer` of RV64IM as one block | hand-written |
 | [`Piop/Stages/M/Outer/Sparse.lean`](BinaryJoltQed/Piop/Stages/M/Outer/Sparse.lean) | The sparse prologue of `spartan.outer` as a list of draws | hand-written |
+| [`Piop/Stages/M/Script.lean`](BinaryJoltQed/Piop/Stages/M/Script.lean) | The RV64IM verifier from the integer front to the M checks, as one block | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeCert.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeCert.lean) | The configured `memory.bytecode` is certified | hand-written |
 | [`Piop/Stages/M/Tail/BytecodeDefs.lean`](BinaryJoltQed/Piop/Stages/M/Tail/BytecodeDefs.lean) | The configured bytecode stage `memory.bytecode` | hand-written |
 | [`Piop/Stages/M/Tail/PointerFamily.lean`](BinaryJoltQed/Piop/Stages/M/Tail/PointerFamily.lean) | The tensor claims of `reduce.cycles` under RV64IM | hand-written |

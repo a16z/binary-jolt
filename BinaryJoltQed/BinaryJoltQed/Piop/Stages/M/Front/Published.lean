@@ -5,7 +5,7 @@ import BinaryJoltQed.Piop.Integer.Proofs.Bigint.PrimeAbort
 /-!
 # The RV64IM integer front at the planner's prime source
 
-The certificate `Rv64imContext.bitzFrontSentOStage_cert` holds for every prime source that fits
+The certificate `Rv64imContext.integerFront_cert` holds for every prime source that fits
 the exponent levels (the context's `fits`, which bounds every prime of the source from above)
 and that satisfies `Rv64imContext.PrimePremise` (a fixed prime is at least `2 ^ logBound`); its
 errors are those of that source. This file specializes it to the source that Rust's planner
@@ -32,10 +32,10 @@ reservation leaves room for one sampler attempt, the completeness error is at mo
 * `primeShare_published_full`: at a full-width class (`D = 128`) the prime's share is exactly
   `publishedPrimeShare`.
 * `publishedPrimeShare_lt_one`: that share is below one.
-* `Rv64imContext.bitzFrontSentOStage_cert_planned`: the front is certified at the planner's source.
+* `Rv64imContext.integerFront_cert_planned`: the front is certified at the planner's source.
 * `Rv64imContext.prefixErrorBound_le_planned`: its prime share is at most `publishedPrimeShare`.
-* `Rv64imContext.bitzFrontOStage_cErrBound_le_planned`,
-  `Rv64imContext.bitzFrontOStage_cErrBound_lt_one_planned`: its completeness error is at most
+* `Rv64imContext.integerFront_cErrBound_le_planned`,
+  `Rv64imContext.integerFront_cErrBound_lt_one_planned`: its completeness error is at most
   `0.2555` for an affordable plan, so below one.
 -/
 
@@ -209,16 +209,10 @@ end PlannedSource
 
 /-- **The integer front is certified at the planner's source**, with no premise on the prime:
 the planner's fixed prime is above the residual bound (`PlannedSource.primePremise`). -/
-theorem bitzFrontSentOStage_cert_planned {hProth : ProthPrimesPrime}
+theorem integerFront_cert_planned {hProth : ProthPrimesPrime}
     {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount) :
-    ctx.bitzFrontSentOStage.Cert :=
-  ctx.bitzFrontSentOStage_cert planned.primePremise
-
-/-- `bitzFrontSentOStage_cert_planned` for `bitzFrontOStage`. -/
-theorem bitzFrontOStage_cert_planned {hProth : ProthPrimesPrime}
-    {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount) :
-    ctx.bitzFrontOStage.Cert :=
-  ctx.bitzFrontSentOStage_cert_planned planned
+    ctx.integerFront.Cert :=
+  ctx.integerFront_cert planned.primePremise
 
 /-- **The prefix's soundness error at the planner's source** is at most the published prime share
 `1/P + 2^(-128)` (below one, `publishedPrimeShare_lt_one`) plus the draws of the PIOP over
@@ -238,17 +232,17 @@ theorem prefixErrorBound_le_planned {hProth : ProthPrimesPrime}
 
 /-- **The completeness error of the integer front for an affordable plan** is at most `0.2555`,
 so below one. -/
-theorem bitzFrontOStage_cErrBound_le_planned {hProth : ProthPrimesPrime}
+theorem integerFront_cErrBound_le_planned {hProth : ProthPrimesPrime}
     {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount)
-    (affordable : planned.Affordable) : ctx.bitzFrontOStage.cErrBound ≤ 2555 / 10000 := by
-  rw [bitzFrontOStage_cErrBound]
+    (affordable : planned.Affordable) : ctx.integerFront.cErrBound ≤ 2555 / 10000 := by
+  rw [integerFront_cErrBound]
   exact planned.abort_le affordable
 
 /-- **The integer front of an affordable plan is complete with error below one.** -/
-theorem bitzFrontOStage_cErrBound_lt_one_planned {hProth : ProthPrimesPrime}
+theorem integerFront_cErrBound_lt_one_planned {hProth : ProthPrimesPrime}
     {hCount : PublishedPrimeCountBound} (planned : ctx.PlannedSource hProth hCount)
-    (affordable : planned.Affordable) : ctx.bitzFrontOStage.cErrBound < 1 := by
-  refine lt_of_le_of_lt (ctx.bitzFrontOStage_cErrBound_le_planned planned affordable) ?_
+    (affordable : planned.Affordable) : ctx.integerFront.cErrBound < 1 := by
+  refine lt_of_le_of_lt (ctx.integerFront_cErrBound_le_planned planned affordable) ?_
   rw [ENNReal.div_lt_iff (Or.inl (by norm_num)) (Or.inl (by norm_num)), one_mul]
   exact_mod_cast (show (2555 : ℕ) < 10000 by norm_num)
 

@@ -19,7 +19,7 @@ of the integer development.
 
 ## Main statements
 
-* `Rv64imContext.bitzFrontSentOStage_script`: the front's script is `IntegerStage.bitzFront`.
+* `Rv64imContext.integerFront_script`: the front's script is `IntegerStage.bitzFront`.
 * `Rv64imContext.eval_bitzPrefix`, `Rv64imContext.eval_auxSend`,
   `Rv64imContext.eval_bitzExponent`: the verifier of each stage on a transcript.
 -/
@@ -39,8 +39,8 @@ variable (ctx : Rv64imContext)
 `IntegerStage.bitzFront` at the context's prime source `ctx.source`: the prime choice and the
 PIOP over `𝔽_q`, the auxiliary commitment, then the exponent checks.
 `crates/binary-jolt-verifier/src/bitz/front.rs::verify_arithmetic_stream` -/
-theorem bitzFrontSentOStage_script :
-    ctx.bitzFrontSentOStage.script = ctx.front.bitzFront ctx.source :=
+theorem integerFront_script :
+    ctx.integerFront.script = ctx.front.bitzFront ctx.source :=
   rfl
 
 /-- **The verifier of the prime-field prefix.** On the trace data `d` and a transcript `tr`, the
