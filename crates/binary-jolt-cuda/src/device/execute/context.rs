@@ -1,21 +1,14 @@
-//! Arena-resident execution entry for single-pass device segment execution.
-//!
-//! Kernel lanes that change the host packing, upload layout, resident program
-//! format, scratch sizing, device pass pipeline, or port sidecar unpacking
-//! replace the internals of [`ExecProgram::resident_bytes`],
-//! [`ExecProgram::upload_resident`], [`ExecPreparedChunk::pack`],
-//! [`upload_exec_chunk`], [`execute_segments_on_context`], and
-//! [`ExecPreparedChunk::unpack_port_sidecar_entry`] while keeping the public
-//! signatures stable so the shared judge runs unchanged.
+//! Fixtures for checking execution against the CPU encoder in a dedicated arena.
 
 use std::mem::{size_of, MaybeUninit};
 use std::ptr;
+use std::sync::Arc;
 
 use binary_jolt_arith::BitsRow;
 use binary_jolt_isa::PortCycle;
 
 use super::{
-    bjg_execute_segments, build_exec_args, finalize_selector_counts, port_call_to_port_cycle,
+    build_exec_args, enqueue_segments, finalize_selector_counts, port_call_to_port_cycle,
     record_scratch_stride, slice_u64, unpack_port_sidecars, validate_port_header, DeviceBinaryOp,
     DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceStraddle, ExecCheckpoint,
     ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecH2dBreakdown, ExecInst,
@@ -23,7 +16,7 @@ use super::{
     ExecSidecarCounts, ExecSidecarPortRaw, ExecStats, EXEC_WORDS, SELECTOR_ROWS,
 };
 use crate::device::budget::Shape;
-use crate::device::context::{LeaseToken, ProofContext};
+use crate::device::context::{LeaseToken, ProofContext, UploadGuard};
 use crate::device::ffi::{cuda_memset_async, SUCCESS};
 use crate::device::table::DeviceTable;
 use crate::device::Device;
@@ -323,16 +316,26 @@ impl ExecProgram {
 /// inside [`ExecPreparedChunk::pack`] without modifying callers.
 #[derive(Clone, Debug)]
 pub struct ExecPreparedChunk {
+    identity: Arc<()>,
     chunk: ExecChunkInput,
     layout: ScratchLayout,
 }
 
 impl ExecPreparedChunk {
+    #[cfg(all(test, feature = "test-utils"))]
+    pub(super) fn chunk_mut_for_test(&mut self) -> &mut ExecChunkInput {
+        &mut self.chunk
+    }
+
     /// Validates and host-packs `spec` for `program`.
     pub fn pack(program: &ExecProgram, spec: ExecChunkSpec) -> Result<Self, ExecError> {
         let chunk = ExecChunkInput::new(program, spec)?;
         let layout = ScratchLayout::compute(program, &chunk)?;
-        Ok(Self { chunk, layout })
+        Ok(Self {
+            chunk,
+            layout,
+            identity: Arc::new(()),
+        })
     }
 
     /// Exact per-chunk H2D payload bytes transferred by [`upload_exec_chunk`].
@@ -387,7 +390,7 @@ impl ExecPreparedChunk {
             pre_len: raw.pre_len,
             post_len: raw.post_len,
             port_count: raw.port_count,
-            _pad: [0; 5],
+            pad: [0; 5],
         };
         let _ = validate_port_header(&call)?;
         let pre_words = slice_u64(&self.chunk.tape, raw.tape_off, raw.pre_len)?;
@@ -427,8 +430,10 @@ pub struct ExecContextOutputs<'a> {
 }
 
 /// Opaque handle binding uploaded chunk inputs and output sub-slices inside `scratch`.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct ExecUploadedChunk {
+    _guard: UploadGuard,
+    identity: Arc<()>,
     layout: ScratchLayout,
     scratch_lease: LeaseToken,
     sidecar_counts: ExecSidecarCounts,
@@ -474,6 +479,10 @@ pub fn upload_exec_chunk(
             "scratch table too small for prepared chunk",
         ));
     }
+    let guard = scratch
+        .lease
+        .claim_upload()
+        .ok_or(ExecError::Geometry("scratch already holds a live upload"))?;
     let layout = prepared.layout;
     let chunk = &prepared.chunk;
     if layout.checkpoints.bytes != 0 {
@@ -507,6 +516,8 @@ pub fn upload_exec_chunk(
         ctx.write_host_at(scratch, layout.expected_records.offset, raw)?;
     }
     Ok(ExecUploadedChunk {
+        _guard: guard,
+        identity: Arc::clone(&prepared.identity),
         layout,
         scratch_lease: scratch.lease.token(),
         sidecar_counts: chunk.sidecar_counts,
@@ -540,9 +551,7 @@ pub fn poison_exec_outputs(
     Ok(())
 }
 
-/// Single production arena entry: zeroes device accumulators and launches
-/// `bjg_execute_segments` asynchronously on `ctx`'s compute stream with
-/// `digits_lo = null`, `digits_hi = null`, and all five sidecars enabled.
+/// Clears the accumulators and launches the production kernel on the arena stream.
 pub fn execute_segments_on_context(
     ctx: &ProofContext,
     program: &ExecProgram,
@@ -552,9 +561,9 @@ pub fn execute_segments_on_context(
     outputs: &ExecContextOutputs<'_>,
 ) -> Result<(), ExecError> {
     uploaded.check_scratch(outputs.scratch)?;
-    if uploaded.layout != prepared.layout {
+    if !Arc::ptr_eq(&uploaded.identity, &prepared.identity) || uploaded.layout != prepared.layout {
         return Err(ExecError::Geometry(
-            "uploaded chunk layout does not match prepared chunk",
+            "uploaded inputs do not match prepared chunk",
         ));
     }
     if program_table.len() < program.resident_bytes() {
@@ -619,8 +628,6 @@ pub fn execute_segments_on_context(
         fault: sl.fault.ptr_mut(scratch_mut),
         stats: sl.stats.ptr_mut(scratch_mut),
         words: word_ptrs,
-        digits_lo: ptr::null_mut(),
-        digits_hi: ptr::null_mut(),
         index: outputs.index.device_mut().cast::<u32>(),
         ram_trace: outputs.ram_trace.device_mut().cast::<u64>(),
         bits0,
@@ -655,7 +662,7 @@ pub fn execute_segments_on_context(
             .flatten()
             .map(|table| &table.lease),
     );
-    ctx.launch_leases("bjg_execute_segments", leases, |stream| {
+    ctx.launch_leases("clear executor counters", leases.clone(), |stream| {
         for (dst, bytes) in zeros {
             if bytes != 0 {
                 // SAFETY: `dst` lies inside the leased `scratch` arena region for `bytes` bytes.
@@ -665,11 +672,9 @@ pub fn execute_segments_on_context(
                 }
             }
         }
-        // SAFETY: every pointer in `args` points into a live arena table leased by `ctx`
-        // for the full execution of `stream`, and `build_exec_args` validated all bounds.
-        unsafe { bjg_execute_segments(&raw const args, stream) }
+        SUCCESS
     })?;
-    Ok(())
+    enqueue_segments(ctx, leases, &args)
 }
 
 /// Downloads the device sticky fault word and completion stats without aborting on nonzero faults.

@@ -67,6 +67,7 @@ pub(crate) use self::ingress::{
 use self::launch::{ArenaLaunch, Bank};
 use self::levels::sample_parts;
 pub(super) use self::levels::OpeningPlan;
+pub(crate) use self::overlay::overlay_band_jobs;
 use self::resident::ResidentLevelZero;
 use self::stream::{run, Stream};
 use crate::device::context::lock;
@@ -231,7 +232,7 @@ impl WhirWorkspace {
             workspace: Arc::clone(self),
             generation,
             retired: AtomicBool::new(false),
-            staged: false,
+            staged: AtomicBool::new(false),
         })
     }
 
@@ -264,7 +265,7 @@ struct WhirClaim {
     generation: u64,
     /// Set when the oracle that took the claim has been opened or dropped.
     retired: AtomicBool,
-    staged: bool,
+    staged: AtomicBool,
 }
 
 impl WhirClaim {
@@ -279,7 +280,10 @@ impl WhirClaim {
 impl Drop for WhirClaim {
     fn drop(&mut self) {
         #[cfg(all(feature = "test-utils", feature = "cuda"))]
-        if VRAM_ENABLED && self.staged && !self.retired.load(Ordering::Acquire) {
+        if VRAM_ENABLED
+            && self.staged.load(Ordering::Acquire)
+            && !self.retired.load(Ordering::Acquire)
+        {
             vram::mark("cancel", 0, 0, self.generation);
         }
         self.workspace.claimed.store(false, Ordering::Release);
@@ -289,6 +293,7 @@ impl Drop for WhirClaim {
 /// Rows that [`stage_rows`] wrote into the "committed rows" region under the
 /// workspace's claim, which they hold until [`commit_claimed_with`] moves it into the
 /// oracle or they drop.
+#[derive(Debug)]
 pub(crate) struct ClaimedRows {
     rows: usize,
     claim: Arc<WhirClaim>,
@@ -322,6 +327,14 @@ impl ClaimedRows {
 
     pub(crate) fn belongs_to(&self, workspace: &Arc<WhirWorkspace>) -> bool {
         self.claim.holds(workspace)
+    }
+
+    pub(crate) fn mark_staged(&self) {
+        self.claim.staged.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.claim.generation
     }
 }
 
@@ -367,14 +380,21 @@ pub struct RecordRowsLease(Arc<RecordRows>);
 
 #[derive(Debug)]
 pub(crate) struct RecordRows {
-    host: Arc<[BitsRow]>,
+    host: Option<Arc<[BitsRow]>>,
     claim: RowsClaim,
 }
 
 impl RecordRowsLease {
     pub(crate) fn new(rows: &ClaimedRows, host: Arc<[BitsRow]>) -> Self {
         Self(Arc::new(RecordRows {
-            host,
+            host: Some(host),
+            claim: rows.share(),
+        }))
+    }
+
+    pub(crate) fn new_device(rows: &ClaimedRows) -> Self {
+        Self(Arc::new(RecordRows {
+            host: None,
             claim: rows.share(),
         }))
     }
@@ -394,7 +414,10 @@ impl RecordRows {
         Arc::ptr_eq(&self.claim.claim, &expanded.claim)
             && self.claim.belongs_to(workspace)
             && !self.claim.retired()
-            && integer_rows.is_none_or(|host| Arc::ptr_eq(&self.host, host))
+            && match integer_rows {
+                Some(host) => self.host.as_ref().is_some_and(|h| Arc::ptr_eq(h, host)),
+                None => true,
+            }
     }
 }
 
@@ -417,8 +440,8 @@ fn unopened_oracle_cancels() -> Result<(), FoldedWhirError> {
     use crate::device::ffi::vram::LAST_ORACLE;
 
     let workspace = Arc::new(WhirWorkspace::default());
-    let mut staged = workspace.claim()?;
-    staged.staged = true;
+    let staged = workspace.claim()?;
+    staged.staged.store(true, Ordering::Release);
     let share = Arc::new(staged);
     drop(OracleClaim(Arc::clone(&share)));
     assert!(share.retired.load(Ordering::Acquire));
@@ -447,7 +470,7 @@ pub(crate) fn stage_rows(
     if rows.checked_mul(size_of::<BitsRow>()) != Some(size_of_val(words)) {
         return Err(FoldedWhirError::Geometry);
     }
-    let mut claimed = ClaimedRows::claim(ctx.whir_workspace(), rows)?;
+    let claimed = ClaimedRows::claim(ctx.whir_workspace(), rows)?;
     #[cfg(all(feature = "test-utils", feature = "cuda"))]
     vram::mark(
         "ingress",
@@ -456,9 +479,7 @@ pub(crate) fn stage_rows(
         claimed.claim.generation,
     );
     ctx.stage_region(offset, words)?;
-    Arc::get_mut(&mut claimed.claim)
-        .ok_or(FoldedWhirError::Binding)?
-        .staged = true;
+    claimed.mark_staged();
     Ok(claimed)
 }
 
@@ -812,6 +833,7 @@ mod kernels;
 mod launch;
 mod layout;
 mod levels;
+mod overlay;
 mod resident;
 pub(crate) mod snapshot;
 pub(in crate::device) mod static_rows;

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::mem::{align_of, take};
 use std::ops::Deref;
@@ -53,6 +54,20 @@ impl Drop for PackedTape {
     }
 }
 
+struct Workspace {
+    keys: Vec<u64>,
+    refs: Vec<u16>,
+    literals: Vec<u32>,
+}
+
+thread_local! {
+    static WORKSPACE: RefCell<Workspace> = RefCell::new(Workspace {
+        keys: vec![0; SLOTS],
+        refs: vec![0; SLOTS],
+        literals: vec![0; GROUP * 2],
+    });
+}
+
 /// One u64 offset per group, four 16-bit codes per u64, then literals.
 /// Offsets and the low 14 bits of a reference count u32s. Even a group of
 /// all distinct wide values fits, with the last pair starting at 16,382.
@@ -83,60 +98,66 @@ pub(super) fn pack(pool: &TapePool, tape: &[u64]) -> Result<Arc<PackedTape>, Exe
     tape.par_chunks(GROUP)
         .zip(offsets.par_iter_mut())
         .zip(codes.par_chunks_mut(GROUP / 4))
-        .for_each_init(
-            || {
-                (
-                    vec![0_u64; SLOTS],
-                    vec![0_u16; SLOTS],
-                    vec![0_u32; GROUP * 2],
-                )
-            },
-            |(keys, refs, literals), ((input, header), dst)| {
-                keys.fill(0);
-                let mut n = 0;
-                for (block, word) in input.chunks(4).zip(dst) {
-                    let mut codes = 0_u64;
-                    for (i, &x) in block.iter().enumerate() {
-                        let code = if x < 0x8000 {
-                            x as u16
-                        } else {
-                            let slot = (x.wrapping_mul(0x9e37_79b9_7f4a_7c15)
-                                >> (64 - SLOTS.ilog2()))
-                                as usize;
-                            let wide = x > u64::from(u32::MAX);
-                            let hit = keys[slot] == x;
-                            let tag = 0x8000 | (u16::from(wide) << 14) | n as u16;
-                            let code = if hit { refs[slot] } else { tag };
-                            keys[slot] = x;
-                            refs[slot] = code;
-                            literals[n] = x as u32;
-                            literals[n + 1] = (x >> 32) as u32;
-                            n += usize::from(!hit) * (1 + usize::from(wide));
-                            code
-                        };
-                        codes |= u64::from(code) << (16 * i);
+        .for_each(|((input, header), dst)| {
+            WORKSPACE.with_borrow_mut(
+                |Workspace {
+                     keys,
+                     refs,
+                     literals,
+                 }| {
+                    keys.fill(0);
+                    let mut n = 0;
+                    for (block, word) in input.chunks(4).zip(dst) {
+                        let mut codes = 0_u64;
+                        for (i, &x) in block.iter().enumerate() {
+                            let code = if x < 0x8000 {
+                                x as u16
+                            } else {
+                                let slot = (x.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                                    >> (64 - SLOTS.ilog2()))
+                                    as usize;
+                                let wide = x > u64::from(u32::MAX);
+                                let hit = keys[slot] == x;
+                                let tag = 0x8000 | (u16::from(wide) << 14) | n as u16;
+                                let code = if hit { refs[slot] } else { tag };
+                                keys[slot] = x;
+                                refs[slot] = code;
+                                literals[n] = x as u32;
+                                literals[n + 1] = (x >> 32) as u32;
+                                n += usize::from(!hit) * (1 + usize::from(wide));
+                                code
+                            };
+                            codes |= u64::from(code) << (16 * i);
+                        }
+                        *word = codes;
                     }
-                    *word = codes;
-                }
-                // Each worker reserves one disjoint, word-aligned span.
-                let len = n.div_ceil(2);
-                let off = next.fetch_add(len, Ordering::Relaxed);
-                *header = ((base + off) * 2) as u64;
-                if !n.is_multiple_of(2) {
-                    literals[n] = 0;
-                }
-                for (dst, &[lo, hi]) in payload[off..off + len]
-                    .iter()
-                    .zip(literals.as_chunks::<2>().0)
-                {
-                    dst.store(u64::from(lo) | (u64::from(hi) << 32), Ordering::Relaxed);
-                }
-            },
-        );
+                    // Each worker reserves one disjoint, word-aligned span.
+                    let len = n.div_ceil(2);
+                    let off = next.fetch_add(len, Ordering::Relaxed);
+                    *header = ((base + off) * 2) as u64;
+                    if !n.is_multiple_of(2) {
+                        literals[n] = 0;
+                    }
+                    for (dst, &[lo, hi]) in payload[off..off + len]
+                        .iter()
+                        .zip(literals.as_chunks::<2>().0)
+                    {
+                        dst.store(u64::from(lo) | (u64::from(hi) << 32), Ordering::Relaxed);
+                    }
+                },
+            );
+        });
 
     Ok(Arc::new(PackedTape {
         pool: pool.clone(),
         data: packed,
         used: base + next.into_inner(),
     }))
+}
+
+#[cfg(all(test, feature = "test-utils"))]
+pub(super) fn corrupt_header_for_test(packed: &mut Arc<PackedTape>) {
+    if let Some(first) = Arc::get_mut(packed).and_then(|tape| tape.data.first_mut()) {
+        *first = u64::MAX;
+    }
 }

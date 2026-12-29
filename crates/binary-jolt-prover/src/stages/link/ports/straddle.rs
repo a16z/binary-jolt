@@ -4,6 +4,7 @@ use super::{port, Lanes, PortRecord};
 use crate::{
     error::BinaryJoltProverError,
     family::scatter::{band_record_range, live_row_count, BandJob},
+    family::DeviceStraddle,
     plane::{CycleReader, DigitWord},
 };
 #[cfg(test)]
@@ -13,7 +14,7 @@ use binary_jolt_arith::straddle::{Family, Pair};
 #[cfg(test)]
 use binary_jolt_arith::FamilyKind;
 use binary_jolt_arith::{Configuration, Variant};
-use binary_jolt_kernels::memory::ports::{RamPortError, RamPortId, RamPortWord};
+use binary_jolt_kernels::memory::ports::{RamPortAccess, RamPortError, RamPortId, RamPortWord};
 use binary_jolt_verifier::stages::link::pointer::PointerLayout;
 use binary_jolt_verifier::stages::reduce::ports::{
     delta_words, PointerSegments, PortError, WordSource,
@@ -158,6 +159,91 @@ impl StraddleEvents {
                 }
                 Ok(())
             })?;
+        Ok(Self { by_class })
+    }
+
+    pub(crate) fn from_device_sidecars(
+        straddles: &[DeviceStraddle],
+        cycles: usize,
+    ) -> Result<Self, BinaryJoltProverError> {
+        let mut by_class: Box<[Vec<RawStraddle>; RecordType::STRADDLE_CLASSES]> =
+            Box::new(std::array::from_fn(|_| Vec::new()));
+        let mut family_counts = [0_usize; 2];
+        let mut previous = None;
+        for entry in straddles {
+            let cycle = entry.cycle as usize;
+            if cycle >= cycles || previous.is_some_and(|last| last >= cycle) {
+                return Err(RamPortError::Shape.into());
+            }
+            previous = Some(cycle);
+            let (slot, family, kind) = match entry.kind_code {
+                1..=8 => (
+                    0,
+                    Family::StraddleLoad,
+                    Family::StraddleLoad.kinds()[usize::from(entry.kind_code - 1)],
+                ),
+                9..=11 => (
+                    1,
+                    Family::StraddleStore,
+                    Family::StraddleStore.kinds()[usize::from(entry.kind_code - 9)],
+                ),
+                _ => return Err(RamPortError::Shape.into()),
+            };
+            if slot == 0 && entry.delta != [0, 0] {
+                return Err(RamPortError::Shape.into());
+            }
+            let class = RecordType::straddle(Pair {
+                kind,
+                offset: entry.offset,
+            })
+            .filter(|class| class.family().code() == family.kind())
+            .ok_or(RamPortError::Shape)?;
+            let class_idx = class.straddle_index().ok_or(RamPortError::Shape)?;
+            let (RecordType::StraddleLoad(pair) | RecordType::StraddleStore(pair)) = class else {
+                return Err(RamPortError::Shape.into());
+            };
+            let base = usize::try_from(entry.ram_index).map_err(|_| RamPortError::Capacity)?;
+            let _ = base.checked_add(2).ok_or(RamPortError::Capacity)?;
+            let ordinal = family_counts[slot];
+            family_counts[slot] = ordinal.checked_add(1).ok_or(RamPortError::Capacity)?;
+            let port_id = |lane| RamPortId {
+                family: family.ram_port_id(),
+                record: ordinal,
+                port: 0,
+                lane,
+            };
+            let access = |lane| {
+                if slot == 1 {
+                    RamPortAccess::Write {
+                        old: Some(entry.pre[lane]),
+                        delta: entry.delta[lane],
+                    }
+                } else {
+                    RamPortAccess::Read {
+                        old: Some(entry.pre[lane]),
+                    }
+                }
+            };
+            by_class[class_idx].push(RawStraddle {
+                pair,
+                ordinal,
+                cycle,
+                ram_index: entry.ram_index,
+                rd_pre_value: entry.rd_pre,
+                inc: entry.inc,
+                low: RamPortWord {
+                    id: port_id(0),
+                    address: base,
+                    access: access(0),
+                },
+                high: Some(RamPortWord {
+                    id: port_id(1),
+                    address: base + 1,
+                    access: access(1),
+                }),
+                word_count: 2,
+            });
+        }
         Ok(Self { by_class })
     }
 }

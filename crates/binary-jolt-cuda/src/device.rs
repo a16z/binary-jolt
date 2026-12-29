@@ -6,7 +6,6 @@ mod context;
 pub(crate) mod encoding;
 pub mod engine;
 mod error;
-#[cfg(feature = "cuda")]
 pub mod execute;
 mod expand;
 mod ffi;
@@ -20,6 +19,8 @@ mod table;
 pub mod telemetry;
 #[cfg(not(feature = "cuda"))]
 pub(crate) use ffi::unlinked as resident_unlinked;
+#[cfg(all(feature = "test-utils", feature = "cuda"))]
+pub(crate) use ffi::vram;
 #[cfg(feature = "cuda")]
 pub(crate) use telemetry::called as count_launch;
 #[cfg(feature = "cuda")]
@@ -45,7 +46,7 @@ pub use error::{CudaFault, GpuError, OpError};
 pub(crate) use expand::CpuWords;
 pub(crate) use expand::{
     expand, ConstantSuffix, EarlyPrebuildSlot, ExpandSource, HostScratch, ProgramStatics,
-    RamDigest, ReadPortScratch, StreamInputs,
+    RamDigest, ReadPortScratch, StreamInputs, TraceOrigin, TraceRows,
 };
 pub use expand::{ExpandCapacity, ExpandedTrace};
 pub use ffi::prefer_eager_module_loading;

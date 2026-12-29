@@ -66,9 +66,29 @@ impl History {
         self.bindings.push(Arc::downgrade(&binding));
         Ok(Some(binding))
     }
+
+    pub(super) fn commit_proof(
+        &mut self,
+        proof: usize,
+    ) -> Result<Option<Arc<ProofBinding>>, PcsDispatchError> {
+        let thread = thread::current().id();
+        let mut matches = self.pending.iter().enumerate().filter(|(_, entry)| {
+            entry.thread == thread && entry.proof == proof && entry.device_only
+        });
+        let Some((index, _)) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err(scheme(FoldedWhirError::Binding));
+        }
+        let binding = Arc::new(self.pending.remove(index));
+        self.bindings.retain(|weak| weak.strong_count() != 0);
+        self.bindings.push(Arc::downgrade(&binding));
+        Ok(Some(binding))
+    }
 }
 
-fn run_observed<R>(diag: bool, body: impl FnOnce() -> R) -> R {
+pub(super) fn run_observed<R>(diag: bool, body: impl FnOnce() -> R) -> R {
     #[cfg(any(test, feature = "test-utils"))]
     return telemetry::with_diagnostic(diag, body);
     #[cfg(not(any(test, feature = "test-utils")))]
@@ -228,17 +248,14 @@ impl CudaSession<'_> {
             if let TraceRows::Resident { resident, .. } = rows {
                 resident.proof = Some(proof);
             }
-            history.pending.retain(|entry| {
-                entry.admission.strong_count() != 0
-                    && entry
-                        .rows
-                        .as_ref()
-                        .is_some_and(|rows| rows.strong_count() != 0)
-            });
+            history
+                .pending
+                .retain(|entry| entry.admission.strong_count() != 0 && entry.is_live());
             history.pending.push(ProofBinding {
                 ram_ports: Default::default(),
                 compact_ports: Default::default(),
                 rows: Some(Arc::downgrade(rows.host())),
+                device_only: false,
                 admission: Arc::downgrade(checked.shared_io()),
                 proof,
                 #[cfg(any(test, feature = "test-utils"))]

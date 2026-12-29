@@ -107,19 +107,6 @@ __device__ __forceinline__ uint64_t load_u64_ro(const uint64_t* ptr, uint64_t id
   return __ldg(ptr + idx);
 }
 
-__device__ __forceinline__ void or_shift128(uint64_t& lo, uint64_t& hi, uint64_t val,
-                                            uint8_t shift) {
-  if (val == 0) return;
-  if (shift == 0) {
-    lo |= val;
-  } else if (shift < 64) {
-    lo |= val << shift;
-    hi |= val >> (64 - shift);
-  } else {
-    hi |= val << (shift - 64);
-  }
-}
-
 __device__ __forceinline__ void apply_bit_chunks(const ExecBitChunk* chunks, uint8_t count,
                                                  uint64_t index, uint64_t& b0_1, uint64_t& b0_2,
                                                  uint64_t& b0_3, uint64_t& b1_0, uint64_t& b1_1,
@@ -254,10 +241,9 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
 
   const uint32_t begin = seg.output_offset;
   const uint32_t end = begin + rows;
-  Quad pending[11]{};
+  Quad pending[9]{};
   uint4 indices{};
 
-  const bool wide_digits = a.digits_hi != nullptr;
   const bool two_sheets = a.two_sheets != 0;
   const bool zicclsm = a.zicclsm != 0;
 
@@ -784,29 +770,6 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
       }
     }
 
-    if (a.digits_lo != nullptr) {
-      if (!wide_digits) {
-        const uint64_t d = bc_index | (ram_index << a.ram_shift) |
-                           (static_cast<uint64_t>(pos) << a.pos_shift) |
-                           (static_cast<uint64_t>(keys_differ) << a.keys_differ_shift) |
-                           (static_cast<uint64_t>(should_branch) << a.should_branch_shift) |
-                           (static_cast<uint64_t>(jalr_low_bit) << a.jalr_low_bit_shift) |
-                           (static_cast<uint64_t>(inst.selector) << a.variant_shift);
-        pending[8].push(a.digits_lo, row_idx, d, begin, end);
-      } else {
-        uint64_t d_lo = bc_index;
-        uint64_t d_hi = 0;
-        or_shift128(d_lo, d_hi, ram_index, a.ram_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(pos), a.pos_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(keys_differ), a.keys_differ_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(should_branch), a.should_branch_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(jalr_low_bit), a.jalr_low_bit_shift);
-        or_shift128(d_lo, d_hi, static_cast<uint64_t>(inst.selector), a.variant_shift);
-        pending[8].push(a.digits_lo, row_idx, d_lo, begin, end);
-        pending[9].push(a.digits_hi, row_idx, d_hi, begin, end);
-      }
-    }
-
     const uint32_t index = static_cast<uint32_t>(bc_index);
     indices = make_uint4(indices.y, indices.z, indices.w, index);
     if ((row_idx & ~3u) < begin || (row_idx | 3u) >= end) {
@@ -816,7 +779,7 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
     }
     const bool is_store = (inst.flags & kInstFlagStore) != 0;
     const uint64_t trace = ram_index | (static_cast<uint64_t>(is_store) << 63);
-    pending[10].push(a.ram_trace, row_idx, trace, begin, end);
+    pending[8].push(a.ram_trace, row_idx, trace, begin, end);
 
     const uint32_t pos_lo = pos & 7u;
     const uint32_t pos_hi = pos >> 3;

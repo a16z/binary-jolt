@@ -57,7 +57,7 @@ pub(crate) use pack::{
 };
 
 use crate::backend::ResidentOuterLayout;
-use crate::device::budget::{BITZ_FRONT, COMMIT, OUTER, REDUCE_CYCLES};
+use crate::device::budget::{BITZ_FRONT, COMMIT, EXPAND, OUTER, REDUCE_CYCLES};
 use crate::device::context::ProofContext;
 use crate::device::error::GpuError;
 #[cfg(not(feature = "cuda"))]
@@ -391,6 +391,9 @@ pub(crate) struct ExpandLayout {
     cycles: usize,
     /// The static table, checkpoints, explicit bitmap, tape and patch list.
     pub(super) inputs: [TableId<u64>; INPUTS],
+    exec_program: TableId<u64>,
+    exec_scratch: TableId<u64>,
+    exec_scratch_words: usize,
     staged_at_commit: bool,
     words: Vec<TableId<u64>>,
     index: TableId<u32>,
@@ -435,7 +438,21 @@ impl ExpandLayout {
             shape.table::<u64>(lens[index], live)
         });
         let inputs = [statics?, checkpoints?, explicit?, tape?, patches?];
-        let resident = start..=REDUCE_CYCLES;
+        let exec_prog_len = capacity
+            .bytecode_rows
+            .checked_mul(2)
+            .ok_or(PlanError::Overflow)?
+            .max(1);
+        let exec_prog_live = if stream {
+            0..=u32::MAX
+        } else {
+            EXPAND..=EXPAND
+        };
+        let exec_program = shape.table::<u64>(exec_prog_len, exec_prog_live)?;
+        let exec_scratch_bytes = cycles.saturating_mul(16).clamp(4 << 20, 1024 << 20);
+        let exec_scratch_words = exec_scratch_bytes / size_of::<u64>();
+        let exec_scratch = shape.table::<u64>(exec_scratch_words, EXPAND..=EXPAND)?;
+        let resident = EXPAND..=REDUCE_CYCLES;
         let words = (0..capacity.words())
             .map(|_| shape.table::<u64>(cycles, resident.clone()))
             .collect::<Result<Vec<_>, _>>()?;
@@ -451,6 +468,9 @@ impl ExpandLayout {
             capacity,
             cycles,
             inputs,
+            exec_program,
+            exec_scratch,
+            exec_scratch_words,
             staged_at_commit: stream,
             words,
             index,
@@ -459,6 +479,30 @@ impl ExpandLayout {
             bytes: _bytes,
             upload_bytes,
         })
+    }
+
+    pub(crate) fn exec_program(&self) -> TableId<u64> {
+        self.exec_program
+    }
+
+    pub(crate) fn exec_scratch(&self) -> TableId<u64> {
+        self.exec_scratch
+    }
+
+    pub(crate) fn exec_scratch_words(&self) -> usize {
+        self.exec_scratch_words
+    }
+
+    pub(crate) fn words_ids(&self) -> &[TableId<u64>] {
+        &self.words
+    }
+
+    pub(crate) fn index_id(&self) -> TableId<u32> {
+        self.index
+    }
+
+    pub(crate) fn cycles(&self) -> usize {
+        self.cycles
     }
 
     pub(crate) fn can_stage_at_commit(&self) -> bool {
@@ -745,6 +789,25 @@ pub(crate) fn bytecode_words(row: &BytecodeRow) -> [u64; 4] {
 }
 
 impl ExpandedTrace {
+    /// Builds an [`ExpandedTrace`] directly from device segment execution outputs.
+    pub(crate) fn from_device_exec(
+        words: Vec<DeviceTable<u64>>,
+        index: DeviceTable<u32>,
+        ram_trace: Option<RamTrace>,
+        rows: TraceRows,
+        constant_suffix: Option<ConstantSuffix>,
+    ) -> Self {
+        Self {
+            words: words.into_iter().map(DeviceTable::into_read_only).collect(),
+            index: index.into_read_only(),
+            ram_trace,
+            rows: Some(rows),
+            proof: None,
+            crossing_input: Mutex::default(),
+            constant_suffix,
+        }
+    }
+
     /// Associates a session's expansion with the proof that produced it.
     pub(crate) fn bind_proof(mut self, proof: ProofScope) -> Self {
         self.proof = Some(proof);

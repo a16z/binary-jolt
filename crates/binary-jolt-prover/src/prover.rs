@@ -278,12 +278,12 @@ pub fn prove_with_sends<S: BitsCommitmentProver, E: StageSink>(
 
 mod entry;
 mod genesis;
-pub(crate) use entry::prove_cpu_owned;
 use entry::prove_inner;
 pub use entry::{
-    prove_admitted_in, prove_owned, prove_staged, prove_wide, prove_with_front,
-    prove_with_untrusted_advice, prove_with_untrusted_advice_in,
+    prove_admitted_in, prove_device_admitted_in, prove_owned, prove_staged, prove_wide,
+    prove_with_front, prove_with_untrusted_advice, prove_with_untrusted_advice_in,
 };
+pub(crate) use entry::{prove_cpu_owned, prove_device_genesis_in, prove_device_imported_in};
 pub(crate) use execution::bridged::prove_integer_admitted;
 #[cfg(feature = "test-utils")]
 pub use genesis::prove_admitted_imported;
@@ -493,6 +493,7 @@ fn prove_in_execution_with<
     let (family, admitted_rows) = admitted_family.map_or((None, None), |(f, r)| (Some(f), r));
     let trace_setup = tracing::info_span!("rv64i.trace_setup").entered();
     let initialized_rows = match (family, admitted_rows) {
+        (Some(family), None) if family.is_device_only() => None,
         (Some(family), None)
             if matches!(
                 family.bigint_source(),
@@ -578,10 +579,6 @@ fn prove_in_execution_with<
         proof_state.straddle_counts = straddle_counts;
     }
     drop(setup);
-    let rows = witness
-        .bits
-        .host()
-        .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
     let scope = proof_state.proof_scope();
     let _bigint = checked
         .families()
@@ -592,10 +589,20 @@ fn prove_in_execution_with<
         });
     let (start, state) = tracing::info_span!("rv64i.commit").in_scope(|| {
         if let Some(front) = front {
+            let rows = witness
+                .bits
+                .host()
+                .map_err(|error| BinaryJoltProverError::Prover(error.into()))?;
             let ((bytes, classes), state) = front(rows, &mut transcript)?;
             return Ok((Start::Written(bytes, classes), state));
         }
-        let replay = proving.prepare_batch_replay(&checked, scope, witness, rows)?;
+        let replay = proving.prepare_batch_replay(
+            &checked,
+            scope,
+            witness,
+            family,
+            witness.bits.host().ok(),
+        )?;
         let trace_commit = TraceCommit::<S> {
             setup: &preprocessing.scheme,
             suite: preprocessing.hash_suite(),
@@ -609,7 +616,7 @@ fn prove_in_execution_with<
                     &checked,
                     trace_commit,
                     TraceSource {
-                        rows,
+                        rows: witness.bits,
                         trace,
                         rects: if family.is_some() {
                             checked.families().placement().rects()
@@ -696,3 +703,5 @@ mod p7_tests;
 
 #[cfg(all(test, feature = "test-utils"))]
 mod coverage_tests;
+#[cfg(all(test, feature = "test-utils"))]
+mod device_witness_tests;

@@ -229,8 +229,7 @@ static_assert(sizeof(ExecStats) == 16);
 // Constant tail row used when `admitted_rows < cycles`.
 struct ExecPadding {
   uint64_t words[kWords];
-  uint64_t digit_lo;
-  uint64_t digit_hi;
+  uint64_t reserved[2];
   uint64_t bits0[4];
   uint64_t bits1[4];
   uint64_t ram_trace;
@@ -255,12 +254,11 @@ struct ExecArgs {
   ExecFault* fault;
   ExecStats* stats;
 
-  // Digits are optional. Words 6 and 7 require Zicclsm, bits1 a second sheet.
+  // Words 6 and 7 require Zicclsm, bits1 a second sheet.
   // Sparse arrays may be null only when the corresponding capacity is zero.
   // The caller clears the 64 selector counters before each execution.
   uint64_t* words[kWords];
-  uint64_t* digits_lo;
-  uint64_t* digits_hi;
+  uint64_t reserved_words[2];
   uint32_t* index;
   uint64_t* ram_trace;
   uint64_t* bits0;
@@ -297,14 +295,7 @@ struct ExecArgs {
   uint32_t sidecar_binary_cap;
   uint32_t packed_tape_words;
 
-  // Digit packing shifts (matching `DigitFields`)
-  uint8_t ram_shift;
-  uint8_t pos_shift;
-  uint8_t keys_differ_shift;
-  uint8_t should_branch_shift;
-  uint8_t jalr_low_bit_shift;
-  uint8_t variant_shift;
-
+  uint8_t reserved[6];
   uint8_t zicclsm;
   uint8_t two_sheets;
   uint8_t bc_chunk_count;

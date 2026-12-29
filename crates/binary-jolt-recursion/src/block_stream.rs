@@ -3,9 +3,7 @@
 use binary_jolt_arith::Configuration;
 use binary_jolt_isa::DecodeMode;
 use binary_jolt_prover::{
-    continuation::{
-        capacity::CapacityProfile, AssembledChunk, ChunkBuilder, PlannedChunk, ScoutedExecution,
-    },
+    continuation::{capacity::CapacityProfile, ChunkBuilder, PlannedChunk, ScoutedExecution},
     prover::{ClearSends, CpuBackend, ProverPreprocessing, ProvingBackend},
 };
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
@@ -75,7 +73,7 @@ pub use types::{BlockChunkTiming, BlockChunkWire, ChunkProfile, RamPlan};
 use types::{CutPlanner, Fixed};
 
 type StreamResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
-type PreparedChunk<P> = (AssembledChunk, ChunkCut, Option<CapacityProfile>, P);
+type PreparedChunk<P, C> = (C, ChunkCut, Option<CapacityProfile>, P);
 
 #[cfg(any(
     feature = "cuda-plan",
@@ -927,7 +925,7 @@ impl BlockSource<'_> {
         purpose: StreamPurpose<'_>,
         expected: Option<&[ChunkCut]>,
         counters: Option<&BaseCounters>,
-        publish: &mut dyn FnMut(PreparedChunk<P::Plan>) -> StreamResult<()>,
+        publish: &mut dyn FnMut(PreparedChunk<P::Plan, P::Chunk>) -> StreamResult<()>,
     ) -> StreamResult<()> {
         let (cutter, mut assembler) = builder.into_scout_stages()?;
         let profiled = matches!(purpose, StreamPurpose::Profiled(_));
@@ -961,9 +959,7 @@ impl BlockSource<'_> {
                 .into());
             }
             let (plan, witness) =
-                planner.plan_and_assemble(preprocessing, genesis, cut, |cut| {
-                    assembler.assemble_planned(cut, release).map_err(Into::into)
-                })?;
+                planner.plan_and_assemble(preprocessing, genesis, cut, &mut assembler, release)?;
             let (plan, witness) = assembler.run_in_expansion_pool(|| {
                 planner.prepare(&plan, &witness);
                 (plan, witness)
@@ -1002,7 +998,7 @@ impl BlockSource<'_> {
                 .map_err(|_| "block scout panicked")??;
             return Ok(());
         }
-        let cutter = if !profiled && expected.is_none() {
+        let cutter = if !P::DEVICE_SEGMENTS && !profiled && expected.is_none() {
             cutter.with_chunk0_streaming()
         } else {
             cutter

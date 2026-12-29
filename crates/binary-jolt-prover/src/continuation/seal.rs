@@ -6,8 +6,8 @@ use super::{
         ExpandInputScratch, MAX_RECYCLE_EXPAND_CHECKPOINTS, MAX_RECYCLE_EXPAND_EXPLICIT,
         MAX_RECYCLE_EXPAND_PATCHES, MAX_RECYCLE_EXPAND_TAPE,
     },
-    AssembledChunk, BuiltChunk, CertificateWorker, ChunkWitness, ChunkingError, PendingChunk,
-    PrecomputedExpandInput, ProvenChunk, SkippedChunk,
+    AssembledChunk, BuiltChunk, CertificateWorker, ChunkWitness, ChunkingError,
+    DeviceAssembledChunk, PendingChunk, PrecomputedExpandInput, ProvenChunk, SkippedChunk,
 };
 use crate::{
     backend::BinaryJoltBackend,
@@ -16,8 +16,10 @@ use crate::{
     optimized::source::SourcePreparation,
     plane::{BinaryJoltWitness, WitnessTrace},
     prover::{
-        prove_admitted_imported_owned, prove_admitted_with_advice_owned, prove_cpu_owned,
-        CpuBackend, ProverPreprocessing, ProvingBackend, WitnessAdmission,
+        advice::ImportedAdvice, prove_admitted_imported_owned, prove_admitted_with_advice_owned,
+        prove_cpu_owned, prove_device_admitted_in, prove_device_genesis_in,
+        prove_device_imported_in, CpuBackend, ProverPreprocessing, ProvingBackend,
+        WitnessAdmission,
     },
 };
 use binary_jolt_arith::{records::ExecutionRecords, BitsRow, SHEET_COLUMNS};
@@ -714,6 +716,25 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
         self.seal_built(chunk.0, worker)
     }
 
+    /// Seals an assembled device-only chunk and optionally overlaps its certificate.
+    pub fn prove_device_chunk(
+        &mut self,
+        mut chunk: DeviceAssembledChunk,
+        worker: Option<&CertificateWorker>,
+    ) -> Result<PendingChunk, ChunkingError> {
+        let (index, mut pending) = self.take_next(&chunk.statement, chunk.snapshot_out.as_ref())?;
+        let _seal = tracing::info_span!("continuation.seal", chunk = index).entered();
+        let _span = tracing::info_span!("continuation.prove.total", chunk = index).entered();
+        if let Some(previous) = &mut pending {
+            previous.snapshot.defer_host_codeword();
+        }
+        if let Some(snapshot) = &mut chunk.snapshot_out {
+            snapshot.defer_host_codeword();
+        }
+        let (chunk, snapshot_out) = self.prove_device_body(index, chunk)?;
+        self.verify_and_publish(index, chunk, pending, snapshot_out, worker)
+    }
+
     fn take_next(
         &mut self,
         statement: &Statement,
@@ -978,6 +999,129 @@ impl<'a, S: BitsCommitmentProver, B: ProvingBackend<Sink = ClearSends>> ChunkSea
                 |_| {},
                 retire,
             ),
+        }?;
+        Ok((ChunkProof { statement, proof }, snapshot_out))
+    }
+
+    fn prove_device_body(
+        &mut self,
+        index: usize,
+        chunk: DeviceAssembledChunk,
+    ) -> Result<(ChunkProof, Option<SealSnapshot>), ChunkingError> {
+        let DeviceAssembledChunk {
+            statement,
+            witness,
+            snapshot_out,
+            admission,
+        } = chunk;
+        let preprocessing = self.preprocessing;
+        let backend = self.backend;
+        let proving = self.proving;
+        let proof = if let Some(advice) = &mut self.advice {
+            let common = Arc::clone(advice.execution.context());
+            if index >= common.n_max() as usize
+                || (snapshot_out.is_some() && index + 1 >= common.n_max() as usize)
+            {
+                return Err(ChunkingError::Dimension);
+            }
+            if index == 0 {
+                let source = advice
+                    .source
+                    .take()
+                    .ok_or(ChunkingError::UnsupportedExecution)?;
+                let genesis = source
+                    .genesis(Arc::clone(&common))
+                    .map_err(BinaryJoltProverError::from)?;
+                let admission = match admission {
+                    Some(admission) => admission,
+                    None => match genesis.replay() {
+                        Some(replay) => {
+                            WitnessAdmission::admit_device_genesis(
+                                preprocessing,
+                                &statement,
+                                &witness,
+                                None,
+                                replay,
+                                &common,
+                                None,
+                            )?
+                            .1
+                        }
+                        None => {
+                            WitnessAdmission::admit_device_resident_genesis(
+                                preprocessing,
+                                &statement,
+                                &witness,
+                                None,
+                                &common,
+                                None,
+                            )?
+                            .1
+                        }
+                    },
+                };
+                prove_device_genesis_in(
+                    preprocessing,
+                    &statement,
+                    &witness,
+                    &admission,
+                    &common,
+                    backend,
+                    proving,
+                    self.parameters,
+                    genesis,
+                    |_| {},
+                )
+            } else {
+                if advice.source.is_some() || advice.replay.is_some() {
+                    return Err(ChunkingError::UnsupportedExecution);
+                }
+                let admission = match admission {
+                    Some(admission) => admission,
+                    None => {
+                        WitnessAdmission::admit_device_imported(
+                            preprocessing,
+                            &statement,
+                            &witness,
+                            None,
+                            &common,
+                            None,
+                        )?
+                        .1
+                    }
+                };
+                let imported = ImportedAdvice::new(Arc::clone(&common));
+                prove_device_imported_in(
+                    preprocessing,
+                    &statement,
+                    &witness,
+                    &admission,
+                    &common,
+                    backend,
+                    proving,
+                    self.parameters,
+                    imported,
+                    |_| {},
+                )
+            }
+        } else {
+            let admission = match admission {
+                Some(admission) => admission,
+                None => {
+                    WitnessAdmission::admit_device_chunk(preprocessing, &statement, &witness, None)?
+                        .1
+                }
+            };
+            prove_device_admitted_in(
+                preprocessing,
+                &statement,
+                &witness,
+                &admission,
+                backend,
+                proving,
+                self.parameters,
+                |_| {},
+            )
         }?;
         Ok((ChunkProof { statement, proof }, snapshot_out))
     }

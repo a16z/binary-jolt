@@ -24,6 +24,10 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 #[cfg(feature = "cuda")]
 use tracing::field::Empty;
 
+use super::overlay::{
+    overlay_packed_bytes, overlay_strip_capacity, pack_narrow_rect_trimmed, IngressFillArgs,
+    IngressOverlayArgs, MAX_OVERLAY_STRIP_ROWS,
+};
 use super::tile_rows_for;
 #[cfg(feature = "cuda")]
 use super::{rows_offset, ClaimedRows, FoldedWhirError};
@@ -43,8 +47,6 @@ use crate::device::telemetry;
 use crate::device::{DeviceInner, DeviceTable, GpuError, ProofContext, TableId};
 
 const MAX_INGRESS_CHUNKS: usize = MAX_CHUNKS * 2;
-/// Cap rows per family-rectangle overlay strip so launch grids stay modest.
-const MAX_OVERLAY_STRIP_ROWS: usize = 1 << 22;
 const HOST_COPY_CHUNK: usize = 1 << 20;
 const PACK_BLOCK_ROWS: usize = 256;
 const PACK_BLOCKS_PER_TASK: usize = 64;
@@ -88,32 +90,6 @@ struct IngressExpandArgs {
 
 #[cfg(feature = "cuda")]
 const _: () = assert!(size_of::<IngressExpandArgs>() == 136);
-
-#[cfg(feature = "cuda")]
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-struct IngressFillArgs {
-    dst: u64,
-    count: u64,
-    row: [u64; 4],
-}
-
-#[cfg(feature = "cuda")]
-const _: () = assert!(size_of::<IngressFillArgs>() == 48);
-
-#[cfg(feature = "cuda")]
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-struct IngressOverlayArgs {
-    dst: u64,
-    src: u64,
-    count: u64,
-    column: u32,
-    width: u32,
-}
-
-#[cfg(feature = "cuda")]
-const _: () = assert!(size_of::<IngressOverlayArgs>() == 32);
 
 #[cfg(feature = "cuda")]
 #[repr(C)]
@@ -325,102 +301,6 @@ fn rect_intersects_scratch(rect: &Rect, scratch_start: usize, cycles: usize) -> 
         return true;
     };
     start < cycles && end > scratch_start
-}
-
-fn overlay_strip_capacity(width: usize, slot_bytes: usize) -> usize {
-    let slot_words = slot_bytes / 8;
-    if width <= 64 {
-        let rows_per_word = 64 / width;
-        let max_rows = slot_words
-            .saturating_mul(rows_per_word)
-            .min(MAX_OVERLAY_STRIP_ROWS);
-        (max_rows / rows_per_word).max(1) * rows_per_word
-    } else {
-        let words_per_row = width / 64;
-        (slot_words / words_per_row).max(1)
-    }
-}
-
-fn overlay_packed_bytes(width: usize, count: usize) -> usize {
-    if width <= 64 {
-        let rows_per_word = 64 / width;
-        count.div_ceil(rows_per_word) * 8
-    } else {
-        count * (width / 64) * 8
-    }
-}
-
-/// Packs `strip` rows of `rect` into `dst` (little-endian `u64` words) and
-/// reports whether any bit was non-zero.
-fn pack_rect_strip(strip: &[BitsRow], rect: &Rect, dst: &mut [u8]) -> bool {
-    const WORDS_PER_TASK: usize = 4096;
-    let width = 1_usize << rect.log_columns;
-    let nonzero = AtomicBool::new(false);
-    if width <= 64 {
-        let word_idx = rect.column / 64;
-        let bit_off = rect.column % 64;
-        let mask = u64::MAX >> (64 - width);
-        let rows_per_word = 64 / width;
-        let packed_words = strip.len().div_ceil(rows_per_word);
-        let out = &mut dst[..packed_words * 8];
-        out.par_chunks_mut(WORDS_PER_TASK * 8)
-            .enumerate()
-            .for_each(|(chunk_idx, bytes)| {
-                let first_word = chunk_idx * WORDS_PER_TASK;
-                let mut chunk_or = 0_u64;
-                for (offset, slot) in bytes.as_chunks_mut::<8>().0.iter_mut().enumerate() {
-                    let w = first_word + offset;
-                    let base = w * rows_per_word;
-                    let end = (base + rows_per_word).min(strip.len());
-                    let mut acc = 0_u64;
-                    for (slot_i, row) in strip[base..end].iter().enumerate() {
-                        let bits = (row[word_idx] >> bit_off) & mask;
-                        acc |= bits << (slot_i * width);
-                    }
-                    chunk_or |= acc;
-                    slot.copy_from_slice(&acc.to_le_bytes());
-                }
-                if chunk_or != 0 {
-                    nonzero.store(true, Ordering::Relaxed);
-                }
-            });
-    } else if width == 128 {
-        let word_idx = rect.column / 64;
-        let out = &mut dst[..strip.len() * 16];
-        out.par_chunks_mut(WORDS_PER_TASK * 16)
-            .zip(strip.par_chunks(WORDS_PER_TASK))
-            .for_each(|(bytes, rows)| {
-                let mut chunk_or = 0_u64;
-                for (slot, row) in bytes.as_chunks_mut::<16>().0.iter_mut().zip(rows) {
-                    let v0 = row[word_idx];
-                    let v1 = row[word_idx + 1];
-                    chunk_or |= v0 | v1;
-                    slot[..8].copy_from_slice(&v0.to_le_bytes());
-                    slot[8..16].copy_from_slice(&v1.to_le_bytes());
-                }
-                if chunk_or != 0 {
-                    nonzero.store(true, Ordering::Relaxed);
-                }
-            });
-    } else {
-        let out = &mut dst[..strip.len() * 32];
-        out.par_chunks_mut(WORDS_PER_TASK * 32)
-            .zip(strip.par_chunks(WORDS_PER_TASK))
-            .for_each(|(bytes, rows)| {
-                let mut chunk_or = 0_u64;
-                for (slot, row) in bytes.as_chunks_mut::<32>().0.iter_mut().zip(rows) {
-                    chunk_or |= row[0] | row[1] | row[2] | row[3];
-                    slot[..8].copy_from_slice(&row[0].to_le_bytes());
-                    slot[8..16].copy_from_slice(&row[1].to_le_bytes());
-                    slot[16..24].copy_from_slice(&row[2].to_le_bytes());
-                    slot[24..32].copy_from_slice(&row[3].to_le_bytes());
-                }
-                if chunk_or != 0 {
-                    nonzero.store(true, Ordering::Relaxed);
-                }
-            });
-    }
-    nonzero.load(Ordering::Relaxed)
 }
 
 #[inline]
@@ -714,38 +594,6 @@ fn coalesce_phase2_segments(
         }
     }
     out
-}
-
-/// Packs a narrow (`width <= 16`) rect strip and trims leading/trailing all-zero
-/// `u64` words so padded tails are neither DMA'd nor overlaid.
-fn pack_narrow_rect_trimmed(
-    strip: &[BitsRow],
-    column: usize,
-    log_columns: u32,
-    dst: &mut [u8],
-) -> Option<(usize, usize, usize)> {
-    let rect = Rect {
-        column,
-        row: 0,
-        log_columns,
-        log_rows: 0,
-    };
-    let width = 1_usize << log_columns;
-    let rows_per_word = 64 / width;
-    let packed_words = strip.len().div_ceil(rows_per_word);
-    if !pack_rect_strip(strip, &rect, dst) {
-        return None;
-    }
-    let chunks = dst[..packed_words * 8].as_chunks::<8>().0;
-    let first_w = chunks.iter().position(|c| *c != [0; 8])?;
-    let last_w = chunks.iter().rposition(|c| *c != [0; 8])?;
-    let trimmed_bytes = (last_w + 1 - first_w) * 8;
-    if first_w != 0 {
-        dst.copy_within(first_w * 8..(last_w + 1) * 8, 0);
-    }
-    let first_row = first_w * rows_per_word;
-    let end_row = ((last_w + 1) * rows_per_word).min(strip.len());
-    Some((first_row, end_row - first_row, trimmed_bytes))
 }
 
 fn active_word_indices(mask: [u64; 4]) -> (u32, [usize; 4], usize) {
@@ -2235,7 +2083,7 @@ fn try_expand_staged_ingress(
     )
     .entered();
 
-    let mut claimed = ClaimedRows::claim(ctx.whir_workspace(), total_rows)?;
+    let claimed = ClaimedRows::claim(ctx.whir_workspace(), total_rows)?;
     #[cfg(feature = "test-utils")]
     vram::mark(
         "ingress",
@@ -2424,9 +2272,7 @@ fn try_expand_staged_ingress(
     let expand_tables = d2d.map(|(_, tables)| tables);
 
     telemetry::attribute_local_h2d(staged.h2d_bytes);
-    Arc::get_mut(&mut claimed.claim)
-        .ok_or(FoldedWhirError::Binding)?
-        .staged = true;
+    claimed.mark_staged();
     Ok(Some(StagedIngressResult {
         claimed,
         expand_tables,
@@ -2475,7 +2321,7 @@ fn stage_rows_compact(
         .checked_add((scratch_start as u64) * 32)
         .ok_or(FoldedWhirError::Geometry)?;
 
-    let mut claimed = ClaimedRows::claim(ctx.whir_workspace(), total_rows)?;
+    let claimed = ClaimedRows::claim(ctx.whir_workspace(), total_rows)?;
     #[cfg(feature = "test-utils")]
     vram::mark(
         "ingress",
@@ -2749,17 +2595,14 @@ fn stage_rows_compact(
     }
 
     drop(pipe);
-    Arc::get_mut(&mut claimed.claim)
-        .ok_or(FoldedWhirError::Binding)?
-        .staged = true;
+    claimed.mark_staged();
     Ok(Some(claimed))
 }
 
 #[cfg(feature = "cuda")]
 mod raw {
     use super::{
-        Handle, IngressExpandArgs, IngressExpandPackedArgs, IngressFillArgs, IngressOverlayArgs,
-        IngressOverlaySparseArgs, Status,
+        Handle, IngressExpandArgs, IngressExpandPackedArgs, IngressOverlaySparseArgs, Status,
     };
     extern "C" {
         // `cuda/device/ingress_expand.cu`.
@@ -2771,13 +2614,6 @@ mod raw {
         #[link_name = "bjg_ingress_expand_tile_packed"]
         pub(super) fn bjg_ingress_expand_tile_packed(
             args: *const IngressExpandPackedArgs,
-            stream: Handle,
-        ) -> Status;
-        #[link_name = "bjg_ingress_fill_row"]
-        pub(super) fn bjg_ingress_fill_row(args: *const IngressFillArgs, stream: Handle) -> Status;
-        #[link_name = "bjg_ingress_overlay_rect"]
-        pub(super) fn bjg_ingress_overlay_rect(
-            args: *const IngressOverlayArgs,
             stream: Handle,
         ) -> Status;
         #[link_name = "bjg_ingress_overlay_sparse"]
@@ -2807,16 +2643,14 @@ unsafe fn bjg_ingress_expand_tile_packed(
 
 #[cfg(feature = "cuda")]
 unsafe fn bjg_ingress_fill_row(args: *const IngressFillArgs, stream: Handle) -> Status {
-    crate::device::telemetry::called("bjg_ingress_fill_row");
     // SAFETY: forwarded from the caller.
-    unsafe { raw::bjg_ingress_fill_row(args, stream) }
+    unsafe { crate::device::ffi::bjg_ingress_fill_row(args.cast(), stream) }
 }
 
 #[cfg(feature = "cuda")]
 unsafe fn bjg_ingress_overlay_rect(args: *const IngressOverlayArgs, stream: Handle) -> Status {
-    crate::device::telemetry::called("bjg_ingress_overlay_rect");
     // SAFETY: forwarded from the caller.
-    unsafe { raw::bjg_ingress_overlay_rect(args, stream) }
+    unsafe { crate::device::ffi::bjg_ingress_overlay_rect(args.cast(), stream) }
 }
 
 #[cfg(feature = "cuda")]
@@ -3370,7 +3204,7 @@ mod tests {
                 )
             });
             let result = result.unwrap().unwrap();
-            assert!(result.claimed.claim.staged);
+            assert!(result.claimed.claim.staged.load(Ordering::Acquire));
             assert_eq!(events.len(), 1);
             assert_eq!(events[0].traffic.h2d_bytes, h2d_bytes);
             assert!(events[0].traffic.launches > 0);

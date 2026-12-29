@@ -43,7 +43,7 @@ pub mod fixture;
 pub mod handoff;
 mod legality;
 #[cfg(not(target_os = "zkvm"))]
-mod port_events;
+pub(crate) mod port_events;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
 pub use port_events::port_word_events;
 #[cfg(all(feature = "test-utils", not(target_os = "zkvm")))]
@@ -55,6 +55,7 @@ mod scout;
 mod seal;
 pub mod stream;
 mod validate;
+pub use crate::plane::DeviceExecId;
 use advice::ChunkAdvice;
 pub use budget::RecordBudget;
 use capacity::{CapacityPolicy, CapacityProfile};
@@ -76,7 +77,10 @@ pub use profile::{
     Declaration, DeclarationRule, EdgeRefusal, ProfileSource, RoleExponents, RunProfile,
 };
 pub use prove::{ChunkProver, OverlappedStream, ProvenChunk, StreamChunk};
-pub use scout::{PlannedChunk, ScoutCutter, ScoutTimings, ScoutedExecution, SkippedChunk};
+pub use scout::{
+    DeviceChunkOutput, DevicePlannedChunk, DeviceSegmentFragment, PlannedChunk, ScoutCutter,
+    ScoutTimings, ScoutedExecution, SkippedChunk, StagedDeviceChunk,
+};
 pub use seal::{
     ChunkSealer, ContinuationSnapshots, ResidentSnapshot, RetirementDropper, SnapshotSlotSide,
 };
@@ -86,8 +90,9 @@ pub use stream::{AsyncStreamPipeline, CertificateWire, CpuStreamError};
 use crate::{
     commitment::BitsCommitmentProver,
     error::BinaryJoltProverError,
+    family::FamilyWitness,
     key::StaticBytecode,
-    plane::{BinaryJoltWitness, CompactIngressInputs, TraceRef, WitnessTrace},
+    plane::{BinaryJoltWitness, CompactIngressInputs, DeviceChunkWitness, TraceRef, WitnessTrace},
     prover::{ProverPreprocessing, WitnessAdmission},
 };
 
@@ -193,6 +198,43 @@ impl CompactIngressSource {
             trace
         };
         trace.compact_ingress_inputs(&self.rows)
+    }
+}
+
+/// An admitted device-only chunk ready for [`ChunkSealer::prove_device_chunk`],
+/// carrying compact sidecars and outgoing snapshot with no dense host `BitsRow` slab.
+pub struct DeviceAssembledChunk {
+    statement: Statement,
+    witness: DeviceChunkWitness,
+    snapshot_out: Option<SealSnapshot>,
+    admission: Option<WitnessAdmission>,
+}
+
+impl DeviceAssembledChunk {
+    pub fn statement(&self) -> &Statement {
+        &self.statement
+    }
+
+    pub fn witness(&self) -> &DeviceChunkWitness {
+        &self.witness
+    }
+
+    pub fn admission(&self) -> Option<&WitnessAdmission> {
+        self.admission.as_ref()
+    }
+
+    pub fn family_witness(&self) -> Option<&FamilyWitness> {
+        self.admission
+            .as_ref()
+            .and_then(WitnessAdmission::family_witness)
+    }
+
+    pub fn constant_tail(&self) -> Option<usize> {
+        self.witness.constant_tail()
+    }
+
+    pub fn snapshot_out_generation(&self) -> Option<u64> {
+        self.snapshot_out.as_ref().map(SealSnapshot::generation)
     }
 }
 

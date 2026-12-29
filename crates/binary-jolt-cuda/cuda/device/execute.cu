@@ -50,8 +50,6 @@ __device__ __forceinline__ void fill_padding(const ExecArgs& a, unsigned block, 
       if (row + 1u < a.cycles) a.words[6][row + 1u] = a.padding.words[6];
       if (row + 2u < a.cycles) a.words[7][row + 2u] = a.padding.words[7];
     }
-    if (a.digits_lo) a.digits_lo[row] = a.padding.digit_lo;
-    if (a.digits_hi) a.digits_hi[row] = a.padding.digit_hi;
     a.index[row] = a.padding.bytecode_index;
     a.ram_trace[row] = a.padding.ram_trace;
     const uint64_t* b = a.padding.bits0;
@@ -83,7 +81,8 @@ __device__ __forceinline__ void unpack_tile(const ExecArgs& a) {
         const bool wide = code >= 0xc000u;
         if (off < base || off >= limit - unsigned(wide)) {
           latch_fault(a.fault, kFaultGeometry, 0, i, 0);
-          return;
+          a.decoded_tape[i] = 0;
+          continue;
         }
         v = dict[off];
         if (wide) v |= uint64_t(dict[off + 1]) << 32;
@@ -210,8 +209,6 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
   uintptr_t vectors = reinterpret_cast<uintptr_t>(args->bits0) |
                       reinterpret_cast<uintptr_t>(args->bits1) |
                       reinterpret_cast<uintptr_t>(args->ram_trace) |
-                      reinterpret_cast<uintptr_t>(args->digits_lo) |
-                      reinterpret_cast<uintptr_t>(args->digits_hi) |
                       reinterpret_cast<uintptr_t>(args->index);
   for (auto* ptr : args->words) vectors |= reinterpret_cast<uintptr_t>(ptr);
   if ((vectors & 31u) != 0) return int(cudaErrorInvalidValue);

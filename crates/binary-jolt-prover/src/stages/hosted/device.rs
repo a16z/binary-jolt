@@ -68,6 +68,8 @@ pub enum HostedDeviceSpec<'a> {
     ),
     ResidentBigintRecord(ResidentBigintRecordSpec),
     ResidentPortLink(ResidentPortLinkSpec<'a>),
+    ResidentRecordCheck(ResidentRecordCheckSpec<'a>),
+    DevicePrefixGather(DevicePrefixGatherSpec<'a>),
 }
 
 /// Resident Xbigint prefix gather descriptor (zero host witness).
@@ -140,6 +142,19 @@ pub struct BridgeCertificateSpec<'a> {
 pub struct RecordCheckSpec<'a> {
     pub reduction: &'a RecordReduction,
     pub rows: &'a Arc<[BitsRow]>,
+}
+
+/// Device-resident M pointer certificate with no host `BitsRow` backing.
+pub struct ResidentRecordCheckSpec<'a> {
+    pub reduction: &'a RecordReduction,
+    pub row_count: usize,
+}
+
+/// Device-resident M prefix gather whose native column lives only on device.
+pub struct DevicePrefixGatherSpec<'a> {
+    pub gather: &'a SourceGather,
+    pub record_cycles: &'a [usize],
+    pub trace_cycles: usize,
 }
 
 /// A factor's stored prefix and constant tail. The final factor holds the

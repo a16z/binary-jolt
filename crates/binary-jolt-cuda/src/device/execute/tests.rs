@@ -15,6 +15,9 @@ use super::{
     ExecSidecarPortRaw, ExecStats, PackedRecords, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
 };
 
+#[cfg(feature = "test-utils")]
+use super::{read_exec_raw_sidecars, ExecArena, ExecFaultCode, ExecUploadedChunk};
+
 fn full_config() -> Configuration {
     Configuration::RV64I
         .with(Addon::M)
@@ -361,7 +364,7 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
     let mut dummy_u64 = 0_u64;
     let mut dummy_fault = ExecFault::default();
     let mut dummy_stats = ExecStats::default();
-    let mut ptrs = ExecLaunchPointers {
+    let ptrs = ExecLaunchPointers {
         program: &raw const dummy_inst,
         checkpoints: &raw const dummy_ckpt,
         segments: &raw const dummy_seg,
@@ -374,8 +377,6 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
         fault: &raw mut dummy_fault,
         stats: &raw mut dummy_stats,
         words: [&raw mut dummy_u64; EXEC_WORDS],
-        digits_lo: &raw mut dummy_u64,
-        digits_hi: &raw mut dummy_u64,
         index: &raw mut dummy_u32,
         ram_trace: &raw mut dummy_u64,
         bits0: &raw mut dummy_u64,
@@ -391,9 +392,12 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
         build_exec_args(&other_prog, &valid, &ptrs),
         Err(ExecError::Geometry("chunk does not match program"))
     ));
-    ptrs.digits_lo = ptr::null_mut();
-    ptrs.digits_hi = ptr::null_mut();
-    assert!(build_exec_args(&prog, &valid, &ptrs).is_ok());
+    assert_eq!(
+        build_exec_args(&prog, &valid, &ptrs)
+            .unwrap()
+            .reserved_words,
+        [0; 2]
+    );
 
     let prepared = ExecPreparedChunk::pack(&prog, base_spec()).unwrap();
     assert_eq!(prepared.admitted_rows(), 4);
@@ -661,7 +665,6 @@ fn port_unpacking_and_selector_finalization() {
 )]
 fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use std::collections::HashMap;
-    use std::env;
 
     use binary_jolt_arith::{straddle::kind_code, BitsBuilder, TraceExponent};
     use binary_jolt_isa::DecodeMode;
@@ -688,24 +691,24 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
     use tracer::emulator::elf_analyzer::test_elf::{build_elf64, StrtabOrder};
 
     use super::{
-        DeviceBinaryOp, DeviceExecutor, DeviceMOp, DeviceStraddle, ExecFaultCode, ExecRunOutput,
-        BINARY_KIND_CARRYLESS, BINARY_KIND_GF,
+        read_committed_sheet, DeviceBinaryOp, DeviceMOp, DeviceStraddle, BINARY_KIND_CARRYLESS,
+        BINARY_KIND_GF,
     };
-    use crate::device::ffi::{ERROR_INSUFFICIENT_DRIVER, ERROR_NO_DEVICE};
 
-    fn check_rows<D: DigitWord>(reader: CycleReader<'_, D>, out: &ExecRunOutput, cycles: usize) {
+    fn check_rows<D: DigitWord>(reader: CycleReader<'_, D>, arena: &ExecArena, cycles: usize) {
+        let words: [Vec<u64>; EXEC_WORDS] =
+            std::array::from_fn(|col| arena.word_table(col).unwrap().to_host().unwrap());
+        let index = arena.index_table().to_host().unwrap();
+        let ram_trace = arena.ram_trace_table().to_host().unwrap();
         let mut expected = vec![[0; EXEC_WORDS]; cycles];
         reader.trace_words_into(0, &mut expected).unwrap();
         for (cycle, row) in expected.iter().enumerate() {
-            let actual = out.words.each_ref().map(|column| column[cycle]);
+            let actual = words.each_ref().map(|column| column[cycle]);
             assert_eq!(actual, *row, "trace words at cycle {cycle}");
-            assert_eq!(
-                Some(u64::from(out.index[cycle])),
-                reader.bytecode_index(cycle)
-            );
+            assert_eq!(Some(u64::from(index[cycle])), reader.bytecode_index(cycle));
             let fetch = reader.port_fetch(cycle).unwrap();
             let ram = fetch.ram_index | (u64::from(fetch.variant.is_store()) << 63);
-            assert_eq!(out.ram_trace[cycle], ram, "RAM trace at cycle {cycle}");
+            assert_eq!(ram_trace[cycle], ram, "RAM trace at cycle {cycle}");
         }
     }
 
@@ -929,7 +932,7 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
         .collect();
     let stall = CycleFacts::stall(&bc, end_pc).unwrap();
     let pad = prog.build_padding(&bc, &stall, wz).unwrap();
-    let mut chunk = ExecChunkInput::new(
+    let mut prepared = ExecPreparedChunk::pack(
         &prog,
         ExecChunkSpec {
             checkpoints: ckpts,
@@ -1050,44 +1053,283 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             native.push(bits);
         }
     }
-    let executor = match DeviceExecutor::new(0) {
-        Err(ExecError::Cuda { status, .. })
-            if matches!(status, ERROR_NO_DEVICE | ERROR_INSUFFICIENT_DRIVER)
-                && env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none() =>
+    let Some(arena) = fixture_arena(&prog, &prepared) else {
+        return;
+    };
+    let uploaded = run_fixture(&arena, &prog, &prepared, ExecFaultCode::None);
+    match w.reader() {
+        WitnessReader::Narrow(r) => check_rows(r, &arena, cycles),
+        WitnessReader::Wide(r) => check_rows(r, &arena, cycles),
+    }
+    for (sheet, expected) in native.chunks_exact(cycles).enumerate() {
+        let bits =
+            read_committed_sheet(arena.ctx(), arena.committed_rows_table(), sheet, cycles).unwrap();
+        assert_eq!(bits, expected);
+    }
+    let raw = read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table()).unwrap();
+    assert_eq!(raw.m_ops, exp_m);
+    assert_eq!(raw.straddles, exp_str);
+    assert_eq!(raw.binary_ops, exp_bin);
+    let selectors = prepared
+        .finalize_selector_counts(raw.raw_selectors)
+        .unwrap();
+    assert_eq!(selectors.counts, *w.variant_cycles());
+    let (calls, pre_words) = prepared.unpack_port_sidecars(&raw.raw_ports).unwrap();
+    let got_ports: Vec<_> = calls
+        .iter()
+        .map(|c| port_call_to_port_cycle(c, &pre_words, &post).unwrap())
+        .collect();
+    assert_eq!(got_ports, exec.ports);
+    drop(uploaded);
+
+    assert!(prepared
+        .chunk_mut_for_test()
+        .shrink_segment_m_end_for_test(1));
+    drop(run_fixture(
+        &arena,
+        &prog,
+        &prepared,
+        ExecFaultCode::SidecarOverflow,
+    ));
+    drop(arena);
+    check_word_zero(&exec.ports[0].ports[0].pre_words, &post[..25]);
+}
+
+#[cfg(feature = "test-utils")]
+#[expect(
+    clippy::unwrap_used,
+    reason = "fail on all errors except a missing optional test device"
+)]
+fn fixture_arena(program: &ExecProgram, prepared: &ExecPreparedChunk) -> Option<ExecArena> {
+    use crate::device::error::GpuError;
+    use std::env;
+
+    let arena = match ExecArena::new(
+        0,
+        prepared.cycles() as usize,
+        program.zicclsm(),
+        program.two_sheets(),
+        program.resident_bytes(),
+        prepared.scratch_bytes(),
+    ) {
+        Err(ExecError::Gpu(GpuError::NoDevice(_)))
+            if env::var_os("BINARY_JOLT_REQUIRE_GPU").is_none() =>
         {
-            return;
+            return None
         }
         result => result.unwrap(),
     };
-    let out = executor.run_chunk(&prog, &chunk, 1).unwrap();
-    match w.reader() {
-        WitnessReader::Narrow(r) => check_rows(r, &out, cycles),
-        WitnessReader::Wide(r) => check_rows(r, &out, cycles),
-    }
-    assert_eq!(out.bits0.as_slice(), &native[..cycles]);
-    if prog.two_sheets() {
-        assert_eq!(out.bits1.as_slice(), &native[cycles..2 * cycles]);
-    }
-    assert_eq!(out.sidecars.m_ops, exp_m);
-    assert_eq!(out.sidecars.straddles, exp_str);
-    assert_eq!(out.sidecars.binary_ops, exp_bin);
-    assert_eq!(out.sidecars.selectors.counts, *w.variant_cycles());
-    let got_ports: Vec<_> = out
-        .sidecars
-        .port_calls
-        .iter()
-        .map(|c| port_call_to_port_cycle(c, &out.sidecars.port_pre_words, &post).unwrap())
-        .collect();
-    assert_eq!(got_ports, exec.ports);
+    program
+        .upload_resident(arena.ctx(), arena.program_table())
+        .unwrap();
+    Some(arena)
+}
 
-    assert!(chunk.shrink_segment_m_end_for_test(1));
-    assert!(matches!(
-        executor.run_chunk(&prog, &chunk, 1),
-        Err(ExecError::Fault {
-            code: Some(ExecFaultCode::SidecarOverflow),
-            ..
-        })
-    ));
+#[cfg(feature = "test-utils")]
+#[expect(
+    clippy::unwrap_used,
+    reason = "test launches one chunk and checks its sticky fault and coverage"
+)]
+fn run_fixture(
+    arena: &ExecArena,
+    program: &ExecProgram,
+    prepared: &ExecPreparedChunk,
+    expected: ExecFaultCode,
+) -> ExecUploadedChunk {
+    use super::{
+        execute_segments_on_context, poison_exec_outputs, read_exec_status, upload_exec_chunk,
+    };
+
+    let ctx = arena.ctx();
+    let scratch = arena.scratch_table();
+    let uploaded = upload_exec_chunk(ctx, prepared, scratch).unwrap();
+    assert!(upload_exec_chunk(ctx, prepared, scratch).is_err());
+    let outputs = arena.outputs();
+    poison_exec_outputs(ctx, program, &uploaded, &outputs, 0xa5).unwrap();
+    execute_segments_on_context(
+        ctx,
+        program,
+        arena.program_table(),
+        prepared,
+        &uploaded,
+        &outputs,
+    )
+    .unwrap();
+    let (fault, stats) = read_exec_status(ctx, &uploaded, scratch).unwrap();
+    assert_eq!(
+        ExecFaultCode::from_raw(fault.code),
+        Some(expected),
+        "{fault:?}"
+    );
+    if expected == ExecFaultCode::None {
+        assert_eq!(stats.covered_rows, u64::from(prepared.admitted_rows()));
+        assert_eq!(stats.covered_segments, prepared.segment_count() as u64);
+    }
+    uploaded
+}
+
+// Real guest ports start above the I/O aperture. Relocate the traced KeccakF
+// input and output to RAM word zero to exercise the replay checkpoint update.
+#[cfg(feature = "test-utils")]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "known two-word store and 25-word port in an eight-cycle fixture"
+)]
+fn check_word_zero(pre: &[u64], post: &[u64]) {
+    use super::tape::corrupt_header_for_test;
+
+    const BASE: u64 = 0x1000;
+    const LOWEST: u64 = 0x8000_0000;
+    const PREFIX: u64 = 8191;
+    let layout = Layout::new_with_configuration(5, 16, LOWEST, full_config()).unwrap();
+    let mut rows: Vec<_> = (0..8)
+        .map(|i| row_at(BASE, i, Variant::NOOP, 0, 0, 0, 0))
+        .collect();
+    rows[3] = row_at(BASE, 3, Variant::SH, 0, 0, 1, 7);
+    rows[5] = BytecodeRow {
+        call: Some(MemoryCall::Keccak(KeccakCall::KeccakF)),
+        ..row_at(BASE, 5, Variant::ADVICE, 10, 0, 0, 0)
+    };
+    let bc = Bytecode::with_rows_for_test(rows, &layout)
+        .with_continuations()
+        .unwrap();
+    let domains = ExecRecordDomains {
+        starts: vec![(BASE + 20, Some(2))],
+        straddles: [1; RecordType::STRADDLE_CLASSES],
+        count: 3,
+    };
+    let program = ExecProgram::build(&bc, &layout, &domains).unwrap();
+    let filler = CycleFacts {
+        bytecode_index: bc.pad_index().unwrap() as u32,
+        next_pc: bc.pad_pc().unwrap(),
+        ..CycleFacts::default()
+    };
+    let pad = program.build_padding(&bc, &filler, post[0]).unwrap();
+    let mut slot = None;
+    for (start, changed) in [(0_u64, 0xaa_u64), (1, 0x55)] {
+        let active = 7 - start;
+        let store = 3 - start;
+        let port = 5 - start;
+        let delta = [changed << 56, changed];
+        let before = [pre[0] ^ delta[0], pre[1] ^ delta[1]];
+        // The first store operand occupies the last possible wide literal
+        // (u32 offset 16,382). Its neighbor starts the partial decode tile.
+        let mut tape: Vec<_> = (0..PREFIX).map(|i| u64::MAX - i).collect();
+        tape.extend(before);
+        tape.extend_from_slice(pre);
+        let mut registers = [0; 32];
+        registers[0] = (pre[0] >> 56) | ((pre[1] & 0xff) << 8);
+        registers[9] = LOWEST;
+        let ckpt = |row, tape_cursor, word_zero| ExecCheckpoint {
+            registers,
+            pc: BASE + 4 * (start + row),
+            row,
+            tape_cursor,
+            word_zero,
+        };
+        let end = tape.len() as u64;
+        let checkpoints = vec![
+            ckpt(0, PREFIX, before[0]),
+            ckpt(store + 1, PREFIX + 2, pre[0]),
+            ckpt(port + 1, end, post[0]),
+            ckpt(active, end, post[0]),
+        ];
+        let segments = (0..3)
+            .map(|i| ExecSegmentSpec {
+                entry_ckpt: i,
+                exit_ckpt: i + 1,
+                port_start: u32::from(i == 2),
+                port_end: u32::from(i >= 1),
+                rec_span: ExecRecordSpan {
+                    start: i,
+                    end: (i + 1).min(2),
+                    total: u32::from(i < 2),
+                },
+            })
+            .collect();
+        let mut prepared = ExecPreparedChunk::pack(
+            &program,
+            ExecChunkSpec {
+                checkpoints,
+                segments,
+                tape,
+                tape_origin: 0,
+                ports: vec![ExecPortRecord {
+                    cycle: port,
+                    post_start: 0,
+                    post_count: 25,
+                }],
+                post_words: post.to_vec(),
+                expected_records: vec![
+                    ExecRecordExpect {
+                        domain: 1,
+                        count: 1,
+                    },
+                    ExecRecordExpect {
+                        domain: 2,
+                        count: 1,
+                    },
+                ],
+                planned_rows: active as u32,
+                cycles: 8,
+                max_segment_rows: 4,
+                padding: Some(pad.clone()),
+            },
+        )
+        .unwrap();
+        let arena = slot.get_or_insert_with(|| fixture_arena(&program, &prepared).unwrap());
+        let uploaded = run_fixture(arena, &program, &prepared, ExecFaultCode::None);
+        let raw = read_exec_raw_sidecars(arena.ctx(), &uploaded, arena.scratch_table()).unwrap();
+        assert_eq!(raw.straddles.len(), 1);
+        let straddle = raw.straddles[0];
+        assert_eq!(
+            (straddle.ram_index, straddle.offset, straddle.cycle),
+            (0, 7, store as u32)
+        );
+        assert_eq!((straddle.pre, straddle.delta), (before, delta));
+        let call = prepared
+            .unpack_port_sidecar_entry(&raw.raw_ports[0])
+            .unwrap();
+        assert_eq!(call.ports[0].first_address, LOWEST);
+        assert_eq!(call.ports[0].pre_words, pre);
+        let column = |n| arena.word_table(n).unwrap().to_host().unwrap();
+        let ram = column(3);
+        let addr = column(6);
+        let ft = column(7);
+        let index = arena.index_table().to_host().unwrap();
+        for i in 0..8 {
+            let pc_index = start + i as u64;
+            assert_eq!(
+                ram[i],
+                match pc_index {
+                    0..=3 => before[0],
+                    4..=5 => pre[0],
+                    _ => post[0],
+                }
+            );
+            assert_eq!(addr[i], if pc_index == 4 { 7 } else { 0 });
+            assert_eq!(ft[i], if i < 2 { 0 } else { BASE + 4 * (pc_index - 1) });
+            assert_eq!(
+                index[i],
+                if pc_index < 7 {
+                    pc_index as u32
+                } else {
+                    filler.bytecode_index
+                }
+            );
+        }
+        drop(uploaded);
+        if start == 1 {
+            corrupt_header_for_test(&mut prepared.chunk_mut_for_test().packed_tape);
+            drop(run_fixture(
+                arena,
+                &program,
+                &prepared,
+                ExecFaultCode::Geometry,
+            ));
+        }
+    }
 }
 
 // keep: (d) GPU tape codes must address the last wide pair, reset per group, and cover partial groups.
@@ -1099,7 +1341,8 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
 )]
 fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
     const GROUP: usize = 8192;
-    let pool = super::tape::TapePool::default();
+    use super::tape::TapePool;
+    let pool = TapePool::default();
     assert_eq!(&**super::tape::pack(&pool, &[]).unwrap(), &[0_u64; 0]);
     let mut tape: Vec<u64> = (0..GROUP as u64).map(|i| u64::MAX - i).collect();
     let first_wide = u64::from(u32::MAX) + 1;

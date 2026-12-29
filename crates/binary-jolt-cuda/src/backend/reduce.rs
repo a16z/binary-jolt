@@ -86,7 +86,8 @@ impl CudaSession<'_> {
         if self.shape.has_reduce_cycles() {
             let rows = staged.as_ref().filter(|&rows| holds(rows))?;
             return Some(StagedRows {
-                host: Arc::clone(&rows.host),
+                host: rows.host.clone(),
+                row_count: rows.row_count,
                 claim: rows.claim.share(),
                 owner: Arc::clone(&rows.owner),
             });
@@ -160,7 +161,7 @@ impl CudaSession<'_> {
                     (Some(family), [member]) => {
                         let log_t = checked.log_T();
                         let tables = &family.tables;
-                        match family_recipes(&rows.host, member.as_ref(), log_t) {
+                        match family_recipes(rows.host.as_deref(), member.as_ref(), log_t) {
                             Ok((drawn, recipes))
                                 if drawn.log_committed_sheets()
                                     == checked.families().placement().log_committed_sheets()
@@ -179,7 +180,7 @@ impl CudaSession<'_> {
                                         trial.integer_prover_transcript(),
                                     )?;
                                 }
-                                match build_family_program(tables, &rows.host, drawn, recipes) {
+                                match build_family_program(tables, rows.row_count, drawn, recipes) {
                                     Ok(program) => Some((
                                         &family.schedule,
                                         Some((tables, program)),
@@ -226,7 +227,7 @@ impl CudaSession<'_> {
             }
             return Err(self.fail_device_stage(BATCH));
         };
-        let rows_handle = ResidentTraceRows::new(&self.context, &rows.claim, rows.host.len())
+        let rows_handle = ResidentTraceRows::new(&self.context, &rows.claim, rows.row_count)
             .map_err(device_error)?;
         let head = CyclesLayout::head(&inputs, &challenges)?;
         let family_claim = witness_family.map(FamilyMember::input_claim);
@@ -238,7 +239,6 @@ impl CudaSession<'_> {
             schedule,
             &native,
             &rows_handle,
-            &rows.host,
             family.as_ref().map(|(tables, program)| (*tables, program)),
             transcript,
             &values,
@@ -351,7 +351,6 @@ impl CudaSession<'_> {
             .reduce_layouts_for(checked.families())
             .cycles
             .as_ref()?;
-        let native = inputs.witness.bits().ok()?;
         if !layout.admits(
             checked.layout(),
             checked.log_T(),
@@ -359,15 +358,18 @@ impl CudaSession<'_> {
         ) {
             return None;
         }
+        let total_rows =
+            1_usize.checked_shl(u32::try_from(checked.families().placement().log_rows()).ok()?)?;
         let staged = self.staged.lock().unwrap_or_else(PoisonError::into_inner);
-        let rows = staged
-            .as_ref()
-            .filter(|rows| rows.holds(self.context.whir_workspace(), native))?;
+        let rows = staged.as_ref().filter(|rows| {
+            rows.holds_witness(self.context.whir_workspace(), inputs.witness, total_rows)
+        })?;
         Some((
             layout,
             ReductionRows {
                 claim: rows.claim.share(),
-                host: Arc::clone(&rows.host),
+                host: rows.host.clone(),
+                row_count: rows.row_count,
             },
         ))
     }
@@ -392,7 +394,7 @@ impl CudaSession<'_> {
         };
         let head = CyclesLayout::head(inputs, challenges)?;
         let values = schedule.values(&head, Some(family_claim), translated)?;
-        let rows_handle = ResidentTraceRows::new(&self.context, &rows.claim, rows.host.len())
+        let rows_handle = ResidentTraceRows::new(&self.context, &rows.claim, rows.row_count)
             .map_err(device_error)?;
         // Drop any lingering expanded trace before leasing REDUCE_CYCLES arena tables.
         self.context.whir_workspace().overwriting_expansion(|| {
@@ -413,7 +415,6 @@ impl CudaSession<'_> {
         schedule: &CyclesSchedule,
         native: &NativesInputs<'_>,
         rows: &ResidentTraceRows<'_>,
-        host_rows: &[BitsRow],
         family: Option<(&FamilyDeclaration, &FamilyProgram)>,
         transcript: &BinaryJoltTranscript,
         values: &Values,
@@ -463,7 +464,6 @@ impl CudaSession<'_> {
                     .map_err(device_error)?
             };
             drop(span);
-            let _ = host_rows;
             let start = EndState::capture(transcript)
                 .map_err(|kind| device_error(ScheduleError::Op { op_index: 0, kind }))?;
             prepared.run(&start, values).map_err(device_error)
@@ -473,7 +473,8 @@ impl CudaSession<'_> {
 
 struct ReductionRows {
     claim: RowsClaim,
-    host: Arc<[BitsRow]>,
+    host: Option<Arc<[BitsRow]>>,
+    row_count: usize,
 }
 
 // The host hook exposes the recipes only after the shared draws. On the
@@ -494,7 +495,7 @@ fn stage_prelude<T: PreparedTranscript, R>(
 }
 
 fn family_recipes<'a>(
-    rows: &[BitsRow],
+    rows: Option<&[BitsRow]>,
     member: &'a dyn HostedProver,
     log_t: usize,
 ) -> Result<(&'a FamilyMember, &'a [FamilyBankRecipe]), ScheduleError> {
@@ -511,13 +512,15 @@ fn family_recipes<'a>(
 
 fn build_family_program(
     declaration: &FamilyDeclaration,
-    rows: &[BitsRow],
+    row_count: usize,
     drawn: &FamilyMember,
     recipes: &[FamilyBankRecipe],
 ) -> Result<FamilyProgram, ScheduleError> {
     let _span = tracing::info_span!("cuda.reduce_cycles.family_program").entered();
     // Admission runs on the trial transcript before acquiring the stage's device tables.
-    let row_fields = size_of_val(rows) / size_of::<F128>();
+    let row_fields = row_count
+        .checked_mul(size_of::<BitsRow>() / size_of::<F128>())
+        .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
     declaration
         .program(drawn, recipes, row_fields)
         .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))
@@ -533,7 +536,7 @@ fn has_resident_family(hosted: &[Box<dyn HostedProver>]) -> bool {
 }
 
 fn family_spec<'a>(
-    rows: &[BitsRow],
+    rows: Option<&[BitsRow]>,
     member: &'a dyn HostedProver,
     log_t: usize,
 ) -> Option<FamilyReductionSpec<'a>> {
@@ -544,7 +547,7 @@ fn family_spec<'a>(
         return None;
     };
     if let Some(spec_rows) = spec.rows {
-        if !ptr::eq(spec_rows, rows) {
+        if !rows.is_some_and(|host| ptr::eq(spec_rows, host)) {
             return None;
         }
     }

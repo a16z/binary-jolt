@@ -183,6 +183,8 @@ pub enum SharedBitzSource<'a> {
     },
     /// Device-resident prepared source without host witness tables.
     Resident(&'a ResidentRowHandle),
+    /// Device-resident strict BitZ front without host witness tables.
+    Device,
 }
 
 /// Scoped adapter pairing an arithmetic source with an optional shared-tick
@@ -217,7 +219,9 @@ impl<'a> SharedBitzAdapter<'a> {
     pub fn resident_handle(&self) -> Option<&'a ResidentRowHandle> {
         match self.source {
             SharedBitzSource::Resident(handle) => Some(handle),
-            SharedBitzSource::Prepared(_) | SharedBitzSource::Bigint { .. } => None,
+            SharedBitzSource::Prepared(_)
+            | SharedBitzSource::Bigint { .. }
+            | SharedBitzSource::Device => None,
         }
     }
 
@@ -271,6 +275,12 @@ impl<'a> SharedBitzAdapter<'a> {
                 Err(BinaryJoltProverError::Device(Box::new(IoError::new(
                     ErrorKind::Unsupported,
                     "CPU backend cannot prove a resident BitZ handle",
+                ))))
+            }
+            (SharedBitzSource::Device, _) => {
+                Err(BinaryJoltProverError::Device(Box::new(IoError::new(
+                    ErrorKind::Unsupported,
+                    "CPU backend cannot prove a device BitZ front",
                 ))))
             }
             (SharedBitzSource::Prepared(slot), Some(chain)) => {
@@ -342,4 +352,6 @@ pub enum BitzInput<'a> {
     /// Keccak chain cursor or a device-resident [`ResidentRowHandle`].
     #[cfg(not(target_os = "zkvm"))]
     Shared(SharedBitzAdapter<'a>),
+    /// Device-resident strict BitZ front without host witness tables.
+    Device,
 }
