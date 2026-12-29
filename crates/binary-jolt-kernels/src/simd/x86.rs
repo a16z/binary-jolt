@@ -231,10 +231,13 @@ macro_rules! narrow_backend {
     };
 }
 
+/// Multiplies each 128-bit lane by `x^SHL`; `SHR` is `64 - SHL`. One fold of the
+/// carry suffices while `SHL <= 57`, so that `carry * 0x87` fits in one word.
 #[target_feature(enable = "avx512f,avx512bw,avx512vl")]
 #[inline]
-fn mul_x_256(v: __m256i) -> __m256i {
-    let carries = _mm256_srli_epi64::<63>(v);
+fn mul_x_pow_256<const SHL: i32, const SHR: i32>(v: __m256i) -> __m256i {
+    const { assert!(SHL + SHR == 64 && SHL <= 57) };
+    let carries = _mm256_srli_epi64::<SHR>(v);
     let wrap = _mm256_srli_si256::<8>(carries);
     let taps = _mm256_ternarylogic_epi64::<0x96>(
         _mm256_xor_si256(wrap, _mm256_slli_epi64::<1>(wrap)),
@@ -242,24 +245,7 @@ fn mul_x_256(v: __m256i) -> __m256i {
         _mm256_slli_epi64::<7>(wrap),
     );
     _mm256_ternarylogic_epi64::<0x96>(
-        _mm256_slli_epi64::<1>(v),
-        _mm256_slli_si256::<8>(carries),
-        taps,
-    )
-}
-
-#[target_feature(enable = "avx512f,avx512bw,avx512vl")]
-#[inline]
-fn mul_x2_256(v: __m256i) -> __m256i {
-    let carries = _mm256_srli_epi64::<62>(v);
-    let wrap = _mm256_srli_si256::<8>(carries);
-    let taps = _mm256_ternarylogic_epi64::<0x96>(
-        _mm256_xor_si256(wrap, _mm256_slli_epi64::<1>(wrap)),
-        _mm256_slli_epi64::<2>(wrap),
-        _mm256_slli_epi64::<7>(wrap),
-    );
-    _mm256_ternarylogic_epi64::<0x96>(
-        _mm256_slli_epi64::<2>(v),
+        _mm256_slli_epi64::<SHL>(v),
         _mm256_slli_si256::<8>(carries),
         taps,
     )
@@ -277,10 +263,12 @@ macro_rules! wide_backend {
             };
             kernels::implement!($features, __m512i, 4, $reduce);
 
-            /// Returns rows `a` and `b` with `a[i] * b[i]` equal to `weight` times the product,
-            /// over the four lanes, of the `i`-th evaluation of the line through `low[lane]` and
-            /// `high[lane]`. Multiplying `weight` into lane 0 first takes two 4-wide products;
-            /// scaling the unweighted result takes three.
+            /// Returns rows `a` and `b` with `a[i] * b[i]` equal to `weight` times node `i` of the
+            /// product tree's `product_evals(low, low + high, endpoint)`. Over the four lanes,
+            /// node 0 multiplies the endpoint values (`high` if `endpoint_one`, else `low`),
+            /// node 1 the slopes, and nodes 2 and 3 the values at `x` and `x + 1`. Multiplying
+            /// `weight` into lane 0 first takes two 4-wide products; scaling the unweighted
+            /// result takes three.
             #[inline]
             #[target_feature(enable = $features)]
             pub(super) fn weighted_pair_evals(
@@ -344,8 +332,11 @@ macro_rules! wide_backend {
                 let delta_wq = _mm256_xor_si256(p00_wq, p11_wq);
                 let p1_wq = _mm256_xor_si256(delta_wq, p2_wq);
                 let at_wq = if endpoint_one { p11_wq } else { p00_wq };
-                let two_wq =
-                    _mm256_ternarylogic_epi64::<0x96>(p00_wq, mul_x_256(p1_wq), mul_x2_256(p2_wq));
+                let two_wq = _mm256_ternarylogic_epi64::<0x96>(
+                    p00_wq,
+                    mul_x_pow_256::<1, 63>(p1_wq),
+                    mul_x_pow_256::<2, 62>(p2_wq),
+                );
                 let three_wq = _mm256_xor_si256(two_wq, delta_wq);
 
                 let lo_w = _mm256_permute2x128_si256::<0x20>(at_wq, p2_wq);

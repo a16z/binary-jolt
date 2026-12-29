@@ -112,7 +112,7 @@ fn fields_and_ragged_scans_match_scalar() {
     check!(gfni, wide() && is_x86_feature_detected!("gfni"));
 }
 
-// keep: (c) Wide AVX-512 weighted_pair_evals matches scalar product_evals scaled by weight.
+// keep: (c) Wide AVX-512 weighted_pair_evals factors multiply to the weighted scalar node products.
 #[test]
 fn weighted_pair_evals_matches_scalar() {
     let mut seed = 0x243f_6a88_85a3_08d3_1319_8a2e_0370_7344_u128;
