@@ -100,6 +100,18 @@ impl AuxRoot {
     }
 }
 
+/// A certified S3 row of the BitZ auxiliary source (`specs/zk-whir.md`, "Search inputs"):
+/// a source of `2^log_capacity` bits at rate `2^-rate_log`, its exact closing bytes and its
+/// initial symbol bytes `Z`. The rows are listed in rank order.
+#[cfg(any(test, feature = "test-utils"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuxiliaryRow {
+    pub log_capacity: u8,
+    pub rate_log: u8,
+    pub closing: ExpectedBytes,
+    pub symbol_bytes: u64,
+}
+
 /// P6's rate for one root of `2^log_capacity` bits: `(rate_log, closing, symbol bytes)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RateChoice {
@@ -126,14 +138,11 @@ fn closing(log_capacity: u8, rate_log: u8) -> Result<ExpectedBytes, PlanError> {
     opening.add_whole(64 + reduction)
 }
 
-/// P6 for one root: rates `2^-1` down to `2^-r_top`, where `r_top` is the largest r whose
-/// initial symbols `B 2^r / 8` fit `AUX_SYMBOL_TARGET`, clamped to
-/// `[aux_rate_log_floor, AUX_RATE_LOG_MAX]`; among those whose symbols fit `AUX_SYMBOL_CAP`,
-/// the least closing bytes, ties to the higher rate. `None` when no rate fits the cap.
-pub(super) fn choose_rate(
-    log_capacity: u8,
-    version: &BitzVersion,
-) -> Result<Option<RateChoice>, PlanError> {
+/// P6's rates for one root of `2^log_capacity` bits, as `(rate_log, symbol bytes)`: `2^-1`
+/// down to `2^-r_top`, where `r_top` is the largest r whose initial symbols `B 2^r / 8` fit
+/// `AUX_SYMBOL_TARGET`, clamped to `[aux_rate_log_floor, AUX_RATE_LOG_MAX]`, keeping those
+/// whose symbols fit `AUX_SYMBOL_CAP`.
+pub fn aux_rates(log_capacity: u8, version: &BitzVersion) -> Result<Vec<(u8, u64)>, PlanError> {
     let capacity = 1u128
         .checked_shl(u32::from(log_capacity))
         .ok_or(PlanError::Overflow)?;
@@ -143,13 +152,25 @@ pub(super) fn choose_rate(
     let top = fill
         .max(i64::from(version.aux_rate_log_floor))
         .min(i64::from(version.aux_rate_log_max)) as u8;
-    let mut best: Option<RateChoice> = None;
+    let mut rates = Vec::new();
     for rate_log in 1..=top {
         let symbol_bytes =
             u64::try_from((capacity << rate_log) / 8).map_err(|_| PlanError::Overflow)?;
-        if symbol_bytes > version.aux_symbol_cap {
-            continue;
+        if symbol_bytes <= version.aux_symbol_cap {
+            rates.push((rate_log, symbol_bytes));
         }
+    }
+    Ok(rates)
+}
+
+/// P6 for one root: among [`aux_rates`], the least closing bytes, ties to the higher rate.
+/// `None` when no rate fits the cap.
+pub(super) fn choose_rate(
+    log_capacity: u8,
+    version: &BitzVersion,
+) -> Result<Option<RateChoice>, PlanError> {
+    let mut best: Option<RateChoice> = None;
+    for (rate_log, symbol_bytes) in aux_rates(log_capacity, version)? {
         let closing = closing(log_capacity, rate_log)?;
         if best.is_none_or(|b| closing < b.closing) {
             best = Some(RateChoice {

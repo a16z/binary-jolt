@@ -11,6 +11,7 @@ use num::One;
 use rayon::prelude::*;
 use thiserror::Error;
 
+use binary_jolt_verifier::bitz::plan::{aux_rates, BitzVersion};
 use binary_jolt_verifier::whir::params::LevelKind;
 
 use crate::bounds::{affine_mca_at, johnson};
@@ -180,7 +181,10 @@ pub fn verify_row(recorded: &RecordedRow) -> Result<Row, CertificateError> {
         mu == recorded.id.mu() && role == recorded.id.role() && !levels.is_empty(),
         || "mu, role or levels".into(),
     )?;
-    let private = matches!(recorded.id, RowId::Private { .. });
+    let private = matches!(
+        recorded.id,
+        RowId::Private { .. } | RowId::PrivateAuxiliary { .. }
+    );
     check.ensure(
         levels.iter().enumerate().all(|(i, v)| {
             v.lanes
@@ -268,28 +272,32 @@ pub fn verify_row(recorded: &RecordedRow) -> Result<Row, CertificateError> {
 
 /// The soundness and hiding account of a certified private row.
 pub struct PrivateBounds {
-    /// `floor(1000 kappa_avg)` composed with every public front end at `v = 2^21`.
-    pub kappa_milli: u64,
+    /// `floor(1000 kappa_avg)` composed with every public front end at `v = 2^21`; `None`
+    /// for an auxiliary row, which no front end opens alone.
+    pub kappa_milli: Option<u64>,
     /// `-log2` of the unopened-leaf hiding term, rounded down.
     pub hiding_bits: u64,
 }
 
-/// Certifies a recorded private row: its identity, its level-0 carry, rate and shrink
-/// `(1, 2)`, its decisions replayed through [`verify_row`], its composition with every
+/// Certifies a recorded private row: its identity, its level-0 carry, rate and shrink,
+/// its decisions replayed through [`verify_row`], a trace row's composition with every
 /// clear public front end to the book's floor, and its unopened-leaf term at
 /// `t_S = 2^128` Merkle queries within `2^-128`. That term belongs to the per-query
 /// hiding account `Adv(Q) <= Q / 2^128`, and this ceiling is stricter than the per-query
 /// target needs. The root and duplex terms join it when the full account is certified
 /// (milestone M8).
 fn certify_recorded(recorded: &RecordedRow) -> Result<(Row, PrivateBounds), CertificateError> {
-    let RowId::Private {
-        t, carry, sheets, ..
-    } = recorded.id
-    else {
-        return Err(CertificateError {
-            row: recorded.id,
-            what: "not a private row".into(),
-        });
+    let (carry, rows) = match recorded.id {
+        RowId::Private {
+            t, carry, sheets, ..
+        } => (carry, Some(t + sheets)),
+        RowId::PrivateAuxiliary { .. } => (0, None),
+        _ => {
+            return Err(CertificateError {
+                row: recorded.id,
+                what: "not a private row".into(),
+            })
+        }
     };
     let check = Checker { row: recorded.id };
     let levels = &recorded.levels;
@@ -303,10 +311,12 @@ fn certify_recorded(recorded: &RecordedRow) -> Result<(Row, PrivateBounds), Cert
     check_rates(&check, recorded.id, levels)?;
     let row = verify_row(recorded)?;
     // A row on more sheets composes as the clear row of its row exponent does.
-    let (holds, kappa_milli) = public_floor(&row, &public_front_ends(t + sheets));
-    check.ensure(holds, || {
-        format!("public kappa_avg {kappa_milli} / 1000 below the floor")
-    })?;
+    let floor = |rows| {
+        let (holds, milli) = public_floor(&row, &public_front_ends(rows));
+        let below = || format!("public kappa_avg {milli} / 1000 below the floor");
+        check.ensure(holds, below).map(|()| milli)
+    };
+    let kappa_milli = rows.map(floor).transpose()?;
     let ceiling = Dyadic::new(BigUint::one(), 256);
     let leaves = check.require(leaf_hiding(&row).filter(|x| *x <= ceiling), || {
         "a clear level or an unopened-leaf term above 2^-256".into()
@@ -381,10 +391,35 @@ impl CertifiedZk {
     }
 
     /// The least `floor(1000 kappa_avg)` of the public program over every row.
+    /// The BitZ auxiliary rows with their initial symbol bytes `Z`, in S3's rank order
+    /// (`specs/zk-whir.md`, "Search and replay"): by capacity, then expected bytes, then
+    /// total positive grinding bits, then rate.
+    pub fn auxiliary(&self) -> Vec<(&Row, u64)> {
+        let mut rows: Vec<_> = (self.rows.iter())
+            .filter_map(|(row, _)| match row.id {
+                RowId::PrivateAuxiliary { a, rate } => {
+                    let rates = aux_rates(a.try_into().ok()?, &BitzVersion::DEFAULT).ok()?;
+                    let symbols = rates.into_iter().find(|&(r, _)| u32::from(r) == rate)?.1;
+                    Some((row, symbols))
+                }
+                _ => None,
+            })
+            .collect();
+        rows.sort_by_cached_key(|(row, _)| {
+            let bits: u64 = row
+                .opening_phases(false)
+                .iter()
+                .map(|p| u64::from(p.bits))
+                .sum();
+            (row.mu(), row.bytes, bits, rates(row.id))
+        });
+        rows
+    }
+
     pub fn public_kappa_milli(&self) -> u64 {
         self.rows
             .iter()
-            .map(|(_, bounds)| bounds.kappa_milli)
+            .filter_map(|(_, bounds)| bounds.kappa_milli)
             .min()
             .unwrap_or(u64::MAX)
     }
@@ -480,7 +515,7 @@ pub fn check(manifest: &Manifest) -> Result<Certified, ManifestError> {
         RowId::Trace { .. } | RowId::AuxiliaryPricing { .. } => check_trace(manifest, id),
         RowId::Static { b_s } => check_static(manifest, b_s),
         RowId::Snapshot { s } => check_snapshot(manifest, s),
-        RowId::Private { .. } => Err(CertificateError {
+        RowId::Private { .. } | RowId::PrivateAuxiliary { .. } => Err(CertificateError {
             row: id,
             what: "a private row is not a manifest row".into(),
         }),

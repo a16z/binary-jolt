@@ -183,7 +183,7 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
             sheets,
         } = private.id
         else {
-            unreachable!("a certified private row")
+            continue;
         };
         let mode = match sheets {
             0 => mode.name().to_owned(),
@@ -223,7 +223,7 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
             show(&bytes(private.bytes)),
             show(&(bytes(private.bytes) - &clear_fixed)),
             milli(clear_milli),
-            milli(bounds.kappa_milli),
+            bounds.kappa_milli.map_or_else(String::new, milli),
             bounds.hiding_bits,
         );
         let entry = |i: usize, v: &Level| {
@@ -265,6 +265,19 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
     let advice = advice_cells(PRICED_ADVICE_BYTES).ok_or_else(|| ReportError::new("advice"))?;
     let at = |mode| private_trace_carry(1, mode).ok_or_else(|| ReportError::new("carry"));
     let committed = at(CarryMode::Committed)? - at(CarryMode::Public)?;
+    let mut auxiliary =
+        "| rank | a | rate | k | ZK bytes | symbol bytes |\n|--:|--:|--:|:--|--:|--:|\n".to_owned();
+    for (rank, (row, symbols)) in zk.auxiliary().into_iter().enumerate() {
+        let RowId::PrivateAuxiliary { a, rate } = row.id else {
+            unreachable!("an auxiliary row")
+        };
+        let ks: Vec<String> = row.levels.iter().map(|b| b.level.k.to_string()).collect();
+        let (ks, bytes) = (ks.join(","), show(&bytes(row.bytes)));
+        let _ = writeln!(
+            auxiliary,
+            "| {rank} | {a} | {rate} | {ks} | {bytes} | {symbols} |"
+        );
+    }
     Ok(format!(
         "{rows}\nOpening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, \
          paths rounded per level) and on the fixed wire of private rows (8-byte nonces, inferred \
@@ -284,7 +297,9 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \
-         The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).\n"
+         The base charge is 1 + 2L residual units, as at an ordinary level; X bounds |U_star| >= (q - 1)(q - 1 - X).\n\n\
+         The BitZ auxiliary rows in rank order, each a source of 2^a bits on 2^(a-7) cells at \
+         rate 2^-rate with no carry, priced at the padding runs of a one-bit extent:\n\n{auxiliary}"
     ))
 }
 

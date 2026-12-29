@@ -122,12 +122,11 @@ pub fn padding_runs(log_rows: u32, mu: u32, stream_bits: u64) -> Option<Vec<Padd
 /// advised private trace rows price its [`advice_padding_runs`].
 pub const LEAST_ADVICE_BYTES: u64 = 8;
 
-/// The nonempty padding runs of an advice source of `capacity` bytes on its main block of
-/// `2^ADVICE_MU` cells (`specs/zk-whir.md`, "Physical padding"), from the source's start
-/// in increasing bit address: the unused high bits of the last cell that the capacity
-/// fills, then the whole cells after it.
-pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
-    let bits = capacity.checked_mul(8)?;
+/// The nonempty padding runs of a source whose `bits` data bits start at main bit zero on a
+/// main block of `2^mu` cells (`specs/zk-whir.md`, "Physical padding"), in increasing bit
+/// address: the unused high bits of the last cell that the data fills, then the whole cells
+/// after it.
+fn source_padding_runs(bits: u64, mu: u32) -> Option<Vec<PaddingRun>> {
     let cells = bits.div_ceil(128);
     let partial = PaddingRun {
         bits: true,
@@ -137,10 +136,25 @@ pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
     let whole = PaddingRun {
         bits: false,
         start: cells,
-        len: (1u64 << Schedule::ADVICE_MU).checked_sub(cells)?,
+        len: 1u64.checked_shl(mu)?.checked_sub(cells)?,
     };
     let runs = [partial, whole].into_iter().filter(|run| run.len > 0);
     Some(runs.collect())
+}
+
+/// The padding runs of an advice source of `capacity` bytes on its main block of
+/// `2^ADVICE_MU` cells.
+pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
+    source_padding_runs(
+        capacity.checked_mul(8)?,
+        Schedule::ADVICE_MU.try_into().ok()?,
+    )
+}
+
+/// The padding runs that a BitZ auxiliary row prices on a main block of `2^mu` cells: those
+/// of a one-bit extent, which draw the most of each kind at any extent the block holds.
+pub fn priced_auxiliary_runs(mu: u32) -> Option<Vec<PaddingRun>> {
+    source_padding_runs(1, mu)
 }
 
 /// The padding runs that a private trace row of `mode` prices at `log_T` on `2^log_sheets`

@@ -192,6 +192,11 @@ impl Bytes {
         Self { whole, frac }
     }
 
+    /// `(whole, frac)`: the bytes are `whole + frac / 2^128`.
+    pub const fn parts(self) -> (u64, u128) {
+        (self.whole, self.frac)
+    }
+
     /// The whole bytes, rounded up.
     pub fn ceil(self) -> u64 {
         self.whole + u64::from(self.frac > 0)

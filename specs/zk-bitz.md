@@ -979,22 +979,29 @@ reads the table as follows.
 - `S` counts the pieces of `X0`, then `X1..Xf`, `P0..Ph` and `K`: the `X0` pieces plus `D+2`.
   The `X0` piece count comes from S4 and is an input until S4 exists.
 - `a = max(a_0, ceil(log2(128P+r)))` is the first trial capacity of step 4. `P` counts the
-  committed partial columns of both blocks, and `a_0` is the least auxiliary bit capacity
-  exponent that S3 supports. `a_0` is an input until S3 exists.
+  committed partial columns of both blocks, and `a_0` is the least capacity exponent among
+  S3's auxiliary rows (`crates/binary-jolt-planner/src/row.rs::RowId`, `PrivateAuxiliary`).
+  The planner searches those rows from S3's starting limit 17
+  (`crates/binary-jolt-planner/src/search.rs::AUXILIARY_FROM`), and the first supported
+  capacity can be larger. `ceil(log2(128P+r))` stays a lower bound.
 - The GKR row exponent `d` is the least even exponent that covers every forest: the largest
   nonterminal row exponent and `ceil(log2(R+r))` for the merged column. `c` is the largest
   nonterminal column exponent, `v = ceil(log2(2D+1))`, and the layer count is `d/2`.
 - `J` and `T_e` are request inputs, the same for every tuple of a request. A constant `J` is a
   temporary input until the S7 event replay exists, and `T_e` until the sparse checks exist.
-- Until step 4 exists, the caller orders by the provisional key, the key without `score`, `B`,
-  `Z` and the S3 rank. It prunes witness lists and keeps the least provisional key for each
-  value of `r_max`, both stops, both list lengths, `c`, `d/2` and `a`. Both reductions are exact
-  only for the provisional key. Step 4 also reads the partial count `P`, which the sizing in
-  [S3, Sizing and schedule selection](zk-whir.md#sizing-and-schedule-selection) uses. Step 4
-  must therefore select again with `P` in the grouping key and must not take these reduced
-  candidates as final. For example, at 512 MULW records with floor 17 and `Y = [8,8,8,8,8,8]`, the
-  witness lists `[8,8,8,8,8,8,9]` and `[8,9,8,8,8,8,8]` share the class and the work, but `P` is
-  632 or 508, which leaves 391 or 515 whole padding cells and needs 9 or 10 draws.
+- Step 4 reads each tuple's auxiliary row from S3's rows at its capacity `a`: the least
+  `(score, B, Z, rank)` over that capacity's rates. A tuple drops out when S3 has no row at
+  `a`. Version 1 prices each row at the most padding draws its capacity can need, the padding
+  runs of a one-bit extent, so `B` and `Z` depend on `P` only through `a`. The selector keeps
+  the least key for each value of `r_max`, both stops, both list lengths, `c`, `d/2` and `a`,
+  and prunes witness lists by work and the thresholds of `P` where `a` changes. Within such a
+  class the score grows with work alone, so both reductions are exact for the full key and `P`
+  stays out of the grouping key. Pricing the exact draws would need `P` in that key: at 512
+  MULW records with floor 17 and `Y = [8,8,8,8,8,8]`, the witness lists `[8,8,8,8,8,8,9]` and
+  `[8,9,8,8,8,8,8]` share the class and the work, but `P` is 632 or 508, which leaves 391 or
+  515 whole padding cells and needs 9 or 10 draws.
+- `B` is the row's own closing price until S7 frames the wire bytes outside the opening and S3
+  prices the joint closing with the trace and the other sources.
 - The shortened key describes this selector only. The selector does not check the record law.
   Its caller
   `crates/binary-jolt-verifier/src/admission/descriptor/route.rs::RegistrationDescriptor::bitz_zk_schedule`
@@ -1008,9 +1015,9 @@ of its integer reservations with `bitz_zk_schedule`.
 - The selected candidate replaces the clear schedule's prime source, sampler work, work and pad
   levels. The sites, expected grind, bytes and exponentiations remain the clear schedule's
   estimates.
-- The auxiliary root is P6's root for the selected chain, not the provisional pricing. Step 3
-  prices every candidate at the provisional capacity exponent `a = max(17, ceil(log2(128P+r)))`,
-  but the committed root has the chain's own capacity. For one MUL on Xbigint the priced
+- The auxiliary root is P6's root for the selected chain, not S3's priced row. Step 4 prices
+  every candidate at `a = max(a_0, ceil(log2(128P+r)))`, but the committed root has the chain's
+  own capacity. For one MUL on Xbigint the priced
   exponent is 17 and the root's is 13.
 - Prime replay meters work against the selector's work cap (160,000 with Xbigint), not the
   clear cap.
