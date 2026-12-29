@@ -9,7 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{OnceLock, PoisonError, RwLock};
 
 const HEADER: usize = 4;
-const PLAN_CACHE_LIMIT: usize = 32;
+const PLAN_CACHE_LIMIT: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct BankKey {

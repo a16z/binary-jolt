@@ -447,15 +447,15 @@ fn constants_refuse_inconsistent_optional_terms() {
 // keep: (e) standalone layouts exceeding the factor limit are refused and the small-trace bank floor fits the budget
 #[test]
 fn bank_budget_refuses_extreme_layouts() {
-    for (sizes, bytes) in [((20, 20), 92), ((8, 30), 88), ((20, 24), 96)] {
+    for (sizes, bytes) in [((20, 20), 62), ((8, 30), 60), ((20, 24), 64)] {
         let sheet = Layout::new(sizes.0, sizes.1, 0).unwrap();
         let layout = NativesLayout::new(&sheet, 26).unwrap();
         assert_eq!(layout.bank_bytes_per_cycle(), bytes, "{sizes:?}");
         assert_eq!(layout.bank_bytes(), bytes << 26, "{sizes:?}");
     }
-    // Both banks have a two-field stride floor in the four-round path.
+    // Both banks have a two-field stride floor in the five-round path.
     let sheet = Layout::new(20, 20, 0).unwrap();
-    for (log_t, bytes) in (1..=6).zip([1_920, 1_920, 1_920, 1_920, 92 << 5, 92 << 6]) {
+    for (log_t, bytes) in (1..=6).zip([1_920, 1_920, 1_920, 1_920, 62 << 5, 62 << 6]) {
         let layout = NativesLayout::new(&sheet, log_t).unwrap();
         let fields: usize = layout.bank_fields().iter().sum();
         assert_eq!(
@@ -464,7 +464,7 @@ fn bank_budget_refuses_extreme_layouts() {
             "log_t {log_t}"
         );
         assert_eq!(layout.bank_bytes(), bytes, "log_t {log_t}");
-        assert_eq!(layout.bank_bytes_per_cycle(), 92, "log_t {log_t}");
+        assert_eq!(layout.bank_bytes_per_cycle(), 62, "log_t {log_t}");
         let cycles = 1 << log_t.max(BANK_FLOOR_BITS);
         assert!(layout.bank_bytes() <= layout.bank_bytes_per_cycle() * cycles);
         assert!(layout.bank_bytes() <= BANK_BYTES_PER_CYCLE * cycles);

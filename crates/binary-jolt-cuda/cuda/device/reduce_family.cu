@@ -345,7 +345,9 @@ __device__ void rows_chunk(const FamilyArgs& a, const F128Mul& mul, const Job& j
       const unsigned k = t & 63, q = t >> 6;
       F128 acc = zero();
       for (unsigned r = q; r < kChunk; r += kItems) {
-        const uint64_t mask = 0ull - ((shared.words[r] >> k) & 1);
+        const uint64_t w = shared.words[r];
+        if (w == 0) continue;
+        const uint64_t mask = 0ull - ((w >> k) & 1);
         acc = f128_add(acc, F128{shared.eq[r].lo & mask, shared.eq[r].hi & mask});
       }
       shared.part[q][k] = acc;

@@ -46,17 +46,20 @@ __device__ __forceinline__ bool chunk_endpoint(const Args& a, unsigned c, uint64
   return (changes | (anchor & (anchor - 1))) == 0;
 }
 
-// B has at least one row or one byte per factor per cycle. The first
-// field per cycle holds the two half-length Bits legs after binding r0.
-__host__ __device__ inline unsigned projected_digits(unsigned chunks, unsigned mirrors) {
+// Bank B holds at least 32 bytes per cycle during decoding. The first 16 bytes
+// per cycle hold the two half-length Bits legs after binding r0; the remainder
+// holds one-byte projected chunk digits.
+__host__ __device__ inline unsigned projected_digits(unsigned chunks, unsigned mirrors,
+                                                     unsigned decoded) {
   const unsigned factors = kLeading + chunks + mirrors + 4;
-  const unsigned bytes = factors > 32 ? factors : 32;
+  const unsigned bank_bytes = (factors << 4) >> decoded;
+  const unsigned bytes = bank_bytes > 32 ? bank_bytes : 32;
   const unsigned available = bytes - sizeof(F128);
   return chunks < available ? chunks : available;
 }
 
 __device__ __forceinline__ uint8_t* digit_plane(const Args& a, unsigned c) {
-  if (c >= projected_digits(a.chunks, __popc(a.certified))) return nullptr;
+  if (c >= projected_digits(a.chunks, __popc(a.certified), a.decoded)) return nullptr;
   auto* base = reinterpret_cast<uint8_t*>(const_cast<F128*>(a.src));
   return base + ((sizeof(F128) + c) << a.log_t);
 }
@@ -146,22 +149,29 @@ __device__ __forceinline__ bool bound_pair(const Args& a, unsigned c, uint64_t i
 template <int Decoded>
 __device__ __forceinline__ bool projected_endpoint(const Args& a, unsigned c, uint64_t first,
                                                     F128& v, F128& flipped) {
-  static_assert(Decoded == 2 || Decoded == 3);
+  static_assert(Decoded == 2 || Decoded == 3 || Decoded == 4);
   constexpr unsigned span = 1u << Decoded;
-  constexpr uint64_t ones = 0x0101010101010101ULL >> (64 - 8 * span);
+  constexpr uint64_t ones_lo = span == 4 ? 0x01010101ULL : 0x0101010101010101ULL;
+  constexpr uint64_t ones_hi = span == 16 ? 0x0101010101010101ULL : 0ULL;
   const uint8_t* plane = digit_plane(a, c);
-  uint64_t packed = 0;
+  uint64_t lo = 0, hi = 0;
   if (plane) {
     const uint8_t* p = plane + first;
-    if constexpr (span == 4) packed = *reinterpret_cast<const uint32_t*>(p);
-    if constexpr (span == 8) packed = *reinterpret_cast<const uint64_t*>(p);
+    if constexpr (span == 4) lo = *reinterpret_cast<const uint32_t*>(p);
+    if constexpr (span == 8) lo = *reinterpret_cast<const uint64_t*>(p);
+    if constexpr (span == 16) {
+      const ulonglong2 q = *reinterpret_cast<const ulonglong2*>(p);
+      lo = q.x;
+      hi = q.y;
+    }
   }
-  if (!plane || (packed & (ones * kMultiple)))
+  if (!plane || ((lo & (ones_lo * kMultiple)) | (hi & (ones_hi * kMultiple))) != 0)
     return chunk_endpoint<Decoded, 0>(a, c, first, v, flipped);
 
-  const unsigned anchor = packed & 255;
+  const unsigned anchor = lo & 255u;
   const unsigned digits = 1u << a.widths[c];
   const bool flip = certified(a, c);
+  const unsigned stride = source(a).chunk[a.chunks];
   const F128* table = chunk_decode(a, 0) + source(a).chunk[c];
   v = table[0];
   if (flip) flipped = table[digits];
@@ -169,50 +179,68 @@ __device__ __forceinline__ bool projected_endpoint(const Args& a, unsigned c, ui
     v = f128_add(v, table[anchor]);
     if (flip) flipped = f128_add(flipped, table[digits + anchor]);
   }
-  uint64_t changes = packed ^ (ones * anchor);
-  const bool canonical = changes == 0;
-  while (changes) {
-    const unsigned slot = (__ffsll(static_cast<long long>(changes)) - 1) >> 3;
-    const unsigned digit = (packed >> (8 * slot)) & 255;
-    const F128* weighted = table + slot * source(a).chunk[a.chunks];
+  uint64_t changes_lo = lo ^ (ones_lo * anchor);
+  uint64_t changes_hi = span == 16 ? (hi ^ (ones_hi * anchor)) : 0ULL;
+  const bool canonical = (changes_lo | changes_hi) == 0;
+  while (changes_lo) {
+    const unsigned slot = (__ffsll(static_cast<long long>(changes_lo)) - 1) >> 3;
+    const unsigned digit = (lo >> (8 * slot)) & 255u;
+    const F128* weighted = table + slot * stride;
     v = f128_add(v, digit_delta(weighted, anchor, digit));
     if (flip) flipped = f128_add(flipped, digit_delta(weighted + digits, anchor, digit));
-    changes &= ~(uint64_t(255) << (8 * slot));
+    changes_lo &= ~(uint64_t(255) << (8 * slot));
+  }
+  if constexpr (span == 16) {
+    while (changes_hi) {
+      const unsigned slot = (__ffsll(static_cast<long long>(changes_hi)) - 1) >> 3;
+      const unsigned digit = (hi >> (8 * slot)) & 255u;
+      const F128* weighted = table + (8u + slot) * stride;
+      v = f128_add(v, digit_delta(weighted, anchor, digit));
+      if (flip) flipped = f128_add(flipped, digit_delta(weighted + digits, anchor, digit));
+      changes_hi &= ~(uint64_t(255) << (8 * slot));
+    }
   }
   return canonical;
 }
 
 template <int Decoded, bool Projected>
 __device__ __forceinline__ void bits_pair(const Args& a, unsigned leg, uint64_t i, F128 r,
-                                          const F128* eq_w, const F128 (*bits)[16],
-                                          unsigned offset, bool use_bits, F128Mul mul,
-                                          F128& v0, F128& v1) {
-  const uint64_t cycles = uint64_t(1) << a.log_t;
-  if constexpr (!Projected || Decoded == 0) {
-    nibble_pair<Decoded>(a, leg, i, r, eq_w, bits, offset, use_bits, mul, v0, v1);
-    if constexpr (Projected) {
-      F128* dst = a.dst + mirror_capacity(a) + leg * cycles;
-      dst[bank_index(2 * i, cycles)] = v0;
-      dst[bank_index(2 * i + 1, cycles)] = v1;
-    }
-  } else {
-    const uint64_t half = cycles / 2;
+                                          const F128* eq_w, F128Mul mul, F128& v0, F128& v1) {
+  if constexpr (!Projected) {
+    nibble_pair<Decoded, Decoded>(a, leg, i, r, eq_w, mul, v0, v1);
+  } else if constexpr (Decoded == 0) {
+    nibble_pair<0, 0>(a, leg, i, r, eq_w, mul, v0, v1);
+  } else if constexpr (Decoded == 1) {
+    // Decode from committed rows after r0 and stage folded_1 into Bank B[0..cycles),
+    // leaving Bank A free of the 2*cycles Bits legs at round 0.
+    nibble_pair<1, 0>(a, leg, i, r, eq_w, mul, v0, v1);
+    const uint64_t half = uint64_t(1) << (a.log_t - 1);
     F128* folded = const_cast<F128*>(a.src) + leg * half;
-    if constexpr (Decoded == 1) {
-      const F128* src = a.dst + mirror_capacity(a) + leg * cycles;
-      fold_four(src, cycles, i, *a.draws[0], mul, v0, v1);
-      folded[bank_index(2 * i, half)] = v0;
-      folded[bank_index(2 * i + 1, half)] = v1;
-    } else if constexpr (Decoded == 2) {
-      fold_four(folded, half, i, *a.draws[1], mul, v0, v1);
-    } else {
-      // Replay the r1 fold so that the first bank write never aliases its input.
-      F128 x, y;
-      fold_four(folded, half, 2 * i, *a.draws[1], mul, x, y);
-      v0 = f128_add(x, mul(*a.draws[2], f128_add(x, y)));
-      fold_four(folded, half, 2 * i + 1, *a.draws[1], mul, x, y);
-      v1 = f128_add(x, mul(*a.draws[2], f128_add(x, y)));
-      put_pair(a, leg, i, v0, v1);
-    }
+    folded[bank_index(2 * i, half)] = v0;
+    folded[bank_index(2 * i + 1, half)] = v1;
+  } else if constexpr (Decoded == 2) {
+    // BoundPair in Bank A is dead after round 1; stage folded_2 in Bank A[0..cycles/2).
+    const uint64_t half = uint64_t(1) << (a.log_t - 1);
+    const uint64_t quarter = half >> 1;
+    const F128* src = a.src + leg * half;
+    fold_four(src, half, i, *a.draws[1], mul, v0, v1);
+    F128* dst = a.dst + leg * quarter;
+    dst[bank_index(2 * i, quarter)] = v0;
+    dst[bank_index(2 * i + 1, quarter)] = v1;
+  } else if constexpr (Decoded == 3) {
+    // folded_1 in Bank B[0..cycles) is dead after round 2; stage folded_3 in Bank B[0..cycles/4).
+    const uint64_t quarter = uint64_t(1) << (a.log_t - 2);
+    const uint64_t eighth = quarter >> 1;
+    const F128* src = a.dst + leg * quarter;
+    fold_four(src, quarter, i, *a.draws[2], mul, v0, v1);
+    F128* dst = const_cast<F128*>(a.src) + leg * eighth;
+    dst[bank_index(2 * i, eighth)] = v0;
+    dst[bank_index(2 * i + 1, eighth)] = v1;
+  } else {
+    static_assert(Decoded == 4);
+    const uint64_t eighth = uint64_t(1) << (a.log_t - 3);
+    const F128* src = a.src + leg * eighth;
+    fold_four(src, eighth, i, *a.draws[3], mul, v0, v1);
+    put_pair(a, leg, i, v0, v1);
   }
 }
