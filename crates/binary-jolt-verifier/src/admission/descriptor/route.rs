@@ -1,5 +1,5 @@
 #[cfg(any(test, feature = "test-utils"))]
-use super::component_map::{carry_mode, covers, joins};
+use super::component_map::{carry_kind, covers, joins};
 #[cfg(any(test, feature = "test-utils"))]
 use super::contains;
 use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor, ZK_BACKEND};
@@ -7,6 +7,7 @@ use super::{rows, ContinuationScope, DescriptorFields, RegistrationDescriptor, Z
 use crate::admission::AdmissionError;
 #[cfg(any(test, feature = "test-utils"))]
 use crate::bitz::plan::{zk_schedule, BitzVersion, IntegerShape, ZkInputs, ZkSchedule};
+use crate::continuation::Role;
 #[cfg(any(test, feature = "test-utils"))]
 use crate::whir::lanes::PRICED_ADVICE_BYTES;
 
@@ -18,6 +19,18 @@ pub enum Route {
     SingleAdvice,
     #[cfg(any(test, feature = "test-utils"))]
     TestChunks,
+}
+
+impl Route {
+    /// Whether a `role` proof runs on this route: a single route takes the Single, and a
+    /// chunk route a continuation chunk.
+    pub(super) fn takes(self, role: Role) -> bool {
+        let single = matches!(
+            self,
+            Route::Single | Route::AdvisedSingle | Route::SingleAdvice
+        );
+        single == (role == Role::Single)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,33 +92,44 @@ impl DescriptorFields {
         self.commitment_backend == ZK_BACKEND && self.program_modes & 2 != 0
     }
 
-    /// The route of a single ZK row of the scheduled set whose trace exponents all have a
-    /// checked schedule row: Single, or, outside BitZ (no M or Xbigint), the advice route of
-    /// a committed program whose advice cap the trace rows price. With M or Xbigint each
-    /// proof's BitZ schedule comes from [`RegistrationDescriptor::bitz_zk_schedule`].
+    /// The route of a ZK row whose trace exponents all have a checked schedule row: Single,
+    /// or, outside BitZ (no M or Xbigint), the advice route of a committed program whose
+    /// advice cap the trace rows price, as a single or as advised chunks under exact
+    /// Zicclsm. With M or Xbigint each proof's BitZ schedule comes from
+    /// [`RegistrationDescriptor::bitz_zk_schedule`].
     #[cfg(any(test, feature = "test-utils"))]
     pub(super) fn scheduled_zk_route(&self) -> Result<Option<Route>, AdmissionError> {
         let Ok(set) = u8::try_from(self.parameter_set) else {
             return Ok(None);
         };
         let bitz = self.configuration.m() || self.configuration.xbigint();
+        let chunks = self.configuration.zicclsm() && self.record_form() == RecordForm::Exact;
         let route = match (self.continuation_scope, self.program_modes) {
             (ContinuationScope::SingleOnly, 1 | 2) => Route::Single,
             (ContinuationScope::SingleAdvised, 2) if !bitz => Route::SingleAdvice,
+            (ContinuationScope::Advised, 2) if !bitz && chunks => Route::AdvisedChunks,
             _ => return Ok(None),
         };
         if self.commitment_backend != ZK_BACKEND {
             return Ok(None);
         }
         let cap = self.statement_caps.advice_bytes_max;
-        if route == Route::SingleAdvice && cap > PRICED_ADVICE_BYTES {
+        if route != Route::Single && cap > PRICED_ADVICE_BYTES {
             let limit = PRICED_ADVICE_BYTES;
             return Err(AdmissionError::AdviceUnpriced { cap, limit });
         }
         let trace_bits = self.sizes.trace_bits;
-        let mode = carry_mode(route, self.program_modes, bitz);
-        let joined = !self.joins_static() || joins(mode, trace_bits);
-        Ok((covers((mode, 0), set, self.hash_suite, trace_bits)? && joined).then_some(route))
+        // Of a chunk row's roles only First has rows until the Middle and Last fronts exist.
+        let role = if route == Route::AdvisedChunks {
+            Role::First
+        } else {
+            Role::Single
+        };
+        let Some(kind) = carry_kind(route, role, self.program_modes, bitz) else {
+            return Ok(None);
+        };
+        let joined = !self.joins_static() || joins(kind, trace_bits);
+        Ok((covers((kind, 0), set, self.hash_suite, trace_bits)? && joined).then_some(route))
     }
 }
 
@@ -129,6 +153,9 @@ impl RegistrationDescriptor {
     }
 
     pub fn supports_single_advice(&self) -> bool {
+        if !self.admits_role(Role::Single) {
+            return false;
+        }
         match self.route {
             Some(Route::AdvisedChunks | Route::AdvisedSingle | Route::SingleAdvice) => true,
             Some(Route::Single) => {
@@ -138,6 +165,12 @@ impl RegistrationDescriptor {
             Some(Route::TestChunks) => false,
             None => false,
         }
+    }
+
+    /// Whether a `role` proof may use this row: a zero-knowledge row's route fixes its role
+    /// ([`Route::takes`]), and a clear row leaves roles to its continuation scope.
+    pub(super) fn admits_role(&self, role: Role) -> bool {
+        !self.is_zero_knowledge() || self.route.is_some_and(|route| route.takes(role))
     }
 
     pub fn permits_chunk_roles(&self) -> bool {

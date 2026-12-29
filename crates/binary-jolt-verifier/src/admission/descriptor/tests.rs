@@ -16,6 +16,7 @@ use crate::key::{FamilyEntry, ProgramMetadata, StaticProfile};
 use crate::preprocessing::VerifierPreprocessing;
 use crate::program::ProgramMode;
 use crate::statement::FamilyDescriptor;
+use crate::whir::error::WhirError;
 use crate::whir::lanes::{
     advice_cells, committed_pads, crossing_pads, front_pads, PRICED_ADVICE_BYTES,
 };
@@ -974,7 +975,10 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         .admit(&advised.encode())
         .unwrap();
     let level0 = |row: &RegistrationDescriptor| {
-        let lanes = row.private_trace_schedule(17, 0).unwrap().private_lanes();
+        let lanes = row
+            .private_trace_schedule(Role::Single, 17, 0)
+            .unwrap()
+            .private_lanes();
         lanes.unwrap().unwrap()[0].carry() as u64
     };
     assert_eq!(
@@ -990,7 +994,10 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         .unwrap();
     let row = full.descriptor();
     let ram_max = 63 - fields.sizes.ram_bits.leading_zeros() as usize;
-    let first = row.private_trace_schedule(1, 0).unwrap().private_lanes();
+    let first = row
+        .private_trace_schedule(Role::Single, 1, 0)
+        .unwrap()
+        .private_lanes();
     let pads = front_pads(1, MAX_LOG_K_BYTECODE, ram_max).unwrap() + crossing_pads(1).unwrap();
     assert_eq!(
         first.unwrap().unwrap()[0].carry() as u64,
@@ -998,11 +1005,11 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
     );
     for log_T in 1..=31 {
         assert!(
-            row.private_trace_schedule(log_T, 0).is_ok(),
+            row.private_trace_schedule(Role::Single, log_T, 0).is_ok(),
             "log T = {log_T}"
         );
     }
-    let schedule = row.private_trace_schedule(17, 0).unwrap();
+    let schedule = row.private_trace_schedule(Role::Single, 17, 0).unwrap();
     let bits = GrindBits::new;
     let levels = schedule.levels();
     let shape = (
@@ -1045,11 +1052,84 @@ fn the_admitted_zk_row_reads_its_private_schedule() {
         (&clear, 1),
     ] {
         assert!(
-            row.private_trace_schedule(log_T, 0).is_err(),
+            row.private_trace_schedule(Role::Single, log_T, 0).is_err(),
             "log T = {log_T}"
         );
     }
-    assert!(capped.descriptor().private_trace_schedule(28, 0).is_ok());
+    assert!(capped
+        .descriptor()
+        .private_trace_schedule(Role::Single, 28, 0)
+        .is_ok());
+}
+
+// keep: (e) experimental admits a committed advised Zicclsm ZK chunk row on set 130 with First rows whose carry adds the d, e columns over p and 259 pads; its row selection and context refuse a Single and the Single row's context a First; set 129, Single schedules, a First placement on a second sheet (MissingParameters) and release refuse
+#[test]
+fn experimental_admits_a_first_chunk_row_on_the_tables_set() {
+    let configuration = Configuration::RV64I.with(Addon::Zicclsm);
+    let mut fields = rows::advised_fields(configuration, SHA3_HASH_SUITE).unwrap();
+    (fields.commitment_backend, fields.parameter_set) = (3, 130);
+    fields.statement_caps.advice_bytes_max = PRICED_ADVICE_BYTES;
+    let admitted = DescriptorPolicy::experimental()
+        .admit(&fields.encode())
+        .unwrap();
+    let row = admitted.descriptor();
+    assert_eq!(row.route, Some(Route::AdvisedChunks));
+    assert!(row.private_trace_schedule(Role::Single, 17, 0).is_err());
+    let mut single = fields.clone();
+    single.continuation_scope = ContinuationScope::SingleAdvised;
+    single.parameter_set = 128;
+    let single = DescriptorPolicy::experimental()
+        .admit(&single.encode())
+        .unwrap();
+    let level0 = |row: &RegistrationDescriptor, role| {
+        let lanes = row
+            .private_trace_schedule(role, 17, 0)
+            .unwrap()
+            .private_lanes();
+        lanes.unwrap().unwrap()[0].carry() as u64
+    };
+    let first = level0(row, Role::First) - level0(single.descriptor(), Role::Single);
+    assert_eq!(first, (1 << 17) / 128 + 259);
+    let admission = Admission::admit(DescriptorPolicy::experimental(), &fields.encode()).unwrap();
+    assert_eq!(admission.advice_row(configuration, false), None);
+    assert_eq!(admission.advice_row(configuration, true), Some(row));
+    let metadata = metadata(configuration, 12, 2, 2);
+    // A role the row takes passes on to the commitment scheme, which WHIR is not.
+    let check = |row: &RegistrationDescriptor, role, error| {
+        let context = DomainContext {
+            dimensions: Dimensions {
+                trace_bits: 17,
+                ram_bits: 16,
+                bytecode_bits: 12,
+            },
+            mode: ProgramMode::Committed,
+            role,
+            parameter_set: row.fields().parameter_set,
+            metadata: &metadata,
+        };
+        let error = Err(DomainError::Context(error));
+        assert_eq!(row.validate_context::<WhirBits>(&context), error);
+    };
+    let (taken, refused) = ("commitment backend", "role");
+    check(row, Role::First, taken);
+    check(row, Role::Single, refused);
+    check(single.descriptor(), Role::Single, taken);
+    check(single.descriptor(), Role::First, refused);
+    let missing = WhirError::MissingParameters {
+        log_rows: 21,
+        parameter_set: 130,
+    };
+    assert_eq!(
+        row.private_trace_schedule(Role::First, 20, 1).err(),
+        Some(missing)
+    );
+    assert!(row.private_trace_schedule(Role::First, 15, 1).is_ok());
+    let release = DescriptorPolicy::release().admit(&fields.encode());
+    assert!(release.is_err());
+    fields.parameter_set = 129;
+    assert!(DescriptorPolicy::experimental()
+        .admit(&fields.encode())
+        .is_err());
 }
 
 // keep: (e) only experimental routes a ZK single with M, whose present-only record domain stays valid without the clear chunk exception; its BitZ schedule passes the record law (a domain for every nonzero count, the aggregate Xbigint law), then the selector; release refuses the row

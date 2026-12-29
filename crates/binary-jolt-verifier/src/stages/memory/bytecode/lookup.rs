@@ -32,8 +32,9 @@ pub fn wire_allowance<S: BitsCommitmentScheme>(checked: &CheckedInputs<'_, S>) -
     let vector = endpoint_width(checked)?.checked_mul(16);
     let rounds = checked.bytecode_view()?.log_K().checked_mul(16 * DEGREE + 8);
     let cut = cut::host(checked).map_or(0, cut::wire_allowance);
+    let stall = stall::host(checked).map_or(0, stall::wire_allowance);
     let records = records::wire_allowance(checked.log_T(), &records::classes(checked)?);
-    let cycles = records.and_then(|r| r.checked_add(stall::wire_allowance(checked.trace_exponent()) + cut));
+    let cycles = records.and_then(|r| r.checked_add(stall + cut));
     let lookup = vector.zip(rounds).and_then(|(v, r)| v.checked_add(r)?.checked_add(16));
     Ok(lookup.zip(cycles).and_then(|(lookup, cycles)| lookup.checked_add(cycles)))
 }

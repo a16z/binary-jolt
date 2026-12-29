@@ -8,6 +8,7 @@ use super::params::{shrinks, Level, LevelKind, Queries, Schedule};
 use crate::bitz::piop::{IntegerPads, RESIDUAL_SLOTS};
 use crate::bitz::plan::{BitzVersion, IntegerClass, PARTIAL_ROW_LOG};
 use crate::commitment::StaticGeometry;
+use crate::continuation::Role;
 use crate::grinding::GrindBits;
 use crate::stages::memory::records;
 use binary_jolt_arith::family::capacity::RecordType;
@@ -143,19 +144,19 @@ pub fn advice_padding_runs(capacity: u64) -> Option<Vec<PaddingRun>> {
     Some(runs.collect())
 }
 
-/// The padding runs that a private trace row of `mode` prices at `log_T` on `2^log_sheets`
-/// committed sheets and a level 0 of `mu` variables, each with whether it is an advice
-/// source's: the trace's at [`PRICED_BYTECODE_EXPONENT`], whose shape stream on an advised
-/// row ends with the prefix column `z` of the capacity whose runs draw the most and on a
-/// BitZ row with the integer pad bits that do, then on an advised row those of
+/// The padding runs that a private trace row of `role` and `mode` prices at `log_T` on
+/// `2^log_sheets` committed sheets and a level 0 of `mu` variables, each with whether it is
+/// an advice source's: the trace's at [`PRICED_BYTECODE_EXPONENT`], whose shape stream on an
+/// advised row ends with the prefix column `z` of the capacity whose runs draw the most and
+/// on a BitZ row with the integer pad bits that do, then on an advised row those of
 /// [`LEAST_ADVICE_BYTES`].
 pub fn priced_padding_runs(
     (log_T, log_sheets): (u32, u32),
     mu: u32,
-    mode: CarryMode,
+    (role, mode): (Role, CarryMode),
 ) -> Option<Vec<(bool, PaddingRun)>> {
     let log_rows = log_T.checked_add(log_sheets)?;
-    let stream = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
+    let stream = shape_bits(log_T, PRICED_BYTECODE_EXPONENT, role)?;
     let (prefixes, advice) = match mode {
         CarryMode::Public | CarryMode::Committed => (vec![0], Vec::new()),
         // The integer pad bits may end the stream at any bit of a cell.
@@ -543,11 +544,23 @@ pub fn crossing_pads(log_T: u32) -> Option<u64> {
 /// activity in place of their public tiles, with both straddle kinds present.
 pub const ACTIVITY_PADS: u64 = 11;
 
-/// The first bit of the Classes range in the shape stream of a public Single:
-/// after the endpoint `f, h` of `64 + n_bc` bits and the halt-stall column `p`
-/// of `2^log_T` bits (`specs/zk-whir.md`, "Ordinary layout").
-pub fn classes_start(log_T: u32, n_bc: usize) -> Option<u64> {
+/// The cycle columns of `role`'s shape stream (`specs/zk-hidden-shape.md`, "Shape columns
+/// and check order"): the halt stalls `p` on Single, the suffix `d` and its edge `e` on First
+/// and Middle, and all three on Last.
+pub fn cycle_columns(role: Role) -> u64 {
+    match role {
+        Role::Single => 1,
+        Role::First | Role::Middle => 2,
+        Role::Last => 3,
+    }
+}
+
+/// The first bit of the Classes range in the shape stream of a public `role`: after the
+/// endpoint `f, h` of `64 + n_bc` bits and the [`cycle_columns`] of `2^log_T` bits each
+/// (`specs/zk-whir.md`, "Ordinary layout").
+pub fn classes_start(log_T: u32, n_bc: usize, role: Role) -> Option<u64> {
     1u64.checked_shl(log_T)?
+        .checked_mul(cycle_columns(role))?
         .checked_add(64)?
         .checked_add(u64::try_from(n_bc).ok()?)
 }
@@ -562,14 +575,26 @@ pub fn advice_cells(capacity: u64) -> Option<u64> {
     Some(capacity / 128 + 6 * a + 251)
 }
 
-/// `W`, the shape bits of a public Single without advice: the Classes range
-/// of `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`].
-/// The reserved crossing classes fill a prefix of each column. A BitZ front's
-/// integer pad bits `J_bits` follow these bits separately and are not counted here;
-/// the BitZ rows price them with [`bitz_pad_bits`].
-pub fn single_shape_bits(log_T: u32, n_bc: usize) -> Option<u64> {
+/// `W`, the shape bits of a public `role` without advice: the Classes range of
+/// `1 + log_T` columns of [`classes_allowance`] bits after [`classes_start`]. The reserved
+/// crossing classes fill a prefix of each column. A BitZ front's integer pad bits
+/// `J_bits` follow these bits separately and are not counted here; the BitZ rows price
+/// them with [`bitz_pad_bits`].
+pub fn shape_bits(log_T: u32, n_bc: usize, role: Role) -> Option<u64> {
     let classes = classes_allowance(log_T)?.checked_mul(u64::from(log_T) + 1)?;
-    classes_start(log_T, n_bc)?.checked_add(classes)
+    classes_start(log_T, n_bc, role)?.checked_add(classes)
+}
+
+/// The fields a chunk `role` adds to a Single's front (`specs/zk-continuations.md`,
+/// "Part A. Flat private continuations"): on its output side the 256 padded snapshot
+/// columns, one register evaluation, the cut host's fourth exit lane and the hidden
+/// `FinalPc` product. A role whose front no schedule prices yet has none.
+pub fn role_pads(role: Role) -> Option<u64> {
+    match role {
+        Role::Single => Some(0),
+        Role::First => Some(256 + 3),
+        Role::Middle | Role::Last => None,
+    }
 }
 
 /// The public fields a version-1 private single of a public program carries at level 0:
@@ -631,15 +656,15 @@ pub fn bitz_pad_bits(log_T: u32) -> Option<u64> {
     pads.ok().map(|pads| pads.bits())
 }
 
-/// [`private_carry`] at the [`single_shape_bits`] of a public RV64I trace with bytecode
+/// [`private_carry`] at the [`shape_bits`] of a public RV64I trace of `role` with bytecode
 /// exponent [`PRICED_BYTECODE_EXPONENT`], and on a BitZ row the [`bitz_pad_bits`] after
-/// them, plus the committed and advice cells of `mode`.
-pub fn private_trace_carry(log_T: u32, mode: CarryMode) -> Option<u64> {
-    let mut shape_bits = single_shape_bits(log_T, PRICED_BYTECODE_EXPONENT)?;
+/// them, plus the [`role_pads`] and the committed and advice cells of `mode`.
+pub fn private_trace_carry(log_T: u32, (role, mode): (Role, CarryMode)) -> Option<u64> {
+    let mut shape = shape_bits(log_T, PRICED_BYTECODE_EXPONENT, role)?;
     if matches!(mode, CarryMode::BitzPublic | CarryMode::BitzCommitted) {
-        shape_bits = shape_bits.checked_add(bitz_pad_bits(log_T)?)?;
+        shape = shape.checked_add(bitz_pad_bits(log_T)?)?;
     }
-    let carry = private_carry(log_T, shape_bits)?;
+    let carry = private_carry(log_T, shape)?.checked_add(role_pads(role)?)?;
     let (d_bc, _) = chunk_counts(MAX_LOG_K_BYTECODE, MAX_LOG_K_RAM)?;
     let committed = committed_pads(StaticGeometry::MAX_LOG_IMAGE_WORDS, d_bc)?;
     match mode {

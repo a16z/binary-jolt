@@ -540,8 +540,8 @@ fn prove_from_outer<
     #[cfg(not(target_os = "zkvm"))]
     let mut prepared_ports = None;
     let mut endpoint = None;
-    let stall_column = (checked.is_zero_knowledge())
-        .then(|| stall::column(checked, witness.layout(), witness.host_bits()?))
+    let stall_column = (stall::host(checked))
+        .map(|_| stall::column(checked, witness.layout(), witness.host_bits()?))
         .transpose()?;
     let stall_read = (stall_column.as_deref())
         .map(|column| stall::read(column, router_cycles_output.r_3()))

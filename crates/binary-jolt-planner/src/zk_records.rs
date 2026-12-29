@@ -4,15 +4,16 @@
 //! (`specs/zk-whir.md`, "Catalogue and certification").
 
 use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::whir::lanes::CarryMode;
 use binary_jolt_verifier::HashSuite;
 use serde_json::{json, Value};
 
+use crate::candidates::{private_set, ZK_ROLES};
 use crate::certificate::CertifiedZk;
 use crate::emit::ManifestError;
 use crate::row::{Role, RowId};
 use crate::search::rates;
-use crate::ZK_TRACE_SET;
 
 const SCHEMA: &str = "f128-johnson-zk-records-v1";
 /// The version of the private schedule law that S3's "Search and replay" defines.
@@ -23,10 +24,9 @@ const ZK_SUITES: [HashSuite; 2] = [HashSuite::Sha3_256, HashSuite::Keccak256];
 
 /// A record's identity: its set, role, carry mode, logical trace exponent, level and, on
 /// more than one committed sheet, its sheets.
-fn id((mode, sheets): (CarryMode, u32), t: u32, level: usize) -> Value {
-    let role = Role::Trace.name();
-    let mut id =
-        json!({ "set": ZK_TRACE_SET, "role": role, "mode": mode.name(), "t": t, "level": level });
+fn id(((chunk, mode), sheets): ((Chunk, CarryMode), u32), t: u32, level: usize) -> Value {
+    let (set, role) = (private_set(chunk), Role::Trace.name());
+    let mut id = json!({ "set": set, "role": role, "mode": mode.name(), "t": t, "level": level });
     if sheets > 0 {
         id["sheets"] = json!(sheets);
     }
@@ -38,7 +38,7 @@ pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, Manifest
     let mut records = Vec::new();
     for (row, _) in certified.rows() {
         let RowId::Private {
-            t, mode, sheets, ..
+            t, kind, sheets, ..
         } = row.id
         else {
             return Err(ManifestError::new(format!(
@@ -65,12 +65,12 @@ pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, Manifest
             let neighbour = |other: Option<usize>| {
                 let other = other.filter(|&other| other <= last);
                 other
-                    .map(|other| id((mode, sheets), t, other))
+                    .map(|other| id((kind, sheets), t, other))
                     .into_iter()
                     .collect::<Vec<_>>()
             };
             records.push(json!({
-                "id": id((mode, sheets), t, index),
+                "id": id((kind, sheets), t, index),
                 "suites": ZK_SUITES.map(HashSuite::id),
                 "model": "none",
                 "placement_rule_version": PLACEMENT_RULE_VERSION,
@@ -102,11 +102,12 @@ pub(crate) fn zk_records(certified: &CertifiedZk) -> Result<Vec<Value>, Manifest
     Ok(records)
 }
 
-/// The records file: its schema, set and one record per line.
+/// The records file: its schema, the sets of [`ZK_ROLES`] and one record per line.
 pub(crate) fn records_text(records: &[Value]) -> String {
     let records: Vec<String> = records.iter().map(|record| format!("  {record}")).collect();
+    let sets = json!(ZK_ROLES.map(private_set));
     format!(
-        "{{\"schema\": \"{SCHEMA}\", \"set_id\": {ZK_TRACE_SET}, \"records\": [\n{}\n]}}\n",
+        "{{\"schema\": \"{SCHEMA}\", \"set_ids\": {sets}, \"records\": [\n{}\n]}}\n",
         records.join(",\n")
     )
 }
@@ -119,7 +120,7 @@ mod tests {
     use super::{records_text, zk_records};
     use crate::{check_zk, parse_manifest, Candidates};
 
-    // keep: (d) the checked-in records are the certified manifest's, with one identity per site
+    // keep: (d) the checked-in records are the certified manifest's, with one identity per site and the header's sets those of the record IDs
     #[test]
     fn the_records_file_is_the_certified_projection() {
         let manifest = include_str!("../data/zk-johnson-schedules.json");
@@ -131,5 +132,11 @@ mod tests {
         );
         let ids: HashSet<String> = records.iter().map(|r| r["id"].to_string()).collect();
         assert_eq!(ids.len(), records.len());
+        let sets: HashSet<u64> = records
+            .iter()
+            .filter_map(|r| r["id"]["set"].as_u64())
+            .collect();
+        let header = Candidates::zk().zk_sets().unwrap().map(u64::from);
+        assert_eq!(sets, HashSet::from(header));
     }
 }

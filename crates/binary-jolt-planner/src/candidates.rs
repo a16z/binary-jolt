@@ -1,6 +1,7 @@
 //! The explicit candidate lists of the generators. A generation sees only the sets of its
 //! list, so a set registered later cannot change a table generated from an older list.
 
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::whir::params::{ParameterSet, SetRole};
 use thiserror::Error;
 
@@ -10,6 +11,21 @@ pub const LEGACY_IDS: [u8; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 /// native private source on the first trace set's rate and shrink `(1, 2)`. The verifier's
 /// clear registry does not hold it.
 pub const ZK_TRACE_SET: u8 = 128;
+/// The zero-knowledge set of flat chunks with state tables, whose private trace rows share
+/// the trace set's rate and shrink.
+pub const ZK_CHUNK_SET: u8 = 130;
+
+/// The chunk roles with private trace rows, each on the set that [`private_set`] names:
+/// Single, and First until the Middle and Last fronts exist.
+pub const ZK_ROLES: [Chunk; 2] = [Chunk::Single, Chunk::First];
+
+/// The set whose component a private trace row of `role` names.
+pub fn private_set(role: Chunk) -> u8 {
+    match role {
+        Chunk::Single => ZK_TRACE_SET,
+        Chunk::First | Chunk::Middle | Chunk::Last => ZK_CHUNK_SET,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum CandidatesError {
@@ -20,12 +36,12 @@ pub enum CandidatesError {
 }
 
 /// The parameter sets one generation may use: clear sets in strictly ascending id order,
-/// or the zero-knowledge trace set alone, never both. Generation, selection,
+/// or the zero-knowledge sets of [`ZK_ROLES`] alone, never both. Generation, selection,
 /// certification and rendering read the same list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidates {
     sets: Vec<ParameterSet>,
-    zk: Option<u8>,
+    zk: bool,
 }
 
 impl Candidates {
@@ -38,20 +54,20 @@ impl Candidates {
             }
             sets.push(set);
         }
-        Ok(Self { sets, zk: None })
+        Ok(Self { sets, zk: false })
     }
 
-    /// The zero-knowledge list: [`ZK_TRACE_SET`] and no clear set.
+    /// The zero-knowledge list: the sets of [`ZK_ROLES`] and no clear set.
     pub fn zk() -> Self {
         Self {
             sets: Vec::new(),
-            zk: Some(ZK_TRACE_SET),
+            zk: true,
         }
     }
 
-    /// The zero-knowledge trace set of this list.
-    pub fn zk_set(&self) -> Option<u8> {
-        self.zk
+    /// The zero-knowledge sets of this list, one per role of [`ZK_ROLES`].
+    pub fn zk_sets(&self) -> Option<[u8; 2]> {
+        self.zk.then(|| ZK_ROLES.map(private_set))
     }
 
     /// The clear generators' list, [`LEGACY_IDS`].

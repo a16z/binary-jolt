@@ -9,6 +9,7 @@ use binary_jolt_transcript::event::{Encoding, EventId, Message, Numbered, Sends}
 use binary_jolt_transcript::schedule::Output as Wire;
 use binary_jolt_verifier::commitment::BitsCommitmentScheme;
 use binary_jolt_verifier::points::equality_table;
+pub(super) use binary_jolt_verifier::stages::memory::bytecode::stall::host;
 use binary_jolt_verifier::stages::memory::bytecode::stall::{draw, exit_event, loss, DEGREE};
 use binary_jolt_verifier::stages::memory::bytecode::verify::final_index;
 use binary_jolt_verifier::statement::CheckedInputs;

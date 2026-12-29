@@ -1,6 +1,6 @@
-//! The component map of the one scheduled zero-knowledge source, the single trace: its
-//! general, advised and BitZ rows and the component ID and schedule record of each commitment
-//! site, all generated from the certified manifest and its records. A committed program's join with
+//! The component map of the scheduled zero-knowledge source, the trace: the general,
+//! advised and BitZ rows of each role and carry mode and the component ID and schedule
+//! record of each commitment site, all generated from the certified manifest and its records. A committed program's join with
 //! its static table derives its sites from these records ([`joins`]) until joined-site
 //! records come with the joint certificate. Advice records attach with the advised routes
 //! and BitZ records with the integer auxiliary commitments.
@@ -9,6 +9,7 @@ use binary_jolt_arith::family::planner::PLACEMENT_RULE_VERSION;
 use thiserror::Error;
 
 use super::{contains, RegistrationDescriptor, Route, ZkProfile, ZK_BACKEND, ZK_SETS};
+use crate::continuation::Role;
 use crate::whir::error::WhirError;
 use crate::whir::lanes::{
     priced_padding_runs, private_trace_carry, private_trace_mu, private_trace_sheets, CarryMode,
@@ -132,7 +133,7 @@ pub enum ComponentMapError {
     Stale { log_T: u32, level: u32 },
     #[error("the record for log T = {log_T}, level {level} is not its site's private level")]
     Incompatible { log_T: u32, level: u32 },
-    #[error("component {component} is not the admitted Single set")]
+    #[error("component {component} is not the admitted set of its role")]
     Ineligible { component: u8 },
 }
 
@@ -146,58 +147,97 @@ fn row(rows: &[ZkTraceRow], log_T: u32) -> Result<Option<&ZkTraceRow>, Component
     }
 }
 
-/// The rows and sites of `mode`'s private trace schedule on `2^sheets` committed sheets
-/// ([`private_trace_sheets`]): the one-sheet rows, or those of more sheets.
-fn schedule(mode: CarryMode, sheets: u32) -> (&'static [ZkTraceRow], &'static [ZkSite]) {
-    match (mode, sheets) {
-        (CarryMode::Public, 0) => (ZK_PUBLIC_ROWS, ZK_PUBLIC_SITES),
-        (CarryMode::Committed, 0) => (ZK_COMMITTED_ROWS, ZK_COMMITTED_SITES),
-        (CarryMode::Advised, 0) => (ZK_ADVISED_ROWS, ZK_ADVISED_SITES),
-        (CarryMode::BitzPublic, 0) => (ZK_BITZ_PUBLIC_ROWS, ZK_BITZ_PUBLIC_SITES),
-        (CarryMode::BitzCommitted, 0) => (ZK_BITZ_COMMITTED_ROWS, ZK_BITZ_COMMITTED_SITES),
-        (CarryMode::Public, _) => (ZK_PUBLIC_SHEETED_ROWS, ZK_PUBLIC_SHEETED_SITES),
-        (CarryMode::Committed, _) => (ZK_COMMITTED_SHEETED_ROWS, ZK_COMMITTED_SHEETED_SITES),
-        (CarryMode::Advised, _) => (ZK_ADVISED_SHEETED_ROWS, ZK_ADVISED_SHEETED_SITES),
-        (CarryMode::BitzPublic, _) => (ZK_BITZ_PUBLIC_SHEETED_ROWS, ZK_BITZ_PUBLIC_SHEETED_SITES),
-        (CarryMode::BitzCommitted, _) => (
-            ZK_BITZ_COMMITTED_SHEETED_ROWS,
-            ZK_BITZ_COMMITTED_SHEETED_SITES,
+/// A schedule list's role and carry mode.
+type Kind = (Role, CarryMode);
+
+/// The rows and sites of `kind`'s private trace schedule on `2^sheets` committed sheets
+/// ([`private_trace_sheets`]): the one-sheet rows, or those of more sheets. A role whose
+/// front no schedule prices yet has none, and First has no sheeted or BitZ rows.
+fn schedule((role, mode): Kind, sheets: u32) -> (&'static [ZkTraceRow], &'static [ZkSite]) {
+    match (role, mode, sheets) {
+        (Role::Single, CarryMode::Public, 0) => (ZK_SINGLE_PUBLIC_ROWS, ZK_SINGLE_PUBLIC_SITES),
+        (Role::Single, CarryMode::Committed, 0) => {
+            (ZK_SINGLE_COMMITTED_ROWS, ZK_SINGLE_COMMITTED_SITES)
+        }
+        (Role::Single, CarryMode::Advised, 0) => (ZK_SINGLE_ADVISED_ROWS, ZK_SINGLE_ADVISED_SITES),
+        (Role::Single, CarryMode::BitzPublic, 0) => {
+            (ZK_SINGLE_BITZ_PUBLIC_ROWS, ZK_SINGLE_BITZ_PUBLIC_SITES)
+        }
+        (Role::Single, CarryMode::BitzCommitted, 0) => (
+            ZK_SINGLE_BITZ_COMMITTED_ROWS,
+            ZK_SINGLE_BITZ_COMMITTED_SITES,
         ),
+        (Role::Single, CarryMode::Public, 1..) => (
+            ZK_SINGLE_PUBLIC_SHEETED_ROWS,
+            ZK_SINGLE_PUBLIC_SHEETED_SITES,
+        ),
+        (Role::Single, CarryMode::Committed, 1..) => (
+            ZK_SINGLE_COMMITTED_SHEETED_ROWS,
+            ZK_SINGLE_COMMITTED_SHEETED_SITES,
+        ),
+        (Role::Single, CarryMode::Advised, 1..) => (
+            ZK_SINGLE_ADVISED_SHEETED_ROWS,
+            ZK_SINGLE_ADVISED_SHEETED_SITES,
+        ),
+        (Role::Single, CarryMode::BitzPublic, 1..) => (
+            ZK_SINGLE_BITZ_PUBLIC_SHEETED_ROWS,
+            ZK_SINGLE_BITZ_PUBLIC_SHEETED_SITES,
+        ),
+        (Role::Single, CarryMode::BitzCommitted, 1..) => (
+            ZK_SINGLE_BITZ_COMMITTED_SHEETED_ROWS,
+            ZK_SINGLE_BITZ_COMMITTED_SHEETED_SITES,
+        ),
+        (Role::First, CarryMode::Public, 0) => (ZK_FIRST_PUBLIC_ROWS, ZK_FIRST_PUBLIC_SITES),
+        (Role::First, CarryMode::Committed, 0) => {
+            (ZK_FIRST_COMMITTED_ROWS, ZK_FIRST_COMMITTED_SITES)
+        }
+        (Role::First, CarryMode::Advised, 0) => (ZK_FIRST_ADVISED_ROWS, ZK_FIRST_ADVISED_SITES),
+        (Role::First, CarryMode::BitzPublic | CarryMode::BitzCommitted, _)
+        | (Role::First, _, 1..)
+        | (Role::Middle | Role::Last, _, _) => (&[], &[]),
     }
 }
 
-/// The carry mode of a single on `route` with program modes `program_modes`: a single
-/// with advice opens the advised rows, and otherwise the program kind picks the rows, the
-/// BitZ rows when `bitz`.
-pub(super) fn carry_mode(route: Route, program_modes: u8, bitz: bool) -> CarryMode {
-    match (route == Route::SingleAdvice, program_modes == 1, bitz) {
+/// The schedule kind of a `role` proof on `route` with program modes `program_modes`: an
+/// advised route opens the advised rows, and otherwise the program kind picks them, the
+/// BitZ rows when `bitz`. A Single runs on a single route and a chunk on the chunk route
+/// only ([`Route::takes`]).
+pub(super) fn carry_kind(route: Route, role: Role, program_modes: u8, bitz: bool) -> Option<Kind> {
+    let advised = matches!(route, Route::SingleAdvice | Route::AdvisedChunks);
+    let mode = match (advised, program_modes == 1, bitz) {
         (true, _, _) => CarryMode::Advised,
         (false, true, false) => CarryMode::Public,
         (false, false, false) => CarryMode::Committed,
         (false, true, true) => CarryMode::BitzPublic,
         (false, false, true) => CarryMode::BitzCommitted,
-    }
+    };
+    route.takes(role).then_some((role, mode))
 }
 
-/// Whether `mode`'s schedule on `2^sheets` sheets has a row for every trace exponent of
+/// Whether `kind`'s schedule on `2^sheets` sheets has a row for every trace exponent of
 /// `trace_bits` (one bit per `log T`) under hash suite `suite`, after checking the map for
 /// `set`.
 pub(super) fn covers(
-    (mode, sheets): (CarryMode, u32),
+    (kind, sheets): (Kind, u32),
     set: u8,
     suite: u16,
     trace_bits: u64,
 ) -> Result<bool, ComponentMapError> {
-    let tables = schedule(mode, sheets);
-    check(tables, (mode, sheets), set, suite, trace_bits)
+    check(
+        schedule(kind, sheets),
+        (kind, sheets),
+        set,
+        suite,
+        trace_bits,
+    )
 }
 
 /// Whether a committed row can derive its join's sites from the trace schedule at every
 /// trace exponent of `trace_bits`: level 0 folds [`Schedule::PRIVATE_STATIC_K`], and a
 /// later level's entry gives the tail's (`specs/zk-whir.md`, "Joint entrance").
 #[cfg(any(test, feature = "test-utils"))]
-pub(super) fn joins(mode: CarryMode, trace_bits: u64) -> bool {
-    let (rows, sites) = schedule(mode, 0);
+pub(super) fn joins(kind: Kind, trace_bits: u64) -> bool {
+    let (rows, sites) = schedule(kind, 0);
     let mut requested = (0..u64::BITS).filter(|bit| trace_bits >> bit & 1 == 1);
     requested.all(|log_T| {
         let width = |s: &ZkSite| usize::try_from(s.record.k) == Ok(Schedule::PRIVATE_STATIC_K);
@@ -209,42 +249,48 @@ pub(super) fn joins(mode: CarryMode, trace_bits: u64) -> bool {
 
 impl RegistrationDescriptor {
     /// The private trace schedule that this admitted zero-knowledge row opens at trace
-    /// exponent `log_T` on `2^log_sheets` committed sheets, in the form the opening
-    /// consumes: each level's geometry and query, fold and batch difficulties, the closing
-    /// difficulties, level 0's carry, its finalizer ([`Schedule::finalizer_sites`]), `η`
-    /// (bridge) and entry difficulties, and the base difficulty
+    /// exponent `log_T` on `2^log_sheets` committed sheets as `role`, in the form the
+    /// opening consumes: each level's geometry and query, fold and batch difficulties, the
+    /// closing difficulties, level 0's carry, its finalizer ([`Schedule::finalizer_sites`]),
+    /// `η` (bridge) and entry difficulties, and the base difficulty
     /// ([`Schedule::base_grind_bits`]). It leaves the fold witnesses and the resource fields
-    /// unread. A placement on more sheets than [`private_trace_sheets`] prices is missing.
+    /// unread. A placement on more sheets than [`private_trace_sheets`] prices is missing,
+    /// and so is a First placement that needs a second sheet.
     pub fn private_trace_schedule(
         &self,
+        role: Role,
         log_T: u32,
         log_sheets: u32,
     ) -> Result<Schedule, WhirError> {
         let fields = &self.fields;
         let set = u8::try_from(fields.parameter_set).ok();
         let log_rows = usize::try_from(log_T).unwrap_or(usize::MAX);
-        let missing = WhirError::MissingParameters {
+        let missing = || WhirError::MissingParameters {
             log_rows: log_rows.saturating_add(log_sheets as usize),
             parameter_set: set.unwrap_or(u8::MAX),
         };
         // The row admits the exponent, and the map schedules it for the row's set and suite.
-        let route = self
-            .route
-            .filter(|r| matches!(r, Route::Single | Route::SingleAdvice));
+        let scheduled = |r: &Route| {
+            matches!(
+                r,
+                Route::Single | Route::SingleAdvice | Route::AdvisedChunks
+            )
+        };
+        let route = self.route.filter(scheduled);
         let bitz = fields.configuration.m() || fields.configuration.xbigint();
-        let mode = carry_mode(route.unwrap_or(Route::Single), fields.program_modes, bitz);
+        let kind = route.and_then(|route| carry_kind(route, role, fields.program_modes, bitz));
+        let kind = kind.ok_or_else(missing)?;
         let sheets = private_trace_sheets(log_T, log_sheets);
-        let (rows, sites) = schedule(mode, sheets.unwrap_or_default());
-        let admitted = fields.commitment_backend == ZK_BACKEND
-            && route.is_some()
-            && contains(fields.sizes.trace_bits, log_rows);
+        let (rows, sites) = schedule(kind, sheets.unwrap_or_default());
+        let admitted =
+            fields.commitment_backend == ZK_BACKEND && contains(fields.sizes.trace_bits, log_rows);
         let covered =
-            |set, sheets| covers((mode, sheets), set, fields.hash_suite, 1 << log_T) == Ok(true);
+            |set, sheets| covers((kind, sheets), set, fields.hash_suite, 1 << log_T) == Ok(true);
         let row = set
             .zip(sheets)
             .filter(|&(set, sheets)| admitted && covered(set, sheets))
             .and_then(|_| row(rows, log_T).ok().flatten())
-            .ok_or(missing)?;
+            .ok_or_else(missing)?;
         let record = |level| {
             let site = sites.iter().find(|s| (s.log_T, s.level) == (log_T, level));
             site.map(|site| &site.record)
@@ -284,7 +330,7 @@ impl RegistrationDescriptor {
         };
         let mu = levels.first().map(|(_, level)| level.k + level.c);
         let runs = mu
-            .and_then(|mu| priced_padding_runs((log_T, sheets?), u32::try_from(mu).ok()?, mode))
+            .and_then(|mu| priced_padding_runs((log_T, sheets?), u32::try_from(mu).ok()?, kind))
             .ok_or(invalid(0))?;
         let mut finalizer = FinalizerSites {
             joint: schedule_grind_bits(joint)?,
@@ -308,22 +354,27 @@ impl RegistrationDescriptor {
     }
 }
 
-/// Every site names an existing level of a unique row through a Single component equal to
-/// `set`, at most once, and every level of every row has a site whose record [`follows`]
-/// the level before it.
+/// `set` has the profile of `kind`'s role: Single rows open on the Single set and chunk
+/// rows on the state-tables set. Every site names an existing level of a unique row through
+/// a component equal to `set`, at most once, and every level of every row has a site whose
+/// record [`follows`] the level before it.
 fn check(
     (rows, sites): (&[ZkTraceRow], &[ZkSite]),
-    mode: (CarryMode, u32),
+    (kind, sheets): (Kind, u32),
     set: u8,
     suite: u16,
     trace_bits: u64,
 ) -> Result<bool, ComponentMapError> {
-    if set != ZK_SCHEDULED_SET {
+    let profile = match kind.0 {
+        Role::Single => ZkProfile::Single,
+        Role::First | Role::Middle | Role::Last => ZkProfile::FlatStateTables,
+    };
+    if !ZK_SETS.contains(&(set, profile)) {
         return Ok(false);
     }
     for site in sites {
         let (log_T, level) = (site.log_T, site.level);
-        if site.component != set || !ZK_SETS.contains(&(site.component, ZkProfile::Single)) {
+        if site.component != set {
             return Err(ComponentMapError::Ineligible {
                 component: site.component,
             });
@@ -343,7 +394,7 @@ fn check(
         for level in 0..row.levels.max(1) {
             let site = sites.iter().find(|s| (s.log_T, s.level) == (log_T, level));
             let site = site.ok_or(ComponentMapError::Absent { log_T, level })?;
-            if !follows((row, mode), records.last().copied(), site, suite) {
+            if !follows((row, (kind, sheets)), records.last().copied(), site, suite) {
                 return Err(incompatible(level));
             }
             records.push(&site.record);
@@ -360,7 +411,7 @@ fn check(
 /// of its trace exponent and carry mode at the set's rate, on the rows of its sheets; each
 /// later level shrinks the domain by the set's shrink.
 fn follows(
-    (row, (mode, sheets)): (&ZkTraceRow, (CarryMode, u32)),
+    (row, (kind, sheets)): (&ZkTraceRow, (Kind, u32)),
     previous: Option<&ZkLevel>,
     site: &ZkSite,
     suite: u16,
@@ -390,7 +441,7 @@ fn follows(
                     && d.checked_sub(c) == Some(rate)
                     && k + c == row.mu
                     && Some(row.mu) == row.log_T.checked_add(sheets).map(private_trace_mu)
-                    && private_trace_carry(row.log_T, mode) == Some(row.carry)
+                    && private_trace_carry(row.log_T, kind) == Some(row.carry)
             }
             Some(p) => {
                 record.entry == ZkEntry::Shrink(shrink) && p.d.checked_sub(d) == Some(shrink)

@@ -3,6 +3,7 @@
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::whir::lanes::{priced_padding_runs, CarryMode, PACKING_FIELDS};
 use binary_jolt_verifier::whir::params::{LevelKind, CLOSING_BITS, TERMINAL_CLOSING_BITS};
 
@@ -184,10 +185,10 @@ pub fn entry_phases(
             ));
         }
         if let RowId::Private {
-            t, mode, sheets, ..
+            t, kind, sheets, ..
         } = id
         {
-            out.extend(private_entry(level, ((t, sheets), mode), ell, samples));
+            out.extend(private_entry(level, ((t, sheets), kind), ell, samples));
             return (out, samples);
         }
         let (units, site) = match (role, level.kind) {
@@ -249,12 +250,12 @@ pub fn entry_phases(
 )]
 fn private_entry(
     level: &Level,
-    (rows, mode): ((u32, u32), CarryMode),
+    (rows, kind): ((u32, u32), (Chunk, CarryMode)),
     ell: u64,
     samples: u32,
 ) -> Vec<Phase> {
     let units = |x: u64| Dyadic::units(x);
-    let runs = priced_padding_runs(rows, level.k + level.c, mode).expect("t <= LOG_T_MAX");
+    let runs = priced_padding_runs(rows, level.k + level.c, kind).expect("t <= LOG_T_MAX");
     let padding = runs
         .into_iter()
         .map(|(_, run)| run)

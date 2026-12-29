@@ -14,6 +14,7 @@ use binary_jolt_arith::Configuration;
 use binary_jolt_verifier::admission::descriptor::{rows, DescriptorPolicy, RegistrationDescriptor};
 use binary_jolt_verifier::admission::wire_bound::{BackendWireBound, JoinWireBound};
 use binary_jolt_verifier::commitment::{BitsCommitmentScheme, BitsGeometry, StaticGeometry};
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
 use binary_jolt_verifier::points::eq_index;
@@ -501,7 +502,7 @@ fn an_admitted_private_row_opens_through_the_stream() {
     let bytes = RegistrationDescriptor::from_fields_unchecked(fields).encode();
     let admitted = DescriptorPolicy::experimental().admit(&bytes);
     let row = admitted.unwrap().descriptor().clone();
-    let schedule = row.private_trace_schedule(1, 0).unwrap();
+    let schedule = row.private_trace_schedule(Chunk::Single, 1, 0).unwrap();
     let (tags, log_rows) = (vec![TreeTag([0; 11]), TreeTag([1; 11])], 16);
     let (mut rng, initial) = (Words(0x510e_527f_ade6_82d1), Recorded::new(b"admitted"));
     let (words, copy) = (rng.rows(log_rows), schedule.clone());

@@ -539,7 +539,8 @@ impl<'s> Front<'s> {
         let checked = with_bitz(row, checked, &integer, &mut header)?;
         let sheets = checked.families().placement().log_committed_sheets();
         let sheets = u32::try_from(sheets).map_err(|_| length())?;
-        let schedule = row.private_trace_schedule(checked.trace_exponent().get().into(), sheets);
+        let t = checked.trace_exponent().get().into();
+        let schedule = row.private_trace_schedule(checked.role(), t, sheets);
         let schedule = schedule.map_err(opening_error)?;
         let advice = if row.fields().continuation_scope == ContinuationScope::SingleAdvised {
             let layout = &statement.device.memory_layout;
@@ -648,8 +649,8 @@ impl<'s> Front<'s> {
         let sheets = u32::try_from(sheets).map_err(|_| OpeningError::Layout)?;
         let t = checked.trace_exponent().get().into();
         let (n_bc, integer) = (checked.log_K_bytecode(), self.integer_bits());
-        let shape = (t, sheets, n_bc, self.capacity(), integer);
-        Coordinates::new(&self.schedule, shape, private)
+        let shape = (checked.role(), t, n_bc, self.capacity(), integer);
+        Coordinates::new(&self.schedule, (shape, sheets), private)
     }
 
     /// An advised row's advice capacity `A` in bytes, else zero.

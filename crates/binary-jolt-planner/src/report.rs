@@ -5,8 +5,10 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::whir::lanes::{
-    advice_cells, crossing_pads, private_carry, private_trace_carry, CarryMode, PRICED_ADVICE_BYTES,
+    advice_cells, crossing_pads, private_carry, private_trace_carry, role_pads, CarryMode,
+    PRICED_ADVICE_BYTES,
 };
 use binary_jolt_verifier::whir::params::LevelKind;
 use binary_jolt_verifier::whir::params::ParameterSet;
@@ -24,7 +26,7 @@ use crate::exact::{Bytes, Dyadic};
 use crate::join::{committed_openings, Choice, Opening, SliceJoin};
 use crate::levels::{base_forbidden, Level};
 use crate::phases::entry_phases;
-use crate::row::{Row, RowId};
+use crate::row::{kind_name, Row, RowId};
 
 /// `x` rounded half to even at `places` decimals.
 fn fixed(x: &BigRational, places: u32) -> String {
@@ -179,15 +181,15 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
         let RowId::Private {
             t,
             carry,
-            mode,
+            kind,
             sheets,
         } = private.id
         else {
             unreachable!("a certified private row")
         };
         let mode = match sheets {
-            0 => mode.name().to_owned(),
-            _ => format!("{} on 2^{sheets} sheets", mode.name()),
+            0 => kind_name(kind),
+            _ => format!("{} on 2^{sheets} sheets", kind_name(kind)),
         };
         let clear = trace_row(clear, t + sheets, ParameterSet::default())?;
         let (_, clear_milli) = public_floor(clear, &public_front_ends(t + sheets));
@@ -263,8 +265,10 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
     };
     let (base, slope) = (carry(0)?, carry(1)? - carry(0)?);
     let advice = advice_cells(PRICED_ADVICE_BYTES).ok_or_else(|| ReportError::new("advice"))?;
-    let at = |mode| private_trace_carry(1, mode).ok_or_else(|| ReportError::new("carry"));
+    let at = |mode| private_trace_carry(1, (Chunk::Single, mode));
+    let at = |mode| at(mode).ok_or_else(|| ReportError::new("carry"));
     let committed = at(CarryMode::Committed)? - at(CarryMode::Public)?;
+    let first = role_pads(Chunk::First).ok_or_else(|| ReportError::new("First"))?;
     Ok(format!(
         "{rows}\nOpening bytes: clear rows on the clear wire (expected LEB128 nonces, count words, \
          paths rounded per level) and on the fixed wire of private rows (8-byte nonces, inferred \
@@ -279,7 +283,11 @@ pub fn private_report(zk: &CertifiedZk, clear: &Certified) -> Result<String, Rep
          pads of the records host over the Classes allowance and of the straddle family stages. A \
          committed carry adds the {committed} pads of a committed program at the largest admitted \
          image, and an advised carry adds those and the {advice} cells of a genesis with 4 KiB of \
-         advice. A BitZ carry also counts the integer pad bits of the largest BitZ front in W.\n\n{sites}\n\
+         advice. A BitZ carry also counts the integer pad bits of the largest BitZ front in W. \
+         A First carry (set 130) of each mode outside BitZ prices the suffix and edge columns d, \
+         e in place of the stall column p, so W grows by 2^log T bits, and adds {first} fields: \
+         the 256 padded snapshot columns and one register evaluation of its output side, the cut \
+         host's fourth exit lane and the hidden FinalPc product.\n\n{sites}\n\
          Entry bits sum each level's entry sites. At a private level 0 these are the \
          padding runs with positive draw counts, the equation weights, the packing draws delta and eta, and the entry \
          gamma_0, epsilon; the packing message adds 129 fields to the bytes. \

@@ -37,7 +37,7 @@ pub fn fixture_image_end(
     start.checked_add(1_u64 << geometry.log_image_words())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Role {
     Single,
     First,

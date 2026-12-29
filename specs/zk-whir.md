@@ -266,7 +266,17 @@ crossing pads add 605, 681 and 727. The schedule also has one advised row per
 `log_T`, which a single with advice of a committed program opens: it prices a 4 KiB cap (`a = 12`) and
 carries 355 cells more than the committed row, and admission refuses a zero-knowledge advised row whose
 `advice_bytes_max` exceeds the cap. Public and committed rows carry no advice cells, and
-admission selects the row from the statement's program kind and advice route. The
+admission selects the row from the statement's program kind and advice route. Set 130
+also has a First row of each kind per `log_T`. Only the advised route has a First chunk,
+and it opens these rows under `DescriptorPolicy::experimental()` until the certified
+profiles exist. A First row's shape stream holds the cycle columns `d, e` in place of
+`p`, so `W` grows by `2^log_T` bits, and the row carries 259 more cells in addition to
+that growth in rounded shape cells: the 256 output snapshot columns, the register
+evaluation, the cut host's fourth exit lane and the FinalPc product. The 259 is an upper
+bound that the plan of the First front must confirm once that front exists. A First
+chunk's role fixes its schedule: a set-130 row admits no Single context and a Single
+row no First context.
+Set 129 has no rows until its hash witness `U` is priced. The
 `(n_bc, log_K_ram) = (2, 5)` case of the front's
 one-instruction carry test uses 35 residual cells at `log_T = 1`; its
 fixture caps differ from the full experimental mask. At the maximum, the
@@ -549,12 +559,16 @@ It computed a minimum margin of 1,372 positions at 16. Recheck each
 actual layout. This includes the small inputs that would otherwise open
 every leaf (unreviewed outside analysis, P9).
 
-**Committed sheets.** A placement on `P_C = 2^s` committed sheets has `2^(t+s)` rows,
-and its clear prefix fills `C = 2^(t+s+1)` cells. When `t + s ≤ 16`, the cutoff gives
-the same main block as one sheet at `t`, so the front takes the one-sheet row at `t` with
-its carry, schedule and bytes unchanged; that row's padding runs draw at least as much as
-the smaller tail needs. Otherwise the catalogue holds one row for each `t ≥ 16` with
-`s = 1` and `t + 1 ≤ 31`, for each carry mode, in tables of their own. The carry law
+**Committed sheets.** The physical sheet count and the schedule a placement selects are
+distinct. A placement on `P_C = 2^s` committed sheets has `2^(t+s)` rows, and its clear
+prefix fills `C = 2^(t+s+1)` cells. When `t + s ≤ 16`, the cutoff gives the same main
+block as one sheet at `t`, so the front selects the one-sheet row at `t` with its carry,
+schedule and bytes unchanged; that row's padding runs draw at least as much as the
+smaller tail needs. A First chunk does the same, for example at `(t, s) = (15, 1)`.
+Otherwise the catalogue holds one Single row for each `t ≥ 16` with `s = 1` and
+`t + 1 ≤ 31`, for each carry mode, in tables of their own. Only Single has these sheeted
+rows: a First placement that needs one, for example at `(t, s) = (20, 1)`, is missing
+its parameters. The carry law
 (`crates/binary-jolt-verifier/src/whir/lanes.rs::priced_padding_runs`) prices its padding
 runs over the main block past `2^(t+2)` clear cells, and the certificate composes the row
 with the public front ends at `t + s`, as it composes the clear row of that row exponent.

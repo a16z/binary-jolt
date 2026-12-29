@@ -18,6 +18,7 @@
 
 use crate::residual::{Equation, Opening};
 use binary_jolt_verifier::advice::MIN_LOG_WORDS;
+use binary_jolt_verifier::continuation::Role;
 use binary_jolt_verifier::domain::TraceRead;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
@@ -25,7 +26,8 @@ use binary_jolt_verifier::points::eq_index;
 use binary_jolt_verifier::statement::PointerCells;
 use binary_jolt_verifier::transcript::{absorb_new, absorb_tag, SessionTranscript};
 use binary_jolt_verifier::whir::lanes::{
-    advice_padding_runs, classes_start, padding_runs, single_shape_bits, FinalizerSites, PaddingRun,
+    self, advice_padding_runs, classes_start, cycle_columns, padding_runs, FinalizerSites,
+    PaddingRun,
 };
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_zk_common::residual::eq_table;
@@ -75,26 +77,31 @@ pub enum OpeningError {
     Transcript(#[from] BinaryJoltVerifierError),
 }
 
-/// The bits of the shape stream of a Single at `log_T` whose bytecode has
-/// exponent `n_bc` and whose genesis has advice capacity `A` bytes: the
-/// [`single_shape_bits`], then on an advised genesis the prefix column `z` of
-/// `A` bits after the Classes range.
-fn shape_bits(log_T: u32, n_bc: usize, A: u64) -> Option<u64> {
-    single_shape_bits(log_T, n_bc)?.checked_add(A)
+/// A chunk role at `log_T` whose bytecode has exponent `n_bc`, whose genesis
+/// has advice capacity `A` bytes, and whose BitZ front has `integer` pad bits.
+pub type Shape = (Role, u32, usize, u64, u64);
+
+/// The bits of the shape stream of `shape` before its integer pad bits: the
+/// role's [`lanes::shape_bits`](binary_jolt_verifier::whir::lanes::shape_bits),
+/// then on an advised genesis the prefix column `z` of `A` bits after the
+/// Classes range.
+fn shape_bits((role, log_T, n_bc, A, _): Shape) -> Option<u64> {
+    lanes::shape_bits(log_T, n_bc, role)?.checked_add(A)
 }
 
-/// The cells of the shape stream of [`shape_bits`] followed by `integer` pad
+/// The cells of the shape stream of [`shape_bits`] followed by the `integer` pad
 /// bits (`specs/zk-whir.md`, "Public layout and one offset function").
-pub fn shape_cells(log_T: u32, n_bc: usize, A: u64, integer: u64) -> Option<usize> {
-    let bits = shape_bits(log_T, n_bc, A)?.checked_add(integer)?;
+pub fn shape_cells(shape: Shape) -> Option<usize> {
+    let bits = shape_bits(shape)?.checked_add(shape.4)?;
     usize::try_from(bits.div_ceil(BITS as u64)).ok()
 }
 
 /// Where level 0 of a private trace holds what the opening weighs: `main`
 /// cells, of which the clear trace of `2^t` cycles on each of its `2^sheets`
 /// sheets fills the first `2^(t + sheets + 1)`, then the carried fields, which
-/// are the shape cells of `shape_bits` bits whose Classes range starts at bit
-/// `classes` and the `integer` pad bits after them, the
+/// are the shape cells of `shape_bits` bits whose `cycles` cycle columns end
+/// where its Classes range starts, at bit `classes`, and the `integer` pad bits
+/// after them, the
 /// `private` pads and residual cells from `pads` on, and the bridge, all below
 /// `prefix`; the `statics` cells of a joined static table after `prefix`; the
 /// cells of an advised genesis's advice source of `advice` bytes after those;
@@ -105,6 +112,7 @@ pub struct Coordinates {
     sheets: u32,
     main: usize,
     shape_bits: u64,
+    cycles: u64,
     classes: u64,
     integer: u64,
     pads: usize,
@@ -116,22 +124,21 @@ pub struct Coordinates {
 }
 
 impl Coordinates {
-    /// The coordinates of a Single at `log_T` on `2^sheets` committed sheets,
-    /// with bytecode exponent `n_bc` and advice capacity `A` bytes on
-    /// `schedule`, followed by `integer` pad bits, whose stages and residual
-    /// take `private` pads and cells.
+    /// The coordinates of `shape` on `2^sheets` committed sheets on `schedule`,
+    /// whose stages and residual take `private` pads and cells.
     pub fn new(
         schedule: &Schedule,
-        (log_T, sheets, n_bc, A, integer): (u32, u32, usize, u64, u64),
+        (shape, sheets): (Shape, u32),
         private: usize,
     ) -> Result<Self, OpeningError> {
+        let (role, log_T, n_bc, A, integer) = shape;
         let lanes = schedule.private_level(0).ok().flatten();
         let lanes = lanes.ok_or(OpeningError::Layout)?;
         let sites = schedule.finalizer_sites().ok_or(OpeningError::Layout)?;
         let bits = |n: u32| 1usize.checked_shl(n);
         let main = lanes.main();
-        let shape = shape_cells(log_T, n_bc, A, integer).ok_or(OpeningError::Layout)?;
-        let needed = (shape.checked_add(private))
+        let cells = shape_cells(shape).ok_or(OpeningError::Layout)?;
+        let needed = (cells.checked_add(private))
             .and_then(|cells| cells.checked_add(BRIDGE_CELLS))
             .ok_or(OpeningError::Layout)?;
         let carry = lanes.carry();
@@ -143,10 +150,11 @@ impl Coordinates {
                 t: log_T,
                 sheets,
                 main,
-                shape_bits: shape_bits(log_T, n_bc, A)?,
-                classes: classes_start(log_T, n_bc)?,
+                shape_bits: shape_bits(shape)?,
+                cycles: cycle_columns(role),
+                classes: classes_start(log_T, n_bc, role)?,
                 integer,
-                pads: main.checked_add(shape)?,
+                pads: main.checked_add(cells)?,
                 private,
                 prefix: usize::try_from(lanes.prefix().get()).ok()?,
                 statics: 0,
@@ -282,14 +290,15 @@ impl Coordinates {
                 let cells = rows.into_iter().flat_map(|w| [w, ZERO]).collect();
                 Ok(bits(vec![(0, cells, weights)]))
             }
-            // Single's coordinates hold the one cycle column `p`.
             TraceRead::Cycle {
-                column: 0,
+                column,
                 point,
                 shift,
-            } => {
+            } if (*column as u64) < self.cycles => {
                 let rows = 1u64.checked_shl(self.t);
-                let first = rows.and_then(|rows| self.classes.checked_sub(rows));
+                let after = self.cycles - *column as u64;
+                let before = rows.and_then(|rows| rows.checked_mul(after));
+                let first = before.and_then(|before| self.classes.checked_sub(before));
                 let (terms, target) = self.run(Self::span(point, self.t)?, first, *shift, ONE)?;
                 Ok(Form {
                     target,

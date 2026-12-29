@@ -9,7 +9,7 @@ use num::bigint::BigUint;
 use serde_json::Value;
 use thiserror::Error;
 
-use crate::candidates::{Candidates, ZK_TRACE_SET};
+use crate::candidates::{private_set, Candidates, ZK_ROLES};
 use crate::exact::{FIELD_BITS, SYMBOL_BYTES};
 use crate::levels::{Lanes, Level};
 use crate::phases::{COMMIT_SAMPLES, OOD_SAMPLES};
@@ -38,7 +38,7 @@ const SECTIONS: [&str; 5] = [
 ];
 /// The schema and sections of the manifest of `candidates`.
 fn layout(candidates: &Candidates) -> (&'static str, &'static [&'static str]) {
-    match candidates.zk_set() {
+    match candidates.zk_sets() {
         Some(_) => (ZK_SCHEMA, &["private"]),
         None => (SCHEMA, &SECTIONS),
     }
@@ -180,14 +180,14 @@ fn row_json(row: &Row) -> Json {
         RowId::Private {
             t,
             carry,
-            mode,
+            kind,
             sheets,
         } => {
             fields.extend([
                 ("t", int(t)),
                 ("carry", int(carry)),
-                ("mode", Json::Str(mode.name().into())),
-                ("set_id", int(ZK_TRACE_SET)),
+                ("mode", Json::Str(kind.1.name().into())),
+                ("set_id", int(private_set(kind.0))),
             ]);
             // A one-sheet row omits its sheets, so its record keeps its earlier form.
             fields.extend((sheets > 0).then(|| ("sheets", int(sheets))));
@@ -385,16 +385,21 @@ pub(crate) fn parse_row(
     let role = Role::parse(text(value, "role")?).ok_or_else(|| bad("unknown role"))?;
     let id = match role {
         Role::Trace if value.get("carry").is_some() => {
-            if Some(uint(value, "set_id")?) != candidates.zk_set().map(u64::from) {
-                return Err(bad("unknown parameter set"));
-            }
+            // A chunk set's rows are First's until the Middle and Last fronts exist.
+            let set = uint(value, "set_id")?;
+            let sets = candidates.zk_sets().unwrap_or_default();
+            let role = (ZK_ROLES.into_iter())
+                .find(|&role| u64::from(private_set(role)) == set)
+                .filter(|&role| sets.contains(&private_set(role)))
+                .ok_or_else(|| bad("unknown parameter set"))?;
             let mode = text(value, "mode")?;
+            let mode = (CarryMode::ALL.into_iter())
+                .find(|m| m.name() == mode)
+                .ok_or_else(|| bad("unknown carry mode"))?;
             RowId::Private {
                 t: small(value, "t")?,
                 carry: uint(value, "carry")?,
-                mode: (CarryMode::ALL.into_iter())
-                    .find(|m| m.name() == mode)
-                    .ok_or_else(|| bad("unknown carry mode"))?,
+                kind: (role, mode),
                 sheets: match value.get("sheets") {
                     None => 0,
                     Some(_) => small(value, "sheets")?,

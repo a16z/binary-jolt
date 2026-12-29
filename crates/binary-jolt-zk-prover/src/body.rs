@@ -30,6 +30,7 @@ use binary_jolt_verifier::admission::descriptor::{DomainError, RegistrationDescr
 use binary_jolt_verifier::advice::AdvicePolicy;
 use binary_jolt_verifier::bitz::piop::IntegerPads;
 use binary_jolt_verifier::commitment::{StaticGeometry, StaticWire};
+use binary_jolt_verifier::continuation::Role as Chunk;
 use binary_jolt_verifier::error::BinaryJoltVerifierError;
 use binary_jolt_verifier::grinding::GrindBits;
 use binary_jolt_verifier::hash_suite::HashSuite;
@@ -38,7 +39,7 @@ use binary_jolt_verifier::transcript::{
     BinaryJoltTranscript, PreparedTranscript, SessionTranscript,
 };
 use binary_jolt_verifier::whir::error::WhirError;
-use binary_jolt_verifier::whir::lanes::{single_shape_bits, LaneRows, PrivateJoin};
+use binary_jolt_verifier::whir::lanes::{shape_bits, LaneRows, PrivateJoin};
 use binary_jolt_verifier::whir::params::Schedule;
 use binary_jolt_verifier::whir::verify::PrivateTrace;
 use binary_jolt_verifier::whir::WhirBits;
@@ -483,8 +484,8 @@ fn secrets<'s>(
     let masks = masks.transpose()?;
     let tree = stream.standalone(Object::Trace)?;
     let (A, length) = prefix.unwrap_or_default();
-    let W = shape_cells(log_T, n_bc, A, integer).ok_or(BodyError::Layout)?;
-    let z = single_shape_bits(log_T, n_bc).and_then(|z| usize::try_from(z).ok());
+    let W = shape_cells((Chunk::Single, log_T, n_bc, A, integer)).ok_or(BodyError::Layout)?;
+    let z = shape_bits(log_T, n_bc, Chunk::Single).and_then(|z| usize::try_from(z).ok());
     let z = z.ok_or(BodyError::Layout)?;
     let mut carry = vec![F128::from_raw(0); W];
     let bits = stall.iter().chain(&classes.block).copied().enumerate();
