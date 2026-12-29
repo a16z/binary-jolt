@@ -7,32 +7,68 @@ use std::mem::size_of;
 use std::ops::Range;
 use std::ptr;
 
+use binary_jolt_prover::stages::hosted::HostedProver;
 use binary_jolt_transcript::schedule::{EndState, Run, Values};
-use jolt_field::F128;
+use jolt_field::{Zero, F128};
+use jolt_poly::UnivariatePoly;
 
-use super::decl::{BatchDecl, PhaseDecl, PhaseKind, SummandKind, MAX_DEGREE};
-use super::error::EngineError;
+use super::decl::{shape_error, MemberSpec, SummandKind};
 pub use super::ffi::RoundSink;
 use super::ffi::{
-    ops, BatchState, EngineCommand, EqJob, FusedRoundArgs, MemberState, ScheduleOpsArgs, TailArgs,
+    ops, BatchState, EngineCommand, EqJob, FusedRoundArgs, MemberState, MultiPlainQuadArgs,
+    MultiPlainQuadShape, MultiPlainQuadTerminalArgs, RawF128, ScheduleOpsArgs, TailArgs,
     TailMember, ABSENT, ACTION_COPY_OUTPUT, ACTION_DIRECT_SINK, ACTION_OPS, ACTION_WRITE_CLAIM,
-    FUSED_WRITE_OUT, FUSED_ZERO_HIGH, MAX_POINT_BITS, MAX_TAIL_ROUNDS, SINK_AT_ONE,
-    SINK_CLAIM_KNOWN, SINK_DEG2_DIRECT, SINK_DIRECT_POLY, SINK_FINISH_ROUND, SINK_GRUEN_CUBIC,
-    SINK_GRUEN_FIRST, SINK_RESET_WIRE, TAIL_PRESENT, TAIL_STARTS_GRUEN,
+    FUSED_WRITE_OUT, FUSED_ZERO_HIGH, MAX_DEGREE, MAX_MULTI_SHAPES, MAX_POINT_BITS,
+    MAX_TAIL_ROUNDS, MEMBER_CLAIM_KNOWN, MULTI_SHAPE_ACTIVE, MULTI_SHAPE_BIND, MULTI_SHAPE_TOTAL,
+    SINK_AT_ONE, SINK_CLAIM_KNOWN, SINK_DEG2_DIRECT, SINK_DIRECT_POLY, SINK_FINISH_ROUND,
+    SINK_GRUEN_CUBIC, SINK_GRUEN_FIRST, SINK_OMITTED_LINEAR, SINK_PREWEIGHTED, SINK_RESET_WIRE,
+    SINK_SAMPLE_EVAL, TAIL_PRESENT, TAIL_STARTS_GRUEN,
 };
 use super::plan::{
-    grid_blocks, suffix_fields, CoreStorage, EqWindow, LoweredSchedule, PositiveGrind,
-    ENGINE_PARTIALS_FIELDS, MAX_BLOCKS, TAIL_PAIRS,
+    grid_blocks, suffix_fields, to_limbs, CoreStorage, EqWindow, ExitOpPlan, LoweredSchedule,
+    PositiveGrind, ENGINE_PARTIALS_FIELDS, MAX_BLOCKS, TAIL_PAIRS,
 };
+use crate::device::schedule::{cuda_memcpy_async, ScheduleError, MEMCPY_DEVICE_TO_DEVICE};
 use crate::device::telemetry;
 use crate::device::{DeviceTable, ProofContext, RegionLease, SUCCESS};
 
-fn ensure(cond: bool, msg: &'static str) -> Result<(), EngineError> {
+fn ensure(cond: bool, msg: &'static str) -> Result<(), ScheduleError> {
     if cond {
         Ok(())
     } else {
-        Err(EngineError::Shape(msg))
+        Err(shape_error(msg))
     }
+}
+
+fn byte_range<T>(
+    addr: usize,
+    offset: usize,
+    count: usize,
+) -> Result<(usize, usize), ScheduleError> {
+    let off = offset
+        .checked_mul(size_of::<T>())
+        .ok_or_else(|| shape_error("table byte offset overflow"))?;
+    let bytes = count
+        .checked_mul(size_of::<T>())
+        .ok_or_else(|| shape_error("table byte length overflow"))?;
+    let start = addr
+        .checked_add(off)
+        .ok_or_else(|| shape_error("table address range overflow"))?;
+    let end = start
+        .checked_add(bytes)
+        .ok_or_else(|| shape_error("table address range overflow"))?;
+    Ok((start, end))
+}
+
+fn check_blocks(blocks: u32, stride: usize, cap: usize) -> Result<(), ScheduleError> {
+    ensure(
+        blocks > 0
+            && blocks <= MAX_BLOCKS
+            && (blocks as usize)
+                .checked_mul(stride)
+                .is_some_and(|n| n <= cap),
+        "block count exceeds partials scratch capacity",
+    )
 }
 
 fn ensure_slice(
@@ -40,7 +76,7 @@ fn ensure_slice(
     len: usize,
     cap: usize,
     msg: &'static str,
-) -> Result<(), EngineError> {
+) -> Result<(), ScheduleError> {
     ensure(offset.checked_add(len).is_some_and(|e| e <= cap), msg)
 }
 
@@ -49,10 +85,10 @@ fn ensure_pending_outputs(
     tail_written: &[(usize, usize)],
     first_output: usize,
     len: usize,
-) -> Result<(), EngineError> {
+) -> Result<(), ScheduleError> {
     let end = first_output
         .checked_add(len)
-        .ok_or(EngineError::Shape("output range overflow"))?;
+        .ok_or_else(|| shape_error("output range overflow"))?;
     ensure(
         len > 0 && first_output >= pending.start && end <= pending.end,
         "output write outside pending absorption span",
@@ -65,12 +101,221 @@ fn ensure_pending_outputs(
     )
 }
 
-fn check_phase_summand(phase: &PhaseDecl, summand: SummandKind) -> Result<(), EngineError> {
-    let ok = match phase.kind {
-        PhaseKind::Gruen { summand: s } => summand.is_gruen() && s == summand,
-        PhaseKind::Plain { summand: s } => !summand.is_gruen() && s == Some(summand),
+fn check_member_summand(
+    member: &MemberSpec,
+    local_round: usize,
+    summand: SummandKind,
+) -> Result<(), ScheduleError> {
+    let ok = if summand.is_gruen() {
+        member.is_gruen_at(local_round) && member.summand == Some(summand)
+    } else {
+        !member.is_gruen_at(local_round)
+            && (member.summand.is_none() || member.summand == Some(summand))
     };
-    ensure(ok, "summand does not match declared phase")
+    ensure(ok, "summand does not match member specification")
+}
+
+fn initial_state(
+    lowered: &LoweredSchedule,
+    initial_claims: &[F128],
+    members_addr: u64,
+) -> Result<(Vec<MemberState>, BatchState), ScheduleError> {
+    let specs = lowered.members();
+    ensure(
+        initial_claims.len() == specs.len(),
+        "initial claim count mismatch",
+    )?;
+    let coeffs = lowered.coeff_slots();
+    let mut members = Vec::with_capacity(specs.len());
+    for (idx, (member, &claim)) in specs.iter().zip(initial_claims).enumerate() {
+        let (lo, hi) = to_limbs(claim);
+        members.push(MemberState {
+            scalar: RawF128 { lo: 1, hi: 0 },
+            initial_claim: RawF128 { lo, hi },
+            coeff_slot: coeffs[idx],
+            offset: member.offset as u32,
+            end: member.end() as u32,
+            gruen_start: member.gruen_start as u32,
+            flags: if member.initial_claim_known {
+                MEMBER_CLAIM_KNOWN
+            } else {
+                0
+            },
+            ..MemberState::default()
+        });
+    }
+    let state = BatchState {
+        members: members_addr,
+        member_count: specs.len() as u32,
+        ..BatchState::default()
+    };
+    Ok((members, state))
+}
+
+fn sink_flags(reset_wire: bool, finish_round: bool, preweighted: bool) -> u32 {
+    (if reset_wire { SINK_RESET_WIRE } else { 0 })
+        | (if finish_round { SINK_FINISH_ROUND } else { 0 })
+        | (if preweighted { SINK_PREWEIGHTED } else { 0 })
+}
+
+/// Active member dispatch context passed to [`MemberHooks::run_round`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoundStep {
+    pub member_idx: usize,
+    pub batch_round: usize,
+    pub local_round: usize,
+    pub reset_wire: bool,
+    pub finish_round: bool,
+}
+
+/// Stage-specific callbacks driven by [`BatchSession::execute`].
+pub trait MemberHooks {
+    type Error: From<ScheduleError>;
+
+    fn prepare(&mut self, _session: &mut BatchSession<'_>) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn tail_start(&self, session: &BatchSession<'_>) -> usize {
+        session.lowered().total_rounds()
+    }
+    fn run_round(
+        &mut self,
+        session: &mut BatchSession<'_>,
+        step: RoundStep,
+    ) -> Result<(), Self::Error>;
+    /// Consumer lane: `p2-migrate-router-slots-v2`.
+    fn on_exit(
+        &mut self,
+        _session: &mut BatchSession<'_>,
+        _exit_idx: usize,
+        _exit: &ExitOpPlan,
+    ) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    fn has_external_terminals(&self) -> bool {
+        false
+    }
+    fn run_tail(
+        &mut self,
+        _session: &mut BatchSession<'_>,
+        _tail_start: usize,
+        _inline_post: bool,
+    ) -> Result<(), Self::Error> {
+        Err(shape_error("tail_start < total_rounds requires run_tail").into())
+    }
+    /// Consumer lanes: `p2-migrate-outer-v2`, `p2-migrate-router-slots-v2`.
+    fn on_terminal(&mut self, _session: &mut BatchSession<'_>) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    /// Consumer lane: `p2-migrate-router-slots-v2`.
+    fn before_finish(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
+
+/// Bridges a CPU [`HostedProver`] member into a [`BatchSession`] round-by-round.
+/// Consumer lane: `p2-migrate-outer-v2`.
+pub struct HostStep<'a> {
+    member: &'a mut dyn HostedProver,
+    member_idx: usize,
+    offset: usize,
+    rounds: usize,
+    first_output: usize,
+    output_len: usize,
+    prev_poly: Option<UnivariatePoly<F128>>,
+}
+
+impl<'a> HostStep<'a> {
+    pub fn new(
+        member: &'a mut dyn HostedProver,
+        member_idx: usize,
+        offset: usize,
+        rounds: usize,
+        first_output: usize,
+        output_len: usize,
+    ) -> Self {
+        Self {
+            member,
+            member_idx,
+            offset,
+            rounds,
+            first_output,
+            output_len,
+            prev_poly: None,
+        }
+    }
+
+    pub fn run_round(
+        &mut self,
+        session: &mut BatchSession<'_>,
+        step: RoundStep,
+    ) -> Result<(), ScheduleError> {
+        ensure(
+            step.member_idx == self.member_idx,
+            "host step member mismatch",
+        )?;
+        let local = step
+            .batch_round
+            .checked_sub(self.offset)
+            .ok_or_else(|| shape_error("host step batch round precedes offset"))?;
+        let (bind, claim) = if local == 0 {
+            (None, self.member.input_claim())
+        } else {
+            let r = session.read_challenge(step.batch_round - 1)?;
+            let prev = self
+                .prev_poly
+                .as_ref()
+                .ok_or_else(|| shape_error("missing prev poly"))?;
+            (Some(r), prev.evaluate(r))
+        };
+        let poly = self
+            .member
+            .prove_round(bind, local, claim)
+            .map_err(|_| shape_error("hosted prover round failed"))?;
+        let deg = *self
+            .member
+            .degrees()
+            .get(local)
+            .ok_or_else(|| shape_error("hosted degree index out of bounds"))?;
+        let src = poly.coefficients();
+        ensure(
+            deg > 0 && deg <= MAX_DEGREE && src.len() <= deg + 1,
+            "hosted degree out of bounds",
+        )?;
+        let mut coeffs = vec![F128::zero(); deg + 1];
+        coeffs[..src.len()].copy_from_slice(src);
+        session.run_host_round(step, &coeffs, false)?;
+        self.prev_poly = Some(poly);
+        Ok(())
+    }
+
+    pub fn finish_terminal(self, session: &mut BatchSession<'_>) -> Result<F128, ScheduleError> {
+        let final_claim = if self.rounds == 0 {
+            self.member.input_claim()
+        } else {
+            let r = session.read_challenge(self.offset + self.rounds - 1)?;
+            self.member
+                .finish_rounds(r)
+                .map_err(|_| shape_error("hosted prover finish failed"))?;
+            self.prev_poly
+                .as_ref()
+                .ok_or_else(|| shape_error("missing final poly"))?
+                .evaluate(r)
+        };
+        let outputs = self
+            .member
+            .output_claims()
+            .map_err(|_| shape_error("hosted output claims failed"))?;
+        ensure(
+            outputs.len() == self.output_len,
+            "hosted output count mismatch",
+        )?;
+        if !outputs.is_empty() {
+            session.write_host_outputs(self.first_output, &outputs)?;
+        }
+        Ok(final_claim)
+    }
 }
 
 /// Checked read or write table binding for [`BatchSession::launch_external`].
@@ -119,6 +364,12 @@ pub enum ExternalSinkMode<'a> {
     Deg2Direct,
     /// Direct monomial polynomial sink (`SINK_DIRECT_POLY`, degree `1..=MAX_DEGREE`).
     DirectPoly,
+    /// `member_degree + 1` evaluations `[p(0), ..., p(d)]` interpolated on device (`SINK_SAMPLE_EVAL`).
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    SampleEval,
+    /// Compressed wire layout `[c_0, c_2, ..., c_d, c_1]` (`SINK_OMITTED_LINEAR`).
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    OmittedLinear,
 }
 
 /// Checked specification for building a [`RoundSink`] for [`BatchSession::launch_external`].
@@ -128,6 +379,9 @@ pub struct ExternalSinkSpec<'a> {
     pub batch_round: usize,
     pub member_degree: u8,
     pub mode: ExternalSinkMode<'a>,
+    /// True when the producer already multiplied by the member's batching coefficient (`SINK_PREWEIGHTED`).
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    pub preweighted: bool,
     pub reset_wire: bool,
     pub finish_round: bool,
     pub blocks: u32,
@@ -175,11 +429,11 @@ impl ExternalLaunch<'_> {
     }
 
     /// Device pointer to the squeezed challenge after `batch_round`.
-    pub fn challenge_ptr(&self, batch_round: usize) -> Result<*const c_void, EngineError> {
+    pub fn challenge_ptr(&self, batch_round: usize) -> Result<*const c_void, ScheduleError> {
         let slot = self
             .lowered
             .round_challenge_slot(batch_round)
-            .ok_or(EngineError::Shape("missing challenge slot for batch round"))?;
+            .ok_or_else(|| shape_error("missing challenge slot for batch round"))?;
         Ok(self
             .data_base
             .wrapping_byte_add(slot as usize * size_of::<F128>())
@@ -187,7 +441,7 @@ impl ExternalLaunch<'_> {
     }
 
     /// Device pointer to a validated squeezed draw receipt `slot`.
-    pub fn draw_ptr(&self, slot: u32) -> Result<*const c_void, EngineError> {
+    pub fn draw_ptr(&self, slot: u32) -> Result<*const c_void, ScheduleError> {
         ensure(
             self.lowered.is_draw_slot(slot),
             "invalid squeezed draw slot",
@@ -199,12 +453,12 @@ impl ExternalLaunch<'_> {
     }
 
     /// Device pointer to `member_idx`'s frozen round-0 batching coefficient slot.
-    pub fn coeff_ptr(&self, member_idx: usize) -> Result<*const c_void, EngineError> {
+    pub fn coeff_ptr(&self, member_idx: usize) -> Result<*const c_void, ScheduleError> {
         let slot = *self
             .lowered
             .coeff_slots()
             .get(member_idx)
-            .ok_or(EngineError::Shape("member index out of bounds"))?;
+            .ok_or_else(|| shape_error("member index out of bounds"))?;
         Ok(self
             .data_base
             .wrapping_byte_add(slot as usize * size_of::<F128>())
@@ -217,7 +471,7 @@ impl ExternalLaunch<'_> {
         &self,
         first_output: usize,
         len: usize,
-    ) -> Result<*mut c_void, EngineError> {
+    ) -> Result<*mut c_void, ScheduleError> {
         ensure_pending_outputs(&self.pending_outputs, self.tail_written, first_output, len)?;
         let slot = self.lowered.contiguous_output_slot(first_output, len)?;
         Ok(self
@@ -225,51 +479,33 @@ impl ExternalLaunch<'_> {
             .wrapping_byte_add(slot as usize * size_of::<F128>()))
     }
 
-    /// Returns the device pointer for a table registered in `tables` (or `ExternalSinkMode::GruenCubic::tau`).
-    pub fn input<T>(&self, table: &DeviceTable<T>) -> Result<*const c_void, EngineError> {
+    fn check_table<T>(&self, table: &DeviceTable<T>, write: bool) -> Result<(), ScheduleError> {
         ensure(
             self.ctx.same_context(&table.ctx),
             "foreign device table in external launch",
         )?;
-        let addr = table.device().addr();
-        let bytes = table
-            .len()
-            .checked_mul(size_of::<T>())
-            .ok_or(EngineError::Shape("table byte length overflow"))?;
-        let end = addr
-            .checked_add(bytes)
-            .ok_or(EngineError::Shape("table address range overflow"))?;
         ensure(
-            self.tables.iter().any(|t| addr >= t.addr && end <= t.end),
-            "table not registered in external launch",
+            !write || !table.is_read_only(),
+            "cannot write to read-only device table",
         )?;
+        let (addr, end) = byte_range::<T>(table.device().addr(), 0, table.len())?;
+        ensure(
+            self.tables
+                .iter()
+                .any(|t| (!write || t.writable) && addr >= t.addr && end <= t.end),
+            "table not registered in external launch",
+        )
+    }
+
+    /// Returns the device pointer for a table registered in `tables` (or `ExternalSinkMode::GruenCubic::tau`).
+    pub fn input<T>(&self, table: &DeviceTable<T>) -> Result<*const c_void, ScheduleError> {
+        self.check_table(table, false)?;
         Ok(table.device())
     }
 
     /// Returns the writable device pointer for a table registered via [`TableAccess::write`].
-    pub fn output<T>(&self, table: &DeviceTable<T>) -> Result<*mut c_void, EngineError> {
-        ensure(
-            self.ctx.same_context(&table.ctx),
-            "foreign device table in external launch",
-        )?;
-        ensure(
-            !table.is_read_only(),
-            "cannot write to read-only device table",
-        )?;
-        let addr = table.device().addr();
-        let bytes = table
-            .len()
-            .checked_mul(size_of::<T>())
-            .ok_or(EngineError::Shape("table byte length overflow"))?;
-        let end = addr
-            .checked_add(bytes)
-            .ok_or(EngineError::Shape("table address range overflow"))?;
-        ensure(
-            self.tables
-                .iter()
-                .any(|t| t.writable && addr >= t.addr && end <= t.end),
-            "writable table not registered in external launch",
-        )?;
+    pub fn output<T>(&self, table: &DeviceTable<T>) -> Result<*mut c_void, ScheduleError> {
+        self.check_table(table, true)?;
         Ok(table.device_mut())
     }
 }
@@ -339,6 +575,20 @@ pub enum PolyInput<'a> {
         sums: &'a DeviceTable<F128>,
         offset: usize,
     },
+    /// `degree + 1` evaluations `[p(0), ..., p(degree)]` interpolated on device (`SINK_SAMPLE_EVAL`).
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    SampleEval {
+        samples: &'a DeviceTable<F128>,
+        offset: usize,
+        degree: u8,
+    },
+    /// Compressed wire layout `[c_0, c_2, ..., c_degree, c_1]` (`SINK_OMITTED_LINEAR`).
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    OmittedLinear {
+        coeffs: &'a DeviceTable<F128>,
+        offset: usize,
+        degree: u8,
+    },
 }
 
 /// Checked specification for feeding a producer's device polynomial into the round sink.
@@ -347,8 +597,48 @@ pub struct DirectRoundSpec<'a> {
     pub member_idx: usize,
     pub batch_round: usize,
     pub poly: PolyInput<'a>,
+    /// True when the payload already carries the member's batching coefficient (`SINK_PREWEIGHTED`).
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    pub preweighted: bool,
     pub reset_wire: bool,
     pub finish_round: bool,
+}
+
+/// One shape's masked `PlainQuad` banks for [`BatchSession::run_multi_plain_quad_round`].
+/// Consumer lane: `p2-migrate-router-slots-v2`.
+#[derive(Clone, Copy)]
+pub struct MultiPlainQuadShapeSpec<'a> {
+    pub fold_in: &'a DeviceTable<F128>,
+    pub fold_in_offset: usize,
+    pub weight_in: &'a DeviceTable<F128>,
+    pub weight_in_offset: usize,
+    pub fold_out: Option<(&'a DeviceTable<F128>, usize)>,
+    pub weight_out: Option<(&'a DeviceTable<F128>, usize)>,
+    pub items: u64,
+    pub bind: bool,
+    pub active: bool,
+    pub blocks: Option<u32>,
+}
+
+/// Checked specification for one batched multi-shape masked `PlainQuad` round.
+/// Consumer lane: `p2-migrate-router-slots-v2`.
+#[derive(Clone, Copy)]
+pub struct MultiPlainQuadRoundSpec<'a> {
+    pub member_idx: usize,
+    pub batch_round: usize,
+    pub shapes: &'a [MultiPlainQuadShapeSpec<'a>],
+    pub shape_state: &'a DeviceTable<F128>,
+    pub reset_wire: bool,
+    pub finish_round: bool,
+}
+
+/// One shape's final fold slice for [`BatchSession::run_multi_plain_quad_terminal`].
+/// Consumer lane: `p2-migrate-router-slots-v2`.
+#[derive(Clone, Copy)]
+pub struct MultiPlainQuadTerminalShape<'a> {
+    pub fold: &'a DeviceTable<F128>,
+    pub offset: usize,
+    pub bind: bool,
 }
 
 /// Gruen equality inputs for one member entering [`BatchSession::run_tail`].
@@ -389,7 +679,7 @@ struct LaunchGuard<'a> {
 }
 
 impl<'a> LaunchGuard<'a> {
-    fn new(session: &BatchSession<'_>) -> Result<Self, EngineError> {
+    fn new(session: &BatchSession<'_>) -> Result<Self, ScheduleError> {
         let mut g = Self {
             ranges: Vec::with_capacity(16),
             leases: Vec::with_capacity(10),
@@ -403,53 +693,71 @@ impl<'a> LaunchGuard<'a> {
         Ok(g)
     }
 
-    fn push_core<T>(&mut self, tbl: &DeviceTable<T>, write: bool) -> Result<(), EngineError> {
-        self.push_range(tbl, write)
+    fn push_core<T>(&mut self, tbl: &DeviceTable<T>, write: bool) -> Result<(), ScheduleError> {
+        self.push_slice(tbl, 0, tbl.len(), write)
     }
 
-    fn push_range<T>(&mut self, tbl: &DeviceTable<T>, write: bool) -> Result<(), EngineError> {
+    fn push_slice<T>(
+        &mut self,
+        tbl: &DeviceTable<T>,
+        offset: usize,
+        count: usize,
+        write: bool,
+    ) -> Result<(), ScheduleError> {
         ensure(
             !write || !tbl.is_read_only(),
             "cannot write to read-only device table",
         )?;
-        let bytes = tbl
-            .len()
-            .checked_mul(size_of::<T>())
-            .ok_or(EngineError::Shape("table byte length overflow"))?;
-        let start = tbl.device().addr();
-        let end = start
-            .checked_add(bytes)
-            .ok_or(EngineError::Shape("table address range overflow"))?;
+        ensure_slice(offset, count, tbl.len(), "device table slice out of bounds")?;
+        let (start, end) = byte_range::<T>(tbl.device().addr(), offset, count)?;
         if start < end {
             self.ranges.push((start, end, !write));
         }
         Ok(())
     }
 
-    fn read<T>(&mut self, tbl: &'a DeviceTable<T>) -> Result<(), EngineError> {
-        self.push_range(tbl, false)?;
+    fn read<T>(&mut self, tbl: &'a DeviceTable<T>) -> Result<(), ScheduleError> {
+        self.read_slice(tbl, 0, tbl.len())
+    }
+
+    fn write<T>(&mut self, tbl: &'a DeviceTable<T>) -> Result<(), ScheduleError> {
+        self.write_slice(tbl, 0, tbl.len())
+    }
+
+    fn read_slice<T>(
+        &mut self,
+        tbl: &'a DeviceTable<T>,
+        offset: usize,
+        count: usize,
+    ) -> Result<(), ScheduleError> {
+        self.push_slice(tbl, offset, count, false)?;
         self.leases.push(&tbl.lease);
         Ok(())
     }
 
-    fn write<T>(&mut self, tbl: &'a DeviceTable<T>) -> Result<(), EngineError> {
-        self.push_range(tbl, true)?;
+    fn write_slice<T>(
+        &mut self,
+        tbl: &'a DeviceTable<T>,
+        offset: usize,
+        count: usize,
+    ) -> Result<(), ScheduleError> {
+        self.push_slice(tbl, offset, count, true)?;
         self.leases.push(&tbl.lease);
         Ok(())
     }
 
-    fn access(&mut self, access: TableAccess<'a>) -> Result<VerifiedTable, EngineError> {
+    fn access(&mut self, access: TableAccess<'a>) -> Result<VerifiedTable, ScheduleError> {
         ensure(
             !access.writable || !access.read_only_table,
             "cannot write to read-only device table",
         )?;
         let bytes = access
             .bytes
-            .ok_or(EngineError::Shape("table byte length overflow"))?;
+            .ok_or_else(|| shape_error("table byte length overflow"))?;
         let end = access
             .addr
             .checked_add(bytes)
-            .ok_or(EngineError::Shape("table address range overflow"))?;
+            .ok_or_else(|| shape_error("table address range overflow"))?;
         if access.addr < end {
             self.ranges.push((access.addr, end, !access.writable));
         }
@@ -461,7 +769,7 @@ impl<'a> LaunchGuard<'a> {
         })
     }
 
-    fn finish(mut self) -> Result<Vec<&'a RegionLease>, EngineError> {
+    fn finish(mut self) -> Result<Vec<&'a RegionLease>, ScheduleError> {
         self.ranges.sort_unstable();
         let (mut max_all, mut max_writable) = (0usize, 0usize);
         for (start, end, read_only) in self.ranges {
@@ -483,21 +791,21 @@ fn validate_window(
     win: EqWindow,
     pairs: u64,
     zero_high: bool,
-) -> Result<(), EngineError> {
+) -> Result<(), ScheduleError> {
     let total_bits = win
         .lo_bits
         .checked_add(win.hi_bits)
-        .ok_or(EngineError::Shape("eq window bit count overflow"))?;
+        .ok_or_else(|| shape_error("eq window bit count overflow"))?;
     ensure(
         total_bits as usize <= MAX_POINT_BITS,
         "eq window exceeds MAX_POINT_BITS",
     )?;
     let lo_len = 1u64
         .checked_shl(win.lo_bits)
-        .ok_or(EngineError::Shape("eq window lo_bits overflow"))?;
+        .ok_or_else(|| shape_error("eq window lo_bits overflow"))?;
     let hi_len = 1u64
         .checked_shl(win.hi_bits)
-        .ok_or(EngineError::Shape("eq window hi_bits overflow"))?;
+        .ok_or_else(|| shape_error("eq window hi_bits overflow"))?;
     let eq_len = eq.len() as u64;
     ensure(
         win.lo_offset
@@ -512,7 +820,7 @@ fn validate_window(
     if !zero_high {
         let cap = 1u64
             .checked_shl(total_bits)
-            .ok_or(EngineError::Shape("eq window capacity overflow"))?;
+            .ok_or_else(|| shape_error("eq window capacity overflow"))?;
         ensure(pairs <= cap, "pairs exceed eq window capacity")?;
     }
     Ok(())
@@ -521,7 +829,6 @@ fn validate_window(
 /// Active device session for one batch invocation.
 pub struct BatchSession<'a> {
     ctx: &'a ProofContext,
-    decl: BatchDecl,
     lowered: &'a LoweredSchedule,
     commands: DeviceTable<EngineCommand>,
     data: DeviceTable<F128>,
@@ -540,37 +847,23 @@ impl<'a> BatchSession<'a> {
     pub fn start(
         ctx: &'a ProofContext,
         storage: CoreStorage,
-        decl: &BatchDecl,
         lowered: &'a LoweredSchedule,
         start: &EndState,
         values: &Values,
-    ) -> Result<Self, EngineError> {
-        decl.validate()?;
-        ensure(
-            decl.members.len() == lowered.member_count
-                && decl.total_rounds() == lowered.rounds.len()
-                && decl.total_outputs() == lowered.output_count(),
-            "batch declaration does not match lowered schedule",
-        )?;
-        for (r, plan) in lowered.rounds.iter().enumerate() {
-            ensure(
-                decl.joint_degree(r) == plan.native_degree,
-                "batch declaration degree does not match lowered schedule",
-            )?;
-        }
+    ) -> Result<Self, ScheduleError> {
         let (host_data, initial_claims) = lowered.encode_input(start, values)?;
-        let members = ctx.reserve(storage.members, lowered.member_count)?;
+        let member_count = lowered.member_count();
+        let members = ctx.reserve(storage.members, member_count)?;
         let (host_members, initial_state) =
-            lowered.initial_state(decl, &initial_claims, members.device().addr() as u64)?;
+            initial_state(lowered, &initial_claims, members.device().addr() as u64)?;
         ctx.write_host(&members, &host_members)?;
         let commands = DeviceTable::from_host(ctx, storage.commands, &lowered.commands)?;
         let data = DeviceTable::from_host(ctx, storage.data, &host_data)?;
         let state = DeviceTable::from_host(ctx, storage.state, &[initial_state])?;
-        let tail_members = ctx.reserve(storage.tail_members, lowered.member_count)?;
+        let tail_members = ctx.reserve(storage.tail_members, member_count)?;
         let partials = ctx.reserve(storage.partials, ENGINE_PARTIALS_FIELDS)?;
         Ok(Self {
             ctx,
-            decl: decl.clone(),
             lowered,
             commands,
             data,
@@ -596,12 +889,79 @@ impl<'a> BatchSession<'a> {
         }
     }
 
-    pub fn decl(&self) -> &BatchDecl {
-        &self.decl
-    }
-
     pub fn lowered(&self) -> &'a LoweredSchedule {
         self.lowered
+    }
+
+    /// Whether [`Self::run_tail`] has executed in this session.
+    pub fn tail_ran(&self) -> bool {
+        self.tail_ran
+    }
+
+    /// Runs the full batch lifecycle (prefix, prepare, rounds, grinds, exits, tail or terminal,
+    /// postfix, overlap hook, and receipt readback) over `hooks`, draining the stream on error.
+    pub fn execute<H: MemberHooks>(mut self, hooks: &mut H) -> Result<Run, H::Error> {
+        if let Err(err) = self.execute_body(hooks) {
+            let _ = self.ctx.sync();
+            return Err(err);
+        }
+        Ok(self.finish()?)
+    }
+
+    fn execute_body<H: MemberHooks>(&mut self, hooks: &mut H) -> Result<(), H::Error> {
+        self.run_prefix()?;
+        hooks.prepare(self)?;
+        let total = self.lowered.total_rounds();
+        let tail_start = hooks.tail_start(self);
+        ensure(tail_start <= total, "tail_start exceeds batch total rounds")?;
+        let mut active = Vec::with_capacity(self.lowered.member_count());
+        let mut next_exit = 0usize;
+        for batch_round in 0..tail_start {
+            active.clear();
+            for (mi, member) in self.lowered.members().iter().enumerate() {
+                if member.is_active(batch_round) {
+                    active.push(mi);
+                }
+            }
+            for (pos, &member_idx) in active.iter().enumerate() {
+                let local_round = batch_round - self.lowered.members()[member_idx].offset;
+                hooks.run_round(
+                    self,
+                    RoundStep {
+                        member_idx,
+                        batch_round,
+                        local_round,
+                        reset_wire: pos == 0,
+                        finish_round: pos + 1 == active.len(),
+                    },
+                )?;
+            }
+            self.run_round_grinds(batch_round)?;
+            while let Some(exit) = self.lowered.exits().get(next_exit).cloned() {
+                if exit.after_round != batch_round {
+                    break;
+                }
+                hooks.on_exit(self, next_exit, &exit)?;
+                self.run_exit(next_exit)?;
+                next_exit += 1;
+            }
+        }
+        let inline_post =
+            tail_start < total && self.lowered.can_inline_post() && !hooks.has_external_terminals();
+        if tail_start < total {
+            hooks.run_tail(self, tail_start, inline_post)?;
+        }
+        if inline_post {
+            ensure(
+                self.post_absorbed,
+                "inline_post tail did not absorb postfix",
+            )?;
+        } else {
+            hooks.on_terminal(self)?;
+            self.run_post()?;
+        }
+        hooks.before_finish()?;
+        Ok(())
     }
 
     pub(crate) fn ops_ptr(&self) -> *const c_void {
@@ -620,6 +980,17 @@ impl<'a> BatchSession<'a> {
         self.partials.device_mut()
     }
 
+    fn core_leases(&self) -> [&RegionLease; 6] {
+        [
+            &self.commands.lease,
+            &self.data.lease,
+            &self.state.lease,
+            &self.members.lease,
+            &self.tail_members.lease,
+            &self.partials.lease,
+        ]
+    }
+
     /// Submits one raw kernel launch with core + caller leases.
     ///
     /// # Safety
@@ -630,25 +1001,16 @@ impl<'a> BatchSession<'a> {
         call: &'static str,
         extra_leases: &[&RegionLease],
         kernel: impl FnOnce(*mut c_void) -> i32,
-    ) -> Result<(), EngineError> {
-        let core = [
-            &self.commands.lease,
-            &self.data.lease,
-            &self.state.lease,
-            &self.members.lease,
-            &self.tail_members.lease,
-            &self.partials.lease,
-        ];
-        let mut all = Vec::with_capacity(core.len() + extra_leases.len());
-        all.extend_from_slice(&core);
-        all.extend_from_slice(extra_leases);
-        self.ctx.launch_leases(call, all.iter().copied(), kernel)?;
+    ) -> Result<(), ScheduleError> {
+        let core = self.core_leases();
+        let all = core.into_iter().chain(extra_leases.iter().copied());
+        self.ctx.launch_leases(call, all, kernel)?;
         telemetry::called(call);
         Ok(())
     }
 
     /// Runs the schedule prefix ops (and any prefix cooperative grinds) before round 0.
-    pub fn run_prefix(&mut self) -> Result<(), EngineError> {
+    pub fn run_prefix(&mut self) -> Result<(), ScheduleError> {
         if self.lowered.prefix_end > 0 {
             self.run_ops_internal(0..self.lowered.prefix_end, 0)?;
         }
@@ -657,12 +1019,12 @@ impl<'a> BatchSession<'a> {
     }
 
     /// Runs any cooperative grinds that follow a completed round's `RoundSink` span.
-    pub fn run_round_grinds(&mut self, batch_round: usize) -> Result<(), EngineError> {
+    pub fn run_round_grinds(&mut self, batch_round: usize) -> Result<(), ScheduleError> {
         let plan = self
             .lowered
             .rounds
             .get(batch_round)
-            .ok_or(EngineError::Shape("batch round out of bounds"))?;
+            .ok_or_else(|| shape_error("batch round out of bounds"))?;
         if plan.grinds.is_empty() {
             return Ok(());
         }
@@ -672,12 +1034,12 @@ impl<'a> BatchSession<'a> {
 
     /// Runs a mid-batch exit span (computed absorbs, optional `RestartClaim`, and any grinds)
     /// and closes that exit's pending output span.
-    pub fn run_exit(&mut self, exit_idx: usize) -> Result<(), EngineError> {
+    pub fn run_exit(&mut self, exit_idx: usize) -> Result<(), ScheduleError> {
         let exit = self
             .lowered
             .exits
             .get(exit_idx)
-            .ok_or(EngineError::Shape("exit index out of bounds"))?
+            .ok_or_else(|| shape_error("exit index out of bounds"))?
             .clone();
         ensure(
             exit_idx == self.next_exit,
@@ -693,7 +1055,7 @@ impl<'a> BatchSession<'a> {
 
     /// Runs the schedule postfix ops (`Op::Absorb` of computed outputs through `Finish`)
     /// and closes the postfix output span.
-    pub fn run_post(&mut self) -> Result<(), EngineError> {
+    pub fn run_post(&mut self) -> Result<(), ScheduleError> {
         ensure(
             self.next_exit == self.lowered.exits.len(),
             "cannot absorb postfix before pending mid-batch exits",
@@ -714,6 +1076,188 @@ impl<'a> BatchSession<'a> {
         Ok(())
     }
 
+    fn validate_plain_round(
+        &self,
+        member_idx: usize,
+        batch_round: usize,
+    ) -> Result<(usize, u8), ScheduleError> {
+        let member = self
+            .lowered
+            .members
+            .get(member_idx)
+            .ok_or_else(|| shape_error("member index out of bounds"))?;
+        ensure(
+            member.is_active(batch_round),
+            "member is not active on this round",
+        )?;
+        let local_round = batch_round - member.offset;
+        ensure(!member.is_gruen_at(local_round), "plain round expected")?;
+        let plan = self
+            .lowered
+            .rounds
+            .get(batch_round)
+            .ok_or_else(|| shape_error("batch round out of bounds"))?;
+        Ok((
+            local_round,
+            member.degree_at(local_round).unwrap_or(plan.native_degree),
+        ))
+    }
+
+    /// Reads the squeezed challenge after `batch_round` back to host via internal scratch.
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    pub fn read_challenge(&mut self, batch_round: usize) -> Result<F128, ScheduleError> {
+        let slot = self
+            .lowered
+            .round_challenge_slot(batch_round)
+            .ok_or_else(|| shape_error("missing challenge slot for batch round"))?;
+        let src = self
+            .data
+            .device()
+            .wrapping_byte_add(slot as usize * size_of::<F128>());
+        let dst = self.partials.device_mut();
+        // SAFETY: `slot` lies in `self.data`, `self.partials` holds >= 1 `F128`, both leased by `submit_raw`.
+        unsafe {
+            self.submit_raw("bje_read_challenge", &[], |stream| {
+                cuda_memcpy_async(dst, src, size_of::<F128>(), MEMCPY_DEVICE_TO_DEVICE, stream)
+            })?;
+        }
+        self.partials
+            .to_host_prefix(1)?
+            .first()
+            .copied()
+            .ok_or_else(|| shape_error("empty challenge readback"))
+    }
+
+    fn ops_args(&self, action: u32) -> ScheduleOpsArgs {
+        ScheduleOpsArgs {
+            ops: self.ops_ptr(),
+            data: self.data_ptr(),
+            state: self.state_ptr(),
+            src: ptr::null(),
+            direct_sink: self.empty_sink(),
+            op_begin: 0,
+            op_end: 0,
+            native_width: 0,
+            action,
+            aux: 0,
+            reserved: 0,
+        }
+    }
+
+    /// # Safety
+    /// `src` must point to `len` valid `F128` elements covered by `leases` or core tables,
+    /// disjoint from `self.data`.
+    unsafe fn submit_copy_output(
+        &mut self,
+        call: &'static str,
+        src: *const c_void,
+        out_slot: u32,
+        len: u32,
+        leases: &[&RegionLease],
+    ) -> Result<(), ScheduleError> {
+        let args = ScheduleOpsArgs {
+            src,
+            op_begin: out_slot,
+            op_end: len,
+            ..self.ops_args(ACTION_COPY_OUTPUT)
+        };
+        // SAFETY: caller guarantees `src`, `out_slot`, `len`, and `leases`.
+        unsafe { self.submit_raw(call, leases, |s| ops::bje_schedule_ops(&raw const args, s)) }
+    }
+
+    /// # Safety
+    /// `src` must point to `count` valid `F128` elements covered by `leases` or core tables.
+    unsafe fn submit_direct_sink(
+        &mut self,
+        call: &'static str,
+        src: *const c_void,
+        direct_sink: RoundSink,
+        count: u32,
+        leases: &[&RegionLease],
+    ) -> Result<(), ScheduleError> {
+        let args = ScheduleOpsArgs {
+            src,
+            direct_sink,
+            native_width: count,
+            ..self.ops_args(ACTION_DIRECT_SINK)
+        };
+        // SAFETY: caller guarantees `src`, `direct_sink`, `count`, and `leases`.
+        unsafe { self.submit_raw(call, leases, |s| ops::bje_schedule_ops(&raw const args, s)) }
+    }
+
+    /// Uploads a host-computed monomial polynomial into scratch and feeds it into the round sink.
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    pub fn run_host_round(
+        &mut self,
+        step: RoundStep,
+        coeffs: &[F128],
+        preweighted: bool,
+    ) -> Result<(), ScheduleError> {
+        let (local_round, max_deg) =
+            self.validate_plain_round(step.member_idx, step.batch_round)?;
+        ensure(
+            coeffs.len() >= 2 && coeffs.len() <= MAX_DEGREE + 1,
+            "host coeff count out of bounds",
+        )?;
+        let degree = (coeffs.len() - 1) as u8;
+        ensure(degree <= max_deg, "host round degree exceeds member bound")?;
+        self.ctx.write_host(&self.partials, coeffs)?;
+        let flags = sink_flags(step.reset_wire, step.finish_round, preweighted);
+        let sink = self.make_sink(
+            ptr::null(),
+            step.member_idx,
+            local_round,
+            step.batch_round,
+            degree,
+            SINK_DIRECT_POLY,
+            flags,
+            1,
+        )?;
+        // SAFETY: `coeffs` live in `self.partials`; `kActionDirectSink` never writes `sink.partials`.
+        unsafe {
+            self.submit_direct_sink(
+                "bje_schedule_host_round",
+                self.partials.device(),
+                sink,
+                coeffs.len() as u32,
+                &[],
+            )
+        }
+    }
+
+    /// Uploads host-computed terminal outputs into contiguous computed slots starting at `first_output`.
+    /// Consumer lane: `p2-migrate-outer-v2`.
+    pub fn write_host_outputs(
+        &mut self,
+        first_output: usize,
+        values: &[F128],
+    ) -> Result<(), ScheduleError> {
+        ensure(
+            !values.is_empty() && values.len() <= self.partials.len(),
+            "invalid host output len",
+        )?;
+        ensure_pending_outputs(
+            &self.pending_output_range(),
+            &self.tail_terminals,
+            first_output,
+            values.len(),
+        )?;
+        let out_slot = self
+            .lowered
+            .contiguous_output_slot(first_output, values.len())?;
+        self.ctx.write_host(&self.partials, values)?;
+        // SAFETY: `values` live in `self.partials` and `out_slot..out_slot + len` lies in `self.data`.
+        unsafe {
+            self.submit_copy_output(
+                "bje_schedule_copy_host_output",
+                self.partials.device(),
+                out_slot,
+                values.len() as u32,
+                &[],
+            )
+        }
+    }
+
     /// Writes `member_idx`'s scaled running claim after `challenge_round` into computed
     /// output `output_index` on device (used for router prefix-exit native claims).
     pub fn write_member_claim(
@@ -721,9 +1265,9 @@ impl<'a> BatchSession<'a> {
         member_idx: usize,
         challenge_round: usize,
         output_index: usize,
-    ) -> Result<(), EngineError> {
+    ) -> Result<(), ScheduleError> {
         ensure(
-            member_idx < self.decl.members.len(),
+            member_idx < self.lowered.member_count(),
             "member index out of bounds",
         )?;
         ensure_pending_outputs(
@@ -732,25 +1276,17 @@ impl<'a> BatchSession<'a> {
             output_index,
             1,
         )?;
-        let challenge_slot =
-            self.lowered
-                .round_challenge_slot(challenge_round)
-                .ok_or(EngineError::Shape(
-                    "missing challenge slot for member claim",
-                ))?;
+        let challenge_slot = self
+            .lowered
+            .round_challenge_slot(challenge_round)
+            .ok_or_else(|| shape_error("missing challenge slot for member claim"))?;
         let out_slot = self.lowered.output_slot(output_index)?;
         let args = ScheduleOpsArgs {
-            ops: self.ops_ptr(),
-            data: self.data_ptr(),
-            state: self.state_ptr(),
-            src: ptr::null(),
-            direct_sink: self.empty_sink(),
             op_begin: member_idx as u32,
             op_end: challenge_slot,
             native_width: out_slot,
-            action: ACTION_WRITE_CLAIM,
             aux: challenge_round as u32,
-            reserved: 0,
+            ..self.ops_args(ACTION_WRITE_CLAIM)
         };
         // SAFETY: member index, challenge slot, and output slot are validated above.
         unsafe {
@@ -768,7 +1304,7 @@ impl<'a> BatchSession<'a> {
         source: &DeviceTable<F128>,
         offset: usize,
         len: usize,
-    ) -> Result<(), EngineError> {
+    ) -> Result<(), ScheduleError> {
         ensure(
             len > 0 && u32::try_from(len).is_ok(),
             "invalid output copy length",
@@ -789,26 +1325,18 @@ impl<'a> BatchSession<'a> {
         let mut guard = LaunchGuard::new(self)?;
         guard.read(source)?;
         let leases = guard.finish()?;
-        let args = ScheduleOpsArgs {
-            ops: self.ops_ptr(),
-            data: self.data_ptr(),
-            state: self.state_ptr(),
-            src: source
-                .device()
-                .wrapping_byte_add(offset * size_of::<F128>()),
-            direct_sink: self.empty_sink(),
-            op_begin: out_slot,
-            op_end: len as u32,
-            native_width: 0,
-            action: ACTION_COPY_OUTPUT,
-            aux: 0,
-            reserved: 0,
-        };
+        let src = source
+            .device()
+            .wrapping_byte_add(offset * size_of::<F128>());
         // SAFETY: source slice and contiguous output slots are validated and non-aliasing.
         unsafe {
-            self.submit_raw("bje_schedule_copy_output", &leases, |s| {
-                ops::bje_schedule_ops(&raw const args, s)
-            })
+            self.submit_copy_output(
+                "bje_schedule_copy_output",
+                src,
+                out_slot,
+                len as u32,
+                &leases,
+            )
         }
     }
 
@@ -820,7 +1348,7 @@ impl<'a> BatchSession<'a> {
         bits: u32,
         mode: EqMode,
         protection: Option<EqProtection<'_>>,
-    ) -> Result<(), EngineError> {
+    ) -> Result<(), ScheduleError> {
         ensure(
             bits as usize <= MAX_POINT_BITS,
             "eq bit count exceeds MAX_POINT_BITS",
@@ -934,21 +1462,18 @@ impl<'a> BatchSession<'a> {
     }
 
     /// Launches one checked fused bind-and-evaluate round (`bje_round_fused`).
-    pub fn run_fused_round(&mut self, spec: &FusedRoundSpec<'_>) -> Result<(), EngineError> {
+    pub fn run_fused_round(&mut self, spec: &FusedRoundSpec<'_>) -> Result<(), ScheduleError> {
         let member = self
-            .decl
+            .lowered
             .members
             .get(spec.member_idx)
-            .ok_or(EngineError::Shape("member index out of bounds"))?;
+            .ok_or_else(|| shape_error("member index out of bounds"))?;
         ensure(
-            spec.batch_round >= member.offset && spec.batch_round < member.end(),
+            member.is_active(spec.batch_round),
             "member is not active on this round",
         )?;
         let local_round = spec.batch_round - member.offset;
-        let phase = member
-            .phase_at(local_round)
-            .ok_or(EngineError::Shape("missing phase for active round"))?;
-        check_phase_summand(phase, spec.summand)?;
+        check_member_summand(member, local_round, spec.summand)?;
 
         let cols = spec.summand.cols();
         ensure(spec.from.len() == cols, "fused from column count mismatch")?;
@@ -957,9 +1482,9 @@ impl<'a> BatchSession<'a> {
             spec.batch_round
                 .checked_sub(1)
                 .and_then(|prev| self.lowered.round_challenge_slot(prev))
-                .ok_or(EngineError::Shape(
-                    "bind_prev requested without preceding round challenge",
-                ))?
+                .ok_or_else(|| {
+                    shape_error("bind_prev requested without preceding round challenge")
+                })?
         } else {
             ABSENT
         };
@@ -975,10 +1500,10 @@ impl<'a> BatchSession<'a> {
             if spec.summand.is_gruen() {
                 let g = spec
                     .gruen
-                    .ok_or(EngineError::Shape("Gruen summand requires gruen spec"))?;
+                    .ok_or_else(|| shape_error("Gruen summand requires gruen spec"))?;
                 let g_idx = local_round
-                    .checked_sub(member.gruen_start())
-                    .ok_or(EngineError::Shape("local round precedes gruen_start"))?;
+                    .checked_sub(member.gruen_start)
+                    .ok_or_else(|| shape_error("local round precedes gruen_start"))?;
                 ensure(g_idx < g.tau.len(), "tau table shorter than Gruen index")?;
                 ensure(
                     !g.zero_high || spec.pairs == 1,
@@ -1015,7 +1540,7 @@ impl<'a> BatchSession<'a> {
         } else {
             spec.pairs
                 .checked_mul(if spec.bind_prev { 4 } else { 2 })
-                .ok_or(EngineError::Shape("fused from length overflow"))?
+                .ok_or_else(|| shape_error("fused from length overflow"))?
         };
         let mut from_ptrs = [ptr::null(); 3];
         for (dst, &tbl) in from_ptrs.iter_mut().zip(spec.from) {
@@ -1035,7 +1560,7 @@ impl<'a> BatchSession<'a> {
             } else {
                 spec.pairs
                     .checked_mul(2)
-                    .ok_or(EngineError::Shape("fused to length overflow"))?
+                    .ok_or_else(|| shape_error("fused to length overflow"))?
             };
             for (dst, &tbl) in to_ptrs.iter_mut().zip(to) {
                 ensure(
@@ -1048,20 +1573,14 @@ impl<'a> BatchSession<'a> {
             fused_flags |= FUSED_WRITE_OUT;
         }
         if let Some(b) = spec.blocks {
-            ensure(
-                b > 0 && b <= MAX_BLOCKS && (b as usize) * 3 <= self.partials.len(),
-                "fused grid block count exceeds partials scratch capacity",
-            )?;
+            check_blocks(b, 3, self.partials.len())?;
         }
         let blocks = if zero_high {
             1
         } else {
             spec.blocks.unwrap_or_else(|| grid_blocks(spec.pairs))
         };
-        ensure(
-            blocks > 0 && blocks <= MAX_BLOCKS && (blocks as usize) * 3 <= self.partials.len(),
-            "fused grid block count exceeds partials scratch capacity",
-        )?;
+        check_blocks(blocks, 3, self.partials.len())?;
         let leases = guard.finish()?;
 
         let sink = self.make_sink(
@@ -1095,66 +1614,234 @@ impl<'a> BatchSession<'a> {
         }
     }
 
-    /// Feeds one checked device polynomial (degree `1..=5` monomials or degree-2 direct triple)
-    /// into the batch's single round sink without a stage-specific runner.
-    pub fn run_direct_round(&mut self, spec: &DirectRoundSpec<'_>) -> Result<(), EngineError> {
-        let member = self
-            .decl
-            .members
-            .get(spec.member_idx)
-            .ok_or(EngineError::Shape("member index out of bounds"))?;
+    /// Batched multi-shape masked `PlainQuad` round (`bje_round_multi_plain_quad`).
+    /// Consumer lane: `p2-migrate-router-slots-v2`.
+    pub fn run_multi_plain_quad_round(
+        &mut self,
+        spec: &MultiPlainQuadRoundSpec<'_>,
+    ) -> Result<(), ScheduleError> {
+        let (local_round, max_deg) =
+            self.validate_plain_round(spec.member_idx, spec.batch_round)?;
+        ensure(max_deg >= 2, "multi plain quad requires round degree >= 2")?;
+        let shape_count = spec.shapes.len();
         ensure(
-            spec.batch_round >= member.offset && spec.batch_round < member.end(),
-            "member is not active on this round",
+            shape_count > 0 && shape_count <= MAX_MULTI_SHAPES,
+            "invalid multi shape count",
         )?;
-        let local_round = spec.batch_round - member.offset;
-        let phase = member
-            .phase_at(local_round)
-            .ok_or(EngineError::Shape("missing phase for active round"))?;
         ensure(
-            matches!(phase.kind, PhaseKind::Plain { .. }),
-            "direct round requires a Plain phase declaration",
+            spec.shape_state.len() >= shape_count * 5,
+            "shape_state too short",
         )?;
+        let first = local_round == 0;
+        if !first {
+            let _ = spec
+                .batch_round
+                .checked_sub(1)
+                .and_then(|prev| self.lowered.round_challenge_slot(prev))
+                .ok_or_else(|| shape_error("missing preceding challenge slot"))?;
+        }
+        let mut guard = LaunchGuard::new(self)?;
+        guard.write(spec.shape_state)?;
+        let mut raw_shapes = [MultiPlainQuadShape::zeroed(); MAX_MULTI_SHAPES];
+        let mut total_blocks = 0u32;
+        for (dst, sh) in raw_shapes.iter_mut().zip(spec.shapes) {
+            ensure(
+                sh.fold_out.is_some() == sh.bind && sh.weight_out.is_some() == sh.bind,
+                "multi plain quad output banks must match bind flag",
+            )?;
+            let items = usize::try_from(sh.items).map_err(|_| shape_error("items overflow"))?;
+            let in_len = items
+                .checked_mul(if sh.bind && sh.active { 4 } else { 2 })
+                .ok_or_else(|| shape_error("input len overflow"))?;
+            let out_len = if !sh.bind {
+                0
+            } else {
+                items
+                    .checked_mul(if sh.active { 2 } else { 1 })
+                    .ok_or_else(|| shape_error("output len overflow"))?
+            };
+            guard.read_slice(sh.fold_in, sh.fold_in_offset, in_len)?;
+            guard.read_slice(sh.weight_in, sh.weight_in_offset, in_len)?;
+            let (fold_out, weight_out) = match (sh.fold_out, sh.weight_out) {
+                (Some((f_out, f_off)), Some((w_out, w_off))) => {
+                    guard.write_slice(f_out, f_off, out_len)?;
+                    guard.write_slice(w_out, w_off, out_len)?;
+                    (
+                        f_out
+                            .device_mut()
+                            .wrapping_byte_add(f_off * size_of::<F128>()),
+                        w_out
+                            .device_mut()
+                            .wrapping_byte_add(w_off * size_of::<F128>()),
+                    )
+                }
+                _ => (ptr::null_mut(), ptr::null_mut()),
+            };
+            let blocks = if items == 0 {
+                0
+            } else {
+                let b = sh.blocks.unwrap_or_else(|| grid_blocks(sh.items));
+                ensure(b > 0, "non-empty shape requires blocks > 0")?;
+                b
+            };
+            let first_block = total_blocks;
+            total_blocks = total_blocks
+                .checked_add(blocks)
+                .ok_or_else(|| shape_error("multi block count overflow"))?;
+            let mode = (if sh.bind { MULTI_SHAPE_BIND } else { 0 })
+                | (if sh.active { MULTI_SHAPE_ACTIVE } else { 0 })
+                | (if first { MULTI_SHAPE_TOTAL } else { 0 });
+            *dst = MultiPlainQuadShape {
+                fold_in: sh
+                    .fold_in
+                    .device()
+                    .wrapping_byte_add(sh.fold_in_offset * size_of::<F128>()),
+                weight_in: sh
+                    .weight_in
+                    .device()
+                    .wrapping_byte_add(sh.weight_in_offset * size_of::<F128>()),
+                fold_out,
+                weight_out,
+                items: sh.items,
+                first_block,
+                blocks,
+                mode,
+                pad: 0,
+            };
+        }
+        let launch_blocks = total_blocks.max(1);
+        check_blocks(launch_blocks, 3, self.partials.len())?;
+        let leases = guard.finish()?;
+        let flags = sink_flags(spec.reset_wire, spec.finish_round, false);
+        // `bje_round_multi_plain_quad_kernel` emits monomials `[c_0, c_1, c_2]` directly.
+        let sink = self.make_sink(
+            ptr::null(),
+            spec.member_idx,
+            local_round,
+            spec.batch_round,
+            2,
+            SINK_DIRECT_POLY,
+            flags,
+            launch_blocks,
+        )?;
+        let args = MultiPlainQuadArgs {
+            shapes: raw_shapes,
+            shape_state: spec.shape_state.device_mut(),
+            sink,
+            shape_count: shape_count as u32,
+            blocks: launch_blocks,
+            first: u32::from(first),
+            pad: 0,
+        };
+        // SAFETY: per-shape slices, `shape_state`, blocks, and leases are validated above.
+        unsafe {
+            self.submit_raw("bje_round_multi_plain_quad", &leases, |s| {
+                ops::bje_round_multi_plain_quad(&raw const args, s)
+            })
+        }
+    }
 
+    /// Binds final per-shape fold pairs and writes computed outputs starting at `first_output`.
+    /// Consumer lane: `p2-migrate-router-slots-v2`.
+    pub fn run_multi_plain_quad_terminal(
+        &mut self,
+        first_output: usize,
+        challenge_round: usize,
+        shapes: &[MultiPlainQuadTerminalShape<'_>],
+    ) -> Result<(), ScheduleError> {
+        let shape_count = shapes.len();
+        ensure(
+            shape_count > 0 && shape_count <= MAX_MULTI_SHAPES,
+            "invalid terminal shape count",
+        )?;
+        ensure_pending_outputs(
+            &self.pending_output_range(),
+            &self.tail_terminals,
+            first_output,
+            shape_count,
+        )?;
+        let challenge_slot = self
+            .lowered
+            .round_challenge_slot(challenge_round)
+            .ok_or_else(|| shape_error("missing challenge slot for multi terminal"))?;
+        let out_slot = self
+            .lowered
+            .contiguous_output_slot(first_output, shape_count)?;
+        let mut guard = LaunchGuard::new(self)?;
+        let mut folds = [ptr::null(); MAX_MULTI_SHAPES];
+        let mut bind_mask = 0u32;
+        for (s, sh) in shapes.iter().enumerate() {
+            guard.read_slice(sh.fold, sh.offset, if sh.bind { 2 } else { 1 })?;
+            folds[s] = sh
+                .fold
+                .device()
+                .wrapping_byte_add(sh.offset * size_of::<F128>());
+            if sh.bind {
+                bind_mask |= 1u32 << s;
+            }
+        }
+        let leases = guard.finish()?;
+        let args = MultiPlainQuadTerminalArgs {
+            folds,
+            data: self.data_ptr(),
+            challenge_slot,
+            out_slot,
+            shape_count: shape_count as u32,
+            bind_mask,
+        };
+        // SAFETY: per-shape fold slices, challenge slot, output slots, and leases are validated.
+        unsafe {
+            self.submit_raw("bje_multi_plain_quad_terminal", &leases, |s| {
+                ops::bje_multi_plain_quad_terminal(&raw const args, s)
+            })
+        }
+    }
+
+    /// Feeds one checked device polynomial (`Monomials`, `Deg2Direct`, `SampleEval`, or `OmittedLinear`) into the sink.
+    pub fn run_direct_round(&mut self, spec: &DirectRoundSpec<'_>) -> Result<(), ScheduleError> {
+        let (local_round, max_deg) =
+            self.validate_plain_round(spec.member_idx, spec.batch_round)?;
         let (src_table, offset, count, degree, mode) = match spec.poly {
+            PolyInput::Deg2Direct { sums, offset } => {
+                ensure(max_deg >= 2, "Deg2Direct requires member degree >= 2")?;
+                ensure_slice(offset, 3, sums.len(), "Deg2Direct sums buffer too short")?;
+                (sums, offset, 3u32, 2u8, SINK_DEG2_DIRECT)
+            }
             PolyInput::Monomials {
+                coeffs,
+                offset,
+                degree,
+            }
+            | PolyInput::SampleEval {
+                samples: coeffs,
+                offset,
+                degree,
+            }
+            | PolyInput::OmittedLinear {
                 coeffs,
                 offset,
                 degree,
             } => {
                 ensure(
-                    degree > 0 && usize::from(degree) <= MAX_DEGREE && degree <= phase.degree,
-                    "direct monomial degree outside declared phase bound",
+                    degree > 0 && usize::from(degree) <= MAX_DEGREE && degree <= max_deg,
+                    "direct sink degree outside declared member bound",
                 )?;
                 let count = usize::from(degree) + 1;
-                ensure_slice(
-                    offset,
-                    count,
-                    coeffs.len(),
-                    "direct monomial buffer too short",
-                )?;
-                (coeffs, offset, count as u32, degree, SINK_DIRECT_POLY)
-            }
-            PolyInput::Deg2Direct { sums, offset } => {
-                ensure(
-                    phase.degree >= 2,
-                    "Deg2Direct requires declared phase degree >= 2",
-                )?;
-                ensure_slice(offset, 3, sums.len(), "Deg2Direct sums buffer too short")?;
-                (sums, offset, 3u32, 2u8, SINK_DEG2_DIRECT)
+                ensure_slice(offset, count, coeffs.len(), "direct sink buffer too short")?;
+                let mode = match spec.poly {
+                    PolyInput::Monomials { .. } => SINK_DIRECT_POLY,
+                    PolyInput::SampleEval { .. } => SINK_SAMPLE_EVAL,
+                    PolyInput::OmittedLinear { .. } => SINK_OMITTED_LINEAR,
+                    PolyInput::Deg2Direct { .. } => SINK_DEG2_DIRECT,
+                };
+                (coeffs, offset, count as u32, degree, mode)
             }
         };
-
         let mut guard = LaunchGuard::new(self)?;
         guard.read(src_table)?;
         let leases = guard.finish()?;
-        let flags = if spec.reset_wire { SINK_RESET_WIRE } else { 0 }
-            | if spec.finish_round {
-                SINK_FINISH_ROUND
-            } else {
-                0
-            };
-        let direct_sink = self.make_sink(
+        let flags = sink_flags(spec.reset_wire, spec.finish_round, spec.preweighted);
+        let sink = self.make_sink(
             ptr::null(),
             spec.member_idx,
             local_round,
@@ -1164,27 +1851,11 @@ impl<'a> BatchSession<'a> {
             flags,
             1,
         )?;
-        let args = ScheduleOpsArgs {
-            ops: self.ops_ptr(),
-            data: self.data_ptr(),
-            state: self.state_ptr(),
-            src: src_table
-                .device()
-                .wrapping_byte_add(offset * size_of::<F128>()),
-            direct_sink,
-            op_begin: 0,
-            op_end: 0,
-            native_width: count,
-            action: ACTION_DIRECT_SINK,
-            aux: 0,
-            reserved: 0,
-        };
+        let src = src_table
+            .device()
+            .wrapping_byte_add(offset * size_of::<F128>());
         // SAFETY: source slice, degree, and leases are validated above.
-        unsafe {
-            self.submit_raw("bje_schedule_direct_round", &leases, |s| {
-                ops::bje_schedule_ops(&raw const args, s)
-            })
-        }
+        unsafe { self.submit_direct_sink("bje_schedule_direct_round", src, sink, count, &leases) }
     }
 
     /// Runs an external producer kernel (such as stage-specific outer/router kernels or
@@ -1199,36 +1870,39 @@ impl<'a> BatchSession<'a> {
         call: &'static str,
         sink: Option<ExternalSinkSpec<'_>>,
         tables: &[TableAccess<'_>],
-        launch: impl FnOnce(&ExternalLaunch<'_>) -> Result<i32, EngineError>,
-    ) -> Result<(), EngineError> {
+        launch: impl FnOnce(&ExternalLaunch<'_>) -> Result<i32, ScheduleError>,
+    ) -> Result<(), ScheduleError> {
         let mut guard = LaunchGuard::new(self)?;
         let mut verified = Vec::with_capacity(tables.len() + usize::from(sink.is_some()));
         let checked_sink = match sink {
             Some(s) => {
                 let member = self
-                    .decl
+                    .lowered
                     .members
                     .get(s.member_idx)
-                    .ok_or(EngineError::Shape("member index out of bounds"))?;
+                    .ok_or_else(|| shape_error("member index out of bounds"))?;
                 ensure(
-                    s.batch_round >= member.offset && s.batch_round < member.end(),
+                    member.is_active(s.batch_round),
                     "member is not active on this round",
                 )?;
                 let local_round = s.batch_round - member.offset;
-                let phase = member
-                    .phase_at(local_round)
-                    .ok_or(EngineError::Shape("missing phase for active round"))?;
-                let mut flags = if s.reset_wire { SINK_RESET_WIRE } else { 0 }
-                    | if s.finish_round { SINK_FINISH_ROUND } else { 0 };
+                let plan = self
+                    .lowered
+                    .rounds
+                    .get(s.batch_round)
+                    .ok_or_else(|| shape_error("batch round out of bounds"))?;
+                let max_deg = member.degree_at(local_round).unwrap_or(plan.native_degree);
+                let mut flags = sink_flags(s.reset_wire, s.finish_round, s.preweighted);
                 let (tau_ptr, mode, fields_per_block) = match s.mode {
                     ExternalSinkMode::GruenCubic { tau, at_one } => {
+                        ensure(!s.preweighted, "GruenCubic sink cannot be preweighted")?;
                         ensure(
-                            matches!(phase.kind, PhaseKind::Gruen { .. }) && s.member_degree == 3,
-                            "GruenCubic sink requires a Gruen phase with degree 3",
+                            member.is_gruen_at(local_round) && s.member_degree == 3,
+                            "GruenCubic sink requires a Gruen round with degree 3",
                         )?;
                         let g_idx = local_round
-                            .checked_sub(member.gruen_start())
-                            .ok_or(EngineError::Shape("local round precedes gruen_start"))?;
+                            .checked_sub(member.gruen_start)
+                            .ok_or_else(|| shape_error("local round precedes gruen_start"))?;
                         ensure(g_idx < tau.len(), "tau table shorter than Gruen index")?;
                         verified.push(guard.access(TableAccess::read(tau))?);
                         if at_one {
@@ -1244,36 +1918,35 @@ impl<'a> BatchSession<'a> {
                     }
                     ExternalSinkMode::Deg2Direct => {
                         ensure(
-                            matches!(phase.kind, PhaseKind::Plain { .. })
-                                && phase.degree >= 2
+                            !member.is_gruen_at(local_round)
+                                && max_deg >= 2
                                 && s.member_degree == 2,
-                            "Deg2Direct sink requires a Plain phase with degree >= 2",
+                            "Deg2Direct sink requires a plain round with degree >= 2",
                         )?;
                         (ptr::null(), SINK_DEG2_DIRECT, 3usize)
                     }
-                    ExternalSinkMode::DirectPoly => {
+                    ExternalSinkMode::DirectPoly
+                    | ExternalSinkMode::SampleEval
+                    | ExternalSinkMode::OmittedLinear => {
                         ensure(
-                            matches!(phase.kind, PhaseKind::Plain { .. })
+                            !member.is_gruen_at(local_round)
                                 && s.member_degree > 0
                                 && usize::from(s.member_degree) <= MAX_DEGREE
-                                && s.member_degree <= phase.degree,
-                            "DirectPoly sink degree outside declared phase bound",
+                                && s.member_degree <= max_deg,
+                            "external plain sink degree outside member bound",
                         )?;
-                        (
-                            ptr::null(),
-                            SINK_DIRECT_POLY,
-                            usize::from(s.member_degree) + 1,
-                        )
+                        let mode = match s.mode {
+                            ExternalSinkMode::DirectPoly => SINK_DIRECT_POLY,
+                            ExternalSinkMode::SampleEval => SINK_SAMPLE_EVAL,
+                            ExternalSinkMode::OmittedLinear => SINK_OMITTED_LINEAR,
+                            ExternalSinkMode::GruenCubic { .. } | ExternalSinkMode::Deg2Direct => {
+                                SINK_DIRECT_POLY
+                            }
+                        };
+                        (ptr::null(), mode, usize::from(s.member_degree) + 1)
                     }
                 };
-                ensure(
-                    s.blocks > 0
-                        && s.blocks <= MAX_BLOCKS
-                        && (s.blocks as usize)
-                            .checked_mul(fields_per_block)
-                            .is_some_and(|n| n <= self.partials.len()),
-                    "external sink block count exceeds partials scratch capacity",
-                )?;
+                check_blocks(s.blocks, fields_per_block, self.partials.len())?;
                 Some(self.make_sink(
                     tau_ptr,
                     s.member_idx,
@@ -1292,25 +1965,15 @@ impl<'a> BatchSession<'a> {
         }
         let leases = guard.finish()?;
 
-        let core = [
-            &self.commands.lease,
-            &self.data.lease,
-            &self.state.lease,
-            &self.members.lease,
-            &self.tail_members.lease,
-            &self.partials.lease,
-        ];
-        let mut all = Vec::with_capacity(core.len() + leases.len());
-        all.extend_from_slice(&core);
-        all.extend_from_slice(&leases);
-
+        let core = self.core_leases();
+        let all = core.into_iter().chain(leases.iter().copied());
         let ctx = self.ctx;
         let lowered = self.lowered;
         let data_base = self.data.device_mut();
         let pending_outputs = self.pending_output_range();
         let tail_written = &self.tail_terminals;
         let mut callback_err = None;
-        let submit = self.ctx.launch_leases(call, all.iter().copied(), |stream| {
+        let submit = self.ctx.launch_leases(call, all, |stream| {
             let view = ExternalLaunch {
                 ctx,
                 stream,
@@ -1343,7 +2006,7 @@ impl<'a> BatchSession<'a> {
         start_batch_round: usize,
         specs: &[TailMemberSpec<'_>],
         inline_post: bool,
-    ) -> Result<(), EngineError> {
+    ) -> Result<(), ScheduleError> {
         ensure(!self.post_absorbed, "postfix outputs already absorbed")?;
         ensure(!self.tail_ran, "tail already executed for this session")?;
         ensure(
@@ -1394,8 +2057,9 @@ impl<'a> BatchSession<'a> {
         }
 
         let mut guard = LaunchGuard::new(self)?;
-        let mut host_members = vec![TailMember::empty(); self.decl.members.len()];
-        let mut seen = vec![false; self.decl.members.len()];
+        let member_count = self.lowered.member_count();
+        let mut host_members = vec![TailMember::empty(); member_count];
+        let mut seen = vec![false; member_count];
         let mut terminal_ranges = Vec::with_capacity(specs.len());
         for spec in specs {
             let (tm, term_range) = self.encode_tail_member(
@@ -1410,7 +2074,7 @@ impl<'a> BatchSession<'a> {
                 terminal_ranges.push(range);
             }
         }
-        for (mi, member) in self.decl.members.iter().enumerate() {
+        for (mi, member) in self.lowered.members.iter().enumerate() {
             ensure(
                 member.is_scalar() || member.end() <= start_batch_round || seen[mi],
                 "missing tail specification for active member",
@@ -1460,7 +2124,7 @@ impl<'a> BatchSession<'a> {
     }
 
     /// Performs the single batch-boundary receipt readback and decodes the [`Run`].
-    pub fn finish(self) -> Result<Run, EngineError> {
+    pub fn finish(self) -> Result<Run, ScheduleError> {
         let receipt = self.data.to_host_prefix(self.data.len())?;
         self.lowered.decode_receipt(&receipt)
     }
@@ -1477,16 +2141,16 @@ impl<'a> BatchSession<'a> {
         mode: u32,
         flags: u32,
         blocks: u32,
-    ) -> Result<RoundSink, EngineError> {
+    ) -> Result<RoundSink, ScheduleError> {
         ensure(
-            member_idx < self.decl.members.len(),
+            member_idx < self.lowered.member_count(),
             "member index out of bounds",
         )?;
         let plan = self
             .lowered
             .rounds
             .get(batch_round)
-            .ok_or(EngineError::Shape("batch round out of bounds"))?;
+            .ok_or_else(|| shape_error("batch round out of bounds"))?;
         ensure(
             member_degree > 0 && member_degree <= plan.native_degree,
             "member degree exceeds round native degree",
@@ -1527,12 +2191,12 @@ impl<'a> BatchSession<'a> {
         spec: &TailMemberSpec<'b>,
         seen: &mut [bool],
         guard: &mut LaunchGuard<'b>,
-    ) -> Result<(TailMember, Option<(usize, usize)>), EngineError> {
+    ) -> Result<(TailMember, Option<(usize, usize)>), ScheduleError> {
         let member = self
-            .decl
+            .lowered
             .members
             .get(spec.member_idx)
-            .ok_or(EngineError::Shape("tail member index out of bounds"))?;
+            .ok_or_else(|| shape_error("tail member index out of bounds"))?;
         ensure(
             !seen[spec.member_idx],
             "duplicate tail member specification",
@@ -1550,10 +2214,7 @@ impl<'a> BatchSession<'a> {
         )?;
         let active_rounds = last_br - first_br;
         for br in first_br..last_br {
-            let phase = member
-                .phase_at(br - member.offset)
-                .ok_or(EngineError::Shape("missing phase for tail round"))?;
-            check_phase_summand(phase, spec.summand)?;
+            check_member_summand(member, br - member.offset, spec.summand)?;
             ensure(
                 spec.summand.degree() <= self.lowered.rounds[br].native_degree,
                 "tail summand degree exceeds round native degree",
@@ -1584,11 +2245,11 @@ impl<'a> BatchSession<'a> {
         let (tau_addr, eq_addr, active_log_t, g_start_opt, flags) = if spec.summand.is_gruen() {
             let g = spec
                 .gruen
-                .ok_or(EngineError::Shape("Gruen tail member requires gruen spec"))?;
+                .ok_or_else(|| shape_error("Gruen tail member requires gruen spec"))?;
             let first_local = first_br - member.offset;
             let g_start = first_local
-                .checked_sub(member.gruen_start())
-                .ok_or(EngineError::Shape("tail starts before gruen_start"))?;
+                .checked_sub(member.gruen_start)
+                .ok_or_else(|| shape_error("tail starts before gruen_start"))?;
             ensure(
                 g_start + active_rounds - 1 < g.tau.len(),
                 "tail tau table too short",
@@ -1610,7 +2271,7 @@ impl<'a> BatchSession<'a> {
             guard.read(g.tau)?;
             guard.read(g.eq)?;
             let f = TAIL_PRESENT
-                | if first_local == member.gruen_start() {
+                | if first_local == member.gruen_start {
                     TAIL_STARTS_GRUEN
                 } else {
                     0
@@ -1641,16 +2302,16 @@ impl<'a> BatchSession<'a> {
                 2
             } else if sim_bind {
                 p.checked_mul(4)
-                    .ok_or(EngineError::Shape("tail bank length overflow"))?
+                    .ok_or_else(|| shape_error("tail bank length overflow"))?
             } else {
                 p.checked_mul(2)
-                    .ok_or(EngineError::Shape("tail bank length overflow"))?
+                    .ok_or_else(|| shape_error("tail bank length overflow"))?
             };
             let write_len = if zh {
                 2
             } else if sim_bind {
                 p.checked_mul(2)
-                    .ok_or(EngineError::Shape("tail bank length overflow"))?
+                    .ok_or_else(|| shape_error("tail bank length overflow"))?
             } else {
                 0
             };
@@ -1703,7 +2364,7 @@ impl<'a> BatchSession<'a> {
                 let chal = self
                     .lowered
                     .round_challenge_slot(member.end() - 1)
-                    .ok_or(EngineError::Shape("missing terminal challenge slot"))?;
+                    .ok_or_else(|| shape_error("missing terminal challenge slot"))?;
                 let extra_addr = match t.extra {
                     Some((tbl, off)) => {
                         ensure(off < tbl.len(), "tail terminal extra offset out of bounds")?;
@@ -1757,22 +2418,15 @@ impl<'a> BatchSession<'a> {
         &mut self,
         ops_range: Range<u32>,
         native_width: u32,
-    ) -> Result<(), EngineError> {
+    ) -> Result<(), ScheduleError> {
         if ops_range.is_empty() {
             return Ok(());
         }
         let args = ScheduleOpsArgs {
-            ops: self.ops_ptr(),
-            data: self.data_ptr(),
-            state: self.state_ptr(),
-            src: ptr::null(),
-            direct_sink: self.empty_sink(),
             op_begin: ops_range.start,
             op_end: ops_range.end,
             native_width,
-            action: ACTION_OPS,
-            aux: 0,
-            reserved: 0,
+            ..self.ops_args(ACTION_OPS)
         };
         // SAFETY: ops_range is derived from LoweredSchedule and core leases cover all pointers.
         unsafe {
@@ -1782,7 +2436,7 @@ impl<'a> BatchSession<'a> {
         }
     }
 
-    fn run_grinds(&mut self, grinds: &[(PositiveGrind, Range<u32>)]) -> Result<(), EngineError> {
+    fn run_grinds(&mut self, grinds: &[(PositiveGrind, Range<u32>)]) -> Result<(), ScheduleError> {
         for &(grind, ref after) in grinds {
             let ops_ptr = self.commands.device().cast::<EngineCommand>();
             let data_ptr = self.data_ptr();

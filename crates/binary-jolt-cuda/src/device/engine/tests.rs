@@ -1,33 +1,22 @@
-//! Device parity and contract-guard test for the Phase P2 batch engine core against the CPU prover.
+//! Host contract tests and device parity suite for the batch engine.
 
-use std::ops::Range;
-use std::sync::Arc;
-
-use binary_jolt_arith::BitLinearMap;
-use binary_jolt_kernels::ram_output::RamOutputCore;
 use binary_jolt_transcript::schedule::{
-    run_host, BatchClaim, Channel, EndState, Failure, FieldSource, Op, OpSink, ProducerInputs,
-    RoundEncoding, RoundForm, RoundMessage, Run, Schedule, ValueRange, Values,
+    run_host, BatchClaim, Channel, EndState, Failure, FieldSource, Op, OpSink, Output,
+    ProducerInputs, RoundEncoding, RoundForm, RoundMessage, Schedule, ValueRange, Values,
 };
 use binary_jolt_transcript::LaneKeccak;
-use jolt_field::{One, Zero, F128};
-use jolt_poly::UnivariatePoly;
-use jolt_sumcheck::ProveRounds;
+use jolt_field::{Zero, F128};
 use jolt_transcript::{protocol_tag, ProverState, TAG_BYTES};
 
 use super::{
-    compute_tail_start, split_point_layout, suffix_fields, suffix_windows, BatchDecl, BatchSession,
-    CoreStorage, EngineError, EqMode, EqProtection, EqSource, EvalDecl, Expr, ExternalSinkMode,
-    ExternalSinkSpec, FusedGruenSpec, FusedRoundSpec, LoweredSchedule, MemberDecl, PhaseDecl,
-    PhaseKind, SummandKind, TableAccess, TailGruenSpec, TailMemberSpec, TailTerminalSpec,
-    MAX_BLOCKS,
+    define_tables, replay_run, replay_run_filtered, CoreStorage, LoweredSchedule, MemberSpec,
+    SummandKind,
 };
-use crate::device::{Device, DeviceTable, ProofContext, Shape, TableId, SUCCESS};
+use crate::device::schedule::ScheduleError;
+use crate::device::{Shape, StaticInput};
 
 const TAG: [u8; TAG_BYTES] = protocol_tag(b"p2 engine core parity");
-const N_VARS: usize = 14;
 const DEGREE: usize = 3;
-const WIRE_WIDTH: usize = 8;
 
 fn tape() -> ProverState<LaneKeccak> {
     ProverState::new_with_seed(&TAG.into(), &7u64, [0; 32])
@@ -45,229 +34,922 @@ fn slot(start: usize, len: usize) -> ValueRange {
     }
 }
 
-fn eq_eval(point: &[F128], index: usize) -> F128 {
-    point
-        .iter()
-        .enumerate()
-        .map(|(k, &r)| {
-            if (index >> k) & 1 == 1 {
-                r
-            } else {
-                F128::one() + r
-            }
-        })
-        .product()
+fn honest_poly(seed: u64, deg: usize, sum: F128) -> Vec<F128> {
+    let mut c: Vec<F128> = (0..=deg).map(|k| field(seed + k as u64)).collect();
+    c[1] = sum + c[2..].iter().copied().sum::<F128>();
+    c
 }
 
-fn compress_cubic(coeffs: &[F128]) -> RoundMessage {
+fn eval_poly(coeffs: &[F128], x: F128) -> F128 {
+    coeffs
+        .iter()
+        .rev()
+        .fold(F128::zero(), |acc, &c| acc * x + c)
+}
+
+fn compress_poly(coeffs: &[F128], wire_degree: usize) -> RoundMessage {
+    let mut compressed = vec![F128::zero(); wire_degree];
+    if let Some(&c0) = coeffs.first() {
+        compressed[0] = c0;
+    }
+    if coeffs.len() > 2 {
+        for (dst, &src) in compressed[1..].iter_mut().zip(&coeffs[2..]) {
+            *dst = src;
+        }
+    }
     RoundMessage {
-        compressed: vec![
-            coeffs.first().copied().unwrap_or(F128::zero()),
-            coeffs.get(2).copied().unwrap_or(F128::zero()),
-            coeffs.get(3).copied().unwrap_or(F128::zero()),
-        ],
+        compressed,
         omitted: coeffs.get(1).copied().unwrap_or(F128::zero()),
     }
 }
 
-struct BankPairIds {
-    a: [TableId<F128>; 2],
-    b: [TableId<F128>; 2],
-    half: usize,
-}
-
-type BankTables = ([DeviceTable<F128>; 2], [DeviceTable<F128>; 2]);
-
-impl BankPairIds {
-    fn declare(shape: &mut Shape, len: usize) -> Result<Self, EngineError> {
-        let half = (len / 2).max(2);
-        Ok(Self {
-            a: [shape.table(len, 0..=0)?, shape.table(len, 0..=0)?],
-            b: [shape.table(half, 0..=0)?, shape.table(half, 0..=0)?],
-            half,
-        })
-    }
-
-    fn init(
-        self,
-        ctx: &ProofContext,
-        col0: &[F128],
-        col1: &[F128],
-    ) -> Result<BankTables, EngineError> {
-        let zeros = vec![F128::zero(); self.half];
-        Ok((
-            [
-                DeviceTable::from_host(ctx, self.a[0], col0)?,
-                DeviceTable::from_host(ctx, self.a[1], col1)?,
-            ],
-            [
-                DeviceTable::from_host(ctx, self.b[0], &zeros)?,
-                DeviceTable::from_host(ctx, self.b[1], &zeros)?,
-            ],
-        ))
-    }
-}
-
-fn pair_quad_decl(rounds: usize) -> BatchDecl {
-    BatchDecl {
-        name: "core.pair_quad",
-        members: vec![MemberDecl {
-            name: "pair_quad",
-            offset: 0,
-            phases: vec![PhaseDecl {
-                name: "gruen_cycles",
-                rounds,
-                degree: DEGREE as u8,
-                kind: PhaseKind::Gruen {
-                    summand: SummandKind::PairQuad,
-                },
-                expr: Some(Expr::mul(
-                    Expr::eq_point(0, "tau"),
-                    Expr::mul(Expr::table(0, "mask"), Expr::table(1, "val")),
-                )),
-            }],
-            eval: EvalDecl {
-                name: "final_val",
-                count: 1,
-            },
-            initial_claim_known: true,
-        }],
-    }
-}
-
-fn plain_quad_member(
-    name: &'static str,
-    rounds: usize,
-    eval_name: &'static str,
-    count: usize,
-) -> MemberDecl {
-    MemberDecl {
-        name,
-        offset: 0,
-        phases: vec![PhaseDecl {
-            name: "quad",
-            rounds,
-            degree: 2,
-            kind: PhaseKind::Plain {
-                summand: Some(SummandKind::PlainQuad),
-            },
-            expr: Some(Expr::mul(Expr::table(0, "x"), Expr::table(1, "y"))),
-        }],
-        eval: EvalDecl {
-            name: eval_name,
-            count,
-        },
-        initial_claim_known: false,
-    }
-}
-
 #[expect(clippy::unwrap_used, reason = "fixture schedule construction")]
-fn build_single_schedule(rounds: usize, wire_degree: usize, redraw_coeff_slot: bool) -> Schedule {
-    let mut builder = Schedule::builder((2 + rounds + 1) as u32, 0, 0);
-    builder.push(Op::Label(&TAG)).unwrap();
-    builder.push(Op::Squeeze { into: slot(1, 1) }).unwrap();
-    for round in 0..rounds {
-        builder
-            .push(Op::AbsorbRound {
-                round: round as u32,
-                form: RoundForm::Plain {
-                    degree: wire_degree,
-                },
-                encoding: RoundEncoding::Private,
-            })
-            .unwrap();
-        let dst = if redraw_coeff_slot && round == 0 {
-            1
-        } else {
-            2 + round
-        };
-        builder.push(Op::Squeeze { into: slot(dst, 1) }).unwrap();
+fn build_schedule(
+    members: usize,
+    total: usize,
+    wire_degree: usize,
+    redraw_coeff: bool,
+    dup_coeff: bool,
+    exit: Option<(usize, usize)>,
+    post_outputs: usize,
+) -> Schedule {
+    let (base, exit_start) = (2 * members, 2 * members + total);
+    let post_start = exit_start + exit.map_or(0, |(_, n)| n);
+    let mut b = Schedule::builder((post_start + post_outputs) as u32, 0, 0);
+    let sq = |start, len| Op::Squeeze {
+        into: slot(start, len),
+    };
+    let pub_abs = |start, len| Op::Absorb {
+        channel: Channel::Public,
+        values: slot(start, len),
+        source: FieldSource::Computed,
+    };
+    b.push(Op::Label(&TAG)).unwrap();
+    b.push(sq(members, members)).unwrap();
+    if dup_coeff {
+        b.push(sq(members, members)).unwrap();
     }
-    builder
-        .push(Op::Absorb {
-            channel: Channel::Public,
-            values: slot(2 + rounds, 1),
-            source: FieldSource::Computed,
+    for r in 0..total {
+        let form = RoundForm::Plain {
+            degree: wire_degree,
+        };
+        let encoding = RoundEncoding::Private;
+        b.push(Op::AbsorbRound {
+            round: r as u32,
+            form,
+            encoding,
         })
         .unwrap();
-    builder
-        .build(Some(BatchClaim {
-            inputs: slot(0, 1),
-            coefficients: slot(1, 1),
-        }))
-        .unwrap()
-}
-
-struct CpuRamOutputSink {
-    core: RamOutputCore,
-    claim: F128,
-    last: Option<UnivariatePoly<F128>>,
-    output: Option<F128>,
-}
-
-impl OpSink for CpuRamOutputSink {
-    fn round_message(
-        &mut self,
-        round: u32,
-        inputs: ProducerInputs<'_>,
-    ) -> Result<RoundMessage, Failure> {
-        let sq = inputs.recorded.squeezed;
-        let bind = if round == 0 {
-            None
+        let dst = if redraw_coeff && r == 0 {
+            members
         } else {
-            let &r_prev = sq.last().ok_or(Failure::Sink)?;
-            if let Some(last) = &self.last {
-                self.claim = last.evaluate(r_prev);
-            }
-            Some(r_prev)
+            base + r
         };
-        let poly = self
-            .core
-            .prove_round(bind, round as usize, self.claim)
-            .map_err(|_| Failure::Sink)?;
-        let scale = sq[0];
-        let scaled: Vec<F128> = (0..=DEGREE)
-            .map(|k| poly.coefficients().get(k).copied().unwrap_or(F128::zero()) * scale)
-            .collect();
-        self.last = Some(poly);
-        Ok(compress_cubic(&scaled))
-    }
-
-    fn computed_field(&mut self, _: u32, inputs: ProducerInputs<'_>) -> Result<F128, Failure> {
-        if self.output.is_none() {
-            let &bind = inputs.recorded.squeezed.last().ok_or(Failure::Sink)?;
-            self.core.finish_rounds(bind).map_err(|_| Failure::Sink)?;
-            self.output = Some(self.core.final_value());
+        b.push(sq(dst, 1)).unwrap();
+        if let Some((prefix, n)) = exit {
+            if r + 1 == prefix {
+                b.push(pub_abs(exit_start, n)).unwrap();
+                b.push(Op::RestartClaim {
+                    from: exit_start as u32,
+                })
+                .unwrap();
+            }
         }
-        self.output.take().ok_or(Failure::Sink)
+    }
+    b.push(pub_abs(post_start, post_outputs)).unwrap();
+    let bc = BatchClaim {
+        inputs: slot(0, members),
+        coefficients: slot(members, members),
+    };
+    b.build(Some(bc)).unwrap()
+}
+
+fn values_with_inputs(schedule: &Schedule, inputs: &[F128]) -> Values {
+    let mut fields = vec![None; schedule.slot_counts().0 as usize];
+    for (i, &v) in inputs.iter().enumerate() {
+        fields[i] = Some(v);
+    }
+    Values::new(fields, Vec::new())
+}
+
+define_tables! {
+    struct SampleWithCore / SampleWithCoreLive / SampleWithCoreLens {
+        core: CoreStorage,
+        tau: F128,
+        banks: [F128; 2],
+        static(StaticInput::Router) fold: F128,
+        id_only scratch: u64,
     }
 }
 
-struct PairQuadFixture {
-    tau: Vec<F128>,
-    mask_col: Vec<F128>,
-    val_col: Vec<F128>,
-    initial_claim: F128,
-    final_words: Vec<u64>,
-    mask_range: Range<usize>,
-    io: Vec<u64>,
-    lift: Arc<BitLinearMap<F128>>,
+define_tables! {
+    struct SampleNoCore / SampleNoCoreLive / SampleNoCoreLens {
+        x: F128,
+        y: [u32; 2],
+    }
 }
 
-impl PairQuadFixture {
-    fn new(rounds: usize, zero_tau_indices: &[usize]) -> Self {
-        let len = 1usize << rounds;
-        let start = (len / 120).max(1);
-        let end = (len - len / 12).max(start + 1);
-        let mask_range = start..end;
+// keep: (a) IC3 define_tables!/CoreStorage::bytes and IC4 from_schedule/lower/replay_run contracts
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    reason = "contract assertion failure fails the test"
+)]
+fn ic3_ic4_tables_lowering_and_replay_contract() {
+    let single = build_schedule(1, 4, DEGREE, false, false, None, 1);
+    let lowered = LoweredSchedule::from_schedule(&single).unwrap();
+    assert_eq!(lowered.total_rounds(), 4);
+    assert_eq!(lowered.members(), &[MemberSpec::plain(0, 4)]);
+
+    let exit_sched = build_schedule(2, 4, 2, false, false, Some((2, 3)), 2);
+    let lowered_exit = LoweredSchedule::from_schedule(&exit_sched).unwrap();
+    assert_eq!(lowered_exit.post_first_output(), 3);
+    assert_eq!(
+        lowered_exit.members(),
+        &[MemberSpec::plain(0, 4), MemberSpec::plain(0, 2)]
+    );
+
+    let mut shape = Shape::new(4, 1, Vec::new());
+    let lens = SampleWithCoreLens {
+        tau: 4,
+        banks: 16,
+        fold: 8,
+        scratch: 12,
+    };
+    let with_core = SampleWithCore::declare(&mut shape, &lowered, 0..=0, lens).unwrap();
+    assert_eq!(
+        with_core.bytes(),
+        CoreStorage::bytes(&lowered) + (4 + 32 + 8) * 16 + 12 * 8
+    );
+    let no_core =
+        SampleNoCore::declare(&mut shape, 0..=0, SampleNoCoreLens { x: 5, y: 7 }).unwrap();
+    assert_eq!(no_core.bytes(), 5 * 16 + 7 * 8);
+
+    let gruen = [MemberSpec::gruen(0, 4, SummandKind::PairQuad, true).with_gruen_start(1)];
+    assert!(LoweredSchedule::lower(&single, &gruen).is_ok());
+    let narrow = build_schedule(1, 4, DEGREE - 1, false, false, None, 1);
+    let g0 = [MemberSpec::gruen(0, 4, SummandKind::PairQuad, true)];
+    assert!(matches!(
+        LoweredSchedule::lower(&narrow, &g0),
+        Err(ScheduleError::Op {
+            kind: Failure::RoundWidth,
+            ..
+        })
+    ));
+    assert!(LoweredSchedule::lower(&single, &[MemberSpec::plain(2, 3)]).is_err());
+    let dup = build_schedule(1, 1, DEGREE, false, true, None, 1);
+    assert!(matches!(
+        LoweredSchedule::from_schedule(&dup),
+        Err(ScheduleError::Op {
+            kind: Failure::ClaimShape,
+            ..
+        })
+    ));
+
+    struct StubSink(F128, Vec<F128>);
+    impl OpSink for StubSink {
+        fn round_message(
+            &mut self,
+            r: u32,
+            inp: ProducerInputs<'_>,
+        ) -> Result<RoundMessage, Failure> {
+            let sq = inp.recorded.squeezed;
+            let claim = if r == 0 {
+                sq[0] * self.0
+            } else {
+                eval_poly(&self.1, *sq.last().ok_or(Failure::Sink)?)
+            };
+            self.1 = honest_poly(100 + u64::from(r) * 16, DEGREE, claim);
+            Ok(compress_poly(&self.1, DEGREE))
+        }
+        fn computed_field(&mut self, _: u32, _: ProducerInputs<'_>) -> Result<F128, Failure> {
+            Ok(field(99))
+        }
+    }
+    let init = field(7);
+    let vals = values_with_inputs(&single, &[init]);
+    let mut host_tape = tape();
+    let run = run_host(
+        &single,
+        &mut host_tape,
+        &mut vals.clone(),
+        &mut StubSink(init, Vec::new()),
+    )
+    .unwrap();
+    let (mut t1, mut t2) = (tape(), tape());
+    let (r1, proof) = replay_run(
+        &single,
+        &mut t1,
+        &mut vals.clone(),
+        run.clone(),
+        &mut Output::default(),
+    )
+    .unwrap();
+    let r2 = replay_run_filtered(
+        &single,
+        &mut t2,
+        &mut vals.clone(),
+        &run,
+        &mut Output::default(),
+        |_, _| true,
+    )
+    .unwrap();
+    assert_eq!((r1, proof.round_polynomials.len()), (r2, 4));
+    assert_eq!(
+        EndState::capture(&t1).unwrap(),
+        EndState::capture(&host_tape).unwrap()
+    );
+    assert_eq!(
+        EndState::capture(&t2).unwrap(),
+        EndState::capture(&t1).unwrap()
+    );
+}
+
+#[cfg(feature = "cuda")]
+mod device_tests {
+    use std::sync::Arc;
+
+    use binary_jolt_arith::BitLinearMap;
+    use binary_jolt_kernels::ram_output::RamOutputCore;
+    use binary_jolt_transcript::schedule::{
+        run_host, EndState, Failure, OpSink, Output, ProducerInputs, RoundMessage, Run, Schedule,
+        Values,
+    };
+    use jolt_field::{One, Zero, F128};
+    use jolt_poly::UnivariatePoly;
+    use jolt_sumcheck::ProveRounds;
+
+    use super::{
+        build_schedule, compress_poly, eval_poly, field, honest_poly, tape, values_with_inputs,
+        SampleNoCore, SampleNoCoreLens, SampleWithCore, SampleWithCoreLens, DEGREE,
+    };
+    use crate::device::engine::{
+        compute_tail_start, define_tables, replay_run, split_point_layout, suffix_fields,
+        suffix_windows, BatchSession, CoreStorage, DirectRoundSpec, EqMode, EqSource, EqWindow,
+        ExternalSinkMode, ExternalSinkSpec, FusedGruenSpec, FusedRoundSpec, LoweredSchedule,
+        MemberHooks, MemberSpec, MultiPlainQuadRoundSpec, MultiPlainQuadShapeSpec,
+        MultiPlainQuadTerminalShape, PolyInput, RoundStep, SummandKind, TableAccess, TailGruenSpec,
+        TailMemberSpec, TailTerminalSpec, MAX_BLOCKS, MAX_DEGREE,
+    };
+    use crate::device::schedule::ScheduleError;
+    use crate::device::{Device, DeviceTable, Shape, SUCCESS};
+
+    const N_VARS: usize = 14;
+    const WIRE_WIDTH: usize = 8;
+
+    fn eq_eval(point: &[F128], idx: usize) -> F128 {
+        point
+            .iter()
+            .enumerate()
+            .map(|(k, &r)| {
+                if (idx >> k) & 1 == 1 {
+                    r
+                } else {
+                    F128::one() + r
+                }
+            })
+            .product()
+    }
+
+    fn dot(a: &[F128], b: &[F128]) -> F128 {
+        a.iter().zip(b).map(|(&x, &y)| x * y).sum()
+    }
+
+    fn bind_vec(v: &[F128], r: F128) -> Vec<F128> {
+        v.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| c[0] + r * (c[0] + c[1]))
+            .collect()
+    }
+
+    fn add_scaled(dst: &mut [F128], w: F128, poly: &[F128]) {
+        for (d, &c) in dst.iter_mut().zip(poly) {
+            *d += w * c;
+        }
+    }
+
+    fn quad_poly(f: &[F128], w: &[F128]) -> [F128; 3] {
+        let pairs = f.as_chunks::<2>().0.iter().zip(w.as_chunks::<2>().0);
+        let p0: F128 = pairs.clone().map(|(a, b)| a[0] * b[0]).sum();
+        let c2: F128 = pairs.map(|(a, b)| (a[0] + a[1]) * (b[0] + b[1])).sum();
+        [p0, dot(f, w) + c2, c2]
+    }
+
+    define_tables! {
+        struct PairQuadTables / PairQuadLive / PairQuadLens {
+            core: CoreStorage,
+            tau: F128,
+            eq: F128,
+            bank_a: [F128; 2],
+            bank_b: [F128; 2],
+        }
+    }
+
+    struct CpuRamOutputSink {
+        core: RamOutputCore,
+        claim: F128,
+        last: Option<UnivariatePoly<F128>>,
+        output: Option<F128>,
+    }
+
+    impl OpSink for CpuRamOutputSink {
+        fn round_message(
+            &mut self,
+            r: u32,
+            inp: ProducerInputs<'_>,
+        ) -> Result<RoundMessage, Failure> {
+            let sq = inp.recorded.squeezed;
+            let bind = if r == 0 {
+                None
+            } else {
+                let &ch = sq.last().ok_or(Failure::Sink)?;
+                if let Some(last) = &self.last {
+                    self.claim = last.evaluate(ch);
+                }
+                Some(ch)
+            };
+            let poly = self
+                .core
+                .prove_round(bind, r as usize, self.claim)
+                .map_err(|_| Failure::Sink)?;
+            let scaled: Vec<F128> = (0..=DEGREE)
+                .map(|k| poly.coefficients().get(k).copied().unwrap_or(F128::zero()) * sq[0])
+                .collect();
+            self.last = Some(poly);
+            Ok(compress_poly(&scaled, DEGREE))
+        }
+
+        fn computed_field(&mut self, _: u32, inp: ProducerInputs<'_>) -> Result<F128, Failure> {
+            if self.output.is_none() {
+                let &ch = inp.recorded.squeezed.last().ok_or(Failure::Sink)?;
+                self.core.finish_rounds(ch).map_err(|_| Failure::Sink)?;
+                self.output = Some(self.core.final_value());
+            }
+            self.output.take().ok_or(Failure::Sink)
+        }
+    }
+
+    #[expect(clippy::unwrap_used, reason = "fixture failure fails the test")]
+    fn run_pair_quad_gpu(
+        tau: &[F128],
+        mask_col: &[F128],
+        val_col: &[F128],
+        schedule: &Schedule,
+        values: &Values,
+        omit_at_one: Option<usize>,
+    ) -> Result<Run, ScheduleError> {
+        let rounds = tau.len();
+        let spec = [MemberSpec::gruen(0, rounds, SummandKind::PairQuad, true)];
+        let lowered = LoweredSchedule::lower(schedule, &spec)?;
+        let start = EndState::capture(&tape()).unwrap();
+        let mut shape = Shape::new(rounds as u32, 1, Vec::new());
+        let lens = PairQuadLens {
+            tau: rounds,
+            eq: suffix_fields(rounds),
+            bank_a: mask_col.len(),
+            bank_b: (mask_col.len() / 2).max(2),
+        };
+        let tables = PairQuadTables::declare(&mut shape, &lowered, 0..=0, lens)?;
+        assert!(tables.bytes() > CoreStorage::bytes(&lowered));
+        let ctx = Device::new(0, &shape)?.begin()?;
+        let live = tables.reserve(&ctx, |_| {})?;
+        ctx.write_host(&live.tau, tau)?;
+        ctx.write_host(&live.bank_a[0], mask_col)?;
+        ctx.write_host(&live.bank_a[1], val_col)?;
+
+        struct Hooks<'a> {
+            live: &'a PairQuadLive,
+            tau: &'a [F128],
+            windows: Vec<EqWindow>,
+            in_a: bool,
+            omit_at_one: Option<usize>,
+        }
+        impl MemberHooks for Hooks<'_> {
+            type Error = ScheduleError;
+
+            fn prepare(&mut self, s: &mut BatchSession<'_>) -> Result<(), ScheduleError> {
+                let src = EqSource::Table {
+                    table: &self.live.tau,
+                    offset: 0,
+                };
+                s.build_eq(
+                    src,
+                    &self.live.eq,
+                    self.tau.len() as u32,
+                    EqMode::SuffixWindows,
+                    None,
+                )
+            }
+
+            fn tail_start(&self, s: &BatchSession<'_>) -> usize {
+                let ts = compute_tail_start(s.lowered(), &[0], &[self.tau.len()]);
+                assert_eq!(ts, 2);
+                ts
+            }
+
+            fn run_round(
+                &mut self,
+                s: &mut BatchSession<'_>,
+                step: RoundStep,
+            ) -> Result<(), ScheduleError> {
+                let (src, dst) = if self.in_a {
+                    (&self.live.bank_a, &self.live.bank_b)
+                } else {
+                    (&self.live.bank_b, &self.live.bank_a)
+                };
+                let bind = step.batch_round > 0;
+                let (from, to) = ([&src[0], &src[1]], [&dst[0], &dst[1]]);
+                let at_one = self.tau[step.batch_round] == F128::zero()
+                    && self.omit_at_one != Some(step.batch_round);
+                s.run_fused_round(&FusedRoundSpec {
+                    member_idx: 0,
+                    batch_round: step.batch_round,
+                    summand: SummandKind::PairQuad,
+                    from: &from,
+                    to: bind.then_some(&to[..]),
+                    pairs: 1u64 << (self.tau.len() - step.batch_round - 1),
+                    bind_prev: bind,
+                    gruen: Some(FusedGruenSpec {
+                        tau: &self.live.tau,
+                        eq: &self.live.eq,
+                        window: self.windows[step.batch_round],
+                        at_one,
+                        zero_high: false,
+                    }),
+                    reset_wire: step.reset_wire,
+                    finish_round: step.finish_round,
+                    blocks: None,
+                })?;
+                if bind {
+                    self.in_a = !self.in_a;
+                }
+                Ok(())
+            }
+
+            fn run_tail(
+                &mut self,
+                s: &mut BatchSession<'_>,
+                ts: usize,
+                inline_post: bool,
+            ) -> Result<(), ScheduleError> {
+                let a = [&self.live.bank_a[0], &self.live.bank_a[1]];
+                let b = [&self.live.bank_b[0], &self.live.bank_b[1]];
+                let gruen = TailGruenSpec {
+                    tau: &self.live.tau,
+                    eq: &self.live.eq,
+                    windows: &self.windows[ts..],
+                    active_log_t: self.tau.len() as u32,
+                };
+                let terminal = TailTerminalSpec {
+                    first_output: 0,
+                    first_col: 1,
+                    lanes: 1,
+                    extra: None,
+                };
+                s.run_tail(
+                    ts,
+                    &[TailMemberSpec {
+                        member_idx: 0,
+                        summand: SummandKind::PairQuad,
+                        bank_a: &a,
+                        bank_b: &b,
+                        active_in_a: self.in_a,
+                        pairs: 1u32 << (self.tau.len() - ts - 1),
+                        needs_entry_bind: ts > 0,
+                        gruen: Some(gruen),
+                        terminal: Some(terminal),
+                    }],
+                    inline_post,
+                )
+            }
+        }
+        let mut hooks = Hooks {
+            live: &live,
+            tau,
+            windows: suffix_windows(rounds),
+            in_a: true,
+            omit_at_one,
+        };
+        BatchSession::start(&ctx, tables.core, &lowered, &start, values)?.execute(&mut hooks)
+    }
+
+    /// 3-member, 3-round IC2 parity batch vs CPU `run_host`: multi-shape masked `PlainQuad`
+    /// (`[0b111, 0b001, 0b010]` covering all 4 `(bind, active)` paths, multi-CTA arrival, and
+    /// terminal `bind` true/false), `SampleEval` (deg `MAX_DEGREE = 31`) + `read_challenge` /
+    /// `run_host_round` / `write_host_outputs`, `OmittedLinear` + `preweighted` across 2 inactive
+    /// pad rounds + `write_member_claim`.
+    #[expect(clippy::unwrap_used, reason = "device parity failure fails the test")]
+    fn assert_ic2_modes_and_multi_plain_quad_match_cpu() {
+        const TOTAL: usize = 3;
+        const MASKS: [u32; 3] = [0b111, 0b001, 0b010];
+        let schedule = build_schedule(3, TOTAL, MAX_DEGREE, false, false, None, 5);
+        let init_m0: Vec<(Vec<F128>, Vec<F128>)> = MASKS
+            .iter()
+            .enumerate()
+            .map(|(s, &m)| {
+                let len = 1usize << m.count_ones();
+                let mk = |b: u64| {
+                    (0..len)
+                        .map(|i| field(b + (s as u64) * 32 + i as u64))
+                        .collect()
+                };
+                (mk(0x4000), mk(0x5000))
+            })
+            .collect();
+        let (init1, init2) = (field(0x3001), field(0x3002));
+        let (p0, q0) = (
+            honest_poly(0x3100, MAX_DEGREE, init1),
+            honest_poly(0x3300, 5, init2),
+        );
+        let init0: F128 = init_m0.iter().map(|(f, w)| dot(f, w)).sum();
+        let values = values_with_inputs(&schedule, &[init0, init1, init2]);
+
+        struct CpuJoint {
+            shapes: Vec<(Vec<F128>, Vec<F128>, F128)>,
+            p: [Vec<F128>; 2],
+            q0: Vec<F128>,
+            a2: F128,
+            out: usize,
+        }
+        impl OpSink for CpuJoint {
+            fn round_message(
+                &mut self,
+                r: u32,
+                inp: ProducerInputs<'_>,
+            ) -> Result<RoundMessage, Failure> {
+                let sq = inp.recorded.squeezed;
+                let (a0, a1, a2) = (sq[0], sq[1], sq[2]);
+                self.a2 = a2;
+                if r > 0 {
+                    let rp = sq[2 + r as usize];
+                    for (s, (f, w, sc)) in self.shapes.iter_mut().enumerate() {
+                        if (MASKS[s] >> (r - 1)) & 1 == 1 {
+                            (*f, *w) = (bind_vec(f, rp), bind_vec(w, rp));
+                        } else {
+                            *sc *= F128::one() + rp;
+                        }
+                    }
+                }
+                let mut joint = vec![F128::zero(); MAX_DEGREE + 1];
+                for (s, (f, w, sc)) in self.shapes.iter().enumerate() {
+                    let poly = if (MASKS[s] >> r) & 1 == 1 {
+                        quad_poly(f, w)
+                    } else {
+                        let sum = dot(f, w);
+                        [sum, sum, F128::zero()]
+                    };
+                    add_scaled(&mut joint, a0 * *sc, &poly);
+                }
+                match r {
+                    0 => {
+                        add_scaled(&mut joint, a1, &self.p[0]);
+                        add_scaled(&mut joint, a2, &self.q0);
+                    }
+                    1 => {
+                        self.p[1] = honest_poly(0x3200, 3, eval_poly(&self.p[0], sq[3]));
+                        add_scaled(&mut joint, a1, &self.p[1]);
+                        add_scaled(
+                            &mut joint,
+                            a2 * eval_poly(&self.q0, sq[3]),
+                            &[F128::one(); 2],
+                        );
+                    }
+                    _ => {
+                        let pad = a1 * eval_poly(&self.p[1], sq[4])
+                            + a2 * eval_poly(&self.q0, sq[3]) * (F128::one() + sq[4]);
+                        add_scaled(&mut joint, pad, &[F128::one(); 2]);
+                    }
+                }
+                Ok(compress_poly(&joint, MAX_DEGREE))
+            }
+
+            fn computed_field(&mut self, _: u32, inp: ProducerInputs<'_>) -> Result<F128, Failure> {
+                let (sq, i) = (inp.recorded.squeezed, self.out);
+                self.out += 1;
+                Ok(match i {
+                    0..=2 if (MASKS[i] >> (TOTAL - 1)) & 1 == 1 => {
+                        bind_vec(&self.shapes[i].0, sq[5])[0]
+                    }
+                    0..=2 => self.shapes[i].0[0],
+                    3 => eval_poly(&self.p[1], sq[4]),
+                    _ => {
+                        self.a2
+                            * eval_poly(&self.q0, sq[3])
+                            * (F128::one() + sq[4])
+                            * (F128::one() + sq[5])
+                    }
+                })
+            }
+        }
+        let mut cpu = CpuJoint {
+            shapes: init_m0
+                .iter()
+                .map(|(f, w)| (f.clone(), w.clone(), F128::one()))
+                .collect(),
+            p: [p0.clone(), Vec::new()],
+            q0: q0.clone(),
+            a2: F128::zero(),
+            out: 0,
+        };
+        let cpu_run = run_host(&schedule, &mut tape(), &mut values.clone(), &mut cpu).unwrap();
+        let s0: Vec<F128> = (0..p0.len() as u64)
+            .map(|x| eval_poly(&p0, F128::from_raw(u128::from(x))))
+            .collect();
+        let o0: Vec<F128> = [q0[0], q0[2], q0[3], q0[4], q0[5], q0[1]]
+            .into_iter()
+            .map(|c| cpu.a2 * c)
+            .collect();
+        let specs = [
+            MemberSpec::plain(0, TOTAL),
+            MemberSpec::plain(0, 2).with_degrees(vec![MAX_DEGREE as u8, 3]),
+            MemberSpec::plain(0, 1).with_degrees(vec![5]),
+        ];
+        let lowered = LoweredSchedule::lower(&schedule, &specs).unwrap();
+        define_tables! {
+            struct JointTables / JointLive / JointLens {
+                core: CoreStorage,
+                fold: [F128; 2],
+                weight: [F128; 2],
+                shape_state: F128,
+                s0: F128,
+                o0: F128,
+            }
+        }
+        let offsets = [0usize, 8, 10];
+        let mut shape = Shape::new(TOTAL as u32, 1, Vec::new());
+        let lens = JointLens {
+            fold: 12,
+            weight: 12,
+            shape_state: 15,
+            s0: s0.len(),
+            o0: 6,
+        };
+        let tables = JointTables::declare(&mut shape, &lowered, 0..=0, lens).unwrap();
+        assert!(tables.bytes() > CoreStorage::bytes(&lowered));
+        let ctx = Device::new(0, &shape).unwrap().begin().unwrap();
+        let live = tables.reserve(&ctx, |_| {}).unwrap();
+        let (mut f_all, mut w_all) = (vec![F128::zero(); 12], vec![F128::zero(); 12]);
+        for (s, (f, w)) in init_m0.iter().enumerate() {
+            f_all[offsets[s]..offsets[s] + f.len()].copy_from_slice(f);
+            w_all[offsets[s]..offsets[s] + w.len()].copy_from_slice(w);
+        }
+        ctx.write_host(&live.fold[0], &f_all).unwrap();
+        ctx.write_host(&live.weight[0], &w_all).unwrap();
+        ctx.write_host(&live.s0, &s0).unwrap();
+        ctx.write_host(&live.o0, &o0).unwrap();
+
+        struct JointHooks<'a> {
+            live: &'a JointLive,
+            offsets: [usize; 3],
+            lens: [usize; 3],
+            bank: [usize; 3],
+            p0: &'a [F128],
+            p1: Vec<F128>,
+        }
+        impl MemberHooks for JointHooks<'_> {
+            type Error = ScheduleError;
+
+            fn run_round(
+                &mut self,
+                s: &mut BatchSession<'_>,
+                step: RoundStep,
+            ) -> Result<(), ScheduleError> {
+                if step.member_idx == 0 {
+                    let r = step.batch_round;
+                    let (mut specs, mut next_lens, mut next_bank) =
+                        (Vec::with_capacity(3), self.lens, self.bank);
+                    for sh in 0..3 {
+                        let active = ((MASKS[sh] >> r) & 1) == 1;
+                        let bind = r > 0 && ((MASKS[sh] >> (r - 1)) & 1) == 1;
+                        let len = self.lens[sh];
+                        let items = if bind && active {
+                            len / 4
+                        } else if bind || active || r == 0 {
+                            len / 2
+                        } else {
+                            0
+                        } as u64;
+                        let (src, dst, off) = (self.bank[sh], 1 - self.bank[sh], self.offsets[sh]);
+                        specs.push(MultiPlainQuadShapeSpec {
+                            fold_in: &self.live.fold[src],
+                            fold_in_offset: off,
+                            weight_in: &self.live.weight[src],
+                            weight_in_offset: off,
+                            fold_out: bind.then_some((&self.live.fold[dst], off)),
+                            weight_out: bind.then_some((&self.live.weight[dst], off)),
+                            items,
+                            bind,
+                            active,
+                            blocks: (sh == 0 && items >= 2).then_some(2),
+                        });
+                        if bind {
+                            (next_lens[sh], next_bank[sh]) = (len / 2, dst);
+                        }
+                    }
+                    s.run_multi_plain_quad_round(&MultiPlainQuadRoundSpec {
+                        member_idx: 0,
+                        batch_round: r,
+                        shapes: &specs,
+                        shape_state: &self.live.shape_state,
+                        reset_wire: step.reset_wire,
+                        finish_round: step.finish_round,
+                    })?;
+                    (self.lens, self.bank) = (next_lens, next_bank);
+                    return Ok(());
+                }
+                let (poly, preweighted) = match (step.member_idx, step.batch_round) {
+                    (1, 0) => (
+                        PolyInput::SampleEval {
+                            samples: &self.live.s0,
+                            offset: 0,
+                            degree: MAX_DEGREE as u8,
+                        },
+                        false,
+                    ),
+                    (1, 1) => {
+                        self.p1 = honest_poly(0x3200, 3, eval_poly(self.p0, s.read_challenge(0)?));
+                        return s.run_host_round(step, &self.p1, false);
+                    }
+                    (2, 0) => (
+                        PolyInput::OmittedLinear {
+                            coeffs: &self.live.o0,
+                            offset: 0,
+                            degree: 5,
+                        },
+                        true,
+                    ),
+                    _ => unreachable!(),
+                };
+                s.run_direct_round(&DirectRoundSpec {
+                    member_idx: step.member_idx,
+                    batch_round: step.batch_round,
+                    poly,
+                    preweighted,
+                    reset_wire: step.reset_wire,
+                    finish_round: step.finish_round,
+                })
+            }
+
+            fn on_terminal(&mut self, s: &mut BatchSession<'_>) -> Result<(), ScheduleError> {
+                let shapes: Vec<_> = (0..3)
+                    .map(|sh| MultiPlainQuadTerminalShape {
+                        fold: &self.live.fold[self.bank[sh]],
+                        offset: self.offsets[sh],
+                        bind: ((MASKS[sh] >> (TOTAL - 1)) & 1) == 1,
+                    })
+                    .collect();
+                s.run_multi_plain_quad_terminal(0, TOTAL - 1, &shapes)?;
+                let r1 = s.read_challenge(1)?;
+                s.write_host_outputs(3, &[eval_poly(&self.p1, r1)])?;
+                s.write_member_claim(2, 2, 4)
+            }
+        }
+        let start = EndState::capture(&tape()).unwrap();
+        let mut hooks = JointHooks {
+            live: &live,
+            offsets,
+            lens: [8, 2, 2],
+            bank: [0; 3],
+            p0: &p0,
+            p1: Vec::new(),
+        };
+        let gpu_run = BatchSession::start(&ctx, tables.core, &lowered, &start, &values)
+            .unwrap()
+            .execute(&mut hooks)
+            .unwrap();
+        assert_eq!(gpu_run, cpu_run);
+        let _ = replay_run(
+            &schedule,
+            &mut tape(),
+            &mut values.clone(),
+            gpu_run,
+            &mut Output::default(),
+        )
+        .unwrap();
+    }
+
+    #[expect(clippy::unwrap_used, reason = "guard assertion failure fails the test")]
+    fn assert_launch_and_span_guards() {
+        const ROUNDS: usize = 4;
+        let sched = build_schedule(2, ROUNDS, DEGREE, false, false, Some((2, 3)), 2);
+        let specs = [
+            MemberSpec::gruen(0, ROUNDS, SummandKind::PairQuad, true),
+            MemberSpec::plain(0, 2),
+        ];
+        let lowered = LoweredSchedule::lower(&sched, &specs).unwrap();
+        let start = EndState::capture(&tape()).unwrap();
+        let tbl_len = split_point_layout(ROUNDS, false).2.max(1 << ROUNDS);
+        let mut shape = Shape::new(ROUNDS as u32, 1, Vec::new());
+        let sc_lens = SampleWithCoreLens {
+            tau: tbl_len,
+            banks: 4,
+            fold: 4,
+            scratch: 4,
+        };
+        let sc = SampleWithCore::declare(&mut shape, &lowered, 0..=0, sc_lens).unwrap();
+        let sn = SampleNoCore::declare(&mut shape, 0..=0, SampleNoCoreLens { x: 2, y: 2 }).unwrap();
+        let ro_id = shape.table::<F128>(1 << ROUNDS, 0..=0).unwrap();
+        let ctx = Device::new(0, &shape).unwrap().begin().unwrap();
+        let lc = sc.reserve(&ctx, |_| {}).unwrap();
+        let ln = sn.reserve(&ctx, |l| l.x = 1).unwrap();
+        let got_lens = (
+            lc.tau.len(),
+            lc.banks[0].len(),
+            lc.fold.len(),
+            ln.x.len(),
+            ln.y[0].len(),
+        );
+        assert_eq!(got_lens, (tbl_len, 4, 4, 1, 2));
+        let ro = DeviceTable::from_host(&ctx, ro_id, &vec![F128::one(); 1 << ROUNDS])
+            .unwrap()
+            .into_read_only();
+        let vals = values_with_inputs(&sched, &[field(0x21), field(0x22)]);
+        let mut sess = BatchSession::start(&ctx, sc.core, &lowered, &start, &vals).unwrap();
+
+        let src = EqSource::Table {
+            table: &lc.tau,
+            offset: 0,
+        };
+        let split = EqMode::SplitPoint { lo_bits: 2 };
+        assert!(sess
+            .build_eq(src, &lc.tau, ROUNDS as u32, split, None)
+            .is_err());
+        assert!(sess.build_eq(src, &ro, ROUNDS as u32, split, None).is_err());
+        let mode = ExternalSinkMode::GruenCubic {
+            tau: &lc.tau,
+            at_one: true,
+        };
+        let ext = ExternalSinkSpec {
+            member_idx: 0,
+            batch_round: 0,
+            member_degree: 3,
+            mode,
+            preweighted: false,
+            reset_wire: true,
+            finish_round: false,
+            blocks: 1,
+        };
+        let bad_pw = ExternalSinkSpec {
+            preweighted: true,
+            ..ext
+        };
+        let bad_bk = ExternalSinkSpec {
+            blocks: MAX_BLOCKS + 1,
+            ..ext
+        };
+        let ro_w = [TableAccess::write(&ro)];
+        let alias = [TableAccess::read(&lc.tau), TableAccess::write(&lc.tau)];
+        let ok_acc = [TableAccess::read(&ro), TableAccess::write(&lc.fold)];
+        // SAFETY: closures perform no CUDA memory accesses and test guard rejections.
+        unsafe {
+            for (sp, acc) in [
+                (None, &ro_w[..]),
+                (None, &alias[..]),
+                (Some(bad_pw), &[][..]),
+                (Some(bad_bk), &[][..]),
+            ] {
+                assert!(sess
+                    .launch_external("bad", sp, acc, |_| Ok(SUCCESS))
+                    .is_err());
+            }
+            sess.launch_external("ok", Some(ext), &ok_acc, |v| {
+                assert!(
+                    v.sink().is_some() && !v.fault_ptr().is_null() && v.output(&lc.tau).is_err()
+                );
+                assert!(!v.output_slot_ptr(0, 3)?.is_null() && v.output_slot_ptr(3, 1).is_err());
+                Ok(SUCCESS)
+            })
+            .unwrap();
+        }
+        assert!(
+            sess.write_output_from_table(3, &lc.banks[0], 0, 1).is_err()
+                && sess.run_post().is_err()
+        );
+        sess.run_exit(0).unwrap();
+        assert!(
+            sess.run_exit(0).is_err()
+                && sess.write_output_from_table(0, &lc.banks[0], 0, 1).is_err()
+        );
+        sess.write_output_from_table(3, &lc.banks[0], 0, 2).unwrap();
+        sess.run_post().unwrap();
+        assert!(sess.write_member_claim(0, 0, 3).is_err() && sess.run_post().is_err());
+    }
+
+    // keep: (c) engine core parity via BatchSession::execute (PairQuad Gruen + IC2 sink modes & multi-shape PlainQuad vs CPU prover, fault and launch/span guards)
+    #[test]
+    #[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
+    #[expect(clippy::unwrap_used, reason = "fixture failure fails the test")]
+    fn core_pair_quad_batch_matches_cpu_prover() {
+        let len = 1usize << N_VARS;
+        let mask_range = (len / 120).max(1)..(len - len / 12).max(2);
         let final_words: Vec<u64> = (0..len)
             .map(|i| field(0x1000 + i as u64).to_raw() as u64)
             .collect();
-        let io = vec![0u64; mask_range.len()];
-        let weights: [F128; 64] = std::array::from_fn(|b| field(0x9000 + b as u64));
-        let lift = Arc::new(BitLinearMap::new(&weights));
-        let mut tau: Vec<F128> = (0..rounds).map(|i| field(0x2000 + i as u64)).collect();
-        for &idx in zero_tau_indices {
+        let w = std::array::from_fn(|b| field(0x9000 + b as u64));
+        let lift = Arc::new(BitLinearMap::new(&w));
+        let mut tau: Vec<F128> = (0..N_VARS).map(|i| field(0x2000 + i as u64)).collect();
+        for idx in [0, 1, 5] {
             tau[idx] = F128::zero();
         }
         let mask_col: Vec<F128> = (0..len)
@@ -279,677 +961,49 @@ impl PairQuadFixture {
                 }
             })
             .collect();
-        let val_col: Vec<F128> = final_words.iter().map(|&w| lift.evaluate(w)).collect();
+        let val_col: Vec<F128> = final_words
+            .iter()
+            .map(|&word| lift.evaluate(word))
+            .collect();
         let initial_claim: F128 = mask_range
             .clone()
             .map(|i| eq_eval(&tau, i) * val_col[i])
             .sum();
-        Self {
-            tau,
-            mask_col,
-            val_col,
-            initial_claim,
-            final_words,
-            mask_range,
-            io,
-            lift,
-        }
-    }
 
-    #[expect(clippy::unwrap_used, reason = "fixture failure fails the test")]
-    fn run_cpu(&self, schedule: &Schedule, values: &Values) -> Run {
-        let core = RamOutputCore::new(
-            Arc::new(self.final_words.clone()),
-            self.mask_range.clone(),
-            &self.io,
-            Arc::clone(&self.lift),
-            &self.tau,
-        )
-        .unwrap();
+        let schedule = build_schedule(1, N_VARS, WIRE_WIDTH, true, false, None, 1);
+        let values = values_with_inputs(&schedule, &[initial_claim]);
+        let g = [MemberSpec::gruen(0, N_VARS, SummandKind::PairQuad, true)];
+        let lowered = LoweredSchedule::lower(&schedule, &g).unwrap();
+        let r0 = &lowered.rounds()[0];
+        assert_eq!(
+            (r0.native_degree, r0.scheduled_width),
+            (DEGREE as u8, WIRE_WIDTH as u32)
+        );
+        let io = vec![0u64; mask_range.len()];
+        let core = RamOutputCore::new(Arc::new(final_words), mask_range, &io, lift, &tau).unwrap();
         let mut sink = CpuRamOutputSink {
             core,
-            claim: self.initial_claim,
+            claim: initial_claim,
             last: None,
             output: None,
         };
-        run_host(schedule, &mut tape(), &mut values.clone(), &mut sink).unwrap()
-    }
-
-    #[expect(clippy::unwrap_used, reason = "fixture failure fails the test")]
-    fn run_gpu(
-        &self,
-        schedule: &Schedule,
-        decl: &BatchDecl,
-        values: &Values,
-        omit_at_one_round: Option<usize>,
-    ) -> Result<Run, EngineError> {
-        let rounds = self.tau.len();
-        let lowered = LoweredSchedule::lower(schedule, decl)?;
-        let tail_start = compute_tail_start(decl, &lowered, &[0], &[rounds]);
-        assert_eq!(tail_start, 2);
-        let start = EndState::capture(&tape()).unwrap();
-
-        let mut shape = Shape::new(rounds as u32, 1, Vec::new());
-        let core = CoreStorage::declare(&mut shape, &lowered, 0..=0)?;
-        let tau_id = shape.table::<F128>(rounds, 0..=0)?;
-        let eq_id = shape.table::<F128>(suffix_fields(rounds), 0..=0)?;
-        let bank_ids = BankPairIds::declare(&mut shape, self.mask_col.len())?;
-
-        let device = Device::new(0, &shape)?;
-        let ctx = device.begin()?;
-        let tau_dev = DeviceTable::from_host(&ctx, tau_id, &self.tau)?;
-        let eq_dev = ctx.reserve(eq_id, suffix_fields(rounds))?;
-        let (bank_a, bank_b) = bank_ids.init(&ctx, &self.mask_col, &self.val_col)?;
-
-        let mut session = BatchSession::start(&ctx, core, decl, &lowered, &start, values)?;
-        session.run_prefix()?;
-        session.build_eq(
-            EqSource::Table {
-                table: &tau_dev,
-                offset: 0,
-            },
-            &eq_dev,
-            rounds as u32,
-            EqMode::SuffixWindows,
-            None,
-        )?;
-
-        let windows = suffix_windows(rounds);
-        let mut active_in_a = true;
-        for (round, &window) in windows.iter().enumerate().take(tail_start) {
-            let (src, dst) = if active_in_a {
-                (&bank_a, &bank_b)
-            } else {
-                (&bank_b, &bank_a)
-            };
-            let do_bind = round > 0;
-            let from_refs = [&src[0], &src[1]];
-            let dst_refs = [&dst[0], &dst[1]];
-            session.run_fused_round(&FusedRoundSpec {
-                member_idx: 0,
-                batch_round: round,
-                summand: SummandKind::PairQuad,
-                from: &from_refs,
-                to: do_bind.then_some(&dst_refs[..]),
-                pairs: 1u64 << (rounds - round - 1),
-                bind_prev: do_bind,
-                gruen: Some(FusedGruenSpec {
-                    tau: &tau_dev,
-                    eq: &eq_dev,
-                    window,
-                    at_one: self.tau[round] == F128::zero() && omit_at_one_round != Some(round),
-                    zero_high: false,
-                }),
-                reset_wire: true,
-                finish_round: true,
-                blocks: None,
-            })?;
-            session.run_round_grinds(round)?;
-            if do_bind {
-                active_in_a = !active_in_a;
-            }
+        let cpu_run = run_host(&schedule, &mut tape(), &mut values.clone(), &mut sink).unwrap();
+        let gpu_run =
+            run_pair_quad_gpu(&tau, &mask_col, &val_col, &schedule, &values, None).unwrap();
+        assert_eq!(gpu_run, cpu_run);
+        for round in &gpu_run.records.rounds {
+            assert_eq!(round.compressed.len(), WIRE_WIDTH);
+            assert!(round.compressed[DEGREE..].iter().all(Zero::is_zero));
         }
-
-        let (a_refs, b_refs) = ([&bank_a[0], &bank_a[1]], [&bank_b[0], &bank_b[1]]);
-        session.run_tail(
-            tail_start,
-            &[TailMemberSpec {
-                member_idx: 0,
-                summand: SummandKind::PairQuad,
-                bank_a: &a_refs,
-                bank_b: &b_refs,
-                active_in_a,
-                pairs: 1u32 << (rounds - tail_start - 1),
-                needs_entry_bind: tail_start > 0,
-                gruen: Some(TailGruenSpec {
-                    tau: &tau_dev,
-                    eq: &eq_dev,
-                    windows: &windows[tail_start..],
-                    active_log_t: rounds as u32,
-                }),
-                terminal: Some(TailTerminalSpec {
-                    first_output: 0,
-                    first_col: 1,
-                    lanes: 1,
-                    extra: None,
-                }),
-            }],
-            true,
-        )?;
-        session.finish()
-    }
-}
-
-fn single_values(schedule: &Schedule, init: F128) -> Values {
-    let mut fields = vec![None; schedule.slot_counts().0 as usize];
-    fields[0] = Some(init);
-    Values::new(fields, Vec::new())
-}
-
-#[expect(clippy::unwrap_used, reason = "guard assertion failure fails the test")]
-fn assert_launch_and_lowerer_guards() {
-    const ROUNDS: usize = 4;
-    let schedule = build_single_schedule(ROUNDS, DEGREE, true);
-    let values = single_values(&schedule, field(0x11));
-    let decl = pair_quad_decl(ROUNDS);
-
-    // Lowerer rejections: duplicate coefficient draw before round 0 and under-sized wire width.
-    let mut dup = Schedule::builder(5, 0, 0);
-    for op in [
-        Op::Squeeze { into: slot(1, 1) },
-        Op::Squeeze { into: slot(1, 1) },
-        Op::AbsorbRound {
-            round: 0,
-            form: RoundForm::Plain { degree: DEGREE },
-            encoding: RoundEncoding::Private,
-        },
-        Op::Squeeze { into: slot(2, 1) },
-        Op::Absorb {
-            channel: Channel::Public,
-            values: slot(3, 1),
-            source: FieldSource::Computed,
-        },
-    ] {
-        dup.push(op).unwrap();
-    }
-    let dup_sched = dup
-        .build(Some(BatchClaim {
-            inputs: slot(0, 1),
-            coefficients: slot(1, 1),
-        }))
-        .unwrap();
-    assert!(matches!(
-        LoweredSchedule::lower(&dup_sched, &pair_quad_decl(1)),
-        Err(EngineError::ScheduleOp {
-            kind: Failure::ClaimShape,
-            ..
-        })
-    ));
-    assert!(matches!(
-        LoweredSchedule::lower(&build_single_schedule(ROUNDS, DEGREE - 1, false), &decl),
-        Err(EngineError::ScheduleOp {
-            kind: Failure::RoundWidth,
-            ..
-        })
-    ));
-
-    // Checked launch guards: aliasing, read-only output, invalid draw, zero-bit protection, block cap.
-    let lowered = LoweredSchedule::lower(&schedule, &decl).unwrap();
-    let start = EndState::capture(&tape()).unwrap();
-    let (_, _, split_len) = split_point_layout(ROUNDS, false);
-    let tbl_len = split_len.max(1 << ROUNDS);
-    let mut shape = Shape::new(ROUNDS as u32, 1, Vec::new());
-    let core = CoreStorage::declare(&mut shape, &lowered, 0..=0).unwrap();
-    let t_id = shape.table::<F128>(tbl_len, 0..=0).unwrap();
-    let eq_id = shape.table::<F128>(suffix_fields(ROUNDS), 0..=0).unwrap();
-    let ro_id = shape.table::<F128>(1 << ROUNDS, 0..=0).unwrap();
-    let pw_id = shape.table::<F128>(1, 0..=0).unwrap();
-
-    let device = Device::new(0, &shape).unwrap();
-    let ctx = device.begin().unwrap();
-    let tbl = DeviceTable::from_host(&ctx, t_id, &vec![F128::one(); tbl_len]).unwrap();
-    let eq_dev = ctx.reserve(eq_id, suffix_fields(ROUNDS)).unwrap();
-    let ro_tbl = DeviceTable::from_host(&ctx, ro_id, &vec![F128::one(); 1 << ROUNDS])
-        .unwrap()
-        .into_read_only();
-    let pw_dev = ctx.reserve(pw_id, 1).unwrap();
-    let mut session = BatchSession::start(&ctx, core, &decl, &lowered, &start, &values).unwrap();
-
-    let src = EqSource::Table {
-        table: &tbl,
-        offset: 0,
-    };
-    assert!(session
-        .build_eq(
-            src,
-            &tbl,
-            ROUNDS as u32,
-            EqMode::SplitPoint { lo_bits: 2 },
-            None
-        )
-        .is_err());
-    assert!(session
-        .build_eq(
-            src,
-            &ro_tbl,
-            ROUNDS as u32,
-            EqMode::SplitPoint { lo_bits: 2 },
-            None
-        )
-        .is_err());
-    assert!(session
-        .build_eq(
-            EqSource::Draws(&[0; ROUNDS]),
-            &eq_dev,
-            ROUNDS as u32,
-            EqMode::SuffixWindows,
-            None
-        )
-        .is_err());
-    assert!(session
-        .build_eq(
-            src,
-            &eq_dev,
-            0,
-            EqMode::SplitPoint { lo_bits: 0 },
-            Some(EqProtection {
-                ranges: &tbl,
-                gamma: &tbl,
-                range_count: 1,
-                pw_out: &pw_dev,
-                pw_offset: 0,
-            }),
-        )
-        .is_err());
-    assert!(session
-        .build_eq(
-            src,
-            &eq_dev,
-            ROUNDS as u32,
-            EqMode::SplitPoint { lo_bits: 2 },
-            Some(EqProtection {
-                ranges: &tbl,
-                gamma: &tbl,
-                range_count: 1,
-                pw_out: &eq_dev,
-                pw_offset: 0,
-            }),
-        )
-        .is_err());
-    let gruen = Some(FusedGruenSpec {
-        tau: &tbl,
-        eq: &eq_dev,
-        window: suffix_windows(ROUNDS)[0],
-        at_one: true,
-        zero_high: false,
-    });
-    assert!(session
-        .run_fused_round(&FusedRoundSpec {
-            member_idx: 0,
-            batch_round: 0,
-            summand: SummandKind::PairQuad,
-            from: &[&tbl, &ro_tbl],
-            to: Some(&[&tbl, &pw_dev]),
-            pairs: 1 << (ROUNDS - 1),
-            bind_prev: false,
-            gruen,
-            reset_wire: true,
-            finish_round: true,
-            blocks: None,
-        })
-        .is_err());
-    assert!(session
-        .run_fused_round(&FusedRoundSpec {
-            member_idx: 0,
-            batch_round: 0,
-            summand: SummandKind::PairQuad,
-            from: &[&tbl, &ro_tbl],
-            to: None,
-            pairs: 1 << (ROUNDS - 1),
-            bind_prev: false,
-            gruen,
-            reset_wire: true,
-            finish_round: true,
-            blocks: Some(MAX_BLOCKS + 1),
-        })
-        .is_err());
-
-    let ext_sink = ExternalSinkSpec {
-        member_idx: 0,
-        batch_round: 0,
-        member_degree: 3,
-        mode: ExternalSinkMode::GruenCubic {
-            tau: &tbl,
-            at_one: true,
-        },
-        reset_wire: true,
-        finish_round: false,
-        blocks: 1,
-    };
-    // SAFETY: closures below perform no CUDA memory accesses and return SUCCESS or validation errors.
-    unsafe {
-        assert!(session
-            .launch_external("bje_test_ro", None, &[TableAccess::write(&ro_tbl)], |_| {
-                Ok(SUCCESS)
+        let fault = run_pair_quad_gpu(&tau, &mask_col, &val_col, &schedule, &values, Some(1));
+        assert!(matches!(
+            fault,
+            Err(ScheduleError::Op {
+                kind: Failure::RoundSum,
+                ..
             })
-            .is_err());
-        assert!(session
-            .launch_external(
-                "bje_test_alias",
-                None,
-                &[TableAccess::read(&tbl), TableAccess::write(&tbl)],
-                |_| Ok(SUCCESS),
-            )
-            .is_err());
-        assert!(session
-            .launch_external(
-                "bje_test_blocks",
-                Some(ExternalSinkSpec {
-                    blocks: MAX_BLOCKS + 1,
-                    ..ext_sink
-                }),
-                &[],
-                |_| Ok(SUCCESS),
-            )
-            .is_err());
-        assert!(session
-            .launch_external(
-                "bje_test_unregistered",
-                None,
-                &[TableAccess::read(&tbl)],
-                |v| {
-                    assert!(v.input(&eq_dev).is_err());
-                    assert!(v.output(&tbl).is_err());
-                    assert!(v.coeff_ptr(1).is_err());
-                    assert!(v.draw_ptr(0).is_err());
-                    let _ = v.input(&eq_dev)?;
-                    Ok(SUCCESS)
-                },
-            )
-            .is_err());
-        session
-            .launch_external(
-                "bje_test_checked",
-                Some(ext_sink),
-                &[TableAccess::read(&ro_tbl), TableAccess::write(&pw_dev)],
-                |v| {
-                    assert!(v.sink().is_some());
-                    assert!(!v.fault_ptr().is_null());
-                    assert!(!v.coeff_ptr(0)?.is_null());
-                    assert!(!v.challenge_ptr(0)?.is_null());
-                    assert!(!v.draw_ptr(v.lowered().coeff_slots()[0])?.is_null());
-                    assert!(!v.output_slot_ptr(0, 1)?.is_null());
-                    assert!(v.output_slot_ptr(0, 2).is_err());
-                    assert!(!v.input(&tbl)?.is_null());
-                    assert!(!v.input(&ro_tbl)?.is_null());
-                    assert!(!v.output(&pw_dev)?.is_null());
-                    Ok(SUCCESS)
-                },
-            )
-            .unwrap();
+        ));
+        assert_ic2_modes_and_multi_plain_quad_match_cpu();
+        assert_launch_and_span_guards();
     }
-    session.run_post().unwrap();
-    assert!(session.write_member_claim(0, 0, 0).is_err());
-    assert!(session.write_output_from_table(0, &tbl, 0, 1).is_err());
-    assert!(session.run_post().is_err());
-    // SAFETY: closure performs no CUDA memory accesses and checks closed-span rejection.
-    unsafe {
-        assert!(session
-            .launch_external("bje_test_closed_post", None, &[], |v| {
-                let _ = v.output_slot_ptr(0, 1)?;
-                Ok(SUCCESS)
-            })
-            .is_err());
-    }
-}
-
-#[expect(clippy::unwrap_used, reason = "guard assertion failure fails the test")]
-fn assert_receipt_write_span_guards() {
-    // Prefix-exit fixture: exit 0 covers outputs 0..3, postfix covers outputs 3..5.
-    const TOTAL: usize = 4;
-    const PREFIX: usize = 2;
-    let mut exit_builder = Schedule::builder(13, 0, 0);
-    exit_builder.push(Op::Label(&TAG)).unwrap();
-    exit_builder.push(Op::Squeeze { into: slot(2, 2) }).unwrap();
-    for r in 0..TOTAL {
-        exit_builder
-            .push(Op::AbsorbRound {
-                round: r as u32,
-                form: RoundForm::Plain { degree: 2 },
-                encoding: RoundEncoding::Private,
-            })
-            .unwrap();
-        exit_builder
-            .push(Op::Squeeze {
-                into: slot(4 + r, 1),
-            })
-            .unwrap();
-        if r + 1 == PREFIX {
-            exit_builder
-                .push(Op::Absorb {
-                    channel: Channel::Public,
-                    values: slot(8, 3),
-                    source: FieldSource::Computed,
-                })
-                .unwrap();
-            exit_builder.push(Op::RestartClaim { from: 8 }).unwrap();
-        }
-    }
-    exit_builder
-        .push(Op::Absorb {
-            channel: Channel::Public,
-            values: slot(11, 2),
-            source: FieldSource::Computed,
-        })
-        .unwrap();
-    let exit_sched = exit_builder
-        .build(Some(BatchClaim {
-            inputs: slot(0, 2),
-            coefficients: slot(2, 2),
-        }))
-        .unwrap();
-    let exit_decl = BatchDecl {
-        name: "core.guard_exit",
-        members: vec![
-            plain_quad_member("native", TOTAL, "term", 2),
-            plain_quad_member("prefix", PREFIX, "exit", 3),
-        ],
-    };
-    let exit_lowered = LoweredSchedule::lower(&exit_sched, &exit_decl).unwrap();
-    assert_eq!(exit_lowered.post_first_output(), 3);
-
-    let mut fields = vec![None; 13];
-    fields[0] = Some(field(0x21));
-    fields[1] = Some(field(0x22));
-    let exit_values = Values::new(fields, Vec::new());
-    let start = EndState::capture(&tape()).unwrap();
-    let ones = vec![F128::one(); 1 << TOTAL];
-
-    let mut shape = Shape::new(TOTAL as u32, 1, Vec::new());
-    let core = CoreStorage::declare(&mut shape, &exit_lowered, 0..=0).unwrap();
-    let bank_ids = BankPairIds::declare(&mut shape, ones.len()).unwrap();
-    let src_id = shape.table::<F128>(2, 0..=0).unwrap();
-
-    let device = Device::new(0, &shape).unwrap();
-    let ctx = device.begin().unwrap();
-    let (bank_a, bank_b) = bank_ids.init(&ctx, &ones, &ones).unwrap();
-    let src_dev = DeviceTable::from_host(&ctx, src_id, &[F128::one(); 2]).unwrap();
-    let (a_refs, b_refs) = ([&bank_a[0], &bank_a[1]], [&bank_b[0], &bank_b[1]]);
-    let mut session =
-        BatchSession::start(&ctx, core, &exit_decl, &exit_lowered, &start, &exit_values).unwrap();
-
-    let tail_spec = |first_output| TailMemberSpec {
-        member_idx: 0,
-        summand: SummandKind::PlainQuad,
-        bank_a: &a_refs,
-        bank_b: &b_refs,
-        active_in_a: true,
-        pairs: 1u32 << (TOTAL - PREFIX - 1),
-        needs_entry_bind: true,
-        gruen: None,
-        terminal: Some(TailTerminalSpec {
-            first_output,
-            first_col: 0,
-            lanes: 2,
-            extra: None,
-        }),
-    };
-
-    // Pending span is exit 0 (0..3): postfix index 3 and premature tail/post are rejected.
-    assert!(session.write_member_claim(0, 1, 3).is_err());
-    assert!(session.write_output_from_table(3, &src_dev, 0, 1).is_err());
-    assert!(session.run_post().is_err());
-    assert!(session.run_tail(PREFIX, &[tail_spec(3)], true).is_err());
-    // SAFETY: closure performs no CUDA memory accesses and verifies pending exit span checks.
-    unsafe {
-        session
-            .launch_external("bje_test_exit_span", None, &[], |v| {
-                assert!(!v.output_slot_ptr(0, 3)?.is_null());
-                assert!(v.output_slot_ptr(3, 1).is_err());
-                Ok(SUCCESS)
-            })
-            .unwrap();
-    }
-
-    // Absorb exit 0: closes 0..3 and opens postfix 3..5.
-    session.run_exit(0).unwrap();
-    assert!(session.run_exit(0).is_err());
-    assert!(session.write_member_claim(0, 1, 0).is_err());
-    assert!(session.write_output_from_table(0, &src_dev, 0, 1).is_err());
-    // SAFETY: closure performs no CUDA memory accesses and verifies closed exit / open postfix span.
-    unsafe {
-        session
-            .launch_external("bje_test_post_span", None, &[], |v| {
-                assert!(v.output_slot_ptr(0, 1).is_err());
-                assert!(!v.output_slot_ptr(3, 2)?.is_null());
-                Ok(SUCCESS)
-            })
-            .unwrap();
-    }
-    // Tail rejects stale exit index 0 and accepts valid postfix index 3.
-    assert!(session.run_tail(PREFIX, &[tail_spec(0)], true).is_err());
-    session.run_tail(PREFIX, &[tail_spec(3)], true).unwrap();
-    assert!(session.write_member_claim(0, 3, 3).is_err());
-    assert!(session.write_output_from_table(3, &src_dev, 0, 1).is_err());
-    assert!(session.run_post().is_err());
-    assert!(session.run_tail(PREFIX, &[tail_spec(3)], true).is_err());
-
-    // Two-member tail fixture: reject duplicate and partially overlapping terminal intervals.
-    let mut dup_builder = Schedule::builder(12, 0, 0);
-    dup_builder.push(Op::Label(&TAG)).unwrap();
-    dup_builder.push(Op::Squeeze { into: slot(2, 2) }).unwrap();
-    for r in 0..TOTAL {
-        dup_builder
-            .push(Op::AbsorbRound {
-                round: r as u32,
-                form: RoundForm::Plain { degree: 2 },
-                encoding: RoundEncoding::Private,
-            })
-            .unwrap();
-        dup_builder
-            .push(Op::Squeeze {
-                into: slot(4 + r, 1),
-            })
-            .unwrap();
-    }
-    dup_builder
-        .push(Op::Absorb {
-            channel: Channel::Public,
-            values: slot(8, 4),
-            source: FieldSource::Computed,
-        })
-        .unwrap();
-    let dup_sched = dup_builder
-        .build(Some(BatchClaim {
-            inputs: slot(0, 2),
-            coefficients: slot(2, 2),
-        }))
-        .unwrap();
-    let dup_decl = BatchDecl {
-        name: "core.guard_overlap",
-        members: vec![
-            plain_quad_member("m0", TOTAL, "out0", 2),
-            plain_quad_member("m1", TOTAL, "out1", 2),
-        ],
-    };
-    let dup_lowered = LoweredSchedule::lower(&dup_sched, &dup_decl).unwrap();
-    let mut dup_fields = vec![None; 12];
-    dup_fields[0] = Some(field(0x31));
-    dup_fields[1] = Some(field(0x32));
-    let dup_values = Values::new(dup_fields, Vec::new());
-
-    let mut shape2 = Shape::new(TOTAL as u32, 1, Vec::new());
-    let core2 = CoreStorage::declare(&mut shape2, &dup_lowered, 0..=0).unwrap();
-    let b0_ids = BankPairIds::declare(&mut shape2, ones.len()).unwrap();
-    let b1_ids = BankPairIds::declare(&mut shape2, ones.len()).unwrap();
-    let src2_id = shape2.table::<F128>(1, 0..=0).unwrap();
-
-    let device2 = Device::new(0, &shape2).unwrap();
-    let ctx2 = device2.begin().unwrap();
-    let (m0_a, m0_b) = b0_ids.init(&ctx2, &ones, &ones).unwrap();
-    let (m1_a, m1_b) = b1_ids.init(&ctx2, &ones, &ones).unwrap();
-    let src2_dev = DeviceTable::from_host(&ctx2, src2_id, &[F128::one()]).unwrap();
-    let (m0_ar, m0_br) = ([&m0_a[0], &m0_a[1]], [&m0_b[0], &m0_b[1]]);
-    let (m1_ar, m1_br) = ([&m1_a[0], &m1_a[1]], [&m1_b[0], &m1_b[1]]);
-    let mut session2 =
-        BatchSession::start(&ctx2, core2, &dup_decl, &dup_lowered, &start, &dup_values).unwrap();
-
-    let mk_member = |member_idx, first_output, lanes| {
-        let (ba, bb) = if member_idx == 0 {
-            (&m0_ar[..], &m0_br[..])
-        } else {
-            (&m1_ar[..], &m1_br[..])
-        };
-        TailMemberSpec {
-            member_idx,
-            summand: SummandKind::PlainQuad,
-            bank_a: ba,
-            bank_b: bb,
-            active_in_a: true,
-            pairs: 1u32 << (TOTAL - PREFIX - 1),
-            needs_entry_bind: true,
-            gruen: None,
-            terminal: Some(TailTerminalSpec {
-                first_output,
-                first_col: 0,
-                lanes,
-                extra: None,
-            }),
-        }
-    };
-    assert!(session2
-        .run_tail(PREFIX, &[mk_member(0, 0, 1), mk_member(1, 0, 1)], false)
-        .is_err());
-    assert!(session2
-        .run_tail(PREFIX, &[mk_member(0, 0, 2), mk_member(1, 1, 1)], false)
-        .is_err());
-    session2
-        .run_tail(PREFIX, &[mk_member(0, 0, 2), mk_member(1, 2, 1)], false)
-        .unwrap();
-    assert!(session2
-        .write_output_from_table(1, &src2_dev, 0, 1)
-        .is_err());
-    session2
-        .write_output_from_table(3, &src2_dev, 0, 1)
-        .unwrap();
-    session2.run_post().unwrap();
-    assert!(session2
-        .write_output_from_table(3, &src2_dev, 0, 1)
-        .is_err());
-}
-
-// keep: (c) engine core parity against CPU RamOutputCore (14 rounds, zero tau in fused/tail, redrawn slot 1, width 8, fault and launch/receipt guards)
-#[test]
-#[ignore = "device suite: cargo nextest run --run-ignored only -p binary-jolt-cuda (5090 rental)"]
-#[expect(clippy::unwrap_used, reason = "fixture failure fails the test")]
-fn core_pair_quad_batch_matches_cpu_prover() {
-    let fixture = PairQuadFixture::new(N_VARS, &[0, 1, 5]);
-    let schedule = build_single_schedule(N_VARS, WIRE_WIDTH, true);
-    let values = single_values(&schedule, fixture.initial_claim);
-    let decl = pair_quad_decl(N_VARS);
-    let lowered = LoweredSchedule::lower(&schedule, &decl).unwrap();
-    assert_eq!(lowered.rounds()[0].native_degree, DEGREE as u8);
-    assert_eq!(lowered.rounds()[0].scheduled_width, WIRE_WIDTH as u32);
-
-    let cpu_run = fixture.run_cpu(&schedule, &values);
-    let gpu_run = fixture.run_gpu(&schedule, &decl, &values, None).unwrap();
-    assert_eq!(gpu_run, cpu_run);
-    for round in &gpu_run.records.rounds {
-        assert_eq!(round.compressed.len(), WIRE_WIDTH);
-        assert!(round.compressed[DEGREE..].iter().all(Zero::is_zero));
-    }
-
-    let err = fixture
-        .run_gpu(&schedule, &decl, &values, Some(1))
-        .unwrap_err();
-    assert!(matches!(
-        err,
-        EngineError::ScheduleOp {
-            kind: Failure::RoundSum,
-            ..
-        }
-    ));
-
-    assert_launch_and_lowerer_guards();
-    assert_receipt_write_span_guards();
 }

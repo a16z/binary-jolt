@@ -1,8 +1,8 @@
-// Shared device runtime for the Phase P2 declaration-driven batch engine:
-// F128 arithmetic, 11-mul Itoh-Tsujii inversion, single-pass `grid_xor_cta`
-// reduction, inline `LaneKeccak` sponge ops, and `RoundSink` (Gruen cubic,
-// direct quadratic, general degree 1..=5 monomials, leading/trailing batch
-// padding, and prefix retirement at restart).
+// Shared device runtime for the Phase P2 batch engine: F128 arithmetic,
+// 11-mul Itoh-Tsujii inversion, single-pass `grid_xor_cta` reduction, inline
+// `LaneKeccak` sponge ops, and `RoundSink` (Gruen cubic, direct quadratic,
+// general degree 1..=31 monomials, sample-eval interpolation, omitted-linear,
+// preweighted sinks, leading/trailing batch padding, and prefix retirement).
 #pragma once
 
 #define BJC_CLMAD_UNIT_GUARD
@@ -16,19 +16,19 @@
 #include <cstdint>
 
 namespace bje {
-
 using F128 = bjc::F128Lanes<16>;
 using F128Accumulator = bjc::F128ProductSum<F128>;
 static_assert(sizeof(F128) == 16 && alignof(F128) == 16);
+}  // namespace bje
+
+#include "engine_abi.cuh"
+
+namespace bje {
 
 constexpr unsigned kBlockThreads = 256;
 constexpr unsigned kWarps = kBlockThreads / 32;
 constexpr uint32_t kMaxBlocks = 4096;
-constexpr uint32_t kMaxDegree = 5;
-constexpr uint32_t kWireSlots = 8;
 constexpr uint32_t kTailPairs = 2048;
-constexpr uint32_t kMaxPointBits = 32;
-constexpr uint32_t kAbsent = UINT32_MAX;
 constexpr unsigned kFullWarp = 0xffffffffu;
 constexpr unsigned kSpongeRate = 128;
 
@@ -207,7 +207,7 @@ __device__ __forceinline__ bool grid_xor_cta(F128 (&v)[N], F128* partials, unsig
   return true;
 }
 
-// Schedule command ABI matching `EngineCommand` in `src/device/engine/ffi.rs`.
+// Schedule command tag values (`Command` and `Sponge` come from `engine_abi.cuh`).
 enum OpTag : uint32_t {
   kOpLabel = 0,
   kOpAbsorb = 1,
@@ -219,25 +219,6 @@ enum OpTag : uint32_t {
   kOpRestart = 7,
   kOpFinish = 8,
 };
-
-struct Command {
-  uint32_t tag;
-  uint32_t a;
-  uint32_t b;
-  uint32_t out;
-  uint64_t limit;
-  uint64_t words[4];
-};
-static_assert(sizeof(Command) == 56);
-static_assert(alignof(Command) == 8 && offsetof(Command, limit) == 16 && offsetof(Command, words) == 24);
-
-// `LaneKeccak` duplex state matching `EndState` and `SpongeState`.
-struct Sponge {
-  uint64_t lanes[25];
-  uint32_t absorb_pos;
-  uint32_t squeeze_pos;
-};
-static_assert(sizeof(Sponge) == 208);
 
 __device__ __forceinline__ uint64_t load_lane(const Sponge& sponge, unsigned lane) {
   return lane < 25u ? sponge.lanes[lane] : 0ull;
@@ -386,42 +367,12 @@ static __device__ __noinline__ void inline_cta_grind(const Command& op, uint32_t
   }
 }
 
-// `MemberState::flags` bits.
+// `MemberState::flags` bits (`MemberState` and `BatchState` come from `engine_abi.cuh`).
 enum MemberFlags : uint32_t {
   kMemberRetired = 1u << 0,
   kMemberClaimKnown = 1u << 1,
+  kMemberPreweighted = 1u << 2,
 };
-
-// Device-resident state for one batch member (allocated dynamically per schedule).
-struct MemberState {
-  F128 scalar;
-  F128 claim;
-  F128 prev_poly[kMaxDegree + 1];
-  F128 weight;
-  F128 initial_claim;
-  uint32_t coeff_slot;
-  uint32_t offset;
-  uint32_t end;
-  uint32_t prev_degree;
-  uint32_t gruen_start;
-  uint32_t flags;
-  uint32_t pad0;
-  uint32_t pad1;
-};
-static_assert(sizeof(MemberState) == 192);
-
-// Device-resident state for one batch execution (lives in workspace arena).
-struct BatchState {
-  Sponge sponge;
-  F128 wire[kWireSlots];
-  MemberState* members;
-  uint32_t member_count;
-  uint32_t batch_round;
-  uint32_t sponge_initialized;
-  uint32_t arrival_counter;
-  uint64_t reserved;
-};
-static_assert(sizeof(BatchState) == 368);
 
 // Executes one schedule op across a CTA.
 static __device__ __noinline__ void execute_op(const Command& op, uint32_t index, F128* data,
@@ -515,11 +466,13 @@ static __device__ __noinline__ void execute_op(const Command& op, uint32_t index
   __syncthreads();
 }
 
-// `RoundSink::mode` values.
+// `RoundSink::mode` values (`RoundSink` comes from `engine_abi.cuh`).
 enum SinkMode : uint32_t {
   kSinkGruenCubic = 0,
   kSinkDeg2Direct = 1,
   kSinkDirectPoly = 2,
+  kSinkSampleEval = 3,
+  kSinkOmittedLinear = 4,
 };
 
 // `RoundSink::flags` bits.
@@ -529,28 +482,8 @@ enum SinkFlags : uint32_t {
   kSinkAtOne = 1u << 2,
   kSinkGruenFirst = 1u << 3,
   kSinkClaimKnown = 1u << 4,
+  kSinkPreweighted = 1u << 5,
 };
-
-struct RoundSink {
-  const Command* ops;
-  F128* data;
-  BatchState* state;
-  F128* partials;
-  const F128* tau;
-  uint32_t member_idx;
-  uint32_t local_round;
-  uint32_t batch_round;
-  uint32_t joint_degree;
-  uint32_t member_degree;
-  uint32_t prev_challenge_slot;
-  uint32_t op_begin;
-  uint32_t op_end;
-  uint32_t mode;
-  uint32_t flags;
-  uint32_t blocks;
-  uint32_t reserved;
-};
-static_assert(sizeof(RoundSink) == 88);
 
 __device__ __forceinline__ unsigned wire_slot(unsigned power, unsigned degree) {
   return power < 2u ? power * degree : power - 1u;
@@ -592,7 +525,8 @@ __device__ __forceinline__ F128 member_claim_at(const MemberState& m, uint32_t c
   const F128 one_plus_r = {r.lo ^ 1u, r.hi};
   if (challenge_round < m.offset) return f128_mul(f128_mul(m.weight, one_plus_r), m.initial_claim);
   if (challenge_round >= m.end) return f128_mul(m.weight, one_plus_r);
-  return f128_mul(m.weight, eval_poly_horner(m.prev_poly, m.prev_degree, r));
+  const F128 eval = eval_poly_horner(m.prev_poly, m.prev_degree, r);
+  return (m.flags & kMemberPreweighted) != 0u ? eval : f128_mul(m.weight, eval);
 }
 
 __device__ __forceinline__ void apply_inactive_padding(BatchState& st, const F128* data,
@@ -616,8 +550,8 @@ __device__ __forceinline__ void apply_inactive_padding(BatchState& st, const F12
     } else if (batch_round >= m.end) {
       F128 v;
       if (batch_round == m.end) {
-        const F128 unscaled = eval_poly_horner(m.prev_poly, m.prev_degree, r_prev);
-        v = f128_mul(m.weight, unscaled);
+        const F128 eval = eval_poly_horner(m.prev_poly, m.prev_degree, r_prev);
+        v = (m.flags & kMemberPreweighted) != 0u ? eval : f128_mul(m.weight, eval);
       } else {
         bje_recipe::batch_pad_weight(ops, &m.weight, &r_prev, &v);
       }
@@ -628,17 +562,37 @@ __device__ __forceinline__ void apply_inactive_padding(BatchState& st, const F12
   }
 }
 
+// In-place Newton interpolation over x_i = F128(i) for i in 0..=deg (deg <= 31).
+// Avoids multiplying by 0 or 1 so `clmad` never sees unit constants (bug 7129386).
+static __device__ __noinline__ void interpolate_small_samples_in_place(F128* a, uint32_t deg) {
+  for (uint32_t j = 1u; j <= deg; ++j) {
+    for (uint32_t i = deg; i >= j; --i) {
+      const F128 diff = f128_add(a[i], a[i - 1u]);
+      const uint32_t dx = i ^ (i - j);
+      a[i] = (dx == 1u) ? diff : f128_mul(diff, kInvSmall[dx]);
+    }
+  }
+  for (uint32_t k = deg; k > 1u; --k) {
+    const uint32_t m = k - 1u;
+    if (m == 1u) {
+      for (uint32_t j = 1u; j < deg; ++j) a[j] = f128_add(a[j], a[j + 1u]);
+    } else {
+      const F128 xm = {uint64_t(m), 0ull};
+      for (uint32_t j = m; j < deg; ++j) a[j] = f128_add(a[j], f128_mul(xm, a[j + 1u]));
+    }
+  }
+}
+
 // Single-CTA round finalizer shared by every producer kernel (row, decode,
-// fused round, direct monomial producer). Kept `__noinline__` with
-// shared-memory pointer arguments so the once-per-grid epilogue never adds
-// register or call-stack pressure to hot sumcheck inner loops.
+// fused round, multi-shape PlainQuad, direct monomial/sample/omitted producers).
+// Kept `__noinline__` and stack-free (writes straight into `m.prev_poly`) so
+// raising `kMaxDegree` to 31 adds zero stack frame or spills to hot kernels.
 static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink_ptr,
                                                            const F128* sums, int count) {
   const RoundSink& sink = *sink_ptr;
   BatchState& st = *sink.state;
   if (threadIdx.x == 0u) {
     if (sink.flags & kSinkResetWire) {
-#pragma unroll
       for (unsigned k = 0; k < kWireSlots; ++k) st.wire[k] = {0, 0};
     }
     const F128 r_prev =
@@ -646,10 +600,10 @@ static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink
     MemberState& m = st.members[sink.member_idx];
     update_active_weight(m, sink.data, sink.batch_round, r_prev);
     const FieldOps ops{};
-    F128 poly[kMaxDegree + 1] = {};
     unsigned deg = sink.member_degree;
 
     if (sink.mode == kSinkGruenCubic) {
+      F128 poly[4] = {};
       const uint32_t g_idx = sink.local_round - m.gruen_start;
       const bool first_g = (sink.flags & kSinkGruenFirst) != 0u;
       F128 s = {1, 0};
@@ -696,32 +650,56 @@ static __device__ __noinline__ void finish_round_sink_impl(const RoundSink* sink
         }
       }
       deg = 3u;
+      for (unsigned k = 0; k <= 3u; ++k) m.prev_poly[k] = poly[k];
     } else if (sink.mode == kSinkDeg2Direct) {
+      deg = 2u;
       if (count < 3) {
         sink.data[0] = {uint64_t(sink.op_begin) + 1ull, 3ull};
+        for (unsigned k = 0; k <= 2u; ++k) m.prev_poly[k] = {0, 0};
       } else {
         // sums = [even, cross, diag] -> p0 = even, p1 = cross, p2 = diag ^ cross.
         const F128 even = sums[0];
         const F128 cross = sums[1];
         const F128 diag = sums[2];
-        poly[0] = even;
-        poly[1] = cross;
-        poly[2] = f128_add(diag, cross);
+        m.prev_poly[0] = even;
+        m.prev_poly[1] = cross;
+        m.prev_poly[2] = f128_add(diag, cross);
       }
-      deg = 2u;
-    } else if (sink.mode == kSinkDirectPoly) {
+    } else if (sink.mode == kSinkDirectPoly || sink.mode == kSinkSampleEval ||
+               sink.mode == kSinkOmittedLinear) {
       if (deg == 0u || deg > kMaxDegree || count < int(deg + 1u)) {
         sink.data[0] = {uint64_t(sink.op_begin) + 1ull, 3ull};
+        deg = 0u;
+        m.prev_poly[0] = {0, 0};
+      } else if (sink.mode == kSinkOmittedLinear) {
+        // Input layout `[c_0, c_2, ..., c_d, c_1]` -> natural monomials `[c_0, c_1, ..., c_d]`.
+        m.prev_poly[0] = sums[0];
+        m.prev_poly[1] = sums[deg];
+        for (unsigned k = 2u; k <= deg; ++k) m.prev_poly[k] = sums[k - 1u];
       } else {
-        for (unsigned k = 0; k <= deg; ++k) poly[k] = sums[k];
+        for (unsigned k = 0; k <= deg; ++k) m.prev_poly[k] = sums[k];
+        if (sink.mode == kSinkSampleEval) interpolate_small_samples_in_place(m.prev_poly, deg);
       }
+    } else {
+      sink.data[0] = {uint64_t(sink.op_begin) + 1ull, 3ull};
+      deg = 0u;
+      m.prev_poly[0] = {0, 0};
     }
 
-#pragma unroll
-    for (unsigned k = 0; k <= kMaxDegree; ++k) m.prev_poly[k] = poly[k];
     m.prev_degree = deg;
+    const bool preweighted = (sink.flags & kSinkPreweighted) != 0u;
+    if (preweighted) {
+      m.flags |= kMemberPreweighted;
+    } else {
+      m.flags &= ~kMemberPreweighted;
+    }
     if (sink.joint_degree == 0u || sink.joint_degree >= kWireSlots || deg > sink.joint_degree) {
       sink.data[0] = {uint64_t(sink.op_begin) + 1ull, 3ull};
+    } else if (preweighted) {
+      for (unsigned k = 0; k <= deg; ++k) {
+        const unsigned dst = wire_slot(k, sink.joint_degree);
+        st.wire[dst] = f128_add(st.wire[dst], m.prev_poly[k]);
+      }
     } else {
       wire_add_monomials(st.wire, sink.joint_degree, m.prev_poly, deg, m.weight);
     }

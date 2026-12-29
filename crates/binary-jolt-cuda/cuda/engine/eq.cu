@@ -6,25 +6,9 @@
 
 namespace bje {
 
-struct EqJob {
-  // Contiguous device coordinate array when `indirect == 0`, or the schedule
-  // `data` buffer indexed by `draw_slots[i]` when `indirect == 1`.
-  const F128* coords;
-  F128* out;
-  const F128* ranges;
-  const F128* gamma;
-  F128* pw_out;
-  // `mode`: 0 = single split point table (`lo_bits`, `bits - lo_bits`);
-  //         1 = concatenated suffix windows for rounds `0..bits` (window `k` covers `coords[k+1..bits]`).
-  uint32_t bits;
-  uint32_t lo_bits;
-  uint32_t mode;
-  uint32_t indirect;
-  uint32_t range_count;
-  uint32_t reserved;
-  uint32_t draw_slots[kMaxPointBits];
-};
-static_assert(sizeof(EqJob) == 192);
+// `EqJob` comes from `engine_abi.cuh`:
+//   `indirect`: 0 = contiguous `coords[idx]`, 1 = `coords[draw_slots[idx]]`;
+//   `mode`: 0 = split point table, 1 = concatenated suffix windows.
 
 __device__ __forceinline__ F128 load_coord(const EqJob& job, uint32_t idx) {
   const uint32_t pos = job.indirect ? job.draw_slots[idx] : idx;

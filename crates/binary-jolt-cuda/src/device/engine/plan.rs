@@ -5,18 +5,22 @@ use std::mem::size_of;
 use std::ops::{Range, RangeInclusive};
 
 use binary_jolt_transcript::schedule::{
-    EndState, Failure, FieldSource, Op, RoundEncoding, RoundForm, RoundMessage, Run, Schedule,
-    ValueRange, Values,
+    replay_filtered, EndState, Failure, FieldSource, Op, Output as WireOutput, ReducedClaim,
+    RoundEncoding, RoundForm, RoundMessage, Run, Schedule, ValueRange, Values,
 };
 use binary_jolt_transcript::LANE_RATE_BYTES;
+use binary_jolt_verifier::transcript::BinaryJoltTranscript;
 use jolt_field::{Zero, F128};
+use jolt_poly::CompressedPoly;
+use jolt_sumcheck::CompressedSumcheckProof;
 use jolt_transcript::MAX_POW_BITS;
 
-use super::decl::{BatchDecl, MAX_DEGREE, WIRE_SLOTS};
-use super::error::EngineError;
-use super::ffi::{BatchState, EngineCommand, MemberState, TailMember, ABSENT, MAX_TAIL_ROUNDS};
-#[cfg(feature = "cuda")]
-use super::ffi::{RawF128, MEMBER_CLAIM_KNOWN};
+use super::decl::{shape_error, MemberSpec};
+use super::ffi::{
+    BatchState, EngineCommand, MemberState, TailMember, ABSENT, MAX_DEGREE, MAX_TAIL_ROUNDS,
+    WIRE_SLOTS,
+};
+use crate::device::schedule::ScheduleError;
 use crate::device::{Shape, TableId};
 
 const END_WORDS: usize = 13;
@@ -49,15 +53,31 @@ impl CoreStorage {
         shape: &mut Shape,
         lowered: &LoweredSchedule,
         live: RangeInclusive<u32>,
-    ) -> Result<Self, EngineError> {
+    ) -> Result<Self, ScheduleError> {
+        let members = lowered.member_count();
         Ok(Self {
             commands: shape.table(lowered.commands.len(), live.clone())?,
             data: shape.table(lowered.data_len, live.clone())?,
             state: shape.table(1, live.clone())?,
-            members: shape.table(lowered.member_count, live.clone())?,
-            tail_members: shape.table(lowered.member_count, live.clone())?,
+            members: shape.table(members, live.clone())?,
+            tail_members: shape.table(members, live.clone())?,
             partials: shape.table(ENGINE_PARTIALS_FIELDS, live)?,
         })
+    }
+
+    /// Total arena bytes occupied by the six core tables for `lowered`.
+    pub fn bytes(lowered: &LoweredSchedule) -> u64 {
+        let fields = (lowered.data_len as u64)
+            .saturating_add(ENGINE_PARTIALS_FIELDS as u64)
+            .saturating_mul(size_of::<F128>() as u64);
+        let cmds =
+            (lowered.commands.len() as u64).saturating_mul(size_of::<EngineCommand>() as u64);
+        let members = (lowered.member_count() as u64)
+            .saturating_mul((size_of::<MemberState>() + size_of::<TailMember>()) as u64);
+        fields
+            .saturating_add(cmds)
+            .saturating_add(size_of::<BatchState>() as u64)
+            .saturating_add(members)
     }
 
     /// Arena table indices for `[commands, data, state, members, tail_members, partials]`.
@@ -201,7 +221,7 @@ struct RawExit {
 pub struct LoweredSchedule {
     pub(crate) commands: Vec<EngineCommand>,
     pub(crate) data_len: usize,
-    pub(crate) member_count: usize,
+    pub(crate) members: Vec<MemberSpec>,
     digests_at: u32,
     digests: u32,
     required: Vec<(usize, ValueRange)>,
@@ -219,44 +239,105 @@ pub struct LoweredSchedule {
 }
 
 impl LoweredSchedule {
-    /// Lowers `schedule` and validates it against `decl`.
-    pub fn lower(schedule: &Schedule, decl: &BatchDecl) -> Result<Self, EngineError> {
-        decl.validate()?;
-        let total_rounds = decl.total_rounds();
+    /// Derives a plain batch layout directly from `schedule` without member metadata.
+    ///
+    /// Supports single-member plain batches, equal-length parallel plain batches, and
+    /// prefix-retiring batches (`1 + restarts` members where member 0 spans all rounds and
+    /// each `Op::RestartClaim` retires one prefix member, as in `router.slots`).
+    /// Consumer lane: `p2-migrate-router-slots-v2`.
+    pub fn from_schedule(schedule: &Schedule) -> Result<Self, ScheduleError> {
         let claim = schedule
             .batch_claim()
-            .ok_or_else(|| EngineError::op(0, Failure::ClaimShape))?;
-        if claim.inputs.len as usize != decl.members.len()
-            || claim.coefficients.len != claim.inputs.len
+            .ok_or_else(|| ScheduleError::at(0, Failure::ClaimShape))?;
+        let n_members = claim.inputs.len as usize;
+        if n_members == 0 || claim.coefficients.len != claim.inputs.len {
+            return Err(ScheduleError::at(0, Failure::ClaimShape));
+        }
+        let mut total_rounds = 0usize;
+        let mut restarts = Vec::new();
+        for &op in schedule.ops() {
+            match op {
+                Op::AbsorbRound { .. } => total_rounds += 1,
+                Op::RestartClaim { .. } => restarts.push(total_rounds),
+                _ => {}
+            }
+        }
+        if total_rounds == 0 {
+            return Err(ScheduleError::at(0, Failure::ClaimShape));
+        }
+        let members = if restarts.is_empty() {
+            vec![MemberSpec::plain(0, total_rounds); n_members]
+        } else if restarts.len() + 1 == n_members {
+            let mut specs = Vec::with_capacity(n_members);
+            specs.push(MemberSpec::plain(0, total_rounds));
+            for prefix_rounds in restarts {
+                specs.push(MemberSpec::plain(0, prefix_rounds));
+            }
+            specs
+        } else {
+            return Err(ScheduleError::at(0, Failure::ClaimShape));
+        };
+        Self::lower(schedule, &members)
+    }
+
+    /// Lowers `schedule` and validates it against `members`.
+    pub fn lower(schedule: &Schedule, members: &[MemberSpec]) -> Result<Self, ScheduleError> {
+        if members.is_empty() || u32::try_from(members.len()).is_err() {
+            return Err(shape_error("batch must contain at least one member"));
+        }
+        let total_rounds = members
+            .iter()
+            .filter(|m| !m.is_scalar())
+            .map(MemberSpec::end)
+            .max()
+            .unwrap_or(0);
+        if total_rounds == 0 || u32::try_from(total_rounds).is_err() {
+            return Err(shape_error("batch must contain at least one round"));
+        }
+        for member in members {
+            member.validate(total_rounds)?;
+        }
+        for round in 0..total_rounds {
+            if !members.iter().any(|m| m.is_active(round)) {
+                return Err(shape_error(
+                    "every batch round must have at least one active member",
+                ));
+            }
+        }
+
+        let claim = schedule
+            .batch_claim()
+            .ok_or_else(|| ScheduleError::at(0, Failure::ClaimShape))?;
+        if claim.inputs.len as usize != members.len() || claim.coefficients.len != claim.inputs.len
         {
-            return Err(EngineError::op(0, Failure::ClaimShape));
+            return Err(ScheduleError::at(0, Failure::ClaimShape));
         }
 
         for (op_index, &op) in schedule.ops().iter().enumerate() {
             if let Some(name) = unsupported_op(op) {
-                return Err(EngineError::UnsupportedOp { op_index, op: name });
+                return Err(ScheduleError::Unsupported { op_index, op: name });
             }
         }
 
         let (fields, digests, _) = schedule.slot_counts();
         let mut next_slot = HEADER_FIELDS;
-        let take_slots = |cursor: &mut u32, count: u32, idx: usize| -> Result<u32, EngineError> {
+        let take_slots = |cursor: &mut u32, count: u32, idx: usize| -> Result<u32, ScheduleError> {
             let start = *cursor;
             *cursor = start
                 .checked_add(count)
-                .ok_or_else(|| EngineError::op(idx, Failure::TableShape))?;
+                .ok_or_else(|| ScheduleError::at(idx, Failure::TableShape))?;
             Ok(start)
         };
         let _ = take_slots(&mut next_slot, fields, 0)?;
         let digest_words = digests
             .checked_mul(2)
-            .ok_or_else(|| EngineError::op(0, Failure::TableShape))?;
+            .ok_or_else(|| ScheduleError::at(0, Failure::TableShape))?;
         let digests_at = take_slots(&mut next_slot, digest_words, 0)?;
 
         let mut commands = Vec::with_capacity(schedule.ops().len() + 1);
         let mut required = Vec::new();
         let mut written = Vec::new();
-        let mut coeff_slots = vec![None; decl.members.len()];
+        let mut coeff_slots = vec![None; members.len()];
         let mut draw_slots = Vec::new();
         let mut round_positions: Vec<(u32, u8, u32)> = Vec::with_capacity(total_rounds);
         let mut round_challenges: Vec<Option<u32>> = Vec::with_capacity(total_rounds);
@@ -283,10 +364,10 @@ impl LoweredSchedule {
                     cmd.out = ABSENT;
                     if source == FieldSource::Computed && values.len != 0 {
                         if round_positions.is_empty() {
-                            return Err(EngineError::op(index, Failure::TableShape));
+                            return Err(ScheduleError::at(index, Failure::TableShape));
                         }
                         if pending_round.is_some() {
-                            return Err(EngineError::op(index, Failure::RoundChallenge));
+                            return Err(ScheduleError::at(index, Failure::RoundChallenge));
                         }
                         let out = take_slots(&mut next_slot, values.len, index)?;
                         cmd.out = out;
@@ -296,7 +377,7 @@ impl LoweredSchedule {
                         if round_positions.len() < total_rounds {
                             let after_round = round_positions.len() - 1;
                             if restarted_after == Some(after_round) {
-                                return Err(EngineError::op(index, Failure::TableShape));
+                                return Err(ScheduleError::at(index, Failure::TableShape));
                             }
                             if let Some(exit) = raw_exits
                                 .last_mut()
@@ -328,29 +409,43 @@ impl LoweredSchedule {
                 } => {
                     let expected_round = round_positions.len();
                     if round as usize != expected_round || expected_round >= total_rounds {
-                        return Err(EngineError::op(index, Failure::ClaimShape));
+                        return Err(ScheduleError::at(index, Failure::ClaimShape));
                     }
                     if pending_round.is_some() {
-                        return Err(EngineError::op(index, Failure::RoundChallenge));
+                        return Err(ScheduleError::at(index, Failure::RoundChallenge));
                     }
                     if expected_round == 0 && coeff_slots.iter().any(Option::is_none) {
-                        return Err(EngineError::op(index, Failure::ClaimShape));
+                        return Err(ScheduleError::at(index, Failure::ClaimShape));
                     }
-                    let native_deg = decl.joint_degree(expected_round);
+                    let explicit_max = members
+                        .iter()
+                        .filter_map(|m| m.degree_at(expected_round.checked_sub(m.offset)?))
+                        .max();
+                    let all_explicit = members
+                        .iter()
+                        .filter(|m| m.is_active(expected_round))
+                        .all(|m| m.degree_at(expected_round - m.offset).is_some());
+                    let native_deg = if all_explicit {
+                        explicit_max.unwrap_or(1)
+                    } else {
+                        let sched_deg = u8::try_from(degree)
+                            .map_err(|_| ScheduleError::at(index, Failure::RoundWidth))?;
+                        explicit_max.map_or(sched_deg, |d| d.max(sched_deg))
+                    };
                     if native_deg == 0
                         || usize::from(native_deg) > MAX_DEGREE
                         || usize::from(native_deg) >= WIRE_SLOTS
                     {
-                        return Err(EngineError::op(index, Failure::RoundWidth));
+                        return Err(ScheduleError::at(index, Failure::RoundWidth));
                     }
                     let width = u32::try_from(degree)
-                        .map_err(|_| EngineError::op(index, Failure::RoundWidth))?;
+                        .map_err(|_| ScheduleError::at(index, Failure::RoundWidth))?;
                     if width < u32::from(native_deg) {
-                        return Err(EngineError::op(index, Failure::RoundWidth));
+                        return Err(ScheduleError::at(index, Failure::RoundWidth));
                     }
                     let rec_len = width
                         .checked_add(1)
-                        .ok_or_else(|| EngineError::op(index, Failure::TableShape))?;
+                        .ok_or_else(|| ScheduleError::at(index, Failure::TableShape))?;
                     cmd.a = take_slots(&mut next_slot, rec_len, index)?;
                     cmd.b = width;
                     pending_round = Some(expected_round);
@@ -369,7 +464,7 @@ impl LoweredSchedule {
                         0
                     } else {
                         let limit = grind_limit(bits)
-                            .ok_or_else(|| EngineError::op(index, Failure::Nonce))?;
+                            .ok_or_else(|| ScheduleError::at(index, Failure::Nonce))?;
                         if bits > INLINE_GRIND_MAX_BITS {
                             positive_grinds.push(PositiveGrind {
                                 op_index: index as u32,
@@ -390,7 +485,7 @@ impl LoweredSchedule {
                         // write to their own receipt slot without overwriting `coeff_slots`.
                         if round_positions.is_empty() {
                             if ranges_overlap(into, claim.inputs) {
-                                return Err(EngineError::op(index, Failure::ClaimShape));
+                                return Err(ScheduleError::at(index, Failure::ClaimShape));
                             }
                             for local in 0..into.len {
                                 let val_slot = into.start + local;
@@ -402,7 +497,7 @@ impl LoweredSchedule {
                                         .replace(cmd.out + local)
                                         .is_some()
                                     {
-                                        return Err(EngineError::op(index, Failure::ClaimShape));
+                                        return Err(ScheduleError::at(index, Failure::ClaimShape));
                                     }
                                 }
                             }
@@ -424,7 +519,7 @@ impl LoweredSchedule {
                         && (ranges_overlap(range, claim.inputs)
                             || ranges_overlap(range, claim.coefficients))
                     {
-                        return Err(EngineError::op(index, Failure::ClaimShape));
+                        return Err(ScheduleError::at(index, Failure::ClaimShape));
                     }
                     cmd.a = HEADER_FIELDS + into;
                     cmd.b = count;
@@ -438,11 +533,11 @@ impl LoweredSchedule {
                         || pending_round.is_some()
                         || round_positions.len() >= total_rounds
                     {
-                        return Err(EngineError::op(index, Failure::ClaimRestart));
+                        return Err(ScheduleError::at(index, Failure::ClaimRestart));
                     }
                     let after_round = round_positions.len() - 1;
                     if restarted_after == Some(after_round) {
-                        return Err(EngineError::op(index, Failure::ClaimRestart));
+                        return Err(ScheduleError::at(index, Failure::ClaimRestart));
                     }
                     restarted_after = Some(after_round);
                     require_range(
@@ -465,7 +560,7 @@ impl LoweredSchedule {
                     OpTag::Restart
                 }
                 _ => {
-                    return Err(EngineError::UnsupportedOp {
+                    return Err(ScheduleError::Unsupported {
                         op_index: index,
                         op: unsupported_op(op).unwrap_or("unknown"),
                     });
@@ -476,15 +571,12 @@ impl LoweredSchedule {
         }
 
         if round_positions.len() != total_rounds {
-            return Err(EngineError::op(schedule.ops().len(), Failure::TableShape));
-        }
-        if output_slots.len() != decl.total_outputs() {
-            return Err(EngineError::op(schedule.ops().len(), Failure::TableShape));
+            return Err(ScheduleError::at(schedule.ops().len(), Failure::TableShape));
         }
         let coeff_slots = coeff_slots
             .into_iter()
             .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| EngineError::op(0, Failure::ClaimShape))?;
+            .ok_or_else(|| ScheduleError::at(0, Failure::ClaimShape))?;
 
         let end_at = take_slots(&mut next_slot, END_WORDS as u32, commands.len())?;
         for cmd in &mut commands {
@@ -550,7 +642,7 @@ impl LoweredSchedule {
         Ok(Self {
             commands,
             data_len: next_slot as usize,
-            member_count: decl.members.len(),
+            members: members.to_vec(),
             digests_at,
             digests,
             required,
@@ -630,9 +722,19 @@ impl LoweredSchedule {
         self.output_slots.len()
     }
 
+    /// Total number of batch rounds lowered into this schedule.
+    pub fn total_rounds(&self) -> usize {
+        self.rounds.len()
+    }
+
+    /// Batch member layout specifications lowered into this schedule.
+    pub fn members(&self) -> &[MemberSpec] {
+        &self.members
+    }
+
     /// Number of batch members lowered into this schedule.
     pub fn member_count(&self) -> usize {
-        self.member_count
+        self.members.len()
     }
 
     /// Whether post-round ops contain no cooperative grinds and may run inline at the end of `bje_tail_run`.
@@ -646,29 +748,29 @@ impl LoweredSchedule {
     }
 
     /// Returns the device `data` slot for computed output `output_index`.
-    pub fn output_slot(&self, output_index: usize) -> Result<u32, EngineError> {
+    pub fn output_slot(&self, output_index: usize) -> Result<u32, ScheduleError> {
         self.output_slots
             .get(output_index)
             .copied()
-            .ok_or(EngineError::Shape("output index out of schedule range"))
+            .ok_or_else(|| shape_error("output index out of schedule range"))
     }
 
     /// Returns the starting data slot for computed outputs `[first, first + len)` after
     /// verifying they occupy contiguous slots in `data`.
-    pub fn contiguous_output_slot(&self, first: usize, len: usize) -> Result<u32, EngineError> {
+    pub fn contiguous_output_slot(&self, first: usize, len: usize) -> Result<u32, ScheduleError> {
         let end = first
             .checked_add(len)
-            .ok_or(EngineError::Shape("member outputs range overflow"))?;
+            .ok_or_else(|| shape_error("member outputs range overflow"))?;
         let slice = self
             .output_slots
             .get(first..end)
-            .ok_or(EngineError::Shape("member outputs out of schedule range"))?;
+            .ok_or_else(|| shape_error("member outputs out of schedule range"))?;
         let base = *slice
             .first()
-            .ok_or(EngineError::Shape("empty member outputs"))?;
+            .ok_or_else(|| shape_error("empty member outputs"))?;
         for (i, &slot) in slice.iter().enumerate() {
             if slot != base + i as u32 {
-                return Err(EngineError::Shape(
+                return Err(shape_error(
                     "member terminal outputs are not contiguous in receipt",
                 ));
             }
@@ -681,9 +783,9 @@ impl LoweredSchedule {
         &self,
         start: &EndState,
         values: &Values,
-    ) -> Result<(Vec<F128>, Vec<F128>), EngineError> {
+    ) -> Result<(Vec<F128>, Vec<F128>), ScheduleError> {
         let fields = self.digests_at - HEADER_FIELDS;
-        let shape_err = EngineError::op(0, Failure::TableShape);
+        let bad_shape = ScheduleError::at(0, Failure::TableShape);
         if values.digest_count() != self.digests as usize
             || values
                 .read(ValueRange {
@@ -699,17 +801,17 @@ impl LoweredSchedule {
                 Err(Failure::ValueRange(_))
             )
         {
-            return Err(shape_err);
+            return Err(bad_shape);
         }
         let initial_claims = values
             .read(self.claim_inputs)
-            .map_err(|kind| EngineError::op(0, kind))?
+            .map_err(|kind| ScheduleError::at(0, kind))?
             .to_vec();
 
         let mut data = vec![F128::zero(); self.data_len];
         let omitted = values.derived_ranges();
         if omitted.len() > 2 * END_WORDS {
-            return Err(shape_err);
+            return Err(bad_shape);
         }
         let encode = |range: &ValueRange| {
             let begin = HEADER_FIELDS + range.start;
@@ -728,7 +830,7 @@ impl LoweredSchedule {
             }
             let digest = values
                 .read_digest((cmd.a - self.digests_at) / 2)
-                .map_err(|kind| EngineError::op(index, kind))?;
+                .map_err(|kind| ScheduleError::at(index, kind))?;
             let start = cmd.a as usize;
             let dest = &mut data[start..start + 2];
             for (slot, bytes) in dest.iter_mut().zip(digest.as_chunks::<16>().0) {
@@ -738,7 +840,7 @@ impl LoweredSchedule {
         for &(index, range) in &self.required {
             let src = values
                 .read(range)
-                .map_err(|kind| EngineError::op(index, kind))?;
+                .map_err(|kind| ScheduleError::at(index, kind))?;
             let start = (HEADER_FIELDS + range.start) as usize;
             data[start..start + src.len()].copy_from_slice(src);
         }
@@ -746,9 +848,9 @@ impl LoweredSchedule {
     }
 
     /// Decodes the device `data` receipt back into a transcript [`Run`].
-    pub fn decode_receipt(&self, data: &[F128]) -> Result<Run, EngineError> {
+    pub fn decode_receipt(&self, data: &[F128]) -> Result<Run, ScheduleError> {
         if data.len() < self.data_len {
-            return Err(EngineError::Shape("receipt buffer shorter than schedule"));
+            return Err(shape_error("receipt buffer shorter than schedule"));
         }
         let (fault, kind) = to_limbs(data[0]);
         if fault != 0 {
@@ -758,7 +860,7 @@ impl LoweredSchedule {
                 3 => Failure::RoundWidth,
                 _ => Failure::Sink,
             };
-            return Err(EngineError::op((fault - 1) as usize, failure));
+            return Err(ScheduleError::at((fault - 1) as usize, failure));
         }
         let mut run = Run::default();
         for cmd in &self.commands {
@@ -804,47 +906,68 @@ impl LoweredSchedule {
         }
         let end_slice: &[F128; END_WORDS] = data[self.data_len - END_WORDS..]
             .try_into()
-            .map_err(|_| EngineError::Shape("missing end state in receipt"))?;
+            .map_err(|_| shape_error("missing end state in receipt"))?;
         run.end_state = decode_end_state(end_slice);
         Ok(run)
     }
+}
 
-    /// Initializes the per-member device state vector and [`BatchState`] header.
-    #[cfg(feature = "cuda")]
-    pub(crate) fn initial_state(
-        &self,
-        decl: &BatchDecl,
-        initial_claims: &[F128],
-        members_addr: u64,
-    ) -> Result<(Vec<MemberState>, BatchState), EngineError> {
-        if decl.members.len() != self.member_count || initial_claims.len() != self.member_count {
-            return Err(EngineError::Shape("initial claim count mismatch"));
-        }
-        let mut members = Vec::with_capacity(self.member_count);
-        for (idx, (member, &claim)) in decl.members.iter().zip(initial_claims).enumerate() {
-            let (lo, hi) = to_limbs(claim);
-            members.push(MemberState {
-                scalar: RawF128 { lo: 1, hi: 0 },
-                initial_claim: RawF128 { lo, hi },
-                coeff_slot: self.coeff_slots[idx],
-                offset: member.offset as u32,
-                end: member.end() as u32,
-                gruen_start: member.gruen_start() as u32,
-                flags: if member.initial_claim_known {
-                    MEMBER_CLAIM_KNOWN
-                } else {
-                    0
-                },
-                ..MemberState::default()
-            });
-        }
-        let state = BatchState {
-            members: members_addr,
-            member_count: self.member_count as u32,
-            ..BatchState::default()
-        };
-        Ok((members, state))
-    }
+/// Replays a device [`Run`] against `schedule` into `transcript`, `values`, and `out`,
+/// returning the reduced claim and compressed sumcheck proof.
+/// Consumer lane: `p2-migrate-outer-v2` (replaces `backend/outer.rs::replay_outer_run`).
+pub fn replay_run(
+    schedule: &Schedule,
+    transcript: &mut BinaryJoltTranscript,
+    values: &mut Values,
+    run: Run,
+    out: &mut WireOutput,
+) -> Result<(ReducedClaim, CompressedSumcheckProof<F128>), ScheduleError> {
+    let reduced = replay_run_filtered(schedule, transcript, values, &run, out, |_, _| true)?;
+    let proof = CompressedSumcheckProof {
+        round_polynomials: run
+            .records
+            .rounds
+            .into_iter()
+            .map(|round| CompressedPoly::new(round.compressed))
+            .collect(),
+        pow_nonces: run.records.nonces.into_iter().flatten().collect(),
+    };
+    Ok((reduced, proof))
+}
+
+/// Replays a device [`Run`] with a per-slot output filter `send(source, slot)`.
+/// Consumer lane: `p2-migrate-router-slots-v2` (replaces `backend/router.rs::finish_and_replay`).
+pub fn replay_run_filtered(
+    schedule: &Schedule,
+    transcript: &mut BinaryJoltTranscript,
+    values: &mut Values,
+    run: &Run,
+    out: &mut WireOutput,
+    send: impl FnMut(FieldSource, u32) -> bool,
+) -> Result<ReducedClaim, ScheduleError> {
+    let wire: Vec<F128> = run
+        .records
+        .rounds
+        .iter()
+        .flat_map(|round| round.compressed.iter().copied())
+        .collect();
+    let mut computed = schedule
+        .computed_slots()
+        .zip(run.records.computed.iter().copied());
+    replay_filtered(
+        schedule,
+        transcript,
+        values,
+        run,
+        &wire,
+        |slot, _| {
+            let (at, value) = computed.next().ok_or(Failure::UnsetValue)?;
+            (slot == at).then_some(value).ok_or(Failure::UnsetValue)
+        },
+        (out, send),
+    )
+    .map_err(|mismatch| ScheduleError::at(mismatch.0.op_index, mismatch.0.kind))?
+    .ok_or_else(|| shape_error("schedule replay produced no reduced claim"))
 }
 
 /// Computes the first batch round eligible for the universal single-CTA tail kernel
@@ -852,15 +975,13 @@ impl LoweredSchedule {
 /// be in a banked phase with `pairs <= TAIL_PAIRS`, and no cooperative grinds or mid-batch
 /// exits may occur inside the tail.
 pub fn compute_tail_start(
-    decl: &BatchDecl,
     lowered: &LoweredSchedule,
     member_bank_ready_round: &[usize],
     member_gruen_rounds: &[usize],
 ) -> usize {
-    let total = decl.total_rounds();
-    if member_bank_ready_round.len() != decl.members.len()
-        || member_gruen_rounds.len() != decl.members.len()
-        || lowered.rounds.len() != total
+    let total = lowered.total_rounds();
+    if member_bank_ready_round.len() != lowered.members.len()
+        || member_gruen_rounds.len() != lowered.members.len()
     {
         return total;
     }
@@ -877,17 +998,17 @@ pub fn compute_tail_start(
             continue;
         }
         let mut ok = true;
-        for (mi, member) in decl.members.iter().enumerate() {
+        for (mi, member) in lowered.members.iter().enumerate() {
             if member.is_scalar() || candidate >= member.end() {
                 continue;
             }
-            if candidate < member_bank_ready_round[mi] || member.banked_summand().is_none() {
+            if candidate < member_bank_ready_round[mi] || member.summand.is_none() {
                 ok = false;
                 break;
             }
             let local_first = candidate.saturating_sub(member.offset);
-            let banked_start = if member.gruen_start() < member.total_rounds() {
-                member.gruen_start()
+            let banked_start = if member.gruen_start < member.rounds {
+                member.gruen_start
             } else {
                 0
             };
@@ -921,7 +1042,7 @@ fn ranges_overlap(a: ValueRange, b: ValueRange) -> bool {
     a.len != 0 && b.len != 0 && a.start < b_end && b.start < a_end
 }
 
-fn to_limbs(v: F128) -> (u64, u64) {
+pub(crate) fn to_limbs(v: F128) -> (u64, u64) {
     let raw = v.to_raw();
     (raw as u64, (raw >> 64) as u64)
 }
@@ -988,13 +1109,13 @@ fn split_grinds(
     (first.op_index, parts)
 }
 
-fn encode_end_state(start: &EndState) -> Result<[F128; END_WORDS], EngineError> {
+fn encode_end_state(start: &EndState) -> Result<[F128; END_WORDS], ScheduleError> {
     if [start.absorb_pos, start.squeeze_pos]
         .into_iter()
         .any(|pos| pos > LANE_RATE_BYTES || !pos.is_multiple_of(size_of::<u64>()))
         || (start.absorb_pos != 0 && start.squeeze_pos != LANE_RATE_BYTES)
     {
-        return Err(EngineError::op(0, Failure::SnapshotAlignment));
+        return Err(ScheduleError::at(0, Failure::SnapshotAlignment));
     }
     let cursors = start.absorb_pos as u64 | ((start.squeeze_pos as u64) << 32);
     let mut words = start.lanes.into_iter().chain([cursors]);

@@ -1,33 +1,35 @@
-//! Phase P2 declaration-driven GPU sumcheck batch engine.
+//! Phase P2 schedule-driven GPU sumcheck batch engine.
 //!
-//! Provides the shared declarative batch model ([`BatchDecl`] / [`MemberDecl`] /
-//! [`Expr`]), schedule lowerer, arena storage planner, and receipt codec
-//! ([`LoweredSchedule`], [`CoreStorage`]), plus the `cuda`-gated checked
-//! [`BatchSession`] lifecycle runner over `cuda/engine/{common.cuh,eq.cu,round.cu}`.
+//! Provides schedule lowering ([`LoweredSchedule`], [`MemberSpec`]), paired arena-shape /
+//! live table declarations ([`define_tables!`], [`CoreStorage`]), receipt replay
+//! ([`replay_run`], [`replay_run_filtered`]), and the `cuda`-gated checked [`BatchSession`]
+//! lifecycle runner ([`BatchSession::execute`], [`MemberHooks`], [`HostStep`]) over
+//! `cuda/engine/{common.cuh,eq.cu,round.cu}`.
 
 mod decl;
-mod error;
 mod ffi;
 mod plan;
 #[cfg(feature = "cuda")]
 mod runner;
-#[cfg(all(test, feature = "cuda"))]
+mod tables;
+#[cfg(test)]
 mod tests;
 
-pub use decl::{
-    BatchDecl, EvalDecl, Expr, MemberDecl, PhaseDecl, PhaseKind, PointRef, ScalarRef, SummandKind,
-    TableRef, MAX_DEGREE, WIRE_SLOTS,
-};
-pub use error::EngineError;
-pub use ffi::{MAX_POINT_BITS, MAX_TAIL_ROUNDS};
+pub use crate::define_tables;
+pub use decl::{MemberSpec, SummandKind};
+pub use ffi::{MAX_DEGREE, MAX_MULTI_SHAPES, MAX_POINT_BITS, MAX_TAIL_ROUNDS, WIRE_SLOTS};
 pub use plan::{
-    compute_tail_start, grid_blocks, split_point_layout, suffix_fields, suffix_windows,
-    CoreStorage, EqWindow, ExitOpPlan, LoweredSchedule, PositiveGrind, RoundOpPlan, BLOCK_THREADS,
-    ENGINE_PARTIALS_FIELDS, MAX_BLOCKS, TAIL_PAIRS,
+    compute_tail_start, grid_blocks, replay_run, replay_run_filtered, split_point_layout,
+    suffix_fields, suffix_windows, CoreStorage, EqWindow, ExitOpPlan, LoweredSchedule,
+    PositiveGrind, RoundOpPlan, BLOCK_THREADS, ENGINE_PARTIALS_FIELDS, MAX_BLOCKS, TAIL_PAIRS,
 };
 #[cfg(feature = "cuda")]
 pub use runner::{
     BatchSession, DirectRoundSpec, EqMode, EqProtection, EqSource, ExternalLaunch,
-    ExternalSinkMode, ExternalSinkSpec, FusedGruenSpec, FusedRoundSpec, PolyInput, RoundSink,
-    TableAccess, TailGruenSpec, TailMemberSpec, TailTerminalSpec,
+    ExternalSinkMode, ExternalSinkSpec, FusedGruenSpec, FusedRoundSpec, HostStep, MemberHooks,
+    MultiPlainQuadRoundSpec, MultiPlainQuadShapeSpec, MultiPlainQuadTerminalShape, PolyInput,
+    RoundSink, RoundStep, TableAccess, TailGruenSpec, TailMemberSpec, TailTerminalSpec,
 };
+#[cfg(feature = "cuda")]
+pub use tables::reserve_array;
+pub use tables::{declare_array, table_bytes};

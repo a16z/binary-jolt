@@ -17,20 +17,13 @@ enum FusedFlags : uint32_t {
   kFusedZeroHigh = 1u << 1,
 };
 
-struct FusedRoundArgs {
-  const F128* from[3];
-  F128* to[3];
-  const F128* eq;
-  uint64_t lo_offset;
-  uint64_t hi_offset;
-  uint64_t pairs;
-  uint32_t lo_bits;
-  uint32_t summand;
-  uint32_t challenge_slot;
-  uint32_t flags;
-  RoundSink sink;
+enum MultiShapeMode : uint32_t {
+  kMultiShapeBind = 1u << 0,
+  kMultiShapeActive = 1u << 1,
+  kMultiShapeTotal = 1u << 2,
 };
-static_assert(sizeof(FusedRoundArgs) == 184);
+
+constexpr uint32_t kMultiShapeStateFields = 5u;
 
 template <uint32_t SUMMAND, bool AT_ONE, bool ZERO_HIGH>
 __global__ void __launch_bounds__(kBlockThreads, 2)
@@ -196,56 +189,167 @@ __global__ void __launch_bounds__(kBlockThreads, 2)
   }
 }
 
+// Batched multi-shape masked `PlainQuad` round feeding `RoundSink` directly.
+// Each shape `s < a.shape_count` owns a disjoint CTA slice `[first_block, first_block + blocks)`
+// and advances its own `[sum, scalar, p0, p1, p2]` state in `a.shape_state + 5 * s`.
+__global__ void __launch_bounds__(kBlockThreads)
+    bje_round_multi_plain_quad_kernel(const __grid_constant__ MultiPlainQuadArgs a) {
+  __shared__ bool last;
+  __shared__ F128 totals[kMaxMultiShapes][3];
+  __shared__ unsigned sh_first[kMaxMultiShapes];
+  __shared__ unsigned sh_blocks[kMaxMultiShapes];
+  __shared__ unsigned sh_mode[kMaxMultiShapes];
+  MultiPlainQuadShape sh{};
+  bool has_shape = false;
+  for (unsigned s = 0u; s < a.shape_count; ++s) {
+    if (blockIdx.x >= a.shapes[s].first_block &&
+        blockIdx.x < a.shapes[s].first_block + a.shapes[s].blocks) {
+      sh = a.shapes[s];
+      has_shape = true;
+    }
+  }
+  const F128 r = (a.first == 0u && a.sink.prev_challenge_slot != kAbsent)
+                     ? a.sink.data[a.sink.prev_challenge_slot]
+                     : F128{0, 0};
+  F128 v[3] = {{0, 0}, {0, 0}, {0, 0}};
+  if (has_shape) {
+    const uint64_t stride = uint64_t(sh.blocks) * kBlockThreads;
+    for (uint64_t i = uint64_t(blockIdx.x - sh.first_block) * kBlockThreads + threadIdx.x;
+         i < sh.items; i += stride) {
+      const F128* f = sh.fold_in;
+      const F128* w = sh.weight_in;
+      if ((sh.mode & kMultiShapeBind) != 0u && (sh.mode & kMultiShapeActive) != 0u) {
+        const F128 f0 = bind_linear(load_nc(f + 4u * i), load_nc(f + 4u * i + 1u), r);
+        const F128 f1 = bind_linear(load_nc(f + 4u * i + 2u), load_nc(f + 4u * i + 3u), r);
+        const F128 w0 = bind_linear(load_nc(w + 4u * i), load_nc(w + 4u * i + 1u), r);
+        const F128 w1 = bind_linear(load_nc(w + 4u * i + 2u), load_nc(w + 4u * i + 3u), r);
+        sh.fold_out[2u * i] = f0;
+        sh.fold_out[2u * i + 1u] = f1;
+        sh.weight_out[2u * i] = w0;
+        sh.weight_out[2u * i + 1u] = w1;
+        v[0] = f128_add(v[0], f128_mul(f0, w0));
+        v[1] = f128_add(v[1], f128_mul(f128_add(f0, f1), f128_add(w0, w1)));
+      } else if ((sh.mode & kMultiShapeBind) != 0u) {
+        sh.fold_out[i] = bind_linear(load_nc(f + 2u * i), load_nc(f + 2u * i + 1u), r);
+        sh.weight_out[i] = bind_linear(load_nc(w + 2u * i), load_nc(w + 2u * i + 1u), r);
+      } else {
+        const F128 f0 = load_nc(f + 2u * i);
+        const F128 f1 = load_nc(f + 2u * i + 1u);
+        const F128 w0 = load_nc(w + 2u * i);
+        const F128 w1 = load_nc(w + 2u * i + 1u);
+        const F128 low = f128_mul(f0, w0);
+        if ((sh.mode & kMultiShapeActive) != 0u) {
+          v[0] = f128_add(v[0], low);
+          v[1] = f128_add(v[1], f128_mul(f128_add(f0, f1), f128_add(w0, w1)));
+        }
+        if ((sh.mode & kMultiShapeTotal) != 0u) {
+          v[2] = f128_add(v[2], f128_add(low, f128_mul(f1, w1)));
+        }
+      }
+    }
+  }
+  block_reduce<3>(v);
+  if (threadIdx.x == 0u) {
+#pragma unroll
+    for (int k = 0; k < 3; ++k) a.sink.partials[uint64_t(blockIdx.x) * 3u + k] = v[k];
+    if (gridDim.x == 1u) {
+      last = true;
+    } else {
+      cuda::atomic_ref<unsigned, cuda::thread_scope_device> arrive(a.sink.state->arrival_counter);
+      last = arrive.fetch_add(1u, cuda::memory_order_acq_rel) == gridDim.x - 1u;
+    }
+    if (last) {
+      for (unsigned s = 0u; s < a.shape_count; ++s) {
+        sh_first[s] = a.shapes[s].first_block;
+        sh_blocks[s] = a.shapes[s].blocks;
+        sh_mode[s] = a.shapes[s].mode;
+      }
+    }
+  }
+  __syncthreads();
+  if (!last) return;
+  if (threadIdx.x < a.shape_count * 3u) {
+    const unsigned s = threadIdx.x / 3u;
+    const unsigned k = threadIdx.x % 3u;
+    const unsigned first_b = sh_first[s];
+    const unsigned end_b = first_b + sh_blocks[s];
+    F128 sum = {0, 0};
+    for (unsigned b = first_b; b < end_b; ++b) {
+      const ulonglong2 p =
+          __ldcg(reinterpret_cast<const ulonglong2*>(&a.sink.partials[uint64_t(b) * 3u + k]));
+      sum = f128_add(sum, F128{uint64_t(p.x), uint64_t(p.y)});
+    }
+    totals[s][k] = sum;
+  }
+  __syncthreads();
+  F128 message[3] = {{0, 0}, {0, 0}, {0, 0}};
+  if (threadIdx.x == 0u) {
+    const F128 one = {1, 0};
+    const F128 one_plus_r = {r.lo ^ 1u, r.hi};
+    for (unsigned s = 0u; s < a.shape_count; ++s) {
+      const unsigned mode = sh_mode[s];
+      F128* state = a.shape_state + s * kMultiShapeStateFields;
+      F128 sum = totals[s][2];
+      F128 scalar = one;
+      if (a.first == 0u) {
+        scalar = state[1];
+        if ((mode & kMultiShapeBind) != 0u) {
+          sum = f128_add(state[2], f128_mul(r, f128_add(state[3], f128_mul(r, state[4]))));
+        } else {
+          sum = state[0];
+          scalar = (scalar.lo == 1ull && scalar.hi == 0ull) ? one_plus_r
+                                                            : f128_mul(scalar, one_plus_r);
+        }
+      }
+      F128 poly[3];
+      if ((mode & kMultiShapeActive) != 0u) {
+        poly[0] = totals[s][0];
+        poly[1] = f128_add(sum, totals[s][1]);
+        poly[2] = totals[s][1];
+#pragma unroll
+        for (int k = 0; k < 3; ++k) state[2 + k] = poly[k];
+      } else {
+        poly[0] = sum;
+        poly[1] = sum;
+        poly[2] = {0, 0};
+      }
+      state[0] = sum;
+      state[1] = scalar;
+      if (scalar.lo == 1ull && scalar.hi == 0ull) {
+#pragma unroll
+        for (int k = 0; k < 3; ++k) message[k] = f128_add(message[k], poly[k]);
+      } else {
+#pragma unroll
+        for (int k = 0; k < 3; ++k) message[k] = f128_add(message[k], f128_mul(scalar, poly[k]));
+      }
+    }
+    if (gridDim.x > 1u) {
+      cuda::atomic_ref<unsigned, cuda::thread_scope_device> arrive(a.sink.state->arrival_counter);
+      arrive.store(0u, cuda::memory_order_relaxed);
+    }
+  }
+  finish_round_sink<3>(a.sink, message);
+}
+
+// Binds each shape's final pair when occupied (`bind_mask`) and writes `data[out_slot + s]`.
+__global__ void __launch_bounds__(32)
+    bje_multi_plain_quad_terminal_kernel(const __grid_constant__ MultiPlainQuadTerminalArgs args) {
+  const unsigned t = threadIdx.x;
+  if (t >= args.shape_count) return;
+  const F128* fold = args.folds[t];
+  const F128 r = args.data[args.challenge_slot];
+  args.data[args.out_slot + t] =
+      ((args.bind_mask >> t) & 1u) ? bind_linear(fold[0], fold[1], r) : fold[0];
+}
+
 // Universal single-CTA tail kernel: finishes all remaining small rounds
 // (`pairs <= kTailPairs`, `<= 12` rounds) for an arbitrary number of banked
 // members simultaneously, including padding, inline sponge advancement,
 // terminal binds, and Finish.
-constexpr uint32_t kMaxTailRounds = 12;
-
 enum TailMemberFlags : uint32_t {
   kTailPresent = 1u << 0,
   kTailStartsGruen = 1u << 1,
 };
-
-struct TailMember {
-  F128* bank_a[3];
-  F128* bank_b[3];
-  const F128* tau;
-  const F128* eq;
-  const F128* terminal_extra;
-  uint64_t lo_offsets[kMaxTailRounds];
-  uint64_t hi_offsets[kMaxTailRounds];
-  uint32_t lo_bits[kMaxTailRounds];
-  uint32_t pairs;
-  uint32_t cols;
-  uint32_t summand;
-  uint32_t active_in_a;
-  uint32_t local_step;
-  uint32_t active_log_t;
-  uint32_t terminal_out_slot;
-  uint32_t terminal_lanes;
-  uint32_t terminal_first_col;
-  uint32_t needs_entry_bind;
-  uint32_t flags;
-  uint32_t terminal_challenge_slot;
-};
-static_assert(sizeof(TailMember) == 360);
-
-struct TailArgs {
-  const Command* ops;
-  F128* data;
-  BatchState* state;
-  TailMember* members;
-  uint32_t round_op_begin[kMaxTailRounds];
-  uint32_t round_op_end[kMaxTailRounds];
-  uint32_t round_joint_degree[kMaxTailRounds];
-  uint32_t round_prev_challenge[kMaxTailRounds];
-  uint32_t start_batch_round;
-  uint32_t num_tail_rounds;
-  uint32_t post_op_begin;
-  uint32_t post_op_end;
-};
-static_assert(sizeof(TailArgs) == 240);
 
 __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs args) {
   BatchState& st = *args.state;
@@ -263,10 +367,7 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
     const uint32_t prev_slot = args.round_prev_challenge[step];
     const F128 r_prev = prev_slot != kAbsent ? args.data[prev_slot] : F128{0, 0};
 
-    if (threadIdx.x == 0u) {
-#pragma unroll
-      for (unsigned k = 0; k < kWireSlots; ++k) st.wire[k] = {0, 0};
-    }
+    if (threadIdx.x < kWireSlots) st.wire[threadIdx.x] = {0, 0};
     __syncthreads();
 
     for (uint32_t mi = 0u; mi < st.member_count; ++mi) {
@@ -385,7 +486,7 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
 
       if (threadIdx.x == 0u) {
         update_active_weight(ms, args.data, batch_round, r_prev);
-        F128 poly[kMaxDegree + 1] = {};
+        F128 poly[4] = {};
         unsigned deg = is_plain ? 2u : 3u;
         if (is_plain) {
           const F128 even = sums[0];
@@ -427,9 +528,9 @@ __global__ void __launch_bounds__(kBlockThreads, 1) bje_tail_run_kernel(TailArgs
             }
           }
         }
-#pragma unroll
-        for (unsigned k = 0; k <= kMaxDegree; ++k) ms.prev_poly[k] = poly[k];
+        for (unsigned k = 0; k <= deg; ++k) ms.prev_poly[k] = poly[k];
         ms.prev_degree = deg;
+        ms.flags &= ~kMemberPreweighted;
         wire_add_monomials(st.wire, joint_deg, ms.prev_poly, deg, ms.weight);
         if (do_bind || zero_high) tm.active_in_a ^= 1u;
         tm.needs_entry_bind = 1u;
@@ -488,21 +589,6 @@ enum ScheduleOpsAction : uint32_t {
   kActionWriteClaim = 2,
   kActionCopyOutput = 3,
 };
-
-struct ScheduleOpsArgs {
-  const Command* ops;
-  F128* data;
-  BatchState* state;
-  const F128* src;
-  RoundSink direct_sink;
-  uint32_t op_begin;
-  uint32_t op_end;
-  uint32_t native_width;
-  uint32_t action;
-  uint32_t aux;
-  uint32_t reserved;
-};
-static_assert(sizeof(ScheduleOpsArgs) == 144);
 
 __global__ void __launch_bounds__(kBlockThreads, 1)
     bje_schedule_ops_kernel(ScheduleOpsArgs args) {
@@ -674,6 +760,27 @@ extern "C" int bje_round_fused(const bje::FusedRoundArgs* args, void* stream) {
   } else {
     return int(cudaErrorInvalidValue);
   }
+  return int(cudaGetLastError());
+}
+
+extern "C" int bje_round_multi_plain_quad(const bje::MultiPlainQuadArgs* args, void* stream) {
+  if (!args || !args->sink.state || !args->shape_state || args->shape_count == 0u ||
+      args->shape_count > bje::kMaxMultiShapes || args->blocks == 0u ||
+      args->blocks > bje::kMaxBlocks || args->sink.joint_degree == 0u ||
+      args->sink.joint_degree >= bje::kWireSlots) {
+    return int(cudaErrorInvalidValue);
+  }
+  bje::bje_round_multi_plain_quad_kernel<<<args->blocks, bje::kBlockThreads, 0,
+                                           cudaStream_t(stream)>>>(*args);
+  return int(cudaGetLastError());
+}
+
+extern "C" int bje_multi_plain_quad_terminal(const bje::MultiPlainQuadTerminalArgs* args,
+                                             void* stream) {
+  if (!args || !args->data || args->shape_count == 0u || args->shape_count > bje::kMaxMultiShapes) {
+    return int(cudaErrorInvalidValue);
+  }
+  bje::bje_multi_plain_quad_terminal_kernel<<<1, 32, 0, cudaStream_t(stream)>>>(*args);
   return int(cudaGetLastError());
 }
 
