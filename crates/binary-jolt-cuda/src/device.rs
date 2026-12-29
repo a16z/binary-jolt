@@ -50,9 +50,8 @@ pub use ffi::prefer_eager_module_loading;
 #[cfg(feature = "cuda")]
 pub(crate) use ffi::{
     binary_jolt_m_records_launch, binary_jolt_x_ingress_launch, binary_jolt_x_pack_replay_launch,
-    cuda_set_device,
 };
-pub(crate) use ffi::{Handle, Status, SUCCESS};
+pub(crate) use ffi::{cuda_set_device, Handle, Status, SUCCESS};
 pub use ops::{add, bind, bind_round, eq, mul, round, split_eq, sum, Scalar};
 pub use plan::{ArenaPlan, PlanError, Region, TableId};
 pub(crate) use plan::{StaticInput, ALIGN};
@@ -88,10 +87,10 @@ use ffi::cuda_stream_synchronize;
 use ffi::{
     cuda_device_get_attribute, cuda_device_get_stream_priority_range, cuda_event_create_with_flags,
     cuda_event_destroy, cuda_free, cuda_free_host, cuda_get_last_error, cuda_host_alloc,
-    cuda_malloc, cuda_mem_get_info, cuda_set_device, cuda_stream_create_with_priority,
-    cuda_stream_destroy, DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR,
-    DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT,
-    ERROR_MEMORY_ALLOCATION, EVENT_DISABLE_TIMING, HOST_ALLOC_DEFAULT, STREAM_NON_BLOCKING,
+    cuda_malloc, cuda_mem_get_info, cuda_stream_create_with_priority, cuda_stream_destroy,
+    DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR,
+    DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, ERROR_MEMORY_ALLOCATION, EVENT_DISABLE_TIMING,
+    HOST_ALLOC_DEFAULT, STREAM_NON_BLOCKING,
 };
 use upload::UploadLock;
 use whir::static_rows::{plan_preserves_spans, AuthenticatedStatic};
