@@ -189,5 +189,3 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
   if ((vectors & 31u) != 0) return int(cudaErrorInvalidValue);
   return launch_batches<Probe::Normal>(*args, stream, kBatchBlocks);
 }
-
-#include "execute/probes.cuh"

@@ -18,10 +18,8 @@ mod runner {
     use std::error::Error;
     use std::fmt::{Debug, Write as _};
     use std::fs;
-    use std::hint::black_box;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::Instant;
 
     use binary_jolt_arith::bytecode::Mode;
     use binary_jolt_arith::straddle::kind_code;
@@ -31,7 +29,7 @@ mod runner {
     use binary_jolt_cuda::device::execute::{
         pack_expected_records, port_call_to_port_cycle, CheckedPadding, DeviceBinaryOp,
         DeviceExecutor, DeviceMOp, DeviceStraddle, ExecCheckpoint, ExecChunkInput, ExecChunkSpec,
-        ExecPortRecord, ExecProbe, ExecProgram, ExecRecordDomains, ExecRunOutput, ExecSegmentSpec,
+        ExecPortRecord, ExecProgram, ExecRecordDomains, ExecRunOutput, ExecSegmentSpec,
         BINARY_KIND_CARRYLESS, BINARY_KIND_GF, SELECTOR_ROWS,
     };
     use binary_jolt_isa::{DecodeMode, PortCycle};
@@ -83,9 +81,6 @@ mod runner {
         /// CUDA device ordinal.
         #[arg(long, default_value_t = 0)]
         device: usize,
-        /// Run the diagnostic sweep after the full-output run on complete chunks.
-        #[arg(long)]
-        probes: bool,
         /// Stop after this many chunks.
         #[arg(long)]
         max_chunks: Option<usize>,
@@ -809,194 +804,11 @@ mod runner {
         ])
     }
 
-    const PROBES: &[(&str, u32)] = &[
-        ("normal1024", 0),
-        ("normal512", 1),
-        ("normal472", 2),
-        ("normal420", 3),
-        ("normal384", 4),
-        ("normal360", 5),
-        ("normal342", 6),
-        ("normal320", 7),
-        ("normal288", 8),
-        ("normal256", 9),
-        ("warp2048", 10),
-        ("warp1024", 11),
-        ("warp944", 12),
-        ("warp840", 13),
-        ("warp768", 14),
-        ("warp720", 15),
-        ("warp683", 16),
-        ("warp640", 17),
-        ("warp576", 18),
-        ("warp512", 19),
-        ("wide256", 20),
-        ("wide171", 21),
-        ("wide128", 22),
-        ("sheet512", 23),
-        ("sheet342", 24),
-        ("sheet256", 25),
-        ("early512", 26),
-        ("early342", 27),
-        ("early256", 28),
-        ("both512", 29),
-        ("both342", 30),
-        ("both256", 31),
-        ("warpearly1024", 32),
-        ("warpearly683", 33),
-        ("warpearly512", 34),
-        ("warpboth1024", 35),
-        ("warpboth683", 36),
-        ("warpboth512", 37),
-        ("nodigits342", 38),
-        ("control_end", 6),
-    ];
-
     fn median(samples: &[f32]) -> f32 {
         let mut sorted = samples.to_vec();
         sorted.sort_unstable_by(f32::total_cmp);
         let n = sorted.len();
         f32::midpoint(sorted[n / 2], sorted[(n - 1) / 2])
-    }
-
-    fn tape_slot(x: u64) -> usize {
-        (x.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56) as usize
-    }
-
-    fn check_packed_tape(packed: &[u64], tape: &[u64], group: usize) -> Result<(), Box<dyn Error>> {
-        for (i, input) in tape.chunks(group).enumerate() {
-            let start = packed[i] as u32 as usize;
-            let len = (packed[i] >> 32) as usize;
-            let mut bytes = packed[start..start + len.div_ceil(8)]
-                .iter()
-                .flat_map(|word| word.to_le_bytes())
-                .take(len);
-            let mut dict = [0u64; 256];
-            for &expected in input {
-                let tag = bytes.next().ok_or("missing tape tag")?;
-                let decoded = match tag {
-                    0 => 0,
-                    1..=3 => {
-                        let mut literal = [0u8; 8];
-                        for byte in &mut literal[..1 << tag] {
-                            *byte = bytes.next().ok_or("truncated tape literal")?;
-                        }
-                        u64::from_le_bytes(literal)
-                    }
-                    slot => dict[usize::from(slot)],
-                };
-                if decoded != expected {
-                    return Err(format!("tape roundtrip failed in group {i}").into());
-                }
-                dict[tape_slot(decoded)] = decoded;
-            }
-            if bytes.next().is_some() {
-                return Err("trailing tape payload".into());
-            }
-        }
-        Ok(())
-    }
-
-    fn tape_probe(
-        executor: &DeviceExecutor,
-        chunk: usize,
-        tape: &[u64],
-        overhead: usize,
-    ) -> Result<(), Box<dyn Error>> {
-        let raw = std::mem::size_of_val(tape);
-        let [full, _] = executor.probe_copy_times(tape, raw)?;
-        let raw_ms = median(&full);
-        for group in [512, 4096] {
-            let count = tape.len().div_ceil(group);
-            let stride = group * 9;
-            let mut scratch = vec![0u8; count * stride];
-            let mut sizes = vec![0usize; count];
-            let mut packed = vec![0u64; count + count * stride / 8];
-            let _ = u32::try_from(packed.len())?;
-            let mut encoded = Vec::new();
-            let mut total = Vec::new();
-            let mut used = count;
-            for iteration in 0..6 {
-                let start = Instant::now();
-                tape.par_chunks(group)
-                    .zip(scratch.par_chunks_mut(stride))
-                    .zip(sizes.par_iter_mut())
-                    .for_each(|((input, buf), size)| {
-                        let mut dict = [0u64; 256];
-                        let mut pos = 0;
-                        for &x in input {
-                            let slot = tape_slot(x);
-                            let (tag, len) = if x == 0 {
-                                (0, 0)
-                            } else if slot >= 4 && dict[slot] == x {
-                                (slot as u8, 0)
-                            } else if x <= 65535 {
-                                (1, 2)
-                            } else if x <= 0xffff_ffff {
-                                (2, 4)
-                            } else {
-                                (3, 8)
-                            };
-                            dict[slot] = x;
-                            buf[pos] = tag;
-                            buf[pos + 1..pos + 9].copy_from_slice(&x.to_le_bytes());
-                            pos += 1 + len;
-                        }
-                        *size = pos;
-                    });
-                let encode_ms = start.elapsed().as_secs_f32() * 1e3;
-
-                // One header word per group holds its word offset and exact byte count.
-                let (headers, mut payload) = packed.split_at_mut(count);
-                used = count;
-                let mut spans = Vec::with_capacity(count.div_ceil(32));
-                for (lens, entries) in sizes.chunks(32).zip(headers.chunks_mut(32)) {
-                    let base = used;
-                    for (&len, header) in lens.iter().zip(entries) {
-                        *header = used as u64 | ((len as u64) << 32);
-                        used += len.div_ceil(8);
-                    }
-                    let (span, rest) = payload.split_at_mut(used - base);
-                    spans.push(span);
-                    payload = rest;
-                }
-                spans
-                    .into_par_iter()
-                    .zip(scratch.par_chunks(32 * stride))
-                    .zip(sizes.par_chunks(32))
-                    .for_each(|((mut span, buffers), lens)| {
-                        for (buf, &len) in buffers.chunks(stride).zip(lens) {
-                            let (out, rest) = span.split_at_mut(len.div_ceil(8));
-                            for (word, &bytes) in out.iter_mut().zip(buf.as_chunks::<8>().0) {
-                                *word = u64::from_le_bytes(bytes);
-                            }
-                            span = rest;
-                        }
-                    });
-                let _ = black_box(&packed[..used]);
-                if iteration > 0 {
-                    encoded.push(encode_ms);
-                    total.push(start.elapsed().as_secs_f32() * 1e3);
-                }
-            }
-            let packed = &packed[..used];
-            check_packed_tape(packed, tape, group)?;
-            let compressed = std::mem::size_of_val(packed);
-            let [short, _] = executor.probe_copy_times(packed, compressed)?;
-            let pack_ms = median(&total);
-            let packed_ms = median(&short);
-            println!(
-                "tape_probe chunk={chunk:02} group={group} raw_total={} dictionary_total={} \
-                 encode_ms={:.3} pack_ms={pack_ms:.3} h2d_raw_ms={raw_ms:.3} \
-                 h2d_packed_ms={packed_ms:.3} host_gain_ms={:.3} roundtrip=ok threads={}",
-                overhead + raw,
-                overhead + compressed,
-                median(&encoded),
-                raw_ms - pack_ms - packed_ms,
-                rayon::current_num_threads()
-            );
-        }
-        Ok(())
     }
 
     pub fn run() -> Result<(), Box<dyn Error>> {
@@ -1075,8 +887,8 @@ mod runner {
 
         let delayed = configuration.zicclsm();
         println!(
-            "exec_device_segments producer={producer_name} log_t={} iters={} device={} delayed={delayed} probes={}",
-            cli.log_t, cli.iters, cli.device, cli.probes,
+            "exec_device_segments producer={producer_name} log_t={} iters={} device={} delayed={delayed}",
+            cli.log_t, cli.iters, cli.device,
         );
 
         let max_chunk_rows = 1_usize << cli.log_t;
@@ -1229,28 +1041,8 @@ mod runner {
                 max_segment_rows,
                 padding,
             })?;
-            let mut probes = Vec::new();
-            if cli.probes && chunk_rows == max_chunk_rows {
-                probes.extend(PROBES.iter().map(|&(_, id)| ExecProbe {
-                    id,
-                    info: [0; 5],
-                    samples: Vec::new(),
-                }));
-            }
-            let out =
-                executor.run_chunk_with_probes(program, &chunk_input, cli.iters, &mut probes)?;
+            let out = executor.run_chunk(program, &chunk_input, cli.iters)?;
             let kernel_ms = median(&out.sample_ms);
-            for ((name, _), probe) in PROBES.iter().zip(probes) {
-                let [regs, smem, local, blocks, base_blocks] = probe.info;
-                println!(
-                    "probe={name} chunk={chunk_idx:02} median_ms={:.3} samples_ms={:.3?} \
-                     regs={regs} smem={smem} local={local} blocks_per_sm={blocks} \
-                     base_blocks_per_sm={base_blocks} covered_rows={} faults=0",
-                    median(&probe.samples),
-                    probe.samples,
-                    out.stats.covered_rows,
-                );
-            }
 
             let verify_ctx = VerifyCtx {
                 program,
@@ -1275,9 +1067,6 @@ mod runner {
             let h2d = out.h2d;
             // `run_chunk` uploads the program table per call until wired to resident storage.
             let h2d_total = h2d.total_with_program_bytes();
-            if cli.probes && chunk_rows == max_chunk_rows {
-                tape_probe(&executor, chunk_idx, &data.tape, h2d_total - h2d.tape_bytes)?;
-            }
             let sc = out.sidecar_d2h;
             let sc_total = sc.total_bytes();
             let word_cols = if program.zicclsm() { 8 } else { 6 };
@@ -1359,6 +1148,8 @@ mod runner {
                 "PASS<=20ms"
             } else if total_mismatches != 0 || total_covered != total_rows {
                 "FAIL_MISMATCH"
+            } else if full_samples.is_empty() {
+                "NO_FULL_CHUNK"
             } else {
                 "MISS>20ms"
             };

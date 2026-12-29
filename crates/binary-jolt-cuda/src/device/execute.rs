@@ -11,7 +11,6 @@ use std::mem::{size_of, zeroed};
 #[cfg(test)]
 use std::ops::Range;
 use std::ptr;
-use std::time::Instant;
 
 use binary_jolt_arith::bytecode::{MemoryCall, Mode, INSTRUCTION_BYTES};
 use binary_jolt_arith::family::capacity::RecordType;
@@ -46,13 +45,6 @@ const INST_FLAG_STORE: u8 = 1 << 0;
 const INST_FLAG_SELF_JUMP_CONTINUES: u8 = 1 << 2;
 
 extern "C" {
-    fn bjg_example_probe(
-        args: *const ExecArgs,
-        stream: Handle,
-        id: u32,
-        order: *const u32,
-        info: *mut c_int,
-    ) -> Status;
     fn bjg_execute_segments(args: *const ExecArgs, stream: Handle) -> Status;
 }
 
@@ -1792,9 +1784,7 @@ fn build_exec_args(
             return Err(ExecError::Geometry("missing core word output buffer"));
         }
     }
-    if program.zicclsm
-        && (ptrs.boundaries.is_null() || ptrs.words[6].is_null() || ptrs.words[7].is_null())
-    {
+    if program.zicclsm && (ptrs.words[6].is_null() || ptrs.words[7].is_null()) {
         return Err(ExecError::Geometry("missing Zicclsm delayed buffers"));
     }
     if program.two_sheets && ptrs.bits1.is_null() {
@@ -2081,13 +2071,6 @@ pub struct DeviceExecutor {
     ordinal: c_int,
 }
 
-#[doc(hidden)]
-pub struct ExecProbe {
-    pub id: u32,
-    pub info: [c_int; 5],
-    pub samples: Vec<f32>,
-}
-
 impl DeviceExecutor {
     pub fn new(ordinal: usize) -> Result<Self, ExecError> {
         let ordinal =
@@ -2097,58 +2080,11 @@ impl DeviceExecutor {
         Ok(Self { ordinal })
     }
 
-    #[doc(hidden)]
-    pub fn probe_copy_times(
-        &self,
-        tape: &[u64],
-        prefix_bytes: usize,
-    ) -> Result<[Vec<f32>; 2], ExecError> {
-        let full = std::mem::size_of_val(tape);
-        let buffer = DeviceBuf::alloc(full)?;
-        let mut results = [Vec::new(), Vec::new()];
-        for iteration in 0..6 {
-            for (samples, bytes) in results.iter_mut().zip([full, prefix_bytes.min(full)]) {
-                let start = Instant::now();
-                // SAFETY: the source and destination are each valid for the full tape length.
-                unsafe {
-                    check_cuda(
-                        "cudaMemcpy(tape)",
-                        cuda_memcpy(
-                            buffer.ptr,
-                            tape.as_ptr().cast::<c_void>(),
-                            bytes,
-                            MEMCPY_HOST_TO_DEVICE,
-                        ),
-                    )?;
-                    check_cuda(
-                        "cudaStreamSynchronize",
-                        cuda_stream_synchronize(ptr::null_mut()),
-                    )?;
-                }
-                if iteration > 0 {
-                    samples.push(start.elapsed().as_secs_f32() * 1e3);
-                }
-            }
-        }
-        Ok(results)
-    }
-
     pub fn run_chunk(
         &self,
         program: &ExecProgram,
         chunk: &ExecChunkInput,
         benchmark_iters: usize,
-    ) -> Result<ExecRunOutput, ExecError> {
-        self.run_chunk_with_probes(program, chunk, benchmark_iters, &mut [])
-    }
-
-    #[doc(hidden)]
-    pub fn run_chunk_with_probes(
-        &self,
-        program: &ExecProgram,
-        chunk: &ExecChunkInput,
-        benchmark_iters: usize,
-        probes: &mut [ExecProbe],
     ) -> Result<ExecRunOutput, ExecError> {
         if !chunk.matches_program(program) {
             return Err(ExecError::Geometry("chunk does not match program"));
@@ -2177,17 +2113,6 @@ impl DeviceExecutor {
                 .ok_or(ExecError::Overflow("record_scratch bytes"))?,
         )?;
 
-        let d_boundaries = if program.zicclsm {
-            DeviceBuf::alloc(
-                chunk
-                    .segments
-                    .len()
-                    .checked_mul(size_of::<ExecBoundary>())
-                    .ok_or(ExecError::Overflow("boundaries bytes"))?,
-            )?
-        } else {
-            DeviceBuf::alloc(0)?
-        };
         let d_fault = DeviceBuf::alloc(size_of::<ExecFault>())?;
         let d_stats = DeviceBuf::alloc(size_of::<ExecStats>())?;
 
@@ -2239,7 +2164,8 @@ impl DeviceExecutor {
             post_words: d_post_words.as_ptr(),
             expected_records: d_expected.as_ptr(),
             record_scratch: d_record_scratch.as_mut_ptr(),
-            boundaries: d_boundaries.as_mut_ptr(),
+            // Delayed columns are written directly. Keep the slot for the arena ABI.
+            boundaries: ptr::null_mut(),
             fault: d_fault.as_mut_ptr(),
             stats: d_stats.as_mut_ptr(),
             words: word_ptrs,
@@ -2257,74 +2183,68 @@ impl DeviceExecutor {
         };
         let args = build_exec_args(program, chunk, &ptrs)?;
 
-        let measure =
-            |launch: &mut dyn FnMut(bool) -> Status| -> Result<(Vec<f32>, ExecStats), ExecError> {
-                d_fault.zero_async(cuda.stream)?;
-                let mut samples = Vec::with_capacity(benchmark_iters.max(1));
-                let mut stats = ExecStats::default();
-                for iteration in 0..=benchmark_iters.max(1) {
-                    let warmup = iteration == 0;
-                    // SAFETY: the stream and events belong to this device and outlive the launch.
-                    unsafe {
-                        check_cuda(
-                            "cudaStreamSynchronize",
-                            cuda_stream_synchronize(cuda.stream),
-                        )?;
-                        check_cuda(
-                            "cudaEventRecord(start)",
-                            cuda_event_record(cuda.start, cuda.stream),
-                        )?;
-                        d_record_scratch.zero_async(cuda.stream)?;
-                        d_stats.zero_async(cuda.stream)?;
-                        d_selector_counts.zero_async(cuda.stream)?;
-                        check_cuda("execute segments", launch(warmup))?;
-                        check_cuda(
-                            "cudaEventRecord(stop)",
-                            cuda_event_record(cuda.stop, cuda.stream),
-                        )?;
-                        check_cuda(
-                            "cudaStreamSynchronize",
-                            cuda_stream_synchronize(cuda.stream),
-                        )?;
-                        if !warmup {
-                            let mut ms = 0.0_f32;
-                            check_cuda(
-                                "cudaEventElapsedTime",
-                                cuda_event_elapsed_time(&raw mut ms, cuda.start, cuda.stop),
-                            )?;
-                            samples.push(ms);
-                        }
-                    }
-                    let fault: ExecFault = d_fault.download_pod()?;
-                    if fault.code != 0 {
-                        return Err(ExecError::Fault {
-                            code: ExecFaultCode::from_raw(fault.code),
-                            raw_code: fault.code,
-                            segment: fault.segment,
-                            row: fault.row,
-                            pc: fault.pc,
-                        });
-                    }
-                    stats = d_stats.download_pod()?;
-                    let expected_segments = chunk.segments.len() as u64;
-                    let expected_rows = u64::from(chunk.admitted_rows);
-                    if stats.covered_segments != expected_segments
-                        || stats.covered_rows != expected_rows
-                    {
-                        return Err(ExecError::IncompleteCoverage {
-                            covered_segments: stats.covered_segments,
-                            expected_segments,
-                            covered_rows: stats.covered_rows,
-                            expected_rows,
-                        });
-                    }
+        d_fault.zero_async(cuda.stream)?;
+        let mut sample_ms = Vec::with_capacity(benchmark_iters.max(1));
+        let mut stats = ExecStats::default();
+        for iteration in 0..=benchmark_iters.max(1) {
+            let warmup = iteration == 0;
+            // SAFETY: args borrows live device buffers sized for this chunk.
+            // The stream and events belong to this device and outlive the launch.
+            unsafe {
+                check_cuda(
+                    "cudaStreamSynchronize",
+                    cuda_stream_synchronize(cuda.stream),
+                )?;
+                check_cuda(
+                    "cudaEventRecord(start)",
+                    cuda_event_record(cuda.start, cuda.stream),
+                )?;
+                d_record_scratch.zero_async(cuda.stream)?;
+                d_stats.zero_async(cuda.stream)?;
+                d_selector_counts.zero_async(cuda.stream)?;
+                check_cuda(
+                    "execute segments",
+                    bjg_execute_segments(&raw const args, cuda.stream),
+                )?;
+                check_cuda(
+                    "cudaEventRecord(stop)",
+                    cuda_event_record(cuda.stop, cuda.stream),
+                )?;
+                check_cuda(
+                    "cudaStreamSynchronize",
+                    cuda_stream_synchronize(cuda.stream),
+                )?;
+                if !warmup {
+                    let mut ms = 0.0_f32;
+                    check_cuda(
+                        "cudaEventElapsedTime",
+                        cuda_event_elapsed_time(&raw mut ms, cuda.start, cuda.stop),
+                    )?;
+                    sample_ms.push(ms);
                 }
-                Ok((samples, stats))
-            };
-
-        // SAFETY: all pointers refer to live device allocations sized for the checked arguments.
-        let (sample_ms, stats) =
-            measure(&mut |_| unsafe { bjg_execute_segments(&raw const args, cuda.stream) })?;
+            }
+            let fault: ExecFault = d_fault.download_pod()?;
+            if fault.code != 0 {
+                return Err(ExecError::Fault {
+                    code: ExecFaultCode::from_raw(fault.code),
+                    raw_code: fault.code,
+                    segment: fault.segment,
+                    row: fault.row,
+                    pc: fault.pc,
+                });
+            }
+            stats = d_stats.download_pod()?;
+            let expected_segments = chunk.segments.len() as u64;
+            let expected_rows = u64::from(chunk.admitted_rows);
+            if stats.covered_segments != expected_segments || stats.covered_rows != expected_rows {
+                return Err(ExecError::IncompleteCoverage {
+                    covered_segments: stats.covered_segments,
+                    expected_segments,
+                    covered_rows: stats.covered_rows,
+                    expected_rows,
+                });
+            }
+        }
         let best_ms = sample_ms.iter().copied().fold(f32::INFINITY, f32::min);
 
         let mut words: [Vec<u64>; EXEC_WORDS] = Default::default();
@@ -2369,36 +2289,6 @@ impl DeviceExecutor {
             selector_bytes: d_selector_counts.bytes,
         };
 
-        if !probes.is_empty() {
-            if !program.zicclsm
-                || chunk.admitted_rows != 1 << 26
-                || chunk.cycles != chunk.admitted_rows
-                || chunk.segments.len() != 65536
-                || chunk
-                    .segments
-                    .iter()
-                    .enumerate()
-                    .any(|(i, seg)| seg.output_offset as usize != i * 1024)
-            {
-                return Err(ExecError::Geometry(
-                    "probes require 65536 complete segments",
-                ));
-            }
-            for probe in probes {
-                let (samples, _) = measure(&mut |warmup| {
-                    let info = if warmup {
-                        probe.info.as_mut_ptr()
-                    } else {
-                        ptr::null_mut()
-                    };
-                    // SAFETY: the probe uses the same full segments in order and writes five integers on warmup.
-                    unsafe {
-                        bjg_example_probe(&raw const args, cuda.stream, probe.id, ptr::null(), info)
-                    }
-                })?;
-                probe.samples = samples;
-            }
-        }
         Ok(ExecRunOutput {
             words,
             digits_lo,
