@@ -190,10 +190,13 @@ fn port_witness_and_address_share_reject_wrong_bit_point_length() {
     assert!(address_share(&family, &[], &link, &draws.points.r_bit).is_err());
 }
 
-// keep: (e) LinkWeights rejects a neutral store record whose increment words are
-// equal and nonzero, which an unweighted sum over the two lanes would cancel
-#[test]
-fn link_weights_reject_a_neutral_store_increment() {
+/// `relation` over a store class of capacity 4 with three live records and a
+/// neutral fourth, proved from the records after `tamper` and checked against
+/// the honest sum.
+fn store_class_verdict(
+    relation: RecordRelation,
+    tamper: impl FnOnce(&mut [PortRecord]),
+) -> Result<(), BinaryJoltVerifierError> {
     use binary_jolt_arith::family::capacity::{RecordEntries, RecordEntry, RecordType};
     use binary_jolt_arith::straddle::Family;
     use binary_jolt_verifier::stages::reduce::ports::straddle_family;
@@ -213,16 +216,36 @@ fn link_weights_reject_a_neutral_store_increment() {
         ..neutral
     });
     let (draws, members) = super::symbolic::straddle_draws(&family, kind, 0x700);
-    let weights = |m: &&PortMember| m.check().relation() == RecordRelation::LinkWeights;
-    let member = members.iter().find(weights).unwrap();
+    let member = members.iter().find(|m| m.check().relation() == relation);
+    let member = member.unwrap();
     let pushed = |port, _, row| draws.pushed(port, row);
     let prover = |records: &[PortRecord]| {
         let tables = draws.witness(&family, records, &pushed).tables(member);
         PortProver::new(member, tables.unwrap()).unwrap()
     };
     let honest = prover(&records).input_claim();
-    records[3].words[0].1.fill(1);
+    tamper(&mut records);
     let tampered = vec![prover(&records)];
-    let (_, verdict) = prove_and_verify(&draws, std::slice::from_ref(member), tampered, &[honest]);
+    prove_and_verify(&draws, std::slice::from_ref(member), tampered, &[honest]).1
+}
+
+// keep: (e) LinkWeights rejects a neutral store record whose increment words are
+// equal and nonzero, which an unweighted sum over the two lanes would cancel
+#[test]
+fn link_weights_reject_a_neutral_store_increment() {
+    let verdict = store_class_verdict(RecordRelation::LinkWeights, |records| {
+        records[3].words[0].1.fill(1);
+    });
+    assert!(matches!(verdict, Err(BinaryJoltVerifierError::Verifier(_))));
+}
+
+// keep: (e) LinkCount counts the private activity, not the reserved ranks: a
+// live store marked inactive drops out of the count and misses the trace's
+// crossing selector
+#[test]
+fn link_count_rejects_a_live_store_marked_inactive() {
+    let verdict = store_class_verdict(RecordRelation::LinkCount, |records| {
+        records[2].flavour = None;
+    });
     assert!(matches!(verdict, Err(BinaryJoltVerifierError::Verifier(_))));
 }
