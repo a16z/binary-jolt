@@ -20,6 +20,11 @@ With no reserved M rank the `Advice` claim is zero, so the input claims of `conf
 include that the `ADVICE` lane of the fetched rows vanishes at `r₃` (`AdviceVanishes`,
 `configuredBytecodeEmpty_pre_iff`).
 
+## Main definitions
+
+* `AdviceVanishes`: the `ADVICE` lane of the fetched rows vanishes at `r₃`, an input claim of
+  `memory.bytecode` with no reserved M rank.
+
 ## Main statements
 
 * `nativeHaltCheck_iff`: the halt check holds exactly when the final row is the claimed halt.

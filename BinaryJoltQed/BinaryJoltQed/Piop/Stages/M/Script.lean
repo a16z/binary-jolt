@@ -62,17 +62,30 @@ protocol
 
 ## Which links are parameters
 
-Two input builders are parameters here, because the modules that define them come in a later
-pull request:
+The block takes eight parameters that fix what some of its lines do:
 
+* `inputOf`, the decoder pieces that each sparse decoder draw reads from the front's split. The
+  front's output gives the claims before these draws only at the input builder `decoderInput`,
+  which reads the pieces from the split (`decoderInput_holds`); at any other `inputOf` those
+  claims are an obligation on the input (`spartanOuterBlockStage`).
 * `endpointsOf`, the endpoint values that registration reads from the front's output and the
   outer stage's output: the front's native endpoints, then the zero claims of the sign extensions
-  and the sparse endpoint values (`stream.rs:330-385`, `register_integer`). The later pull request
-  defines it as the hosted endpoints of the hosted seam.
-* The cycle batch `B`, its side family `S`, the sources `T`, the cell reader `native` and the
-  advice cell `advice`: the concrete routers of RV64IM with the `Advice(r₃)` cell, the mirrors
-  and the bridge's sources. The later pull request defines them with the concrete
-  `router.cycles` of RV64IM. The slots stage's native data `N` is a parameter for the same reason.
+  and the sparse endpoint values (`stream.rs:330-385`, `register_integer`).
+* `N`, the native data of the prefix `router.slots`.
+* `B`, `S`, `T`, `native` and `advice`, the data of `router.cycles`: the cycle batch, its side
+  family, the sources, the cell reader and the advice cell. For RV64IM these are the concrete
+  routers with the `Advice(r₃)` cell, the mirrors and the bridge's sources.
+
+The later pull request defines `endpointsOf` as the hosted endpoints of the hosted seam, `N` and
+the `router.cycles` data with the concrete `router.cycles` of RV64IM. `decoderInput` is defined
+here (`Rv64imContext.decoderInput`), but the block does not fix `inputOf` to it.
+
+Registration differs from Rust in the weights, and supplying the parameters does not remove the
+difference. Line `g` registers `RegisterView.fixedClaims (endpointsOf f u)`: each endpoint value
+at the weight fixed in the bridge view (`Registration.endpointWeight`). Rust registers each
+endpoint at the weight of the claim it registers, `endpoint.claim.omega`
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-127`). This is the fixed-weight
+difference of `registerThenSlots`, which this block has too.
 
 Every other line reads its input from earlier outputs as written above. The block has no
 certificate here: its links between the stages' claims are those of the later pull request.
@@ -140,9 +153,18 @@ abbrev frontThroughMChecksSpec : OracleProtocolSpec :=
   (mChecksStage (bridgeRecordView view certificate T advice)).specThenOutput
 
 /-- **The RV64IM verifier from the integer front to the M checks, as a block**: the ten stages in
-transcript order, each on the input built from the earlier outputs (module docstring). The
-endpoint values of registration (`endpointsOf`) and the data of `router.cycles` are parameters,
-which a later pull request defines. -/
+transcript order, each on the input built from the earlier outputs (module docstring).
+
+Eight parameters fix what some lines do: the decoder pieces `inputOf`, the endpoint values
+`endpointsOf` of registration, the native data `N` of `router.slots`, and the data `B`, `S`, `T`,
+`native`, `advice` of `router.cycles`. A later pull request defines `endpointsOf`, `N` and the
+`router.cycles` data; the front gives the claims before the decoder draws only at
+`inputOf = decoderInput` (`decoderInput_holds`). Registration registers
+`RegisterView.fixedClaims (endpointsOf f u)`, the endpoint values at the weights fixed in the
+bridge view, while Rust registers each endpoint at the weight of its claim
+(`crates/binary-jolt-verifier/src/bitz/bridge/coverage.rs:86-127`): the block has the
+fixed-weight difference of `registerThenSlots`, and supplying the parameters does not remove it.
+-/
 def frontThroughMChecks :
     Choreo.OracleScript ctx.front.Stage ctx.Bundle
       (bridgeRecordView view certificate T advice).Output ctx.front.extended

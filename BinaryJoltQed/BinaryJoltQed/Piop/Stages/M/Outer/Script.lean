@@ -45,14 +45,27 @@ protocol
 
 ## Implementation notes
 
-The input claim of the block has three parts. The claims before the sparse draws and the front's
-auxiliary claims are claims of the integer front's output. The third, the vanishing of the lane
-residual `A B′ + C″` at every row and cycle (`OuterResidualVanishes`), is the relation that the
-outer zero-check reduces: Rust's native member starts from a constant input claim and reads no
-earlier opening (`crates/binary-jolt-verifier/src/verifier/outer.rs:243-247`,
-`crates/binary-jolt-verifier/src/claims/spartan_outer.rs:12-15`). It is a fact of the committed
-trace alone, so it is an input claim of this block, not an output of the front. The block carries
-it beside the first two lines, as a frame, to the draw of `τ`, whose input claim it is.
+The input claim of the block has three parts, and each is an obligation on the block's input `x`
+and the data, not a consequence of anything the block runs.
+
+1. `SparseBefore`: every sparse draw's claim before its draw. For each reserved M block these are
+   that every slot passes the comparison (`ComparisonBlock.Passes`), that the decoder pieces
+   `inputOf block x.2` hold on the block's records (`DecoderInput.Holds`), and that every
+   destination word is sign-extended (`SignExtBlock.Extended`). The integer front does not give
+   all of this. Its output language (`IntegerStage.outputLanguage`) is the carried predicate and
+   the normalized logical claims on the record bits and the payload: it says nothing about
+   comparison validity or sign extension, and it gives the decoder pieces only for the input
+   builder `decoderInput` that reads them from the front's split (`decoderInput_holds`,
+   `decoderStep_before`). The block accepts any `inputOf`, for which the front gives nothing.
+2. `AuxClaimsHold` of `frontAuxClaims x`: the front's auxiliary claims on the committed payload.
+   The front's output language gives these (`auxClaimsHold_of_output`).
+3. `OuterResidualVanishes`: the vanishing of the lane residual `A B′ + C″` at every row and cycle,
+   the relation that the outer zero-check reduces. Rust's native member starts from a constant
+   input claim and reads no earlier opening
+   (`crates/binary-jolt-verifier/src/verifier/outer.rs:243-247`,
+   `crates/binary-jolt-verifier/src/claims/spartan_outer.rs:12-15`). It is a fact of the
+   committed trace alone, not an output of the front. The block carries it beside the first two
+   lines, as a frame, to the draw of `τ`, whose input claim it is.
 
 Between the lines the claims chain as follows. The prologue outputs every draw's claim at its
 challenge (`SparseAfter`); these pass beside the draw of `γ` (`outerAuxDraw`), and split into the
@@ -192,11 +205,15 @@ theorem spartanOuterBlock_eq_bind (x : ctx.FrontOutput) :
 auxiliary coefficients `γ` and the native point `τ`, and runs the batch of the native zero-check
 with the hosted members (`eval_spartanOuterHosted` states the checks of the batch).
 
-*Input claims*, on the front's claims `x`: every sparse draw's claim before its draw (the
-comparisons pass, the decoder pieces are true, the destination words are sign-extended), the
-front's auxiliary claims on the committed payload, and the vanishing of the lane residual
-`A B′ + C″` at every row and cycle, the relation that the native zero-check reduces
-(`crates/binary-jolt-verifier/src/verifier/outer.rs:243-247`).
+*Input claims*, on the block's input `x`: every sparse draw's claim before its draw
+(`SparseBefore`: the comparisons pass, the decoder pieces `inputOf block x.2` are true, the
+destination words are sign-extended), the front's auxiliary claims on the committed payload, and
+the vanishing of the lane residual `A B′ + C″` at every row and cycle, the relation that the native
+zero-check reduces (`crates/binary-jolt-verifier/src/verifier/outer.rs:243-247`). `SparseBefore`
+is an obligation on the input, not a claim of the integer front's output: the front's output
+language gives neither comparison validity nor sign extension, and gives the decoder pieces only
+at `inputOf = ctx.decoderInput` (`decoderInput_holds`). The front's output language does give the
+auxiliary claims (`auxClaimsHold_of_output`).
 
 *Output claims*: those of the hosted stage (`HostedOuterPost`: the native values are `A`, `B′`,
 `C″` at `(ρ₁, r₁)`, the sparse endpoint values and the auxiliary partials are the honest ones at

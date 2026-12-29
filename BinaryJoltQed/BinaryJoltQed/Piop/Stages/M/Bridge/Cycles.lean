@@ -201,11 +201,34 @@ def cyclesGatherInput {NIn Γ : Type} {n : ℕ} (bitOf : NIn → Fin Integer.Bri
     (x : NIn × RouterCyclesInput Γ n) : RouterCyclesInput Γ n :=
   x.2.atBit (bitOf x.1)
 
-/-- **`router.cycles` for RV64IM with registered M gathers**: the native batch, which sends
-`Advice(r_3)`, hosted with the M gather member, whose input claim is the residual of the
-pending cycle claim. The terminal reads the native cells `native s₀` from the routers' sent
-values `s₀`, and the source coefficients at the word-bit point `bitOf` of the native input.
-`crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
+/-- **`router.cycles` for RV64IM with registered M gathers**: the native batch `N`, which sends
+`Advice(r_3)`, hosted with the M gather member over the $t$ cycle rounds.
+
+The verifier draws the batch coefficients, then one challenge per round; the gather member's
+point, the last $t$ challenges, is the cycle point $r_3$. In each round it checks
+$g_i(0) + g_i(1)$ against the running claim, which starts from the combination of the native
+input claims and the gather's input claim, the residual $c$ of the pending cycle claim
+(`Batch.eval_stage`). At the terminal it reads the prover's sent values: the native routers'
+values $s_0$, the pushed weight $W_j(r_3)$ of every source and the column reads $v$. It checks
+that the final round value equals the combination of the native terms and the gather term
+$\sum_j W_j(r_3)\,\alpha_j S_j(r_3)$, where $S_j(r_3)$ is computed from the native cells
+`native s₀` and the column reads with the coefficients at the word-bit point `bitOf` of the
+native input (`crates/binary-jolt-verifier/src/verifier/lanes.rs:679`, `engine::verify`;
+`crates/binary-jolt-verifier/src/bitz/bridge/gather.rs:147-177`, `cycle_pairs`).
+
+*Input claims*: the native batch's and the side family's, and the residual equal to
+$\sum_j \alpha_j \sum_\tau W_j(r_{\mathrm{bit}}, \tau)\,S_j(r_{\mathrm{bit}}, \tau)$
+(`CycleGather.Holds`). *Output claims*: the native output claims, which give the native cells
+that the gather reads, `Advice(r_3)` among them, at $r_3$ (`CycleGather.ReadsNative`, a premise
+of the certificate); the pushed weights equal $W_j(r_{\mathrm{bit}}, r_3)$; the
+column reads equal the true column values at $r_3$; and the side output claim. The gather
+member's input claims, the registration's claims with the gather values and the pending cycle
+claim, pass on unchanged (`CycleGather.Out.state`). *Error*: $(5t + 1)/|F|$ when the native
+batch has $t$ rounds of degree five (`rv64imRouterCyclesStage_errBound`).
+
+Rust also checks after the batch that the gather's endpoint point is the native branch point
+(`crates/binary-jolt-verifier/src/verifier/lanes.rs:680-685`); this stage does not (module
+docstring). `crates/binary-jolt-verifier/src/verifier/lanes.rs::RouterSession::cycle_batch`
 (lines 592-686) -/
 def rv64imRouterCyclesStage {O : OracleBundle} {NIn NOut : Type} (N : Batch O NIn NOut)
     {ι : Type} (S : N.Side ι) {Γ : Type} {t n : ℕ} (T : CycleSources O Γ t n)
