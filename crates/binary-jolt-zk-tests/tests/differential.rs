@@ -1189,3 +1189,149 @@ fn kind_8_refuses_xbigint_records_above_the_allowance() {
     };
     assert!(refused.as_ref().is_some_and(classes), "{refused:?}");
 }
+
+#[test]
+#[ignore]
+fn z110c_probe() {
+    use std::collections::BTreeMap;
+    let full = Configuration::RV64I.with(Addon::Zicclsm).with(Addon::M).with(Addon::Xbigint);
+    let full = full.with(Addon::Zbc).with(Addon::Xgf128);
+    let mut cases: Vec<(u32, usize, usize, Vec<u8>, u32)> = vec![
+        (16, 16, 19, vec![19, 20, 21, 22, 23], 32763),
+        (28, 16, 19, vec![19], (1 << 27) - 1),
+    ];
+    for t in [8u32, 16, 22, 28] {
+        for (b, a) in [(16usize, 19usize), (2, 31), (12, 12), (8, 31)] {
+            for k in [1u8, 2, 10] {
+                let ids: Vec<u8> = (19..19 + k).collect();
+                cases.push((t, b, a, ids.clone(), (1 << (t - 1)) - 1));
+                cases.push((t, b, a, ids, 1 << (t - 4)));
+            }
+        }
+    }
+    let mut cache: BTreeMap<(usize, usize), (VerifierPreprocessing<ZkBits>, Statement)> = BTreeMap::new();
+    for (t, n_bc, ram, ids, bin) in cases {
+        let pf = cache.entry((n_bc, ram)).or_insert_with(|| public_front(full, n_bc, ram));
+        let (verifier, statement) = (&pf.0, &pf.1);
+        let shape = (TraceExponent::try_from(u64::from(t)).unwrap(), ram as u8);
+        let by = |classes: Vec<(RecordType, u32)>| -> Result<(usize, BTreeMap<String, usize>, Option<u64>), String> {
+            let mut classes = classes;
+            classes.sort_by_key(|(ty, _)| ty.id());
+            let r = Reservations::new(classes.into_iter().map(|(ty, c)| Reservation::new(ty, c).unwrap())).map_err(|e| format!("{e:?}"))?;
+            eprintln!("Z110MARK");
+            let f = Front::new(verifier, statement, shape, r).map_err(|e| format!("front {e:?}"))?;
+            let carry = f.schedule().private_level(0).ok().flatten().map(|l| l.carry() as u64);
+            let p = f.plan().map_err(|e| format!("plan {e:?}"))?;
+            let mut m = BTreeMap::new();
+            for step in p.steps() {
+                let step = step.unwrap();
+                *m.entry(format!("{}/{:?}", step.event.stage, step.event.message)).or_default() += step.pads.len();
+            }
+            let end = p.steps().last().map_or(0, |s| s.unwrap().pads.end);
+            *m.entry("~slots".into()).or_default() += p.layout().unwrap().num_pads - end;
+            Ok((p.layout().unwrap().num_pads, m, carry))
+        };
+        let xb: Vec<_> = ids.iter().map(|&id| (RecordType::from_id(id).unwrap(), 1)).collect();
+        let bins = vec![(RecordType::GfMultiply(0), bin), (RecordType::CarrylessMultiply(0), bin)];
+        let runs = [
+            ("none", Vec::new()),
+            ("bin", bins.clone()),
+            ("xb", xb.clone()),
+            ("xbbin", [xb, bins].concat()),
+        ];
+        let mut res = BTreeMap::new();
+        for (label, classes) in runs {
+            res.insert(label, by(classes));
+        }
+        let get = |l: &str| res[l].as_ref().map(|r| r.0 as i64).map_err(|e| e.clone());
+        match (get("none"), get("bin"), get("xb"), get("xbbin")) {
+            (Ok(n), Ok(b), Ok(x), Ok(xb)) => {
+                let (m0, m1) = (&res["xb"].as_ref().unwrap().1, &res["xbbin"].as_ref().unwrap().1);
+                let (b0, b1) = (&res["none"].as_ref().unwrap().1, &res["bin"].as_ref().unwrap().1);
+                let mut deltas = Vec::new();
+                let keys: std::collections::BTreeSet<_> = m0.keys().chain(m1.keys()).chain(b0.keys()).chain(b1.keys()).collect();
+                for k in keys {
+                    let g = |m: &BTreeMap<String, usize>| *m.get(k.as_str()).unwrap_or(&0) as i64;
+                    let d = (g(m1) - g(m0)) - (g(b1) - g(b0));
+                    if d != 0 { deltas.push(format!("{k}:{d:+}")); }
+                }
+                println!("Z110C t={t} n_bc={n_bc} ram={ram} k={} bin={bin} none={n} bin={b} xb={x} xbbin={xb} growth_xb={} growth_plain={} excess={} law={} carry={:?} | {}",
+                    ids.len(), xb - x, b - n, (xb - x) - (b - n), binary_pads(t).unwrap(), res["xbbin"].as_ref().unwrap().2, deltas.join(" "));
+            }
+            (a, b, c, d) => println!("Z110C t={t} n_bc={n_bc} ram={ram} k={} bin={bin} ERR {:?} {:?} {:?} {:?}", ids.len(), a.err(), b.err(), c.err(), d.err()),
+        }
+    }
+}
+
+fn chunked_front(
+    configuration: Configuration,
+    n_bc: usize,
+    ram: usize,
+    chunks: usize,
+) -> Option<(VerifierPreprocessing<ZkBits>, Statement)> {
+    let memory_layout = MemoryLayout::try_new(&MemoryConfig {
+        max_input_size: 8,
+        max_output_size: 8,
+        max_trusted_advice_size: 0,
+        max_untrusted_advice_size: 0,
+        stack_size: 0,
+        heap_size: 8 << 31,
+        program_size: Some(8),
+    })
+    .unwrap();
+    let lowest = memory_layout.get_lowest_address();
+    let device = JoltDevice { memory_layout, ..JoltDevice::default() };
+    let admission = Admission::fixture::<ZkBits>(configuration, ProgramMode::Public);
+    let digest = admission.selected_row().digest();
+    let profile = configuration.source_profile();
+    let halt = decode_instruction(asm::jolt_success(), RAM_START_ADDRESS, false, &profile);
+    let layout = Layout::new_with_configuration(n_bc, ram, lowest, configuration).unwrap();
+    let layout = layout.with_read_address_counts(layout.bytecode_ra().len(), chunks).ok()?;
+    let bytecode = Bytecode::preprocess(&[halt.unwrap()], &layout).ok()?;
+    let program = PublicProgram::new(&bytecode, vec![], RAM_START_ADDRESS).ok()?;
+    let verifier = VerifierPreprocessing::public(program, (), &admission);
+    let statement = Statement { continuation: None, device };
+    Some((verifier.with_descriptor(digest).ok()?, statement))
+}
+
+#[test]
+#[ignore]
+fn z110c_chunks() {
+    use std::collections::BTreeMap;
+    let full = Configuration::RV64I.with(Addon::Zicclsm).with(Addon::M).with(Addon::Xbigint);
+    for ram in [12usize, 16, 19, 24, 31] {
+        for chunks in ram.div_ceil(5)..=ram.min(12) {
+            let Some((verifier, statement)) = chunked_front(full, 4, ram, chunks) else {
+                println!("Z110K ram={ram} c={chunks} no front");
+                continue;
+            };
+            for t in [16u32, 28] {
+                let shape = (TraceExponent::try_from(u64::from(t)).unwrap(), ram as u8);
+                let pads = |ids: &[u8]| -> Result<(usize, BTreeMap<String, usize>), String> {
+                    let r = Reservations::new(ids.iter().map(|&id| Reservation::new(RecordType::from_id(id).unwrap(), 1).unwrap())).map_err(|e| format!("{e:?}"))?;
+                    let f = Front::new(&verifier, &statement, shape, r).map_err(|e| format!("{e:?}"))?;
+                    let p = f.plan().map_err(|e| format!("{e:?}"))?;
+                    let mut m = BTreeMap::new();
+                    for step in p.steps() {
+                        let step = step.unwrap();
+                        *m.entry(format!("{}/{:?}", step.event.stage, step.event.message)).or_default() += step.pads.len();
+                    }
+                    let end = p.steps().last().map_or(0, |s| s.unwrap().pads.end);
+                    *m.entry("~slots".into()).or_default() += p.layout().unwrap().num_pads - end;
+                    Ok((p.layout().unwrap().num_pads, m))
+                };
+                let base = pads(&[]);
+                for ids in [&[19u8][..], &[20], &[19, 20]] {
+                    match (&base, pads(ids)) {
+                        (Ok((b, mb)), Ok((x, mx))) => {
+                            let mut d = Vec::new();
+                            for (k, v) in &mx { let o = *mb.get(k).unwrap_or(&0) as i64; if *v as i64 != o { d.push(format!("{k}:{:+}", *v as i64 - o)); } }
+                            println!("Z110K ram={ram} c={chunks} t={t} ids={ids:?} cost={} | {}", x as i64 - *b as i64, d.join(" "));
+                        }
+                        (b, x) => println!("Z110K ram={ram} c={chunks} t={t} ids={ids:?} ERR {:?} {:?}", b.as_ref().err(), x.err()),
+                    }
+                }
+            }
+        }
+    }
+}
