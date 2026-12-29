@@ -533,7 +533,9 @@ pub(super) fn prove_inner<'m>(
         }
         failure_stage = "continuation.certificate.drain";
         failure_cut = failure_cut.saturating_sub(1);
-        if let Some(last) = stream.drain(&mut sealer)? {
+        let drained = stream.drain(&mut sealer)?;
+        planner.on_stream_drained();
+        if let Some(last) = drained {
             let common = sealer
                 .advised_execution()
                 .ok_or("missing advised execution")?;
@@ -571,6 +573,7 @@ pub(super) fn prove_inner<'m>(
     }
     let release = tracing::info_span!("continuation.block.release").entered();
     drop(chunks);
+    planner.on_stream_released();
     if let Err(error) = publish(StreamEvent::Released).map_err(|error| error.to_string()) {
         if let Some(active) = marker_state.as_mut() {
             active.ledger.record_failure(
