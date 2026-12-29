@@ -481,6 +481,93 @@ impl ProofExecution {
                     == usize::from(self.integer)
             })
     }
+
+    pub(crate) fn first_failure(&self) -> Option<String> {
+        for event in &self.events {
+            let traffic = event.traffic;
+            let ok = match event.producer {
+                Producer::HostPreparation(_) => event.outcome == Outcome::Prepared,
+                Producer::WitnessPayload => {
+                    event.stage == Stage::Bitz
+                        && event.outcome == Outcome::Resident
+                        && traffic.launches > 0
+                        && traffic.h2d_bytes == 0
+                        && traffic.d2h_bytes == 0
+                }
+                Producer::WitnessMetadata => {
+                    event.stage == Stage::Bitz
+                        && event.outcome == Outcome::Resident
+                        && traffic.h2d_bytes > 0
+                        && traffic.d2h_bytes == 0
+                }
+                Producer::Batch => {
+                    event.outcome == Outcome::Resident
+                        && match event.stage {
+                            Stage::Ingress => traffic.h2d_bytes > 0,
+                            _ => traffic.launches > 0,
+                        }
+                }
+            };
+            if !ok {
+                let error = event
+                    .error
+                    .as_deref()
+                    .map_or_else(String::new, |error| format!(" error={error}"));
+                return Some(format!(
+                    "event stage={:?} producer={:?} outcome={:?} launches={} h2d_bytes={} d2h_bytes={}{error}",
+                    event.stage,
+                    event.producer,
+                    event.outcome,
+                    traffic.launches,
+                    traffic.h2d_bytes,
+                    traffic.d2h_bytes
+                ));
+            }
+        }
+        for stage in [
+            Stage::Ingress,
+            Stage::Commit,
+            Stage::Expand,
+            Stage::Bitz,
+            Stage::Outer,
+            Stage::Slots,
+            Stage::Cycles,
+            Stage::Read,
+            Stage::Image,
+            Stage::Value,
+            Stage::Bytecode,
+            Stage::Reduce,
+            Stage::Open,
+        ] {
+            let expected = usize::from(match stage {
+                Stage::Bitz => self.integer,
+                Stage::Image => self.image,
+                _ => true,
+            });
+            let found = self
+                .events
+                .iter()
+                .filter(|e| e.stage == stage && e.producer == Producer::Batch)
+                .count();
+            if found != expected {
+                return Some(format!(
+                    "stage={stage:?} batch_count={found} expected={expected}"
+                ));
+            }
+        }
+        for role in [Producer::WitnessPayload, Producer::WitnessMetadata] {
+            let expected = usize::from(self.integer);
+            let found = self.events.iter().filter(|e| e.producer == role).count();
+            if found != expected {
+                return Some(format!(
+                    "producer={role:?} count={found} expected={expected}"
+                ));
+            }
+        }
+        self.scope
+            .is_none()
+            .then(|| "missing proof scope".to_owned())
+    }
 }
 
 #[derive(Default)]
