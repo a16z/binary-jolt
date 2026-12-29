@@ -270,11 +270,11 @@ impl<'a, V: Clone> AuxDraw<'a, V> {
 }
 
 impl AuxCommitted {
-    pub fn into_pending(
+    pub fn into_pending<V: Clone>(
         self,
         point: &[F128],
-        partials: [F128; PARTIALS],
-    ) -> Result<AuxPending, AuxError> {
+        partials: [V; PARTIALS],
+    ) -> Result<AuxPending<V>, AuxError> {
         let (column, row) = point
             .split_at_checked(LOG_SHEET_COLUMNS)
             .ok_or(AuxError::Term)?;
