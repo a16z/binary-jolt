@@ -3,6 +3,7 @@
 //! port records, checking replay invariants with a sticky device fault.
 
 mod context;
+mod tape;
 #[cfg(test)]
 mod tests;
 
@@ -414,17 +415,6 @@ const _: () = assert!(size_of::<ExecBitChunk>() == 4);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct ExecBoundary {
-    last_addr: u64,
-    last_ft1: u64,
-    last_ft2: u64,
-    row_count: u32,
-    pad: u32,
-}
-const _: () = assert!(size_of::<ExecBoundary>() == 32);
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ExecFault {
     pub code: u32,
     pub segment: u32,
@@ -486,7 +476,7 @@ struct ExecArgs {
     expected_records: *const ExecRecordExpect,
 
     record_scratch: *mut u16,
-    boundaries: *mut ExecBoundary,
+    decoded_tape: *mut u64,
     fault: *mut ExecFault,
     stats: *mut ExecStats,
 
@@ -526,7 +516,7 @@ struct ExecArgs {
     sidecar_port_cap: u32,
     sidecar_straddle_cap: u32,
     sidecar_binary_cap: u32,
-    reserved0: u32,
+    packed_tape_words: u32,
 
     ram_shift: u8,
     pos_shift: u8,
@@ -1270,6 +1260,7 @@ pub struct ExecChunkInput {
     checkpoints: Vec<ExecCheckpoint>,
     segments: Vec<ExecSegment>,
     tape: Vec<u64>,
+    packed_tape: Vec<u64>,
     tape_origin: u64,
     ports: Vec<ExecPortRecord>,
     post_words: Vec<u64>,
@@ -1524,6 +1515,7 @@ impl ExecChunkInput {
             domain_kinds: program.domain_kinds.clone(),
             checkpoints: spec.checkpoints,
             segments,
+            packed_tape: tape::pack(&spec.tape)?,
             tape: spec.tape,
             tape_origin: spec.tape_origin,
             ports: spec.ports,
@@ -1600,7 +1592,7 @@ impl ExecChunkInput {
                 .len()
                 .saturating_mul(size_of::<ExecCheckpoint>()),
             segments_bytes: self.segments.len().saturating_mul(size_of::<ExecSegment>()),
-            tape_bytes: self.tape.len().saturating_mul(size_of::<u64>()),
+            tape_bytes: self.packed_tape.len().saturating_mul(size_of::<u64>()),
             ports_bytes: self.ports.len().saturating_mul(size_of::<ExecPortRecord>()),
             post_words_bytes: self.post_words.len().saturating_mul(size_of::<u64>()),
             expected_records_bytes: self
@@ -1757,7 +1749,7 @@ struct ExecLaunchPointers {
     post_words: *const u64,
     expected_records: *const ExecRecordExpect,
     record_scratch: *mut u16,
-    boundaries: *mut ExecBoundary,
+    decoded_tape: *mut u64,
     fault: *mut ExecFault,
     stats: *mut ExecStats,
     words: [*mut u64; EXEC_WORDS],
@@ -1791,6 +1783,7 @@ fn build_exec_args(
     if ptrs.program.is_null()
         || ptrs.checkpoints.is_null()
         || ptrs.segments.is_null()
+        || (!chunk.tape.is_empty() && (ptrs.tape.is_null() || ptrs.decoded_tape.is_null()))
         || ptrs.record_scratch.is_null()
         || ptrs.fault.is_null()
         || ptrs.stats.is_null()
@@ -1837,7 +1830,7 @@ fn build_exec_args(
         expected_records: ptrs.expected_records,
 
         record_scratch: ptrs.record_scratch,
-        boundaries: ptrs.boundaries,
+        decoded_tape: ptrs.decoded_tape,
         fault: ptrs.fault,
         stats: ptrs.stats,
 
@@ -1881,7 +1874,8 @@ fn build_exec_args(
         sidecar_port_cap: sc.port,
         sidecar_straddle_cap: sc.straddle,
         sidecar_binary_cap: sc.binary,
-        reserved0: 0,
+        packed_tape_words: u32::try_from(chunk.packed_tape.len())
+            .map_err(|_| ExecError::Overflow("packed tape words"))?,
 
         ram_shift: program.ram_shift,
         pos_shift: program.pos_shift,
@@ -2128,7 +2122,8 @@ impl DeviceExecutor {
         let d_program = DeviceBuf::from_slice(&program.instructions)?;
         let d_checkpoints = DeviceBuf::from_slice(&chunk.checkpoints)?;
         let d_segments = DeviceBuf::from_slice(&chunk.segments)?;
-        let d_tape = DeviceBuf::from_slice(&chunk.tape)?;
+        let d_tape = DeviceBuf::from_slice(&chunk.packed_tape)?;
+        let d_decoded = DeviceBuf::alloc_typed::<u64>(chunk.tape.len(), "decoded tape")?;
         let d_ports = DeviceBuf::from_slice(&chunk.ports)?;
         let d_post_words = DeviceBuf::from_slice(&chunk.post_words)?;
         let d_expected = DeviceBuf::from_slice(&chunk.expected_records)?;
@@ -2196,8 +2191,7 @@ impl DeviceExecutor {
             post_words: d_post_words.as_ptr(),
             expected_records: d_expected.as_ptr(),
             record_scratch: d_record_scratch.as_mut_ptr(),
-            // Delayed columns are written directly. Keep the slot for the arena ABI.
-            boundaries: ptr::null_mut(),
+            decoded_tape: d_decoded.as_mut_ptr(),
             fault: d_fault.as_mut_ptr(),
             stats: d_stats.as_mut_ptr(),
             words: word_ptrs,

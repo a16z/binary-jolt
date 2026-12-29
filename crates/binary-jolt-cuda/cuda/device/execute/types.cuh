@@ -210,17 +210,6 @@ struct ExecBitChunk {
 };
 static_assert(sizeof(ExecBitChunk) == 4);
 
-// Cross-segment boundary tuple written by each segment when Zicclsm delayed
-// words (`words[6]`, `words[7]`) are requested.
-struct ExecBoundary {
-  uint64_t last_addr;
-  uint64_t last_ft1;
-  uint64_t last_ft2;
-  uint32_t row_count;
-  uint32_t pad;
-};
-static_assert(sizeof(ExecBoundary) == 32);
-
 // Sticky device fault latched on the first failing check.
 struct ExecFault {
   uint32_t code;
@@ -262,7 +251,7 @@ struct ExecArgs {
 
   // Scratch and status
   uint16_t* record_scratch;
-  ExecBoundary* boundaries;
+  uint64_t* decoded_tape;  // Former boundary scratch slot in the 736-byte ABI.
   ExecFault* fault;
   ExecStats* stats;
 
@@ -306,7 +295,7 @@ struct ExecArgs {
   uint32_t sidecar_port_cap;
   uint32_t sidecar_straddle_cap;
   uint32_t sidecar_binary_cap;
-  uint32_t reserved0;
+  uint32_t packed_tape_words;
 
   // Digit packing shifts (matching `DigitFields`)
   uint8_t ram_shift;

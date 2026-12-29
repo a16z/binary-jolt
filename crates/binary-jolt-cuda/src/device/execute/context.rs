@@ -17,7 +17,7 @@ use binary_jolt_isa::PortCycle;
 use super::{
     bjg_execute_segments, build_exec_args, finalize_selector_counts, port_call_to_port_cycle,
     record_scratch_stride, slice_u64, unpack_port_sidecars, validate_port_header, DeviceBinaryOp,
-    DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceStraddle, ExecBoundary, ExecCheckpoint,
+    DeviceMOp, DevicePortCall, DeviceSelectorCounts, DeviceStraddle, ExecCheckpoint,
     ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecH2dBreakdown, ExecInst,
     ExecLaunchPointers, ExecPortRecord, ExecProgram, ExecRecordExpect, ExecSegment,
     ExecSidecarCounts, ExecSidecarPortRaw, ExecStats, EXEC_WORDS, SELECTOR_ROWS,
@@ -161,7 +161,7 @@ struct ScratchLayout {
     expected_records: ScratchRegion,
     input_end: usize,
     record_scratch: ScratchRegion,
-    boundaries: ScratchRegion,
+    decoded_tape: ScratchRegion,
     fault: ScratchRegion,
     stats: ScratchRegion,
     sidecar_m: ScratchRegion,
@@ -189,9 +189,9 @@ impl ScratchLayout {
         )?;
         let tape = ScratchRegion::alloc(
             &mut cursor,
-            chunk.tape.len(),
+            chunk.packed_tape.len(),
             size_of::<u64>(),
-            "tape scratch",
+            "packed tape scratch",
         )?;
         let ports = ScratchRegion::alloc(
             &mut cursor,
@@ -226,15 +226,11 @@ impl ScratchLayout {
             size_of::<u16>(),
             "record_scratch bytes",
         )?;
-        let boundaries = ScratchRegion::alloc(
+        let decoded_tape = ScratchRegion::alloc(
             &mut cursor,
-            if program.zicclsm {
-                chunk.segments.len()
-            } else {
-                0
-            },
-            size_of::<ExecBoundary>(),
-            "boundaries scratch",
+            chunk.tape.len(),
+            size_of::<u64>(),
+            "decoded tape scratch",
         )?;
         let fault = ScratchRegion::alloc(&mut cursor, 1, size_of::<ExecFault>(), "fault scratch")?;
         let stats = ScratchRegion::alloc(&mut cursor, 1, size_of::<ExecStats>(), "stats scratch")?;
@@ -280,7 +276,7 @@ impl ScratchLayout {
             expected_records,
             input_end,
             record_scratch,
-            boundaries,
+            decoded_tape,
             fault,
             stats,
             sidecar_m,
@@ -492,7 +488,7 @@ pub fn upload_exec_chunk(
     }
     if layout.tape.bytes != 0 {
         // SAFETY: `u64` has no padding.
-        let raw = unsafe { pod_bytes(&chunk.tape) };
+        let raw = unsafe { pod_bytes(&chunk.packed_tape) };
         ctx.write_host_at(scratch, layout.tape.offset, raw)?;
     }
     if layout.ports.bytes != 0 {
@@ -626,7 +622,7 @@ pub fn execute_segments_on_context(
         post_words: sl.post_words.ptr_const(scratch_const),
         expected_records: sl.expected_records.ptr_const(scratch_const),
         record_scratch: sl.record_scratch.ptr_mut(scratch_mut),
-        boundaries: sl.boundaries.ptr_mut(scratch_mut),
+        decoded_tape: sl.decoded_tape.ptr_mut(scratch_mut),
         fault: sl.fault.ptr_mut(scratch_mut),
         stats: sl.stats.ptr_mut(scratch_mut),
         words: word_ptrs,

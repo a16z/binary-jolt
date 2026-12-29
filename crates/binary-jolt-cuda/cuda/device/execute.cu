@@ -14,6 +14,9 @@ constexpr unsigned kExecThreads = 64u;
 // Three batches for 65,536 segments at 64 threads per block.
 constexpr unsigned kBatchBlocks = 342;
 constexpr unsigned kMaxFillBlocks = 4096;
+constexpr unsigned kTapeGroup = 8192;
+constexpr unsigned kTapeTile = 1024;
+static_assert(kTapeGroup % kTapeTile == 0);
 
 struct SharedRegFile {
   uint64_t (&table)[31][kExecThreads];
@@ -60,28 +63,32 @@ __device__ __forceinline__ void fill_padding(const ExecArgs& a, unsigned block, 
   }
 }
 
-// The rental example uses this grid to measure decoding in the same
-// register and shared-memory footprint as the segment launch.
-__device__ __forceinline__ void unpack_tile(const uint64_t* packed, uint64_t packed_len,
-                                           uint64_t* dst, unsigned n) {
-  constexpr unsigned group = 8192;
-  constexpr unsigned tile = 1024;
-  const unsigned begin = blockIdx.x * tile;
-  const uint64_t base = packed[begin / group];
-  const auto* codes = reinterpret_cast<const uint16_t*>(packed + (n + group - 1) / group);
-  const auto* dict = reinterpret_cast<const uint32_t*>(packed);
+// Each group starts at a u32 offset in the packed buffer. Codes below
+// 0x8000 are immediate. The two other tags name a one- or two-word literal.
+__device__ __forceinline__ void unpack_tile(const ExecArgs& a) {
+  const uint64_t begin = static_cast<uint64_t>(blockIdx.x) * kTapeTile;
+  const uint64_t base = a.tape[begin / kTapeGroup];
+  const uint64_t groups = (a.tape_len + kTapeGroup - 1) / kTapeGroup;
+  const auto* codes = reinterpret_cast<const uint16_t*>(a.tape + groups);
+  const auto* dict = reinterpret_cast<const uint32_t*>(a.tape);
+  const uint64_t limit = 2ull * a.packed_tape_words;
 #pragma unroll
-  for (unsigned k = 0; k < tile; k += kExecThreads) {
-    const unsigned i = begin + k + threadIdx.x;
-    if (i < n) {
+  for (unsigned k = 0; k < kTapeTile; k += kExecThreads) {
+    const uint64_t i = begin + k + threadIdx.x;
+    if (i < a.tape_len) {
       const unsigned code = codes[i];
       uint64_t v = code;
-      if (code >= 32768) {
-        const uint64_t off = base + (code & 16383);
-        if (off < packed_len * 2) v = dict[off];
-        if (code >= 49152 && off + 1 < packed_len * 2) v |= uint64_t(dict[off + 1]) << 32;
+      if (code >= 0x8000u) {
+        const uint64_t off = base + (code & 0x3fffu);
+        const bool wide = code >= 0xc000u;
+        if (off < base || off >= limit - unsigned(wide)) {
+          latch_fault(a.fault, kFaultGeometry, 0, i, 0);
+          return;
+        }
+        v = dict[off];
+        if (wide) v |= uint64_t(dict[off + 1]) << 32;
       }
-      dst[i] = v;
+      a.decoded_tape[i] = v;
     }
   }
 }
@@ -89,7 +96,7 @@ __device__ __forceinline__ void unpack_tile(const uint64_t* packed, uint64_t pac
 __global__ void __launch_bounds__(kExecThreads, 4)
     bjg_exec_segments_kernel(const __grid_constant__ ExecArgs a, unsigned first, unsigned blocks) {
   if (blocks == 0) {
-    unpack_tile(a.tape, a.tape_origin, a.words[0], a.tape_len);
+    unpack_tile(a);
     return;
   }
   if (blockIdx.x >= blocks) {
@@ -146,6 +153,13 @@ __global__ void __launch_bounds__(kExecThreads, 4)
 // Bound the number of simultaneously open output streams. The blocks in
 // each grid cover consecutive segments and always use the original offsets.
 int launch_batches(const ExecArgs& a, cudaStream_t stream) {
+  // The first grid has no replay blocks. Stream order makes its decoded
+  // tape visible to every subsequent batch without a device synchronization.
+  if (a.tape_len != 0) {
+    const unsigned tiles = (a.tape_len + kTapeTile - 1) / kTapeTile;
+    bjg_exec_segments_kernel<<<tiles, kExecThreads, 0, stream>>>(a, 0, 0);
+    if (cudaError_t e = cudaGetLastError(); e != cudaSuccess) return int(e);
+  }
   const unsigned blocks = (a.segment_count - 1u) / kExecThreads + 1u;
   const unsigned tail = (a.cycles - a.admitted_rows + kExecThreads - 1u) / kExecThreads;
   for (unsigned first = 0; first < blocks; first += kBatchBlocks) {
@@ -175,6 +189,12 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
       (args->sidecar_binary_cap > 0 && args->sidecar_binary == nullptr)) {
     return int(cudaErrorInvalidValue);
   }
+  if (args->tape_len != 0 &&
+      (!args->tape || !args->decoded_tape || args->tape_len > 4ull * args->packed_tape_words ||
+       (args->tape_len + kTapeGroup - 1) / kTapeGroup + (args->tape_len + 3) / 4 >
+           args->packed_tape_words)) {
+    return int(cudaErrorInvalidValue);
+  }
   for (unsigned w = 0; w < 6u; ++w) {
     if (args->words[w] == nullptr) return int(cudaErrorInvalidValue);
   }
@@ -196,18 +216,4 @@ extern "C" int bjg_execute_segments(const ExecArgs* args, cudaStream_t stream) {
   for (auto* ptr : args->words) vectors |= reinterpret_cast<uintptr_t>(ptr);
   if ((vectors & 31u) != 0) return int(cudaErrorInvalidValue);
   return launch_batches(*args, stream);
-}
-
-
-extern "C" int bjg_example_decode(const uint64_t* packed, uint64_t packed_len,
-                                  uint64_t* dst, uint32_t n, cudaStream_t stream) {
-  if (!n || n > (1u << 31) || packed_len < (n + 8191u) / 8192u + (n + 3u) / 4u)
-    return int(cudaErrorInvalidValue);
-  ExecArgs a{};
-  a.tape = packed;
-  a.tape_origin = packed_len;
-  a.words[0] = dst;
-  a.tape_len = n;
-  bjg_exec_segments_kernel<<<(n + 1023u) / 1024u, kExecThreads, 0, stream>>>(a, 0, 0);
-  return int(cudaGetLastError());
 }

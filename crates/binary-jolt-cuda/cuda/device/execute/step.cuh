@@ -534,8 +534,8 @@ __device__ __forceinline__ SegmentOutcome execute_segment_body(const ExecArgs& a
         out.fault_pc = pc;
         return out;
       }
-      const uint64_t first = load_u64_ro(a.tape, tape_cursor++);
-      const uint64_t second = straddles ? load_u64_ro(a.tape, tape_cursor++) : 0ull;
+      const uint64_t first = load_u64_ro(a.decoded_tape, tape_cursor++);
+      const uint64_t second = straddles ? load_u64_ro(a.decoded_tape, tape_cursor++) : 0ull;
 
       ram_index = expected_idx;
       pos = offset;

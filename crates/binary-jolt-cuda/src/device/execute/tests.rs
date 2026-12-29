@@ -9,7 +9,7 @@ use binary_jolt_isa::{BigintFlavour, KeccakCall, PortCall};
 use super::{
     build_exec_args, finalize_selector_counts, pack_expected_records,
     pack_expected_records_from_offsets, port_call_to_port_cycle, unpack_port_sidecars,
-    ExecBoundary, ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecInst,
+    ExecCheckpoint, ExecChunkInput, ExecChunkSpec, ExecError, ExecFault, ExecInst,
     ExecLaunchPointers, ExecOp, ExecPortRecord, ExecPreparedChunk, ExecProgram, ExecRecordDomains,
     ExecRecordExpect, ExecRecordSpan, ExecSegment, ExecSegmentSpec, ExecSidecarCounts,
     ExecSidecarPortRaw, ExecStats, PackedRecords, EXEC_WORDS, NO_RECORD_DOMAIN, SELECTOR_ROWS,
@@ -359,7 +359,6 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
     let mut dummy_u16 = 0_u16;
     let mut dummy_u32 = 0_u32;
     let mut dummy_u64 = 0_u64;
-    let mut dummy_bound = ExecBoundary::default();
     let mut dummy_fault = ExecFault::default();
     let mut dummy_stats = ExecStats::default();
     let mut ptrs = ExecLaunchPointers {
@@ -371,7 +370,7 @@ fn chunk_constructor_rejects_truncated_tape_and_invalid_partitions() {
         post_words: ptr::null(),
         expected_records: ptr::null(),
         record_scratch: &raw mut dummy_u16,
-        boundaries: &raw mut dummy_bound,
+        decoded_tape: &raw mut dummy_u64,
         fault: &raw mut dummy_fault,
         stats: &raw mut dummy_stats,
         words: [&raw mut dummy_u64; EXEC_WORDS],
@@ -1089,4 +1088,32 @@ fn device_sidecars_match_cpu_expand_mixed_family_with_partial_tail() {
             ..
         })
     ));
+}
+
+// keep: (d) GPU tape codes must address the last wide pair, reset per group, and cover partial groups.
+#[test]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "the test decodes every reference from a known valid packed tape"
+)]
+fn tape_groups_round_trip_full_dictionary_and_partial_tail() {
+    const GROUP: usize = 8192;
+    assert!(super::tape::pack(&[]).unwrap().is_empty());
+    let mut tape: Vec<u64> = (0..GROUP as u64).map(|i| u64::MAX - i).collect();
+    let first_wide = u64::from(u32::MAX) + 1;
+    tape.extend([0, 32767, 32768, first_wide, 32768, u64::MAX, u64::MAX]);
+    let packed = super::tape::pack(&tape).unwrap();
+    let groups = tape.len().div_ceil(GROUP);
+    let half = |i: usize| (packed[i / 2] >> (32 * (i % 2))) as u32;
+    for (i, &expected) in tape.iter().enumerate() {
+        let code = (packed[groups + i / 4] >> (16 * (i % 4))) as u16;
+        let offset = packed[i / GROUP] as usize + usize::from(code & 0x3fff);
+        let decoded = match code >> 14 {
+            2 => u64::from(half(offset)),
+            3 => u64::from(half(offset)) | (u64::from(half(offset + 1)) << 32),
+            _ => u64::from(code),
+        };
+        assert_eq!(decoded, expected, "word {i}");
+    }
 }
